@@ -392,7 +392,10 @@ export class RealTimeLocation implements OnInit, OnDestroy {
           this.showToast(`No location yet: ${assetId}${tag ? ' (tag ' + tag + ')' : ''} has not been heard by a gateway.`);
           return;
         }
-        if (!this.hasLocation(a)) this.showToast(`No location yet for ${a.name}: ${this.noLocationReason(a)}.`);
+        if (!this.hasLocation(a)) {
+          this.showFullPlan();
+          this.showToast(`No location yet for ${a.name}: ${this.noLocationReason(a)}.`);
+        }
         // the linked tag first, so the bulb / live follow use it
         const asset = tag && !a.tags.includes(tag) ? { ...a, tags: [tag, ...a.tags] } : a;
         if (action === 'signal') {
@@ -537,6 +540,8 @@ export class RealTimeLocation implements OnInit, OnDestroy {
 
   select(id: string): void {
     const changed = id !== this.selectedId;
+    // selecting another asset ends the blinking locate of the previous one
+    if (this.assetFocus?.locate && !(this.assetFocus.ids.length === 1 && this.assetFocus.ids[0] === id)) this.assetFocus = null;
     this.selectedId = id;
     this.pickedSegment = null;
     const floor = this.floorOfPlan(this.selected?.location?.floorPlanId);
@@ -618,6 +623,7 @@ export class RealTimeLocation implements OnInit, OnDestroy {
     const placed = picked.filter((a) => this.hasLocation(a));
     const missingMsg = picked.filter((a) => !this.hasLocation(a)).map((a) => `${a.name} – no current location (${this.noLocationReason(a)})`).join('; ');
     if (!placed.length) {
+      if (picked.length) this.showFullPlan();
       this.showToast(missingMsg || 'Nothing to locate.');
       return;
     }
@@ -632,6 +638,12 @@ export class RealTimeLocation implements OnInit, OnDestroy {
 
   clearHighlight(): void {
     this.assetFocus = null;
+  }
+
+  /** An asset with no location yet: the whole plan, nothing blinks or dims (the "No location yet" message is shown by the caller). */
+  private showFullPlan(): void {
+    this.mapFocus = null;
+    this.assetFocus = { key: `${Date.now()}`, ids: [], locate: true };
   }
 
   @HostListener('document:keydown.escape')
@@ -661,7 +673,9 @@ export class RealTimeLocation implements OnInit, OnDestroy {
       const onFloor = withZone.filter((a) => this.floorOfPlan(a.location!.floorPlanId) === (floor ?? ''));
       this.mapFocus = null;
       // a new key restarts the zoom + highlight even for the same assets; the map retries until the markers are drawn
-      this.assetFocus = { key: `${Date.now()}`, ids: (onFloor.length ? onFloor : withZone).map((a) => a.assetId) };
+      const shown = (onFloor.length ? onFloor : withZone).map((a) => a.assetId);
+      // one asset (Locate icon, asset name, popup, deep link): whole plan + blinking asset; several: zoom to their zones
+      this.assetFocus = { key: `${Date.now()}`, ids: shown, locate: shown.length === 1 };
       return;
     }
     // not in a zone: the gateway that hears it

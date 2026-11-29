@@ -45,6 +45,11 @@ export interface PlanAsset {
 export interface AssetFocus {
   key: string;
   ids: string[];
+  /**
+   * Locate mode (one asset, or none when it has no location): the whole plan is shown (like Fit), the asset is drawn as a
+   * large individual icon with a pulsing ring, the other assets are dimmed. Without it: zoom to the assets' zones.
+   */
+  locate?: boolean;
 }
 
 interface PopupTarget {
@@ -116,7 +121,7 @@ const ASSET_SVG =
   template: `<div #host class="fp-map" [class.fp-map--blank]="imageMissing"></div>
     <app-map-controls [zoom]="true" (zoomIn)="zoomBy(0.5)" (zoomOut)="zoomBy(-0.5)" (fit)="fitView()" (fullscreenChange)="refit()"></app-map-controls>
     @if (view; as v) {
-      <app-map-popup [heading]="v.title" [subtitle]="v.subtitle" [badge]="v.badge" [badgeTone]="v.tone" [anchor]="anchor" (close)="closePopup()">
+      <app-map-popup [heading]="v.title" [subtitle]="v.subtitle" [badge]="v.badge" [badgeTone]="v.tone" [anchor]="anchor" [class.fp-dock-left]="dockLeft" (close)="closePopup()">
         <svg mpIcon viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           @switch (v.kind) {
             @case ('gateway') { <path d="M4.9 19.1a10 10 0 0 1 0-14.2"/><path d="M7.8 16.2a6 6 0 0 1 0-8.4"/><circle cx="12" cy="12" r="2"/><path d="M16.2 7.8a6 6 0 0 1 0 8.4"/><path d="M19.1 4.9a10 10 0 0 1 0 14.2"/> }
@@ -226,6 +231,13 @@ const ASSET_SVG =
     .fp-am--hl u { opacity: 1; border-width: 3px; animation: fp-am-ring 1.4s ease-in-out infinite; }
     .fp-am--hl-anim i { background: none; border: 2px solid #6d28d9; opacity: 1; animation: fp-am-ripple 1.5s ease-out infinite; }
     .fp-am--hl-anim i.r2 { animation-delay: .75s; }
+    /* Locate: one asset, whole plan in view. Large icon above the rest, strong 1 s pulsing ring; the others are dimmed. */
+    .fp-am--loc { transform: scale(1.6); transform-origin: 50% 50%; }
+    .fp-am--loc u { opacity: 1; inset: -6px; border: 4px solid #f97316; background: rgba(249, 115, 22, .22); box-shadow: 0 0 0 3px rgba(255, 255, 255, .9), 0 0 14px 3px rgba(249, 115, 22, .75);
+      animation: fp-am-loc 1s ease-in-out infinite; }
+    @keyframes fp-am-loc { 0%, 100% { transform: scale(1); opacity: 1; } 50% { transform: scale(1.45); opacity: .55; } }
+    .fp-locating .fp-am:not(.fp-am--loc), .fp-locating .fp-cl { opacity: .5; }
+    app-map-popup.docked.fp-dock-left { left: 12px !important; right: auto !important; }
     .fp-am--hl-anim svg { animation: fp-am-bounce .9s ease-in-out 3; }
     .fp-trail { animation: fp-trail-fade 8s ease-out forwards; }
     @keyframes fp-am-ring { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.18); } }
@@ -281,6 +293,10 @@ export class FloorPlanMap implements AfterViewInit, OnChanges, OnDestroy {
    */
   @Input() zoneAssetLabels: Record<string, string[]> | null = null;
   @Output() assetSelect = new EventEmitter<string>();
+  /** A click on the empty map while an asset is being located: the page ends the locate. */
+  @Output() locateClear = new EventEmitter<void>();
+  /** Docked asset popup goes to the side away from the located asset. */
+  dockLeft = false;
   /** Popup buttons of an asset marker (Real-Time Location): Locate, and LED / Buzzer (the page opens its existing panel). */
   @Output() assetLocate = new EventEmitter<string>();
   @Output() assetSignal = new EventEmitter<string>();
@@ -352,6 +368,12 @@ export class FloorPlanMap implements AfterViewInit, OnChanges, OnDestroy {
       map.on('zoomend resize', () => this.layoutZoneLabels());
       map.on('move zoom resize', () => this.placePopup());
       map.on('click dragstart', () => this.closePopup());
+      // a click on the empty map ends a locate (zones, gateways, assets and clusters are not "empty")
+      map.on('click', (e: Leaflet.LeafletMouseEvent) => {
+        if (!this.assetFocus?.locate) return;
+        if ((e.originalEvent?.target as HTMLElement | null)?.closest?.('.leaflet-interactive, .leaflet-marker-icon')) return;
+        this.ngZone.run(() => this.locateClear.emit());
+      });
       map.on('move zoom', () => this.emitLiveHover());
       this.resize = new ResizeObserver(() => map.invalidateSize({ animate: false }));
       this.resize.observe(this.host.nativeElement);
@@ -787,6 +809,7 @@ export class FloorPlanMap implements AfterViewInit, OnChanges, OnDestroy {
       if (prev.flier) this.assetLayer?.removeLayer(prev.flier);
     }
     const flier = L.marker(startAt, { interactive: false, keyboard: false, zIndexOffset: 700, icon: this.assetIcon(a) }).addTo(this.assetLayer!);
+    if (this.locateId === a.id) flier.getElement()?.firstElementChild?.classList.add('fp-am--loc', 'fp-am--hl');
     e.m.setLatLng(to);
     const timer = setTimeout(() => this.endMove(a.id), GLIDE_MS + 120);
     this.zoneHold.set(a.id, { zone: oldZone, timer, flier });
@@ -920,6 +943,30 @@ export class FloorPlanMap implements AfterViewInit, OnChanges, OnDestroy {
     }
     const ids = new Set(this.assetFocus?.ids ?? []);
     for (const [id, e] of this.assetMk) e.m.getElement()?.firstElementChild?.classList.toggle('fp-am--hl', ids.has(id));
+    this.applyLocate();
+  }
+
+  /** The asset being located (locate mode, exactly one asset), else ''. */
+  private get locateId(): string {
+    const f = this.assetFocus;
+    return f?.locate && f.ids.length === 1 ? f.ids[0] : '';
+  }
+
+  /** Large + pulsing ring on the located asset (also on its flier during a zone glide), the rest dimmed via .fp-locating. */
+  private applyLocate(): void {
+    const id = this.locateId;
+    this.host?.nativeElement.classList.toggle('fp-locating', !!id);
+    for (const [aid, e] of this.assetMk) {
+      const on = aid === id;
+      const el = e.m.getElement()?.firstElementChild;
+      if (el?.classList.contains('fp-am--loc') !== on) {
+        el?.classList.toggle('fp-am--loc', on);
+        e.m.setZIndexOffset(on ? 2000 : 0);
+      }
+    }
+    const fl = id ? this.zoneHold.get(id)?.flier?.getElement()?.firstElementChild : null;
+    fl?.classList.add('fp-am--loc', 'fp-am--hl');
+    this.placePopup(false);
   }
 
   private clusterSize(n: number): number {
@@ -1022,6 +1069,15 @@ export class FloorPlanMap implements AfterViewInit, OnChanges, OnDestroy {
     if (!ll) return;
     const pt = map.latLngToContainerPoint(ll);
     const size = map.getSize();
+    // the popup of the located asset is docked at the side of the map, away from the blinking asset (never on top of it)
+    if (this.popup.kind === 'asset' && this.locateId === this.popup.id) {
+      const left = pt.x > size.x / 2;
+      if (this.anchor === null && this.dockLeft === left) return;
+      if (inZone) this.ngZone.run(() => { this.dockLeft = left; this.anchor = null; });
+      else { this.dockLeft = left; this.anchor = null; }
+      return;
+    }
+    if (this.dockLeft) this.dockLeft = false;
     const next = { x: Math.round(pt.x), y: Math.round(pt.y), inView: pt.x >= 0 && pt.y >= 0 && pt.x <= size.x && pt.y <= size.y };
     if (this.anchor && this.anchor.x === next.x && this.anchor.y === next.y && this.anchor.inView === next.inView) return;
     if (inZone) this.ngZone.run(() => (this.anchor = next));
@@ -1095,11 +1151,18 @@ export class FloorPlanMap implements AfterViewInit, OnChanges, OnDestroy {
     const f = this.assetFocus;
     const ids = new Set(f?.ids ?? []);
     for (const [id, e] of this.assetMk) e.m.getElement()?.firstElementChild?.classList.toggle('fp-am--hl', ids.has(id));
+    this.applyLocate();
     if (!f) {
       this.shownHl = '';
       return;
     }
     if (f.key === this.shownHl) return;
+    // an asset without a location: the whole plan, nothing blinks
+    if (f.locate && !f.ids.length) {
+      this.shownHl = f.key;
+      this.fitView();
+      return;
+    }
     const found = f.ids.map((id) => this.assetMk.get(id)).filter((e): e is NonNullable<typeof e> => !!e);
     if (!found.length) return; // not drawn yet (floor still loading): try again on the next update
     this.shownHl = f.key;
@@ -1125,7 +1188,10 @@ export class FloorPlanMap implements AfterViewInit, OnChanges, OnDestroy {
       const g = this.zoneGeom(z);
       return L.latLngBounds([g.s, g.w], [g.n, g.e]);
     };
-    if (found.length === 1) {
+    if (f.locate && found.length === 1) {
+      // Locate: never zoom into the zone, show the whole plan (same as Fit); the ring is visible at that zoom
+      this.fitView();
+    } else if (found.length === 1) {
       const zb = zoneBounds(found[0].zoneId);
       go(found[0].m.getLatLng(), zb ? map.getBoundsZoom(zb, false, pad) : Math.max(map.getZoom(), 1.5));
     } else {

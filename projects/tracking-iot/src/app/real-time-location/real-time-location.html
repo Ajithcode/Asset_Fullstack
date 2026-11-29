@@ -31,7 +31,7 @@
         [showLabels]="layers.labels" [showDevices]="layers.gateways" [showAssets]="layers.assets" [highlight]="highlight" [note]="followId ? '' : mapNote"
         [live]="livePoint" [liveTrail]="liveTrail" [focus]="mapFocus"
         [assetMarkers]="mapAssets" [assetFocus]="assetFocus" [showTotals]="false" (assetSelect)="select($event)" (assetLocate)="mapAssetLocate($event)" (assetSignal)="mapAssetSignal($event)"
-        (liveHover)="onLiveHover($event, mapCard)"></app-floor-plan-map>
+        (liveHover)="onLiveHover($event, mapCard)" (locateClear)="clearHighlight()"></app-floor-plan-map>
       <p *ngIf="!mapFloorId" class="map-empty muted">{{ mapNote || 'Loading floor plans…' }}</p>
       <div class="mo mo-top">
         <select class="control control-sm" [ngModel]="mapFloorId" (ngModelChange)="setFloor($event)" aria-label="Floor"><option value="">All floors</option><option *ngFor="let f of floors; trackBy: byFloor" [value]="f.id">{{ f.label }}</option></select>
@@ -65,7 +65,7 @@
         <p *ngIf="!live && !followError" class="live-note">Opening the live connection…</p>
       </div>
 
-      <div class="mo mo-legend" [class.mo-legend--fs]="fullscreen" aria-label="Legend">
+      <div class="mo mo-legend" data-theme-keep [class.mo-legend--fs]="fullscreen" aria-label="Legend">
         <button *ngIf="fullscreen" type="button" class="lg-toggle" (click)="legendOpen = !legendOpen" [attr.aria-expanded]="legendOpen">Legend</button>
         <ng-container *ngIf="!fullscreen || legendOpen">
           <span class="lg-layers" role="group" aria-label="Map layers">
@@ -234,8 +234,8 @@
 </section>
 
 <!-- Locate asset: asset list, and the LED / buzzer form of one asset -->
-<div *ngIf="locateOpen" class="overlay" (click)="closeLocate()">
-  <div class="modal loc-modal" [class.loc-modal--sig]="!!ctl" role="dialog" aria-modal="true" aria-labelledby="rtl-loc" (click)="$event.stopPropagation()">
+<div *ngIf="locateOpen" class="overlay" [class.overlay--dock]="!!ctl && !!assetFocus?.locate" (click)="closeLocate()">
+  <div class="modal loc-modal" [class.loc-modal--sig]="!!ctl" [attr.data-theme-keep]="ctl ? '' : null" role="dialog" aria-modal="true" aria-labelledby="rtl-loc" (click)="$event.stopPropagation()">
     <div class="modal-head">
       <button *ngIf="ctl" type="button" class="icon-btn loc-back" (click)="backToLocateList()" aria-label="Back to the asset list"><lucide-icon [img]="icons.ArrowLeft" [size]="17"></lucide-icon></button>
       <h2 id="rtl-loc" class="grow">Locate asset</h2>

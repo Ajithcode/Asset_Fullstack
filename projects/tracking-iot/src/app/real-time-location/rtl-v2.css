@@ -203,3 +203,8 @@ fieldset.sig-box > legend.sig-h { margin: 0 0 8px; }
 .live-panel--float.live-panel--below::before { bottom: auto; top: -22px; }
 @keyframes live-pop { from { opacity: 0; } to { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .live-panel--float { animation: none; } }
+
+/* While an asset is being located the LED / buzzer dialog sits at the bottom right (over the side column), so the blinking asset on the map stays visible */
+.overlay.overlay--dock { background: transparent; align-items: flex-end; justify-content: flex-end; pointer-events: none; }
+.overlay.overlay--dock .loc-modal { pointer-events: auto; box-shadow: 0 12px 36px rgba(15, 23, 42, .3); }
+@media (max-width: 1100px) { .overlay.overlay--dock { justify-content: center; } }
