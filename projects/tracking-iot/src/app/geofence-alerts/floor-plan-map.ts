@@ -181,7 +181,7 @@ const ASSET_SVG =
     .fp-zl--right { transform: none; border-radius: 0 6px 6px 0; }
     .fp-zl--short { max-width: 72px; }
     .fp-no-zn .fp-zone-label { display: none; }
-    .fp-live-marker { transition: transform 1.6s ease-out; }
+    .fp-live-marker { transition: transform 1.6s ease-out; cursor: pointer; }
     .leaflet-zoom-anim .fp-live-marker { transition: none; }
     .fp-live { position: relative; display: grid; place-items: center; width: 22px; height: 22px; }
     .fp-live i { position: absolute; inset: 0; border-radius: 50%; background: rgba(220, 38, 38, .35); animation: fp-live-pulse 1.6s ease-out infinite; }
@@ -284,6 +284,12 @@ export class FloorPlanMap implements AfterViewInit, OnChanges, OnDestroy {
   /** Popup buttons of an asset marker (Real-Time Location): Locate, and LED / Buzzer (the page opens its existing panel). */
   @Output() assetLocate = new EventEmitter<string>();
   @Output() assetSignal = new EventEmitter<string>();
+  /**
+   * The live marker is under the mouse: its centre in viewport (client) pixels, updated while the map pans / zooms
+   * or the marker moves; null when the mouse leaves it. Lets the page show the live details next to the marker.
+   */
+  @Output() liveHover = new EventEmitter<{ x: number; y: number } | null>();
+  private liveHovered = false;
 
   @ViewChild('host', { static: true }) private host!: ElementRef<HTMLDivElement>;
   private readonly ngZone = inject(NgZone);
@@ -346,6 +352,7 @@ export class FloorPlanMap implements AfterViewInit, OnChanges, OnDestroy {
       map.on('zoomend resize', () => this.layoutZoneLabels());
       map.on('move zoom resize', () => this.placePopup());
       map.on('click dragstart', () => this.closePopup());
+      map.on('move zoom', () => this.emitLiveHover());
       this.resize = new ResizeObserver(() => map.invalidateSize({ animate: false }));
       this.resize.observe(this.host.nativeElement);
       // floor plan / zone fill opacity (shared sliders): live, without a redraw
@@ -409,6 +416,7 @@ export class FloorPlanMap implements AfterViewInit, OnChanges, OnDestroy {
       this.liveMarker = undefined;
       this.liveLine = undefined;
       this.signalMarker = undefined;
+      this.setLiveHovered(false);
       this.shownFocus = '';
       const url = this.imageUrl;
       if (!url) return;
@@ -1162,6 +1170,7 @@ export class FloorPlanMap implements AfterViewInit, OnChanges, OnDestroy {
     this.updateSignal();
     const live = this.live;
     if (!live) {
+      this.setLiveHovered(false);
       this.liveMarker?.remove();
       this.liveLine?.remove();
       this.liveMarker = undefined;
@@ -1176,14 +1185,19 @@ export class FloorPlanMap implements AfterViewInit, OnChanges, OnDestroy {
     if (!this.liveMarker) {
       this.liveMarker = L.marker(pos, {
         keyboard: false,
-        interactive: false,
+        interactive: true,
         zIndexOffset: 1000,
         icon: L.divIcon({ className: 'fp-live-marker', html, iconSize: [22, 22], iconAnchor: [11, 11] }),
-      }).addTo(this.liveLayer);
+      })
+        .on('mouseover', () => this.setLiveHovered(true))
+        .on('mouseout', () => this.setLiveHovered(false))
+        .addTo(this.liveLayer);
     } else {
       // setLatLng moves the same element, so the CSS transition glides it to the new point
       this.liveMarker.setLatLng(pos);
+      this.trackLiveHover();
       this.liveMarker.setIcon(L.divIcon({ className: 'fp-live-marker', html, iconSize: [22, 22], iconAnchor: [11, 11] }));
+      this.emitLiveHover();
     }
 
     // the trail is gateway-to-gateway: it does not fit a marker that sits in its zone's grid spot
@@ -1203,6 +1217,41 @@ export class FloorPlanMap implements AfterViewInit, OnChanges, OnDestroy {
   private pointOf(p: LivePoint): Leaflet.LatLngExpression {
     const mk = p.assetId ? this.assetMk.get(p.assetId) : undefined;
     return mk ? mk.m.getLatLng() : this.at(p.x, p.y);
+  }
+
+  private setLiveHovered(on: boolean): void {
+    if (this.liveHovered === on) return;
+    this.liveHovered = on;
+    if (on) this.emitLiveHover();
+    else this.ngZone.run(() => this.liveHover.emit(null));
+  }
+
+  /** The marker glides by CSS transition, so while it is hovered the panel is re-placed every frame until the glide ends. */
+  private trackLiveHover(): void {
+    if (!this.liveHovered) return;
+    const end = performance.now() + 1700;
+    const tick = () => {
+      if (!this.liveHovered || this.destroyed) return;
+      this.ngZone.runOutsideAngular(() => this.emitLiveHoverPos());
+      if (performance.now() < end) requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+  }
+
+  /** While the live marker is hovered: where it is on screen now. */
+  private emitLiveHover(): void {
+    const map = this.map;
+    const marker = this.liveMarker;
+    if (!this.liveHovered || !map || !marker) return;
+    this.emitLiveHoverPos();
+  }
+
+  /** Centre of the marker as it is drawn right now (mid-glide too), in viewport px. */
+  private emitLiveHoverPos(): void {
+    const el = this.liveMarker?.getElement();
+    if (!el) return;
+    const b = el.getBoundingClientRect();
+    this.ngZone.run(() => this.liveHover.emit({ x: b.left + b.width / 2, y: b.top + b.height / 2 }));
   }
 
   private applyFocus(): void {
