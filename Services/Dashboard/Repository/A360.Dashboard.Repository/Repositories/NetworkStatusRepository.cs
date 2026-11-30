@@ -29,11 +29,13 @@ public sealed class NetworkStatusRepository : INetworkStatusRepository
     private readonly IMongoDatabase _database;
 
     private readonly ResolvedLocationReader _resolved;
+    private readonly IConfiguration _configuration;
 
     public NetworkStatusRepository(IMongoDatabase database, IConfiguration configuration)
     {
         _database = database;
         _resolved = new ResolvedLocationReader(database, configuration);
+        _configuration = configuration;
         _collection = database.GetCollection<BsonDocument>(CollectionName);
     }
 
@@ -248,7 +250,8 @@ public sealed class NetworkStatusRepository : INetworkStatusRepository
         var tagIds = status.Values.SelectMany(device => device.TagIds).Distinct().ToList();
         var assets = await ResolveRegistrationsAsync(tagIds.Select(tag => (tag, (string?)null)).ToList(), cancellationToken);
 
-        // Device Management name and type (IoTDevice): "gateway" or "repeater"
+        // Device Management name; type = "repeater" for a device in the NetworkServer's RepeaterTags list, else from its device_type
+        var repeaters = RepeaterDevices.Load(_configuration);
         var deviceInfo = new Dictionary<string, (string? Name, string? Type)>(StringComparer.Ordinal);
         foreach (var row in await _database.GetCollection<BsonDocument>("IoTDevice")
                      .Find(new BsonDocument("is_deleted", new BsonDocument("$ne", true))).ToListAsync(cancellationToken))
@@ -273,7 +276,7 @@ public sealed class NetworkStatusRepository : INetworkStatusRepository
                 device.LastSeen,
                 device.Status,
                 deviceInfo.TryGetValue(device.DeviceId, out var info) ? info.Name : null,
-                info.Type?.Contains("repeater", StringComparison.OrdinalIgnoreCase) == true ? "repeater" : "gateway"))
+                repeaters.Contains(device.DeviceId) || info.Type?.Contains("repeater", StringComparison.OrdinalIgnoreCase) == true ? "repeater" : "gateway"))
             .OrderBy(gateway => gateway.GatewayId, StringComparer.OrdinalIgnoreCase)
             .ToList();
     }
