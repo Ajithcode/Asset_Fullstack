@@ -31,6 +31,7 @@ public static class TrackingTagEndpoints
         group.MapGet("/audit-trail/options", GetAuditOptionsAsync).WithName("GetTagAuditOptions");
         group.MapGet("/asset-movement", GetAssetMovementAsync).WithName("GetTagAssetMovement");
         group.MapGet("/asset-movement/{assetId}", GetAssetMovementByAssetAsync).WithName("GetTagAssetMovementByAsset");
+        group.MapGet("/zone-visits", GetZoneVisitsAsync).WithName("GetTagZoneVisits");
 
         group.MapGet("", GetTagsAsync).WithName("GetTrackingTags");
         group.MapGet("/{tagId}", GetTagAsync).WithName("GetTrackingTagById");
@@ -259,6 +260,26 @@ public static class TrackingTagEndpoints
         return result.Items.Count == 0
             ? Results.NotFound(new { message = $"No tags in Tag Management are mapped to asset '{assetId}'." })
             : Results.Ok(result.Items[0]);
+    }
+
+    /// <summary>Zone visits (ZoneVisit): zone in / zone out (or current), time spent, newest first. from / to default to the last 24 h (max 31 days).</summary>
+    private static async Task<IResult> GetZoneVisitsAsync(
+        AssetMovementService service,
+        CancellationToken cancellationToken,
+        DateTime? from = null,
+        DateTime? to = null,
+        string? assetId = null,
+        string? tagId = null,
+        int page = 1,
+        int pageSize = DefaultPageSize)
+    {
+        var errors = MovementErrors(from, to, page, pageSize, out var fromUtc, out var toUtc);
+        if (errors.Count > 0)
+        {
+            return Results.ValidationProblem(errors);
+        }
+
+        return Results.Ok(await service.GetZoneVisitsAsync(fromUtc, toUtc, ContractText.TrimOrNull(assetId), ContractText.TrimOrNull(tagId), page, pageSize, cancellationToken));
     }
 
     private static Dictionary<string, string[]> MovementErrors(

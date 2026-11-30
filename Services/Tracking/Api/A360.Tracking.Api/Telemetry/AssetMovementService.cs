@@ -202,6 +202,73 @@ public sealed class AssetMovementService(IMongoDatabase database, IConfiguration
         return visits;
     }
 
+    // ================================================================= zone visits (ZoneVisit, written by the fast resolver)
+
+    private const string ZoneVisitCollection = "ZoneVisit";
+
+    /// <summary>
+    /// Zone visits of the tags mapped to assets, newest first: one row per ZoneVisit document (enteredAt, exitedAt, durationSec) that
+    /// overlaps [from, to]. An open visit (exitedAt null) is the current location (IsCurrent, time spent = now - enteredAt).
+    /// Zone name = MDM name of the zone id; FromZone = zone of the tag's previous visit.
+    /// </summary>
+    public async Task<ZoneVisitPage> GetZoneVisitsAsync(
+        DateTime fromUtc, DateTime toUtc, string? assetId, string? tagId, int page, int pageSize, CancellationToken ct)
+    {
+        var tags = await MappedTagsAsync(assetId, tagId, null, ct);
+        var tagByKey = new Dictionary<string, MappedTag>(StringComparer.OrdinalIgnoreCase);
+        foreach (var tag in tags) foreach (var key in tag.Keys) tagByKey.TryAdd(key, tag);
+        if (tagByKey.Count == 0) return new ZoneVisitPage(fromUtc, toUtc, 0, page, pageSize, 0, []);
+
+        var visits = C(ZoneVisitCollection);
+        var filter = new BsonDocument
+        {
+            { "tagId", new BsonDocument("$in", new BsonArray(tagByKey.Keys.Select(k => k.ToLowerInvariant()).Distinct())) },
+            { "enteredAt", new BsonDocument("$lt", toUtc) },
+            { "$or", new BsonArray
+                {
+                    new BsonDocument("exitedAt", BsonNull.Value),
+                    new BsonDocument("exitedAt", new BsonDocument("$gte", fromUtc))
+                } }
+        };
+
+        var total = (int)await visits.CountDocumentsAsync(filter, cancellationToken: ct);
+        var rows = await visits.Find(filter).Sort(new BsonDocument { { "enteredAt", -1 }, { "_id", -1 } })
+            .Skip((page - 1) * pageSize).Limit(pageSize).ToListAsync(ct);
+
+        // previous visit of each tag (the visit just before the oldest row of that tag on this page, and the ones between)
+        var previous = new Dictionary<string, List<BsonDocument>>(StringComparer.Ordinal);
+        foreach (var group in rows.GroupBy(r => Str(r, "tagId") ?? string.Empty))
+        {
+            var newest = group.Max(r => r["enteredAt"].ToUniversalTime());
+            previous[group.Key] = await visits
+                .Find(new BsonDocument { { "tagId", group.Key }, { "enteredAt", new BsonDocument("$lte", newest) } })
+                .Sort(new BsonDocument { { "enteredAt", -1 }, { "_id", -1 } }).Limit(group.Count() + 1).ToListAsync(ct);
+        }
+
+        var zoneNames = await ZoneNames.GetAsync(database, ct);
+        var now = DateTime.UtcNow;
+        string? ZoneOf(BsonDocument d) => zoneNames.Resolve(Str(d, "zoneId"), null) ?? Str(d, "zoneId");
+
+        var items = rows.Select(r =>
+        {
+            var tag = Str(r, "tagId") ?? string.Empty;
+            tagByKey.TryGetValue(tag, out var mapped);
+            var entered = r["enteredAt"].ToUniversalTime();
+            DateTime? exited = r.GetValue("exitedAt", BsonNull.Value).IsValidDateTime ? r["exitedAt"].ToUniversalTime() : null;
+            var duration = exited is null ? (now - entered).TotalSeconds
+                : r.GetValue("durationSec", BsonNull.Value).IsNumeric ? r["durationSec"].ToDouble() : (exited.Value - entered).TotalSeconds;
+            var list = previous.GetValueOrDefault(tag);
+            var index = list?.FindIndex(d => d["_id"] == r["_id"]) ?? -1;
+            var before = index >= 0 && index + 1 < list!.Count ? list[index + 1] : null;
+            return new ZoneVisitItem(
+                r["_id"].ToString()!, mapped?.AssetRegistrationId ?? Str(r, "assetId"), mapped?.AssetCode, mapped?.AssetName, tag,
+                Str(r, "zoneId"), ZoneOf(r), before is null ? null : ZoneOf(before),
+                entered, exited, exited is null, Math.Round(Math.Max(0, duration), 1));
+        }).ToList();
+
+        return new ZoneVisitPage(fromUtc, toUtc, total, page, pageSize, (int)Math.Ceiling(total / (double)pageSize), items);
+    }
+
     /// <summary>Tags mapped to an asset in Tag Management, with every id a reading may carry for them (lower case).</summary>
     private async Task<List<MappedTag>> MappedTagsAsync(string? assetId, string? tagId, string? technology, CancellationToken ct)
     {
@@ -410,3 +477,13 @@ public sealed record MovementVisit(
     DateTime To,
     double Minutes,
     int Readings);
+
+/// <param name="Total">Visits in the period (all pages).</param>
+public sealed record ZoneVisitPage(DateTime From, DateTime To, int Total, int Page, int PageSize, int TotalPages, List<ZoneVisitItem> Items);
+
+/// <summary>One stay of a tag (asset) in one zone. ExitedAt null / IsCurrent = still there; DurationSec is the time spent so far then.</summary>
+/// <param name="FromZoneName">Zone of the tag's previous visit; null for its first visit.</param>
+public sealed record ZoneVisitItem(
+    string VisitId, string? AssetRegistrationId, string? AssetCode, string? AssetName, string TagId,
+    string? ZoneId, string? ZoneName, string? FromZoneName,
+    DateTime EnteredAt, DateTime? ExitedAt, bool IsCurrent, double DurationSec);
