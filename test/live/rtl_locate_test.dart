@@ -261,6 +261,33 @@ void main() {
     });
   });
 
+  // ------------------------------------------------------------------ gateways / repeaters
+
+  group('Gateways and repeaters on the map', () {
+    setUp(() {
+      backend.on('GET', '/api/dashboards/network-status/gateways', (_) => const FakeReply(200, [
+        {'gatewayId': 'ac233fc0ffee', 'name': 'Gateway_01', 'type': 'gateway', 'status': 'Online', 'assetsInRange': 10, 'assetCount': 8, 'tagCount': 10, 'lastSeenAt': '2026-11-19T10:14:55Z', 'assets': <Object>[], 'unlinkedTagIds': <Object>[]},
+        {'gatewayId': 'ac233fc0beef', 'name': 'Repeater_A', 'type': 'repeater', 'status': 'Idle', 'assetsInRange': 3, 'assetCount': 2, 'tagCount': 3, 'lastSeenAt': '2026-11-19T10:10:00Z'},
+      ]));
+    });
+
+    testWidgets('a repeater is drawn with the repeater icon; the sheet shows name, type, status and assets in range', (tester) async {
+      await open(tester);
+      final gw = find.byKey(const ValueKey('rtl-gw-gw-02'));
+      await tester.ensureVisible(gw);
+      await tester.pumpAndSettle();
+      expect(find.descendant(of: gw, matching: find.byIcon(Icons.cell_tower_rounded)), findsOneWidget, reason: 'repeater icon');
+      expect(find.descendant(of: find.byKey(const ValueKey('rtl-gw-ac233fc0ffee')), matching: find.byIcon(Icons.router_rounded)), findsOneWidget, reason: 'a gateway keeps the router icon');
+      tester.widget<GestureDetector>(find.descendant(of: gw, matching: find.byType(GestureDetector)).first).onTap!(); // the marker may sit under the header
+      await tester.pumpAndSettle();
+      expect(find.text('Repeater_A'), findsOneWidget);
+      expect(find.text('Repeater · AC233FC0BEEF'), findsOneWidget);
+      expect(find.text('Assets in range'), findsOneWidget);
+      expect(find.text('3'), findsWidgets);
+      expect(tester.widget<Text>(find.byKey(const ValueKey('rtl-gw-status'))).data, 'Idle', reason: '10:10 vs server 10:15 = Idle');
+    });
+  });
+
   // ------------------------------------------------------------------ deep link (doc 7.3)
 
   group('Deep link ?asset=&tag=&action=', () {

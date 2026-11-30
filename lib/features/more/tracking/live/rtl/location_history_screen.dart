@@ -5,7 +5,6 @@ import 'package:intl/intl.dart';
 import 'package:asset360_mobile/app/theme/app_colors.dart';
 import 'package:asset360_mobile/app/theme/app_text.dart';
 import 'package:asset360_mobile/core/widgets/widgets.dart';
-import 'package:asset360_mobile/data/api/api_exception.dart';
 import 'package:asset360_mobile/data/repositories/rtl_repository.dart';
 import 'package:asset360_mobile/data/repositories/sub_assets_repository.dart';
 import 'package:asset360_mobile/features/more/tracking/live/rtl/rtl_events.dart' show LivePageFrame;
@@ -35,10 +34,10 @@ class _LocationHistoryScreenState extends ConsumerState<LocationHistoryScreen> {
   @override
   Widget build(BuildContext context) {
     final async = ref.watch(locationHistoryProvider(_q));
-    final movement = async.value;
+    final history = async.value;
     final name = [
-      widget.assetName ?? movement?.assetName,
-      movement?.assetCode,
+      widget.assetName ?? history?.assetName,
+      history?.assetCode,
     ].nonNulls.where((s) => s.isNotEmpty).toSet().join(' · ');
     return LivePageFrame(
       onRefresh: () async => ref.invalidate(locationHistoryProvider(_q)),
@@ -61,32 +60,28 @@ class _LocationHistoryScreenState extends ConsumerState<LocationHistoryScreen> {
         async.when(
           skipLoadingOnReload: false,
           loading: () => const ListSkeleton(rows: 4),
-          error: (e, _) {
-            final x = ApiException.from(e);
-            if (x.kind == ApiErrorKind.notFound) {
-              return const EmptyState(
-                icon: Icons.sell_outlined,
-                title: 'No tag linked',
-                message: 'No tag in Tag Management is mapped to this asset, so there is no location history.',
-              );
-            }
-            return LoadErrorState(error: e, onRetry: () => ref.invalidate(locationHistoryProvider(_q)));
-          },
-          data: (m) => _Visits(visits: m?.visits ?? const [], range: _range),
+          error: (e, _) => LoadErrorState(error: e, onRetry: () => ref.invalidate(locationHistoryProvider(_q))),
+          data: (h) => h.noTag
+              ? const EmptyState(
+                  icon: Icons.sell_outlined,
+                  title: 'No tag linked',
+                  message: 'No tag in Tag Management is mapped to this asset, so there is no location history.',
+                )
+              : _Visits(visits: h.visits, range: _range),
         ),
       ],
     );
   }
 }
 
-class _Visits extends StatelessWidget {
+class _Visits extends ConsumerWidget {
   const _Visits({required this.visits, required this.range});
 
   final List<LocationVisit> visits;
   final HistoryRange range;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     if (visits.isEmpty) {
       return EmptyState(
         icon: Icons.history_rounded,
@@ -95,14 +90,14 @@ class _Visits extends StatelessWidget {
       );
     }
     final events = historyEvents(visits);
-    // Newest first, like an event log.
+    // Newest first (the zone-visits order); zone ids are mapped to the CURRENT names by the zones list.
     return AppCard(
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
       child: Column(
         children: [
-          for (final (i, e) in events.reversed.indexed) ...[
+          for (final (i, e) in events.indexed) ...[
             if (i > 0) Divider(height: 1, color: AppColors.divider),
-            HistoryEventRow(event: e),
+            HistoryEventRow(event: e, zones: ref.watch(zoneDirectoryProvider)),
           ],
         ],
       ),
@@ -112,9 +107,12 @@ class _Visits extends StatelessWidget {
 
 /// One Zone In / Zone Out row.
 class HistoryEventRow extends StatelessWidget {
-  const HistoryEventRow({super.key, required this.event});
+  const HistoryEventRow({super.key, required this.event, this.zones = const ZoneDirectory()});
 
   final HistoryEvent event;
+
+  /// The zones list: zoneId / fromZoneId → current name.
+  final ZoneDirectory zones;
 
   @override
   Widget build(BuildContext context) {
@@ -123,10 +121,10 @@ class HistoryEventRow extends StatelessWidget {
     final when = e.at == null ? '' : DateFormat('d MMM, HH:mm').format(e.at!.toLocal());
     final color = e.isIn ? AppColors.green : AppColors.orange;
     final detail = [
-      if (e.isIn) v.movement else v.place,
+      if (e.isIn) v.movementWith(zones) else v.placeWith(zones),
       if (v.floorName != null && v.floorName!.isNotEmpty) v.floorName!,
     ].join(' · ');
-    final spent = e.minutes == null ? null : (e.soFar ? '${minutesText(e.minutes!)} so far' : 'Time spent ${minutesText(e.minutes!)}');
+    final spent = e.minutes == null ? null : (e.soFar ? 'Current · ${minutesText(e.minutes!)} so far' : 'Time spent ${minutesText(e.minutes!)}');
     return Padding(
       key: ValueKey('history-${e.type.replaceAll(' ', '').toLowerCase()}-${e.at?.toIso8601String()}'),
       padding: const EdgeInsets.symmetric(vertical: 10),

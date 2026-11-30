@@ -31,9 +31,9 @@ class _LiveAssetRowState extends ConsumerState<LiveAssetRow> {
   Widget build(BuildContext context) {
     final item = widget.item;
     final index = ref.watch(subAssetIndexProvider).value;
-    final subs = index?.forTag(item.assetTag) ?? const [];
+    final subs = index?.forAsset(assetRegistrationId: item.assetRegistrationId, assetTag: item.assetTag) ?? const [];
     // An item that is itself an Asset with a tag gets "Sub asset of <parent name>" (the web's list note).
-    final note = index?.parentNote(item.assetTag);
+    final note = index?.parentNote(assetRegistrationId: item.assetRegistrationId, assetTag: item.assetTag);
     final tile = note == null
         ? _tile(context, ref)
         : Column(

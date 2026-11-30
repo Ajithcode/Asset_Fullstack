@@ -49,9 +49,10 @@ class AlertPoll {
 ///   clock, never the phone's) and no `status`, so an alert acknowledged elsewhere comes back with another status;
 /// - an item that is Open is kept / updated; any other status drops it from the list;
 /// - an alertId is announced at most once;
-/// - the `zone` text is the CURRENT MDM zone name at read time (doc 8 / 3), so a kept alert would show an old name after
-///   a rename: at least every [fullReadEvery] (60 s) the Open list is read again from scratch (no `since`) and replaces
-///   the kept items, so no zone name is older than ~60 s.
+/// - the `zone` text is the CURRENT MDM zone name at read time, so a kept alert would show an old name after a rename. Items
+///   with a `zoneId` (30 Nov) are mapped to the current name through the zones list when shown, so they need nothing more; only
+///   while a kept item has NO `zoneId` (older server / outdoor geofence) the Open list is read again from scratch (no `since`)
+///   at least every [fullReadEvery] (60 s) and replaces the kept items.
 class AlertFeedEngine {
   AlertFeedEngine(this.api, {this.firstLimit = 100, this.nextLimit = 200, this.maxItems = 200, this.fullReadEvery = const Duration(seconds: 60)});
 
@@ -97,7 +98,8 @@ class AlertFeedEngine {
   Future<AlertPoll> poll({DateTime? now}) async {
     final firstCall = _since == null;
     final at = now ?? DateTime.now().toUtc();
-    final full = firstCall || _lastFull == null || at.difference(_lastFull!) >= fullReadEvery;
+    final needsFullRead = _items.values.any((a) => a.zoneId == null);
+    final full = firstCall || _lastFull == null || (needsFullRead && at.difference(_lastFull!) >= fullReadEvery);
     final feed = full
         ? await api.feed(status: alertStatusOpen, limit: firstLimit)
         : await api.feed(since: _since, limit: nextLimit);

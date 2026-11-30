@@ -36,27 +36,51 @@ class _SignedIn extends SessionNotifier {
   SessionState build() => super.build().copyWith(loggedIn: true, rememberMe: true);
 }
 
+/// Zone ids are GUIDs (the demo zones are NAMED ZONE_1 ... ZONE_4); the zones list gives their CURRENT names.
+const _zoneA = '2395c570-5a95-49b0-b2ce-8fb3ae20e7a2', _zoneB = 'ea8e3483-8d75-4b90-abbe-8d04a84bc158', _zoneC = '9b61f2c8-4525-4d8e-b3c7-4f5b4d3c75ad';
+
+const _zones = [
+  {'zoneId': _zoneA, 'mdmZoneId': '6b091709d56074949ee6857d', 'name': 'Hall A (renamed)', 'code': '22', 'floorPlanId': 'fp-001', 'floorName': 'Groundfloor', 'siteId': 's1', 'siteName': 'Head Office'},
+  {'zoneId': _zoneB, 'mdmZoneId': null, 'name': 'Hall B', 'code': null, 'floorPlanId': 'fp-001', 'floorName': 'Groundfloor', 'siteId': 's1', 'siteName': 'Head Office'},
+  {'zoneId': _zoneC, 'mdmZoneId': null, 'name': 'Hall C', 'code': null, 'floorPlanId': 'fp-001', 'floorName': 'Groundfloor', 'siteId': 's1', 'siteName': 'Head Office'},
+];
+
+/// GET /api/tag-ids/zone-visits, newest first, in two pages (pageSize 200 asked; the fake serves 2 rows per page).
+Map<String, Object?> _zoneVisitsPage(int page) => {
+  'from': '2026-11-29T10:00:00Z',
+  'to': '2026-11-30T10:00:00Z',
+  'total': 3,
+  'page': page,
+  'pageSize': 2,
+  'totalPages': 2,
+  'items': page == 1
+      ? [
+          {'visitId': 'c30000a3f570:3', 'assetRegistrationId': 'AR000001', 'assetCode': 'TAG-0001', 'assetName': 'Diesel Generator 500 kVA', 'tagId': 'c30000a3f570', 'zoneId': _zoneC, 'zoneName': 'Hall C (old)', 'fromZoneName': 'Hall B (old)', 'fromZoneId': _zoneB, 'enteredAt': '2026-11-30T09:12:00Z', 'exitedAt': null, 'isCurrent': true, 'durationSec': 3120.4},
+          {'visitId': 'c30000a3f570:2', 'assetRegistrationId': 'AR000001', 'assetCode': 'TAG-0001', 'assetName': 'Diesel Generator 500 kVA', 'tagId': 'c30000a3f570', 'zoneId': _zoneB, 'zoneName': 'Hall B (old)', 'fromZoneName': 'Hall A (old)', 'fromZoneId': _zoneA, 'enteredAt': '2026-11-30T07:00:00Z', 'exitedAt': '2026-11-30T09:12:00Z', 'isCurrent': false, 'durationSec': 7920.0},
+        ]
+      : [
+          {'visitId': 'c30000a3f570:1', 'assetRegistrationId': 'AR000001', 'assetCode': 'TAG-0001', 'assetName': 'Diesel Generator 500 kVA', 'tagId': 'c30000a3f570', 'zoneId': _zoneA, 'zoneName': 'Hall A (old)', 'fromZoneName': null, 'fromZoneId': null, 'enteredAt': '2026-11-29T10:05:00Z', 'exitedAt': '2026-11-30T07:00:00Z', 'isCurrent': false, 'durationSec': 74100.0},
+        ],
+};
+
+/// The older asset-movement/{assetId} shape (the asset item itself), for the fallback.
 const _history = {
   'assetRegistrationId': 'AR000001',
   'assetCode': 'TAG-0001',
   'assetName': 'Diesel Generator 500 kVA',
   'tagIds': ['C30000A3F570'],
-  'gatewayCount': 2,
-  'zoneCount': 3,
-  'movementCount': 2,
-  'readingCount': 420,
   'history': [
-    {'fromPlace': null, 'zoneId': 'ZONE_1', 'zoneName': 'Hall A', 'zoneCode': 'A', 'floorName': 'Groundfloor', 'gatewayIds': ['ac233fc29bfc'], 'from': '2026-11-29T10:05:00Z', 'to': '2026-11-29T14:20:00Z', 'minutes': 255.0, 'readings': 300},
-    {'fromPlace': 'Hall A', 'zoneId': 'ZONE_2', 'zoneName': 'Hall B', 'floorName': 'Groundfloor', 'gatewayIds': ['ac233fc0ffee2'], 'from': '2026-11-29T14:20:00Z', 'to': '2026-11-30T09:58:00Z', 'minutes': 120.0, 'readings': 120},
+    {'fromPlace': null, 'zoneId': _zoneA, 'zoneName': 'Hall A', 'floorName': 'Groundfloor', 'gatewayIds': ['ac233fc29bfc'], 'from': '2026-11-29T10:05:00Z', 'to': '2026-11-29T14:20:00Z', 'minutes': 255.0, 'readings': 300},
+    {'fromPlace': 'Hall A', 'zoneId': _zoneB, 'zoneName': 'Hall B', 'floorName': 'Groundfloor', 'gatewayIds': ['ac233fc0ffee2'], 'from': '2026-11-29T14:20:00Z', 'to': '2026-11-30T09:58:00Z', 'minutes': 120.0, 'readings': 120},
     {'fromPlace': 'Hall B', 'zoneId': null, 'zoneName': null, 'floorName': null, 'gatewayIds': ['ac233fc0aaaa'], 'from': '2026-11-30T09:58:00Z', 'to': '2026-11-30T10:14:00Z', 'minutes': 16.0, 'readings': 14},
   ],
 };
 
 const _hierarchy = [
-  {'id': 'h-1', 'itemKind': 'Asset', 'parentId': null, 'parentName': null, 'name': 'Diesel Generator 500 kVA', 'assetTag': 'TAG-0001', 'assetTypeName': 'Generator', 'status': 'Active', 'childCount': 2},
-  {'id': 'h-3', 'itemKind': 'Part', 'parentId': 'h-1', 'parentName': 'Diesel Generator 500 kVA', 'name': 'Fuel filter', 'assetTag': null, 'assetTypeName': 'Filter', 'status': 'Active', 'childCount': 0},
-  {'id': 'h-2', 'itemKind': 'Part', 'parentId': 'h-1', 'parentName': 'Diesel Generator 500 kVA', 'name': 'Air filter', 'assetTag': null, 'assetTypeName': 'Filter', 'status': 'Active', 'childCount': 1},
-  {'id': 'h-4', 'itemKind': 'Asset', 'parentId': 'h-1', 'parentName': 'Diesel Generator 500 kVA', 'name': 'Chiller Unit 2', 'assetTag': 'tag-0002 ', 'assetTypeName': 'Chiller', 'status': 'Active', 'childCount': 0},
+  {'id': 'h-1', 'itemKind': 'Asset', 'parentId': null, 'parentName': null, 'name': 'Diesel Generator 500 kVA', 'assetTag': 'TAG-0001', 'assetTypeName': 'Generator', 'status': 'Active', 'childCount': 2, 'assetRegistrationId': 'AR000001'},
+  {'id': 'h-3', 'itemKind': 'Part', 'parentId': 'h-1', 'parentName': 'Diesel Generator 500 kVA', 'name': 'Fuel filter', 'assetTag': null, 'assetTypeName': 'Filter', 'status': 'Active', 'childCount': 0, 'assetRegistrationId': null},
+  {'id': 'h-2', 'itemKind': 'Part', 'parentId': 'h-1', 'parentName': 'Diesel Generator 500 kVA', 'name': 'Air filter', 'assetTag': null, 'assetTypeName': 'Filter', 'status': 'Active', 'childCount': 1, 'assetRegistrationId': null},
+  {'id': 'h-4', 'itemKind': 'Asset', 'parentId': 'h-1', 'parentName': 'Diesel Generator 500 kVA', 'name': 'Chiller Unit 2', 'assetTag': 'tag-0002 ', 'assetTypeName': 'Chiller', 'status': 'Active', 'childCount': 0, 'assetRegistrationId': 'AR000002'},
 ];
 
 Map<String, Object?> _tagRow(String tag, String? asset, {String status = 'Assigned', String? code, String? name}) => {
@@ -76,6 +100,8 @@ void main() {
     backend = FakeAssetBackend()
       ..seedTracking(DateTime.now)
       ..seedRtl();
+    backend.on('GET', '/api/tag-ids/zone-visits', (o) => FakeReply(200, _zoneVisitsPage(int.tryParse(o.uri.queryParameters['page'] ?? '1') ?? 1)));
+    backend.on('GET', '/api/real-time-location/zones', (_) => const FakeReply(200, _zones));
     backend.on('GET', '/api/tag-ids/asset-movement/AR000001', (_) => const FakeReply(200, _history));
     backend.on('GET', '/api/asset-hierarchy', (_) => const FakeReply(200, _hierarchy));
     debugApiMode = true;
@@ -132,65 +158,81 @@ void main() {
 
   // ------------------------------------------------------------------ 6. history
 
-  group('Location History screen', () {
-    testWidgets('24 h by default (no from / to: the server\'s UTC clock); Zone In / Zone Out per visit, the last visit "so far"', (tester) async {
+  group('Location History screen (GET /api/tag-ids/zone-visits)', () {
+    List<RequestOptions> visitCalls() => backend.calls('GET', '/api/tag-ids/zone-visits');
+
+    testWidgets('24 h by default (no from / to), all pages (pageSize 200), newest first; Zone In = enteredAt, Zone Out = exitedAt, current = "so far"; names mapped by id from the zones list', (tester) async {
       await open(tester, Routes.locationHistory('AR000001', name: 'Diesel Generator 500 kVA'));
-      final calls = backend.calls('GET', '/api/tag-ids/asset-movement/AR000001');
-      expect(calls, hasLength(1));
-      expect(q(calls.single), isEmpty, reason: 'the server default: last 24 h');
+      final calls = visitCalls();
+      expect([for (final c in calls) q(c)['page']], ['1', '2'], reason: 'every page is loaded');
+      expect(q(calls.first)['assetId'], 'AR000001');
+      expect(q(calls.first)['pageSize'], '200');
+      expect(q(calls.first).containsKey('from'), isFalse, reason: 'the server default: last 24 h');
       expect(find.text('Location History'), findsOneWidget);
       expect(find.text('24 h'), findsOneWidget);
       expect(find.text('7 d'), findsOneWidget);
       expect(find.text('31 d'), findsOneWidget);
-      // 3 visits = Zone In ×3 + Zone Out ×2 (the last visit has none).
-      await see(tester, find.textContaining('Hall A → Hall B'));
+      // 3 visits = Zone In ×3 + Zone Out ×2 (the current visit has none).
+      await see(tester, find.textContaining('Hall B → Hall C'));
       expect(find.text('Zone In'), findsNWidgets(3));
       expect(find.text('Zone Out'), findsNWidgets(2));
-      expect(find.textContaining('Hall A → Hall B'), findsOneWidget, reason: 'fromPlace → zoneName');
-      expect(find.textContaining('Time spent 4 h 15 min'), findsOneWidget, reason: 'the Zone Out of the first visit');
-      // The last visit: no zone name, no zone id → Gateway <id>; "x min so far", from → to.
-      expect(find.textContaining('Hall B → Gateway ac233fc0aaaa'), findsOneWidget);
-      expect(find.text('16 min so far'), findsOneWidget);
-      // Newest first (the web reference is not available; the visit logic is the doc's): the current visit is on top.
-      final newest = tester.getTopLeft(find.textContaining('Hall B → Gateway ac233fc0aaaa')).dy;
-      final oldest = tester.getTopLeft(find.text('Hall A · Groundfloor').last).dy;
-      expect(newest, lessThan(oldest), reason: 'newest first');
+      // fromZoneName → zoneName, mapped by fromZoneId / zoneId to the CURRENT names (the rows carry old names).
+      expect(find.textContaining('Hall B → Hall C'), findsOneWidget);
+      expect(find.textContaining('Hall A (renamed) → Hall B'), findsOneWidget);
+      expect(find.textContaining('(old)'), findsNothing);
+      expect(find.text('Current · 52 min so far'), findsOneWidget, reason: 'isCurrent, durationSec 3120 s');
+      expect(find.textContaining('Time spent 2 h 12 min'), findsOneWidget, reason: 'the Zone Out of the closed visit');
+      // Newest first by enteredAt: the current visit is on top.
+      final top = tester.getTopLeft(find.textContaining('Hall B → Hall C')).dy;
+      final bottom = tester.getTopLeft(find.text('Hall A (renamed)').last).dy;
+      expect(top, lessThan(bottom), reason: 'newest first');
     });
 
-    testWidgets('range chips 7 d and 31 d send an explicit UTC period (31 days at most)', (tester) async {
+    testWidgets('range chips 7 d and 31 d send an explicit UTC period (31 days at most); 24 h sends none', (tester) async {
       await open(tester, Routes.locationHistory('AR000001'));
       await tester.tap(find.byKey(const ValueKey('history-range-d7')));
       await tester.pumpAndSettle();
-      var p = q(backend.calls('GET', '/api/tag-ids/asset-movement/AR000001').last);
+      var p = q(visitCalls().last);
       var span = DateTime.parse(p['to']!).difference(DateTime.parse(p['from']!));
       expect(span, const Duration(days: 7));
       expect(p['to']!.endsWith('Z'), isTrue, reason: 'ISO UTC');
       await tester.tap(find.byKey(const ValueKey('history-range-d31')));
       await tester.pumpAndSettle();
-      p = q(backend.calls('GET', '/api/tag-ids/asset-movement/AR000001').last);
+      p = q(visitCalls().last);
       span = DateTime.parse(p['to']!).difference(DateTime.parse(p['from']!));
       expect(span, const Duration(days: 31));
       await tester.tap(find.byKey(const ValueKey('history-range-h24')));
       await tester.pumpAndSettle();
-      expect(q(backend.calls('GET', '/api/tag-ids/asset-movement/AR000001').last), isEmpty);
+      expect(q(visitCalls().last).containsKey('from'), isFalse);
     });
 
-    testWidgets('no tag mapped to the asset (404) → "No tag linked"; no visits → an empty state', (tester) async {
-      backend.on('GET', '/api/tag-ids/asset-movement/AR000009', (_) => const FakeReply(404, {'message': "No tags in Tag Management are mapped to asset 'AR000009'."}));
-      await open(tester, Routes.locationHistory('AR000009'));
-      expect(find.text('No tag linked'), findsOneWidget);
-      backend.on('GET', '/api/tag-ids/asset-movement/AR000008', (_) => const FakeReply(200, {'assetRegistrationId': 'AR000008', 'tagIds': ['c3'], 'history': <Object>[]}));
-      await open(tester, Routes.locationHistory('AR000008'));
+    testWidgets('no visits → an empty state', (tester) async {
+      backend.on('GET', '/api/tag-ids/zone-visits', (_) => const FakeReply(200, {'items': <Object>[], 'total': 0, 'page': 1, 'pageSize': 200, 'totalPages': 0}));
+      await open(tester, Routes.locationHistory('AR000001'));
       expect(find.text('No location history'), findsOneWidget);
     });
 
-    testWidgets('the asset screen has a Location History action; the map\'s asset card has one too', (tester) async {
+    testWidgets('an older server (zone-visits 404): falls back to asset-movement/{assetId}; its item shape, the last visit is current; a 404 there = "No tag linked"', (tester) async {
+      backend.on('GET', '/api/tag-ids/zone-visits', (_) => const FakeReply(404, {'message': 'Not Found'}));
+      await open(tester, Routes.locationHistory('AR000001'));
+      expect(backend.calls('GET', '/api/tag-ids/asset-movement/AR000001'), hasLength(1));
+      await see(tester, find.textContaining('Hall A → Hall B'));
+      expect(find.text('Zone In'), findsNWidgets(3));
+      expect(find.text('Zone Out'), findsNWidgets(2));
+      expect(find.textContaining('Hall B → Gateway ac233fc0aaaa'), findsOneWidget, reason: 'no zone name / id: the gateway');
+      expect(find.text('Current · 16 min so far'), findsOneWidget);
+      backend.on('GET', '/api/tag-ids/asset-movement/AR000009', (_) => const FakeReply(404, {'message': "No tags in Tag Management are mapped to asset 'AR000009'."}));
+      await open(tester, Routes.locationHistory('AR000009'));
+      expect(find.text('No tag linked'), findsOneWidget);
+    });
+
+    testWidgets('the asset screen has a Location History action', (tester) async {
       await open(tester, '/assets/detail/AR000001');
       expect(find.byKey(const ValueKey('action-location-history')), findsOneWidget);
       await tester.tap(find.byKey(const ValueKey('action-location-history')));
       await tester.pumpAndSettle();
       expect(find.text('Location History'), findsWidgets);
-      expect(backend.calls('GET', '/api/tag-ids/asset-movement/AR000001'), isNotEmpty);
+      expect(visitCalls(), isNotEmpty);
     });
   });
 
@@ -236,6 +278,7 @@ void main() {
       final tagCalls = [for (final r in backend.calls('GET', '/api/tag-ids')) if (r.uri.queryParameters.containsKey('page')) r];
       expect([for (final r in tagCalls) r.uri.queryParameters['page']], ['1', '2'], reason: 'all pages');
       expect(tagCalls.first.uri.queryParameters['pageSize'], '200');
+      expect(tagCalls.first.uri.queryParameters['assetRegistrationId'], 'AR000001', reason: 'the filter: only that asset\'s tags (an older server ignores it and the paging finds the tag)');
       final v = rtl(tester)!;
       expect((v.focusAsset, v.focusTag, v.action), ('AR000001', 'c30000a3f571', 'signal'), reason: 'the Inactive tag is skipped; LED = signal');
     });
@@ -282,6 +325,23 @@ void main() {
       expect(find.byKey(const ValueKey('sub-led-h-2')), findsOneWidget);
       expect(find.byKey(const ValueKey('sub-live-h-2')), findsOneWidget);
       expect(find.byKey(const ValueKey('sub-locate-h-2')), findsOneWidget);
+    });
+
+    testWidgets('an older server (no assetRegistrationId on the nodes): the asset-tag text still matches', (tester) async {
+      backend.on('GET', '/api/asset-hierarchy', (_) => FakeReply(200, [
+        for (final i in _hierarchy) {...i}..remove('assetRegistrationId'),
+      ]));
+      await open(tester, Routes.assets);
+      expect(find.byKey(const ValueKey('sub-toggle-AR000001')), findsOneWidget);
+      expect(find.text('3 sub assets'), findsOneWidget);
+    });
+
+    testWidgets('a parent with a null assetRegistrationId is not an asset: no sub assets by tag text', (tester) async {
+      backend.on('GET', '/api/asset-hierarchy', (_) => FakeReply(200, [
+        for (final i in _hierarchy) {...i, if (i['id'] == 'h-1') 'assetRegistrationId': null},
+      ]));
+      await open(tester, Routes.assets);
+      expect(find.byKey(const ValueKey('sub-toggle-AR000001')), findsNothing);
     });
 
     testWidgets('hierarchy failure → the list without sub assets', (tester) async {

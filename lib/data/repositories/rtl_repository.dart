@@ -28,6 +28,57 @@ export 'package:asset360_mobile/data/tracking/rtl_logic.dart';
 
 final rtlApiProvider = Provider<RtlApi>((ref) => RtlApi(ref.watch(trackingClientProvider)));
 
+/// The zones list (GET /api/real-time-location/zones): zoneId → current name. Loaded when first watched, refreshed every
+/// [refreshEvery] while something watches it, and (via [ensure]) when an unknown zoneId appears. A failed read keeps the
+/// last list (names then fall back to the message's `zoneName`, then the id). Never stored beyond the session.
+class ZoneDirectoryNotifier extends Notifier<ZoneDirectory> {
+  /// ~60 s (61, so it never shares a timer slot with the 60 s overview reconcile).
+  static const refreshEvery = Duration(seconds: 61);
+
+  /// An unknown zoneId re-reads the list at most this often.
+  static const unknownRetry = Duration(seconds: 10);
+
+  Timer? _timer;
+  bool _busy = false;
+  DateTime? _lastTry;
+
+  @override
+  ZoneDirectory build() {
+    ref.onDispose(() => _timer?.cancel());
+    scheduleMicrotask(() {
+      if (ref.mounted) unawaited(refresh());
+    });
+    return const ZoneDirectory();
+  }
+
+  Future<void> refresh() async {
+    if (_busy) return;
+    _busy = true;
+    _lastTry = DateTime.now();
+    try {
+      final zones = await ref.read(rtlApiProvider).getZones();
+      if (ref.mounted) state = ZoneDirectory.of(zones, DateTime.now());
+    } catch (_) {
+      // Keep the last list: names fall back to the message's own `zoneName`, then the id.
+    } finally {
+      _busy = false;
+      if (ref.mounted) {
+        _timer?.cancel();
+        _timer = TrkLiveNotifier.startTimer(refreshEvery, () => unawaited(refresh()));
+      }
+    }
+  }
+
+  /// Reads the list again soon when one of [ids] is not in it.
+  void ensure(Iterable<String?> ids) {
+    if (_busy || ids.every(state.knows)) return;
+    final last = _lastTry;
+    if (last == null || DateTime.now().difference(last) >= unknownRetry) unawaited(refresh());
+  }
+}
+
+final zoneDirectoryProvider = NotifierProvider.autoDispose<ZoneDirectoryNotifier, ZoneDirectory>(ZoneDirectoryNotifier.new);
+
 class RtlState {
   const RtlState({
     this.overview,
@@ -179,6 +230,10 @@ class RtlNotifier extends Notifier<RtlState> implements LivePoller {
   static const pollInterval = Duration(seconds: 10);
   static const reconcileDelay = Duration(milliseconds: 2500);
 
+  /// While the screen is open the Online / Idle / Offline labels are re-derived from `timestamp` this often (a quiet tag is
+  /// not re-sent by the server).
+  static const ageInterval = Duration(seconds: 15);
+
   /// Tests replace the socket connector.
   static LiveSocketConnector? debugConnector;
 
@@ -186,7 +241,8 @@ class RtlNotifier extends Notifier<RtlState> implements LivePoller {
   final _tags = TagLiveList();
   final _movedAt = <String, DateTime>{};
   RtlOverview? _base;
-  Timer? _timer, _reconcileTimer, _moveTimer;
+  Timer? _timer, _reconcileTimer, _moveTimer, _ageTimer;
+  ProviderSubscription<ZoneDirectory>? _zonesSub;
   TagsLiveSocket? _socket;
   bool _busy = false;
   bool _again = false;
@@ -210,6 +266,8 @@ class RtlNotifier extends Notifier<RtlState> implements LivePoller {
       _timer?.cancel();
       _reconcileTimer?.cancel();
       _moveTimer?.cancel();
+      _ageTimer?.cancel();
+      _zonesSub?.close();
       unawaited(_socket?.stop());
     });
     return const RtlState();
@@ -238,7 +296,14 @@ class RtlNotifier extends Notifier<RtlState> implements LivePoller {
     if (want) {
       unawaited(_run());
       _startSocket();
+      // Zone names: the zones list is kept fresh while the screen is open; a new list re-publishes the names.
+      _zonesSub = ref.listen(zoneDirectoryProvider, (_, _) => _publish());
+      _scheduleAge();
     } else {
+      _zonesSub?.close();
+      _zonesSub = null;
+      _ageTimer?.cancel();
+      _ageTimer = null;
       _timer?.cancel();
       _timer = null;
       _reconcileTimer?.cancel();
@@ -313,6 +378,15 @@ class RtlNotifier extends Notifier<RtlState> implements LivePoller {
     _timer = TrkLiveNotifier.startTimer(state.socketUp ? interval : pollInterval, () => unawaited(_run()));
   }
 
+  void _scheduleAge() {
+    _ageTimer?.cancel();
+    if (!state.polling) return;
+    _ageTimer = TrkLiveNotifier.startTimer(ageInterval, () {
+      _publish();
+      _scheduleAge();
+    });
+  }
+
   /// One overview read ~2.5 s from now (a zone changed / a row of an unknown asset arrived); further triggers while
   /// it is pending are folded into it, so it runs at most once per [reconcileDelay].
   void _reconcileSoon() {
@@ -351,6 +425,16 @@ class RtlNotifier extends Notifier<RtlState> implements LivePoller {
           TagSnapshot(:final tags) => _tags.replace(tags),
           TagUpdate() => _tags.apply(m),
         };
+        // The frame's `serverTime` is the server's clock (skew refreshed on every frame); the overview's `generatedAt` /
+        // a `Date` header stay the fallback for an older server.
+        rtlServerClock.observe(
+          switch (m) {
+            TagSnapshot(:final serverTime) => serverTime,
+            TagUpdate(:final serverTime) => serverTime,
+          },
+          (debugNow ?? DateTime.now)(),
+          rank: ServerClock.rankFrame,
+        );
         final at = _now();
         state = state.copyWith(lastFrameAt: at);
         ref
@@ -420,7 +504,14 @@ class RtlNotifier extends Notifier<RtlState> implements LivePoller {
     if (base == null || !ref.mounted) return;
     final now = _now();
     _movedAt.removeWhere((_, t) => now.difference(t) > movingWithin);
-    state = state.copyWith(overview: overlayTags(base, _tags, _movedAt, now), fetchedAt: now);
+    var o = overlayTags(base, _tags, _movedAt, now);
+    if (state.polling) {
+      // Every zoneId (live, overview) is shown under its CURRENT name from the zones list; an unknown id re-reads the list.
+      final dir = ref.read(zoneDirectoryProvider);
+      o = applyZoneNames(o, dir);
+      ref.read(zoneDirectoryProvider.notifier).ensure([for (final a in o.assets) a.location?.zoneId]);
+    }
+    state = state.copyWith(overview: o, fetchedAt: now);
     _moveTimer?.cancel();
     _moveTimer = null;
     if (_movedAt.isNotEmpty && state.polling) {

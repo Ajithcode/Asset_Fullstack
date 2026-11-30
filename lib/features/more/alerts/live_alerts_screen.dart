@@ -7,7 +7,10 @@ import 'package:asset360_mobile/app/theme/app_colors.dart';
 import 'package:asset360_mobile/app/theme/app_text.dart';
 import 'package:asset360_mobile/core/widgets/widgets.dart';
 import 'package:asset360_mobile/data/api/api_exception.dart';
+import 'package:asset360_mobile/data/api/alerts/alerts_models.dart' show alertZoneText;
+import 'package:asset360_mobile/data/api/tracking/rtl_models.dart' show ZoneDirectory;
 import 'package:asset360_mobile/data/repositories/alert_feed_repository.dart';
+import 'package:asset360_mobile/data/repositories/rtl_repository.dart' show zoneDirectoryProvider;
 import 'package:asset360_mobile/data/tracking/rtl_logic.dart' show rtlAgo;
 
 /// Severity → colour and icon of an alert card (the feed's `severity`: Critical / High / Medium / Low).
@@ -210,7 +213,7 @@ class _Banner extends StatelessWidget {
   }
 }
 
-class _AlertCard extends StatelessWidget {
+class _AlertCard extends ConsumerWidget {
   const _AlertCard({
     super.key,
     required this.alert,
@@ -226,10 +229,12 @@ class _AlertCard extends StatelessWidget {
   final VoidCallback onAcknowledge;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final a = alert;
     final look = alertSeverityLook(a.severity);
-    final where = [a.zone, a.siteName].where((s) => s != null && s.isNotEmpty).join(' · ');
+    // The zone under its CURRENT name (zones list, keyed by the alert's zoneId); the server's text when it has no zoneId.
+    final zoneText = alertZoneText(a, a.zoneId == null ? const ZoneDirectory() : ref.watch(zoneDirectoryProvider));
+    final where = [zoneText, a.siteName].where((s) => s != null && s.isNotEmpty).join(' · ');
     return Container(
       key: ValueKey('alert-${a.alertId}'),
       margin: const EdgeInsets.only(bottom: 10),

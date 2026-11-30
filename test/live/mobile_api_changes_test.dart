@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:asset360_mobile/app/router/routes.dart';
+import 'package:asset360_mobile/data/api/alerts/alerts_models.dart';
 import 'package:asset360_mobile/data/api/assets/asset_hierarchy.dart';
 import 'package:asset360_mobile/data/api/dashboard/dashboard_models.dart';
 import 'package:asset360_mobile/data/api/dashboard/network_status_live.dart';
@@ -17,12 +18,15 @@ import 'package:asset360_mobile/data/tracking/tracked_assets.dart' as tracked sh
 import 'package:flutter_test/flutter_test.dart';
 
 /// Doc-shaped JSON of docs/api/MOBILE-API-CHANGES.md (Chennai demo: AR000001.. trolleys, tags c30000a3f570.., gateway
-/// ac233fc29bfc, ZONE_1..ZONE_4 on Groundfloor), one test group per section of the change list.
+/// ac233fc29bfc, zones named ZONE_1..ZONE_4 on Groundfloor with GUID ids), one test group per section of the change list.
+
+/// Zone ids are GUIDs (the demo zones are NAMED ZONE_1 ... ZONE_4).
+const zone1 = '2395c570-5a95-49b0-b2ce-8fb3ae20e7a2', zone2 = 'ea8e3483-8d75-4b90-abbe-8d04a84bc158', zone3 = '9b61f2c8-4525-4d8e-b3c7-4f5b4d3c75ad';
 
 Map<String, Object?> tagRow(
   String tagId, {
   String gatewayId = 'ac233fc29bfc',
-  String zoneId = 'ZONE_1',
+  String zoneId = zone1,
   String? zoneName = 'Zone 1',
   String timestamp = '2026-11-30T10:14:52Z',
   String connection = 'Online',
@@ -64,7 +68,7 @@ RtlOverview overview({List<Map<String, Object?>> assets = const []}) => RtlOverv
   ],
 });
 
-Map<String, Object?> trolley(String id, String tag, {String zoneId = 'ZONE_1', String zoneName = 'Zone 1', String at = '2026-11-30T10:14:52Z'}) => {
+Map<String, Object?> trolley(String id, String tag, {String zoneId = zone1, String zoneName = 'Zone 1', String at = '2026-11-30T10:14:52Z'}) => {
   'assetId': id,
   'assetTag': 'TROLLEY-$id',
   'name': 'Trolley $id',
@@ -87,6 +91,7 @@ Map<String, Object?> trolley(String id, String tag, {String zoneId = 'ZONE_1', S
 
 void main() {
   trackingCounterTests();
+  additiveFieldTests();
   final now = DateTime.utc(2026, 11, 30, 10, 15, 0);
 
   // ------------------------------------------------------------------ 1. live map
@@ -95,11 +100,11 @@ void main() {
     test('a snapshot REPLACES the whole tag state (no merge); tags that vanished count as gone', () {
       final list = TagLiveList()..replace([TagLocation.tryParse(tagRow('c30000a3f570'))!, TagLocation.tryParse(tagRow('c30000a3f571'))!]);
       expect(list.length, 2);
-      list.replace([TagLocation.tryParse(tagRow('c30000a3f570', zoneId: 'ZONE_2', zoneName: 'Zone 2'))!]);
+      list.replace([TagLocation.tryParse(tagRow('c30000a3f570', zoneId: zone2, zoneName: 'Zone 2'))!]);
       expect(list.length, 1, reason: 'the other tag is not merged back');
       expect(list['c30000a3f571'], isNull);
       expect(list.gone, {'c30000a3f571'});
-      expect(list['c30000a3f570']!.zoneId, 'ZONE_2');
+      expect(list['c30000a3f570']!.zoneId, zone2);
     });
 
     test('changed = FULL row replace (zone change = a move); seen = timestamp / rssi / battery / connection / status only; removed = dropped', () {
@@ -108,7 +113,7 @@ void main() {
         TagLiveMessage.parse(
               jsonEncode({
                 'type': 'update',
-                'changed': [tagRow('c30000a3f570', gatewayId: 'ac233fc0ffee2', zoneId: 'ZONE_2', zoneName: 'Zone 2')],
+                'changed': [tagRow('c30000a3f570', gatewayId: 'ac233fc0ffee2', zoneId: zone2, zoneName: 'Zone 2')],
                 'seen': [
                   {'tagId': 'c30000a3f571', 'gatewayId': 'ac233fc29bfc', 'timestamp': '2026-11-30T10:15:07Z', 'status': 'online', 'connection': 'Online', 'rssi': -70, 'battery': 85},
                 ],
@@ -119,10 +124,10 @@ void main() {
       );
       expect(moved, {'c30000a3f570'});
       final a = list['c30000a3f570']!;
-      expect((a.zoneId, a.zoneName, a.gatewayId), ('ZONE_2', 'Zone 2', 'ac233fc0ffee2'));
+      expect((a.zoneId, a.zoneName, a.gatewayId), (zone2, 'Zone 2', 'ac233fc0ffee2'));
       final b = list['c30000a3f571']!;
       expect((b.timestamp, b.rssi, b.battery, b.connection), (DateTime.utc(2026, 11, 30, 10, 15, 7), -70, 85, 'Online'));
-      expect((b.zoneId, b.zoneName), ('ZONE_1', 'Zone 1'), reason: 'seen never changes the zone');
+      expect((b.zoneId, b.zoneName), (zone1, 'Zone 1'), reason: 'seen never changes the zone');
       list.apply(const TagUpdate(removed: ['C30000A3F571']));
       expect(list['c30000a3f571'], isNull);
       expect(list.gone, contains('c30000a3f571'));
@@ -179,9 +184,9 @@ void main() {
     test('rows are matched to assets by tag (overview tags[]) OR by asset.assetRegistrationId (doc 1.4)', () {
       // The overview does not know this tag, but the row says which asset it belongs to.
       final base = overview(assets: [{...trolley('AR000005', 'c30000a3f575', at: '2026-11-30T09:00:00Z'), 'tags': <String>[], 'tracker': null}]);
-      final list = TagLiveList()..replace([TagLocation.tryParse(tagRow('c30000a3f5ee', zoneId: 'ZONE_3', zoneName: 'Zone 3', assetId: 'AR000005'))!]);
+      final list = TagLiveList()..replace([TagLocation.tryParse(tagRow('c30000a3f5ee', zoneId: zone3, zoneName: 'Zone 3', assetId: 'AR000005'))!]);
       final a = overlayTags(base, list, {}, now).asset('AR000005')!;
-      expect((a.zoneLabel, a.location!.zoneId), ('Zone 3', 'ZONE_3'));
+      expect((a.zoneLabel, a.location!.zoneId), ('Zone 3', zone3));
     });
 
     test('a tag that dropped out of the socket state (removed / missing in a new snapshot) has no location either', () {
@@ -208,23 +213,23 @@ void main() {
 
   group('3 zone names: keyed by zoneId, the name is the latest message', () {
     test('a null zoneName shows the zoneId; a blank one too', () {
-      expect(zoneDisplayName('ZONE_1', null), 'ZONE_1');
-      expect(zoneDisplayName('ZONE_1', '  '), 'ZONE_1');
-      expect(zoneDisplayName('ZONE_1', 'Hall A'), 'Hall A');
+      expect(zoneDisplayName(zone1, null), zone1);
+      expect(zoneDisplayName(zone1, '  '), zone1);
+      expect(zoneDisplayName(zone1, 'Hall A'), 'Hall A');
       expect(zoneDisplayName(null, null), isNull);
     });
 
     test('a renamed zone shows the new name on the next row; the key (zoneId) stays', () {
       final base = overview(assets: [trolley('AR000001', 'c30000a3f570', zoneName: 'Hall A')]);
       final before = overlayTags(base, TagLiveList()..replace([TagLocation.tryParse(tagRow('c30000a3f570', zoneName: 'Hall A'))!]), {}, now).asset('AR000001')!;
-      expect((before.zoneLabel, rtlZoneId(before)), ('Hall A', 'zone_1'));
+      expect((before.zoneLabel, rtlZoneId(before)), ('Hall A', zone1.toLowerCase()));
       // MDM rename: the same tag, the same zone id, `changed` is not even needed — the next full row carries the new name.
       final after = overlayTags(base, TagLiveList()..replace([TagLocation.tryParse(tagRow('c30000a3f570', zoneName: 'Assembly Hall'))!]), {}, now).asset('AR000001')!;
-      expect((after.zoneLabel, rtlZoneId(after)), ('Assembly Hall', 'zone_1'));
+      expect((after.zoneLabel, rtlZoneId(after)), ('Assembly Hall', zone1.toLowerCase()));
       expect(rtlZoneText(after), 'Assembly Hall');
       // zoneName null → the id.
       final noName = overlayTags(base, TagLiveList()..replace([TagLocation.tryParse(tagRow('c30000a3f570', zoneName: null))!]), {}, now).asset('AR000001')!;
-      expect(rtlZoneText(noName), 'ZONE_1', reason: 'the row still carries the id; shown as is');
+      expect(rtlZoneText(noName), zone1, reason: 'the row still carries the id; shown as is');
     });
   });
 
@@ -350,33 +355,64 @@ void main() {
           'assetName': 'Trolley 01',
           'tagIds': ['C30000A3F570'],
           'history': [
-            {'fromPlace': null, 'zoneId': 'ZONE_1', 'zoneName': 'Hall A', 'zoneCode': 'A', 'floorName': 'Groundfloor', 'gatewayIds': ['ac233fc29bfc'], 'from': '2026-11-29T10:05:00Z', 'to': '2026-11-29T14:20:00Z', 'minutes': 255.0, 'readings': 300},
-            {'fromPlace': 'Hall A', 'zoneId': 'ZONE_2', 'zoneName': 'Hall B', 'floorName': 'Groundfloor', 'gatewayIds': ['ac233fc0ffee2'], 'from': '2026-11-29T14:20:00Z', 'to': '2026-11-30T09:58:00Z', 'minutes': 120.0, 'readings': 120},
+            {'fromPlace': null, 'zoneId': zone1, 'zoneName': 'Hall A', 'zoneCode': 'A', 'floorName': 'Groundfloor', 'gatewayIds': ['ac233fc29bfc'], 'from': '2026-11-29T10:05:00Z', 'to': '2026-11-29T14:20:00Z', 'minutes': 255.0, 'readings': 300},
+            {'fromPlace': 'Hall A', 'zoneId': zone2, 'zoneName': 'Hall B', 'floorName': 'Groundfloor', 'gatewayIds': ['ac233fc0ffee2'], 'from': '2026-11-29T14:20:00Z', 'to': '2026-11-30T09:58:00Z', 'minutes': 120.0, 'readings': 120},
           ],
         },
       ],
     };
 
-    test('each visit = Zone In at `from` + Zone Out at `to`; the LAST visit has no Zone Out ("so far"); time spent = minutes', () {
+    test('old asset-movement shape (fallback): the last visit is the current one; events newest first', () {
       final m = AssetMovement.fromBody(json, assetId: 'AR000001')!;
       expect((m.assetId, m.visits.length), ('AR000001', 2));
-      final e = historyEvents(m.visits);
-      expect([for (final x in e) x.type], ['Zone In', 'Zone Out', 'Zone In']);
-      expect(e[0].at, DateTime.utc(2026, 11, 29, 10, 5));
+      final v = m.visits;
+      final e = historyEvents([v.first, v.last.asCurrent()]);
+      expect([for (final x in e) x.type], ['Zone In', 'Zone Out', 'Zone In'], reason: 'newest first: current Zone In, then the first visit\'s Zone Out and Zone In');
+      expect(e[0].at, DateTime.utc(2026, 11, 29, 14, 20));
+      expect((e[0].soFar, e[0].minutes), (true, 120.0));
       expect(e[1].at, DateTime.utc(2026, 11, 29, 14, 20));
       expect(e[1].minutes, 255);
-      expect((e[2].soFar, e[2].minutes), (true, 120.0));
-      expect(e.last.isIn, isTrue);
-      expect(m.visits[0].movement, 'Hall A', reason: 'the first visit has no origin');
-      expect(m.visits[1].movement, 'Hall A → Hall B');
+      expect(e[2].at, DateTime.utc(2026, 11, 29, 10, 5));
+      expect(v[0].movement, 'Hall A', reason: 'the first visit has no origin');
+      expect(v[1].movement, 'Hall A → Hall B');
       expect(minutesText(255), '4 h 15 min');
       expect(minutesText(45), '45 min');
       expect(minutesText(1500), '1 d 1 h');
     });
 
+    test('zone-visits shape (new): Zone In = enteredAt, Zone Out = exitedAt, current = "so far" from durationSec, newest first; names by id', () {
+      final page = {
+        'from': '2026-11-29T10:00:00Z',
+        'to': '2026-11-30T10:00:00Z',
+        'total': 3,
+        'page': 1,
+        'pageSize': 50,
+        'totalPages': 1,
+        'items': [
+          {'visitId': 'c30000a3f570:3', 'assetRegistrationId': 'AR000001', 'tagId': 'c30000a3f570', 'zoneId': zone3, 'zoneName': 'Hall C (old name)', 'fromZoneName': 'Hall A (old name)', 'fromZoneId': zone1, 'enteredAt': '2026-11-30T09:12:00Z', 'exitedAt': null, 'isCurrent': true, 'durationSec': 3120.4},
+          {'visitId': 'c30000a3f570:1', 'assetRegistrationId': 'AR000001', 'tagId': 'c30000a3f570', 'zoneId': zone1, 'zoneName': 'Hall A (old name)', 'fromZoneName': null, 'fromZoneId': null, 'enteredAt': '2026-11-30T07:00:00Z', 'exitedAt': '2026-11-30T09:12:00Z', 'isCurrent': false, 'durationSec': 7920.0},
+        ],
+      };
+      final visits = [for (final e in page['items']! as List) LocationVisit.fromZoneVisit(e as Map<String, dynamic>)];
+      final events = historyEvents(visits);
+      expect([for (final x in events) (x.type, x.at, x.soFar)], [
+        ('Zone In', DateTime.utc(2026, 11, 30, 9, 12), true),
+        ('Zone Out', DateTime.utc(2026, 11, 30, 9, 12), false),
+        ('Zone In', DateTime.utc(2026, 11, 30, 7), false),
+      ]);
+      expect(events[0].minutes, closeTo(52, .01), reason: 'durationSec 3120.4 → 52 min so far');
+      expect(events[1].minutes, 132, reason: 'time spent in the closed visit');
+      // Names come from the zones list by id (the zones were renamed): fromZoneId / zoneId, then the message's name.
+      final dir = ZoneDirectory.of(const [RtlZone(zoneId: zone1, name: 'Hall A'), RtlZone(zoneId: zone3, name: 'Hall C')], DateTime.utc(2026, 11, 30));
+      expect(visits[0].movementWith(dir), 'Hall A → Hall C');
+      expect(visits[1].movementWith(dir), 'Hall A', reason: 'no origin on the first visit');
+      expect(visits[0].movementWith(const ZoneDirectory()), 'Hall A (old name) → Hall C (old name)', reason: 'no zones list: the message names');
+      expect(LocationVisit.fromZoneVisit({'zoneId': zone2, 'zoneName': null, 'enteredAt': '2026-11-30T07:00:00Z', 'exitedAt': null}).placeWith(const ZoneDirectory()), zone2, reason: 'no name anywhere: the id');
+    });
+
     test('a visit without a zone name: zoneId, else "Gateway <id>", else "Unknown location"', () {
       LocationVisit v(Map<String, Object?> j) => LocationVisit.fromJson(j);
-      expect(v({'zoneId': 'ZONE_3', 'zoneName': null, 'gatewayIds': ['gw1']}).place, 'ZONE_3');
+      expect(v({'zoneId': zone3, 'zoneName': null, 'gatewayIds': ['gw1']}).place, zone3);
       expect(v({'zoneName': null, 'gatewayIds': ['ac233fc29bfc']}).place, 'Gateway ac233fc29bfc');
       expect(v({'zoneName': null, 'gatewayIds': <String>[]}).place, 'Unknown location');
       expect(v({'fromPlace': 'Hall A', 'zoneName': null, 'gatewayIds': ['gw9']}).movement, 'Hall A → Gateway gw9');
@@ -427,9 +463,36 @@ void main() {
     });
 
     test('an item that is itself an Asset with a tag gets "Sub asset of <parent>"', () {
-      expect(index.parentNote('DOCK-01'), 'Sub asset of Laptop 01');
-      expect(index.parentNote('LAP-01'), isNull);
+      expect(index.parentNote(assetTag: 'DOCK-01'), 'Sub asset of Laptop 01');
+      expect(index.parentNote(assetTag: 'LAP-01'), isNull);
       expect(SubAssetIndex.empty.forTag('LAP-01'), isEmpty, reason: 'a failed call = the list without sub assets');
+    });
+
+    test('server with assetRegistrationId (30 Nov): match by registration id; a node with a null id is not an asset (tag text is not used)', () {
+      final items = HierarchyItem.parseList([
+        {'id': 'h-1', 'itemKind': 'Asset', 'parentId': null, 'name': 'Trolley 01', 'assetTag': 'TROLLEY-01', 'childCount': 2, 'assetRegistrationId': 'AR000001'},
+        {'id': 'h-2', 'itemKind': 'Part', 'parentId': 'h-1', 'name': 'Wheel', 'assetTag': null, 'childCount': 0, 'assetRegistrationId': null},
+        {'id': 'h-3', 'itemKind': 'Asset', 'parentId': 'h-1', 'name': 'Toolbox', 'assetTag': 'BOX-9', 'childCount': 0, 'assetRegistrationId': 'AR000009'},
+        // Same tag text as the parent, but not a registered asset: it has no sub assets and is not found by tag.
+        {'id': 'h-4', 'itemKind': 'Asset', 'parentId': null, 'name': 'Ghost', 'assetTag': 'GHOST-1', 'childCount': 1, 'assetRegistrationId': null},
+        {'id': 'h-5', 'itemKind': 'Part', 'parentId': 'h-4', 'name': 'Ghost part', 'childCount': 0, 'assetRegistrationId': null},
+      ]);
+      final index = SubAssetIndex.build(items);
+      expect(items.first.assetRegistrationId, 'AR000001');
+      expect(index.forAsset(assetRegistrationId: ' ar000001 ', assetTag: 'WRONG-TAG').map((e) => e.name), ['Toolbox', 'Wheel'], reason: 'by registration id (case-insensitive), not by the tag text');
+      expect(index.forAsset(assetRegistrationId: 'AR000777', assetTag: 'TROLLEY-01'), isEmpty, reason: 'new server: the tag text is not used');
+      expect(index.forAsset(assetTag: 'GHOST-1'), isEmpty, reason: 'null registration id = not an asset');
+      expect(index.parentNote(assetRegistrationId: 'AR000009'), 'Sub asset of Trolley 01');
+      expect(index.parentNote(assetRegistrationId: 'AR000001'), isNull);
+    });
+
+    test('an older server (no assetRegistrationId key at all): the asset-tag text is the fallback', () {
+      final items = HierarchyItem.parseList([
+        {'id': 'h-1', 'itemKind': 'Asset', 'parentId': null, 'name': 'Laptop 01', 'assetTag': 'LAP-01', 'childCount': 1},
+        {'id': 'h-2', 'itemKind': 'Part', 'parentId': 'h-1', 'name': 'Mouse wire', 'childCount': 0},
+      ]);
+      expect(items.first.hasRegistrationKey, isFalse);
+      expect(SubAssetIndex.build(items).forAsset(assetRegistrationId: 'AR000123', assetTag: ' lap-01 ').map((e) => e.name), ['Mouse wire']);
     });
 
     test('the tag of the PARENT: assetRegistrationId, else assetCode = asset tag, else the name; Inactive and unlinked rows are skipped', () {
@@ -492,6 +555,116 @@ void trackingCounterTests() {
       final seen = DateTime.utc(2026, 11, 30, 10, 14, 30);
       expect(tracked.freshnessOf(seen, clock.now(DateTime.utc(2026, 11, 30, 10, 8, 30))), tracked.Freshness.live);
       expect(tracked.freshnessOf(seen, clock.now(DateTime.utc(2026, 11, 30, 10, 11))), tracked.Freshness.idle);
+    });
+  });
+}
+
+// ------------------------------------------------------------------ 30 Nov additive fields
+
+void additiveFieldTests() {
+  final now = DateTime.utc(2026, 11, 30, 10, 15, 0);
+
+  group('serverTime on every live frame is the clock (rank: frame > overview > Date header)', () {
+    test('snapshot / update frames carry serverTime; an older server\'s frame has none', () {
+      final snap = TagLiveMessage.parse(jsonEncode({'type': 'snapshot', 'serverTime': '2026-11-30T10:15:00.123Z', 'tags': <Object>[]}))! as TagSnapshot;
+      expect(snap.serverTime, DateTime.utc(2026, 11, 30, 10, 15, 0, 123));
+      final up = TagLiveMessage.parse(jsonEncode({'type': 'update', 'serverTime': '2026-11-30T10:15:07.456Z', 'changed': <Object>[]}))! as TagUpdate;
+      expect(up.serverTime, DateTime.utc(2026, 11, 30, 10, 15, 7, 456));
+      expect((TagLiveMessage.parse(jsonEncode({'type': 'snapshot', 'tags': <Object>[]}))! as TagSnapshot).serverTime, isNull);
+    });
+
+    test('skew = serverTime - phone now, refreshed on every frame; the overview / Date header only fill in when no better source is recent', () {
+      final c = ServerClock();
+      final phone = DateTime.utc(2026, 11, 30, 10, 0, 0);
+      c.observe(DateTime.utc(2026, 11, 30, 10, 7), phone, rank: ServerClock.rankFrame);
+      expect(c.offset, const Duration(minutes: 7));
+      c.observe(DateTime.utc(2026, 11, 30, 10, 7, 11), phone.add(const Duration(seconds: 10)), rank: ServerClock.rankFrame);
+      expect(c.offset, const Duration(minutes: 7, seconds: 1), reason: 'refreshed on each frame');
+      // A fresh frame source is not overridden by a worse one...
+      c.observe(DateTime.utc(2026, 11, 30, 11), phone.add(const Duration(seconds: 20)), rank: ServerClock.rankOverview);
+      c.observe(DateTime.utc(2026, 11, 30, 11), phone.add(const Duration(seconds: 20)), rank: ServerClock.rankDate);
+      expect(c.offset, const Duration(minutes: 7, seconds: 1));
+      // ...but once the socket has been quiet for a while the overview takes over again (older server / closed socket).
+      c.observe(DateTime.utc(2026, 11, 30, 10, 5), phone.add(const Duration(minutes: 3)), rank: ServerClock.rankOverview);
+      expect(c.offset, const Duration(minutes: 2));
+      c.reset();
+      c.observe(DateTime.utc(2026, 11, 30, 10, 15), DateTime.utc(2026, 11, 30, 10, 10), rank: ServerClock.rankDate);
+      expect(c.offset, const Duration(minutes: 5), reason: 'the Date header works when it is all there is');
+    });
+  });
+
+  group('connection follows the 2 / 10 min rule: first paint, then re-derived from timestamp', () {
+    test('a row without a timestamp uses `connection`; one with a timestamp is derived with server time as the minutes pass', () {
+      final base = overview(assets: [trolley('AR000001', 'c30000a3f570', at: '2026-11-30T09:00:00Z')]);
+      final noTs = {...tagRow('c30000a3f570', connection: 'Idle'), 'timestamp': null};
+      expect(overlayTags(base, TagLiveList()..replace([TagLocation.tryParse(noTs)!]), {}, now).asset('AR000001')!.freshness, 'Stale', reason: 'first paint from `connection`');
+      final list = TagLiveList()..replace([TagLocation.tryParse(tagRow('c30000a3f570', connection: 'Online'))!]); // heard 10:14:52
+      expect(overlayTags(base, list, {}, now).asset('AR000001')!.freshness, 'Live');
+      expect(overlayTags(base, list, {}, now.add(const Duration(minutes: 3))).asset('AR000001')!.freshness, 'Stale', reason: 'a quiet tag is not re-sent: derived from the timestamp');
+      expect(overlayTags(base, list, {}, now.add(const Duration(minutes: 11))).asset('AR000001')!.freshness, 'Offline');
+    });
+  });
+
+  group('zones list (GET /api/real-time-location/zones): zoneId (GUID) → current name', () {
+    final zonesJson = [
+      {'zoneId': zone1, 'mdmZoneId': '6b091709d56074949ee6857d', 'name': 'ZONE_1', 'code': '22', 'floorPlanId': 'de034bcb-9136-488f-b187-33000b673c1d', 'floorName': 'Groundfloor', 'siteId': '6b07cba0d56074949ee6854e', 'siteName': 'Head Office'},
+      {'zoneId': zone2, 'mdmZoneId': null, 'name': 'Assembly', 'code': null, 'floorPlanId': 'de034bcb', 'floorName': 'Groundfloor', 'siteId': null, 'siteName': null},
+      {'name': 'no id'},
+    ];
+
+    test('parses; nameOf: the list, else the message name, else the id', () {
+      final zones = RtlZone.parseList(zonesJson);
+      expect(zones.map((z) => z.zoneId), [zone1, zone2]);
+      expect((zones.first.mdmZoneId, zones.first.floorName, zones.first.siteName), ('6b091709d56074949ee6857d', 'Groundfloor', 'Head Office'));
+      final dir = ZoneDirectory.of(zones, now);
+      expect(dir.nameOf(zone1.toUpperCase(), fallback: 'stale'), 'ZONE_1', reason: 'case-insensitive id, the list wins over the message');
+      expect(dir.nameOf(zone3, fallback: 'Hall C'), 'Hall C', reason: 'not in the list: the message\'s zoneName');
+      expect(dir.nameOf(zone3), zone3, reason: 'nothing else: the id');
+      expect(dir.knows(zone3), isFalse);
+      expect(dir.knows(zone1), isTrue);
+      expect(dir.knows(null), isTrue);
+    });
+
+    test('live / overview assets are shown under the CURRENT name (location + path), keyed by id; unknown ids keep the message name', () {
+      final base = overview(assets: [trolley('AR000001', 'c30000a3f570', zoneName: 'Old Name'), trolley('AR000002', 'c30000a3f571', zoneId: zone3, zoneName: 'Hall C')]);
+      final dir = ZoneDirectory.of(RtlZone.parseList(zonesJson), now);
+      final o = applyZoneNames(base, dir);
+      expect(o.asset('AR000001')!.zoneLabel, 'ZONE_1');
+      expect(o.asset('AR000001')!.location!.zoneId, zone1);
+      expect(o.asset('AR000002')!.zoneLabel, 'Hall C');
+      expect(identical(applyZoneNames(base, const ZoneDirectory()), base), isTrue);
+      final withPath = const RtlLocation(gatewayId: 'g', zoneId: zone1, zoneName: 'Old', locationPath: 'Head Office › Groundfloor › Old').withZoneName('New');
+      expect((withPath.zoneName, withPath.locationPath), ('New', 'Head Office › Groundfloor › New'));
+    });
+
+    test('alerts: zoneId is kept and shown under the current name, "· floor" suffix kept; without zoneId the text is as received', () {
+      final a = FeedAlert.tryParse({'alertId': 'AL1', 'zone': 'Old Hall · Groundfloor', 'zoneId': zone1, 'status': 'Open'})!;
+      expect(a.zoneId, zone1);
+      expect(FeedAlert.tryParse(a.toJson())!.zoneId, zone1, reason: 'stored with the cached list');
+      final dir = ZoneDirectory.of(RtlZone.parseList(zonesJson), now);
+      expect(alertZoneText(a, dir), 'ZONE_1 · Groundfloor');
+      expect(alertZoneText(a, const ZoneDirectory()), 'Old Hall · Groundfloor');
+      final outdoor = FeedAlert.tryParse({'alertId': 'AL2', 'zone': 'Car park', 'zoneId': null, 'status': 'Open'})!;
+      expect(outdoor.zoneId, isNull);
+      expect(alertZoneText(outdoor, dir), 'Car park');
+    });
+  });
+
+  group('gateways: name, type (gateway / repeater), assetsInRange', () {
+    final list = DashGatewayStatus.parseList([
+      {'gatewayId': 'ac233fc29bfc', 'name': 'Gateway_01', 'type': 'gateway', 'status': 'Online', 'assetsInRange': 10, 'assetCount': 8, 'tagCount': 10, 'lastSeenAt': '2026-11-30T10:14:10Z', 'assets': <Object>[], 'unlinkedTagIds': <Object>[]},
+      {'gatewayId': 'c3000080a956', 'name': 'Repeater_01', 'type': 'Repeater', 'status': 'Idle', 'assetsInRange': 3, 'assetCount': 2, 'tagCount': 3},
+      {'gatewayId': 'old-server', 'status': 'Online', 'assetCount': 2, 'tagCount': 5},
+    ]);
+
+    test('parsed; the repeater flag; assets in range falls back to tagCount on an older server', () {
+      expect((list[0].name, list[0].type, list[0].inRange, list[0].isRepeater), ('Gateway_01', 'gateway', 10, false));
+      expect((list[1].name, list[1].type, list[1].inRange, list[1].isRepeater), ('Repeater_01', 'repeater', 3, true));
+      expect((list[2].name, list[2].type, list[2].inRange), (null, null, 5));
+      expect(isRepeaterType('repeater'), isTrue);
+      expect(isRepeaterType('Repeater'), isTrue);
+      expect(isRepeaterType('gateway'), isFalse);
+      expect(isRepeaterType(null), isFalse);
     });
   });
 }

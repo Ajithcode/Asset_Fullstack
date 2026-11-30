@@ -57,7 +57,7 @@ class SubAssetsCard extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final subs = ref.watch(subAssetIndexProvider).value?.forTag(parent.assetTag) ?? const [];
+    final subs = ref.watch(subAssetIndexProvider).value?.forAsset(assetRegistrationId: parent.assetId, assetTag: parent.assetTag) ?? const [];
     if (subs.isEmpty) return const SizedBox.shrink();
     return Padding(
       padding: const EdgeInsets.only(top: 12),

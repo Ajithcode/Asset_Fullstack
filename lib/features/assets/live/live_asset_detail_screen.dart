@@ -509,7 +509,7 @@ class _SubAssetsSection extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final tag = asset.basicInformation.assetTag;
-    final note = ref.watch(subAssetIndexProvider).value?.parentNote(tag);
+    final note = ref.watch(subAssetIndexProvider).value?.parentNote(assetRegistrationId: asset.assetRegistrationId, assetTag: tag);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [

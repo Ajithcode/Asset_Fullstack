@@ -331,6 +331,16 @@
   focusTag, action)`: signal = LED panel, live = follow (re-focus on a zone change; /ws/locate subscribe loop every 4 s); not found = "No location yet:
   ASSET (tag TAG) has not been heard by a gateway." Alerts: `AlertFeedEngine` re-reads the Open list in full every 60 s (zone names come from MDM at read
   time). Tests: test/live/mobile_api_changes_test.dart, history_and_sub_assets_test.dart, rtl_locate_test.dart, rtl_tags_live_test.dart.
+- Additive backend fields 30 Nov (docs/api/MOBILE-API-CHANGES.md 623f2af7 / 6c24f10a; report `docs/mobile_api_changes_report.md`, "Round 2"):
+  server clock = `serverTime` of every tags/live frame (`ServerClock.observe(rank: rankFrame)`, refreshed per frame; overview `generatedAt`
+  = rank 2, `Date` header = rank 1, a lower rank only when the better one has been quiet 90 s); `connection` is 2 / 10 min but the
+  label is still re-derived from `timestamp` (`RtlNotifier.ageInterval` 15 s while open). Zone ids are GUIDs: `ZoneDirectory` /
+  `zoneDirectoryProvider` (GET /api/real-time-location/zones, `ZoneDirectoryNotifier`: on first use, every 61 s, on an unknown id) maps
+  every zoneId to its CURRENT name (`applyZoneNames` on the overview, `alertZoneText`, `LocationVisit.placeWith/movementWith`); fall back to the
+  message's zoneName, then the id. Alerts store `FeedAlert.zoneId`; `AlertFeedEngine` full re-read only while a kept item has no zoneId.
+  Location History = GET /api/tag-ids/zone-visits (all pages, newest first, `LocationVisit.fromZoneVisit`, `historyEvents`), fallback
+  asset-movement/{id}. Sub assets by `assetRegistrationId` (`SubAssetIndex.forAsset`), tag text only for older servers. Tag lookup
+  `getTagIds(assetRegistrationId:)`. Gateways: `DashGatewayStatus` name / type / assetsInRange, repeater icon on the map (`repeaterIds`), sheet.
 - Scan (prompt 07): `features/assets/scan/` — `scan_screen.dart` (QR camera + simulated NFC/RFID/BLE, Manual Entry, Multi Scan,
   debug "Simulate scan" chip), `scan_result_screen.dart` (Asset Identified), `scan_history_screen.dart`. Every scan goes
   through `openScannedCode` (`scan_flow.dart`), which records history and routes. Code matching = `ScanHistoryNotifier.resolve`

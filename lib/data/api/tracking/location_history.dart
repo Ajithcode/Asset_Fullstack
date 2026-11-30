@@ -1,5 +1,5 @@
 import 'package:asset360_mobile/data/api/assets/json_read.dart';
-import 'package:asset360_mobile/data/api/tracking/rtl_models.dart' show zoneDisplayName;
+import 'package:asset360_mobile/data/api/tracking/rtl_models.dart' show ZoneDirectory, zoneDisplayName;
 import 'package:asset360_mobile/data/api/tracking/tracking_models.dart' show jUtc;
 
 /// Location History = zone VISITS (docs/api/MOBILE-API-CHANGES.md section 6):
@@ -35,7 +35,15 @@ class LocationVisit {
     this.to,
     this.minutes = 0,
     this.readings = 0,
+    this.fromZoneId,
+    this.isCurrent = false,
   });
+
+  /// The zone id of the previous visit (zone-visits only; null for the first visit).
+  final String? fromZoneId;
+
+  /// Still there (zone-visits `isCurrent` / no `exitedAt`): [minutes] is the time so far.
+  final bool isCurrent;
 
   /// The zone the asset came from (a name as the server sent it); null for the first visit of the period.
   final String? fromPlace;
@@ -54,8 +62,54 @@ class LocationVisit {
     return g != null ? 'Gateway ${g.trim()}' : 'Unknown location';
   }
 
+  /// The same visit as the CURRENT location: no end, [minutes] = the time so far.
+  LocationVisit asCurrent() => LocationVisit(
+    fromPlace: fromPlace,
+    zoneId: zoneId,
+    zoneName: zoneName,
+    zoneCode: zoneCode,
+    floorName: floorName,
+    gatewayIds: gatewayIds,
+    from: from,
+    to: null,
+    minutes: minutes,
+    readings: readings,
+    fromZoneId: fromZoneId,
+    isCurrent: true,
+  );
+
+  /// [place] with the zone named by the CURRENT zones list (zoneId, else the message's name, else the gateway / unknown).
+  String placeWith(ZoneDirectory dir) {
+    final n = dir.nameOf(zoneId, fallback: zoneName);
+    return n ?? place;
+  }
+
+  /// "Hall A → Hall B" with both zones mapped by id through [dir] (`fromZoneId` / `zoneId`); a missing id falls back to the
+  /// server's `fromPlace` text.
+  String movementWith(ZoneDirectory dir) {
+    final from = dir.nameOf(fromZoneId, fallback: fromPlace)?.trim();
+    return from == null || from.isEmpty ? placeWith(dir) : '$from → ${placeWith(dir)}';
+  }
+
   /// "Hall A → Hall B"; the first visit of the period has no origin and shows just the place.
   String get movement => fromPlace == null || fromPlace!.trim().isEmpty ? place : '${fromPlace!.trim()} → $place';
+
+  /// One row of GET /api/tag-ids/zone-visits: `enteredAt` / `exitedAt` (null = current) / `durationSec` (so far when current).
+  factory LocationVisit.fromZoneVisit(Map<String, dynamic> j) {
+    final exited = jUtc(j['exitedAt']);
+    final current = j['isCurrent'] == true || exited == null;
+    return LocationVisit(
+      fromPlace: jStr(j['fromZoneName'])?.trim(),
+      fromZoneId: jStr(j['fromZoneId'])?.trim(),
+      zoneId: jStr(j['zoneId'])?.trim(),
+      zoneName: jStr(j['zoneName'])?.trim(),
+      gatewayIds: const [],
+      from: jUtc(j['enteredAt']),
+      to: current ? null : exited,
+      minutes: (jNum(j['durationSec']) ?? 0) / 60,
+      isCurrent: current,
+    );
+  }
 
   factory LocationVisit.fromJson(Map<String, dynamic> j) => LocationVisit(
     fromPlace: jStr(j['fromPlace'])?.trim(),
@@ -144,22 +198,35 @@ class HistoryEvent {
   /// Time spent in the zone, in minutes (on the Zone Out row, and on the Zone In row of the current visit).
   final double? minutes;
 
-  /// The current location (the last visit): "x min so far", no Zone Out.
+  /// The current location: "Current", [minutes] = time so far, no Zone Out.
   final bool soFar;
 
   bool get isIn => type == 'Zone In';
 }
 
-/// Each visit = Zone In at `from` and Zone Out at `to`; the LAST visit has no Zone Out (it is where the asset is now:
-/// "x min so far"). Oldest first, like the server's list.
+/// Each visit = Zone In at its start (`enteredAt` / `from`) and Zone Out at its end (`exitedAt` / `to`); a CURRENT visit
+/// (`isCurrent`, no end) has no Zone Out: "Current", time so far. [visits] may come in either order; the events are returned
+/// NEWEST FIRST (the zone-visits order, by `enteredAt`; a Zone Out is shown above the Zone In of its own visit).
 List<HistoryEvent> historyEvents(List<LocationVisit> visits) {
+  final sorted = [...visits]..sort((a, b) => (b.from ?? DateTime.utc(0)).compareTo(a.from ?? DateTime.utc(0)));
   final out = <HistoryEvent>[];
-  for (final (i, v) in visits.indexed) {
-    final last = i == visits.length - 1;
-    out.add(HistoryEvent(type: 'Zone In', at: v.from, visit: v, minutes: last ? v.minutes : null, soFar: last));
-    if (!last) out.add(HistoryEvent(type: 'Zone Out', at: v.to, visit: v, minutes: v.minutes));
+  for (final v in sorted) {
+    final current = v.isCurrent || v.to == null;
+    if (!current) out.add(HistoryEvent(type: 'Zone Out', at: v.to, visit: v, minutes: v.minutes));
+    out.add(HistoryEvent(type: 'Zone In', at: v.from, visit: v, minutes: current ? v.minutes : null, soFar: current));
   }
   return out;
+}
+
+/// A visit list of one asset (either endpoint), newest first.
+class LocationHistory {
+  const LocationHistory({this.assetName, this.assetCode, this.visits = const [], this.noTag = false});
+
+  final String? assetName, assetCode;
+  final List<LocationVisit> visits;
+
+  /// The older `asset-movement/{assetId}` answered 404: no tag in Tag Management is mapped to the asset.
+  final bool noTag;
 }
 
 /// "255 min", "4 h 15 min", "1 d 2 h" for a time spent; "x min so far" is built by the caller.

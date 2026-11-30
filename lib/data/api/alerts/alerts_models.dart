@@ -1,3 +1,4 @@
+import 'package:asset360_mobile/data/api/tracking/rtl_models.dart' show ZoneDirectory;
 import 'package:asset360_mobile/data/api/assets/json_read.dart';
 import 'package:asset360_mobile/data/api/tracking/tracking_models.dart' show jUtc;
 
@@ -29,12 +30,17 @@ class FeedAlert {
     this.sound = false,
     this.acknowledgedBy,
     this.acknowledgedAt,
+    this.zoneId,
   });
 
   final String alertId;
   final DateTime? raisedAt;
   final String severity, eventType, assetName, status;
   final String? assetId, zone, siteName, message, ruleName, acknowledgedBy;
+
+  /// The floor-plan zone id of the alert's zone (new, 30 Nov; null for an outdoor geofence / an older server): the key to the
+  /// CURRENT zone name in GET /api/real-time-location/zones. [zone] stays the server's display text.
+  final String? zoneId;
 
   /// The rule's notification channels: In-app, Push, Email.
   final List<String> channels;
@@ -65,6 +71,7 @@ class FeedAlert {
     sound: sound,
     acknowledgedBy: acknowledgedBy,
     acknowledgedAt: acknowledgedAt,
+    zoneId: zoneId,
   );
 
   static FeedAlert? tryParse(Object? v) {
@@ -88,6 +95,7 @@ class FeedAlert {
       sound: jBool(j['sound']),
       acknowledgedBy: jStr(j['acknowledgedBy']),
       acknowledgedAt: jUtc(j['acknowledgedAt']),
+      zoneId: jStr(j['zoneId'])?.trim(),
     );
   }
 
@@ -107,6 +115,7 @@ class FeedAlert {
     'sound': sound,
     'acknowledgedBy': acknowledgedBy,
     'acknowledgedAt': acknowledgedAt?.toUtc().toIso8601String(),
+    'zoneId': zoneId,
   };
 }
 
@@ -148,4 +157,14 @@ class AlertAck {
       acknowledgedAt: jUtc(j['acknowledgedAt']),
     );
   }
+}
+
+/// The zone text of [a] as shown: when the alert has a `zoneId` and the zones list knows it, the CURRENT name (a renamed zone
+/// shows its new name in old alerts too) with the server's " · floor" suffix kept; else the server's `zone` text as received.
+String? alertZoneText(FeedAlert a, ZoneDirectory dir) {
+  final name = dir[a.zoneId]?.name?.trim();
+  final zone = a.zone;
+  if (name == null || name.isEmpty) return zone;
+  final i = zone?.indexOf(' · ') ?? -1;
+  return i >= 0 ? '$name${zone!.substring(i)}' : name;
 }

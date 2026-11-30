@@ -84,3 +84,36 @@ Docs updated: `docs/api_routes_used.md`, `CLAUDE.md` (project map). Tests: `test
 4. A filter `GET /api/tag-ids?assetRegistrationId=` (or an asset code) so the app does not page every tag to find one asset's tag.
 5. Gateways list: name, type (gateway / repeater) and an explicit "assets in range" (distinct tags heard in the last 2 min).
 6. Confirm the single-asset movement route's reply shape (asset item vs page) and 404 for unmapped assets.
+
+---
+
+## Round 2: the new backend fields (623f2af7, 6c24f10a, docs 50c433b9)
+
+Changed in the app (older servers still work: every new field has a fallback):
+
+1. **Server time**: `serverTime` of each tags/live snapshot / update frame is the clock (skew refreshed on every frame); overview `generatedAt` and the
+   `Date` header stay as lower-ranked fallbacks (`ServerClock`).
+2. **Status**: `connection` (now 2 / 10 min) is the first paint; while the screen is open a 15 s timer re-derives Online / Idle / Offline from `timestamp`
+   with the skew. Gateways / repeaters: from `lastSeenAt`, else `/network-status/gateways` `status`.
+3. **Zones**: `GET /api/real-time-location/zones` is loaded on first use, refreshed every 61 s and when an unknown zoneId appears; every zoneId (live,
+   overview, history, alerts) is shown under its current name, else the message's `zoneName`, else the id. Tests use GUID ids.
+4. **Alerts**: `zoneId` is stored with each item and shown as the current name ("· floor" kept); the 60 s full re-read of the Open list now only happens
+   while a kept alert has no `zoneId`.
+5. **Location History**: `GET /api/tag-ids/zone-visits` (all pages, newest first); Zone In = `enteredAt`, Zone Out = `exitedAt`, current = "Current · x min so far"
+   from `durationSec`; "fromZone → zone" mapped by `fromZoneId` / `zoneId`. `asset-movement/{assetId}` only as fallback (404 on zone-visits).
+6. **Sub assets**: matched by `assetRegistrationId` (null = not an asset); the asset-tag text only when the server does not send the key.
+7. **Tag lookup**: `GET /api/tag-ids?assetRegistrationId=<id>` (Inactive ignored), paging kept.
+8. **Gateways**: name, type (gateway / repeater) and `assetsInRange` in the sheet; repeater icon on the map.
+9. **Locate** = full plan, asset blinking, others dimmed: confirmed, no change.
+
+Doc vs code (30 Nov):
+- The doc says the paged tag list has `totalCount` / `items`; the code (`PagedResponse`) sends `items`, `total`, `page`, `pageSize`, `totalPages`. The app reads `totalPages`.
+- `assetsInRange` is `gateway.Tags.Count` in the code, the same number as `tagCount`.
+- The zones endpoint ignores `clientId` / `tenantId` (it reads every non-deleted zone).
+- The zone-visits endpoint answers 200 with empty `items` for an asset without a tag (no 404), so "No tag linked" only appears from the fallback route.
+- Alert `zoneId` is derived from a `zone:<id>` geofence id; an alert on another geofence has `zoneId` null (and then keeps the 60 s re-read).
+
+Still missing / open:
+- Tag Management gives no hint for "no tag linked" on zone-visits (empty list looks like "no history").
+- `zone` text of alerts in Android notifications is still the server text (the notification service has no zones list).
+- Rename of a zone is picked up within ~61 s on the map / lists (zones list refresh), not instantly.

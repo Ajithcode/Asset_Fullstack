@@ -43,6 +43,7 @@ class RtlFloorMap extends StatefulWidget {
     this.onGatewayTap,
     this.onLayers,
     this.onClearFocus,
+    this.repeaterIds = const {},
   });
 
   final MapFloorPlan plan;
@@ -70,6 +71,9 @@ class RtlFloorMap extends StatefulWidget {
 
   /// "Clear" on the Locate chip: back to the normal map.
   final VoidCallback? onClearFocus;
+
+  /// Lower-case device ids of the repeaters (`type` of /network-status/gateways): drawn with a repeater icon.
+  final Set<String> repeaterIds;
   final ValueChanged<RtlAsset>? onAssetTap;
   final void Function(MapPlot gateway, List<RtlAsset> assets)? onClusterTap;
   final ValueChanged<MapPlot>? onGatewayTap;
@@ -142,6 +146,8 @@ class _RtlFloorMapState extends State<RtlFloorMap> {
             child: _GatewayMark(
               key: ValueKey('rtl-gw-${g.itemId}'),
               plot: g,
+              repeater: isRepeaterType(gw?.type) ||
+                  [g.itemId, g.code, g.deviceId].any((k) => k != null && widget.repeaterIds.contains(k.toLowerCase())),
               color: gatewayColor(gatewayStateOf(gw, now: rtlNow())),
               onTap: widget.onGatewayTap == null ? null : () => widget.onGatewayTap!(g),
             ),
@@ -374,16 +380,19 @@ class _ZoneTag extends StatelessWidget {
 }
 
 class _GatewayMark extends StatelessWidget {
-  const _GatewayMark({super.key, required this.plot, required this.color, this.onTap});
+  const _GatewayMark({super.key, required this.plot, required this.color, this.repeater = false, this.onTap});
 
   final MapPlot plot;
+
+  /// A repeater (type from the server): another icon, same status colours.
+  final bool repeater;
   final Color color;
   final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) => Semantics(
     button: onTap != null,
-    label: 'Gateway ${plot.label}',
+    label: '${repeater ? 'Repeater' : 'Gateway'} ${plot.label}',
     child: GestureDetector(
       onTap: onTap,
       child: Column(
@@ -397,7 +406,7 @@ class _GatewayMark extends StatelessWidget {
               borderRadius: BorderRadius.circular(6),
               border: Border.all(color: color, width: 2),
             ),
-            child: Icon(Icons.router_rounded, size: 14, color: color),
+            child: Icon(repeater ? Icons.cell_tower_rounded : Icons.router_rounded, size: 14, color: color),
           ),
           const SizedBox(height: 2),
           Text(

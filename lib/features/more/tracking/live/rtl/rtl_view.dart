@@ -9,6 +9,8 @@ import 'package:asset360_mobile/core/widgets/widgets.dart';
 import 'package:asset360_mobile/data/api/api_config.dart' show showServerSwitcher;
 import 'package:asset360_mobile/data/api/api_exception.dart';
 import 'package:asset360_mobile/data/api/master_data/master_data_repository.dart';
+import 'package:asset360_mobile/data/api/dashboard/dashboard_models.dart' show DashGatewayStatus;
+import 'package:asset360_mobile/data/repositories/dashboard_repository.dart' show dashGatewaysProvider;
 import 'package:asset360_mobile/data/repositories/rtl_repository.dart';
 import 'package:asset360_mobile/data/repositories/tracking_live_repository.dart' show planImageProvider;
 import 'package:asset360_mobile/data/tracking/locate_session.dart' show LocateSession;
@@ -858,6 +860,10 @@ class _MapArea extends ConsumerWidget {
                       focusAssetId: focusAsset,
                       focusNonce: focusNonce,
                       onClearFocus: onClearFocus,
+                      repeaterIds: {
+                        for (final g in ref.watch(dashGatewaysProvider).value ?? const <DashGatewayStatus>[])
+                          if (g.isRepeater) g.gatewayId.toLowerCase(),
+                      },
                       onGatewayTap: (g) => showRtlGatewaySheet(
                         context,
                         label: g.label,

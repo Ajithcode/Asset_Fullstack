@@ -370,6 +370,12 @@ Map<String, Object?> rtlTagRow(
   'matchIssues': <String>[],
 };
 
+/// GET /api/real-time-location/zones (new, 30 Nov): the plan's zones under their CURRENT master-data names.
+const rtlZoneNamesJson = [
+  {'zoneId': 'zone-a1', 'mdmZoneId': '6b091709d56074949ee6857d', 'name': 'Hall A', 'code': 'A', 'floorPlanId': 'fp-001', 'floorName': 'Ground Floor', 'siteId': 'site-1', 'siteName': 'Head Office'},
+  {'zoneId': 'zone-b1', 'mdmZoneId': null, 'name': 'Hall B', 'code': 'B', 'floorPlanId': 'fp-001', 'floorName': 'Ground Floor', 'siteId': 'site-1', 'siteName': 'Head Office'},
+];
+
 /// What GET /tags answers (and the socket's snapshot carries): PUMP-01's tag and FORK-02's tag.
 final rtlTagsJson = {
   'total': 2,
@@ -388,6 +394,7 @@ extension RtlSeed on FakeAssetBackend {
   void seedRtl({Object overview = rtlOverviewJson}) {
     on('GET', '/api/real-time-location/overview', (_) => FakeReply(200, overview));
     on('GET', '/api/real-time-location/tags', (_) => FakeReply(200, rtlTagsJson));
+    on('GET', '/api/real-time-location/zones', (_) => const FakeReply(200, rtlZoneNamesJson));
     on('GET', '/api/real-time-location/events', (o) {
       final q = o.uri.queryParameters;
       return FakeReply(

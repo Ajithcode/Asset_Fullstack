@@ -83,6 +83,7 @@ class RtlApi {
   Future<RtlTrail> getTrail(String assetId, {String range = '30m'}) async =>
       RtlTrail.fromJson(await _get(trailPath(assetId), {'range': range}));
 
+  static const zonesPath = '/api/real-time-location/zones';
   static const tagIdsPath = '/api/tag-ids';
   static String assetMovementPath(String assetId) => '$tagIdsPath/asset-movement/${Uri.encodeComponent(assetId)}';
 
@@ -99,12 +100,43 @@ class RtlApi {
     assetId: assetId,
   );
 
+  static const zoneVisitsPath = '$tagIdsPath/zone-visits';
+
+  /// GET /api/tag-ids/zone-visits?assetId=&from=&to=&page=&pageSize=: the zone visits of one asset (`ZoneVisit` documents of the
+  /// fast resolver), NEWEST FIRST by `enteredAt`; every page is read (pageSize 200). [from] / [to] ISO UTC only when given
+  /// (default last 24 h; at most 31 days). An older server answers 404 (`ApiException.isNotFound`): the caller falls back to
+  /// [getAssetMovement].
+  Future<List<LocationVisit>> getZoneVisits(String assetId, {DateTime? from, DateTime? to, int pageSize = 200}) async {
+    final out = <LocationVisit>[];
+    for (var page = 1; page <= 50; page++) {
+      final body = await _get(zoneVisitsPath, {
+        'assetId': assetId,
+        'from': from?.toUtc().toIso8601String(),
+        'to': to?.toUtc().toIso8601String(),
+        'page': page,
+        'pageSize': pageSize,
+      });
+      final j = body is Map ? jMap(body) : const <String, dynamic>{};
+      final rows = [for (final e in jItems(body)) if (e is Map) LocationVisit.fromZoneVisit(jMap(e))];
+      out.addAll(rows);
+      final totalPages = jInt(j['totalPages']);
+      if (rows.isEmpty || (totalPages != null ? page >= totalPages : rows.length < pageSize)) break;
+    }
+    return out;
+  }
+
+  /// GET /api/real-time-location/zones (`clientId` / `tenantId` added by the client): every drawn zone with its current MDM name.
+  Future<List<RtlZone>> getZones() async => RtlZone.parseList(await _get(zonesPath));
+
   /// GET /api/tag-ids with page=1.. pageSize=200 until the last page (Tag Management: every tag with its linked
   /// asset). Used to find the tag of a (parent) asset.
-  Future<List<TagIdRow>> getTagIds({int pageSize = 200}) async {
+  ///
+  /// [assetRegistrationId] (new, 30 Nov) returns only that asset's tag(s); an older server ignores it and answers every
+  /// tag, so the paging below stays and the caller still matches the asset ([findTagForAsset]).
+  Future<List<TagIdRow>> getTagIds({int pageSize = 200, String? assetRegistrationId}) async {
     final out = <TagIdRow>[];
     for (var page = 1; page <= 50; page++) {
-      final body = await _get(tagIdsPath, {'page': page, 'pageSize': pageSize});
+      final body = await _get(tagIdsPath, {'page': page, 'pageSize': pageSize, 'assetRegistrationId': assetRegistrationId});
       final rows = [for (final e in jItems(body)) ?TagIdRow.tryParse(e)];
       out.addAll(rows);
       final j = body is Map ? jMap(body) : const <String, dynamic>{};

@@ -35,12 +35,16 @@ class RtlGatewayCard extends ConsumerWidget {
         ?.where((g) => g.gatewayId.toLowerCase() == gatewayId.toLowerCase())
         .firstOrNull;
     final lastSeen = fromDashboard?.lastSeenAt ?? gateway?.lastSeenAt;
+    // Online <= 2 min / Idle <= 10 min / Offline, from `lastSeenAt` with server time; without it the server's own label
+    // (`status` of /network-status/gateways, else the overview's `connectivity`).
     final state = lastSeen != null
         ? gatewayStateOf(RtlGateway(deviceId: gatewayId, lastSeenAt: lastSeen), now: now)
-        : gatewayStateOf(gateway);
-    final inRange = fromDashboard?.assetCount ?? gateway?.tagsHeard;
+        : gatewayStateOf(RtlGateway(deviceId: gatewayId, connectivity: fromDashboard?.status ?? gateway?.connectivity ?? 'Offline'));
+    final inRange = fromDashboard?.inRange ?? gateway?.tagsHeard;
+    final repeater = (fromDashboard?.isRepeater ?? false) || isRepeaterType(gateway?.type);
+    final name = (fromDashboard?.name?.isNotEmpty ?? false) ? fromDashboard!.name! : label;
     return sheetFrame(context, [
-      SheetTitle(label, subtitle: [gateway?.type ?? 'Gateway', gatewayId].where((s) => s.isNotEmpty).join(' · ')),
+      SheetTitle(name, subtitle: [repeater ? 'Repeater' : 'Gateway', gatewayId].where((s) => s.isNotEmpty).join(' · ')),
       InfoRow(
         label: 'Status',
         value: gatewayStateLabel(state),

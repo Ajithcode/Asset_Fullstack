@@ -611,7 +611,7 @@ void main() {
       timers = _Timers();
       sockets = [];
       now = DateTime.utc(2026, 11, 19, 10, 15, 0);
-      rtlServerClock.offset = Duration.zero;
+      rtlServerClock.reset();
       TrkLiveNotifier.debugSchedule = timers.schedule;
       RtlNotifier.debugNow = () => now;
       RtlNotifier.debugConnector = (uri, token) {
@@ -624,7 +624,7 @@ void main() {
     tearDown(() {
       TrkLiveNotifier.debugSchedule = null;
       RtlNotifier.debugNow = null;
-      rtlServerClock.offset = Duration.zero;
+      rtlServerClock.reset();
       // flutter_test_config.dart's idle socket again.
       RtlNotifier.debugConnector = (_, _) => _Idle();
     });
@@ -978,6 +978,53 @@ void main() {
       ]));
       await pumpEventQueue();
       expect(c.read(rtlProvider).overview!.asset('AR-000123')!.freshness, 'Stale');
+      n.detach(owner);
+    });
+
+    test('serverTime of a frame is the clock: skew refreshed on every frame; the age timer (15 s) re-derives the status of a quiet tag', () async {
+      now = DateTime.utc(2026, 11, 19, 10, 8, 0); // the phone says 10:08
+      final (c, n, owner) = await attached();
+      expect(timers.live(RtlNotifier.ageInterval), 1);
+      sockets.single.send({..._snapshot([rtlTagRow('C30000AABB01', 'ac233fc0ffee', connection: 'Online')]), 'serverTime': '2026-11-19T10:15:00.500Z'});
+      await pumpEventQueue();
+      expect(rtlServerClock.offset, const Duration(minutes: 7, milliseconds: 500), reason: 'serverTime - phone now');
+      expect(c.read(rtlProvider).overview!.asset('AR-000123')!.freshness, 'Live');
+      // 3 minutes pass without a frame (a quiet tag is not re-sent): the next age tick re-derives Idle from the timestamp.
+      now = now.add(const Duration(minutes: 3));
+      timers.fire(RtlNotifier.ageInterval);
+      await pumpEventQueue();
+      expect(c.read(rtlProvider).overview!.asset('AR-000123')!.freshness, 'Stale');
+      expect(timers.live(RtlNotifier.ageInterval), 1, reason: 'the age timer keeps running');
+      // Every frame refreshes the skew.
+      sockets.single.send({..._update(seen: [_seen('C30000AABB01', 'ac233fc0ffee')]), 'serverTime': '2026-11-19T10:18:03Z'});
+      await pumpEventQueue();
+      expect(rtlServerClock.offset, const Duration(minutes: 7, seconds: 3), reason: '10:18:03 server vs 10:11 on the phone');
+      n.detach(owner);
+      expect(timers.live(RtlNotifier.ageInterval), 0, reason: 'stops when the screen is hidden');
+    });
+
+    test('zones list: loaded on start, every 60 s, and when an unknown zoneId shows up; assets show the CURRENT name by id', () async {
+      backend.on('GET', '/api/real-time-location/zones', (_) => const FakeReply(200, [
+        {'zoneId': 'zone-a1', 'name': 'Assembly Hall', 'floorName': 'Ground Floor'},
+      ]));
+      final (c, n, owner) = await attached();
+      int zoneCalls() => calls('/api/real-time-location/zones');
+      expect(zoneCalls(), 1, reason: 'loaded on start');
+      expect(c.read(rtlProvider).overview!.asset('AR-000123')!.zoneLabel, 'Assembly Hall', reason: 'the overview says Hall A, the zones list is newer');
+      expect(c.read(rtlProvider).overview!.asset('AR-000123')!.location!.zoneId, 'zone-a1', reason: 'still keyed by the id');
+      // A live row for another asset in a zone the list does not know: the list is read again (at most every 10 s).
+      sockets.single.send(_snapshot([rtlTagRow('C30000AABB03', 'ac233fc0beef', zoneId: 'zone-new', zoneName: 'New Bay', assetId: 'AR-000124')]));
+      await pumpEventQueue();
+      expect(c.read(rtlProvider).overview!.asset('AR-000124')!.zoneLabel, 'New Bay', reason: 'not in the list: the message name');
+      // 60 s later the list is read again (a rename shows up); the name changes without any frame.
+      backend.on('GET', '/api/real-time-location/zones', (_) => const FakeReply(200, [
+        {'zoneId': 'zone-a1', 'name': 'Assembly Hall 2'},
+        {'zoneId': 'zone-new', 'name': 'New Bay (renamed)'},
+      ]));
+      timers.fire(ZoneDirectoryNotifier.refreshEvery);
+      await pumpEventQueue();
+      expect(c.read(rtlProvider).overview!.asset('AR-000123')!.zoneLabel, 'Assembly Hall 2');
+      expect(c.read(rtlProvider).overview!.asset('AR-000124')!.zoneLabel, 'New Bay (renamed)');
       n.detach(owner);
     });
 

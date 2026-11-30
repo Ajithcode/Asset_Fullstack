@@ -115,6 +115,29 @@ class RtlLocation {
   String get path =>
       locationPath ?? [siteName, buildingName, floorName, zoneName].nonNulls.where((s) => s.isNotEmpty).join(' › ');
 
+  /// The same location under another zone name (the zones list says the zone was renamed): `zoneName` and the zone
+  /// part of `locationPath` change, nothing else.
+  RtlLocation withZoneName(String name) {
+    final old = zoneName;
+    final p = locationPath;
+    return RtlLocation(
+      gatewayId: gatewayId,
+      gatewayName: gatewayName,
+      zoneId: zoneId,
+      zoneName: name,
+      floorName: floorName,
+      buildingName: buildingName,
+      siteId: siteId,
+      siteName: siteName,
+      floorPlanId: floorPlanId,
+      locationPath: p != null && old != null && old.isNotEmpty && p.endsWith(old) ? '${p.substring(0, p.length - old.length)}$name' : p,
+      method: method,
+      basis: basis,
+      accuracy: accuracy,
+      at: at,
+    );
+  }
+
   static RtlLocation? fromJson(Object? v) {
     if (v is! Map) return null;
     final j = jMap(v);
@@ -586,4 +609,57 @@ class LocateCommandRecord {
   );
 
   static List<LocateCommandRecord> parseList(Object? body) => _list(body, LocateCommandRecord.fromJson);
+}
+
+// ------------------------------------------------------------------ zones (doc 3)
+
+/// One drawn zone of GET /api/real-time-location/zones: [zoneId] is the floor-plan zone id (a GUID) used by the live socket,
+/// the overview, zone visits and alerts; [name] is its CURRENT master-data name.
+class RtlZone {
+  const RtlZone({required this.zoneId, this.mdmZoneId, this.name, this.code, this.floorPlanId, this.floorName, this.siteId, this.siteName});
+
+  final String zoneId;
+  final String? mdmZoneId, name, code, floorPlanId, floorName, siteId, siteName;
+
+  static RtlZone? tryParse(Object? v) {
+    if (v is! Map) return null;
+    final j = jMap(v);
+    final id = _o(j, 'zoneId');
+    if (id == null || id.isEmpty) return null;
+    return RtlZone(
+      zoneId: id,
+      mdmZoneId: _o(j, 'mdmZoneId'),
+      name: _o(j, 'name'),
+      code: _o(j, 'code'),
+      floorPlanId: _o(j, 'floorPlanId'),
+      floorName: _o(j, 'floorName'),
+      siteId: _o(j, 'siteId'),
+      siteName: _o(j, 'siteName'),
+    );
+  }
+
+  static List<RtlZone> parseList(Object? body) => [for (final e in jItems(body)) ?tryParse(e)];
+}
+
+/// zoneId (case-insensitive) → zone, with the time it was read. Names are display text: [nameOf] gives the current name from
+/// the list, else the message's own `zoneName`, else the id.
+class ZoneDirectory {
+  const ZoneDirectory([this.byId = const {}, this.loadedAt]);
+
+  factory ZoneDirectory.of(Iterable<RtlZone> zones, DateTime at) =>
+      ZoneDirectory({for (final z in zones) z.zoneId.toLowerCase(): z}, at);
+
+  final Map<String, RtlZone> byId;
+  final DateTime? loadedAt;
+
+  RtlZone? operator [](String? zoneId) => zoneId == null ? null : byId[zoneId.trim().toLowerCase()];
+
+  bool knows(String? zoneId) => zoneId == null || zoneId.trim().isEmpty || this[zoneId] != null;
+
+  /// The current name of [zoneId] (the zones list), else [fallback] (the message's `zoneName`), else the id; null with no id.
+  String? nameOf(String? zoneId, {String? fallback}) {
+    final n = this[zoneId]?.name?.trim();
+    if (n != null && n.isNotEmpty) return n;
+    return zoneDisplayName(zoneId, fallback);
+  }
 }

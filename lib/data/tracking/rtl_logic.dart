@@ -370,6 +370,26 @@ List<({double dx, double dy})> fanOffsets(int count, {double radius = 22, bool s
 
 // ------------------------------------------------------------------ zones (doc 3)
 
+/// [o] with every located asset's zone shown under its CURRENT name from [dir] (the zones list, keyed by `zoneId`); an id the
+/// list does not know keeps the message's own `zoneName`. Returns [o] itself when nothing changes.
+RtlOverview applyZoneNames(RtlOverview o, ZoneDirectory dir) {
+  if (dir.byId.isEmpty) return o;
+  var changed = false;
+  final assets = <RtlAsset>[];
+  for (final a in o.assets) {
+    final l = a.location;
+    final current = l == null ? null : dir[l.zoneId]?.name?.trim();
+    if (l != null && current != null && current.isNotEmpty && current != l.zoneName) {
+      changed = true;
+      assets.add(a.copyWith(location: l.withZoneName(current)));
+    } else {
+      assets.add(a);
+    }
+  }
+  return changed ? RtlOverview(generatedAt: o.generatedAt, kpis: o.kpis, assets: assets, gateways: o.gateways) : o;
+}
+
+
 /// The key of an asset's zone: its `zoneId` lower-cased; null with no location. Zone state (filters, groups,
 /// placement, follow) is keyed by this, never by the name.
 String? rtlZoneId(RtlAsset a) => a.hasLocation ? a.location!.zoneId!.trim().toLowerCase() : null;
@@ -455,6 +475,9 @@ RtlGatewayState gatewayStateOf(RtlGateway? g, {DateTime? now}) {
     _ => RtlGatewayState.offline,
   };
 }
+
+/// A repeater (never a gateway that can send commands): the overview's `type`, or [type] from /network-status/gateways.
+bool isRepeaterType(String? type) => type?.toLowerCase().contains('repeater') ?? false;
 
 /// "Online" / "Idle" / "Offline".
 String gatewayStateLabel(RtlGatewayState s) => switch (s) {

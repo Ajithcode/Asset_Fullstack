@@ -14,6 +14,8 @@ class HierarchyItem {
     this.assetTypeName,
     this.status,
     this.childCount = 0,
+    this.assetRegistrationId,
+    this.hasRegistrationKey = false,
   });
 
   final String id;
@@ -23,6 +25,11 @@ class HierarchyItem {
   final String? parentId, parentName, assetTag, assetTypeName, status;
   final String name;
   final int childCount;
+
+  /// The registered asset this node is (new, 30 Nov): null = not an asset (part / system / floor). Older servers do not send
+  /// the key at all ([hasRegistrationKey] false): then the asset-tag text is the only way to match.
+  final String? assetRegistrationId;
+  final bool hasRegistrationKey;
 
   bool get isAsset => itemKind.trim().toLowerCase() == 'asset';
 
@@ -41,6 +48,8 @@ class HierarchyItem {
       assetTypeName: jStr(j['assetTypeName'])?.trim(),
       status: jStr(j['status'])?.trim(),
       childCount: jInt(j['childCount']) ?? 0,
+      assetRegistrationId: jStr(j['assetRegistrationId'])?.trim(),
+      hasRegistrationKey: j.containsKey('assetRegistrationId'),
     );
   }
 
@@ -53,25 +62,36 @@ String? tagKeyOf(String? assetTag) {
   return t == null || t.isEmpty ? null : t;
 }
 
-/// The result of `loadSubAssets`: the sub assets of every asset tag, and the parent note of an asset that is itself a
-/// sub asset.
+/// The registration-id key of an asset: upper case, trimmed; null for none.
+String? regKeyOf(String? assetRegistrationId) {
+  final t = assetRegistrationId?.trim().toUpperCase();
+  return t == null || t.isEmpty ? null : t;
+}
+
+/// The result of `loadSubAssets`: the sub assets of every asset (by `assetRegistrationId`, else by asset tag on an older
+/// server), and the parent note of an asset that is itself a sub asset.
 class SubAssetIndex {
-  const SubAssetIndex._(this._byTag, this._parentNote, this._children);
+  const SubAssetIndex._(this._byTag, this._byReg, this._noteByTag, this._noteByReg, this._children);
 
-  static const empty = SubAssetIndex._({}, {}, {});
+  static const empty = SubAssetIndex._({}, {}, {}, {}, {});
 
-  final Map<String, List<HierarchyItem>> _byTag;
-  final Map<String, String> _parentNote;
+  final Map<String, List<HierarchyItem>> _byTag, _byReg;
+  final Map<String, String> _noteByTag, _noteByReg;
   final Map<String, List<HierarchyItem>> _children;
 
-  /// Builds the index from the flat list like the web: a map by `id`; for each item with a `parentId`, take the
-  /// parent; when the parent's kind is `Asset` and it has an asset tag, the item is a sub asset of the list row whose
-  /// ASSET TAG equals that tag (upper case, trimmed). Sub assets are sorted by name. An item that is itself an Asset
-  /// with a tag also gets the note "Sub asset of PARENT".
+  /// Builds the index from the flat list like the web: a map by `id`; for each item with a `parentId`, take the parent.
+  /// - Server with `assetRegistrationId` (30 Nov): when the parent has one it is the key (a parent with the key but a null
+  ///   value is not an asset: no sub assets, whatever its tag says);
+  /// - older server (no such key on the node): the parent must be an `Asset` with an asset tag and the item belongs to the list
+  ///   row whose ASSET TAG equals it (upper case, trimmed).
+  /// Sub assets are sorted by name. An item that is itself an Asset (registration id, or an Asset kind with a tag) also gets the
+  /// note "Sub asset of PARENT".
   factory SubAssetIndex.build(List<HierarchyItem> items) {
     final byId = {for (final i in items) i.id: i};
     final byTag = <String, List<HierarchyItem>>{};
-    final note = <String, String>{};
+    final byReg = <String, List<HierarchyItem>>{};
+    final noteTag = <String, String>{};
+    final noteReg = <String, String>{};
     final children = <String, List<HierarchyItem>>{};
     for (final i in items) {
       final pid = i.parentId;
@@ -79,31 +99,44 @@ class SubAssetIndex {
       (children[pid] ??= []).add(i);
       final parent = byId[pid];
       if (parent == null) continue;
-      final key = tagKeyOf(parent.assetTag);
-      if (parent.isAsset && key != null) (byTag[key] ??= []).add(i);
-      final own = tagKeyOf(i.assetTag);
-      if (i.isAsset && own != null) note.putIfAbsent(own, () => parent.name.isNotEmpty ? parent.name : (i.parentName ?? ''));
+      final parentReg = regKeyOf(parent.assetRegistrationId);
+      final parentTag = tagKeyOf(parent.assetTag);
+      if (parent.hasRegistrationKey) {
+        if (parentReg != null) (byReg[parentReg] ??= []).add(i);
+      } else if (parent.isAsset && parentTag != null) {
+        (byTag[parentTag] ??= []).add(i);
+      }
+      final parentName = parent.name.isNotEmpty ? parent.name : (i.parentName ?? '');
+      final ownReg = regKeyOf(i.assetRegistrationId);
+      final ownTag = tagKeyOf(i.assetTag);
+      if (ownReg != null) noteReg.putIfAbsent(ownReg, () => parentName);
+      if (!i.hasRegistrationKey && i.isAsset && ownTag != null) noteTag.putIfAbsent(ownTag, () => parentName);
     }
     int byName(HierarchyItem a, HierarchyItem b) => a.name.toLowerCase().compareTo(b.name.toLowerCase());
-    for (final l in byTag.values) {
+    for (final l in [...byTag.values, ...byReg.values, ...children.values]) {
       l.sort(byName);
     }
-    for (final l in children.values) {
-      l.sort(byName);
-    }
-    return SubAssetIndex._(byTag, note, children);
+    return SubAssetIndex._(byTag, byReg, noteTag, noteReg, children);
   }
 
-  /// The sub assets listed under the asset with [assetTag] (sorted by name); empty when none.
+  /// The sub assets listed under an asset: by [assetRegistrationId] when it is known to the index, else by [assetTag] (older
+  /// server / an asset the hierarchy has no registration for).
+  List<HierarchyItem> forAsset({String? assetRegistrationId, String? assetTag}) {
+    final r = regKeyOf(assetRegistrationId);
+    if (r != null && _byReg.containsKey(r)) return _byReg[r]!;
+    return forTag(assetTag);
+  }
+
+  /// The sub assets listed under the asset with [assetTag] (older servers; sorted by name); empty when none.
   List<HierarchyItem> forTag(String? assetTag) {
     final k = tagKeyOf(assetTag);
     return k == null ? const [] : (_byTag[k] ?? const []);
   }
 
-  /// "Sub asset of Laptop 01" when the asset with [assetTag] is itself a sub asset, else null.
-  String? parentNote(String? assetTag) {
-    final k = tagKeyOf(assetTag);
-    final p = k == null ? null : _parentNote[k];
+  /// "Sub asset of Laptop 01" when the asset is itself a sub asset (registration id, else tag), else null.
+  String? parentNote({String? assetRegistrationId, String? assetTag}) {
+    final r = regKeyOf(assetRegistrationId), k = tagKeyOf(assetTag);
+    final p = (r == null ? null : _noteByReg[r]) ?? (k == null ? null : _noteByTag[k]);
     return p == null || p.isEmpty ? null : 'Sub asset of $p';
   }
 
@@ -111,5 +144,5 @@ class SubAssetIndex {
   /// is one).
   List<HierarchyItem> childrenOf(HierarchyItem item) => _children[item.id] ?? const [];
 
-  bool get isEmpty => _byTag.isEmpty && _parentNote.isEmpty;
+  bool get isEmpty => _byTag.isEmpty && _byReg.isEmpty && _noteByTag.isEmpty && _noteByReg.isEmpty;
 }

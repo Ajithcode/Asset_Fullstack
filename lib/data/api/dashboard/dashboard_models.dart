@@ -1026,6 +1026,9 @@ class DashGatewayStatus {
     this.tagCount = 0,
     this.lastSeenAt,
     this.status = 'Offline',
+    this.name,
+    this.type,
+    this.assetsInRange,
   });
 
   factory DashGatewayStatus.fromJson(Map<String, dynamic> j) => DashGatewayStatus(
@@ -1034,10 +1037,28 @@ class DashGatewayStatus {
     tagCount: jInt(j['tagCount']) ?? 0,
     lastSeenAt: jUtc(j['lastSeenAt']),
     status: jStr(j['status']) ?? 'Offline',
+    name: jStr(j['name'])?.trim(),
+    type: jStr(j['type'])?.trim().toLowerCase(),
+    assetsInRange: jInt(j['assetsInRange']),
   );
 
   final String gatewayId;
   final int assetCount, tagCount;
+
+  /// Device Management name (new, 30 Nov; null from an older server).
+  final String? name;
+
+  /// `gateway` or `repeater` (new, 30 Nov; null from an older server).
+  final String? type;
+
+  /// Distinct tags the device heard in the last 2 min (new, 30 Nov; the number the web popup shows). Null from an older
+  /// server: [inRange] then falls back to [tagCount].
+  final int? assetsInRange;
+
+  /// "Assets in range": [assetsInRange], else [tagCount] (the same value on the new server).
+  int get inRange => assetsInRange ?? tagCount;
+
+  bool get isRepeater => type == 'repeater';
   final DateTime? lastSeenAt;
 
   /// Online | Idle | Offline.

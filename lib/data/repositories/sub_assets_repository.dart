@@ -1,5 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:asset360_mobile/data/api/api_exception.dart';
 import 'package:asset360_mobile/data/api/assets/assets_api.dart';
 import 'package:asset360_mobile/data/repositories/rtl_repository.dart';
 
@@ -19,28 +20,42 @@ final subAssetIndexProvider = FutureProvider<SubAssetIndex>((ref) async {
 /// An asset a sub asset hangs under (the row it is listed under): what the tag lookup needs.
 typedef ParentAsset = ({String assetId, String? assetTag, String? name});
 
-/// Every Tag Management row (all pages of GET /api/tag-ids).
-final tagIdRowsProvider = FutureProvider.autoDispose<List<TagIdRow>>(
-  (ref) => ref.watch(rtlApiProvider).getTagIds(),
-  retry: (_, _) => null,
-);
-
-/// The tag linked to [parent] ([findTagForAsset]), or null = "No tag linked".
+/// The tag linked to [parent] in Tag Management, or null = "No tag linked": `GET /api/tag-ids?assetRegistrationId=<id>` (only
+/// that asset's tags; paging as before), Inactive rows ignored ([findTagForAsset]). An older server ignores the filter and
+/// answers every tag: the same matching (registration id, else asset code = asset tag, else name) finds it.
 final parentTagProvider = FutureProvider.autoDispose.family<TagIdRow?, ParentAsset>((ref, p) async {
-  final rows = await ref.watch(tagIdRowsProvider.future);
+  final rows = await ref.watch(rtlApiProvider).getTagIds(assetRegistrationId: p.assetId);
   return findTagForAsset(rows, assetId: p.assetId, assetTag: p.assetTag, name: p.name);
 }, retry: (_, _) => null);
 
 typedef HistoryQuery = ({String assetId, HistoryRange range});
 
-/// The zone visits of one asset for one chip. 24 h = the server's default period (sends no from / to).
-final locationHistoryProvider = FutureProvider.autoDispose.family<AssetMovement?, HistoryQuery>((ref, q) {
+/// The zone visits of one asset for one chip, newest first. 24 h = the server's default period (sends no from / to).
+/// Reads `GET /api/tag-ids/zone-visits`; an older server (404) falls back to `GET /api/tag-ids/asset-movement/{assetId}`
+/// (the asset item itself, or 404 = no tag mapped → [LocationHistory.noTag]).
+final locationHistoryProvider = FutureProvider.autoDispose.family<LocationHistory, HistoryQuery>((ref, q) async {
   final now = rtlServerClock.now(DateTime.now());
-  return ref
-      .watch(rtlApiProvider)
-      .getAssetMovement(
-        q.assetId,
-        from: q.range.serverDefault ? null : now.subtract(q.range.span),
-        to: q.range.serverDefault ? null : now,
-      );
+  final from = q.range.serverDefault ? null : now.subtract(q.range.span);
+  final to = q.range.serverDefault ? null : now;
+  final api = ref.watch(rtlApiProvider);
+  try {
+    final visits = await api.getZoneVisits(q.assetId, from: from, to: to);
+    return LocationHistory(visits: visits);
+  } on ApiException catch (e) {
+    if (e.kind != ApiErrorKind.notFound) rethrow;
+  }
+  try {
+    final m = await api.getAssetMovement(q.assetId, from: from, to: to);
+    if (m == null) return const LocationHistory();
+    // The older visits are oldest first and the last one is where the asset is now: no Zone Out, "so far".
+    final v = m.visits;
+    final converted = [
+      for (final (i, x) in v.indexed)
+        if (i == v.length - 1) x.asCurrent() else x,
+    ];
+    return LocationHistory(assetName: m.assetName, assetCode: m.assetCode, visits: converted);
+  } on ApiException catch (e) {
+    if (e.kind == ApiErrorKind.notFound) return const LocationHistory(noTag: true);
+    rethrow;
+  }
 }, retry: (_, _) => null);

@@ -179,12 +179,13 @@ sealed class TagLiveMessage {
       final j = jMap(body);
       switch (j['type']) {
         case 'snapshot':
-          return TagSnapshot(TagLocation.parseList(j));
+          return TagSnapshot(TagLocation.parseList(j), serverTime: jUtc(j['serverTime']));
         case 'update':
           return TagUpdate(
             changed: TagLocation.parseList(j['changed']),
             seen: [for (final e in jItems(j['seen'])) ?TagSeen.tryParse(e)],
             removed: [for (final e in jItems(j['removed'])) if (e is String) e],
+            serverTime: jUtc(j['serverTime']),
           );
       }
     } catch (_) {
@@ -196,13 +197,19 @@ sealed class TagLiveMessage {
 
 /// First frame: replaces the list.
 class TagSnapshot extends TagLiveMessage {
-  const TagSnapshot(this.tags);
+  const TagSnapshot(this.tags, {this.serverTime});
   final List<TagLocation> tags;
+
+  /// The server's clock when it sent this frame (UTC, ms); null from an older server.
+  final DateTime? serverTime;
 }
 
 /// `changed` = full rows (new tag / other gateway), `seen` = reading fields, `removed` = tag ids to drop.
 class TagUpdate extends TagLiveMessage {
-  const TagUpdate({this.changed = const [], this.seen = const [], this.removed = const []});
+  const TagUpdate({this.changed = const [], this.seen = const [], this.removed = const [], this.serverTime});
+
+  /// The server's clock when it sent this frame; null from an older server.
+  final DateTime? serverTime;
   final List<TagLocation> changed;
   final List<TagSeen> seen;
   final List<String> removed;
@@ -321,7 +328,13 @@ RtlOverview overlayTags(RtlOverview base, TagLiveList tags, Map<String, DateTime
       continue;
     }
     touched = true;
-    final freshness = freshnessOf(t.timestamp, now);
+    // The timestamp + server time decide (a quiet tag is not re-sent); `connection` (2 / 10 min since 30 Nov) is the
+    // first paint / the fallback for a row without a timestamp.
+    final freshness = t.timestamp != null ? freshnessOf(t.timestamp, now) : switch (t.connection) {
+      'Online' => 'Live',
+      'Idle' => 'Stale',
+      _ => 'Offline',
+    };
     DateTime? moved;
     for (final r in rows) {
       final m = movedAt[r.key];

@@ -32,18 +32,39 @@ class ServerClock {
 
   Duration offset;
 
-  /// True once a server time has been seen (then the precise overview time wins over a 1 s `Date` header).
-  bool observed = false;
+  /// Where the newest observation came from: [rankDate] < [rankOverview] < [rankFrame] (the live socket's `serverTime`,
+  /// refreshed on every frame, is the most precise; the overview's `generatedAt` and a `Date` header are fallbacks for
+  /// older servers / a closed socket).
+  static const rankNone = 0, rankDate = 1, rankOverview = 2, rankFrame = 3;
+  int _rank = rankNone;
+  DateTime? _at;
 
-  /// [serverTime] was read at phone time [localNow]. Sub-second noise is ignored.
-  void observe(DateTime? serverTime, DateTime localNow) {
+  /// A better source stays in charge for this long after its last observation, then a lower one may take over again.
+  static const stickFor = Duration(seconds: 90);
+
+  /// True once a server time has been seen.
+  bool get observed => _rank != rankNone;
+
+  /// [serverTime] was read at phone time [localNow]: `skew = serverTime − phoneNow`. Accepted from the same or a better
+  /// source, or from any source once the better one has been quiet for [stickFor].
+  void observe(DateTime? serverTime, DateTime localNow, {int rank = rankOverview}) {
     if (serverTime == null) return;
-    observed = true;
+    final quiet = _at == null || localNow.toUtc().difference(_at!).abs() > stickFor;
+    if (rank < _rank && !quiet) return;
+    _rank = rank;
+    _at = localNow.toUtc();
     offset = serverTime.toUtc().difference(localNow.toUtc());
   }
 
   /// The server's "now" at phone time [localNow].
   DateTime now(DateTime localNow) => localNow.toUtc().add(offset);
+
+  /// Back to "no server time seen" (tests / server switch).
+  void reset() {
+    offset = Duration.zero;
+    _rank = rankNone;
+    _at = null;
+  }
 }
 
 /// Parses an HTTP `Date` header (RFC 1123, e.g. `Mon, 30 Nov 2026 10:15:00 GMT`); null when it is not one.
@@ -66,15 +87,12 @@ DateTime? parseHttpDate(String? header) {
   }
 }
 
-/// The app's one server clock: the Real-Time Location poller feeds it from every overview's `generatedAt`; "ago"
-/// texts and the 2 / 10 min status read it.
-final rtlServerClock = ServerClock();
-
-/// A response `Date` header as a first estimate of the server clock, only while nothing more precise (an overview's
-/// `generatedAt`) has been seen.
+/// A response `Date` header as the lowest-ranked estimate of the server clock (1 s resolution).
 void observeHttpDate(String? header, DateTime localNow) {
-  if (rtlServerClock.observed) return;
   final t = parseHttpDate(header);
-  if (t == null) return;
-  rtlServerClock.offset = t.difference(localNow.toUtc());
+  if (t != null) rtlServerClock.observe(t, localNow, rank: ServerClock.rankDate);
 }
+
+/// The app's one server clock: the Real-Time Location poller feeds it from every live frame's `serverTime` (best), else
+/// each overview's `generatedAt`, else a `Date` header; "ago" texts and the 2 / 10 min status read it.
+final rtlServerClock = ServerClock();

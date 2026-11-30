@@ -264,6 +264,27 @@ void main() {
       expect(t.calls[3].$2!['since'], '2026-11-30T10:01:01Z', reason: 'back to since calls with the full read\'s serverTime');
     });
 
+    test('zoneId (30 Nov): no 60 s full re-read while every kept alert has one (names come from the zones list); items without zoneId keep it', () async {
+      Map<String, Object?> withZone(String id, String? zoneId) => {..._alert(id), 'zoneId': zoneId};
+      final t = _Script([
+        _feed('s1', 1, [withZone('AL1', '2395c570-5a95-49b0-b2ce-8fb3ae20e7a2')]),
+        _feed('s2', 1, const []),
+        _feed('s3', 2, [withZone('AL2', null)]), // an outdoor geofence alert: no zoneId
+        _feed('s4', 2, const []),
+        _feed('s5', 2, [withZone('AL1', '2395c570-5a95-49b0-b2ce-8fb3ae20e7a2'), withZone('AL2', null)]),
+      ]);
+      final e = AlertFeedEngine(AlertsApi(t));
+      final t0 = DateTime.utc(2026, 11, 30, 10);
+      final p = await e.poll(now: t0);
+      expect(p.snapshot.items.single.zoneId, '2395c570-5a95-49b0-b2ce-8fb3ae20e7a2', reason: 'stored with each feed item');
+      await e.poll(now: t0.add(const Duration(seconds: 70)));
+      expect(t.calls[1].$2!['since'], 's1', reason: 'every kept alert has a zoneId: the usual since call, even after 60 s');
+      await e.poll(now: t0.add(const Duration(seconds: 80))); // brings AL2 (no zoneId)
+      expect(t.calls[2].$2!['since'], 's2');
+      await e.poll(now: t0.add(const Duration(seconds: 100)));
+      expect(t.calls[3].$2, {'status': 'Open', 'limit': 100}, reason: 'an alert WITHOUT zoneId is kept and the last full read is > 60 s old: the full re-read is back');
+    });
+
     test('an alert acknowledged elsewhere is gone after the full read even if the since call missed it', () async {
       final t = _Script([
         _feed('s1', 2, [_alert('AL1'), _alert('AL2', raisedAt: '2026-11-24T07:20:00Z')]),
@@ -692,6 +713,24 @@ void main() {
         await tester.pumpAndSettle();
         return c;
       }
+
+      screenTest('zoneId (30 Nov): the alert shows the CURRENT zone name from the zones list ("· floor" kept); without a zoneId the text as received', (tester) async {
+        const zoneId = '2395c570-5a95-49b0-b2ce-8fb3ae20e7a2';
+        backend.on('GET', '/api/real-time-location/zones', (_) => const FakeReply(200, [
+          {'zoneId': zoneId, 'mdmZoneId': 'm1', 'name': 'Assembly Hall', 'floorName': 'floor2'},
+        ]));
+        feeds([
+          _feed('s1', 2, [
+            {..._alert('AL1', zone: 'Old Hall · floor2'), 'zoneId': zoneId},
+            _alert('AL2', asset: 'Chiller 2', zone: 'Plant room'),
+          ]),
+        ]);
+        await pumpApp(tester);
+        await tester.tap(find.byTooltip('Alerts'));
+        await tester.pumpAndSettle();
+        expect(find.text('Assembly Hall · floor2 · Seahouse'), findsOneWidget, reason: 'renamed in MDM: the new name in an alert that was delivered earlier');
+        expect(find.text('Plant room · Seahouse'), findsOneWidget);
+      });
 
       screenTest('the bell shows the unacknowledged count and opens "Alerts": severity, asset, zone, time ago', (tester) async {
         final raised = DateTime.now().toUtc().subtract(const Duration(minutes: 5)).toIso8601String();
