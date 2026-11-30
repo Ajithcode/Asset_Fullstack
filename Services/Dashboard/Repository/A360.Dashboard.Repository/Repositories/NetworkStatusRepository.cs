@@ -248,6 +248,17 @@ public sealed class NetworkStatusRepository : INetworkStatusRepository
         var tagIds = status.Values.SelectMany(device => device.TagIds).Distinct().ToList();
         var assets = await ResolveRegistrationsAsync(tagIds.Select(tag => (tag, (string?)null)).ToList(), cancellationToken);
 
+        // Device Management name and type (IoTDevice): "gateway" or "repeater"
+        var deviceInfo = new Dictionary<string, (string? Name, string? Type)>(StringComparer.Ordinal);
+        foreach (var row in await _database.GetCollection<BsonDocument>("IoTDevice")
+                     .Find(new BsonDocument("is_deleted", new BsonDocument("$ne", true))).ToListAsync(cancellationToken))
+        {
+            if (row.GetStringOrNull("device_id") is { } deviceId)
+            {
+                deviceInfo[DeviceStatusReader.Normalize(deviceId)] = (row.GetStringOrNull("device_name"), row.GetStringOrNull("device_type"));
+            }
+        }
+
         return status.Values
             .Select(device => new GatewayTags(
                 device.DeviceId,
@@ -260,7 +271,9 @@ public sealed class NetworkStatusRepository : INetworkStatusRepository
                     .OrderBy(tag => tag.AssetName ?? tag.TagId, StringComparer.OrdinalIgnoreCase)
                     .ToList(),
                 device.LastSeen,
-                device.Status))
+                device.Status,
+                deviceInfo.TryGetValue(device.DeviceId, out var info) ? info.Name : null,
+                info.Type?.Contains("repeater", StringComparison.OrdinalIgnoreCase) == true ? "repeater" : "gateway"))
             .OrderBy(gateway => gateway.GatewayId, StringComparer.OrdinalIgnoreCase)
             .ToList();
     }

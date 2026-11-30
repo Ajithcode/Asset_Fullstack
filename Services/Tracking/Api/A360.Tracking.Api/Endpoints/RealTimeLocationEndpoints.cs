@@ -1,5 +1,6 @@
 using System.Net.WebSockets;
 using System.Text.Json;
+using MongoDB.Driver;
 using A360.Tracking.Api.Locating;
 using A360.Tracking.Api.Telemetry;
 
@@ -20,6 +21,9 @@ public static class RealTimeLocationEndpoints
         // and the same as a live WebSocket (under this path so the gateway's existing real-time-location route forwards it).
         group.MapGet("/tags", GetTagLocationsAsync).WithName("GetRealTimeTagLocations");
         group.MapGet("/tags/live", StreamTagLocationsAsync).WithName("StreamRealTimeTagLocations");
+
+        // Every drawn zone with its current MDM name and floor, so a client can map any zoneId (live socket, zone visits, alerts) to a name.
+        group.MapGet("/zones", GetZonesAsync).WithName("GetRealTimeLocationZones");
 
         return group;
     }
@@ -53,6 +57,32 @@ public static class RealTimeLocationEndpoints
         var key = range is not null && TelemetryOverviewService.Ranges.ContainsKey(range.Trim().ToLowerInvariant()) ? range.Trim().ToLowerInvariant() : "24h";
         return Results.Ok(await service.GetEventsAsync(key, siteId, page, pageSize, assetId, eventType, cancellationToken));
     }
+
+    /// <param name="zoneId">Optional: only this zone.</param>
+    private static async Task<IResult> GetZonesAsync(MongoDB.Driver.IMongoDatabase database, CancellationToken cancellationToken, string? zoneId = null)
+    {
+        var names = await A360.Repository.Repositories.ZoneNames.GetAsync(database, cancellationToken);
+        var filter = MongoDB.Driver.Builders<MongoDB.Bson.BsonDocument>.Filter.Ne("is_deleted", true);
+        var rows = await database.GetCollection<MongoDB.Bson.BsonDocument>("maps_zones").Find(filter).ToListAsync(cancellationToken);
+
+        static string? Text(MongoDB.Bson.BsonDocument d, string f) => d.TryGetValue(f, out var v) && v.IsString && !string.IsNullOrWhiteSpace(v.AsString) ? v.AsString : null;
+        var zones = rows
+            .Select(z =>
+            {
+                var loc = z.TryGetValue("location", out var l) && l.IsBsonDocument ? l.AsBsonDocument : null;
+                var id = Text(z, "zone_id");
+                return new ZoneInfo(id, loc is null ? null : Text(loc, "zone_id"), names.Resolve(id, Text(z, "name")), Text(z, "code"),
+                    Text(z, "floor_plan_id"), loc is null ? null : Text(loc, "floor_name"), loc is null ? null : Text(loc, "site_id"), loc is null ? null : Text(loc, "site_name"));
+            })
+            .Where(z => z.ZoneId is not null && (string.IsNullOrWhiteSpace(zoneId) || string.Equals(z.ZoneId, zoneId.Trim(), StringComparison.OrdinalIgnoreCase)))
+            .OrderBy(z => z.FloorName, StringComparer.OrdinalIgnoreCase).ThenBy(z => z.Name, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+        return Results.Ok(zones);
+    }
+
+    /// <param name="ZoneId">Floor-plan zone id: the zoneId of the live socket, zone visits, alerts and the overview.</param>
+    /// <param name="MdmZoneId">Id of the zone in master data (MDM), when the drawn zone is linked to one.</param>
+    private sealed record ZoneInfo(string? ZoneId, string? MdmZoneId, string? Name, string? Code, string? FloorPlanId, string? FloorName, string? SiteId, string? SiteName);
 
     private const int DefaultTagLivePollSeconds = 5;
     private const int DefaultTagWindowMinutes = 24 * 60;
@@ -145,7 +175,7 @@ public static class RealTimeLocationEndpoints
                 object? message = null;
                 if (sent is null)
                 {
-                    message = new { type = "snapshot", snapshot.Total, snapshot.Online, snapshot.Plotted, snapshot.WithAsset, snapshot.Tags };
+                    message = new { type = "snapshot", serverTime = DateTime.UtcNow, snapshot.Total, snapshot.Online, snapshot.Plotted, snapshot.WithAsset, snapshot.Tags };
                 }
                 else
                 {
@@ -164,7 +194,7 @@ public static class RealTimeLocationEndpoints
 
                     if (changed.Count > 0 || seen.Count > 0 || removed.Count > 0)
                     {
-                        message = new { type = "update", snapshot.Total, snapshot.Online, snapshot.Plotted, snapshot.WithAsset, changed, seen, removed };
+                        message = new { type = "update", serverTime = DateTime.UtcNow, snapshot.Total, snapshot.Online, snapshot.Plotted, snapshot.WithAsset, changed, seen, removed };
                     }
                 }
 

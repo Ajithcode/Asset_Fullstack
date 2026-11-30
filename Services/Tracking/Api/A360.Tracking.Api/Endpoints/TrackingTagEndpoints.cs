@@ -155,6 +155,7 @@ public static class TrackingTagEndpoints
         var tagType = ContractText.TrimOrNull(query.TagType);
         var siteId = ContractText.TrimOrNull(query.SiteId);
         var search = ContractText.TrimOrNull(query.Search);
+        var assetRegistrationId = ContractText.TrimOrNull(query.AssetRegistrationId);
 
         var matching = all.Where(tag =>
                 (technology is null || tag.Technology == technology)
@@ -162,6 +163,7 @@ public static class TrackingTagEndpoints
                 && (validation is null || validations[tag.Id].Result == validation)
                 && (tagType is null || string.Equals(tag.TagType, tagType, StringComparison.OrdinalIgnoreCase))
                 && (siteId is null || string.Equals(tag.SiteId, siteId, StringComparison.OrdinalIgnoreCase))
+                && (assetRegistrationId is null || string.Equals(tag.AssetRegistrationId, assetRegistrationId, StringComparison.OrdinalIgnoreCase))
                 && (search is null || Matches(tag, search)))
             .ToList();
 

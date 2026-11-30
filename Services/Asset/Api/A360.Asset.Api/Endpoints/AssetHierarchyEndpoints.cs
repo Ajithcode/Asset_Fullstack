@@ -29,6 +29,7 @@ public static class AssetHierarchyEndpoints
 
     private static async Task<IResult> GetItemsAsync(
         IAssetHierarchyItemRepository repository,
+        IAssetRegistrationRepository registrations,
         CancellationToken cancellationToken,
         string? search = null,
         string? itemKind = null,
@@ -71,7 +72,7 @@ public static class AssetHierarchyEndpoints
             items = items.Where(item => item.AssetTypeId == assetTypeId.Trim());
         }
 
-        var lookup = new HierarchyLookup(all);
+        var lookup = await HierarchyLookup.CreateAsync(all, registrations, cancellationToken);
         return Results.Ok(items
             .OrderBy(item => item.Name, StringComparer.OrdinalIgnoreCase)
             .Select(lookup.ToResponse)
@@ -125,6 +126,7 @@ public static class AssetHierarchyEndpoints
     private static async Task<IResult> GetItemByIdAsync(
         string id,
         IAssetHierarchyItemRepository repository,
+        IAssetRegistrationRepository registrations,
         CancellationToken cancellationToken)
     {
         var all = await LoadItemsAsync(repository, cancellationToken);
@@ -132,12 +134,13 @@ public static class AssetHierarchyEndpoints
 
         return item is null
             ? NotFound(id)
-            : Results.Ok(new HierarchyLookup(all).ToResponse(item));
+            : Results.Ok((await HierarchyLookup.CreateAsync(all, registrations, cancellationToken)).ToResponse(item));
     }
 
     private static async Task<IResult> CreateItemAsync(
         SaveAssetHierarchyItemRequest request,
         IAssetHierarchyItemRepository repository,
+        IAssetRegistrationRepository registrations,
         IAssetCategoryTypeRepository typeRepository,
         IAssetModelRepository modelRepository,
         ICurrentUserAccessor currentUserAccessor,
@@ -163,13 +166,14 @@ public static class AssetHierarchyEndpoints
 
         return Results.Created(
             $"/api/asset-hierarchy/{item.Id}",
-            new HierarchyLookup(await LoadItemsAsync(repository, cancellationToken)).ToResponse(item));
+            (await HierarchyLookup.CreateAsync(await LoadItemsAsync(repository, cancellationToken), registrations, cancellationToken)).ToResponse(item));
     }
 
     private static async Task<IResult> UpdateItemAsync(
         string id,
         SaveAssetHierarchyItemRequest request,
         IAssetHierarchyItemRepository repository,
+        IAssetRegistrationRepository registrations,
         IAssetCategoryTypeRepository typeRepository,
         IAssetModelRepository modelRepository,
         ICurrentUserAccessor currentUserAccessor,
@@ -203,7 +207,7 @@ public static class AssetHierarchyEndpoints
 
         await eventLogger.LogAsync(EntityType, item.Id, item.Name, EventAction.Updated, cancellationToken);
 
-        return Results.Ok(new HierarchyLookup(await LoadItemsAsync(repository, cancellationToken)).ToResponse(item));
+        return Results.Ok((await HierarchyLookup.CreateAsync(await LoadItemsAsync(repository, cancellationToken), registrations, cancellationToken)).ToResponse(item));
     }
 
     /// <summary>Removes an item that has nothing under it; items with children must be emptied or moved first.</summary>
@@ -355,8 +359,24 @@ public static class AssetHierarchyEndpoints
     }
 
     /// <summary>Resolves parent names and child counts from one load of all items.</summary>
-    private sealed class HierarchyLookup(IReadOnlyCollection<AssetHierarchyItem> items)
+    private sealed class HierarchyLookup(IReadOnlyCollection<AssetHierarchyItem> items, Dictionary<string, string> registrationIdByTag)
     {
+        /// <summary>Also finds the registered asset of every node by its asset tag (the node's assetRegistrationId).</summary>
+        public static async Task<HierarchyLookup> CreateAsync(
+            IReadOnlyCollection<AssetHierarchyItem> items, IAssetRegistrationRepository registrations, CancellationToken cancellationToken)
+        {
+            var tags = items.Select(item => item.AssetTag?.Trim()).Where(tag => !string.IsNullOrEmpty(tag))
+                .SelectMany(tag => new[] { tag!, tag!.ToUpperInvariant(), tag.ToLowerInvariant() }).Distinct().ToList();
+            var byTag = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var asset in await registrations.FindByTagsOrSerialsAsync(tags, cancellationToken))
+            {
+                var tag = asset.BasicInformation?.AssetTag;
+                if (!string.IsNullOrWhiteSpace(tag)) byTag.TryAdd(tag.Trim(), asset.AssetRegistrationId);
+            }
+
+            return new HierarchyLookup(items, byTag);
+        }
+
         private readonly Dictionary<string, string> _namesById = items.ToDictionary(item => item.Id, item => item.Name);
         private readonly Dictionary<string, int> _childCounts = items
             .Where(item => item.ParentId is not null)
@@ -368,7 +388,8 @@ public static class AssetHierarchyEndpoints
             return AssetHierarchyItemResponse.FromEntity(
                 item,
                 item.ParentId is not null ? _namesById.GetValueOrDefault(item.ParentId) : null,
-                _childCounts.GetValueOrDefault(item.Id));
+                _childCounts.GetValueOrDefault(item.Id),
+                item.AssetTag is { } tag && registrationIdByTag.TryGetValue(tag.Trim(), out var registrationId) ? registrationId : null);
         }
     }
 }

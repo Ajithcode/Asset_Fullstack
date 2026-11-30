@@ -263,7 +263,8 @@ public sealed class AssetMovementService(IMongoDatabase database, IConfiguration
             return new ZoneVisitItem(
                 r["_id"].ToString()!, mapped?.AssetRegistrationId ?? Str(r, "assetId"), mapped?.AssetCode, mapped?.AssetName, tag,
                 Str(r, "zoneId"), ZoneOf(r), before is null ? null : ZoneOf(before),
-                entered, exited, exited is null, Math.Round(Math.Max(0, duration), 1));
+                entered, exited, exited is null, Math.Round(Math.Max(0, duration), 1),
+                before is null ? null : Str(before, "zoneId"));
         }).ToList();
 
         return new ZoneVisitPage(fromUtc, toUtc, total, page, pageSize, (int)Math.Ceiling(total / (double)pageSize), items);
@@ -486,4 +487,5 @@ public sealed record ZoneVisitPage(DateTime From, DateTime To, int Total, int Pa
 public sealed record ZoneVisitItem(
     string VisitId, string? AssetRegistrationId, string? AssetCode, string? AssetName, string TagId,
     string? ZoneId, string? ZoneName, string? FromZoneName,
-    DateTime EnteredAt, DateTime? ExitedAt, bool IsCurrent, double DurationSec);
+    DateTime EnteredAt, DateTime? ExitedAt, bool IsCurrent, double DurationSec,
+    string? FromZoneId = null);

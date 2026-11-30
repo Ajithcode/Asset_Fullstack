@@ -72,7 +72,10 @@ public sealed record GatewayAssetsResponse(
     DateTime? LastSeenAt,
     IReadOnlyList<GatewayAssetResponse> Assets,
     IReadOnlyList<string> UnlinkedTagIds,
-    string Status = "Offline")
+    string Status = "Offline",
+    string? Name = null,
+    string? Type = null,
+    int AssetsInRange = 0)
 {
     public static GatewayAssetsResponse FromGateway(GatewayTags gateway)
     {
@@ -93,7 +96,10 @@ public sealed record GatewayAssetsResponse(
             gateway.LastSeenAt,
             assets,
             gateway.Tags.Where(tag => tag.AssetId is null).Select(tag => tag.TagId).ToList(),
-            gateway.Status);
+            gateway.Status,
+            gateway.Name,
+            gateway.Type,
+            gateway.Tags.Count);
     }
 }
 

@@ -66,6 +66,9 @@ public sealed class TagListQuery
     public string? Validation { get; set; }
     public string? SiteId { get; set; }
 
+    /// <summary>Only the tag(s) linked to this asset (asset registration id, e.g. AR000123).</summary>
+    public string? AssetRegistrationId { get; set; }
+
     /// <summary>1-based; default 1.</summary>
     public int? Page { get; set; }
 

@@ -23,7 +23,12 @@ public static class AlertFeedEndpoints
     }
 
     public sealed record FeedAlert(string AlertId, DateTime RaisedAt, string Severity, string EventType, string? AssetId, string AssetName, string? Zone,
-        string? SiteName, string? Message, string Status, string? RuleName, List<string> Channels, bool Sound, string? AcknowledgedBy, DateTime? AcknowledgedAt);
+        string? SiteName, string? Message, string Status, string? RuleName, List<string> Channels, bool Sound, string? AcknowledgedBy, DateTime? AcknowledgedAt,
+        string? ZoneId = null);
+
+    /// <summary>Floor-plan zone id of an indoor zone geofence ("zone:&lt;id&gt;"), the same zoneId the live socket, zone visits and the zones list use; null for other geofences.</summary>
+    private static string? ZoneIdOf(string? geofenceId) =>
+        geofenceId is not null && geofenceId.StartsWith("zone:", StringComparison.Ordinal) && geofenceId.Length > 5 ? geofenceId[5..] : null;
 
     public sealed record FeedResponse(DateTime ServerTime, int Unacknowledged, List<FeedAlert> Items);
 
@@ -58,7 +63,8 @@ public static class AlertFeedEndpoints
         {
             var rule = a.AlertRuleId is not null ? ruleById.GetValueOrDefault(a.AlertRuleId) : null;
             return new FeedAlert(a.AlertId, a.RaisedAt, a.RuleSeverity ?? rule?.Severity ?? a.Severity, a.EventType, a.AssetRegistrationId, a.AssetName, zoneNames.ResolveGeofence(a.GeofenceId ?? rule?.GeofenceId, a.GeofenceName ?? rule?.GeofenceName),
-                a.SiteName, a.Message, a.Status ?? IoTAlertStatus.Open, rule?.Name, rule?.NotificationChannels ?? [], rule?.NotifySound ?? false, a.AcknowledgedBy, a.AcknowledgedAt);
+                a.SiteName, a.Message, a.Status ?? IoTAlertStatus.Open, rule?.Name, rule?.NotificationChannels ?? [], rule?.NotifySound ?? false, a.AcknowledgedBy, a.AcknowledgedAt,
+                ZoneIdOf(a.GeofenceId ?? rule?.GeofenceId));
         }).ToList();
         return Results.Ok(new FeedResponse(DateTime.UtcNow, unacknowledged, items));
     }
