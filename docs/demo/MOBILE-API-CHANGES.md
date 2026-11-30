@@ -101,7 +101,7 @@ The server decides; the app only shows it.
 * A tag has **no live location** when the worker has not updated it within the presence window (**60 s on live, 120 s on the dev/demo stack**; `Location:StaleSeconds` / `Alerts:PresenceSeconds`, min 15 s) or the worker has no device for it. Such a tag comes back with `plotted: false`, null zone / floor / site fields and `matchIssues` containing `"location-stale"` (or `"gateway-not-plotted"` when the gateway is simply not on a floor plan).
 * Show **"No location"** (no marker, no zone) for: `plotted == false`, or `zoneId == null`, or `matchIssues` has `location-stale`. Do **not** keep showing the last zone as if it were current.
 * The web overview uses the same idea: `freshness` = `Live` (≤ 2 min) / `Stale` (≤ 10 min) / `Offline` / `Unknown` (never heard), and `lastValidLocationAt` is the last time it really had a location. Show "last seen <time ago>" from that.
-* `status` on a row is the raw reading status (e.g. `online`); `connection` is `Online` / `Idle` / `Offline` (see section 4 for the rule and a caveat).
+* `status` on a row is the raw reading status (e.g. `online`); `connection` is `Online` / `Idle` / `Offline`, the same 2 / 10 min rule as gateways and the overview (section 4).
 * The "No location" reasons the web shows (use the same words): no tag linked; tag not heard by any gateway yet; tag offline; gateway not plotted in a zone on a floor plan.
 
 ---
@@ -169,7 +169,7 @@ Related (unchanged): `GET /api/real-time-location/events` (`range` 1h|24h|7d, `p
   * `GET /api/dashboards/network-status/gateways` (with `clientId`, `tenantId`): list with `status` per gateway; live version: `wss://a360demo.purpleiq.ai/api/dashboards/network-status/gateways/live?access_token=<JWT>`.
   * The overview's `gateways[].connectivity` uses the same 2 / 10 min rule.
 * Tags / assets: overview `freshness` is `Live` (≤ 2 min) / `Stale` (≤ 10 min) / `Offline`; `assets[].tags` / telemetry rows have `connectivity` `Online` / `Idle` / `Offline` with the same 2 / 10 min limits (`GET /api/tracking-telemetry/...`).
-* **Caveat on `tags/live`:** its `connection` field is `Online` until 10 min, then `Idle` (and `Offline` when `status` is not `online`). To show the 2 / 10 min status from that socket, **compute it from `timestamp`** on the phone (`now - timestamp`: ≤ 2 min Online, ≤ 10 min Idle, else Offline, using the server's time from `generatedAt` / a response `Date` header if the phone clock may be off). Zones are never computed on the phone; only this label is.
+* **`tags/live` and `GET /api/real-time-location/tags`:** the `connection` field (snapshot rows, `changed` rows and `seen` entries) now uses the same rule: time since `timestamp` ≤ 2 min `Online`, ≤ 10 min `Idle`, older `Offline` (BUGS #87, fixed 2026-11-30). Same field name and type; values are `Online` / `Idle` / `Offline`. The raw `status` field is unchanged (e.g. `online`) and no longer affects `connection`. The `online` counter of the snapshot / update is the number of tags with `connection` = `Online`, so it now counts tags heard within 2 min. Because `connection` only changes when a new reading arrives, a tag that goes quiet is not re-sent: the app should still derive the label from `timestamp` while the screen is open (`now - timestamp`, with the same 2 / 10 min limits) and use `connection` for the first paint.
 
 ---
 
@@ -322,7 +322,7 @@ Only content changes:
 1. **Live location is push-based now (27 Nov).** `wss://…/api/real-time-location/tags/live?access_token=` pushes each zone change at once (Redis pub/sub), plus a 5 s safety re-read. Handle `snapshot` / `update` (`changed`, `seen`, `removed`). Reconnect with backoff; snapshot replaces state. Polling the overview every 10 s is only the fallback. (section 1)
 2. **Zones come from the worker-resolved location (26 Nov).** All readers (overview, live socket, telemetry, movement, asset, alerts) use the same resolved zone. The app must not resolve zones. "No location" when stale / not plotted. (1.6)
 3. **Zone names resolved from MDM by `zoneId` at read time (27 Nov).** Renames show up everywhere; do not cache names more than ~60 s; key by `zoneId`. (section 3)
-4. **One device status rule (26 Nov):** Online ≤ 2 min, Idle ≤ 10 min, Offline > 10 min, for gateways, repeaters and tags; "assets in range" = tags heard in the last 2 min. (section 4)
+4. **One device status rule (26 Nov; live socket `connection` aligned 30 Nov, BUGS #87):** Online ≤ 2 min, Idle ≤ 10 min, Offline > 10 min, for gateways, repeaters and tags; "assets in range" = tags heard in the last 2 min. (section 4)
 5. **Locate LED / buzzer reworked (28 Nov):** commands go only to real gateways (not repeaters) that hear the tag directly; "out of the gateway's command range" error; final gateway reply parsed (`completed` / `failed` with "Gateway error 671 …"); **timeout 90 s**; tag connection key never appears in logs or stored requests. (section 5)
 6. **Latest-location readers ignore the worker's `device_trigger=out` documents (24 Nov)**: last seen, rssi, battery, online counts are no longer disturbed by zone-out markers.
 7. **Location History = zone visits (24-26 Nov):** `/api/tag-ids/asset-movement?history=true`, default last 24 h, max 31 days; Zone In / Zone Out / time spent / from → to. (section 6)
