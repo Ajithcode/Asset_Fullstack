@@ -135,6 +135,7 @@ export class LocationOverview implements OnInit, OnDestroy {
     { value: 1, label: 'Last 24 Hours' },
     { value: 7, label: 'Last 7 Days' },
     { value: 30, label: 'Last 30 Days' },
+    { value: -1, label: 'Custom range' },
   ];
 
   private readonly router = inject(Router);
@@ -154,6 +155,9 @@ export class LocationOverview implements OnInit, OnDestroy {
   // Filters
   /** Days; the default is the last 24 hours (the movement API allows at most 31 days). */
   range = 1;
+  /** Custom range (range = -1): yyyy-mm-dd, at most 31 days. */
+  fromDate = this.dateInput(new Date(Date.now() - 6 * DAY));
+  toDate = this.dateInput(new Date());
   site = '';
   category = '';
   type = '';
@@ -224,12 +228,47 @@ export class LocationOverview implements OnInit, OnDestroy {
   }
 
   onRange(): void {
+    this.onCustom();
+  }
+
+  /** Reloads for the preset, or for the custom dates when they are valid (to >= from, at most 31 days). */
+  onCustom(): void {
+    if (this.range === -1) {
+      const c = this.customPeriod();
+      if (!c) {
+        this.showToast('Pick a From and To date, at most 31 days apart.');
+        return;
+      }
+    }
     this.reload();
+  }
+
+  private dateInput(d: Date): string {
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  }
+
+  /** The chosen custom period in ms (From 00:00 to To 24:00, local time, not in the future), or null when invalid. */
+  private customPeriod(): { from: number; until: number } | null {
+    const parse = (v: string) => (/^\d{4}-\d{2}-\d{2}$/.test(v) ? new Date(+v.slice(0, 4), +v.slice(5, 7) - 1, +v.slice(8, 10)).getTime() : NaN);
+    const from = parse(this.fromDate);
+    const to = parse(this.toDate);
+    if (Number.isNaN(from) || Number.isNaN(to) || to < from || to - from >= 31 * DAY) return null;
+    return { from, until: Math.min(to + DAY, Date.now()) };
+  }
+
+  /** What to load: the period and, before it, an equally long one for the +/- % deltas (the API allows 31 days in all). */
+  private loadWindow(): { from: Date; to: Date } {
+    const now = Date.now();
+    const c = this.range === -1 ? this.customPeriod() : null;
+    const to = c ? c.until : now;
+    const span = c ? Math.max(DAY, c.until - c.from) : Math.max(this.range, 1) * DAY;
+    const from = Math.max(to - 2 * span, to - 31 * DAY) + 60_000;
+    return { from: new Date(c ? Math.max(from, to - 31 * DAY + 60_000) : from), to: new Date(to) };
   }
 
   reload(): void {
     this.loading = true;
-    this.api.overview(this.range).subscribe({
+    this.api.overview(this.loadWindow()).subscribe({
       next: ({ assets, events }) => {
         this.assets = assets;
         this.raw = events;
@@ -339,11 +378,13 @@ export class LocationOverview implements OnInit, OnDestroy {
     this.selected.clear();
     const now = Date.now();
     const q = this.search.trim().toLowerCase();
-    const days = this.range;
-    const from = days === 1 ? now - DAY : startOfDay(new Date(now - (days - 1) * DAY)).getTime();
+    const custom = this.range === -1 ? this.customPeriod() : null;
+    const days = custom ? Math.max(1, Math.round((custom.until - custom.from) / DAY)) : this.range === -1 ? 1 : this.range;
+    const from = custom ? custom.from : days === 1 ? now - DAY : startOfDay(new Date(now - (days - 1) * DAY)).getTime();
+    const until = custom ? custom.until : Infinity;
     const prevFrom = days ? from - days * DAY : 0;
     const scoped = this.events.filter((e) => this.matches(e, q));
-    this.filteredEvents = scoped.filter((e) => e.at.getTime() >= from);
+    this.filteredEvents = scoped.filter((e) => e.at.getTime() >= from && e.at.getTime() < until);
     const previous = days ? scoped.filter((e) => e.at.getTime() >= prevFrom && e.at.getTime() < from) : [];
 
     // Asset summary: latest event per asset in range (events are newest first)
@@ -400,7 +441,7 @@ export class LocationOverview implements OnInit, OnDestroy {
     ];
 
     this.buildMapZones();
-    this.buildTrend(days, from, now);
+    this.buildTrend(days, from, custom ? Math.min(until, now) : now);
     this.buildDonut();
   }
 

@@ -25,29 +25,25 @@ export interface LocationEventDto {
   createdAt: string | null;
 }
 
-/** GET /api/tag-ids/asset-movement visit (MovementVisit). */
-export interface MovementVisitDto {
-  fromPlace: string | null;
-  gatewayIds: string[];
-  zoneName: string | null;
-  from: string;
-  to: string;
-  minutes: number;
-  readings: number;
-}
-
-/** GET /api/tag-ids/asset-movement item (AssetMovement), the fields used here. */
-export interface AssetMovementDto {
-  assetRegistrationId: string;
+/** GET /api/tag-ids/zone-visits row (ZoneVisitItem): one stay of a tag / asset in a zone; exitedAt null = still there (current). */
+export interface ZoneVisitDto {
+  visitId: string;
+  assetRegistrationId: string | null;
   assetCode: string | null;
   assetName: string | null;
-  tagIds: string[];
-  history: MovementVisitDto[] | null;
+  tagId: string;
+  zoneId: string | null;
+  zoneName: string | null;
+  fromZoneName: string | null;
+  enteredAt: string;
+  exitedAt: string | null;
+  isCurrent: boolean;
+  durationSec: number;
 }
 
-interface AssetMovementPageDto {
+interface ZoneVisitPageDto {
   totalPages: number;
-  items: AssetMovementDto[];
+  items: ZoneVisitDto[];
 }
 
 export type MovementType = 'In' | 'Out' | 'Move';
@@ -116,34 +112,27 @@ export function fmtMinutes(minutes: number): string {
   return d ? `${d}d ${h}h ${m % 60}m` : h ? `${h}h ${m % 60}m` : `${m}m`;
 }
 
-/** Zone shown for a visit: the zone's current name, else the gateway it was heard by (unplotted gateway). */
-export function visitPlace(v: MovementVisitDto): string {
-  return v.zoneName || (v.gatewayIds?.length ? `Gateway ${v.gatewayIds[0]}` : 'Unknown location');
-}
-
 /**
- * Resolved zone visits (device_trigger "in" readings, written by the location resolver) as location events:
- * "Entered Zone" at the visit start, "Departed Zone" at its end (not for the latest visit, which is the current location),
- * both with the time spent in the zone.
+ * Zone visits (ZoneVisit, written by the location resolver) as location events: "Entered Zone" at the visit start,
+ * "Departed Zone" at its end (none for the current visit), both with the time spent in the zone.
  */
-export function visitsToEvents(item: AssetMovementDto, assetKey: string, assetName: string): LocationEventDto[] {
-  const visits = item.history ?? [];
+export function visitsToEvents(rows: ZoneVisitDto[], assetKey: (v: ZoneVisitDto) => string, assetName: (v: ZoneVisitDto) => string): LocationEventDto[] {
   const out: LocationEventDto[] = [];
-  visits.forEach((v, i) => {
-    const zone = visitPlace(v);
-    const last = i === visits.length - 1;
-    const base = { assetId: assetKey, assetName, zoneName: zone, createdBy: 'System', createdAt: null };
+  for (const v of rows) {
+    const zone = v.zoneName || v.zoneId || 'Unknown location';
+    const spent = fmtMinutes(v.durationSec / 60);
+    const base = { assetId: assetKey(v), assetName: assetName(v), zoneName: zone, createdBy: 'System', createdAt: null };
     out.push({
-      ...base, id: `${item.assetRegistrationId}-${i}-in`, eventId: `${item.assetRegistrationId}-${i}-in`, eventTime: v.from,
-      eventType: 'Entered Zone', details: last ? `Current location, ${fmtMinutes(v.minutes)} so far (BLE)` : `Time spent in zone ${fmtMinutes(v.minutes)} (BLE)`,
+      ...base, id: `${v.visitId}-in`, eventId: `${v.visitId}-in`, eventTime: v.enteredAt,
+      eventType: 'Entered Zone', details: v.isCurrent ? `Current location, ${spent} so far (BLE)` : `Time spent in zone ${spent} (BLE)`,
     });
-    if (!last) {
+    if (v.exitedAt) {
       out.push({
-        ...base, id: `${item.assetRegistrationId}-${i}-out`, eventId: `${item.assetRegistrationId}-${i}-out`, eventTime: v.to,
-        eventType: 'Departed Zone', details: `Left after ${fmtMinutes(v.minutes)} (BLE)`,
+        ...base, id: `${v.visitId}-out`, eventId: `${v.visitId}-out`, eventTime: v.exitedAt,
+        eventType: 'Departed Zone', details: `Left after ${spent} (BLE)`,
       });
     }
-  });
+  }
   return out;
 }
 
@@ -172,8 +161,8 @@ export class LocationHistoryService {
     const resolved$ = reg$.pipe(
       switchMap((reg) =>
         reg
-          ? this.fetchMovement(31, reg.item.assetRegistrationId).pipe(
-              map((items) => items.flatMap((i) => visitsToEvents(i, asset.tag, asset.name))),
+          ? this.fetchVisits(new Date(Date.now() - 31 * 86_400_000 + 60_000), new Date(), reg.item.assetRegistrationId).pipe(
+              map((rows) => visitsToEvents(rows, () => asset.tag, () => asset.name)),
             )
           : of([] as LocationEventDto[]),
       ),
@@ -194,14 +183,12 @@ export class LocationHistoryService {
     );
   }
 
-  /** Zone visits (history=true) of all assets, or of one, for the last `days` days (the API allows 31), all pages. */
-  private fetchMovement(days: number, assetId?: string): Observable<AssetMovementDto[]> {
-    const to = new Date();
-    const from = new Date(to.getTime() - Math.min(days, 31) * 86_400_000 + 60_000);
-    const page = (n: number): Observable<AssetMovementPageDto> => {
-      let params = new HttpParams().set('history', 'true').set('page', n).set('pageSize', 200).set('from', from.toISOString()).set('to', to.toISOString());
+  /** Zone visits (newest first) of all assets, or of one, between from and to (the API allows 31 days), all pages. */
+  private fetchVisits(from: Date, to: Date, assetId?: string): Observable<ZoneVisitDto[]> {
+    const page = (n: number): Observable<ZoneVisitPageDto> => {
+      let params = new HttpParams().set('page', n).set('pageSize', 200).set('from', from.toISOString()).set('to', to.toISOString());
       if (assetId) params = params.set('assetId', assetId);
-      return this.http.get<AssetMovementPageDto>(`${TRACKING_API}tag-ids/asset-movement`, { params });
+      return this.http.get<ZoneVisitPageDto>(`${TRACKING_API}tag-ids/zone-visits`, { params });
     };
     return page(1).pipe(
       switchMap((first) =>
@@ -209,27 +196,28 @@ export class LocationHistoryService {
           ? forkJoin(Array.from({ length: first.totalPages - 1 }, (_, i) => page(i + 2))).pipe(map((rest) => [first, ...rest].flatMap((p) => p.items)))
           : of(first.items),
       ),
-      catchError(() => of([] as AssetMovementDto[])),
+      catchError(() => of([] as ZoneVisitDto[])),
     );
   }
 
   /**
-   * Overview: the resolved zone visits of the last `days` days (Tracking service, from the worker-resolved zone readings)
+   * Overview: the resolved zone visits of the period (Tracking service, from the worker-resolved zone readings)
    * plus manually recorded location events, and the registered assets (Asset API) they refer to.
    */
-  overview(days = 1): Observable<{ assets: AssetListItemDto[]; events: LocationEventDto[] }> {
+  overview(window: { from: Date; to: Date }): Observable<{ assets: AssetListItemDto[]; events: LocationEventDto[] }> {
     return forkJoin({
       assets: this.lookup.list(),
       manual: this.http.get<LocationEventDto[]>(`${TRACKING_API}location-events`).pipe(catchError(() => of([] as LocationEventDto[]))),
-      // the previous period is loaded too (for the +/- % deltas), capped at the API's 31 days
-      movement: this.fetchMovement(Math.max(days * 2, 2)),
+      visits: this.fetchVisits(window.from, window.to),
     }).pipe(
-      map(({ assets, manual, movement }) => {
+      map(({ assets, manual, visits }) => {
         const byReg = new Map(assets.map((a) => [a.assetRegistrationId, a]));
-        const resolved = movement.flatMap((m) => {
-          const a = byReg.get(m.assetRegistrationId);
-          return visitsToEvents(m, a?.assetTag || m.tagIds[0] || m.assetCode || m.assetRegistrationId, a?.assetName || m.assetName || m.assetCode || '');
-        });
+        const asset = (v: ZoneVisitDto) => (v.assetRegistrationId ? byReg.get(v.assetRegistrationId) : undefined);
+        const resolved = visitsToEvents(
+          visits.filter((v) => v.assetRegistrationId),
+          (v) => asset(v)?.assetTag || v.tagId || v.assetCode || v.assetRegistrationId || '',
+          (v) => asset(v)?.assetName || v.assetName || v.assetCode || '',
+        );
         return { assets, events: [...manual, ...resolved] };
       }),
     );
