@@ -212,12 +212,17 @@ public sealed class AssetMovementService(IMongoDatabase database, IConfiguration
     /// Zone name = MDM name of the zone id; FromZone = zone of the tag's previous visit.
     /// </summary>
     public async Task<ZoneVisitPage> GetZoneVisitsAsync(
-        DateTime fromUtc, DateTime toUtc, string? assetId, string? tagId, int page, int pageSize, CancellationToken ct)
+        DateTime fromUtc, DateTime toUtc, string? assetId, string? tagId, int page, int pageSize, CancellationToken ct,
+        string? clientId = null, string? tenantId = null)
     {
-        var tags = await MappedTagsAsync(assetId, tagId, null, ct);
+        var tags = await MappedTagsAsync(assetId, tagId, null, ct, clientId, tenantId, scoped: true);
         var tagByKey = new Dictionary<string, MappedTag>(StringComparer.OrdinalIgnoreCase);
         foreach (var tag in tags) foreach (var key in tag.Keys) tagByKey.TryAdd(key, tag);
-        if (tagByKey.Count == 0) return new ZoneVisitPage(fromUtc, toUtc, 0, page, pageSize, 0, []);
+        // tagLinked: a tag of the asset is linked in Tag Management; tagId: that tag when it is exactly one (else null)
+        var linkedIds = tags.Select(t => t.TagId).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        var linked = linkedIds.Count > 0;
+        var onlyTag = linkedIds.Count == 1 ? linkedIds[0] : null;
+        if (tagByKey.Count == 0) return new ZoneVisitPage(fromUtc, toUtc, 0, page, pageSize, 0, [], linked, onlyTag);
 
         var visits = C(ZoneVisitCollection);
         var filter = new BsonDocument
@@ -267,17 +272,27 @@ public sealed class AssetMovementService(IMongoDatabase database, IConfiguration
                 before is null ? null : Str(before, "zoneId"));
         }).ToList();
 
-        return new ZoneVisitPage(fromUtc, toUtc, total, page, pageSize, (int)Math.Ceiling(total / (double)pageSize), items);
+        return new ZoneVisitPage(fromUtc, toUtc, total, page, pageSize, (int)Math.Ceiling(total / (double)pageSize), items, linked, onlyTag);
     }
 
     /// <summary>Tags mapped to an asset in Tag Management, with every id a reading may carry for them (lower case).</summary>
-    private async Task<List<MappedTag>> MappedTagsAsync(string? assetId, string? tagId, string? technology, CancellationToken ct)
+    private async Task<List<MappedTag>> MappedTagsAsync(
+        string? assetId, string? tagId, string? technology, CancellationToken ct, string? clientId = null, string? tenantId = null, bool scoped = false)
     {
         var filter = new BsonDocument
         {
             { "is_deleted", new BsonDocument("$ne", true) },
             { "asset_registration_id", new BsonDocument("$nin", new BsonArray { BsonNull.Value, "" }) }
         };
+
+        if (scoped)
+        {
+            // only the caller's client / tenant (a tag stored without one stays visible)
+            BsonDocument Own(string field, string? caller) => string.IsNullOrWhiteSpace(caller)
+                ? new BsonDocument("$or", new BsonArray { new BsonDocument(field, new BsonDocument("$exists", false)), new BsonDocument(field, BsonNull.Value), new BsonDocument(field, "") })
+                : new BsonDocument("$or", new BsonArray { new BsonDocument(field, new BsonDocument("$exists", false)), new BsonDocument(field, BsonNull.Value), new BsonDocument(field, ""), new BsonDocument(field, caller.Trim()) });
+            filter["$and"] = new BsonArray { Own("client_id", clientId), Own("tenant_id", tenantId) };
+        }
 
         if (!string.IsNullOrWhiteSpace(assetId))
         {
@@ -480,7 +495,9 @@ public sealed record MovementVisit(
     int Readings);
 
 /// <param name="Total">Visits in the period (all pages).</param>
-public sealed record ZoneVisitPage(DateTime From, DateTime To, int Total, int Page, int PageSize, int TotalPages, List<ZoneVisitItem> Items);
+/// <param name="TagLinked">A tag is linked in Tag Management to the asset (or tag) asked for: false = "no tag linked", true with no items = "no history yet".</param>
+/// <param name="TagId">That tag when exactly one matched, else null.</param>
+public sealed record ZoneVisitPage(DateTime From, DateTime To, int Total, int Page, int PageSize, int TotalPages, List<ZoneVisitItem> Items, bool TagLinked = false, string? TagId = null);
 
 /// <summary>One stay of a tag (asset) in one zone. ExitedAt null / IsCurrent = still there; DurationSec is the time spent so far then.</summary>
 /// <param name="FromZoneName">Zone of the tag's previous visit; null for its first visit.</param>

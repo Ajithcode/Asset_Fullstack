@@ -267,6 +267,7 @@ public static class TrackingTagEndpoints
     /// <summary>Zone visits (ZoneVisit): zone in / zone out (or current), time spent, newest first. from / to default to the last 24 h (max 31 days).</summary>
     private static async Task<IResult> GetZoneVisitsAsync(
         AssetMovementService service,
+        ICurrentUserAccessor currentUserAccessor,
         CancellationToken cancellationToken,
         DateTime? from = null,
         DateTime? to = null,
@@ -281,7 +282,8 @@ public static class TrackingTagEndpoints
             return Results.ValidationProblem(errors);
         }
 
-        return Results.Ok(await service.GetZoneVisitsAsync(fromUtc, toUtc, ContractText.TrimOrNull(assetId), ContractText.TrimOrNull(tagId), page, pageSize, cancellationToken));
+        return Results.Ok(await service.GetZoneVisitsAsync(fromUtc, toUtc, ContractText.TrimOrNull(assetId), ContractText.TrimOrNull(tagId), page, pageSize, cancellationToken,
+            currentUserAccessor.GetCurrentUser()?.ClientId, currentUserAccessor.GetCurrentUser()?.TenantId));
     }
 
     private static Dictionary<string, string[]> MovementErrors(

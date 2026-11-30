@@ -1,5 +1,6 @@
 using System.Net.WebSockets;
 using System.Text.Json;
+using A360.Security;
 using MongoDB.Driver;
 using A360.Tracking.Api.Locating;
 using A360.Tracking.Api.Telemetry;
@@ -59,10 +60,19 @@ public static class RealTimeLocationEndpoints
     }
 
     /// <param name="zoneId">Optional: only this zone.</param>
-    private static async Task<IResult> GetZonesAsync(MongoDB.Driver.IMongoDatabase database, CancellationToken cancellationToken, string? zoneId = null)
+    /// <remarks>Scoped to the caller's client / tenant from the JWT (client_id, tenant_id claims); the clientId / tenantId query parameters never widen it.</remarks>
+    private static async Task<IResult> GetZonesAsync(
+        MongoDB.Driver.IMongoDatabase database, ICurrentUserAccessor currentUserAccessor, CancellationToken cancellationToken, string? zoneId = null)
     {
         var names = await A360.Repository.Repositories.ZoneNames.GetAsync(database, cancellationToken);
-        var filter = MongoDB.Driver.Builders<MongoDB.Bson.BsonDocument>.Filter.Ne("is_deleted", true);
+        var user = currentUserAccessor.GetCurrentUser();
+        var b = MongoDB.Driver.Builders<MongoDB.Bson.BsonDocument>.Filter;
+        // a zone of another client / tenant is never listed; a zone stored without one (legacy data) stays visible
+        MongoDB.Driver.FilterDefinition<MongoDB.Bson.BsonDocument> Own(string field, string? caller) =>
+            string.IsNullOrWhiteSpace(caller)
+                ? b.Or(b.Exists(field, false), b.Eq<MongoDB.Bson.BsonValue>(field, MongoDB.Bson.BsonNull.Value), b.Eq(field, ""))
+                : b.Or(b.Exists(field, false), b.Eq<MongoDB.Bson.BsonValue>(field, MongoDB.Bson.BsonNull.Value), b.Eq(field, ""), b.Eq(field, caller.Trim()));
+        var filter = b.Ne("is_deleted", true) & Own("client_id", user?.ClientId) & Own("tenant_id", user?.TenantId);
         var rows = await database.GetCollection<MongoDB.Bson.BsonDocument>("maps_zones").Find(filter).ToListAsync(cancellationToken);
 
         static string? Text(MongoDB.Bson.BsonDocument d, string f) => d.TryGetValue(f, out var v) && v.IsString && !string.IsNullOrWhiteSpace(v.AsString) ? v.AsString : null;
