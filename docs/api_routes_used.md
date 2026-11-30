@@ -170,13 +170,17 @@ Defined in code but **not called**: `/api/administration/maps/settings` (`mapSet
 | W | POST | `/api/alerts/{alertId}/acknowledge` | – | Alerts list → Acknowledge |
 | W | POST | `/api/alerts/acknowledge-all` | – | Alerts list → Acknowledge all (asks first) |
 | R | GET | `/api/iot-alerts/count` | – | Tracking hub alert counter (poll every 5 s) |
-| R | GET | `/api/real-time-location/overview` | `siteId`, `floorPlanId` (the plan shown) when set | Real-Time Location (Live Map / Geofencing tabs; every 30 s while visible; alerts, confidence, expected location, gateways); without `floorPlanId`: Locate Asset list, View on Map, More Actions "Locate" |
-| R | GET | `/api/real-time-location/tags` | `minutes=1440`, `siteId`, `floorPlanId` when set | Live Map: first tag list on open, then every 10 s only while the tags/live socket is down ("Polling") |
-| R | WS | `/api/real-time-location/tags/live` | same filters; token as Bearer header and `?access_token=` | Live Map ("Live"): `snapshot` replaces the tag rows, `update` = `changed` / `seen` / `removed`; reconnect 1 s → 30 s with a fresh token; closed when the screen is hidden / app backgrounded |
+| R | GET | `/api/real-time-location/overview` | `siteId`, `floorPlanId` (the plan shown) when set | Real-Time Location (Live Map / Geofencing tabs; every 60 s while the tags socket is open, every 10 s while it is closed, once ~2.5 s after a zone change or an unknown asset (debounced); alerts, confidence, expected location, gateways; `generatedAt` = the server clock); also the deep link lookup; without `floorPlanId`: Locate Asset list, View on Map, More Actions "Locate" |
+| R | GET | `/api/real-time-location/tags` | – | NOT called any more (the app polls `/overview` every 10 s while the socket is down; the socket's snapshot carries the tags) |
+| R | WS | `/api/real-time-location/tags/live` | same filters; token as Bearer header and `?access_token=` | Live Map ("Live"): `snapshot` replaces the tag rows, `update` = `changed` / `seen` / `removed`; reconnect 2, 4, 8, 16, then 30 s with a fresh token (reset after a successful open); closed with code 1000 when the screen is hidden / app backgrounded; status is computed from `timestamp` with server time; `matchIssues` / `plotted` / `zoneId` decide "No location" |
 | R | GET | `/api/real-time-location/events` | `range` (1h / 24h / 7d), `page`, `pageSize` (10 on the screen, 25 in "View all"), `siteId`, `eventType` when set | Real-Time Location → Recent Location Events, `/more/tracking/location-events` |
 | R | GET | `/api/real-time-location/assets/{assetId}/trail` | `range` (30m / 1h / 24h / 7d) | Real-Time Location asset card (404 = "This asset has no tracked tag") |
 | R | GET | `/api/locating/tags/{tagid}/commands` | `limit=20` | Locate panel → History (the raw `request` field is never shown or logged) |
-| W | WS upgrade | `wss://<tracking base host>/ws/locate` (`ws://` for http bases) | none: `Authorization: Bearer` header; after a 401: fresh token, then `?access_token=` once | Locate panel (open while the panel is shown): `subscribe`, `led`, `buzzer`, `both` frames (`locate_session.dart`) |
+| W | WS upgrade | `wss://<tracking base host>/ws/locate` (`ws://` for http bases) | none: `Authorization: Bearer` header; after a 401: fresh token, then `?access_token=` once | Locate panel (open while the panel is shown) and the deep link `action=live` (subscribe loop every 4 s): `subscribe`, `led`, `buzzer`, `both`, `off` frames (`locate_session.dart`); the app waits 98 s for the final `commandStatus` |
+| R | GET | `/api/tag-ids/asset-movement/{assetId}` | `from`, `to` (ISO UTC, only for 7 d / 31 d; 24 h = the server default) | Location History screen (asset screen, map asset card): zone visits → Zone In / Zone Out |
+| R | GET | `/api/tag-ids` | `page`, `pageSize=200` (all pages) | Tag of a (parent) asset for Locate / LED / Live Tracking of a sub asset (`assetRegistrationId`, else `assetCode` = asset tag, else name; status not Inactive) |
+| R | GET | `/api/asset-hierarchy` | – | Sub assets (Assets list expandable rows, asset screen "Sub assets"); a failed call = the list without sub assets |
+| R | GET | `/api/dashboards/network-status/gateways` | – | Gateway sheet of the live map: status (Online ≤ 2 min / Idle ≤ 10 min / Offline) and assets in range |
 
 ## 8. WebSocket (Dashboard service)
 

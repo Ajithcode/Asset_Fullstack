@@ -1,8 +1,13 @@
 import 'package:asset360_mobile/data/api/api_client.dart';
+import 'package:asset360_mobile/data/api/assets/json_read.dart';
+import 'package:asset360_mobile/data/api/tracking/location_history.dart';
 import 'package:asset360_mobile/data/api/tracking/rtl_models.dart';
+import 'package:asset360_mobile/data/api/tracking/tag_links.dart';
 import 'package:asset360_mobile/data/api/tracking/tag_live.dart';
 
+export 'package:asset360_mobile/data/api/tracking/location_history.dart';
 export 'package:asset360_mobile/data/api/tracking/rtl_models.dart';
+export 'package:asset360_mobile/data/api/tracking/tag_links.dart';
 export 'package:asset360_mobile/data/api/tracking/tag_live.dart';
 
 /// Real-Time Location + Locate REST calls of the Tracking service (docs/api/MOBILE-API-HANDOFF.md
@@ -77,6 +82,37 @@ class RtlApi {
   /// 404 (no tracked tag linked) comes out as an `ApiException` with `isNotFound`.
   Future<RtlTrail> getTrail(String assetId, {String range = '30m'}) async =>
       RtlTrail.fromJson(await _get(trailPath(assetId), {'range': range}));
+
+  static const tagIdsPath = '/api/tag-ids';
+  static String assetMovementPath(String assetId) => '$tagIdsPath/asset-movement/${Uri.encodeComponent(assetId)}';
+
+  /// GET /api/tag-ids/asset-movement/{assetId}?from=&to=: the zone visits of one asset, oldest first. [from] / [to]
+  /// are sent as ISO UTC only when given (without them the server uses the last 24 h on its own UTC clock); the
+  /// longest period is 31 days (else 400). The single-asset route answers with the ASSET itself (code: `result.Items[0]`,
+  /// not a page); a page-shaped reply is accepted too. 404 = no tag in Tag Management is mapped to the asset
+  /// (`ApiException.isNotFound`); null = the reply had no asset.
+  Future<AssetMovement?> getAssetMovement(String assetId, {DateTime? from, DateTime? to}) async => AssetMovement.fromBody(
+    await _get(assetMovementPath(assetId), {
+      'from': from?.toUtc().toIso8601String(),
+      'to': to?.toUtc().toIso8601String(),
+    }),
+    assetId: assetId,
+  );
+
+  /// GET /api/tag-ids with page=1.. pageSize=200 until the last page (Tag Management: every tag with its linked
+  /// asset). Used to find the tag of a (parent) asset.
+  Future<List<TagIdRow>> getTagIds({int pageSize = 200}) async {
+    final out = <TagIdRow>[];
+    for (var page = 1; page <= 50; page++) {
+      final body = await _get(tagIdsPath, {'page': page, 'pageSize': pageSize});
+      final rows = [for (final e in jItems(body)) ?TagIdRow.tryParse(e)];
+      out.addAll(rows);
+      final j = body is Map ? jMap(body) : const <String, dynamic>{};
+      final totalPages = jInt(j['totalPages']);
+      if (rows.isEmpty || (totalPages != null ? page >= totalPages : rows.length < pageSize)) break;
+    }
+    return out;
+  }
 
   Future<LocateTagGateway> getTagGateway(String tagId) async =>
       LocateTagGateway.fromJson(await _get(tagGatewayPath(normalizeTagId(tagId))));

@@ -102,6 +102,12 @@ final networkStatusProvider = FutureProvider<NetworkStatusCounts>(
   (ref) => ref.watch(dashboardApiProvider).getNetworkStatus(),
 );
 
+/// GET /network-status/gateways: gateway / repeater status + assets in range (the gateway sheet of the live map).
+final dashGatewaysProvider = FutureProvider.autoDispose<List<DashGatewayStatus>>(
+  (ref) => ref.watch(dashboardApiProvider).getGatewayStatus(),
+  retry: (_, _) => null,
+);
+
 /// GET /network-status/tags (Devices screen), highest record count first.
 final networkTagsProvider = FutureProvider.autoDispose<List<TagRecordCount>>(
   (ref) => ref.watch(dashboardApiProvider).getNetworkStatusTags(),

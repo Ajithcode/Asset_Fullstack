@@ -45,7 +45,7 @@ class _IoLocateChannel implements LocateChannel {
   void send(String text) => channel.sink.add(text);
 
   @override
-  Future<void> close() => channel.sink.close();
+  Future<void> close() => channel.sink.close(1000);  // normal closure
 }
 
 /// True when a failed upgrade was HTTP 401 (no / expired token).
@@ -96,7 +96,6 @@ class LocateSession extends ChangeNotifier {
   StreamSubscription<Object?>? _sub;
   Timer? _timeout;
   bool _disposed = false;
-  bool _turningOff = false;
 
   /// Attempts so far for the current [open]: 0 = header, 1 = fresh token, 2 = query token.
   int _attempt = 0;
@@ -196,15 +195,22 @@ class LocateSession extends ChangeNotifier {
     _channel?.send(jsonEncode(frame));
   }
 
+  /// Live follow: asks the server again which gateway hears the tag (the web repeats this every few seconds).
+  void resubscribe() {
+    final t = tagId;
+    if (t == null || _channel == null || connection != LocateConnection.subscribed) return;
+    _send(subscribeFrame(t));
+  }
+
   /// Sends a command frame ([locateCommand]); progress follows the server frames.
+  /// [turnOff] is informational (the `off` frame stops LED and buzzer; the final text is the server's `message`).
   void sendCommand(Map<String, Object> frame, {bool turnOff = false}) {
     if (_channel == null || connection != LocateConnection.subscribed) return;
-    _turningOff = turnOff;
     notice = null;
     progress = const LocateProgress(LocateStage.sending, message: 'Sending…');
     _send(frame);
     _timeout?.cancel();
-    _timeout = _schedule(locateAnswerTimeout + const Duration(seconds: 5), () {
+    _timeout = _schedule(locateAnswerTimeout, () {
       if (!progress.finished) {
         progress = LocateProgress(LocateStage.timeout, reqId: progress.reqId, message: locateTimeoutMessage);
         _notify();
@@ -239,9 +245,6 @@ class LocateSession extends ChangeNotifier {
         connection = LocateConnection.closed;
       default:
         progress = applyLocateFrame(progress, f);
-        if (_turningOff && progress.stage == LocateStage.completed) {
-          progress = LocateProgress(LocateStage.completed, reqId: progress.reqId, command: 'buzzer', message: 'Buzzer off');
-        }
     }
     if (progress.finished) _timeout?.cancel();
     _notify();

@@ -306,6 +306,31 @@
   beep)" and the API-mode asset detail grid a "Locate" tile (`_LocateTile`, after View on Map; inert "No tag linked"
   without a tag) when the overview knows the asset's tag (`rtlAssetProvider`, no auto-retry). Panel layout =
   docs/design/locate_asset_led_buzzer_panel_mockup.html (← back to the Locate Asset list, × closes both). Tests: `test/live/rtl_test.dart` (+ `rtl_samples.dart`).
+- Mobile API changes 30 Nov (docs/api/MOBILE-API-CHANGES.md; report `docs/mobile_api_changes_report.md`; SUPERSEDES the older Real-Time
+  Location numbers above): tags socket backoff 2, 4, 8, 16, then 30 s (reset after a successful open), closed with code 1000; NO `/tags`
+  polling; overview every 60 s while the socket is open + once 2.5 s after a zone change or a `changed` row of an unknown asset
+  (`RtlNotifier.reconcileDelay`), every 10 s while it is closed ("Polling", socket rows dropped); markers glide 0.5 s (`rtlGlide`).
+  "No location" = server rule (`TagLocation.noLocation`: plotted false / zoneId null / `location-stale` / `gateway-not-plotted`;
+  `RtlAsset.hasLocation`, `matchIssues`): no marker, no zone, reasons `rtlReasonNoTag/NotHeard/Offline/NotPlotted`,
+  `rtlNoLocationMessage` = "No location yet for NAME: REASON", "Last seen" from `lastValidLocationAt`; a tag that left the socket state
+  (`TagLiveList.gone`) has no location either. Zones are keyed by `zoneId` (`rtlZoneId`), the name is the latest message
+  (`zoneDisplayName`: null name → id; never cached; Zone filter maps labels → ids). Status = `data/tracking/device_status.dart`
+  (`deviceStatusOf` Online ≤ 2 min / Idle ≤ 10 / Offline from `timestamp`, never the socket's `connection`; `ServerClock` /
+  `rtlServerClock` offset from the overview's `generatedAt`; `rtlNow()` = server time); gateways: `gatewayStateOf(g, now:)`, gateway
+  sheet (`rtl_gateway_sheet.dart`: status + assets in range, `DashGatewayStatus` from GET /network-status/gateways). LOCATE (asset row,
+  Locate sheet target, View on Map, deep link) = `_show` in rtl_view.dart: FULL plan fitted (`focusNonce`), the asset BLINKS
+  (`rtlBlinkLoops` × 5 s then a steady outline), every other marker dimmed 30 % (not hidden, not clustered: `fanOffsets(spread:)`), "Locating ·
+  Clear" chip; no location → full plan, nothing dimmed, note banner. LED panel: "Sending…" + spinner until the FINAL commandStatus /
+  error frame, server `message` as is, `{"type":"off"}`, app wait `locateAnswerTimeout` 98 s, range note `locateRangeNote`. Location History:
+  `location_history.dart` (visits → Zone In / Zone Out, `historyEvents`), `location_history_screen.dart`, route `Routes.locationHistory`
+  (24 h / 7 d / 31 d, GET /api/tag-ids/asset-movement/{id}); entry points: asset screen tile, map asset card. Sub assets:
+  `data/api/assets/asset_hierarchy.dart` (`SubAssetIndex.build` = the web's loadSubAssets), `data/repositories/sub_assets_repository.dart`
+  (`subAssetIndexProvider`, `parentTagProvider` via `findTagForAsset` over all pages of GET /api/tag-ids), UI `features/assets/live/live_sub_assets.dart`
+  (`SubAssetsCard` on the asset screen, expandable strip in `LiveAssetRow`, `openParentTracking`: Locate / LED / Live Tracking on the PARENT,
+  "No tag linked" = map not opened). Deep link `Routes.trackingMap(view:'rtl', asset:, tag:, action: live|signal)` → `RealTimeLocationView(focusAsset,
+  focusTag, action)`: signal = LED panel, live = follow (re-focus on a zone change; /ws/locate subscribe loop every 4 s); not found = "No location yet:
+  ASSET (tag TAG) has not been heard by a gateway." Alerts: `AlertFeedEngine` re-reads the Open list in full every 60 s (zone names come from MDM at read
+  time). Tests: test/live/mobile_api_changes_test.dart, history_and_sub_assets_test.dart, rtl_locate_test.dart, rtl_tags_live_test.dart.
 - Scan (prompt 07): `features/assets/scan/` — `scan_screen.dart` (QR camera + simulated NFC/RFID/BLE, Manual Entry, Multi Scan,
   debug "Simulate scan" chip), `scan_result_screen.dart` (Asset Identified), `scan_history_screen.dart`. Every scan goes
   through `openScannedCode` (`scan_flow.dart`), which records history and routes. Code matching = `ScanHistoryNotifier.resolve`

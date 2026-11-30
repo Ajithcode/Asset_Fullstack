@@ -15,6 +15,8 @@ import 'package:asset360_mobile/features/assets/live/live_detail_common.dart';
 import 'package:asset360_mobile/features/assets/live/live_detail_iot.dart';
 import 'package:asset360_mobile/features/assets/live/live_detail_tabs.dart';
 import 'package:asset360_mobile/features/assets/live/live_detail_upload.dart';
+import 'package:asset360_mobile/features/assets/live/live_sub_assets.dart';
+import 'package:asset360_mobile/data/repositories/sub_assets_repository.dart';
 import 'package:asset360_mobile/features/assets/more_actions/more_action_widgets.dart';
 import 'package:asset360_mobile/data/repositories/rtl_repository.dart' show rtlAssetProvider;
 import 'package:asset360_mobile/features/more/tracking/live/rtl/locate_panel.dart';
@@ -157,7 +159,8 @@ class _LiveAssetDetailScreenState extends ConsumerState<LiveAssetDetailScreen> {
                     const SizedBox(height: 12),
                     _StatCards(asset: r, onTab: (t) => setState(() => _tab = t)),
                     const SizedBox(height: 12),
-                    _ActionGrid(assetId: _id),
+                    _ActionGrid(assetId: _id, assetName: r.title),
+                    _SubAssetsSection(asset: r),
                     const SizedBox(height: 6),
                   ],
                   SegmentTabs(
@@ -496,10 +499,36 @@ class _StatCards extends ConsumerWidget {
   }
 }
 
+/// "Sub asset of X" (when this asset is itself a sub asset) and its own sub assets (Asset Hierarchy), each with
+/// Locate / LED / Live Tracking that act on THIS asset (the parent). Nothing when the hierarchy has none or failed.
+class _SubAssetsSection extends ConsumerWidget {
+  const _SubAssetsSection({required this.asset});
+
+  final AssetRegistration asset;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final tag = asset.basicInformation.assetTag;
+    final note = ref.watch(subAssetIndexProvider).value?.parentNote(tag);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (note != null)
+          Padding(
+            padding: const EdgeInsets.only(top: 10),
+            child: Text(note, key: const ValueKey('sub-asset-note'), style: AppText.caption),
+          ),
+        SubAssetsCard(parent: (assetId: asset.assetRegistrationId, assetTag: tag, name: asset.title)),
+      ],
+    );
+  }
+}
+
 class _ActionGrid extends ConsumerWidget {
-  const _ActionGrid({required this.assetId});
+  const _ActionGrid({required this.assetId, this.assetName});
 
   final String assetId;
+  final String? assetName;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -516,13 +545,32 @@ class _ActionGrid extends ConsumerWidget {
       childAspectRatio: .98,
       children: [
         for (final (i, (icon, label, tone, onTap)) in actions.indexed) ...[
-          if (i == at) _LocateTile(assetId: assetId),
+          if (i == at) ...[_LocateTile(assetId: assetId), _HistoryTile(assetId: assetId, name: assetName)],
           ActionTile(icon: icon, label: label, tone: tone, onTap: onTap, labelSize: 11.5),
         ],
-        if (at <= 0 || at >= actions.length) _LocateTile(assetId: assetId),
+        if (at <= 0 || at >= actions.length) ...[_LocateTile(assetId: assetId), _HistoryTile(assetId: assetId, name: assetName)],
       ],
     );
   }
+}
+
+/// "Location History": the zone visits of the asset (24 h / 7 d / 31 d). Under a locked Tracking module it shows the
+/// licence sheet and never calls the Tracking service.
+class _HistoryTile extends ConsumerWidget {
+  const _HistoryTile({required this.assetId, this.name});
+
+  final String assetId;
+  final String? name;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) => ActionTile(
+    key: const ValueKey('action-location-history'),
+    icon: Icons.history_rounded,
+    label: 'Location History',
+    tone: TileTone(AppColors.tileGrey, AppColors.text),
+    labelSize: 11.5,
+    onTap: LicenceGuard.tap(context, AppModule.tracking, () => context.push(Routes.locationHistory(assetId, name: name))),
+  );
 }
 
 /// "Locate" (blink / beep the tag): opens the Locate panel when the Real-Time Location overview
@@ -541,7 +589,7 @@ class _LocateTile extends ConsumerWidget {
       return ActionTile(
         key: const ValueKey('action-locate'),
         icon: Icons.wb_twilight_rounded,
-        label: 'Locate',
+        label: 'Locate / LED',
         tone: tone,
         labelSize: 11.5,
         onTap: LicenceGuard.tap(context, AppModule.tracking, () {}),
@@ -558,7 +606,7 @@ class _LocateTile extends ConsumerWidget {
         child: ActionTile(
           key: const ValueKey('action-locate'),
           icon: Icons.wb_twilight_rounded,
-          label: noTag ? 'No tag linked' : 'Locate',
+          label: noTag ? 'No tag linked' : 'Locate / LED',
           tone: tone,
           labelSize: 11.5,
           onTap: hasTag ? () => showLocatePanel(context, tracked) : null,

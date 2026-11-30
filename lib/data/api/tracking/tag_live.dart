@@ -5,6 +5,7 @@ import 'package:asset360_mobile/data/api/assets/json_read.dart';
 import 'package:asset360_mobile/data/api/dashboard/network_status_live.dart';
 import 'package:asset360_mobile/data/api/tracking/rtl_models.dart';
 import 'package:asset360_mobile/data/api/tracking/tracking_models.dart' show jUtc;
+import 'package:asset360_mobile/data/tracking/device_status.dart';
 
 /// Live tag locations of the Tracking service: GET /api/real-time-location/tags and its WebSocket
 /// `/api/real-time-location/tags/live` (`TagLocation` / `TagSeen` in TagLocationService.cs and
@@ -36,6 +37,9 @@ class TagLocation {
     this.x,
     this.y,
     this.assetId,
+    this.assetTag,
+    this.assetName,
+    this.matchIssues = const [],
   });
 
   final String tagId, gatewayId;
@@ -51,11 +55,25 @@ class TagLocation {
   final double? x, y;
   final bool plotted;
   final String? zoneId, zoneName, floorPlanId, floorName, buildingName, siteId, siteName, locationPath, assetId;
+  final String? assetTag, assetName;
+
+  /// `matchIssues` of the row: `location-stale`, `gateway-not-plotted`, …
+  final List<String> matchIssues;
 
   String get key => tagKey(tagId);
 
+  /// The server decided this tag has no live location (doc 1.6): not plotted, no zone, or `location-stale`
+  /// (or `gateway-not-plotted`). The app then draws no marker and shows no zone.
+  bool get noLocation =>
+      !plotted ||
+      (zoneId?.trim().isEmpty ?? true) ||
+      matchIssues.any((i) => const {'location-stale', 'gateway-not-plotted'}.contains(i.trim().toLowerCase()));
+
+  /// The zone as shown: the name of the latest message, else the zone id (doc 3). Null = no zone.
+  String? get zoneLabel => zoneDisplayName(zoneId, zoneName);
+
   /// The placement (where the tag is), without the reading: a change = the tag moved.
-  String get place => '${gatewayId.toLowerCase()}|${(zoneId ?? '').toLowerCase()}';
+  String get place => '${gatewayId.toLowerCase()}|${(zoneId ?? '').toLowerCase()}|${noLocation ? 'none' : 'loc'}';
 
   /// The same row with the reading fields of [s] (`seen`).
   TagLocation withSeen(TagSeen s) => TagLocation(
@@ -79,6 +97,9 @@ class TagLocation {
     x: x,
     y: y,
     assetId: assetId,
+    assetTag: assetTag,
+    assetName: assetName,
+    matchIssues: matchIssues,
   );
 
   static TagLocation? tryParse(Object? v) {
@@ -108,6 +129,9 @@ class TagLocation {
       x: jNum(j['x']),
       y: jNum(j['y']),
       assetId: asset is Map ? jStr(jMap(asset)['assetRegistrationId']) : null,
+      assetTag: asset is Map ? jStr(jMap(asset)['assetTag']) : null,
+      assetName: asset is Map ? jStr(jMap(asset)['assetName']) : null,
+      matchIssues: [for (final i in jItems(j['matchIssues'])) if (i is String) i],
     );
   }
 
@@ -189,6 +213,12 @@ class TagUpdate extends TagLiveMessage {
 class TagLiveList {
   final _rows = <String, TagLocation>{};
 
+  /// The `changed` rows of the last [apply] (full rows: new tag / another zone or gateway / asset link changed).
+  List<TagLocation> lastChanged = const [];
+
+  /// Tags the socket had and no longer has (`removed`, or missing from a new snapshot): no location now.
+  final gone = <String>{};
+
   Iterable<TagLocation> get rows => _rows.values;
   TagLocation? operator [](String tagId) => _rows[tagKey(tagId)];
   int get length => _rows.length;
@@ -196,35 +226,43 @@ class TagLiveList {
   /// Replaces every row (snapshot / poll); returns the keys of tags that changed place.
   Set<String> replace(Iterable<TagLocation> next) {
     final before = Map.of(_rows);
+    lastChanged = const [];
     _rows.clear();
+    gone.clear();
     final moved = <String>{};
     for (final t in next) {
       _rows[t.key] = t;
       final old = before[t.key];
       if (old != null && old.place != t.place) moved.add(t.key);
     }
+    gone.addAll(before.keys.where((k) => !_rows.containsKey(k)));
     return moved;
   }
 
   /// Applies an update frame; returns the keys of tags that changed place.
   Set<String> apply(TagUpdate u) {
     final moved = <String>{};
+    lastChanged = u.changed;
     for (final t in u.changed) {
       final old = _rows[t.key];
       if (old != null && old.place != t.place) moved.add(t.key);
       _rows[t.key] = t;
+      gone.remove(t.key);
     }
     for (final s in u.seen) {
       final old = _rows[tagKey(s.tagId)];
       if (old != null) _rows[old.key] = old.withSeen(s);
     }
     for (final id in u.removed) {
-      _rows.remove(tagKey(id));
+      if (_rows.remove(tagKey(id)) != null) gone.add(tagKey(id));
     }
     return moved;
   }
 
-  void clear() => _rows.clear();
+  void clear() {
+    _rows.clear();
+    gone.clear();
+  }
 }
 
 // ------------------------------------------------------------------ overlay on the overview
@@ -235,56 +273,91 @@ const movingWithin = Duration(seconds: 60);
 /// [base] (GET /overview) with the live tag rows laid over each asset that has a tag in [tags]:
 /// location (gateway, zone, floor, time), position (x / y), freshness, rssi, battery and movement. A row older than
 /// the overview's own location time is ignored (the newer reading wins). [movedAt] = when a tag
-/// was seen changing place (by [tagKey]). Moving = changed within [movingWithin], else Stationary while
-/// Live, else Unknown. The counters are recomputed; alerts, confidence, expected location and
-/// gateways stay from [base]. Assets without a live tag row are left as they are.
+/// was seen changing place (by [tagKey]). [now] = the SERVER's time ([ServerClock]): freshness is computed from the
+/// row's `timestamp` with the 2 / 10 min rule (the socket's own `connection` is Online until 10 min), Moving =
+/// changed within [movingWithin], else Stationary while Live, else Unknown. A row the server marks as having no
+/// location ([TagLocation.noLocation]: not plotted, no zone, `location-stale`) drops the asset's location and
+/// position (no marker, no zone); `lastValidLocationAt` stays for "last seen". The counters are recomputed; alerts,
+/// confidence, expected location and gateways stay from [base]. Assets without a live tag row are left as they are.
 RtlOverview overlayTags(RtlOverview base, TagLiveList tags, Map<String, DateTime> movedAt, DateTime now) {
-  if (tags.length == 0) return base;
+  if (tags.length == 0 && tags.gone.isEmpty) return base;
   var touched = false;
   final assets = <RtlAsset>[];
+  // Doc 1.4: rows are matched to assets by tag (the overview's `tags[]`) OR by `asset.assetRegistrationId`.
+  final byAsset = <String, List<TagLocation>>{};
+  for (final t in tags.rows) {
+    final id = t.assetId?.trim().toLowerCase();
+    if (id != null && id.isNotEmpty) (byAsset[id] ??= []).add(t);
+  }
   for (final a in base.assets) {
-    final rows = [for (final t in a.tags) ?tags[t]];
+    final rows = <TagLocation>{
+      for (final t in a.tags) ?tags[t],
+      ...?byAsset[a.assetId.toLowerCase()],
+    }.toList();
     if (rows.isEmpty) {
-      assets.add(a);
+      // Every tag of the asset dropped out of the socket's state (`removed` / not in the new snapshot): no location.
+      if (a.tags.isNotEmpty && a.hasLocation && a.tags.every((t) => tags.gone.contains(tagKey(t)))) {
+        touched = true;
+        assets.add(
+          a.copyWith(
+            noLocation: true,
+            matchIssues: const ['location-stale'],
+            freshness: freshnessOf(a.lastValidLocationAt, now),
+            movement: 'Unknown',
+          ),
+        );
+      } else {
+        assets.add(a);
+      }
       continue;
     }
     rows.sort((x, y) => (y.timestamp ?? DateTime.utc(0)).compareTo(x.timestamp ?? DateTime.utc(0)));
     final t = rows.first;
-    // The newer reading wins: an overview (refreshed every 30 s) that already knows a later location than
-    // the socket's row never moves the marker back to the older one.
+    // The newer reading wins: an overview that already knows a later location than the socket's row never moves
+    // the marker back to the older one (a no-location row always wins: the server says the location is gone).
     final baseAt = a.location?.at ?? a.lastValidLocationAt;
-    if (t.timestamp != null && baseAt != null && baseAt.isAfter(t.timestamp!)) {
+    if (!t.noLocation && t.timestamp != null && baseAt != null && baseAt.isAfter(t.timestamp!)) {
       assets.add(a);
       continue;
     }
     touched = true;
-    final freshness = switch (t.connection) {
-      'Online' => 'Live',
-      'Idle' => 'Stale',
-      _ => 'Offline',
-    };
+    final freshness = freshnessOf(t.timestamp, now);
     DateTime? moved;
     for (final r in rows) {
       final m = movedAt[r.key];
       if (m != null && (moved == null || m.isAfter(moved))) moved = m;
     }
-    final movement = freshness != 'Live'
+    final movement = t.noLocation || freshness != 'Live'
         ? 'Unknown'
         : moved != null && now.difference(moved) <= movingWithin
         ? 'Moving'
         : 'Stationary';
+    if (t.noLocation) {
+      assets.add(
+        a.copyWith(
+          noLocation: true,
+          matchIssues: t.matchIssues,
+          freshness: freshness,
+          movement: movement,
+          rssi: t.rssi ?? a.rssi,
+          battery: t.battery ?? a.battery,
+        ),
+      );
+      continue;
+    }
     final old = a.location;
+    // A full row replaces the location: zone id AND name come from this message (never mixed with an older name).
     final location = RtlLocation(
       gatewayId: t.gatewayId.isEmpty ? (old?.gatewayId ?? '') : t.gatewayId,
-      gatewayName: t.gatewayName ?? old?.gatewayName,
-      zoneId: t.zoneId ?? old?.zoneId,
-      zoneName: t.zoneName ?? old?.zoneName,
-      floorName: t.floorName ?? old?.floorName,
-      buildingName: t.buildingName ?? old?.buildingName,
-      siteId: t.siteId ?? old?.siteId,
-      siteName: t.siteName ?? old?.siteName,
-      floorPlanId: t.floorPlanId ?? old?.floorPlanId,
-      locationPath: t.locationPath ?? old?.locationPath,
+      gatewayName: t.gatewayName,
+      zoneId: t.zoneId,
+      zoneName: t.zoneName,
+      floorName: t.floorName,
+      buildingName: t.buildingName,
+      siteId: t.siteId,
+      siteName: t.siteName,
+      floorPlanId: t.floorPlanId,
+      locationPath: t.locationPath,
       method: old?.method ?? '',
       basis: old?.basis ?? '',
       accuracy: old?.accuracy ?? '',
@@ -293,6 +366,7 @@ RtlOverview overlayTags(RtlOverview base, TagLiveList tags, Map<String, DateTime
     assets.add(
       a.copyWith(
         location: location,
+        matchIssues: t.matchIssues,
         freshness: freshness,
         movement: movement,
         lastZoneChangeAt: moved ?? a.lastZoneChangeAt,
@@ -372,8 +446,8 @@ Uri withoutAccessToken(Uri uri) {
 }
 
 /// The tags/live socket: connects with a fresh token every attempt (Bearer header and `?access_token=`,
-/// never logged), reports frames, and after a drop reconnects after 1 s, 2 s, 4 s … up to 30 s. A frame
-/// resets the backoff. [start] / [stop] follow the screen's visibility and the app lifecycle.
+/// never logged), reports frames, and after a drop reconnects after 2 s, 4 s, 8 s, 16 s, then 30 s (doc 1.5). A
+/// successful open resets the backoff. [start] / [stop] follow the screen's visibility and the app lifecycle.
 class TagsLiveSocket {
   TagsLiveSocket({
     required this.uri,
@@ -388,7 +462,6 @@ class TagsLiveSocket {
        _schedule = schedule ?? Timer.new;
 
   static const backoff = [
-    Duration(seconds: 1),
     Duration(seconds: 2),
     Duration(seconds: 4),
     Duration(seconds: 8),
@@ -476,7 +549,10 @@ class TagsLiveSocket {
     );
     try {
       await socket.ready;
-      if (_running && identical(_socket, socket)) _set(true);
+      if (_running && identical(_socket, socket)) {
+        failures = 0;
+        _set(true);
+      }
     } catch (e) {
       _dropped(socket, e);
     }
@@ -485,7 +561,6 @@ class TagsLiveSocket {
   void _onData(Object? data) {
     final m = TagLiveMessage.parse(data);
     if (m == null) return;
-    failures = 0;
     _set(true);
     onMessage(m);
   }

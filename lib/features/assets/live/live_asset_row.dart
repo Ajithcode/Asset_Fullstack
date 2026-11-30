@@ -7,17 +7,86 @@ import 'package:asset360_mobile/app/theme/app_colors.dart';
 import 'package:asset360_mobile/app/theme/app_text.dart';
 import 'package:asset360_mobile/core/widgets/widgets.dart';
 import 'package:asset360_mobile/data/repositories/live_assets_repository.dart';
+import 'package:asset360_mobile/data/repositories/sub_assets_repository.dart';
 import 'package:asset360_mobile/features/assets/live/live_list_logic.dart';
+import 'package:asset360_mobile/features/assets/live/live_sub_assets.dart';
 
 /// One server asset in the live list: photo, tag, name, location, category / type, criticality,
-/// status and a favorite star (device only).
-class LiveAssetRow extends ConsumerWidget {
+/// status and a favorite star (device only). An asset with sub assets (Asset Hierarchy, matched by asset tag like the
+/// web's `loadSubAssets`) gets an expandable "N sub assets" strip; each sub asset has Locate / LED / Live Tracking
+/// that act on THIS asset (the parent).
+class LiveAssetRow extends ConsumerStatefulWidget {
   const LiveAssetRow({super.key, required this.item});
 
   final AssetListItem item;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<LiveAssetRow> createState() => _LiveAssetRowState();
+}
+
+class _LiveAssetRowState extends ConsumerState<LiveAssetRow> {
+  bool _open = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final item = widget.item;
+    final index = ref.watch(subAssetIndexProvider).value;
+    final subs = index?.forTag(item.assetTag) ?? const [];
+    // An item that is itself an Asset with a tag gets "Sub asset of <parent name>" (the web's list note).
+    final note = index?.parentNote(item.assetTag);
+    final tile = note == null
+        ? _tile(context, ref)
+        : Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              _tile(context, ref),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 2, 8, 2),
+                child: Text(note, key: ValueKey('sub-note-${item.assetRegistrationId}'), style: AppText.caption),
+              ),
+            ],
+          );
+    if (subs.isEmpty) return tile;
+    final parent = (assetId: item.assetRegistrationId, assetTag: item.assetTag, name: item.assetName);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        tile,
+        InkWell(
+          key: ValueKey('sub-toggle-${item.assetRegistrationId}'),
+          onTap: () => setState(() => _open = !_open),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 2, 8, 2),
+            child: Row(
+              children: [
+                Icon(Icons.subdirectory_arrow_right_rounded, size: 16, color: AppColors.textSecondary),
+                const SizedBox(width: 4),
+                Expanded(
+                  child: Text(
+                    '${subs.length} sub asset${subs.length == 1 ? '' : 's'}',
+                    style: AppText.caption.copyWith(color: AppColors.primary, fontWeight: FontWeight.w600),
+                  ),
+                ),
+                Icon(_open ? Icons.expand_less_rounded : Icons.expand_more_rounded, color: AppColors.textSecondary),
+              ],
+            ),
+          ),
+        ),
+        if (_open)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 0, 6),
+            child: Column(
+              children: [
+                for (final s in subs) SubAssetTile(item: s, parent: parent),
+              ],
+            ),
+          ),
+      ],
+    );
+  }
+
+  Widget _tile(BuildContext context, WidgetRef ref) {
+    final item = widget.item;
     final id = item.assetRegistrationId;
     final favorite = ref.watch(liveFavoritesProvider.select((s) => s.contains(id)));
     final kind = [item.category, item.assetType].nonNulls.where((s) => s.isNotEmpty).join(' / ');

@@ -33,6 +33,8 @@ class LiveTrackingHubScreen extends ConsumerStatefulWidget {
     this.asset,
     this.plot,
     this.floorPlan,
+    this.tag,
+    this.action,
   });
 
   final String? initialTab;
@@ -45,6 +47,9 @@ class LiveTrackingHubScreen extends ConsumerStatefulWidget {
 
   /// Real-Time Location opens on the floor of this floor plan (Home's Asset Location card).
   final String? floorPlan;
+
+  /// Deep link (doc 7.3): the linked tag and `action=live|signal` (anything else is ignored).
+  final String? tag, action;
 
   @override
   ConsumerState<LiveTrackingHubScreen> createState() => _LiveTrackingHubScreenState();
@@ -66,6 +71,8 @@ class _LiveTrackingHubScreenState extends ConsumerState<LiveTrackingHubScreen> {
       w.view == 'rtl' ||
       (w.view == null && w.location == null && w.zone == null && w.geofence == null && w.asset == null);
 
+  static bool _isRtl(LiveTrackingHubScreen w) => w.view == 'rtl';
+
   @override
   void didUpdateWidget(LiveTrackingHubScreen old) {
     super.didUpdateWidget(old);
@@ -73,6 +80,8 @@ class _LiveTrackingHubScreenState extends ConsumerState<LiveTrackingHubScreen> {
         widget.location != old.location ||
         widget.geofence != old.geofence ||
         widget.asset != old.asset ||
+        widget.tag != old.tag ||
+        widget.action != old.action ||
         widget.view != old.view) {
       _tab = _tabOf(widget.initialTab) ?? _tab;
       _realTime = _wantsRealTime(widget);
@@ -166,8 +175,10 @@ class _LiveTrackingHubScreenState extends ConsumerState<LiveTrackingHubScreen> {
               ],
               if ((_tab == HubTab.map || _tab == HubTab.zones) && _realTime)
                 RealTimeLocationView(
-                  key: ValueKey('rtl-${widget.asset}-${widget.floorPlan}'),
+                  key: ValueKey('rtl-${widget.asset}-${widget.floorPlan}-${widget.tag}-${widget.action}'),
                   focusAsset: widget.view == 'rtl' ? widget.asset : null,
+                  focusTag: _isRtl(widget) ? widget.tag : null,
+                  action: _isRtl(widget) ? widget.action : null,
                   focusFloorPlan: widget.view == 'rtl' ? widget.floorPlan : null,
                 )
               else if (_tab != HubTab.sensors) ...[

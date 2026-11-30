@@ -4,10 +4,12 @@ import 'package:asset360_mobile/data/api/api_client.dart';
 import 'package:asset360_mobile/data/api/api_exception.dart';
 import 'package:asset360_mobile/data/api/assets/asset_api_models.dart';
 import 'package:asset360_mobile/data/api/assets/asset_categories.dart';
+import 'package:asset360_mobile/data/api/assets/asset_hierarchy.dart';
 import 'package:asset360_mobile/data/api/assets/json_read.dart';
 
 export 'package:asset360_mobile/data/api/assets/asset_api_models.dart';
 export 'package:asset360_mobile/data/api/assets/asset_categories.dart';
+export 'package:asset360_mobile/data/api/assets/asset_hierarchy.dart';
 
 /// Every Asset service call (API_BASE_URL, docs/backend_ref/Services/Asset/Api/…/Endpoints).
 /// Errors come out as [ApiException]: 400 → `fieldErrors` keyed by the server's path
@@ -29,6 +31,11 @@ class AssetsApi {
     'purchase-warranty',
     'additional-information',
   ];
+
+  /// GET /api/asset-hierarchy: every Asset Hierarchy item as a flat array (no paging). Sub assets are items whose
+  /// parent is an Asset with an asset tag ([SubAssetIndex]).
+  Future<List<HierarchyItem>> hierarchy() async =>
+      HierarchyItem.parseList((await client.get<Object?>('/api/asset-hierarchy')).data);
 
   // ---------------------------------------------------------------- registered assets
 

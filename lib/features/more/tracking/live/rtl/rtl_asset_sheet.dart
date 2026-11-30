@@ -61,7 +61,7 @@ Future<void> openRtlAssetById(BuildContext context, String? assetId, {VoidCallba
   }
   if (!context.mounted) return;
   if (a == null) {
-    context.showSnack('$assetId: No location (no tag linked, or its tag has not been heard by a gateway on a floor plan yet)');
+    context.showSnack('No location yet: $assetId has not been heard by a gateway.');
     return;
   }
   await showRtlAssetSheet(context, a, onShowOnMap: onShowOnMap);
@@ -126,9 +126,21 @@ class _RtlAssetCardState extends ConsumerState<RtlAssetCard> {
           ),
         ],
         const SizedBox(height: 12),
-        InfoRow(label: 'Current Zone', value: loc == null || loc.path.isEmpty ? 'Unknown' : loc.path),
+        InfoRow(
+          label: 'Current Zone',
+          value: !a.hasLocation
+              ? 'No location · ${rtlNoLocationReason(a) ?? rtlReasonNotHeard}'
+              : [
+                  ?loc!.siteName,
+                  ?loc.buildingName,
+                  ?loc.floorName,
+                  rtlZoneText(a),
+                ].where((p) => p.isNotEmpty).join(' › '),
+        ),
+        if (!a.hasLocation) InfoRow(label: 'Last Seen', value: rtlLastSeenText(a, now).replaceFirst('Last seen ', '')),
         InfoRow(label: 'Movement', value: rtlMovementLabel(a)),
         InfoRow(label: 'Last Update', value: last == null ? 'Never' : '${rtlAgo(last, now)} · $exact'),
+        InfoRow(label: 'Device Status', value: switch (a.freshness) { 'Live' => 'Online', 'Stale' => 'Idle', _ => 'Offline' }),
         InfoRow(
           label: 'Location Confidence',
           value: a.confidence,
@@ -196,6 +208,17 @@ class _RtlAssetCardState extends ConsumerState<RtlAssetCard> {
             label: const Text('Show on map'),
           ),
         ],
+        const SizedBox(height: 8),
+        OutlinedButton.icon(
+          key: const ValueKey('rtl-card-history'),
+          onPressed: () {
+            final router = GoRouter.of(context);
+            Navigator.pop(context);
+            router.push(Routes.locationHistory(a.assetId, name: a.name.isEmpty ? a.tagLabel : a.name));
+          },
+          icon: const Icon(Icons.history_rounded, size: 18),
+          label: const Text('Location History'),
+        ),
       ],
     );
   }
@@ -224,7 +247,7 @@ class _Comparison extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 10),
-          InfoRow(label: 'Detected', value: a.location?.path.ifEmpty('Unknown') ?? 'Unknown'),
+          InfoRow(label: 'Detected', value: a.hasLocation ? a.location!.path.ifEmpty('Unknown') : 'No location'),
           InfoRow(label: 'Registered', value: a.expected?.path.ifEmpty('Not set') ?? 'Not set'),
           if (a.comparisonNote.isNotEmpty) Text(a.comparisonNote, style: AppText.caption),
         ],

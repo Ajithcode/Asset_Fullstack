@@ -28,9 +28,9 @@ class RtlMarkerSpec {
   final bool moving;
 }
 
-/// How long a marker glides to its new point: the web's CSS transition on `.fp-asset-marker` (1.2 s,
-/// cubic-bezier(.4, 0, .2, 1) = [Curves.fastOutSlowIn]).
-const rtlGlide = Duration(milliseconds: 1200);
+/// How long a marker glides to its new point (a zone change must be visible on the phone within ~1 s of the web):
+/// 0.5 s, cubic-bezier(.4, 0, .2, 1) = [Curves.fastOutSlowIn].
+const rtlGlide = Duration(milliseconds: 500);
 
 /// How long the trail of a Moving asset takes to fade out (the web's `fp-trail-fade`, 8 s).
 const rtlTrailFade = Duration(seconds: 8);

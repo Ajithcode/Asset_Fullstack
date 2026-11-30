@@ -10,16 +10,19 @@ import 'package:asset360_mobile/data/api/master_data/master_data_repository.dart
 import 'package:asset360_mobile/data/api/tracking/rtl_api.dart';
 import 'package:asset360_mobile/data/repositories/auth_repository.dart';
 import 'package:asset360_mobile/data/repositories/tracking_live_repository.dart';
+import 'package:asset360_mobile/data/tracking/device_status.dart';
 import 'package:asset360_mobile/data/tracking/locate_session.dart';
 import 'package:asset360_mobile/data/tracking/rtl_logic.dart';
 
 export 'package:asset360_mobile/data/api/tracking/rtl_api.dart';
 export 'package:asset360_mobile/data/api/admin/map_models.dart';
+export 'package:asset360_mobile/data/tracking/device_status.dart';
 export 'package:asset360_mobile/data/tracking/rtl_logic.dart';
 
 /// Real-Time Location data (Tracking & IoT → Live Map / Geofencing in API mode):
-/// - tags/live WebSocket + overview (30 s) + /tags fallback poll (10 s) while the screen is visible ([LivePoller]
-///   through `LivePollingScope`), for the selected site + shown floor plan;
+/// - tags/live WebSocket (every snapshot REPLACES the tag state) + GET /overview while the screen is visible
+///   ([LivePoller] through `LivePollingScope`), for the selected site + shown floor plan: every 60 s while the socket
+///   is open (plus once ~2.5 s after a zone change / an unknown asset), every 10 s while it is closed ("Polling");
 /// - events / trail / locate history on demand (autoDispose families);
 /// - floors from Master Data, plans / zones / device plots from Administration.
 
@@ -162,15 +165,19 @@ class RtlSocketDiagNotifier extends Notifier<RtlSocketDiag> {
 
 final rtlSocketDiagProvider = NotifierProvider<RtlSocketDiagNotifier, RtlSocketDiag>(RtlSocketDiagNotifier.new);
 
-/// While at least one visible screen is attached (stops when hidden / backgrounded):
-/// - the tags/live WebSocket (`TagsLiveSocket`, reconnect 1 s → 30 s with a fresh token) lays the newest tag
-///   rows over the overview (location, freshness, rssi, battery, Moving / Stationary, counters);
-/// - GET /overview every [interval] (30 s): alerts, confidence, expected location, gateways and the asset list;
-/// - GET /tags every [tagPollInterval] (10 s) while the socket is down (and once at the start, so the
-///   map has tag rows before the socket's snapshot).
+/// While at least one visible screen is attached (stops when hidden / backgrounded; the socket closes with 1000):
+/// - the tags/live WebSocket (`TagsLiveSocket`, reconnect 2, 4, 8, 16, then 30 s with a fresh token) lays the newest
+///   tag rows over the overview (location, freshness from `timestamp` + server time, rssi, battery, Moving /
+///   Stationary, counters). Every snapshot REPLACES the tag state; there is no `/tags` polling;
+/// - GET /overview every [interval] (60 s) while the socket is open (alerts, confidence, expected location,
+///   gateways, the asset list) and once [reconcileDelay] after a zone change or a `changed` row of an asset the app
+///   does not know (debounced: at most once per [reconcileDelay]);
+/// - socket closed: GET /overview every [pollInterval] (10 s), the header says "Polling", and the socket's rows are
+///   dropped (the overview is the truth until the next snapshot).
 class RtlNotifier extends Notifier<RtlState> implements LivePoller {
-  static const interval = Duration(seconds: 30);
-  static const tagPollInterval = Duration(seconds: 10);
+  static const interval = Duration(seconds: 60);
+  static const pollInterval = Duration(seconds: 10);
+  static const reconcileDelay = Duration(milliseconds: 2500);
 
   /// Tests replace the socket connector.
   static LiveSocketConnector? debugConnector;
@@ -179,17 +186,13 @@ class RtlNotifier extends Notifier<RtlState> implements LivePoller {
   final _tags = TagLiveList();
   final _movedAt = <String, DateTime>{};
   RtlOverview? _base;
-  Timer? _timer, _tagTimer, _moveTimer;
+  Timer? _timer, _reconcileTimer, _moveTimer;
   TagsLiveSocket? _socket;
   bool _busy = false;
   bool _again = false;
-  bool _tagBusy = false;
 
   @visibleForTesting
   int rounds = 0;
-
-  @visibleForTesting
-  int tagRounds = 0;
 
   @visibleForTesting
   TagsLiveSocket? get socket => _socket;
@@ -198,13 +201,14 @@ class RtlNotifier extends Notifier<RtlState> implements LivePoller {
   @visibleForTesting
   static DateTime Function()? debugNow;
 
-  DateTime _now() => (debugNow ?? DateTime.now)().toUtc();
+  /// The SERVER's time: the phone clock corrected by the offset of the newest overview ([rtlServerClock]).
+  DateTime _now() => rtlServerClock.now((debugNow ?? DateTime.now)());
 
   @override
   RtlState build() {
     ref.onDispose(() {
       _timer?.cancel();
-      _tagTimer?.cancel();
+      _reconcileTimer?.cancel();
       _moveTimer?.cancel();
       unawaited(_socket?.stop());
     });
@@ -234,14 +238,14 @@ class RtlNotifier extends Notifier<RtlState> implements LivePoller {
     if (want) {
       unawaited(_run());
       _startSocket();
-      unawaited(_pollTags());
     } else {
       _timer?.cancel();
       _timer = null;
-      _tagTimer?.cancel();
-      _tagTimer = null;
+      _reconcileTimer?.cancel();
+      _reconcileTimer = null;
       _moveTimer?.cancel();
       _moveTimer = null;
+      // Closes the socket with code 1000; the next attach connects again and its snapshot replaces everything.
       unawaited(_socket?.stop());
       _socket = null;
       // Rows older than the pause must not look like moves when the screen comes back.
@@ -261,13 +265,12 @@ class RtlNotifier extends Notifier<RtlState> implements LivePoller {
     unawaited(_socket?.stop());
     _startSocket();
     unawaited(_run());
-    unawaited(_pollTags());
   }
 
   /// Pull-to-refresh / Retry.
   Future<void> refresh() => _run();
 
-  // ------------------------------------------------------------------ overview (every 30 s)
+  // ------------------------------------------------------------------ overview (60 s / 10 s)
 
   Future<void> _run() async {
     if (_busy) {
@@ -282,6 +285,8 @@ class RtlNotifier extends Notifier<RtlState> implements LivePoller {
       if (!ref.mounted) return;
       if (scope == (state.siteId, state.floorPlanId)) {
         _base = o;
+        // The server's clock: every overview says what time it is there.
+        rtlServerClock.observe(o.generatedAt, (debugNow ?? DateTime.now)());
         state = state.copyWith(error: null, clearError: true);
         _publish();
       }
@@ -304,10 +309,32 @@ class RtlNotifier extends Notifier<RtlState> implements LivePoller {
   void _schedule() {
     _timer?.cancel();
     if (!state.polling) return;
-    _timer = TrkLiveNotifier.startTimer(interval, () => unawaited(_run()));
+    // Socket open: reconcile every 60 s. Socket closed: poll the overview every 10 s ("Polling").
+    _timer = TrkLiveNotifier.startTimer(state.socketUp ? interval : pollInterval, () => unawaited(_run()));
   }
 
-  // ------------------------------------------------------------------ tags (socket, else GET /tags)
+  /// One overview read ~2.5 s from now (a zone changed / a row of an unknown asset arrived); further triggers while
+  /// it is pending are folded into it, so it runs at most once per [reconcileDelay].
+  void _reconcileSoon() {
+    if (_reconcileTimer != null || !state.polling) return;
+    _reconcileTimer = TrkLiveNotifier.startTimer(reconcileDelay, () {
+      _reconcileTimer = null;
+      if (ref.mounted && state.polling) unawaited(_run());
+    });
+  }
+
+  /// A `changed` row whose asset (or tag) the overview does not have yet (e.g. a new asset).
+  bool _hasUnknownAsset(Iterable<TagLocation> rows) {
+    final base = _base;
+    if (base == null) return false;
+    final known = {for (final a in base.assets) ...[a.assetId.toLowerCase(), for (final t in a.tags) tagKey(t)]};
+    return rows.any((t) {
+      final id = t.assetId?.trim().toLowerCase();
+      return id != null && id.isNotEmpty && !known.contains(id) && !known.contains(t.key);
+    });
+  }
+
+  // ------------------------------------------------------------------ tags (socket; no /tags polling)
 
   void _startSocket() {
     final auth = ref.read(authProvider.notifier);
@@ -338,6 +365,8 @@ class RtlNotifier extends Notifier<RtlState> implements LivePoller {
             );
         _noteMoves(moved);
         _publish();
+        // A zone changed / an unknown asset showed up: re-read the overview soon (debounced).
+        if (m is TagUpdate && (moved.isNotEmpty || _hasUnknownAsset(_tags.lastChanged))) _reconcileSoon();
       },
       onClosed: (code, reason) {
         if (!identical(_socket, socket)) return;
@@ -352,11 +381,21 @@ class RtlNotifier extends Notifier<RtlState> implements LivePoller {
       onConnection: (up) {
         if (!ref.mounted || !identical(_socket, socket)) return;
         state = state.copyWith(socketUp: up);
-        if (up) {
-          _tagTimer?.cancel();
-          _tagTimer = null;
-        } else if (state.polling) {
-          unawaited(_pollTags());
+        if (!up) {
+          // Polling now: the overview is the truth until the next snapshot (no stale socket rows on top of it).
+          _tags.clear();
+          _movedAt.clear();
+          _publish();
+          _reconcileTimer?.cancel();
+          _reconcileTimer = null;
+        }
+        // 60 s while open, 10 s while closed; read the overview right away when the socket drops.
+        if (state.polling) {
+          if (up) {
+            _schedule();
+          } else {
+            unawaited(_run());
+          }
         }
       },
     );
@@ -364,31 +403,6 @@ class RtlNotifier extends Notifier<RtlState> implements LivePoller {
         .read(rtlSocketDiagProvider.notifier)
         .change((d) => d.copyWith(url: withoutAccessToken(socket.uri).toString(), failures: 0));
     _socket = socket..start();
-  }
-
-  /// GET /tags now, then every [tagPollInterval] while attached and the socket is not connected.
-  Future<void> _pollTags() async {
-    _tagTimer?.cancel();
-    _tagTimer = null;
-    if (!state.polling || state.socketUp || _tagBusy) return;
-    _tagBusy = true;
-    tagRounds++;
-    final scope = (state.siteId, state.floorPlanId);
-    try {
-      final rows = await ref.read(rtlApiProvider).getTags(siteId: scope.$1, floorPlanId: scope.$2);
-      if (!ref.mounted) return;
-      if (scope == (state.siteId, state.floorPlanId) && !state.socketUp) {
-        _noteMoves(_tags.replace(rows));
-        _publish();
-      }
-    } catch (_) {
-      // Keep the rows we have; the next round tries again.
-    } finally {
-      _tagBusy = false;
-      if (ref.mounted && state.polling && !state.socketUp) {
-        _tagTimer = TrkLiveNotifier.startTimer(tagPollInterval, () => unawaited(_pollTags()));
-      }
-    }
   }
 
   // ------------------------------------------------------------------ overlay
@@ -427,6 +441,24 @@ final rtlAssetProvider = FutureProvider.autoDispose.family<RtlAsset?, String>((r
   final polled = ref.read(rtlProvider).overview?.asset(assetId);
   if (polled != null) return polled;
   return (await ref.watch(rtlApiProvider).getOverview()).asset(assetId);
+}, retry: (_, _) => null);
+
+/// The overview asset a deep link means (doc 7.3): found by `asset` (registration id), else by `tag` (a tag of the
+/// asset, case-insensitive; `:` / `-` ignored). Null = not found.
+RtlAsset? rtlFindAsset(RtlOverview o, {String? assetId, String? tag}) {
+  final byId = o.asset(assetId);
+  if (byId != null) return byId;
+  final k = tag == null || tag.trim().isEmpty ? null : tagKey(tag);
+  if (k == null) return null;
+  return o.assets.where((a) => a.tags.any((t) => tagKey(t) == k) || (a.tracker != null && tagKey(a.tracker!) == k)).firstOrNull;
+}
+
+/// The deep-link target: the polled overview when it has it, else one fetch of the overview.
+final rtlDeepLinkAssetProvider = FutureProvider.autoDispose.family<RtlAsset?, ({String? asset, String? tag})>((ref, q) async {
+  final polled = ref.read(rtlProvider).overview;
+  final p = polled == null ? null : rtlFindAsset(polled, assetId: q.asset, tag: q.tag);
+  if (p != null) return p;
+  return rtlFindAsset(await ref.watch(rtlApiProvider).getOverview(), assetId: q.asset, tag: q.tag);
 }, retry: (_, _) => null);
 
 /// Every asset in view on every floor of [siteId] (null = all sites): the Locate Asset list and

@@ -7,8 +7,9 @@ import 'package:asset360_mobile/data/repositories/rtl_repository.dart';
 
 /// Shared colours, dots and legend of the Real-Time Location screen.
 
-/// Device clock (server data is real time).
-DateTime rtlNow() => DateTime.now().toUtc();
+/// The SERVER's time (device clock corrected by the offset read from the overview's `generatedAt`): "x min ago" and
+/// the 2 / 10 min status must not depend on a phone clock that is minutes off.
+DateTime rtlNow() => rtlServerClock.now(DateTime.now());
 
 Color rtlStatusColor(RtlStatus s) => switch (s) {
   RtlStatus.liveMoving => AppColors.green,

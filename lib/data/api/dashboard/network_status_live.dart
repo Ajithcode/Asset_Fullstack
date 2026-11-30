@@ -66,7 +66,7 @@ class _IoLiveSocket implements LiveSocket, LiveSocketCloseInfo {
   Stream<Object?> get messages => channel.stream;
 
   @override
-  Future<void> close() => channel.sink.close();
+  Future<void> close() => channel.sink.close(1000);  // normal closure
 
   @override
   int? get closeCode => channel.closeCode;

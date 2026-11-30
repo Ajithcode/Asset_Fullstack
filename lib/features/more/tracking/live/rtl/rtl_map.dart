@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
-import 'package:latlong2/latlong.dart';
 
 import 'package:asset360_mobile/app/theme/app_colors.dart';
 import 'package:asset360_mobile/app/theme/app_text.dart';
@@ -22,8 +21,9 @@ const rtlAllLayers = (zones: true, gateways: true, assets: true);
 /// red), gateways at their device plots, and each asset at the plot of the gateway that hears it
 /// strongest — fanned out round it, or a count bubble when more than [rtlFanLimit] share it. An asset with a zone
 /// on this plan sits at its ZONE SPOT instead (the web's stable zone grid: zone presence, not a measured
-/// position). Exact positions are never invented. A marker glides 1.2 s when its point changes, and a Moving
-/// asset that changed zone leaves a fading trail ([RtlAnimatedMarkerLayer]).
+/// position). Exact positions are never invented. A marker glides 0.5 s when its point changes, and a Moving
+/// asset that changed zone leaves a fading trail ([RtlAnimatedMarkerLayer]). LOCATE ([focusAssetId]): the FULL plan
+/// is fitted, that asset BLINKS and every other marker is dimmed (not hidden, not clustered).
 class RtlFloorMap extends StatefulWidget {
   const RtlFloorMap({
     super.key,
@@ -42,6 +42,7 @@ class RtlFloorMap extends StatefulWidget {
     this.onClusterTap,
     this.onGatewayTap,
     this.onLayers,
+    this.onClearFocus,
   });
 
   final MapFloorPlan plan;
@@ -60,13 +61,15 @@ class RtlFloorMap extends StatefulWidget {
   /// The asset with the callout under its marker.
   final String? selectedAssetId;
 
-  /// Locate (target icon, Show on map, View on Map), whenever [focusNonce] changes: fit the ASSET's ZONE (padding
-  /// round the zone's shape, like the web's `applyAssetFocus`) and pulse the ASSET's marker red for ~5 s (then it
-  /// keeps a steady red outline while selected) — never the gateway. An asset with no zone on this plan: zoom to
-  /// its marker. No marker: nothing moves (the screen shows "No location" and why). Retried for a few seconds
-  /// while the zones / plots of a newly shown floor load.
+  /// Locate (asset tap, Locate sheet target, View on Map, deep link): the asset whose marker BLINKS (red ring +
+  /// flashing dot, never the gateway) while every other marker is dimmed and no group is clustered. Only applies
+  /// when that asset is drawn on THIS plan; otherwise nothing is dimmed (the screen shows "No location yet…").
+  /// Whenever [focusNonce] changes the FULL plan is fitted (not a zone zoom).
   final String? focusAssetId;
   final int focusNonce;
+
+  /// "Clear" on the Locate chip: back to the normal map.
+  final VoidCallback? onClearFocus;
   final ValueChanged<RtlAsset>? onAssetTap;
   final void Function(MapPlot gateway, List<RtlAsset> assets)? onClusterTap;
   final ValueChanged<MapPlot>? onGatewayTap;
@@ -81,11 +84,6 @@ class _RtlFloorMapState extends State<RtlFloorMap> {
   bool _ready = false;
   int _focused = 0;
 
-  /// When the current focus request was first seen (it is given up after [_focusGiveUp]).
-  int _pending = 0;
-  DateTime? _pendingSince;
-  static const _focusGiveUp = Duration(seconds: 8);
-
   PlanFrame get _frame => frameFor(widget.plan, widget.image);
 
   @override
@@ -94,43 +92,19 @@ class _RtlFloorMapState extends State<RtlFloorMap> {
     _focus();
   }
 
+  /// A Locate request (new [RtlFloorMap.focusNonce]): show the FULL plan.
   void _focus() {
+    if (!_ready || widget.focusNonce == _focused) return;
+    _focused = widget.focusNonce;
+    _fit(); // also for an asset without a location: the full plan, nothing dimmed
+  }
+
+  /// The asset being located is drawn on this plan (a zone spot or a gateway plot).
+  bool get _locating {
     final id = widget.focusAssetId?.trim();
-    if (id == null || id.isEmpty || !_ready || widget.focusNonce == _focused) return;
-    if (_pending != widget.focusNonce) {
-      _pending = widget.focusNonce;
-      _pendingSince = DateTime.now();
-    }
-    final f = _frame;
-    final asset = widget.assets.where((a) => a.assetId == id).firstOrNull ?? widget.overview?.asset(id);
-    if (asset != null) {
-      // 1. its zone: fit the zone's shape with padding
-      if (widget.placement.zoneSpots.containsKey(asset.assetId)) {
-        final zoneId = asset.location?.zoneId?.trim().toLowerCase();
-        final zone = widget.zones.where((z) => z.active && z.zoneId.toLowerCase() == zoneId).firstOrNull;
-        if (zone != null) {
-          final g = zoneGeom(zone, f);
-          _focused = widget.focusNonce;
-          _map.fitCamera(
-            CameraFit.bounds(
-              bounds: LatLngBounds(LatLng(g.south, g.west), LatLng(g.north, g.east)),
-              padding: const EdgeInsets.all(40),
-              maxZoom: 5,
-            ),
-          );
-          return;
-        }
-      }
-      // 2. no zone on this plan: its marker
-      final at = widget.placement.pointOf(asset);
-      if (at != null) {
-        _focused = widget.focusNonce;
-        _map.move(f.toLatLng(at.x, at.y), 3);
-        return;
-      }
-    }
-    // 3. no marker (yet): the floor's zones / plots may still be loading; stop trying after a while.
-    if (DateTime.now().difference(_pendingSince!) > _focusGiveUp) _focused = widget.focusNonce;
+    if (id == null || id.isEmpty || widget.focusNonce == 0) return false;
+    if (widget.placement.zoneSpots.containsKey(id)) return true;
+    return widget.placement.byGateway.values.any((l) => l.any((a) => a.assetId == id));
   }
 
   @override
@@ -155,6 +129,8 @@ class _RtlFloorMapState extends State<RtlFloorMap> {
     final gateways = widget.placement.gatewayPlots.values.toList();
     final markers = <Marker>[];
     final assetMarkers = <RtlMarkerSpec>[];
+    final locating = _locating;
+    final locateId = widget.focusAssetId?.trim();
     if (widget.layers.gateways) {
       for (final g in gateways) {
         final gw = widget.overview?.gateway(g.itemId) ?? widget.overview?.gateway(g.code);
@@ -166,7 +142,7 @@ class _RtlFloorMapState extends State<RtlFloorMap> {
             child: _GatewayMark(
               key: ValueKey('rtl-gw-${g.itemId}'),
               plot: g,
-              color: gatewayColor(gatewayStateOf(gw)),
+              color: gatewayColor(gatewayStateOf(gw, now: rtlNow())),
               onTap: widget.onGatewayTap == null ? null : () => widget.onGatewayTap!(g),
             ),
           ),
@@ -192,7 +168,8 @@ class _RtlFloorMapState extends State<RtlFloorMap> {
               dx: 0,
               dy: 0,
               selected: a.assetId == widget.selectedAssetId,
-              pulse: a.assetId == widget.focusAssetId && widget.focusNonce > 0 ? widget.focusNonce : null,
+              pulse: locating && a.assetId == locateId ? widget.focusNonce : null,
+              dimmed: locating && a.assetId != locateId,
               onTap: widget.onAssetTap == null ? null : () => widget.onAssetTap!(a),
             ),
           ),
@@ -203,7 +180,8 @@ class _RtlFloorMapState extends State<RtlFloorMap> {
         if (g == null) continue;
         final point = f.toLatLng(g.x, g.y);
         final list = e.value;
-        if (list.length > rtlFanLimit) {
+        // While locating, nothing is clustered or hidden: every asset keeps its own (dimmed) marker.
+        if (list.length > rtlFanLimit && !locating) {
           markers.add(
             Marker(
               point: point,
@@ -219,7 +197,7 @@ class _RtlFloorMapState extends State<RtlFloorMap> {
           );
           continue;
         }
-        final offsets = fanOffsets(list.length);
+        final offsets = fanOffsets(list.length, spread: locating);
         for (final (i, a) in list.indexed) {
           final o = offsets[i];
           final selected = a.assetId == widget.selectedAssetId;
@@ -237,7 +215,8 @@ class _RtlFloorMapState extends State<RtlFloorMap> {
                 dx: o.dx,
                 dy: o.dy,
                 selected: selected,
-                pulse: a.assetId == widget.focusAssetId && widget.focusNonce > 0 ? widget.focusNonce : null,
+                pulse: locating && a.assetId == locateId ? widget.focusNonce : null,
+                dimmed: locating && a.assetId != locateId,
                 onTap: widget.onAssetTap == null ? null : () => widget.onAssetTap!(a),
               ),
             ),
@@ -307,6 +286,20 @@ class _RtlFloorMapState extends State<RtlFloorMap> {
               RtlAnimatedMarkerLayer(markers: assetMarkers),
             ],
           ),
+          if (!widget.preview && locating && widget.onClearFocus != null)
+            Positioned(
+              left: 8,
+              top: 8,
+              child: ActionChip(
+                key: const ValueKey('rtl-clear-locate'),
+                avatar: const Icon(Icons.close_rounded, size: 16, color: rtlLocateColor),
+                label: const Text('Locating · Clear'),
+                backgroundColor: Colors.white,
+                side: const BorderSide(color: rtlLocateColor),
+                visualDensity: VisualDensity.compact,
+                onPressed: widget.onClearFocus,
+              ),
+            ),
           if (!widget.preview) ...[
           Positioned(
             right: 8,
@@ -420,8 +413,10 @@ class _GatewayMark extends StatelessWidget {
 /// Locate colour (the web's red highlight): the pulsing ring and the steady outline of the selected asset.
 const rtlLocateColor = AppColors.red;
 
-/// How long the Locate ring pulses before only the steady red outline stays.
+/// One loop of the Locate blink (ripples + flashing dot) and how many loops run ([rtlBlinkLoops] × 5 s = 20 s); after that
+/// the located marker keeps its steady red outline and the others stay dimmed until the Locate is cleared.
 const rtlPulseFor = Duration(seconds: 5);
+const rtlBlinkLoops = 4;
 
 class _FannedAsset extends StatefulWidget {
   const _FannedAsset({
@@ -431,6 +426,7 @@ class _FannedAsset extends StatefulWidget {
     required this.dy,
     required this.selected,
     this.pulse,
+    this.dimmed = false,
     this.onTap,
   });
 
@@ -438,7 +434,11 @@ class _FannedAsset extends StatefulWidget {
   final double dx, dy;
   final bool selected;
 
-  /// A Locate request id for THIS asset: a new value restarts the ~5 s red pulse.
+  /// Another asset is being located: this marker is faded (still visible and tappable).
+  final bool dimmed;
+
+  /// Set while THIS asset is the one being located: it blinks (red ripples + a flashing dot, [rtlBlinkLoops] loops, then
+  /// a steady red outline) until the Locate is cleared; a new value restarts the blink.
   final int? pulse;
   final VoidCallback? onTap;
 
@@ -447,7 +447,11 @@ class _FannedAsset extends StatefulWidget {
 }
 
 class _FannedAssetState extends State<_FannedAsset> with SingleTickerProviderStateMixin {
-  late final AnimationController _pulse = AnimationController(vsync: this, duration: rtlPulseFor);
+  late final AnimationController _pulse = AnimationController(vsync: this, duration: rtlPulseFor)
+    ..addStatusListener((s) {
+      if (s == AnimationStatus.completed && ++_loops < rtlBlinkLoops && mounted) _pulse.forward(from: 0);
+    });
+  int _loops = 0;
 
   @override
   void initState() {
@@ -459,12 +463,14 @@ class _FannedAssetState extends State<_FannedAsset> with SingleTickerProviderSta
   void didUpdateWidget(_FannedAsset old) {
     super.didUpdateWidget(old);
     if (widget.pulse != null && widget.pulse != old.pulse) _startPulse();
+    if (widget.pulse == null && old.pulse != null) _pulse.stop();
   }
 
   void _startPulse() {
     if (!mounted) return;
     // No motion when the platform asks to reduce it: the steady outline still marks the asset.
     if (MediaQuery.maybeDisableAnimationsOf(context) ?? false) return;
+    _loops = 0;
     _pulse.forward(from: 0);
   }
 
@@ -477,12 +483,13 @@ class _FannedAssetState extends State<_FannedAsset> with SingleTickerProviderSta
   RtlAsset get asset => widget.asset;
   double get dx => widget.dx;
   double get dy => widget.dy;
-  bool get selected => widget.selected;
+  bool get selected => widget.selected || widget.pulse != null;
   VoidCallback? get onTap => widget.onTap;
 
   @override
   Widget build(BuildContext context) {
     final size = selected ? 26.0 : 20.0;
+    final blinking = widget.pulse != null && _pulse.isAnimating;
     final color = rtlStatusColor(rtlStatusOf(asset));
     // The marker box is 120 × 120 with the gateway point at its centre.
     final left = 60 + dx - size / 2, top = 60 + dy - size / 2;
@@ -506,7 +513,7 @@ class _FannedAssetState extends State<_FannedAsset> with SingleTickerProviderSta
                       children: [
                         for (final k in const [0.0, 0.5])
                           () {
-                            // 1.5 s per ripple over the 5 s pulse.
+                            // 1.5 s per ripple (the controller loops every 5 s).
                             final t = ((_pulse.value * (rtlPulseFor.inMilliseconds / 1500)) + k) % 1.0;
                             final d = size * (.6 + t * 2.4);
                             return Container(
@@ -535,7 +542,12 @@ class _FannedAssetState extends State<_FannedAsset> with SingleTickerProviderSta
               child: Stack(
                 clipBehavior: Clip.none,
                 children: [
-                  AnimatedContainer(
+                  _Fade(
+                    key: const ValueKey('rtl-asset-fade'),
+                    animation: _pulse,
+                    blink: blinking,
+                    dimmed: widget.dimmed,
+                    child: AnimatedContainer(
                     duration: const Duration(milliseconds: 200),
                     width: size,
                     height: size,
@@ -551,6 +563,7 @@ class _FannedAssetState extends State<_FannedAsset> with SingleTickerProviderSta
                       ],
                     ),
                     child: Icon(Icons.inventory_2_rounded, size: size * .5, color: Colors.white),
+                  ),
                   ),
                   if (asset.activeLocationAlerts > 0)
                     const Positioned(
@@ -600,6 +613,31 @@ class _FannedAssetState extends State<_FannedAsset> with SingleTickerProviderSta
             ),
           ),
       ],
+    );
+  }
+}
+
+/// Locate look of one marker: the located one flashes (0.8 s period) and the others sit at 30 % opacity.
+class _Fade extends StatelessWidget {
+  const _Fade({super.key, required this.animation, required this.blink, required this.dimmed, required this.child});
+
+  final Animation<double> animation;
+  final bool blink, dimmed;
+  final Widget child;
+
+  /// How long one flash takes.
+  static const period = Duration(milliseconds: 800);
+
+  @override
+  Widget build(BuildContext context) {
+    if (!blink) return Opacity(opacity: dimmed ? .3 : 1, child: child);
+    return AnimatedBuilder(
+      animation: animation,
+      builder: (context, c) {
+        final phase = (animation.value * (rtlPulseFor.inMilliseconds / period.inMilliseconds)) % 1.0;
+        return Opacity(opacity: phase < .5 ? 1 : .35, child: c);
+      },
+      child: child,
     );
   }
 }

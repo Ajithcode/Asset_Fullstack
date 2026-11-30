@@ -216,7 +216,7 @@ void main() {
     test('several assets on one gateway fan out round it; more than the limit → a count bubble', () {
       final many = [
         for (var i = 0; i < 9; i++)
-          RtlAsset(assetId: 'A$i', location: const RtlLocation(gatewayId: 'AC233FC0FFEE')),
+          RtlAsset(assetId: 'A$i', location: const RtlLocation(gatewayId: 'AC233FC0FFEE', zoneId: 'z-x')),
       ];
       expect(placeAssets(many, plots).byGateway['ac233fc0ffee'], hasLength(9));
       expect(fanOffsets(1).single, (dx: 0.0, dy: 0.0));
@@ -317,7 +317,7 @@ void main() {
       expect(LocateLimits.tone.hint, 'Min 0, max 5');
     });
 
-    test('exact payloads: led / buzzer flat, both nested, Turn off = buzzer cycles 0', () {
+    test('exact payloads: led / buzzer flat, both nested, Turn off = {type: off}', () {
       const led = LedOptions(onMs: 200, offMs: 200, cycles: 25);
       const bz = BuzzerOptions(beepMs: 200, pauseMs: 200, cycles: 25);
       expect(jsonEncode(locateCommand(LocateMode.led, 'C3:00:00:AA:BB:01')), jsonEncode({
@@ -343,7 +343,7 @@ void main() {
         'led': {'color': 3, 'onMs': 200, 'offMs': 200, 'cycles': 25, 'brightness': 100},
         'buzzer': {'beepMs': 200, 'pauseMs': 200, 'cycles': 25, 'level': 0},
       }));
-      expect(turnOffCommand('C30000AABB01'), {'type': 'buzzer', 'tagid': 'c30000aabb01', 'cycles': 0});
+      expect(turnOffCommand('C30000AABB01'), {'type': 'off', 'tagid': 'c30000aabb01'}, reason: 'doc 5.1: stops LED and buzzer');
       expect(subscribeFrame('C30000AABB01'), {'type': 'subscribe', 'tagid': 'c30000aabb01'});
       expect(runTimeLine(LocateMode.both, const LedOptions(), const BuzzerOptions()), 'LED runs 6.0 s · buzzer runs 3.0 s');
       expect(runTimeLine(LocateMode.led, const LedOptions(onMs: 60000, offMs: 1, cycles: 5), const BuzzerOptions()),
@@ -356,11 +356,11 @@ void main() {
       expect((p.stage, p.reqId, p.message), (LocateStage.sent, 503, 'Sent to gateway ac233fc0ffee'));
       expect(applyLocateFrame(p, {'type': 'commandStatus', 'reqId': 999, 'status': 'completed'}).stage, LocateStage.sent);
       p = applyLocateFrame(p, {'type': 'commandStatus', 'reqId': 503, 'command': 'led', 'status': 'accepted', 'code': 1});
-      expect((p.stage, p.message), (LocateStage.accepted, 'Gateway accepted'));
+      expect((p.stage, p.message), (LocateStage.accepted, 'Gateway accepted the command.'));
       final done = applyLocateFrame(p, {'type': 'commandStatus', 'reqId': 503, 'command': 'led', 'status': 'completed'});
-      expect((done.stage, done.message, done.success), (LocateStage.completed, 'Tag is blinking', true));
+      expect((done.stage, done.message, done.success), (LocateStage.completed, 'Tag is blinking.', true));
       final beep = applyLocateFrame(p, {'type': 'commandStatus', 'reqId': 503, 'command': 'buzzer', 'status': 'completed'});
-      expect(beep.message, 'Tag is beeping');
+      expect(beep.message, 'Tag is beeping.');
       final failed = applyLocateFrame(p, {
         'type': 'commandStatus',
         'reqId': 503,
@@ -369,7 +369,7 @@ void main() {
       });
       expect((failed.stage, failed.message, failed.problem), (LocateStage.failed, 'Tag did not respond (error 4).', true));
       final timeout = applyLocateFrame(p, {'type': 'commandStatus', 'reqId': 503, 'status': 'timeout'});
-      expect((timeout.stage, timeout.message), (LocateStage.timeout, 'No answer from the gateway in time'));
+      expect((timeout.stage, timeout.message), (LocateStage.timeout, 'No answer from the gateway in time.'));
       final error = applyLocateFrame(const LocateProgress(LocateStage.sending), {
         'type': 'error',
         'message': 'Blink count must be between 1 and 65535 (got 0).',
@@ -427,16 +427,16 @@ void main() {
         ..reply({'type': 'commandStatus', 'reqId': 7, 'command': 'led', 'status': 'accepted', 'code': 1})
         ..reply({'type': 'commandStatus', 'reqId': 7, 'command': 'led', 'status': 'completed', 'code': 2, 'error': 0});
       await pumpEventQueue();
-      expect(s.progress.message, 'Tag is blinking');
+      expect(s.progress.message, 'Tag is blinking.');
       expect(s.canSend, isTrue);
-      // Turn off: buzzer cycles 0, "Buzzer off" when done.
+      // Turn off: {"type":"off","tagid":…}; the final text is the server's message as is.
       s.sendCommand(turnOffCommand('c30000aabb01'), turnOff: true);
-      expect(ch.out.last, {'type': 'buzzer', 'tagid': 'c30000aabb01', 'cycles': 0});
+      expect(ch.out.last, {'type': 'off', 'tagid': 'c30000aabb01'});
       ch
-        ..reply({'type': 'commandSent', 'reqId': 8, 'command': 'buzzer', 'gatewayid': 'ac233fc0ffee'})
-        ..reply({'type': 'commandStatus', 'reqId': 8, 'command': 'buzzer', 'status': 'completed'});
+        ..reply({'type': 'commandSent', 'reqId': 8, 'command': 'off', 'gatewayid': 'ac233fc0ffee'})
+        ..reply({'type': 'commandStatus', 'reqId': 8, 'command': 'off', 'status': 'completed', 'code': 2, 'error': 0, 'message': 'Tag LED and buzzer are off.'});
       await pumpEventQueue();
-      expect(s.progress.message, 'Buzzer off');
+      expect(s.progress.message, 'Tag LED and buzzer are off.');
       await s.close();
       expect(ch.closed, isTrue);
       s.dispose();
@@ -455,6 +455,24 @@ void main() {
       s.dispose();
     });
 
+    test('the app waits 95–100 s for the FINAL answer (the backend times out at 90 s); a server timeout frame wins', () async {
+      final s = session();
+      await s.open('c30000aabb01');
+      channels.single.reply(_subscribed());
+      await pumpEventQueue();
+      s.sendCommand(locateCommand(LocateMode.led, 'c30000aabb01'));
+      final wait = timers.pending.last.$1;
+      expect(wait.inSeconds, inInclusiveRange(95, 100));
+      expect(s.progress.message, 'Sending…');
+      channels.single.reply({'type': 'commandSent', 'reqId': 21, 'command': 'led', 'gatewayid': 'gw'});
+      // 90 s: the backend's own result arrives (no reqId on a timeout frame): it is the final answer, before the app gives up.
+      channels.single.reply({'type': 'commandStatus', 'status': 'timeout', 'message': 'No answer from the gateway in time.'});
+      await pumpEventQueue();
+      expect((s.progress.stage, s.progress.message), (LocateStage.timeout, 'No answer from the gateway in time.'));
+      expect(s.canSend, isTrue);
+      s.dispose();
+    });
+
     test('no answer → local timeout "No answer from the gateway in time"', () async {
       final s = session();
       await s.open('c30000aabb01');
@@ -465,7 +483,7 @@ void main() {
       await pumpEventQueue();
       timers.fire();
       expect(s.progress.stage, LocateStage.timeout);
-      expect(s.progress.message, 'No answer from the gateway in time');
+      expect(s.progress.message, 'No answer from the gateway in time.');
       s.dispose();
     });
 
@@ -498,7 +516,7 @@ void main() {
 
     int overviewCalls() => backend.requests.where((o) => o.uri.path == RtlApi.overviewPath).length;
 
-    test('refreshes every 30 s while attached, stops when detached; scope sent as siteId / floorPlanId', () async {
+    test('refreshes every 60 s while the socket is open and attached, stops when detached; scope sent as siteId / floorPlanId', () async {
       final c = liveContainer(backend);
       addTearDown(c.dispose);
       final n = c.read(rtlProvider.notifier);
@@ -508,8 +526,8 @@ void main() {
       expect(overviewCalls(), 1);
       expect(c.read(rtlProvider).overview!.kpis.assetsInView, 3);
       expect(c.read(rtlProvider).live, isTrue);
-      expect(timers.live(RtlNotifier.interval), 1, reason: 'overview refresh every 30 s');
-      expect(timers.live(RtlNotifier.tagPollInterval), 0, reason: 'socket up: no /tags poll');
+      expect(timers.live(RtlNotifier.interval), 1, reason: 'overview reconcile every 60 s');
+      expect(timers.live(RtlNotifier.pollInterval), 0, reason: 'socket up: no 10 s polling');
       timers.fire(RtlNotifier.interval);
       await pumpEventQueue();
       expect(overviewCalls(), 2);
@@ -798,22 +816,35 @@ void main() {
         'cycles': 25,
         'brightness': 100,
       });
+      // Pending: "Sending…" + spinner, both buttons disabled until the FINAL commandStatus.
+      expect(find.text('Sending…'), findsOneWidget);
+      expect(find.byKey(const ValueKey('locate-spinner')), findsOneWidget);
+      expect(tester.widget<FilledButton>(find.byKey(const ValueKey('locate-send'))).onPressed, isNull);
+      expect(tester.widget<OutlinedButton>(find.byKey(const ValueKey('locate-off'))).onPressed, isNull);
       ch.reply({'type': 'commandSent', 'reqId': 11, 'command': 'led', 'gatewayid': 'ac233fc0ffee'});
       await tester.pump();
-      expect(find.text('Sent to gateway ac233fc0ffee'), findsOneWidget);
-      ch.reply({'type': 'commandStatus', 'reqId': 11, 'command': 'led', 'status': 'completed'});
+      expect(find.text('Sent to gateway ac233fc0ffee'), findsOneWidget, reason: 'a small caption only');
+      expect(find.text('Sending…'), findsOneWidget);
+      ch.reply({'type': 'commandStatus', 'reqId': 11, 'command': 'led', 'status': 'accepted', 'code': 1, 'message': 'Gateway accepted the command.'});
+      await tester.pump();
+      expect(find.text('Sending…'), findsOneWidget, reason: 'accepted is not final');
+      expect(tester.widget<FilledButton>(find.byKey(const ValueKey('locate-send'))).onPressed, isNull);
+      ch.reply({'type': 'commandStatus', 'reqId': 11, 'command': 'led', 'status': 'completed', 'code': 2, 'error': 0, 'message': 'Tag is blinking.'});
       await tester.pumpAndSettle();
-      expect(find.text('Tag is blinking'), findsOneWidget);
+      expect(find.text('Tag is blinking.'), findsOneWidget, reason: 'the server message as is');
+      expect(find.byKey(const ValueKey('locate-spinner')), findsNothing);
+      expect(tester.widget<FilledButton>(find.byKey(const ValueKey('locate-send'))).onPressed, isNotNull);
+      // The range note: commands need a gateway that hears the tag directly.
+      expect(find.textContaining("repeaters can't send"), findsOneWidget);
       await tester.ensureVisible(find.byKey(const ValueKey('locate-off')));
       await tester.tap(find.byKey(const ValueKey('locate-off')));
       await tester.pump();
-      expect(ch.out.last, {'type': 'buzzer', 'tagid': 'c30000aabb01', 'cycles': 0});
-      expect(find.text('The LED stops by itself after 10.0 s'), findsOneWidget);
+      expect(ch.out.last, {'type': 'off', 'tagid': 'c30000aabb01'}, reason: 'doc 5.1: Turn off stops LED and buzzer');
       ch
-        ..reply({'type': 'commandSent', 'reqId': 12, 'command': 'buzzer', 'gatewayid': 'ac233fc0ffee'})
-        ..reply({'type': 'error', 'message': 'No readings for this tag yet'});
+        ..reply({'type': 'commandSent', 'reqId': 12, 'command': 'off', 'gatewayid': 'ac233fc0ffee'})
+        ..reply({'type': 'error', 'message': "Tag 'c30000aabb01' is out of the gateway's command range: no gateway heard it directly in the last 30 s (repeaters cannot send commands). Bring the tag closer to the gateway."});
       await tester.pumpAndSettle();
-      expect(find.text('No readings for this tag yet'), findsOneWidget);
+      expect(find.textContaining("is out of the gateway's command range"), findsOneWidget, reason: 'error frame text as is');
       // Both: nested payload.
       await inSheet(tester, find.text('Both'), delta: -200);
       await tester.tap(find.text('Both'));
@@ -825,9 +856,9 @@ void main() {
       expect(ch.out.last['led'], isA<Map<String, dynamic>>());
       expect(ch.out.last['buzzer'], {'beepMs': 300, 'pauseMs': 300, 'cycles': 5, 'level': 0});
       ch.reply({'type': 'commandSent', 'reqId': 13, 'command': 'both', 'gatewayid': 'gw'});
-      ch.reply({'type': 'commandStatus', 'reqId': 13, 'command': 'both', 'status': 'timeout'});
+      ch.reply({'type': 'commandStatus', 'reqId': 13, 'command': 'both', 'status': 'failed', 'code': 671, 'message': 'Gateway error 671: the tag did not respond. The gateway could not reach or command the tag.'});
       await tester.pumpAndSettle();
-      expect(find.text('No answer from the gateway in time'), findsOneWidget);
+      expect(find.text('Gateway error 671: the tag did not respond. The gateway could not reach or command the tag.'), findsOneWidget);
       // History.
       await inSheet(tester, find.byKey(const ValueKey('locate-history')));
       await tester.drag(
@@ -889,7 +920,7 @@ void main() {
       await open(tester, Routes.assetDetail('AR000001'));
       await seeTile(tester);
       final tile = tester.widget<ActionTile>(find.byKey(const ValueKey('action-locate')));
-      expect(tile.label, 'Locate');
+      expect(tile.label, 'Locate / LED');
       expect(tile.onTap, isNotNull);
       await tester.tap(find.byKey(const ValueKey('action-locate')));
       await tester.pumpAndSettle();

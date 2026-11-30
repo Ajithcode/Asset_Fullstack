@@ -11,6 +11,7 @@ import 'package:asset360_mobile/core/widgets/widgets.dart';
 import 'package:asset360_mobile/data/api/api_exception.dart';
 import 'package:asset360_mobile/data/reference/asset_options.dart';
 import 'package:asset360_mobile/data/repositories/live_assets_repository.dart';
+import 'package:asset360_mobile/data/repositories/sub_assets_repository.dart';
 import 'package:asset360_mobile/features/assets/live/live_asset_row.dart';
 import 'package:asset360_mobile/features/assets/live/live_filter_sheet.dart';
 import 'package:asset360_mobile/features/assets/live/live_list_logic.dart';
@@ -192,6 +193,7 @@ class _LiveAssetsListScreenState extends ConsumerState<LiveAssetsListScreen> {
 
   Future<void> _refresh(AssetListQuery q) async {
     ref.invalidate(assetListFiltersProvider);
+    ref.invalidate(subAssetIndexProvider); // sub assets: GET /api/asset-hierarchy again
     try {
       if (_scope == LiveScope.favorites) {
         final ids = _favoriteIds;

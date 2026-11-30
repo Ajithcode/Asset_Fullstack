@@ -1,0 +1,86 @@
+# Mobile API changes (30 Nov) — what changed, doc vs code, what the backend still needs
+
+Spec: `docs/api/MOBILE-API-CHANGES.md` (copy of `docs/backend_ref/docs/demo/MOBILE-API-CHANGES.md`). Checked against the backend code in
+`docs/backend_ref/Services/{Tracking,Asset,Dashboard}`. Tested only against the fake backend (`test/live/`); nothing was run
+against https://a360demo.purpleiq.ai or on a device. `/api/real-time-location/dev/*` is not used.
+
+## What changed in the app
+
+1. **Live map**
+   - Tags socket backoff 2, 4, 8, 16, then 30 s, reset after a successful open (`TagsLiveSocket`); every snapshot replaces the whole tag
+     state; `changed` = full row, `seen` = reading fields only, `removed` = drop (the asset then has no location).
+   - Socket open: no `/tags` polling at all; `/overview` every 60 s, plus once ~2.5 s after a zone change or a `changed` row of an asset
+     the app does not know (debounced, `RtlNotifier.reconcileDelay`). Socket closed: `/overview` every 10 s, header "Polling", the
+     socket's rows are dropped (the overview is the truth until the next snapshot).
+   - Sockets are closed with code 1000 when the screen is hidden / the app is backgrounded (and on a reconnect the new snapshot is used).
+   - Markers glide 0.5 s. Zones are never computed on the phone; placement still uses the server's `zoneId` only.
+   - "No location" (no marker, no zone) when `plotted == false`, `zoneId == null`, or `matchIssues` has `location-stale` /
+     `gateway-not-plotted`. Reason words from doc 1.6 (see "not verifiable" below). "Last seen N ago" from `lastValidLocationAt`.
+   - Rows are matched to assets by tag **or** by `asset.assetRegistrationId`.
+2. **Zone names**: zone state is keyed by `zoneId` (`rtlZoneId`); the name is the latest message/response (`zoneDisplayName`: null name →
+   id); nothing is cached; the Zone filter stores labels only for the moment and maps them to ids with the current names. Applies to
+   map, lists, Locate list, asset card, history. Alerts: `AlertFeedEngine` now re-reads the Open list in full at least every 60 s.
+3. **Device status**: `device_status.dart` (Online ≤ 2 min / Idle ≤ 10 / Offline). Tag rows: computed from `timestamp` against server time
+   (`ServerClock` offset from the overview's `generatedAt`; `rtlNow()` is server time), never from the socket's `connection`.
+   Gateways/repeaters: tap a gateway on the map → sheet with status and "Assets in range" (`GET /network-status/gateways`, else the
+   overview's `gateways[]`).
+4. **Locate** (asset row, Locate sheet target, View on Map, deep link): full plan fitted, the asset blinks (4 × 5 s, then a steady red
+   outline), all other markers dimmed to 30 % (still visible, never clustered, "Locating · Clear" chip). No location → full plan, nothing
+   dimmed, message "No location yet for <name>: <reason>".
+5. **LED / buzzer**: asset screen tile "Locate / LED" (same panel). "Sending…" + spinner, buttons disabled until the final
+   `commandStatus` or an `error` frame; the server's `message` shown as is; Turn off = `{"type":"off"}`; app waits 98 s (backend 90 s); the
+   panel explains that commands need a gateway that hears the tag directly (repeaters can't send).
+6. **Location History**: new screen (asset screen tile "Location History", map asset card button); 24 h (server default, no `from`/`to`) /
+   7 d / 31 d; Zone In at `from`, Zone Out at `to`, the last visit "x min so far"; "fromPlace → zone"; no name → zone id → `Gateway <id>` →
+   "Unknown location".
+7. **Sub assets**: `GET /api/asset-hierarchy` once (failure = list without sub assets); the web's `loadSubAssets` matching; sub assets on the
+   asset screen and as an expandable strip in the Assets list; "Sub asset of <parent>" note; Locate / LED / Live Tracking act on the parent
+   (tag from all pages of `GET /api/tag-ids`; "No tag linked" and the map is not opened when none).
+8. **Deep link**: `Routes.trackingMap(view: 'rtl', asset:, tag:, action: live|signal)`. Asset found by id, else by tag; unknown →
+   "No location yet: <asset> (tag <tag>) has not been heard by a gateway."; `signal` opens the LED panel; `live` follows the asset (re-focus
+   on a zone change, `/ws/locate` subscribe loop every 4 s); other actions are ignored.
+9. **Alerts**: API unchanged (feed, acknowledge, acknowledge-all). The zone text is shown as received (incl. "· floor").
+
+Docs updated: `docs/api_routes_used.md`, `CLAUDE.md` (project map). Tests: `test/live/mobile_api_changes_test.dart`,
+`history_and_sub_assets_test.dart`, `rtl_locate_test.dart` (rewritten for the new Locate), `rtl_tags_live_test.dart`, `rtl_test.dart`,
+`alerts_feed_test.dart`.
+
+## Doc vs code (the code wins)
+
+- **Single-asset movement route** `GET /api/tag-ids/asset-movement/{assetId}` returns the **asset item itself** (`result.Items[0]`), not the page
+  wrapper shown in the doc's example, and answers **404** `{"message": "No tags in Tag Management are mapped to asset …"}` when no tag is
+  mapped (the list route returns 200 with empty `items`). The app accepts both shapes; 404 shows "No tag linked". `assetId` matches the
+  registration id **or** the asset code, exactly (case-insensitive). The list route pages **assets**, not visits, so "all pages" is not
+  needed for one asset; the app uses the single-asset route.
+- **Gateways list** (`GET /network-status/gateways`): fields are `gatewayId`, `assetCount`, `tagCount`, `lastSeenAt`, `status` (no name, type,
+  or "assets in range" field). The app shows `assetCount` as "Assets in range"; the doc defines it as distinct tags heard in the last 2 min,
+  the DTO comment says distinct assets of the tags the gateway currently hears. Not the same number.
+- **Hierarchy items** carry no `assetRegistrationId`, only `assetTag`, so sub assets can only be matched by tag text.
+- **Alerts feed** (`since` = raised or acknowledged after): a renamed zone is **not** re-sent for an unchanged old alert, so "old alerts show
+  the new name" only holds if the app re-reads them. The app now does a full Open read every 60 s.
+- **History zone name rule**: §6 says a null `zoneName` shows `Gateway <id>`, §3 says it shows the `zoneId`. The app uses zone id first, then gateway.
+- Doc §1.4 says match by tag or asset id; implemented both (the older code matched tags only).
+- `tags/live` `connection` is Online until 10 min (matches the doc); the app ignores it for the label.
+
+## Not verifiable here
+
+- The web's exact "No location" reason texts: the web source is not in `docs/backend_ref`, so the words from doc 1.6 are used
+  ("no tag linked", "tag not heard by any gateway yet", "tag offline", "gateway not plotted in a zone on a floor plan"). Please compare with the web.
+- The order of the history list on the web (the app shows newest first; the server list is oldest first).
+- Everything against the real demo server and on a device (no credentials / device used).
+
+## Not done / limits
+
+- The gateway **live** socket (`/gateways/live`) is still used only for the Home counts; the gateway sheet reads the list once when opened.
+- Tracking hub "Asset List" counters and `tracked_assets.dart` still use their old 10-minute online rule (the doc's 2 / 10 min rule is applied
+  to the Real-Time Location map, its lists, the asset card and gateways).
+- Marker tap on the map still opens the asset card (Locate starts from the list rows, the Locate sheet, View on Map and the deep link).
+
+## What the backend still needs
+
+1. `serverTime` (or `generatedAt`) in every tags/live `snapshot` / `update` frame, so the app does not depend on the overview for its clock offset.
+2. `zoneId` in the alerts feed items and `fromZoneId` in history visits (names are display text; keying by id needs the id).
+3. `assetRegistrationId` in `GET /api/asset-hierarchy` items (sub assets are matched by asset-tag text today).
+4. A filter `GET /api/tag-ids?assetRegistrationId=` (or an asset code) so the app does not page every tag to find one asset's tag.
+5. Gateways list: name, type (gateway / repeater) and an explicit "assets in range" (distinct tags heard in the last 2 min).
+6. Confirm the single-asset movement route's reply shape (asset item vs page) and 404 for unmapped assets.

@@ -241,6 +241,41 @@ void main() {
       expect(e.announced, containsAll(['AL1', 'AL2', 'AL3', 'AL4']));
     });
 
+    test('doc 8: the alert\'s zone is shown as received (current MDM name, "· floor" suffix kept); the Open list is re-read in full every 60 s so a renamed zone never shows an old name', () async {
+      final t = _Script([
+        _feed('2026-11-30T10:00:00Z', 1, [_alert('AL1', zone: 'Hall A · Groundfloor')]),
+        _feed('2026-11-30T10:00:10Z', 1, const []),
+        // 61 s after the first full read: a FULL read again (status=Open, no since); the zone was renamed in MDM.
+        _feed('2026-11-30T10:01:01Z', 1, [_alert('AL1', zone: 'Assembly Hall · Groundfloor')]),
+        _feed('2026-11-30T10:01:11Z', 1, const []),
+      ]);
+      final e = AlertFeedEngine(AlertsApi(t));
+      final t0 = DateTime.utc(2026, 11, 30, 10, 0, 0);
+      var p = await e.poll(now: t0);
+      expect(p.snapshot.items.single.zone, 'Hall A · Groundfloor', reason: 'as received');
+      p = await e.poll(now: t0.add(const Duration(seconds: 10)));
+      expect(t.calls[1].$2, {'since': '2026-11-30T10:00:00Z', 'limit': 200}, reason: 'within 60 s: the usual since call');
+      expect(p.snapshot.items.single.zone, 'Hall A · Groundfloor');
+      p = await e.poll(now: t0.add(const Duration(seconds: 61)));
+      expect(t.calls[2].$2, {'status': 'Open', 'limit': 100}, reason: '60 s later: a full read of the Open alerts');
+      expect(p.snapshot.items.single.zone, 'Assembly Hall · Groundfloor', reason: 'the renamed zone, in the OLD alert too');
+      expect(p.newAlerts, isEmpty, reason: 'an alertId is still announced at most once');
+      await e.poll(now: t0.add(const Duration(seconds: 71)));
+      expect(t.calls[3].$2!['since'], '2026-11-30T10:01:01Z', reason: 'back to since calls with the full read\'s serverTime');
+    });
+
+    test('an alert acknowledged elsewhere is gone after the full read even if the since call missed it', () async {
+      final t = _Script([
+        _feed('s1', 2, [_alert('AL1'), _alert('AL2', raisedAt: '2026-11-24T07:20:00Z')]),
+        _feed('s2', 1, [_alert('AL1')]), // AL2 acknowledged by someone else: not in the Open list any more
+      ]);
+      final e = AlertFeedEngine(AlertsApi(t));
+      final t0 = DateTime.utc(2026, 11, 30, 10);
+      await e.poll(now: t0);
+      final p = await e.poll(now: t0.add(const Duration(seconds: 60)));
+      expect(p.snapshot.items.map((a) => a.alertId), ['AL1']);
+    });
+
     test('In-app filter: only Open alerts whose channels contain "In-app" are announced', () async {
       final t = _Script([
         _feed('s1', 0, const []),

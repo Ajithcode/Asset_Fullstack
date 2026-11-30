@@ -15,6 +15,15 @@ List<T> _list<T>(Object? body, T Function(Map<String, dynamic>) parse) => [
     if (e is Map) parse(jMap(e)),
 ];
 
+/// A zone as shown (doc 3): the name of the latest message; when it is null / blank the zone id; null with no id.
+/// Zones are keyed by id everywhere, names are display text only and never cached.
+String? zoneDisplayName(String? zoneId, String? zoneName) {
+  final n = zoneName?.trim();
+  if (n != null && n.isNotEmpty) return n;
+  final id = zoneId?.trim();
+  return id == null || id.isEmpty ? null : id;
+}
+
 // ------------------------------------------------------------------ overview
 
 /// GET /api/real-time-location/overview.
@@ -185,6 +194,7 @@ class RtlAsset {
     this.expected,
     this.comparisonStatus = 'Unknown',
     this.comparisonNote = '',
+    this.matchIssues = const [],
   });
 
   /// Asset registration id (trail / events filter / asset detail).
@@ -228,8 +238,21 @@ class RtlAsset {
   final String comparisonStatus;
   final String comparisonNote;
 
-  /// The same asset with the live fields replaced (the tags socket overlay).
+  /// `matchIssues` of its newest live tag row (`location-stale`, `gateway-not-plotted`, …); empty without a row.
+  final List<String> matchIssues;
+
+  /// The server's rule (doc 1.6): a location with a ZONE that is not stale. Everything else is "No location":
+  /// no marker, no zone. [RtlLocation.zoneId] null = not placed in a zone.
+  bool get hasLocation =>
+      location != null &&
+      (location!.zoneId?.trim().isNotEmpty ?? false) &&
+      !matchIssues.any((i) => const {'location-stale', 'gateway-not-plotted'}.contains(i.trim().toLowerCase()));
+
+  /// The same asset with the live fields replaced (the tags socket overlay). [noLocation] drops the location,
+  /// the position and the zone (a stale / unplotted tag), keeping [lastValidLocationAt].
   RtlAsset copyWith({
+    bool noLocation = false,
+    List<String>? matchIssues,
     RtlLocation? location,
     String? freshness,
     String? movement,
@@ -249,7 +272,7 @@ class RtlAsset {
     technology: technology,
     tracker: tracker,
     tags: tags,
-    location: location ?? this.location,
+    location: noLocation ? null : (location ?? this.location),
     freshness: freshness ?? this.freshness,
     movement: movement ?? this.movement,
     lastZoneChangeAt: lastZoneChangeAt ?? this.lastZoneChangeAt,
@@ -262,14 +285,19 @@ class RtlAsset {
     signalMarginDb: signalMarginDb,
     rssi: rssi ?? this.rssi,
     battery: battery ?? this.battery,
-    x: x ?? this.x,
-    y: y ?? this.y,
+    x: noLocation ? null : (x ?? this.x),
+    y: noLocation ? null : (y ?? this.y),
     positionAt: positionAt ?? this.positionAt,
     activeLocationAlerts: activeLocationAlerts,
     expected: expected,
     comparisonStatus: comparisonStatus,
     comparisonNote: comparisonNote,
+    matchIssues: matchIssues ?? this.matchIssues,
   );
+
+  /// The zone as shown (doc 3): the name of the latest message, else the zone id; null = no location / no zone.
+  /// Zones are keyed by [rtlZoneId]; names are display text only.
+  String? get zoneLabel => hasLocation ? zoneDisplayName(location!.zoneId, location!.zoneName) : null;
 
   /// "PUMP-01" (else the registration id).
   String get tagLabel => (assetTag?.isNotEmpty ?? false) ? assetTag! : assetId;

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
@@ -9,6 +10,7 @@ import 'package:asset360_mobile/data/api/auth_models.dart';
 import 'package:asset360_mobile/data/api/token_store.dart';
 import 'package:asset360_mobile/data/repositories/auth_repository.dart';
 import 'package:asset360_mobile/data/repositories/rtl_repository.dart';
+import 'package:asset360_mobile/data/tracking/locate_session.dart' show LocateChannel;
 import 'package:asset360_mobile/data/repositories/session_repository.dart';
 import 'package:asset360_mobile/data/repositories/tracking_live_repository.dart' show PlanImage, planImageProvider;
 import 'package:asset360_mobile/features/auth/splash_screen.dart';
@@ -16,8 +18,8 @@ import 'package:asset360_mobile/features/more/tracking/live/rtl/rtl_map.dart' sh
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
-import 'package:latlong2/latlong.dart';
 
 import 'fake_asset_backend.dart';
 import 'rtl_samples.dart';
@@ -47,8 +49,6 @@ Map<String, Object?> _overview(String id, void Function(Map<String, dynamic> ass
 void main() {
   late FakeAssetBackend backend;
   final frame = PlanFrame.forAspect(1.5); // the test plan picture is 600 × 400
-  final zones = MapZone.parseList(rtlZonesJson);
-  final hallA = zones.firstWhere((z) => z.zoneId == 'zone-a1');
 
   setUp(() {
     backend = FakeAssetBackend()
@@ -59,7 +59,7 @@ void main() {
 
   tearDown(() => debugApiMode = false);
 
-  Future<ProviderContainer> open(WidgetTester tester, [String route = Routes.tracking]) async {
+  Future<ProviderContainer> open(WidgetTester tester, [String route = Routes.tracking, List<Override> extra = const []]) async {
     tester.view.physicalSize = const Size(1170, 2532);
     tester.view.devicePixelRatio = 3;
     addTearDown(tester.view.reset);
@@ -67,6 +67,7 @@ void main() {
       ProviderScope(
         overrides: [
           ...backend.overrides,
+          ...extra,
           sessionProvider.overrideWith(_SignedIn.new),
           authProvider.overrideWith(_AuthIn.new),
           tokenStoreProvider.overrideWithValue(MemoryTokenStore()),
@@ -112,20 +113,31 @@ void main() {
 
   // ------------------------------------------------------------------ the reasons (pure)
 
-  group('"No location" reasons (the web\'s noLocationReason)', () {
-    RtlAsset a({List<String> tags = const ['T1'], String? tracker, RtlLocation? location, String freshness = 'Live'}) =>
-        RtlAsset(assetId: 'x', tags: tags, tracker: tracker, location: location, freshness: freshness);
+  group('"No location" reasons (the web\'s words, doc 1.6)', () {
+    RtlAsset a({
+      List<String> tags = const ['T1'],
+      String? tracker,
+      RtlLocation? location,
+      String freshness = 'Live',
+      List<String> issues = const [],
+    }) => RtlAsset(assetId: 'x', name: 'Pump', tags: tags, tracker: tracker, location: location, freshness: freshness, matchIssues: issues);
 
-    test('no tag linked / tag never heard / gateway not plotted', () {
+    const located = RtlLocation(gatewayId: 'g', zoneId: 'z', floorPlanId: 'p');
+
+    test('no tag linked / tag not heard yet / tag offline / gateway not plotted in a zone on a floor plan', () {
       expect(rtlNoLocationReason(a(tags: const [])), 'no tag linked');
       expect(rtlNoLocationReason(a(tags: const [], tracker: ' ')), 'no tag linked');
-      expect(rtlNoLocationReason(a(tags: const [], tracker: 'T9', location: const RtlLocation(gatewayId: 'g', zoneId: 'z', floorPlanId: 'p'))), isNull);
+      expect(rtlNoLocationReason(a(tags: const [], tracker: 'T9', location: located)), isNull);
       expect(rtlNoLocationReason(a()), 'tag not heard by any gateway yet');
-      expect(rtlNoLocationReason(a(freshness: 'Offline')), 'tag offline, not heard by any gateway');
-      expect(rtlNoLocationReason(a(location: const RtlLocation(gatewayId: 'GW-9'))), 'gateway GW-9 is not plotted on a floor plan');
-      expect(rtlNoLocationReason(a(location: const RtlLocation(gatewayId: 'GW-9', floorPlanId: 'p'))), isNull, reason: 'no zone: drawn at its gateway');
-      expect(rtlNoLocationReason(a(location: const RtlLocation(gatewayId: 'g', zoneId: 'z', floorPlanId: 'p'))), isNull);
+      expect(rtlNoLocationReason(a(freshness: 'Offline')), 'tag offline');
+      expect(rtlNoLocationReason(a(location: located, issues: const ['location-stale'])), 'tag offline');
+      expect(rtlNoLocationReason(a(location: const RtlLocation(gatewayId: 'GW-9'), issues: const ['gateway-not-plotted'])),
+          'gateway not plotted in a zone on a floor plan');
+      expect(rtlNoLocationReason(a(location: const RtlLocation(gatewayId: 'GW-9', floorPlanId: 'p'))), 'gateway not plotted in a zone on a floor plan',
+          reason: 'zoneId null = No location (doc 1.6)');
+      expect(rtlNoLocationReason(a(location: located)), isNull);
       expect(rtlNoLocationText(a(tags: const [])), 'No location · no tag linked');
+      expect(rtlNoLocationMessage(a(tags: const [])), 'No location yet for Pump: no tag linked');
       expect(rtlUnplacedReason(a(location: const RtlLocation(gatewayId: 'GW-1'))), 'gateway GW-1 is not plotted on this floor plan');
       expect(rtlNoFloorPlanReason, 'its floor has no floor plan');
     });
@@ -133,50 +145,58 @@ void main() {
 
   // ------------------------------------------------------------------ Locate
 
-  group('Locate (target icon)', () {
-    testWidgets('fits the ZONE and pulses the ASSET marker red, then keeps a steady red outline; the gateway is not highlighted', (tester) async {
+  /// The opacity of the marker of [id] (dimmed = 0.3, a blinking one flashes between 1 and 0.35).
+  double opacityOf(WidgetTester t, String id) => t
+      .widget<Opacity>(find.descendant(of: find.descendant(of: asset(id), matching: find.byKey(const ValueKey('rtl-asset-fade'))), matching: find.byType(Opacity)))
+      .opacity;
+
+  void expectFullPlan(WidgetTester t) {
+    final cam = camera(t);
+    expect(cam.visibleBounds.contains(frame.topLeft), isTrue, reason: 'the whole plan is in view (top-left)');
+    expect(cam.visibleBounds.contains(frame.bottomRight), isTrue, reason: 'the whole plan is in view (bottom-right)');
+  }
+
+  group('Locate (target icon): the FULL plan, the asset blinks, every other marker is dimmed', () {
+    testWidgets('fits the whole plan, blinks the ASSET (not the gateway) and dims the others, which stay visible; Clear undims', (tester) async {
       await open(tester);
-      final before = camera(tester);
-      expect(outlineOf(tester, 'AR-000123'), isNot(rtlLocateColor));
+      expect(opacityOf(tester, 'AR-000124'), 1, reason: 'nothing dimmed before a Locate');
+      // Zoom in first so "fit the whole plan" is a real move.
+      await tester.ensureVisible(find.byTooltip('Zoom in'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Zoom in'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Zoom in'));
+      await tester.pumpAndSettle();
+      final zoomed = camera(tester);
+      expect(zoomed.visibleBounds.contains(frame.topLeft), isFalse, reason: 'zoomed in');
       await locate(tester, 'AR-000123');
       await pumpUntil(tester, pulse());
-      // The red pulse is on the asset's marker, nowhere else (not on a gateway, not on the other asset).
       expect(pulse(), findsOneWidget);
-      expect(pulse(asset('AR-000123')), findsOneWidget);
+      expect(pulse(asset('AR-000123')), findsOneWidget, reason: 'the asset blinks');
       expect(pulse(find.byKey(const ValueKey('rtl-gw-ac233fc0ffee'))), findsNothing, reason: 'not the gateway');
       expect(pulse(asset('AR-000124')), findsNothing);
-      // The camera fits Hall A (its shape with padding), not a fixed zoom on the gateway.
       await tester.pump(const Duration(seconds: 1));
-      final cam = camera(tester);
-      final g = zoneGeom(hallA, frame);
-      expect(cam.visibleBounds.contains(LatLng(g.south, g.west)), isTrue);
-      expect(cam.visibleBounds.contains(LatLng(g.north, g.east)), isTrue);
-      final fill = (g.east - g.west) / (cam.visibleBounds.east - cam.visibleBounds.west);
-      expect(fill, inInclusiveRange(.35, .95), reason: 'the zone fills the view with padding round it');
-      expect(cam.zoom, greaterThan(before.zoom));
-      expect(cam.zoom, lessThan(2.9), reason: 'not the fixed gateway zoom 3');
-      // About 5 s later the ring is gone; the steady red outline stays while the asset is selected.
-      await tester.pump(const Duration(seconds: 6));
+      expectFullPlan(tester);
+      expect(camera(tester).zoom, lessThan(zoomed.zoom), reason: 'the full plan, not a zone zoom');
+      // Others are dimmed but still there (not hidden, not clustered); the located one is not dimmed.
+      expect(asset('AR-000124'), findsOneWidget);
+      expect(opacityOf(tester, 'AR-000124'), closeTo(.3, 1e-9));
+      expect(opacityOf(tester, 'AR-000123'), greaterThanOrEqualTo(.35), reason: 'the located marker flashes, it is never dimmed to 0.3');
+      expect(find.byKey(const ValueKey('rtl-note')), findsNothing);
+      // The blink runs a few loops, then the steady red outline stays and the others stay dimmed.
+      await tester.pumpAndSettle();
       expect(pulse(), findsNothing);
       expect(outlineOf(tester, 'AR-000123'), rtlLocateColor);
+      expect(opacityOf(tester, 'AR-000123'), 1);
+      expect(opacityOf(tester, 'AR-000124'), closeTo(.3, 1e-9));
       expect(find.byKey(const ValueKey('rtl-callout')), findsOneWidget);
+      tester.widget<ActionChip>(find.byKey(const ValueKey('rtl-clear-locate'))).onPressed!(); // the chip may sit under the header
       await tester.pumpAndSettle();
+      expect(opacityOf(tester, 'AR-000124'), 1, reason: 'Clear: back to the normal map');
     });
 
-    testWidgets('the pulse lasts about 5 s', (tester) async {
-      await open(tester);
-      await locate(tester, 'AR-000123');
-      await pumpUntil(tester, pulse());
-      expect(pulse(), findsOneWidget);
-      await tester.pump(const Duration(seconds: 3));
-      expect(pulse(), findsOneWidget, reason: 'still pulsing 3 s later');
-      await tester.pump(const Duration(seconds: 3));
-      expect(pulse(), findsNothing, reason: 'over after ~5 s');
-      await tester.pumpAndSettle();
-    });
-
-    testWidgets('the asset card\'s Show on map: an asset with no zone is zoomed at its marker and pulsed', (tester) async {
-      // FORK-02 has no zone in the overview: it is drawn at its gateway's plot (GW-02 at 75 / 60).
+    testWidgets('the asset card\'s Show on map (an asset drawn at its gateway plot): full plan, blinking, others dimmed', (tester) async {
+      // FORK-02's zone is not drawn on this plan: it sits at its gateway's plot (GW-02 at 75 / 60).
       await open(tester);
       await tester.ensureVisible(asset('AR-000124'));
       await tester.pumpAndSettle();
@@ -190,96 +210,138 @@ void main() {
       expect(pulse(asset('AR-000124')), findsOneWidget);
       expect(pulse(find.byKey(const ValueKey('rtl-gw-gw-02'))), findsNothing, reason: 'the asset, not the gateway');
       await tester.pump(const Duration(seconds: 1));
-      final cam = camera(tester);
-      final marker = frame.toLatLng(75, 60);
-      expect(cam.zoom, closeTo(3, .01));
-      expect(cam.center.latitude, closeTo(marker.latitude, 1e-6));
-      expect(cam.center.longitude, closeTo(marker.longitude, 1e-6));
+      expectFullPlan(tester);
+      expect(opacityOf(tester, 'AR-000123'), closeTo(.3, 1e-9));
       await tester.pumpAndSettle();
       expect(outlineOf(tester, 'AR-000124'), rtlLocateColor);
     });
 
-    testWidgets('View on Map (deep link) fits the zone and pulses the asset too', (tester) async {
+    testWidgets('View on Map (deep link ?asset=) does the same', (tester) async {
       await open(tester, Routes.trackingMap(view: 'rtl', asset: 'AR-000123'));
-      // The deep link runs in initState: by now the pulse may be over, the outline is not.
       expect(outlineOf(tester, 'AR-000123'), rtlLocateColor);
-      final cam = camera(tester);
-      final g = zoneGeom(hallA, frame);
-      expect(cam.visibleBounds.contains(LatLng(g.south, g.west)), isTrue);
-      expect(cam.visibleBounds.contains(LatLng(g.north, g.east)), isTrue);
+      expectFullPlan(tester);
+      expect(opacityOf(tester, 'AR-000124'), closeTo(.3, 1e-9));
     });
 
-    testWidgets('no zone of this plan → zoom to the asset\'s marker (its gateway plot) and pulse it', (tester) async {
-      // Its zone is not one of this plan's zones; its gateway is plotted here.
-      backend.on('GET', '/api/real-time-location/overview', (_) => FakeReply(200, _overview('AR-000123', (a) => (a['location'] as Map)['zoneId'] = 'zone-elsewhere')));
-      await open(tester);
-      await locate(tester, 'AR-000123');
-      await pumpUntil(tester, pulse());
-      expect(pulse(asset('AR-000123')), findsOneWidget);
-      await tester.pump(const Duration(seconds: 1));
-      final cam = camera(tester);
-      final marker = frame.toLatLng(22.5, 30);
-      expect(cam.zoom, closeTo(3, .01), reason: 'its marker, not a zone');
-      expect(cam.center.latitude, closeTo(marker.latitude, 1e-6));
-      expect(cam.center.longitude, closeTo(marker.longitude, 1e-6));
-      await tester.pumpAndSettle();
+    test('nothing is clustered while locating: a crowded gateway fans out all its assets, apart from each other', () {
+      final crowd = fanOffsets(12, spread: true);
+      expect(crowd.toSet(), hasLength(12), reason: 'distinct spots');
+      expect(crowd.every((o) => o.dx != 0 || o.dy != 0), isTrue);
+      expect(fanOffsets(12).every((o) => o.dx == 0 && o.dy == 0), isTrue, reason: 'without Locate the count bubble is used');
+    });
+  });
+
+  // ------------------------------------------------------------------ deep link (doc 7.3)
+
+  group('Deep link ?asset=&tag=&action=', () {
+    testWidgets('the route carries asset, tag and action', (tester) async {
+      final u = Uri.parse(Routes.trackingMap(view: 'rtl', asset: 'AR000123', tag: 'c30000aabb01', action: 'live'));
+      expect((u.path, u.queryParameters['asset'], u.queryParameters['tag'], u.queryParameters['action']), ('/more/tracking', 'AR000123', 'c30000aabb01', 'live'));
+    });
+
+    testWidgets('the asset is found by its tag when ?asset= is missing or unknown', (tester) async {
+      await open(tester, Routes.trackingMap(view: 'rtl', asset: 'AR-NOPE', tag: 'C3:00:00:AA:BB:01'));
+      expect(outlineOf(tester, 'AR-000123'), rtlLocateColor);
+      expect(find.byKey(const ValueKey('rtl-note')), findsNothing);
+    });
+
+    testWidgets('not found → "No location yet: <asset> (tag <tag>) has not been heard by a gateway."', (tester) async {
+      await open(tester, Routes.trackingMap(view: 'rtl', asset: 'AR-NOPE', tag: 'c3ffffffffff'));
+      expect(find.text('No location yet: AR-NOPE (tag c3ffffffffff) has not been heard by a gateway.'), findsOneWidget);
+      expect(opacityOf(tester, 'AR-000123'), 1, reason: 'nothing dimmed');
+    });
+
+    testWidgets('action=signal opens the LED / buzzer panel on the asset', (tester) async {
+      await open(tester, Routes.trackingMap(view: 'rtl', asset: 'AR-000123', tag: 'c30000aabb01', action: 'signal'));
+      expect(find.byKey(const ValueKey('locate-tag-line')), findsOneWidget, reason: 'the LED / buzzer panel is open');
+      expect(find.byKey(const ValueKey('locate-mode')), findsOneWidget);
+      expect(find.textContaining('Tag c30000aabb01'), findsOneWidget);
+    });
+
+    testWidgets('an unknown action is ignored (the asset is still located)', (tester) async {
+      await open(tester, Routes.trackingMap(view: 'rtl', asset: 'AR-000123', action: 'dance'));
+      expect(find.byKey(const ValueKey('locate-tag-line')), findsNothing);
+      expect(find.byKey(const ValueKey('rtl-follow')), findsNothing);
+      expect(outlineOf(tester, 'AR-000123'), rtlLocateColor);
+    });
+
+    testWidgets('action=live follows the asset over the /ws/locate subscribe loop; Stop ends it', (tester) async {
+      final sent = <Map<String, dynamic>>[];
+      var closed = false;
+      final channel = _SubChannel(sent, () => closed = true);
+      await open(tester, Routes.trackingMap(view: 'rtl', asset: 'AR-000123', tag: 'c30000aabb01', action: 'live'), [
+        locateConnectorProvider.overrideWithValue((uri, bearer) => channel),
+      ]);
+      expect(find.byKey(const ValueKey('rtl-follow')), findsOneWidget);
+      expect(sent.first, {'type': 'subscribe', 'tagid': 'c30000aabb01'});
+      channel.reply({'type': 'subscribed', 'tagid': 'c30000aabb01', 'gatewayid': 'ac233fc0ffee', 'mqttConnected': true});
+      await tester.pump();
+      await tester.pump();
+      expect(find.textContaining('gateway ac233fc0ffee'), findsOneWidget);
+      await tester.pump(const Duration(seconds: 4));
+      expect(sent.where((f) => f['type'] == 'subscribe').length, greaterThan(1), reason: 'the subscribe loop repeats every few seconds');
+      await tester.tap(find.byKey(const ValueKey('rtl-follow-stop')));
+      await tester.pump();
+      expect(find.byKey(const ValueKey('rtl-follow')), findsNothing);
+      expect(closed, isTrue);
     });
   });
 
   // ------------------------------------------------------------------ no location
 
-  group('No location: the map stays, a message says why', () {
-    Future<void> expectNoLocation(WidgetTester tester, String id, String why) async {
-      final before = camera(tester);
-      await locate(tester, id);
-      await pumpUntil(tester, find.textContaining('No location ('));
-      expect(find.textContaining('No location ($why'), findsOneWidget);
-      expect(pulse(), findsNothing);
-      final after = camera(tester);
-      expect((after.zoom, after.center), (before.zoom, before.center), reason: 'nothing moved');
+  group('No location: the full plan, nothing dimmed, "No location yet for <name>: <reason>"', () {
+    Future<void> expectNoLocation(WidgetTester tester, String id, String name, String why) async {
+      await tester.ensureVisible(find.byTooltip('Zoom in'));
       await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Zoom in'));
+      await tester.pumpAndSettle();
+      await locate(tester, id);
+      await pumpUntil(tester, find.byKey(const ValueKey('rtl-note')));
+      expect(find.text('No location yet for $name: $why'), findsOneWidget);
+      expect(pulse(), findsNothing);
+      await tester.pumpAndSettle();
+      expectFullPlan(tester);
+      for (final other in ['AR-000123', 'AR-000124']) {
+        if (asset(other).evaluate().isNotEmpty) expect(opacityOf(tester, other), 1, reason: 'nothing is dimmed');
+      }
     }
 
-    testWidgets('no tag linked (also shown in the Locate list)', (tester) async {
+    testWidgets('no tag linked (also shown in the Locate list, with "last seen")', (tester) async {
       await open(tester);
       await tester.tap(find.byKey(const ValueKey('rtl-locate')));
       await tester.pumpAndSettle();
-      expect(tester.widget<Text>(find.byKey(const ValueKey('locate-sub-AR-000125'))).data, 'No location · no tag linked');
+      expect(tester.widget<Text>(find.byKey(const ValueKey('locate-sub-AR-000125'))).data, startsWith('No location · no tag linked'));
       expect(tester.widget<Text>(find.byKey(const ValueKey('locate-sub-AR-000123'))).data, isNot(startsWith('No location')));
       await tester.tap(find.byKey(const ValueKey('locate-target-AR-000125')));
-      await pumpUntil(tester, find.textContaining('No location ('));
-      expect(find.textContaining('No location (no tag linked)'), findsOneWidget);
+      await pumpUntil(tester, find.byKey(const ValueKey('rtl-note')));
+      expect(find.text('No location yet for Tool Cart 03: no tag linked'), findsOneWidget);
       expect(pulse(), findsNothing);
       await tester.pumpAndSettle();
     });
 
-    testWidgets('tag never heard', (tester) async {
+    testWidgets('tag not heard by any gateway yet', (tester) async {
       backend.on('GET', '/api/real-time-location/overview', (_) => FakeReply(200, _overview('AR-000123', (a) => a['location'] = null)));
       await open(tester);
-      await expectNoLocation(tester, 'AR-000123', 'tag not heard by any gateway yet');
+      await expectNoLocation(tester, 'AR-000123', 'Cooling Pump 01', 'tag not heard by any gateway yet');
     });
 
-    testWidgets('gateway not plotted', (tester) async {
+    testWidgets('gateway not plotted in a zone on a floor plan (no zoneId)', (tester) async {
       backend.on(
         'GET',
         '/api/real-time-location/overview',
-        (_) => FakeReply(
-          200,
-          _overview('AR-000123', (a) => a['location'] = {'gatewayId': 'AC233FC0DEAD', 'method': 'Estimated'}),
-        ),
+        (_) => FakeReply(200, _overview('AR-000123', (a) => a['location'] = {'gatewayId': 'AC233FC0DEAD', 'method': 'Estimated'})),
       );
       await open(tester);
-      await expectNoLocation(tester, 'AR-000123', 'gateway AC233FC0DEAD is not plotted on a floor plan');
+      await expectNoLocation(tester, 'AR-000123', 'Cooling Pump 01', 'gateway not plotted in a zone on a floor plan');
     });
 
     testWidgets('its floor has no floor plan', (tester) async {
       backend.on('GET', '/api/real-time-location/overview', (_) => FakeReply(200, _overview('AR-000123', (a) => (a['location'] as Map)['floorPlanId'] = 'fp-404')));
       await open(tester);
-      await expectNoLocation(tester, 'AR-000123', 'its floor has no floor plan');
+      await expectNoLocation(tester, 'AR-000123', 'Cooling Pump 01', 'its floor has no floor plan');
     });
 
-    testWidgets('located on another plan but not drawn on this floor: the list says the gateway is not plotted here', (tester) async {
-      // Its zone and gateway are on this floor plan but neither is drawn: the zones and plots lists are empty.
+    testWidgets('located on this plan but not drawn on this floor: the list says the gateway is not plotted here', (tester) async {
       backend.on('GET', '/api/administration/maps/floor-plans/fp-001/zones', (_) => const FakeReply(200, <Object>[]));
       backend.on('GET', '/api/administration/maps/floor-plans/fp-001/plots', (_) => const FakeReply(200, <Object>[]));
       await open(tester);
@@ -289,10 +351,57 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.textContaining('No location · gateway AC233FC0FFEE is not plotted on this floor plan'), findsOneWidget);
       await locate(tester, 'AR-000123');
-      await pumpUntil(tester, find.textContaining('No location ('));
-      expect(find.textContaining('No location (gateway AC233FC0FFEE is not plotted on this floor plan)'), findsOneWidget);
+      await pumpUntil(tester, find.byKey(const ValueKey('rtl-note')));
+      expect(find.text('No location yet for Cooling Pump 01: gateway AC233FC0FFEE is not plotted on this floor plan'), findsOneWidget);
       expect(pulse(), findsNothing);
       await tester.pumpAndSettle();
     });
+
+    testWidgets('a stale tag (location-stale): No location, "Last seen" from lastValidLocationAt, no marker', (tester) async {
+      backend.on(
+        'GET',
+        '/api/real-time-location/overview',
+        (_) => FakeReply(
+          200,
+          _overview('AR-000123', (a) {
+            a['location'] = null;
+            a['freshness'] = 'Offline';
+            a['lastValidLocationAt'] = '2026-11-19T10:00:00Z';
+          }),
+        ),
+      );
+      await open(tester);
+      expect(asset('AR-000123'), findsNothing, reason: 'no marker for a tag without a location');
+      expect(find.byKey(const ValueKey('rtl-zone-AR-000123')), findsOneWidget);
+      final text = tester.widget<Text>(find.byKey(const ValueKey('rtl-zone-AR-000123'))).data!;
+      expect(text, contains('No location · tag offline'));
+      expect(text, contains('Last seen'));
+    });
   });
+}
+
+/// A /ws/locate connection the deep-link `live` follow opens.
+class _SubChannel implements LocateChannel {
+  _SubChannel(this.sent, this.onClose);
+
+  final List<Map<String, dynamic>> sent;
+  final void Function() onClose;
+  final _in = StreamController<Object?>();
+
+  @override
+  Future<void> get ready => Future.value();
+
+  @override
+  Stream<Object?> get messages => _in.stream;
+
+  @override
+  void send(String text) => sent.add(Map<String, dynamic>.from(jsonDecode(text) as Map));
+
+  void reply(Map<String, Object?> frame) => _in.add(jsonEncode(frame));
+
+  @override
+  Future<void> close() async {
+    onClose();
+    await _in.close();
+  }
 }

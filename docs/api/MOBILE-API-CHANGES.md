@@ -1,0 +1,336 @@
+# Asset360 mobile: API changes and integration note
+
+For: Max (Flutter, branch `Asset_Mobile`). Written 2026-11-30 from the code on `demo/customer-api` / `demo/customer`.
+Test base URL: **https://a360demo.purpleiq.ai** (dev stack). All values below are fake samples. No credentials are in this note.
+Sign-in, `clientId` / `tenantId` and the older endpoint list are in `docs/MOBILE-API-HANDOFF.md` (19 Nov). That part has not changed.
+
+Every REST call: `Authorization: Bearer <accessToken>`, plus `?clientId=CLT-1001&tenantId=TENANT-DEFAULT` on Tracking / Administration calls (values from the sign-in `user` object).
+Every WebSocket: browsers and Flutter cannot rely on a header, so pass the same JWT as **`?access_token=<accessToken>`** (an `Authorization: Bearer` header on the upgrade request also works, if your WebSocket client can send one). No valid token = HTTP 401 and no socket. Use `wss://` on the demo host.
+
+---
+
+## 1. LIVE LOCATION (most important)
+
+**Rule: the app never resolves a zone itself.** The worker picks the zone (median RSSI over a few windows + hysteresis, so a tag does not flip between zones). The server sends the result; the app shows `zoneId` / `zoneName` exactly as received. Do not compare RSSI, do not pick "strongest gateway" on the phone.
+
+### 1.1 Fast mode: how it works
+
+1. The worker resolves a tag's zone and stores it, and on every **zone change** publishes it on Redis pub/sub.
+2. The Tracking service pushes it to every open socket at once (typically well under a second).
+3. Every **5 s** (`RealTimeLocation:TagLivePollSeconds`) the socket also re-reads the stored state and sends any difference. This is the safety net if a push is missed or Redis is down.
+
+You do not have to do anything for this: connect, read messages.
+
+### 1.2 Socket
+
+```
+wss://a360demo.purpleiq.ai/api/real-time-location/tags/live?access_token=<JWT>
+```
+
+Optional filters (same as the REST `GET /api/real-time-location/tags`): `minutes` (only tags heard in the last N min, default 1440, max 10080), `siteId`, `floorPlanId`, `zoneId`, `zonedOnly=true` (only tags whose gateway is plotted on a floor plan).
+The client sends nothing. (Read and discard; just close with code 1000 when leaving the screen.) The server pings every 30 s.
+
+### 1.3 Snapshot (first message after connect)
+
+```json
+{
+  "type": "snapshot",
+  "total": 2, "online": 1, "plotted": 2, "withAsset": 1,
+  "tags": [
+    {
+      "tagId": "c30000aabb01",
+      "gatewayId": "ac233fc0ffee",
+      "deviceId": "AC233FC0FFEE",
+      "gatewayName": "GW Hall A",
+      "timestamp": "2026-11-30T10:14:52Z",
+      "status": "online",
+      "connection": "Online",
+      "rssi": -62, "battery": 87,
+      "plotted": true,
+      "zoneId": "ZONE_1", "zoneName": "Hall A", "zoneCode": "A",
+      "floorPlanId": "fp-001", "floorName": "Ground Floor", "buildingName": "Block 1",
+      "siteId": "site-1", "siteName": "Head Office",
+      "locationPath": "Head Office › Block 1 › Ground Floor › Hall A",
+      "x": 42.5, "y": 61.0,
+      "trackingTagId": "BLE-002901", "tagStatus": "Assigned",
+      "asset": { "assetRegistrationId": "AR000123", "assetTag": "PUMP-01", "assetName": "Cooling Pump 01",
+                 "category": "Equipment", "assetType": "Pump", "status": "Active" },
+      "assetSource": "tag-management",
+      "matchIssues": []
+    }
+  ]
+}
+```
+
+Field names are camelCase. `tagId` is always lower case. `x` / `y` are the gateway's point on the floor plan in percent (0-100, from the top-left), not an asset coordinate: several tags at one gateway share it. `asset` is null for a tag not linked to an asset (the asset object also carries `department`, `condition`, `criticality`, `manufacturer`, `model`, `serialNumber`).
+
+### 1.4 Update (only when something changed)
+
+```json
+{
+  "type": "update",
+  "total": 2, "online": 1, "plotted": 2, "withAsset": 1,
+  "changed": [ { "tagId": "c30000aabb01", "gatewayId": "ac233fc0ffee2", "zoneId": "ZONE_2", "zoneName": "Hall B", "...": "full row, same as in the snapshot" } ],
+  "seen": [ { "tagId": "c30000aabb02", "gatewayId": "ac233fc0ffee", "timestamp": "2026-11-30T10:15:07Z",
+              "status": "online", "connection": "Online", "rssi": -70, "battery": 85 } ],
+  "removed": [ "c30000aabb09" ]
+}
+```
+
+| Key | What to do |
+|---|---|
+| `changed` | New tag, or the tag is now in another zone / on another gateway, or its asset link changed. Full row: **replace** the tag in your state, move the asset to the new `zoneId` / `zoneName`. A zone change is the "moving" moment (the web shows Moving for 60 s after it). |
+| `seen` | Same tag, same place, only a newer reading. Update `timestamp`, `rssi`, `battery`, `connection`, `status` of that tag. Zone does not change. |
+| `removed` | Tag dropped out of the window / filters: remove it (no location). |
+
+Match tags to assets by `tagId` (case-insensitive) against the tags of the asset (overview `tags[]`) or by `asset.assetRegistrationId`.
+If a `changed` tag has an asset your list does not know (e.g. a new asset), re-read the overview (section 2); the web waits about 2.5 s and calls it once.
+
+### 1.5 Fallback, reconnect, reconcile
+
+* **Reconnect:** when the socket closes, retry with backoff 2 s, 4 s, 8 s, 16 s, then 30 s max; reset the counter after a successful open. On every reconnect you get a fresh **snapshot**, so replace your whole tag state with it. Do not merge.
+* **While the socket is not open:** poll `GET /api/real-time-location/overview` every **10 s** (web: `POLL_MS`), and show "polling" instead of "real-time".
+* **While the socket is open:** still re-read the overview about every **60 s** (web: `SOCKET_RECONCILE_MS`) for KPIs / events / lists, and right after a zone change (debounced, max once per ~2.5 s).
+* App goes to background: close the socket (code 1000), reconnect and use the new snapshot on resume.
+* Do not rely on push alone: a `changed` row is authoritative, but the snapshot and overview are the truth after any gap.
+
+### 1.6 "No location" and "stale" rule
+
+The server decides; the app only shows it.
+
+* A tag has **no live location** when the worker has not updated it within the presence window (**60 s on live, 120 s on the dev/demo stack**; `Location:StaleSeconds` / `Alerts:PresenceSeconds`, min 15 s) or the worker has no device for it. Such a tag comes back with `plotted: false`, null zone / floor / site fields and `matchIssues` containing `"location-stale"` (or `"gateway-not-plotted"` when the gateway is simply not on a floor plan).
+* Show **"No location"** (no marker, no zone) for: `plotted == false`, or `zoneId == null`, or `matchIssues` has `location-stale`. Do **not** keep showing the last zone as if it were current.
+* The web overview uses the same idea: `freshness` = `Live` (≤ 2 min) / `Stale` (≤ 10 min) / `Offline` / `Unknown` (never heard), and `lastValidLocationAt` is the last time it really had a location. Show "last seen <time ago>" from that.
+* `status` on a row is the raw reading status (e.g. `online`); `connection` is `Online` / `Idle` / `Offline` (see section 4 for the rule and a caveat).
+* The "No location" reasons the web shows (use the same words): no tag linked; tag not heard by any gateway yet; tag offline; gateway not plotted in a zone on a floor plan.
+
+---
+
+## 2. Overview REST endpoint (page load)
+
+```
+GET /api/real-time-location/overview?clientId=CLT-1001&tenantId=TENANT-DEFAULT&siteId=<optional>&floorPlanId=<optional>
+```
+
+Call it on load, then as described in 1.5. `floorPlanId` limits "assets in view" to the plan shown (empty = all floors).
+
+```json
+{
+  "generatedAt": "2026-11-30T10:15:00Z",
+  "kpis": { "assetsInView": 3, "moving": 1, "stationary": 1, "unknown": 1, "locationAlerts": 1 },
+  "assets": [
+    {
+      "assetId": "AR000123", "assetTag": "PUMP-01", "name": "Cooling Pump 01", "assetType": "Pump",
+      "operationalStatus": "Active", "technology": "BLE",
+      "tracker": "C30000AABB01", "tags": ["C30000AABB01"],
+      "location": {
+        "gatewayId": "AC233FC0FFEE", "gatewayName": "GW Hall A",
+        "zoneId": "ZONE_1", "zoneName": "Hall A",
+        "floorName": "Ground Floor", "buildingName": "Block 1",
+        "siteId": "site-1", "siteName": "Head Office", "floorPlanId": "fp-001",
+        "locationPath": "Head Office › Block 1 › Ground Floor › Hall A",
+        "method": "Estimated", "basis": "BLE proximity", "accuracy": "Zone level",
+        "at": "2026-11-30T10:14:52Z"
+      },
+      "freshness": "Live",
+      "movement": "Moving",
+      "lastZoneChangeAt": "2026-11-30T10:12:30Z",
+      "lastValidLocationAt": "2026-11-30T10:14:52Z",
+      "locationSource": "BLE Proximity", "accuracy": "Zone level",
+      "confidence": "High", "confidenceBasis": "…", "gatewaysHearing": 2, "signalMarginDb": 9, "rssi": -62,
+      "activeLocationAlerts": 0,
+      "expected": null, "comparisonStatus": "Not set", "comparisonNote": "…"
+    }
+  ],
+  "gateways": [ { "deviceId": "AC233FC0FFEE", "name": "GW Hall A", "type": "Gateway", "model": "…", "connectivity": "Online",
+                  "lastSeenAt": "2026-11-30T10:14:59Z", "tagsHeard": 4, "zoneName": "Hall A", "floorName": "Ground Floor",
+                  "floorPlanId": "fp-001", "plotted": true, "siteId": "site-1" } ]
+}
+```
+
+What the mobile list needs: zone (`location.zoneName`, `location.zoneId`), device (`tracker` / `tags[]`, `location.gatewayName`), last seen (`lastValidLocationAt`, `location.at`), status (`freshness`). `location` is null when the asset has no location; then show "No location" (1.6). `movement` is Moving (zone changed in the last 5 min), Stationary (live, same zone) or Unknown (not live).
+Related (unchanged): `GET /api/real-time-location/events` (`range` 1h|24h|7d, `page`, `pageSize`, `assetId`, `eventType`) and `GET /api/real-time-location/assets/{assetId}/trail` (`range` 30m|1h|24h|7d).
+
+---
+
+## 3. Zone names
+
+* The zone is identified by its **ID** (`zoneId`: `ZONE_1` ... `ZONE_4` in the demo). The **name** is read from MDM (master data) by that ID **at read time**. If someone renames a zone in MDM, every endpoint (overview, tags/live, alerts, history) returns the new name on the next read; stored copies are also synced.
+* The server caches the MDM names for 30 s. The app should therefore **not cache zone names longer than about 60 s** (best: do not store names at all, show what the last message says, and key your own state by `zoneId`).
+* Never use the name as a key or compare names between screens; compare `zoneId`.
+* If `zoneName` is null but `zoneId` is set, show the ID.
+
+---
+
+## 4. Device status rule
+
+* **Online**: last heard ≤ **2 min** ago. **Idle**: ≤ **10 min**. **Offline**: older than 10 min or never heard.
+* Gateways / repeaters: one rule everywhere (IoT Device Management, Dashboard, Real-Time Location popup). Last seen = newest reading of the device itself (a repeater also counts when a gateway hears its beacon). `assets in range` = distinct tags heard in the last 2 min.
+  * `GET /api/dashboards/network-status/gateways` (with `clientId`, `tenantId`): list with `status` per gateway; live version: `wss://a360demo.purpleiq.ai/api/dashboards/network-status/gateways/live?access_token=<JWT>`.
+  * The overview's `gateways[].connectivity` uses the same 2 / 10 min rule.
+* Tags / assets: overview `freshness` is `Live` (≤ 2 min) / `Stale` (≤ 10 min) / `Offline`; `assets[].tags` / telemetry rows have `connectivity` `Online` / `Idle` / `Offline` with the same 2 / 10 min limits (`GET /api/tracking-telemetry/...`).
+* **Caveat on `tags/live`:** its `connection` field is `Online` until 10 min, then `Idle` (and `Offline` when `status` is not `online`). To show the 2 / 10 min status from that socket, **compute it from `timestamp`** on the phone (`now - timestamp`: ≤ 2 min Online, ≤ 10 min Idle, else Offline, using the server's time from `generatedAt` / a response `Date` header if the phone clock may be off). Zones are never computed on the phone; only this label is.
+
+---
+
+## 5. Locate + LED / Buzzer (`/ws/locate`)
+
+```
+wss://a360demo.purpleiq.ai/ws/locate?access_token=<JWT>[&tagid=c30000aabb01]
+```
+
+(Same host; Caddy sends `/ws/*` to the gateway.) Send JSON text frames, receive JSON text frames. `tagid` in the URL subscribes at once; otherwise subscribe by message.
+
+### 5.1 Requests
+
+| Send | Meaning |
+|---|---|
+| `{"type":"subscribe","tagid":"c30000aabb01"}` | Look up the tag's gateway. Repeat every few seconds if you use it as live follow (the web does). |
+| `{"type":"led","tagid":"…","color":3,"onMs":200,"offMs":200,"cycles":25,"brightness":100}` | Blink LED (options may be nested as `"led":{...}`). Defaults 3 / 300 / 300 / 10 / 100. |
+| `{"type":"buzzer","tagid":"…","beepMs":300,"pauseMs":300,"cycles":5,"level":0}` | Beep. Defaults 300 / 300 / 5 / 0. |
+| `{"type":"both","tagid":"…","led":{…},"buzzer":{…}}` | LED + buzzer in one gateway message. |
+| `{"type":"off","tagid":"…"}` | Stop LED and buzzer. |
+| `{"type":"unsubscribe"}` | Stop receiving. Then close the socket (1000). |
+
+A command with a `tagid` re-subscribes to that tag first.
+
+### 5.2 Replies, in order
+
+```json
+// 1. first reply to subscribe (also sent after a command that re-subscribes)
+{ "type":"subscribed","tagid":"c30000aabb01","gatewayid":"ac233fc0ffee","lastSeen":"2026-11-30T10:14:52Z","rssi":-58,"mqttConnected":true,
+  "topics":{"action":"/gw/ac233fc0ffee/action","response":"/gw/ac233fc0ffee/response"} }
+// 2. the command went to the gateway
+{ "type":"commandSent","reqId":1234,"command":"led","tagid":"c30000aabb01","gatewayid":"ac233fc0ffee","sentAt":"2026-11-30T10:15:00Z","options":{"color":3,"onMs":200,"offMs":200,"cycles":25,"brightness":100} }
+// 3. gateway accepted (not done yet)
+{ "type":"commandStatus","reqId":1234,"command":"led","status":"accepted","code":1,"message":"Gateway accepted the command." }
+// 4. FINAL result (one per command)
+{ "type":"commandStatus","reqId":1234,"command":"led","status":"completed","code":2,"error":0,"message":"Tag is blinking." }
+```
+
+Also: `{"type":"response","tagid","gatewayid","topic","receivedAt","payload":{…}}` (raw gateway message, can be ignored), `{"type":"actionSent"…}`, `{"type":"unsubscribed"}`.
+
+**Final `status` values:** `completed` (code 2, error 0: tag is blinking / beeping / off), `failed` (code 2 with error ≠ 0, or a gateway error code), `timeout` (no final answer in time).
+
+### 5.3 Errors and timeouts
+
+```json
+{ "type":"error","message":"Tag 'c30000aabb01' is out of the gateway's command range: no gateway heard it directly in the last 30 s (repeaters cannot send commands). Bring the tag closer to the gateway." }
+{ "type":"commandStatus","status":"failed","code":671,"message":"Gateway error 671: the tag did not respond. The gateway could not reach or command the tag." }
+{ "type":"commandStatus","status":"timeout","message":"No answer from the gateway in time." }
+{ "type":"error","message":"tagid is empty." }
+{ "type":"error","message":"Send a tagid with the command (or subscribe to a tag first)." }
+```
+
+Show the `message` text to the user as is.
+`Gateway error <code>[/<error>]: …` carries the gateway's own code (671 = the tag was not reachable by the gateway).
+
+* **Backend timeout: 90 s** (`Locating:CommandTimeoutSeconds`) from `commandSent` to the final answer. The web UI waits 100 s on its side so the server's result wins. Use **95-100 s** in the app, and show a spinner until `completed` / `failed` / `timeout`.
+* **Commands only work when a real gateway hears the tag directly.** The server picks the strongest direct reading of a commandable gateway in the last 30 s (`Locating:GatewayWindowSeconds`). A tag heard only through a repeater, or not heard at all, gets the "out of the gateway's command range" error. That is a physical limit: tell the user to bring the tag closer to the gateway.
+* A location on the map does not guarantee the command will work (the zone may come from a repeater).
+* Only one command at a time per tag is sensible; disable the buttons while one is pending. Closing the socket cancels the wait (the tag still finishes its pattern).
+* Helper REST: `GET /api/locating/tags/{tagid}/gateway` (same lookup, 404 if not heard), `GET /api/locating/tags/{tagid}/commands?limit=20` (history and outcome of recent commands).
+
+---
+
+## 6. Location History (visits)
+
+```
+GET /api/tag-ids/asset-movement?clientId=CLT-1001&tenantId=TENANT-DEFAULT&history=true&assetId=AR000123&from=2026-11-29T10:00:00Z&to=2026-11-30T10:00:00Z&page=1&pageSize=200
+GET /api/tag-ids/asset-movement/{assetId}?from=…&to=…        (one asset, always with history)
+```
+
+* `from` / `to` ISO UTC. **Default: the last 24 h** (to = now, from = to - 24 h). Max period **31 days** (else 400 validation). `pageSize` 1-200. Other filters: `tagId`, `technology`, `search`. Without `history=true` you only get counts.
+* The answer is from the worker-resolved zone readings (same zone as live), grouped into visits, oldest first.
+
+```json
+{ "from": "2026-11-29T10:00:00Z", "to": "2026-11-30T10:00:00Z", "total": 1, "page": 1, "pageSize": 200, "totalPages": 1,
+  "items": [ {
+    "assetRegistrationId": "AR000123", "assetCode": "PUMP-01", "assetName": "Cooling Pump 01", "tagIds": ["C30000AABB01"],
+    "gatewayCount": 2, "zoneCount": 2, "movementCount": 1, "readingCount": 420,
+    "history": [
+      { "fromPlace": null, "zoneId": "ZONE_1", "zoneName": "Hall A", "zoneCode": "A", "floorName": "Ground Floor", "gatewayIds": ["ac233fc0ffee"],
+        "from": "2026-11-29T10:05:00Z", "to": "2026-11-29T14:20:00Z", "minutes": 255.0, "readings": 300 },
+      { "fromPlace": "Hall A", "zoneId": "ZONE_2", "zoneName": "Hall B", "floorName": "Ground Floor", "gatewayIds": ["ac233fc0ffee2"],
+        "from": "2026-11-29T14:20:00Z", "to": "2026-11-30T09:58:00Z", "minutes": 120.0, "readings": 120 }
+    ] } ] }
+```
+
+How the web turns visits into events (do the same): each visit = **Zone In** at `from` and **Zone Out** at `to` (the **last** visit has no Zone Out: it is the current location, "x min so far"); time spent = `minutes`; "from → to" = `fromPlace` → `zoneName` (`fromPlace` is null for the first visit in the period). If `zoneName` is null show `Gateway <gatewayIds[0]>`; if there is no gateway either, "Unknown location". Zone names come from MDM (section 3).
+Manual events (older feature, optional): `GET /api/location-events`.
+
+---
+
+## 7. Sub assets and the Live Tracking / Locate link
+
+### 7.1 Sub assets in Asset List
+
+Sub assets are items of **Asset Hierarchy**, not a field of the asset.
+
+```
+GET /api/asset-hierarchy        → flat array of every item (no paging)
+```
+```json
+[ { "id": "h-1", "itemKind": "Asset", "parentId": null, "parentName": null, "name": "Laptop 01", "assetTag": "LAP-01",
+    "assetTypeName": "Laptop", "status": "Active", "childCount": 1 },
+  { "id": "h-2", "itemKind": "Part", "parentId": "h-1", "parentName": "Laptop 01", "name": "Mouse wire", "assetTag": null,
+    "assetTypeName": "Cable", "status": "Active", "childCount": 0 } ]
+```
+
+Web logic (`asset-list.ts`, `loadSubAssets`): build a map by `id`; for each item with a `parentId`, take the parent; if the parent's `itemKind` is `Asset` and it has an `assetTag`, the item is a sub asset of the list row whose **asset tag** equals that tag (compare upper-case, trimmed). Sort sub assets by name. Show kind (`itemKind`), type (`assetTypeName`), `status`, `childCount`. If the call fails, show the list without sub assets. An item that is itself an Asset with a tag also gets a "Sub asset of <parent name>" note. Deeper levels: use `childCount` and `parentId` to walk down the same flat list.
+
+### 7.2 Locate / Live Tracking from a sub asset
+
+A sub asset has **no tag of its own**: it moves with its parent. The bulb (LED / buzzer) and location (live tracking) buttons on a sub asset act on the **parent** asset (the row it is listed under). Steps:
+
+1. Find the tag linked to the asset in Tag Management: `GET /api/tag-ids?clientId&tenantId&page=1&pageSize=…` (all pages). Keep rows with an `assetRegistrationId` whose `status` is not `Inactive`; match `assetRegistrationId`, else `assetCode` = the asset tag (upper case), else the name. Row fields: `tagId`, `status`, `assetRegistrationId`, `assetCode`, `assetName`.
+2. No linked tag → show "No tag linked" (offer to open Tag Management). Do not open the map.
+3. Tag found → open Real-Time Location with the deep link below.
+
+### 7.3 Deep link (web route `/tracking-iot/real-time-location`)
+
+```
+?asset=<assetRegistrationId>&tag=<tagId>&action=live|signal
+```
+
+| Param | Meaning |
+|---|---|
+| `asset` | Asset ID (assetRegistrationId, e.g. `AR000123`). |
+| `tag` | The linked tag id (used first for follow / blink, and as a fallback to find the asset). |
+| `action` | `live` = Live Tracking (follow the asset); `signal` = Locate asset panel with the LED / buzzer form open. Anything else is ignored. |
+
+Behaviour on arrival (mirror it in the app):
+* The overview is loaded and the asset is found by `asset` or by `tag`. Not found → message "No location yet: <asset> (tag <tag>) has not been heard by a gateway."
+* Found but **no location** (not heard / gateway not plotted): the **full plan** is shown, nothing blinks or dims, plus the message "No location yet for <name>: <reason>" (reasons in 1.6). Live / signal still open.
+* Found **with a location**: the map switches to the asset's floor, zooms to its zone and the **asset marker blinks** (single asset highlighted as an individual pin, others dimmed, not hidden in a cluster). `signal` also opens the LED / buzzer form on it (section 5). `live` follows it: the marker moves as the tag changes zone and the view re-focuses on a zone change (live follow runs over the `/ws/locate` subscribe loop, section 5).
+* After handling it the web removes the query from the URL, so a reload does not repeat the action.
+
+---
+
+## 8. Alerts polling (`docs/MOBILE-ALERTS.md`)
+
+Still valid. The three endpoints (`GET /api/alerts/feed`, `POST /api/alerts/{alertId}/acknowledge`, `POST /api/alerts/acknowledge-all`) and `GET /api/alerts/channels` are unchanged: same paths, params, polling every 10 s with `since` = last `serverTime`, same JSON fields. No field was added, removed or renamed since 24 Nov.
+Only content changes:
+* `zone` is now the **current MDM zone name** (resolved from the zone ID at read time), so a renamed zone shows the new name in old and new alerts. The `· floor` suffix of indoor zones is kept (e.g. `Hall A · Ground Floor`).
+* Alerts are raised from the worker-resolved zone (same as live location), so enter / exit alerts follow the same zone as the map and use the same stale window (60 s live, 120 s demo).
+* Exit alerts: one alert per exit (re-arm after the asset has been back in the zone for `Alerts__ReArmSeconds`, default 120, or the rule cool-down).
+* Note: that file lives in `docs/` of the dev workspace (`docs/MOBILE-ALERTS.md`); this repo has no copy of it under `docs/demo/`. Ask for it if you do not have it.
+
+---
+
+## 9. What changed since 24 Nov (for mobile)
+
+1. **Live location is push-based now (27 Nov).** `wss://…/api/real-time-location/tags/live?access_token=` pushes each zone change at once (Redis pub/sub), plus a 5 s safety re-read. Handle `snapshot` / `update` (`changed`, `seen`, `removed`). Reconnect with backoff; snapshot replaces state. Polling the overview every 10 s is only the fallback. (section 1)
+2. **Zones come from the worker-resolved location (26 Nov).** All readers (overview, live socket, telemetry, movement, asset, alerts) use the same resolved zone. The app must not resolve zones. "No location" when stale / not plotted. (1.6)
+3. **Zone names resolved from MDM by `zoneId` at read time (27 Nov).** Renames show up everywhere; do not cache names more than ~60 s; key by `zoneId`. (section 3)
+4. **One device status rule (26 Nov):** Online ≤ 2 min, Idle ≤ 10 min, Offline > 10 min, for gateways, repeaters and tags; "assets in range" = tags heard in the last 2 min. (section 4)
+5. **Locate LED / buzzer reworked (28 Nov):** commands go only to real gateways (not repeaters) that hear the tag directly; "out of the gateway's command range" error; final gateway reply parsed (`completed` / `failed` with "Gateway error 671 …"); **timeout 90 s**; tag connection key never appears in logs or stored requests. (section 5)
+6. **Latest-location readers ignore the worker's `device_trigger=out` documents (24 Nov)**: last seen, rssi, battery, online counts are no longer disturbed by zone-out markers.
+7. **Location History = zone visits (24-26 Nov):** `/api/tag-ids/asset-movement?history=true`, default last 24 h, max 31 days; Zone In / Zone Out / time spent / from → to. (section 6)
+8. **Sub assets and deep link:** Asset List sub assets come from `/api/asset-hierarchy`; Locate / Live Tracking from a sub asset goes to the parent via `?asset=&tag=&action=live|signal`. (section 7)
+9. **Alerts:** API unchanged since 24 Nov (feed, acknowledge, acknowledge-all, channels); new: zone names via MDM, alerts follow the resolved zone, one exit alert per exit, rule option "Play sound" (`sound` in the feed). (section 8)
+10. Unchanged: sign-in (login → TOTP → JWT, refresh), headers, `clientId` / `tenantId`.
+
+### Not for the app
+
+`/api/real-time-location/dev/...` (latency / ground-truth endpoints, dev only) is a developer tool for the web team; do not use it in the app.

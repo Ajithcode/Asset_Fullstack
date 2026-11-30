@@ -99,9 +99,8 @@ Map<String, Object> locateCommand(LocateMode mode, String tagId, {LedOptions led
   };
 }
 
-/// "Turn off": there is no stop command; buzzer beep count 0 silences the buzzer. The LED cannot be
-/// switched off (cycles ≥ 1) and stops by itself after its run time.
-Map<String, Object> turnOffCommand(String tagId) => {'type': 'buzzer', 'tagid': normalizeTagId(tagId), 'cycles': 0};
+/// "Turn off" (doc 5.1): `{"type":"off","tagid":…}` stops the LED AND the buzzer.
+Map<String, Object> turnOffCommand(String tagId) => {'type': 'off', 'tagid': normalizeTagId(tagId)};
 
 Map<String, Object> subscribeFrame(String tagId) => {'type': 'subscribe', 'tagid': normalizeTagId(tagId)};
 
@@ -147,12 +146,20 @@ class LocateProgress {
   bool get problem => const {LocateStage.failed, LocateStage.timeout, LocateStage.error}.contains(stage);
 }
 
-/// Local fallback when the server's own 60 s timeout frame never arrives.
-const locateAnswerTimeout = Duration(seconds: 60);
-const locateTimeoutMessage = 'No answer from the gateway in time';
+/// The app waits 95–100 s for the final answer (the backend times out at 90 s and its `timeout` result must win;
+/// the web waits 100 s). Only if even that never arrives does the app give up on its own.
+const locateAnswerTimeout = Duration(seconds: 98);
+const locateTimeoutMessage = 'No answer from the gateway in time.';
+
+/// Why commands can fail (doc 5.3): shown under the buttons.
+const locateRangeNote =
+    "Commands only work when a gateway hears the tag directly. A tag heard only through a repeater, or not heard "
+    "at all, can't be commanded (repeaters can't send): bring the tag closer to a gateway.";
 
 /// Applies one server frame to [p] (the command this panel sent). The first `commandSent` after
-/// sending gives the reqId; later frames with another reqId are ignored.
+/// sending gives the reqId; later frames with another reqId are ignored. Until the FINAL `commandStatus`
+/// (completed / failed / timeout) or an `error` frame the stage stays non-final ("Sending…"); the final texts are
+/// the server's `message` as is.
 LocateProgress applyLocateFrame(LocateProgress p, Map<String, dynamic> f) {
   final type = f['type'];
   final reqId = f['reqId'] is num ? (f['reqId'] as num).toInt() : int.tryParse('${f['reqId']}');
@@ -172,28 +179,43 @@ LocateProgress applyLocateFrame(LocateProgress p, Map<String, dynamic> f) {
         message: 'Sent to gateway ${gw is String && gw.isNotEmpty ? gw : '—'}',
       );
     case 'commandStatus':
-      if (reqId == null || reqId != p.reqId) return p;
+      // A frame without a reqId (e.g. the `timeout` frame) belongs to the command in flight.
+      if (reqId != null && reqId != p.reqId && p.reqId != null) return p;
+      if (p.finished) return p;
       final status = '${f['status']}'.toLowerCase();
-      final m = f['message'] is String ? f['message'] as String : '';
+      final m = f['message'] is String ? (f['message'] as String).trim() : '';
       return switch (status) {
-        'accepted' => LocateProgress(LocateStage.accepted, reqId: reqId, command: command, message: 'Gateway accepted'),
+        'accepted' => LocateProgress(
+          LocateStage.accepted,
+          reqId: p.reqId ?? reqId,
+          command: command,
+          message: m.isNotEmpty ? m : 'Gateway accepted the command.',
+        ),
         'completed' => LocateProgress(
           LocateStage.completed,
-          reqId: reqId,
+          reqId: p.reqId ?? reqId,
           command: command,
-          message: switch (command) {
-            'buzzer' => 'Tag is beeping',
-            'both' => 'Tag is blinking and beeping',
-            _ => 'Tag is blinking',
-          },
+          message: m.isNotEmpty
+              ? m
+              : switch (command) {
+                  'buzzer' => 'Tag is beeping.',
+                  'both' => 'Tag is blinking and beeping.',
+                  'off' => 'Tag is off.',
+                  _ => 'Tag is blinking.',
+                },
         ),
         'failed' => LocateProgress(
           LocateStage.failed,
-          reqId: reqId,
+          reqId: p.reqId ?? reqId,
           command: command,
-          message: m.isNotEmpty ? m : 'The tag did not respond',
+          message: m.isNotEmpty ? m : 'The tag did not respond.',
         ),
-        'timeout' => LocateProgress(LocateStage.timeout, reqId: reqId, command: command, message: locateTimeoutMessage),
+        'timeout' => LocateProgress(
+          LocateStage.timeout,
+          reqId: p.reqId ?? reqId,
+          command: command,
+          message: m.isNotEmpty ? m : locateTimeoutMessage,
+        ),
         _ => p,
       };
     default:

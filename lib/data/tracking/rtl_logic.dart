@@ -5,6 +5,7 @@ import 'package:latlong2/latlong.dart';
 import 'package:asset360_mobile/data/api/admin/map_models.dart';
 import 'package:asset360_mobile/data/api/master_data/master_data_models.dart';
 import 'package:asset360_mobile/data/api/tracking/rtl_models.dart';
+import 'package:asset360_mobile/data/tracking/device_status.dart';
 
 /// Pure rules of the Real-Time Location screen (no Flutter): floor picker, floor-plan choice,
 /// asset placement on gateway plots, marker status, restricted zones. Tests: test/live/rtl_test.dart.
@@ -215,6 +216,11 @@ RtlPlacement placeAssets(List<RtlAsset> assets, List<MapPlot> plots, {List<MapZo
   final byGateway = <String, List<RtlAsset>>{};
   final notOnPlan = <RtlAsset>[];
   for (final a in assets) {
+    // No location (stale / not plotted / no zone): no marker (the server decided; never draw the last zone).
+    if (!a.hasLocation) {
+      notOnPlan.add(a);
+      continue;
+    }
     final zone = zoneById[a.location?.zoneId?.trim().toLowerCase() ?? ''];
     if (zone != null) {
       (inZone[zone.zoneId.toLowerCase()] ??= []).add(a);
@@ -339,7 +345,17 @@ const rtlFanLimit = 6;
 /// Screen offsets (logical pixels) of [count] markers fanned out around their gateway point:
 /// one marker sits on the point; 2–[rtlFanLimit] go round a circle of [radius]. Above the limit
 /// every offset is zero (the count bubble is drawn instead).
-List<({double dx, double dy})> fanOffsets(int count, {double radius = 22}) {
+///
+/// [spread] (Locate: nothing is clustered or hidden): every count is fanned round a circle that grows with the count
+/// so the markers stay apart, instead of a count bubble.
+List<({double dx, double dy})> fanOffsets(int count, {double radius = 22, bool spread = false}) {
+  if (spread && count > rtlFanLimit) {
+    final r = math.max(radius, count * 4.5);
+    return [
+      for (var i = 0; i < count; i++)
+        (dx: r * math.cos(-math.pi / 2 + 2 * math.pi * i / count), dy: r * math.sin(-math.pi / 2 + 2 * math.pi * i / count)),
+    ];
+  }
   if (count <= 1 || count > rtlFanLimit) return [for (var i = 0; i < count; i++) (dx: 0.0, dy: 0.0)];
   return [
     for (var i = 0; i < count; i++)
@@ -350,24 +366,51 @@ List<({double dx, double dy})> fanOffsets(int count, {double radius = 22}) {
   ];
 }
 
+// ------------------------------------------------------------------ zones (doc 3)
+
+/// The key of an asset's zone: its `zoneId` lower-cased; null with no location. Zone state (filters, groups,
+/// placement, follow) is keyed by this, never by the name.
+String? rtlZoneId(RtlAsset a) => a.hasLocation ? a.location!.zoneId!.trim().toLowerCase() : null;
+
+/// The zone text of a list row: the name from the latest message, the id when the name is null, "No location" when
+/// the asset has none. Never cached: it is read from the asset each time.
+String rtlZoneText(RtlAsset a) => a.zoneLabel ?? (a.hasLocation ? 'Unknown zone' : 'No location');
+
+/// "Last seen 4 min ago" from `lastValidLocationAt` (else the newest reading), for an asset without a location.
+String rtlLastSeenText(RtlAsset a, DateTime now) {
+  final t = a.lastValidLocationAt ?? a.lastSeen;
+  return t == null ? 'Never seen' : 'Last seen ${rtlAgo(t, now)}';
+}
+
 // ------------------------------------------------------------------ "No location" reasons
 
+/// The "No location" reasons the web shows (doc 1.6, same words).
+const rtlReasonNoTag = 'no tag linked';
+const rtlReasonNotHeard = 'tag not heard by any gateway yet';
+const rtlReasonOffline = 'tag offline';
+const rtlReasonNotPlotted = 'gateway not plotted in a zone on a floor plan';
+
 /// Why [a] has no marker, like the web's `noLocationReason`; null when it has a location on a floor plan.
+/// The SERVER decides (doc 1.6): `plotted == false`, no `zoneId` or `location-stale` = No location.
 /// 1. no tag linked (Tag Management);
-/// 2. the tag was never heard: no location at all (Offline = "tag offline, …");
-/// 3. the gateway that hears it is not plotted on a floor plan (no floor plan for it). A missing ZONE is not a
-///    reason: the asset is then drawn at its gateway's plot.
+/// 2. the worker has not updated the tag lately (`location-stale`, freshness Offline) = tag offline; never heard = tag
+///    not heard by any gateway yet;
+/// 3. its gateway is not plotted in a zone on a floor plan (`gateway-not-plotted`, no zone, no floor plan).
 String? rtlNoLocationReason(RtlAsset a) {
-  if (!a.hasTags && (a.tracker?.trim().isEmpty ?? true)) return 'no tag linked';
+  if (!a.hasTags && (a.tracker?.trim().isEmpty ?? true)) return rtlReasonNoTag;
+  final issues = {for (final i in a.matchIssues) i.trim().toLowerCase()};
+  if (issues.contains('gateway-not-plotted')) return rtlReasonNotPlotted;
+  if (issues.contains('location-stale')) return rtlReasonOffline;
   final l = a.location;
-  if (l == null) {
-    return a.freshness.toLowerCase() == 'offline'
-        ? 'tag offline, not heard by any gateway'
-        : 'tag not heard by any gateway yet';
-  }
-  final gateway = l.gatewayId.isEmpty ? 'its gateway' : 'gateway ${l.gatewayId}';
-  if (l.floorPlanId == null || l.floorPlanId!.isEmpty) return '$gateway is not plotted on a floor plan';
+  if (l == null) return a.freshness.toLowerCase() == 'offline' ? rtlReasonOffline : rtlReasonNotHeard;
+  if ((l.zoneId?.trim().isEmpty ?? true) || (l.floorPlanId?.trim().isEmpty ?? true)) return rtlReasonNotPlotted;
   return null;
+}
+
+/// `No location yet for NAME: REASON` (the deep-link / Locate message when the asset has no location).
+String rtlNoLocationMessage(RtlAsset a, [String? reason]) {
+  final who = a.name.isEmpty ? a.tagLabel : a.name;
+  return 'No location yet for $who: ${reason ?? rtlNoLocationReason(a) ?? rtlReasonNotHeard}';
 }
 
 /// "No location · reason" for lists; null when the asset has a location.
@@ -396,10 +439,26 @@ bool isRestrictedZone(MapZone z) =>
 /// Gateway connectivity: Online | Idle | Offline (unknown → Offline).
 enum RtlGatewayState { online, idle, offline }
 
-RtlGatewayState gatewayStateOf(RtlGateway? g) => switch (g?.connectivity.toLowerCase()) {
-  'online' => RtlGatewayState.online,
-  'idle' => RtlGatewayState.idle,
-  _ => RtlGatewayState.offline,
+///
+/// One rule for gateways and repeaters (doc 4): with [now] (the SERVER's time) and a `lastSeenAt` the state is computed
+/// (Online <= 2 min, Idle <= 10 min, else Offline) so it ages between overview reads; otherwise the server's
+/// `connectivity` (the same rule) is used.
+RtlGatewayState gatewayStateOf(RtlGateway? g, {DateTime? now}) {
+  final label = g == null
+      ? 'Offline'
+      : (now != null && g.lastSeenAt != null ? deviceStatusOf(g.lastSeenAt, now) : g.connectivity);
+  return switch (label.toLowerCase()) {
+    'online' => RtlGatewayState.online,
+    'idle' => RtlGatewayState.idle,
+    _ => RtlGatewayState.offline,
+  };
+}
+
+/// "Online" / "Idle" / "Offline".
+String gatewayStateLabel(RtlGatewayState s) => switch (s) {
+  RtlGatewayState.online => 'Online',
+  RtlGatewayState.idle => 'Idle',
+  RtlGatewayState.offline => 'Offline',
 };
 
 // ------------------------------------------------------------------ list filters

@@ -173,10 +173,14 @@ abstract final class Routes {
     String? asset,
     String? plot,
     String? floorPlan,
+    String? tag,
+    String? action,
   }) => Uri(
     path: tracking,
     queryParameters: {
       'tab': 'map',
+      'tag': ?tag,
+      'action': ?action,
       'view': ?view,
       'location': ?location,
       'zone': ?zone,
@@ -197,6 +201,12 @@ abstract final class Routes {
   static String trackingEvents({String? range, String? type, String? site}) => Uri(
     path: '/more/tracking/location-events',
     queryParameters: {'range': ?range, 'type': ?type, 'site': ?site},
+  ).toString().replaceFirst(RegExp(r'\?$'), '');
+
+  /// API mode Location History of one asset (zone visits; asset id or code; [name] = the title line).
+  static String locationHistory(String assetId, {String? name}) => Uri(
+    path: '/more/tracking/location-history/${Uri.encodeComponent(assetId)}',
+    queryParameters: {'name': ?name},
   ).toString().replaceFirst(RegExp(r'\?$'), '');
   static const addGeofence = '/more/tracking/zones/new';
   static const inventory = '/more/inventory';

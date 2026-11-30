@@ -67,6 +67,7 @@ const rtlOverviewJson = {
       'tags': ['C30000AABB03'],
       'location': {
         'gatewayId': 'ac233fc0beef',
+        'zoneId': 'zone-s1', // a zone that is not drawn on the test plan: the asset sits at its gateway's plot
         'zoneName': 'Store Room',
         'floorPlanId': 'fp-001',
         'method': 'Estimated',
@@ -76,6 +77,7 @@ const rtlOverviewJson = {
       },
       'freshness': 'Live',
       'movement': 'Stationary',
+      'lastValidLocationAt': '2026-11-19T10:14:40Z',
       'locationSource': 'BLE Proximity',
       'accuracy': 'Gateway range',
       'confidence': 'Medium',

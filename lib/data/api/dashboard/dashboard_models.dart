@@ -5,6 +5,7 @@
 library;
 
 import 'package:asset360_mobile/data/api/assets/json_read.dart';
+import 'package:asset360_mobile/data/api/tracking/tracking_models.dart' show jUtc;
 
 double _d(Object? v) => jNum(v) ?? 0;
 int _i(Object? v) => jInt(v) ?? 0;
@@ -1012,4 +1013,38 @@ class TagRecordCount {
   final String? assetRegistrationId;
 
   static List<TagRecordCount> list(Object? body) => _list(jItems(body), TagRecordCount.fromJson);
+}
+
+/// GET /api/dashboards/network-status/gateways (and each frame of `/gateways/live`): one gateway with the assets whose
+/// tags it hears. `status` follows the ONE device rule (Online <= 2 min, Idle <= 10 min, Offline; doc section 4); for
+/// gateways and repeaters alike. "Assets in range" = [assetCount] (the server's `AssetCount`); [tagCount] counts the
+/// tags too.
+class DashGatewayStatus {
+  const DashGatewayStatus({
+    required this.gatewayId,
+    this.assetCount = 0,
+    this.tagCount = 0,
+    this.lastSeenAt,
+    this.status = 'Offline',
+  });
+
+  factory DashGatewayStatus.fromJson(Map<String, dynamic> j) => DashGatewayStatus(
+    gatewayId: jStr(j['gatewayId'])?.trim() ?? '',
+    assetCount: jInt(j['assetCount']) ?? 0,
+    tagCount: jInt(j['tagCount']) ?? 0,
+    lastSeenAt: jUtc(j['lastSeenAt']),
+    status: jStr(j['status']) ?? 'Offline',
+  );
+
+  final String gatewayId;
+  final int assetCount, tagCount;
+  final DateTime? lastSeenAt;
+
+  /// Online | Idle | Offline.
+  final String status;
+
+  static List<DashGatewayStatus> parseList(Object? body) => [
+    for (final e in jItems(body))
+      if (e is Map) DashGatewayStatus.fromJson(jMap(e)),
+  ].where((g) => g.gatewayId.isNotEmpty).toList();
 }

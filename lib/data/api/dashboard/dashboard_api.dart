@@ -31,6 +31,7 @@ class DashboardApi {
   static const recentAssets = '$mobile/recent-assets';
   static const networkStatus = '/api/dashboards/network-status';
   static const networkStatusTags = '$networkStatus/tags';
+  static const networkStatusGateways = '$networkStatus/gateways';
 
   /// WebSocket path: the counts on connect, then again whenever they change.
   static const networkStatusLive = '$networkStatus/gateways/live';
@@ -51,6 +52,10 @@ class DashboardApi {
     };
     return (await client.get<Object?>(path, query: q.isEmpty ? null : q)).data;
   }
+
+  /// GET /network-status/gateways: every gateway / repeater with its status and the assets in range.
+  Future<List<DashGatewayStatus>> getGatewayStatus() async =>
+      DashGatewayStatus.parseList(await _get(networkStatusGateways));
 
   /// `site`, `utcOffsetMinutes`.
   Future<DashHome> getHome({String? site}) async =>

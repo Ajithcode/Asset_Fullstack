@@ -415,17 +415,18 @@ void main() {
 
     List<LatLng> points(WidgetTester t) => [for (final m in t.widget<MarkerLayer>(find.byType(MarkerLayer)).markers) m.point];
 
-    testWidgets('a moved marker glides (not a jump) over 1.2 s and lands on the new point', (t) async {
+    testWidgets('a moved marker glides (not a jump) over 0.5 s and lands on the new point', (t) async {
       await t.pumpWidget(host([spec('a', 0.2, 0.2), spec('b', 0.8, 0.8)]));
       expect(points(t), [const LatLng(0.2, 0.2), const LatLng(0.8, 0.8)]);
       await t.pumpWidget(host([spec('a', 0.6, 0.4), spec('b', 0.8, 0.8)]));
-      await t.pump(const Duration(milliseconds: 500));
+      await t.pump(const Duration(milliseconds: 200));
       final mid = points(t).first;
       expect(mid.latitude, inExclusiveRange(0.2, 0.6), reason: 'on its way');
       expect(mid.longitude, inExclusiveRange(0.2, 0.4));
       expect(points(t).last, const LatLng(0.8, 0.8), reason: 'the other marker stays put');
-      await t.pump(const Duration(milliseconds: 800));
+      await t.pump(const Duration(milliseconds: 400));
       expect(points(t).first, const LatLng(0.6, 0.4));
+      expect(rtlGlide, const Duration(milliseconds: 500), reason: 'doc: a zone change visible within ~1 s');
     });
 
     RtlMarkerSpec zoned(String id, double lat, double lng, String zone, {bool moving = true}) => RtlMarkerSpec(
@@ -542,7 +543,7 @@ void main() {
   // ------------------------------------------------------------------ the socket client
 
   group('TagsLiveSocket', () {
-    test('token as Bearer header and ?access_token=, backoff 1 → 30 s with a fresh token each time, frames reset it', () async {
+    test('token as Bearer header and ?access_token=, backoff 2, 4, 8, 16, 30 s with a fresh token each time, a successful open resets it', () async {
       final timers = _Timers();
       final sockets = <_FakeSocket>[];
       var tokens = 0;
@@ -564,15 +565,15 @@ void main() {
       expect(sockets.first.bearer, 'tok-1');
       expect(sockets.first.uri.queryParameters['access_token'], 'tok-1');
       expect(states, isEmpty, reason: 'never connected');
-      expect(timers.live(const Duration(seconds: 1)), 1);
-      timers.fire(const Duration(seconds: 1));
-      await pumpEventQueue();
-      expect(sockets[1].bearer, 'tok-2', reason: 'a fresh token for every attempt');
       expect(timers.live(const Duration(seconds: 2)), 1);
       timers.fire(const Duration(seconds: 2));
       await pumpEventQueue();
+      expect(sockets[1].bearer, 'tok-2', reason: 'a fresh token for every attempt');
       expect(timers.live(const Duration(seconds: 4)), 1);
       timers.fire(const Duration(seconds: 4));
+      await pumpEventQueue();
+      expect(timers.live(const Duration(seconds: 8)), 1);
+      timers.fire(const Duration(seconds: 8));
       await pumpEventQueue();
       expect(states, [true]);
       expect(s.connected, isTrue);
@@ -583,12 +584,16 @@ void main() {
       await sockets.last.drop();
       await pumpEventQueue();
       expect(states, [true, false]);
-      expect(timers.live(const Duration(seconds: 1)), 1, reason: 'backoff restarted after a frame');
-      // The ladder tops out at 30 s.
-      s.failures = 9;
-      expect(s.nextDelay, const Duration(seconds: 30));
+      expect(timers.live(const Duration(seconds: 2)), 1, reason: 'backoff restarted after a successful open');
+      // The ladder: 2, 4, 8, 16, then 30 s for good.
+      final ladder = <Duration>[];
+      for (var f = 1; f <= 7; f++) {
+        s.failures = f;
+        ladder.add(s.nextDelay);
+      }
+      expect([for (final d in ladder) d.inSeconds], [2, 4, 8, 16, 30, 30, 30]);
       await s.stop();
-      expect(timers.live(const Duration(seconds: 1)), 0);
+      expect(timers.live(const Duration(seconds: 2)), 0);
       expect(sockets.last.closed, isTrue);
     });
   });
@@ -606,6 +611,7 @@ void main() {
       timers = _Timers();
       sockets = [];
       now = DateTime.utc(2026, 11, 19, 10, 15, 0);
+      rtlServerClock.offset = Duration.zero;
       TrkLiveNotifier.debugSchedule = timers.schedule;
       RtlNotifier.debugNow = () => now;
       RtlNotifier.debugConnector = (uri, token) {
@@ -618,6 +624,7 @@ void main() {
     tearDown(() {
       TrkLiveNotifier.debugSchedule = null;
       RtlNotifier.debugNow = null;
+      rtlServerClock.offset = Duration.zero;
       // flutter_test_config.dart's idle socket again.
       RtlNotifier.debugConnector = (_, _) => _Idle();
     });
@@ -634,9 +641,9 @@ void main() {
       return (c, n, owner);
     }
 
-    test('connects with the Bearer token + ?access_token= and the map filters; first the /tags list, then Live', () async {
+    test('connects with the Bearer token + ?access_token= and the map filters; no /tags polling, ever', () async {
       final (c, n, owner) = await attached();
-      expect(calls('/api/real-time-location/tags'), 1, reason: 'initial list from GET /tags before the snapshot');
+      expect(calls('/api/real-time-location/tags'), 0, reason: 'the overview + the socket snapshot carry the tags');
       expect(sockets, hasLength(1));
       expect(sockets.single.bearer, 'tok-1');
       expect(sockets.single.uri.scheme, 'wss');
@@ -650,7 +657,7 @@ void main() {
       expect(sockets.first.closed, isTrue);
       final q = sockets.last.uri.queryParameters;
       expect((q['siteId'], q['floorPlanId']), ('site-1', 'fp-001'));
-      expect(calls('/api/real-time-location/tags'), 1, reason: 'socket up: no extra poll once connected');
+      expect(calls('/api/real-time-location/tags'), 0, reason: 'socket up: no /tags poll');
       n.detach(owner);
     });
 
@@ -690,24 +697,27 @@ void main() {
       a = c.read(rtlProvider).overview!.asset('AR-000123')!;
       expect(a.movement, 'Stationary');
       expect(c.read(rtlProvider).overview!.kpis.moving, 0);
-      // seen: same gateway, only the reading moved on; Idle = Stale, so movement is Unknown.
+      // seen: same gateway, only the reading moved on. The socket's own `connection` (Idle here) is NOT used: the
+      // status comes from the timestamp (10:15:30, 31 s before server now = Online / Live).
       s.send(_update(seen: [_seen('C30000AABB03', 'ac233fc0beef', connection: 'Idle', rssi: -80, battery: 9)]));
       await pumpEventQueue();
       final f = c.read(rtlProvider).overview!.asset('AR-000124')!;
-      expect((f.freshness, f.movement, f.rssi, f.battery), ('Stale', 'Unknown', -80, 9));
+      expect((f.freshness, f.movement, f.rssi, f.battery), ('Live', 'Stationary', -80, 9));
       expect(f.location!.zoneName, 'Hall B', reason: 'seen never changes the place');
       expect(f.location!.at, DateTime.utc(2026, 11, 19, 10, 15, 30));
-      // removed: the tag left the window → the asset shows the overview's values again.
+      // removed: the tag dropped out of the window → no location (no marker, no zone), "last seen" stays.
       s.send(_update(removed: ['c30000aabb03']));
       await pumpEventQueue();
       final back = c.read(rtlProvider).overview!.asset('AR-000124')!;
-      final orig = RtlOverview.fromJson(rtlOverviewJson).asset('AR-000124')!;
-      expect((back.freshness, back.movement, back.rssi), ('Live', 'Stationary', orig.rssi));
-      expect(back.battery, isNull);
+      expect(back.hasLocation, isFalse);
+      expect(back.location, isNull);
+      expect(back.movement, 'Unknown');
+      expect(back.lastValidLocationAt, isNotNull);
+      expect(rtlNoLocationReason(back), isNotNull);
       n.detach(owner);
     });
 
-    test('overview refresh every 30 s keeps alerts / confidence and the live rows over it', () async {
+    test('overview reconcile (60 s) keeps alerts / confidence and the live rows over it', () async {
       final (c, n, owner) = await attached();
       sockets.single.send(_snapshot([rtlTagRow('C30000AABB01', 'ac233fc0ffee', rssi: -40)]));
       await pumpEventQueue();
@@ -722,50 +732,47 @@ void main() {
       n.detach(owner);
     });
 
-    test('socket drops → "Polling": /tags every 10 s; reconnect with a fresh token → Live again, polling stops', () async {
+    test('socket drops → "Polling": the overview every 10 s (no /tags); reconnect 2 s, 4 s with a fresh token → Live, 60 s again', () async {
       final (c, n, owner) = await attached();
-      expect(timers.live(RtlNotifier.tagPollInterval), 0);
+      expect(timers.live(RtlNotifier.pollInterval), 0);
+      expect(timers.live(RtlNotifier.interval), 1, reason: 'socket open: reconcile every 60 s');
+      final before = calls('/api/real-time-location/overview');
       await sockets.single.drop();
       await pumpEventQueue();
       expect(c.read(rtlProvider).socketUp, isFalse);
       expect(c.read(rtlProvider).live, isFalse);
       expect(c.read(rtlProvider).polling, isTrue, reason: 'still attached: "Polling"');
-      expect(calls('/api/real-time-location/tags'), 2, reason: 'one /tags round at once');
-      expect(timers.live(RtlNotifier.tagPollInterval), 1);
-      expect(timers.live(const Duration(seconds: 1)), 1, reason: 'reconnect after 1 s');
-      // Polling replaces the rows; a tag on another gateway counts as a move.
-      backend.on(
-        'GET',
-        '/api/real-time-location/tags',
-        (_) => FakeReply(200, {
-          'tags': [rtlTagRow('c30000aabb01', 'ac233fc0beef', zoneId: 'zone-b1', zoneName: 'Hall B', rssi: -77)],
-        }),
-      );
-      timers.fire(RtlNotifier.tagPollInterval);
+      expect(calls('/api/real-time-location/overview'), before + 1, reason: 'one overview round at once');
+      expect(calls('/api/real-time-location/tags'), 0, reason: 'no /tags polling');
+      expect(timers.live(RtlNotifier.pollInterval), 1, reason: 'overview every 10 s while the socket is closed');
+      expect(timers.live(RtlNotifier.interval), 0);
+      expect(timers.live(const Duration(seconds: 2)), 1, reason: 'reconnect after 2 s');
+      // 10 s later the overview is read again (the overview is the truth while polling).
+      timers.fire(RtlNotifier.pollInterval);
       await pumpEventQueue();
-      expect(calls('/api/real-time-location/tags'), 3);
-      var a = c.read(rtlProvider).overview!.asset('AR-000123')!;
-      expect((a.rssi, a.location!.zoneName, a.movement), (-77, 'Hall B', 'Moving'));
+      expect(calls('/api/real-time-location/overview'), before + 2);
       // The first reconnect fails (refused), the next works.
       RtlNotifier.debugConnector = (uri, token) {
         final s = _FakeSocket(uri, token, fail: sockets.length == 1 ? const FormatException('refused') : null);
         sockets.add(s);
         return s;
       };
-      timers.fire(const Duration(seconds: 1));
+      timers.fire(const Duration(seconds: 2));
       await pumpEventQueue();
       expect(sockets, hasLength(2));
       expect(c.read(rtlProvider).live, isFalse);
-      expect(timers.live(const Duration(seconds: 2)), 1, reason: 'backoff 1 → 2 s');
-      timers.fire(const Duration(seconds: 2));
+      expect(timers.live(const Duration(seconds: 4)), 1, reason: 'backoff 2 → 4 s');
+      timers.fire(const Duration(seconds: 4));
       await pumpEventQueue();
       expect(sockets, hasLength(3));
       expect(sockets.last.bearer, 'tok-1');
       expect(c.read(rtlProvider).live, isTrue);
-      expect(timers.live(RtlNotifier.tagPollInterval), 0, reason: 'polling stops once connected');
+      expect(timers.live(RtlNotifier.pollInterval), 0, reason: '10 s polling stops once connected');
+      expect(timers.live(RtlNotifier.interval), 1, reason: 'back to the 60 s reconcile');
+      // The new snapshot REPLACES the state (no merge with anything from before).
       sockets.last.send(_snapshot([rtlTagRow('C30000AABB01', 'ac233fc0ffee', rssi: -45)]));
       await pumpEventQueue();
-      a = c.read(rtlProvider).overview!.asset('AR-000123')!;
+      final a = c.read(rtlProvider).overview!.asset('AR-000123')!;
       expect((a.rssi, a.location!.zoneName), (-45, 'Hall A'));
       n.detach(owner);
     });
@@ -778,7 +785,7 @@ void main() {
       return j;
     }
 
-    test('the 30 s overview refresh never moves a marker back to an older position; a newer overview wins', () async {
+    test('the 60 s overview reconcile never moves a marker back to an older position; a newer overview wins', () async {
       final (c, n, owner) = await attached();
       sockets.single.send(
         _snapshot([rtlTagRow('C30000AABB01', 'ac233fc0beef', zoneId: 'zone-b1', zoneName: 'Hall B', timestamp: '2026-11-19T10:15:40Z', x: 75, y: 60)]),
@@ -864,7 +871,7 @@ void main() {
         sockets.add(s);
         return s;
       };
-      timers.fire(const Duration(seconds: 1));
+      timers.fire(const Duration(seconds: 2));
       await pumpEventQueue();
       d = c.read(rtlSocketDiagProvider);
       expect(d.lastError, isNotNull);
@@ -876,6 +883,104 @@ void main() {
       expect(c.read(rtlSocketDiagProvider).stateOf(c.read(rtlProvider)), 'Paused');
     });
 
+    test('timing constants: 60 s reconcile while open, 10 s polling while closed, 2.5 s debounce after a zone change', () {
+      expect(RtlNotifier.interval, const Duration(seconds: 60));
+      expect(RtlNotifier.pollInterval, const Duration(seconds: 10));
+      expect(RtlNotifier.reconcileDelay, const Duration(milliseconds: 2500));
+    });
+
+    test('a zone change re-reads the overview once, ~2.5 s later (debounced); a seen-only frame does not', () async {
+      final (c, n, owner) = await attached();
+      final s = sockets.single;
+      s.send(_snapshot([rtlTagRow('C30000AABB01', 'ac233fc0ffee', assetId: 'AR-000123'), rtlTagRow('C30000AABB03', 'ac233fc0beef', zoneId: 'zone-b1', zoneName: 'Hall B', assetId: 'AR-000124')]));
+      await pumpEventQueue();
+      final before = calls('/api/real-time-location/overview');
+      s.send(_update(seen: [_seen('C30000AABB01', 'ac233fc0ffee')]));
+      await pumpEventQueue();
+      expect(timers.live(RtlNotifier.reconcileDelay), 0, reason: 'a newer reading is not a zone change');
+      s.send(_update(changed: [rtlTagRow('C30000AABB01', 'ac233fc0beef', zoneId: 'zone-b1', zoneName: 'Hall B', assetId: 'AR-000123')]));
+      await pumpEventQueue();
+      expect(timers.live(RtlNotifier.reconcileDelay), 1);
+      // A second change while one read is pending folds into it.
+      s.send(_update(changed: [rtlTagRow('C30000AABB03', 'ac233fc0ffee', zoneId: 'zone-a1', zoneName: 'Hall A', assetId: 'AR-000124')]));
+      await pumpEventQueue();
+      expect(timers.live(RtlNotifier.reconcileDelay), 1, reason: 'max once per ~2.5 s');
+      expect(calls('/api/real-time-location/overview'), before, reason: 'not yet');
+      timers.fire(RtlNotifier.reconcileDelay);
+      await pumpEventQueue();
+      expect(calls('/api/real-time-location/overview'), before + 1);
+      n.detach(owner);
+    });
+
+    test('a `changed` row of an asset the app does not know re-reads the overview; a known asset with the same place does not', () async {
+      final (c, n, owner) = await attached();
+      final s = sockets.single;
+      s.send(_snapshot([rtlTagRow('C30000AABB01', 'ac233fc0ffee', assetId: 'AR-000123')]));
+      await pumpEventQueue();
+      final before = calls('/api/real-time-location/overview');
+      // Known asset, same gateway and zone, only the asset link text changed: no zone change, nothing unknown.
+      s.send(_update(changed: [rtlTagRow('C30000AABB01', 'ac233fc0ffee', assetId: 'AR-000123')]));
+      await pumpEventQueue();
+      expect(timers.live(RtlNotifier.reconcileDelay), 0);
+      s.send(_update(changed: [rtlTagRow('C30000AABB09', 'ac233fc0ffee', assetId: 'AR-NEW')]));
+      await pumpEventQueue();
+      expect(timers.live(RtlNotifier.reconcileDelay), 1, reason: 'a new asset: the web waits ~2.5 s and reads the overview once');
+      timers.fire(RtlNotifier.reconcileDelay);
+      await pumpEventQueue();
+      expect(calls('/api/real-time-location/overview'), before + 1);
+      n.detach(owner);
+    });
+
+    test('a stale row (location-stale) over the socket: the asset has NO location until a located row / snapshot comes', () async {
+      final (c, n, owner) = await attached();
+      final s = sockets.single;
+      s.send(_snapshot([rtlTagRow('C30000AABB01', 'ac233fc0ffee', assetId: 'AR-000123')]));
+      await pumpEventQueue();
+      expect(c.read(rtlProvider).overview!.asset('AR-000123')!.hasLocation, isTrue);
+      final stale = {
+        ...rtlTagRow('C30000AABB01', 'ac233fc0ffee', assetId: 'AR-000123'),
+        'plotted': false,
+        'zoneId': null,
+        'zoneName': null,
+        'floorPlanId': null,
+        'x': null,
+        'y': null,
+        'matchIssues': ['location-stale'],
+      };
+      s.send(_update(changed: [stale]));
+      await pumpEventQueue();
+      final a = c.read(rtlProvider).overview!.asset('AR-000123')!;
+      expect(a.hasLocation, isFalse);
+      expect(a.location, isNull);
+      expect(a.x, isNull);
+      expect(a.movement, 'Unknown');
+      expect(rtlNoLocationReason(a), 'tag offline');
+      expect(a.lastValidLocationAt, isNotNull, reason: 'last seen stays');
+      // A new snapshot with a located row REPLACES the state: located again.
+      s.send(_snapshot([rtlTagRow('C30000AABB01', 'ac233fc0beef', zoneId: 'zone-b1', zoneName: 'Hall B', assetId: 'AR-000123')]));
+      await pumpEventQueue();
+      expect(c.read(rtlProvider).overview!.asset('AR-000123')!.zoneLabel, 'Hall B');
+      n.detach(owner);
+    });
+
+    test('status from the row\'s timestamp with SERVER time: a phone clock minutes behind still shows a fresh tag Live', () async {
+      now = DateTime.utc(2026, 11, 19, 10, 8, 0); // the phone says 10:08; the overview\'s generatedAt says 10:15
+      final (c, n, owner) = await attached();
+      expect(rtlServerClock.offset, const Duration(minutes: 7));
+      sockets.single.send(_snapshot([rtlTagRow('C30000AABB01', 'ac233fc0ffee', connection: 'Idle')])); // timestamp 10:14:52
+      await pumpEventQueue();
+      final a = c.read(rtlProvider).overview!.asset('AR-000123')!;
+      expect(a.freshness, 'Live', reason: '8 s old by the server\'s clock; the socket\'s `connection` (Idle) is not used');
+      // 3 minutes later (phone clock) with no new reading: Idle by the 2 / 10 min rule.
+      now = now.add(const Duration(minutes: 3));
+      sockets.single.send(_update(seen: [
+        {'tagId': 'C30000AABB01', 'gatewayId': 'ac233fc0ffee', 'timestamp': '2026-11-19T10:14:52Z', 'status': 'online', 'connection': 'Online', 'rssi': -61, 'battery': 80},
+      ]));
+      await pumpEventQueue();
+      expect(c.read(rtlProvider).overview!.asset('AR-000123')!.freshness, 'Stale');
+      n.detach(owner);
+    });
+
     test('hidden / backgrounded: the socket is closed and nothing polls; back on screen reconnects', () async {
       final (c, n, owner) = await attached();
       n.detach(owner);
@@ -883,11 +988,11 @@ void main() {
       expect(sockets.single.closed, isTrue);
       expect(c.read(rtlProvider).polling, isFalse);
       expect(c.read(rtlProvider).socketUp, isFalse);
-      for (final d in [RtlNotifier.interval, RtlNotifier.tagPollInterval, const Duration(seconds: 1)]) {
+      for (final d in [RtlNotifier.interval, RtlNotifier.pollInterval, RtlNotifier.reconcileDelay, const Duration(seconds: 2)]) {
         expect(timers.live(d), 0);
       }
       final before = backend.requests.length;
-      timers.fire(RtlNotifier.tagPollInterval);
+      timers.fire(RtlNotifier.pollInterval);
       await pumpEventQueue();
       expect(backend.requests.length, before);
       n.attach(Object());

@@ -48,9 +48,16 @@ class AlertPoll {
 /// - every next call sends the previous response's `serverTime` as `since`, exactly as received (the server's
 ///   clock, never the phone's) and no `status`, so an alert acknowledged elsewhere comes back with another status;
 /// - an item that is Open is kept / updated; any other status drops it from the list;
-/// - an alertId is announced at most once.
+/// - an alertId is announced at most once;
+/// - the `zone` text is the CURRENT MDM zone name at read time (doc 8 / 3), so a kept alert would show an old name after
+///   a rename: at least every [fullReadEvery] (60 s) the Open list is read again from scratch (no `since`) and replaces
+///   the kept items, so no zone name is older than ~60 s.
 class AlertFeedEngine {
-  AlertFeedEngine(this.api, {this.firstLimit = 100, this.nextLimit = 200, this.maxItems = 200});
+  AlertFeedEngine(this.api, {this.firstLimit = 100, this.nextLimit = 200, this.maxItems = 200, this.fullReadEvery = const Duration(seconds: 60)});
+
+  /// The Open list is re-read in full this often (zone names are never kept longer: names come from MDM at read time).
+  final Duration fullReadEvery;
+  DateTime? _lastFull;
 
   final AlertsApi api;
 
@@ -78,6 +85,7 @@ class AlertFeedEngine {
   /// Forget everything (logout / another server).
   void reset() {
     _since = null;
+    _lastFull = null;
     _first = true;
     _items.clear();
     _announced.clear();
@@ -88,13 +96,16 @@ class AlertFeedEngine {
   /// One poll. Errors are the caller's: nothing changes when the call fails (the same `since` is sent next time).
   Future<AlertPoll> poll({DateTime? now}) async {
     final firstCall = _since == null;
-    final feed = firstCall
+    final at = now ?? DateTime.now().toUtc();
+    final full = firstCall || _lastFull == null || at.difference(_lastFull!) >= fullReadEvery;
+    final feed = full
         ? await api.feed(status: alertStatusOpen, limit: firstLimit)
         : await api.feed(since: _since, limit: nextLimit);
+    if (full) _lastFull = at;
     // Only a server time ever becomes `since`; without one the previous value stays.
     if (feed.serverTime != null) _since = feed.serverTime;
     final announce = <FeedAlert>[];
-    if (firstCall) _items.clear();
+    if (full) _items.clear();
     for (final a in feed.items.reversed) {
       if (a.isOpen) {
         _items[a.alertId] = a;

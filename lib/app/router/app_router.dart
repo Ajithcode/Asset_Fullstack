@@ -78,6 +78,7 @@ import 'package:asset360_mobile/features/more/account/data_check_screen.dart';
 import 'package:asset360_mobile/features/more/tracking/asset_tracking_screen.dart';
 import 'package:asset360_mobile/features/more/tracking/live/live_sensor_alert_screens.dart';
 import 'package:asset360_mobile/features/more/tracking/live/rtl/rtl_events.dart';
+import 'package:asset360_mobile/features/more/tracking/live/rtl/location_history_screen.dart';
 import 'package:asset360_mobile/features/more/tracking/telemetry_view.dart';
 import 'package:asset360_mobile/features/more/tracking/tracking_hub_screen.dart';
 import 'package:asset360_mobile/features/more/tracking/tracking_pages.dart';
@@ -516,6 +517,8 @@ GoRoute _moreRoute() => GoRoute(
         asset: state.uri.queryParameters['asset'],
         plot: state.uri.queryParameters['plot'],
         floorPlan: state.uri.queryParameters['floorPlan'],
+        tag: state.uri.queryParameters['tag'],
+        action: state.uri.queryParameters['action'],
       ),
       routes: [
         GoRoute(
@@ -529,6 +532,13 @@ GoRoute _moreRoute() => GoRoute(
             range: state.uri.queryParameters['range'],
             eventType: state.uri.queryParameters['type'],
             siteId: state.uri.queryParameters['site'],
+          ),
+        ),
+        GoRoute(
+          path: 'location-history/:assetId',
+          builder: (_, state) => LocationHistoryScreen(
+            assetId: state.pathParameters['assetId']!,
+            assetName: state.uri.queryParameters['name'],
           ),
         ),
         GoRoute(

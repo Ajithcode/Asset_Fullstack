@@ -90,7 +90,9 @@ class _LocateAssetListState extends State<_LocateAssetList> {
               minLeadingWidth: 12,
               title: Text('${a.tagLabel} ${a.name}', maxLines: 1, overflow: TextOverflow.ellipsis),
               subtitle: Text(
-                rtlNoLocationText(a) ?? [a.location?.zoneName ?? 'Unknown zone', rtlAgo(a.lastSeen, now)].join(' · '),
+                rtlNoLocationText(a) == null
+                    ? [rtlZoneText(a), rtlAgo(a.lastSeen, now)].join(' · ')
+                    : '${rtlNoLocationText(a)} · ${rtlLastSeenText(a, now)}',
                 key: ValueKey('locate-sub-${a.assetId}'),
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
@@ -167,10 +169,6 @@ class _LocatePanelState extends ConsumerState<LocatePanel> {
   LocateMode _mode = LocateMode.led;
   double _brightness = 100;
 
-  /// LED run time of the last LED command (for the Turn off note).
-  Duration? _lastLedRun;
-  bool _showLedNote = false;
-
   final _on = TextEditingController(text: '300');
   final _off = TextEditingController(text: '300');
   final _cycles = TextEditingController(text: '10');
@@ -223,16 +221,10 @@ class _LocatePanelState extends ConsumerState<LocatePanel> {
     return (!_mode.usesLed || led.every((e) => e == null)) && (!_mode.usesBuzzer || buzzer.every((e) => e == null));
   }
 
-  void _send() {
-    if (_mode.usesLed) _lastLedRun = _led.runTime;
-    setState(() => _showLedNote = false);
-    _session.sendCommand(locateCommand(_mode, _tag, led: _led, buzzer: _buzzer));
-  }
+  void _send() => _session.sendCommand(locateCommand(_mode, _tag, led: _led, buzzer: _buzzer));
 
-  void _turnOff() {
-    setState(() => _showLedNote = true);
-    _session.sendCommand(turnOffCommand(_tag), turnOff: true);
-  }
+  /// {"type":"off","tagid":…}: stops the LED and the buzzer.
+  void _turnOff() => _session.sendCommand(turnOffCommand(_tag), turnOff: true);
 
   /// Fills the LED fields; in Buzzer mode it switches to LED first (as in the mockup).
   void _pattern(LedPattern p) => setState(() {
@@ -473,14 +465,12 @@ class _LocatePanelState extends ConsumerState<LocatePanel> {
           const SizedBox(height: 10),
           _ProgressLine(progress: s.progress),
         ],
-        if (_showLedNote) ...[
-          const SizedBox(height: 6),
-          Text(
-            'The LED stops by itself after ${runTimeText(_lastLedRun ?? _led.runTime)}',
-            key: const ValueKey('locate-led-note'),
-            style: AppText.caption.copyWith(fontSize: 12, color: AppColors.textSecondary),
-          ),
-        ],
+        const SizedBox(height: 8),
+        Text(
+          locateRangeNote,
+          key: const ValueKey('locate-range-note'),
+          style: AppText.caption.copyWith(fontSize: 12, color: AppColors.textSecondary),
+        ),
         if (!subscribed && s.connection == LocateConnection.failed) ...[
           const SizedBox(height: 8),
           Align(
@@ -674,20 +664,37 @@ class _ProgressLine extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = progress;
     final color = p.success ? AppColors.green : (p.problem ? AppColors.red : AppColors.primary);
-    return Row(
+    // "Sending…" + spinner until the FINAL commandStatus (completed / failed / timeout) or an error frame; then
+    // the server's `message` as is. The stage in between (sent / accepted) is only a small caption.
+    return Column(
       key: const ValueKey('locate-progress'),
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        if (p.finished)
-          Icon(p.success ? Icons.check_circle_rounded : Icons.error_rounded, color: color, size: 18)
-        else
-          SizedBox.square(dimension: 16, child: CircularProgressIndicator(strokeWidth: 2, color: color)),
-        const SizedBox(width: 8),
-        Expanded(
-          child: Text(
-            p.message,
-            style: AppText.body.copyWith(fontSize: 13, color: color, fontWeight: FontWeight.w500),
-          ),
+        Row(
+          children: [
+            if (p.finished)
+              Icon(p.success ? Icons.check_circle_rounded : Icons.error_rounded, color: color, size: 18)
+            else
+              SizedBox.square(
+                key: const ValueKey('locate-spinner'),
+                dimension: 16,
+                child: CircularProgressIndicator(strokeWidth: 2, color: color),
+              ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                p.finished ? p.message : 'Sending…',
+                key: const ValueKey('locate-message'),
+                style: AppText.body.copyWith(fontSize: 13, color: color, fontWeight: FontWeight.w500),
+              ),
+            ),
+          ],
         ),
+        if (!p.finished && p.message.isNotEmpty && p.message != 'Sending…')
+          Padding(
+            padding: const EdgeInsets.only(left: 24, top: 2),
+            child: Text(p.message, style: AppText.caption.copyWith(fontSize: 11, color: AppColors.textSecondary)),
+          ),
       ],
     );
   }
