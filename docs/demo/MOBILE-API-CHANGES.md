@@ -35,6 +35,7 @@ The client sends nothing. (Read and discard; just close with code 1000 when leav
 ```json
 {
   "type": "snapshot",
+  "serverTime": "2026-11-30T10:15:00.123Z",
   "total": 2, "online": 1, "plotted": 2, "withAsset": 1,
   "tags": [
     {
@@ -47,7 +48,7 @@ The client sends nothing. (Read and discard; just close with code 1000 when leav
       "connection": "Online",
       "rssi": -62, "battery": 87,
       "plotted": true,
-      "zoneId": "ZONE_1", "zoneName": "Hall A", "zoneCode": "A",
+      "zoneId": "2395c570-5a95-49b0-b2ce-8fb3ae20e7a2", "zoneName": "Hall A", "zoneCode": "A",
       "floorPlanId": "fp-001", "floorName": "Ground Floor", "buildingName": "Block 1",
       "siteId": "site-1", "siteName": "Head Office",
       "locationPath": "Head Office › Block 1 › Ground Floor › Hall A",
@@ -62,15 +63,16 @@ The client sends nothing. (Read and discard; just close with code 1000 when leav
 }
 ```
 
-Field names are camelCase. `tagId` is always lower case. `x` / `y` are the gateway's point on the floor plan in percent (0-100, from the top-left), not an asset coordinate: several tags at one gateway share it. `asset` is null for a tag not linked to an asset (the asset object also carries `department`, `condition`, `criticality`, `manufacturer`, `model`, `serialNumber`).
+**`serverTime`** (new, 30 Nov): UTC ISO-8601 with milliseconds, on every `snapshot` and `update` frame. Use it as the server's clock: `skew = serverTime - phoneNow` on each frame, and compute ages (`now - timestamp`, Online / Idle / Offline in section 4) with `phoneNow + skew`, so a wrong phone clock does not show a wrong status. Field names are camelCase. `tagId` is always lower case. `x` / `y` are the gateway's point on the floor plan in percent (0-100, from the top-left), not an asset coordinate: several tags at one gateway share it. `asset` is null for a tag not linked to an asset (the asset object also carries `department`, `condition`, `criticality`, `manufacturer`, `model`, `serialNumber`).
 
 ### 1.4 Update (only when something changed)
 
 ```json
 {
   "type": "update",
+  "serverTime": "2026-11-30T10:15:07.456Z",
   "total": 2, "online": 1, "plotted": 2, "withAsset": 1,
-  "changed": [ { "tagId": "c30000aabb01", "gatewayId": "ac233fc0ffee2", "zoneId": "ZONE_2", "zoneName": "Hall B", "...": "full row, same as in the snapshot" } ],
+  "changed": [ { "tagId": "c30000aabb01", "gatewayId": "ac233fc0ffee2", "zoneId": "ea8e3483-8d75-4b90-abbe-8d04a84bc158", "zoneName": "Hall B", "...": "full row, same as in the snapshot" } ],
   "seen": [ { "tagId": "c30000aabb02", "gatewayId": "ac233fc0ffee", "timestamp": "2026-11-30T10:15:07Z",
               "status": "online", "connection": "Online", "rssi": -70, "battery": 85 } ],
   "removed": [ "c30000aabb09" ]
@@ -125,7 +127,7 @@ Call it on load, then as described in 1.5. `floorPlanId` limits "assets in view"
       "tracker": "C30000AABB01", "tags": ["C30000AABB01"],
       "location": {
         "gatewayId": "AC233FC0FFEE", "gatewayName": "GW Hall A",
-        "zoneId": "ZONE_1", "zoneName": "Hall A",
+        "zoneId": "2395c570-5a95-49b0-b2ce-8fb3ae20e7a2", "zoneName": "Hall A",
         "floorName": "Ground Floor", "buildingName": "Block 1",
         "siteId": "site-1", "siteName": "Head Office", "floorPlanId": "fp-001",
         "locationPath": "Head Office › Block 1 › Ground Floor › Hall A",
@@ -155,10 +157,18 @@ Related (unchanged): `GET /api/real-time-location/events` (`range` 1h|24h|7d, `p
 
 ## 3. Zone names
 
-* The zone is identified by its **ID** (`zoneId`: `ZONE_1` ... `ZONE_4` in the demo). The **name** is read from MDM (master data) by that ID **at read time**. If someone renames a zone in MDM, every endpoint (overview, tags/live, alerts, history) returns the new name on the next read; stored copies are also synced.
+* The zone is identified by its **ID** (`zoneId`, a GUID such as `2395c570-5a95-49b0-b2ce-8fb3ae20e7a2`: the floor-plan zone id; the demo zones are named `ZONE_1` ... `ZONE_4`). The **name** is read from MDM (master data) by that ID **at read time**. If someone renames a zone in MDM, every endpoint (overview, tags/live, alerts, history) returns the new name on the next read; stored copies are also synced.
 * The server caches the MDM names for 30 s. The app should therefore **not cache zone names longer than about 60 s** (best: do not store names at all, show what the last message says, and key your own state by `zoneId`).
 * Never use the name as a key or compare names between screens; compare `zoneId`.
-* If `zoneName` is null but `zoneId` is set, show the ID.
+* If `zoneName` is null but `zoneId` is set, look the ID up in the zones list below, else show the ID.
+* **Zones list (new, 30 Nov): `GET /api/real-time-location/zones`** (`clientId` / `tenantId` as usual; optional `?zoneId=`). Every drawn zone with its current MDM name. Use it to map any `zoneId` (live socket, zone visits, alerts, overview) to the current name; load it on start and again at most every ~60 s (or when an unknown `zoneId` appears).
+
+```json
+[ { "zoneId": "2395c570-5a95-49b0-b2ce-8fb3ae20e7a2", "mdmZoneId": "6b091709d56074949ee6857d", "name": "Hall A", "code": "22",
+    "floorPlanId": "de034bcb-9136-488f-b187-33000b673c1d", "floorName": "Groundfloor", "siteId": "6b07cba0d56074949ee6854e", "siteName": "Head Office" } ]
+```
+
+  `zoneId` = the id used everywhere else; `mdmZoneId` = the zone's id in master data (for reference); `name` = current MDM name. Sorted by floor, then name.
 
 ---
 
@@ -166,8 +176,14 @@ Related (unchanged): `GET /api/real-time-location/events` (`range` 1h|24h|7d, `p
 
 * **Online**: last heard ≤ **2 min** ago. **Idle**: ≤ **10 min**. **Offline**: older than 10 min or never heard.
 * Gateways / repeaters: one rule everywhere (IoT Device Management, Dashboard, Real-Time Location popup). Last seen = newest reading of the device itself (a repeater also counts when a gateway hears its beacon). `assets in range` = distinct tags heard in the last 2 min.
-  * `GET /api/dashboards/network-status/gateways` (with `clientId`, `tenantId`): list with `status` per gateway; live version: `wss://a360demo.purpleiq.ai/api/dashboards/network-status/gateways/live?access_token=<JWT>`.
+  * `GET /api/dashboards/network-status/gateways` (with `clientId`, `tenantId`): list with `status` per device. **New (30 Nov), additive:** `name` (Device Management name), `type` (`"gateway"` or `"repeater"`) and `assetsInRange` (distinct tags the device heard in the last 2 min: the number the web popup shows; the same value as `tagCount`). Existing fields are unchanged. Live version (same objects): `wss://a360demo.purpleiq.ai/api/dashboards/network-status/gateways/live?access_token=<JWT>`.
   * The overview's `gateways[].connectivity` uses the same 2 / 10 min rule.
+
+```json
+{ "gatewayId": "ac233fc29bfc", "name": "Gateway_01", "type": "gateway", "status": "Online", "assetsInRange": 10,
+  "assetCount": 10, "tagCount": 10, "lastSeenAt": "2026-11-30T07:44:10Z", "assets": [ { "assetId": "AR000001", "…": "…" } ], "unlinkedTagIds": [] }
+```
+  There is no tag allow-list: every tag heard in the last 2 min counts, linked to an asset or not.
 * Tags / assets: overview `freshness` is `Live` (≤ 2 min) / `Stale` (≤ 10 min) / `Offline`; `assets[].tags` / telemetry rows have `connectivity` `Online` / `Idle` / `Offline` with the same 2 / 10 min limits (`GET /api/tracking-telemetry/...`).
 * **`tags/live` and `GET /api/real-time-location/tags`:** the `connection` field (snapshot rows, `changed` rows and `seen` entries) now uses the same rule: time since `timestamp` ≤ 2 min `Online`, ≤ 10 min `Idle`, older `Offline` (BUGS #87, fixed 2026-11-30). Same field name and type; values are `Online` / `Idle` / `Offline`. The raw `status` field is unchanged (e.g. `online`) and no longer affects `connection`. The `online` counter of the snapshot / update is the number of tags with `connection` = `Online`, so it now counts tags heard within 2 min. Because `connection` only changes when a new reading arrives, a tag that goes quiet is not re-sent: the app should still derive the label from `timestamp` while the screen is open (`now - timestamp`, with the same 2 / 10 min limits) and use `connection` for the first paint.
 
@@ -254,10 +270,10 @@ GET /api/tag-ids/zone-visits?assetId=AR000123&from=2026-11-29T10:00:00Z&to=2026-
 { "from": "2026-11-29T10:00:00Z", "to": "2026-11-30T10:00:00Z", "total": 3, "page": 1, "pageSize": 50, "totalPages": 1,
   "items": [
     { "visitId": "c30000aabb01:1795864174173", "assetRegistrationId": "AR000123", "assetCode": "PUMP-01", "assetName": "Cooling Pump 01",
-      "tagId": "c30000aabb01", "zoneId": "ZONE_3", "zoneName": "Hall C", "fromZoneName": "Hall A",
+      "tagId": "c30000aabb01", "zoneId": "9b61f2c8-4525-4d8e-b3c7-4f5b4d3c75ad", "zoneName": "Hall C", "fromZoneName": "Hall A", "fromZoneId": "2395c570-5a95-49b0-b2ce-8fb3ae20e7a2",
       "enteredAt": "2026-11-30T09:12:00Z", "exitedAt": null, "isCurrent": true, "durationSec": 3120.4 },
     { "visitId": "c30000aabb01:1795860000000", "assetRegistrationId": "AR000123", "assetCode": "PUMP-01", "assetName": "Cooling Pump 01",
-      "tagId": "c30000aabb01", "zoneId": "ZONE_1", "zoneName": "Hall A", "fromZoneName": null,
+      "tagId": "c30000aabb01", "zoneId": "2395c570-5a95-49b0-b2ce-8fb3ae20e7a2", "zoneName": "Hall A", "fromZoneName": null, "fromZoneId": null,
       "enteredAt": "2026-11-30T07:00:00Z", "exitedAt": "2026-11-30T09:12:00Z", "isCurrent": false, "durationSec": 7920.0 } ] }
 ```
 
@@ -266,6 +282,8 @@ GET /api/tag-ids/zone-visits?assetId=AR000123&from=2026-11-29T10:00:00Z&to=2026-
 * `zoneName` = current MDM name of `zoneId` (section 3); key by `zoneId`. If a tag lost its signal the visit is closed at its last-seen time.
 * A parked asset has one visit (current). The web page shows each visit as "Entered Zone" (+ "Departed Zone" when closed) with the time spent.
 * Needs the fast resolver (ZoneVisit is only written in fast mode, which is on for the demo stack).
+* `fromZoneId` (new, 30 Nov, additive) is next to `fromZoneName`: the zone id of the previous visit (null for the first). Use the zones list (section 3) to turn either id into the current name.
+* One asset, old shape: **`GET /api/tag-ids/asset-movement/{assetId}`** (`assetId` = asset ID or code, optional `from` / `to`, same period rules) returns the **asset item itself** (`assetRegistrationId`, `assetCode`, `tagIds`, `history[]` …), not the page wrapper, and **404** `{ "message": "No tags in Tag Management are mapped to asset 'AR999999'." }` when no tag is mapped. The list endpoint `GET /api/tag-ids/asset-movement` is unchanged. Checked by API on 30 Nov.
 * Older `asset-movement` response (still available) for reference: `GET /api/tag-ids/asset-movement?history=true&assetId=...&from=...&to=...` (same period rules, `history[]` with `zoneName`, `from`, `to`, `minutes`, `fromPlace`).
 * Manual events (older feature, optional): `GET /api/location-events`.
 
@@ -282,10 +300,12 @@ GET /api/asset-hierarchy        → flat array of every item (no paging)
 ```
 ```json
 [ { "id": "h-1", "itemKind": "Asset", "parentId": null, "parentName": null, "name": "Laptop 01", "assetTag": "LAP-01",
-    "assetTypeName": "Laptop", "status": "Active", "childCount": 1 },
+    "assetTypeName": "Laptop", "status": "Active", "childCount": 1, "assetRegistrationId": "AR000123" },
   { "id": "h-2", "itemKind": "Part", "parentId": "h-1", "parentName": "Laptop 01", "name": "Mouse wire", "assetTag": null,
-    "assetTypeName": "Cable", "status": "Active", "childCount": 0 } ]
+    "assetTypeName": "Cable", "status": "Active", "childCount": 0, "assetRegistrationId": null } ]
 ```
+
+**`assetRegistrationId` (new, 30 Nov, additive):** set for every node that is a registered asset (the node's `assetTag` matches a registered, not deleted asset), else `null` (parts / systems / floors without a registration). It is also on `GET /api/asset-hierarchy/{id}` and on the create / update responses. Use it instead of matching on the tag: it is the id for tag lookup (7.2), the deep link (7.3), history and alerts.
 
 Web logic (`asset-list.ts`, `loadSubAssets`): build a map by `id`; for each item with a `parentId`, take the parent; if the parent's `itemKind` is `Asset` and it has an `assetTag`, the item is a sub asset of the list row whose **asset tag** equals that tag (compare upper-case, trimmed). Sort sub assets by name. Show kind (`itemKind`), type (`assetTypeName`), `status`, `childCount`. If the call fails, show the list without sub assets. An item that is itself an Asset with a tag also gets a "Sub asset of <parent name>" note. Deeper levels: use `childCount` and `parentId` to walk down the same flat list.
 
@@ -293,7 +313,7 @@ Web logic (`asset-list.ts`, `loadSubAssets`): build a map by `id`; for each item
 
 A sub asset has **no tag of its own**: it moves with its parent. The bulb (LED / buzzer) and location (live tracking) buttons on a sub asset act on the **parent** asset (the row it is listed under). Steps:
 
-1. Find the tag linked to the asset in Tag Management: `GET /api/tag-ids?clientId&tenantId&page=1&pageSize=…` (all pages). Keep rows with an `assetRegistrationId` whose `status` is not `Inactive`; match `assetRegistrationId`, else `assetCode` = the asset tag (upper case), else the name. Row fields: `tagId`, `status`, `assetRegistrationId`, `assetCode`, `assetName`.
+1. Find the tag linked to the asset in Tag Management: **`GET /api/tag-ids?assetRegistrationId=AR000123`** (new, 30 Nov: returns only that asset's tag(s); `clientId` / `tenantId` as usual; paging as before, `totalCount` / `items`). Ignore a row whose `status` is `Inactive`. Row fields: `tagId`, `status`, `assetRegistrationId`, `assetCode`, `assetName`. (Web today still reads all tags and matches on its side; the filter is the cheaper way for the app.)
 2. No linked tag → show "No tag linked" (offer to open Tag Management). Do not open the map.
 3. Tag found → open Real-Time Location with the deep link below.
 
@@ -311,16 +331,18 @@ A sub asset has **no tag of its own**: it moves with its parent. The bulb (LED /
 
 Behaviour on arrival (mirror it in the app):
 * The overview is loaded and the asset is found by `asset` or by `tag`. Not found → message "No location yet: <asset> (tag <tag>) has not been heard by a gateway."
-* Found but **no location** (not heard / gateway not plotted): the **full plan** is shown, nothing blinks or dims, plus the message "No location yet for <name>: <reason>" (reasons in 1.6). Live / signal still open.
-* Found **with a location**: the map switches to the asset's floor, zooms to its zone and the **asset marker blinks** (single asset highlighted as an individual pin, others dimmed, not hidden in a cluster). `signal` also opens the LED / buzzer form on it (section 5). `live` follows it: the marker moves as the tag changes zone and the view re-focuses on a zone change (live follow runs over the `/ws/locate` subscribe loop, section 5).
+* Found but **no location** (not heard / gateway not plotted): the **full plan** is shown the same way, but nothing blinks and nothing is dimmed, plus the message "No location yet for <name>: <reason>" (reasons in 1.6). Live / signal still open.
+* Found **with a location** (Locate mode): the map switches to the asset's floor and shows the **FULL floor plan** (no zoom into the zone). The located asset's marker **blinks** (pulsing ring, an individual pin, never hidden in a cluster) and **all other assets are dimmed**. Clear the highlight when the user closes Locate / taps the map. `signal` also opens the LED / buzzer form on it (section 5). `live` follows it: the marker moves as the tag changes zone and the view re-focuses on a zone change (live follow runs over the `/ws/locate` subscribe loop, section 5).
 * After handling it the web removes the query from the URL, so a reload does not repeat the action.
 
 ---
 
 ## 8. Alerts polling ([`MOBILE-ALERTS.md`](MOBILE-ALERTS.md), same folder)
 
-Still valid. The three endpoints (`GET /api/alerts/feed`, `POST /api/alerts/{alertId}/acknowledge`, `POST /api/alerts/acknowledge-all`) and `GET /api/alerts/channels` are unchanged: same paths, params, polling every 10 s with `since` = last `serverTime`, same JSON fields. No field was added, removed or renamed since 24 Nov.
-Only content changes:
+Still valid. The three endpoints (`GET /api/alerts/feed`, `POST /api/alerts/{alertId}/acknowledge`, `POST /api/alerts/acknowledge-all`) and `GET /api/alerts/channels` are unchanged: same paths, params, polling every 10 s with `since` = last `serverTime`, same JSON fields. Since 24 Nov only one field was added (30 Nov, additive): **`zoneId`** on each feed item (see below); nothing was removed or renamed.
+* **`zoneId`** (new): the floor-plan zone id of the alert's zone (same id as `zoneId` in the live socket, zone visits and the zones list); `null` for an alert on a non-zone (outdoor) geofence. `zone` stays the display name.
+* **Zone rename:** the feed does **not** re-send unchanged alerts. An alert that was already delivered keeps its old `zone` text in the app after a rename in MDM. Keep `zoneId` with the alert and map it to the current name through `GET /api/real-time-location/zones` (section 3) when you show it. A fresh read of the feed already returns the new name.
+Other content changes:
 * `zone` is now the **current MDM zone name** (resolved from the zone ID at read time), so a renamed zone shows the new name in old and new alerts. The `· floor` suffix of indoor zones is kept (e.g. `Hall A · Ground Floor`).
 * Alerts are raised from the worker-resolved zone (same as live location), so enter / exit alerts follow the same zone as the map and use the same stale window (60 s live, 120 s demo).
 * Exit alerts: one alert per exit (re-arm after the asset has been back in the zone for `Alerts__ReArmSeconds`, default 120, or the rule cool-down).
@@ -338,7 +360,8 @@ Only content changes:
 7. **Location History = zone visits:** new `GET /api/tag-ids/zone-visits` (30 Nov, reads ZoneVisit: zone in / out or current, time spent, from zone, newest first, paged, default last 24 h, max 31 days). `asset-movement` stays but is no longer used by the web page. (section 6)
 8. **Sub assets and deep link:** Asset List sub assets come from `/api/asset-hierarchy`; Locate / Live Tracking from a sub asset goes to the parent via `?asset=&tag=&action=live|signal`. (section 7)
 9. **Alerts:** API unchanged since 24 Nov (feed, acknowledge, acknowledge-all, channels); new: zone names via MDM, alerts follow the resolved zone, one exit alert per exit, rule option "Play sound" (`sound` in the feed). (section 8)
-10. Unchanged: sign-in (login → TOTP → JWT, refresh), headers, `clientId` / `tenantId`.
+10. **Additive API changes for the app (30 Nov), nothing renamed or removed:** `serverTime` on every live-socket frame (1.3); `zoneId` on alert feed items (8); `fromZoneId` on zone-visit rows (6); `assetRegistrationId` on `/api/asset-hierarchy` items (7.1); `GET /api/tag-ids?assetRegistrationId=` (7.2); `name`, `type`, `assetsInRange` on `/network-status/gateways` (4); new `GET /api/real-time-location/zones` (3); `GET /api/tag-ids/asset-movement/{assetId}` confirmed (item or 404) (6). Doc fixes: zone ids are GUIDs (the earlier samples showed `ZONE_n`, which is the name), and Locate shows the FULL floor plan with the asset blinking and the others dimmed (7.3).
+11. Unchanged: sign-in (login → TOTP → JWT, refresh), headers, `clientId` / `tenantId`.
 
 ### Not for the app
 

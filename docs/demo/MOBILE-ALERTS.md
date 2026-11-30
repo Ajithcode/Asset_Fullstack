@@ -19,7 +19,7 @@ Response:
   "items": [{
     "alertId": "AL000074", "raisedAt": "2026-11-24T07:30:01Z", "severity": "High",
     "eventType": "Geofence Exit", "assetId": "AR000151", "assetName": "Defibrillator 04",
-    "zone": "Zone A · floor2", "siteName": "Seahouse", "message": "…",
+    "zone": "Zone A · floor2", "zoneId": "2395c570-5a95-49b0-b2ce-8fb3ae20e7a2", "siteName": "Seahouse", "message": "…",
     "status": "Open", "ruleName": "Defibrillator 04 leaves Zone A",
     "channels": ["In-app", "Push"], "sound": true,
     "acknowledgedBy": null, "acknowledgedAt": null
@@ -28,6 +28,8 @@ Response:
 ```
 
 Polling loop: store `serverTime` from each response and send it as `since` in the next call (use the server's clock, not the phone's). Show a notification for each item whose `status` is `Open` and whose `channels` contains `In-app`; play the alert sound when `sound` is true. Drop an item from the list when it comes back with another status. `unacknowledged` is the number for the app-icon badge.
+
+`zoneId` (added 30 Nov, optional): floor-plan zone id of the alert's zone, null for a non-zone geofence. The feed does not re-send an unchanged alert after a zone rename in MDM, so keep `zoneId` and map it to the current name with `GET /api/real-time-location/zones`.
 
 ## POST /api/alerts/{alertId}/acknowledge
 
