@@ -297,17 +297,19 @@ void main() {
       expect(s.online(_now), 1, reason: 'only AR000001 seen in the last 10 min');
       expect(s.offline(_now), 2);
       expect(s.lowBattery, 1, reason: 'AR000002 at 12 %');
-      expect(s.online(_now) + s.offline(_now), s.assets.length);
+      expect(s.online(_now) + s.idle(_now) + s.offline(_now), s.assets.length);
     });
   });
 
   // ------------------------------------------------------------------ stale
 
   group('stale markers', () {
-    test('10 minutes without a signal = stale; never seen = unknown', () {
+    test('Online <= 2 min, Idle <= 10 min, older = stale (Offline); never seen = unknown', () {
       expect(freshnessOf(null, _now), Freshness.unknown);
-      expect(freshnessOf(_now.subtract(const Duration(minutes: 9, seconds: 59)), _now), Freshness.live);
-      expect(freshnessOf(_now.subtract(staleAfter), _now), Freshness.live);
+      expect(freshnessOf(_now.subtract(const Duration(minutes: 2)), _now), Freshness.live);
+      expect(freshnessOf(_now.subtract(const Duration(minutes: 2, seconds: 1)), _now), Freshness.idle);
+      expect(freshnessOf(_now.subtract(const Duration(minutes: 9, seconds: 59)), _now), Freshness.idle);
+      expect(freshnessOf(_now.subtract(staleAfter), _now), Freshness.idle);
       expect(freshnessOf(_now.subtract(const Duration(minutes: 10, seconds: 1)), _now), Freshness.stale);
       expect(isStale(_now.subtract(const Duration(hours: 1)), _now), isTrue);
     });

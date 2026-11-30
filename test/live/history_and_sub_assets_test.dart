@@ -151,6 +151,10 @@ void main() {
       // The last visit: no zone name, no zone id → Gateway <id>; "x min so far", from → to.
       expect(find.textContaining('Hall B → Gateway ac233fc0aaaa'), findsOneWidget);
       expect(find.text('16 min so far'), findsOneWidget);
+      // Newest first (the web reference is not available; the visit logic is the doc's): the current visit is on top.
+      final newest = tester.getTopLeft(find.textContaining('Hall B → Gateway ac233fc0aaaa')).dy;
+      final oldest = tester.getTopLeft(find.text('Hall A · Groundfloor').last).dy;
+      expect(newest, lessThan(oldest), reason: 'newest first');
     });
 
     testWidgets('range chips 7 d and 31 d send an explicit UTC period (31 days at most)', (tester) async {

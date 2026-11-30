@@ -1,4 +1,6 @@
 import 'package:dio/dio.dart';
+
+import 'package:asset360_mobile/data/api/net_guard.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:asset360_mobile/data/api/api_client.dart';
@@ -50,13 +52,13 @@ class ServiceHealth {
 
 /// A plain Dio for the health checks (no token: /health is public). Tests override it.
 final healthDioProvider = Provider<Dio>((ref) {
-  final dio = Dio(
+  final dio = guardedDio(Dio(
     BaseOptions(
       connectTimeout: const Duration(seconds: 8),
       receiveTimeout: const Duration(seconds: 8),
       headers: {'Accept': 'application/json'},
     ),
-  );
+  ));
   ref.onDispose(dio.close);
   return dio;
 });

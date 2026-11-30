@@ -242,6 +242,10 @@ class _RtlFloorMapState extends State<RtlFloorMap> {
               interactionOptions: InteractionOptions(
                 flags: widget.preview ? InteractiveFlag.none : InteractiveFlag.all & ~InteractiveFlag.rotate,
               ),
+              // Tapping empty map ends a Locate.
+              onTap: (_, _) {
+                if (_locating) widget.onClearFocus?.call();
+              },
               onMapReady: () {
                 _ready = true;
                 _focus();

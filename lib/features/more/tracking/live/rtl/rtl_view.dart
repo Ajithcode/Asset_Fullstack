@@ -193,6 +193,7 @@ class _RealTimeLocationViewState extends ConsumerState<RealTimeLocationView> {
 
   void _clearLocate() => setState(() {
     _focusAsset = null;
+    _selected = null;
     _note = null;
   });
 
@@ -430,10 +431,8 @@ class _RealTimeLocationViewState extends ConsumerState<RealTimeLocationView> {
             focusNonce: _focusNonce,
             onClearFocus: _clearLocate,
             onLayers: _pickLayers,
-            onAsset: (a) {
-              setState(() => _selected = a.assetId);
-              showRtlAssetSheet(context, a, onShowOnMap: () => _show(a, openCard: false));
-            },
+            // A marker tap = Locate (full plan, it blinks, the others dimmed) AND its card.
+            onAsset: (a) => unawaited(_show(a)),
             onCluster: (g, list) => showLocateAssetSheet(context, assets: list, onTarget: (a) => _show(a)),
           ),
           const SizedBox(height: 8),

@@ -3,7 +3,10 @@ import 'package:asset360_mobile/data/api/tracking/tracking_models.dart';
 /// Pure logic of the live Tracking module: joins the Tracking service lists into one row per
 /// tracked asset. No Flutter, no I/O, so tests feed it contract-shaped JSON directly.
 
-/// A device / tag / asset not heard from for longer than this is shown grey ("stale").
+/// The ONE status rule (docs/api/MOBILE-API-CHANGES.md 4): Online <= 2 min, Idle <= 10 min, Offline older / never heard.
+const onlineWithin = Duration(minutes: 2);
+
+/// A device / tag / asset not heard from for longer than this is Offline ("stale").
 const staleAfter = Duration(minutes: 10);
 
 /// Battery at or below this percent counts as Low Battery.
@@ -13,12 +16,15 @@ const lowBatteryPct = 20;
 /// 7 days = the longest trail the app offers).
 const keepEventsFor = Duration(days: 7);
 
-/// Live / stale / never seen.
-enum Freshness { live, stale, unknown }
+/// live = Online (<= 2 min), idle (<= 10 min), stale = Offline (older), unknown = never heard (Offline).
+enum Freshness { live, idle, stale, unknown }
 
+/// [now] must be the SERVER's time (`rtlNow()` / `trackingNow()`).
 Freshness freshnessOf(DateTime? lastSeen, DateTime now) {
   if (lastSeen == null) return Freshness.unknown;
-  return now.difference(lastSeen) > staleAfter ? Freshness.stale : Freshness.live;
+  final age = now.difference(lastSeen);
+  if (age <= onlineWithin) return Freshness.live;
+  return age <= staleAfter ? Freshness.idle : Freshness.stale;
 }
 
 bool isStale(DateTime? lastSeen, DateTime now) => freshnessOf(lastSeen, now) != Freshness.live;
@@ -108,6 +114,8 @@ class TrackedAsset {
 
   Freshness freshness(DateTime now) => freshnessOf(lastSeen, now);
   bool isOnline(DateTime now) => freshness(now) == Freshness.live;
+  bool isIdle(DateTime now) => freshness(now) == Freshness.idle;
+  bool isOffline(DateTime now) => !isOnline(now) && !isIdle(now);
 
   /// The zone name, else the tag's location, else the site.
   String get whereLabel => zone?.zoneName ?? locationName ?? siteName ?? '';
@@ -198,7 +206,10 @@ class TrackingSnapshot {
   ];
 
   int online(DateTime now) => assets.where((a) => a.isOnline(now)).length;
-  int offline(DateTime now) => assets.length - online(now);
+  int idle(DateTime now) => assets.where((a) => a.freshness(now) == Freshness.idle).length;
+
+  /// Offline = older than 10 min or never heard (Idle ones are counted by [idle]).
+  int offline(DateTime now) => assets.length - online(now) - idle(now);
   int get lowBattery => assets.where((a) => a.lowBattery).length;
 }
 

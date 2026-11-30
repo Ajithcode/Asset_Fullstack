@@ -94,13 +94,15 @@ RtlFloorPlanChoice chooseFloorPlan(List<MapFloorPlan> plans, MdSpace floor, {req
   return const RtlNoPlan();
 }
 
-/// The floor plan with the most located assets (Home's Asset Location card): assets are counted per
+/// The floor plan with the most located assets (Home's Asset Location card): only assets with a marker (a live location with
+/// a zone, `hasLocation`) are counted, per
 /// `location.floorPlanId`; only plans the Real-Time Location map can draw count (not archived, an image
 /// file, Published — or Draft in [dev] builds). Ties go to a Published plan, then the newest.
 /// Null = nothing is located on a drawable plan.
 ({MapFloorPlan plan, int assets})? busiestFloorPlan(List<RtlAsset> assets, List<MapFloorPlan> plans, {required bool dev}) {
   final counts = <String, int>{};
   for (final a in assets) {
+    if (!a.hasLocation) continue; // only assets that have a marker (live location with a zone): no "No location" assets
     final id = a.location?.floorPlanId?.trim().toLowerCase();
     if (id != null && id.isNotEmpty) counts[id] = (counts[id] ?? 0) + 1;
   }

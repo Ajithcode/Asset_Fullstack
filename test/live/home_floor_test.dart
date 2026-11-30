@@ -141,13 +141,36 @@ void main() {
   group('busiestFloorPlan', () {
     final plans = MapFloorPlan.parseList(rtlFloorPlansJson);
     RtlAsset on(String id, String? plan) =>
-        RtlAsset(assetId: id, location: plan == null ? null : RtlLocation(gatewayId: 'g', floorPlanId: plan));
+        RtlAsset(assetId: id, location: plan == null ? null : RtlLocation(gatewayId: 'g', zoneId: 'z', floorPlanId: plan));
 
     test('the plan with the most located assets wins; assets without a floor plan do not count', () {
       final r = busiestFloorPlan([on('a', 'fp-002'), on('b', 'FP-001'), on('c', 'fp-001'), on('d', null)], plans, dev: true);
       expect(r, isNotNull);
       expect(r!.plan.floorPlanId, 'fp-001');
       expect(r.assets, 2);
+    });
+
+    test('only assets that have a marker count: a live location WITH a zone on that plan, never "No location" ones', () {
+      RtlAsset a(String id, {String? zone, List<String> issues = const [], bool location = true}) => RtlAsset(
+        assetId: id,
+        matchIssues: issues,
+        location: location ? RtlLocation(gatewayId: 'g', zoneId: zone, floorPlanId: 'fp-002') : null,
+      );
+      final r = busiestFloorPlan(
+        [
+          a('no-zone'), // located on the plan but without a zoneId: no marker
+          a('stale', zone: 'z1', issues: const ['location-stale']),
+          a('unplotted', zone: 'z1', issues: const ['gateway-not-plotted']),
+          a('none', location: false),
+          a('ok-1', zone: 'z1'),
+          const RtlAsset(assetId: 'ok-2', location: RtlLocation(gatewayId: 'g', zoneId: 'z2', floorPlanId: 'fp-001')),
+          const RtlAsset(assetId: 'ok-3', location: RtlLocation(gatewayId: 'g', zoneId: 'z2', floorPlanId: 'fp-001')),
+        ],
+        plans,
+        dev: true,
+      )!;
+      expect((r.plan.floorPlanId, r.assets), ('fp-001', 2), reason: 'fp-002 has four located-looking assets but only one with a marker');
+      expect(busiestFloorPlan([a('no-zone'), a('stale', zone: 'z1', issues: const ['location-stale'])], plans, dev: true), isNull);
     });
 
     test('only plans the map can draw count: not archived, an image file, Published (Draft only in dev builds)', () {

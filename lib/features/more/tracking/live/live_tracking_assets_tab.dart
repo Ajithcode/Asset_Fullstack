@@ -71,7 +71,8 @@ class _TrackingAssetsTabState extends ConsumerState<TrackingAssetsTab> {
     };
     final counterOk = switch (widget.counter) {
       LiveCounter.online => t != null && t.isOnline(now),
-      LiveCounter.offline => t != null && !t.isOnline(now),
+      LiveCounter.idle => t != null && t.isIdle(now),
+      LiveCounter.offline => t != null && t.isOffline(now),
       LiveCounter.lowBattery => t != null && t.lowBattery,
       _ => true,
     };

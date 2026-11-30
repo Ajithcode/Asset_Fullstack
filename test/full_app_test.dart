@@ -1,3 +1,4 @@
+import 'flutter_test_config.dart' show restoreStrictNetwork, useOfflineNetwork;
 import 'package:asset360_mobile/app/app.dart';
 import 'package:asset360_mobile/app/client_demo.dart';
 import 'package:asset360_mobile/app/router/app_router.dart';
@@ -82,8 +83,12 @@ void main() {
   setUp(() {
     DemoClock.frozen = true;
     debugClientDemo = null; // this build's kUseClientDemo, not the test default
+    useOfflineNetwork(); // route sweep: API-only screens answer 503 locally
   });
-  tearDown(() => debugClientDemo = false);
+  tearDown(() {
+    debugClientDemo = false;
+    restoreStrictNetwork();
+  });
 
   testWidgets('full app: every module opens from All Modules, every screen opens, nothing is locked', (tester) async {
     expect(clientDemoActive, isFalse);

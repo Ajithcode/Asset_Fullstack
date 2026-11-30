@@ -13,6 +13,7 @@ import 'package:asset360_mobile/data/tracking/device_status.dart';
 import 'package:asset360_mobile/data/tracking/locate_commands.dart';
 import 'package:asset360_mobile/data/repositories/rtl_repository.dart' show rtlFindAsset;
 import 'package:asset360_mobile/data/tracking/rtl_logic.dart';
+import 'package:asset360_mobile/data/tracking/tracked_assets.dart' as tracked show Freshness, freshnessOf;
 import 'package:flutter_test/flutter_test.dart';
 
 /// Doc-shaped JSON of docs/api/MOBILE-API-CHANGES.md (Chennai demo: AR000001.. trolleys, tags c30000a3f570.., gateway
@@ -85,6 +86,7 @@ Map<String, Object?> trolley(String id, String tag, {String zoneId = 'ZONE_1', S
 };
 
 void main() {
+  trackingCounterTests();
   final now = DateTime.utc(2026, 11, 30, 10, 15, 0);
 
   // ------------------------------------------------------------------ 1. live map
@@ -471,3 +473,25 @@ void main() {
 }
 
 RtlAsset? _find(RtlOverview o, {String? asset, String? tag}) => rtlFindAsset(o, assetId: asset, tag: tag);
+
+// ------------------------------------------------------------------ Tracking hub counters (same 2 / 10 min rule)
+
+void trackingCounterTests() {
+  group('Tracking hub Asset List counters: Online <= 2 min, Idle <= 10 min, Offline older, from the timestamp vs SERVER time', () {
+    final server = DateTime.utc(2026, 11, 30, 10, 15);
+    test('freshnessOf', () {
+      expect(tracked.freshnessOf(server.subtract(const Duration(seconds: 90)), server), tracked.Freshness.live);
+      expect(tracked.freshnessOf(server.subtract(const Duration(minutes: 2, seconds: 1)), server), tracked.Freshness.idle);
+      expect(tracked.freshnessOf(server.subtract(const Duration(minutes: 10)), server), tracked.Freshness.idle);
+      expect(tracked.freshnessOf(server.subtract(const Duration(minutes: 10, seconds: 1)), server), tracked.Freshness.stale);
+      expect(tracked.freshnessOf(null, server), tracked.Freshness.unknown);
+    });
+
+    test('a phone clock 7 minutes behind: the counters use server time (trackingNow)', () {
+      final clock = ServerClock()..observe(server, DateTime.utc(2026, 11, 30, 10, 8));
+      final seen = DateTime.utc(2026, 11, 30, 10, 14, 30);
+      expect(tracked.freshnessOf(seen, clock.now(DateTime.utc(2026, 11, 30, 10, 8, 30))), tracked.Freshness.live);
+      expect(tracked.freshnessOf(seen, clock.now(DateTime.utc(2026, 11, 30, 10, 11))), tracked.Freshness.idle);
+    });
+  });
+}

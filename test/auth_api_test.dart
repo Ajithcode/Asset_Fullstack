@@ -1,3 +1,4 @@
+import 'flutter_test_config.dart' show restoreStrictNetwork, useOfflineNetwork;
 import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
@@ -424,7 +425,11 @@ void main() {
     tester,
   ) async {
     debugApiMode = true;
-    addTearDown(() => debugApiMode = false);
+    useOfflineNetwork(); // Home's data is not under test here: answered 503 locally
+    addTearDown(() {
+      debugApiMode = false;
+      restoreStrictNetwork();
+    });
     tester.view.physicalSize = const Size(1170, 2532);
     tester.view.devicePixelRatio = 3;
     addTearDown(tester.view.reset);

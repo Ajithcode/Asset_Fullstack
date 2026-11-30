@@ -1,3 +1,4 @@
+import 'flutter_test_config.dart' show restoreStrictNetwork, useOfflineNetwork;
 import 'dart:convert';
 import 'dart:io';
 
@@ -102,8 +103,12 @@ void main() {
   setUp(() {
     DemoClock.frozen = true;
     debugLicensedModules = defaultLicensedModules;
+    useOfflineNetwork(); // route sweep: API-only screens answer 503 locally
   });
-  tearDown(() => debugLicensedModules = AppModule.values.toSet());
+  tearDown(() {
+    debugLicensedModules = AppModule.values.toSet();
+    restoreStrictNetwork();
+  });
 
   Future<(ProviderContainer, GoRouter)> boot(WidgetTester tester) async {
     tester.view.physicalSize = const Size(1170, 2532);

@@ -17,7 +17,7 @@ import 'package:asset360_mobile/features/more/tracking/tracking_hub_screen.dart'
 import 'package:asset360_mobile/features/more/tracking/tracking_widgets.dart';
 
 /// Online / Offline / Low Battery quick filters (Alerts opens the alerts list).
-enum LiveCounter { online, offline, lowBattery, alerts }
+enum LiveCounter { online, idle, offline, lowBattery, alerts }
 
 /// API mode Tracking & IoT hub (design 06, left screen): Live Map / Asset List / Sensors /
 /// Geofencing over the Tracking service and the Administration map system. No mock data.
@@ -106,7 +106,8 @@ class _LiveTrackingHubScreenState extends ConsumerState<LiveTrackingHubScreen> {
         if (a.matches(_query) &&
             switch (_counter) {
               LiveCounter.online => a.isOnline(now),
-              LiveCounter.offline => !a.isOnline(now),
+              LiveCounter.idle => a.isIdle(now),
+              LiveCounter.offline => a.isOffline(now),
               LiveCounter.lowBattery => a.lowBattery,
               _ => true,
             } &&
@@ -114,7 +115,8 @@ class _LiveTrackingHubScreenState extends ConsumerState<LiveTrackingHubScreen> {
                 status.any(
                   (v) => switch (v) {
                     'Online' => a.isOnline(now),
-                    'Offline' => !a.isOnline(now),
+                    'Idle' => a.isIdle(now),
+                    'Offline' => a.isOffline(now),
                     'Low Battery' => a.lowBattery,
                     'In a zone' => a.zone != null,
                     _ => false,
@@ -187,7 +189,7 @@ class _LiveTrackingHubScreenState extends ConsumerState<LiveTrackingHubScreen> {
                     hint: 'Search by asset name, ID or location...',
                     onChanged: (v) => setState(() => _query = v),
                     filterGroups: [
-                      const FilterGroup(title: 'Status', options: ['Online', 'Offline', 'Low Battery', 'In a zone']),
+                      const FilterGroup(title: 'Status', options: ['Online', 'Idle', 'Offline', 'Low Battery', 'In a zone']),
                       if (siteNames.isNotEmpty) FilterGroup(title: 'Site', options: siteNames),
                     ],
                     selection: _filters,
@@ -198,6 +200,7 @@ class _LiveTrackingHubScreenState extends ConsumerState<LiveTrackingHubScreen> {
                 CounterTiles<LiveCounter>(
                   items: [
                     (LiveCounter.online, Icons.battery_full_rounded, s?.online(now) ?? 0, 'Online', TileTone.mint),
+                    (LiveCounter.idle, Icons.hourglass_bottom_rounded, s?.idle(now) ?? 0, 'Idle', TileTone.peach),
                     (LiveCounter.offline, Icons.battery_alert_rounded, s?.offline(now) ?? 0, 'Offline', TileTone.pink),
                     (
                       LiveCounter.lowBattery,

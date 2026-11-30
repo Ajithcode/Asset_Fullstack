@@ -223,6 +223,36 @@ void main() {
       expect(opacityOf(tester, 'AR-000124'), closeTo(.3, 1e-9));
     });
 
+    testWidgets('a marker tap starts Locate (full plan, it blinks, others dimmed) AND opens its card; tapping empty map ends it', (tester) async {
+      await open(tester);
+      await tester.ensureVisible(find.byTooltip('Zoom in'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Zoom in'));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(asset('AR-000123'));
+      await tester.pumpAndSettle();
+      await tester.tap(asset('AR-000123'));
+      await tester.pump(const Duration(milliseconds: 300));
+      await pumpUntil(tester, pulse());
+      expect(find.text('Cooling Pump 01'), findsWidgets, reason: 'its card is open');
+      expect(find.text('Current Zone'), findsOneWidget, reason: 'the asset card is open');
+      expect(pulse(asset('AR-000123')), findsOneWidget, reason: 'it blinks');
+      expect(opacityOf(tester, 'AR-000124'), closeTo(.3, 1e-9), reason: 'the others are dimmed');
+      expectFullPlan(tester);
+      // Close the card, then tap an empty spot of the map: the Locate ends.
+      await tester.tapAt(const Offset(20, 20));
+      await tester.pumpAndSettle();
+      final map = find.byType(FlutterMap);
+      await tester.ensureVisible(map);
+      await tester.pumpAndSettle();
+      final box = tester.getRect(map);
+      await tester.tapAt(box.topLeft + Offset(12, box.height * .5));
+      await tester.pump(const Duration(milliseconds: 400)); // the map waits out a possible double tap
+      await tester.pumpAndSettle();
+      expect(opacityOf(tester, 'AR-000124'), 1, reason: 'tap on empty map: back to the normal map');
+      expect(find.byKey(const ValueKey('rtl-clear-locate')), findsNothing);
+    });
+
     test('nothing is clustered while locating: a crowded gateway fans out all its assets, apart from each other', () {
       final crowd = fanOffsets(12, spread: true);
       expect(crowd.toSet(), hasLength(12), reason: 'distinct spots');

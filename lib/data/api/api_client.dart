@@ -1,4 +1,7 @@
 import 'package:dio/dio.dart';
+
+import 'package:asset360_mobile/data/api/net_guard.dart';
+import 'package:asset360_mobile/data/tracking/device_status.dart' show observeHttpDate;
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -32,7 +35,7 @@ final trackingDioProvider = Provider<Dio>((ref) => _serviceDio(ref, () => tracki
 /// [baseUrl] is read after watching [serverProvider]: switching servers builds a new Dio.
 Dio _serviceDio(Ref ref, String Function() baseUrl) {
   ref.watch(serverProvider);
-  final dio = Dio(
+  final dio = guardedDio(Dio(
     BaseOptions(
       baseUrl: baseUrl(),
       connectTimeout: const Duration(seconds: 10),
@@ -40,6 +43,15 @@ Dio _serviceDio(Ref ref, String Function() baseUrl) {
       receiveTimeout: const Duration(seconds: 30),
       headers: {'Accept': 'application/json'},
       responseType: ResponseType.json,
+    ),
+  ));
+  // The server's `Date` header gives the phone the server's clock until an overview says it precisely (doc 4).
+  dio.interceptors.add(
+    InterceptorsWrapper(
+      onResponse: (r, handler) {
+        observeHttpDate(r.headers.value('date'), DateTime.now());
+        handler.next(r);
+      },
     ),
   );
   final auth = ref.read(authProvider.notifier);

@@ -32,9 +32,13 @@ class ServerClock {
 
   Duration offset;
 
+  /// True once a server time has been seen (then the precise overview time wins over a 1 s `Date` header).
+  bool observed = false;
+
   /// [serverTime] was read at phone time [localNow]. Sub-second noise is ignored.
   void observe(DateTime? serverTime, DateTime localNow) {
     if (serverTime == null) return;
+    observed = true;
     offset = serverTime.toUtc().difference(localNow.toUtc());
   }
 
@@ -65,3 +69,12 @@ DateTime? parseHttpDate(String? header) {
 /// The app's one server clock: the Real-Time Location poller feeds it from every overview's `generatedAt`; "ago"
 /// texts and the 2 / 10 min status read it.
 final rtlServerClock = ServerClock();
+
+/// A response `Date` header as a first estimate of the server clock, only while nothing more precise (an overview's
+/// `generatedAt`) has been seen.
+void observeHttpDate(String? header, DateTime localNow) {
+  if (rtlServerClock.observed) return;
+  final t = parseHttpDate(header);
+  if (t == null) return;
+  rtlServerClock.offset = t.difference(localNow.toUtc());
+}

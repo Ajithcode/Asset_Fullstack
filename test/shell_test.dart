@@ -1,3 +1,4 @@
+import 'flutter_test_config.dart' show restoreStrictNetwork, useOfflineNetwork;
 import 'package:asset360_mobile/app/app.dart';
 import 'package:asset360_mobile/app/router/app_router.dart';
 import 'package:asset360_mobile/app/router/main_shell.dart';
@@ -47,7 +48,11 @@ List<String> _allPaths(List<RouteBase> routes, [String parent = '']) {
 }
 
 void main() {
-  setUp(() => DemoClock.frozen = true);
+  setUp(() {
+    DemoClock.frozen = true;
+    useOfflineNetwork(); // route sweep: API-only screens answer 503 locally
+  });
+  tearDown(restoreStrictNetwork);
 
   testWidgets('every signed-in route shows the bottom bar with the centre Scan button', (tester) async {
     tester.view.physicalSize = const Size(1170, 2532);

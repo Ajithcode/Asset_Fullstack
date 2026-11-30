@@ -1,6 +1,8 @@
 import 'dart:convert';
 
 import 'package:dio/dio.dart';
+
+import 'package:asset360_mobile/data/api/net_guard.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:asset360_mobile/data/api/api_client.dart' show HttpsOnlyInterceptor;
@@ -14,7 +16,7 @@ import 'package:asset360_mobile/data/repositories/server_repository.dart';
 /// /roles send a token, passed per call. No request logging (bodies hold passwords and tokens).
 final authDioProvider = Provider<Dio>((ref) {
   ref.watch(serverProvider);
-  final dio = Dio(
+  final dio = guardedDio(Dio(
     BaseOptions(
       baseUrl: authBaseUrl,
       connectTimeout: const Duration(seconds: 10),
@@ -24,7 +26,7 @@ final authDioProvider = Provider<Dio>((ref) {
       // Plain text, decoded here: a reply that is not JSON still shows in Auth diagnostics.
       responseType: ResponseType.plain,
     ),
-  );
+  ));
   if (httpsOnlyBuild) dio.interceptors.add(const HttpsOnlyInterceptor());
   ref.onDispose(dio.close);
   return dio;

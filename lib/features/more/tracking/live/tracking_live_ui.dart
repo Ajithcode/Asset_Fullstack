@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
+import 'package:asset360_mobile/data/tracking/device_status.dart' show rtlServerClock;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
@@ -15,7 +16,8 @@ import 'package:asset360_mobile/features/home/dash_ui.dart' show dashTimeAgo;
 /// Shared pieces of the API mode Tracking screens.
 
 /// "Now" for live data: the device clock (server data is real time; DemoClock drives mock data only).
-DateTime trackingNow() => DateTime.now().toUtc();
+/// The SERVER's time (phone clock corrected by the offset from the overview / a response `Date` header).
+DateTime trackingNow() => rtlServerClock.now(DateTime.now());
 
 /// Keeps [trkLiveProvider] polling while this widget is on screen (its route on top and its
 /// tab selected: [TickerMode]) and the app is in the foreground; stops it otherwise and on dispose.
@@ -89,6 +91,7 @@ String lastSeenText(DateTime? at) => at == null ? 'Never seen' : 'Last seen ${da
 /// Green = heard from in the last 10 min, grey = older, grey outline = never.
 Color freshnessColor(Freshness f) => switch (f) {
   Freshness.live => AppColors.green,
+  Freshness.idle => AppColors.amber,
   Freshness.stale => AppColors.grey,
   Freshness.unknown => AppColors.border,
 };
@@ -102,6 +105,7 @@ class FreshnessChip extends StatelessWidget {
   @override
   Widget build(BuildContext context) => switch (freshness) {
     Freshness.live => const StatusChip('Online', tone: ChipTone.green),
+    Freshness.idle => const StatusChip('Idle', tone: ChipTone.amber),
     Freshness.stale => const StatusChip('Offline', tone: ChipTone.grey),
     Freshness.unknown => const StatusChip('No signal yet', tone: ChipTone.grey),
   };
@@ -129,7 +133,7 @@ class TrackedFactsLine extends StatelessWidget {
           children: [
             Icon(Icons.circle, size: 8, color: freshnessColor(f)),
             const SizedBox(width: 4),
-            Text(f == Freshness.live ? 'Online' : 'Offline', style: AppText.caption),
+            Text(switch (f) { Freshness.live => 'Online', Freshness.idle => 'Idle', _ => 'Offline' }, style: AppText.caption),
           ],
         ),
         if (battery != null) BatteryLabel(percent: battery),
