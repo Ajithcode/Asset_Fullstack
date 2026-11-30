@@ -307,14 +307,13 @@ Behaviour on arrival (mirror it in the app):
 
 ---
 
-## 8. Alerts polling (`docs/MOBILE-ALERTS.md`)
+## 8. Alerts polling ([`MOBILE-ALERTS.md`](MOBILE-ALERTS.md), same folder)
 
 Still valid. The three endpoints (`GET /api/alerts/feed`, `POST /api/alerts/{alertId}/acknowledge`, `POST /api/alerts/acknowledge-all`) and `GET /api/alerts/channels` are unchanged: same paths, params, polling every 10 s with `since` = last `serverTime`, same JSON fields. No field was added, removed or renamed since 24 Nov.
 Only content changes:
 * `zone` is now the **current MDM zone name** (resolved from the zone ID at read time), so a renamed zone shows the new name in old and new alerts. The `· floor` suffix of indoor zones is kept (e.g. `Hall A · Ground Floor`).
 * Alerts are raised from the worker-resolved zone (same as live location), so enter / exit alerts follow the same zone as the map and use the same stale window (60 s live, 120 s demo).
 * Exit alerts: one alert per exit (re-arm after the asset has been back in the zone for `Alerts__ReArmSeconds`, default 120, or the rule cool-down).
-* Note: that file lives in `docs/` of the dev workspace (`docs/MOBILE-ALERTS.md`); this repo has no copy of it under `docs/demo/`. Ask for it if you do not have it.
 
 ---
 
