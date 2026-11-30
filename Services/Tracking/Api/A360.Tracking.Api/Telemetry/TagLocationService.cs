@@ -24,8 +24,6 @@ public sealed class TagLocationService(IMongoDatabase database, IConfiguration c
     public const string TrackingTagCollection = "TrackingTag";
     public const string AssetRegistrationCollection = "AssetRegistration";
 
-    /// <summary>A tag whose newest reading is older than this is Idle (same rule as the dashboard).</summary>
-    public static readonly TimeSpan IdleAfter = TimeSpan.FromMinutes(10);
 
     private static readonly Collation CaseInsensitive = new("en", strength: CollationStrength.Secondary);
     private static readonly string[] AssetOwnTagFields = ["asset_tag", "rfid_tag_id", "nfc_uid", "barcode"];
@@ -73,9 +71,8 @@ public sealed class TagLocationService(IMongoDatabase database, IConfiguration c
                 if (p.ZoneId is null && p.ZoneName is null) issues.Add(MatchIssue.GatewayPlotHasNoZone);
             }
 
-            var connection = !string.Equals(r.Status, "online", StringComparison.OrdinalIgnoreCase) ? "Offline"
-                : now - r.Timestamp > IdleAfter ? "Idle"
-                : "Online";
+            // the shared rule (Online <= 2 min, Idle <= 10 min, Offline older) on the time since last seen
+            var connection = DeviceStatusReader.Classify(r.Timestamp, now);
 
             tags.Add(new TagLocation(
                 r.TagId, r.GatewayId, p?.DeviceId, p?.GatewayName, r.Timestamp, r.Status, connection, r.Rssi, r.Battery,
@@ -433,7 +430,7 @@ public sealed record TagLocationSnapshot(int Total, int Online, int Plotted, int
 /// <param name="GatewayName">Name of the gateway's plot; null when the gateway is not plotted.</param>
 /// <param name="Timestamp">Time of the newest reading (UTC).</param>
 /// <param name="Status">Status on the newest reading, as stored (e.g. "online").</param>
-/// <param name="Connection">Online, Idle (no reading for 10 min) or Offline (status not online).</param>
+/// <param name="Connection">Online (heard <= 2 min ago), Idle (<= 10 min) or Offline (older): DeviceStatusReader.Classify, same as gateways and the overview.</param>
 /// <param name="Plotted">The gateway matches a device plot in maps_plots; the zone / floor fields are null otherwise.</param>
 /// <param name="X">Gateway position on the floor plan, percent of the plan (0-100).</param>
 /// <param name="TrackingTagId">tag_id of the matching TrackingTag (e.g. BLE-002901); null when the tag is not registered.</param>
