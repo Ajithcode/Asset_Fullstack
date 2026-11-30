@@ -13,7 +13,7 @@ a.btn { text-decoration: none; }
 
 /* map | asset list */
 .rtl-grid { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(380px, 1fr); gap: 12px; }
-.rtl-map { min-height: 460px; }
+.rtl-map { min-height: 460px; scroll-margin-top: 88px; } /* fixed header offset for scrollIntoView */
 .rtl-list { display: flex; flex-direction: column; max-height: 520px; padding: 12px; }
 .rtl-list-head { display: flex; align-items: center; justify-content: space-between; }
 .rtl-list-head h2 { margin: 0 0 8px; font-size: 0.938rem; }

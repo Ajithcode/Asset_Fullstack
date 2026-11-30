@@ -398,6 +398,7 @@ export class RealTimeLocation implements OnInit, OnDestroy {
         }
         // the linked tag first, so the bulb / live follow use it
         const asset = tag && !a.tags.includes(tag) ? { ...a, tags: [tag, ...a.tags] } : a;
+        this.keepMapInView();
         if (action === 'signal') {
           this.locateOpen = true;
           this.locateQuery = '';
@@ -632,8 +633,18 @@ export class RealTimeLocation implements OnInit, OnDestroy {
     if (floor !== this.mapFloorId) this.setFloor(floor);
     if (here.length === 1) this.select(here[0].assetId);
     this.focusAssets(here.map((a) => a.assetId));
+    this.keepMapInView();
     const other = placed.length - here.length;
     if (other || missingMsg) this.showToast([missingMsg, other ? `${other} on other floors (showing ${this.floors.find((f) => f.id === floor)?.label ?? 'this floor'}).` : ''].filter(Boolean).join(' '));
+  }
+
+  /**
+   * Locate / live follow / deep link: keep the map card at the top of the viewport. The floor switch, the zoom animation and the
+   * docked Locate panel re-layout the page after the click, so the scroll is repeated until the map has settled (~1s).
+   */
+  private keepMapInView(): void {
+    const go = () => document.querySelector('.rtl-map')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    for (const ms of [0, 350, 1100]) this.timers.push(setTimeout(go, ms) as unknown as ReturnType<typeof setInterval>);
   }
 
   clearHighlight(): void {
