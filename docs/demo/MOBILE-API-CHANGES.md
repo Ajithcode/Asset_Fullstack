@@ -235,29 +235,39 @@ Show the `message` text to the user as is.
 
 ## 6. Location History (visits)
 
+**New endpoint (30 Nov): `GET /api/tag-ids/zone-visits`.** It reads `ZoneVisit` (one document per stay in a zone, written by the fast resolver), so the history matches the live zone exactly (no flipping between gateways). Use it instead of `asset-movement?history=true` for history lists. `asset-movement` is unchanged (counts / older shape), but its visits are built from raw gateway readings and can be noisier.
+
 ```
-GET /api/tag-ids/asset-movement?clientId=CLT-1001&tenantId=TENANT-DEFAULT&history=true&assetId=AR000123&from=2026-11-29T10:00:00Z&to=2026-11-30T10:00:00Z&page=1&pageSize=200
-GET /api/tag-ids/asset-movement/{assetId}?from=…&to=…        (one asset, always with history)
+GET /api/tag-ids/zone-visits?assetId=AR000123&from=2026-11-29T10:00:00Z&to=2026-11-30T10:00:00Z&page=1&pageSize=50
 ```
 
-* `from` / `to` ISO UTC. **Default: the last 24 h** (to = now, from = to - 24 h). Max period **31 days** (else 400 validation). `pageSize` 1-200. Other filters: `tagId`, `technology`, `search`. Without `history=true` you only get counts.
-* The answer is from the worker-resolved zone readings (same zone as live), grouped into visits, oldest first.
+| Param | Meaning |
+|---|---|
+| `assetId` | Optional. Asset ID (`AR000123`) or asset code. Omit = all assets that have a tag linked in Tag Management. |
+| `tagId` | Optional. Only this tag. |
+| `from`, `to` | ISO UTC. **Default: last 24 h.** Max period **31 days** (else 400). A visit is returned when it overlaps the period (started before `to` and ended after `from`, or is still open). |
+| `page`, `pageSize` | 1-based; pageSize 1-200 (default 10). |
+
+**Newest first** (by `enteredAt`).
 
 ```json
-{ "from": "2026-11-29T10:00:00Z", "to": "2026-11-30T10:00:00Z", "total": 1, "page": 1, "pageSize": 200, "totalPages": 1,
-  "items": [ {
-    "assetRegistrationId": "AR000123", "assetCode": "PUMP-01", "assetName": "Cooling Pump 01", "tagIds": ["C30000AABB01"],
-    "gatewayCount": 2, "zoneCount": 2, "movementCount": 1, "readingCount": 420,
-    "history": [
-      { "fromPlace": null, "zoneId": "ZONE_1", "zoneName": "Hall A", "zoneCode": "A", "floorName": "Ground Floor", "gatewayIds": ["ac233fc0ffee"],
-        "from": "2026-11-29T10:05:00Z", "to": "2026-11-29T14:20:00Z", "minutes": 255.0, "readings": 300 },
-      { "fromPlace": "Hall A", "zoneId": "ZONE_2", "zoneName": "Hall B", "floorName": "Ground Floor", "gatewayIds": ["ac233fc0ffee2"],
-        "from": "2026-11-29T14:20:00Z", "to": "2026-11-30T09:58:00Z", "minutes": 120.0, "readings": 120 }
-    ] } ] }
+{ "from": "2026-11-29T10:00:00Z", "to": "2026-11-30T10:00:00Z", "total": 3, "page": 1, "pageSize": 50, "totalPages": 1,
+  "items": [
+    { "visitId": "c30000aabb01:1795864174173", "assetRegistrationId": "AR000123", "assetCode": "PUMP-01", "assetName": "Cooling Pump 01",
+      "tagId": "c30000aabb01", "zoneId": "ZONE_3", "zoneName": "Hall C", "fromZoneName": "Hall A",
+      "enteredAt": "2026-11-30T09:12:00Z", "exitedAt": null, "isCurrent": true, "durationSec": 3120.4 },
+    { "visitId": "c30000aabb01:1795860000000", "assetRegistrationId": "AR000123", "assetCode": "PUMP-01", "assetName": "Cooling Pump 01",
+      "tagId": "c30000aabb01", "zoneId": "ZONE_1", "zoneName": "Hall A", "fromZoneName": null,
+      "enteredAt": "2026-11-30T07:00:00Z", "exitedAt": "2026-11-30T09:12:00Z", "isCurrent": false, "durationSec": 7920.0 } ] }
 ```
 
-How the web turns visits into events (do the same): each visit = **Zone In** at `from` and **Zone Out** at `to` (the **last** visit has no Zone Out: it is the current location, "x min so far"); time spent = `minutes`; "from → to" = `fromPlace` → `zoneName` (`fromPlace` is null for the first visit in the period). If `zoneName` is null show `Gateway <gatewayIds[0]>`; if there is no gateway either, "Unknown location". Zone names come from MDM (section 3).
-Manual events (older feature, optional): `GET /api/location-events`.
+* **Zone In** = `enteredAt`; **Zone Out** = `exitedAt`. `exitedAt: null` / `isCurrent: true` = the asset is still there: show "Current", time spent so far = `durationSec` (calculated at request time).
+* `durationSec` = time spent in the zone, seconds. `fromZoneName` = the zone of the tag's previous visit (null for the first one ever).
+* `zoneName` = current MDM name of `zoneId` (section 3); key by `zoneId`. If a tag lost its signal the visit is closed at its last-seen time.
+* A parked asset has one visit (current). The web page shows each visit as "Entered Zone" (+ "Departed Zone" when closed) with the time spent.
+* Needs the fast resolver (ZoneVisit is only written in fast mode, which is on for the demo stack).
+* Older `asset-movement` response (still available) for reference: `GET /api/tag-ids/asset-movement?history=true&assetId=...&from=...&to=...` (same period rules, `history[]` with `zoneName`, `from`, `to`, `minutes`, `fromPlace`).
+* Manual events (older feature, optional): `GET /api/location-events`.
 
 ---
 
@@ -325,7 +335,7 @@ Only content changes:
 4. **One device status rule (26 Nov; live socket `connection` aligned 30 Nov, BUGS #87):** Online ≤ 2 min, Idle ≤ 10 min, Offline > 10 min, for gateways, repeaters and tags; "assets in range" = tags heard in the last 2 min. (section 4)
 5. **Locate LED / buzzer reworked (28 Nov):** commands go only to real gateways (not repeaters) that hear the tag directly; "out of the gateway's command range" error; final gateway reply parsed (`completed` / `failed` with "Gateway error 671 …"); **timeout 90 s**; tag connection key never appears in logs or stored requests. (section 5)
 6. **Latest-location readers ignore the worker's `device_trigger=out` documents (24 Nov)**: last seen, rssi, battery, online counts are no longer disturbed by zone-out markers.
-7. **Location History = zone visits (24-26 Nov):** `/api/tag-ids/asset-movement?history=true`, default last 24 h, max 31 days; Zone In / Zone Out / time spent / from → to. (section 6)
+7. **Location History = zone visits:** new `GET /api/tag-ids/zone-visits` (30 Nov, reads ZoneVisit: zone in / out or current, time spent, from zone, newest first, paged, default last 24 h, max 31 days). `asset-movement` stays but is no longer used by the web page. (section 6)
 8. **Sub assets and deep link:** Asset List sub assets come from `/api/asset-hierarchy`; Locate / Live Tracking from a sub asset goes to the parent via `?asset=&tag=&action=live|signal`. (section 7)
 9. **Alerts:** API unchanged since 24 Nov (feed, acknowledge, acknowledge-all, channels); new: zone names via MDM, alerts follow the resolved zone, one exit alert per exit, rule option "Play sound" (`sound` in the feed). (section 8)
 10. Unchanged: sign-in (login → TOTP → JWT, refresh), headers, `clientId` / `tenantId`.
