@@ -26,12 +26,12 @@ export interface FeedAlert {
 
 interface FeedResponse { serverTime: string; unacknowledged: number; items: FeedAlert[] }
 
-const POLL_MS = 10_000;
+const POLL_MS = 3_000;
 const ASKED_KEY = 'a360.desktopNotifyAsked';
 export const ALERTS_ROUTE = '/tracking-iot/geofence-alerts';
 
 /**
- * Header bell + toast + sound + desktop notification for alerts. Polls the Tracking alert feed every 10 s: the bell shows
+ * Header bell + toast + sound + desktop notification for alerts. Polls the Tracking alert feed every 3 s: the bell shows
  * the unacknowledged count and the latest 5 open alerts; an alert raised after sign-in pops up once as a toast (rule channel
  * In-app) and as a browser notification (channel Push, permission asked once), with a sound when the rule has "Play sound".
  */

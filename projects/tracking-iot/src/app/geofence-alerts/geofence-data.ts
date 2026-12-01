@@ -33,7 +33,7 @@ export const EVENT_STATUSES: EventStatus[] = ['New', 'Acknowledged', 'Assigned',
 /** Statuses before Resolved: the alert still needs someone. */
 export const OPEN_STATUSES: EventStatus[] = ['New', 'Acknowledged', 'Assigned', 'Investigating'];
 export const DEBOUNCE_OPTIONS: { value: number; label: string }[] = [
-  { value: 0, label: 'None (immediate)' }, { value: 15, label: '15 seconds' }, { value: 30, label: '30 seconds' }, { value: 60, label: '1 minute' },
+  { value: 0, label: 'None (immediate)' }, { value: 5, label: '5 seconds' }, { value: 15, label: '15 seconds' }, { value: 30, label: '30 seconds' }, { value: 60, label: '1 minute' },
   { value: 120, label: '2 minutes' }, { value: 300, label: '5 minutes' },
 ];
 export const COOLDOWN_OPTIONS: { value: number; label: string }[] = [
