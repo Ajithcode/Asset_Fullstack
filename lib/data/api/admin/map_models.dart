@@ -1,3 +1,4 @@
+import 'package:asset360_mobile/data/tracking/device_id.dart';
 import 'dart:math' as math;
 
 import 'package:latlong2/latlong.dart';
@@ -172,6 +173,35 @@ class MapZone {
 
   String get label => name.isNotEmpty ? name : code;
 
+  /// This zone under [newName] (the current name from GET /api/real-time-location/zones, keyed by `zoneId`).
+  MapZone withName(String newName) => newName == name
+      ? this
+      : MapZone(
+          zoneId: zoneId,
+          floorPlanId: floorPlanId,
+          code: code,
+          name: newName,
+          type: type,
+          color: color,
+          shape: shape,
+          x: x,
+          y: y,
+          w: w,
+          h: h,
+          points: points,
+          radius: radius,
+          areaM2: areaM2,
+          description: description,
+          accessRule: accessRule,
+          active: active,
+          geofence: geofence,
+          entryAlert: entryAlert,
+          exitAlert: exitAlert,
+          dwellAlert: dwellAlert,
+          dwellMinutes: dwellMinutes,
+          location: location,
+        );
+
   bool get isCircle => shape.toLowerCase() == 'circle';
 
   /// A circle's centre is [x] / [y]; other shapes: the centre of the bounding box (a zero-size
@@ -271,7 +301,7 @@ class MapPlot {
   Set<String> get deviceKeys => isDevice
       ? {
           for (final k in [itemId, deviceId, code])
-            if (k != null && k.trim().isNotEmpty) k.trim().toLowerCase(),
+            if (k != null && k.trim().isNotEmpty) normaliseDeviceId(k),
         }
       : const {};
   final DateTime? updatedAt;

@@ -1,3 +1,5 @@
+import 'package:asset360_mobile/data/repositories/rtl_repository.dart' show zoneDirectoryProvider;
+import 'package:asset360_mobile/data/tracking/device_id.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -538,7 +540,12 @@ class _PlanView extends ConsumerWidget {
         }
         final snapshot = ref.watch(trkLiveProvider).snapshot;
         final now = trackingNow();
-        final zones = zonesV.requireValue;
+        // Zone names: the zones list (GET /api/real-time-location/zones) by zoneId; the plan's own text only for an unknown id.
+        final zoneDir = ref.watch(zoneDirectoryProvider);
+        final zones = [
+          for (final z in zonesV.requireValue)
+            zoneDir[z.zoneId]?.name?.trim().isNotEmpty == true ? z.withName(zoneDir[z.zoneId]!.name!.trim()) : z,
+        ];
         final allowed = visibleAssets == null ? null : {for (final a in visibleAssets!) a.key.toLowerCase()};
         final allPlots = plotsV.value ?? const <MapPlot>[];
         final plots = [
@@ -548,8 +555,8 @@ class _PlanView extends ConsumerWidget {
         final live = buildFloorLive(plan: plan, plots: allPlots, assets: tree?.all ?? const []);
         final devices = <String, TrkDevice>{
           for (final d in snapshot?.devices ?? const <TrkDevice>[]) ...{
-            d.deviceId.toLowerCase(): d,
-            if (d.assetCode != null) d.assetCode!.toLowerCase(): d,
+            normaliseDeviceId(d.deviceId): d,
+            if (d.assetCode != null) normaliseDeviceId(d.assetCode): d,
           },
         };
         bool devOnline(MapPlot p) => deviceOnline(p.deviceKeys.map((k) => devices[k]).nonNulls.firstOrNull, now);

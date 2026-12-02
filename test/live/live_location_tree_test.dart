@@ -140,11 +140,11 @@ void main() {
         ],
         [(tagId: 'TAG-7', assetRegistrationId: 'AR7', assetName: 'Fan 7')],
       );
-      expect(links['tag-9']!.assetRegistrationId, 'AR9');
-      expect(links['tag-9']!.battery, 55);
-      expect(links['bt-1']!.assetRegistrationId, 'AR9');
-      expect(links['tag-7']!.assetName, 'Fan 7');
-      expect(links.containsKey('gw-1'), isFalse, reason: 'gateways are not tags');
+      expect(links['tag9']!.assetRegistrationId, 'AR9');
+      expect(links['tag9']!.battery, 55);
+      expect(links['bt1']!.assetRegistrationId, 'AR9');
+      expect(links['tag7']!.assetName, 'Fan 7');
+      expect(links.containsKey('gw1'), isFalse, reason: 'gateways are not tags');
     });
   });
 
@@ -255,7 +255,7 @@ void main() {
     ], md);
 
     test('device ids match case-insensitively (itemId, deviceId and code)', () {
-      expect(places.keys, containsAll(['c851fbf764c0', 'rdr-1', 'rdr-store']));
+      expect(places.keys, containsAll(['c851fbf764c0', 'rdr1', 'rdrstore']), reason: 'keys are normaliseDeviceId');
       expect(places['c851fbf764c0']!.deviceLabel, 'Dock reader');
       final tree = buildLocationTree(
         updates: [_u('T1', 'c851FBF764c0')],

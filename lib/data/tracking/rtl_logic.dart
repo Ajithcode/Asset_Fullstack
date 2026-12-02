@@ -1,3 +1,4 @@
+import 'package:asset360_mobile/data/tracking/device_id.dart';
 import 'dart:math' as math;
 
 import 'package:latlong2/latlong.dart';
@@ -205,8 +206,8 @@ RtlPlacement placeAssets(List<RtlAsset> assets, List<MapPlot> plots, {List<MapZo
   for (final p in plots) {
     if (!p.isDevice) continue;
     for (final k in [p.itemId, p.code, p.deviceId]) {
-      final key = k?.trim().toLowerCase();
-      if (key != null && key.isNotEmpty) byKey.putIfAbsent(key, () => p);
+      final key = normaliseDeviceId(k);
+      if (key.isNotEmpty) byKey.putIfAbsent(key, () => p);
     }
   }
   final zoneById = {
@@ -228,7 +229,7 @@ RtlPlacement placeAssets(List<RtlAsset> assets, List<MapPlot> plots, {List<MapZo
       (inZone[zone.zoneId.toLowerCase()] ??= []).add(a);
       continue;
     }
-    final plot = byKey[a.location?.gatewayId.trim().toLowerCase() ?? ''];
+    final plot = byKey[normaliseDeviceId(a.location?.gatewayId)];
     if (plot == null) {
       notOnPlan.add(a);
     } else {

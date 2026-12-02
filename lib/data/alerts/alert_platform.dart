@@ -35,6 +35,10 @@ abstract final class AlertMsg {
   /// app → service: the user acknowledged one `{type, alertId}` / all alerts here.
   static const ackOne = 'ackOne';
   static const ackAll = 'ackAll';
+
+  /// app → service: the current zone names `{type, zones: {zoneId (lower case): name}}`, so a notification names the zone as the
+  /// zones list does (the service has no access to it). Replaces the previous map.
+  static const zones = 'zones';
 }
 
 /// The Android-only parts behind an interface (tests use a fake): local notifications, the foreground service and the

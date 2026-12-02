@@ -1,3 +1,4 @@
+import 'package:asset360_mobile/data/tracking/device_id.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 
@@ -147,7 +148,7 @@ class _RtlFloorMapState extends State<RtlFloorMap> {
               key: ValueKey('rtl-gw-${g.itemId}'),
               plot: g,
               repeater: isRepeaterType(gw?.type) ||
-                  [g.itemId, g.code, g.deviceId].any((k) => k != null && widget.repeaterIds.contains(k.toLowerCase())),
+                  [g.itemId, g.code, g.deviceId].any((k) => k != null && widget.repeaterIds.contains(normaliseDeviceId(k))),
               color: gatewayColor(gatewayStateOf(gw, now: rtlNow())),
               onTap: widget.onGatewayTap == null ? null : () => widget.onGatewayTap!(g),
             ),

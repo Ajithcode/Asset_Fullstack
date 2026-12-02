@@ -1,3 +1,4 @@
+import 'package:asset360_mobile/data/tracking/device_id.dart';
 import 'package:asset360_mobile/data/api/api_client.dart';
 import 'package:asset360_mobile/data/api/assets/json_read.dart';
 import 'package:asset360_mobile/data/api/tracking/location_history.dart';
@@ -167,4 +168,4 @@ class RtlApi {
 
 /// Tag ids are case-insensitive with ':' and '-' stripped (`C3:00:00:AA:BB:01` → `c30000aabb01`),
 /// like TagGatewayLookup.NormalizeId on the server.
-String normalizeTagId(String id) => id.replaceAll(':', '').replaceAll('-', '').trim().toLowerCase();
+String normalizeTagId(String id) => normaliseDeviceId(id);

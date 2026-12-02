@@ -1,5 +1,6 @@
 import 'package:asset360_mobile/data/api/tracking/rtl_models.dart' show ZoneDirectory;
 import 'package:asset360_mobile/data/api/assets/json_read.dart';
+import 'package:asset360_mobile/data/tracking/device_id.dart';
 import 'package:asset360_mobile/data/api/tracking/tracking_models.dart' show jUtc;
 
 /// Typed replies of the in-app alert feed (docs/api/MOBILE-ALERTS.md; `FeedAlert` / `FeedResponse` in
@@ -11,6 +12,22 @@ const alertStatusOpen = 'Open';
 
 /// The channel name that means "show it inside the app" (the notification this app raises).
 const alertChannelInApp = 'In-app';
+
+/// `eventType` values of the device alerts (docs/api/MOBILE-ALERTS.md, "Changes since 30 Nov").
+const alertEventDeviceOffline = 'Device Offline';
+const alertEventDeviceBackOnline = 'Device Back Online';
+
+enum AlertKind { deviceOffline, deviceBackOnline, zone, other }
+
+/// Classifies by `eventType` ONLY: Device Offline / Device Back Online = device alert, Geofence Entry / Exit = zone alert,
+/// anything else (a future value) = other. Case-insensitive.
+AlertKind alertKindOf(String? eventType) {
+  final t = (eventType ?? '').trim().toLowerCase();
+  if (t == alertEventDeviceOffline.toLowerCase()) return AlertKind.deviceOffline;
+  if (t == alertEventDeviceBackOnline.toLowerCase()) return AlertKind.deviceBackOnline;
+  if (t.startsWith('geofence')) return AlertKind.zone;
+  return AlertKind.other;
+}
 
 /// One alert of GET /api/alerts/feed.
 class FeedAlert {
@@ -31,6 +48,8 @@ class FeedAlert {
     this.acknowledgedBy,
     this.acknowledgedAt,
     this.zoneId,
+    this.deviceId,
+    this.deviceType,
   });
 
   final String alertId;
@@ -41,6 +60,27 @@ class FeedAlert {
   /// The floor-plan zone id of the alert's zone (new, 30 Nov; null for an outdoor geofence / an older server): the key to the
   /// CURRENT zone name in GET /api/real-time-location/zones. [zone] stays the server's display text.
   final String? zoneId;
+
+  /// The gateway / repeater a DEVICE alert is about (new, 2 Dec) and its type (`Gateway` / `Repeater`); null when the alert has no
+  /// device. Zone alerts may carry them too (the deciding device): never classify by their presence, use [kind].
+  final String? deviceId, deviceType;
+
+  /// What the alert is about, from `eventType` only (never from `deviceId` / `assetId`).
+  AlertKind get kind => alertKindOf(eventType);
+
+  /// A gateway / repeater alert (Offline / Back Online): no asset, shown with the device icon, never opens asset details.
+  bool get isDeviceAlert => kind == AlertKind.deviceOffline || kind == AlertKind.deviceBackOnline;
+  bool get isDeviceOffline => kind == AlertKind.deviceOffline;
+  bool get isDeviceBackOnline => kind == AlertKind.deviceBackOnline;
+
+  /// A geofence Entry / Exit alert.
+  bool get isZoneAlert => kind == AlertKind.zone;
+
+  /// The device id as a comparison key ([normaliseDeviceId]); empty without one.
+  String get deviceKey => normaliseDeviceId(deviceId);
+
+  /// True for a repeater (`deviceType`), else a gateway.
+  bool get isRepeater => (deviceType ?? '').trim().toLowerCase() == 'repeater';
 
   /// The rule's notification channels: In-app, Push, Email.
   final List<String> channels;
@@ -55,14 +95,14 @@ class FeedAlert {
   /// The rule wants this alert shown in the app (a notification here).
   bool get wantsInApp => channels.contains(alertChannelInApp);
 
-  FeedAlert copyWith({String? status}) => FeedAlert(
+  FeedAlert copyWith({String? status, String? zone}) => FeedAlert(
     alertId: alertId,
     raisedAt: raisedAt,
     severity: severity,
     eventType: eventType,
     assetId: assetId,
     assetName: assetName,
-    zone: zone,
+    zone: zone ?? this.zone,
     siteName: siteName,
     message: message,
     status: status ?? this.status,
@@ -72,6 +112,8 @@ class FeedAlert {
     acknowledgedBy: acknowledgedBy,
     acknowledgedAt: acknowledgedAt,
     zoneId: zoneId,
+    deviceId: deviceId,
+    deviceType: deviceType,
   );
 
   static FeedAlert? tryParse(Object? v) {
@@ -96,6 +138,8 @@ class FeedAlert {
       acknowledgedBy: jStr(j['acknowledgedBy']),
       acknowledgedAt: jUtc(j['acknowledgedAt']),
       zoneId: jStr(j['zoneId'])?.trim(),
+      deviceId: jStr(j['deviceId'])?.trim(),
+      deviceType: jStr(j['deviceType'])?.trim(),
     );
   }
 
@@ -116,6 +160,8 @@ class FeedAlert {
     'acknowledgedBy': acknowledgedBy,
     'acknowledgedAt': acknowledgedAt?.toUtc().toIso8601String(),
     'zoneId': zoneId,
+    'deviceId': deviceId,
+    'deviceType': deviceType,
   };
 }
 
@@ -161,8 +207,11 @@ class AlertAck {
 
 /// The zone text of [a] as shown: when the alert has a `zoneId` and the zones list knows it, the CURRENT name (a renamed zone
 /// shows its new name in old alerts too) with the server's " · floor" suffix kept; else the server's `zone` text as received.
-String? alertZoneText(FeedAlert a, ZoneDirectory dir) {
-  final name = dir[a.zoneId]?.name?.trim();
+String? alertZoneText(FeedAlert a, ZoneDirectory dir) => alertZoneTextFrom(a, dir[a.zoneId]?.name);
+
+/// [alertZoneText] with the current zone name already looked up by `zoneId` ([currentName], null = the zoneId is unknown).
+String? alertZoneTextFrom(FeedAlert a, String? currentName) {
+  final name = currentName?.trim();
   final zone = a.zone;
   if (name == null || name.isEmpty) return zone;
   final i = zone?.indexOf(' · ') ?? -1;

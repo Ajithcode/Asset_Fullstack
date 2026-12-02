@@ -8,7 +8,11 @@ import 'package:asset360_mobile/app/licence/licence.dart';
 import 'package:asset360_mobile/core/scanning/hardware_scan_listener.dart';
 import 'package:asset360_mobile/core/widgets/demo_guard.dart';
 import 'package:asset360_mobile/core/widgets/dialogs.dart' show showConfirmDialog;
+import 'package:asset360_mobile/core/widgets/feedback.dart' show FeedbackX;
+import 'package:asset360_mobile/data/api/api_config.dart' show apiMode;
+import 'package:asset360_mobile/data/api/alerts/alerts_models.dart' show alertZoneText;
 import 'package:asset360_mobile/data/repositories/alert_feed_repository.dart';
+import 'package:asset360_mobile/data/repositories/rtl_repository.dart' show zoneDirectoryProvider;
 import 'package:asset360_mobile/features/more/all_modules.dart';
 import 'package:asset360_mobile/app/theme/app_colors.dart';
 import 'package:asset360_mobile/app/router/routes.dart';
@@ -51,13 +55,28 @@ class _MainShellState extends ConsumerState<MainShell> with WidgetsBindingObserv
     super.dispose();
   }
 
-  /// The app came back to the front: poll the alert feed now and re-read the notification permission.
+  /// Paused / hidden: the 4 s alert poll stops (the Android service keeps its own). Back in front: poll now, then every 4 s, and
+  /// re-read the notification permission.
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state != AppLifecycleState.resumed || !ref.exists(alertFeedProvider)) return;
+    if (!ref.exists(alertFeedProvider)) return;
     final feed = ref.read(alertFeedProvider.notifier);
-    unawaited(feed.pollNow());
-    unawaited(feed.recheckPermission());
+    switch (state) {
+      case AppLifecycleState.resumed:
+        feed.setForeground(true);
+        unawaited(feed.recheckPermission());
+      case AppLifecycleState.hidden || AppLifecycleState.paused || AppLifecycleState.detached:
+        feed.setForeground(false);
+      case AppLifecycleState.inactive:
+        break;
+    }
+  }
+
+  /// "Device Back Online": an in-app toast only (no sound, no system notification).
+  void _showToast(FeedAlert a) {
+    final zone = alertZoneText(a, ref.read(zoneDirectoryProvider));
+    final text = [a.assetName.isEmpty ? 'Device' : a.assetName, 'is back online', if (zone != null && zone.isNotEmpty) zone].join(' · ');
+    context.showSnack(text);
   }
 
   /// Android 13+: explain why, then show the system dialog. Never blocks: refused = the Alerts list and the badge
@@ -138,6 +157,19 @@ class _MainShellState extends ConsumerState<MainShell> with WidgetsBindingObserv
   @override
   Widget build(BuildContext context) {
     ref.listen<String?>(alertFeedProvider.select((s) => s.focusAlertId), (_, id) => _openAlert(id));
+    ref.listen<int>(alertFeedProvider.select((s) => s.toastSeq), (_, _) {
+      final t = ref.read(alertFeedProvider).toast;
+      if (t != null) _showToast(t);
+    });
+    if (apiMode && ref.watch(licenceProvider).isLicensed(AppModule.tracking)) {
+      // (Tracking licensed only: an unlicensed module makes no Tracking call.) The zones list as loaded now: notifications name zones by zoneId like the lists do (older names are replaced).
+      ref.listen(zoneDirectoryProvider, (_, dir) {
+        ref.read(alertFeedProvider.notifier).setZoneNames({
+          for (final e in dir.byId.entries)
+            if (e.value.name != null && e.value.name!.trim().isNotEmpty) e.key: e.value.name!.trim(),
+        });
+      });
+    }
     ref.listen<bool>(alertFeedProvider.select((s) => s.running), (_, on) {
       if (on) WidgetsBinding.instance.addPostFrameCallback((_) => _askNotifications());
     });

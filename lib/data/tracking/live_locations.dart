@@ -1,3 +1,4 @@
+import 'package:asset360_mobile/data/tracking/device_id.dart';
 import 'package:asset360_mobile/data/api/admin/map_models.dart';
 import 'package:asset360_mobile/data/api/assets/json_read.dart';
 import 'package:asset360_mobile/data/api/master_data/master_data_models.dart';
@@ -12,6 +13,9 @@ import 'package:asset360_mobile/data/tracking/tracked_assets.dart' show staleAft
 /// No Flutter, no I/O.
 
 String _norm(String? s) => (s ?? '').trim().toLowerCase();
+
+/// Device / tag ids as map keys: [normaliseDeviceId].
+String _idKey(String? s) => normaliseDeviceId(s);
 
 String? _o(Map<String, dynamic> j, String key) {
   final s = jStr(j[key])?.trim();
@@ -100,13 +104,13 @@ Map<String, TagLink> tagLinks(
   final out = <String, TagLink>{};
   for (final t in networkTags) {
     if (t.tagId.trim().isEmpty) continue;
-    out[_norm(t.tagId)] = TagLink(tagId: t.tagId, assetRegistrationId: t.assetRegistrationId, assetName: t.assetName);
+    out[_idKey(t.tagId)] = TagLink(tagId: t.tagId, assetRegistrationId: t.assetRegistrationId, assetName: t.assetName);
   }
   for (final d in devices) {
     if (d.isGateway) continue;
     for (final id in {?d.assetCode, d.deviceId}) {
-      final old = out[_norm(id)];
-      out[_norm(id)] = TagLink(
+      final old = out[_idKey(id)];
+      out[_idKey(id)] = TagLink(
         tagId: id,
         assetRegistrationId: d.assetRegistrationId ?? old?.assetRegistrationId,
         assetName: d.assetName ?? old?.assetName,
@@ -314,11 +318,11 @@ LocationTree buildLocationTree({
   Map<String, DevicePlace> devicePlaces = const {},
   String query = '',
 }) {
-  final gw = {for (final g in gateways) _norm(g.deviceId): g};
+  final gw = {for (final g in gateways) _idKey(g.deviceId): g};
   final alertsOf = <String, int>{};
   for (final a in alerts) {
     final id = a.assetRegistrationId;
-    if (id != null && a.isOpen) alertsOf[_norm(id)] = (alertsOf[_norm(id)] ?? 0) + 1;
+    if (id != null && a.isOpen) alertsOf[_idKey(id)] = (alertsOf[_idKey(id)] ?? 0) + 1;
   }
   final sites = <String, LocNode>{};
   final unplaced = <LiveTagAsset>[];
@@ -339,7 +343,7 @@ LocationTree buildLocationTree({
   // Newest update per tag (the endpoint can repeat a tag).
   final latest = <String, TagLocationUpdate>{};
   for (final u in updates) {
-    final k = _norm(u.tagId);
+    final k = _idKey(u.tagId);
     final old = latest[k];
     if (old == null ||
         (u.lastChangedAt != null && (old.lastChangedAt == null || u.lastChangedAt!.isAfter(old.lastChangedAt!)))) {
@@ -348,18 +352,18 @@ LocationTree buildLocationTree({
   }
 
   for (final u in latest.values) {
-    final link = links[_norm(u.tagId)];
+    final link = links[_idKey(u.tagId)];
     final regId = link?.assetRegistrationId;
     final gwId = u.lastToGatewayId;
     // KEY RULE first: the gateway id is a PLOTTED device (case-insensitive) → its zone / floor / site.
-    final dp = gwId == null ? null : devicePlaces[_norm(gwId)];
+    final dp = gwId == null ? null : devicePlaces[_idKey(gwId)];
     if (dp != null && dp.siteId != null) {
       final asset = LiveTagAsset(
         tagId: u.tagId,
         assetRegistrationId: regId,
         assetName: link?.assetName,
         gatewayId: gwId,
-        gateway: gw[_norm(gwId)],
+        gateway: gw[_idKey(gwId)],
         lastChangedAt: u.lastChangedAt,
         battery: link?.battery,
         alerts: regId == null ? 0 : (alertsOf[_norm(regId)] ?? 0),
@@ -381,7 +385,7 @@ LocationTree buildLocationTree({
       at.assets.add(asset);
       continue;
     }
-    final g = gwId == null ? null : gw[_norm(gwId)];
+    final g = gwId == null ? null : gw[_idKey(gwId)];
     final reason = gwId == null
         ? UnplacedReason.noGateway
         : g == null

@@ -1,3 +1,4 @@
+import 'package:asset360_mobile/data/tracking/device_id.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -32,7 +33,7 @@ class RtlGatewayCard extends ConsumerWidget {
     final fromDashboard = ref
         .watch(dashGatewaysProvider)
         .value
-        ?.where((g) => g.gatewayId.toLowerCase() == gatewayId.toLowerCase())
+        ?.where((g) => sameDeviceId(g.gatewayId, gatewayId))
         .firstOrNull;
     final lastSeen = fromDashboard?.lastSeenAt ?? gateway?.lastSeenAt;
     // Online <= 2 min / Idle <= 10 min / Offline, from `lastSeenAt` with server time; without it the server's own label

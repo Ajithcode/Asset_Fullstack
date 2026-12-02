@@ -28,6 +28,9 @@ class AlertServiceLoop {
   bool _busy = false;
   bool _again = false;
 
+  /// zoneId (lower case) → current zone name, replaced as a whole by every [AlertMsg.zones] message.
+  Map<String, String> zoneNames = const {};
+
   /// One poll now; a call while one runs is run once more right after it.
   Future<void> tick() async {
     if (_busy) {
@@ -39,12 +42,16 @@ class AlertServiceLoop {
       final poll = await engine.poll();
       for (final a in poll.newAlerts) {
         try {
-          await show(a);
+          await show(a.copyWith(zone: alertZoneTextFrom(a, zoneNames[a.zoneId?.trim().toLowerCase()])));
         } catch (_) {
           // A notification that cannot be shown must not stop the list.
         }
       }
-      send({'type': AlertMsg.snapshot, 'snapshot': poll.snapshot.toJson()});
+      send({
+        'type': AlertMsg.snapshot,
+        'snapshot': poll.snapshot.toJson(),
+        if (poll.toasts.isNotEmpty) 'toasts': [for (final a in poll.toasts) a.toJson()],
+      });
     } catch (e) {
       send({'type': AlertMsg.error, 'message': '$e', 'status': ?errorStatusOf?.call(e)});
     } finally {
@@ -70,6 +77,9 @@ class AlertServiceLoop {
         if (id is String) engine.acknowledgedLocally(id);
       case AlertMsg.ackAll:
         engine.acknowledgedAllLocally();
+      case AlertMsg.zones:
+        final z = data['zones'];
+        zoneNames = {if (z is Map) for (final e in z.entries) if (e.key is String && e.value is String) (e.key as String).toLowerCase(): e.value as String};
     }
   }
 }

@@ -1,3 +1,4 @@
+import 'package:asset360_mobile/data/tracking/device_id.dart';
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
@@ -261,7 +262,7 @@ final locationTreeProvider = Provider.autoDispose.family<LocationTreeData, Strin
   final places = devicePlaces(ref.watch(planDataProvider).value ?? const [], md);
   if (!live.loaded) return LocationTreeData(md: md, error: live.error);
   final links = tagLinks(devices, live.networkTags);
-  final heard = {for (final u in live.updates!) u.tagId.trim().toLowerCase()};
+  final heard = {for (final u in live.updates!) normaliseDeviceId(u.tagId)};
   final ids = {
     for (final e in links.entries)
       if (heard.contains(e.key) && e.value.assetRegistrationId != null) e.value.assetRegistrationId!,

@@ -124,3 +124,42 @@ Still missing / open:
   `true` with no visits → "No zone visits in this period" + "Choose a longer range"; visits → the list; `tagId` → "Tag <id>" in the header.
   Field missing (older server) → unchanged: an empty list is "No location history", 404 → asset-movement fallback (404 there → "No tag linked").
 - This closes the "empty list looks like no history" gap listed in round 2.
+
+## Round 4 – 2a2a1f14 ("Changes since 30 Nov", 2 Dec)
+
+Docs copied (overwritten) into `docs/api/`: `MOBILE-API-CHANGES.md` (section 10) and `MOBILE-ALERTS.md` ("Changes since 30 Nov").
+
+**Doc vs code (the code wins)** — checked `AlertFeedEndpoints.cs` (`FeedAlert`) and `DeviceOfflineEngine.cs`. They agree on every point the app uses
+(new optional `deviceId` / `deviceType`, `assetId` null, event names, Critical / Informational, channels + sound from the two system rules, 2 min
+threshold, cool-down, Offline resolved quietly when the device is unplotted / inactive, `since` matching only `raisedAt` / `acknowledgedAt` so a resolved
+Offline is never re-sent, zone text `zone · floor`, `zoneId` from the `zone:<id>` geofence). Differences:
+- `deviceType` in the feed is "Repeater" only when the id is in the NetworkServer `RepeaterTags` config (same as `/network-status/gateways`). The engine's own
+  message text also says "repeater" when the IoTDevice `device_type` contains "repeater". A device flagged only by `device_type` is "Gateway" in the feed but
+  "repeater" in its message. The app trusts the feed's `deviceType` (icon).
+- The code comment on the feed endpoint and the top of `MOBILE-ALERTS.md` still say "poll every 10 s"; the new section says 3–5 s is fine. The app polls every 4 s.
+- A Back Online alert is raised only when an unresolved Offline alert exists (Open, Acknowledged, Assigned or In Progress). Acknowledged ones are not in the app's
+  Open list anyway.
+
+**What the app does now**
+1. **Alert model**: `assetId` nullable (never required, never hides an alert), new `deviceId`, `deviceType`; `FeedAlert.kind` / `isDeviceAlert` / `isZoneAlert`
+   classify by `eventType` only (a zone alert that carries a `deviceId` stays a zone alert).
+2. **Device alerts**: gateway / repeater icon, title = device name, second line "Device Offline · Gateway · id"; tapping does nothing (no asset details).
+   Device Offline = notification with the alert's own sound / channels fields. Device Back Online = in-app toast (SnackBar), no sound, no system notification;
+   it removes the open Device Offline items of the same normalised `deviceId` (also inside one reply, and an Offline raised AFTER the Back Online stays) and the
+   badge is the server's `unacknowledged`. The Open list is re-read in full (`status=Open`) at least every 60 s whatever the alerts hold, which drops any stale item.
+3. **Poll every 4 s in the foreground** (`AlertFeedNotifier.interval`, was 10 s). One request at a time (the next timer starts after the answer; in service mode
+   the app does not ask again while the service has not answered). Paused / hidden = timer cancelled, back in front = one poll at once. The Android foreground
+   service and its notifications are unchanged (its own 10 s poll in the background).
+4. **One id helper** `normaliseDeviceId` (`lib/data/tracking/device_id.dart`): lower case, `:` and `-` removed (plus trim). `tagKey` and `normalizeTagId` now call it; used for
+   alerts, gateways (overview / network-status), live map devices, plot keys, repeater ids, tag links, locate. Ids are shown as received.
+5. **Devices**: nothing hard-coded (no ids, no counts); unplotted repeaters still come from `network-status/gateways`.
+6. **Zone names**: by `zoneId` from `GET /api/real-time-location/zones`, text as received only for an unknown id: alerts list, toast, history (already), live map
+   (`MapZone.withName`), and Android notifications (the app sends the current names to the service, which replaces its map on every zones load; before, notifications
+   showed the server text). No zone name is stored on disk except the cached alert text, which is always overridden by `zoneId` when shown.
+7. **Status (BUGS #87)**: confirmed unchanged and correct: `deviceStatusOf` uses `timestamp` (Online ≤ 2 min / Idle ≤ 10 / Offline), never the socket's `connection`, re-derived while the screen is open.
+8. **Sub assets in Locate**: GET asset-hierarchy once (cached provider), matched by `assetRegistrationId`; "N sub asset(s)" under each asset; search matches sub-asset
+   name, code (asset tag) and type and lists the PARENT with the sub asset highlighted; Locate on a sub asset locates the PARENT (full plan, parent blinking, others dimmed)
+   with the note "MLB is on Trolley_01"; LED / buzzer on a sub asset opens the panel on the PARENT's tag; parent without tag = "No tag linked", nothing sent.
+
+**Limits**: the main Assets list search is server-side and paged, so it does not match sub-asset text (Locate does); its rows already show "N sub assets". The 60 s full read
+means a Device Offline that the server resolved quietly (device unplotted) can stay up to 60 s. Tests: `test/live/round4_test.dart`, `test/live/alerts_feed_test.dart`.

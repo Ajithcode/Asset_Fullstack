@@ -17,10 +17,12 @@ import 'package:asset360_mobile/data/repositories/session_repository.dart';
 export 'package:asset360_mobile/data/alerts/alert_feed_engine.dart' show AlertSnapshot;
 export 'package:asset360_mobile/data/api/alerts/alerts_models.dart' show FeedAlert, alertStatusOpen;
 
-/// In-app alerts (docs/api/MOBILE-ALERTS.md): the Tracking alert feed polled every 10 s while the user is signed in.
+/// In-app alerts (docs/api/MOBILE-ALERTS.md): the Tracking alert feed polled every 4 s while the app is in the FOREGROUND
+///   ([AlertFeedNotifier.interval]; stops when the app is paused, polls at once when it comes back, never two requests at once).
 /// - On Android the poll runs in a foreground service ("Asset360 is monitoring alerts", [AlertPlatform]); it shows the
 ///   local notifications and sends the list here. Elsewhere (and when the service cannot start) this notifier polls
-///   itself and shows the notifications.
+///   itself and shows the notifications. The service keeps its own slower background poll ([AlertFeedNotifier.serviceInterval]);
+///   while the app is in front this notifier also asks it for a poll every 4 s.
 /// - The bell badge is the feed's `unacknowledged` ([unreadNotificationCountProvider]); the list is the Alerts screen.
 /// - The last response is cached (shared_preferences) for offline viewing; the cache is erased at logout.
 
@@ -39,6 +41,8 @@ class AlertFeedState {
     this.notificationsAllowed,
     this.focusAlertId,
     this.busy = false,
+    this.toast,
+    this.toastSeq = 0,
   });
 
   /// The Open alerts, newest first.
@@ -77,6 +81,11 @@ class AlertFeedState {
   /// An acknowledge call is running.
   final bool busy;
 
+  /// The latest "Device Back Online" alert, to show as an in-app toast once ([toastSeq] changes with each one): no sound, no
+  /// system notification.
+  final FeedAlert? toast;
+  final int toastSeq;
+
   AlertFeedState copyWith({
     List<FeedAlert>? items,
     int? unacknowledged,
@@ -92,6 +101,8 @@ class AlertFeedState {
     String? focusAlertId,
     bool clearFocus = false,
     bool? busy,
+    FeedAlert? toast,
+    int? toastSeq,
   }) => AlertFeedState(
     items: items ?? this.items,
     unacknowledged: unacknowledged ?? this.unacknowledged,
@@ -105,6 +116,8 @@ class AlertFeedState {
     notificationsAllowed: notificationsAllowed ?? this.notificationsAllowed,
     focusAlertId: clearFocus ? null : (focusAlertId ?? this.focusAlertId),
     busy: busy ?? this.busy,
+    toast: toast ?? this.toast,
+    toastSeq: toastSeq ?? this.toastSeq,
   );
 }
 
@@ -128,7 +141,11 @@ const _cacheKey = 'alerts.feed.cache';
 const _askedKey = 'alerts.permission.asked';
 
 class AlertFeedNotifier extends Notifier<AlertFeedState> {
-  static const interval = Duration(seconds: 10);
+  /// The poll while the app is in the foreground (was 10 s).
+  static const interval = Duration(seconds: 4);
+
+  /// The Android foreground service's own poll (background behaviour, unchanged).
+  static const serviceInterval = Duration(seconds: 10);
 
   /// Polling follows the session. Tests turn it off (test/flutter_test_config.dart) and on again where they need it.
   static bool autoStart = true;
@@ -143,6 +160,11 @@ class AlertFeedNotifier extends Notifier<AlertFeedState> {
   StreamSubscription<String>? _taps;
   bool _polling = false;
   int _generation = 0;
+  bool _foreground = true;
+
+  /// The poll of the service we asked for has not answered yet (service mode: never ask again before it did).
+  DateTime? _awaitingService;
+  Map<String, String> _zoneNames = const {};
 
   @override
   AlertFeedState build() {
@@ -211,7 +233,7 @@ class AlertFeedNotifier extends Notifier<AlertFeedState> {
       final token = _token();
       if (token != null) {
         try {
-          service = await platform.startService(AlertServiceConfig(baseUrl: trackingBaseUrl, token: token, interval: interval));
+          service = await platform.startService(AlertServiceConfig(baseUrl: trackingBaseUrl, token: token, interval: serviceInterval));
         } catch (_) {
           service = false;
         }
@@ -221,10 +243,13 @@ class AlertFeedNotifier extends Notifier<AlertFeedState> {
     if (service) {
       state = state.copyWith(serviceMode: true);
       _fromService = platform.fromService.listen(_onService);
+      if (_zoneNames.isNotEmpty) platform.sendToService({'type': AlertMsg.zones, 'zones': _zoneNames});
+      // The service polled once at start; in front, this notifier asks it again every [interval].
+      if (_foreground) _scheduleNext(gen);
     } else {
       final engine = _engine = AlertFeedEngine(ref.read(alertsApiProvider));
       if (cache != null) engine.restoreAnnounced(cache.announced);
-      unawaited(_pollLoop(gen));
+      if (_foreground) unawaited(_pollLoop(gen));
     }
   }
 
@@ -240,6 +265,7 @@ class AlertFeedNotifier extends Notifier<AlertFeedState> {
     _generation++;
     _timer?.cancel();
     _timer = null;
+    _awaitingService = null;
     await _fromService?.cancel();
     _fromService = null;
     _engine = null;
@@ -257,12 +283,62 @@ class AlertFeedNotifier extends Notifier<AlertFeedState> {
 
   // ------------------------------------------------------------------ own polling (no service)
 
+  /// One round, then the next one [interval] later: only while the app is in the foreground (a paused app schedules nothing).
+  /// Own polling: the next timer starts after the request ended, so two requests never overlap. Service mode: asks the service
+  /// for a poll unless its previous answer is still outstanding.
   Future<void> _pollLoop(int gen) async {
-    if (!_current(gen)) return;
-    await _pollOnce(gen);
-    if (!_current(gen)) return;
+    if (!_current(gen) || !_foreground) return;
+    _timer?.cancel();
+    _timer = null;
+    if (state.serviceMode) {
+      _askService();
+    } else {
+      await _pollOnce(gen);
+    }
+    _scheduleNext(gen);
+  }
+
+  void _scheduleNext(int gen) {
+    if (!_current(gen) || !_foreground) return;
+    _timer?.cancel();
     final schedule = debugSchedule ?? Timer.new;
     _timer = schedule(interval, () => unawaited(_pollLoop(gen)));
+  }
+
+  void _askService() {
+    final since = _awaitingService;
+    if (since != null && DateTime.now().difference(since) < const Duration(seconds: 20)) return;
+    _awaitingService = DateTime.now();
+    _platform.sendToService({'type': AlertMsg.pollNow});
+  }
+
+  /// The app went to the background (false: the timer stops) or came to the front (true: poll at once, then every [interval]).
+  /// The Android service keeps polling in the background as before.
+  void setForeground(bool foreground) {
+    if (foreground == _foreground) return;
+    _foreground = foreground;
+    if (!state.running) return;
+    _timer?.cancel();
+    _timer = null;
+    if (foreground) unawaited(_pollLoop(_generation));
+  }
+
+  bool get isForeground => _foreground;
+
+  /// The zones list as loaded now (zoneId → current name): replaces the previous names as a whole (a name read earlier is never
+  /// kept) and goes to the service, so notifications name the zone like the app does.
+  void setZoneNames(Map<String, String> names) {
+    _zoneNames = {for (final e in names.entries) e.key.trim().toLowerCase(): e.value};
+    if (state.serviceMode) _platform.sendToService({'type': AlertMsg.zones, 'zones': _zoneNames});
+  }
+
+  FeedAlert _withZoneName(FeedAlert a) => a.copyWith(zone: alertZoneTextFrom(a, _zoneNames[a.zoneId?.trim().toLowerCase()]));
+
+  void _toast(Iterable<FeedAlert> alerts) {
+    if (!_foreground) return;
+    for (final a in alerts) {
+      state = state.copyWith(toast: _withZoneName(a), toastSeq: state.toastSeq + 1);
+    }
   }
 
   Future<void> _pollOnce(int gen) async {
@@ -274,12 +350,13 @@ class AlertFeedNotifier extends Notifier<AlertFeedState> {
       if (!_current(gen)) return;
       for (final a in poll.newAlerts) {
         try {
-          await _platform.show(a);
+          await _platform.show(_withZoneName(a));
         } catch (_) {
           // A notification that cannot be shown must not stop the list.
         }
       }
       _apply(poll.snapshot);
+      _toast(poll.toasts);
       unawaited(_writeCache(poll.snapshot, engine.announced));
     } catch (e) {
       if (_current(gen)) state = state.copyWith(error: e);
@@ -304,10 +381,14 @@ class AlertFeedNotifier extends Notifier<AlertFeedState> {
     if (!ref.mounted || !state.running) return;
     switch (m['type']) {
       case AlertMsg.snapshot:
+        _awaitingService = null;
         final s = AlertSnapshot.fromJson(m['snapshot']);
         _apply(s);
+        final toasts = m['toasts'];
+        if (toasts is List) _toast([for (final t in toasts) ?FeedAlert.tryParse(t)]);
         unawaited(_writeCache(s, const {}));
       case AlertMsg.error:
+        _awaitingService = null;
         final status = m['status'];
         state = state.copyWith(
           error: ApiException(
@@ -325,7 +406,8 @@ class AlertFeedNotifier extends Notifier<AlertFeedState> {
   Future<void> pollNow() async {
     if (!state.running) return;
     if (state.serviceMode) {
-      _platform.sendToService({'type': AlertMsg.pollNow});
+      _awaitingService = null; // asked by the user (refresh, Retry, acknowledge): not held back by the timer's rule
+      _askService();
     } else {
       await _pollOnce(_generation);
     }

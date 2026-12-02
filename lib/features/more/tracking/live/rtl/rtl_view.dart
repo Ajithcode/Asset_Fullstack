@@ -1,3 +1,4 @@
+import 'package:asset360_mobile/data/tracking/device_id.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -142,11 +143,11 @@ class _RealTimeLocationViewState extends ConsumerState<RealTimeLocationView> {
   }
 
   /// No location: the FULL plan, nothing blinks or dims, and "No location yet for `name`: `reason`".
-  Future<void> _noLocation(RtlAsset a, String why, {required bool openCard}) async {
+  Future<void> _noLocation(RtlAsset a, String why, {required bool openCard, String? note}) async {
     if (!mounted) return;
     setState(() {
       _focusAsset = null;
-      _note = rtlNoLocationMessage(a, why);
+      _note = note == null ? rtlNoLocationMessage(a, why) : '$note. ${rtlNoLocationMessage(a, why)}';
       _selected = null;
       _focusNonce++; // fit the whole plan
     });
@@ -157,9 +158,12 @@ class _RealTimeLocationViewState extends ConsumerState<RealTimeLocationView> {
   /// marker blink and dim every other marker (not hidden, not clustered), select it (and open its card). Without a
   /// location (no tag, stale, gateway not plotted, no zone, no floor plan) the plan stays fully shown, nothing is
   /// dimmed and a message says "No location yet for `name`: `reason`".
-  Future<void> _show(RtlAsset a, {bool openCard = true}) async {
+  ///
+  /// [note] = Locate on a SUB asset: [a] is its PARENT and the note says so ("MLB is on Trolley_01"; shown instead of the cleared
+  /// note, closed with the Clear chip).
+  Future<void> _show(RtlAsset a, {bool openCard = true, String? note}) async {
     final why = rtlNoLocationReason(a);
-    if (why != null) return _noLocation(a, why, openCard: openCard);
+    if (why != null) return _noLocation(a, why, openCard: openCard, note: note);
     final floor = await _floorOf(a);
     RtlFloorPlanChoice? choice;
     if (floor != null) {
@@ -170,7 +174,7 @@ class _RealTimeLocationViewState extends ConsumerState<RealTimeLocationView> {
       }
     }
     if (!mounted) return;
-    if (floor == null || choice is! RtlPlanChoice) return _noLocation(a, rtlNoFloorPlanReason, openCard: openCard);
+    if (floor == null || choice is! RtlPlanChoice) return _noLocation(a, rtlNoFloorPlanReason, openCard: openCard, note: note);
     // Is it drawn on that plan (a zone of the plan, else a plotted gateway)?
     var zones = const <MapZone>[];
     var plots = const <MapPlot>[];
@@ -182,13 +186,13 @@ class _RealTimeLocationViewState extends ConsumerState<RealTimeLocationView> {
     }
     if (!mounted) return;
     final drawn = placeAssets([a], plots, zones: zones, frame: PlanFrame.forAspect(1)).notOnPlan.isEmpty;
-    if (!drawn) return _noLocation(a, rtlUnplacedReason(a), openCard: openCard);
+    if (!drawn) return _noLocation(a, rtlUnplacedReason(a), openCard: openCard, note: note);
     setState(() {
       _floorId = floor;
       _selected = a.assetId;
       _focusAsset = a.assetId;
       _focusNonce++;
-      _note = null;
+      _note = note;
     });
     if (openCard) await showRtlAssetSheet(context, a, onShowOnMap: () => _show(a, openCard: false));
   }
@@ -217,7 +221,7 @@ class _RealTimeLocationViewState extends ConsumerState<RealTimeLocationView> {
   }
 
   void _onFollow() {
-    final gw = _follow?.gateway?.gatewayId?.toLowerCase();
+    final gw = _follow?.gateway?.gatewayId == null ? null : normaliseDeviceId(_follow!.gateway!.gatewayId);
     if (gw != null && _followGateway != null && gw != _followGateway) {
       // The tag is heard by another gateway: read the overview now (the server says which zone that is).
       unawaited(ref.read(rtlProvider.notifier).refresh());
@@ -264,7 +268,7 @@ class _RealTimeLocationViewState extends ConsumerState<RealTimeLocationView> {
       assets = c.read(rtlProvider).overview?.assets ?? const [];
     }
     if (!mounted) return;
-    await showLocateAssetSheet(context, assets: assets, onTarget: (a) => _show(a));
+    await showLocateAssetSheet(context, assets: assets, onTarget: (a, {note}) => _show(a, note: note));
   }
 
   Future<void> _pickLayers() async {
@@ -435,7 +439,7 @@ class _RealTimeLocationViewState extends ConsumerState<RealTimeLocationView> {
             onLayers: _pickLayers,
             // A marker tap = Locate (full plan, it blinks, the others dimmed) AND its card.
             onAsset: (a) => unawaited(_show(a)),
-            onCluster: (g, list) => showLocateAssetSheet(context, assets: list, onTarget: (a) => _show(a)),
+            onCluster: (g, list) => showLocateAssetSheet(context, assets: list, onTarget: (a, {note}) => _show(a, note: note)),
           ),
           const SizedBox(height: 8),
           const RtlLegend(),
@@ -862,7 +866,7 @@ class _MapArea extends ConsumerWidget {
                       onClearFocus: onClearFocus,
                       repeaterIds: {
                         for (final g in ref.watch(dashGatewaysProvider).value ?? const <DashGatewayStatus>[])
-                          if (g.isRepeater) g.gatewayId.toLowerCase(),
+                          if (g.isRepeater) normaliseDeviceId(g.gatewayId),
                       },
                       onGatewayTap: (g) => showRtlGatewaySheet(
                         context,

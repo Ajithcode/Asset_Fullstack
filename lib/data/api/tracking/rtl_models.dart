@@ -1,3 +1,4 @@
+import 'package:asset360_mobile/data/tracking/device_id.dart';
 import 'package:asset360_mobile/data/api/assets/json_read.dart';
 import 'package:asset360_mobile/data/api/tracking/tracking_models.dart' show jUtc;
 
@@ -46,9 +47,9 @@ class RtlOverview {
 
   /// The gateway with device id [id] (case-insensitive), or null.
   RtlGateway? gateway(String? id) {
-    final k = id?.trim().toLowerCase();
-    if (k == null || k.isEmpty) return null;
-    return gateways.where((g) => g.deviceId.toLowerCase() == k).firstOrNull;
+    final k = normaliseDeviceId(id);
+    if (k.isEmpty) return null;
+    return gateways.where((g) => normaliseDeviceId(g.deviceId) == k).firstOrNull;
   }
 
   factory RtlOverview.fromJson(Object? body) {
@@ -333,7 +334,10 @@ class RtlAsset {
   bool matches(String query) {
     final q = query.trim().toLowerCase();
     if (q.isEmpty) return true;
-    return [assetTag, name, assetId, tracker, ...tags].any((v) => v != null && v.toLowerCase().contains(q));
+    if ([assetTag, name, assetId, tracker, ...tags].any((v) => v != null && v.toLowerCase().contains(q))) return true;
+    // Device / tag ids ignore case, ':' and '-' (normaliseDeviceId): "C3:00:00:AA" finds "c30000aa".
+    final k = normaliseDeviceId(q);
+    return k.isNotEmpty && [tracker, ...tags].any((v) => v != null && normaliseDeviceId(v).contains(k));
   }
 
   factory RtlAsset.fromJson(Map<String, dynamic> j) => RtlAsset(

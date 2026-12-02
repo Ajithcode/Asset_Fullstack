@@ -18,9 +18,12 @@ import 'package:asset360_mobile/data/tracking/rtl_logic.dart' show rtlAgo;
   'critical' => (color: AppColors.red, icon: Icons.error_rounded),
   'high' => (color: AppColors.orange, icon: Icons.warning_rounded),
   'medium' => (color: AppColors.amber, icon: Icons.warning_amber_rounded),
-  'low' => (color: AppColors.blue, icon: Icons.info_rounded),
+  'low' || 'informational' || 'info' => (color: AppColors.blue, icon: Icons.info_rounded),
   _ => (color: AppColors.grey, icon: Icons.notifications_rounded),
 };
+
+/// The icon of a DEVICE alert (Device Offline / Back Online): a gateway or a repeater, never the severity icon.
+IconData alertDeviceIcon(FeedAlert a) => a.isRepeater ? Icons.cell_tower_rounded : Icons.router_rounded;
 
 /// "Alerts" (API mode; the bell opens it): the Open alerts of GET /api/alerts/feed, newest first — severity colour and
 /// icon, asset, zone, time ago — with Acknowledge per alert and Acknowledge all (after a confirmation). Works for every
@@ -234,6 +237,9 @@ class _AlertCard extends ConsumerWidget {
     final look = alertSeverityLook(a.severity);
     // The zone under its CURRENT name (zones list, keyed by the alert's zoneId); the server's text when it has no zoneId.
     final zoneText = alertZoneText(a, a.zoneId == null ? const ZoneDirectory() : ref.watch(zoneDirectoryProvider));
+    // A device alert is about a gateway / repeater: the device name is the title (no asset, nothing to open); the other
+    // alerts keep the event as the title and "asset name · asset id" (assetId may be null: only the name then).
+    final device = a.isDeviceAlert;
     final where = [zoneText, a.siteName].where((s) => s != null && s.isNotEmpty).join(' · ');
     return Container(
       key: ValueKey('alert-${a.alertId}'),
@@ -250,19 +256,39 @@ class _AlertCard extends ConsumerWidget {
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Icon(look.icon, color: look.color, size: 24, semanticLabel: a.severity),
+              Icon(
+                device ? alertDeviceIcon(a) : look.icon,
+                key: ValueKey('alert-icon-${a.alertId}'),
+                color: look.color,
+                size: 24,
+                semanticLabel: device ? (a.isRepeater ? 'Repeater' : 'Gateway') : a.severity,
+              ),
               const SizedBox(width: 10),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(a.eventType.isEmpty ? 'Alert' : a.eventType, style: AppText.bodyStrong),
-                    const SizedBox(height: 2),
-                    Text(
-                      [a.assetName, a.assetId].where((s) => s != null && s.isNotEmpty).join(' · '),
-                      key: ValueKey('alert-asset-${a.alertId}'),
-                      style: AppText.body,
-                    ),
+                    if (device) ...[
+                      Text(
+                        a.assetName.isEmpty ? (a.deviceId ?? a.alertId) : a.assetName,
+                        key: ValueKey('alert-asset-${a.alertId}'),
+                        style: AppText.bodyStrong,
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        [a.eventType, a.deviceType, a.deviceId].where((s) => s != null && s.isNotEmpty).join(' · '),
+                        key: ValueKey('alert-event-${a.alertId}'),
+                        style: AppText.body,
+                      ),
+                    ] else ...[
+                      Text(a.eventType.isEmpty ? 'Alert' : a.eventType, style: AppText.bodyStrong),
+                      const SizedBox(height: 2),
+                      Text(
+                        [a.assetName, a.assetId].where((s) => s != null && s.isNotEmpty).join(' · '),
+                        key: ValueKey('alert-asset-${a.alertId}'),
+                        style: AppText.body,
+                      ),
+                    ],
                     if (where.isNotEmpty) Text(where, style: AppText.caption),
                     if (a.message != null) ...[
                       const SizedBox(height: 4),

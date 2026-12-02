@@ -264,25 +264,21 @@ void main() {
       expect(t.calls[3].$2!['since'], '2026-11-30T10:01:01Z', reason: 'back to since calls with the full read\'s serverTime');
     });
 
-    test('zoneId (30 Nov): no 60 s full re-read while every kept alert has one (names come from the zones list); items without zoneId keep it', () async {
+    test('the Open list is re-read in full every 60 s whatever the alerts hold (a resolved Device Offline is never re-sent); in between the usual since calls', () async {
       Map<String, Object?> withZone(String id, String? zoneId) => {..._alert(id), 'zoneId': zoneId};
       final t = _Script([
         _feed('s1', 1, [withZone('AL1', '2395c570-5a95-49b0-b2ce-8fb3ae20e7a2')]),
         _feed('s2', 1, const []),
-        _feed('s3', 2, [withZone('AL2', null)]), // an outdoor geofence alert: no zoneId
-        _feed('s4', 2, const []),
-        _feed('s5', 2, [withZone('AL1', '2395c570-5a95-49b0-b2ce-8fb3ae20e7a2'), withZone('AL2', null)]),
+        _feed('s3', 1, const []),
       ]);
       final e = AlertFeedEngine(AlertsApi(t));
       final t0 = DateTime.utc(2026, 11, 30, 10);
       final p = await e.poll(now: t0);
       expect(p.snapshot.items.single.zoneId, '2395c570-5a95-49b0-b2ce-8fb3ae20e7a2', reason: 'stored with each feed item');
-      await e.poll(now: t0.add(const Duration(seconds: 70)));
-      expect(t.calls[1].$2!['since'], 's1', reason: 'every kept alert has a zoneId: the usual since call, even after 60 s');
-      await e.poll(now: t0.add(const Duration(seconds: 80))); // brings AL2 (no zoneId)
-      expect(t.calls[2].$2!['since'], 's2');
-      await e.poll(now: t0.add(const Duration(seconds: 100)));
-      expect(t.calls[3].$2, {'status': 'Open', 'limit': 100}, reason: 'an alert WITHOUT zoneId is kept and the last full read is > 60 s old: the full re-read is back');
+      await e.poll(now: t0.add(const Duration(seconds: 4)));
+      expect(t.calls[1].$2!['since'], 's1', reason: 'within 60 s: the usual since call');
+      await e.poll(now: t0.add(const Duration(seconds: 61)));
+      expect(t.calls[2].$2, {'status': 'Open', 'limit': 100}, reason: '60 s later: the full read, even though every alert has a zoneId');
     });
 
     test('an alert acknowledged elsewhere is gone after the full read even if the since call missed it', () async {
@@ -452,7 +448,7 @@ void main() {
 
     Future<void> settle() => pumpEventQueue();
 
-    test('polls every 10 s while signed in: starts at sign-in, stops at logout / server switch (and clears the list)', () async {
+    test('polls every 4 s while signed in (foreground): starts at sign-in, stops at logout / server switch (and clears the list)', () async {
       feeds([
         _feed('s1', 2, [_alert('AL1'), _alert('AL2')]),
         _feed('s2', 2, const []),
@@ -466,7 +462,7 @@ void main() {
       expect(feedCalls(), 1);
       expect(backend.calls('GET', '/api/alerts/feed').first.uri.queryParameters.containsKey('since'), isFalse);
       expect(c.read(alertFeedProvider).items, hasLength(2));
-      expect(timers.where((t) => !t.cancelled).map((t) => t.delay), [const Duration(seconds: 10)]);
+      expect(timers.where((t) => !t.cancelled).map((t) => t.delay), [const Duration(seconds: 4)]);
       timers.last.callback();
       await settle();
       expect(feedCalls(), 2);
@@ -476,7 +472,7 @@ void main() {
       await settle();
       expect(c.read(alertFeedProvider).running, isFalse);
       expect(c.read(alertFeedProvider).items, isEmpty);
-      expect(timers.last.cancelled, isTrue, reason: 'the pending 10 s timer is cancelled');
+      expect(timers.last.cancelled, isTrue, reason: 'the pending 4 s timer is cancelled');
       expect(platform.stops, greaterThanOrEqualTo(0));
       final before = feedCalls();
       timers.last.callback();
@@ -487,6 +483,65 @@ void main() {
       c.read(sessionProvider.notifier).apiSignedIn();
       await settle();
       expect(backend.calls('GET', '/api/alerts/feed').last.uri.queryParameters.containsKey('since'), isFalse);
+    });
+
+    test('4 s poll: the interval is 4 s; paused = no timer and no request; resumed = one poll at once, then every 4 s; never two requests at once', () async {
+      expect(AlertFeedNotifier.interval, const Duration(seconds: 4));
+      feeds([_feed('s1', 0, const [])]);
+      final c = container();
+      c.listen(alertFeedProvider, (_, _) {});
+      c.read(sessionProvider.notifier).apiSignedIn();
+      await settle();
+      final n = c.read(alertFeedProvider.notifier);
+      expect(feedCalls(), 1);
+      expect(timers.where((t) => !t.cancelled), hasLength(1));
+      // App paused: the pending timer is cancelled; even a stale callback does not poll.
+      final pending = timers.last;
+      n.setForeground(false);
+      expect(pending.cancelled, isTrue);
+      pending.callback();
+      await settle();
+      expect(feedCalls(), 1, reason: 'paused: no request');
+      expect(timers.where((t) => !t.cancelled), isEmpty, reason: 'paused: nothing scheduled');
+      // Back in front: one poll now, then the 4 s timer again.
+      n.setForeground(true);
+      await settle();
+      expect(feedCalls(), 2);
+      expect(timers.where((t) => !t.cancelled).map((t) => t.delay), [const Duration(seconds: 4)]);
+      // No overlap: a pollNow while a request runs does not start a second one.
+      final gate = Completer<void>();
+      backend.on('GET', '/api/alerts/feed', (_) => FakeReply(200, _feed('s2', 0, const [])));
+      final before = feedCalls();
+      final a = n.pollNow();
+      final b = n.pollNow();
+      await Future.wait([a, b, gate.future.timeout(const Duration(milliseconds: 1), onTimeout: () {})]);
+      expect(feedCalls() - before, 1, reason: 'two pollNow at once = one request');
+    });
+
+    test('4 s poll in service mode: the app asks the service every 4 s while in front (never while one answer is outstanding) and stops when paused; the service keeps its 10 s', () async {
+      final svc = _FakePlatform(service: true);
+      feeds([_feed('x', 0, const [])]);
+      final c = container(p: svc);
+      c.listen(alertFeedProvider, (_, _) {});
+      c.read(sessionProvider.notifier).apiSignedIn();
+      await settle();
+      final n = c.read(alertFeedProvider.notifier);
+      expect(timers.where((t) => !t.cancelled).map((t) => t.delay), [const Duration(seconds: 4)]);
+      int asks() => svc.sent.where((m) => m['type'] == AlertMsg.pollNow).length;
+      timers.last.callback();
+      await settle();
+      expect(asks(), 1);
+      timers.last.callback();
+      await settle();
+      expect(asks(), 1, reason: 'the previous poll has not answered yet: no overlapping request');
+      svc.fromServiceC.add({'type': AlertMsg.snapshot, 'snapshot': const AlertSnapshot(serverTime: 's', unacknowledged: 0).toJson()});
+      await settle();
+      timers.last.callback();
+      await settle();
+      expect(asks(), 2, reason: 'answered: the next 4 s tick asks again');
+      n.setForeground(false);
+      expect(timers.where((t) => !t.cancelled), isEmpty, reason: 'paused: no timer; the service keeps polling on its own');
+      expect(svc.config!.interval, const Duration(seconds: 10));
     });
 
     test('notifications: new Open In-app alerts only, once each; the sound flag decides the channel', () async {
@@ -608,7 +663,7 @@ void main() {
       expect(svc.starts, 1);
       expect(svc.config!.token, 'tok-1');
       expect(svc.config!.baseUrl, trackingBaseUrl);
-      expect(svc.config!.interval, const Duration(seconds: 10));
+      expect(svc.config!.interval, const Duration(seconds: 10), reason: 'the service\'s background poll is unchanged');
       expect(c.read(alertFeedProvider).serviceMode, isTrue);
       expect(feedCalls(), 0, reason: 'the service polls, not the app');
       // The service sends the list after each poll.
@@ -755,6 +810,57 @@ void main() {
         expect(find.text('5 min ago'), findsOneWidget);
         expect(find.byIcon(Icons.error_rounded), findsOneWidget, reason: 'Critical icon');
         expect(find.byIcon(Icons.info_rounded), findsOneWidget, reason: 'Low icon');
+      });
+
+      screenTest('device alerts: null assetId never hides the alert; device icon + device name as title; no asset details; Back Online = toast only', (tester) async {
+        const zoneId = '2395c570-5a95-49b0-b2ce-8fb3ae20e7a2';
+        backend.on('GET', '/api/real-time-location/zones', (_) => const FakeReply(200, [
+          {'zoneId': zoneId, 'mdmZoneId': 'm1', 'name': 'ZONE_1', 'floorName': 'Ground Floor'},
+        ]));
+        Map<String, Object?> device(String id, String event, String type, String devId, {String name = 'Gateway_01'}) => {
+          ..._alert(id, severity: event == 'Device Offline' ? 'Critical' : 'Informational', asset: name, zone: 'FVMI-2 · Ground Floor', channels: event == 'Device Offline' ? const ['In-app', 'Push'] : const ['In-app'], sound: event == 'Device Offline'),
+          'eventType': event,
+          'message': '$name event',
+          'assetId': null,
+          'deviceId': devId,
+          'deviceType': type,
+          'zoneId': zoneId,
+        };
+        feeds([
+          _feed('s1', 3, [
+            device('AL3', 'Device Offline', 'Repeater', 'c3000080a956', name: 'Repeater_ZONE_4'),
+            device('AL2', 'Device Offline', 'Gateway', 'AC233FC29B68', name: 'Gateway_03'),
+            _alert('AL1'),
+          ]),
+          _feed('s2', 2, [device('AL4', 'Device Back Online', 'Gateway', 'ac233fc29b68', name: 'Gateway_03')]),
+        ]);
+        final c = await pumpApp(tester);
+        await tester.tap(find.byTooltip('Alerts'));
+        await tester.pumpAndSettle();
+        expect(find.byKey(const ValueKey('alert-AL2')), findsOneWidget, reason: 'assetId null: the alert is shown');
+        expect(find.byKey(const ValueKey('alert-AL3')), findsOneWidget);
+        expect(find.text('Gateway_03'), findsOneWidget, reason: 'title = the device name');
+        expect(find.text('Repeater_ZONE_4'), findsOneWidget);
+        expect(find.byIcon(Icons.router_rounded), findsOneWidget, reason: 'gateway icon');
+        expect(find.byIcon(Icons.cell_tower_rounded), findsOneWidget, reason: 'repeater icon');
+        expect(find.textContaining('ZONE_1 · Ground Floor'), findsWidgets, reason: 'zone by zoneId, not the old "FVMI-2" text');
+        expect(find.textContaining('FVMI-2'), findsNothing);
+        expect(find.text('Defibrillator 04 · AR000151'), findsOneWidget, reason: 'asset alerts unchanged');
+        // Tapping a device alert opens nothing.
+        final location = c.read(routerProvider).routeInformationProvider.value.uri.toString();
+        await tester.tap(find.byKey(const ValueKey('alert-AL2')));
+        await tester.pumpAndSettle();
+        expect(c.read(routerProvider).routeInformationProvider.value.uri.toString(), location, reason: 'no asset details for a device alert');
+        // The next poll brings Back Online: the Offline of the same device (other case) leaves, a toast shows, nothing is notified.
+        final shownBefore = platform.shown.length;
+        unawaited(c.read(alertFeedProvider.notifier).pollNow());
+        await tester.pumpAndSettle();
+        expect(find.byKey(const ValueKey('alert-AL2')), findsNothing, reason: 'AL2 (AC233FC29B68) removed by Back Online of ac233fc29b68');
+        expect(find.byKey(const ValueKey('alert-AL3')), findsOneWidget, reason: 'another device stays');
+        expect(find.byKey(const ValueKey('alert-AL4')), findsOneWidget);
+        expect(find.textContaining('Gateway_03 · is back online'), findsOneWidget, reason: 'in-app toast');
+        expect(platform.shown.length, shownBefore, reason: 'no system notification for Back Online');
+        expect(c.read(alertFeedProvider).unacknowledged, 2, reason: 'the badge is the server\'s count');
       });
 
       screenTest('Acknowledge on one alert: POST, the card leaves; an error shows a message with Retry', (tester) async {

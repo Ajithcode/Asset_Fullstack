@@ -1,3 +1,4 @@
+import 'package:asset360_mobile/data/tracking/device_id.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show ProviderListenable;
 
@@ -173,10 +174,10 @@ Future<AssetMapTarget> resolveAssetMapTarget(ProviderContainer c, String assetRe
     };
     final mine = [
       for (final u in updates)
-        if (tags.contains(u.tagId.trim().toLowerCase())) u,
+        if (tags.contains(normaliseDeviceId(u.tagId))) u,
     ]..sort((a, b) => (b.lastChangedAt ?? DateTime(0)).compareTo(a.lastChangedAt ?? DateTime(0)));
     final gw = mine.firstOrNull?.lastToGatewayId;
-    final dp = gw == null ? null : devicePlaces(plans, const LocationMasterData())[gw.trim().toLowerCase()];
+    final dp = gw == null ? null : devicePlaces(plans, const LocationMasterData())[normaliseDeviceId(gw)];
     if (dp != null) {
       final plan = plans.where((d) => d.plan.floorPlanId == dp.plan.floorPlanId).firstOrNull;
       final plot = plan?.plots.where((p) => p.assetId?.toLowerCase() == id).firstOrNull;

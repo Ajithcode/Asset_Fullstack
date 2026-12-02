@@ -33,13 +33,16 @@ class AlertSnapshot {
 
 /// One poll: the list after it and the alerts to notify.
 class AlertPoll {
-  const AlertPoll({required this.snapshot, this.newAlerts = const []});
+  const AlertPoll({required this.snapshot, this.newAlerts = const [], this.toasts = const []});
 
   final AlertSnapshot snapshot;
 
   /// Alerts seen for the first time that are Open and have the In-app channel (oldest first). Empty on the first
   /// poll: what was already open when the app started is listed, not announced.
   final List<FeedAlert> newAlerts;
+
+  /// "Device Back Online" alerts seen for the first time: an in-app toast only (no sound, no system notification).
+  final List<FeedAlert> toasts;
 }
 
 /// The polling logic of docs/api/MOBILE-ALERTS.md, with no platform in it (runs in the app and in the Android
@@ -48,11 +51,12 @@ class AlertPoll {
 /// - every next call sends the previous response's `serverTime` as `since`, exactly as received (the server's
 ///   clock, never the phone's) and no `status`, so an alert acknowledged elsewhere comes back with another status;
 /// - an item that is Open is kept / updated; any other status drops it from the list;
+/// - a "Device Back Online" item removes the open "Device Offline" items of the same device (ids compared with
+///   [normaliseDeviceId]): the server resolves the Offline alert and the feed does not re-send it; the badge is the server's count;
 /// - an alertId is announced at most once;
-/// - the `zone` text is the CURRENT MDM zone name at read time, so a kept alert would show an old name after a rename. Items
-///   with a `zoneId` (30 Nov) are mapped to the current name through the zones list when shown, so they need nothing more; only
-///   while a kept item has NO `zoneId` (older server / outdoor geofence) the Open list is read again from scratch (no `since`)
-///   at least every [fullReadEvery] (60 s) and replaces the kept items.
+/// - the Open list is read again from scratch (`status=Open`, no `since`) at least every [fullReadEvery] (60 s) and replaces the
+///   kept items: this drops every stale item (a resolved Device Offline is never re-sent by the `since` calls, a renamed zone
+///   keeps its old text). Zone names are mapped by `zoneId` through the zones list when shown.
 class AlertFeedEngine {
   AlertFeedEngine(this.api, {this.firstLimit = 100, this.nextLimit = 200, this.maxItems = 200, this.fullReadEvery = const Duration(seconds: 60)});
 
@@ -98,8 +102,7 @@ class AlertFeedEngine {
   Future<AlertPoll> poll({DateTime? now}) async {
     final firstCall = _since == null;
     final at = now ?? DateTime.now().toUtc();
-    final needsFullRead = _items.values.any((a) => a.zoneId == null);
-    final full = firstCall || _lastFull == null || (needsFullRead && at.difference(_lastFull!) >= fullReadEvery);
+    final full = firstCall || _lastFull == null || at.difference(_lastFull!) >= fullReadEvery;
     final feed = full
         ? await api.feed(status: alertStatusOpen, limit: firstLimit)
         : await api.feed(since: _since, limit: nextLimit);
@@ -107,18 +110,47 @@ class AlertFeedEngine {
     // Only a server time ever becomes `since`; without one the previous value stays.
     if (feed.serverTime != null) _since = feed.serverTime;
     final announce = <FeedAlert>[];
+    final toasts = <FeedAlert>[];
     if (full) _items.clear();
     for (final a in feed.items.reversed) {
       if (a.isOpen) {
         _items[a.alertId] = a;
-        if (_announced.add(a.alertId) && !_first && a.wantsInApp) announce.add(a);
+        if (a.isDeviceBackOnline) {
+          // An Offline of the same reply that this Back Online already resolved is not announced either.
+          final gone = dropOfflineOf(a);
+          announce.removeWhere((x) => gone.contains(x.alertId));
+        }
+        if (_announced.add(a.alertId) && !_first && a.wantsInApp) {
+          // Back Online is informational: a toast, never a system notification or a sound.
+          (a.isDeviceBackOnline ? toasts : announce).add(a);
+        }
       } else {
         _items.remove(a.alertId);
       }
     }
+    // A full read can also hold an Offline together with its later Back Online (e.g. after a long pause): the same rule.
+    if (full) {
+      for (final a in _items.values.where((a) => a.isDeviceBackOnline).toList()) {
+        dropOfflineOf(a);
+      }
+    }
     _first = false;
     _unacknowledged = feed.unacknowledged;
-    return AlertPoll(snapshot: _build(now), newAlerts: announce);
+    return AlertPoll(snapshot: _build(now), newAlerts: announce, toasts: toasts);
+  }
+
+  /// Removes the open "Device Offline" items of the device of [backOnline] (same normalised `deviceId`, raised before it).
+  /// Returns the ids removed.
+  Set<String> dropOfflineOf(FeedAlert backOnline) {
+    final key = backOnline.deviceKey;
+    if (key.isEmpty) return const {};
+    final at = backOnline.raisedAt;
+    final gone = <String>{
+      for (final a in _items.values)
+        if (a.isDeviceOffline && a.deviceKey == key && (at == null || a.raisedAt == null || !a.raisedAt!.isAfter(at))) a.alertId,
+    };
+    _items.removeWhere((id, _) => gone.contains(id));
+    return gone;
   }
 
   /// The list right after the user acknowledged [alertId] here (the next poll confirms it).
@@ -160,9 +192,10 @@ AlertChannel alertChannelOf(FeedAlert a) => a.sound ? AlertChannel.sound : Alert
 /// Notification title: severity and what happened ("High · Geofence Exit").
 String alertNotificationTitle(FeedAlert a) => [a.severity, a.eventType].where((s) => s.isNotEmpty).join(' · ');
 
-/// Notification text: the asset and its zone ("Defibrillator 04 · Zone A · floor2"), else the message.
-String alertNotificationBody(FeedAlert a) {
-  final where = [a.assetName, a.zone].where((s) => s != null && s.isNotEmpty).join(' · ');
+/// Notification text: the asset (a device alert: the device name) and its zone ("Defibrillator 04 · Zone A · floor2"), else the
+/// message. [zone] = the zone text under its CURRENT name when the caller knows it (see `alertZoneText`), else the server's.
+String alertNotificationBody(FeedAlert a, {String? zone}) {
+  final where = [a.assetName, zone ?? a.zone].where((s) => s != null && s.isNotEmpty).join(' · ');
   return where.isNotEmpty ? where : (a.message ?? a.alertId);
 }
 

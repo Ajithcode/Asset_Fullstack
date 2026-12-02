@@ -1,3 +1,4 @@
+import 'package:asset360_mobile/data/tracking/device_id.dart';
 import 'dart:async';
 import 'dart:convert';
 
@@ -12,7 +13,7 @@ import 'package:asset360_mobile/data/tracking/device_status.dart';
 /// RealTimeLocationEndpoints.cs). Parsing never throws.
 
 /// Tag ids compare ignoring case, ':' and '-' (`C3:00:00:AA:BB:01` = `c30000aabb01`).
-String tagKey(String id) => id.replaceAll(':', '').replaceAll('-', '').replaceAll(' ', '').trim().toLowerCase();
+String tagKey(String id) => normaliseDeviceId(id);
 
 /// One tag with the gateway / zone that hears it (reading fields included).
 class TagLocation {

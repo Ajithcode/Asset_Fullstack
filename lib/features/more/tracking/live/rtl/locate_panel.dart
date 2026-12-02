@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -6,7 +8,10 @@ import 'package:intl/intl.dart';
 import 'package:asset360_mobile/app/theme/app_colors.dart';
 import 'package:asset360_mobile/app/theme/app_text.dart';
 import 'package:asset360_mobile/core/widgets/widgets.dart';
+import 'package:asset360_mobile/data/api/assets/asset_hierarchy.dart' show HierarchyItem;
 import 'package:asset360_mobile/data/repositories/rtl_repository.dart';
+import 'package:asset360_mobile/data/repositories/sub_assets_repository.dart' show subAssetIndexProvider;
+import 'package:asset360_mobile/data/tracking/sub_asset_locate.dart';
 import 'package:asset360_mobile/data/tracking/locate_commands.dart';
 import 'package:asset360_mobile/data/tracking/locate_session.dart';
 import 'package:asset360_mobile/features/more/tracking/live/rtl/rtl_ui.dart';
@@ -14,11 +19,13 @@ import 'package:asset360_mobile/features/more/tracking/live/rtl/rtl_ui.dart';
 // ------------------------------------------------------------------ Locate Asset (picker)
 
 /// "Locate Asset" sheet: search + the overview's assets; target icon = [onTarget] (switch floor,
-/// zoom, select, open card), indicator icon = the LED / buzzer panel.
+/// zoom, select, open card), indicator icon = the LED / buzzer panel. Sub assets (Asset Hierarchy, loaded once) are
+/// counted under their parent and found by name / code / type: the PARENT is listed with the sub asset highlighted;
+/// Locate on a sub asset calls [onTarget] with the PARENT and a `note` ("MLB is on Trolley_01"), LED / buzzer uses the parent's tag.
 Future<void> showLocateAssetSheet(
   BuildContext context, {
   required List<RtlAsset> assets,
-  required ValueChanged<RtlAsset> onTarget,
+  required void Function(RtlAsset asset, {String? note}) onTarget,
 }) {
   return showModalBottomSheet<void>(
     context: context,
@@ -32,33 +39,41 @@ Future<void> showLocateAssetSheet(
       builder: (_, scroll) => _LocateAssetList(
         assets: assets,
         scroll: scroll,
-        onTarget: (a) {
+        onTarget: (a, {note}) {
           Navigator.pop(sheet);
-          onTarget(a);
+          onTarget(a, note: note);
         },
       ),
     ),
   );
 }
 
-class _LocateAssetList extends StatefulWidget {
+class _LocateAssetList extends ConsumerStatefulWidget {
   const _LocateAssetList({required this.assets, required this.scroll, required this.onTarget});
 
   final List<RtlAsset> assets;
   final ScrollController scroll;
-  final ValueChanged<RtlAsset> onTarget;
+  final void Function(RtlAsset asset, {String? note}) onTarget;
 
   @override
-  State<_LocateAssetList> createState() => _LocateAssetListState();
+  ConsumerState<_LocateAssetList> createState() => _LocateAssetListState();
 }
 
-class _LocateAssetListState extends State<_LocateAssetList> {
+class _LocateAssetListState extends ConsumerState<_LocateAssetList> {
   String _q = '';
+
+  /// LED / buzzer for [a] (the asset itself, or the PARENT of a sub asset).
+  Future<void> _led(RtlAsset a, {String? note}) async {
+    final closeAll = await showLocatePanel(context, a, fromList: true, note: note);
+    if (closeAll == true && mounted) Navigator.pop(context);
+  }
 
   @override
   Widget build(BuildContext context) {
     final now = rtlNow();
-    final list = [for (final a in widget.assets) if (a.matches(_q)) a];
+    // GET asset-hierarchy once (the provider caches it); until it is there (or when it failed) the list has no sub assets.
+    final index = ref.watch(subAssetIndexProvider).value;
+    final list = locateEntries(widget.assets, index, _q);
     return ListView(
       controller: widget.scroll,
       padding: EdgeInsets.fromLTRB(20, 0, 20, 24 + MediaQuery.paddingOf(context).bottom),
@@ -82,7 +97,19 @@ class _LocateAssetListState extends State<_LocateAssetList> {
                 : 'No asset matches "$_q".',
           )
         else
-          for (final a in list)
+          for (final e in list) ...[
+            _assetTile(context, e, now),
+            for (final sub in e.matchedSubs) _subTile(context, e.asset, sub),
+          ],
+      ],
+    );
+  }
+
+  Widget _assetTile(BuildContext context, LocateEntry e, DateTime now) {
+    final a = e.asset;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
             ListTile(
               key: ValueKey('locate-row-${a.assetId}'),
               contentPadding: EdgeInsets.zero,
@@ -113,17 +140,73 @@ class _LocateAssetListState extends State<_LocateAssetList> {
                       key: ValueKey('locate-led-${a.assetId}'),
                       icon: const Icon(Icons.wb_twilight_rounded),
                       onPressed: a.hasTags
-                          ? () async {
-                              final closeAll = await showLocatePanel(context, a, fromList: true);
-                              if (closeAll == true && context.mounted) Navigator.pop(context);
-                            }
+                          ? () => _led(a)
                           : null,
                     ),
                   ),
                 ],
               ),
             ),
+        if (e.subs.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.only(left: 24, bottom: 6),
+            child: Text(
+              subAssetCountText(e.subs.length),
+              key: ValueKey('locate-subcount-${a.assetId}'),
+              style: AppText.caption,
+            ),
+          ),
       ],
+    );
+  }
+
+  /// A matching sub asset under its PARENT [parent] (highlighted): Locate shows the parent with a note, LED / buzzer is the
+  /// parent's tag ("No tag linked" and nothing sent when the parent has none).
+  Widget _subTile(BuildContext context, RtlAsset parent, HierarchyItem sub) {
+    final kind = [sub.assetTag, sub.assetTypeName].where((v) => v != null && v.isNotEmpty).join(' · ');
+    return Container(
+      key: ValueKey('locate-sub-row-${parent.assetId}-${sub.id}'),
+      margin: const EdgeInsets.only(left: 16, bottom: 6),
+      padding: const EdgeInsets.only(left: 10),
+      decoration: BoxDecoration(
+        color: AppColors.primary.withValues(alpha: .08),
+        borderRadius: BorderRadius.circular(8),
+        border: Border(left: BorderSide(color: AppColors.primary, width: 3)),
+      ),
+      child: ListTile(
+        dense: true,
+        contentPadding: EdgeInsets.zero,
+        title: Text(sub.name.isEmpty ? 'Sub asset' : sub.name, style: AppText.bodyStrong, maxLines: 1, overflow: TextOverflow.ellipsis),
+        subtitle: Text(
+          [if (kind.isNotEmpty) kind, 'Sub asset of ${parent.name.isEmpty ? parent.tagLabel : parent.name}'].join(' · '),
+          style: AppText.caption,
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+        ),
+        trailing: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            IconButton(
+              key: ValueKey('locate-sub-target-${sub.id}'),
+              tooltip: 'Show the parent on the map',
+              icon: const Icon(Icons.gps_fixed_rounded),
+              onPressed: () => widget.onTarget(parent, note: subAssetLocateNote(sub, parent)),
+            ),
+            IconButton(
+              key: ValueKey('locate-sub-led-${sub.id}'),
+              tooltip: parent.hasTags ? "Blink / beep the parent's tag" : 'No tag linked',
+              icon: const Icon(Icons.wb_twilight_rounded),
+              onPressed: () {
+                if (!parent.hasTags) {
+                  context.showSnack('No tag linked');
+                  return;
+                }
+                unawaited(_led(parent, note: subAssetLocateNote(sub, parent)));
+              },
+            ),
+          ],
+        ),
+      ),
     );
   }
 }
@@ -134,7 +217,7 @@ class _LocateAssetListState extends State<_LocateAssetList> {
 /// Layout: docs/design/locate_asset_led_buzzer_panel_mockup.html. [fromList] = opened from the
 /// Locate Asset list: the header's back arrow returns to it. Completes with true when × closed it
 /// (the list closes too).
-Future<bool?> showLocatePanel(BuildContext context, RtlAsset asset, {bool fromList = false}) {
+Future<bool?> showLocatePanel(BuildContext context, RtlAsset asset, {bool fromList = false, String? note}) {
   if (!asset.hasTags) {
     context.showSnack('No tag linked');
     return Future.value();
@@ -147,14 +230,16 @@ Future<bool?> showLocatePanel(BuildContext context, RtlAsset asset, {bool fromLi
       expand: false,
       initialChildSize: .9,
       maxChildSize: .95,
-      builder: (_, scroll) => LocatePanel(asset: asset, scroll: scroll, fromList: fromList),
+      builder: (_, scroll) => LocatePanel(asset: asset, scroll: scroll, fromList: fromList, note: note),
     ),
   );
 }
 
 class LocatePanel extends ConsumerStatefulWidget {
-  const LocatePanel({super.key, required this.asset, this.scroll, this.fromList = false});
+  const LocatePanel({super.key, required this.asset, this.scroll, this.fromList = false, this.note});
 
+  /// Shown under the asset when the panel was opened for a sub asset ("MLB is on Trolley_01"): the commands go to the parent's tag.
+  final String? note;
   final RtlAsset asset;
   final ScrollController? scroll;
   final bool fromList;
@@ -308,6 +393,10 @@ class _LocatePanelState extends ConsumerState<LocatePanel> {
             ],
           ),
         ),
+        if (widget.note != null) ...[
+          const SizedBox(height: 6),
+          Text(widget.note!, key: const ValueKey('locate-sub-note'), style: AppText.caption),
+        ],
         if (a.tags.length > 1) ...[
           const SizedBox(height: 10),
           _Labeled(
