@@ -72,7 +72,7 @@ Same three endpoints, same paths and parameters. Added (2 Dec, backend `7a993396
 | `assetId` | `null` | `null` |
 | `assetName` | the device name (e.g. `Gateway_01`) | the device name |
 | `zone` / `zoneId` | the zone the device is plotted in (`zone · floor`) | same |
-| `message` | `<name> (<id>, gateway|repeater) offline since HH:mm – last seen N min ago` (HH:mm in Asia/Kolkata) | `<name> (<id>, …) is back online – data received at HH:mm` |
+| `message` | `<name> (<id>, gateway or repeater) offline since HH:mm – last seen N min ago` (HH:mm in Asia/Kolkata) | `<name> (<id>, …) is back online – data received at HH:mm` |
 
 **Rules the app must follow**
 
