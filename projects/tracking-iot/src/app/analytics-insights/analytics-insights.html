@@ -2,20 +2,20 @@
   <nav class="crumbs" aria-label="Breadcrumb"><span>IoT &amp; Tracking</span><span class="sep" aria-hidden="true">›</span><strong>Analytics &amp; Insights</strong></nav>
   <header class="ai-head">
     <h1>Analytics &amp; Insights</h1>
-    <p>Understand asset movement, device reliability and telemetry patterns across your connected estate.</p>
+    <p>Zone occupancy, dwell, movement, alerts and gateway uptime, from the real location and device data.</p>
   </header>
 
   <!-- ===== Filters ===== -->
   <div class="filters">
     <label class="field"><span class="field-label">Site</span>
-      <select class="control" [(ngModel)]="site"><option value="">Select Site</option><option *ngFor="let s of sites" [value]="s">{{ s }}</option></select></label>
+      <select class="control" [(ngModel)]="site" (ngModelChange)="load(true)"><option value="">Select Site</option><option *ngFor="let s of sites" [value]="s">{{ s }}</option></select></label>
     <div class="field field--range"><span class="field-label" id="ai-range">Date range</span>
       <span class="menu-wrap">
         <button type="button" class="control range-btn" aria-labelledby="ai-range" (click)="$event.stopPropagation(); rangeOpen = !rangeOpen; menuOpen = ''" [attr.aria-expanded]="rangeOpen">
           <lucide-icon [img]="icons.CalendarDays" [size]="17"></lucide-icon><span class="range-preset">{{ presetLabel }}</span><span class="range-dates">{{ rangeLabel }}</span><lucide-icon class="chev" [img]="icons.ChevronDown" [size]="16"></lucide-icon></button>
         <div *ngIf="rangeOpen" class="pop range-pop" (click)="$event.stopPropagation()">
           <div class="preset-list">
-            <button type="button" *ngFor="let p of ['7', '30', '90', 'month']" [class.is-on]="preset === p" (click)="setPreset($any(p))">{{ p === 'month' ? 'This month' : 'Last ' + p + ' days' }}</button>
+            <button type="button" *ngFor="let p of ['7', '30', 'month']" [class.is-on]="preset === p" (click)="setPreset($any(p))">{{ p === 'month' ? 'This month' : 'Last ' + p + ' days' }}</button>
           </div>
           <div class="custom">
             <span class="field-label">Custom range</span>
@@ -27,9 +27,9 @@
       </span>
     </div>
     <label class="field"><span class="field-label">Asset Type</span>
-      <select class="control" [(ngModel)]="assetType"><option value="">Select Asset Type</option><option *ngFor="let t of assetTypes" [value]="t">{{ t }}</option></select></label>
+      <select class="control" [(ngModel)]="assetType" (ngModelChange)="load(true)"><option value="">Select Asset Type</option><option *ngFor="let t of assetTypes" [value]="t">{{ t }}</option></select></label>
     <label class="field"><span class="field-label">Device Technology</span>
-      <select class="control" [(ngModel)]="tech"><option value="">Select Device Technology</option><option *ngFor="let t of techs" [value]="t">{{ t }}</option></select></label>
+      <select class="control" [(ngModel)]="tech" (ngModelChange)="load(true)"><option value="">Select Device Technology</option><option *ngFor="let t of techs" [value]="t">{{ t }}</option></select></label>
     <div class="head-actions">
       <span class="menu-wrap">
         <button type="button" class="btn btn-outline" (click)="toggleMenu('views', $event)" [attr.aria-expanded]="menuOpen === 'views'"><lucide-icon [img]="icons.Bookmark" [size]="17"></lucide-icon>Save View</button>
@@ -58,19 +58,19 @@
   <div class="kpis" *ngIf="a.kpi as k">
     <div class="card kpi">
       <span class="kpi-ic kpi-ic--violet"><lucide-icon [img]="icons.Activity" [size]="28"></lucide-icon></span>
-      <div class="kpi-body"><span class="kpi-label">Average Device Uptime <lucide-icon class="info" [img]="icons.Info" [size]="14" title="Average share of time devices were connected in the period. Change is in percentage points."></lucide-icon></span>
+      <div class="kpi-body"><span class="kpi-label">Average Device Uptime <lucide-icon class="info" [img]="icons.Info" [size]="14" title="Average share of 2-minute slots with data from the plotted gateways and repeaters (a repeater also counts when a gateway hears its beacon). Devices not in use are left out. Covers the last 7 days at most."></lucide-icon></span>
         <div class="kpi-line"><strong>{{ k.uptime === null ? '—' : (k.uptime | number: '1.1-1') + '%' }}</strong><span *ngIf="k.uptimeDelta !== null" class="delta" [class.up]="k.uptimeDelta >= 0" [class.down]="k.uptimeDelta < 0">{{ k.uptimeDelta >= 0 ? '▲' : '▼' }} {{ fmtDelta(k.uptimeDelta) }}</span></div>
-        <span class="kpi-note">{{ loading ? 'Loading…' : 'vs previous ' + a.days.length + ' days' }}</span></div>
+        <span class="kpi-note">{{ loading ? 'Loading…' : 'last ' + (a.data?.uptimeDays ?? 0) + ' days' }}</span></div>
     </div>
     <div class="card kpi">
       <span class="kpi-ic kpi-ic--teal"><lucide-icon [img]="icons.MapPin" [size]="28"></lucide-icon></span>
-      <div class="kpi-body"><span class="kpi-label">Location Coverage <lucide-icon class="info" [img]="icons.Info" [size]="14" title="Share of tracked assets with a valid location fix in the period. Change is in percentage points."></lucide-icon></span>
+      <div class="kpi-body"><span class="kpi-label">Location Coverage <lucide-icon class="info" [img]="icons.Info" [size]="14" title="Share of tag-linked assets that were seen in a zone in the period. Change is in percentage points."></lucide-icon></span>
         <div class="kpi-line"><strong>{{ k.coverage === null ? '—' : (k.coverage | number: '1.1-1') + '%' }}</strong><span *ngIf="k.coverageDelta !== null" class="delta" [class.up]="k.coverageDelta >= 0" [class.down]="k.coverageDelta < 0">{{ k.coverageDelta >= 0 ? '▲' : '▼' }} {{ fmtDelta(k.coverageDelta) }}</span></div>
         <span class="kpi-note">{{ loading ? 'Loading…' : 'vs previous ' + a.days.length + ' days' }}</span></div>
     </div>
     <div class="card kpi">
       <span class="kpi-ic kpi-ic--violet"><lucide-icon [img]="icons.Database" [size]="28"></lucide-icon></span>
-      <div class="kpi-body"><span class="kpi-label">Telemetry Events <lucide-icon class="info" [img]="icons.Info" [size]="14" title="Messages received from devices (locations, sensor readings, heartbeats)."></lucide-icon></span>
+      <div class="kpi-body"><span class="kpi-label">Location Events <lucide-icon class="info" [img]="icons.Info" [size]="14" title="Zone entries and exits plus alerts raised in the period."></lucide-icon></span>
         <div class="kpi-line"><strong [title]="k.events === null ? '' : (k.events | number: '1.0-0') ?? ''">{{ k.events === null ? '—' : fmtCompact(k.events) }}</strong><span *ngIf="k.eventsDelta !== null" class="delta" [class.up]="k.eventsDelta >= 0" [class.down]="k.eventsDelta < 0">{{ k.eventsDelta >= 0 ? '▲' : '▼' }} {{ fmtDelta(k.eventsDelta) }}</span></div>
         <span class="kpi-note">{{ loading ? 'Loading…' : 'vs previous ' + a.days.length + ' days' }}</span></div>
     </div>
@@ -88,7 +88,7 @@
     <section class="card chart-card" aria-labelledby="ai-conn">
       <div class="chart-head"><h2 id="ai-conn">Device Connectivity Trend <lucide-icon class="info" [img]="icons.Info" [size]="15" title="Devices online, in warning (weak signal / late heartbeat) and offline each day."></lucide-icon></h2>
         <span class="chart-date"><lucide-icon [img]="icons.CalendarDays" [size]="15"></lucide-icon>{{ rangeLabel }}</span></div>
-      <p *ngIf="!conn" class="muted">No data available</p>
+      <p *ngIf="!conn" class="muted">Not available</p>
       <div class="chart-wrap" (mouseleave)="hoverDay = null" *ngIf="conn as c">
         <svg [attr.viewBox]="'0 0 ' + lw + ' ' + lh" class="chart" role="img" aria-label="Devices online, warning and offline per day">
           <g class="grid"><line *ngFor="let t of c.ticks" [attr.x1]="pad.l" [attr.x2]="lw - pad.r" [attr.y1]="t.y" [attr.y2]="t.y"></line></g>
@@ -106,7 +106,7 @@
           <rect *ngFor="let x of c.xs; let i = index" class="hit" [attr.x]="x - (c.xs.length > 1 ? (c.xs[1] - c.xs[0]) / 2 : 10)" [attr.y]="pad.t" [attr.width]="c.xs.length > 1 ? c.xs[1] - c.xs[0] : 20" [attr.height]="lh - pad.t - pad.b" (mouseenter)="hoverDay = i"></rect>
         </svg>
         <div *ngIf="hoverDay !== null" class="tip" [style.left.%]="(c.xs[hoverDay] / lw) * 100">
-          <strong>{{ fmtDate(a.days[hoverDay]) }}</strong>
+          <strong>{{ fmtDate(a.connectivity.days[hoverDay]) }}</strong>
           <span><i [style.background]="connColors.Online"></i>Online<b>{{ a.connectivity.online[hoverDay] | number }}</b></span>
           <span><i [style.background]="connColors.Warning"></i>Warning<b>{{ a.connectivity.warning[hoverDay] | number }}</b></span>
           <span><i [style.background]="connColors.Offline"></i>Offline<b>{{ a.connectivity.offline[hoverDay] | number }}</b></span>
@@ -138,31 +138,8 @@
 
     <!-- Telemetry -->
     <section class="card chart-card" aria-labelledby="ai-tel">
-      <div class="chart-head"><h2 id="ai-tel">Telemetry Parameter Trends <lucide-icon class="info" [img]="icons.Info" [size]="15" title="Daily fleet average of the selected sensor reading."></lucide-icon></h2>
-        <span class="chart-date"><lucide-icon [img]="icons.CalendarDays" [size]="15"></lucide-icon>{{ rangeLabel }}</span></div>
-      <select class="control control-sm tel-select" [(ngModel)]="param" aria-label="Telemetry parameter"><option value="" disabled>Select Telemetry Parameter</option><option *ngFor="let p of params" [value]="p.key">{{ p.label }}</option></select>
-      <div class="chart-wrap" (mouseleave)="hoverTel = null" *ngIf="tel as t">
-        <svg [attr.viewBox]="'0 0 ' + tw + ' ' + lh" class="chart" role="img" [attr.aria-label]="paramMeta.label + ' daily average'">
-          <g class="grid"><line *ngFor="let k of t.ticks" [attr.x1]="pad.l" [attr.x2]="tw - pad.r" [attr.y1]="k.y" [attr.y2]="k.y"></line></g>
-          <g class="axis"><text *ngFor="let k of t.ticks" [attr.x]="pad.l - 6" [attr.y]="k.y + 3" text-anchor="end">{{ k.label }}</text>
-            <text *ngFor="let x of t.xLabels" [attr.x]="x.x" [attr.y]="lh - 7" text-anchor="middle">{{ x.label }}</text></g>
-          <text class="axis-title" x="9" [attr.y]="lh / 2" [attr.transform]="'rotate(-90 9 ' + lh / 2 + ')'" text-anchor="middle">{{ paramMeta.axis }}</text>
-          <ng-container *ngIf="!t.empty">
-            <path class="tel-area" [attr.d]="t.area" [attr.fill]="paramMeta.color"></path>
-            <path class="line" [attr.d]="t.d" [attr.stroke]="paramMeta.color"></path>
-          </ng-container>
-          <text *ngIf="t.empty" class="axis" [attr.x]="tw / 2" [attr.y]="lh / 2" text-anchor="middle">No data available</text>
-          <ng-container *ngIf="hoverTel !== null && !t.empty">
-            <line class="crosshair" [attr.x1]="t.xs[hoverTel]" [attr.x2]="t.xs[hoverTel]" [attr.y1]="pad.t" [attr.y2]="lh - pad.b"></line>
-            <circle class="dot" [attr.cx]="t.xs[hoverTel]" [attr.cy]="t.ys[hoverTel]" r="4" [attr.fill]="paramMeta.color"></circle>
-          </ng-container>
-          <rect *ngFor="let x of t.xs; let i = index" class="hit" [attr.x]="x - (t.xs.length > 1 ? (t.xs[1] - t.xs[0]) / 2 : 10)" [attr.y]="pad.t" [attr.width]="t.xs.length > 1 ? t.xs[1] - t.xs[0] : 20" [attr.height]="lh - pad.t - pad.b" (mouseenter)="hoverTel = i"></rect>
-        </svg>
-        <div *ngIf="hoverTel !== null && !t.empty" class="tip" [style.left.%]="(t.xs[hoverTel] / tw) * 100"><strong>{{ fmtDate(a.days[hoverTel]) }}</strong><span>{{ paramMeta.label }}<b>{{ a.telemetry[param][hoverTel] === null ? 'No data' : a.telemetry[param][hoverTel] + ' ' + paramMeta.unit }}</b></span></div>
-      </div>
-      <div class="legend legend--params">
-        <button type="button" *ngFor="let p of params" [class.is-on]="param === p.key" (click)="param = p.key" [attr.aria-pressed]="param === p.key"><i [style.background]="p.color"></i>{{ p.label }} (avg {{ a.telemetryAvg[p.key] === null ? '—' : a.telemetryAvg[p.key] + ' ' + p.unit }})</button>
-      </div>
+      <div class="chart-head"><h2 id="ai-tel">Telemetry Parameter Trends</h2></div>
+      <p class="muted">Not available: temperature, vibration and energy readings are not collected from the current devices (BLE gateways and tags report location, RSSI and battery only).</p>
     </section>
   </div>
 
@@ -170,8 +147,8 @@
   <div class="row row--3b">
     <!-- Health -->
     <section class="card chart-card" aria-labelledby="ai-health">
-      <div class="chart-head"><h2 id="ai-health">Device Health Distribution <lucide-icon class="info" [img]="icons.Info" [size]="15" title="Current health of every device in the selection."></lucide-icon></h2>
-        <span class="chart-date">Total Devices: {{ donut.total | number }}</span></div>
+      <div class="chart-head"><h2 id="ai-health">Device Status Distribution <lucide-icon class="info" [img]="icons.Info" [size]="15" title="Current status of the plotted gateways and repeaters (Online ≤ 2 min, Idle ≤ 10 min, Offline older). Devices that are not plotted are not counted."></lucide-icon></h2>
+        <span class="chart-date">Devices in use: {{ donut.total | number }}</span></div>
       <div class="donut-row" *ngIf="donut as d">
         <svg viewBox="0 0 160 160" class="donut" role="img" [attr.aria-label]="d.total + ' devices by health'" (mouseleave)="hoverHealth = null">
           <circle cx="80" cy="80" r="56" fill="none" stroke="#f1f2f6" stroke-width="30"></circle>
@@ -207,22 +184,77 @@
 
     <!-- Sites -->
     <section class="card chart-card" aria-labelledby="ai-sites">
-      <div class="chart-head"><h2 id="ai-sites">Sites Summary <lucide-icon class="info" [img]="icons.Info" [size]="15" title="Green: uptime ≥ 97% / coverage ≥ 90%. Amber: uptime ≥ 95% / coverage ≥ 85%."></lucide-icon></h2></div>
+      <div class="chart-head"><h2 id="ai-sites">Sites Summary <lucide-icon class="info" [img]="icons.Info" [size]="15" title="Green: uptime ≥ 97%. Amber: uptime ≥ 95%."></lucide-icon></h2></div>
       <div class="table-wrap">
         <table class="dt">
-          <thead><tr><th>#</th><th>Site</th><th class="num">Uptime</th><th class="num">Devices</th><th class="num">Alerts</th><th class="num">Location Coverage</th></tr></thead>
+          <thead><tr><th>#</th><th>Site</th><th class="num">Uptime</th><th class="num">Devices</th><th class="num">Alerts</th></tr></thead>
           <tbody>
-            <tr *ngFor="let s of a.sites; let i = index" (click)="site = s.name" [class.is-on]="site === s.name" title="Filter to this site">
+            <tr *ngFor="let s of a.sites; let i = index" (click)="setSite(s.name)" [class.is-on]="site === s.name" title="Filter to this site">
               <td>{{ i + 1 }}</td><td class="site-name">{{ s.name }}</td>
               <td class="num rate" [ngClass]="uptimeClass(s.uptime)">{{ s.uptime === null ? '—' : (s.uptime | number: '1.1-1') + '%' }}</td>
-              <td class="num">{{ s.devices | number }}</td><td class="num">{{ s.alerts | number }}</td>
-              <td class="num rate" [ngClass]="coverageClass(s.coverage)">{{ s.coverage === null ? '—' : (s.coverage | number: '1.1-1') + '%' }}</td></tr>
+              <td class="num">{{ s.devices | number }}</td><td class="num">{{ s.alerts | number }}</td></tr>
           </tbody>
         </table>
       </div>
-      <button *ngIf="site" type="button" class="link-btn" (click)="site = ''">Show all sites</button>
+      <button *ngIf="site" type="button" class="link-btn" (click)="setSite('')">Show all sites</button>
     </section>
   </div>
+
+  <!-- ===== Zone analytics ===== -->
+  <ng-container *ngIf="a.data as d">
+  <div class="row row--2">
+    <section class="card chart-card" aria-labelledby="ai-zones">
+      <div class="chart-head"><h2 id="ai-zones">Zone Occupancy &amp; Dwell <lucide-icon class="info" [img]="icons.Info" [size]="15" title="In zone now = tags located in the zone in the last 10 minutes. Visits = zone entries in the period; dwell = time between entering and leaving (open visits count up to now)."></lucide-icon></h2>
+        <span class="chart-date"><lucide-icon [img]="icons.CalendarDays" [size]="15"></lucide-icon>{{ rangeLabel }}</span></div>
+      <div class="table-wrap"><table class="dt">
+        <thead><tr><th>Zone</th><th>Floor</th><th class="num">In zone now</th><th class="num">Visits</th><th class="num">Avg dwell</th><th class="num">Total dwell</th><th class="num">Alerts</th></tr></thead>
+        <tbody>
+          <tr *ngFor="let z of d.zones"><td class="site-name">{{ z.name }}</td><td>{{ z.floorName || '—' }}</td><td class="num">{{ z.occupancyNow | number }}</td><td class="num">{{ z.visits | number }}</td>
+            <td class="num">{{ z.avgDwellMinutes === null ? '—' : (z.avgDwellMinutes | number: '1.0-1') + ' min' }}</td><td class="num">{{ z.totalDwellHours | number: '1.0-1' }} h</td><td class="num">{{ z.alerts | number }}</td></tr>
+          <tr *ngIf="!d.zones.length"><td colspan="7" class="muted">No zones in this selection.</td></tr>
+        </tbody></table></div>
+    </section>
+    <section class="card chart-card" aria-labelledby="ai-hours">
+      <div class="chart-head"><h2 id="ai-hours">Busiest Hours <lucide-icon class="info" [img]="icons.Info" [size]="15" title="Zone entries by hour of day ({{ d.timeZone }}), summed over the period."></lucide-icon></h2>
+        <span class="chart-date"><lucide-icon [img]="icons.CalendarDays" [size]="15"></lucide-icon>{{ rangeLabel }}</span></div>
+      <div class="hours" (mouseleave)="hoverHour = null" role="img" aria-label="Zone entries by hour of day">
+        <span *ngFor="let h of hourIdx" class="hour" (mouseenter)="hoverHour = h"><i [style.height.%]="d.busiestHours[h] ? Math.max(4, (d.busiestHours[h] / hourMax) * 100) : 0" [class.is-hover]="hoverHour === h"></i><b>{{ h % 3 === 0 ? h : '' }}</b></span>
+      </div>
+      <p class="muted small" *ngIf="hoverHour !== null"><strong>{{ hourLabel(hoverHour) }}</strong> · {{ d.busiestHours[hoverHour] | number }} entries</p>
+    </section>
+  </div>
+
+  <div class="row row--2">
+    <section class="card chart-card" aria-labelledby="ai-moves">
+      <div class="chart-head"><h2 id="ai-moves">Moves per Asset per Day <lucide-icon class="info" [img]="icons.Info" [size]="15" title="A move = an asset's tag entering a zone. One bar per day of the period."></lucide-icon></h2>
+        <span class="chart-date"><lucide-icon [img]="icons.CalendarDays" [size]="15"></lucide-icon>{{ rangeLabel }}</span></div>
+      <p *ngIf="!d.movesPerAsset.length" class="muted">No zone moves in this period.</p>
+      <div class="table-wrap" *ngIf="d.movesPerAsset.length"><table class="dt">
+        <thead><tr><th>Asset</th><th class="num">Moves</th><th>Per day</th></tr></thead>
+        <tbody><tr *ngFor="let m of d.movesPerAsset"><td class="site-name">{{ m.assetName || m.assetId }}<small class="muted"> {{ m.assetId }}</small></td><td class="num">{{ m.total | number }}</td>
+          <td><span class="spark"><i *ngFor="let v of m.perDay; let i = index" [style.height.%]="barPct(v, d.movesPerAsset)" [title]="fmtDate(d.dayKeys[i]) + ': ' + v"></i></span></td></tr></tbody></table></div>
+    </section>
+    <section class="card chart-card" aria-labelledby="ai-zalerts">
+      <div class="chart-head"><h2 id="ai-zalerts">Alerts per Zone per Day <lucide-icon class="info" [img]="icons.Info" [size]="15" title="Zone alerts (geofence entry / exit, device offline) by the zone they were raised for."></lucide-icon></h2>
+        <span class="chart-date"><lucide-icon [img]="icons.CalendarDays" [size]="15"></lucide-icon>{{ rangeLabel }}</span></div>
+      <p *ngIf="!d.alertsPerZone.length" class="muted">No zone alerts in this period.</p>
+      <div class="table-wrap" *ngIf="d.alertsPerZone.length"><table class="dt">
+        <thead><tr><th>Zone</th><th class="num">Alerts</th><th>Per day</th></tr></thead>
+        <tbody><tr *ngFor="let z of d.alertsPerZone"><td class="site-name">{{ z.name }}</td><td class="num">{{ z.total | number }}</td>
+          <td><span class="spark"><i *ngFor="let v of z.perDay; let i = index" [style.height.%]="barPct(v, d.alertsPerZone)" [title]="fmtDate(d.dayKeys[i]) + ': ' + v"></i></span></td></tr></tbody></table></div>
+    </section>
+  </div>
+
+  <section class="card chart-card" aria-labelledby="ai-util">
+    <div class="chart-head"><h2 id="ai-util">Asset Utilisation <lucide-icon class="info" [img]="icons.Info" [size]="15" title="Time the asset's tag was inside a zone ÷ the length of the period. The rest of the time the asset has no location."></lucide-icon></h2>
+      <span class="chart-date">{{ d.utilisationOverallPercent === null ? 'Overall: —' : 'Overall in a zone: ' + (d.utilisationOverallPercent | number: '1.0-1') + '%' }}</span></div>
+    <p *ngIf="!d.utilisation.length" class="muted">No asset was located in a zone in this period.</p>
+    <div class="bars" *ngIf="d.utilisation.length">
+      <div *ngFor="let u of d.utilisation" class="bar-row"><span class="bar-label">{{ u.assetName || u.assetId }}</span>
+        <span class="bar-track"><span class="bar" [style.width.%]="u.percent" [style.background]="alertColors[0]"></span><span class="bar-val" [style.left.%]="u.percent">{{ u.percent | number: '1.0-1' }}% · {{ u.inZoneHours | number: '1.0-1' }} h in zone</span></span></div>
+    </div>
+  </section>
+  </ng-container>
 
   <!-- ===== Insights ===== -->
   <section class="card insights" aria-labelledby="ai-ins">
@@ -231,27 +263,25 @@
     <div class="ins-row">
       <div class="ins">
         <lucide-icon class="ins-ic ins-ic--red" [img]="icons.TrendingUp" [size]="26"></lucide-icon>
-        <p *ngIf="a.offlineRise as r; else noRise"><strong>Offline events rose {{ r.pct }}% at {{ r.site }},</strong> concentrated at Gateway <span class="nowrap">{{ r.gateway }}</span>.</p>
-        <ng-template #noRise><p><strong>No site shows a rise in offline events</strong> versus the previous period.</p></ng-template>
-        <button type="button" class="btn btn-soft btn-sm" (click)="viewOfflineDevices()" [disabled]="!a.offlineRise">View Devices<lucide-icon [img]="icons.ArrowRight" [size]="15"></lucide-icon></button>
+        <p *ngIf="a.offlineRise as r; else noRise"><strong>Offline alerts rose {{ r.pct }}% at {{ r.site }},</strong> most at <span class="nowrap">{{ r.device }}</span>.</p>
+        <ng-template #noRise><p><strong>No site shows a rise in offline alerts</strong> versus the previous period.</p></ng-template>
+        <a class="btn btn-soft btn-sm" routerLink="/tracking-iot/device-health">View Devices<lucide-icon [img]="icons.ArrowRight" [size]="15"></lucide-icon></a>
       </div>
       <div class="ins">
         <lucide-icon class="ins-ic ins-ic--amber" [img]="icons.TriangleAlert" [size]="26"></lucide-icon>
-        <p *ngIf="a.lowBattery.length; else okBattery"><strong>Battery replacement recommended</strong> for {{ a.lowBattery.length }} {{ lowBatteryTech ? lowBatteryTech + ' ' : '' }}tags.</p>
+        <p *ngIf="a.lowBattery.length; else okBattery"><strong>Battery replacement recommended</strong> for {{ a.lowBattery.length }} {{ a.lowBattery.length === 1 ? 'tag' : 'tags' }}.</p>
         <ng-template #okBattery><p><strong>No tags are low on battery</strong> in this selection.</p></ng-template>
-        <button type="button" class="btn btn-outline btn-sm" (click)="openBatteryAlert()" [disabled]="!a.lowBattery.length">Open Alert<lucide-icon [img]="icons.ArrowRight" [size]="15"></lucide-icon></button>
+        <button type="button" class="btn btn-outline btn-sm" (click)="openBatteryAlert()" [disabled]="!a.lowBattery.length">View Tags<lucide-icon [img]="icons.ArrowRight" [size]="15"></lucide-icon></button>
       </div>
       <div class="ins">
         <lucide-icon class="ins-ic ins-ic--violet" [img]="icons.TrendingUp" [size]="26"></lucide-icon>
-        <p *ngIf="a.highVibration.length; else okVib"><strong>Pump vibration alerts exceed baseline</strong> at {{ a.highVibration.length }} {{ a.highVibration.length === 1 ? 'asset' : 'assets' }}.</p>
-        <ng-template #okVib><p *ngIf="a.telemetryAvg.vibration !== null; else noVib"><strong>Pump vibration is within baseline</strong> across this selection.</p><ng-template #noVib><p><strong>No vibration data available</strong> for this selection.</p></ng-template></ng-template>
-        <button type="button" class="btn btn-outline btn-sm" (click)="openVibration()" [disabled]="!a.highVibration.length">Create Report<lucide-icon [img]="icons.ArrowRight" [size]="15"></lucide-icon></button>
+        <p><strong>Vibration insights are not available:</strong> no vibration data is collected from the current devices.</p>
       </div>
     </div>
   </section>
 </section>
 
-<!-- ===== Device list dialog ===== -->
+<!-- ===== Low battery tags dialog ===== -->
 <div *ngIf="list as l" class="overlay" (click)="list = null">
   <div class="modal" role="dialog" aria-modal="true" aria-labelledby="ai-list-title" (click)="$event.stopPropagation()">
     <div class="modal-head"><h2 id="ai-list-title">{{ l.title }}</h2><button type="button" class="icon-btn" (click)="list = null" aria-label="Close"><lucide-icon [img]="icons.X" [size]="18"></lucide-icon></button></div>
@@ -259,13 +289,8 @@
       <p class="muted">{{ l.note }}</p>
       <div class="table-wrap modal-table">
         <table class="dt">
-          <thead><tr><th>Device</th><th>Asset</th><th>Asset Type</th><th>Site</th><th>Gateway</th><th>Tech</th>
-            <th class="num" *ngIf="l.extra === 'battery'">Battery</th><th class="num" *ngIf="l.extra === 'vibration'">Vibration</th><th *ngIf="l.extra === 'lastSeen'">Last Seen</th></tr></thead>
-          <tbody><tr *ngFor="let d of l.rows">
-            <td class="nowrap">{{ d.id }}</td><td class="nowrap">{{ d.assetTag }}</td><td>{{ d.assetType }}</td><td>{{ d.site }}</td><td class="nowrap">{{ d.gateway }}</td><td>{{ d.tech }}</td>
-            <td class="num bad" *ngIf="l.extra === 'battery'">{{ d.battery }}%</td>
-            <td class="num bad" *ngIf="l.extra === 'vibration'">{{ d.vibration }} mm/s</td>
-            <td class="nowrap" *ngIf="l.extra === 'lastSeen'">{{ d.lastSeen }}</td></tr></tbody>
+          <thead><tr><th>Tag</th><th>Asset</th><th class="num">Battery</th></tr></thead>
+          <tbody><tr *ngFor="let r of l.rows"><td class="nowrap">{{ r.tagId }}</td><td>{{ r.assetName || r.assetId || '—' }}</td><td class="num bad">{{ r.battery }}%</td></tr></tbody>
         </table>
       </div>
       <div class="modal-foot"><button type="button" class="btn btn-outline" (click)="list = null">Close</button><app-export-menu [source]="exportListRequest" /></div>

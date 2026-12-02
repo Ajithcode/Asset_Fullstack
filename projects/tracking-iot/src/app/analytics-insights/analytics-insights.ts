@@ -24,11 +24,10 @@ import {
   X,
 } from 'lucide-angular';
 import { apiErrorMessage } from '../shared/tracking-api';
-import { MAX_DAYS } from '../tracking-telemetry/telemetry-api';
-import { AnalyticsApi, AnalyticsSource } from './analytics-api';
-import { Analytics, Conn, Filters, HEALTHS, Health, IotDevice, LOW_BATTERY, Param, TODAY, VIBRATION_BASELINE, analyze, buildDevices, isoOf } from './analytics-data';
+import { AnalyticsApi, AnalyticsInsightsDto, InsightsLowBattery } from './analytics-api';
+import { Analytics, Conn, Filters, HEALTHS, Health, LOW_BATTERY, TODAY, fromServer, isoOf } from './analytics-data';
 
-type RangePreset = '7' | '30' | '90' | 'month' | 'custom';
+type RangePreset = '7' | '30' | 'month' | 'custom';
 
 interface SavedView {
   name: string;
@@ -40,25 +39,19 @@ interface SavedView {
   tech: string;
 }
 
-interface DeviceList {
+interface BatteryList {
   title: string;
   note: string;
-  file: string;
-  rows: IotDevice[];
-  /** Extra column shown for this list. */
-  extra: 'battery' | 'vibration' | 'lastSeen';
+  rows: InsightsLowBattery[];
 }
 
+/** The analytics API covers the last 30 local days at most (and always ends today). */
+const MAX_DAYS = 30;
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const VIEWS_KEY = 'a360.iotAnalytics.views';
 /** Status colours ship with a legend and a tooltip, never colour alone. */
 const CONN_COLORS: Record<Conn, string> = { Online: '#0d9488', Warning: '#f59e0b', Offline: '#dc2626' };
-const HEALTH_COLORS: Record<Health, string> = { Healthy: '#0d9488', Warning: '#f59e0b', Critical: '#dc2626', Unknown: '#9ca3af' };
-const PARAMS: { key: Param; label: string; unit: string; axis: string; color: string }[] = [
-  { key: 'temperature', label: 'Temperature', unit: '°C', axis: 'Temperature (°C)', color: '#6d28d9' },
-  { key: 'vibration', label: 'Vibration', unit: 'mm/s', axis: 'Vibration (mm/s)', color: '#0d9488' },
-  { key: 'energy', label: 'Energy', unit: 'kWh', axis: 'Energy (kWh)', color: '#ea7a10' },
-];
+const HEALTH_COLORS: Record<Health, string> = { Online: '#0d9488', Idle: '#f59e0b', Offline: '#dc2626' };
 const ALERT_COLORS = ['#6d5df6', '#14b8a6', '#fb923c', '#a5a9d6'];
 /** Sequential single-hue ramp for the heatmap, light → dark. */
 const HEAT_STEPS = ['#eef8f6', '#c8ece6', '#97d8ce', '#5dbcb0', '#22998d', '#0b6b63'];
@@ -67,7 +60,6 @@ const HEAT_STEPS = ['#eef8f6', '#c8ece6', '#97d8ce', '#5dbcb0', '#22998d', '#0b6
 const LW = 460;
 const LH = 210;
 const LPAD = { l: 44, r: 10, t: 10, b: 26 };
-const TW = 400;
 
 @Component({
   selector: 'app-analytics-insights',
@@ -79,42 +71,39 @@ const TW = 400;
 export class AnalyticsInsights implements OnDestroy {
   readonly icons = { Activity, ArrowRight, Bookmark, CalendarDays, ChevronDown, Database, Download, Info, Lightbulb, MapPin, ShieldCheck, Trash2, TrendingUp, TriangleAlert, X };
   readonly healths = HEALTHS;
-  readonly params = PARAMS;
   readonly connColors = CONN_COLORS;
   readonly healthColors = HEALTH_COLORS;
   readonly alertColors = ALERT_COLORS;
   readonly heatSteps = HEAT_STEPS;
   readonly lw = LW;
   readonly lh = LH;
-  readonly tw = TW;
   readonly pad = LPAD;
   readonly weekdays = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
   readonly bucketLabels = ['12 AM', '', '4 AM', '', '8 AM', '', '12 PM', '', '4 PM', '', '8 PM', ''];
-  readonly vibrationBaseline = VIBRATION_BASELINE;
+  readonly hourIdx = Array.from({ length: 24 }, (_, i) => i);
   readonly Math = Math;
 
   // filters
   site = '';
-  preset: RangePreset = '30';
+  preset: RangePreset = '7';
   from = '';
   to = TODAY;
   assetType = '';
   tech = '';
   rangeOpen = false;
 
-  param: Param = 'temperature';
   menuOpen = '';
   viewName = '';
   savedViews: SavedView[] = this.readViews();
-  list: DeviceList | null = null;
+  list: BatteryList | null = null;
   toast = '';
   private toastTimer?: ReturnType<typeof setTimeout>;
 
   hoverDay: number | null = null;
-  hoverTel: number | null = null;
   hoverCell: { b: number; d: number } | null = null;
   hoverHealth: Health | null = null;
   hoverAlert: number | null = null;
+  hoverHour: number | null = null;
 
   /** True while the API data loads. */
   loading = true;
@@ -123,16 +112,17 @@ export class AnalyticsInsights implements OnDestroy {
 
   private readonly api = inject(AnalyticsApi);
   private readonly destroyRef = inject(DestroyRef);
-  private src: AnalyticsSource | null = null;
-  private all: IotDevice[] = [];
-  private loadedDays = 0;
-  private version = 0;
+  private src: AnalyticsInsightsDto | null = null;
   private loadSub?: Subscription;
-  private cacheKey = '';
-  private cache!: Analytics;
+  /** Filter choices seen so far (a filtered response only holds the selection, so the options are collected across loads). */
+  private siteOptions = new Set<string>();
+  private typeOptions = new Set<string>();
+  private techOptions = new Set<string>(['BLE']);
+  private cache: Analytics = fromServer(null);
+  private cacheSrc: AnalyticsInsightsDto | null | undefined;
 
   constructor() {
-    this.setPreset('30');
+    this.setPreset('7');
   }
 
   ngOnDestroy(): void {
@@ -155,47 +145,60 @@ export class AnalyticsInsights implements OnDestroy {
     this.from = isoOf(start);
     this.to = TODAY;
     this.rangeOpen = false;
-    this.load();
+    this.load(true);
   }
 
   onCustomRange(): void {
     this.preset = 'custom';
     if (this.from > this.to) [this.from, this.to] = [this.to, this.from];
-    this.load();
+    if (this.to !== TODAY) {
+      this.to = TODAY;
+      this.showToast('Analytics always end today.');
+    }
+    this.load(true);
+  }
+
+  setSite(name: string): void {
+    this.site = name;
+    this.load(true);
   }
 
   // ===== Data =====
 
-  /** API window in days (whole days ending today) that covers the selected range. */
+  /** Number of local days (ending today) the selected range covers, 1 - 30. */
   private get windowDays(): number {
     const from = new Date(this.from + 'T00:00').getTime();
     const today = new Date(TODAY + 'T00:00').getTime();
-    // +1 for today, +1 so the UTC window also covers the first local day
-    return Math.min(MAX_DAYS, Math.max(1, Math.round((today - from) / 86400000) + 2));
+    return Math.min(MAX_DAYS, Math.max(1, Math.round((today - from) / 86400000) + 1));
   }
 
-  /** Loads the API data when the range needs a wider window than the one loaded (or `force`). */
+  /** One batch call for the range and the site / asset type / technology filters. */
   load(force = false): void {
     if (!this.from) return;
     const days = this.windowDays;
-    if (!force && this.src && this.loadedDays === days) return;
-    this.loadedDays = days;
+    if (!force && this.src) return;
+    if (days < Math.round((new Date(TODAY + 'T00:00').getTime() - new Date(this.from + 'T00:00').getTime()) / 86400000) + 1) {
+      this.showToast(`Analytics cover the last ${MAX_DAYS} days at most.`);
+      const start = new Date(TODAY + 'T00:00');
+      start.setDate(start.getDate() - (MAX_DAYS - 1));
+      this.from = isoOf(start);
+    }
     this.loading = true;
     this.loadSub?.unsubscribe();
     this.loadSub = this.api
-      .load(days)
+      .insights(days, this.site, this.assetType, this.tech)
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: (src) => {
           this.src = src;
-          this.all = buildDevices(src, Date.now());
-          this.version++;
+          for (const s of src.sites) this.siteOptions.add(s.name);
+          for (const z of src.zones) if (z.siteName) this.siteOptions.add(z.siteName);
+          for (const u of [...src.utilisation, ...src.movesPerAsset]) if (u.assetType) this.typeOptions.add(u.assetType);
           this.loading = false;
           this.error = '';
         },
         error: (err) => {
           this.loading = false;
-          this.loadedDays = 0;
           this.error = apiErrorMessage(err, 'Could not load analytics data.');
           this.showToast(this.error);
         },
@@ -203,21 +206,19 @@ export class AnalyticsInsights implements OnDestroy {
   }
 
   get sites(): string[] {
-    return [...new Set(this.all.map((d) => d.site).filter(Boolean))].sort();
+    return [...this.siteOptions].sort();
   }
 
   get assetTypes(): string[] {
-    const types = new Set<string>(this.src?.byAssetType.items.map((i) => i.assetType) ?? []);
-    for (const d of this.all) types.add(d.assetType);
-    return [...types].sort();
+    return [...this.typeOptions].sort();
   }
 
   get techs(): string[] {
-    return [...new Set(this.all.map((d) => d.tech))].sort();
+    return [...this.techOptions].sort();
   }
 
   get presetLabel(): string {
-    return { '7': 'Last 7 days', '30': 'Last 30 days', '90': 'Last 90 days', month: 'This month', custom: 'Custom range' }[this.preset];
+    return { '7': 'Last 7 days', '30': 'Last 30 days', month: 'This month', custom: 'Custom range' }[this.preset];
   }
 
   fmtDate(iso: string): string {
@@ -232,18 +233,17 @@ export class AnalyticsInsights implements OnDestroy {
     return { site: this.site, from: this.from, to: this.to, assetType: this.assetType, tech: this.tech };
   }
 
-  /** Aggregated figures for the current filters (recomputed only when a filter changes). */
+  /** View model of the loaded response (rebuilt only when a new response arrives). */
   get a(): Analytics {
-    const key = JSON.stringify(this.filters) + '|' + this.version;
-    if (key !== this.cacheKey) {
-      this.cacheKey = key;
-      this.cache = analyze(this.src, this.all, this.filters);
+    if (this.cacheSrc !== this.src) {
+      this.cacheSrc = this.src;
+      this.cache = fromServer(this.src);
     }
     return this.cache;
   }
 
   get hasDevices(): boolean {
-    return this.a.devices.length > 0;
+    return this.a.deviceCount > 0 || !this.src;
   }
 
   // ===== Formatting =====
@@ -287,12 +287,11 @@ export class AnalyticsInsights implements OnDestroy {
 
   get conn(): { lines: { key: Conn; d: string; color: string }[]; area: string; ticks: { y: number; label: string }[]; xLabels: { x: number; label: string }[]; xs: number[] } | null {
     const c = this.a.connectivity;
-    const n = this.a.days.length;
-    // no daily history for the range yet
-    if (!n || c.online.length !== n) return null;
-    const { max, step } = this.niceMax(Math.max(1, ...c.online));
+    const n = c.days.length;
+    if (!n) return null;
+    const { max, step } = this.niceMax(Math.max(1, ...c.online, ...c.warning, ...c.offline));
     const yOf = (v: number) => LH - LPAD.b - (v / max) * (LH - LPAD.t - LPAD.b);
-    const xs = this.a.days.map((_, i) => this.xOf(i, n, LW));
+    const xs = c.days.map((_, i) => this.xOf(i, n, LW));
     const path = (vals: number[]) => vals.map((v, i) => `${i ? 'L' : 'M'}${xs[i].toFixed(1)},${yOf(v).toFixed(1)}`).join('');
     const online = path(c.online);
     return {
@@ -301,15 +300,16 @@ export class AnalyticsInsights implements OnDestroy {
         { key: 'Warning', d: path(c.warning), color: CONN_COLORS.Warning },
         { key: 'Offline', d: path(c.offline), color: CONN_COLORS.Offline },
       ],
-      area: n ? `${online}L${xs[n - 1]},${LH - LPAD.b}L${xs[0]},${LH - LPAD.b}Z` : '',
+      area: `${online}L${xs[n - 1]},${LH - LPAD.b}L${xs[0]},${LH - LPAD.b}Z`,
       ticks: Array.from({ length: 5 }, (_, i) => ({ y: yOf(step * i), label: (step * i).toLocaleString() })),
-      xLabels: this.xLabels(this.a.days, LW),
+      xLabels: this.xLabels(c.days, LW),
       xs,
     };
   }
 
   connY(v: number): number {
-    const { max } = this.niceMax(Math.max(1, ...this.a.connectivity.online));
+    const c = this.a.connectivity;
+    const { max } = this.niceMax(Math.max(1, ...c.online, ...c.warning, ...c.offline));
     return LH - LPAD.b - (v / max) * (LH - LPAD.t - LPAD.b);
   }
 
@@ -329,48 +329,10 @@ export class AnalyticsInsights implements OnDestroy {
     return `${h(b * 2)} – ${h(b * 2 + 2)}`;
   }
 
-  // ===== Telemetry =====
-
-  get paramMeta() {
-    return PARAMS.find((p) => p.key === this.param)!;
-  }
-
-  get tel(): { d: string; area: string; ticks: { y: number; label: string }[]; xLabels: { x: number; label: string }[]; xs: number[]; ys: number[]; empty: boolean } {
-    const vals = this.a.telemetry[this.param];
-    const n = vals.length;
-    const nums = vals.filter((v): v is number => v !== null);
-    const empty = !nums.length;
-    const { max, step } = this.niceMax(Math.max(1, ...nums) * 1.15);
-    const yOf = (v: number) => LH - LPAD.b - (Math.max(0, v) / max) * (LH - LPAD.t - LPAD.b);
-    const xs = vals.map((_, i) => this.xOf(i, n, TW));
-    const ys = vals.map((v) => (v === null ? LH - LPAD.b : yOf(v)));
-    // days without readings break the line; the area spans only the reported days
-    let d = '';
-    let pen = false;
-    vals.forEach((v, i) => {
-      if (v === null) return void (pen = false);
-      d += `${pen ? 'L' : 'M'}${xs[i].toFixed(1)},${ys[i].toFixed(1)}`;
-      if (!pen && (vals[i + 1] ?? null) === null) d += 'l0.01,0';
-      pen = true;
-    });
-    const first = vals.findIndex((v) => v !== null);
-    const last = n - 1 - [...vals].reverse().findIndex((v) => v !== null);
-    const solid = vals.slice(first, last + 1).every((v) => v !== null);
-    return {
-      d,
-      area: !empty && solid ? `${d}L${xs[last]},${LH - LPAD.b}L${xs[first]},${LH - LPAD.b}Z` : '',
-      ticks: Array.from({ length: 5 }, (_, i) => ({ y: yOf(step * i), label: String(Math.round(step * i * 10) / 10) })),
-      xLabels: this.xLabels(this.a.days, TW),
-      xs,
-      ys,
-      empty,
-    };
-  }
-
   // ===== Health donut, alerts =====
 
   get donut(): { total: number; rows: { key: Health; count: number; pct: number; color: string; dash: string; offset: number; lx: number; ly: number }[] } {
-    const total = this.a.devices.length;
+    const total = this.a.deviceCount;
     const r = 56;
     const C = 2 * Math.PI * r;
     let acc = 0;
@@ -408,40 +370,36 @@ export class AnalyticsInsights implements OnDestroy {
     return v === null ? '' : v >= 90 ? 'good' : v >= 85 ? 'fair' : 'poor';
   }
 
-  // ===== Insights =====
+  // ===== Zone cards =====
 
-  viewOfflineDevices(): void {
-    const r = this.a.offlineRise;
-    if (!r) return;
-    this.list = { title: `Offline devices · ${r.site}`, note: `Offline events rose ${r.pct}% vs the previous period; ${r.devices.filter((d) => d.gateway === r.gateway).length} of these report through ${r.gateway}.`, file: `Offline_${r.site.replace(/\s+/g, '_')}`, rows: [...r.devices].sort((x, y) => (x.gateway === r.gateway ? -1 : 0) - (y.gateway === r.gateway ? -1 : 0)), extra: 'lastSeen' };
+  get hourMax(): number {
+    return Math.max(1, ...(this.src?.busiestHours ?? [0]));
   }
+
+  hourLabel(h: number): string {
+    return `${String(h).padStart(2, '0')}:00–${String((h + 1) % 24).padStart(2, '0')}:00`;
+  }
+
+  /** Bar height (%) of a per-day count against the largest count of the row set. */
+  barPct(v: number, rows: { perDay: number[] }[]): number {
+    const max = Math.max(1, ...rows.flatMap((r) => r.perDay));
+    return v ? Math.max(8, (v / max) * 100) : 0;
+  }
+
+  // ===== Insights =====
 
   openBatteryAlert(): void {
     const rows = this.a.lowBattery;
-    this.list = { title: 'Low battery tags', note: `${rows.length} tags are below ${LOW_BATTERY}% battery. Replace them before they stop reporting.`, file: 'Low_Battery_Tags', rows, extra: 'battery' };
+    this.list = { title: 'Low battery tags', note: `${rows.length} tags are below ${LOW_BATTERY}% battery. Replace them before they stop reporting.`, rows };
   }
 
-  openVibration(): void {
-    const rows = this.a.highVibration;
-    this.list = { title: 'Pump vibration above baseline', note: `Baseline ${VIBRATION_BASELINE} mm/s RMS. ${rows.length} assets exceed it.`, file: 'Pump_Vibration_Report', rows, extra: 'vibration' };
-  }
-
-  get lowBatteryTech(): string {
-    const techs = [...new Set(this.a.lowBattery.map((d) => d.tech))];
-    return techs.length === 1 ? techs[0] : '';
-  }
-
-  exportListRequest = (): ExportRequest<IotDevice> => {
+  exportListRequest = (): ExportRequest<InsightsLowBattery> => {
     const l = this.list;
     return {
-      title: l?.title ?? 'Devices', fileBase: (l?.file ?? 'devices').toLowerCase().replace(/_/g, '-'),
-      columns: [
-        { label: 'Device', key: 'id' }, { label: 'Asset', key: 'assetTag' }, { label: 'Asset Type', key: 'assetType' }, { label: 'Site', key: 'site' }, { label: 'Gateway', key: 'gateway' },
-        { label: 'Technology', key: 'tech' }, { label: 'Status', key: 'status' }, { label: 'Health', key: 'health' }, { label: 'Battery %', value: (d) => d.battery ?? '' },
-        { label: 'Vibration (mm/s)', value: (d) => d.vibration ?? '' }, { label: 'Last Seen', key: 'lastSeen' },
-      ],
+      title: l?.title ?? 'Low battery tags', fileBase: 'low-battery-tags',
+      columns: [{ label: 'Tag', key: 'tagId' }, { label: 'Asset', value: (r) => r.assetName ?? r.assetId ?? '' }, { label: 'Battery %', key: 'battery' }],
       filters: [this.scopeText()],
-      rows: () => (l?.rows ?? []) as IotDevice[],
+      rows: () => l?.rows ?? [],
     };
   };
 
@@ -480,7 +438,7 @@ export class AnalyticsInsights implements OnDestroy {
       this.preset = 'custom';
       this.from = v.from;
       this.to = v.to;
-      this.load();
+      this.load(true);
     } else this.setPreset(v.preset);
     this.menuOpen = '';
     this.showToast(`View "${v.name}" applied.`);
@@ -503,10 +461,7 @@ export class AnalyticsInsights implements OnDestroy {
     const num = (v: number | null) => (v === null ? '' : +v.toFixed(1));
     return {
       title: 'IoT Analytics & Insights - Sites', fileBase: 'iot-analytics-sites',
-      columns: [
-        { label: 'Site', key: 'name' }, { label: 'Uptime %', value: (s: any) => num(s.uptime) }, { label: 'Devices', key: 'devices' },
-        { label: 'Alerts', key: 'alerts' }, { label: 'Location Coverage %', value: (s: any) => num(s.coverage) },
-      ],
+      columns: [{ label: 'Site', key: 'name' }, { label: 'Uptime %', value: (s: any) => num(s.uptime) }, { label: 'Devices', key: 'devices' }, { label: 'Alerts', key: 'alerts' }],
       filters: [this.scopeText()],
       rows: () => this.a.sites,
     };
