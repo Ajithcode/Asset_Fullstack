@@ -129,6 +129,8 @@ public static class TrackingServiceCollectionExtensions
         services.AddSingleton<A360.Tracking.Api.Telemetry.RealTimeLocationService>();
         services.AddSingleton<A360.Tracking.Api.Telemetry.TagLocationService>();
         services.AddSingleton<A360.Tracking.Api.Telemetry.AssetMovementService>();
+        services.AddSingleton<A360.Tracking.Api.Telemetry.DeviceHealthLiveService>();
+        services.AddSingleton<A360.Tracking.Api.Telemetry.AnalyticsInsightsService>();
         services.AddSingleton<A360.Tracking.Api.Alerts.GeofenceAlertsService>();
         services.AddSingleton<A360.Tracking.Api.Endpoints.SensorParameterStore>();
 

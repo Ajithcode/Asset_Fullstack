@@ -24,6 +24,9 @@ public static class RealTimeLocationEndpoints
         group.MapGet("/tags/live", StreamTagLocationsAsync).WithName("StreamRealTimeTagLocations");
 
         // Every drawn zone with its current MDM name and floor, so a client can map any zoneId (live socket, zone visits, alerts) to a name.
+        // Analytics & Insights: zone occupancy, visits / dwell, moves, busiest hours, alerts, utilisation and device uptime in ONE call.
+        group.MapGet("/analytics", GetAnalyticsAsync).WithName("GetRealTimeLocationAnalytics");
+
         group.MapGet("/zones", GetZonesAsync).WithName("GetRealTimeLocationZones");
 
         return group;
@@ -57,6 +60,18 @@ public static class RealTimeLocationEndpoints
     {
         var key = range is not null && TelemetryOverviewService.Ranges.ContainsKey(range.Trim().ToLowerInvariant()) ? range.Trim().ToLowerInvariant() : "24h";
         return Results.Ok(await service.GetEventsAsync(key, siteId, page, pageSize, assetId, eventType, cancellationToken));
+    }
+
+    /// <param name="days">Last N local days including today (1-30, default 7).</param>
+    /// <param name="site">Optional site name.</param>
+    /// <param name="assetType">Optional asset type.</param>
+    /// <param name="tech">Optional device technology (e.g. BLE).</param>
+    private static async Task<IResult> GetAnalyticsAsync(
+        AnalyticsInsightsService service, ICurrentUserAccessor currentUserAccessor, CancellationToken cancellationToken,
+        int days = 7, string? site = null, string? assetType = null, string? tech = null)
+    {
+        var user = currentUserAccessor.GetCurrentUser();
+        return Results.Ok(await service.GetAsync(days, site, assetType, tech, user?.ClientId, user?.TenantId, cancellationToken));
     }
 
     /// <param name="zoneId">Optional: only this zone.</param>
