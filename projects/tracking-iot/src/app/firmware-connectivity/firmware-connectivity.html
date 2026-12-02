@@ -222,10 +222,10 @@
   <section class="card panel diag" aria-labelledby="fc-diag">
     <div class="sec-head sec-head--wrap">
       <span class="sec-ic"><lucide-icon [img]="icons.Wifi" [size]="18"></lucide-icon></span>
-      <div class="grow"><h2 id="fc-diag">Connectivity Diagnostics</h2><small class="muted">Real-time network status for gateways and cellular connections.</small></div>
+      <div class="grow"><h2 id="fc-diag">Connectivity Diagnostics</h2><small class="muted">Live status of the plotted gateways and repeaters, from the data they send.</small></div>
       <label class="inline-field">Site <select class="control control-sm" [(ngModel)]="dSite"><option value="">Select Site</option><option *ngFor="let s of sites" [value]="s.code">{{ s.name }}</option></select></label>
       <label class="inline-field">Protocol <select class="control control-sm" [(ngModel)]="dProtocol"><option value="">Select Protocol</option><option *ngFor="let p of protocols" [value]="p">{{ p }}</option></select></label>
-      <label class="inline-field">Status <select class="control control-sm" [(ngModel)]="dStatus"><option value="">Select Status</option><option value="Online">Online</option><option value="Stable">Stable</option><option value="Degraded">Degraded</option><option value="Offline">Offline</option></select></label>
+      <label class="inline-field">Status <select class="control control-sm" [(ngModel)]="dStatus"><option value="">Select Status</option><option value="Online">Online</option><option value="Stable">Stable</option><option value="Idle">Idle</option><option value="Offline">Offline</option></select></label>
       <label class="inline-field">Device Model <select class="control control-sm" [(ngModel)]="dModel"><option value="">Select Device Model</option><option *ngFor="let m of gatewayModels" [value]="m">{{ m }}</option></select></label>
     </div>
     <div class="diag-grid">
@@ -246,20 +246,22 @@
         <div class="sub-head"><h3 class="grow">Gateways &amp; Network Nodes</h3><button *ngIf="limit" type="button" class="link-btn" (click)="tab = 'diagnostics'">View All Gateways<lucide-icon [img]="icons.ArrowRight" [size]="14"></lucide-icon></button></div>
         <div class="table-wrap">
           <table class="dt dt--mini">
-            <thead><tr><th>Gateway ID</th><th>Site</th><th>Connection</th><th>Last Seen</th><th *ngIf="!limit">RSSI</th><th *ngIf="!limit">Devices</th></tr></thead>
+            <thead><tr><th>Gateway ID</th><th>Site</th><th>Connection</th><th>Last Seen</th><th *ngIf="!limit">Uptime 24 h</th><th *ngIf="!limit">Avg RSSI</th><th *ngIf="!limit">Devices</th></tr></thead>
             <tbody>
               <tr *ngFor="let g of (limit ? filteredGateways.slice(0, limit) : filteredGateways)" (click)="signalGateway = g.id" class="clickable" [class.is-selected]="signalGateway === g.id">
                 <td><span class="gw"><lucide-icon [img]="protocolIcon(g.protocol)" [size]="15"></lucide-icon>{{ g.id }}</span></td>
                 <td class="nowrap">{{ siteName(g.site) }}</td>
-                <td><span *ngIf="g.conn; else noConn" class="pill" [ngClass]="connClass(g.conn)"><i></i>{{ g.conn }}</span><ng-template #noConn>—</ng-template></td>
+                <td><span *ngIf="g.conn; else noConn" class="pill" [ngClass]="connClass(g.conn)"><i></i>{{ g.conn }}</span><ng-template #noConn><span class="muted" title="Registered but not plotted on a floor plan: not monitored">{{ g.notInUse ? 'Not in use (unplotted)' : '—' }}</span></ng-template></td>
                 <td class="nowrap">{{ ago(g.lastSeenMin) }}</td>
+                <td *ngIf="!limit">{{ g.uptime !== null ? (g.uptime | number: '1.1-1') + '%' : '—' }}</td>
                 <td *ngIf="!limit">{{ g.rssi !== null ? g.rssi + ' dBm' : '—' }}</td>
                 <td *ngIf="!limit">{{ g.devices }}</td>
               </tr>
-              <tr *ngIf="!filteredGateways.length"><td [attr.colspan]="limit ? 4 : 6" class="empty">No gateways match the filters.</td></tr>
+              <tr *ngIf="!filteredGateways.length"><td [attr.colspan]="limit ? 4 : 7" class="empty">No gateways match the filters.</td></tr>
             </tbody>
           </table>
         </div>
+        <p class="muted small">Firmware version, IP address, Wi-Fi / Ethernet link, signal strength and device uptime are not reported by the gateways (their messages only carry tag scans). Status, last seen, uptime (data gaps) and RSSI come from the data they send.</p>
       </div>
       <div class="sub-card">
         <div class="sub-head"><h3 class="grow">Signal Quality (Last 24 Hours)</h3>
@@ -285,8 +287,7 @@
             <span><i [style.background]="cellColor"></i>Cellular<b>{{ sg.raw.cellular[hoverSignal] | number: '1.0-0' }}%</b></span>
           </div>
         </div>
-        <ng-template #noSignal><p class="empty">No signal data available.</p></ng-template>
-        <div class="legend"><span><i [style.background]="wifiColor"></i>Wi-Fi / Ethernet</span><span><i [style.background]="cellColor"></i>Cellular</span></div>
+        <ng-template #noSignal><p class="empty">Not available: gateways do not report a signal-quality history. Average RSSI per gateway is in the table.</p></ng-template>
       </div>
     </div>
   </section>

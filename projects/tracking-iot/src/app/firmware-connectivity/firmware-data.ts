@@ -7,7 +7,7 @@ export type ModelKind = 'sensor' | 'beacon' | 'tracker' | 'vibration' | 'tag';
 /** Scheduled = install time still ahead; Running = install time passed, waiting for devices to report the new version. */
 export type CampaignStatus = 'Running' | 'Paused' | 'Scheduled' | 'Completed' | 'Cancelled';
 export type Health = 'Healthy' | 'Degraded' | 'Offline';
-export type Conn = 'Online' | 'Degraded' | 'Offline' | 'Stable';
+export type Conn = 'Online' | 'Idle' | 'Degraded' | 'Offline' | 'Stable';
 export type Protocol = 'Wi-Fi / Ethernet' | 'Cellular' | 'LoRaWAN' | 'BLE';
 
 export interface DeviceModel {
@@ -72,6 +72,10 @@ export interface Gateway {
   rssi: number | null;
   devices: number;
   firmware: string;
+  /** Share of 2-minute slots of the last 24 h with data; null for a device that is not in use. */
+  uptime: number | null;
+  /** Registered but not plotted on a floor plan (or deactivated): not monitored, never counted Offline. */
+  notInUse: boolean;
 }
 
 export interface NetworkProfile {

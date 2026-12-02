@@ -41,7 +41,7 @@ import {
 import { apiErrorMessage } from '../shared/tracking-api';
 import { DeviceConfigurationApiService } from '../device-configuration/device-configuration-api.service';
 import { GATEWAY_TYPE, IoTDeviceDto, IoTDeviceLookupService, sameModel } from '../device-configuration/iot-device-lookup.service';
-import { DeviceHealthApiService, DeviceHealthDto } from '../device-health/device-health-api.service';
+import { DeviceHealthApiService, DeviceHealthDto, DeviceHealthLiveDto } from '../device-health/device-health-api.service';
 import { Campaign, CampaignStatus, Conn, DeviceModel, Gateway, ModelKind, NetworkProfile, PROFILES, Protocol, Site } from './firmware-data';
 import { FirmwareVersionApiService, FirmwareVersionDto, modelFromDto } from './firmware-version-api.service';
 
@@ -94,7 +94,9 @@ export class FirmwareConnectivity implements OnInit, OnDestroy {
   sites: Site[] = [];
   gateways: Gateway[] = [];
   private iotDevices: IoTDeviceDto[] = [];
+  /** Page-shaped rows of the live status of the plotted gateways / repeaters (GET /api/device-health/live). */
   private health: DeviceHealthDto[] = [];
+  private live: DeviceHealthLiveDto | null = null;
   loading = true;
   loadError = '';
   busy = false;
@@ -150,11 +152,16 @@ export class FirmwareConnectivity implements OnInit, OnDestroy {
     forkJoin({
       firmware: this.firmwareApi.list(),
       devices: soft(this.devicesApi.list(), 'IoT devices'),
-      health: soft(this.healthApi.list(), 'device health'),
+      health: this.healthApi.live().pipe(catchError((e) => { errors.push(apiErrorMessage(e, 'Could not load device status.')); return of(null as DeviceHealthLiveDto | null); })),
     }).subscribe({
       next: ({ firmware, devices, health }) => {
         this.iotDevices = devices;
-        this.health = health;
+        this.live = health;
+        this.health = (health?.items ?? []).map((l) => ({
+          id: '', deviceId: l.deviceId, deviceModel: l.model ?? '', assetRegistrationId: null, assetName: null, siteId: l.siteId, siteName: l.siteName, gateway: l.zoneName,
+          connectivity: l.status === 'Online' ? 'Online' : l.status === 'Idle' ? 'Warning' : 'Offline', signalStrengthDbm: l.avgRssi === null ? null : Math.round(l.avgRssi), snrDb: null,
+          signalQuality: null, powerSource: 'PoE', batteryLevel: null, lastSeenAt: l.lastSeenAt, health: null, createdBy: null, createdAt: null,
+        }));
         this.build(firmware);
         this.loading = false;
         if (errors.length) this.showToast(errors.join(' '));
@@ -167,7 +174,7 @@ export class FirmwareConnectivity implements OnInit, OnDestroy {
   }
 
   private healthOf(deviceId: string): DeviceHealthDto | undefined {
-    return this.health.find((h) => h.deviceId === deviceId);
+    return this.health.find((h) => h.deviceId.toLowerCase() === deviceId.toLowerCase());
   }
 
   /** Devices of an inventory model. */
@@ -226,7 +233,8 @@ export class FirmwareConnectivity implements OnInit, OnDestroy {
       .map((d) => {
         const h = this.healthOf(d.deviceId);
         const seen = h?.lastSeenAt ?? d.lastSeenAt;
-        const conn: Conn | null = !h ? null : h.connectivity === 'Online' ? 'Online' : h.connectivity === 'Warning' ? 'Degraded' : 'Offline';
+        const conn: Conn | null = !h ? null : h.connectivity === 'Online' ? 'Online' : h.connectivity === 'Warning' ? 'Idle' : 'Offline';
+        const liveRow = this.live?.items.find((x) => x.deviceId.toLowerCase() === d.deviceId.toLowerCase());
         return {
           id: d.deviceId,
           site: d.siteId || d.siteName || '',
@@ -237,6 +245,8 @@ export class FirmwareConnectivity implements OnInit, OnDestroy {
           rssi: h?.signalStrengthDbm ?? null,
           devices: this.iotDevices.filter((x) => x.gateway === d.deviceId).length,
           firmware: d.firmwareVersion || '—',
+          uptime: liveRow?.uptimePercent24h ?? null,
+          notInUse: !h,
         };
       });
   }
@@ -252,7 +262,7 @@ export class FirmwareConnectivity implements OnInit, OnDestroy {
     }
     return [...bySite.entries()].map(([code, s]) => {
       const reports = s.devices.map((d) => this.healthOf(d.deviceId)).filter((h): h is DeviceHealthDto => !!h);
-      const gws = this.gateways.filter((g) => g.site === code);
+      const gws = this.gateways.filter((g) => g.site === code && !g.notInUse);
       return {
         code,
         name: s.name,
@@ -534,7 +544,7 @@ export class FirmwareConnectivity implements OnInit, OnDestroy {
   }
 
   connClass(c: Conn | null): string {
-    return 'cn--' + (c ?? 'offline').toLowerCase();
+    return 'cn--' + (c === 'Idle' ? 'degraded' : c ?? 'offline').toLowerCase();
   }
 
   protocolIcon(p: string) {
