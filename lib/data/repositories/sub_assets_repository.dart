@@ -39,8 +39,9 @@ final locationHistoryProvider = FutureProvider.autoDispose.family<LocationHistor
   final to = q.range.serverDefault ? null : now;
   final api = ref.watch(rtlApiProvider);
   try {
-    final visits = await api.getZoneVisits(q.assetId, from: from, to: to);
-    return LocationHistory(visits: visits);
+    final r = await api.getZoneVisits(q.assetId, from: from, to: to);
+    // tagLinked false = no tracker in Tag Management; missing (older server) = just the list.
+    return LocationHistory(visits: r.visits, noTag: r.tagLinked == false, tagLinked: r.tagLinked == true, tagId: r.tagId);
   } on ApiException catch (e) {
     if (e.kind != ApiErrorKind.notFound) rethrow;
   }

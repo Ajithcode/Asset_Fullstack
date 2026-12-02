@@ -106,8 +106,13 @@ class RtlApi {
   /// fast resolver), NEWEST FIRST by `enteredAt`; every page is read (pageSize 200). [from] / [to] ISO UTC only when given
   /// (default last 24 h; at most 31 days). An older server answers 404 (`ApiException.isNotFound`): the caller falls back to
   /// [getAssetMovement].
-  Future<List<LocationVisit>> getZoneVisits(String assetId, {DateTime? from, DateTime? to, int pageSize = 200}) async {
+  ///
+  /// Also returns the top-level `tagLinked` / `tagId` of the first page (null when an older server does not send them).
+  Future<({List<LocationVisit> visits, bool? tagLinked, String? tagId})> getZoneVisits(String assetId,
+      {DateTime? from, DateTime? to, int pageSize = 200}) async {
     final out = <LocationVisit>[];
+    bool? tagLinked;
+    String? tagId;
     for (var page = 1; page <= 50; page++) {
       final body = await _get(zoneVisitsPath, {
         'assetId': assetId,
@@ -117,12 +122,18 @@ class RtlApi {
         'pageSize': pageSize,
       });
       final j = body is Map ? jMap(body) : const <String, dynamic>{};
+      if (page == 1) {
+        final tl = j['tagLinked'];
+        tagLinked = tl is bool ? tl : null;
+        final t = j['tagId'];
+        tagId = t is String && t.trim().isNotEmpty ? t.trim() : null;
+      }
       final rows = [for (final e in jItems(body)) if (e is Map) LocationVisit.fromZoneVisit(jMap(e))];
       out.addAll(rows);
       final totalPages = jInt(j['totalPages']);
       if (rows.isEmpty || (totalPages != null ? page >= totalPages : rows.length < pageSize)) break;
     }
-    return out;
+    return (visits: out, tagLinked: tagLinked, tagId: tagId);
   }
 
   /// GET /api/real-time-location/zones (`clientId` / `tenantId` added by the client): every drawn zone with its current MDM name.

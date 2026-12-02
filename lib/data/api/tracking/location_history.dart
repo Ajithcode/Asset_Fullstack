@@ -220,12 +220,18 @@ List<HistoryEvent> historyEvents(List<LocationVisit> visits) {
 
 /// A visit list of one asset (either endpoint), newest first.
 class LocationHistory {
-  const LocationHistory({this.assetName, this.assetCode, this.visits = const [], this.noTag = false});
+  const LocationHistory({this.assetName, this.assetCode, this.visits = const [], this.noTag = false, this.tagId, this.tagLinked = false});
+
+  /// zone-visits said `tagLinked: true` (a tag exists; an empty list then means no visit in the period).
+  final bool tagLinked;
+
+  /// The linked tag (`tagId` of zone-visits, only when exactly one matched).
+  final String? tagId;
 
   final String? assetName, assetCode;
   final List<LocationVisit> visits;
 
-  /// The older `asset-movement/{assetId}` answered 404: no tag in Tag Management is mapped to the asset.
+  /// zone-visits `tagLinked == false`, or the older `asset-movement/{assetId}` answered 404: no tag in Tag Management is mapped to the asset.
   final bool noTag;
 }
 

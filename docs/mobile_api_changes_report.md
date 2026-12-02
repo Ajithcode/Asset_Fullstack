@@ -117,3 +117,10 @@ Still missing / open:
 - Tag Management gives no hint for "no tag linked" on zone-visits (empty list looks like "no history").
 - `zone` text of alerts in Android notifications is still the server text (the notification service has no zones list).
 - Rename of a zone is picked up within ~61 s on the map / lists (zones list refresh), not instantly.
+
+## Round 3: zone-visits `tagLinked` / `tagId` (backend fe798a25)
+
+- `GET /api/tag-ids/zone-visits` top-level `tagLinked` / `tagId` (read from page 1). `tagLinked == false` → "No tag linked" (range chips hidden);
+  `true` with no visits → "No zone visits in this period" + "Choose a longer range"; visits → the list; `tagId` → "Tag <id>" in the header.
+  Field missing (older server) → unchanged: an empty list is "No location history", 404 → asset-movement fallback (404 there → "No tag linked").
+- This closes the "empty list looks like no history" gap listed in round 2.

@@ -212,6 +212,56 @@ void main() {
       expect(find.text('No location history'), findsOneWidget);
     });
 
+    Map<String, Object?> emptyPage({bool? tagLinked, String? tagId}) => {
+          'from': '2026-11-29T10:00:00Z',
+          'to': '2026-11-30T10:00:00Z',
+          'items': <Object>[],
+          'total': 0,
+          'page': 1,
+          'pageSize': 200,
+          'totalPages': 0,
+          'tagLinked': ?tagLinked,
+          if (tagLinked != null) 'tagId': tagId,
+        };
+
+    testWidgets('tagLinked false → "No tag linked", no range chips, no asset-movement call', (tester) async {
+      backend.on('GET', '/api/tag-ids/zone-visits', (_) => FakeReply(200, emptyPage(tagLinked: false)));
+      await open(tester, Routes.locationHistory('AR000009'));
+      expect(find.text('No tag linked'), findsOneWidget);
+      expect(find.byKey(const ValueKey('history-range-h24')), findsNothing);
+      expect(find.text('No location history'), findsNothing);
+      expect(find.text('No zone visits in this period'), findsNothing);
+      expect(backend.calls('GET', '/api/tag-ids/asset-movement/AR000009'), isEmpty);
+    });
+
+    testWidgets('tagLinked true and total 0 → "No zone visits in this period" with a longer-range hint; the tag id in the header', (tester) async {
+      backend.on('GET', '/api/tag-ids/zone-visits', (_) => FakeReply(200, emptyPage(tagLinked: true, tagId: 'c30000a3f570')));
+      await open(tester, Routes.locationHistory('AR000001'));
+      expect(find.text('No zone visits in this period'), findsOneWidget);
+      expect(find.textContaining('Choose a longer range'), findsOneWidget);
+      expect(find.text('No tag linked'), findsNothing);
+      expect(find.byKey(const ValueKey('history-range-d7')), findsOneWidget);
+      expect(find.textContaining('Tag c30000a3f570'), findsOneWidget);
+    });
+
+    testWidgets('tagLinked true with visits → the list, with the tag id in the header', (tester) async {
+      backend.on('GET', '/api/tag-ids/zone-visits', (o) {
+        final page = _zoneVisitsPage(int.tryParse(o.uri.queryParameters['page'] ?? '1') ?? 1);
+        return FakeReply(200, {...page, 'tagLinked': true, 'tagId': 'c30000a3f570'});
+      });
+      await open(tester, Routes.locationHistory('AR000001'));
+      expect(find.text('Zone In'), findsWidgets);
+      expect(find.textContaining('Tag c30000a3f570'), findsOneWidget);
+    });
+
+    testWidgets('tagLinked missing (older server): an empty list stays "No location history"; no tag id shown', (tester) async {
+      backend.on('GET', '/api/tag-ids/zone-visits', (_) => FakeReply(200, emptyPage()));
+      await open(tester, Routes.locationHistory('AR000001'));
+      expect(find.text('No location history'), findsOneWidget);
+      expect(find.textContaining('Tag c3'), findsNothing);
+      expect(find.byKey(const ValueKey('history-range-h24')), findsOneWidget);
+    });
+
     testWidgets('an older server (zone-visits 404): falls back to asset-movement/{assetId}; its item shape, the last visit is current; a 404 there = "No tag linked"', (tester) async {
       backend.on('GET', '/api/tag-ids/zone-visits', (_) => const FakeReply(404, {'message': 'Not Found'}));
       await open(tester, Routes.locationHistory('AR000001'));

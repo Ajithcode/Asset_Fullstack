@@ -42,20 +42,24 @@ class _LocationHistoryScreenState extends ConsumerState<LocationHistoryScreen> {
     return LivePageFrame(
       onRefresh: () async => ref.invalidate(locationHistoryProvider(_q)),
       children: [
-        PageTitle(title: 'Location History', subtitle: name.isEmpty ? widget.assetId : name),
-        const SizedBox(height: 12),
-        Wrap(
-          spacing: 8,
-          children: [
-            for (final r in HistoryRange.values)
-              ChoiceChip(
-                key: ValueKey('history-range-${r.name}'),
-                label: Text(r.label),
-                selected: r == _range,
-                onSelected: (_) => setState(() => _range = r),
-              ),
-          ],
+        PageTitle(
+          title: 'Location History',
+          subtitle: [name.isEmpty ? widget.assetId : name, if (history?.tagId != null) 'Tag ${history!.tagId}'].join(' · '),
         ),
+        const SizedBox(height: 12),
+        if (history?.noTag != true)
+          Wrap(
+            spacing: 8,
+            children: [
+              for (final r in HistoryRange.values)
+                ChoiceChip(
+                  key: ValueKey('history-range-${r.name}'),
+                  label: Text(r.label),
+                  selected: r == _range,
+                  onSelected: (_) => setState(() => _range = r),
+                ),
+            ],
+          ),
         const SizedBox(height: 12),
         async.when(
           skipLoadingOnReload: false,
@@ -67,7 +71,7 @@ class _LocationHistoryScreenState extends ConsumerState<LocationHistoryScreen> {
                   title: 'No tag linked',
                   message: 'No tag in Tag Management is mapped to this asset, so there is no location history.',
                 )
-              : _Visits(visits: h.visits, range: _range),
+              : _Visits(visits: h.visits, range: _range, tagLinked: h.tagLinked),
         ),
       ],
     );
@@ -75,7 +79,10 @@ class _LocationHistoryScreenState extends ConsumerState<LocationHistoryScreen> {
 }
 
 class _Visits extends ConsumerWidget {
-  const _Visits({required this.visits, required this.range});
+  const _Visits({required this.visits, required this.range, this.tagLinked = false});
+
+  /// zone-visits said `tagLinked: true` (a tag exists, it just has no visit in the period).
+  final bool tagLinked;
 
   final List<LocationVisit> visits;
   final HistoryRange range;
@@ -85,8 +92,10 @@ class _Visits extends ConsumerWidget {
     if (visits.isEmpty) {
       return EmptyState(
         icon: Icons.history_rounded,
-        title: 'No location history',
-        message: 'No zone readings in the last ${range.label}.',
+        title: tagLinked ? 'No zone visits in this period' : 'No location history',
+        message: tagLinked
+            ? 'This asset\'s tag has no zone visit in the last ${range.label}. Choose a longer range.'
+            : 'No zone readings in the last ${range.label}.',
       );
     }
     final events = historyEvents(visits);
