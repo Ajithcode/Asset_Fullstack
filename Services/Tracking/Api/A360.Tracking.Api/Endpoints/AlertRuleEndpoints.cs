@@ -33,7 +33,8 @@ public static class AlertRuleEndpoints
         CancellationToken cancellationToken,
         string? geofenceId = null)
     {
-        var rules = TrackingRecords.Listed(await repository.GetAllAsync(cancellationToken));
+        // The Device Offline engine's system rules are not zone rules: not shown in the Rule Builder
+        var rules = TrackingRecords.Listed(await repository.GetAllAsync(cancellationToken)).Where(rule => !AlertRuleTrigger.DeviceRules.Contains(rule.Trigger));
 
         if (!string.IsNullOrWhiteSpace(geofenceId))
         {

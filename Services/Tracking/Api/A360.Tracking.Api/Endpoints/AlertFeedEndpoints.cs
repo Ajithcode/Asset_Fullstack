@@ -24,7 +24,7 @@ public static class AlertFeedEndpoints
 
     public sealed record FeedAlert(string AlertId, DateTime RaisedAt, string Severity, string EventType, string? AssetId, string AssetName, string? Zone,
         string? SiteName, string? Message, string Status, string? RuleName, List<string> Channels, bool Sound, string? AcknowledgedBy, DateTime? AcknowledgedAt,
-        string? ZoneId = null);
+        string? ZoneId = null, string? DeviceId = null, string? DeviceType = null);
 
     /// <summary>Floor-plan zone id of an indoor zone geofence ("zone:&lt;id&gt;"), the same zoneId the live socket, zone visits and the zones list use; null for other geofences.</summary>
     private static string? ZoneIdOf(string? geofenceId) =>
@@ -35,7 +35,7 @@ public static class AlertFeedEndpoints
     /// <param name="since">ISO time: alerts raised, or acknowledged, after it (newest first). Without it: the latest alerts.</param>
     /// <param name="status">Only this status, e.g. Open for the bell.</param>
     /// <param name="limit">1-200, default 20.</param>
-    private static async Task<IResult> GetFeedAsync(IMongoDatabase database, CancellationToken ct, DateTime? since = null, string? status = null, int? limit = null)
+    private static async Task<IResult> GetFeedAsync(IMongoDatabase database, IConfiguration configuration, CancellationToken ct, DateTime? since = null, string? status = null, int? limit = null)
     {
         var alerts = database.GetCollection<IoTAlert>("IoTAlert");
         var f = Builders<IoTAlert>.Filter;
@@ -59,12 +59,15 @@ public static class AlertFeedEndpoints
         var rules = ruleIds.Count == 0 ? [] : await database.GetCollection<AlertRule>("AlertRule").Find(r => ruleIds.Contains(r.Id)).ToListAsync(ct);
         var ruleById = rules.ToDictionary(r => r.Id);
         var zoneNames = await A360.Repository.Repositories.ZoneNames.GetAsync(database, ct);
+        var repeaters = A360.Repository.Repositories.RepeaterDevices.Load(configuration);
         var items = rows.Select(a =>
         {
             var rule = a.AlertRuleId is not null ? ruleById.GetValueOrDefault(a.AlertRuleId) : null;
             return new FeedAlert(a.AlertId, a.RaisedAt, a.RuleSeverity ?? rule?.Severity ?? a.Severity, a.EventType, a.AssetRegistrationId, a.AssetName, zoneNames.ResolveGeofence(a.GeofenceId ?? rule?.GeofenceId, a.GeofenceName ?? rule?.GeofenceName),
                 a.SiteName, a.Message, a.Status ?? IoTAlertStatus.Open, rule?.Name, rule?.NotificationChannels ?? [], rule?.NotifySound ?? false, a.AcknowledgedBy, a.AcknowledgedAt,
-                ZoneIdOf(a.GeofenceId ?? rule?.GeofenceId));
+                ZoneIdOf(a.GeofenceId ?? rule?.GeofenceId), a.DeviceId,
+                // Gateway or Repeater by the NetworkServer's RepeaterTags (same rule as /network-status/gateways)
+                string.IsNullOrWhiteSpace(a.DeviceId) ? null : repeaters.Contains(A360.Repository.Repositories.DeviceStatusReader.Normalize(a.DeviceId)) ? "Repeater" : "Gateway");
         }).ToList();
         return Results.Ok(new FeedResponse(DateTime.UtcNow, unacknowledged, items));
     }

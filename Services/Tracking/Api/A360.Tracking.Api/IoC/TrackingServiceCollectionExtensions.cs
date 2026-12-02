@@ -137,6 +137,7 @@ public static class TrackingServiceCollectionExtensions
         services.AddSingleton<AlertNotifications>();
         services.AddSingleton<AlertEmailNotifier>();
         services.AddHostedService<ZoneGeofenceEngine>();
+        services.AddHostedService<DeviceOfflineEngine>();
         services.AddHostedService<AlertNotificationDispatcher>();
         services.AddLocating(configuration);
         services.AddEndpointsApiExplorer();
