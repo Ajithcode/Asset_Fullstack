@@ -99,20 +99,20 @@ public sealed class ScheduledReportRunner(
                 row.SubCategory ?? string.Empty,
                 row.TagId,
                 row.ZoneName ?? "—",
-                row.DeviceId,
+                $"{row.DeviceName ?? row.DeviceId} ({row.DeviceType.ToLowerInvariant()})",
                 row.ZoneInLocal,
                 row.ZoneOutLocal,
                 row.TimeSpent,
-                row.ReadingCount.ToString(CultureInfo.InvariantCulture)
+                row.FromZone ?? "—"
             ]))
             .ToList();
 
         var table = new ReportTable(
             report.ReportName,
             details,
-            ["Asset ID", "Asset Name", "Category", "Sub Category", "Tag", "Zone", "Gateway", "Zone In", "Zone Out", "Time Spent", "Readings"],
+            ["Asset ID", "Asset Name", "Category", "Sub Category", "Tag", "Zone", "Device", "Zone In", "Zone Out", "Time Spent", "From Zone"],
             rows,
-            data.Truncated ? "The period has more readings than one report can hold; only the earliest ones are included." : null);
+            string.Join(" ", new[] { data.Note, data.Truncated ? "The period has more visits than one report can hold; only the earliest ones are included." : null }.Where(text => text is not null)) is { Length: > 0 } notes ? notes : null);
         return (table, data.TotalRecords);
     }
 

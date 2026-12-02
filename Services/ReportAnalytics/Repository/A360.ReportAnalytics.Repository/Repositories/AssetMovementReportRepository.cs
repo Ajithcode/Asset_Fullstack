@@ -15,22 +15,27 @@ public sealed record AssetMovementQuery(
     int MaxRecords);
 
 /// <summary>
-/// One stay of an asset in one zone (or with one gateway that is not plotted in a zone): the first reading there is the zone
-/// in, the last one the zone out.
+/// One zone visit (a ZoneVisit document) of an asset: zone, the device that decided it, zone in / out (ZoneOutUtc null while the
+/// asset is still there), the zone it came from.
 /// </summary>
 public sealed record AssetZoneVisit(
     string AssetId,
     string? AssetName,
     string? Category,
     string? SubCategory,
-    IReadOnlyList<string> TagIds,
+    string TagId,
+    string? ZoneId,
     string? ZoneName,
-    IReadOnlyList<string> GatewayIds,
+    string? DeviceId,
+    string? DeviceName,
+    string DeviceType,
     DateTime ZoneInUtc,
-    DateTime ZoneOutUtc,
-    int ReadingCount);
+    DateTime? ZoneOutUtc,
+    double DurationSeconds,
+    string? FromZone);
 
-public sealed record AssetMovementResult(IReadOnlyList<AssetZoneVisit> Visits, bool Truncated);
+/// <param name="Note">Set when the period starts before the fast-mode cut-over (no ZoneVisit data before it).</param>
+public sealed record AssetMovementResult(IReadOnlyList<AssetZoneVisit> Visits, bool Truncated, string? Note = null);
 
 public interface IAssetMovementReportRepository
 {
@@ -39,19 +44,24 @@ public interface IAssetMovementReportRepository
 
 /// <summary>
 /// Assets are found through their tag mappings: Tag Management (TrackingTag.asset_registration_id, matched on tag_id or value)
-/// and the asset's own tag (AssetRegistration.basic_information.asset_tag). Their NetworkTimeSeries readings (meta.tagid) are
-/// placed in zones through the gateway that heard them (meta.gatewayid = maps_plots.device_id) and folded into zone visits.
-/// Nothing is copied; every collection is read live.
+/// and the asset's own tag (AssetRegistration.basic_information.asset_tag). Their visits come from ZoneVisit, written by the fast
+/// resolver: one document per visit with the zone id and the device that decided it. Zone names are resolved from the stored
+/// zone id (current Master Data name), never from where a device is plotted now, so moving or removing a device keeps history.
+/// Period semantics are those of Location History: every visit that overlaps the period. Nothing is copied; read live.
 /// </summary>
 public sealed class AssetMovementReportRepository : IAssetMovementReportRepository
 {
     private const string AssetRegistrationCollection = "AssetRegistration";
     private const string TrackingTagCollection = "TrackingTag";
-    private const string NetworkTimeSeriesCollection = "NetworkTimeSeries";
+    private const string ZoneVisitCollection = "ZoneVisit";
     private const string MapPlotCollection = "maps_plots";
+    private const string DeviceCollection = "IoTDevice";
 
-    /// <summary>No reading in the same zone for longer than this ends the visit (the asset left and came back).</summary>
-    private static readonly TimeSpan MaxGap = TimeSpan.FromMinutes(10);
+    /// <summary>Fast-mode cut-over, 27 Nov 2026 18:13 IST. ZoneVisit has no data before it and the old per-gateway logic is not used.</summary>
+    public static readonly DateTime CutOverUtc = new(2026, 11, 27, 12, 43, 0, DateTimeKind.Utc);
+
+    public const string CutOverNote =
+        "Zone visits are recorded since the fast-mode cut-over (27 Nov 2026 18:13 IST); nothing before it is included in this report.";
 
     // Tags and device ids are matched ignoring case (the network server writes lower case, plots hold upper case).
     private static readonly Collation CaseInsensitive = new("en", strength: CollationStrength.Secondary);
@@ -65,63 +75,162 @@ public sealed class AssetMovementReportRepository : IAssetMovementReportReposito
 
     public async Task<AssetMovementResult> GetAsync(AssetMovementQuery query, CancellationToken cancellationToken = default)
     {
+        var note = query.FromUtc is null || query.FromUtc < CutOverUtc ? CutOverNote : null;
         var assetsByKey = await GetAssetsByTagKeyAsync(query, cancellationToken);
         if (assetsByKey.Count == 0)
         {
-            return new AssetMovementResult([], false);
+            return new AssetMovementResult([], false, note);
         }
 
-        var buckets = await GetBucketsAsync(assetsByKey.Keys.ToList(), query, cancellationToken);
-        var truncated = buckets.Count > query.MaxRecords;
+        var from = query.FromUtc is null || query.FromUtc < CutOverUtc ? CutOverUtc : query.FromUtc.Value;
+        var and = new BsonArray
+        {
+            new BsonDocument("tagId", new BsonDocument("$in", new BsonArray(assetsByKey.Keys.Select(key => key.ToLowerInvariant()).Distinct()))),
+            // overlap: entered before the period ends and not left before it starts (an open visit is still there)
+            new BsonDocument("$or", new BsonArray
+            {
+                new BsonDocument("exitedAt", BsonNull.Value),
+                new BsonDocument("exitedAt", new BsonDocument("$gte", from))
+            })
+        };
+
+        if (query.ToUtcExclusive is not null)
+        {
+            and.Add(new BsonDocument("enteredAt", new BsonDocument("$lt", query.ToUtcExclusive.Value)));
+        }
+
+        var visits = _database.GetCollection<BsonDocument>(ZoneVisitCollection);
+        var rows = await visits
+            .Find(new BsonDocument("$and", and), new FindOptions { Collation = CaseInsensitive })
+            .Sort(new BsonDocument { { "enteredAt", 1 }, { "_id", 1 } })
+            .Limit(query.MaxRecords + 1)
+            .ToListAsync(cancellationToken);
+
+        var truncated = rows.Count > query.MaxRecords;
         if (truncated)
         {
-            buckets.RemoveRange(query.MaxRecords, buckets.Count - query.MaxRecords);
+            rows.RemoveRange(query.MaxRecords, rows.Count - query.MaxRecords);
         }
 
-        var zones = await GetZonesByDeviceAsync(
-            buckets.Select(bucket => bucket.GatewayId).Distinct(StringComparer.OrdinalIgnoreCase).ToList(),
+        // From Zone = the zone of the tag's previous visit (the one just before its first row here, then the rows themselves).
+        var previousZone = new Dictionary<string, string?>(StringComparer.Ordinal); // visit id -> zone id of the visit before it
+        foreach (var group in rows.GroupBy(row => Text(row, "tagId") ?? string.Empty))
+        {
+            string? before = null;
+            var first = group.First();
+            var earlier = await visits
+                .Find(new BsonDocument { { "tagId", group.Key }, { "enteredAt", new BsonDocument("$lt", first["enteredAt"]) } })
+                .Sort(new BsonDocument { { "enteredAt", -1 }, { "_id", -1 } })
+                .Limit(1)
+                .FirstOrDefaultAsync(cancellationToken);
+            before = Text(earlier, "zoneId");
+            foreach (var row in group)
+            {
+                previousZone[row["_id"].ToString()!] = before;
+                before = Text(row, "zoneId");
+            }
+        }
+
+        var zoneNames = await A360.Repository.Repositories.ZoneNames.GetAsync(_database, cancellationToken);
+        var storedZones = await GetStoredZoneNamesAsync(cancellationToken);
+        string? ZoneName(string? zoneId) =>
+            zoneId is null ? null : zoneNames.Resolve(zoneId, storedZones.GetValueOrDefault(zoneId)) ?? zoneId;
+
+        var devices = await GetDevicesAsync(
+            rows.Select(row => Text(row, "deviceId")).OfType<string>().Distinct(StringComparer.OrdinalIgnoreCase).ToList(),
             cancellationToken);
 
-        var visits = new List<AssetZoneVisit>();
-        var perAsset = buckets
-            .Where(bucket => assetsByKey.ContainsKey(bucket.TagKey))
-            .GroupBy(bucket => assetsByKey[bucket.TagKey].Asset.AssetId, StringComparer.OrdinalIgnoreCase);
-
-        foreach (var readings in perAsset)
+        var now = DateTime.UtcNow;
+        var result = new List<AssetZoneVisit>(rows.Count);
+        foreach (var row in rows)
         {
-            var asset = assetsByKey[readings.First().TagKey].Asset;
-            Visit? open = null;
-            foreach (var reading in readings.OrderBy(bucket => bucket.From).ThenBy(bucket => bucket.GatewayId))
+            var tag = Text(row, "tagId") ?? string.Empty;
+            if (!assetsByKey.TryGetValue(tag, out var mapped))
             {
-                var zone = zones.GetValueOrDefault(reading.GatewayId);
-                var place = zone is null ? $"gw:{reading.GatewayId}" : $"zone:{zone}";
-                var tagId = assetsByKey[reading.TagKey].TagId;
-
-                if (open is not null
-                    && string.Equals(open.Place, place, StringComparison.OrdinalIgnoreCase)
-                    && reading.From - open.Out <= MaxGap)
-                {
-                    open.Add(reading, tagId);
-                    continue;
-                }
-
-                if (open is not null)
-                {
-                    visits.Add(open.ToVisit(asset));
-                }
-
-                open = new Visit(place, zone, reading, tagId);
+                continue;
             }
 
-            if (open is not null)
-            {
-                visits.Add(open.ToVisit(asset));
-            }
+            var entered = row["enteredAt"].ToUniversalTime();
+            DateTime? exited = row.GetValue("exitedAt", BsonNull.Value).IsValidDateTime ? row["exitedAt"].ToUniversalTime() : null;
+            var seconds = Math.Max(0, ((exited ?? now) - entered).TotalSeconds);
+            var zoneId = Text(row, "zoneId");
+            var deviceId = Text(row, "deviceId");
+            var device = deviceId is null ? default : devices.GetValueOrDefault(deviceId);
+            var fromZoneId = previousZone.GetValueOrDefault(row["_id"].ToString()!);
+
+            result.Add(new AssetZoneVisit(
+                mapped.Asset.AssetId,
+                mapped.Asset.Name,
+                mapped.Asset.Category,
+                mapped.Asset.SubCategory,
+                mapped.TagId,
+                zoneId,
+                ZoneName(zoneId),
+                deviceId,
+                device.Name,
+                device.Type ?? "Gateway",
+                entered,
+                exited,
+                seconds,
+                ZoneName(fromZoneId)));
         }
 
         return new AssetMovementResult(
-            visits.OrderBy(visit => visit.ZoneInUtc).ThenBy(visit => visit.AssetId, StringComparer.OrdinalIgnoreCase).ToList(),
-            truncated);
+            result.OrderBy(visit => visit.ZoneInUtc).ThenBy(visit => visit.AssetId, StringComparer.OrdinalIgnoreCase).ToList(),
+            truncated,
+            note);
+    }
+
+    /// <summary>Device name and kind by device id. A device named Repeater… is a repeater, anything else a gateway.</summary>
+    private async Task<Dictionary<string, (string? Name, string? Type)>> GetDevicesAsync(
+        IReadOnlyCollection<string> deviceIds,
+        CancellationToken cancellationToken)
+    {
+        var result = new Dictionary<string, (string? Name, string? Type)>(StringComparer.OrdinalIgnoreCase);
+        if (deviceIds.Count == 0)
+        {
+            return result;
+        }
+
+        var devices = await _database.GetCollection<BsonDocument>(DeviceCollection)
+            .Find(new BsonDocument("device_id", new BsonDocument("$in", new BsonArray(deviceIds))), new FindOptions { Collation = CaseInsensitive })
+            .Project(new BsonDocument { { "device_id", 1 }, { "device_name", 1 } })
+            .ToListAsync(cancellationToken);
+
+        foreach (var device in devices)
+        {
+            var id = Text(device, "device_id");
+            var name = Text(device, "device_name");
+            if (id is not null)
+            {
+                result.TryAdd(id, (name, name?.Contains("repeater", StringComparison.OrdinalIgnoreCase) == true ? "Repeater" : "Gateway"));
+            }
+        }
+
+        return result;
+    }
+
+    /// <summary>Last stored zone name per zone id (floor-plan plots, deleted ones too), used only when Master Data no longer has the zone.</summary>
+    private async Task<Dictionary<string, string>> GetStoredZoneNamesAsync(CancellationToken cancellationToken)
+    {
+        var plots = await _database.GetCollection<BsonDocument>(MapPlotCollection)
+            .Find(new BsonDocument("zone_id", new BsonDocument("$nin", new BsonArray { BsonNull.Value, "" })))
+            .Project(new BsonDocument { { "zone_id", 1 }, { "zone_name", 1 } })
+            .Sort(new BsonDocument { { "updated_at", -1 } })
+            .ToListAsync(cancellationToken);
+
+        var names = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var plot in plots)
+        {
+            var id = Text(plot, "zone_id");
+            var name = Text(plot, "zone_name");
+            if (id is not null && name is not null)
+            {
+                names.TryAdd(id, name);
+            }
+        }
+
+        return names;
     }
 
     /// <summary>Every id a reading may carry for a mapped tag (lower case, also without ':' / '-') → the tag and its asset.</summary>
@@ -259,108 +368,6 @@ public sealed class AssetMovementReportRepository : IAssetMovementReportReposito
             .ToList();
     }
 
-    /// <summary>Readings of the tags in the period, grouped per tag, gateway and minute; one more than the cap when cut short.</summary>
-    private async Task<List<Bucket>> GetBucketsAsync(List<string> tagKeys, AssetMovementQuery query, CancellationToken cancellationToken)
-    {
-        var match = new BsonDocument
-        {
-            { "meta.tagid", new BsonDocument("$in", new BsonArray(tagKeys)) },
-            { "meta.gatewayid", new BsonDocument("$nin", new BsonArray { BsonNull.Value, "" }) }
-        };
-
-        var time = new BsonDocument();
-        if (query.FromUtc is not null)
-        {
-            time["$gte"] = query.FromUtc.Value;
-        }
-
-        if (query.ToUtcExclusive is not null)
-        {
-            time["$lt"] = query.ToUtcExclusive.Value;
-        }
-
-        if (time.ElementCount > 0)
-        {
-            match["timestamp"] = time;
-        }
-
-        var pipeline = new[]
-        {
-            new BsonDocument("$match", match),
-            new BsonDocument("$group", new BsonDocument
-            {
-                { "_id", new BsonDocument
-                    {
-                        { "tag", new BsonDocument("$toLower", "$meta.tagid") },
-                        { "gw", new BsonDocument("$toLower", "$meta.gatewayid") },
-                        { "slot", new BsonDocument("$dateTrunc", new BsonDocument { { "date", "$timestamp" }, { "unit", "minute" } }) }
-                    } },
-                { "from", new BsonDocument("$min", "$timestamp") },
-                { "to", new BsonDocument("$max", "$timestamp") },
-                { "count", new BsonDocument("$sum", 1) }
-            }),
-            new BsonDocument("$sort", new BsonDocument { { "from", 1 }, { "_id.gw", 1 } }),
-            new BsonDocument("$limit", query.MaxRecords + 1)
-        };
-
-        var rows = await _database.GetCollection<BsonDocument>(NetworkTimeSeriesCollection)
-            .Aggregate<BsonDocument>(pipeline, new AggregateOptions { AllowDiskUse = true, Collation = CaseInsensitive }, cancellationToken)
-            .ToListAsync(cancellationToken);
-
-        return rows
-            .Where(row => row["_id"]["tag"].IsString && row["_id"]["gw"].IsString)
-            .Select(row => new Bucket(
-                row["_id"]["tag"].AsString,
-                row["_id"]["gw"].AsString,
-                row["from"].ToUniversalTime(),
-                row["to"].ToUniversalTime(),
-                row["count"].ToInt32()))
-            .ToList();
-    }
-
-    /// <summary>Zone name of each plotted gateway (maps_plots by device_id, or item_id of a device plot), latest plot first.</summary>
-    private async Task<Dictionary<string, string>> GetZonesByDeviceAsync(
-        IReadOnlyCollection<string> deviceIds,
-        CancellationToken cancellationToken)
-    {
-        var zones = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        if (deviceIds.Count == 0)
-        {
-            return zones;
-        }
-
-        var ids = new BsonArray(deviceIds);
-        var plots = await _database.GetCollection<BsonDocument>(MapPlotCollection)
-            .Find(
-                new BsonDocument
-                {
-                    { "is_deleted", new BsonDocument("$ne", true) },
-                    { "$or", new BsonArray
-                        {
-                            new BsonDocument("device_id", new BsonDocument("$in", ids)),
-                            new BsonDocument { { "kind", "device" }, { "item_id", new BsonDocument("$in", ids) } }
-                        } }
-                },
-                new FindOptions { Collation = CaseInsensitive })
-            .Project(new BsonDocument { { "device_id", 1 }, { "item_id", 1 }, { "zone_id", 1 }, { "zone_name", 1 }, { "location", 1 } })
-            .Sort(new BsonDocument { { "updated_at", -1 }, { "created_at", -1 }, { "_id", -1 } })
-            .ToListAsync(cancellationToken);
-
-        var zoneNames = await A360.Repository.Repositories.ZoneNames.GetAsync(_database, cancellationToken);
-        foreach (var plot in plots)
-        {
-            var deviceId = Text(plot, "device_id") ?? Text(plot, "item_id");
-            // Current Master Data name by zone id; the stored copy only as a fallback.
-            var zone = zoneNames.Resolve(Text(plot, "zone_id"), Text(plot, "zone_name") ?? Text(Sub(plot, "location"), "zone_name"));
-            if (deviceId is not null && zone is not null)
-            {
-                zones.TryAdd(deviceId, zone);
-            }
-        }
-
-        return zones;
-    }
-
     // "C3:00:00:99:13:8F" is written by the network server as "c3000099138f".
     private static IEnumerable<string> Keys(string tagId, string? value)
     {
@@ -391,27 +398,4 @@ public sealed class AssetMovementReportRepository : IAssetMovementReportReposito
     }
 
     private sealed record Asset(string MongoId, string AssetId, string? AssetTag, string? Name, string? Category, string? SubCategory);
-
-    private sealed record Bucket(string TagKey, string GatewayId, DateTime From, DateTime To, int Count);
-
-    private sealed class Visit(string place, string? zone, Bucket first, string tagId)
-    {
-        private readonly List<string> _tags = [tagId];
-        private readonly List<string> _gateways = [first.GatewayId];
-        private int _readings = first.Count;
-
-        public string Place { get; } = place;
-        public DateTime Out { get; private set; } = first.To;
-
-        public void Add(Bucket reading, string tagId)
-        {
-            if (!_tags.Contains(tagId, StringComparer.OrdinalIgnoreCase)) _tags.Add(tagId);
-            if (!_gateways.Contains(reading.GatewayId, StringComparer.OrdinalIgnoreCase)) _gateways.Add(reading.GatewayId);
-            if (reading.To > Out) Out = reading.To;
-            _readings += reading.Count;
-        }
-
-        public AssetZoneVisit ToVisit(Asset asset) =>
-            new(asset.AssetId, asset.Name, asset.Category, asset.SubCategory, _tags, zone, _gateways, first.From, Out, _readings);
-    }
 }

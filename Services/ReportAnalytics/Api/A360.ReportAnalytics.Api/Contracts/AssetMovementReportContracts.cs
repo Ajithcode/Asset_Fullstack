@@ -19,14 +19,18 @@ public sealed record AssetMovementReportRequest(
     public bool NamesPeriod => Date is not null || StartDate is not null || EndDate is not null || StartTime is not null || EndTime is not null;
 }
 
-/// <summary>ToUtc is exclusive: rows are read with timestamp &gt;= FromUtc and &lt; ToUtc.</summary>
+/// <summary>
+/// ToUtc is exclusive: a visit is included when it overlaps [FromUtc, ToUtc). Note is set when the period reaches back before the
+/// fast-mode cut-over (no zone visits exist before it).
+/// </summary>
 public sealed record AssetMovementReportResponse(
     DateTime? FromUtc,
     DateTime? ToUtc,
     string TimeZone,
     int TotalRecords,
     bool Truncated,
-    IReadOnlyList<AssetMovementDateGroup> Dates);
+    IReadOnlyList<AssetMovementDateGroup> Dates,
+    string? Note = null);
 
 /// <summary>The zone visits that start on one calendar date (in the report's time zone), oldest first.</summary>
 public sealed record AssetMovementDateGroup(
@@ -35,12 +39,14 @@ public sealed record AssetMovementDateGroup(
     IReadOnlyList<AssetMovementRow> Records);
 
 /// <summary>
-/// One stay of an asset in a zone. ZoneIn / ZoneOut are UTC; ZoneInLocal / ZoneOutLocal are in the report's time zone
-/// (yyyy-MM-dd HH:mm:ss). TimeSpent is HH:mm:ss (hours may pass 24). ZoneName is null when the gateway is not plotted in a zone.
+/// One zone visit of an asset. ZoneIn / ZoneOut are UTC (ZoneOut null while current); ZoneInLocal / ZoneOutLocal are in the report's
+/// time zone (yyyy-MM-dd HH:mm:ss; ZoneOutLocal is "Current" for an open visit). TimeSpent is HH:mm:ss (hours may pass 24; for a
+/// current visit up to now). ZoneName is the Master Data name of the stored zone id.
 /// </summary>
 /// <param name="AssetId">The asset registration id (e.g. AR000001).</param>
-/// <param name="TagId">The asset's tags heard in the zone, comma separated.</param>
-/// <param name="DeviceId">The gateways that heard it there, comma separated.</param>
+/// <param name="TagId">The asset's tag.</param>
+/// <param name="DeviceId">The device that decided the zone (name and type in DeviceName / DeviceType: Gateway or Repeater).</param>
+/// <param name="FromZone">The zone of the tag's previous visit, null for its first.</param>
 public sealed record AssetMovementRow(
     string AssetId,
     string? AssetName,
@@ -49,10 +55,13 @@ public sealed record AssetMovementRow(
     string TagId,
     string? ZoneName,
     string DeviceId,
+    string? DeviceName,
+    string DeviceType,
     DateTime ZoneIn,
-    DateTime ZoneOut,
+    DateTime? ZoneOut,
     string ZoneInLocal,
     string ZoneOutLocal,
     long TimeSpentSeconds,
     string TimeSpent,
-    int ReadingCount);
+    bool IsCurrent,
+    string? FromZone);

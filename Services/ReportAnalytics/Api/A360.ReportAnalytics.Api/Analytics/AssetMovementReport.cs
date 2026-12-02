@@ -6,9 +6,8 @@ using A360.ReportAnalytics.Repository.Repositories;
 namespace A360.ReportAnalytics.Api.Analytics;
 
 /// <summary>
-/// Rows of an Asset Movement standard report: each stay of a mapped asset in a zone (zone in, zone out, time spent), built from
-/// the NetworkTimeSeries readings of its tags and the zone of the gateway that heard them, grouped by the zone-in date in the
-/// report's time zone.
+/// Rows of an Asset Movement standard report: one row per zone visit (ZoneVisit, written by the fast resolver) of a mapped asset
+/// (zone, deciding device, zone in, zone out or Current, time spent, from zone), grouped by the zone-in date in the report's time zone.
 /// </summary>
 public static class AssetMovementReport
 {
@@ -61,23 +60,26 @@ public static class AssetMovementReport
         var dates = result.Visits
             .Select(visit =>
             {
-                var spent = visit.ZoneOutUtc - visit.ZoneInUtc;
+                var spent = TimeSpan.FromSeconds(visit.DurationSeconds);
                 var zoneIn = Local(visit.ZoneInUtc);
                 return (Day: zoneIn.Date, Row: new AssetMovementRow(
                     visit.AssetId,
                     visit.AssetName,
                     visit.Category,
                     visit.SubCategory,
-                    string.Join(", ", visit.TagIds),
+                    visit.TagId,
                     visit.ZoneName,
-                    string.Join(", ", visit.GatewayIds),
+                    visit.DeviceId ?? string.Empty,
+                    visit.DeviceName,
+                    visit.DeviceType,
                     DateTime.SpecifyKind(visit.ZoneInUtc, DateTimeKind.Utc),
-                    DateTime.SpecifyKind(visit.ZoneOutUtc, DateTimeKind.Utc),
+                    visit.ZoneOutUtc is { } outUtc ? DateTime.SpecifyKind(outUtc, DateTimeKind.Utc) : null,
                     zoneIn.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture),
-                    Local(visit.ZoneOutUtc).ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture),
+                    visit.ZoneOutUtc is { } outAt ? Local(outAt).ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture) : "Current",
                     (long)spent.TotalSeconds,
                     Duration(spent),
-                    visit.ReadingCount));
+                    visit.ZoneOutUtc is null,
+                    visit.FromZone));
             })
             .GroupBy(item => item.Day)
             .OrderBy(day => day.Key)
@@ -89,7 +91,7 @@ public static class AssetMovementReport
             .ToList();
 
         return new Result(
-            new AssetMovementReportResponse(fromUtc, toUtcExclusive, timeZoneId, result.Visits.Count, result.Truncated, dates),
+            new AssetMovementReportResponse(fromUtc, toUtcExclusive, timeZoneId, result.Visits.Count, result.Truncated, dates, result.Note),
             null);
     }
 
