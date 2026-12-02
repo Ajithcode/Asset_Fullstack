@@ -61,7 +61,8 @@
 
     <!-- ===== Map + sites ===== -->
     <section class="card io-map-card io-span-3 io-full-md" aria-labelledby="io-map-t">
-      <h2 id="io-map-t" class="io-title"><lucide-icon [img]="icons.MapPin" [size]="18"></lucide-icon>Real-time Asset Location</h2>
+      <div class="io-map-head"><h2 id="io-map-t" class="io-title"><lucide-icon [img]="icons.MapPin" [size]="18"></lucide-icon>Real-time Asset Location</h2>
+        <button type="button" class="io-open-rtl" (click)="go('/tracking-iot/real-time-location')" title="Open in Real-Time Location" aria-label="Open in Real-Time Location"><lucide-icon [img]="icons.ExternalLink" [size]="16"></lucide-icon></button></div>
       <div class="io-map-row">
         <div class="io-map-wrap">
           <div #mapEl class="io-map" role="application" aria-label="Asset locations map"></div>

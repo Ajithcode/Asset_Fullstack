@@ -158,3 +158,7 @@ h3 lucide-icon { color: var(--io-accent); }
 @media (max-width: 560px) {
   .io-filter, .io-filter .control, .io-period, .io-filters .menu-wrap, .io-filters .btn { width: 100%; }
 }
+
+.io-map-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
+.io-open-rtl { display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 30px; padding: 0; border: 1px solid var(--io-border); border-radius: 6px; background: #fff; color: var(--io-ink); cursor: pointer; }
+.io-open-rtl:hover { color: var(--io-accent); }

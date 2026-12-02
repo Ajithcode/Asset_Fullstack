@@ -790,6 +790,7 @@ export class IotTrackingOverview implements AfterViewInit, OnDestroy {
       attribution: 'Imagery &copy; Esri',
     }).addTo(this.map);
     this.markerLayer = L.layerGroup().addTo(this.map);
+    this.map.on('click', () => this.zone.run(() => this.go('/tracking-iot/real-time-location')));
     this.drawMarkers();
     this.fitToFilter();
     // the card can resize after first paint (fonts, sidebar)
