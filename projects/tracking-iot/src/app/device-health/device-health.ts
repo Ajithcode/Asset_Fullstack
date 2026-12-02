@@ -49,7 +49,7 @@ import {
 import { apiErrorMessage } from '../shared/tracking-api';
 import { IoTDeviceDto, IoTDeviceLookupService, sameModel } from '../device-configuration/iot-device-lookup.service';
 import { FirmwareVersionApiService, FirmwareVersionDto } from '../firmware-connectivity/firmware-version-api.service';
-import { API_CONNECTIVITY, API_HEALTH, API_POWER, ApiConnectivity, ApiHealth, ApiPowerSource, DeviceHealthApiService, DeviceHealthDto, DeviceHealthFields } from './device-health-api.service';
+import { API_CONNECTIVITY, API_HEALTH, API_POWER, ApiConnectivity, ApiHealth, ApiPowerSource, DeviceHealthApiService, DeviceHealthDto, DeviceHealthFields, DeviceHealthLiveItem, DeviceNotInUseDto } from './device-health-api.service';
 import { Assignee, MaintenanceApiService, toTechnician } from '../device-maintenance/maintenance-api.service';
 import { TelemetryReadApi, paramKind } from '../tracking-telemetry/telemetry-api';
 import { ASSIGNEES, DevEvent, Device, Level, PRIORITIES, Status, Telemetry, baseEvents, healthScore, hourlyTelemetry, isStale, signalQuality } from './health-data';
@@ -117,8 +117,10 @@ export class DeviceHealth implements OnInit, OnDestroy {
   readonly mp = MP;
   readonly ranges: { key: Range; label: string }[] = [{ key: '1h', label: 'Last 1 hour' }, { key: '24h', label: 'Last 24 hours' }, { key: '7d', label: 'Last 7 days' }];
 
-  /** Devices with a health record (GET /api/device-health). */
+  /** Monitored gateways / repeaters (GET /api/device-health/live). */
   devices: Device[] = [];
+  /** Registered but not plotted (or deactivated): listed separately, never counted as Offline. */
+  notInUse: DeviceNotInUseDto[] = [];
   /** Registered IoT devices, for the add form and device type / firmware. */
   registry: IoTDeviceDto[] = [];
   private firmware: FirmwareVersionDto[] = [];
@@ -190,12 +192,13 @@ export class DeviceHealth implements OnInit, OnDestroy {
     this.loadError = '';
     const errors: string[] = [];
     const soft = <T>(o: Observable<T[]>, what: string) => o.pipe(catchError((e) => { errors.push(apiErrorMessage(e, `Could not load ${what}.`)); return of([] as T[]); }));
-    forkJoin({ health: this.api.list(), registry: soft(this.lookup.list(), 'IoT devices'), firmware: soft(this.firmwareApi.list(), 'firmware versions') }).subscribe({
+    forkJoin({ health: this.api.live(), registry: soft(this.lookup.list(), 'IoT devices'), firmware: soft(this.firmwareApi.list(), 'firmware versions') }).subscribe({
       next: ({ health, registry, firmware }) => {
         this.now = Date.now();
         this.registry = registry;
         this.firmware = firmware;
-        this.devices = health.map((r) => this.toDevice(r)).sort((a, b) => a.id.localeCompare(b.id));
+        this.notInUse = health.notInUse;
+        this.devices = health.items.map((r) => this.toDevice(r)).sort((a, b) => a.id.localeCompare(b.id));
         this.scopeCache = null;
         this.teleCache = null;
         if (this.selectedId && !this.devices.some((d) => d.id === this.selectedId)) this.selectedId = null;
@@ -209,31 +212,40 @@ export class DeviceHealth implements OnInit, OnDestroy {
     });
   }
 
-  private toDevice(r: DeviceHealthDto): Device {
-    const reg = this.registry.find((d) => d.deviceId === r.deviceId);
-    const fw = this.firmware.find((f) => sameModel(r.deviceModel, f.deviceModel));
-    const seen = r.lastSeenAt ? Date.parse(r.lastSeenAt) : NaN;
-    const health = r.health ?? 'Healthy';
-    const status: Status = health === 'Maintenance' || health === 'Critical' ? health : r.connectivity === 'Offline' ? 'Offline' : health === 'Attention' ? 'Warning' : 'Healthy';
+  /** Device row of a live item. Battery / SNR / firmware are not reported by gateways: null / '—'. */
+  private toDevice(l: DeviceHealthLiveItem): Device {
+    const reg = this.registry.find((d) => d.deviceId.toLowerCase() === l.deviceId.toLowerCase());
+    const fw = this.firmware.find((f) => sameModel(l.model ?? '', f.deviceModel));
+    const seen = l.lastSeenAt ? Date.parse(l.lastSeenAt) : NaN;
+    const conn = l.status === 'Online' ? 'Online' : l.status === 'Idle' ? 'Warning' : 'Offline';
+    const power: ApiPowerSource = reg?.powerSource === 'PoE' ? 'PoE' : reg?.powerSource === 'Battery' ? 'Battery' : 'External power';
+    // Online → "Healthy" status key, Idle → "Warning" (labelled Online / Idle on the page), Offline → "Offline"
+    const status: Status = l.status === 'Online' ? 'Healthy' : l.status === 'Idle' ? 'Warning' : 'Offline';
+    const api: DeviceHealthDto = {
+      id: '', deviceId: l.deviceId, deviceModel: l.model ?? '', assetRegistrationId: null, assetName: null, siteId: l.siteId, siteName: l.siteName,
+      gateway: l.zoneName, connectivity: conn, signalStrengthDbm: l.avgRssi, snrDb: null, signalQuality: signalQuality(l.avgRssi), powerSource: power, batteryLevel: null,
+      lastSeenAt: l.lastSeenAt, health: null, createdBy: null, createdAt: null,
+    };
     return {
-      id: r.deviceId,
-      model: r.deviceModel,
-      type: reg?.deviceType || '—',
-      asset: r.assetRegistrationId || r.assetName ? { code: r.assetRegistrationId ?? '', name: r.assetName || r.assetRegistrationId || '', kind: 'box' } : null,
-      site: r.siteName || r.siteId || '—',
-      gateway: r.gateway || '—',
-      conn: r.connectivity,
-      rssi: r.signalStrengthDbm,
-      snr: r.snrDb,
-      quality: r.signalQuality ?? signalQuality(r.signalStrengthDbm),
-      battery: r.powerSource === 'Battery' ? r.batteryLevel : null,
-      power: r.powerSource === 'External power' ? 'External' : r.powerSource,
+      id: l.deviceId,
+      model: l.model ?? '—',
+      type: l.type,
+      asset: null,
+      site: l.siteName || '—',
+      gateway: l.zoneName ? (l.floorName ? `${l.zoneName} · ${l.floorName}` : l.zoneName) : '—',
+      conn,
+      rssi: l.avgRssi === null ? null : Math.round(l.avgRssi),
+      snr: null,
+      quality: signalQuality(l.avgRssi),
+      battery: null,
+      power: power === 'External power' ? 'External' : power,
       lastSeenMin: isNaN(seen) ? null : Math.max(0, Math.round((this.now - seen) / 60000)),
       status,
       firmware: reg?.firmwareVersion || '—',
       latestFirmware: fw?.latestVersion ?? null,
       protocol: reg?.connectivity || '—',
-      api: r,
+      live: l,
+      api,
     };
   }
 
@@ -287,7 +299,7 @@ export class DeviceHealth implements OnInit, OnDestroy {
     return {
       series: [
         { key: 'online', label: 'Online', color: COLORS.online, last: rows.filter((d) => d.conn === 'Online').length },
-        { key: 'warning', label: 'Warning', color: COLORS.warning, last: rows.filter((d) => d.conn === 'Warning').length },
+        { key: 'warning', label: 'Idle', color: COLORS.warning, last: rows.filter((d) => d.conn === 'Warning').length },
         { key: 'offline', label: 'Offline', color: COLORS.critical, last: rows.filter((d) => d.conn === 'Offline').length },
       ],
     };
@@ -300,11 +312,9 @@ export class DeviceHealth implements OnInit, OnDestroy {
     const r = 58;
     const circ = 2 * Math.PI * r;
     const rows = [
-      { key: 'Healthy' as Status, label: 'Healthy', color: COLORS.online, n: c.Healthy },
-      { key: 'Warning' as Status, label: 'Warning', color: COLORS.warning, n: c.Warning },
-      { key: 'Critical' as Status, label: 'Critical', color: COLORS.critical, n: c.Critical },
-      { key: 'Offline' as Status, label: 'Offline', color: COLORS.offline, n: c.Offline },
-      { key: 'Maintenance' as Status, label: 'Maintenance', color: COLORS.maint, n: c.Maintenance },
+      { key: 'Healthy' as Status, label: 'Online', color: COLORS.online, n: c.Healthy },
+      { key: 'Warning' as Status, label: 'Idle', color: COLORS.warning, n: c.Warning },
+      { key: 'Offline' as Status, label: 'Offline', color: COLORS.critical, n: c.Offline },
     ];
     let acc = 0;
     const gap = c.total ? 1.5 : 0;
@@ -416,7 +426,7 @@ export class DeviceHealth implements OnInit, OnDestroy {
   }
 
   healthLabel(d: Device): string {
-    return d.status === 'Warning' ? 'Attention' : d.status;
+    return d.status === 'Healthy' ? 'Online' : d.status === 'Warning' ? 'Idle' : d.status;
   }
 
   healthClass(d: Device): string {
@@ -609,14 +619,14 @@ export class DeviceHealth implements OnInit, OnDestroy {
     const d = this.selected;
     if (!d) return { level: 'green', title: '', text: '' };
     const reasons: string[] = [];
-    if (d.conn === 'Offline') reasons.push('is offline');
-    else if (d.conn === 'Warning') reasons.push('has intermittent connectivity');
+    if (d.conn === 'Offline') reasons.push('has sent no data for over 10 minutes');
+    else if (d.conn === 'Warning') reasons.push('has sent no data for over 2 minutes (idle)');
     if (d.battery !== null && d.battery < 20) reasons.push('reporting low battery level');
     else if (d.battery !== null && d.battery < 30) reasons.push('battery is running low');
     if (d.rssi !== null && d.rssi < -85) reasons.push('has poor signal quality');
     if (isStale(d)) reasons.push('missed recent heartbeats');
-    const title = d.status === 'Warning' ? 'Attention' : d.status;
-    if (!reasons.length) return { level: d.status === 'Healthy' ? 'green' : this.statusLevel(d.status), title, text: d.status === 'Healthy' ? 'All health checks are passing.' : `Device marked ${title.toLowerCase()}.` };
+    const title = this.healthLabel(d);
+    if (!reasons.length) return { level: d.status === 'Healthy' ? 'green' : this.statusLevel(d.status), title, text: d.status === 'Healthy' ? 'Reporting normally.' : `Device marked ${title.toLowerCase()}.` };
     return { level: this.statusLevel(d.status), title, text: `Device ${reasons.slice(0, 2).join(' and ')}.` };
   }
 
@@ -827,14 +837,16 @@ export class DeviceHealth implements OnInit, OnDestroy {
   // ===== Configuration =====
 
   config(d: Device): { k: string; v: string }[] {
+    const l = d.live;
     return [
       { k: 'Device type', v: d.type },
+      { k: 'Model', v: [l.manufacturer, l.model].filter(Boolean).join(' ') || '—' },
       { k: 'Protocol', v: d.protocol },
-      { k: 'Gateway', v: d.gateway === 'Cellular' || d.site === '—' ? d.gateway : `${d.gateway} · ${d.site}` },
+      { k: 'Site / zone', v: d.site === '—' ? d.gateway : `${d.site} · ${d.gateway}` },
       { k: 'Power source', v: d.api.powerSource },
-      { k: 'Low battery threshold', v: d.battery === null ? 'Not applicable' : '20%' },
-      { k: 'RSSI alert threshold', v: '-90 dBm' },
-      { k: 'Firmware', v: !d.latestFirmware || d.firmware === '—' ? d.firmware : d.firmware.replace(/^v/i, '') === d.latestFirmware.replace(/^v/i, '') ? `${d.firmware} (latest)` : `${d.firmware} → ${d.latestFirmware} available` },
+      { k: 'Status rule', v: 'Online ≤ 2 min, Idle ≤ 10 min, Offline older' },
+      { k: 'Firmware', v: d.firmware === '—' ? 'Not reported by device' : d.firmware },
+      { k: 'IP / network', v: 'Not reported by device' },
     ];
   }
 
