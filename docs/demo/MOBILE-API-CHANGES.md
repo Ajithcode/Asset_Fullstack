@@ -368,3 +368,23 @@ Other content changes:
 ### Not for the app
 
 `/api/real-time-location/dev/...` (latency / ground-truth endpoints, dev only) is a developer tool for the web team; do not use it in the app.
+
+---
+
+## 10. Changes since 30 Nov (baseline backend `fe798a25`, 30 Nov 15:25 IST; checked 2 Dec)
+
+Backend commits after the baseline: `5305ba8d` (Asset Movement report, web only) and `7a993396` (Device Offline / Back Online alerts). Frontend `dfad0112`, `cb158160`, `6f28c02c` are web only. network-service and worker-service: no commits since the baseline. **No endpoint, path, parameter or field was removed or renamed; everything below is additive or data/config.**
+
+| # | Change | Mobile impact |
+|---|---|---|
+| 1 | **Device Offline / Device Back Online alerts** (`7a993396`, 2 Dec) for gateways and repeaters, through the normal alert feed (full detail in [`MOBILE-ALERTS.md`](MOBILE-ALERTS.md), "Changes since 30 Nov"). | New `eventType` values and two new optional feed fields `deviceId`, `deviceType`. Handle `assetId = null`. |
+| 2 | **Alert timing** (dev config + web, 1 Dec). Zone enter / exit alerts: engine pass every 2 s (`Alerts__EngineSeconds`, dev only) and the 4 demo rules now have debounce 0 (no 30 s wait). Web feed poll is now 3 s. | A zone change now alerts about 3-6 s after the resolved zone changes (was 31-35 s). The mobile feed may poll every 3-5 s (10 s is still valid; the endpoint is a cheap read). No API change. |
+| 3 | **Gateways added** (data, 1-2 Dec): `Gateway_02` = `AC233FC29C03` and `Gateway_03` = `AC233FC29B68`, plotted on a floor plan zone, next to `Gateway_01` = `ac233fc29bfc`. | `GET /api/dashboards/network-status/gateways` (and its live socket) now lists 3 gateways with `type: "gateway"`. Do not hard-code the device list. |
+| 4 | **Repeaters removed from the plan** (data, 2 Dec): `c3000080a95d` (Repeater_ZONE_3) and `c3000080a957` (Repeater_ZONE_2) are no longer plotted on a zone; only `c3000080a956` (Repeater_ZONE_4) is. | They stay in IoT Device Management and in the `network-status/gateways` list (still `type: "repeater"`, `RepeaterTags` is unchanged); they never raise device alerts while unplotted. The app should not assume 3 repeaters. |
+| 5 | **Zone name sync** (data, 2 Dec, one-off). MDM is the source of truth: stored fallback names in zones, plots and the tag location state were set to the MDM names (`ZONE_1` ... `ZONE_4`; earlier labels such as "FVMI-2", "Post AOI", "Router", "De panel" are gone). No API or format change; section 3 still applies. | Any zone name cached in the app from before 2 Dec may be one of the old labels: refresh from `GET /api/real-time-location/zones` and key by `zoneId`. Already delivered alerts keep their old `zone` text (feed does not re-send), so map by `zoneId`. |
+| 6 | **`deviceId` case.** Device ids are matched case-insensitively on the server (lower-cased, `:` and `-` removed), but responses show the id as registered. The new gateways were registered in **UPPER case** (`AC233FC29C03`), the older ones in lower case (`ac233fc29bfc`). The same device can therefore appear as `AC233FC29B68` in one place and `ac233fc29b68` in another (stored geofence alerts carry whatever the reading used). | Compare and key every `deviceId` / `gatewayId` / `device` **case-insensitively** (lower-case it on receipt, and strip `:` / `-`). Do not use it as a case-sensitive map key. Display text may be shown as received. |
+| 7 | **`deviceId` on zone alerts.** `deviceId` / `deviceType` are filled from the stored alert, so geofence Entry / Exit alerts that were stored with the deciding device also return it (e.g. `AL000069` `deviceId` `ac233fc29bfc`, `deviceType` `Gateway`). | Informational only; use `eventType` to tell device alerts from zone alerts, not the presence of `deviceId`. |
+| 8 | **Live tags socket `connection` (BUGS #87)** = `Online` ≤ 2 min / `Idle` ≤ 10 min / `Offline` > 10 min. **Status: FIXED, `bf6558e1` (30 Nov 12:23 IST).** It is already in the baseline and in section 4; unchanged since. Verified by API only, not click-tested on a device. | Nothing new. Still derive the label from `timestamp` while the screen is open. |
+| 9 | Not for the app: Asset Movement report (web page, export, scheduled e-mail) now reads zone visits, one row per visit (`5305ba8d`). `GET /api/tag-ids/asset-movement` itself is unchanged. | None. |
+
+Unchanged: live location socket (frames, `serverTime`), overview, zones list, zone visits, locate `/ws/locate`, sub assets, sign-in, headers, `clientId` / `tenantId`.
