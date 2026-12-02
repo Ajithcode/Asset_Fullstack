@@ -253,7 +253,8 @@
         <li *ngFor="let a of locateRows; trackBy: byAsset" (click)="locate(a)">
           <input type="checkbox" class="loc-chk" [checked]="locateSel.has(a.assetId)" [disabled]="!hasLocation(a)" (click)="$event.stopPropagation()" (change)="toggleLocateSel(a.assetId)" [attr.aria-label]="'Select ' + a.name" [attr.title]="hasLocation(a) ? null : 'No current location: ' + noLocationReason(a)" />
           <span class="dot" [ngClass]="freshClass(a.freshness)"></span>
-          <span class="grow min0"><b>{{ a.name }}</b><small>{{ a.assetId }}<ng-container *ngIf="a.assetTag"> · {{ a.assetTag }}</ng-container> · {{ a.tags.join(', ') }}</small></span>
+          <span class="grow min0"><b>{{ a.name }}</b><small>{{ a.assetId }}<ng-container *ngIf="a.assetTag"> · {{ a.assetTag }}</ng-container> · {{ a.tags.join(', ') }}</small>
+            <button *ngIf="subsOf(a).length" type="button" class="loc-subchip" [attr.aria-expanded]="isSubOpen(a)" (click)="$event.stopPropagation(); toggleSubs(a)">{{ subsOf(a).length }} sub asset{{ subsOf(a).length === 1 ? '' : 's' }} {{ isSubOpen(a) ? '▴' : '▾' }}</button></span>
           <small *ngIf="hasLocation(a); else noLoc" class="muted">{{ a.location?.zoneName }}</small>
           <ng-template #noLoc><span class="loc-badge" [title]="noLocationReason(a)">No location<small>{{ noLocationReason(a) }}</small></span></ng-template>
           <button type="button" class="icon-btn loc-live loc-signal" [class.is-on]="signalling?.assetId === a.assetId" (click)="$event.stopPropagation(); openSignal(a)"
@@ -261,6 +262,15 @@
             <lucide-icon [img]="icons.Lightbulb" [size]="17"></lucide-icon></button>
           <button type="button" class="icon-btn loc-live" (click)="$event.stopPropagation(); startLive(a)" [title]="'Show ' + a.name + ' live on the map'" [attr.aria-label]="'Show ' + a.name + ' live on the map'">
             <lucide-icon [img]="icons.LocateFixed" [size]="17"></lucide-icon></button>
+          <div *ngIf="subsOf(a).length && isSubOpen(a)" class="loc-subs" (click)="$event.stopPropagation()">
+            <label class="tt-search"><lucide-icon [img]="icons.Search" [size]="14"></lucide-icon><input type="search" [(ngModel)]="subSearch[a.assetId]" placeholder="Search sub assets…" [attr.aria-label]="'Search sub assets of ' + a.name" /></label>
+            <div *ngFor="let s of filteredSubs(a); trackBy: trackSub" class="loc-sub" [class.is-hit]="subHit(s)">
+              <span class="grow min0"><b>{{ s.name }}</b><small>{{ s.code }}<ng-container *ngIf="s.type"> · {{ s.type }}</ng-container></small></span>
+              <button type="button" class="icon-btn loc-signal" (click)="signalSub(a)" [title]="'Blink LED / buzzer on ' + a.name + ' (' + s.name + ' is on it)'" [attr.aria-label]="'Blink LED or buzzer for ' + s.name"><lucide-icon [img]="icons.Lightbulb" [size]="16"></lucide-icon></button>
+              <button type="button" class="icon-btn" (click)="locateFromSub(a, s)" [title]="'Locate ' + s.name + ' (on ' + a.name + ')'" [attr.aria-label]="'Locate ' + s.name"><lucide-icon [img]="icons.LocateFixed" [size]="16"></lucide-icon></button>
+            </div>
+            <small *ngIf="!filteredSubs(a).length" class="muted">No sub asset matches.</small>
+          </div>
         </li>
         <li *ngIf="!locateRows.length" class="muted small">No asset matches “{{ locateQuery }}”.</li>
       </ul>

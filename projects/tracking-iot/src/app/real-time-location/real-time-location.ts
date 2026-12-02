@@ -13,7 +13,10 @@ import {
 import { apiErrorMessage } from '../shared/tracking-api';
 import { AssetFocus, FloorPlanMap, LivePoint, MapFocus, PlanAsset } from '../geofence-alerts/floor-plan-map';
 import { FloorMapApiService, FloorOption, FloorPlanRef, GatewayFeed, PlanPlot, PlanZone } from '../geofence-alerts/floor-map-api.service';
-import { LiveMessage, LiveSnapshot, LiveTag, LiveTagsMessage, LocateMessage, LocateReply, LocateSocket, RtlApi, RtlAsset, RtlEventPage, RtlOverview, RtlTrail, TrailRange, TrailSegment } from './rtl-api';
+import { HierarchyItemDto, LiveMessage, LiveSnapshot, LiveTag, LiveTagsMessage, LocateMessage, LocateReply, LocateSocket, RtlApi, RtlAsset, RtlEventPage, RtlOverview, RtlTrail, TrailRange, TrailSegment } from './rtl-api';
+
+/** A sub asset of an asset (Asset Hierarchy child). */
+interface SubAsset { id: string; name: string; code: string; type: string }
 
 type MoveFilter = '' | 'Moving' | 'Stationary' | 'Unknown' | 'alerts';
 type LiveState = 'connecting' | 'live' | 'error';
@@ -565,6 +568,9 @@ export class RealTimeLocation implements OnInit, OnDestroy {
   openLocate(): void {
     this.locateOpen = true;
     this.locateQuery = '';
+    this.subOpen = new Set();
+    this.subSearch = {};
+    this.loadSubAssets();
     this.locateSel = new Set();
     // the list covers all floors, so "Locate selected" can switch to the floor the assets are on
     this.locateSub?.unsubscribe();
@@ -575,7 +581,85 @@ export class RealTimeLocation implements OnInit, OnDestroy {
   get locateRows(): RtlAsset[] {
     const q = this.locateQuery.trim().toLowerCase();
     const all = this.locateAll ?? this.assets;
-    return (q ? all.filter((a) => this.searchText(a).includes(q)) : all).slice(0, 50);
+    return (q ? all.filter((a) => this.searchText(a).includes(q) || this.subsOf(a).some((s) => this.subMatches(s, q))) : all).slice(0, 50);
+  }
+
+  // ---- sub assets in Locate asset (Asset Hierarchy children, loaded once for all rows; copied from the Asset List panel)
+  /** Children per parent asset: key = registration id (lower case), or "tag:" + asset tag (upper case). */
+  private subsByParent = new Map<string, SubAsset[]>();
+  /** Rows whose sub-asset list the user opened (closed by default). */
+  subOpen = new Set<string>();
+  /** Search text per row's sub-asset list. */
+  subSearch: Record<string, string> = {};
+  private subSub?: Subscription;
+
+  private loadSubAssets(): void {
+    this.subSub?.unsubscribe();
+    this.subSub = this.api.hierarchy().subscribe({
+      next: (items: HierarchyItemDto[]) => {
+        const byId = new Map(items.map((i) => [i.id, i]));
+        const isAsset = (i: HierarchyItemDto) => (i.itemKind ?? '').toLowerCase() === 'asset';
+        const map = new Map<string, SubAsset[]>();
+        for (const child of items) {
+          const parent = child.parentId ? byId.get(child.parentId) : undefined;
+          if (!parent || !isAsset(parent)) continue;
+          const key = parent.assetRegistrationId ? parent.assetRegistrationId.toLowerCase() : parent.assetTag?.trim() ? 'tag:' + parent.assetTag.trim().toUpperCase() : '';
+          if (!key) continue;
+          map.set(key, [...(map.get(key) ?? []), { id: child.id, name: child.name, code: child.assetTag ?? '', type: child.assetTypeName ?? '' }]);
+        }
+        map.forEach((l) => l.sort((x, y) => x.name.localeCompare(y.name)));
+        this.subsByParent = map;
+      },
+      // the list works without sub assets
+      error: () => (this.subsByParent = new Map()),
+    });
+  }
+
+  subsOf(a: RtlAsset): SubAsset[] {
+    return this.subsByParent.get(a.assetId.toLowerCase()) ?? (a.assetTag ? this.subsByParent.get('tag:' + a.assetTag.trim().toUpperCase()) : undefined) ?? [];
+  }
+
+  private subMatches(s: SubAsset, q: string): boolean {
+    return !!q && [s.name, s.code, s.type].some((v) => v.toLowerCase().includes(q));
+  }
+
+  /** The main search matches this sub asset (it is highlighted). */
+  subHit(s: SubAsset): boolean {
+    return this.subMatches(s, this.locateQuery.trim().toLowerCase());
+  }
+
+  /** Open when the user opened it, or the main search matches one of its sub assets. */
+  isSubOpen(a: RtlAsset): boolean {
+    const q = this.locateQuery.trim().toLowerCase();
+    return this.subOpen.has(a.assetId) || (!!q && this.subsOf(a).some((s) => this.subMatches(s, q)));
+  }
+
+  toggleSubs(a: RtlAsset): void {
+    const next = new Set(this.subOpen);
+    if (this.isSubOpen(a) && !next.has(a.assetId)) next.add(a.assetId); // opened by the search: a click keeps it open
+    else if (!next.delete(a.assetId)) next.add(a.assetId);
+    this.subOpen = next;
+  }
+
+  filteredSubs(a: RtlAsset): SubAsset[] {
+    const subs = this.subsOf(a);
+    const q = (this.subSearch[a.assetId] ?? '').trim().toLowerCase();
+    return q ? subs.filter((s) => this.subMatches(s, q)) : subs;
+  }
+
+  /** Sub asset Locate: locate the PARENT exactly like the parent's own Locate icon. */
+  locateFromSub(a: RtlAsset, s: SubAsset): void {
+    this.locate(a);
+    if (this.hasLocation(a)) this.showToast(`${s.name} is on ${a.name}`);
+  }
+
+  /** Sub asset LED / buzzer: the panel of the PARENT's tag (no tag → the usual "no tag linked" toast). */
+  signalSub(a: RtlAsset): void {
+    this.openSignal(a);
+  }
+
+  trackSub(_: number, s: SubAsset): string {
+    return s.id;
   }
 
   toggleLocateSel(id: string): void {

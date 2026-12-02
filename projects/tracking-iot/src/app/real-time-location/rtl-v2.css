@@ -208,3 +208,10 @@ fieldset.sig-box > legend.sig-h { margin: 0 0 8px; }
 .overlay.overlay--dock { background: transparent; align-items: flex-end; justify-content: flex-end; pointer-events: none; }
 .overlay.overlay--dock .loc-modal { pointer-events: auto; box-shadow: 0 12px 36px rgba(15, 23, 42, .3); }
 @media (max-width: 1100px) { .overlay.overlay--dock { justify-content: center; } }
+
+/* Locate asset: sub assets of an asset */
+.locate-list li { flex-wrap: wrap; }
+.loc-subchip { margin-top: 3px; padding: 1px 8px; border: 1px solid var(--tt-accent, #6d28d9); border-radius: 999px; background: transparent; color: var(--tt-accent, #6d28d9); font-size: 0.688rem; cursor: pointer; }
+.loc-subs { flex: 0 0 100%; margin: 2px 0 2px 28px; padding: 6px 8px; border-left: 2px solid var(--tt-accent-soft); cursor: default; }
+.loc-sub { display: flex; align-items: center; gap: 8px; padding: 4px 6px; border-radius: 6px; }
+.loc-sub.is-hit { background: var(--tt-accent-soft); outline: 1px solid var(--tt-accent, #6d28d9); }
