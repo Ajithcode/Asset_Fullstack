@@ -101,7 +101,7 @@ export interface CalendarMarks {
   review: number;
 }
 
-/** One zone visit of an Asset Movement report (details data.dates[].records[]). zoneName is null when the gateway is not plotted. */
+/** One zone visit of an Asset Movement report (details data.dates[].records[]). zoneName is the Master Data name of the visit's zone id. */
 export interface MovementRecord {
   assetId: string;
   assetName: string | null;
@@ -109,21 +109,29 @@ export interface MovementRecord {
   subCategory: string | null;
   tagId: string;
   zoneName: string | null;
+  /** Device that decided the zone */
   deviceId: string;
+  deviceName: string | null;
+  /** Gateway | Repeater */
+  deviceType: string;
   zoneIn: string;
-  zoneOut: string;
+  /** null while the asset is still in the zone */
+  zoneOut: string | null;
   /** Zone in / out in the report's time zone (yyyy-MM-dd HH:mm:ss) */
   zoneInLocal: string;
+  /** 'Current' for an open visit */
   zoneOutLocal: string;
   timeSpentSeconds: number;
   /** HH:mm:ss */
   timeSpent: string;
-  readingCount: number;
+  isCurrent: boolean;
+  fromZone: string | null;
 }
 
 interface MovementData {
   totalRecords: number;
   truncated: boolean;
+  note?: string | null;
   dates: { date: string; recordCount: number; records: MovementRecord[] }[];
 }
 
@@ -136,6 +144,8 @@ export interface StandardReportDetails {
   rows: PreviewRow[];
   records: MovementRecord[];
   truncated: boolean;
+  /** e.g. no zone visits before the fast-mode cut-over */
+  note: string | null;
 }
 
 const FREQUENCIES: ReportFrequency[] = ['Daily', 'Weekly', 'Monthly', 'Quarterly', 'On demand'];
@@ -266,7 +276,7 @@ export class StandardReportsService {
           ...fresh,
           preview: { dimension: 'date', measure: data ? 'Visits' : fresh.preview.measure, unit: 'count', total }
         };
-        return { report: withPreview, hasData: !!data, rows, records, truncated: !!data?.truncated };
+        return { report: withPreview, hasData: !!data, rows, records, truncated: !!data?.truncated, note: data?.note ?? null };
       })
     );
   }

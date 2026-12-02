@@ -102,23 +102,26 @@ import { formatDay, formatPeriod, formatStamp } from './standard-reports.util';
               <thead>
                 <tr>
                   <th>Asset ID</th><th>Asset Name</th><th>Category</th><th>Sub Category</th><th>Tag</th><th>Zone</th>
-                  <th>Gateway</th><th>Zone In</th><th>Zone Out</th><th class="num">Time Spent</th><th class="num">Readings</th>
+                  <th>Device</th><th>Zone In</th><th>Zone Out</th><th class="num">Time Spent</th><th>From Zone</th>
                 </tr>
               </thead>
               <tbody>
                 @for (v of shownVisits; track $index) {
                   <tr>
                     <td>{{ v.assetId }}</td><td>{{ v.assetName || '—' }}</td><td>{{ v.category || '—' }}</td><td>{{ v.subCategory || '—' }}</td>
-                    <td>{{ v.tagId }}</td><td>{{ v.zoneName || '—' }}</td><td>{{ v.deviceId }}</td>
-                    <td>{{ v.zoneInLocal }}</td><td>{{ v.zoneOutLocal }}</td><td class="num">{{ v.timeSpent }}</td><td class="num">{{ v.readingCount }}</td>
+                    <td>{{ v.tagId }}</td><td>{{ v.zoneName || '—' }}</td><td>{{ v.deviceName || v.deviceId }} ({{ v.deviceType.toLowerCase() }})</td>
+                    <td>{{ v.zoneInLocal }}</td><td>{{ v.zoneOutLocal }}</td><td class="num">{{ v.timeSpent }}</td><td>{{ v.fromZone || '—' }}</td>
                   </tr>
                 }
               </tbody>
             </table>
           </div>
         }
+        @if (details?.note) {
+          <p class="muted sr-viewer__note">{{ details?.note }}</p>
+        }
         @if (details?.truncated) {
-          <p class="muted sr-viewer__note">The period has more readings than one report can hold; only the earliest ones are included.</p>
+          <p class="muted sr-viewer__note">The period has more visits than one report can hold; only the earliest ones are included.</p>
         }
         <div class="dialog__actions">
           <button type="button" class="btn" [disabled]="busy" (click)="remove.emit(shown)"><lucide-icon [img]="icons.Trash2" [size]="16" /> Delete</button>

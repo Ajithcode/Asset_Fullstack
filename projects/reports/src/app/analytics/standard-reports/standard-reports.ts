@@ -374,11 +374,11 @@ export class StandardReportsPage extends AnalyticsPage implements OnInit, OnDest
           { label: 'Sub Category', key: 'subCategory' },
           { label: 'Tag', key: 'tagId' },
           { label: 'Zone', value: (m: MovementRecord) => m.zoneName ?? '—' },
-          { label: 'Gateway', key: 'deviceId' },
+          { label: 'Device', value: (m: MovementRecord) => `${m.deviceName || m.deviceId} (${m.deviceType.toLowerCase()})` },
           { label: 'Zone In', key: 'zoneInLocal' },
           { label: 'Zone Out', key: 'zoneOutLocal' },
           { label: 'Time Spent', key: 'timeSpent' },
-          { label: 'Readings', key: 'readingCount' }
+          { label: 'From Zone', value: (m: MovementRecord) => m.fromZone ?? '—' }
         ],
         filters: { Report: r.id, Category: r.module, Period: formatPeriod(r.period) },
         rows: () =>
