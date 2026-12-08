@@ -188,3 +188,117 @@ html {
 :is(.kpi-ic, .kpi__icon, .kpi-icon, .stat__icon, .tile-ic, .tile__icon, .stat-ic, .stat-card__icon, .stat-icon, .stat-card-icon, .io-kpi-ic, .ov-kpi-icon, .hs-kpi-icon, .sp-kpi-ic, .pm-kpi-ic, .bstat-ic, .sco-kpi-icon, .acl-kpi-icon, .aa-kpi-icon, .cm-kpi-icon, .mk-ic, .rp-pv-ic, .ao-st-ic, .plan-ic):not(#\9):not(:has(> [class*='dot'])) :is(path, circle, rect, polygon, ellipse)[fill]:not([fill='none']) {
   fill: #fff !important;
 }
+
+/*
+ * Every dropdown (<select>) in every module opens the same styled list as the app's own menus: white rounded panel,
+ * soft shadow, lavender hover and a highlighted selected option. Uses the browser's customizable select
+ * (Chrome / Edge 135+); other browsers keep their native list. Multi-select / list boxes are not changed, and pages
+ * that draw their own arrow (appearance: none) keep their own style.
+ */
+@supports (appearance: base-select) {
+  /*
+   * Also pages that drew their own chevron as a background image (appearance: none; `:not(#\9)` outranks their
+   * component styles): that image is removed, so every dropdown has the one chevron below. Wrappers that place a
+   * separate arrow icon next to their select (.range-pick, .select) keep their own style; the one filter box that drew
+   * its own arrow (.lsel::after) hides it, so its dropdown shows the chevron below.
+   */
+  select:not([multiple]):not([size]):not(.range-pick select, .select select):not(#\9),
+  select:not([multiple]):not([size]):not(.range-pick select, .select select):not(#\9)::picker(select) {
+    appearance: base-select;
+  }
+
+  select:not([multiple]):not([size]):not(.range-pick select, .select select):not(#\9) {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding-right: 11px;
+    background-image: none;
+  }
+
+  /* Thin chevron, the same as the app's other dropdown buttons */
+  select:not([multiple]):not([size])::picker-icon {
+    content: '';
+    flex: none;
+    width: 14px;
+    height: 14px;
+    margin-left: auto;
+    background-color: currentColor;
+    opacity: 0.75;
+    mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E") center / contain no-repeat;
+    transition: rotate 0.18s ease;
+  }
+
+  select:not([multiple]):not([size]):open::picker-icon {
+    rotate: 180deg;
+  }
+
+  ::picker(select) {
+    margin-top: 6px;
+    padding: 6px;
+    max-height: min(320px, 60vh);
+    border: 0;
+    border-radius: 12px;
+    background: #fff;
+    box-shadow: 0 0 0 1px #ece9f5, 0 14px 32px rgba(31, 17, 71, 0.16);
+  }
+
+  select:not([multiple]):not([size]) option {
+    min-height: 32px;
+    padding: 7px 12px;
+    border-radius: 8px;
+    font-size: 0.875rem;
+    color: #1f1147;
+    cursor: pointer;
+  }
+
+  select:not([multiple]):not([size]) option::checkmark {
+    display: none;
+  }
+
+  select:not([multiple]):not([size]) option:hover,
+  select:not([multiple]):not([size]) option:focus-visible {
+    outline: 0;
+    background: #f5f3ff;
+  }
+
+  select:not([multiple]):not([size]) option:checked {
+    background: #ede9fe;
+    color: #6d28d9;
+    font-weight: 600;
+  }
+
+  select:not([multiple]):not([size]) option:disabled {
+    color: #9ca3af;
+    cursor: default;
+  }
+
+  [data-theme='dark'] ::picker(select) {
+    background: #1b1530;
+    box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.1), 0 14px 32px rgba(0, 0, 0, 0.5);
+  }
+
+  [data-theme='dark'] select:not([multiple]):not([size]) option {
+    color: #ede9fe;
+  }
+
+  [data-theme='dark'] select:not([multiple]):not([size]) option:hover,
+  [data-theme='dark'] select:not([multiple]):not([size]) option:focus-visible {
+    background: rgba(255, 255, 255, 0.08);
+  }
+
+  [data-theme='dark'] select:not([multiple]):not([size]) option:checked {
+    background: rgba(139, 92, 246, 0.25);
+    color: #ddd6fe;
+  }
+}
+
+@supports (appearance: base-select) {
+  /* Dropdowns whose arrow was a separate shape (filter boxes, Asset Registration, Locating, sign-up Role): the
+     dropdown's own chevron replaces it */
+  .lsel:not(#\9)::after,
+  .select-wrap:not(#\9)::after,
+  .select-pill:not(#\9)::after,
+  .input--select .select-caret:not(#\9) {
+    display: none;
+  }
+}
