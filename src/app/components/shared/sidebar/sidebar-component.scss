@@ -2,7 +2,8 @@
 
 :host {
   display: block;
-  font-family: var(--piq-font);
+  /* Sidebar and its flyouts in Inter (loaded in index.html), as in the design */
+  font-family: 'Inter', 'Segoe UI', system-ui, sans-serif;
 }
 
 .sidebar {
@@ -20,7 +21,7 @@
   gap: 8px;
   padding: 16px 12px;
   overflow: visible;
-  transition: width 0.25s ease;
+  transition: width 0.3s cubic-bezier(0.4, 0, 0.2, 1);
   box-sizing: border-box;
   border-radius: var(--piq-shell-radius, 0);
   isolation: isolate;
@@ -992,4 +993,418 @@
 
 .nav-flyout__header {
   letter-spacing: 0.08em;
+}
+
+/* ===== Dark theme (moon button in the header; ThemeService sets data-theme on <html>) ===== */
+:host-context([data-theme='dark']) .sidebar {
+  background:
+    radial-gradient(120% 60% at 0% 0%, rgba(139, 92, 246, 0.14) 0%, transparent 55%),
+    radial-gradient(90% 50% at 100% 100%, rgba(167, 139, 250, 0.1) 0%, transparent 60%),
+    linear-gradient(180deg, #110c20 0%, #160f2b 45%, #1f163c 100%);
+  box-shadow: 1px 0 0 rgba(167, 139, 250, 0.12), 8px 0 30px rgba(0, 0, 0, 0.4);
+}
+
+/* =====================================================================
+   Header & sidebar refresh (2026-12): full-height deep purple sidebar with
+   the Purple IQ brand on top, solid purple pill for the current page.
+   Labels and behaviour are unchanged.
+   ===================================================================== */
+.sidebar {
+  inset: 0 auto 0 0;
+  border-radius: 0;
+  padding: 0 12px 16px;
+  gap: 6px;
+  background: linear-gradient(180deg, var(--kb-2b0f63) 0%, var(--kb-22094f) 55%, var(--kb-1a0740) 100%);
+  box-shadow: 1px 0 0 rgba(255, 255, 255, 0.05), 6px 0 24px rgba(16, 5, 40, 0.22);
+  /* The header sits beside the sidebar (never under it), so the sidebar keeps its low layer: the modules' modal
+     backdrops and the account dialogs still cover it */
+  z-index: 100;
+}
+
+/* Phones: the expanded sidebar opens over the page and the header (they keep the icon-rail offset) */
+@media (max-width: 720px) {
+  .sidebar:not(.collapsed) {
+    z-index: 1600;
+  }
+}
+
+/* Brand row: same height as the white header */
+.side-brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: none;
+  height: var(--piq-topbar-h, 64px);
+  margin: 0 -12px 6px;
+  padding: 0 14px 0 16px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.side-brand__mark {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  cursor: default;
+
+  img {
+    width: 40px;
+    height: 40px;
+    object-fit: contain;
+  }
+}
+
+.side-brand__name {
+  flex: 1;
+  min-width: 0;
+  font-size: 1.5rem;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  color: #c4b5fd;
+  white-space: nowrap;
+}
+
+.side-brand__toggle {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: #fff;
+  cursor: pointer;
+  transition: background 0.18s ease;
+
+  svg {
+    width: 22px;
+    height: 22px;
+  }
+
+  &:hover {
+    background: rgba(255, 255, 255, 0.1);
+  }
+
+  &:focus-visible {
+    outline: 2px solid #c4b5fd;
+    outline-offset: 2px;
+  }
+}
+
+.sidebar.collapsed {
+  .side-brand {
+    justify-content: center;
+    padding: 0;
+  }
+
+  .side-brand__mark {
+    cursor: pointer;
+
+    &:hover {
+      background: rgba(255, 255, 255, 0.1);
+    }
+  }
+}
+
+/* Main modules */
+.nav-num {
+  color: rgba(216, 205, 255, 0.55);
+}
+
+.nav-item {
+  min-height: 44px;
+  color: rgba(255, 255, 255, 0.92);
+
+  &:hover:not(.active) {
+    background: rgba(255, 255, 255, 0.07);
+
+    .nav-icon {
+      background: transparent;
+    }
+  }
+
+  &.active {
+    background: linear-gradient(90deg, #7c3aed, #8b5cf6);
+    box-shadow: 0 6px 16px rgba(10, 2, 30, 0.35);
+    backdrop-filter: none;
+
+    &::before {
+      display: none;
+    }
+
+    .nav-icon {
+      background: transparent;
+      color: #fff;
+      box-shadow: none;
+    }
+  }
+}
+
+.nav-icon {
+  background: transparent;
+  color: #fff;
+}
+
+/* Module whose page is open: soft purple row, as in the design */
+.nav-item-dropdown--inline {
+  &.section-active {
+    background: rgba(124, 58, 237, 0.28);
+    box-shadow: inset 0 0 0 1px rgba(167, 139, 250, 0.18);
+
+    &::before {
+      display: none;
+    }
+
+    .nav-icon {
+      background: transparent;
+    }
+  }
+
+  &.section-active.open,
+  &.section-active:hover {
+    background: rgba(124, 58, 237, 0.34);
+  }
+}
+
+/* Submenu: plain white rows, the current page as a solid purple pill */
+.nav-dropdown {
+  margin: 6px 0 8px 22px;
+  padding-left: 10px;
+  border-left: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+.nav-dropdown-item {
+  min-height: 38px;
+  color: rgba(255, 255, 255, 0.88);
+  font-size: 0.844rem;
+
+  &:hover:not(.active) {
+    background: rgba(255, 255, 255, 0.07);
+  }
+
+  &.active {
+    background: linear-gradient(90deg, #7c3aed, #8b5cf6);
+    color: #fff;
+    font-weight: 600;
+    box-shadow: 0 6px 16px rgba(10, 2, 30, 0.35);
+
+    &::before {
+      display: none;
+    }
+  }
+}
+
+/* Dark theme: the sidebar keeps its deep purple, only its edge changes against the dark page */
+:host-context([data-theme='dark']) .sidebar {
+  background: linear-gradient(180deg, var(--kb-2b0f63) 0%, var(--kb-22094f) 55%, var(--kb-1a0740) 100%);
+  box-shadow: 1px 0 0 rgba(255, 255, 255, 0.06), 6px 0 24px rgba(0, 0, 0, 0.45);
+}
+
+/* =====================================================================
+   Sub menus (2026-12): an icon on every sub menu item, 12.3px text,
+   selected item in the purple gradient.
+   ===================================================================== */
+.nav-dropdown-item,
+.nav-flyout-item,
+.nav-flyout-sublist-item,
+.nav-flyout-subsublist-item {
+  gap: 9px;
+  font-size: 12.3px;
+  line-height: 1.3;
+}
+
+.nav-dropdown-item--nested {
+  font-size: 12.3px;
+}
+
+.nav-sub-icon {
+  flex: none;
+  display: flex;
+  opacity: 0.85;
+}
+
+.nav-sub-label,
+.nav-dropdown-group__label {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.nav-dropdown-item.active,
+.nav-flyout-item.active,
+.nav-flyout-sublist-item.active,
+.nav-flyout-subsublist-item.active {
+  background: linear-gradient(90deg, var(--kb-7c3aed), var(--kb-6d28d9));
+  color: #fff;
+
+  .nav-sub-icon {
+    opacity: 1;
+  }
+
+  &::before {
+    display: none;
+  }
+}
+
+/* Flyout rows: icon, label, then the arrow on the right */
+.nav-flyout-item {
+  justify-content: flex-start;
+}
+
+.nav-flyout-item__arrow {
+  margin-left: auto;
+}
+
+.nav-flyout-sublist-item--parent .nav-flyout-item__arrow {
+  margin-left: auto;
+}
+
+/* Menu search in the header row (where the Purple IQ logo was); the collapse button stays on its right */
+.side-search {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 40px;
+  padding: 0 8px 0 12px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.1);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.14);
+  color: rgba(237, 233, 254, 0.8);
+  cursor: text;
+  transition: background 0.18s ease, box-shadow 0.18s ease;
+
+  &:focus-within {
+    background: rgba(255, 255, 255, 0.16);
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.32), 0 0 0 3px rgba(167, 139, 250, 0.28);
+  }
+
+  input {
+    flex: 1;
+    min-width: 0;
+    height: 100%;
+    border: 0;
+    outline: 0;
+    background: transparent;
+    font: inherit;
+    font-size: 0.875rem;
+    color: #fff;
+
+    &::placeholder {
+      color: rgba(237, 233, 254, 0.7);
+    }
+
+    &::-webkit-search-cancel-button {
+      display: none;
+    }
+  }
+}
+
+.side-search__icon {
+  flex: none;
+  width: 17px;
+  height: 17px;
+}
+
+.side-search__clear {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: rgba(237, 233, 254, 0.85);
+  cursor: pointer;
+
+  svg {
+    width: 14px;
+    height: 14px;
+  }
+
+  &:hover {
+    background: rgba(255, 255, 255, 0.14);
+    color: #fff;
+  }
+}
+
+/* Searching and nothing matched */
+.nav-empty {
+  margin: 8px 6px;
+  font-size: 0.813rem;
+  color: rgba(237, 233, 254, 0.7);
+}
+
+/* Smaller menu search box */
+.side-search {
+  gap: 6px;
+  height: 32px;
+  padding: 0 6px 0 10px;
+  border-radius: 8px;
+
+  input {
+    font-size: 0.8125rem;
+  }
+}
+
+.side-search__icon {
+  width: 14px;
+  height: 14px;
+}
+
+.side-search__clear {
+  width: 20px;
+  height: 20px;
+
+  svg {
+    width: 12px;
+    height: 12px;
+  }
+}
+
+/*
+ * Smooth collapse / expand: while the width animates, nothing may wrap or spill out, and the labels and search box
+ * (added back on expand) fade in instead of appearing squeezed into the narrow sidebar.
+ */
+.sidebar.animating {
+  overflow: hidden;
+
+  .nav-label,
+  .nav-sub-label,
+  .nav-dropdown-group__label,
+  .side-search {
+    white-space: nowrap;
+    overflow: hidden;
+  }
+
+  &:not(.collapsed) {
+    .nav-num,
+    .nav-label,
+    .nav-caret,
+    .nav-badge,
+    .nav-dropdown > :not(.nav-dropdown),
+    .side-search {
+      animation: side-fade-in 0.3s ease both;
+    }
+  }
+}
+
+@keyframes side-fade-in {
+  from { opacity: 0; }
+  60% { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sidebar { transition: none; }
+  .sidebar.animating:not(.collapsed) :is(.nav-num, .nav-label, .nav-caret, .nav-badge, .nav-dropdown > :not(.nav-dropdown), .side-search) { animation: none !important; }
 }

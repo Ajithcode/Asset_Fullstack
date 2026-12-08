@@ -1,6 +1,7 @@
 import { Component, ElementRef, HostListener, Output, EventEmitter, inject, Input } from '@angular/core';
 import { NavSearchService } from './nav-search.service';
 import { CommonModule } from '@angular/common';
+import { FormsModule } from '@angular/forms';
 import { NavigationEnd, Router, RouterModule } from '@angular/router';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { filter } from 'rxjs';
@@ -47,7 +48,7 @@ export interface NavItem {
 @Component({
   selector: 'app-sidebar',
   standalone: true,
-  imports: [CommonModule, RouterModule, LucideAngularModule],
+  imports: [CommonModule, FormsModule, RouterModule, LucideAngularModule],
   templateUrl: './sidebar.html',
   styleUrls: ['./sidebar-component.scss'],
   host: {
@@ -71,6 +72,45 @@ export class Sidebar {
 
   private readonly access = inject(AccessService);
   private readonly navSearch = inject(NavSearchService);
+
+  // ===== Menu search (header box) =====
+
+  /** Text in the "Search menu" box; empty shows the whole menu. */
+  menuQuery = '';
+
+  /**
+   * The menu as shown: everything, or while searching only what matches. A module stays when its name matches (with
+   * all its pages) or when pages under it match (with only those pages); groups inside it keep their matching pages.
+   */
+  get shownNavItems(): NavItem[] {
+    const items = this.navItems;
+    const q = this.menuQuery.trim().toLowerCase();
+    if (!q) return items;
+    if (q === this.shownFor.q && items === this.shownFor.items) return this.shownFor.list;
+    const hit = (i: NavItem) => i.label.toLowerCase().includes(q);
+    const keep = (i: NavItem): NavItem | null => {
+      if (hit(i)) return i;
+      const children = (i.children ?? []).map(keep).filter((c): c is NavItem => !!c);
+      return children.length ? { ...i, children } : null;
+    };
+    const list = items.map(keep).filter((i): i is NavItem => !!i);
+    this.shownFor = { q, items, list };
+    return list;
+  }
+  private shownFor: { q: string; items: NavItem[]; list: NavItem[] } = { q: '', items: [], list: [] };
+
+  get searching(): boolean {
+    return !!this.menuQuery.trim();
+  }
+
+  clearMenuSearch(): void {
+    this.menuQuery = '';
+  }
+
+  /** The module's number in the full menu (01, 02 …), so it stays the same while searching. */
+  numberOf(item: NavItem): string {
+    return this.moduleNumber(this.navItems.findIndex((i) => i.label === item.label));
+  }
 
   /** 01, 02, 03 … in front of each main module. */
   moduleNumber(index: number): string {
@@ -320,7 +360,8 @@ export class Sidebar {
   }
 
   isInlineOpen(label: string): boolean {
-    return !this.collapsed && this.openInline.has(label);
+    // while searching every matching module shows its matching pages
+    return !this.collapsed && (this.searching || this.openInline.has(label));
   }
 
   // Inline items expand in place without navigating; when the sidebar is collapsed there is no room,
@@ -350,7 +391,7 @@ export class Sidebar {
   }
 
   isInlineGroupOpen(group: NavItem): boolean {
-    return this.openInlineGroup === group.path;
+    return this.searching || this.openInlineGroup === group.path;
   }
 
   // Second-level groups (e.g. Master Data Management > Asset): one open at a time. Clicking only
@@ -369,7 +410,7 @@ export class Sidebar {
     this.collapsedChange.emit(this.collapsed);
     setTimeout(() => {
       this.isCollapsing = false;
-    }, 200);
+    }, 320);
   }
 
   // Opens/closes the top-level flyout (e.g. clicking "Administration")

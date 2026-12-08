@@ -2,7 +2,7 @@ import { Component, NgZone, PLATFORM_ID, inject, signal } from '@angular/core';
 import { isPlatformBrowser } from '@angular/common';
 import { RouterOutlet } from '@angular/router';
 import { installMenuViewportGuard } from 'shared-ui';
-import { ThemeService } from './services/theme.service';
+import { ThemeService } from './components/services/theme.service';
 
 @Component({
   standalone: true,
@@ -19,7 +19,7 @@ export class App {
     // Outside the Angular zone: its observer/listeners/frames must not trigger app-wide change detection.
     if (isPlatformBrowser(inject(PLATFORM_ID))) {
       inject(NgZone).runOutsideAngular(() => installMenuViewportGuard());
-      // light / dark theme from the start (login page too), following the browser / OS setting
+      // light / dark theme and accent colour from the start (login page too), following the browser / OS setting
       inject(ThemeService);
     }
   }
