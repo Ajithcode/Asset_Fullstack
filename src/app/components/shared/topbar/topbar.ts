@@ -1,6 +1,5 @@
 import { Component, ElementRef, HostListener, Output, EventEmitter, inject, Input } from '@angular/core';
 import { NavPage, NavSearchService } from '../sidebar/nav-search.service';
-import { ThemeService } from '../../../services/theme.service';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import {
@@ -27,6 +26,8 @@ import { filter } from 'rxjs';
 import { AccessService, AuthService, DesktopAlertsService } from 'shared-ui';
 import { environment } from '../../../../environments/environment';
 import { NotificationService, AppNotification } from '../../services/notification.service';
+import { ThemeService } from '../../services/theme.service';
+import { Accent } from '../../services/dark-contrast';
 import { AlertPopups } from '../alert-popups/alert-popups';
 
 type ProfileSection = '' | 'language' | 'site' | 'help';
@@ -82,10 +83,40 @@ export class Topbar {
   /** Sidebar state, for the menu button's label. */
   @Input() sidebarCollapsed = false;
 
+  // ---- light / dark theme for the whole app (moon / sun button)
+  private readonly theme = inject(ThemeService);
+
+  get isDark(): boolean {
+    return this.theme.isDark;
+  }
+
+  // Appearance panel (palette button): Light / Dark / System and the accent colour
+  appearanceOpen = false;
+
+  get appearance(): 'light' | 'dark' | 'system' {
+    return this.theme.appearance();
+  }
+
+  setAppearance(choice: 'light' | 'dark' | 'system'): void {
+    this.theme.setAppearance(choice);
+  }
+
+  readonly accents = this.theme.accents;
+
+  get accent(): Accent {
+    return this.theme.accent();
+  }
+
+  setAccent(accent: Accent): void {
+    this.theme.setAccent(accent);
+  }
+
+  toggleTheme(): void {
+    this.theme.toggle();
+  }
+
   // ---- page search (Ctrl+K): the pages of the sidebar menu
   private readonly navSearch = inject(NavSearchService);
-  /** Light / dark theme (follows the browser by default); the sun / moon button toggles it. */
-  readonly themes = inject(ThemeService);
   searchQuery = '';
   searchOpen = false;
   searchIndex = 0;
@@ -230,10 +261,13 @@ export class Topbar {
   toggleNotifications(triggerEl: EventTarget | null): void {
     this.isNotificationsOpen = !this.isNotificationsOpen;
     if (this.isNotificationsOpen && triggerEl instanceof HTMLElement) {
+      // The flyout is position: fixed, so it uses viewport coordinates (no scroll offset): it always opens right under
+      // the bell, however far the page is scrolled. Its right edge lines up with the bell, kept on screen.
       const rect = triggerEl.getBoundingClientRect();
+      const width = Math.min(300, window.innerWidth - 24);
       this.notificationsFlyoutPosition = {
-        top: rect.bottom + window.scrollY + 4,
-        left: rect.right - 340 + window.scrollX
+        top: rect.bottom + 8,
+        left: Math.max(12, rect.right - width)
       };
     } else {
       this.notificationsFlyoutPosition = null;

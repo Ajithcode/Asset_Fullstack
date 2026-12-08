@@ -2,6 +2,8 @@
 
 :host {
   display: contents;
+  /* Header, its menus and dialogs in Inter (loaded in index.html), as in the design */
+  font-family: 'Inter', 'Segoe UI', system-ui, sans-serif;
 }
 
 @keyframes fadeIn {
@@ -98,7 +100,7 @@
   color: #fff;
   letter-spacing: 0.02em;
   white-space: nowrap;
-  font-family: 'Red Hat Display', sans-serif;
+  font-family: var(--piq-font, 'Inter', sans-serif);
 }
 
 .topbar-spacer {
@@ -699,7 +701,7 @@
 
 .acct-btn--primary {
   border-color: transparent;
-  background: var(--piq-brand-gradient, linear-gradient(90deg, #2e1065, #4c1d95 55%, #6d28d9));
+  background: #4f2bd8;
   color: #fff;
 }
 
@@ -722,7 +724,7 @@
   border: 1px solid rgba(229, 237, 246, 0.9);
   border-radius: 12px;
   box-shadow: 0 8px 24px rgba(15, 23, 42, 0.15);
-  z-index: 1000;
+  z-index: 1600;
   width: 340px;
   max-width: calc(100vw - 24px);
   animation: fadeIn 0.15s ease-out;
@@ -855,8 +857,7 @@
 
 .menu-toggle,
 .notification-btn,
-.email-btn,
-.theme-btn {
+.email-btn {
   width: 40px;
   height: 40px;
   border-radius: 12px;
@@ -1050,12 +1051,478 @@
   }
 }
 
-/* Light / dark theme toggle: same base as the other topbar icon buttons */
+/* ===== Dark theme (moon button; ThemeService sets data-theme on <html>) =====
+   Only the header bar changes; page content and menus stay light. */
+:host-context([data-theme='dark']) .topbar-shell {
+  background:
+    radial-gradient(60% 140% at 85% 0%, rgba(139, 92, 246, 0.18) 0%, transparent 60%),
+    linear-gradient(90deg, #110c20 0%, #181130 45%, #221842 100%);
+  box-shadow: 0 1px 0 rgba(167, 139, 250, 0.14), 0 8px 24px rgba(0, 0, 0, 0.4);
+}
+
+/* =====================================================================
+   Header & sidebar refresh (2026-12): white header to the right of the
+   full-height sidebar; light outlined controls, purple avatar.
+   Labels and behaviour are unchanged.
+   ===================================================================== */
+.topbar-shell {
+  height: var(--piq-topbar-h, 64px);
+  gap: 12px;
+  padding: 0 22px 0 24px;
+  border-radius: 0;
+  background: #fff;
+  color: #1f1147;
+  border-bottom: 1px solid #ece9f5;
+  box-shadow: 0 1px 2px rgba(31, 17, 71, 0.04);
+  animation: none;
+}
+
+/* Full-colour logo on the white bar */
+.topbar-logo {
+  height: 54px;
+  margin-right: 8px;
+
+  img {
+    filter: none;
+    mix-blend-mode: multiply;
+  }
+}
+
+.notification-btn,
+.email-btn {
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  background: #fff;
+  color: #374151;
+  box-shadow: inset 0 0 0 1px #e5e7eb;
+
+  &:hover {
+    background: #f6f3ff;
+    color: #5b21b6;
+    box-shadow: inset 0 0 0 1px #d9ccff;
+  }
+
+  &:focus-visible {
+    outline: 2px solid #7c3aed;
+    outline-offset: 2px;
+  }
+
+  svg {
+    width: 18px;
+    height: 18px;
+  }
+}
+
+/* Theme button: dark outline, as in the design */
 .theme-btn {
-  display: grid;
+  color: #111827;
+  box-shadow: inset 0 0 0 2px #111827;
+
+  &:hover {
+    color: #111827;
+    box-shadow: inset 0 0 0 2px #111827;
+  }
+}
+
+.notification-btn span {
+  top: -5px;
+  right: -5px;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 5px;
+  background: #ef4444;
+  font-size: 0.688rem;
+  box-shadow: 0 0 0 2px #fff;
+}
+
+.admin-chip {
+  height: 42px;
+  padding: 0 10px 0 4px;
+  border: 1px solid transparent;
+  background: transparent;
+  backdrop-filter: none;
+  color: #1f1147;
+
+  &:hover,
+  &.is-open {
+    background: #f6f3ff;
+    border-color: #ece4ff;
+  }
+
+  &:focus-visible {
+    outline: 2px solid #7c3aed;
+  }
+
+  .avatar {
+    width: 36px;
+    height: 36px;
+    flex-basis: 36px;
+    font-size: 0.813rem;
+    background: #5b21b6;
+    color: #fff;
+    box-shadow: none;
+  }
+}
+
+.chip-text span {
+  color: #6b7280;
+}
+
+.chip-chevron {
+  color: #374151;
+}
+
+/* Page search: light field with a border */
+.topbar-search {
+  flex: 0 1 360px;
+  height: 38px;
+  margin-left: 18px;
+  padding: 0 8px 0 14px;
+  border-radius: 10px;
+  background: #fff;
+  box-shadow: inset 0 0 0 1px #e5e7eb;
+
+  &:focus-within {
+    background: #fff;
+    box-shadow: inset 0 0 0 1px #a78bfa, 0 0 0 4px rgba(124, 58, 237, 0.12);
+  }
+
+  input {
+    color: #1f1147;
+    font-size: 0.906rem;
+
+    &::placeholder {
+      color: #6b7280;
+    }
+
+    &::-webkit-search-cancel-button {
+      filter: none;
+    }
+  }
+}
+
+.topbar-search__icon {
+  width: 17px;
+  height: 17px;
+  color: #6b7280;
+}
+
+.topbar-search__kbd {
+  background: #fff;
+  border: 1px solid #e5e7eb;
+  color: #6b7280;
+}
+
+/* ===== Dark theme (moon button): dark header with light controls ===== */
+:host-context([data-theme='dark']) {
+  .topbar-shell {
+    background: #121216;
+    color: #fff;
+    border-bottom-color: rgba(255, 255, 255, 0.08);
+    box-shadow: none;
+  }
+
+  .topbar-logo img {
+    filter: grayscale(1) invert(1) contrast(1.6) brightness(1.5);
+    mix-blend-mode: screen;
+  }
+
+  .notification-btn,
+  .email-btn {
+    background: rgba(255, 255, 255, 0.06);
+    color: #ede9fe;
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.14);
+
+    &:hover {
+      background: rgba(255, 255, 255, 0.12);
+      color: #fff;
+    }
+  }
+
+  .theme-btn {
+    box-shadow: inset 0 0 0 2px #c4b5fd;
+  }
+
+  .notification-btn span {
+    box-shadow: 0 0 0 2px #120c22;
+  }
+
+  .admin-chip {
+    color: #fff;
+
+    &:hover,
+    &.is-open {
+      background: rgba(255, 255, 255, 0.08);
+      border-color: rgba(255, 255, 255, 0.14);
+    }
+  }
+
+  .chip-text span,
+  .chip-chevron {
+    color: rgba(237, 233, 254, 0.75);
+  }
+
+  .topbar-search {
+    background: rgba(255, 255, 255, 0.06);
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.14);
+
+    input {
+      color: #fff;
+
+      &::placeholder {
+        color: rgba(237, 233, 254, 0.65);
+      }
+    }
+  }
+
+  .topbar-search__icon,
+  .topbar-search__kbd {
+    color: rgba(237, 233, 254, 0.75);
+  }
+
+  .topbar-search__kbd {
+    background: transparent;
+    border-color: rgba(255, 255, 255, 0.18);
+  }
+}
+
+@media (max-width: 640px) {
+  .topbar-shell {
+    padding: 0 10px 0 12px;
+    gap: 8px;
+  }
+
+  .topbar-logo {
+    height: 38px;
+  }
+
+  .notification-btn,
+  .email-btn {
+    width: 38px;
+    height: 38px;
+  }
+}
+
+/* ===== Appearance (palette button) ===== */
+.topbar-appearance {
+  position: relative;
   flex: none;
+}
+
+.topbar-appearance .email-btn.is-open {
+  box-shadow: inset 0 0 0 2px #1f1147;
+}
+
+.topbar-appearance__panel {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  z-index: 1600;
+  width: 330px;
+  padding: 14px;
+  border-radius: 14px;
+  background: #fff;
+  box-shadow: 0 0 0 1px #ece9f5, 0 14px 32px rgba(31, 17, 71, 0.16);
+}
+
+.topbar-appearance__title {
+  padding: 0 4px 10px;
+  margin-bottom: 10px;
+  border-bottom: 1px solid #ece9f5;
+  font-size: 1rem;
+  font-weight: 700;
+  color: #1f1147;
+}
+
+.topbar-appearance__modes {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 4px;
+  padding: 4px;
+  border-radius: 10px;
+  background: #f3f2f8;
+
+  button {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    height: 36px;
+    border: 0;
+    border-radius: 8px;
+    background: transparent;
+    color: #6b7280;
+    font: inherit;
+    font-size: 0.906rem;
+    font-weight: 500;
+    cursor: pointer;
+    transition: background 0.15s ease, color 0.15s ease;
+
+    svg {
+      width: 17px;
+      height: 17px;
+    }
+
+    &:hover {
+      color: #1f1147;
+    }
+
+    &.is-active {
+      background: #fff;
+      color: #6d28d9;
+      font-weight: 600;
+      box-shadow: 0 1px 3px rgba(31, 17, 71, 0.12);
+    }
+  }
+}
+
+:host-context([data-theme='dark']) {
+  .topbar-appearance .email-btn.is-open {
+    box-shadow: inset 0 0 0 2px #c4b5fd;
+  }
+
+  .topbar-appearance__panel {
+    background: #1b1530;
+    box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.1), 0 14px 32px rgba(0, 0, 0, 0.5);
+  }
+
+  .topbar-appearance__title {
+    color: #fff;
+    border-bottom-color: rgba(255, 255, 255, 0.1);
+  }
+
+  .topbar-appearance__modes {
+    background: rgba(255, 255, 255, 0.06);
+
+    button {
+      color: rgba(237, 233, 254, 0.7);
+
+      &:hover {
+        color: #fff;
+      }
+
+      &.is-active {
+        background: rgba(255, 255, 255, 0.12);
+        color: #fff;
+      }
+    }
+  }
+}
+
+/* ===== Accent colour swatches (Appearance panel) ===== */
+.topbar-appearance__label {
+  margin: 16px 4px 10px;
+  font-size: 0.781rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: #6b7280;
+}
+
+.topbar-appearance__accents {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 6px;
+
+  button {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+    padding: 8px 2px;
+    border: 0;
+    border-radius: 10px;
+    background: transparent;
+    color: #1f1147;
+    font: inherit;
+    cursor: pointer;
+    transition: background 0.15s ease;
+
+    &:hover {
+      background: #f3f2f8;
+    }
+
+    &.is-active {
+      background: #f3f2f8;
+      box-shadow: inset 0 0 0 1px #e5e7eb;
+
+      .topbar-appearance__name {
+        font-weight: 700;
+      }
+    }
+  }
+}
+
+.topbar-appearance__swatch {
+  display: grid;
   place-items: center;
-  border: 0;
-  color: #fff;
-  cursor: pointer;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 2px rgba(255, 255, 255, 0.28), 0 0 0 1px rgba(0, 0, 0, 0.06);
+
+  svg {
+    width: 16px;
+    height: 16px;
+  }
+}
+
+.topbar-appearance__name {
+  font-size: 0.844rem;
+  font-weight: 500;
+}
+
+:host-context([data-theme='dark']) {
+  .topbar-appearance__label {
+    color: rgba(237, 233, 254, 0.6);
+  }
+
+  .topbar-appearance__accents button {
+    color: #ede9fe;
+
+    &:hover,
+    &.is-active {
+      background: rgba(255, 255, 255, 0.08);
+      box-shadow: none;
+    }
+  }
+}
+
+/* ===== Compact notifications panel ===== */
+.notifications-flyout { width: 300px; border-radius: 10px; }
+.notifications-header { padding: 9px 12px; }
+.notifications-header strong { font-size: 0.813rem; }
+.mark-read-btn { font-size: 0.688rem; }
+.notifications-list { max-height: 270px; }
+.notification-item { gap: 8px; padding: 8px 12px; }
+.notification-dot { width: 7px; height: 7px; }
+.notification-message { font-size: 0.75rem; line-height: 1.35; }
+.notification-time { font-size: 0.656rem; }
+.notifications-empty { padding: 16px 12px; font-size: 0.75rem; }
+.notifications-desktop { padding: 7px 12px; font-size: 0.688rem; }
+
+/*
+ * Header controls keep their size when the header is short of room (icon buttons stay square, the account chip
+ * keeps its width); only the search box gives up space.
+ */
+.email-btn,
+.notification-btn,
+.topbar-appearance,
+.admin-chip {
+  flex-shrink: 0;
+}
+
+.topbar-search {
+  flex-shrink: 1;
+  min-width: 140px;
+}
+
+/* Narrower windows: drop the extras before anything is squeezed (shortcut hint, account name) */
+@media (max-width: 1240px) {
+  .topbar-search__kbd { display: none; }
+}
+
+@media (max-width: 1180px) {
+  .chip-text { display: none; }
 }

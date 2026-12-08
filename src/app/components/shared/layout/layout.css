@@ -1,20 +1,21 @@
 @use '../../../../styles/theme' as *;
 
 :host {
-  /* Height of the topbar strip (incl. the gap above the floating bar); the fixed sidebar starts below it.
-     Kept at 64px so pages that place fixed drawers at top: 72px still line up. */
+  /* Height of the white header; the page and fixed drawers sit below it (pages that use top: 72px still clear it). */
   --piq-topbar-h: 64px;
-  /* Floating shell: gap between the topbar / sidebar and the screen edges, shared corner radius */
-  --piq-shell-gap: 8px;
-  --piq-shell-radius: 18px;
+  /* Full-height sidebar and header, edge to edge (no floating gap or rounded shell) */
+  --piq-shell-gap: 0px;
+  --piq-shell-radius: 0px;
+  /* Current sidebar width: the header and the page start right of it */
+  --piq-side-w: var(--piq-sidebar-width, 270px);
   display: flex;
   flex-direction: column;
   min-height: 100vh;
   font-family: var(--piq-font);
   background: #f5f8fc;
 
-  &.sidebar-collapsed .main-area {
-    margin-left: calc(var(--piq-sidebar-collapsed-width, 72px) + var(--piq-shell-gap));
+  &.sidebar-collapsed {
+    --piq-side-w: var(--piq-sidebar-collapsed-width, 72px);
   }
 }
 
@@ -29,29 +30,34 @@
   display: flex;
   flex-direction: column;
   flex: 1;
-  margin-left: calc(var(--piq-sidebar-width, 230px) + var(--piq-shell-gap));
+  margin-left: var(--piq-side-w);
   transition: margin-left 0.3s cubic-bezier(0.4, 0, 0.2, 1);
   min-width: 0;
-  padding-left: 14px;
-  padding-right: 12px;
-  padding-top: 12px;
+  padding-left: 20px;
+  padding-right: 16px;
+  padding-top: 14px;
   background: #f5f8fc;
 }
 
-/* Full width, above the sidebar and the page. The bar floats with a small gap from the screen edges;
-   the strip behind it has the page colour so scrolled content never shows above or beside the bar. */
+/* White header across the top, to the right of the full-height sidebar. It starts where the sidebar ends (margin,
+   not padding), so it never lies under the sidebar and the sidebar can stay below the modal layers. */
 .topbar-bar {
   position: sticky;
   top: 0;
   z-index: 1500;
   height: var(--piq-topbar-h);
   box-sizing: border-box;
-  padding: var(--piq-shell-gap) var(--piq-shell-gap) 0;
-  background: #f5f8fc;
+  margin-left: var(--piq-side-w);
+  background: #fff;
+  transition: margin-left 0.3s cubic-bezier(0.4, 0, 0.2, 1);
 }
 
 .layout-content {
   flex: 1;
+  /* Very wide screens (2560): the page stops growing at 100rem (2000 px at the 20 px root) and centres in the remaining width */
+  width: 100%;
+  max-width: 100rem;
+  margin-inline: auto;
   padding-top: 3px;
   background: #f5f8fc;
   overflow-x: hidden;
@@ -59,9 +65,9 @@
 }
 
 @media (max-width: 720px) {
-  :host .main-area,
-  :host.sidebar-collapsed .main-area {
-    margin-left: calc(var(--piq-sidebar-collapsed-width, 72px) + var(--piq-shell-gap));
+  :host,
+  :host.sidebar-collapsed {
+    --piq-side-w: var(--piq-sidebar-collapsed-width, 72px);
   }
 
   .layout-content {

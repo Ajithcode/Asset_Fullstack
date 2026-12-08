@@ -1,14 +1,30 @@
 @import 'tailwindcss';
 
 :root {
-  --piq-sidebar-width: 230px;
-  --piq-sidebar-collapsed-width: 72px;
+  --piq-sidebar-width: 16.875rem; /* 270 px at the 16 px root; scales with the adaptive root so long menu names never wrap into each other on large screens */
+  --piq-sidebar-collapsed-width: 4.5rem; /* 72 px at the 16 px root */
   --piq-font: 'Red Hat Display', sans-serif;
   --piq-card-border: 1px solid #d4d6da;
+  /* Sidebar background (deep purple, top to bottom) */
+  --kb-2b0f63: #2b0f63;
+  --kb-22094f: #22094f;
+  --kb-1a0740: #1a0740;
+  /* Selected sub menu item */
+  --kb-7c3aed: #7c3aed;
+  --kb-6d28d9: #6d28d9;
 }
 
 * {
   box-sizing: border-box;
+}
+
+/* Dark theme and accent colour for every page: app/components/services/dark-contrast.ts (ThemeService sets
+   data-theme and data-accent on <html>). The header bar and the sidebar have their own dark styles. */
+
+/* Dark page frame from the first paint (index.html sets data-theme before start-up), until dark-contrast takes over */
+html[data-theme='dark'] {
+  color-scheme: dark;
+  background-color: rgb(11, 11, 15);
 }
 
 html,
@@ -146,24 +162,4 @@ html {
   *:hover {
     scrollbar-color: var(--piq-scroll-thumb-hover) var(--piq-scroll-track);
   }
-}
-
-/* =====================================================================
-   Dark theme: <html data-theme="dark"> (ThemeService; set before start-up in index.html).
-   One layer over the whole app, so every module, sub-module and popup follows without its own dark styles:
-   the page is inverted with the hues turned back (a white card becomes dark grey, dark text light, purple stays
-   purple). On the root element the filter does not affect position: fixed, so popups and overlays stay put.
-   Real-colour content is inverted back: photos and logos, video, embedded pages, the floor-plan maps, and the
-   purple topbar / sidebar. Mark anything else that must keep its colours with data-theme-keep.
-   ===================================================================== */
-html[data-theme='dark'] {
-  filter: invert(1) hue-rotate(180deg) contrast(0.9);
-  background: #fff;
-}
-
-html[data-theme='dark']
-  :is(img, video, picture, iframe, .leaflet-container, .topbar-shell, .sidebar, [data-theme-keep]):not(
-    :is(.leaflet-container, .topbar-shell, .sidebar, [data-theme-keep]) *
-  ) {
-  filter: contrast(1.111) hue-rotate(180deg) invert(1);
 }
