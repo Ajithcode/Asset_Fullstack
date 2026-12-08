@@ -163,3 +163,28 @@ html {
     scrollbar-color: var(--piq-scroll-thumb-hover) var(--piq-scroll-track);
   }
 }
+
+/*
+ * KPI / summary icon tiles across every module (People360 style): a solid colour tile with a white icon, instead of a
+ * pale tile with a coloured icon. The tile keeps each page's own colour: its icon colour becomes the tile colour.
+ * `:not(#\9)` lifts these rules above the pages' own (component-scoped) tile styles. Tiles showing a status dot
+ * instead of an icon keep their own style.
+ */
+:is(.kpi-ic, .kpi__icon, .kpi-icon, .stat__icon, .tile-ic, .tile__icon, .stat-ic, .stat-card__icon, .stat-icon, .stat-card-icon, .io-kpi-ic, .ov-kpi-icon, .hs-kpi-icon, .sp-kpi-ic, .pm-kpi-ic, .bstat-ic, .sco-kpi-icon, .acl-kpi-icon, .aa-kpi-icon, .cm-kpi-icon):not(#\9):not(:has(> [class*='dot'])) {
+  background: currentColor !important;
+  border: 0 !important;
+  border-radius: 12px !important;
+  box-shadow: 0 4px 10px -4px currentColor !important;
+}
+
+:is(.kpi-ic, .kpi__icon, .kpi-icon, .stat__icon, .tile-ic, .tile__icon, .stat-ic, .stat-card__icon, .stat-icon, .stat-card-icon, .io-kpi-ic, .ov-kpi-icon, .hs-kpi-icon, .sp-kpi-ic, .pm-kpi-ic, .bstat-ic, .sco-kpi-icon, .acl-kpi-icon, .aa-kpi-icon, .cm-kpi-icon):not(#\9):not(:has(> [class*='dot'])) > * {
+  color: #fff !important;
+}
+
+:is(.kpi-ic, .kpi__icon, .kpi-icon, .stat__icon, .tile-ic, .tile__icon, .stat-ic, .stat-card__icon, .stat-icon, .stat-card-icon, .io-kpi-ic, .ov-kpi-icon, .hs-kpi-icon, .sp-kpi-ic, .pm-kpi-ic, .bstat-ic, .sco-kpi-icon, .acl-kpi-icon, .aa-kpi-icon, .cm-kpi-icon):not(#\9):not(:has(> [class*='dot'])) :is(svg, path, circle, rect, line, polyline, polygon, ellipse)[stroke]:not([stroke='none']) {
+  stroke: #fff !important;
+}
+
+:is(.kpi-ic, .kpi__icon, .kpi-icon, .stat__icon, .tile-ic, .tile__icon, .stat-ic, .stat-card__icon, .stat-icon, .stat-card-icon, .io-kpi-ic, .ov-kpi-icon, .hs-kpi-icon, .sp-kpi-ic, .pm-kpi-ic, .bstat-ic, .sco-kpi-icon, .acl-kpi-icon, .aa-kpi-icon, .cm-kpi-icon):not(#\9):not(:has(> [class*='dot'])) :is(path, circle, rect, polygon, ellipse)[fill]:not([fill='none']) {
+  fill: #fff !important;
+}
