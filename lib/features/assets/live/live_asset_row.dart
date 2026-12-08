@@ -28,46 +28,11 @@ class LiveAssetRow extends ConsumerStatefulWidget {
 }
 
 class _LiveAssetRowState extends ConsumerState<LiveAssetRow> {
-  bool _open = false;
-
   @override
   Widget build(BuildContext context) {
-    final item = widget.item;
-    final index = ref.watch(subAssetIndexProvider).value;
-    final subs = index?.forAsset(assetRegistrationId: item.assetRegistrationId, assetTag: item.assetTag) ?? const [];
-    // An item that is itself an Asset with a tag gets "Sub asset of <parent name>" (the web's list note).
-    final note = index?.parentNote(assetRegistrationId: item.assetRegistrationId, assetTag: item.assetTag);
-    final parent = (assetId: item.assetRegistrationId, assetTag: item.assetTag, name: item.assetName);
-    final parentName = assetTitle(name: item.assetName, code: item.assetTag, id: item.assetRegistrationId);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        _tile(
-          context,
-          ref,
-          chip: subs.isEmpty
-              ? null
-              : Align(
-                  alignment: Alignment.centerLeft,
-                  child: SubAssetChip(
-                    key: ValueKey('sub-toggle-${item.assetRegistrationId}'),
-                    count: subs.length,
-                    open: _open,
-                    onTap: () => setState(() => _open = !_open),
-                  ),
-                ),
-        ),
-        if (note != null)
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 2, 8, 2),
-            child: Text(note, key: ValueKey('sub-note-${item.assetRegistrationId}'), style: AppText.caption),
-          ),
-        if (subs.isNotEmpty && _open)
-          Padding(
-            padding: const EdgeInsets.fromLTRB(14, 0, 14, 8),
-            child: _SubPanel(subs: subs, parent: parent, parentName: parentName),
-          ),
-      ],
+    return SubAssetRowShell(
+      item: widget.item,
+      builder: (context, chip) => _tile(context, ref, chip: chip),
     );
   }
 
@@ -123,42 +88,6 @@ class _LiveAssetRowState extends ConsumerState<LiveAssetRow> {
         ],
       ),
       onTap: () => context.push(Routes.assetDetail(id)),
-    );
-  }
-}
-
-/// The shared sub-asset panel under a list card. The PARENT's tag is checked (Tag Management) when the panel opens:
-/// none = "No tag linked" and LED / Locate off.
-class _SubPanel extends ConsumerWidget {
-  const _SubPanel({required this.subs, required this.parent, required this.parentName});
-
-  final List<HierarchyItem> subs;
-  final ParentAsset parent;
-  final String parentName;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final tag = ref.watch(parentTagProvider(parent));
-    final state = switch (tag) {
-      AsyncData(value: null) => SubAssetTagState.none,
-      AsyncData() => SubAssetTagState.linked,
-      // A failed check keeps the buttons on: the tap checks again and says what went wrong.
-      AsyncError() => SubAssetTagState.linked,
-      _ => SubAssetTagState.checking,
-    };
-    void act(ParentAction a, HierarchyItem sub) => LicenceGuard.tap(
-      context,
-      AppModule.tracking,
-      () => openParentTracking(context, ref, parent, a, note: '${sub.name.isEmpty ? 'This sub asset' : sub.name} is on $parentName'),
-    )?.call();
-    return SubAssetPanel(
-      key: ValueKey('sub-panel-${parent.assetId}'),
-      subs: subs,
-      parentName: parentName,
-      showHeader: true,
-      tagState: state,
-      onLed: (s) => act(ParentAction.led, s),
-      onLocate: (s) => act(ParentAction.locate, s),
     );
   }
 }

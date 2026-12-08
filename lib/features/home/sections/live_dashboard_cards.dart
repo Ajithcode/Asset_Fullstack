@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:asset360_mobile/features/assets/live/live_sub_assets.dart' show SubAssetRowShell;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
@@ -443,12 +444,16 @@ class LiveRecentAssetsCard extends ConsumerWidget {
               if (i > 0) const Divider(),
               ClipRRect(
                 borderRadius: BorderRadius.circular(10),
-                child: LiveAssetTile(
+                child: SubAssetRowShell(
                   item: dashAssetItem(a),
-                  statusChip: a.status == null ? null : DashStatusChip(label: a.status!, groupKey: a.statusGroup),
-                  onTap: DemoGuard.open(
-                    Routes.assetDetail(a.assetRegistrationId),
-                    () => context.go(Routes.assetDetail(a.assetRegistrationId)),
+                  builder: (context, chip) => LiveAssetTile(
+                    item: dashAssetItem(a),
+                    chip: chip,
+                    statusChip: a.status == null ? null : DashStatusChip(label: a.status!, groupKey: a.statusGroup),
+                    onTap: DemoGuard.open(
+                      Routes.assetDetail(a.assetRegistrationId),
+                      () => context.go(Routes.assetDetail(a.assetRegistrationId)),
+                    ),
                   ),
                 ),
               ),

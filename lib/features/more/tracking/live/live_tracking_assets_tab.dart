@@ -14,6 +14,7 @@ import 'package:asset360_mobile/data/repositories/tracking_live_repository.dart'
 import 'package:asset360_mobile/data/repositories/tracking_registry.dart';
 import 'package:asset360_mobile/features/assets/live/live_filter_sheet.dart';
 import 'package:asset360_mobile/features/assets/live/live_list_logic.dart';
+import 'package:asset360_mobile/features/assets/live/live_sub_assets.dart' show SubAssetRowShell;
 import 'package:asset360_mobile/features/home/dash_ui.dart' show dashTimeAgo;
 import 'package:asset360_mobile/features/more/tracking/live/live_tracking_hub.dart' show LiveCounter;
 import 'package:asset360_mobile/features/more/tracking/live/tracking_live_ui.dart';
@@ -258,19 +259,23 @@ class TrackingAssetRow extends StatelessWidget {
     final t = record;
     final id = item.assetRegistrationId;
     final zone = t?.zone?.zoneName;
-    return AssetListTile(
-      title: assetTitle(name: item.assetName, code: item.assetTag, id: id),
-      subtitle: (item.assetName?.trim().isNotEmpty ?? false) ? (assetIdLine([item.assetTag]) ?? id) : null,
-      location: zone != null ? 'Zone: $zone' : locationLine(item),
-      imagePath: item.imageUrl,
-      fallbackIcon: t == null ? Icons.inventory_2_outlined : Icons.sensors_rounded,
-      titleTrailing: t != null
-          ? FreshnessChip(freshness: t.freshness(now))
-          : trackingLoaded
-          ? const StatusChip('Not tracked', tone: ChipTone.grey)
-          : null,
-      details: [if (t != null) TrackedFactsLine(asset: t, now: now)],
-      onTap: () => context.push(t != null ? Routes.trackAsset(t.key) : Routes.assetDetail(id)),
+    // Sub assets (Asset Hierarchy, keyed by assetRegistrationId = this item's id): the same chip + panel as the Assets tab.
+    return SubAssetRowShell(
+      item: item,
+      builder: (context, chip) => AssetListTile(
+        title: assetTitle(name: item.assetName, code: item.assetTag, id: id),
+        subtitle: (item.assetName?.trim().isNotEmpty ?? false) ? (assetIdLine([item.assetTag]) ?? id) : null,
+        location: zone != null ? 'Zone: $zone' : locationLine(item),
+        imagePath: item.imageUrl,
+        fallbackIcon: t == null ? Icons.inventory_2_outlined : Icons.sensors_rounded,
+        titleTrailing: t != null
+            ? FreshnessChip(freshness: t.freshness(now))
+            : trackingLoaded
+            ? const StatusChip('Not tracked', tone: ChipTone.grey)
+            : null,
+        details: [if (t != null) TrackedFactsLine(asset: t, now: now), ?chip],
+        onTap: () => context.push(t != null ? Routes.trackAsset(t.key) : Routes.assetDetail(id)),
+      ),
     );
   }
 }

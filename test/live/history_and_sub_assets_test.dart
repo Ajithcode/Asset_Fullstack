@@ -454,4 +454,28 @@ void main() {
       expect(find.byKey(const ValueKey('sub-toggle-AR000001')), findsNothing);
     });
   });
+
+  group('Sub assets in the IoT & Tracking → Asset List tab', () {
+    testWidgets('chip shows for the asset with a sub asset (rows are asset-registrations items, id AR000001); tap expands inline and does not open the asset; no chip on a leaf', (tester) async {
+      backend.on('GET', '/api/asset-hierarchy', (_) => const FakeReply(200, [
+        {'id': 'h-1', 'itemKind': 'Asset', 'parentId': null, 'parentName': null, 'name': 'Diesel Generator 500 kVA', 'assetTag': 'TAG-0001', 'assetTypeName': 'Generator', 'status': 'Active', 'childCount': 1, 'assetRegistrationId': 'AR000001'},
+        {'id': 'h-2', 'itemKind': 'Part', 'parentId': 'h-1', 'parentName': 'Diesel Generator 500 kVA', 'name': 'MLB', 'assetTag': null, 'assetTypeName': 'Board', 'status': 'Active', 'childCount': 0, 'assetRegistrationId': null},
+      ]));
+      backend.on('GET', '/api/tag-ids', (_) => FakeReply(200, {'items': [_tagRow('c30000a3f571', 'AR000001')], 'totalPages': 1}));
+      await open(tester, Routes.trackingTab('list'));
+      final chip = find.byKey(const ValueKey('sub-toggle-AR000001'));
+      expect(chip, findsOneWidget);
+      expect(find.text('1 sub asset'), findsOneWidget);
+      expect(find.byKey(const ValueKey('sub-toggle-AR000002')), findsNothing, reason: 'an asset without children has no chip');
+      expect(find.byKey(const ValueKey('sub-asset-h-2')), findsNothing, reason: 'collapsed');
+      await tester.ensureVisible(chip);
+      await tester.tap(chip);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('sub-panel-AR000001')), findsOneWidget);
+      expect(find.byKey(const ValueKey('sub-asset-h-2')), findsOneWidget);
+      expect(find.byKey(const ValueKey('sub-led-h-2')), findsOneWidget);
+      expect(find.byKey(const ValueKey('sub-locate-h-2')), findsOneWidget);
+      expect(find.byKey(const ValueKey('liveAssetDetail')), findsNothing, reason: 'the chip does not open the asset');
+    });
+  });
 }

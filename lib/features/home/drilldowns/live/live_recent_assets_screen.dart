@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:asset360_mobile/features/assets/live/live_sub_assets.dart' show SubAssetRowShell;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -106,11 +107,15 @@ class _LiveRecentAssetsScreenState extends ConsumerState<LiveRecentAssetsScreen>
             });
           }
           final a = page.items[i];
-          return LiveAssetTile(
+          return SubAssetRowShell(
             item: dashAssetItem(a),
-            statusChip: a.status == null ? null : DashStatusChip(label: a.status!, groupKey: a.statusGroup),
-            trailingBottom: a.createdAtUtc == null ? null : DemoClock.formatDate(a.createdAtUtc!.toLocal()),
-            onTap: () => context.push(Routes.assetDetail(a.assetRegistrationId)),
+            builder: (context, chip) => LiveAssetTile(
+              item: dashAssetItem(a),
+              chip: chip,
+              statusChip: a.status == null ? null : DashStatusChip(label: a.status!, groupKey: a.statusGroup),
+              trailingBottom: a.createdAtUtc == null ? null : DemoClock.formatDate(a.createdAtUtc!.toLocal()),
+              onTap: () => context.push(Routes.assetDetail(a.assetRegistrationId)),
+            ),
           );
         },
       );

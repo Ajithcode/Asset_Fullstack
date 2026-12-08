@@ -140,9 +140,13 @@ class LiveAssetTile extends StatelessWidget {
     this.showChevron = true,
     this.trailingBottom,
     this.statusChip,
+    this.chip,
   });
 
   final AssetListItem item;
+
+  /// The "N sub assets" chip ([SubAssetRowShell]) shown under the tag line.
+  final Widget? chip;
 
   /// Replaces the default [AssetStatusChip] of `item.status` (dashboard rows colour it by status group).
   final Widget? statusChip;
@@ -162,7 +166,7 @@ class LiveAssetTile extends StatelessWidget {
       subtitle: item.assetName ?? 'Untitled asset',
       location: locationOf(item).isEmpty ? null : locationOf(item),
       imagePath: item.imageUrl,
-      details: [if (tag != null) TagLabel(item.assetRegistrationId, icon: Icons.tag_rounded)],
+      details: [if (tag != null) TagLabel(item.assetRegistrationId, icon: Icons.tag_rounded), ?chip],
       trailingTop: statusChip ?? (item.status == null ? null : AssetStatusChip(item.status!)),
       trailingBottom: trailingBottom,
       showChevron: showChevron,
