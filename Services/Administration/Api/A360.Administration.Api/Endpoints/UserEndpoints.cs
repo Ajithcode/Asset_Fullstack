@@ -170,7 +170,8 @@ public static class UserEndpoints
         {
             return Results.Ok(new MyAccessResponse(
                 displayName, shownEmail, user?.PrimaryRole ?? "Administrator", user is null ? ["Administrator"] : RoleNames(user),
-                FullAccess: true, Modules: [], User: user is null ? null : UserResponse.FromEntity(user)));
+                FullAccess: true, Modules: [], User: user is null ? null : UserResponse.FromEntity(user),
+                Scope: AccessScopeResponse.Of(user)));
         }
 
         // Without a User Management record the sign-in role applies (same roles as Role & Access Control)
@@ -221,7 +222,7 @@ public static class UserEndpoints
 
         return Results.Ok(new MyAccessResponse(
             displayName, shownEmail, user?.PrimaryRole ?? names[0], names, FullAccess: false, Modules: access,
-            User: user is null ? null : UserResponse.FromEntity(user)));
+            User: user is null ? null : UserResponse.FromEntity(user), Scope: AccessScopeResponse.Of(user)));
     }
 
     /// <summary>

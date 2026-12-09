@@ -10,4 +10,7 @@ public static class A360ClaimTypes
     public const string RoleId = "role_id";
     public const string ClientId = "client_id";
     public const string TenantId = "tenant_id";
+
+    /// <summary>Set only on service tokens (<see cref="ServiceTokenIssuer"/>): the calling service's name.</summary>
+    public const string Service = "svc";
 }

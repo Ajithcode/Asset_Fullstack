@@ -24,6 +24,8 @@ internal static class UserMappings
             PrimaryRole = request.PrimaryRole!.Trim(),
             SecondaryRoles = CleanList(request.SecondaryRoles),
             AccessScope = Optional(request.AccessScope),
+            SiteScope = CleanList(request.SiteScope),
+            CategoryScope = CleanList(request.CategoryScope),
             MfaEnabled = request.MfaEnabled ?? false,
             ModuleAccess = CleanList(request.ModuleAccess),
             Status = request.AccountStatus!.Trim(),
@@ -50,6 +52,8 @@ internal static class UserMappings
         user.PrimaryRole = request.PrimaryRole!.Trim();
         user.SecondaryRoles = CleanList(request.SecondaryRoles);
         user.AccessScope = Optional(request.AccessScope);
+        if (request.SiteScope is not null) user.SiteScope = CleanList(request.SiteScope);
+        if (request.CategoryScope is not null) user.CategoryScope = CleanList(request.CategoryScope);
         user.MfaEnabled = request.MfaEnabled ?? user.MfaEnabled;
         user.ModuleAccess = CleanList(request.ModuleAccess);
         user.Status = request.AccountStatus!.Trim();

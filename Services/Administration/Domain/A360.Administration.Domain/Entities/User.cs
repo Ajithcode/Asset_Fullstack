@@ -52,6 +52,14 @@ public sealed class User : BaseEntity
     [BsonElement("access_scope")]
     public string? AccessScope { get; set; }
 
+    /// <summary>Site ids the user may transact on (Movement &amp; Custody and other scoped modules); empty = every site.</summary>
+    [BsonElement("site_scope")]
+    public List<string> SiteScope { get; set; } = [];
+
+    /// <summary>Asset categories the user may transact on; empty = every category.</summary>
+    [BsonElement("category_scope")]
+    public List<string> CategoryScope { get; set; } = [];
+
     [BsonElement("mfa_enabled")]
     public bool MfaEnabled { get; set; }
 

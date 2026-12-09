@@ -1,3 +1,4 @@
+using A360.MovementCustody.Api.Integration;
 using A360.MovementCustody.Api.Board;
 using A360.MovementCustody.Api.Contracts;
 using A360.MovementCustody.Api.Validation;
@@ -27,6 +28,9 @@ public static class CustodyRecordEndpoints
     {
         var group = routes.MapGroup("/api/custody-records")
             .WithTags("CustodyRecords");
+
+        // Writes only on assets within the caller's sites and categories.
+        group.AddEndpointFilter(AssetScopeFilter.For<ICustodyRecordRepository, CustodyRecord>());
 
         group.MapGet("", GetRecordsAsync).WithName("GetCustodyRecords");
         group.MapGet("/options", GetOptions).WithName("GetCustodyOptions");

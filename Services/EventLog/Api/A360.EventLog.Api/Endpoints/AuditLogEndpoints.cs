@@ -108,7 +108,7 @@ public static class AuditLogEndpoints
 
         var sort = SortOf(query);
         var csv = new StringBuilder();
-        csv.AppendLine("Timestamp (UTC),Event,Category,Module,User,User ID,Role,Entity Type,Record ID,Record Name,Details,IP Address,Device / Browser,Severity,Outcome,Request ID,Event ID");
+        csv.AppendLine("Timestamp (UTC),Event,Category,Module,User,User ID,Role,Entity Type,Record ID,Record Name,Details,Reason,IP Address,Device / Browser,Severity,Outcome,Request ID,Event ID");
 
         var written = 0;
         for (var page = 1; written < MaxExportRows; page++)
@@ -128,6 +128,7 @@ public static class AuditLogEndpoints
                     eventLog.EntityId,
                     eventLog.EntityName,
                     eventLog.Details,
+                    eventLog.Reason,
                     eventLog.IpAddress,
                     AuditLogDetails.DescribeDevice(eventLog.UserAgent),
                     eventLog.Severity,

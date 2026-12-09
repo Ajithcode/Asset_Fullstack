@@ -1,3 +1,4 @@
+using A360.MovementCustody.Api.Integration;
 using A360.MovementCustody.Api.Contracts;
 using A360.MovementCustody.Api.Validation;
 using A360.MovementCustody.Domain.Entities;
@@ -22,6 +23,9 @@ public static class OwnershipAssignmentEndpoints
     {
         var group = routes.MapGroup("/api/ownership-assignments")
             .WithTags("OwnershipAssignments");
+
+        // Writes only on assets within the caller's sites and categories.
+        group.AddEndpointFilter(AssetScopeFilter.For<IOwnershipAssignmentRepository, OwnershipAssignment>());
 
         group.MapGet("", GetAssignmentsAsync).WithName("GetOwnershipAssignments");
         group.MapGet("/options", GetOptions).WithName("GetOwnershipAssignmentOptions");

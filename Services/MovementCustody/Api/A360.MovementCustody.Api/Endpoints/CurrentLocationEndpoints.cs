@@ -1,3 +1,4 @@
+using A360.MovementCustody.Api.Integration;
 using A360.Domain.Entities;
 using A360.MovementCustody.Api.Board;
 using A360.MovementCustody.Api.Contracts;
@@ -26,6 +27,9 @@ public static class CurrentLocationEndpoints
     {
         var group = routes.MapGroup("/api/current-locations")
             .WithTags("CurrentLocation");
+
+        // Writes only on assets within the caller's sites and categories.
+        group.AddEndpointFilter(AssetScopeFilter.ForAssetRoute());
 
         group.MapGet("", GetRowsAsync).WithName("GetCurrentLocations");
         group.MapGet("/summary", GetSummaryAsync).WithName("GetCurrentLocationSummary");

@@ -1,3 +1,4 @@
+using A360.MovementCustody.Api.Integration;
 using A360.MovementCustody.Api.Contracts;
 using A360.MovementCustody.Api.Validation;
 using A360.MovementCustody.Domain.Entities;
@@ -22,6 +23,9 @@ public static class OwnershipChangeEndpoints
     {
         var group = routes.MapGroup("/api/ownership-changes")
             .WithTags("OwnershipChanges");
+
+        // Writes only on assets within the caller's sites and categories.
+        group.AddEndpointFilter(AssetScopeFilter.For<IOwnershipChangeRequestRepository, OwnershipChangeRequest>());
 
         group.MapGet("", GetChangesAsync).WithName("GetOwnershipChanges");
         group.MapGet("/options", GetOptions).WithName("GetOwnershipChangeOptions");
@@ -170,28 +174,34 @@ public static class OwnershipChangeEndpoints
         string id,
         OwnershipChangeDecisionRequest? request,
         IOwnershipChangeRequestRepository repository,
+        ICallerAccessProvider accessProvider,
+        ApprovalTaskSyncSettings approvalSettings,
         ICurrentUserAccessor currentUser,
         IEventLogger eventLogger,
         CancellationToken cancellationToken) =>
-        DecideAsync(id, OwnershipChangeStatus.Approved, request?.Remarks, false, repository, currentUser, eventLogger, cancellationToken);
+        DecideAsync(id, OwnershipChangeStatus.Approved, request?.Remarks, false, repository, accessProvider, approvalSettings, currentUser, eventLogger, cancellationToken);
 
     private static Task<IResult> RejectAsync(
         string id,
         OwnershipChangeDecisionRequest? request,
         IOwnershipChangeRequestRepository repository,
+        ICallerAccessProvider accessProvider,
+        ApprovalTaskSyncSettings approvalSettings,
         ICurrentUserAccessor currentUser,
         IEventLogger eventLogger,
         CancellationToken cancellationToken) =>
-        DecideAsync(id, OwnershipChangeStatus.Rejected, request?.Remarks, true, repository, currentUser, eventLogger, cancellationToken);
+        DecideAsync(id, OwnershipChangeStatus.Rejected, request?.Remarks, true, repository, accessProvider, approvalSettings, currentUser, eventLogger, cancellationToken);
 
     private static Task<IResult> CancelAsync(
         string id,
         OwnershipChangeDecisionRequest? request,
         IOwnershipChangeRequestRepository repository,
+        ICallerAccessProvider accessProvider,
+        ApprovalTaskSyncSettings approvalSettings,
         ICurrentUserAccessor currentUser,
         IEventLogger eventLogger,
         CancellationToken cancellationToken) =>
-        DecideAsync(id, OwnershipChangeStatus.Cancelled, request?.Remarks, false, repository, currentUser, eventLogger, cancellationToken);
+        DecideAsync(id, OwnershipChangeStatus.Cancelled, request?.Remarks, false, repository, accessProvider, approvalSettings, currentUser, eventLogger, cancellationToken);
 
     private static async Task<IResult> DecideAsync(
         string id,
@@ -199,6 +209,8 @@ public static class OwnershipChangeEndpoints
         string? remarks,
         bool remarksRequired,
         IOwnershipChangeRequestRepository repository,
+        ICallerAccessProvider accessProvider,
+        ApprovalTaskSyncSettings approvalSettings,
         ICurrentUserAccessor currentUser,
         IEventLogger eventLogger,
         CancellationToken cancellationToken)
@@ -219,6 +231,19 @@ public static class OwnershipChangeEndpoints
             return Conflict("Status", $"This request is already {change.Status}");
         }
 
+        // Approving or rejecting needs the approver role, and nobody decides on their own request.
+        if (status != OwnershipChangeStatus.Cancelled)
+        {
+            var userName = currentUser.GetCurrentUser()?.UserName;
+            var refusal = userName is not null && string.Equals(userName, change.RequestedBy, StringComparison.OrdinalIgnoreCase)
+                ? "You cannot approve or reject your own request"
+                : await ApproverRoles.RefusalAsync(approvalSettings.OwnershipChangeApproverRole, null, accessProvider, approvalSettings, cancellationToken);
+            if (refusal is not null)
+            {
+                return Results.Json(new { message = refusal }, statusCode: StatusCodes.Status403Forbidden);
+            }
+        }
+
         var remarkErrors = MovementCustodyValidationExtensions.ValidateDecisionRemarks(remarks, remarksRequired);
         if (remarkErrors.Count > 0)
         {
@@ -236,7 +261,14 @@ public static class OwnershipChangeEndpoints
             return Results.NotFound();
         }
 
-        await eventLogger.LogAsync(EntityName, change.Id, $"{change.RequestNumber}: {status}", EventAction.Updated, cancellationToken);
+        var action = status switch
+        {
+            OwnershipChangeStatus.Approved => EventAction.Approved,
+            OwnershipChangeStatus.Rejected => EventAction.Rejected,
+            _ => EventAction.Cancelled
+        };
+        await eventLogger.LogWithReasonAsync(EntityName, change.Id, $"{change.RequestNumber}: {status}", action, change.DecisionRemarks,
+            cancellationToken: cancellationToken);
 
         return Results.Ok(OwnershipChangeResponse.FromEntity(change));
     }

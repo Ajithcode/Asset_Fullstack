@@ -1,3 +1,4 @@
+using A360.Security;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 
@@ -30,6 +31,14 @@ public sealed class GatewayAuthenticationMiddleware
 
     public async Task InvokeAsync(HttpContext context)
     {
+        // Service tokens are for calls between services inside the platform; they are never accepted from outside.
+        if (context.User.FindFirst(A360ClaimTypes.Service) is not null)
+        {
+            context.Response.StatusCode = StatusCodes.Status403Forbidden;
+            await context.Response.WriteAsJsonAsync(new { message = "Service tokens cannot be used through the API gateway." });
+            return;
+        }
+
         if (HttpMethods.IsOptions(context.Request.Method)
             || IsPublicPath(context.Request.Path)
             || IsUploadedFile(context.Request)

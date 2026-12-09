@@ -1,8 +1,3 @@
-using System.Net.Http.Headers;
-using System.Net.Http.Json;
-using System.Security.Cryptography;
-using System.Text;
-using System.Text.Json;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Caching.Memory;
@@ -42,6 +37,7 @@ public static class A360AccessGuardExtensions
     {
         services.AddSingleton(new A360AccessOptions { Module = module, PublicPaths = publicPaths });
         services.AddMemoryCache();
+        services.AddSingleton<ICallerAccessProvider, HttpCallerAccessProvider>();
         services.AddHttpClient(AdministrationClientName, client =>
         {
             client.BaseAddress = new Uri(configuration["Services:AdministrationUrl"] ?? "http://localhost:5460/");
@@ -59,23 +55,16 @@ public static class A360AccessGuardExtensions
 
 /// <summary>
 /// Sign-in and role-based access for a service's own API. Requests without a valid bearer token get 401; a POST
-/// (create), PUT / PATCH (edit) or DELETE (delete) is let through only when the caller's roles allow that action on the
+/// (create; approve / reject: approve), PUT / PATCH (edit) or DELETE (delete) is let through only when the caller's roles allow that action on the
 /// service's module. The caller's access comes from the Administration service (GET /api/users/me with the caller's
 /// token) and is cached for a minute per token. Same rules as the API gateway's check, for calls that skip the gateway.
 /// </summary>
 public sealed class A360AccessGuardMiddleware(
     RequestDelegate next,
     A360AccessOptions options,
-    IHttpClientFactory httpClientFactory,
-    IMemoryCache cache,
+    ICallerAccessProvider accessProvider,
     ILogger<A360AccessGuardMiddleware> logger)
 {
-    private static readonly TimeSpan CacheFor = TimeSpan.FromSeconds(60);
-    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
-
-    /// <summary>POSTs ending in one of these only read data (searches, previews, exports, checks): they need View.</summary>
-    private static readonly string[] ReadOnlyPostSuffixes = ["search", "query", "filter", "preview", "export", "validate", "count", "lookup"];
-
     public async Task InvokeAsync(HttpContext context)
     {
         var request = context.Request;
@@ -93,14 +82,14 @@ public sealed class A360AccessGuardMiddleware(
             return;
         }
 
-        var action = ActionOf(request);
+        var action = A360Actions.Of(request);
         if (options.Module is null || action is null)
         {
             await next(context);
             return;
         }
 
-        var access = await GetAccessAsync(request.Headers.Authorization.ToString(), context.RequestAborted);
+        var access = await accessProvider.GetAsync(context.RequestAborted);
         if (access is null)
         {
             await DenyAsync(context, StatusCodes.Status503ServiceUnavailable, "Your permissions could not be checked. Try again in a moment.");
@@ -119,86 +108,9 @@ public sealed class A360AccessGuardMiddleware(
         await next(context);
     }
 
-    /// <summary>create / edit / delete for a write, view for a read-only POST, null for reads.</summary>
-    private static string? ActionOf(HttpRequest request)
-    {
-        var method = request.Method;
-        if (HttpMethods.IsPost(method))
-        {
-            var last = (request.Path.Value ?? string.Empty).TrimEnd('/').Split('/').LastOrDefault() ?? string.Empty;
-            return ReadOnlyPostSuffixes.Any(suffix => last.Equals(suffix, StringComparison.OrdinalIgnoreCase) || last.EndsWith("-" + suffix, StringComparison.OrdinalIgnoreCase))
-                ? "view"
-                : "create";
-        }
-
-        if (HttpMethods.IsPut(method) || HttpMethods.IsPatch(method))
-        {
-            return "edit";
-        }
-
-        return HttpMethods.IsDelete(method) ? "delete" : null;
-    }
-
-    private async Task<CallerAccess?> GetAccessAsync(string authorization, CancellationToken cancellationToken)
-    {
-        var key = "a360-access:" + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(authorization)));
-        if (cache.TryGetValue(key, out CallerAccess? cached) && cached is not null)
-        {
-            return cached;
-        }
-
-        try
-        {
-            var client = httpClientFactory.CreateClient(A360AccessGuardExtensions.AdministrationClientName);
-            using var message = new HttpRequestMessage(HttpMethod.Get, "api/users/me");
-            message.Headers.Authorization = AuthenticationHeaderValue.Parse(authorization);
-            using var response = await client.SendAsync(message, cancellationToken);
-            if (!response.IsSuccessStatusCode)
-            {
-                logger.LogWarning("GET /api/users/me returned {Status}; write refused.", (int)response.StatusCode);
-                return null;
-            }
-
-            var access = await response.Content.ReadFromJsonAsync<CallerAccess>(Json, cancellationToken);
-            if (access is not null)
-            {
-                cache.Set(key, access, CacheFor);
-            }
-
-            return access;
-        }
-        catch (Exception exception) when (exception is HttpRequestException or JsonException or TaskCanceledException or FormatException)
-        {
-            logger.LogWarning(exception, "Could not read the caller's access; write refused.");
-            return null;
-        }
-    }
-
     private static Task DenyAsync(HttpContext context, int status, string message)
     {
         context.Response.StatusCode = status;
         return context.Response.WriteAsJsonAsync(new { message });
-    }
-
-    private sealed record ModuleAccess(string Module, List<string>? Actions);
-
-    private sealed record CallerAccess(string? Email, bool FullAccess, List<ModuleAccess>? Modules, List<string>? Roles = null)
-    {
-        public bool Allows(string module, string action)
-        {
-            if (module.Equals(AssetCriticalityPermissions.Module, StringComparison.OrdinalIgnoreCase))
-            {
-                // Any criticality write permission passes here; the endpoint checks the exact one.
-                var configured = (Modules ?? []).FirstOrDefault(m => string.Equals(m.Module, module, StringComparison.OrdinalIgnoreCase));
-                var granted = AssetCriticalityPermissions.Resolve(FullAccess, configured?.Actions, Roles);
-                return action.Equals("view", StringComparison.OrdinalIgnoreCase)
-                    ? granted.Contains(AssetCriticalityPermissions.View)
-                    : AssetCriticalityPermissions.Writes.Any(granted.Contains);
-            }
-
-            return FullAccess
-                || (Modules ?? []).Any(m => string.Equals(m.Module, module, StringComparison.OrdinalIgnoreCase)
-                    && (m.Actions ?? []).Contains(action, StringComparer.OrdinalIgnoreCase));
-        }
     }
 }

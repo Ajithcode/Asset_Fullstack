@@ -23,7 +23,10 @@ public sealed record CreateUserRequest(
     string? TenantId,
     string? ClientId,
     // Sign-in password; hashed by the UserAccount service and never returned
-    string? Password);
+    string? Password,
+    // Sites / asset categories the user may transact on; empty or left out = all
+    List<string>? SiteScope = null,
+    List<string>? CategoryScope = null);
 
 // PUT /api/users/{userId}: same editable fields as create. A blank password keeps the current one.
 public sealed record UpdateUserRequest(
@@ -44,7 +47,10 @@ public sealed record UpdateUserRequest(
     bool? MfaEnabled,
     List<string>? ModuleAccess,
     string? UpdatedBy,
-    string? Password);
+    string? Password,
+    // Left out (null) keeps the current scope; an empty list means all
+    List<string>? SiteScope = null,
+    List<string>? CategoryScope = null);
 
 /// <summary>A module the signed-in user may open, with the actions their roles allow on it.</summary>
 public sealed record ModuleAccessResponse(string Module, IReadOnlyCollection<string> Actions);
@@ -58,7 +64,18 @@ public sealed record MyAccessResponse(
     // Sign-in administrators see everything; everyone else only the modules below
     bool FullAccess,
     IReadOnlyCollection<ModuleAccessResponse> Modules,
-    UserResponse? User);
+    UserResponse? User,
+    // Sites and asset categories the user may transact on; null or empty lists = no restriction
+    AccessScopeResponse? Scope = null);
+
+/// <summary>Where a user may act: site ids and asset categories. An empty list does not restrict.</summary>
+public sealed record AccessScopeResponse(IReadOnlyCollection<string> Sites, IReadOnlyCollection<string> Categories)
+{
+    public static AccessScopeResponse? Of(User? user) =>
+        user is null || (user.SiteScope.Count == 0 && user.CategoryScope.Count == 0)
+            ? null
+            : new AccessScopeResponse(user.SiteScope, user.CategoryScope);
+}
 
 public sealed record UserResponse(
     string UserId,
@@ -86,7 +103,9 @@ public sealed record UserResponse(
     string? TenantId,
     string? ClientId,
     // True when the user has a sign-in account (a password was set)
-    bool HasLogin)
+    bool HasLogin,
+    IReadOnlyCollection<string>? SiteScope = null,
+    IReadOnlyCollection<string>? CategoryScope = null)
 {
     public static UserResponse FromEntity(User user)
     {
@@ -115,6 +134,8 @@ public sealed record UserResponse(
             user.UpdatedAt,
             user.TenantId,
             user.ClientId,
-            !string.IsNullOrWhiteSpace(user.LoginAccountId));
+            !string.IsNullOrWhiteSpace(user.LoginAccountId),
+            user.SiteScope,
+            user.CategoryScope);
     }
 }

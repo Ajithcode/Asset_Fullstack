@@ -60,7 +60,8 @@ public sealed record AuditLogItemResponse(
     string? IpAddress,
     string? Severity,
     string? Outcome,
-    string? Details)
+    string? Details,
+    string? Reason = null)
 {
     public static AuditLogItemResponse FromEntity(EventLogEntity eventLog) => new(
         eventLog.Id,
@@ -79,7 +80,8 @@ public sealed record AuditLogItemResponse(
         eventLog.IpAddress,
         eventLog.Severity,
         eventLog.Outcome,
-        eventLog.Details);
+        eventLog.Details,
+        eventLog.Reason);
 }
 
 /// <summary>A tab with its event count under the current filters. Key "all" is All Events.</summary>
@@ -105,7 +107,8 @@ public sealed record AuditLogDetailResponse(
     string? Outcome,
     string Message,
     string? Details,
-    AuditActorContext Actor);
+    AuditActorContext Actor,
+    string? Reason = null);
 
 /// <summary>Actor &amp; Context section. Values not recorded for an event (older events, background jobs) are null.</summary>
 public sealed record AuditActorContext(
@@ -161,7 +164,8 @@ public static class AuditLogDetails
             DescribeDevice(eventLog.UserAgent),
             eventLog.UserAgent,
             eventLog.RequestId,
-            eventLog.ServiceName));
+            eventLog.ServiceName),
+        eventLog.Reason);
 
     /// <summary>"Asset registration updated: Pump 01 (AST-…) by Aisha Rahman".</summary>
     public static string MessageOf(EventLogEntity eventLog)

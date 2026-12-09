@@ -1,3 +1,5 @@
+using A360.Security;
+using A360.MovementCustody.Api.Integration;
 using A360.Repository.Sequences;
 using A360.Domain.Entities;
 using A360.MovementCustody.Api.Contracts;
@@ -37,6 +39,9 @@ public static class ReservationEndpoints
     {
         var group = routes.MapGroup("/api/reservations")
             .WithTags("Reservations");
+
+        // Writes only on assets within the caller's sites and categories.
+        group.AddEndpointFilter(AssetScopeFilter.For<IAssetReservationRepository, AssetReservation>());
 
         group.MapGet("", GetReservationsAsync).WithName("GetReservations");
         group.MapGet("/options", GetOptions).WithName("GetReservationOptions");
@@ -636,6 +641,11 @@ public static class ReservationEndpoints
                 : Conflict("Status", refusal);
         }
 
+        if (await ApproverRoles.RefusalAsync(ReservationWorkflow.Current(reservation!), services.CallerAccess, services.ApprovalSettings, cancellationToken) is { } roleRefusal)
+        {
+            return Results.Json(new { message = roleRefusal }, statusCode: StatusCodes.Status403Forbidden);
+        }
+
         var remarks = Clean(request?.Remarks);
         if (remarks?.Length > RemarksMaxLength)
         {
@@ -676,9 +686,9 @@ public static class ReservationEndpoints
             await ReleaseAsync(locked, services);
         }
 
-        await services.Events.LogAsync(EntityName, reservation!.Id,
+        await services.Events.LogWithReasonAsync(EntityName, reservation!.Id,
             final ? $"{Label(reservation)}: {reservation.Status}" : $"{Label(reservation)}: Level approved",
-            EventAction.Updated, cancellationToken);
+            EventAction.Approved, remarks, cancellationToken: cancellationToken);
 
         return Results.Ok(Map(reservation, now));
     }
@@ -702,6 +712,11 @@ public static class ReservationEndpoints
                 : Conflict("Status", refusal);
         }
 
+        if (await ApproverRoles.RefusalAsync(ReservationWorkflow.Current(reservation!), services.CallerAccess, services.ApprovalSettings, cancellationToken) is { } roleRefusal)
+        {
+            return Results.Json(new { message = roleRefusal }, statusCode: StatusCodes.Status403Forbidden);
+        }
+
         if (ReasonProblem(request.Reason) is { } reasonProblem)
         {
             return reasonProblem;
@@ -720,7 +735,8 @@ public static class ReservationEndpoints
             return saveProblem;
         }
 
-        await services.Events.LogAsync(EntityName, reservation.Id, $"{Label(reservation)}: Rejected", EventAction.Updated, cancellationToken);
+        await services.Events.LogWithReasonAsync(EntityName, reservation.Id, $"{Label(reservation)}: Rejected", EventAction.Rejected,
+            reservation.RejectionReason, cancellationToken: cancellationToken);
         return Results.Ok(Map(reservation, now));
     }
 
@@ -816,7 +832,8 @@ public static class ReservationEndpoints
             return saveProblem;
         }
 
-        await services.Events.LogAsync(EntityName, reservation.Id, $"{Label(reservation)}: Cancelled", EventAction.Updated, cancellationToken);
+        await services.Events.LogWithReasonAsync(EntityName, reservation.Id, $"{Label(reservation)}: Cancelled", EventAction.Cancelled,
+            reservation.CancellationReason, cancellationToken: cancellationToken);
         return Results.Ok(Map(reservation, now));
     }
 

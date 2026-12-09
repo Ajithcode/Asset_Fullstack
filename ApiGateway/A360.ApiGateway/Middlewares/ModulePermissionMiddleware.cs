@@ -33,6 +33,7 @@ public sealed class ModulePermissionMiddleware(
     {
         ["asset-cluster"] = "Assets",
         ["tracking-cluster"] = "Tracking & IoT",
+        ["movement-custody-cluster"] = "Movement & Custody",
         ["maintenance-cluster"] = "Maintenance",
         ["inspection-cluster"] = "Inspection",
         ["wip-cluster"] = "WIP / Operations",
@@ -51,9 +52,6 @@ public sealed class ModulePermissionMiddleware(
         ["asset-criticality-root"] = AssetCriticalityPermissions.Module,
         ["asset-criticality"] = AssetCriticalityPermissions.Module
     };
-
-    /// <summary>POSTs ending in one of these only read data (searches, previews, exports, checks): they need View.</summary>
-    private static readonly string[] ReadOnlyPostSuffixes = ["search", "query", "filter", "preview", "export", "validate", "count", "lookup"];
 
     public async Task InvokeAsync(HttpContext context)
     {
@@ -87,25 +85,8 @@ public sealed class ModulePermissionMiddleware(
         await next(context);
     }
 
-    /// <summary>create / edit / delete for a write, view for a read-only POST, null for reads (not checked here).</summary>
-    private static string? ActionOf(HttpRequest request)
-    {
-        var method = request.Method;
-        if (HttpMethods.IsPost(method))
-        {
-            var last = (request.Path.Value ?? string.Empty).TrimEnd('/').Split('/').LastOrDefault() ?? string.Empty;
-            return ReadOnlyPostSuffixes.Any(suffix => last.Equals(suffix, StringComparison.OrdinalIgnoreCase) || last.EndsWith("-" + suffix, StringComparison.OrdinalIgnoreCase))
-                ? "view"
-                : "create";
-        }
-
-        if (HttpMethods.IsPut(method) || HttpMethods.IsPatch(method))
-        {
-            return "edit";
-        }
-
-        return HttpMethods.IsDelete(method) ? "delete" : null;
-    }
+    /// <summary>Same mapping as every service's guard: create / edit / delete / approve, view for a read-only POST, null for reads.</summary>
+    private static string? ActionOf(HttpRequest request) => A360Actions.Of(request);
 
     private async Task<CallerAccess?> GetAccessAsync(string authorization, CancellationToken cancellationToken)
     {

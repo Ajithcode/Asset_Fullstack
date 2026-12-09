@@ -36,6 +36,9 @@ public static class CheckOutEndpoints
         var group = routes.MapGroup("/api/check-outs")
             .WithTags("CheckOuts");
 
+        // Writes only on assets within the caller's sites and categories.
+        group.AddEndpointFilter(AssetScopeFilter.For<IAssetCheckOutRepository, AssetCheckOut>());
+
         group.MapGet("", GetTransactionsAsync).WithName("GetCheckOuts");
         group.MapGet("/options", GetOptions).WithName("GetCheckOutOptions");
         group.MapGet("/asset-options", GetAssetOptionsAsync).WithName("GetCheckOutAssetOptions");

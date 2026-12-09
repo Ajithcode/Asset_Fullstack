@@ -12,6 +12,7 @@ using A360.Repository.Activity;
 using A360.Repository.Repositories;
 using A360.Repository.Sequences;
 using A360.Repository.Settings;
+using A360.Repository.Outbox;
 using A360.Security;
 
 namespace A360.MovementCustody.Api.IoC;
@@ -20,6 +21,9 @@ public static class MovementCustodyServiceCollectionExtensions
 {
     /// <summary>Permission-matrix module this service's writes are checked against (seeded by Master Data Management).</summary>
     public const string Module = "Movement & Custody";
+
+    /// <summary>Name in audit events and on this service's own token.</summary>
+    public const string ServiceName = "MovementCustody";
 
     public static IServiceCollection AddMovementCustodyApiServices(
         this IServiceCollection services,
@@ -50,7 +54,7 @@ public static class MovementCustodyServiceCollectionExtensions
         services.AddA360AccessGuard(configuration, Module);
         services.AddScoped<IEventLogger>(serviceProvider => new EventLogger(
             serviceProvider.GetRequiredService<IEventLogRepository>(),
-            "MovementCustody",
+            ServiceName,
             serviceProvider.GetRequiredService<ICurrentUserAccessor>(),
             serviceProvider.GetService<IHttpContextAccessor>()));
 
@@ -70,6 +74,27 @@ public static class MovementCustodyServiceCollectionExtensions
         services.AddScoped<IAvailabilityRule, PolicyRule>();
         services.AddScoped<IAvailabilityRule, OpenMovementRule>();
         services.AddScoped<MovementCustodyIntegration>();
+
+        // Shared services: site / category scope on every write, approver roles, the outbox for sends to other
+        // modules (retried, never duplicated) and the service token those sends use.
+        services.AddA360ServiceTokens(ServiceName);
+        services.AddScoped<AssetAccessScope>();
+        services.AddSingleton(configuration.GetSection(ApprovalTaskSyncSettings.SectionName).Get<ApprovalTaskSyncSettings>()
+            ?? new ApprovalTaskSyncSettings());
+        services.AddSingleton(configuration.GetSection(OutboxSettings.SectionName).Get<OutboxSettings>() ?? new OutboxSettings());
+        services.AddSingleton<IOutbox>(serviceProvider => new MongoOutbox(serviceProvider.GetRequiredService<IMongoDatabase>(), ServiceName));
+        services.AddScoped<IMongoIndexConfigurator, OutboxIndexConfigurator>();
+        services.AddSingleton<IOutboxHandler, ApprovalSyncHandler>();
+        services.AddSingleton<OutboxDispatcher>();
+        services.AddHostedService<OutboxWorker>();
+        services.AddHttpClient(ApprovalSyncHandler.ClientName, client =>
+            {
+                client.BaseAddress = new Uri(configuration["Services:WorkflowsUrl"] ?? "http://localhost:5450/");
+                client.Timeout = TimeSpan.FromSeconds(10);
+            })
+            .AddA360ServiceAuthorization();
+        services.AddScoped<ApprovalTaskSync>();
+        services.AddHostedService<ApprovalTaskSyncWorker>();
         services.AddSingleton(configuration.GetSection(AssetLifecycleSettings.SectionName).Get<AssetLifecycleSettings>()
             ?? new AssetLifecycleSettings());
         services.AddScoped<AssetLifecycleEnforcer>();

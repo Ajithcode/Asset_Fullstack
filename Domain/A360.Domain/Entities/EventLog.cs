@@ -29,6 +29,11 @@ public sealed class EventLog : BaseEntity
     [BsonElement("details")]
     public string? Details { get; set; }
 
+    /// <summary>Why the change was made: given by the endpoint (e.g. a rejection or cancellation reason) or by the
+    /// caller in the X-A360-Reason header.</summary>
+    [BsonElement("reason")]
+    public string? Reason { get; set; }
+
     // System Audit Log: request context captured when the event is written
 
     [BsonElement("performed_by_email")]
@@ -97,4 +102,10 @@ public static class EventAction
     public const string Imported = "Imported";
     public const string ImportFailed = "ImportFailed";
     public const string Exported = "Exported";
+
+    // Approvals and cancellations (logged with a reason)
+    public const string Submitted = "Submitted";
+    public const string Approved = "Approved";
+    public const string Rejected = "Rejected";
+    public const string Cancelled = "Cancelled";
 }

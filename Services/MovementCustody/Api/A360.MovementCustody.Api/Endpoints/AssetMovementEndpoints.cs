@@ -34,6 +34,9 @@ public static class AssetMovementEndpoints
         var group = routes.MapGroup("/api/asset-movements")
             .WithTags("AssetMovements");
 
+        // Writes only on assets within the caller's sites and categories.
+        group.AddEndpointFilter(AssetScopeFilter.For<IAssetMovementRepository, AssetMovement>());
+
         group.MapGet("", GetMovementsAsync).WithName("GetAssetMovements");
         group.MapGet("/options", GetOptions).WithName("GetAssetMovementOptions");
         group.MapGet("/summary", GetSummaryAsync).WithName("GetAssetMovementSummary");
@@ -551,6 +554,8 @@ public static class AssetMovementEndpoints
         string id,
         ApproveMovementRequest? request,
         IAssetMovementRepository repository,
+        ICallerAccessProvider accessProvider,
+        ApprovalTaskSyncSettings approvalSettings,
         ICurrentUserAccessor currentUser,
         IEventLogger eventLogger,
         CancellationToken cancellationToken)
@@ -566,7 +571,9 @@ public static class AssetMovementEndpoints
             return Conflict("Status", $"A movement that is {movement.Status} cannot be approved");
         }
 
-        if (MovementWorkflow.Refusal(movement, currentUser.GetCurrentUser()?.UserName) is { } refusal)
+        var refusal = MovementWorkflow.Refusal(movement, currentUser.GetCurrentUser()?.UserName)
+            ?? await ApproverRoles.RefusalAsync(MovementWorkflow.Current(movement), accessProvider, approvalSettings, cancellationToken);
+        if (refusal is not null)
         {
             return Results.Json(new { message = refusal }, statusCode: StatusCodes.Status403Forbidden);
         }
@@ -594,7 +601,7 @@ public static class AssetMovementEndpoints
         var description = level is null
             ? $"{movement.MovementNumber}: Approved"
             : $"{movement.MovementNumber}: Approved by {level.Role}{(finished ? "" : " (next level pending)")}";
-        await eventLogger.LogAsync(EntityName, movement.Id, description, EventAction.Updated, cancellationToken);
+        await eventLogger.LogWithReasonAsync(EntityName, movement.Id, description, EventAction.Approved, remarks, cancellationToken: cancellationToken);
 
         return Results.Ok(AssetMovementResponse.FromEntity(movement));
     }
@@ -603,6 +610,8 @@ public static class AssetMovementEndpoints
         string id,
         RejectMovementRequest? request,
         IAssetMovementRepository repository,
+        ICallerAccessProvider accessProvider,
+        ApprovalTaskSyncSettings approvalSettings,
         ICurrentUserAccessor currentUser,
         IEventLogger eventLogger,
         CancellationToken cancellationToken)
@@ -618,7 +627,9 @@ public static class AssetMovementEndpoints
             return Conflict("Status", $"A movement that is {movement.Status} cannot be rejected");
         }
 
-        if (MovementWorkflow.Refusal(movement, currentUser.GetCurrentUser()?.UserName) is { } refusal)
+        var refusal = MovementWorkflow.Refusal(movement, currentUser.GetCurrentUser()?.UserName)
+            ?? await ApproverRoles.RefusalAsync(MovementWorkflow.Current(movement), accessProvider, approvalSettings, cancellationToken);
+        if (refusal is not null)
         {
             return Results.Json(new { message = refusal }, statusCode: StatusCodes.Status403Forbidden);
         }
@@ -643,7 +654,7 @@ public static class AssetMovementEndpoints
             return Results.NotFound();
         }
 
-        await eventLogger.LogAsync(EntityName, movement.Id, $"{movement.MovementNumber}: Rejected", EventAction.Updated, cancellationToken);
+        await eventLogger.LogWithReasonAsync(EntityName, movement.Id, $"{movement.MovementNumber}: Rejected", EventAction.Rejected, reason, cancellationToken: cancellationToken);
 
         return Results.Ok(AssetMovementResponse.FromEntity(movement));
     }
@@ -762,7 +773,15 @@ public static class AssetMovementEndpoints
             return Results.NotFound();
         }
 
-        await eventLogger.LogAsync(EntityName, movement.Id, $"{movement.MovementNumber}: {target}", EventAction.Updated, cancellationToken);
+        if (target == AssetMovementStatus.Cancelled)
+        {
+            await eventLogger.LogWithReasonAsync(EntityName, movement.Id, $"{movement.MovementNumber}: {target}", EventAction.Cancelled,
+                movement.CancellationReason, cancellationToken: cancellationToken);
+        }
+        else
+        {
+            await eventLogger.LogAsync(EntityName, movement.Id, $"{movement.MovementNumber}: {target}", EventAction.Updated, cancellationToken);
+        }
 
         return Results.Ok(AssetMovementResponse.FromEntity(movement));
     }

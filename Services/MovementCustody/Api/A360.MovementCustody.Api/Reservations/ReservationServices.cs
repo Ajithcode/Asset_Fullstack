@@ -18,8 +18,13 @@ public sealed class ReservationServices(
     INumberingService numbering,
     ICurrentUserAccessor currentUser,
     IEventLogger events,
-    ReservationSettings settings)
+    ReservationSettings settings,
+    ICallerAccessProvider callerAccess,
+    A360.MovementCustody.Api.Integration.ApprovalTaskSyncSettings approvalSettings)
 {
+    public ICallerAccessProvider CallerAccess { get; } = callerAccess;
+    public A360.MovementCustody.Api.Integration.ApprovalTaskSyncSettings ApprovalSettings { get; } = approvalSettings;
+
     public IAssetReservationRepository Reservations { get; } = reservations;
     public IRegisteredAssetReader Assets { get; } = assets;
     public IAssetCheckOutRepository CheckOuts { get; } = checkOuts;

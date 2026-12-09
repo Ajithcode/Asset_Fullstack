@@ -81,7 +81,17 @@ public sealed record WorkflowApprovalTaskResponse(
     DateTime? UpdatedAt,
     string? ClientId,
     string? TenantId,
-    bool IsDeleted)
+    bool IsDeleted,
+    string? SourceModule = null,
+    string? SourceType = null,
+    string? SourceId = null,
+    string? SourceNumber = null,
+    string? SourceLink = null,
+    int? Level = null,
+    string? AssignedRole = null,
+    string? DecidedBy = null,
+    DateTime? DecidedAt = null,
+    string? Remarks = null)
 {
     public static WorkflowApprovalTaskResponse FromEntity(WorkflowApprovalTaskEntity workflowApprovalTask)
     {
@@ -102,7 +112,17 @@ public sealed record WorkflowApprovalTaskResponse(
 
             workflowApprovalTask.ClientId,
             workflowApprovalTask.TenantId,
-            workflowApprovalTask.IsDeleted
+            workflowApprovalTask.IsDeleted,
+            workflowApprovalTask.SourceModule,
+            workflowApprovalTask.SourceType,
+            workflowApprovalTask.SourceId,
+            workflowApprovalTask.SourceNumber,
+            workflowApprovalTask.SourceLink,
+            workflowApprovalTask.Level,
+            workflowApprovalTask.AssignedRole,
+            workflowApprovalTask.DecidedBy,
+            workflowApprovalTask.DecidedAt,
+            workflowApprovalTask.Remarks
         );
     }
 }

@@ -32,7 +32,7 @@ public sealed class EventLogger : IEventLogger
         string action,
         CancellationToken cancellationToken = default)
     {
-        return WriteAsync(entityType, entityId, entityName, action, CurrentActor(), null, cancellationToken);
+        return WriteAsync(entityType, entityId, entityName, action, CurrentActor(), null, null, cancellationToken);
     }
 
     public Task LogDetailedAsync(
@@ -43,7 +43,7 @@ public sealed class EventLogger : IEventLogger
         string? details,
         CancellationToken cancellationToken = default)
     {
-        return WriteAsync(entityType, entityId, entityName, action, CurrentActor(), details, cancellationToken);
+        return WriteAsync(entityType, entityId, entityName, action, CurrentActor(), details, null, cancellationToken);
     }
 
     public Task LogAsync(
@@ -54,7 +54,20 @@ public sealed class EventLogger : IEventLogger
         EventActor performedBy,
         CancellationToken cancellationToken = default)
     {
-        return WriteAsync(entityType, entityId, entityName, action, performedBy, null, cancellationToken);
+        return WriteAsync(entityType, entityId, entityName, action, performedBy, null, null, cancellationToken);
+    }
+
+    public Task LogWithReasonAsync(
+        string entityType,
+        string entityId,
+        string entityName,
+        string action,
+        string? reason,
+        string? details = null,
+        EventActor? performedBy = null,
+        CancellationToken cancellationToken = default)
+    {
+        return WriteAsync(entityType, entityId, entityName, action, performedBy ?? CurrentActor(), details, reason, cancellationToken);
     }
 
     private EventActor? CurrentActor()
@@ -72,8 +85,12 @@ public sealed class EventLogger : IEventLogger
         string action,
         EventActor? performedBy,
         string? details,
+        string? reason,
         CancellationToken cancellationToken)
     {
+        var httpContext = _httpContextAccessor?.HttpContext;
+        reason = Limit(FirstNonEmpty(reason, httpContext?.Request.Headers[EventReason.Header].ToString())?.Trim(), EventReason.MaxLength);
+
         var eventLog = new EventLog
         {
             ServiceName = _serviceName,
@@ -87,10 +104,10 @@ public sealed class EventLogger : IEventLogger
             CreatedBy = performedBy?.UserName,
             ClientId = performedBy?.ClientId,
             TenantId = performedBy?.TenantId,
+            Reason = reason,
             CreatedAt = DateTime.UtcNow
         };
 
-        var httpContext = _httpContextAccessor?.HttpContext;
         AddRequestContext(eventLog, httpContext);
         AuditClassifier.Apply(eventLog);
 

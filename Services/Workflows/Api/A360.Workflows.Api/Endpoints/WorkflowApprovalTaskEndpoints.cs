@@ -5,6 +5,8 @@ using A360.Workflows.Repository.Repositories;
 using A360.Domain.Entities;
 using A360.Repository.Activity;
 using A360.Repository.Repositories;
+using A360.Domain.Workflows;
+using A360.Security;
 
 namespace A360.Workflows.Api.Endpoints;
 
@@ -18,6 +20,12 @@ public static class WorkflowApprovalTaskEndpoints
 
         group.MapGet("", GetWorkflowApprovalTasksAsync)
             .WithName("GetWorkflowApprovalTasks");
+
+        group.MapGet("/mine", GetMyPendingTasksAsync)
+            .WithName("GetMyPendingApprovalTasks");
+
+        group.MapPut("/by-source", SyncFromSourceAsync)
+            .WithName("SyncApprovalTasksFromSource");
 
         group.MapGet("/{id}", GetWorkflowApprovalTaskByIdAsync)
             .WithName("GetWorkflowApprovalTaskById");
@@ -77,6 +85,57 @@ public static class WorkflowApprovalTaskEndpoints
             cancellationToken);
 
         return Results.Ok(WorkflowApprovalTaskResponse.FromEntity(workflowApprovalTask));
+    }
+
+    /// <summary>
+    /// The signed-in user's pending approvals from every module: tasks named for them or for one of their roles.
+    /// Administrators see every pending task.
+    /// </summary>
+    private static async Task<IResult> GetMyPendingTasksAsync(
+        IWorkflowApprovalTaskRepository repository,
+        ICallerAccessProvider accessProvider,
+        ICurrentUserAccessor currentUser,
+        CancellationToken cancellationToken)
+    {
+        var user = currentUser.GetCurrentUser();
+        var access = await accessProvider.GetAsync(cancellationToken);
+        if (user is null || access is null)
+        {
+            return Results.Json(new { message = "Your permissions could not be checked. Try again in a moment." },
+                statusCode: StatusCodes.Status503ServiceUnavailable);
+        }
+
+        var tasks = await repository.GetPendingForAsync(user.UserName, access.Roles ?? [], access.FullAccess, user.ClientId, cancellationToken);
+        return Results.Ok(tasks.Select(WorkflowApprovalTaskResponse.FromEntity));
+    }
+
+    /// <summary>
+    /// Another module's approval request, as it stands now (one task per level). Only services may call this: the
+    /// tasks mirror the module's own records. Repeats and late retries are harmless.
+    /// </summary>
+    private static async Task<IResult> SyncFromSourceAsync(
+        ApprovalSyncRequest request,
+        IWorkflowApprovalTaskRepository repository,
+        ICallerAccessProvider accessProvider,
+        CancellationToken cancellationToken)
+    {
+        var access = await accessProvider.GetAsync(cancellationToken);
+        if (access?.IsService != true)
+        {
+            return Results.Json(new { message = "Only A360 services may sync approval tasks." }, statusCode: StatusCodes.Status403Forbidden);
+        }
+
+        if (string.IsNullOrWhiteSpace(request.SourceModule) || string.IsNullOrWhiteSpace(request.SourceId)
+            || string.IsNullOrWhiteSpace(request.SourceType) || request.Steps is null)
+        {
+            return Results.ValidationProblem(new Dictionary<string, string[]>
+            {
+                ["Source"] = ["SourceModule, SourceType, SourceId and Steps are required"]
+            });
+        }
+
+        var changed = await repository.SyncFromSourceAsync(request, cancellationToken);
+        return Results.Ok(new { changed });
     }
 
     private static async Task<IResult> GetMyWorkflowApprovalTasksAsync(
