@@ -32,6 +32,7 @@
     <ProjectReference Include="..\..\..\Inspection\Domain\A360.Inspection.Domain\A360.Inspection.Domain.csproj" />
     <ProjectReference Include="..\..\..\WIP\Repository\A360.Wip.Repository\A360.Wip.Repository.csproj" />
     <ProjectReference Include="..\..\..\Contracts\Api\A360.Contracts.Api\A360.Contracts.Api.csproj" />
+    <ProjectReference Include="..\..\..\Asset\Repository\A360.Asset.Repository\A360.Asset.Repository.csproj" />
   </ItemGroup>
 
 </Project>

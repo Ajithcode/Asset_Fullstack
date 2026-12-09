@@ -792,6 +792,7 @@ public static class AssetAuditEndpoints
         string id,
         CompleteAssetAuditRequest? request,
         IAssetAuditRepository repository,
+        IAssetAuditResultRepository results,
         ICurrentUserAccessor currentUserAccessor,
         IEventLogger eventLogger,
         CancellationToken cancellationToken)
@@ -827,7 +828,10 @@ public static class AssetAuditEndpoints
         audit.Status = AssetAuditRepository.CompletedStatus;
         audit.StartedAt ??= DateTime.UtcNow;
         audit.CompletedAt = DateTime.UtcNow;
-        audit.DiscrepancyCount = request?.DiscrepancyCount ?? 0;
+        // With per-asset results recorded, the count comes from them; otherwise from the request.
+        audit.DiscrepancyCount = (await results.GetByAuditAsync(audit.Id, cancellationToken)).Count > 0
+            ? await results.CountDiscrepanciesAsync(audit.Id, cancellationToken)
+            : request?.DiscrepancyCount ?? 0;
         audit.CompletionRemarks = ContractText.TrimOrNull(request?.Remarks);
         foreach (var entry in audit.Plan)
         {

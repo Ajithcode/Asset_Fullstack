@@ -152,6 +152,12 @@ public static class AssetServiceCollectionExtensions
         services.AddScoped<AssetAuditRepository>();
         services.AddScoped<IAssetAuditRepository>(serviceProvider => serviceProvider.GetRequiredService<AssetAuditRepository>());
         services.AddScoped<IMongoIndexConfigurator>(serviceProvider => serviceProvider.GetRequiredService<AssetAuditRepository>());
+        services.AddScoped<AssetAuditResultRepository>();
+        services.AddScoped<IAssetAuditResultRepository>(serviceProvider => serviceProvider.GetRequiredService<AssetAuditResultRepository>());
+        services.AddScoped<IMongoIndexConfigurator>(serviceProvider => serviceProvider.GetRequiredService<AssetAuditResultRepository>());
+        services.AddScoped<AssetComplianceHoldRepository>();
+        services.AddScoped<IAssetComplianceHoldRepository>(serviceProvider => serviceProvider.GetRequiredService<AssetComplianceHoldRepository>());
+        services.AddScoped<IMongoIndexConfigurator>(serviceProvider => serviceProvider.GetRequiredService<AssetComplianceHoldRepository>());
 
         services.AddScoped<AssetDisposalRequestRepository>();
         services.AddScoped<IAssetDisposalRequestRepository>(serviceProvider => serviceProvider.GetRequiredService<AssetDisposalRequestRepository>());

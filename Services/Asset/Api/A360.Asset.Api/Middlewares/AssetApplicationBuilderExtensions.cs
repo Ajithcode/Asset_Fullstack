@@ -47,6 +47,8 @@ public static class AssetApplicationBuilderExtensions
         app.MapAssetAssignmentEndpoints();
         app.MapAssetBulkAssignmentEndpoints();
         app.MapAssetAuditEndpoints();
+        app.MapAssetAuditResultEndpoints();
+        app.MapComplianceHoldEndpoints();
         app.MapAssetDisposalEndpoints();
         app.MapAssetServiceRequestEndpoints();
         app.MapAssetDashboardEndpoints();

@@ -21,6 +21,10 @@ public interface IMovementCustodyExceptionRepository : IMongoRepository<Movement
     Task<bool> ExistsAsync(string dedupeKey, CancellationToken cancellationToken = default);
 
     Task<IReadOnlyList<MovementCustodyException>> SearchAsync(MovementCustodyExceptionFilter filter, CancellationToken cancellationToken = default);
+
+    /// <summary>Resolves the open (or acknowledged) exception with this key, if any; returns the ones resolved.</summary>
+    Task<IReadOnlyList<MovementCustodyException>> ResolveActiveAsync(
+        string dedupeKey, string resolvedBy, string resolution, DateTime at, CancellationToken cancellationToken = default);
 }
 
 public sealed class MovementCustodyExceptionRepository(IMongoDatabase database)
@@ -77,6 +81,33 @@ public sealed class MovementCustodyExceptionRepository(IMongoDatabase database)
         {
             return null; // opened at the same moment by another run
         }
+    }
+
+    public async Task<IReadOnlyList<MovementCustodyException>> ResolveActiveAsync(
+        string dedupeKey, string resolvedBy, string resolution, DateTime at, CancellationToken cancellationToken = default)
+    {
+        var filter = Builders<MovementCustodyException>.Filter;
+        var resolved = new List<MovementCustodyException>();
+        foreach (var open in await Find(filter.Eq(x => x.DedupeKey, dedupeKey) & filter.Eq(x => x.Active, true)).ToListAsync(cancellationToken))
+        {
+            var result = await Collection.UpdateOneAsync(
+                filter.Eq(x => x.Id, open.Id) & filter.Eq(x => x.Active, true),
+                Builders<MovementCustodyException>.Update
+                    .Set(x => x.Status, MovementCustodyExceptionStatus.Resolved)
+                    .Set(x => x.Active, false)
+                    .Set(x => x.ResolvedBy, resolvedBy)
+                    .Set(x => x.ResolvedAt, at)
+                    .Set(x => x.Resolution, resolution)
+                    .Set(x => x.UpdatedAt, at)
+                    .Set(x => x.UpdatedBy, resolvedBy),
+                cancellationToken: cancellationToken);
+            if (result.ModifiedCount > 0)
+            {
+                resolved.Add(open);
+            }
+        }
+
+        return resolved;
     }
 
     public Task<bool> ExistsAsync(string dedupeKey, CancellationToken cancellationToken = default) =>

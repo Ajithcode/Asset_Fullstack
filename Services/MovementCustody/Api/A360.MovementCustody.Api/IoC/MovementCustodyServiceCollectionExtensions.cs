@@ -1,4 +1,5 @@
 using A360.MovementCustody.Integration.Inspection;
+using A360.MovementCustody.Integration.Audit;
 using A360.MovementCustody.Integration.Contracts;
 using A360.MovementCustody.Integration.Maintenance;
 using A360.MovementCustody.Integration.Wip;
@@ -97,6 +98,14 @@ public static class MovementCustodyServiceCollectionExtensions
         services.AddScoped<IContractTermsReader, MongoContractTermsReader>();
         services.AddScoped<IAvailabilityRule, ContractRule>();
         services.AddScoped<ErpHandoff>();
+        // Audit & Compliance: audit results set verified locations / open Missing Asset exceptions; compliance holds block.
+        var audit = configuration.GetSection(AuditIntegrationSettings.SectionName).Get<AuditIntegrationSettings>() ?? new AuditIntegrationSettings();
+        services.AddSingleton(audit);
+        services.AddScoped<IAuditResultFeed, MongoAuditResultFeed>();
+        services.AddScoped<IComplianceHoldReader>(serviceProvider => new MongoComplianceHoldReader(serviceProvider.GetRequiredService<IMongoDatabase>()));
+        services.AddScoped<IAvailabilityRule, ComplianceRule>();
+        services.AddScoped<AuditMonitor>();
+        services.AddHostedService<AuditMonitorWorker>();
         services.AddScoped<MaintenanceHandoff>();
         services.AddScoped<MovementCustodyIntegration>();
 
