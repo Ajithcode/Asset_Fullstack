@@ -1,4 +1,5 @@
 using A360.MovementCustody.Integration.Inspection;
+using A360.MovementCustody.Integration.Contracts;
 using A360.MovementCustody.Integration.Maintenance;
 using A360.MovementCustody.Integration.Wip;
 using MongoDB.Driver;
@@ -90,6 +91,12 @@ public static class MovementCustodyServiceCollectionExtensions
         services.AddSingleton(configuration.GetSection(WipIntegrationSettings.SectionName).Get<WipIntegrationSettings>() ?? new WipIntegrationSettings());
         services.AddScoped<IWipUsageReader, MongoWipUsageReader>();
         services.AddScoped<IAvailabilityRule, WipRule>();
+        // Contracts & ERP: return dates of leased / rented / loaned-in assets, allowed sites; ownership changes go to the ERP.
+        services.AddSingleton(configuration.GetSection(ContractIntegrationSettings.SectionName).Get<ContractIntegrationSettings>()
+                              ?? new ContractIntegrationSettings());
+        services.AddScoped<IContractTermsReader, MongoContractTermsReader>();
+        services.AddScoped<IAvailabilityRule, ContractRule>();
+        services.AddScoped<ErpHandoff>();
         services.AddScoped<MaintenanceHandoff>();
         services.AddScoped<MovementCustodyIntegration>();
 
@@ -107,6 +114,13 @@ public static class MovementCustodyServiceCollectionExtensions
             serviceProvider.GetRequiredService<IHttpClientFactory>(), MaintenanceHandoff.WorkOrderMessage));
         services.AddSingleton<IOutboxHandler>(serviceProvider => new MaintenanceOutboxHandler(
             serviceProvider.GetRequiredService<IHttpClientFactory>(), MaintenanceHandoff.MeterReadingMessage));
+        services.AddSingleton<IOutboxHandler, ContractsErpHandler>();
+        services.AddHttpClient(ContractsErpHandler.ClientName, client =>
+            {
+                client.BaseAddress = new Uri(configuration["Services:ContractsUrl"] ?? "http://localhost:5520/");
+                client.Timeout = TimeSpan.FromSeconds(10);
+            })
+            .AddA360ServiceAuthorization();
         services.AddHttpClient(MaintenanceOutboxHandler.ClientName, client =>
             {
                 client.BaseAddress = new Uri(configuration["Services:MaintenanceUrl"] ?? "http://localhost:5430/");

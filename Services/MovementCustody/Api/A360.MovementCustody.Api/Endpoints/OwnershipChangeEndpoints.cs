@@ -178,8 +178,10 @@ public static class OwnershipChangeEndpoints
         ApprovalTaskSyncSettings approvalSettings,
         ICurrentUserAccessor currentUser,
         IEventLogger eventLogger,
+        ErpHandoff erp,
         CancellationToken cancellationToken) =>
-        DecideAsync(id, OwnershipChangeStatus.Approved, request?.Remarks, false, repository, accessProvider, approvalSettings, currentUser, eventLogger, cancellationToken);
+        DecideAsync(id, OwnershipChangeStatus.Approved, request?.Remarks, false, repository, accessProvider, approvalSettings, currentUser, eventLogger,
+            cancellationToken, erp);
 
     private static Task<IResult> RejectAsync(
         string id,
@@ -203,7 +205,7 @@ public static class OwnershipChangeEndpoints
         CancellationToken cancellationToken) =>
         DecideAsync(id, OwnershipChangeStatus.Cancelled, request?.Remarks, false, repository, accessProvider, approvalSettings, currentUser, eventLogger, cancellationToken);
 
-    private static async Task<IResult> DecideAsync(
+    internal static async Task<IResult> DecideAsync(
         string id,
         string status,
         string? remarks,
@@ -213,7 +215,8 @@ public static class OwnershipChangeEndpoints
         ApprovalTaskSyncSettings approvalSettings,
         ICurrentUserAccessor currentUser,
         IEventLogger eventLogger,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        ErpHandoff? erp = null)
     {
         if (!MongoObjectId.IsValid(id))
         {
@@ -256,7 +259,25 @@ public static class OwnershipChangeEndpoints
         change.DecisionRemarks = Text.Clean(remarks);
         Stamp(change, currentUser);
 
-        if (!await repository.UpdateAsync(change.Id, change, cancellationToken))
+        // An approved change is reported to the ERP: the approval and its ERP event commit together.
+        var updated = false;
+        if (erp is not null && status == OwnershipChangeStatus.Approved)
+        {
+            await erp.InTransactionAsync(async token =>
+            {
+                updated = await repository.UpdateAsync(change.Id, change, token);
+                if (updated)
+                {
+                    await erp.OwnershipChangedAsync(change, token);
+                }
+            }, cancellationToken);
+        }
+        else
+        {
+            updated = await repository.UpdateAsync(change.Id, change, cancellationToken);
+        }
+
+        if (!updated)
         {
             return Results.NotFound();
         }

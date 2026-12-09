@@ -13,6 +13,7 @@ public enum AvailabilityOperation
 /// <param name="ClientId">Whose policies apply.</param>
 /// <param name="CustodianType">Check-out / custody: Employee, Department, Vendor or Other.</param>
 /// <param name="MovementTypeByAsset">Movement type per asset id (a bulk request may mix types).</param>
+/// <param name="DestinationSiteByAsset">Movement: destination site id per asset id.</param>
 public sealed record AvailabilityRequest(
     AvailabilityOperation Operation,
     IReadOnlyCollection<string> AssetIds,
@@ -23,10 +24,15 @@ public sealed record AvailabilityRequest(
     string? ExcludeMovementId = null,
     string? ClientId = null,
     string? CustodianType = null,
-    IReadOnlyDictionary<string, string>? MovementTypeByAsset = null)
+    IReadOnlyDictionary<string, string>? MovementTypeByAsset = null,
+    IReadOnlyDictionary<string, string>? DestinationSiteByAsset = null)
 {
     public string? MovementTypeOf(string assetId) =>
         MovementTypeByAsset is not null && MovementTypeByAsset.TryGetValue(assetId, out var type) ? type : null;
+
+    /// <summary>Movement: the site the asset is going to, when known.</summary>
+    public string? DestinationSiteOf(string assetId) =>
+        DestinationSiteByAsset is not null && DestinationSiteByAsset.TryGetValue(assetId, out var site) ? site : null;
 }
 
 /// <summary>Why one asset cannot be used.</summary>

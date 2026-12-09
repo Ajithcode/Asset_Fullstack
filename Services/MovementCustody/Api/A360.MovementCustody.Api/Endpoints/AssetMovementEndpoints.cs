@@ -847,13 +847,24 @@ public static class AssetMovementEndpoints
     {
         var list = requests.ToList();
         var types = new Dictionary<string, string>(StringComparer.Ordinal);
+        var sites = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var request in list)
         {
             foreach (var asset in request.Assets ?? [])
             {
-                if (!string.IsNullOrWhiteSpace(asset?.AssetId) && !string.IsNullOrWhiteSpace(request.MovementType))
+                if (string.IsNullOrWhiteSpace(asset?.AssetId))
+                {
+                    continue;
+                }
+
+                if (!string.IsNullOrWhiteSpace(request.MovementType))
                 {
                     types[asset.AssetId.Trim()] = request.MovementType.Trim();
+                }
+
+                if (!string.IsNullOrWhiteSpace(request.ToLocation?.SiteId))
+                {
+                    sites[asset.AssetId.Trim()] = request.ToLocation.SiteId.Trim();
                 }
             }
         }
@@ -869,7 +880,8 @@ public static class AssetMovementEndpoints
             from, to,
             ExcludeMovementId: excludeMovementId,
             ClientId: currentUser.GetCurrentUser()?.ClientId,
-            MovementTypeByAsset: types);
+            MovementTypeByAsset: types,
+            DestinationSiteByAsset: sites);
     }
 
     /// <summary>The movement type must be an active entry of the Movement Type master (code or name).</summary>
