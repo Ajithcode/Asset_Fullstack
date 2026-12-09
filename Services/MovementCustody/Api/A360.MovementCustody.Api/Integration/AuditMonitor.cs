@@ -27,7 +27,8 @@ public sealed class AuditMonitor(
     INumberingService numbering,
     IEventLogger eventLogger,
     AuditIntegrationSettings settings,
-    TimeProvider? clock = null)
+    TimeProvider? clock = null,
+    NotificationPublisher? notifications = null)
 {
     public const string Actor = "system (Audit & Compliance)";
     public const string ProcessedCollection = "movement_custody_audit_processed";
@@ -186,6 +187,11 @@ public sealed class AuditMonitor(
 
         await eventLogger.LogWithReasonAsync(EntityName, id, exception.Title, EventAction.Created, exception.ExceptionType,
             exception.Details, new EventActor(null, Actor, exception.ClientId), cancellationToken);
+        if (notifications is not null)
+        {
+            await notifications.ExceptionRaisedAsync(id, exception, cancellationToken);
+        }
+
         return true;
     }
 

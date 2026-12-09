@@ -33,6 +33,7 @@
     <ProjectReference Include="..\..\..\WIP\Repository\A360.Wip.Repository\A360.Wip.Repository.csproj" />
     <ProjectReference Include="..\..\..\Contracts\Api\A360.Contracts.Api\A360.Contracts.Api.csproj" />
     <ProjectReference Include="..\..\..\Asset\Repository\A360.Asset.Repository\A360.Asset.Repository.csproj" />
+    <ProjectReference Include="..\..\..\Notifications\Api\A360.Notifications.Api\A360.Notifications.Api.csproj" />
   </ItemGroup>
 
 </Project>

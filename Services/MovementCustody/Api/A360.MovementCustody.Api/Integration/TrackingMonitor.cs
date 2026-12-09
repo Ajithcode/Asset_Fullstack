@@ -26,7 +26,8 @@ public sealed class TrackingMonitor(
     INumberingService numbering,
     IEventLogger eventLogger,
     TrackingSettings settings,
-    TimeProvider? clock = null)
+    TimeProvider? clock = null,
+    NotificationPublisher? notifications = null)
 {
     public const string Actor = "system (Tracking & IoT)";
     private const string EntityName = "MovementCustodyException";
@@ -148,6 +149,11 @@ public sealed class TrackingMonitor(
 
         await eventLogger.LogWithReasonAsync(EntityName, id, exception.Title, EventAction.Created, exception.ExceptionType,
             exception.Details, new EventActor(null, Actor, exception.ClientId), cancellationToken);
+        if (notifications is not null)
+        {
+            await notifications.ExceptionRaisedAsync(id, exception, cancellationToken);
+        }
+
         return true;
     }
 

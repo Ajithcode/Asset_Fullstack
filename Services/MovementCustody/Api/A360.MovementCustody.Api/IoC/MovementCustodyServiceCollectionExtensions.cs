@@ -124,6 +124,20 @@ public static class MovementCustodyServiceCollectionExtensions
         services.AddSingleton<IOutboxHandler>(serviceProvider => new MaintenanceOutboxHandler(
             serviceProvider.GetRequiredService<IHttpClientFactory>(), MaintenanceHandoff.MeterReadingMessage));
         services.AddSingleton<IOutboxHandler, ContractsErpHandler>();
+        // Notifications: exceptions, ownership decisions and overdue check-outs are published through the outbox.
+        var notificationSettings = configuration.GetSection(MovementCustodyNotificationSettings.SectionName).Get<MovementCustodyNotificationSettings>()
+                                   ?? new MovementCustodyNotificationSettings();
+        services.AddSingleton(notificationSettings);
+        services.AddSingleton<NotificationPublisher>();
+        services.AddScoped<OverdueCheckOutNotifier>();
+        services.AddHostedService<OverdueCheckOutWorker>();
+        services.AddSingleton<IOutboxHandler, NotificationsOutboxHandler>();
+        services.AddHttpClient(NotificationsOutboxHandler.ClientName, client =>
+            {
+                client.BaseAddress = new Uri(configuration["Services:NotificationsUrl"] ?? "http://localhost:5530/");
+                client.Timeout = TimeSpan.FromSeconds(10);
+            })
+            .AddA360ServiceAuthorization();
         services.AddHttpClient(ContractsErpHandler.ClientName, client =>
             {
                 client.BaseAddress = new Uri(configuration["Services:ContractsUrl"] ?? "http://localhost:5520/");

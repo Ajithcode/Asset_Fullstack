@@ -186,6 +186,14 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "A360.Contracts.Repository",
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "A360.Contracts.Api", "Services\Contracts\Api\A360.Contracts.Api\A360.Contracts.Api.csproj", "{F65F5139-DB4B-418D-B39F-0C1733CB7DF1}"
 EndProject
+Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "Notifications", "Notifications", "{B6FE14BC-760F-4AE2-B612-58A2BC43AF18}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "A360.Notifications.Domain", "Services\Notifications\Domain\A360.Notifications.Domain\A360.Notifications.Domain.csproj", "{78FC17F8-F684-469C-8F8B-41AE06CE8B48}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "A360.Notifications.Repository", "Services\Notifications\Repository\A360.Notifications.Repository\A360.Notifications.Repository.csproj", "{C43FFC13-A5EA-4635-B4A1-BD82916EA9CD}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "A360.Notifications.Api", "Services\Notifications\Api\A360.Notifications.Api\A360.Notifications.Api.csproj", "{E3F5F3C7-1F0B-4F2F-A248-BD2D3CC27758}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -388,6 +396,18 @@ Global
 		{F65F5139-DB4B-418D-B39F-0C1733CB7DF1}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{F65F5139-DB4B-418D-B39F-0C1733CB7DF1}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{F65F5139-DB4B-418D-B39F-0C1733CB7DF1}.Release|Any CPU.Build.0 = Release|Any CPU
+		{78FC17F8-F684-469C-8F8B-41AE06CE8B48}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{78FC17F8-F684-469C-8F8B-41AE06CE8B48}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{78FC17F8-F684-469C-8F8B-41AE06CE8B48}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{78FC17F8-F684-469C-8F8B-41AE06CE8B48}.Release|Any CPU.Build.0 = Release|Any CPU
+		{C43FFC13-A5EA-4635-B4A1-BD82916EA9CD}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{C43FFC13-A5EA-4635-B4A1-BD82916EA9CD}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{C43FFC13-A5EA-4635-B4A1-BD82916EA9CD}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{C43FFC13-A5EA-4635-B4A1-BD82916EA9CD}.Release|Any CPU.Build.0 = Release|Any CPU
+		{E3F5F3C7-1F0B-4F2F-A248-BD2D3CC27758}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{E3F5F3C7-1F0B-4F2F-A248-BD2D3CC27758}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{E3F5F3C7-1F0B-4F2F-A248-BD2D3CC27758}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{E3F5F3C7-1F0B-4F2F-A248-BD2D3CC27758}.Release|Any CPU.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
@@ -473,6 +493,10 @@ Global
 		{81B7C18C-0A11-4AEB-966F-2B4CBA513D72} = {E02CB279-EA6A-418D-9079-12B35D609D2F}
 		{2D48B462-516D-43D4-8B8D-ED77F6253D03} = {E02CB279-EA6A-418D-9079-12B35D609D2F}
 		{F65F5139-DB4B-418D-B39F-0C1733CB7DF1} = {E02CB279-EA6A-418D-9079-12B35D609D2F}
+		{B6FE14BC-760F-4AE2-B612-58A2BC43AF18} = {5854FF58-B8C5-05C6-5BF2-ACE42193F22B}
+		{78FC17F8-F684-469C-8F8B-41AE06CE8B48} = {B6FE14BC-760F-4AE2-B612-58A2BC43AF18}
+		{C43FFC13-A5EA-4635-B4A1-BD82916EA9CD} = {B6FE14BC-760F-4AE2-B612-58A2BC43AF18}
+		{E3F5F3C7-1F0B-4F2F-A248-BD2D3CC27758} = {B6FE14BC-760F-4AE2-B612-58A2BC43AF18}
 	EndGlobalSection
 	GlobalSection(ExtensibilityGlobals) = postSolution
 		SolutionGuid = {5E515CFC-B33D-4789-BB0F-DFD9C335C07B}

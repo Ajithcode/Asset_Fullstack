@@ -179,9 +179,10 @@ public static class OwnershipChangeEndpoints
         ICurrentUserAccessor currentUser,
         IEventLogger eventLogger,
         ErpHandoff erp,
+        NotificationPublisher notifications,
         CancellationToken cancellationToken) =>
         DecideAsync(id, OwnershipChangeStatus.Approved, request?.Remarks, false, repository, accessProvider, approvalSettings, currentUser, eventLogger,
-            cancellationToken, erp);
+            cancellationToken, erp, notifications);
 
     private static Task<IResult> RejectAsync(
         string id,
@@ -191,8 +192,10 @@ public static class OwnershipChangeEndpoints
         ApprovalTaskSyncSettings approvalSettings,
         ICurrentUserAccessor currentUser,
         IEventLogger eventLogger,
+        NotificationPublisher notifications,
         CancellationToken cancellationToken) =>
-        DecideAsync(id, OwnershipChangeStatus.Rejected, request?.Remarks, true, repository, accessProvider, approvalSettings, currentUser, eventLogger, cancellationToken);
+        DecideAsync(id, OwnershipChangeStatus.Rejected, request?.Remarks, true, repository, accessProvider, approvalSettings, currentUser, eventLogger,
+            cancellationToken, notifications: notifications);
 
     private static Task<IResult> CancelAsync(
         string id,
@@ -216,7 +219,8 @@ public static class OwnershipChangeEndpoints
         ICurrentUserAccessor currentUser,
         IEventLogger eventLogger,
         CancellationToken cancellationToken,
-        ErpHandoff? erp = null)
+        ErpHandoff? erp = null,
+        NotificationPublisher? notifications = null)
     {
         if (!MongoObjectId.IsValid(id))
         {
@@ -290,6 +294,12 @@ public static class OwnershipChangeEndpoints
         };
         await eventLogger.LogWithReasonAsync(EntityName, change.Id, $"{change.RequestNumber}: {status}", action, change.DecisionRemarks,
             cancellationToken: cancellationToken);
+
+        // The requester hears about the approval or rejection.
+        if (notifications is not null && status is OwnershipChangeStatus.Approved or OwnershipChangeStatus.Rejected)
+        {
+            await notifications.OwnershipChangeDecidedAsync(change, cancellationToken);
+        }
 
         return Results.Ok(OwnershipChangeResponse.FromEntity(change));
     }
