@@ -98,7 +98,14 @@ public sealed record CurrentLocationRow(
     string MovementStatus,
     DateTime? PlaceSince,
     string? FloorPlanId,
-    string? ZoneName);
+    string? ZoneName,
+    // Tracking & IoT device health and GPS: Online / Idle / Offline / Unknown, battery OK / Low / Critical
+    string? Connectivity = null,
+    double? Battery = null,
+    string? BatteryState = null,
+    double? Latitude = null,
+    double? Longitude = null,
+    double? SpeedKmh = null);
 
 public sealed record CurrentLocationPageResponse(
     IReadOnlyList<CurrentLocationRow> Rows,

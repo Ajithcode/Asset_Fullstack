@@ -59,6 +59,27 @@ public sealed class AssetCurrentLocation
     [BsonElement("battery")]
     public double? Battery { get; set; }
 
+    /// <summary>What the device reported with its last reading ("online", ...).</summary>
+    [BsonElement("device_status")]
+    public string? DeviceStatus { get; set; }
+
+    /// <summary>Where the reading came from: Gateway, RFID Read.</summary>
+    [BsonElement("source")]
+    public string? Source { get; set; }
+
+    // GPS fix of the last reading that had one; speed from the last two fixes.
+    [BsonElement("latitude")]
+    public double? Latitude { get; set; }
+
+    [BsonElement("longitude")]
+    public double? Longitude { get; set; }
+
+    [BsonElement("fix_at")]
+    public DateTime? FixAt { get; set; }
+
+    [BsonElement("speed_kmh")]
+    public double? SpeedKmh { get; set; }
+
     [BsonElement("first_seen_at")]
     public DateTime? FirstSeenAt { get; set; }
 

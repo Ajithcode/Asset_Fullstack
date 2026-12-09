@@ -1,6 +1,7 @@
 using A360.Domain.Policies;
 using A360.MovementCustody.Api.Contracts;
 using A360.MovementCustody.Integration.Administration;
+using A360.MovementCustody.Integration.Tracking;
 using A360.MovementCustody.Domain.Entities;
 using A360.MovementCustody.Repository.Repositories;
 
@@ -61,7 +62,8 @@ public sealed class CurrentLocationBuilder(
     ICustodyRecordRepository custodyRepository,
     ITrackedLocationReader trackingReader,
     CurrentLocationSettings settings,
-    IPolicyProvider? policies = null)
+    IPolicyProvider? policies = null,
+    TrackingSettings? tracking = null)
 {
     private const string AllValue = "All";
     private const string Separator = " › ";
@@ -136,7 +138,13 @@ public sealed class CurrentLocationBuilder(
             movement,
             useVerified ? verified : location?.PlaceSince,
             useVerified ? null : location?.FloorPlanId,
-            useVerified ? null : location?.ZoneName);
+            useVerified ? null : location?.ZoneName,
+            location?.LastSeenAt is null ? null : DeviceConnectivity.Of(location.LastSeenAt, location.DeviceStatus, now, tracking ?? new TrackingSettings()),
+            location?.Battery,
+            BatteryState.Of(location?.Battery, tracking ?? new TrackingSettings()),
+            location?.Latitude,
+            location?.Longitude,
+            location?.SpeedKmh);
     }
 
     public List<CurrentLocationRow> Rows(CurrentLocationSnapshot snapshot, CurrentLocationQuery query)

@@ -1,4 +1,6 @@
+using A360.MovementCustody.Api.Integration;
 using A360.MovementCustody.Domain.Entities;
+using A360.MovementCustody.Integration.Tracking;
 using A360.MovementCustody.Repository.Repositories;
 
 namespace A360.MovementCustody.Api.Location;
@@ -36,14 +38,18 @@ public sealed class CurrentLocationSettings
 
 /// <summary>
 /// Applies new tag readings to asset_current_locations: for each asset heard since the last run, its newest reading
-/// becomes its tracked location. A place change keeps the previous place, so the screen can tell In Movement.
+/// becomes its tracked (observed) location. A place change keeps the previous place, so the screen can tell In
+/// Movement. A reading is applied only when newer than the stored one (duplicates and late readings change nothing),
+/// and only the tracked fields are written: never what a person verified, custody, assignments or movements.
+/// A read at an exit gate is checked by <see cref="TrackingMonitor"/>.
 /// </summary>
 public sealed class CurrentLocationUpdater(
     ITrackedLocationReader trackingReader,
     IRegisteredAssetReader assetReader,
     IAssetCurrentLocationRepository repository,
     CurrentLocationSettings settings,
-    ILogger<CurrentLocationUpdater> logger)
+    ILogger<CurrentLocationUpdater> logger,
+    TrackingMonitor? monitor = null)
 {
     // Readings written a little late are still picked up by the next run.
     private static readonly TimeSpan Overlap = TimeSpan.FromMinutes(2);
@@ -66,6 +72,59 @@ public sealed class CurrentLocationUpdater(
         }
 
         return updated;
+    }
+
+    /// <summary>The tracked fields after <paramref name="reading"/>, from what is stored now (<paramref name="current"/>).</summary>
+    public static AssetCurrentLocation Observe(
+        AssetCurrentLocation current, string assetId, string tagId, string? technology, LatestTagReading reading, GatewayPlot? plot)
+    {
+        var place = TrackedLocationReader.PlaceKey(plot, reading.GatewayId);
+        var moved = current.PlaceKey != place;
+        var observed = new AssetCurrentLocation
+        {
+            AssetId = assetId,
+            TagId = tagId,
+            Technology = technology,
+            GatewayId = reading.GatewayId,
+            GatewayName = plot?.GatewayName ?? (reading.Source == "RFID Read" ? reading.GatewayId : null),
+            FloorPlanId = plot?.FloorPlanId,
+            FloorName = plot?.FloorName,
+            ZoneId = plot?.ZoneId,
+            ZoneName = plot?.ZoneName,
+            LocationPath = plot?.LocationPath ?? plot?.ZoneName ?? reading.LocationName ?? plot?.GatewayName ?? reading.GatewayId,
+            X = plot?.X,
+            Y = plot?.Y,
+            Rssi = reading.Rssi,
+            Battery = reading.Battery ?? current.Battery,
+            DeviceStatus = reading.Status,
+            Source = reading.Source,
+            PlaceKey = place,
+            PlaceSince = moved ? reading.Timestamp : current.PlaceSince,
+            PreviousLocationPath = moved && current.PlaceKey is not null ? current.LocationPath : current.PreviousLocationPath,
+            PreviousLeftAt = moved && current.PlaceKey is not null ? current.LastSeenAt : current.PreviousLeftAt,
+            FirstSeenAt = current.FirstSeenAt ?? reading.Timestamp,
+            LastSeenAt = reading.Timestamp,
+            // GPS: keep the last fix; speed from the previous fix when the new reading has one.
+            Latitude = current.Latitude,
+            Longitude = current.Longitude,
+            FixAt = current.FixAt,
+            SpeedKmh = current.SpeedKmh
+        };
+
+        if (GeoPoint.From(reading.Latitude, reading.Longitude) is { } fix)
+        {
+            if (GeoPoint.From(current.Latitude, current.Longitude) is { } previous && current.FixAt is { } previousAt
+                && reading.Timestamp > previousAt && reading.Timestamp - previousAt <= TimeSpan.FromHours(1))
+            {
+                observed.SpeedKmh = Math.Round(previous.DistanceKmTo(fix) / (reading.Timestamp - previousAt).TotalHours, 1);
+            }
+
+            observed.Latitude = fix.Latitude;
+            observed.Longitude = fix.Longitude;
+            observed.FixAt = reading.Timestamp;
+        }
+
+        return observed;
     }
 
     public async Task<int> ApplyAsync(DateTime fromUtc, DateTime toUtc, CancellationToken cancellationToken)
@@ -131,39 +190,28 @@ public sealed class CurrentLocationUpdater(
             }
 
             var plot = plots.GetValueOrDefault(reading.GatewayId);
-            var place = TrackedLocationReader.PlaceKey(plot, reading.GatewayId);
-            if (location.PlaceKey != place)
-            {
-                if (location.PlaceKey is not null)
-                {
-                    location.PreviousLocationPath = location.LocationPath;
-                    location.PreviousLeftAt = location.LastSeenAt;
-                }
+            var observed = Observe(location, asset.Id, item.TagId, item.Technology, reading, plot);
+            observed.ClientId = asset.ClientId;
 
-                location.PlaceKey = place;
-                location.PlaceSince = reading.Timestamp;
+            if (!await repository.TryApplyObservationAsync(observed, cancellationToken))
+            {
+                continue; // a newer reading was stored meanwhile
             }
 
-            location.TagId = item.TagId;
-            location.Technology = item.Technology;
-            location.GatewayId = reading.GatewayId;
-            location.GatewayName = plot?.GatewayName;
-            location.FloorPlanId = plot?.FloorPlanId;
-            location.FloorName = plot?.FloorName;
-            location.ZoneId = plot?.ZoneId;
-            location.ZoneName = plot?.ZoneName;
-            location.LocationPath = plot?.LocationPath ?? plot?.ZoneName ?? plot?.GatewayName ?? reading.GatewayId;
-            location.X = plot?.X;
-            location.Y = plot?.Y;
-            location.Rssi = reading.Rssi;
-            location.Battery = reading.Battery;
-            location.FirstSeenAt ??= reading.Timestamp;
-            location.LastSeenAt = reading.Timestamp;
-            location.ClientId = asset.ClientId;
-            location.UpdatedAt = DateTime.UtcNow;
-
-            await repository.SaveAsync(location, cancellationToken);
             updated++;
+        }
+
+        // Every read at an exit gate counts, even when a later reading elsewhere became the asset's location.
+        if (monitor is not null)
+        {
+            foreach (var (reference, _, _, reading) in heard.Where(item => monitor.IsExitGate(item.Reading.GatewayId)))
+            {
+                if (assets.TryGetValue(reference, out var asset))
+                {
+                    await monitor.CheckGatePassageAsync(asset.Id, asset.Code, asset.AssetName, asset.ClientId,
+                        reading.GatewayId, reading.Timestamp, reading.LocationName, cancellationToken);
+                }
+            }
         }
 
         if (updated > 0)

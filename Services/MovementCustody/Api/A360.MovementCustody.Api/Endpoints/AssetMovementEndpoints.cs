@@ -45,6 +45,7 @@ public static class AssetMovementEndpoints
         group.MapGet("/drafts", GetMyDraftsAsync).WithName("GetMyAssetMovementDrafts");
         group.MapGet("/{id}", GetMovementByIdAsync).WithName("GetAssetMovementById");
         group.MapGet("/{id}/workflow", GetWorkflowAsync).WithName("GetAssetMovementWorkflow");
+        group.MapGet("/{id}/tracking", GetTrackingAsync).WithName("GetAssetMovementTracking");
         group.MapPost("", CreateMovementAsync).WithName("CreateAssetMovement");
         group.MapPost("/drafts", CreateDraftAsync).WithName("CreateAssetMovementDraft");
         group.MapPost("/bulk", CreateBulkMovementsAsync).WithName("CreateAssetMovementsBulk");
@@ -236,6 +237,18 @@ public static class AssetMovementEndpoints
         await eventLogger.LogAsync(EntityName, movement!.Id, movement.MovementNumber, EventAction.Viewed, cancellationToken);
 
         return Results.Ok(AssetMovementResponse.FromEntity(movement));
+    }
+
+    /// <summary>Where the movement's assets are now (Tracking &amp; IoT), with distance and ETA to the destination while In Transit.</summary>
+    private static async Task<IResult> GetTrackingAsync(
+        string id,
+        IAssetMovementRepository repository,
+        MovementTracking tracking,
+        ICurrentUserAccessor currentUser,
+        CancellationToken cancellationToken)
+    {
+        var (movement, problem) = await LoadAsync(id, repository, currentUser, cancellationToken);
+        return problem ?? Results.Ok(await tracking.GetAsync(movement!, DateTime.UtcNow, cancellationToken));
     }
 
     private static async Task<IResult> GetWorkflowAsync(

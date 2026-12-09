@@ -3,6 +3,7 @@ using A360.MovementCustody.Api.Board;
 using A360.MovementCustody.Api.Integration;
 using A360.MovementCustody.Integration.Administration;
 using A360.MovementCustody.Integration.Assets;
+using A360.MovementCustody.Integration.Tracking;
 using A360.MovementCustody.Integration.Availability;
 using A360.MovementCustody.Api.Location;
 using A360.MovementCustody.Api.Reservations;
@@ -95,6 +96,18 @@ public static class MovementCustodyServiceCollectionExtensions
             .AddA360ServiceAuthorization();
         services.AddScoped<ApprovalTaskSync>();
         services.AddHostedService<ApprovalTaskSyncWorker>();
+
+        // Tracking & IoT: observed location only (never custody, assignment or expected location), device health,
+        // GPS / ETA, exit gates and geofence alerts → Movement & Custody exceptions.
+        services.AddSingleton(configuration.GetSection(TrackingSettings.SectionName).Get<TrackingSettings>() ?? new TrackingSettings());
+        services.AddScoped<IGeofenceAlertFeed, MongoGeofenceAlertFeed>();
+        services.AddScoped<ISiteCoordinates, MongoSiteCoordinates>();
+        services.AddScoped<MovementCustodyExceptionRepository>();
+        services.AddScoped<IMovementCustodyExceptionRepository>(serviceProvider => serviceProvider.GetRequiredService<MovementCustodyExceptionRepository>());
+        services.AddScoped<IMongoIndexConfigurator>(serviceProvider => serviceProvider.GetRequiredService<MovementCustodyExceptionRepository>());
+        services.AddScoped<TrackingMonitor>();
+        services.AddScoped<MovementTracking>();
+        services.AddHostedService<TrackingMonitorWorker>();
         services.AddSingleton(configuration.GetSection(AssetLifecycleSettings.SectionName).Get<AssetLifecycleSettings>()
             ?? new AssetLifecycleSettings());
         services.AddScoped<AssetLifecycleEnforcer>();

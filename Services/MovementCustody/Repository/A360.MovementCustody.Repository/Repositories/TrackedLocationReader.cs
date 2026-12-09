@@ -47,7 +47,21 @@ public sealed record ObservedHistory(IReadOnlyList<ObservedVisit> Visits, bool T
 public sealed record TagMapping(string TagId, string? Technology, string AssetReference, IReadOnlyList<string> Keys);
 
 /// <summary>The newest reading of one tag (lower-case tag id as read) in a time window.</summary>
-public sealed record LatestTagReading(string TagKey, string GatewayId, DateTime Timestamp, double? Rssi, double? Battery);
+/// <param name="GatewayId">The gateway that heard it, or for an RFID read the reader / portal name.</param>
+/// <param name="Status">What the device reported ("online", ...).</param>
+/// <param name="Source">Gateway (tag heard by a gateway) or RFID Read (portal / handheld read).</param>
+/// <param name="LocationName">For an RFID read: where the reader is, as it reported.</param>
+public sealed record LatestTagReading(
+    string TagKey,
+    string GatewayId,
+    DateTime Timestamp,
+    double? Rssi,
+    double? Battery,
+    string? Status = null,
+    double? Latitude = null,
+    double? Longitude = null,
+    string Source = "Gateway",
+    string? LocationName = null);
 
 /// <summary>A drawn zone of a floor plan (maps_zones). Coordinates are percent of the plan.</summary>
 public sealed record FloorPlanZone(
@@ -331,7 +345,10 @@ public sealed class TrackedLocationReader : ITrackedLocationReader
                 { "gatewayid", new BsonDocument("$first", new BsonDocument("$toLower", "$meta.gatewayid")) },
                 { "timestamp", new BsonDocument("$first", "$timestamp") },
                 { "rssi", new BsonDocument("$first", "$rssi") },
-                { "battery", new BsonDocument("$first", "$battery") }
+                { "battery", new BsonDocument("$first", "$battery") },
+                { "status", new BsonDocument("$first", "$status") },
+                { "latitude", new BsonDocument("$first", "$latitude") },
+                { "longitude", new BsonDocument("$first", "$longitude") }
             })
         };
 
@@ -339,16 +356,53 @@ public sealed class TrackedLocationReader : ITrackedLocationReader
             .Aggregate<BsonDocument>(pipeline, new AggregateOptions { AllowDiskUse = true }, cancellationToken)
             .ToListAsync(cancellationToken);
 
-        return rows
+        var readings = rows
             .Where(row => row["_id"].IsString && row["gatewayid"].IsString)
             .Select(row => new LatestTagReading(
                 row["_id"].AsString,
                 row["gatewayid"].AsString,
                 row["timestamp"].ToUniversalTime(),
                 row.Number("rssi"),
-                row.Number("battery")))
+                row.Number("battery"),
+                row.TryGetValue("status", out var status) && status.IsString ? status.AsString : null,
+                row.Number("latitude"),
+                row.Number("longitude")))
             .ToList();
+
+        // RFID portals and handhelds report through Tag Management (POST /api/tag-ids/{tagId}/reads): last read per tag.
+        var reads = await C(TagsCollection)
+            .Find(new BsonDocument
+            {
+                { "is_deleted", new BsonDocument("$ne", true) },
+                { "last_seen_at", new BsonDocument { { "$gte", fromUtc }, { "$lt", toUtc } } },
+                { "last_seen_by", notBlank }
+            })
+            .ToListAsync(cancellationToken);
+
+        foreach (var tag in reads)
+        {
+            var key = Text(tag, "tag_id");
+            if (key is null)
+            {
+                continue;
+            }
+
+            readings.Add(new LatestTagReading(
+                key.ToLowerInvariant(),
+                Text(tag, "last_seen_by")!,
+                tag["last_seen_at"].ToUniversalTime(),
+                tag.Number("signal_dbm"),
+                tag.Number("battery_percent"),
+                null, null, null,
+                "RFID Read",
+                Text(tag, "location_name") ?? Text(tag, "site_name")));
+        }
+
+        return readings;
     }
+
+    private static string? Text(BsonDocument document, string name) =>
+        document.TryGetValue(name, out var value) && value.IsString && !string.IsNullOrWhiteSpace(value.AsString) ? value.AsString.Trim() : null;
 
     public async Task<IReadOnlyDictionary<string, GatewayPlot>> GetGatewayPlotsAsync(
         IReadOnlyCollection<string> gatewayIds, CancellationToken cancellationToken = default) =>

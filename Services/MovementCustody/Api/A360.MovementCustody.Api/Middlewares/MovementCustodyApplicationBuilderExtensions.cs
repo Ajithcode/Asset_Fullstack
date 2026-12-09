@@ -37,6 +37,7 @@ public static class MovementCustodyApplicationBuilderExtensions
         app.MapOwnershipAssignmentEndpoints();
         app.MapOwnershipBoardEndpoints();
         app.MapOwnershipChangeEndpoints();
+        app.MapMovementCustodyExceptionEndpoints();
 
         return app;
     }

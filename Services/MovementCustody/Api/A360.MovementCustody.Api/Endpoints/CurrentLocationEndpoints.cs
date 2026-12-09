@@ -223,7 +223,8 @@ public static class CurrentLocationEndpoints
         location.VerificationRemarks = Text.Clean(request.Remarks);
         location.ClientId ??= asset.ClientId;
         location.UpdatedAt = now;
-        await locationRepository.SaveAsync(location, cancellationToken);
+        // Only the verified fields: a device reading saved meanwhile is kept.
+        await locationRepository.SetVerificationAsync(location.AssetId, location, location.ClientId, cancellationToken);
 
         await eventLogger.LogAsync(EntityName, asset.Id, $"{asset.Code}: Location verified ({name})", EventAction.Updated, cancellationToken);
 
@@ -253,7 +254,7 @@ public static class CurrentLocationEndpoints
         location.VerifiedAt = null;
         location.VerificationRemarks = null;
         location.UpdatedAt = DateTime.UtcNow;
-        await locationRepository.SaveAsync(location, cancellationToken);
+        await locationRepository.SetVerificationAsync(location.AssetId, null, null, cancellationToken);
 
         await eventLogger.LogAsync(EntityName, asset!.Id, $"{asset.Code}: Location verification removed", EventAction.Deleted, cancellationToken);
 
