@@ -1,4 +1,5 @@
 
+using A360.Repository.Sequences;
 using MongoDB.Driver;
 using A360.Wip.Repository.Repositories;
 using A360.Repository.Activity;
@@ -56,6 +57,17 @@ public static class WipServiceCollectionExtensions
             serviceProvider.GetService<IHttpContextAccessor>()));
 
         // Job Master Repository Registration
+
+        // Projects and asset allocations (an active allocation makes the asset unavailable to Movement & Custody)
+
+        services.AddScoped<ProjectRepository>();
+        services.AddScoped<IProjectRepository>(serviceProvider => serviceProvider.GetRequiredService<ProjectRepository>());
+        services.AddScoped<IMongoIndexConfigurator>(serviceProvider => serviceProvider.GetRequiredService<ProjectRepository>());
+        services.AddScoped<WipAssetAllocationRepository>();
+        services.AddScoped<IWipAssetAllocationRepository>(serviceProvider => serviceProvider.GetRequiredService<WipAssetAllocationRepository>());
+        services.AddScoped<IMongoIndexConfigurator>(serviceProvider => serviceProvider.GetRequiredService<WipAssetAllocationRepository>());
+        services.AddScoped<ISequenceGenerator, MongoSequenceGenerator>();
+        services.AddScoped<INumberingService, NumberingService>();
 
         services.AddScoped<JobMasterRepository>();
 

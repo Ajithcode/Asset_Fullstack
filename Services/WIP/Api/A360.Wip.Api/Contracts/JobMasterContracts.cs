@@ -21,7 +21,8 @@ public sealed record CreateJobMasterRequest(
     string? CreatedBy,
     string? ClientId,
     string? TenantId,
-    string? Status)
+    string? Status,
+    string? ProjectId = null)
 {
     public JobMasterEntity ToEntity()
     {
@@ -32,6 +33,7 @@ public sealed record CreateJobMasterRequest(
             Description = Description,
 
             AssetId = AssetId,
+            ProjectId = string.IsNullOrWhiteSpace(ProjectId) ? null : ProjectId.Trim(),
             AssetCategory = AssetCategory,
             LocationId = LocationId,
             DepartmentId = DepartmentId,
@@ -72,14 +74,21 @@ public sealed record UpdateJobMasterRequest(
     string? SupervisorId,
     double? ProgressPercentage,
     string? UpdatedBy,
-    string? Status)
+    string? Status,
+    string? ProjectId = null)
 {
+    /// <remarks>ProjectId: null keeps the job's project, "" removes it.</remarks>
     public void ApplyTo(JobMasterEntity jobMaster)
     {
         jobMaster.JobName = JobName;
         jobMaster.Description = Description;
 
         jobMaster.AssetId = AssetId;
+        if (ProjectId is not null)
+        {
+            jobMaster.ProjectId = string.IsNullOrWhiteSpace(ProjectId) ? null : ProjectId.Trim();
+        }
+
         jobMaster.AssetCategory = AssetCategory;
         jobMaster.LocationId = LocationId;
         jobMaster.DepartmentId = DepartmentId;
@@ -127,7 +136,8 @@ public sealed record JobMasterResponse(
     string? ClientId,
     string? TenantId,
     string? Status,
-    bool IsDeleted)
+    bool IsDeleted,
+    string? ProjectId = null)
 {
     public static JobMasterResponse FromEntity(JobMasterEntity jobMaster)
     {
@@ -160,7 +170,8 @@ public sealed record JobMasterResponse(
             jobMaster.ClientId,
             jobMaster.TenantId,
             jobMaster.Status,
-            jobMaster.IsDeleted
+            jobMaster.IsDeleted,
+            jobMaster.ProjectId
         );
     }
 }

@@ -18,6 +18,10 @@ public class JobMaster : BaseEntity
     [BsonElement("asset_id")]
     public string AssetId { get; set; } = null!;
 
+    /// <summary>Project.ProjectCode, when the job belongs to a project.</summary>
+    [BsonElement("project_id")]
+    public string? ProjectId { get; set; }
+
     [BsonElement("asset_category")]
     public string? AssetCategory { get; set; }
 

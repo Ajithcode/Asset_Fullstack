@@ -1,5 +1,6 @@
 using A360.MovementCustody.Integration.Inspection;
 using A360.MovementCustody.Integration.Maintenance;
+using A360.MovementCustody.Integration.Wip;
 using MongoDB.Driver;
 using A360.MovementCustody.Api.Board;
 using A360.MovementCustody.Api.Integration;
@@ -85,6 +86,10 @@ public static class MovementCustodyServiceCollectionExtensions
                               ?? new InspectionIntegrationSettings());
         services.AddScoped<IInspectionStatusReader, MongoInspectionStatusReader>();
         services.AddScoped<IAvailabilityRule, InspectionRule>();
+        // WIP / Operations: active allocations to jobs / projects and running jobs make the asset unavailable.
+        services.AddSingleton(configuration.GetSection(WipIntegrationSettings.SectionName).Get<WipIntegrationSettings>() ?? new WipIntegrationSettings());
+        services.AddScoped<IWipUsageReader, MongoWipUsageReader>();
+        services.AddScoped<IAvailabilityRule, WipRule>();
         services.AddScoped<MaintenanceHandoff>();
         services.AddScoped<MovementCustodyIntegration>();
 

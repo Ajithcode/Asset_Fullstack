@@ -33,6 +33,8 @@ public static class WipApplicationBuilderExtensions
             .WithTags("Health");
 
         app.MapJobMasterEndpoints();
+        app.MapProjectEndpoints();
+        app.MapWipAllocationEndpoints();
         app.MapStatusMasterEndpoints();
         app.MapResourceMasterEndpoints();
         app.MapTaskMasterEndpoints();
