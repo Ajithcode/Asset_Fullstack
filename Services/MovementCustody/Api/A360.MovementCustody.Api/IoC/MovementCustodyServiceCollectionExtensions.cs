@@ -1,3 +1,4 @@
+using A360.MovementCustody.Integration.Maintenance;
 using MongoDB.Driver;
 using A360.MovementCustody.Api.Board;
 using A360.MovementCustody.Api.Integration;
@@ -74,6 +75,11 @@ public static class MovementCustodyServiceCollectionExtensions
         services.AddSingleton<IMasterListProvider, MongoMasterListProvider>();
         services.AddScoped<IAvailabilityRule, PolicyRule>();
         services.AddScoped<IAvailabilityRule, OpenMovementRule>();
+        // Maintenance: under maintenance / planned maintenance blocks; damaged returns and meters go to Maintenance.
+        services.AddSingleton(configuration.GetSection(MaintenanceIntegrationSettings.SectionName).Get<MaintenanceIntegrationSettings>()
+                              ?? new MaintenanceIntegrationSettings());
+        services.AddScoped<IAvailabilityRule, MaintenanceRule>();
+        services.AddScoped<MaintenanceHandoff>();
         services.AddScoped<MovementCustodyIntegration>();
 
         // Shared services: site / category scope on every write, approver roles, the outbox for sends to other
@@ -86,6 +92,16 @@ public static class MovementCustodyServiceCollectionExtensions
         services.AddSingleton<IOutbox>(serviceProvider => new MongoOutbox(serviceProvider.GetRequiredService<IMongoDatabase>(), ServiceName));
         services.AddScoped<IMongoIndexConfigurator, OutboxIndexConfigurator>();
         services.AddSingleton<IOutboxHandler, ApprovalSyncHandler>();
+        services.AddSingleton<IOutboxHandler>(serviceProvider => new MaintenanceOutboxHandler(
+            serviceProvider.GetRequiredService<IHttpClientFactory>(), MaintenanceHandoff.WorkOrderMessage));
+        services.AddSingleton<IOutboxHandler>(serviceProvider => new MaintenanceOutboxHandler(
+            serviceProvider.GetRequiredService<IHttpClientFactory>(), MaintenanceHandoff.MeterReadingMessage));
+        services.AddHttpClient(MaintenanceOutboxHandler.ClientName, client =>
+            {
+                client.BaseAddress = new Uri(configuration["Services:MaintenanceUrl"] ?? "http://localhost:5430/");
+                client.Timeout = TimeSpan.FromSeconds(10);
+            })
+            .AddA360ServiceAuthorization();
         services.AddSingleton<OutboxDispatcher>();
         services.AddHostedService<OutboxWorker>();
         services.AddHttpClient(ApprovalSyncHandler.ClientName, client =>

@@ -33,6 +33,8 @@ public static class MaintenanceApplicationBuilderExtensions
             .WithTags("Health");
 
         app.MapWorkOrderEndpoints();
+        app.MapMeterReadingEndpoints();
+        app.MapMaintenanceStatusEndpoints();
         app.MapMaintenanceTaskEndpoints();
         app.MapPreventiveMaintenanceEndpoints();
 

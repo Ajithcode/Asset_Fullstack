@@ -1,7 +1,7 @@
 using MongoDB.Bson;
 using MongoDB.Driver;
 
-namespace A360.MovementCustody.Repository.Repositories;
+namespace A360.MovementCustody.Integration.Maintenance;
 
 /// <summary>A time an asset is under maintenance, so it cannot be reserved.</summary>
 /// <param name="AssetReference">The asset as the Maintenance service names it (_id, registration id or tag).</param>
@@ -33,17 +33,24 @@ public sealed class MaintenanceWindowReader : IMaintenanceWindowReader
 
     private readonly IMongoCollection<BsonDocument> _workOrders;
     private readonly IMongoCollection<BsonDocument> _downtime;
+    private readonly TimeProvider _clock;
 
-    public MaintenanceWindowReader(IMongoDatabase database)
+    public MaintenanceWindowReader(IMongoDatabase database, TimeProvider? clock = null)
     {
+        _clock = clock ?? TimeProvider.System;
         _workOrders = database.GetCollection<BsonDocument>("work_orders");
         _downtime = database.GetCollection<BsonDocument>("downtime_records");
     }
 
-    public async Task<IReadOnlyList<MaintenanceWindow>> GetAsync(
-        IReadOnlyCollection<string>? assetReferences, DateTime fromUtc, DateTime toUtc, CancellationToken cancellationToken = default)
+    public Task<IReadOnlyList<MaintenanceWindow>> GetAsync(
+        IReadOnlyCollection<string>? assetReferences, DateTime fromUtc, DateTime toUtc, CancellationToken cancellationToken = default) =>
+        SourceRead.RunAsync(SourceModules.Maintenance, "read maintenance windows",
+            () => ReadAsync(assetReferences, fromUtc, toUtc, cancellationToken));
+
+    private async Task<IReadOnlyList<MaintenanceWindow>> ReadAsync(
+        IReadOnlyCollection<string>? assetReferences, DateTime fromUtc, DateTime toUtc, CancellationToken cancellationToken)
     {
-        var now = DateTime.UtcNow;
+        var now = _clock.GetUtcNow().UtcDateTime;
         var filter = Builders<BsonDocument>.Filter;
         var assetFilter = assetReferences is { Count: > 0 }
             ? filter.In("asset_id", assetReferences)

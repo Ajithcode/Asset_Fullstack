@@ -258,6 +258,46 @@ public static class MovementCustodyValidationExtensions
         return errors;
     }
 
+    /// <summary>Meters read at check-in: a name and a value of zero or more each, at most 20, no meter twice for an asset.</summary>
+    public static void ValidateMeterReadings(List<MeterReadingInput>? readings, int assetCount, Dictionary<string, string[]> errors)
+    {
+        if (readings is not { Count: > 0 })
+        {
+            return;
+        }
+
+        var problems = new List<string>();
+        if (readings.Count > 20)
+        {
+            problems.Add("At most 20 meter readings");
+        }
+
+        if (readings.Any(reading => string.IsNullOrWhiteSpace(reading.Meter) || reading.Meter.Trim().Length > 100))
+        {
+            problems.Add("Each meter reading needs a meter name (at most 100 characters)");
+        }
+
+        if (readings.Any(reading => reading.Value is null || reading.Value < 0 || !double.IsFinite(reading.Value.Value)))
+        {
+            problems.Add("Each meter reading needs a value of zero or more");
+        }
+
+        if (assetCount > 1 && readings.Any(reading => string.IsNullOrWhiteSpace(reading.AssetId)))
+        {
+            problems.Add("Say which asset each meter reading is for");
+        }
+
+        if (readings.GroupBy(reading => (reading.AssetId?.Trim().ToLowerInvariant(), reading.Meter?.Trim().ToLowerInvariant())).Any(group => group.Count() > 1))
+        {
+            problems.Add("A meter is read once per asset");
+        }
+
+        if (problems.Count > 0)
+        {
+            errors["MeterReadings"] = [.. problems];
+        }
+    }
+
     private static void ValidatePurpose(string? purpose, Dictionary<string, string[]> errors)
     {
         if (string.IsNullOrWhiteSpace(purpose))

@@ -116,7 +116,11 @@ public abstract record WorkOrderFields
 
 public sealed record CreateWorkOrderRequest : WorkOrderFields
 {
+    /// <summary>Optional: generated (WO-yyyy-nnn) when blank.</summary>
     public string? WorkOrderId { get; init; }
+
+    /// <summary>Optional: a create repeated with the same key returns the first work order instead of a second one.</summary>
+    public string? IdempotencyKey { get; init; }
     public string? CreatedBy { get; init; }
     public string? ClientId { get; init; }
     public string? TenantId { get; init; }
@@ -127,6 +131,7 @@ public sealed record CreateWorkOrderRequest : WorkOrderFields
         var workOrder = new WorkOrderEntity
         {
             WorkOrderId = WorkOrderId!,
+            IdempotencyKey = string.IsNullOrWhiteSpace(IdempotencyKey) ? null : IdempotencyKey.Trim(),
             Source = "Manual",
             Status = "Open",
             CreatedBy = CreatedBy,

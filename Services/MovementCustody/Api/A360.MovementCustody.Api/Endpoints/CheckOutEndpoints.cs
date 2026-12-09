@@ -473,6 +473,7 @@ public static class CheckOutEndpoints
     /// <summary>The Check-In form: checks in the open transaction of each selected asset. All or nothing.</summary>
     private static async Task<IResult> CheckInAssetsAsync(
         CheckInAssetsRequest request,
+        MovementCustodyIntegration integration,
         IAssetCheckOutRepository repository,
         ICustodyRecordRepository custodyRepository,
         IRegisteredAssetReader assetReader,
@@ -488,6 +489,8 @@ public static class CheckOutEndpoints
         {
             errors["AssetIds"] = ["Select at least one asset"];
         }
+
+        MovementCustodyValidationExtensions.ValidateMeterReadings(request.MeterReadings, assetIds.Count, errors);
 
         if (errors.Count > 0)
         {
@@ -527,7 +530,8 @@ public static class CheckOutEndpoints
         foreach (var transaction in transactions)
         {
             await CompleteCheckInAsync(transaction, request.CheckedInAt ?? now, request.ReturnedBy, request.ConditionIn,
-                request.ReturnLocation, request.Remarks, repository, custodyRepository, currentUser, eventLogger, cancellationToken);
+                request.ReturnLocation, request.Remarks, repository, custodyRepository, currentUser, eventLogger, cancellationToken,
+                request.MeterReadings, integration.Maintenance);
         }
 
         return Results.Ok(transactions.Select(CheckOutResponse.FromEntity).ToList());
@@ -537,6 +541,7 @@ public static class CheckOutEndpoints
     private static async Task<IResult> CheckInAsync(
         string id,
         CheckInRequest? request,
+        MovementCustodyIntegration integration,
         IAssetCheckOutRepository repository,
         ICustodyRecordRepository custodyRepository,
         ICurrentUserAccessor currentUser,
@@ -552,13 +557,15 @@ public static class CheckOutEndpoints
         var now = DateTime.UtcNow;
         var errors = MovementCustodyValidationExtensions.ValidateCheckIn(
             request?.CheckedInAt, request?.ReturnedBy, request?.ReturnLocation, request?.Remarks, transaction!.CheckedOutAt, now);
+        MovementCustodyValidationExtensions.ValidateMeterReadings(request?.MeterReadings, 1, errors);
         if (errors.Count > 0)
         {
             return Results.ValidationProblem(errors);
         }
 
         await CompleteCheckInAsync(transaction!, request?.CheckedInAt ?? now, request?.ReturnedBy, request?.ConditionIn,
-            request?.ReturnLocation, request?.Remarks, repository, custodyRepository, currentUser, eventLogger, cancellationToken);
+            request?.ReturnLocation, request?.Remarks, repository, custodyRepository, currentUser, eventLogger, cancellationToken,
+            request?.MeterReadings, integration.Maintenance);
 
         return Results.Ok(CheckOutResponse.FromEntity(transaction!));
     }
@@ -694,7 +701,9 @@ public static class CheckOutEndpoints
         ICustodyRecordRepository custodyRepository,
         ICurrentUserAccessor currentUser,
         IEventLogger eventLogger,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        IReadOnlyList<MeterReadingInput>? meterReadings = null,
+        MaintenanceHandoff? maintenance = null)
     {
         var actor = Actor(currentUser);
 
@@ -705,18 +714,36 @@ public static class CheckOutEndpoints
         transaction.ConditionIn = Text.Clean(conditionIn);
         transaction.ReturnLocation = CleanLocation(returnLocation);
         transaction.CheckInRemarks = Text.Clean(remarks);
-
-        await UpdateCustodyAsync(transaction, custodyRepository, currentUser, custody =>
-        {
-            custody.Status = CustodyStatus.Returned;
-            custody.ReturnedTo = actor;
-            custody.ReturnedAt = checkedInAt;
-            custody.ConditionIn = transaction.ConditionIn;
-            custody.ReturnRemarks = transaction.CheckInRemarks;
-        }, cancellationToken);
-
         Stamp(transaction, currentUser);
-        await repository.UpdateAsync(transaction.Id, transaction, cancellationToken);
+
+        // The check-in, its custody record and what goes to Maintenance (work order, meters) commit together.
+        async Task SaveAsync(CancellationToken token)
+        {
+            await UpdateCustodyAsync(transaction, custodyRepository, currentUser, custody =>
+            {
+                custody.Status = CustodyStatus.Returned;
+                custody.ReturnedTo = actor;
+                custody.ReturnedAt = checkedInAt;
+                custody.ConditionIn = transaction.ConditionIn;
+                custody.ReturnRemarks = transaction.CheckInRemarks;
+            }, token);
+            await repository.UpdateAsync(transaction.Id, transaction, token);
+            if (maintenance is not null)
+            {
+                await maintenance.AfterCheckInAsync(transaction,
+                    meterReadings?.Where(reading => reading.IsFor(transaction)).ToList() ?? [], actor, token);
+            }
+        }
+
+        if (maintenance is null)
+        {
+            await SaveAsync(cancellationToken);
+        }
+        else
+        {
+            await maintenance.InTransactionAsync(SaveAsync, cancellationToken);
+        }
+
         await eventLogger.LogAsync(EntityName, transaction.Id, $"{transaction.TransactionNumber}: Checked in", EventAction.Updated, cancellationToken);
     }
 

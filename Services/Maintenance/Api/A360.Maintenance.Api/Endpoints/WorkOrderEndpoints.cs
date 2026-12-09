@@ -1,5 +1,8 @@
 
 using A360.Maintenance.Api.Contracts;
+using A360.Maintenance.Api.Integration;
+using MongoDB.Driver;
+using WorkOrderEntity = A360.Maintenance.Domain.Entities.WorkOrder;
 using A360.Maintenance.Api.Validation;
 using A360.Maintenance.Repository.Repositories;
 using A360.Domain.Entities;
@@ -101,6 +104,7 @@ public static class WorkOrderEndpoints
     private static async Task<IResult> CreateWorkOrderAsync(
         CreateWorkOrderRequest request,
         IWorkOrderRepository repository,
+        WorkOrderNumbers numbers,
         IEventLogger eventLogger,
         CancellationToken cancellationToken)
     {
@@ -111,9 +115,27 @@ public static class WorkOrderEndpoints
             return Results.ValidationProblem(validationErrors);
         }
 
-        var workOrder = await repository.CreateAsync(
-            request.ToEntity(),
-            cancellationToken);
+        // A sender retrying (another module, a double click) gets the work order it already created.
+        var key = string.IsNullOrWhiteSpace(request.IdempotencyKey) ? null : request.IdempotencyKey.Trim();
+        if (key is not null && await repository.GetByIdempotencyKeyAsync(key, cancellationToken) is { } existing)
+        {
+            return Results.Ok(WorkOrderResponse.FromEntity(existing));
+        }
+
+        if (string.IsNullOrWhiteSpace(request.WorkOrderId))
+        {
+            request = request with { WorkOrderId = await numbers.NextAsync(request.ClientId, DateTime.UtcNow, cancellationToken) };
+        }
+
+        WorkOrderEntity workOrder;
+        try
+        {
+            workOrder = await repository.CreateAsync(request.ToEntity(), cancellationToken);
+        }
+        catch (MongoWriteException error) when (key is not null && error.WriteError.Category == ServerErrorCategory.DuplicateKey)
+        {
+            return Results.Ok(WorkOrderResponse.FromEntity((await repository.GetByIdempotencyKeyAsync(key, cancellationToken))!));
+        }
 
         await eventLogger.LogAsync(
             "WorkOrder",

@@ -207,6 +207,7 @@ public sealed class ReservationOperations(
             var at = automatic ? ReservationPlanner.Min(checkOut.ExpectedReturnAt, now) : request.CheckedInAt ?? now;
             var errors = MovementCustodyValidationExtensions.ValidateCheckIn(
                 at, request.ReturnedBy, request.ReturnLocation, request.Remarks, checkOut.CheckedOutAt, now);
+            MovementCustodyValidationExtensions.ValidateMeterReadings(request.MeterReadings, open.Count, errors);
             if (errors.Count > 0)
             {
                 return (null, Results.ValidationProblem(errors));
@@ -215,7 +216,8 @@ public sealed class ReservationOperations(
             await CheckOutEndpoints.CompleteCheckInAsync(
                 checkOut, at, request.ReturnedBy, request.ConditionIn, request.ReturnLocation,
                 Text.Clean(request.Remarks) ?? (automatic ? $"Checked in automatically at the end of {reservation.ReservationNumber}" : null),
-                checkOutRepository, custodyRepository, currentUser, eventLogger, cancellationToken);
+                checkOutRepository, custodyRepository, currentUser, eventLogger, cancellationToken,
+                request.MeterReadings, integration.Maintenance);
             checkedIn.Add((usage, at));
         }
 

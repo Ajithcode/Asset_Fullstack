@@ -16,7 +16,8 @@ public sealed class MovementCustodyIntegration(
     IPolicyProvider policies,
     IMasterListProvider masterLists,
     IAssetCatalog assets,
-    INumberingService numbering)
+    INumberingService numbering,
+    MaintenanceHandoff? maintenance = null)
 {
     public const string Module = "Movement & Custody";
 
@@ -27,6 +28,9 @@ public sealed class MovementCustodyIntegration(
     public IMasterListProvider MasterLists { get; } = masterLists;
 
     public IAssetCatalog Assets { get; } = assets;
+
+    /// <summary>Sends a work order (damaged return) and meter readings to Maintenance at check-in; null in tests that do not need it.</summary>
+    public MaintenanceHandoff? Maintenance { get; } = maintenance;
 
     /// <summary>
     /// The next number of a record type from Administration → Numbering Sequences (module "Movement &amp; Custody");

@@ -1,5 +1,6 @@
 
 using MongoDB.Driver;
+using A360.Repository.Sequences;
 using A360.Maintenance.Api.Seed;
 using A360.Maintenance.Repository.Repositories;
 using A360.Repository.Activity;
@@ -67,6 +68,15 @@ public static class MaintenanceServiceCollectionExtensions
         services.AddScoped<IMongoIndexConfigurator>(
             serviceProvider =>
                 serviceProvider.GetRequiredService<WorkOrderRepository>());
+
+        // Meter readings, work order numbering (Administration numbering sequences, else WO-yyyy-nnn)
+
+        services.AddScoped<MeterReadingRepository>();
+        services.AddScoped<IMeterReadingRepository>(serviceProvider => serviceProvider.GetRequiredService<MeterReadingRepository>());
+        services.AddScoped<IMongoIndexConfigurator>(serviceProvider => serviceProvider.GetRequiredService<MeterReadingRepository>());
+        services.AddScoped<ISequenceGenerator, MongoSequenceGenerator>();
+        services.AddScoped<INumberingService, NumberingService>();
+        services.AddScoped<A360.Maintenance.Api.Integration.WorkOrderNumbers>();
 
         // Maintenance Task Repository Registration
 

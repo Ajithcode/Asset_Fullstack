@@ -64,6 +64,13 @@ public class WorkOrder : BaseEntity
     [BsonElement("source_reference")]
     public string? SourceReference { get; set; }
 
+    /// <summary>
+    /// Set by a sender that must not create the same work order twice (another module retrying): a create with a key
+    /// already used returns the existing work order. Unique when present.
+    /// </summary>
+    [BsonElement("idempotency_key")]
+    public string? IdempotencyKey { get; set; }
+
     [BsonElement("site")]
     public string? Site { get; set; }
 

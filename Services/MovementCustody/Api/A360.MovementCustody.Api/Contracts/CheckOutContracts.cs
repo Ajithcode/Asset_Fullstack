@@ -25,12 +25,24 @@ public sealed record ExtendCheckOutRequest(DateTime? NewExpectedReturnAt, string
 
 /// <summary>Check-In of one transaction (POST /api/check-outs/{id}/check-in).</summary>
 /// <param name="ReturnedBy">Who brought the asset back, when not the person it was checked out to.</param>
+/// <param name="MeterReadings">Meters read at return (running hours, odometer); sent to Maintenance.</param>
 public sealed record CheckInRequest(
     DateTime? CheckedInAt,
     string? ReturnedBy,
     string? ConditionIn,
     CheckOutLocation? ReturnLocation,
-    string? Remarks);
+    string? Remarks,
+    List<MeterReadingInput>? MeterReadings = null);
+
+/// <summary>A meter read at check-in.</summary>
+/// <param name="AssetId">Which asset, when several are checked in together (_id, registration id or tag).</param>
+public sealed record MeterReadingInput(string? AssetId, string? Meter, double? Value, string? Unit)
+{
+    public bool IsFor(AssetCheckOut transaction) =>
+        AssetId is null
+        || new[] { transaction.AssetId, transaction.AssetCode, transaction.AssetTag }
+            .Any(key => key is not null && string.Equals(key, AssetId.Trim(), StringComparison.OrdinalIgnoreCase));
+}
 
 /// <summary>The Check-In form: checks in the open transaction of each selected asset.</summary>
 public sealed record CheckInAssetsRequest(
@@ -39,7 +51,8 @@ public sealed record CheckInAssetsRequest(
     string? ReturnedBy,
     string? ConditionIn,
     CheckOutLocation? ReturnLocation,
-    string? Remarks);
+    string? Remarks,
+    List<MeterReadingInput>? MeterReadings = null);
 
 /// <param name="Status">Checked-Out, Overdue or Checked-In.</param>
 public sealed record CheckOutResponse(

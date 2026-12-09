@@ -10,12 +10,6 @@ public static class WorkOrderValidationExtensions
     {
         var errors = new Dictionary<string, string[]>();
 
-        if (string.IsNullOrWhiteSpace(request.WorkOrderId))
-        {
-            errors["WorkOrderId"] =
-                ["WorkOrderId is required"];
-        }
-
         if (string.IsNullOrWhiteSpace(request.AssetId))
         {
             errors["AssetId"] =

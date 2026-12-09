@@ -25,6 +25,17 @@ public sealed class WorkOrderRepository : MongoRepository<WorkOrderEntity>,
             .ToListAsync(cancellationToken);
     }
 
+    public async Task<WorkOrderEntity?> GetByIdempotencyKeyAsync(string key, CancellationToken cancellationToken = default) =>
+        await Collection.Find(entity => entity.IdempotencyKey == key).FirstOrDefaultAsync(cancellationToken);
+
+    public async Task<IReadOnlyCollection<WorkOrderEntity>> GetByAssetIdsAsync(
+        IReadOnlyCollection<string> assetIds,
+        CancellationToken cancellationToken = default) =>
+        await Collection
+            .Find(Builders<WorkOrderEntity>.Filter.In(entity => entity.AssetId, assetIds)
+                  & Builders<WorkOrderEntity>.Filter.Ne(entity => entity.IsDeleted, true))
+            .ToListAsync(cancellationToken);
+
     public async Task CreateIndexesAsync(
         CancellationToken cancellationToken = default)
     {
@@ -37,6 +48,16 @@ public sealed class WorkOrderRepository : MongoRepository<WorkOrderEntity>,
                 new CreateIndexOptions
                 {
                     Name = "ix_work_order_client_reference"
+                }),
+
+            new CreateIndexModel<WorkOrderEntity>(
+                Builders<WorkOrderEntity>.IndexKeys
+                    .Ascending(x => x.IdempotencyKey),
+                new CreateIndexOptions<WorkOrderEntity>
+                {
+                    Name = "ux_work_order_idempotency_key",
+                    Unique = true,
+                    PartialFilterExpression = Builders<WorkOrderEntity>.Filter.Type(x => x.IdempotencyKey, MongoDB.Bson.BsonType.String)
                 }),
 
             new CreateIndexModel<WorkOrderEntity>(

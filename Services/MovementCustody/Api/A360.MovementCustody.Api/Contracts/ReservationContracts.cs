@@ -60,7 +60,8 @@ public sealed record ReservationCheckInRequest(
     string? ReturnedBy,
     string? ConditionIn,
     CheckOutLocation? ReturnLocation,
-    string? Remarks);
+    string? Remarks,
+    List<MeterReadingInput>? MeterReadings = null);
 
 /// <summary>Availability Check: are these assets free for the period (and its occurrences)?</summary>
 /// <param name="ExcludeReservationId">The reservation being modified, so it does not conflict with itself.</param>
