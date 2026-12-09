@@ -36,7 +36,10 @@ public static class AssetRelationshipTypes
     public const string Component = "Component";
     public const string SubAsset = "Sub Asset";
 
-    public static IEnumerable<string> All => [ConnectedAsset, SupportingAsset, Component, SubAsset];
+    /// <summary>Goes out with the main asset (charger, case, cable); Movement &amp; Custody lists it as kit contents.</summary>
+    public const string Accessory = "Accessory";
+
+    public static IEnumerable<string> All => [ConnectedAsset, SupportingAsset, Component, SubAsset, Accessory];
 
     public static bool IsValid(string? type) =>
         All.Any(value => string.Equals(value, type?.Trim(), StringComparison.OrdinalIgnoreCase));

@@ -9,7 +9,7 @@ public static class AssetRegistrationOptions
 {
     // Step 1: Basic Information.
     public static readonly OptionList Statuses =
-        new("Active", "Inactive", "In Storage", "Under Maintenance", "In Repair", "Out of Service", "Disposed");
+        new("Active", "Inactive", "In Storage", "Under Maintenance", "In Repair", "Out of Service", "Lost", "Disposed");
 
     // Step 2: Classification.
     public static readonly OptionList FunctionPurposes =

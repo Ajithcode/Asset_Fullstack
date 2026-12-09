@@ -1,5 +1,6 @@
 using MongoDB.Driver;
 using A360.Domain.Entities;
+using A360.Repository.Transactions;
 
 namespace A360.Repository.Repositories;
 
@@ -13,10 +14,20 @@ public abstract class MongoRepository<TEntity> : IMongoRepository<TEntity>
         Collection = collection ?? throw new ArgumentNullException(nameof(collection));
     }
 
+    /// <summary>The transaction session of the current flow (see <see cref="MongoAmbientSession"/>), or null.</summary>
+    protected static IClientSessionHandle? Session => MongoAmbientSession.Current;
+
+    /// <summary>A find that joins the current transaction when there is one.</summary>
+    protected IFindFluent<TEntity, TEntity> Find(FilterDefinition<TEntity> filter, FindOptions? options = null) =>
+        Session is { } session ? Collection.Find(session, filter, options) : Collection.Find(filter, options);
+
+    /// <inheritdoc cref="Find(FilterDefinition{TEntity}, FindOptions?)"/>
+    protected IFindFluent<TEntity, TEntity> Find(System.Linq.Expressions.Expression<Func<TEntity, bool>> filter, FindOptions? options = null) =>
+        Find(Builders<TEntity>.Filter.Where(filter), options);
+
     public async Task<IReadOnlyCollection<TEntity>> GetAllAsync(CancellationToken cancellationToken = default)
     {
-        return await Collection
-            .Find(Builders<TEntity>.Filter.Empty)
+        return await Find(Builders<TEntity>.Filter.Empty)
             .ToListAsync(cancellationToken);
     }
 
@@ -27,8 +38,7 @@ public abstract class MongoRepository<TEntity> : IMongoRepository<TEntity>
             return null;
         }
 
-        return await Collection
-            .Find(entity => entity.Id == id)
+        return await Find(Builders<TEntity>.Filter.Eq(entity => entity.Id, id))
             .FirstOrDefaultAsync(cancellationToken);
     }
 
@@ -41,7 +51,15 @@ public abstract class MongoRepository<TEntity> : IMongoRepository<TEntity>
             entity.Id = MongoObjectId.Create();
         }
 
-        await Collection.InsertOneAsync(entity, cancellationToken: cancellationToken);
+        if (Session is { } session)
+        {
+            await Collection.InsertOneAsync(session, entity, cancellationToken: cancellationToken);
+        }
+        else
+        {
+            await Collection.InsertOneAsync(entity, cancellationToken: cancellationToken);
+        }
+
         return entity;
     }
 
@@ -56,10 +74,9 @@ public abstract class MongoRepository<TEntity> : IMongoRepository<TEntity>
 
         entity.Id = id;
 
-        var result = await Collection.ReplaceOneAsync(
-            document => document.Id == id,
-            entity,
-            cancellationToken: cancellationToken);
+        var result = Session is { } session
+            ? await Collection.ReplaceOneAsync(session, document => document.Id == id, entity, cancellationToken: cancellationToken)
+            : await Collection.ReplaceOneAsync(document => document.Id == id, entity, cancellationToken: cancellationToken);
 
         return result.IsAcknowledged && result.MatchedCount > 0;
     }
@@ -71,7 +88,9 @@ public abstract class MongoRepository<TEntity> : IMongoRepository<TEntity>
             return false;
         }
 
-        var result = await Collection.DeleteOneAsync(entity => entity.Id == id, cancellationToken);
+        var result = Session is { } session
+            ? await Collection.DeleteOneAsync(session, entity => entity.Id == id, cancellationToken: cancellationToken)
+            : await Collection.DeleteOneAsync(entity => entity.Id == id, cancellationToken);
         return result.IsAcknowledged && result.DeletedCount > 0;
     }
 }

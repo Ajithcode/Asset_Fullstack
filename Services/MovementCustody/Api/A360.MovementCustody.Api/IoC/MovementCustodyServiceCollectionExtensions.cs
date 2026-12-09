@@ -1,0 +1,167 @@
+using MongoDB.Driver;
+using A360.MovementCustody.Api.Board;
+using A360.MovementCustody.Api.Integration;
+using A360.MovementCustody.Integration.Assets;
+using A360.MovementCustody.Integration.Availability;
+using A360.MovementCustody.Api.Location;
+using A360.MovementCustody.Api.Reservations;
+using A360.MovementCustody.Api.Workflow;
+using A360.MovementCustody.Repository.Repositories;
+using A360.Repository.Activity;
+using A360.Repository.Repositories;
+using A360.Repository.Sequences;
+using A360.Repository.Settings;
+using A360.Security;
+
+namespace A360.MovementCustody.Api.IoC;
+
+public static class MovementCustodyServiceCollectionExtensions
+{
+    /// <summary>Permission-matrix module this service's writes are checked against (seeded by Master Data Management).</summary>
+    public const string Module = "Movement & Custody";
+
+    public static IServiceCollection AddMovementCustodyApiServices(
+        this IServiceCollection services,
+        IConfiguration configuration)
+    {
+        var mongoDbSettings = new MongoDbSettings
+        {
+            ConnectionString = configuration[$"{MongoDbSettings.SectionName}:ConnectionString"] ?? string.Empty,
+            DatabaseName = configuration[$"{MongoDbSettings.SectionName}:DatabaseName"] ?? string.Empty
+        };
+
+        mongoDbSettings.Validate();
+
+        services.AddSingleton(mongoDbSettings);
+        services.AddSingleton<IMongoClient>(_ => new MongoClient(mongoDbSettings.ConnectionString));
+        services.AddSingleton(serviceProvider =>
+            serviceProvider.GetRequiredService<IMongoClient>().GetDatabase(mongoDbSettings.DatabaseName));
+        services.AddSingleton<ISequenceGenerator, MongoSequenceGenerator>();
+
+        // Event log
+
+        services.AddScoped<EventLogRepository>();
+        services.AddScoped<IEventLogRepository>(serviceProvider => serviceProvider.GetRequiredService<EventLogRepository>());
+        services.AddScoped<IMongoIndexConfigurator>(serviceProvider => serviceProvider.GetRequiredService<EventLogRepository>());
+        services.AddA360JwtAuthentication(configuration);
+        // Sign-in + role permissions also when the frontend calls this service directly on its own port
+        services.AddA360AccessGuard(configuration, Module);
+        services.AddScoped<IEventLogger>(serviceProvider => new EventLogger(
+            serviceProvider.GetRequiredService<IEventLogRepository>(),
+            "MovementCustody",
+            serviceProvider.GetRequiredService<ICurrentUserAccessor>(),
+            serviceProvider.GetService<IHttpContextAccessor>()));
+
+        // Integration with the other modules: one adapter per source module, and the availability guard that runs
+        // every module's rules again inside the transaction that saves a booking, check-out or movement.
+
+        services.AddSingleton(configuration.GetSection(AvailabilityGuardSettings.SectionName).Get<AvailabilityGuardSettings>()
+            ?? new AvailabilityGuardSettings());
+        services.AddScoped<AvailabilityGuard>();
+
+        // Assets: master data, lifecycle, parent / child / kit; bookings of retired, disposed or lost assets are cancelled
+        services.AddScoped<IAssetCatalog, MongoAssetCatalog>();
+        services.AddScoped<IAvailabilityRule, AssetLifecycleRule>();
+        services.AddSingleton(configuration.GetSection(AssetLifecycleSettings.SectionName).Get<AssetLifecycleSettings>()
+            ?? new AssetLifecycleSettings());
+        services.AddScoped<AssetLifecycleEnforcer>();
+        services.AddHostedService<AssetLifecycleWorker>();
+
+        // Asset movements
+
+        services.AddScoped<AssetMovementRepository>();
+        services.AddScoped<IAssetMovementRepository>(serviceProvider => serviceProvider.GetRequiredService<AssetMovementRepository>());
+        services.AddScoped<IMongoIndexConfigurator>(serviceProvider => serviceProvider.GetRequiredService<AssetMovementRepository>());
+
+        // Custody records
+
+        services.AddScoped<CustodyRecordRepository>();
+        services.AddScoped<ICustodyRecordRepository>(serviceProvider => serviceProvider.GetRequiredService<CustodyRecordRepository>());
+        services.AddScoped<IMongoIndexConfigurator>(serviceProvider => serviceProvider.GetRequiredService<CustodyRecordRepository>());
+
+        // Check-Out / Check-In
+
+        services.AddScoped<AssetCheckOutRepository>();
+        services.AddScoped<IAssetCheckOutRepository>(serviceProvider => serviceProvider.GetRequiredService<AssetCheckOutRepository>());
+        services.AddScoped<IMongoIndexConfigurator>(serviceProvider => serviceProvider.GetRequiredService<AssetCheckOutRepository>());
+        services.AddScoped<CheckOutBoardBuilder>();
+
+        // Location history (reads Tracking & IoT and Maps collections)
+
+        services.AddScoped<ITrackedLocationReader, TrackedLocationReader>();
+        services.AddScoped<LocationHistoryBuilder>();
+
+        // Current location: asset_current_locations, kept up to date from tag readings by the worker
+
+        services.AddSingleton(configuration.GetSection(CurrentLocationSettings.SectionName).Get<CurrentLocationSettings>()
+            ?? new CurrentLocationSettings());
+        services.AddScoped<AssetCurrentLocationRepository>();
+        services.AddScoped<IAssetCurrentLocationRepository>(serviceProvider => serviceProvider.GetRequiredService<AssetCurrentLocationRepository>());
+        services.AddScoped<IMongoIndexConfigurator>(serviceProvider => serviceProvider.GetRequiredService<AssetCurrentLocationRepository>());
+        services.AddScoped<CurrentLocationUpdater>();
+        services.AddScoped<CurrentLocationBuilder>();
+        services.AddHostedService<CurrentLocationWorker>();
+
+        // Reservation Management: asset_reservations; the worker makes automatic check-outs / check-ins
+
+        services.AddSingleton(configuration.GetSection(ReservationSettings.SectionName).Get<ReservationSettings>()
+            ?? new ReservationSettings());
+        services.AddScoped<AssetReservationRepository>();
+        services.AddScoped<IAssetReservationRepository>(serviceProvider => serviceProvider.GetRequiredService<AssetReservationRepository>());
+        services.AddScoped<IMongoIndexConfigurator>(serviceProvider => serviceProvider.GetRequiredService<AssetReservationRepository>());
+        services.AddScoped<IMaintenanceWindowReader, MaintenanceWindowReader>();
+        services.AddScoped<ReservationAvailability>();
+        services.AddScoped<ReservationOperations>();
+        services.AddScoped<ReservationBoardBuilder>();
+        services.AddScoped<ReservationServices>();
+        services.AddHostedService<ReservationWorker>();
+
+        // Assignment & ownership
+
+        services.AddScoped<OwnershipAssignmentRepository>();
+        services.AddScoped<IOwnershipAssignmentRepository>(serviceProvider => serviceProvider.GetRequiredService<OwnershipAssignmentRepository>());
+        services.AddScoped<IMongoIndexConfigurator>(serviceProvider => serviceProvider.GetRequiredService<OwnershipAssignmentRepository>());
+
+        // Ownership changes and the Assignment / Ownership board
+
+        services.AddScoped<OwnershipChangeRequestRepository>();
+        services.AddScoped<IOwnershipChangeRequestRepository>(serviceProvider => serviceProvider.GetRequiredService<OwnershipChangeRequestRepository>());
+        services.AddScoped<IMongoIndexConfigurator>(serviceProvider => serviceProvider.GetRequiredService<OwnershipChangeRequestRepository>());
+        services.AddScoped<IRegisteredAssetReader, RegisteredAssetReader>();
+        services.AddScoped<OwnershipBoardBuilder>();
+        services.AddScoped<CustodyBoardBuilder>();
+        services.AddScoped<MovementBoardBuilder>();
+        services.AddSingleton(configuration.GetSection(MovementApprovalSettings.SectionName).Get<MovementApprovalSettings>()
+            ?? new MovementApprovalSettings());
+
+        services.AddHostedService<MongoIndexHostedService>();
+
+        services.AddEndpointsApiExplorer();
+        services.AddSwaggerGen(options =>
+        {
+            options.SwaggerDoc("v1", new Microsoft.OpenApi.Models.OpenApiInfo
+            {
+                Title = "A360 Movement & Custody API",
+                Version = "v1"
+            });
+
+            // Authorize button: paste the access token from the User Account login.
+            var bearer = new Microsoft.OpenApi.Models.OpenApiSecurityScheme
+            {
+                Type = Microsoft.OpenApi.Models.SecuritySchemeType.Http,
+                Scheme = "bearer",
+                BearerFormat = "JWT",
+                Description = "Access token returned by POST /api/auth/login (then verify-otp / verify-totp when two-factor is on).",
+                Reference = new Microsoft.OpenApi.Models.OpenApiReference
+                {
+                    Type = Microsoft.OpenApi.Models.ReferenceType.SecurityScheme,
+                    Id = "Bearer"
+                }
+            };
+            options.AddSecurityDefinition("Bearer", bearer);
+            options.AddSecurityRequirement(new Microsoft.OpenApi.Models.OpenApiSecurityRequirement { [bearer] = [] });
+        });
+
+        return services;
+    }
+}
