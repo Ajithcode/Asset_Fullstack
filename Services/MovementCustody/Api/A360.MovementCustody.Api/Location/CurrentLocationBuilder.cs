@@ -1,4 +1,6 @@
+using A360.Domain.Policies;
 using A360.MovementCustody.Api.Contracts;
+using A360.MovementCustody.Integration.Administration;
 using A360.MovementCustody.Domain.Entities;
 using A360.MovementCustody.Repository.Repositories;
 
@@ -13,9 +15,11 @@ public sealed class CurrentLocationSnapshot
         IReadOnlyList<RegisteredAsset> assets,
         IEnumerable<AssetCurrentLocation> locations,
         IEnumerable<CustodyRecord> openCustody,
-        IEnumerable<TagMapping> tags)
+        IEnumerable<TagMapping> tags,
+        PolicySet? freshness = null)
     {
         Assets = assets;
+        Freshness = freshness;
         foreach (var asset in assets)
         {
             _assetsByKey[asset.Id] = asset;
@@ -39,6 +43,9 @@ public sealed class CurrentLocationSnapshot
     public IReadOnlyDictionary<string, CustodyRecord> Custody { get; }
     public IReadOnlyDictionary<string, IReadOnlyList<string>> TagIds { get; }
 
+    /// <summary>Administration's Location Freshness policies; null or empty means the configured settings apply.</summary>
+    public PolicySet? Freshness { get; }
+
     /// <summary>By _id, registration id or asset tag.</summary>
     public RegisteredAsset? Find(string reference) => _assetsByKey.GetValueOrDefault(reference.Trim());
 }
@@ -53,7 +60,8 @@ public sealed class CurrentLocationBuilder(
     IAssetCurrentLocationRepository locationRepository,
     ICustodyRecordRepository custodyRepository,
     ITrackedLocationReader trackingReader,
-    CurrentLocationSettings settings)
+    CurrentLocationSettings settings,
+    IPolicyProvider? policies = null)
 {
     private const string AllValue = "All";
     private const string Separator = " › ";
@@ -65,8 +73,9 @@ public sealed class CurrentLocationBuilder(
         var custody = await custodyRepository.SearchAsync(
             new CustodyRecordFilter(null, CustodyStatus.CheckedOut, null, null, false, clientId), cancellationToken);
         var tags = await trackingReader.GetTagMappingsAsync(cancellationToken);
+        var freshness = policies is null ? null : await policies.LoadAsync(MovementCustodyPolicyTypes.LocationFreshness, clientId, cancellationToken);
 
-        return new CurrentLocationSnapshot(assets, locations, custody, tags);
+        return new CurrentLocationSnapshot(assets, locations, custody, tags, freshness);
     }
 
     public CurrentLocationRow Row(CurrentLocationSnapshot snapshot, RegisteredAsset asset, DateTime now)
@@ -84,9 +93,14 @@ public sealed class CurrentLocationBuilder(
             : tracked is not null ? location!.Technology ?? "Tracking"
             : "Registered";
 
-        var freshness = settings.FreshnessFor(asset.AssetType);
+        // A Location Freshness policy (company → site → category → asset) wins over the configured settings.
+        var policy = snapshot.Freshness is { IsEmpty: false } set
+            ? set.For(asset.SiteId, asset.Category, new[] { asset.Id, asset.RegistrationId, asset.AssetTag }.OfType<string>().ToList()).Rules
+            : null;
+        var freshness = policy?.FreshnessHours is > 0 and var hours ? TimeSpan.FromHours(hours) : settings.FreshnessFor(asset.AssetType);
+        var movingWithin = policy?.MovingWithinMinutes is > 0 and var minutes ? minutes : settings.MovingWithinMinutes;
         var moving = !useVerified && tracked is not null && location!.PreviousLocationPath is not null
-            && location.PlaceSince >= now.AddMinutes(-Math.Max(1, settings.MovingWithinMinutes));
+            && location.PlaceSince >= now.AddMinutes(-Math.Max(1, movingWithin));
 
         string status;
         if (lastSeen is not null)

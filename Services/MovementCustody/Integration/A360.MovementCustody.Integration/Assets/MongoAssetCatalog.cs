@@ -28,7 +28,8 @@ public sealed class MongoAssetCatalog : IAssetCatalog
         .Include("basic_information.status")
         .Include("classification.category")
         .Include("classification.asset_type")
-        .Include("classification.lifecycle_stage");
+        .Include("classification.lifecycle_stage")
+        .Include("location_assignment.location.site_id");
 
     private static readonly FilterDefinitionBuilder<BsonDocument> Filter = Builders<BsonDocument>.Filter;
 
@@ -223,7 +224,8 @@ public sealed class MongoAssetCatalog : IAssetCatalog
             AssetLifecycleMapping.From(status, stage),
             status,
             stage,
-            Text(document, "client_id"));
+            Text(document, "client_id"),
+            Text(Sub(Sub(document, "location_assignment"), "location"), "site_id"));
     }
 
     private static BsonDocument Sub(BsonDocument document, string name) =>

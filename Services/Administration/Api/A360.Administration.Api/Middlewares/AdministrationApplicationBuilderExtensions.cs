@@ -29,6 +29,7 @@ public static class AdministrationApplicationBuilderExtensions
         app.MapAccessPolicyEndpoints();
         app.MapNotificationTemplateEndpoints();
         app.MapNumberingSequenceEndpoints();
+        app.MapMovementCustodyPolicyEndpoints();
         app.MapChecklistItemEndpoints();
         app.MapSystemConfigurationEndpoints();
         app.MapIntegrationEndpoints();

@@ -29,12 +29,16 @@ public sealed record AssetSnapshot(
     AssetLifecycle Lifecycle,
     string? OperationalStatus,
     string? LifecycleStage,
-    string? ClientId)
+    string? ClientId,
+    string? SiteId = null)
 {
     /// <summary>"AR000001 · Forklift 3": what history records keep as the asset's name at transaction time.</summary>
     public string DisplayName => string.IsNullOrWhiteSpace(Name) ? Code : $"{Code} · {Name}";
 
     public bool IsTransactable => Lifecycle == AssetLifecycle.Active;
+
+    /// <summary>Every id the asset is known by (_id, registration id, tag): an Asset-level policy may name any of them.</summary>
+    public IReadOnlyList<string> Keys => new[] { Id, Code, AssetTag }.Where(key => key is not null).Select(key => key!).Distinct().ToList();
 }
 
 /// <summary>An asset linked to another: a parent, a child (sub / connected / supporting asset) or a kit item.</summary>

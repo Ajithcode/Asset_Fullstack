@@ -79,6 +79,11 @@ public static class AdministrationServiceCollectionExtensions
         services.AddScoped<INumberingSequenceRepository>(serviceProvider => serviceProvider.GetRequiredService<NumberingSequenceRepository>());
         services.AddScoped<IMongoIndexConfigurator>(serviceProvider => serviceProvider.GetRequiredService<NumberingSequenceRepository>());
 
+        // Movement & Custody policies (read by the Movement & Custody service)
+        services.AddScoped<MovementCustodyPolicyRepository>();
+        services.AddScoped<IMovementCustodyPolicyRepository>(serviceProvider => serviceProvider.GetRequiredService<MovementCustodyPolicyRepository>());
+        services.AddScoped<IMongoIndexConfigurator>(serviceProvider => serviceProvider.GetRequiredService<MovementCustodyPolicyRepository>());
+
         services.AddScoped<ChecklistItemRepository>();
         services.AddScoped<IChecklistItemRepository>(serviceProvider => serviceProvider.GetRequiredService<ChecklistItemRepository>());
         services.AddScoped<IMongoIndexConfigurator>(serviceProvider => serviceProvider.GetRequiredService<ChecklistItemRepository>());

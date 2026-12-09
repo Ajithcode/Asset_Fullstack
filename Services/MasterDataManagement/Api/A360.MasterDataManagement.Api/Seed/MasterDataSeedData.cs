@@ -1,4 +1,5 @@
 using A360.Domain.Entities;
+using A360.Domain.MasterData;
 using A360.MasterDataManagement.Domain.Entities;
 using A360.MasterDataManagement.Domain.ValueObjects;
 using A360.Repository.Repositories;
@@ -389,6 +390,51 @@ public static class MasterDataSeedData
             Description = "Run-to-failure or easily replaced items (e.g. laptops, peripherals)."
         }, now)
     ];
+
+    // ------------------------------------------------------------------ Movement & Custody pick lists
+
+    /// <summary>Platform defaults shared by every client (no client id); a client can add its own codes next to them.</summary>
+    private static MovementCustodyLookup Shared(MovementCustodyLookup item, DateTime now, int order)
+    {
+        Audit(item, now);
+        item.ClientId = null;
+        item.TenantId = null;
+        item.SortOrder = order;
+        return item;
+    }
+
+    private static IReadOnlyList<MovementCustodyLookup> List(DateTime now, params MovementCustodyLookup[] items) =>
+        items.Select((item, index) => Shared(item, now, (index + 1) * 10)).ToList();
+
+    // The values Movement & Custody used before the lists became master data, so existing records keep matching.
+    public static IReadOnlyList<MovementCustodyLookup> MovementTypes(DateTime now) => List(now,
+        new MovementCustodyLookup { Code = "MT-TRANSFER", Name = "Transfer", Description = "Move between locations of the same site.", IsDefault = true },
+        new MovementCustodyLookup { Code = "MT-RELOCATION", Name = "Relocation", Description = "Permanent change of the asset's home location." },
+        new MovementCustodyLookup { Code = "MT-DEPLOYMENT", Name = "Deployment", Description = "Sent out to where it will be used." },
+        new MovementCustodyLookup { Code = "MT-INTERSITE", Name = "Inter-Site Transfer", Description = "Move to another site.", OffSite = true },
+        new MovementCustodyLookup { Code = "MT-REPAIR", Name = "Repair / Service", Description = "Sent for repair or service.", OffSite = true },
+        new MovementCustodyLookup { Code = "MT-LOAN", Name = "Loan", Description = "Lent out for a period.", OffSite = true },
+        new MovementCustodyLookup { Code = "MT-RETURN", Name = "Return", Description = "Coming back to its home location." },
+        new MovementCustodyLookup { Code = "MT-DISPOSAL", Name = "Disposal", Description = "Leaving for disposal.", OffSite = true });
+
+    public static IReadOnlyList<MovementCustodyLookup> CustodyTypes(DateTime now) => List(now,
+        new MovementCustodyLookup { Code = "CT-PERMANENT", Name = "Permanent", Description = "Held by the custodian until reassigned." },
+        new MovementCustodyLookup { Code = "CT-TEMPORARY", Name = "Temporary", Description = "Held for a period, with an expected return date.", IsDefault = true },
+        new MovementCustodyLookup { Code = "CT-FIELD", Name = "Field Use", Description = "Taken out for work in the field." },
+        new MovementCustodyLookup { Code = "CT-LOAN", Name = "Loan", Description = "Lent to someone outside the owning team." });
+
+    public static IReadOnlyList<MovementCustodyLookup> ReasonCodes(DateTime now) => List(now,
+        new MovementCustodyLookup { Code = "RC-PROJECT", Name = "Project requirement", AppliesTo = ["Movement", "Check-Out", "Reservation", "Custody"] },
+        new MovementCustodyLookup { Code = "RC-MAINT", Name = "Maintenance / repair", AppliesTo = ["Movement", "Check-In", "Cancellation", "Exception"] },
+        new MovementCustodyLookup { Code = "RC-REBALANCE", Name = "Stock rebalancing", AppliesTo = ["Movement"] },
+        new MovementCustodyLookup { Code = "RC-EXT-WORK", Name = "Work not finished", AppliesTo = ["Extension"] },
+        new MovementCustodyLookup { Code = "RC-NOT-NEEDED", Name = "No longer needed", AppliesTo = ["Cancellation", "Release"] },
+        new MovementCustodyLookup { Code = "RC-UNAVAILABLE", Name = "Asset unavailable", AppliesTo = ["Cancellation", "Rejection"] },
+        new MovementCustodyLookup { Code = "RC-POLICY", Name = "Against policy", AppliesTo = ["Rejection"] },
+        new MovementCustodyLookup { Code = "RC-DAMAGED", Name = "Returned damaged", AppliesTo = ["Check-In", "Exception"] },
+        new MovementCustodyLookup { Code = "RC-MISSING", Name = "Asset missing", AppliesTo = ["Exception"] },
+        new MovementCustodyLookup { Code = "RC-REORG", Name = "Reorganisation", AppliesTo = ["Ownership Change", "Custody"] },
+        new MovementCustodyLookup { Code = "RC-OTHER", Name = "Other", RequiresRemarks = true });
 
     // ------------------------------------------------------------------ conditions
 

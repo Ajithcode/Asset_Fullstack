@@ -7,6 +7,7 @@ using A360.Domain.Entities;
 using A360.Repository.Activity;
 using A360.Repository.Repositories;
 using A360.Repository.Sequences;
+using A360.MovementCustody.Integration.Administration;
 using A360.Security;
 using static A360.MovementCustody.Api.Endpoints.EndpointSupport;
 
@@ -65,11 +66,15 @@ public static class CustodyRecordEndpoints
         return Results.Ok(records.Select(CustodyRecordResponse.FromEntity));
     }
 
-    private static IResult GetOptions() => Results.Ok(new CustodyOptionsResponse(
-        CustodianTypes.All,
-        CustodyStatus.All,
-        ["Permanent", "Temporary", "Field Use", "Loan"],
-        ["New", "Good", "Fair", "Poor", "Damaged"]));
+    /// <summary>Custody types come from the Custody Type master (Master Data Management).</summary>
+    private static async Task<IResult> GetOptions(
+        IMasterListProvider masterLists, ICurrentUserAccessor currentUser, CancellationToken cancellationToken) =>
+        Results.Ok(new CustodyOptionsResponse(
+            CustodianTypes.All,
+            CustodyStatus.All,
+            (await masterLists.GetAsync(MasterList.CustodyTypes, currentUser.GetCurrentUser()?.ClientId, null, cancellationToken))
+                .Select(item => item.Name).ToList(),
+            ["New", "Good", "Fair", "Poor", "Damaged"]));
 
     private static async Task<IResult> GetSummaryAsync(
         string? clientId,
@@ -214,7 +219,7 @@ public static class CustodyRecordEndpoints
     private static async Task<IResult> CheckOutAsync(
         CheckOutCustodyRequest request,
         ICustodyRecordRepository repository,
-        ISequenceGenerator sequenceGenerator,
+        INumberingService numbering,
         ICurrentUserAccessor currentUser,
         IEventLogger eventLogger,
         CancellationToken cancellationToken)
@@ -234,7 +239,7 @@ public static class CustodyRecordEndpoints
         }
 
         var record = await NewRecordAsync(
-            sequenceGenerator, currentUser, assetId, request.AssetTag, request.AssetName, request.Custodian!,
+            numbering, currentUser, assetId, request.AssetTag, request.AssetName, request.Custodian!,
             request.CustodyType, request.Purpose, request.CheckedOutAt, request.ConditionOut, request.ExpectedReturnDate,
             request.Remarks, cancellationToken);
         record.AssetMovementId = Text.Clean(request.AssetMovementId);
@@ -394,7 +399,7 @@ public static class CustodyRecordEndpoints
         string id,
         HandoverCustodyRequest request,
         ICustodyRecordRepository repository,
-        ISequenceGenerator sequenceGenerator,
+        INumberingService numbering,
         ICurrentUserAccessor currentUser,
         IEventLogger eventLogger,
         CancellationToken cancellationToken)
@@ -421,7 +426,7 @@ public static class CustodyRecordEndpoints
         }
 
         var next = await NewRecordAsync(
-            sequenceGenerator, currentUser, current.AssetId, current.AssetTag, current.AssetName, request.Custodian!,
+            numbering, currentUser, current.AssetId, current.AssetTag, current.AssetName, request.Custodian!,
             request.CustodyType ?? current.CustodyType, request.Purpose ?? current.Purpose, handedOverAt, request.Condition,
             request.ExpectedReturnDate, request.Remarks, cancellationToken);
         next.PreviousCustodyId = current.Id;
@@ -482,7 +487,7 @@ public static class CustodyRecordEndpoints
 
     /// <summary>A new open (Checked Out) record with the next custody number; not yet saved.</summary>
     internal static async Task<CustodyRecord> NewRecordAsync(
-        ISequenceGenerator sequenceGenerator,
+        INumberingService numbering,
         ICurrentUserAccessor currentUser,
         string assetId,
         string? assetTag,
@@ -498,7 +503,7 @@ public static class CustodyRecordEndpoints
     {
         var user = currentUser.GetCurrentUser();
         var actor = Actor(currentUser);
-        var nextSequence = await sequenceGenerator.GetNextValueAsync(SequenceName, cancellationToken);
+        var number = await numbering.NextAsync("Movement & Custody", "Custody Record", new NumberingDefault(SequenceName, next => $"{NumberPrefix}{next:D6}"), user?.ClientId, cancellationToken);
 
         custodian.CustodianType = CustodianTypes.All.First(type =>
             string.Equals(type, custodian.CustodianType, StringComparison.OrdinalIgnoreCase));
@@ -506,7 +511,7 @@ public static class CustodyRecordEndpoints
 
         return new CustodyRecord
         {
-            CustodyNumber = $"{NumberPrefix}{nextSequence:D6}",
+            CustodyNumber = number,
             AssetId = assetId,
             AssetTag = Text.Clean(assetTag),
             AssetName = Text.Clean(assetName),

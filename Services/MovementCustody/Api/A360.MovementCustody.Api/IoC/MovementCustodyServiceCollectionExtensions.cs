@@ -1,6 +1,7 @@
 using MongoDB.Driver;
 using A360.MovementCustody.Api.Board;
 using A360.MovementCustody.Api.Integration;
+using A360.MovementCustody.Integration.Administration;
 using A360.MovementCustody.Integration.Assets;
 using A360.MovementCustody.Integration.Availability;
 using A360.MovementCustody.Api.Location;
@@ -37,6 +38,7 @@ public static class MovementCustodyServiceCollectionExtensions
         services.AddSingleton(serviceProvider =>
             serviceProvider.GetRequiredService<IMongoClient>().GetDatabase(mongoDbSettings.DatabaseName));
         services.AddSingleton<ISequenceGenerator, MongoSequenceGenerator>();
+        services.AddSingleton<INumberingService, NumberingService>();
 
         // Event log
 
@@ -62,6 +64,12 @@ public static class MovementCustodyServiceCollectionExtensions
         // Assets: master data, lifecycle, parent / child / kit; bookings of retired, disposed or lost assets are cancelled
         services.AddScoped<IAssetCatalog, MongoAssetCatalog>();
         services.AddScoped<IAvailabilityRule, AssetLifecycleRule>();
+        // Administration: policies (company → site → category → asset) and the Movement & Custody pick lists.
+        services.AddSingleton<IPolicyProvider, MongoPolicyProvider>();
+        services.AddSingleton<IMasterListProvider, MongoMasterListProvider>();
+        services.AddScoped<IAvailabilityRule, PolicyRule>();
+        services.AddScoped<IAvailabilityRule, OpenMovementRule>();
+        services.AddScoped<MovementCustodyIntegration>();
         services.AddSingleton(configuration.GetSection(AssetLifecycleSettings.SectionName).Get<AssetLifecycleSettings>()
             ?? new AssetLifecycleSettings());
         services.AddScoped<AssetLifecycleEnforcer>();

@@ -1,5 +1,6 @@
 using MongoDB.Driver;
 using A360.Domain.Entities;
+using A360.Domain.MasterData;
 using A360.MasterDataManagement.Repository.Repositories;
 
 namespace A360.MasterDataManagement.Api.Seed;
@@ -36,6 +37,19 @@ public sealed class MasterDataSeedHostedService : BackgroundService
         catch (Exception exception) when (!stoppingToken.IsCancellationRequested)
         {
             _logger.LogWarning(exception, "Could not give organizations without a code a code.");
+        }
+
+        // Movement & Custody pick lists are platform defaults, not sample data: seeded into empty lists always
+        try
+        {
+            var seededAt = DateTime.UtcNow;
+            await SeedListAsync(MovementCustodyLookupLists.MovementTypes, () => MasterDataSeedData.MovementTypes(seededAt), stoppingToken);
+            await SeedListAsync(MovementCustodyLookupLists.CustodyTypes, () => MasterDataSeedData.CustodyTypes(seededAt), stoppingToken);
+            await SeedListAsync(MovementCustodyLookupLists.ReasonCodes, () => MasterDataSeedData.ReasonCodes(seededAt), stoppingToken);
+        }
+        catch (Exception exception) when (!stoppingToken.IsCancellationRequested)
+        {
+            _logger.LogWarning(exception, "Could not seed the Movement & Custody pick lists.");
         }
 
         if (!_configuration.GetValue("MasterDataManagement:SeedSampleData", true))

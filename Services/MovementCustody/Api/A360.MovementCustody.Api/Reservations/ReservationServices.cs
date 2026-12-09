@@ -15,7 +15,7 @@ public sealed class ReservationServices(
     ReservationAvailability availability,
     ReservationOperations operations,
     ReservationBoardBuilder board,
-    ISequenceGenerator sequences,
+    INumberingService numbering,
     ICurrentUserAccessor currentUser,
     IEventLogger events,
     ReservationSettings settings)
@@ -28,7 +28,7 @@ public sealed class ReservationServices(
     public ReservationAvailability Availability { get; } = availability;
     public ReservationOperations Operations { get; } = operations;
     public ReservationBoardBuilder Board { get; } = board;
-    public ISequenceGenerator Sequences { get; } = sequences;
+    public INumberingService Numbering { get; } = numbering;
     public ICurrentUserAccessor CurrentUser { get; } = currentUser;
     public IEventLogger Events { get; } = events;
     public ReservationSettings Settings { get; } = settings;

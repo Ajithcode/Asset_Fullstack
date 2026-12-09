@@ -103,6 +103,19 @@ public static class MasterDataManagementServiceCollectionExtensions
         services.AddScoped<IConditionRepository>(serviceProvider => serviceProvider.GetRequiredService<ConditionRepository>());
         services.AddScoped<IMongoIndexConfigurator>(serviceProvider => serviceProvider.GetRequiredService<ConditionRepository>());
 
+        // Rooms: the level under floor / zone
+        services.AddScoped<RoomRepository>();
+        services.AddScoped<IRoomRepository>(serviceProvider => serviceProvider.GetRequiredService<RoomRepository>());
+        services.AddScoped<IMongoIndexConfigurator>(serviceProvider => serviceProvider.GetRequiredService<RoomRepository>());
+
+        // Movement & Custody pick lists: movement types, custody types, reason codes
+        services.AddScoped<MovementTypeRepository>();
+        services.AddScoped<IMongoIndexConfigurator>(serviceProvider => serviceProvider.GetRequiredService<MovementTypeRepository>());
+        services.AddScoped<CustodyTypeRepository>();
+        services.AddScoped<IMongoIndexConfigurator>(serviceProvider => serviceProvider.GetRequiredService<CustodyTypeRepository>());
+        services.AddScoped<ReasonCodeRepository>();
+        services.AddScoped<IMongoIndexConfigurator>(serviceProvider => serviceProvider.GetRequiredService<ReasonCodeRepository>());
+
         services.AddScoped<CriticalityRepository>();
         services.AddScoped<ICriticalityRepository>(serviceProvider => serviceProvider.GetRequiredService<CriticalityRepository>());
         services.AddScoped<IMongoIndexConfigurator>(serviceProvider => serviceProvider.GetRequiredService<CriticalityRepository>());

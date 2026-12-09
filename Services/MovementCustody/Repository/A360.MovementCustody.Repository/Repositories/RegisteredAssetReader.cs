@@ -20,7 +20,8 @@ public sealed record RegisteredAsset(
     string? ImageUrl = null,
     string? Condition = null,
     DateTime? WarrantyExpiry = null,
-    string? LifecycleStatus = null)
+    string? LifecycleStatus = null,
+    string? SiteId = null)
 {
     /// <summary>The code shown as Asset ID: the registration id (AR000001), else the tag.</summary>
     public string Code => RegistrationId ?? AssetTag ?? Id;
@@ -67,6 +68,7 @@ public sealed class RegisteredAssetReader : IRegisteredAssetReader
         .Include("classification.asset_type")
         .Include("classification.department")
         .Include("location_assignment.location")
+        .Include("classification.lifecycle_stage")
         .Include("location_assignment.assignment.custodian_department")
         .Include("location_assignment.assignment.ownership_type");
 
@@ -183,7 +185,8 @@ public sealed class RegisteredAssetReader : IRegisteredAssetReader
             FirstImage(basic),
             basic.Text("condition"),
             document.Sub("purchase_warranty").Sub("warranty").Date("warranty_end_date"),
-            basic.Text("status"));
+            basic.Text("status"),
+            location.Text("site_id"));
     }
 
     private static string? FirstImage(BsonDocument basic) =>

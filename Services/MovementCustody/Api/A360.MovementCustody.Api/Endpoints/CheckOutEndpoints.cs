@@ -1,5 +1,6 @@
 using MongoDB.Driver;
 using A360.MovementCustody.Integration.Availability;
+using A360.MovementCustody.Api.Integration;
 using A360.Repository.Transactions;
 using A360.MovementCustody.Api.Board;
 using A360.MovementCustody.Api.Contracts;
@@ -241,14 +242,14 @@ public static class CheckOutEndpoints
         ICustodyRecordRepository custodyRepository,
         IRegisteredAssetReader assetReader,
         IAssetReservationRepository reservationRepository,
-        AvailabilityGuard guard,
-        ISequenceGenerator sequenceGenerator,
+        MovementCustodyIntegration integration,
+        INumberingService numbering,
         ICurrentUserAccessor currentUser,
         IEventLogger eventLogger,
         CancellationToken cancellationToken)
     {
         var (created, problem) = await CreateCheckOutsAsync(
-            request, null, repository, custodyRepository, assetReader, reservationRepository, guard, sequenceGenerator, currentUser,
+            request, null, repository, custodyRepository, assetReader, reservationRepository, integration, numbering, currentUser,
             eventLogger, cancellationToken);
         if (problem is not null)
         {
@@ -273,8 +274,8 @@ public static class CheckOutEndpoints
         ICustodyRecordRepository custodyRepository,
         IRegisteredAssetReader assetReader,
         IAssetReservationRepository reservationRepository,
-        AvailabilityGuard guard,
-        ISequenceGenerator sequenceGenerator,
+        MovementCustodyIntegration integration,
+        INumberingService numbering,
         ICurrentUserAccessor currentUser,
         IEventLogger eventLogger,
         CancellationToken cancellationToken)
@@ -313,11 +314,13 @@ public static class CheckOutEndpoints
 
         try
         {
-            var result = await guard.SaveAsync(
+            var result = await integration.Guard.SaveAsync(
                 new AvailabilityRequest(AvailabilityOperation.CheckOut, assets.Select(asset => asset.Id).ToList(),
-                    period.From, period.To, ExcludeReservationId: reservation?.Id),
+                    period.From, period.To, ExcludeReservationId: reservation?.Id,
+                    ClientId: currentUser.GetCurrentUser()?.ClientId ?? reservation?.ClientId,
+                    CustodianType: request.CheckedOutTo?.CustodianType),
                 token => SaveCheckOutsAsync(request, reservation, assets, period, now, repository, custodyRepository,
-                    reservationRepository, sequenceGenerator, currentUser, token),
+                    reservationRepository, integration, numbering, currentUser, token),
                 saved => saved.Problem is null,
                 cancellationToken);
 
@@ -350,7 +353,8 @@ public static class CheckOutEndpoints
         IAssetCheckOutRepository repository,
         ICustodyRecordRepository custodyRepository,
         IAssetReservationRepository reservationRepository,
-        ISequenceGenerator sequenceGenerator,
+        MovementCustodyIntegration integration,
+        INumberingService numbering,
         ICurrentUserAccessor currentUser,
         CancellationToken cancellationToken)
     {
@@ -388,10 +392,12 @@ public static class CheckOutEndpoints
         {
             foreach (var asset in assets)
             {
-                var sequence = await sequenceGenerator.GetNextValueAsync($"{SequencePrefix}{now.Year}", cancellationToken);
+                var number = await integration.NextNumberAsync("Check-Out",
+                    new NumberingDefault($"{SequencePrefix}{now.Year}", next => $"{NumberPrefix}{now.Year}-{next:D4}"),
+                    user?.ClientId ?? reservation?.ClientId, cancellationToken);
                 var transaction = await repository.CreateAsync(new AssetCheckOut
                 {
-                    TransactionNumber = $"{NumberPrefix}{now.Year}-{sequence:D4}",
+                    TransactionNumber = number,
                     AssetId = asset.Id,
                     AssetCode = asset.Code,
                     AssetTag = asset.AssetTag,
@@ -416,7 +422,7 @@ public static class CheckOutEndpoints
 
                 // The custodian receives the asset in person at check-out, so the custody starts acknowledged.
                 var custody = await CustodyRecordEndpoints.NewRecordAsync(
-                    sequenceGenerator, currentUser, asset.Id, asset.AssetTag, asset.AssetName, CleanCustodian(request.CheckedOutTo!),
+                    numbering, currentUser, asset.Id, asset.AssetTag, asset.AssetName, CleanCustodian(request.CheckedOutTo!),
                     TemporaryCustody, transaction.Purpose, checkedOutAt, transaction.ConditionOut, transaction.ExpectedReturnAt,
                     transaction.Remarks, cancellationToken);
                 custody.CheckOutId = transaction.Id;

@@ -1,3 +1,4 @@
+using A360.Repository.Sequences;
 using A360.Domain.Entities;
 using A360.MovementCustody.Api.Contracts;
 using A360.MovementCustody.Api.Reservations;
@@ -1097,8 +1098,9 @@ public static class ReservationEndpoints
     {
         if (string.IsNullOrEmpty(reservation.ReservationNumber))
         {
-            var sequence = await services.Sequences.GetNextValueAsync($"{SequencePrefix}{now.Year}", cancellationToken);
-            reservation.ReservationNumber = $"{NumberPrefix}{now.Year}-{sequence:D4}";
+            reservation.ReservationNumber = await services.Numbering.NextAsync("Movement & Custody", "Reservation",
+                new NumberingDefault($"{SequencePrefix}{now.Year}", next => $"{NumberPrefix}{now.Year}-{next:D4}"),
+                reservation.ClientId, cancellationToken);
         }
 
         reservation.Status = ReservationStatus.PendingApproval;

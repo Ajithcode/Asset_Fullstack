@@ -1,4 +1,7 @@
 using A360.MovementCustody.Api.Contracts;
+using A360.MovementCustody.Api.Integration;
+using A360.MovementCustody.Integration.Administration;
+using A360.MovementCustody.Integration.Availability;
 using A360.MovementCustody.Api.Validation;
 using A360.MovementCustody.Api.Workflow;
 using A360.MovementCustody.Domain.Entities;
@@ -76,10 +79,14 @@ public static class AssetMovementEndpoints
             .Select(AssetMovementResponse.FromEntity));
     }
 
-    private static IResult GetOptions() => Results.Ok(new AssetMovementOptionsResponse(
-        AssetMovementTypes.All,
-        AssetMovementStatus.All,
-        MovementCustodyValidationExtensions.MovementPriorities));
+    /// <summary>Movement types come from the Movement Type master (Master Data Management).</summary>
+    private static async Task<IResult> GetOptions(
+        MovementCustodyIntegration integration, ICurrentUserAccessor currentUser, CancellationToken cancellationToken) =>
+        Results.Ok(new AssetMovementOptionsResponse(
+            (await integration.MasterLists.GetAsync(MasterList.MovementTypes, currentUser.GetCurrentUser()?.ClientId, null, cancellationToken))
+                .Select(item => item.Name).ToList(),
+            AssetMovementStatus.All,
+            MovementCustodyValidationExtensions.MovementPriorities));
 
     private static async Task<IResult> GetSummaryAsync(
         string? clientId,
@@ -242,27 +249,34 @@ public static class AssetMovementEndpoints
     private static async Task<IResult> CreateMovementAsync(
         AssetMovementRequest request,
         IAssetMovementRepository repository,
-        ISequenceGenerator sequenceGenerator,
+        MovementCustodyIntegration integration,
         MovementApprovalSettings settings,
         ICurrentUserAccessor currentUser,
         IEventLogger eventLogger,
         CancellationToken cancellationToken)
     {
         var errors = request.Validate();
+        await CheckMovementTypeAsync(errors, "MovementType", request.MovementType, integration, currentUser, cancellationToken);
         if (errors.Count > 0)
         {
             return Results.ValidationProblem(errors);
         }
 
-        var busy = await BusyAssetsAsync(repository, request.Assets!, null, cancellationToken);
-        if (busy is not null)
+        try
         {
-            return busy;
+            // The open-movement check, lifecycle and policies run inside the transaction that saves the request.
+            var movement = await integration.Guard.SaveAsync(
+                Availability([request], null, currentUser),
+                token => SaveNewAsync(request, AssetMovementStatus.Requested, repository, integration, settings, currentUser, token),
+                cancellationToken: cancellationToken);
+
+            await eventLogger.LogAsync(EntityName, movement.Id, movement.MovementNumber, EventAction.Created, cancellationToken);
+            return Results.Created($"/api/asset-movements/{movement.Id}", AssetMovementResponse.FromEntity(movement));
         }
-
-        var movement = await SaveNewAsync(request, AssetMovementStatus.Requested, repository, sequenceGenerator, settings, currentUser, eventLogger, cancellationToken);
-
-        return Results.Created($"/api/asset-movements/{movement.Id}", AssetMovementResponse.FromEntity(movement));
+        catch (AvailabilityBlockedException blocked)
+        {
+            return MovementCustodyIntegration.Blocked(blocked, "Assets", AssetLabel(request.Assets));
+        }
     }
 
     /// <summary>
@@ -272,7 +286,7 @@ public static class AssetMovementEndpoints
     private static async Task<IResult> CreateDraftAsync(
         AssetMovementRequest request,
         IAssetMovementRepository repository,
-        ISequenceGenerator sequenceGenerator,
+        MovementCustodyIntegration integration,
         MovementApprovalSettings settings,
         ICurrentUserAccessor currentUser,
         IEventLogger eventLogger,
@@ -284,7 +298,9 @@ public static class AssetMovementEndpoints
             return Results.ValidationProblem(errors);
         }
 
-        var movement = await SaveNewAsync(request, AssetMovementStatus.Draft, repository, sequenceGenerator, settings, currentUser, eventLogger, cancellationToken);
+        // A draft holds nothing, so it is not checked against other bookings until it is submitted.
+        var movement = await SaveNewAsync(request, AssetMovementStatus.Draft, repository, integration, settings, currentUser, cancellationToken);
+        await eventLogger.LogAsync(EntityName, movement.Id, movement.MovementNumber, EventAction.Created, cancellationToken);
 
         return Results.Created($"/api/asset-movements/{movement.Id}", AssetMovementResponse.FromEntity(movement));
     }
@@ -293,7 +309,7 @@ public static class AssetMovementEndpoints
     private static async Task<IResult> CreateBulkMovementsAsync(
         BulkAssetMovementRequest bulk,
         IAssetMovementRepository repository,
-        ISequenceGenerator sequenceGenerator,
+        MovementCustodyIntegration integration,
         MovementApprovalSettings settings,
         ICurrentUserAccessor currentUser,
         IEventLogger eventLogger,
@@ -329,6 +345,8 @@ public static class AssetMovementEndpoints
                 errors[$"Requests[{index}].{field}"] = messages;
             }
 
+            await CheckMovementTypeAsync(errors, $"Requests[{index}].MovementType", request.MovementType, integration, currentUser, cancellationToken);
+
             if (request.Assets is null)
             {
                 continue;
@@ -353,18 +371,32 @@ public static class AssetMovementEndpoints
             return Results.ValidationProblem(errors);
         }
 
-        foreach (var request in bulk.Requests)
+        List<AssetMovement> created;
+        try
         {
-            if (await BusyAssetsAsync(repository, request.Assets!, null, cancellationToken) is { } busy)
-            {
-                return busy;
-            }
+            // One transaction for the whole batch: all requests are saved, or none.
+            created = await integration.Guard.SaveAsync(
+                Availability(bulk.Requests, null, currentUser),
+                async token =>
+                {
+                    var saved = new List<AssetMovement>();
+                    foreach (var request in bulk.Requests)
+                    {
+                        saved.Add(await SaveNewAsync(request, AssetMovementStatus.Requested, repository, integration, settings, currentUser, token));
+                    }
+
+                    return saved;
+                },
+                cancellationToken: cancellationToken);
+        }
+        catch (AvailabilityBlockedException blocked)
+        {
+            return MovementCustodyIntegration.Blocked(blocked, "Requests", AssetLabel(bulk.Requests.SelectMany(request => request.Assets ?? [])));
         }
 
-        var created = new List<AssetMovement>();
-        foreach (var request in bulk.Requests)
+        foreach (var movement in created)
         {
-            created.Add(await SaveNewAsync(request, AssetMovementStatus.Requested, repository, sequenceGenerator, settings, currentUser, eventLogger, cancellationToken));
+            await eventLogger.LogAsync(EntityName, movement.Id, movement.MovementNumber, EventAction.Created, cancellationToken);
         }
 
         return Results.Created("/api/asset-movements", created.Select(AssetMovementResponse.FromEntity));
@@ -378,6 +410,7 @@ public static class AssetMovementEndpoints
         string id,
         AssetMovementRequest request,
         IAssetMovementRepository repository,
+        MovementCustodyIntegration integration,
         MovementApprovalSettings settings,
         ICurrentUserAccessor currentUser,
         IEventLogger eventLogger,
@@ -401,24 +434,22 @@ public static class AssetMovementEndpoints
         }
 
         var errors = isDraft ? request.ValidateDraft() : request.Validate();
+        if (!isDraft)
+        {
+            await CheckMovementTypeAsync(errors, "MovementType", request.MovementType, integration, currentUser, cancellationToken);
+        }
+
         if (errors.Count > 0)
         {
             return Results.ValidationProblem(errors);
         }
 
-        if (!isDraft)
-        {
-            var busy = await BusyAssetsAsync(repository, request.Assets!, id, cancellationToken);
-            if (busy is not null)
-            {
-                return busy;
-            }
-        }
-
         request.ApplyTo(movement);
         if (request.Approvers is not null || movement.ApprovalSteps.Count == 0)
         {
-            movement.ApprovalSteps = MovementWorkflow.BuildSteps(request.Approvers, settings);
+            var approvers = request.Approvers
+                ?? await integration.MovementApproversAsync(AssetIds(movement), movement.ClientId, cancellationToken);
+            movement.ApprovalSteps = MovementWorkflow.BuildSteps(approvers, settings);
             if (!isDraft)
             {
                 MovementWorkflow.Start(movement);
@@ -427,7 +458,22 @@ public static class AssetMovementEndpoints
 
         Stamp(movement, currentUser);
 
-        if (!await repository.UpdateAsync(id, movement, cancellationToken))
+        bool updated;
+        try
+        {
+            updated = isDraft
+                ? await repository.UpdateAsync(id, movement, cancellationToken)
+                : await integration.Guard.SaveAsync(
+                    Availability([request], id, currentUser),
+                    token => repository.UpdateAsync(id, movement, token),
+                    cancellationToken: cancellationToken);
+        }
+        catch (AvailabilityBlockedException blocked)
+        {
+            return MovementCustodyIntegration.Blocked(blocked, "Assets", AssetLabel(request.Assets));
+        }
+
+        if (!updated)
         {
             return Results.NotFound();
         }
@@ -441,6 +487,7 @@ public static class AssetMovementEndpoints
     private static async Task<IResult> SubmitDraftAsync(
         string id,
         IAssetMovementRepository repository,
+        MovementCustodyIntegration integration,
         MovementApprovalSettings settings,
         ICurrentUserAccessor currentUser,
         IEventLogger eventLogger,
@@ -457,21 +504,18 @@ public static class AssetMovementEndpoints
             return Conflict("Status", $"Only a draft can be submitted; this one is {movement.Status}");
         }
 
-        var errors = FormOf(movement).Validate();
+        var form = FormOf(movement);
+        var errors = form.Validate();
+        await CheckMovementTypeAsync(errors, "MovementType", movement.MovementType, integration, currentUser, cancellationToken);
         if (errors.Count > 0)
         {
             return Results.ValidationProblem(errors);
         }
 
-        var busy = await BusyAssetsAsync(repository, movement.Assets, id, cancellationToken);
-        if (busy is not null)
-        {
-            return busy;
-        }
-
         if (movement.ApprovalSteps.Count == 0)
         {
-            movement.ApprovalSteps = MovementWorkflow.BuildSteps(null, settings);
+            movement.ApprovalSteps = MovementWorkflow.BuildSteps(
+                await integration.MovementApproversAsync(AssetIds(movement), movement.ClientId, cancellationToken), settings);
         }
 
         MovementWorkflow.Start(movement);
@@ -479,7 +523,20 @@ public static class AssetMovementEndpoints
         movement.RequestedAt = DateTime.UtcNow;
         Stamp(movement, currentUser);
 
-        if (!await repository.UpdateAsync(id, movement, cancellationToken))
+        bool updated;
+        try
+        {
+            updated = await integration.Guard.SaveAsync(
+                Availability([form], id, currentUser),
+                token => repository.UpdateAsync(id, movement, token),
+                cancellationToken: cancellationToken);
+        }
+        catch (AvailabilityBlockedException blocked)
+        {
+            return MovementCustodyIntegration.Blocked(blocked, "Assets", AssetLabel(movement.Assets));
+        }
+
+        if (!updated)
         {
             return Results.NotFound();
         }
@@ -710,24 +767,25 @@ public static class AssetMovementEndpoints
         return Results.Ok(AssetMovementResponse.FromEntity(movement));
     }
 
+    /// <summary>Numbers and saves a new movement; the caller logs the event once the save has committed.</summary>
     private static async Task<AssetMovement> SaveNewAsync(
         AssetMovementRequest request,
         string status,
         IAssetMovementRepository repository,
-        ISequenceGenerator sequenceGenerator,
+        MovementCustodyIntegration integration,
         MovementApprovalSettings settings,
         ICurrentUserAccessor currentUser,
-        IEventLogger eventLogger,
         CancellationToken cancellationToken)
     {
         var user = currentUser.GetCurrentUser();
         var actor = Actor(currentUser);
         var now = DateTime.UtcNow;
-        var nextSequence = await sequenceGenerator.GetNextValueAsync($"{SequencePrefix}{now.Year}", cancellationToken);
+        var number = await integration.NextNumberAsync("Asset Movement",
+            new NumberingDefault($"{SequencePrefix}{now.Year}", next => $"{NumberPrefix}{now.Year}-{next:D4}"), user?.ClientId, cancellationToken);
 
         var movement = new AssetMovement
         {
-            MovementNumber = $"{NumberPrefix}{now.Year}-{nextSequence:D4}",
+            MovementNumber = number,
             RequestedBy = actor,
             RequestedByName = actor,
             Status = status,
@@ -737,7 +795,8 @@ public static class AssetMovementEndpoints
             CreatedAt = now
         };
         request.ApplyTo(movement);
-        movement.ApprovalSteps = MovementWorkflow.BuildSteps(request.Approvers, settings);
+        var approvers = request.Approvers ?? await integration.MovementApproversAsync(AssetIds(movement), user?.ClientId, cancellationToken);
+        movement.ApprovalSteps = MovementWorkflow.BuildSteps(approvers, settings);
 
         if (status == AssetMovementStatus.Requested)
         {
@@ -745,11 +804,63 @@ public static class AssetMovementEndpoints
             MovementWorkflow.Start(movement);
         }
 
-        movement = await repository.CreateAsync(movement, cancellationToken);
+        return await repository.CreateAsync(movement, cancellationToken);
+    }
 
-        await eventLogger.LogAsync(EntityName, movement.Id, movement.MovementNumber, EventAction.Created, cancellationToken);
+    private static List<string> AssetIds(AssetMovement movement) =>
+        movement.Assets.Select(asset => asset.AssetId).Where(id => !string.IsNullOrWhiteSpace(id)).Distinct().ToList();
 
-        return movement;
+    /// <summary>What a movement request asks the availability guard: its assets, their movement type and its dates.</summary>
+    private static AvailabilityRequest Availability(IEnumerable<AssetMovementRequest> requests, string? excludeMovementId, ICurrentUserAccessor currentUser)
+    {
+        var list = requests.ToList();
+        var types = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var request in list)
+        {
+            foreach (var asset in request.Assets ?? [])
+            {
+                if (!string.IsNullOrWhiteSpace(asset?.AssetId) && !string.IsNullOrWhiteSpace(request.MovementType))
+                {
+                    types[asset.AssetId.Trim()] = request.MovementType.Trim();
+                }
+            }
+        }
+
+        var from = list.Select(request => request.ScheduledDate?.ToUniversalTime()).Where(date => date is not null).Min() ?? DateTime.UtcNow;
+        var until = list.Select(request => request.RequiredBy?.ToUniversalTime()).Where(date => date is not null).Max();
+        var to = until is { } required && required > from ? required : from.AddHours(1);
+
+        return new AvailabilityRequest(
+            AvailabilityOperation.Movement,
+            list.SelectMany(request => request.Assets ?? []).Select(asset => asset?.AssetId?.Trim())
+                .OfType<string>().Where(id => id.Length > 0).Distinct().ToList(),
+            from, to,
+            ExcludeMovementId: excludeMovementId,
+            ClientId: currentUser.GetCurrentUser()?.ClientId,
+            MovementTypeByAsset: types);
+    }
+
+    /// <summary>The movement type must be an active entry of the Movement Type master (code or name).</summary>
+    private static async Task CheckMovementTypeAsync(
+        Dictionary<string, string[]> errors, string field, string? movementType, MovementCustodyIntegration integration,
+        ICurrentUserAccessor currentUser, CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(movementType) || errors.ContainsKey(field))
+        {
+            return;
+        }
+
+        if (await integration.MasterLists.FindAsync(MasterList.MovementTypes, movementType, currentUser.GetCurrentUser()?.ClientId, cancellationToken) is null)
+        {
+            errors[field] = [$"'{movementType}' is not an active movement type"];
+        }
+    }
+
+    private static Func<string, string> AssetLabel(IEnumerable<MovementAsset?>? assets)
+    {
+        var byId = (assets ?? []).OfType<MovementAsset>().Where(asset => !string.IsNullOrWhiteSpace(asset.AssetId))
+            .GroupBy(asset => asset.AssetId.Trim()).ToDictionary(group => group.Key, group => group.First().AssetTag ?? group.Key);
+        return assetId => byId.GetValueOrDefault(assetId, assetId);
     }
 
     /// <summary>A visible movement; a draft only for the user who started it.</summary>
@@ -791,27 +902,4 @@ public static class AssetMovementEndpoints
         movement.RequestedByName,
         // Already checked when saved; a draft whose date has since passed is still caught here.
         movement.RequiredBy);
-
-    /// <summary>409 when any requested asset is already part of another open movement.</summary>
-    private static async Task<IResult?> BusyAssetsAsync(
-        IAssetMovementRepository repository,
-        IEnumerable<MovementAsset> assets,
-        string? excludeId,
-        CancellationToken cancellationToken)
-    {
-        var assetIds = assets.Select(asset => asset.AssetId.Trim()).ToHashSet(StringComparer.Ordinal);
-        var open = await repository.GetOpenForAssetsAsync(assetIds, excludeId, cancellationToken);
-        if (open.Count == 0)
-        {
-            return null;
-        }
-
-        var clashes = open
-            .SelectMany(movement => movement.Assets
-                .Where(asset => assetIds.Contains(asset.AssetId))
-                .Select(asset => $"{asset.AssetTag ?? asset.AssetId} ({movement.MovementNumber})"))
-            .Distinct();
-
-        return Conflict("Assets", $"Already in an open movement: {string.Join(", ", clashes)}");
-    }
 }

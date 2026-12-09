@@ -82,7 +82,7 @@ public static class OwnershipChangeEndpoints
         CreateOwnershipChangeRequest request,
         IOwnershipChangeRequestRepository repository,
         IRegisteredAssetReader assetReader,
-        ISequenceGenerator sequenceGenerator,
+        INumberingService numbering,
         ICurrentUserAccessor currentUser,
         IEventLogger eventLogger,
         CancellationToken cancellationToken)
@@ -136,10 +136,10 @@ public static class OwnershipChangeEndpoints
 
         foreach (var (asset, registered, owner, ownershipType) in plans)
         {
-            var nextSequence = await sequenceGenerator.GetNextValueAsync(SequenceName, cancellationToken);
+            var number = await numbering.NextAsync("Movement & Custody", "Ownership Change", new NumberingDefault(SequenceName, next => $"{NumberPrefix}{next:D6}"), user?.ClientId, cancellationToken);
             var change = await repository.CreateAsync(new OwnershipChangeRequest
             {
-                RequestNumber = $"{NumberPrefix}{nextSequence:D6}",
+                RequestNumber = number,
                 AssetId = asset.AssetId!,
                 AssetTag = Text.Clean(asset.AssetTag) ?? registered?.AssetTag,
                 AssetName = Text.Clean(asset.AssetName) ?? registered?.AssetName,

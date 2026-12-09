@@ -2,6 +2,7 @@ using A360.MovementCustody.Api.Contracts;
 using A360.MovementCustody.Api.Endpoints;
 using A360.MovementCustody.Api.Integration;
 using A360.MovementCustody.Domain.Entities;
+using A360.MovementCustody.Integration.Administration;
 using A360.MovementCustody.Integration.Assets;
 using A360.MovementCustody.Integration.Availability;
 using A360.MovementCustody.Repository.Repositories;
@@ -25,6 +26,8 @@ public sealed class AssetLifecycleIntegrationTests(MongoFixture mongo)
         public required AssetCheckOutRepository CheckOuts { get; init; }
         public required CustodyRecordRepository Custody { get; init; }
         public required AvailabilityGuard Guard { get; init; }
+        public required MovementCustodyIntegration Integration { get; init; }
+        public required INumberingService Numbering { get; init; }
         public required RecordingEventLogger Events { get; init; }
         public required AssetLifecycleEnforcer Enforcer { get; init; }
     }
@@ -49,6 +52,10 @@ public sealed class AssetLifecycleIntegrationTests(MongoFixture mongo)
 
         var catalog = new MongoAssetCatalog(database);
         var events = new RecordingEventLogger();
+        var policies = new MongoPolicyProvider(database);
+        var numbering = new NumberingService(database, new MongoSequenceGenerator(database));
+        var guard = new AvailabilityGuard(mongo.Client, database, [new AssetLifecycleRule(catalog), new PolicyRule(policies, catalog)],
+            new AvailabilityGuardSettings { RequireTransactions = true }, NullLogger<AvailabilityGuard>.Instance);
         return new World
         {
             Database = database,
@@ -57,8 +64,9 @@ public sealed class AssetLifecycleIntegrationTests(MongoFixture mongo)
             CheckOuts = checkOuts,
             Custody = custody,
             Events = events,
-            Guard = new AvailabilityGuard(mongo.Client, database, [new AssetLifecycleRule(catalog)],
-                new AvailabilityGuardSettings { RequireTransactions = true }, NullLogger<AvailabilityGuard>.Instance),
+            Guard = guard,
+            Integration = new MovementCustodyIntegration(guard, policies, new MongoMasterListProvider(database), catalog, numbering),
+            Numbering = numbering,
             Enforcer = new AssetLifecycleEnforcer(mongo.Client, catalog, reservations, movements, events,
                 NullLogger<AssetLifecycleEnforcer>.Instance)
         };
@@ -137,8 +145,8 @@ public sealed class AssetLifecycleIntegrationTests(MongoFixture mongo)
         var (created, problem) = await CheckOutEndpoints.CreateCheckOutsAsync(
             new CheckOutAssetsRequest([drill], new Custodian { CustodianType = "Employee", CustodianName = "Asha" },
                 DateTime.UtcNow.AddDays(1), null, "Site work", null, null, null),
-            null, world.CheckOuts, world.Custody, new RegisteredAssetReader(world.Database), world.Reservations, world.Guard,
-            new MongoSequenceGenerator(world.Database), new FakeCurrentUser(), world.Events, CancellationToken.None);
+            null, world.CheckOuts, world.Custody, new RegisteredAssetReader(world.Database), world.Reservations, world.Integration,
+            world.Numbering, new FakeCurrentUser(), world.Events, CancellationToken.None);
 
         Assert.Empty(created);
         var http = Assert.IsAssignableFrom<IStatusCodeHttpResult>(problem);
@@ -157,8 +165,8 @@ public sealed class AssetLifecycleIntegrationTests(MongoFixture mongo)
         var (created, problem) = await CheckOutEndpoints.CreateCheckOutsAsync(
             new CheckOutAssetsRequest([drill], new Custodian { CustodianType = "Employee", CustodianName = "Asha" },
                 DateTime.UtcNow.AddDays(1), null, "Site work", null, null, null),
-            null, world.CheckOuts, world.Custody, new RegisteredAssetReader(world.Database), world.Reservations, world.Guard,
-            new MongoSequenceGenerator(world.Database), new FakeCurrentUser(), world.Events, CancellationToken.None);
+            null, world.CheckOuts, world.Custody, new RegisteredAssetReader(world.Database), world.Reservations, world.Integration,
+            world.Numbering, new FakeCurrentUser(), world.Events, CancellationToken.None);
 
         Assert.Null(problem);
         var checkOut = Assert.Single(created);
@@ -167,5 +175,25 @@ public sealed class AssetLifecycleIntegrationTests(MongoFixture mongo)
         Assert.NotNull((await world.CheckOuts.GetByIdAsync(checkOut.Id))!.CustodyRecordId);
         Assert.NotNull(await world.Custody.GetCurrentForAssetAsync(drill));
         Assert.Single(world.Events.Events);
+    }
+
+    [Fact]
+    public async Task Check_out_longer_than_the_policy_allows_is_refused_with_409_and_nothing_is_written()
+    {
+        var world = await WorldAsync();
+        var drill = await Seed.AssetAsync(world.Database, "AR000400", "Drill", siteId: "SITE-1");
+        await SeedAdministration.PolicyAsync(world.Database, A360.Domain.Policies.MovementCustodyPolicyTypes.CheckOut,
+            A360.Domain.Policies.PolicyScopeLevels.Site, "SITE-1", new() { MaxDurationHours = 8 }, "Site 1: same day");
+
+        var (created, problem) = await CheckOutEndpoints.CreateCheckOutsAsync(
+            new CheckOutAssetsRequest([drill], new Custodian { CustodianType = "Employee", CustodianName = "Asha" },
+                DateTime.UtcNow.AddDays(2), null, "Site work", null, null, null),
+            null, world.CheckOuts, world.Custody, new RegisteredAssetReader(world.Database), world.Reservations, world.Integration,
+            world.Numbering, new FakeCurrentUser(), world.Events, CancellationToken.None);
+
+        Assert.Empty(created);
+        Assert.Equal(StatusCodes.Status409Conflict, Assert.IsAssignableFrom<IStatusCodeHttpResult>(problem).StatusCode);
+        Assert.Equal(0, await world.Database.GetCollection<AssetCheckOut>("asset_check_outs").CountDocumentsAsync(FilterDefinition<AssetCheckOut>.Empty));
+        Assert.Equal(0, await world.Database.GetCollection<CustodyRecord>("custody_records").CountDocumentsAsync(FilterDefinition<CustodyRecord>.Empty));
     }
 }

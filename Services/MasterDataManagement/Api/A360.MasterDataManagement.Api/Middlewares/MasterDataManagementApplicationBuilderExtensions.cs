@@ -38,6 +38,8 @@ public static class MasterDataManagementApplicationBuilderExtensions
         app.MapAssetModelEndpoints();
         app.MapManufacturerEndpoints();
         app.MapConditionEndpoints();
+        app.MapMovementCustodyLookupEndpoints();
+        app.MapRoomEndpoints();
         app.MapCriticalityEndpoints();
         app.MapEmployeeEndpoints();
         app.MapTechnicianEndpoints();

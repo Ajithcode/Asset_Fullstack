@@ -41,7 +41,9 @@ public static class Seed
         string status = "Active",
         string? lifecycleStage = "In Use",
         string? tag = null,
-        bool deleted = false)
+        bool deleted = false,
+        string? siteId = null,
+        string category = "Tools")
     {
         var id = ObjectId.GenerateNewId();
         await database.GetCollection<BsonDocument>("AssetRegistration").InsertOneAsync(new BsonDocument
@@ -60,9 +62,14 @@ public static class Seed
                     { "images", new BsonArray { "https://media/x.png" } }
                 }
             },
+            { "location_assignment", new BsonDocument
+                {
+                    { "location", new BsonDocument { { "site_id", siteId is null ? BsonNull.Value : siteId } } }
+                }
+            },
             { "classification", new BsonDocument
                 {
-                    { "category", "Tools" },
+                    { "category", category },
                     { "asset_type", "Drill" },
                     { "lifecycle_stage", lifecycleStage is null ? BsonNull.Value : lifecycleStage }
                 }
@@ -75,4 +82,48 @@ public static class Seed
         database.GetCollection<BsonDocument>("AssetRegistration").UpdateOneAsync(
             Builders<BsonDocument>.Filter.Eq("_id", ObjectId.Parse(id)),
             Builders<BsonDocument>.Update.Set("basic_information.status", status));
+}
+
+/// <summary>Writes Administration / Master Data documents the way those modules store them.</summary>
+public static class SeedAdministration
+{
+    public static Task PolicyAsync(
+        IMongoDatabase database,
+        string policyType,
+        string scopeLevel,
+        string? scopeId,
+        A360.Domain.Policies.MovementCustodyPolicyRules rules,
+        string name = "Policy",
+        string status = "Active",
+        DateTime? effectiveFrom = null,
+        DateTime? effectiveTo = null,
+        string? clientId = null) =>
+        database.GetCollection<BsonDocument>(A360.Domain.Policies.MovementCustodyPolicyTypes.CollectionName).InsertOneAsync(new BsonDocument
+        {
+            { "policy_id", $"POL-{Guid.NewGuid():N}"[..12] },
+            { "policy_name", name },
+            { "policy_type", policyType },
+            { "scope_level", scopeLevel },
+            { "scope_id", scopeId is null ? BsonNull.Value : scopeId },
+            { "scope_name", scopeId is null ? BsonNull.Value : scopeId },
+            { "rules", rules.ToBsonDocument() },
+            { "effective_from", effectiveFrom is null ? BsonNull.Value : effectiveFrom.Value },
+            { "effective_to", effectiveTo is null ? BsonNull.Value : effectiveTo.Value },
+            { "status", status },
+            { "is_deleted", false },
+            { "client_id", clientId is null ? BsonNull.Value : clientId }
+        });
+
+    public static Task LookupAsync(IMongoDatabase database, string collection, string code, string name, int order = 0,
+        string status = "Active", string? clientId = null, params string[] appliesTo) =>
+        database.GetCollection<BsonDocument>(collection).InsertOneAsync(new BsonDocument
+        {
+            { "code", code },
+            { "name", name },
+            { "sort_order", order },
+            { "applies_to", new BsonArray(appliesTo) },
+            { "status", status },
+            { "is_deleted", false },
+            { "client_id", clientId is null ? BsonNull.Value : clientId }
+        });
 }

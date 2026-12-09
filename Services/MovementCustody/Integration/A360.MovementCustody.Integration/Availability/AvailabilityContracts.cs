@@ -10,6 +10,9 @@ public enum AvailabilityOperation
 
 /// <summary>What is about to be saved: which assets, for which period, and which own records to ignore.</summary>
 /// <param name="ExcludeReservationId">The reservation being fulfilled or edited: it does not conflict with itself.</param>
+/// <param name="ClientId">Whose policies apply.</param>
+/// <param name="CustodianType">Check-out / custody: Employee, Department, Vendor or Other.</param>
+/// <param name="MovementTypeByAsset">Movement type per asset id (a bulk request may mix types).</param>
 public sealed record AvailabilityRequest(
     AvailabilityOperation Operation,
     IReadOnlyCollection<string> AssetIds,
@@ -17,7 +20,14 @@ public sealed record AvailabilityRequest(
     DateTime ToUtc,
     string? ExcludeReservationId = null,
     string? ExcludeCheckOutId = null,
-    string? ExcludeMovementId = null);
+    string? ExcludeMovementId = null,
+    string? ClientId = null,
+    string? CustodianType = null,
+    IReadOnlyDictionary<string, string>? MovementTypeByAsset = null)
+{
+    public string? MovementTypeOf(string assetId) =>
+        MovementTypeByAsset is not null && MovementTypeByAsset.TryGetValue(assetId, out var type) ? type : null;
+}
 
 /// <summary>Why one asset cannot be used.</summary>
 /// <param name="Source">The module that blocks it, e.g. Assets, Maintenance, Inspection.</param>

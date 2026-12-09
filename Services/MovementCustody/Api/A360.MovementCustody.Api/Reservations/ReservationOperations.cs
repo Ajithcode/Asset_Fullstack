@@ -2,7 +2,7 @@ using A360.MovementCustody.Api.Contracts;
 using A360.MovementCustody.Api.Endpoints;
 using A360.MovementCustody.Api.Validation;
 using A360.MovementCustody.Domain.Entities;
-using A360.MovementCustody.Integration.Availability;
+using A360.MovementCustody.Api.Integration;
 using A360.MovementCustody.Repository.Repositories;
 using A360.Domain.Entities;
 using A360.Repository.Activity;
@@ -21,8 +21,8 @@ public sealed class ReservationOperations(
     IAssetCheckOutRepository checkOutRepository,
     ICustodyRecordRepository custodyRepository,
     IRegisteredAssetReader assetReader,
-    AvailabilityGuard guard,
-    ISequenceGenerator sequenceGenerator,
+    MovementCustodyIntegration integration,
+    INumberingService numbering,
     ICurrentUserAccessor currentUser,
     IEventLogger eventLogger,
     ReservationSettings settings,
@@ -114,7 +114,7 @@ public sealed class ReservationOperations(
 
                 var (created, problem) = await CheckOutEndpoints.CreateCheckOutsAsync(
                     request, reservation, checkOutRepository, custodyRepository, assetReader, reservationRepository,
-                    guard, sequenceGenerator, currentUser, eventLogger, cancellationToken);
+                    integration, numbering, currentUser, eventLogger, cancellationToken);
 
                 if (problem is null)
                 {

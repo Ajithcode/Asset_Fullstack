@@ -119,7 +119,7 @@ public static class OwnershipAssignmentEndpoints
     private static async Task<IResult> CreateAssignmentsAsync(
         CreateOwnershipAssignmentRequest request,
         IOwnershipAssignmentRepository repository,
-        ISequenceGenerator sequenceGenerator,
+        INumberingService numbering,
         ICurrentUserAccessor currentUser,
         IEventLogger eventLogger,
         CancellationToken cancellationToken)
@@ -166,10 +166,10 @@ public static class OwnershipAssignmentEndpoints
 
         foreach (var asset in assets)
         {
-            var nextSequence = await sequenceGenerator.GetNextValueAsync(SequenceName, cancellationToken);
+            var number = await numbering.NextAsync("Movement & Custody", "Ownership Assignment", new NumberingDefault(SequenceName, next => $"{NumberPrefix}{next:D6}"), user?.ClientId, cancellationToken);
             var assignment = await repository.CreateAsync(new OwnershipAssignment
             {
-                AssignmentNumber = $"{NumberPrefix}{nextSequence:D6}",
+                AssignmentNumber = number,
                 AssetId = asset.AssetId!,
                 AssetTag = Text.Clean(asset.AssetTag),
                 AssetName = Text.Clean(asset.AssetName),
@@ -262,7 +262,7 @@ public static class OwnershipAssignmentEndpoints
         string id,
         ReassignOwnershipRequest request,
         IOwnershipAssignmentRepository repository,
-        ISequenceGenerator sequenceGenerator,
+        INumberingService numbering,
         ICurrentUserAccessor currentUser,
         IEventLogger eventLogger,
         CancellationToken cancellationToken)
@@ -297,10 +297,10 @@ public static class OwnershipAssignmentEndpoints
 
         await eventLogger.LogAsync(EntityName, current.Id, $"{current.AssignmentNumber}: Released (reassigned)", EventAction.Updated, cancellationToken);
 
-        var nextSequence = await sequenceGenerator.GetNextValueAsync(SequenceName, cancellationToken);
+        var number = await numbering.NextAsync("Movement & Custody", "Ownership Assignment", new NumberingDefault(SequenceName, next => $"{NumberPrefix}{next:D6}"), user?.ClientId, cancellationToken);
         var reassigned = await repository.CreateAsync(new OwnershipAssignment
         {
-            AssignmentNumber = $"{NumberPrefix}{nextSequence:D6}",
+            AssignmentNumber = number,
             AssetId = current.AssetId,
             AssetTag = current.AssetTag,
             AssetName = current.AssetName,
