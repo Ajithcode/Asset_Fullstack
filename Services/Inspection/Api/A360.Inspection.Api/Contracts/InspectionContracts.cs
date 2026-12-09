@@ -125,6 +125,7 @@ public sealed record CreateInspectionRequest : InspectionFields
         };
 
         ApplyFields(inspection);
+        inspection.OverallResult = InspectionResults.Overall(inspection);
         return inspection;
     }
 }
@@ -137,6 +138,7 @@ public sealed record UpdateInspectionRequest : InspectionFields
     {
         ApplyFields(inspection);
         inspection.Status = Status ?? inspection.Status;
+        inspection.OverallResult = InspectionResults.Overall(inspection);
         inspection.UpdatedBy = UpdatedBy;
         inspection.UpdatedAt = DateTime.UtcNow;
     }
@@ -150,6 +152,9 @@ public sealed record InspectionResponse : AuditResponse
     }
 
     public string InspectionCode { get; init; } = string.Empty;
+
+    /// <summary>Pass, Fail, or null while not completed without failures.</summary>
+    public string? OverallResult { get; init; }
 
     public string Title { get; init; } = default!;
 
@@ -242,6 +247,7 @@ public sealed record InspectionResponse : AuditResponse
             StartedAt = inspection.StartedAt,
             CompletedAt = inspection.CompletedAt,
             FindingsCount = inspection.FindingsCount,
+            OverallResult = inspection.OverallResult ?? InspectionResults.Overall(inspection),
             ChecklistCode = inspection.ChecklistCode,
             ChecklistName = inspection.ChecklistName,
             Responses = inspection.Responses,

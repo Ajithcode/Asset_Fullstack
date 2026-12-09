@@ -29,6 +29,7 @@
     <ProjectReference Include="..\..\Integration\A360.MovementCustody.Integration\A360.MovementCustody.Integration.csproj" />
     <ProjectReference Include="..\..\..\Workflows\Repository\A360.Workflows.Repository\A360.Workflows.Repository.csproj" />
     <ProjectReference Include="..\..\..\Maintenance\Api\A360.Maintenance.Api\A360.Maintenance.Api.csproj" />
+    <ProjectReference Include="..\..\..\Inspection\Domain\A360.Inspection.Domain\A360.Inspection.Domain.csproj" />
   </ItemGroup>
 
 </Project>

@@ -1,3 +1,4 @@
+using A360.MovementCustody.Integration.Inspection;
 using A360.MovementCustody.Integration.Maintenance;
 using MongoDB.Driver;
 using A360.MovementCustody.Api.Board;
@@ -79,6 +80,11 @@ public static class MovementCustodyServiceCollectionExtensions
         services.AddSingleton(configuration.GetSection(MaintenanceIntegrationSettings.SectionName).Get<MaintenanceIntegrationSettings>()
                               ?? new MaintenanceIntegrationSettings());
         services.AddScoped<IAvailabilityRule, MaintenanceRule>();
+        // Inspection: failed inspection, critical findings, overdue statutory inspection, calibration validity.
+        services.AddSingleton(configuration.GetSection(InspectionIntegrationSettings.SectionName).Get<InspectionIntegrationSettings>()
+                              ?? new InspectionIntegrationSettings());
+        services.AddScoped<IInspectionStatusReader, MongoInspectionStatusReader>();
+        services.AddScoped<IAvailabilityRule, InspectionRule>();
         services.AddScoped<MaintenanceHandoff>();
         services.AddScoped<MovementCustodyIntegration>();
 

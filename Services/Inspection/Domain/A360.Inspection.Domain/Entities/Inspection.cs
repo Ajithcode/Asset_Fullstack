@@ -143,6 +143,10 @@ public sealed class Inspection : BaseEntity
     [BsonElement("completed_at")]
     public string? CompletedAt { get; set; }
 
+    /// <summary>Pass or Fail (see <see cref="InspectionResults.Overall"/>); kept up to date on every save.</summary>
+    [BsonElement("overall_result")]
+    public string? OverallResult { get; set; }
+
     [BsonElement("findings_count")]
     public int FindingsCount { get; set; }
 

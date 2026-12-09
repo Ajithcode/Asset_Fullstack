@@ -8,6 +8,9 @@ public abstract record CalibrationInstrumentFields
 {
     public string? InstrumentName { get; init; }
 
+    /// <summary>The asset this instrument is (registration id or tag); "" unlinks it.</summary>
+    public string? AssetId { get; init; }
+
     public string? SerialNumber { get; init; }
 
     public string? Location { get; init; }
@@ -50,6 +53,7 @@ public abstract record CalibrationInstrumentFields
     {
         instrument.InstrumentName = InstrumentName ?? instrument.InstrumentName;
         instrument.SerialNumber = SerialNumber ?? instrument.SerialNumber;
+        instrument.AssetId = AssetId is null ? instrument.AssetId : string.IsNullOrWhiteSpace(AssetId) ? null : AssetId.Trim();
         instrument.Location = Location ?? instrument.Location;
         instrument.Range = Range ?? instrument.Range;
         instrument.Unit = Unit ?? instrument.Unit;
@@ -122,6 +126,8 @@ public sealed record CalibrationInstrumentResponse : AuditResponse
 
     public string InstrumentName { get; init; } = default!;
 
+    public string? AssetId { get; init; }
+
     public string SerialNumber { get; init; } = default!;
 
     public string Location { get; init; } = default!;
@@ -164,6 +170,7 @@ public sealed record CalibrationInstrumentResponse : AuditResponse
         {
             InstrumentCode = instrument.InstrumentCode,
             InstrumentName = instrument.InstrumentName,
+            AssetId = instrument.AssetId,
             SerialNumber = instrument.SerialNumber,
             Location = instrument.Location,
             Range = instrument.Range,

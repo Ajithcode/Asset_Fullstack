@@ -44,6 +44,10 @@ public sealed class CalibrationInstrument : BaseEntity
     [BsonElement("instrument_name")]
     public string InstrumentName { get; set; } = string.Empty;
 
+    /// <summary>The asset this instrument is (asset registration id or tag), so its calibration counts for that asset.</summary>
+    [BsonElement("asset_id")]
+    public string? AssetId { get; set; }
+
     [BsonElement("serial_number")]
     public string SerialNumber { get; set; } = string.Empty;
 
