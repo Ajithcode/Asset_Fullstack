@@ -38,6 +38,9 @@ $Services = @(
   @('reportanalytics',      'Services/ReportAnalytics/Api/A360.ReportAnalytics.Api',             'A360.ReportAnalytics.Api.dll',       5480),
   @('tracking',             'Services/Tracking/Api/A360.Tracking.Api',                           'A360.Tracking.Api.dll',              5490),
   @('masterdatamanagement', 'Services/MasterDataManagement/Api/A360.MasterDataManagement.Api',     'A360.MasterDataManagement.Api.dll',  5500),
+  @('movementcustody',      'Services/MovementCustody/Api/A360.MovementCustody.Api',               'A360.MovementCustody.Api.dll',       5510),
+  @('contracts',            'Services/Contracts/Api/A360.Contracts.Api',                         'A360.Contracts.Api.dll',             5520),
+  @('notifications',        'Services/Notifications/Api/A360.Notifications.Api',                 'A360.Notifications.Api.dll',         5530),
   @('apigateway',           'ApiGateway/A360.ApiGateway',                                        'A360.ApiGateway.dll',                5296)
 )
 

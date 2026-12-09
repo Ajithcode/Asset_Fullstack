@@ -47,15 +47,19 @@ public static class ApiGatewayApplicationBuilderExtensions
             app.UseSwaggerUI(options =>
             {
                 options.SwaggerEndpoint("/openapi/all.json", "All Services (Aggregated)");
+                options.SwaggerEndpoint("/user-account/swagger/v1/swagger.json", "User Account Service");
                 options.SwaggerEndpoint("/media/swagger/v1/swagger.json", "Media Service");
                 options.SwaggerEndpoint("/asset/swagger/v1/swagger.json", "Asset Service");
+                options.SwaggerEndpoint("/inspection/swagger/v1/swagger.json", "Inspection Service");
                 options.SwaggerEndpoint("/eventlog/swagger/v1/swagger.json", "Event Log Service");
                 options.SwaggerEndpoint("/maintenance/swagger/v1/swagger.json", "Maintenance Service");
                 options.SwaggerEndpoint("/wip/swagger/v1/swagger.json", "WIP Service");
+                options.SwaggerEndpoint("/workflows/swagger/v1/swagger.json", "Workflows Service");
                 options.SwaggerEndpoint("/dashboard/swagger/v1/swagger.json", "Dashboard Service");
                 options.SwaggerEndpoint("/report-analytics/swagger/v1/swagger.json", "Report Analytics Service");
                 options.SwaggerEndpoint("/administration/swagger/v1/swagger.json", "Administration Service");
                 options.SwaggerEndpoint("/tracking/swagger/v1/swagger.json", "Tracking & IoT Service");
+                options.SwaggerEndpoint("/movement-custody/swagger/v1/swagger.json", "Movement & Custody Service");
                 options.SwaggerEndpoint("/master-data-management/swagger/v1/swagger.json", "Master Data Management Service");
 
                 options.RoutePrefix = "swagger";
@@ -123,6 +127,13 @@ public static class ApiGatewayApplicationBuilderExtensions
                     gatewaySwaggerUrl = "/tracking/swagger/v1/swagger.json",
                     serviceBaseUrl = "http://172.16.100.26:5490",
                     healthUrl = "/tracking/health"
+               },
+                new
+               {
+                    service = "MovementCustody",
+                    gatewaySwaggerUrl = "/movement-custody/swagger/v1/swagger.json",
+                    serviceBaseUrl = "http://172.16.100.26:5510",
+                    healthUrl = "/movement-custody/health"
                },
                 new
                {

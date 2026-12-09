@@ -150,6 +150,7 @@ public static class AuditClassifier
         ["MasterDataManagement"] = "Master Data Management",
         ["ReportAnalytics"] = "Reports & Analytics",
         ["Tracking"] = "Tracking & IoT",
+        ["MovementCustody"] = "Movement & Custody",
         ["UserAccount"] = "Security",
         ["Dashboard"] = "Dashboard",
         ["Inspection"] = "Inspection",

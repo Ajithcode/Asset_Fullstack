@@ -10,7 +10,7 @@ fi
 export MongoDb__ConnectionString="$MONGODB_URI"
 export ASPNETCORE_ENVIRONMENT="${ASPNETCORE_ENVIRONMENT:-Production}"
 
-# 13 .NET processes share one container: workstation GC keeps each one's memory small (server GC reserves
+# 16 .NET processes share one container: workstation GC keeps each one's memory small (server GC reserves
 # heaps per CPU core), so the whole backend fits hosts with little RAM such as Render.
 export DOTNET_gcServer="${DOTNET_gcServer:-0}"
 export DOTNET_GCConserveMemory="${DOTNET_GCConserveMemory:-5}"
@@ -39,6 +39,9 @@ declare -A SERVICES=(
   ["reportanalytics"]="A360.ReportAnalytics.Api.dll:5480"
   ["tracking"]="A360.Tracking.Api.dll:5490"
   ["masterdatamanagement"]="A360.MasterDataManagement.Api.dll:5500"
+  ["movementcustody"]="A360.MovementCustody.Api.dll:5510"
+  ["contracts"]="A360.Contracts.Api.dll:5520"
+  ["notifications"]="A360.Notifications.Api.dll:5530"
 )
 
 for name in "${!SERVICES[@]}"; do

@@ -19,6 +19,11 @@ services:
       Integrations__SecretEncryptionKey: ${Integrations__SecretEncryptionKey:?set Integrations__SecretEncryptionKey in .env.local}
       # Media builds file links from this: the Media service's own published port
       BaseUrl: http://localhost:5300
+      # ERP connector (Contracts & ERP): off until set in .env.local; the credential is never kept in appsettings
+      Erp__Enabled: ${Erp__Enabled:-false}
+      Erp__BaseUrl: ${Erp__BaseUrl:-}
+      Erp__AuthHeaderName: ${Erp__AuthHeaderName:-Authorization}
+      Erp__AuthHeaderValue: ${Erp__AuthHeaderValue:-}
     ports:
       - "5296:5296" # API gateway
       - "5300:5300" # Media (uploads)
@@ -32,6 +37,9 @@ services:
       - "5480:5480" # Report Analytics
       - "5490:5490" # Tracking & IoT
       - "5500:5500" # Master Data Management
+      - "5510:5510" # Movement & Custody
+      - "5520:5520" # Contracts & ERP
+      - "5530:5530" # Notifications
       # Not published, reachable only through the gateway:
       # - UserAccount (5018): the gateway exposes only its sign-in routes (/api/auth); its own user / role endpoints
       #   must stay internal (Administration calls them inside the container)
