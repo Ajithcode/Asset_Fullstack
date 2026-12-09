@@ -1,291 +1,271 @@
-<section class="jt-page">
-  <!-- ===== Header ===== -->
-  <div class="page-head">
+<section class="jm-page">
+  <div class="jm-head wip-head">
+    <span class="jm-head-icon"><lucide-icon [img]="icons.Activity" [size]="26"></lucide-icon></span>
     <div class="grow">
-      <nav class="breadcrumb" aria-label="Breadcrumb">
-        <a routerLink="/wip-operations">WIP / Operations</a>
-        <span class="sep" aria-hidden="true">›</span>
-        <span class="crumb-current">Progress Log</span>
-      </nav>
       <h1>Progress Log</h1>
-      <p class="subtitle">Record job execution updates, completed work and supporting evidence</p>
     </div>
-    <div class="head-actions">
-      <button type="button" class="btn btn-outline" (click)="exportLog()"><lucide-icon [img]="icons.Upload" [size]="17"></lucide-icon>Export Log</button>
-      <button type="button" class="btn btn-primary" (click)="tab = 'timeline'"><lucide-icon [img]="icons.Plus" [size]="18"></lucide-icon>Add Progress Update</button>
+    <div class="wip-kpis">
+      <div class="kpi"><span class="kpi-ic kpi-ic--blue"><lucide-icon [img]="icons.ClipboardList" [size]="22"></lucide-icon></span><div><strong>{{ total }}</strong><span>Total Jobs</span></div></div>
+      <div class="kpi"><span class="kpi-ic kpi-ic--green"><lucide-icon [img]="icons.CircleCheck" [size]="22"></lucide-icon></span><div><strong>{{ countOf('On Track') }}</strong><span>On Track</span></div></div>
+      <div class="kpi"><span class="kpi-ic kpi-ic--amber"><lucide-icon [img]="icons.CircleAlert" [size]="22"></lucide-icon></span><div><strong>{{ countOf('At Risk') }}</strong><span>At Risk</span></div></div>
+      <div class="kpi"><span class="kpi-ic kpi-ic--red"><lucide-icon [img]="icons.CircleX" [size]="22"></lucide-icon></span><div><strong>{{ countOf('Delayed') }}</strong><span>Delayed</span></div></div>
+      <div class="kpi"><span class="kpi-ic kpi-ic--blue"><lucide-icon [img]="icons.ChartColumn" [size]="22"></lucide-icon></span><div><strong>{{ overall }}%</strong><span>Overall Progress</span></div></div>
     </div>
+    <button type="button" class="btn btn-primary" (click)="openDialog()"><lucide-icon [img]="icons.Plus" [size]="18"></lucide-icon>Add Progress</button>
   </div>
 
-  <!-- ===== Job ===== -->
-  <div class="card job-strip">
-    <img *ngIf="job.image" class="job-img" [src]="job.image" alt="" />
-    <div class="grow job-name">
-      <a class="job-link plain" routerLink="/wip-operations/job-orders" [queryParams]="{ code: job.code }">{{ job.code }}</a> • {{ job.name }}
-      <span class="pill pill--green"><span class="dot-sm"></span>{{ job.status }}</span>
-    </div>
-    <div class="strip-cell"><lucide-icon class="c-blue" [img]="icons.MapPin" [size]="20"></lucide-icon><span><span class="strip-label">Site</span><strong>{{ job.site }}</strong></span></div>
-    <div class="strip-cell"><lucide-icon class="c-blue" [img]="icons.Layers" [size]="20"></lucide-icon><span><span class="strip-label">Current Stage</span><strong>{{ currentStage }}</strong></span></div>
+  <!-- Filters -->
+  <div class="card filters">
+    <label class="search"><input class="control" [(ngModel)]="search" name="search" placeholder="Search by Job No. / Title / Asset / Location..." /><lucide-icon [img]="icons.Search" [size]="18"></lucide-icon></label>
+    <label class="filter"><span>Job Order</span><select [(ngModel)]="fJob" name="fJob"><option value="">All Jobs</option><option *ngFor="let j of jobs" [value]="j.code">{{ j.code }}</option></select></label>
+    <label class="filter"><span>Process</span><select [(ngModel)]="fProcess" name="fProcess"><option value="">All Processes</option><option *ngFor="let x of processes" [value]="x">{{ x }}</option></select></label>
+    <label class="filter"><span>Stage</span><select [(ngModel)]="fStage" name="fStage"><option value="">All Stages</option><option *ngFor="let x of stages" [value]="x">{{ x }}</option></select></label>
+    <label class="filter"><span>Status</span><select [(ngModel)]="fStatus" name="fStatus"><option value="">All Status</option><option *ngFor="let x of statuses" [value]="x">{{ x }}</option></select></label>
+    <button type="button" class="link-btn" (click)="resetFilters()"><lucide-icon [img]="icons.RotateCcw" [size]="16"></lucide-icon>Reset</button>
+    <span class="grow"></span>
+    <button type="button" class="icon-btn" [class.is-on]="view === 'list'" (click)="view = 'list'" aria-label="List view"><lucide-icon [img]="icons.List" [size]="18"></lucide-icon></button>
+    <button type="button" class="icon-btn" [class.is-on]="view === 'grid'" (click)="view = 'grid'" aria-label="Card view"><lucide-icon [img]="icons.Calendar" [size]="18"></lucide-icon></button>
+    <button type="button" class="icon-btn" (click)="exportCsv()" aria-label="Export CSV" title="Export CSV"><lucide-icon [img]="icons.Download" [size]="18"></lucide-icon></button>
   </div>
 
-  <nav class="card tabs pl-tabs" role="tablist" aria-label="Progress sections">
-    <button type="button" role="tab" *ngFor="let x of tabs" class="tab" [class.is-active]="tab === x.key" [attr.aria-selected]="tab === x.key" (click)="tab = x.key">{{ x.label }}</button>
-  </nav>
-
-  <!-- ===== KPIs ===== -->
-  <div class="kpis">
-    <button type="button" class="kpi" (click)="tab = 'stages'"><span class="kpi-ic kpi-ic--blue"><lucide-icon [img]="icons.CircleCheckBig" [size]="22"></lucide-icon></span>
-      <span><span class="kpi-label">Task Progress</span><span class="kpi-line"><strong class="kpi-value">{{ taskPct }}%</strong><span class="muted">{{ doneTasks }} of {{ allTasks.length }} tasks</span></span></span></button>
-    <button type="button" class="kpi" (click)="tab = 'outputs'"><span class="kpi-ic"><lucide-icon [img]="icons.Boxes" [size]="22"></lucide-icon></span>
-      <span><span class="kpi-label">Accepted Output</span><strong class="kpi-value">{{ accepted }} / {{ outputJob.planned }} <small>units</small></strong></span></button>
-    <button type="button" class="kpi" (click)="tab = 'entries'"><span class="kpi-ic"><lucide-icon [img]="icons.UsersRound" [size]="22"></lucide-icon></span>
-      <span><span class="kpi-label">Labor Logged</span><strong class="kpi-value">{{ laborHours }} hours</strong></span></button>
-    <button type="button" class="kpi" (click)="tab = 'review'"><span class="kpi-ic kpi-ic--red"><lucide-icon [img]="icons.TriangleAlert" [size]="22"></lucide-icon></span>
-      <span><span class="kpi-label">Open Blockers</span><strong class="kpi-value" [class.c-bad]="openBlockers.length">{{ openBlockers.length }}</strong></span></button>
-  </div>
-
-  <!-- =================== Activity timeline =================== -->
-  <div *ngIf="tab === 'timeline'" class="pl-grid">
-    <div class="col">
-      <section class="box" aria-labelledby="pl-tl">
-        <div class="tl-head">
-          <h3 id="pl-tl" class="grow">Execution Timeline</h3>
-          <label class="field"><span class="field-label">Date</span><select class="control" [(ngModel)]="date"><option value="">Select Date</option><option *ngFor="let d of dates" [value]="d">{{ fmtDate(d) }}</option></select></label>
-          <label class="field"><span class="field-label">Stage</span><select class="control" [(ngModel)]="stageFilter"><option value="">Select Stage</option><option *ngFor="let s of stages" [value]="s.name">{{ s.name }}</option></select></label>
-          <label class="field"><span class="field-label">Update Type</span><select class="control" [(ngModel)]="typeFilter"><option value="">Select Update Type</option><option *ngFor="let t of types" [value]="t">{{ t }}</option></select></label>
-          <label class="field"><span class="field-label">Logged By</span><select class="control" [(ngModel)]="byFilter"><option value="">Select Logged By</option><option *ngFor="let p of people" [value]="p">{{ p }}</option></select></label>
-        </div>
-
-        <ol class="timeline">
-          <li *ngFor="let e of timeline" class="tl-item">
-            <span class="tl-time">{{ e.at | date: 'HH:mm' }}</span>
-            <span class="tl-dot" [ngClass]="dotClass(e.type)"></span>
-            <div class="tl-card" [class.is-corrected]="e.correctedBy !== null">
-              <div class="tl-main">
-                <div class="tl-title"><strong>{{ e.title }}</strong><span class="pill" [ngClass]="typeClass(e.type)">{{ e.type }}</span>
-                  <span *ngIf="e.review === 'Pending'" class="pill pill--grey">Pending review</span></div>
-                <span class="tl-by">{{ e.by }}</span>
-                <p class="tl-notes">{{ e.notes }}</p>
-                <p *ngIf="e.correctedBy !== null" class="tl-link"><lucide-icon [img]="icons.Pencil" [size]="12"></lucide-icon>Corrected by a later entry ({{ entry(e.correctedBy)?.at | date: 'HH:mm' }})</p>
-                <p *ngIf="e.correctionOf !== null" class="tl-link"><lucide-icon [img]="icons.Pencil" [size]="12"></lucide-icon>Corrects the {{ entry(e.correctionOf)?.at | date: 'HH:mm' }} entry</p>
+  <!-- List -->
+  <div *ngIf="view === 'list'" class="card table-card">
+    <table class="jm-table">
+      <thead>
+        <tr>
+          <th class="chk"><input type="checkbox" [checked]="allSelected" (change)="toggleAll($any($event.target).checked)" aria-label="Select all" /></th>
+          <th>Job Order No.</th><th>Job Title / Work Order</th><th>Process</th><th>Stage / Routing</th><th>Planned Start</th><th>Planned End</th>
+          <th>Progress</th><th>Status</th><th>Last Update</th><th class="actions-h">Actions</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr *ngFor="let j of filtered" [class.is-editing]="openCode === j.code">
+          <td class="chk"><input type="checkbox" [checked]="selected.has(j.code)" (change)="toggleRow(j.code, $any($event.target).checked)" [attr.aria-label]="'Select ' + j.code" /></td>
+          <td class="code"><a class="link" (click)="view_(j)">{{ j.code }}</a></td>
+          <td class="name">{{ j.title }}</td>
+          <td><span class="cell-ic"><lucide-icon [img]="processIcon(j.process)" [size]="16"></lucide-icon>{{ j.process }}</span></td>
+          <td>{{ stages[j.stage] }}</td>
+          <td>{{ fmtDate(j.plannedStart) }}</td>
+          <td>{{ fmtDate(j.plannedEnd) }}</td>
+          <td><span class="pbar"><span class="pbar-track"><span class="pbar-fill" [style.width.%]="j.progress"></span></span>{{ j.progress }}%</span></td>
+          <td><span class="status" [ngClass]="statusClass(j.status)">{{ j.status }}</span></td>
+          <td>{{ fmt(j.lastUpdate) }}</td>
+          <td class="actions">
+            <button type="button" class="icon-btn" (click)="view_(j)" aria-label="View" title="View"><lucide-icon [img]="icons.Eye" [size]="17"></lucide-icon></button>
+            <button type="button" class="icon-btn" (click)="openDialog(j)" aria-label="Add update" title="Add update"><lucide-icon [img]="icons.Pencil" [size]="17"></lucide-icon></button>
+            <span class="menu-wrap">
+              <button type="button" class="icon-btn" (click)="toggleMenu('r' + j.code, $event)" aria-label="More" aria-haspopup="menu">&#8943;</button>
+              <div *ngIf="menuFor === 'r' + j.code" class="menu" role="menu" (click)="$event.stopPropagation()">
+                <button type="button" role="menuitem" *ngFor="let s of statuses" [disabled]="j.status === s" (click)="setStatus(j, s)">Mark as {{ s }}</button>
               </div>
-              <div class="tl-refs">
-                <ng-container *ngFor="let r of e.refs">
-                  <a *ngIf="r.kind === 'issue'" class="ref" routerLink="/wip-operations/issues-delays" [queryParams]="{ issue: r.label }"><lucide-icon [img]="icons.FileText" [size]="14"></lucide-icon>{{ r.label }}</a>
-                  <span *ngIf="r.kind === 'wo'" class="ref"><lucide-icon [img]="icons.Wrench" [size]="14"></lucide-icon><span class="ref-v">{{ r.label }}</span></span>
-                  <button *ngIf="r.kind === 'file'" type="button" class="ref ref--btn" (click)="openRef(e, r)"><lucide-icon [img]="r.label.endsWith('.pdf') ? icons.FileText : icons.ImageIcon" [size]="14"></lucide-icon>{{ r.label }}</button>
-                  <button *ngIf="r.kind === 'task'" type="button" class="ref ref--plain" (click)="openRef(e, r)"><lucide-icon [img]="icons.FileText" [size]="14"></lucide-icon>Task: <span class="ref-v">{{ r.label }}</span></button>
-                  <span *ngIf="r.kind === 'checklist'" class="ref ref--plain"><lucide-icon [img]="icons.CircleCheck" [size]="14"></lucide-icon>Checklist: {{ r.label }}</span>
-                  <span *ngIf="r.kind === 'duration'" class="ref ref--plain"><lucide-icon [img]="icons.Clock" [size]="14"></lucide-icon>Duration: {{ r.label }}</span>
-                  <span *ngIf="r.kind === 'batch'" class="ref ref--plain"><lucide-icon [img]="icons.Globe" [size]="14"></lucide-icon>Batch: <span class="ref-v">{{ r.label }}</span></span>
-                  <a *ngIf="r.kind === 'serials'" class="ref ref--plain" routerLink="/wip-operations/product-output" [queryParams]="{ serial: r.serial }">Serials: <span class="ref-v">{{ r.label }}</span></a>
-                </ng-container>
+            </span>
+          </td>
+        </tr>
+        <tr *ngIf="!filtered.length"><td colspan="11" class="empty">No progress logs match the filters.</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <!-- Cards -->
+  <div *ngIf="view === 'grid'" class="grid-cards">
+    <article *ngFor="let j of filtered" class="card tpl-card">
+      <div class="tpl-card-top"><span class="code">{{ j.code }}</span><span class="status" [ngClass]="statusClass(j.status)">{{ j.status }}</span></div>
+      <h3>{{ j.title }}</h3>
+      <p class="muted">{{ j.process }} · {{ stages[j.stage] }}</p>
+      <p class="muted">{{ fmtDate(j.plannedStart) }} → {{ fmtDate(j.plannedEnd) }}</p>
+      <span class="pbar"><span class="pbar-track"><span class="pbar-fill" [style.width.%]="j.progress"></span></span>{{ j.progress }}%</span>
+      <div class="tpl-card-actions"><button type="button" class="icon-btn" (click)="view_(j)" aria-label="View"><lucide-icon [img]="icons.Eye" [size]="17"></lucide-icon></button></div>
+    </article>
+    <p *ngIf="!filtered.length" class="empty">No progress logs match the filters.</p>
+  </div>
+
+  <!-- Detail -->
+  <section *ngIf="open as j" id="pl-detail" class="card form-card" aria-labelledby="pl-title">
+    <div class="form-head">
+      <lucide-icon [img]="icons.Pencil" [size]="22"></lucide-icon>
+      <h2 id="pl-title">Progress Log: {{ j.code }} – {{ j.title }}</h2>
+      <span class="status" [ngClass]="statusClass(j.status)">{{ j.status }}</span>
+      <span class="grow"></span>
+      <button type="button" class="btn btn-outline btn-sm" (click)="openDialog(j)"><lucide-icon [img]="icons.Pencil" [size]="16"></lucide-icon>Add Update</button>
+      <button type="button" class="btn btn-outline btn-sm" (click)="uploadEvidence(j)"><lucide-icon [img]="icons.Upload" [size]="16"></lucide-icon>Upload Evidence</button>
+      <button type="button" class="btn btn-outline btn-sm" [disabled]="j.status === 'Completed'" (click)="markStageComplete(j)"><lucide-icon [img]="icons.Check" [size]="16"></lucide-icon>Mark Stage Complete</button>
+      <button type="button" class="btn btn-primary btn-sm" (click)="openDialog(j)"><lucide-icon [img]="icons.Check" [size]="16"></lucide-icon>Update Progress</button>
+      <button type="button" class="icon-btn" (click)="closeDetail()" aria-label="Close"><lucide-icon [img]="icons.X" [size]="20"></lucide-icon></button>
+    </div>
+
+    <div class="form-tabs">
+      <nav class="tabs" role="tablist" aria-label="Progress log sections">
+        <button type="button" role="tab" *ngFor="let x of detailTabs" class="tab" [class.is-active]="tab === x.key" [attr.aria-selected]="tab === x.key" (click)="tab = x.key">{{ x.label }}</button>
+      </nav>
+    </div>
+
+    <!-- Overview -->
+    <div *ngIf="tab === 'overview'" class="pl-grid">
+      <div class="panel pl-details">
+        <h3>Job Details</h3>
+        <dl class="kv kv--sm">
+          <dt>Job Order No.</dt><dd><span class="field-ro">{{ j.code }}</span></dd>
+          <dt>Job Title</dt><dd><span class="field-ro">{{ j.title }}</span></dd>
+          <dt>Process</dt><dd><span class="field-ro"><lucide-icon [img]="processIcon(j.process)" [size]="16"></lucide-icon>{{ j.process }}</span></dd>
+          <dt>Asset</dt><dd><span class="field-ro"><lucide-icon [img]="icons.Settings" [size]="16"></lucide-icon>{{ j.asset || '–' }}</span></dd>
+          <dt>Location</dt><dd><span class="field-ro"><lucide-icon [img]="icons.MapPin" [size]="16"></lucide-icon>{{ j.location || '–' }}</span></dd>
+          <dt>Planned Start</dt><dd><span class="field-ro"><lucide-icon [img]="icons.Calendar" [size]="16"></lucide-icon>{{ fmtDate(j.plannedStart) }}</span></dd>
+          <dt>Planned End</dt><dd><span class="field-ro"><lucide-icon [img]="icons.Calendar" [size]="16"></lucide-icon>{{ fmtDate(j.plannedEnd) }}</span></dd>
+          <dt>Owner</dt><dd><span class="field-ro"><lucide-icon [img]="icons.User" [size]="16"></lucide-icon>{{ j.owner || '–' }}</span></dd>
+          <dt>Status</dt><dd><span class="status" [ngClass]="statusClass(j.status)">{{ j.status }}</span></dd>
+        </dl>
+      </div>
+
+      <div class="pl-right">
+        <div class="pl-row pl-row--top">
+          <div class="panel">
+            <h3>Overall Progress</h3>
+            <div class="pl-overall">
+              <div class="ring-wrap ring-wrap--sm">
+                <svg viewBox="0 0 120 120" class="jo-ring" role="img" [attr.aria-label]="j.progress + '% completed'">
+                  <circle cx="60" cy="60" r="52" class="ring-fg" [attr.stroke-dasharray]="ringLen" [attr.stroke-dashoffset]="ring(j.progress)" transform="rotate(-90 60 60)" />
+                </svg>
+                <div class="ring-text"><strong>{{ j.progress }}%</strong><span>Completed</span></div>
               </div>
+              <ul class="sum">
+                <li><span class="si si--ok"><lucide-icon [img]="icons.Check" [size]="12"></lucide-icon></span>Completed Tasks<strong>{{ j.tasksDone }}</strong></li>
+                <li><span class="si si--now"></span>In Progress Tasks<strong>{{ j.tasksInProgress }}</strong></li>
+                <li><span class="si"></span>Pending Tasks<strong>{{ j.tasksPending }}</strong></li>
+                <li class="sum-total">Total Tasks<strong>{{ j.tasksDone + j.tasksInProgress + j.tasksPending }}</strong></li>
+              </ul>
             </div>
-          </li>
-          <li *ngIf="!timeline.length" class="empty">No entries match the filters.</li>
-        </ol>
-        <p class="tz-note"><lucide-icon [img]="icons.Info" [size]="15"></lucide-icon>All timestamps shown in <strong>Asia/Dubai</strong>.</p>
-      </section>
-
-      <section class="box" aria-labelledby="pl-sp">
-        <h3 id="pl-sp">Stage Progress</h3>
-        <table class="wt">
-          <thead><tr><th>Stage</th><th>Tasks (Completed / Total)</th><th>Status</th></tr></thead>
-          <tbody>
-            <tr *ngFor="let s of stages"><td>{{ s.name }}</td><td>{{ stageDone(s) }} / {{ s.tasks.length }}</td><td><span class="pill" [ngClass]="stageClass(stageStatus(s))">{{ stageStatus(s) }}</span></td></tr>
-            <tr *ngIf="!stages.length"><td colspan="3" class="empty">No stages.</td></tr>
-          </tbody>
-        </table>
-      </section>
-    </div>
-
-    <!-- ===== Right column ===== -->
-    <div class="col">
-      <section class="box" aria-labelledby="pl-add">
-        <h3 id="pl-add">Add Progress Update</h3>
-        <form class="add-form" (ngSubmit)="submitUpdate()">
-          <label class="field span-2 inline-field"><span class="field-label">Job</span><input class="control" [value]="job.code" readonly aria-readonly="true" /></label>
-          <label class="field"><span class="field-label">Stage</span><select class="control" name="stage" [(ngModel)]="form.stage" (ngModelChange)="onStage()"><option value="" disabled>Select Stage</option><option *ngFor="let s of stages" [value]="s.name">{{ s.name }}</option></select></label>
-          <label class="field"><span class="field-label">Task</span><select class="control" name="task" [(ngModel)]="form.task" (ngModelChange)="form.complete = false"><option value="" disabled>Select Task</option><option *ngFor="let t of tasksOf(form.stage)" [value]="t.id">{{ t.name }}{{ t.done ? ' (done)' : '' }}</option></select></label>
-          <label class="field"><span class="field-label">Update Type</span><select class="control" name="type" [(ngModel)]="form.type"><option value="" disabled>Select Update Type</option><option *ngFor="let t of updateTypes" [value]="t">{{ t }}</option></select></label>
-          <label class="field"><span class="field-label">Event Time</span><input class="control" type="datetime-local" name="at" [(ngModel)]="form.at" /></label>
-          <label class="field"><span class="field-label">Operator</span><select class="control" name="op" [(ngModel)]="form.operator"><option value="" disabled>Select Operator</option><option *ngFor="let o of operators" [value]="o">{{ o }}</option></select></label>
-          <label class="field"><span class="field-label">Time Spent</span><select class="control" name="min" [(ngModel)]="form.minutes"><option [ngValue]="null" disabled>Select Time Spent</option><option *ngFor="let d of durations" [ngValue]="d">{{ d ? d + ' minutes' : 'None' }}</option></select></label>
-          <label class="field span-2"><span class="field-label">Notes</span><textarea class="control" rows="3" name="notes" [(ngModel)]="form.notes" placeholder="What was done?"></textarea></label>
-          <div class="field span-2">
-            <span class="field-label">Evidence</span>
-            <label class="drop"><lucide-icon [img]="icons.Upload" [size]="20"></lucide-icon><span><span class="drop-main">Attach photo, document or test result</span><span class="drop-sub">Supports images, PDF, test reports (Max 10 MB)</span></span>
-              <input type="file" multiple class="sr-only" (change)="onFiles($event)" /></label>
-            <span class="files"><span *ngFor="let f of form.files" class="file-chip">{{ f }}<button type="button" (click)="removeFile(f)" [attr.aria-label]="'Remove ' + f">×</button></span></span>
           </div>
-          <label class="switch switch--row span-2"><span class="grow">Mark task complete</span><input type="checkbox" name="complete" [(ngModel)]="form.complete" /><span class="slider" aria-hidden="true"></span></label>
-          <p class="alert alert--blue span-2 small-alert"><lucide-icon [img]="icons.Info" [size]="15"></lucide-icon>
-            <span>Completion requires checklist and quality checks.<ng-container *ngIf="formTask as t"> {{ t.name }}: checklist {{ t.checklistDone }} / {{ t.checklistTotal }}.</ng-container></span></p>
-          <p *ngIf="formError" class="form-error span-2" role="alert">{{ formError }}</p>
-          <div class="add-btns span-2">
-            <button type="button" class="btn btn-outline" (click)="saveDraft()">Save Draft</button>
-            <button type="submit" class="btn btn-primary">Submit Update</button>
+          <div class="panel">
+            <h3>Stage / Routing Progress</h3>
+            <ol class="steps steps--stage">
+              <li *ngFor="let s of stages; let i = index" [ngClass]="'step--' + stageState(j, i)">
+                <span class="dot"><lucide-icon *ngIf="stageState(j, i) === 'done'" [img]="icons.Check" [size]="16"></lucide-icon><span *ngIf="stageState(j, i) === 'now'" class="dot-core"></span></span>
+                <span class="step-name">{{ s }}</span><small>({{ j.stagePct[i] }}%)</small>
+              </li>
+            </ol>
           </div>
-        </form>
-      </section>
-
-      <section class="box side-row" aria-labelledby="pl-or">
-        <span class="side-ic"><lucide-icon [img]="icons.Boxes" [size]="20"></lucide-icon></span>
-        <div class="grow"><h3 id="pl-or" class="side-title">Output Recording</h3><p class="side-text">Record accepted, rejected or rework quantities with batch / serial references.</p></div>
-        <a class="btn btn-outline" routerLink="/wip-operations/product-output">Record Output</a>
-      </section>
-
-      <section class="box side-row" aria-labelledby="pl-rs">
-        <span class="side-ic"><lucide-icon [img]="icons.FileText" [size]="20"></lucide-icon></span>
-        <div class="grow">
-          <h3 id="pl-rs" class="side-title">Review Status</h3>
-          <dl class="review-kv"><dt>Pending review</dt><dd class="c-warn">{{ pendingReview.length }} entries</dd><dt>Reviewed today</dt><dd class="c-good">{{ reviewedToday }} entries</dd></dl>
         </div>
-        <button type="button" class="link-btn" (click)="tab = 'review'">Open review queue<lucide-icon [img]="icons.ArrowRight" [size]="15"></lucide-icon></button>
-      </section>
-    </div>
-  </div>
 
-  <!-- =================== Progress entries =================== -->
-  <section *ngIf="tab === 'entries'" class="box" aria-labelledby="pl-en">
-    <h3 id="pl-en">Progress Entries <span class="muted">{{ entries.length }} entries · {{ laborHours }} hours logged</span></h3>
-    <div class="table-wrap">
-      <table class="wt">
-        <thead><tr><th>Time</th><th>Entry</th><th>Stage / Task</th><th>Logged By</th><th>Time Spent</th><th>Review</th><th></th></tr></thead>
+        <div class="pl-row pl-row--bottom">
+          <div class="panel">
+            <h3>Recent Progress Entries</h3>
+            <table class="mini-table">
+              <thead><tr><th>Date &amp; Time</th><th>Stage / Task</th><th>Progress</th><th>Remarks</th><th>By</th></tr></thead>
+              <tbody>
+                <tr *ngFor="let e of j.entries.slice(0, 4)">
+                  <td>{{ fmt(e.at) }}</td>
+                  <td>{{ e.stage }}<span *ngIf="e.task"> – {{ e.task }}</span></td>
+                  <td><span class="pc" [ngClass]="pctClass(e.progress)">{{ e.progress }}%</span></td>
+                  <td>{{ e.remarks }}</td>
+                  <td><span class="by">{{ e.by }}</span></td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+
+          <div class="panel">
+            <h3>Progress Trend</h3>
+            <svg viewBox="0 0 300 150" class="trend" role="img" aria-label="Progress trend over time">
+              <g *ngFor="let t of yTicks">
+                <line [attr.x1]="chart.x0" [attr.x2]="chart.x1" [attr.y1]="yOf(t)" [attr.y2]="yOf(t)" class="grid" />
+                <text [attr.x]="chart.x0 - 6" [attr.y]="yOf(t) + 3" text-anchor="end" class="axis">{{ t }}%</text>
+              </g>
+              <polygon [attr.points]="trendArea(j)" class="area" />
+              <polyline [attr.points]="trendLine(j)" class="line" />
+              <g *ngFor="let t of trend(j); let last = last">
+                <circle [attr.cx]="t.x" [attr.cy]="t.y" r="3" class="pt" />
+                <text [attr.x]="t.x" [attr.y]="144" text-anchor="middle" class="axis">{{ shortDay(t.at) }}</text>
+                <text *ngIf="last" [attr.x]="t.x - 4" [attr.y]="t.y - 8" text-anchor="end" class="tip">{{ t.p }}%</text>
+              </g>
+            </svg>
+          </div>
+
+          <div class="panel">
+            <h3>Evidence ({{ j.evidence.length }})</h3>
+            <div class="evidence">
+              <figure *ngFor="let e of j.evidence" class="ev" [title]="e.label">
+                <lucide-icon [img]="e.kind === 'video' ? icons.Play : icons.Image" [size]="26"></lucide-icon>
+                <figcaption>{{ e.label }}</figcaption>
+              </figure>
+              <button type="button" class="ev ev--add" (click)="uploadEvidence(j)"><lucide-icon [img]="icons.Upload" [size]="22"></lucide-icon>Upload</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Progress entries -->
+    <div *ngIf="tab === 'entries'" class="panel">
+      <h3>Progress Entries</h3>
+      <table class="mini-table mini-table--lg">
+        <thead><tr><th>Date &amp; Time</th><th>Stage</th><th>Task</th><th>Progress</th><th>Remarks</th><th>By</th></tr></thead>
         <tbody>
-          <tr *ngFor="let e of timeline" [class.row-muted]="e.correctedBy !== null">
-            <td class="nowrap">{{ e.at | date: 'dd MMM HH:mm' }}</td>
-            <td><strong>{{ e.title }}</strong> <span class="pill" [ngClass]="typeClass(e.type)">{{ e.type }}</span><span class="sub">{{ e.notes }}</span><span *ngIf="e.correctedBy !== null" class="sub c-warn">Superseded by a correction</span></td>
-            <td>{{ e.stage }}<span class="sub">{{ task(e.task)?.name || '—' }}</span></td>
-            <td>{{ e.by }}</td>
-            <td class="num">{{ e.minutes ? e.minutes + ' min' : '—' }}</td>
-            <td><span class="pill" [ngClass]="e.review === 'Reviewed' ? 'pill--green' : 'pill--amber'">{{ e.review }}</span><span class="sub">{{ e.reviewedBy }}</span></td>
-            <td><button *ngIf="e.correctedBy === null && e.type !== 'System event'" type="button" class="btn btn-outline btn-xs" (click)="openCorrect(e)"><lucide-icon [img]="icons.Pencil" [size]="13"></lucide-icon>Correct</button></td>
+          <tr *ngFor="let e of j.entries">
+            <td>{{ fmt(e.at) }}</td><td>{{ e.stage }}</td><td>{{ e.task || '–' }}</td>
+            <td><span class="pc" [ngClass]="pctClass(e.progress)">{{ e.progress }}%</span></td><td>{{ e.remarks }}</td><td><span class="by">{{ e.by }}</span></td>
           </tr>
-          <tr *ngIf="!timeline.length"><td colspan="7" class="empty">No entries match the filters.</td></tr>
         </tbody>
       </table>
     </div>
-    <p class="hint">Filters from the Activity Timeline apply ({{ date ? fmtDate(date) : 'all dates' }}).</p>
-  </section>
 
-  <!-- =================== Stage summary =================== -->
-  <p *ngIf="tab === 'stages' && !stages.length" class="box empty">No stages.</p>
-  <div *ngIf="tab === 'stages'" class="stage-grid">
-    <section *ngFor="let s of stages" class="box">
-      <div class="box-head"><h3 class="grow">{{ s.name }}</h3><span class="pill" [ngClass]="stageClass(stageStatus(s))">{{ stageStatus(s) }}</span></div>
-      <ul class="task-list">
-        <li *ngFor="let t of s.tasks" [class.is-done]="t.done">
-          <lucide-icon [img]="t.done ? icons.CircleCheck : icons.Clock" [size]="16"></lucide-icon>
-          <span class="grow">{{ t.name }}<span class="sub">{{ t.id }}</span></span>
-          <span class="muted">Checklist {{ t.checklistDone }} / {{ t.checklistTotal }}</span>
+    <!-- Stage & milestone -->
+    <div *ngIf="tab === 'stages'" class="panel">
+      <h3>Stage &amp; Milestone</h3>
+      <ul class="stage-list">
+        <li *ngFor="let s of stages; let i = index">
+          <span class="stage-name">{{ s }}</span>
+          <span class="pbar pbar--wide"><span class="pbar-track"><span class="pbar-fill" [style.width.%]="j.stagePct[i]"></span></span>{{ j.stagePct[i] }}%</span>
+          <span class="status" [ngClass]="stageState(j, i) === 'done' ? 'ls--completed' : stageState(j, i) === 'now' ? 'ls--in-progress' : 'ls--pending'">{{ stageState(j, i) === 'done' ? 'Completed' : stageState(j, i) === 'now' ? 'Current' : 'Pending' }}</span>
         </li>
       </ul>
-    </section>
-  </div>
-
-  <!-- =================== Output records =================== -->
-  <section *ngIf="tab === 'outputs'" class="box" aria-labelledby="pl-out">
-    <div class="box-head"><h3 id="pl-out" class="grow">Output Records <span class="muted">{{ outputJob.item }} · {{ outputJob.batch }}</span></h3>
-      <a class="btn btn-outline btn-xs" routerLink="/wip-operations/product-output">Open Product / Output</a></div>
-    <div class="table-wrap">
-      <table class="wt">
-        <thead><tr><th>Serial</th><th>Produced At</th><th>Operator</th><th>Disposition</th><th>Inspection</th><th>Location</th><th>Handover</th></tr></thead>
-        <tbody>
-          <tr *ngFor="let o of outputs">
-            <td><a class="job-link" routerLink="/wip-operations/product-output" [queryParams]="{ serial: o.serial }">{{ o.serial }}</a></td>
-            <td class="nowrap">{{ o.producedAt | date: 'dd MMM HH:mm' }}</td>
-            <td>{{ o.operator }}</td>
-            <td><span class="pill" [ngClass]="o.disposition === 'Accepted' ? 'pill--green' : o.disposition === 'Awaiting QC' ? 'pill--amber' : 'pill--red'">{{ o.disposition }}</span></td>
-            <td>{{ o.inspection }}</td><td>{{ o.location }}</td><td>{{ handover(o.serial) }}</td>
-          </tr>
-          <tr *ngIf="!outputs.length"><td colspan="7" class="empty">No output recorded yet.</td></tr>
-        </tbody>
-      </table>
     </div>
+
+    <!-- Task status -->
+    <div *ngIf="tab === 'tasks'" class="panel">
+      <h3>Task Status</h3>
+      <ul class="sum">
+        <li><span class="si si--ok"><lucide-icon [img]="icons.Check" [size]="12"></lucide-icon></span>Completed Tasks<strong>{{ j.tasksDone }}</strong></li>
+        <li><span class="si si--now"></span>In Progress Tasks<strong>{{ j.tasksInProgress }}</strong></li>
+        <li><span class="si"></span>Pending Tasks<strong>{{ j.tasksPending }}</strong></li>
+      </ul>
+    </div>
+
+    <!-- Attachments -->
+    <div *ngIf="tab === 'attachments'" class="panel">
+      <h3>Attachments</h3>
+      <div class="evidence evidence--wide">
+        <figure *ngFor="let e of j.evidence" class="ev" [title]="e.label">
+          <lucide-icon [img]="e.kind === 'video' ? icons.Play : icons.Image" [size]="26"></lucide-icon>
+          <figcaption>{{ e.label }}</figcaption>
+        </figure>
+        <button type="button" class="ev ev--add" (click)="uploadEvidence(j)"><lucide-icon [img]="icons.Upload" [size]="22"></lucide-icon>Upload</button>
+      </div>
+    </div>
+
+    <!-- History -->
+    <div *ngIf="tab === 'history'" class="panel">
+      <h3>History</h3>
+      <ul class="hist">
+        <li *ngFor="let e of j.entries"><strong>{{ fmt(e.at) }}</strong> — {{ e.by }} logged {{ e.progress }}% on {{ e.stage }}. {{ e.remarks }}</li>
+      </ul>
+    </div>
+
+    <div *ngIf="tab === 'resources' || tab === 'issues'" class="tab-soon"><p>The <strong>{{ tab === 'resources' ? 'Resources & Material' : 'Issues & Delays' }}</strong> section for {{ j.code }} will appear here once it is wired up.</p></div>
   </section>
 
-  <!-- =================== Review & corrections =================== -->
-  <div *ngIf="tab === 'review'" class="col">
-    <section class="box" aria-labelledby="pl-rq">
-      <h3 id="pl-rq">Review Queue <span class="muted">{{ pendingReview.length }} pending · {{ reviewedToday }} reviewed today</span></h3>
-      <div class="table-wrap">
-        <table class="wt">
-          <thead><tr><th>Time</th><th>Entry</th><th>Logged By</th><th>Time Spent</th><th>Actions</th></tr></thead>
-          <tbody>
-            <tr *ngFor="let e of pendingReview">
-              <td class="nowrap">{{ e.at | date: 'dd MMM HH:mm' }}</td>
-              <td><strong>{{ e.title }}</strong><span class="sub">{{ e.notes }}</span></td>
-              <td>{{ e.by }}</td>
-              <td class="num">{{ e.minutes ? e.minutes + ' min' : '—' }}</td>
-              <td class="nowrap"><button type="button" class="btn btn-primary btn-xs" (click)="approve(e)">Mark Reviewed</button> <button *ngIf="e.correctedBy === null && e.type !== 'System event'" type="button" class="btn btn-outline btn-xs" (click)="openCorrect(e)">Correct</button></td>
-            </tr>
-            <tr *ngIf="!pendingReview.length"><td colspan="5" class="empty">Nothing waiting for review.</td></tr>
-          </tbody>
-        </table>
-      </div>
-    </section>
-
-    <section class="box" aria-labelledby="pl-bl">
-      <h3 id="pl-bl">Blockers</h3>
-      <ul class="block-list">
-        <li *ngFor="let b of blockers" [class.is-done]="b.status === 'Resolved'">
-          <lucide-icon [img]="b.status === 'Open' ? icons.TriangleAlert : icons.CircleCheck" [size]="16"></lucide-icon>
-          <span class="grow"><a *ngIf="b.ref.startsWith('IS-'); else plainB" class="job-link" routerLink="/wip-operations/issues-delays" [queryParams]="{ issue: b.ref }">{{ b.ref }}</a><ng-template #plainB><strong>{{ b.ref }}</strong></ng-template>
-            {{ b.title }}<span class="sub">{{ b.stage }} · since {{ b.since | date: 'dd MMM HH:mm' }} · {{ b.note }}</span></span>
-          <button *ngIf="b.status === 'Open'" type="button" class="btn btn-outline btn-xs" (click)="resolveBlocker(b)">Mark resolved</button>
-          <span *ngIf="b.status === 'Resolved'" class="pill pill--green">Resolved</span>
-        </li>
-        <li *ngIf="!blockers.length" class="empty">No blockers.</li>
-      </ul>
-    </section>
-
-    <section class="box" aria-labelledby="pl-co">
-      <h3 id="pl-co">Corrections</h3>
-      <div class="table-wrap">
-        <table class="wt">
-          <thead><tr><th>Posted</th><th>Original Entry</th><th>Correction</th><th>By</th></tr></thead>
-          <tbody>
-            <tr *ngFor="let c of corrections">
-              <td class="nowrap">{{ c.at | date: 'dd MMM HH:mm' }}</td>
-              <td><ng-container *ngIf="entry(c.correctionOf) as o">{{ o.at | date: 'HH:mm' }} · {{ o.title }}<span class="sub">{{ o.notes }} ({{ o.minutes }} min)</span></ng-container></td>
-              <td>{{ c.notes }}<span class="sub">{{ c.minutes }} min</span></td>
-              <td>{{ c.by }}</td>
-            </tr>
-            <tr *ngIf="!corrections.length"><td colspan="4" class="empty">No corrections yet.</td></tr>
-          </tbody>
-        </table>
-      </div>
-    </section>
+  <!-- Add / update progress dialog -->
+  <div *ngIf="dialogOpen" class="overlay" (click)="dialogOpen = false">
+    <div class="dialog card" role="dialog" aria-modal="true" aria-labelledby="pl-new" (click)="$event.stopPropagation()">
+      <div class="form-head"><h2 id="pl-new" class="grow">Add Progress Update</h2><button type="button" class="icon-btn" (click)="dialogOpen = false" aria-label="Close"><lucide-icon [img]="icons.X" [size]="20"></lucide-icon></button></div>
+      <label class="row"><span class="lbl"><em>*</em> Job Order</span><select class="control" [(ngModel)]="draft.code" (ngModelChange)="onDraftJob()" name="dJob" [class.is-invalid]="showErrors && !draftJob"><option value="" disabled>Select Job Order</option><option *ngFor="let j of jobs" [value]="j.code">{{ j.code }} – {{ j.title }}</option></select></label>
+      <label class="row"><span class="lbl">Stage</span><select class="control" [(ngModel)]="draft.stage" name="dStage"><option *ngFor="let s of stages" [value]="s">{{ s }}</option></select></label>
+      <label class="row"><span class="lbl">Task</span><input class="control" [(ngModel)]="draft.task" name="dTask" placeholder="e.g. Conveyor Fitment" /></label>
+      <label class="row"><span class="lbl"><em>*</em> Progress %</span><input type="number" min="0" max="100" class="control" [(ngModel)]="draft.progress" name="dPct" [class.is-invalid]="showErrors && (draft.progress < 0 || draft.progress > 100)" /></label>
+      <label class="row"><span class="lbl">Status</span><select class="control" [(ngModel)]="draft.status" name="dStatus"><option *ngFor="let s of statuses" [value]="s">{{ s }}</option></select></label>
+      <label class="row"><span class="lbl"><em>*</em> Remarks</span><textarea class="control" rows="3" [(ngModel)]="draft.remarks" name="dRem" [class.is-invalid]="showErrors && !draft.remarks.trim()"></textarea></label>
+      <div class="form-foot"><span class="grow"></span><button type="button" class="btn btn-outline" (click)="dialogOpen = false">Cancel</button><button type="button" class="btn btn-primary" (click)="saveProgress()">Save Update</button></div>
+    </div>
   </div>
 
-  <p class="footnote"><lucide-icon [img]="icons.Info" [size]="16"></lucide-icon>Posted entries retain their original content. Corrections are linked and auditable.</p>
+  <div *ngIf="toast" class="toast" [class.toast--error]="toastError" role="status">{{ toast }}</div>
 </section>
-
-<!-- ===== Correction ===== -->
-<div *ngIf="correcting as e" class="overlay" (click)="correcting = null">
-  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="pl-cor-title" (click)="$event.stopPropagation()">
-    <div class="modal-head"><h2 id="pl-cor-title">Correct Entry · {{ e.at | date: 'HH:mm' }} {{ e.title }}</h2><button type="button" class="icon-btn" (click)="correcting = null" aria-label="Close"><lucide-icon [img]="icons.X" [size]="18"></lucide-icon></button></div>
-    <form class="modal-body" (ngSubmit)="saveCorrection()">
-      <p class="hint">The original entry stays as posted. A linked correction entry is added for review.</p>
-      <label class="field"><span class="field-label">Corrected Notes</span><textarea class="control" rows="3" [(ngModel)]="correctNotes" name="notes"></textarea></label>
-      <label class="field"><span class="field-label">Corrected Time Spent (minutes)</span><input class="control" type="number" min="0" [(ngModel)]="correctMinutes" name="min" /></label>
-      <label class="field"><span class="field-label">Reason <em>*</em></span><input class="control" [(ngModel)]="correctReason" name="reason" /></label>
-      <div class="modal-foot modal-foot--form"><button type="button" class="btn btn-outline" (click)="correcting = null">Cancel</button><button type="submit" class="btn btn-primary" [disabled]="!correctReason.trim()">Post Correction</button></div>
-    </form>
-  </div>
-</div>
-
-<!-- ===== Attachment ===== -->
-<div *ngIf="attachment as a" class="overlay" (click)="attachment = null">
-  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="pl-att-title" (click)="$event.stopPropagation()">
-    <div class="modal-head"><h2 id="pl-att-title">{{ a.name }}</h2><button type="button" class="icon-btn" (click)="attachment = null" aria-label="Close"><lucide-icon [img]="icons.X" [size]="18"></lucide-icon></button></div>
-    <div class="modal-body">
-      <dl class="kv"><dt>Entry</dt><dd>{{ a.entry.title }}</dd><dt>Logged</dt><dd>{{ a.entry.at | date: 'dd MMM yyyy HH:mm' }} · {{ a.entry.by }}</dd><dt>Stage</dt><dd>{{ a.entry.stage }}</dd></dl>
-      <p class="hint">The file is held in the document store; this demo shows its record only.</p>
-    </div>
-    <div class="modal-foot"><button type="button" class="btn btn-outline" (click)="attachment = null">Close</button></div>
-  </div>
-</div>
-
-<div *ngIf="toast" class="toast" [class.toast--error]="toastError" role="status">{{ toast }}</div>

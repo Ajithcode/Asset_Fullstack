@@ -10,3 +10,23 @@
 .breadcrumb .sep {
   color: #a78bfa;
 }
+
+/* ===== Shared page header (all WIP / Operations pages) =====
+   Row 1: icon + title (+ info icon) left, primary action right, vertically centred.
+   Row 2: KPI cards in their own full-width grid row, equal width and height; they wrap into equal rows, never beside the title. */
+.jm-head.wip-head { display: flex; flex-wrap: wrap; align-items: center; gap: 14px; }
+.jm-head.wip-head > .jm-head-icon { order: 0; flex: none; }
+.jm-head.wip-head > .grow { order: 1; flex: 1 1 0; min-width: 0; }
+.jm-head.wip-head h1 { display: flex; align-items: center; gap: 8px; white-space: nowrap; }
+.jm-head.wip-head > .btn-primary,
+.jm-head.wip-head > .menu-wrap { order: 2; flex: none; margin: 0 0 0 auto; align-self: center; white-space: nowrap; }
+.jm-head.wip-head > .wip-kpis { order: 3; flex: 1 1 100%; min-width: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; }
+.wip-kpis > .kpi { min-width: 0; box-sizing: border-box; display: flex; align-items: center; justify-content: flex-start; gap: 10px; margin: 0; }
+.wip-kpis > .kpi > div { min-width: 0; }
+.wip-kpis > .kpi .kpi-ic { flex: none; }
+/* One KPI card height on every WIP page: room for a 2-line label; icon and text block vertically centred. */
+.wip-kpis > .kpi { min-height: 96px; }
+.wip-kpis > .kpi span:not(.kpi-ic) { white-space: normal; line-height: 1.35; }
+
+/* Popups (all WIP pages): space between the title / close (X) row and the first field */
+.dialog > .form-head { margin-bottom: 18px; }

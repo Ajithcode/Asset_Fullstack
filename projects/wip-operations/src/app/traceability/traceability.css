@@ -1,0 +1,88 @@
+/* Traceability page extras; base look comes from job-master.css and job-order-page.css */
+.ts--complete { background: #bbf7d0; color: #166534; }
+.ts--partial { background: #fde68a; color: #92400e; }
+.ts--exception { background: #fecaca; color: #b91c1c; }
+.status.ts { display: inline-flex; align-items: center; gap: 6px; min-width: 100px; justify-content: center; }
+.r { text-align: right !important; }
+
+.code .link { font-weight: 700; }
+.panel h3 { display: flex; align-items: center; gap: 8px; }
+.panel h3 lucide-icon { flex: none; }
+.field-ro { display: flex; align-items: center; gap: 8px; min-height: 30px; padding: 3px 10px; border: 1px solid var(--jm-border); border-radius: 8px; background: #fafafa; }
+.field-ro lucide-icon { color: var(--jm-accent); flex: none; }
+.kv .plain { padding: 0 2px; font-weight: 500; }
+.tr-info .kv { align-items: center; }
+
+/* Header: KPI tiles beside the title */
+.jm-head.tr-head { flex-wrap: nowrap; align-items: flex-start; }
+.tr-head > .jm-head-icon { flex: none; }
+.tr-head > .grow { flex: 1 1 200px; min-width: 200px; }
+.tr-kpis { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 10px; flex: 0 1 auto; min-width: 0; }
+.filters .btn-primary { margin-left: 4px; }
+
+/* Overview grid: 4 columns x 3 rows */
+.tr-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr) minmax(0, 1.15fr) minmax(0, 0.9fr); grid-template-rows: auto auto auto; gap: 14px; align-items: stretch; }
+.tr-grid > .panel { box-sizing: border-box; min-width: 0; }
+.tr-info { grid-column: 1; grid-row: 1 / span 2; }
+.tr-flow { grid-column: 2 / span 2; grid-row: 1; }
+.tr-cov { grid-column: 4; grid-row: 1 / span 2; }
+.tr-bom { grid-column: 2; grid-row: 2; }
+.tr-hist { grid-column: 3; grid-row: 2; }
+.tr-back { grid-column: 1 / span 2; grid-row: 3; }
+.tr-fwd { grid-column: 3; grid-row: 3; }
+.tr-docs { grid-column: 4; grid-row: 3; }
+
+.flow { display: flex; align-items: center; margin: 0; padding: 6px 0 2px; list-style: none; }
+.flow li { display: flex; align-items: center; flex: 1; min-width: 0; }
+.flow li:last-child { flex: 0 0 auto; }
+.flow-box { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; width: 100%; min-width: 92px; min-height: 76px; padding: 10px 6px; box-sizing: border-box; border: 1px solid var(--jm-accent-border); border-radius: 8px; background: #faf8ff; text-align: center; color: var(--jm-accent); }
+.flow-box strong { color: var(--jm-text); font-size: 12px; line-height: 1.2; }
+.flow-box small { color: #4b5563; font-size: 11px; line-height: 1.2; }
+.flow-box--open { border-style: dashed; background: #fff; }
+.flow-tick { position: absolute; top: -8px; right: -6px; display: grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; background: #16a34a; color: #fff; }
+.flow-arrow { flex: none; margin: 0 6px; color: var(--jm-accent); }
+.flow--wide { margin-bottom: 14px; }
+
+.ring-wrap { position: relative; width: 150px; margin: 4px auto 10px; }
+.jo-ring { width: 150px; height: 150px; border: 0; outline: 0; border-radius: 0; }
+.ring-bg { fill: none; stroke: #e5e7eb; stroke-width: 12; }
+.ring-fg { stroke-width: 12; }
+.cov { margin: 0; padding: 0; list-style: none; font-size: 13.5px; }
+.cov li { display: flex; align-items: center; gap: 10px; padding: 5px 0 5px 24px; }
+.cov--open { color: #6b7280; }
+
+.mini-table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+.mini-table th { padding: 4px 6px; text-align: left; font-size: 12px; color: #374151; border-bottom: 1px solid var(--jm-border); white-space: nowrap; }
+.mini-table td { padding: 6px; vertical-align: middle; border-bottom: 1px solid #f1f1f5; }
+.mini-table tr:last-child td { border-bottom: 0; }
+.mini-table--lg { font-size: 13.5px; }
+
+.tr-back, .tr-fwd { background: #faf8ff; display: flex; flex-direction: column; gap: 6px; }
+.tr-back h3, .tr-fwd h3 { font-size: 16px; margin-bottom: 4px; }
+.tr-back p, .tr-fwd p { margin: 0 0 6px; font-size: 13px; color: #374151; }
+.tr-back .btn, .tr-fwd .btn { align-self: center; margin-top: auto; }
+
+.docs { margin: 0; padding: 0; list-style: none; }
+.docs li { display: flex; align-items: center; gap: 8px; padding: 4px 0; font-size: 13px; }
+.docs .icon-btn { width: 28px; height: 28px; }
+.pdf { display: grid; place-items: center; width: 22px; height: 26px; border-radius: 4px; background: #fee2e2; color: #dc2626; font-size: 8px; font-weight: 800; flex: none; }
+.doc-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+@media (max-width: 1500px) {
+  .tr-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: none; }
+  .tr-grid > .panel { grid-column: auto; grid-row: auto; }
+  .tr-flow, .tr-back { grid-column: 1 / -1; }
+  .flow { flex-wrap: wrap; row-gap: 10px; }
+}
+@media (max-width: 1000px) { .jm-head.tr-head { flex-wrap: wrap; } .tr-kpis { flex: 1 1 100%; justify-content: flex-start; } .tr-grid { grid-template-columns: 1fr; } }
+@media print { .jm-head, .filters, .table-card, .grid-cards, .form-tabs, .form-head .btn, .form-head .icon-btn { display: none !important; } }
+
+/*
+ * Header: icon and title on the first line; the figure cards in their own full-width row of equal cards underneath
+ * (they wrapped unevenly beside a squeezed title before).
+ */
+.jm-head.tr-head { flex-wrap: wrap; align-items: center; row-gap: 14px; }
+.tr-head > .grow { flex: 1 1 280px; min-width: 0; }
+.tr-head h1 { white-space: nowrap; }
+.tr-head > .tr-kpis { order: 3; flex: 1 1 100%; display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; justify-content: stretch; margin: 0; }
+.tr-head > .tr-kpis .kpi { min-width: 0; }

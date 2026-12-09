@@ -1,388 +1,275 @@
-<section class="jt-page">
-  <!-- ===== Header ===== -->
-  <div class="page-head">
+<section class="jm-page">
+  <div class="jm-head wip-head">
+    <span class="jm-head-icon"><lucide-icon [img]="icons.FileText" [size]="26"></lucide-icon></span>
     <div class="grow">
-      <nav class="breadcrumb" aria-label="Breadcrumb">
-        <a routerLink="/dashboard" aria-label="Home"><lucide-icon [img]="icons.House" [size]="16"></lucide-icon></a>
-        <span class="sep" aria-hidden="true">›</span>
-        <a routerLink="/wip-operations">WIP / Operations</a>
-        <span class="sep" aria-hidden="true">›</span>
-        <span class="crumb-current">Permit &amp; Compliance</span>
-      </nav>
       <h1>Permit / Compliance</h1>
-      <p class="subtitle">Control work authorization, permit validity and compliance evidence</p>
     </div>
-    <div class="head-actions">
-      <button type="button" class="btn btn-outline" (click)="export()"><lucide-icon [img]="icons.Download" [size]="17"></lucide-icon>Export</button>
-      <button type="button" class="btn btn-primary" (click)="openRequest()"><lucide-icon [img]="icons.Plus" [size]="18"></lucide-icon>Request Permit</button>
+    <div class="wip-kpis">
+      <div class="kpi"><span class="kpi-ic kpi-ic--blue"><lucide-icon [img]="icons.FileText" [size]="22"></lucide-icon></span><div><strong>{{ total }}</strong><span>Total Permits</span></div></div>
+      <div class="kpi"><span class="kpi-ic kpi-ic--green"><lucide-icon [img]="icons.Check" [size]="22"></lucide-icon></span><div><strong>{{ activeCount }}</strong><span>Active</span></div></div>
+      <div class="kpi"><span class="kpi-ic kpi-ic--amber"><lucide-icon [img]="icons.CalendarClock" [size]="22"></lucide-icon></span><div><strong>{{ expiringCount }}</strong><span>Expiring (≤ 7 Days)</span></div></div>
+      <div class="kpi"><span class="kpi-ic kpi-ic--red"><lucide-icon [img]="icons.X" [size]="22"></lucide-icon></span><div><strong>{{ countOf('Expired') }}</strong><span>Expired</span></div></div>
+      <div class="kpi"><span class="kpi-ic kpi-ic--blue"><lucide-icon [img]="icons.ShieldCheck" [size]="22"></lucide-icon></span><div><strong>{{ compliance }}%</strong><span>Compliance</span></div></div>
     </div>
+    <button type="button" class="btn btn-primary" (click)="openDialog()"><lucide-icon [img]="icons.Plus" [size]="18"></lucide-icon>New Permit</button>
   </div>
 
-  <nav class="card tabs pc-tabs" role="tablist" aria-label="Permit sections">
-    <button type="button" role="tab" *ngFor="let x of tabs" class="tab" [class.is-active]="tab === x.key" [attr.aria-selected]="tab === x.key" (click)="tab = x.key">{{ x.label }}</button>
-  </nav>
-
-  <!-- ===== KPIs ===== -->
-  <div class="kpis">
-    <button type="button" class="kpi" (click)="showState('Active')"><span class="kpi-ic kpi-ic--green"><lucide-icon [img]="icons.FileCheck2" [size]="22"></lucide-icon></span>
-      <span><span class="kpi-label">Active Permits</span><strong class="kpi-value">{{ kpiActive }}</strong></span></button>
-    <button type="button" class="kpi" (click)="tab = 'approvals'"><span class="kpi-ic kpi-ic--amber"><lucide-icon [img]="icons.Clock" [size]="22"></lucide-icon></span>
-      <span><span class="kpi-label">Awaiting Approval</span><strong class="kpi-value">{{ kpiAwaiting }}</strong></span></button>
-    <button type="button" class="kpi" (click)="showState('')"><span class="kpi-ic kpi-ic--red"><lucide-icon [img]="icons.CalendarClock" [size]="22"></lucide-icon></span>
-      <span><span class="kpi-label">Expiring Today</span><strong class="kpi-value">{{ kpiExpiringToday }}</strong></span></button>
-    <button type="button" class="kpi" (click)="showBlocked()"><span class="kpi-ic kpi-ic--red"><lucide-icon [img]="icons.Ban" [size]="22"></lucide-icon></span>
-      <span><span class="kpi-label">Blocked Jobs</span><strong class="kpi-value" [class.c-bad]="blocking.length">{{ blocking.length }}</strong></span></button>
+  <!-- Filters -->
+  <div class="card filters">
+    <label class="search"><input class="control" [(ngModel)]="search" name="search" placeholder="Search Permit (No. / Title / Job / Location)..." /><lucide-icon [img]="icons.Search" [size]="18"></lucide-icon></label>
+    <label class="filter"><span>Permit Type</span><select [(ngModel)]="fType" name="fType"><option value="">All Types</option><option *ngFor="let x of types" [value]="x">{{ x }}</option></select></label>
+    <label class="filter"><span>Compliance Category</span><select [(ngModel)]="fCategory" name="fCategory"><option value="">All Categories</option><option *ngFor="let x of categories" [value]="x">{{ x }}</option></select></label>
+    <label class="filter"><span>Location</span><select [(ngModel)]="fLocation" name="fLocation"><option value="">All Locations</option><option *ngFor="let x of locations" [value]="x">{{ x }}</option></select></label>
+    <label class="filter"><span>Status</span><select [(ngModel)]="fStatus" name="fStatus"><option value="">All Status</option><option *ngFor="let x of statuses" [value]="x">{{ x }}</option></select></label>
+    <button type="button" class="link-btn" (click)="resetFilters()"><lucide-icon [img]="icons.RotateCcw" [size]="16"></lucide-icon>Reset</button>
+    <span class="grow"></span>
+    <button type="button" class="icon-btn" [class.is-on]="view === 'list'" (click)="view = 'list'" aria-label="List view"><lucide-icon [img]="icons.List" [size]="18"></lucide-icon></button>
+    <button type="button" class="icon-btn" [class.is-on]="view === 'grid'" (click)="view = 'grid'" aria-label="Card view"><lucide-icon [img]="icons.LayoutGrid" [size]="18"></lucide-icon></button>
+    <button type="button" class="icon-btn" (click)="exportCsv()" aria-label="Export CSV" title="Export CSV"><lucide-icon [img]="icons.Download" [size]="18"></lucide-icon></button>
   </div>
 
-  <!-- =================== Permit register =================== -->
-  <div *ngIf="tab === 'register'" class="pc-grid">
-    <div class="col">
-      <div class="filters">
-        <label class="field"><span class="field-label">Site</span><select class="control" [(ngModel)]="site" (ngModelChange)="onSite()"><option value="" disabled>Select Site</option><option *ngFor="let s of sites" [value]="s">{{ s }}</option></select></label>
-        <label class="field"><span class="field-label">Job</span><select class="control" [(ngModel)]="job"><option value="">Select Job</option><option *ngFor="let j of jobs" [value]="j">{{ j }}</option></select></label>
-        <label class="field"><span class="field-label">Permit Type</span><select class="control" [(ngModel)]="type"><option value="">Select Permit Type</option><option *ngFor="let t of types" [value]="t">{{ t }}</option></select></label>
-        <label class="field"><span class="field-label">Status</span><select class="control" [(ngModel)]="state"><option value="">Select Status</option><option *ngFor="let s of states" [value]="s">{{ s }}</option></select></label>
-      </div>
-
-      <section class="box" aria-labelledby="pc-reg">
-        <div class="box-head">
-          <h3 id="pc-reg" class="grow">Permit Register <span class="muted">{{ rows.length }} permits</span></h3>
-          <label class="search reg-search"><lucide-icon [img]="icons.Search" [size]="15"></lucide-icon><input type="search" [(ngModel)]="search" placeholder="Search permits..." aria-label="Search permits" /></label>
-        </div>
-        <div class="table-wrap table-wrap--scroll">
-          <table class="wt">
-            <thead><tr><th>Permit / Type</th><th>Job / Stage</th><th>Location</th><th>Valid Until</th><th>Status</th><th>Owner</th></tr></thead>
-            <tbody>
-              <tr *ngFor="let p of rows" class="is-click" [class.is-selected]="p.id === selectedId" (click)="select(p)">
-                <td><strong>{{ p.id }}</strong><span class="sub">{{ p.type }}</span></td>
-                <td class="nowrap"><strong>{{ p.job.replace('JO-2026-', 'JO-') }}</strong><span class="sub">{{ p.stage }}</span></td>
-                <td>{{ p.location }}</td>
-                <td class="nowrap">{{ p.status === 'Awaiting Approval' || p.status === 'Rejected' ? '—' : (p.validUntil | date: 'dd MMM, HH:mm') }}</td>
-                <td><span class="pill" [ngClass]="stateClass(stateOf(p))"><span class="dot-sm"></span>{{ stateOf(p) }}</span></td>
-                <td>{{ p.owner }}</td>
-              </tr>
-              <tr *ngIf="!rows.length"><td colspan="6" class="empty">No permits match the filters.</td></tr>
-            </tbody>
-          </table>
-        </div>
-      </section>
-
-      <!-- Job Authorization Gate -->
-      <section *ngIf="permits.length" class="box" aria-labelledby="pc-gate">
-        <h3 id="pc-gate" class="gate-title">Job Authorization Gate</h3>
-        <p class="gate-sub">{{ selected.job }} • {{ selected.stage }}<ng-container *ngIf="selected.asset"> • {{ selected.asset }}</ng-container></p>
-        <div class="gate-banner" [class.is-bad]="!authorized(selected)">
-          <lucide-icon [img]="authorized(selected) ? icons.CircleCheck : icons.CircleX" [size]="18"></lucide-icon>{{ gateMessage(selected) }}
-        </div>
-        <ul class="gate-list">
-          <li *ngFor="let g of gate(selected)" [class.is-bad]="!g.ok"><lucide-icon [img]="g.ok ? icons.CircleCheck : icons.CircleX" [size]="18"></lucide-icon>{{ g.label }}</li>
-        </ul>
-        <p class="hint gate-note"><lucide-icon [img]="icons.Info" [size]="14"></lucide-icon>Authorization is rechecked at stage start and when conditions change.</p>
-      </section>
-
-      <!-- Compliance checklist -->
-      <section *ngIf="permits.length" class="box" aria-labelledby="pc-check">
-        <h3 id="pc-check">Compliance Checklist</h3>
-        <div class="table-wrap">
-          <table class="wt">
-            <thead><tr><th>Requirement</th><th>Evidence</th><th>Owner</th><th>Result</th></tr></thead>
-            <tbody>
-              <tr *ngFor="let c of selected.checklist">
-                <td>{{ c.requirement }}</td>
-                <td><span class="ev-ref">{{ c.evidence || '—' }}</span></td>
-                <td>{{ c.owner }}</td>
-                <td class="nowrap">
-                  <span class="result" [class.c-good]="resultOk(c.result)" [class.c-warn]="c.result === 'Pending'" [class.c-bad]="c.result === 'Missing'">
-                    <lucide-icon [img]="resultOk(c.result) ? icons.CircleCheck : c.result === 'Missing' ? icons.CircleX : icons.Clock" [size]="16"></lucide-icon>{{ c.result }}</span>
-                  <button *ngIf="c.result === 'Pending' && selected.status !== 'Closed'" type="button" class="link-btn small-link" (click)="completeItem(selected, c)">Mark complete</button>
-                  <label *ngIf="c.result === 'Missing' && selected.status !== 'Closed'" class="link-btn small-link">Attach<input type="file" class="sr-only" (change)="attachEvidence(selected, c, $event)" /></label>
-                </td>
-              </tr>
-              <tr *ngIf="!selected.checklist.length"><td colspan="4" class="empty">No checklist items.</td></tr>
-            </tbody>
-          </table>
-        </div>
-        <div class="check-foot">
-          <button type="button" class="link-btn" (click)="tab = 'requirements'">View all requirements<lucide-icon [img]="icons.ArrowRight" [size]="15"></lucide-icon></button>
-          <button *ngIf="isLive(selected)" type="button" class="btn btn-outline btn-xs" (click)="closePermit(selected)">Close Permit</button>
-        </div>
-      </section>
-    </div>
-
-    <!-- ===== Right column ===== -->
-    <div *ngIf="permits.length" class="col">
-      <section class="box" aria-labelledby="pc-det">
-        <h3 id="pc-det">Permit Details</h3>
-        <div class="det-title"><span class="det-id">{{ selected.id }}</span><span class="pill" [ngClass]="stateClass(stateOf(selected))"><span class="dot-sm"></span>{{ stateOf(selected) }}</span></div>
-        <dl class="kv">
-          <dt>Permit Type</dt><dd>{{ selected.type }}</dd>
-          <dt>Job</dt><dd><a *ngIf="isKnownJob(selected.job); else plainJob" class="job-link" routerLink="/wip-operations/job-orders" [queryParams]="{ code: selected.job }">{{ selected.job }}</a><ng-template #plainJob>{{ selected.job }}</ng-template></dd>
-          <dt>Stage</dt><dd>{{ selected.stage }}</dd>
-          <dt>Location</dt><dd>{{ selected.location }}</dd>
-          <dt>Responsible Person</dt><dd>{{ selected.owner }}</dd>
-          <dt>Issuing Authority</dt><dd>{{ selected.issuingAuthority }}</dd>
-          <dt>Valid From</dt><dd>{{ selected.validFrom | date: 'dd MMM yyyy, HH:mm' }}</dd>
-          <dt>Valid Until</dt><dd [class.c-bad]="stateOf(selected) === 'Expired'" [class.c-warn]="stateOf(selected) === 'Expiring Soon'">{{ selected.validUntil | date: 'dd MMM yyyy, HH:mm' }}</dd>
-          <ng-container *ngIf="selected.replaces"><dt>Replaces</dt><dd><button type="button" class="link-btn" (click)="open(find(selected.replaces)!)">{{ selected.replaces }}</button></dd></ng-container>
-        </dl>
-
-        <div class="det-section">
-          <h4>Scope &amp; Precautions</h4>
-          <p class="det-scope">{{ selected.scope }}</p>
-          <div class="chips"><span *ngFor="let c of selected.precautions" class="pc-chip">{{ c }}</span></div>
-        </div>
-
-        <div class="det-section">
-          <h4>Approvals</h4>
-          <table class="wt wt--compact">
-            <thead><tr><th>Approval</th><th>Status</th><th>Approved By</th></tr></thead>
-            <tbody>
-              <tr *ngFor="let a of selected.approvals">
-                <td>{{ a.step }}</td>
-                <td><span class="pill" [ngClass]="a.status === 'Approved' ? 'pill--green' : a.status === 'Rejected' ? 'pill--red' : 'pill--amber'"><lucide-icon *ngIf="a.status === 'Approved'" [img]="icons.CircleCheck" [size]="13"></lucide-icon>{{ a.status }}</span></td>
-                <td>{{ a.by || '—' }}</td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-
-        <div class="det-section">
-          <h4>Linked Evidence</h4>
-          <table class="wt wt--compact">
-            <tbody>
-              <tr *ngFor="let e of selected.evidence">
-                <td><lucide-icon class="ev-ic" [img]="icons.FileText" [size]="15"></lucide-icon>{{ e.kind }}</td>
-                <td class="ev-cell"><button type="button" class="job-link link-plain" (click)="evidenceView = { permit: selected, evidence: e }">{{ e.ref }}</button></td>
-              </tr>
-              <tr *ngIf="!selected.evidence.length"><td colspan="2" class="empty">No evidence linked yet.</td></tr>
-            </tbody>
-          </table>
-        </div>
-
-        <div *ngIf="selected.extension as x" class="alert alert--blue ext-note"><lucide-icon [img]="icons.CalendarPlus" [size]="16"></lucide-icon>
-          <span>Extension to {{ x.until | date: 'dd MMM, HH:mm' }} awaiting approval.</span></div>
-
-        <div class="det-btns">
-          <button *ngIf="isLive(selected)" type="button" class="btn btn-warn" (click)="openSuspend(selected)"><lucide-icon [img]="icons.Pause" [size]="16"></lucide-icon>Suspend Permit</button>
-          <button *ngIf="selected.status === 'Suspended'" type="button" class="btn btn-warn" (click)="resume(selected)"><lucide-icon [img]="icons.Play" [size]="16"></lucide-icon>Resume Permit</button>
-          <button *ngIf="isLive(selected) || stateOf(selected) === 'Scheduled'" type="button" class="btn btn-outline" [disabled]="!!selected.extension" (click)="openExtend(selected)"><lucide-icon [img]="icons.CalendarPlus" [size]="16"></lucide-icon>Request Extension</button>
-          <button *ngIf="stateOf(selected) === 'Expired' || selected.status === 'Rejected'" type="button" class="btn btn-outline" (click)="openRequest(selected)"><lucide-icon [img]="icons.Plus" [size]="16"></lucide-icon>Request Replacement</button>
-          <button *ngIf="selected.status === 'Awaiting Approval'" type="button" class="btn btn-outline" (click)="tab = 'approvals'">Go to Approvals</button>
-        </div>
-        <p class="hint">Extensions require approval. Expired permits cannot authorize work.</p>
-      </section>
-
-      <div *ngFor="let b of blocking" class="blocked">
-        <span class="blocked-ic"><lucide-icon [img]="icons.CircleAlert" [size]="20"></lucide-icon></span>
-        <div class="grow">
-          <strong>Blocked Job</strong>
-          <p>{{ b.job.replace('JO-2026-', 'JO-') }}: {{ b.type.toLowerCase() }} permit {{ stateOf(b) === 'Expired' ? 'expired' : 'suspended' }}.</p>
-          <p class="muted">{{ b.stage }} cannot start until authorized.</p>
-        </div>
-        <div class="blocked-links">
-          <button type="button" class="link-btn small-link" (click)="openRequest(b)">Request replacement permit<lucide-icon [img]="icons.ArrowRight" [size]="14"></lucide-icon></button>
-          <button *ngIf="b.id !== selectedId" type="button" class="link-btn small-link" (click)="open(b)">View {{ b.id }}</button>
-        </div>
-      </div>
-    </div>
+  <!-- List -->
+  <div *ngIf="view === 'list'" class="card table-card">
+    <table class="jm-table">
+      <thead>
+        <tr>
+          <th class="chk"><input type="checkbox" [checked]="allSelected" (change)="toggleAll($any($event.target).checked)" aria-label="Select all" /></th>
+          <th>Permit No.</th><th>Permit Title</th><th>Permit Type</th><th>Compliance Category</th><th>Related Job</th><th>Location</th>
+          <th>Validity (From – To)</th><th>Status</th><th>Compliance</th><th class="actions-h">Actions</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr *ngFor="let p of filtered" [class.is-editing]="openId === p.id">
+          <td class="chk"><input type="checkbox" [checked]="selected.has(p.id)" (change)="toggleRow(p.id, $any($event.target).checked)" [attr.aria-label]="'Select ' + p.id" /></td>
+          <td class="code"><a class="link plain" (click)="view_(p)">{{ p.id }}</a></td>
+          <td class="name">{{ p.title }}</td>
+          <td><span class="cell-ic"><lucide-icon [img]="typeIcon(p.type)" [size]="16"></lucide-icon>{{ p.type }}</span></td>
+          <td>{{ p.category }}</td>
+          <td><a class="link" (click)="view_(p)">{{ p.job }}</a></td>
+          <td><span class="cell-ic"><lucide-icon [img]="icons.MapPin" [size]="16"></lucide-icon>{{ p.location }}</span></td>
+          <td>{{ fmtDate(p.validFrom) }} – {{ fmtDate(p.validTo) }}</td>
+          <td><span class="status" [ngClass]="statusClass(p.status)">{{ p.status }}</span></td>
+          <td><span class="pbar"><span class="pct-n">{{ pct(p) }}%</span><span class="pbar-track pbar-track--md"><span class="pbar-fill" [ngClass]="pctClass(pct(p))" [style.width.%]="pct(p)"></span></span></span></td>
+          <td class="actions">
+            <button type="button" class="icon-btn" (click)="view_(p)" aria-label="View" title="View"><lucide-icon [img]="icons.Eye" [size]="17"></lucide-icon></button>
+            <button type="button" class="icon-btn" (click)="edit(p)" aria-label="Edit" title="Edit"><lucide-icon [img]="icons.Pencil" [size]="17"></lucide-icon></button>
+            <button type="button" class="icon-btn" (click)="clone(p)" aria-label="Clone" title="Clone"><lucide-icon [img]="icons.Copy" [size]="17"></lucide-icon></button>
+            <span class="menu-wrap">
+              <button type="button" class="icon-btn" (click)="toggleMenu('r' + p.id, $event)" aria-label="More" aria-haspopup="menu">&#8943;</button>
+              <div *ngIf="menuFor === 'r' + p.id" class="menu" role="menu" (click)="$event.stopPropagation()">
+                <button type="button" role="menuitem" *ngFor="let s of statuses" [disabled]="p.status === s" (click)="setStatus(p, s)">Mark as {{ s }}</button>
+              </div>
+            </span>
+          </td>
+        </tr>
+        <tr *ngIf="!filtered.length"><td colspan="11" class="empty">No permits match the filters.</td></tr>
+      </tbody>
+    </table>
   </div>
 
-  <!-- =================== Compliance requirements =================== -->
-  <section *ngIf="tab === 'requirements'" class="box" aria-labelledby="pc-req">
-    <h3 id="pc-req">Compliance Requirements <span class="muted">{{ site }} · open permits meeting each requirement</span></h3>
-    <p *ngIf="!requirementsByType.length" class="empty">No permits for this site.</p>
-    <div class="req-grid">
-      <div *ngFor="let t of requirementsByType" class="req-card">
-        <div class="req-head"><strong>{{ t.type }}</strong><span class="muted">{{ t.permits }} open</span></div>
-        <ul>
-          <li *ngFor="let r of t.items" [class.is-bad]="t.permits && r.met < t.permits">
-            <lucide-icon [img]="!t.permits || r.met === t.permits ? icons.CircleCheck : icons.CircleAlert" [size]="15"></lucide-icon>
-            <span class="grow">{{ r.requirement }}</span><span class="muted">{{ r.met }}/{{ t.permits }}</span>
-          </li>
-        </ul>
+  <!-- Cards -->
+  <div *ngIf="view === 'grid'" class="grid-cards">
+    <article *ngFor="let p of filtered" class="card tpl-card">
+      <div class="tpl-card-top"><span class="code">{{ p.id }}</span><span class="status" [ngClass]="statusClass(p.status)">{{ p.status }}</span></div>
+      <h3>{{ p.title }}</h3>
+      <p class="muted">{{ p.type }} · {{ p.category }}</p>
+      <p class="muted">{{ fmtDate(p.validFrom) }} – {{ fmtDate(p.validTo) }} · {{ p.location }}</p>
+      <span class="pbar"><span class="pbar-track"><span class="pbar-fill" [ngClass]="pctClass(pct(p))" [style.width.%]="pct(p)"></span></span>{{ pct(p) }}%</span>
+      <div class="tpl-card-actions"><button type="button" class="icon-btn" (click)="view_(p)" aria-label="View"><lucide-icon [img]="icons.Eye" [size]="17"></lucide-icon></button></div>
+    </article>
+    <p *ngIf="!filtered.length" class="empty">No permits match the filters.</p>
+  </div>
+
+  <!-- Detail -->
+  <section *ngIf="open && f as p" id="pm-detail" class="card form-card" aria-labelledby="pm-title">
+    <div class="form-head">
+      <lucide-icon [img]="icons.FileText" [size]="22"></lucide-icon>
+      <h2 id="pm-title">Permit: {{ p.id }} – {{ p.title }}</h2>
+      <span class="status" [ngClass]="statusClass(p.status)">{{ p.status }}</span>
+      <span class="grow"></span>
+      <button type="button" class="btn btn-outline btn-sm" (click)="print()"><lucide-icon [img]="icons.Printer" [size]="16"></lucide-icon>Print</button>
+      <button type="button" class="btn btn-outline btn-sm" (click)="extend(open)"><lucide-icon [img]="icons.CalendarClock" [size]="16"></lucide-icon>Extend</button>
+      <button type="button" class="btn btn-outline btn-sm" [disabled]="open.status === 'Closed'" (click)="close(open)"><lucide-icon [img]="icons.X" [size]="16"></lucide-icon>Close</button>
+      <button type="button" class="btn btn-outline btn-sm" (click)="clone(open)"><lucide-icon [img]="icons.Copy" [size]="16"></lucide-icon>Clone</button>
+      <button type="button" class="btn btn-outline btn-sm" *ngIf="!editing" (click)="edit(open)"><lucide-icon [img]="icons.Pencil" [size]="16"></lucide-icon>Edit</button>
+      <button type="button" class="btn btn-outline btn-sm" *ngIf="editing" (click)="cancelEdit()">Cancel</button>
+      <button type="button" class="btn btn-primary btn-sm" (click)="saveEdit()"><lucide-icon [img]="icons.Check" [size]="16"></lucide-icon>Save</button>
+      <button type="button" class="icon-btn" (click)="closeDetail()" aria-label="Close"><lucide-icon [img]="icons.X" [size]="20"></lucide-icon></button>
+    </div>
+
+    <div class="form-tabs">
+      <nav class="tabs" role="tablist" aria-label="Permit sections">
+        <button type="button" role="tab" *ngFor="let x of detailTabs" class="tab" [class.is-active]="tab === x.key" [attr.aria-selected]="tab === x.key" (click)="tab = x.key">{{ x.label }}</button>
+      </nav>
+    </div>
+
+    <!-- Details -->
+    <div *ngIf="tab === 'details'" class="pm-grid">
+      <div class="panel">
+        <h3><lucide-icon [img]="icons.FileText" [size]="16"></lucide-icon>Permit Information</h3>
+        <label class="row"><span class="lbl"><em>*</em> Permit No.</span><input class="control" [value]="p.id" readonly /></label>
+        <label class="row"><span class="lbl"><em>*</em> Permit Title</span><input class="control" [(ngModel)]="p.title" name="eTitle" [readonly]="!editing" /></label>
+        <label class="row"><span class="lbl"><em>*</em> Permit Type</span><select class="control" [(ngModel)]="p.type" name="eType" [disabled]="!editing"><option *ngFor="let x of types" [value]="x">{{ x }}</option></select></label>
+        <label class="row"><span class="lbl"><em>*</em> Compliance Category</span><select class="control" [(ngModel)]="p.category" name="eCat" [disabled]="!editing"><option *ngFor="let x of categories" [value]="x">{{ x }}</option></select></label>
+        <label class="row"><span class="lbl"><em>*</em> Related Job</span><span class="field-ro"><a class="link">{{ p.job }} – {{ p.jobTitle }}</a></span></label>
+        <label class="row"><span class="lbl"><em>*</em> Location</span><select class="control" [(ngModel)]="p.location" name="eLoc" [disabled]="!editing"><option *ngFor="let x of locations" [value]="x">{{ x }}</option></select></label>
+        <label class="row"><span class="lbl">Valid From</span><input type="datetime-local" class="control" [(ngModel)]="p.validFrom" name="eFrom" [readonly]="!editing" /></label>
+        <label class="row"><span class="lbl">Valid To</span><input type="datetime-local" class="control" [(ngModel)]="p.validTo" name="eTo" [readonly]="!editing" /></label>
+        <label class="row"><span class="lbl">Permit Owner</span><select class="control" [(ngModel)]="p.owner" name="eOwner" [disabled]="!editing"><option *ngFor="let x of owners" [value]="x">{{ x }}</option></select></label>
+        <label class="row row--top"><span class="lbl">Description</span><span class="ta-wrap"><textarea class="control" rows="3" maxlength="500" [(ngModel)]="p.description" name="eDesc" [readonly]="!editing"></textarea><small>{{ p.description.length }} / 500</small></span></label>
+      </div>
+
+      <div class="pm-col">
+        <div class="panel">
+          <h3><lucide-icon [img]="icons.ClipboardCheck" [size]="16"></lucide-icon>Compliance Checklist ({{ p.checklist.length }} Items)</h3>
+          <table class="mini-table">
+            <thead><tr><th>#</th><th>Checklist Item</th><th class="r">Status</th></tr></thead>
+            <tbody>
+              <tr *ngFor="let c of p.checklist; let i = index">
+                <td>{{ i + 1 }}</td><td>{{ c.item }}</td>
+                <td class="r"><span class="chk-st" [class.chk-st--open]="!c.done"><span class="tick"><lucide-icon *ngIf="c.done" [img]="icons.Check" [size]="11"></lucide-icon></span>{{ c.done ? 'Completed' : 'Pending' }}</span></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <div class="panel">
+          <h3><lucide-icon [img]="icons.Link" [size]="16"></lucide-icon>Linked Jobs &amp; Assets</h3>
+          <dl class="kv kv--sm">
+            <dt>Job Order</dt><dd><a class="link">{{ p.job }} – {{ p.jobTitle }}</a></dd>
+            <dt>Linked Assets ({{ p.assets.length }})</dt>
+            <dd><span class="asset" *ngFor="let a of p.assets"><lucide-icon [img]="icons.Settings" [size]="15"></lucide-icon>{{ a.code }} – {{ a.name }}</span></dd>
+          </dl>
+        </div>
+      </div>
+
+      <div class="pm-col">
+        <div class="panel">
+          <h3><lucide-icon [img]="icons.CalendarClock" [size]="16"></lucide-icon>Validity &amp; Conditions</h3>
+          <dl class="kv kv--sm">
+            <dt>Validity Period</dt><dd>{{ fmt(p.validFrom) }} – {{ p.validFrom.slice(0, 10) === p.validTo.slice(0, 10) ? p.validTo.slice(11, 16) : fmt(p.validTo) }}</dd>
+            <dt>Max Work Duration</dt><dd>{{ p.maxDuration }}</dd>
+            <dt>Area / Zone</dt><dd>{{ p.area }}</dd>
+            <dt>Special Conditions</dt><dd><ul class="bul"><li *ngFor="let c of p.conditions">{{ c }}</li></ul></dd>
+          </dl>
+        </div>
+        <div class="panel">
+          <h3><lucide-icon [img]="icons.ShieldCheck" [size]="16"></lucide-icon>Compliance Status</h3>
+          <div class="pl-overall">
+            <div class="ring-wrap ring-wrap--sm">
+              <svg viewBox="0 0 120 120" class="jo-ring" role="img" [attr.aria-label]="pct(p) + '% compliant'">
+                <circle cx="60" cy="60" r="52" class="ring-fg" [attr.stroke-dasharray]="ringLen" [attr.stroke-dashoffset]="ring(pct(p))" transform="rotate(-90 60 60)" />
+              </svg>
+              <div class="ring-text"><strong>{{ pct(p) }}%</strong><span>Compliant</span></div>
+            </div>
+            <ul class="sum">
+              <li><span class="si si--ok"><lucide-icon [img]="icons.Check" [size]="12"></lucide-icon></span>Checklist Completion<strong>{{ doneCount(p) }} / {{ p.checklist.length }}</strong></li>
+              <li><span class="si si--ok"><lucide-icon [img]="icons.Check" [size]="12"></lucide-icon></span>Approvals<strong>{{ approvalsDone(p) }} / {{ p.approvals.length }}</strong></li>
+              <li><span class="si si--ok"><lucide-icon [img]="icons.Check" [size]="12"></lucide-icon></span>Mandatory Documents<strong>{{ docsRequiredMet(p) }} / 3</strong></li>
+              <li><span class="si si--ok"><lucide-icon [img]="icons.Check" [size]="12"></lucide-icon></span>Regulatory Compliance<strong><span class="status" [ngClass]="compliant(p) ? 'ps--active' : 'ps--in-progress'">{{ compliant(p) ? 'Compliant' : 'Pending' }}</span></strong></li>
+            </ul>
+          </div>
+        </div>
+      </div>
+
+      <div class="pm-col">
+        <div class="panel">
+          <h3><lucide-icon [img]="icons.User" [size]="16"></lucide-icon>Approvals &amp; Workflow</h3>
+          <ol class="flow">
+            <li *ngFor="let a of p.approvals" [class.flow--done]="a.done">
+              <span class="flow-dot"><lucide-icon *ngIf="a.done" [img]="icons.Check" [size]="14"></lucide-icon><span *ngIf="!a.done" class="dot-core"></span></span>
+              <span class="flow-body"><strong>{{ a.step }}</strong><small>{{ a.by }}</small></span>
+              <span class="flow-at">{{ fmt(a.at) }}</span>
+            </li>
+          </ol>
+        </div>
+        <div class="panel">
+          <h3><lucide-icon [img]="icons.FileText" [size]="16"></lucide-icon>Documents ({{ p.docs.length }})
+            <label class="btn btn-outline btn-sm add-doc"><lucide-icon [img]="icons.Plus" [size]="14"></lucide-icon>Add<input type="file" hidden (change)="addDoc(p, $event)" /></label></h3>
+          <ul class="docs">
+            <li *ngFor="let d of p.docs">
+              <span class="pdf">PDF</span><span class="doc-name">{{ d.name }}</span><span class="doc-size">{{ d.size }}</span>
+              <button type="button" class="icon-btn" aria-label="View"><lucide-icon [img]="icons.Eye" [size]="16"></lucide-icon></button>
+              <button type="button" class="icon-btn" aria-label="Download"><lucide-icon [img]="icons.Download" [size]="16"></lucide-icon></button>
+            </li>
+            <li *ngIf="!p.docs.length" class="muted">No documents yet.</li>
+          </ul>
+        </div>
       </div>
     </div>
-  </section>
 
-  <!-- =================== Risk & safety =================== -->
-  <section *ngIf="tab === 'risk'" class="box" aria-labelledby="pc-risk">
-    <h3 id="pc-risk">Risk &amp; Safety Checks</h3>
-    <div class="table-wrap">
-      <table class="wt">
-        <thead><tr><th>Permit</th><th>Risk Assessment</th><th>Hazards</th><th>Controls</th><th>Rating</th><th>Status</th></tr></thead>
+    <!-- Checklist -->
+    <div *ngIf="tab === 'checklist'" class="panel">
+      <h3>Checklist &amp; Compliance</h3>
+      <table class="mini-table mini-table--lg">
+        <thead><tr><th>#</th><th>Checklist Item</th><th>Status</th><th></th></tr></thead>
         <tbody>
-          <tr *ngFor="let p of rows">
-            <td><button type="button" class="link-btn" (click)="open(p)">{{ p.id }}</button><span class="sub">{{ p.type }}</span></td>
-            <td>{{ p.risk.ref }}<span class="sub">{{ p.risk.reviewedBy ? 'Reviewed by ' + p.risk.reviewedBy : 'Not reviewed' }}</span></td>
-            <td>{{ p.risk.hazards.join(', ') }}</td>
-            <td>{{ p.risk.controls.join('; ') }}</td>
-            <td><span class="pill" [ngClass]="p.risk.rating === 'High' ? 'pill--red' : p.risk.rating === 'Medium' ? 'pill--amber' : 'pill--green'">{{ p.risk.rating }}</span></td>
-            <td><span class="pill" [ngClass]="p.risk.status === 'Approved' ? 'pill--green' : 'pill--amber'">{{ p.risk.status }}</span></td>
+          <tr *ngFor="let c of p.checklist; let i = index">
+            <td>{{ i + 1 }}</td><td>{{ c.item }}</td>
+            <td><span class="chk-st" [class.chk-st--open]="!c.done"><span class="tick"><lucide-icon *ngIf="c.done" [img]="icons.Check" [size]="11"></lucide-icon></span>{{ c.done ? 'Completed' : 'Pending' }}</span></td>
+            <td class="r"><button type="button" class="btn btn-outline btn-sm" (click)="toggleCheck(open, i)">{{ c.done ? 'Reopen' : 'Mark Complete' }}</button></td>
           </tr>
-          <tr *ngIf="!rows.length"><td colspan="6" class="empty">No permits match the filters.</td></tr>
         </tbody>
       </table>
     </div>
-  </section>
 
-  <!-- =================== Approvals =================== -->
-  <div *ngIf="tab === 'approvals'" class="col">
-    <section class="box" aria-labelledby="pc-ap">
-      <h3 id="pc-ap">Permits Awaiting Approval</h3>
-      <div class="table-wrap">
-        <table class="wt">
-          <thead><tr><th>Permit</th><th>Job / Stage</th><th>Validity</th><th>Requested By</th><th>Next Step</th><th>Decision</th></tr></thead>
-          <tbody>
-            <tr *ngFor="let s of pendingSteps">
-              <td><button type="button" class="link-btn" (click)="open(s.permit)">{{ s.permit.id }}</button><span class="sub">{{ s.permit.type }}</span></td>
-              <td class="nowrap">{{ s.permit.job }}<span class="sub">{{ s.permit.stage }} · {{ s.permit.location }}</span></td>
-              <td class="nowrap">{{ s.permit.validFrom | date: 'dd MMM HH:mm' }} – {{ s.permit.validUntil | date: 'dd MMM HH:mm' }}</td>
-              <td>{{ s.permit.owner }}</td>
-              <td><span class="pill pill--amber">{{ s.step }}</span></td>
-              <td class="nowrap"><button type="button" class="btn btn-primary btn-xs" (click)="decideStep(s.permit, s.step, true)">Approve</button> <button type="button" class="btn btn-outline btn-xs" (click)="decideStep(s.permit, s.step, false)">Reject</button></td>
-            </tr>
-            <tr *ngIf="!pendingSteps.length"><td colspan="6" class="empty">Nothing awaiting approval.</td></tr>
-          </tbody>
-        </table>
-      </div>
-    </section>
-    <section class="box" aria-labelledby="pc-ex">
-      <h3 id="pc-ex">Extension Requests</h3>
-      <div class="table-wrap">
-        <table class="wt">
-          <thead><tr><th>Permit</th><th>Current End</th><th>Requested End</th><th>Reason</th><th>Requested</th><th>Decision</th></tr></thead>
-          <tbody>
-            <tr *ngFor="let p of pendingExtensions">
-              <td><button type="button" class="link-btn" (click)="open(p)">{{ p.id }}</button><span class="sub">{{ p.type }}</span></td>
-              <td class="nowrap">{{ p.validUntil | date: 'dd MMM HH:mm' }}</td>
-              <td class="nowrap">{{ p.extension!.until | date: 'dd MMM HH:mm' }}</td>
-              <td>{{ p.extension!.reason }}</td>
-              <td class="nowrap">{{ p.extension!.requestedBy }}<span class="sub">{{ p.extension!.at | date: 'dd MMM HH:mm' }}</span></td>
-              <td class="nowrap"><button type="button" class="btn btn-primary btn-xs" (click)="decideExtension(p, true)">Approve</button> <button type="button" class="btn btn-outline btn-xs" (click)="decideExtension(p, false)">Reject</button></td>
-            </tr>
-            <tr *ngIf="!pendingExtensions.length"><td colspan="6" class="empty">No extension requests.</td></tr>
-          </tbody>
-        </table>
-      </div>
-    </section>
-  </div>
-
-  <!-- =================== Certificates & evidence =================== -->
-  <div *ngIf="tab === 'evidence'" class="col">
-    <section *ngIf="missingItems.length" class="box" aria-labelledby="pc-miss">
-      <h3 id="pc-miss">Missing Evidence</h3>
-      <ul class="miss-list">
-        <li *ngFor="let m of missingItems"><lucide-icon class="c-bad" [img]="icons.CircleX" [size]="16"></lucide-icon>
-          <span class="grow"><strong>{{ m.item.requirement }}</strong> · <button type="button" class="link-btn" (click)="open(m.permit)">{{ m.permit.id }}</button> ({{ m.permit.job }})</span>
-          <label class="btn btn-outline btn-xs">Attach<input type="file" class="sr-only" (change)="attachEvidence(m.permit, m.item, $event)" /></label></li>
-      </ul>
-    </section>
-    <section class="box" aria-labelledby="pc-ev">
-      <h3 id="pc-ev">Certificates &amp; Evidence</h3>
-      <div class="table-wrap">
-        <table class="wt">
-          <thead><tr><th>Evidence</th><th>Document</th><th>Permit</th><th>Valid To</th><th>Status</th></tr></thead>
-          <tbody>
-            <tr *ngFor="let r of evidenceRows">
-              <td>{{ r.evidence.kind }}</td>
-              <td><button type="button" class="job-link link-plain" (click)="evidenceView = r">{{ r.evidence.ref }}</button></td>
-              <td><button type="button" class="link-btn" (click)="open(r.permit)">{{ r.permit.id }}</button><span class="sub">{{ r.permit.type }}</span></td>
-              <td class="nowrap">{{ r.evidence.validTo ? (r.evidence.validTo | date: 'dd MMM yyyy') : '—' }}</td>
-              <td><span class="pill" [ngClass]="evidenceState(r.evidence) === 'Expired' ? 'pill--red' : evidenceState(r.evidence) === 'Expiring' ? 'pill--amber' : evidenceState(r.evidence) === 'Valid' ? 'pill--green' : 'pill--grey'">{{ evidenceState(r.evidence) }}</span></td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
-    </section>
-  </div>
-
-  <!-- =================== History =================== -->
-  <section *ngIf="tab === 'history'" class="box" aria-labelledby="pc-hi">
-    <h3 id="pc-hi">History</h3>
-    <div class="table-wrap">
-      <table class="wt">
-        <thead><tr><th>When</th><th>Permit</th><th>Action</th><th>Details</th><th>By</th></tr></thead>
-        <tbody>
-          <tr *ngFor="let h of history">
-            <td class="nowrap">{{ h.at | date: 'dd MMM yyyy HH:mm' }}</td>
-            <td><button type="button" class="link-btn" (click)="open(find(h.permit)!)">{{ h.permit }}</button></td>
-            <td>{{ h.action }}</td><td>{{ h.note }}</td><td>{{ h.by }}</td>
-          </tr>
-          <tr *ngIf="!history.length"><td colspan="5" class="empty">No history for {{ site }}.</td></tr>
-        </tbody>
-      </table>
+    <!-- Approvals -->
+    <div *ngIf="tab === 'approvals'" class="panel">
+      <h3>Approvals &amp; Workflow</h3>
+      <ol class="flow flow--wide">
+        <li *ngFor="let a of p.approvals" [class.flow--done]="a.done">
+          <span class="flow-dot"><lucide-icon *ngIf="a.done" [img]="icons.Check" [size]="14"></lucide-icon><span *ngIf="!a.done" class="dot-core"></span></span>
+          <span class="flow-body"><strong>{{ a.step }}</strong><small>{{ a.by }}</small></span>
+          <span class="flow-at">{{ fmt(a.at) }}</span>
+        </li>
+      </ol>
     </div>
-  </section>
 
-  <p class="footnote"><lucide-icon [img]="icons.Info" [size]="16"></lucide-icon>Permit closure includes handback checks. Suspension, expiry or changed conditions trigger authorization review.</p>
-</section>
-
-<!-- ===== Request permit ===== -->
-<div *ngIf="requestForm as f" class="overlay" (click)="requestForm = null">
-  <div class="modal modal--wide" role="dialog" aria-modal="true" aria-labelledby="pc-req-title" (click)="$event.stopPropagation()">
-    <div class="modal-head"><h2 id="pc-req-title">{{ f.replaces ? 'Request Replacement Permit' : 'Request Permit' }}</h2><button type="button" class="icon-btn" (click)="requestForm = null" aria-label="Close"><lucide-icon [img]="icons.X" [size]="18"></lucide-icon></button></div>
-    <form class="modal-body" (ngSubmit)="saveRequest()">
-      <p *ngIf="f.replaces" class="hint">Replaces {{ f.replaces }}. The new permit needs safety review and operations release.</p>
-      <div class="grid-3">
-        <label class="field"><span class="field-label">Permit Type</span><select class="control" [(ngModel)]="f.type" name="type"><option value="" disabled>Select Permit Type</option><option *ngFor="let t of types" [value]="t">{{ t }}</option></select></label>
-        <label class="field"><span class="field-label">Job Order <em>*</em></span><input class="control" [(ngModel)]="f.job" name="job" placeholder="JO-2026-00438" /></label>
-        <label class="field"><span class="field-label">Stage <em>*</em></span><input class="control" [(ngModel)]="f.stage" name="stage" /></label>
-        <label class="field"><span class="field-label">Location <em>*</em></span><input class="control" [(ngModel)]="f.location" name="location" /></label>
-        <label class="field"><span class="field-label">Responsible Person</span><input class="control" [(ngModel)]="f.owner" name="owner" /></label>
-        <span></span>
-        <label class="field"><span class="field-label">Valid From <em>*</em></span><input class="control" type="datetime-local" [(ngModel)]="f.validFrom" name="from" /></label>
-        <label class="field"><span class="field-label">Valid Until <em>*</em></span><input class="control" type="datetime-local" [(ngModel)]="f.validUntil" name="until" /></label>
-        <span></span>
-        <label class="field" style="grid-column: 1 / -1"><span class="field-label">Scope</span><textarea class="control" rows="2" [(ngModel)]="f.scope" name="scope"></textarea></label>
-      </div>
-      <p *ngIf="requestError" class="form-error" role="alert">{{ requestError }}</p>
-      <div class="modal-foot modal-foot--form"><button type="button" class="btn btn-outline" (click)="requestForm = null">Cancel</button><button type="submit" class="btn btn-primary">Submit Request</button></div>
-    </form>
-  </div>
-</div>
-
-<!-- ===== Suspend ===== -->
-<div *ngIf="suspendFor as p" class="overlay" (click)="suspendFor = null">
-  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="pc-sus-title" (click)="$event.stopPropagation()">
-    <div class="modal-head"><h2 id="pc-sus-title">Suspend {{ p.id }}</h2><button type="button" class="icon-btn" (click)="suspendFor = null" aria-label="Close"><lucide-icon [img]="icons.X" [size]="18"></lucide-icon></button></div>
-    <form class="modal-body" (ngSubmit)="saveSuspend()">
-      <p>Work on <strong>{{ p.job }} · {{ p.stage }}</strong> stops being authorized until the permit is resumed.</p>
-      <label class="field"><span class="field-label">Reason <em>*</em></span><textarea class="control" rows="3" [(ngModel)]="suspendReason" name="reason" placeholder="e.g. Changed conditions at the test bay"></textarea></label>
-      <div class="modal-foot modal-foot--form"><button type="button" class="btn btn-outline" (click)="suspendFor = null">Cancel</button><button type="submit" class="btn btn-primary" [disabled]="!suspendReason.trim()">Suspend Permit</button></div>
-    </form>
-  </div>
-</div>
-
-<!-- ===== Extension ===== -->
-<div *ngIf="extendFor as p" class="overlay" (click)="extendFor = null">
-  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="pc-ext-title" (click)="$event.stopPropagation()">
-    <div class="modal-head"><h2 id="pc-ext-title">Request Extension · {{ p.id }}</h2><button type="button" class="icon-btn" (click)="extendFor = null" aria-label="Close"><lucide-icon [img]="icons.X" [size]="18"></lucide-icon></button></div>
-    <form class="modal-body" (ngSubmit)="saveExtend()">
-      <dl class="kv"><dt>Current end</dt><dd>{{ p.validUntil | date: 'dd MMM yyyy, HH:mm' }}</dd></dl>
-      <label class="field"><span class="field-label">New Valid Until <em>*</em></span><input class="control" type="datetime-local" [(ngModel)]="extendUntil" name="until" /></label>
-      <label class="field"><span class="field-label">Reason <em>*</em></span><textarea class="control" rows="2" [(ngModel)]="extendReason" name="reason"></textarea></label>
-      <p *ngIf="extendError" class="form-error" role="alert">{{ extendError }}</p>
-      <div class="modal-foot modal-foot--form"><button type="button" class="btn btn-outline" (click)="extendFor = null">Cancel</button><button type="submit" class="btn btn-primary">Send for Approval</button></div>
-    </form>
-  </div>
-</div>
-
-<!-- ===== Evidence ===== -->
-<div *ngIf="evidenceView as v" class="overlay" (click)="evidenceView = null">
-  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="pc-ev-title" (click)="$event.stopPropagation()">
-    <div class="modal-head"><h2 id="pc-ev-title">{{ v.evidence.ref }}</h2><button type="button" class="icon-btn" (click)="evidenceView = null" aria-label="Close"><lucide-icon [img]="icons.X" [size]="18"></lucide-icon></button></div>
-    <div class="modal-body">
-      <dl class="kv">
-        <dt>Evidence</dt><dd>{{ v.evidence.kind }}</dd>
-        <dt>Permit</dt><dd>{{ v.permit.id }} · {{ v.permit.type }}</dd>
-        <dt>Job</dt><dd>{{ v.permit.job }} · {{ v.permit.stage }}</dd>
-        <dt>Valid To</dt><dd>{{ v.evidence.validTo ? (v.evidence.validTo | date: 'dd MMM yyyy') : 'No expiry' }}</dd>
-        <dt>Status</dt><dd>{{ evidenceState(v.evidence) }}</dd>
+    <!-- Linked -->
+    <div *ngIf="tab === 'linked'" class="panel">
+      <h3>Linked Jobs &amp; Assets</h3>
+      <dl class="kv kv--sm">
+        <dt>Job Order</dt><dd><a class="link">{{ p.job }} – {{ p.jobTitle }}</a></dd>
+        <dt>Linked Assets ({{ p.assets.length }})</dt>
+        <dd><span class="asset" *ngFor="let a of p.assets"><lucide-icon [img]="icons.Settings" [size]="15"></lucide-icon>{{ a.code }} – {{ a.name }}</span></dd>
       </dl>
-      <p class="hint">The document file is held in the document store; this demo shows its record only.</p>
     </div>
-    <div class="modal-foot"><button type="button" class="btn btn-outline" (click)="evidenceView = null">Close</button></div>
-  </div>
-</div>
 
-<div *ngIf="toast" class="toast" [class.toast--error]="toastError" role="status">{{ toast }}</div>
+    <!-- Documents -->
+    <div *ngIf="tab === 'documents'" class="panel">
+      <h3>Documents ({{ p.docs.length }})
+        <label class="btn btn-outline btn-sm add-doc"><lucide-icon [img]="icons.Upload" [size]="14"></lucide-icon>Upload<input type="file" hidden (change)="addDoc(p, $event)" /></label></h3>
+      <ul class="docs">
+        <li *ngFor="let d of p.docs; let i = index">
+          <span class="pdf">PDF</span><span class="doc-name">{{ d.name }}</span><span class="doc-size">{{ d.size }}</span>
+          <button type="button" class="icon-btn icon-btn--danger" (click)="removeDoc(open, i)" aria-label="Remove"><lucide-icon [img]="icons.X" [size]="16"></lucide-icon></button>
+        </li>
+        <li *ngIf="!p.docs.length" class="muted">No documents yet.</li>
+      </ul>
+    </div>
+
+    <!-- Activity -->
+    <div *ngIf="tab === 'activity'" class="panel">
+      <h3>Activity &amp; History</h3>
+      <ul class="hist"><li *ngFor="let e of p.activity"><strong>{{ fmt(e.at) }}</strong> — {{ e.by }}: {{ e.text }}</li></ul>
+    </div>
+  </section>
+
+  <!-- New permit dialog -->
+  <div *ngIf="dialogOpen" class="overlay" (click)="dialogOpen = false">
+    <div class="dialog card" role="dialog" aria-modal="true" aria-labelledby="pm-new" (click)="$event.stopPropagation()">
+      <div class="form-head"><h2 id="pm-new" class="grow">New Permit</h2><button type="button" class="icon-btn" (click)="dialogOpen = false" aria-label="Close"><lucide-icon [img]="icons.X" [size]="20"></lucide-icon></button></div>
+      <label class="row"><span class="lbl"><em>*</em> Permit Title</span><input class="control" [(ngModel)]="form.title" name="nTitle" [class.is-invalid]="showErrors && !form.title.trim()" /></label>
+      <label class="row"><span class="lbl">Permit Type</span><select class="control" [(ngModel)]="form.type" name="nType"><option *ngFor="let x of types" [value]="x">{{ x }}</option></select></label>
+      <label class="row"><span class="lbl">Category</span><select class="control" [(ngModel)]="form.category" name="nCat"><option *ngFor="let x of categories" [value]="x">{{ x }}</option></select></label>
+      <label class="row"><span class="lbl"><em>*</em> Related Job</span><input class="control" [(ngModel)]="form.job" name="nJob" placeholder="e.g. JO-000784" [class.is-invalid]="showErrors && !form.job.trim()" /></label>
+      <label class="row"><span class="lbl">Location</span><select class="control" [(ngModel)]="form.location" name="nLoc"><option *ngFor="let x of locations" [value]="x">{{ x }}</option></select></label>
+      <label class="row"><span class="lbl"><em>*</em> Valid From</span><input type="datetime-local" class="control" [(ngModel)]="form.validFrom" name="nFrom" [class.is-invalid]="showErrors && !form.validFrom" /></label>
+      <label class="row"><span class="lbl"><em>*</em> Valid To</span><input type="datetime-local" class="control" [(ngModel)]="form.validTo" name="nTo" [class.is-invalid]="showErrors && (!form.validTo || form.validTo <= form.validFrom)" /></label>
+      <label class="row"><span class="lbl">Permit Owner</span><select class="control" [(ngModel)]="form.owner" name="nOwner"><option *ngFor="let x of owners" [value]="x">{{ x }}</option></select></label>
+      <label class="row"><span class="lbl">Description</span><textarea class="control" rows="3" [(ngModel)]="form.description" name="nDesc"></textarea></label>
+      <div class="form-foot"><span class="grow"></span><button type="button" class="btn btn-outline" (click)="dialogOpen = false">Cancel</button><button type="button" class="btn btn-primary" (click)="savePermit()">Create Permit</button></div>
+    </div>
+  </div>
+
+  <div *ngIf="toast" class="toast" [class.toast--error]="toastError" role="status">{{ toast }}</div>
+</section>

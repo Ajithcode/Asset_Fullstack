@@ -1,0 +1,159 @@
+<section class="jm-page">
+  <div class="jm-head wip-head">
+    <span class="jm-head-icon"><lucide-icon [img]="icons.Target" [size]="26"></lucide-icon></span>
+    <div class="grow">
+      <h1>KPI Configuration</h1>
+    </div>
+    <div class="wip-kpis">
+      <div class="kpi"><span class="kpi-ic kpi-ic--blue"><lucide-icon [img]="icons.ChartColumn" [size]="22"></lucide-icon></span><div><strong>{{ total }}</strong><span>Total KPIs</span></div></div>
+      <div class="kpi"><span class="kpi-ic kpi-ic--green"><lucide-icon [img]="icons.CircleCheck" [size]="22"></lucide-icon></span><div><strong>{{ countStatus('Active') }}</strong><span>Active KPIs</span></div></div>
+      <div class="kpi"><span class="kpi-ic kpi-ic--amber"><lucide-icon [img]="icons.CirclePause" [size]="22"></lucide-icon></span><div><strong>{{ countStatus('Paused') }}</strong><span>Paused</span></div></div>
+      <div class="kpi"><span class="kpi-ic kpi-ic--red"><lucide-icon [img]="icons.CircleX" [size]="22"></lucide-icon></span><div><strong>{{ countStatus('Inactive') }}</strong><span>Inactive</span></div></div>
+      <div class="kpi"><span class="kpi-ic kpi-ic--blue"><lucide-icon [img]="icons.Target" [size]="22"></lucide-icon></span><div><strong>{{ overallPerformance }}%</strong><span>Overall Performance</span></div></div>
+      <div class="kpi"><span class="kpi-ic kpi-ic--blue"><lucide-icon [img]="icons.TrendingUp" [size]="22"></lucide-icon></span><div><strong>+{{ vsPrevious }}%</strong><span>vs. Previous Period</span></div></div>
+    </div>
+  </div>
+
+
+  <nav class="tabs kc-tabs" role="tablist" aria-label="KPI sections">
+    <button type="button" role="tab" *ngFor="let x of tabs" class="tab" [class.is-active]="tab === x.key" [attr.aria-selected]="tab === x.key" (click)="tab = x.key">{{ x.label }}</button>
+  </nav>
+
+  <!-- Dashboard charts -->
+  <div *ngIf="tab === 'dashboard'" class="kc-charts">
+    <div class="panel">
+      <h3><lucide-icon [img]="icons.Target" [size]="16"></lucide-icon>KPI Performance Overview</h3>
+      <div class="kc-overview">
+        <div class="gauge-wrap">
+          <svg viewBox="0 0 180 180" class="gauge" role="img" [attr.aria-label]="overallPerformance + '% overall performance'">
+            <circle cx="90" cy="90" r="70" class="g-bg" [attr.stroke-dasharray]="gaugeArc + ' ' + gaugeLen" transform="rotate(135 90 90)" />
+            <circle cx="90" cy="90" r="70" class="g-fg" [attr.stroke-dasharray]="gaugeFill + ' ' + gaugeLen" transform="rotate(135 90 90)" />
+          </svg>
+          <div class="gauge-text"><strong>{{ overallPerformance }}%</strong><span>Overall Performance</span></div>
+        </div>
+        <ul class="health">
+          <li><span class="hd hd--ok"><lucide-icon [img]="icons.CircleCheck" [size]="16"></lucide-icon></span>≥ Target (On Track)<strong>{{ countHealth('on-track') }} ({{ share(countHealth('on-track')) }}%)</strong></li>
+          <li><span class="hd hd--warn">!</span>Within Tolerance<strong>{{ countHealth('within') }} ({{ share(countHealth('within')) }}%)</strong></li>
+          <li><span class="hd hd--bad"><lucide-icon [img]="icons.X" [size]="12"></lucide-icon></span>Below Target<strong>{{ countHealth('below') }} ({{ share(countHealth('below')) }}%)</strong></li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="panel">
+      <h3><lucide-icon [img]="icons.TrendingUp" [size]="16"></lucide-icon>KPI Performance Trends (Last 30 Days)</h3>
+      <svg viewBox="0 0 310 150" class="trend" role="img" aria-label="Overall KPI performance over the last 30 days">
+        <g *ngFor="let t of yTicks">
+          <line [attr.x1]="chart.x0" [attr.x2]="chart.x1" [attr.y1]="yOf(t)" [attr.y2]="yOf(t)" class="grid" />
+          <text [attr.x]="chart.x0 - 6" [attr.y]="yOf(t) + 3" text-anchor="end" class="axis">{{ t }}%</text>
+        </g>
+        <polygon [attr.points]="trendArea" class="area" />
+        <polyline [attr.points]="trendLine" class="line" />
+        <g *ngFor="let t of trendPoints; let i = index; let last = last">
+          <circle [attr.cx]="t.x" [attr.cy]="t.y" r="3" class="pt" />
+          <text *ngIf="i % 2 === 0 || last" [attr.x]="t.x" [attr.y]="138" text-anchor="middle" class="axis">{{ t.d }}</text>
+          <g *ngIf="last"><rect [attr.x]="t.x - 34" [attr.y]="t.y - 26" width="40" height="16" rx="4" class="tipbox" /><text [attr.x]="t.x - 14" [attr.y]="t.y - 14" text-anchor="middle" class="tip">{{ t.v }}%</text></g>
+        </g>
+      </svg>
+    </div>
+
+    <div class="panel">
+      <h3><lucide-icon [img]="icons.ClipboardList" [size]="16"></lucide-icon>KPIs by Category</h3>
+      <div class="kc-cat">
+        <div class="donut-wrap">
+          <svg viewBox="0 0 120 120" class="donut" role="img" aria-label="KPIs by category">
+            <circle *ngFor="let s of donut" cx="60" cy="60" r="48" fill="none" [attr.stroke]="s.color" stroke-width="16" [attr.stroke-dasharray]="s.len + ' ' + (donutLen - s.len)" [attr.stroke-dashoffset]="s.offset" transform="rotate(-90 60 60)" />
+          </svg>
+          <div class="donut-text"><strong>{{ total }}</strong><span>KPIs</span></div>
+        </div>
+        <ul class="legend">
+          <li *ngFor="let c of byCategory"><span class="sw" [style.background]="c.color"></span>{{ c.name }}<strong>{{ c.count }} ({{ c.pct }}%)</strong></li>
+        </ul>
+      </div>
+    </div>
+  </div>
+
+  <!-- KPI list -->
+  <div *ngIf="tab === 'dashboard' || tab === 'library'" class="card kc-list">
+    <div class="kc-list-head">
+      <h2><lucide-icon [img]="icons.ClipboardList" [size]="22"></lucide-icon>KPIs ({{ filtered.length }})</h2>
+      <label class="search"><input class="control" [(ngModel)]="search" (ngModelChange)="onFilter()" name="search" placeholder="Search KPI (Name, Code, Category)..." /><lucide-icon [img]="icons.Search" [size]="18"></lucide-icon></label>
+      <label class="filter"><span>Category</span><select [(ngModel)]="fCategory" (ngModelChange)="onFilter()" name="fCategory"><option value="">All Categories</option><option *ngFor="let x of categories" [value]="x">{{ x }}</option></select></label>
+      <label class="filter"><span>Status</span><select [(ngModel)]="fStatus" (ngModelChange)="onFilter()" name="fStatus"><option value="">All Status</option><option *ngFor="let x of statuses" [value]="x">{{ x }}</option></select></label>
+      <label class="filter"><span>Assigned To</span><select [(ngModel)]="fAssigned" (ngModelChange)="onFilter()" name="fAssigned"><option value="">All</option><option *ngFor="let x of teams" [value]="x">{{ x }}</option></select></label>
+      <span class="grow"></span>
+      <button type="button" class="btn btn-primary" (click)="openAdd()"><lucide-icon [img]="icons.Plus" [size]="18"></lucide-icon>Add KPI</button>
+      <label class="btn btn-outline"><lucide-icon [img]="icons.Upload" [size]="17"></lucide-icon>Import<input type="file" hidden accept=".csv,.xlsx" (change)="importFile($event)" /></label>
+      <button type="button" class="btn btn-outline" (click)="exportCsv()"><lucide-icon [img]="icons.Download" [size]="17"></lucide-icon>Export</button>
+    </div>
+
+    <div class="table-card">
+      <table class="jm-table">
+        <thead>
+          <tr>
+            <th class="chk"><input type="checkbox" [checked]="allSelected" (change)="toggleAll($any($event.target).checked)" aria-label="Select all" /></th>
+            <th>KPI Code</th><th>KPI Name</th><th>Category</th><th>Metric &amp; Calculation</th><th>Target</th><th>Thresholds</th><th>Assigned To</th><th>Status</th><th class="actions-h">Actions</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr *ngFor="let k of rows">
+            <td class="chk"><input type="checkbox" [checked]="selected.has(k.code)" (change)="toggleRow(k.code, $any($event.target).checked)" [attr.aria-label]="'Select ' + k.code" /></td>
+            <td class="code">{{ k.code }}</td>
+            <td>{{ k.name }}</td>
+            <td><span class="cat" [ngClass]="catClass(k.category)"><lucide-icon [img]="catIcon(k.category)" [size]="16"></lucide-icon>{{ k.category }}</span></td>
+            <td class="wrap">{{ k.metric }}</td>
+            <td class="tgt">≥ {{ k.target }}%</td>
+            <td class="thr">
+              <span class="th th--ok">≥ {{ k.target }}%</span>
+              <span class="th th--warn">{{ amberRange(k) }}</span>
+              <span class="th th--bad">&lt; {{ k.amberFrom }}%</span>
+            </td>
+            <td><span class="cell-ic"><lucide-icon [img]="teamIcon(k.assignedTo)" [size]="16"></lucide-icon>{{ k.assignedTo }}</span></td>
+            <td><span class="status" [ngClass]="statusClass(k.status)">{{ k.status }}</span></td>
+            <td class="actions">
+              <button type="button" class="icon-btn" (click)="openEdit(k)" aria-label="Edit" title="Edit"><lucide-icon [img]="icons.Pencil" [size]="17"></lucide-icon></button>
+              <button type="button" class="icon-btn" (click)="clone(k)" aria-label="Clone" title="Clone"><lucide-icon [img]="icons.Copy" [size]="17"></lucide-icon></button>
+              <span class="menu-wrap">
+                <button type="button" class="icon-btn" (click)="toggleMenu(k.code, $event)" aria-label="More" aria-haspopup="menu">&#8943;</button>
+                <div *ngIf="menuFor === k.code" class="menu" role="menu" (click)="$event.stopPropagation()">
+                  <button type="button" role="menuitem" *ngFor="let s of statuses" [disabled]="k.status === s" (click)="setStatus(k, s)">Mark as {{ s }}</button>
+                </div>
+              </span>
+            </td>
+          </tr>
+          <tr *ngIf="!rows.length"><td colspan="10" class="empty">No KPIs match the filters.</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="kc-foot">
+      <span>{{ rangeText }}</span>
+      <span class="grow"></span>
+      <nav class="pager" aria-label="Pagination">
+        <button type="button" class="pg" (click)="go(page - 1)" [disabled]="page <= 1" aria-label="Previous page"><lucide-icon [img]="icons.ChevronLeft" [size]="16"></lucide-icon></button>
+        <button type="button" class="pg" *ngFor="let n of pageNumbers" [class.is-on]="n === page" (click)="go(n)">{{ n }}</button>
+        <button type="button" class="pg" (click)="go(page + 1)" [disabled]="page >= pages" aria-label="Next page"><lucide-icon [img]="icons.ChevronRight" [size]="16"></lucide-icon></button>
+      </nav>
+    </div>
+  </div>
+
+  <div *ngIf="tab !== 'dashboard' && tab !== 'library'" class="tab-soon"><p>The <strong>{{ tab === 'configuration' ? 'KPI Configuration' : tab === 'targets' ? 'Targets & Thresholds' : tab === 'assignments' ? 'Assignments' : tab === 'calculations' ? 'Calculations' : tab === 'alerts' ? 'Alerts' : 'Reports' }}</strong> section will appear here once it is wired up.</p></div>
+
+  <!-- Add / edit dialog -->
+  <div *ngIf="dialogOpen" class="overlay" (click)="dialogOpen = false">
+    <div class="dialog card" role="dialog" aria-modal="true" aria-labelledby="kc-new" (click)="$event.stopPropagation()">
+      <div class="form-head"><h2 id="kc-new" class="grow">{{ editingCode ? 'Edit KPI ' + editingCode : 'Add KPI' }}</h2><button type="button" class="icon-btn" (click)="dialogOpen = false" aria-label="Close"><lucide-icon [img]="icons.X" [size]="20"></lucide-icon></button></div>
+      <label class="row"><span class="lbl"><em>*</em> KPI Name</span><input class="control" [(ngModel)]="form.name" name="fName" [class.is-invalid]="showErrors && !form.name.trim()" /></label>
+      <label class="row"><span class="lbl">Category</span><select class="control" [(ngModel)]="form.category" name="fCat"><option *ngFor="let x of categories" [value]="x">{{ x }}</option></select></label>
+      <label class="row"><span class="lbl"><em>*</em> Metric</span><input class="control" [(ngModel)]="form.metric" name="fMetric" placeholder="(Actual ÷ Planned) × 100" [class.is-invalid]="showErrors && !form.metric.trim()" /></label>
+      <label class="row"><span class="lbl"><em>*</em> Target %</span><input type="number" min="0" max="100" class="control" [(ngModel)]="form.target" name="fTarget" [class.is-invalid]="showErrors && (form.target < 0 || form.target > 100)" /></label>
+      <label class="row"><span class="lbl">Amber from %</span><input type="number" min="0" max="100" class="control" [(ngModel)]="form.amberFrom" name="fAmber" [class.is-invalid]="showErrors && (form.amberFrom >= form.target || form.amberFrom < 0)" /></label>
+      <label class="row"><span class="lbl">Assigned To</span><select class="control" [(ngModel)]="form.assignedTo" name="fTeam"><option *ngFor="let x of teams" [value]="x">{{ x }}</option></select></label>
+      <label class="row"><span class="lbl">Status</span><select class="control" [(ngModel)]="form.status" name="fStat"><option *ngFor="let x of statuses" [value]="x">{{ x }}</option></select></label>
+      <label class="row"><span class="lbl">Description</span><textarea class="control" rows="2" [(ngModel)]="form.description" name="fDesc"></textarea></label>
+      <p *ngIf="showErrors && form.amberFrom >= form.target" class="req-note">Amber lower bound must be below the target.</p>
+      <div class="form-foot"><span class="grow"></span><button type="button" class="btn btn-outline" (click)="dialogOpen = false">Cancel</button><button type="button" class="btn btn-primary" (click)="save()">{{ editingCode ? 'Save KPI' : 'Add KPI' }}</button></div>
+    </div>
+  </div>
+
+  <div *ngIf="toast" class="toast" [class.toast--error]="toastError" role="status">{{ toast }}</div>
+</section>

@@ -1,432 +1,314 @@
-import { Component, DestroyRef, HostListener, OnDestroy, inject } from '@angular/core';
-import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { Component, HostListener, OnDestroy, effect, inject, untracked } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
-import { ActivatedRoute, Router, RouterModule } from '@angular/router';
+import { RouterModule } from '@angular/router';
 import {
   LucideAngularModule,
-  ArrowRight,
-  Box,
   ChartColumn,
   Check,
   ChevronDown,
   CircleCheck,
-  Clock,
-  ExternalLink,
-  FileText,
-  Image as ImageIcon,
-  Info,
-  ListChecks,
+  CircleX,
+  ClipboardList,
+  Copy,
+  Download,
+  Eye,
+  Flag,
+  LayoutGrid,
+  List,
+  MapPin,
+  Package,
   Pause,
+  Pencil,
   Play,
-  PlusCircle,
-  ShieldCheck,
-  TriangleAlert,
-  Waypoints,
+  Plus,
+  RefreshCw,
+  RotateCcw,
+  Search,
+  Settings,
+  Users,
+  Wrench,
   X,
 } from 'lucide-angular';
-import { Issue, JobOrder, OrderStage, OrderTask, Severity, TaskStatus } from './job-order.model';
+import { DateScopeService, SiteScopeService, siteIdOf } from 'shared-ui';
+import { JobOrder, OrderStatus, Priority } from './job-order.model';
 
-type Tab = 'overview' | 'stages' | 'resources' | 'materials' | 'quality' | 'issues' | 'output' | 'activity';
-type Dialog = 'issue' | 'progress' | 'output' | 'consumption' | 'checklist' | 'completeStage' | null;
+type DetailTab = 'overview' | 'tasks' | 'resources' | 'materials' | 'progress' | 'issues' | 'permits' | 'attachments' | 'costs' | 'history';
 
-/** Signed-in user's display name; filled from the auth/user API once wired. */
-const CURRENT_USER = '';
+const TPL: Record<string, [string, string, string]> = {
+  'JOB-TMP-001': ['Assembly Line Setup', 'Setup', 'Production'],
+  'JOB-TMP-002': ['Batch Processing', 'Operation', 'Production'],
+  'JOB-TMP-003': ['Material Replenishment', 'Material Handling', 'Logistics'],
+  'JOB-TMP-004': ['Quality Inspection', 'Inspection', 'Quality'],
+  'JOB-TMP-005': ['Packaging & Dispatch', 'Operation', 'Production'],
+  'JOB-TMP-006': ['Equipment Changeover (CoC)', 'Changeover', 'Production'],
+};
 
-/** Orders are kept in memory; empty until the WIP API is wired up. */
-const ORDERS: JobOrder[] = [];
-const WORKING = new Map<string, JobOrder>();
-
-/** Empty order used while there are no job orders to show. */
-function blankOrder(): JobOrder {
+function mk(o: Partial<JobOrder> & Pick<JobOrder, 'code' | 'name' | 'templateCode' | 'assetCode' | 'location' | 'priority' | 'plannedStart' | 'plannedEnd' | 'progress' | 'status'>): JobOrder {
+  const [templateName, operationType, category] = TPL[o.templateCode] ?? ['', '', ''];
   return {
-    code: '', templateCode: '', templateVersion: '', name: '', image: '', status: 'Planned', priority: 'Medium', batch: '', site: '', location: '',
-    supervisor: '', team: '', plannedStart: '', due: '', actualStart: '', asOf: '', linkedAsset: { tag: '', name: '' },
-    output: { planned: 0, unit: '', completed: 0, accepted: 0, rework: 0, rejected: 0 },
-    stages: [], gates: [], permits: [], qualityChecks: [], resources: [], materials: [], issues: [], activity: [], serials: [],
+    templateName, operationType, category, assetName: '', actualStart: '', actualEnd: '', description: '', estHours: 8, elapsedHours: 0,
+    slaHours: 8, tasksDone: 0, tasksTotal: 8, tasksInProgress: 0, tasksNotStarted: 0, issues: 0, team: '', assignedTo: '', supportingTeam: '',
+    resources: '', materials: '', tools: '', workOrder: '', linkedIssue: '', estCost: 0, actualCost: 0, remarks: '', stage: 0,
+    createdAt: '', assignedAt: '', ...o,
   };
 }
 
-function pad(n: number): string {
-  return String(n).padStart(2, '0');
-}
+/** Demo job orders, kept in memory until the WIP API is wired up. */
+const ORDERS: JobOrder[] = [
+  mk({
+    code: 'JO-000784', name: 'Conveyor Line Changeover', templateCode: 'JOB-TMP-006', templateName: 'Equipment Changeover (CoC)', operationType: 'Changeover',
+    category: 'Production', assetCode: 'CNC-00123', assetName: 'CNC Machine', location: 'Production Line A', priority: 'High',
+    plannedStart: '2026-11-10T08:00', plannedEnd: '2026-11-10T16:00', actualStart: '2026-11-10T08:05', progress: 75, status: 'In Progress',
+    description: 'Changeover of production line including cleaning, setup, calibration and first-article validation.',
+    estHours: 8, elapsedHours: 6.33, slaHours: 8, tasksDone: 6, tasksTotal: 8, tasksInProgress: 1, tasksNotStarted: 1, issues: 0,
+    team: 'Production Team – A', assignedTo: 'Ahmed Khan (Team Lead)', supportingTeam: '3 Members',
+    resources: '2 Technicians, 1 Operator', materials: '3 Items (1 Issued, 2 Pending)', tools: 'Changeover Kit, Calibration Tool',
+    workOrder: 'WO-02456', linkedIssue: '', estCost: 1250, actualCost: 940, stage: 2,
+    createdAt: '2026-11-10T07:45', assignedAt: '2026-11-10T07:50',
+    remarks: 'Changeover in progress. Calibration completed. Awaiting first-article validation.',
+  }),
+  mk({ code: 'JO-000783', name: 'Batch Processing – Lot B27', templateCode: 'JOB-TMP-002', assetCode: 'MIX-00456', location: 'Processing Area', priority: 'Medium', plannedStart: '2026-11-10T10:00', plannedEnd: '2026-11-10T18:00', progress: 40, status: 'In Progress', stage: 2 }),
+  mk({ code: 'JO-000782', name: 'Quality Inspection – Batch B27', templateCode: 'JOB-TMP-004', assetCode: 'INS-00211', location: 'QC Lab', priority: 'High', plannedStart: '2026-11-09T14:00', plannedEnd: '2026-11-10T12:00', progress: 0, status: 'Not Started' }),
+  mk({ code: 'JO-000781', name: 'Material Replenishment', templateCode: 'JOB-TMP-003', assetCode: 'WH-00012', location: 'Main Warehouse', priority: 'Medium', plannedStart: '2026-11-09T09:00', plannedEnd: '2026-11-09T17:00', progress: 100, status: 'Completed', stage: 4 }),
+  mk({ code: 'JO-000780', name: 'Packaging & Dispatch – Lot A15', templateCode: 'JOB-TMP-005', assetCode: 'PKG-00890', location: 'Packaging Line', priority: 'Low', plannedStart: '2026-11-08T08:00', plannedEnd: '2026-11-08T16:00', progress: 100, status: 'Completed', stage: 4 }),
+];
 
-function toLocal(d: Date): string {
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
-}
-
-function parseLocal(s: string): Date {
-  const [date, time = '00:00'] = s.split('T');
-  const [y, m, d] = date.split('-').map(Number);
-  const [hh, mm] = time.split(':').map(Number);
-  return new Date(y, m - 1, d, hh, mm);
-}
+const pad = (n: number) => String(n).padStart(2, '0');
+const isoDate = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 
 @Component({
   selector: 'app-job-orders',
   standalone: true,
   imports: [CommonModule, FormsModule, RouterModule, LucideAngularModule],
   templateUrl: './job-orders.html',
-  // Buttons, form controls, cards, tabs, modal and toast come from the Job Templates stylesheet
-  styleUrls: ['../job-templates/job-templates.css', './job-orders.css', '../shared/wip-purple-theme.css'],
+  styleUrls: ['../job-templates/job-master.css', './job-order-page.css', '../shared/wip-purple-theme.css'],
 })
 export class JobOrders implements OnDestroy {
   readonly icons = {
-    ArrowRight, Box, ChartColumn, Check, ChevronDown, CircleCheck, Clock, ExternalLink, FileText, ImageIcon, Info, ListChecks, Pause, Play,
-    PlusCircle, ShieldCheck, TriangleAlert, Waypoints, X,
+    ChartColumn, Check, ChevronDown, CircleCheck, CircleX, ClipboardList, Copy, Download, Eye, Flag, LayoutGrid, List, MapPin, Package, Pause,
+    Pencil, Play, Plus, RefreshCw, RotateCcw, Search, Settings, Users, Wrench, X,
   };
 
-  readonly tabs: { key: Tab; label: string }[] = [
-    { key: 'overview', label: 'Overview' },
-    { key: 'stages', label: 'Stages & Tasks' },
-    { key: 'resources', label: 'Resources & Assets' },
-    { key: 'materials', label: 'Materials' },
-    { key: 'quality', label: 'Quality & Permits' },
-    { key: 'issues', label: 'Issues & Delays' },
-    { key: 'output', label: 'Output & Traceability' },
-    { key: 'activity', label: 'Activity' },
+  readonly detailTabs: { key: DetailTab; label: string }[] = [
+    { key: 'overview', label: 'Overview' }, { key: 'tasks', label: 'Tasks & Checklist' }, { key: 'resources', label: 'Resources' },
+    { key: 'materials', label: 'Materials' }, { key: 'progress', label: 'Progress Log' }, { key: 'issues', label: 'Issues & Delays' },
+    { key: 'permits', label: 'Permits & Compliance' }, { key: 'attachments', label: 'Attachments' }, { key: 'costs', label: 'Costs' },
+    { key: 'history', label: 'History' },
   ];
-  readonly orderList = ORDERS.map((o) => ({ code: o.code, name: o.name, status: o.status }));
-  readonly severities: Severity[] = ['Low', 'Medium', 'High', 'Critical'];
-  readonly taskStatuses: TaskStatus[] = ['Pending', 'In Progress', 'Completed'];
-  /** Issue owners (teams); filled from master data once the API is wired. */
-  readonly owners: string[] = [];
+  readonly timeline = ['Created', 'Assigned', 'In Progress', 'QC / Validation', 'Completed'];
+  readonly statuses: OrderStatus[] = ['Not Started', 'In Progress', 'On Hold', 'Completed', 'Overdue'];
+  readonly priorities: Priority[] = ['Low', 'Medium', 'High', 'Critical'];
+  readonly operationTypes = ['Setup', 'Operation', 'Changeover', 'Material Handling', 'Inspection'];
+  readonly categories = ['Production', 'Logistics', 'Quality', 'Maintenance', 'Service'];
 
-  o: JobOrder = ORDERS.length ? this.working(ORDERS[0].code) : blankOrder();
-  tab: Tab = 'overview';
-  switcherOpen = false;
-  dialog: Dialog = null;
-  formError = '';
-  /** Ticks every 30 s so the SLA countdown stays current. */
-  now = this.clock();
-  private timer = setInterval(() => (this.now = this.clock()), 30_000);
+  orders: JobOrder[] = ORDERS;
 
-  // Dialog forms
-  issueForm = { title: '', severity: 'Medium' as Severity, stage: '', owner: '', description: '' };
-  progressForm = { task: 0, status: 'Completed' as TaskStatus, photos: 0, note: '' };
-  outputForm = { accepted: 0, rework: 0, rejected: 0 };
-  consumptionForm = { material: 0, quantity: 1 };
+  search = '';
+  fStatus = '';
+  fOperation = '';
+  fCategory = '';
+  fFrom = '2026-10-01';
+  fTo = isoDate(new Date());
+  view: 'list' | 'grid' = 'list';
+  selected = new Set<string>();
+  menuFor = '';
+
+  openCode: string | null = null;
+  tab: DetailTab = 'overview';
+
+  // New order dialog
+  createOpen = false;
+  draft = this.blankDraft();
+  showErrors = false;
 
   toast = '';
   toastError = false;
   private toastTimer?: ReturnType<typeof setTimeout>;
 
-  private readonly router = inject(Router);
-
-  constructor() {
-    inject(ActivatedRoute)
-      .queryParamMap.pipe(takeUntilDestroyed(inject(DestroyRef)))
-      .subscribe((params) => {
-        const code = params.get('code');
-        this.o = code && ORDERS.some((x) => x.code === code) ? this.working(code) : ORDERS.length ? this.working(ORDERS[0].code) : blankOrder();
-        this.now = this.clock();
-        this.tab = 'overview';
-        this.dialog = null;
-        this.switcherOpen = false;
-      });
-  }
-
   ngOnDestroy(): void {
-    clearInterval(this.timer);
     clearTimeout(this.toastTimer);
   }
 
-  private working(code: string): JobOrder {
-    let o = WORKING.get(code);
-    if (!o) {
-      o = structuredClone(ORDERS.find((x) => x.code === code)!);
-      WORKING.set(code, o);
-    }
-    return o;
+  // ===== Counts =====
+  /** Site chosen in the header; locations that name no known site stay visible. */
+  private readonly siteScope = inject(SiteScopeService);
+  private get siteOrders(): JobOrder[] {
+    return this.orders.filter((o) => (!siteIdOf(o.location) || this.siteScope.matches(o.location)) && this.dateScope.matches(o.createdAt || o.plannedStart));
   }
+  /** Date range chosen in the header: orders created in it (planned start when no created time). */
+  private readonly dateScope = inject(DateScopeService);
+  /** Close an open order that the new site or date range no longer shows. */
+  private readonly siteSync = effect(() => {
+    this.siteScope.selected();
+    this.dateScope.value();
+    untracked(() => { if (this.openCode && !this.siteOrders.some((o) => o.code === this.openCode)) this.closeDetail(); });
+  });
 
-  /** Current time (drives the SLA countdown). */
-  private clock(): Date {
-    return new Date();
-  }
+  get total(): number { return this.siteOrders.length; }
+  countOf(s: OrderStatus): number { return this.siteOrders.filter((o) => o.status === s).length; }
 
-  private stamp(): string {
-    return toLocal(this.clock());
-  }
-
-  openOrder(code: string): void {
-    this.switcherOpen = false;
-    this.router.navigate([], { queryParams: { code } });
-  }
-
-  // ===== Derived =====
-
-  get allTasks(): OrderTask[] {
-    return this.o.stages.flatMap((s) => s.tasks);
-  }
-
-  get doneTasks(): number {
-    return this.allTasks.filter((t) => t.status === 'Completed').length;
-  }
-
-  get progress(): number {
-    return this.allTasks.length ? Math.round((this.doneTasks / this.allTasks.length) * 100) : 0;
-  }
-
-  /** Ring dash for the progress donut (r = 26). */
-  get progressDash(): string {
-    const len = 2 * Math.PI * 26;
-    const on = (this.progress / 100) * len;
-    return `${on.toFixed(1)} ${(len - on).toFixed(1)}`;
-  }
-
-  get currentStage(): OrderStage | null {
-    return this.o.stages.find((s) => s.status === 'In Progress') ?? null;
-  }
-
-  get currentIndex(): number {
-    return this.currentStage ? this.o.stages.indexOf(this.currentStage) : -1;
-  }
-
-  /** Minutes until the due time (negative when overdue); null once the job is complete. */
-  get slaMinutes(): number | null {
-    if (this.o.status === 'Completed' || !this.o.due) return null;
-    return Math.round((parseLocal(this.o.due).getTime() - this.now.getTime()) / 60_000);
-  }
-
-  get slaText(): string {
-    const m = this.slaMinutes;
-    if (m === null) return 'Met';
-    const abs = Math.abs(m);
-    const text = abs >= 1440 ? `${Math.floor(abs / 1440)}d ${pad(Math.floor((abs % 1440) / 60))}h` : `${pad(Math.floor(abs / 60))}h ${pad(abs % 60)}m`;
-    return m < 0 ? `-${text}` : text;
-  }
-
-  get slaTone(): string {
-    const m = this.slaMinutes;
-    return m === null ? 'good' : m < 0 ? 'bad' : m < 60 ? 'warn' : 'amber';
-  }
-
-  get openIssue(): Issue | null {
-    return this.o.issues.find((i) => i.status !== 'Resolved') ?? null;
-  }
-
-  get openIssueCount(): number {
-    return this.o.issues.filter((i) => i.status !== 'Resolved').length;
-  }
-
-  stageTasksDone(s: OrderStage): number {
-    return s.tasks.filter((t) => t.status === 'Completed').length;
-  }
-
-  statusTone(status: string): string {
-    switch (status) {
-      case 'Completed': case 'Done': case 'Accepted': case 'Approved': case 'Resolved': case 'Closed': case 'Active': case 'Released':
-        return 'good';
-      case 'In Progress': case 'In Use': case 'Booked':
-        return 'blue';
-      case 'Paused': case 'Rework': case 'Requested': case 'Open':
-        return 'warn';
-      case 'Rejected':
-        return 'bad';
-      default:
-        return 'grey';
-    }
-  }
-
-  severityTone(s: Severity): string {
-    return s === 'Critical' || s === 'High' ? 'bad' : s === 'Medium' ? 'warn' : 'grey';
-  }
-
-  // ===== Actions =====
-
-  private log(title: string, detail: string): void {
-    this.o.activity = [{ at: this.stamp(), title, detail }, ...this.o.activity];
-  }
-
-  togglePause(): void {
-    if (this.o.status === 'Completed') return this.showToast('This job is already complete.');
-    if (this.o.status === 'Planned') {
-      this.o.status = 'In Progress';
-      this.o.actualStart = this.stamp();
-      const first = this.o.stages[0];
-      if (first) {
-        first.status = 'In Progress';
-        first.start = this.stamp();
-      }
-      this.log('Job started', `${CURRENT_USER} started the job`);
-      return this.showToast('Job started.');
-    }
-    const pausing = this.o.status === 'In Progress';
-    this.o.status = pausing ? 'Paused' : 'In Progress';
-    this.log(pausing ? 'Job paused' : 'Job resumed', `${pausing ? 'Paused' : 'Resumed'} by ${CURRENT_USER}`);
-    this.showToast(pausing ? 'Job paused. Time keeps counting towards the SLA.' : 'Job resumed.');
-  }
-
-  private requireRunning(): boolean {
-    if (this.o.status === 'In Progress') return true;
-    this.showToast(this.o.status === 'Paused' ? 'Resume the job first.' : this.o.status === 'Planned' ? 'Start the job first.' : 'This job is already complete.', true);
-    return false;
-  }
-
-  openDialog(d: Exclude<Dialog, null>): void {
-    this.formError = '';
-    const stage = this.currentStage;
-    if (d === 'issue') this.issueForm = { title: '', severity: 'Medium', stage: stage?.name ?? this.o.stages[0]?.name ?? '', owner: '', description: '' };
-    if (d === 'progress' || d === 'checklist' || d === 'completeStage') {
-      if (!this.requireRunning() || !stage) return;
-      const firstOpen = stage.tasks.findIndex((t) => t.status !== 'Completed');
-      this.progressForm = { task: Math.max(0, firstOpen), status: 'Completed', photos: 0, note: '' };
-      if (d === 'completeStage' && firstOpen < 0) return this.completeStage();
-    }
-    if (d === 'output') {
-      if (this.o.status === 'Planned') return this.showToast('Start the job first.', true);
-      this.outputForm = { accepted: 0, rework: 0, rejected: 0 };
-    }
-    if (d === 'consumption') {
-      if (this.o.status === 'Planned') return this.showToast('Start the job first.', true);
-      this.consumptionForm = { material: 0, quantity: 1 };
-    }
-    this.dialog = d;
-  }
-
-  saveIssue(): void {
-    const f = this.issueForm;
-    if (!f.title.trim()) {
-      this.formError = 'Describe the issue in the title.';
-      return;
-    }
-    const next = Math.max(0, ...ORDERS.flatMap((x) => WORKING.get(x.code)?.issues ?? x.issues).map((i) => Number(i.id.split('-')[1]) || 0)) + 1;
-    const issue: Issue = { id: `IS-${String(next).padStart(4, '0')}`, title: f.title.trim(), severity: f.severity, stage: f.stage, owner: f.owner, status: 'Open', raisedAt: this.stamp(), description: f.description.trim() };
-    this.o.issues = [issue, ...this.o.issues];
-    this.log(`Issue ${issue.id} raised`, issue.title);
-    this.dialog = null;
-    this.showToast(`Issue ${issue.id} reported to ${issue.owner}.`);
-  }
-
-  resolveIssue(i: Issue): void {
-    i.status = 'Resolved';
-    this.log(`Issue ${i.id} resolved`, i.title);
-    this.showToast(`Issue ${i.id} resolved.`);
-  }
-
-  saveProgress(): void {
-    const stage = this.currentStage;
-    const f = this.progressForm;
-    const task = stage?.tasks[Number(f.task)];
-    if (!stage || !task) return;
-    task.status = f.status;
-    task.evidence += Math.max(0, Number(f.photos) || 0);
-    this.log(`${task.name}: ${f.status.toLowerCase()}`, f.note.trim() || `${task.assignee} · ${stage.name} stage`);
-    this.dialog = null;
-    this.showToast('Progress logged.');
-  }
-
-  setTaskStatus(stage: OrderStage, task: OrderTask, status: TaskStatus): void {
-    if (stage.status !== 'In Progress' || !this.requireRunning()) return;
-    task.status = status;
-    this.log(`${task.name}: ${status.toLowerCase()}`, `${task.assignee} · ${stage.name} stage`);
-  }
-
-  /** Completes the current stage (any open tasks are completed with it) and starts the next one. */
-  completeStage(): void {
-    const stage = this.currentStage;
-    if (!stage) return;
-    const open = stage.tasks.filter((t) => t.status !== 'Completed').length;
-    stage.tasks.forEach((t) => (t.status = 'Completed'));
-    stage.checklist.forEach((c) => (c.done = true));
-    stage.status = 'Completed';
-    stage.end = this.stamp();
-    this.log(`${stage.name} completed`, open ? `${open} open task${open > 1 ? 's' : ''} closed with the stage` : `All ${stage.name.toLowerCase()} tasks marked complete`);
-    // Matching quality gates pass with the stage
-    this.o.gates.filter((g) => g.status !== 'Done' && g.stage === stage.name).forEach((g) => {
-      g.status = 'Done';
-      g.at = this.stamp();
+  // ===== Filtering =====
+  get filtered(): JobOrder[] {
+    const q = this.search.trim().toLowerCase();
+    return this.siteOrders.filter((o) => {
+      const day = o.plannedStart.slice(0, 10);
+      return (
+        (!q || [o.code, o.name, o.assetCode, o.templateCode, o.location].some((x) => x.toLowerCase().includes(q))) &&
+        (!this.fStatus || o.status === this.fStatus) &&
+        (!this.fOperation || this.opOf(o) === this.fOperation) &&
+        (!this.fCategory || this.catOf(o) === this.fCategory) &&
+        (!this.fFrom || day >= this.fFrom) &&
+        (!this.fTo || day <= this.fTo)
+      );
     });
-    const next = this.o.stages[this.o.stages.indexOf(stage) + 1];
-    if (next) {
-      next.status = 'In Progress';
-      next.start = this.stamp();
-      this.log(`${next.name} stage started`, `${next.tasks[0]?.assignee ?? CURRENT_USER} started ${next.name.toLowerCase()} stage`);
-      this.showToast(`${stage.name} completed. ${next.name} started.`);
-    } else {
-      this.o.status = 'Completed';
-      this.o.gates.forEach((g) => g.status !== 'Done' && ((g.status = 'Done'), (g.at = this.stamp())));
-      this.log('Job completed', 'All stages complete');
-      this.showToast('Last stage completed. The job is complete.');
-    }
-    this.dialog = null;
   }
 
-  toggleChecklistItem(item: { item: string; done: boolean }): void {
-    item.done = !item.done;
+  /** Orders without their own operation type / category inherit from the template's name list. */
+  opOf(o: JobOrder): string { return o.operationType; }
+  catOf(o: JobOrder): string { return o.category; }
+
+  resetFilters(): void {
+    this.search = this.fStatus = this.fOperation = this.fCategory = '';
+    this.fFrom = '2026-10-01';
+    this.fTo = isoDate(new Date());
   }
 
-  saveOutput(): void {
-    const f = this.outputForm;
-    const add = { accepted: Math.max(0, Number(f.accepted) || 0), rework: Math.max(0, Number(f.rework) || 0), rejected: Math.max(0, Number(f.rejected) || 0) };
-    const total = add.accepted + add.rework + add.rejected;
-    const out = this.o.output;
-    if (!total) {
-      this.formError = 'Enter at least one unit.';
-      return;
-    }
-    if (out.completed + total > out.planned) {
-      this.formError = `Only ${out.planned - out.completed} more ${out.unit.toLowerCase()} are planned.`;
-      return;
-    }
-    out.accepted += add.accepted;
-    out.rework += add.rework;
-    out.rejected += add.rejected;
-    out.completed += total;
-    // Assign the results to the next units still in progress
-    const queue = this.o.serials.filter((s) => s.status === 'In Progress' || s.status === 'Not Started');
-    const stage = this.currentStage?.name ?? '';
-    (['accepted', 'rework', 'rejected'] as const).forEach((k) => {
-      for (let i = 0; i < add[k]; i++) {
-        const unit = queue.shift();
-        if (unit) Object.assign(unit, { status: k === 'accepted' ? 'Accepted' : k === 'rework' ? 'Rework' : 'Rejected', stage });
-      }
-    });
-    this.log('Output recorded', `${add.accepted} accepted, ${add.rework} rework, ${add.rejected} rejected`);
-    this.dialog = null;
-    this.showToast('Output recorded.');
+  get allSelected(): boolean {
+    const rows = this.filtered;
+    return rows.length > 0 && rows.every((o) => this.selected.has(o.code));
+  }
+  toggleAll(on: boolean): void { this.filtered.forEach((o) => (on ? this.selected.add(o.code) : this.selected.delete(o.code))); }
+  toggleRow(code: string, on: boolean): void { if (on) this.selected.add(code); else this.selected.delete(code); }
+
+  // ===== Detail =====
+  get open(): JobOrder | undefined {
+    return this.orders.find((o) => o.code === this.openCode);
   }
 
-  saveConsumption(): void {
-    const line = this.o.materials[Number(this.consumptionForm.material)];
-    const qty = Number(this.consumptionForm.quantity) || 0;
-    if (!line || qty <= 0) {
-      this.formError = 'Enter a quantity above zero.';
-      return;
-    }
-    if (line.consumed + qty > line.issued) {
-      this.formError = `Only ${line.issued - line.consumed} ${line.unit.toLowerCase()} issued and not yet consumed.`;
-      return;
-    }
-    line.consumed += qty;
-    this.log(`${line.item} consumed`, `${qty} ${line.unit.toLowerCase()} recorded against ${this.o.code}`);
-    this.dialog = null;
-    this.showToast('Consumption recorded.');
+  view_(o: JobOrder): void {
+    this.openCode = o.code;
+    this.tab = 'overview';
+    setTimeout(() => document.getElementById('jo-detail')?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
   }
 
-  // ===== Menus =====
+  closeDetail(): void { this.openCode = null; }
 
-  toggleSwitcher(event: Event): void {
-    event.stopPropagation();
-    this.switcherOpen = !this.switcherOpen;
+  private patch(code: string, p: Partial<JobOrder>): void {
+    this.orders = this.orders.map((o) => (o.code === code ? { ...o, ...p } : o));
   }
 
-  @HostListener('document:click')
-  closeMenus(): void {
-    this.switcherOpen = false;
+  setStatus(o: JobOrder, status: OrderStatus): void {
+    const p: Partial<JobOrder> = { status };
+    if (status === 'Completed') Object.assign(p, { progress: 100, stage: 4, actualEnd: o.actualEnd || this.nowLocal() });
+    if (status === 'In Progress' && !o.actualStart) Object.assign(p, { actualStart: this.nowLocal(), stage: Math.max(o.stage, 2) });
+    this.patch(o.code, p);
+    this.menuFor = '';
+    this.showToast(`${o.code} is now ${status}.`);
   }
 
-  @HostListener('document:keydown.escape')
-  onEscape(): void {
-    this.closeMenus();
-    this.dialog = null;
+  updateProgress(o: JobOrder): void {
+    const v = prompt('Overall progress (0-100%)', String(o.progress));
+    if (v === null) return;
+    const n = Math.max(0, Math.min(100, Math.round(Number(v))));
+    if (Number.isNaN(n)) return;
+    this.patch(o.code, { progress: n, status: n === 100 ? 'Completed' : o.status === 'Not Started' && n > 0 ? 'In Progress' : o.status, stage: n === 100 ? 4 : n > 0 ? Math.max(o.stage, 2) : o.stage });
+    this.showToast(`Progress updated to ${n}%.`);
+  }
+
+  duplicate(o: JobOrder): void {
+    const code = this.nextCode();
+    this.orders = [{ ...o, code, name: `${o.name} (Copy)`, progress: 0, status: 'Not Started', stage: 0, actualStart: '', actualEnd: '', tasksDone: 0 }, ...this.orders];
+    this.showToast(`${code} created from ${o.code}.`);
+  }
+
+  private nextCode(): string {
+    const max = Math.max(0, ...this.orders.map((o) => Number(o.code.split('-').pop()) || 0));
+    return `JO-${String(max + 1).padStart(6, '0')}`;
+  }
+
+  // ===== Display helpers =====
+  /** 2026-11-10T08:00 -> 10-Nov-2026 08:00 */
+  fmt(s: string): string {
+    if (!s) return '–';
+    const [d, t = ''] = s.split('T');
+    const [y, m, day] = d.split('-').map(Number);
+    const mon = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][m - 1];
+    return `${pad(day)}-${mon}-${y}${t ? ' ' + t : ''}`;
+  }
+  hrs(h: number): string {
+    const m = Math.round(h * 60);
+    return `${pad(Math.floor(m / 60))}:${pad(m % 60)} hrs`;
+  }
+  remaining(o: JobOrder): number { return Math.max(0, o.estHours - o.elapsedHours); }
+  money(n: number): string { return `AED ${n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`; }
+  /** stroke offset for the progress ring (r=52) */
+  ring(p: number): number { return 2 * Math.PI * 52 * (1 - p / 100); }
+  readonly ringLen = 2 * Math.PI * 52;
+  stepState(o: JobOrder, i: number): 'done' | 'now' | 'todo' { return i < o.stage || o.stage === 4 ? 'done' : i === o.stage ? 'now' : 'todo'; }
+  stepTime(o: JobOrder, i: number): string {
+    const t = [o.createdAt, o.assignedAt, o.actualStart, '', o.actualEnd][i];
+    return t ? this.fmt(t).slice(0, 6) + ' ' + t.slice(-5) : '';
+  }
+  statusClass(s: OrderStatus): string { return 'st--' + s.toLowerCase().replace(/\s+/g, '-'); }
+
+  // ===== Create =====
+  private blankDraft() {
+    return { name: '', templateCode: '', assetCode: '', location: '', priority: 'Medium' as Priority, plannedStart: '', plannedEnd: '', assignedTo: '' };
+  }
+
+  templateOptions = ['JOB-TMP-001', 'JOB-TMP-002', 'JOB-TMP-003', 'JOB-TMP-004', 'JOB-TMP-005', 'JOB-TMP-006'];
+
+  openCreate(): void {
+    this.draft = this.blankDraft();
+    this.showErrors = false;
+    this.createOpen = true;
+  }
+
+  get draftInvalid(): boolean {
+    const d = this.draft;
+    return !d.name.trim() || !d.templateCode || !d.assetCode.trim() || !d.location.trim() || !d.plannedStart || !d.plannedEnd || d.plannedEnd < d.plannedStart;
+  }
+
+  createOrder(): void {
+    this.showErrors = true;
+    if (this.draftInvalid) return;
+    const d = this.draft;
+    const code = this.nextCode();
+    this.orders = [mk({ ...d, code, progress: 0, status: 'Not Started', createdAt: this.nowLocal() }), ...this.orders];
+    this.createOpen = false;
+    this.openCode = code;
+    this.showToast(`${code} created.`);
+  }
+
+  exportCsv(): void {
+    const rows = this.selected.size ? this.siteOrders.filter((o) => this.selected.has(o.code)) : this.filtered;
+    const head = ['Job Order No.', 'Job Name', 'Template', 'Asset', 'Location', 'Priority', 'Planned Start', 'Due Date', 'Progress %', 'Status'];
+    const q = (v: string | number) => `"${String(v).replace(/"/g, '""')}"`;
+    const csv = [head, ...rows.map((o) => [o.code, o.name, o.templateCode, o.assetCode, o.location, o.priority, o.plannedStart, o.plannedEnd, o.progress, o.status])]
+      .map((r) => r.map(q).join(',')).join('\n');
+    const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }));
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'job-orders.csv';
+    a.click();
+    URL.revokeObjectURL(url);
+  }
+
+  toggleMenu(key: string, e: Event): void { e.stopPropagation(); this.menuFor = this.menuFor === key ? '' : key; }
+
+  @HostListener('document:click') closeMenus(): void { this.menuFor = ''; }
+  @HostListener('document:keydown.escape') onEscape(): void { this.menuFor = ''; this.createOpen = false; }
+
+  private nowLocal(): string {
+    const d = new Date();
+    return `${isoDate(d)}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
   }
 
   private showToast(message: string, error = false): void {
     this.toast = message;
     this.toastError = error;
     clearTimeout(this.toastTimer);
-    this.toastTimer = setTimeout(() => (this.toast = ''), 3500);
+    this.toastTimer = setTimeout(() => (this.toast = ''), 4000);
   }
 }

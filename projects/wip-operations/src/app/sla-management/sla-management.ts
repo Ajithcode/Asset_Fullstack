@@ -1,553 +1,321 @@
-import { Component, DestroyRef, HostListener, OnDestroy, inject } from '@angular/core';
-import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { Component, HostListener, OnDestroy } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
-import { ActivatedRoute, RouterModule } from '@angular/router';
-import * as XLSX from 'xlsx';
 import {
   LucideAngularModule,
-  ArrowRight,
   Bell,
+  Box,
+  ChartColumn,
+  CircleAlert,
   CircleCheck,
-  CirclePause,
-  CirclePlay,
+  CircleX,
+  ClipboardList,
   Clock,
+  Copy,
   Download,
-  Gauge,
-  House,
-  Info,
+  Eye,
+  FileText,
+  Flag,
+  Headset,
+  LayoutGrid,
+  List,
+  Mail,
+  Network,
+  Pencil,
   Plus,
+  Power,
+  RotateCcw,
   Search,
-  Settings2,
+  Settings,
+  SquareCheck,
   Timer,
-  TriangleAlert,
+  Trash2,
+  Wrench,
   X,
+  Check,
 } from 'lucide-angular';
-import { CompletedSla, EscalationStep, PolicyVersion, SlaEscalation, SlaPolicy, SlaScope, SlaTimer, TimerState, WorkCalendar } from './sla.model';
+import { ApplicableFor, SlaEscalation, SlaPriority, SlaRecord, SlaRule, SlaType } from './sla.model';
 
-type Tab = 'policies' | 'timers' | 'breaches' | 'escalations' | 'performance';
+type DetailTab = 'general' | 'rules' | 'applicability' | 'escalation' | 'performance' | 'history';
 
-/** Signed-in user's display name; filled from the auth/user API once wired. */
-const CURRENT_USER = '';
-/** Job orders that exist on the Job Orders page; filled from the API once wired. */
-const KNOWN_JOBS: string[] = [];
-const SCOPE_FOR: Record<string, SlaScope> = { 'Job Order': 'Job', 'Process Stage': 'Stage', Task: 'Task', Issue: 'Issue' };
+/** Today for the demo, so "expiring in 30 days" is stable. */
+const TODAY = '2026-11-25';
 
-/** Built-in round-the-clock calendar; site work calendars come from the SLA service once wired. */
-const CALENDARS: WorkCalendar[] = [
-  { name: '24×7', label: '24×7', days: [0, 1, 2, 3, 4, 5, 6], start: '00:00', end: '24:00', holidays: [], note: 'Every day, all hours' },
+const rules = (resp: number, ack: number, res: number, close: number, hours = '24 x 7'): SlaRule[] => [
+  { stage: 'Response Time', targetMin: resp, measureFrom: 'Ticket Creation', businessHours: hours },
+  { stage: 'Acknowledgement', targetMin: ack, measureFrom: 'Ticket Creation', businessHours: hours },
+  { stage: 'Resolution Time', targetMin: res, measureFrom: 'Response Time', businessHours: hours },
+  { stage: 'Closure Time', targetMin: close, measureFrom: 'Resolution Time', businessHours: hours },
 ];
-/** Policies, timers, escalations, completed SLAs and versions are kept in memory; empty until the SLA service is wired up. */
-const POLICIES: SlaPolicy[] = [];
-const TIMERS: SlaTimer[] = [];
-const ESCALATIONS: SlaEscalation[] = [];
-const COMPLETED: CompletedSla[] = [];
-const VERSIONS: PolicyVersion[] = [];
 
-const pad = (n: number) => String(n).padStart(2, '0');
-const stamp = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
-const nextDay = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1);
+const esc = (a: number, b: number, c: number, ...to: string[]): SlaEscalation[] =>
+  [a, b, c].map((afterMin, i) => ({ level: i + 1, afterMin, escalateTo: to[i], email: true, push: true }));
 
-function parseLocal(s: string): Date {
-  const [date, time = '00:00'] = s.split('T');
-  const [y, m, d] = date.split('-').map(Number);
-  const [hh, mm] = time.split(':').map(Number);
-  return new Date(y, m - 1, d, hh, mm);
-}
+const sla = (r: Partial<SlaRecord> & Pick<SlaRecord, 'code' | 'name' | 'type' | 'applicableTo' | 'priority' | 'responseMin' | 'resolutionMin' | 'compliance'>): SlaRecord => ({
+  category: 'General', status: 'Active', owner: 'Maintenance', description: '', validUntil: '2027-06-30', rules: rules(r.responseMin, 10, r.resolutionMin, 15), assetTypes: [], locations: ['Main Plant'],
+  departments: ['Maintenance'], applicableFor: [], escalations: esc(15, 30, 60, 'Team Lead', 'Maintenance Manager', 'Operations Head'), totalTickets: 0, breached: 0, avgResponseMin: 0, avgResolutionMin: 0, ...r,
+});
 
-const hm = (s: string) => {
-  const [h, m] = s.split(':').map(Number);
-  return h * 60 + m;
-};
+/** Static demo data until the SLA API is wired up. */
+const SLAS: SlaRecord[] = [
+  sla({
+    code: 'SLA-MNT-001', name: 'Preventive Maintenance SLA', type: 'Maintenance', category: 'Preventive', applicableTo: 'All Equipment', priority: 'High', responseMin: 30, resolutionMin: 240, compliance: 98.6,
+    description: 'Planned maintenance completed inside the scheduled window.', assetTypes: ['Generator', 'Chiller', 'HVAC'], applicableFor: ['Preventive'], totalTickets: 212, breached: 3, avgResponseMin: 18, avgResolutionMin: 205, validUntil: '2026-12-15',
+  }),
+  sla({
+    code: 'SLA-BKD-002', name: 'Breakdown Response SLA', type: 'Maintenance', category: 'Breakdown / Corrective', applicableTo: 'Critical Assets', priority: 'Critical', responseMin: 15, resolutionMin: 120, compliance: 96.4,
+    description: 'SLA for breakdown incidents to ensure rapid response and restoration of asset availability.', assetTypes: ['Generator', 'Chiller', 'HVAC'], locations: ['Main Plant', 'Utilities Block'],
+    applicableFor: ['Breakdown (Unplanned)'], rules: rules(15, 10, 120, 15), totalTickets: 147, breached: 5, avgResponseMin: 11, avgResolutionMin: 106,
+  }),
+  sla({
+    code: 'SLA-INSP-003', name: 'Inspection Completion SLA', type: 'Inspection', category: 'Regulatory', applicableTo: 'Regulatory Assets', priority: 'Medium', responseMin: 60, resolutionMin: 480, compliance: 94.8,
+    owner: 'Quality', departments: ['Quality'], assetTypes: ['Pressure Vessel', 'Boiler'], applicableFor: ['Inspection'], rules: rules(60, 30, 480, 30, '8 x 5'), totalTickets: 96, breached: 5, avgResponseMin: 44, avgResolutionMin: 410, validUntil: '2026-12-10',
+  }),
+  sla({
+    code: 'SLA-OPS-004', name: 'Work Order Execution SLA', type: 'Operations', category: 'Execution', applicableTo: 'Production Lines', priority: 'High', responseMin: 30, resolutionMin: 360, compliance: 95.1,
+    owner: 'Production', departments: ['Production'], assetTypes: ['Conveyor', 'CNC'], applicableFor: ['Breakdown (Unplanned)', 'Preventive'], totalTickets: 188, breached: 9, avgResponseMin: 24, avgResolutionMin: 322, validUntil: '2026-12-20',
+  }),
+  sla({
+    code: 'SLA-SRV-005', name: 'Service Request SLA', type: 'Service Request', category: 'Service', applicableTo: 'All Assets', priority: 'Medium', responseMin: 60, resolutionMin: 480, compliance: 97.2,
+    owner: 'Facilities', departments: ['Facilities'], totalTickets: 74, breached: 2, avgResponseMin: 38, avgResolutionMin: 395,
+  }),
+];
 
-/** Working windows [from, to) in ms for one calendar day. */
-function windowOf(cal: WorkCalendar, day: Date): [number, number] | null {
-  const key = stamp(day).slice(0, 10);
-  if (!cal.days.includes(day.getDay()) || cal.holidays.includes(key)) return null;
-  const base = new Date(day.getFullYear(), day.getMonth(), day.getDate()).getTime();
-  return [base + hm(cal.start) * 60_000, base + hm(cal.end) * 60_000];
-}
-
-/** Working minutes between two times on a calendar. */
-function workingMinutes(cal: WorkCalendar, from: string, to: string): number {
-  const a = parseLocal(from).getTime();
-  const b = parseLocal(to).getTime();
-  if (b <= a) return 0;
-  let total = 0;
-  for (let d = new Date(parseLocal(from.slice(0, 10)).getTime()); d.getTime() < b; d = nextDay(d)) {
-    const w = windowOf(cal, d);
-    if (w) total += Math.max(0, Math.min(b, w[1]) - Math.max(a, w[0]));
-  }
-  return Math.round(total / 60_000);
-}
-
-/** The time `mins` working minutes after `from`. */
-function addWorking(cal: WorkCalendar, from: string, mins: number): string {
-  let t = parseLocal(from).getTime();
-  let left = mins * 60_000;
-  for (let d = new Date(parseLocal(from.slice(0, 10)).getTime()), guard = 0; guard < 400; d = nextDay(d), guard++) {
-    const w = windowOf(cal, d);
-    if (!w) continue;
-    const s = Math.max(t, w[0]);
-    if (s >= w[1]) continue;
-    if (s + left <= w[1]) return stamp(new Date(s + left));
-    left -= w[1] - s;
-    t = w[1];
-  }
-  return stamp(new Date(t + left));
+function blank(type: SlaType = 'Maintenance'): SlaRecord {
+  return sla({ code: '', name: '', type, applicableTo: 'All Assets', priority: 'Medium', responseMin: 60, resolutionMin: 480, compliance: 0, status: 'Active' });
 }
 
 @Component({
   selector: 'app-sla-management',
   standalone: true,
-  imports: [CommonModule, FormsModule, RouterModule, LucideAngularModule],
+  imports: [CommonModule, FormsModule, LucideAngularModule],
   templateUrl: './sla-management.html',
-  // Buttons, controls, tabs, switches, modal and toast come from the Job Templates stylesheet
-  styleUrls: ['../job-templates/job-templates.css', '../shared/wip-board.css', './sla-management.css', '../shared/wip-purple-theme.css'],
+  styleUrls: ['../job-templates/job-master.css', './sla-management.css', '../shared/wip-purple-theme.css'],
 })
 export class SlaManagement implements OnDestroy {
-  readonly icons = { ArrowRight, Bell, CircleCheck, CirclePause, CirclePlay, Clock, Download, Gauge, House, Info, Plus, Search, Settings2, Timer, TriangleAlert, X };
-  readonly tabs: { key: Tab; label: string }[] = [
-    { key: 'policies', label: 'SLA Policies' },
-    { key: 'timers', label: 'Active SLA Timers' },
-    { key: 'breaches', label: 'Breaches & Exceptions' },
-    { key: 'escalations', label: 'Escalation History' },
-    { key: 'performance', label: 'Performance' },
+  readonly icons = {
+    Bell, Box, ChartColumn, Check, CircleAlert, CircleCheck, CircleX, ClipboardList, Clock, Copy, Download, Eye, FileText, Flag, Headset, LayoutGrid, List, Mail, Network, Pencil,
+    Plus, Power, RotateCcw, Search, Settings, SquareCheck, Timer, Trash2, Wrench, X,
+  };
+  readonly detailTabs: { key: DetailTab; label: string }[] = [
+    { key: 'general', label: 'General' }, { key: 'rules', label: 'SLA Rules & Targets' }, { key: 'applicability', label: 'Applicability' },
+    { key: 'escalation', label: 'Escalation & Notifications' }, { key: 'performance', label: 'Performance & Compliance' }, { key: 'history', label: 'Review & History' },
   ];
-  readonly calendars = CALENDARS;
-  readonly appliesToOptions = Object.keys(SCOPE_FOR);
-  readonly scopes: SlaScope[] = ['Job', 'Stage', 'Task', 'Issue'];
-  readonly priorities = ['High', 'Medium', 'Low'];
-  readonly timeZones = ['Asia/Dubai', 'Asia/Riyadh', 'Asia/Kolkata', 'Europe/London'];
-  readonly startEvents = ['Stage ready', 'Job released', 'Task assigned', 'Issue reported', 'Job completed'];
-  readonly stopEvents = ['Stage approved', 'Job completed', 'Task completed', 'Issue closed', 'Job dispatched'];
-  readonly resumeEvents = ['Dependency resolved', 'Material received', 'Approval received'];
-  /** Escalation matrices; filled from the SLA service once wired. */
-  readonly matrices: string[] = [];
-  readonly channelOptions = ['In-app', 'In-app + Email', 'In-app + Email + SMS'];
-  readonly states: TimerState[] = ['Within Target', 'At Risk', 'Breached', 'Paused'];
+  readonly types: SlaType[] = ['Maintenance', 'Inspection', 'Operations', 'Service Request'];
+  readonly priorities: SlaPriority[] = ['Low', 'Medium', 'High', 'Critical'];
+  readonly assetTypeOptions = ['Generator', 'Chiller', 'HVAC', 'Conveyor', 'CNC', 'Boiler', 'Pressure Vessel'];
+  readonly locationOptions = ['Main Plant', 'Utilities Block', 'Warehouse', 'Production Hall'];
+  readonly departments = ['Maintenance', 'Quality', 'Production', 'Facilities', 'Logistics'];
+  readonly categories = ['Preventive', 'Breakdown / Corrective', 'Regulatory', 'Execution', 'Service', 'General'];
+  readonly appliesTo = ['All Equipment', 'All Assets', 'Critical Assets', 'Regulatory Assets', 'Production Lines'];
+  readonly applicableOptions: ApplicableFor[] = ['Breakdown (Unplanned)', 'Preventive', 'Inspection'];
+  readonly escalateToOptions = ['Team Lead', 'Maintenance Manager', 'Operations Head', 'Plant Manager'];
+  readonly measureOptions = ['Ticket Creation', 'Response Time', 'Resolution Time'];
+  readonly hourOptions = ['24 x 7', '16 x 6', '8 x 5'];
+  readonly ringLen = 2 * Math.PI * 52;
 
-  policies = POLICIES;
-  timers = TIMERS;
-  tab: Tab = 'policies';
+  slas: SlaRecord[] = SLAS;
 
-  // Policy table filters
   search = '';
-  scopeFilter: SlaScope | '' = '';
-  statusFilter: 'Active' | 'Draft' | 'Inactive' | '' = 'Active';
+  fType = '';
+  fAsset = '';
+  fDept = '';
+  fStatus = '';
+  view: 'list' | 'grid' = 'list';
+  sortAsc = true;
+  selected = new Set<string>();
+  menuFor = '';
 
-  // Timer filters
-  timerState: TimerState | '' = '';
-  timerPolicy = '';
-
-  selectedId = POLICIES[0]?.id ?? '';
-  /** Unsaved edits to the selected (or new) policy; a blank new policy while none exist. */
-  draft: SlaPolicy = this.blankPolicy();
-  isNew = !POLICIES.length;
-  complValue = 2;
-  complUnit: 'hours' | 'minutes' = 'hours';
-  formError = '';
-  previewStart = '12:30';
-
-  ladderOpen = false;
-  pauseFor: SlaTimer | null = null;
-  pauseReason = '';
+  openCode: string | null = null;
+  tab: DetailTab = 'general';
+  draft: SlaRecord | null = null;
+  /** Eye icon opens the details read-only; the pencil (or Edit) unlocks them. */
+  readOnly = false;
+  /** Which chip list shows its "add" picker. */
+  addingChip: '' | 'assetTypes' | 'locations' | 'departments' = '';
 
   toast = '';
   toastError = false;
   private toastTimer?: ReturnType<typeof setTimeout>;
 
-  constructor() {
-    this.loadDraft();
-    // ?policy=Pressure Testing (or SLA-00012) opens a policy (links from other pages)
-    inject(ActivatedRoute)
-      .queryParamMap.pipe(takeUntilDestroyed(inject(DestroyRef)))
-      .subscribe((p) => {
-        const key = (p.get('policy') ?? '').toLowerCase();
-        const found = key && this.policies.find((x) => x.id.toLowerCase() === key || x.name.toLowerCase() === key);
-        if (found) {
-          this.statusFilter = '';
-          this.selectPolicy(found);
-        }
-      });
-  }
-
   ngOnDestroy(): void {
     clearTimeout(this.toastTimer);
   }
 
-  get now(): string {
-    return stamp(new Date());
+  // ===== Counts =====
+  get total(): number { return this.slas.length; }
+  get activeCount(): number { return this.slas.filter((s) => s.status === 'Active').length; }
+  get expiring(): number {
+    const [y, m, d] = TODAY.split('-').map(Number);
+    const limit = new Date(y, m - 1, d + 30).getTime();
+    const now = new Date(y, m - 1, d).getTime();
+    return this.slas.filter((s) => {
+      const [yy, mm, dd] = s.validUntil.split('-').map(Number);
+      const t = new Date(yy, mm - 1, dd).getTime();
+      return t >= now && t <= limit;
+    }).length;
   }
-
-  isKnownJob(job: string): boolean {
-    return KNOWN_JOBS.includes(job);
+  get breachedCount(): number { return this.slas.filter((s) => s.breached > 0).length; }
+  get overall(): number {
+    const t = this.slas.reduce((n, s) => n + s.totalTickets, 0);
+    const b = this.slas.reduce((n, s) => n + s.breached, 0);
+    return t ? Math.round(((t - b) / t) * 1000) / 10 : 0;
   }
+  get open(): SlaRecord | undefined { return this.slas.find((s) => s.code === this.openCode); }
 
-  policy(id: string): SlaPolicy | undefined {
-    return this.policies.find((p) => p.id === id);
-  }
-
-  policyName(id: string): string {
-    return this.policy(id)?.name ?? id;
-  }
-
-  calendar(name: string): WorkCalendar {
-    return this.calendars.find((c) => c.name === name) ?? this.calendars[0];
-  }
-
-  /** Calendar a policy counts time on: its own, or every hour when non-working time is not excluded. */
-  private clockOf(p: SlaPolicy): WorkCalendar {
-    return p.excludeNonWorking ? this.calendar(p.calendar) : this.calendar('24×7');
-  }
-
-  fmtTarget(mins: number): string {
-    if (mins >= 60 && mins % 60 === 0) return `${mins / 60} hour${mins === 60 ? '' : 's'}`;
-    return mins > 60 ? `${Math.floor(mins / 60)} h ${mins % 60} min` : `${mins} min`;
-  }
-
-  // ===== Policies =====
-
-  get policyRows(): SlaPolicy[] {
+  // ===== Filtering =====
+  get assetFilterOptions(): string[] { return [...new Set(this.slas.flatMap((s) => s.assetTypes))]; }
+  get filtered(): SlaRecord[] {
     const q = this.search.trim().toLowerCase();
-    return this.policies.filter(
-      (p) => (!this.scopeFilter || p.scope === this.scopeFilter) && (!this.statusFilter || p.status === this.statusFilter) && (!q || `${p.name} ${p.id}`.toLowerCase().includes(q)),
-    );
+    const rows = this.slas.filter((s) =>
+      (!q || `${s.code} ${s.name} ${s.type} ${s.category} ${s.applicableTo}`.toLowerCase().includes(q)) && (!this.fType || s.type === this.fType) &&
+      (!this.fAsset || s.assetTypes.includes(this.fAsset)) && (!this.fDept || s.departments.includes(this.fDept)) && (!this.fStatus || s.status === this.fStatus));
+    return [...rows].sort((a, b) => (this.sortAsc ? 1 : -1) * a.code.localeCompare(b.code));
+  }
+  resetFilters(): void { this.search = this.fType = this.fAsset = this.fDept = this.fStatus = ''; }
+
+  typeIcon(t: SlaType) { return { Maintenance: this.icons.Wrench, Inspection: this.icons.ClipboardList, Operations: this.icons.Settings, 'Service Request': this.icons.Headset }[t]; }
+  prioClass(p: SlaPriority): string { return 'pr--' + p.toLowerCase(); }
+  barClass(c: number): string { return c >= 97 ? 'bar--good' : c >= 95 ? 'bar--ok' : 'bar--low'; }
+
+  /** "30 min", "4 hrs", "1 hr". */
+  fmtMin(m: number): string {
+    if (m < 60) return `${m} min`;
+    const h = m / 60;
+    return Number.isInteger(h) ? `${h} ${h === 1 ? 'hr' : 'hrs'}` : `${Math.floor(h)} hr ${m % 60} min`;
+  }
+  /** "15 Minutes", "2 Hours". */
+  fmtLong(m: number): string {
+    if (m < 60 || m % 60) return `${m} Minutes`;
+    return `${m / 60} ${m === 60 ? 'Hour' : 'Hours'}`;
+  }
+  ruleIcon(stage: SlaRule['stage']) { return { 'Response Time': this.icons.Timer, Acknowledgement: this.icons.CircleCheck, 'Resolution Time': this.icons.Wrench, 'Closure Time': this.icons.Flag }[stage]; }
+
+  // ===== Selection =====
+  get allSelected(): boolean { return this.filtered.length > 0 && this.filtered.every((s) => this.selected.has(s.code)); }
+  toggleAll(on: boolean): void { this.filtered.forEach((s) => (on ? this.selected.add(s.code) : this.selected.delete(s.code))); }
+  toggleRow(code: string, on: boolean): void { if (on) this.selected.add(code); else this.selected.delete(code); }
+
+  // ===== Detail =====
+  private clone_(s: SlaRecord): SlaRecord {
+    return { ...s, rules: s.rules.map((r) => ({ ...r })), escalations: s.escalations.map((e) => ({ ...e })), assetTypes: [...s.assetTypes], locations: [...s.locations], departments: [...s.departments], applicableFor: [...s.applicableFor] };
   }
 
-  get selected(): SlaPolicy | undefined {
-    return this.isNew ? undefined : this.policy(this.selectedId);
+  view_(s: SlaRecord, readOnly = false): void {
+    this.readOnly = readOnly;
+    this.openCode = s.code;
+    this.tab = 'general';
+    this.addingChip = '';
+    this.draft = this.clone_(s);
+    setTimeout(() => document.getElementById('sla-detail')?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
   }
 
-  private loadDraft(): void {
-    const p = this.policy(this.selectedId);
-    if (!p) return;
-    this.draft = structuredClone(p);
-    this.isNew = false;
-    this.setCompletionFields(p.completionMin);
-    this.formError = '';
-  }
+  closeDetail(): void { this.openCode = null; this.draft = null; }
+  get descLength(): number { return this.draft?.description.length ?? 0; }
 
-  private setCompletionFields(mins: number): void {
-    this.complUnit = mins % 60 === 0 ? 'hours' : 'minutes';
-    this.complValue = this.complUnit === 'hours' ? mins / 60 : mins;
-  }
-
-  get completionMin(): number {
-    return Math.round((Number(this.complValue) || 0) * (this.complUnit === 'hours' ? 60 : 1));
-  }
-
-  get dirty(): boolean {
-    if (this.isNew) return true;
-    const p = this.selected;
-    return !!p && (JSON.stringify({ ...this.draft, completionMin: this.completionMin }) !== JSON.stringify(p));
-  }
-
-  selectPolicy(p: SlaPolicy): void {
-    if (p.id === this.selectedId && !this.isNew) return;
-    if (this.dirty) this.showToast(`Unsaved changes to ${this.draft.name || 'the new policy'} were discarded.`);
-    this.selectedId = p.id;
-    this.loadDraft();
-  }
-
-  createPolicy(): void {
-    this.tab = 'policies';
-    this.isNew = true;
-    this.formError = '';
-    this.draft = this.blankPolicy();
-    this.setCompletionFields(120);
-  }
-
-  /** Defaults for a new policy. */
-  private blankPolicy(): SlaPolicy {
-    return {
-      id: '', name: '', scope: 'Stage', appliesTo: 'Process Stage', priority: 'Medium', responseMin: 15, completionMin: 120, calendar: this.calendars[0]?.name ?? '',
-      timeZone: 'Asia/Dubai', status: 'Draft', version: 0, startEvent: 'Stage ready', stopEvent: 'Stage approved', pauseStates: 'Awaiting approved external dependency',
-      resumeEvent: 'Dependency resolved', pauseRequiresApproval: true, excludeNonWorking: true, warningPct: 80, escalationMatrix: this.matrices[0] ?? '',
-      channels: 'In-app + Email', ladder: [
-        { trigger: 'pct', value: 80, action: 'Notify assignee' },
-        { trigger: 'pct', value: 100, action: 'Notify supervisor' },
-        { trigger: 'overdue', value: 30, action: 'Escalate to operations manager' },
-      ],
-    };
-  }
-
-  onAppliesTo(): void {
-    this.draft.scope = SCOPE_FOR[this.draft.appliesTo] ?? 'Stage';
-  }
-
-  cancelPolicy(): void {
-    if (this.isNew) {
-      this.isNew = false;
-      this.loadDraft();
-      return;
-    }
-    this.loadDraft();
-  }
-
-  savePolicy(): void {
+  save(): void {
+    const o = this.open;
     const d = this.draft;
-    const name = d.name.trim();
-    const compl = this.completionMin;
-    if (!name) return void (this.formError = 'Enter the policy name.');
-    if (this.policies.some((p) => p.name.toLowerCase() === name.toLowerCase() && p.id !== d.id)) return void (this.formError = `"${name}" already exists.`);
-    if (!(d.responseMin > 0) || !(compl > 0)) return void (this.formError = 'Response and completion targets must be above zero.');
-    if (d.responseMin >= compl) return void (this.formError = 'The response target must be shorter than the completion target.');
-    if (!(d.warningPct > 0 && d.warningPct < 100)) return void (this.formError = 'The warning threshold must be between 1% and 99%.');
-    if (!this.ladderValid(d.ladder)) return void (this.formError = 'Every escalation step needs a value above zero and an action.');
-    if (!this.dirty) return this.showToast('No changes to save.');
-    this.formError = '';
-    const saved: SlaPolicy = { ...structuredClone(d), name, completionMin: compl, version: d.version + 1 };
-    if (this.isNew) {
-      const n = Math.max(0, ...this.policies.map((p) => Number(p.id.slice(4)) || 0)) + 1;
-      saved.id = `SLA-${String(n).padStart(5, '0')}`;
-      this.policies.push(saved);
-      VERSIONS.unshift({ policyId: saved.id, version: 1, at: this.now, by: CURRENT_USER, note: 'Created' });
-      this.statusFilter = '';
-    } else {
-      const old = this.policy(d.id)!;
-      VERSIONS.unshift({ policyId: d.id, version: saved.version, at: this.now, by: CURRENT_USER, note: this.changeNote(old, saved) });
-      Object.assign(old, saved);
-      // New targets apply to clocks that start from now on; running timers keep the version they started with
-    }
-    this.selectedId = saved.id;
-    this.loadDraft();
-    this.showToast(`${saved.name} saved as version ${saved.version}. Running timers keep the version they started with.`);
+    if (!o || !d) return;
+    if (!d.name.trim()) return this.showToast('Enter an SLA name.', true);
+    Object.assign(o, this.clone_(d), { name: d.name.trim() });
+    this.readOnly = true;
+    this.showToast(`${o.name} saved.`);
   }
 
-  private changeNote(a: SlaPolicy, b: SlaPolicy): string {
-    const parts: string[] = [];
-    if (a.name !== b.name) parts.push(`renamed to ${b.name}`);
-    if (a.responseMin !== b.responseMin) parts.push(`response ${this.fmtTarget(b.responseMin)}`);
-    if (a.completionMin !== b.completionMin) parts.push(`completion ${this.fmtTarget(b.completionMin)}`);
-    if (a.calendar !== b.calendar) parts.push(`calendar ${b.calendar}`);
-    if (a.warningPct !== b.warningPct) parts.push(`warning at ${b.warningPct}%`);
-    if (JSON.stringify(a.ladder) !== JSON.stringify(b.ladder)) parts.push('escalation ladder');
-    return parts.length ? parts.join(', ') : 'Timer rules and alerts updated';
+  duplicate(s: SlaRecord): void {
+    const copy: SlaRecord = { ...this.clone_(s), code: this.nextCode(s.type), name: `${s.name} (Copy)`, status: 'Inactive', compliance: 0, totalTickets: 0, breached: 0, avgResponseMin: 0, avgResolutionMin: 0 };
+    this.slas = [...this.slas, copy];
+    this.view_(copy);
+    this.showToast(`Cloned as ${copy.code}.`);
   }
 
-  setStatus(status: 'Active' | 'Inactive'): void {
-    const p = this.selected;
-    if (!p) return;
-    if (status === 'Inactive' && this.timersOf(p).length) {
-      return this.showToast(`${p.name} has ${this.timersOf(p).length} running timer(s). They finish on this policy; new work won't start one.`, true);
-    }
-    p.status = status;
-    this.draft.status = status;
-    VERSIONS.unshift({ policyId: p.id, version: p.version, at: this.now, by: CURRENT_USER, note: status === 'Active' ? 'Activated' : 'Deactivated' });
-    this.showToast(`${p.name} is now ${status.toLowerCase()}.`);
+  toggleActive(s: SlaRecord): void {
+    s.status = s.status === 'Active' ? 'Inactive' : 'Active';
+    if (this.draft && this.draft.code === s.code) this.draft.status = s.status;
+    this.showToast(`${s.name} ${s.status === 'Active' ? 'activated' : 'deactivated'}.`);
   }
 
-  versionsOf(id: string): PolicyVersion[] {
-    return VERSIONS.filter((v) => v.policyId === id);
+  remove(s: SlaRecord): void {
+    this.slas = this.slas.filter((x) => x.code !== s.code);
+    this.selected.delete(s.code);
+    if (this.openCode === s.code) this.closeDetail();
+    this.showToast(`${s.name} deleted.`);
   }
 
-  // ===== Escalation ladder =====
-
-  stepLabel(s: EscalationStep): string {
-    return s.trigger === 'pct' ? `${s.value}% elapsed` : `${s.value} min overdue`;
+  // ===== Chips =====
+  chipOptions(list: 'assetTypes' | 'locations' | 'departments'): string[] {
+    const all = { assetTypes: this.assetTypeOptions, locations: this.locationOptions, departments: this.departments }[list];
+    return all.filter((x) => !this.draft?.[list].includes(x));
   }
-
-  private ladderValid(l: EscalationStep[]): boolean {
-    return l.every((s) => s.value > 0 && s.action.trim());
+  removeChip(list: 'assetTypes' | 'locations' | 'departments', v: string): void { if (this.draft && !this.readOnly) this.draft[list] = this.draft[list].filter((x) => x !== v); }
+  addChip(list: 'assetTypes' | 'locations' | 'departments', v: string): void {
+    if (this.draft && v) this.draft[list] = [...this.draft[list], v];
+    this.addingChip = '';
   }
-
-  addStep(): void {
-    this.draft.ladder.push({ trigger: 'overdue', value: 60, action: '' });
-  }
-
-  removeStep(i: number): void {
-    this.draft.ladder.splice(i, 1);
-  }
-
-  closeLadder(): void {
-    if (!this.ladderValid(this.draft.ladder)) return this.showToast('Every step needs a value above zero and an action.', true);
-    this.draft.ladder.sort((a, b) => (a.trigger === b.trigger ? a.value - b.value : a.trigger === 'pct' ? -1 : 1));
-    this.ladderOpen = false;
-  }
-
-  // ===== Preview =====
-
-  get previewDate(): string {
-    return this.now.slice(0, 10);
-  }
-
-  get previewDue(): string {
-    if (!/^\d{2}:\d{2}$/.test(this.previewStart) || !(this.completionMin > 0)) return '';
-    return addWorking(this.clockOf(this.draft), `${this.previewDate}T${this.previewStart}`, this.completionMin);
-  }
-
-  get previewSameDay(): boolean {
-    return this.previewDue.slice(0, 10) === this.previewDate;
-  }
-
-  // ===== Timers =====
-
-  timersOf(p: SlaPolicy): SlaTimer[] {
-    return this.timers.filter((t) => t.policyId === p.id);
-  }
-
-  elapsed(t: SlaTimer): number {
-    const p = this.policy(t.policyId);
-    if (!p) return 0;
-    return Math.max(0, workingMinutes(this.clockOf(p), t.start, t.paused && t.pausedAt ? t.pausedAt : this.now) - t.pausedMin);
-  }
-
-  pct(t: SlaTimer): number {
-    return Math.round((this.elapsed(t) / t.targetMin) * 100);
-  }
-
-  state(t: SlaTimer): TimerState {
-    if (t.paused) return 'Paused';
-    const p = this.pct(t);
-    return p >= 100 ? 'Breached' : p >= (this.policy(t.policyId)?.warningPct ?? 80) ? 'At Risk' : 'Within Target';
-  }
-
-  stateClass(s: TimerState): string {
-    return { 'Within Target': 'pill--green', 'At Risk': 'pill--amber', Breached: 'pill--red', Paused: 'pill--blue' }[s];
-  }
-
-  remaining(t: SlaTimer): string {
-    const left = t.targetMin - this.elapsed(t);
-    const a = Math.abs(left);
-    const txt = `${pad(Math.floor(a / 60))}h ${pad(a % 60)}m`;
-    return left < 0 ? `Overdue ${a >= 60 ? txt : a + 'm'}` : txt;
-  }
-
-  due(t: SlaTimer): string {
-    const p = this.policy(t.policyId);
-    return p ? addWorking(this.clockOf(p), t.start, t.targetMin + t.pausedMin) : '';
-  }
-
-  get watched(): SlaTimer[] {
-    return this.timers.filter((t) => t.watch);
-  }
-
-  get kpiWithin(): number {
-    return this.timers.filter((t) => ['Within Target', 'Paused'].includes(this.state(t))).length;
-  }
-
-  get kpiRisk(): number {
-    return this.timers.filter((t) => this.state(t) === 'At Risk').length;
-  }
-
-  get breached(): SlaTimer[] {
-    return this.timers.filter((t) => this.state(t) === 'Breached');
-  }
-
-  get pausedTimers(): SlaTimer[] {
-    return this.timers.filter((t) => t.paused || t.pausedMin > 0);
-  }
-
-  showTimers(state: TimerState | ''): void {
-    this.tab = 'timers';
-    this.timerState = state;
-    this.timerPolicy = '';
-  }
-
-  get timerRows(): SlaTimer[] {
-    return this.timers
-      .filter((t) => (!this.timerState || this.state(t) === this.timerState || (this.timerState === 'Within Target' && t.paused)) && (!this.timerPolicy || t.policyId === this.timerPolicy))
-      .sort((a, b) => this.pct(b) - this.pct(a));
-  }
-
-  openPause(t: SlaTimer): void {
-    this.pauseFor = t;
-    this.pauseReason = '';
-  }
-
-  savePause(): void {
-    const t = this.pauseFor;
-    if (!t || !this.pauseReason.trim()) return;
-    t.paused = true;
-    t.pausedAt = this.now;
-    t.pauseReason = this.pauseReason.trim();
-    this.pauseFor = null;
-    const p = this.policy(t.policyId);
-    this.showToast(`${t.job} clock paused${p?.pauseRequiresApproval ? `, approved by ${CURRENT_USER}` : ''}. The pause is kept in the audit trail.`);
-  }
-
-  resume(t: SlaTimer): void {
-    const p = this.policy(t.policyId);
-    if (!p || !t.pausedAt) return;
-    t.pausedMin += workingMinutes(this.clockOf(p), t.pausedAt, this.now);
-    t.paused = false;
-    t.pausedAt = '';
-    this.showToast(`${t.job} clock resumed. Due ${this.due(t).replace('T', ' ')}.`);
-  }
-
-  saveBreachReason(t: SlaTimer, reason: string): void {
-    t.breachReason = reason.trim();
-    this.showToast(t.breachReason ? `Breach reason recorded for ${t.job}.` : `Breach reason cleared for ${t.job}.`);
-  }
-
-  // ===== Escalations =====
-
-  get escalations(): SlaEscalation[] {
-    return [...ESCALATIONS].sort((a, b) => b.at.localeCompare(a.at));
-  }
-
-  acknowledge(e: SlaEscalation): void {
-    e.acknowledged = this.now;
-    this.showToast(`Escalation for ${e.job} acknowledged.`);
-  }
-
-  escalateNow(t: SlaTimer): void {
-    const p = this.policy(t.policyId);
-    const step = p?.ladder[p.ladder.length - 1];
-    ESCALATIONS.push({
-      at: this.now, job: t.job, stage: t.stage, policyId: t.policyId, step: 'Manual escalation', notified: step?.action.replace(/^(Escalate|Notify) to /i, '') || 'Operations Manager',
-      channel: p?.channels ?? 'In-app', acknowledged: '',
-    });
-    this.showToast(`${t.job} escalated. See Escalation History.`);
+  hasApplicable(a: ApplicableFor): boolean { return !!this.draft?.applicableFor.includes(a); }
+  toggleApplicable(a: ApplicableFor, on: boolean): void {
+    if (!this.draft) return;
+    this.draft.applicableFor = on ? [...this.draft.applicableFor, a] : this.draft.applicableFor.filter((x) => x !== a);
   }
 
   // ===== Performance =====
+  get withinSla(): number { const o = this.open; return o ? o.totalTickets - o.breached : 0; }
+  get ringOffset(): number { return this.ringLen * (1 - (this.open?.compliance ?? 0) / 100); }
 
-  get performance(): { policy: SlaPolicy; done: number; onTime: number; pct: number; avg: number; breachedNow: number }[] {
-    return this.policies
-      .filter((p) => p.status !== 'Draft')
-      .map((policy) => {
-        const rows = COMPLETED.filter((c) => c.policyId === policy.id);
-        const onTime = rows.filter((c) => c.actualMin <= c.targetMin).length;
-        const avg = rows.length ? Math.round(rows.reduce((s, c) => s + c.actualMin, 0) / rows.length) : 0;
-        return { policy, done: rows.length, onTime, pct: rows.length ? Math.round((onTime / rows.length) * 100) : 0, avg, breachedNow: this.breached.filter((t) => t.policyId === policy.id).length };
-      });
+  // ===== Add =====
+  createOpen = false;
+  addDraft: SlaRecord = blank();
+  showErrors = false;
+
+  openAdd(): void {
+    this.addDraft = blank();
+    this.showErrors = false;
+    this.createOpen = true;
   }
 
-  get overallCompliance(): number {
-    const rows = COMPLETED;
-    return rows.length ? Math.round((rows.filter((c) => c.actualMin <= c.targetMin).length / rows.length) * 100) : 0;
+  private nextCode(type: SlaType): string {
+    const p = { Maintenance: 'MNT', Inspection: 'INSP', Operations: 'OPS', 'Service Request': 'SRV' }[type];
+    const n = Math.max(0, ...this.slas.map((s) => Number(s.code.split('-')[2]) || 0)) + 1;
+    return `SLA-${p}-${String(n).padStart(3, '0')}`;
+  }
+
+  createSla(): void {
+    const d = this.addDraft;
+    this.showErrors = true;
+    if (!d.name.trim() || !(Number(d.responseMin) > 0) || !(Number(d.resolutionMin) > 0)) return;
+    const created: SlaRecord = { ...d, name: d.name.trim(), code: this.nextCode(d.type), rules: rules(Number(d.responseMin), 10, Number(d.resolutionMin), 15) };
+    this.slas = [...this.slas, created];
+    this.createOpen = false;
+    this.view_(created);
+    this.showToast(`${created.name} created as ${created.code}.`);
   }
 
   // ===== Export =====
-
-  export(): void {
-    const book = XLSX.utils.book_new();
-    const policies = this.policies.map((p) => ({
-      ID: p.id, Policy: p.name, Scope: p.scope, 'Response Target (min)': p.responseMin, 'Completion Target (min)': p.completionMin, Calendar: p.calendar,
-      'Time Zone': p.timeZone, Status: p.status, Version: p.version, 'Warning %': p.warningPct, Escalation: p.ladder.map((s) => `${this.stepLabel(s)}: ${s.action}`).join('; '),
-    }));
-    const timers = this.timers.map((t) => ({
-      Job: t.job, Stage: t.stage, Policy: this.policyName(t.policyId), Owner: t.owner, Started: t.start.replace('T', ' '), Due: this.due(t).replace('T', ' '),
-      'Elapsed %': this.pct(t), Remaining: this.remaining(t), State: this.state(t), 'Pause Reason': t.pauseReason, 'Breach Reason': t.breachReason,
-    }));
-    XLSX.utils.book_append_sheet(book, XLSX.utils.json_to_sheet(policies), 'Policies');
-    XLSX.utils.book_append_sheet(book, XLSX.utils.json_to_sheet(timers), 'Active Timers');
-    XLSX.utils.book_append_sheet(book, XLSX.utils.json_to_sheet(this.escalations.map((e) => ({ ...e, policyId: this.policyName(e.policyId) }))), 'Escalations');
-    XLSX.writeFile(book, `SLA_Report_${this.now.slice(0, 10)}.xlsx`);
+  exportCsv(): void {
+    const head = ['Code', 'Name', 'Type', 'Applicable To', 'Priority', 'Response', 'Resolution', 'Compliance %', 'Status'];
+    const q = (v: string | number) => `"${String(v).replace(/"/g, '""')}"`;
+    const lines = this.filtered.map((s) => [s.code, s.name, s.type, s.applicableTo, s.priority, this.fmtMin(s.responseMin), this.fmtMin(s.resolutionMin), s.compliance, s.status].map(q).join(','));
+    const url = URL.createObjectURL(new Blob([[head.map(q).join(','), ...lines].join('\n')], { type: 'text/csv' }));
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'slas.csv';
+    a.click();
+    URL.revokeObjectURL(url);
   }
+
+  stub(what: string): void { this.showToast(`${what} will be available once it is wired up.`); }
+
+  @HostListener('document:click')
+  onDocClick(): void { this.menuFor = ''; this.addingChip = ''; }
 
   @HostListener('document:keydown.escape')
-  onEscape(): void {
-    this.pauseFor = null;
-    if (this.ladderOpen) this.closeLadder();
-  }
+  onEscape(): void { this.createOpen = false; this.menuFor = ''; }
 
   private showToast(message: string, error = false): void {
     this.toast = message;
     this.toastError = error;
     clearTimeout(this.toastTimer);
-    this.toastTimer = setTimeout(() => (this.toast = ''), 4500);
+    this.toastTimer = setTimeout(() => (this.toast = ''), 4000);
   }
 }
