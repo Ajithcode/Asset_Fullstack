@@ -145,7 +145,7 @@ function renderDate(format: string, date: Date): string {
   }
 }
 
-/** The number as it will be issued, e.g. AST-2026-S03-000247 */
+/** The number as it will be issued, e.g. AST-0049 */
 export function formatNumber(seq: NumberSequence, n: number, date = new Date()): string {
   return seq.tokens
     .map((t) => {

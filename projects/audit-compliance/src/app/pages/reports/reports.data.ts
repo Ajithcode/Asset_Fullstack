@@ -1,3 +1,4 @@
+import { rdIso, sampleDay } from 'shared-ui';
 /** Sample data of the Audit & Compliance Reports page: 124 reports in 9 categories (first eight rows as in the design). */
 
 export type GroupKey = 'audit' | 'compliance' | 'certification' | 'permit' | 'inspection' | 'capa' | 'nc' | 'expiry' | 'analytics';
@@ -48,19 +49,20 @@ export const TYPES: ReportType[] = ['Summary', 'Detail', 'Alert', 'Trend'];
 export const FREQUENCIES = ['Daily', 'Weekly', 'Monthly', 'Quarterly'];
 export const ME = 'Demo Admin';
 const OWNERS = [ME, 'Rohan Desai', 'Ananya R.', 'Sanjay P.', 'Syed Ali'];
-export const TREND_LABELS = ['Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov'];
-const NOV_PERIOD = '01 Nov 2026 – 25 Nov 2026';
+export const TREND_LABELS = Array.from({ length: 6 }, (_, i) => new Date(new Date().getFullYear(), new Date().getMonth() - 5 + i, 1).toLocaleDateString('en-GB', { month: 'short' }));
+const fmtDay = (iso: string) => new Date(`${iso}T00:00:00`).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
+const THIS_PERIOD = `${fmtDay(sampleDay(-24))} – ${fmtDay(sampleDay(0))}`;
 
 type Seed = Pick<Report, 'name' | 'group' | 'type' | 'lastGenerated' | 'status'>;
 const SEED: Seed[] = [
-  { name: 'Compliance Summary Report', group: 'compliance', type: 'Summary', lastGenerated: '2026-11-25', status: 'Generated' },
-  { name: 'Inspection Compliance Report', group: 'inspection', type: 'Detail', lastGenerated: '2026-11-24', status: 'Generated' },
-  { name: 'CAPA Status Report', group: 'capa', type: 'Summary', lastGenerated: '2026-11-24', status: 'Generated' },
-  { name: 'Non-Conformance Report', group: 'nc', type: 'Detail', lastGenerated: '2026-11-22', status: 'Generated' },
-  { name: 'Certification Status Report', group: 'certification', type: 'Summary', lastGenerated: '2026-11-20', status: 'Generated' },
-  { name: 'Permit Expiry Report', group: 'permit', type: 'Alert', lastGenerated: '2026-11-20', status: 'Scheduled' },
-  { name: 'Audit Activity Log', group: 'audit', type: 'Detail', lastGenerated: '2026-11-18', status: 'Generated' },
-  { name: 'Regulatory Compliance Report', group: 'compliance', type: 'Summary', lastGenerated: '2026-11-15', status: 'Generated' }
+  { name: 'Compliance Summary Report', group: 'compliance', type: 'Summary', lastGenerated: rdIso('2026-11-25'), status: 'Generated' },
+  { name: 'Inspection Compliance Report', group: 'inspection', type: 'Detail', lastGenerated: rdIso('2026-11-24'), status: 'Generated' },
+  { name: 'CAPA Status Report', group: 'capa', type: 'Summary', lastGenerated: rdIso('2026-11-24'), status: 'Generated' },
+  { name: 'Non-Conformance Report', group: 'nc', type: 'Detail', lastGenerated: rdIso('2026-11-22'), status: 'Generated' },
+  { name: 'Certification Status Report', group: 'certification', type: 'Summary', lastGenerated: rdIso('2026-11-20'), status: 'Generated' },
+  { name: 'Permit Expiry Report', group: 'permit', type: 'Alert', lastGenerated: rdIso('2026-11-20'), status: 'Scheduled' },
+  { name: 'Audit Activity Log', group: 'audit', type: 'Detail', lastGenerated: rdIso('2026-11-18'), status: 'Generated' },
+  { name: 'Regulatory Compliance Report', group: 'compliance', type: 'Summary', lastGenerated: rdIso('2026-11-15'), status: 'Generated' }
 ];
 
 const BASES: Record<GroupKey, string[]> = {
@@ -74,7 +76,7 @@ const BASES: Record<GroupKey, string[]> = {
   expiry: ['Upcoming Renewals (90 Days)', 'Expiry Calendar', 'Renewal Cost Forecast'],
   analytics: ['Compliance Trend Report', 'Audit Performance Trend', 'Risk Heatmap Report', 'KPI Dashboard Export']
 };
-const VARIANTS = ['HQ', 'Warehouse A', 'Plant 2', 'Tech Park Office – Floor 2', 'Q3 2026', 'Q4 2026', 'Facilities', 'IT Assets', 'Fleet', 'Site B'];
+const VARIANTS = ['Tech Park Office', 'Central Warehouse', 'Riverside Plant', 'Tech Park Office – Floor 2', 'Q3 2026', 'Q4 2026', 'Facilities', 'IT Assets', 'Fleet', 'Central Warehouse – Bay 1'];
 
 const pad = (n: number) => String(n).padStart(2, '0');
 
@@ -89,9 +91,9 @@ export function buildReports(): Report[] {
     ...s,
     id: `RPT-${String(1001 + i)}`,
     schedule: s.status === 'Scheduled' ? 'Weekly' : null,
-    nextDue: s.status === 'Scheduled' ? '2026-11-30' : null,
+    nextDue: s.status === 'Scheduled' ? rdIso('2026-11-30') : null,
     owner: i % 3 === 0 ? ME : OWNERS[i % OWNERS.length],
-    period: NOV_PERIOD,
+    period: THIS_PERIOD,
     preview: preview(i)
   }));
 
@@ -110,19 +112,18 @@ export function buildReports(): Report[] {
       const variant = VARIANTS[Math.floor(k / bases.length) % VARIANTS.length];
       const scheduled = g < 105 && g % 3 === 0; // 35 + the seeded one = 36 scheduled
       const month = g < 50 ? 11 : g < 85 ? 10 : 9; // 50 + 8 seeded = 58 generated this month
-      const day = month === 11 ? 1 + (g % 24) : 1 + ((g * 7) % 28);
-      const status: ReportStatus = g % 29 === 7 ? 'Failed' : g % 17 === 5 ? 'In Progress' : scheduled && g % 2 === 0 ? 'Scheduled' : 'Generated';
+            const status: ReportStatus = g % 29 === 7 ? 'Failed' : g % 17 === 5 ? 'In Progress' : scheduled && g % 2 === 0 ? 'Scheduled' : 'Generated';
       rows.push({
         id: `RPT-${1009 + g}`,
         name: `${base} – ${variant}`,
         group: grp.key,
         type: grp.key === 'analytics' ? 'Trend' : grp.key === 'expiry' ? 'Alert' : TYPES[g % 2],
-        lastGenerated: `2026-${pad(month)}-${pad(day)}`,
+        lastGenerated: month === 11 ? sampleDay(-(g % 24)) : month === 10 ? sampleDay(-(31 + ((g * 7) % 28))) : sampleDay(-(61 + ((g * 7) % 28))),
         status,
         schedule: scheduled ? FREQUENCIES[g % FREQUENCIES.length] : null,
-        nextDue: scheduled ? `2026-12-${pad(1 + (g % 27))}` : null,
+        nextDue: scheduled ? sampleDay(1 + (g % 27)) : null,
         owner: OWNERS[g % OWNERS.length],
-        period: month === 11 ? NOV_PERIOD : `01 ${month === 10 ? 'Oct' : 'Sep'} 2026 – ${month === 10 ? '31 Oct' : '30 Sep'} 2026`,
+        period: month === 11 ? THIS_PERIOD : month === 10 ? `${fmtDay(sampleDay(-58))} – ${fmtDay(sampleDay(-31))}` : `${fmtDay(sampleDay(-88))} – ${fmtDay(sampleDay(-61))}`,
         preview: preview(g + 8)
       });
       g++;

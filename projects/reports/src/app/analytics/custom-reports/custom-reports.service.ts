@@ -3,7 +3,7 @@ import { SiteScopeService } from 'shared-ui';
 import { Observable, delay, from, of, switchMap, throwError } from 'rxjs';
 import { DATA_SOURCES, FIELD_GROUPS, RA_MODULES, SCHEDULES, VISIBILITIES, blankDefinition } from './custom-reports.data';
 import {
-  ASSET_ROWS, DEMO_MODULES, DEMO_USER, FIELD_GROUP_SPECS, FieldGroupSpec, SOURCE_SPECS, SourceSpec, dubaiStamp, seedReports
+  ASSET_ROWS, DEMO_MODULES, DEMO_USER, FIELD_GROUP_SPECS, FieldGroupSpec, SOURCE_SPECS, SourceSpec, istStamp, seedReports
 } from './custom-reports.demo-data';
 import { COUNT_KEY, fieldOf, groupsOf, isNumeric, outputColumns, runReport, sourceOf } from './custom-reports.engine';
 import {
@@ -16,9 +16,9 @@ import {
 // (/api/custom-reports): library filters, summary, owners, CRUD, publish / unpublish, duplicate, favourites, preview,
 // export and template import. Errors are emitted as { status, error } like HttpErrorResponse, so apiError() reads them.
 
-/** Current date-time in Asia/Kolkata (UTC+4) as 'YYYY-MM-DDTHH:mm'. */
-export function dubaiNow(): string {
-  return dubaiStamp();
+/** Current date-time in Asia/Kolkata (UTC+5:30) as 'YYYY-MM-DDTHH:mm'. */
+export function istNow(): string {
+  return istStamp();
 }
 
 export function cloneReport(r: CustomReport): CustomReport {
@@ -165,7 +165,7 @@ export class CustomReportsService {
       module: 'Assets',
       status: 'Draft',
       favourite: false,
-      updatedAt: dubaiNow(),
+      updatedAt: istNow(),
       visibility: '' as ReportVisibility,
       schedule: ''
     };
@@ -260,7 +260,7 @@ export class CustomReportsService {
       module: sourceOf(report.sourceKey).module,
       status,
       favourite: existing?.favourite ?? false,
-      updatedAt: dubaiNow(),
+      updatedAt: istNow(),
       visibility: VISIBILITIES.includes(report.visibility) ? report.visibility : 'My team',
       schedule,
       canEdit: true,
@@ -286,7 +286,7 @@ export class CustomReportsService {
     if (r.ownerId !== DEMO_USER.id) return fail(403, 'Only the report owner can change this report.');
     if (!r.fields.length) return fail(400, 'Select at least one field before publishing.', 'selectedFields');
     r.status = r.schedule && r.schedule !== NOT_SCHEDULED ? 'Scheduled' : 'Published';
-    r.updatedAt = dubaiNow();
+    r.updatedAt = istNow();
     this.syncItem(r);
     return reply(this.full(r));
   }
@@ -297,7 +297,7 @@ export class CustomReportsService {
     if (!r) return fail(404, 'The report no longer exists.');
     if (r.ownerId !== DEMO_USER.id) return fail(403, 'Only the report owner can change this report.');
     r.status = 'Draft';
-    r.updatedAt = dubaiNow();
+    r.updatedAt = istNow();
     this.syncItem(r);
     return reply(this.full(r));
   }
@@ -314,7 +314,7 @@ export class CustomReportsService {
       ownerId: DEMO_USER.id,
       status: 'Draft',
       favourite: false,
-      updatedAt: dubaiNow(),
+      updatedAt: istNow(),
       canEdit: true,
       loaded: true
     };
@@ -523,7 +523,7 @@ export class CustomReportsService {
       module: sourceOf(def.sourceKey).module,
       status: 'Draft',
       favourite: false,
-      updatedAt: dubaiNow(),
+      updatedAt: istNow(),
       visibility,
       schedule,
       canEdit: true,

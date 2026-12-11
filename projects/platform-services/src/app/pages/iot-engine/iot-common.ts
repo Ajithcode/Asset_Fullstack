@@ -13,4 +13,4 @@ export const IOT_ROUTES = {
   eventManagement: '/platform-services/iot-engine/event-management'
 };
 
-export const SITES = ['Main Plant', 'Warehouse', 'Site A', 'Site B', 'Yard', 'Workshop'];
+export const SITES = ['Riverside Plant', 'Central Warehouse', 'Tech Park Office'];

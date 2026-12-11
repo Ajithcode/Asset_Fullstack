@@ -20,7 +20,7 @@
 .menu-link { display: block; padding: 8px 10px; border-radius: 6px; font-size: 13px; color: var(--mp-text); text-decoration: none; }
 .menu-link:hover { background: var(--mp-accent-soft); }
 
-/* ===== WO-2026-01874 closure ===== */
+/* ===== WO-0004 closure ===== */
 .completion { display: grid; grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.25fr); gap: 16px; }
 
 .task-tiles { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; }
@@ -69,7 +69,7 @@
 .closure-actions .btn { min-width: 0; }
 .closure-actions .btn { height: 46px; }
 
-/* ===== WO-2026-01473 approval review ===== */
+/* ===== WO-0012 approval review ===== */
 .rv-head { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
 .rv-head h1 { margin: 0; font-size: 22px; font-weight: 800; color: var(--mp-ink); }
 .rv-icon { display: inline-flex; align-items: center; justify-content: center; width: 58px; height: 58px; border-radius: 12px; background: var(--mp-purple); color: #fff; }

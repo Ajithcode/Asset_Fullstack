@@ -1,4 +1,5 @@
-import { Component, HostListener, OnDestroy, computed, signal } from '@angular/core';
+import { SiteScopeService } from 'shared-ui';
+import { Component, HostListener, OnDestroy, computed, signal, inject } from '@angular/core';
 import { NgClass } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
@@ -44,6 +45,7 @@ import {
   MaterialLine
 } from './job-costing.data';
 import { rdm } from '../shared/wip-dates';
+import { wipJobSite, wipSiteOf } from '../shared/wip-site';
 
 type Band = 'Under' | 'On budget' | 'Over';
 type DrawerTab = 'breakdown' | 'lines' | 'variance';
@@ -263,6 +265,7 @@ function stamp(d: Date): string {
   styleUrls: ['../job-templates/job-master.css', '../job-orders/job-order-page.css', './job-costing.css', '../shared/wip-purple-theme.css']
 })
 export class JobCosting implements OnDestroy {
+  private readonly siteScope = inject(SiteScopeService);
   readonly icons = {
     Calculator, ChartColumn, ChartLine, Coins, Cog, Download, ExternalLink, Eye, Factory, Info, Layers, Lock, LockOpen, Package,
     Recycle, RefreshCw, RotateCcw, Scale, Search, Send, TrendingDown, TrendingUp, TriangleAlert, Users, Wallet, X
@@ -299,7 +302,7 @@ export class JobCosting implements OnDestroy {
 
   // ===== Derived =====
 
-  readonly calcs = computed(() => this.costs().map(calcJob));
+  readonly calcs = computed(() => this.costs().filter((c) => this.siteScope.matches(wipJobSite(c.jobCode))).map(calcJob));
 
   readonly rows = computed(() => {
     const q = this.search().trim().toLowerCase();
@@ -395,7 +398,7 @@ export class JobCosting implements OnDestroy {
       plan: `${x(0)},${y(0)} ${x(o.c.plannedDays)},${y(o.budget)}`,
       actual: daily.length ? pts.map((p) => `${x(p.d)},${y(p.v)}`).join(' ') : '',
       forecast: o.c.pctComplete < 100 && daily.length ? `${x(last.d)},${y(last.v)} ${x(days)},${y(o.eac)}` : '',
-      dots: daily.length ? pts.slice(1).map((p, i) => ({ x: x(p.d), y: y(p.v), title: `${ticks[i] ? ticks[i].label : ''}: ${this.aed(p.v)}` })) : [],
+      dots: daily.length ? pts.slice(1).map((p, i) => ({ x: x(p.d), y: y(p.v), title: `${ticks[i] ? ticks[i].label : ''}: ${this.inr(p.v)}` })) : [],
       grid: [0, 0.5, 1].map((f) => ({ y: y(maxY * f), label: this.short(maxY * f) })),
       ticks
     };
@@ -403,7 +406,7 @@ export class JobCosting implements OnDestroy {
 
   // ===== Template helpers =====
 
-  aed(n: number): string {
+  inr(n: number): string {
     return 'INR ' + Math.round(n).toLocaleString('en-US');
   }
   aed2(n: number): string {
@@ -506,7 +509,7 @@ export class JobCosting implements OnDestroy {
     if (r.c.status === 'Posted') return;
     const lock = r.c.status === 'Open';
     this.patch(r.code, { status: lock ? 'Locked' : 'Open' });
-    this.showToast(lock ? `${r.code} job cost locked and closed – actuals are frozen at ${this.aed(r.actual)}.` : `${r.code} job cost reopened.`);
+    this.showToast(lock ? `${r.code} job cost locked and closed – actuals are frozen at ${this.inr(r.actual)}.` : `${r.code} job cost reopened.`);
   }
 
   postErp(r: JobCalc): void {
@@ -516,7 +519,7 @@ export class JobCosting implements OnDestroy {
     }
     const doc = `ERP-JV-26-${this.jvNo++}`;
     this.patch(r.code, { status: 'Posted', erpDoc: doc });
-    this.showToast(`${r.code} posted to ERP as ${doc} – ${this.aed(r.actual)} WIP cost (variance ${this.signed(r.variance)}).`);
+    this.showToast(`${r.code} posted to ERP as ${doc} – ${this.inr(r.actual)} WIP cost (variance ${this.signed(r.variance)}).`);
   }
 
   @HostListener('document:keydown.escape')

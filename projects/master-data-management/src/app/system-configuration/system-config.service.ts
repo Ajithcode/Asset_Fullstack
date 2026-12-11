@@ -1,3 +1,4 @@
+import { sampleDay } from 'shared-ui';
 import { Injectable } from '@angular/core';
 import { Observable, map, of, throwError } from 'rxjs';
 import { ApiCodeStore } from '../shared/code-store';
@@ -138,7 +139,7 @@ export class UpdateSourceService extends ConfigStore<UpdateSourceRecord, UpdateS
 @Injectable({ providedIn: 'root' })
 export class SystemSettingsService {
   private settings: SystemSettings = initialSettings();
-  private savedOn = '2026-10-15T14:45';
+  private savedOn = `${sampleDay(-12)}T14:45`;
 
   /** A copy to edit; nothing changes until `save`. */
   draft(): SystemSettings {

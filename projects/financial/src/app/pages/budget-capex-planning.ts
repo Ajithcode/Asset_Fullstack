@@ -1,40 +1,75 @@
 import { ChartColumn, ChartPie, ChartSpline, ClipboardList, Coins, FileText, FolderOpen, Gauge, Layers, List, Scale, Settings, TriangleAlert, Users } from 'lucide-angular';
 import { FinPageConfig } from '../shared/fin.models';
-import { toNumber } from '../shared/fin-format';
-import { C, LILAC, MONTHS_FY, bars, m, reportsTab } from './common';
+import { FinLedger, finFy } from 'shared-ui';
+import { inr, toNumber } from '../shared/fin-format';
+import { C, LILAC, MONTHS_FY, bars, reportsTab } from './common';
 
 const STATUS_OPTIONS = ['Approved', 'In Planning', 'Draft', 'Rejected'];
 
-const ANNUAL: (string | number | null)[][] = [
-  ['IT & Network', 1_500_000, 450_000, 1_950_000, 1_200_000, 480_000, 1_680_000, 1_000_000, 500_000, 1_500_000],
-  ['Security', 800_000, 300_000, 1_100_000, 700_000, 320_000, 1_020_000, 600_000, 340_000, 940_000],
-  ['Operations', 600_000, 350_000, 950_000, 550_000, 360_000, 910_000, 500_000, 380_000, 880_000],
-  ['Facilities', 400_000, 250_000, 650_000, 450_000, 260_000, 710_000, 500_000, 280_000, 780_000],
-  ['Environment', 1_200_000, 400_000, 1_600_000, 1_000_000, 420_000, 1_420_000, 800_000, 440_000, 1_240_000],
-  ['Others', null, 150_000, 150_000, null, 160_000, 160_000, null, 170_000, 170_000]
+const fy = (label: string) => [
+  { label: 'CAPEX (INR)', type: 'money' as const, group: `${label} (Plan)` },
+  { label: 'OPEX (INR)', type: 'money' as const, group: `${label} (Plan)` },
+  { label: 'Total (INR)', type: 'money' as const, group: `${label} (Plan)`, bold: true }
 ];
 
-const fy = (year: string) => [
-  { label: 'CAPEX (INR)', type: 'money' as const, group: `FY ${year} (Plan)` },
-  { label: 'OPEX (INR)', type: 'money' as const, group: `FY ${year} (Plan)` },
-  { label: 'Total (INR)', type: 'money' as const, group: `FY ${year} (Plan)`, bold: true }
-];
-
-export const BUDGET_CAPEX_PLANNING: FinPageConfig = {
+export const BUDGET_CAPEX_PLANNING = (l: FinLedger): FinPageConfig => {
+  const fys = [finFy(1), finFy(2), finFy(3)];
+  const GROWTH = 1.05;
+  const reps = l.replacement;
+  const catOf = (c: string) => c;
+  const cats = [...new Set(l.assets.map((a) => catOf(a.category)))].sort();
+  const opexOf = (c: string) => l.tco.filter((r) => r.category === c).reduce((a, r) => a + r.maintenance + r.parts + r.labor, 0);
+  const capexOf = (c: string, fy: string) => reps.filter((r) => r.category === c && r.year === fy).reduce((a, r) => a + r.estCost, 0);
+  const round = (v: number) => Math.round(v / 1000) * 1000;
+  const ANNUAL: (string | number | null)[][] = cats.map((c) => {
+    const row: (string | number | null)[] = [c];
+    fys.forEach((fy, i) => {
+      const cap = capexOf(c, fy);
+      const op = round(opexOf(c) * Math.pow(GROWTH, i + 1));
+      row.push(cap || null, op, (cap || 0) + op);
+    });
+    return row;
+  });
+  const colSum = (i: number) => ANNUAL.reduce((a, r) => a + (Number(r[i]) || 0), 0);
+  const first = { capex: colSum(1), opex: colSum(2), total: colSum(3) };
+  // CAPEX plan: the replacements of the next financial year, largest first, then the year after
+  const quarterOf = (fy: string, i: number) => (fy === fys[0] ? `Q${(i % 4) + 1} ${fy.slice(3)}` : fy === fys[1] ? `Q${(i % 4) + 1} ${fy.slice(3)}` : fy);
+  const plan = [...reps].filter((r) => r.priority !== 'Low' || r.year === fys[0]).sort((a, b) => a.year.localeCompare(b.year) || b.estCost - a.estCost).slice(0, 14);
+  const planRows = plan.map((r, i) => ({
+    project: `Replace ${r.name} (${r.tag})`, category: r.category, plannedDate: quarterOf(r.year, i), budget: r.estCost,
+    status: r.priority === 'High' ? 'Approved' : r.priority === 'Medium' ? 'In Planning' : 'Draft'
+  }));
+  const committed = planRows.filter((r) => r.status === 'Approved' && r.plannedDate.endsWith(fys[0].slice(3))).reduce((a, r) => a + r.budget, 0);
+    const budgetTotal = first.total;
+  const mo = l.monthly;
+  const actualMonthly = MONTHS_FY.map((_, i) => (i < mo.maintenance.length ? mo.maintenance[i] + mo.parts[i] + mo.labor[i] : 0));
+  const monthlyBudget = Math.round(l.totals.opex ? ((mo.maintenance.reduce((a, v) => a + v, 0) + mo.parts.reduce((a, v) => a + v, 0) + mo.labor.reduce((a, v) => a + v, 0)) / mo.maintenance.length) * 1.08 : 0);
+  const budgetMonthly = MONTHS_FY.map(() => monthlyBudget);
+  const hbar = cats.map((c) => {
+    const b = capexOf(c, fys[0]);
+    const done = planRows.filter((r) => r.category === c && r.status === 'Approved' && r.plannedDate.endsWith(fys[0].slice(3))).reduce((a, r) => a + r.budget, 0);
+    return { label: c, pct: b ? Math.round((done / b) * 100) : 0 };
+  });
+  const slice = (name: string, value: number, color: string) => ({ name, value, color });
+  const high = reps.filter((r) => r.priority === 'High' && r.year === fys[0]).reduce((a, r) => a + r.estCost, 0);
+  const med = reps.filter((r) => r.priority !== 'High' && r.year === fys[0]).reduce((a, r) => a + r.estCost, 0);
+  const later = reps.filter((r) => r.year !== fys[0]).reduce((a, r) => a + r.estCost, 0);
+  const energyBudget = round(l.totals.energy * GROWTH);
+  return {
   slug: 'budget-capex-planning',
   title: 'Budget / CAPEX Planning',
   subtitle: 'Plan, allocate and track asset acquisition (CAPEX) and major lifecycle budgets across periods.',
   icon: Coins,
-  period: { options: ['FY 2027 (Jan – Dec)', 'FY 2028 (Jan – Dec)', 'FY 2029 (Jan – Dec)'] },
+  period: { options: fys.map((x) => `${x} (Jan – Dec)`) },
   addLabel: 'Create Plan',
   actions: ['import', 'export'],
   kpis: [
-    { label: 'Total Budget', value: 'INR 7,500,000', icon: Coins, tone: 'purple' },
-    { label: 'CAPEX Budget', value: 'INR 4,500,000', icon: FolderOpen, tone: 'purple' },
-    { label: 'OPEX Budget', value: 'INR 3,000,000', icon: Settings, tone: 'purple' },
-    { label: 'Committed', value: 'INR 4,860,000', icon: ChartColumn, tone: 'purple' },
-    { label: 'Utilization', value: '64.8%', icon: Gauge, tone: 'grey', valueTone: 'good' },
-    { label: 'Remaining Budget', value: 'INR 2,640,000', icon: Scale, tone: 'purple' }
+    { label: `Total Budget (${fys[0]})`, value: inr(budgetTotal), icon: Coins, tone: 'purple' },
+    { label: 'CAPEX Budget', value: inr(first.capex), icon: FolderOpen, tone: 'purple' },
+    { label: 'OPEX Budget', value: inr(first.opex), icon: Settings, tone: 'purple' },
+    { label: 'Committed (Approved CAPEX)', value: inr(committed), icon: ChartColumn, tone: 'purple' },
+    { label: 'Utilization', value: `${budgetTotal ? ((committed / budgetTotal) * 100).toFixed(1) : '0.0'}%`, icon: Gauge, tone: 'grey', valueTone: 'good' },
+    { label: 'Remaining Budget', value: inr(Math.max(0, budgetTotal - committed)), icon: Scale, tone: 'purple' }
   ],
   tabs: [
     { label: 'Plan Overview', icon: List, view: { kind: 'main' } },
@@ -50,24 +85,18 @@ export const BUDGET_CAPEX_PLANNING: FinPageConfig = {
     columns: [
       { key: 'project', label: 'Investment / Project', link: true },
       { key: 'category', label: 'Asset Category', required: true },
-      { key: 'plannedDate', label: 'Planned Date', options: ['Q1 2027', 'Q2 2027', 'Q3 2027', 'Q4 2027', 'Q1 2028', 'Q2 2028', 'Q3 2028', 'Q4 2028', 'FY 2029'] },
+      { key: 'plannedDate', label: 'Planned Date', options: [1, 2, 3, 4].map((q) => `Q${q} ${fys[0].slice(3)}`).concat([1, 2, 3, 4].map((q) => `Q${q} ${fys[1].slice(3)}`), [fys[2]]) },
       { key: 'budget', label: 'Budget (INR)', type: 'money', bold: true, required: true },
       { key: 'status', label: 'Status', status: true, options: STATUS_OPTIONS }
     ],
-    rows: [
-      { project: 'Wi-Fi 7 Network Refresh', category: 'IT & Network', plannedDate: 'Q1 2027', budget: 1_500_000, status: 'Approved' },
-      { project: 'New Access Control System', category: 'Security', plannedDate: 'Q2 2027', budget: 800_000, status: 'In Planning' },
-      { project: 'GSE Tracking Expansion', category: 'Operations', plannedDate: 'Q2 2027', budget: 600_000, status: 'In Planning' },
-      { project: 'Water Quality Monitoring Rollout', category: 'Utility / Environment', plannedDate: 'Q3 2027', budget: 1_200_000, status: 'Draft' },
-      { project: 'Building Automation Upgrade', category: 'Facilities', plannedDate: 'Q4 2027', budget: 400_000, status: 'Draft' }
-    ],
+    rows: planRows,
     idKey: 'project',
     searchKeys: ['project', 'category'],
     searchPlaceholder: 'Search by project, category...',
     filters: [{ key: 'category', label: 'Asset Category' }, { key: 'status', label: 'Status' }],
     editable: true,
     noGrid: true,
-    defaults: () => ({ plannedDate: 'Q1 2027', status: 'Draft' })
+    defaults: () => ({ plannedDate: `Q1 ${fys[0].slice(3)}`, status: 'Draft' })
   },
   layout: [
     {
@@ -76,19 +105,15 @@ export const BUDGET_CAPEX_PLANNING: FinPageConfig = {
         [{
           id: 'budgetActual', type: 'combo', title: 'Budget vs. Actual (YTD)', icon: ChartColumn, labels: MONTHS_FY, showValues: false,
           series: [
-            bars('Budget (INR)', m([0.38, 0.42, 0.43, 0.46, 0.5, 0.52, 0.56, 0.62, 0.69, 0.75, 0.88, 1.0])),
-            bars('Actual (INR)', m([0.3, 0.33, 0.34, 0.36, 0.4, 0.42, 0.45, 0.48, 0.53, 0.6, 0.7, 0.75]), LILAC)
+            bars('Budget (INR)', budgetMonthly),
+            bars('Actual (INR)', actualMonthly, LILAC)
           ]
         }],
         [{
-          id: 'allocation', type: 'donut', title: 'Budget Allocation', icon: ChartPie, center: 'INR 7,500,000',
+          id: 'allocation', type: 'donut', title: 'Budget Allocation', icon: ChartPie, center: inr(high + med + later + first.opex + energyBudget),
           slices: [
-            { name: 'New Assets (CAPEX)', value: 4_500_000, color: C.purple },
-            { name: 'Major Upgrades', value: 900_000, color: C.blue },
-            { name: 'Replacement / Renewal', value: 600_000, color: C.green },
-            { name: 'Expansion / Projects', value: 600_000, color: C.orange },
-            { name: 'Maintenance (OPEX)', value: 750_000, color: C.pink },
-            { name: 'Others', value: 150_000, color: C.grey }
+            slice('Replacement – High Priority', high, C.purple), slice('Replacement – Other Priorities', med, C.blue), slice('Replacement – Later Years', later, C.green),
+            slice('Maintenance & Labor (OPEX)', first.opex, C.pink), slice('Energy (OPEX)', energyBudget, C.orange)
           ]
         }]
       ]
@@ -103,10 +128,7 @@ export const BUDGET_CAPEX_PLANNING: FinPageConfig = {
         })],
         [{
           id: 'utilization', type: 'hbars', title: 'Budget Utilization by Category', icon: TriangleAlert,
-          rows: [
-            { label: 'IT & Network', pct: 78 }, { label: 'Security', pct: 62 }, { label: 'Operations', pct: 58 },
-            { label: 'Facilities', pct: 49 }, { label: 'Environment', pct: 71 }, { label: 'Others', pct: 40 }
-          ]
+          rows: hbar
         }]
       ]
     },
@@ -114,10 +136,11 @@ export const BUDGET_CAPEX_PLANNING: FinPageConfig = {
       cols: '1fr',
       cells: [[{
         id: 'annual', type: 'table', title: 'Annual Budget Planning (3-Year View)', icon: FileText,
-        columns: [{ label: 'Asset Category' }, ...fy('2027'), ...fy('2028'), ...fy('2029')],
+        columns: [{ label: 'Asset Category' }, ...fys.flatMap((x) => fy(x))],
         rows: ANNUAL,
-        total: ['Total', 4_500_000, 1_900_000, 6_400_000, 3_900_000, 2_000_000, 5_900_000, 3_400_000, 2_110_000, 5_510_000]
+        total: ['Total', ...Array.from({ length: 9 }, (_, i) => colSum(i + 1))]
       }]]
     }
   ]
+};
 };

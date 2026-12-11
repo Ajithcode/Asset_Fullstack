@@ -52,7 +52,7 @@ export class FindingSignoffPage implements OnInit {
   readonly store = this.api.findings;
   /** Date range chosen in the header: findings raised in it (the Signature Log by the time of each signature). */
   private readonly dateScope = inject(DateScopeService);
-  private readonly dated = computed(() => this.store.items().filter((f) => this.dateScope.matches(f.createdAt)));
+  private readonly dated = computed(() => this.api.scopedFindings());
 
   constructor() {
     // a new header date range resets paging and the bulk selection

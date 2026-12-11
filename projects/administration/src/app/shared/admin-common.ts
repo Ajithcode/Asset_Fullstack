@@ -1,3 +1,4 @@
+import { SAMPLE_SITES } from 'shared-ui';
 import { Directive, Injectable, OnDestroy, inject } from '@angular/core';
 import { Observable, Subscription, map, of, shareReplay } from 'rxjs';
 
@@ -7,16 +8,16 @@ import { Observable, Subscription, map, of, shareReplay } from 'rxjs';
 export const ORGANIZATIONS: string[] = ['Demo Manufacturing Co.'];
 
 /** The signed-in administrator shown as owner / "updated by" on new records. */
-export const CURRENT_USER = { id: 'USR-000121', name: 'Sarah Ahmed', role: 'System Administrator', email: 'sarah.ahmed@example.com' };
+export const CURRENT_USER = { id: 'USR-000121', name: 'Demo Admin', role: 'System Administrator', email: 'sarah.ahmed@example.com' };
 
 /** Shared people pool so owners, approvers and audit actors line up across the Administration pages. */
 export const ADMIN_PEOPLE: string[] = [
-  'Sarah Ahmed', 'Rohan Desai', 'Isha Verma', 'James Tan', 'Priya Sharma', 'Neha Kulkarni', 'Vikram Joshi',
-  'Daniel Kim', 'Rahul Mehta', 'Ahmed Khan', 'Lisa Wong', 'Rohan Desai', 'Fatima Ali', 'Rohan Desai',
-  'Michael Chen', 'Sarah Khan', 'Sanjay Patil', 'Isha Verma', 'Daniel Tan', 'Fatima Al Mansoori', 'James Wilson'
+  'Demo Admin', 'Rohan Desai', 'Isha Verma', 'James Tan', 'Isha Verma', 'Neha Kulkarni', 'Vikram Joshi',
+  'Aarav Mehta', 'Rahul Mehta', 'Rohan Desai', 'Lisa Wong', 'Rohan Desai', 'Neha Kulkarni', 'Rohan Desai',
+  'Michael Chen', 'Ananya Rao', 'Sanjay Patil', 'Isha Verma', 'Sanjay Patil', 'Meera Iyer', 'James Wilson'
 ];
 
-export const ADMIN_LOCATIONS: string[] = ['Tech Park Office', 'Tech Park Office', 'Central Warehouse', 'Tech Park Office', 'London Office', 'Singapore Office'];
+export const ADMIN_LOCATIONS: string[] = SAMPLE_SITES.map((x) => x.name);
 
 export const ADMIN_DEPARTMENTS: string[] = ['Administration', 'Operations', 'Maintenance', 'Finance', 'IT', 'Compliance', 'Inventory', 'HR', 'Procurement'];
 

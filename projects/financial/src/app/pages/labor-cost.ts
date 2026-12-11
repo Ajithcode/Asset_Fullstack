@@ -1,26 +1,26 @@
 import { Box, ChartColumn, ChartPie, Clock, Coins, FileText, HardHat, List, Users, Wrench, ClipboardList } from 'lucide-angular';
+import { FIN_YEAR, FinLedger } from 'shared-ui';
 import { FinPageConfig, Row } from '../shared/fin.models';
-import { formatCell, toNumber } from '../shared/fin-format';
-import { C, MONTHS_YTD, PERIOD_YTD, bars, k, line, reportsTab } from './common';
-
-const RAW: [string, string, string, string, number, number, string][] = [
-  ['WO-008527', 'HVAC Chiller 120 TR', 'Internal', 'Kabir Shah', 8, 120, 'Completed'],
-  ['WO-008514', 'Air Handling Unit', 'External', 'CoolTech Ltd', 16, 135, 'Completed'],
-  ['WO-008499', 'Diesel Generator 500 kVA', 'Internal', 'Rohan Desai', 12, 120, 'Completed'],
-  ['WO-008472', 'Transformer 1 MVA', 'External', 'SafeLift Ltd', 10, 150, 'Completed'],
-  ['WO-008468', 'CCTV Camera - Dome', 'Internal', 'Aarav Mehta', 6, 110, 'Completed'],
-  ['WO-008455', 'Electric Forklift 2 Ton', 'External', 'PowerCare Ltd', 14, 145, 'In Progress'],
-  ['WO-008421', 'Fire Alarm Panel', 'Internal', 'Sajid Ali', 8, 115, 'Completed'],
-  ['WO-008419', 'UPS 60 kVA', 'Internal', 'Team – Electrical', 10, 120, 'Completed'],
-  ['WO-008403', 'CCTV Camera - Bullet', 'External', 'BuildLink Services', 12, 140, 'Completed'],
-  ['WO-008392', 'Business Laptop 14"', 'Internal', 'Isha Verma', 6, 110, 'Completed']
-];
+import { formatCell, inr, toNumber } from '../shared/fin-format';
+import { C, MONTHS_YTD, PERIOD_YTD, bars, line, reportsTab } from './common';
 
 function compute(row: Row): Row {
   return { ...row, laborCost: Math.round(toNumber(row['hours']) * toNumber(row['laborRate']) * 100) / 100 };
 }
 
-export const LABOR_COST: FinPageConfig = {
+export const LABOR_COST = (l: FinLedger): FinPageConfig => {
+  const t = l.totals;
+  const cost = (x: { hours: number; rate: number }) => Math.round(x.hours * x.rate);
+  const ytd = l.labor.filter((x) => x.iso.startsWith(String(FIN_YEAR)));
+  const kindRows = (['Preventive', 'Corrective', 'Condition-based'] as const).map((kd) => {
+    const list = ytd.filter((x) => x.kind === kd);
+    const hours = list.reduce((a, x) => a + x.hours, 0);
+    const total = list.reduce((a, x) => a + cost(x), 0);
+    return { label: kd === 'Condition-based' ? 'Condition-based / Inspection' : `${kd} Maintenance`, hours, total, avg: hours ? Math.round((total / hours) * 10) / 10 : 0 };
+  });
+  const sumHours = kindRows.reduce((a, x) => a + x.hours, 0);
+  const sumTotal = kindRows.reduce((a, x) => a + x.total, 0);
+  return {
   slug: 'labor-cost',
   title: 'Labor Cost',
   subtitle: 'Track and analyze labor expenses (internal and external) for asset maintenance, operations and projects.',
@@ -29,12 +29,12 @@ export const LABOR_COST: FinPageConfig = {
   addLabel: 'Add Labor Entry',
   actions: ['import', 'export'],
   kpis: [
-    { label: 'Total Labor Cost', value: 'INR 2,184,500', icon: Coins, tone: 'purple' },
-    { label: 'Internal Labor Cost', value: 'INR 1,327,400', icon: Users, tone: 'green' },
-    { label: 'External Labor Cost', value: 'INR 857,100', icon: HardHat, tone: 'amber' },
-    { label: 'Total Labor Hours', value: '18,420 hrs', icon: Wrench, tone: 'purple' },
-    { label: 'Avg. Labor Rate', value: 'INR 118.6 /hr', icon: Clock, tone: 'purple' },
-    { label: '% of Total Opex', value: '17.4%', icon: ChartColumn, tone: 'purple', valueTone: 'good' }
+    { label: 'Total Labor Cost', value: inr(t.labor), icon: Coins, tone: 'purple' },
+    { label: 'Internal Labor Cost', value: inr(t.laborInternal), icon: Users, tone: 'green' },
+    { label: 'External Labor Cost', value: inr(t.laborExternal), icon: HardHat, tone: 'amber' },
+    { label: 'Total Labor Hours', value: `${formatCell(Math.round(t.laborHours), 'int')} hrs`, icon: Wrench, tone: 'purple' },
+    { label: 'Avg. Labor Rate', value: `INR ${t.laborHours ? (t.labor / t.laborHours).toFixed(1) : '0.0'} /hr`, icon: Clock, tone: 'purple' },
+    { label: '% of Total Opex', value: `${t.opex ? ((t.labor / t.opex) * 100).toFixed(1) : '0.0'}%`, icon: ChartColumn, tone: 'purple', valueTone: 'good' }
   ],
   tabs: [
     { label: 'Labor Cost Register', icon: List, view: { kind: 'main' } },
@@ -55,15 +55,15 @@ export const LABOR_COST: FinPageConfig = {
       { key: 'laborCost', label: 'Labor Cost (INR)', type: 'decimal', bold: true, computed: true },
       { key: 'status', label: 'Status', status: true, options: ['Completed', 'In Progress', 'Pending'] }
     ],
-    rows: RAW.map(([workOrder, assetName, laborType, technician, hours, laborRate, status]) =>
-      compute({ workOrder, assetName, laborType, technician, hours, laborRate, status })),
+    rows: l.labor.map((x) =>
+      compute({ workOrder: x.workOrder, assetName: x.asset, laborType: x.type, technician: x.technician, hours: x.hours, laborRate: x.rate, status: x.status })),
     idKey: 'workOrder',
     searchKeys: ['workOrder', 'assetName', 'technician'],
     searchPlaceholder: 'Search by WO No., asset, technician...',
     filters: [{ key: 'laborType', label: 'Cost Type' }, { key: 'technician', label: 'Team' }, { key: 'status', label: 'Status' }],
     editable: true,
     compute,
-    defaults: () => ({ laborType: 'Internal', laborRate: 120, status: 'In Progress' }),
+    defaults: () => ({ laborType: 'Internal', laborRate: 750, status: 'In Progress' }),
     card: { title: 'workOrder', subtitle: 'assetName', figure: 'laborCost', figureLabel: 'Labor Cost' }
   },
   layout: [
@@ -75,14 +75,14 @@ export const LABOR_COST: FinPageConfig = {
           {
             id: 'trend', type: 'combo', title: 'Labor Cost Trend', icon: ChartColumn, labels: MONTHS_YTD, yTitle: 'Cost (INR)',
             series: [
-              bars('Labor Cost (INR)', k([148, 162, 192, 175, 180, 192, 200, 206, 236, 243, 250])),
-              line('Labor Hours', [1350, 1400, 1480, 1520, 1580, 1660, 1740, 1800, 1860, 1950, 2080])
+              bars('Labor Cost (INR)', l.monthly.labor),
+              line('Labor Hours', l.monthly.laborHours)
             ],
-            rightMax: 2500
+            rightMax: Math.max(10, Math.ceil(Math.max(...l.monthly.laborHours, 1) * 1.3))
           },
           {
-            id: 'byType', type: 'donut', title: 'Labor Cost by Type', icon: ChartPie, center: 'INR 2,184,500',
-            slices: [{ name: 'Internal Labor', value: 1_327_400, color: C.purple }, { name: 'External Labor', value: 857_100, color: C.sky }]
+            id: 'byType', type: 'donut', title: 'Labor Cost by Type', icon: ChartPie, center: inr(t.labor),
+            slices: [{ name: 'Internal Labor', value: t.laborInternal, color: C.purple }, { name: 'External Labor', value: t.laborExternal, color: C.sky }]
           }
         ]
       ]
@@ -102,15 +102,11 @@ export const LABOR_COST: FinPageConfig = {
         [{
           id: 'breakdown', type: 'table', title: 'Labor Cost Breakdown', icon: FileText,
           columns: [{ label: 'Cost Element' }, { label: 'Hours', type: 'int' }, { label: 'Avg. Rate (INR/hr)', type: 'decimal' }, { label: 'Total Cost (INR)', type: 'money' }, { label: '% of Labor Cost', type: 'percent' }],
-          rows: [
-            ['Preventive Maintenance', 6_820, 118, 804_760, 36.8],
-            ['Corrective Maintenance', 5_410, 123, 665_430, 30.5],
-            ['Condition-based / Inspection', 2_240, 115, 257_600, 11.8],
-            ['Projects & Installation', 3_950, 123, 486_570, 22.3]
-          ],
-          total: ['Total', 18_420, 118.6, 2_184_500, 100]
+          rows: kindRows.map((x) => [x.label, Math.round(x.hours), x.avg, x.total, sumTotal ? Math.round((x.total / sumTotal) * 1000) / 10 : 0]),
+          total: ['Total', Math.round(sumHours), sumHours ? Math.round((sumTotal / sumHours) * 10) / 10 : 0, sumTotal, 100]
         }]
       ]
     }
   ]
+};
 };

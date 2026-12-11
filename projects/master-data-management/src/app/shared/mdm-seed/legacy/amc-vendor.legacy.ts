@@ -1,51 +1,43 @@
+import { mockOnly, sampleDay } from 'shared-ui';
 import { VENDOR_PALETTE, blankAddress, blankVendorBase, demoDocuments, vendorPhone } from './vendor.legacy';
 import { AmcVendorRecord } from '../../../vendor/amc-vendor/amc-vendor.model';
 
-/* DEMO MODE: 28 AMC vendors; the first five match the approved design. */
+/* DEMO MODE: one AMC vendor per manufacturer of the sample register. */
 
-export const AMC_ASSET_TYPES = [
-  'Network Equipment', 'Machinery', 'HVAC', 'Elevators', 'Communication Systems', 'Fire Safety', 'Power & UPS',
-  'Security Systems', 'IT Hardware', 'Vehicles', 'Generators', 'Pumps & Compressors'
-];
+export const AMC_ASSET_TYPES = ['Generators', 'HVAC', 'Power & UPS', 'Fire Safety', 'Security Systems', 'IT Hardware', 'Vehicles'];
 export const CONTRACT_TYPES = ['Comprehensive AMC', 'Non-Comprehensive AMC', 'Preventive Maintenance', 'Support & Maintenance', 'On-call Support', 'Warranty Extension'];
 export const BILLING_CYCLES = ['Monthly', 'Quarterly', 'Half-yearly', 'Yearly', 'Upfront'];
 
 // Asset types on the Asset Model page that each AMC asset type usually covers
 export const MODEL_TYPES_FOR: Record<string, string[]> = {
-  'Network Equipment': ['Network Switch', 'Access Point', 'Router', 'Firewall', 'Wireless Controller'],
-  Machinery: ['Generator', 'CNC Machine', 'Compressor', 'Conveyor', 'Lathe', 'Injection Moulding Machine'],
-  HVAC: ['Air Conditioner', 'Chiller', 'Cooling Tower', 'Fan Coil Unit'],
-  Elevators: ['Elevator'],
-  'Communication Systems': ['Mobile Device'],
-  'Fire Safety': ['Fire Extinguisher', 'Fire Alarm Panel'],
-  'Power & UPS': ['UPS', 'Transformer', 'Distribution Panel'],
-  'Security Systems': ['CCTV Camera'],
-  'IT Hardware': ['Laptop', 'Desktop', 'Server', 'Printer', 'Monitor', 'Storage Array'],
-  Vehicles: ['Forklift', 'Reach Truck', 'Pickup Truck', 'Van', 'Bus'],
   Generators: ['Generator'],
-  'Pumps & Compressors': ['Pump', 'Compressor']
+  HVAC: ['Air Conditioner', 'Chiller', 'AHU'],
+  'Power & UPS': ['UPS', 'Transformer', 'Solar Panel'],
+  'Fire Safety': ['Fire Alarm Panel', 'Fire Pump'],
+  'Security Systems': ['CCTV Camera'],
+  'IT Hardware': ['Laptop'],
+  Vehicles: ['Forklift', 'Pallet Jack', 'Trolley']
 };
 
 // [code, name, asset type, contract type, start, end, contact, phone, inactive?, colour, country, manufacturer whose models are covered]
 type Seed = [string, string, string, string, string, string, string, string, boolean, string, string, string];
-const SEEDS: Seed[] = [
-  ['AMC-001', 'Extreme Networks', 'Network Equipment', 'Comprehensive AMC', '2024-01-01', '2026-12-31', 'David Wilson', '+1 603 952 5000', false, '#7c3aed', 'USA', 'Extreme Networks'],
-  ['AMC-002', 'Caterpillar', 'Machinery', 'Preventive Maintenance', '2024-02-15', '2027-02-14', 'Robert King', '+1 309 675 1000', false, '#ffcd11', 'USA', 'Caterpillar'],
-  ['AMC-003', 'Daikin', 'HVAC', 'Comprehensive AMC', '2024-03-10', '2027-03-09', 'Yuki Tanaka', '+81 3 6716 0200', false, '#0097e0', 'Japan', 'Daikin'],
-  ['AMC-004', 'OTIS', 'Elevators', 'Comprehensive AMC', '2024-04-01', '2027-03-31', 'Hiroshi Sato', '+81 3 3817 7111', false, '#1f2937', 'USA', 'Otis'],
-  ['AMC-005', 'Avaya', 'Communication Systems', 'Support & Maintenance', '2024-05-20', '2027-05-19', 'Linda Chen', '+1 408 331 3000', true, '#dc2626', 'USA', '']
+// One AMC per manufacturer of the sample register: [name, asset type, contract type, start offset, end offset, contact, inactive?]
+const OEM_AMCS: [string, string, string, number, number, string, boolean][] = [
+  ['Meridian Power', 'Generators', 'Comprehensive AMC', -1030, 65, 'Aarav Mehta', false],
+  ['Vertex Climate', 'HVAC', 'Comprehensive AMC', -985, 110, 'Isha Verma', false],
+  ['Altair Controls', 'Power & UPS', 'Preventive Maintenance', -961, 133, 'Rohan Desai', false],
+  ['Flameguard', 'Fire Safety', 'Comprehensive AMC', -939, 34, 'Neha Kulkarni', false],
+  ['Sentinel Systems', 'Security Systems', 'Support & Maintenance', -890, 204, 'Vikram Joshi', false],
+  ['Ironclad Handling', 'Vehicles', 'Preventive Maintenance', -700, 395, 'Ananya Rao', false],
+  ['Helios Solar', 'Power & UPS', 'On-call Support', -420, 675, 'Kabir Shah', false],
+  ['Quanta Devices', 'IT Hardware', 'Warranty Extension', -1200, -119, 'Meera Iyer', true]
 ];
-
-// [name, asset type, country] for the rest; most are OEMs that also appear as manufacturers
-const OTHERS: [string, string, string][] = [
-  ['Carrier', 'HVAC', 'USA'], ['Schindler', 'Elevators', 'Switzerland'], ['KONE', 'Elevators', 'Finland'], ['Siemens', 'Power & UPS', 'Germany'],
-  ['ABB', 'Power & UPS', 'Switzerland'], ['Honeywell', 'Fire Safety', 'USA'], ['Johnson Controls', 'HVAC', 'Ireland'], ['Trane', 'HVAC', 'Ireland'],
-  ['Vertiv', 'Power & UPS', 'USA'], ['Eaton', 'Power & UPS', 'Ireland'], ['APC', 'Power & UPS', 'USA'], ['Cummins', 'Generators', 'USA'],
-  ['Atlas Copco', 'Pumps & Compressors', 'Sweden'], ['Grundfos', 'Pumps & Compressors', 'Germany'], ['Hikvision', 'Security Systems', 'China'],
-  ['Bosch', 'Security Systems', 'Germany'], ['Fortinet', 'Network Equipment', 'USA'], ['Dell', 'IT Hardware', 'USA'], ['HP', 'IT Hardware', 'USA'],
-  ['Cisco', 'Network Equipment', 'USA'], ['Kidde', 'Fire Safety', 'USA'], ['Tyco', 'Fire Safety', 'Switzerland'], ['Toyota', 'Vehicles', 'Japan']
-];
-const CONTACTS = ['Paul Andrews', 'Nikhil Shah', 'Emma Lindqvist', 'Hans Muller', 'Aisha Noor', 'Carlos Ruiz', 'Wei Zhang', 'Sophie Laurent'];
+const SEEDS: Seed[] = mockOnly(
+  () => OEM_AMCS.map(([name, assetType, contractType, s0, e0, contact, inactive], i): Seed => [
+    `AMC-${String(i + 1).padStart(3, '0')}`, name, assetType, contractType, sampleDay(s0), sampleDay(e0), contact, vendorPhone('India', i + 70), inactive, VENDOR_PALETTE[i % VENDOR_PALETTE.length], 'India', name
+  ]),
+  [] as Seed[],
+);
 
 /** Whose models a seeded contract covers; the service turns this into model codes. */
 export interface AmcSeedCoverage {
@@ -61,7 +53,7 @@ function addYears(date: string, years: number): string {
 }
 
 function build(i: number, [code, name, assetType, contractType, startDate, endDate, contactPerson, phone, inactive, brandColor]: Seed): AmcVendorRecord {
-  const domain = `${name.toLowerCase().replace(/[^a-z0-9]/g, '')}.com`;
+  const domain = `${name.toLowerCase().replace(/[^a-z0-9]/g, '')}.example.com`;
   const comprehensive = contractType === 'Comprehensive AMC';
   return {
     ...blankVendorBase(),
@@ -73,7 +65,7 @@ function build(i: number, [code, name, assetType, contractType, startDate, endDa
     email: `service@${domain}`,
     phone,
     status: inactive ? 'Inactive' : 'Active',
-    address: { ...blankAddress('India'), line1: `${name} Middle East, Pune Silicon Oasis`, city: 'Pune', state: 'Pune' },
+    address: { ...blankAddress('India'), line1: `${name} Service Centre, MIDC Industrial Area`, city: 'Pune', state: 'Maharashtra' },
     alternateContact: 'Service Desk',
     alternateEmail: `support@${domain}`,
     documents: demoDocuments(i, ['Contract', 'Insurance']),
@@ -82,7 +74,7 @@ function build(i: number, [code, name, assetType, contractType, startDate, endDa
     startDate,
     endDate,
     contractNo: `AMC/${startDate.slice(0, 4)}/${String(101 + i)}`,
-    contractValue: 40000 + ((i * 37) % 20) * 15000,
+    contractValue: 250000 + ((i * 37) % 20) * 50000,
     currency: 'INR - Indian Rupee',
     billingCycle: BILLING_CYCLES[i % 4],
     renewalNoticeDays: [30, 60, 90][i % 3],
@@ -92,39 +84,18 @@ function build(i: number, [code, name, assetType, contractType, startDate, endDa
     responseHours: comprehensive ? 4 : 8,
     resolutionHours: comprehensive ? 24 : 48,
     uptimePercent: comprehensive ? 99.5 : 98,
-    penaltyPerHour: comprehensive ? 250 : null,
+    penaltyPerHour: comprehensive ? 5000 : null,
     notifyBeforeExpiry: true,
     serviceReportRequired: true,
     createdOn: new Date(`${startDate}T09:00:00Z`).toISOString().slice(0, 16),
-    updatedOn: new Date(Date.UTC(2026, 1, 1) + i * 6 * 86400000).toISOString().slice(0, 16)
+    updatedOn: `${sampleDay(-60 + i * 6)}T09:00`
   };
 }
 
 export function initialAmcVendors(): { records: AmcVendorRecord[]; coverage: AmcSeedCoverage[] } {
-  const seeds: Seed[] = [...SEEDS];
-  OTHERS.forEach(([name, assetType, country], k) => {
-    const i = SEEDS.length + k;
-    // Some contracts end soon or have ended, so the renewal flags show
-    const start = `${2024 + (k % 2)}-${String(1 + ((k * 5) % 12)).padStart(2, '0')}-01`;
-    const end = k === 3 ? '2026-11-30' : k === 8 ? '2026-12-20' : k === 14 ? '2026-06-30' : addYears(start, 3);
-    seeds.push([
-      `AMC-${String(i + 1).padStart(3, '0')}`,
-      name,
-      assetType,
-      CONTRACT_TYPES[(k * 5) % CONTRACT_TYPES.length],
-      start,
-      end,
-      CONTACTS[k % CONTACTS.length],
-      vendorPhone(country === 'USA' ? 'USA' : 'India', i + 70),
-      k % 10 === 9,
-      VENDOR_PALETTE[k % VENDOR_PALETTE.length],
-      country,
-      name
-    ]);
-  });
   return {
-    records: seeds.map((s, i) => build(i, s)),
-    coverage: seeds.map((s) => ({ manufacturer: s[11], assetType: s[2] }))
+    records: SEEDS.map((seed, i) => build(i, seed)),
+    coverage: SEEDS.map((seed) => ({ manufacturer: seed[11], assetType: seed[2] }))
   };
 }
 

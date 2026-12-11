@@ -1,7 +1,7 @@
 import { Component, computed, effect, inject, signal, untracked } from '@angular/core';
 import { McBreadcrumb } from '../mc-breadcrumb/mc-breadcrumb';
 import { FormsModule } from '@angular/forms';
-import { SiteScopeService, siteIdOf } from 'shared-ui';
+import { SiteScopeService, siteIdOf, mockOnly, shellDates, shellDateText, SAMPLE_ASSETS, shellDayText } from 'shared-ui';
 
 type AsgStatus = 'Assigned' | 'Unassigned' | 'Pending';
 type AsgType = 'User' | 'Department' | 'Location';
@@ -65,48 +65,40 @@ export class AssignmentOwnership {
   /** Site chosen in the header; records whose location names no known site stay visible. */
   private readonly siteScope = inject(SiteScopeService);
 
-  readonly assets = signal<AssetRow[]>([
-    { id: 'CNC-00123', name: 'CNC Machine', category: 'Production Equipment', model: 'VF-3SS', legalOwner: 'Demo Manufacturing Co.', ownership: 'Owned', dept: 'Manufacturing Dept.', person: 'Rohan Desai', asgLocation: 'Plant A › Line-02', type: 'User', costCenter: 'CC-1102 Production', date: '10 Oct 2026', endDate: '—', reason: 'Production operations', prevAssignee: 'Manufacturing Dept.', acceptance: 'Accepted', custodian: 'Sanjay P.', location: 'Plant A › Line-02', status: 'Assigned', acquired: '15 Jan 2024', cost: 'INR 450,000', warranty: '14 Jan 2029', contract: 'PO-2024-0156',
-      history: [h('Assigned to Rohan Desai', '10 Oct 2026, 09:30 AM', 'Location: Plant A › Line-02'), h('Reassigned to Manufacturing Dept.', '05 Jun 2026, 02:15 PM', 'Location: Plant A'), h('Assigned to Sanjay P.', '20 Jan 2025, 11:20 AM', 'Location: Plant A › Line-01')],
-      ownHistory: [h('Owned by Demo Manufacturing Co.', '15 Jan 2024, 10:00 AM', 'Purchased | PO-2024-0156')] },
-    { id: 'FL-00056', name: 'Forklift', category: 'Material Handling', model: 'H25D', legalOwner: 'Apex Leasing Co.', ownership: 'Leased', dept: 'Operations Dept.', person: 'Neha K.', asgLocation: 'Plant A › Warehouse', type: 'User', costCenter: 'CC-2040 Warehouse Ops', date: '08 Oct 2026', endDate: '01 Mar 2027', reason: 'Warehouse loading', prevAssignee: '—', acceptance: 'Accepted', custodian: 'Neha K.', location: 'Plant A › Warehouse', status: 'Assigned', acquired: '02 Mar 2023', cost: 'INR 120,000', warranty: '01 Mar 2027', contract: 'LS-2023-0044',
-      history: [h('Assigned to Neha K.', '08 Oct 2026, 10:00 AM', 'Location: Plant A › Warehouse')],
-      ownHistory: [h('Lease renewed with Apex Leasing Co.', '01 Mar 2025, 09:00 AM', 'Lease LS-2023-0044 extended to 01 Mar 2027'), h('Leased from Apex Leasing Co.', '02 Mar 2023, 09:00 AM', 'Ownership: Leased')] },
-    { id: 'LT-00341', name: 'Laptop', category: 'IT Equipment', model: 'ThinkPad T14', legalOwner: 'Demo Manufacturing Co.', ownership: 'Owned', dept: 'IT Dept.', person: 'Vikram J.', asgLocation: 'HQ › Floor 5', type: 'User', costCenter: 'CC-3001 IT Services', date: '05 Oct 2026', endDate: '04 Oct 2027', reason: 'Employee equipment', prevAssignee: 'IT Store (pool)', acceptance: 'Accepted', custodian: 'Rohan Desai', location: 'HQ › Floor 5', status: 'Assigned', acquired: '11 Feb 2025', cost: 'INR 5,200', warranty: '10 Feb 2028', contract: 'PO-2025-0031',
-      history: [h('Assigned to Vikram J.', '05 Oct 2026, 08:45 AM', 'Location: HQ › Floor 5')],
-      ownHistory: [h('Owned by Demo Manufacturing Co.', '11 Feb 2025, 10:00 AM', 'Purchased | PO-2025-0031')] },
-    { id: 'PR-00218', name: 'Printer', category: 'Office Equipment', model: 'HP M506', legalOwner: 'PrintCo Rentals', ownership: 'Rented', dept: 'Admin Dept.', person: 'Meera I.', asgLocation: 'HQ › Admin Area', type: 'Department', costCenter: 'CC-4010 Administration', date: '02 Oct 2026', endDate: '19 Jun 2027', reason: 'Shared office printing', prevAssignee: 'Facilities Dept.', acceptance: 'Accepted', custodian: 'Vikram J.', location: 'HQ › Admin Area', status: 'Assigned', acquired: '20 Jun 2024', cost: 'INR 900 / mo', warranty: '19 Jun 2026', contract: 'RN-2024-0210',
-      history: [h('Assigned to Admin Dept.', '02 Oct 2026, 09:10 AM', 'Location: HQ › Admin Area | Focal point: Meera I.')],
-      ownHistory: [h('Rented from PrintCo Rentals', '20 Jun 2024, 10:00 AM', 'Ownership: Rented | RN-2024-0210')] },
-    { id: 'MM-00567', name: 'Measurement Meter', category: 'Test & Measurement', model: 'Fluke 87V', legalOwner: 'Demo Manufacturing Co.', ownership: 'Owned', dept: 'Maintenance Dept.', person: 'Sanjay P.', asgLocation: 'Plant B › Maintenance', type: 'Location', costCenter: 'CC-5020 Maintenance', date: '01 Oct 2026', endDate: '—', reason: 'Calibration bench', prevAssignee: 'Maintenance Dept.', acceptance: 'Accepted', custodian: 'Meera I.', location: 'Plant B › Maintenance', status: 'Assigned', acquired: '05 May 2024', cost: 'INR 2,400', warranty: '04 May 2027', contract: 'PO-2024-0098',
-      history: [h('Assigned to Plant B › Maintenance', '01 Oct 2026, 11:00 AM', 'Focal point: Sanjay P.'), h('Reassigned to Maintenance Dept.', '10 Jan 2026, 02:00 PM', 'Location: Plant B')],
-      ownHistory: [h('Ownership transferred to Demo Manufacturing Co.', '01 Jan 2025, 09:00 AM', 'Intercompany transfer from Summit Service Partners'), h('Owned by Summit Service Partners', '05 May 2024, 10:00 AM', 'Purchased | PO-2024-0098')] },
-    { id: 'TAB-00412', name: 'Tablet', category: 'IT Equipment', model: 'Galaxy Tab S9', legalOwner: 'Demo Manufacturing Co.', ownership: 'Owned', dept: 'Operations Dept.', person: 'Neha K.', asgLocation: 'Plant A › Warehouse', type: 'User', costCenter: 'CC-2040 Warehouse Ops', date: '18 Nov 2026', endDate: '17 Nov 2027', reason: 'Inventory scanning', prevAssignee: 'IT Store (pool)', acceptance: 'Pending', custodian: 'IT Store (Vikram J.)', location: 'HQ › Floor 16 › IT Store', status: 'Assigned', acquired: '01 Nov 2026', cost: 'INR 3,100', warranty: '31 Oct 2028', contract: 'PO-2026-0412',
-      history: [h('Assigned to Neha K.', '18 Nov 2026, 10:20 AM', 'Awaiting assignee acceptance')],
-      ownHistory: [h('Owned by Demo Manufacturing Co.', '01 Nov 2026, 10:00 AM', 'Purchased | PO-2026-0412')] },
-    { id: 'TB-00992', name: 'Tool Box', category: 'Tools & Spares', model: 'TB-12', legalOwner: 'Demo Manufacturing Co.', ownership: 'Owned', dept: '—', person: '—', asgLocation: '—', type: '—', costCenter: 'CC-5020 Maintenance', date: '—', endDate: '—', reason: '—', prevAssignee: 'Sanjay P.', acceptance: '—', custodian: 'Maintenance Store', location: 'Plant A › Maintenance Store', status: 'Unassigned', acquired: '12 Aug 2024', cost: 'INR 800', warranty: '11 Aug 2026', contract: 'PO-2024-0120',
-      history: [h('Unassigned (returned to store)', '30 Sep 2026, 04:00 PM', 'Previous assignee: Sanjay P.')],
-      ownHistory: [h('Owned by Demo Manufacturing Co.', '12 Aug 2024, 10:00 AM', 'Purchased | PO-2024-0120')] },
-    { id: 'MON-07710', name: 'Monitor', category: 'IT Equipment', model: 'U2723QE', legalOwner: 'Demo Manufacturing Co.', ownership: 'Owned', dept: '—', person: '—', asgLocation: '—', type: '—', costCenter: 'CC-3001 IT Services', date: '—', endDate: '—', reason: '—', prevAssignee: '—', acceptance: '—', custodian: 'IT Store (Vikram J.)', location: 'HQ › Floor 16 › IT Store', status: 'Unassigned', acquired: '03 Apr 2025', cost: 'INR 1,900', warranty: '02 Apr 2028', contract: 'PO-2025-0052',
-      history: [],
-      ownHistory: [h('Owned by Demo Manufacturing Co.', '03 Apr 2025, 10:00 AM', 'Purchased | PO-2025-0052')] },
-    { id: 'PMP-00211', name: 'Water Pump', category: 'Production Equipment', model: 'WP-90', legalOwner: 'Demo Manufacturing Co.', ownership: 'Owned', dept: 'Utilities Dept.', person: 'Kabir S.', asgLocation: 'Plant B › Utility Room', type: 'User', costCenter: 'CC-6005 Utilities', date: '17 Nov 2026', endDate: '—', reason: 'Pump room operations', prevAssignee: 'Utilities Dept.', acceptance: 'Pending', custodian: 'Utilities Store', location: 'Plant B › Utility Room', status: 'Pending', acquired: '09 Sep 2023', cost: 'INR 14,000', warranty: '08 Sep 2026', contract: 'PO-2023-0210',
-      history: [h('Assignment requested for Kabir S.', '17 Nov 2026, 03:00 PM', 'Awaiting approval')],
-      ownHistory: [h('Owned by Demo Manufacturing Co.', '09 Sep 2023, 10:00 AM', 'Purchased | PO-2023-0210')] }
-  ]);
+  /** One row per sample asset: assigned when it has a custodian, otherwise unassigned (in storage / disposed). */
+  readonly assets = signal<AssetRow[]>(mockOnly(() => SAMPLE_ASSETS.map((a): AssetRow => {
+    const held = !!a.custodian;
+    const dept = `${a.department} Dept.`;
+    const loc = `${a.siteName} › ${a.zone}`;
+    const bought = shellDayText(a.purchaseDate);
+    return {
+      id: a.tag, name: a.name.replace(/ 14"$/, ''), category: a.category, model: a.model, legalOwner: 'Demo Manufacturing Co.', ownership: 'Owned',
+      dept: held ? dept : '—', person: held ? a.custodian : '—', asgLocation: held ? loc : '—', type: held ? 'User' : '—', costCenter: held ? `CC-${a.department}` : '—',
+      date: held ? bought : '—', endDate: '—', reason: held ? 'Operations' : '—', prevAssignee: '—', acceptance: held ? 'Accepted' : '—', custodian: a.custodian || '—', location: loc,
+      status: held ? 'Assigned' : 'Unassigned', acquired: bought, cost: 'INR ' + a.cost.toLocaleString('en-IN'), warranty: shellDayText(a.warrantyEnd), contract: '—',
+      history: held ? [h(`Assigned to ${a.custodian}`, `${bought}, 10:00 AM`, `Location: ${loc}`)] : [],
+      ownHistory: [h('Owned by Demo Manufacturing Co.', `${bought}, 10:00 AM`, 'Purchased')]
+    };
+  }), []));
 
-  readonly kpis = [
-    { label: 'Total Assets', value: '25,430', tone: 'purple' },
-    { label: 'Assigned (85.2%)', value: '21,680', tone: 'green' },
-    { label: 'Unassigned (14.8%)', value: '3,750', tone: 'blue' },
-    { label: 'Reassignment (MTD)', value: '326', tone: 'amber' },
-    { label: 'Ownership Changes', value: '118', tone: 'red' },
-    { label: 'Pending Approvals', value: '5', tone: 'lilac' }
-  ];
+  readonly kpis = computed(() => {
+    const l = this.siteAssets();
+    const asg = l.filter((x) => x.status === 'Assigned').length, un = l.filter((x) => x.status === 'Unassigned').length;
+    const pct = (n: number) => (l.length ? ` (${((n / l.length) * 100).toFixed(1)}%)` : '');
+    const hist = l.reduce((n, x) => n + x.history.length, 0);
+    return [
+      { label: 'Total Assets', value: String(l.length), tone: 'purple' },
+      { label: 'Assigned' + pct(asg), value: String(asg), tone: 'green' },
+      { label: 'Unassigned' + pct(un), value: String(un), tone: 'blue' },
+      { label: 'Assignments Recorded', value: String(hist), tone: 'amber' },
+      { label: 'Ownership Changes', value: '0', tone: 'red' },
+      { label: 'Pending Approvals', value: String(l.filter((x) => x.status === 'Pending').length), tone: 'lilac' }
+    ];
+  });
 
   readonly categories = [...new Set(this.assets().map((a) => a.category))];
   readonly assetTypes = [...new Set(this.assets().map((a) => a.name))];
-  readonly people = ['Rohan Desai', 'Neha K.', 'Vikram J.', 'Meera I.', 'Sanjay P.', 'Kabir S.'];
+  readonly people = ['Rohan Desai', 'Neha Kulkarni', 'Vikram Joshi', 'Meera Iyer', 'Sanjay Patil', 'Kabir Shah'];
   readonly departments = ['Manufacturing Dept.', 'Operations Dept.', 'IT Dept.', 'Admin Dept.', 'Maintenance Dept.', 'Utilities Dept.'];
   readonly costCenters = ['CC-1102 Production', 'CC-2040 Warehouse Ops', 'CC-3001 IT Services', 'CC-4010 Administration', 'CC-5020 Maintenance', 'CC-6005 Utilities'];
   readonly reasons = ['Production operations', 'Employee equipment', 'Project deployment', 'Shared department use', 'Temporary replacement', 'Calibration bench', 'Other'];
@@ -119,19 +111,19 @@ export class AssignmentOwnership {
   histTab = signal<HistTab>('assignment');
   pageSize = signal(5);
   page = signal(1);
-  selectedId = signal('CNC-00123');
+  selectedId = signal('AST-0012');
 
   // assign form
-  fAssetId = signal('CNC-00123');
+  fAssetId = signal('AST-0021');
   fType = signal<AsgType>('User');
   fDept = signal('Manufacturing Dept.');
   fPerson = signal('Rohan Desai');
-  fLoc = signal('Plant A › Line-02');
+  fLoc = signal('Riverside Plant › Zone B');
   fCostCenter = signal('CC-1102 Production');
   fReason = signal('Production operations');
-  fFrom = signal('2026-11-18');
+  fFrom = signal(shellDateText('2026-11-18', '2026-11-18'));
   fUntil = signal('');
-  fRemarks = signal('Assigned for production operations at Line-02.');
+  fRemarks = signal('Assigned for production operations at Zone B.');
   toast = signal('');
 
   readonly siteAssets = computed(() => this.assets().filter((a) => !siteIdOf(a.location) || this.siteScope.matches(a.location)));

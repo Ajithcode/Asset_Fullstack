@@ -1,5 +1,5 @@
 import { Component, HostListener, OnDestroy, inject } from '@angular/core';
-import { DateScopeService } from 'shared-ui';
+import { DateScopeService, SiteScopeService } from 'shared-ui';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import {
@@ -31,6 +31,8 @@ import {
 } from 'lucide-angular';
 import { Production, ProductionStatus } from './production.model';
 import { rd } from '../shared/wip-dates';
+import { mockOnly } from 'shared-ui';
+import { wipJobSite, wipSiteOf } from '../shared/wip-site';
 
 type Tab = 'overview' | 'output' | 'material' | 'resource' | 'quality' | 'waste' | 'cost' | 'attachments' | 'history';
 type Dialog = 'record' | 'reject' | 'adjust' | 'add' | null;
@@ -65,13 +67,13 @@ function make(p: Pick<Production, 'id' | 'job' | 'product' | 'process' | 'line' 
 }
 
 /** Demo production records, kept in memory until the production API is wired up. */
-const RECORDS: Production[] = [
+const RECORDS: Production[] = mockOnly(() => [
   make({ id: 'PRO-2026-0148', job: 'JO-000784', product: 'Conveyor Assembly', process: 'Fabrication', line: 'Line A', planned: 3000, actual: 2970, rejects: 30, status: 'Completed', start: rd('2026-11-10T08:00'), end: rd('2026-11-10T16:30'), oee: { availability: 94.5, performance: 92.1, quality: 99 } }),
   make({ id: 'PRO-2026-0147', job: 'JO-000783', product: 'Air Filter Unit', process: 'Assembly', line: 'Line B', planned: 2500, actual: 2340, rejects: 160, status: 'In Progress', start: rd('2026-11-11T08:00'), end: '', expectedEnd: rd('2026-11-11T18:00') }),
   make({ id: 'PRO-2026-0146', job: 'JO-000782', product: 'Pump Housing', process: 'Machining', line: 'CNC Line', planned: 2000, actual: 1982, rejects: 18, status: 'Completed', start: rd('2026-11-09T08:00'), end: rd('2026-11-09T15:45'), owner: 'Meera Iyer' }),
   make({ id: 'PRO-2026-0145', job: 'JO-000781', product: 'Valve Body', process: 'Casting', line: 'Line C', planned: 3000, actual: 2610, rejects: 390, status: 'At Risk', start: rd('2026-11-09T08:00'), end: rd('2026-11-10T18:00'), owner: 'Ravi Menon', oee: { availability: 82, performance: 80.4, quality: 87 } }),
   make({ id: 'PRO-2026-0144', job: 'JO-000780', product: 'Bracket (Type-B)', process: 'Fabrication', line: 'Line A', planned: 2000, actual: 1958, rejects: 42, status: 'Completed', start: rd('2026-11-08T08:00'), end: rd('2026-11-08T16:20'), owner: 'Maya Das' }),
-];
+], []);
 
 @Component({
   selector: 'app-product-output',
@@ -81,6 +83,7 @@ const RECORDS: Production[] = [
   styleUrls: ['../job-templates/job-master.css', '../job-orders/job-order-page.css', './product-output.css', '../shared/wip-purple-theme.css'],
 })
 export class ProductOutput implements OnDestroy {
+  private readonly siteScope = inject(SiteScopeService);
   readonly icons = {
     ChartColumn, Check, CircleCheck, CircleX, ClipboardList, Cog, Copy, Download, Eye, Hammer, LayoutGrid, List, Pencil, Plus, RotateCcw, Search, Settings, ShieldCheck,
     SlidersHorizontal, Target, User, Users, Wrench, X,
@@ -138,7 +141,7 @@ export class ProductOutput implements OnDestroy {
     const q = this.search.trim().toLowerCase();
     return this.records.filter(
       (r) =>
-        this.dateScope.matches(r.start) &&
+        this.dateScope.matches(r.start) && this.siteScope.matches(wipJobSite(r.job)) &&
         (!this.fProcess || r.process === this.fProcess) && (!this.fProduct || r.product === this.fProduct) && (!this.fLine || r.line === this.fLine) && (!this.fStatus || r.status === this.fStatus) &&
         (!q || `${r.id} ${r.job} ${r.product}`.toLowerCase().includes(q)),
     );

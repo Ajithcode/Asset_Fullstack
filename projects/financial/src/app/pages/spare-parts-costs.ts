@@ -1,36 +1,27 @@
 import { Bell, Boxes, ChartColumn, ChartPie, ClipboardList, FileText, List, Package, RefreshCw, Settings, ShoppingCart, TrendingDown, Wrench, Box } from 'lucide-angular';
+import { FinLedger } from 'shared-ui';
 import { FinPageConfig, Row } from '../shared/fin.models';
-import { formatCell, toNumber } from '../shared/fin-format';
-import { C, MONTHS_YTD, PERIOD_YTD, bars, k, line, reportsTab } from './common';
-
-const RAW: [string, string, string, number, number, number, number, string, string][] = [
-  ['SP-EL-001', 'Contactor 40A', 'Electrical', 480, 12, 25, 10, 'In Stock', 'Electrical'],
-  ['SP-ME-014', 'Bearing 6205', 'Mechanical', 68, 40, 120, 40, 'In Stock', 'Mechanical'],
-  ['SP-FL-007', 'Filter Element', 'HVAC', 120, 18, 32, 10, 'In Stock', 'HVAC'],
-  ['SP-PL-003', 'Pump Seal Kit', 'Mechanical', 350, 6, 8, 5, 'Low Stock', 'Mechanical'],
-  ['SP-EL-019', 'Fuse 32A', 'Electrical', 18, 75, 200, 50, 'In Stock', 'Electrical'],
-  ['SP-HV-011', 'Fan Belt', 'HVAC', 95, 22, 60, 20, 'In Stock', 'HVAC'],
-  ['SP-IN-005', 'Sensor (Temp)', 'Instrumentation', 620, 4, 6, 5, 'In Stock', 'HVAC'],
-  ['SP-PL-021', 'Valve Kit', 'Plumbing', 275, 9, 14, 8, 'In Stock', 'Mechanical'],
-  ['SP-ME-026', 'Coupling Set', 'Mechanical', 410, 5, 7, 5, 'In Stock', 'Mechanical'],
-  ['SP-EL-033', 'Motor Capacitor', 'Electrical', 145, 16, 28, 12, 'In Stock', 'Electrical']
-];
+import { formatCell, inr, toNumber } from '../shared/fin-format';
+import { C, MONTHS_YTD, PERIOD_YTD, bars, line, reportsTab } from './common';
 
 function compute(row: Row): Row {
   return { ...row, totalCost: Math.round(toNumber(row['unitCost']) * toNumber(row['qtyConsumed']) * 100) / 100 };
 }
 
-const RECENT = {
-  id: 'recent', type: 'table' as const, title: 'Recent Spare Parts Consumption', icon: ClipboardList,
-  columns: [{ label: 'Date' }, { label: 'Work Order' }, { label: 'Asset' }, { label: 'Part Name' }, { label: 'Qty', type: 'int' as const }, { label: 'Cost (INR)', type: 'decimal' as const }],
-  rows: [
-    ['10 Nov 2026', 'WO-008527', 'HVAC Chiller 120 TR', 'Contactor 40A', 2, 960],
-    ['08 Nov 2026', 'WO-008514', 'Air Handling Unit', 'Filter Element', 4, 480],
-    ['06 Nov 2026', 'WO-008499', 'Pump – 02', 'Pump Seal Kit', 1, 350]
-  ]
-};
-
-export const SPARE_PARTS_COSTS: FinPageConfig = {
+export const SPARE_PARTS_COSTS = (l: FinLedger): FinPageConfig => {
+  const t = l.totals;
+  const woCount = new Set(l.partUse.map((u) => u.workOrder)).size;
+  const lowStock = l.parts.filter((p) => p.status !== 'In Stock').length;
+  const byCategory = new Map<string, number>();
+  for (const p of l.parts) byCategory.set(p.category, (byCategory.get(p.category) ?? 0) + p.qtyConsumed * p.unitCost);
+  const palette = [C.purple, C.blue, C.green, C.orange, C.pink, '#d6b98c'];
+  const slices = [...byCategory.entries()].sort((a, b) => b[1] - a[1]).map(([name, value], i) => ({ name, value: Math.round(value), color: palette[i % palette.length] }));
+  const RECENT = {
+    id: 'recent', type: 'table' as const, title: 'Recent Spare Parts Consumption', icon: ClipboardList,
+    columns: [{ label: 'Date' }, { label: 'Work Order' }, { label: 'Asset' }, { label: 'Part Name' }, { label: 'Qty', type: 'int' as const }, { label: 'Cost (INR)', type: 'decimal' as const }],
+    rows: l.partUse.slice(0, 12).map((u) => [u.date, u.workOrder, u.asset, u.part, u.qty, u.cost])
+  };
+  return {
   slug: 'spare-parts-costs',
   title: 'Spare Parts Costs',
   subtitle: 'Track the cost, consumption, and availability of spare parts used for asset maintenance and operations.',
@@ -39,12 +30,12 @@ export const SPARE_PARTS_COSTS: FinPageConfig = {
   addLabel: 'Add Consumption',
   actions: ['import', 'export'],
   kpis: [
-    { label: 'Total Spare Parts Cost', value: 'INR 1,246,800', icon: Settings, tone: 'purple' },
-    { label: 'Parts Consumed (Value)', value: 'INR 986,400', icon: ShoppingCart, tone: 'green' },
-    { label: 'Parts in Stock (Value)', value: 'INR 260,400', icon: Boxes, tone: 'amber' },
-    { label: 'Total Transactions', value: '1,582', icon: RefreshCw, tone: 'purple' },
-    { label: 'Avg. Cost per Work Order', value: 'INR 624', icon: Wrench, tone: 'purple' },
-    { label: 'Cost vs. Last Year', value: '-8.4%', icon: TrendingDown, tone: 'green', valueTone: 'good' }
+    { label: 'Total Spare Parts Cost', value: inr(t.parts + t.partsInStock), icon: Settings, tone: 'purple' },
+    { label: 'Parts Consumed (Value)', value: inr(t.parts), icon: ShoppingCart, tone: 'green' },
+    { label: 'Parts in Stock (Value)', value: inr(t.partsInStock), icon: Boxes, tone: 'amber' },
+    { label: 'Total Transactions', value: String(t.partsTransactions), icon: RefreshCw, tone: 'purple' },
+    { label: 'Avg. Cost per Work Order', value: inr(woCount ? Math.round(t.parts / woCount) : 0), icon: Wrench, tone: 'purple' },
+    { label: 'Parts at / below Reorder Level', value: String(lowStock), icon: TrendingDown, tone: lowStock ? 'amber' : 'green', valueTone: lowStock ? 'bad' : 'good' }
   ],
   tabs: [
     { label: 'Spare Parts Register', icon: List, view: { kind: 'main' } },
@@ -65,14 +56,14 @@ export const SPARE_PARTS_COSTS: FinPageConfig = {
       { key: 'onHand', label: 'On Hand', type: 'int' },
       { key: 'reorderLevel', label: 'Reorder Level', type: 'int' },
       { key: 'status', label: 'Status', status: true, options: ['In Stock', 'Low Stock', 'Out of Stock'] },
-      { key: 'assetCategory', label: 'Asset Category', hidden: true, options: ['HVAC', 'Electrical', 'Mechanical', 'ELV', 'Security', 'IT', 'Fire & Safety'] },
+      { key: 'assetCategory', label: 'Asset Category', hidden: true, options: ['HVAC', 'Electrical', 'Mechanical', 'Security', 'IT', 'Fire & Safety'] },
       { key: 'preferredVendor', label: 'Preferred Vendor', hidden: true },
       { key: 'leadTime', label: 'Lead Time', hidden: true }
     ],
-    rows: RAW.map(([partNo, partName, category, unitCost, qtyConsumed, onHand, reorderLevel, status, assetCategory]) =>
+    rows: l.parts.map((p) =>
       compute({
-        partNo, partName, category, unitCost, qtyConsumed, onHand, reorderLevel, status, assetCategory,
-        preferredVendor: partNo === 'SP-EL-001' ? 'ElectroTech Ltd' : '-', leadTime: partNo === 'SP-EL-001' ? '5 Days' : '-'
+        partNo: p.partNo, partName: p.name, category: p.category, unitCost: p.unitCost, qtyConsumed: p.qtyConsumed, onHand: p.onHand, reorderLevel: p.reorderLevel,
+        status: p.status, assetCategory: p.assetCategory, preferredVendor: p.vendor, leadTime: p.leadTime
       })),
     idKey: 'partNo',
     searchKeys: ['partNo', 'partName', 'category'],
@@ -91,18 +82,14 @@ export const SPARE_PARTS_COSTS: FinPageConfig = {
           {
             type: 'combo', title: 'Spare Parts Cost Trend', icon: ChartColumn, labels: MONTHS_YTD, yTitle: 'Cost (INR)',
             series: [
-              bars('Spare Parts Cost (INR)', k([82, 88, 94, 102, 112, 122, 98, 104, 112, 126, 126])),
-              line('# of Parts Consumed', [460, 490, 520, 540, 560, 600, 560, 620, 650, 700, 780])
+              bars('Spare Parts Cost (INR)', l.monthly.parts),
+              line('# of Parts Consumed', l.monthly.partsCount)
             ],
-            rightMax: 1000
+            rightMax: Math.max(10, Math.ceil(Math.max(...l.monthly.partsCount, 1) * 1.3))
           },
           {
-            type: 'donut', title: 'Spare Parts Cost by Category', icon: ChartPie, center: 'INR 1,246,800',
-            slices: [
-              { name: 'Electrical', value: 481_800, color: C.purple }, { name: 'Mechanical', value: 330_600, color: C.blue },
-              { name: 'HVAC', value: 189_200, color: C.green }, { name: 'Plumbing', value: 120_800, color: C.orange },
-              { name: 'Instrumentation', value: 80_900, color: C.pink }, { name: 'Others', value: 43_500, color: '#d6b98c' }
-            ]
+            type: 'donut', title: 'Spare Parts Cost by Category', icon: ChartPie, center: inr(slices.reduce((a, x) => a + x.value, 0)),
+            slices
           }
         ]
       ]
@@ -123,4 +110,5 @@ export const SPARE_PARTS_COSTS: FinPageConfig = {
       ]
     }
   ]
+};
 };

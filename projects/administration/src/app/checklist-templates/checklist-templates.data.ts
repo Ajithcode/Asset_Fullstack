@@ -1,3 +1,4 @@
+import { mockOnly, sampleDay } from 'shared-ui';
 import { ADMIN_LOCATIONS, ADMIN_PEOPLE } from '../shared/admin-common';
 import {
   CATEGORY_CODES, ChecklistItem, ChecklistSection, ChecklistTemplate, ExecutionRecord, ResponseType, TemplateIcon, TemplateStatus, VersionRecord
@@ -84,12 +85,12 @@ const GENERIC_SECTIONS: [string, [string, ResponseType][]][] = [
 // [name, category, icon, tone, owner, item count, status, updated, frequency]
 type TemplateSeed = [string, string, TemplateIcon, string, string, number, TemplateStatus, string, string];
 const SEEDS: TemplateSeed[] = [
-  ['Monthly Generator Inspection', 'Maintenance', 'file', 'purple', 'Sarah Ahmed', 12, 'Active', '2024-03-12', 'Monthly'],
-  ['Fire Safety Checklist', 'Safety', 'flame', 'pink', 'Vikram Joshi', 15, 'Active', '2024-03-08', 'Monthly'],
-  ['Preventive Maintenance – HVAC', 'Maintenance', 'settings', 'blue', 'Isha Verma', 18, 'Draft', '2024-03-05', 'Quarterly'],
-  ['Warehouse Safety Walk', 'Safety', 'hardhat', 'orange', 'Daniel Tan', 20, 'Active', '2024-02-28', 'Weekly'],
-  ['Asset Handover Checklist', 'Operations', 'file', 'purple', 'Sarah Ahmed', 14, 'Inactive', '2024-02-28', 'On demand'],
-  ['Compliance Audit', 'Compliance', 'shield', 'green', 'Fatima Khan', 22, 'Active', '2024-02-14', 'Quarterly'],
+  ['Monthly Generator Inspection', 'Maintenance', 'file', 'purple', 'Demo Admin', 12, 'Active', sampleDay(-959), 'Monthly'],
+  ['Fire Safety Checklist', 'Safety', 'flame', 'pink', 'Vikram Joshi', 15, 'Active', sampleDay(-963), 'Monthly'],
+  ['Preventive Maintenance – HVAC', 'Maintenance', 'settings', 'blue', 'Isha Verma', 18, 'Draft', sampleDay(-966), 'Quarterly'],
+  ['Warehouse Safety Walk', 'Safety', 'hardhat', 'orange', 'Sanjay Patil', 20, 'Active', sampleDay(-972), 'Weekly'],
+  ['Asset Handover Checklist', 'Operations', 'file', 'purple', 'Demo Admin', 14, 'Inactive', sampleDay(-972), 'On demand'],
+  ['Compliance Audit', 'Compliance', 'shield', 'green', 'Kabir Shah', 22, 'Active', sampleDay(-986), 'Quarterly'],
   ['Weekly Chiller Check', 'Maintenance', 'droplets', 'blue', '', 10, 'Active', '', 'Weekly'],
   ['Elevator Monthly Service', 'Maintenance', 'settings', 'purple', '', 16, 'Active', '', 'Monthly'],
   ['UPS Battery Inspection', 'Maintenance', 'zap', 'orange', '', 9, 'Active', '', 'Monthly'],
@@ -239,13 +240,13 @@ function executions(t: ChecklistTemplate, i: number): ExecutionRecord[] {
 
 const codeCounters: Record<string, number> = {};
 
-export const TEMPLATES: ChecklistTemplate[] = SEEDS.map((s, i) => {
+const TEMPLATES_RAW: ChecklistTemplate[] = SEEDS.map((s, i) => {
   const [name, category, icon, tone, owner, count, status, updated, frequency] = s;
   const prefix = CATEGORY_CODES[category];
   codeCounters[prefix] = (codeCounters[prefix] ?? 0) + 1;
   const id = `CHT-${String(i + 1).padStart(3, '0')}`;
   const realOwner = owner || ADMIN_PEOPLE[(i * 5) % ADMIN_PEOPLE.length];
-  const realUpdated = updated || isoDaysBefore('2024-02-10', (i - 6) * 4);
+  const realUpdated = updated || isoDaysBefore(sampleDay(-990), (i - 6) * 4);
   const version = i === 0 ? 'v2.3' : `v${1 + (i % 3)}.${(i * 7) % 10}`;
   const uses = status === 'Draft' ? 0 : FIXED_USES[name] ?? (i === 0 ? 0 : 43 + ((i * 23) % 60));
   return {
@@ -276,6 +277,7 @@ export const TEMPLATES: ChecklistTemplate[] = SEEDS.map((s, i) => {
     executions: []
   };
 });
+export const TEMPLATES: ChecklistTemplate[] = mockOnly<ChecklistTemplate[]>(() => TEMPLATES_RAW, []);
 
 // Give the remainder to the generator template so the per-template uses add up to the stat card
 TEMPLATES[0].uses = TOTAL_USES - TEMPLATES.reduce((sum, t) => sum + t.uses, 0);

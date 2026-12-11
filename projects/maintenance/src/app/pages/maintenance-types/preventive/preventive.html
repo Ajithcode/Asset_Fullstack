@@ -165,7 +165,7 @@
                       <td>{{ o.label }}</td>
                       <td>{{ dateLabel(o.date) }}</td>
                       <td>{{ assets().length }}</td>
-                      <td class="num">{{ aed(totalCost() * assets().length) }}</td>
+                      <td class="num">{{ inr(totalCost() * assets().length) }}</td>
                       <td><span class="status" [class]="'status status--' + toneOf(o.state)">{{ o.state }}</span></td>
                     </tr>
                   }
@@ -250,7 +250,7 @@
                       <td>{{ dateLabel(d) }}</td>
                       <td>{{ dateLabel(addDays(d, -assignment.leadDays)) }}</td>
                       <td>{{ assets().length }}</td>
-                      <td class="num">{{ aed(totalCost() * assets().length) }}</td>
+                      <td class="num">{{ inr(totalCost() * assets().length) }}</td>
                     </tr>
                   }
                 </tbody>
@@ -309,14 +309,14 @@
                   <td>{{ s.code }}</td>
                   <td><input class="control" type="number" min="0" [ngModel]="s.qty" (ngModelChange)="updateSpare(i, 'qty', $event)" [attr.aria-label]="'Quantity of ' + s.part" /></td>
                   <td><input class="control" type="number" min="0" [ngModel]="s.unitCost" (ngModelChange)="updateSpare(i, 'unitCost', $event)" [attr.aria-label]="'Unit cost of ' + s.part" /></td>
-                  <td class="num">{{ aed(s.qty * s.unitCost, 2) }}</td>
+                  <td class="num">{{ inr(s.qty * s.unitCost, 2) }}</td>
                   <td><button class="icon-btn" type="button" aria-label="Remove part" (click)="removeSpare(i)"><lucide-icon [img]="icons.Trash2" [size]="15" /></button></td>
                 </tr>
               }
             </tbody>
             <tfoot>
-              <tr><td colspan="4">Spares / Material Total</td><td class="num">{{ aed(sparesCost(), 2) }}</td><td></td></tr>
-              <tr><td colspan="4">Labor ({{ laborHours() }} h × INR {{ laborRate }})</td><td class="num">{{ aed(laborCost(), 2) }}</td><td></td></tr>
+              <tr><td colspan="4">Spares / Material Total</td><td class="num">{{ inr(sparesCost(), 2) }}</td><td></td></tr>
+              <tr><td colspan="4">Labor ({{ laborHours() }} h × INR {{ laborRate }})</td><td class="num">{{ inr(laborCost(), 2) }}</td><td></td></tr>
             </tfoot>
           </table>
         </div>
@@ -447,7 +447,7 @@
       } @else {
         <label class="field">
           <span class="field-label">Asset IDs <span class="req">*</span></span>
-          <textarea class="control" rows="6" placeholder="CH-00126, CH-00127&#10;AHU-00211" [ngModel]="bulkText()" (ngModelChange)="bulkText.set($event)"></textarea>
+          <textarea class="control" rows="6" placeholder="AST-0003, AST-0001&#10;AST-0006" [ngModel]="bulkText()" (ngModelChange)="bulkText.set($event)"></textarea>
           <span class="field-hint">Separate IDs with commas, spaces or new lines.</span>
         </label>
       }

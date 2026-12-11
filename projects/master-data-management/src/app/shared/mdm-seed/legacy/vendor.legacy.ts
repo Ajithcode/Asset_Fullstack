@@ -3,11 +3,6 @@ import { VendorAddress, VendorBase, VendorDocument } from '../../../vendor/vendo
 /* DEMO MODE: lists shared by the Vendor masters until they come from the API. */
 
 export const VENDOR_COUNTRIES = [
-  { name: 'Saudi Arabia', flag: '🇸🇦', dial: '+966' },
-  { name: 'Qatar', flag: '🇶🇦', dial: '+974' },
-  { name: 'Oman', flag: '🇴🇲', dial: '+968' },
-  { name: 'Kuwait', flag: '🇰🇼', dial: '+965' },
-  { name: 'Bahrain', flag: '🇧🇭', dial: '+973' },
   { name: 'India', flag: '🇮🇳', dial: '+91' },
   { name: 'USA', flag: '🇺🇸', dial: '+1' },
   { name: 'China', flag: '🇨🇳', dial: '+86' },
@@ -22,11 +17,11 @@ export const VENDOR_COUNTRIES = [
   { name: 'Ireland', flag: '🇮🇪', dial: '+353' }
 ];
 
-export const DOCUMENT_TYPES = ['Trade Licence', 'VAT Certificate', 'Insurance', 'ISO Certificate', 'Contract', 'Bank Letter', 'Other'];
+export const DOCUMENT_TYPES = ['Business Registration', 'GST Certificate', 'Insurance', 'ISO Certificate', 'Contract', 'Bank Letter', 'Other'];
 export const VENDOR_PALETTE = ['#2563eb', '#0f766e', '#b45309', '#7c3aed', '#be123c', '#0369a1', '#4d7c0f', '#c2410c', '#334155', '#9333ea'];
 
 // Name parts for generated vendors
-export const NAME_PREFIXES = ['Summit', 'India', 'Apex', 'Delta', 'Prime', 'Apex', 'Crescent', 'Desert', 'Falcon', 'Horizon', 'Oasis', 'Pearl', 'Royal', 'Summit', 'Unity', 'Arabian', 'Bluewave', 'Coastal'];
+export const NAME_PREFIXES = ['Summit', 'Apex', 'Delta', 'Prime', 'Horizon', 'Unity', 'Bharat', 'Deccan', 'Sahyadri', 'Kaveri'];
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
@@ -48,10 +43,9 @@ export function vendorPhone(country: string, n: number): string {
   return `${countryDial(country)} ${1 + (n % 9)} ${100 + ((n * 37) % 900)} ${1000 + ((n * 7919) % 9000)}`;
 }
 
-/** Website domain from a name: "TechCare Solutions" gives techcaresolutions.ae for UAE firms. */
-export function domainFor(name: string, country: string): string {
-  const tld = { India: 'in', Oman: 'om', Qatar: 'qa', 'Saudi Arabia': 'sa', Kuwait: 'kw', Bahrain: 'bh' }[country] ?? 'com';
-  return `${name.toLowerCase().replace(/\b(llc|co)\b/g, '').replace(/[^a-z0-9]/g, '')}.${tld}`;
+/** Website domain from a name: "TechCare Solutions" gives techcaresolutions.example.com. */
+export function domainFor(name: string, _country = 'India'): string {
+  return `${name.toLowerCase().replace(/(llc|ltd|co)/g, '').replace(/[^a-z0-9]/g, '')}.example.com`;
 }
 
 export function blankAddress(country = ''): VendorAddress {
@@ -62,7 +56,7 @@ export function demoDocuments(seed: number, kinds: string[]): VendorDocument[] {
   return kinds.map((type, i) => ({
     name: `${type} ${2024 + ((seed + i) % 3)}`,
     type,
-    expiry: type === 'Trade Licence' || type === 'Insurance' ? `${2026 + ((seed + i) % 2)}-${String(1 + ((seed * 5 + i) % 12)).padStart(2, '0')}-28` : ''
+    expiry: type === 'Business Registration' || type === 'Insurance' ? `${2026 + ((seed + i) % 2)}-${String(1 + ((seed * 5 + i) % 12)).padStart(2, '0')}-28` : ''
   }));
 }
 

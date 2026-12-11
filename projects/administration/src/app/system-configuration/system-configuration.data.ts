@@ -1,3 +1,4 @@
+import { sampleDay } from 'shared-ui';
 import { ADMIN_LOCATIONS, ADMIN_PEOPLE } from '../shared/admin-common';
 
 // Static demo data for Administration > System Configuration
@@ -98,18 +99,15 @@ function setting(key: string, label: string, type: ConfigFieldType, value: Confi
   };
 }
 
-const COUNTRIES = ['United Arab Emirates', 'Saudi Arabia', 'Qatar', 'United Kingdom', 'Singapore', 'India'];
+const COUNTRIES = ['India', 'United Kingdom', 'Singapore', 'United States'];
 const TIME_ZONES = [
-  '(GMT+04:00) Dubai',
-  '(GMT+03:00) Riyadh',
-  '(GMT+03:00) Doha',
+  '(GMT+05:30) Kolkata',
   '(GMT+00:00) London',
   '(GMT+08:00) Singapore',
-  '(GMT+05:30) Kolkata',
   '(GMT+00:00) UTC'
 ];
 const DATE_FORMATS = ['DD/MM/YYYY', 'MM/DD/YYYY', 'YYYY-MM-DD', 'DD-MM-YYYY', 'DD.MM.YYYY'];
-const CURRENCIES = ['INR (₹)', 'SAR (﷼)', 'QAR (ر.ق)', 'USD ($)', 'GBP (£)', 'EUR (€)'];
+const CURRENCIES = ['INR (₹)', 'USD ($)', 'GBP (£)', 'EUR (€)'];
 const LANGUAGES = ['English', 'Arabic', 'French', 'Hindi'];
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 const SYNC_FREQUENCIES = ['Real-time', 'Every 15 minutes', 'Hourly', 'Daily', 'Manual'];
@@ -166,18 +164,18 @@ export function buildSections(): ConfigSection[] {
           icon: 'Globe',
           tabs: ['general', 'regional'],
           settings: [
-            setting('country', 'Country', 'select', 'United Arab Emirates', {
+            setting('country', 'Country', 'select', 'India', {
               options: COUNTRIES,
               description: 'Country used for public holidays, tax defaults and address formats.'
             }),
-            setting('timeZone', 'Time Zone', 'select', '(GMT+04:00) Dubai', {
+            setting('timeZone', 'Time Zone', 'select', '(GMT+05:30) Kolkata', {
               options: TIME_ZONES,
               hint: 'Applies to all users.',
               allowed: 'All time zones (IANA)',
               description: 'Configure the default time zone for your organization.',
-              updatedBy: 'Sarah Ahmed',
-              updatedAt: '2024-01-12T06:24:00.000Z',
-              effectiveDate: '2024-01-12'
+              updatedBy: 'Demo Admin',
+              updatedAt: `${sampleDay(-1019)}T06:24`,
+              effectiveDate: sampleDay(-1019)
             }),
             setting('dateFormat', 'Date Format', 'select', 'DD/MM/YYYY', {
               options: DATE_FORMATS,
@@ -194,8 +192,6 @@ export function buildSections(): ConfigSection[] {
               options: CURRENCIES,
               hintByValue: {
                 'INR (₹)': 'Indian Rupee',
-                'SAR (﷼)': 'Saudi Riyal',
-                'QAR (ر.ق)': 'Qatari Riyal',
                 'USD ($)': 'US Dollar',
                 'GBP (£)': 'Pound Sterling',
                 'EUR (€)': 'Euro'
@@ -328,8 +324,8 @@ export function buildSections(): ConfigSection[] {
           icon: 'Building2',
           settings: [
             setting('legalName', 'Legal Name', 'text', 'Demo Manufacturing Co. LLC', { required: true }),
-            setting('tradeLicense', 'Trade License No.', 'text', 'DED-784512', { required: true }),
-            setting('taxNumber', 'Tax Registration (TRN)', 'text', '100384756200003'),
+            setting('tradeLicense', 'Business Registration No.', 'text', 'U12345MH2015PTC123456', { required: true }),
+            setting('taxNumber', 'GSTIN', 'text', '27ABCDE1234F1Z5'),
             setting('headquarters', 'Headquarters', 'select', ADMIN_LOCATIONS[0], { options: ADMIN_LOCATIONS })
           ]
         },
@@ -369,7 +365,7 @@ export function buildSections(): ConfigSection[] {
             setting('measurementUnit', 'Measurement Units', 'select', 'Metric', { options: ['Metric', 'Imperial'] }),
             setting('decimalPlaces', 'Decimal Places', 'number', 2, { min: 0, max: 6, unit: 'digits' }),
             setting('holidayCalendar', 'Holiday Calendar', 'select', 'National Public Holidays', {
-              options: ['National Public Holidays', 'KSA Public Holidays', 'Qatar Public Holidays', 'None']
+              options: ['National Public Holidays', 'None']
             }),
             setting('workingDays', 'Working Days', 'select', 'Monday – Friday', { options: ['Monday – Friday', 'Sunday – Thursday', 'Monday – Saturday'] })
           ]
@@ -628,8 +624,8 @@ export const SEED_CHANGES: ConfigChange[] = [
     section: 'Numbering & Master Data',
     oldValue: 'WRK-',
     newValue: 'WO-',
-    updatedBy: 'Sarah Ahmed',
-    date: '2024-01-18T08:15:00.000Z',
+    updatedBy: 'Demo Admin',
+    date: `${sampleDay(-1013)}T08:15`,
     reason: 'Match the work order numbers printed on vendor job cards.',
     status: 'Applied'
   },
@@ -641,19 +637,19 @@ export const SEED_CHANGES: ConfigChange[] = [
     oldValue: '+91 4 123 4500',
     newValue: '+91 4 123 4567',
     updatedBy: 'Isha Verma',
-    date: '2024-01-16T10:42:00.000Z',
+    date: `${sampleDay(-1015)}T10:42`,
     reason: 'New switchboard number for Tech Park Office.',
     status: 'Applied'
   },
   {
     id: 'CHG-0108',
     key: 'tradeLicense',
-    setting: 'Organization profile: Trade License No.',
+    setting: 'Organization profile: Business Registration No.',
     section: 'Organization Profile',
-    oldValue: 'DED-701236',
-    newValue: 'DED-784512',
-    updatedBy: 'Sarah Ahmed',
-    date: '2024-01-14T07:30:00.000Z',
+    oldValue: 'U12345MH2015PTC123450',
+    newValue: 'U12345MH2015PTC123456',
+    updatedBy: 'Demo Admin',
+    date: `${sampleDay(-1017)}T07:30`,
     reason: 'Trade licence renewed by DED.',
     status: 'Applied'
   },
@@ -663,10 +659,10 @@ export const SEED_CHANGES: ConfigChange[] = [
     setting: 'Default Time Zone',
     section: 'General Settings',
     oldValue: '(GMT+00:00) UTC',
-    newValue: '(GMT+04:00) Dubai',
-    updatedBy: 'Sarah Ahmed',
-    date: '2024-01-12T06:24:00.000Z',
-    reason: 'Align with organizational regional settings for UAE operations.',
+    newValue: '(GMT+05:30) Kolkata',
+    updatedBy: 'Demo Admin',
+    date: `${sampleDay(-1019)}T06:24`,
+    reason: 'Align with organizational regional settings for India operations.',
     status: 'Applied'
   },
   {
@@ -677,7 +673,7 @@ export const SEED_CHANGES: ConfigChange[] = [
     oldValue: 'Light',
     newValue: 'System',
     updatedBy: 'Rohan Desai',
-    date: '2024-01-10T09:12:00.000Z',
+    date: `${sampleDay(-1021)}T09:12`,
     reason: 'Follow the operating system theme to reduce eye strain for night shifts.',
     status: 'Pending'
   },
@@ -688,8 +684,8 @@ export const SEED_CHANGES: ConfigChange[] = [
     section: 'General Settings',
     oldValue: '1 minute',
     newValue: '30 seconds',
-    updatedBy: 'Sarah Ahmed',
-    date: '2024-01-08T11:40:00.000Z',
+    updatedBy: 'Demo Admin',
+    date: `${sampleDay(-1023)}T11:40`,
     reason: 'Reduce lost work on long inspection forms.',
     status: 'Applied'
   },
@@ -700,8 +696,8 @@ export const SEED_CHANGES: ConfigChange[] = [
     section: 'General Settings',
     oldValue: 'Draft',
     newValue: 'Active',
-    updatedBy: 'Fatima Ali',
-    date: '2024-01-05T07:05:00.000Z',
+    updatedBy: 'Neha Kulkarni',
+    date: `${sampleDay(-1026)}T07:05`,
     reason: 'New records are reviewed at creation time.',
     status: 'Applied'
   },
@@ -713,7 +709,7 @@ export const SEED_CHANGES: ConfigChange[] = [
     oldValue: false,
     newValue: true,
     updatedBy: 'Rohan Desai',
-    date: '2024-01-02T13:30:00.000Z',
+    date: `${sampleDay(-1029)}T13:30`,
     reason: 'Help new users during the roll-out.',
     status: 'Applied'
   },
@@ -724,8 +720,8 @@ export const SEED_CHANGES: ConfigChange[] = [
     section: 'Security & Authentication',
     oldValue: 90,
     newValue: 60,
-    updatedBy: 'Ahmed Khan',
-    date: '2023-12-28T10:00:00.000Z',
+    updatedBy: 'Rohan Desai',
+    date: `${sampleDay(-1034)}T10:00`,
     reason: 'Internal security audit recommendation SEC-2023-14.',
     status: 'Pending'
   },
@@ -736,8 +732,8 @@ export const SEED_CHANGES: ConfigChange[] = [
     section: 'Audit & Compliance',
     oldValue: 365,
     newValue: 730,
-    updatedBy: 'Fatima Ali',
-    date: '2023-12-20T08:45:00.000Z',
+    updatedBy: 'Neha Kulkarni',
+    date: `${sampleDay(-1042)}T08:45`,
     reason: 'ISO 55001 surveillance audit requires two years of history.',
     status: 'Pending'
   }

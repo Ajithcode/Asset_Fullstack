@@ -10,12 +10,12 @@
       <button type="button" class="btn btn-primary" (click)="recalcAll()"><lucide-icon [img]="icons.RefreshCw" [size]="18"></lucide-icon>Recalculate</button>
     </div>
     <div class="wip-kpis">
-      <div class="kpi"><span class="kpi-ic kpi-ic--blue"><lucide-icon [img]="icons.Wallet" [size]="22"></lucide-icon></span><div><strong>{{ aed(kpi().actual) }}</strong><span>Total Actual Cost (to date)</span></div></div>
-      <div class="kpi"><span class="kpi-ic kpi-ic--blue"><lucide-icon [img]="icons.Calculator" [size]="22"></lucide-icon></span><div><strong>{{ aed(kpi().est) }}</strong><span>Estimated Cost (standard)</span></div></div>
+      <div class="kpi"><span class="kpi-ic kpi-ic--blue"><lucide-icon [img]="icons.Wallet" [size]="22"></lucide-icon></span><div><strong>{{ inr(kpi().actual) }}</strong><span>Total Actual Cost (to date)</span></div></div>
+      <div class="kpi"><span class="kpi-ic kpi-ic--blue"><lucide-icon [img]="icons.Calculator" [size]="22"></lucide-icon></span><div><strong>{{ inr(kpi().est) }}</strong><span>Estimated Cost (standard)</span></div></div>
       <div class="kpi"><span class="kpi-ic" [ngClass]="kpi().variance > 0 ? 'kpi-ic--red' : 'kpi-ic--green'"><lucide-icon [img]="kpi().variance > 0 ? icons.TrendingUp : icons.TrendingDown" [size]="22"></lucide-icon></span><div><strong [ngClass]="varClass(kpi().variance)">{{ signed(kpi().variance) }}</strong><span>Variance at completion · {{ pctS(kpi().variancePct) }}</span></div></div>
       <div class="kpi"><span class="kpi-ic kpi-ic--blue"><lucide-icon [img]="icons.Coins" [size]="22"></lucide-icon></span><div><strong>INR {{ aed2(kpi().avgCpu) }}</strong><span>Avg Cost / Unit · std INR {{ aed2(kpi().avgStdCpu) }}</span></div></div>
       <div class="kpi"><span class="kpi-ic kpi-ic--red"><lucide-icon [img]="icons.TriangleAlert" [size]="22"></lucide-icon></span><div><strong>{{ kpi().over }}</strong><span>Jobs Over Budget (&gt; 5%)</span></div></div>
-      <div class="kpi"><span class="kpi-ic kpi-ic--amber"><lucide-icon [img]="icons.Recycle" [size]="22"></lucide-icon></span><div><strong>{{ aed(kpi().copq) }}</strong><span>Cost of Poor Quality · rework {{ short(kpi().rework) }} + scrap {{ short(kpi().scrap) }}</span></div></div>
+      <div class="kpi"><span class="kpi-ic kpi-ic--amber"><lucide-icon [img]="icons.Recycle" [size]="22"></lucide-icon></span><div><strong>{{ inr(kpi().copq) }}</strong><span>Cost of Poor Quality · rework {{ short(kpi().rework) }} + scrap {{ short(kpi().scrap) }}</span></div></div>
     </div>
   </div>
 
@@ -58,10 +58,10 @@
               </td>
               <td><strong>{{ r.product }}</strong><small class="block muted-inline">{{ r.templateCode }} · {{ r.templateName }}</small></td>
               <td class="num">{{ qty(r.plannedQty) }} / {{ qty(r.c.completedQty) }}<small class="block muted-inline">{{ r.uom }}</small></td>
-              <td class="num">{{ aed(r.budget) }}</td>
-              <td class="num"><strong>{{ aed(r.actual) }}</strong></td>
-              <td class="num">{{ aed(r.c.committed) }}<small class="block muted-inline">rem. {{ aed(r.remaining) }}</small></td>
-              <td class="num"><strong>{{ aed(r.eac) }}</strong></td>
+              <td class="num">{{ inr(r.budget) }}</td>
+              <td class="num"><strong>{{ inr(r.actual) }}</strong></td>
+              <td class="num">{{ inr(r.c.committed) }}<small class="block muted-inline">rem. {{ inr(r.remaining) }}</small></td>
+              <td class="num"><strong>{{ inr(r.eac) }}</strong></td>
               <td><span class="vb" [ngClass]="bandClass(r.band)">{{ signed(r.variance) }} · {{ pctS(r.variancePct) }}</span></td>
               <td class="num">@if (r.cpu !== null) {INR {{ aed2(r.cpu || 0) }}} @else {–}<small class="block muted-inline">std {{ aed2(r.stdCpu) }} / {{ r.uom }}</small></td>
               <td><span class="pbar"><span class="pbar-track"><span class="pbar-fill" [style.width.%]="r.c.pctComplete"></span></span>{{ r.c.pctComplete }}%</span></td>
@@ -112,11 +112,11 @@
       </div>
 
       <div class="jc-sum">
-        <div><span>Estimated</span><b>{{ aed(o.budget) }}</b></div>
-        <div><span>Std for work done</span><b>{{ aed(o.std) }}</b></div>
-        <div><span>Actual to date</span><b>{{ aed(o.actual) }}</b></div>
-        <div><span>Remaining</span><b>{{ aed(o.remaining) }}</b></div>
-        <div><span>EAC</span><b>{{ aed(o.eac) }}</b></div>
+        <div><span>Estimated</span><b>{{ inr(o.budget) }}</b></div>
+        <div><span>Std for work done</span><b>{{ inr(o.std) }}</b></div>
+        <div><span>Actual to date</span><b>{{ inr(o.actual) }}</b></div>
+        <div><span>Remaining</span><b>{{ inr(o.remaining) }}</b></div>
+        <div><span>EAC</span><b>{{ inr(o.eac) }}</b></div>
         <div><span>Variance</span><b [ngClass]="varClass(o.variance)">{{ signed(o.variance) }}</b></div>
       </div>
 
@@ -137,10 +137,10 @@
                 @for (b of stacks(); track b.label) {
                   <div class="stk-row">
                     <span class="stk-lbl">{{ b.label }}</span>
-                    <span class="stk-bar" [title]="b.label + ': ' + aed(b.total)">
-                      @for (s of b.segs; track s.el) {<span class="stk-seg" [ngClass]="elClass(s.el)" [style.width.%]="s.w" [title]="s.el + ': ' + aed(s.v)"></span>}
+                    <span class="stk-bar" [title]="b.label + ': ' + inr(b.total)">
+                      @for (s of b.segs; track s.el) {<span class="stk-seg" [ngClass]="elClass(s.el)" [style.width.%]="s.w" [title]="s.el + ': ' + inr(s.v)"></span>}
                     </span>
-                    <span class="stk-val">{{ aed(b.total) }}</span>
+                    <span class="stk-val">{{ inr(b.total) }}</span>
                   </div>
                 }
               </div>
@@ -152,12 +152,12 @@
                     @for (e of o.elems; track e.el) {
                       <tr>
                         <td><i class="sw" [ngClass]="elClass(e.el)"></i>{{ e.el }} @for (d of elementSource[e.el]; track d) {<span class="src" [ngClass]="'src--' + d.toLowerCase()">{{ d }}</span> }</td>
-                        <td class="num">{{ aed(e.budget) }}</td><td class="num">{{ aed(e.std) }}</td><td class="num"><strong>{{ aed(e.actual) }}</strong></td>
-                        <td class="num" [ngClass]="varClass(e.variance)">{{ signed(e.variance) }}</td><td class="num">{{ aed(e.eac) }}</td>
+                        <td class="num">{{ inr(e.budget) }}</td><td class="num">{{ inr(e.std) }}</td><td class="num"><strong>{{ inr(e.actual) }}</strong></td>
+                        <td class="num" [ngClass]="varClass(e.variance)">{{ signed(e.variance) }}</td><td class="num">{{ inr(e.eac) }}</td>
                       </tr>
                     }
                   </tbody>
-                  <tfoot><tr><td>Total</td><td class="num">{{ aed(o.budget) }}</td><td class="num">{{ aed(o.std) }}</td><td class="num">{{ aed(o.actual) }}</td><td class="num" [ngClass]="varClass(o.actual - o.std)">{{ signed(o.actual - o.std) }}</td><td class="num">{{ aed(o.eac) }}</td></tr></tfoot>
+                  <tfoot><tr><td>Total</td><td class="num">{{ inr(o.budget) }}</td><td class="num">{{ inr(o.std) }}</td><td class="num">{{ inr(o.actual) }}</td><td class="num" [ngClass]="varClass(o.actual - o.std)">{{ signed(o.actual - o.std) }}</td><td class="num">{{ inr(o.eac) }}</td></tr></tfoot>
                 </table>
               </div>
             </div>
@@ -170,7 +170,7 @@
                   <tbody>
                     @for (s of o.stages; track s.stage) {
                       <tr>
-                        <td>{{ s.stage }}</td><td class="num">{{ aed(s.std) }}</td><td class="num">{{ aed(s.actual) }}</td>
+                        <td>{{ s.stage }}</td><td class="num">{{ inr(s.std) }}</td><td class="num">{{ inr(s.actual) }}</td>
                         <td class="num" [ngClass]="varClass(s.actual - s.std)">{{ signed(s.actual - s.std) }}</td>
                         <td><span class="share"><span [style.width.%]="o.actual ? (s.actual / o.actual) * 100 : 0"></span></span></td>
                       </tr>
@@ -187,7 +187,7 @@
                 <dt>Allocation basis</dt><dd>{{ o.c.overhead.basis }}</dd>
                 <dt>Rate (std → actual)</dt><dd>INR {{ aed2(o.c.overhead.stdRate) }} → INR {{ aed2(o.c.overhead.rate) }} / h</dd>
                 <dt>Basis hours (std → actual)</dt><dd>{{ qty(o.ohStdBase) }} h → {{ qty(o.ohBase) }} h</dd>
-                <dt>Absorbed to date</dt><dd><strong>{{ aed(o.elems[3].actual) }}</strong> (std {{ aed(o.elems[3].std) }})</dd>
+                <dt>Absorbed to date</dt><dd><strong>{{ inr(o.elems[3].actual) }}</strong> (std {{ inr(o.elems[3].std) }})</dd>
               </dl>
             </div>
           }
@@ -209,7 +209,7 @@
                         <td class="num">{{ qty(m.r.stdQty) }} {{ m.l.uom }}</td>
                         <td class="num" [ngClass]="varClass(m.l.actQty - m.r.stdQty)">{{ qty(m.l.actQty) }} {{ m.l.uom }}</td>
                         <td class="num">{{ aed2(m.l.stdPrice) }} → {{ aed2(m.l.actPrice) }}</td>
-                        <td class="num">{{ aed(m.r.actual) }}</td>
+                        <td class="num">{{ inr(m.r.actual) }}</td>
                         <td class="num" [ngClass]="varClass(m.r.actual - m.r.std)">{{ signed(m.r.actual - m.r.std) }}</td>
                       </tr>
                     }
@@ -231,7 +231,7 @@
                         <td class="num">{{ qty(m.r.stdQty) }} h</td>
                         <td class="num" [ngClass]="varClass(m.l.hours - m.r.stdQty)">{{ qty(m.l.hours) }} h</td>
                         <td class="num">{{ aed2(m.l.stdRate) }} → {{ aed2(m.l.rate) }}</td>
-                        <td class="num">{{ aed(m.r.actual) }}</td>
+                        <td class="num">{{ inr(m.r.actual) }}</td>
                         <td class="num" [ngClass]="varClass(m.r.actual - m.r.std)">{{ signed(m.r.actual - m.r.std) }}</td>
                       </tr>
                     }
@@ -253,7 +253,7 @@
                         <td class="num">{{ qty(m.r.stdQty) }} h</td>
                         <td class="num" [ngClass]="varClass(m.l.hours - m.r.stdQty)">{{ qty(m.l.hours) }} h</td>
                         <td class="num">{{ aed2(m.l.stdRate) }} → {{ aed2(m.l.rate) }}</td>
-                        <td class="num">{{ aed(m.r.actual) }}</td>
+                        <td class="num">{{ inr(m.r.actual) }}</td>
                         <td class="num" [ngClass]="varClass(m.r.actual - m.r.std)">{{ signed(m.r.actual - m.r.std) }}</td>
                       </tr>
                     }
@@ -271,7 +271,7 @@
                     @for (x of o.c.losses; track x.ref) {
                       <tr>
                         <td><span class="cs" [ngClass]="x.kind === 'Scrap' ? 'cs--scrap' : 'cs--rework'">{{ x.kind }}</span></td>
-                        <td><strong>{{ x.ref }}</strong></td><td>{{ x.stage }}</td><td class="num">{{ qty(x.qty) }}</td><td class="num">{{ aed(x.cost) }}</td><td class="wrap">{{ x.reason }}</td>
+                        <td><strong>{{ x.ref }}</strong></td><td>{{ x.stage }}</td><td class="num">{{ qty(x.qty) }}</td><td class="num">{{ inr(x.cost) }}</td><td class="wrap">{{ x.reason }}</td>
                       </tr>
                     } @empty {
                       <tr><td colspan="6" class="empty">No rework or scrap booked against this job.</td></tr>
@@ -279,7 +279,7 @@
                   </tbody>
                 </table>
               </div>
-              <p class="muted">Allowance in estimate {{ aed(o.c.qualityAllowance) }} · cost of poor quality to date <strong>{{ aed(o.copq) }}</strong></p>
+              <p class="muted">Allowance in estimate {{ inr(o.c.qualityAllowance) }} · cost of poor quality to date <strong>{{ inr(o.copq) }}</strong></p>
             </div>
           }
 

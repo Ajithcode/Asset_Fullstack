@@ -1,5 +1,5 @@
 import { Component, HostListener, OnDestroy, inject } from '@angular/core';
-import { DateScopeService } from 'shared-ui';
+import { DateScopeService, SiteScopeService } from 'shared-ui';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import {
@@ -35,6 +35,8 @@ import {
 } from 'lucide-angular';
 import { Trace, TraceStatus, TraceType } from './trace.model';
 import { rd } from '../shared/wip-dates';
+import { mockOnly } from 'shared-ui';
+import { wipJobSite, wipSiteOf } from '../shared/wip-site';
 
 type Tab = 'overview' | 'lineage' | 'history' | 'forward' | 'backward' | 'quality' | 'documents';
 
@@ -78,13 +80,13 @@ function build(p: Pick<Trace, 'id' | 'batch' | 'product' | 'job' | 'process' | '
 }
 
 /** Demo traces, kept in memory until the traceability API is wired up. */
-const TRACES: Trace[] = [
+const TRACES: Trace[] = mockOnly(() => [
   build({ id: 'TRC-2026-0058', batch: 'BATCH-0148', product: 'Air Filter Unit', job: 'JO-000783', process: 'Assembly', qty: 2340, status: 'Complete', createdOn: rd('2026-11-11T14:20'), serial: 'AFU-280001 – AFU-282340' }),
   build({ id: 'TRC-2026-0057', batch: 'BATCH-0147', product: 'Conveyor Roller', job: 'JO-000782', process: 'Machining', qty: 1982, status: 'Complete', createdOn: rd('2026-11-10T17:10'), type: 'Serial Trace', serial: 'CRL-150001 – CRL-151982', createdBy: 'Meera Iyer' }),
   build({ id: 'TRC-2026-0056', batch: 'BATCH-0146', product: 'Pump Housing', job: 'JO-000781', process: 'Casting', qty: 2610, status: 'Partial', createdOn: rd('2026-11-09T16:05'), serial: 'PMH-410001 – PMH-412610', createdBy: 'Ravi Menon' }),
   build({ id: 'TRC-2026-0055', batch: 'BATCH-0145', product: 'Valve Body', job: 'JO-000780', process: 'Fabrication', qty: 1958, status: 'Complete', createdOn: rd('2026-11-08T12:30'), type: 'Material Trace', serial: 'VLB-330001 – VLB-331958', createdBy: 'Maya Das' }),
   build({ id: 'TRC-2026-0054', batch: 'BATCH-0144', product: 'Bracket (Type-B)', job: 'JO-000779', process: 'Fabrication', qty: 2000, status: 'Exception', createdOn: rd('2026-11-07T11:15'), serial: 'BRK-220001 – BRK-222000', createdBy: 'Vikram Joshi' }),
-];
+], []);
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const pad = (n: number) => String(n).padStart(2, '0');
@@ -98,6 +100,7 @@ const RANGES = [{ label: 'Last 7 Days', days: 7 }, { label: 'Last 30 Days', days
   styleUrls: ['../job-templates/job-master.css', '../job-orders/job-order-page.css', './traceability.css', '../shared/wip-purple-theme.css'],
 })
 export class Traceability implements OnDestroy {
+  private readonly siteScope = inject(SiteScopeService);
   readonly icons = {
     ArrowLeft, ArrowRight, Boxes, Calendar, Check, ChartColumn, CircleAlert, CircleCheck, CircleX, Clock, Cog, Copy, Download, Eye, FileText, LayoutGrid, Layers, List, Network,
     Package, Plus, Printer, RotateCcw, Search, ShieldCheck, Truck, User, X,
@@ -156,7 +159,7 @@ export class Traceability implements OnDestroy {
     const cutoff = this.fRange ? Date.now() - this.fRange * 86_400_000 : 0;
     return this.traces.filter(
       (t) =>
-        this.dateScope.matches(t.createdOn) &&
+        this.dateScope.matches(t.createdOn) && this.siteScope.matches(wipJobSite(t.job)) &&
         (!this.fType || t.type === this.fType) && (!this.fProduct || t.product === this.fProduct) && (!this.fBatch || t.batch === this.fBatch) &&
         (!cutoff || new Date(t.createdOn).getTime() >= cutoff) && (!q || `${t.id} ${t.batch} ${t.serial} ${t.product} ${t.job}`.toLowerCase().includes(q)),
     );

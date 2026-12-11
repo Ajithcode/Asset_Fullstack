@@ -1,4 +1,5 @@
 /** Static demo firmware inventory by device model. Device counts and installed versions match the demo device registry. */
+import { mockOnly } from 'shared-ui';
 import { IOT_DEVICES } from '../device-management/iot-devices.data';
 import { isoDaysAgo, isoUtcDay } from '../shared/tracking-api';
 import type { FirmwareVersionDto } from './firmware-version-api.service';
@@ -24,7 +25,7 @@ function mostCommon(values: string[]): string {
 }
 
 /** The in-memory firmware inventory. */
-export const FIRMWARE_VERSIONS: FirmwareVersionDto[] = SPECS.map((s, i) => {
+export const FIRMWARE_VERSIONS: FirmwareVersionDto[] = mockOnly(() => SPECS.map((s, i) => {
   const devices = IOT_DEVICES.filter((d) => d.model === s.model);
   const oldest = devices.map((d) => d.firmwareVersion ?? '').filter(Boolean).sort()[0];
   const current = oldest && oldest !== s.latest ? oldest : mostCommon(devices.map((d) => d.firmwareVersion ?? '')) || s.latest;
@@ -40,4 +41,4 @@ export const FIRMWARE_VERSIONS: FirmwareVersionDto[] = SPECS.map((s, i) => {
     createdBy: 'isha.verma',
     createdAt: isoDaysAgo(s.releasedDays + 3),
   };
-});
+}), []);

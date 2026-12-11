@@ -1,3 +1,4 @@
+import { sampleStamp, sampleDay, mockOnly } from 'shared-ui';
 import { TypeForm } from './type-form';
 
 export interface Frequency {
@@ -55,7 +56,7 @@ export const PM_FORM: TypeForm = {
 };
 
 /** Today for the demo; occurrences on or before it count as completed */
-export const TODAY = '2026-12-01';
+export const TODAY = sampleDay(0);
 /** First occurrence of the time-based series; later ones step by the frequency */
 export const SERIES_START = '2025-12-27';
 
@@ -75,22 +76,22 @@ export const METER_PARAMETERS: MeterParameter[] = [
 
 export const PM_TRIGGER = { timeBased: true, frequencyMonths: 3, meterBased: true, meterParameter: 'Operating Hours', interval: 1000 };
 
-export const APPLICABLE_ASSETS: PmAsset[] = [
-  { id: 'CH-00123', name: 'Chiller – 500 TR (A)', location: 'Plant Room A', meterSource: 'BMS (Runtime)', reading: 4560 },
-  { id: 'CH-00124', name: 'Chiller – 500 TR (B)', location: 'Plant Room A', meterSource: 'BMS (Runtime)', reading: 4492 },
-  { id: 'CH-00125', name: 'Chiller – 500 TR (C)', location: 'Plant Room B', meterSource: 'BMS (Runtime)', reading: 4605 }
-];
+export const APPLICABLE_ASSETS: PmAsset[] = mockOnly(() => [
+  { id: 'AST-0004', name: 'HVAC Chiller 120 TR', location: 'Riverside Plant › Zone A', meterSource: 'BMS (Runtime)', reading: 4560 },
+  { id: 'AST-0005', name: 'HVAC Chiller 120 TR', location: 'Riverside Plant › Zone B', meterSource: 'BMS (Runtime)', reading: 4492 },
+  { id: 'AST-0002', name: 'Diesel Generator 500 kVA', location: 'Riverside Plant › Zone B', meterSource: 'BMS (Runtime)', reading: 4605 }
+], [] as never[]);
 
 /** Assets that can be added through Add Assets / Bulk Add */
-export const ASSET_POOL: PmAsset[] = [
+export const ASSET_POOL: PmAsset[] = mockOnly(() => [
   ...APPLICABLE_ASSETS,
-  { id: 'CH-00126', name: 'Chiller – 350 TR (D)', location: 'Plant Room B', meterSource: 'BMS (Runtime)', reading: 3980 },
-  { id: 'CH-00127', name: 'Chiller – 350 TR (E)', location: 'Plant Room C', meterSource: 'BMS (Runtime)', reading: 2215 },
-  { id: 'AHU-00211', name: 'Air Handling Unit – L1', location: 'Level 1 Plant', meterSource: 'BMS (Runtime)', reading: 6120 },
-  { id: 'AHU-00212', name: 'Air Handling Unit – L2', location: 'Level 2 Plant', meterSource: 'BMS (Runtime)', reading: 5874 },
+  { id: 'AST-0003', name: 'Diesel Generator 250 kVA', location: 'Riverside Plant › Zone C', meterSource: 'BMS (Runtime)', reading: 3980 },
+  { id: 'AST-0001', name: 'Diesel Generator 250 kVA', location: 'Riverside Plant › Zone A', meterSource: 'BMS (Runtime)', reading: 2215 },
+  { id: 'AST-0006', name: 'Air Handling Unit', location: 'Riverside Plant › Zone C', meterSource: 'BMS (Runtime)', reading: 6120 },
+  { id: 'AST-0007', name: 'Air Handling Unit', location: 'Riverside Plant › Zone D', meterSource: 'BMS (Runtime)', reading: 5874 },
   { id: 'CT-00031', name: 'Cooling Tower – CT1', location: 'Roof', meterSource: 'Manual Reading', reading: 3302 },
-  { id: 'PMP-00412', name: 'Chilled Water Pump – P1', location: 'Plant Room A', meterSource: 'IoT Sensor', reading: 7410 }
-];
+  { id: 'AST-0025', name: 'Fire Pump', location: 'Riverside Plant › Zone B', meterSource: 'IoT Sensor', reading: 7410 }
+], [] as never[]);
 
 export const TASK_TEMPLATES: TaskTemplate[] = [
   {
@@ -108,32 +109,32 @@ export const TASK_TEMPLATES: TaskTemplate[] = [
 ];
 
 /** INR per labour hour used for the labour cost */
-export const LABOR_RATE = 120;
+export const LABOR_RATE = 2800;
 export const EST_LABOR_HOURS = 4;
 
-export const SPARES: SpareLine[] = [
-  { part: 'Air / Oil Filter Set', code: 'SP-FLT-220', qty: 2, unitCost: 275 },
-  { part: 'Compressor Oil (5 L)', code: 'SP-OIL-105', qty: 1, unitCost: 400 },
-  { part: 'Gasket & O-Ring Kit', code: 'SP-GSK-031', qty: 1, unitCost: 300 }
-];
+export const SPARES: SpareLine[] = mockOnly(() => [
+  { part: 'Air / Oil Filter Set', code: 'SP-FLT-220', qty: 2, unitCost: 6050 },
+  { part: 'Compressor Oil (5 L)', code: 'SP-OIL-105', qty: 1, unitCost: 8800 },
+  { part: 'Gasket & O-Ring Kit', code: 'SP-GSK-031', qty: 1, unitCost: 6600 }
+], [] as never[]);
 
-export const TEAMS = ['HVAC Team A', 'HVAC Team B', 'Mechanical Team', 'Vendor – CoolTech Services'];
+export const TEAMS = ['HVAC Team A', 'HVAC Team B', 'Mechanical Team', 'Vendor – Summit Service Partners'];
 export const TECHNICIANS = ['Rohan Desai', 'Kabir Shah', 'Rohan Desai', 'Meera Iyer'];
-export const SUPERVISORS = ['Demo Admin', 'Aarav Mehta', 'Sanjay Patil'];
+export const SUPERVISORS = ['Isha Verma', 'Aarav Mehta', 'Sanjay Patil'];
 
-export const PM_ASSIGNMENT = { team: 'HVAC Team A', technician: 'Rohan Desai', supervisor: 'Demo Admin', leadDays: 7, autoAssign: true };
+export const PM_ASSIGNMENT = { team: 'HVAC Team A', technician: 'Rohan Desai', supervisor: 'Isha Verma', leadDays: 7, autoAssign: true };
 
-export const NOTIFICATIONS: NotificationRule[] = [
+export const NOTIFICATIONS: NotificationRule[] = mockOnly(() => [
   { event: 'Work order generated', recipients: 'Assigned technician, Supervisor', channel: 'Email + In-app', enabled: true },
   { event: 'Due in 7 days', recipients: 'Assigned team', channel: 'In-app', enabled: true },
   { event: 'Meter threshold reached', recipients: 'Supervisor', channel: 'Email', enabled: true },
   { event: 'Work order overdue', recipients: 'Supervisor, Facility Manager', channel: 'Email + SMS', enabled: false }
-];
+], [] as never[]);
 
-export const PM_HISTORY: HistoryEntry[] = [
-  { date: '27 Sep 2026', title: 'Q3 PM completed', detail: 'WO-24-01562 closed for CH-00123, CH-00124, CH-00125', by: 'Rohan Desai' },
-  { date: '12 Aug 2026', title: 'Meter interval changed', detail: 'Interval updated from 1,200 to 1,000 Hours', by: 'Demo Admin' },
-  { date: '27 Jun 2026', title: 'Q2 PM completed', detail: 'WO-24-01288 closed with 2 findings', by: 'Kabir Shah' },
-  { date: '27 Mar 2026', title: 'Q1 PM completed', detail: 'WO-24-00941 closed', by: 'Rohan Desai' },
-  { date: '15 Jan 2026', title: 'Maintenance type created', detail: 'Chiller – Quarterly PM (MT-PM) created from template', by: 'Demo Admin' }
-];
+export const PM_HISTORY: HistoryEntry[] = mockOnly(() => [
+  { date: sampleStamp(-65), title: 'Q3 PM completed', detail: 'WO-0008 closed for AST-0004, AST-0005, AST-0002', by: 'Rohan Desai' },
+  { date: sampleStamp(-111), title: 'Meter interval changed', detail: 'Interval updated from 1,200 to 1,000 Hours', by: 'Isha Verma' },
+  { date: sampleStamp(-157), title: 'Q2 PM completed', detail: 'WO-0013 closed with 2 findings', by: 'Kabir Shah' },
+  { date: sampleStamp(-249), title: 'Q1 PM completed', detail: 'WO-0002 closed', by: 'Rohan Desai' },
+  { date: sampleStamp(-320), title: 'Maintenance type created', detail: 'Chiller – Quarterly PM (MT-PM) created from template', by: 'Isha Verma' }
+], [] as never[]);

@@ -1,6 +1,6 @@
 import { Component, computed, effect, inject, signal, untracked } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { DateScopeService } from 'shared-ui';
+import { DateScopeService, sampleDay } from 'shared-ui';
 import {
   ArrowDown, ArrowLeftRight, Boxes, Box, CalendarDays, ChartColumn, ChartLine, Check, CircleCheck, Download, EllipsisVertical, Eye, Link,
   LucideAngularModule, RefreshCw, Search, Wrench, X
@@ -12,7 +12,7 @@ import {
 
 type Tab = 'txn' | 'wo' | 'wip' | 'consumption';
 
-const TODAY_ISO = '2026-12-01';
+const TODAY_ISO = sampleDay(0);
 
 function linked(list: Txn[], source: Source): number {
   return new Set(list.filter((t) => t.source === source).map((t) => t.ref)).size;
@@ -86,8 +86,8 @@ export class IntegrationWoWipPage {
   protected readonly typeFilter = signal<'' | TxnType>('');
   protected readonly sourceFilter = signal<'' | Source>('');
   protected readonly statusFilter = signal<'' | TxnStatus>('');
-  protected readonly from = signal('2026-11-01');
-  protected readonly to = signal('2026-11-27');
+  protected readonly from = signal(sampleDay(-26));
+  protected readonly to = signal(sampleDay(0));
   protected readonly page = signal(1);
   protected readonly pageSize = 5;
   protected readonly checked = signal<Set<number>>(new Set());
@@ -114,10 +114,10 @@ export class IntegrationWoWipPage {
     }
     const list = this.txns();
     return {
-      wo: DESIGN_KPIS.woLinked + linked(list, 'WO') - SEED.wo,
-      wip: DESIGN_KPIS.wipLinked + linked(list, 'WIP') - SEED.wip,
-      reserved: DESIGN_KPIS.reserved + reservedValue(list) - SEED.reserved,
-      issued: DESIGN_KPIS.issued + issuedValue(list) - SEED.issued
+      wo: linked(list, 'WO'),
+      wip: linked(list, 'WIP'),
+      reserved: reservedValue(list),
+      issued: issuedValue(list)
     };
   });
 

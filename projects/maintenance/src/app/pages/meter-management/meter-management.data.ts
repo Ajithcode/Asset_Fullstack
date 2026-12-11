@@ -1,3 +1,4 @@
+import { SAMPLE_ASSETS, mockOnly, sampleDay } from 'shared-ui';
 /** Seed data and types for the Meter Management screen. */
 
 export type MeterKind = 'Hour' | 'kWh' | 'Count' | 'km';
@@ -46,10 +47,14 @@ export const METER_TYPES: { type: MeterKind; label: string; unit: string }[] = [
 export const USED_FOR_OPTIONS = ['Preventive Maintenance', 'Condition-based Rules', 'Warranty Tracking', 'Energy Reporting'];
 
 /** Meters that are not in the list below (the list shows the first page only) */
-export const OTHER_METERS = { total: 243, active: 231, due: 12, overdue: 4 };
+const METERED = SAMPLE_ASSETS.filter((a) => a.status !== 'Disposed').length - 5;
+export const OTHER_METERS = mockOnly(
+  () => ({ total: METERED, active: METERED - 4, due: 3, overdue: 1 }),
+  { total: 0, active: 0, due: 0, overdue: 0 },
+);
 
 /** "Today" for the seed data */
-export const TODAY = '2026-11-27';
+export const TODAY = sampleDay(0);
 
 /** Builds `days` daily readings ending at `current` on `end`, rising by about `rate` a day */
 export function buildSeries(current: number, rate: number, days = 90, end = TODAY): ReadingPoint[] {
@@ -70,53 +75,53 @@ export function isoDate(d: Date): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
 
-export const SEED_METERS: Meter[] = [
+export const SEED_METERS: Meter[] = mockOnly(() => [
   {
-    asset: 'CH-00123', assetName: 'Chiller (500 TR)', icon: 'chiller', meterName: 'Run Hours', type: 'Hour',
-    current: 12_580, lastReading: 12_420, lastDate: '2026-11-20', status: 'Active',
+    asset: 'AST-0004', assetName: 'HVAC Chiller 120 TR', icon: 'chiller', meterName: 'Run Hours', type: 'Hour',
+    current: 12_580, lastReading: 12_420, lastDate: sampleDay(-7), status: 'Active',
     usedFor: ['Preventive Maintenance (every 1,000 hours)', 'Condition-based Rules (e.g., performance drop)'],
     series: buildSeries(12_580, 5.3)
   },
   {
-    asset: 'DG-00456', assetName: 'Diesel Generator (750 kVA)', icon: 'generator', meterName: 'Energy', type: 'kWh',
-    current: 245_320, lastReading: 241_900, lastDate: '2026-11-20', status: 'Active',
+    asset: 'AST-0001', assetName: 'Diesel Generator 250 kVA', icon: 'generator', meterName: 'Energy', type: 'kWh',
+    current: 245_320, lastReading: 241_900, lastDate: sampleDay(-7), status: 'Active',
     usedFor: ['Energy Reporting', 'Preventive Maintenance (every 50,000 kWh)'],
     series: buildSeries(245_320, 480)
   },
   {
-    asset: 'CP-00789', assetName: 'Chilled Water Pump', icon: 'pump', meterName: 'Runtime', type: 'Hour',
-    current: 3_860, lastReading: 3_710, lastDate: '2026-11-20', status: 'Active',
+    asset: 'AST-0025', assetName: 'Fire Pump', icon: 'pump', meterName: 'Runtime', type: 'Hour',
+    current: 3_860, lastReading: 3_710, lastDate: sampleDay(-7), status: 'Active',
     usedFor: ['Preventive Maintenance (every 500 hours)'],
     series: buildSeries(3_860, 21)
   },
   {
-    asset: 'CMP-00111', assetName: 'Air Compressor (75 kW)', icon: 'compressor', meterName: 'Cycles', type: 'Count',
-    current: 1_254, lastReading: 1_198, lastDate: '2026-11-20', status: 'Active',
+    asset: 'AST-0011', assetName: 'UPS', icon: 'compressor', meterName: 'Cycles', type: 'Count',
+    current: 1_254, lastReading: 1_198, lastDate: sampleDay(-7), status: 'Active',
     usedFor: ['Preventive Maintenance (every 250 cycles)', 'Warranty Tracking'],
     series: buildSeries(1_254, 8)
   },
   {
-    asset: 'VH-00234', assetName: 'Service Van (Toyota Hiace)', icon: 'vehicle', meterName: 'Distance', type: 'km',
-    current: 68_420, lastReading: 67_610, lastDate: '2026-11-20', status: 'Active',
+    asset: 'AST-0012', assetName: 'Forklift', icon: 'vehicle', meterName: 'Distance', type: 'km',
+    current: 68_420, lastReading: 67_610, lastDate: sampleDay(-7), status: 'Active',
     usedFor: ['Preventive Maintenance (every 10,000 km)'],
     series: buildSeries(68_420, 115)
   }
-];
+], [] as Meter[]);
 
-export const SEED_TASKS: MeterTask[] = [
-  { id: 'MT-001', asset: 'CH-00123', task: 'PM – Chiller Service', icon: 'wrench', interval: 1_000, lastDone: 12_000, status: 'Scheduled' },
-  { id: 'MT-002', asset: 'CH-00123', task: 'Condenser Cleaning', icon: 'filter', interval: 3_000, lastDone: 12_000, status: 'Planned' },
-  { id: 'MT-003', asset: 'CH-00123', task: 'Oil Change', icon: 'droplet', interval: 5_000, lastDone: 12_000, status: 'Planned' },
-  { id: 'MT-004', asset: 'CH-00123', task: 'Performance Check', icon: 'cog', interval: 10_000, lastDone: 12_000, status: 'Planned' },
-  { id: 'MT-005', asset: 'DG-00456', task: 'PM – Generator Service', icon: 'wrench', interval: 50_000, lastDone: 200_000, status: 'Scheduled' },
-  { id: 'MT-006', asset: 'DG-00456', task: 'Load Bank Test', icon: 'cog', interval: 100_000, lastDone: 200_000, status: 'Planned' },
-  { id: 'MT-007', asset: 'CP-00789', task: 'Pump Bearing Lubrication', icon: 'droplet', interval: 500, lastDone: 3_500, status: 'Scheduled' },
-  { id: 'MT-008', asset: 'CP-00789', task: 'Seal Inspection', icon: 'filter', interval: 2_000, lastDone: 2_000, status: 'Planned' },
-  { id: 'MT-009', asset: 'CMP-00111', task: 'Air Filter Replacement', icon: 'filter', interval: 250, lastDone: 1_000, status: 'Scheduled' },
-  { id: 'MT-010', asset: 'CMP-00111', task: 'Valve Overhaul', icon: 'cog', interval: 1_000, lastDone: 1_000, status: 'Planned' },
-  { id: 'MT-011', asset: 'VH-00234', task: 'Vehicle Service', icon: 'wrench', interval: 10_000, lastDone: 60_000, status: 'Scheduled' },
-  { id: 'MT-012', asset: 'VH-00234', task: 'Oil Change', icon: 'droplet', interval: 5_000, lastDone: 65_000, status: 'Planned' }
-];
+export const SEED_TASKS: MeterTask[] = mockOnly(() => [
+  { id: 'MT-001', asset: 'AST-0004', task: 'PM – Chiller Service', icon: 'wrench', interval: 1_000, lastDone: 12_000, status: 'Scheduled' },
+  { id: 'MT-002', asset: 'AST-0004', task: 'Condenser Cleaning', icon: 'filter', interval: 3_000, lastDone: 12_000, status: 'Planned' },
+  { id: 'MT-003', asset: 'AST-0004', task: 'Oil Change', icon: 'droplet', interval: 5_000, lastDone: 12_000, status: 'Planned' },
+  { id: 'MT-004', asset: 'AST-0004', task: 'Performance Check', icon: 'cog', interval: 10_000, lastDone: 12_000, status: 'Planned' },
+  { id: 'MT-005', asset: 'AST-0001', task: 'PM – Generator Service', icon: 'wrench', interval: 50_000, lastDone: 200_000, status: 'Scheduled' },
+  { id: 'MT-006', asset: 'AST-0001', task: 'Load Bank Test', icon: 'cog', interval: 100_000, lastDone: 200_000, status: 'Planned' },
+  { id: 'MT-007', asset: 'AST-0025', task: 'Pump Bearing Lubrication', icon: 'droplet', interval: 500, lastDone: 3_500, status: 'Scheduled' },
+  { id: 'MT-008', asset: 'AST-0025', task: 'Seal Inspection', icon: 'filter', interval: 2_000, lastDone: 2_000, status: 'Planned' },
+  { id: 'MT-009', asset: 'AST-0011', task: 'Air Filter Replacement', icon: 'filter', interval: 250, lastDone: 1_000, status: 'Scheduled' },
+  { id: 'MT-010', asset: 'AST-0011', task: 'Valve Overhaul', icon: 'cog', interval: 1_000, lastDone: 1_000, status: 'Planned' },
+  { id: 'MT-011', asset: 'AST-0012', task: 'Vehicle Service', icon: 'wrench', interval: 10_000, lastDone: 60_000, status: 'Scheduled' },
+  { id: 'MT-012', asset: 'AST-0012', task: 'Oil Change', icon: 'droplet', interval: 5_000, lastDone: 65_000, status: 'Planned' }
+], [] as MeterTask[]);
 
 export const RANGE_OPTIONS = [
   { days: 7, label: 'Last 7 Days' },

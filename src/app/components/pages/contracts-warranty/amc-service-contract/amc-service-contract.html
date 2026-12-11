@@ -15,7 +15,7 @@
   </header>
 
   <div class="kpis">
-    @for (k of kpis; track k.label) {
+    @for (k of kpis(); track k.label) {
       <div [class]="'kpi ' + k.tone"><span class="ic"><lucide-icon [img]="k.icon" [size]="22" /></span><div><small>{{ k.label }}</small><strong>{{ k.value }} <em>{{ k.sub }}</em></strong></div></div>
     }
   </div>
@@ -71,7 +71,7 @@
                 <div class="asset"><span class="thumb">{{ a.icon }}</span><strong>{{ a.name }}</strong></div>
                 <span class="muted">{{ a.no }} · {{ a.vendor }}</span>
                 <span>{{ a.scope }}</span>
-                <span class="muted">{{ aed(a.value) }} · Next {{ a.nextService }}</span>
+                <span class="muted">{{ inr(a.value) }} · Next {{ a.nextService }}</span>
                 <span [class]="'st ' + cls(a.status)">{{ a.status }}</span>
               </div>
             } @empty { <div class="empty">No contracts match the filters.</div> }
@@ -90,8 +90,8 @@
       } @else {
         <div class="table-wrap"><table>
           <thead><tr><th>Contract</th><th>Vendor</th><th>Contract Value</th><th>Billed (YTD)</th><th>Balance</th></tr></thead>
-          <tbody>@for (a of filtered(); track a.id) { <tr class="row" (click)="selectedId.set(a.id)"><td>{{ a.no }} – {{ a.name }}</td><td>{{ a.vendor }}</td><td>{{ aed(a.value) }}</td><td>{{ aed(a.value * 0.75) }}</td><td>{{ aed(a.value * 0.25) }}</td></tr> }
-            <tr><td colspan="2"><strong>Total</strong></td><td><strong>{{ aed(totalValue()) }}</strong></td><td></td><td></td></tr></tbody>
+          <tbody>@for (a of filtered(); track a.id) { <tr class="row" (click)="selectedId.set(a.id)"><td>{{ a.no }} – {{ a.name }}</td><td>{{ a.vendor }}</td><td>{{ inr(a.value) }}</td><td>{{ inr(a.value * 0.75) }}</td><td>{{ inr(a.value * 0.25) }}</td></tr> }
+            <tr><td colspan="2"><strong>Total</strong></td><td><strong>{{ inr(totalValue()) }}</strong></td><td></td><td></td></tr></tbody>
         </table></div>
       }
 
@@ -129,7 +129,7 @@
                 <dt>Vendor</dt><dd>{{ sel().vendor }}</dd>
                 <dt>Scope / Assets</dt><dd>{{ sel().scope }}</dd>
                 <dt>Contract Period</dt><dd>{{ sel().start }} – {{ sel().end }} ({{ sel().months }} Months)</dd>
-                <dt>Contract Value</dt><dd>{{ aed(sel().value) }}</dd>
+                <dt>Contract Value</dt><dd>{{ inr(sel().value) }}</dd>
                 <dt>SLA</dt><dd>{{ sel().sla }}</dd>
                 <dt>Status</dt><dd><span [class]="'pill ' + (sel().status === 'Expired' ? 'bad' : '')">{{ sel().status }}</span></dd>
               </dl>

@@ -147,7 +147,7 @@ export class RegulationStandardPage {
     return Array.from({ length: Math.min(8, s.linkedAssets) }, (_, i) => ({
       id: `AST-${String(2000 + i * 37 + s.code.length * 11).padStart(5, '0')}`,
       cls: classes[i % classes.length]!,
-      site: ['HQ Tower', 'Warehouse A', 'Clinic Block B', 'Data Centre'][i % 4]!,
+      site: ['Tech Park Office', 'Central Warehouse', 'Riverside Plant'][i % 3]!,
       status: (i < s.req[2] ? 'Non-Compliant' : i < s.req[2] + s.req[1] ? 'Partial' : 'Compliant') as StdStatus
     }));
   });

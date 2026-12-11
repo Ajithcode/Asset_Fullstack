@@ -1,7 +1,7 @@
 import { Component, DestroyRef, computed, inject, signal } from '@angular/core';
 import { McBreadcrumb } from '../mc-breadcrumb/mc-breadcrumb';
 import { FormsModule } from '@angular/forms';
-import { SiteScopeService, siteIdOf } from 'shared-ui';
+import { SAMPLE_ASSETS, SiteScopeService, siteIdOf, mockOnly, shellStamp } from 'shared-ui';
 
 type LocStatus = 'Located' | 'In Movement' | 'Last Seen > 24h' | 'Not Located';
 type LocSource = 'BLE' | 'RFID' | 'GPS' | 'Wi-Fi' | 'Manual';
@@ -81,19 +81,36 @@ interface ManualUpdate {
   at: string;
 }
 
-const TRACKING: Record<string, TrackingInfo> = {
-  'CNC-00123': { tech: 'BLE AoA', ageMin: 1, online: true, lastComm: '18 Nov 2026, 05:28 PM', led: true },
-  'AST-0012': { tech: 'GPS', ageMin: 1, online: true, lastComm: '05:27 PM', led: false },
-  'LAP-03211': { tech: 'Wi-Fi', ageMin: 2, online: true, lastComm: '05:26 PM', led: false },
-  'AST-0017': { tech: 'BLE', ageMin: 3, online: true, lastComm: '05:25 PM', led: true },
-  'PMP-00211': { tech: 'BLE', ageMin: 36, online: true, lastComm: '04:52 PM', led: true },
-  'MON-07710': { tech: 'RFID', ageMin: 2999, online: false, lastComm: '16 Nov 2026, 03:11 PM', led: false },
-  'TB-00992': { tech: 'RFID', ageMin: 168, online: true, lastComm: '02:40 PM', led: false },
-  'GSE-00567': { tech: 'GPS', ageMin: 176, online: true, lastComm: '02:32 PM', led: false },
-  'MED-00118': { tech: 'BLE', ageMin: 250, online: true, lastComm: '01:18 PM', led: true },
-  'RCK-00045': { tech: 'RFID', ageMin: 263, online: true, lastComm: '01:05 PM', led: false },
-  'PRJ-00310': { tech: 'BLE', ageMin: 23040, online: false, lastComm: '02 Nov 2026, 10:42 AM', led: true }
-};
+/** Tracking technology by asset type (forklifts GPS, trolleys and pallet jacks BLE, laptops Wi-Fi, fixed plant by barcode). */
+const TECH: Record<string, TrackingTech> = { flt: 'GPS', pjk: 'BLE', trl: 'BLE', lap: 'Wi-Fi' };
+
+interface Built { assets: TrackedAsset[]; tracking: Record<string, TrackingInfo> }
+
+/** One row per live (not disposed) sample asset; status follows the register and the IoT tag's network state. */
+function build(): Built {
+  const assets: TrackedAsset[] = [];
+  const tracking: Record<string, TrackingInfo> = {};
+  for (const a of SAMPLE_ASSETS.filter((x) => x.status !== 'Disposed')) {
+    const tech: TrackingTech = a.device ? (TECH[a.typeKey] ?? 'BLE') : TECH[a.typeKey] ?? 'Barcode';
+    const net = a.device?.network ?? 'Online';
+    const ageMin = a.status === 'Checked Out' ? 15 : a.device ? (net === 'Online' ? 2 + (a.id % 7) * 5 : net === 'Idle' ? 140 + a.id * 3 : 2900 + a.id * 40) : 600 + a.id * 20;
+    const status: LocStatus = a.status === 'Checked Out' ? 'In Movement' : net === 'Offline' ? (a.id % 2 ? 'Not Located' : 'Last Seen > 24h') : a.device && net === 'Idle' && a.status === 'Active' ? 'Located' : 'Located';
+    const loc = `${a.siteName} › ${a.zone}`;
+    const stamp = shellStamp(-Math.floor(ageMin / 1440), `${String(8 + (a.id % 9)).padStart(2, '0')}:${String((a.id * 7) % 60).padStart(2, '0')}`);
+    tracking[a.tag] = { tech, ageMin, online: net !== 'Offline', lastComm: stamp, led: tech === 'BLE' };
+    assets.push({
+      id: a.tag, name: a.name.replace(/ 14"$/, ''), category: a.category, site: a.siteName, area: a.zone, custodian: a.custodian || '—', lastSeen: stamp, status,
+      model: a.model, serial: a.serial, tagId: a.device?.tagId ?? '—', source: a.device ? 'IoT tag' : 'Register', condition: a.condition, movement: status === 'In Movement' ? 'Checked out' : 'Stationary',
+      assignedLocation: loc, expectedLocation: loc, expectedReason: status === 'In Movement' ? 'Open check-out' : 'Assigned location', lastKnownLocation: loc, assignedTo: a.department,
+      locSource: (tech === 'Barcode' ? 'Manual' : tech) as LocSource, confidence: net === 'Online' ? 96 - (a.id % 5) : net === 'Idle' ? 80 : 40, accuracy: tech === 'GPS' ? '± 5 m' : '± 3 m',
+      deviceHealth: !a.device ? 'Good' : net === 'Offline' ? 'Offline' : a.device.battery < 40 ? 'Low Battery' : 'Good', battery: a.device ? a.device.battery : null,
+      freshness: ageMin <= 60 ? 'Fresh' : ageMin <= 1440 ? 'Aging' : 'Stale'
+    });
+  }
+  return { assets, tracking };
+}
+const BUILT: Built = mockOnly(() => build(), { assets: [], tracking: {} });
+const TRACKING: Record<string, TrackingInfo> = BUILT.tracking;
 
 @Component({
   selector: 'app-current-location',
@@ -110,45 +127,20 @@ export class CurrentLocation {
     inject(DestroyRef).onDestroy(() => this.timers.forEach((t) => clearTimeout(t)));
   }
 
-  readonly assets: TrackedAsset[] = [
-    { id: 'CNC-00123', name: 'CNC Machine', category: 'Production Equipment', site: 'Plant A', area: 'Shop Floor › Line-02', custodian: 'Rohan Desai', lastSeen: '18 Nov 2026, 05:28 PM', status: 'Located', model: 'VF-3SS', serial: 'VF3SS-784521', tagId: 'BLE-9F3A21', source: 'BLE (±0.8 m)', condition: 'In Use', movement: 'Stationary (Since 2h 14m)',
-      assignedLocation: 'Plant A › Shop Floor › Line-02', expectedLocation: 'Plant A › Shop Floor › Line-02', expectedReason: 'Assigned location', lastKnownLocation: 'Plant A › Shop Floor › Line-02', assignedTo: 'Production', locSource: 'BLE', confidence: 96, accuracy: '±0.8 m', deviceHealth: 'Good', battery: 82, freshness: 'Live (< 1 min)' },
-    { id: 'AST-0012', name: 'Forklift', category: 'Material Handling', site: 'Yard', area: 'Gate B', custodian: 'Vikram J.', lastSeen: '05:27 PM', status: 'Located', model: 'FL-25', serial: 'FL25-110442', tagId: 'GPS-1A22B0', source: 'GPS (±3 m)', condition: 'In Use', movement: 'Stationary (Since 40m)',
-      assignedLocation: 'Yard › Parking Bay P2', expectedLocation: 'Yard › Parking Bay P2', expectedReason: 'Assigned location (no open movement)', lastKnownLocation: 'Yard › Gate B', assignedTo: 'Logistics', locSource: 'GPS', confidence: 88, accuracy: '±3 m', deviceHealth: 'Good', battery: 64, freshness: 'Live (1 min)' },
-    { id: 'LAP-03211', name: 'Laptop', category: 'IT Equipment', site: 'HQ', area: 'Floor 16 › Workspace-1624', custodian: 'Neha K.', lastSeen: '05:26 PM', status: 'Located', model: 'ThinkPad T14', serial: 'PF3K9921', tagId: 'WIFI-77C1', source: 'Wi-Fi (±5 m)', condition: 'In Use', movement: 'Stationary (Since 6h)',
-      assignedLocation: 'HQ › Floor 16 › Workspace-1624', expectedLocation: 'HQ › Floor 16 › Workspace-1624', expectedReason: 'Assigned location', lastKnownLocation: 'HQ › Floor 16 › Workspace-1624', assignedTo: 'IT – End User', locSource: 'Wi-Fi', confidence: 72, accuracy: '±5 m', deviceHealth: 'Good', battery: 47, freshness: 'Fresh (2 min)' },
-    { id: 'AST-0017', name: 'Trolley', category: 'Operations Trolley', site: 'Plant A', area: 'Assembly Station-S3', custodian: 'Sanjay P.', lastSeen: '05:25 PM', status: 'In Movement', model: 'TR-200', serial: 'TR200-3381', tagId: 'BLE-5D90E4', source: 'BLE (±1.2 m)', condition: 'In Use', movement: 'Moving',
-      assignedLocation: 'Plant A › Assembly Station-S1', expectedLocation: 'Plant A › Assembly Station-S3', expectedReason: 'Approved movement MR-2026-01482 (S1 → S3)', lastKnownLocation: 'Plant A › Assembly Station-S3', assignedTo: 'Operations', locSource: 'BLE', confidence: 81, accuracy: '±1.2 m', deviceHealth: 'Good', battery: 58, freshness: 'Live (3 min)' },
-    { id: 'PMP-00211', name: 'Water Pump', category: 'Utility', site: 'Plant B', area: 'Utility Room', custodian: 'Meera I.', lastSeen: '04:52 PM', status: 'Located', model: 'WP-90', serial: 'WP90-5521', tagId: 'BLE-2B71C8', source: 'BLE (±1 m)', condition: 'In Use', movement: 'Stationary (Since 3d)',
-      assignedLocation: 'Plant B › Utility Room', expectedLocation: 'Plant B › Utility Room', expectedReason: 'Assigned location', lastKnownLocation: 'Plant B › Utility Room', assignedTo: 'Facilities', locSource: 'BLE', confidence: 93, accuracy: '±1 m', deviceHealth: 'Low Battery', battery: 14, freshness: 'Fresh (36 min)' },
-    { id: 'MON-07710', name: 'Monitor', category: 'IT Accessory', site: 'HQ', area: 'Floor 16 › IT Store', custodian: '—', lastSeen: '16 Nov 2026, 03:11 PM', status: 'Last Seen > 24h', model: 'U2723QE', serial: 'CN0W9921', tagId: 'RFID-8812', source: 'RFID', condition: 'In Store', movement: 'Stationary (Since 5d)',
-      assignedLocation: 'HQ › Floor 12 › IT Store', expectedLocation: 'HQ › Floor 12 › IT Store', expectedReason: 'Assigned location', lastKnownLocation: 'HQ › Floor 16 › IT Store', assignedTo: 'IT Stores', locSource: 'RFID', confidence: 55, accuracy: 'Zone level', deviceHealth: 'No Recent Reads', battery: null, freshness: 'Stale (2d 2h)' },
-    { id: 'TB-00992', name: 'Tool Box', category: 'Tools & Spares', site: 'Plant A', area: 'Maintenance Store', custodian: '—', lastSeen: '02:40 PM', status: 'Located', model: 'TB-12', serial: 'TB12-0092', tagId: 'RFID-4410', source: 'RFID', condition: 'In Store', movement: 'Stationary (Since 2d)',
-      assignedLocation: 'Plant A › Maintenance Store', expectedLocation: 'Plant A › Maintenance Store', expectedReason: 'Assigned location', lastKnownLocation: 'Plant A › Maintenance Store', assignedTo: 'Maintenance', locSource: 'RFID', confidence: 90, accuracy: 'Zone level', deviceHealth: 'Good', battery: null, freshness: 'Fresh (2h 48m)' },
-    { id: 'GSE-00567', name: 'Baggage Tug (GSE)', category: 'GSE', site: 'Airport', area: 'GSE Yard Zone-A', custodian: 'Kabir S.', lastSeen: '02:32 PM', status: 'Located', model: 'BT-50', serial: 'BT50-7712', tagId: 'GPS-9C03D1', source: 'GPS (±2 m)', condition: 'In Use', movement: 'Stationary (Since 1h)',
-      assignedLocation: 'Airport › GSE Yard Zone-B', expectedLocation: 'Airport › GSE Yard Zone-B', expectedReason: 'Assigned location (no open movement)', lastKnownLocation: 'Airport › GSE Yard Zone-A', assignedTo: 'Ground Operations', locSource: 'GPS', confidence: 91, accuracy: '±2 m', deviceHealth: 'Good', battery: 76, freshness: 'Fresh (2h 56m)' },
-    { id: 'MED-00118', name: 'Medical Cart', category: 'Healthcare Equipment', site: 'Hospital', area: 'OT Block OT-03', custodian: 'Dr. Reem', lastSeen: '01:18 PM', status: 'Located', model: 'MC-40', serial: 'MC40-9921', tagId: 'BLE-7E10A9', source: 'BLE (±1 m)', condition: 'In Use', movement: 'Stationary (Since 4h)',
-      assignedLocation: 'Hospital › OT Block OT-03', expectedLocation: 'Hospital › OT Block OT-03', expectedReason: 'Assigned location', lastKnownLocation: 'Hospital › OT Block OT-03', assignedTo: 'Surgery', locSource: 'BLE', confidence: 89, accuracy: '±1 m', deviceHealth: 'Weak Signal', battery: 69, freshness: 'Fresh (4h 10m)' },
-    { id: 'RCK-00045', name: 'Server Rack', category: 'IT Infrastructure', site: 'DC-01', area: 'Row-B Rack-12', custodian: '—', lastSeen: '01:05 PM', status: 'Located', model: 'RK-42U', serial: 'RK42-0045', tagId: 'RFID-1190', source: 'RFID', condition: 'In Use', movement: 'Stationary (Since 30d)',
-      assignedLocation: 'DC-01 › Row-B Rack-12', expectedLocation: 'DC-01 › Row-B Rack-12', expectedReason: 'Assigned location', lastKnownLocation: 'DC-01 › Row-B Rack-12', assignedTo: 'IT Infrastructure', locSource: 'RFID', confidence: 98, accuracy: 'Zone level', deviceHealth: 'Good', battery: null, freshness: 'Fresh (4h 23m)' },
-    { id: 'PRJ-00310', name: 'Projector', category: 'IT Equipment', site: 'HQ', area: 'Floor 14 › Meeting Room 1402', custodian: '—', lastSeen: '02 Nov 2026, 10:42 AM', status: 'Not Located', model: 'EB-L520U', serial: 'X7JK001234', tagId: 'BLE-3C44F2', source: 'BLE (no signal)', condition: 'Unknown', movement: 'Unknown',
-      assignedLocation: 'HQ › Floor 14 › Meeting Room 1402', expectedLocation: 'HQ › Floor 14 › Meeting Room 1402', expectedReason: 'Assigned location', lastKnownLocation: 'HQ › Floor 14 › Meeting Room 1402', assignedTo: 'Facilities – AV', locSource: 'BLE', confidence: 0, accuracy: '—', deviceHealth: 'Offline', battery: 0, freshness: 'No signal (16d)' }
-  ];
+  readonly assets: TrackedAsset[] = BUILT.assets;
 
   /**
    * Location-state buckets. Every asset is in exactly one bucket, so
    * Total Assets is computed as their sum and always reconciles.
    */
-  readonly buckets = [
-    { label: 'Located', count: 42760, tone: 'green' },
-    { label: 'Last Seen > 24h', count: 4210, tone: 'amber' },
-    { label: 'Not Located', count: 2710, tone: 'red' },
-    { label: 'In Movement', count: 320, tone: 'blue' }
-  ];
+  readonly buckets = (['Located', 'Last Seen > 24h', 'Not Located', 'In Movement'] as LocStatus[]).map((label) => ({
+    label, count: this.assets.filter((x) => x.status === label).length,
+    tone: label === 'Located' ? 'green' : label === 'Last Seen > 24h' ? 'amber' : label === 'Not Located' ? 'red' : 'blue'
+  }));
   readonly totalAssets = this.buckets.reduce((s, b) => s + b.count, 0);
   readonly totalLabel = this.totalAssets.toLocaleString('en-US');
-  /** Shared figure – the same value is shown on Custody Management. */
-  readonly underCustody = 18450;
+  /** Assets with a named custodian. */
+  readonly underCustody = this.assets.filter((x) => x.custodian !== '—').length;
 
   readonly kpis = [
     { label: 'Total Assets', value: this.totalLabel, tone: 'purple' },
@@ -163,7 +155,7 @@ export class CurrentLocation {
     'Total ' + this.totalLabel + ' = ' + this.buckets.map((b) => b.label + ' ' + b.count.toLocaleString('en-US')).join(' + ') +
     '. Under Custody is an independent dimension (assets with a named custodian) and is not part of the total.';
 
-  readonly sites = ['Plant A', 'Plant B', 'HQ', 'Yard', 'Airport', 'Hospital', 'DC-01'];
+  readonly sites = ['Riverside Plant', 'Central Warehouse', 'Tech Park Office'];
   readonly categories = [...new Set(this.assets.map((a) => a.category))];
   readonly statuses: LocStatus[] = ['Located', 'In Movement', 'Last Seen > 24h', 'Not Located'];
   readonly reconResults: ReconResult[] = ['Matched', 'Mismatch', 'Resolved (Verified)', 'Mismatch Confirmed', 'Not Located'];
@@ -177,19 +169,17 @@ export class CurrentLocation {
   view = signal<'map' | 'floor'>('map');
   tab = signal<'details' | 'history'>('details');
   listTab = signal<'list' | 'recon'>('list');
-  selectedId = signal('CNC-00123');
+  selectedId = signal('AST-0012');
 
   /** Manual location verifications, keyed by asset id (local only). */
-  verifications = signal<Record<string, Verification>>({
-    'RCK-00045': { location: 'DC-01 › Row-B Rack-12', by: 'Faisal A.', at: '15 Nov 2026, 10:04 AM', note: 'Quarterly DC audit' }
-  });
+  verifications = signal<Record<string, Verification>>({});
   verifying = signal(false);
   verifyLocation = signal('');
   verifyNote = signal('');
 
   /** Location Freshness Policy – thresholds are configurable per tracking technology / asset type (BE). */
   policies = signal<FreshnessPolicy[]>([
-    { key: 'gps', tech: 'GPS', assetType: 'Vehicles / GSE', freshMin: 15, staleMin: 60 },
+    { key: 'gps', tech: 'GPS', assetType: 'Vehicles / MHE', freshMin: 15, staleMin: 60 },
     { key: 'aoa', tech: 'BLE AoA', assetType: 'Production equipment', freshMin: 15, staleMin: 120 },
     { key: 'ble', tech: 'BLE', assetType: 'Trolleys / carts / pumps', freshMin: 120, staleMin: 480 },
     { key: 'uwb', tech: 'UWB', assetType: 'High-value tools', freshMin: 5, staleMin: 30 },
@@ -201,7 +191,7 @@ export class CurrentLocation {
   showPolicy = signal(false);
 
   /** Tracking enabled / disabled per asset (FE toggle; default enabled). */
-  trackingOff = signal<Record<string, boolean>>({ 'PRJ-00310': true });
+  trackingOff = signal<Record<string, boolean>>({ 'AST-0022': true });
 
   /** Manual location updates (FE) with reason and audit note, keyed by asset id. */
   manualUpdates = signal<Record<string, ManualUpdate>>({});
@@ -210,7 +200,7 @@ export class CurrentLocation {
   manualReason = signal('');
   manualNote = signal('');
   readonly manualReasons = ['Tag not reporting', 'Device battery dead', 'Physical audit / cycle count', 'Asset moved without tag', 'Correction of wrong reading', 'Other'];
-  readonly manualLocations = ['Plant A › Shop Floor › Line-01', 'Plant A › Shop Floor › Line-02', 'Plant A › Maintenance Store', 'Plant B › Utility Room', 'HQ › Floor 12 › IT Store', 'HQ › Floor 16 › IT Store', 'Yard › Parking Bay P2', 'Airport › GSE Yard Zone-B', 'DC-01 › Row-B Rack-12'];
+  readonly manualLocations = ['Riverside Plant › Zone A', 'Riverside Plant › Zone A', 'Riverside Plant › Store', 'Central Warehouse › Store', 'Tech Park Office › Floor 1 › Store', 'Tech Park Office › Floor 1', 'Loading Bay › Parking Bay P2', 'Central Warehouse › Zone B', 'Tech Park Office › Floor 1'];
 
   /** Locate Asset / Flash LED command state (device command service). */
   ledState = signal<Record<string, LedState>>({});
@@ -219,8 +209,8 @@ export class CurrentLocation {
   /** Multi-status example (section 8): independent status dimensions, each owned by its module. */
   readonly multiStatus = [
     { dim: 'Lifecycle', value: 'Active', owner: 'Assets', src: 'LM' },
-    { dim: 'Current Location', value: 'Warehouse B – Zone 03', owner: 'Location service', src: 'FD' },
-    { dim: 'Assigned Location', value: 'Warehouse A', owner: 'Assignment', src: 'FE' },
+    { dim: 'Current Location', value: 'Central Warehouse › Zone B', owner: 'Location service', src: 'FD' },
+    { dim: 'Assigned Location', value: 'Central Warehouse', owner: 'Assignment', src: 'FE' },
     { dim: 'Motion', value: 'Moving', owner: 'Tracking & IoT', src: 'FD' },
     { dim: 'Tracking', value: 'Online', owner: 'Tracking & IoT', src: 'FD' },
     { dim: 'Assignment', value: 'Operations Department', owner: 'Assignment', src: 'FE' },

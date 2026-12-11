@@ -1,32 +1,38 @@
 import { Box, ChartColumn, ChartPie, Clock, Coins, Factory, FileText, Gauge, KeyRound, List, Snowflake, TriangleAlert, CircleAlert } from 'lucide-angular';
+import { FIN_YEAR, FinLedger, sampleDay } from 'shared-ui';
 import { FinPageConfig, Row, Tone } from '../shared/fin.models';
 import { inr, formatCell, hoursBetween, toNumber } from '../shared/fin-format';
-import { C, CATEGORIES, MONTHS_YTD, PERIOD_YTD, bars, k, line, reportsTab } from './common';
+import { C, CATEGORIES, MONTHS_YTD, PERIOD_YTD, bars, line, reportsTab } from './common';
 
 const CAUSE_TONES: Record<string, Tone> = {
-  'Component Failure': 'red', 'Planned Maintenance': 'purple', 'Fuel Supply Issue': 'amber', 'Controller Fault': 'pink', 'Network Outage': 'amber',
-  Overheating: 'pink', 'Sensor Failure': 'amber', 'Battery Fault': 'pink', 'Preventive Overrun': 'purple', 'Cooling Issue': 'amber'
+  'Equipment Failure': 'red', 'Preventive Maintenance': 'purple', 'Spare Parts Delay': 'amber', 'Power / Utility Issue': 'pink', 'Operator / Human Error': 'amber', Other: 'purple'
 };
-
-const RAW: [string, string, string, string, string, string, number, string][] = [
-  ['AST-0004', 'HVAC Chiller 120 TR', 'HVAC', 'Component Failure', '10 Nov 2026 08:30', '11 Nov 2026 14:30', 1_450, 'Riverside Plant – Zone A'],
-  ['AST-0006', 'Air Handling Unit', 'HVAC', 'Planned Maintenance', '08 Nov 2026 22:00', '09 Nov 2026 06:00', 1_200, 'Riverside Plant – Zone C'],
-  ['AST-0002', 'Diesel Generator 500 kVA', 'Power Generation', 'Fuel Supply Issue', '05 Nov 2026 10:00', '05 Nov 2026 18:00', 3_200, 'Riverside Plant – Zone B'],
-  ['AST-0008', 'Transformer 1 MVA', 'Electrical', 'Controller Fault', '02 Nov 2026 09:15', '03 Nov 2026 12:15', 1_800, 'Riverside Plant – Zone A'],
-  ['AST-0028', 'CCTV Camera - Dome', 'Security', 'Network Outage', '28 Oct 2026 14:00', '28 Oct 2026 17:30', 750, 'Riverside Plant – Zone A'],
-  ['AST-0012', 'Electric Forklift 2 Ton', 'Material Handling', 'Overheating', '25 Oct 2026 11:00', '26 Oct 2026 09:00', 2_950, 'Riverside Plant – Zone A'],
-  ['AST-0027', 'Fire Pump', 'Fire & Safety', 'Sensor Failure', '20 Oct 2026 08:45', '20 Oct 2026 13:15', 1_600, 'Riverside Plant – Zone A'],
-  ['AST-0054', 'UPS 60 kVA', 'Electrical', 'Battery Fault', '18 Oct 2026 10:00', '18 Oct 2026 16:00', 2_400, 'Tech Park Office – Floor 2'],
-  ['AST-0045', 'Air Compressor', 'Mechanical', 'Preventive Overrun', '12 Oct 2026 09:00', '12 Oct 2026 12:30', 2_300, 'Riverside Plant – Zone A'],
-  ['AST-0049', 'Server Room (IT)', 'IT', 'Cooling Issue', '08 Oct 2026 13:00', '08 Oct 2026 20:00', 3_500, 'Tech Park Office – Floor 2']
-];
 
 function compute(row: Row): Row {
   const downtime = hoursBetween(row['startTime'], row['endTime']);
   return { ...row, downtime, downtimeCost: Math.round(downtime * toNumber(row['costPerHour'])) };
 }
 
-export const DOWNTIME_COST: FinPageConfig = {
+export const DOWNTIME_COST = (l: FinLedger): FinPageConfig => {
+  const t = l.totals;
+  const hoursElapsed = Math.max(24, (new Date(sampleDay(0) + 'T00:00:00').getTime() - new Date(`${FIN_YEAR}-01-01T00:00:00`).getTime()) / 3_600_000);
+  const live = l.assets.filter((a) => a.status !== 'Disposed' && a.status !== 'In Storage').length;
+  const availability = live ? Math.max(0, 100 - (t.downtimeHours / (live * hoursElapsed)) * 100) : 100;
+  const ytd = l.downtime.filter((d) => d.startIso.startsWith(String(FIN_YEAR)));
+  const causeTotals = new Map<string, number>();
+  for (const d of ytd) causeTotals.set(d.cause, (causeTotals.get(d.cause) ?? 0) + Math.round(d.hours * d.costPerHour));
+  const palette = [C.purple, C.blue, C.green, '#f5b700', C.pink, C.lavender];
+  const sortedCauses = [...causeTotals.entries()].sort((a, b) => b[1] - a[1]);
+  const slices = sortedCauses.slice(0, 5).map(([name, value], i) => ({ name, value, color: palette[i] }));
+  const others = sortedCauses.slice(5).reduce((a, [, v]) => a + v, 0);
+  if (others) slices.push({ name: 'Others', value: others, color: palette[5] });
+  const cats = [...new Set(ytd.map((d) => d.category))].map((category) => {
+    const list = ytd.filter((d) => d.category === category);
+    const hours = list.reduce((a, d) => a + d.hours, 0);
+    const cost = list.reduce((a, d) => a + Math.round(d.hours * d.costPerHour), 0);
+    return { category, events: list.length, hours, avg: hours ? Math.round(cost / hours) : 0, cost };
+  }).sort((a, b) => b.cost - a.cost);
+  return {
   slug: 'downtime-cost',
   title: 'Downtime Cost',
   subtitle: 'Track asset unavailability, production loss and the financial impact of downtime.',
@@ -35,12 +41,12 @@ export const DOWNTIME_COST: FinPageConfig = {
   addLabel: 'Add Downtime',
   actions: ['import', 'export'],
   kpis: [
-    { label: 'Total Downtime Cost', value: 'INR 1,276,500', icon: Coins, tone: 'purple' },
-    { label: 'Total Downtime', value: '432.5 hrs', icon: TriangleAlert, tone: 'red' },
-    { label: 'No. of Downtime Events', value: '86', icon: KeyRound, tone: 'purple' },
-    { label: 'Avg. Cost per Hour', value: 'INR 2,951 /hr', icon: ChartColumn, tone: 'purple' },
-    { label: 'Asset Availability', value: '98.4%', icon: Gauge, tone: 'green', valueTone: 'good' },
-    { label: 'Est. Production Loss Value', value: 'INR 946,000', icon: Factory, tone: 'purple' }
+    { label: 'Total Downtime Cost', value: inr(t.downtime), icon: Coins, tone: 'purple' },
+    { label: 'Total Downtime', value: `${formatCell(t.downtimeHours, 'dec1')} hrs`, icon: TriangleAlert, tone: 'red' },
+    { label: 'No. of Downtime Events', value: String(t.downtimeEvents), icon: KeyRound, tone: 'purple' },
+    { label: 'Avg. Cost per Hour', value: `${inr(t.downtimeHours ? Math.round(t.downtime / t.downtimeHours) : 0)} /hr`, icon: ChartColumn, tone: 'purple' },
+    { label: 'Asset Availability', value: `${availability.toFixed(1)}%`, icon: Gauge, tone: 'green', valueTone: 'good' },
+    { label: 'Avg. Downtime per Event', value: `${formatCell(t.downtimeEvents ? t.downtimeHours / t.downtimeEvents : 0, 'dec1')} hrs`, icon: Factory, tone: 'purple' }
   ],
   tabs: [
     { label: 'Downtime Register', icon: List, view: { kind: 'main' } },
@@ -52,7 +58,8 @@ export const DOWNTIME_COST: FinPageConfig = {
   ],
   register: {
     columns: [
-      { key: 'assetId', label: 'Asset ID', link: true },
+      { key: 'eventId', label: 'Event ID', link: true },
+      { key: 'assetId', label: 'Asset ID' },
       { key: 'assetName', label: 'Asset Name', required: true },
       { key: 'category', label: 'Category', options: CATEGORIES },
       { key: 'cause', label: 'Downtime Cause', pill: CAUSE_TONES },
@@ -64,16 +71,16 @@ export const DOWNTIME_COST: FinPageConfig = {
       { key: 'status', label: 'Status', status: true, options: ['Closed', 'Open'] },
       { key: 'location', label: 'Location', hidden: true }
     ],
-    rows: RAW.map(([assetId, assetName, category, cause, startTime, endTime, costPerHour, location]) =>
-      compute({ assetId, assetName, category, cause, startTime, endTime, costPerHour, status: 'Closed', location })),
-    idKey: 'assetId',
+    rows: l.downtime.map((d, i) =>
+      compute({ eventId: `DT-${String(i + 1).padStart(4, '0')}`, assetId: d.tag, assetName: d.name, category: d.category, cause: d.cause, startTime: d.start, endTime: d.end, costPerHour: d.costPerHour, status: 'Closed', location: d.location })),
+    idKey: 'eventId',
     dateKey: 'startTime',
-    searchKeys: ['assetId', 'assetName', 'cause'],
+    searchKeys: ['eventId', 'assetId', 'assetName', 'cause'],
     searchPlaceholder: 'Search by asset ID, asset name...',
     filters: [{ key: 'category', label: 'Asset Category' }, { key: 'cause', label: 'Downtime Cause' }, { key: 'status', label: 'Status' }],
     compute,
     defaults: () => ({ category: 'HVAC', cause: 'Component Failure', status: 'Open' }),
-    card: { title: 'assetId', subtitle: 'assetName', figure: 'downtimeCost', figureLabel: 'Downtime Cost' }
+    card: { title: 'eventId', subtitle: 'assetName', figure: 'downtimeCost', figureLabel: 'Downtime Cost' }
   },
   layout: [
     {
@@ -83,16 +90,12 @@ export const DOWNTIME_COST: FinPageConfig = {
         [
           {
             id: 'trend', type: 'combo', title: 'Downtime Cost Trend', icon: ChartColumn, labels: MONTHS_YTD, yTitle: 'Cost (INR)',
-            series: [bars('Downtime Cost (INR)', k([86, 92, 104, 98, 116, 128, 112, 118, 110, 122, 132])), line('Downtime (hrs)', [25, 28, 30, 32, 36, 38, 36, 37, 35, 38, 40])],
-            rightMax: 50
+            series: [bars('Downtime Cost (INR)', l.monthly.downtime), line('Downtime (hrs)', l.monthly.downtimeHours)],
+            rightMax: Math.max(10, Math.ceil(Math.max(...l.monthly.downtimeHours, 1) * 1.3))
           },
           {
-            id: 'byCause', type: 'donut', title: 'Downtime Cost by Cause', icon: ChartPie, center: 'INR 1,276,500',
-            slices: [
-              { name: 'Component Failure', value: 362_400, color: C.purple }, { name: 'Controller Fault', value: 218_700, color: C.blue },
-              { name: 'Overheating', value: 138_900, color: C.green }, { name: 'Planned Maintenance', value: 122_400, color: '#f5b700' },
-              { name: 'Network Outage', value: 99_500, color: C.pink }, { name: 'Others', value: 334_600, color: C.lavender }
-            ]
+            id: 'byCause', type: 'donut', title: 'Downtime Cost by Cause', icon: ChartPie, center: inr(t.downtime),
+            slices
           }
         ]
       ]
@@ -113,13 +116,11 @@ export const DOWNTIME_COST: FinPageConfig = {
         [{
           id: 'summary', type: 'table', title: 'Downtime Summary by Asset Category', icon: FileText,
           columns: [{ label: 'Asset Category' }, { label: 'Events', type: 'int' }, { label: 'Downtime (hrs)', type: 'dec1' }, { label: 'Avg. Cost/hr (INR)', type: 'money' }, { label: 'Downtime Cost (INR)', type: 'money' }, { label: '% of Total', type: 'percent' }],
-          rows: [
-            ['HVAC', 18, 112.5, 1_664, 187_200, 14.7], ['Electrical', 14, 86, 2_985, 256_710, 20.1], ['Mechanical', 16, 78.5, 2_784, 218_510, 17.1],
-            ['ELV', 8, 42.5, 1_894, 80_495, 6.3], ['IT', 6, 36, 3_241, 116_676, 9.1], ['Security & Others', 24, 77, 2_681, 417_909, 32.7]
-          ],
-          total: ['Total', 86, 432.5, 2_951, 1_276_500, 100]
+          rows: cats.map((c) => [c.category, c.events, Math.round(c.hours * 10) / 10, c.avg, c.cost, t.downtime ? Math.round((c.cost / t.downtime) * 1000) / 10 : 0]),
+          total: ['Total', t.downtimeEvents, Math.round(t.downtimeHours * 10) / 10, t.downtimeHours ? Math.round(t.downtime / t.downtimeHours) : 0, t.downtime, 100]
         }]
       ]
     }
   ]
+};
 };

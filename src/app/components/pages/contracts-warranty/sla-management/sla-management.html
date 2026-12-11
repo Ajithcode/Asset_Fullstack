@@ -16,7 +16,7 @@
   </header>
 
   <div class="kpis">
-    @for (k of kpis; track k.label) {
+    @for (k of kpis(); track k.label) {
       <div [class]="'kpi ' + k.tone"><span class="ic"><lucide-icon [img]="k.icon" [size]="22" /></span><div><small>{{ k.label }}</small><strong>{{ k.value }} <em>{{ k.sub }}</em></strong></div></div>
     }
   </div>

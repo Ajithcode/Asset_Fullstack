@@ -1,7 +1,7 @@
 import { Component, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
-import { SiteScopeService, siteIdOf } from 'shared-ui';
+import { SiteScopeService, siteIdOf, mockOnly, shellDates, shellDateText } from 'shared-ui';
 import { McBreadcrumb } from '../mc-breadcrumb/mc-breadcrumb';
 
 /** Field classification: FE user entered, BE backend generated, FD field device, LM linked module. */
@@ -27,7 +27,7 @@ interface Viol extends Omit<Seed, 'ev' | 'closedIn' | 'note'> {
 }
 
 /** Reporting moment used for ages (sample data "now"). */
-const AS_OF = new Date('2026-11-20T17:30');
+const AS_OF = new Date(shellDateText('2026-11-20T17:30', '2026-11-20'));
 const HOUR = 3_600_000;
 const TARGET = 98;
 const ME = 'You (Asset Controller)';
@@ -45,22 +45,22 @@ const RULES: Rule[] = [
 ];
 
 const CUSTODIANS: Record<string, Custodian> = {
-  'Rohan Desai': { dept: 'IT Department', site: 'HQ', active: true, assets: 14, note: 'Active · EMP-01456' },
-  'Ananya R.': { dept: 'IT Department', site: 'HQ', active: false, assets: 6, note: 'Terminated 31 Oct 2026' },
-  'Vikram J.': { dept: 'Admin', site: 'HQ', active: true, assets: 9, note: 'Active · EMP-00877' },
-  'Neha K.': { dept: 'Warehouse', site: 'Plant A', active: true, assets: 12, note: 'Active · EMP-01102' },
-  'Sanjay P.': { dept: 'Maintenance', site: 'Plant A', active: true, assets: 11, note: 'Active · EMP-00321' },
-  'Meera I.': { dept: 'Maintenance', site: 'Plant B', active: true, assets: 16, note: 'Active · EMP-00555' },
-  'Kabir S.': { dept: 'Utilities', site: 'Plant B', active: true, assets: 10, note: 'Active · EMP-00990' },
-  'Dr. Reem': { dept: 'Biomedical', site: 'Hospital', active: true, assets: 13, note: 'Active · EMP-02210' },
-  'Layla S.': { dept: 'Logistics', site: 'DC-01', active: true, assets: 8, note: 'Active · EMP-01877' },
-  'Aarav M.': { dept: 'Logistics', site: 'DC-01', active: false, assets: 5, note: 'Resigned – notice ended 11 Nov 2026' }
+  'Rohan Desai': { dept: 'IT Department', site: 'Tech Park Office', active: true, assets: 14, note: 'Active · EMP-01456' },
+  'Ananya R.': { dept: 'IT Department', site: 'Tech Park Office', active: false, assets: 6, note: 'Terminated 31 Oct 2026' },
+  'Vikram Joshi': { dept: 'Admin', site: 'Tech Park Office', active: true, assets: 9, note: 'Active · EMP-00877' },
+  'Neha Kulkarni': { dept: 'Warehouse', site: 'Riverside Plant', active: true, assets: 12, note: 'Active · EMP-01102' },
+  'Sanjay Patil': { dept: 'Maintenance', site: 'Riverside Plant', active: true, assets: 11, note: 'Active · EMP-00321' },
+  'Meera Iyer': { dept: 'Maintenance', site: 'Central Warehouse', active: true, assets: 16, note: 'Active · EMP-00555' },
+  'Kabir Shah': { dept: 'Utilities', site: 'Central Warehouse', active: true, assets: 10, note: 'Active · EMP-00990' },
+  'Ananya Rao': { dept: 'Maintenance', site: 'Tech Park Office', active: true, assets: 13, note: 'Active · EMP-02210' },
+  'Isha Verma': { dept: 'Logistics', site: 'Tech Park Office', active: true, assets: 8, note: 'Active · EMP-01877' },
+  'Aarav Mehta': { dept: 'Logistics', site: 'Tech Park Office', active: false, assets: 5, note: 'Resigned – notice ended 11 Nov 2026' }
 };
 
 /** Assets in active custody per department (denominator for department compliance). */
 const DEPTS: { name: string; assets: number }[] = [
   { name: 'IT Department', assets: 64 }, { name: 'Admin', assets: 22 }, { name: 'Warehouse', assets: 40 }, { name: 'Maintenance', assets: 58 },
-  { name: 'Utilities', assets: 18 }, { name: 'Biomedical', assets: 26 }, { name: 'Logistics', assets: 20 }
+  { name: 'Utilities', assets: 18 }, { name: 'Maintenance', assets: 26 }, { name: 'Logistics', assets: 20 }
 ];
 
 /** Monthly compliance score (rule average); the current month is computed live. */
@@ -68,65 +68,65 @@ const TREND: { m: string; v: number }[] = [
   { m: 'Jun', v: 94.2 }, { m: 'Jul', v: 95.0 }, { m: 'Aug', v: 96.1 }, { m: 'Sep', v: 95.6 }, { m: 'Oct', v: 96.8 }
 ];
 
-const SEED: Seed[] = [
-  { id: 'CC-1058', rule: 'CR-01', assetId: 'AST-000127', assetName: 'Tool Kit (Heavy Duty)', custodian: 'Neha K.', site: 'Plant A', detected: '2026-11-20T15:20', sev: 'Medium', status: 'Open', txn: 'CT-2026-01503',
+const SEED: Seed[] = mockOnly(() => shellDates<Seed[]>([
+  { id: 'CC-1058', rule: 'CR-01', assetId: 'AST-0022', assetName: 'Tugger Trolley', custodian: 'Neha Kulkarni', site: 'Riverside Plant', detected: '2026-11-20T15:20', sev: 'Medium', status: 'Open', txn: 'CT-2026-01503',
     expected: 'Receiver acceptance by 20 Nov 2026, 03:20 PM (24 h window)', observed: 'Handover still pending acceptance',
-    ev: [['Handover initiated', '19 Nov 2026, 03:20 PM by Sanjay P.', 'FE'], ['Sender signature', 'Captured', 'FE'], ['Receiver acceptance', 'Not received', 'BE']] },
-  { id: 'CC-1057', rule: 'CR-01', assetId: 'AST-000088', assetName: 'Thermal Camera', custodian: 'Kabir S.', site: 'Plant B', detected: '2026-11-20T08:45', sev: 'Medium', status: 'Acknowledged', txn: 'CT-2026-01509',
+    ev: [['Handover initiated', '19 Nov 2026, 03:20 PM by Sanjay Patil', 'FE'], ['Sender signature', 'Captured', 'FE'], ['Receiver acceptance', 'Not received', 'BE']] },
+  { id: 'CC-1057', rule: 'CR-01', assetId: 'AST-0044', assetName: 'CCTV Camera - Bullet', custodian: 'Kabir Shah', site: 'Central Warehouse', detected: '2026-11-20T08:45', sev: 'Medium', status: 'Acknowledged', txn: 'CT-2026-01509',
     expected: 'Receiver acceptance by 20 Nov 2026, 08:45 AM (24 h window)', observed: 'Handover pending – awaiting role-change approval',
-    ev: [['Handover initiated', '19 Nov 2026, 08:45 AM by Meera I.', 'FE'], ['Approval', 'Pending – Maintenance Manager', 'LM'], ['Receiver acceptance', 'Not received', 'BE']] },
-  { id: 'CC-1056', rule: 'CR-02', assetId: 'AST-000341', assetName: 'Laptop (ThinkPad T14)', custodian: 'Ananya R.', site: 'HQ', detected: '2026-11-01T02:00', sev: 'High', status: 'Open', txn: 'CT-2026-01122',
+    ev: [['Handover initiated', '19 Nov 2026, 08:45 AM by Meera Iyer', 'FE'], ['Approval', 'Pending – Maintenance Manager', 'LM'], ['Receiver acceptance', 'Not received', 'BE']] },
+  { id: 'CC-1056', rule: 'CR-02', assetId: 'AST-0049', assetName: 'Business Laptop', custodian: 'Ananya R.', site: 'Tech Park Office', detected: '2026-11-01T02:00', sev: 'High', status: 'Open', txn: 'CT-2026-01122',
     expected: 'Custodian is an active employee', observed: 'Ananya R. – terminated 31 Oct 2026, asset not returned',
     ev: [['HR status (People360)', 'Terminated · 31 Oct 2026', 'LM'], ['Last HR sync', '20 Nov 2026, 02:00 AM', 'BE'], ['Assets still held', '6', 'BE']] },
-  { id: 'CC-1055', rule: 'CR-02', assetId: 'AST-000562', assetName: 'Barcode Scanner', custodian: 'Aarav M.', site: 'DC-01', detected: '2026-11-12T02:00', sev: 'High', status: 'Acknowledged', txn: 'CT-2026-01290',
-    expected: 'Custodian is an active employee', observed: 'Aarav M. – resigned, notice ended 11 Nov 2026',
+  { id: 'CC-1055', rule: 'CR-02', assetId: 'AST-0029', assetName: 'CCTV Camera - Dome', custodian: 'Aarav Mehta', site: 'Tech Park Office', detected: '2026-11-12T02:00', sev: 'High', status: 'Acknowledged', txn: 'CT-2026-01290',
+    expected: 'Custodian is an active employee', observed: 'Aarav Mehta – resigned, notice ended 11 Nov 2026',
     ev: [['HR status (People360)', 'Resigned · 11 Nov 2026', 'LM'], ['Exit clearance', 'Pending asset return', 'LM'], ['Assets still held', '5', 'BE']] },
-  { id: 'CC-1054', rule: 'CR-03', assetId: 'AST-000412', assetName: 'Drill (DCD996)', custodian: 'Kabir S.', site: 'Plant B', detected: '2026-11-15T17:00', sev: 'Medium', status: 'Open', txn: 'CT-2026-01340',
-    expected: 'Returned to Plant B › Utility Store by 15 Nov 2026, 05:00 PM', observed: 'Not returned – last seen Plant B › Utility Room',
-    ev: [['Expected return', '15 Nov 2026, 05:00 PM', 'FE'], ['Last location read', 'Plant B › Utility Room · 20 Nov 09:12 AM', 'FD'], ['Extension request', 'None', 'BE']] },
-  { id: 'CC-1053', rule: 'CR-03', assetId: 'AST-000218', assetName: 'Printer (HP M506)', custodian: 'Vikram J.', site: 'HQ', detected: '2026-11-19T18:00', sev: 'Low', status: 'Open', txn: 'CT-2026-01418',
-    expected: 'Returned to HQ › Facilities Store by 19 Nov 2026, 06:00 PM', observed: 'Not returned – still at HQ › Admin Area',
+  { id: 'CC-1054', rule: 'CR-03', assetId: 'AST-0015', assetName: 'Electric Pallet Jack', custodian: 'Kabir Shah', site: 'Central Warehouse', detected: '2026-11-15T17:00', sev: 'Medium', status: 'Open', txn: 'CT-2026-01340',
+    expected: 'Returned to Central Warehouse › Store by 15 Nov 2026, 05:00 PM', observed: 'Not returned – last seen Central Warehouse › Store',
+    ev: [['Expected return', '15 Nov 2026, 05:00 PM', 'FE'], ['Last location read', 'Central Warehouse › Store · 20 Nov 09:12 AM', 'FD'], ['Extension request', 'None', 'BE']] },
+  { id: 'CC-1053', rule: 'CR-03', assetId: 'AST-0020', assetName: 'Cage Trolley', custodian: 'Vikram Joshi', site: 'Tech Park Office', detected: '2026-11-19T18:00', sev: 'Low', status: 'Open', txn: 'CT-2026-01418',
+    expected: 'Returned to Tech Park Office › Store by 19 Nov 2026, 06:00 PM', observed: 'Not returned – still at Tech Park Office › Floor 1',
     ev: [['Expected return', '19 Nov 2026, 06:00 PM', 'FE'], ['Linked reservation', 'RV-2026-0146 blocked', 'LM']] },
-  { id: 'CC-1052', rule: 'CR-03', assetId: 'AST-000019', assetName: 'Pressure Calibrator', custodian: 'Meera I.', site: 'Plant B', detected: '2026-11-05T17:00', sev: 'Medium', status: 'Resolved', txn: 'CT-2026-01488',
+  { id: 'CC-1052', rule: 'CR-03', assetId: 'AST-0027', assetName: 'Fire Alarm Panel', custodian: 'Meera Iyer', site: 'Central Warehouse', detected: '2026-11-05T17:00', sev: 'Medium', status: 'Resolved', txn: 'CT-2026-01488',
     expected: 'Returned from vendor by 05 Nov 2026, 05:00 PM', observed: 'Returned 06 Nov 2026, 11:00 PM (late)',
-    ev: [['Expected return', '05 Nov 2026, 05:00 PM', 'FE'], ['Delivery note', 'DN-PC-2210', 'FE']], closedIn: 30, note: 'Asset returned from Precision Calibration LLC and checked in.' },
-  { id: 'CC-1051', rule: 'CR-04', assetId: 'AST-000777', assetName: 'Welding Machine', custodian: 'Sanjay P.', site: 'Plant A', detected: '2026-11-18T11:10', sev: 'Medium', status: 'Open', txn: 'CT-2026-01495',
+    ev: [['Expected return', '05 Nov 2026, 05:00 PM', 'FE'], ['Delivery note', 'DN-PC-2210', 'FE']], closedIn: 30, note: 'Asset returned from Summit Service Partners and checked in.' },
+  { id: 'CC-1051', rule: 'CR-04', assetId: 'AST-0001', assetName: 'Diesel Generator 250 kVA', custodian: 'Sanjay Patil', site: 'Riverside Plant', detected: '2026-11-18T11:10', sev: 'Medium', status: 'Open', txn: 'CT-2026-01495',
     expected: 'Sender + receiver signatures and ≥ 1 condition photo', observed: 'Receiver signature missing · 0 photos',
     ev: [['Sender signature', 'Captured (Store Keeper)', 'FE'], ['Receiver signature', 'Missing', 'FE'], ['Condition photos', '0 of 1 required', 'FE'], ['Device', 'Handheld HH-PA-04 (offline sync)', 'FD']] },
-  { id: 'CC-1050', rule: 'CR-04', assetId: 'AST-000654', assetName: 'Rugged Tablet', custodian: 'Layla S.', site: 'DC-01', detected: '2026-11-17T09:40', sev: 'Low', status: 'Acknowledged', txn: 'CT-2026-01471',
+  { id: 'CC-1050', rule: 'CR-04', assetId: 'AST-0004', assetName: 'HVAC Chiller 120 TR', custodian: 'Isha Verma', site: 'Tech Park Office', detected: '2026-11-17T09:40', sev: 'Low', status: 'Acknowledged', txn: 'CT-2026-01471',
     expected: 'Sender + receiver signatures and ≥ 1 condition photo', observed: 'Signatures captured · condition photo missing',
     ev: [['Signatures', 'Both captured', 'FE'], ['Condition photos', '0 of 1 required', 'FE']] },
-  { id: 'CC-1049', rule: 'CR-05', assetId: 'AST-000045', assetName: 'Generator (CAT DE110)', custodian: 'Neha K.', site: 'Plant A', detected: '2026-11-10T09:00', sev: 'High', status: 'Open', txn: 'CT-2026-00431',
+  { id: 'CC-1049', rule: 'CR-05', assetId: 'AST-0011', assetName: 'UPS 100 kVA', custodian: 'Neha Kulkarni', site: 'Riverside Plant', detected: '2026-11-10T09:00', sev: 'High', status: 'Open', txn: 'CT-2026-00431',
     expected: 'Primary + secondary custodian (book value INR 185,000)', observed: 'Only primary custodian assigned',
-    ev: [['Book value', 'INR 185,000', 'LM'], ['Primary custodian', 'Neha K.', 'BE'], ['Secondary custodian', 'None', 'BE']] },
-  { id: 'CC-1048', rule: 'CR-05', assetId: 'AST-000123', assetName: 'CNC Machine', custodian: 'Sanjay P.', site: 'Plant A', detected: '2026-11-14T09:00', sev: 'Critical', status: 'Open', txn: 'CT-2026-00140',
-    expected: 'Primary + secondary custodian (book value INR 420,000)', observed: 'Secondary custodian Kabir S. moved to Plant B on 13 Nov',
-    ev: [['Book value', 'INR 420,000', 'LM'], ['Primary custodian', 'Sanjay P.', 'BE'], ['Secondary custodian', 'Kabir S. – transferred to Utilities, Plant B', 'LM']] },
-  { id: 'CC-1047', rule: 'CR-06', assetId: 'AST-000310', assetName: 'Projector', custodian: 'Rohan Desai', site: 'HQ', detected: '2026-11-08T00:00', sev: 'Low', status: 'Open', txn: 'CT-2026-00988',
+    ev: [['Book value', 'INR 185,000', 'LM'], ['Primary custodian', 'Neha Kulkarni', 'BE'], ['Secondary custodian', 'None', 'BE']] },
+  { id: 'CC-1048', rule: 'CR-05', assetId: 'AST-0016', assetName: 'Electric Pallet Jack', custodian: 'Sanjay Patil', site: 'Riverside Plant', detected: '2026-11-14T09:00', sev: 'Critical', status: 'Open', txn: 'CT-2026-00140',
+    expected: 'Primary + secondary custodian (book value INR 420,000)', observed: 'Secondary custodian Kabir Shah moved to Central Warehouse on 13 Nov',
+    ev: [['Book value', 'INR 420,000', 'LM'], ['Primary custodian', 'Sanjay Patil', 'BE'], ['Secondary custodian', 'Kabir Shah – transferred to Utilities, Central Warehouse', 'LM']] },
+  { id: 'CC-1047', rule: 'CR-06', assetId: 'AST-0017', assetName: 'Platform Trolley', custodian: 'Rohan Desai', site: 'Tech Park Office', detected: '2026-11-08T00:00', sev: 'Low', status: 'Open', txn: 'CT-2026-00988',
     expected: 'Re-confirmed by 08 Nov 2026 (90 days)', observed: 'Last confirmed 10 Aug 2026 – 102 days ago',
     ev: [['Last re-confirmation', '10 Aug 2026 (mobile app)', 'FE'], ['Reminders sent', '2 (auto)', 'BE']] },
-  { id: 'CC-1046', rule: 'CR-06', assetId: 'AST-000118', assetName: 'Medical Cart', custodian: 'Dr. Reem', site: 'Hospital', detected: '2026-11-02T00:00', sev: 'Low', status: 'Waived', txn: 'CT-2026-00702',
+  { id: 'CC-1046', rule: 'CR-06', assetId: 'AST-0018', assetName: 'Platform Trolley', custodian: 'Ananya Rao', site: 'Tech Park Office', detected: '2026-11-02T00:00', sev: 'Low', status: 'Waived', txn: 'CT-2026-00702',
     expected: 'Re-confirmed by 02 Nov 2026 (90 days)', observed: 'Custodian on approved leave 25 Oct – 20 Nov',
     ev: [['Last re-confirmation', '04 Aug 2026', 'FE'], ['Leave record', 'Approved · 25 Oct – 20 Nov 2026', 'LM']], closedIn: 26, note: 'Custodian on approved leave – re-confirmation due on return (valid until 30 Nov 2026).' },
-  { id: 'CC-1045', rule: 'CR-06', assetId: 'AST-000567', assetName: 'Measurement Meter (Fluke 87V)', custodian: 'Meera I.', site: 'Plant B', detected: '2026-11-16T00:00', sev: 'Low', status: 'Open', txn: 'CT-2026-01377',
+  { id: 'CC-1045', rule: 'CR-06', assetId: 'AST-0025', assetName: 'Fire Pump', custodian: 'Meera Iyer', site: 'Central Warehouse', detected: '2026-11-16T00:00', sev: 'Low', status: 'Open', txn: 'CT-2026-01377',
     expected: 'Re-confirmed by 16 Nov 2026 (90 days)', observed: 'Last confirmed 18 Aug 2026 – 94 days ago',
     ev: [['Last re-confirmation', '18 Aug 2026', 'FE'], ['Reminders sent', '1 (auto)', 'BE']] },
-  { id: 'CC-1044', rule: 'CR-07', assetId: 'AST-000087', assetName: 'Forklift', custodian: 'Neha K.', site: 'Plant A', detected: '2026-11-20T15:42', sev: 'High', status: 'Open', txn: 'CT-2026-01431',
-    expected: 'Plant A › Warehouse A (custodian zone)', observed: 'Plant A › Warehouse B – Zone 03',
+  { id: 'CC-1044', rule: 'CR-07', assetId: 'AST-0012', assetName: 'Electric Forklift 2 Ton', custodian: 'Neha Kulkarni', site: 'Riverside Plant', detected: '2026-11-20T15:42', sev: 'High', status: 'Open', txn: 'CT-2026-01431',
+    expected: 'Riverside Plant › Zone C (custodian zone)', observed: 'Riverside Plant › Zone C – Zone B',
     ev: [['Location source', 'GPS tracker GPS-1A22B0', 'FD'], ['Last fix', '20 Nov 2026, 03:42 PM', 'FD'], ['Movement request', 'None', 'LM']] },
-  { id: 'CC-1043', rule: 'CR-07', assetId: 'AST-000456', assetName: 'Infusion Pump', custodian: 'Dr. Reem', site: 'Hospital', detected: '2026-11-19T13:20', sev: 'High', status: 'Acknowledged', txn: 'CT-2026-01366',
-    expected: 'Hospital › OT Block OT-03', observed: 'Hospital › Ward 4B',
+  { id: 'CC-1043', rule: 'CR-07', assetId: 'AST-0025', assetName: 'Fire Pump', custodian: 'Ananya Rao', site: 'Tech Park Office', detected: '2026-11-19T13:20', sev: 'High', status: 'Acknowledged', txn: 'CT-2026-01366',
+    expected: 'Tech Park Office › Floor 2', observed: 'Tech Park Office › Floor 2',
     ev: [['Location source', 'BLE gateway GW-HS-03', 'FD'], ['Movement request', 'MR-2026-0117 (pending approval)', 'LM']] },
-  { id: 'CC-1042', rule: 'CR-08', assetId: 'AST-000056', assetName: 'AV System', custodian: 'Vikram J.', site: 'HQ', detected: '2026-11-20T11:25', sev: 'High', status: 'Open', txn: 'CT-2026-01510',
+  { id: 'CC-1042', rule: 'CR-08', assetId: 'AST-0046', assetName: 'Fire Pump', custodian: 'Vikram Joshi', site: 'Tech Park Office', detected: '2026-11-20T11:25', sev: 'High', status: 'Open', txn: 'CT-2026-01510',
     expected: 'Condition: Good (as handed over)', observed: 'Condition: Fair – speaker crackle reported by receiver',
     ev: [['Sender condition', 'Good', 'FE'], ['Receiver condition', 'Fair – speaker crackle', 'FE'], ['Photos', '2 attached', 'FE']] },
-  { id: 'CC-1041', rule: 'CR-08', assetId: 'AST-000992', assetName: 'Tool Box', custodian: 'Layla S.', site: 'DC-01', detected: '2026-11-18T10:40', sev: 'Medium', status: 'Resolved', txn: 'CT-2026-01480',
+  { id: 'CC-1041', rule: 'CR-08', assetId: 'AST-0018', assetName: 'Platform Trolley', custodian: 'Isha Verma', site: 'Tech Park Office', detected: '2026-11-18T10:40', sev: 'Medium', status: 'Resolved', txn: 'CT-2026-01480',
     expected: '12 items handed over', observed: '11 items received – torque wrench missing',
     ev: [['Item count (sender)', '12', 'FE'], ['Item count (receiver)', '11', 'FE']], closedIn: 20, note: 'Torque wrench located at origin store and returned to kit.' },
-  { id: 'CC-1040', rule: 'CR-02', assetId: 'AST-000209', assetName: 'Mobile Phone', custodian: 'Ananya R.', site: 'HQ', detected: '2026-11-01T02:00', sev: 'High', status: 'Resolved', txn: 'CT-2026-01120',
+  { id: 'CC-1040', rule: 'CR-02', assetId: 'AST-0060', assetName: 'Fire Alarm Panel', custodian: 'Ananya R.', site: 'Tech Park Office', detected: '2026-11-01T02:00', sev: 'High', status: 'Resolved', txn: 'CT-2026-01120',
     expected: 'Custodian is an active employee', observed: 'Ananya R. – terminated 31 Oct 2026',
-    ev: [['HR status (People360)', 'Terminated · 31 Oct 2026', 'LM'], ['Returned to', 'IT Store', 'FE']], closedIn: 72, note: 'Phone returned to IT Store; custody closed under CT-2026-01299.' }
-];
+    ev: [['HR status (People360)', 'Terminated · 31 Oct 2026', 'LM'], ['Returned to', 'Store', 'FE']], closedIn: 72, note: 'Phone returned to Store; custody closed under CT-2026-01299.' }
+], '2026-11-20'), []);
 
 const pad = (n: number): string => String(n).padStart(2, '0');
 const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -184,7 +184,7 @@ export class CustodyCompliance {
 
   siteF = signal(''); deptF = signal(''); ruleF = signal(''); sevF = signal(''); statusF = signal('active'); q = signal('');
   selectedId = signal(''); toast = signal('');
-  lastChecked = signal(fmt(new Date('2026-11-20T17:00'))); running = signal(false);
+  lastChecked = signal(fmt(new Date(shellDateText('2026-11-20T17:00', '2026-11-20')))); running = signal(false);
   resolveNote = signal('');
   waiveOpen = signal(false); waiveReason = signal(''); waiveText = signal(''); waiveUntil = signal('');
 

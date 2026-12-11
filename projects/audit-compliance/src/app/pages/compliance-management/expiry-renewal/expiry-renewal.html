@@ -316,7 +316,7 @@
     <div class="drawer-body">
       <div class="form-grid">
         <label class="field"><span class="field-label">Asset ID <span class="req">*</span></span>
-          <input class="control" [class.invalid]="invalid('id') || idTaken()" [readonly]="!!editing()" [(ngModel)]="form.id" placeholder="e.g. A-002101" />
+          <input class="control" [class.invalid]="invalid('id') || idTaken()" [readonly]="!!editing()" [(ngModel)]="form.id" placeholder="e.g. AST-0002" />
           @if (invalid('id')) { <span class="field-error">Asset ID is required</span> }
           @else if (idTaken()) { <span class="field-error">This asset ID is already tracked</span> }
         </label>

@@ -6,8 +6,8 @@
   </header>
 
   <div class="kpis">
-    @for (k of kpis; track k.label) {
-      <div [class]="'kpi ' + k.tone"><strong>{{ kpiValue(k) }}</strong><span>{{ k.label }}</span></div>
+    @for (k of kpis(); track k.label) {
+      <div [class]="'kpi ' + k.tone"><strong>{{ k.value }}</strong><span>{{ k.label }}</span></div>
     }
   </div>
 

@@ -91,7 +91,7 @@ const TAG_ID_PATTERN = /^[A-Za-z0-9:_-]{1,50}$/;
 
 /**
  * Tag ID from the "Tag ID" field (Register and Import). The user types the real tag id (e.g. a BLE MAC
- * "c300006eb011"); it is kept exactly as entered (trimmed), because readings are matched to registered tags by
+ * "00005E005301"); it is kept exactly as entered (trimmed), because readings are matched to registered tags by
  * this id (NetworkTimeSeries meta.tagid = TrackingTag tag_id). Nothing is generated. Null when empty or not allowed.
  */
 export function tagIdFromNumber(_tech: Tech, input: string | number | null | undefined): string | null {
@@ -132,7 +132,7 @@ export function formatError(tech: Tech, code: string): string {
     case 'Passive RFID':
       return /^[0-9A-F]{24}$/i.test(c.replace(/ /g, '')) ? '' : 'EPC must be 24 hex characters (96-bit)';
     case 'BLE':
-      return /^([0-9A-F]{2}:){5}[0-9A-F]{2}$/i.test(c) ? '' : 'MAC must look like AC:23:3F:12:AB:01';
+      return /^([0-9A-F]{2}:){5}[0-9A-F]{2}$/i.test(c) ? '' : 'MAC must look like 00:00:5E:00:53:01';
     default:
       return '';
   }

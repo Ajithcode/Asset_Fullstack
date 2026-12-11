@@ -2,6 +2,7 @@
  * Static demo tag registry (what /api/tag-ids returned): RFID, barcode, QR, NFC and BLE identifiers, assigned to the
  * demo assets or held as stock at the demo sites.
  */
+import { isMockMode } from 'shared-ui';
 import { DEMO_ASSETS, assetByRef, siteById } from '../shared/master-data.data';
 import { hashOf, isoDaysAgo, isoMinutesAgo } from '../shared/tracking-api';
 import type { TagEventDto, TagIdDto, TagTechnologyOption } from './tag-id-api.service';
@@ -31,7 +32,7 @@ function valueOf(tech: string, id: string): string {
   switch (tech) {
     case 'Barcode': return ean13(id);
     case 'QR Code': return `https://assets360.example.com/a/${id.toLowerCase()}`;
-    case 'BLE': return hex(id, 12).match(/../g)!.join(':');
+    case 'BLE': return `00:00:5E:00:53:${hex(id, 2)}`;
     case 'NFC': return '04' + hex(id, 12);
     default: return 'E280' + hex(id, 20);
   }
@@ -40,6 +41,7 @@ function valueOf(tech: string, id: string): string {
 type Row = [id: string, tech: string, tagType: string, asset: string | null, site: string, location: string, status: string, regDays: number, seenMin: number | null];
 
 const ROWS: Row[] = [];
+if (isMockMode()) {
 // every tracked asset carries a passive RFID hard tag and a barcode label
 DEMO_ASSETS.forEach((a, i) => {
   ROWS.push([`RFID-${String(100101 + i)}`, 'Passive RFID', 'Hard Tag', a.regId, a.siteId, a.zone, 'Assigned', 380 - i * 7, 30 + i * 47]);
@@ -47,19 +49,19 @@ DEMO_ASSETS.forEach((a, i) => {
 });
 // BLE beacons on the mobile assets (the BLE asset tag devices)
 const BLE: [string, string | null, string, string, number | null][] = [
-  ['BLE-002001', 'REG-000101', 'site-01', 'Loading Dock A', 1], ['BLE-002002', 'REG-000102', 'site-01', 'Racking Aisles', 1],
-  ['BLE-002003', 'REG-000201', 'site-02', 'High-Bay Racking', 1], ['BLE-002004', 'REG-000202', 'site-02', 'Inbound Staging', 1],
-  ['BLE-002005', 'REG-000304', 'site-01', 'Assembly Line 1', 1], ['BLE-002006', 'REG-000405', 'site-02', 'Ante Room', 1],
-  ['BLE-002007', null, 'site-02', 'Dispatch Apron', 5760],
+  ['BLE-002001', 'REG-000101', 'site-01', 'Zone A', 1], ['BLE-002002', 'REG-000102', 'site-01', 'Zone B', 1],
+  ['BLE-002003', 'REG-000201', 'site-02', 'Zone A', 1], ['BLE-002004', 'REG-000202', 'site-02', 'Zone A', 1],
+  ['BLE-002005', 'REG-000304', 'site-01', 'Zone A', 1], ['BLE-002006', 'REG-000405', 'site-02', 'Zone B', 1],
+  ['BLE-002007', null, 'site-02', 'Zone B', 5760],
 ];
 for (const [id, a, site, loc, seen] of BLE) ROWS.push([id, 'BLE', 'Beacon', a, site, loc, a ? 'Assigned' : 'Available', 330, seen]);
 // QR / NFC labels on mobile tools and vehicles
-ROWS.push(['QR-000041', 'QR Code', 'QR Label', 'REG-000305', 'site-01', 'Tool Crib', 'Assigned', 120, 300]);
-ROWS.push(['QR-000042', 'QR Code', 'QR Label', 'REG-000203', 'site-02', 'Truck Bays', 'Assigned', 118, 2900]);
-ROWS.push(['QR-000043', 'QR Code', 'QR Label', 'REG-000204', 'site-02', 'Truck Bays', 'Assigned', 118, 4300]);
-ROWS.push(['NFC-000012', 'NFC', 'Label', 'REG-000403', 'site-02', 'Reefer Dock', 'Assigned', 95, 600]);
-ROWS.push(['NFC-000013', 'NFC', 'Label', 'REG-000502', 'site-02', 'Reefer Plug-in Area', 'Assigned', 80, 1500]);
-ROWS.push(['RFID-300011', 'Active RFID', 'Hard Tag', 'REG-000403', 'site-02', 'Reefer Dock', 'Assigned', 210, 15]);
+ROWS.push(['QR-000041', 'QR Code', 'QR Label', 'REG-000305', 'site-01', 'Zone A', 'Assigned', 120, 300]);
+ROWS.push(['QR-000042', 'QR Code', 'QR Label', 'REG-000203', 'site-02', 'Zone B', 'Assigned', 118, 2900]);
+ROWS.push(['QR-000043', 'QR Code', 'QR Label', 'REG-000204', 'site-02', 'Zone B', 'Assigned', 118, 4300]);
+ROWS.push(['NFC-000012', 'NFC', 'Label', 'REG-000403', 'site-02', 'Zone B', 'Assigned', 95, 600]);
+ROWS.push(['NFC-000013', 'NFC', 'Label', 'REG-000502', 'site-02', 'Zone B', 'Assigned', 80, 1500]);
+ROWS.push(['RFID-300011', 'Active RFID', 'Hard Tag', 'REG-000403', 'site-02', 'Zone B', 'Assigned', 210, 15]);
 // stock and retired tags
 const STOCK: [string, string, string, string, string, string, number][] = [
   ['RFID-100190', 'Passive RFID', 'Hard Tag', 'site-01', 'Stores – Tag stock', 'Available', 40],
@@ -77,6 +79,7 @@ const STOCK: [string, string, string, string, string, string, number][] = [
   ['BLE-001990', 'BLE', 'Beacon', 'site-02', 'Returned to vendor', 'Inactive', 700],
 ];
 for (const [id, tech, type, site, loc, status, days] of STOCK) ROWS.push([id, tech, type, null, site, loc, status, days, null]);
+}
 
 export const TAG_IDS: TagIdDto[] = ROWS.map(([tagId, tech, tagType, assetRef, siteId, location, status, regDays, seenMin], i) => {
   const a = assetByRef(assetRef);
@@ -99,7 +102,7 @@ export const TAG_IDS: TagIdDto[] = ROWS.map(([tagId, tech, tagType, assetRef, si
     assetName: a?.name ?? null,
     siteId: site?.id ?? null,
     siteName: site?.name ?? null,
-    locationName: location,
+    locationName: a ? a.zone : location,
     status,
     assignedAt: a ? isoDaysAgo(Math.max(1, regDays - 3)) : null,
     lastSeenAt: seenMin === null ? null : isoMinutesAgo(seenMin),

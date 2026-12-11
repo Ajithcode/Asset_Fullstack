@@ -1,6 +1,6 @@
 import { Component, computed, effect, inject, signal, untracked } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { DateScopeService } from 'shared-ui';
+import { DateScopeService, SiteScopeService, siteOfLocation } from 'shared-ui';
 import {
   CalendarDays, ChartColumn, ChartPie, Check, CircleCheck, CircleX, ClipboardCheck, ClipboardList, Download, EllipsisVertical, FilePen, FileText,
   History, Info, LucideAngularModule, Maximize2, Pencil, Plus, RefreshCw, Search, Settings, ShieldCheck, TriangleAlert, Upload, X, CircleAlert
@@ -26,6 +26,7 @@ export class InspectionCompliancePage {
   private readonly toast = inject(Toast);
   /** Date range chosen in the header (inspections, by the date performed; not yet performed ones stay) */
   private readonly dateScope = inject(DateScopeService);
+  private readonly siteScope = inject(SiteScopeService);
 
   protected readonly crumbs = [{ label: 'Audit & Compliance', link: '/audit-compliance' }, { label: 'Inspection Compliance' }];
   protected readonly icons = {
@@ -51,7 +52,7 @@ export class InspectionCompliancePage {
 
   protected readonly rows = signal<Inspection[]>(INS_SEED);
   /** Inspections performed in the header date range, plus those not performed yet */
-  protected readonly scoped = computed(() => this.dateScope.filter(this.rows(), (r) => r.actual));
+  protected readonly scoped = computed(() => this.dateScope.filter(this.siteScope.filter(this.rows(), (r) => siteOfLocation(r.location)), (r) => r.actual));
   protected readonly view = signal<InsView>('main');
   protected readonly detailTab = signal<InsDetailTab>('details');
   protected readonly selectedId = signal<string>(INS_SEED[0]!.id);

@@ -6,7 +6,7 @@
       "name": "Purchase Order.pdf",
       "type": "Purchase Order",
       "stage": "Procurement",
-      "description": "Purchase order PO-2022-0112 issued to Gulf Cooling Systems LLC for the chiller.",
+      "description": "Purchase order PO-2022-0112 issued to Coolwave Climate Care for the chiller.",
       "tags": [
         "Procurement",
         "PO"
@@ -49,7 +49,7 @@
         }
       ],
       "pages": 2,
-      "issuer": "Gulf Cooling Systems LLC",
+      "issuer": "Coolwave Climate Care",
       "coverTitle": "INVOICE",
       "coverSubtitle": "{{tag}} · {{name}}",
       "showAssetImage": false
@@ -75,7 +75,7 @@
         }
       ],
       "pages": 2,
-      "issuer": "Gulf Cooling Systems LLC",
+      "issuer": "Coolwave Climate Care",
       "coverTitle": "DELIVERY NOTE",
       "coverSubtitle": "{{tag}} · {{name}}",
       "showAssetImage": false
@@ -296,7 +296,7 @@
       "name": "AMC Contract.pdf",
       "type": "Service Contract",
       "stage": "Warranty",
-      "description": "Annual maintenance contract with Gulf Cooling Systems LLC.",
+      "description": "Annual maintenance contract with Coolwave Climate Care.",
       "tags": [
         "AMC",
         "Contract"
@@ -313,7 +313,7 @@
         }
       ],
       "pages": 10,
-      "issuer": "Gulf Cooling Systems LLC",
+      "issuer": "Coolwave Climate Care",
       "coverTitle": "SERVICE CONTRACT",
       "coverSubtitle": "{{tag}} · {{name}}",
       "showAssetImage": false

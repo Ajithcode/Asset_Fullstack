@@ -273,7 +273,7 @@
             <dt>Outage Since</dt><dd>{{ outageLabel }}</dd>
             <dt>Downtime so far</dt><dd>{{ durLabel(downtimeMins()) }}</dd>
             <dt>Projected Downtime</dt><dd>{{ durLabel(projectedMins()) }}</dd>
-            <dt>Downtime Cost so far</dt><dd>{{ aed(downtimeCost()) }} <span class="muted">({{ aed(costPerHour) }}/h)</span></dd>
+            <dt>Downtime Cost so far</dt><dd>{{ inr(downtimeCost()) }} <span class="muted">({{ inr(costPerHour) }}/h)</span></dd>
             <dt>Escalation</dt><dd>{{ escalation() ? escalationLevels[escalation() - 1] : 'Not escalated' }}</dd>
           </dl>
           <div class="mt-grid" style="grid-template-columns: 1fr 1fr; margin-top:14px">

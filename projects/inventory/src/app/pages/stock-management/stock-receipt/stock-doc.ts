@@ -7,33 +7,21 @@ import { Component, ElementRef, HostListener, computed, inject, input, model, ou
 import { FormsModule } from '@angular/forms';
 import { ChevronDown, ChevronUp, CloudUpload, Download, FileText, LucideAngularModule, Paperclip, Plus, ScanBarcode, Search, X } from 'lucide-angular';
 import { CatalogItem, ITEM_CATALOG, TimelineStep, Toast, inr, dateLabel, itemIcon, num } from '../../../kit';
+import { BINS, STORES, WAREHOUSES } from '../../warehouse-store-bin/warehouse-store-bin.data';
 
 // ===== Locations =====
 
 export interface StoreLoc { name: string; bins: string[] }
 export interface WarehouseLoc { name: string; stores: StoreLoc[] }
 
-export const LOCATIONS: WarehouseLoc[] = [
-  {
-    name: 'WH-01 – Central Warehouse',
-    stores: [
-      { name: 'ST-01 – General Store', bins: ['BIN-A01 – General', 'BIN-A02 – Bulk'] },
-      { name: 'ST-02 – Spare Parts Store', bins: ['BIN-B01 – Mechanical', 'BIN-B02 – Electrical', 'BIN-B03 – HVAC'] },
-      { name: 'ST-03 – Consumables Store', bins: ['BIN-C01 – Oils & Lubricants', 'BIN-C02 – PPE'] }
-    ]
-  },
-  {
-    name: 'WH-02 – Riverside Plant Store',
-    stores: [
-      { name: 'ST-04 – Main Store', bins: ['BIN-D01 – General', 'BIN-D02 – Mechanical'] },
-      { name: 'ST-05 – Chemicals Store', bins: ['BIN-D03 – Chemicals'] }
-    ]
-  },
-  {
-    name: 'WH-03 – Tech Park Store',
-    stores: [{ name: 'ST-06 – Site Store', bins: ['BIN-E01 – Site Racks', 'BIN-E02 – Yard'] }]
-  }
-];
+/** Warehouses, stores and bins of the shared sample register (see Warehouse / Store / Bin). */
+export const LOCATIONS: WarehouseLoc[] = WAREHOUSES.map((w) => ({
+  name: `${w.code} – ${w.name}`,
+  stores: STORES.filter((st) => st.warehouse === w.code).map((st) => ({
+    name: `${st.code} – ${st.name}`,
+    bins: BINS.filter((b) => b.store === st.code).map((b) => `${b.code} – ${b.name}`),
+  })),
+}));
 
 export const WAREHOUSE_NAMES = LOCATIONS.map((w) => w.name);
 

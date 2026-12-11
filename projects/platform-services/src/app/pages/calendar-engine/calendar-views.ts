@@ -1,3 +1,4 @@
+import { sampleDay } from 'shared-ui';
 import { Component, computed, inject, input, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { LucideAngularModule, Plus, Search, Trash2 } from 'lucide-angular';
@@ -77,7 +78,7 @@ export class CalEngineViews {
   }
 
   // ---- assignments ----
-  readonly asForm = signal<AssignmentForm>({ calendar: '', assignedTo: '', type: 'Site', from: '2026-12-01' });
+  readonly asForm = signal<AssignmentForm>({ calendar: '', assignedTo: '', type: 'Site', from: sampleDay(35) });
   readonly asTried = signal(false);
 
   patchAs(p: Partial<AssignmentForm>): void { this.asForm.set({ ...this.asForm(), ...p }); }
@@ -89,7 +90,7 @@ export class CalEngineViews {
     const row: CalAssignment = { calendar: f.calendar, assignedTo: f.assignedTo.trim(), type: f.type, from: f.from, status: 'Assigned' };
     this.store.assignments.set([...this.store.assignments(), row]);
     this.toast.show(`${this.store.calendarName(f.calendar)} assigned to ${row.assignedTo}`);
-    this.asForm.set({ calendar: '', assignedTo: '', type: 'Site', from: '2026-12-01' });
+    this.asForm.set({ calendar: '', assignedTo: '', type: 'Site', from: sampleDay(35) });
     this.asTried.set(false);
   }
 

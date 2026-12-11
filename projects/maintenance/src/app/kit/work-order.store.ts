@@ -1,7 +1,8 @@
+import { sampleStamp, sampleShort } from 'shared-ui';
 import { Injectable, computed, signal } from '@angular/core';
 
 /**
- * Work order WO-2026-01874 (Chiller – Preventive Service), shared by the Work Order sub pages
+ * Work order WO-0004 (Chiller – Preventive Service), shared by the Work Order sub pages
  * (Tasks / Checklist, Labor / Cost, Closure / Approval) so a change on one page shows on the others.
  */
 
@@ -77,41 +78,41 @@ const sign = (at: string) => ({ signedBy: 'Rohan Desai', signedAt: at });
 @Injectable({ providedIn: 'root' })
 export class WorkOrderStore {
   readonly header: WorkOrderHeader = {
-    no: 'WO-2026-01874',
+    no: 'WO-0004',
     title: 'Chiller – Preventive Service',
-    asset: 'CH-00123',
-    assetName: 'Chiller (500 TR)',
+    asset: 'AST-0004',
+    assetName: 'HVAC Chiller 120 TR',
     type: 'Preventive Maintenance',
     priority: 'High',
-    plannedStart: '27 Nov 2026, 09:00',
-    dueDate: '28 Nov 2026, 18:00',
-    actualCompletion: '27 Nov 2026, 16:30',
+    plannedStart: sampleStamp(0, '09:00'),
+    dueDate: sampleStamp(1, '18:00'),
+    actualCompletion: sampleStamp(0, '16:30'),
     assignedTo: 'HVAC Maintenance',
     technician: 'Rohan Desai',
     sla: '24 Hours',
-    location: 'Main Plant › Block A › Chiller Yard'
+    location: 'Riverside Plant › Production Block 1 › Zone A'
   };
 
   /** 'In Progress' until the closure is approved and archived */
   readonly status = signal<'In Progress' | 'Completed' | 'Closed'>('In Progress');
 
   readonly checklist = signal<ChecklistItem[]>([
-    { no: 1, title: 'Site Safety & LOTO', instruction: 'Verify isolation (electrical & chilled water) and apply LOTO.', required: true, status: 'Completed', notes: 'LOTO applied, area made safe.', attachments: 1, ...sign('26 Nov, 09:35') },
-    { no: 2, title: 'Visual Inspection', instruction: 'Check for abnormal noise, vibration, leakages.', required: true, status: 'Completed', notes: 'No abnormality found.', attachments: 2, ...sign('26 Nov, 09:50') },
-    { no: 3, title: 'Clean Condenser Coils', instruction: 'Clean condenser coils and remove debris.', required: true, status: 'Completed', notes: 'Coils cleaned and fin combed.', attachments: 1, ...sign('26 Nov, 10:20') },
-    { no: 4, title: 'Check Refrigerant Pressure', instruction: 'Measure and record suction & discharge pressure.', required: true, status: 'Completed', notes: 'Suction: 4.8 bar, Discharge: 15.2 bar.', attachments: 0, ...sign('26 Nov, 10:35') },
-    { no: 5, title: 'Inspect Electrical Connections', instruction: 'Check terminals, contactors and tighten if required.', required: false, status: 'Completed', notes: 'Connections OK, no signs of heating.', attachments: 1, ...sign('26 Nov, 11:00') },
-    { no: 6, title: 'Check & Clean Filters', instruction: 'Inspect and clean air/water filters, replace if required.', required: true, status: 'Completed', notes: 'Filters cleaned, no replacement needed.', attachments: 1, ...sign('26 Nov, 11:20') },
-    { no: 7, title: 'Verify Operating Parameters', instruction: 'Record running current, voltage, temperature.', required: true, status: 'Completed', notes: 'Current: 86 A, Voltage: 400 V, Temp: 7.0 °C.', attachments: 0, ...sign('26 Nov, 11:30') },
+    { no: 1, title: 'Site Safety & LOTO', instruction: 'Verify isolation (electrical & chilled water) and apply LOTO.', required: true, status: 'Completed', notes: 'LOTO applied, area made safe.', attachments: 1, ...sign(sampleShort(-1, '09:35')) },
+    { no: 2, title: 'Visual Inspection', instruction: 'Check for abnormal noise, vibration, leakages.', required: true, status: 'Completed', notes: 'No abnormality found.', attachments: 2, ...sign(sampleShort(-1, '09:50')) },
+    { no: 3, title: 'Clean Condenser Coils', instruction: 'Clean condenser coils and remove debris.', required: true, status: 'Completed', notes: 'Coils cleaned and fin combed.', attachments: 1, ...sign(sampleShort(-1, '10:20')) },
+    { no: 4, title: 'Check Refrigerant Pressure', instruction: 'Measure and record suction & discharge pressure.', required: true, status: 'Completed', notes: 'Suction: 4.8 bar, Discharge: 15.2 bar.', attachments: 0, ...sign(sampleShort(-1, '10:35')) },
+    { no: 5, title: 'Inspect Electrical Connections', instruction: 'Check terminals, contactors and tighten if required.', required: false, status: 'Completed', notes: 'Connections OK, no signs of heating.', attachments: 1, ...sign(sampleShort(-1, '11:00')) },
+    { no: 6, title: 'Check & Clean Filters', instruction: 'Inspect and clean air/water filters, replace if required.', required: true, status: 'Completed', notes: 'Filters cleaned, no replacement needed.', attachments: 1, ...sign(sampleShort(-1, '11:20')) },
+    { no: 7, title: 'Verify Operating Parameters', instruction: 'Record running current, voltage, temperature.', required: true, status: 'Completed', notes: 'Current: 86 A, Voltage: 400 V, Temp: 7.0 °C.', attachments: 0, ...sign(sampleShort(-1, '11:30')) },
     { no: 8, title: 'Lubricate Moving Parts', instruction: 'Lubricate bearings, pumps and moving components.', required: false, status: 'In Progress', notes: 'Lubricating pump bearings.', attachments: 0, signedBy: '', signedAt: '' },
     { no: 9, title: 'Operational Test', instruction: 'Run chiller and verify performance and alarms.', required: true, status: 'Pending', notes: '', attachments: 0, signedBy: '', signedAt: '' },
     { no: 10, title: 'Final Inspection & Sign-Off', instruction: 'Overall check, update readings and close checklist.', required: true, status: 'Pending', notes: '', attachments: 0, signedBy: '', signedAt: '' }
   ]);
 
   readonly labor = signal<LaborEntry[]>([
-    { id: 'L1', name: 'Rohan Desai', empId: 'EMP-0145', role: 'HVAC Technician', date: '27 Nov 2026', start: '09:00', end: '13:00', rate: 150 },
-    { id: 'L2', name: 'Kabir Shah', empId: 'EMP-0188', role: 'Mechanical Technician', date: '27 Nov 2026', start: '09:00', end: '13:00', rate: 120 },
-    { id: 'L3', name: 'Aarav Mehta', empId: 'EMP-0210', role: 'Assistant Technician', date: '27 Nov 2026', start: '09:00', end: '13:00', rate: 80 }
+    { id: 'L1', name: 'Rohan Desai', empId: 'EMP-0145', role: 'HVAC Technician', date: sampleStamp(0), start: '09:00', end: '13:00', rate: 150 },
+    { id: 'L2', name: 'Kabir Shah', empId: 'EMP-0188', role: 'Mechanical Technician', date: sampleStamp(0), start: '09:00', end: '13:00', rate: 120 },
+    { id: 'L3', name: 'Aarav Mehta', empId: 'EMP-0210', role: 'Assistant Technician', date: sampleStamp(0), start: '09:00', end: '13:00', rate: 80 }
   ]);
 
   readonly otherCosts = signal<OtherCost[]>([

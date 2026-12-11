@@ -30,12 +30,13 @@ const DUE_DAYS: Record<Sev, number> = { Critical: 3, High: 7, Medium: 14, Low: 3
 /** Finding category most likely for each asset category. */
 const AFFINITY: Record<string, string> = {
   'HVAC': 'Leaks & Corrosion',
-  'Power & Electrical': 'Electrical',
-  'Machinery': 'Mechanical',
-  'Vehicles': 'Mechanical',
-  'Facilities': 'Structural',
+  'Electrical': 'Electrical',
+  'Power Generation': 'Mechanical',
+  'Renewable Energy': 'Electrical',
+  'Material Handling': 'Mechanical',
   'IT Equipment': 'Electrical',
-  'Safety & PPE': 'Safety'
+  'Security': 'Documentation',
+  'Safety & Security': 'Safety'
 };
 
 const DESCRIPTIONS: Record<string, string[]> = {
@@ -133,7 +134,7 @@ function history(): History {
         else if (age <= 10) status = r < 0.12 ? 'In Progress' : r < 0.12 + pOverdue * 1.5 ? 'Overdue' : 'Completed';
         else status = r < pOverdue ? 'Overdue' : 'Completed';
         const pLate = clamp(0.03 + penalty * 0.5 + back * 0.002, 0, 0.2);
-        const type = asset.category === 'Safety & PPE' && rnd(k, 14) < 0.5 ? SAFETY_TYPE : pickOf(INSPECTION_TYPES, k, 15);
+        const type = asset.category === 'Safety & Security' && rnd(k, 14) < 0.5 ? SAFETY_TYPE : pickOf(INSPECTION_TYPES, k, 15);
         inspections.push({
           id: '',
           asset,

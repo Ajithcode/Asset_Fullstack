@@ -24,7 +24,7 @@ export const BUILDER_TOKENS: BuilderToken[] = [
 export const MORE_TOKENS: BuilderToken[] = [
   { code: '{YYYYMM}', label: 'Year + Month' },
   { code: '{YYYYMMDD}', label: 'Full Date' },
-  { code: '{WH}', label: 'Warehouse' },
+  { code: '{WH}', label: 'Central Warehouse' },
   { code: '{ORG}', label: 'Org Code' },
   { code: '{DEPT}', label: 'Department' },
   { code: '{TYPE}', label: 'Type Code' }

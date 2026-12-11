@@ -4,10 +4,11 @@ import {
   LucideAngularModule, FileText, ArrowLeft, Pencil, Copy, Download, Ellipsis, Wrench, ShieldCheck, CalendarDays, Calendar, Building2,
   Tag, ChartColumn, Database, Target, CircleCheck, TriangleAlert, Bell, Box, Info, Layers, History, RefreshCw, CalendarClock
 } from 'lucide-angular';
-import { AMCS, LINKED_ASSETS, aed, statusClass } from '../cw.data';
+import { AMCS, LINKED_ASSETS, inr, statusClass } from '../cw.data';
 
 type Tab = 'overview' | 'scope' | 'assets' | 'sla' | 'schedule' | 'history' | 'costs' | 'documents' | 'renewal';
 
+import { SiteScopeService } from 'shared-ui';
 @Component({
   selector: 'app-contract-details',
   standalone: true,
@@ -18,8 +19,10 @@ type Tab = 'overview' | 'scope' | 'assets' | 'sla' | 'schedule' | 'history' | 'c
 export class ContractDetails {
   private router = inject(Router);
   readonly I = { FileText, ArrowLeft, Pencil, Copy, Download, Ellipsis, Wrench, ShieldCheck, CalendarDays, Calendar, Building2, Tag, ChartColumn, Database, Target, CircleCheck, TriangleAlert, Bell, Box, CalendarClock };
-  readonly cls = statusClass; readonly aed = aed;
-  readonly c = AMCS[0];
+  readonly cls = statusClass; readonly inr = inr;
+  private readonly siteScope = inject(SiteScopeService);
+  /** The first contract of the site chosen in the header (all sites: the first contract). */
+  get c() { return AMCS.find((a) => this.siteScope.matches(a.location)) ?? AMCS[0]; }
   readonly assets = LINKED_ASSETS;
   readonly coverage = ['Preventive Maintenance (PM)', 'Corrective Maintenance (CM)', 'Spare Parts (Standard)', 'Labour & Service Visits', '24×7 Helpdesk & Remote Support', 'Onsite Response (≤ 4 Hours)'];
   readonly tabs: { key: Tab; label: string; icon: typeof FileText }[] = [

@@ -3,7 +3,7 @@
  * Assets come from the shared asset register (ASSET_RECORDS, built from the shared sample dataset), so tags such as AST-0001
  * match every other page.
  */
-import { ASSET_RECORDS, AssetRecord, SAMPLE_ASSETS, SAMPLE_PEOPLE, mockOnly, sampleDateTime, sampleDay } from 'shared-ui';
+import { ASSET_RECORDS, AssetRecord, SAMPLE_ASSETS, SAMPLE_WORK_ORDERS, SAMPLE_PEOPLE, mockOnly, sampleDateTime, sampleDay } from 'shared-ui';
 import type { StatusConditionAsset, StatusConditionChange, StatusConditionLookups } from './status-condition.service';
 
 interface StatusSeed {
@@ -167,14 +167,13 @@ const FAILURE_REASONS: StatusConditionLookups['failureReasons'] = [
 /** Work orders and inspections of one asset, for the Related Work Order / Inspection dropdowns. */
 export function lookupsFor(a: StatusConditionAsset): StatusConditionLookups {
   const tag = a.assetTag ?? a.assetRegistrationId;
-  const n = Number(a.assetRegistrationId.replace(/\D/g, '')) || 1;
-  const wo = (k: number) => `WO-2026-${String(80 + ((n * 3 + k) % 19)).padStart(3, '0')}`;
+  const own = SAMPLE_WORK_ORDERS.filter((w) => w.assetTag === tag);
+  const status = (st: string) => (st === 'Completed' ? 'Completed' : st === 'In Progress' ? 'In Progress' : 'Scheduled');
   return {
-    workOrders: [
-      { workOrderId: wo(0), title: `Preventive maintenance – ${a.assetName ?? tag}`, workType: 'Preventive', priority: 'Medium', status: 'Scheduled', scheduledDate: '2026-12-08' },
-      { workOrderId: wo(1), title: `Corrective repair – ${a.assetName ?? tag}`, workType: 'Corrective', priority: 'High', status: 'In Progress', scheduledDate: '2026-11-26' },
-      { workOrderId: wo(2), title: 'Quarterly inspection', workType: 'Inspection', priority: 'Low', status: 'Completed', scheduledDate: '2026-10-14' },
-    ],
+    workOrders: own.map((w) => ({
+      workOrderId: w.code, title: w.title, workType: w.kind === 'Predictive' ? 'Inspection' : w.kind,
+      priority: w.priority === 'Critical' ? 'High' : w.priority, status: status(w.status), scheduledDate: w.due,
+    })),
     inspections: [
       { code: `INS-${tag}-Q4`, name: 'Quarterly condition inspection', kind: 'Inspection' },
       { code: 'IT-THERMO', name: 'Thermography', kind: 'Inspection Type' },

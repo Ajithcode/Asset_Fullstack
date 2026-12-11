@@ -1,3 +1,4 @@
+import { mockOnly, sampleDMY } from 'shared-ui';
 export type ExportFormat = 'pdf' | 'xlsx' | 'csv' | 'docx' | 'pptx';
 export type HttpMethod = 'GET' | 'POST' | 'PUT' | 'DELETE';
 
@@ -23,7 +24,7 @@ export const REPORTS = [
   'People Attendance Summary', 'Access Control Events', 'Visitor Summary'
 ];
 
-export const DATE_RANGES = ['01 Nov 2026 – 20 Nov 2026', '01 Nov 2026 – 30 Nov 2026', '01 Oct 2026 – 31 Oct 2026', '01 Sep 2026 – 30 Nov 2026', '01 Jan 2026 – 30 Nov 2026'];
+export const DATE_RANGES = [`${sampleDMY(-26)} – ${sampleDMY(-7)}`, `${sampleDMY(-26)} – ${sampleDMY(3)}`, `${sampleDMY(-57)} – ${sampleDMY(-27)}`, `${sampleDMY(-87)} – ${sampleDMY(3)}`, `${sampleDMY(-330)} – ${sampleDMY(3)}`];
 
 export const FORMATS: FormatOption[] = [
   { key: 'pdf', label: 'PDF', ext: '' },
@@ -35,10 +36,10 @@ export const FORMATS: FormatOption[] = [
 
 /** Rows written to the exported file (summary level; "Export All Data" adds asset level rows) */
 export const EXPORT_ROWS: [string, number, number, number][] = [
-  ['Main Plant', 12000, 92, 1104],
-  ['Warehouse', 8650, 78, 1903],
-  ['Site A', 5420, 65, 1897],
-  ['Site B', 4980, 60, 1992]
+  ['Riverside Plant', 12000, 92, 1104],
+  ['Central Warehouse', 8650, 78, 1903],
+  ['Tech Park Office', 5420, 65, 1897],
+  ['Central Warehouse', 4980, 60, 1992]
 ];
 
 export const ENDPOINTS: Endpoint[] = [
@@ -66,35 +67,35 @@ export const INTEGRATION_DETAILS: [string, string][] = [
 
 export const API_BASE = 'https://api.purpleiq.ai';
 
-export const API_KEYS: ApiKey[] = [
-  { id: 'KEY-001', name: 'Power BI Connector', prefix: 'piq_live_8f3a', scope: 'Reports: Read', created: '12 Mar 2026', lastUsed: '27 Nov 2026, 16:21', expires: '12 Mar 2027', active: true },
-  { id: 'KEY-002', name: 'SAP Data Lake', prefix: 'piq_live_21cd', scope: 'Reports: Read / Export', created: '04 Apr 2026', lastUsed: '27 Nov 2026, 02:00', expires: '04 Apr 2027', active: true },
-  { id: 'KEY-003', name: 'Tableau Server', prefix: 'piq_live_9b10', scope: 'Dashboards: Read', created: '19 May 2026', lastUsed: '26 Nov 2026, 22:45', expires: '19 May 2027', active: true },
-  { id: 'KEY-004', name: 'Mobile App', prefix: 'piq_live_44ef', scope: 'Reports: Read', created: '02 Jun 2026', lastUsed: '27 Nov 2026, 16:30', expires: '02 Jun 2027', active: true },
-  { id: 'KEY-005', name: 'Client Portal', prefix: 'piq_live_c7a2', scope: 'Dashboards: Read', created: '15 Jul 2026', lastUsed: '27 Nov 2026, 15:58', expires: '15 Jul 2027', active: true },
-  { id: 'KEY-006', name: 'HSE Analytics', prefix: 'piq_live_5d61', scope: 'Reports: Read / Export', created: '30 Aug 2026', lastUsed: '27 Nov 2026, 12:10', expires: '30 Aug 2027', active: true },
-  { id: 'KEY-007', name: 'Legacy BI (retired)', prefix: 'piq_live_0a9c', scope: 'Reports: Read', created: '10 Jan 2025', lastUsed: '02 Sep 2026, 09:12', expires: '10 Jan 2026', active: false }
-];
+export const API_KEYS: ApiKey[] = mockOnly<ApiKey[]>(() => [
+  { id: 'KEY-001', name: 'Power BI Connector', prefix: 'piq_live_8f3a', scope: 'Reports: Read', created: `${sampleDMY(-260)}`, lastUsed: `${sampleDMY(0)}, 16:21`, expires: `${sampleDMY(105)}`, active: true },
+  { id: 'KEY-002', name: 'SAP Data Lake', prefix: 'piq_live_21cd', scope: 'Reports: Read / Export', created: `${sampleDMY(-237)}`, lastUsed: `${sampleDMY(0)}, 02:00`, expires: `${sampleDMY(128)}`, active: true },
+  { id: 'KEY-003', name: 'Tableau Server', prefix: 'piq_live_9b10', scope: 'Dashboards: Read', created: `${sampleDMY(-192)}`, lastUsed: `${sampleDMY(-1)}, 22:45`, expires: `${sampleDMY(173)}`, active: true },
+  { id: 'KEY-004', name: 'Mobile App', prefix: 'piq_live_44ef', scope: 'Reports: Read', created: `${sampleDMY(-178)}`, lastUsed: `${sampleDMY(0)}, 16:30`, expires: `${sampleDMY(187)}`, active: true },
+  { id: 'KEY-005', name: 'Client Portal', prefix: 'piq_live_c7a2', scope: 'Dashboards: Read', created: `${sampleDMY(-135)}`, lastUsed: `${sampleDMY(0)}, 15:58`, expires: `${sampleDMY(230)}`, active: true },
+  { id: 'KEY-006', name: 'HSE Analytics', prefix: 'piq_live_5d61', scope: 'Reports: Read / Export', created: `${sampleDMY(-89)}`, lastUsed: `${sampleDMY(0)}, 12:10`, expires: `${sampleDMY(276)}`, active: true },
+  { id: 'KEY-007', name: 'Legacy BI (retired)', prefix: 'piq_live_0a9c', scope: 'Reports: Read', created: `${sampleDMY(-686)}`, lastUsed: `${sampleDMY(-86)}, 09:12`, expires: `${sampleDMY(-321)}`, active: false }
+], []);
 
 export const SCOPES = ['Reports: Read', 'Reports: Read / Export', 'Dashboards: Read', 'Full Access'];
 export const EXPIRIES = ['30 days', '90 days', '1 year', 'Never'];
 
-export const API_LOGS: ApiLog[] = [
-  { time: '27 Nov 2026, 16:30:12', method: 'GET', endpoint: '/api/v1/dashboards/DSH-001', status: 200, latency: 184, client: 'Mobile App' },
-  { time: '27 Nov 2026, 16:21:47', method: 'GET', endpoint: '/api/v1/reports', status: 200, latency: 142, client: 'Power BI Connector' },
-  { time: '27 Nov 2026, 16:20:03', method: 'POST', endpoint: '/api/v1/reports/export', status: 202, latency: 412, client: 'Power BI Connector' },
-  { time: '27 Nov 2026, 15:58:31', method: 'GET', endpoint: '/api/v1/dashboards', status: 200, latency: 205, client: 'Client Portal' },
-  { time: '27 Nov 2026, 15:12:09', method: 'GET', endpoint: '/api/v1/reports/RPT-0042', status: 404, latency: 96, client: 'Client Portal' },
-  { time: '27 Nov 2026, 12:10:55', method: 'POST', endpoint: '/api/v1/reports/export', status: 202, latency: 388, client: 'HSE Analytics' },
-  { time: '27 Nov 2026, 09:02:18', method: 'GET', endpoint: '/api/v1/reports', status: 429, latency: 31, client: 'Tableau Server' },
-  { time: '27 Nov 2026, 02:00:00', method: 'POST', endpoint: '/api/v1/reports/export', status: 202, latency: 455, client: 'SAP Data Lake' }
-];
+export const API_LOGS: ApiLog[] = mockOnly<ApiLog[]>(() => [
+  { time: `${sampleDMY(0)}, 16:30:12`, method: 'GET', endpoint: '/api/v1/dashboards/DSH-001', status: 200, latency: 184, client: 'Mobile App' },
+  { time: `${sampleDMY(0)}, 16:21:47`, method: 'GET', endpoint: '/api/v1/reports', status: 200, latency: 142, client: 'Power BI Connector' },
+  { time: `${sampleDMY(0)}, 16:20:03`, method: 'POST', endpoint: '/api/v1/reports/export', status: 202, latency: 412, client: 'Power BI Connector' },
+  { time: `${sampleDMY(0)}, 15:58:31`, method: 'GET', endpoint: '/api/v1/dashboards', status: 200, latency: 205, client: 'Client Portal' },
+  { time: `${sampleDMY(0)}, 15:12:09`, method: 'GET', endpoint: '/api/v1/reports/RPT-0042', status: 404, latency: 96, client: 'Client Portal' },
+  { time: `${sampleDMY(0)}, 12:10:55`, method: 'POST', endpoint: '/api/v1/reports/export', status: 202, latency: 388, client: 'HSE Analytics' },
+  { time: `${sampleDMY(0)}, 09:02:18`, method: 'GET', endpoint: '/api/v1/reports', status: 429, latency: 31, client: 'Tableau Server' },
+  { time: `${sampleDMY(0)}, 02:00:00`, method: 'POST', endpoint: '/api/v1/reports/export', status: 202, latency: 455, client: 'SAP Data Lake' }
+], []);
 
-export const EXPORT_HISTORY: ExportRecord[] = [
-  { id: 'EXP-0842', report: 'Work Order Summary', format: 'Excel', range: '01 Nov 2026 – 20 Nov 2026', by: 'Meera Iyer', at: '27 Nov 2026, 15:40', size: '1.2 MB' },
-  { id: 'EXP-0841', report: 'Asset Utilization Report', format: 'PDF', range: '01 Nov 2026 – 20 Nov 2026', by: 'Demo Admin', at: '27 Nov 2026, 11:05', size: '840 KB' },
-  { id: 'EXP-0840', report: 'Inspection Status', format: 'CSV', range: '01 Oct 2026 – 31 Oct 2026', by: 'Isha Verma', at: '26 Nov 2026, 17:22', size: '96 KB' }
-];
+export const EXPORT_HISTORY: ExportRecord[] = mockOnly<ExportRecord[]>(() => [
+  { id: 'EXP-0842', report: 'Work Order Summary', format: 'Excel', range: `${sampleDMY(-26)} – ${sampleDMY(-7)}`, by: 'Meera Iyer', at: `${sampleDMY(0)}, 15:40`, size: '1.2 MB' },
+  { id: 'EXP-0841', report: 'Asset Utilization Report', format: 'PDF', range: `${sampleDMY(-26)} – ${sampleDMY(-7)}`, by: 'Demo Admin', at: `${sampleDMY(0)}, 11:05`, size: '840 KB' },
+  { id: 'EXP-0840', report: 'Inspection Status', format: 'CSV', range: `${sampleDMY(-57)} – ${sampleDMY(-27)}`, by: 'Isha Verma', at: `${sampleDMY(-1)}, 17:22`, size: '96 KB' }
+], []);
 
 export const DATA_FEEDS: DataFeed[] = [
   { name: 'Asset Utilization (hourly)', format: 'JSON', destination: 'Azure Data Lake', frequency: 'Hourly', active: true },
@@ -103,9 +104,9 @@ export const DATA_FEEDS: DataFeed[] = [
   { name: 'Inspection Results', format: 'Parquet', destination: 'Snowflake', frequency: 'Daily 03:00', active: false }
 ];
 
-export const SCHEDULED_EXPORTS: ScheduledExport[] = [
-  { report: 'Asset Utilization Report', format: 'PDF', frequency: 'Weekly (Mon 07:00)', nextRun: '07 Dec 2026, 07:00', active: true },
-  { report: 'Maintenance Compliance', format: 'Excel', frequency: 'Monthly (1st 06:00)', nextRun: '01 Jan 2027, 06:00', active: true },
-  { report: 'People Attendance Summary', format: 'CSV', frequency: 'Daily 18:00', nextRun: '01 Dec 2026, 18:00', active: true },
-  { report: 'Inventory Stock Status', format: 'Excel', frequency: 'Weekly (Fri 16:00)', nextRun: '04 Dec 2026, 16:00', active: false }
-];
+export const SCHEDULED_EXPORTS: ScheduledExport[] = mockOnly<ScheduledExport[]>(() => [
+  { report: 'Asset Utilization Report', format: 'PDF', frequency: 'Weekly (Mon 07:00)', nextRun: `${sampleDMY(10)}, 07:00`, active: true },
+  { report: 'Maintenance Compliance', format: 'Excel', frequency: 'Monthly (1st 06:00)', nextRun: `${sampleDMY(35)}, 06:00`, active: true },
+  { report: 'People Attendance Summary', format: 'CSV', frequency: 'Daily 18:00', nextRun: `${sampleDMY(4)}, 18:00`, active: true },
+  { report: 'Inventory Stock Status', format: 'Excel', frequency: 'Weekly (Fri 16:00)', nextRun: `${sampleDMY(7)}, 16:00`, active: false }
+], []);

@@ -1,4 +1,5 @@
-/** Seed data for the Supplier screen. The first five suppliers are from the design; the rest are generated deterministically. */
+/** Supplier register from the shared sample dataset (fictional Indian suppliers, INR). */
+import { SAMPLE_SUPPLIER_LIST, mockOnly, sampleDay } from 'shared-ui';
 
 export type SupplierStatus = 'Active' | 'On Hold' | 'Inactive';
 
@@ -44,9 +45,8 @@ export interface Contact {
   primary: boolean;
 }
 
-/** Screen date used for contract expiry (designs are dated late Nov 2026) */
-export const TODAY = new Date(2026, 11, 1);
-export const TOTAL_SPEND_YTD = 1_245_300;
+/** Today, for contract expiry. */
+export const TODAY = (() => { const n = new Date(); return new Date(n.getFullYear(), n.getMonth(), n.getDate()); })();
 
 export const CATEGORIES = ['Mechanical Spares', 'Electrical Spares', 'HVAC Spares', 'Chemicals & Fluids', 'PPE & Safety', 'Plumbing Supplies', 'Tools & Equipment', 'Cleaning Supplies'];
 export const STATUSES: SupplierStatus[] = ['Active', 'On Hold', 'Inactive'];
@@ -66,83 +66,39 @@ export const CATEGORY_ITEMS: Record<string, string[]> = {
   'Cleaning Supplies': ['Cleaning']
 };
 
-const DESIGN_SUPPLIERS: Supplier[] = [
-  { code: 'SUP-0001', name: 'ABC Bearings Ltd', category: 'Mechanical Spares', contact: 'Rohan Desai', phone: '+91 4 345 6789', email: 'sales@abctings.example', address: 'P.O. Box 12345, Pune, India', status: 'Active', contractNo: 'CONT-2026-014', contractStart: '2026-01-01', contractEnd: '2027-12-31', paymentTerms: '30 Days', currency: 'INR', spendYtd: 320_500, totalOrders: 48, onTime: 96, quality: 98, price: 91, rating: 4.7 },
-  { code: 'SUP-0002', name: 'Global Industrial Ltd', category: 'Electrical Spares', contact: 'Isha Verma', phone: '+91 6 557 2100', email: 'orders@globalind.example', address: 'SAIF Zone, Bengaluru, India', status: 'Active', contractNo: 'CONT-2026-021', contractStart: '2026-03-01', contractEnd: '2027-08-31', paymentTerms: '45 Days', currency: 'INR', spendYtd: 210_400, totalOrders: 36, onTime: 93, quality: 95, price: 88, rating: 4.5 },
-  { code: 'SUP-0003', name: 'TechParts Trading', category: 'HVAC Spares', contact: 'Rohan Desai', phone: '+91 4 266 8810', email: 'info@techparts.example', address: 'Riverside Industrial 3, Pune, India', status: 'Active', contractNo: 'CONT-2025-087', contractStart: '2025-07-01', contractEnd: '2027-06-30', paymentTerms: '30 Days', currency: 'INR', spendYtd: 145_800, totalOrders: 29, onTime: 90, quality: 94, price: 92, rating: 4.4 },
-  { code: 'SUP-0004', name: 'ChemSolutions Ltd', category: 'Chemicals & Fluids', contact: 'Sanjay Patil', phone: '+91 2 551 3340', email: 'sales@chemsolutions.example', address: 'Mussafah M-12, Bhiwandi, India', status: 'On Hold', contractNo: 'CONT-2025-064', contractStart: '2025-04-01', contractEnd: '2027-03-31', paymentTerms: '60 Days', currency: 'INR', spendYtd: 88_600, totalOrders: 17, onTime: 78, quality: 86, price: 90, rating: 3.6 },
-  { code: 'SUP-0005', name: 'SafeEquip Supplies', category: 'PPE & Safety', contact: 'Sanjay Patil', phone: '+91 4 880 4521', email: 'hello@safeequip.example', address: 'Pune Investments Park, Pune, India', status: 'Active', contractNo: 'CONT-2026-033', contractStart: '2026-05-01', contractEnd: '2027-04-30', paymentTerms: '30 Days', currency: 'INR', spendYtd: 64_200, totalOrders: 22, onTime: 95, quality: 97, price: 89, rating: 4.6 }
-];
+const PEOPLE = SAMPLE_SUPPLIER_LIST.map((x) => x.contact);
+const iso = (offset: number) => sampleDay(offset);
 
-const NAME_A = ['Bright', 'Cobalt', 'Nimbus', 'Prime', 'Granite', 'Falcon', 'Atlas', 'Crescent', 'Pearl', 'Horizon', 'Union', 'Metro', 'Summit', 'Regal', 'Delta', 'Zenith'];
-const NAME_B = ['Industrial Supplies', 'Trading Ltd', 'Engineering Ltd', 'Technical Services', 'General Trading', 'Spares Co.', 'Distribution Ltd'];
-const PEOPLE = ['Meera Iyer', 'Isha Verma', 'Aarav Mehta', 'Ananya Rao', 'Kabir Shah', 'Neha Kulkarni', 'Vikram Joshi', 'Meera Iyer', 'Aarav Mehta'];
-const CITIES = ['Pune', 'Bhiwandi', 'Bengaluru', 'Nashik', 'Nagpur'];
-// Six contracts end within 90 days of TODAY
-const EXPIRING_ENDS = ['2026-12-15', '2026-12-31', '2027-01-15', '2027-01-31', '2027-02-15', '2027-02-27'];
+/** The supplier register: the shared sample suppliers (api mode: empty). Contract end dates are relative to today (two expire within 60 days). */
+export const SUPPLIERS: Supplier[] = mockOnly(
+  () => SAMPLE_SUPPLIER_LIST.map((x, i): Supplier => {
+    const status: SupplierStatus = i === 3 ? 'On Hold' : i === 7 ? 'Inactive' : 'Active';
+    const hasContract = i !== 7;
+    const endOffset = [380, 45, 210, 28, 300, 520, 160, -20][i]!;
+    return {
+      code: x.code, name: x.name, category: x.category, contact: x.contact, phone: x.phone, email: x.email, address: x.address, status,
+      contractNo: hasContract ? `CONT-${new Date().getFullYear() - (i % 2)}-${String(14 + i * 7).padStart(3, '0')}` : '',
+      contractStart: hasContract ? iso(endOffset - 365) : '', contractEnd: hasContract ? iso(endOffset) : '',
+      paymentTerms: PAYMENT_TERMS[i % 4]!, currency: 'INR',
+      spendYtd: 260_000 + ((i * 7919) % 9) * 85_000, totalOrders: 6 + ((i * 5) % 11), onTime: 84 + ((i * 7) % 15), quality: 88 + ((i * 3) % 11),
+      price: 80 + ((i * 11) % 18), rating: Math.round((3.8 + ((i * 13) % 12) / 10) * 10) / 10,
+    };
+  }),
+  [],
+);
 
-function generated(): Supplier[] {
-  const list: Supplier[] = [];
-  for (let i = 0; i < 63; i++) {
-    const n = i + 6;
-    const name = `${NAME_A[i % NAME_A.length]} ${NAME_B[(i * 3) % NAME_B.length]}`;
-    // 52 active, 5 on hold, 6 inactive (56 active overall with the design rows)
-    const status: SupplierStatus = i % 9 === 4 && i < 50 ? 'Inactive' : i % 12 === 7 || i === 60 ? 'On Hold' : 'Active';
-    // 37 generated contracts (42 overall)
-    const hasContract = i < 37;
-    const end = hasContract ? (i < 6 ? EXPIRING_ENDS[i]! : `2027-${String((i % 8) + 4).padStart(2, '0')}-30`) : '';
-    const slug = name.toLowerCase().replace(/[^a-z]+/g, '').slice(0, 14);
-    list.push({
-      code: `SUP-${String(n).padStart(4, '0')}`,
-      name: i >= NAME_A.length ? `${name} ${Math.floor(i / NAME_A.length) + 1}` : name,
-      category: CATEGORIES[i % CATEGORIES.length]!,
-      contact: PEOPLE[i % PEOPLE.length]!,
-      phone: `+91 4 ${String(300 + ((i * 37) % 600))} ${String(1000 + ((i * 7919) % 9000))}`,
-      email: `sales@${slug}.example`,
-      address: `P.O. Box ${10000 + i * 173}, ${CITIES[i % CITIES.length]}, India`,
-      status,
-      contractNo: hasContract ? `CONT-${2025 + (i % 2)}-${String(100 + i).padStart(3, '0')}` : '',
-      contractStart: hasContract ? `${2025 + (i % 2)}-${String((i % 12) + 1).padStart(2, '0')}-01` : '',
-      contractEnd: end,
-      paymentTerms: PAYMENT_TERMS[i % 4]!,
-      currency: 'INR',
-      spendYtd: 4000 + ((i * 37) % 11) * 500,
-      totalOrders: 3 + ((i * 5) % 14),
-      onTime: 80 + ((i * 7) % 19),
-      quality: 84 + ((i * 3) % 15),
-      price: 78 + ((i * 11) % 20),
-      rating: Math.round((3.4 + ((i * 13) % 15) / 10) * 10) / 10
-    });
-  }
-  // The last generated supplier absorbs the remainder so total YTD spend matches the design
-  const others = [...DESIGN_SUPPLIERS, ...list.slice(0, -1)].reduce((t, s) => t + s.spendYtd, 0);
-  list[list.length - 1]!.spendYtd = TOTAL_SPEND_YTD - others;
-  return list;
-}
+export const TOTAL_SPEND_YTD = SUPPLIERS.reduce((t, s) => t + s.spendYtd, 0);
 
-export const SUPPLIERS: Supplier[] = [...DESIGN_SUPPLIERS, ...generated()];
-
-/** Purchase orders for SUP-0001 from the design (newest first); other suppliers get generated orders */
-export const DESIGN_POS: PurchaseOrder[] = [
-  { no: 'PO-001256', date: '15 Nov 2026', items: 5, amount: 28_400, status: 'Received' },
-  { no: 'PO-001198', date: '28 Oct 2026', items: 8, amount: 56_780, status: 'Received' },
-  { no: 'PO-001145', date: '10 Oct 2026', items: 4, amount: 18_250, status: 'Closed' },
-  { no: 'PO-001097', date: '22 Sep 2026', items: 6, amount: 31_900, status: 'Closed' },
-  { no: 'PO-001042', date: '03 Sep 2026', items: 3, amount: 12_640, status: 'Closed' },
-  { no: 'PO-000988', date: '14 Aug 2026', items: 7, amount: 42_150, status: 'Closed' }
-];
-
-const PO_DATES = ['18 Nov 2026', '02 Nov 2026', '20 Oct 2026', '01 Oct 2026', '12 Sep 2026', '25 Aug 2026'];
+const PO_OFFSETS = [-9, -25, -38, -55, -76, -97];
 
 export function purchaseOrders(s: Supplier): PurchaseOrder[] {
-  if (s.code === 'SUP-0001') return DESIGN_POS;
   const seed = Number(s.code.replace(/\D/g, ''));
-  const count = Math.min(6, Math.max(2, s.totalOrders % 7));
-  return PO_DATES.slice(0, count).map((date, k) => ({
-    no: `PO-00${1300 - seed * 7 - k * 41}`,
-    date,
+  const count = Math.min(6, Math.max(3, s.totalOrders % 7));
+  return PO_OFFSETS.slice(0, count).map((off, k) => ({
+    no: `PO-${String(1300 - seed * 7 - k * 41).padStart(6, '0')}`,
+    date: new Date(Date.now() + off * 86_400_000).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }).replace(',', ''),
     items: 2 + ((seed + k * 3) % 8),
-    amount: 2500 + ((seed * 131 + k * 977) % 30) * 450,
+    amount: 38_000 + ((seed * 131 + k * 977) % 30) * 6_500,
     status: k === 0 ? (seed % 2 ? 'Open' : 'Partially Received') : k === 1 ? 'Received' : 'Closed'
   }));
 }

@@ -14,7 +14,7 @@
   </header>
 
   <div class="kpis">
-    @for (k of kpis; track k.label) {
+    @for (k of kpis(); track k.label) {
       <div [class]="'kpi ' + k.tone"><span class="ic"><lucide-icon [img]="k.icon" [size]="22" /></span><div><small>{{ k.label }}</small><strong>{{ k.value }} <em>{{ k.sub }}</em></strong></div></div>
     }
   </div>
@@ -28,7 +28,7 @@
       @switch (tab()) {
         @case ('analytics') {
           <div class="table-wrap"><table><thead><tr><th>Claim Type</th><th>Claims</th><th>Total Amount</th></tr></thead>
-            <tbody>@for (b of byType(); track b.c) { <tr><td>{{ b.c }}</td><td>{{ b.n }}</td><td>{{ aed(b.amt) }}</td></tr> }</tbody></table></div>
+            <tbody>@for (b of byType(); track b.c) { <tr><td>{{ b.c }}</td><td>{{ b.n }}</td><td>{{ inr(b.amt) }}</td></tr> }</tbody></table></div>
         }
         @case ('documents') {
           <div class="table-wrap"><table><thead><tr><th>Claim No.</th><th>Asset</th><th>Vendor</th><th>Documents</th></tr></thead>
@@ -37,7 +37,7 @@
         @case ('raise') {
           <div class="formgrid">
             <label>Claim Type<select><option>Warranty</option><option>Service Contract</option><option>AMC</option></select></label>
-            <label>Asset<input type="text" placeholder="AST-000245 – Chiller-01" /></label>
+            <label>Asset<input type="text" placeholder="AST-0004 – HVAC Chiller 120 TR" /></label>
             <label>Related Contract<input type="text" placeholder="AMC-2026-0143" /></label>
             <label>Vendor<select>@for (v of vendors; track v) { <option>{{ v }}</option> }</select></label>
             <label>Claimed Amount (INR)<input type="number" placeholder="12500" /></label>
@@ -66,7 +66,7 @@
                     <td (click)="$event.stopPropagation()"><input type="checkbox" [checked]="checked().has(x.id)" (change)="toggle(x.id)" /></td>
                     <td>{{ from() + i }}</td><td><span class="clink">{{ x.no }}</span></td><td>{{ x.asset }}</td>
                     <td><span class="tagc">{{ x.type }}</span></td><td>{{ x.vendor }}</td><td class="nowrap">{{ x.raised }}</td><td class="nowrap">{{ x.slaDue }}</td>
-                    <td><span [class]="'st ' + stClass(x.status)">{{ x.status }}</span></td><td class="nowrap">{{ aed(x.amount) }}</td>
+                    <td><span [class]="'st ' + stClass(x.status)">{{ x.status }}</span></td><td class="nowrap">{{ inr(x.amount) }}</td>
                     <td class="nowrap" (click)="$event.stopPropagation()"><button class="ib" (click)="act('Edit ' + x.no)" aria-label="Edit"><lucide-icon [img]="I.Pencil" [size]="16" /></button><button class="ib" (click)="act('More actions')" aria-label="More"><lucide-icon [img]="I.EllipsisVertical" [size]="16" /></button></td>
                   </tr>
                 } @empty { <tr><td colspan="11" class="empty">No claims match the filters.</td></tr> }
@@ -76,7 +76,7 @@
             <div class="grid">
               @for (x of visible(); track x.id) {
                 <div class="gcard" [class.sel]="x.id === selectedId()" (click)="selectedId.set(x.id)">
-                  <strong>{{ x.no }}</strong><span class="muted">{{ x.asset }}</span><span>{{ x.vendor }} · {{ aed(x.amount) }}</span>
+                  <strong>{{ x.no }}</strong><span class="muted">{{ x.asset }}</span><span>{{ x.vendor }} · {{ inr(x.amount) }}</span>
                   <span [class]="'st ' + stClass(x.status)">{{ x.status }}</span>
                 </div>
               } @empty { <div class="empty">No claims match the filters.</div> }
@@ -103,7 +103,7 @@
           <dt>Related Contract</dt><dd>{{ sel().contractNo }}</dd>
           <dt>Asset</dt><dd>{{ sel().asset }}</dd>
           <dt>Claim Type</dt><dd>{{ sel().type }}</dd>
-          <dt>Claimed Amount</dt><dd>{{ aed(sel().amount) }}</dd>
+          <dt>Claimed Amount</dt><dd>{{ inr(sel().amount) }}</dd>
           <dt>Status</dt><dd><span [class]="'st ' + stClass(sel().status)">{{ sel().status }}</span></dd>
           <dt>SLA Due</dt><dd class="due">{{ sel().slaDue }} ({{ sel().daysLeft }})</dd>
         </dl>

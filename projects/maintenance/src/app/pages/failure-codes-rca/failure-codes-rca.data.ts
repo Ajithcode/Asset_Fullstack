@@ -1,3 +1,4 @@
+import { sampleStamp, SAMPLE_WORK_ORDERS, mockOnly } from 'shared-ui';
 /** Seed data for the Failure Codes / RCA screen (figures from the design). */
 
 export type Severity = 'High' | 'Medium' | 'Low';
@@ -50,29 +51,32 @@ export const WORKFLOW_STEPS = ['Record Failure', 'Analyze (RCA)', 'Define Correc
 export const OWNERS = ['Maintenance Team', 'Reliability Eng.', 'Electrical Team', 'Instrumentation Team', 'Facility Manager'];
 
 /** Failures not mapped to one of the listed codes */
-export const OTHER_FAILURES = 40;
+const FAILED = mockOnly(() => SAMPLE_WORK_ORDERS.filter((w) => w.kind === 'Corrective').length, 0);
+const SHARES = [0.3, 0.22, 0.16, 0.12, 0.09];
+const COUNTS = SHARES.map((sh) => Math.round(FAILED * sh));
+export const OTHER_FAILURES = Math.max(0, FAILED - COUNTS.reduce((a, b) => a + b, 0));
 
 export const HEADLINE = {
-  rcaCompleted: 128,
+  rcaCompleted: mockOnly(() => SAMPLE_WORK_ORDERS.filter((w) => w.kind === 'Corrective' && w.status === 'Completed').length, 0),
   totalDelta: '-14.5%',
   avgTimeToRca: '6.4 h',
   avgTimeDelta: '-21.5%',
-  repeatFailures: 12,
+  repeatFailures: mockOnly(() => Math.max(1, Math.round(FAILED * 0.15)), 0),
   repeatDelta: '-40.0%',
   expectedImpact: 'Expected impact: ~40% reduction in repeat failures.'
 };
 
-export const FAILURE_CODES: FailureCode[] = [
-  { code: 'FC-101', description: 'Bearing Failure', category: 'Mechanical', severity: 'High', status: 'Active', count: 34 },
-  { code: 'FC-102', description: 'Motor Overheating', category: 'Electrical', severity: 'High', status: 'Active', count: 26 },
-  { code: 'FC-103', description: 'Sensor Malfunction', category: 'Instrumentation', severity: 'Medium', status: 'Active', count: 18 },
-  { code: 'FC-104', description: 'Seal Leakage', category: 'Mechanical', severity: 'Medium', status: 'Active', count: 14 },
-  { code: 'FC-105', description: 'Power Supply Failure', category: 'Electrical', severity: 'High', status: 'Active', count: 10 }
-];
+export const FAILURE_CODES: FailureCode[] = mockOnly(() => [
+  { code: 'FC-101', description: 'Bearing Failure', category: 'Mechanical', severity: 'High', status: 'Active', count: COUNTS[0] },
+  { code: 'FC-102', description: 'Motor Overheating', category: 'Electrical', severity: 'High', status: 'Active', count: COUNTS[1] },
+  { code: 'FC-103', description: 'Sensor Malfunction', category: 'Instrumentation', severity: 'Medium', status: 'Active', count: COUNTS[2] },
+  { code: 'FC-104', description: 'Seal Leakage', category: 'Mechanical', severity: 'Medium', status: 'Active', count: COUNTS[3] },
+  { code: 'FC-105', description: 'Power Supply Failure', category: 'Electrical', severity: 'High', status: 'Active', count: COUNTS[4] }
+], [] as FailureCode[]);
 
-export const RCA: Record<string, RcaRecord> = {
+export const RCA: Record<string, RcaRecord> = mockOnly(() => ({
   'FC-101': {
-    workOrder: 'WO-5867', asset: 'PUMP-001 – Transfer Pump', assetKind: 'pump', failureDate: '16 Nov 2026, 10:24',
+    workOrder: 'WO-0003', asset: 'AST-0025 – Fire Pump', assetKind: 'pump', failureDate: sampleStamp(-11, '10:24'),
     status: 'Completed', method: '5 Whys', rootCause: 'Inadequate lubrication due to missed PM', stepsDone: 5,
     causes: {
       Man: ['Inadequate lubrication', 'Improper handling'],
@@ -83,7 +87,7 @@ export const RCA: Record<string, RcaRecord> = {
     }
   },
   'FC-102': {
-    workOrder: 'WO-5871', asset: 'MTR-014 – AHU Supply Fan Motor', assetKind: 'motor', failureDate: '19 Nov 2026, 14:05',
+    workOrder: 'WO-0006', asset: 'AST-0006 – Air Handling Unit', assetKind: 'motor', failureDate: sampleStamp(-8, '14:05'),
     status: 'Completed', method: 'Fishbone (Ishikawa)', rootCause: 'Blocked cooling fins and overload on fan belt', stepsDone: 4,
     causes: {
       Man: ['Belt over-tensioned at last service'],
@@ -94,7 +98,7 @@ export const RCA: Record<string, RcaRecord> = {
     }
   },
   'FC-103': {
-    workOrder: 'WO-5880', asset: 'SEN-221 – Chilled Water Temp Sensor', assetKind: 'sensor', failureDate: '22 Nov 2026, 08:40',
+    workOrder: 'WO-0009', asset: 'AST-0004 – HVAC Chiller 120 TR', assetKind: 'sensor', failureDate: sampleStamp(-5, '08:40'),
     status: 'In Progress', method: '5 Whys', rootCause: 'Moisture ingress at sensor connector', stepsDone: 2,
     causes: {
       Man: ['Connector not sealed after calibration'],
@@ -105,7 +109,7 @@ export const RCA: Record<string, RcaRecord> = {
     }
   },
   'FC-104': {
-    workOrder: 'WO-5884', asset: 'PUMP-007 – Condenser Water Pump', assetKind: 'pump', failureDate: '24 Nov 2026, 17:12',
+    workOrder: 'WO-0014', asset: 'AST-0026 – Fire Pump', assetKind: 'pump', failureDate: sampleStamp(-3, '17:12'),
     status: 'In Progress', method: 'FMEA', rootCause: 'Mechanical seal face wear from dry running', stepsDone: 3,
     causes: {
       Man: ['Pump started without priming'],
@@ -116,7 +120,7 @@ export const RCA: Record<string, RcaRecord> = {
     }
   },
   'FC-105': {
-    workOrder: 'WO-5889', asset: 'DB-03 – Main Distribution Board', assetKind: 'power', failureDate: '27 Nov 2026, 11:30',
+    workOrder: 'WO-0019', asset: 'AST-0011 – UPS', assetKind: 'power', failureDate: sampleStamp(0, '11:30'),
     status: 'Pending', method: '5 Whys', rootCause: 'Under investigation', stepsDone: 1,
     causes: {
       Man: ['Loose termination after shutdown works'],
@@ -126,15 +130,15 @@ export const RCA: Record<string, RcaRecord> = {
       Environment: ['Dust build-up in panel']
     }
   }
-};
+}), {} as Record<string, RcaRecord>);
 
-export const ACTIONS: CapaAction[] = [
-  { id: 'ACT-001', code: 'FC-101', type: 'Corrective', description: 'Replace bearing and realign pump', owner: 'Maintenance Team', targetDate: '17 Nov 2026', status: 'Completed' },
-  { id: 'ACT-002', code: 'FC-101', type: 'Preventive', description: 'Revise PM schedule (lubrication – every 1,000 hrs)', owner: 'Reliability Eng.', targetDate: '01 Dec 2026', status: 'In Progress' },
-  { id: 'ACT-003', code: 'FC-102', type: 'Corrective', description: 'Clean cooling fins and replace drive belt', owner: 'Electrical Team', targetDate: '20 Nov 2026', status: 'Completed' },
-  { id: 'ACT-004', code: 'FC-102', type: 'Preventive', description: 'Add thermal scan to quarterly PM checklist', owner: 'Reliability Eng.', targetDate: '05 Dec 2026', status: 'In Progress' },
-  { id: 'ACT-005', code: 'FC-103', type: 'Corrective', description: 'Replace sensor with IP67 connector', owner: 'Instrumentation Team', targetDate: '03 Dec 2026', status: 'In Progress' },
-  { id: 'ACT-006', code: 'FC-104', type: 'Corrective', description: 'Replace mechanical seal and prime pump', owner: 'Maintenance Team', targetDate: '26 Nov 2026', status: 'Completed' },
-  { id: 'ACT-007', code: 'FC-104', type: 'Preventive', description: 'Install dry-run protection relay', owner: 'Electrical Team', targetDate: '10 Dec 2026', status: 'In Progress' },
-  { id: 'ACT-008', code: 'FC-105', type: 'Corrective', description: 'Re-torque terminations and replace MCCB', owner: 'Electrical Team', targetDate: '04 Dec 2026', status: 'In Progress' }
-];
+export const ACTIONS: CapaAction[] = mockOnly(() => [
+  { id: 'ACT-001', code: 'FC-101', type: 'Corrective', description: 'Replace bearing and realign pump', owner: 'Maintenance Team', targetDate: sampleStamp(-10), status: 'Completed' },
+  { id: 'ACT-002', code: 'FC-101', type: 'Preventive', description: 'Revise PM schedule (lubrication – every 1,000 hrs)', owner: 'Reliability Eng.', targetDate: sampleStamp(4), status: 'In Progress' },
+  { id: 'ACT-003', code: 'FC-102', type: 'Corrective', description: 'Clean cooling fins and replace drive belt', owner: 'Electrical Team', targetDate: sampleStamp(-7), status: 'Completed' },
+  { id: 'ACT-004', code: 'FC-102', type: 'Preventive', description: 'Add thermal scan to quarterly PM checklist', owner: 'Reliability Eng.', targetDate: sampleStamp(8), status: 'In Progress' },
+  { id: 'ACT-005', code: 'FC-103', type: 'Corrective', description: 'Replace sensor with IP67 connector', owner: 'Instrumentation Team', targetDate: sampleStamp(6), status: 'In Progress' },
+  { id: 'ACT-006', code: 'FC-104', type: 'Corrective', description: 'Replace mechanical seal and prime pump', owner: 'Maintenance Team', targetDate: sampleStamp(-1), status: 'Completed' },
+  { id: 'ACT-007', code: 'FC-104', type: 'Preventive', description: 'Install dry-run protection relay', owner: 'Electrical Team', targetDate: sampleStamp(13), status: 'In Progress' },
+  { id: 'ACT-008', code: 'FC-105', type: 'Corrective', description: 'Re-torque terminations and replace MCCB', owner: 'Electrical Team', targetDate: sampleStamp(7), status: 'In Progress' }
+], [] as CapaAction[]);

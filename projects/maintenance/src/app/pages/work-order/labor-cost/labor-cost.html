@@ -69,7 +69,7 @@
                   }
                 </tbody>
                 <tfoot>
-                  <tr><td colspan="5"></td><td class="right">Total Labor Cost</td><td class="num" colspan="2">{{ num(wo.laborHoursTotal(), 2) }} Hours</td><td class="num">{{ aed(wo.laborTotal(), 2) }}</td><td></td></tr>
+                  <tr><td colspan="5"></td><td class="right">Total Labor Cost</td><td class="num" colspan="2">{{ num(wo.laborHoursTotal(), 2) }} Hours</td><td class="num">{{ inr(wo.laborTotal(), 2) }}</td><td></td></tr>
                 </tfoot>
               </table>
             </div>
@@ -111,7 +111,7 @@
                   }
                 </tbody>
                 <tfoot>
-                  <tr><td colspan="5"></td><td class="right">Total Other Cost</td><td class="num">{{ aed(wo.otherTotal(), 2) }}</td><td></td></tr>
+                  <tr><td colspan="5"></td><td class="right">Total Other Cost</td><td class="num">{{ inr(wo.otherTotal(), 2) }}</td><td></td></tr>
                 </tfoot>
               </table>
             </div>
@@ -125,13 +125,13 @@
             <div class="sum-line"><lucide-icon [img]="I.Wrench" [size]="18" /><span class="grow">Labor Cost</span><span class="sum-val"><small>INR</small> {{ num(wo.laborTotal(), 2) }}</span></div>
             <div class="sum-line"><lucide-icon [img]="I.Package" [size]="18" /><span class="grow">Spare Parts / Materials Cost</span><span class="sum-val"><small>INR</small> {{ num(wo.materialsCost(), 2) }}</span></div>
             <div class="sum-line"><lucide-icon [img]="I.Cog" [size]="18" /><span class="grow">Other Cost</span><span class="sum-val"><small>INR</small> {{ num(wo.otherTotal(), 2) }}</span></div>
-            <div class="sum-band est"><span>Total Estimated Cost</span><span>{{ aed(wo.estimatedCost(), 2) }}</span></div>
-            <div class="sum-band act"><span>Actual Cost (YTD)</span><span>{{ aed(wo.actualCost(), 2) }}</span></div>
+            <div class="sum-band est"><span>Total Estimated Cost</span><span>{{ inr(wo.estimatedCost(), 2) }}</span></div>
+            <div class="sum-band act"><span>Actual Cost (YTD)</span><span>{{ inr(wo.actualCost(), 2) }}</span></div>
             <div class="sum-band var" [class.over]="variance() < 0">
               <span>Variance</span>
               <span class="inline nowrap">
                 @if (variance() !== 0) { <lucide-icon [img]="variance() > 0 ? I.ArrowDown : I.ArrowUp" [size]="16" /> }
-                {{ aed(abs(variance()), 2) }} <small>({{ num(variancePct(), 1) }}%)</small>
+                {{ inr(abs(variance()), 2) }} <small>({{ num(variancePct(), 1) }}%)</small>
               </span>
             </div>
             <p class="muted var-note">{{ variance() > 0 ? 'Under estimate' : variance() < 0 ? 'Over estimate' : 'On estimate' }}</p>
@@ -140,8 +140,8 @@
           <!-- Cost vs estimate -->
           <section class="card">
             <div class="card-head"><h2 class="card-title big-title"><lucide-icon [img]="I.ChartColumn" [size]="26" />Cost vs. Estimate</h2></div>
-            <div class="cmp-row"><span>Estimated Cost</span><div class="cmp-bar"><span class="est" [style.width.%]="(wo.estimatedCost() / barMax()) * 100"></span></div><span class="nowrap">{{ aed(wo.estimatedCost(), 2) }}</span></div>
-            <div class="cmp-row"><span>Actual Cost</span><div class="cmp-bar"><span class="act" [class.over]="variance() < 0" [style.width.%]="(wo.actualCost() / barMax()) * 100"></span></div><span class="nowrap">{{ aed(wo.actualCost(), 2) }}</span></div>
+            <div class="cmp-row"><span>Estimated Cost</span><div class="cmp-bar"><span class="est" [style.width.%]="(wo.estimatedCost() / barMax()) * 100"></span></div><span class="nowrap">{{ inr(wo.estimatedCost(), 2) }}</span></div>
+            <div class="cmp-row"><span>Actual Cost</span><div class="cmp-bar"><span class="act" [class.over]="variance() < 0" [style.width.%]="(wo.actualCost() / barMax()) * 100"></span></div><span class="nowrap">{{ inr(wo.actualCost(), 2) }}</span></div>
           </section>
 
           <div class="foot-actions">
@@ -170,9 +170,9 @@
           <div class="card-head"><h2 class="card-title">Cost Snapshot</h2></div>
           <div class="tiles" style="--tiles: 2">
             <div class="tile"><span class="tile-label">Labor Hours</span><span class="tile-box">{{ num(wo.laborHoursTotal(), 2) }} h</span></div>
-            <div class="tile"><span class="tile-label">Labor Cost</span><span class="tile-box">{{ aed(wo.laborTotal()) }}</span></div>
-            <div class="tile"><span class="tile-label">Actual Cost</span><span class="tile-box">{{ aed(wo.actualCost()) }}</span></div>
-            <div class="tile"><span class="tile-label">Variance</span><span class="tile-box" [class.good]="variance() >= 0" [class.bad]="variance() < 0">{{ aed(variance()) }}</span></div>
+            <div class="tile"><span class="tile-label">Labor Cost</span><span class="tile-box">{{ inr(wo.laborTotal()) }}</span></div>
+            <div class="tile"><span class="tile-label">Actual Cost</span><span class="tile-box">{{ inr(wo.actualCost()) }}</span></div>
+            <div class="tile"><span class="tile-label">Variance</span><span class="tile-box" [class.good]="variance() >= 0" [class.bad]="variance() < 0">{{ inr(variance()) }}</span></div>
           </div>
         </section>
       </div>
@@ -260,7 +260,7 @@
           @if (e['rate']) { <span class="field-error">{{ e['rate'] }}</span> }
         </label>
         <div class="field"><span class="field-label">Hours / Cost</span>
-          <div class="preview">{{ num(laborPreview.hours, 2) }} h · {{ aed(laborPreview.cost, 2) }}</div>
+          <div class="preview">{{ num(laborPreview.hours, 2) }} h · {{ inr(laborPreview.cost, 2) }}</div>
         </div>
       </div>
     </div>
@@ -305,7 +305,7 @@
           @if (e['unitCost']) { <span class="field-error">{{ e['unitCost'] }}</span> }
         </label>
         <div class="field span-2"><span class="field-label">Cost</span>
-          <div class="preview">{{ aed((costForm.qty || 0) * (costForm.unitCost || 0), 2) }}</div>
+          <div class="preview">{{ inr((costForm.qty || 0) * (costForm.unitCost || 0), 2) }}</div>
         </div>
       </div>
     </div>

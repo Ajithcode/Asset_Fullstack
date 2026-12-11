@@ -1,6 +1,7 @@
 /** Sample data of the Expiry & Renewal page. The first six items are the ones in the design; the rest are generated. */
 import { Tone } from '../../../kit';
 import { Cm2Doc, Cm2Event, REF_TODAY, addDays, pick, seeded } from '../cm2-common';
+import { rdIso, mockOnly } from 'shared-ui';
 
 export type ExpiryType = 'Safety Certificate' | 'AMC Contract' | 'Inspection' | 'Statutory Permit' | 'Certification' | 'Calibration' | 'Insurance' | 'Warranty';
 export type ItemKind = 'extinguisher' | 'hvac' | 'forklift' | 'compressor' | 'harness' | 'firstaid' | 'generator' | 'vehicle' | 'lift' | 'meter' | 'building';
@@ -30,8 +31,8 @@ export interface ExpItem {
 
 export const EXPIRY_TYPES: ExpiryType[] = ['Safety Certificate', 'AMC Contract', 'Inspection', 'Statutory Permit', 'Certification', 'Calibration', 'Insurance', 'Warranty'];
 export const CATEGORIES = ['Fire & Safety', 'HVAC', 'Material Handling', 'Mechanical', 'PPE', 'Medical', 'Electrical', 'Fleet', 'Facilities'];
-export const LOCATIONS = ['Block A, Level 2', 'Block B, Level 1', 'Plant A', 'Warehouse 1', 'Utility Block', 'Main Building', 'Yard'];
-export const AUTHORITIES = ['Civil Defence', 'Municipality', 'Third-party Inspector', 'OEM Service Partner', 'Accredited Lab', 'Insurance Provider'];
+export const LOCATIONS = ['Riverside Plant – Production Hall', 'Central Warehouse – Dock Area', 'Riverside Plant – Utility Block', 'Central Warehouse – Bay 1', 'Riverside Plant – Utility Block', 'Tech Park Office – Floor 1', 'Yard'];
+export const AUTHORITIES = ['Fire & Emergency Services', 'Municipality', 'Third-party Inspector', 'OEM Service Partner', 'Accredited Lab', 'Insurance Provider'];
 export const TEAMS = ['Facilities & Compliance', 'HSE Team', 'Maintenance Planning', 'Procurement'];
 
 export const TYPE_TONES: Record<ExpiryType, Tone> = {
@@ -42,7 +43,7 @@ export const TYPE_TONES: Record<ExpiryType, Tone> = {
 export const RENEWAL_STEPS = ['Request', 'In Progress', 'Approved', 'Completed'];
 
 const KINDS: { kind: ItemKind; name: string; category: string; types: ExpiryType[]; authority: string }[] = [
-  { kind: 'extinguisher', name: 'Fire Extinguisher', category: 'Fire & Safety', types: ['Safety Certificate', 'Inspection'], authority: 'Civil Defence' },
+  { kind: 'extinguisher', name: 'Fire Extinguisher', category: 'Fire & Safety', types: ['Safety Certificate', 'Inspection'], authority: 'Fire & Emergency Services' },
   { kind: 'hvac', name: 'HVAC – Unit', category: 'HVAC', types: ['AMC Contract', 'Inspection'], authority: 'OEM Service Partner' },
   { kind: 'forklift', name: 'Forklift', category: 'Material Handling', types: ['Inspection', 'Certification', 'Insurance'], authority: 'Third-party Inspector' },
   { kind: 'compressor', name: 'Air Compressor', category: 'Mechanical', types: ['Statutory Permit', 'Inspection'], authority: 'Municipality' },
@@ -77,12 +78,12 @@ export function makeItem(p: Omit<ExpItem, 'docs' | 'history' | 'stage' | 'stageD
 }
 
 const SEED: ExpItem[] = [
-  makeItem({ id: 'A-000572', name: 'Fire Extinguisher', kind: 'extinguisher', expiryType: 'Safety Certificate', category: 'Fire & Safety', location: 'Block A, Level 2', issueDate: '2025-11-30', expiry: '2026-11-30', authority: 'Civil Defence', certNo: 'CD-FT-882346', stage: 1, stageDates: ['2026-11-20', '2026-11-24'] }),
-  makeItem({ id: 'A-000861', name: 'HVAC – Unit 3', kind: 'hvac', expiryType: 'AMC Contract', category: 'HVAC', location: 'Main Building', issueDate: '2025-12-05', expiry: '2026-12-05', authority: 'OEM Service Partner', certNo: 'AMC-20451' }),
-  makeItem({ id: 'A-001245', name: 'Forklift (FL-07)', kind: 'forklift', expiryType: 'Inspection', category: 'Material Handling', location: 'Warehouse 1', issueDate: '2026-06-12', expiry: '2026-12-12', authority: 'Third-party Inspector', certNo: 'INS-77812' }),
-  makeItem({ id: 'A-001302', name: 'Air Compressor', kind: 'compressor', expiryType: 'Statutory Permit', category: 'Mechanical', location: 'Utility Block', issueDate: '2025-12-19', expiry: '2026-12-19', authority: 'Municipality', certNo: 'SP-11930' }),
-  makeItem({ id: 'A-001556', name: 'Safety Harness', kind: 'harness', expiryType: 'Certification', category: 'PPE', location: 'Plant A', issueDate: '2025-12-24', expiry: '2026-12-24', authority: 'Third-party Inspector', certNo: 'CRT-40217' }),
-  makeItem({ id: 'A-001780', name: 'First Aid Kit', kind: 'firstaid', expiryType: 'Calibration', category: 'Medical', location: 'Block B, Level 1', issueDate: '2025-12-28', expiry: '2026-12-28', authority: 'Accredited Lab', certNo: 'CAL-56602' })
+  makeItem({ id: 'AST-0033', name: 'Fire Extinguisher', kind: 'extinguisher', expiryType: 'Safety Certificate', category: 'Fire & Safety', location: 'Riverside Plant – Production Hall', issueDate: rdIso('2025-11-30'), expiry: rdIso('2026-11-30'), authority: 'Fire & Emergency Services', certNo: 'CD-FT-882346', stage: 1, stageDates: [rdIso('2026-11-20'), rdIso('2026-11-24')] }),
+  makeItem({ id: 'AST-0022', name: 'HVAC – Unit 3', kind: 'hvac', expiryType: 'AMC Contract', category: 'HVAC', location: 'Tech Park Office – Floor 1', issueDate: rdIso('2025-12-05'), expiry: rdIso('2026-12-05'), authority: 'OEM Service Partner', certNo: 'AMC-20451' }),
+  makeItem({ id: 'AST-0046', name: 'Forklift (FL-07)', kind: 'forklift', expiryType: 'Inspection', category: 'Material Handling', location: 'Central Warehouse – Bay 1', issueDate: rdIso('2026-06-12'), expiry: rdIso('2026-12-12'), authority: 'Third-party Inspector', certNo: 'INS-77812' }),
+  makeItem({ id: 'AST-0043', name: 'Air Compressor', kind: 'compressor', expiryType: 'Statutory Permit', category: 'Mechanical', location: 'Riverside Plant – Utility Block', issueDate: rdIso('2025-12-19'), expiry: rdIso('2026-12-19'), authority: 'Municipality', certNo: 'SP-11930' }),
+  makeItem({ id: 'AST-0057', name: 'Safety Harness', kind: 'harness', expiryType: 'Certification', category: 'PPE', location: 'Riverside Plant – Utility Block', issueDate: rdIso('2025-12-24'), expiry: rdIso('2026-12-24'), authority: 'Third-party Inspector', certNo: 'CRT-40217' }),
+  makeItem({ id: 'AST-0041', name: 'First Aid Kit', kind: 'firstaid', expiryType: 'Calibration', category: 'Medical', location: 'Central Warehouse – Dock Area', issueDate: rdIso('2025-12-28'), expiry: rdIso('2026-12-28'), authority: 'Accredited Lab', certNo: 'CAL-56602' })
 ];
 
 /**
@@ -131,7 +132,7 @@ function generate(): ExpItem[] {
   });
 }
 
-export const SEED_ITEMS: ExpItem[] = [...SEED, ...generate()];
+export const SEED_ITEMS: ExpItem[] = mockOnly(() => [...SEED, ...generate()], []);
 
 /** A few finished renewals for the Renewal History tab */
 export interface RenewalRecord {
@@ -145,13 +146,13 @@ export interface RenewalRecord {
   cost: number;
 }
 
-export const SEED_HISTORY: RenewalRecord[] = [
-  { id: 'A-000418', name: 'Fire Extinguisher', expiryType: 'Safety Certificate', oldExpiry: '2026-11-15', newExpiry: '2027-11-15', completed: '2026-11-12', by: 'Facilities & Compliance', cost: 450 },
-  { id: 'A-000932', name: 'HVAC – Unit 7', expiryType: 'AMC Contract', oldExpiry: '2026-11-10', newExpiry: '2027-11-10', completed: '2026-11-06', by: 'Procurement', cost: 18500 },
-  { id: 'A-001118', name: 'Passenger Lift', expiryType: 'Certification', oldExpiry: '2026-11-01', newExpiry: '2027-11-01', completed: '2026-10-29', by: 'Facilities & Compliance', cost: 2200 },
-  { id: 'A-001407', name: 'Service Vehicle', expiryType: 'Insurance', oldExpiry: '2026-10-25', newExpiry: '2027-10-25', completed: '2026-10-20', by: 'Procurement', cost: 3900 },
-  { id: 'A-001623', name: 'Pressure Gauge', expiryType: 'Calibration', oldExpiry: '2026-10-18', newExpiry: '2027-04-18', completed: '2026-10-16', by: 'Maintenance Planning', cost: 300 }
-];
+export const SEED_HISTORY: RenewalRecord[] = mockOnly(() => [
+  { id: 'AST-0059', name: 'Fire Extinguisher', expiryType: 'Safety Certificate', oldExpiry: rdIso('2026-11-15'), newExpiry: rdIso('2027-11-15'), completed: rdIso('2026-11-12'), by: 'Facilities & Compliance', cost: 450 },
+  { id: 'AST-0033', name: 'HVAC – Unit 7', expiryType: 'AMC Contract', oldExpiry: rdIso('2026-11-10'), newExpiry: rdIso('2027-11-10'), completed: rdIso('2026-11-06'), by: 'Procurement', cost: 18500 },
+  { id: 'AST-0039', name: 'Passenger Lift', expiryType: 'Certification', oldExpiry: rdIso('2026-11-01'), newExpiry: rdIso('2027-11-01'), completed: rdIso('2026-10-29'), by: 'Facilities & Compliance', cost: 2200 },
+  { id: 'AST-0028', name: 'Service Vehicle', expiryType: 'Insurance', oldExpiry: rdIso('2026-10-25'), newExpiry: rdIso('2027-10-25'), completed: rdIso('2026-10-20'), by: 'Procurement', cost: 3900 },
+  { id: 'AST-0004', name: 'Pressure Gauge', expiryType: 'Calibration', oldExpiry: rdIso('2026-10-18'), newExpiry: rdIso('2027-04-18'), completed: rdIso('2026-10-16'), by: 'Maintenance Planning', cost: 300 }
+], []);
 
 export type ExpTab = 'all' | 'soon' | 'd90' | 'expired' | 'renewal' | 'history';
 export type ExpDetailTab = 'details' | 'renewal' | 'documents' | 'history';

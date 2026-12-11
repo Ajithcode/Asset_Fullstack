@@ -3,9 +3,18 @@ import {
   TrendingDown, TrendingUp, Trophy, Users, Wrench, Zap
 } from 'lucide-angular';
 import { FinPageConfig } from '../shared/fin.models';
-import { C, MONTHS_YTD, PERIOD_YTD, bars, line, m } from './common';
+import { FinLedger } from 'shared-ui';
+import { inr } from '../shared/fin-format';
+import { C, MONTHS_YTD, PERIOD_YTD, bars, line } from './common';
 
-export const FINANCIAL_REPORTS: FinPageConfig = {
+export const FINANCIAL_REPORTS = (l: FinLedger): FinPageConfig => {
+  const t = l.totals;
+  const mo = l.monthly;
+  const opexMonthly = mo.maintenance.map((_, i) => mo.maintenance[i] + mo.parts[i] + mo.labor[i] + mo.energy[i] + mo.downtime[i]);
+  const totalMonthly = opexMonthly.map((v, i) => v + mo.capex[i]);
+  const ytdCapex = t.capex24;
+  const top5 = [...l.tco].sort((a, b) => b.total - a.total).slice(0, 5);
+  return {
   slug: 'financial-reports',
   title: 'Financial Reports',
   subtitle: 'Comprehensive financial reporting and analytics for assets, maintenance and lifecycle costs.',
@@ -15,12 +24,12 @@ export const FINANCIAL_REPORTS: FinPageConfig = {
   primaryTab: 2,
   actions: ['schedule', 'export'],
   kpis: [
-    { label: 'Total Asset Value', value: 'INR 12,680,500', icon: Coins, tone: 'purple' },
-    { label: 'Total Opex (YTD)', value: 'INR 7,942,600', icon: ChartColumn, tone: 'purple' },
-    { label: 'Total Capex (YTD)', value: 'INR 4,191,900', icon: Settings, tone: 'purple' },
-    { label: 'Maintenance Cost (YTD)', value: 'INR 2,183,500', icon: Wrench, tone: 'purple' },
-    { label: 'TCO (Annualized)', value: 'INR 12,680,500', icon: TrendingUp, tone: 'purple' },
-    { label: 'Cost vs. Last Year', value: '-6.9%', icon: TrendingDown, tone: 'green', valueTone: 'good' }
+    { label: 'Total Asset Value', value: inr(t.assetValue), icon: Coins, tone: 'purple' },
+    { label: 'Total Opex (YTD)', value: inr(t.opex), icon: ChartColumn, tone: 'purple' },
+    { label: 'Total Capex (Last 24 Months)', value: inr(ytdCapex), icon: Settings, tone: 'purple' },
+    { label: 'Maintenance Cost (YTD)', value: inr(t.maintenance), icon: Wrench, tone: 'purple' },
+    { label: 'Total Cost of Ownership', value: inr(t.tco), icon: TrendingUp, tone: 'purple' },
+    { label: 'Opex as % of TCO', value: `${t.tco ? ((t.opex / t.tco) * 100).toFixed(1) : '0.0'}%`, icon: TrendingDown, tone: 'green', valueTone: 'good' }
   ],
   tabs: [
     { label: 'Report Dashboard', icon: LayoutDashboard, view: { kind: 'main' } },
@@ -34,18 +43,18 @@ export const FINANCIAL_REPORTS: FinPageConfig = {
       cols: 'minmax(0, 1fr) minmax(0, 1.1fr)',
       cells: [
         [{
-          type: 'donut', title: 'Cost Breakdown (YTD)', icon: ChartColumn, center: 'INR 12,680,500', centerLabel: 'Total Cost',
+          type: 'donut', title: 'Cost Breakdown (YTD)', icon: ChartColumn, center: inr(t.opex), centerLabel: 'Opex (YTD)',
           slices: [
-            { name: 'Maintenance Cost', value: 2_183_500, color: C.purple }, { name: 'Spare Parts Cost', value: 867_200, color: C.blue },
-            { name: 'Labor Cost', value: 1_327_400, color: C.green }, { name: 'Energy Cost', value: 1_395_600, color: C.orange },
-            { name: 'Downtime Cost', value: 647_900, color: C.pink }, { name: 'Others', value: 6_258_900, color: C.lavender }
+            { name: 'Maintenance Cost', value: t.maintenance, color: C.purple }, { name: 'Spare Parts Cost', value: t.parts, color: C.blue },
+            { name: 'Labor Cost', value: t.labor, color: C.green }, { name: 'Energy Cost', value: t.energy, color: C.orange },
+            { name: 'Downtime Cost', value: t.downtime, color: C.pink }
           ]
         }],
         [{
           type: 'combo', title: 'Monthly Financial Trend', icon: ChartColumn, labels: MONTHS_YTD, yTitle: 'Cost (INR)',
           series: [
-            bars('Total Cost (INR)', m([1.02, 1.06, 1.08, 1.1, 1.12, 1.14, 1.18, 1.16, 1.15, 1.17, 1.2])),
-            line('Opex (INR)', m([0.62, 0.63, 0.64, 0.65, 0.66, 0.67, 0.73, 0.7, 0.68, 0.71, 0.74]), C.blue, 'left')
+            bars('Total Cost (INR)', totalMonthly),
+            line('Opex (INR)', opexMonthly, C.blue, 'left')
           ]
         }]
       ]
@@ -72,17 +81,12 @@ export const FINANCIAL_REPORTS: FinPageConfig = {
           {
             type: 'table', title: 'Top 5 Assets by Total Cost', icon: Trophy, numbered: true,
             columns: [{ label: 'Asset ID' }, { label: 'Asset Name' }, { label: 'Category' }, { label: 'Total Cost (INR)', type: 'money', bar: true }],
-            rows: [
-              ['AST-0004', 'HVAC Chiller 120 TR', 'HVAC', 1_247_800],
-              ['AST-0006', 'Air Handling Unit', 'HVAC', 856_200],
-              ['AST-0012', 'Electric Forklift 2 Ton', 'Material Handling', 742_600],
-              ['AST-0002', 'Diesel Generator 500 kVA', 'Power Generation', 728_400],
-              ['AST-0008', 'Transformer 1 MVA', 'Electrical', 612_700]
-            ]
+            rows: top5.map((r) => [r.tag, r.name, r.category, r.total])
           },
           { type: 'history', title: 'Report History', icon: History }
         ]
       ]
     }
   ]
+};
 };

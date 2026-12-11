@@ -5,6 +5,7 @@
  */
 import { DataSource, WIP_JOBS, WipJobStatus } from '../shared/wip-reference.data';
 import { rd } from '../shared/wip-dates';
+import { mockOnly } from 'shared-ui';
 
 export type BarStatus = Extract<WipJobStatus, 'Scheduled' | 'Not Started' | 'In Progress' | 'On Hold' | 'Blocked' | 'Completed'>;
 
@@ -72,15 +73,15 @@ export const WC_CAPACITY: Record<string, number> = {
   'WC-PKG-01': 16
 };
 
-export const PLAN_JOBS: PlanJob[] = [
+export const PLAN_JOBS: PlanJob[] = mockOnly(() => [
   ...WIP_JOBS.map((j): PlanJob => ({ code: j.code, name: j.name, workCenter: j.workCenter, source: j.externalRef ? 'EXT' : 'FE', extRef: j.externalRef })),
   { code: 'JO-000786', name: 'PCB Assembly – Batch B28', workCenter: 'WC-ASM-01', source: 'EXT', extRef: 'MES-PO-55121' },
   { code: 'JO-000787', name: 'Quality Inspection – Batch B28', workCenter: 'WC-QC-01', source: 'FE', extRef: '' },
   { code: 'JO-000788', name: 'Packaging & Dispatch – Lot B27', workCenter: 'WC-PKG-01', source: 'EXT', extRef: 'ERP-SO-30022' },
   { code: 'JO-000789', name: 'Line A Preventive Clean-down', workCenter: 'WC-LINE-A', source: 'FE', extRef: '' }
-];
+], []);
 
-export const PLAN_RESOURCES: PlanResource[] = [
+export const PLAN_RESOURCES: PlanResource[] = mockOnly(() => [
   { id: 'Forklift-01', name: 'Forklift-01', kind: 'Asset', ref: 'AST-0012', role: 'Material handling', blocks: [{ from: rd('2026-11-19T08:00'), to: rd('2026-11-19T14:00'), reason: 'Maintenance', ref: 'PM WO-4471' }] },
   { id: 'SMT-PNP-01', name: 'Pick & Place Machine 01', kind: 'Asset', ref: 'AST-SMT-0012', role: 'SMT placement', blocks: [] },
   { id: 'MIX-02', name: 'Mixer 2', kind: 'Asset', ref: 'AST-MIX-0002', role: 'Mixing', blocks: [] },
@@ -90,15 +91,15 @@ export const PLAN_RESOURCES: PlanResource[] = [
   { id: 'EMP-1103', name: 'Ravi Menon', kind: 'Operator', ref: 'EMP-1103', role: 'QC Inspector', blocks: [] },
   { id: 'EMP-1120', name: 'Vikram Joshi', kind: 'Operator', ref: 'EMP-1120', role: 'Forklift Operator', blocks: [] },
   { id: 'EMP-1135', name: 'Maya Das', kind: 'Operator', ref: 'EMP-1135', role: 'Process Operator', blocks: [] }
-];
+], []);
 
-export const PLAN_PERMITS: PlanPermit[] = [
+export const PLAN_PERMITS: PlanPermit[] = mockOnly(() => [
   { id: 'PTW-2211', title: 'LOTO – Conveyor Line A', validFrom: rd('2026-11-18T06:00'), validTo: rd('2026-11-18T12:00') },
   { id: 'PTW-2215', title: 'Hot Work – Mixer 2', validFrom: rd('2026-11-17T06:00'), validTo: rd('2026-11-19T06:00') },
   { id: 'PTW-2230', title: 'Confined Space – Line A pit', validFrom: rd('2026-11-19T06:00'), validTo: rd('2026-11-19T18:00') }
-];
+], []);
 
-export const PLAN_BARS: PlanBar[] = [
+export const PLAN_BARS: PlanBar[] = mockOnly(() => [
   { id: 'SB-001', jobCode: 'JO-000781', workCenter: 'WC-WH-01', start: rd('2026-11-16T08:00'), dur: 6, status: 'Completed', resources: ['Forklift-01', 'EMP-1120'], pred: '', permit: '', source: 'EXT' },
   { id: 'SB-002', jobCode: 'JO-000780', workCenter: 'WC-PKG-01', start: rd('2026-11-16T10:00'), dur: 10, status: 'Completed', resources: ['EMP-1077'], pred: '', permit: '', source: 'EXT' },
   { id: 'SB-003', jobCode: 'JO-000783', workCenter: 'WC-MIX-01', start: rd('2026-11-17T06:00'), dur: 30, status: 'In Progress', resources: ['MIX-02', 'EMP-1135'], pred: '', permit: 'PTW-2215', source: 'EXT' },
@@ -109,4 +110,4 @@ export const PLAN_BARS: PlanBar[] = [
   { id: 'SB-008', jobCode: 'JO-000787', workCenter: 'WC-QC-01', start: rd('2026-11-19T09:00'), dur: 5, status: 'Scheduled', resources: ['EMP-1103', 'TST-ICT-02'], pred: 'JO-000786', permit: '', source: 'FE' },
   { id: 'SB-009', jobCode: 'JO-000789', workCenter: 'WC-LINE-A', start: rd('2026-11-19T08:00'), dur: 6, status: 'Scheduled', resources: ['Forklift-01'], pred: '', permit: 'PTW-2230', source: 'FE' },
   { id: 'SB-010', jobCode: 'JO-000788', workCenter: 'WC-PKG-01', start: rd('2026-11-20T08:00'), dur: 8, status: 'Scheduled', resources: ['EMP-1077'], pred: 'JO-000787', permit: '', source: 'EXT' }
-];
+], []);

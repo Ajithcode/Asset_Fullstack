@@ -51,7 +51,7 @@ export class MonitoringPage {
   protected readonly view = signal<SlaView | null>(null);
   protected readonly range = signal('7d');
   protected readonly refreshing = signal(false);
-  protected readonly refreshedAt = signal(dateTimeLabel(new Date(2026, 10, 27, 11, 50)));
+  protected readonly refreshedAt = signal(dateTimeLabel(new Date()));
 
   // ===== Live records =====
   protected readonly records = signal<LiveRecord[]>(buildLiveRecords());

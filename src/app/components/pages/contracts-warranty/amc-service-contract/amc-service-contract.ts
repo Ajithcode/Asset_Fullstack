@@ -5,7 +5,7 @@ import {
   LucideAngularModule, FileText, CircleCheck, Clock, TriangleAlert, Wrench, CalendarDays, Plus, Upload, Download, Settings, Pencil,
   EllipsisVertical, List, LayoutGrid, Search, ChevronLeft, ChevronRight, ListChecks, Gauge, Ticket, Database, ChartColumn, CalendarClock
 } from 'lucide-angular';
-import { AMCS, Amc, aed, statusClass } from '../cw.data';
+import { AMCS, Amc, inr, statusClass } from '../cw.data';
 import { SiteScopeService, siteIdOf } from 'shared-ui';
 
 type Tab = 'register' | 'schedule' | 'sla' | 'tickets' | 'cost' | 'reports';
@@ -23,7 +23,7 @@ export class AmcServiceContract {
   /** Site chosen in the header; rows whose location names no known site stay visible. */
   private readonly siteScope = inject(SiteScopeService);
   readonly I = { FileText, CircleCheck, Clock, TriangleAlert, Wrench, CalendarDays, Plus, Upload, Download, Settings, Pencil, EllipsisVertical, List, LayoutGrid, Search, ChevronLeft, ChevronRight, CalendarClock };
-  readonly cls = statusClass; readonly aed = aed;
+  readonly cls = statusClass; readonly inr = inr;
   readonly rows = signal<Amc[]>(AMCS);
   readonly siteRows = computed(() => this.rows().filter((r) => !siteIdOf(r.location) || this.siteScope.matches(r.location)));
 
@@ -31,14 +31,19 @@ export class AmcServiceContract {
     effect(() => { this.siteScope.selected(); untracked(() => { this.page.set(1); this.checked.set(new Set()); }); });
   }
 
-  readonly kpis = [
-    { label: 'Total AMC Contracts', value: '318', sub: '', tone: 'purple', icon: FileText },
-    { label: 'Active', value: '238', sub: '(74.8%)', tone: 'green', icon: CircleCheck },
-    { label: 'Expiring (Next 90 Days)', value: '26', sub: '(8.2%)', tone: 'amber', icon: Clock },
-    { label: 'Expired', value: '32', sub: '(10.1%)', tone: 'red', icon: TriangleAlert },
-    { label: 'Under Service', value: '48', sub: '', tone: 'purple', icon: Wrench },
-    { label: 'Renewal Due (30 Days)', value: '14', sub: '', tone: 'purple', icon: CalendarDays }
-  ];
+  readonly kpis = computed(() => {
+    const r = this.siteRows();
+    const n = (f: (x: Amc) => boolean) => r.filter(f).length;
+    const pc = (n: number, t: number) => (t ? `(${(Math.round((n / t) * 1000) / 10).toFixed(1)}%)` : '');
+    return [
+      { label: 'Total AMC Contracts', value: String(r.length), sub: '', tone: 'purple', icon: FileText },
+      { label: 'Active', value: String(n((x) => x.status === 'Active')), sub: pc(n((x) => x.status === 'Active'), r.length), tone: 'green', icon: CircleCheck },
+      { label: 'Expiring (Next 90 Days)', value: String(n((x) => x.status === 'Expiring')), sub: pc(n((x) => x.status === 'Expiring'), r.length), tone: 'amber', icon: Clock },
+      { label: 'Expired', value: String(n((x) => x.status === 'Expired')), sub: pc(n((x) => x.status === 'Expired'), r.length), tone: 'red', icon: TriangleAlert },
+      { label: 'Under Service', value: String(n((x) => x.breaches > 0)), sub: '', tone: 'purple', icon: Wrench },
+      { label: 'Renewal Due (30 Days)', value: String(n((x) => x.status === 'Expiring' && new Date(x.end).getTime() - Date.now() <= 30 * 86400000)), sub: '', tone: 'purple', icon: CalendarDays }
+    ];
+  });
   readonly tabs: { key: Tab; label: string; icon: typeof FileText }[] = [
     { key: 'register', label: 'AMC Register', icon: ListChecks }, { key: 'schedule', label: 'Service Schedule', icon: CalendarDays },
     { key: 'sla', label: 'SLA & Performance', icon: Gauge }, { key: 'tickets', label: 'Service Tickets', icon: Ticket },

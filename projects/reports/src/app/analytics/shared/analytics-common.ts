@@ -1,5 +1,5 @@
 import { Directive, OnDestroy, effect, inject, untracked } from '@angular/core';
-import { DateScopeService, SiteScopeService } from 'shared-ui';
+import { DateScopeService, SAMPLE_ASSETS, SiteScopeService, mockOnly } from 'shared-ui';
 import { ADMIN_LOCATIONS, ADMIN_PEOPLE, CURRENT_USER, ORGANIZATIONS } from './admin-common';
 
 // Entity lists (organizations, locations, categories, people) and figures come from the APIs (not wired yet).
@@ -13,8 +13,8 @@ export const RA_ORGANIZATIONS = ['All organizations', ...ORGANIZATIONS];
 /** Sites used across Asset360 (same as Administration > Organization). */
 export const RA_LOCATIONS = ['All locations', ...ADMIN_LOCATIONS];
 
-/** Asset categories from Master Data Management. */
-export const RA_CATEGORIES: string[] = [];
+/** Asset categories of the shared sample register (Master Data Management supplies them in api mode). */
+export const RA_CATEGORIES: string[] = mockOnly(() => [...new Set(SAMPLE_ASSETS.map((a) => a.category))].sort(), [] as string[]);
 
 /** Reporting months for trend charts come with the API data. */
 export const RA_MONTHS: string[] = [];

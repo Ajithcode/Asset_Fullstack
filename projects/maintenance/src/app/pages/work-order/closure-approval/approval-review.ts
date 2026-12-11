@@ -4,7 +4,7 @@ import {
   ChartColumn, Check, CircleCheck, Copy, Download, EllipsisVertical, FileText, History, Image, Info, Layers,
   LucideAngularModule, PenLine, Pencil, Plus, Printer, Share2, ShieldCheck, Trash2, Upload, Users, Wrench, X, Package, Coins, Paperclip
 } from 'lucide-angular';
-import { DonutChart, MkCrumbs, RA_COLORS, Toast, aed, dateTimeLabel, downloadCsv, initials, num, sumBy } from '../../../kit';
+import { DonutChart, MkCrumbs, RA_COLORS, Toast, inr, dateTimeLabel, downloadCsv, initials, num, sumBy } from '../../../kit';
 import {
   APPROVER, AuditEntry, CAUSE_CODES, CORRECTIVE_ACTIONS, COST_CENTERS, DocFile, FAILURE_CODES, GL_ACCOUNTS, HistoryEvent, LABOR_ROLES,
   PROJECTS, REVIEW_APPROVALS, REVIEW_AUDIT, REVIEW_CLOSURE, REVIEW_DOCS, REVIEW_HEADER, REVIEW_LABOR, REVIEW_MATERIALS, REVIEW_OTHER_COST,
@@ -34,7 +34,7 @@ const laborLine = (l: ReviewLabor) => (l.regular + l.overtime) * l.rate;
 const materialLine = (m: ReviewMaterial) => m.qty * m.unitCost;
 const toolLine = (t: ReviewTool) => t.hours * t.rate;
 
-/** Approval review of WO-2026-01473 (Air Compressor breakdown). All state is local to this view. */
+/** Approval review of WO-0012 (Air Compressor breakdown). All state is local to this view. */
 @Component({
   selector: 'mnt-approval-review',
   standalone: true,
@@ -100,7 +100,7 @@ export class ApprovalReviewView {
   line: LineForm = { ...EMPTY_LINE };
   lineSubmitted = false;
 
-  protected readonly aed = aed;
+  protected readonly inr = inr;
   protected readonly num = num;
   protected readonly initials = initials;
   protected readonly fileSize = fileSize;
@@ -329,7 +329,7 @@ export class ApprovalReviewView {
       this.toast.show('Technician and supervisor sign-off are both required.');
       return;
     }
-    this.changeStatus('Approved - Closed', 'Approved & closed', `Total cost ${aed(this.total(), 2)} charged to ${this.allocation.costCenter}`);
+    this.changeStatus('Approved - Closed', 'Approved & closed', `Total cost ${inr(this.total(), 2)} charged to ${this.allocation.costCenter}`);
     this.toast.show(`${this.h.no} approved and closed.`);
   }
 

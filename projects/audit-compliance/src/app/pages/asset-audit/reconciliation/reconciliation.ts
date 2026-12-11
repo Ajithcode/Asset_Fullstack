@@ -7,6 +7,7 @@ import {
 import { MkCrumbs, MkToast, Toast, downloadCsv, nextId, num, pct } from '../../../kit';
 import { AA_CRUMBS, AaKpi, AaKpis, AaPager, AaStatus, HQ_LOCATIONS, KIND_ICONS, aaDateTime, aaPageRows } from '../aa1-common';
 import { RECON_STATUSES, ReconAction, ReconItem, ReconStatus, SEED_ITEMS, shortLoc } from './reconciliation.data';
+import { SiteScopeService, siteOfLocation } from 'shared-ui';
 
 type Tab = 'all' | ReconStatus;
 
@@ -38,6 +39,12 @@ export class ReconciliationPage {
   ];
 
   protected readonly items = signal<ReconItem[]>(structuredClone(SEED_ITEMS));
+
+  private readonly siteScope = inject(SiteScopeService);
+
+  /** Rows of the site chosen in the header site selector. */
+
+  protected readonly scoped = computed(() => this.siteScope.filter(this.items(), (r) => siteOfLocation(r.system?.location)));
   protected readonly tab = signal<Tab>('all');
 
   /* ----- list ----- */
@@ -50,7 +57,7 @@ export class ReconciliationPage {
   protected readonly checked = signal<Set<string>>(new Set());
 
   protected count(s: ReconStatus): number {
-    return this.items().filter((r) => r.status === s).length;
+    return this.scoped().filter((r) => r.status === s).length;
   }
 
   protected readonly tabs = computed(() => [
@@ -62,7 +69,7 @@ export class ReconciliationPage {
   ]);
 
   protected readonly kpis = computed<AaKpi[]>(() => {
-    const total = this.items().length;
+    const total = this.scoped().length;
     const share = (n: number) => `(${pct((n / (total || 1)) * 100)})`;
     const k = (s: ReconStatus) => this.count(s);
     return [
@@ -78,7 +85,7 @@ export class ReconciliationPage {
     const q = this.search().trim().toLowerCase();
     const tab = this.tab();
     const st = this.status();
-    return this.items().filter((r) =>
+    return this.scoped().filter((r) =>
       (tab === 'all' || r.status === tab) &&
       (this.location() === 'All' || r.audit.location === this.location() || r.system?.location === this.location()) &&
       (this.category() === 'All' || r.category === this.category()) &&
@@ -92,7 +99,7 @@ export class ReconciliationPage {
 
   /* ----- detail ----- */
   protected readonly selectedKey = signal<string | null>('R-0003');
-  protected readonly selected = computed(() => this.items().find((r) => r.key === this.selectedKey()) ?? null);
+  protected readonly selected = computed(() => this.scoped().find((r) => r.key === this.selectedKey()) ?? null);
   protected action: ReconAction = 'Update System';
   protected remarks = '';
 
@@ -182,7 +189,7 @@ export class ReconciliationPage {
       this.toast.show(`"${this.action}" does not apply to this record`);
       return;
     }
-    const ids = this.items().map((x) => x.assetId).filter(Boolean);
+    const ids = this.scoped().map((x) => x.assetId).filter(Boolean);
     const updated = this.apply(r, this.action, this.remarks.trim(), ids);
     this.items.update((rows) => rows.map((x) => (x.key === r.key ? updated : x)));
     this.toast.show(`${updated.assetId || updated.name}: ${this.action} – asset register updated`);
@@ -194,7 +201,7 @@ export class ReconciliationPage {
 
   /* ----- header actions ----- */
   protected autoReconcile(): void {
-    const ids = this.items().map((x) => x.assetId).filter(Boolean);
+    const ids = this.scoped().map((x) => x.assetId).filter(Boolean);
     let n = 0;
     this.items.update((rows) => rows.map((r) => {
       if (r.status === 'Variance' && !r.resolution && r.variance === 'Location Mismatch') {
@@ -214,14 +221,14 @@ export class ReconciliationPage {
 
   protected exportCsv(): void {
     const picked = this.checked();
-    const rows = picked.size ? this.items().filter((r) => picked.has(r.key)) : this.filtered();
+    const rows = picked.size ? this.scoped().filter((r) => picked.has(r.key)) : this.filtered();
     downloadCsv('reconciliation', ['Asset ID', 'Asset Name', 'Category', 'System Qty', 'System Location', 'Audit Qty', 'Audit Location', 'Status', 'Variance', 'Resolution', 'Remarks'],
       rows.map((r) => [r.assetId || '–', r.name, r.category, r.system?.qty ?? '', r.system?.location ?? '', r.audit.qty, r.audit.location, r.status, r.variance, r.resolution ?? 'Pending', r.remarks]));
     this.toast.show(`Exported ${num(rows.length)} record${rows.length === 1 ? '' : 's'}`);
   }
 
   protected auditReport(): void {
-    const rows = this.items();
+    const rows = this.scoped();
     const total = rows.length;
     const line = (label: string, n: number): (string | number)[] => [label, n, pct((n / (total || 1)) * 100)];
     downloadCsv('asset-audit-report', ['Measure', 'Count', 'Share'], [

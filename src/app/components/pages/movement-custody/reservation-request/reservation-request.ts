@@ -1,13 +1,14 @@
-import { Component, computed, signal } from '@angular/core';
+import { Component, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { Router, RouterLink, RouterLinkActive } from '@angular/router';
 import { RES_ASSETS, RES_DEPARTMENTS, RES_PEOPLE, RES_POLICY, RES_SCHEDULE, RES_UTILIZATION, ResAsset, entryRange, initials } from '../reservation.data';
 import { RES_ALT_ASSETS, RES_WAITLIST, ResWaitEntry, anyResAsset, recommendAlternatives, waitPosition } from '../reservation.data';
+import { SiteScopeService, shellDateText } from 'shared-ui';
 
 interface Clash { assetId: string; kind: 'conflict' | 'maint'; text: string; rv?: string; date?: string; }
 interface AltRec { forId: string; asset: ResAsset; score: number; why: string; }
 
-const TODAY = '2026-11-19T00:00';
+const TODAY = shellDateText('2026-11-19T00:00', '2026-11-19');
 const MAX_DAYS = 3;
 const ADVANCE_DAYS = 30;
 
@@ -23,12 +24,14 @@ export class ReservationRequest {
 
   readonly people = RES_PEOPLE;
   readonly departments = RES_DEPARTMENTS;
-  readonly allAssets = RES_ASSETS;
+  /** Site chosen in the header: only assets of that site can be picked. */
+  private readonly siteScope = inject(SiteScopeService);
+  readonly allAssets$ = computed(() => RES_ASSETS.filter((a) => this.siteScope.matches(a.location)));
   readonly categories = [...new Set(RES_ASSETS.map((a) => a.category))];
   readonly policy = RES_POLICY;
   readonly util = RES_UTILIZATION;
-  readonly purposes = ['Project Work', 'Training Session', 'Client Presentation', 'Event Coverage', 'Plant Maintenance', 'Townhall Meeting'];
-  readonly locations = ['HQ › IT Store', 'HQ › Meeting Rm-1', 'HQ › Floor 5', 'Plant A › Store'];
+  readonly purposes = ['Project Work', 'Training Session', 'Tech Park Office', 'Event Coverage', 'Plant Maintenance', 'Townhall Meeting'];
+  readonly locations = ['Tech Park Office › Floor 1', 'Tech Park Office › Floor 1', 'Tech Park Office › Floor 1', 'Riverside Plant › Store'];
   readonly priorities = ['Low', 'Normal', 'High', 'Urgent'];
   readonly altPrefs = ['Any available asset in same category', 'Same model only', 'No alternative – specific asset only'];
   readonly steps = [{ n: 1, t: 'Request Details', s: 'Enter reservation information' }, { n: 2, t: 'Select Assets', s: 'Choose assets to reserve' }, { n: 3, t: 'Review & Submit', s: 'Verify details and submit' }];
@@ -40,28 +43,28 @@ export class ReservationRequest {
   dept = signal('IT Department');
   costCenter = signal('CC-IT-002');
   project = signal('PRJ-2026-014');
-  remarks = signal('Reserved for client presentation and demo at HQ.');
+  remarks = signal('Reserved for client presentation and demo at Tech Park Office.');
   priority = signal('Normal');
   altPref = signal('Any available asset in same category');
   reserveBy = signal<'asset' | 'category'>('asset');
   category = signal('IT Equipment');
   qty = signal(1);
-  from = signal('2026-11-19T09:00');
-  to = signal('2026-11-20T17:30');
+  from = signal(shellDateText('2026-11-19T09:00', '2026-11-19'));
+  to = signal(shellDateText('2026-11-20T17:30', '2026-11-19'));
   recurring = signal(false);
-  location = signal('HQ › IT Store');
-  returnLocation = signal('HQ › IT Store');
+  location = signal('Tech Park Office › Floor 1');
+  returnLocation = signal('Tech Park Office › Floor 1');
   reserveFor = signal('Rohan Desai');
   autoOut = signal(true);
   autoIn = signal(true);
-  selectedIds = signal<string[]>(['LT-00341', 'PR-00218', 'CM-00125']);
+  selectedIds = signal<string[]>(['AST-0049', 'AST-0050', 'AST-0028']);
   attachments = signal([{ name: 'Project_Brief.pdf', size: '780 KB', type: 'pdf' }, { name: 'Presentation_Agenda.pptx', size: '2.4 MB', type: 'ppt' }]);
   status = signal<'Draft' | 'Pending Approval'>('Draft');
   showPolicy = signal(false);
   toast = signal('');
 
   readonly assets = computed<ResAsset[]>(() => this.selectedIds().map((id) => anyResAsset(id)));
-  readonly addable = computed(() => this.allAssets.filter((a) => !this.selectedIds().includes(a.id)));
+  readonly addable = computed(() => this.allAssets$().filter((a) => !this.selectedIds().includes(a.id)));
   readonly unavailable = computed(() => (this.reserveBy() === 'asset' ? this.assets() : []).filter((a) => a.status !== 'Available'));
   readonly durationText = computed(() => {
     const ms = new Date(this.to()).getTime() - new Date(this.from()).getTime();
@@ -83,7 +86,7 @@ export class ReservationRequest {
       return { assetId: e.assetId, kind: 'conflict' as const, rv: e.rv, date: e.date, text: `${e.assetId} ${what}${e.rv ? ' (' + e.rv + ')' : ''} on ${when}.` };
     });
   }
-  readonly categoryAssets = computed(() => this.allAssets.filter((a) => a.category === this.category()));
+  readonly categoryAssets = computed(() => this.allAssets$().filter((a) => a.category === this.category()));
   readonly clashes = computed<Clash[]>(() => this.clashesFor(this.reserveBy() === 'asset' ? this.selectedIds() : this.categoryAssets().map((a) => a.id)));
   readonly conflicts = computed(() => this.clashes().filter((c) => c.kind === 'conflict'));
   readonly maintWarnings = computed(() => this.clashes().filter((c) => c.kind === 'maint'));

@@ -1,4 +1,5 @@
 import { Component, ElementRef, computed, inject, signal, viewChild } from '@angular/core';
+import { sampleDay } from 'shared-ui';
 import { FormsModule } from '@angular/forms';
 import {
   Box, ChartColumn, Clock, Coins, Download, EllipsisVertical, FileInput, LucideAngularModule, Pencil, Plus, Search, Settings, TriangleAlert, X
@@ -9,7 +10,7 @@ import { CostHistory, CostRow, METHODS, METHOD_SHORT, OTHER_ITEMS, ROWS, Valuati
 type DrawerKind = 'add' | 'settings';
 
 const PAGE_SIZE = 5;
-const TODAY_ISO = '2026-12-01';
+const TODAY_ISO = sampleDay(0);
 
 function parseIso(iso: string): Date | null {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso);
@@ -148,7 +149,7 @@ export class UnitCostPage {
     const r = this.sel();
     this.errors.set({});
     this.form = r
-      ? { method: r.method, cost: r.unitCost, date: r.history[0]?.date ?? TODAY_ISO, remarks: r.code === 'SP-000184' ? 'Price revised as per latest supplier quotation.' : '' }
+      ? { method: r.method, cost: r.unitCost, date: r.history[0]?.date ?? TODAY_ISO, remarks: r.history[0]?.source === 'Manual Update' ? 'Price revised as per latest supplier quotation.' : '' }
       : { method: '', cost: null, date: '', remarks: '' };
   }
 
@@ -224,6 +225,7 @@ export class UnitCostPage {
 
   // ----- Drawers -----
   protected readonly drawer = signal<DrawerKind | null>(null);
+  protected readonly todayIso = TODAY_ISO;
   protected addForm = { code: '', method: 'Weighted Average' as ValuationMethod, cost: null as number | null, stock: 0, warehouse: WAREHOUSES[0]!, date: TODAY_ISO };
   protected settingsForm: { method: ValuationMethod } = { method: 'Weighted Average' };
 

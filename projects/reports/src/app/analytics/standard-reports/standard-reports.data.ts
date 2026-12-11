@@ -37,10 +37,9 @@ export const SR_FORMATS: ReportFormat[] = ['PDF', 'Excel', 'CSV'];
 
 export const SR_TIME_ZONES = [
   { value: 'Asia/Kolkata', label: 'Asia/Kolkata (IST)' },
-  { value: 'Asia/Riyadh', label: 'Asia/Riyadh (AST)' },
-  { value: 'Asia/Qatar', label: 'Asia/Qatar (AST)' },
   { value: 'Europe/London', label: 'Europe/London (GMT)' },
   { value: 'Asia/Singapore', label: 'Asia/Singapore (SGT)' },
+  { value: 'America/New_York', label: 'America/New_York (ET)' },
   { value: 'UTC', label: 'UTC' }
 ];
 

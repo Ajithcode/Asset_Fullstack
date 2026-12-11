@@ -1,3 +1,4 @@
+import { sampleDay } from 'shared-ui';
 import { CertificationTypeRecord, PermitTypeRecord, RegulationRecord, StandardRecord } from '../../../compliance/compliance.model';
 
 /* DEMO MODE: the compliance masters from the approved designs until the API is wired up. */
@@ -6,13 +7,13 @@ export const CERT_CATEGORIES = ['Management System', 'Environmental', 'Health & 
 export const APPLICABLE_TO = ['Asset', 'Vendor', 'People'];
 export const PERMIT_CATEGORIES = ['Safety', 'Electrical', 'Civil', 'Mechanical', 'Regulatory'];
 export const APPROVER_ROLES = ['Supervisor', 'Area Owner', 'HSE Officer', 'Maintenance Manager', 'Site Manager', 'Radiation Safety Officer'];
-export const REGULATION_COUNTRIES = ['India', 'Saudi Arabia', 'Qatar', 'Oman', 'USA', 'EU', 'United Kingdom', 'International'];
+export const REGULATION_COUNTRIES = ['India', 'USA', 'EU', 'United Kingdom', 'International'];
 export const REGULATION_CATEGORIES = ['Safety', 'Environment', 'Municipal', 'Electrical', 'Machinery', 'Fire Safety', 'Health', 'Data Protection'];
 export const STANDARD_ORGANIZATIONS = ['ISO', 'IEC', 'NFPA', 'ASHRAE', 'API', 'ASME', 'BSI', 'ANSI'];
 export const STANDARD_CATEGORIES = ['Quality Management', 'Environmental', 'Occupational Health', 'Electrical', 'Functional Safety', 'HVAC', 'Mechanical', 'Information Security'];
 export const DOCUMENT_OPTIONS = ['Certificate copy', 'Audit report', 'Test report', 'Calibration report', 'Inspection report', 'Training record', 'ID copy'];
 
-const stamp = (day: number) => new Date(Date.UTC(2024, 0, 15) + day * 86400000).toISOString().slice(0, 16);
+const stamp = (day: number) => `${sampleDay(-Math.max(1, 900 - day))}T${String(8 + (day % 9)).padStart(2, '0')}:30`;
 
 // [code, name, category, applicable to, validity months, reminder days, issuing body, standard]
 const CERTS: [string, string, string, string[], number, number, string, string][] = [

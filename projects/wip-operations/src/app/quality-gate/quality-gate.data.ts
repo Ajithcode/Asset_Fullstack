@@ -5,6 +5,7 @@
  */
 import { DataSource, QualityStatus, WIP_ITEMS, jobRef } from '../shared/wip-reference.data';
 import { rd } from '../shared/wip-dates';
+import { mockOnly } from 'shared-ui';
 
 export type GateResult = 'Pending' | 'Pass' | 'Fail' | 'Hold' | 'Conditional Pass';
 export type Decision = Exclude<GateResult, 'Pending'>;
@@ -180,7 +181,7 @@ function insp(
     qty: it ? it.qty : 1,
     uom: it ? it.uom : j && j.uom !== 'job' ? j.uom : 'pcs',
     inspector,
-    arrived: `2026-11-18T${arrived}`,
+    arrived: rd(`2026-11-18T${arrived}`),
     result,
     quality,
     remarks: '',
@@ -233,12 +234,12 @@ export interface Ncr {
   raised: string;
 }
 
-export const NCRS: Ncr[] = [
+export const NCRS: Ncr[] = mockOnly(() => [
   { id: 'NCR-2026-0087', inspection: 'QI-2026-0413', itemId: 'WIP-B27-0049', gate: 'QG-40', defect: 'D-SOL-02', severity: 'Major', rootCause: 'Machine', disposition: 'Rework', qty: 1, uom: 'pcs', status: 'Open', raised: rd('2026-11-18T08:33') },
   { id: 'NCR-2026-0086', inspection: 'QI-2026-0398', itemId: 'WIP-B27-0044', gate: 'QG-20', defect: 'D-CMP-01', severity: 'Major', rootCause: 'Method', disposition: 'Rework', qty: 1, uom: 'pcs', status: 'Open', raised: rd('2026-11-18T06:50') },
   { id: 'NCR-2026-0085', inspection: 'QI-2026-0391', itemId: 'WIP-B27-0031', gate: 'QG-30', defect: 'D-FT-03', severity: 'Critical', rootCause: 'Material', disposition: 'Scrap', qty: 1, uom: 'pcs', status: 'Closed', raised: rd('2026-11-17T22:10') },
   { id: 'NCR-2026-0084', inspection: 'QI-2026-0377', itemId: 'WIP-B26-L03', gate: 'QG-M20', defect: 'D-VIS-01', severity: 'Minor', rootCause: 'Material', disposition: 'Return to supplier', qty: 25, uom: 'kg', status: 'Closed', raised: rd('2026-11-17T15:30') }
-];
+], []);
 
 export interface ReworkOrder {
   id: string;
@@ -257,9 +258,9 @@ export interface ReworkOrder {
   count: number;
 }
 
-export const REWORK_ORDERS: ReworkOrder[] = [
+export const REWORK_ORDERS: ReworkOrder[] = mockOnly(() => [
   { id: 'RW-2026-041', itemId: 'WIP-B27-0049', jobCode: 'JO-000785', ncr: 'NCR-2026-0087', gate: 'QG-40', reason: 'Solder bridge U7 pins 4–5', steps: ['Desolder / repair', 'Clean & recoat', 'Re-inspect QG-40'], step: 0, workCenter: 'WC-ASM-01', status: 'Open', reinspect: 'Pending', count: 1 },
   { id: 'RW-2026-039', itemId: 'WIP-B27-0044', jobCode: 'JO-000785', ncr: 'NCR-2026-0086', gate: 'QG-20', reason: 'C12 missing after reflow', steps: ['Remove / replace part', 'Reflow touch-up', 'Clean board', 'Re-inspect QG-20'], step: 3, workCenter: 'WC-ASM-01', status: 'Awaiting Re-inspection', reinspect: 'Fail', count: 2 },
   { id: 'RW-2026-037', itemId: 'WIP-B27-0027', jobCode: 'JO-000785', ncr: 'NCR-2026-0081', gate: 'QG-30', reason: 'Boot time 3.4 s (limit 2.5 s)', steps: ['Fault diagnosis', 'Component swap', 'Re-flash firmware', 'Re-inspect QG-30'], step: 4, workCenter: 'WC-ASM-01', status: 'Closed', reinspect: 'Pass', count: 1 },
   { id: 'RW-2026-036', itemId: 'WIP-B26-L02', jobCode: 'JO-000783', ncr: 'NCR-2026-0079', gate: 'QG-M20', reason: 'Viscosity 2340 cP', steps: ['Adjust additive', 'Re-blend 20 min', 'Re-inspect QG-M20'], step: 1, workCenter: 'WC-MIX-01', status: 'In Progress', reinspect: 'Pending', count: 1 }
-];
+], []);

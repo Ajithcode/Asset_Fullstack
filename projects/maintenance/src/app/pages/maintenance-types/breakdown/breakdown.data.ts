@@ -1,3 +1,4 @@
+import { sampleIso, sampleDate, sampleShort, mockOnly } from 'shared-ui';
 import { Snowflake } from 'lucide-angular';
 import { ApprovalStep, AssetInfo, Attachment, HistoryEntry } from '../corrective/mt-common';
 
@@ -56,17 +57,17 @@ export const RESOURCE_STATUSES: BdResource['status'][] = ['Assigned', 'Available
 /** Restoration SLA per priority (hours) */
 export const SLA_HOURS: Record<Priority, number> = { Low: 24, Medium: 8, High: 4, Critical: 2 };
 /** Cost of lost cooling per downtime hour (INR), for the Downtime & Impact tab */
-export const DOWNTIME_COST_PER_HOUR = 1_850;
+export const DOWNTIME_COST_PER_HOUR = 40_000;
 
-export const OUTAGE_SINCE = new Date(2026, 10, 26, 9, 12);
+export const OUTAGE_SINCE = sampleDate(0, 9, 12);
 /** Fixed "now" of the design: 2 h 18 min after the outage */
-export const NOW = new Date(2026, 10, 26, 11, 30);
+export const NOW = sampleDate(0, 11, 30);
 
 export const ESCALATION = ['L1 – Facility Supervisor', 'L2 – Maintenance Manager', 'L3 – Operations Head'];
 
 export const FORM_SEED: BreakdownForm = {
   type: 'Breakdown',
-  woNo: 'WO-2026-05873',
+  woNo: 'WO-0022',
   priority: 'High',
   title: 'Chiller – Sudden Shutdown',
   description: 'Chiller stopped unexpectedly with alarm code E-102 (high discharge pressure). Immediate troubleshooting and restoration required.',
@@ -77,15 +78,15 @@ export const FORM_SEED: BreakdownForm = {
   faultType: 'High Discharge Pressure',
   findings: 'Discharge pressure above set limit (38 bar). Likely cause: condenser fouling or refrigerant flow restriction.',
   impact: 'High',
-  restoration: '2026-11-26T13:30',
+  restoration: sampleIso(0, '13:30'),
   rootCause: '',
   resolution: ''
 };
 
 export const ASSET: AssetInfo = {
-  code: 'CH-00123',
-  name: 'Chiller (500 TR)',
-  location: 'Plant Room A',
+  code: 'AST-0004',
+  name: 'HVAC Chiller 120 TR',
+  location: 'Riverside Plant › Zone A',
   type: 'Chiller',
   criticality: 'Critical',
   icon: Snowflake
@@ -94,43 +95,43 @@ export const ASSET: AssetInfo = {
 export const TIMELINE_TIMES = ['09:12', '09:20', '09:45', '10:05', '', ''];
 export const TIMELINE_LABELS = ['Created', 'Assigned', 'On Site', 'In Progress', 'Resolved', 'Closure'];
 
-export const ACTIONS: ActionItem[] = [
+export const ACTIONS: ActionItem[] = mockOnly(() => [
   { id: 'A1', text: 'Received breakdown alert & created work order.', done: true },
   { id: 'A2', text: 'Assigned technician and mobilized to site.', done: true },
   { id: 'A3', text: 'Carried out initial diagnostics (alarm E-102 confirmed).', done: true },
   { id: 'A4', text: 'In progress: cleaning condenser and pressure recalibration.', done: false }
-];
+], [] as never[]);
 
-export const RESOURCES: BdResource[] = [
+export const RESOURCES: BdResource[] = mockOnly(() => [
   { id: 'R1', type: 'Technician', name: 'HVAC Technician', qty: 1, status: 'Assigned' },
   { id: 'R2', type: 'Spare Part', name: 'Pressure Sensor', qty: 1, status: 'Available' },
   { id: 'R3', type: 'Spare Part', name: 'Filter Kit', qty: 1, status: 'Picking' }
-];
+], [] as never[]);
 
-export const READINGS: Reading[] = [
+export const READINGS: Reading[] = mockOnly(() => [
   { parameter: 'Discharge Pressure', value: '38 bar', limit: '≤ 32 bar', ok: false },
   { parameter: 'Suction Pressure', value: '4.6 bar', limit: '4.0 – 5.5 bar', ok: true },
   { parameter: 'Condenser Approach', value: '9.8 °C', limit: '≤ 6 °C', ok: false },
   { parameter: 'Compressor Current', value: '92 A', limit: '≤ 110 A', ok: true },
   { parameter: 'Leaving Water Temp', value: '12.4 °C', limit: '6 – 8 °C', ok: false }
-];
+], [] as never[]);
 
 export const AFFECTED_AREAS = ['Block A – Offices (Floors 1–4)', 'Server Room A2 (backup cooling active)', 'Cafeteria & Lobby'];
 
-export const ATTACHMENTS: Attachment[] = [
-  { name: 'alarm-E102-screenshot.png', size: '342 KB', by: 'Rohan Desai', at: '26 Nov, 09:25' },
-  { name: 'pressure-readings.pdf', size: '118 KB', by: 'Rohan Desai', at: '26 Nov, 10:10' }
-];
+export const ATTACHMENTS: Attachment[] = mockOnly(() => [
+  { name: 'alarm-E102-screenshot.png', size: '342 KB', by: 'Rohan Desai', at: sampleShort(0, '09:25') },
+  { name: 'pressure-readings.pdf', size: '118 KB', by: 'Rohan Desai', at: sampleShort(0, '10:10') }
+], [] as never[]);
 
-export const APPROVALS: ApprovalStep[] = [
-  { role: 'Maintenance Supervisor', name: 'Imran Shaikh', state: 'Approved', at: '26 Nov, 09:18', comment: 'Emergency mobilization approved.' },
+export const APPROVALS: ApprovalStep[] = mockOnly(() => [
+  { role: 'Maintenance Supervisor', name: 'Aditya Nair', state: 'Approved', at: sampleShort(0, '09:18'), comment: 'Emergency mobilization approved.' },
   { role: 'Maintenance Manager', name: 'Isha Verma', state: 'Pending', at: '', comment: '' },
-  { role: 'Operations Head', name: 'Demo Admin', state: 'Waiting', at: '', comment: '' }
-];
+  { role: 'Operations Head', name: 'Isha Verma', state: 'Waiting', at: '', comment: '' }
+], [] as never[]);
 
-export const HISTORY: HistoryEntry[] = [
-  { at: '26 Nov, 10:05', by: 'Rohan Desai', text: 'Work started: condenser cleaning and recalibration' },
-  { at: '26 Nov, 09:45', by: 'Rohan Desai', text: 'Technician arrived on site' },
-  { at: '26 Nov, 09:20', by: 'Imran Shaikh', text: 'Assigned to HVAC Technician – Rohan Desai' },
-  { at: '26 Nov, 09:12', by: 'BMS', text: 'Breakdown work order created from alarm E-102' }
-];
+export const HISTORY: HistoryEntry[] = mockOnly(() => [
+  { at: sampleShort(0, '10:05'), by: 'Rohan Desai', text: 'Work started: condenser cleaning and recalibration' },
+  { at: sampleShort(0, '09:45'), by: 'Rohan Desai', text: 'Technician arrived on site' },
+  { at: sampleShort(0, '09:20'), by: 'Aditya Nair', text: 'Assigned to HVAC Technician – Rohan Desai' },
+  { at: sampleShort(0, '09:12'), by: 'BMS', text: 'Breakdown work order created from alarm E-102' }
+], [] as never[]);

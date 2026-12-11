@@ -9,7 +9,7 @@ import {
   UserRound, Wrench, X, Zap
 } from 'lucide-angular';
 import {
-  ChecklistItem, ChecklistStatus, Kpi, MkCrumbs, MkKpis, MkPageHead, MkToast, Toast, WorkOrderStore, aed, dateLabel, dateTimeLabel,
+  ChecklistItem, ChecklistStatus, Kpi, MkCrumbs, MkKpis, MkPageHead, MkToast, Toast, WorkOrderStore, inr, dateLabel, dateTimeLabel,
   downloadCsv, initials, nextId, pct
 } from '../../../kit';
 import {
@@ -49,7 +49,7 @@ const EMPTY_TASK: TaskForm = {
 const EMPTY_ITEM: ItemForm = { title: '', instruction: '', required: true, status: 'Pending', notes: '' };
 
 const ASSET_ICONS: Record<AssetType, LucideIconData> = {
-  Chiller: Snowflake, AHU: AirVent, Pump: Cog, Generator: Zap, Compressor: Gauge, 'Belt Drive': Disc3, HVAC: Fan
+  Chiller: Snowflake, AHU: AirVent, Pump: Cog, Generator: Zap, UPS: Gauge, Forklift: Disc3, HVAC: Fan
 };
 const ASSET_TONES: Partial<Record<AssetType, string>> = { Pump: 'blue', Generator: 'amber' };
 const STATUS_ICONS: Record<TaskStatus, LucideIconData> = {
@@ -205,10 +205,10 @@ export class TasksChecklistPage {
     { label: 'History', icon: History }
   ];
   readonly libraryCrumbs = [{ label: 'Maintenance', link: '/maintenance' }, { label: 'Tasks / Checklist', link: '/maintenance/work-order/tasks-checklist' }, { label: 'Maintenance Tasks' }];
-  readonly woCrumbs = [{ label: 'Work Orders', link: '/maintenance/work-order/create-schedule' }, { label: 'WO-2026-01874', link: '/maintenance/work-order/labor-cost' }, { label: 'Tasks / Checklist' }];
+  readonly woCrumbs = [{ label: 'Work Orders', link: '/maintenance/work-order/create-schedule' }, { label: 'WO-0004', link: '/maintenance/work-order/labor-cost' }, { label: 'Tasks / Checklist' }];
 
   // Helpers exposed to the template
-  readonly aed = aed;
+  readonly inr = inr;
   readonly pct = pct;
   readonly initials = initials;
   assetIcon = (t: AssetType) => ASSET_ICONS[t];
@@ -601,7 +601,7 @@ export class TasksChecklistPage {
   }
 
   exportChecklist(): void {
-    downloadCsv('WO-2026-01874-checklist', ['#', 'Task / Checklist Item', 'Description / Instruction', 'Required', 'Status', 'Notes', 'Attachments', 'Signed By', 'Signed At'],
+    downloadCsv('WO-0004-checklist', ['#', 'Task / Checklist Item', 'Description / Instruction', 'Required', 'Status', 'Notes', 'Attachments', 'Signed By', 'Signed At'],
       this.wo.checklist().map((i) => [i.no, i.title, i.instruction, i.required ? 'Yes' : 'No', i.status, i.notes, i.attachments, i.signedBy, i.signedAt]));
     this.woMenu.set(null);
   }
@@ -631,7 +631,7 @@ export class TasksChecklistPage {
     const n = this.woIndex() + dir;
     if (n < 1 || n > this.woCount) return;
     this.woIndex.set(n);
-    this.toast.show(`Work order ${n} of ${this.woCount} – only WO-2026-01874 is available in this demo`);
+    this.toast.show(`Work order ${n} of ${this.woCount} – only WO-0004 is available in this demo`);
   }
 
   addComment(): void {

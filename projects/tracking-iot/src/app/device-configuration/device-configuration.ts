@@ -4,7 +4,7 @@ import { FormsModule } from '@angular/forms';
 import { HttpErrorResponse } from '@angular/common/http';
 import { ActivatedRoute, Router } from '@angular/router';
 import { Observable, Subscription, forkJoin, map, of } from 'rxjs';
-import { AuthService } from 'shared-ui';
+import { AuthService, SiteScopeService } from 'shared-ui';
 import {
   LucideAngularModule,
   Activity, Antenna, AudioWaveform, Battery, Bell, Bluetooth, Building2, Calendar, ChartColumn, Check, CircleAlert, CircleCheck, CircleX,
@@ -118,12 +118,13 @@ export class DeviceConfiguration implements OnInit, DoCheck, OnDestroy {
   private readonly api = inject(DeviceConfigurationApiService);
   private readonly lookup = inject(IoTDeviceLookupService);
   private readonly auth = inject(AuthService);
+  private readonly siteScope = inject(SiteScopeService);
 
   ngOnInit(): void {
     this.api.options().subscribe({ next: (o) => (this.options = o), error: (e) => this.showToast(apiErrorMessage(e, 'Could not load configuration options.')) });
     this.lookup.list().subscribe({
       next: (rows) => {
-        this.devices = rows
+        this.devices = this.siteScope.filter(rows, (d) => d.siteId || d.siteName)
           .map((d) => ({ id: d.deviceId, label: `${d.deviceType} ${d.deviceId}`, type: d.deviceType, protocol: d.connectivity }))
           .sort((a, b) => a.id.localeCompare(b.id));
         this.loadingDevices = false;

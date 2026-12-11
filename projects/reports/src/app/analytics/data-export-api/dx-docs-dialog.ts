@@ -56,7 +56,7 @@ export class DocsDialog {
     { method: 'GET', path: '/api/v1/reports', text: 'List standard and custom reports you can access.' },
     { method: 'GET', path: '/api/v1/reports/{id}/export?format=csv', text: 'Download a report in csv, xlsx, json or parquet.' },
     { method: 'GET', path: '/api/v1/datasets', text: 'List datasets with their fields and refresh time.' },
-    { method: 'GET', path: '/api/v1/datasets/{id}/rows?updatedSince=2026-10-01T00:00:00+04:00', text: 'Incremental rows for a dataset.' },
+    { method: 'GET', path: '/api/v1/datasets/{id}/rows?updatedSince=2026-10-01T00:00:00+05:30', text: 'Incremental rows for a dataset.' },
     { method: 'GET', path: '/api/v1/exports', text: 'List export jobs and their last run.' },
     { method: 'POST', path: '/api/v1/exports/{id}/run', text: 'Start an export job now; returns a run ID.' },
     { method: 'GET', path: '/api/v1/exports/{id}/runs/{runId}', text: 'Run status and download link (valid 15 minutes).' }

@@ -1,7 +1,7 @@
-import { ITEM_CATALOG } from '../../kit';
+import { SAMPLE_INV_ITEMS, SAMPLE_WAREHOUSES, mockOnly } from 'shared-ui';
 
 /** Reference "today" for every expiry calculation on this screen */
-export const TODAY = new Date(2026, 11, 1);
+export const TODAY = (() => { const n = new Date(); return new Date(n.getFullYear(), n.getMonth(), n.getDate()); })();
 
 export type ExpiryCategory = 'Mechanical Spares' | 'Electrical Spares' | 'Consumables' | 'Chemicals & Fluids' | 'Others';
 export type Bucket = 'expired' | 'soon' | 'mid' | 'valid';
@@ -76,86 +76,27 @@ export function daysLeft(iso: string): number {
   return Math.round((parseIso(iso).getTime() - TODAY.getTime()) / 86_400_000);
 }
 
-// The five rows shown in the design
-const DESIGN_ROWS: Omit<ExpiryItem, 'id' | 'state'>[] = [
-  { code: 'CS-000321', name: 'Engine Oil 5L', spec: 'SAE 15W-40, 5 Liter', category: 'Consumables', batch: 'LOT-2026-002', expiry: '2026-11-28', qty: 12, warehouse: 'WH-01', bin: 'A-03-02' },
-  { code: 'FL-000144', name: 'Fuel Filter FF-120', spec: 'For Diesel Engines', category: 'Mechanical Spares', batch: 'LOT-2026-005', expiry: '2026-12-05', qty: 35, warehouse: 'WH-01', bin: 'B-01-01' },
-  { code: 'SP-000184', name: 'Ball Bearing 6205', spec: '25 mm (ID) × 52 mm (OD)', category: 'Mechanical Spares', batch: 'LOT-2026-011', expiry: '2026-12-20', qty: 50, warehouse: 'WH-02', bin: 'A-02-01' },
-  { code: 'CH-000077', name: 'Coolant 20L', spec: 'Pre-mixed, Long Life', category: 'Chemicals & Fluids', batch: 'LOT-2026-017', expiry: '2027-02-15', qty: 80, warehouse: 'WH-01', bin: 'C-01-02' },
-  { code: 'SP-000186', name: 'Air Filter AF-200', spec: 'For HVAC units', category: 'Mechanical Spares', batch: 'LOT-2026-019', expiry: '2027-04-10', qty: 120, warehouse: 'WH-02', bin: 'B-03-01' }
-];
+/** Day offsets (from today) cycled over the catalog rows: a few expired, some due within 30 days, a spread beyond. */
+const OFFSETS = [-18, 6, 24, 47, 83, 140, 260, 390, 12, 61, 205, -4, 33, 99, 330, 3, 72, 150];
 
-/** Design totals: 485 items, 32 expired, 78 within 30 days, 175 in 31–90 days, 200 beyond 90 days */
-const BUCKET_TOTALS: [number, number, number][] = [
-  // [count, min days, max days]
-  [32, -75, -1],
-  [78, 0, 30],
-  [175, 31, 90],
-  [200, 91, 420]
-];
-const CATEGORY_TOTALS: Record<ExpiryCategory, number> = { 'Mechanical Spares': 175, 'Electrical Spares': 97, Consumables: 87, 'Chemicals & Fluids': 68, Others: 58 };
-
-/** Small deterministic PRNG so the generated set is the same on every load */
-function rng(seed: number): () => number {
-  let s = seed;
-  return () => {
-    s = (s + 0x6d2b79f5) | 0;
-    let t = Math.imul(s ^ (s >>> 15), 1 | s);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
-
-function shuffle<T>(list: T[], rand: () => number): T[] {
-  const a = [...list];
-  for (let i = a.length - 1; i > 0; i--) {
-    const j = Math.floor(rand() * (i + 1));
-    [a[i], a[j]] = [a[j], a[i]];
-  }
-  return a;
-}
-
-/** 485 expiry rows: the design rows first, then generated rows that reproduce the design's KPI and category totals */
+/** One batch per catalog item and warehouse that holds stock (api mode: empty). Quantities come from the shared catalog. */
 export function buildExpiryItems(): ExpiryItem[] {
-  const rand = rng(485);
-  const rows: ExpiryItem[] = DESIGN_ROWS.map((r, i) => ({ ...r, id: i + 1, state: 'Active' }));
-
-  // Remaining day offsets per bucket, after the design rows
-  const designDays = DESIGN_ROWS.map((r) => daysLeft(r.expiry));
-  const offsets: number[] = [];
-  for (const [count, min, max] of BUCKET_TOTALS) {
-    const taken = designDays.filter((d) => d >= min && d <= max).length;
-    for (let k = 0; k < count - taken; k++) offsets.push(min + Math.floor(rand() * (max - min + 1)));
-  }
-
-  // Remaining categories, after the design rows
-  const cats: ExpiryCategory[] = [];
-  for (const c of CATEGORIES) {
-    const taken = DESIGN_ROWS.filter((r) => r.category === c).length;
-    for (let k = 0; k < CATEGORY_TOTALS[c] - taken; k++) cats.push(c);
-  }
-  const shuffledCats = shuffle(cats, rand);
-
-  shuffle(offsets, rand).forEach((offset, i) => {
-    const category = shuffledCats[i];
-    const pool = ITEM_CATALOG.filter((c) => expiryCategoryOf(c.category) === category);
-    const item = pool[Math.floor(rand() * pool.length)];
-    const d = new Date(TODAY);
-    d.setDate(d.getDate() + offset);
-    const n = i + 20;
-    rows.push({
-      id: rows.length + 1,
-      code: item.code,
-      name: item.name,
-      spec: item.spec,
-      category,
-      batch: `LOT-${n > 600 ? 2025 : 2026}-${String(n).padStart(3, '0')}`,
-      expiry: isoDate(d),
-      qty: 5 + Math.floor(rand() * 24) * 5,
-      warehouse: WAREHOUSES[Math.floor(rand() * WAREHOUSES.length)],
-      bin: `${'ABCD'[Math.floor(rand() * 4)]}-0${1 + Math.floor(rand() * 4)}-0${1 + Math.floor(rand() * 4)}`,
-      state: 'Active'
+  return mockOnly(() => {
+    const rows: ExpiryItem[] = [];
+    SAMPLE_INV_ITEMS.forEach((it, n) => {
+      SAMPLE_WAREHOUSES.forEach((w, wi) => {
+        const qty = it.stock[wi];
+        if (!qty) return;
+        const k = rows.length;
+        const d = new Date(TODAY);
+        d.setDate(d.getDate() + OFFSETS[k % OFFSETS.length]!);
+        rows.push({
+          id: k + 1, code: it.code, name: it.name, spec: it.spec, category: expiryCategoryOf(it.category),
+          batch: `LOT-2026-${String(10 + k).padStart(3, '0')}`, expiry: isoDate(d), qty, warehouse: w.code,
+          bin: `${'ABCD'[n % 4]}-0${1 + (n % 4)}-0${1 + ((n + wi) % 4)}`, state: 'Active',
+        });
+      });
     });
-  });
-  return rows;
+    return rows;
+  }, []);
 }

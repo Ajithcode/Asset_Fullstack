@@ -23,6 +23,7 @@ import {
   X,
 } from 'lucide-angular';
 import { CARRIERS, DataSource, WIP_ITEMS, WipItemRef, jobRef, jobTitle, workCenterRef } from '../shared/wip-reference.data';
+import { mockOnly } from 'shared-ui';
 
 type RunStatus = 'Not Started' | 'In Progress' | 'On Hold' | 'Stage Complete';
 type Tone = 'green' | 'amber' | 'red' | 'blue' | 'purple' | 'grey';
@@ -74,13 +75,13 @@ const ISSUE_TYPES = ['Material shortage', 'Machine breakdown', 'Quality problem'
 const HOLD_REASONS = ['Material shortage', 'Machine fault', 'Quality hold', 'Awaiting instructions', 'Break / shift change'];
 
 /** Material batches for the B27 PCB batch (issued by Inventory). */
-const MATERIALS: Material[] = [
+const MATERIALS: Material[] = mockOnly(() => [
   { code: 'PCB-BARE-220', name: 'Bare PCB rev C', batch: 'L-PCB-2611', uom: 'pcs', issued: 100, consumed: 62 },
   { code: 'IC-MCU-32', name: 'MCU 32-bit', batch: 'L-4471', uom: 'pcs', issued: 100, consumed: 62 },
   { code: 'CAP-0402-100N', name: 'Capacitor 100 nF', batch: 'L-C0911', uom: 'pcs', issued: 1200, consumed: 744 },
   { code: 'CON-HDR-10', name: '10-pin header', batch: 'L-H0332', uom: 'pcs', issued: 96, consumed: 62 },
   { code: 'SLD-SAC305', name: 'Solder paste SAC305', batch: 'L-SP118', uom: 'g', issued: 0, consumed: 0 },
-];
+], []);
 
 const run = (stage: string, status: RunStatus, good: number, reject: number, rework: number, tasks: boolean[]): StationRun => ({
   jobCode: 'JO-000785', stage, status, planned: 100, good, reject, rework, tasks, holdReason: '',
@@ -96,7 +97,7 @@ const RUNS: Record<string, StationRun> = {
   'ST-06 Packing': run('STG-05 Packing', 'Not Started', 0, 0, 0, [false, false, false, false, false]),
 };
 
-const EVENTS: ConsoleEvent[] = [
+const EVENTS: ConsoleEvent[] = mockOnly(() => [
   { id: 7, station: 'ST-03 Assembly', time: '08:41', text: 'Output recorded: 20 good, 2 reject (Solder bridge)', source: 'Operator', ds: 'FE', tone: 'green' },
   { id: 6, station: 'ST-03 Assembly', time: '08:35', text: 'Consumed 60 pcs IC-MCU-32 · batch L-4471', source: 'Operator · Inventory', ds: 'FE', tone: 'blue' },
   { id: 5, station: 'ST-03 Assembly', time: '08:30', text: 'Output recorded: 40 good', source: 'Operator', ds: 'FE', tone: 'green' },
@@ -105,7 +106,7 @@ const EVENTS: ConsoleEvent[] = [
   { id: 2, station: 'ST-03 Assembly', time: '08:15', text: 'Trolley AST-0017 entered Assembly Station 03', source: 'BLE AoA · IoT & Tracking', ds: 'FD', tone: 'blue' },
   { id: 1, station: 'ST-03 Assembly', time: '08:05', text: 'PCBs linked to trolley AST-0017', source: 'Barcode', ds: 'FD', tone: 'blue' },
   { id: 0, station: '*', time: '07:00', text: 'Shift A handover – station ready', source: 'Operator', ds: 'FE', tone: 'grey' },
-];
+], []);
 
 const pad = (n: number) => String(n).padStart(2, '0');
 const blankRun = (): StationRun => run('—', 'Not Started', 0, 0, 0, [false, false, false, false, false]);

@@ -1,3 +1,4 @@
+import { sampleDMY } from 'shared-ui';
 /** Stamp page: stamp library and figures from the design */
 
 export type BorderStyle = 'solid' | 'dashed' | 'double' | 'dotted';
@@ -26,12 +27,12 @@ export const FONTS = ['Segoe UI', 'Arial', 'Georgia', 'Courier New', 'Times New 
 export const FONT_SIZES = [16, 18, 20, 22, 24, 26, 28, 32, 36, 40];
 
 /** Sample signer shown on the preview */
-export const SAMPLE_SIGNER = { name: 'Karima Krik', date: '20 Nov 2026 14:18' };
+export const SAMPLE_SIGNER = { name: 'Ananya Rao Krik', date: `${sampleDMY(-7)} 14:18` };
 
 export const STAMP_FIGURES = {
   usedThisMonth: 486,
   documentsStamped: 1982,
-  lastUsed: 'Today, 20 Nov 2026'
+  lastUsed: `Today, ${sampleDMY(-7)}`
 };
 
 const s = (id: number, name: string, category: string, color: string, status: 'Active' | 'Inactive' = 'Active', borderStyle: BorderStyle = 'solid'): StampDef => ({

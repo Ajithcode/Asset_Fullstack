@@ -1,3 +1,4 @@
+import { mockOnly, sampleDMY } from 'shared-ui';
 import { Component, EventEmitter, Injectable, Input, Output, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { Archive, FolderOpen, History, Layers, Link, ListChecks, LucideAngularModule, LucideIconData, Settings, Users } from 'lucide-angular';
@@ -167,20 +168,20 @@ export interface DocSettings {
 export const ALL_FILE_TYPES = ['PDF', 'DOCX', 'XLSX', 'PPTX', 'JPG', 'PNG', 'CSV', 'TXT', 'DWG', 'ZIP'];
 export const CURRENT_USER = 'Demo Admin';
 
-export const SEED_AUDIT: AuditEntry[] = [
-  { id: 12, time: '27 Nov 2026 16:42', user: 'Admin', action: 'Downloaded', document: 'HR_Policy_v2.0.pdf', details: 'Document Storage · 10.20.4.18' },
-  { id: 11, time: '27 Nov 2026 11:05', user: 'Karima', action: 'Permission Changed', document: 'Maintenance (folder)', details: 'Document Managers · Upload enabled' },
-  { id: 10, time: '26 Nov 2026 15:31', user: 'Ananth', action: 'Linked', document: 'Warranty_Certificate.pdf', details: 'AST-000873 Generator' },
-  { id: 9, time: '25 Nov 2026 09:18', user: 'Vijith', action: 'Viewed', document: 'Safety_Induction.pptx', details: 'People360 · Training' },
-  { id: 8, time: '24 Nov 2026 17:02', user: 'Syed Ali', action: 'Archived', document: 'Old_Fire_Plan_2023.pdf', details: 'Retention policy: Safety Records' },
-  { id: 7, time: '20 Nov 2026 10:24', user: 'Admin', action: 'New Version', document: 'HR_Policy_v2.0.pdf', details: 'v1.3 → v2.0 approved' },
-  { id: 6, time: '19 Nov 2026 16:03', user: 'Ananth', action: 'Uploaded', document: 'Maintenance_SOP.docx', details: 'Organization Documents / SOPs' },
-  { id: 5, time: '18 Nov 2026 11:27', user: 'Karima', action: 'Uploaded', document: 'Asset_Register_Template.xlsx', details: 'Asset360 / Assets' },
-  { id: 4, time: '17 Nov 2026 15:40', user: 'Vijith', action: 'Uploaded', document: 'Safety_Induction.pptx', details: 'People360 / Employees' },
-  { id: 3, time: '15 Nov 2026 09:12', user: 'Syed Ali', action: 'Uploaded', document: 'Compliance_Certificate.pdf', details: 'Compliance & Certificates' },
-  { id: 2, time: '12 Nov 2026 13:50', user: 'Admin', action: 'Deleted', document: 'Draft_Notice.docx', details: 'Shared' },
-  { id: 1, time: '10 Nov 2026 08:30', user: 'Admin', action: 'Policy Created', document: 'HR Documents Access', details: 'Applies to HR Team' }
-];
+export const SEED_AUDIT: AuditEntry[] = mockOnly<AuditEntry[]>(() => [
+  { id: 12, time: `${sampleDMY(0)} 16:42`, user: 'Admin', action: 'Downloaded', document: 'HR_Policy_v2.0.pdf', details: 'Document Storage · 10.20.4.18' },
+  { id: 11, time: `${sampleDMY(0)} 11:05`, user: 'Ananya Rao', action: 'Permission Changed', document: 'Maintenance (folder)', details: 'Document Managers · Upload enabled' },
+  { id: 10, time: `${sampleDMY(-1)} 15:31`, user: 'Aarav Mehta', action: 'Linked', document: 'Warranty_Certificate.pdf', details: 'AST-0002 Generator' },
+  { id: 9, time: `${sampleDMY(-2)} 09:18`, user: 'Isha Verma', action: 'Viewed', document: 'Safety_Induction.pptx', details: 'People360 · Training' },
+  { id: 8, time: `${sampleDMY(-3)} 17:02`, user: 'Rohan Desai', action: 'Archived', document: 'Old_Fire_Plan_2023.pdf', details: 'Retention policy: Safety Records' },
+  { id: 7, time: `${sampleDMY(-7)} 10:24`, user: 'Admin', action: 'New Version', document: 'HR_Policy_v2.0.pdf', details: 'v1.3 → v2.0 approved' },
+  { id: 6, time: `${sampleDMY(-8)} 16:03`, user: 'Aarav Mehta', action: 'Uploaded', document: 'Maintenance_SOP.docx', details: 'Organization Documents / SOPs' },
+  { id: 5, time: `${sampleDMY(-9)} 11:27`, user: 'Ananya Rao', action: 'Uploaded', document: 'Asset_Register_Template.xlsx', details: 'Asset360 / Assets' },
+  { id: 4, time: `${sampleDMY(-10)} 15:40`, user: 'Isha Verma', action: 'Uploaded', document: 'Safety_Induction.pptx', details: 'People360 / Employees' },
+  { id: 3, time: `${sampleDMY(-12)} 09:12`, user: 'Rohan Desai', action: 'Uploaded', document: 'Compliance_Certificate.pdf', details: 'Compliance & Certificates' },
+  { id: 2, time: `${sampleDMY(-15)} 13:50`, user: 'Admin', action: 'Deleted', document: 'Draft_Notice.docx', details: 'Shared' },
+  { id: 1, time: `${sampleDMY(-17)} 08:30`, user: 'Admin', action: 'Policy Created', document: 'HR Documents Access', details: 'Applies to HR Team' }
+], []);
 
 export const SEED_META_FIELDS: MetaField[] = [
   { name: 'Document Title', type: 'Text', required: true, indexed: true, modules: 'All' },
@@ -193,7 +194,7 @@ export const SEED_META_FIELDS: MetaField[] = [
   { name: 'Contract Value', type: 'Number', required: false, indexed: false, modules: 'Projects, Financial' }
 ];
 
-export const SEED_RETENTION: RetentionPolicy[] = [
+export const SEED_RETENTION: RetentionPolicy[] = mockOnly<RetentionPolicy[]>(() => [
   { name: 'HR Records', docType: 'Policy', years: 7, after: 'Archive', legalHold: false, status: 'Active' },
   { name: 'Maintenance Records', docType: 'Work Order', years: 5, after: 'Archive', legalHold: false, status: 'Active' },
   { name: 'Compliance Certificates', docType: 'Certificate', years: 10, after: 'Review', legalHold: true, status: 'Active' },
@@ -202,7 +203,7 @@ export const SEED_RETENTION: RetentionPolicy[] = [
   { name: 'Safety Records', docType: 'Training', years: 3, after: 'Archive', legalHold: false, status: 'Active' },
   { name: 'Project Drawings', docType: 'Drawing', years: 15, after: 'Review', legalHold: false, status: 'Active' },
   { name: 'Temporary Uploads', docType: 'Any', years: 1, after: 'Delete', legalHold: false, status: 'Active' }
-];
+], []);
 
 export const SEED_SETTINGS: DocSettings = {
   provider: 'Azure Blob Storage (National North)',
@@ -222,7 +223,7 @@ export class DocEngineStore {
   readonly retention = signal<RetentionPolicy[]>(SEED_RETENTION.map((p) => ({ ...p })));
   readonly settings = signal<DocSettings>({ ...SEED_SETTINGS, fileTypes: [...SEED_SETTINGS.fileTypes] });
   /** Last full re-index (Metadata & Indexing tab) */
-  readonly indexed = signal({ done: 12410, at: '27 Nov 2026 02:00' });
+  readonly indexed = signal({ done: 12410, at: `${sampleDMY(0)} 02:00` });
 
   /** Records an action in the Audit Trail */
   log(action: string, document: string, details: string): void {

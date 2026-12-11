@@ -1,44 +1,50 @@
 import { ChartColumn, ChartPie, ChartSpline, Coins, FileText, Gauge, List, Box, Recycle, Snowflake, Tag, TrendingDown } from 'lucide-angular';
-import { SAMPLE_COUNTS, SAMPLE_DISPOSALS, SAMPLE_NOW, mockOnly, sampleAssetByTag } from 'shared-ui';
+import { FinLedger, SAMPLE_DISPOSALS, SAMPLE_NOW, mockOnly, sampleAssetByTag } from 'shared-ui';
 import { FinPageConfig, Row } from '../shared/fin.models';
 import { inr, signTone, toNumber } from '../shared/fin-format';
-import { C, CATEGORIES, DISPOSAL_TONES, MONTHS_YTD, PERIOD_YTD, bars, k, line, reportsTab } from './common';
+import { C, CATEGORIES, DISPOSAL_TONES, MONTHS_YTD, PERIOD_YTD, bars, line, reportsTab } from './common';
 
 const TYPE_OF: Record<string, string> = { Sell: 'Sale', Auction: 'Sale', Scrap: 'Scrap', Recycle: 'Scrap', Donate: 'Scrap', 'Return to Vendor': 'Trade-in' };
 const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const dateOf = (daysAgo: number) => new Date(SAMPLE_NOW.getTime() - daysAgo * 86_400_000);
 const fmtDate = (daysAgo: number) => {
-  const d = new Date(SAMPLE_NOW.getTime() - daysAgo * 86_400_000);
+  const d = dateOf(daysAgo);
   return `${String(d.getDate()).padStart(2, '0')} ${MON[d.getMonth()]} ${d.getFullYear()}`;
 };
 const YEAR_MS = 365.25 * 86_400_000;
 
-/** One row per disposal request of the shared dataset that is Approved or Completed (Pending / Draft / Rejected / Cancelled have no value yet). */
-const RAW: [string, string, string, string, string, number, number, string][] = mockOnly(
-  () =>
-    SAMPLE_DISPOSALS.filter((d) => d.status === 'Completed' || d.status === 'Approved').map((d) => {
-      const a = sampleAssetByTag(d.assetTag)!;
-      const age = Math.max(0, (SAMPLE_NOW.getTime() - new Date(a.purchaseDate).getTime()) / YEAR_MS);
-      const book = Math.round(a.cost * Math.max(0.1, 1 - (age / 8) * 0.9));
-      return [a.tag, a.name, a.category, TYPE_OF[d.method] ?? 'Scrap', fmtDate(d.daysAgo), book, d.value, d.status === 'Completed' ? 'Completed' : 'In Progress'] as [string, string, string, string, string, number, number, string];
-    }),
-  []
-);
-
-const DONE = RAW.filter((r) => r[7] === 'Completed');
-const sumOf = (rows: typeof RAW, i: 5 | 6) => rows.reduce((t, r) => t + r[i], 0);
-const gains = DONE.reduce((t, r) => t + Math.max(0, r[6] - r[5]), 0);
-const losses = DONE.reduce((t, r) => t + Math.max(0, r[5] - r[6]), 0);
-const n = (v: number) => `INR ${Math.round(v).toLocaleString('en-US')}`;
-const BY_TYPE = ['Sale', 'Trade-in', 'Scrap'].map((t) => {
-  const rows = DONE.filter((r) => r[3] === t);
-  return ['' + t, rows.length, sumOf(rows, 5), sumOf(rows, 6), sumOf(rows, 6) - sumOf(rows, 5)] as [string, number, number, number, number];
-});
+type Raw = [tag: string, name: string, category: string, type: string, date: string, book: number, value: number, status: string, month: number];
 
 function compute(row: Row): Row {
   return { ...row, gainLoss: toNumber(row['disposalValue']) - toNumber(row['bookValue']) };
 }
 
-export const DISPOSAL_VALUE: FinPageConfig = {
+export const DISPOSAL_VALUE = (l: FinLedger): FinPageConfig => {
+  const tags = new Set(l.assets.map((a) => a.tag));
+  /** One row per disposal request of the shared dataset that is Approved or Completed (Pending / Draft / Rejected / Cancelled have no value yet). */
+  const RAW: Raw[] = mockOnly(
+    () =>
+      SAMPLE_DISPOSALS.filter((d) => (d.status === 'Completed' || d.status === 'Approved') && tags.has(d.assetTag)).map((d) => {
+        const a = sampleAssetByTag(d.assetTag)!;
+        const age = Math.max(0, (SAMPLE_NOW.getTime() - new Date(a.purchaseDate).getTime()) / YEAR_MS);
+        const book = Math.round(a.cost * Math.max(0.1, 1 - (age / 8) * 0.9));
+        const when = dateOf(d.daysAgo);
+        return [a.tag, a.name, a.category, TYPE_OF[d.method] ?? 'Scrap', fmtDate(d.daysAgo), book, d.value, d.status === 'Completed' ? 'Completed' : 'In Progress', when.getFullYear() === SAMPLE_NOW.getFullYear() ? when.getMonth() : -1] as Raw;
+      }),
+    []
+  );
+  const DONE = RAW.filter((r) => r[7] === 'Completed');
+  const sumOf = (rows: Raw[], i: 5 | 6) => rows.reduce((t, r) => t + r[i], 0);
+  const gains = DONE.reduce((t, r) => t + Math.max(0, r[6] - r[5]), 0);
+  const losses = DONE.reduce((t, r) => t + Math.max(0, r[5] - r[6]), 0);
+  const n = (v: number) => inr(v);
+  const BY_TYPE = ['Sale', 'Trade-in', 'Scrap'].map((t) => {
+    const rows = DONE.filter((r) => r[3] === t);
+    return ['' + t, rows.length, sumOf(rows, 5), sumOf(rows, 6), sumOf(rows, 6) - sumOf(rows, 5)] as [string, number, number, number, number];
+  });
+  const monthValue = MONTHS_YTD.map((_, i) => DONE.filter((r) => r[8] === i).reduce((t, r) => t + r[6], 0));
+  const monthCount = MONTHS_YTD.map((_, i) => DONE.filter((r) => r[8] === i).length);
+  return {
   slug: 'disposal-value',
   title: 'Disposal Value',
   subtitle: 'Track asset disposal, sale, and salvage value with financial impact (gain or loss) and update asset lifecycle.',
@@ -52,7 +58,7 @@ export const DISPOSAL_VALUE: FinPageConfig = {
     { label: 'Gain on Disposal', value: n(gains), icon: ChartColumn, tone: 'purple', valueTone: 'good' },
     { label: 'Loss on Disposal', value: n(losses), icon: TrendingDown, tone: 'red', valueTone: 'bad' },
     { label: 'Assets Disposed', value: String(DONE.length), icon: Recycle, tone: 'purple' },
-    { label: '% of Assets Disposed', value: `${((DONE.length / (SAMPLE_COUNTS.assets || 1)) * 100).toFixed(1)}%`, icon: Gauge, tone: 'purple', valueTone: 'good' }
+    { label: '% of Assets Disposed', value: `${((DONE.length / (l.assets.length || 1)) * 100).toFixed(1)}%`, icon: Gauge, tone: 'purple', valueTone: 'good' }
   ],
   tabs: [
     { label: 'Disposal Register', icon: List, view: { kind: 'main' } },
@@ -93,8 +99,8 @@ export const DISPOSAL_VALUE: FinPageConfig = {
         [
           {
             id: 'trend', type: 'combo', title: 'Disposal Value Trend', icon: ChartColumn, labels: MONTHS_YTD, yTitle: 'Value (INR)',
-            series: [bars('Disposal Value (INR)', k([32, 46, 58, 52, 61, 64, 77, 86, 96, 120, 158])), line('Assets Disposed', [2, 2, 3, 3, 3, 4, 4, 4, 5, 5, 7])],
-            rightMax: 10
+            series: [bars('Disposal Value (INR)', monthValue), line('Assets Disposed', monthCount)],
+            rightMax: Math.max(5, Math.max(...monthCount, 1) + 2)
           },
           {
             id: 'byCategory', type: 'donut', title: 'Disposal Value by Category', icon: ChartPie, center: n(sumOf(DONE, 6)),
@@ -127,4 +133,5 @@ export const DISPOSAL_VALUE: FinPageConfig = {
       ]
     }
   ]
+};
 };

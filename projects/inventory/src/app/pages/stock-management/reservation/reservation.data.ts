@@ -1,3 +1,4 @@
+import { SAMPLE_INV_ITEMS, SAMPLE_WORK_ORDERS, mockOnly, sampleItemStock, rdIso, rdStamp  } from 'shared-ui';
 /** Seed data for the Reservation screen (figures from the design). */
 
 export type RsvStatus = 'Draft' | 'Pending Approval' | 'Approved' | 'Issued';
@@ -39,26 +40,24 @@ export interface WorkflowStamps {
 
 export const RSV_TYPES = ['Project', 'Work Order', 'Preventive Maintenance', 'Emergency'];
 export const DEPARTMENTS = ['Operations', 'Maintenance', 'Facilities', 'Projects', 'HSE'];
-export const PROJECTS = ['PRJ-2026-015 – Plant Shutdown', 'PRJ-2026-018 – Chiller Upgrade', 'WO-001256 – AHU-03 Overhaul', 'WO-001271 – Pump P-12 Repair'];
+const OPEN_WOS = mockOnly(() => SAMPLE_WORK_ORDERS.filter((w) => w.status !== 'Completed').slice(0, 2), []);
+export const PROJECTS = ['PRJ-2026-015 – Plant Shutdown', 'PRJ-2026-018 – Chiller Upgrade', ...OPEN_WOS.map((w) => `${w.code} – ${w.title}`)];
 export const WAREHOUSES = ['WH-01 – Central Warehouse', 'WH-02 – Riverside Plant Store', 'WH-03 – Tech Park Store'];
 
 /** Unreserved stock per item (catalog items added to a reservation) */
-export const FREE_STOCK: Record<string, number> = {
-  'SP-000184': 140, 'CS-000321': 280, 'SP-000186': 80, 'CS-000322': 85, 'SP-000187': 40, 'FL-000144': 36,
-  'CH-000077': 22, 'CS-000323': 140, 'SP-000188': 300, 'CS-000324': 48, 'SP-000190': 950, 'SP-000191': 6, 'CS-000325': 75
-};
+export const FREE_STOCK: Record<string, number> = mockOnly(() => Object.fromEntries(SAMPLE_INV_ITEMS.map((i) => [i.code, Math.max(0, i.stock[0] - Math.floor(i.stock[0] * 0.08))])), {});
 
 /** Quantity on open purchase orders per item */
-export const ON_ORDER: Record<string, number> = { 'SP-000184': 0, 'CS-000321': 120, 'SP-000186': 40, 'SP-000191': 4, 'CH-000077': 10 };
+export const ON_ORDER: Record<string, number> = mockOnly(() => Object.fromEntries(SAMPLE_INV_ITEMS.filter((i) => sampleItemStock(i) <= i.reorderLevel).map((i) => [i.code, i.reorderQty])), {});
 
 export const RESERVATION = {
   header: {
     no: 'RSV-000428',
-    date: '2026-11-27',
+    date: rdIso('2026-11-27'),
     type: 'Project',
-    from: '2026-12-01',
-    to: '2026-12-10',
-    requestedBy: 'Kabir Shah',
+    from: rdIso('2026-12-01'),
+    to: rdIso('2026-12-10'),
+    requestedBy: 'Aarav Mehta',
     department: 'Operations',
     project: PROJECTS[0],
     warehouse: WAREHOUSES[0],
@@ -71,6 +70,6 @@ export const RESERVATION = {
   ] as RsvLine[],
   attachments: [{ name: 'Project_Requirement.pdf', sizeKb: 482 }] as Attachment[],
   status: 'Approved' as RsvStatus,
-  stamps: { requestedAt: '27 Nov 2026, 10:15', approvedAt: '27 Nov 2026, 14:32', issuedAt: '' } as WorkflowStamps,
+  stamps: { requestedAt: rdStamp('27 Nov 2026, 10:15'), approvedAt: rdStamp('27 Nov 2026, 14:32'), issuedAt: '' } as WorkflowStamps,
   approver: 'Operations Manager'
 };

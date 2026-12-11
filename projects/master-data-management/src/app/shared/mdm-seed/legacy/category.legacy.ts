@@ -1,3 +1,4 @@
+import { SAMPLE_ASSETS, SAMPLE_WORK_ORDERS, sampleDay } from 'shared-ui';
 import { AssetModelIcon } from '../../../asset/asset-model/asset-model.icons';
 import { CustomField, CustomFieldType } from '../../../asset/asset-type/asset-type.model';
 import { CategoryRecord, SubcategoryRecord } from '../../../asset/category-subcategory/category.model';
@@ -141,12 +142,26 @@ function spread(total: number, count: number, seed: number): number[] {
 }
 
 function stamp(day: number): string {
-  return new Date(Date.UTC(2024, 0, 12) + day * 86400000 + (day % 9) * 3600000).toISOString().slice(0, 16);
+  return `${sampleDay(-Math.max(1, 900 - day))}T${String(8 + (day % 9)).padStart(2, '0')}:30`;
+}
+
+const CAT_ICON: Record<string, AssetModelIcon> = { 'Power Generation': 'generator', HVAC: 'chiller', Electrical: 'battery', 'Renewable Energy': 'solar', 'Material Handling': 'forklift', 'Safety & Security': 'siren', Security: 'cctv', 'IT Equipment': 'laptop' };
+const CAT_COLOR = ['#dc2626', '#0369a1', '#f59e0b', '#0f766e', '#7c3aed', '#be123c', '#334155', '#1d4ed8'];
+
+/** The categories and subcategories of the shared sample dataset, with the register's asset counts. */
+function sampleSeeds(): Seed[] {
+  const cats = [...new Set(SAMPLE_ASSETS.map((a) => a.category))];
+  return cats.map((name, i): Seed => {
+    const mine = SAMPLE_ASSETS.filter((a) => a.category === name);
+    const subs = [...new Set(mine.map((a) => a.subCategory))].map((sub): SubSeed => [sub, mine.find((a) => a.subCategory === sub)!.icon === 'fire' ? 'flame' : (CAT_ICON[name] ?? 'box'), mine.filter((a) => a.subCategory === sub).length]);
+    const code = `CAT-${name.replace(/[^A-Za-z]/g, '').slice(0, 4).toUpperCase()}`;
+    return [code, name, name === 'Material Handling' ? 'Fleet Asset' : 'Fixed Asset', CAT_ICON[name] ?? 'box', CAT_COLOR[i % CAT_COLOR.length], `${name} assets across the sample sites.`, false, mine.length, subs];
+  });
 }
 
 export function initialCategories(): CategoryRecord[] {
   const taken = new Set<string>();
-  return SEEDS.map(([code, name, assetType, icon, color, description, inactive, total, subs], i): CategoryRecord => {
+  return sampleSeeds().map(([code, name, assetType, icon, color, description, inactive, total, subs], i): CategoryRecord => {
     const fixed = subs.every((s) => s[2] !== undefined);
     const counts = fixed ? subs.map((s) => s[2]!) : spread(total, subs.length, i);
     const subcategories: SubcategoryRecord[] = subs.map(([subName, subIcon], k) => {
@@ -185,11 +200,11 @@ export function initialCategories(): CategoryRecord[] {
       showInMobile: !inactive,
       includeInReports: true,
       approvalForNewAssets: assetType === 'Fleet Asset' || assetType === 'Facility Asset',
-      openWorkOrders: i === 0 ? 56 : inactive ? 0 : (i * 13) % 40,
+      openWorkOrders: SAMPLE_WORK_ORDERS.filter((w) => w.status !== 'Completed' && SAMPLE_ASSETS.some((a) => a.tag === w.assetTag && a.category === name)).length,
       documents: 1 + ((i * 3) % 6),
-      createdOn: i === 0 ? '2024-01-12T10:30' : stamp(i * 3),
+      createdOn: `${sampleDay(-730 + i * 5)}T10:30`,
       createdBy: ['Demo Admin', 'Isha Verma', 'Rohan Desai'][i % 3],
-      updatedOn: i === 0 ? '2026-10-15T14:45' : stamp(i * 3 + 300 + (i % 20) * 9)
+      updatedOn: `${sampleDay(-50 + i * 3)}T14:45`
     };
   });
 }

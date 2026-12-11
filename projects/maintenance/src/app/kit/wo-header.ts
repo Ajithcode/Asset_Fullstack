@@ -18,7 +18,7 @@ export const WO_TABS: { label: string; route?: string }[] = [
 ];
 
 /**
- * Header of WO-2026-01874: breadcrumb, title with status, header buttons (projected), the fact strip
+ * Header of WO-0004: breadcrumb, title with status, header buttons (projected), the fact strip
  * and the work order tabs. `active` is the selected tab label; local tabs are reported through `tabChange`.
  */
 @Component({

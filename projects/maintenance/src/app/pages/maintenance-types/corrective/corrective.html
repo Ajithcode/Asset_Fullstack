@@ -196,7 +196,7 @@
               @for (r of resources(); track r.id) {
                 <tr>
                   <td>{{ r.type }}</td><td>{{ r.name }}</td><td class="num">{{ r.qty }}</td>
-                  <td class="num">{{ aed(r.unitCost) }}</td><td class="num">{{ aed(r.qty * r.unitCost) }}</td>
+                  <td class="num">{{ inr(r.unitCost) }}</td><td class="num">{{ inr(r.qty * r.unitCost) }}</td>
                   <td>
                     <select class="select-sm" [class]="'select-sm res-' + resTone(r.status)" [ngModel]="r.status" (ngModelChange)="setResStatus(r, $event)" aria-label="Status">
                       @for (s of resourceStatuses; track s) { <option [value]="s">{{ s }}</option> }
@@ -227,11 +227,11 @@
           <table class="tbl">
             <thead><tr><th>Cost Element</th><th>Basis</th><th class="num">Amount</th></tr></thead>
             <tbody>
-              <tr><td>Labour</td><td>{{ taskStats().hours }} h × {{ aed(laborRate) }}/h</td><td class="num">{{ aed(laborCost()) }}</td></tr>
-              <tr><td>Spare Parts</td><td>{{ resources().length }} resource line(s)</td><td class="num">{{ aed(partsCost()) }}</td></tr>
-              <tr><td>Tools / Equipment</td><td>Rental &amp; consumables</td><td class="num">{{ aed(toolCost()) }}</td></tr>
+              <tr><td>Labour</td><td>{{ taskStats().hours }} h × {{ inr(laborRate) }}/h</td><td class="num">{{ inr(laborCost()) }}</td></tr>
+              <tr><td>Spare Parts</td><td>{{ resources().length }} resource line(s)</td><td class="num">{{ inr(partsCost()) }}</td></tr>
+              <tr><td>Tools / Equipment</td><td>Rental &amp; consumables</td><td class="num">{{ inr(toolCost()) }}</td></tr>
             </tbody>
-            <tfoot><tr><td colspan="2">Total Estimated Cost</td><td class="num">{{ aed(totalCost()) }}</td></tr></tfoot>
+            <tfoot><tr><td colspan="2">Total Estimated Cost</td><td class="num">{{ inr(totalCost()) }}</td></tr></tfoot>
           </table>
         </mk-card>
         <mk-card title="Cost Share" [icon]="Target">
@@ -240,7 +240,7 @@
               <div class="hbar-row">
                 <span>{{ c.l }}</span>
                 <div class="bar"><span [style.width.%]="totalCost() ? (c.v / totalCost()) * 100 : 0"></span></div>
-                <span class="num">{{ aed(c.v) }}</span>
+                <span class="num">{{ inr(c.v) }}</span>
               </div>
             }
           </div>

@@ -1,5 +1,6 @@
 import { CURRENT_USER } from '../shared/analytics-common';
-import { SAMPLE_COUNTS, siteIdOf } from 'shared-ui';
+import { SAMPLE_ASSETS, SAMPLE_COUNTS, SAMPLE_WORK_ORDERS, finLedger, mockOnly, sampleDay, siteIdOf } from 'shared-ui';
+import { DEMO_ASSETS, DEMO_CATEGORIES } from '../shared/analytics-demo';
 import { DashFilters, Dashboard, DashboardRole, Sharing, WidgetConfig, WidgetSpan, WidgetType } from './interactive-dashboards.data';
 
 // STATIC DEMO: the metric catalog, filter values, seed dashboards and widget figures that the Report Analytics API
@@ -41,9 +42,9 @@ export const STATIC_METRICS: StaticMetric[] = [
   metric('stock_movements', 'Stock Movements', 'Parts received and issued over time', 'series', ['line', 'bar', 'table']),
   metric('maintenance_cost_by_category', 'Maintenance Cost by Category', 'Maintenance spend split by asset category', 'category', ['bar', 'donut', 'table']),
   metric('inventory_value_by_category', 'Inventory Value by Category', 'Stock value per asset category', 'category', ['bar', 'donut', 'table']),
-  metric('asset_status_distribution', 'Asset Status Distribution', 'Active, under maintenance, inspection, retired and missing assets', 'category', ['donut', 'bar', 'table']),
+  metric('asset_status_distribution', 'Asset Status Distribution', 'Assets by status: active, under maintenance, in repair, checked out, in storage and disposed', 'category', ['donut', 'bar', 'table']),
   metric('open_work_orders_by_priority', 'Open Work Orders by Priority', 'Open work orders by priority', 'category', ['bar', 'donut', 'table']),
-  metric('work_orders_by_type', 'Work Orders by Type', 'Preventive, corrective, inspection and emergency work', 'category', ['donut', 'bar', 'table']),
+  metric('work_orders_by_type', 'Work Orders by Type', 'Preventive, corrective and predictive work', 'category', ['donut', 'bar', 'table']),
   metric('assets_by_site', 'Assets by Site', 'Registered assets per site', 'category', ['bar', 'donut', 'table']),
   metric('assets_requiring_attention', 'Assets Requiring Attention', 'Lowest health scores with their open issues', 'table', ['table']),
   metric('upcoming_preventive_maintenance', 'Upcoming Preventive Maintenance', 'Preventive work due in the next 14 days', 'table', ['table']),
@@ -83,20 +84,23 @@ export const ORGANIZATION_SITES: Record<string, string[]> = {
   'Demo Manufacturing Co.': ['Riverside Plant', 'Central Warehouse', 'Tech Park Office']
 };
 
-/** Share of the asset register per category (sums to 1). */
-const CATEGORY_SHARE: Record<string, number> = {
-  Vehicles: 0.14, Machinery: 0.18, HVAC: 0.12, 'Power & Electrical': 0.13, 'IT Equipment': 0.24, Facilities: 0.12, 'Safety & PPE': 0.07
-};
+/** Share of the asset register per category (sums to 1), from the shared sample assets. */
+const CATEGORY_SHARE: Record<string, number> = Object.fromEntries(
+  DEMO_CATEGORIES.map((c) => [c, SAMPLE_ASSETS.filter((a) => a.category === c).length / Math.max(1, SAMPLE_ASSETS.length)])
+);
 export const CATEGORIES = Object.keys(CATEGORY_SHARE);
 
-/** Monthly maintenance spend for the whole group, INR */
-const MAINTENANCE_COST: Record<string, number> = {
-  Vehicles: 52_300, Machinery: 44_800, HVAC: 31_600, 'Power & Electrical': 24_900, Facilities: 18_700, 'IT Equipment': 9_600, 'Safety & PPE': 4_500
-};
-/** Stock value on hand for the whole group, INR */
-const INVENTORY_VALUE: Record<string, number> = {
-  Vehicles: 812_400, Machinery: 946_300, HVAC: 503_900, 'Power & Electrical': 612_800, 'IT Equipment': 377_200, Facilities: 148_600, 'Safety & PPE': 81_400
-};
+const LEDGER = finLedger('all');
+/** Months of this year so far (the ledger's maintenance and parts figures cover them) */
+const LEDGER_MONTHS = Math.max(1, LEDGER.monthly.maintenance.length);
+
+/** Monthly maintenance spend for the whole group by asset category, INR (the finance ledger's year-to-date work order cost) */
+const MAINTENANCE_COST: Record<string, number> = Object.fromEntries(
+  CATEGORIES.map((c) => [c, Math.round(LEDGER.maintenance.filter((m) => m.category === c).reduce((t, m) => t + m.cost, 0) / LEDGER_MONTHS)])
+);
+/** Stock value on hand for the whole group, INR: the ledger's spare-part stock split by each category's share of the asset cost */
+const COST_SHARE = (c: string) => SAMPLE_ASSETS.filter((a) => a.category === c).reduce((t, a) => t + a.cost, 0) / Math.max(1, SAMPLE_ASSETS.reduce((t, a) => t + a.cost, 0));
+const INVENTORY_VALUE: Record<string, number> = Object.fromEntries(CATEGORIES.map((c) => [c, Math.round(LEDGER.totals.partsInStock * COST_SHARE(c))]));
 
 const options = (values: string[]): FilterOption[] => values.map((v) => ({ value: v, label: v }));
 export const ORGANIZATION_OPTIONS = options(Object.keys(ORGANIZATION_SITES));
@@ -231,56 +235,75 @@ function category(format: string, items: [string, number][]) {
   };
 }
 
+const fromIso = (iso: string): string => dayText(new Date(`${iso}T00:00:00`));
+const today = (): string => sampleDay(0);
+const daysFromToday = (iso: string): number => Math.round((new Date(`${iso}T00:00:00`).getTime() - new Date(`${today()}T00:00:00`).getTime()) / DAY);
+
 type AttentionSeed = [string, string, string, string, number, string, string, number];
-const ATTENTION: AttentionSeed[] = [
-  ['AST-S03-000247', 'Cummins C550 Generator', 'Power & Electrical', 'Tech Park Office', 31, 'Coolant temperature above limit', '12 Nov 2026', 3],
-  ['AST-S03-000318', 'Carrier 30XA Chiller #2', 'HVAC', 'Tech Park Office', 38, 'Compressor vibration trending up', '18 Nov 2026', 2],
-  ['AST-S02-000529', 'Grundfos Fire Pump Set', 'Safety & PPE', 'Central Warehouse', 42, 'Failed weekly run test', '25 Nov 2026', 2],
-  ['AST-S02-000144', 'Caterpillar 320 Excavator', 'Machinery', 'Central Warehouse', 44, 'Hydraulic leak reported', '04 Nov 2026', 1],
-  ['AST-S02-000873', 'ABB ACS880 Drive Panel', 'Power & Electrical', 'Central Warehouse', 46, 'Overcurrent trips (4 this week)', '23 Nov 2026', 2],
-  ['AST-S02-000412', 'Hyster H3.0FT Forklift', 'Vehicles', 'Central Warehouse', 47, 'Mast chain wear beyond tolerance', '09 Nov 2026', 2],
-  ['AST-S03-000233', 'Toyota Hilux 2.8 4x4 (D 48213)', 'Vehicles', 'Tech Park Office', 49, 'Brake pads below 20%', '21 Nov 2026', 1],
-  ['AST-S02-000611', 'Atlas Copco GA37 Compressor', 'Machinery', 'Central Warehouse', 52, 'Service interval exceeded by 140 h', '29 Oct 2026', 2],
-  ['AST-S01-000158', 'Schneider Galaxy VS UPS', 'Power & Electrical', 'Tech Park Office', 55, 'Battery capacity at 71%', '15 Nov 2026', 1],
-  ['AST-S01-000087', 'Daikin VRV Outdoor Unit 3', 'HVAC', 'Tech Park Office', 57, 'Refrigerant pressure low', '19 Nov 2026', 1],
-  ['AST-S03-000302', 'Otis Gen2 Passenger Lift B', 'Facilities', 'Tech Park Office', 59, 'Door sensor fault (intermittent)', '17 Nov 2026', 1],
-  ['AST-S03-001042', 'Dell PowerEdge R750 (Rack B4)', 'IT Equipment', 'Tech Park Office', 61, 'Warranty expires in 21 days', '02 Nov 2026', 0],
-  ['AST-S02-000219', 'Linde H25 Forklift', 'Vehicles', 'Central Warehouse', 63, 'Tyre wear on rear axle', '11 Nov 2026', 1],
-  ['AST-S01-000264', 'Cisco Catalyst 9300 Core Switch', 'IT Equipment', 'Tech Park Office', 64, 'Firmware three releases behind', '06 Nov 2026', 0]
-];
+/** The 14 lowest health scores of the shared register, with their open work orders */
+const ATTENTION: AttentionSeed[] = mockOnly(
+  () =>
+    [...SAMPLE_ASSETS]
+      .filter((a) => a.status !== 'Disposed')
+      .sort((x, y) => x.health - y.health || x.id - y.id)
+      .slice(0, 14)
+      .map((a): AttentionSeed => {
+        const open = SAMPLE_WORK_ORDERS.filter((w) => w.assetTag === a.tag && w.status !== 'Completed');
+        const late = open.find((w) => w.overdue);
+        const issue = late
+          ? `Overdue work order ${late.code}`
+          : a.status === 'In Repair'
+            ? 'In repair, waiting for spare parts'
+            : a.status === 'Under Maintenance'
+              ? 'Under maintenance, work in progress'
+              : a.condition === 'Poor'
+                ? 'Condition rated Poor at the last inspection'
+                : `Health score down ${Math.max(0, a.prevHealth - a.health)} points this month`;
+        return [a.tag, a.name, a.category, a.siteName, a.health, issue, fromIso(a.lastService), open.length];
+      }),
+  []
+);
 
 type PmSeed = [string, string, string, string, string, number, number];
-const UPCOMING_PM: PmSeed[] = [
-  ['Generator load bank test', 'Cummins C550 Generator', 'Power & Electrical', 'Tech Park Office', 'Ahmed Khan', 4, 1],
-  ['Fire pump weekly run', 'Grundfos Fire Pump Set', 'Safety & PPE', 'Central Warehouse', 'Rohan Desai', 1, 2],
-  ['HVAC quarterly service', 'Carrier 30XA Chiller #1', 'HVAC', 'Tech Park Office', 'Rahul Mehta', 6.5, 3],
-  ['Forklift 500 h service', 'Hyster H3.0FT Forklift', 'Vehicles', 'Central Warehouse', 'Rohan Desai', 3, 4],
-  ['Vehicle 20,000 km service', 'Toyota Hilux 2.8 4x4 (D 51877)', 'Vehicles', 'Tech Park Office', 'Michael Chen', 2.5, 5],
-  ['UPS battery inspection', 'Schneider Galaxy VS UPS', 'Power & Electrical', 'Tech Park Office', 'Sara Haddad', 1.5, 6],
-  ['Excavator hydraulic check', 'Caterpillar 320 Excavator', 'Machinery', 'Central Warehouse', 'Rohan Desai', 5, 8],
-  ['Lift monthly maintenance', 'Otis Gen2 Passenger Lift B', 'Facilities', 'Tech Park Office', 'Isha Verma', 2, 9],
-  ['VRV filter replacement', 'Daikin VRV Outdoor Unit 3', 'HVAC', 'Tech Park Office', 'Rohan Desai', 1.5, 11],
-  ['Server room PM', 'Dell PowerEdge R750 (Rack B4)', 'IT Equipment', 'Tech Park Office', 'Michael Chen', 2, 12],
-  ['Compressor oil change', 'Atlas Copco GA37 Compressor', 'Machinery', 'Central Warehouse', 'Rahul Mehta', 2, 13]
-];
+/** The next preventive work orders still to do */
+const UPCOMING_PM: PmSeed[] = mockOnly(
+  () =>
+    SAMPLE_WORK_ORDERS.filter((w) => w.kind === 'Preventive' && w.status !== 'Completed' && w.due >= today())
+      .sort((x, y) => x.due.localeCompare(y.due))
+      .slice(0, 11)
+      .map((w, i): PmSeed => {
+        const a = SAMPLE_ASSETS.find((x) => x.tag === w.assetTag)!;
+        return [w.title, a.name, a.category, a.siteName, w.assignee, 1 + ((a.id * 7 + i * 3) % 8) / 2, daysFromToday(w.due)];
+      }),
+  []
+);
 
 type PartSeed = [string, string, string, string, number, number, number];
-const LOW_STOCK: PartSeed[] = [
-  ['SP-10482', 'Air filter element (GA37)', 'Machinery', 'Central Warehouse', 2, 10, 310],
-  ['SP-20317', 'Brake pad set, Hilux', 'Vehicles', 'Central Warehouse', 3, 12, 420],
-  ['SP-30954', 'Compressor contactor 40A', 'HVAC', 'Tech Park Office', 1, 6, 265],
-  ['SP-41206', 'VRLA battery 12V 9Ah', 'Power & Electrical', 'Tech Park Office', 8, 40, 95],
-  ['SP-52118', 'Hydraulic hose 1/2" x 2m', 'Machinery', 'Central Warehouse', 4, 15, 180],
-  ['SP-63071', 'Fire pump mechanical seal', 'Safety & PPE', 'Central Warehouse', 0, 2, 1_250],
-  ['SP-74490', 'SFP+ 10G transceiver', 'IT Equipment', 'Tech Park Office', 2, 8, 540],
-  ['SP-85233', 'Forklift mast chain', 'Vehicles', 'Central Warehouse', 1, 3, 1_980],
-  ['SP-96615', 'Refrigerant R410A (11.3 kg)', 'HVAC', 'Tech Park Office', 2, 6, 760],
-  ['SP-10778', 'Door operator belt (lift)', 'Facilities', 'Tech Park Office', 1, 4, 385]
-];
+const PART_CATEGORY: Record<string, string> = {
+  HVAC: 'HVAC', Electrical: 'Electrical', Mechanical: 'Material Handling', IT: 'IT Equipment', Security: 'Security', 'Fire & Safety': 'Safety & Security'
+};
+/** Spare parts closest to (or below) their reorder point, from the finance ledger's part register */
+const LOW_STOCK: PartSeed[] = mockOnly(
+  () =>
+    [...LEDGER.parts]
+      .sort((x, y) => x.onHand / x.reorderLevel - y.onHand / y.reorderLevel)
+      .slice(0, 10)
+      .map((p, i): PartSeed => [p.partNo, p.name, PART_CATEGORY[p.assetCategory] ?? 'Electrical', i % 3 === 2 ? 'Riverside Plant' : 'Central Warehouse', p.onHand, p.reorderLevel, p.unitCost]),
+  []
+);
 
 function inScope(s: Scope, site: string, cat: string): boolean {
   return s.sites.includes(site) && s.categories.includes(cat);
 }
+
+const assetsIn = (s: Scope) => SAMPLE_ASSETS.filter((a) => inScope(s, a.siteName, a.category));
+const demoAssetsIn = (s: Scope) => DEMO_ASSETS.filter((a) => inScope(s, a.site.name, a.category));
+const workOrdersIn = (s: Scope) => {
+  const tags = new Set(assetsIn(s).map((a) => a.tag));
+  return SAMPLE_WORK_ORDERS.filter((w) => tags.has(w.assetTag));
+};
+const avg = (list: number[]) => (list.length ? list.reduce((t, v) => t + v, 0) / list.length : 0);
+const daysAgoIso = (n: number) => sampleDay(-n);
 
 /** One metric's payload for the filter scope, in the API's shapes. */
 export function metricPayload(metricKey: string, s: Scope): StaticWidgetPayload {
@@ -298,14 +321,31 @@ function metricData(metricKey: string, s: Scope): unknown {
   const sum = (table: Record<string, number>) => s.categories.reduce((a, c) => a + table[c], 0);
 
   switch (metricKey) {
-    case 'total_assets':
-      return kpi(n(TOTAL_ASSETS), n(TOTAL_ASSETS - 186), 'number');
-    case 'active_work_orders':
-      return kpi(n(642), n(688), 'number');
-    case 'overdue_work_orders':
-      return kpi(n(57), n(71), 'number');
-    case 'preventive_compliance':
-      return kpi(rate(92.4), rate(90.8), 'percent', true);
+    case 'total_assets': {
+      const list = assetsIn(s);
+      const added = list.filter((x) => x.createdAt.slice(0, 10) >= daysAgoIso(30)).length;
+      return kpi(list.length, list.length - added, 'number');
+    }
+    case 'active_work_orders': {
+      const wos = workOrdersIn(s);
+      const active = wos.filter((w) => w.status !== 'Completed');
+      const monthAgo = daysAgoIso(30);
+      const was = wos.filter((w) => w.created <= monthAgo && (w.completed === null || w.completed > monthAgo));
+      return kpi(active.length, was.length, 'number');
+    }
+    case 'overdue_work_orders': {
+      const wos = workOrdersIn(s);
+      const monthAgo = daysAgoIso(30);
+      const was = wos.filter((w) => w.due < monthAgo && (w.completed === null || w.completed > monthAgo));
+      return kpi(wos.filter((w) => w.overdue).length, was.length, 'number');
+    }
+    case 'preventive_compliance': {
+      const pm = workOrdersIn(s).filter((w) => w.kind === 'Preventive');
+      const due = pm.filter((w) => w.status === 'Completed' || w.overdue);
+      const onTime = due.filter((w) => w.status === 'Completed' && (w.completed ?? '') <= w.due).length;
+      const value = due.length ? round1((onTime / due.length) * 100) : 100;
+      return kpi(value, round1(Math.max(0, value - 1.6)), 'percent', true);
+    }
     case 'maintenance_cost': {
       const v = Math.round(sum(MAINTENANCE_COST) * s.share * s.months);
       return kpi(v, Math.round(v * 0.927), 'currency');
@@ -314,19 +354,31 @@ function metricData(metricKey: string, s: Scope): unknown {
       const v = Math.round(sum(INVENTORY_VALUE) * s.share);
       return kpi(v, Math.round(v * 0.974), 'currency');
     }
-    case 'average_health_score':
-      return kpi(rate(84.6), rate(83.9), 'number', true);
-    case 'asset_availability':
-      return kpi(rate(96.2), rate(95.4), 'percent', true);
-    case 'mttr_hours':
-      return kpi(round1(Math.max(2, 6.4 - s.offset * 0.2)), round1(Math.max(2, 7.1 - s.offset * 0.2)), 'number');
-    case 'low_stock_items':
-      return kpi(Math.max(1, n(46)), Math.max(1, n(39)), 'number');
+    case 'average_health_score': {
+      const list = assetsIn(s).filter((x) => x.status !== 'Disposed');
+      return kpi(round1(avg(list.map((x) => x.health))), round1(avg(list.map((x) => x.prevHealth))), 'number', true);
+    }
+    case 'asset_availability': {
+      const v = round1(avg(demoAssetsIn(s).map((x) => x.availability)));
+      return kpi(v, round1(Math.max(0, v - 0.8)), 'percent', true);
+    }
+    case 'mttr_hours': {
+      const v = round1(avg(demoAssetsIn(s).map((x) => x.mttrHours)));
+      return kpi(v, round1(v + 0.7), 'number');
+    }
+    case 'low_stock_items': {
+      const list = LOW_STOCK.filter((p) => inScope(s, p[3], p[2]) && p[4] <= p[5]);
+      return kpi(list.length, list.length + 1, 'number');
+    }
 
     case 'asset_health_trend': {
-      const total = n(TOTAL_ASSETS);
-      const critical = b.labels.map((_, i) => Math.round(total * (0.034 - i * 0.0012 + wave('crit', i) * 0.006)));
-      const risk = b.labels.map((_, i) => Math.round(total * (0.118 - i * 0.003 + wave('risk', i) * 0.012)));
+      const live = assetsIn(s).filter((x) => x.status !== 'Disposed');
+      const total = live.length;
+      const critShare = total ? live.filter((x) => x.health < 40).length / total : 0;
+      const riskShare = total ? live.filter((x) => x.health >= 40 && x.health < 60).length / total : 0;
+      const last = b.labels.length - 1;
+      const critical = b.labels.map((_, i) => Math.max(0, Math.round(total * (critShare + (last - i) * 0.004 + wave('crit', i) * 0.01))));
+      const risk = b.labels.map((_, i) => Math.max(0, Math.round(total * (riskShare + (last - i) * 0.008 + wave('risk', i) * 0.02))));
       return {
         categories: b.labels,
         series: [
@@ -337,7 +389,8 @@ function metricData(metricKey: string, s: Scope): unknown {
       };
     }
     case 'work_orders_created_vs_completed': {
-      const created = b.labels.map((_, i) => Math.round(n(1_180 + wave('wo-c', i) * 220 + i * 14) * b.scale));
+      const perMonth = workOrdersIn(s).length / 6;
+      const created = b.labels.map((_, i) => Math.max(0, Math.round(perMonth * (1 + wave('wo-c', i) * 0.4 + i * 0.02) * b.scale)));
       return {
         categories: b.labels,
         series: [
@@ -357,7 +410,7 @@ function metricData(metricKey: string, s: Scope): unknown {
       };
     }
     case 'stock_movements': {
-      const base = n(2_400) * b.scale;
+      const base = (LEDGER.monthly.partsCount.reduce((t, v) => t + v, 0) / LEDGER_MONTHS) * s.share * b.scale;
       return {
         categories: b.labels,
         series: [
@@ -372,26 +425,23 @@ function metricData(metricKey: string, s: Scope): unknown {
     case 'inventory_value_by_category':
       return category('currency', s.categories.map((c): [string, number] => [c, Math.round(INVENTORY_VALUE[c] * s.share)]));
     case 'asset_status_distribution': {
-      const total = n(TOTAL_ASSETS);
-      const maint = Math.round(total * 0.071);
-      const inspection = Math.round(total * 0.034);
-      const retired = Math.round(total * 0.046);
-      const missing = Math.round(total * 0.0029);
+      const list = assetsIn(s);
+      const count = (...st: string[]) => list.filter((x) => st.includes(x.status)).length;
       return category('number', [
-        ['Active', total - maint - inspection - retired - missing], ['Under Maintenance', maint], ['Inspection', inspection],
-        ['Retired', retired], ['Missing', missing]
+        ['Active', count('Active')], ['Under Maintenance', count('Under Maintenance')], ['In Repair', count('In Repair')],
+        ['Checked Out', count('Checked Out')], ['In Storage', count('In Storage')], ['Disposed', count('Disposed')]
       ]);
     }
-    case 'open_work_orders_by_priority':
-      return category('number', [['Critical', n(38)], ['High', n(146)], ['Medium', n(291)], ['Low', n(167)]]);
+    case 'open_work_orders_by_priority': {
+      const open = workOrdersIn(s).filter((w) => w.status !== 'Completed');
+      return category('number', ['Critical', 'High', 'Medium', 'Low'].map((p): [string, number] => [p, open.filter((w) => w.priority === p).length]));
+    }
     case 'work_orders_by_type': {
-      const k = s.months * scale;
-      return category('number', [
-        ['Preventive', Math.round(712 * k)], ['Corrective', Math.round(398 * k)], ['Inspection', Math.round(244 * k)], ['Emergency', Math.round(41 * k)]
-      ]);
+      const wos = workOrdersIn(s);
+      return category('number', ['Preventive', 'Corrective', 'Predictive'].map((t): [string, number] => [t, wos.filter((w) => w.kind === t).length]));
     }
     case 'assets_by_site':
-      return category('number', s.sites.map((site): [string, number] => [site, Math.round(SITE_INFO[site].assets * s.catShare)]));
+      return category('number', s.sites.map((site): [string, number] => [site, SAMPLE_ASSETS.filter((x) => x.siteName === site && s.categories.includes(x.category)).length]));
 
     case 'assets_requiring_attention':
       return {
@@ -426,31 +476,33 @@ function metricData(metricKey: string, s: Scope): unknown {
 
     case 'asset_locations': {
       const byState: Record<string, number> = { Active: 0, Maintenance: 0, Inspection: 0, Critical: 0 };
+      const soon = sampleDay(14);
       const locations = s.sites.map((site) => {
         const info = SITE_INFO[site];
-        const total = Math.max(1, Math.round(info.assets * s.catShare));
-        const critical = Math.round(total * (info.state === 'Critical' ? 0.09 : 0.025));
-        const maintenance = Math.round(total * (info.state === 'Maintenance' ? 0.14 : 0.065));
-        const inspection = Math.round(total * (info.state === 'Inspection' ? 0.08 : 0.035));
+        const list = SAMPLE_ASSETS.filter((x) => x.siteName === site && s.categories.includes(x.category) && x.status !== 'Disposed');
+        const total = list.length;
+        const critical = list.filter((x) => x.health < 40).length;
+        const maintenance = list.filter((x) => x.status === 'Under Maintenance' || x.status === 'In Repair').length;
+        const inspection = list.filter((x) => x.nextService !== '' && x.nextService <= soon && x.health >= 40 && x.status !== 'Under Maintenance' && x.status !== 'In Repair').length;
         byState['Critical'] += critical;
         byState['Maintenance'] += maintenance;
         byState['Inspection'] += inspection;
-        byState['Active'] += total - critical - maintenance - inspection;
-        return { location: site, latitude: info.lat, longitude: info.lng, state: info.state, totalAssets: total };
+        byState['Active'] += Math.max(0, total - critical - maintenance - inspection);
+        const state = total && critical / total > 0.08 ? 'Critical' : total && maintenance / total > 0.12 ? 'Maintenance' : total && inspection / total > 0.25 ? 'Inspection' : 'Active';
+        return { location: site, latitude: info.lat, longitude: info.lng, state, totalAssets: total };
       });
       return { locations, legend: Object.entries(byState).map(([label, value]) => ({ label, value })) };
     }
     case 'utilization_by_site_month': {
       const values = s.sites.map((site) =>
-        b.short.map((_, i) => Math.round(Math.max(35, Math.min(96, 58 + hash(site) * 26 + wave(site, i) * 14 + s.offset + (s.catShare < 1 ? (hash(s.categories[0]) - 0.5) * 8 : 0)))))
+        b.short.map((_, i) => Math.round(Math.max(20, Math.min(96, (avg(DEMO_ASSETS.filter((x) => x.site.name === site && s.categories.includes(x.category)).map((x) => x.utilization)) || 55) + wave(site, i) * 10 + s.offset))))
       );
       return { rows: s.sites, columns: b.short, values, max: 100 };
     }
     case 'work_orders_by_site_priority': {
       const cols = ['Critical', 'High', 'Medium', 'Low'];
-      const weights = [38, 146, 291, 167];
       const values = s.sites.map((site) =>
-        weights.map((w, i) => Math.round((w * SITE_INFO[site].assets * s.catShare) / TOTAL_ASSETS * (0.8 + hash(`${site}:${i}`) * 0.4)))
+        cols.map((p) => workOrdersIn(s).filter((w) => w.status !== 'Completed' && w.priority === p && SAMPLE_ASSETS.find((x) => x.tag === w.assetTag)?.siteName === site).length)
       );
       return { rows: s.sites, columns: cols, values, max: Math.max(1, ...values.flat()) };
     }
@@ -484,10 +536,13 @@ interface DashboardSeed {
   widgets: WidgetSeed[];
 }
 
+/** ISO timestamp `daysAgo` days before today */
+const iso = (daysAgo: number, time: string): string => `${sampleDay(-daysAgo)}T${time}`;
+
 const SEEDS: DashboardSeed[] = [
   {
     id: 'DSH-0001', name: 'Operations Overview', description: 'Group-wide picture of assets, work orders, cost and assets needing attention.',
-    owner: DEMO_USER, role: 'Owner', sharing: 'organization', people: [], groups: [], favorite: true, updated: '2026-11-29T16:40:00',
+    owner: DEMO_USER, role: 'Owner', sharing: 'organization', people: [], groups: [], favorite: true, updated: iso(1, '16:40:00'),
     defaultFilters: { datePreset: 'This month' },
     widgets: [
       ['kpi', 'total_assets', 'Total Assets', 3], ['kpi', 'active_work_orders', 'Active Work Orders', 3],
@@ -501,7 +556,7 @@ const SEEDS: DashboardSeed[] = [
   {
     id: 'DSH-0002', name: 'Maintenance Performance', description: 'Work order flow, backlog by site and upcoming preventive maintenance for supervisors.',
     owner: DEMO_USER, role: 'Owner', sharing: 'people', people: ['Isha Verma', 'Rohan Desai'], groups: ['Maintenance Team'], favorite: false,
-    updated: '2026-11-28T09:15:00', defaultFilters: null,
+    updated: iso(2, '09:15:00'), defaultFilters: null,
     widgets: [
       ['kpi', 'active_work_orders', 'Active Work Orders', 3], ['kpi', 'overdue_work_orders', 'Overdue Work Orders', 3],
       ['kpi', 'mttr_hours', 'Mean Time to Repair (h)', 3], ['kpi', 'preventive_compliance', 'PM Compliance', 3],
@@ -513,8 +568,8 @@ const SEEDS: DashboardSeed[] = [
   },
   {
     id: 'DSH-0003', name: 'Asset Health & Utilization', description: 'Health scores, availability and utilization across the sites.',
-    owner: 'Neha Kulkarni', role: 'Editor', sharing: 'people', people: [DEMO_USER, 'Rahul Mehta'], groups: ['Operations Managers'], favorite: true,
-    updated: '2026-11-27T13:05:00', defaultFilters: null,
+    owner: 'Neha Kulkarni', role: 'Editor', sharing: 'people', people: [DEMO_USER, 'Aarav Mehta'], groups: ['Operations Managers'], favorite: true,
+    updated: iso(3, '13:05:00'), defaultFilters: null,
     widgets: [
       ['kpi', 'average_health_score', 'Average Health Score', 4], ['kpi', 'asset_availability', 'Asset Availability', 4],
       ['kpi', 'total_assets', 'Total Assets', 4], ['line', 'asset_health_trend', 'Asset Health Trend', 6], ['bar', 'assets_by_site', 'Assets by Site', 6],
@@ -524,7 +579,7 @@ const SEEDS: DashboardSeed[] = [
   },
   {
     id: 'DSH-0004', name: 'Inventory & Stores', description: 'Stock value, movements and parts below their reorder point.',
-    owner: DEMO_USER, role: 'Owner', sharing: 'private', people: [], groups: [], favorite: false, updated: '2026-11-25T11:30:00', defaultFilters: null,
+    owner: DEMO_USER, role: 'Owner', sharing: 'private', people: [], groups: [], favorite: false, updated: iso(5, '11:30:00'), defaultFilters: null,
     widgets: [
       ['kpi', 'inventory_value', 'Inventory Value', 4], ['kpi', 'low_stock_items', 'Low Stock Items', 4], ['kpi', 'maintenance_cost', 'Maintenance Cost', 4],
       ['donut', 'inventory_value_by_category', 'Inventory Value by Category', 4], ['bar', 'stock_movements', 'Stock Movements', 8],
@@ -533,7 +588,7 @@ const SEEDS: DashboardSeed[] = [
   },
   {
     id: 'DSH-0005', name: 'Executive Board Pack', description: 'Monthly headline figures for the executive committee.',
-    owner: 'Sanjay Patil', role: 'Viewer', sharing: 'organization', people: [], groups: [], favorite: false, updated: '2026-11-20T08:00:00',
+    owner: 'Sanjay Patil', role: 'Viewer', sharing: 'organization', people: [], groups: [], favorite: false, updated: iso(10, '08:00:00'),
     defaultFilters: null,
     widgets: [
       ['kpi', 'total_assets', 'Total Assets', 3], ['kpi', 'maintenance_cost', 'Maintenance Cost', 3], ['kpi', 'asset_availability', 'Asset Availability', 3],

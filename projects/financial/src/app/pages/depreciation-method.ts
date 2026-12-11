@@ -1,4 +1,6 @@
-import { BOOK_KPI } from './depreciation-assets';
+import { FIN_YEAR, FinLedger } from 'shared-ui';
+import { bookModel } from './depreciation-assets';
+import { AS_OF } from './common';
 import { Calculator, CalendarDays, ChartColumn, Coins, Database, FileText, Layers, Link, List, Settings, TrendingDown, Box } from 'lucide-angular';
 import { FinPageConfig, Row, Tone } from '../shared/fin.models';
 import { toNumber } from '../shared/fin-format';
@@ -6,8 +8,7 @@ import { C, LILAC, bars } from './common';
 
 const TYPE_TONES: Record<string, Tone> = { 'Straight Line': 'purple', 'Reducing Balance': 'blue', Accelerated: 'amber', 'Usage Based': 'green' };
 
-/** Asset used for the preview: the Chiller, INR 480,000 over 10 years */
-const PREVIEW = { id: 'AST-0004', name: 'HVAC Chiller 120 TR', cost: 480_000, life: 10, startYear: 2026 };
+interface Preview { id: string; name: string; cost: number; life: number; startYear: number }
 
 interface Year {
   year: number;
@@ -18,7 +19,7 @@ interface Year {
 }
 
 /** Yearly schedule for the preview asset under the selected method */
-function schedule(method: Row | null): Year[] {
+function schedule(method: Row | null, PREVIEW: Preview): Year[] {
   const name = String(method?.['name'] ?? '');
   const type = String(method?.['type'] ?? 'Straight Line');
   const residualPct = toNumber(method?.['residual'] ?? 10) / 100;
@@ -48,7 +49,13 @@ function schedule(method: Row | null): Year[] {
   return out;
 }
 
-export const DEPRECIATION_METHOD: FinPageConfig = {
+export const DEPRECIATION_METHOD = (l: FinLedger): FinPageConfig => {
+  const b = bookModel(l.assets);
+  const BOOK_KPI = b.kpi;
+  /** Asset used for the preview: the most valuable asset of the register, over 8 years from its purchase year */
+  const top = [...l.assets].sort((x, y) => y.cost - x.cost)[0];
+  const PREVIEW: Preview = top ? { id: top.tag, name: top.name, cost: top.cost, life: 8, startYear: Number(top.purchaseDate.slice(0, 4)) } : { id: '-', name: '-', cost: 0, life: 8, startYear: FIN_YEAR };
+  return {
   slug: 'depreciation-method',
   title: 'Depreciation Method',
   subtitle: 'Define and manage depreciation methods and rules for calculating asset value over its useful life.',
@@ -60,8 +67,8 @@ export const DEPRECIATION_METHOD: FinPageConfig = {
     { label: 'Total Asset Value', value: BOOK_KPI.cost, icon: Coins, tone: 'green' },
     { label: 'Accumulated Depreciation', value: BOOK_KPI.accum, icon: TrendingDown, tone: 'red' },
     { label: 'Net Book Value', value: BOOK_KPI.nbv, icon: Database, tone: 'purple' },
-    { label: 'Depreciation (This Year)', value: 'INR 8,920,000', icon: ChartColumn, tone: 'purple' },
-    { label: 'Depreciation Run', value: 'Completed', icon: CalendarDays, tone: 'purple', valueTone: 'good', sub: '(Nov 2026)' }
+    { label: 'Depreciation (This Year)', value: `INR ${Math.round(BOOK_KPI.thisYear).toLocaleString('en-US')}`, icon: ChartColumn, tone: 'purple' },
+    { label: 'Depreciation Run', value: 'Completed', icon: CalendarDays, tone: 'purple', valueTone: 'good', sub: `(${AS_OF.options[0].slice(3)})` }
   ],
   tabs: [
     { label: 'Depreciation Methods', icon: List, view: { kind: 'main' } },
@@ -124,7 +131,7 @@ export const DEPRECIATION_METHOD: FinPageConfig = {
       cols: 'minmax(0, 1fr) minmax(0, 1fr)',
       cells: [
         [(r) => {
-          const s = schedule(r);
+          const s = schedule(r, PREVIEW);
           return {
             id: 'preview', type: 'combo', title: `Depreciation Preview – ${PREVIEW.id} (${PREVIEW.name})`, icon: ChartColumn, yTitle: 'Amount (INR)',
             labels: s.map((y) => String(y.year)), showValues: false, stacked: true, height: 250,
@@ -132,7 +139,7 @@ export const DEPRECIATION_METHOD: FinPageConfig = {
           };
         }],
         [(r) => {
-          const s = schedule(r);
+          const s = schedule(r, PREVIEW);
           const last = s[s.length - 1];
           return {
             id: 'schedule', type: 'table', title: `Depreciation Schedule – ${PREVIEW.id} (${String(r?.['name'] ?? 'Straight Line (SL)')})`, icon: CalendarDays,
@@ -147,4 +154,5 @@ export const DEPRECIATION_METHOD: FinPageConfig = {
       ]
     }
   ]
+};
 };

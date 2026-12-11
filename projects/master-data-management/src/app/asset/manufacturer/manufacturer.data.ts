@@ -7,6 +7,7 @@ export interface ManufacturerCountry {
 }
 
 export const MANUFACTURER_COUNTRIES: ManufacturerCountry[] = [
+  { name: 'India', flag: '🇮🇳', dial: '+91' },
   { name: 'USA', flag: '🇺🇸', dial: '+1' },
   { name: 'China', flag: '🇨🇳', dial: '+86' },
   { name: 'Japan', flag: '🇯🇵', dial: '+81' },
@@ -24,9 +25,7 @@ export const MANUFACTURER_COUNTRIES: ManufacturerCountry[] = [
   { name: 'Ireland', flag: '🇮🇪', dial: '+353' },
   { name: 'Liechtenstein', flag: '🇱🇮', dial: '+423' },
   { name: 'Latvia', flag: '🇱🇻', dial: '+371' },
-  { name: 'Netherlands', flag: '🇳🇱', dial: '+31' },
-  { name: 'India', flag: '🇮🇳', dial: '+91' },
-  { name: 'United Arab Emirates', flag: '🇦🇪', dial: '+91' }
+  { name: 'Netherlands', flag: '🇳🇱', dial: '+31' }
 ];
 
 export const PAYMENT_TERMS: PaymentTerms[] = ['Advance', 'Net 15', 'Net 30', 'Net 45', 'Net 60'];

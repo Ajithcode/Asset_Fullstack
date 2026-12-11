@@ -169,7 +169,7 @@ function buildRawAssets(): AssetRecord[] {
       manufacturer: 'Meridian Power',
       location: 'Riverside Plant - Production Block 1',
       area: 'Plant Room',
-      custodian: 'Ahmed Basim',
+      custodian: 'Rohan Desai',
       status: 'Active',
       icon: 'generator',
       components: [
@@ -260,14 +260,14 @@ function buildRawAssets(): AssetRecord[] {
       ],
     },
     {
-      name: 'HVAC Chiller',
-      tag: 'HVAC-00112',
+      name: 'HVAC Chiller 120 TR',
+      tag: 'AST-0004',
       type: 'Chiller',
-      model: 'TR-350',
+      model: 'VC-120X',
       manufacturer: 'Vertex Climate',
       location: 'Riverside Plant - Production Block 1',
       area: 'Roof',
-      custodian: 'Sara Ahmed',
+      custodian: 'Isha Verma',
       status: 'Active',
       icon: 'cooling',
       components: [

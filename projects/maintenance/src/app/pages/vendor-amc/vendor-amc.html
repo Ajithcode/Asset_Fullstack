@@ -134,7 +134,7 @@
           <button type="button" class="btn btn-sm btn-accent-outline" (click)="renew(selectedAmc())"><lucide-icon [img]="icons.RefreshCw" [size]="14" />Renew</button>
         }
       </div>
-      <p class="card-sub">{{ selectedAmc().assetGroup }} · {{ vendorName()[selectedAmc().vendorId] }} · {{ aed(selectedAmc().value) }} / year</p>
+      <p class="card-sub">{{ selectedAmc().assetGroup }} · {{ vendorName()[selectedAmc().vendorId] }} · {{ inr(selectedAmc().value) }} / year</p>
       <mk-timeline [steps]="timeline()" />
       <div class="elapsed">
         <div class="bar"><span [style.width.%]="elapsedPct()"></span></div>

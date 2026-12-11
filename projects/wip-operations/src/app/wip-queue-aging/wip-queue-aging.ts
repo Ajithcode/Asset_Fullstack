@@ -1,4 +1,5 @@
-import { Component, HostListener, OnDestroy, computed, signal } from '@angular/core';
+import { SiteScopeService } from 'shared-ui';
+import { Component, HostListener, OnDestroy, computed, signal, inject } from '@angular/core';
 import { NgClass } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import {
@@ -22,6 +23,7 @@ import {
 } from 'lucide-angular';
 import { WORK_CENTERS, carrierRef, jobRef, workCenterRef } from '../shared/wip-reference.data';
 import { QUEUE_ENTRIES, QUEUE_NOW, QUEUE_SLAS, QueueEntry, QueuePriority, STATION_MAX_DWELL } from './wip-queue-aging.data';
+import { wipJobSite, wipSiteOf } from '../shared/wip-site';
 
 type SlaState = 'Within SLA' | 'Start SLA breached' | 'Dwell exceeded' | 'Buffer breached';
 
@@ -56,7 +58,7 @@ interface Bucket {
 
 const pad = (n: number) => String(n).padStart(2, '0');
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-const START_SLA = QUEUE_SLAS[0].limitMin;
+const START_SLA = QUEUE_SLAS[0]?.limitMin ?? 0;
 const BUFFER_SLA = QUEUE_SLAS[1].limitMin;
 
 function toMin(s: string): number {
@@ -74,6 +76,7 @@ function toMin(s: string): number {
   styleUrls: ['../job-templates/job-master.css', '../job-orders/job-order-page.css', './wip-queue-aging.css', '../shared/wip-purple-theme.css']
 })
 export class WipQueueAging implements OnDestroy {
+  private readonly siteScope = inject(SiteScopeService);
   readonly icons = { ArrowDown, ArrowUp, ChartColumn, Clock, Flag, Hourglass, Info, ListOrdered, MapPin, RadioTower, RotateCcw, Search, Target, Timer, TriangleAlert, Zap };
 
   readonly workCenters = WORK_CENTERS;
@@ -115,7 +118,7 @@ export class WipQueueAging implements OnDestroy {
   readonly wcRows = computed<Row[]>(() => {
     const now = this.now();
     const list = this.entries()
-      .filter((e) => e.workCenter === this.wc())
+      .filter((e) => e.workCenter === this.wc() && this.siteScope.matches(wipJobSite(e.jobCode)))
       .sort((a, b) => this.stations().indexOf(a.station) - this.stations().indexOf(b.station) || a.seq - b.seq);
     const counts = new Map<string, number>();
     list.forEach((e) => counts.set(e.station, (counts.get(e.station) || 0) + 1));

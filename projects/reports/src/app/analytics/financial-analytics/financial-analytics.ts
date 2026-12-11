@@ -81,8 +81,8 @@ export class FinancialAnalyticsPage extends RaDashboardPage implements OnInit {
     return sumOf(this.view.capexRequests.map((r) => r.amount));
   }
 
-  fmt(aed: number): string {
-    return moneyIn(aed, this.currency);
+  fmt(amount: number): string {
+    return moneyIn(amount, this.currency);
   }
 
   setCompare(on: boolean): void {
@@ -107,8 +107,8 @@ export class FinancialAnalyticsPage extends RaDashboardPage implements OnInit {
 
   private buildKpis(v: FinancialView): void {
     const d = KPI_DELTAS;
-    const kpi = (id: string, label: string, aed: number, delta: number, goodWhenUp: boolean, tone: KpiCardData['tone'], icon: KpiCardData['icon']): KpiCardData => ({
-      id, label, value: this.fmt(aed), delta, goodWhenUp, previous: this.fmt(aed / (1 + delta / 100)), tone, icon
+    const kpi = (id: string, label: string, amount: number, delta: number, goodWhenUp: boolean, tone: KpiCardData['tone'], icon: KpiCardData['icon']): KpiCardData => ({
+      id, label, value: this.fmt(amount), delta, goodWhenUp, previous: this.fmt(amount / (1 + delta / 100)), tone, icon
     });
     this.kpis = [
       kpi('total-asset-value', 'Total Asset Value', v.totalAssetValue, d.assetValue, true, 'purple', Coins),
@@ -343,8 +343,8 @@ export class FinancialAnalyticsPage extends RaDashboardPage implements OnInit {
       this.view.costCenters.map((r) => [`${r.code} ${r.name}`, this.raw(r.budget), this.raw(r.actual), this.raw(r.variance), r.utilization.toFixed(1), r.status]));
   }
 
-  private raw(aed: number): number {
-    return Math.round(toCurrency(aed, this.currency));
+  private raw(amount: number): number {
+    return Math.round(toCurrency(amount, this.currency));
   }
 
   private exportSeries(file: string, labels: string[], series: ChartSeries[]): void {

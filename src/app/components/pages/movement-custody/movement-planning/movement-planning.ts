@@ -1,7 +1,7 @@
 import { Component, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
-import { SiteScopeService, siteIdOf } from 'shared-ui';
+import { SiteScopeService, siteIdOf, mockOnly, shellDates, shellDateText } from 'shared-ui';
 import { McBreadcrumb } from '../mc-breadcrumb/mc-breadcrumb';
 
 /** Field classification: FD field device, BE backend generated, FE user entered, LM linked module. */
@@ -37,15 +37,15 @@ interface Draft {
   start: string; end: string; mode: Mode; vehicle: string; driver: string; crew: string; cost: number; notes: string; assets: string[];
 }
 
-const AS_OF = '2026-12-10';
+const AS_OF = shellDateText('2026-12-10', '2026-12-10');
 const ME = 'You (Movement Planner)';
 const TYPES: PlanType[] = ['Site Relocation', 'Project Mobilization', 'Project Demobilization', 'Rebalancing', 'Maintenance Shipment'];
 const MODES: Mode[] = ['Truck', 'Van', 'Courier', 'Forklift', 'Hand-carry'];
 const STATUSES: Status[] = ['Draft', 'Planned', 'Resources Confirmed', 'Converted to Request', 'Completed', 'Cancelled'];
 const BOARD: Status[] = ['Draft', 'Planned', 'Resources Confirmed', 'Converted to Request', 'Completed'];
-const SITES = ['Plant A', 'Plant B', 'HQ', 'Hospital', 'DC-01', 'Airport', 'Project Site'];
-const VEHICLES = ['—', 'TRK-07 (10 t Flatbed)', 'TRK-11 (Low-bed)', 'TRK-14 (Low-loader)', 'VAN-03 (Panel van)', 'VAN-05 (Panel van)', 'FLT-04 (Electric forklift)', 'Courier – Aramex Medical', 'Courier – DHL Express'];
-const DRIVERS = ['—', 'Imran S.', 'Yousef H.', 'Ali R.', 'Kabir S.', 'Vikram J.'];
+const SITES = ['Riverside Plant', 'Central Warehouse', 'Tech Park Office', 'Tech Park Office', 'Tech Park Office', 'Central Warehouse', 'Central Warehouse › Zone D'];
+const VEHICLES = ['—', 'Truck 07 (10 t Flatbed)', 'Truck 11 (Flatbed)', 'Truck 14 (Flatbed)', 'Fleet Van 03 (Panel van)', 'Fleet Van 05 (Panel van)', 'Forklift 04 (Electric)', 'Courier – Northwind Equipment Co. Equipment', 'Courier – Northwind Equipment Co. Express'];
+const DRIVERS = ['—', 'Aarav Mehta', 'Isha Verma', 'Rohan Desai', 'Kabir Shah', 'Vikram Joshi'];
 const CHECKS: { k: CheckKey; label: string }[] = [
   { k: 'permits', label: 'Permits / work permit obtained' },
   { k: 'packing', label: 'Packing, labelling & tagging done' },
@@ -62,51 +62,51 @@ const KIND_ICON: Record<ConflictKind, string> = {
   'Asset under maintenance': '🔧', 'Active reservation overlap': '📅', 'Custody not accepted': '🤝', 'Vehicle double-booked': '🚚'
 };
 
-const ASSETS: Asset[] = [
-  { id: 'AST-000123', name: 'CNC Machine (Haas VF-2)', cat: 'Machinery', site: 'Plant A', custodian: 'Rohan Desai', cond: 'Good' },
-  { id: 'AST-000124', name: 'Lathe (Mazak QT-200)', cat: 'Machinery', site: 'Plant A', custodian: 'Rohan Desai', cond: 'Good' },
-  { id: 'AST-000131', name: 'Forklift 2.5 t', cat: 'Vehicles', site: 'Plant A', custodian: 'Neha K.', cond: 'Fair', maint: 'WO-2026-0915' },
-  { id: 'AST-000140', name: 'Generator 250 kVA', cat: 'Power', site: 'Plant B', custodian: 'Kabir S.', cond: 'Good', resv: 'RV-2026-0152' },
-  { id: 'AST-000152', name: 'Welding Set', cat: 'Tools', site: 'Plant B', custodian: 'Kabir S.', cond: 'Good' },
-  { id: 'AST-000158', name: 'Scaffold Set (40 m²)', cat: 'Site Equipment', site: 'Plant B', custodian: 'Kabir S.', cond: 'Fair' },
-  { id: 'AST-000166', name: 'Air Compressor', cat: 'Power', site: 'Plant B', custodian: 'Kabir S.', cond: 'Good' },
-  { id: 'AST-000171', name: 'Laptop (Dell 7450)', cat: 'IT', site: 'HQ', custodian: 'IT Asset Desk', cond: 'Good' },
-  { id: 'AST-000172', name: 'Laptop (Dell 7450)', cat: 'IT', site: 'HQ', custodian: 'IT Asset Desk', cond: 'Good' },
-  { id: 'AST-000173', name: 'Monitor 27"', cat: 'IT', site: 'HQ', custodian: 'IT Asset Desk', cond: 'Good' },
-  { id: 'AST-000180', name: 'Server Rack 42U', cat: 'IT', site: 'DC-01', custodian: 'DC Operations', cond: 'Good', custody: 'CT-2026-01522' },
-  { id: 'AST-000181', name: 'Core Network Switch', cat: 'IT', site: 'DC-01', custodian: 'DC Operations', cond: 'Good' },
-  { id: 'AST-000190', name: 'Infusion Pump', cat: 'Medical', site: 'Hospital', custodian: 'Dr. Reem', cond: 'Good', custody: 'CT-2026-01528' },
-  { id: 'AST-000191', name: 'Patient Monitor', cat: 'Medical', site: 'Hospital', custodian: 'Biomedical Engineering', cond: 'Fair' },
-  { id: 'AST-000200', name: 'Baggage Tug (GSE)', cat: 'Vehicles', site: 'Airport', custodian: 'GSE Control', cond: 'Good' },
-  { id: 'AST-000204', name: 'Ground Power Unit', cat: 'Power', site: 'Airport', custodian: 'GSE Control', cond: 'Good', resv: 'RV-2026-0158' },
-  { id: 'AST-000210', name: 'Office Desk Set', cat: 'Furniture', site: 'HQ', custodian: 'Facilities', cond: 'Good' },
-  { id: 'AST-000211', name: 'Printer (HP M506)', cat: 'IT', site: 'HQ', custodian: 'Facilities', cond: 'Good' },
-  { id: 'AST-000215', name: 'Projector', cat: 'AV', site: 'HQ', custodian: 'Meera I.', cond: 'Good', custody: 'CT-2026-01530' },
-  { id: 'AST-000222', name: 'Pallet Jack', cat: 'Handling', site: 'Plant A', custodian: 'Store Keeper – Plant A', cond: 'Good' },
-  { id: 'AST-000230', name: 'Survey Total Station', cat: 'Instruments', site: 'HQ', custodian: 'Engineering Store', cond: 'Good', resv: 'RV-2026-0160' },
-  { id: 'AST-000231', name: 'Laser Level', cat: 'Instruments', site: 'HQ', custodian: 'Engineering Store', cond: 'Good' },
-  { id: 'AST-000240', name: 'Water Pump', cat: 'Pumps', site: 'Plant B', custodian: 'Meera I.', cond: 'Fair' },
-  { id: 'AST-000245', name: 'Tool Kit (Heavy Duty)', cat: 'Tools', site: 'Plant B', custodian: 'Sanjay P.', cond: 'Good' },
-  { id: 'AST-000250', name: 'Thermal Camera', cat: 'Instruments', site: 'Plant B', custodian: 'Meera I.', cond: 'Good' }
-];
+const ASSETS: Asset[] = mockOnly(() => [
+  { id: 'AST-0001', name: 'Diesel Generator 250 kVA', cat: 'Machinery', site: 'Riverside Plant', custodian: 'Rohan Desai', cond: 'Good' },
+  { id: 'AST-0028', name: 'CCTV Camera - Dome', cat: 'Machinery', site: 'Riverside Plant', custodian: 'Rohan Desai', cond: 'Good' },
+  { id: 'AST-0012', name: 'Electric Forklift 2 Ton', cat: 'Vehicles', site: 'Riverside Plant', custodian: 'Neha Kulkarni', cond: 'Fair', maint: 'WO-0019' },
+  { id: 'AST-0007', name: 'Air Handling Unit', cat: 'Power', site: 'Central Warehouse', custodian: 'Kabir Shah', cond: 'Good', resv: 'RV-2026-0152' },
+  { id: 'AST-0001', name: 'Diesel Generator 250 kVA', cat: 'Tools', site: 'Central Warehouse', custodian: 'Kabir Shah', cond: 'Good' },
+  { id: 'AST-0020', name: 'Cage Trolley', cat: 'Site Equipment', site: 'Central Warehouse', custodian: 'Kabir Shah', cond: 'Fair' },
+  { id: 'AST-0028', name: 'CCTV Camera - Dome', cat: 'Power', site: 'Central Warehouse', custodian: 'Kabir Shah', cond: 'Good' },
+  { id: 'AST-0049', name: 'Business Laptop', cat: 'IT', site: 'Tech Park Office', custodian: 'IT Asset Desk', cond: 'Good' },
+  { id: 'AST-0050', name: 'Business Laptop', cat: 'IT', site: 'Tech Park Office', custodian: 'IT Asset Desk', cond: 'Good' },
+  { id: 'AST-0053', name: 'UPS 60 kVA', cat: 'IT', site: 'Tech Park Office', custodian: 'IT Asset Desk', cond: 'Good' },
+  { id: 'AST-0011', name: 'UPS 100 kVA', cat: 'IT', site: 'Tech Park Office', custodian: 'DC Operations', cond: 'Good', custody: 'CT-2026-01522' },
+  { id: 'AST-0056', name: 'Split AC 2 Ton', cat: 'IT', site: 'Tech Park Office', custodian: 'DC Operations', cond: 'Good' },
+  { id: 'AST-0025', name: 'Fire Pump', cat: 'Equipment', site: 'Tech Park Office', custodian: 'Ananya Rao', cond: 'Good', custody: 'CT-2026-01528' },
+  { id: 'AST-0054', name: 'UPS 60 kVA', cat: 'Equipment', site: 'Tech Park Office', custodian: 'Maintenance', cond: 'Fair' },
+  { id: 'AST-0022', name: 'Tugger Trolley', cat: 'Vehicles', site: 'Central Warehouse', custodian: 'MHE Control', cond: 'Good' },
+  { id: 'AST-0052', name: 'Business Laptop', cat: 'Power', site: 'Central Warehouse', custodian: 'MHE Control', cond: 'Good', resv: 'RV-2026-0158' },
+  { id: 'AST-0017', name: 'Platform Trolley', cat: 'Furniture', site: 'Tech Park Office', custodian: 'Facilities', cond: 'Good' },
+  { id: 'AST-0021', name: 'Cage Trolley', cat: 'IT', site: 'Tech Park Office', custodian: 'Facilities', cond: 'Good' },
+  { id: 'AST-0017', name: 'Platform Trolley', cat: 'AV', site: 'Tech Park Office', custodian: 'Meera Iyer', cond: 'Good', custody: 'CT-2026-01530' },
+  { id: 'AST-0015', name: 'Electric Pallet Jack', cat: 'Handling', site: 'Riverside Plant', custodian: 'Store Keeper – Riverside Plant', cond: 'Good' },
+  { id: 'AST-0028', name: 'CCTV Camera - Dome', cat: 'Instruments', site: 'Tech Park Office', custodian: 'Store', cond: 'Good', resv: 'RV-2026-0160' },
+  { id: 'AST-0038', name: 'Platform Trolley', cat: 'Instruments', site: 'Tech Park Office', custodian: 'Store', cond: 'Good' },
+  { id: 'AST-0026', name: 'Fire Pump', cat: 'Pumps', site: 'Central Warehouse', custodian: 'Meera Iyer', cond: 'Fair' },
+  { id: 'AST-0023', name: 'Tugger Trolley', cat: 'Tools', site: 'Central Warehouse', custodian: 'Sanjay Patil', cond: 'Good' },
+  { id: 'AST-0044', name: 'CCTV Camera - Bullet', cat: 'Instruments', site: 'Central Warehouse', custodian: 'Meera Iyer', cond: 'Good' }
+], []);
 const ASSET_MAP = new Map(ASSETS.map((a) => [a.id, a]));
 
 const ck = (permits: boolean, packing: boolean, gatePass: boolean, handling: boolean): Record<CheckKey, boolean> => ({ permits, packing, gatePass, handling });
 
-const SEED: Plan[] = [
-  { id: 'MP-2026-031', title: 'Line-02 CNC relocation to Plant B', type: 'Site Relocation', fromSite: 'Plant A', from: 'Plant A › Shop Floor › Line-02', toSite: 'Plant B', to: 'Plant B › Machining Bay 2', start: '2026-12-14', end: '2026-12-15', assets: ['AST-000123', 'AST-000124', 'AST-000222'], mode: 'Truck', vehicle: 'TRK-07 (10 t Flatbed)', driver: 'Imran S.', crew: ['Sanjay P.', 'Neha K.', 'Riggers ×3'], equipment: ['Forklift 5 t', 'Lifting beam', 'Machine skates'], via: ['Plant A › Gate 2 (exit)', 'Plant B › Gate 1 (entry)'], cost: 18500, status: 'Resources Confirmed', mr: '', owner: 'Faisal A.', notes: 'Line shutdown approved 14–15 Dec. Re-levelling by OEM on arrival.', check: ck(true, true, false, true) },
-  { id: 'MP-2026-032', title: 'Metro Extension site mobilization', type: 'Project Mobilization', fromSite: 'Plant B', from: 'Plant B › Yard', toSite: 'Project Site', to: 'Project Site – Metro Ext. (Al Barsha)', start: '2026-12-16', end: '2026-12-18', assets: ['AST-000140', 'AST-000152', 'AST-000158', 'AST-000166', 'AST-000245'], mode: 'Truck', vehicle: 'TRK-11 (Low-bed)', driver: 'Yousef H.', crew: ['Kabir S.', 'Site crew ×4'], equipment: ['Mobile crane 25 t', 'Forklift 3 t'], via: ['Plant B › Gate 3 (exit)', 'RTA checkpoint – Al Khail Rd'], cost: 32400, status: 'Planned', mr: '', owner: 'Kabir S.', notes: 'Project PRJ-METRO-EXT. Abnormal load permit required for generator.', check: ck(false, true, false, true) },
-  { id: 'MP-2026-033', title: 'HQ Floor 14 → 16 IT refresh move', type: 'Rebalancing', fromSite: 'HQ', from: 'HQ › Floor 14 › IT Store', toSite: 'HQ', to: 'HQ › Floor 16 › Workspace-1624', start: '2026-12-11', end: '2026-12-11', assets: ['AST-000171', 'AST-000172', 'AST-000173', 'AST-000211'], mode: 'Hand-carry', vehicle: '—', driver: '—', crew: ['IT Asset Desk ×2'], equipment: ['Trolley'], via: ['HQ › Service lift L3'], cost: 600, status: 'Converted to Request', mr: 'MR-2026-0124', owner: 'IT Asset Desk', notes: 'After-hours move, 6 PM onward.', check: ck(true, true, true, true) },
-  { id: 'MP-2026-034', title: 'Infusion pump & monitor calibration shipment', type: 'Maintenance Shipment', fromSite: 'Hospital', from: 'Hospital › Ward 4B', toSite: 'Vendor', to: 'Vendor – BioMed Calibration Lab (Client Site A)', start: '2026-12-17', end: '2026-12-17', assets: ['AST-000190', 'AST-000191'], mode: 'Courier', vehicle: 'Courier – Aramex Medical', driver: '—', crew: ['Biomedical Engineering'], equipment: ['Shock-proof crates'], via: [], cost: 1450, status: 'Draft', mr: '', owner: 'Biomedical Engineering', notes: 'Annual calibration; loaners to be arranged for Ward 4B.', check: ck(false, false, false, false) },
-  { id: 'MP-2026-035', title: 'DC-01 rack consolidation Row-B → Row-D', type: 'Rebalancing', fromSite: 'DC-01', from: 'DC-01 › Hall 1 › Row-B Rack-12', toSite: 'DC-01', to: 'DC-01 › Hall 2 › Row-D Rack-03', start: '2026-12-19', end: '2026-12-20', assets: ['AST-000180', 'AST-000181'], mode: 'Forklift', vehicle: 'FLT-04 (Electric forklift)', driver: 'Vikram J.', crew: ['DC Operations ×3'], equipment: ['Server lift', 'Anti-static wrap'], via: [], cost: 2200, status: 'Planned', mr: '', owner: 'DC Operations', notes: 'Change window CHG-2026-0412, Sat 02:00–06:00.', check: ck(true, false, false, true) },
-  { id: 'MP-2026-036', title: 'Airport GSE rebalancing Zone-A → T3', type: 'Rebalancing', fromSite: 'Airport', from: 'Airport › GSE Yard Zone-A', toSite: 'Airport', to: 'Airport › T3 Apron Stand 40', start: '2026-12-22', end: '2026-12-22', assets: ['AST-000200', 'AST-000204'], mode: 'Truck', vehicle: 'TRK-14 (Low-loader)', driver: 'Kabir S.', crew: ['GSE crew ×2'], equipment: ['Tow bar'], via: ['Airside checkpoint AC-2'], cost: 3100, status: 'Draft', mr: '', owner: 'GSE Control', notes: 'Peak season demand at T3.', check: ck(false, false, false, false) },
-  { id: 'MP-2026-037', title: 'Pump & thermal camera to Plant A workshop', type: 'Maintenance Shipment', fromSite: 'Plant B', from: 'Plant B › Utility Yard', toSite: 'Plant A', to: 'Plant A › Maintenance Workshop', start: '2026-12-15', end: '2026-12-16', assets: ['AST-000240', 'AST-000250'], mode: 'Truck', vehicle: 'TRK-07 (10 t Flatbed)', driver: 'Imran S.', crew: ['Meera I.'], equipment: ['Pallet jack'], via: ['Plant B › Gate 1 (exit)', 'Plant A › Gate 2 (entry)'], cost: 2650, status: 'Planned', mr: '', owner: 'Maintenance Planner', notes: 'Linked to WO-2026-0948 (pump overhaul).', check: ck(true, true, false, false) },
-  { id: 'MP-2026-038', title: 'Survey kit to Expo City project', type: 'Project Mobilization', fromSite: 'HQ', from: 'HQ › Engineering Store', toSite: 'Project Site', to: 'Project Site – Expo City (Plot 7)', start: '2026-12-23', end: '2026-12-23', assets: ['AST-000230', 'AST-000231'], mode: 'Van', vehicle: 'VAN-03 (Panel van)', driver: 'Ali R.', crew: ['Survey team'], equipment: [], via: [], cost: 900, status: 'Draft', mr: '', owner: 'Engineering Store', notes: 'Kick-off survey 24 Dec.', check: ck(false, false, false, true) },
-  { id: 'MP-2026-039', title: 'Metro Phase-1 demobilization', type: 'Project Demobilization', fromSite: 'Project Site', from: 'Project Site – Metro Ph-1 (Al Quoz)', toSite: 'Plant B', to: 'Plant B › Yard', start: '2026-12-02', end: '2026-12-04', assets: ['AST-000152', 'AST-000158', 'AST-000166'], mode: 'Truck', vehicle: 'TRK-11 (Low-bed)', driver: 'Yousef H.', crew: ['Kabir S.', 'Site crew ×3'], equipment: ['Forklift 3 t'], via: ['RTA checkpoint – Al Khail Rd', 'Plant B › Gate 3 (entry)'], cost: 21800, status: 'Completed', mr: 'MR-2026-0119', owner: 'Kabir S.', notes: 'All assets received and inspected.', check: ck(true, true, true, true) },
-  { id: 'MP-2026-040', title: 'HQ Admin relocation to Floor 12', type: 'Site Relocation', fromSite: 'HQ', from: 'HQ › Floor 9 › Admin', toSite: 'HQ', to: 'HQ › Floor 12 › Admin Wing', start: '2027-01-05', end: '2027-01-07', assets: ['AST-000210', 'AST-000211', 'AST-000215'], mode: 'Van', vehicle: 'VAN-05 (Panel van)', driver: 'Ali R.', crew: ['Facilities ×4'], equipment: ['Dollies', 'Crates'], via: ['HQ › Loading bay', 'HQ › Service lift L3'], cost: 4800, status: 'Draft', mr: '', owner: 'Facilities', notes: 'Phased over 3 days, one zone per day.', check: ck(false, false, false, false) },
-  { id: 'MP-2026-041', title: 'Forklift rebalancing Plant A → Plant B', type: 'Rebalancing', fromSite: 'Plant A', from: 'Plant A › Warehouse A', toSite: 'Plant B', to: 'Plant B › Warehouse', start: '2026-12-28', end: '2026-12-28', assets: ['AST-000131', 'AST-000222'], mode: 'Truck', vehicle: 'TRK-11 (Low-bed)', driver: 'Yousef H.', crew: ['Neha K.'], equipment: ['Loading ramp'], via: ['Plant A › Gate 2 (exit)'], cost: 1900, status: 'Planned', mr: '', owner: 'Faisal A.', notes: 'Plant B year-end stock count support.', check: ck(true, false, false, true) },
-  { id: 'MP-2026-042', title: 'Hospital OT equipment swap', type: 'Rebalancing', fromSite: 'Hospital', from: 'Hospital › OT Block OT-03', toSite: 'Hospital', to: 'Hospital › OT Block OT-05', start: '2026-11-30', end: '2026-11-30', assets: ['AST-000191'], mode: 'Hand-carry', vehicle: '—', driver: '—', crew: ['Biomedical Engineering'], equipment: [], via: [], cost: 0, status: 'Completed', mr: 'MR-2026-0116', owner: 'Biomedical Engineering', notes: '', check: ck(true, true, true, true) }
-];
+const SEED: Plan[] = mockOnly(() => shellDates<Plan[]>([
+  { id: 'MP-2026-031', title: 'Zone B pallet jack relocation to Central Warehouse', type: 'Site Relocation', fromSite: 'Riverside Plant', from: 'Riverside Plant › Zone A', toSite: 'Central Warehouse', to: 'Central Warehouse › Zone B', start: '2026-12-14', end: '2026-12-15', assets: ['AST-0013', 'AST-0012', 'AST-0031'], mode: 'Truck', vehicle: 'Truck 07 (10 t Flatbed)', driver: 'Aarav Mehta', crew: ['Sanjay Patil', 'Neha Kulkarni', 'Riggers ×3'], equipment: ['Electric Forklift 2 Ton', 'Lifting beam', 'Machine skates'], via: ['Riverside Plant › Zone D (exit)', 'Central Warehouse › Store (entry)'], cost: 18500, status: 'Resources Confirmed', mr: '', owner: 'Aarav Mehta', notes: 'Line shutdown approved 14–15 Dec. Re-levelling by OEM on arrival.', check: ck(true, true, false, true) },
+  { id: 'MP-2026-032', title: 'Zone D mobilization', type: 'Project Mobilization', fromSite: 'Central Warehouse', from: 'Central Warehouse › Loading Bay', toSite: 'Central Warehouse › Zone D', to: 'Central Warehouse › Zone D– Zone D.', start: '2026-12-16', end: '2026-12-18', assets: ['AST-0032', 'AST-0013', 'AST-0012', 'AST-0031', 'AST-0014'], mode: 'Truck', vehicle: 'Truck 11 (Flatbed)', driver: 'Yousef H.', crew: ['Kabir Shah', 'Site crew ×4'], equipment: ['Mobile crane 25 t', 'Electric Forklift 2 Ton'], via: ['Central Warehouse › Store (exit)', 'RTA checkpoint – Al Khail Rd'], cost: 32400, status: 'Planned', mr: '', owner: 'Kabir Shah', notes: 'Project PRJ-METRO-EXT. Abnormal load permit required for generator.', check: ck(false, true, false, true) },
+  { id: 'MP-2026-033', title: 'Tech Park Office Floor 1 → Floor 2 IT refresh move', type: 'Rebalancing', fromSite: 'Tech Park Office', from: 'Tech Park Office › Floor 2', toSite: 'Tech Park Office', to: 'Tech Park Office › Floor 1', start: '2026-12-11', end: '2026-12-11', assets: ['AST-0035', 'AST-0015', 'AST-0012', 'AST-0059'], mode: 'Hand-carry', vehicle: '—', driver: '—', crew: ['IT Asset Desk ×2'], equipment: ['Trolley'], via: ['Tech Park Office › Loading Bay'], cost: 600, status: 'Converted to Request', mr: 'MR-2026-0124', owner: 'IT Asset Desk', notes: 'After-hours move, 6 PM onward.', check: ck(true, true, true, true) },
+  { id: 'MP-2026-034', title: 'Fire Pump & UPS calibration shipment', type: 'Maintenance Shipment', fromSite: 'Tech Park Office', from: 'Tech Park Office › Floor 2', toSite: 'Vendor', to: 'Vendor – Summit Service Partners', start: '2026-12-17', end: '2026-12-17', assets: ['AST-0038', 'AST-0003'], mode: 'Courier', vehicle: 'Courier – Northwind Equipment Co. Equipment', driver: '—', crew: ['Maintenance'], equipment: ['Shock-proof crates'], via: [], cost: 1450, status: 'Draft', mr: '', owner: 'Maintenance', notes: 'Annual calibration; loaners to be arranged for Floor 2.', check: ck(false, false, false, false) },
+  { id: 'MP-2026-035', title: 'Tech Park Office rack consolidation Floor 1 → Row-D', type: 'Rebalancing', fromSite: 'Tech Park Office', from: 'Tech Park Office › Hall 1 › Floor 1', toSite: 'Tech Park Office', to: 'Tech Park Office › Hall 2 › Row-D Rack-03', start: '2026-12-19', end: '2026-12-20', assets: ['AST-0049', 'AST-0056'], mode: 'Forklift', vehicle: 'Forklift 04 (Electric)', driver: 'Vikram Joshi', crew: ['DC Operations ×3'], equipment: ['Server lift', 'Anti-static wrap'], via: [], cost: 2200, status: 'Planned', mr: '', owner: 'DC Operations', notes: 'Change window CHG-2026-0412, Sat 02:00–06:00.', check: ck(true, false, false, true) },
+  { id: 'MP-2026-036', title: 'Central Warehouse MHE rebalancing Zone-A → T3', type: 'Rebalancing', fromSite: 'Central Warehouse', from: 'Central Warehouse › Zone A', toSite: 'Central Warehouse', to: 'Central Warehouse › Zone D', start: '2026-12-22', end: '2026-12-22', assets: ['AST-0010', 'AST-0052'], mode: 'Truck', vehicle: 'Truck 14 (Flatbed)', driver: 'Kabir Shah', crew: ['MHE crew ×2'], equipment: ['Tow bar'], via: ['Airside checkpoint AC-2'], cost: 3100, status: 'Draft', mr: '', owner: 'MHE Control', notes: 'Peak season demand at T3.', check: ck(false, false, false, false) },
+  { id: 'MP-2026-037', title: 'Fire Pump & thermal camera to Riverside Plant workshop', type: 'Maintenance Shipment', fromSite: 'Central Warehouse', from: 'Central Warehouse › Loading Bay', toSite: 'Riverside Plant', to: 'Riverside Plant › Store', start: '2026-12-15', end: '2026-12-16', assets: ['AST-0045', 'AST-0052'], mode: 'Truck', vehicle: 'Truck 07 (10 t Flatbed)', driver: 'Aarav Mehta', crew: ['Meera Iyer'], equipment: ['Pallet jack'], via: ['Central Warehouse › Store (exit)', 'Riverside Plant › Zone D (entry)'], cost: 2650, status: 'Planned', mr: '', owner: 'Maintenance Planner', notes: 'Linked to WO-0022 (pump overhaul).', check: ck(true, true, false, false) },
+  { id: 'MP-2026-038', title: 'Survey kit to Expo City project', type: 'Project Mobilization', fromSite: 'Tech Park Office', from: 'Tech Park Office › Store', toSite: 'Central Warehouse › Zone D', to: 'Central Warehouse › Zone D– Expo City (Plot 7)', start: '2026-12-23', end: '2026-12-23', assets: ['AST-0020', 'AST-0038'], mode: 'Van', vehicle: 'Fleet Van 03 (Panel van)', driver: 'Ali R.', crew: ['Survey team'], equipment: [], via: [], cost: 900, status: 'Draft', mr: '', owner: 'Store', notes: 'Kick-off survey 24 Dec.', check: ck(false, false, false, true) },
+  { id: 'MP-2026-039', title: 'Zone D phase-1 demobilization', type: 'Project Demobilization', fromSite: 'Central Warehouse › Zone D', from: 'Central Warehouse › Zone D– Zone D Ph-1', toSite: 'Central Warehouse', to: 'Central Warehouse › Loading Bay', start: '2026-12-02', end: '2026-12-04', assets: ['AST-0031', 'AST-0012', 'AST-0033'], mode: 'Truck', vehicle: 'Truck 11 (Flatbed)', driver: 'Yousef H.', crew: ['Kabir Shah', 'Site crew ×3'], equipment: ['Electric Forklift 2 Ton'], via: ['RTA checkpoint – Al Khail Rd', 'Central Warehouse › Store (entry)'], cost: 21800, status: 'Completed', mr: 'MR-2026-0119', owner: 'Kabir Shah', notes: 'All assets received and inspected.', check: ck(true, true, true, true) },
+  { id: 'MP-2026-040', title: 'Tech Park Office Admin relocation to Floor 1', type: 'Site Relocation', fromSite: 'Tech Park Office', from: 'Tech Park Office › Floor 9 › Admin', toSite: 'Tech Park Office', to: 'Tech Park Office › Floor 1 › Admin Wing', start: '2027-01-05', end: '2027-01-07', assets: ['AST-0017', 'AST-0018', 'AST-0012'], mode: 'Van', vehicle: 'Fleet Van 05 (Panel van)', driver: 'Ali R.', crew: ['Facilities ×4'], equipment: ['Dollies', 'Crates'], via: ['Tech Park Office › Loading bay', 'Tech Park Office › Loading Bay'], cost: 4800, status: 'Draft', mr: '', owner: 'Facilities', notes: 'Phased over 3 days, one zone per day.', check: ck(false, false, false, false) },
+  { id: 'MP-2026-041', title: 'Electric Forklift 2 Ton rebalancing Riverside Plant → Central Warehouse', type: 'Rebalancing', fromSite: 'Riverside Plant', from: 'Riverside Plant › Zone C', toSite: 'Central Warehouse', to: 'Central Warehouse › Zone A', start: '2026-12-28', end: '2026-12-28', assets: ['AST-0035', 'AST-0031'], mode: 'Truck', vehicle: 'Truck 11 (Flatbed)', driver: 'Yousef H.', crew: ['Neha Kulkarni'], equipment: ['Loading ramp'], via: ['Riverside Plant › Zone D (exit)'], cost: 1900, status: 'Planned', mr: '', owner: 'Aarav Mehta', notes: 'Central Warehouse year-end stock count support.', check: ck(true, false, false, true) },
+  { id: 'MP-2026-042', title: 'Tech Park Office OT equipment swap', type: 'Rebalancing', fromSite: 'Tech Park Office', from: 'Tech Park Office › Floor 2', toSite: 'Tech Park Office', to: 'Tech Park Office › Floor 2 OT-05', start: '2026-11-30', end: '2026-11-30', assets: ['AST-0003'], mode: 'Hand-carry', vehicle: '—', driver: '—', crew: ['Maintenance'], equipment: [], via: [], cost: 0, status: 'Completed', mr: 'MR-2026-0116', owner: 'Maintenance', notes: '', check: ck(true, true, true, true) }
+], '2026-12-10'), []);
 
 const pad = (n: number): string => String(n).padStart(2, '0');
 const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -119,7 +119,7 @@ const mondayOf = (iso: string): string => { const d = parse(iso); return addDays
 const ACTIVE = (s: Status): boolean => s !== 'Completed' && s !== 'Cancelled';
 
 const emptyDraft = (): Draft => ({
-  title: '', type: 'Site Relocation', fromSite: 'Plant A', from: '', toSite: 'Plant B', to: '',
+  title: '', type: 'Site Relocation', fromSite: 'Riverside Plant', from: '', toSite: 'Central Warehouse', to: '',
   start: addDays(AS_OF, 7), end: addDays(AS_OF, 7), mode: 'Truck', vehicle: '—', driver: '—', crew: '', cost: 0, notes: '', assets: []
 });
 

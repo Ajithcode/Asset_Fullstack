@@ -19,14 +19,11 @@ export function blankUpdateSource(): UpdateSourceRecord {
 }
 
 /* System Settings choices */
-export const TIME_ZONES = ['(UTC+04:00) Dubai, Abu Dhabi', '(UTC+03:00) Riyadh, Kuwait', '(UTC+03:00) Doha', '(UTC+05:30) Mumbai, Pune', '(UTC+00:00) London', '(UTC-05:00) New York'];
+export const TIME_ZONES = ['(UTC+05:30) Mumbai, Pune', '(UTC+00:00) London', '(UTC-05:00) New York'];
 export const DATE_FORMATS = ['dd-MMM-yyyy (26-Oct-2026)', 'dd/MM/yyyy (26/10/2026)', 'MM/dd/yyyy (10/26/2026)', 'yyyy-MM-dd (2026-10-26)'];
 export const TIME_FORMATS = ['24 Hour (14:30)', '12 Hour (2:30 PM)'];
 /** Time zone ids the API stores for the TIME_ZONES choices. */
 export const TIME_ZONE_IDS: Record<string, string> = {
-  '(UTC+04:00) Dubai, Abu Dhabi': 'Asia/Kolkata',
-  '(UTC+03:00) Riyadh, Kuwait': 'Asia/Riyadh',
-  '(UTC+03:00) Doha': 'Asia/Qatar',
   '(UTC+05:30) Mumbai, Pune': 'Asia/Kolkata',
   '(UTC+00:00) London': 'Europe/London',
   '(UTC-05:00) New York': 'America/New_York'

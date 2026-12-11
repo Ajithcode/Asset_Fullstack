@@ -518,12 +518,12 @@
           <div class="card-head"><h2 class="card-title">Cost Summary</h2><a class="btn btn-outline btn-sm" routerLink="/maintenance/work-order/labor-cost">Open Labor / Cost</a></div>
           <table class="tbl">
             <tbody>
-              <tr><td>Labor Cost ({{ wo.laborHoursTotal() }} h)</td><td class="num">{{ aed(wo.laborTotal(), 2) }}</td></tr>
-              <tr><td>Spare Parts / Materials</td><td class="num">{{ aed(wo.materialsCost(), 2) }}</td></tr>
-              <tr><td>Other Costs</td><td class="num">{{ aed(wo.otherTotal(), 2) }}</td></tr>
-              <tr><td>Total Estimated Cost</td><td class="num">{{ aed(wo.estimatedCost(), 2) }}</td></tr>
+              <tr><td>Labor Cost ({{ wo.laborHoursTotal() }} h)</td><td class="num">{{ inr(wo.laborTotal(), 2) }}</td></tr>
+              <tr><td>Spare Parts / Materials</td><td class="num">{{ inr(wo.materialsCost(), 2) }}</td></tr>
+              <tr><td>Other Costs</td><td class="num">{{ inr(wo.otherTotal(), 2) }}</td></tr>
+              <tr><td>Total Estimated Cost</td><td class="num">{{ inr(wo.estimatedCost(), 2) }}</td></tr>
             </tbody>
-            <tfoot><tr><td>Actual Cost</td><td class="num">{{ aed(wo.actualCost(), 2) }}</td></tr></tfoot>
+            <tfoot><tr><td>Actual Cost</td><td class="num">{{ inr(wo.actualCost(), 2) }}</td></tr></tfoot>
           </table>
         </section>
       }

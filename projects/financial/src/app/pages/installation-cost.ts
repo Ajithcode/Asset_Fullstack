@@ -1,26 +1,14 @@
 import { ChartColumn, CircleCheck, Clock, Coins, FileText, HardHat, List, MapPin, Snowflake, SquareCheck, TriangleAlert, Users, Wrench, Settings } from 'lucide-angular';
+import { FinLedger, sampleDay } from 'shared-ui';
 import { FinPageConfig, Row } from '../shared/fin.models';
 import { inr, daysInclusive, toNumber } from '../shared/fin-format';
 import { CATEGORIES } from './common';
-
-const RAW: [string, string, string, string, string, string, number, string, string, string][] = [
-  ['INS-2026-0142', 'AST-0004 – HVAC Chiller 120 TR', 'HVAC', 'Riverside Plant – Zone A', 'Installation & Commissioning', 'CoolTech Ltd', 85_000, '02 Nov 2026', '06 Nov 2026', 'Completed'],
-  ['INS-2026-0139', 'AST-0006 – Air Handling Unit', 'HVAC', 'Riverside Plant – Zone C', 'Installation', 'PowerCare Ltd', 28_000, '30 Oct 2026', '31 Oct 2026', 'Completed'],
-  ['INS-2026-0136', 'AST-0002 – Diesel Generator 500 kVA', 'Electrical', 'Riverside Plant – Zone B', 'Installation & Testing', 'LiftServ Ltd', 120_000, '25 Oct 2026', '29 Oct 2026', 'Completed'],
-  ['INS-2026-0131', 'AST-0008 – Transformer 1 MVA', 'ELV', 'Riverside Plant – Zone A', 'Installation', 'SecureVision', 65_000, '20 Oct 2026', '24 Oct 2026', 'Completed'],
-  ['INS-2026-0128', 'AST-0028 – CCTV Camera - Dome', 'Security', 'Riverside Plant – Zone A', 'Installation & Configuration', 'Identech', 42_000, '18 Oct 2026', '21 Oct 2026', 'Completed'],
-  ['INS-2026-0125', 'AST-0012 – Electric Forklift 2 Ton', 'Mechanical', 'Riverside Plant – Zone A', 'Installation & Commissioning', 'MetroMaintain', 32_000, '15 Oct 2026', '19 Oct 2026', 'In Progress'],
-  ['INS-2026-0122', 'AST-0027 – Fire Alarm Panel', 'Fire & Safety', 'Riverside Plant – Zone A', 'Installation & Testing', 'SafeGuard', 18_500, '12 Oct 2026', '16 Oct 2026', 'In Progress'],
-  ['INS-2026-0119', 'AST-0054 – UPS 60 kVA', 'Electrical', 'Tech Park Office – Floor 2', 'Installation', 'PowerCare Ltd', 26_000, '10 Oct 2026', '13 Oct 2026', 'Completed'],
-  ['INS-2026-0117', 'AST-0045 – CCTV Camera - Bullet', 'Access Control', 'Central Warehouse – Zone B', 'Installation & Integration', 'BuildLink Services', 15_000, '08 Oct 2026', '11 Oct 2026', 'Delayed'],
-  ['INS-2026-0113', 'AST-0049 – Business Laptop 14"', 'IT', 'Tech Park Office – Floor 2', 'Rack Setup & Installation', 'MetroMaintain', 21_500, '05 Oct 2026', '07 Oct 2026', 'Completed']
-];
 
 function compute(row: Row): Row {
   return { ...row, period: String(row['startDate'] ?? '').slice(-4) || '-' };
 }
 
-/** Splits the cost the way the Chiller's installation breaks down (site 10/85, labor 40/85, testing 20/85, misc the rest) */
+/** Splits the cost of an installation (site 10/85, labor 40/85, testing 20/85, misc the rest) */
 function breakdown(total: number): [string, number][] {
   const site = Math.round((total * 10) / 85);
   const labor = Math.round((total * 40) / 85);
@@ -28,7 +16,13 @@ function breakdown(total: number): [string, number][] {
   return [['Site Preparation', site], ['Installation (Labor)', labor], ['Commissioning & Testing', testing], ['Misc. (Consumables, Travel, etc.)', total - site - labor - testing]];
 }
 
-export const INSTALLATION_COST: FinPageConfig = {
+export const INSTALLATION_COST = (l: FinLedger): FinPageConfig => {
+  const rows = l.installation;
+  const total = rows.reduce((t, r) => t + r.cost, 0);
+  const ytd = rows.filter((r) => r.startIso >= sampleDay(-730)).reduce((t, r) => t + r.cost, 0);
+  const count = (st: string) => rows.filter((r) => r.status === st).length;
+  const pct = (n: number) => ` (${rows.length ? ((n / rows.length) * 100).toFixed(1) : '0.0'}%)`;
+  return {
   slug: 'installation-cost',
   title: 'Installation Cost',
   subtitle: 'Track and manage installation, commissioning, and setup costs for assets.',
@@ -36,13 +30,13 @@ export const INSTALLATION_COST: FinPageConfig = {
   addLabel: 'Add Installation',
   actions: ['import', 'export'],
   kpis: [
-    { label: 'Total Installations', value: '1,248', icon: HardHat, tone: 'purple' },
-    { label: 'Total Installation Cost', value: 'INR 8,460,000', icon: Coins, tone: 'green' },
-    { label: 'This Year (YTD)', value: 'INR 2,750,000', icon: Coins, tone: 'purple' },
-    { label: 'Avg. Installation per Asset', value: 'INR 6,782', icon: ChartColumn, tone: 'purple' },
-    { label: 'Completed', value: '1,186', suffix: ' (95.0%)', icon: CircleCheck, tone: 'green' },
-    { label: 'In Progress', value: '38', suffix: ' (3.0%)', icon: Clock, tone: 'amber' },
-    { label: 'Delayed', value: '24', suffix: ' (2.0%)', icon: TriangleAlert, tone: 'red' }
+    { label: 'Total Installations', value: String(rows.length), icon: HardHat, tone: 'purple' },
+    { label: 'Total Installation Cost', value: inr(total), icon: Coins, tone: 'green' },
+    { label: 'Last 24 Months', value: inr(ytd), icon: Coins, tone: 'purple' },
+    { label: 'Avg. Installation per Asset', value: inr(rows.length ? Math.round(total / rows.length) : 0), icon: ChartColumn, tone: 'purple' },
+    { label: 'Completed', value: String(count('Completed')), suffix: pct(count('Completed')), icon: CircleCheck, tone: 'green' },
+    { label: 'In Progress', value: String(count('In Progress')), suffix: pct(count('In Progress')), icon: Clock, tone: 'amber' },
+    { label: 'Delayed', value: String(count('Delayed')), suffix: pct(count('Delayed')), icon: TriangleAlert, tone: 'red' }
   ],
   tabs: [
     { label: 'Installation Register', icon: List, view: { kind: 'main' } },
@@ -57,7 +51,7 @@ export const INSTALLATION_COST: FinPageConfig = {
       { key: 'installationId', label: 'Installation ID', link: true },
       { key: 'asset', label: 'Asset ID / Name', required: true },
       { key: 'site', label: 'Site / Location', required: true },
-      { key: 'installationType', label: 'Installation Type', options: ['Installation', 'Installation & Commissioning', 'Installation & Testing', 'Installation & Configuration', 'Installation & Integration', 'Rack Setup & Installation'] },
+      { key: 'installationType', label: 'Installation Type', options: ['Installation', 'Installation & Commissioning', 'Installation & Testing'] },
       { key: 'vendor', label: 'Vendor / Team', required: true },
       { key: 'cost', label: 'Install Cost (INR)', type: 'money', bold: true, required: true },
       { key: 'startDate', label: 'Start Date', type: 'date', required: true },
@@ -69,13 +63,11 @@ export const INSTALLATION_COST: FinPageConfig = {
       { key: 'invoice', label: 'Vendor Invoice', hidden: true },
       { key: 'period', label: 'Period', hidden: true, computed: true }
     ],
-    rows: RAW.map(([installationId, asset, category, site, installationType, vendor, cost, startDate, endDate, status]) => {
-      const chiller = installationId === 'INS-2026-0142';
-      return compute({
-        installationId, asset, category, site, installationType, vendor, cost, startDate, endDate, status,
-        workOrder: chiller ? 'WO-2026-0781' : '-', project: chiller ? 'CHILLER-UPGRADE-2026' : '-', invoice: chiller ? 'INV-2026-0567' : '-'
-      });
-    }),
+    rows: rows.map((r) =>
+      compute({
+        installationId: r.id, asset: `${r.tag} – ${r.name}`, category: r.category, site: r.site, installationType: r.type, vendor: r.vendor, cost: r.cost,
+        startDate: r.start, endDate: r.end, status: r.status, workOrder: r.workOrder, project: '-', invoice: '-'
+      })),
     idKey: 'installationId',
     dateKey: 'startDate',
     searchKeys: ['installationId', 'asset', 'site', 'vendor', 'project'],
@@ -117,4 +109,5 @@ export const INSTALLATION_COST: FinPageConfig = {
       ]
     ]
   }]
+};
 };

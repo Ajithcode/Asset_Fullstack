@@ -1,24 +1,13 @@
 import { CellValue, Row } from '../shared/fin.models';
 import { toNumber } from '../shared/fin-format';
-import { SAMPLE_ASSETS, SAMPLE_NOW, mockOnly } from 'shared-ui';
+import { FIN_YEAR, SAMPLE_NOW, SampleAsset, sampleDay } from 'shared-ui';
 
 /** Straight-line depreciation over 8 years down to a 10% residual value (same rule as the Dashboard's book value). */
 const YEAR_MS = 365.25 * 86_400_000;
-const depreciation = (cost: number, purchaseDate: string): number => {
-  const age = Math.max(0, (SAMPLE_NOW.getTime() - new Date(purchaseDate).getTime()) / YEAR_MS);
-  return Math.round(cost * Math.min(0.9, age / 8 * 0.9));
+const depreciationAt = (cost: number, purchaseDate: string, at: Date): number => {
+  const age = Math.max(0, (at.getTime() - new Date(purchaseDate).getTime()) / YEAR_MS);
+  return Math.round(cost * Math.min(0.9, (age / 8) * 0.9));
 };
-
-/** Assets shared by the Accumulated Depreciation and Net Book Value registers: the whole shared register (60 assets). */
-const BASE = (): [string, string, string, string, string, number, number, string][] =>
-  mockOnly(
-    () =>
-      SAMPLE_ASSETS.map((a) => [
-        a.tag, a.name, a.category, `${a.siteName} – ${a.zone}`, a.department, a.cost, a.status === 'Disposed' ? Math.round(a.cost * 0.9) : depreciation(a.cost, a.purchaseDate),
-        a.status === 'Disposed' ? 'Disposed' : a.status === 'Active' || a.status === 'Checked Out' || a.status === 'In Storage' ? 'In Use' : 'Under Maint.'
-      ]),
-    []
-  );
 
 /** Fills Net Book Value and the two percentages from cost and accumulated depreciation */
 export function computeBookValue(row: Row): Row {
@@ -28,29 +17,61 @@ export function computeBookValue(row: Row): Row {
   return { ...row, nbv: cost - accum, pctDep: pct(accum), nbvPct: pct(cost - accum) };
 }
 
-export const DEPRECIATION_ASSETS: Row[] = BASE().map(([assetId, assetName, category, location, department, capitalizedCost, accumDep, status]) =>
-  computeBookValue({ assetId, assetName, category, location, department, capitalizedCost, accumDep, status })
-);
-
-const sum = (f: (r: Row) => number) => DEPRECIATION_ASSETS.reduce((t, r) => t + f(r), 0);
-
-/** Totals by asset category (whole register): [category, cost, accumulated depreciation, net book value] */
-export const CATEGORY_BOOK_VALUES: [string, number, number, number][] = [...new Set(DEPRECIATION_ASSETS.map((r) => String(r['category'])))].map((cat) => {
-  const rows = DEPRECIATION_ASSETS.filter((r) => r['category'] === cat);
-  const cost = rows.reduce((t, r) => t + toNumber(r['capitalizedCost']), 0);
-  const accum = rows.reduce((t, r) => t + toNumber(r['accumDep']), 0);
-  return [cat, cost, accum, cost - accum];
-});
-export const BOOK_TOTALS = { cost: sum((r) => toNumber(r['capitalizedCost'])), accum: sum((r) => toNumber(r['accumDep'])), nbv: sum((r) => toNumber(r['nbv'])) };
-
-/** Headline figures of the register, as the KPI tiles show them. */
 const fmt = (n: number) => `INR ${Math.round(n).toLocaleString('en-US')}`;
-export const BOOK_KPI = {
-  count: DEPRECIATION_ASSETS.length.toLocaleString('en-US'),
-  cost: fmt(BOOK_TOTALS.cost),
-  accum: fmt(BOOK_TOTALS.accum),
-  nbv: fmt(BOOK_TOTALS.nbv),
-  nbvPct: `${(BOOK_TOTALS.cost ? (BOOK_TOTALS.nbv / BOOK_TOTALS.cost) * 100 : 0).toFixed(1)}%`,
-  depPct: BOOK_TOTALS.cost ? Math.round((BOOK_TOTALS.accum / BOOK_TOTALS.cost) * 1000) / 10 : 0,
-  nbvPctNum: BOOK_TOTALS.cost ? Math.round((BOOK_TOTALS.nbv / BOOK_TOTALS.cost) * 1000) / 10 : 0
-};
+
+export interface YearBook {
+  label: string;
+  /** Total accumulated depreciation at the end of the year (today for the current year) */
+  accum: number;
+  nbv: number;
+  cost: number;
+}
+
+export interface BookModel {
+  rows: Row[];
+  /** [category, cost, accumulated depreciation, net book value] */
+  categories: [string, number, number, number][];
+  totals: { cost: number; accum: number; nbv: number };
+  kpi: { count: string; cost: string; accum: string; nbv: string; nbvPct: string; depPct: number; nbvPctNum: number; thisYear: number };
+  /** The last five year-ends */
+  years: YearBook[];
+}
+
+/** Book values of the given assets (the shared register, or the sites in scope): shared by the depreciation, net book value and report pages. */
+export function bookModel(assets: SampleAsset[]): BookModel {
+  const today = new Date(sampleDay(0) + 'T00:00:00');
+  const rows = assets.map((a) =>
+    computeBookValue({
+      assetId: a.tag, assetName: a.name, category: a.category, location: `${a.siteName} – ${a.zone}`, department: a.department, capitalizedCost: a.cost,
+      accumDep: a.status === 'Disposed' ? Math.round(a.cost * 0.9) : depreciationAt(a.cost, a.purchaseDate, SAMPLE_NOW),
+      status: a.status === 'Disposed' ? 'Disposed' : a.status === 'Active' || a.status === 'Checked Out' || a.status === 'In Storage' ? 'In Use' : 'Under Maint.'
+    })
+  );
+  const sum = (list: Row[], key: string) => list.reduce((t, r) => t + toNumber(r[key]), 0);
+  const categories = [...new Set(rows.map((r) => String(r['category'])))].map((cat): [string, number, number, number] => {
+    const list = rows.filter((r) => r['category'] === cat);
+    const cost = sum(list, 'capitalizedCost');
+    const accum = sum(list, 'accumDep');
+    return [cat, cost, accum, cost - accum];
+  });
+  const totals = { cost: sum(rows, 'capitalizedCost'), accum: sum(rows, 'accumDep'), nbv: sum(rows, 'nbv') };
+  const years: YearBook[] = [];
+  for (let y = FIN_YEAR - 4; y <= FIN_YEAR; y++) {
+    const at = y === FIN_YEAR ? today : new Date(y, 11, 31);
+    const held = assets.filter((a) => new Date(a.purchaseDate + 'T00:00:00') <= at && !(a.status === 'Disposed' && y === FIN_YEAR));
+    const cost = held.reduce((t, a) => t + a.cost, 0);
+    const accum = held.reduce((t, a) => t + depreciationAt(a.cost, a.purchaseDate, at), 0);
+    years.push({ label: y === FIN_YEAR ? `${y} (YTD)` : String(y), accum, nbv: cost - accum, cost });
+  }
+  const prevAccum = years[years.length - 2]?.accum ?? 0;
+  return {
+    rows, categories, totals, years,
+    kpi: {
+      count: rows.length.toLocaleString('en-US'), cost: fmt(totals.cost), accum: fmt(totals.accum), nbv: fmt(totals.nbv),
+      nbvPct: `${(totals.cost ? (totals.nbv / totals.cost) * 100 : 0).toFixed(1)}%`,
+      depPct: totals.cost ? Math.round((totals.accum / totals.cost) * 1000) / 10 : 0,
+      nbvPctNum: totals.cost ? Math.round((totals.nbv / totals.cost) * 1000) / 10 : 0,
+      thisYear: Math.max(0, (years[years.length - 1]?.accum ?? 0) - prevAccum)
+    }
+  };
+}

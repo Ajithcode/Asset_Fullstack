@@ -1,3 +1,4 @@
+import { SAMPLE_STAFF } from 'shared-ui';
 /* DEMO MODE: lists shared by the People masters until they come from the API. */
 
 export type PersonStatus = 'Active' | 'On Duty' | 'On Leave' | 'Inactive';
@@ -15,14 +16,8 @@ export const DESIGNATIONS = [
 export const EMPLOYMENT_TYPES = ['Permanent', 'Contract', 'Temporary', 'Intern'];
 export const ACCESS_ROLES = ['No access', 'Viewer', 'Requester', 'Technician', 'Supervisor', 'Administrator'];
 
-export const FIRST_NAMES = [
-  'Omar', 'Neha', 'Rahul', 'Layla', 'Vikram', 'Hana', 'Imran', 'Deepa', 'Yusuf', 'Anita', 'George', 'Mariam',
-  'Kiran', 'Noor', 'Thomas', 'Asha', 'Hassan', 'Lina', 'Pradeep', 'Sofia', 'Tariq', 'Meera', 'Joseph', 'Reem'
-];
-export const LAST_NAMES = [
-  'Khalil', 'Iyer', 'Menon', 'Haddad', 'Reddy', 'Saleh', 'Qureshi', 'Pillai', 'Farouk', 'Joseph', 'Mathew',
-  'Nasser', 'Rao', 'Hamdan', 'Varghese', 'Shetty', 'Al Amiri', 'Das', 'Fernandes', 'Kapoor', 'Ali', 'Thomas'
-];
+export const FIRST_NAMES = [...new Set(SAMPLE_STAFF.map((p) => p.name.split(' ')[0]))];
+export const LAST_NAMES = [...new Set(SAMPLE_STAFF.map((p) => p.name.split(' ').slice(1).join(' ')))];
 
 const AVATAR_COLORS = ['#4f46e5', '#0f766e', '#b45309', '#be123c', '#0369a1', '#7c3aed', '#15803d', '#c2410c'];
 
@@ -45,7 +40,7 @@ export function nextId(prefix: string, ids: string[], width = 3): string {
   return `${prefix}${String(max + 1).padStart(width, '0')}`;
 }
 
-export function slugEmail(name: string, domain = 'dcs.in'): string {
+export function slugEmail(name: string, domain = 'example.com'): string {
   return `${name.toLowerCase().replace(/[^a-z\s]/g, '').trim().replace(/\s+/g, '.')}@${domain}`;
 }
 

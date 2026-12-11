@@ -1,3 +1,4 @@
+import { mockOnly, sampleDMY } from 'shared-ui';
 export type LinkStatus = 'Active' | 'Inactive';
 
 export interface BizRecord {
@@ -57,16 +58,16 @@ export const MODULES: ModuleDef[] = [
   { name: 'People360 – Visitors', noLabel: 'Visitor ID', nameLabel: 'Name', from: 'People360' }
 ];
 
-export const RECORDS: BizRecord[] = [
-  { id: 'AST-000873', name: 'Generator', module: 'Asset360 – Assets', category: 'Power Equipment', location: 'Main Plant – Block A', icon: 'zap' },
-  { id: 'AST-000412', name: 'Chiller Unit 02', module: 'Asset360 – Assets', category: 'HVAC', location: 'Main Plant – Roof', icon: 'fan' },
-  { id: 'AST-001120', name: 'Fire Pump', module: 'Asset360 – Assets', category: 'Fire Safety', location: 'Utility Building', icon: 'flame' },
-  { id: 'WO-10234', name: 'Generator PM Service', module: 'Maintenance – Work Orders', category: 'Preventive', location: 'Main Plant – Block A', icon: 'wrench' },
-  { id: 'WO-10310', name: 'Chiller Compressor Repair', module: 'Maintenance – Work Orders', category: 'Corrective', location: 'Main Plant – Roof', icon: 'wrench' },
+export const RECORDS: BizRecord[] = mockOnly<BizRecord[]>(() => [
+  { id: 'AST-0002', name: 'Generator', module: 'Asset360 – Assets', category: 'Power Equipment', location: 'Riverside Plant – Block A', icon: 'zap' },
+  { id: 'AST-0012', name: 'Chiller Unit 02', module: 'Asset360 – Assets', category: 'HVAC', location: 'Riverside Plant – Roof', icon: 'fan' },
+  { id: 'AST-0008', name: 'Fire Pump', module: 'Asset360 – Assets', category: 'Fire Safety', location: 'Utility Building', icon: 'flame' },
+  { id: 'WO-10234', name: 'Generator PM Service', module: 'Maintenance – Work Orders', category: 'Preventive', location: 'Riverside Plant – Block A', icon: 'wrench' },
+  { id: 'WO-10310', name: 'Chiller Compressor Repair', module: 'Maintenance – Work Orders', category: 'Corrective', location: 'Riverside Plant – Roof', icon: 'wrench' },
   { id: 'INS-00981', name: 'Fire Panel Inspection', module: 'Inspection – Inspections', category: 'Safety', location: 'Utility Building', icon: 'search' },
-  { id: 'EMP-00218', name: 'Ananth Kumar', module: 'People360 – Employees', category: 'Engineering', location: 'Tech Park Office', icon: 'user' },
-  { id: 'VIS-04512', name: 'Daniel Smith', module: 'People360 – Visitors', category: 'Contractor Visit', location: 'Main Gate', icon: 'badge' }
-];
+  { id: 'EMP-00218', name: 'Aarav Mehta Kumar', module: 'People360 – Employees', category: 'Engineering', location: 'Tech Park Office', icon: 'user' },
+  { id: 'VIS-04512', name: 'Ananya Rao', module: 'People360 – Visitors', category: 'Contractor Visit', location: 'Main Gate', icon: 'badge' }
+], []);
 
 export const DOC_TYPES: { label: string; short: string }[] = [
   { label: 'Technical Document', short: 'Technical' },
@@ -86,47 +87,47 @@ const l = (n: number, record: string, name: string, type: string, version: strin
   ({ id: `LNK-${String(n).padStart(5, '0')}`, record, name, type, version, from, linkedOn, linkedBy, status: 'Active', size });
 
 export const SEED_LINKS: LinkedDoc[] = [
-  l(1, 'AST-000873', 'Generator_Manual.pdf', 'Technical', 'v2.0', 'Assets', '20 Nov 2026 10:24', 'Ananth', '5.2 MB'),
-  l(2, 'AST-000873', 'Warranty_Certificate.pdf', 'Warranty', 'v1.0', 'Assets', '20 Nov 2026 10:25', 'Ananth', '1.8 MB'),
-  l(3, 'AST-000873', 'AMC_Agreement.pdf', 'Contract', 'v1.1', 'Maintenance', '15 Oct 2026 14:10', 'Vijith', '2.3 MB'),
-  l(4, 'AST-000873', 'Installation_Report.pdf', 'Report', 'v1.0', 'Work Order', '12 Sep 2026 11:08', 'Syed Ali', '1.4 MB'),
-  l(5, 'AST-000873', 'Calibration_Certificate.pdf', 'Compliance', 'v1.0', 'Inspection', '05 Sep 2026 09:40', 'Karima', '760 KB'),
-  l(6, 'AST-000873', 'Asset_Photo.jpg', 'Image', 'v1.0', 'Assets', '01 Sep 2026 16:20', 'Ananth', '2.9 MB'),
-  l(7, 'AST-000412', 'Chiller_Datasheet.pdf', 'Technical', 'v1.0', 'Assets', '16 Nov 2026 12:10', 'Karima', '2.4 MB'),
-  l(8, 'AST-000412', 'Chiller_AMC_2026.pdf', 'Contract', 'v1.0', 'Maintenance', '02 Jan 2026 10:00', 'Vijith', '1.1 MB'),
-  l(9, 'AST-001120', 'Fire_Pump_Test_Report.pdf', 'Report', 'v1.2', 'Inspection', '09 Nov 2026 14:45', 'Syed Ali', '1.2 MB'),
-  l(10, 'WO-10234', 'WO-10234_Completion_Report.pdf', 'Report', 'v1.0', 'Work Order', '21 Nov 2026 17:05', 'Vijith', '1.7 MB'),
-  l(11, 'WO-10234', 'Generator_Manual.pdf', 'Technical', 'v2.0', 'Assets', '21 Nov 2026 08:30', 'Ananth', '5.2 MB'),
-  l(12, 'INS-00981', 'Fire_Panel_Inspection.pdf', 'Compliance', 'v1.0', 'Inspection', '09 Nov 2026 14:45', 'Syed Ali', '1.2 MB'),
-  l(13, 'EMP-00218', 'Ananth_Offer_Letter.pdf', 'Contract', 'v1.0', 'People360', '03 Feb 2025 09:00', 'Admin', '320 KB'),
-  l(14, 'VIS-04512', 'Visitor_NDA_Daniel_Smith.pdf', 'Contract', 'v1.0', 'People360', '25 Nov 2026 08:50', 'Karima', '180 KB')
+  l(1, 'AST-0002', 'Generator_Manual.pdf', 'Technical', 'v2.0', 'Assets', `${sampleDMY(-7)} 10:24`, 'Aarav Mehta', '5.2 MB'),
+  l(2, 'AST-0002', 'Warranty_Certificate.pdf', 'Warranty', 'v1.0', 'Assets', `${sampleDMY(-7)} 10:25`, 'Aarav Mehta', '1.8 MB'),
+  l(3, 'AST-0002', 'AMC_Agreement.pdf', 'Contract', 'v1.1', 'Maintenance', `${sampleDMY(-43)} 14:10`, 'Isha Verma', '2.3 MB'),
+  l(4, 'AST-0002', 'Installation_Report.pdf', 'Report', 'v1.0', 'Work Order', `${sampleDMY(-76)} 11:08`, 'Rohan Desai', '1.4 MB'),
+  l(5, 'AST-0002', 'Calibration_Certificate.pdf', 'Compliance', 'v1.0', 'Inspection', `${sampleDMY(-83)} 09:40`, 'Ananya Rao', '760 KB'),
+  l(6, 'AST-0002', 'Asset_Photo.jpg', 'Image', 'v1.0', 'Assets', `${sampleDMY(-87)} 16:20`, 'Aarav Mehta', '2.9 MB'),
+  l(7, 'AST-0012', 'Chiller_Datasheet.pdf', 'Technical', 'v1.0', 'Assets', `${sampleDMY(-11)} 12:10`, 'Ananya Rao', '2.4 MB'),
+  l(8, 'AST-0012', 'Chiller_AMC_2026.pdf', 'Contract', 'v1.0', 'Maintenance', `${sampleDMY(-329)} 10:00`, 'Isha Verma', '1.1 MB'),
+  l(9, 'AST-0008', 'Fire_Pump_Test_Report.pdf', 'Report', 'v1.2', 'Inspection', `${sampleDMY(-18)} 14:45`, 'Rohan Desai', '1.2 MB'),
+  l(10, 'WO-10234', 'WO-10234_Completion_Report.pdf', 'Report', 'v1.0', 'Work Order', `${sampleDMY(-6)} 17:05`, 'Isha Verma', '1.7 MB'),
+  l(11, 'WO-10234', 'Generator_Manual.pdf', 'Technical', 'v2.0', 'Assets', `${sampleDMY(-6)} 08:30`, 'Aarav Mehta', '5.2 MB'),
+  l(12, 'INS-00981', 'Fire_Panel_Inspection.pdf', 'Compliance', 'v1.0', 'Inspection', `${sampleDMY(-18)} 14:45`, 'Rohan Desai', '1.2 MB'),
+  l(13, 'EMP-00218', 'Aarav Mehta_Offer_Letter.pdf', 'Contract', 'v1.0', 'People360', `${sampleDMY(-662)} 09:00`, 'Admin', '320 KB'),
+  l(14, 'VIS-04512', 'Visitor_NDA_Daniel_Smith.pdf', 'Contract', 'v1.0', 'People360', `${sampleDMY(-2)} 08:50`, 'Ananya Rao', '180 KB')
 ];
 
-export const SEED_EVENTS: LinkEvent[] = [
-  { record: 'AST-000873', time: '20 Nov 2026 10:25', user: 'Ananth', action: 'Linked', document: 'Warranty_Certificate.pdf' },
-  { record: 'AST-000873', time: '20 Nov 2026 10:24', user: 'Ananth', action: 'Version updated (v1.0 → v2.0)', document: 'Generator_Manual.pdf' },
-  { record: 'AST-000873', time: '15 Oct 2026 14:10', user: 'Vijith', action: 'Linked', document: 'AMC_Agreement.pdf' },
-  { record: 'AST-000873', time: '12 Sep 2026 11:08', user: 'Syed Ali', action: 'Linked', document: 'Installation_Report.pdf' },
-  { record: 'AST-000873', time: '05 Sep 2026 09:40', user: 'Karima', action: 'Linked', document: 'Calibration_Certificate.pdf' },
-  { record: 'AST-000873', time: '02 Sep 2026 12:00', user: 'Vijith', action: 'Unlinked', document: 'Old_Warranty_2023.pdf' },
-  { record: 'AST-000873', time: '01 Sep 2026 16:20', user: 'Ananth', action: 'Linked', document: 'Asset_Photo.jpg' },
-  { record: 'AST-000412', time: '16 Nov 2026 12:10', user: 'Karima', action: 'Linked', document: 'Chiller_Datasheet.pdf' },
-  { record: 'WO-10234', time: '21 Nov 2026 17:05', user: 'Vijith', action: 'Linked', document: 'WO-10234_Completion_Report.pdf' }
-];
+export const SEED_EVENTS: LinkEvent[] = mockOnly<LinkEvent[]>(() => [
+  { record: 'AST-0002', time: `${sampleDMY(-7)} 10:25`, user: 'Aarav Mehta', action: 'Linked', document: 'Warranty_Certificate.pdf' },
+  { record: 'AST-0002', time: `${sampleDMY(-7)} 10:24`, user: 'Aarav Mehta', action: 'Version updated (v1.0 → v2.0)', document: 'Generator_Manual.pdf' },
+  { record: 'AST-0002', time: `${sampleDMY(-43)} 14:10`, user: 'Isha Verma', action: 'Linked', document: 'AMC_Agreement.pdf' },
+  { record: 'AST-0002', time: `${sampleDMY(-76)} 11:08`, user: 'Rohan Desai', action: 'Linked', document: 'Installation_Report.pdf' },
+  { record: 'AST-0002', time: `${sampleDMY(-83)} 09:40`, user: 'Ananya Rao', action: 'Linked', document: 'Calibration_Certificate.pdf' },
+  { record: 'AST-0002', time: `${sampleDMY(-86)} 12:00`, user: 'Isha Verma', action: 'Unlinked', document: 'Old_Warranty_2023.pdf' },
+  { record: 'AST-0002', time: `${sampleDMY(-87)} 16:20`, user: 'Aarav Mehta', action: 'Linked', document: 'Asset_Photo.jpg' },
+  { record: 'AST-0012', time: `${sampleDMY(-11)} 12:10`, user: 'Ananya Rao', action: 'Linked', document: 'Chiller_Datasheet.pdf' },
+  { record: 'WO-10234', time: `${sampleDMY(-6)} 17:05`, user: 'Isha Verma', action: 'Linked', document: 'WO-10234_Completion_Report.pdf' }
+], []);
 
-export const RELATED: RelatedRecord[] = [
-  { record: 'AST-000873', id: 'WO-10234', title: 'Generator PM Service', module: 'Maintenance', relation: 'Work order on asset', status: 'Completed' },
-  { record: 'AST-000873', id: 'INS-00981', title: 'Fire Panel Inspection', module: 'Inspection', relation: 'Same location', status: 'Completed' },
-  { record: 'AST-000873', id: 'PO-55120', title: 'Generator spare parts', module: 'Inventory', relation: 'Purchase order', status: 'In Progress' },
-  { record: 'AST-000873', id: 'CTR-0091', title: 'Generator AMC 2026', module: 'Financial', relation: 'Service contract', status: 'Active' },
-  { record: 'AST-000412', id: 'WO-10310', title: 'Chiller Compressor Repair', module: 'Maintenance', relation: 'Work order on asset', status: 'In Progress' },
-  { record: 'WO-10234', id: 'AST-000873', title: 'Generator', module: 'Asset360', relation: 'Asset of work order', status: 'Active' },
-  { record: 'WO-10234', id: 'EMP-00218', title: 'Ananth Kumar', module: 'People360', relation: 'Assigned technician', status: 'Active' },
-  { record: 'WO-10310', id: 'AST-000412', title: 'Chiller Unit 02', module: 'Asset360', relation: 'Asset of work order', status: 'Active' },
-  { record: 'INS-00981', id: 'AST-001120', title: 'Fire Pump', module: 'Asset360', relation: 'Inspected asset', status: 'Active' },
+export const RELATED: RelatedRecord[] = mockOnly<RelatedRecord[]>(() => [
+  { record: 'AST-0002', id: 'WO-10234', title: 'Generator PM Service', module: 'Maintenance', relation: 'Work order on asset', status: 'Completed' },
+  { record: 'AST-0002', id: 'INS-00981', title: 'Fire Panel Inspection', module: 'Inspection', relation: 'Same location', status: 'Completed' },
+  { record: 'AST-0002', id: 'PO-55120', title: 'Generator spare parts', module: 'Inventory', relation: 'Purchase order', status: 'In Progress' },
+  { record: 'AST-0002', id: 'CTR-0091', title: 'Generator AMC 2026', module: 'Financial', relation: 'Service contract', status: 'Active' },
+  { record: 'AST-0012', id: 'WO-10310', title: 'Chiller Compressor Repair', module: 'Maintenance', relation: 'Work order on asset', status: 'In Progress' },
+  { record: 'WO-10234', id: 'AST-0002', title: 'Generator', module: 'Asset360', relation: 'Asset of work order', status: 'Active' },
+  { record: 'WO-10234', id: 'EMP-00218', title: 'Aarav Mehta Kumar', module: 'People360', relation: 'Assigned technician', status: 'Active' },
+  { record: 'WO-10310', id: 'AST-0012', title: 'Chiller Unit 02', module: 'Asset360', relation: 'Asset of work order', status: 'Active' },
+  { record: 'INS-00981', id: 'AST-0008', title: 'Fire Pump', module: 'Asset360', relation: 'Inspected asset', status: 'Active' },
   { record: 'EMP-00218', id: 'WO-10234', title: 'Generator PM Service', module: 'Maintenance', relation: 'Assigned work order', status: 'Completed' },
   { record: 'VIS-04512', id: 'WO-10310', title: 'Chiller Compressor Repair', module: 'Maintenance', relation: 'Contractor visit for', status: 'In Progress' }
-];
+], []);
 
 export const KPI_SEED = { linkedDocs: 48720, recordsLinked: 12840, modules: 12, compliance: 100 };
 
@@ -140,7 +141,7 @@ export interface LinkForm {
 
 export const INITIAL_FORM: LinkForm = {
   module: 'Asset360 – Assets',
-  record: 'AST-000873',
+  record: 'AST-0002',
   files: [
     { name: 'Generator_Manual.pdf', size: Math.round(5.2 * 1024 * 1024) },
     { name: 'Warranty_Certificate.pdf', size: Math.round(1.8 * 1024 * 1024) }

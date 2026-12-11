@@ -2,14 +2,8 @@ import { BfzAddress, BfzRecord } from './bfz.model';
 
 /* Option lists and the blank record for the building / floor / zone form. Records come from the API. */
 
-export const COUNTRIES = ['United Arab Emirates', 'Saudi Arabia', 'Qatar', 'Oman', 'Kuwait', 'Bahrain', 'India'];
+export const COUNTRIES = ['India', 'United Kingdom', 'United States'];
 export const COUNTRY_FLAGS: Partial<Record<string, string>> = {
-  'United Arab Emirates': '🇦🇪',
-  'Saudi Arabia': '🇸🇦',
-  Qatar: '🇶🇦',
-  Oman: '🇴🇲',
-  Kuwait: '🇰🇼',
-  Bahrain: '🇧🇭',
   India: '🇮🇳'
 };
 

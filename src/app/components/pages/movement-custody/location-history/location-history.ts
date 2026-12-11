@@ -1,6 +1,6 @@
 import { Component, DestroyRef, computed, effect, inject, signal, untracked } from '@angular/core';
 import { NgTemplateOutlet } from '@angular/common';
-import { DateScopeService } from 'shared-ui';
+import { DateScopeService, mockOnly, shellDates, shellDateText, SiteScopeService, shellAssetFacts } from 'shared-ui';
 import { McBreadcrumb } from '../mc-breadcrumb/mc-breadcrumb';
 import { FormsModule } from '@angular/forms';
 
@@ -20,7 +20,7 @@ interface EventExtra {
   latLong: string;
 }
 
-const EXTRA: Record<string, EventExtra> = {
+const EXTRA: Record<string, EventExtra> = mockOnly(() => ({
   'EVT-24-118207': { confidence: 96, distance: null, rssi: -61, battery: 82, received: '18 Nov 2026, 01:16 PM (+2 s)', xyz: '41.2, 18.6, 1.1', latLong: '25.20481, 55.27106' },
   'EVT-24-118154': { confidence: 88, distance: 46, rssi: -67, battery: 82, received: '18 Nov 2026, 01:04 PM (+3 s)', xyz: '28.4, 11.0, 1.1', latLong: '25.20476, 55.27091' },
   'EVT-24-117630': { confidence: 94, distance: null, rssi: -63, battery: 83, received: '16 Nov 2026, 03:48 PM (+2 s)', xyz: '27.9, 10.4, 1.1', latLong: '25.20474, 55.27089' },
@@ -31,12 +31,12 @@ const EXTRA: Record<string, EventExtra> = {
   'EVT-24-112930': { confidence: 79, distance: null, rssi: -58, battery: null, received: '05 Nov 2026, 02:05 PM (+5 s)', xyz: '—', latLong: '—' },
   'EVT-24-111508': { confidence: 90, distance: null, rssi: -55, battery: null, received: '02 Nov 2026, 11:00 AM (+4 s)', xyz: '—', latLong: '—' },
   'EVT-24-110021': { confidence: 100, distance: null, rssi: null, battery: null, received: '01 Nov 2026, 09:15 AM (+0 s)', xyz: '—', latLong: '—' }
-};
+}), {} as Record<string, EventExtra>);
 
 /** Location master ids (LM – Locations). */
 const LOC_IDS: [string, string][] = [
-  ['Line-01', 'LOC-PA-SF-L01'], ['Line-02', 'LOC-PA-SF-L02'], ['Line-03', 'LOC-PA-SF-L03'],
-  ['Maintenance Store', 'LOC-PA-MS'], ['Assembly', 'LOC-PA-ASM'], ['Receiving Bay', 'LOC-PA-RCV']
+  ['Zone A', 'LOC-PA-SF-L01'], ['Zone B', 'LOC-PA-SF-L02'], ['Zone C', 'LOC-PA-SF-L03'],
+  ['Store', 'LOC-PA-MS'], ['Assembly', 'LOC-PA-ASM'], ['Receiving Bay', 'LOC-PA-RCV']
 ];
 const locId = (s: string | undefined): string => (s ? LOC_IDS.find(([k]) => s.includes(k))?.[1] ?? '—' : '—');
 
@@ -93,7 +93,7 @@ function fmtDuration(mins: number): string {
 
 /** Approximate centre of each zone on the floor plan (percent), used by map playback. */
 const ZONE_POS: [string, number, number][] = [
-  ['Line-01', 44, 14], ['Line-02', 53, 52], ['Line-03', 85, 40],
+  ['Zone A', 44, 14], ['Zone B', 53, 52], ['Zone C', 85, 40],
   ['Maintenance', 15, 77], ['Assembly', 52, 89], ['Receiving', 11, 27], ['Store', 11, 27]
 ];
 
@@ -105,21 +105,21 @@ const ZONE_POS: [string, number, number][] = [
   styleUrls: ['./location-history.css', './location-history-ext.css']
 })
 export class LocationHistory {
-  readonly firstSeen = '01 Nov 2026, 09:15 AM';
-  readonly lastSeen = '18 Nov 2026, 05:28 PM';
+  readonly firstSeen = shellDateText('01 Nov 2026, 09:15 AM', '2026-11-18');
+  readonly lastSeen = shellDateText('18 Nov 2026, 05:28 PM', '2026-11-18');
 
-  private readonly raw: RawRow[] = [
-    { eventId: 'EVT-24-118207', date: '18 Nov 2026, 01:16 PM', from: 'Plant A › Shop Floor › Line-02', type: 'Stationary', custodian: 'Rohan Desai', source: 'BLE', arrival: '18 Nov 2026, 01:16 PM', departure: null, movementRef: null, authorization: null, kind: 'Observed', geofence: 'Entry: Line-02', inferred: false },
-    { eventId: 'EVT-24-118154', date: '18 Nov 2026, 01:04 PM', from: 'Line-01', to: 'Line-02', type: 'Movement', custodian: 'Rohan Desai', source: 'BLE', arrival: '18 Nov 2026, 01:16 PM', departure: '18 Nov 2026, 01:04 PM', movementRef: 'MR-2026-01477', authorization: 'Authorized', kind: 'Observed', geofence: 'Exit: Line-01 → Entry: Line-02', inferred: true },
-    { eventId: 'EVT-24-117630', date: '16 Nov 2026, 03:48 PM', from: 'Plant A › Shop Floor › Line-01', type: 'Stationary', custodian: 'Rohan Desai', source: 'BLE', arrival: '16 Nov 2026, 03:48 PM', departure: '18 Nov 2026, 01:04 PM', movementRef: null, authorization: null, kind: 'Observed', geofence: 'Entry: Line-01', inferred: false },
-    { eventId: 'EVT-24-117588', date: '16 Nov 2026, 03:40 PM', from: 'Maintenance Store', to: 'Line-01', type: 'Movement', custodian: 'Maintenance Team', source: 'BLE', arrival: '16 Nov 2026, 03:48 PM', departure: '16 Nov 2026, 03:40 PM', movementRef: null, authorization: 'Unauthorized', kind: 'Observed', geofence: 'Exit: Maintenance Store → Entry: Line-01', inferred: true },
-    { eventId: 'EVT-24-117402', date: '16 Nov 2026, 10:20 AM', from: 'Plant A › Maintenance Store', type: 'Transfer In', custodian: 'Maintenance Team', source: 'Custody System', arrival: '16 Nov 2026, 10:20 AM', departure: '16 Nov 2026, 03:40 PM', movementRef: 'TRF-2026-00418', authorization: 'Authorized', kind: 'Authorized Transfer', geofence: 'Inside: Maintenance Store', inferred: false },
-    { eventId: 'EVT-24-115219', date: '12 Nov 2026, 04:05 PM', from: 'Line-03', to: 'Maintenance Store', type: 'Transfer Out', custodian: 'Rohan Desai', source: 'Movement Request', arrival: '12 Nov 2026, 04:20 PM', departure: '12 Nov 2026, 04:05 PM', movementRef: 'TRF-2026-00418', authorization: 'Authorized', kind: 'Authorized Transfer', geofence: 'Exit: Line-03 → Entry: Maintenance Store', inferred: true },
-    { eventId: 'EVT-24-114077', date: '10 Nov 2026, 09:30 AM', from: 'Plant A › Shop Floor › Line-03', type: 'Stationary', custodian: 'Rohan Desai', source: 'BLE', arrival: '10 Nov 2026, 09:30 AM', departure: '12 Nov 2026, 04:05 PM', movementRef: null, authorization: null, kind: 'Observed', geofence: 'Inside: Line-03', inferred: false },
-    { eventId: 'EVT-24-112930', date: '05 Nov 2026, 02:05 PM', from: 'Assembly', to: 'Line-03', type: 'Movement', custodian: 'Production Team', source: 'RFID', arrival: '05 Nov 2026, 02:15 PM', departure: '05 Nov 2026, 02:05 PM', movementRef: 'MR-2026-01311', authorization: 'Authorized', kind: 'Observed', geofence: 'Exit: Assembly → Entry: Line-03', inferred: true },
-    { eventId: 'EVT-24-111508', date: '02 Nov 2026, 11:00 AM', from: 'Plant A › Assembly', type: 'Stationary', custodian: 'Production Team', source: 'RFID', arrival: '02 Nov 2026, 11:00 AM', departure: '05 Nov 2026, 02:05 PM', movementRef: null, authorization: null, kind: 'Observed', geofence: 'Inside: Assembly', inferred: false },
-    { eventId: 'EVT-24-110021', date: '01 Nov 2026, 09:15 AM', from: 'Plant A › Receiving Bay', type: 'Check-In', custodian: 'Stores Team', source: 'Manual', arrival: '01 Nov 2026, 09:15 AM', departure: '02 Nov 2026, 06:00 AM', movementRef: 'GRN-2026-08812', authorization: 'Authorized', kind: 'Authorized Transfer', geofence: 'Entry: Receiving Bay', inferred: false }
-  ];
+  private readonly raw: RawRow[] = mockOnly(() => shellDates<RawRow[]>([
+    { eventId: 'EVT-24-118207', date: '18 Nov 2026, 01:16 PM', from: 'Riverside Plant › Zone A', type: 'Stationary', custodian: 'Rohan Desai', source: 'BLE', arrival: '18 Nov 2026, 01:16 PM', departure: null, movementRef: null, authorization: null, kind: 'Observed', geofence: 'Entry: Zone B', inferred: false },
+    { eventId: 'EVT-24-118154', date: '18 Nov 2026, 01:04 PM', from: 'Zone A', to: 'Zone B', type: 'Movement', custodian: 'Rohan Desai', source: 'BLE', arrival: '18 Nov 2026, 01:16 PM', departure: '18 Nov 2026, 01:04 PM', movementRef: 'MR-2026-01477', authorization: 'Authorized', kind: 'Observed', geofence: 'Exit: Zone A → Entry: Zone B', inferred: true },
+    { eventId: 'EVT-24-117630', date: '16 Nov 2026, 03:48 PM', from: 'Riverside Plant › Zone A', type: 'Stationary', custodian: 'Rohan Desai', source: 'BLE', arrival: '16 Nov 2026, 03:48 PM', departure: '18 Nov 2026, 01:04 PM', movementRef: null, authorization: null, kind: 'Observed', geofence: 'Entry: Zone A', inferred: false },
+    { eventId: 'EVT-24-117588', date: '16 Nov 2026, 03:40 PM', from: 'Store', to: 'Zone A', type: 'Movement', custodian: 'Maintenance Team', source: 'BLE', arrival: '16 Nov 2026, 03:48 PM', departure: '16 Nov 2026, 03:40 PM', movementRef: null, authorization: 'Unauthorized', kind: 'Observed', geofence: 'Exit: Store → Entry: Zone A', inferred: true },
+    { eventId: 'EVT-24-117402', date: '16 Nov 2026, 10:20 AM', from: 'Riverside Plant › Store', type: 'Transfer In', custodian: 'Maintenance Team', source: 'Custody System', arrival: '16 Nov 2026, 10:20 AM', departure: '16 Nov 2026, 03:40 PM', movementRef: 'TRF-2026-00418', authorization: 'Authorized', kind: 'Authorized Transfer', geofence: 'Inside: Store', inferred: false },
+    { eventId: 'EVT-24-115219', date: '12 Nov 2026, 04:05 PM', from: 'Zone C', to: 'Store', type: 'Transfer Out', custodian: 'Rohan Desai', source: 'Movement Request', arrival: '12 Nov 2026, 04:20 PM', departure: '12 Nov 2026, 04:05 PM', movementRef: 'TRF-2026-00418', authorization: 'Authorized', kind: 'Authorized Transfer', geofence: 'Exit: Zone C → Entry: Store', inferred: true },
+    { eventId: 'EVT-24-114077', date: '10 Nov 2026, 09:30 AM', from: 'Riverside Plant › Zone A', type: 'Stationary', custodian: 'Rohan Desai', source: 'BLE', arrival: '10 Nov 2026, 09:30 AM', departure: '12 Nov 2026, 04:05 PM', movementRef: null, authorization: null, kind: 'Observed', geofence: 'Inside: Zone C', inferred: false },
+    { eventId: 'EVT-24-112930', date: '05 Nov 2026, 02:05 PM', from: 'Assembly', to: 'Zone C', type: 'Movement', custodian: 'Production Team', source: 'RFID', arrival: '05 Nov 2026, 02:15 PM', departure: '05 Nov 2026, 02:05 PM', movementRef: 'MR-2026-01311', authorization: 'Authorized', kind: 'Observed', geofence: 'Exit: Assembly → Entry: Zone C', inferred: true },
+    { eventId: 'EVT-24-111508', date: '02 Nov 2026, 11:00 AM', from: 'Riverside Plant › Assembly', type: 'Stationary', custodian: 'Production Team', source: 'RFID', arrival: '02 Nov 2026, 11:00 AM', departure: '05 Nov 2026, 02:05 PM', movementRef: null, authorization: null, kind: 'Observed', geofence: 'Inside: Assembly', inferred: false },
+    { eventId: 'EVT-24-110021', date: '01 Nov 2026, 09:15 AM', from: 'Riverside Plant › Receiving Bay', type: 'Check-In', custodian: 'Stores Team', source: 'Manual', arrival: '01 Nov 2026, 09:15 AM', departure: '02 Nov 2026, 06:00 AM', movementRef: 'GRN-2026-08812', authorization: 'Authorized', kind: 'Authorized Transfer', geofence: 'Entry: Receiving Bay', inferred: false }
+  ], '2026-11-18'), []);
 
   /** Dwell time and movement duration are computed from the arrival / departure timestamps. */
   readonly rows: HistoryRow[] = this.raw.map((r) => {
@@ -133,14 +133,24 @@ export class LocationHistory {
   /** Total duration = Last Seen − First Seen (computed, not typed in). */
   readonly totalDuration = fmtDuration(toMinutes(this.lastSeen) - toMinutes(this.firstSeen));
 
-  readonly kpis = [
-    { label: 'Asset', value: 'CNC-00123', sub: 'CNC Machine', tone: 'purple' },
-    { label: 'Total Locations', value: '12', tone: 'green' },
-    { label: 'Total Movements', value: '26', tone: 'blue' },
-    { label: 'Total Duration', value: this.totalDuration, sub: 'Last Seen − First Seen', tone: 'violet' },
-    { label: 'First Seen', value: this.firstSeen, tone: 'amber', small: true },
-    { label: 'Last Seen', value: this.lastSeen, tone: 'lilac', small: true }
-  ];
+  /** The tracked asset of this history (a pallet jack at Riverside Plant). */
+  readonly asset = shellAssetFacts('AST-0015');
+  /** Site chosen in the header: the history is shown when the asset's site is selected (or all sites). */
+  private readonly siteScope = inject(SiteScopeService);
+  readonly inScope = computed(() => this.siteScope.matches(this.asset.location));
+
+  readonly kpis = computed(() => {
+    const l = this.inScope() ? this.rows : [];
+    const places = new Set(l.map((r) => (r.to ?? r.from).split(' › ').pop())).size;
+    return [
+      { label: 'Asset', value: this.asset.tag, sub: this.asset.name, tone: 'purple', small: false },
+      { label: 'Total Locations', value: String(places), tone: 'green', small: false },
+      { label: 'Total Movements', value: String(l.filter((r) => !!r.to).length), tone: 'blue', small: false },
+      { label: 'Total Duration', value: this.totalDuration, sub: 'Last Seen − First Seen', tone: 'violet', small: false },
+      { label: 'First Seen', value: this.firstSeen, tone: 'amber', small: true },
+      { label: 'Last Seen', value: this.lastSeen, tone: 'lilac', small: true }
+    ];
+  });
 
   readonly types = ['Stationary', 'Movement', 'Transfer In', 'Transfer Out', 'Check-In'];
   readonly custodians = [...new Set(this.rows.map((r) => r.custodian))];
@@ -180,7 +190,7 @@ export class LocationHistory {
 
   readonly filtered = computed(() => {
     const f = this.applied();
-    return this.rows.filter(
+    return (this.inScope() ? this.rows : []).filter(
       (r) =>
         this.dateScope.matches(r.date) &&
         (!f.location || (r.from + (r.to ?? '')).includes(f.location)) &&
@@ -326,7 +336,7 @@ export class LocationHistory {
     return [
       { label: 'Event ID', value: r.eventId, src: 'BE' },
       { label: 'Tenant ID', value: 'TEN-0007 (Assets360 Demo)', src: 'BE' },
-      { label: 'Asset ID', value: 'CNC-00123', src: 'LM' },
+      { label: 'Asset ID', value: 'AST-0015', src: 'LM' },
       { label: 'Tag ID', value: tag, src: 'FD' },
       { label: 'Device ID', value: auto ? (r.source === 'RFID' ? 'RDR-PA-ASM-02' : 'GW-PA-SF-07') : '—', src: 'FD' },
       { label: 'Technology', value: r.source, src: 'FD' },

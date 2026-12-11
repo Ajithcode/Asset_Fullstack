@@ -7,6 +7,7 @@
  */
 import { DataSource } from '../shared/wip-reference.data';
 import { rd } from '../shared/wip-dates';
+import { mockOnly } from 'shared-ui';
 
 export type MatCategory = 'Electronic Component' | 'PCB / Substrate' | 'Sub-assembly' | 'Raw Material' | 'Consumable' | 'Mechanical' | 'Packaging';
 
@@ -75,7 +76,7 @@ export interface JobMaterialPlan {
 /** Simulated "now" for the sample data (same clock as the other WIP review screens). */
 export const MR_NOW = rd('2026-11-18T08:41');
 
-export const JOB_PLANS: JobMaterialPlan[] = [
+export const JOB_PLANS: JobMaterialPlan[] = mockOnly(() => [
   {
     jobCode: 'JO-000785', scheduledStart: rd('2026-11-17T08:00'), bomRev: 'BOM-PCB220 rev C',
     stages: [
@@ -117,7 +118,7 @@ export const JOB_PLANS: JobMaterialPlan[] = [
       { stage: 'STG-03 Palletise', station: 'ST-P3 Palletise', start: rd('2026-11-14T09:00') }
     ]
   }
-];
+], []);
 
 export const ALTERNATES: AlternateMaterial[] = [
   { code: 'EC-MCU-F405', description: 'MCU STM32F405RGT6 (pin-compatible)', onHand: 140, warehouse: 'WH-EL-01', bin: 'EL-B04-02', note: 'Approved ECN-2291, firmware v4.2+' },

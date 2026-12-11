@@ -27,7 +27,7 @@
     </div>
     <div class="chips">
       <div class="chip"><lucide-icon class="ic" [img]="I.Wrench" [size]="26" /><div><small>Covered Assets</small><strong>12</strong><span class="u">HVAC Units</span></div></div>
-      <div class="chip"><lucide-icon class="ic" [img]="I.ShieldCheck" [size]="26" /><div><small>Contract Value</small><strong>{{ aed(c.value) }}</strong></div></div>
+      <div class="chip"><lucide-icon class="ic" [img]="I.ShieldCheck" [size]="26" /><div><small>Contract Value</small><strong>{{ inr(c.value) }}</strong></div></div>
       <div class="chip"><lucide-icon class="ic" [img]="I.CalendarDays" [size]="26" /><div><small>Next Service</small><strong>{{ c.nextService }}</strong><span class="u">(Preventive)</span></div></div>
     </div>
   </div>
@@ -78,7 +78,7 @@
         <div class="col">
           <div class="panel card a-fin">
             <h3><lucide-icon [img]="I.Database" [size]="18" /> Financial Summary</h3>
-            <div class="fin"><div>Contract Value<strong>{{ aed(c.value) }}</strong></div><div>Billed (YTD)<strong>{{ aed(billed()) }}</strong></div><div>Balance<strong>{{ aed(c.value - billed()) }}</strong></div></div>
+            <div class="fin"><div>Contract Value<strong>{{ inr(c.value) }}</strong></div><div>Billed (YTD)<strong>{{ inr(billed()) }}</strong></div><div>Balance<strong>{{ inr(c.value - billed()) }}</strong></div></div>
           </div>
           <div class="panel card a-sla">
             <h3><lucide-icon [img]="I.Target" [size]="18" /> SLA Performance (YTD)</h3>
@@ -129,7 +129,7 @@
     @case ('costs') {
       <div class="panel card"><h3>Costs &amp; Billing</h3>
         <table><thead><tr><th>Invoice</th><th>Date</th><th>Amount</th><th>Status</th></tr></thead>
-          <tbody>@for (i of invoices; track i[0]) { <tr><td>{{ i[0] }}</td><td>{{ i[1] }}</td><td>{{ aed(i[2]) }}</td><td><span [class]="'st ' + (i[3] === 'Paid' ? 'ok' : 'warn')">{{ i[3] }}</span></td></tr> }</tbody></table></div>
+          <tbody>@for (i of invoices; track i[0]) { <tr><td>{{ i[0] }}</td><td>{{ i[1] }}</td><td>{{ inr(i[2]) }}</td><td><span [class]="'st ' + (i[3] === 'Paid' ? 'ok' : 'warn')">{{ i[3] }}</span></td></tr> }</tbody></table></div>
     }
     @case ('documents') {
       <div class="panel card"><h3>Documents</h3>

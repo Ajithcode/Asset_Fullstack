@@ -6,7 +6,7 @@ import {
   Layers, Link, LucideAngularModule, MapPin, MessageSquare, Minus, Package, Plus, Printer, RotateCcw, Save, ScanBarcode, Search, Share2,
   ShoppingCart, SlidersHorizontal, Timer, Trash2, TriangleAlert, Undo2, UserRound, Wallet, Wrench, X, Zap, ArrowRightLeft, Calculator
 } from 'lucide-angular';
-import { ChartSlice, DonutChart, MkCrumbs, MkToast, RA_COLORS, Toast, Tone, aed, dateTimeLabel, downloadCsv, num, sumBy, toneOf } from '../../../kit';
+import { ChartSlice, DonutChart, MkCrumbs, MkToast, RA_COLORS, Toast, Tone, inr, dateTimeLabel, downloadCsv, num, sumBy, toneOf } from '../../../kit';
 import {
   CATALOG, CATEGORIES, CatalogItem, DocItem, HistoryEntry, ItemCategory, PartItem, Reservation, ReturnStatus, SEED_DOCS, SEED_HISTORY, SEED_ITEMS,
   STATUSES, StockStatus, WAREHOUSES, WAREHOUSE_STOCK, WO
@@ -148,9 +148,9 @@ export class SparePartsToolsPage {
     { name: 'Other', value: WO.otherCost, color: RA_COLORS.orange }
   ]);
 
-  readonly aed = aed;
+  readonly inr = inr;
   readonly num = num;
-  readonly fmtAed = (v: number) => aed(v);
+  readonly fmtAed = (v: number) => inr(v);
 
   stockOf(r: { stock: number; min: number }): StockStatus {
     return r.stock <= 0 ? 'Out of Stock' : r.stock < r.min ? 'Low Stock' : 'In Stock';

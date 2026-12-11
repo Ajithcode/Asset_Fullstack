@@ -1,5 +1,10 @@
 import { Injectable } from '@angular/core';
+import { FIN_YEAR, FIN_YTD_LABEL, finDate, sampleDay } from 'shared-ui';
 import { Register, Row } from './fin.models';
+
+const ytd = FIN_YTD_LABEL;
+const stamp = (daysAgo: number, time: string): string => `${finDate(sampleDay(-daysAgo))} ${time}`;
+const ahead = (days: number): string => finDate(sampleDay(days));
 
 export interface ReportRun {
   name: string;
@@ -28,21 +33,22 @@ export class FinStore {
   private readonly registers = new Map<string, Row[]>();
 
   readonly reportHistory: ReportRun[] = [
-    { name: 'TCO Report', period: 'Jan – Nov 2026', generatedOn: '27 Nov 2026 10:24', generatedBy: 'Demo Admin', format: 'PDF', slug: 'total-cost-of-ownership' },
-    { name: 'Maintenance Cost Report', period: 'Jan – Nov 2026', generatedOn: '26 Nov 2026 16:10', generatedBy: 'Demo Admin', format: 'XLSX', slug: 'maintenance-cost' },
-    { name: 'Budget vs. Actual Report', period: 'FY 2026', generatedOn: '25 Nov 2026 11:05', generatedBy: 'Finance Team', format: 'PDF', slug: 'budget-capex-planning' },
-    { name: 'Depreciation Report', period: 'Jan – Nov 2026', generatedOn: '24 Nov 2026 09:30', generatedBy: 'Demo Admin', format: 'XLSX', slug: 'accumulated-depreciation' },
-    { name: 'Disposal & Gain/Loss Report', period: 'Jan – Nov 2026', generatedOn: '22 Nov 2026 14:20', generatedBy: 'Finance Team', format: 'PDF', slug: 'disposal-value' }
+    { name: 'TCO Report', period: ytd, generatedOn: stamp(2, '10:24'), generatedBy: 'Demo Admin', format: 'PDF', slug: 'total-cost-of-ownership' },
+    { name: 'Maintenance Cost Report', period: ytd, generatedOn: stamp(3, '16:10'), generatedBy: 'Demo Admin', format: 'XLSX', slug: 'maintenance-cost' },
+    { name: 'Budget vs. Actual Report', period: `FY ${FIN_YEAR}`, generatedOn: stamp(4, '11:05'), generatedBy: 'Finance Team', format: 'PDF', slug: 'budget-capex-planning' },
+    { name: 'Depreciation Report', period: ytd, generatedOn: stamp(5, '09:30'), generatedBy: 'Demo Admin', format: 'XLSX', slug: 'accumulated-depreciation' },
+    { name: 'Disposal & Gain/Loss Report', period: ytd, generatedOn: stamp(7, '14:20'), generatedBy: 'Finance Team', format: 'PDF', slug: 'disposal-value' }
   ];
 
   readonly schedules: ReportSchedule[] = [
-    { name: 'Asset Financial Summary', frequency: 'Monthly', recipients: 'Finance Team', format: 'PDF', nextRun: '01 Dec 2026' },
-    { name: 'Depreciation & Book Value Report', frequency: 'Monthly', recipients: 'Finance Team', format: 'XLSX', nextRun: '01 Dec 2026' },
-    { name: 'Maintenance Cost Report', frequency: 'Weekly', recipients: 'Maintenance Team', format: 'PDF', nextRun: '07 Dec 2026' }
+    { name: 'Asset Financial Summary', frequency: 'Monthly', recipients: 'Finance Team', format: 'PDF', nextRun: ahead(7) },
+    { name: 'Depreciation & Book Value Report', frequency: 'Monthly', recipients: 'Finance Team', format: 'XLSX', nextRun: ahead(14) },
+    { name: 'Maintenance Cost Report', frequency: 'Weekly', recipients: 'Maintenance Team', format: 'PDF', nextRun: ahead(3) }
   ];
 
   /** The page's live rows, seeded from its config the first time (seed rows already hold their calculated values) */
   rows(slug: string, register: Register): Row[] {
+    /** `slug` is the page key, 'slug|site' for site scoped pages */
     let rows = this.registers.get(slug);
     if (!rows) {
       rows = register.rows.map((r) => ({ ...r }));

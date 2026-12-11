@@ -4,7 +4,7 @@ import {
   Bell, Box, CalendarDays, ChartColumn, ChartLine, CircleAlert, CircleCheck, Clock, FileText, LucideAngularModule, Package, Plus, RefreshCw,
   Save, Target, Trash2, TriangleAlert, UserRound, Wrench, X, Zap
 } from 'lucide-angular';
-import { MkCard, MkPageHead, MkTimeline, MkToast, TimelineStep, Toast, aed, nextId } from '../../../kit';
+import { MkCard, MkPageHead, MkTimeline, MkToast, TimelineStep, Toast, inr, nextId } from '../../../kit';
 import {
   HistoryEntry, MtApproval, MtAssetPanel, MtAttachments, MtHistory, TYPE_CRUMBS, durLabel, fromLocalInput, fullDateTime, hhmm, minsBetween, dayTime
 } from '../corrective/mt-common';
@@ -46,7 +46,7 @@ export class BreakdownPage {
   readonly outageLabel = fullDateTime(OUTAGE_SINCE);
   readonly nowLabel = dayTime(NOW);
   readonly costPerHour = DOWNTIME_COST_PER_HOUR;
-  readonly aed = aed;
+  readonly inr = inr;
   readonly durLabel = durLabel;
 
   readonly tab = signal<Tab>('General');
@@ -138,7 +138,7 @@ export class BreakdownPage {
   createWorkOrder(): void {
     this.submitted.set(true);
     if (!this.valid()) { this.toast.show('Please fill in the required fields.'); return; }
-    const no = nextId(this.workOrders(), 'WO-2026-', 5);
+    const no = nextId(this.workOrders(), 'WO-', 4);
     this.workOrders.update((w) => [...w, no]);
     this.log(`Breakdown work order ${no} created for ${ASSET.code}`);
     this.toast.show(`Work order ${no} created.`);

@@ -1,7 +1,7 @@
 import { Component, computed, effect, inject, signal, untracked } from '@angular/core';
 import { McBreadcrumb } from '../mc-breadcrumb/mc-breadcrumb';
 import { FormsModule } from '@angular/forms';
-import { DateScopeService, SiteScopeService, siteIdOf } from 'shared-ui';
+import { DateScopeService, SiteScopeService, siteIdOf, mockOnly, shellDates, shellDateText, SAMPLE_ASSETS, SAMPLE_PEOPLE, shellAssetFacts, shellStamp, shellTagsByStatus } from 'shared-ui';
 import { RowMenu } from '../row-menu/row-menu';
 
 type TStatus = 'Checked-Out' | 'Checked-In' | 'Overdue' | 'Quarantine';
@@ -24,6 +24,35 @@ function addDays(s: string, n: number): string {
 }
 const fmtDT = (v: string | Date) => new Date(v).toLocaleString('en-GB', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
 
+/** Transactions built from the sample register: the 3 "Checked Out" assets are the only active ones; returned and quarantined rows use other assets. */
+function buildTxs(): Tx[] {
+  const people = SAMPLE_PEOPLE.map((p) => p.name);
+  const row = (n: number, tag: string, status: TStatus, outDays: number, dueDays: number, i: number, extra: Partial<Tx> = {}): Tx => {
+    const f = shellAssetFacts(tag);
+    const to = f.custodian !== '—' ? people[(i + 3) % people.length] : people[i % people.length];
+    return {
+      no: `CO-2026-${String(n).padStart(4, '0')}`, id: tag, name: f.name, category: f.category, model: f.model, serial: f.serial, location: f.location, owner: f.owner, condition: 'Good', warranty: f.warranty,
+      to, purpose: ['Site Visit / Project Work', 'Training', 'Maintenance Support', 'Audit', 'Field Work'][i % 5], out: shellStamp(outDays, '09:30'), expected: shellStamp(dueDays, '18:00'), status,
+      by: 'Demo Admin', ...extra
+    };
+  };
+  const co = shellTagsByStatus('Checked Out');                 // AST-0023, AST-0051, AST-0052
+  const repair = shellTagsByStatus('In Repair')[0];
+  const free = SAMPLE_ASSETS.filter((a) => a.status === 'Active' && ['lap', 'flt', 'pjk', 'trl'].includes(a.typeKey)).map((a) => a.tag);
+  return [
+    row(12, co[1], 'Overdue', -9, -2, 0, { overdueDays: 2, notified: true, escalatedTo: 'Ananya Rao', rv: 'RV-2026-0145' }),
+    row(11, co[2], 'Checked-Out', -2, 0, 1, { dueToday: true, rv: 'RV-2026-0146' }),
+    row(10, co[0], 'Checked-Out', -3, 4, 2),
+    row(9, repair, 'Quarantine', -6, -4, 3, { condition: 'Damaged', maintRequested: true, returnedLate: true }),
+    row(8, free[0], 'Checked-In', -8, -5, 4, { extended: true }),
+    row(7, free[3], 'Checked-In', -12, -9, 5),
+    row(6, free[5], 'Checked-In', -15, -11, 6, { returnedLate: true }),
+    row(5, free[7], 'Checked-In', -20, -16, 7),
+    row(4, free[9], 'Checked-In', -24, -21, 8),
+    row(3, free[11], 'Checked-In', -28, -24, 9)
+  ];
+}
+
 @Component({
   selector: 'app-check-out-check-in',
   standalone: true,
@@ -41,55 +70,48 @@ export class CheckOutCheckIn {
   private readonly dateScope = inject(DateScopeService);
 
   /** Sample "today" is 18 Nov 2026. Due Today and Overdue are subsets of the active (not yet returned) transactions. */
-  readonly txs = signal<Tx[]>([
-    { no: 'CO-2026-0456', id: 'LT-00341', name: 'Laptop (ThinkPad T14)', category: 'IT Equipment', model: 'ThinkPad T14', serial: 'PF3S784522', location: 'HQ › IT Store', owner: 'IT Department', condition: 'Good', warranty: '15 Jan 2029', to: 'Rohan Desai', purpose: 'Site Visit / Project Work', out: '18 Nov 2026, 10:30 AM', expected: '20 Nov 2026, 06:00 PM', status: 'Checked-Out', by: 'Demo Admin', issueLocation: 'Site A – Client Location', rv: 'RV-2026-0145' },
-    { no: 'CO-2026-0455', id: 'FL-00056', name: 'Forklift (H25D)', category: 'Material Handling', model: 'H25D', serial: 'FK88120', location: 'Plant A › Warehouse', owner: 'Operations Dept.', condition: 'Good', warranty: '01 Mar 2027', to: 'Neha K.', purpose: 'Warehouse Operations', out: '18 Nov 2026, 09:15 AM', expected: '25 Nov 2026, 06:00 PM', status: 'Checked-Out', by: 'Demo Admin', issueLocation: 'Site B – Warehouse' },
-    { no: 'CO-2026-0454', id: 'PR-00218', name: 'Printer (HP M506)', category: 'Office Equipment', model: 'HP M506', serial: 'PR55012', location: 'HQ › Admin Area', owner: 'Admin Dept.', condition: 'Fair', warranty: '19 Jun 2026', to: 'Vikram J.', purpose: 'Event / Temporary Setup', out: '15 Nov 2026, 04:20 PM', expected: '17 Nov 2026, 06:00 PM', status: 'Overdue', by: 'Demo Admin', issueLocation: 'HQ – Floor 5', overdueDays: 1, notified: true, escalatedTo: 'Admin Supervisor (Fatima S.)' },
-    { no: 'CO-2026-0453', id: 'MM-00567', name: 'Measurement Meter', category: 'Test & Measurement', model: 'Fluke 87V', serial: 'FL87V991', location: 'Plant B › Maintenance', owner: 'Maintenance Dept.', condition: 'Good', warranty: '04 May 2027', to: 'Meera I.', purpose: 'Calibration Activity', out: '17 Nov 2026, 02:10 PM', expected: '18 Nov 2026, 06:00 PM', status: 'Checked-Out', dueToday: true, by: 'Demo Admin', issueLocation: 'Site B – Warehouse' },
-    { no: 'CO-2026-0452', id: 'TL-00127', name: 'Tool Kit (Heavy Duty)', category: 'Tools', model: '–', serial: 'TK00127', location: 'Plant A › Line-02', owner: 'Maintenance Dept.', condition: 'Good', warranty: '—', to: 'Sanjay P.', purpose: 'Maintenance Task', out: '16 Nov 2026, 11:05 AM', expected: '18 Nov 2026, 06:00 PM', status: 'Checked-Out', dueToday: true, by: 'Demo Admin', issueLocation: 'Site B – Warehouse' },
-    { no: 'CO-2026-0451', id: 'DR-00412', name: 'Drill (DCD996)', category: 'Tools', model: 'DCD996', serial: 'DR44120', location: 'Plant B › Utility Room', owner: 'Utilities Dept.', condition: 'Good', warranty: '—', to: 'Kabir S.', purpose: 'Installation', out: '12 Nov 2026, 08:00 AM', expected: '14 Nov 2026, 05:00 PM', status: 'Checked-In', by: 'Demo Admin', issueLocation: 'HQ – Floor 5', extended: true },
-    { no: 'CO-2026-0450', id: 'CM-00125', name: 'Camera (4K)', category: 'AV Equipment', model: 'Sony FX30', serial: 'SN4K2231', location: 'Plant A › AV Store', owner: 'Marketing', condition: 'Good', warranty: '30 Sep 2027', to: 'Rohan Desai', purpose: 'Event Coverage', out: '13 Nov 2026, 09:00 AM', expected: '15 Nov 2026, 06:00 PM', status: 'Overdue', by: 'Demo Admin', issueLocation: 'Site A – Client Location', rv: 'RV-2026-0131', overdueDays: 3, notified: true, escalatedTo: 'Marketing Supervisor (Layla H.)' },
-    { no: 'CO-2026-0449', id: 'LT-00288', name: 'Laptop (Latitude 5440)', category: 'IT Equipment', model: 'Latitude 5440', serial: 'DL5440871', location: 'HQ › IT Store', owner: 'IT Department', condition: 'Damaged', warranty: '11 Aug 2028', to: 'Vikram J.', purpose: 'Training Session', out: '10 Nov 2026, 09:00 AM', expected: '12 Nov 2026, 05:00 PM', status: 'Quarantine', by: 'Demo Admin', issueLocation: 'HQ – Floor 5', maintRequested: true },
-    { no: 'CO-2026-0448', id: 'TB-00410', name: 'Tablet (Galaxy Tab S9)', category: 'IT Equipment', model: 'Galaxy Tab S9', serial: 'GT9S00410', location: 'HQ › IT Store', owner: 'IT Department', condition: 'Good', warranty: '02 Feb 2028', to: 'Kabir S.', purpose: 'Site Survey', out: '09 Nov 2026, 10:00 AM', expected: '11 Nov 2026, 05:00 PM', status: 'Checked-In', by: 'Demo Admin', issueLocation: 'Site A – Client Location', returnedLate: true },
-    { no: 'CO-2026-0447', id: 'CM-00098', name: 'Camera (DSLR)', category: 'AV Equipment', model: 'Canon EOS R7', serial: 'CN7R0098', location: 'Plant A › AV Store', owner: 'Marketing', condition: 'Good', warranty: '14 Mar 2028', to: 'Meera I.', purpose: 'Product Shoot', out: '18 Nov 2026, 08:00 AM', expected: '21 Nov 2026, 06:00 PM', status: 'Checked-Out', by: 'Demo Admin', issueLocation: 'HQ – Floor 5', rv: 'RV-2026-0149' }
-  ]);
+  readonly txs = signal<Tx[]>(mockOnly(() => buildTxs(), []));
 
-  readonly extensions = signal<ExtReq[]>([
-    { id: 'EXT-2026-0012', txNo: 'CO-2026-0455', assetId: 'FL-00056', name: 'Forklift (H25D)', by: 'Neha K.', current: '25 Nov 2026, 06:00 PM', requested: '27 Nov 2026, 06:00 PM', reason: 'Warehouse stock-take extended', status: 'Pending' },
-    { id: 'EXT-2026-0011', txNo: 'CO-2026-0454', assetId: 'PR-00218', name: 'Printer (HP M506)', by: 'Vikram J.', current: '17 Nov 2026, 06:00 PM', requested: '20 Nov 2026, 06:00 PM', reason: 'Event postponed by 3 days', status: 'Pending' },
-    { id: 'EXT-2026-0010', txNo: 'CO-2026-0451', assetId: 'DR-00412', name: 'Drill (DCD996)', by: 'Kabir S.', current: '12 Nov 2026, 05:00 PM', requested: '14 Nov 2026, 05:00 PM', reason: 'Installation delayed', status: 'Approved' }
-  ]);
+  readonly extensions = signal<ExtReq[]>(mockOnly(() => {
+    const t = buildTxs();
+    const pick = (i: number) => t[i];
+    return [
+      { id: 'EXT-2026-0003', txNo: pick(0).no, assetId: pick(0).id, name: pick(0).name, by: pick(0).to, current: pick(0).expected, requested: addDays(pick(0).expected, 3), reason: 'Site visit extended', status: 'Pending' },
+      { id: 'EXT-2026-0002', txNo: pick(1).no, assetId: pick(1).id, name: pick(1).name, by: pick(1).to, current: pick(1).expected, requested: addDays(pick(1).expected, 2), reason: 'Project deadline moved', status: 'Pending' },
+      { id: 'EXT-2026-0001', txNo: pick(4).no, assetId: pick(4).id, name: pick(4).name, by: pick(4).to, current: pick(4).expected, requested: addDays(pick(4).expected, 2), reason: 'Installation delayed', status: 'Approved' }
+    ] as ExtReq[];
+  }, []));
 
   readonly categories = [...new Set(this.txs().map((t) => t.category))];
   readonly types = [...new Set(this.txs().map((t) => t.name))];
   readonly custodians = [...new Set(this.txs().map((t) => t.to))];
   readonly staff = ['Demo Admin', 'Ananya R.', 'Ananya R.'];
-  readonly locationsList = ['Site A – Client Location', 'Site B – Warehouse', 'HQ – Floor 5'];
+  readonly locationsList = ['Riverside Plant – Tech Park Office', 'Central Warehouse – Warehouse', 'Tech Park Office – Floor 1'];
   readonly conditionsOut = ['Good', 'Fair', 'Poor'];
   readonly conditionsIn = ['Good', 'Fair', 'Damaged'];
   readonly reservations = ['RV-2026-0145', 'RV-2026-0146', 'RV-2026-0149'];
 
-  d = signal({ category: '', type: '', custodian: '', status: '', range: '2026-11-01' });
+  d = signal({ category: '', type: '', custodian: '', status: '', range: shellDateText('2026-11-01', '2026-11-18') });
   applied = signal({ category: '', type: '', custodian: '', status: '' });
-  search = signal(''); tab = signal<Tab>('active'); pageSize = signal(5); page = signal(1); selectedNo = signal('CO-2026-0456'); toast = signal('');
+  search = signal(''); tab = signal<Tab>('active'); pageSize = signal(5); page = signal(1); selectedNo = signal('CO-2026-0012'); toast = signal('');
   picked = signal<string[]>([]);
-  private nextNo = 457;
-  private nextExt = 13;
+  private nextNo = 13;
+  private nextExt = 4;
 
   // form – shared
   mode = signal<'out' | 'in'>('out');
   // check-out
-  fScan = signal(''); fAsset = signal('DR-00412'); fWho = signal('Rohan Desai'); fBy = signal('Demo Admin'); fPurpose = signal('Site Visit / Project Work');
-  fReturn = signal('2026-11-20T18:00'); fLoc = signal('Site A – Client Location'); fCondOut = signal('Good'); fRes = signal(''); fSigned = signal(false);
+  fScan = signal(''); fAsset = signal('AST-0049'); fWho = signal('Ananya Rao'); fBy = signal('Demo Admin'); fPurpose = signal('Site Visit / Project Work');
+  fReturn = signal(shellDateText('2026-11-20T18:00', '2026-11-18')); fLoc = signal('Riverside Plant – Tech Park Office'); fCondOut = signal('Good'); fRes = signal(''); fSigned = signal(false);
   fRemarks = signal('For on-site configuration and testing.');
   bulkIds = signal<string[]>([]);
   // check-in
-  fRef = signal('CO-2026-0456'); fReturnedBy = signal('Rohan Desai'); fReceivedBy = signal('Demo Admin'); fActual = signal('2026-11-18T17:00');
-  fRetLoc = signal('HQ – Floor 5'); fCondIn = signal('Good'); fDamage = signal(''); fMaint = signal(false); evidence = signal<string[]>([]);
-  accessories = signal([
+  fRef = signal('CO-2026-0012'); fReturnedBy = signal('Ananya Rao'); fReceivedBy = signal('Demo Admin'); fActual = signal(shellDateText('2026-11-18T17:00', '2026-11-18'));
+  fRetLoc = signal('Tech Park Office – Floor 1'); fCondIn = signal('Good'); fDamage = signal(''); fMaint = signal(false); evidence = signal<string[]>([]);
+  accessories = signal(mockOnly(() => [
     { name: 'Charger / Power Adapter', ok: true }, { name: 'Carry Case / Bag', ok: true },
     { name: 'Cables & Connectors', ok: true }, { name: 'Asset Tag / Label intact', ok: true }
-  ]);
+  ], [] as { name: string; ok: boolean }[]));
 
   readonly siteTxs = computed(() => this.txs().filter((t) => (!siteIdOf(t.location) || this.siteScope.matches(t.location)) && this.dateScope.matches(t.out)));
 
@@ -171,7 +193,7 @@ export class CheckOutCheckIn {
 
   upd(k: 'category' | 'type' | 'custodian' | 'status' | 'range', v: string): void { this.d.update((x) => ({ ...x, [k]: v })); }
   apply(): void { const { range, ...f } = this.d(); this.applied.set(f); this.page.set(1); }
-  reset(): void { this.d.set({ category: '', type: '', custodian: '', status: '', range: '2026-11-01' }); this.applied.set({ category: '', type: '', custodian: '', status: '' }); this.search.set(''); this.page.set(1); }
+  reset(): void { this.d.set({ category: '', type: '', custodian: '', status: '', range: shellDateText('2026-11-01', '2026-11-18') }); this.applied.set({ category: '', type: '', custodian: '', status: '' }); this.search.set(''); this.page.set(1); }
   setTab(t: Tab): void { this.tab.set(t); this.page.set(1); }
   go(p: number): void { this.page.set(Math.min(this.pages(), Math.max(1, p))); }
   pageNumbers(): number[] { return Array.from({ length: this.pages() }, (_, i) => i + 1); }

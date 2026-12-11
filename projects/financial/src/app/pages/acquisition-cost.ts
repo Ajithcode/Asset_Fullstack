@@ -1,27 +1,15 @@
 import { Box, Calculator, ChartColumn, Coins, FileText, Layers, List, Paperclip, Percent, ShoppingCart, Tag, TrendingUp, Snowflake } from 'lucide-angular';
 import { FinPageConfig, Row } from '../shared/fin.models';
 import { inr, toNumber } from '../shared/fin-format';
+import { FinLedger, sampleDay } from 'shared-ui';
 import { CATEGORIES } from './common';
-
-const RAW: [string, string, string, string, string, number, string, string, string][] = [
-  ['AST-0004', 'HVAC Chiller 120 TR', 'HVAC', 'PO-2026-0145', '10 Nov 2026', 480_000, 'Capitalized', 'CoolTech Ltd', 'INV-2026-0781'],
-  ['AST-0006', 'Air Handling Unit', 'HVAC', 'PO-2026-0138', '07 Nov 2026', 125_000, 'Capitalized', 'PowerCare Ltd', 'INV-2026-0774'],
-  ['AST-0002', 'Diesel Generator 500 kVA', 'Power Generation', 'PO-2026-0131', '01 Nov 2026', 695_000, 'Capitalized', 'LiftServ Ltd', 'INV-2026-0766'],
-  ['AST-0008', 'Transformer 1 MVA', 'Electrical', 'PO-2026-0126', '28 Oct 2026', 320_000, 'Capitalized', 'SecureVision', 'INV-2026-0752'],
-  ['AST-0028', 'CCTV Camera - Dome', 'Security', 'PO-2026-0119', '25 Oct 2026', 165_000, 'Capitalized', 'Identech', 'INV-2026-0747'],
-  ['AST-0012', 'Electric Forklift 2 Ton', 'Material Handling', 'PO-2026-0115', '20 Oct 2026', 210_000, 'In Review', 'MetroMaintain', 'INV-2026-0739'],
-  ['AST-0027', 'Fire Alarm Panel', 'Safety & Security', 'PO-2026-0110', '18 Oct 2026', 72_500, 'Capitalized', 'SafeGuard', 'INV-2026-0731'],
-  ['AST-0054', 'UPS 60 kVA', 'Electrical', 'PO-2026-0108', '15 Oct 2026', 98_000, 'Capitalized', 'PowerCare Ltd', 'INV-2026-0726'],
-  ['AST-0045', 'CCTV Camera - Bullet', 'Security', 'PO-2026-0102', '12 Oct 2026', 28_500, 'Capitalized', 'BuildLink Services', 'INV-2026-0718'],
-  ['AST-0049', 'Business Laptop 14"', 'IT Equipment', 'PO-2026-0098', '10 Oct 2026', 115_000, 'Capitalized', 'MetroMaintain', 'INV-2026-0712']
-];
 
 function compute(row: Row): Row {
   const year = String(row['acquisitionDate'] ?? '').slice(-4);
   return { ...row, period: year || '-' };
 }
 
-/** Splits the total the way the Chiller's PO breaks down (base 93.75%, delivery 2.5%, installation 2.08%, other the rest) */
+/** Splits the total of a purchase order (base 93.75%, delivery 2.5%, installation 2.08%, other the rest) */
 function breakdown(total: number): [string, number][] {
   const base = Math.round(total * (450 / 480));
   const delivery = Math.round(total * (12 / 480));
@@ -34,7 +22,12 @@ function breakdown(total: number): [string, number][] {
   ];
 }
 
-export const ACQUISITION_COST: FinPageConfig = {
+export const ACQUISITION_COST = (l: FinLedger): FinPageConfig => {
+  const total = l.acquisition.reduce((t, r) => t + r.cost, 0);
+  const thisYear = l.acquisition.filter((r) => r.iso >= sampleDay(-730));
+  const ytd = thisYear.reduce((t, r) => t + r.cost, 0);
+  const ytdCapex = thisYear.filter((r) => r.status === 'Capitalized').reduce((t, r) => t + r.cost, 0);
+  return {
   slug: 'acquisition-cost',
   title: 'Acquisition Cost',
   subtitle: 'Record and manage the purchase and acquisition cost of assets, including related expenses and capitalization.',
@@ -42,12 +35,12 @@ export const ACQUISITION_COST: FinPageConfig = {
   addLabel: 'Add Acquisition',
   actions: ['import', 'export'],
   kpis: [
-    { label: 'Total Assets (Capital)', value: '4,892', icon: Box, tone: 'purple' },
-    { label: 'Total Acquisition Cost', value: 'INR 56,480,000', icon: Coins, tone: 'green' },
-    { label: 'This Year (YTD)', value: 'INR 7,320,000', icon: ShoppingCart, tone: 'amber' },
-    { label: 'Avg. Cost per Asset', value: 'INR 11,546', icon: Percent, tone: 'pink' },
-    { label: 'Capex (This Year)', value: 'INR 6,850,000', icon: TrendingUp, tone: 'purple' },
-    { label: 'Non-Capex (This Year)', value: 'INR 470,000', icon: Calculator, tone: 'purple' }
+    { label: 'Total Assets (Capital)', value: String(l.acquisition.length), icon: Box, tone: 'purple' },
+    { label: 'Total Acquisition Cost', value: inr(total), icon: Coins, tone: 'green' },
+    { label: 'Last 24 Months', value: inr(ytd), icon: ShoppingCart, tone: 'amber' },
+    { label: 'Avg. Cost per Asset', value: inr(l.acquisition.length ? Math.round(total / l.acquisition.length) : 0), icon: Percent, tone: 'pink' },
+    { label: 'Capex (Last 24 Months)', value: inr(ytdCapex), icon: TrendingUp, tone: 'purple' },
+    { label: 'Non-Capex (Last 24 Months)', value: inr(ytd - ytdCapex), icon: Calculator, tone: 'purple' }
   ],
   tabs: [
     { label: 'Acquisition Register', icon: List, view: { kind: 'main' } },
@@ -70,8 +63,8 @@ export const ACQUISITION_COST: FinPageConfig = {
       { key: 'invoiceNo', label: 'Invoice No.', hidden: true },
       { key: 'period', label: 'Period', hidden: true, computed: true }
     ],
-    rows: RAW.map(([assetId, assetName, category, poNo, acquisitionDate, cost, status, vendor, invoiceNo]) =>
-      compute({ assetId, assetName, category, poNo, acquisitionDate, cost, status, vendor, invoiceNo })),
+    rows: l.acquisition.map((a) =>
+      compute({ assetId: a.tag, assetName: a.name, category: a.category, poNo: a.poNo, acquisitionDate: a.date, cost: a.cost, status: a.status, vendor: a.vendor, invoiceNo: a.invoice })),
     idKey: 'assetId',
     searchKeys: ['assetId', 'assetName', 'poNo', 'invoiceNo', 'vendor'],
     searchPlaceholder: 'Search by asset, PO, invoice, vendor...',
@@ -107,7 +100,7 @@ export const ACQUISITION_COST: FinPageConfig = {
               type: 'kv', title: 'Capitalization', icon: Layers, cols: 1,
               fields: [
                 { label: 'Capitalized', value: r['status'] === 'Capitalized' ? 'Yes' : 'No' },
-                { label: 'Asset Life', value: '10 Years' },
+                { label: 'Asset Life', value: '8 Years' },
                 { label: 'Depreciation Method', value: 'Straight Line' },
                 { label: 'Residual Value', value: `${inr(Math.round(toNumber(r['cost']) * 0.1))} (10%)` }
               ]
@@ -121,4 +114,5 @@ export const ACQUISITION_COST: FinPageConfig = {
       ]
     ]
   }]
+};
 };

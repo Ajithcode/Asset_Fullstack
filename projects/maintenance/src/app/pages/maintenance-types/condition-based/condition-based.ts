@@ -1,3 +1,4 @@
+import { sampleStamp } from 'shared-ui';
 import { Component, computed, inject, signal } from '@angular/core';
 import { NgTemplateOutlet } from '@angular/common';
 import { FormsModule } from '@angular/forms';
@@ -65,7 +66,7 @@ export class ConditionBasedPage {
   readonly submitted = signal(false);
 
   readonly live = signal<Record<ParamKey, number>>({ ...LIVE_VALUES });
-  readonly lastUpdated = signal('01 Dec 2026, 09:42');
+  readonly lastUpdated = signal(sampleStamp(0, '09:42'));
   readonly rules = signal<ConditionRule[]>(RULES.map((r) => ({ ...r })));
   readonly woRules = signal<WoRule[]>(WO_RULES.map((r) => ({ ...r })));
   readonly linked = signal<LinkedAsset[]>(LINKED_ASSETS.map((a) => ({ ...a })));

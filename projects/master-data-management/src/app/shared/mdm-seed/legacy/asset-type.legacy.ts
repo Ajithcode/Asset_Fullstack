@@ -1,3 +1,4 @@
+import { SAMPLE_ASSETS, SAMPLE_WORK_ORDERS, sampleDay } from 'shared-ui';
 import { AssetModelIcon } from '../../../asset/asset-model/asset-model.icons';
 import { AssetTypeRecord, CustomField, CustomFieldType, MaintenanceType } from '../../../asset/asset-type/asset-type.model';
 
@@ -118,6 +119,7 @@ const SEEDS: Seed[] = [
   ['Welding Machine', 'AT-WLD-001', 'Machinery', 'Plant & Machinery', 'flame', 10, 12],
   ['Hydraulic Press', 'AT-HYP-001', 'Machinery', 'Plant & Machinery', 'machine', 20, 24],
   ['Overhead Crane', 'AT-CRN-001', 'Machinery', 'Plant & Machinery', 'crane', 25, 24],
+  ['Trolley', 'AT-TRL-001', 'Vehicles', 'Tools & Equipment', 'forklift', 8, 12],
   ['Pallet Jack', 'AT-PLJ-001', 'Vehicles', 'Tools & Equipment', 'forklift', 7, 12],
   ['Scissor Lift', 'AT-SCL-001', 'Vehicles', 'Movable Asset', 'crane', 10, 24],
   ['Golf Cart', 'AT-GLF-001', 'Vehicles', 'Rolling Stock', 'car', 8, 24, true],
@@ -172,15 +174,23 @@ function plural(name: string): string {
 }
 
 function stamp(day: number): string {
-  return new Date(Date.UTC(2024, 0, 12) + day * 86400000 + (day % 9) * 3600000).toISOString().slice(0, 16);
+  return `${sampleDay(-Math.max(1, 900 - day))}T${String(8 + (day % 9)).padStart(2, '0')}:30`;
 }
 
+const SAMPLE_TYPE_NAMES = [...new Set(SAMPLE_ASSETS.map((a) => a.type))];
+const NAME_ALIAS: Record<string, string> = { AHU: 'Air Handling Unit' };
+
 export function initialAssetTypes(): AssetTypeRecord[] {
-  return SEEDS.map(([name, code, category, assetClass, icon, lifecycleYears, warrantyMonths, inactive], i): AssetTypeRecord => {
-    const [costCenter, serviceProvider, threshold] = CATEGORY_DEFAULTS[category] ?? ['', '', 5000];
+  const rows = SAMPLE_TYPE_NAMES.map((name) => SEEDS.find((r) => r[0] === (NAME_ALIAS[name] ?? name))!);
+  return rows.map(([legacyName, code, legacyCategory, assetClass, icon, lifecycleYears, warrantyMonths, inactive], i): AssetTypeRecord => {
+    const name = SAMPLE_TYPE_NAMES[i];
+    const mine = SAMPLE_ASSETS.filter((a) => a.type === name);
+    const category = mine[0].category;
+    const lc = legacyCategory;
+    const [costCenter, serviceProvider, threshold] = CATEGORY_DEFAULTS[lc] ?? ['', '', 5000];
     const prefix = code.split('-')[1];
-    const heavy = HEAVY.includes(category);
-    const fields: CustomField[] = (CUSTOM_FIELDS[category] ?? [['Serial Number', 'Text', true]]).map(([n, type, required]) => ({ name: n, type, required }));
+    const heavy = HEAVY.includes(lc);
+    const fields: CustomField[] = (CUSTOM_FIELDS[lc] ?? [['Serial Number', 'Text', true]]).map(([n, type, required]) => ({ name: n, type, required }));
     const expensed = assetClass === 'Consumable' || assetClass === 'Intangible Asset';
     return {
       code,
@@ -190,11 +200,11 @@ export function initialAssetTypes(): AssetTypeRecord[] {
       icon,
       image: null,
       description: DESCRIPTIONS[name] ?? `${plural(name)} used across sites.`,
-      status: inactive ? 'Inactive' : 'Active',
-      subcategories: name === 'Laptop' ? ['Laptops', 'Workstations', 'Tablets'] : [plural(name), ['Standard', 'Heavy Duty', 'Premium', 'Compact'][i % 4]],
+      status: 'Active',
+      subcategories: [...new Set(mine.map((a) => a.subCategory))],
       taggingFormat: `${prefix}-{YY}-{0000}`,
       lifecycleYears,
-      maintenanceType: category === 'IT Equipment' ? 'Preventive + Corrective' : heavy ? 'Preventive + Predictive' : expensed ? 'Corrective' : 'Preventive',
+      maintenanceType: lc === 'IT Equipment' ? 'Preventive + Corrective' : heavy ? 'Preventive + Predictive' : expensed ? 'Corrective' : 'Preventive',
       maintenancePlan: `${costCenter.split('-')[0] || 'GEN'}-${prefix}-STD`,
       warrantyMonths,
       serviceProvider,
@@ -206,19 +216,19 @@ export function initialAssetTypes(): AssetTypeRecord[] {
       capitalizationThreshold: threshold,
       procurementType: expensed ? 'OPEX' : 'CAPEX',
       defaultCondition: 'New',
-      trackingMethod: category === 'Vehicles' ? 'GPS' : heavy ? 'RFID' : category === 'Software' ? 'QR Code' : 'RFID',
-      serialRequired: !['Furniture', 'Software'].includes(category) && assetClass !== 'Consumable',
-      assignable: ['IT Equipment', 'Tools', 'Software'].includes(category),
+      trackingMethod: lc === 'Vehicles' ? 'GPS' : heavy ? 'RFID' : lc === 'Software' ? 'QR Code' : 'RFID',
+      serialRequired: !['Furniture', 'Software'].includes(lc) && assetClass !== 'Consumable',
+      assignable: ['IT Equipment', 'Tools', 'Software'].includes(lc),
       customFields: fields,
-      inspectionRequired: heavy || category === 'Safety & Security',
+      inspectionRequired: heavy || lc === 'Safety & Security',
       allowTransfers: assetClass !== 'Leasehold Improvement',
-      iotTracking: category === 'Vehicles' || (heavy && i % 2 === 0),
+      iotTracking: mine.some((a) => a.device) || lc === 'Vehicles' || (heavy && i % 2 === 0),
       disposalApproval: !expensed,
-      openWorkOrders: i === 0 ? 12 : inactive ? 0 : (i * 7) % 19,
+      openWorkOrders: SAMPLE_WORK_ORDERS.filter((w) => w.status !== 'Completed' && mine.some((a) => a.tag === w.assetTag)).length,
       documents: i === 0 ? 8 : 1 + ((i * 5) % 9),
-      createdOn: i === 0 ? '2024-01-12T10:30' : stamp(i * 4),
+      createdOn: `${sampleDay(-720 + i * 6)}T10:30`,
       createdBy: ['Demo Admin', 'Isha Verma', 'Rohan Desai'][i % 3],
-      updatedOn: i === 0 ? '2026-10-15T14:45' : stamp(i * 4 + 200 + (i % 50) * 3)
+      updatedOn: `${sampleDay(-60 + i * 2)}T14:45`
     };
   });
 }

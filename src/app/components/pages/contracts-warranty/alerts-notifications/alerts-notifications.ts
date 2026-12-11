@@ -6,7 +6,7 @@ import {
   TriangleAlert, CalendarClock, Send, History, FileText, Mail, MessageSquare, Users, Smartphone, RefreshCw, Pencil, Trash2, ShieldCheck, Wrench
 } from 'lucide-angular';
 import { ALERTS, AlertItem, NOTIF_RULES, NotifRule, NOTIF_CHANNELS, NOTIF_TEMPLATES, NOTIF_LOGS, sevClass, alertStClass } from '../cw.data';
-import { DateScopeService } from 'shared-ui';
+import { DateScopeService, SiteScopeService, siteIdOf } from 'shared-ui';
 
 type Tab = 'register' | 'rules' | 'templates' | 'channels' | 'logs';
 
@@ -26,6 +26,9 @@ export class AlertsNotifications {
   readonly scopedLogs = computed(() => this.dateScope.filter(NOTIF_LOGS, (l) => l.on));
   get logs() { return this.scopedLogs(); }
   readonly rows = signal<AlertItem[]>(ALERTS);
+  /** Site chosen in the header; rows naming no known site stay visible. */
+  private readonly siteScope = inject(SiteScopeService);
+  readonly siteRows = computed(() => this.rows().filter((r) => !siteIdOf(r.location) || this.siteScope.matches(r.location)));
   readonly rules = signal<NotifRule[]>(NOTIF_RULES);
   readonly channels = signal(NOTIF_CHANNELS);
   readonly chIcons = [Mail, MessageSquare, Users, Smartphone];
@@ -36,14 +39,19 @@ export class AlertsNotifications {
   };
   icon(t: string) { return this.typeIcons[t] ?? Bell; }
 
-  readonly kpis = [
-    { label: 'Total Alerts (30 Days)', value: '186', sub: '', tone: 'purple', icon: CalendarDays },
-    { label: 'Resolved', value: '152', sub: '(81.7%)', tone: 'green', icon: CircleCheck },
-    { label: 'Open', value: '26', sub: '(14.0%)', tone: 'amber', icon: Clock },
-    { label: 'Overdue', value: '8', sub: '(4.3%)', tone: 'red', icon: TriangleAlert },
-    { label: 'Upcoming (Next 30 Days)', value: '34', sub: '', tone: 'purple', icon: CalendarClock },
-    { label: 'Notifications Sent', value: '1,248', sub: '', tone: 'purple', icon: Send }
-  ];
+  readonly kpis = computed(() => {
+    const r = this.siteRows();
+    const n = (f: (x: AlertItem) => boolean) => r.filter(f).length;
+    const pc = (n: number, t: number) => (t ? `(${(Math.round((n / t) * 1000) / 10).toFixed(1)}%)` : '');
+    return [
+      { label: 'Total Alerts (30 Days)', value: String(r.length), sub: '', tone: 'purple', icon: CalendarDays },
+      { label: 'Resolved', value: String(n((x) => x.status === 'Resolved')), sub: pc(n((x) => x.status === 'Resolved'), r.length), tone: 'green', icon: CircleCheck },
+      { label: 'Open', value: String(n((x) => x.status === 'Open' || x.status === 'In Progress')), sub: pc(n((x) => x.status === 'Open' || x.status === 'In Progress'), r.length), tone: 'amber', icon: Clock },
+      { label: 'Overdue', value: String(n((x) => x.status === 'Overdue')), sub: pc(n((x) => x.status === 'Overdue'), r.length), tone: 'red', icon: TriangleAlert },
+      { label: 'Upcoming (Next 30 Days)', value: String(n((x) => x.status !== 'Resolved' && x.status !== 'Overdue')), sub: '', tone: 'purple', icon: CalendarClock },
+      { label: 'Notifications Sent', value: String(NOTIF_LOGS.length), sub: '', tone: 'purple', icon: Send }
+    ];
+  });
   readonly tabs: { key: Tab; label: string; icon: typeof Bell }[] = [
     { key: 'register', label: 'Alert Register', icon: List }, { key: 'rules', label: 'Notification Rules', icon: Settings },
     { key: 'templates', label: 'Notification Templates', icon: FileText }, { key: 'channels', label: 'Delivery Channels', icon: Send },
@@ -57,7 +65,7 @@ export class AlertsNotifications {
 
   readonly filtered = computed(() => {
     const q = this.search().trim().toLowerCase();
-    return this.rows().filter((x) => (!this.type() || x.type === this.type()) && (!this.severity() || x.severity === this.severity()) && (!this.status() || x.status === this.status()) &&
+    return this.siteRows().filter((x) => (!this.type() || x.type === this.type()) && (!this.severity() || x.severity === this.severity()) && (!this.status() || x.status === this.status()) &&
       (!q || [x.type, x.ref, x.message].some((t) => t.toLowerCase().includes(q))));
   });
   readonly pages = computed(() => Math.max(1, Math.ceil(this.filtered().length / this.pageSize())));

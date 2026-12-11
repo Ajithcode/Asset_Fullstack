@@ -1,3 +1,4 @@
+import { sampleDay, sampleDate, samplePeriodLabels, SAMPLE_ASSETS, SAMPLE_INSPECTION_COUNTS, mockOnly } from 'shared-ui';
 import { RA_COLORS } from '../../kit';
 
 export type InspectionType = 'Safety (HSE)' | 'Regulatory' | 'Environmental' | 'Quality (ISO)' | 'Others';
@@ -30,46 +31,49 @@ export interface ComplianceSettings {
 }
 
 /** Reference "today" of the design */
-export const CI_TODAY = new Date(2026, 10, 27);
+export const CI_TODAY = sampleDate(0, 0);
 
-export const CI_PERIODS = [
-  { key: 'nov', label: '01 Nov 2026 – 30 Nov 2026' },
-  { key: 'oct', label: '01 Oct 2026 – 31 Oct 2026' },
-  { key: 'q4', label: '01 Oct 2026 – 30 Nov 2026' },
-  { key: 'ytd', label: '01 Jan 2026 – 30 Nov 2026' }
-];
+export const CI_PERIODS = samplePeriodLabels();
 
 /** Period figures before any inspections are scheduled on this page */
-export const CI_BASE = {
-  total: 328, totalDelta: '+12.3%',
-  completed: 302,
-  pending: 18,
-  overdue: 8,
-  complianceRate: 97.6, complianceDelta: '+1.9 pp',
-  certificates: 286, certificatesDelta: '+4.8%'
-};
+const IC = SAMPLE_INSPECTION_COUNTS;
+export const CI_BASE = mockOnly(
+  () => ({
+    total: IC.total, totalDelta: '+8.4%',
+    completed: IC.completed,
+    pending: IC.scheduled + IC.inProgress,
+    overdue: IC.overdue,
+    complianceRate: IC.completed ? +(((IC.completed - IC.failed) / IC.completed) * 100).toFixed(1) : 0, complianceDelta: '+1.9 pp',
+    certificates: SAMPLE_ASSETS.filter((a) => a.status !== 'Disposed' && a.criticality !== 'Low').length, certificatesDelta: '+4.8%',
+  }),
+  { total: 0, totalDelta: '', completed: 0, pending: 0, overdue: 0, complianceRate: 0, complianceDelta: '', certificates: 0, certificatesDelta: '' },
+);
 
-export const CI_TREND = {
-  labels: ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov'],
-  completed: [20, 21, 23, 22, 23, 22, 23, 25, 26, 28, 29],
-  pending: [6, 8, 7, 6, 7, 6, 7, 6, 7, 6, 6],
-  overdue: [2, 3, 3, 3, 3, 3, 3, 3, 4, 4, 3],
-  compliance: [95.2, 95.6, 95.9, 95.8, 96.1, 96.3, 96.5, 96.8, 97.1, 97.3, 97.6]
-};
+export const CI_TREND = mockOnly(
+  () => ({
+    labels: ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov'],
+    // sums = the dataset's 16 completed / 15 pending / 4 overdue inspections
+    completed: [1, 1, 1, 1, 1, 1, 2, 1, 2, 2, 3],
+    pending: [1, 1, 1, 1, 1, 1, 1, 1, 2, 2, 3],
+    overdue: [0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1],
+    compliance: [86.0, 86.5, 86.9, 87.0, 87.2, 87.3, 87.4, 87.5, 87.5, 87.5, 87.5],
+  }),
+  { labels: [] as string[], completed: [] as number[], pending: [] as number[], overdue: [] as number[], compliance: [] as number[] },
+);
 
 export const CI_CATEGORIES: { type: InspectionType; name: string; inspections: number; compliance: number; color: string }[] = [
-  { type: 'Safety (HSE)', name: 'Safety (HSE)', inspections: 108, compliance: 98.1, color: '#7c3aed' },
-  { type: 'Regulatory', name: 'Regulatory (Civil/Authority)', inspections: 84, compliance: 96.4, color: RA_COLORS.lavender },
-  { type: 'Environmental', name: 'Environmental', inspections: 46, compliance: 97.8, color: '#facc15' },
-  { type: 'Quality (ISO)', name: 'Quality (ISO)', inspections: 42, compliance: 98.6, color: RA_COLORS.blue },
-  { type: 'Others', name: 'Others', inspections: 48, compliance: 95.8, color: '#9ca3af' }
+  { type: 'Safety (HSE)', name: 'Safety (HSE)', inspections: 12, compliance: 93.3, color: '#7c3aed' },
+  { type: 'Regulatory', name: 'Regulatory (Civil/Authority)', inspections: 9, compliance: 88.9, color: RA_COLORS.lavender },
+  { type: 'Environmental', name: 'Environmental', inspections: 5, compliance: 90.0, color: '#facc15' },
+  { type: 'Quality (ISO)', name: 'Quality (ISO)', inspections: 4, compliance: 100.0, color: RA_COLORS.blue },
+  { type: 'Others', name: 'Others', inspections: 5, compliance: 87.5, color: '#9ca3af' }
 ];
 
 export const CI_STANDARDS = [
-  { name: 'ISO 55001 (Asset Management)', scope: 'Critical Assets', compliance: 98.9 },
-  { name: 'ISO 14001 (Environmental)', scope: 'Buildings & Utilities', compliance: 97.6 },
-  { name: 'ISO 45001 (Health & Safety)', scope: 'Workplace & Facilities', compliance: 98.1 },
-  { name: 'Local Authority (Civil Defence)', scope: 'Fire & Life Safety Systems', compliance: 96.8 }
+  { name: 'ISO 55001 (Asset Management)', scope: 'Critical Assets', compliance: 93.8 },
+  { name: 'ISO 14001 (Environmental)', scope: 'Buildings & Utilities', compliance: 91.7 },
+  { name: 'ISO 45001 (Health & Safety)', scope: 'Workplace & Facilities', compliance: 94.4 },
+  { name: 'Local Authority (Civil Defence)', scope: 'Fire & Life Safety Systems', compliance: 88.9 }
 ];
 
 /** Default checklist for a newly scheduled inspection, by type */
@@ -83,9 +87,9 @@ export const CI_TEMPLATES: Record<InspectionType, string[]> = {
 
 const items = (rows: [string, ChecklistResult, string][]): ChecklistItem[] => rows.map(([item, result, remarks]) => ({ item, result, remarks }));
 
-export const CI_UPCOMING: Inspection[] = [
+export const CI_UPCOMING: Inspection[] = mockOnly(() => [
   {
-    id: 'INSP-01786', asset: 'Fire Pump – FP-01', code: 'FP-01', type: 'Safety (HSE)', due: '2026-11-28', inspector: 'Neha Kulkarni', thumb: 'fire',
+    id: 'INSP-01786', asset: 'Fire Pump – AST-0025', code: 'AST-0025', type: 'Safety (HSE)', due: sampleDay(1), inspector: 'Kavya Menon', thumb: 'fire',
     checklist: items([
       ['Pump condition & operation', 'Pass', 'Within limits'],
       ['Suction & discharge pressure', 'Pass', '8.5 bar / 10.2 bar'],
@@ -95,7 +99,7 @@ export const CI_UPCOMING: Inspection[] = [
     ])
   },
   {
-    id: 'INSP-01787', asset: 'Chiller – CH-01', code: 'CH-01', type: 'Regulatory', due: '2026-11-29', inspector: 'Isha Verma', thumb: 'chiller',
+    id: 'INSP-01787', asset: 'HVAC Chiller 120 TR – AST-0004', code: 'AST-0004', type: 'Regulatory', due: sampleDay(2), inspector: 'Isha Verma', thumb: 'chiller',
     checklist: items([
       ['Refrigerant leak test', 'Pass', 'No leaks detected'],
       ['Pressure vessel certificate', 'Pass', 'Valid till Mar 2027'],
@@ -104,7 +108,7 @@ export const CI_UPCOMING: Inspection[] = [
     ])
   },
   {
-    id: 'INSP-01788', asset: 'Generator – GEN-02', code: 'GEN-02', type: 'Environmental', due: '2026-11-30', inspector: 'Ahmed Saleh', thumb: 'generator',
+    id: 'INSP-01788', asset: 'Diesel Generator 500 kVA – AST-0002', code: 'AST-0002', type: 'Environmental', due: sampleDay(3), inspector: 'Rohan Desai', thumb: 'generator',
     checklist: items([
       ['Exhaust emissions', 'Pass', 'Within permit limits'],
       ['Fuel tank bund & spill kit', 'Pass', 'In place'],
@@ -113,7 +117,7 @@ export const CI_UPCOMING: Inspection[] = [
     ])
   },
   {
-    id: 'INSP-01789', asset: 'Lift – LFT-01', code: 'LFT-01', type: 'Safety (HSE)', due: '2026-12-02', inspector: '', thumb: 'lift',
+    id: 'INSP-01789', asset: 'Forklift – AST-0012', code: 'AST-0012', type: 'Safety (HSE)', due: sampleDay(5), inspector: '', thumb: 'lift',
     checklist: items([
       ['Brakes & ropes', 'Pass', ''],
       ['Door interlocks', 'Pass', ''],
@@ -121,6 +125,6 @@ export const CI_UPCOMING: Inspection[] = [
       ['Load test certificate', 'Pass', '']
     ])
   }
-];
+], [] as Inspection[]);
 
-export const CI_DEFAULT_SETTINGS: ComplianceSettings = { dueSoonDays: 7, complianceTarget: 95 };
+export const CI_DEFAULT_SETTINGS: ComplianceSettings = { dueSoonDays: 7, complianceTarget: 85 };

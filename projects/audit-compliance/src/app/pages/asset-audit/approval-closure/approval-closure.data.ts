@@ -1,3 +1,4 @@
+import { rdIso, rdLabel, mockOnly } from 'shared-ui';
 /** Sample data of the Approval / Closure page (campaign AUD-2026-003). */
 
 export type VarianceType = 'Location Mismatch' | 'Not Found' | 'Condition Variance' | 'Found (Not in System)' | 'Quantity Variance';
@@ -29,7 +30,7 @@ export interface ClosedCampaign {
 
 export const VARIANCE_TYPES: VarianceType[] = ['Location Mismatch', 'Not Found', 'Condition Variance', 'Found (Not in System)', 'Quantity Variance'];
 export const CATEGORIES = ['Furniture', 'IT Equipment', 'AV Equipment', 'Mobile Devices', 'Network'];
-export const LOCATIONS = ['HQ – Floor 1', 'HQ – Floor 2', 'HQ – Floor 3', 'Warehouse A', 'Tech Park Office – Floor 2'];
+export const LOCATIONS = ['Tech Park Office – Floor 1', 'Tech Park Office – Floor 2', 'Tech Park Office – Floor 2', 'Central Warehouse', 'Tech Park Office – Floor 2'];
 
 /** Proposed actions offered for each variance type */
 export const ACTIONS: Record<VarianceType, string[]> = {
@@ -45,21 +46,21 @@ export const CAMPAIGN = {
   id: 'AUD-2026-003',
   name: 'Critical Equipment Audit',
   type: 'Physical Audit',
-  period: '15 Nov 2026 – 20 Nov 2026',
+  period: `${rdLabel('15 Nov 2026')} – ${rdLabel('20 Nov 2026')}`,
   preparedBy: 'Rohan Desai',
   approvers: 'Facilities Manager, IT Manager',
-  totalAssets: 1250,
-  matched: 1025,
-  variance: 56,
-  notFound: 38
+  totalAssets: 60,
+  matched: 47,
+  variance: 6,
+  notFound: 3
 };
 
 const SEED: VarianceRow[] = [
-  { id: 'A-000570', name: 'Office Chair – Ergonomic', kind: 'chair', variance: 'Location Mismatch', remark: 'Found at Meeting Room 1', action: 'Update Location', status: 'Pending', category: 'Furniture', location: 'HQ – Floor 2' },
-  { id: 'A-000572', name: 'Projector Epson X12', kind: 'projector', variance: 'Not Found', remark: 'Not available during audit', action: 'Mark as Missing', status: 'Pending', category: 'AV Equipment', location: 'HQ – Floor 1' },
-  { id: 'A-000578', name: 'Laptop Dell Latitude 7440', kind: 'laptop', variance: 'Condition Variance', remark: 'Physical condition: Fair (Register: Good)', action: 'Update Condition', status: 'Pending', category: 'IT Equipment', location: 'HQ – Floor 3' },
-  { id: 'A-000582', name: 'Tablet – iPad', kind: 'tablet', variance: 'Found (Not in System)', remark: 'Asset not in register', action: 'Add to Register', status: 'Pending', category: 'Mobile Devices', location: 'HQ – Floor 1' },
-  { id: 'A-000589', name: 'Monitor 27"', kind: 'monitor', variance: 'Quantity Variance', remark: 'Qty. in register: 2\nQty. found: 1', action: 'Update Quantity', status: 'Pending', category: 'IT Equipment', location: 'HQ – Floor 2' }
+  { id: 'AST-0031', name: 'Office Chair – Ergonomic', kind: 'chair', variance: 'Location Mismatch', remark: 'Found at Meeting Room 1', action: 'Update Location', status: 'Pending', category: 'Furniture', location: 'Tech Park Office – Floor 2' },
+  { id: 'AST-0033', name: 'Projector Epson X12', kind: 'projector', variance: 'Not Found', remark: 'Not available during audit', action: 'Mark as Missing', status: 'Pending', category: 'AV Equipment', location: 'Tech Park Office – Floor 1' },
+  { id: 'AST-0039', name: 'Laptop Dell Latitude 7440', kind: 'laptop', variance: 'Condition Variance', remark: 'Physical condition: Fair (Register: Good)', action: 'Update Condition', status: 'Pending', category: 'IT Equipment', location: 'Tech Park Office – Floor 2' },
+  { id: 'AST-0043', name: 'Tablet – iPad', kind: 'tablet', variance: 'Found (Not in System)', remark: 'Asset not in register', action: 'Add to Register', status: 'Pending', category: 'Mobile Devices', location: 'Tech Park Office – Floor 1' },
+  { id: 'AST-0050', name: 'Monitor 27"', kind: 'monitor', variance: 'Quantity Variance', remark: 'Qty. in register: 2\nQty. found: 1', action: 'Update Quantity', status: 'Pending', category: 'IT Equipment', location: 'Tech Park Office – Floor 2' }
 ];
 
 const TEMPLATES: { name: string; kind: AssetKind; category: string }[] = [
@@ -105,12 +106,12 @@ export function buildRows(): VarianceRow[] {
   return rows;
 }
 
-export const CLOSED_CAMPAIGNS: ClosedCampaign[] = [
-  { id: 'AUD-2026-002', name: 'IT Assets Half-Year Audit', period: '01 Aug 2026 – 10 Aug 2026', assets: 860, matched: 812, variances: 48, closedOn: '2026-08-22', closedBy: 'IT Manager' },
-  { id: 'AUD-2026-001', name: 'Furniture & Fixtures Audit', period: '05 May 2026 – 12 May 2026', assets: 1420, matched: 1376, variances: 44, closedOn: '2026-05-28', closedBy: 'Facilities Manager' },
-  { id: 'AUD-2025-004', name: 'Year-End Full Asset Audit', period: '01 Dec 2025 – 18 Dec 2025', assets: 3180, matched: 3021, variances: 159, closedOn: '2026-01-09', closedBy: 'Finance Controller' },
-  { id: 'AUD-2025-003', name: 'Warehouse Spot Audit', period: '10 Sep 2025 – 12 Sep 2025', assets: 410, matched: 402, variances: 8, closedOn: '2025-09-20', closedBy: 'Facilities Manager' }
-];
+export const CLOSED_CAMPAIGNS: ClosedCampaign[] = mockOnly(() => [
+  { id: 'AUD-2026-002', name: 'IT Assets Half-Year Audit', period: '01 Aug 2026 – 10 Aug 2026', assets: 860, matched: 812, variances: 48, closedOn: rdIso('2026-08-22'), closedBy: 'IT Manager' },
+  { id: 'AUD-2026-001', name: 'Furniture & Fixtures Audit', period: '05 May 2026 – 12 May 2026', assets: 1420, matched: 1376, variances: 44, closedOn: rdIso('2026-05-28'), closedBy: 'Facilities Manager' },
+  { id: 'AUD-2025-004', name: 'Year-End Full Asset Audit', period: '01 Dec 2025 – 18 Dec 2025', assets: 3180, matched: 3021, variances: 159, closedOn: rdIso('2026-01-09'), closedBy: 'Finance Controller' },
+  { id: 'AUD-2025-003', name: 'Warehouse Spot Audit', period: '10 Sep 2025 – 12 Sep 2025', assets: 410, matched: 402, variances: 8, closedOn: rdIso('2025-09-20'), closedBy: 'Facilities Manager' }
+], []);
 
 export type ClosureAction = 'approve' | 'rework' | 'reject';
 export type ApprovalTab = 'Pending' | 'Approved' | 'Rework' | 'closed';

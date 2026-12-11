@@ -1,3 +1,4 @@
+import { sampleDay } from 'shared-ui';
 import { BusinessImpact, CriticalityRecord, MaintenancePriority, MonitoringNeed, Scale } from '../../../asset/criticality/criticality.model';
 
 /* DEMO MODE: the five criticality levels from the approved design, until the API is wired up. */
@@ -39,7 +40,7 @@ const SEEDS: Seed[] = [
 ];
 
 function stamp(day: number): string {
-  return new Date(Date.UTC(2024, 0, 12) + day * 86400000 + (day % 9) * 3600000).toISOString().slice(0, 16);
+  return `${sampleDay(-Math.max(1, 900 - day))}T${String(8 + (day % 9)).padStart(2, '0')}:30`;
 }
 
 function impacts([safety, operational, financial, regulatory, reputation, environmental]: string[]): BusinessImpact {
@@ -72,9 +73,9 @@ export function initialCriticalities(): CriticalityRecord[] {
     showInReports: true,
     assets: { total, underMaintenance, retired },
     documents: [4, 3, 2, 2, 1][i],
-    createdOn: i === 0 ? '2024-01-12T10:30' : stamp(i),
+    createdOn: i === 0 ? `${sampleDay(-1019)}T10:30` : stamp(i),
     createdBy: 'Demo Admin',
-    updatedOn: i === 0 ? '2026-10-15T14:45' : stamp(400 + i * 30)
+    updatedOn: i === 0 ? `${sampleDay(-12)}T14:45` : stamp(400 + i * 30)
   }));
 }
 

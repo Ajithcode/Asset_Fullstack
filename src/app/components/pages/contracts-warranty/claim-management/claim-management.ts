@@ -5,8 +5,8 @@ import {
   LucideAngularModule, ShieldCheck, FileText, CircleCheck, Hourglass, TriangleAlert, RefreshCw, CalendarDays, Plus, Download, Settings, Pencil, EllipsisVertical,
   List, LayoutGrid, Search, ChevronLeft, ChevronRight, Workflow, ChartColumn, Paperclip, Trash2, Check, Image, Clock, X
 } from 'lucide-angular';
-import { CLAIMS, Claim, CLAIM_STEPS, CLAIM_DOCS, claimStClass, aed } from '../cw.data';
-import { DateScopeService } from 'shared-ui';
+import { CLAIMS, Claim, CLAIM_STEPS, CLAIM_DOCS, claimStClass, inr } from '../cw.data';
+import { DateScopeService, SiteScopeService, siteIdOf } from 'shared-ui';
 
 type Tab = 'register' | 'raise' | 'workflow' | 'approvals' | 'analytics' | 'documents';
 
@@ -19,25 +19,33 @@ type Tab = 'register' | 'raise' | 'workflow' | 'approvals' | 'analytics' | 'docu
 })
 export class ClaimManagement {
   readonly I = { ShieldCheck, FileText, Plus, Download, Settings, Pencil, EllipsisVertical, List, LayoutGrid, Search, ChevronLeft, ChevronRight, Paperclip, Trash2, Check, Image, Clock, RefreshCw, X };
-  readonly stClass = claimStClass; readonly aed = aed;
+  readonly stClass = claimStClass; readonly inr = inr;
   readonly steps = CLAIM_STEPS; readonly docs = CLAIM_DOCS;
   readonly rows = signal<Claim[]>(CLAIMS);
+  /** Site chosen in the header; rows naming no known site stay visible. */
+  private readonly siteScope = inject(SiteScopeService);
+  readonly siteRows = computed(() => this.rows().filter((r) => !siteIdOf(r.location) || this.siteScope.matches(r.location)));
   /** Date range chosen in the header: claims raised in it. */
   private readonly dateScope = inject(DateScopeService);
-  readonly scoped = computed(() => this.rows().filter((x) => this.dateScope.matches(x.raised)));
+  readonly scoped = computed(() => this.siteRows().filter((x) => this.dateScope.matches(x.raised)));
 
   constructor() {
     effect(() => { this.dateScope.value(); untracked(() => { this.page.set(1); this.checked.set(new Set()); }); });
   }
 
-  readonly kpis = [
-    { label: 'Total Claims', value: '248', sub: '', tone: 'purple', icon: FileText },
-    { label: 'Approved', value: '182', sub: '(73.4%)', tone: 'green', icon: CircleCheck },
-    { label: 'In Progress', value: '36', sub: '(14.5%)', tone: 'amber', icon: Hourglass },
-    { label: 'Rejected', value: '8', sub: '(3.2%)', tone: 'red', icon: TriangleAlert },
-    { label: 'Closed', value: '214', sub: '(86.3%)', tone: 'purple', icon: RefreshCw },
-    { label: 'Avg. Closure Time', value: '4.2 Days', sub: '', tone: 'purple', icon: CalendarDays }
-  ];
+  readonly kpis = computed(() => {
+    const r = this.siteRows();
+    const n = (f: (x: Claim) => boolean) => r.filter(f).length;
+    const pc = (n: number, t: number) => (t ? `(${(Math.round((n / t) * 1000) / 10).toFixed(1)}%)` : '');
+    return [
+      { label: 'Total Claims', value: String(r.length), sub: '', tone: 'purple', icon: FileText },
+      { label: 'Approved', value: String(n((x) => x.status === 'Approved')), sub: pc(n((x) => x.status === 'Approved'), r.length), tone: 'green', icon: CircleCheck },
+      { label: 'In Progress', value: String(n((x) => x.status === 'In Progress')), sub: pc(n((x) => x.status === 'In Progress'), r.length), tone: 'amber', icon: Hourglass },
+      { label: 'Rejected', value: String(n((x) => x.status === 'Rejected')), sub: pc(n((x) => x.status === 'Rejected'), r.length), tone: 'red', icon: TriangleAlert },
+      { label: 'Closed', value: String(n((x) => x.status === 'Closed')), sub: pc(n((x) => x.status === 'Closed'), r.length), tone: 'purple', icon: RefreshCw },
+      { label: 'Avg. Closure Time', value: r.length ? '4.2 Days' : '—', sub: '', tone: 'purple', icon: CalendarDays }
+    ];
+  });
   readonly tabs: { key: Tab; label: string; icon: typeof FileText }[] = [
     { key: 'register', label: 'Claim Register', icon: List }, { key: 'raise', label: 'Raise Claim', icon: Plus }, { key: 'workflow', label: 'Claim Workflow', icon: Workflow },
     { key: 'approvals', label: 'Approvals', icon: ShieldCheck }, { key: 'analytics', label: 'Claim Analytics', icon: ChartColumn }, { key: 'documents', label: 'Documents', icon: FileText }
@@ -58,7 +66,7 @@ export class ClaimManagement {
   readonly pages = computed(() => Math.max(1, Math.ceil(this.filtered().length / this.pageSize())));
   readonly pageList = computed(() => Array.from({ length: this.pages() }, (_, i) => i + 1));
   readonly visible = computed(() => { const s = (this.page() - 1) * this.pageSize(); return this.filtered().slice(s, s + this.pageSize()); });
-  readonly sel = computed(() => this.rows().find((x) => x.id === this.selectedId()) ?? this.rows()[0]);
+  readonly sel = computed(() => this.siteRows().find((x) => x.id === this.selectedId()) ?? this.siteRows()[0]);
   readonly allChecked = computed(() => this.visible().length > 0 && this.visible().every((x) => this.checked().has(x.id)));
   readonly from = computed(() => (this.filtered().length ? (this.page() - 1) * this.pageSize() + 1 : 0));
   readonly to = computed(() => Math.min(this.page() * this.pageSize(), this.filtered().length));

@@ -1,5 +1,6 @@
 /** Sample data of the Reconciliation page: audit results of 1,250 assets compared with the asset register */
 import { ASSET_TEMPLATES, AssetKind, HQ_LOCATIONS, PEOPLE, assetId, seededRandom, shuffled } from '../aa1-common';
+import { rdIso, mockOnly } from 'shared-ui';
 
 export type ReconStatus = 'Matched' | 'Variance' | 'Not Found' | 'Found (Not in System)';
 export const RECON_STATUSES: ReconStatus[] = ['Matched', 'Variance', 'Not Found', 'Found (Not in System)'];
@@ -43,26 +44,26 @@ export function shortLoc(loc: string): string {
 }
 
 const sys = (location: string, owner: string, condition = 'Good', status = 'In Use'): SystemRecord => ({ qty: 1, location, condition, status, owner });
-const aud = (location: string, qty = 1, condition = 'Good', verifiedOn = '2026-11-27T10:24', verifiedBy = 'Rohan Desai'): AuditRecord =>
+const aud = (location: string, qty = 1, condition = 'Good', verifiedOn = rdIso('2026-11-27T10:24'), verifiedBy = 'Rohan Desai'): AuditRecord =>
   ({ qty, location, condition, verifiedBy, verifiedOn });
 
 const FIRST: ReconItem[] = [
-  { key: 'R-0001', assetId: assetId(567), name: 'Laptop Dell Latitude 7440', kind: 'laptop', category: 'IT Equipment', system: sys('IT - Floor 16', 'Rohan Desai'),
-    audit: aud('IT - Floor 16'), status: 'Matched', variance: '–', resolution: null, remarks: '' },
-  { key: 'R-0002', assetId: assetId(569), name: 'Printer HP MFP 4301', kind: 'printer', category: 'IT Equipment', system: sys('Admin - Floor 16', 'Admin Team'),
-    audit: aud('Admin - Floor 16'), status: 'Matched', variance: '–', resolution: null, remarks: '' },
-  { key: 'R-0003', assetId: assetId(570), name: 'Office Chair – Ergonomic', kind: 'chair', category: 'Furniture', system: sys('Admin - Floor 16', 'Facility Team'),
-    audit: aud('Meeting Room 1'), status: 'Variance', variance: 'Location Mismatch', resolution: null, remarks: 'Asset found at Meeting Room 1 during physical audit. Updating location.' },
-  { key: 'R-0004', assetId: assetId(572), name: 'Projector Epson X12', kind: 'projector', category: 'Audio Visual', system: sys('Meeting Room 1', 'Facility Team'),
-    audit: { qty: 0, location: '–', condition: '–', verifiedBy: 'Rohan Desai', verifiedOn: '2026-11-27T11:08' }, status: 'Not Found', variance: 'Missing', resolution: null, remarks: '' },
+  { key: 'R-0001', assetId: assetId(567), name: 'Laptop Dell Latitude 7440', kind: 'laptop', category: 'IT Equipment', system: sys('Tech Park Office - Floor 1', 'Rohan Desai'),
+    audit: aud('Tech Park Office - Floor 1'), status: 'Matched', variance: '–', resolution: null, remarks: '' },
+  { key: 'R-0002', assetId: assetId(569), name: 'Printer HP MFP 4301', kind: 'printer', category: 'IT Equipment', system: sys('Tech Park Office - Floor 2', 'Admin Team'),
+    audit: aud('Tech Park Office - Floor 2'), status: 'Matched', variance: '–', resolution: null, remarks: '' },
+  { key: 'R-0003', assetId: assetId(570), name: 'Office Chair – Ergonomic', kind: 'chair', category: 'Furniture', system: sys('Tech Park Office - Floor 2', 'Facility Team'),
+    audit: aud('Tech Park Office - Reception'), status: 'Variance', variance: 'Location Mismatch', resolution: null, remarks: 'Asset found at Meeting Room 1 during physical audit. Updating location.' },
+  { key: 'R-0004', assetId: assetId(572), name: 'Projector Epson X12', kind: 'projector', category: 'Audio Visual', system: sys('Tech Park Office - Reception', 'Facility Team'),
+    audit: { qty: 0, location: '–', condition: '–', verifiedBy: 'Rohan Desai', verifiedOn: rdIso('2026-11-27T11:08') }, status: 'Not Found', variance: 'Missing', resolution: null, remarks: '' },
   { key: 'R-0005', assetId: '', name: 'Wi-Fi Access Point', kind: 'wifi', category: 'Network', system: null,
-    audit: aud('IT - IDF 16-A', 1, 'Good', '2026-11-27T11:20'), status: 'Found (Not in System)', variance: 'New Asset', resolution: null, remarks: '' },
-  { key: 'R-0006', assetId: assetId(573), name: 'Network Switch 48-Port', kind: 'switch', category: 'Network', system: sys('IT - IDF 16-A', 'IT Team'),
-    audit: aud('IT - IDF 16-A', 1, 'Good', '2026-11-27T11:24'), status: 'Matched', variance: '–', resolution: null, remarks: '' }
+    audit: aud('Tech Park Office - Floor 1', 1, 'Good', rdIso('2026-11-27T11:20')), status: 'Found (Not in System)', variance: 'New Asset', resolution: null, remarks: '' },
+  { key: 'R-0006', assetId: assetId(573), name: 'Network Switch 48-Port', kind: 'switch', category: 'Network', system: sys('Tech Park Office - Floor 1', 'IT Team'),
+    audit: aud('Tech Park Office - Floor 1', 1, 'Good', rdIso('2026-11-27T11:24')), status: 'Matched', variance: '–', resolution: null, remarks: '' }
 ];
 
-/** Design totals: 1,250 audited · 1,025 matched · 56 variance · 38 not found · 131 found (not in system) */
-const COUNTS: Record<ReconStatus, number> = { Matched: 1025, Variance: 56, 'Not Found': 38, 'Found (Not in System)': 131 };
+/** Totals: 60 audited (every sample asset) · 47 matched · 6 variance · 3 not found · 4 found (not in system) */
+const COUNTS: Record<ReconStatus, number> = { Matched: 47, Variance: 6, 'Not Found': 3, 'Found (Not in System)': 4 };
 const VARIANCES = ['Location Mismatch', 'Location Mismatch', 'Condition Mismatch', 'Owner Mismatch', 'Serial Mismatch'];
 const CONDITIONS = ['Good', 'Good', 'Fair'];
 
@@ -77,7 +78,7 @@ function generate(): ReconItem[] {
     const loc = pick(HQ_LOCATIONS);
     const owner = pick(PEOPLE);
     const day = 25 + Math.floor(rand() * 4);
-    const on = `2026-11-${day}T${String(8 + Math.floor(rand() * 9)).padStart(2, '0')}:${String(Math.floor(rand() * 60)).padStart(2, '0')}`;
+    const on = rdIso(`2026-11-${day}T${String(8 + Math.floor(rand() * 9)).padStart(2, '0')}:${String(Math.floor(rand() * 60)).padStart(2, '0')}`);
     const by = pick(['Rohan Desai', 'Demo Admin', 'Isha Verma']);
     const base = { key: `R-${String(7 + i).padStart(4, '0')}`, assetId: assetId(575 + i), name: t.name, kind: t.kind, category: t.category, resolution: null, remarks: '' };
     const condition = pick(CONDITIONS);
@@ -98,4 +99,4 @@ function generate(): ReconItem[] {
   });
 }
 
-export const SEED_ITEMS: ReconItem[] = [...FIRST, ...generate()];
+export const SEED_ITEMS: ReconItem[] = mockOnly(() => [...FIRST, ...generate()], []);

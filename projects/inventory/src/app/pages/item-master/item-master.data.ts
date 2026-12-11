@@ -1,4 +1,6 @@
-import { Box, Cable, Cog, Droplet, Funnel, HardHat, Lightbulb, LucideIconData, Nut, Shirt, Wrench, Zap } from 'lucide-angular';
+import { Box, Cog, Droplet, Funnel, HardHat, LucideIconData, Nut, Zap } from 'lucide-angular';
+import { SAMPLE_INV_ITEMS, SAMPLE_WAREHOUSES, assetsFittedBy, mockOnly, rdLabel, sampleInvItem, sampleItemStock, warehouseLabel } from 'shared-ui';
+import { catalogItem } from '../../kit';
 import { seeded } from './table-utils';
 
 export interface Spec { label: string; value: string; }
@@ -43,8 +45,8 @@ export const PAGE_TEXT = {
   crumb: 'Item Master'
 };
 
-/** Total item count in the design ("Items (1,248)") */
-export const TOTAL_ITEMS = 1248;
+/** Total item count: the shared sample catalog. */
+export const TOTAL_ITEMS = mockOnly(() => SAMPLE_INV_ITEMS.length, 0);
 
 export const CATEGORY_TONE: Record<string, string> = {
   Mechanical: 'blue', PPE: 'amber', Consumable: 'purple', Spares: 'purple', Electrical: 'sky', Hardware: 'grey', HVAC: 'green'
@@ -95,11 +97,11 @@ export const SEED_GROUPS: MasterEntry[] = [
   { name: 'Fasteners', description: 'Bolts, nuts and washers' }
 ];
 
-export const WAREHOUSES = ['Central Warehouse – A1', 'Central Warehouse – B3', 'Site Store – Plant 2', 'Workshop Store'];
+export const WAREHOUSES = SAMPLE_WAREHOUSES.map(warehouseLabel);
 
 const DOCS_DEFAULT: ItemDoc[] = [
-  { name: 'Datasheet.pdf', type: 'Datasheet', added: '12 Mar 2026' },
-  { name: 'Supplier Quote.pdf', type: 'Quotation', added: '04 Aug 2026' }
+  { name: 'Datasheet.pdf', type: 'Datasheet', added: rdLabel('12 Mar 2026') },
+  { name: 'Supplier Quote.pdf', type: 'Quotation', added: rdLabel('04 Aug 2026') }
 ];
 
 function base(p: Partial<Item> & Pick<Item, 'code' | 'name' | 'category' | 'group' | 'uom' | 'stock' | 'reorderLevel'>): Item {
@@ -109,60 +111,31 @@ function base(p: Partial<Item> & Pick<Item, 'code' | 'name' | 'category' | 'grou
   };
 }
 
-/** The nine rows visible in the design */
-const DESIGN_ITEMS: Item[] = [
-  base({
-    code: 'ITM-100467', name: 'Ball Bearing 6205', category: 'Mechanical', group: 'Bearings', uom: 'Nos', stock: 320, reserved: 25, onOrder: 200,
-    reorderLevel: 100, reorderQty: 200, leadDays: 7, unitPrice: 32, icon: Cog, brand: 'SKF', model: '6205',
-    description: 'Deep groove ball bearing, model 6205. Suitable for general industrial use.',
-    specs: [
-      { label: 'Brand', value: 'SKF' }, { label: 'Model', value: '6205' }, { label: 'Type', value: 'Deep Groove Ball Bearing' },
-      { label: 'Inner Diameter', value: '25 mm' }, { label: 'Outer Diameter', value: '52 mm' }, { label: 'Width', value: '15 mm' },
-      { label: 'Material', value: 'Chrome Steel' }
-    ],
-    attributes: ['Bearing', 'Rotating', 'Standard'], remarks: 'Store in dry and clean condition.', docs: DOCS_DEFAULT
-  }),
-  base({ code: 'ITM-100468', name: 'Safety Helmet', category: 'PPE', group: 'Head Protection', uom: 'Nos', stock: 156, reserved: 10, reorderLevel: 50, unitPrice: 28, icon: HardHat, brand: '3M', model: 'H-700', description: 'Industrial safety helmet with ratchet suspension.', specs: [{ label: 'Brand', value: '3M' }, { label: 'Model', value: 'H-700' }, { label: 'Colour', value: 'Yellow' }, { label: 'Standard', value: 'EN 397' }], attributes: ['Standard'], remarks: 'Replace every 3 years.' }),
-  base({ code: 'ITM-100469', name: 'Reflective Vest', category: 'PPE', group: 'Body Protection', uom: 'Nos', stock: 98, reserved: 6, reorderLevel: 40, unitPrice: 15, icon: Shirt, description: 'Hi-vis reflective vest, Class 2.', specs: [{ label: 'Size', value: 'L / XL' }, { label: 'Class', value: '2' }], attributes: ['Hi-Vis', 'Standard'] }),
-  base({ code: 'ITM-100470', name: 'Lubricating Oil 5L', category: 'Consumable', group: 'Lubricants', uom: 'Ltr', stock: 60, reserved: 5, onOrder: 40, reorderLevel: 20, unitPrice: 68, icon: Droplet, brand: 'Shell', model: 'Tellus S2', description: 'Hydraulic / lubricating oil, 5 litre can.', specs: [{ label: 'Brand', value: 'Shell' }, { label: 'Grade', value: 'ISO VG 46' }], attributes: ['Fast Moving', 'Hazardous'] }),
-  base({ code: 'ITM-100471', name: 'Air Filter AF-200', category: 'Spares', group: 'Filters', uom: 'Nos', stock: 24, reserved: 4, onOrder: 30, reorderLevel: 30, reorderQty: 60, unitPrice: 55, icon: Funnel, description: 'Panel air filter for HVAC units.', specs: [{ label: 'Size', value: '592 × 592 × 48 mm' }, { label: 'Class', value: 'G4' }], attributes: ['Fast Moving'] }),
-  base({ code: 'ITM-100472', name: 'Cable 4C x 2.5 mm²', category: 'Electrical', group: 'Cables', uom: 'Meter', stock: 1200, reserved: 150, reorderLevel: 300, unitPrice: 9, icon: Cable, description: 'Copper armoured cable, 4 core 2.5 mm².', specs: [{ label: 'Conductor', value: 'Copper' }, { label: 'Cores', value: '4' }], attributes: ['Standard'] }),
-  base({ code: 'ITM-100473', name: 'LED Floodlight 100W', category: 'Electrical', group: 'Lighting', uom: 'Nos', stock: 35, reserved: 2, reorderLevel: 10, unitPrice: 145, icon: Lightbulb, description: 'Outdoor LED floodlight, IP66.', specs: [{ label: 'Power', value: '100 W' }, { label: 'IP Rating', value: 'IP66' }], attributes: ['Standard'] }),
-  base({ code: 'ITM-100474', name: 'Fuse 10A (HRC)', category: 'Electrical', group: 'Fuses', uom: 'Nos', stock: 12, reserved: 0, onOrder: 50, reorderLevel: 20, reorderQty: 50, unitPrice: 12, icon: Zap, description: 'HRC cartridge fuse, 10 A.', specs: [{ label: 'Rating', value: '10 A' }, { label: 'Type', value: 'HRC' }], attributes: ['Critical'] }),
-  base({ code: 'ITM-100475', name: 'Hex Bolt M10 x 40', category: 'Hardware', group: 'Fasteners', uom: 'Nos', stock: 2500, reserved: 200, reorderLevel: 500, unitPrice: 0.8, icon: Wrench, description: 'Zinc plated hex bolt M10 × 40, grade 8.8.', specs: [{ label: 'Size', value: 'M10 × 40' }, { label: 'Grade', value: '8.8' }], attributes: ['Standard', 'Fast Moving'] })
-];
+/** Item Master category for a catalog category. */
+function masterCategory(cat: string, type: string): string {
+  if (cat === 'Safety (PPE)') return 'PPE';
+  if (cat === 'Mechanical' || cat === 'Electrical' || cat === 'HVAC') return type === 'Spare Part' && cat === 'Mechanical' ? 'Mechanical' : cat;
+  return 'Consumable';
+}
 
-/** Templates the generated rows cycle through */
-const TEMPLATES: { name: string; category: string; group: string; uom: string; price: number }[] = [
-  { name: 'Ball Bearing 62', category: 'Mechanical', group: 'Bearings', uom: 'Nos', price: 30 },
-  { name: 'V-Belt A', category: 'Mechanical', group: 'Bearings', uom: 'Nos', price: 45 },
-  { name: 'Safety Gloves Size ', category: 'PPE', group: 'Body Protection', uom: 'Box', price: 18 },
-  { name: 'Grease EP', category: 'Consumable', group: 'Lubricants', uom: 'Kg', price: 26 },
-  { name: 'Oil Filter OF-', category: 'Spares', group: 'Filters', uom: 'Nos', price: 40 },
-  { name: 'Cable 3C x ', category: 'Electrical', group: 'Cables', uom: 'Meter', price: 7 },
-  { name: 'LED Tube ', category: 'Electrical', group: 'Lighting', uom: 'Nos', price: 22 },
-  { name: 'Hex Nut M', category: 'Hardware', group: 'Fasteners', uom: 'Nos', price: 0.3 },
-  { name: 'Fan Belt FB-', category: 'HVAC', group: 'Filters', uom: 'Nos', price: 38 }
-];
+function iconFor(code: string, category: string): LucideIconData {
+  return catalogItem(code)?.icon ?? CATEGORY_ICON[category] ?? Box;
+}
 
-/** Builds the full item list: design rows first, then deterministic generated rows up to the design total */
+/** Builds the item list from the shared sample catalog (api mode: empty). */
 export function buildItems(): Item[] {
-  const rnd = seeded(1248);
-  const items = [...DESIGN_ITEMS];
-  for (let i = items.length; i < TOTAL_ITEMS; i++) {
-    const t = TEMPLATES[i % TEMPLATES.length];
-    const reorderLevel = 10 + Math.floor(rnd() * 20) * 5;
-    // About 1 in 9 items sits at or below its reorder level, 1 in 40 is inactive
-    const low = rnd() < 0.11;
-    const stock = low ? Math.floor(rnd() * reorderLevel) : reorderLevel + Math.floor(rnd() * 400);
-    items.push(base({
-      code: `ITM-${100467 + i}`, name: `${t.name}${100 + (i % 97)}`, category: t.category, group: t.group, uom: t.uom,
-      stock, reserved: Math.floor(stock * 0.08), onOrder: low ? reorderLevel * 2 : 0, reorderLevel, unitPrice: t.price,
-      active: rnd() > 0.025, description: `${t.category} item from the ${t.group.toLowerCase()} group.`,
-      specs: [{ label: 'Group', value: t.group }], attributes: ['Standard']
-    }));
-  }
-  return items;
+  return mockOnly(() => SAMPLE_INV_ITEMS.map((i, n): Item => {
+    const stock = sampleItemStock(i);
+    const category = masterCategory(i.category, i.type);
+    return base({
+      code: i.code, name: i.name, category, group: i.group, uom: i.uom, stock, reserved: Math.floor(stock * 0.08), onOrder: stock <= i.reorderLevel ? i.reorderQty : 0,
+      reorderLevel: i.reorderLevel, reorderQty: i.reorderQty, leadDays: i.leadDays, unitPrice: i.unitCost, active: n % 17 !== 16, icon: iconFor(i.code, category),
+      brand: i.brand, model: i.code.replace(/\D/g, ''), description: `${i.name}. ${i.spec}.`,
+      specs: [{ label: 'Brand', value: i.brand }, { label: 'Specification', value: i.spec }, { label: 'Supplier', value: i.supplier }],
+      attributes: stock <= i.reorderLevel ? ['Critical'] : ['Standard'], remarks: i.fits.length ? 'Fits ' + assetsFittedBy(i).length + ' registered assets.' : 'General stores item.',
+      docs: DOCS_DEFAULT,
+    });
+  }), []);
 }
 
 /** Ledger rows ending at the current stock, newest first */
@@ -176,7 +149,7 @@ export function ledgerFor(item: Item): LedgerRow[] {
     { type: 'Stock Adjustment', ref: 'ADJ-2026-0', sign: -1 },
     { type: 'Goods Receipt', ref: 'GRN-2026-0', sign: 1 }
   ];
-  const days = ['26 Nov 2026', '21 Nov 2026', '14 Nov 2026', '06 Nov 2026', '29 Oct 2026', '18 Oct 2026'];
+  const days = ['26 Nov 2026', '21 Nov 2026', '14 Nov 2026', '06 Nov 2026', '29 Oct 2026', '18 Oct 2026'].map(rdLabel);
   let balance = item.stock;
   return moves.map((m, i) => {
     const qty = Math.max(1, Math.round(Math.max(item.reorderLevel, 5) * (0.2 + rnd() * 0.8)));
@@ -191,13 +164,10 @@ export function ledgerFor(item: Item): LedgerRow[] {
 
 /** Splits the stock over two or three bins for the Stock & Location tab */
 export function locationsFor(item: Item): { location: string; bin: string; qty: number }[] {
-  const first = Math.round(item.stock * 0.6);
-  const second = Math.round(item.stock * 0.3);
-  return [
-    { location: WAREHOUSES[0], bin: 'R02-S03-B04', qty: first },
-    { location: WAREHOUSES[2], bin: 'R01-S01-B02', qty: second },
-    { location: WAREHOUSES[3], bin: 'WS-B01', qty: item.stock - first - second }
-  ].filter((l) => l.qty > 0);
+  const src = sampleInvItem(item.code);
+  const bins = ['R02-S03-B04', 'R01-S01-B02', 'T1-S01-B01'];
+  const qtys = src ? src.stock : [item.stock, 0, 0];
+  return WAREHOUSES.map((w, i) => ({ location: w, bin: bins[i]!, qty: qtys[i] ?? 0 })).filter((l) => l.qty > 0);
 }
 
 export const FALLBACK_ICON = Box;

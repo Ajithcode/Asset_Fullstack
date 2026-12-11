@@ -131,7 +131,7 @@ export class MaintenanceApi {
 }
 
 /**
- * Next running number for a code series, e.g. nextCode('WO', ['WO-2026-007']) -> 'WO-2026-008'.
+ * Next running number for a code series, e.g. nextCode('WO', ['WO-0007']) -> 'WO-0008'.
  * Codes from other years are ignored so each year restarts at 001.
  */
 export function nextCode(prefix: string, existing: (string | null | undefined)[]): string {

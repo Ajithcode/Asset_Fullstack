@@ -1,7 +1,7 @@
 import { Component, ViewChild, effect, inject, untracked } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
-import { DateScopeService } from 'shared-ui';
+import { DateScopeService, SiteScopeService } from 'shared-ui';
 import {
   ArrowDown, ArrowUp, ArrowUpDown, Bookmark, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, CircleX, Columns3, Download,
   EllipsisVertical, FileClock, FileText, Info, Lock, LucideAngularModule, Settings, ShieldAlert
@@ -87,9 +87,11 @@ export class SystemAuditLogPage extends AdminPage {
     this.refresh(true);
     // New header date range: reload from page 1 (the service filters by it)
     const dateScope = inject(DateScopeService);
+    const siteScope = inject(SiteScopeService);
     let first = true;
     effect(() => {
       dateScope.value();
+      siteScope.selected();
       if (first) {
         first = false;
         return;

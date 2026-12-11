@@ -1,7 +1,7 @@
 import { Component, computed, effect, inject, signal, untracked } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { MovementNav } from '../movement-nav/movement-nav';
-import { DateScopeService, SiteScopeService, siteIdOf } from 'shared-ui';
+import { DateScopeService, SiteScopeService, siteIdOf, mockOnly, shellDates, shellAssetFacts } from 'shared-ui';
 import { RowMenu } from '../row-menu/row-menu';
 
 type ReqStatus = 'Pending' | 'Approved' | 'Rejected' | 'In Progress';
@@ -41,8 +41,13 @@ interface MoveRequest {
   stamps?: string[];
 }
 
-const asset = (id: string, name: string, category: string, model: string, serial: string, location: string): ReqAsset => ({ id, name, category, model, serial, location });
-const cnc = (n: number, loc: string) => asset('CNC-0012' + n, 'CNC Machine', 'Production Equipment', 'VF-3SS', 'VF3SS-78452' + (n + 0), loc);
+/** Request asset taken from the register by tag (name, category, model and serial always agree with the id). */
+const asset = (id: string, _name: string, _category: string, _model: string, _serial: string, location: string): ReqAsset => {
+  const f = shellAssetFacts(id);
+  return { id, name: f.name, category: f.category, model: f.model, serial: f.serial, location };
+};
+const PALLET_JACKS = ['AST-0034', 'AST-0015', 'AST-0036', 'AST-0035', 'AST-0016'];
+const cnc = (n: number, loc: string) => asset(PALLET_JACKS[n % PALLET_JACKS.length], '', '', '', '', loc);
 
 @Component({
   selector: 'app-asset-movement-approval',
@@ -60,47 +65,51 @@ export class AssetMovementApproval {
   /** Date range chosen in the header: requests raised in it. */
   private readonly dateScope = inject(DateScopeService);
 
-  readonly requests = signal<MoveRequest[]>([
-    { no: 'MR-2026-0118', date: '18 Nov 2026, 10:24 AM', type: 'Transfer', qty: 5, from: 'Plant A › Store', to: 'Plant A › Line-02', priority: 'Normal', by: 'Rohan Desai', approver: 'Isha Verma', aging: '2h 15m', status: 'Pending',
-      title: 'Transfer CNC machines to Line-02', requiredBy: '20 Nov 2026, 06:00 PM', reason: 'Production capacity increase at Line-02.', unit: 'Manufacturing', downtime: '2h 00m', method: 'Internal Transfer', attachment: 'Movement_Plan.pdf (1.2 MB)',
-      assets: [cnc(3, 'Plant A › Store'), cnc(4, 'Plant A › Store'), cnc(5, 'Plant A › Store'), cnc(6, 'Plant A › Store'), cnc(7, 'Plant A › Store')],
+  readonly requests = signal<MoveRequest[]>(mockOnly(() => shellDates<MoveRequest[]>([
+    { no: 'MR-2026-0118', date: '18 Nov 2026, 10:24 AM', type: 'Transfer', qty: 5, from: 'Riverside Plant › Store', to: 'Riverside Plant › Zone B', priority: 'Normal', by: 'Rohan Desai', approver: 'Isha Verma', aging: '2h 15m', status: 'Pending',
+      title: 'Transfer pallet jacks to Zone B', requiredBy: '20 Nov 2026, 06:00 PM', reason: 'Production capacity increase at Zone B.', unit: 'Manufacturing', downtime: '2h 00m', method: 'Internal Transfer', attachment: 'Movement_Plan.pdf (1.2 MB)',
+      assets: [cnc(3, 'Riverside Plant › Store'), cnc(4, 'Riverside Plant › Store'), cnc(5, 'Riverside Plant › Store'), cnc(6, 'Riverside Plant › Store'), cnc(7, 'Riverside Plant › Store')],
       activity: [{ who: 'Rohan Desai', text: 'Submitted the request with the movement plan attached.', when: '18 Nov 2026, 10:24 AM' }] },
-    { no: 'MR-2026-0117', date: '17 Nov 2026, 04:10 PM', type: 'Relocation', qty: 12, from: 'HQ › Floor 3', to: 'HQ › Floor 5', priority: 'High', by: 'Neha K.', approver: 'Demo Admin', aging: '4h 03m', status: 'Pending', lvl: 1, stamps: ['17 Nov 2026, 06:20 PM'],
-      chain: [{ role: 'Department Head', name: 'Isha Verma' }, { role: 'Asset Manager', name: 'Demo Admin' }, { role: 'Finance Controller', name: 'Layla H.' }],
-      title: 'Relocate IT desks to Floor 5', requiredBy: '19 Nov 2026, 09:00 AM', reason: 'Team relocation after floor refurbishment.', unit: 'IT Services', downtime: '4h 00m', method: 'Vendor Relocation', attachment: 'Floor_Plan.pdf (0.8 MB)',
-      assets: [asset('LAP-03211', 'Laptop', 'IT Equipment', 'ThinkPad T14', 'PF3K9921', 'HQ › Floor 3'), asset('MON-07710', 'Monitor', 'IT Accessory', 'U2723QE', 'CN0W9921', 'HQ › Floor 3')],
-      activity: [{ who: 'Neha K.', text: 'Marked the request as high priority.', when: '17 Nov 2026, 04:10 PM' }] },
-    { no: 'MR-2026-0116', date: '16 Nov 2026, 11:36 AM', type: 'Deployment', qty: 3, from: 'Central Store', to: 'Site B › Workshop', priority: 'Normal', by: 'Vikram J.', approver: 'Demo Admin', aging: '5h 20m', status: 'Pending',
-      title: 'Deploy tool kits to Site B', requiredBy: '21 Nov 2026, 08:00 AM', reason: 'New workshop commissioning.', unit: 'Operations', downtime: '0h 30m', method: 'Truck Delivery', attachment: 'Deployment_Checklist.pdf (0.4 MB)',
-      assets: [asset('TB-00992', 'Tool Box', 'Tools & Spares', 'TB-12', 'TB12-0092', 'Central Store')], activity: [] },
-    { no: 'MR-2026-0114', date: '14 Nov 2026, 09:05 AM', type: 'Transfer', qty: 8, from: 'Plant B › Line-01', to: 'Plant B › Line-03', priority: 'Normal', by: 'Meera I.', approver: 'Isha Verma', aging: '6h 10m', status: 'Pending',
-      title: 'Move packaging units to Line-03', requiredBy: '22 Nov 2026, 06:00 PM', reason: 'Line-01 shutdown for maintenance.', unit: 'Packaging', downtime: '3h 00m', method: 'Internal Transfer', attachment: 'Movement_Plan.pdf (1.0 MB)',
-      assets: [asset('PMP-00211', 'Water Pump', 'Utility', 'WP-90', 'WP90-5521', 'Plant B › Line-01')], activity: [] },
-    { no: 'MR-2026-0113', date: '14 Nov 2026, 08:40 AM', type: 'Return', qty: 1, from: 'Project Site-01', to: 'Main Store', priority: 'Low', by: 'Sanjay P.', approver: 'Demo Admin', aging: '7h 45m', status: 'Pending',
-      title: 'Return trolley to Main Store', requiredBy: '23 Nov 2026, 05:00 PM', reason: 'Project completed.', unit: 'Projects', downtime: '0h 00m', method: 'Hand Carry', attachment: 'Return_Note.pdf (0.2 MB)',
-      assets: [asset('AST-0017', 'Trolley', 'Operations Trolley', 'TR-200', 'TR200-3381', 'Project Site-01')], activity: [] },
-    { no: 'MR-2026-0112', date: '12 Nov 2026, 02:10 PM', type: 'Transfer', qty: 2, from: 'Plant A › Line-01', to: 'Plant A › Assembly', priority: 'Normal', by: 'Rohan Desai', approver: 'Isha Verma', aging: '—', status: 'Approved',
+    { no: 'MR-2026-0117', date: '17 Nov 2026, 04:10 PM', type: 'Relocation', qty: 12, from: 'Tech Park Office › Floor 1', to: 'Tech Park Office › Floor 1', priority: 'High', by: 'Neha Kulkarni', approver: 'Demo Admin', aging: '4h 03m', status: 'Pending', lvl: 1, stamps: ['17 Nov 2026, 06:20 PM'],
+      chain: [{ role: 'Department Head', name: 'Isha Verma' }, { role: 'Asset Manager', name: 'Demo Admin' }, { role: 'Finance Controller', name: 'Isha Verma' }],
+      title: 'Relocate IT desks to Floor 1', requiredBy: '19 Nov 2026, 09:00 AM', reason: 'Team relocation after floor refurbishment.', unit: 'IT Services', downtime: '4h 00m', method: 'Vendor Relocation', attachment: 'Floor_Plan.pdf (0.8 MB)',
+      assets: [asset('AST-0049', 'Business Laptop', 'IT Equipment', 'ThinkPad T14', 'PF3K9921', 'Tech Park Office › Floor 1'), asset('AST-0053', 'UPS 60 kVA', 'IT Accessory', 'U2723QE', 'CN0W9921', 'Tech Park Office › Floor 1')],
+      activity: [{ who: 'Neha Kulkarni', text: 'Marked the request as high priority.', when: '17 Nov 2026, 04:10 PM' }] },
+    { no: 'MR-2026-0116', date: '16 Nov 2026, 11:36 AM', type: 'Deployment', qty: 3, from: 'Central Warehouse › Store', to: 'Central Warehouse › Store', priority: 'Normal', by: 'Vikram Joshi', approver: 'Demo Admin', aging: '5h 20m', status: 'Pending',
+      title: 'Deploy tool kits to Central Warehouse', requiredBy: '21 Nov 2026, 08:00 AM', reason: 'New workshop commissioning.', unit: 'Operations', downtime: '0h 30m', method: 'Truck Delivery', attachment: 'Deployment_Checklist.pdf (0.4 MB)',
+      assets: [asset('AST-0017', 'Platform Trolley', 'Tools & Spares', 'TB-12', 'TB12-0092', 'Central Warehouse › Store')], activity: [] },
+    { no: 'MR-2026-0114', date: '14 Nov 2026, 09:05 AM', type: 'Transfer', qty: 8, from: 'Central Warehouse › Zone A', to: 'Central Warehouse › Zone C', priority: 'Normal', by: 'Meera Iyer', approver: 'Isha Verma', aging: '6h 10m', status: 'Pending',
+      title: 'Move packaging units to Zone C', requiredBy: '22 Nov 2026, 06:00 PM', reason: 'Zone A shutdown for maintenance.', unit: 'Packaging', downtime: '3h 00m', method: 'Internal Transfer', attachment: 'Movement_Plan.pdf (1.0 MB)',
+      assets: [asset('AST-0025', 'Fire Pump', 'Utility', 'WP-90', 'WP90-5521', 'Central Warehouse › Zone A')], activity: [] },
+    { no: 'MR-2026-0113', date: '14 Nov 2026, 08:40 AM', type: 'Return', qty: 1, from: 'Central Warehouse › Zone D', to: 'Riverside Plant › Store', priority: 'Low', by: 'Sanjay Patil', approver: 'Demo Admin', aging: '7h 45m', status: 'Pending',
+      title: 'Return trolley to Riverside Plant › Store', requiredBy: '23 Nov 2026, 05:00 PM', reason: 'Project completed.', unit: 'Projects', downtime: '0h 00m', method: 'Hand Carry', attachment: 'Return_Note.pdf (0.2 MB)',
+      assets: [asset('AST-0017', 'Platform Trolley', 'Operations Trolley', 'TR-200', 'TR200-3381', 'Central Warehouse › Zone D')], activity: [] },
+    { no: 'MR-2026-0112', date: '12 Nov 2026, 02:10 PM', type: 'Transfer', qty: 2, from: 'Riverside Plant › Zone A', to: 'Riverside Plant › Assembly', priority: 'Normal', by: 'Rohan Desai', approver: 'Isha Verma', aging: '—', status: 'Approved',
       title: 'Transfer fixtures to Assembly', requiredBy: '14 Nov 2026, 10:00 AM', reason: 'Assembly station setup.', unit: 'Manufacturing', downtime: '1h 00m', method: 'Internal Transfer', attachment: 'Movement_Plan.pdf (0.9 MB)',
-      assets: [cnc(8, 'Plant A › Line-01')], activity: [{ who: 'Isha Verma', text: 'Approved the request.', when: '12 Nov 2026, 04:00 PM' }] },
-    { no: 'MR-2026-0111', date: '11 Nov 2026, 09:30 AM', type: 'Relocation', qty: 4, from: 'HQ › Floor 2', to: 'HQ › Floor 4', priority: 'High', by: 'Neha K.', approver: 'Demo Admin', aging: '—', status: 'Approved',
+      assets: [cnc(8, 'Riverside Plant › Zone A')], activity: [{ who: 'Isha Verma', text: 'Approved the request.', when: '12 Nov 2026, 04:00 PM' }] },
+    { no: 'MR-2026-0111', date: '11 Nov 2026, 09:30 AM', type: 'Relocation', qty: 4, from: 'Tech Park Office › Floor 2', to: 'Tech Park Office › Floor 1', priority: 'High', by: 'Neha Kulkarni', approver: 'Demo Admin', aging: '—', status: 'Approved',
       title: 'Relocate meeting room equipment', requiredBy: '13 Nov 2026, 09:00 AM', reason: 'Meeting room consolidation.', unit: 'Facilities', downtime: '2h 00m', method: 'Vendor Relocation', attachment: 'Floor_Plan.pdf (0.7 MB)',
-      assets: [asset('MON-07711', 'Monitor', 'IT Accessory', 'U2723QE', 'CN0W9922', 'HQ › Floor 2')], activity: [] },
-    { no: 'MR-2026-0109', date: '08 Nov 2026, 01:15 PM', type: 'Deployment', qty: 6, from: 'Central Store', to: 'Site C', priority: 'Low', by: 'Vikram J.', approver: 'Isha Verma', aging: '—', status: 'Rejected',
+      assets: [asset('AST-0054', 'UPS 60 kVA', 'IT Accessory', 'U2723QE', 'CN0W9922', 'Tech Park Office › Floor 2')], activity: [] },
+    { no: 'MR-2026-0109', date: '08 Nov 2026, 01:15 PM', type: 'Deployment', qty: 6, from: 'Central Warehouse › Store', to: 'Site C', priority: 'Low', by: 'Vikram Joshi', approver: 'Isha Verma', aging: '—', status: 'Rejected',
       title: 'Deploy spare units to Site C', requiredBy: '12 Nov 2026, 08:00 AM', reason: 'Spare stock for Site C.', unit: 'Operations', downtime: '0h 00m', method: 'Truck Delivery', attachment: 'Deployment_Checklist.pdf (0.3 MB)',
-      assets: [asset('TB-00993', 'Tool Box', 'Tools & Spares', 'TB-12', 'TB12-0093', 'Central Store')], activity: [{ who: 'Isha Verma', text: 'Rejected: Site C not yet commissioned.', when: '09 Nov 2026, 10:00 AM' }] },
-    { no: 'MR-2026-0108', date: '07 Nov 2026, 11:00 AM', type: 'Transfer', qty: 3, from: 'DC-01 › Row-A', to: 'DC-01 › Row-B', priority: 'Normal', by: 'Sanjay P.', approver: 'Demo Admin', aging: '1d 2h', status: 'In Progress',
-      title: 'Rack transfer within DC-01', requiredBy: '16 Nov 2026, 06:00 PM', reason: 'Cooling optimisation.', unit: 'IT Infrastructure', downtime: '5h 00m', method: 'Vendor Relocation', attachment: 'Rack_Plan.pdf (1.5 MB)',
-      assets: [asset('RCK-00045', 'Server Rack', 'IT Infrastructure', 'RK-42U', 'RK42-0045', 'DC-01 › Row-A')], activity: [] }
-  ]);
+      assets: [asset('AST-0018', 'Platform Trolley', 'Tools & Spares', 'TB-12', 'TB12-0093', 'Central Warehouse › Store')], activity: [{ who: 'Isha Verma', text: 'Rejected: Site C not yet commissioned.', when: '09 Nov 2026, 10:00 AM' }] },
+    { no: 'MR-2026-0108', date: '07 Nov 2026, 11:00 AM', type: 'Transfer', qty: 3, from: 'Tech Park Office › Floor 1', to: 'Tech Park Office › Floor 1', priority: 'Normal', by: 'Sanjay Patil', approver: 'Demo Admin', aging: '1d 2h', status: 'In Progress',
+      title: 'Asset transfer within Tech Park Office', requiredBy: '16 Nov 2026, 06:00 PM', reason: 'Cooling optimisation.', unit: 'IT Infrastructure', downtime: '5h 00m', method: 'Vendor Relocation', attachment: 'Rack_Plan.pdf (1.5 MB)',
+      assets: [asset('AST-0011', 'UPS 100 kVA', 'IT Infrastructure', 'RK-42U', 'RK42-0045', 'Tech Park Office › Floor 1')], activity: [] }
+  ], '2026-11-18'), []));
 
-  readonly kpis = [
-    { label: 'Pending My Approval', tone: 'purple', key: 'pending' },
-    { label: 'Approved (This Month)', value: '86', tone: 'green' },
-    { label: 'In Progress', value: '28', tone: 'blue' },
-    { label: 'Awaiting Others', value: '4', tone: 'amber' },
-    { label: 'Rejected', value: '6', tone: 'red' },
-    { label: 'Total Requests (MTD)', value: '136', tone: 'lilac' }
-  ];
+  readonly kpis = computed(() => {
+    const l = this.siteRequests();
+    const n = (st: ReqStatus) => l.filter((r) => r.status === st).length;
+    return [
+      { label: 'Pending My Approval', value: String(this.pendingCount()), tone: 'purple' },
+      { label: 'Approved', value: String(n('Approved')), tone: 'green' },
+      { label: 'In Progress', value: String(n('In Progress')), tone: 'blue' },
+      { label: 'Awaiting Others', value: String(l.filter((r) => r.status === 'Pending' && r.approver !== 'Demo Admin').length), tone: 'amber' },
+      { label: 'Rejected', value: String(n('Rejected')), tone: 'red' },
+      { label: 'Total Requests', value: String(l.length), tone: 'lilac' }
+    ];
+  });
 
   tab = signal<'Pending' | 'Approved' | 'Rejected' | 'All'>('Pending');
   search = signal('');
@@ -145,7 +154,7 @@ export class AssetMovementApproval {
     const multi = r.priority === 'High' || r.qty >= 5 || r.type === 'Deployment';
     if (!multi) return [{ role: 'Asset Manager', name: r.approver }];
     const lv: Level[] = [{ role: 'Department Head', name: r.approver }, { role: 'Asset Manager', name: r.approver === 'Demo Admin' ? 'Isha Verma' : 'Demo Admin' }];
-    if (r.priority === 'High' || r.qty >= 10) lv.push({ role: 'Finance Controller', name: 'Layla H.' });
+    if (r.priority === 'High' || r.qty >= 10) lv.push({ role: 'Finance Controller', name: 'Isha Verma' });
     return lv;
   }
   /** Which approval rule applies, shown above the chain. */
@@ -170,9 +179,6 @@ export class AssetMovementApproval {
   });
   levelClass(s: LevelState): string { return s === 'Approved' ? 'ap' : s === 'Rejected' ? 'rj' : s === 'Pending' ? 'pa' : 'un'; }
 
-  kpiValue(k:{ value?: string; key?: string }): string {
-    return k.key === 'pending' ? String(this.pendingCount()) : (k.value ?? '');
-  }
   setTab(t: 'Pending' | 'Approved' | 'Rejected' | 'All'): void {
     this.tab.set(t);
     this.page.set(1);

@@ -1,5 +1,5 @@
-import { AssetRecord, TODAY, assetCondition } from 'shared-ui';
-import { A360Item, A360Section, BASE_COST, addDays, aed, buildAsset360, fmt, healthOf, rng } from '../../shared/asset-quick-panel/asset-360.data';
+import { AssetRecord, TODAY, assetCondition, sampleAssetByTag } from 'shared-ui';
+import { A360Item, A360Section, BASE_COST, addDays, inr, buildAsset360, fmt, healthOf, rng } from '../../shared/asset-quick-panel/asset-360.data';
 import { categoryPath, healthInputs, lifecycleStage, normalizeAsset, operationalStatus } from './asset-360-extra.data';
 
 export type Tone = NonNullable<A360Item['tone']>;
@@ -113,13 +113,14 @@ export function buildAsset360Page(source: AssetRecord): Asset360Page {
   const purchase = asset.purchaseDate ? new Date(asset.purchaseDate) : addDays(TODAY, -r(400, 2600));
   const commissioned = addDays(purchase, r(20, 60));
   const ageYears = Math.max(0, (TODAY.getTime() - purchase.getTime()) / (365.25 * 86400000));
-  const warrantyEnd = addDays(purchase, 365 * r(2, 5));
+  const sampleWarranty = sampleAssetByTag(asset.tag)?.warrantyEnd;
+  const warrantyEnd = sampleWarranty ? new Date(sampleWarranty) : addDays(purchase, 365 * r(2, 5));
   const warrantyDays = Math.round((warrantyEnd.getTime() - TODAY.getTime()) / 86400000);
   const amcStart = addDays(TODAY, -r(100, 500));
   const amcEnd = addDays(amcStart, 365 * 3);
-  const vendor = `${asset.manufacturer.split(' ')[0]} Services LLC`;
+  const vendor = `${asset.manufacturer.split(' ')[0]} Service Partners`;
 
-  const cost = Math.round((BASE_COST[asset.type] ?? 50000) * (0.9 + r(0, 20) / 100));
+  const cost = sampleAssetByTag(asset.tag)?.cost ?? Math.round((BASE_COST[asset.type] ?? 50000) * (0.9 + r(0, 20) / 100));
   const usefulLife = asset.type === 'Laptop' || asset.type === 'CCTV' ? 5 : asset.type === 'Solar Panel' ? 25 : 15;
   const depreciated = Math.min(cost, Math.round((cost / usefulLife) * ageYears));
   const book = disposed ? 0 : cost - depreciated;
@@ -280,11 +281,11 @@ export function buildAsset360Page(source: AssetRecord): Asset360Page {
     workOrders: wos,
     inspections,
     financial: [
-      { label: 'Acquisition Cost', value: aed(cost) },
-      { label: 'Accumulated Depreciation', value: aed(depreciated) },
-      { label: 'Net Book Value', value: aed(book) },
-      { label: 'Maintenance Cost (YTD)', value: aed(maintYtd) },
-      { label: 'Total Cost of Ownership (TCO)', value: aed(tco) }
+      { label: 'Acquisition Cost', value: inr(cost) },
+      { label: 'Accumulated Depreciation', value: inr(depreciated) },
+      { label: 'Net Book Value', value: inr(book) },
+      { label: 'Maintenance Cost (YTD)', value: inr(maintYtd) },
+      { label: 'Total Cost of Ownership (TCO)', value: inr(tco) }
     ],
     warranty: [
       { label: 'Warranty Status', value: warrantyDays > 0 ? 'Active' : 'Expired', tone: warrantyDays > 0 ? 'green' : 'red' },
@@ -339,9 +340,9 @@ export function buildAsset360Location(asset: AssetRecord, page: Asset360Page): A
   const building = parts.length > 1 ? parts[0] : asset.site;
   const zone = parts[parts.length - 1];
   const floor = /roof/i.test(zone) ? 'Roof' : /basement/i.test(zone) ? 'Basement' : /floor/i.test(zone) ? zone : `Level ${r(0, 3) === 0 ? 'G' : r(1, 4)}`;
-  const others = ['Main Warehouse', 'Loading Bay', 'Store Room', 'Workshop', 'Plant Room', 'Ground Floor', 'Electrical Room'].filter((z) => z !== zone);
+  const others = ['Zone A', 'Zone B', 'Zone C', 'Zone D', 'Loading Bay', 'Store Room'].filter((z) => z !== zone);
   const pick = () => others[r(0, others.length - 1)];
-  const people = [asset.custodian, 'Facility Team', 'Rahul Menon', 'Aisha Khan', 'System'];
+  const people = [asset.custodian, 'Facility Team', 'Isha Verma', 'Kabir Shah', 'System'];
   const methods: MoveRow['method'][] = page.online ? ['BLE', 'RFID', 'BLE', 'Transfer', 'Manual'] : ['Manual', 'Transfer', 'RFID', 'Manual', 'Manual'];
 
   const daysHere = r(3, 40);
@@ -576,7 +577,7 @@ export interface Asset360Maintenance {
 export function buildAsset360Maintenance(asset: AssetRecord, page: Asset360Page): Asset360Maintenance {
   const r = rng(asset.tag + ':maint');
   const disposed = asset.status === 'Disposed';
-  const techs = ['Rahul Menon', 'Aisha Khan', 'John Mathew', 'Fatima Noor', `${asset.manufacturer.split(' ')[0]} Services`];
+  const techs = ['Isha Verma', 'Kabir Shah', 'Rohan Desai', 'Meera Iyer', `${asset.manufacturer.split(' ')[0]} Services`];
   const tech = () => techs[r(0, techs.length - 1)];
   const day = 86400000;
 
@@ -616,7 +617,7 @@ export function buildAsset360Maintenance(asset: AssetRecord, page: Asset360Page)
       priority: w.type === 'Breakdown' ? 'High' : w.type === 'Corrective' ? 'Medium' : 'Low',
       assignee: tech(),
       completed: closed ? fmt(addDays(start, r(0, 3))) : '-',
-      cost: closed ? aed(r(4, 60) * 100) : '-'
+      cost: closed ? inr(r(4, 60) * 100) : '-'
     };
   });
 
@@ -631,7 +632,7 @@ export function buildAsset360Maintenance(asset: AssetRecord, page: Asset360Page)
   const months = Array.from({ length: 6 }, (_, i) => {
     const d = new Date(TODAY.getFullYear(), TODAY.getMonth() - 5 + i, 1);
     const value = disposed ? 0 : r(8, 60) * 100;
-    return { month: d.toLocaleString('en-US', { month: 'short' }), value, label: aed(value) };
+    return { month: d.toLocaleString('en-US', { month: 'short' }), value, label: inr(value) };
   });
   const costTotal = months.reduce((a, m) => a + m.value, 0);
 
@@ -650,7 +651,7 @@ export function buildAsset360Maintenance(asset: AssetRecord, page: Asset360Page)
       },
       { label: 'Open Work Orders', value: String(open + inProgress), sub: `${open} open · ${inProgress} in progress`, tone: open + inProgress ? 'amber' : 'green' },
       { label: 'MTBF / MTTR', value: `${mtbf.toLocaleString('en-US')} h / ${mttr} h`, sub: 'Mean time between failures / to repair', tone: 'blue' },
-      { label: 'Maintenance Cost (6 Months)', value: aed(costTotal), sub: `${overdue} PM task${overdue === 1 ? '' : 's'} overdue`, tone: overdue ? 'red' : 'green' }
+      { label: 'Maintenance Cost (6 Months)', value: inr(costTotal), sub: `${overdue} PM task${overdue === 1 ? '' : 's'} overdue`, tone: overdue ? 'red' : 'green' }
     ],
     pm,
     workOrders,
@@ -661,12 +662,12 @@ export function buildAsset360Maintenance(asset: AssetRecord, page: Asset360Page)
       { label: 'Closed', count: workOrders.filter((w) => w.status === 'Closed').length, tone: 'green' }
     ],
     costs: months,
-    costTotal: aed(costTotal),
+    costTotal: inr(costTotal),
     parts: [
-      { name: 'Bearing 6205-2RS', qty: r(1, 4), date: fmt(addDays(TODAY, -r(10, 60))), cost: aed(r(2, 9) * 100) },
-      { name: 'Air Filter', qty: r(1, 3), date: fmt(addDays(TODAY, -r(20, 90))), cost: aed(r(1, 4) * 100) },
-      { name: 'Lubricant (5 L)', qty: r(1, 3), date: fmt(addDays(TODAY, -r(5, 40))), cost: aed(r(1, 3) * 100) },
-      { name: 'Drive Belt', qty: 1, date: fmt(addDays(TODAY, -r(60, 200))), cost: aed(r(3, 8) * 100) }
+      { name: 'Bearing 6205-2RS', qty: r(1, 4), date: fmt(addDays(TODAY, -r(10, 60))), cost: inr(r(2, 9) * 100) },
+      { name: 'Air Filter', qty: r(1, 3), date: fmt(addDays(TODAY, -r(20, 90))), cost: inr(r(1, 4) * 100) },
+      { name: 'Lubricant (5 L)', qty: r(1, 3), date: fmt(addDays(TODAY, -r(5, 40))), cost: inr(r(1, 3) * 100) },
+      { name: 'Drive Belt', qty: 1, date: fmt(addDays(TODAY, -r(60, 200))), cost: inr(r(3, 8) * 100) }
     ]
   };
 }
@@ -720,7 +721,7 @@ export function buildAsset360Inspection(asset: AssetRecord, page: Asset360Page):
   const r = rng(asset.tag + ':insp');
   const disposed = asset.status === 'Disposed';
   const day = 86400000;
-  const inspectors = ['Rahul Menon', 'Aisha Khan', 'John Mathew', 'Fatima Noor', 'Safety Team'];
+  const inspectors = ['Isha Verma', 'Kabir Shah', 'Rohan Desai', 'Meera Iyer', 'Safety Team'];
   const who = () => inspectors[r(0, inspectors.length - 1)];
 
   const defs: [string, string, string, number][] = [
@@ -1006,10 +1007,10 @@ export function buildAsset360Financial(asset: AssetRecord, page: Asset360Page): 
     curve.push({ year: year + 1, value, current: year + 1 === thisYear });
     schedule.push({
       year: String(year),
-      opening: aed(opening),
-      depreciation: aed(dep),
-      closing: aed(value),
-      accumulated: aed(acc),
+      opening: inr(opening),
+      depreciation: inr(dep),
+      closing: inr(value),
+      accumulated: inr(acc),
       state: year < thisYear ? 'past' : year === thisYear ? 'current' : 'future'
     });
   }
@@ -1029,9 +1030,9 @@ export function buildAsset360Financial(asset: AssetRecord, page: Asset360Page): 
     { label: 'Insurance', amount: insurance, color: '#3b82f6' },
     { label: 'Other', amount: other, color: '#94a3b8' }
   ];
-  const tco = parts.map((p) => ({ label: p.label, amount: aed(p.amount), color: p.color, value: Math.round((p.amount / tcoSum) * 100) }));
+  const tco = parts.map((p) => ({ label: p.label, amount: inr(p.amount), color: p.color, value: Math.round((p.amount / tcoSum) * 100) }));
 
-  const vendor = `${asset.manufacturer.split(' ')[0]} Trading LLC`;
+  const vendor = `${asset.manufacturer.split(' ')[0]} Industrial Supplies`;
   const cats: [ExpenseRow['category'], string, number, number][] = [
     ['Maintenance', 'Quarterly PM service', 8, 40],
     ['Spare Parts', 'Bearing and filter set', 3, 20],
@@ -1047,7 +1048,7 @@ export function buildAsset360Financial(asset: AssetRecord, page: Asset360Page): 
         ref: `${category === 'Spare Parts' ? 'PO' : 'INV'}-${thisYear}-${String(r(100, 999)).padStart(4, '0')}`,
         category,
         description,
-        amount: aed(r(lo, hi) * 100)
+        amount: inr(r(lo, hi) * 100)
       }));
 
   const budgetMaint = Math.round(m.maintYtd * (1 + r(-10, 25) / 100));
@@ -1056,16 +1057,16 @@ export function buildAsset360Financial(asset: AssetRecord, page: Asset360Page): 
 
   return {
     kpis: [
-      { label: 'Acquisition Cost', value: aed(m.cost), sub: `Purchased ${fmt(m.purchase)}`, tone: 'purple' },
-      { label: 'Net Book Value', value: aed(m.book), sub: `${Math.round((m.book / m.cost) * 100)}% of cost remaining`, tone: 'green' },
-      { label: 'Accumulated Depreciation', value: aed(m.depreciated), sub: `${aed(yearly)} per year`, tone: 'amber' },
-      { label: 'Total Cost of Ownership', value: aed(tcoSum), sub: `Over ${m.ageYears.toFixed(1)} years`, tone: 'blue' }
+      { label: 'Acquisition Cost', value: inr(m.cost), sub: `Purchased ${fmt(m.purchase)}`, tone: 'purple' },
+      { label: 'Net Book Value', value: inr(m.book), sub: `${Math.round((m.book / m.cost) * 100)}% of cost remaining`, tone: 'green' },
+      { label: 'Accumulated Depreciation', value: inr(m.depreciated), sub: `${inr(yearly)} per year`, tone: 'amber' },
+      { label: 'Total Cost of Ownership', value: inr(tcoSum), sub: `Over ${m.ageYears.toFixed(1)} years`, tone: 'blue' }
     ],
     curve,
     curveMax: m.cost,
     schedule: schedule.slice(from, from + 8),
     tco,
-    tcoTotal: aed(tcoSum),
+    tcoTotal: inr(tcoSum),
     details: [
       { label: 'Purchase Order', value: `PO-${startYear}-${String(r(1000, 9999))}` },
       { label: 'Invoice No.', value: `INV-${startYear}-${String(r(1000, 9999))}` },
@@ -1075,14 +1076,14 @@ export function buildAsset360Financial(asset: AssetRecord, page: Asset360Page): 
       { label: 'GL Account', value: `1${r(5100, 5999)} - Fixed Assets` },
       { label: 'Depreciation Method', value: 'Straight Line' },
       { label: 'Useful Life', value: `${m.usefulLife} Years` },
-      { label: 'Salvage Value', value: aed(salvage) },
-      { label: 'Insured Value', value: aed(Math.round(m.cost * 0.9)) },
+      { label: 'Salvage Value', value: inr(salvage) },
+      { label: 'Insured Value', value: inr(Math.round(m.cost * 0.9)) },
       { label: 'Currency', value: 'INR' }
     ],
     expenses,
     budget: [
-      { label: 'Maintenance (YTD)', budget: budgetMaint, actual: m.maintYtd, budgetText: aed(budgetMaint), actualText: aed(m.maintYtd) },
-      { label: 'Energy (YTD)', budget: budgetEnergy, actual: actualEnergy, budgetText: aed(budgetEnergy), actualText: aed(actualEnergy) }
+      { label: 'Maintenance (YTD)', budget: budgetMaint, actual: m.maintYtd, budgetText: inr(budgetMaint), actualText: inr(m.maintYtd) },
+      { label: 'Energy (YTD)', budget: budgetEnergy, actual: actualEnergy, budgetText: inr(budgetEnergy), actualText: inr(actualEnergy) }
     ]
   };
 }
@@ -1153,7 +1154,7 @@ export function buildAsset360Warranty(asset: AssetRecord, page: Asset360Page): A
     { label: 'Manufacturer Warranty', provider: asset.manufacturer, start: purchase, end: c.warrantyEnd, color: '#4f2bd8' },
     { label: 'Extended Warranty', provider: asset.manufacturer, start: c.warrantyEnd, end: extEnd, color: '#8b5cf6' },
     { label: 'AMC', provider: c.vendor, start: c.amcStart, end: c.amcEnd, color: '#16a34a' },
-    { label: 'Insurance', provider: 'Gulf Insurance Co.', start: insStartFixed, end: insEnd, color: '#2563eb' }
+    { label: 'Insurance', provider: 'Apex Insurance Co.', start: insStartFixed, end: insEnd, color: '#2563eb' }
   ];
 
   const min = Math.min(...items.map((i) => i.start.getTime()));
@@ -1182,9 +1183,9 @@ export function buildAsset360Warranty(asset: AssetRecord, page: Asset360Page): A
   const amcValue = Math.round(cost * (r(4, 8) / 100));
   const contracts: ContractRow[] = [
     { no: `WAR-${purchase.getFullYear()}-${r(100, 999)}`, type: 'Manufacturer Warranty', vendor: asset.manufacturer, start: fmt(purchase), end: fmt(c.warrantyEnd), value: 'Included', sla: '48 Hours', ...statusOf(c.warrantyEnd) },
-    { no: `EXT-${c.warrantyEnd.getFullYear()}-${r(100, 999)}`, type: 'Extended Warranty', vendor: asset.manufacturer, start: fmt(c.warrantyEnd), end: fmt(extEnd), value: aed(Math.round(cost * 0.03)), sla: '24 Hours', ...statusOf(extEnd) },
-    { no: `AMC-${c.amcStart.getFullYear()}-${r(100, 999)}`, type: 'Annual Maintenance (AMC)', vendor: c.vendor, start: fmt(c.amcStart), end: fmt(c.amcEnd), value: `${aed(amcValue)} / yr`, sla, ...statusOf(c.amcEnd) },
-    { no: `INS-${insStartFixed.getFullYear()}-${r(100, 999)}`, type: 'Insurance Policy', vendor: 'Gulf Insurance Co.', start: fmt(insStartFixed), end: fmt(insEnd), value: `${aed(Math.round(cost * 0.008))} / yr`, sla: '-', ...statusOf(insEnd) }
+    { no: `EXT-${c.warrantyEnd.getFullYear()}-${r(100, 999)}`, type: 'Extended Warranty', vendor: asset.manufacturer, start: fmt(c.warrantyEnd), end: fmt(extEnd), value: inr(Math.round(cost * 0.03)), sla: '24 Hours', ...statusOf(extEnd) },
+    { no: `AMC-${c.amcStart.getFullYear()}-${r(100, 999)}`, type: 'Annual Maintenance (AMC)', vendor: c.vendor, start: fmt(c.amcStart), end: fmt(c.amcEnd), value: `${inr(amcValue)} / yr`, sla, ...statusOf(c.amcEnd) },
+    { no: `INS-${insStartFixed.getFullYear()}-${r(100, 999)}`, type: 'Insurance Policy', vendor: 'Apex Insurance Co.', start: fmt(insStartFixed), end: fmt(insEnd), value: `${inr(Math.round(cost * 0.008))} / yr`, sla: '-', ...statusOf(insEnd) }
   ];
 
   const claimTitles = ['Compressor replaced under warranty', 'Control board fault', 'Motor bearing failure', 'Display panel defect', 'Sensor replacement'];
@@ -1195,7 +1196,7 @@ export function buildAsset360Warranty(asset: AssetRecord, page: Asset360Page): A
       no: `CLM-${TODAY.getFullYear() - (i > 1 ? 1 : 0)}-${String(r(10, 99)).padStart(3, '0')}`,
       title: claimTitles[(i + r(0, 4)) % claimTitles.length],
       date: fmt(addDays(TODAY, -(i * r(60, 150) + r(3, 20)))),
-      amount: aed(r(5, 80) * 100),
+      amount: inr(r(5, 80) * 100),
       status,
       tone: status === 'Approved' ? 'green' : status === 'In Review' ? 'amber' : 'red'
     };
@@ -1232,9 +1233,9 @@ export function buildAsset360Warranty(asset: AssetRecord, page: Asset360Page): A
     excluded: ['Consumables (filters, oils, belts)', 'Damage from misuse or accident', 'Unauthorised repairs', 'Normal wear of cosmetic parts'],
     contact: [
       { label: 'Vendor', value: c.vendor },
-      { label: 'Account Manager', value: ['Omar Haddad', 'Priya Nair', 'Daniel Smith'][r(0, 2)] },
-      { label: 'Phone', value: `+971 4 ${r(200, 899)} ${r(1000, 9999)}` },
-      { label: 'Email', value: `service@${c.vendor.split(' ')[0].toLowerCase()}.ae` },
+      { label: 'Account Manager', value: ['Rohan Desaiaddad', 'Priya Patil', 'Daniel Smith'][r(0, 2)] },
+      { label: 'Phone', value: `+91 20 ${r(2000, 8999)} ${r(1000, 9999)}` },
+      { label: 'Email', value: `service@${c.vendor.split(' ')[0].toLowerCase()}.example` },
       { label: 'Response Time (SLA)', value: sla },
       { label: 'Support Hours', value: '24 × 7' }
     ]
@@ -1272,7 +1273,7 @@ export interface Asset360Documents {
 /** Sample document data for the Documents tab of the Asset 360° View (the same for the same asset). */
 export function buildAsset360Documents(asset: AssetRecord, page: Asset360Page): Asset360Documents {
   const r = rng(asset.tag + ':docs');
-  const people = [asset.custodian, 'Rahul Menon', 'Aisha Khan', 'Document Control'];
+  const people = [asset.custodian, 'Isha Verma', 'Kabir Shah', 'Document Control'];
   const who = () => people[r(0, people.length - 1)];
   const day = 86400000;
   const make = asset.manufacturer;
@@ -1409,12 +1410,12 @@ export function buildAsset360Compliance(asset: AssetRecord, page: Asset360Page):
   const disposed = asset.status === 'Disposed';
   const day = 86400000;
   const daysTo = (d: Date) => Math.round((d.getTime() - TODAY.getTime()) / day);
-  const people = [asset.custodian, 'HSE Team', 'Rahul Menon', 'Aisha Khan', 'Quality Team'];
+  const people = [asset.custodian, 'HSE Team', 'Isha Verma', 'Kabir Shah', 'Quality Team'];
   const who = () => people[r(0, people.length - 1)];
 
   const reqDefs: [string, string, string, number][] = [
     ['Occupational health & safety', 'ISO 45001', 'Internal HSE', 180],
-    ['Fire & life safety', 'Civil Defence Code', 'Civil Defence', 365],
+    ['Fire & life safety', 'Fire Safety Authority Code', 'Fire Safety Authority', 365],
     ['Electrical safety', 'IEC 60364', 'Electricity Authority', 365],
     ['Environmental emissions', 'ISO 14001', 'Environment Agency', 180],
     ['Maintenance as per OEM', `${asset.manufacturer} OEM Manual`, 'Manufacturer', 90],
@@ -1437,7 +1438,7 @@ export function buildAsset360Compliance(asset: AssetRecord, page: Asset360Page):
   });
 
   const certDefs: [string, string, number][] = [
-    ['Safety Compliance Certificate', 'Civil Defence', 365],
+    ['Safety Compliance Certificate', 'Fire Safety Authority', 365],
     ['Electrical Test Certificate', 'Electricity Authority', 365],
     ['Calibration Certificate', 'Accredited Lab', 182],
     ['Environmental Permit', 'Environment Agency', 730],
@@ -1475,7 +1476,7 @@ export function buildAsset360Compliance(asset: AssetRecord, page: Asset360Page):
     };
   });
 
-  const auditTypes = ['Internal HSE Audit', 'ISO 45001 Surveillance', 'Civil Defence Inspection', 'Asset Register Audit', 'Environmental Audit', 'Internal Quality Audit'];
+  const auditTypes = ['Internal HSE Audit', 'ISO 45001 Surveillance', 'Fire Safety Authority Inspection', 'Asset Register Audit', 'Environmental Audit', 'Internal Quality Audit'];
   const audits: AuditRow[] = auditTypes.map((type, i) => {
     const findings = r(0, i === 0 ? 3 : 2);
     const score = Math.max(60, 100 - findings * r(5, 9) - r(0, 5));
@@ -1483,7 +1484,7 @@ export function buildAsset360Compliance(asset: AssetRecord, page: Asset360Page):
     return {
       date: fmt(addDays(TODAY, -(i * r(50, 80) + r(5, 25)))),
       type,
-      auditor: ['Internal Audit', 'Bureau Veritas', 'Civil Defence', 'SGS', 'Intertek'][r(0, 4)],
+      auditor: ['Internal Audit', 'Bureau Veritas', 'Fire Safety Authority', 'SGS', 'Intertek'][r(0, 4)],
       score,
       findings,
       result,
@@ -1593,7 +1594,7 @@ export interface Asset360Movement {
 export function buildAsset360Movement(asset: AssetRecord, page: Asset360Page): Asset360Movement {
   const r = rng(asset.tag + ':movement');
   const disposed = asset.status === 'Disposed';
-  const people = ['Rahul Menon', 'Aisha Khan', 'John Mathew', 'Fatima Noor', 'Omar Haddad', 'Priya Nair'];
+  const people = ['Isha Verma', 'Kabir Shah', 'Rohan Desai', 'Meera Iyer', 'Rohan Desaiaddad', 'Priya Patil'];
   const who = () => people[r(0, people.length - 1)];
   const managers = ['Facility Manager', 'Asset Manager', 'Operations Head'];
   const sites = ['Riverside Plant', 'Central Warehouse', 'Tech Park Office'].filter((x) => x !== asset.site);
@@ -1753,7 +1754,7 @@ export interface Asset360Audit {
 /** Sample audit trail and verification data for the Audit tab of the Asset 360° View (the same for the same asset). */
 export function buildAsset360Audit(asset: AssetRecord, page: Asset360Page): Asset360Audit {
   const r = rng(asset.tag + ':audit');
-  const users = ['Rahul Menon', 'Aisha Khan', 'John Mathew', 'Fatima Noor', 'System'];
+  const users = ['Isha Verma', 'Kabir Shah', 'Rohan Desai', 'Meera Iyer', 'System'];
   const who = () => users[r(0, users.length - 2)];
   const stamp = (d: Date) => `${fmt(d)} ${String(r(7, 19)).padStart(2, '0')}:${String(r(0, 59)).padStart(2, '0')}`;
   const purchase = page.money.purchase;
@@ -1880,7 +1881,7 @@ export function buildAsset360Lifecycle(asset: AssetRecord, page: Asset360Page): 
   const m = page.money;
   const day = 86400000;
   const disposed = asset.status === 'Disposed';
-  const people = ['Procurement Team', 'Stores', 'Rahul Menon', 'Aisha Khan', `${asset.manufacturer.split(' ')[0]} Engineer`, 'Asset Manager'];
+  const people = ['Procurement Team', 'Stores', 'Isha Verma', 'Kabir Shah', `${asset.manufacturer.split(' ')[0]} Engineer`, 'Asset Manager'];
 
   const dated = page.lifecycle.map((s) => (s.date === '-' ? null : new Date(s.date)));
   const span = (from: Date | null, to: Date | null): string => {
@@ -1963,7 +1964,7 @@ export function buildAsset360Lifecycle(asset: AssetRecord, page: Asset360Page): 
       { label: 'Current Stage', value: current?.stage ?? '-', sub: current && current.date !== '-' ? `Since ${current.date}` : '', tone: disposed ? 'grey' : 'green' },
       { label: 'Asset Age', value: `${ageYears} years`, sub: `Useful life ${usefulLife} years`, tone: 'purple' },
       { label: 'Remaining Life', value: `${remainingYears} years`, sub: `${100 - lifeUsed}% left · ends ${fmt(eol)}`, tone: lifeTone },
-      { label: 'Replacement Due', value: String(replaceYear), sub: `Est. ${aed(replaceCost)}`, tone: recommendation.tone }
+      { label: 'Replacement Due', value: String(replaceYear), sub: `Est. ${inr(replaceCost)}`, tone: recommendation.tone }
     ],
     journey,
     stages,
@@ -1977,9 +1978,9 @@ export function buildAsset360Lifecycle(asset: AssetRecord, page: Asset360Page): 
     replacement: [
       { label: 'End of Useful Life', value: fmt(eol) },
       { label: 'Planned Replacement Year', value: String(replaceYear) },
-      { label: 'Original Cost', value: aed(m.cost) },
-      { label: 'Est. Replacement Cost', value: aed(replaceCost), note: `(+${Math.round((replaceCost / m.cost - 1) * 100)}%)` },
-      { label: 'Net Book Value', value: aed(m.book) },
+      { label: 'Original Cost', value: inr(m.cost) },
+      { label: 'Est. Replacement Cost', value: inr(replaceCost), note: `(+${Math.round((replaceCost / m.cost - 1) * 100)}%)` },
+      { label: 'Net Book Value', value: inr(m.book) },
       { label: 'Maintenance vs Book Value', value: `${Math.round(repairRatio * 100)}%`, tone: repairRatio > 0.5 ? 'red' : repairRatio > 0.3 ? 'amber' : 'green' },
       { label: 'Capital Budget', value: replaceYear - nowYear <= 1 ? 'Requested' : 'Not yet requested', tone: replaceYear - nowYear <= 1 ? 'amber' : 'grey' }
     ],

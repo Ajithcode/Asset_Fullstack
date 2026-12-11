@@ -38,7 +38,7 @@ main.layout-content :has(> :is(.kpi, .stat-card, .kpi-card)):not(:has(> :not(.kp
   gap: var(--piq-kpi-gap);
 }
 
-/* Balanced rows: 7 cards stay on one row, 6 become 3 + 3 below 1500 px (long values such as 'AED 126,850,000' need the width), 8 and 10 split into two equal rows; below 1100 px the auto-fit grid takes over */
+/* Balanced rows: 7 cards stay on one row, 6 become 3 + 3 below 1500 px (long values such as 'INR 126,850,000' need the width), 8 and 10 split into two equal rows; below 1100 px the auto-fit grid takes over */
 @media (min-width: 1100px) {
   main.layout-content :has(> :nth-child(6):last-child:is(.kpi, .stat-card, .kpi-card)):not(:has(> :not(.kpi, .stat-card, .kpi-card))) { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   main.layout-content :has(> :nth-child(7):last-child:is(.kpi, .stat-card, .kpi-card)):not(:has(> :not(.kpi, .stat-card, .kpi-card))) { grid-template-columns: repeat(7, minmax(0, 1fr)); }

@@ -157,7 +157,7 @@ const ASSET_CATALOG = [
   ['CCTV Camera', 'Security', 'Axis P3265'],
   ['Access Controller', 'Security', 'HID VertX V1000'],
   ['Forklift', 'Material Handling', 'Toyota 8FBE18'],
-  ['Laptop', 'IT Equipment', 'Dell Latitude 7440'],
+  ['Laptop', 'IT Equipment', 'Business Laptop 14"'],
   ['Core Switch', 'IT Equipment', 'Cisco C9300'],
   ['Delivery Van', 'Fleet', 'Toyota Hiace 2024']
 ];
@@ -221,7 +221,7 @@ const VENDORS = [
   ['KONE Middle East', 'OEM', 'Lift maintenance', 'Platinum (2h)'],
   ['SafeGuard Fire Protection', 'Service Contractor', 'Fire system inspection', 'Silver (8h)'],
   ['Axis Security Solutions', 'Supplier', 'CCTV & access control', 'Silver (8h)'],
-  ['Dell Technologies', 'OEM', 'IT hardware & warranty', 'Gold (4h)'],
+  ['Quanta Devices', 'OEM', 'IT hardware & warranty', 'Gold (4h)'],
   ['Al Futtaim Logistics', 'Logistics', 'Freight & delivery', 'Bronze (24h)'],
   ['CleanPro Facilities', 'Service Contractor', 'Cleaning & janitorial', 'Bronze (24h)'],
   ['Office Supplies Co.', 'Supplier', 'Stationery & consumables', 'Standard'],
@@ -338,12 +338,12 @@ const OBLIGATIONS = [
   ['Information Security', 'ISO 27001:2022', 'ISO 27001 Certificate', '—'],
   ['State Utility Generator Registration', 'State Utility Regulations', 'Generator Registration', 'Generator Operating Permit'],
   ['RTA Vehicle Registration', 'National Traffic Law', 'Vehicle Registration Card', 'Vehicle Permit'],
-  ['Trade Licence', 'DED Regulations', 'Trade Licence', 'Commercial Licence'],
+  ['Business Registration', 'Companies Act', 'Business Registration', 'Certificate of Incorporation'],
   ['Pressure Vessel Inspection', 'ASME VIII', 'Pressure Vessel Certificate', 'Operating Permit'],
   ['Waste Disposal', 'DM Waste Regulations', 'Waste Contractor Approval', 'Waste Transport Permit'],
   ['Forklift Certification', 'LOLER', 'Thorough Examination Report', 'Equipment Permit'],
   ['Food Safety (Pantry)', 'HACCP', 'Food Hygiene Certificate', 'Food Permit'],
-  ['Saudi Civil Defence', 'SBC 801', 'Civil Defence Certificate', 'Safety Permit']
+  ['State Fire Services', 'NBC 2016', 'Fire Safety Certificate', 'Safety Permit']
 ];
 
 function addDays(base: Date, days: number): Date {

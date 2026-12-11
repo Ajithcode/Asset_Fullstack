@@ -1,4 +1,5 @@
 import { CP_TODAY, ThumbKind, addDays, isoLabel, seeded, shuffle, spread } from '../cp-common';
+import { rdIso, mockOnly } from 'shared-ui';
 
 export type CaStatus = 'Open' | 'In Progress' | 'Overdue' | 'Closed';
 export type CaPriority = 'High' | 'Medium' | 'Low';
@@ -9,7 +10,7 @@ export const CA_PRIORITIES: CaPriority[] = ['High', 'Medium', 'Low'];
 export const CA_SOURCES = ['Non-Conformance', 'Audit Finding', 'Inspection', 'Incident'];
 export const CA_CATEGORIES = ['Safety', 'Calibration', 'HSE', 'Environment', 'Maintenance', 'Regulatory'];
 export const CA_OWNERS = ['Facilities Team', 'HSE Team', 'Maintenance Team', 'Quality Team', 'Operations Team'];
-export const CA_LOCATIONS = ['Block A, Level 2', 'Block A, Plant Room', 'Block B, Ground Floor', 'Block C, Level 1', 'Warehouse 1', 'Workshop'];
+export const CA_LOCATIONS = ['Riverside Plant – Production Hall', 'Riverside Plant – Plant Room', 'Central Warehouse – Dock Area', 'Block C, Level 1', 'Central Warehouse – Bay 1', 'Workshop'];
 export const CA_STEPS = ['Identify', 'Implement', 'Verify', 'Close'];
 
 export interface CaCheck {
@@ -67,7 +68,7 @@ export interface CaForm {
 
 export const EMPTY_CA_FORM: CaForm = {
   title: '', description: '', source: 'Non-Conformance', category: 'Safety', priority: '', status: 'Open', due: addDays(CP_TODAY, 14),
-  owner: 'Facilities Team', asset: '', location: 'Block A, Level 2', relatedNc: ''
+  owner: 'Facilities Team', asset: '', location: 'Riverside Plant – Production Hall', relatedNc: ''
 };
 
 const STEP_TEXT = ['CAPA raised', 'Corrective action implemented', 'Implementation verified', 'CAPA closed'];
@@ -92,9 +93,9 @@ function make(s: Seed): CorrectiveAction {
 const DESIGN_ROWS: CorrectiveAction[] = [
   make({
     id: 'CAPA-2026-0142', title: 'Expired Fire Extinguisher', description: 'Expired fire extinguisher – replacement', source: 'Non-Conformance',
-    category: 'Safety', priority: 'High', status: 'Closed', due: '2026-11-25', kind: 'extinguisher', asset: 'A-000572 (Fire Extinguisher)',
-    location: 'Block A, Level 2', owner: 'Facilities Team', raised: '2026-11-18', closedOn: '2026-11-24', relatedNc: 'NC-2026-0087',
-    steps: ['2026-11-18', '2026-11-21', '2026-11-24', '2026-11-24'], rootCause: 'Extinguisher expiry not tracked in the asset register.',
+    category: 'Safety', priority: 'High', status: 'Closed', due: rdIso('2026-11-25'), kind: 'extinguisher', asset: 'AST-0033 (Fire Extinguisher)',
+    location: 'Riverside Plant – Production Hall', owner: 'Facilities Team', raised: rdIso('2026-11-18'), closedOn: rdIso('2026-11-24'), relatedNc: 'NC-2026-0087',
+    steps: [rdIso('2026-11-18'), rdIso('2026-11-21'), rdIso('2026-11-24'), rdIso('2026-11-24')], rootCause: 'Extinguisher expiry not tracked in the asset register.',
     actions: [
       { label: 'Removed expired unit', done: true }, { label: 'Installed new compliant unit', done: true },
       { label: 'Updated asset record & certificate', done: true }, { label: 'Verified and closed', done: true }
@@ -103,9 +104,9 @@ const DESIGN_ROWS: CorrectiveAction[] = [
   }),
   make({
     id: 'CAPA-2026-0143', title: 'Pressure Gauge Calibration', description: 'Pressure gauge out of calibration', source: 'Audit Finding',
-    category: 'Calibration', priority: 'Medium', status: 'In Progress', due: '2026-11-28', kind: 'gauge', asset: 'A-000318 (Pressure Gauge)',
-    location: 'Block A, Plant Room', owner: 'Maintenance Team', raised: '2026-11-19', relatedNc: 'AF-2026-0041',
-    steps: ['2026-11-19', null, null, null], rootCause: 'Calibration interval missed after the gauge was moved.',
+    category: 'Calibration', priority: 'Medium', status: 'In Progress', due: rdIso('2026-11-28'), kind: 'gauge', asset: 'AST-0019 (Pressure Gauge)',
+    location: 'Riverside Plant – Plant Room', owner: 'Maintenance Team', raised: rdIso('2026-11-19'), relatedNc: 'AF-2026-0041',
+    steps: [rdIso('2026-11-19'), null, null, null], rootCause: 'Calibration interval missed after the gauge was moved.',
     actions: [
       { label: 'Tag gauge out of service', done: true }, { label: 'Send gauge to accredited lab', done: false },
       { label: 'Refit calibrated gauge', done: false }, { label: 'Update calibration schedule', done: false }
@@ -114,8 +115,8 @@ const DESIGN_ROWS: CorrectiveAction[] = [
   }),
   make({
     id: 'CAPA-2026-0144', title: 'Missing PPE at Work Area', description: 'Missing PPE at work area', source: 'Inspection', category: 'HSE',
-    priority: 'High', status: 'In Progress', due: '2026-11-24', kind: 'ppe', asset: 'Workshop PPE Station', location: 'Workshop',
-    owner: 'HSE Team', raised: '2026-11-17', relatedNc: 'INS-2026-0449', steps: ['2026-11-17', '2026-11-20', null, null],
+    priority: 'High', status: 'In Progress', due: rdIso('2026-11-24'), kind: 'ppe', asset: 'Workshop PPE Station', location: 'Workshop',
+    owner: 'HSE Team', raised: rdIso('2026-11-17'), relatedNc: 'INS-2026-0449', steps: [rdIso('2026-11-17'), rdIso('2026-11-20'), null, null],
     rootCause: 'PPE station not restocked after the weekly issue.',
     actions: [
       { label: 'Restock PPE station', done: true }, { label: 'Brief workshop staff', done: true },
@@ -125,8 +126,8 @@ const DESIGN_ROWS: CorrectiveAction[] = [
   }),
   make({
     id: 'CAPA-2026-0145', title: 'Liquid Leak Not Contained', description: 'Liquid leak not contained', source: 'Incident', category: 'Environment',
-    priority: 'High', status: 'Overdue', due: '2026-11-22', kind: 'leak', asset: 'A-000921 (Diesel Tank)', location: 'Block B, Ground Floor',
-    owner: 'Operations Team', raised: '2026-11-15', relatedNc: 'INC-2026-0112', steps: ['2026-11-15', null, null, null],
+    priority: 'High', status: 'Overdue', due: rdIso('2026-11-22'), kind: 'leak', asset: 'AST-0022 (Diesel Tank)', location: 'Central Warehouse – Dock Area',
+    owner: 'Operations Team', raised: rdIso('2026-11-15'), relatedNc: 'INC-2026-0112', steps: [rdIso('2026-11-15'), null, null, null],
     rootCause: 'Bund drain valve left open; no spill kit nearby.',
     actions: [
       { label: 'Contain and clean the leak', done: true }, { label: 'Close and lock bund drain valve', done: false },
@@ -136,9 +137,9 @@ const DESIGN_ROWS: CorrectiveAction[] = [
   }),
   make({
     id: 'CAPA-2026-0146', title: 'Incomplete Maintenance Record', description: 'Incomplete maintenance record', source: 'Audit Finding',
-    category: 'Maintenance', priority: 'Medium', status: 'In Progress', due: '2026-11-27', kind: 'gear', asset: 'A-000144 (Chiller 02)',
-    location: 'Block C, Level 1', owner: 'Maintenance Team', raised: '2026-11-18', relatedNc: 'AF-2026-0044',
-    steps: ['2026-11-18', '2026-11-22', null, null], rootCause: 'Work order closed without the checklist attached.',
+    category: 'Maintenance', priority: 'Medium', status: 'In Progress', due: rdIso('2026-11-27'), kind: 'gear', asset: 'AST-0025 (Chiller 02)',
+    location: 'Block C, Level 1', owner: 'Maintenance Team', raised: rdIso('2026-11-18'), relatedNc: 'AF-2026-0044',
+    steps: [rdIso('2026-11-18'), rdIso('2026-11-22'), null, null], rootCause: 'Work order closed without the checklist attached.',
     actions: [
       { label: 'Complete missing record', done: true }, { label: 'Make checklist mandatory on closure', done: true },
       { label: 'Review last 3 months of records', done: false }, { label: 'Verify and close', done: false }
@@ -147,8 +148,8 @@ const DESIGN_ROWS: CorrectiveAction[] = [
   }),
   make({
     id: 'CAPA-2026-0147', title: 'Permit Display Missing', description: 'Permit display missing on site', source: 'Non-Conformance',
-    category: 'Regulatory', priority: 'Medium', status: 'Open', due: '2026-11-30', kind: 'permit', asset: 'Site Notice Board',
-    location: 'Block A, Level 2', owner: 'Facilities Team', raised: '2026-11-23', relatedNc: 'NC-2026-0091', steps: [null, null, null, null],
+    category: 'Regulatory', priority: 'Medium', status: 'Open', due: rdIso('2026-11-30'), kind: 'permit', asset: 'Site Notice Board',
+    location: 'Riverside Plant – Production Hall', owner: 'Facilities Team', raised: rdIso('2026-11-23'), relatedNc: 'NC-2026-0091', steps: [null, null, null, null],
     rootCause: 'Renewed permit was not printed for display.',
     actions: [
       { label: 'Print renewed permit', done: false }, { label: 'Display permit on notice board', done: false },
@@ -224,4 +225,4 @@ function generate(): CorrectiveAction[] {
   });
 }
 
-export const CA_SEED: CorrectiveAction[] = [...DESIGN_ROWS, ...generate()];
+export const CA_SEED: CorrectiveAction[] = mockOnly(() => [...DESIGN_ROWS, ...generate()], []);

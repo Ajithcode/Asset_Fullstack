@@ -173,7 +173,7 @@
       <div class="form-grid">
         <label class="field">
           <span class="field-label">Asset ID <span class="req">*</span></span>
-          <input class="control" name="asset" placeholder="e.g. AHU-00310" [class.invalid]="submitted && (!form.asset.trim() || assetTaken)" [(ngModel)]="form.asset" />
+          <input class="control" name="asset" placeholder="e.g. AST-0058" [class.invalid]="submitted && (!form.asset.trim() || assetTaken)" [(ngModel)]="form.asset" />
           @if (submitted && !form.asset.trim()) { <span class="field-error">Asset ID is required.</span> }
           @if (submitted && form.asset.trim() && assetTaken) { <span class="field-error">This asset already has a meter in the list.</span> }
         </label>

@@ -32,6 +32,7 @@ import {
 import { DateScopeService, SiteScopeService, siteIdOf } from 'shared-ui';
 import { ConsumptionLine, ConsumptionRecord, ConsumptionStatus, IssueType } from './material.model';
 import { rd } from '../shared/wip-dates';
+import { mockOnly } from 'shared-ui';
 
 type DetailTab = 'details' | 'lines' | 'inventory' | 'cost' | 'attachments' | 'approvals';
 
@@ -58,7 +59,7 @@ const rec = (r: Partial<ConsumptionRecord> & Pick<ConsumptionRecord, 'ref' | 'jo
 });
 
 /** Static demo data until the material API is wired up. */
-const RECORDS: ConsumptionRecord[] = [
+const RECORDS: ConsumptionRecord[] = mockOnly(() => [
   rec({
     ref: 'MC-000784', jobCode: 'JO-000784', jobName: 'Conveyor Changeover', process: 'Production', stage: 'Execute Work', consumedAt: rd('2026-11-10T10:35'), consumedBy: 'Aarav Mehta', status: 'Posted',
     linkedAsset: 'CNC-00123', remarks: 'Materials consumed for conveyor changeover as per job plan.', product: 'Conveyor Assembly', plannedCost: 1300, workflow: [rd('2026-11-10T09:40'), rd('2026-11-10T10:10'), rd('2026-11-10T10:25'), rd('2026-11-10T10:35')],
@@ -74,7 +75,7 @@ const RECORDS: ConsumptionRecord[] = [
   rec({ ref: 'MC-000782', jobCode: 'JO-000782', jobName: 'Quality Inspection', process: 'Quality', stage: 'QC Check', consumedAt: rd('2026-11-09T16:40'), consumedBy: 'Rohan Desai', status: 'Pending', location: 'QC Lab', product: 'Inspection Kit', plannedCost: 450, workflow: [rd('2026-11-09T16:40'), '', '', ''], lines: gen(3, 480, 2) }),
   rec({ ref: 'MC-000781', jobCode: 'JO-000781', jobName: 'Material Replenishment', process: 'Logistics', stage: 'Kitting', consumedAt: rd('2026-11-09T14:10'), consumedBy: 'Neha Kulkarni', status: 'Posted', location: 'Warehouse', product: 'Kit K-12', plannedCost: 990, workflow: [rd('2026-11-09T13:20'), rd('2026-11-09T13:40'), rd('2026-11-09T13:55'), rd('2026-11-09T14:10')], lines: gen(6, 965, 1) }),
   rec({ ref: 'MC-000780', jobCode: 'JO-000780', jobName: 'Packaging Lot A15', process: 'Packaging', stage: 'Pack & Label', consumedAt: rd('2026-11-08T11:05'), consumedBy: 'Sanjay Patil', status: 'Rejected', location: 'Packing Hall', product: 'Lot A15', plannedCost: 600, workflow: [rd('2026-11-08T10:30'), '', '', ''], lines: gen(4, 620, 4) }),
-];
+], []);
 
 const pad = (n: number) => String(n).padStart(2, '0');
 const stamp = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;

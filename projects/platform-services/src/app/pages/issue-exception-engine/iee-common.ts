@@ -1,3 +1,4 @@
+import { sampleDay } from 'shared-ui';
 /** Shared store, helpers and UI pieces of the Issue & Exception Engine pages. */
 import { Component, Injectable, computed, inject, input, model, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
@@ -42,13 +43,13 @@ export function slaLabel(mins: number | null): string {
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
-/** "2026-11-30" → "30 Nov 2026" */
+/** sampleDay(34) → "30 Nov 2026" */
 export function isoDateLabel(iso: string): string {
   const [y, m, d] = iso.split('-');
   return y && m && d ? `${d.slice(0, 2)} ${MONTHS[Number(m) - 1]} ${y}` : iso || '–';
 }
 
-/** "2026-11-27T10:35" → "27 Nov 2026 10:35" */
+/** `${sampleDay(31)}T10:35` → "27 Nov 2026 10:35" */
 export function isoDateTimeLabel(iso: string): string {
   const [date, time] = iso.split('T');
   return date ? `${isoDateLabel(date)}${time ? ' ' + time.slice(0, 5) : ''}` : '–';

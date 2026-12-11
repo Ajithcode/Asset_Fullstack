@@ -1,7 +1,7 @@
 <div class="page">
   <div class="seg view-switch" role="tablist" aria-label="Work order">
-    <button type="button" role="tab" [class.on]="view() === 'closure'" [attr.aria-selected]="view() === 'closure'" (click)="view.set('closure')">WO-2026-01874 · Closure</button>
-    <button type="button" role="tab" [class.on]="view() === 'review'" [attr.aria-selected]="view() === 'review'" (click)="view.set('review')">WO-2026-01473 · Approval Review</button>
+    <button type="button" role="tab" [class.on]="view() === 'closure'" [attr.aria-selected]="view() === 'closure'" (click)="view.set('closure')">WO-0004 · Closure</button>
+    <button type="button" role="tab" [class.on]="view() === 'review'" [attr.aria-selected]="view() === 'review'" (click)="view.set('review')">WO-0012 · Approval Review</button>
   </div>
 
   <!-- Both views stay alive so their unsaved state survives switching -->
@@ -42,9 +42,9 @@
               <div class="between"><span>Checklist completion</span><strong>{{ pct(tasks().completion, 0) }}</strong></div>
               <div class="bar bar--green" style="margin: 8px 0 14px"><span [style.width.%]="tasks().completion"></span></div>
               <dl class="kvs">
-                <dt>Estimated Cost</dt><dd>{{ aed(wo.estimatedCost(), 2) }}</dd>
-                <dt>Actual Cost</dt><dd><strong>{{ aed(wo.actualCost(), 2) }}</strong></dd>
-                <dt>Variance</dt><dd [class.t-good]="wo.actualCost() <= wo.estimatedCost()" [class.t-bad]="wo.actualCost() > wo.estimatedCost()">{{ aed(wo.actualCost() - wo.estimatedCost(), 2) }}</dd>
+                <dt>Estimated Cost</dt><dd>{{ inr(wo.estimatedCost(), 2) }}</dd>
+                <dt>Actual Cost</dt><dd><strong>{{ inr(wo.actualCost(), 2) }}</strong></dd>
+                <dt>Variance</dt><dd [class.t-good]="wo.actualCost() <= wo.estimatedCost()" [class.t-bad]="wo.actualCost() > wo.estimatedCost()">{{ inr(wo.actualCost() - wo.estimatedCost(), 2) }}</dd>
                 <dt>Status</dt><dd>{{ statusText() }}</dd>
               </dl>
             </mk-card>
@@ -143,10 +143,10 @@
               <!-- Final cost from the shared work order store -->
               <mk-card title="Cost Summary (Final)" [icon]="icons.Coins">
                 <div class="cost-tiles">
-                  <div class="cost-tile"><lucide-icon [img]="icons.Users" [size]="28" /><div><span>Labor Cost</span><strong>{{ aed(wo.laborTotal(), 2) }}</strong></div></div>
-                  <div class="cost-tile"><lucide-icon [img]="icons.Package" [size]="28" /><div><span>Spare Parts / Materials</span><strong>{{ aed(wo.materialsCost(), 2) }}</strong></div></div>
-                  <div class="cost-tile"><lucide-icon [img]="icons.Cog" [size]="28" /><div><span>Other Cost</span><strong>{{ aed(wo.otherTotal(), 2) }}</strong></div></div>
-                  <div class="cost-tile total"><lucide-icon [img]="icons.Coins" [size]="28" /><div><span>Total Actual Cost</span><strong>{{ aed(wo.actualCost(), 2) }}</strong></div></div>
+                  <div class="cost-tile"><lucide-icon [img]="icons.Users" [size]="28" /><div><span>Labor Cost</span><strong>{{ inr(wo.laborTotal(), 2) }}</strong></div></div>
+                  <div class="cost-tile"><lucide-icon [img]="icons.Package" [size]="28" /><div><span>Spare Parts / Materials</span><strong>{{ inr(wo.materialsCost(), 2) }}</strong></div></div>
+                  <div class="cost-tile"><lucide-icon [img]="icons.Cog" [size]="28" /><div><span>Other Cost</span><strong>{{ inr(wo.otherTotal(), 2) }}</strong></div></div>
+                  <div class="cost-tile total"><lucide-icon [img]="icons.Coins" [size]="28" /><div><span>Total Actual Cost</span><strong>{{ inr(wo.actualCost(), 2) }}</strong></div></div>
                 </div>
               </mk-card>
 

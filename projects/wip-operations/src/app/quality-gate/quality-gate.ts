@@ -1,4 +1,5 @@
-import { Component, HostListener, OnDestroy, computed, signal } from '@angular/core';
+import { SiteScopeService } from 'shared-ui';
+import { Component, HostListener, OnDestroy, computed, signal, inject } from '@angular/core';
 import { NgClass } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import {
@@ -45,6 +46,7 @@ import {
   ReworkOrder,
   RootCause
 } from './quality-gate.data';
+import { wipJobSite, wipSiteOf } from '../shared/wip-site';
 
 type CheckEval = 'Pass' | 'Fail' | 'Pending';
 
@@ -102,6 +104,7 @@ export function evalCheck(c: Check): CheckEval {
   styleUrls: ['../job-templates/job-master.css', '../job-orders/job-order-page.css', './quality-gate.css', '../shared/wip-purple-theme.css']
 })
 export class QualityGate implements OnDestroy {
+  private readonly siteScope = inject(SiteScopeService);
   readonly icons = {
     Ban, Camera, ChartColumn, CircleCheck, CirclePause, CircleX, ClipboardCheck, FileWarning, Gauge, ImagePlus, Info, ListChecks,
     Repeat, RotateCcw, Search, ShieldAlert, ShieldCheck, Trash2, TriangleAlert, Wrench, X
@@ -168,7 +171,7 @@ export class QualityGate implements OnDestroy {
   readonly workCenters = WORK_CENTERS.filter((w) => GATES.some((g) => g.workCenter === w.code));
 
   readonly allRows = computed<Row[]>(() =>
-    this.inspections().map((i) => {
+    this.inspections().filter((i) => this.siteScope.matches(wipJobSite(i.jobCode))).map((i) => {
       const gate = this.gateOf(i.gate);
       const ev = i.checks.map(evalCheck);
       const open = i.result === 'Pending' || i.result === 'Hold';

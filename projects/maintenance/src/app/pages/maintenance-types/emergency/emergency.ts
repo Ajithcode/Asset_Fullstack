@@ -135,7 +135,7 @@ export class EmergencyPage {
   createWorkOrder(): void {
     this.submitted.set(true);
     if (!this.valid()) { this.toast.show('Please fill in the required fields.'); return; }
-    const no = nextId(this.workOrders(), 'WO-EM-2026-', 4);
+    const no = nextId(this.workOrders(), 'WO-EM-', 4);
     this.workOrders.update((w) => [...w, no]);
     this.log(`Emergency work order ${no} created for ${ASSET.code}`);
     this.toast.show(`Emergency work order ${no} created.`);

@@ -5,7 +5,7 @@ import {
   LucideIconData, Package, Paperclip, Plus, Truck, Upload, Users, Wrench, X
 } from 'lucide-angular';
 import {
-  LaborEntry, MkToast, MkWoHeader, OtherCost, Toast, WorkOrderStore, aed, dateLabel, dateTimeLabel, downloadCsv, initials, laborCost,
+  LaborEntry, MkToast, MkWoHeader, OtherCost, Toast, WorkOrderStore, inr, dateLabel, dateTimeLabel, downloadCsv, initials, laborCost,
   laborHours, nextId, num, otherCostTotal
 } from '../../../kit';
 import {
@@ -72,7 +72,7 @@ export class LaborCostPage {
   readonly roles = LABOR_ROLES;
   readonly directory = TECHNICIAN_DIRECTORY;
 
-  readonly aed = aed;
+  readonly inr = inr;
   readonly abs = Math.abs;
   readonly noErrors: Record<string, string> = {};
   readonly num = num;
@@ -168,7 +168,7 @@ export class LaborCostPage {
     } else {
       this.wo.labor.update((rows) => [...rows, entry]);
       this.log(`Labor added: ${entry.name} (${num(laborHours(entry), 2)} h)`);
-      this.toast.show(`${entry.name} added – ${aed(laborCost(entry), 2)}`);
+      this.toast.show(`${entry.name} added – ${inr(laborCost(entry), 2)}`);
     }
     this.drawer.set(null);
   }
@@ -210,8 +210,8 @@ export class LaborCostPage {
       this.toast.show(`${c.item} updated`);
     } else {
       this.wo.otherCosts.update((rows) => [...rows, c]);
-      this.log(`Other cost added: ${c.item} (${aed(otherCostTotal(c), 2)})`);
-      this.toast.show(`${c.item} added – ${aed(otherCostTotal(c), 2)}`);
+      this.log(`Other cost added: ${c.item} (${inr(otherCostTotal(c), 2)})`);
+      this.toast.show(`${c.item} added – ${inr(otherCostTotal(c), 2)}`);
     }
     this.drawer.set(null);
   }
@@ -233,8 +233,8 @@ export class LaborCostPage {
 
   // ===== Summary actions =====
   updateCost(): void {
-    this.log(`Actual cost updated to ${aed(this.wo.actualCost(), 2)}`);
-    this.toast.show(`Cost updated – actual ${aed(this.wo.actualCost(), 2)} vs. estimate ${aed(this.wo.estimatedCost(), 2)}`);
+    this.log(`Actual cost updated to ${inr(this.wo.actualCost(), 2)}`);
+    this.toast.show(`Cost updated – actual ${inr(this.wo.actualCost(), 2)} vs. estimate ${inr(this.wo.estimatedCost(), 2)}`);
   }
 
   saveChanges(): void {
@@ -249,10 +249,10 @@ export class LaborCostPage {
   exportCsv(which: 'labor' | 'cost'): void {
     this.menu.set(null);
     if (which === 'labor') {
-      downloadCsv('WO-2026-01874-labor', ['Technician', 'Employee ID', 'Role', 'Work Date', 'Start Time', 'End Time', 'Hours', 'Rate (INR/hr)', 'Cost (INR)'],
+      downloadCsv('WO-0004-labor', ['Technician', 'Employee ID', 'Role', 'Work Date', 'Start Time', 'End Time', 'Hours', 'Rate (INR/hr)', 'Cost (INR)'],
         this.wo.labor().map((l) => [l.name, l.empId, l.role, l.date, l.start, l.end, num(laborHours(l), 2), num(l.rate, 2), num(laborCost(l), 2)]));
     } else {
-      downloadCsv('WO-2026-01874-other-costs', ['Cost Item', 'Category', 'Description', 'Qty', 'Unit Cost (INR)', 'Cost (INR)'],
+      downloadCsv('WO-0004-other-costs', ['Cost Item', 'Category', 'Description', 'Qty', 'Unit Cost (INR)', 'Cost (INR)'],
         this.wo.otherCosts().map((c) => [c.item, c.category, c.description, c.qty, num(c.unitCost, 2), num(otherCostTotal(c), 2)]));
     }
   }

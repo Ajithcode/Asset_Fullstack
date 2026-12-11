@@ -116,6 +116,11 @@ export class InspectionApi {
     this.inspections.items().filter((i) => !i.siteName || this.siteScope.matches(i.siteName))
   );
 
+  /** Plans at the header's site (those without a site stay visible). */
+  readonly scopedPlans = computed(() =>
+    this.plans.items().filter((p) => !p.siteName || this.siteScope.matches(p.siteName))
+  );
+
   /** Date range chosen in the header */
   private readonly dateScope = inject(DateScopeService);
 

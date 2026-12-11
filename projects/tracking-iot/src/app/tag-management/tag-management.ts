@@ -720,7 +720,7 @@ export class TagManagement implements OnInit, OnDestroy {
     switch (tech) {
       case 'Barcode': return '12 or 13 digits, e.g. 4006381333931';
       case 'QR Code': return 'Text or URL';
-      case 'BLE': return 'e.g. AC:23:3F:12:AB:01';
+      case 'BLE': return 'e.g. 00:00:5E:00:53:01';
       case 'NFC': return 'e.g. 04A224B2C35E80';
       default: return '24 hex characters, e.g. E28011606000020D6A7B1C2F';
     }

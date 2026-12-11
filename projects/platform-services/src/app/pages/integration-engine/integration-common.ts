@@ -51,7 +51,7 @@ const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', '
 export function stampValue(stamp: string): number {
   const m = /(\d{1,2}) (\w{3})(?: (\d{4}))?,? (\d{1,2}):(\d{2})/.exec(stamp);
   if (!m) return 0;
-  return new Date(Number(m[3] ?? 2026), MONTHS.indexOf(m[2]), Number(m[1]), Number(m[4]), Number(m[5])).getTime();
+  return new Date(Number(m[3] ?? new Date().getFullYear()), MONTHS.indexOf(m[2]), Number(m[1]), Number(m[4]), Number(m[5])).getTime();
 }
 
 /** Seconds as "00:03:12" */

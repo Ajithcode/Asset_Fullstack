@@ -1,12 +1,16 @@
 import { ArrowLeftRight, Box, CalendarDays, ChartColumn, ChartPie, Coins, Database, FileText, List, MapPin, Percent } from 'lucide-angular';
 import { FinPageConfig } from '../shared/fin.models';
-import { ASSET_STATUS, AS_OF, C, CATEGORIES, bars, line, m, reportsTab } from './common';
-import { BOOK_TOTALS, CATEGORY_BOOK_VALUES, DEPRECIATION_ASSETS, computeBookValue, BOOK_KPI } from './depreciation-assets';
+import { FinLedger } from 'shared-ui';
+import { ASSET_STATUS, AS_OF, CATEGORIES, bars, line, reportsTab } from './common';
+import { bookModel, computeBookValue } from './depreciation-assets';
 
-const YEARS = ['2022', '2023', '2024', '2025', '2026 (YTD)'];
-const ACCUM_BY_YEAR = m([18.6, 25.4, 31.8, 38.9, 42.4]);
-
-export const ACCUMULATED_DEPRECIATION: FinPageConfig = {
+export const ACCUMULATED_DEPRECIATION = (l: FinLedger): FinPageConfig => {
+  const b = bookModel(l.assets);
+  const asOf = AS_OF.options[0];
+  const YEARS = b.years.map((y) => y.label);
+  const ACCUM_BY_YEAR = b.years.map((y) => y.accum);
+  const pcts = b.years.map((y) => (y.cost ? Math.round((y.accum / y.cost) * 1000) / 10 : 0));
+  return {
   slug: 'accumulated-depreciation',
   title: 'Accumulated Depreciation',
   subtitle: 'Track the total depreciation charged to date for each asset and across asset classes.',
@@ -14,12 +18,12 @@ export const ACCUMULATED_DEPRECIATION: FinPageConfig = {
   period: AS_OF,
   actions: ['import', 'export'],
   kpis: [
-    { label: 'Total Assets', value: BOOK_KPI.count, icon: Box, tone: 'purple' },
-    { label: 'Asset Cost (INR)', value: BOOK_KPI.cost, icon: Coins, tone: 'green' },
-    { label: 'Accumulated Depreciation', value: BOOK_KPI.accum, icon: ChartColumn, tone: 'purple' },
-    { label: '% of Depreciation', value: '33.4%', icon: Percent, tone: 'pink' },
-    { label: 'Net Book Value', value: BOOK_KPI.nbv, icon: Database, tone: 'blue' },
-    { label: 'As of Date', value: '30 Nov 2026', icon: CalendarDays, tone: 'purple' }
+    { label: 'Total Assets', value: b.kpi.count, icon: Box, tone: 'purple' },
+    { label: 'Asset Cost (INR)', value: b.kpi.cost, icon: Coins, tone: 'green' },
+    { label: 'Accumulated Depreciation', value: b.kpi.accum, icon: ChartColumn, tone: 'purple' },
+    { label: '% of Depreciation', value: `${b.kpi.depPct}%`, icon: Percent, tone: 'pink' },
+    { label: 'Net Book Value', value: b.kpi.nbv, icon: Database, tone: 'blue' },
+    { label: 'As of Date', value: asOf, icon: CalendarDays, tone: 'purple' }
   ],
   tabs: [
     { label: 'Accumulated Depreciation Register', icon: List, view: { kind: 'main' } },
@@ -58,7 +62,7 @@ export const ACCUMULATED_DEPRECIATION: FinPageConfig = {
       { key: 'pctDep', label: '% Depreciated', type: 'percent', computed: true },
       { key: 'status', label: 'Status', status: true, options: ASSET_STATUS }
     ],
-    rows: DEPRECIATION_ASSETS,
+    rows: b.rows,
     idKey: 'assetId',
     searchKeys: ['assetId', 'assetName', 'category', 'location'],
     searchPlaceholder: 'Search by Asset ID, name, category...',
@@ -74,17 +78,17 @@ export const ACCUMULATED_DEPRECIATION: FinPageConfig = {
       [
         {
           id: 'trend', type: 'combo', title: 'Accumulated Depreciation Trend', icon: ChartColumn, labels: YEARS, yTitle: 'Amount (INR)',
-          series: [bars('Accumulated Depreciation', ACCUM_BY_YEAR), line('% of Depreciation', [24.5, 28, 30.5, 32.5, 33.4])],
-          rightPercent: true, rightMax: 50
+          series: [bars('Accumulated Depreciation', ACCUM_BY_YEAR), line('% of Depreciation', pcts)],
+          rightPercent: true, rightMax: 100
         },
         {
           id: 'summary', type: 'table', title: 'Accumulated Depreciation Summary (INR)', icon: FileText,
           columns: [{ label: 'Asset Category' }, { label: 'Capitalized Cost', type: 'money' }, { label: 'Accum. Depreciation', type: 'money' }, { label: 'Net Book Value', type: 'money' }, { label: '% Depreciated', type: 'percent' }],
-          rows: CATEGORY_BOOK_VALUES.map(([c, cost, acc, nbv]) => [c, cost, acc, nbv, Math.round((acc / cost) * 1000) / 10]),
-          total: ['Total', BOOK_TOTALS.cost, BOOK_TOTALS.accum, BOOK_TOTALS.nbv, BOOK_KPI.depPct]
+          rows: b.categories.map(([c, cost, acc, nbv]) => [c, cost, acc, nbv, Math.round((acc / cost) * 1000) / 10]),
+          total: ['Total', b.totals.cost, b.totals.accum, b.totals.nbv, b.kpi.depPct]
         }
       ]
     ]
   }]
 };
-
+};

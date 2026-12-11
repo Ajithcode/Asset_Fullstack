@@ -4,7 +4,7 @@ import {
   Box, Calculator, Calendar, CalendarDays, ChevronLeft, ChevronRight, Circle, CircleCheck, ClipboardList, Coins, Eye, EyeOff, Info,
   Layers, List, LucideAngularModule, Plus, Save, Settings, Trash2, Upload, X
 } from 'lucide-angular';
-import { Crumb, MkPageHead, MkToast, Toast, aed, dateLabel, num, sumBy, toneOf } from '../../../kit';
+import { Crumb, MkPageHead, MkToast, Toast, inr, dateLabel, num, sumBy, toneOf } from '../../../kit';
 import { TypeBasicInfo, TypeForm, typeFormMissing } from './type-form';
 import {
   APPLICABLE_ASSETS, ASSET_POOL, EST_LABOR_HOURS, FREQUENCIES, HistoryEntry, LABOR_RATE, METER_PARAMETERS, NOTIFICATIONS, NotificationRule,
@@ -155,7 +155,7 @@ export class PreventivePage {
   readonly sparesCost = computed(() => sumBy(this.spares(), (s) => s.qty * s.unitCost));
   readonly totalCost = computed(() => this.laborCost() + this.sparesCost());
 
-  readonly aed = aed;
+  readonly inr = inr;
   readonly num = num;
   readonly toneOf = toneOf;
   readonly dateLabel = dateLabel;

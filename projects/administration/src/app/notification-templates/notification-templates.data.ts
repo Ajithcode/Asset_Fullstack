@@ -1,3 +1,4 @@
+import { mockOnly, sampleDMY } from 'shared-ui';
 import { Channel, NotificationTemplate, TemplateIcon, TemplateStatus, Tone, VariableGroup } from './notification-templates.model';
 
 // DEMO MODE: seed notification templates until the notification service API exists
@@ -34,16 +35,16 @@ export const SAMPLE_VALUES: Record<string, string> = {
   work_order_number: 'WO-10245',
   work_order_type: 'Corrective Maintenance',
   priority: 'High',
-  due_date: '28 Apr 2025',
+  due_date: `${sampleDMY(-578)}`,
   status: 'Open',
   asset_name: 'Air Handling Unit AHU-01',
-  asset_code: 'AST-HVAC-0001',
+  asset_code: 'AST-0004',
   asset_category: 'HVAC',
   location_name: 'Main Building - Level 2',
   serial_number: 'SN-AHU-77821',
-  assignee_name: 'John Doe',
+  assignee_name: 'Demo Admin',
   requestor_name: 'Rohan Desai',
-  supervisor_name: 'Sarah Ahmed',
+  supervisor_name: 'Demo Admin',
   user_email: 'john.doe@example.com',
   team_name: 'HVAC Team A',
   organization_name: 'Demo Manufacturing Co.',
@@ -97,47 +98,47 @@ The Asset360 Team`;
 type Row = [string, string, string, number, TemplateStatus, string, string, TemplateIcon, Tone];
 const DAY = 1440;
 const ROWS: Row[] = [
-  ['Work Order Assigned', 'Maintenance', 'Sarah Ahmed', 2 * DAY, 'Active', 'esip', 'Work Order Assigned', 'mail', 'purple'],
+  ['Work Order Assigned', 'Maintenance', 'Demo Admin', 2 * DAY, 'Active', 'esip', 'Work Order Assigned', 'mail', 'purple'],
   ['Approval Required', 'Compliance', 'James Tan', 7 * DAY, 'Active', 'esip', 'Approval Requested', 'file', 'orange'],
-  ['Asset Movement Completed', 'Assets', 'Priya Sharma', 7 * DAY + 60, 'Active', 'esip', 'Asset Movement Completed', 'truck', 'blue'],
-  ['Inspection Due', 'Compliance', 'Sarah Ahmed', 3 * DAY, 'Draft', 'esip', 'Inspection Scheduled', 'calendar', 'red'],
-  ['Compliance Certificate Expiry', 'Compliance', 'Ahmed Khan', 8 * DAY, 'Active', 'esip', 'Certificate Expiring', 'shield', 'orange'],
+  ['Asset Movement Completed', 'Assets', 'Isha Verma', 7 * DAY + 60, 'Active', 'esip', 'Asset Movement Completed', 'truck', 'blue'],
+  ['Inspection Due', 'Compliance', 'Demo Admin', 3 * DAY, 'Draft', 'esip', 'Inspection Scheduled', 'calendar', 'red'],
+  ['Compliance Certificate Expiry', 'Compliance', 'Rohan Desai', 8 * DAY, 'Active', 'esip', 'Certificate Expiring', 'shield', 'orange'],
   ['Inventory Reorder Alert', 'Inventory', 'Lisa Wong', 14 * DAY, 'Active', 'esip', 'Stock Below Reorder Level', 'box', 'purple'],
-  ['User Invitation', 'Administration', 'Sarah Ahmed', 15 * DAY, 'Active', 'esip', 'User Invited', 'user', 'blue'],
+  ['User Invitation', 'Administration', 'Demo Admin', 15 * DAY, 'Active', 'esip', 'User Invited', 'user', 'blue'],
   ['Work Order Overdue', 'Maintenance', 'Rohan Desai', 4 * DAY, 'Active', 'eip', 'Work Order Overdue', 'wrench', 'red'],
-  ['Work Order Completed', 'Maintenance', 'Daniel Kim', 5 * DAY, 'Active', 'ei', 'Work Order Completed', 'wrench', 'green'],
+  ['Work Order Completed', 'Maintenance', 'Aarav Mehta', 5 * DAY, 'Active', 'ei', 'Work Order Completed', 'wrench', 'green'],
   ['Approval Decision', 'Compliance', 'James Tan', 6 * DAY, 'Active', 'eip', 'Approval Decision Made', 'file', 'green'],
-  ['Asset Checked Out', 'Assets', 'Priya Sharma', 9 * DAY, 'Active', 'ei', 'Asset Checked Out', 'truck', 'purple'],
-  ['Asset Checked In', 'Assets', 'Priya Sharma', 9 * DAY + 120, 'Active', 'ei', 'Asset Checked In', 'truck', 'green'],
+  ['Asset Checked Out', 'Assets', 'Isha Verma', 9 * DAY, 'Active', 'ei', 'Asset Checked Out', 'truck', 'purple'],
+  ['Asset Checked In', 'Assets', 'Isha Verma', 9 * DAY + 120, 'Active', 'ei', 'Asset Checked In', 'truck', 'green'],
   ['Inspection Failed', 'Inspection', 'Isha Verma', 10 * DAY, 'Active', 'esip', 'Inspection Failed', 'alert', 'red'],
   ['Inspection Scheduled', 'Inspection', 'Isha Verma', 11 * DAY, 'Active', 'ei', 'Inspection Scheduled', 'calendar', 'blue'],
-  ['Password Reset', 'Administration', 'Ahmed Khan', 12 * DAY, 'Active', 'es', 'Password Reset Requested', 'user', 'orange'],
+  ['Password Reset', 'Administration', 'Rohan Desai', 12 * DAY, 'Active', 'es', 'Password Reset Requested', 'user', 'orange'],
   ['Contract Expiry Reminder', 'Contracts', 'Neha Kulkarni', 13 * DAY, 'Active', 'ei', 'Contract Expiring', 'file', 'pink'],
   ['Warranty Expiry Reminder', 'Contracts', 'Rohan Desai', 16 * DAY, 'Active', 'ei', 'Warranty Expiring', 'shield', 'pink'],
   ['Tracking Device Offline', 'Tracking & IoT', 'Rahul Mehta', 17 * DAY, 'Active', 'sip', 'Device Offline', 'bell', 'red'],
   ['Geofence Breach Alert', 'Tracking & IoT', 'Rahul Mehta', 18 * DAY, 'Active', 'esip', 'Geofence Breach', 'alert', 'red'],
-  ['Purchase Order Approved', 'Procurement', 'Fatima Al Mansoori', 19 * DAY, 'Active', 'ei', 'Purchase Order Approved', 'file', 'green'],
+  ['Purchase Order Approved', 'Procurement', 'Meera Iyer', 19 * DAY, 'Active', 'ei', 'Purchase Order Approved', 'file', 'green'],
   ['Budget Threshold Reached', 'Financial', 'Sanjay Patil', 20 * DAY, 'Active', 'ei', 'Budget Threshold Reached', 'alert', 'orange'],
-  ['Preventive Maintenance Reminder', 'Maintenance', 'Daniel Tan', 21 * DAY, 'Active', 'eip', 'Work Order Assigned', 'wrench', 'blue'],
+  ['Preventive Maintenance Reminder', 'Maintenance', 'Sanjay Patil', 21 * DAY, 'Active', 'eip', 'Work Order Assigned', 'wrench', 'blue'],
   ['Spare Part Issued', 'Inventory', 'Isha Verma', 22 * DAY, 'Active', 'i', 'Stock Below Reorder Level', 'box', 'green'],
   ['Stock Count Due', 'Inventory', 'Lisa Wong', 23 * DAY, 'Draft', 'ei', 'Stock Below Reorder Level', 'box', 'orange'],
   ['Audit Finding Raised', 'Compliance', 'Rohan Desai', 24 * DAY, 'Active', 'ei', 'Inspection Failed', 'shield', 'red'],
-  ['Role Assignment Changed', 'Administration', 'Sarah Ahmed', 25 * DAY, 'Active', 'ei', 'User Invited', 'user', 'purple'],
+  ['Role Assignment Changed', 'Administration', 'Demo Admin', 25 * DAY, 'Active', 'ei', 'User Invited', 'user', 'purple'],
   ['Asset Disposal Approved', 'Assets', 'Michael Chen', 26 * DAY, 'Active', 'ei', 'Approval Decision Made', 'truck', 'orange'],
   ['Calibration Due', 'Maintenance', 'James Wilson', 27 * DAY, 'Active', 'eip', 'Inspection Scheduled', 'calendar', 'orange'],
   ['Technician Shift Reminder', 'Maintenance', 'Vikram Joshi', 28 * DAY, 'Inactive', 'sp', 'Work Order Assigned', 'bell', 'blue'],
   ['Vendor Invoice Received', 'Financial', 'Sanjay Patil', 29 * DAY, 'Active', 'e', 'Purchase Order Approved', 'file', 'blue'],
   ['Depreciation Run Completed', 'Financial', 'Michael Chen', 30 * DAY, 'Active', 'e', 'Budget Threshold Reached', 'file', 'purple'],
   ['Safety Permit Expiring', 'Compliance', 'Rohan Desai', 31 * DAY, 'Active', 'esi', 'Certificate Expiring', 'shield', 'orange'],
-  ['Asset Registered', 'Assets', 'Sarah Khan', 32 * DAY, 'Active', 'i', 'Asset Checked In', 'box', 'purple'],
-  ['Lost Asset Reported', 'Assets', 'Fatima Ali', 33 * DAY, 'Active', 'esip', 'Geofence Breach', 'alert', 'red'],
+  ['Asset Registered', 'Assets', 'Ananya Rao', 32 * DAY, 'Active', 'i', 'Asset Checked In', 'box', 'purple'],
+  ['Lost Asset Reported', 'Assets', 'Neha Kulkarni', 33 * DAY, 'Active', 'esip', 'Geofence Breach', 'alert', 'red'],
   ['Goods Received', 'Procurement', 'Lisa Wong', 34 * DAY, 'Active', 'ei', 'Purchase Order Approved', 'box', 'green'],
-  ['Account Locked', 'Administration', 'Ahmed Khan', 35 * DAY, 'Active', 'es', 'Password Reset Requested', 'user', 'red'],
-  ['Lease Renewal Notice', 'Contracts', 'Daniel Kim', 36 * DAY, 'Draft', 'e', 'Contract Expiring', 'file', 'purple'],
+  ['Account Locked', 'Administration', 'Rohan Desai', 35 * DAY, 'Active', 'es', 'Password Reset Requested', 'user', 'red'],
+  ['Lease Renewal Notice', 'Contracts', 'Aarav Mehta', 36 * DAY, 'Draft', 'e', 'Contract Expiring', 'file', 'purple'],
   ['Battery Low Alert', 'Tracking & IoT', 'Rahul Mehta', 38 * DAY, 'Active', 'p', 'Device Offline', 'bell', 'orange'],
-  ['Monthly Maintenance Digest', 'Maintenance', 'Sarah Ahmed', 40 * DAY, 'Active', 'e', 'Work Order Completed', 'mail', 'purple'],
+  ['Monthly Maintenance Digest', 'Maintenance', 'Demo Admin', 40 * DAY, 'Active', 'e', 'Work Order Completed', 'mail', 'purple'],
   ['Inspection Report Ready', 'Inspection', 'Isha Verma', 42 * DAY, 'Active', 'ei', 'Inspection Scheduled', 'file', 'green'],
-  ['Requisition Rejected', 'Procurement', 'Fatima Al Mansoori', 45 * DAY, 'Draft', 'ei', 'Approval Decision Made', 'alert', 'red'],
+  ['Requisition Rejected', 'Procurement', 'Meera Iyer', 45 * DAY, 'Draft', 'ei', 'Approval Decision Made', 'alert', 'red'],
   ['Legacy SMS Alert', 'Administration', 'Rohan Desai', 60 * DAY, 'Inactive', 's', 'Work Order Assigned', 'bell', 'pink']
 ];
 
@@ -146,6 +147,10 @@ function channelsFrom(flags: string): Record<Channel, boolean> {
 }
 
 export function seedTemplates(now: number): NotificationTemplate[] {
+  return mockOnly<NotificationTemplate[]>(() => seedTemplatesRaw(now), []);
+}
+
+function seedTemplatesRaw(now: number): NotificationTemplate[] {
   const perPrefix: Record<string, number> = {};
   return ROWS.map(([name, category, owner, minutesAgo, status, flags, trigger, icon, tone], i) => {
     const prefix = CATEGORY_PREFIX[category] ?? 'GEN';

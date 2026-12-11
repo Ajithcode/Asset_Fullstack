@@ -39,6 +39,7 @@ import {
 import { SiteScopeService, siteIdOf } from 'shared-ui';
 import { Allocation, Availability, DayState, ResourceRecord, ResourceType } from './resource.model';
 import { rd } from '../shared/wip-dates';
+import { mockOnly } from 'shared-ui';
 
 type DetailTab = 'overview' | 'assignments' | 'skills' | 'availability' | 'utilization' | 'cost' | 'documents' | 'history';
 
@@ -54,10 +55,10 @@ const make = (r: Partial<ResourceRecord> & Pick<ResourceRecord, 'code' | 'name' 
 });
 
 /** Static demo data until the resource API is wired up. */
-const RESOURCES: ResourceRecord[] = [
+const RESOURCES: ResourceRecord[] = mockOnly(() => [
   make({
-    code: 'RES-001', name: 'Aarav Mehta', type: 'Person', category: 'Technician', role: 'Maintenance Technician', location: 'Riverside Plant - Production Block 1', availability: 'Available', utilization: 68,
-    email: 'ahmed.khan@purpleiq.com', skills: ['Electrical Maintenance', 'Mechanical Fitter', 'PLC Basics', 'Work at Height', 'LOTO', 'Forklift (Certified)'],
+    code: 'RES-001', name: 'Aarav Mehta', type: 'Person', category: 'Technician', role: 'Maintenance Technician', location: 'Riverside Plant - Zone A', availability: 'Available', utilization: 68,
+    email: 'aarav.mehta@example.com', skills: ['Electrical Maintenance', 'Mechanical Fitter', 'PLC Basics', 'Work at Height', 'LOTO', 'Forklift (Certified)'],
     certifications: [
       { name: 'Electrical Work Permit', number: 'EWP-7742', validUntil: '2028-09-15', status: 'Valid' },
       { name: 'LOTO Certification', number: 'LOTO-3381', validUntil: '2028-08-20', status: 'Valid' },
@@ -78,13 +79,13 @@ const RESOURCES: ResourceRecord[] = [
     assignedHours: 160, productiveHours: 148, efficiency: 92, hourlyRate: 220, overtimeRate: 330, costCenter: 'PRD-01',
   }),
   make({
-    code: 'RES-005', name: 'Kabir Shah', type: 'Person', category: 'Supervisor', role: 'Operations Supervisor', location: 'Main Plant - Block B', availability: 'On Leave', utilization: 0, email: 'john.mathew@purpleiq.com',
+    code: 'RES-005', name: 'Kabir Shah', type: 'Person', category: 'Supervisor', role: 'Operations Supervisor', location: 'Riverside Plant - Zone B', availability: 'On Leave', utilization: 0, email: 'kabir.shah@example.com',
     skills: ['Shift Planning', 'Safety Lead'], schedule: ['On Leave', 'On Leave', 'On Leave', 'On Leave', 'On Leave', 'Available', 'Available'], hourlyRate: 95, overtimeRate: 142.5,
   }),
-];
+], []);
 
 function blank(): ResourceRecord {
-  return make({ code: '', name: '', type: 'Person', category: 'Technician', role: '', location: 'Riverside Plant - Production Block 1', availability: 'Available', utilization: 0 });
+  return make({ code: '', name: '', type: 'Person', category: 'Technician', role: '', location: 'Riverside Plant - Zone A', availability: 'Available', utilization: 0 });
 }
 
 @Component({
@@ -108,7 +109,7 @@ export class Resources implements OnDestroy {
   readonly categories = ['Technician', 'Supervisor', 'Material Handling', 'Inspection Tool', 'Production'];
   readonly availabilities: Availability[] = ['Available', 'On Job', 'In Use', 'On Leave', 'In Maintenance'];
   readonly departments = ['Operations', 'Logistics', 'Quality', 'Production', 'Maintenance'];
-  readonly locations = ['Riverside Plant - Production Block 1', 'Main Plant - Block B', 'Warehouse', 'QC Lab', 'Production Hall'];
+  readonly locations = ['Riverside Plant - Zone A', 'Riverside Plant - Zone B', 'Warehouse', 'QC Lab', 'Production Hall'];
   readonly people = ['Rohan Desai', 'Vikram Joshi', 'Ananya Rao'];
 
   resources: ResourceRecord[] = RESOURCES;

@@ -5,11 +5,12 @@ import {
   Building2, CalendarDays, ChevronLeft, ChevronRight, CircleCheck, CircleX, ClipboardList, Clock, Cog, Droplet, Factory, Feather, FileText,
   FireExtinguisher, Forklift, Gauge, HardHat, Leaf, LucideAngularModule, LucideIconData, RefreshCw, Shield, Sun, TriangleAlert, Wind, Zap
 } from 'lucide-angular';
+import { rdIso } from 'shared-ui';
 
 const STYLES = ['../../shared/mnt-base.css', '../../kit/kit.css', './cp-common.css'];
 
 /** "Today" for due / overdue checks: the designs are dated late Nov 2026 */
-export const CP_TODAY = '2026-11-25';
+export const CP_TODAY = rdIso('2026-11-27');
 export const CP_PAGE_SIZES = [6, 10, 25, 50];
 
 export type CpTone = 'green' | 'amber' | 'red' | 'blue' | 'purple' | 'grey' | 'teal' | 'pink' | 'orange';

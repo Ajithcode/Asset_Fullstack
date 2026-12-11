@@ -1,3 +1,4 @@
+import { sampleDay } from 'shared-ui';
 import { MANUFACTURERS, manufacturerCode } from './asset-model.legacy';
 import { ManufacturerRecord, PaymentTerms } from '../../../asset/manufacturer/manufacturer.model';
 
@@ -14,6 +15,7 @@ export interface ManufacturerCountry {
 }
 
 export const MANUFACTURER_COUNTRIES: ManufacturerCountry[] = [
+  { name: 'India', flag: '🇮🇳', dial: '+91' },
   { name: 'USA', flag: '🇺🇸', dial: '+1' },
   { name: 'China', flag: '🇨🇳', dial: '+86' },
   { name: 'Japan', flag: '🇯🇵', dial: '+81' },
@@ -31,9 +33,7 @@ export const MANUFACTURER_COUNTRIES: ManufacturerCountry[] = [
   { name: 'Ireland', flag: '🇮🇪', dial: '+353' },
   { name: 'Liechtenstein', flag: '🇱🇮', dial: '+423' },
   { name: 'Latvia', flag: '🇱🇻', dial: '+371' },
-  { name: 'Netherlands', flag: '🇳🇱', dial: '+31' },
-  { name: 'India', flag: '🇮🇳', dial: '+91' },
-  { name: 'United Arab Emirates', flag: '🇦🇪', dial: '+91' }
+  { name: 'Netherlands', flag: '🇳🇱', dial: '+31' }
 ];
 
 export const PAYMENT_TERMS: PaymentTerms[] = ['Advance', 'Net 15', 'Net 30', 'Net 45', 'Net 60'];
@@ -43,19 +43,6 @@ export function countryInfo(name: string): ManufacturerCountry | undefined {
 }
 
 // [name, code, country, contact, email, phone, brand colour, website, [line1, city, state, postal]]
-type DesignSeed = [string, string, string, string, string, string, string, string, [string, string, string, string]];
-const DESIGN_SEEDS: DesignSeed[] = [
-  ['Dell', 'MFG-DELL', 'USA', 'John Smith', 'support@dell.com', '+1 800 624 9896', '#0076ce', 'https://www.dell.com', ['One Dell Way', 'Round Rock', 'Texas', '78682']],
-  ['HP', 'MFG-HP', 'USA', 'Sarah Lee', 'enterprise@hp.com', '+1 800 474 6836', '#0096d6', 'https://www.hp.com', ['1501 Page Mill Road', 'Palo Alto', 'California', '94304']],
-  ['Lenovo', 'MFG-LEN', 'China', 'Kevin Zhang', 'support@lenovo.com', '+86 400 100 6000', '#e2231a', 'https://www.lenovo.com', ['No. 6 Chuang Ye Road', 'Beijing', 'Beijing', '100085']],
-  ['Cisco', 'MFG-CISCO', 'USA', 'Maria Lopez', 'support@cisco.com', '+1 800 553 6387', '#049fd9', 'https://www.cisco.com', ['170 West Tasman Drive', 'San Jose', 'California', '95134']],
-  ['Samsung', 'MFG-SAM', 'South Korea', 'Ji-Hoon Park', 'b2b@samsung.com', '+82 1588 3366', '#1428a0', 'https://www.samsung.com', ['129 Samsung-ro', 'Suwon', 'Gyeonggi', '16677']],
-  ['Apple', 'MFG-APL', 'USA', 'Michael Chen', 'enterprise@apple.com', '+1 800 692 7753', '#1f2937', 'https://www.apple.com', ['One Apple Park Way', 'Cupertino', 'California', '95014']],
-  ['Extreme Networks', 'MFG-EXT', 'USA', 'David Wilson', 'support@extremenetworks.com', '+1 603 952 5000', '#7c3aed', 'https://www.extremenetworks.com', ['2121 RDU Center Drive', 'Morrisville', 'North Carolina', '27560']],
-  ['Caterpillar', 'MFG-CAT', 'USA', 'Robert King', 'parts@cat.com', '+1 309 675 1000', '#ffcd11', 'https://www.cat.com', ['5205 N. O\'Connor Blvd', 'Irving', 'Texas', '75039']],
-  ['Daikin', 'MFG-DAI', 'Japan', 'Yuki Tanaka', 'info@daikin.com', '+81 3 6716 0200', '#0097e0', 'https://www.daikin.com', ['Umeda Center Building', 'Osaka', 'Osaka', '530-8323']],
-  ['Toyota', 'MFG-TOY', 'Japan', 'Hiroshi Sato', 'support@toyota.com', '+81 3 3817 7111', '#eb0a1e', 'https://www.toyota.com', ['1 Toyota-cho', 'Toyota City', 'Aichi', '471-8571']]
-];
 
 // Every other manufacturer: home country
 const COUNTRY_OF: Record<string, string> = {
@@ -95,12 +82,9 @@ const HQ_OF: Record<string, [string, string, string]> = {
   Latvia: ['Riga', 'Riga', 'LV-1009']
 };
 
-const INACTIVE = ['Gree', 'MikroTik', 'BenQ', 'Rheem', 'Kohler', 'York', 'Netgear', 'Engel'];
+const INACTIVE: string[] = [];
 
-const CONTACTS = [
-  'Anna Becker', 'Lars Nilsson', 'Chen Wei', 'Emma Clarke', 'Kenji Mori', 'Sofia Rossi', 'James Carter', 'Mei Lin',
-  'Thomas Weber', 'Olivia Brown', 'Hannah Schmidt', 'Daniel Kim', 'Laura Martin', 'Ahmed Khan', 'Mikko Virtanen', 'Peter Hansen'
-];
+const CONTACTS = ['Aarav Mehta', 'Isha Verma', 'Rohan Desai', 'Neha Kulkarni', 'Vikram Joshi', 'Ananya Rao', 'Kabir Shah', 'Meera Iyer'];
 const DESIGNATIONS = ['Enterprise Sales Manager', 'Key Account Manager', 'Regional Sales Director', 'Channel Partner Manager'];
 const PALETTE = ['#2563eb', '#0f766e', '#b45309', '#7c3aed', '#be123c', '#0369a1', '#4d7c0f', '#c2410c', '#334155', '#9333ea'];
 
@@ -112,7 +96,7 @@ const DOMAIN_OVERRIDES: Record<string, string> = {
 };
 
 function domainOf(name: string): string {
-  return DOMAIN_OVERRIDES[name] ?? `${name.toLowerCase().replace(/[^a-z0-9]/g, '')}.com`;
+  return DOMAIN_OVERRIDES[name] ?? `${name.toLowerCase().replace(/[^a-z0-9]/g, '')}.example.com`;
 }
 
 function phoneFor(dial: string, n: number): string {
@@ -134,7 +118,7 @@ export function badgeInk(hex: string): string {
 }
 
 function stamp(day: number): string {
-  return new Date(Date.UTC(2024, 0, 12) + day * 86400000 + (day % 9) * 3600000).toISOString().slice(0, 16);
+  return `${sampleDay(-Math.max(1, 900 - day))}T${String(8 + (day % 9)).padStart(2, '0')}:30`;
 }
 
 function record(i: number, name: string, code: string, country: string, contact: string, email: string, phone: string, color: string, website: string, hq: [string, string, string, string]): ManufacturerRecord {
@@ -170,54 +154,24 @@ function record(i: number, name: string, code: string, country: string, contact:
     warrantyRegistration: i % 3 !== 2,
     autoCreateWarranty: true,
     documents: 1 + ((i * 3) % 7),
-    createdOn: i === 0 ? '2024-01-12T10:30' : stamp(i * 5),
-    createdBy: i === 0 ? 'Demo Admin' : ['Demo Admin', 'Isha Verma', 'Rohan Desai'][i % 3],
-    updatedOn: i === 0 ? '2026-10-15T14:45' : stamp(i * 5 + 180 + (i % 40) * 4)
+    createdOn: `${sampleDay(-700 + i * 7)}T10:30`,
+    createdBy: ['Demo Admin', 'Isha Verma', 'Rohan Desai'][i % 3],
+    updatedOn: `${sampleDay(-45 + i * 3)}T14:45`
   };
 }
 
 export function initialManufacturers(): ManufacturerRecord[] {
-  const designed = DESIGN_SEEDS.map(([name, code, country, contact, email, phone, color, website, hq], i) =>
-    record(i, name, code, country, contact, email, phone, color, website, hq)
-  );
-  Object.assign(designed[0], {
-    description: 'Global technology company providing IT infrastructure, computers and related equipment.',
-    designation: 'Enterprise Sales Manager',
-    secondaryContact: 'Emily Davis',
-    secondaryEmail: 'emily.davis@dell.com',
-    secondaryPhone: '+1 512 728 7000',
-    supportPortal: 'https://www.dell.com/support',
-    supportEmail: 'support@dell.com',
-    standardWarrantyMonths: 36,
-    documents: 6
-  });
-
-  const usedCodes = new Set(designed.map((r) => r.code));
-  const others = MANUFACTURERS.filter((m) => !DESIGN_SEEDS.some((d) => d[0] === m)).map((name, k) => {
-    const i = k + DESIGN_SEEDS.length;
-    const country = COUNTRY_OF[name] ?? 'USA';
-    const [city, state, postal] = HQ_OF[country] ?? HQ_OF['USA'];
-    // Fall back to four letters when three clash (Juniper / Jungheinrich)
-    let code = `MFG-${manufacturerCode(name)}`;
-    if (usedCodes.has(code)) code = `MFG-${name.replace(/[^A-Za-z]/g, '').slice(0, 4).toUpperCase()}`;
-    for (let n = 2; usedCodes.has(code); n++) code = `MFG-${manufacturerCode(name)}${n}`;
-    usedCodes.add(code);
+  // The manufacturers of the sample register (see SAMPLE_ASSETS); all fictional, Indian-registered.
+  const HQ: [string, string, string][] = [['Pune', 'Maharashtra', '411019'], ['Bengaluru', 'Karnataka', '560001'], ['Mumbai', 'Maharashtra', '400051'], ['Hyderabad', 'Telangana', '500081']];
+  return MANUFACTURERS.map((name, k) => {
+    const [city, state, postal] = HQ[k % 3];
     const domain = domainOf(name);
-    const dial = countryInfo(country)?.dial ?? '+1';
+    const code = `MFG-${manufacturerCode(name)}`;
     return record(
-      i,
-      name,
-      code,
-      country,
-      CONTACTS[k % CONTACTS.length],
-      `${['support', 'sales', 'info', 'enterprise'][k % 4]}@${domain}`,
-      phoneFor(dial, i),
-      PALETTE[k % PALETTE.length],
-      `https://www.${domain}`,
-      [`${100 + ((k * 37) % 800)} ${name} Plaza`, city, state, postal]
+      k, name, code, 'India', CONTACTS[k % CONTACTS.length], `${['support', 'sales', 'info', 'enterprise'][k % 4]}@${domain}`,
+      phoneFor('+91', k + 3), PALETTE[k % PALETTE.length], `https://www.${domain}`, [`${100 + ((k * 37) % 800)} Industrial Estate`, city, state, postal]
     );
   });
-  return [...designed, ...others];
 }
 
 export function blankManufacturer(): ManufacturerRecord {

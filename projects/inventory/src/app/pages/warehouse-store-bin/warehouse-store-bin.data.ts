@@ -1,4 +1,5 @@
-/** Seed data for the Warehouse / Store / Bin screen (figures from the design). */
+/** Warehouse / Store / Bin data: one store per sample site, quantities from the shared item catalog (api mode: empty). */
+import { SAMPLE_INV_ITEMS, SAMPLE_WAREHOUSES, mockOnly } from 'shared-ui';
 
 export type LocStatus = 'Active' | 'Inactive';
 
@@ -39,36 +40,50 @@ export interface Bin {
   status: LocStatus;
 }
 
-export const ROOT_NAME = 'DCS – Main Inventory';
+export const ROOT_NAME = 'Demo Manufacturing Co. – Main Inventory';
 
 export const WAREHOUSE_TYPES = ['Central Warehouse', 'Regional Warehouse', 'Satellite Warehouse', 'Cold Store'];
 export const STORE_TYPES = ['General Store', 'Spare Parts Store', 'Consumables Store', 'Chemical Store'];
 
-export const WAREHOUSES: Warehouse[] = [
-  { code: 'WH-01', name: 'Central Warehouse', location: 'Pune, India', type: 'Central Warehouse', inCharge: 'Kabir Shah', contact: '+91 50 123 4567', capacityVolume: 5000, capacityItems: 50000, status: 'Active', belowReorder: 420, outOfStock: 220 },
-  { code: 'WH-02', name: 'Riverside Plant Store', location: 'Bhiwandi, India', type: 'Regional Warehouse', inCharge: 'Neha Kulkarni', contact: '+91 50 234 5678', capacityVolume: 3200, capacityItems: 30000, status: 'Active', belowReorder: 185, outOfStock: 64 },
-  { code: 'WH-03', name: 'Tech Park Store', location: 'Bengaluru, India', type: 'Satellite Warehouse', inCharge: 'Ananya Rao', contact: '+91 55 345 6789', capacityVolume: 1800, capacityItems: 15000, status: 'Active', belowReorder: 96, outOfStock: 38 }
+/** units on hand of the sample catalog in one warehouse, for the catalog categories of a bin */
+function units(whIdx: number, cats: string[]): number {
+  return SAMPLE_INV_ITEMS.filter((i) => cats.includes(i.category)).reduce((t, i) => t + i.stock[whIdx], 0);
+}
+
+const WH_TYPES = ['Central Warehouse', 'Regional Warehouse', 'Satellite Warehouse'];
+
+export const WAREHOUSES: Warehouse[] = mockOnly(
+  () => SAMPLE_WAREHOUSES.map((w, i): Warehouse => {
+    const lines = SAMPLE_INV_ITEMS.map((it) => it.stock[i]);
+    return {
+      code: w.code, name: w.name, location: `${w.city}, India`, type: WH_TYPES[i]!, inCharge: w.inCharge, contact: `+91 ${['22 4190 1101', '20 4190 1102', '80 4190 1103'][i]}`,
+      capacityVolume: [5000, 3200, 1800][i]!, capacityItems: [6000, 4500, 2500][i]!, status: 'Active',
+      belowReorder: SAMPLE_INV_ITEMS.filter((it) => it.stock[i] > 0 && it.stock[i] <= it.reorderLevel / 3).length,
+      outOfStock: lines.filter((q) => q === 0).length,
+    };
+  }),
+  [],
+);
+
+const STORE_DEFS: { suffix: string; name: string; type: string; bins: { name: string; cats: string[] }[] }[] = [
+  { suffix: 'S', name: 'Spare Parts Store', type: 'Spare Parts Store', bins: [{ name: 'Mechanical', cats: ['Mechanical'] }, { name: 'Electrical', cats: ['Electrical'] }, { name: 'HVAC', cats: ['HVAC'] }] },
+  { suffix: 'C', name: 'Consumables Store', type: 'Consumables Store', bins: [{ name: 'Lubricants & Chemicals', cats: ['Consumables', 'Chemicals'] }, { name: 'PPE & Cleaning', cats: ['Safety (PPE)', 'Cleaning', 'Utilities'] }] },
 ];
 
-export const STORES: Store[] = [
-  { code: 'ST-01', name: 'General Store', warehouse: 'WH-01', type: 'General Store', inCharge: 'Kabir Shah', status: 'Active' },
-  { code: 'ST-02', name: 'Spare Parts Store', warehouse: 'WH-01', type: 'Spare Parts Store', inCharge: 'Imran Siddiqui', status: 'Active' },
-  { code: 'ST-03', name: 'Consumables Store', warehouse: 'WH-02', type: 'Consumables Store', inCharge: 'Neha Kulkarni', status: 'Active' },
-  { code: 'ST-04', name: 'Electrical Store', warehouse: 'WH-02', type: 'Spare Parts Store', inCharge: 'Meera Iyer', status: 'Active' },
-  { code: 'ST-05', name: 'Chemical Store', warehouse: 'WH-03', type: 'Chemical Store', inCharge: 'Ananya Rao', status: 'Active' }
-];
+export const STORES: Store[] = mockOnly(
+  () => SAMPLE_WAREHOUSES.flatMap((w, wi) => STORE_DEFS.map((d, di): Store => ({
+    code: `ST-0${wi * 2 + di + 1}`, name: d.name, warehouse: w.code, type: d.type, inCharge: w.inCharge, status: 'Active',
+  }))),
+  [],
+);
 
-export const BINS: Bin[] = [
-  { code: 'BIN-A01', name: 'Fast Moving', store: 'ST-01', warehouse: 'WH-01', itemCount: 4320, capacity: 5000, volume: 1180, status: 'Active' },
-  { code: 'BIN-A02', name: 'Medium Moving', store: 'ST-01', warehouse: 'WH-01', itemCount: 2960, capacity: 5000, volume: 860, status: 'Active' },
-  { code: 'BIN-A03', name: 'Slow Moving', store: 'ST-01', warehouse: 'WH-01', itemCount: 560, capacity: 5000, volume: 420, status: 'Active' },
-  { code: 'BIN-B01', name: 'Mechanical', store: 'ST-02', warehouse: 'WH-01', itemCount: 1850, capacity: 3000, volume: 640, status: 'Active' },
-  { code: 'BIN-B02', name: 'Electrical', store: 'ST-02', warehouse: 'WH-01', itemCount: 1420, capacity: 2500, volume: 520, status: 'Active' },
-  { code: 'BIN-B03', name: 'HVAC', store: 'ST-02', warehouse: 'WH-01', itemCount: 730, capacity: 2500, volume: 280, status: 'Active' },
-  { code: 'BIN-C01', name: 'PPE', store: 'ST-03', warehouse: 'WH-02', itemCount: 2140, capacity: 4000, volume: 610, status: 'Active' },
-  { code: 'BIN-C02', name: 'Lubricants', store: 'ST-03', warehouse: 'WH-02', itemCount: 1380, capacity: 3000, volume: 540, status: 'Active' },
-  { code: 'BIN-D01', name: 'Cables & Wiring', store: 'ST-04', warehouse: 'WH-02', itemCount: 2650, capacity: 3500, volume: 720, status: 'Active' },
-  { code: 'BIN-D02', name: 'Switchgear', store: 'ST-04', warehouse: 'WH-02', itemCount: 410, capacity: 2000, volume: 190, status: 'Inactive' },
-  { code: 'BIN-E01', name: 'Coolants', store: 'ST-05', warehouse: 'WH-03', itemCount: 980, capacity: 2000, volume: 460, status: 'Active' },
-  { code: 'BIN-E02', name: 'Cleaning Agents', store: 'ST-05', warehouse: 'WH-03', itemCount: 1320, capacity: 2000, volume: 390, status: 'Active' }
-];
+export const BINS: Bin[] = mockOnly(
+  () => SAMPLE_WAREHOUSES.flatMap((w, wi) => STORE_DEFS.flatMap((d, di) => d.bins.map((b, bi): Bin => {
+    const count = units(wi, b.cats);
+    return {
+      code: `BIN-${'ABC'[wi]}${di + 1}${bi + 1}`, name: b.name, store: `ST-0${wi * 2 + di + 1}`, warehouse: w.code, itemCount: count,
+      capacity: Math.max(100, Math.ceil((count * 2.2) / 50) * 50), volume: Math.round(count * 0.4), status: 'Active',
+    };
+  }))),
+  [],
+);

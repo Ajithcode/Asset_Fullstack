@@ -40,7 +40,7 @@ export type FieldRuleMode = 'Visible' | 'Read-only' | 'Masked' | 'Hidden';
 export const FIELD_RULE_MODES: FieldRuleMode[] = ['Visible', 'Read-only', 'Masked', 'Hidden'];
 export interface FieldRule { field: string; module: string; mode: FieldRuleMode }
 export const FIELD_RULES: FieldRule[] = [
-  { field: 'Emirates ID Number', module: 'People & Identity Management', mode: 'Masked' },
+  { field: 'Aadhaar Number', module: 'People & Identity Management', mode: 'Masked' },
   { field: 'Mobile Number', module: 'People & Identity Management', mode: 'Read-only' },
   { field: 'Basic Salary', module: 'People & Identity Management', mode: 'Hidden' },
   { field: 'Visitor Passport Number', module: 'Visitor Management', mode: 'Masked' },

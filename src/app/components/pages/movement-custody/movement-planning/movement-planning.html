@@ -246,7 +246,7 @@
       <header class="dh"><div><h2>＋ New Movement Plan</h2><p>Saved as a plan – convert to a Movement Request once resources are confirmed.</p></div><button class="ic x" (click)="closeDialog()" aria-label="Close">✕</button></header>
       <div class="mb">
         <div class="form">
-          <label class="full">Plan Title *<input type="text" [ngModel]="draft().title" (ngModelChange)="setD('title', $event)" placeholder="e.g. Line-03 relocation to Plant B" /></label>
+          <label class="full">Plan Title *<input type="text" [ngModel]="draft().title" (ngModelChange)="setD('title', $event)" placeholder="e.g. Zone C relocation to Central Warehouse" /></label>
           <label>Plan Type<select [ngModel]="draft().type" (ngModelChange)="setD('type', $event)">@for (t of types; track t) { <option [value]="t">{{ t }}</option> }</select></label>
           <label>Transport Mode<select [ngModel]="draft().mode" (ngModelChange)="setD('mode', $event)">@for (m of modes; track m) { <option [value]="m">{{ m }}</option> }</select></label>
           <label>From Site<select [ngModel]="draft().fromSite" (ngModelChange)="setD('fromSite', $event)">@for (x of sites; track x) { <option [value]="x">{{ x }}</option> }</select></label>
@@ -257,7 +257,7 @@
           <label>Planned End *<input type="date" [ngModel]="draft().end" (ngModelChange)="setD('end', $event)" /></label>
           <label>Vehicle<select [ngModel]="draft().vehicle" (ngModelChange)="setD('vehicle', $event)">@for (v of vehicles; track v) { <option [value]="v">{{ v }}</option> }</select></label>
           <label>Driver<select [ngModel]="draft().driver" (ngModelChange)="setD('driver', $event)">@for (d of drivers; track d) { <option [value]="d">{{ d }}</option> }</select></label>
-          <label>Crew (comma separated)<input type="text" [ngModel]="draft().crew" (ngModelChange)="setD('crew', $event)" placeholder="Sanjay P., Riggers ×2" /></label>
+          <label>Crew (comma separated)<input type="text" [ngModel]="draft().crew" (ngModelChange)="setD('crew', $event)" placeholder="Sanjay Patil, Riggers ×2" /></label>
           <label>Est. Cost (INR)<input type="number" min="0" [ngModel]="draft().cost" (ngModelChange)="setD('cost', $event)" /></label>
           <div class="full picker">
             <div class="ph"><b>Assets * ({{ draft().assets.length }} selected)</b><input type="search" placeholder="Filter assets..." [ngModel]="assetQ()" (ngModelChange)="assetQ.set($event)" /></div>

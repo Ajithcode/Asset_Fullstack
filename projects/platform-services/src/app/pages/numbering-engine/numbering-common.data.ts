@@ -1,3 +1,4 @@
+import { mockOnly, sampleDMY } from 'shared-ui';
 import { Binary, FileClock, Hash, LayoutGrid, ListOrdered, LucideIconData, Network, Settings, SlidersHorizontal, SquareAsterisk } from 'lucide-angular';
 import { ResetPolicy, SequenceScope } from './numbering-format';
 
@@ -105,12 +106,12 @@ export interface SequenceRow {
 }
 
 export const SEQUENCES: SequenceRow[] = [
-  { name: 'Work Order No.', scope: 'S03', current: 1244, lastGenerated: '27 Nov 2026, 16:42', locked: true },
-  { name: 'Work Order No.', scope: 'S03', current: 866, lastGenerated: '27 Nov 2026, 15:10', locked: true },
-  { name: 'Asset Registration No.', scope: 'Global', current: 4561, lastGenerated: '27 Nov 2026, 12:05', locked: false },
-  { name: 'Inspection No.', scope: 'S03', current: 397, lastGenerated: '26 Nov 2026, 18:22', locked: false },
-  { name: 'Inventory Issue No.', scope: 'MA1', current: 7520, lastGenerated: '27 Nov 2026, 09:47', locked: true },
-  { name: 'Visitor Pass No.', scope: 'S03', current: 63, lastGenerated: '27 Nov 2026, 17:01', locked: false }
+  { name: 'Work Order No.', scope: 'S03', current: 1244, lastGenerated: `${sampleDMY(0)}, 16:42`, locked: true },
+  { name: 'Work Order No.', scope: 'S03', current: 866, lastGenerated: `${sampleDMY(0)}, 15:10`, locked: true },
+  { name: 'Asset Registration No.', scope: 'Global', current: 4561, lastGenerated: `${sampleDMY(0)}, 12:05`, locked: false },
+  { name: 'Inspection No.', scope: 'S03', current: 397, lastGenerated: `${sampleDMY(-1)}, 18:22`, locked: false },
+  { name: 'Inventory Issue No.', scope: 'MA1', current: 7520, lastGenerated: `${sampleDMY(0)}, 09:47`, locked: true },
+  { name: 'Visitor Pass No.', scope: 'S03', current: 63, lastGenerated: `${sampleDMY(0)}, 17:01`, locked: false }
 ];
 
 export interface PrefixRow {
@@ -139,12 +140,12 @@ export interface AuditRow {
   detail: string;
 }
 
-export const NUMBERING_AUDIT: AuditRow[] = [
-  { when: '27 Nov 2026, 16:42', user: 'Demo Admin', action: 'Format Updated', target: 'Work Order No.', detail: 'Padding 5 → 6' },
-  { when: '27 Nov 2026, 11:15', user: 'Ananth Raj', action: 'Rule Created', target: 'Visitor Pass No.', detail: 'VIS-{YYYYMMDD}-{####}' },
-  { when: '26 Nov 2026, 18:30', user: 'System', action: 'Sequence Reset', target: 'Visitor Pass No.', detail: 'Daily reset to 1' },
-  { when: '25 Nov 2026, 09:05', user: 'Karima Krik', action: 'Manual Override', target: 'Asset Registration No.', detail: 'AST-2026-004500 issued manually' },
-  { when: '24 Nov 2026, 14:48', user: 'Demo Admin', action: 'Rule Deactivated', target: 'Asset Disposal No.', detail: 'Status Active → Inactive' },
-  { when: '01 Nov 2026, 00:00', user: 'System', action: 'Sequence Reset', target: 'Inspection No.', detail: 'Monthly reset to 1' },
-  { when: '28 Oct 2026, 10:20', user: 'Vikram Joshi', action: 'Series Reserved', target: 'Purchase Order No.', detail: 'PO-2027 reserved' }
-];
+export const NUMBERING_AUDIT: AuditRow[] = mockOnly<AuditRow[]>(() => [
+  { when: `${sampleDMY(0)}, 16:42`, user: 'Demo Admin', action: 'Format Updated', target: 'Work Order No.', detail: 'Padding 5 → 6' },
+  { when: `${sampleDMY(0)}, 11:15`, user: 'Aarav Mehta Raj', action: 'Rule Created', target: 'Visitor Pass No.', detail: 'VIS-{YYYYMMDD}-{####}' },
+  { when: `${sampleDMY(-1)}, 18:30`, user: 'System', action: 'Sequence Reset', target: 'Visitor Pass No.', detail: 'Daily reset to 1' },
+  { when: `${sampleDMY(-2)}, 09:05`, user: 'Ananya Rao Krik', action: 'Manual Override', target: 'Asset Registration No.', detail: 'AST-2026-004500 issued manually' },
+  { when: `${sampleDMY(-3)}, 14:48`, user: 'Demo Admin', action: 'Rule Deactivated', target: 'Asset Disposal No.', detail: 'Status Active → Inactive' },
+  { when: `${sampleDMY(-26)}, 00:00`, user: 'System', action: 'Sequence Reset', target: 'Inspection No.', detail: 'Monthly reset to 1' },
+  { when: `${sampleDMY(-30)}, 10:20`, user: 'Vikram Joshi', action: 'Series Reserved', target: 'Purchase Order No.', detail: 'PO-2027 reserved' }
+], []);

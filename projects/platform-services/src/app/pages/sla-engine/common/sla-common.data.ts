@@ -1,3 +1,4 @@
+import { sampleDMY, sampleDM, sampleDay } from 'shared-ui';
 /** SLA Engine: shared types, seed data and helpers used by all four SLA pages. */
 
 export type SlaPriority = 'High' | 'Medium' | 'Normal' | 'Low';
@@ -10,7 +11,7 @@ export const RECORD_TYPES: RecordType[] = ['Incident', 'Defect', 'Service Reques
 export const BUSINESS_SERVICES = ['Incident Management', 'Service Request', 'Maintenance', 'Defect Management'];
 
 /** Today's reference point for the SLA screens (designs are dated 27 Nov 2026) */
-export const AS_OF = '27 Nov 2026';
+export const AS_OF = `${sampleDMY(0)}`;
 /** All SLA-tracked records in the period (Within SLA + Breached + At Risk) */
 export const TOTAL_RECORDS = 1310;
 
@@ -84,11 +85,11 @@ export interface DateRange {
 }
 
 export const DATE_RANGES: DateRange[] = [
-  { key: 'today', label: 'Today (27 Nov 2026)' },
-  { key: '7d', label: 'Last 7 Days (21 Nov – 27 Nov 2026)' },
-  { key: '30d', label: 'Last 30 Days (28 Oct – 27 Nov 2026)' },
-  { key: 'mtd', label: 'This Month (01 Nov – 27 Nov 2026)' },
-  { key: '90d', label: 'Last 90 Days (29 Aug – 27 Nov 2026)' }
+  { key: 'today', label: `Today (${sampleDMY(0)})` },
+  { key: '7d', label: `Last 7 Days (${sampleDM(-6)} – ${sampleDMY(0)})` },
+  { key: '30d', label: `Last 30 Days (${sampleDM(-30)} – ${sampleDMY(0)})` },
+  { key: 'mtd', label: `This Month (${sampleDM(-26)} – ${sampleDMY(0)})` },
+  { key: '90d', label: `Last 90 Days (${sampleDM(-90)} – ${sampleDMY(0)})` }
 ];
 
 export function rangeLabel(key: string): string {
@@ -172,7 +173,7 @@ export const SEED_POLICIES: SlaPolicy[] = POLICY_SEED.map(([name, service, prior
   applicableTo,
   status,
   description,
-  updated: `${String(27 - (i % 20)).padStart(2, '0')} Nov 2026`
+  updated: sampleDMY(-(i % 20))
 }));
 
 /** Default targets per priority (SLA Target Summary / Rules & Targets) */
@@ -236,14 +237,14 @@ export const SEED_HOURS: WorkDay[] = [
 ];
 
 export const SEED_HOLIDAYS: Holiday[] = [
-  { date: '2026-12-02', name: 'Eid Al Etihad (National National Day)' },
-  { date: '2026-12-03', name: 'Eid Al Etihad Holiday' },
-  { date: '2027-01-01', name: "New Year's Day" },
-  { date: '2027-03-20', name: 'Eid Al Fitr' }
+  { date: sampleDay(36), name: 'Eid Al Etihad (National National Day)' },
+  { date: sampleDay(37), name: 'Eid Al Etihad Holiday' },
+  { date: sampleDay(66), name: "New Year's Day" },
+  { date: sampleDay(144), name: 'Eid Al Fitr' }
 ];
 
 // ===== Monitoring and breach data =====
-export const OWNERS = ['Demo Admin', 'Vijith', 'Gaurang', 'Syed Ali', 'Mudassar', 'Isha Verma', 'Meera Iyer', 'Anita Joseph'];
+export const OWNERS = ['Demo Admin', 'Isha Verma', 'Neha Kulkarni', 'Rohan Desai', 'Kabir Shah', 'Isha Verma', 'Meera Iyer', 'Neha Kulkarni'];
 
 /** Small deterministic PRNG so generated rows are the same on every load */
 export function seededRandom(seed: number): () => number {

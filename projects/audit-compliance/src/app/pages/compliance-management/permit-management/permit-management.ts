@@ -11,6 +11,7 @@ import {
   COMPLIANCE_CHECKS, CONTRACTORS, EMPTY_PERMIT_FORM, PERMIT_STATUSES, PERMIT_TYPES, Permit, PermitDetailTab, PermitForm, PermitStatus, PermitTab, PermitType,
   RISK_LEVELS, SEED_PERMITS, SITES, STATUS_TONES, TYPE_CONDITIONS, TYPE_SAFETY, TYPE_TONES, makePermit
 } from './permit-management.data';
+import { SiteScopeService, siteOfLocation } from 'shared-ui';
 
 const TYPE_ICONS: Record<PermitType, LucideIconData> = {
   'Hot Work': Flame, 'Confined Space': Container, 'Height Work': HardHat, Electrical: Zap, Excavation: Construction, Lifting: Anchor
@@ -56,10 +57,16 @@ export class PermitManagementPage {
 
   protected readonly permits = signal<Permit[]>(structuredClone(SEED_PERMITS));
 
+  private readonly siteScope = inject(SiteScopeService);
+
+  /** Rows of the site chosen in the header site selector. */
+
+  protected readonly scoped = computed(() => this.siteScope.filter(this.permits(), (r) => siteOfLocation(r.site)));
+
   /* ----- tabs ----- */
   protected readonly tab = signal<PermitTab>('permits');
   protected readonly detailTab = signal<PermitDetailTab>('overview');
-  protected readonly queueCount = computed(() => this.permits().filter((p) => p.status === 'Pending Approval').length);
+  protected readonly queueCount = computed(() => this.scoped().filter((p) => p.status === 'Pending Approval').length);
   protected readonly tabs = computed(() => [
     { key: 'permits' as const, label: 'Permits', icon: ClipboardList },
     { key: 'requests' as const, label: 'Permit Requests', icon: FileText },
@@ -89,7 +96,7 @@ export class PermitManagementPage {
   protected readonly selectedId = signal('PER-2026-0145');
 
   private readonly tabRows = computed(() => {
-    const rows = this.permits();
+    const rows = this.scoped();
     switch (this.tab()) {
       case 'requests': return rows.filter((p) => p.status === 'Pending Approval' || p.status === 'On Hold');
       case 'queue': return rows.filter((p) => p.status === 'Pending Approval');
@@ -111,11 +118,11 @@ export class PermitManagementPage {
     const last = Math.max(1, Math.ceil(this.filtered().length / this.size()));
     return (Math.min(Math.max(1, this.page()), last) - 1) * this.size();
   });
-  protected readonly selected = computed<Permit | null>(() => this.permits().find((p) => p.id === this.selectedId()) ?? this.filtered()[0] ?? null);
+  protected readonly selected = computed<Permit | null>(() => this.scoped().find((p) => p.id === this.selectedId()) ?? this.filtered()[0] ?? null);
   protected readonly allChecked = computed(() => this.paged().length > 0 && this.paged().every((p) => this.checked().has(p.id)));
 
   protected readonly kpis = computed<Kpi[]>(() => {
-    const rows = this.permits();
+    const rows = this.scoped();
     const total = rows.length;
     const n = (...s: PermitStatus[]) => rows.filter((p) => s.includes(p.status)).length;
     const share = (v: number) => `(${pct(total ? (v / total) * 100 : 0)})`;
@@ -132,14 +139,14 @@ export class PermitManagementPage {
 
   /* ----- permit types / reports ----- */
   protected readonly typeStats = computed(() => PERMIT_TYPES.map((t) => {
-    const rows = this.permits().filter((p) => p.type === t);
+    const rows = this.scoped().filter((p) => p.type === t);
     return { type: t, total: rows.length, active: rows.filter((p) => p.status === 'Active' || p.status === 'Expiring').length, conditions: TYPE_CONDITIONS[t].length };
   }));
   protected readonly statusSlices = computed(() => {
     const colors: Record<PermitStatus, string> = {
       Active: RA_COLORS.green, 'Pending Approval': RA_COLORS.orange, Expiring: '#fbbf24', Expired: RA_COLORS.red, 'On Hold': RA_COLORS.violet, Closed: RA_COLORS.grey
     };
-    return PERMIT_STATUSES.map((s) => ({ name: s, value: this.permits().filter((p) => p.status === s).length, color: colors[s] }));
+    return PERMIT_STATUSES.map((s) => ({ name: s, value: this.scoped().filter((p) => p.status === s).length, color: colors[s] }));
   });
   protected readonly typeLabels = PERMIT_TYPES;
   protected readonly typeSeries = computed(() => [
@@ -364,7 +371,7 @@ export class PermitManagementPage {
       this.update(id, (x) => this.log({ ...x, ...values, site: SITES.includes(values.location) ? values.location : x.site }, 'Permit details updated'));
       this.toast.show(`${id} updated`);
     } else {
-      const newId = nextId(this.permits().map((p) => p.id), 'PER-2026-', 4);
+      const newId = nextId(this.scoped().map((p) => p.id), 'PER-2026-', 4);
       const permit = makePermit({ id: newId, ...values, site: values.location, status: 'Pending Approval', issuedBy: 'Safety Officer' });
       this.permits.update((rows) => [permit, ...rows]);
       this.selectedId.set(newId);

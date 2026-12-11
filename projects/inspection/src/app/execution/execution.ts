@@ -66,7 +66,7 @@ export class ExecutionPage {
 
   /** Inspection from ?code, else the first In Progress, else the first Scheduled. */
   readonly selected = computed<Inspection | undefined>(() => {
-    const rows = this.inspections.items();
+    const rows = this.api.scopedInspections();
     const code = this.code();
     if (code) return rows.find((i) => i.inspectionCode === code);
     return rows.find((i) => i.status === 'In Progress') ?? rows.find((i) => i.status === 'Scheduled');
@@ -74,7 +74,7 @@ export class ExecutionPage {
 
   readonly choices = computed(() => {
     const cur = this.selected();
-    return this.inspections.items().filter((i) => ACTIVE.includes(i.status ?? '') || i.id === cur?.id);
+    return this.api.scopedInspections().filter((i) => ACTIVE.includes(i.status ?? '') || i.id === cur?.id);
   });
 
   /** Working copy edited in place; saved with PUT. */
