@@ -1,6 +1,4 @@
 /* ---- Custody Management (review 3.5) — extends ../mc-shared.css ---- */
-.filters label.asof input { border-color: #6d28d9; }
-.asof-chip { margin-left: auto; background: #ece4fb; color: #4c1d95; font-weight: 700; font-size: 12px; padding: 4px 10px; border-radius: 5px; white-space: nowrap; }
 td .st { white-space: nowrap; }
 .st.perm { background: #ece4fb; color: #5b21b6; } .st.temp { background: #dcebfb; color: #1d4ed8; } .st.trans { background: #ffeed6; color: #b45309; }
 .od { color: #b91c1c; font-weight: 700; }
@@ -48,3 +46,11 @@ td small.ctype { display: block; width: fit-content; margin-top: 3px; }
 .rules li { padding: 8px 10px; border-left: 3px solid #6d28d9; background: #faf8fe; border-radius: 0 6px 6px 0; line-height: 1.45; }
 dl.types { grid-template-columns: 110px 1fr; margin-bottom: 12px; font-size: 12.5px; }
 .src { margin: auto 0 0; font-size: 11.5px; color: #6b6478; }
+.act:disabled { opacity: .45; cursor: not-allowed; }
+.mback { position: fixed; inset: 0; background: rgba(33, 29, 43, .45); z-index: 950; }
+.modal { position: fixed; z-index: 951; top: 50%; left: 50%; transform: translate(-50%, -50%); width: min(620px, calc(100% - 24px)); max-height: calc(100% - 32px); overflow-y: auto; background: #fff; border-radius: 10px; box-shadow: 0 16px 40px rgba(33, 29, 43, .3); padding: 0 18px 16px; }
+.modal header { display: flex; justify-content: space-between; align-items: center; margin: 0 -18px 14px; padding: 12px 18px; background: #f3edff; border-bottom: 1px solid #e0daf0; }
+.modal h2 { margin: 0; font-size: 17px; color: #2e1065; }
+.modal input:disabled { background: #f6f4fa; color: #6b6478; }
+.modal .x { font-size: 18px; }
+.form-err { margin: 0; font-size: 12.5px; color: #b91c1c; background: #fef2f2; padding: 8px 10px; border-radius: 6px; }
