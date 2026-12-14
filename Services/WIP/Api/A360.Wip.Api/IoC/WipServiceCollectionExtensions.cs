@@ -79,6 +79,18 @@ public static class WipServiceCollectionExtensions
             serviceProvider =>
                 serviceProvider.GetRequiredService<JobMasterRepository>());
 
+        // Job Order Repository Registration
+
+        services.AddScoped<JobOrderRepository>();
+
+        services.AddScoped<IJobOrderRepository>(
+            serviceProvider =>
+                serviceProvider.GetRequiredService<JobOrderRepository>());
+
+        services.AddScoped<IMongoIndexConfigurator>(
+            serviceProvider =>
+                serviceProvider.GetRequiredService<JobOrderRepository>());
+
         // Status Master Repository Registration
 
         services.AddScoped<StatusMasterRepository>();
@@ -114,6 +126,30 @@ public static class WipServiceCollectionExtensions
         services.AddScoped<IMongoIndexConfigurator>(
             serviceProvider =>
                 serviceProvider.GetRequiredService<TaskMasterRepository>());
+
+        // Process Master Repository Registration
+
+        services.AddScoped<ProcessMasterRepository>();
+
+        services.AddScoped<IProcessMasterRepository>(
+            serviceProvider =>
+                serviceProvider.GetRequiredService<ProcessMasterRepository>());
+
+        services.AddScoped<IMongoIndexConfigurator>(
+            serviceProvider =>
+                serviceProvider.GetRequiredService<ProcessMasterRepository>());
+
+        // Process Stage / Routing Repository Registration
+
+        services.AddScoped<ProcessStageRepository>();
+
+        services.AddScoped<IProcessStageRepository>(
+            serviceProvider =>
+                serviceProvider.GetRequiredService<ProcessStageRepository>());
+
+        services.AddScoped<IMongoIndexConfigurator>(
+            serviceProvider =>
+                serviceProvider.GetRequiredService<ProcessStageRepository>());
 
         // Checklist Master Repository Registration
 
@@ -223,6 +259,30 @@ public static class WipServiceCollectionExtensions
             serviceProvider =>
                 serviceProvider.GetRequiredService<ProgressLogRepository>());
 
+        // ProductionRecord Repository Registration
+
+        services.AddScoped<ProductionRecordRepository>();
+
+        services.AddScoped<IProductionRecordRepository>(
+            serviceProvider =>
+                serviceProvider.GetRequiredService<ProductionRecordRepository>());
+
+        services.AddScoped<IMongoIndexConfigurator>(
+            serviceProvider =>
+                serviceProvider.GetRequiredService<ProductionRecordRepository>());
+
+        // TraceRecord Repository Registration
+
+        services.AddScoped<TraceRecordRepository>();
+
+        services.AddScoped<ITraceRecordRepository>(
+            serviceProvider =>
+                serviceProvider.GetRequiredService<TraceRecordRepository>());
+
+        services.AddScoped<IMongoIndexConfigurator>(
+            serviceProvider =>
+                serviceProvider.GetRequiredService<TraceRecordRepository>());
+
         // Alert Master Repository Registration
 
         services.AddScoped<AlertMasterRepository>();
@@ -234,6 +294,18 @@ public static class WipServiceCollectionExtensions
         services.AddScoped<IMongoIndexConfigurator>(
             serviceProvider =>
                 serviceProvider.GetRequiredService<AlertMasterRepository>());
+
+        services.AddScoped<AlertRuleRepository>();
+
+        services.AddScoped<IAlertRuleRepository>(
+            serviceProvider =>
+                serviceProvider.GetRequiredService<AlertRuleRepository>());
+
+        services.AddScoped<IMongoIndexConfigurator>(
+            serviceProvider =>
+                serviceProvider.GetRequiredService<AlertRuleRepository>());
+
+        services.AddScoped<IAlertChannelSettingsRepository, AlertChannelSettingsRepository>();
 
         // Kpi Master Repository Registration
 
@@ -247,9 +319,24 @@ public static class WipServiceCollectionExtensions
             serviceProvider =>
                 serviceProvider.GetRequiredService<KpiMasterRepository>());
 
+        services.AddScoped<KpiReadingRepository>();
+
+        services.AddScoped<IKpiReadingRepository>(
+            serviceProvider =>
+                serviceProvider.GetRequiredService<KpiReadingRepository>());
+
+        services.AddScoped<IMongoIndexConfigurator>(
+            serviceProvider =>
+                serviceProvider.GetRequiredService<KpiReadingRepository>());
+
         // Mongo Index Hosted Service
 
         services.AddHostedService<MongoIndexHostedService>();
+
+        // WIP execution layer: process routing, job execution, WIP tracking, performance
+
+        services.AddWipOperations(configuration);
+
 
         // Swagger
 

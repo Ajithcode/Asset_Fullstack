@@ -1,133 +1,208 @@
-
+using A360.Wip.Domain.Entities;
 using ProgressLogEntity = A360.Wip.Domain.Entities.ProgressLog;
 
 namespace A360.Wip.Api.Contracts;
 
-public sealed record CreateProgressLogRequest(
-    string? LogId,
-    string? AssetId,
-    string? AssetName,
-    string? JobId,
-    string? TaskId,
-    DateTime? Timestamp,
-    double? ProgressPercentage,
-    string? UpdateSource,
-    string? Remarks,
-    string? SensorData,
-    string? CreatedBy,
-    string? ClientId,
-    string? TenantId,
-    string? Status)
+/// <summary>
+/// Add Progress Update / edit an update. Job Order is JobOrderId or JobOrderNo; Progress is 0–100.
+/// On create Job Order, Progress and Remarks are required; on edit a field left null keeps its value.
+/// Status defaults to Completed at 100% and In Progress otherwise.
+/// </summary>
+public sealed record SaveProgressRequest(
+    string? JobOrderId = null,
+    string? JobOrderNo = null,
+    string? Stage = null,
+    string? Task = null,
+    string? TaskId = null,
+    double? ProgressPercentage = null,
+    double? Progress = null,
+    string? Status = null,
+    string? Remarks = null,
+    DateTime? Timestamp = null,
+    string? UpdateSource = null,
+    string? SensorData = null,
+    string? UserName = null)
 {
-    public ProgressLogEntity ToEntity()
+    public string? RequestedJob => Clean(JobOrderId) ?? Clean(JobOrderNo);
+
+    public double? RequestedProgress => ProgressPercentage ?? Progress;
+
+    public Dictionary<string, string[]> Validate(bool isCreate)
     {
-        return new ProgressLogEntity
+        var errors = new Dictionary<string, string[]>();
+
+        if (isCreate && RequestedJob is null)
         {
-            LogId = LogId,
-            AssetId = AssetId,
-            AssetName = AssetName,
-            JobId = JobId,
-            TaskId = TaskId,
-
-            Timestamp = Timestamp,
-            ProgressPercentage = ProgressPercentage,
-            UpdateSource = UpdateSource,
-            Remarks = Remarks,
-            SensorData = SensorData,
-
-            CreatedBy = CreatedBy,
-            ClientId = ClientId,
-            TenantId = TenantId,
-            Status = Status,
-
-            CreatedAt = DateTime.UtcNow,
-            IsDeleted = false
-        };
-    }
-}
-
-public sealed record UpdateProgressLogRequest(
-    string? AssetId,
-    string? AssetName,
-    string? JobId,
-    string? TaskId,
-    DateTime? Timestamp,
-    double? ProgressPercentage,
-    string? UpdateSource,
-    string? Remarks,
-    string? SensorData,
-    string? UpdatedBy,
-    string? Status)
-{
-    public void ApplyTo(ProgressLogEntity progressLog)
-    {
-        progressLog.AssetId = AssetId;
-        progressLog.AssetName = AssetName;
-        progressLog.JobId = JobId;
-        progressLog.TaskId = TaskId;
-
-        progressLog.Timestamp = Timestamp;
-        progressLog.ProgressPercentage = ProgressPercentage;
-        progressLog.UpdateSource = UpdateSource;
-        progressLog.Remarks = Remarks;
-        progressLog.SensorData = SensorData;
-
-        progressLog.UpdatedBy = UpdatedBy;
-        progressLog.UpdatedAt = DateTime.UtcNow;
-
-        if (!string.IsNullOrWhiteSpace(Status))
-        {
-            progressLog.Status = Status;
+            errors["JobOrderId"] = ["Job Order is required."];
         }
+
+        if (isCreate && RequestedProgress is null)
+        {
+            errors["ProgressPercentage"] = ["Progress % is required."];
+        }
+        else if (RequestedProgress is < 0 or > 100)
+        {
+            errors["ProgressPercentage"] = ["Progress must be between 0 and 100."];
+        }
+
+        if ((isCreate || Remarks is not null) && Clean(Remarks) is null)
+        {
+            errors["Remarks"] = ["Remarks are required."];
+        }
+
+        if (!string.IsNullOrWhiteSpace(Status) && !ProgressStatuses.Reportable.Contains(ProgressStatuses.Normalize(Status)))
+        {
+            errors["Status"] = [$"Status must be one of: {string.Join(", ", ProgressStatuses.Reportable)}."];
+        }
+
+        return errors;
     }
+
+    public static string? Clean(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
 }
 
-public sealed record ProgressLogResponse(
+public sealed record BulkDeleteProgressRequest(List<string>? Ids, string? UserName = null);
+
+public sealed record ProgressUpdateResponse(
     string Id,
     string LogId,
-    string? AssetId,
-    string? AssetName,
-    string? JobId,
+    string? JobOrderId,
+    string? JobOrderNo,
+    string? JobName,
+    string? Process,
+    string? Stage,
     string? TaskId,
-    DateTime? Timestamp,
-    double? ProgressPercentage,
-    string? UpdateSource,
+    string? Task,
+    double ProgressPercentage,
+    string Status,
     string? Remarks,
-    string? SensorData,
-    string? CreatedBy,
-    DateTime? CreatedAt,
+    DateTime? Timestamp,
+    string? UpdateSource,
     string? UpdatedBy,
-    DateTime? UpdatedAt,
-    string? ClientId,
-    string? TenantId,
-    string? Status,
-    bool IsDeleted)
+    string? AssetId)
 {
-    public static ProgressLogResponse FromEntity(ProgressLogEntity progressLog)
+    public static ProgressUpdateResponse From(ProgressLogEntity l) => new(
+        l.Id,
+        l.LogId,
+        l.JobId,
+        l.JobOrderNo,
+        l.JobName,
+        l.Process,
+        l.Stage,
+        l.TaskId,
+        l.TaskName,
+        l.ProgressPercentage ?? 0,
+        ProgressStatuses.Normalize(l.UpdateStatus) ?? ProgressStatuses.InProgress,
+        l.Remarks,
+        l.Timestamp ?? l.CreatedAt,
+        l.UpdateSource,
+        l.CreatedBy,
+        l.AssetId);
+}
+
+/// <summary>A job order with its latest progress update: one row of the Progress Log grid.</summary>
+public sealed record ProgressJobRow(
+    string JobOrderId,
+    string JobOrderNo,
+    string JobName,
+    string? Process,
+    string? Stage,
+    string? Task,
+    DateTime? PlannedStart,
+    DateTime? PlannedEnd,
+    double Progress,
+    double? ExpectedProgress,
+    string Status,
+    string? JobStatus,
+    DateTime? LastUpdate,
+    string? LastUpdatedBy,
+    string? LastRemarks,
+    int UpdateCount,
+    string? AssetId,
+    string? LocationName,
+    string? LatestUpdateId);
+
+public sealed record ProgressPageResponse(IReadOnlyList<ProgressJobRow> Items, long Total, int Page, int PageSize);
+
+public sealed record ProgressSummaryResponse(long TotalJobs, long OnTrack, long InProgress, long AtRisk, long Delayed, long OnHold, long Completed, long NotStarted, double OverallProgress);
+
+/// <summary>
+/// The row status of a job: Completed when the job or its latest update is; On Hold when either is; Delayed once past
+/// the planned end below 100% (or when reported); At Risk / On Track when reported. A plain "In Progress" update (or
+/// none) is judged on schedule: progress at or above the share of the planned window elapsed is On Track, up to
+/// <see cref="ProgressStatuses.AtRiskLag"/> points behind is In Progress, further behind is At Risk.
+/// </summary>
+public static class ProgressHealth
+{
+    public static double? Expected(JobOrder job, DateTime now)
     {
-        return new ProgressLogResponse(
-            progressLog.Id ?? string.Empty,
-            progressLog.LogId ?? string.Empty,
-            progressLog.AssetId,
-            progressLog.AssetName,
-            progressLog.JobId,
-            progressLog.TaskId,
+        if (job.PlannedStartDate is not { } start || job.PlannedEndDate is not { } end || end <= start)
+        {
+            return null;
+        }
 
-            progressLog.Timestamp,
-            progressLog.ProgressPercentage,
-            progressLog.UpdateSource,
-            progressLog.Remarks,
-            progressLog.SensorData,
+        var share = (now - start).TotalMinutes / (end - start).TotalMinutes;
+        return Math.Round(Math.Clamp(share, 0, 1) * 100, 1);
+    }
 
-            progressLog.CreatedBy,
-            progressLog.CreatedAt,
-            progressLog.UpdatedBy,
-            progressLog.UpdatedAt,
+    public static ProgressJobRow Row(JobOrder job, ProgressLogEntity? latest, int count, DateTime now)
+    {
+        var progress = latest?.ProgressPercentage ?? job.ProgressPercentage;
+        var expected = Expected(job, now);
+        var reported = ProgressStatuses.Normalize(latest?.UpdateStatus);
+        var jobStatus = job.Status;
 
-            progressLog.ClientId,
-            progressLog.TenantId,
-            progressLog.Status,
-            progressLog.IsDeleted
-        );
+        string status;
+
+        if (jobStatus == JobOrderStatuses.Completed || reported == ProgressStatuses.Completed)
+        {
+            status = ProgressStatuses.Completed;
+        }
+        else if (jobStatus == JobOrderStatuses.OnHold || reported == ProgressStatuses.OnHold)
+        {
+            status = ProgressStatuses.OnHold;
+        }
+        else if ((job.PlannedEndDate is { } end && end < now && progress < 100) || reported == ProgressStatuses.Delayed)
+        {
+            status = ProgressStatuses.Delayed;
+        }
+        else if (reported is ProgressStatuses.AtRisk or ProgressStatuses.OnTrack)
+        {
+            status = reported;
+        }
+        else if (latest is null && progress <= 0 && jobStatus is null or JobOrderStatuses.NotStarted)
+        {
+            status = ProgressStatuses.NotStarted;
+        }
+        else if (expected is { } e)
+        {
+            var lag = e - progress;
+            status = lag <= 0 ? ProgressStatuses.OnTrack : lag <= ProgressStatuses.AtRiskLag ? ProgressStatuses.InProgress : ProgressStatuses.AtRisk;
+        }
+        else
+        {
+            status = ProgressStatuses.InProgress;
+        }
+
+        return new ProgressJobRow(
+            job.Id,
+            job.JobOrderNo,
+            job.JobName,
+            latest?.Process ?? job.Category,
+            latest?.Stage,
+            latest?.TaskName,
+            job.PlannedStartDate,
+            job.PlannedEndDate,
+            Math.Round(progress, 1),
+            expected,
+            status,
+            jobStatus,
+            latest?.Timestamp ?? latest?.CreatedAt,
+            latest?.CreatedBy,
+            latest?.Remarks,
+            count,
+            job.AssetId,
+            job.LocationName,
+            latest?.Id);
     }
 }

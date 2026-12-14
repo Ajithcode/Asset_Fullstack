@@ -62,7 +62,7 @@ public static class WipAllocationEndpoints
         await LoadAsync(id, repository, cancellationToken) is { } allocation ? Results.Ok(WipAllocationResponse.FromEntity(allocation)) : Results.NotFound();
 
     private static async Task<IResult> CreateAsync(
-        CreateWipAllocationRequest request, IWipAssetAllocationRepository repository, IJobMasterRepository jobs, IProjectRepository projects,
+        CreateWipAllocationRequest request, IWipAssetAllocationRepository repository, IJobOrderRepository jobs, IProjectRepository projects,
         INumberingService numbering, ICurrentUserAccessor currentUser, IEventLogger eventLogger, IMongoDatabase database,
         CancellationToken cancellationToken)
     {
@@ -82,8 +82,8 @@ public static class WipAllocationEndpoints
         var projectId = request.ProjectId?.Trim();
         if (!string.IsNullOrEmpty(jobId))
         {
-            var job = await database.GetCollection<JobMaster>(JobMasterRepository.CollectionName)
-                .Find(x => x.JobId == jobId && x.IsDeleted != true).FirstOrDefaultAsync(cancellationToken);
+            var job = await database.GetCollection<JobOrder>(JobOrderRepository.CollectionName)
+                .Find(x => x.JobOrderNo == jobId && x.IsDeleted != true).FirstOrDefaultAsync(cancellationToken);
             if (job is null)
             {
                 return Results.ValidationProblem(new Dictionary<string, string[]> { ["JobId"] = [$"Job {jobId} not found"] });

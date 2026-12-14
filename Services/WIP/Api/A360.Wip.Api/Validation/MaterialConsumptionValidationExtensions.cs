@@ -1,75 +1,65 @@
-
 using A360.Wip.Api.Contracts;
+using A360.Wip.Domain.Entities;
 
 namespace A360.Wip.Api.Validation;
 
 public static class MaterialConsumptionValidationExtensions
 {
-    public static Dictionary<string, string[]> Validate(
-        this CreateMaterialConsumptionRequest request)
+    /// <summary>Job Order, Consumed By, Material and Quantity are the dialog's mandatory fields.</summary>
+    public static Dictionary<string, string[]> Validate(this SaveMaterialConsumptionRequest request, bool isCreate)
     {
         var errors = new Dictionary<string, string[]>();
 
-        if (string.IsNullOrWhiteSpace(request.MaterialId))
+        if (isCreate && string.IsNullOrWhiteSpace(request.JobOrderId))
         {
-            errors["MaterialId"] =
-                ["MaterialId is required"];
+            errors["JobOrderId"] = ["Job Order is required."];
         }
 
-        if (string.IsNullOrWhiteSpace(request.ItemName))
+        if (isCreate && string.IsNullOrWhiteSpace(request.ConsumedById) && string.IsNullOrWhiteSpace(request.ConsumedByName))
         {
-            errors["ItemName"] =
-                ["ItemName is required"];
+            errors["ConsumedBy"] = ["Consumed By is required."];
         }
 
-        if (request.QuantityPlanned is < 0)
+        var lines = request.RequestedLines();
+
+        if (isCreate && (lines is null || lines.Count == 0))
         {
-            errors["QuantityPlanned"] =
-                ["QuantityPlanned must not be negative"];
+            errors["Material"] = ["Material is required."];
+        }
+        else if (lines is not null)
+        {
+            if (lines.Count == 0)
+            {
+                errors["Lines"] = ["Add at least one material."];
+            }
+            else if (lines.Any(l => l is null || (string.IsNullOrWhiteSpace(l.MaterialName) && string.IsNullOrWhiteSpace(l.MaterialCode) && string.IsNullOrWhiteSpace(l.MaterialId))))
+            {
+                errors["Material"] = ["Material is required for every line."];
+            }
+            else if (lines.Any(l => l.Quantity is null or <= 0))
+            {
+                errors["Quantity"] = ["Quantity must be more than 0."];
+            }
+            else if (lines.Any(l => l.UnitCost is < 0))
+            {
+                errors["UnitCost"] = ["Unit Cost cannot be negative."];
+            }
         }
 
-        if (request.QuantityUsed is < 0)
+        if (!string.IsNullOrWhiteSpace(request.IssueType)
+            && !MaterialConsumptionDefaults.IssueTypes.Contains(request.IssueType.Trim(), StringComparer.OrdinalIgnoreCase))
         {
-            errors["QuantityUsed"] =
-                ["QuantityUsed must not be negative"];
+            errors["IssueType"] = [$"Issue Type must be one of: {string.Join(", ", MaterialConsumptionDefaults.IssueTypes)}."];
         }
 
-        if (request.Cost is < 0)
+        if (request.ConsumedOn is { } on && on.ToUniversalTime() > DateTime.UtcNow.AddMinutes(5))
         {
-            errors["Cost"] =
-                ["Cost must not be negative"];
+            errors["ConsumedOn"] = ["Consumed On cannot be in the future."];
         }
 
-        return errors;
-    }
-
-    public static Dictionary<string, string[]> Validate(
-        this UpdateMaterialConsumptionRequest request)
-    {
-        var errors = new Dictionary<string, string[]>();
-
-        if (string.IsNullOrWhiteSpace(request.ItemName))
+        if (request.Remarks is { Length: > 1000 })
         {
-            errors["ItemName"] =
-                ["ItemName is required"];
-        }
-
-        if (request.QuantityPlanned is < 0)
-        {
-            errors["QuantityPlanned"] =
-                ["QuantityPlanned must not be negative"];
-        }
-
-        if (request.QuantityUsed is < 0)
-        {
-            errors["QuantityUsed"] =
-                ["QuantityUsed must not be negative"];
-        }
-
-        if (request.Cost is < 0)
-        {
-            errors["Cost"] =
-                ["Cost must not be negative"];
+            errors["Remarks"] = ["Remarks must be 1000 characters or fewer."];
         }
 
         return errors;

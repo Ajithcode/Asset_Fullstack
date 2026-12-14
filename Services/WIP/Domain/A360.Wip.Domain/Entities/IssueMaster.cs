@@ -41,4 +41,112 @@ public class IssueMaster : BaseEntity
 
     [BsonElement("closed_date")]
     public DateTime? ClosedDate { get; set; }
+
+    // ---- Operational issue & delay detail ----
+
+    [BsonElement("title")]
+    public string? Title { get; set; }
+
+    [BsonElement("job_order_id")]
+    public string? JobOrderId { get; set; }
+
+    [BsonElement("stage_no")]
+    public int? StageNo { get; set; }
+
+    [BsonElement("location_id")]
+    public string? LocationId { get; set; }
+
+    [BsonElement("station_id")]
+    public string? StationId { get; set; }
+
+    [BsonElement("priority")]
+    public string? Priority { get; set; }
+
+    /// <summary>Manual, IoT, Maintenance, Inventory, Inspection, People, Plc, Sla, Routing.</summary>
+    [BsonElement("issue_source")]
+    public string? IssueSource { get; set; }
+
+    [BsonElement("source_ref")]
+    public string? SourceRef { get; set; }
+
+    [BsonElement("detected_at")]
+    public DateTime? DetectedAt { get; set; }
+
+    /// <summary>A delay is the schedule impact of an issue: start / end of the lost time.</summary>
+    [BsonElement("delay_start")]
+    public DateTime? DelayStart { get; set; }
+
+    [BsonElement("delay_end")]
+    public DateTime? DelayEnd { get; set; }
+
+    [BsonElement("estimated_delay_minutes")]
+    public double? EstimatedDelayMinutes { get; set; }
+
+    [BsonElement("actual_delay_minutes")]
+    public double? ActualDelayMinutes { get; set; }
+
+    [BsonElement("assigned_owner")]
+    public string? AssignedOwner { get; set; }
+
+    [BsonElement("root_cause_category")]
+    public string? RootCauseCategory { get; set; }
+
+    [BsonElement("root_cause")]
+    public string? RootCause { get; set; }
+
+    [BsonElement("corrective_action")]
+    public string? CorrectiveAction { get; set; }
+
+    [BsonElement("maintenance_work_order_id")]
+    public string? MaintenanceWorkOrderId { get; set; }
+
+    [BsonElement("inspection_finding_id")]
+    public string? InspectionFindingId { get; set; }
+
+    [BsonElement("material_shortage_item")]
+    public string? MaterialShortageItem { get; set; }
+
+    [BsonElement("affected_quantity")]
+    public double? AffectedQuantity { get; set; }
+
+    [BsonElement("cost_impact")]
+    public double? CostImpact { get; set; }
+
+    [BsonElement("evidence_urls")]
+    public List<string> EvidenceUrls { get; set; } = [];
+
+    [BsonElement("resolution_verified_by")]
+    public string? ResolutionVerifiedBy { get; set; }
+
+    [BsonElement("due_at")]
+    public DateTime? DueAt { get; set; }
+
+    [BsonElement("reopen_history")]
+    public List<IssueReopenEntry> ReopenHistory { get; set; } = [];
+
+    /// <summary>De-duplication key for automatically raised issues (e.g. dwell:JO-1:3:TRL-45).</summary>
+    [BsonElement("dedup_key")]
+    public string? DedupKey { get; set; }
+}
+
+public class IssueReopenEntry
+{
+    [BsonElement("reopened_at")]
+    public DateTime ReopenedAt { get; set; }
+
+    [BsonElement("reopened_by")]
+    public string? ReopenedBy { get; set; }
+
+    [BsonElement("reason")]
+    public string? Reason { get; set; }
+}
+
+public static class IssueStatuses
+{
+    public const string Open = "Open";
+    public const string InProgress = "In Progress";
+    public const string Resolved = "Resolved";
+    public const string Closed = "Closed";
+
+    public static readonly string[] Done = [Resolved, Closed];
 }

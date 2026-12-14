@@ -35,9 +35,12 @@ public static class WipApplicationBuilderExtensions
         app.MapJobMasterEndpoints();
         app.MapProjectEndpoints();
         app.MapWipAllocationEndpoints();
+        app.MapJobOrderEndpoints();
         app.MapStatusMasterEndpoints();
         app.MapResourceMasterEndpoints();
         app.MapTaskMasterEndpoints();
+        app.MapProcessMasterEndpoints();
+        app.MapProcessStageEndpoints();
         app.MapChecklistMasterEndpoints();
         app.MapChecklistItemEndpoints();
         app.MapLocationMasterEndpoints();
@@ -47,8 +50,19 @@ public static class WipApplicationBuilderExtensions
         app.MapMaterialConsumptionEndpoints();
         app.MapPermitMasterEndpoints();
         app.MapProgressLogEndpoints();
+        app.MapProductionEndpoints();
+        app.MapTraceabilityEndpoints();
         app.MapAlertMasterEndpoints();
         app.MapKpiMasterEndpoints();
+
+        // WIP execution layer
+        app.MapJobExecutionEndpoints();
+        app.MapWipItemEndpoints();
+        app.MapOperatorConsoleEndpoints();
+        app.MapLiveWipEndpoints();
+        app.MapWipPerformanceEndpoints();
+        app.MapWipTraceEndpoints();
+        app.MapWipAnalyticsEndpoints();
 
         return app;
     }

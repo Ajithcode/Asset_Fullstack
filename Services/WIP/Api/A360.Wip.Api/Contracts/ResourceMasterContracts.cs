@@ -1,157 +1,142 @@
-
+using A360.Wip.Domain.Entities;
 using ResourceMasterEntity = A360.Wip.Domain.Entities.ResourceMaster;
 
 namespace A360.Wip.Api.Contracts;
 
-public sealed record CreateResourceMasterRequest(
+// ---------------------------------------------------------------------------------------------
+// Resource Management. "Add Resource" opens Add Person / Equipment / Tool / Facility: each sends
+// ResourceType with Name, Category, Role / Skill, Department, Location / Site and Hourly Rate (AED).
+// ---------------------------------------------------------------------------------------------
+
+/// <summary>
+/// Body of create and update. On create a blank ResourceId gets the next RES-NNN, a blank Category the type's
+/// default, Status Active and Availability Available. On update, a field left null keeps its value ("" clears it).
+/// </summary>
+public sealed record SaveResourceMasterRequest(
     string? ResourceId,
-    string? AssetId,
-    string? AssetName,
     string? ResourceName,
     string? ResourceType,
+    string? Category,
+    string? RoleSkill,
     List<string>? SkillSet,
     string? DepartmentId,
+    string? DepartmentName,
+    string? LocationId,
+    string? LocationName,
+    double? HourlyRate,
+    string? Availability,
+    double? UtilizationPercent,
+    string? EmployeeId,
+    string? AssetId,
+    string? AssetName,
     string? ContactNumber,
     string? Email,
-    string? AvailabilityStatus,
     string? ShiftId,
-    double? CostPerHour,
     string? CertificationDetails,
-    string? CreatedBy,
+    string? Description,
+    string? Status,
     string? ClientId,
     string? TenantId,
-    string? Status)
+    string? UserName)
 {
-    public ResourceMasterEntity ToEntity()
+    public void ApplyTo(ResourceMasterEntity resource)
     {
-        return new ResourceMasterEntity
-        {
-            ResourceId = ResourceId,
-            AssetId = AssetId,
-            AssetName = AssetName,
-
-            ResourceName = ResourceName,
-            ResourceType = ResourceType,
-            SkillSet = SkillSet ?? [],
-
-            DepartmentId = DepartmentId,
-            ContactNumber = ContactNumber,
-            Email = Email,
-
-            AvailabilityStatus = AvailabilityStatus,
-            ShiftId = ShiftId,
-            CostPerHour = CostPerHour,
-            CertificationDetails = CertificationDetails,
-
-            CreatedBy = CreatedBy,
-            ClientId = ClientId,
-            TenantId = TenantId,
-            Status = Status,
-
-            CreatedAt = DateTime.UtcNow,
-            IsDeleted = false
-        };
+        if (ResourceName is not null) resource.ResourceName = ResourceName.Trim();
+        resource.ResourceType = ResourceTypes.Normalize(ResourceType) ?? resource.ResourceType ?? ResourceTypes.Person;
+        if (Category is not null) resource.Category = Clean(Category);
+        resource.Category ??= ResourceTypes.DefaultCategory(resource.ResourceType);
+        if (RoleSkill is not null) resource.RoleSkill = Clean(RoleSkill);
+        if (SkillSet is not null) resource.SkillSet = SkillSet.Select(Clean).OfType<string>().Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        if (DepartmentId is not null) resource.DepartmentId = Clean(DepartmentId);
+        if (DepartmentName is not null) resource.DepartmentName = Clean(DepartmentName);
+        if (LocationId is not null) resource.LocationId = Clean(LocationId);
+        if (LocationName is not null) resource.LocationName = Clean(LocationName);
+        if (HourlyRate is not null) resource.CostPerHour = HourlyRate;
+        resource.AvailabilityStatus = ResourceAvailability.Normalize(Availability) ?? resource.AvailabilityStatus ?? ResourceAvailability.Available;
+        if (UtilizationPercent is not null) resource.UtilizationPercent = Math.Round(UtilizationPercent.Value, 1);
+        if (EmployeeId is not null) resource.EmployeeId = Clean(EmployeeId);
+        if (AssetId is not null) resource.AssetId = Clean(AssetId);
+        if (AssetName is not null) resource.AssetName = Clean(AssetName);
+        if (ContactNumber is not null) resource.ContactNumber = Clean(ContactNumber);
+        if (Email is not null) resource.Email = Clean(Email);
+        if (ShiftId is not null) resource.ShiftId = Clean(ShiftId);
+        if (CertificationDetails is not null) resource.CertificationDetails = Clean(CertificationDetails);
+        if (Description is not null) resource.Description = Clean(Description);
     }
+
+    private static string? Clean(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
 }
 
-public sealed record UpdateResourceMasterRequest(
-    string? AssetId,
-    string? AssetName,
-    string? ResourceName,
-    string? ResourceType,
-    List<string>? SkillSet,
-    string? DepartmentId,
-    string? ContactNumber,
-    string? Email,
-    string? AvailabilityStatus,
-    string? ShiftId,
-    double? CostPerHour,
-    string? CertificationDetails,
-    string? UpdatedBy,
-    string? Status)
-{
-    public void ApplyTo(ResourceMasterEntity resourceMaster)
-    {
-        resourceMaster.AssetId = AssetId;
-        resourceMaster.AssetName = AssetName;
+public sealed record UpdateResourceStatusRequest(string? Status, string? UserName);
 
-        resourceMaster.ResourceName = ResourceName;
-        resourceMaster.ResourceType = ResourceType;
-        resourceMaster.SkillSet = SkillSet ?? [];
+public sealed record UpdateResourceAvailabilityRequest(string? Availability, double? UtilizationPercent, string? UserName);
 
-        resourceMaster.DepartmentId = DepartmentId;
-        resourceMaster.ContactNumber = ContactNumber;
-        resourceMaster.Email = Email;
+public sealed record DuplicateResourceRequest(string? ResourceName, string? UserName);
 
-        resourceMaster.AvailabilityStatus = AvailabilityStatus;
-        resourceMaster.ShiftId = ShiftId;
-        resourceMaster.CostPerHour = CostPerHour;
-        resourceMaster.CertificationDetails = CertificationDetails;
-
-        resourceMaster.UpdatedBy = UpdatedBy;
-        resourceMaster.UpdatedAt = DateTime.UtcNow;
-
-        if (!string.IsNullOrWhiteSpace(Status))
-        {
-            resourceMaster.Status = Status;
-        }
-    }
-}
+public sealed record BulkDeleteResourcesRequest(List<string>? Ids, string? UserName);
 
 public sealed record ResourceMasterResponse(
     string Id,
     string ResourceId,
-    string? AssetId,
-    string? AssetName,
     string ResourceName,
     string? ResourceType,
-    List<string> SkillSet,
+    string? Category,
+    string? RoleSkill,
+    IReadOnlyList<string> SkillSet,
     string? DepartmentId,
+    string? DepartmentName,
+    string? LocationId,
+    string? LocationName,
+    double? HourlyRate,
+    string? Availability,
+    double UtilizationPercent,
+    string? EmployeeId,
+    string? AssetId,
+    string? AssetName,
     string? ContactNumber,
     string? Email,
-    string? AvailabilityStatus,
     string? ShiftId,
-    double? CostPerHour,
     string? CertificationDetails,
+    string? Description,
+    string? Status,
+    string? ClientId,
+    string? TenantId,
     string? CreatedBy,
     DateTime? CreatedAt,
     string? UpdatedBy,
-    DateTime? UpdatedAt,
-    string? ClientId,
-    string? TenantId,
-    string? Status,
-    bool IsDeleted)
+    DateTime? UpdatedAt)
 {
-    public static ResourceMasterResponse FromEntity(ResourceMasterEntity resourceMaster)
-    {
-        return new ResourceMasterResponse(
-            resourceMaster.Id ?? string.Empty,
-            resourceMaster.ResourceId ?? string.Empty,
-            resourceMaster.AssetId,
-            resourceMaster.AssetName,
-
-            resourceMaster.ResourceName ?? string.Empty,
-            resourceMaster.ResourceType,
-            resourceMaster.SkillSet,
-
-            resourceMaster.DepartmentId,
-            resourceMaster.ContactNumber,
-            resourceMaster.Email,
-
-            resourceMaster.AvailabilityStatus,
-            resourceMaster.ShiftId,
-            resourceMaster.CostPerHour,
-            resourceMaster.CertificationDetails,
-
-            resourceMaster.CreatedBy,
-            resourceMaster.CreatedAt,
-            resourceMaster.UpdatedBy,
-            resourceMaster.UpdatedAt,
-
-            resourceMaster.ClientId,
-            resourceMaster.TenantId,
-            resourceMaster.Status,
-            resourceMaster.IsDeleted
-        );
-    }
+    public static ResourceMasterResponse FromEntity(ResourceMasterEntity r) => new(
+        r.Id,
+        r.ResourceId,
+        r.ResourceName,
+        r.ResourceType,
+        r.Category,
+        // Older rows kept the role in skill_set only.
+        r.RoleSkill ?? r.SkillSet.FirstOrDefault(),
+        r.SkillSet,
+        r.DepartmentId,
+        r.DepartmentName,
+        r.LocationId,
+        r.LocationName,
+        r.CostPerHour,
+        r.AvailabilityStatus,
+        r.UtilizationPercent,
+        r.EmployeeId,
+        r.AssetId,
+        r.AssetName,
+        r.ContactNumber,
+        r.Email,
+        r.ShiftId,
+        r.CertificationDetails,
+        r.Description,
+        r.Status,
+        r.ClientId,
+        r.TenantId,
+        r.CreatedBy,
+        r.CreatedAt,
+        r.UpdatedBy,
+        r.UpdatedAt);
 }
+
+public sealed record ResourceMasterPageResponse(IReadOnlyList<ResourceMasterResponse> Items, long TotalCount, int Page, int PageSize);

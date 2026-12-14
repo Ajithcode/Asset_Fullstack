@@ -1,63 +1,66 @@
-
 using A360.Wip.Api.Contracts;
+using A360.Wip.Domain.Entities;
 
 namespace A360.Wip.Api.Validation;
 
 public static class SlaMasterValidationExtensions
 {
-    public static Dictionary<string, string[]> Validate(
-        this CreateSlaMasterRequest request)
+    /// <summary>On create SLA Name, Response and Resolution are required; on update only the fields sent are checked.</summary>
+    public static Dictionary<string, string[]> Validate(this SaveSlaRequest request, bool isCreate)
     {
         var errors = new Dictionary<string, string[]>();
 
-        if (string.IsNullOrWhiteSpace(request.SlaId))
+        if ((isCreate || request.SlaName is not null) && string.IsNullOrWhiteSpace(request.SlaName))
         {
-            errors["SlaId"] =
-                ["SlaId is required"];
+            errors["SlaName"] = ["SLA Name is required."];
+        }
+        else if (request.SlaName?.Trim().Length > 150)
+        {
+            errors["SlaName"] = ["SLA Name must be 150 characters or fewer."];
         }
 
-        if (string.IsNullOrWhiteSpace(request.SlaName))
+        if (isCreate && request.Response is null)
         {
-            errors["SlaName"] =
-                ["SlaName is required"];
+            errors["ResponseMinutes"] = ["Response (min) is required."];
+        }
+        else if (request.Response is <= 0)
+        {
+            errors["ResponseMinutes"] = ["Response must be more than 0 minutes."];
         }
 
-        if (request.ResponseTimeMinutes is < 0)
+        if (isCreate && request.Resolution is null)
         {
-            errors["ResponseTimeMinutes"] =
-                ["ResponseTimeMinutes must not be negative"];
+            errors["ResolutionMinutes"] = ["Resolution (min) is required."];
+        }
+        else if (request.Resolution is <= 0)
+        {
+            errors["ResolutionMinutes"] = ["Resolution must be more than 0 minutes."];
         }
 
-        if (request.ResolutionTimeMinutes is < 0)
+        if (request.Response is > 0 && request.Resolution is > 0 && request.Resolution < request.Response)
         {
-            errors["ResolutionTimeMinutes"] =
-                ["ResolutionTimeMinutes must not be negative"];
+            errors["ResolutionMinutes"] = ["Resolution cannot be shorter than response."];
         }
 
-        return errors;
-    }
-
-    public static Dictionary<string, string[]> Validate(
-        this UpdateSlaMasterRequest request)
-    {
-        var errors = new Dictionary<string, string[]>();
-
-        if (string.IsNullOrWhiteSpace(request.SlaName))
+        if (!string.IsNullOrWhiteSpace(request.Priority) && SlaDefaults.NormalizePriority(request.Priority) is null)
         {
-            errors["SlaName"] =
-                ["SlaName is required"];
+            errors["Priority"] = [$"Priority must be one of: {string.Join(", ", SlaDefaults.Priorities)}."];
         }
 
-        if (request.ResponseTimeMinutes is < 0)
+        if (!string.IsNullOrWhiteSpace(request.Status)
+            && !SlaStatuses.Stored.Contains(SlaStatuses.Normalize(request.Status)))
         {
-            errors["ResponseTimeMinutes"] =
-                ["ResponseTimeMinutes must not be negative"];
+            errors["Status"] = ["Status must be Active or Inactive."];
         }
 
-        if (request.ResolutionTimeMinutes is < 0)
+        if (request.EffectiveFrom is { } from && request.ExpiresOn is { } to && to < from)
         {
-            errors["ResolutionTimeMinutes"] =
-                ["ResolutionTimeMinutes must not be negative"];
+            errors["ExpiresOn"] = ["Expiry cannot be before the effective date."];
+        }
+
+        if (SaveSlaRequest.Clean(request.SlaCode) is { } code && (code.Length > 30 || !code.All(c => char.IsLetterOrDigit(c) || c is '-' or '_')))
+        {
+            errors["SlaCode"] = ["SLA Code may have up to 30 letters, digits, '-' or '_'."];
         }
 
         return errors;

@@ -1,55 +1,46 @@
-
 using A360.Wip.Api.Contracts;
 
 namespace A360.Wip.Api.Validation;
 
 public static class PermitMasterValidationExtensions
 {
-    public static Dictionary<string, string[]> Validate(
-        this CreatePermitMasterRequest request)
+    /// <summary>On create Permit Title, Related Job, Valid From and Valid To are required; on update only the fields sent are checked.</summary>
+    public static Dictionary<string, string[]> Validate(this SavePermitRequest request, bool isCreate)
     {
         var errors = new Dictionary<string, string[]>();
 
-        if (string.IsNullOrWhiteSpace(request.PermitId))
+        if ((isCreate || request.PermitTitle is not null) && string.IsNullOrWhiteSpace(request.PermitTitle))
         {
-            errors["PermitId"] =
-                ["PermitId is required"];
+            errors["PermitTitle"] = ["Permit Title is required."];
+        }
+        else if (request.PermitTitle?.Trim().Length > 200)
+        {
+            errors["PermitTitle"] = ["Permit Title must be 200 characters or fewer."];
         }
 
-        if (string.IsNullOrWhiteSpace(request.PermitType))
+        if (isCreate && request.RequestedJob is null)
         {
-            errors["PermitType"] =
-                ["PermitType is required"];
+            errors["RelatedJob"] = ["Related Job is required."];
         }
 
-        if (request.ValidFrom is not null &&
-            request.ValidTo is not null &&
-            request.ValidTo < request.ValidFrom)
+        if (isCreate && request.ValidFrom is null)
         {
-            errors["ValidTo"] =
-                ["ValidTo must not be earlier than ValidFrom"];
+            errors["ValidFrom"] = ["Valid From is required."];
         }
 
-        return errors;
-    }
-
-    public static Dictionary<string, string[]> Validate(
-        this UpdatePermitMasterRequest request)
-    {
-        var errors = new Dictionary<string, string[]>();
-
-        if (string.IsNullOrWhiteSpace(request.PermitType))
+        if (isCreate && request.ValidTo is null)
         {
-            errors["PermitType"] =
-                ["PermitType is required"];
+            errors["ValidTo"] = ["Valid To is required."];
         }
 
-        if (request.ValidFrom is not null &&
-            request.ValidTo is not null &&
-            request.ValidTo < request.ValidFrom)
+        if (request.ValidFrom is { } from && request.ValidTo is { } to && to <= from)
         {
-            errors["ValidTo"] =
-                ["ValidTo must not be earlier than ValidFrom"];
+            errors["ValidTo"] = ["Valid To must be after Valid From."];
+        }
+
+        if (request.Checklist?.Count > 50)
+        {
+            errors["Checklist"] = ["A permit can have up to 50 checks."];
         }
 
         return errors;

@@ -1,175 +1,125 @@
-
+using A360.Wip.Domain.Entities;
 using TaskMasterEntity = A360.Wip.Domain.Entities.TaskMaster;
 
 namespace A360.Wip.Api.Contracts;
 
-public sealed record CreateTaskMasterRequest(
-    string? TaskId,
-    string? AssetId,
-    string? AssetName,
-    string? JobId,
+// ---------------------------------------------------------------------------------------------
+// Task Master (task library). Est. Time is sent as EstimatedHours (the dialog's number, e.g. 0.5)
+// or EstimatedTime ("HH:mm"); it is stored as minutes and returned in both forms.
+// ---------------------------------------------------------------------------------------------
+
+/// <summary>Body of create and update. On create a blank TaskCode gets the next TSK-NNN.</summary>
+public sealed record SaveTaskMasterRequest(
+    string? TaskCode,
     string? TaskName,
+    string? Category,
+    string? TaskType,
+    string? LinkedAssetTypeId,
+    string? LinkedAssetType,
+    string? Criticality,
+    double? EstimatedHours,
+    string? EstimatedTime,
+    string? SkillRole,
     string? Description,
-    int? SequenceOrder,
-    string? AssignedTo,
-    DateTime? PlannedStartTime,
-    DateTime? PlannedEndTime,
-    DateTime? ActualStartTime,
-    DateTime? ActualEndTime,
-    string? DependencyTaskId,
-    string? ChecklistId,
-    double? CompletionPercentage,
-    string? Remarks,
-    string? CreatedBy,
+    string? Status,
+    string? ChecklistMasterId,
+    List<JobTemplateChecklistItemDto>? Checklist,
     string? ClientId,
     string? TenantId,
-    string? Status)
+    string? UserName)
 {
-    public TaskMasterEntity ToEntity()
+    /// <summary>Minutes from EstimatedTime when given, else from EstimatedHours; null when neither parses.</summary>
+    public int? EstimatedMinutes()
     {
-        return new TaskMasterEntity
+        if (!string.IsNullOrWhiteSpace(EstimatedTime))
         {
-            TaskId = TaskId,
-            AssetId = AssetId,
-            AssetName = AssetName,
-            JobId = JobId,
-
-            TaskName = TaskName,
-            Description = Description,
-            SequenceOrder = SequenceOrder,
-            AssignedTo = AssignedTo,
-
-            PlannedStartTime = PlannedStartTime,
-            PlannedEndTime = PlannedEndTime,
-            ActualStartTime = ActualStartTime,
-            ActualEndTime = ActualEndTime,
-
-            DependencyTaskId = DependencyTaskId,
-            ChecklistId = ChecklistId,
-            CompletionPercentage = CompletionPercentage,
-            Remarks = Remarks,
-
-            CreatedBy = CreatedBy,
-            ClientId = ClientId,
-            TenantId = TenantId,
-            Status = Status,
-
-            CreatedAt = DateTime.UtcNow,
-            IsDeleted = false
-        };
-    }
-}
-
-public sealed record UpdateTaskMasterRequest(
-    string? AssetId,
-    string? AssetName,
-    string? JobId,
-    string? TaskName,
-    string? Description,
-    int? SequenceOrder,
-    string? AssignedTo,
-    DateTime? PlannedStartTime,
-    DateTime? PlannedEndTime,
-    DateTime? ActualStartTime,
-    DateTime? ActualEndTime,
-    string? DependencyTaskId,
-    string? ChecklistId,
-    double? CompletionPercentage,
-    string? Remarks,
-    string? UpdatedBy,
-    string? Status)
-{
-    public void ApplyTo(TaskMasterEntity taskMaster)
-    {
-        taskMaster.AssetId = AssetId;
-        taskMaster.AssetName = AssetName;
-        taskMaster.JobId = JobId;
-
-        taskMaster.TaskName = TaskName;
-        taskMaster.Description = Description;
-        taskMaster.SequenceOrder = SequenceOrder;
-        taskMaster.AssignedTo = AssignedTo;
-
-        taskMaster.PlannedStartTime = PlannedStartTime;
-        taskMaster.PlannedEndTime = PlannedEndTime;
-        taskMaster.ActualStartTime = ActualStartTime;
-        taskMaster.ActualEndTime = ActualEndTime;
-
-        taskMaster.DependencyTaskId = DependencyTaskId;
-        taskMaster.ChecklistId = ChecklistId;
-        taskMaster.CompletionPercentage = CompletionPercentage;
-        taskMaster.Remarks = Remarks;
-
-        taskMaster.UpdatedBy = UpdatedBy;
-        taskMaster.UpdatedAt = DateTime.UtcNow;
-
-        if (!string.IsNullOrWhiteSpace(Status))
-        {
-            taskMaster.Status = Status;
+            return JobDuration.TryParse(EstimatedTime, out var minutes) ? minutes : null;
         }
+
+        return EstimatedHours is { } hours and >= 0 ? (int)Math.Round(hours * 60) : EstimatedHours is null ? 0 : null;
     }
+
+    public void ApplyTo(TaskMasterEntity task)
+    {
+        task.TaskName = TaskName!.Trim();
+        task.Category = Clean(Category) ?? "Maintenance";
+        task.TaskType = Clean(TaskType) ?? "Regular";
+        task.LinkedAssetTypeId = Clean(LinkedAssetTypeId);
+        task.LinkedAssetType = Clean(LinkedAssetType) ?? TaskMasterDefaults.AnyAsset;
+        task.Criticality = TaskMasterDefaults.NormalizeCriticality(Criticality) ?? "Medium";
+        task.CriticalityRank = TaskMasterDefaults.RankOf(task.Criticality);
+        task.EstimatedMinutes = EstimatedMinutes() ?? 0;
+        task.SkillRole = Clean(SkillRole);
+        task.Description = Clean(Description);
+        task.ChecklistMasterId = Clean(ChecklistMasterId);
+        task.Checklist = (Checklist ?? [])
+            .Select((item, index) => new JobTemplateChecklistItem
+            {
+                Sequence = item.Sequence ?? index + 1,
+                Item = item.Item!.Trim(),
+                ResponseType = Clean(item.ResponseType),
+                IsMandatory = item.IsMandatory ?? false
+            })
+            .OrderBy(item => item.Sequence)
+            .ToList();
+    }
+
+    private static string? Clean(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
 }
+
+public sealed record UpdateTaskMasterStatusRequest(string? Status, string? UserName);
+
+public sealed record DuplicateTaskMasterRequest(string? TaskCode, string? TaskName, string? UserName);
+
+public sealed record BulkDeleteTaskMastersRequest(List<string>? Ids, string? UserName);
 
 public sealed record TaskMasterResponse(
     string Id,
-    string TaskId,
-    string? AssetId,
-    string? AssetName,
-    string? JobId,
+    string TaskCode,
     string TaskName,
+    string Category,
+    string TaskType,
+    string? LinkedAssetTypeId,
+    string LinkedAssetType,
+    string Criticality,
+    string EstimatedTime,
+    double EstimatedHours,
+    int EstimatedMinutes,
+    string? SkillRole,
     string? Description,
-    int? SequenceOrder,
-    string? AssignedTo,
-    DateTime? PlannedStartTime,
-    DateTime? PlannedEndTime,
-    DateTime? ActualStartTime,
-    DateTime? ActualEndTime,
-    string? DependencyTaskId,
-    string? ChecklistId,
-    double? CompletionPercentage,
-    string? Remarks,
+    string? Status,
+    string? ChecklistMasterId,
+    IReadOnlyList<JobTemplateChecklistItemDto> Checklist,
+    string? ClientId,
+    string? TenantId,
     string? CreatedBy,
     DateTime? CreatedAt,
     string? UpdatedBy,
-    DateTime? UpdatedAt,
-    string? ClientId,
-    string? TenantId,
-    string? Status,
-    bool IsDeleted)
+    DateTime? UpdatedAt)
 {
-    public static TaskMasterResponse FromEntity(TaskMasterEntity taskMaster)
-    {
-        return new TaskMasterResponse(
-            taskMaster.Id ?? string.Empty,
-            taskMaster.TaskId ?? string.Empty,
-            taskMaster.AssetId,
-            taskMaster.AssetName,
-            taskMaster.JobId,
-
-            taskMaster.TaskName ?? string.Empty,
-            taskMaster.Description,
-            taskMaster.SequenceOrder,
-            taskMaster.AssignedTo,
-
-            taskMaster.PlannedStartTime,
-            taskMaster.PlannedEndTime,
-            taskMaster.ActualStartTime,
-            taskMaster.ActualEndTime,
-
-            taskMaster.DependencyTaskId,
-            taskMaster.ChecklistId,
-            taskMaster.CompletionPercentage,
-            taskMaster.Remarks,
-
-            taskMaster.CreatedBy,
-            taskMaster.CreatedAt,
-            taskMaster.UpdatedBy,
-            taskMaster.UpdatedAt,
-
-            taskMaster.ClientId,
-            taskMaster.TenantId,
-            taskMaster.Status,
-            taskMaster.IsDeleted
-        );
-    }
+    public static TaskMasterResponse FromEntity(TaskMasterEntity t) => new(
+        t.Id,
+        t.TaskCode,
+        t.TaskName,
+        t.Category,
+        t.TaskType,
+        t.LinkedAssetTypeId,
+        t.LinkedAssetType,
+        t.Criticality,
+        JobDuration.Format(t.EstimatedMinutes),
+        JobDuration.Hours(t.EstimatedMinutes),
+        t.EstimatedMinutes,
+        t.SkillRole,
+        t.Description,
+        t.Status,
+        t.ChecklistMasterId,
+        t.Checklist.Select(c => new JobTemplateChecklistItemDto(c.Sequence, c.Item, c.ResponseType, c.IsMandatory)).ToList(),
+        t.ClientId,
+        t.TenantId,
+        t.CreatedBy,
+        t.CreatedAt,
+        t.UpdatedBy,
+        t.UpdatedAt);
 }
+
+public sealed record TaskMasterPageResponse(IReadOnlyList<TaskMasterResponse> Items, long TotalCount, int Page, int PageSize);

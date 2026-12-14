@@ -1,51 +1,56 @@
-
 using A360.Wip.Api.Contracts;
+using A360.Wip.Domain.Entities;
 
 namespace A360.Wip.Api.Validation;
 
 public static class TaskMasterValidationExtensions
 {
-    public static Dictionary<string, string[]> Validate(
-        this CreateTaskMasterRequest request)
-    {
-        var errors = new Dictionary<string, string[]>();
-
-        if (string.IsNullOrWhiteSpace(request.TaskId))
-        {
-            errors["TaskId"] =
-                ["TaskId is required"];
-        }
-
-        if (string.IsNullOrWhiteSpace(request.TaskName))
-        {
-            errors["TaskName"] =
-                ["TaskName is required"];
-        }
-
-        if (request.CompletionPercentage is < 0 or > 100)
-        {
-            errors["CompletionPercentage"] =
-                ["CompletionPercentage must be between 0 and 100"];
-        }
-
-        return errors;
-    }
-
-    public static Dictionary<string, string[]> Validate(
-        this UpdateTaskMasterRequest request)
+    /// <summary>Task Name is the dialog's only mandatory field; the rest are checked when sent.</summary>
+    public static Dictionary<string, string[]> Validate(this SaveTaskMasterRequest request)
     {
         var errors = new Dictionary<string, string[]>();
 
         if (string.IsNullOrWhiteSpace(request.TaskName))
         {
-            errors["TaskName"] =
-                ["TaskName is required"];
+            errors["TaskName"] = ["Task Name is required."];
+        }
+        else if (request.TaskName.Trim().Length > 150)
+        {
+            errors["TaskName"] = ["Task Name must be 150 characters or fewer."];
         }
 
-        if (request.CompletionPercentage is < 0 or > 100)
+        if (request.TaskCode is { Length: > 30 })
         {
-            errors["CompletionPercentage"] =
-                ["CompletionPercentage must be between 0 and 100"];
+            errors["TaskCode"] = ["Task Code must be 30 characters or fewer."];
+        }
+
+        if (!string.IsNullOrWhiteSpace(request.Criticality) && TaskMasterDefaults.NormalizeCriticality(request.Criticality) is null)
+        {
+            errors["Criticality"] = [$"Criticality must be one of: {string.Join(", ", TaskMasterDefaults.Criticalities)}."];
+        }
+
+        if (request.EstimatedMinutes() is null)
+        {
+            errors["EstimatedHours"] = ["Est. Time must be 0 or more hours (or HH:mm)."];
+        }
+        else if (request.EstimatedMinutes() > 1000 * 60)
+        {
+            errors["EstimatedHours"] = ["Est. Time must be 1000 hours or less."];
+        }
+
+        if (!string.IsNullOrWhiteSpace(request.Status) && JobTemplateStatuses.Normalize(request.Status) is null)
+        {
+            errors["Status"] = [$"Status must be one of: {string.Join(", ", JobTemplateStatuses.All)}."];
+        }
+
+        if (request.Description is { Length: > 1000 })
+        {
+            errors["Description"] = ["Description must be 1000 characters or fewer."];
+        }
+
+        if (request.Checklist?.Any(item => item is null || string.IsNullOrWhiteSpace(item.Item)) == true)
+        {
+            errors["Checklist"] = ["Checklist item is required for every row."];
         }
 
         return errors;

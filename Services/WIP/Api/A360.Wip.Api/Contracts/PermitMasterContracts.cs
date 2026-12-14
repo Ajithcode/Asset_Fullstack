@@ -1,136 +1,316 @@
-
+using System.Globalization;
+using A360.Wip.Domain.Entities;
 using PermitMasterEntity = A360.Wip.Domain.Entities.PermitMaster;
 
 namespace A360.Wip.Api.Contracts;
 
-public sealed record CreatePermitMasterRequest(
-    string? PermitId,
-    string? AssetId,
-    string? AssetName,
-    string? JobId,
-    string? PermitType,
-    string? IssuedBy,
-    string? ApprovedBy,
-    DateTime? ValidFrom,
-    DateTime? ValidTo,
-    string? DocumentAttachment,
-    string? CreatedBy,
-    string? ClientId,
-    string? TenantId,
-    string? Status)
+/// <summary>
+/// New Permit and Edit. On update a field left null keeps its value and "" clears it.
+/// Related Job is JobOrderId or JobOrderNo (e.g. JO-000784, also accepted as RelatedJob); Location and Permit Owner take
+/// an id and / or a name. Checklist replaces the checks (a check keeps its done state when its text is unchanged);
+/// when not sent on create, the type's default checks are used.
+/// </summary>
+public sealed record SavePermitRequest(
+    string? PermitTitle = null,
+    string? PermitType = null,
+    string? ComplianceCategory = null,
+    string? Category = null,
+    string? JobOrderId = null,
+    string? JobOrderNo = null,
+    string? RelatedJob = null,
+    string? LocationId = null,
+    string? LocationName = null,
+    string? Location = null,
+    DateTime? ValidFrom = null,
+    DateTime? ValidTo = null,
+    string? PermitOwnerId = null,
+    string? PermitOwnerName = null,
+    string? PermitOwner = null,
+    string? Description = null,
+    List<string>? Checklist = null,
+    string? IssuedBy = null,
+    string? ApprovedBy = null,
+    string? DocumentAttachment = null,
+    string? AssetId = null,
+    string? AssetName = null,
+    string? PermitNo = null,
+    string? UserName = null)
 {
-    public PermitMasterEntity ToEntity()
+    public string? RequestedCategory => ComplianceCategory ?? Category;
+
+    /// <summary>The job reference sent: an id, or a Job Order No.</summary>
+    public string? RequestedJob => Clean(JobOrderId) ?? Clean(JobOrderNo) ?? Clean(RelatedJob);
+
+    public string? RequestedLocationName => LocationName ?? Location;
+
+    public string? RequestedOwnerName => PermitOwnerName ?? PermitOwner;
+
+    /// <summary>Copies the plain fields (not job, number or status).</summary>
+    public void ApplyTo(PermitMasterEntity permit, string? userName)
     {
-        return new PermitMasterEntity
+        if (Clean(PermitTitle) is { } title)
         {
-            PermitId = PermitId,
-            AssetId = AssetId,
-            AssetName = AssetName,
-            JobId = JobId,
-
-            PermitType = PermitType,
-            IssuedBy = IssuedBy,
-            ApprovedBy = ApprovedBy,
-
-            ValidFrom = ValidFrom,
-            ValidTo = ValidTo,
-            DocumentAttachment = DocumentAttachment,
-
-            CreatedBy = CreatedBy,
-            ClientId = ClientId,
-            TenantId = TenantId,
-            Status = Status,
-
-            CreatedAt = DateTime.UtcNow,
-            IsDeleted = false
-        };
-    }
-}
-
-public sealed record UpdatePermitMasterRequest(
-    string? AssetId,
-    string? AssetName,
-    string? JobId,
-    string? PermitType,
-    string? IssuedBy,
-    string? ApprovedBy,
-    DateTime? ValidFrom,
-    DateTime? ValidTo,
-    string? DocumentAttachment,
-    string? UpdatedBy,
-    string? Status)
-{
-    public void ApplyTo(PermitMasterEntity permitMaster)
-    {
-        permitMaster.AssetId = AssetId;
-        permitMaster.AssetName = AssetName;
-        permitMaster.JobId = JobId;
-
-        permitMaster.PermitType = PermitType;
-        permitMaster.IssuedBy = IssuedBy;
-        permitMaster.ApprovedBy = ApprovedBy;
-
-        permitMaster.ValidFrom = ValidFrom;
-        permitMaster.ValidTo = ValidTo;
-        permitMaster.DocumentAttachment = DocumentAttachment;
-
-        permitMaster.UpdatedBy = UpdatedBy;
-        permitMaster.UpdatedAt = DateTime.UtcNow;
-
-        if (!string.IsNullOrWhiteSpace(Status))
-        {
-            permitMaster.Status = Status;
+            permit.PermitTitle = title;
         }
+
+        if (PermitType is not null)
+        {
+            permit.PermitType = Clean(PermitType);
+        }
+
+        if (RequestedCategory is not null)
+        {
+            permit.ComplianceCategory = Clean(RequestedCategory);
+        }
+
+        if (LocationId is not null)
+        {
+            permit.LocationId = Clean(LocationId);
+        }
+
+        if (RequestedLocationName is not null)
+        {
+            permit.LocationName = Clean(RequestedLocationName);
+        }
+
+        if (ValidFrom is { } from)
+        {
+            permit.ValidFrom = from;
+        }
+
+        if (ValidTo is { } to)
+        {
+            permit.ValidTo = to;
+        }
+
+        if (PermitOwnerId is not null)
+        {
+            permit.PermitOwnerId = Clean(PermitOwnerId);
+        }
+
+        if (RequestedOwnerName is not null)
+        {
+            permit.PermitOwnerName = Clean(RequestedOwnerName);
+        }
+
+        if (Description is not null)
+        {
+            permit.Description = Clean(Description);
+        }
+
+        if (IssuedBy is not null)
+        {
+            permit.IssuedBy = Clean(IssuedBy);
+        }
+
+        if (ApprovedBy is not null)
+        {
+            permit.ApprovedBy = Clean(ApprovedBy);
+        }
+
+        if (DocumentAttachment is not null)
+        {
+            permit.DocumentAttachment = Clean(DocumentAttachment);
+        }
+
+        if (AssetId is not null)
+        {
+            permit.AssetId = Clean(AssetId);
+        }
+
+        if (AssetName is not null)
+        {
+            permit.AssetName = Clean(AssetName);
+        }
+
+        if (Checklist is not null)
+        {
+            var previous = permit.Checklist.ToDictionary(c => c.Item.Trim(), StringComparer.OrdinalIgnoreCase);
+
+            permit.Checklist = Checklist
+                .Select(Clean)
+                .OfType<string>()
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .Select(item => previous.TryGetValue(item, out var kept) ? kept : new PermitCheck { Item = item })
+                .ToList();
+        }
+
+        PermitDefaults.Recalculate(permit);
     }
+
+    public static string? Clean(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
 }
 
-public sealed record PermitMasterResponse(
+/// <summary>Ticks or unticks checks, by sequence (1-based) or by item text.</summary>
+public sealed record UpdatePermitChecklistRequest(List<PermitCheckUpdate>? Checks, string? UserName = null);
+
+public sealed record PermitCheckUpdate(int? Sequence = null, string? Item = null, bool IsDone = true, string? Remarks = null);
+
+/// <summary>Activate, Suspend, Resume, Close or Cancel. Remarks are required to suspend or cancel.</summary>
+public sealed record PermitTransitionRequest(string? Remarks = null, string? UserName = null);
+
+public sealed record DuplicatePermitRequest(string? PermitTitle = null, DateTime? ValidFrom = null, DateTime? ValidTo = null, string? UserName = null);
+
+public sealed record BulkDeletePermitsRequest(List<string>? Ids, string? UserName = null);
+
+public sealed record PermitPageResponse(IReadOnlyList<PermitResponse> Items, long Total, int Page, int PageSize);
+
+public sealed record PermitCheckResponse(int Sequence, string Item, bool IsDone, string? DoneBy, DateTime? DoneAt, string? Remarks);
+
+public sealed record PermitResponse(
     string Id,
+    string PermitNo,
     string PermitId,
-    string? AssetId,
-    string? AssetName,
-    string? JobId,
+    string? PermitTitle,
     string? PermitType,
-    string? IssuedBy,
-    string? ApprovedBy,
+    string? ComplianceCategory,
+    string? JobId,
+    string? JobOrderNo,
+    string? JobName,
+    string? LocationId,
+    string? LocationName,
     DateTime? ValidFrom,
     DateTime? ValidTo,
+    string Validity,
+    bool IsExpiring,
+    string? PermitOwnerId,
+    string? PermitOwnerName,
+    string? Description,
+    IReadOnlyList<PermitCheckResponse> Checklist,
+    int ChecksDone,
+    int ChecksTotal,
+    double CompliancePercent,
+    string Status,
+    string StoredStatus,
+    IReadOnlyList<string> AllowedActions,
+    string? IssuedBy,
+    string? ApprovedBy,
+    DateTime? ActivatedAt,
+    string? ClosedBy,
+    DateTime? ClosedAt,
+    string? ClosureRemarks,
+    IReadOnlyList<PermitHistoryEntry> History,
     string? DocumentAttachment,
+    string? AssetId,
+    string? AssetName,
     string? CreatedBy,
     DateTime? CreatedAt,
     string? UpdatedBy,
     DateTime? UpdatedAt,
     string? ClientId,
-    string? TenantId,
-    string? Status,
-    bool IsDeleted)
+    string? TenantId)
 {
-    public static PermitMasterResponse FromEntity(PermitMasterEntity permitMaster)
+    public static PermitResponse From(PermitMasterEntity p, DateTime now)
     {
-        return new PermitMasterResponse(
-            permitMaster.Id ?? string.Empty,
-            permitMaster.PermitId ?? string.Empty,
-            permitMaster.AssetId,
-            permitMaster.AssetName,
-            permitMaster.JobId,
+        var status = PermitStatuses.Effective(p, now);
+        var stored = PermitStatuses.Normalize(p.Status) is { } s && PermitStatuses.Stored.Contains(s) ? s : PermitStatuses.Pending;
 
-            permitMaster.PermitType,
-            permitMaster.IssuedBy,
-            permitMaster.ApprovedBy,
+        return new PermitResponse(
+            p.Id,
+            p.PermitId,
+            p.PermitId,
+            p.PermitTitle,
+            p.PermitType,
+            p.ComplianceCategory,
+            p.JobId,
+            p.JobOrderNo ?? p.JobId,
+            p.JobName,
+            p.LocationId,
+            p.LocationName,
+            p.ValidFrom,
+            p.ValidTo,
+            $"{Day(p.ValidFrom)} – {Day(p.ValidTo)}",
+            status == PermitStatuses.Active && p.ValidTo is { } to && to <= now.AddDays(7),
+            p.PermitOwnerId,
+            p.PermitOwnerName,
+            p.Description,
+            p.Checklist.Select(c => new PermitCheckResponse(c.Sequence, c.Item, c.IsDone, c.DoneBy, c.DoneAt, c.Remarks)).ToList(),
+            p.Checklist.Count(c => c.IsDone),
+            p.Checklist.Count,
+            p.CompliancePercent,
+            status,
+            stored,
+            PermitLifecycle.AllowedActions(p, now),
+            p.IssuedBy,
+            p.ApprovedBy,
+            p.ActivatedAt,
+            p.ClosedBy,
+            p.ClosedAt,
+            p.ClosureRemarks,
+            p.History,
+            p.DocumentAttachment,
+            p.AssetId,
+            p.AssetName,
+            p.CreatedBy,
+            p.CreatedAt,
+            p.UpdatedBy,
+            p.UpdatedAt,
+            p.ClientId,
+            p.TenantId);
+    }
 
-            permitMaster.ValidFrom,
-            permitMaster.ValidTo,
-            permitMaster.DocumentAttachment,
+    private static string Day(DateTime? value) =>
+        value?.ToString("dd-MMM-yyyy", CultureInfo.InvariantCulture) ?? "–";
+}
 
-            permitMaster.CreatedBy,
-            permitMaster.CreatedAt,
-            permitMaster.UpdatedBy,
-            permitMaster.UpdatedAt,
+/// <summary>Which lifecycle actions a permit allows, from its stored status and validity.</summary>
+public static class PermitLifecycle
+{
+    public const string Edit = "edit";
+    public const string Checklist = "checklist";
+    public const string Activate = "activate";
+    public const string Suspend = "suspend";
+    public const string Resume = "resume";
+    public const string Close = "close";
+    public const string Cancel = "cancel";
+    public const string Delete = "delete";
 
-            permitMaster.ClientId,
-            permitMaster.TenantId,
-            permitMaster.Status,
-            permitMaster.IsDeleted
-        );
+    public static IReadOnlyList<string> AllowedActions(PermitMasterEntity p, DateTime now)
+    {
+        var stored = PermitStatuses.Normalize(p.Status) is { } s && PermitStatuses.Stored.Contains(s) ? s : PermitStatuses.Pending;
+        var lapsed = p.ValidTo is { } to && to < now;
+        var actions = new List<string>();
+
+        if (stored is PermitStatuses.Closed or PermitStatuses.Cancelled)
+        {
+            if (stored == PermitStatuses.Cancelled)
+            {
+                actions.Add(Delete);
+            }
+
+            return actions;
+        }
+
+        actions.Add(Edit);
+        actions.Add(Checklist);
+
+        if (stored is PermitStatuses.Pending or PermitStatuses.InProgress && !lapsed)
+        {
+            actions.Add(Activate);
+        }
+
+        if (stored == PermitStatuses.Active)
+        {
+            actions.Add(Suspend);
+        }
+
+        if (stored == PermitStatuses.Suspended && !lapsed)
+        {
+            actions.Add(Resume);
+        }
+
+        if (stored is PermitStatuses.Active or PermitStatuses.Suspended or PermitStatuses.InProgress || lapsed)
+        {
+            actions.Add(Close);
+        }
+
+        actions.Add(Cancel);
+
+        if (stored == PermitStatuses.Pending)
+        {
+            actions.Add(Delete);
+        }
+
+        return actions;
     }
 }
