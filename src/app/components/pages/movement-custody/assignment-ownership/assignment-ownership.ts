@@ -1,58 +1,44 @@
-import { Component, computed, effect, inject, signal, untracked } from '@angular/core';
+import { Component, computed, inject, signal } from '@angular/core';
 import { McBreadcrumb } from '../mc-breadcrumb/mc-breadcrumb';
 import { FormsModule } from '@angular/forms';
-import { SiteScopeService, siteIdOf } from 'shared-ui';
+import { Observable, forkJoin } from 'rxjs';
+import { mcError, mcSaveFile } from '../mc-api';
+import { CustodyApi, CustodyRecord, fmtDate, fmtDateTime } from '../custody-management/custody.api';
+import {
+  OwnershipApi, OwnershipAssignment, OwnershipBoardFilters, OwnershipBoardQuery, OwnershipBoardRow, OwnershipBoardSummary, OwnershipBoardTab,
+  OwnershipBoardTabCounts, OwnershipChange
+} from './ownership.api';
 
-type AsgStatus = 'Assigned' | 'Unassigned' | 'Pending';
-type AsgType = 'User' | 'Department' | 'Location';
-type Ownership = 'Owned' | 'Leased' | 'Rented';
-type Acceptance = 'Accepted' | 'Pending' | '—';
-type Tab = 'assigned' | 'unassigned' | 'ownership' | 'reassign' | 'pending' | 'history';
+type Tab = OwnershipBoardTab | 'history';
 type HistTab = 'assignment' | 'ownership';
+interface HistoryItem { title: string; when: string; detail: string; at: number; }
+interface HistRow extends HistoryItem { assetId: string; id: string; name: string; kind: 'Assignment' | 'Ownership'; }
+interface Filters { category: string; type: string; asg: string; own: string; status: string; }
+const NO_FILTERS: Filters = { category: '', type: '', asg: '', own: '', status: '' };
+const today = (): string => new Date().toISOString().slice(0, 10);
+const time = (v: string | null | undefined): number => (v ? Date.parse(v) || 0 : 0);
 
-interface HistoryItem { title: string; when: string; detail: string; }
-interface AssetRow {
-  id: string;
-  name: string;
-  category: string;
-  model: string;
-  /** Legal owner of the asset (company / lessor / rental company) — never a department. */
-  legalOwner: string;
-  ownership: Ownership;
-  /** Assignment target — three distinct fields; `type` says which one is the primary target. */
-  dept: string;
-  person: string;
-  asgLocation: string;
-  type: AsgType | '—';
-  costCenter: string;
-  date: string;      // assignment start
-  endDate: string;   // assignment end
-  reason: string;
-  prevAssignee: string;
-  acceptance: Acceptance;
-  /** Who physically holds the asset right now (custody) — independent of owner and assignment. */
-  custodian: string;
-  location: string;  // current physical location
-  status: AsgStatus;
-  acquired: string;
-  cost: string;
-  warranty: string;
-  contract: string;
-  history: HistoryItem[];      // assignment history
-  ownHistory: HistoryItem[];   // ownership change history
+/** Assignment history entries of one assignment, newest first. */
+function assignmentEvents(a: OwnershipAssignment): HistoryItem[] {
+  const out: HistoryItem[] = [{
+    title: `${a.isReassignment ? 'Reassigned' : 'Assigned'} to ${a.assignedTo.name}`, when: fmtDate(a.effectiveFrom), at: time(a.effectiveFrom),
+    detail: [`${a.assignmentType} · ${a.assignmentNumber}`, a.effectiveTo ? `Until ${fmtDate(a.effectiveTo)}` : '', a.assignedBy ? `By ${a.assignedBy}` : '', a.remarks ?? ''].filter(Boolean).join(' | ')
+  }];
+  if (a.releasedAt) {
+    out.unshift({ title: `Released from ${a.assignedTo.name}`, when: fmtDate(a.releasedAt), at: time(a.releasedAt),
+      detail: [a.releasedBy ? `By ${a.releasedBy}` : '', a.releaseRemarks ?? ''].filter(Boolean).join(' | ') || a.assignmentNumber });
+  }
+  return out;
 }
-interface HistRow { id: string; name: string; kind: 'Assignment' | 'Ownership'; title: string; when: string; detail: string; }
-
-const h = (title: string, when: string, detail: string): HistoryItem => ({ title, when, detail });
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-/** Parses '10 Oct 2026' or '10 Oct 2026, 09:30 AM' to epoch ms (0 when unparseable). */
-const toTime = (s: string): number => {
-  const m = /(\d{1,2}) (\w{3}) (\d{4})(?:,? (\d{1,2}):(\d{2}) ?(AM|PM))?/.exec(s);
-  if (!m) return 0;
-  const hr = m[4] ? (+m[4] % 12) + (m[6] === 'PM' ? 12 : 0) : 0;
-  return new Date(+m[3], MONTHS.indexOf(m[2]), +m[1], hr, m[5] ? +m[5] : 0).getTime();
-};
-const fmt =(v: string | number): string => new Date(v).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
+/** Ownership change request, as one history entry. */
+function changeEvent(c: OwnershipChange): HistoryItem {
+  const to = [c.toOwner, c.toOwnershipType].filter(Boolean).join(' · ');
+  const at = c.decidedAt ?? c.createdAt;
+  return {
+    title: `Ownership change ${c.status === 'Pending Approval' ? 'requested' : (c.status ?? '').toLowerCase()}: ${to}`, when: fmtDateTime(at), at: time(at),
+    detail: [c.requestNumber, `From ${[c.fromOwner, c.fromOwnershipType].filter(Boolean).join(' · ') || '–'}`, `Effective ${fmtDate(c.effectiveDate)}`, c.reason ?? '', c.decisionRemarks ?? ''].filter(Boolean).join(' | ')
+  };
+}
 
 @Component({
   selector: 'app-assignment-ownership',
@@ -62,176 +48,236 @@ const fmt =(v: string | number): string => new Date(v).toLocaleDateString('en-GB
   styleUrls: ['./assignment-ownership.css', '../mc-shared.css']
 })
 export class AssignmentOwnership {
-  /** Site chosen in the header; records whose location names no known site stay visible. */
-  private readonly siteScope = inject(SiteScopeService);
+  private readonly api = inject(OwnershipApi);
+  private readonly custody = inject(CustodyApi);
+  readonly fmtDate = fmtDate;
 
-  readonly assets = signal<AssetRow[]>([
-    { id: 'CNC-00123', name: 'CNC Machine', category: 'Production Equipment', model: 'VF-3SS', legalOwner: 'Demo Manufacturing Co.', ownership: 'Owned', dept: 'Manufacturing Dept.', person: 'Rohan Desai', asgLocation: 'Plant A › Line-02', type: 'User', costCenter: 'CC-1102 Production', date: '10 Oct 2026', endDate: '—', reason: 'Production operations', prevAssignee: 'Manufacturing Dept.', acceptance: 'Accepted', custodian: 'Sanjay P.', location: 'Plant A › Line-02', status: 'Assigned', acquired: '15 Jan 2024', cost: 'INR 450,000', warranty: '14 Jan 2029', contract: 'PO-2024-0156',
-      history: [h('Assigned to Rohan Desai', '10 Oct 2026, 09:30 AM', 'Location: Plant A › Line-02'), h('Reassigned to Manufacturing Dept.', '05 Jun 2026, 02:15 PM', 'Location: Plant A'), h('Assigned to Sanjay P.', '20 Jan 2025, 11:20 AM', 'Location: Plant A › Line-01')],
-      ownHistory: [h('Owned by Demo Manufacturing Co.', '15 Jan 2024, 10:00 AM', 'Purchased | PO-2024-0156')] },
-    { id: 'FL-00056', name: 'Forklift', category: 'Material Handling', model: 'H25D', legalOwner: 'Apex Leasing Co.', ownership: 'Leased', dept: 'Operations Dept.', person: 'Neha K.', asgLocation: 'Plant A › Warehouse', type: 'User', costCenter: 'CC-2040 Warehouse Ops', date: '08 Oct 2026', endDate: '01 Mar 2027', reason: 'Warehouse loading', prevAssignee: '—', acceptance: 'Accepted', custodian: 'Neha K.', location: 'Plant A › Warehouse', status: 'Assigned', acquired: '02 Mar 2023', cost: 'INR 120,000', warranty: '01 Mar 2027', contract: 'LS-2023-0044',
-      history: [h('Assigned to Neha K.', '08 Oct 2026, 10:00 AM', 'Location: Plant A › Warehouse')],
-      ownHistory: [h('Lease renewed with Apex Leasing Co.', '01 Mar 2025, 09:00 AM', 'Lease LS-2023-0044 extended to 01 Mar 2027'), h('Leased from Apex Leasing Co.', '02 Mar 2023, 09:00 AM', 'Ownership: Leased')] },
-    { id: 'LT-00341', name: 'Laptop', category: 'IT Equipment', model: 'ThinkPad T14', legalOwner: 'Demo Manufacturing Co.', ownership: 'Owned', dept: 'IT Dept.', person: 'Vikram J.', asgLocation: 'HQ › Floor 5', type: 'User', costCenter: 'CC-3001 IT Services', date: '05 Oct 2026', endDate: '04 Oct 2027', reason: 'Employee equipment', prevAssignee: 'IT Store (pool)', acceptance: 'Accepted', custodian: 'Rohan Desai', location: 'HQ › Floor 5', status: 'Assigned', acquired: '11 Feb 2025', cost: 'INR 5,200', warranty: '10 Feb 2028', contract: 'PO-2025-0031',
-      history: [h('Assigned to Vikram J.', '05 Oct 2026, 08:45 AM', 'Location: HQ › Floor 5')],
-      ownHistory: [h('Owned by Demo Manufacturing Co.', '11 Feb 2025, 10:00 AM', 'Purchased | PO-2025-0031')] },
-    { id: 'PR-00218', name: 'Printer', category: 'Office Equipment', model: 'HP M506', legalOwner: 'PrintCo Rentals', ownership: 'Rented', dept: 'Admin Dept.', person: 'Meera I.', asgLocation: 'HQ › Admin Area', type: 'Department', costCenter: 'CC-4010 Administration', date: '02 Oct 2026', endDate: '19 Jun 2027', reason: 'Shared office printing', prevAssignee: 'Facilities Dept.', acceptance: 'Accepted', custodian: 'Vikram J.', location: 'HQ › Admin Area', status: 'Assigned', acquired: '20 Jun 2024', cost: 'INR 900 / mo', warranty: '19 Jun 2026', contract: 'RN-2024-0210',
-      history: [h('Assigned to Admin Dept.', '02 Oct 2026, 09:10 AM', 'Location: HQ › Admin Area | Focal point: Meera I.')],
-      ownHistory: [h('Rented from PrintCo Rentals', '20 Jun 2024, 10:00 AM', 'Ownership: Rented | RN-2024-0210')] },
-    { id: 'MM-00567', name: 'Measurement Meter', category: 'Test & Measurement', model: 'Fluke 87V', legalOwner: 'Demo Manufacturing Co.', ownership: 'Owned', dept: 'Maintenance Dept.', person: 'Sanjay P.', asgLocation: 'Plant B › Maintenance', type: 'Location', costCenter: 'CC-5020 Maintenance', date: '01 Oct 2026', endDate: '—', reason: 'Calibration bench', prevAssignee: 'Maintenance Dept.', acceptance: 'Accepted', custodian: 'Meera I.', location: 'Plant B › Maintenance', status: 'Assigned', acquired: '05 May 2024', cost: 'INR 2,400', warranty: '04 May 2027', contract: 'PO-2024-0098',
-      history: [h('Assigned to Plant B › Maintenance', '01 Oct 2026, 11:00 AM', 'Focal point: Sanjay P.'), h('Reassigned to Maintenance Dept.', '10 Jan 2026, 02:00 PM', 'Location: Plant B')],
-      ownHistory: [h('Ownership transferred to Demo Manufacturing Co.', '01 Jan 2025, 09:00 AM', 'Intercompany transfer from Summit Service Partners'), h('Owned by Summit Service Partners', '05 May 2024, 10:00 AM', 'Purchased | PO-2024-0098')] },
-    { id: 'TAB-00412', name: 'Tablet', category: 'IT Equipment', model: 'Galaxy Tab S9', legalOwner: 'Demo Manufacturing Co.', ownership: 'Owned', dept: 'Operations Dept.', person: 'Neha K.', asgLocation: 'Plant A › Warehouse', type: 'User', costCenter: 'CC-2040 Warehouse Ops', date: '18 Nov 2026', endDate: '17 Nov 2027', reason: 'Inventory scanning', prevAssignee: 'IT Store (pool)', acceptance: 'Pending', custodian: 'IT Store (Vikram J.)', location: 'HQ › Floor 16 › IT Store', status: 'Assigned', acquired: '01 Nov 2026', cost: 'INR 3,100', warranty: '31 Oct 2028', contract: 'PO-2026-0412',
-      history: [h('Assigned to Neha K.', '18 Nov 2026, 10:20 AM', 'Awaiting assignee acceptance')],
-      ownHistory: [h('Owned by Demo Manufacturing Co.', '01 Nov 2026, 10:00 AM', 'Purchased | PO-2026-0412')] },
-    { id: 'TB-00992', name: 'Tool Box', category: 'Tools & Spares', model: 'TB-12', legalOwner: 'Demo Manufacturing Co.', ownership: 'Owned', dept: '—', person: '—', asgLocation: '—', type: '—', costCenter: 'CC-5020 Maintenance', date: '—', endDate: '—', reason: '—', prevAssignee: 'Sanjay P.', acceptance: '—', custodian: 'Maintenance Store', location: 'Plant A › Maintenance Store', status: 'Unassigned', acquired: '12 Aug 2024', cost: 'INR 800', warranty: '11 Aug 2026', contract: 'PO-2024-0120',
-      history: [h('Unassigned (returned to store)', '30 Sep 2026, 04:00 PM', 'Previous assignee: Sanjay P.')],
-      ownHistory: [h('Owned by Demo Manufacturing Co.', '12 Aug 2024, 10:00 AM', 'Purchased | PO-2024-0120')] },
-    { id: 'MON-07710', name: 'Monitor', category: 'IT Equipment', model: 'U2723QE', legalOwner: 'Demo Manufacturing Co.', ownership: 'Owned', dept: '—', person: '—', asgLocation: '—', type: '—', costCenter: 'CC-3001 IT Services', date: '—', endDate: '—', reason: '—', prevAssignee: '—', acceptance: '—', custodian: 'IT Store (Vikram J.)', location: 'HQ › Floor 16 › IT Store', status: 'Unassigned', acquired: '03 Apr 2025', cost: 'INR 1,900', warranty: '02 Apr 2028', contract: 'PO-2025-0052',
-      history: [],
-      ownHistory: [h('Owned by Demo Manufacturing Co.', '03 Apr 2025, 10:00 AM', 'Purchased | PO-2025-0052')] },
-    { id: 'PMP-00211', name: 'Water Pump', category: 'Production Equipment', model: 'WP-90', legalOwner: 'Demo Manufacturing Co.', ownership: 'Owned', dept: 'Utilities Dept.', person: 'Kabir S.', asgLocation: 'Plant B › Utility Room', type: 'User', costCenter: 'CC-6005 Utilities', date: '17 Nov 2026', endDate: '—', reason: 'Pump room operations', prevAssignee: 'Utilities Dept.', acceptance: 'Pending', custodian: 'Utilities Store', location: 'Plant B › Utility Room', status: 'Pending', acquired: '09 Sep 2023', cost: 'INR 14,000', warranty: '08 Sep 2026', contract: 'PO-2023-0210',
-      history: [h('Assignment requested for Kabir S.', '17 Nov 2026, 03:00 PM', 'Awaiting approval')],
-      ownHistory: [h('Owned by Demo Manufacturing Co.', '09 Sep 2023, 10:00 AM', 'Purchased | PO-2023-0210')] }
-  ]);
-
-  readonly kpis = [
-    { label: 'Total Assets', value: '25,430', tone: 'purple' },
-    { label: 'Assigned (85.2%)', value: '21,680', tone: 'green' },
-    { label: 'Unassigned (14.8%)', value: '3,750', tone: 'blue' },
-    { label: 'Reassignment (MTD)', value: '326', tone: 'amber' },
-    { label: 'Ownership Changes', value: '118', tone: 'red' },
-    { label: 'Pending Approvals', value: '5', tone: 'lilac' }
-  ];
-
-  readonly categories = [...new Set(this.assets().map((a) => a.category))];
-  readonly assetTypes = [...new Set(this.assets().map((a) => a.name))];
-  readonly people = ['Rohan Desai', 'Neha K.', 'Vikram J.', 'Meera I.', 'Sanjay P.', 'Kabir S.'];
-  readonly departments = ['Manufacturing Dept.', 'Operations Dept.', 'IT Dept.', 'Admin Dept.', 'Maintenance Dept.', 'Utilities Dept.'];
-  readonly costCenters = ['CC-1102 Production', 'CC-2040 Warehouse Ops', 'CC-3001 IT Services', 'CC-4010 Administration', 'CC-5020 Maintenance', 'CC-6005 Utilities'];
-  readonly reasons = ['Production operations', 'Employee equipment', 'Project deployment', 'Shared department use', 'Temporary replacement', 'Calibration bench', 'Other'];
+  // ---- data from the service ----
+  readonly summary = signal<OwnershipBoardSummary | null>(null);
+  readonly filterLists = signal<OwnershipBoardFilters | null>(null);
+  readonly assignmentTypes = signal<string[]>([]);
+  readonly ownershipTypes = signal<string[]>([]);
+  readonly remarksMax = signal(500);
+  readonly rows = signal<OwnershipBoardRow[]>([]);
+  readonly total = signal(0);
+  readonly tabCounts = signal<OwnershipBoardTabCounts | null>(null);
+  readonly historyRows = signal<HistRow[]>([]);
+  readonly loading = signal(false);
+  readonly error = signal('');
+  /** Every asset (Ownership tab), for the form's asset list and the selection panels. */
+  readonly assets = signal<OwnershipBoardRow[]>([]);
+  // selected asset
+  readonly current = signal<OwnershipAssignment | null>(null);
+  readonly asgHistory = signal<OwnershipAssignment[]>([]);
+  readonly ownHistory = signal<OwnershipChange[]>([]);
+  readonly custodyNow = signal<CustodyRecord | null>(null);
 
   // filters: draft vs applied
-  d = signal({ category: '', type: '', asg: '', own: '', status: '' });
-  applied = signal({ category: '', type: '', asg: '', own: '', status: '' });
+  d = signal<Filters>({ ...NO_FILTERS });
+  applied = signal<Filters>({ ...NO_FILTERS });
   search = signal('');
   tab = signal<Tab>('assigned');
   histTab = signal<HistTab>('assignment');
   pageSize = signal(5);
   page = signal(1);
-  selectedId = signal('CNC-00123');
+  selectedId = signal('');
+  private searchTimer: ReturnType<typeof setTimeout> | undefined;
 
   // assign form
-  fAssetId = signal('CNC-00123');
-  fType = signal<AsgType>('User');
-  fDept = signal('Manufacturing Dept.');
-  fPerson = signal('Rohan Desai');
-  fLoc = signal('Plant A › Line-02');
-  fCostCenter = signal('CC-1102 Production');
-  fReason = signal('Production operations');
-  fFrom = signal('2026-11-18');
+  fAssetId = signal('');
+  fType = signal('');
+  fTo = signal('');
+  fToCode = signal('');
+  fFrom = signal(today());
   fUntil = signal('');
-  fRemarks = signal('Assigned for production operations at Line-02.');
+  fRemarks = signal('');
   toast = signal('');
+  saving = signal(false);
+  // ownership change form / decision
+  ownOpen = signal(false);
+  oTo = signal(''); oType = signal(''); oDate = signal(today()); oReason = signal('');
+  decision = signal('');
 
-  readonly siteAssets = computed(() => this.assets().filter((a) => !siteIdOf(a.location) || this.siteScope.matches(a.location)));
+  readonly kpis = computed(() => {
+    const s = this.summary(), v = (n: number | undefined) => (s ? String(n) : '–');
+    return [
+      { label: 'Total Assets', value: v(s?.totalAssets), tone: 'purple' },
+      { label: s ? `Assigned (${s.assignedPercent}%)` : 'Assigned', value: v(s?.assigned), tone: 'green' },
+      { label: s ? `Unassigned (${s.unassignedPercent}%)` : 'Unassigned', value: v(s?.unassigned), tone: 'blue' },
+      { label: 'Reassignment (MTD)', value: v(s?.reassignmentsThisMonth), tone: 'amber' },
+      { label: 'Ownership Changes (MTD)', value: v(s?.ownershipChangesThisMonth), tone: 'red' },
+      { label: 'Pending Approvals', value: v(s?.pendingApprovals), tone: 'lilac' }
+    ];
+  });
+  readonly categories = computed(() => this.filterLists()?.categories ?? []);
+  readonly assetTypes = computed(() => this.filterLists()?.assetTypes ?? []);
+  readonly asgTypes = computed(() => this.filterLists()?.assignmentTypes ?? this.assignmentTypes());
+  readonly ownTypes = computed(() => this.filterLists()?.ownershipTypes ?? this.ownershipTypes());
+  readonly statuses = computed(() => this.filterLists()?.statuses ?? []);
+  readonly counts = computed(() => {
+    const c = this.tabCounts();
+    return { assigned: c?.assigned ?? 0, unassigned: c?.unassigned ?? 0, ownership: c?.ownership ?? 0, reassign: c?.reassignment ?? 0, pending: c?.pendingApproval ?? 0 };
+  });
+  readonly pages = computed(() => Math.max(1, Math.ceil(this.total() / this.pageSize())));
+  /** The selected asset as on the board (rows of the current tab first, then the asset list). */
+  readonly selected = computed(() => this.rows().find((a) => a.assetId === this.selectedId()) ?? this.assets().find((a) => a.assetId === this.selectedId()) ?? null);
+  /** The asset picked in the form: an active assignment is moved (reassigned), otherwise a new one is created. */
+  readonly formAsset = computed(() => this.assets().find((a) => a.assetId === this.fAssetId()) ?? null);
+  readonly isReassign = computed(() => { const a = this.formAsset(); return !!a?.assignmentId && (a.status === 'Assigned' || a.status === 'Expired' || a.status === 'Reassigned'); });
+  readonly pendingChange = computed(() => this.ownHistory().find((c) => c.status === 'Pending Approval') ?? null);
+  readonly selAssignmentHistory = computed(() => [...this.asgHistory()].sort((a, b) => time(b.effectiveFrom) - time(a.effectiveFrom)).flatMap(assignmentEvents));
+  readonly selOwnershipHistory = computed(() => this.ownHistory().map(changeEvent).sort((a, b) => b.at - a.at));
 
   constructor() {
-    effect(() => { this.siteScope.selected(); untracked(() => this.page.set(1)); });
+    this.api.boardFilters().subscribe({ next: (x) => this.filterLists.set(x), error: (e) => this.flash(mcError(e, 'Could not load the filter lists.')) });
+    this.api.assignmentOptions().subscribe({
+      next: (x) => { this.assignmentTypes.set(x.assignmentTypes); this.remarksMax.set(x.remarksMaxLength); if (!this.fType()) this.fType.set(x.assignmentTypes[0] ?? ''); },
+      error: () => undefined
+    });
+    this.api.changeOptions().subscribe({ next: (x) => this.ownershipTypes.set(x.ownershipTypes), error: () => undefined });
+    this.loadSummary();
+    this.loadAssets();
+    this.load();
   }
 
-  readonly counts = computed(() => {
-    const l = this.siteAssets();
-    return { assigned: l.filter((a) => a.status === 'Assigned').length, unassigned: l.filter((a) => a.status === 'Unassigned').length, pending: l.filter((a) => a.status === 'Pending').length, reassign: l.filter((a) => this.isReassigned(a)).length, history: this.historyRows().length };
-  });
+  // ---- loading ----
+  private query(): OwnershipBoardQuery {
+    const f = this.applied(), t = this.tab();
+    return { tab: t === 'history' ? undefined : t, category: f.category, assetType: f.type, assignmentType: f.asg, ownershipType: f.own, status: f.status, search: this.search().trim() };
+  }
+  private loadSummary(): void { this.api.boardSummary().subscribe({ next: (s) => this.summary.set(s), error: () => this.summary.set(null) }); }
+  private loadAssets(): void {
+    this.api.board({ tab: 'ownership' }, 1, 100).subscribe({
+      next: (p) => { this.assets.set(p.rows); if (!this.selectedId() && p.rows.length) this.select(p.rows[0].assetId); },
+      error: () => this.assets.set([])
+    });
+  }
+  load(): void {
+    this.loading.set(true); this.error.set('');
+    if (this.tab() === 'history') { this.loadHistory(); return; }
+    this.api.board(this.query(), this.page(), this.pageSize()).subscribe({
+      next: (p) => { this.rows.set(p.rows); this.total.set(p.totalCount); this.tabCounts.set(p.tabCounts); this.page.set(p.page); this.loading.set(false); },
+      error: (e) => { this.rows.set([]); this.total.set(0); this.loading.set(false); this.error.set(mcError(e, 'Could not load the assets.')); }
+    });
+  }
+  /** History tab: every assignment and ownership change matching the search, newest first. */
+  private loadHistory(): void {
+    const search = this.search().trim();
+    forkJoin([this.api.assignments({ search, assignmentType: this.applied().asg }), this.api.changes({ search })]).subscribe({
+      next: ([asg, chg]) => {
+        const out: HistRow[] = [
+          ...asg.flatMap((a) => assignmentEvents(a).map((e) => ({ ...e, assetId: a.assetId, id: a.assetTag ?? a.assetId, name: a.assetName ?? '–', kind: 'Assignment' as const }))),
+          ...chg.map((c) => ({ ...changeEvent(c), assetId: c.assetId, id: c.assetTag ?? c.assetId, name: c.assetName ?? '–', kind: 'Ownership' as const }))
+        ];
+        this.historyRows.set(out.sort((a, b) => b.at - a.at));
+        this.loading.set(false);
+      },
+      error: (e) => { this.historyRows.set([]); this.loading.set(false); this.error.set(mcError(e, 'Could not load the history.')); }
+    });
+  }
+  private refresh(): void {
+    this.loadSummary(); this.loadAssets(); this.load();
+    if (this.selectedId()) this.select(this.selectedId());
+  }
 
-  /** Asset filters + search, independent of the active tab. */
-  private readonly matching = computed(() => {
-    const f = this.applied(), q = this.search().trim().toLowerCase();
-    return this.siteAssets().filter(
-      (a) =>
-        (!f.category || a.category === f.category) &&
-        (!f.type || a.name === f.type) &&
-        (!f.asg || a.type === f.asg) &&
-        (!f.own || a.ownership === f.own) &&
-        (!f.status || a.status === f.status) &&
-        (!q || [a.id, a.name, a.person, a.dept, a.asgLocation, a.legalOwner, a.custodian, a.costCenter].some((v) => v.toLowerCase().includes(q)))
-    );
-  });
-
-  readonly filtered = computed(() => {
-    const t = this.tab();
-    return this.matching().filter(
-      (a) => t === 'ownership' || t === 'history' || (t === 'assigned' && a.status === 'Assigned') || (t === 'unassigned' && a.status === 'Unassigned') || (t === 'pending' && a.status === 'Pending') || (t === 'reassign' && this.isReassigned(a))
-    );
-  });
-
-  /** Assignment + ownership change events of all (filtered, in-scope) assets, newest first. */
-  readonly historyRows = computed<HistRow[]>(() => {
-    const out: HistRow[] = [];
-    for (const a of this.matching()) {
-      for (const x of a.history) out.push({ id: a.id, name: a.name, kind: 'Assignment', ...x });
-      for (const x of a.ownHistory) out.push({ id: a.id, name: a.name, kind: 'Ownership', ...x });
-    }
-    return out.sort((x, y) => toTime(y.when) - toTime(x.when));
-  });
-
-  readonly pages = computed(() => Math.max(1, Math.ceil(this.filtered().length / this.pageSize())));
-  readonly visible = computed(() => {
-    const s = (this.page() - 1) * this.pageSize();
-    return this.filtered().slice(s, s + this.pageSize());
-  });
-  readonly selected = computed(() => this.siteAssets().find((a) => a.id === this.selectedId()) ?? this.siteAssets()[0] ?? this.assets()[0]);
-
-  isReassigned(a: AssetRow): boolean { return a.history.some((x) => x.title.startsWith('Reassigned')); }
-  /** The primary assignment target according to the assignment type. */
-  target(a: AssetRow): string { return a.type === 'User' ? a.person : a.type === 'Department' ? a.dept : a.type === 'Location' ? a.asgLocation : '—'; }
-  initials(n: string): string { return n === '—' ? '' : n.replace(/[^A-Za-z ]/g, '').split(' ').filter(Boolean).slice(0, 2).map((p) => p[0]).join('').toUpperCase(); }
-  upd(k: 'category' | 'type' | 'asg' | 'own' | 'status', v: string): void { this.d.update((x) => ({ ...x, [k]: v })); }
-  apply(): void { this.applied.set(this.d()); this.page.set(1); }
-  reset(): void { const e = { category: '', type: '', asg: '', own: '', status: '' }; this.d.set(e); this.applied.set(e); this.search.set(''); this.page.set(1); }
-  setTab(t: Tab): void { this.tab.set(t); this.page.set(1); }
-  setPageSize(n: string | number): void { this.pageSize.set(+n); this.page.set(1); }
-  go(p: number): void { this.page.set(Math.min(this.pages(), Math.max(1, p))); }
+  // ---- filters, tabs, paging ----
+  upd(k: keyof Filters, v: string): void { this.d.update((x) => ({ ...x, [k]: v })); }
+  apply(): void { this.applied.set(this.d()); this.page.set(1); this.load(); }
+  reset(): void { this.d.set({ ...NO_FILTERS }); this.applied.set({ ...NO_FILTERS }); this.search.set(''); this.page.set(1); this.load(); }
+  onSearch(v: string): void {
+    this.search.set(v); this.page.set(1);
+    clearTimeout(this.searchTimer);
+    this.searchTimer = setTimeout(() => this.load(), 300);
+  }
+  setTab(t: Tab): void { this.tab.set(t); this.page.set(1); this.load(); }
+  setPageSize(n: string | number): void { this.pageSize.set(+n); this.page.set(1); this.load(); }
+  go(p: number): void { const n = Math.min(this.pages(), Math.max(1, p)); if (n !== this.page()) { this.page.set(n); this.load(); } }
   pageNumbers(): number[] { return Array.from({ length: this.pages() }, (_, i) => i + 1); }
 
-  select(id: string): void {
-    this.selectedId.set(id);
-    this.fAssetId.set(id);
-    const a = this.assets().find((x) => x.id === id);
-    if (!a) return;
-    if (a.type !== '—') this.fType.set(a.type);
-    this.fDept.set(a.dept === '—' ? '' : a.dept);
-    this.fPerson.set(a.person === '—' ? '' : a.person);
-    this.fLoc.set(a.asgLocation === '—' ? '' : a.asgLocation);
-    this.fCostCenter.set(a.costCenter);
-    this.fReason.set(a.reason === '—' ? '' : a.reason);
+  /** Selects an asset: loads its current assignment, assignment and ownership history and current custodian. */
+  select(assetId: string): void {
+    this.selectedId.set(assetId);
+    this.fAssetId.set(assetId);
+    this.decision.set('');
+    this.current.set(null); this.asgHistory.set([]); this.ownHistory.set([]); this.custodyNow.set(null);
+    this.api.currentForAsset(assetId).subscribe({ next: (a) => { if (this.selectedId() === assetId) { this.current.set(a); this.fType.set(a.assignmentType); } }, error: () => undefined });
+    this.api.historyForAsset(assetId).subscribe({ next: (x) => { if (this.selectedId() === assetId) this.asgHistory.set(x); }, error: () => undefined });
+    this.api.changes({ assetId }).subscribe({ next: (x) => { if (this.selectedId() === assetId) this.ownHistory.set(x); }, error: () => undefined });
+    this.custody.currentForAsset(assetId).subscribe({ next: (c) => { if (this.selectedId() === assetId) this.custodyNow.set(c); }, error: () => undefined });
   }
-  cancel(): void { this.fUntil.set(''); this.fRemarks.set(''); this.fPerson.set(''); this.fReason.set(''); }
+
+  initials(n: string | null | undefined): string { return !n || n === '—' ? '' : n.replace(/[^A-Za-z ]/g, '').split(' ').filter(Boolean).slice(0, 2).map((p) => p[0]).join('').toUpperCase(); }
+  statusClass(s: string | null | undefined): string { return s === 'Assigned' || s === 'Reassigned' ? 'ok' : s === 'Pending Approval' || s === 'Expired' ? 'pend' : 'un'; }
+  ownClass(o: string | null | undefined): string { return !o ? 'un' : o === 'Company Owned' ? 'ok' : o === 'Leased' || o === 'Financed' ? 'lease' : 'rent'; }
+
+  cancel(): void { this.fUntil.set(''); this.fRemarks.set(''); this.fTo.set(''); this.fToCode.set(''); }
   assign(): void {
-    const type = this.fType(), dept = this.fDept().trim(), person = this.fPerson().trim(), loc = this.fLoc().trim();
-    const to = type === 'User' ? person : type === 'Department' ? dept : loc;
-    if (!to) { this.flash(`Select the assigned ${type === 'User' ? 'person' : type === 'Department' ? 'department' : 'location'}.`); return; }
-    if (!dept) { this.flash('Select the assigned department.'); return; }
-    const id = this.fAssetId();
-    const date = fmt(this.fFrom() || Date.now());
-    const end = this.fUntil() ? fmt(this.fUntil()) : '—';
-    // Assignment changes only the assignment fields; legal owner and current custodian stay as they are.
-    this.assets.update((l) => l.map((a) => a.id !== id ? a : { ...a, type, dept, person: person || '—', asgLocation: loc || '—', costCenter: this.fCostCenter(), reason: this.fReason() || '—',
-      date, endDate: end, prevAssignee: a.status === 'Unassigned' ? a.prevAssignee : this.target(a), acceptance: type === 'User' ? 'Pending' as const : 'Accepted' as const, status: 'Assigned' as const,
-      history: [h(`${a.status === 'Assigned' ? 'Reassigned' : 'Assigned'} to ${to}`, date, `Cost center: ${this.fCostCenter()}${this.fRemarks() ? ' | ' + this.fRemarks() : ''}`), ...a.history] }));
-    this.selectedId.set(id);
-    this.flash(`${id} assigned to ${to}.${type === 'User' ? ' Awaiting acceptance.' : ''} Owner and custodian unchanged.`);
+    const a = this.formAsset(), to = this.fTo().trim(), type = this.fType();
+    if (!a) { this.flash('Select the asset to assign.'); return; }
+    if (!type) { this.flash('Select the assignment type.'); return; }
+    if (!to) { this.flash(`Enter who the asset is assigned to (${type}).`); return; }
+    if (!this.isReassign() && !this.fFrom()) { this.flash('Enter the assignment start date.'); return; }
+    const assignedTo = { name: to, code: this.fToCode().trim() || null };
+    const remarks = this.fRemarks().trim() || null, until = this.fUntil() || null;
+    this.saving.set(true);
+    const call: Observable<unknown> = this.isReassign()
+      ? this.api.reassign(a.assignmentId!, { assignmentType: type, assignedTo, effectiveFrom: this.fFrom() || null, effectiveTo: until, remarks })
+      : this.api.assign({ assets: [{ assetId: a.assetId, assetTag: a.assetTag, assetName: a.assetName }], assignmentType: type, assignedTo, effectiveFrom: this.fFrom(), effectiveTo: until, remarks });
+    const reassigned = this.isReassign();
+    call.subscribe({
+      next: () => {
+        this.saving.set(false); this.selectedId.set(a.assetId); this.cancel();
+        this.flash(`${a.assetCode} ${reassigned ? 'reassigned' : 'assigned'} to ${to}. Owner and custodian unchanged.`);
+        this.refresh();
+      },
+      error: (e) => { this.saving.set(false); this.flash(mcError(e, 'The assignment could not be saved.')); }
+    });
   }
-  accept(): void {
+  release(): void {
+    const c = this.current();
+    if (!c) return;
+    this.saving.set(true);
+    this.api.release(c.id, { releasedAt: today() }).subscribe({
+      next: () => { this.saving.set(false); this.flash(`${c.assignmentNumber}: released from ${c.assignedTo.name}.`); this.refresh(); },
+      error: (e) => { this.saving.set(false); this.flash(mcError(e, 'The assignment could not be released.')); }
+    });
+  }
+
+  // ---- ownership change ----
+  openOwnership(): void {
     const a = this.selected();
-    if (a.acceptance !== 'Pending' || a.status !== 'Assigned') return;
-    const who = a.type === 'User' ? a.person : this.target(a);
-    this.assets.update((l) => l.map((x) => x.id !== a.id ? x : { ...x, acceptance: 'Accepted' as const, history: [h(`Assignment accepted by ${who}`, fmt(Date.now()), 'Acceptance recorded'), ...x.history] }));
-    this.flash(`${a.id}: assignment accepted by ${who}.`);
+    if (!a) { this.flash('Select an asset first.'); return; }
+    this.oTo.set(''); this.oType.set(a.ownershipType ?? ''); this.oDate.set(today()); this.oReason.set(''); this.ownOpen.set(true);
   }
-  private flash(m: string): void { this.toast.set(m); setTimeout(() => this.toast.set(''), 3000); }
-  statusClass(s: AsgStatus): string { return s === 'Assigned' ? 'ok' : s === 'Pending' ? 'pend' : 'un'; }
-  accClass(s: Acceptance): string { return s === 'Accepted' ? 'ok' : s === 'Pending' ? 'pend' : 'un'; }
-  ownClass(o: Ownership): string { return o === 'Owned' ? 'ok' : o === 'Leased' ? 'lease' : 'rent'; }
+  requestChange(): void {
+    const a = this.selected();
+    if (!a) return;
+    if (!this.oTo().trim() && !this.oType()) { this.flash('Give a new owner, a new ownership type, or both.'); return; }
+    this.saving.set(true);
+    this.api.requestChange({ assets: [{ assetId: a.assetId, assetTag: a.assetTag, assetName: a.assetName }], toOwner: this.oTo().trim() || null,
+      toOwnershipType: this.oType() || null, effectiveDate: this.oDate() || null, reason: this.oReason().trim() || null }).subscribe({
+      next: (x) => { this.saving.set(false); this.ownOpen.set(false); this.flash(`${x[0]?.requestNumber ?? 'Ownership change'} submitted for approval.`); this.refresh(); },
+      error: (e) => { this.saving.set(false); this.flash(mcError(e, 'The ownership change could not be requested.')); }
+    });
+  }
+  /** Approve or reject a pending ownership change (rejecting needs remarks). */
+  decide(changeId: string | null | undefined, approve: boolean): void {
+    if (!changeId) return;
+    const remarks = this.decision().trim() || null;
+    if (!approve && !remarks) { this.flash('Enter remarks to reject the ownership change.'); return; }
+    this.saving.set(true);
+    (approve ? this.api.approve(changeId, { remarks }) : this.api.reject(changeId, { remarks })).subscribe({
+      next: (c) => { this.saving.set(false); this.decision.set(''); this.flash(`${c.requestNumber} ${approve ? 'approved' : 'rejected'}.`); this.refresh(); },
+      error: (e) => { this.saving.set(false); this.flash(mcError(e, `The ownership change could not be ${approve ? 'approved' : 'rejected'}.`)); }
+    });
+  }
+
+  exportBoard(): void {
+    if (this.tab() === 'history') { this.flash('Export is available for the asset tabs.'); return; }
+    this.api.exportBoard(this.query()).subscribe({
+      next: (res) => mcSaveFile(res.body!, res.headers.get('Content-Disposition'), `assignment-ownership-${this.tab()}.csv`),
+      error: (e) => this.flash(mcError(e, 'The export could not be downloaded.'))
+    });
+  }
+  private flash(m: string): void { this.toast.set(m); setTimeout(() => this.toast.set(''), 3500); }
 }
