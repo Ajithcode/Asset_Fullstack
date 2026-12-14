@@ -1,24 +1,19 @@
-import { Component, computed, effect, inject, signal, untracked } from '@angular/core';
+import { Component, DestroyRef, computed, effect, inject, signal, untracked } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
-import { DateScopeService, SiteScopeService, siteIdOf } from 'shared-ui';
+import { Observable, Subject, catchError, debounceTime, forkJoin, of, switchMap } from 'rxjs';
+import { AccessService, AuthService, DateScopeService } from 'shared-ui';
 import { MovementNav } from '../movement-nav/movement-nav';
 import { RowMenu } from '../row-menu/row-menu';
+import { mcError, mcSaveFile } from '../mc-api';
+import {
+  AssetMovement, AssetMovementApi, AssetMovementRequest, BoardView, MovementAssetOption, MovementAttachment, MovementBoardRow, MovementBusinessUnit,
+  MovementPlace, MovementWorkflow, fmtDate, fmtDateTime, initialsOf, placeText, rangeParams, typeKey
+} from './asset-movement.api';
 
-type MType = 'Transfer' | 'Relocation' | 'Deployment' | 'Return';
-type RStatus = 'Pending Approval' | 'In Progress' | 'Approved' | 'Completed' | 'Rejected' | 'Cancelled';
 type Tab = 'requests' | 'mine' | 'awaiting';
 type ActKind = 'cancel' | 'reschedule';
-interface DocFile { name: string; size: string; }
-interface Req {
-  no: string; date: string; type: MType; assets: number; from: string; to: string; by: string; status: RStatus; priority: string; title: string; unit: string; reason: string;
-  /** Reason category (Movement Type & Reason). */
-  reasonCode?: string;
-  /** Requested movement date / expected arrival / expected return – ISO yyyy-mm-dd. */
-  moveDate?: string; arrival?: string; returnReq?: boolean; returnDate?: string;
-  srcCust?: string; dstCust?: string; transport?: string; vehicle?: string; docs?: DocFile[];
-  /** Last cancel / reschedule note and how many times the request was rescheduled. */
-  note?: string; resched?: number;
-}
+const VIEW: Record<Tab, BoardView> = { requests: 'requests', mine: 'my-requests', awaiting: 'awaiting-my-approval' };
 
 @Component({
   selector: 'app-movement-request',
@@ -31,147 +26,282 @@ interface Req {
 export class MovementRequest {
   /** Row actions (⋯) menu */
   readonly rowMenu = new RowMenu();
-  /** Site chosen in the header; records whose location names no known site stay visible. */
-  private readonly siteScope = inject(SiteScopeService);
-  /** Date range chosen in the header: requests raised in it. */
+  private readonly api = inject(AssetMovementApi);
+  private readonly destroyRef = inject(DestroyRef);
+  /** Date range chosen in the header: requests raised in it (sent to the service as from / to). */
   private readonly dateScope = inject(DateScopeService);
+  private readonly access = inject(AccessService);
+  private readonly auth = inject(AuthService);
 
-  readonly me = 'Demo Admin';
-  readonly rows = signal<Req[]>([
-    { no: 'MR-2026-0118', date: '18 Nov 2026, 10:24 AM', type: 'Transfer', assets: 5, from: 'Plant A › Store', to: 'Plant A › Line-02', by: 'Rohan Desai', status: 'Pending Approval', priority: 'Normal', title: 'Transfer CNC machines to Line-02', unit: 'Manufacturing', reason: 'Production capacity increase at Line-02.',
-      reasonCode: 'Operational Requirement', moveDate: '2026-11-20', arrival: '2026-11-20', returnReq: false, srcCust: 'Rohan Desai', dstCust: 'Kabir S.', transport: 'Internal Transfer', vehicle: 'DCS-VAN-01', docs: [{ name: 'Movement_Plan.pdf', size: '1.2 MB' }] },
-    { no: 'MR-2026-0117', date: '17 Nov 2026, 04:10 PM', type: 'Relocation', assets: 12, from: 'HQ › Floor 3', to: 'HQ › Floor 5', by: 'Neha K.', status: 'In Progress', priority: 'High', title: 'Relocate IT desks to Floor 5', unit: 'IT Services', reason: 'Team relocation after refurbishment.',
-      reasonCode: 'Relocation / Re-organisation', moveDate: '2026-11-18', arrival: '2026-11-18', returnReq: false, srcCust: 'Neha K.', dstCust: 'Neha K.', transport: 'Vendor Relocation', vehicle: '3PL - Aramex', docs: [{ name: 'Floor_Plan.pdf', size: '0.8 MB' }] },
-    { no: 'MR-2026-0116', date: '16 Nov 2026, 11:36 AM', type: 'Deployment', assets: 3, from: 'Central Store', to: 'Site B › Workshop', by: 'Vikram J.', status: 'Approved', priority: 'Normal', title: 'Deploy tool kits to Site B', unit: 'Operations', reason: 'New workshop commissioning.',
-      reasonCode: 'Project Deployment', moveDate: '2026-11-21', arrival: '2026-11-22', returnReq: true, returnDate: '2027-02-28', srcCust: 'Isha Verma', dstCust: 'Vikram J.', transport: 'Truck Delivery', vehicle: 'DCS-VAN-02', docs: [{ name: 'Deployment_Checklist.pdf', size: '0.4 MB' }] },
-    { no: 'MR-2026-0115', date: '15 Nov 2026, 02:20 PM', type: 'Return', assets: 1, from: 'Project Site-01', to: 'Main Store', by: 'Sanjay P.', status: 'Completed', priority: 'Low', title: 'Return trolley to Main Store', unit: 'Projects', reason: 'Project completed.',
-      reasonCode: 'Return to Store', moveDate: '2026-11-16', arrival: '2026-11-16', returnReq: false, srcCust: 'Sanjay P.', dstCust: 'Isha Verma', transport: 'Hand Carry', vehicle: '—', docs: [{ name: 'Return_Note.pdf', size: '0.2 MB' }] },
-    { no: 'MR-2026-0114', date: '14 Nov 2026, 09:05 AM', type: 'Transfer', assets: 8, from: 'Plant B › Line-01', to: 'Plant B › Line-03', by: 'Meera I.', status: 'Rejected', priority: 'Normal', title: 'Move packaging units to Line-03', unit: 'Packaging', reason: 'Line-01 shutdown for maintenance.',
-      reasonCode: 'Maintenance / Repair', moveDate: '2026-11-17', arrival: '2026-11-17', returnReq: true, returnDate: '2026-12-15', srcCust: 'Meera I.', dstCust: 'Meera I.', transport: 'Internal Transfer', vehicle: 'DCS-VAN-03', docs: [] },
-    { no: 'MR-2026-0113', date: '13 Nov 2026, 08:40 AM', type: 'Transfer', assets: 2, from: 'HQ › Store', to: 'HQ › Floor 2', by: 'Demo Admin', status: 'Pending Approval', priority: 'Low', title: 'Move monitors to Floor 2', unit: 'IT Services', reason: 'New joiners.',
-      reasonCode: 'Operational Requirement', moveDate: '2026-11-19', arrival: '2026-11-19', returnReq: false, srcCust: 'Isha Verma', dstCust: 'Demo Admin', transport: 'Hand Carry', vehicle: '—', docs: [] }
+  /** Signed-in user: the service records the request under this user. */
+  readonly me = computed(() => this.access.access()?.displayName || this.auth.getUser()?.userName || '–');
+
+  /* ---- list ---- */
+  readonly rows = signal<MovementBoardRow[]>([]);
+  readonly total = signal(0);
+  readonly totalPages = signal(1);
+  readonly loading = signal(false);
+  readonly error = signal('');
+
+  /** Submitted requests (drafts excluded), each counted once by its current status: Total = sum of the status tiles. */
+  readonly kpis = signal<{ label: string; value: string; tone: string }[]>([
+    { label: 'Total Requests', value: '–', tone: 'purple' }, { label: 'Approved', value: '–', tone: 'green' }, { label: 'In Progress', value: '–', tone: 'blue' },
+    { label: 'Pending Approval', value: '–', tone: 'amber' }, { label: 'Rejected', value: '–', tone: 'red' }, { label: 'Completed', value: '–', tone: 'lilac' },
+    { label: 'Cancelled', value: '–', tone: 'grey' }
   ]);
 
-  /**
-   * One reporting period for every KPI tile. Each request raised in the period is counted once,
-   * by its current status, so Total = sum of the status tiles.
-   */
-  readonly period = { name: 'November 2026', range: '01–30 Nov 2026', match: 'Nov 2026' };
-  /** Sample counts for requests raised in the period that are not in the sample list below. */
-  private readonly periodBase: Record<RStatus, number> = { 'Pending Approval': 10, Approved: 33, 'In Progress': 17, Completed: 53, Rejected: 5, Cancelled: 4 };
-  readonly kpis = computed(() => {
-    const c: Record<RStatus, number> = { ...this.periodBase };
-    for (const r of this.rows()) if (r.date.includes(this.period.match)) c[r.status]++;
-    const total = c['Pending Approval'] + c.Approved + c['In Progress'] + c.Completed + c.Rejected + c.Cancelled;
-    return [
-      { label: 'Total Requests', value: total, tone: 'purple' }, { label: 'Approved', value: c.Approved, tone: 'green' }, { label: 'In Progress', value: c['In Progress'], tone: 'blue' },
-      { label: 'Pending Approval', value: c['Pending Approval'], tone: 'amber' }, { label: 'Rejected', value: c.Rejected, tone: 'red' }, { label: 'Completed', value: c.Completed, tone: 'lilac' },
-      { label: 'Cancelled', value: c.Cancelled, tone: 'grey' }
-    ];
-  });
-  readonly types: MType[] = ['Transfer', 'Relocation', 'Deployment', 'Return'];
-  readonly reasons = ['Operational Requirement', 'Maintenance / Repair', 'Project Deployment', 'Relocation / Re-organisation', 'Return to Store', 'Disposal Staging'];
-  readonly units = ['Manufacturing', 'IT Services', 'Operations', 'Projects', 'Packaging'];
-  readonly locations = ['Plant A › Store', 'Plant A › Line-02', 'Plant B › Line-01', 'Plant B › Line-03', 'HQ › Floor 3', 'HQ › Floor 5', 'Central Store', 'Main Store'];
-  readonly custodians = ['Rohan Desai', 'Kabir S.', 'Neha K.', 'Vikram J.', 'Sanjay P.', 'Meera I.', 'Isha Verma', 'Demo Admin'];
-  readonly transports = ['Internal Transfer', 'Hand Carry', 'Truck Delivery', 'Vendor Relocation', 'Courier', '3PL Logistics'];
-  readonly availableAssets = ['CNC-00123', 'CNC-00124', 'CNC-00125', 'CNC-00126', 'CNC-00127', 'LT-00341', 'FL-00056', 'PR-00218'];
+  /* ---- form sources ---- */
+  readonly types = signal<string[]>([]);
+  readonly priorities = signal<string[]>([]);
+  readonly units = signal<MovementBusinessUnit[]>([]);
+  readonly locations = signal<MovementPlace[]>([]);
+  readonly drafts = signal<AssetMovement[]>([]);
+  readonly assetOptions = signal<MovementAssetOption[]>([]);
+  readonly assetTotal = signal(0);
+  readonly assetsLoading = signal(false);
   readonly stepNames = ['Request Details', 'Select Assets', 'Movement Details', 'Review & Submit'];
 
-  tab = signal<Tab>('requests'); search = signal(''); pageSize = signal(5); page = signal(1); selectedNo = signal('MR-2026-0118'); toast = signal('');
-  step = signal(1); tried = signal(false);
-  fType = signal<MType>('Transfer'); fPriority = signal('Normal'); fTitle = signal('Transfer CNC machines to Line-02'); fUnit = signal('Manufacturing');
-  fReason = signal('Production capacity increase at Line-02.'); fAssets = signal<string[]>(['CNC-00123', 'CNC-00124', 'CNC-00125', 'CNC-00126', 'CNC-00127']);
-  fFrom = signal('Plant A › Store'); fTo = signal('Plant A › Line-02'); fDate = signal('2026-11-20');
-  fReasonCode = signal('Operational Requirement'); fArrival = signal('2026-11-20');
-  fSrcCust = signal('Rohan Desai'); fDstCust = signal('Kabir S.'); fTransport = signal('Internal Transfer'); fVehicle = signal('DCS-VAN-01');
-  fReturn = signal(false); fReturnDate = signal(''); fDocs = signal<DocFile[]>([{ name: 'Movement_Plan.pdf', size: '1.2 MB' }]);
+  tab = signal<Tab>('requests'); search = signal(''); pageSize = signal(5); page = signal(1); selectedId = signal<string | null>(null); toast = signal('');
+  step = signal(1); tried = signal(false); busy = signal(false);
+  draftId = signal<string | null>(null);
+  fType = signal(''); fPriority = signal('Normal'); fTitle = signal(''); fUnit = signal('');
+  fReason = signal(''); fAssets = signal<MovementAssetOption[]>([]);
+  fFrom = signal(''); fTo = signal(''); fDate = signal(''); fArrival = signal('');
+  fDocs = signal<MovementAttachment[]>([]); uploading = signal(0);
   assetQuery = signal(''); bulkFile = signal('');
 
-  /** Cancel / reschedule dialog. */
-  act = signal<{ kind: ActKind; no: string } | null>(null); actReason = signal(''); actDate = signal(''); actArrival = signal(''); actTried = signal(false);
+  /** Selected request: details and its Workflow & Approvals panel (the configured template when none is selected). */
+  readonly sel = signal<AssetMovement | null>(null);
+  readonly workflow = signal<MovementWorkflow | null>(null);
 
-  /** Records in the header site: either end names it (records naming no known site stay visible). */
-  readonly siteRows = computed(() => this.rows().filter((r) => { if (!this.dateScope.matches(r.date)) return false; const ends = [r.from, r.to].filter((t) => siteIdOf(t)); return !ends.length || ends.some((t) => this.siteScope.matches(t)); }));
+  /** Cancel / reschedule dialog. */
+  act = signal<{ kind: ActKind; id: string; no: string } | null>(null); actReason = signal(''); actDate = signal(''); actArrival = signal(''); actTried = signal(false);
+
+  private readonly reload$ = new Subject<void>();
+  private readonly assetSearch$ = new Subject<string>();
 
   constructor() {
-    effect(() => { this.siteScope.selected(); this.dateScope.value(); untracked(() => this.page.set(1)); });
+    this.reload$.pipe(
+      switchMap(() => {
+        this.loading.set(true); this.error.set('');
+        return this.api.board({ view: VIEW[this.tab()], stage: 'request', search: this.search().trim(), page: this.page(), pageSize: this.pageSize(), ...rangeParams(this.dateScope.range()) })
+          .pipe(catchError((e) => { this.error.set(mcError(e, 'Could not load movement requests.')); return of(null); }));
+      }),
+      takeUntilDestroyed()
+    ).subscribe((res) => {
+      this.loading.set(false);
+      this.rows.set(res?.rows ?? []); this.total.set(res?.totalCount ?? 0); this.totalPages.set(res?.totalPages ?? 1);
+      if (res && res.page !== this.page()) this.page.set(res.page);
+      if (res && !this.selectedId() && res.rows.length) this.select(res.rows[0].id);
+    });
+    this.assetSearch$.pipe(
+      debounceTime(300),
+      switchMap((q) => {
+        this.assetsLoading.set(true);
+        return this.api.assetOptions({ search: q.trim(), pageSize: 50, excludeMovementId: this.draftId() ?? undefined })
+          .pipe(catchError((e) => { this.flash(mcError(e, 'Could not load assets.')); return of(null); }));
+      }),
+      takeUntilDestroyed()
+    ).subscribe((p) => { this.assetsLoading.set(false); this.assetOptions.set(p?.assets ?? []); this.assetTotal.set(p?.totalCount ?? 0); });
+
+    effect(() => { this.dateScope.value(); untracked(() => { this.page.set(1); this.load(); }); });
+    this.loadSummary();
+    this.loadDrafts();
+    this.api.options().pipe(takeUntilDestroyed()).subscribe({
+      next: (o) => { this.types.set(o.movementTypes); this.priorities.set(o.priorities); if (!this.fType()) this.fType.set(o.movementTypes[0] ?? ''); },
+      error: (e) => this.flash(mcError(e, 'Could not load movement types.'))
+    });
+    this.api.businessUnits().pipe(takeUntilDestroyed()).subscribe({ next: (u) => this.units.set(u), error: () => this.units.set([]) });
+    this.api.places().pipe(takeUntilDestroyed()).subscribe({ next: (p) => this.locations.set(p), error: () => this.locations.set([]) });
+    this.api.workflowTemplate().pipe(takeUntilDestroyed()).subscribe({ next: (w) => { if (!this.selectedId()) this.workflow.set(w); }, error: () => undefined });
+    this.assetSearch$.next('');
   }
 
-  readonly filtered = computed(() => {
-    const q = this.search().trim().toLowerCase(), t = this.tab();
-    return this.siteRows().filter((r) => (t === 'requests' || (t === 'mine' && r.by === this.me) || (t === 'awaiting' && r.status === 'Pending Approval')) && (!q || [r.no, r.from, r.to, r.title, r.by].some((v) => v.toLowerCase().includes(q))));
+  readonly pages = computed(() => Math.max(1, this.totalPages()));
+  readonly flow = computed(() =>
+    (this.workflow()?.stages ?? []).map((s) => ({
+      t: s.role ? `${s.label} (${s.role})` : s.label,
+      s: s.badge ?? (s.at ? fmtDateTime(s.at) : s.assigneeName ?? (s.state === 'skipped' ? 'Not Required' : '')),
+      cls: s.state === 'done' ? 'done' : s.state === 'current' ? 'cur' : ''
+    }))
+  );
+  readonly actRow = computed(() => { const a = this.act(), s = this.sel(); return a && s?.id === a.id ? s : null; });
+  readonly selNote = computed(() => {
+    const s = this.sel();
+    if (!s) return '';
+    if (s.cancellationReason) return `Cancelled: ${s.cancellationReason}`;
+    if (s.rejectionReason) return `Rejected: ${s.rejectionReason}`;
+    return s.remarks ?? '';
   });
-  readonly pages = computed(() => Math.max(1, Math.ceil(this.filtered().length / this.pageSize())));
-  readonly visible = computed(() => { const s = (this.page() - 1) * this.pageSize(); return this.filtered().slice(s, s + this.pageSize()); });
-  readonly sel = computed(() => this.siteRows().find((r) => r.no === this.selectedNo()) ?? this.siteRows()[0] ?? this.rows()[0]);
-  readonly flow = computed(() => {
-    const s = this.sel().status;
-    const idx = s === 'Pending Approval' ? 1 : s === 'Rejected' || s === 'Cancelled' ? 1 : s === 'Approved' || s === 'In Progress' ? 2 : 3;
-    const second = s === 'Cancelled' ? 'Cancelled' : 'Pending Approval';
-    return [['Submitted', this.sel().date], [second, 'Operations Head'], ['Approval', '(Asset Manager)'], ['Completed', '(Movement)']].map((x, i) => ({ t: x[0], s: x[1], cls: i < idx ? 'done' : i === idx ? 'cur' : '' }));
-  });
-  readonly shownAssets = computed(() => { const q = this.assetQuery().trim().toLowerCase(); return this.availableAssets.filter((a) => !q || a.toLowerCase().includes(q)); });
-  readonly actRow = computed(() => { const a = this.act(); return a ? this.rows().find((r) => r.no === a.no) ?? null : null; });
 
-  setTab(t: Tab): void { this.tab.set(t); this.page.set(1); }
-  go(p: number): void { this.page.set(Math.min(this.pages(), Math.max(1, p))); }
+  load(): void { this.reload$.next(); }
+  loadSummary(): void {
+    this.api.summary().pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (s) => this.kpis.set([
+        { label: 'Total Requests', value: String(s.total), tone: 'purple' }, { label: 'Approved', value: String(s.approved), tone: 'green' }, { label: 'In Progress', value: String(s.inTransit), tone: 'blue' },
+        { label: 'Pending Approval', value: String(s.requested), tone: 'amber' }, { label: 'Rejected', value: String(s.rejected), tone: 'red' }, { label: 'Completed', value: String(s.received), tone: 'lilac' },
+        { label: 'Cancelled', value: String(s.cancelled), tone: 'grey' }
+      ]),
+      error: () => undefined
+    });
+  }
+  loadDrafts(): void { this.api.drafts().pipe(takeUntilDestroyed(this.destroyRef)).subscribe({ next: (d) => this.drafts.set(d), error: () => this.drafts.set([]) }); }
+
+  setTab(t: Tab): void { this.tab.set(t); this.page.set(1); this.load(); }
+  setSearch(v: string): void { this.search.set(v); this.page.set(1); this.load(); }
+  setPageSize(n: number): void { this.pageSize.set(n); this.page.set(1); this.load(); }
+  go(p: number): void { const n = Math.min(this.pages(), Math.max(1, p)); if (n !== this.page()) { this.page.set(n); this.load(); } }
   pageNumbers(): number[] { return Array.from({ length: this.pages() }, (_, i) => i + 1); }
-  initials(n: string): string { return n.replace(/[^A-Za-z ]/g, '').split(' ').filter(Boolean).slice(0, 2).map((p) => p[0]).join('').toUpperCase(); }
-  statusClass(s: RStatus): string { return { 'Pending Approval': 'pa', 'In Progress': 'ip', Approved: 'ap', Completed: 'cp', Rejected: 'rj', Cancelled: 'un' }[s]; }
-  toggleAsset(id: string): void { this.fAssets.update((l) => (l.includes(id) ? l.filter((x) => x !== id) : [...l, id])); }
-  selectShown(): void { this.fAssets.update((l) => [...new Set([...l, ...this.shownAssets()])]); }
+  initials(n?: string | null): string { return initialsOf(n); }
+  typeKey(t?: string | null): string { return typeKey(t); }
+  dt(iso?: string | null): string { return fmtDateTime(iso); }
+  fmt(iso?: string | null): string { return fmtDate(iso); }
+  where(l: AssetMovement['fromLocation'] | undefined): string { return placeText(l); }
+  statusClass(s: string): string { return ({ 'Pending Approval': 'pa', 'In Transit': 'ip', Approved: 'ap', Completed: 'cp', Rejected: 'rj', Cancelled: 'un' } as Record<string, string>)[s] ?? 'un'; }
+  canCancel(s?: string | null): boolean { return s === 'Pending Approval' || s === 'Approved' || s === 'In Transit' || s === 'Requested'; }
+  canReschedule(s?: string | null): boolean { return s === 'Pending Approval' || s === 'Requested'; }
+
+  select(id: string): void {
+    this.selectedId.set(id);
+    forkJoin([this.api.get(id), this.api.workflow(id)]).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: ([m, w]) => { if (this.selectedId() === id) { this.sel.set(m); this.workflow.set(w); } },
+      error: (e) => this.flash(mcError(e, 'Could not load the request.'))
+    });
+  }
+
+  exportCsv(): void {
+    this.api.boardExport({ view: VIEW[this.tab()], stage: 'request', search: this.search().trim(), ...rangeParams(this.dateScope.range()) }).subscribe({
+      next: (r) => mcSaveFile(r.body as Blob, r.headers.get('Content-Disposition'), 'movement-requests.csv'),
+      error: (e) => this.flash(mcError(e, 'Export failed.'))
+    });
+  }
+
+  /* ---- Create Movement Request ---- */
+  setAssetQuery(v: string): void { this.assetQuery.set(v); this.assetSearch$.next(v); }
+  isPicked(a: MovementAssetOption): boolean { return this.fAssets().some((x) => x.assetId === a.assetId); }
+  toggleAsset(a: MovementAssetOption): void {
+    if (a.openMovementNumber && !this.isPicked(a)) return;
+    this.fAssets.update((l) => (l.some((x) => x.assetId === a.assetId) ? l.filter((x) => x.assetId !== a.assetId) : [...l, a]));
+  }
+  selectShown(): void { this.fAssets.update((l) => [...l, ...this.assetOptions().filter((a) => !a.openMovementNumber && !l.some((x) => x.assetId === a.assetId))]); }
   clearAssets(): void { this.fAssets.set([]); }
-  /** UI only: pretend the uploaded list matched every available asset. */
+  /** Bulk import: a CSV of asset codes / tags / ids, matched against the registered assets. */
   importBulk(e: Event): void {
-    const f = (e.target as HTMLInputElement).files?.[0];
+    const input = e.target as HTMLInputElement, f = input.files?.[0];
+    input.value = '';
     if (!f) return;
-    this.bulkFile.set(f.name); this.fAssets.set([...this.availableAssets]);
-    this.flash(`${f.name}: ${this.availableAssets.length} asset IDs matched and selected.`);
+    this.bulkFile.set(f.name);
+    f.text().then((txt) => {
+      const ids = new Set(txt.split(/[\s,;"]+/).map((x) => x.trim().toLowerCase()).filter(Boolean));
+      this.api.assetOptions({ pageSize: 200 }).subscribe({
+        next: (p) => {
+          const hit = p.assets.filter((a) => !a.openMovementNumber && [a.assetId, a.assetCode, a.assetTag].some((v) => v && ids.has(v.toLowerCase())));
+          this.fAssets.update((l) => [...l, ...hit.filter((a) => !l.some((x) => x.assetId === a.assetId))]);
+          this.flash(`${f.name}: ${hit.length} asset(s) matched and selected.`);
+        },
+        error: (err) => this.flash(mcError(err, 'Could not match the imported assets.'))
+      });
+    });
   }
   onFiles(e: Event): void {
     const input = e.target as HTMLInputElement, list: File[] = input.files ? Array.from(input.files) : [];
-    this.fDocs.update((d) => [...d, ...list.map((f) => ({ name: f.name, size: this.size(f.size) }))]);
     input.value = '';
+    for (const f of list) {
+      this.uploading.update((n) => n + 1);
+      this.api.upload(f).subscribe({
+        next: (a) => { this.uploading.update((n) => n - 1); this.fDocs.update((d) => [...d, a]); },
+        error: (err) => { this.uploading.update((n) => n - 1); this.flash(mcError(err, `${f.name} could not be uploaded.`)); }
+      });
+    }
   }
-  removeDoc(name: string): void { this.fDocs.update((d) => d.filter((x) => x.name !== name)); }
-  setReturn(v: boolean): void { this.fReturn.set(v); if (!v) this.fReturnDate.set(''); }
-  canChange(r: Req): boolean { return r.status === 'Pending Approval' || r.status === 'Approved'; }
-  fmt(iso?: string): string {
-    if (!iso) return '—';
-    const d = new Date(iso + 'T00:00:00');
-    return isNaN(d.getTime()) ? iso : d.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
-  }
+  removeDoc(url: string): void { this.fDocs.update((d) => d.filter((x) => x.fileUrl !== url)); }
+  size(b?: number | null): string { return b == null ? '–' : b >= 1048576 ? (b / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(b / 1024)) + ' KB'; }
 
   valid(s: number): boolean {
-    if (s === 1) return !!this.fTitle().trim() && !!this.fReason().trim() && !!this.fReasonCode();
+    if (s === 1) return !!this.fType() && !!this.fTitle().trim() && !!this.fReason().trim() && !!this.fUnit() && !!this.fPriority();
     if (s === 2) return this.fAssets().length > 0;
-    if (s === 3) return !!this.fFrom() && !!this.fTo() && this.fFrom() !== this.fTo() && !!this.fDate() && this.arrivalOk() && !!this.fSrcCust() && !!this.fDstCust() && !!this.fTransport() && this.returnOk();
+    if (s === 3) return !!this.fFrom() && !!this.fTo() && this.fFrom() !== this.fTo() && !!this.fDate() && this.arrivalOk();
     return true;
   }
   arrivalOk(): boolean { return !!this.fArrival() && this.fArrival() >= this.fDate(); }
-  returnOk(): boolean { return !this.fReturn() || (!!this.fReturnDate() && this.fReturnDate() >= this.fArrival()); }
   goStep(n: number): void { if (n <= this.step() || this.valid(this.step())) { this.step.set(n); this.tried.set(false); } else this.tried.set(true); }
   next(): void { if (this.step() === 4) { this.submit(); } else this.goStep(this.step() + 1); }
   back(): void { this.step.update((s) => Math.max(1, s - 1)); }
-  cancel(): void { this.step.set(1); this.tried.set(false); }
+  cancel(): void { this.resetForm(); }
+  newRequest(): void { this.resetForm(); }
+
+  private body(assets = this.fAssets()): AssetMovementRequest {
+    const place = (label: string) => this.locations().find((l) => l.label === label)?.location ?? null;
+    const bu = this.units().find((u) => (u.id ?? u.name) === this.fUnit()) ?? null;
+    return {
+      movementType: this.fType() || null, priority: this.fPriority() || null, title: this.fTitle().trim() || null, reason: this.fReason().trim() || null,
+      businessUnit: bu ? { id: bu.id ?? null, code: bu.code ?? null, name: bu.name } : null,
+      assets: assets.map((a) => ({ assetId: a.assetId, assetTag: a.assetTag || a.assetCode || null, assetName: a.assetName ?? null, category: a.category ?? null })),
+      fromLocation: place(this.fFrom()), toLocation: place(this.fTo()),
+      scheduledDate: this.fDate() || null, requiredBy: this.fArrival() || null, attachments: this.fDocs()
+    };
+  }
   submit(): void {
     for (const s of [1, 2, 3]) if (!this.valid(s)) { this.step.set(s); this.tried.set(true); return; }
-    const no = 'MR-2026-' + String(119 + this.rows().length - 6).padStart(4, '0');
-    const date = new Date().toLocaleString('en-GB', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
-    this.rows.update((l) => [{
-      no, date, type: this.fType(), assets: this.fAssets().length, from: this.fFrom(), to: this.fTo(), by: this.me, status: 'Pending Approval' as const, priority: this.fPriority(), title: this.fTitle(), unit: this.fUnit(), reason: this.fReason(),
-      reasonCode: this.fReasonCode(), moveDate: this.fDate(), arrival: this.fArrival(), returnReq: this.fReturn(), returnDate: this.fReturn() ? this.fReturnDate() : undefined,
-      srcCust: this.fSrcCust(), dstCust: this.fDstCust(), transport: this.fTransport(), vehicle: this.fVehicle(), docs: [...this.fDocs()]
-    }, ...l]);
-    this.selectedNo.set(no); this.step.set(1); this.tab.set('requests'); this.page.set(1);
-    this.flash(`${no} submitted for approval.`);
+    if (this.busy() || this.uploading()) return;
+    const draft = this.draftId(), body = this.body();
+    const call: Observable<AssetMovement> = draft ? this.api.update(draft, body).pipe(switchMap(() => this.api.submit(draft))) : this.api.create(body);
+    this.busy.set(true);
+    call.subscribe({
+      next: (m) => { this.busy.set(false); this.afterSave(m.id); this.flash(`${m.movementNumber} submitted for approval.`); },
+      error: (e) => { this.busy.set(false); this.flash(mcError(e, 'The request could not be submitted.')); }
+    });
+  }
+  saveDraft(): void {
+    if (this.busy() || this.uploading()) return;
+    const draft = this.draftId(), body = this.body();
+    this.busy.set(true);
+    (draft ? this.api.update(draft, body) : this.api.createDraft(body)).subscribe({
+      next: (m) => { this.busy.set(false); this.draftId.set(m.id); this.loadDrafts(); this.flash(`Draft ${m.movementNumber} saved.`); },
+      error: (e) => { this.busy.set(false); this.flash(mcError(e, 'The draft could not be saved.')); }
+    });
+  }
+  /** Bulk Request: one request per selected asset, saved together (nothing is saved if any one is invalid). */
+  submitBulk(): void {
+    for (const s of [1, 2, 3]) if (!this.valid(s)) { this.step.set(s); this.tried.set(true); this.flash('Fill in the request (with at least one asset) first; Bulk Request sends one request per selected asset.'); return; }
+    if (this.busy() || this.uploading()) return;
+    this.busy.set(true);
+    this.api.bulk(this.fAssets().map((a) => this.body([a]))).subscribe({
+      next: (list) => { this.busy.set(false); this.afterSave(list[0]?.id ?? null); this.flash(`${list.length} movement request(s) submitted for approval.`); },
+      error: (e) => { this.busy.set(false); this.flash(mcError(e, 'The bulk request could not be submitted.')); }
+    });
+  }
+  resumeDraft(id: string): void {
+    const d = this.drafts().find((x) => x.id === id);
+    if (!d) return;
+    const label = (l: AssetMovement['fromLocation']) => this.locations().find((p) => p.location.siteId === l?.siteId && (p.location.buildingId ?? null) === (l?.buildingId ?? null) && (p.location.floorId ?? null) === (l?.floorId ?? null))?.label ?? '';
+    this.draftId.set(d.id);
+    this.fType.set(d.movementType || this.types()[0] || ''); this.fPriority.set(d.priority || 'Normal'); this.fTitle.set(d.title ?? ''); this.fReason.set(d.reason ?? '');
+    this.fUnit.set(d.businessUnit ? d.businessUnit.id ?? d.businessUnit.name : '');
+    this.fAssets.set(d.assets.map((a) => ({ assetId: a.assetId, assetCode: a.assetTag ?? a.assetId, assetTag: a.assetTag, assetName: a.assetName, category: a.category })));
+    this.fFrom.set(label(d.fromLocation)); this.fTo.set(label(d.toLocation));
+    this.fDate.set(d.scheduledDate?.slice(0, 10) ?? ''); this.fArrival.set(d.requiredBy?.slice(0, 10) ?? '');
+    this.fDocs.set(d.attachments ?? []);
+    this.step.set(1); this.tried.set(false);
+  }
+  private afterSave(id: string | null): void {
+    this.resetForm(); this.loadDrafts(); this.loadSummary();
+    this.tab.set('requests'); this.page.set(1);
+    if (id) this.select(id);
+    this.load();
+  }
+  private resetForm(): void {
+    this.draftId.set(null); this.step.set(1); this.tried.set(false);
+    this.fType.set(this.types()[0] ?? ''); this.fPriority.set('Normal'); this.fTitle.set(''); this.fUnit.set(''); this.fReason.set('');
+    this.fAssets.set([]); this.fFrom.set(''); this.fTo.set(''); this.fDate.set(''); this.fArrival.set(''); this.fDocs.set([]); this.bulkFile.set('');
   }
 
-  openAct(kind: ActKind, r: Req): void {
-    this.selectedNo.set(r.no);
-    this.act.set({ kind, no: r.no }); this.actReason.set(''); this.actTried.set(false);
-    this.actDate.set(r.moveDate ?? ''); this.actArrival.set(r.arrival ?? r.moveDate ?? '');
+  /* ---- cancel / reschedule ---- */
+  openAct(kind: ActKind, r: { id: string; no: string }): void {
+    if (this.selectedId() !== r.id) this.select(r.id);
+    this.act.set({ kind, id: r.id, no: r.no }); this.actReason.set(''); this.actTried.set(false);
+    const s = this.sel()?.id === r.id ? this.sel() : null;
+    this.actDate.set(s?.scheduledDate?.slice(0, 10) ?? ''); this.actArrival.set(s?.requiredBy?.slice(0, 10) ?? '');
   }
   closeAct(): void { this.act.set(null); }
   actValid(): boolean {
@@ -180,21 +310,32 @@ export class MovementRequest {
     return a.kind === 'cancel' || (!!this.actDate() && !!this.actArrival() && this.actArrival() >= this.actDate());
   }
   confirmAct(): void {
-    const a = this.act(), r = this.actRow();
-    if (!a || !r) return;
+    const a = this.act();
+    if (!a || this.busy()) return;
     if (!this.actValid()) { this.actTried.set(true); return; }
     const why = this.actReason().trim();
-    if (a.kind === 'cancel') {
-      this.rows.update((l) => l.map((x) => (x.no === r.no ? { ...x, status: 'Cancelled' as const, note: `Cancelled by ${this.me}: ${why}` } : x)));
-      this.flash(`${r.no} cancelled.`);
-    } else {
-      const note = `Rescheduled ${this.fmt(r.moveDate)} → ${this.fmt(this.actDate())}: ${why}`;
-      this.rows.update((l) => l.map((x) => (x.no === r.no ? { ...x, moveDate: this.actDate(), arrival: this.actArrival(), note, resched: (x.resched ?? 0) + 1 } : x)));
-      this.flash(`${r.no} rescheduled to ${this.fmt(this.actDate())}.`);
+    let call: Observable<AssetMovement>;
+    if (a.kind === 'cancel') call = this.api.cancel(a.id, why);
+    else {
+      const m = this.actRow();
+      if (!m) { this.flash('The request is still loading. Try again.'); return; }
+      // PUT replaces the whole form: send the request as stored with the new dates; the reason is kept in Remarks.
+      call = this.api.update(m.id, {
+        movementType: m.movementType, assets: m.assets, fromLocation: m.fromLocation, toLocation: m.toLocation, reason: m.reason, priority: m.priority,
+        scheduledDate: this.actDate(), requiredBy: this.actArrival(), remarks: `Rescheduled: ${why}`, attachments: m.attachments, title: m.title,
+        businessUnit: m.businessUnit, requestedByName: m.requestedByName
+      });
     }
-    this.act.set(null);
+    this.busy.set(true);
+    call.subscribe({
+      next: (m) => {
+        this.busy.set(false); this.act.set(null);
+        this.flash(a.kind === 'cancel' ? `${m.movementNumber} cancelled.` : `${m.movementNumber} rescheduled to ${this.fmt(m.scheduledDate)}.`);
+        this.loadSummary(); this.load(); this.select(m.id);
+      },
+      error: (e) => { this.busy.set(false); this.flash(mcError(e, a.kind === 'cancel' ? 'The request could not be cancelled.' : 'The request could not be rescheduled.')); }
+    });
   }
 
-  private size(b: number): string { return b >= 1048576 ? (b / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(b / 1024)) + ' KB'; }
-  private flash(m: string): void { this.toast.set(m); setTimeout(() => this.toast.set(''), 3000); }
+  private flash(m: string): void { this.toast.set(m); setTimeout(() => this.toast.set(''), 4000); }
 }

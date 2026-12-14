@@ -2,16 +2,16 @@
   <app-movement-nav current="Receipt / History" />
   <header class="head">
     <div><h1>Asset Movement – Receipt / History</h1><p>Record asset receipt, verify delivered assets and view complete movement history and status.</p></div>
-    <div class="actions"><button class="btn primary" (click)="recordReceipt()">＋ Record Receipt</button><button class="btn">Export ▾</button></div>
+    <div class="actions"><button class="btn primary" (click)="recordReceipt()">＋ Record Receipt</button><button class="btn" (click)="exportCsv()">Export ▾</button></div>
   </header>
-  <div class="kpis">@for (k of kpis; track k.label) { <div [class]="'kpi ' + k.tone"><strong>{{ k.value }}</strong><span>{{ k.label }}</span></div> }</div>
+  <div class="kpis">@for (k of kpis(); track k.label) { <div [class]="'kpi ' + k.tone"><strong>{{ k.value }}</strong><span>{{ k.label }}</span></div> }</div>
 
   <div class="filters">
-    <label>Movement Type<select [ngModel]="d().type" (ngModelChange)="upd('type', $event)"><option value="">All Types</option><option>Transfer</option><option>Relocation</option><option>Deployment</option><option>Return</option></select></label>
-    <label>Status<select [ngModel]="d().status" (ngModelChange)="upd('status', $event)"><option value="">All Status</option><option>Received</option><option>Partially Received</option><option>Pending Receipt</option><option>Exception</option></select></label>
-    <label>From Location<select [ngModel]="d().from" (ngModelChange)="upd('from', $event)"><option value="">All Locations</option>@for (c of locs; track c) { <option>{{ c }}</option> }</select></label>
-    <label>To Location<select [ngModel]="d().to" (ngModelChange)="upd('to', $event)"><option value="">All Locations</option>@for (c of locs; track c) { <option>{{ c }}</option> }</select></label>
-    <label>Date<input type="date" [ngModel]="d().date" (ngModelChange)="upd('date', $event)" /></label>
+    <label>Movement Type<select [ngModel]="d().type" (ngModelChange)="upd('type', $event)"><option value="">All Types</option>@for (t of types(); track t) { <option [value]="t">{{ t }}</option> }</select></label>
+    <label>Status<select [ngModel]="d().status" (ngModelChange)="upd('status', $event)"><option value="">All Status</option>@for (s of statusOptions; track s.value) { <option [value]="s.value">{{ s.label }}</option> }</select></label>
+    <label>From Location<select [ngModel]="d().from" (ngModelChange)="upd('from', $event)"><option value="">All Locations</option>@for (c of locs(); track c) { <option [value]="c">{{ c }}</option> }</select></label>
+    <label>To Location<select [ngModel]="d().to" (ngModelChange)="upd('to', $event)"><option value="">All Locations</option>@for (c of locs(); track c) { <option [value]="c">{{ c }}</option> }</select></label>
+    <label>Received Date<input type="date" [ngModel]="d().date" (ngModelChange)="upd('date', $event)" /></label>
     <button class="btn primary wide" (click)="apply()">Apply</button><button class="btn" (click)="reset()">⟳ Reset</button>
   </div>
 
@@ -21,18 +21,22 @@
         <button [class.on]="tab() === 'receipt'" (click)="setTab('receipt')">Receipt (Received Assets)</button>
         <button [class.on]="tab() === 'history'" (click)="setTab('history')">Movement History (All)</button>
       </div>
-      <input class="search" type="search" placeholder="Search by Receipt No., Request No., Asset ID..." [ngModel]="search()" (ngModelChange)="search.set($event); page.set(1)" />
+      <input class="search" type="search" placeholder="Search by Request No., Asset ID, Location..." [ngModel]="search()" (ngModelChange)="setSearch($event)" />
     </div>
     <div class="table-wrap"><table>
-      <thead><tr><th>Receipt No.</th><th>Request No.</th><th>Movement Type</th><th>From Location</th><th>To Location</th><th>Assets (Qty)</th><th>Received Date</th><th>Received By</th><th>Receipt Status</th><th>Actions</th></tr></thead>
+      <thead><tr><th>Request No.</th><th>Movement Type</th><th>From Location</th><th>To Location</th><th>Assets (Qty)</th><th>Received Date</th><th>Received By</th><th>Receipt Status</th><th>Actions</th></tr></thead>
       <tbody>
-        @for (r of visible(); track r.no) {
-          <tr [class.sel]="r.no === selectedNo()" (click)="selectedNo.set(r.no)">
-            <td class="id">{{ r.no }}</td><td>{{ r.req }}</td><td><span [class]="'mt ' + r.type.toLowerCase()">{{ r.type }}</span></td><td>{{ r.from }}</td><td>{{ r.to }}</td><td>{{ r.qty }}</td>
-            <td class="nowrap">{{ r.date }}</td><td class="nowrap"><span class="av">{{ initials(r.by) }}</span>{{ r.by }}</td><td><span [class]="'st ' + statusClass(r.status)">{{ r.status }}</span></td>
-            <td class="nowrap" (click)="$event.stopPropagation()"><button class="rm-btn" title="More actions" [class.on]="rowMenu.open() === r.no" (click)="rowMenu.toggle(r.no, $event)">⋯</button>@if (rowMenu.open() === r.no) { <div class="rm-pop" role="menu" [class.up]="rowMenu.pos().up" [style.top.px]="rowMenu.pos().top" [style.left.px]="rowMenu.pos().left" (click)="rowMenu.close()"><button type="button" role="menuitem" (click)="selectedNo.set(r.no)"><span class="ico">👁</span>View Details</button><button type="button" role="menuitem" (click)="toast.set('Printing ' + r.no)"><span class="ico">🖨</span>Print</button></div> }</td>
-          </tr>
-        } @empty { <tr><td colspan="10" class="empty">No receipts found.</td></tr> }
+        @if (loading() && !rows().length) { <tr><td colspan="9" class="empty">Loading receipts…</td></tr> }
+        @else if (error()) { <tr><td colspan="9" class="empty">{{ error() }} <button class="btn" (click)="load()">Retry</button></td></tr> }
+        @else {
+          @for (r of visible(); track r.id) {
+            <tr [class.sel]="r.id === selectedId()" (click)="select(r.id)">
+              <td class="id">{{ r.movementNumber }}</td><td><span [class]="'mt ' + typeKey(r.movementType)">{{ r.movementType || '–' }}</span></td><td>{{ where(r.fromLocation) }}</td><td>{{ where(r.toLocation) }}</td><td>{{ r.assets.length }}</td>
+              <td class="nowrap">{{ dt(r.receivedAt) }}</td><td class="nowrap">@if (r.receivedBy) { <span class="av">{{ initials(r.receivedBy) }}</span>{{ r.receivedBy }} } @else { – }</td><td><span [class]="'st ' + statusClass(rcStatus(r))">{{ rcStatus(r) }}</span></td>
+              <td class="nowrap" (click)="$event.stopPropagation()"><button class="rm-btn" title="More actions" [class.on]="rowMenu.open() === r.id" (click)="rowMenu.toggle(r.id, $event)">⋯</button>@if (rowMenu.open() === r.id) { <div class="rm-pop" role="menu" [class.up]="rowMenu.pos().up" [style.top.px]="rowMenu.pos().top" [style.left.px]="rowMenu.pos().left" (click)="rowMenu.close()"><button type="button" role="menuitem" (click)="select(r.id)"><span class="ico">👁</span>View Details</button><button type="button" role="menuitem" (click)="select(r.id); print()"><span class="ico">🖨</span>Print</button></div> }</td>
+            </tr>
+          } @empty { <tr><td colspan="9" class="empty">No receipts found.</td></tr> }
+        }
       </tbody>
     </table></div>
     <footer class="pager">
@@ -42,62 +46,63 @@
     </footer>
   </div>
 
+  @if (sel(); as s) {
   <div class="lower four" style="grid-template-columns: 1.1fr 1.1fr 0.9fr 1fr">
     <div class="panel card">
-      <h2>📋 Receipt Details ({{ sel().no }})</h2>
+      <h2>📋 Receipt Details ({{ s.movementNumber }})</h2>
       <dl class="grow">
-        <dt>Receipt No.</dt><dd>{{ sel().no }}</dd><dt>Request No.</dt><dd>{{ sel().req }}</dd><dt>Movement Type</dt><dd>{{ sel().type }}</dd><dt>From Location</dt><dd>{{ sel().from }}</dd>
-        <dt>To Location</dt><dd>{{ sel().to }}</dd><dt>Received Date</dt><dd>{{ sel().date }}</dd><dt>Received By</dt><dd>{{ sel().by }}</dd><dt>Remarks</dt><dd>{{ sel().remarks }}</dd>
+        <dt>Request No.</dt><dd>{{ s.movementNumber }}</dd><dt>Movement Type</dt><dd>{{ s.movementType || '–' }}</dd><dt>From Location</dt><dd>{{ where(s.fromLocation) }}</dd>
+        <dt>To Location</dt><dd>{{ where(s.toLocation) }}</dd><dt>Received Date</dt><dd>{{ dt(s.receivedAt) }}</dd><dt>Received By</dt><dd>{{ s.receivedBy || '–' }}</dd><dt>Status</dt><dd>{{ rcStatus(s) }}</dd><dt>Remarks</dt><dd>{{ s.remarks || '–' }}</dd>
       </dl>
     </div>
     <div class="panel card">
-      <h2>📦 Received Assets ({{ recon().received }} / {{ sel().qty }})</h2>
-      @if (editable()) { <p class="rc-hint">Verify each asset at receipt: tick what arrived and record its condition. Unticked assets are logged as missing (partial receipt).</p> }
+      <h2>📦 Received Assets ({{ recon().received }} / {{ recon().expected }})</h2>
+      @if (editable()) { <p class="rc-hint">Verify the delivered assets and record the condition on arrival. All assets on the movement are received together.</p> }
       <div class="rc-scroll grow">
-        <table class="mini-tbl"><thead><tr><th>#</th><th>Asset ID</th><th>Asset Name</th><th>Category</th><th>Received</th><th>Condition</th></tr></thead>
-          <tbody>@for (a of assetList(); track a.id; let i = $index) {
-            <tr [class]="condClass(a)">
-              <td>{{ i + 1 }}</td><td class="id">{{ a.id }}</td><td>{{ a.name }}</td><td>{{ a.category }}</td>
-              @if (editable()) {
-                <td><input type="checkbox" [checked]="a.got" (change)="setGot(a.id, $any($event.target).checked)" /></td>
-                <td>@if (a.got) { <select class="cond-sel" [ngModel]="a.cond" (ngModelChange)="setCond(a.id, $event)">@for (c of conds; track c) { <option>{{ c }}</option> }</select> } @else { <span class="cond miss">Missing</span> }</td>
-              } @else {
-                <td>{{ a.got ? '✓' : '✕' }}</td>
-                <td><span [class]="'cond ' + condClass(a)" [title]="a.note">{{ a.got ? a.cond : 'Missing' }}</span></td>
-              }
+        <table class="mini-tbl"><thead><tr><th>#</th><th>Asset ID</th><th>Asset Name</th><th>Category</th><th>Condition</th></tr></thead>
+          <tbody>@for (a of s.assets; track a.assetId; let i = $index) {
+            <tr [class]="condClass(s.receivedCondition)">
+              <td>{{ i + 1 }}</td><td class="id">{{ a.assetTag || a.assetId }}</td><td>{{ a.assetName || '–' }}</td><td>{{ a.category || '–' }}</td>
+              <td><span [class]="'cond ' + condClass(s.receivedCondition)">{{ s.receivedCondition || '–' }}</span></td>
             </tr>
-          }</tbody></table>
+          } @empty { <tr><td colspan="5" class="empty">No assets.</td></tr> }</tbody></table>
       </div>
-      @if (editable()) { <div class="foot"><button class="btn primary" (click)="confirmReceipt()">Confirm Receipt ({{ recon().received }}/{{ sel().qty }})</button></div> }
+      @if (editable()) {
+        <div class="form">
+          <label>Condition on Arrival<select class="cond-sel" [ngModel]="rcCond()" (ngModelChange)="rcCond.set($event)">@for (c of conds; track c) { <option [value]="c">{{ c }}</option> }</select></label>
+          <label>Received At<input type="datetime-local" [ngModel]="rcAt()" (ngModelChange)="rcAt.set($event)" /></label>
+          <label class="full">Remarks<input placeholder="Optional" [ngModel]="rcRemarks()" (ngModelChange)="rcRemarks.set($event)" /></label>
+        </div>
+        <div class="foot"><button class="btn primary" [disabled]="busy()" (click)="confirmReceipt()">{{ busy() ? 'Saving…' : 'Confirm Receipt (' + recon().expected + ')' }}</button></div>
+      }
       @if (toast()) { <div class="toast">{{ toast() }}</div> }
     </div>
     <div class="stack">
-      <div class="panel card"><h2>📎 Documents ({{ sel().docs.length }})</h2>
-        <ul class="docs">@for (x of sel().docs; track x.name) { <li>📄 <a>{{ x.name }}</a><small>({{ x.size }})</small><button class="ic" title="Download">⬇</button></li> } @empty { <li><small>No documents.</small></li> }</ul>
+      <div class="panel card"><h2>📎 Documents ({{ s.attachments.length }})</h2>
+        <ul class="docs">@for (x of s.attachments; track x.fileUrl) { <li>📄 <a [href]="x.fileUrl" target="_blank" rel="noopener">{{ x.fileName }}</a><small>({{ size(x.fileSize) }})</small><a class="ic" title="Download" [href]="x.fileUrl" target="_blank" rel="noopener" download>⬇</a></li> } @empty { <li><small>No documents.</small></li> }</ul>
       </div>
       <div class="panel card grow"><h2>🛡 Inspection / Verification</h2>
-        <dl><dt>Inspection Done</dt><dd><span class="cond">{{ yn(sel().inspection) }}</span></dd><dt>Condition Verified</dt><dd><span class="cond">{{ yn(sel().verified) }}</span></dd><dt>Discrepancy</dt><dd><span class="cond" [class.dmg]="sel().discrepancy">{{ yn(sel().discrepancy) }}</span></dd></dl>
+        <dl><dt>Condition on Arrival</dt><dd><span class="cond" [class.dmg]="condClass(s.receivedCondition) === 'dmg'">{{ s.receivedCondition || '–' }}</span></dd><dt>Inspection Done</dt><dd>–</dd><dt>Discrepancy</dt><dd>–</dd></dl>
+        <p class="rc-hint">Inspection records are not available yet.</p>
       </div>
     </div>
     <div class="panel card">
       <h2>🕘 Movement History</h2>
-      <ol class="steps grow">@for (x of sel().trail; track x.t) { <li [class.cur]="x.done"><i></i><div><b>{{ x.t }}</b><span>{{ x.n }}</span></div></li> }</ol>
+      <ol class="steps grow">@for (x of trail(); track x.t) { <li [class.cur]="x.done"><i></i><div><b>{{ x.t }}</b><span>{{ x.n }}</span></div></li> }</ol>
     </div>
   </div>
 
   <div class="lower rc-extra">
     <div class="panel card">
-      <h2>⚖ Missing / Damaged Reconciliation ({{ sel().no }})</h2>
+      <h2>⚖ Missing / Damaged Reconciliation ({{ s.movementNumber }})</h2>
       <div class="rc-counts">
         <div><b>{{ recon().expected }}</b>Expected</div>
         <div class="ok"><b>{{ recon().received }}</b>Received</div>
-        <div [class.bad]="recon().missing > 0"><b>{{ recon().missing }}</b>Missing</div>
-        <div [class.bad]="recon().damaged > 0"><b>{{ recon().damaged }}</b>Damaged</div>
+        <div><b>–</b>Missing</div>
+        <div><b>–</b>Damaged</div>
       </div>
       <table class="mini-tbl"><thead><tr><th>Asset ID</th><th>Discrepancy</th><th>Remarks</th><th>Action</th></tr></thead>
-        <tbody>@for (x of recon().issues; track x.id) {
-          <tr><td class="id">{{ x.id }}</td><td><span [class]="'cond ' + (x.issue === 'Missing' ? 'miss' : 'dmg')">{{ x.issue }}</span></td><td>{{ x.note }}</td><td>{{ x.action }}</td></tr>
-        } @empty { <tr><td colspan="4" class="empty">✓ Expected and received quantities match – no discrepancies.</td></tr> }</tbody></table>
+        <tbody><tr><td colspan="4" class="empty">Per-asset missing / damaged tracking is not available yet.</td></tr></tbody></table>
     </div>
     <div class="panel card">
       <h2>🔄 Updates on Completion</h2>
@@ -109,4 +114,7 @@
       </ul>
     </div>
   </div>
+  } @else if (!loading()) {
+    <div class="panel card"><p class="rc-hint">Select a movement to see its receipt and history.</p></div>
+  }
 </section>

@@ -1,26 +1,16 @@
 import { Component, computed, effect, inject, signal, untracked } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
-import { DateScopeService, SiteScopeService, siteIdOf } from 'shared-ui';
+import { Subject, catchError, forkJoin, of, switchMap } from 'rxjs';
+import { DateScopeService } from 'shared-ui';
 import { MovementNav } from '../movement-nav/movement-nav';
 import { RowMenu } from '../row-menu/row-menu';
+import { mcError, mcSaveFile } from '../mc-api';
+import { AssetMovement, AssetMovementApi, fmtDateTime, initialsOf, isoDay, placeText, rangeParams, typeKey } from '../movement-request/asset-movement.api';
 
-type MType = 'Transfer' | 'Relocation' | 'Deployment' | 'Return';
-type RcStatus = 'Received' | 'Partially Received' | 'Pending Receipt' | 'Exception';
 type Tab = 'receipt' | 'history';
-type Cond = 'Good' | 'Fair' | 'Damaged';
-interface Doc { name: string; size: string; }
-/** One asset on the receipt: whether it arrived and its condition at receipt. */
-interface RItem { id: string; name: string; category: string; got: boolean; cond: Cond; note: string; }
-interface Rc {
-  no: string; req: string; type: MType; from: string; to: string; qty: number; date: string; by: string; status: RcStatus; remarks: string;
-  docs: Doc[]; inspection: boolean; verified: boolean; discrepancy: boolean; trail: { t: string; n: string; done: boolean }[];
-  items: RItem[];
-}
-const trail = (to: string, by: string) => [
-  { t: `Received at ${to}`, n: `${by}`, done: true }, { t: 'In Transit', n: 'DCS-VAN-01', done: true },
-  { t: 'Dispatched from Store', n: 'Rohan Desai', done: true }, { t: 'Request Approved', n: 'Demo Admin', done: true }, { t: 'Movement Request Created', n: 'Rohan Desai', done: false }
-];
-const items = (qty: number, got: boolean): RItem[] => Array.from({ length: qty }, (_, i) => ({ id: 'CNC-' + String(123 + i).padStart(5, '0'), name: 'CNC Machine', category: 'Production Eq.', got, cond: 'Good' as Cond, note: '' }));
+/** Receipt status shown: stored In Transit is Pending Receipt; other stored statuses show as they are. */
+type RcStatus = 'Received' | 'Pending Receipt' | string;
 
 @Component({
   selector: 'app-receipt-history',
@@ -33,114 +23,150 @@ const items = (qty: number, got: boolean): RItem[] => Array.from({ length: qty }
 export class ReceiptHistory {
   /** Row actions (⋯) menu */
   readonly rowMenu = new RowMenu();
-  /** Site chosen in the header; records whose location names no known site stay visible. */
-  private readonly siteScope = inject(SiteScopeService);
-  /** Date range chosen in the header: receipts recorded in it. */
+  private readonly api = inject(AssetMovementApi);
+  /** Date range chosen in the header: requests raised in it (sent to the service as from / to). */
   private readonly dateScope = inject(DateScopeService);
 
-  readonly rows = signal<Rc[]>([
-    { no: 'RC-2026-0098', req: 'MR-2026-0118', type: 'Transfer', from: 'Plant A › Store', to: 'Plant A › Line-02', qty: 5, date: '18 Nov 2026, 01:45 PM', by: 'Isha Verma', status: 'Received', remarks: 'Received in good condition with complete accessories.', docs: [{ name: 'GRN_RC-2026-0098.pdf', size: '256 KB' }, { name: 'Delivery_Note.pdf', size: '420 KB' }, { name: 'Inspection_Report.pdf', size: '510 KB' }], inspection: true, verified: true, discrepancy: false, trail: trail('Line-02', 'Isha Verma'), items: items(5, true) },
-    { no: 'RC-2026-0097', req: 'MR-2026-0117', type: 'Relocation', from: 'HQ › Floor 3', to: 'HQ › Floor 5', qty: 12, date: '18 Nov 2026, 11:20 AM', by: 'Neha K.', status: 'Received', remarks: 'All desks set up.', docs: [{ name: 'GRN_RC-2026-0097.pdf', size: '210 KB' }], inspection: true, verified: true, discrepancy: false, trail: trail('Floor 5', 'Neha K.'), items: items(12, true) },
-    { no: 'RC-2026-0096', req: 'MR-2026-0116', type: 'Deployment', from: 'Central Store', to: 'Site B › Workshop', qty: 3, date: '17 Nov 2026, 04:50 PM', by: 'Vikram J.', status: 'Received', remarks: '—', docs: [{ name: 'GRN_RC-2026-0096.pdf', size: '198 KB' }], inspection: true, verified: true, discrepancy: false, trail: trail('Workshop', 'Vikram J.'), items: items(3, true) },
-    { no: 'RC-2026-0095', req: 'MR-2026-0115', type: 'Transfer', from: 'Plant B › Line-01', to: 'Plant B › Line-03', qty: 8, date: '17 Nov 2026, 02:40 PM', by: 'Meera I.', status: 'Partially Received', remarks: '7 of 8 received; 1 damaged in transit, 1 not yet received.', docs: [{ name: 'GRN_RC-2026-0095.pdf', size: '240 KB' }], inspection: true, verified: true, discrepancy: true,
-      trail: [{ t: 'Partially received at Line-03 (7/8)', n: 'Meera I.', done: true }, ...trail('Line-03', 'Meera I.').slice(1)],
-      items: items(8, true).map((x, i) => (i === 6 ? { ...x, cond: 'Damaged' as Cond, note: 'Dented side panel – transit damage' } : i === 7 ? { ...x, got: false, note: 'Not on vehicle at receipt' } : x)) },
-    { no: 'RC-2026-0094', req: 'MR-2026-0114', type: 'Return', from: 'Project Site-01', to: 'Main Store', qty: 1, date: '16 Nov 2026, 03:30 PM', by: 'Sanjay P.', status: 'Received', remarks: '—', docs: [{ name: 'GRN_RC-2026-0094.pdf', size: '120 KB' }], inspection: true, verified: true, discrepancy: false, trail: trail('Main Store', 'Sanjay P.'), items: items(1, true) },
-    { no: 'RC-2026-0093', req: 'MR-2026-0112', type: 'Transfer', from: 'Plant A › Line-01', to: 'Plant A › Store', qty: 2, date: '16 Nov 2026, 10:00 AM', by: 'Kabir S.', status: 'Pending Receipt', remarks: 'Awaiting acknowledgement.', docs: [], inspection: false, verified: false, discrepancy: false, trail: trail('Store', 'Kabir S.').map((x, i) => ({ ...x, done: i > 1 })), items: items(2, true) }
+  readonly rows = signal<AssetMovement[]>([]);
+  readonly loading = signal(false);
+  readonly error = signal('');
+  readonly types = signal<string[]>([]);
+  readonly kpis = signal<{ label: string; value: string; tone: string }[]>([
+    { label: 'Total Movements', value: '–', tone: 'purple' }, { label: 'Received', value: '–', tone: 'green' }, { label: 'In Transit', value: '–', tone: 'blue' },
+    { label: 'Pending Receipt', value: '–', tone: 'amber' }, { label: 'Exception / Dispute', value: '–', tone: 'red' }, { label: 'History Records', value: '–', tone: 'lilac' }
   ]);
-  readonly kpis = [
-    { label: 'Total Movements', value: '132', tone: 'purple' }, { label: 'Received', value: '108', tone: 'green' }, { label: 'In Transit', value: '18', tone: 'blue' },
-    { label: 'Pending Receipt', value: '04', tone: 'amber' }, { label: 'Exception / Dispute', value: '02', tone: 'red' }, { label: 'History Records', value: '132', tone: 'lilac' }
-  ];
-  readonly locs = [...new Set(this.rows().flatMap((r) => [r.from, r.to]))];
-  readonly conds: Cond[] = ['Good', 'Fair', 'Damaged'];
+  /** Stored statuses for the Status filter (Pending Receipt = In Transit). */
+  readonly statusOptions = [{ label: 'Received', value: 'Received' }, { label: 'Pending Receipt', value: 'In Transit' }, { label: 'Approved', value: 'Approved' }, { label: 'Pending Approval', value: 'Requested' }, { label: 'Rejected', value: 'Rejected' }, { label: 'Cancelled', value: 'Cancelled' }];
+  /** Condition noted on arrival (free text on the service, e.g. "Good", "Damaged"). */
+  readonly conds = ['Good', 'Fair', 'Damaged'];
 
-  d = signal({ type: '', status: '', from: '', to: '', date: '2026-11-18' });
-  applied = signal({ type: '', status: '', from: '', to: '' });
-  tab = signal<Tab>('receipt'); search = signal(''); pageSize = signal(5); page = signal(1); selectedNo = signal('RC-2026-0098'); toast = signal('');
-  /** Unsaved receipt verification per receipt no. */
-  draft = signal<Record<string, RItem[]>>({});
+  d = signal({ type: '', status: '', from: '', to: '', date: '' });
+  applied = signal({ type: '', status: '', from: '', to: '', date: '' });
+  tab = signal<Tab>('receipt'); search = signal(''); pageSize = signal(5); page = signal(1); selectedId = signal<string | null>(null); toast = signal('');
+  busy = signal(false);
+  /** Receive form for a movement In Transit (POST /{id}/receive). */
+  rcCond = signal('Good'); rcAt = signal(''); rcRemarks = signal('');
 
-  /** Records in the header site: either end names it (records naming no known site stay visible). */
-  readonly siteRows = computed(() => this.rows().filter((r) => { if (!this.dateScope.matches(r.date)) return false; const ends = [r.from, r.to].filter((t) => siteIdOf(t)); return !ends.length || ends.some((t) => this.siteScope.matches(t)); }));
+  private readonly reload$ = new Subject<void>();
 
   constructor() {
-    effect(() => { this.siteScope.selected(); this.dateScope.value(); untracked(() => this.page.set(1)); });
+    this.reload$.pipe(
+      switchMap(() => {
+        const f = this.applied();
+        this.loading.set(true); this.error.set('');
+        // Receipt tab: received movements; History: every submitted movement. Status and type filter on the service.
+        const status = f.status || (this.tab() === 'receipt' ? 'Received' : undefined);
+        return forkJoin([
+          this.api.list({ ...rangeParams(this.dateScope.range()), status, movementType: f.type || undefined, search: this.search().trim() || undefined }),
+          this.api.summary()
+        ]).pipe(catchError((e) => { this.error.set(mcError(e, 'Could not load receipts.')); return of(null); }));
+      }),
+      takeUntilDestroyed()
+    ).subscribe((res) => {
+      this.loading.set(false);
+      this.rows.set(res?.[0] ?? []);
+      const s = res?.[1];
+      if (s) this.kpis.set([
+        { label: 'Total Movements', value: String(s.total), tone: 'purple' }, { label: 'Received', value: String(s.received), tone: 'green' }, { label: 'In Transit', value: String(s.inTransit), tone: 'blue' },
+        { label: 'Pending Receipt', value: String(s.inTransit), tone: 'amber' }, { label: 'Exception / Dispute', value: '–', tone: 'red' }, { label: 'History Records', value: String(s.total), tone: 'lilac' }
+      ]);
+      const sel = this.selectedId();
+      if (!sel || !this.filtered().some((r) => r.id === sel)) this.selectedId.set(this.filtered()[0]?.id ?? null);
+      this.resetReceive();
+    });
+    effect(() => { this.dateScope.value(); untracked(() => { this.page.set(1); this.load(); }); });
+    this.api.options().pipe(takeUntilDestroyed()).subscribe({ next: (o) => this.types.set(o.movementTypes), error: () => this.types.set([]) });
   }
 
+  readonly locs = computed(() => [...new Set(this.rows().flatMap((r) => [placeText(r.fromLocation), placeText(r.toLocation)]).filter((x) => x !== '–'))].sort());
   readonly filtered = computed(() => {
-    const f = this.applied(), q = this.search().trim().toLowerCase(), t = this.tab();
-    return this.siteRows().filter((r) =>
-      (t === 'history' || r.status === 'Received' || r.status === 'Partially Received') && (!f.type || r.type === f.type) && (!f.status || r.status === f.status) && (!f.from || r.from === f.from) && (!f.to || r.to === f.to) &&
-      (!q || [r.no, r.req, r.by].some((v) => v.toLowerCase().includes(q))));
+    const f = this.applied();
+    return this.rows().filter((r) => (!f.from || placeText(r.fromLocation) === f.from) && (!f.to || placeText(r.toLocation) === f.to) && (!f.date || (!!r.receivedAt && isoDay(new Date(r.receivedAt).getTime()) === f.date)));
   });
   readonly pages = computed(() => Math.max(1, Math.ceil(this.filtered().length / this.pageSize())));
   readonly visible = computed(() => { const s = (this.page() - 1) * this.pageSize(); return this.filtered().slice(s, s + this.pageSize()); });
-  readonly sel = computed(() => this.siteRows().find((r) => r.no === this.selectedNo()) ?? this.siteRows()[0] ?? this.rows()[0]);
-  /** Receipt can be (re)verified while it is pending or only partially received. */
-  readonly editable = computed(() => this.sel().status === 'Pending Receipt' || this.sel().status === 'Partially Received');
-  readonly assetList = computed(() => this.draft()[this.sel().no] ?? this.sel().items);
-  /** Expected vs received reconciliation for the selected receipt. */
-  readonly recon = computed(() => {
-    const l = this.assetList(), got = l.filter((a) => a.got);
-    const issues = l.filter((a) => !a.got || a.cond === 'Damaged').map((a) => ({
-      id: a.id, issue: a.got ? 'Damaged' : 'Missing', note: a.note || '—',
-      action: a.got ? 'Quarantine & raise maintenance / insurance claim' : 'Investigate with carrier; raise loss incident'
-    }));
-    return { expected: this.sel().qty, received: got.length, missing: l.length - got.length, damaged: got.filter((a) => a.cond === 'Damaged').length, issues };
-  });
-  /** What completing the receipt writes back to the asset records. */
-  readonly updates = computed(() => {
-    const r = this.sel(), n = this.recon().received, done = r.status === 'Received' || r.status === 'Partially Received';
-    const scope = r.status === 'Partially Received' ? ` (${n} of ${r.qty} assets)` : '';
+  readonly sel = computed(() => this.rows().find((r) => r.id === this.selectedId()) ?? null);
+  /** Receipt can be recorded while the movement is In Transit. */
+  readonly editable = computed(() => this.sel()?.status === 'In Transit');
+  readonly recon = computed(() => { const r = this.sel(), n = r?.assets.length ?? 0; return { expected: n, received: r?.status === 'Received' ? n : 0 }; });
+  /** The movement's trail, newest first, from its own timestamps. */
+  readonly trail = computed(() => {
+    const r = this.sel();
+    if (!r) return [];
     return [
-      { t: 'Current Location', n: `→ ${r.to}${scope}`, done },
-      { t: 'Movement History', n: `${r.req} closed with receipt ${r.no}${scope}`, done },
-      { t: 'Custody Record', n: `Custody transferred to ${r.by}${scope}`, done }
+      { t: r.status === 'Received' ? `Received at ${placeText(r.toLocation)}` : 'Receipt', n: r.receivedAt ? `${r.receivedBy || '–'} · ${fmtDateTime(r.receivedAt)}` : 'Pending', done: !!r.receivedAt },
+      { t: 'In Transit', n: r.dispatchedAt ? (r.carrier || r.trackingReference || 'Dispatched') : 'Pending', done: !!r.dispatchedAt },
+      { t: 'Dispatched', n: r.dispatchedAt ? `${r.dispatchedBy || '–'} · ${fmtDateTime(r.dispatchedAt)}` : 'Pending', done: !!r.dispatchedAt },
+      { t: r.status === 'Rejected' ? 'Request Rejected' : 'Request Approved', n: r.status === 'Rejected' ? r.rejectionReason || '–' : r.approvedAt ? `${r.approvedBy || '–'} · ${fmtDateTime(r.approvedAt)}` : 'Pending', done: !!r.approvedAt || r.status === 'Rejected' },
+      { t: 'Movement Request Created', n: `${r.requestedByName || r.requestedBy || '–'} · ${fmtDateTime(r.requestedAt ?? r.createdAt)}`, done: true },
+      ...(r.status === 'Cancelled' ? [{ t: 'Cancelled', n: r.cancellationReason || '–', done: true }] : [])
+    ];
+  });
+  /** What completing the receipt writes back (done once the movement is Received). */
+  readonly updates = computed(() => {
+    const r = this.sel();
+    if (!r) return [];
+    const done = r.status === 'Received';
+    return [
+      { t: 'Current Location', n: `→ ${placeText(r.toLocation)}`, done },
+      { t: 'Movement History', n: `${r.movementNumber} closed on receipt`, done },
+      { t: 'Custody Record', n: done ? `Received by ${r.receivedBy || '–'}` : 'Transferred on receipt', done }
     ];
   });
 
+  load(): void { this.reload$.next(); }
   upd(k: 'type' | 'status' | 'from' | 'to' | 'date', v: string): void { this.d.update((x) => ({ ...x, [k]: v })); }
-  apply(): void { const { date, ...f } = this.d(); this.applied.set(f); this.page.set(1); }
-  reset(): void { this.d.set({ type: '', status: '', from: '', to: '', date: '2026-11-18' }); this.applied.set({ type: '', status: '', from: '', to: '' }); this.search.set(''); this.page.set(1); }
-  setTab(t: Tab): void { this.tab.set(t); this.page.set(1); }
+  apply(): void { this.applied.set(this.d()); this.page.set(1); this.load(); }
+  reset(): void { const e = { type: '', status: '', from: '', to: '', date: '' }; this.d.set(e); this.applied.set(e); this.search.set(''); this.page.set(1); this.load(); }
+  setSearch(v: string): void { this.search.set(v); this.page.set(1); this.load(); }
+  setTab(t: Tab): void { this.tab.set(t); this.page.set(1); this.load(); }
   go(p: number): void { this.page.set(Math.min(this.pages(), Math.max(1, p))); }
   pageNumbers(): number[] { return Array.from({ length: this.pages() }, (_, i) => i + 1); }
-  initials(n: string): string { return n.replace(/[^A-Za-z ]/g, '').split(' ').filter(Boolean).slice(0, 2).map((p) => p[0]).join('').toUpperCase(); }
-  statusClass(s: RcStatus): string { return s === 'Received' ? 'ap' : s === 'Exception' ? 'rj' : s === 'Partially Received' ? 'pt' : 'pa'; }
-  condClass(a: RItem): string { return !a.got ? 'miss' : a.cond === 'Damaged' ? 'dmg' : a.cond === 'Fair' ? 'fair' : ''; }
+  select(id: string): void { this.selectedId.set(id); this.resetReceive(); }
+  initials(n?: string | null): string { return initialsOf(n); }
+  typeKey(t?: string | null): string { return typeKey(t); }
+  where(l: AssetMovement['fromLocation'] | undefined): string { return placeText(l); }
+  dt(iso?: string | null): string { return fmtDateTime(iso); }
+  rcStatus(r: AssetMovement): RcStatus { return r.status === 'In Transit' ? 'Pending Receipt' : r.status === 'Requested' ? 'Pending Approval' : r.status ?? '–'; }
+  statusClass(s: RcStatus): string { return s === 'Received' ? 'ap' : s === 'Rejected' ? 'rj' : s === 'Pending Receipt' || s === 'Pending Approval' ? 'pa' : s === 'Approved' ? 'ip' : 'un'; }
+  condClass(c?: string | null): string { return /damag/i.test(c ?? '') ? 'dmg' : /fair/i.test(c ?? '') ? 'fair' : ''; }
+  size(b?: number | null): string { return b == null ? '–' : b >= 1048576 ? (b / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(b / 1024)) + ' KB'; }
 
-  setGot(id: string, got: boolean): void { this.patch(id, { got }); }
-  setCond(id: string, cond: Cond): void { this.patch(id, { cond }); }
-  setNote(id: string, note: string): void { this.patch(id, { note }); }
-  /** Confirm the verified receipt: all arrived = Received, otherwise Partially Received with a discrepancy. */
   confirmReceipt(): void {
-    const r = this.sel(), list = this.assetList(), n = list.filter((a) => a.got).length;
-    if (!n) { this.flash('Mark at least one asset as received.'); return; }
-    const status: RcStatus = n === r.qty ? 'Received' : 'Partially Received', rc = this.recon();
-    const discrepancy = rc.missing > 0 || rc.damaged > 0, date = this.now();
-    const head = status === 'Received' ? `Received at ${r.to.split('› ').pop()}` : `Partially received at ${r.to.split('› ').pop()} (${n}/${r.qty})`;
-    this.rows.update((l) => l.map((x) => (x.no === r.no ? {
-      ...x, status, date, items: list, inspection: true, verified: true, discrepancy,
-      remarks: discrepancy ? `${n} of ${r.qty} received; ${rc.damaged} damaged, ${rc.missing} missing.` : 'Received in good condition.',
-      docs: x.docs.length ? x.docs : [{ name: `GRN_${x.no}.pdf`, size: '180 KB' }],
-      trail: [{ t: head, n: x.by, done: true }, ...x.trail.slice(1).map((t) => ({ ...t, done: true }))]
-    } : x)));
-    this.draft.update((m) => { const c = { ...m }; delete c[r.no]; return c; });
-    this.flash(`${r.no}: ${status}. Location, movement history and custody updated${discrepancy ? ' – discrepancy logged' : ''}.`);
+    const r = this.sel();
+    if (!r || !this.editable() || this.busy()) return;
+    const at = this.rcAt() ? new Date(this.rcAt()) : null;
+    this.busy.set(true);
+    this.api.receive(r.id, { receivedCondition: this.rcCond() || null, receivedAt: at && !isNaN(at.getTime()) ? at.toISOString() : null, remarks: this.rcRemarks().trim() || null }).subscribe({
+      next: (m) => { this.busy.set(false); this.flash(`${m.movementNumber}: Received. Location, movement history and custody updated.`); this.load(); },
+      error: (e) => { this.busy.set(false); this.flash(mcError(e, 'The receipt could not be recorded.')); }
+    });
   }
+  /** Opens the first movement waiting for receipt. */
   recordReceipt(): void {
-    const p = this.rows().find((r) => r.status === 'Pending Receipt');
-    if (!p) { this.flash('No pending receipts.'); return; }
-    const date = this.now();
-    this.rows.update((l) => l.map((r) => (r.no === p.no ? { ...r, status: 'Received' as const, date, inspection: true, verified: true, items: r.items.map((a) => ({ ...a, got: true })), docs: [{ name: `GRN_${r.no}.pdf`, size: '180 KB' }], trail: r.trail.map((x) => ({ ...x, done: true })) } : r)));
-    this.selectedNo.set(p.no); this.tab.set('receipt'); this.flash(`${p.no} recorded as received.`);
+    const p = this.rows().find((r) => r.status === 'In Transit');
+    if (p) { this.select(p.id); return; }
+    if (this.tab() === 'receipt' || this.applied().status) {
+      // Received tab hides in-transit movements: switch to history and look again.
+      this.tab.set('history'); this.applied.set({ ...this.applied(), status: 'In Transit' }); this.d.set({ ...this.d(), status: 'In Transit' }); this.load();
+      this.flash('Showing movements pending receipt.');
+      return;
+    }
+    this.flash('No pending receipts.');
   }
-  yn(v: boolean): string { return v ? 'Yes' : 'No'; }
-  private patch(id: string, p: Partial<RItem>): void {
-    const k = this.sel().no, base = this.assetList();
-    this.draft.update((m) => ({ ...m, [k]: base.map((a) => (a.id === id ? { ...a, ...p } : a)) }));
+  exportCsv(): void {
+    const f = this.applied();
+    const status = f.status === 'Received' ? 'Completed' : f.status === 'Requested' ? 'Pending Approval' : f.status || (this.tab() === 'receipt' ? 'Completed' : undefined);
+    this.api.boardExport({ stage: 'receipt', movementType: f.type || undefined, status, search: this.search().trim(), ...rangeParams(this.dateScope.range()) }).subscribe({
+      next: (r) => mcSaveFile(r.body as Blob, r.headers.get('Content-Disposition'), 'movement-receipts.csv'),
+      error: (e) => this.flash(mcError(e, 'Export failed.'))
+    });
   }
-  private now(): string { return new Date().toLocaleString('en-GB', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }); }
-  private flash(m: string): void { this.toast.set(m); setTimeout(() => this.toast.set(''), 3000); }
+  print(): void { window.print(); }
+
+  private resetReceive(): void {
+    const d = new Date(); d.setMinutes(d.getMinutes() - d.getTimezoneOffset());
+    this.rcCond.set('Good'); this.rcRemarks.set(''); this.rcAt.set(d.toISOString().slice(0, 16));
+  }
+  private flash(m: string): void { this.toast.set(m); setTimeout(() => this.toast.set(''), 4000); }
 }
