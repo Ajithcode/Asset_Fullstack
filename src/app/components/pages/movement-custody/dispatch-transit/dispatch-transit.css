@@ -1,0 +1,53 @@
+/* ---- Dispatch / Transit: additions on top of ../mc-shared.css ---- */
+.st.rd { background: #e8e6ee; color: #4b4560; } .st.pt { background: #fff4c2; color: #92400e; }
+.ic:disabled, .btn:disabled { opacity: .35; cursor: default; }
+.btn:disabled:hover { background: #fff; } .btn.primary:disabled:hover { background: #4f2bd8; }
+.part-tag { display: inline-block; margin-left: 6px; padding: 1px 7px; border-radius: 4px; font-size: 11px; font-weight: 700; background: #fff4c2; color: #92400e; vertical-align: middle; }
+.flag-ic { margin-left: 6px; color: #dc2626; font-weight: 700; cursor: help; }
+.hint { color: #6b6478; font-size: 12px; } .hint.warn { color: #b91c1c; }
+.fld-lbl { font-size: 12px; font-weight: 700; }
+
+/* unauthorized movement */
+.ua-panel { border-color: #f3a5a5; }
+.ua-head { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; padding: 10px 16px; background: #fde0e0; color: #991b1b; }
+.ua-head small { color: #7f1d1d; font-size: 12px; }
+.ua-list { list-style: none; margin: 0; padding: 4px 16px; }
+.ua-list li { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; min-height: 38px; font-size: 13px; border-top: 1px solid #fbe3e3; }
+.ua-list li:first-child { border-top: 0; }
+.ua-list small { color: #6b6478; } .ua-list em { font-style: normal; color: #b91c1c; margin-left: auto; }
+
+/* transit tracking */
+.track-meta { display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-top: 10px; font-size: 12px; color: #3d3650; }
+.track-meta .ontime { color: #1e7a45; } .track-meta .late { color: #b91c1c; }
+.flag-note { margin-top: 8px; padding: 6px 10px; border-radius: 6px; background: #fde0e0; color: #b91c1c; font-size: 12.5px; font-weight: 600; }
+.dims { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.dims span { background: #f6f4fa; border: 1px solid #e0daf0; border-radius: 5px; padding: 3px 8px; font-size: 11.5px; color: #6b6478; }
+.dims b { color: #211d2b; }
+
+/* dispatch execution */
+.dx h2 { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+.dx-sub { font-size: 13px; font-weight: 600; color: #6b6478; }
+.dx-grid { display: grid; grid-template-columns: minmax(0, 2fr) minmax(260px, 1fr); gap: 20px; }
+@media (max-width: 1100px) { .dx-grid { grid-template-columns: 1fr; } }
+.scan-row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 10px; }
+.scan-in { flex: 1; min-width: 220px; height: var(--row-h); box-sizing: border-box; }
+.seg { display: inline-flex; border: 1px solid #c9b8f0; border-radius: 6px; overflow: hidden; }
+.seg button { border: 0; background: #fff; padding: 0 12px; height: 32px; font-size: 12.5px; font-weight: 700; color: #4c1d95; cursor: pointer; }
+.seg button + button { border-left: 1px solid #c9b8f0; }
+.seg button.on { background: #4f2bd8; color: #fff; }
+.scan-tbl select, .scan-tbl input { height: 28px; padding: 2px 6px; font-size: 12.5px; }
+.scan-tbl tr.dmg td { background: #fef2f2; }
+.dx-side { display: flex; flex-direction: column; gap: 8px; }
+.dx-count { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.dx-count div { border: 1px solid #e0daf0; border-radius: 8px; padding: 6px 10px; font-size: 12px; color: #6b6478; } .dx-count b { display: block; font-size: 18px; color: #4f2bd8; }
+.dx-done { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin: 0; font-size: 13px; }
+
+/* gate pass */
+.gp-back { position: fixed; inset: 0; background: rgba(33, 29, 43, .45); display: flex; align-items: center; justify-content: center; z-index: 1000; padding: 16px; }
+.gp { width: min(640px, 100%); max-height: 90vh; overflow: auto; }
+.gp-top { display: flex; gap: 18px; align-items: flex-start; margin-bottom: 12px; }
+.gp-top dl { flex: 1; grid-template-columns: 120px 1fr; }
+.gp-qr { display: flex; flex-direction: column; align-items: center; gap: 4px; border: 1px solid #e0daf0; border-radius: 8px; padding: 8px; flex: none; }
+.gp-qr small { font-size: 11px; color: #6b6478; }
+.gp-kind { gap: 14px; font-size: 13px; } .gp-kind label { font-size: 13px; font-weight: 600; display: flex; }
+@media (max-width: 600px) { .gp-top { flex-direction: column; align-items: center; } }

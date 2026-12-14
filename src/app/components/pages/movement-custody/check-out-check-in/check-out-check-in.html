@@ -1,0 +1,175 @@
+<section class="ao">
+  <app-mc-breadcrumb current="Check-Out / Check-In" />
+  <header class="head">
+    <div><h1>Check-Out / Check-In</h1><p>Manage temporary custody of assets with check-out, check-in and overdue tracking.</p></div>
+    <div class="actions">
+      <button class="btn primary" (click)="mode.set('out')">↦ Check-Out Asset</button>
+      <button class="btn" (click)="mode.set('in')">⇄ Check-In Asset</button>
+      <button class="btn">Export ▾</button>
+    </div>
+  </header>
+
+  <div class="kpis">@for (k of kpis(); track k.label) { <div [class]="'kpi ' + k.tone"><strong>{{ k.value }}</strong><span>{{ k.label }}</span></div> }</div>
+  <p class="kpi-note">Active {{ counts().active }} = Due Today {{ counts().due }} + Overdue {{ counts().overdue }} + On schedule {{ counts().onSchedule }}. Due Today and Overdue are subsets of active check-outs; all tabs filter the same dataset.</p>
+
+  <div class="filters">
+    <label>Asset Category<select [ngModel]="d().category" (ngModelChange)="upd('category', $event)"><option value="">All Categories</option>@for (c of categories; track c) { <option>{{ c }}</option> }</select></label>
+    <label>Asset Type<select [ngModel]="d().type" (ngModelChange)="upd('type', $event)"><option value="">All Types</option>@for (c of types; track c) { <option>{{ c }}</option> }</select></label>
+    <label>Custodian / User<select [ngModel]="d().custodian" (ngModelChange)="upd('custodian', $event)"><option value="">All Custodians</option>@for (c of custodians; track c) { <option>{{ c }}</option> }</select></label>
+    <label>Status<select [ngModel]="d().status" (ngModelChange)="upd('status', $event)"><option value="">All Status</option><option>Checked-Out</option><option>Checked-In</option><option>Overdue</option><option>Quarantine</option></select></label>
+    <label>Date<input type="date" [ngModel]="d().range" (ngModelChange)="upd('range', $event)" /></label>
+    <button class="btn primary wide" (click)="apply()">Apply</button>
+    <button class="btn" (click)="reset()">⟳ Reset</button>
+  </div>
+
+  <div class="panel list">
+    <div class="bar">
+      <div class="tabs">
+        <button [class.on]="tab() === 'active'" (click)="setTab('active')">Active Transactions ({{ counts().active }})</button>
+        <button [class.on]="tab() === 'due'" (click)="setTab('due')">Due Today ({{ counts().due }})</button>
+        <button [class.on]="tab() === 'overdue'" (click)="setTab('overdue')">Overdue ({{ counts().overdue }})</button>
+        <button [class.on]="tab() === 'extensions'" (click)="setTab('extensions')">Extensions ({{ counts().extPending }})</button>
+        <button [class.on]="tab() === 'history'" (click)="setTab('history')">History ({{ counts().history }})</button>
+        <button [class.on]="tab() === 'all'" (click)="setTab('all')">All Transactions</button>
+      </div>
+      <input class="search" type="search" placeholder="Search by Asset ID, Name, Custodian..." [ngModel]="search()" (ngModelChange)="search.set($event); page.set(1)" />
+    </div>
+
+    @if (tab() === 'overdue') { <div class="info-strip">🔔 Overdue reminders are sent automatically at the due time and every 24 hrs; items overdue more than 24 hrs are escalated to the custodian's supervisor.</div> }
+    @if (picked().length && tab() !== 'extensions') {
+      <div class="bulk-bar"><b>{{ picked().length }} selected</b>
+        <button class="btn" (click)="bulkCheckIn()">⇄ Bulk Check-In</button><button class="btn" (click)="bulkCheckOut()">↦ Bulk Check-Out</button><button class="btn" (click)="picked.set([])">Clear</button></div>
+    }
+
+    @if (tab() === 'extensions') {
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Request No.</th><th>Transaction No.</th><th>Asset ID</th><th>Asset Name</th><th>Requested By</th><th>Current Return</th><th>Requested Return</th><th>Reason</th><th>Status</th><th>Actions</th></tr></thead>
+          <tbody>
+            @for (e of extRows(); track e.id) {
+              <tr><td class="id">{{ e.id }}</td><td class="id">{{ e.txNo }}</td><td class="id">{{ e.assetId }}</td><td>{{ e.name }}</td>
+                <td class="nowrap"><span class="av">{{ initials(e.by) }}</span>{{ e.by }}</td><td class="nowrap">{{ e.current }}</td><td class="nowrap">{{ e.requested }}</td><td>{{ e.reason }}</td>
+                <td><span [class]="'st ' + extClass(e.status)">{{ e.status }}</span></td>
+                <td class="nowrap">@if (e.status === 'Pending') { <button class="ic ok-ic" title="Approve" (click)="decideExt(e.id, 'Approved')">✓</button><button class="ic no-ic" title="Reject" (click)="decideExt(e.id, 'Rejected')">✕</button> } @else { – }</td></tr>
+            } @empty { <tr><td colspan="10" class="empty">No extension requests.</td></tr> }
+          </tbody>
+        </table>
+      </div>
+    } @else {
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th class="cb"><input type="checkbox" [checked]="allVisiblePicked()" (change)="togglePickAll()" title="Select all on page" /></th><th>Transaction No.</th><th>Asset ID</th><th>Asset Name</th><th>Category</th><th>Checked-Out To</th><th>Purpose</th><th>Check-Out Date &amp; Time</th><th>Expected Return</th><th>Status</th><th>Actions</th></tr></thead>
+          <tbody>
+            @for (t of visible(); track t.no) {
+              <tr [class.sel]="t.no === selectedNo()" (click)="pick(t.no)">
+                <td class="cb" (click)="$event.stopPropagation()"><input type="checkbox" [checked]="picked().includes(t.no)" (change)="togglePick(t.no)" /></td>
+                <td class="id">{{ t.no }}</td><td class="id">{{ t.id }}</td><td>{{ t.name }}</td><td>{{ t.category }}</td>
+                <td class="nowrap"><span class="av">{{ initials(t.to) }}</span>{{ t.to }}</td><td>{{ t.purpose }}</td>
+                <td class="nowrap">{{ t.out }}</td><td class="nowrap">{{ t.expected }}@if (isDue(t)) { <span class="due-tag">Today</span> }</td>
+                <td class="nowrap"><span [class]="'st ' + statusClass(t.status)">{{ t.status }}</span>
+                  @if (t.status === 'Overdue') {
+                    @if (t.notified) { <span class="bell" title="Automatic overdue notification sent">🔔</span> }
+                    @if (t.escalatedTo) { <span class="esc" [title]="'Escalated to ' + t.escalatedTo">⬆ Escalated</span> }
+                  }
+                </td>
+                <td class="nowrap" (click)="$event.stopPropagation()">
+                  <button class="rm-btn" title="More actions" [class.on]="rowMenu.open() === t.no" (click)="rowMenu.toggle(t.no, $event)">⋯</button>@if (rowMenu.open() === t.no) { <div class="rm-pop" role="menu" [class.up]="rowMenu.pos().up" [style.top.px]="rowMenu.pos().top" [style.left.px]="rowMenu.pos().left" (click)="rowMenu.close()"><button type="button" role="menuitem" (click)="pick(t.no)"><span class="ico">👁</span>View Details</button>@if (isActive(t)) { <button type="button" role="menuitem" (click)="checkInRow(t.no)"><span class="ico">⇄</span>Check-In</button><button type="button" role="menuitem" (click)="requestExtension(t.no)"><span class="ico">⏱</span>Request Extension</button>@if (t.status === 'Overdue' && !t.escalatedTo) { <button type="button" role="menuitem" (click)="escalate(t.no)"><span class="ico">⬆</span>Escalate to Supervisor</button> } }</div> }
+                </td>
+              </tr>
+            } @empty { <tr><td colspan="11" class="empty">No transactions found.</td></tr> }
+          </tbody>
+        </table>
+      </div>
+      <footer class="pager">
+        <span>Showing {{ filtered().length ? (page() - 1) * pageSize() + 1 : 0 }} – {{ (page() - 1) * pageSize() + visible().length }} of {{ filtered().length }} records</span>
+        <span class="pages"><button (click)="go(page() - 1)" [disabled]="page() === 1">‹</button>@for (p of pageNumbers(); track p) { <button [class.on]="p === page()" (click)="go(p)">{{ p }}</button> }<button (click)="go(page() + 1)" [disabled]="page() === pages()">›</button></span>
+        <span>Rows per page: <select [ngModel]="pageSize()" (ngModelChange)="pageSize.set(+$event); page.set(1)"><option [value]="5">5</option><option [value]="10">10</option></select></span>
+      </footer>
+    }
+  </div>
+
+  <div class="lower">
+    <div class="panel card">
+      <h2>⇄ Check-Out / Check-In</h2>
+      <div class="radio-row">
+        <label><input type="radio" name="mode" [checked]="mode() === 'out'" (change)="mode.set('out')" /> Check-Out</label>
+        <label><input type="radio" name="mode" [checked]="mode() === 'in'" (change)="mode.set('in')" /> Check-In</label>
+      </div>
+      <div class="form grow">
+        @if (mode() === 'out') {
+          <label class="full">Asset ID / Tag Scan
+            <span class="scan"><input type="text" placeholder="Scan QR / barcode or type Asset ID" [ngModel]="fScan()" (ngModelChange)="fScan.set($event)" (keyup.enter)="scan()" /><button class="btn" type="button" (click)="scan()" title="Scan with mobile camera / reader">📷 Scan</button></span>
+          </label>
+          @if (bulkIds().length) {
+            <div class="full bulk-chips"><b>Bulk check-out ({{ bulkIds().length }}):</b>@for (id of bulkIds(); track id) { <span class="chip-s">{{ id }}</span> }<button class="ic" (click)="clearBulk()" title="Clear bulk selection">✕</button></div>
+          } @else {
+            <label>Select Asset(s) *<select [ngModel]="fAsset()" (ngModelChange)="fAsset.set($event)">@for (t of availableAssets(); track t.no) { <option [value]="t.id">{{ t.id }} – {{ t.name }}</option> }</select></label>
+          }
+          <label>Expected Return Date &amp; Time *<input type="datetime-local" [ngModel]="fReturn()" (ngModelChange)="fReturn.set($event)" /></label>
+          <label>Issued To (Custodian / User) *<select [ngModel]="fWho()" (ngModelChange)="fWho.set($event)">@for (c of custodians; track c) { <option>{{ c }}</option> }</select></label>
+          <label>Issued By *<select [ngModel]="fBy()" (ngModelChange)="fBy.set($event)">@for (s of staff; track s) { <option>{{ s }}</option> }</select></label>
+          <label>Issue Location<select [ngModel]="fLoc()" (ngModelChange)="fLoc.set($event)">@for (l of locationsList; track l) { <option>{{ l }}</option> }</select></label>
+          <label>Asset Condition *<select [ngModel]="fCondOut()" (ngModelChange)="fCondOut.set($event)">@for (c of conditionsOut; track c) { <option>{{ c }}</option> }</select></label>
+          <label>Reservation Reference<select [ngModel]="fRes()" (ngModelChange)="fRes.set($event)"><option value="">None (walk-in)</option>@for (r of reservations; track r) { <option>{{ r }}</option> }</select></label>
+          <label>Purpose *<textarea rows="3" maxlength="250" [ngModel]="fPurpose()" (ngModelChange)="fPurpose.set($event)"></textarea><small>{{ fPurpose().length }} / 250</small></label>
+          <label>Remarks<textarea rows="3" [ngModel]="fRemarks()" (ngModelChange)="fRemarks.set($event)"></textarea></label>
+          <div class="full fld">
+            <span class="fld-l">Receiver Signature *</span>
+            <button type="button" class="sig" [class.signed]="fSigned()" (click)="fSigned.set(!fSigned())">{{ fSigned() ? '✔ Signed by ' + fWho() : '✍ Click / tap to capture receiver signature' }}</button>
+          </div>
+          <p class="full note">ℹ Check-out sets temporary custody to the receiver, marks the asset unavailable and updates the linked reservation to <b>In Use</b>.</p>
+        } @else {
+          <label>Check-Out Reference *<select [ngModel]="fRef()" (ngModelChange)="setRef($event)">@for (t of activeTxs(); track t.no) { <option [value]="t.no">{{ t.no }} – {{ t.id }}</option> }</select></label>
+          <label>Asset<input type="text" [value]="refTx() ? refTx()!.id + ' – ' + refTx()!.name : '–'" disabled /></label>
+          <label>Returned By *<select [ngModel]="fReturnedBy()" (ngModelChange)="fReturnedBy.set($event)">@for (c of custodians; track c) { <option>{{ c }}</option> }</select></label>
+          <label>Received By *<select [ngModel]="fReceivedBy()" (ngModelChange)="fReceivedBy.set($event)">@for (s of staff; track s) { <option>{{ s }}</option> }</select></label>
+          <label>Actual Return Date &amp; Time *<input type="datetime-local" [ngModel]="fActual()" (ngModelChange)="fActual.set($event)" /></label>
+          <label>Return Location<select [ngModel]="fRetLoc()" (ngModelChange)="fRetLoc.set($event)">@for (l of locationsList; track l) { <option>{{ l }}</option> }</select></label>
+          <label>Asset Condition *<select [ngModel]="fCondIn()" (ngModelChange)="setCondIn($event)">@for (c of conditionsIn; track c) { <option>{{ c }}</option> }</select></label>
+          <div class="fld">
+            <span class="fld-l">Maintenance Requirement</span>
+            <label class="toggle"><input type="checkbox" [checked]="fMaint()" (change)="fMaint.set(!fMaint())" /><span>{{ fMaint() ? 'Required' : 'Not required' }}</span></label>
+          </div>
+          @if (fMaint()) { <p class="full maint-msg">🛠 Maintenance request will be raised on check-in.</p> }
+          <div class="full fld">
+            <span class="fld-l">Accessories Verification</span>
+            <div class="acc">@for (a of accessories(); track a.name; let i = $index) { <label><input type="checkbox" [checked]="a.ok" (change)="toggleAcc(i)" />{{ a.name }}</label> }</div>
+          </div>
+          <label class="full">Damage Identification<textarea rows="2" placeholder="Describe any damage found (leave empty if none)" [ngModel]="fDamage()" (ngModelChange)="fDamage.set($event)"></textarea></label>
+          <div class="full fld">
+            <span class="fld-l">Return Evidence</span>
+            <div class="evid"><label class="btn up">＋ Upload Photos / Files<input type="file" multiple hidden (change)="addEvidence($event)" /></label>
+              @for (f of evidence(); track $index; let i = $index) { <span class="chip-s">📎 {{ f }} <button class="ic" (click)="removeEvidence(i)">✕</button></span> }
+              @if (!evidence().length) { <small>No files attached.</small> }</div>
+          </div>
+          <p class="full note" [class.warn-note]="!passesChecks()">
+            @if (passesChecks()) { ✔ Condition checks pass – availability will be restored on check-in. }
+            @else { ⚠ Condition checks not passed – the asset will be moved to <b>Quarantine</b> and stay unavailable. }
+          </p>
+        }
+      </div>
+      <div class="foot"><button class="btn" (click)="cancel()">Cancel</button><button class="btn primary" (click)="submit()">{{ mode() === 'out' ? '→ Check-Out' : '← Check-In' }}</button></div>
+      @if (toast()) { <div class="toast">{{ toast() }}</div> }
+    </div>
+
+    <div class="panel card">
+      <h2>📦 Asset Details</h2>
+      <div class="det-top"><div class="photo">💻</div><div><h3>{{ sel().id }}</h3><p>{{ sel().name }}</p><span [class]="'st ' + (sel().status === 'Checked-In' ? 'avail' : statusClass(sel().status))">{{ sel().status === 'Checked-In' ? 'Available' : sel().status }}</span></div></div>
+      <dl class="grow">
+        <dt>Category</dt><dd>{{ sel().category }}</dd><dt>Model</dt><dd>{{ sel().model }}</dd><dt>Serial No.</dt><dd>{{ sel().serial }}</dd>
+        <dt>Current Location</dt><dd>{{ sel().location }}</dd><dt>Current Owner</dt><dd>{{ sel().owner }}</dd><dt>Status</dt><dd>{{ sel().condition }}</dd><dt>Warranty Expiry</dt><dd>{{ sel().warranty }}</dd>
+        <dt>Custody</dt><dd>{{ selDims().custody }}</dd><dt>Usage</dt><dd>{{ selDims().usage }}</dd><dt>Reservation</dt><dd>{{ selDims().reservation }}</dd>
+        <dt>Availability</dt><dd>{{ selDims().availability }}</dd><dt>Maintenance</dt><dd>{{ selDims().maintenance }}</dd>
+      </dl>
+    </div>
+
+    <div class="panel card">
+      <h2>🕘 Transaction History</h2>
+      <ol class="steps grow">
+        @for (x of history(); track x.title; let i = $index) {
+          <li [class.cur]="x.done"><i></i><div><b>{{ x.title }}</b><span>{{ x.when }}@if (x.detail) { | {{ x.detail }} }</span></div>@if (i === 0) { <em>{{ sel().no }}</em> }</li>
+        }
+      </ol>
+    </div>
+  </div>
+</section>

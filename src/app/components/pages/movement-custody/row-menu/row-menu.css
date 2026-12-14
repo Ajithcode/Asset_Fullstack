@@ -1,0 +1,13 @@
+/* Row actions menu (⋯) shared by the Movement & Custody list tables */
+.rm-btn { border: 1px solid transparent; background: none; cursor: pointer; font-size: 16px; line-height: 1; padding: 3px 8px; border-radius: 6px; color: #4c1d95; }
+.rm-btn:hover, .rm-btn.on { background: #f1edff; border-color: #d9cffd; }
+.rm-pop { position: fixed; z-index: 1000; transform: translateX(-100%); min-width: 190px; padding: 6px; background: #fff; border: 1px solid #e4e2ee; border-radius: 10px; box-shadow: 0 10px 28px rgba(30, 20, 70, .16); display: flex; flex-direction: column; gap: 2px; text-align: left; white-space: nowrap; }
+.rm-pop.up { transform: translate(-100%, -100%); }
+.rm-pop button { display: flex; align-items: center; gap: 10px; width: 100%; border: 0; background: none; cursor: pointer; padding: 8px 10px; border-radius: 7px; font: inherit; font-size: 13px; font-weight: 500; color: #1f2937; text-align: left; }
+.rm-pop button:hover:not(:disabled) { background: #f4f1ff; color: #4f2bd8; }
+.rm-pop button:disabled { opacity: .4; cursor: default; }
+.rm-pop button.danger { color: #b91c1c; }
+.rm-pop button.danger:hover:not(:disabled) { background: #fef2f2; color: #b91c1c; }
+.rm-pop button.ok { color: #15803d; }
+.rm-pop .ico { width: 18px; text-align: center; flex: none; }
+.rm-pop hr { border: 0; border-top: 1px solid #eeecf4; margin: 3px 4px; }

@@ -1,0 +1,137 @@
+<section class="ao">
+  <app-movement-nav current="Movement Request" />
+  <header class="head">
+    <div><h1>Movement Request</h1><p>Create, track and manage asset movement requests (transfer, relocation, deployment, return).</p></div>
+    <div class="actions"><button class="btn primary" (click)="step.set(1)">＋ New Movement Request</button><button class="btn">⬆ Bulk Request</button><button class="btn">Export ▾</button></div>
+  </header>
+  <div class="period-bar">
+    <span class="period">📅 Reporting period: <b>{{ period.name }}</b> ({{ period.range }})</span>
+    <small>All KPIs count requests raised in this period, once each by current status — Total = sum of the status tiles.</small>
+  </div>
+  <div class="kpis">@for (k of kpis(); track k.label) { <div [class]="'kpi ' + k.tone"><strong>{{ k.value }}</strong><span>{{ k.label }}</span></div> }</div>
+
+  <div class="panel list">
+    <div class="bar">
+      <div class="tabs">
+        <button [class.on]="tab() === 'requests'" (click)="setTab('requests')">Requests</button>
+        <button [class.on]="tab() === 'mine'" (click)="setTab('mine')">My Requests</button>
+        <button [class.on]="tab() === 'awaiting'" (click)="setTab('awaiting')">Awaiting My Approval</button>
+      </div>
+      <input class="search" type="search" placeholder="Search by Request No., Asset, Location..." [ngModel]="search()" (ngModelChange)="search.set($event); page.set(1)" />
+    </div>
+    <div class="table-wrap"><table>
+      <thead><tr><th>Request No.</th><th>Request Date</th><th>Movement Type</th><th>Assets</th><th>From Location</th><th>To Location</th><th>Requested By</th><th>Status</th><th>Actions</th></tr></thead>
+      <tbody>
+        @for (r of visible(); track r.no) {
+          <tr [class.sel]="r.no === selectedNo()" (click)="selectedNo.set(r.no)">
+            <td class="id">{{ r.no }}</td><td class="nowrap">{{ r.date }}</td><td><span [class]="'mt ' + r.type.toLowerCase()">{{ r.type }}</span></td><td>{{ r.assets }}@if (r.assets > 1) { <span class="bulk-tag">Bulk</span> }</td><td>{{ r.from }}</td><td>{{ r.to }}</td>
+            <td class="nowrap"><span class="av">{{ initials(r.by) }}</span>{{ r.by }}</td><td class="nowrap"><span [class]="'st ' + statusClass(r.status)">{{ r.status }}</span>@if (r.resched) { <span class="resched-tag" [title]="r.note ?? ''">↻ Rescheduled</span> }</td>
+            <td class="nowrap" (click)="$event.stopPropagation()"><button class="rm-btn" title="More actions" [class.on]="rowMenu.open() === r.no" (click)="rowMenu.toggle(r.no, $event)">⋯</button>@if (rowMenu.open() === r.no) { <div class="rm-pop" role="menu" [class.up]="rowMenu.pos().up" [style.top.px]="rowMenu.pos().top" [style.left.px]="rowMenu.pos().left" (click)="rowMenu.close()"><button type="button" role="menuitem" (click)="selectedNo.set(r.no)"><span class="ico">👁</span>View Details</button><button type="button" role="menuitem" [disabled]="!canChange(r)" (click)="openAct('reschedule', r)"><span class="ico">📅</span>Reschedule</button><hr /><button type="button" role="menuitem" class="danger" [disabled]="!canChange(r)" (click)="openAct('cancel', r)"><span class="ico">⊘</span>Cancel Request</button></div> }</td>
+          </tr>
+        } @empty { <tr><td colspan="9" class="empty">No requests found.</td></tr> }
+      </tbody>
+    </table></div>
+    <footer class="pager">
+      <span>Showing {{ filtered().length ? (page() - 1) * pageSize() + 1 : 0 }} – {{ (page() - 1) * pageSize() + visible().length }} of {{ filtered().length }} requests</span>
+      <span class="pages"><button (click)="go(page() - 1)" [disabled]="page() === 1">‹</button>@for (p of pageNumbers(); track p) { <button [class.on]="p === page()" (click)="go(p)">{{ p }}</button> }<button (click)="go(page() + 1)" [disabled]="page() === pages()">›</button></span>
+      <span>Rows per page: <select [ngModel]="pageSize()" (ngModelChange)="pageSize.set(+$event); page.set(1)"><option [value]="5">5</option><option [value]="10">10</option></select></span>
+    </footer>
+  </div>
+
+  <div class="lower" style="grid-template-columns: 1.4fr 1fr">
+    <div class="panel card req-sec">
+      <h2>Create Movement Request</h2>
+      <div class="wiz">@for (n of stepNames; track n; let i = $index) { <button [class.on]="step() === i + 1" (click)="goStep(i + 1)"><span>{{ i + 1 }}</span>{{ n }}</button> }</div>
+      <div class="form grow">
+        @switch (step()) {
+          @case (1) {
+            <label>Movement Type *<select [ngModel]="fType()" (ngModelChange)="fType.set($event)">@for (t of types; track t) { <option>{{ t }}</option> }</select></label>
+            <label>Movement Reason *<select [ngModel]="fReasonCode()" (ngModelChange)="fReasonCode.set($event)">@for (x of reasons; track x) { <option>{{ x }}</option> }</select></label>
+            <label>Priority *<select [ngModel]="fPriority()" (ngModelChange)="fPriority.set($event)"><option>Low</option><option>Normal</option><option>High</option></select></label>
+            <label>Request Title *<input [class.invalid]="tried() && !fTitle().trim()" [ngModel]="fTitle()" (ngModelChange)="fTitle.set($event)" /></label>
+            <label>Requested By<input [value]="me" readonly /></label>
+            <label>Business Unit *<select [ngModel]="fUnit()" (ngModelChange)="fUnit.set($event)">@for (u of units; track u) { <option>{{ u }}</option> }</select></label>
+            <label class="full">Reason / Justification *<textarea rows="3" maxlength="500" [class.invalid]="tried() && !fReason().trim()" [ngModel]="fReason()" (ngModelChange)="fReason.set($event)"></textarea><small>{{ fReason().length }} / 500</small></label>
+          }
+          @case (2) {
+            <div class="full asset-tools">
+              <input type="search" placeholder="Filter assets by ID..." [ngModel]="assetQuery()" (ngModelChange)="assetQuery.set($event)" />
+              <button type="button" class="btn" (click)="selectShown()">Select All</button>
+              <button type="button" class="btn" (click)="clearAssets()">Clear</button>
+              <label class="btn file-btn">⬆ Bulk Import (CSV)<input type="file" accept=".csv,.xlsx" (change)="importBulk($event)" /></label>
+              <span class="sel-count">{{ fAssets().length }} selected@if (fAssets().length > 1) { · Bulk movement }</span>
+            </div>
+            @if (bulkFile()) { <small class="full hint">Imported list: {{ bulkFile() }}</small> }
+            <div class="full chk-list">@for (a of shownAssets(); track a) { <label><input type="checkbox" [checked]="fAssets().includes(a)" (change)="toggleAsset(a)" /> {{ a }}</label> } @empty { <small class="hint">No assets match the filter.</small> }</div>
+            @if (tried() && !fAssets().length) { <small class="full" style="color:#dc2626">Select at least one asset.</small> }
+          }
+          @case (3) {
+            <label>From Location *<select [ngModel]="fFrom()" (ngModelChange)="fFrom.set($event)">@for (l of locations; track l) { <option>{{ l }}</option> }</select></label>
+            <label>To Location *<select [class.invalid]="tried() && fFrom() === fTo()" [ngModel]="fTo()" (ngModelChange)="fTo.set($event)">@for (l of locations; track l) { <option>{{ l }}</option> }</select></label>
+            <label>Source Custodian *<select [ngModel]="fSrcCust()" (ngModelChange)="fSrcCust.set($event)">@for (c of custodians; track c) { <option>{{ c }}</option> }</select></label>
+            <label>Destination Custodian *<select [ngModel]="fDstCust()" (ngModelChange)="fDstCust.set($event)">@for (c of custodians; track c) { <option>{{ c }}</option> }</select></label>
+            <label>Requested Movement Date *<input type="date" [class.invalid]="tried() && !fDate()" [ngModel]="fDate()" (ngModelChange)="fDate.set($event)" /></label>
+            <label>Expected Arrival Date *<input type="date" [class.invalid]="tried() && !arrivalOk()" [ngModel]="fArrival()" (ngModelChange)="fArrival.set($event)" /></label>
+            <label>Transport Mode *<select [ngModel]="fTransport()" (ngModelChange)="fTransport.set($event)">@for (t of transports; track t) { <option>{{ t }}</option> }</select></label>
+            <label>Vehicle / Carrier Ref.<input placeholder="e.g. DCS-VAN-01, AWB no." [ngModel]="fVehicle()" (ngModelChange)="fVehicle.set($event)" /></label>
+            <div class="fld">
+              <span class="fld-lbl">Return Required *</span>
+              <div class="radio-row"><label><input type="radio" name="retReq" [checked]="fReturn()" (change)="setReturn(true)" /> Yes</label><label><input type="radio" name="retReq" [checked]="!fReturn()" (change)="setReturn(false)" /> No</label></div>
+            </div>
+            @if (fReturn()) {
+              <label>Expected Return Date *<input type="date" [class.invalid]="tried() && !returnOk()" [ngModel]="fReturnDate()" (ngModelChange)="fReturnDate.set($event)" /></label>
+            } @else { <div></div> }
+            <div class="full docs-up">
+              <span class="fld-lbl">Supporting Documents</span>
+              <label class="drop">📎 Drop files here or <u>browse</u><small>PDF, JPG, PNG, XLSX – max 10 MB each</small><input type="file" multiple (change)="onFiles($event)" /></label>
+              <ul class="docs">@for (d of fDocs(); track d.name) { <li>📄 <a>{{ d.name }}</a><small>({{ d.size }})</small><button type="button" class="ic" title="Remove" (click)="removeDoc(d.name)">✕</button></li> }</ul>
+            </div>
+            @if (tried() && fFrom() === fTo()) { <small class="full" style="color:#dc2626">From and To locations must differ.</small> }
+            @if (tried() && !arrivalOk()) { <small class="full" style="color:#dc2626">Expected arrival date must be on or after the requested movement date.</small> }
+            @if (tried() && !returnOk()) { <small class="full" style="color:#dc2626">Enter an expected return date on or after the expected arrival date.</small> }
+          }
+          @case (4) {
+            <dl class="full"><dt>Movement Type</dt><dd>{{ fType() }}</dd><dt>Movement Reason</dt><dd>{{ fReasonCode() }}</dd><dt>Title</dt><dd>{{ fTitle() }}</dd><dt>Assets</dt><dd>{{ fAssets().length }}</dd><dt>Route</dt><dd>{{ fFrom() }} → {{ fTo() }}</dd>
+              <dt>Custodian</dt><dd>{{ fSrcCust() }} → {{ fDstCust() }}</dd><dt>Movement Date</dt><dd>{{ fmt(fDate()) }}</dd><dt>Expected Arrival</dt><dd>{{ fmt(fArrival()) }}</dd><dt>Transport</dt><dd>{{ fTransport() }}@if (fVehicle()) { · {{ fVehicle() }} }</dd>
+              <dt>Return Required</dt><dd>{{ fReturn() ? 'Yes – by ' + fmt(fReturnDate()) : 'No' }}</dd><dt>Documents</dt><dd>{{ fDocs().length }} attached</dd><dt>Priority</dt><dd>{{ fPriority() }}</dd></dl>
+          }
+        }
+      </div>
+      <div class="foot"><button class="btn" (click)="cancel()">Cancel</button>@if (step() > 1) { <button class="btn" (click)="back()">‹ Back</button> }<button class="btn primary" (click)="next()">{{ step() === 4 ? 'Submit Request' : 'Next: ' + stepNames[step()] + ' →' }}</button></div>
+      @if (toast()) { <div class="toast">{{ toast() }}</div> }
+    </div>
+
+    <div class="stack">
+      <div class="panel card"><h2>⛓ Workflow &amp; Approvals ({{ sel().no }})</h2>
+        <div class="stepper">@for (f of flow(); track f.t) { <div [class]="'s ' + f.cls"><i></i><b>{{ f.t }}</b><small>{{ f.s }}</small></div> }</div>
+      </div>
+      <div class="panel card grow"><h2>📋 Request Summary</h2>
+        <dl><dt>Movement Type</dt><dd>{{ sel().type }}</dd><dt>Movement Reason</dt><dd>{{ sel().reasonCode ?? '—' }}</dd><dt>From Location</dt><dd>{{ sel().from }}</dd><dt>To Location</dt><dd>{{ sel().to }}</dd><dt>Assets</dt><dd>{{ sel().assets }}</dd><dt>Priority</dt><dd>{{ sel().priority }}</dd>
+          <dt>Movement Date</dt><dd>{{ fmt(sel().moveDate) }}</dd><dt>Expected Arrival</dt><dd>{{ fmt(sel().arrival) }}</dd><dt>Custodian</dt><dd>{{ sel().srcCust ?? '—' }} → {{ sel().dstCust ?? '—' }}</dd><dt>Transport</dt><dd>{{ sel().transport ?? '—' }}</dd>
+          <dt>Return Required</dt><dd>{{ sel().returnReq ? 'Yes – by ' + fmt(sel().returnDate) : 'No' }}</dd><dt>Documents</dt><dd>{{ sel().docs?.length ?? 0 }} attached</dd></dl>
+        @if (sel().note) { <p class="act-note">{{ sel().note }}</p> }
+        <div class="foot"><button class="btn" [disabled]="!canChange(sel())" (click)="openAct('reschedule', sel())">📅 Reschedule</button><button class="btn danger" [disabled]="!canChange(sel())" (click)="openAct('cancel', sel())">⊘ Cancel Request</button></div>
+      </div>
+    </div>
+  </div>
+
+  @if (act(); as a) {
+    <div class="mr-modal-back" (click)="closeAct()">
+      <div class="panel card mr-modal" (click)="$event.stopPropagation()">
+        <h2>{{ a.kind === 'cancel' ? '⊘ Cancel Movement Request' : '📅 Reschedule Movement Request' }} ({{ a.no }})</h2>
+        <div class="form">
+          @if (a.kind === 'reschedule') {
+            <label>New Movement Date *<input type="date" [class.invalid]="actTried() && !actDate()" [ngModel]="actDate()" (ngModelChange)="actDate.set($event)" /></label>
+            <label>New Expected Arrival *<input type="date" [class.invalid]="actTried() && actArrival() < actDate()" [ngModel]="actArrival()" (ngModelChange)="actArrival.set($event)" /></label>
+            <small class="full hint">Current: {{ fmt(actRow()?.moveDate) }} → {{ fmt(actRow()?.arrival) }}. Approvers and the dispatch team are notified of the new dates.</small>
+          } @else {
+            <p class="full warn-note">The request will be withdrawn from approval/dispatch and kept in history with status <b>Cancelled</b>.</p>
+          }
+          <label class="full">{{ a.kind === 'cancel' ? 'Cancellation Reason *' : 'Reschedule Reason *' }}<textarea rows="3" [class.invalid]="actTried() && !actReason().trim()" [ngModel]="actReason()" (ngModelChange)="actReason.set($event)"></textarea></label>
+          @if (actTried() && !actValid()) { <small class="full" style="color:#dc2626">Fill in the required fields (arrival must be on or after the movement date).</small> }
+        </div>
+        <div class="foot"><button class="btn" (click)="closeAct()">Close</button><button class="btn primary" (click)="confirmAct()">{{ a.kind === 'cancel' ? 'Confirm Cancellation' : 'Confirm Reschedule' }}</button></div>
+      </div>
+    </div>
+  }
+</section>

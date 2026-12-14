@@ -1,0 +1,32 @@
+/* Check-Out / Check-In – additions on top of ../mc-shared.css */
+.kpi-note { margin: -6px 0 0; font-size: 12.5px; color: #6b6478; }
+.st.qt { background: #ffe4e6; color: #9f1239; border: 1px dashed #e11d48; }
+.esc { display: inline-block; margin-left: 6px; padding: 2px 8px; border-radius: 5px; background: #fde0e0; color: #b91c1c; font-size: 11px; font-weight: 700; }
+.bell { margin-left: 6px; font-size: 13px; }
+.due-tag { margin-left: 6px; padding: 1px 6px; border-radius: 4px; background: #ffeed6; color: #b45309; font-size: 11px; font-weight: 700; }
+.info-strip { padding: 10px 16px; font-size: 12.5px; color: #4c1d95; background: #f3edff; border-bottom: 1px solid #eee9f5; }
+.bulk-bar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 8px 16px; background: #faf8fe; border-bottom: 1px solid #eee9f5; font-size: 13px; }
+.bulk-bar b { color: #4c1d95; margin-right: 6px; }
+.cb { width: 32px; text-align: center; }
+input[type=checkbox] { accent-color: #4f2bd8; width: 16px; height: 16px; padding: 0; }
+.ic.ok-ic { color: #16a34a; font-weight: 700; } .ic.no-ic { color: #dc2626; font-weight: 700; }
+
+/* form extras */
+.form input[type=checkbox] { height: 16px; width: 16px; }
+.form .fld { display: flex; flex-direction: column; gap: 4px; font-size: 12px; font-weight: 700; }
+.fld-l { font-size: 12px; font-weight: 700; }
+.scan { display: flex; gap: 8px; } .scan input { flex: 1; } .scan .btn { padding: 6px 12px; white-space: nowrap; }
+.sig { height: 64px; border: 1.5px dashed #c9b8f0; border-radius: 8px; background: #faf8fe; color: #6b6478; font-size: 13px; font-weight: 600; cursor: pointer; font-family: inherit; }
+.sig.signed { border-style: solid; border-color: #16a34a; background: #dcf5e6; color: #1e7a45; font-style: italic; }
+.note { margin: 0; padding: 8px 12px; border-radius: 6px; background: #f3edff; color: #3d3650; font-size: 12.5px; font-weight: 400; }
+.note.warn-note { background: #ffe4e6; color: #9f1239; }
+.maint-msg { margin: 0; padding: 8px 12px; border-radius: 6px; background: #ffeed6; color: #b45309; font-size: 12.5px; font-weight: 600; }
+.form label.toggle { flex-direction: row; align-items: center; gap: 8px; font-weight: 600; font-size: 13px; min-height: var(--row-h); }
+.acc { display: grid; grid-template-columns: 1fr 1fr; gap: 0 12px; }
+.form .acc label { flex-direction: row; align-items: center; gap: 8px; font-weight: 500; font-size: 13px; min-height: 28px; }
+.evid { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.form .evid label.btn { display: inline-flex; flex-direction: row; min-height: 0; padding: 6px 12px; font-size: 12.5px; }
+.evid small { color: #6b6478; font-weight: 400; }
+.chip-s { display: inline-flex; align-items: center; gap: 4px; background: #ece4fb; color: #4c1d95; font-size: 12px; font-weight: 600; padding: 3px 8px; border-radius: 5px; }
+.chip-s .ic { font-size: 11px; padding: 0 2px; }
+.bulk-chips { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; font-size: 12.5px; }

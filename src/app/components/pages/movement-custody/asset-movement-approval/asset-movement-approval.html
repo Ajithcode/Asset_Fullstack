@@ -1,0 +1,159 @@
+<section class="am">
+  <app-movement-nav current="Approval" />
+  <header>
+    <h1>Asset Movement – Approval</h1>
+    <p>Review and approve/reject asset movement requests with complete details, route and impact.</p>
+  </header>
+
+  <div class="kpis">
+    @for (k of kpis; track k.label) {
+      <div [class]="'kpi ' + k.tone"><strong>{{ kpiValue(k) }}</strong><span>{{ k.label }}</span></div>
+    }
+  </div>
+
+  <div class="panel list">
+    <div class="bar">
+      <div class="tabs">
+        <button [class.on]="tab() === 'Pending'" (click)="setTab('Pending')">Pending Approval ({{ pendingCount() }})</button>
+        <button [class.on]="tab() === 'Approved'" (click)="setTab('Approved')">Approved</button>
+        <button [class.on]="tab() === 'Rejected'" (click)="setTab('Rejected')">Rejected</button>
+        <button [class.on]="tab() === 'All'" (click)="setTab('All')">All Requests</button>
+      </div>
+      <input class="search" type="search" placeholder="Search by Request No., Asset, Requester..." [ngModel]="search()" (ngModelChange)="setSearch($event)" />
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Request No.</th><th>Request Date</th><th>Movement Type</th><th>Assets (Qty)</th><th>From Location</th><th>To Location</th><th>Priority</th><th>Requested By</th><th>Current Approver</th><th>Aging</th><th>Actions</th></tr></thead>
+        <tbody>
+          @for (r of visible(); track r.no) {
+            <tr [class.sel]="r.no === selectedNo()" (click)="select(r.no)">
+              <td class="id">{{ r.no }}</td>
+              <td class="nowrap">{{ r.date }}</td>
+              <td><span [class]="'chip ' + typeClass(r.type)">{{ r.type }}</span></td>
+              <td>{{ r.qty }}</td>
+              <td>{{ r.from }}</td>
+              <td>{{ r.to }}</td>
+              <td><span [class]="'prio ' + prioClass(r.priority)">⚑ {{ r.priority }}</span></td>
+              <td class="nowrap"><span class="av">{{ initials(r.by) }}</span>{{ r.by }}</td>
+              <td class="nowrap"><span class="av alt">{{ initials(r.approver) }}</span>{{ r.approver }}</td>
+              <td>@if (r.status === 'Pending') { <span class="age">{{ r.aging }}</span> } @else { <span [class]="'state ' + r.status.split(' ')[0].toLowerCase()">{{ r.status }}</span> }</td>
+              <td class="acts nowrap" (click)="$event.stopPropagation()">
+                <button class="rm-btn" title="More actions" [class.on]="rowMenu.open() === r.no" (click)="rowMenu.toggle(r.no, $event)">⋯</button>@if (rowMenu.open() === r.no) { <div class="rm-pop" role="menu" [class.up]="rowMenu.pos().up" [style.top.px]="rowMenu.pos().top" [style.left.px]="rowMenu.pos().left" (click)="rowMenu.close()"><button type="button" role="menuitem" (click)="select(r.no)"><span class="ico">👁</span>View Details</button><button type="button" role="menuitem" class="ok" [disabled]="r.status !== 'Pending'" (click)="decide(r.no, 'Approved')"><span class="ico">✓</span>Approve</button><button type="button" role="menuitem" class="danger" [disabled]="r.status !== 'Pending'" (click)="decide(r.no, 'Rejected')"><span class="ico">✕</span>Reject</button></div> }
+              </td>
+            </tr>
+          } @empty {
+            <tr><td colspan="11" class="empty">No requests found.</td></tr>
+          }
+        </tbody>
+      </table>
+    </div>
+    <footer class="pager">
+      <span>Showing {{ filtered().length ? (page() - 1) * pageSize() + 1 : 0 }} – {{ (page() - 1) * pageSize() + visible().length }} of {{ filtered().length }} requests</span>
+      <span class="pages">
+        <button (click)="go(page() - 1)" [disabled]="page() === 1">‹</button>
+        @for (p of pageNumbers(); track p) { <button [class.on]="p === page()" (click)="go(p)">{{ p }}</button> }
+        <button (click)="go(page() + 1)" [disabled]="page() === pages()">›</button>
+      </span>
+      <span>Rows per page:
+        <select [ngModel]="pageSize()" (ngModelChange)="setPageSize($event)"><option [value]="5">5</option><option [value]="10">10</option><option [value]="25">25</option></select>
+      </span>
+    </footer>
+  </div>
+
+  <div class="lower">
+    <div class="panel details">
+      <h2>Request Details ({{ selected().no }})</h2>
+      <div class="d-top">
+        <div class="photo">🏭</div>
+        <dl>
+          <dt>Title</dt><dd>{{ selected().title }}</dd>
+          <dt>Movement Type</dt><dd>{{ selected().type }}</dd>
+          <dt>Priority</dt><dd><span [class]="'prio ' + prioClass(selected().priority)">⚑ {{ selected().priority }}</span></dd>
+          <dt>Requested By</dt><dd>{{ selected().by }}</dd>
+          <dt>Request Date</dt><dd>{{ selected().date }}</dd>
+          <dt>Required By</dt><dd>{{ selected().requiredBy }}</dd>
+          <dt>Reason</dt><dd>{{ selected().reason }}</dd>
+          <dt>Approval Chain</dt><dd><span [class]="'chain-mode ' + (levels().length > 1 ? 'multi' : 'single')">{{ levelText() }}</span></dd>
+        </dl>
+        <div class="mv">
+          <h3>📍 Movement Details</h3>
+          <dl>
+            <dt>From Location</dt><dd>{{ selected().from }}</dd>
+            <dt>To Location</dt><dd>{{ selected().to }}</dd>
+            <dt>Business Unit</dt><dd>{{ selected().unit }}</dd>
+            <dt>Est. Downtime</dt><dd>{{ selected().downtime }}</dd>
+            <dt>Movement Method</dt><dd>{{ selected().method }}</dd>
+            <dt>Attachments</dt><dd class="link">📎 {{ selected().attachment }}</dd>
+          </dl>
+        </div>
+      </div>
+      <div class="assets">
+        <h3>Assets in This Request ({{ selected().qty }})</h3>
+        <table>
+          <thead><tr><th>#</th><th>Asset ID</th><th>Asset Name</th><th>Category</th><th>Model</th><th>Serial No.</th><th>Current Location</th></tr></thead>
+          <tbody>
+            @for (a of shownAssets(); track a.id; let i = $index) {
+              <tr><td>{{ i + 1 }}</td><td class="id">{{ a.id }}</td><td>{{ a.name }}</td><td>{{ a.category }}</td><td>{{ a.model }}</td><td>{{ a.serial }}</td><td>{{ a.location }}</td></tr>
+            }
+          </tbody>
+        </table>
+        @if (selected().assets.length > 3 || showAllAssets()) {
+          <button class="viewall" (click)="showAllAssets.set(!showAllAssets())">{{ showAllAssets() ? 'Show less' : 'View All (' + selected().assets.length + ')' }}</button>
+        }
+      </div>
+    </div>
+
+    <div class="panel flow">
+      <div class="tabs">
+        <button [class.on]="rightTab() === 'workflow'" (click)="rightTab.set('workflow')">Approval Workflow</button>
+        <button [class.on]="rightTab() === 'comments'" (click)="rightTab.set('comments')">Comments &amp; Activity</button>
+      </div>
+      @if (rightTab() === 'workflow') {
+        <div class="chain-head">
+          <span [class]="'chain-mode ' + (levels().length > 1 ? 'multi' : 'single')">{{ levelText() }}</span>
+          <small>{{ chainRule() }}</small>
+        </div>
+        <div class="chain-bar">
+          @for (l of levels(); track l.no) {
+            <div [class]="'lv ' + l.cls"><b>L{{ l.no }}</b><span>{{ l.role }}</span></div>
+          }
+        </div>
+        <ol class="steps">
+          <li class="done"><i></i><div><b>Submitted</b><span>By {{ selected().by }} on {{ selected().date }}</span></div></li>
+          @for (l of levels(); track l.no) {
+            <li [class]="l.cls"><i></i>
+              <div>
+                <b>Level {{ l.no }} – {{ l.role }}@if (l.state === 'Pending') { (Current) }</b>
+                <span>{{ l.name }}@if (l.when) { · {{ l.when }} }</span>
+                <span [class]="'st lvl-st ' + levelClass(l.state)">{{ l.state }}</span>
+              </div>
+              @if (l.state === 'Pending') {
+                <div class="btns">
+                  <button class="approve" (click)="decide(selected().no, 'Approved')">✓ Approve</button>
+                  <button class="reject" (click)="decide(selected().no, 'Rejected')">✕ Reject</button>
+                </div>
+              }
+            </li>
+          }
+          @if (selected().status === 'Rejected') {
+            <li><i></i><div><b>Completion</b><span>Not executed – request rejected</span></div></li>
+          } @else if (selected().status === 'Pending') {
+            <li><i></i><div><b>Completion</b><span>Asset Movement Execution</span></div></li>
+          } @else {
+            <li [class.done]="selected().status === 'In Progress'" [class.cur]="selected().status === 'In Progress'"><i></i><div><b>Execution</b><span>{{ selected().status === 'In Progress' ? 'In progress' : 'Asset Movement Execution' }}</span></div></li>
+          }
+        </ol>
+      } @else {
+        <div class="comments">
+          @for (a of activity(); track $index) {
+            <div class="act"><span class="av">{{ initials(a.who) }}</span><div><b>{{ a.who }}</b> <small>{{ a.when }}</small><p>{{ a.text }}</p></div></div>
+          } @empty { <p class="empty">No activity yet.</p> }
+          <div class="add">
+            <input type="text" placeholder="Add a comment..." [ngModel]="comment()" (ngModelChange)="comment.set($event)" (keyup.enter)="addComment()" />
+            <button class="btn" (click)="addComment()">Post</button>
+          </div>
+        </div>
+      }
+    </div>
+  </div>
+</section>

@@ -1,0 +1,185 @@
+<section class="ao">
+  <app-movement-nav current="Gate Pass" />
+  <header class="head">
+    <div><h1>Asset Movement – Gate Pass</h1><p>Issue, approve and verify gate passes for assets leaving or returning through site gates – QR guard scan, RFID portal check and exit / entry confirmation.</p></div>
+    <div class="actions"><button class="btn primary" (click)="openNew()">＋ New Gate Pass</button><button class="btn">Export ▾</button></div>
+  </header>
+  <div class="kpis">@for (k of kpis(); track k.label) { <div [class]="'kpi ' + k.tone"><strong>{{ pad(k.value) }}</strong><span>{{ k.label }} <i [class]="'src ' + k.src.toLowerCase()">{{ k.src }}</i></span></div> }</div>
+
+  <div class="filters">
+    <label>Pass Type<select [ngModel]="d().type" (ngModelChange)="upd('type', $event)"><option value="">All Types</option><option>Returnable</option><option>Non-returnable</option></select></label>
+    <label>Gate<select [ngModel]="d().gate" (ngModelChange)="upd('gate', $event)"><option value="">All Gates</option>@for (g of gates(); track g) { <option>{{ g }}</option> }</select></label>
+    <label>Linked Request<select [ngModel]="d().req" (ngModelChange)="upd('req', $event)"><option value="">All Requests</option>@for (q of reqs(); track q) { <option>{{ q }}</option> }</select></label>
+    <button class="btn primary wide" (click)="apply()">Apply</button><button class="btn" (click)="reset()">⟳ Reset</button>
+  </div>
+
+  <div class="panel list">
+    <div class="bar">
+      <div class="tabs">
+        @for (x of tabs(); track x.k) { <button [class.on]="tab() === x.k" (click)="setTab(x.k)">{{ x.k === 'all' ? 'All' : x.k }} <span class="cnt">{{ x.n }}</span></button> }
+      </div>
+      <input class="search" type="search" placeholder="Search by Pass No., Request, Dispatch, Asset ID..." [ngModel]="search()" (ngModelChange)="search.set($event); page.set(1)" />
+    </div>
+    <div class="table-wrap"><table>
+      <thead><tr>
+        <th>Pass No. <i class="src be">BE</i></th><th>Type <i class="src fe">FE</i></th><th>Linked MR / Dispatch <i class="src lm">LM</i></th><th>Assets</th><th>Requested By</th>
+        <th>Validity (From – To) <i class="src fe">FE</i></th><th>Approver</th><th>Exit / Entry <i class="src fd">FD</i></th><th>Status <i class="src be">BE</i></th><th>Actions</th>
+      </tr></thead>
+      <tbody>
+        @for (r of visible(); track r.no) {
+          <tr [class.sel]="r.no === openNo()" (click)="open(r.no)">
+            <td class="id">{{ r.no }}</td>
+            <td><span class="gtype" [class.ret]="r.type === 'Returnable'">{{ r.type }}</span></td>
+            <td class="nowrap"><b>{{ r.req }}</b><small class="sub">{{ r.dis }} · {{ r.purpose }}</small></td>
+            <td>{{ r.assets.length }}</td>
+            <td class="nowrap"><span class="av">{{ initials(r.by) }}</span>{{ r.by }}</td>
+            <td class="nowrap">{{ r.validFrom }}<small class="sub">→ {{ r.validTo }}</small></td>
+            <td class="nowrap">{{ approverName(r.approver) }}</td>
+            <td class="nowrap">{{ r.exitAt || '—' }}<small class="sub">@if (r.type === 'Returnable') { ↩ {{ r.entryAt || ('due ' + r.returnBy) }} } @else { Non-returnable }</small></td>
+            <td><span [class]="'st ' + statusClass(eff(r))">{{ eff(r) }}</span></td>
+            <td class="nowrap" (click)="$event.stopPropagation()"><button class="ic" title="View" (click)="open(r.no)">👁</button><button class="ic" title="Print" (click)="flashPrint(r.no)">🖨</button></td>
+          </tr>
+        } @empty { <tr><td colspan="10" class="empty">No gate passes found.</td></tr> }
+      </tbody>
+    </table></div>
+    <footer class="pager">
+      <span>Showing {{ filtered().length ? (page() - 1) * pageSize() + 1 : 0 }} – {{ (page() - 1) * pageSize() + visible().length }} of {{ filtered().length }} gate passes</span>
+      <span class="pages"><button (click)="go(page() - 1)" [disabled]="page() === 1">‹</button>@for (p of pageNumbers(); track p) { <button [class.on]="p === page()" (click)="go(p)">{{ p }}</button> }<button (click)="go(page() + 1)" [disabled]="page() === pages()">›</button></span>
+      <span>Rows per page: <select [ngModel]="pageSize()" (ngModelChange)="pageSize.set(+$event); page.set(1)"><option [value]="5">5</option><option [value]="10">10</option><option [value]="20">20</option></select></span>
+    </footer>
+  </div>
+
+  <div class="lower gp-info">
+    <div class="panel card">
+      <h2>🔗 Integration (optional)</h2>
+      <p class="hint">Gate passes can be shared with <b>People360 Physical Access Control</b> (gate barrier / turnstile release on a valid QR scan) and <b>People360 Guard Management</b> (guard rosters, patrol log and the guard who verified each exit / entry). When not connected, guards verify and confirm here.</p>
+      <div class="dims"><span>Access Control: <b>Not connected</b></span><span>Guard Management: <b>Not connected</b></span><span>RFID portals: <b>4 online</b></span></div>
+    </div>
+    <div class="panel card">
+      <h2>🏷 Data Sources</h2>
+      <ul class="legend">
+        <li><i class="src fe">FE</i> Frontend – entered by user</li><li><i class="src be">BE</i> Backend – generated / calculated</li>
+        <li><i class="src fd">FD</i> Field device – QR / RFID / gate scan</li><li><i class="src lm">LM</i> Linked module – movement request / dispatch</li>
+      </ul>
+    </div>
+  </div>
+  @if (toast() && !sel() && !newOpen()) { <div class="gp-toast">{{ toast() }}</div> }
+
+  <!-- detail drawer -->
+  @if (sel(); as r) {
+    <div class="dr-back" (click)="close()">
+      <aside class="drawer" (click)="$event.stopPropagation()" aria-label="Gate pass details">
+        <header class="dr-head">
+          <div><h2>{{ r.no }}</h2><p><span [class]="'st ' + statusClass(eff(r))">{{ eff(r) }}</span> <span class="gtype" [class.ret]="r.type === 'Returnable'">{{ r.type }}</span> <span class="hint">{{ r.req }} · {{ r.dis }}</span></p></div>
+          <button class="ic" title="Close" (click)="close()">✕</button>
+        </header>
+        <div class="dr-body">
+          <div class="dr-sec gp-top">
+            <div class="gp-qr">
+              <svg viewBox="-2 -2 29 29" width="128" height="128" aria-label="Gate pass QR code (placeholder)"><rect x="-2" y="-2" width="29" height="29" fill="#fff"/><path [attr.d]="qrPath()" fill="#211d2b"/></svg>
+              <b>{{ r.no }}</b><small>QR placeholder <i class="src be">BE</i></small>
+            </div>
+            <dl>
+              <dt>Linked Request</dt><dd>{{ r.req }} <i class="src lm">LM</i></dd><dt>Dispatch</dt><dd>{{ r.dis }} <i class="src lm">LM</i></dd>
+              <dt>Purpose</dt><dd>{{ r.purpose }}</dd><dt>From → To</dt><dd>{{ r.from }} → {{ r.to }}</dd><dt>Gate</dt><dd>{{ r.gate }}</dd>
+              <dt>Vehicle / Carrier</dt><dd>{{ r.vehicle }}</dd><dt>Requested By</dt><dd>{{ r.by }}</dd>
+            </dl>
+          </div>
+
+          <div class="dr-sec"><h3>🗓 Validity Period <i class="src fe">FE</i></h3>
+            <dl><dt>Exit From</dt><dd>{{ r.validFrom }}</dd><dt>Exit Until</dt><dd>{{ r.validTo }}</dd>
+              <dt>Return By</dt><dd>@if (r.type === 'Returnable') { {{ r.returnBy }} @if (eff(r) === 'Overdue') { <span class="st od">Overdue</span> } } @else { — (non-returnable) }</dd>
+              <dt>Exit Recorded</dt><dd>{{ r.exitAt || '—' }}</dd><dt>Entry Recorded</dt><dd>{{ r.entryAt || '—' }}</dd>
+            </dl>
+            <p class="hint">Reason: {{ r.reason }}</p>
+          </div>
+
+          <div class="dr-sec"><h3>📦 Assets on Pass ({{ r.assets.length }}) <i class="src lm">LM</i></h3>
+            <table class="mini-tbl"><thead><tr><th>#</th><th>Asset ID</th><th>Asset Name</th><th>Category</th></tr></thead>
+              <tbody>@for (a of r.assets; track a.id; let i = $index) { <tr><td>{{ i + 1 }}</td><td class="id">{{ a.id }}</td><td>{{ a.name }}</td><td>{{ a.cat }}</td></tr> }</tbody></table>
+          </div>
+
+          <div class="dr-sec"><h3>✅ Approval Chain <i class="src be">BE</i></h3>
+            <ol class="chain">
+              @for (s of r.chain; track s.role) {
+                <li [class]="s.state"><i></i><div><b>{{ s.role }}</b><span>{{ s.who }}@if (s.at) { · {{ s.at }} }</span></div><em>{{ s.state === 'done' ? 'Done' : s.state === 'pending' ? 'Pending' : s.state === 'rejected' ? 'Rejected' : 'Waiting' }}</em></li>
+              }
+            </ol>
+            <p class="hint">Final approver: {{ r.approver }}</p>
+            @if (r.status === 'Draft') { <div class="foot"><button class="btn primary" (click)="submit()">Submit for Approval</button></div> }
+            @if (r.status === 'Pending Approval') { <div class="foot"><button class="btn" (click)="reject()">Reject</button><button class="btn primary" (click)="approve()">Approve</button></div> }
+          </div>
+
+          <div class="dr-sec"><h3>🛡 Security Verification <i class="src fd">FD</i></h3>
+            <p class="hint">Guard scans the pass QR at the gate. Gate clock (demo): {{ gateNowLabel }}.</p>
+            <div class="scan-row">
+              <input class="scan-in" placeholder="Scan QR or type pass no." [ngModel]="scanCode()" (ngModelChange)="scanCode.set($event)" (keyup.enter)="verify()" />
+              <button class="btn" (click)="simulateScan()">📷 Scan</button><button class="btn primary" (click)="verify()">Verify</button>
+            </div>
+            @if (r.guard; as g) {
+              <div class="verdict" [class.bad]="!g.ok"><b>{{ g.ok ? '✓ VALID' : '✕ INVALID' }}</b> ({{ g.dir }}) – {{ g.reason }}<small>{{ g.at }}</small></div>
+            }
+          </div>
+
+          <div class="dr-sec"><h3>📡 RFID Verification <i class="src fd">FD</i></h3>
+            @if (selRfid(); as x) {
+              <p class="hint">{{ x.portal }} · read {{ x.at }}</p>
+              <div class="rf-counts">
+                <div class="ok"><b>{{ x.matched.length }}</b>Matched</div>
+                <div [class.bad]="x.missing.length > 0"><b>{{ x.missing.length }}</b>Missing</div>
+                <div [class.bad]="x.extra.length > 0"><b>{{ x.extra.length }}</b>Extra</div>
+              </div>
+              <div class="tags">
+                @for (id of x.matched; track id) { <span class="cond">{{ id }}</span> }
+                @for (id of x.missing; track id) { <span class="cond miss" title="On pass, not detected at portal">{{ id }} – missing</span> }
+                @for (id of x.extra; track id) { <span class="cond dmg" title="Detected at portal, not on pass">{{ id }} – extra</span> }
+              </div>
+              @if (x.missing.length || x.extra.length) { <p class="hint warn">⚠ Assets at the gate do not match the pass – hold vehicle and investigate before exit.</p> }
+            } @else { <p class="hint">No RFID portal read yet for this pass.</p> }
+            <div class="foot"><button class="btn" (click)="readPortal()">📡 Read Gate Portal</button></div>
+          </div>
+
+          <div class="dr-sec"><h3>🚪 Exit / Entry Confirmation <i class="src fd">FD</i></h3>
+            <dl><dt>Exit</dt><dd>{{ r.exitAt || 'Not recorded' }}</dd><dt>Entry (return)</dt><dd>{{ r.type === 'Returnable' ? (r.entryAt || 'Not recorded') : 'N/A – non-returnable' }}</dd></dl>
+            <div class="foot">
+              @if (eff(r) === 'Exited' && r.type === 'Non-returnable' || eff(r) === 'Returned') { <button class="btn" (click)="closePass()">Close Pass</button> }
+              <button class="btn primary" [disabled]="dir() !== 'Exit'" (click)="confirmExit()">Confirm Exit</button>
+              <button class="btn primary" [disabled]="dir() !== 'Entry'" (click)="confirmEntry()">Confirm Entry</button>
+            </div>
+          </div>
+
+          <div class="dr-sec"><h3>🕘 Gate Pass History <i class="src be">BE</i></h3>
+            <ol class="steps">@for (h of r.history; track $index) { <li class="cur"><i></i><div><b>{{ h.t }}</b><span>{{ h.n }} · {{ h.at }}</span></div></li> }</ol>
+          </div>
+        </div>
+        @if (toast()) { <div class="gp-toast">{{ toast() }}</div> }
+      </aside>
+    </div>
+  }
+
+  <!-- new gate pass dialog -->
+  @if (newOpen()) {
+    <div class="dr-back center" (click)="newOpen.set(false)">
+      <div class="panel card dlg" (click)="$event.stopPropagation()">
+        <h2>＋ New Gate Pass</h2>
+        <div class="form">
+          <label>Pass Type <i class="src fe">FE</i><select [ngModel]="nf().type" (ngModelChange)="setNf('type', $event)"><option>Returnable</option><option>Non-returnable</option></select></label>
+          <label>Linked Movement Request <i class="src lm">LM</i><select [ngModel]="nf().req" (ngModelChange)="setReq($event)"><option value="">Select request…</option>@for (m of mrs; track m.req) { <option [value]="m.req">{{ m.req }} · {{ m.dis }} · {{ m.purpose }}</option> }</select></label>
+          @if (nfMr(); as m) {
+            <div class="full"><span class="fld-lbl">Assets ({{ nf().assets.length }}/{{ m.assets.length }}) <i class="src lm">LM</i></span>
+              <div class="asset-pick">@for (a of m.assets; track a.id) { <label><input type="checkbox" [checked]="nf().assets.includes(a.id)" (change)="toggleAsset(a.id, $any($event.target).checked)" /> <b>{{ a.id }}</b> {{ a.name }}</label> }</div>
+              <small class="hint">{{ m.from }} → {{ m.to }} · via {{ m.gate }}</small>
+            </div>
+          }
+          <label>Valid From <i class="src fe">FE</i><input type="datetime-local" [ngModel]="nf().validFrom" (ngModelChange)="setNf('validFrom', $event)" /></label>
+          <label>Valid To <i class="src fe">FE</i><input type="datetime-local" [ngModel]="nf().validTo" (ngModelChange)="setNf('validTo', $event)" /></label>
+          @if (nf().type === 'Returnable') { <label>Return By <i class="src fe">FE</i><input type="datetime-local" [ngModel]="nf().returnBy" (ngModelChange)="setNf('returnBy', $event)" /></label> }
+          <label>Approver<select [ngModel]="nf().approver" (ngModelChange)="setNf('approver', $event)">@for (a of approvers; track a) { <option>{{ a }}</option> }</select></label>
+          <label class="full">Reason <i class="src fe">FE</i><textarea rows="2" [ngModel]="nf().reason" (ngModelChange)="setNf('reason', $event)" placeholder="Why the assets need to pass the gate"></textarea></label>
+        </div>
+        <div class="foot"><button class="btn" (click)="newOpen.set(false)">Cancel</button><button class="btn" (click)="createPass(false)">Save Draft</button><button class="btn primary" (click)="createPass(true)">Submit for Approval</button></div>
+        @if (toast()) { <div class="gp-toast">{{ toast() }}</div> }
+      </div>
+    </div>
+  }
+</section>

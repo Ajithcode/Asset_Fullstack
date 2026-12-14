@@ -1,0 +1,36 @@
+/* ---- Movement Request: additions on top of ../mc-shared.css ---- */
+.period-bar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: -6px; }
+.period { display: inline-flex; align-items: center; gap: 6px; background: #f3edff; color: #2e1065; border: 1px solid #d9cdf5; border-radius: 6px; padding: 5px 12px; font-size: 13px; }
+.period b { color: #4f2bd8; }
+.period-bar small { color: #6b6478; font-size: 12px; }
+.kpi.grey { background: #ecebf0; }
+
+.bulk-tag, .resched-tag { display: inline-block; margin-left: 6px; padding: 1px 7px; border-radius: 4px; font-size: 11px; font-weight: 700; vertical-align: middle; }
+.bulk-tag { background: #ece4fb; color: #4f2bd8; }
+.resched-tag { background: #dcebfb; color: #1d4ed8; }
+.ic:disabled, .btn:disabled { opacity: .35; cursor: default; }
+.btn:disabled:hover { background: #fff; }
+.ic.danger { color: #b91c1c; }
+.btn.danger { border-color: #dc2626; color: #b91c1c; }
+.btn.danger:hover { background: #fde0e0; }
+
+.asset-tools { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.asset-tools input[type=search] { flex: 1; min-width: 160px; }
+.asset-tools .btn { padding: 6px 12px; }
+.form label.file-btn { display: inline-flex; flex-direction: row; align-items: center; font-size: 13px; position: relative; overflow: hidden; }
+.file-btn input, .drop input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+.sel-count { margin-left: auto; font-size: 12px; font-weight: 700; color: #4f2bd8; }
+.hint { color: #6b6478; font-size: 12px; }
+
+.fld { display: flex; flex-direction: column; gap: 4px; }
+.fld-lbl { font-size: 12px; font-weight: 700; }
+.docs-up { display: flex; flex-direction: column; gap: 6px; }
+.form label.drop { position: relative; flex-direction: column; align-items: center; justify-content: center; gap: 2px; border: 1.5px dashed #c9b8f0; border-radius: 8px; background: #faf8fe; padding: 12px; font-weight: 600; color: #4c1d95; cursor: pointer; }
+.form label.drop small { align-self: center; }
+.drop u { color: #4f2bd8; }
+
+.act-note { margin: 10px 0 0; padding: 8px 10px; border-radius: 6px; background: #dcebfb; color: #1d4ed8; font-size: 12.5px; }
+.warn-note { margin: 0; padding: 8px 10px; border-radius: 6px; background: #fde0e0; color: #b91c1c; font-size: 13px; }
+
+.mr-modal-back { position: fixed; inset: 0; background: rgba(33, 29, 43, .45); display: flex; align-items: center; justify-content: center; z-index: 1000; padding: 16px; }
+.mr-modal { width: min(560px, 100%); max-height: 90vh; overflow: auto; }

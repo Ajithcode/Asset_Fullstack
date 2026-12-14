@@ -1,0 +1,21 @@
+/* ---- Receipt / History: additions on top of ../mc-shared.css ---- */
+.st.pt { background: #fff4c2; color: #92400e; }
+.cond.fair { background: #ffeed6; color: #b45309; }
+.cond.dmg { background: #fde0e0; color: #b91c1c; }
+.cond.miss { background: #e8e6ee; color: #4b4560; }
+.mini-tbl tr.dmg td { background: #fef2f2; } .mini-tbl tr.miss td { background: #f6f4fa; color: #6b6478; }
+.cond-sel { height: 28px; padding: 2px 6px; font-size: 12.5px; }
+.rc-scroll { max-height: 300px; overflow: auto; }
+.rc-hint { margin: 0 0 8px; font-size: 12px; color: #6b6478; }
+
+.lower.rc-extra { grid-template-columns: minmax(0, 1.6fr) minmax(300px, 1fr); }
+@media (max-width: 1100px) { .lower.rc-extra { grid-template-columns: 1fr; } }
+.rc-counts { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-bottom: 10px; }
+.rc-counts div { border: 1px solid #e0daf0; border-radius: 8px; padding: 8px 10px; font-size: 12px; color: #6b6478; }
+.rc-counts b { display: block; font-size: 20px; color: #4f2bd8; }
+.rc-counts .ok b { color: #1e7a45; }
+.rc-counts .bad { border-color: #f3a5a5; background: #fef2f2; } .rc-counts .bad b { color: #b91c1c; }
+.rc-upd { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.rc-upd li { display: grid; grid-template-columns: 110px 1fr; grid-template-rows: auto auto; column-gap: 10px; align-items: center; font-size: 13px; }
+.rc-upd li .st { grid-row: 1 / 3; justify-self: start; padding: 3px 10px; }
+.rc-upd small { color: #6b6478; }

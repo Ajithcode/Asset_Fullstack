@@ -1,0 +1,280 @@
+<section class="ao">
+  <app-mc-breadcrumb current="Custody Management" />
+  <header class="head">
+    <div><h1>Custody Management</h1><p>Manage asset custody, custodianship, handover and accountability throughout the asset lifecycle.</p></div>
+    <div class="actions">
+      <button class="btn primary" (click)="act('Assign Custody')">＋ Assign Custody</button>
+      <button class="btn" (click)="act('Transfer Custody')">⇄ Transfer Custody</button>
+      <button class="btn">Export ▾</button>
+    </div>
+  </header>
+
+  <div class="kpis">@for (k of kpis(); track k.tone) { <div [class]="'kpi ' + k.tone"><strong>{{ k.value }}</strong><span>{{ k.label }}</span></div> }</div>
+
+  <div class="filters">
+    <label>Asset Category<select [ngModel]="d().category" (ngModelChange)="upd('category', $event)"><option value="">All Categories</option>@for (c of categories; track c) { <option>{{ c }}</option> }</select></label>
+    <label>Asset Type<select [ngModel]="d().type" (ngModelChange)="upd('type', $event)"><option value="">All Types</option>@for (c of types; track c) { <option>{{ c }}</option> }</select></label>
+    <label>Custodian<select [ngModel]="d().custodian" (ngModelChange)="upd('custodian', $event)"><option value="">All Custodians</option>@for (c of custodians; track c) { <option>{{ c }}</option> }</select></label>
+    <label>Custody Status<select [ngModel]="d().status" (ngModelChange)="upd('status', $event)"><option value="">All Status</option><option>In Custody</option><option>Pending Handover</option><option>Overdue</option></select></label>
+    <label>Location<select [ngModel]="d().location" (ngModelChange)="upd('location', $event)"><option value="">All Locations</option>@for (c of locations; track c) { <option>{{ c }}</option> }</select></label>
+    <label>Date<input type="date" [ngModel]="d().range" (ngModelChange)="upd('range', $event)" /></label>
+    <label class="asof">Reporting Date (As of)<input type="date" [ngModel]="asOf()" (ngModelChange)="asOf.set($event)" /></label>
+    <button class="btn primary wide" (click)="apply()">Apply</button>
+    <button class="btn" (click)="reset()">⟳ Reset</button>
+  </div>
+
+  <div class="panel list">
+    <div class="bar">
+      <div class="tabs">
+        <button [class.on]="tab() === 'register'" (click)="setTab('register')">Custody Register ({{ siteRows().length }})</button>
+        <button [class.on]="tab() === 'handover'" (click)="setTab('handover')">Pending Handover ({{ counts().handover }})</button>
+        <button [class.on]="tab() === 'transfers'" (click)="setTab('transfers')">Custody Transfers ({{ counts().transfers }})</button>
+        <button [class.on]="tab() === 'overdue'" (click)="setTab('overdue')">Overdue ({{ counts().overdue }})</button>
+        <button [class.on]="tab() === 'history'" (click)="setTab('history')">History ({{ counts().history }})</button>
+      </div>
+      <span class="asof-chip">As of {{ asOfLabel() }}</span>
+      <input class="search" type="search" placeholder="Search by Asset ID, Name, Custodian..." [ngModel]="search()" (ngModelChange)="search.set($event); page.set(1)" />
+    </div>
+    <div class="table-wrap">
+      @switch (tab()) {
+        @case ('history') {
+          <table>
+            <thead><tr><th>Custody Txn ID</th><th>Asset ID</th><th>Asset Name</th><th>Event</th><th>Date / Time</th><th>Details</th></tr></thead>
+            <tbody>
+              @for (x of historyRows(); track $index) {
+                <tr [class.sel]="x.id === selectedId()" (click)="selectedId.set(x.id)">
+                  <td class="nowrap">{{ x.txn }}</td><td class="id">{{ x.id }}</td><td>{{ x.name }}</td><td>{{ x.title }}</td><td class="nowrap">{{ x.when }}</td><td>{{ x.note }}</td>
+                </tr>
+              } @empty { <tr><td colspan="6" class="empty">No custody history found.</td></tr> }
+            </tbody>
+          </table>
+        }
+        @case ('handover') {
+          <table>
+            <thead><tr><th>Custody Txn ID</th><th>Asset ID</th><th>Asset Name</th><th>Current Custodian (Accountable)</th><th>New Custodian</th><th>Custody Type</th><th>Handover Date</th><th>Handover Location</th><th>Workflow Step</th><th>Receiver Acceptance</th><th>Actions</th></tr></thead>
+            <tbody>
+              @for (r of visible(); track r.id) {
+                <tr [class.sel]="r.id === selectedId()" (click)="selectedId.set(r.id)">
+                  <td class="nowrap">{{ r.txn }}</td><td class="id">{{ r.id }}</td><td>{{ r.name }}</td>
+                  <td class="nowrap"><span class="av">{{ initials(r.custodian) }}</span>{{ r.custodian }}</td>
+                  <td class="nowrap"><span class="av">{{ initials(r.newCustodian) }}</span>{{ r.newCustodian }}</td>
+                  <td><span [class]="'st ' + typeClass(r.custodyType)">{{ r.custodyType }}</span></td>
+                  <td class="nowrap">{{ r.handoverDate }}</td><td>📍 {{ r.handoverLocation }}</td>
+                  <td class="nowrap">{{ r.wf + 1 }} / 5 · {{ stepTitles[r.wf] }}</td>
+                  <td><span class="st pend">{{ r.acceptance }}</span></td>
+                  <td class="nowrap" (click)="$event.stopPropagation()"><button class="rm-btn" title="More actions" [class.on]="rowMenu.open() === 'c-' + r.id" (click)="rowMenu.toggle('c-' + r.id, $event)">⋯</button>@if (rowMenu.open() === 'c-' + r.id) { <div class="rm-pop" role="menu" [class.up]="rowMenu.pos().up" [style.top.px]="rowMenu.pos().top" [style.left.px]="rowMenu.pos().left" (click)="rowMenu.close()"><button type="button" role="menuitem" (click)="selectedId.set(r.id)"><span class="ico">👁</span>View Details</button></div> }</td>
+                </tr>
+              } @empty { <tr><td colspan="11" class="empty">No pending handovers.</td></tr> }
+            </tbody>
+          </table>
+        }
+        @case ('transfers') {
+          <table>
+            <thead><tr><th>Custody Txn ID</th><th>Asset ID</th><th>Asset Name</th><th>Previous Custodian</th><th>New Custodian</th><th>Custody Type</th><th>Handover Date</th><th>Handover Reason</th><th>Asset Condition</th><th>Movement Ref.</th><th>Receiver Acceptance</th></tr></thead>
+            <tbody>
+              @for (r of visible(); track r.id) {
+                <tr [class.sel]="r.id === selectedId()" (click)="selectedId.set(r.id)">
+                  <td class="nowrap">{{ r.txn }}</td><td class="id">{{ r.id }}</td><td>{{ r.name }}</td>
+                  <td class="nowrap">{{ r.prevCustodian }}</td>
+                  <td class="nowrap"><span class="av">{{ initials(r.custodian) }}</span>{{ r.custodian }}</td>
+                  <td><span [class]="'st ' + typeClass(r.custodyType)">{{ r.custodyType }}</span></td>
+                  <td class="nowrap">{{ r.handoverDate }}</td><td>{{ r.handoverReason }}</td><td><span class="cond">{{ r.condition }}</span></td>
+                  <td class="nowrap">{{ r.movementRef }}</td>
+                  <td><span [class]="'st ' + (r.acceptance === 'Accepted' ? 'ok' : 'pend')">{{ r.acceptance }}</span></td>
+                </tr>
+              } @empty { <tr><td colspan="11" class="empty">No custody transfers.</td></tr> }
+            </tbody>
+          </table>
+        }
+        @default {
+          <table>
+            <thead><tr><th>Custody Txn ID</th><th>Asset ID</th><th>Asset Name</th><th>Category</th><th>Model</th><th>Current Custodian</th><th>Custodian Type</th><th>Custody Type</th><th>Custody From</th><th>Expected Until</th><th>Overdue (as of {{ asOfLabel() }})</th><th>Location</th><th>Custody Status</th><th>Actions</th></tr></thead>
+            <tbody>
+              @for (r of visible(); track r.id) {
+                <tr [class.sel]="r.id === selectedId()" (click)="selectedId.set(r.id)">
+                  <td class="nowrap">{{ r.txn }}</td><td class="id">{{ r.id }}</td><td>{{ r.name }}</td><td>{{ r.category }}</td><td>{{ r.model }}</td>
+                  <td class="nowrap"><span class="av">{{ initials(r.custodian) }}</span>{{ r.custodian }}</td>
+                  <td><span [class]="'ctype ' + ctClass(custodianTypeOf(r.custodian))">{{ custodianTypeOf(r.custodian) }}</span></td>
+                  <td><span [class]="'st ' + typeClass(r.custodyType)">{{ r.custodyType }}</span></td>
+                  <td class="nowrap">{{ r.from }}</td><td class="nowrap">{{ r.until }}</td>
+                  <td class="nowrap">@if (overdueDays(r)) { <span class="od">{{ overdueDays(r) }} day(s)</span> } @else { – }</td>
+                  <td>📍 {{ r.location }}</td>
+                  <td><span [class]="'st ' + statusClass(statusOf(r))">{{ statusOf(r) }}</span></td>
+                  <td class="nowrap" (click)="$event.stopPropagation()"><button class="rm-btn" title="More actions" [class.on]="rowMenu.open() === 'h-' + r.id" (click)="rowMenu.toggle('h-' + r.id, $event)">⋯</button>@if (rowMenu.open() === 'h-' + r.id) { <div class="rm-pop" role="menu" [class.up]="rowMenu.pos().up" [style.top.px]="rowMenu.pos().top" [style.left.px]="rowMenu.pos().left" (click)="rowMenu.close()"><button type="button" role="menuitem" (click)="selectedId.set(r.id)"><span class="ico">👁</span>View Details</button><button type="button" role="menuitem" (click)="selectedId.set(r.id)"><span class="ico">✎</span>Edit</button></div> }</td>
+                </tr>
+              } @empty { <tr><td colspan="14" class="empty">No records found.</td></tr> }
+            </tbody>
+          </table>
+        }
+      }
+    </div>
+    @if (tab() !== 'history') {
+      <footer class="pager">
+        <span>Showing {{ filtered().length ? (page() - 1) * pageSize() + 1 : 0 }} – {{ (page() - 1) * pageSize() + visible().length }} of {{ filtered().length }} records</span>
+        <span class="pages"><button (click)="go(page() - 1)" [disabled]="page() === 1">‹</button>@for (p of pageNumbers(); track p) { <button [class.on]="p === page()" (click)="go(p)">{{ p }}</button> }<button (click)="go(page() + 1)" [disabled]="page() === pages()">›</button></span>
+        <span>Rows per page: <select [ngModel]="pageSize()" (ngModelChange)="pageSize.set(+$event); page.set(1)"><option [value]="5">5</option><option [value]="10">10</option></select></span>
+      </footer>
+    } @else {
+      <footer class="pager"><span>{{ historyRows().length }} custody events</span></footer>
+    }
+  </div>
+
+  <div class="panel card handover">
+    <h2>🤝 Handover Workflow — {{ sel().id }} · {{ sel().txn }}
+      @if (sel().status === 'Pending Handover') { <span class="st pend">In Progress</span> } @else { <span class="st ok">Last handover completed</span> }
+    </h2>
+    <div class="stepper">
+      @for (s of workflow(); track s.title; let i = $index) {
+        <div [class]="'s ' + (s.state === 'skip' ? 'done skip' : s.state)"><i></i><b>{{ i + 1 }}. {{ s.title }}</b><small>{{ s.note }}</small></div>
+      }
+    </div>
+    <div class="ho-grid">
+      <dl>
+        <dt>Custody Transaction ID</dt><dd>{{ sel().txn }}</dd>
+        <dt>Previous Custodian</dt><dd>{{ sel().status === 'Pending Handover' ? sel().custodian : sel().prevCustodian }}</dd>
+        <dt>New Custodian</dt><dd>{{ sel().status === 'Pending Handover' ? sel().newCustodian : sel().custodian }}</dd>
+        <dt>Custody Type</dt><dd><span [class]="'st ' + typeClass(sel().custodyType)">{{ sel().custodyType }}</span></dd>
+        <dt>Custodian Type (New)</dt><dd><span [class]="'ctype ' + ctClass(custodianTypeOf(sel().status === 'Pending Handover' ? sel().newCustodian : sel().custodian))">{{ custodianTypeOf(sel().status === 'Pending Handover' ? sel().newCustodian : sel().custodian) }}</span></dd>
+      </dl>
+      <dl>
+        <dt>Handover Date</dt><dd>{{ sel().handoverDate }}</dd>
+        <dt>Handover Location</dt><dd>{{ sel().handoverLocation }}</dd>
+        <dt>Handover Reason</dt><dd>{{ sel().handoverReason }}</dd>
+        <dt>Movement Reference</dt><dd>{{ sel().movementRef }}</dd>
+      </dl>
+      <dl>
+        <dt>Asset Condition</dt><dd><span class="cond">{{ sel().condition }}</span></dd>
+        <dt>Receiver Acceptance</dt><dd><span [class]="'st ' + (sel().acceptance === 'Accepted' ? 'ok' : 'pend')">{{ sel().acceptance }}</span></dd>
+        <dt>Approval</dt><dd>{{ sel().approvalRequired ? 'Required' : 'Not required' }}</dd>
+        <dt>Accountable Now</dt><dd><b>{{ sel().custodian }}</b></dd>
+      </dl>
+      <div class="evidence">
+        <b>✍ Digital Signature / Evidence</b>
+        <span>{{ sel().evidence }}</span>
+        <div class="sig">Signature pad / photo evidence (placeholder)</div>
+        <button class="btn" (click)="act('Upload Evidence')">⬆ Upload Evidence</button>
+      </div>
+    </div>
+    @if (sel().status === 'Pending Handover') {
+      <div class="accountable">
+        <span>⚠ <b>{{ sel().custodian }}</b> remains accountable for {{ sel().id }} until <b>{{ sel().newCustodian }}</b> accepts the handover. RFID/BLE proximity alone does not change the custodian.</span>
+        <button class="btn primary" (click)="advance()">✔ {{ nextAction() }}</button>
+      </div>
+    } @else {
+      <div class="accountable done"><span>Custody is with <b>{{ sel().custodian }}</b> ({{ sel().custodyType }}). Use “Handover” in Custody Actions to start a new handover.</span></div>
+    }
+  </div>
+
+  <div class="panel card coc">
+    <h2>🔗 Chain of Custody — {{ sel().id }} · {{ sel().name }}
+      <span class="coc-meta">{{ chainRows().length }} handover(s) · full ledger, newest first</span>
+      <span class="ds-legend"><span class="ds fe">FE</span> user entered <span class="ds be">BE</span> system generated <span class="ds fd">FD</span> scan / device <span class="ds lm">LM</span> linked module</span>
+    </h2>
+    <div class="table-wrap">
+      <table>
+        <thead><tr>
+          <th>#</th><th>Custody Txn ID <span class="ds be">BE</span></th><th>Previous Custodian <span class="ds lm">LM</span></th><th></th><th>New Custodian <span class="ds fe">FE</span></th>
+          <th>Custody Type <span class="ds fe">FE</span></th><th>Handover Date <span class="ds be">BE</span></th><th>Handover Location <span class="ds fd">FD</span> <span class="ds fe">FE</span></th>
+          <th>Reason <span class="ds fe">FE</span></th><th>Condition <span class="ds fe">FE</span></th><th>Evidence <span class="ds fe">FE</span></th><th>Received By <span class="ds fe">FE</span></th>
+          <th>Receiver Acceptance <span class="ds fe">FE</span> <span class="ds be">BE</span></th><th>Accountable</th>
+        </tr></thead>
+        <tbody>
+          @for (c of chainRows(); track c.txn + c.seq) {
+            <tr [class.open]="c.open">
+              <td>{{ c.seq }}</td><td class="nowrap">{{ c.txn }}</td>
+              <td class="nowrap">{{ c.from }}<small [class]="'ctype ' + ctClass(c.fromType)">{{ c.fromType }}</small></td>
+              <td class="arrow">→</td>
+              <td class="nowrap"><b>{{ c.to }}</b><small [class]="'ctype ' + ctClass(c.toType)">{{ c.toType }}</small></td>
+              <td><span [class]="'st ' + typeClass(c.custodyType)">{{ c.custodyType }}</span></td>
+              <td class="nowrap">{{ c.date }}</td><td>📍 {{ c.location }}</td><td>{{ c.reason }}</td>
+              <td><span class="cond">{{ c.condition }}</span></td><td>{{ c.evidence }}</td><td class="nowrap">{{ c.receivedBy }}</td>
+              <td class="nowrap"><span [class]="'st ' + (c.acceptance === 'Accepted' ? 'ok' : 'pend')">{{ c.acceptance }}</span>@if (c.acceptance === 'Accepted') { <small class="sub">{{ c.acceptedAt }}</small> }</td>
+              <td class="nowrap">{{ c.accountable }}@if (c.open) { <small class="sub">until receiver accepts</small> }</td>
+            </tr>
+          } @empty { <tr><td colspan="14" class="empty">No handovers recorded.</td></tr> }
+        </tbody>
+      </table>
+    </div>
+    <p class="coc-note">The chain of custody is an append-only ledger: each accepted handover closes the previous custody record and opens the next one. Records are never edited or deleted; corrections are made by a new handover entry.</p>
+  </div>
+
+  <div class="lower four">
+    <div class="panel card">
+      <h2>📋 Custody Details</h2>
+      <div class="det-top"><div class="photo">💻</div><div><h3>{{ sel().id }}</h3><p>{{ sel().name }}</p><span [class]="'st ' + statusClass(statusOf(sel()))">{{ statusOf(sel()) }}</span></div></div>
+      <dl class="grow">
+        <dt>Custody Txn ID</dt><dd>{{ sel().txn }}</dd><dt>Custody Type</dt><dd>{{ sel().custodyType }}</dd>
+        <dt>Category</dt><dd>{{ sel().category }}</dd><dt>Model</dt><dd>{{ sel().model }}</dd><dt>Serial No.</dt><dd>{{ sel().serial }}</dd>
+        <dt>Custody Since</dt><dd>{{ sel().from }}</dd><dt>Expected Until</dt><dd>{{ sel().until }}</dd>
+        <dt>Overdue</dt><dd>@if (overdueDays(sel())) { <span class="od">{{ overdueDays(sel()) }} day(s) as of {{ asOfLabel() }}</span> } @else { Not overdue as of {{ asOfLabel() }} }</dd>
+        <dt>Location</dt><dd>{{ sel().location }}</dd>
+        <dt>Purpose</dt><dd>{{ sel().purpose }}</dd><dt>Remarks</dt><dd>{{ sel().remarks }}</dd>
+      </dl>
+    </div>
+    <div class="panel card">
+      <h2>👤 Custodian Information</h2>
+      <div class="det-top"><span class="av lg">{{ initials(sel().custodian) }}</span><div><h3>{{ sel().custodian }}</h3><p>{{ sel().role }}</p></div></div>
+      <dl class="grow">
+        <dt>Employee ID</dt><dd>{{ sel().empId }}</dd><dt>Department</dt><dd>{{ sel().dept }}</dd><dt>Business Unit</dt><dd>{{ sel().unit }}</dd>
+        <dt>Custodian Type</dt><dd><span [class]="'ctype ' + ctClass(custodianTypeOf(sel().custodian))">{{ custodianTypeOf(sel().custodian) }}</span></dd>
+        <dt>Contact</dt><dd>{{ sel().contact }}</dd><dt>Email</dt><dd>{{ sel().email }}</dd>
+        <dt>Previous Custodian</dt><dd>{{ sel().prevCustodian }}</dd>
+      </dl>
+      <p class="note">Custody does not change the asset's ownership or assignment.</p>
+      <button class="btn link-btn" (click)="act('View Custodian Profile')">👤 View Custodian Profile</button>
+    </div>
+    <div class="panel card">
+      <h2>🕘 Custody History</h2>
+      <ol class="steps grow">
+        @for (s of timeline(); track $index) {
+          <li [class.cur]="s.cur" [class.up]="s.upcoming"><i></i><div><b>{{ s.title }}</b><span>{{ s.when }}</span>@if (s.note) { <span> | {{ s.note }}</span> }</div>@if (s.cur) { <em>Current</em> }</li>
+        }
+      </ol>
+    </div>
+    <div class="panel card">
+      <h2>⚙ Custody Actions</h2>
+      <div class="act-grid grow">
+        @for (a of actions; track a[1]) { <button class="act" (click)="act(a[1])"><span>{{ a[0] }}</span>{{ a[1] }}</button> }
+      </div>
+      @if (toast()) { <div class="toast">{{ toast() }}</div> }
+    </div>
+  </div>
+
+  <div class="lower cust-rules">
+    <div class="panel card">
+      <h2>✅ Custody Compliance — Definition <span class="ds be">BE</span></h2>
+      <p class="def">A custody record is <b>compliant</b> when all four conditions hold. Custody Compliance % = compliant custody records ÷ active custody records.</p>
+      <ul class="crit">
+        <li><b>Acknowledged handover</b><span>Receiver has accepted the handover (signature / confirmation captured).</span><em>{{ compliance().acknowledged }} / {{ compliance().total }}</em></li>
+        <li><b>Valid custodian</b><span>Custodian is active and eligible (employee, team, department or approved vendor).</span><em>{{ compliance().valid }} / {{ compliance().total }}</em></li>
+        <li><b>No overdue return</b><span>Temporary / external custody returned by the expected date.</span><em>{{ compliance().overdue }} overdue</em></li>
+        <li><b>No unresolved discrepancy</b><span>No open condition, quantity or location discrepancy from a handover.</span><em>{{ compliance().discrepancies }} open</em></li>
+      </ul>
+      <p class="def small">Records in scope (as of {{ asOfLabel() }}): <b>{{ compliance().compliant }} of {{ compliance().total }} compliant ({{ compliance().pct }}%)</b>. The KPI tile shows the organisation-wide figure.</p>
+    </div>
+    <div class="panel card">
+      <h2>🏷 Custodian Type &amp; Custody Type</h2>
+      <dl class="types">
+        <dt><span class="ctype ct-p">Person</span></dt><dd>An individual employee holds the asset.</dd>
+        <dt><span class="ctype ct-t">Team</span></dt><dd>A shift / work team holds the asset; the team lead signs for it.</dd>
+        <dt><span class="ctype ct-d">Department</span></dt><dd>A department or store holds the asset; the store keeper signs for it.</dd>
+        <dt><span class="ctype ct-v">Vendor</span></dt><dd>An external vendor, service provider or carrier holds the asset.</dd>
+      </dl>
+      <dl class="types">
+        <dt><span class="st perm">Permanent</span></dt><dd>Open-ended custody, no expected return date.</dd>
+        <dt><span class="st temp">Temporary</span></dt><dd>Custody until an expected return date (overdue after it).</dd>
+        <dt><span class="st trans">Transit</span></dt><dd>Carrier / driver holds the asset while it moves between locations.</dd>
+        <dt><span class="st ext">External</span></dt><dd>Asset is with an outside party (repair, calibration, loan).</dd>
+      </dl>
+      <p class="src">Source: Administration – Custody Type master <span class="ds lm">LM</span></p>
+    </div>
+    <div class="panel card">
+      <h2>⚖ Accountability Rules</h2>
+      <ul class="rules">
+        <li><b>Accountability stays with the previous custodian until the receiver accepts.</b> Initiating, scanning or approving a handover does not move accountability; only the receiver's acceptance does.</li>
+        <li><b>Transit exception:</b> when a transit custodian (carrier / driver) has accepted the asset, the transit custodian is accountable while it is in transit, until the destination receiver accepts.</li>
+        <li><b>Proximity is never custody.</b> BLE / RFID detection near a person only updates location <span class="ds fd">FD</span>; it never makes that person the custodian. Custody changes only through an accepted handover <span class="ds fe">FE</span>.</li>
+      </ul>
+    </div>
+  </div>
+</section>

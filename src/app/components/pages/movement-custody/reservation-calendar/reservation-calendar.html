@@ -1,0 +1,182 @@
+<section class="rm">
+  <nav class="crumbs" aria-label="Breadcrumb">
+    <a routerLink="/movement-custody">Movement &amp; Custody</a>
+    <span aria-hidden="true">›</span>
+    <a routerLink="/movement-custody/reservation-management">Reservation Management</a>
+    <span aria-hidden="true">›</span>
+    <strong>Availability Calendar</strong>
+  </nav>
+  <nav class="rtabs" aria-label="Reservation pages">
+    <a routerLink="/movement-custody/reservation-management/availability-calendar" routerLinkActive="on">1. Availability Calendar</a>
+    <a routerLink="/movement-custody/reservation-management/reservation-request" routerLinkActive="on">2. Reservation Request</a>
+    <a routerLink="/movement-custody/reservation-management/approval-booking" routerLinkActive="on">3. Approval / Booking</a>
+    <a routerLink="/movement-custody/reservation-management/overdue-assets" routerLinkActive="on">4. Reservation Exceptions</a>
+  </nav>
+  <header class="head">
+    <div><h1>Reservation Management – Availability Calendar</h1><p>View asset availability, reservations and utilization in a calendar view. Book, modify or cancel asset reservations.</p></div>
+    <div class="actions"><a class="btn primary" routerLink="../reservation-request">＋ New Reservation</a><a class="btn" routerLink="../approval-booking">📅 Reservation List</a><button class="btn">Export ▾</button></div>
+  </header>
+  <div class="kpis">@for (k of kpis; track k.label) { <div [class]="'kpi ' + k.tone"><strong>{{ k.value }}</strong><span>{{ k.label }}</span></div> }</div>
+
+  <div class="filters">
+    <label>Asset Category<select [ngModel]="f().category" (ngModelChange)="setF('category', $event)"><option value="">All Categories</option>@for (c of categories; track c) { <option>{{ c }}</option> }</select></label>
+    <label>Asset Type<select [ngModel]="f().type" (ngModelChange)="setF('type', $event)"><option value="">All Types</option>@for (c of names; track c) { <option>{{ c }}</option> }</select></label>
+    <label>Location<select [ngModel]="f().location" (ngModelChange)="setF('location', $event)"><option value="">All Locations</option>@for (c of locations; track c) { <option>{{ c }}</option> }</select></label>
+    <label>Owner / Custodian<select [ngModel]="f().owner" (ngModelChange)="setF('owner', $event)"><option value="">All</option>@for (c of owners; track c) { <option>{{ c }}</option> }</select></label>
+    <span class="grow"></span>
+    <div class="mode"><button [class.on]="mode() === 'calendar'" (click)="mode.set('calendar')">▣ Calendar View</button><button [class.on]="mode() === 'list'" (click)="mode.set('list')">☰ List View</button></div>
+  </div>
+
+  <div class="layout">
+    <div class="main">
+      <div class="panel">
+        <div class="cal-bar">
+          <h2>📅 Availability Calendar</h2>
+          <div class="nav"><button (click)="shift(-1)">‹</button><span class="range">📅 {{ rangeLabel() }}</span><button (click)="shift(1)">›</button></div>
+          <div class="seg"><button [class.on]="view() === 'day'" (click)="setView('day')">Day</button><button [class.on]="view() === 'week'" (click)="setView('week')">Week</button><button [class.on]="view() === 'month'" (click)="setView('month')">Month</button></div>
+        </div>
+
+        @if (mode() === 'list') {
+          <div class="table-wrap"><table><thead><tr><th>Date</th><th>Asset</th><th>Location</th><th>Type</th><th>Time</th><th>Reservation</th></tr></thead><tbody>
+            @for (e of listRows(); track e.id) { <tr (click)="selectedAsset.set(e.assetId)"><td>{{ fmtDate(e.date) }}</td><td class="id">{{ e.assetId }} <span class="muted">{{ asset(e.assetId).name }}</span></td><td>{{ asset(e.assetId).location }}</td><td><span [class]="'ev ' + e.kind">{{ label(e) }}</span></td><td>{{ time(e) }}</td><td class="id">{{ e.rv ?? '—' }}@if (e.note) { <span class="muted note-inline">{{ e.note }}</span> }</td></tr> }
+            @empty { <tr><td colspan="6" class="empty">No events.</td></tr> }</tbody></table></div>
+        } @else if (view() === 'month') {
+          <div class="month">@for (w of ['Mon','Tue','Wed','Thu','Fri','Sat','Sun']; track w) { <span class="mh">{{ w }}</span> }
+            @for (c of monthCells(); track $index) { @if (c) { <button class="mc" (click)="goDay(c.key)"><b>{{ c.n }}</b>@for (e of c.ev.slice(0, 3); track e.id) { <i [class]="'dot ' + e.kind" [title]="e.assetId + ' ' + label(e)"></i> }@if (c.ev.length > 3) { <small>+{{ c.ev.length - 3 }}</small> }</button> } @else { <span></span> } }
+          </div>
+        } @else {
+          <div class="gridwrap"><div class="cgrid" [style.grid-template-columns]="'minmax(230px, 1.3fr) repeat(' + days().length + ', minmax(110px, 1fr))'">
+            <div class="ch asset">Asset ({{ filteredAssets().length }})</div>
+            @for (k of days(); track k) { <div class="ch day" [class.today]="dayHead(k).today"><b>{{ dayHead(k).wd }}</b><span>{{ dayHead(k).dm }}</span></div> }
+            @for (a of filteredAssets(); track a.id) {
+              <div class="ac" [class.sel]="a.id === selectedAsset()" (click)="selectedAsset.set(a.id)"><span class="ico">{{ a.icon }}</span><div><b>{{ a.id }}</b><small>{{ a.name }}</small></div><em>📍 {{ a.location }}</em></div>
+              @for (k of days(); track k) {
+                <div class="cell">@for (e of eventsFor(a.id, k); track e.id) { <div [class]="'ev ' + e.kind" [title]="tip(e)" (click)="viewRes(a.id, k)"><b>{{ label(e) }}</b><span>{{ time(e) }}</span>@if (e.kind === 'maint' && e.note) { <span class="ev-note">{{ e.note }}</span> }</div> }</div>
+              }
+            }
+            @empty { <div class="empty" style="grid-column: 1 / -1">No assets match the filters.</div> }
+          </div></div>
+        }
+        <div class="legend">
+          <span class="lg-group"><b>Bookings:</b>@for (l of legendBookings; track l.t) { <span><i [class]="'sw ' + l.c"></i>{{ l.t }}</span> }</span>
+          <span class="lg-group"><b>Blocking availability:</b>@for (l of legendBlocking; track l.t) { <span><i [class]="'sw ' + l.c"></i>{{ l.t }}</span> }</span>
+          <span><i class="sw free"></i>Available</span>
+        </div>
+        <p class="cal-note">Availability excludes active check-outs and maintenance blocks; both are shown separately from bookings and are re-validated at confirmation.</p>
+      </div>
+
+      <div class="panel">
+        <h2 class="ph">📅 Upcoming Reservations (Next 7 Days)</h2>
+        <div class="table-wrap"><table>
+          <thead><tr><th>Reservation No.</th><th>Asset ID</th><th>Asset Name</th><th>Requested By</th><th>Purpose</th><th>From</th><th>To</th><th>Status</th><th>Actions</th></tr></thead>
+          <tbody>
+            @for (r of upcoming(); track r.rv) {
+              <tr><td class="id">{{ r.rv }}</td><td class="id">{{ r.assetId }}</td><td>{{ r.name }}</td><td class="nowrap"><span class="av">{{ initials(r.by) }}</span>{{ r.by }}</td><td>{{ r.purpose }}</td>
+                <td class="nowrap">{{ fmtDate(r.date) }}, {{ r.from }}</td><td class="nowrap">{{ fmtDate(r.date) }}, {{ r.to }}</td>
+                <td><span [class]="'st ' + (r.status === 'Confirmed' ? 'ok' : 'pend')">{{ r.status }}</span></td>
+                <td class="nowrap"><button class="rm-btn" title="More actions" [class.on]="rowMenu.open() === r.rv" (click)="rowMenu.toggle(r.rv, $event)">⋯</button>@if (rowMenu.open() === r.rv) { <div class="rm-pop" role="menu" [class.up]="rowMenu.pos().up" [style.top.px]="rowMenu.pos().top" [style.left.px]="rowMenu.pos().left" (click)="rowMenu.close()"><button type="button" role="menuitem" (click)="viewRes(r.assetId, r.date)"><span class="ico">👁</span>View Details</button><button type="button" role="menuitem" class="danger" (click)="cancelFor(r.rv)"><span class="ico">⊘</span>Cancel Reservation</button></div> }</td></tr>
+            } @empty { <tr><td colspan="9" class="empty">No upcoming reservations.</td></tr> }
+          </tbody></table></div>
+      </div>
+
+      <div class="panel">
+        <h2 class="ph rx-h">📊 Reserved vs Actually Used Hours <span class="rx-sub">{{ util.period }}</span></h2>
+        <div class="rx-body">
+          <div class="rx-tiles">
+            <div><span>Available Hours <i class="ds be">BE</i></span><b>{{ usageTotals.available }} h</b></div>
+            <div><span>Reserved Hours <i class="ds be">BE</i></span><b>{{ usageTotals.reserved }} h</b><small>Reservation utilization {{ usageTotals.resPct }}%</small></div>
+            <div><span>Actually Used Hours <i class="ds lm">LM</i> <i class="ds fd">FD</i></span><b>{{ usageTotals.used }} h</b><small>Actual utilization {{ usageTotals.actPct }}%</small></div>
+            <div class="warn"><span>Reserved but Unused</span><b>{{ usageTotals.gap }} h</b><small>No-show {{ usageTotals.noShow }} h · early return {{ usageTotals.early }} h</small></div>
+            <div><span>Booking Conversion</span><b>{{ usageTotals.conv }}%</b><small>Used ÷ reserved hours</small></div>
+          </div>
+          <div class="table-wrap"><table class="rx-tbl">
+            <thead><tr><th>Asset</th><th>Available (h)</th><th>Reserved (h)</th><th>Actually Used (h)</th><th>Reserved vs Used</th><th>No-show (h)</th><th>Early Return (h)</th><th>Overrun (h)</th><th>Reservation Util.</th><th>Actual Util.</th><th>Conversion</th></tr></thead>
+            <tbody>
+              @for (u of usage; track u.assetId) {
+                <tr (click)="selectedAsset.set(u.assetId)">
+                  <td class="nowrap"><span class="id">{{ u.assetId }}</span> <span class="muted">{{ u.name }}</span></td>
+                  <td>{{ u.availableH }}</td><td>{{ u.reservedH }}</td><td>{{ u.usedH }}</td>
+                  <td class="rx-bars"><i class="r" [style.width.%]="u.resPct"></i><i class="u" [style.width.%]="u.actPct"></i></td>
+                  <td>{{ u.noShowH }}</td><td>{{ u.earlyReturnH }}</td><td>{{ u.overrunH }}</td>
+                  <td>{{ u.resPct }}%</td><td>{{ u.actPct }}%</td><td [class.rx-low]="u.conv < 80">{{ u.conv }}%</td>
+                </tr>
+              }
+            </tbody>
+          </table></div>
+          <p class="rx-note"><span class="rx-key r"></span>Reserved hours come from confirmed bookings (reservation utilization = reserved ÷ available). <span class="rx-key u"></span>Actually used hours come from Check-Out / Check-In records and device usage (actual utilization = used ÷ available). The two are calculated and reported separately; a low conversion indicates over-booking or no-shows.</p>
+        </div>
+      </div>
+    </div>
+
+    <aside class="side">
+      <div class="panel">
+        <h2 class="ph">✎ Asset Details – {{ sel().id }}</h2>
+        <div class="ad"><div class="photo">{{ sel().icon }}</div><div><h3>{{ sel().id }}</h3><p>{{ sel().name }}</p><span class="st ok boxed">{{ selAvailable() ? 'Available' : 'In Use' }}</span></div></div>
+        <dl><dt>Category</dt><dd>{{ sel().category }}</dd><dt>Current Location</dt><dd>{{ sel().location }}</dd><dt>Owner</dt><dd>{{ sel().owner }}</dd><dt>Custodian</dt><dd>{{ sel().custodian }}</dd><dt>Reservation</dt><dd>{{ selDims().reservation }}</dd><dt>Usage</dt><dd>{{ selDims().usage }}</dd><dt>Maintenance</dt><dd>{{ selDims().maintenance }}</dd><dt>Availability</dt><dd>{{ selAvailable() ? 'Available' : 'Unavailable' }}</dd><dt>Reservation Policy</dt><dd>3 Days (Max)</dd><dt>Advance Booking</dt><dd>Up to 30 Days</dd></dl>
+        <p class="src-note">Asset info from the common Asset Master.</p>
+      </div>
+      <div class="panel">
+        <h2 class="ph">🛠 Maintenance Blocks</h2>
+        <ul class="mb-list">
+          @for (m of maintBlocks(); track m.id) { <li (click)="viewRes(m.assetId, m.date)"><i class="sw maint"></i><div><b>{{ m.assetId }} · {{ fmtDate(m.date) }}</b><span>{{ m.note ?? 'Maintenance' }} {{ time(m) }}</span></div></li> }
+          @empty { <li class="muted">No maintenance blocks.</li> }
+        </ul>
+      </div>
+      <div class="panel">
+        <h2 class="ph">📊 Utilization</h2>
+        <div class="util-box">
+          <div class="u-row"><span>Reservation Utilization</span><b>{{ util.reservation }}%</b></div>
+          <div class="u-bar"><i class="res" [style.width.%]="util.reservation"></i></div>
+          <small>{{ util.reservationMethod }}</small>
+          <div class="u-row"><span>Actual Utilization</span><b>{{ util.actual }}%</b></div>
+          <div class="u-bar"><i class="act" [style.width.%]="util.actual"></i></div>
+          <small>{{ util.actualMethod }}</small>
+          <p class="u-meta"><b>Period:</b> {{ util.period }}<br /><b>Basis:</b> {{ util.basis }}<br />Reservation and actual utilization are calculated separately.</p>
+        </div>
+      </div>
+      <div class="panel">
+        <h2 class="ph pol-h">📘 Reservation Policy <button class="ic" (click)="showPolicy.set(!showPolicy())">{{ showPolicy() ? '▴' : '▾' }}</button></h2>
+        @if (showPolicy()) { <dl class="pol">@for (p of policy; track p.label) { <dt>{{ p.label }}</dt><dd>{{ p.value }}</dd> }</dl> }
+      </div>
+      <div class="panel">
+        <h2 class="ph">⚙ Quick Actions</h2>
+        <div class="qa">
+          <button (click)="reserve()">📅<span>Reserve Asset</span></button><button (click)="checkOut()">→<span>Check-Out</span></button>
+          <button (click)="checkIn()">←<span>Check-In</span></button><button (click)="cancelSelected()">⊘<span>Cancel Reservation</span></button>
+          <a routerLink="../approval-booking">☰<span>View Reservations</span></a><button (click)="utilization()">📊<span>View Utilization</span></button>
+        </div>
+      </div>
+    </aside>
+  </div>
+
+  <div class="panel">
+    <h2 class="ph rx-h">⚙ Reservation Policy Configuration <span class="rx-ro">🔒 Read-only · Source: Administration – Reservation Policy master <i class="ds lm">LM</i></span>
+      <button class="ic" (click)="showPolicyCfg.set(!showPolicyCfg())">{{ showPolicyCfg() ? '▴' : '▾' }}</button></h2>
+    @if (showPolicyCfg()) {
+      <div class="rx-body">
+        <div class="rx-inherit">
+          <b>Inheritance:</b>
+          @for (l of policyLevels; track l; let last = $last) { <span [class]="'lv ' + l.toLowerCase()">{{ l }}</span>@if (!last) { <em>→</em> } }
+          <small>A value set at a lower level overrides the level above; blank cells inherit (↑). Effective values shown for <b>{{ sel().id }}</b> ({{ sel().category }}).</small>
+        </div>
+        <div class="table-wrap"><table class="rx-tbl rx-pol">
+          <thead><tr><th>Policy</th><th>Company Default</th><th>Site ({{ policySite }})</th>@for (c of policyCats; track c) { <th>{{ c }}</th> }<th>Asset ({{ sel().id }})</th><th>Effective for {{ sel().id }}</th></tr></thead>
+          <tbody>
+            @for (p of policyCfg; track p.label) {
+              <tr>
+                <td class="nowrap"><b>{{ p.label }}</b> @for (t of p.tags; track t) { <i [class]="'ds ' + t.toLowerCase()">{{ t }}</i> }</td>
+                <td>{{ p.company }}</td>
+                <td>@if (p.site) { <span class="ov">{{ p.site }}</span> } @else { <span class="inh">↑</span> }</td>
+                @for (c of policyCats; track c) { <td [class.cur]="c === sel().category">@if (catVal(p, c)) { <span class="ov">{{ catVal(p, c) }}</span> } @else { <span class="inh">↑</span> }</td> }
+                <td>@if (assetVal(p, sel().id)) { <span class="ov">{{ assetVal(p, sel().id) }}</span> } @else { <span class="inh">↑</span> }</td>
+                <td class="eff"><b>{{ effective(p).value }}</b><span [class]="'lv ' + effective(p).level.toLowerCase()">{{ effective(p).level }}</span></td>
+              </tr>
+            }
+          </tbody>
+        </table></div>
+        <p class="rx-note">Policies are maintained under Administration and cannot be edited here. Availability and policy limits are re-validated when a booking is confirmed (conflict prevention), not only when the request is created.</p>
+      </div>
+    }
+  </div>
+  @if (toast()) { <div class="toast">{{ toast() }}</div> }
+</section>

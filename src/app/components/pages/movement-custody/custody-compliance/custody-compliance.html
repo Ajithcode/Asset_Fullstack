@@ -1,0 +1,254 @@
+<section class="ao">
+  <app-mc-breadcrumb current="Custody Compliance" />
+  <header class="head">
+    <div>
+      <h1>Custody Compliance</h1>
+      <p>Monitor custody rules, compliance by department and custodian, and work the resulting violations.</p>
+      <span class="engine">✅ Last checked: {{ lastChecked() }} · {{ enabledCount() }} of {{ rules().length }} rules enabled · as of {{ asOfLabel }}</span>
+    </div>
+    <div class="actions">
+      <button class="btn" (click)="resetFilters()">⟳ Reset Filters</button>
+      <button class="btn">Export ▾</button>
+      <button class="btn primary" [disabled]="running()" (click)="runCheck()">{{ running() ? '⏳ Running check…' : '▶ Run Compliance Check' }}</button>
+    </div>
+  </header>
+
+  <div class="top">
+    <div class="panel gauge-card">
+      <h2>Overall Compliance Score <span class="tag be">BE</span></h2>
+      <svg class="gauge" viewBox="0 0 200 118" role="img" [attr.aria-label]="'Compliance score ' + score() + ' percent'">
+        <path class="g-bg" d="M20 100 A80 80 0 0 1 180 100" />
+        <path [class]="'g-val ' + scoreTone()" d="M20 100 A80 80 0 0 1 180 100" pathLength="100" [attr.stroke-dasharray]="score() + ' 100'" />
+        <line class="g-tgt" [attr.x1]="tgtTick.a.x" [attr.y1]="tgtTick.a.y" [attr.x2]="tgtTick.b.x" [attr.y2]="tgtTick.b.y" />
+        <text x="100" y="86" text-anchor="middle" class="g-num">{{ score() }}%</text>
+        <text x="100" y="104" text-anchor="middle" class="g-sub">target {{ target }}%</text>
+        <text x="20" y="116" text-anchor="middle" class="g-ax">0</text>
+        <text x="180" y="116" text-anchor="middle" class="g-ax">100</text>
+      </svg>
+      <ul class="g-meta">
+        <li><b>{{ rulesMeeting() }} / {{ enabledCount() }}</b> rules at or above target</li>
+        <li>Score = average compliance % of enabled rules</li>
+      </ul>
+    </div>
+    <div class="kpis">
+      @for (k of kpis(); track k.label) {
+        <div [class]="'kpi ' + k.tone"><strong>{{ k.value }}</strong><span>{{ k.label }} <span [class]="'tag ' + k.src.toLowerCase()">{{ k.src }}</span></span></div>
+      }
+    </div>
+  </div>
+
+  <div class="panel card">
+    <h2>📋 Compliance Rules</h2>
+    <p class="def">A custody record is <b>compliant</b> when every enabled rule holds. Rule compliance % = (assets checked − open violations) ÷ assets checked. Disabled rules are excluded from the score and KPIs.</p>
+    <div class="table-wrap">
+      <table class="rules">
+        <thead><tr><th>Rule</th><th>Description</th><th>Scope</th><th>Source</th><th class="num">Assets Checked</th><th class="num">Violations</th><th>Compliance %</th><th>Severity</th><th>Enabled</th></tr></thead>
+        <tbody>
+          @for (r of ruleRows(); track r.id) {
+            <tr [class.off]="!r.enabled">
+              <td class="nowrap"><small class="sub">{{ r.id }}</small><b>{{ r.icon }} {{ r.name }}</b></td>
+              <td class="desc">{{ r.desc }}</td>
+              <td class="nowrap">{{ r.scope }}</td>
+              <td class="nowrap">@for (t of r.src; track t) { <span [class]="'tag ' + t.toLowerCase()">{{ t }}</span> }</td>
+              <td class="num">{{ r.checked }}</td>
+              <td class="num">@if (r.v) { <button type="button" class="lnk" (click)="filterRule(r.id)">{{ r.v }}</button> } @else { 0 }</td>
+              <td class="nowrap"><span [class]="'pct ' + pctClass(r.pct)">{{ r.pct }}%</span><span class="mbar"><i [class]="pctClass(r.pct)" [style.width.%]="barW(r.pct)"></i></span></td>
+              <td><span [class]="'sev ' + sevClass(r.sev)">{{ r.sev }}</span></td>
+              <td><label class="sw" [title]="r.enabled ? 'Disable rule' : 'Enable rule'"><input type="checkbox" [checked]="r.enabled" (change)="toggleRule(r.id)" [attr.aria-label]="'Enable ' + r.name" /><i></i></label></td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <div class="grid3">
+    <div class="panel card">
+      <h2>🏢 Compliance by Department</h2>
+      <ul class="bars">
+        @for (d of byDept(); track d.name) {
+          <li>
+            <span class="bn">{{ d.name }}<small>{{ d.v }} open · {{ d.assets }} assets</small></span>
+            <span class="bt"><i [class]="pctClass(d.pct)" [style.width.%]="barW(d.pct)"></i></span>
+            <b [class]="'pct ' + pctClass(d.pct)">{{ d.pct }}%</b>
+          </li>
+        }
+      </ul>
+      <p class="axis">Bar axis 80 – 100 % · target {{ target }}%</p>
+    </div>
+
+    <div class="panel card">
+      <h2>👥 Compliance by Custodian</h2>
+      <div class="table-wrap">
+        <table class="mini-tbl rank">
+          <thead><tr><th>#</th><th>Custodian</th><th class="num">Assets</th><th class="num">Open</th><th>%</th></tr></thead>
+          <tbody>
+            @for (c of byCustodian(); track c.name; let i = $index) {
+              <tr>
+                <td>{{ i + 1 }}</td>
+                <td class="nowrap"><span class="av">{{ initials(c.name) }}</span>{{ c.name }}
+                  @if (!c.active) { <span class="st warn sm">Inactive</span> }
+                  <small class="sub">{{ c.dept }} · {{ c.site }}</small></td>
+                <td class="num">{{ c.assets }}</td>
+                <td class="num">{{ c.v }}</td>
+                <td class="nowrap"><b [class]="'pct ' + pctClass(c.pct)">{{ c.pct }}%</b></td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="panel card">
+      <h2>📈 Compliance Trend (last 6 months)</h2>
+      <svg class="trend" viewBox="0 0 600 200" role="img" aria-label="Compliance trend over the last six months">
+        @for (t of trendTicks; track t.v) {
+          <line class="t-grid" x1="40" x2="580" [attr.y1]="t.y" [attr.y2]="t.y" />
+          <text class="t-ax" x="34" [attr.y]="t.y + 4" text-anchor="end">{{ t.v }}</text>
+        }
+        <line class="t-tgt" x1="40" x2="580" [attr.y1]="trend().tY" [attr.y2]="trend().tY" />
+        <text class="t-tl" x="578" [attr.y]="trend().tY - 5" text-anchor="end">Target {{ target }}%</text>
+        <path class="t-area" [attr.d]="trend().area" />
+        <polyline class="t-line" [attr.points]="trend().line" />
+        @for (p of trend().pts; track p.m; let last = $last) {
+          <circle [class]="'t-dot' + (last ? ' cur' : '')" [attr.cx]="p.x" [attr.cy]="p.y" r="5" />
+          <text class="t-val" [attr.x]="p.x" [attr.y]="p.y - 10" text-anchor="middle">{{ p.v }}</text>
+          <text class="t-ax" [attr.x]="p.x" y="192" text-anchor="middle">{{ p.m }}{{ last ? ' (MTD)' : '' }}</text>
+        }
+      </svg>
+    </div>
+  </div>
+
+  <div class="filters">
+    <label>Site
+      <select [ngModel]="siteF()" (ngModelChange)="siteF.set($event)"><option value="">All Sites</option>@for (s of sites; track s) { <option [value]="s">{{ s }}</option> }</select>
+    </label>
+    <label>Department
+      <select [ngModel]="deptF()" (ngModelChange)="deptF.set($event)"><option value="">All Departments</option>@for (d of depts; track d) { <option [value]="d">{{ d }}</option> }</select>
+    </label>
+    <label>Rule
+      <select [ngModel]="ruleF()" (ngModelChange)="ruleF.set($event)"><option value="">All Rules</option>@for (r of rules(); track r.id) { <option [value]="r.id">{{ r.id }} · {{ r.name }}</option> }</select>
+    </label>
+    <label>Severity
+      <select [ngModel]="sevF()" (ngModelChange)="sevF.set($event)"><option value="">All Severities</option>@for (s of severities; track s) { <option [value]="s">{{ s }}</option> }</select>
+    </label>
+    <label>Status
+      <select [ngModel]="statusF()" (ngModelChange)="statusF.set($event)">
+        <option value="active">Open + Acknowledged</option><option value="">All Statuses</option>
+        @for (s of statuses; track s) { <option [value]="s">{{ s }}</option> }
+      </select>
+    </label>
+    <input class="search" type="search" placeholder="Search Violation ID, Asset, Custodian, Rule..." [ngModel]="q()" (ngModelChange)="q.set($event)" />
+  </div>
+
+  <div class="panel list">
+    <div class="bar">
+      <div class="tabs"><button class="on">Violations ({{ filtered().length }})</button></div>
+      <span class="legend">Source: <span class="tag fe">FE</span> User entered <span class="tag be">BE</span> Backend <span class="tag fd">FD</span> Field device <span class="tag lm">LM</span> Linked module</span>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Violation ID</th><th>Asset</th><th>Custodian</th><th>Rule</th><th>Detected</th><th>Age</th><th>Severity</th><th>Status</th><th></th></tr></thead>
+        <tbody>
+          @for (r of filtered(); track r.id) {
+            <tr [class.sel]="r.id === selectedId()" (click)="view(r.id)">
+              <td class="id">{{ r.id }}</td>
+              <td class="nowrap"><b>{{ r.assetId }}</b><small class="sub">{{ r.assetName }}</small></td>
+              <td class="nowrap">{{ r.custodian }}<small class="sub">{{ r.dept }} · {{ r.site }}</small></td>
+              <td class="rule-cell"><small class="sub">{{ r.rule }}</small>{{ ruleLabel(r.rule) }}@if (!isOn(r.rule)) { <span class="muted"> (rule disabled)</span> }</td>
+              <td class="nowrap">{{ when(r) }}</td>
+              <td class="nowrap">@if (isActive(r)) { {{ fmtAge(ageH(r)) }} } @else { <span class="muted">closed in {{ fmtAge(r.closedIn) }}</span> }</td>
+              <td><span [class]="'sev ' + sevClass(r.sev)">{{ r.sev }}</span></td>
+              <td><span [class]="'vst ' + stClass(r.status)">{{ r.status }}</span></td>
+              <td (click)="$event.stopPropagation()"><button class="ic" title="Open" (click)="view(r.id)">👁</button></td>
+            </tr>
+          } @empty { <tr><td colspan="9" class="empty">No violations match the current filters.</td></tr> }
+        </tbody>
+      </table>
+    </div>
+    <footer class="pager"><span>{{ filtered().length }} of {{ siteRows().length }} violations · ages as of {{ asOfLabel }}</span></footer>
+  </div>
+
+  @if (sel(); as s) {
+    <div class="backdrop" (click)="close()"></div>
+    <aside class="drawer" role="dialog" aria-label="Violation detail">
+      <header class="dh">
+        <div>
+          <small>{{ s.id }} · <span [class]="'sev ' + sevClass(s.sev)">{{ s.sev }}</span> · <span [class]="'vst ' + stClass(s.status)">{{ s.status }}</span></small>
+          <h2>{{ selRule().icon }} {{ selRule().name }}</h2>
+          <p>{{ s.assetId }} – {{ s.assetName }} · {{ s.site }}</p>
+        </div>
+        <button class="ic x" (click)="close()" aria-label="Close">✕</button>
+      </header>
+      <div class="db">
+        <div class="trig"><b>{{ selRule().id }}:</b> {{ selRule().desc }}</div>
+
+        <div class="locs">
+          <div class="lc exp"><small>Rule requires</small><b>{{ s.expected }}</b></div>
+          <span class="arr">→</span>
+          <div class="lc obs"><small>Observed</small><b>{{ s.observed }}</b></div>
+        </div>
+
+        <dl>
+          <dt>Custodian</dt><dd>{{ s.custodian }}&nbsp;<span class="tag lm">LM</span></dd>
+          <dt>Department</dt><dd>{{ s.dept }}&nbsp;<span class="tag lm">LM</span></dd>
+          <dt>Custody Record</dt><dd><a class="txn">{{ s.txn }}</a>&nbsp;<span class="tag be">BE</span></dd>
+          <dt>Detected</dt><dd>{{ when(s) }}&nbsp;<span class="tag be">BE</span></dd>
+          <dt>Age</dt><dd>@if (isActive(s)) { {{ fmtAge(ageH(s)) }} } @else { Closed in {{ fmtAge(s.closedIn) }} }</dd>
+          <dt>Reminders Sent</dt><dd>{{ s.reminders }}</dd>
+          @if (s.note) { <dt>Resolution / Waiver</dt><dd>{{ s.note }}</dd> }
+        </dl>
+
+        <h3>Evidence</h3>
+        <ul class="evid">
+          @for (e of s.evidence; track e.label) {
+            <li><span>{{ e.label }}</span><b>{{ e.value }}</b><span [class]="'tag ' + e.src.toLowerCase()">{{ e.src }}</span></li>
+          }
+        </ul>
+
+        @if (isActive(s)) {
+          <div class="acts">
+            <h3>Actions</h3>
+            <div class="abtns">
+              <button class="btn" (click)="remind()">🔔 Send Reminder</button>
+              @if (s.status === 'Open') { <button class="btn" (click)="acknowledge()">👍 Acknowledge</button> }
+              <a class="btn" routerLink="/movement-custody/custody-management" [queryParams]="{ asset: s.assetId }">👤 Reassign Custodian</a>
+              <button class="btn" (click)="openWaive()">🛡 Waive…</button>
+              <a class="btn" routerLink="/movement-custody/exceptions" [queryParams]="{ asset: s.assetId, source: s.id }">⚠ Raise Exception</a>
+            </div>
+            <label>Resolution note (optional)<textarea rows="2" [ngModel]="resolveNote()" (ngModelChange)="resolveNote.set($event)" placeholder="e.g. Receiver accepted handover; signature captured"></textarea></label>
+            <button class="btn primary adv" (click)="resolve()">✔ Mark Resolved</button>
+          </div>
+        } @else {
+          <div [class]="'closed-note ' + stClass(s.status)">{{ s.status === 'Resolved' ? '✔ Resolved' : '🛡 Waived' }} after {{ fmtAge(s.closedIn) }}.</div>
+        }
+
+        <h3>History</h3>
+        <ol class="steps">
+          @for (h of s.history; track $index) {
+            <li [class.cur]="$first"><i></i><div><b>{{ h.text }}</b><span>{{ h.at }} · {{ h.by }}</span></div></li>
+          }
+        </ol>
+      </div>
+    </aside>
+
+    @if (waiveOpen()) {
+      <div class="mback" (click)="waiveOpen.set(false)"></div>
+      <div class="modal" role="dialog" aria-label="Waive violation">
+        <h3>Waive {{ s.id }}</h3>
+        <p>Waived violations are excluded from the compliance score. A reason and justification are recorded in the audit trail.</p>
+        <label>Reason <span class="tag fe">FE</span>
+          <select [ngModel]="waiveReason()" (ngModelChange)="waiveReason.set($event)"><option value="">Select reason…</option>@for (w of waiveReasons; track w) { <option [value]="w">{{ w }}</option> }</select>
+        </label>
+        <label>Justification <span class="tag fe">FE</span><textarea rows="3" [ngModel]="waiveText()" (ngModelChange)="waiveText.set($event)"></textarea></label>
+        <label>Valid until (optional)<input type="date" [ngModel]="waiveUntil()" (ngModelChange)="waiveUntil.set($event)" /></label>
+        <div class="foot">
+          <button class="btn" (click)="waiveOpen.set(false)">Cancel</button>
+          <button class="btn primary" [disabled]="!waiveReason() || !waiveText().trim()" (click)="confirmWaive()">Waive Violation</button>
+        </div>
+      </div>
+    }
+  }
+
+  @if (toast()) { <div class="ftoast">{{ toast() }}</div> }
+</section>

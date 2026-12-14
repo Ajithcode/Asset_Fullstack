@@ -221,7 +221,27 @@ export class Sidebar {
         { label: 'Device Replacement', path: '/tracking-iot/device-replacement' }
       ]
     },
-    { label: 'Movement & Custody', path: '/movement-custody', icon: ArrowLeftRight },
+    {
+      label: 'Movement & Custody',
+      path: '/movement-custody',
+      icon: ArrowLeftRight,
+      children: [
+        { label: 'Current Location', path: '/movement-custody/current-location' },
+        { label: 'Location History', path: '/movement-custody/location-history' },
+        { label: 'Asset Movement', path: '/movement-custody/asset-movement' },
+        { label: 'Assignment / Ownership', path: '/movement-custody/assignment-ownership' },
+        { label: 'Custody Management', path: '/movement-custody/custody-management' },
+        { label: 'Check-Out / Check-In', path: '/movement-custody/check-out-check-in' },
+        { label: 'Reservation Management', path: '/movement-custody/reservation-management' },
+        { label: 'Asset Verification', path: '/movement-custody/asset-verification' },
+        { label: 'Temporary Asset Transfer', path: '/movement-custody/temporary-transfer' },
+        { label: 'Asset Utilization', path: '/movement-custody/asset-utilization' },
+        { label: 'Movement Planning', path: '/movement-custody/movement-planning' },
+        { label: 'Custody Compliance', path: '/movement-custody/custody-compliance' },
+        { label: 'Movement & Custody Exceptions', path: '/movement-custody/exceptions' },
+        { label: 'Movement & Custody Reports', path: '/movement-custody/reports' }
+      ]
+    },
     {
       label: 'Maintenance',
       path: '/maintenance',

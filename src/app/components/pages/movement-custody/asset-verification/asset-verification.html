@@ -1,0 +1,296 @@
+<section class="ao">
+  <app-mc-breadcrumb current="Asset Verification" />
+  <header class="head">
+    <div>
+      <h1>Asset Verification</h1>
+      <p>Plan and run physical verification campaigns by site and zone – scan assets and reconcile them against their expected locations.</p>
+      <span class="engine">📡 Scans from handheld Barcode / RFID readers, BLE gateways and manual entry · as of {{ asOfLabel }}</span>
+    </div>
+    <div class="actions">
+      <button class="btn" (click)="resetFilters()">⟳ Reset Filters</button>
+      <button class="btn" (click)="openDialog('schedule')">📅 Schedule Campaign</button>
+      <button class="btn primary" (click)="openDialog('start')">▶ Start Verification</button>
+    </div>
+  </header>
+
+  <div class="kpis">
+    @for (k of kpis(); track k.label) { <div [class]="'kpi ' + k.tone"><strong>{{ k.value }}</strong><span>{{ k.label }}</span></div> }
+  </div>
+
+  <div class="panel stage-strip">
+    <span class="lbl">By campaign status</span>
+    @for (s of byStatus(); track s.status) {
+      <button type="button" [class]="'stg ' + statusClass(s.status)" [class.on]="statusF() === s.status" (click)="pickStatus(s.status)">
+        <b>{{ s.n }}</b><span>{{ s.status }}</span>
+      </button>
+    }
+  </div>
+
+  <div class="filters">
+    <label>Site
+      <select [ngModel]="siteF()" (ngModelChange)="siteF.set($event)"><option value="">All Sites</option>@for (s of sites; track s) { <option [value]="s">{{ s }}</option> }</select>
+    </label>
+    <label>Status
+      <select [ngModel]="statusF()" (ngModelChange)="statusF.set($event)"><option value="">All Statuses</option>@for (s of statuses; track s) { <option [value]="s">{{ s }}</option> }</select>
+    </label>
+    <label>Scan Method
+      <select [ngModel]="methodF()" (ngModelChange)="methodF.set($event)"><option value="">All Methods</option>@for (m of methods; track m) { <option [value]="m">{{ m }}</option> }</select>
+    </label>
+    <input class="search" type="search" placeholder="Search Campaign ID, name, zone, owner..." [ngModel]="q()" (ngModelChange)="q.set($event)" />
+  </div>
+
+  <div class="panel list">
+    <div class="bar">
+      <div class="tabs"><button class="on">Verification Campaigns ({{ filtered().length }})</button></div>
+      <span class="legend">Source: <span class="tag fe">FE</span> User entered <span class="tag be">BE</span> Backend <span class="tag fd">FD</span> Field device <span class="tag lm">LM</span> Linked module</span>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Campaign ID <span class="tag be">BE</span></th><th>Campaign <span class="tag fe">FE</span></th><th>Site / Zones <span class="tag fe">FE</span></th>
+            <th>Scope</th><th>Method <span class="tag fe">FE</span></th><th>Schedule <span class="tag fe">FE</span></th><th>Owner</th>
+            <th>Expected <span class="tag lm">LM</span></th><th>Progress <span class="tag fd">FD</span></th>
+            <th>Found</th><th>Missing</th><th>Misplaced</th><th>Unexpected</th><th>Status <span class="tag be">BE</span></th><th></th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (c of filtered(); track c.id) {
+            @let t = totals(c);
+            <tr [class.sel]="c.id === selectedId()" (click)="view(c.id)">
+              <td class="id">{{ c.id }}</td>
+              <td class="cname"><b>{{ c.name }}</b></td>
+              <td class="nowrap">{{ c.site }}<small class="sub">{{ c.zones.length }} zone{{ c.zones.length === 1 ? '' : 's' }}</small></td>
+              <td class="nowrap">{{ c.scope }}</td>
+              <td class="nowrap">@for (m of c.methods; track m) { <span class="mth">{{ m }}</span> }</td>
+              <td class="nowrap">{{ schedule(c) }}</td>
+              <td class="nowrap">{{ c.owner }}</td>
+              <td class="num">{{ t.expected }}</td>
+              <td class="nowrap">
+                <span class="pbar"><i [style.width.%]="progress(c)"></i></span>
+                <small class="sub">{{ progress(c) }}% · {{ t.expected - t.pending }}/{{ t.expected }}</small>
+              </td>
+              <td class="num ok">{{ t.found }}</td>
+              <td class="num" [class.bad]="t.missing > 0">{{ t.missing }}</td>
+              <td class="num" [class.warn]="t.misplaced > 0">{{ t.misplaced }}</td>
+              <td class="num" [class.info]="t.unexpected > 0">{{ t.unexpected }}</td>
+              <td><span [class]="'cst ' + statusClass(c.status)">{{ c.status }}</span></td>
+              <td (click)="$event.stopPropagation()"><button class="ic" title="Open" (click)="view(c.id)">👁</button></td>
+            </tr>
+          } @empty { <tr><td colspan="15" class="empty">No verification campaigns match the current filters.</td></tr> }
+        </tbody>
+      </table>
+    </div>
+    <footer class="pager"><span>{{ filtered().length }} of {{ siteCamps().length }} campaigns · Progress = scanned or reconciled assets ÷ expected assets from the asset register</span></footer>
+  </div>
+
+  <div class="panel card">
+    <h2>📘 Verification Result Reference</h2>
+    <div class="table-wrap">
+      <table class="ref">
+        <thead><tr><th>Result</th><th>Meaning</th><th>Typical Action</th><th>Active &amp; Completed</th></tr></thead>
+        <tbody>
+          @for (d of resultDefs; track d.result) {
+            <tr>
+              <td class="nowrap"><span [class]="'res ' + resClass(d.result)">{{ d.icon }} {{ d.result }}</span></td>
+              <td>{{ d.meaning }}</td><td>{{ d.action }}</td><td class="num">{{ countOf(d.result) }}</td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+    <p class="note">Expected locations come from the asset register and Current Location (LM). Scans arrive from handheld Barcode / RFID readers and BLE gateways (FD) or manual entry (FE); results are reconciled by the backend (BE). Missing, misplaced and unexpected assets can be raised to Movement &amp; Custody Exceptions.</p>
+  </div>
+
+  @if (sel(); as c) {
+    @let t = selTotals();
+    <div class="backdrop" (click)="close()"></div>
+    <aside class="drawer" role="dialog" aria-label="Verification campaign detail">
+      <header class="dh">
+        <div>
+          <small>{{ c.id }} · <span [class]="'cst ' + statusClass(c.status)">{{ c.status }}</span> · {{ c.scope }}</small>
+          <h2>{{ c.name }}</h2>
+          <p>{{ c.site }} · {{ schedule(c) }} · Owner: {{ c.owner }}</p>
+        </div>
+        <button class="ic x" (click)="close()" aria-label="Close">✕</button>
+      </header>
+      <div class="db">
+        <div class="prog">
+          <div class="prog-top"><b>{{ progress(c) }}% verified</b><span>{{ t.expected - t.pending }} of {{ t.expected }} expected assets · {{ t.pending }} pending</span></div>
+          <span class="pbar lg"><i [style.width.%]="progress(c)"></i></span>
+        </div>
+
+        <div class="rstats">
+          <div class="found"><b>{{ t.found }}</b><span>Found</span></div>
+          <div class="missing"><b>{{ t.missing }}</b><span>Missing</span></div>
+          <div class="misplaced"><b>{{ t.misplaced }}</b><span>Misplaced</span></div>
+          <div class="unexpected"><b>{{ t.unexpected }}</b><span>Unexpected</span></div>
+          <div class="pending"><b>{{ t.pending }}</b><span>Pending</span></div>
+        </div>
+
+        <dl>
+          <dt>Scan Methods</dt><dd>@for (m of c.methods; track m) { <span class="mth">{{ m }}</span> }&nbsp;<span class="tag fe">FE</span></dd>
+          <dt>Team / Devices</dt><dd>{{ c.team }} <span class="tag fe">FE</span></dd>
+          <dt>Scheduled</dt><dd>{{ schedule(c) }} <span class="tag fe">FE</span></dd>
+          <dt>Completed On</dt><dd>{{ dateLabel(c.completedOn) }} <span class="tag be">BE</span></dd>
+          <dt>Expected Assets</dt><dd>{{ t.expected }} <span class="tag lm">LM</span></dd>
+          <dt>Notes</dt><dd>{{ c.notes }}</dd>
+        </dl>
+
+        <div class="acts">
+          <h3>Campaign Actions</h3>
+          <div class="row">
+            @if (c.status === 'Planned') {
+              <button class="btn primary" (click)="startCampaign(c)">▶ Start Verification</button>
+              <button class="btn" (click)="cancelCampaign(c)">✕ Cancel Campaign</button>
+            } @else if (c.status === 'In Progress') {
+              <button class="btn primary" (click)="completeCampaign(c)">✔ Complete Campaign</button>
+              <button class="btn" (click)="cancelCampaign(c)">✕ Cancel Campaign</button>
+            } @else {
+              <span class="muted">This campaign is {{ c.status.toLowerCase() }} – reconcile remaining results below.</span>
+            }
+          </div>
+          @if (c.status === 'In Progress') {
+            <div class="row">
+              <input type="text" placeholder="Manual scan – Asset ID (AST-000123)" [ngModel]="mAsset()" (ngModelChange)="mAsset.set($event)" aria-label="Asset ID" />
+              <select [ngModel]="mZone()" (ngModelChange)="mZone.set($event)" aria-label="Zone scanned">
+                <option value="">Zone scanned…</option>
+                @for (x of c.zones; track x.name) { <option [value]="x.name">{{ x.name }}</option> }
+              </select>
+              <button class="btn" (click)="recordScan(c)">⌨ Record Scan</button>
+            </div>
+          }
+        </div>
+
+        <h3>Zone-wise Breakdown</h3>
+        <div class="table-wrap zt">
+          <table>
+            <thead><tr><th>Zone</th><th>Expected</th><th>Found</th><th>Missing</th><th>Misplaced</th><th>Unexpected</th><th>Pending</th><th>Progress</th></tr></thead>
+            <tbody>
+              @for (x of c.zones; track x.name) {
+                <tr>
+                  <td class="nowrap"><b>{{ x.name }}</b></td>
+                  <td class="num">{{ x.expected }}</td><td class="num ok">{{ x.found }}</td>
+                  <td class="num" [class.bad]="x.missing > 0">{{ x.missing }}</td>
+                  <td class="num" [class.warn]="x.misplaced > 0">{{ x.misplaced }}</td>
+                  <td class="num" [class.info]="x.unexpected > 0">{{ x.unexpected }}</td>
+                  <td class="num">{{ x.pending }}</td>
+                  <td class="nowrap">
+                    <span class="sbar" [title]="zonePct(x) + '% verified'">
+                      <i class="found" [style.width.%]="seg(x, 'found')"></i><i class="misplaced" [style.width.%]="seg(x, 'misplaced')"></i>
+                      <i class="missing" [style.width.%]="seg(x, 'missing')"></i><i class="unexpected" [style.width.%]="seg(x, 'unexpected')"></i>
+                    </span>
+                    <small class="sub">{{ zonePct(x) }}%</small>
+                  </td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+
+        <h3>Scan Results <small class="muted">(sample of reconciled scans)</small></h3>
+        <div class="chips">
+          <button type="button" class="tchip" [class.on]="resultF() === ''" (click)="resultF.set('')">All <b>{{ selScans().length }}</b></button>
+          @for (r of resultChips(); track r.result) {
+            <button type="button" class="tchip" [class.on]="resultF() === r.result" [class.zero]="!r.n" (click)="resultF.set(resultF() === r.result ? '' : r.result)">{{ r.result }} <b>{{ r.n }}</b></button>
+          }
+        </div>
+        @let canAct = c.status === 'In Progress' || c.status === 'Completed';
+        <div class="table-wrap">
+          <table class="scans">
+            <thead>
+              <tr>
+                <th>Asset <span class="tag lm">LM</span></th><th>Expected Location <span class="tag lm">LM</span></th><th>Scanned Location <span class="tag fd">FD</span></th>
+                <th>Method <span class="tag fd">FD</span></th><th>Scanned By <span class="tag fe">FE</span></th><th>Time <span class="tag be">BE</span></th><th>Result <span class="tag be">BE</span></th><th>Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              @for (r of shownScans(); track r.key) {
+                <tr>
+                  <td class="nowrap"><b class="aid">{{ r.assetId }}</b><small class="sub">{{ r.assetName }}</small></td>
+                  <td class="loc">{{ r.expected }}</td>
+                  <td class="loc" [class.diff]="r.result === 'Misplaced' || r.result === 'Unexpected'">{{ r.scanned }}</td>
+                  <td><span class="mth">{{ r.method }}</span></td>
+                  <td class="nowrap">{{ r.by }}</td>
+                  <td class="nowrap">{{ when(r) }}</td>
+                  <td><span [class]="'res ' + resClass(r.result)">{{ resIcon(r.result) }} {{ r.result }}</span></td>
+                  <td class="row-acts">
+                    @if (canAct) {
+                      @if (r.result === 'Missing' || r.result === 'Pending') { <button class="mini" (click)="markFound(r)">✔ Mark Found</button> }
+                      @if (r.result === 'Misplaced' || r.result === 'Unexpected') { <button class="mini" (click)="updateLocation(r)">📍 Update Location</button> }
+                    }
+                    @if (r.exc) {
+                      <a class="txn" routerLink="/movement-custody/exceptions">{{ r.exc }} ↗</a>
+                    } @else if (canAct && r.result !== 'Found' && r.result !== 'Pending') {
+                      <button class="mini warn" (click)="raiseException(r)">⚠ Raise Exception</button>
+                    }
+                  </td>
+                </tr>
+              } @empty { <tr><td colspan="8" class="empty">No scan results for this filter.</td></tr> }
+            </tbody>
+          </table>
+        </div>
+        <a class="btn link-btn" routerLink="/movement-custody/exceptions">⚠ Open Movement &amp; Custody Exceptions</a>
+      </div>
+    </aside>
+  }
+
+  @if (dlg()) {
+    <div class="backdrop" (click)="dlg.set('')"></div>
+    <div class="modal" role="dialog" [attr.aria-label]="dlg() === 'start' ? 'Start verification' : 'Schedule campaign'">
+      <header class="dh">
+        <div>
+          <h2>{{ dlg() === 'start' ? '▶ Start Verification' : '📅 Schedule Verification Campaign' }}</h2>
+          <p>{{ dlg() === 'start' ? 'Create a campaign and start scanning immediately.' : 'Plan a physical verification for a site and its zones.' }}</p>
+        </div>
+        <button class="ic x" (click)="dlg.set('')" aria-label="Close">✕</button>
+      </header>
+      <div class="mb">
+        <div class="form">
+          <label class="full">Campaign Name <span class="tag fe">FE</span>
+            <input type="text" placeholder="e.g. Plant A – Warehouse cycle count" [ngModel]="fName()" (ngModelChange)="fName.set($event)" [class.invalid]="fTried() && !fName().trim()" />
+          </label>
+          <label>Site <span class="tag fe">FE</span>
+            <select [ngModel]="fSite()" (ngModelChange)="setSite($event)">@for (s of sites; track s) { <option [value]="s">{{ s }}</option> }</select>
+          </label>
+          <label>Scope
+            <select [ngModel]="fScope()" (ngModelChange)="fScope.set($event)">@for (s of scopes; track s) { <option [value]="s">{{ s }}</option> }</select>
+          </label>
+          <div class="full fld">
+            <span class="flbl">Zones <span class="tag fe">FE</span> <button type="button" class="lnk" (click)="allZones()">Select all</button><small>{{ fExpected() }} assets expected <span class="tag lm">LM</span></small></span>
+            <div class="checks">
+              @for (x of fSiteZones(); track x.name) {
+                <label class="chk"><input type="checkbox" [checked]="fZones().includes(x.name)" (change)="toggleZone(x.name)" /> {{ x.name }} <small>({{ x.expected }})</small></label>
+              }
+            </div>
+          </div>
+          <div class="full fld">
+            <span class="flbl">Scan Methods <span class="tag fe">FE</span></span>
+            <div class="checks">
+              @for (m of methods; track m) {
+                <label class="chk"><input type="checkbox" [checked]="fMethods().includes(m)" (change)="toggleMethod(m)" /> {{ m }}</label>
+              }
+            </div>
+          </div>
+          @if (dlg() === 'schedule') {
+            <label>Start Date<input type="date" [ngModel]="fStart()" (ngModelChange)="fStart.set($event)" /></label>
+          }
+          <label>End Date<input type="date" [ngModel]="fEnd()" (ngModelChange)="fEnd.set($event)" /></label>
+          <label>Owner
+            <select [ngModel]="fOwner()" (ngModelChange)="fOwner.set($event)">@for (o of owners; track o) { <option [value]="o">{{ o }}</option> }</select>
+          </label>
+          <label class="full">Notes<textarea rows="2" [ngModel]="fNotes()" (ngModelChange)="fNotes.set($event)"></textarea></label>
+        </div>
+        @if (fTried() && fErrors().length) {
+          <ul class="errs">@for (e of fErrors(); track e) { <li>{{ e }}</li> }</ul>
+        }
+      </div>
+      <footer class="foot mf">
+        <button class="btn" (click)="dlg.set('')">Cancel</button>
+        <button class="btn primary" (click)="saveCampaign()">{{ dlg() === 'start' ? '▶ Create and Start' : '📅 Schedule Campaign' }}</button>
+      </footer>
+    </div>
+  }
+
+  @if (toast()) { <div class="ftoast">{{ toast() }}</div> }
+</section>

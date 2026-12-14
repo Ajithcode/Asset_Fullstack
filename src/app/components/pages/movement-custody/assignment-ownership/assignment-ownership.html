@@ -1,0 +1,179 @@
+<section class="ao">
+  <app-mc-breadcrumb current="Assignment / Ownership" />
+  <header class="head">
+    <div>
+      <h1>Assignment / Ownership</h1>
+      <p>Manage asset assignment, ownership and custodian details across business units, people and locations.</p>
+    </div>
+    <div class="actions">
+      <button class="btn primary" (click)="fAssetId.set(selectedId())">＋ New Assignment</button>
+      <button class="btn" (click)="setTab('ownership')">⇄ Change Ownership</button>
+      <button class="btn">Export ▾</button>
+    </div>
+  </header>
+
+  <div class="kpis">
+    @for (k of kpis; track k.label) { <div [class]="'kpi ' + k.tone"><strong>{{ k.value }}</strong><span>{{ k.label }}</span></div> }
+  </div>
+
+  <div class="filters">
+    <label>Asset Category<select [ngModel]="d().category" (ngModelChange)="upd('category', $event)"><option value="">All Categories</option>@for (c of categories; track c) { <option>{{ c }}</option> }</select></label>
+    <label>Asset Type<select [ngModel]="d().type" (ngModelChange)="upd('type', $event)"><option value="">All Types</option>@for (c of assetTypes; track c) { <option>{{ c }}</option> }</select></label>
+    <label>Assignment Type<select [ngModel]="d().asg" (ngModelChange)="upd('asg', $event)"><option value="">All (User / Dept / Location)</option><option>User</option><option>Department</option><option>Location</option></select></label>
+    <label>Ownership<select [ngModel]="d().own" (ngModelChange)="upd('own', $event)"><option value="">All (Owned / Leased / Rented)</option><option>Owned</option><option>Leased</option><option>Rented</option></select></label>
+    <label>Status<select [ngModel]="d().status" (ngModelChange)="upd('status', $event)"><option value="">All Status</option><option>Assigned</option><option>Unassigned</option><option>Pending</option></select></label>
+    <button class="btn primary wide" (click)="apply()">Apply</button>
+    <button class="btn" (click)="reset()">⟳ Reset</button>
+  </div>
+
+  <div class="panel list">
+    <div class="bar">
+      <div class="tabs">
+        <button [class.on]="tab() === 'assigned'" (click)="setTab('assigned')">Assigned Assets ({{ counts().assigned }})</button>
+        <button [class.on]="tab() === 'unassigned'" (click)="setTab('unassigned')">Unassigned Assets ({{ counts().unassigned }})</button>
+        <button [class.on]="tab() === 'ownership'" (click)="setTab('ownership')">Ownership (All)</button>
+        <button [class.on]="tab() === 'reassign'" (click)="setTab('reassign')">Reassignment ({{ counts().reassign }})</button>
+        <button [class.on]="tab() === 'pending'" (click)="setTab('pending')">Pending Approval ({{ counts().pending }})</button>
+        <button [class.on]="tab() === 'history'" (click)="setTab('history')">History ({{ counts().history }})</button>
+      </div>
+      <input class="search" type="search" placeholder="Search by Asset ID, Name, Custodian..." [ngModel]="search()" (ngModelChange)="search.set($event); page.set(1)" />
+    </div>
+    <div class="table-wrap">
+      @if (tab() === 'history') {
+        <table>
+          <thead><tr><th>Asset ID</th><th>Asset Name</th><th>Change Type</th><th>Event</th><th>Date / Time</th><th>Details</th></tr></thead>
+          <tbody>
+            @for (x of historyRows(); track $index) {
+              <tr [class.sel]="x.id === selectedId()" (click)="select(x.id)">
+                <td class="id">{{ x.id }}</td><td>{{ x.name }}</td>
+                <td><span [class]="'st ' + (x.kind === 'Ownership' ? 'lease' : 'ok')">{{ x.kind }}</span></td>
+                <td>{{ x.title }}</td><td class="nowrap">{{ x.when }}</td><td>{{ x.detail }}</td>
+              </tr>
+            } @empty { <tr><td colspan="6" class="empty">No history found.</td></tr> }
+          </tbody>
+        </table>
+      } @else if (tab() === 'ownership') {
+        <table>
+          <thead><tr><th>Asset ID</th><th>Asset Name</th><th>Category</th><th>Legal Owner</th><th>Ownership Type</th><th>Contract / PO No.</th><th>Acquisition Date</th><th>Acquisition Cost</th><th>Cost Center</th><th>Ownership Changes</th><th>Actions</th></tr></thead>
+          <tbody>
+            @for (a of visible(); track a.id) {
+              <tr [class.sel]="a.id === selectedId()" (click)="select(a.id)">
+                <td class="id">{{ a.id }}</td><td>{{ a.name }}</td><td>{{ a.category }}</td><td>{{ a.legalOwner }}</td>
+                <td><span [class]="'st ' + ownClass(a.ownership)">{{ a.ownership }}</span></td>
+                <td class="nowrap">{{ a.contract }}</td><td class="nowrap">{{ a.acquired }}</td><td class="nowrap">{{ a.cost }}</td><td class="nowrap">{{ a.costCenter }}</td>
+                <td>{{ a.ownHistory.length - 1 }}</td>
+                <td class="nowrap" (click)="$event.stopPropagation()"><button class="ic" (click)="select(a.id)" title="View">👁</button><button class="ic">⋯</button></td>
+              </tr>
+            } @empty { <tr><td colspan="11" class="empty">No assets found.</td></tr> }
+          </tbody>
+        </table>
+      } @else {
+        <table>
+          <thead><tr><th>Asset ID</th><th>Asset Name</th><th>Category</th><th>Model</th><th>Legal Owner</th><th>Ownership Type</th><th>Assigned Department</th><th>Assigned To</th><th>Assignment Type</th><th>Cost Center</th><th>Assigned Date</th><th>Location</th><th>Acceptance</th><th>Status</th><th>Actions</th></tr></thead>
+          <tbody>
+            @for (a of visible(); track a.id) {
+              <tr [class.sel]="a.id === selectedId()" (click)="select(a.id)">
+                <td class="id">{{ a.id }}</td><td>{{ a.name }}</td><td>{{ a.category }}</td><td>{{ a.model }}</td><td>{{ a.legalOwner }}</td>
+                <td><span [class]="'st ' + ownClass(a.ownership)">{{ a.ownership }}</span></td>
+                <td class="nowrap">{{ a.dept }}</td>
+                <td class="nowrap">@if (a.type === 'User') { <span class="av">{{ initials(a.person) }}</span> }{{ target(a) }}</td>
+                <td>{{ a.type }}</td><td class="nowrap">{{ a.costCenter }}</td><td class="nowrap">{{ a.date }}</td><td>📍 {{ a.location }}</td>
+                <td><span [class]="'st ' + accClass(a.acceptance)">{{ a.acceptance }}</span></td>
+                <td><span [class]="'st ' + statusClass(a.status)">{{ a.status }}</span></td>
+                <td class="nowrap" (click)="$event.stopPropagation()"><button class="ic" (click)="select(a.id)" title="View">👁</button><button class="ic" (click)="select(a.id)" title="Edit">✎</button><button class="ic">⋯</button></td>
+              </tr>
+            } @empty { <tr><td colspan="15" class="empty">No assets found.</td></tr> }
+          </tbody>
+        </table>
+      }
+    </div>
+    @if (tab() !== 'history') {
+      <footer class="pager">
+        <span>Showing {{ filtered().length ? (page() - 1) * pageSize() + 1 : 0 }} – {{ (page() - 1) * pageSize() + visible().length }} of {{ filtered().length }} records</span>
+        <span class="pages"><button (click)="go(page() - 1)" [disabled]="page() === 1">‹</button>@for (p of pageNumbers(); track p) { <button [class.on]="p === page()" (click)="go(p)">{{ p }}</button> }<button (click)="go(page() + 1)" [disabled]="page() === pages()">›</button></span>
+        <span>Rows per page: <select [ngModel]="pageSize()" (ngModelChange)="setPageSize($event)"><option [value]="5">5</option><option [value]="10">10</option><option [value]="25">25</option></select></span>
+      </footer>
+    } @else {
+      <footer class="pager"><span>{{ historyRows().length }} assignment and ownership change events</span></footer>
+    }
+  </div>
+
+  <div class="lower four">
+    <div class="panel card">
+      <h2>👤 Assign Asset</h2>
+      <div class="form">
+        <label>Asset(s) *<select [ngModel]="fAssetId()" (ngModelChange)="select($event)">@for (a of assets(); track a.id) { <option [value]="a.id">{{ a.id }} ({{ a.name }})</option> }</select></label>
+        <label>Assignment Type *<select [ngModel]="fType()" (ngModelChange)="fType.set($event)"><option>User</option><option>Department</option><option>Location</option></select></label>
+        <label>Assigned Department *<select [ngModel]="fDept()" (ngModelChange)="fDept.set($event)"><option value="">Select department</option>@for (x of departments; track x) { <option>{{ x }}</option> }</select></label>
+        <label>Assigned Person{{ fType() === 'User' ? ' *' : '' }}<select [ngModel]="fPerson()" (ngModelChange)="fPerson.set($event)"><option value="">Select user</option>@for (p of people; track p) { <option>{{ p }}</option> }</select></label>
+        <label>Assigned Location{{ fType() === 'Location' ? ' *' : '' }}<input type="text" [ngModel]="fLoc()" (ngModelChange)="fLoc.set($event)" placeholder="Location" /></label>
+        <label>Cost Center *<select [ngModel]="fCostCenter()" (ngModelChange)="fCostCenter.set($event)">@for (x of costCenters; track x) { <option>{{ x }}</option> }</select></label>
+        <div class="two">
+          <label>Assignment Start Date *<input type="date" [ngModel]="fFrom()" (ngModelChange)="fFrom.set($event)" /></label>
+          <label>Assignment End Date<input type="date" [ngModel]="fUntil()" (ngModelChange)="fUntil.set($event)" /></label>
+        </div>
+        <label class="full">Assignment Reason<select [ngModel]="fReason()" (ngModelChange)="fReason.set($event)"><option value="">Select reason</option>@for (x of reasons; track x) { <option>{{ x }}</option> }</select></label>
+        <label class="full">Remarks<textarea maxlength="500" rows="3" [ngModel]="fRemarks()" (ngModelChange)="fRemarks.set($event)"></textarea><small>{{ fRemarks().length }} / 500</small></label>
+      </div>
+      <p class="hint">Assigning does not change the legal owner or the current custodian. User assignments need the assignee's acceptance.</p>
+      <div class="foot"><button class="btn" (click)="cancel()">Cancel</button><button class="btn primary" (click)="assign()">Assign Asset</button></div>
+      @if (toast()) { <div class="toast">{{ toast() }}</div> }
+    </div>
+
+    <div class="panel card">
+      <h2>🔗 Assignment Details</h2>
+      <div class="oac">
+        <div><small>Legal Owner</small><b>{{ selected().legalOwner }}</b><span [class]="'st ' + ownClass(selected().ownership)">{{ selected().ownership }}</span></div>
+        <div><small>Assigned To</small><b>{{ target(selected()) }}</b><span [class]="'st ' + statusClass(selected().status)">{{ selected().status }}</span></div>
+        <div><small>Current Custodian</small><b>{{ selected().custodian }}</b><span class="st un">Custody</span></div>
+      </div>
+      <p class="note">ⓘ Ownership, assignment and custody are separate. Changing custody does not change ownership or assignment.</p>
+      <dl class="grow">
+        <dt>Assigned Department</dt><dd>{{ selected().dept }}</dd>
+        <dt>Assigned Person</dt><dd>{{ selected().person }}</dd>
+        <dt>Assigned Location</dt><dd>{{ selected().asgLocation }}</dd>
+        <dt>Cost Center</dt><dd>{{ selected().costCenter }}</dd>
+        <dt>Assignment Start</dt><dd>{{ selected().date }}</dd>
+        <dt>Assignment End</dt><dd>{{ selected().endDate }}</dd>
+        <dt>Assignment Reason</dt><dd>{{ selected().reason }}</dd>
+        <dt>Previous Assignee</dt><dd>{{ selected().prevAssignee }}</dd>
+        <dt>Acceptance</dt><dd><span [class]="'st ' + accClass(selected().acceptance)">{{ selected().acceptance }}</span></dd>
+      </dl>
+      @if (selected().acceptance === 'Pending' && selected().status === 'Assigned') {
+        <button class="btn primary link-btn" (click)="accept()">✔ Accept Assignment</button>
+      }
+    </div>
+
+    <div class="panel card">
+      <h2>♛ Ownership Details</h2>
+      <div class="own-top"><div class="photo">🏭</div><div><h3>{{ selected().id }}</h3><p>{{ selected().name }}</p><span class="st ok boxed">{{ selected().ownership }}</span></div></div>
+      <dl>
+        <dt>Legal Owner</dt><dd>{{ selected().legalOwner }}</dd>
+        <dt>Ownership Type</dt><dd>{{ selected().ownership }}</dd>
+        <dt>Acquisition Date</dt><dd>{{ selected().acquired }}</dd>
+        <dt>Acquisition Cost</dt><dd>{{ selected().cost }}</dd>
+        <dt>Warranty Expiry</dt><dd>{{ selected().warranty }}</dd>
+        <dt>Contract / PO No.</dt><dd>{{ selected().contract }}</dd>
+      </dl>
+    </div>
+
+    <div class="panel card">
+      <h2>⟲ History</h2>
+      <div class="mini-tabs">
+        <button [class.on]="histTab() === 'assignment'" (click)="histTab.set('assignment')">Assignment History</button>
+        <button [class.on]="histTab() === 'ownership'" (click)="histTab.set('ownership')">Ownership Changes</button>
+      </div>
+      <ol class="steps">
+        @if (histTab() === 'assignment') {
+          @for (x of selected().history; track $index; let i = $index) {
+            <li [class.cur]="i === 0"><i></i><div><b>{{ x.title }}</b><span>{{ x.when }} | {{ x.detail }}</span></div>@if (i === 0) { <em>Current</em> }</li>
+          } @empty { <li class="none">No assignment history.</li> }
+        } @else {
+          @for (x of selected().ownHistory; track $index; let i = $index) {
+            <li [class.cur]="i === 0"><i></i><div><b>{{ x.title }}</b><span>{{ x.when }} | {{ x.detail }}</span></div>@if (i === 0) { <em>Current</em> }</li>
+          }
+        }
+      </ol>
+    </div>
+  </div>
+</section>
