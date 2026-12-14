@@ -49,7 +49,7 @@ const DAY = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
 const make = (r: Partial<ResourceRecord> & Pick<ResourceRecord, 'code' | 'name' | 'type' | 'category' | 'role' | 'location' | 'availability' | 'utilization'>): ResourceRecord => ({
-  department: 'Operations', reportingTo: 'Rohan Desai', contact: '+971 50 123 4567', email: '', status: 'Active', skills: [], certifications: [],
+  department: 'Operations', reportingTo: 'Rohan Desai', contact: '+91 90000 12345', email: '', status: 'Active', skills: [], certifications: [],
   schedule: ['Available', 'Available', 'Available', 'Available', 'Available', 'Available', 'Available'], allocations: [], assignedHours: 0, availableHours: 160,
   productiveHours: 0, efficiency: 0, costType: 'Internal', hourlyRate: 0, overtimeRate: 0, costCenter: 'OPS-01', ...r,
 });
