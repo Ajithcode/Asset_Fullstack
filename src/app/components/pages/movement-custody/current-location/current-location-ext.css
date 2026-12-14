@@ -25,3 +25,15 @@ input.num { width: 90px; border: 1px solid #d4d6da; border-radius: 6px; padding:
 .modal textarea { border: 1px solid #d4d6da; border-radius: 6px; padding: 8px 10px; font: inherit; font-size: 13px; resize: vertical; }
 .modal .audit { margin: 0; padding: 8px 10px; background: #faf8fe; border-radius: 6px; }
 .req { color: #dc2626; }
+/* API-driven floor plan: image, drawn zones and asset markers (percent of the plan) */
+.plan-img { overflow: hidden; background: #f1f4f1; }
+.plan-bg { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: fill; opacity: .85; }
+.plan-svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.zlabel { position: absolute; transform: translate(-50%, -110%); font-size: 10px; font-weight: 700; color: #2e1065; background: #ffffffcc; padding: 0 4px; border-radius: 3px; white-space: nowrap; pointer-events: none; }
+.pin.mk { transform: translate(-50%, -50%); cursor: pointer; background: #8b7fa8; }
+.pin.mk.on { background: #6d28d9; z-index: 2; }
+.plan-img .callout { transform: translate(10px, -110%); z-index: 3; white-space: nowrap; }
+.plan-empty { display: flex; align-items: center; justify-content: center; }
+a.btn { text-decoration: none; display: inline-block; }
+a.btn.disabled { opacity: .45; pointer-events: none; }
+.modal input[type='text'] { border: 1px solid #d4d6da; border-radius: 6px; padding: 8px 10px; font-size: 13px; }

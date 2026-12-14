@@ -97,3 +97,6 @@ tbody tr { height: auto; }
   .search { min-width: 0; flex: 1 1 100%; }
   .filters label, .filters select { flex: 1 1 140px; min-width: 0; }
 }
+/* Actions without a backend API (verification campaigns) */
+.btn:disabled, .stg:disabled { opacity: .5; cursor: not-allowed; }
+.list .errs { margin: 12px 16px 0; list-style: none; padding-left: 10px; }
