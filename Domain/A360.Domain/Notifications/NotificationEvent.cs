@@ -29,6 +29,48 @@ public static class NotificationEventTypes
     public const string ExceptionRaised = "movement-custody.exception-raised";
     public const string OwnershipChangeDecided = "movement-custody.ownership-change-decided";
     public const string CheckOutOverdue = "movement-custody.check-out-overdue";
+
+    // Shared Platform Services › Workflow Engine
+    public const string WorkflowTaskAssigned = "workflow-engine.task-assigned";
+    public const string WorkflowTaskEscalated = "workflow-engine.task-escalated";
+    public const string WorkflowSlaBreached = "workflow-engine.sla-breached";
+    public const string WorkflowFinished = "workflow-engine.instance-finished";
+
+    // Shared Platform Services › Checklist Engine
+    public const string ChecklistFailed = "checklist-engine.checklist-failed";
+
+    // Shared Platform Services › Notification Engine
+    public const string NotificationAlertEscalated = "notification-engine.alert-escalated";
+
+    // Shared Platform Services › SLA Engine
+    public const string SlaAtRisk = "sla-engine.sla-at-risk";
+    public const string SlaBreached = "sla-engine.sla-breached";
+
+    // Shared Platform Services › Signature Engine
+    public const string SignatureRequested = "signature-engine.signature-requested";
+    public const string SignatureRequestCompleted = "signature-engine.request-completed";
+    public const string SignatureRequestDeclined = "signature-engine.request-declined";
+
+    // Shared Platform Services › IoT Engine
+    public const string IotEventRaised = "iot-engine.event-raised";
+    public const string IotDeviceOffline = "iot-engine.device-offline";
+
+    // Shared Platform Services › Integration Engine
+    public const string IntegrationErpPostingFailed = "integration-engine.erp-posting-failed";
+    public const string IntegrationSyncFailed = "integration-engine.sync-failed";
+    public const string IntegrationSystemDown = "integration-engine.system-down";
+
+    public static readonly string[] All =
+    [
+        ExceptionRaised, OwnershipChangeDecided, CheckOutOverdue,
+        WorkflowTaskAssigned, WorkflowTaskEscalated, WorkflowSlaBreached, WorkflowFinished,
+        ChecklistFailed,
+        NotificationAlertEscalated,
+        SlaAtRisk, SlaBreached,
+        SignatureRequested, SignatureRequestCompleted, SignatureRequestDeclined,
+        IotEventRaised, IotDeviceOffline,
+        IntegrationErpPostingFailed, IntegrationSyncFailed, IntegrationSystemDown
+    ];
 }
 
 public static class NotificationSeverities

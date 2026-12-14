@@ -28,7 +28,7 @@ public sealed class ModulePermissionMiddleware(
 
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
-    /// <summary>Gateway cluster -> permission-matrix module. Clusters not listed (sign-in, media, event log, workflows) aren't checked.</summary>
+    /// <summary>Gateway cluster -> permission-matrix module. Clusters not listed (sign-in, media, event log, workflows, notifications, shared platform) aren't checked here; shared platform endpoints check the "Shared Platform Services" permission themselves, since anyone may act on tasks assigned to them.</summary>
     private static readonly Dictionary<string, string> ClusterModules = new(StringComparer.OrdinalIgnoreCase)
     {
         ["asset-cluster"] = "Assets",

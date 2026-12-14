@@ -1,0 +1,5 @@
+// Document Engine module: its sub-modules use each other's types.
+global using A360.SharedPlatform.Domain.DocumentEngine.DocumentStorage;
+global using A360.SharedPlatform.Domain.DocumentEngine.VersionControl;
+global using A360.SharedPlatform.Domain.DocumentEngine.AccessControl;
+global using A360.SharedPlatform.Domain.DocumentEngine.LinkToRecords;

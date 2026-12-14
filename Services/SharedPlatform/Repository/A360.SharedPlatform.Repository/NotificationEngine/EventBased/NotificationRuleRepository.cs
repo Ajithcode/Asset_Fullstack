@@ -1,0 +1,111 @@
+using A360.Repository.Repositories;
+using A360.SharedPlatform.Repository.Common;
+using MongoDB.Bson;
+using MongoDB.Driver;
+
+namespace A360.SharedPlatform.Repository.NotificationEngine.EventBased;
+
+public sealed class NotificationRuleRepository(IMongoDatabase database)
+    : MongoRepository<NotificationRule>(database.GetCollection<NotificationRule>(CollectionName)), IMongoIndexConfigurator
+{
+    public const string CollectionName = "platform_notification_rules";
+
+    private static FilterDefinitionBuilder<NotificationRule> F => Builders<NotificationRule>.Filter;
+
+    public static FilterDefinition<NotificationRule> Visible(string? clientId)
+    {
+        var query = F.Eq(x => x.IsDeleted, false);
+        return string.IsNullOrWhiteSpace(clientId) ? query : query & (F.Eq(x => x.ClientId, clientId) | F.Eq(x => x.ClientId, null));
+    }
+
+    public async Task<IReadOnlyList<NotificationRule>> SearchAsync(
+        string? clientId, string? eventType, string? sourceModule, string? status, string? search, CancellationToken cancellationToken = default)
+    {
+        var query = Visible(clientId);
+        if (!string.IsNullOrWhiteSpace(eventType)) query &= F.Size(x => x.EventTypes, 0) | F.Regex("event_types", MongoText.Exactly(eventType));
+        if (!string.IsNullOrWhiteSpace(sourceModule)) query &= F.Size(x => x.SourceModules, 0) | F.Regex("source_modules", MongoText.Exactly(sourceModule));
+        if (!string.IsNullOrWhiteSpace(status)) query &= F.Regex(x => x.Status, MongoText.Exactly(status));
+        if (!string.IsNullOrWhiteSpace(search)) query &= F.Regex(x => x.Name, MongoText.Containing(search));
+        return await Find(query).SortBy(x => x.Name).ToListAsync(cancellationToken);
+    }
+
+    public async Task<NotificationRule?> GetVisibleAsync(string id, string? clientId, CancellationToken cancellationToken = default) =>
+        MongoObjectId.IsValid(id) ? await Find(Visible(clientId) & F.Eq(x => x.Id, id)).FirstOrDefaultAsync(cancellationToken) : null;
+
+    /// <summary>Active rules that may apply to an event of this type (the rest of the match is done in memory).</summary>
+    public async Task<IReadOnlyList<NotificationRule>> CandidatesAsync(string? clientId, string eventType, CancellationToken cancellationToken = default) =>
+        await Find(Visible(clientId) & F.Eq(x => x.Status, NotificationRuleStatus.Active)
+                   & (F.Size(x => x.EventTypes, 0) | F.Regex("event_types", MongoText.Exactly(eventType))))
+            .SortBy(x => x.Name).ToListAsync(cancellationToken);
+
+    public async Task<IReadOnlyList<string>> NamesUsingTemplateAsync(string code, CancellationToken cancellationToken = default) =>
+        await Find(F.Eq(x => x.IsDeleted, false) & F.Regex(x => x.TemplateCode, MongoText.Exactly(code))).Project(x => x.Name).ToListAsync(cancellationToken);
+
+    public async Task<IReadOnlyList<string>> NamesUsingPolicyAsync(string code, CancellationToken cancellationToken = default) =>
+        await Find(F.Eq(x => x.IsDeleted, false) & F.Regex(x => x.EscalationPolicyCode, MongoText.Exactly(code))).Project(x => x.Name).ToListAsync(cancellationToken);
+
+    public async Task<bool> NameTakenAsync(string name, string? clientId, string? exceptId, CancellationToken cancellationToken = default)
+    {
+        var query = F.Eq(x => x.IsDeleted, false) & F.Eq(x => x.ClientId, clientId) & F.Regex(x => x.Name, MongoText.Exactly(name));
+        if (exceptId is not null) query &= F.Ne(x => x.Id, exceptId);
+        return await Find(query).AnyAsync(cancellationToken);
+    }
+
+    public Task CreateIndexesAsync(CancellationToken cancellationToken = default) =>
+        Collection.Indexes.CreateOneAsync(
+            new CreateIndexModel<NotificationRule>(
+                Builders<NotificationRule>.IndexKeys.Ascending(x => x.ClientId).Ascending(x => x.Status).Ascending(x => x.EventTypes),
+                new CreateIndexOptions { Name = "ix_platform_notification_rule_lookup" }),
+            cancellationToken: cancellationToken);
+}
+
+public sealed class NotificationEventRepository(IMongoDatabase database)
+    : MongoRepository<NotificationEventRecord>(database.GetCollection<NotificationEventRecord>(CollectionName)), IMongoIndexConfigurator
+{
+    public const string CollectionName = "platform_notification_events";
+
+    private static FilterDefinitionBuilder<NotificationEventRecord> F => Builders<NotificationEventRecord>.Filter;
+
+    public static FilterDefinition<NotificationEventRecord> Visible(string? clientId)
+    {
+        var query = F.Eq(x => x.IsDeleted, false);
+        return string.IsNullOrWhiteSpace(clientId) ? query : query & F.Eq(x => x.ClientId, clientId);
+    }
+
+    public async Task<NotificationEventRecord?> GetVisibleAsync(string id, string? clientId, CancellationToken cancellationToken = default) =>
+        MongoObjectId.IsValid(id) ? await Find(Visible(clientId) & F.Eq(x => x.Id, id)).FirstOrDefaultAsync(cancellationToken) : null;
+
+    public async Task<NotificationEventRecord?> GetByEventIdAsync(string eventId, string? clientId, CancellationToken cancellationToken = default) =>
+        await Find(F.Eq(x => x.ClientId, clientId) & F.Eq(x => x.EventId, eventId)).FirstOrDefaultAsync(cancellationToken);
+
+    public async Task<IReadOnlyList<NotificationEventRecord>> SearchAsync(
+        string? clientId, string? eventType, string? sourceModule, string? status, string? search, DateTime? from, DateTime? to, int limit,
+        CancellationToken cancellationToken = default)
+    {
+        var query = Visible(clientId);
+        if (!string.IsNullOrWhiteSpace(eventType)) query &= F.Regex(x => x.EventType, MongoText.Exactly(eventType));
+        if (!string.IsNullOrWhiteSpace(sourceModule)) query &= F.Regex(x => x.SourceModule, MongoText.Exactly(sourceModule));
+        if (!string.IsNullOrWhiteSpace(status)) query &= F.Regex(x => x.Status, MongoText.Exactly(status));
+        if (from is not null) query &= F.Gte(x => x.ReceivedAt, from);
+        if (to is not null) query &= F.Lt(x => x.ReceivedAt, to);
+        if (!string.IsNullOrWhiteSpace(search))
+        {
+            var pattern = MongoText.Containing(search);
+            query &= F.Regex(x => x.Title, pattern) | F.Regex(x => x.Reference, pattern) | F.Regex(x => x.EventId, pattern);
+        }
+
+        return await Find(query).SortByDescending(x => x.ReceivedAt).Limit(Math.Clamp(limit, 1, 1000)).ToListAsync(cancellationToken);
+    }
+
+    public Task CreateIndexesAsync(CancellationToken cancellationToken = default) =>
+        Collection.Indexes.CreateManyAsync(
+        [
+            // The same event published twice is handled once.
+            new CreateIndexModel<NotificationEventRecord>(
+                Builders<NotificationEventRecord>.IndexKeys.Ascending(x => x.ClientId).Ascending(x => x.EventId),
+                new CreateIndexOptions { Name = "ux_platform_notification_event_id", Unique = true }),
+            new CreateIndexModel<NotificationEventRecord>(
+                Builders<NotificationEventRecord>.IndexKeys.Ascending(x => x.ClientId).Descending(x => x.ReceivedAt),
+                new CreateIndexOptions { Name = "ix_platform_notification_event_recent" })
+        ], cancellationToken);
+}

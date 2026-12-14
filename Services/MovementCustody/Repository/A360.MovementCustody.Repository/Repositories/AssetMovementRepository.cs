@@ -24,6 +24,9 @@ public interface IAssetMovementRepository : IMongoRepository<AssetMovement>
 
     /// <summary>Open movements (Requested, Approved or In Transit) that include any of the given assets.</summary>
     Task<IReadOnlyCollection<AssetMovement>> GetOpenForAssetsAsync(IEnumerable<string> assetIds, string? excludeId, CancellationToken cancellationToken = default);
+
+    /// <summary>The movements with these ids (deleted ones included), for records that link to them.</summary>
+    Task<IReadOnlyCollection<AssetMovement>> GetManyAsync(IEnumerable<string> ids, CancellationToken cancellationToken = default);
 }
 
 public sealed class AssetMovementRepository : MongoRepository<AssetMovement>,
@@ -92,6 +95,14 @@ public sealed class AssetMovementRepository : MongoRepository<AssetMovement>,
         return await Find(builder.And(conditions))
             .SortByDescending(x => x.RequestedAt)
             .ToListAsync(cancellationToken);
+    }
+
+    public async Task<IReadOnlyCollection<AssetMovement>> GetManyAsync(IEnumerable<string> ids, CancellationToken cancellationToken = default)
+    {
+        var valid = ids.Where(id => MongoDB.Bson.ObjectId.TryParse(id, out _)).Distinct().ToList();
+        return valid.Count == 0
+            ? []
+            : await Find(Builders<AssetMovement>.Filter.In(x => x.Id, valid)).ToListAsync(cancellationToken);
     }
 
     public async Task<IReadOnlyCollection<AssetMovement>> GetByStatusesAsync(

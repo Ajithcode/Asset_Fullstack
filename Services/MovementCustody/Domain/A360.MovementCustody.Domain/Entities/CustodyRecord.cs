@@ -97,6 +97,66 @@ public sealed class CustodyRecord : BaseEntity
     // Why custody was released (Release Custody) without the asset being checked back in.
     [BsonElement("release_reason")]
     public string? ReleaseReason { get; set; }
+
+    // Signatures and condition photos captured at the handover (Custody Compliance CR-04).
+    [BsonElement("handover_evidence")]
+    public HandoverEvidence? HandoverEvidence { get; set; }
+
+    // Second custodian of a high-value asset (Custody Compliance CR-05).
+    [BsonElement("secondary_custodian")]
+    public Custodian? SecondaryCustodian { get; set; }
+
+    // Periodic re-confirmations of possession and condition, oldest first (Custody Compliance CR-06).
+    [BsonElement("confirmations")]
+    public List<CustodyConfirmation> Confirmations { get; set; } = [];
+
+    [BsonElement("last_confirmed_at")]
+    public DateTime? LastConfirmedAt { get; set; }
+}
+
+/// <summary>Proof of a handover: both signatures and at least one condition photo (Media service URLs).</summary>
+public sealed class HandoverEvidence
+{
+    [BsonElement("sender_signature_url")]
+    public string? SenderSignatureUrl { get; set; }
+
+    [BsonElement("receiver_signature_url")]
+    public string? ReceiverSignatureUrl { get; set; }
+
+    [BsonElement("photo_urls")]
+    public List<string> PhotoUrls { get; set; } = [];
+
+    // Web, Mobile or Field Device.
+    [BsonElement("source")]
+    public string? Source { get; set; }
+
+    [BsonElement("captured_by")]
+    public string? CapturedBy { get; set; }
+
+    [BsonElement("captured_at")]
+    public DateTime? CapturedAt { get; set; }
+
+    public bool IsComplete =>
+        !string.IsNullOrWhiteSpace(SenderSignatureUrl) && !string.IsNullOrWhiteSpace(ReceiverSignatureUrl) && PhotoUrls.Count > 0;
+}
+
+/// <summary>The custodian re-confirmed they hold the asset, and in what condition.</summary>
+public sealed class CustodyConfirmation
+{
+    [BsonElement("confirmed_at")]
+    public DateTime ConfirmedAt { get; set; }
+
+    [BsonElement("confirmed_by")]
+    public string? ConfirmedBy { get; set; }
+
+    [BsonElement("condition")]
+    public string? Condition { get; set; }
+
+    [BsonElement("remarks")]
+    public string? Remarks { get; set; }
+
+    [BsonElement("photo_urls")]
+    public List<string> PhotoUrls { get; set; } = [];
 }
 
 /// <summary>One change of the expected return date made through Extend Custody.</summary>

@@ -32,7 +32,7 @@ public static class NotificationRuleEndpoints
         group.MapGet("", GetAllAsync).WithName("GetNotificationRules");
         group.MapGet("/options", () => Results.Ok(new
         {
-            EventTypes = new[] { NotificationEventTypes.ExceptionRaised, NotificationEventTypes.OwnershipChangeDecided, NotificationEventTypes.CheckOutOverdue },
+            EventTypes = NotificationEventTypes.All,
             Severities = NotificationSeverities.All,
             Channels = NotificationChannels.All
         })).WithName("GetNotificationRuleOptions");

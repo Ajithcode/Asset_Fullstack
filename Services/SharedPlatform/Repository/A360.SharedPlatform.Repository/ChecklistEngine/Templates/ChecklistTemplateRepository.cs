@@ -1,0 +1,86 @@
+using A360.Repository.Repositories;
+using A360.SharedPlatform.Repository.Common;
+using MongoDB.Driver;
+
+namespace A360.SharedPlatform.Repository.ChecklistEngine.Templates;
+
+public sealed class ChecklistTemplateRepository(IMongoDatabase database)
+    : MongoRepository<ChecklistTemplate>(database.GetCollection<ChecklistTemplate>(CollectionName)), IMongoIndexConfigurator
+{
+    public const string CollectionName = "platform_checklist_templates";
+
+    private static FilterDefinitionBuilder<ChecklistTemplate> F => Builders<ChecklistTemplate>.Filter;
+
+    public static FilterDefinition<ChecklistTemplate> Visible(string? clientId)
+    {
+        var query = F.Eq(x => x.IsDeleted, false);
+        return string.IsNullOrWhiteSpace(clientId) ? query : query & (F.Eq(x => x.ClientId, clientId) | F.Eq(x => x.ClientId, null));
+    }
+
+    /// <param name="module">Templates meant for this module (or for any module).</param>
+    public async Task<IReadOnlyList<ChecklistTemplate>> SearchAsync(
+        string? clientId, string? module, string? category, string? assetCategory, string? status, string? search, CancellationToken cancellationToken = default)
+    {
+        var query = Visible(clientId);
+        if (!string.IsNullOrWhiteSpace(module)) query &= F.Size(x => x.Modules, 0) | F.Regex("modules", MongoText.Exactly(module));
+        if (!string.IsNullOrWhiteSpace(assetCategory)) query &= F.Size(x => x.AssetCategories, 0) | F.Regex("asset_categories", MongoText.Exactly(assetCategory));
+        if (!string.IsNullOrWhiteSpace(category)) query &= F.Regex(x => x.Category, MongoText.Exactly(category));
+        if (!string.IsNullOrWhiteSpace(status)) query &= F.Regex(x => x.Status, MongoText.Exactly(status));
+        if (!string.IsNullOrWhiteSpace(search))
+        {
+            var pattern = MongoText.Containing(search);
+            query &= F.Regex(x => x.Name, pattern) | F.Regex(x => x.Code, pattern) | F.Regex(x => x.Description, pattern);
+        }
+
+        return await Find(query).SortBy(x => x.Name).Limit(500).ToListAsync(cancellationToken);
+    }
+
+    public async Task<ChecklistTemplate?> GetVisibleAsync(string id, string? clientId, CancellationToken cancellationToken = default) =>
+        MongoObjectId.IsValid(id) ? await Find(Visible(clientId) & F.Eq(x => x.Id, id)).FirstOrDefaultAsync(cancellationToken) : null;
+
+    /// <summary>The client's own template with this code before a shared one.</summary>
+    public async Task<ChecklistTemplate?> GetByCodeAsync(string code, string? clientId, CancellationToken cancellationToken = default) =>
+        await Find(Visible(clientId) & F.Regex(x => x.Code, MongoText.Exactly(code))).SortByDescending(x => x.ClientId).FirstOrDefaultAsync(cancellationToken);
+
+    public async Task<bool> CodeTakenAsync(string code, string? clientId, string? exceptId, CancellationToken cancellationToken = default)
+    {
+        var query = F.Eq(x => x.IsDeleted, false) & F.Eq(x => x.ClientId, clientId) & F.Regex(x => x.Code, MongoText.Exactly(code));
+        if (exceptId is not null) query &= F.Ne(x => x.Id, exceptId);
+        return await Find(query).AnyAsync(cancellationToken);
+    }
+
+    /// <summary>Codes of templates whose draft uses this library item.</summary>
+    public async Task<IReadOnlyList<string>> CodesUsingItemAsync(string libraryItemId, CancellationToken cancellationToken = default) =>
+        (await Find(F.Eq(x => x.IsDeleted, false) & F.Eq("draft.sections.items.library_item_id", libraryItemId))
+            .Project(x => x.Code).ToListAsync(cancellationToken));
+
+    public Task CreateIndexesAsync(CancellationToken cancellationToken = default) =>
+        Collection.Indexes.CreateManyAsync(
+        [
+            new CreateIndexModel<ChecklistTemplate>(
+                Builders<ChecklistTemplate>.IndexKeys.Ascending(x => x.ClientId).Ascending(x => x.Code),
+                new CreateIndexOptions<ChecklistTemplate> { Name = "ux_platform_checklist_template_code", Unique = true, PartialFilterExpression = F.Eq(x => x.IsDeleted, false) }),
+            new CreateIndexModel<ChecklistTemplate>(
+                Builders<ChecklistTemplate>.IndexKeys.Ascending("draft.sections.items.library_item_id"),
+                new CreateIndexOptions { Name = "ix_platform_checklist_template_library_item" })
+        ], cancellationToken);
+}
+
+public sealed class ChecklistTemplateVersionRepository(IMongoDatabase database)
+    : MongoRepository<ChecklistTemplateVersion>(database.GetCollection<ChecklistTemplateVersion>(CollectionName)), IMongoIndexConfigurator
+{
+    public const string CollectionName = "platform_checklist_template_versions";
+
+    public async Task<ChecklistTemplateVersion?> GetAsync(string templateId, int version, CancellationToken cancellationToken = default) =>
+        await Find(x => x.TemplateId == templateId && x.Version == version).FirstOrDefaultAsync(cancellationToken);
+
+    public async Task<IReadOnlyList<ChecklistTemplateVersion>> ListAsync(string templateId, CancellationToken cancellationToken = default) =>
+        await Find(x => x.TemplateId == templateId).SortByDescending(x => x.Version).ToListAsync(cancellationToken);
+
+    public Task CreateIndexesAsync(CancellationToken cancellationToken = default) =>
+        Collection.Indexes.CreateOneAsync(
+            new CreateIndexModel<ChecklistTemplateVersion>(
+                Builders<ChecklistTemplateVersion>.IndexKeys.Ascending(x => x.TemplateId).Ascending(x => x.Version),
+                new CreateIndexOptions { Name = "ux_platform_checklist_template_version", Unique = true }),
+            cancellationToken: cancellationToken);
+}

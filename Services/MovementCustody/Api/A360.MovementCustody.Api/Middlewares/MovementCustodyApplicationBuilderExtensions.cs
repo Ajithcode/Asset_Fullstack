@@ -38,6 +38,11 @@ public static class MovementCustodyApplicationBuilderExtensions
         app.MapOwnershipBoardEndpoints();
         app.MapOwnershipChangeEndpoints();
         app.MapMovementCustodyExceptionEndpoints();
+        app.MapVerificationCampaignEndpoints();
+        app.MapTemporaryTransferEndpoints();
+        app.MapMovementPlanEndpoints();
+        app.MapCustodyComplianceEndpoints();
+        app.MapMovementCustodyReportEndpoints();
 
         return app;
     }

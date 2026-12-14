@@ -1,0 +1,78 @@
+using A360.Repository.Sequences;
+using A360.SharedPlatform.Tests.Infrastructure;
+using A360.SharedPlatform.Tests.WorkflowEngine;
+using MongoDB.Driver;
+
+namespace A360.SharedPlatform.Tests.RbacSecurityEngine;
+
+/// <summary>The RBAC &amp; Security Engine over a fresh database (standard catalogue seeded), with a clock the test moves.</summary>
+public sealed class RbacEngineHarness
+{
+    public const string Client = "acme";
+    public static readonly DateTime T0 = new(2026, 12, 1, 8, 0, 0, DateTimeKind.Utc);
+    public static readonly RbacAuditContext Admin = new("ada.admin", false, "10.0.0.5", "tests");
+
+    public required IMongoDatabase Database { get; init; }
+    public required ManualClock Clock { get; init; }
+    public required RbacEngineSettings Settings { get; init; }
+    public required RbacUserRepository Users { get; init; }
+    public required RbacRoleRepository Roles { get; init; }
+    public required RbacModuleRepository Modules { get; init; }
+    public required RbacAuditRepository Audit { get; init; }
+    public required RbacAuditTrail Trail { get; init; }
+    public required RbacAccessService Access { get; init; }
+    public required RbacUserService UserService { get; init; }
+
+    public static async Task<RbacEngineHarness> CreateAsync(MongoFixture mongo)
+    {
+        var database = mongo.NewDatabase();
+        var clock = new ManualClock(T0);
+        var settings = new RbacEngineSettings();
+        var users = new RbacUserRepository(database);
+        var roles = new RbacRoleRepository(database);
+        var modules = new RbacModuleRepository(database);
+        var audit = new RbacAuditRepository(database);
+        await users.CreateIndexesAsync();
+        await roles.CreateIndexesAsync();
+        await modules.CreateIndexesAsync();
+        await audit.CreateIndexesAsync();
+        await database.CreateCollectionAsync(MongoSequenceGenerator.CollectionName);
+        await RbacStandardCatalogue.SeedAsync(modules, roles, default);
+
+        var trail = new RbacAuditTrail(audit, clock);
+        var numbers = new RbacNumbers(new NumberingService(database, new MongoSequenceGenerator(database)));
+        return new RbacEngineHarness
+        {
+            Database = database, Clock = clock, Settings = settings, Users = users, Roles = roles, Modules = modules, Audit = audit, Trail = trail,
+            Access = new RbacAccessService(users, roles, modules, trail, settings, clock),
+            UserService = new RbacUserService(users, roles, numbers, trail, clock)
+        };
+    }
+
+    /// <summary>Maintenance planner: edits maintenance records on their sites, approves only their own; conflicts with the approver role.</summary>
+    public Task<RbacRole> PlannerRoleAsync() => Roles.CreateAsync(new RbacRole
+    {
+        Code = "PLANNER", Name = "Maintenance planner", Status = RbacRoleStatus.Active, ClientId = Client, ConflictingRoleCodes = ["APPROVER"],
+        Permissions =
+        [
+            new RbacPermission { ModuleKey = "maintenance", Actions = ["view", "create", "edit"], Scope = RbacScopes.Site },
+            new RbacPermission { ModuleKey = "inspection", Actions = ["view"], Scope = RbacScopes.All }
+        ]
+    });
+
+    public Task<RbacRole> ApproverRoleAsync() => Roles.CreateAsync(new RbacRole
+    {
+        Code = "APPROVER", Name = "Maintenance approver", Status = RbacRoleStatus.Active, ClientId = Client,
+        Permissions = [new RbacPermission { ModuleKey = "maintenance", Actions = ["view", "approve"], Scope = RbacScopes.All }]
+    });
+
+    public Task<RbacUser> UserAsync(string userName, params string[] roles) =>
+        UserService.CreateAsync(new SaveRbacUserRequest(userName, $"{userName} test", $"{userName}@acme.test", null, "Maintenance", null, null, null,
+            [.. roles], ["SITE-N"], null, null, null, null), Client, null, Admin, default);
+
+    public Task<RbacAccessDecision> CheckAsync(string user, string module, string action, string? siteId = null, string? owner = null) =>
+        Access.CheckAsync(new RbacAccessRequest(user, module, action, siteId, owner), Client, Admin, default);
+
+    public async Task<List<RbacAuditEntry>> AuditAsync(string? action = null) =>
+        [.. (await Audit.SearchAsync(new RbacAuditQuery(Client, Action: action, Limit: 1000))).OrderBy(e => e.Sequence)];
+}

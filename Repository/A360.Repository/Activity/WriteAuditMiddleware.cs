@@ -48,7 +48,7 @@ public sealed class WriteAuditMiddleware(RequestDelegate next, ILogger<WriteAudi
     /// Sign-in has its own, more specific events; device telemetry readings are machine-sent and high-volume, so they
     /// are kept out of the audit log on purpose.
     /// </summary>
-    private static readonly string[] SkippedPrefixes = ["/api/auth", "/api/telemetry-readings"];
+    private static readonly string[] SkippedPrefixes = ["/api/auth", "/api/telemetry-readings", "/api/iot-engine/ingest", "/api/integration-engine/inbound"];
 
     public async Task InvokeAsync(HttpContext context)
     {

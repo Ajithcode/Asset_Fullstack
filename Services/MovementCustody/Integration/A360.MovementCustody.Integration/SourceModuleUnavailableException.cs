@@ -14,6 +14,7 @@ public static class SourceModules
     public const string Wip = "WIP / Operations";
     public const string ContractsErp = "Contracts & ERP";
     public const string AuditCompliance = "Audit & Compliance";
+    public const string MasterData = "Master Data";
 }
 
 /// <summary>

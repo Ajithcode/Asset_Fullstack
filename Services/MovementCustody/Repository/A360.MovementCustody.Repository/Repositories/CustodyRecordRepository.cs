@@ -23,6 +23,9 @@ public interface ICustodyRecordRepository : IMongoRepository<CustodyRecord>
 
     /// <summary>The asset's open (Checked Out) record, if it is in someone's custody now.</summary>
     Task<CustodyRecord?> GetCurrentForAssetAsync(string assetId, CancellationToken cancellationToken = default);
+
+    /// <summary>Records still in custody, plus those handed over since <paramref name="since"/> (Custody Compliance).</summary>
+    Task<IReadOnlyList<CustodyRecord>> GetForComplianceAsync(DateTime since, string? clientId, CancellationToken cancellationToken = default);
 }
 
 public sealed class CustodyRecordRepository : MongoRepository<CustodyRecord>,
@@ -100,6 +103,22 @@ public sealed class CustodyRecordRepository : MongoRepository<CustodyRecord>,
         return await Find(x => x.AssetId == assetId && !x.IsDeleted && x.Status == CustodyStatus.CheckedOut)
             .SortByDescending(x => x.CheckedOutAt)
             .FirstOrDefaultAsync(cancellationToken);
+    }
+
+    public async Task<IReadOnlyList<CustodyRecord>> GetForComplianceAsync(
+        DateTime since,
+        string? clientId,
+        CancellationToken cancellationToken = default)
+    {
+        var builder = Builders<CustodyRecord>.Filter;
+        var filter = builder.Eq(x => x.IsDeleted, false)
+                     & builder.Or(builder.Eq(x => x.Status, CustodyStatus.CheckedOut), builder.Gte(x => x.CheckedOutAt, since));
+        if (!string.IsNullOrWhiteSpace(clientId))
+        {
+            filter &= builder.Eq(x => x.ClientId, clientId);
+        }
+
+        return await Find(filter).ToListAsync(cancellationToken);
     }
 
     public async Task CreateIndexesAsync(CancellationToken cancellationToken = default)

@@ -194,6 +194,16 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "A360.Notifications.Reposito
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "A360.Notifications.Api", "Services\Notifications\Api\A360.Notifications.Api\A360.Notifications.Api.csproj", "{E3F5F3C7-1F0B-4F2F-A248-BD2D3CC27758}"
 EndProject
+Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "SharedPlatform", "SharedPlatform", "{18140055-51D3-47D4-A7B9-99C3F1F7119B}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "A360.SharedPlatform.Domain", "Services\SharedPlatform\Domain\A360.SharedPlatform.Domain\A360.SharedPlatform.Domain.csproj", "{875A6C9D-BA07-4CAA-A22C-416C5B773495}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "A360.SharedPlatform.Repository", "Services\SharedPlatform\Repository\A360.SharedPlatform.Repository\A360.SharedPlatform.Repository.csproj", "{DF4CEAAA-A4F3-43C7-9884-DF54D6D380F1}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "A360.SharedPlatform.Api", "Services\SharedPlatform\Api\A360.SharedPlatform.Api\A360.SharedPlatform.Api.csproj", "{A71EDC22-3CA4-4830-B51F-B31F63B66573}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "A360.SharedPlatform.Tests", "Services\SharedPlatform\Tests\A360.SharedPlatform.Tests\A360.SharedPlatform.Tests.csproj", "{83C946EB-3463-46A1-919E-1032A4937230}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -408,6 +418,22 @@ Global
 		{E3F5F3C7-1F0B-4F2F-A248-BD2D3CC27758}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{E3F5F3C7-1F0B-4F2F-A248-BD2D3CC27758}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{E3F5F3C7-1F0B-4F2F-A248-BD2D3CC27758}.Release|Any CPU.Build.0 = Release|Any CPU
+		{875A6C9D-BA07-4CAA-A22C-416C5B773495}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{875A6C9D-BA07-4CAA-A22C-416C5B773495}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{875A6C9D-BA07-4CAA-A22C-416C5B773495}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{875A6C9D-BA07-4CAA-A22C-416C5B773495}.Release|Any CPU.Build.0 = Release|Any CPU
+		{DF4CEAAA-A4F3-43C7-9884-DF54D6D380F1}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{DF4CEAAA-A4F3-43C7-9884-DF54D6D380F1}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{DF4CEAAA-A4F3-43C7-9884-DF54D6D380F1}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{DF4CEAAA-A4F3-43C7-9884-DF54D6D380F1}.Release|Any CPU.Build.0 = Release|Any CPU
+		{A71EDC22-3CA4-4830-B51F-B31F63B66573}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{A71EDC22-3CA4-4830-B51F-B31F63B66573}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{A71EDC22-3CA4-4830-B51F-B31F63B66573}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{A71EDC22-3CA4-4830-B51F-B31F63B66573}.Release|Any CPU.Build.0 = Release|Any CPU
+		{83C946EB-3463-46A1-919E-1032A4937230}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{83C946EB-3463-46A1-919E-1032A4937230}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{83C946EB-3463-46A1-919E-1032A4937230}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{83C946EB-3463-46A1-919E-1032A4937230}.Release|Any CPU.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
@@ -497,6 +523,10 @@ Global
 		{78FC17F8-F684-469C-8F8B-41AE06CE8B48} = {B6FE14BC-760F-4AE2-B612-58A2BC43AF18}
 		{C43FFC13-A5EA-4635-B4A1-BD82916EA9CD} = {B6FE14BC-760F-4AE2-B612-58A2BC43AF18}
 		{E3F5F3C7-1F0B-4F2F-A248-BD2D3CC27758} = {B6FE14BC-760F-4AE2-B612-58A2BC43AF18}
+		{875A6C9D-BA07-4CAA-A22C-416C5B773495} = {18140055-51D3-47D4-A7B9-99C3F1F7119B}
+		{DF4CEAAA-A4F3-43C7-9884-DF54D6D380F1} = {18140055-51D3-47D4-A7B9-99C3F1F7119B}
+		{A71EDC22-3CA4-4830-B51F-B31F63B66573} = {18140055-51D3-47D4-A7B9-99C3F1F7119B}
+		{83C946EB-3463-46A1-919E-1032A4937230} = {18140055-51D3-47D4-A7B9-99C3F1F7119B}
 	EndGlobalSection
 	GlobalSection(ExtensibilityGlobals) = postSolution
 		SolutionGuid = {5E515CFC-B33D-4789-BB0F-DFD9C335C07B}

@@ -1,0 +1,321 @@
+using System.Text.RegularExpressions;
+using A360.Domain.Entities;
+using A360.Repository.Activity;
+using A360.Repository.Sequences;
+using A360.Security;
+using MongoDB.Bson;
+
+namespace A360.SharedPlatform.Api.NumberingEngine.ConfigurableFormat;
+
+public sealed record SaveNumberFormatRequest(
+    string? Code,
+    string? Name,
+    string? Description,
+    string? Status,
+    string? Module,
+    string? RecordType,
+    string? Pattern,
+    string? Prefix,
+    long? StartNumber,
+    int? IncrementBy,
+    string? ResetFrequency,
+    string? TimeZone,
+    Dictionary<string, string>? ContextDefaults,
+    bool? SharedCounter);
+
+/// <summary>Try a pattern without saving it: the first numbers it would give.</summary>
+public sealed record PreviewNumberFormatRequest(
+    string? Pattern, string? Prefix, long? StartNumber, int? IncrementBy, string? TimeZone, Dictionary<string, string>? ContextDefaults,
+    Dictionary<string, string>? Context, int? Count);
+
+/// <summary>Sets where a counter of the format carries on: the {SEQ} value the next number gets.</summary>
+public sealed record SetNumberFormatCounterRequest(long? NextSequence, Dictionary<string, string>? Context, bool? AllowLower);
+
+/// <summary>
+/// Configurable Format: number formats as token patterns, one active per module + record type (Shared Platform Services
+/// permissions). An active format numbers that record type for every service at once; set it Inactive to go back to
+/// the Administration sequence or the module's own default.
+/// </summary>
+public static class ConfigurableFormatEndpoints
+{
+    private const string Entity = "NumberFormat";
+    private const long MaxStart = 1_000_000_000_000_000;
+
+    public static void MapConfigurableFormatEndpoints(this IEndpointRouteBuilder routes)
+    {
+        var group = routes.MapGroup("/api/numbering-engine/formats").WithTags("Numbering Engine · Configurable Format");
+        group.MapGet("", SearchAsync).WithName("GetNumberFormats");
+        group.MapGet("/options", OptionsAsync).WithName("GetNumberFormatOptions");
+        group.MapPost("/preview", PreviewAsync).WithName("PreviewNumberFormat");
+        group.MapGet("/{id}", GetAsync).WithName("GetNumberFormat");
+        group.MapPost("", CreateAsync).WithName("CreateNumberFormat");
+        group.MapPut("/{id}", UpdateAsync).WithName("UpdateNumberFormat");
+        group.MapPut("/{id}/counter", SetCounterAsync).WithName("SetNumberFormatCounter");
+        group.MapDelete("/{id}", DeleteAsync).WithName("DeleteNumberFormat");
+    }
+
+    private static Task<IResult> SearchAsync(
+        string? module, string? recordType, string? status, string? search, HttpContext context, NumberFormatRepository formats,
+        ICurrentUserAccessor currentUser, ICallerAccessProvider access, CancellationToken cancellationToken) =>
+        PlatformAccess.RunAsync(context, currentUser, access, cancellationToken, async caller =>
+            Results.Ok(await formats.SearchAsync(caller.ClientId, module, recordType, status, search, cancellationToken)), A360Actions.View);
+
+    private static Task<IResult> OptionsAsync(
+        HttpContext context, NumberingCatalog catalog, ICurrentUserAccessor currentUser, ICallerAccessProvider access, CancellationToken cancellationToken) =>
+        PlatformAccess.RunAsync(context, currentUser, access, cancellationToken, async caller => Results.Ok(new
+        {
+            Statuses = NumberFormatStatus.All,
+            ResetFrequencies = NumberResetFrequencies.All,
+            NumberFormatTemplate.Tokens,
+            NumberFormatTemplate.MaxLength,
+            Examples = new[] { "WO-{YYYY}-{SEQ:5}", "{PREFIX}/{YY}{MM}/{SEQ:4}", "INS-{CTX:site}-{YYYY}-{SEQ:4}", "PO{YY}Q{Q}-{SEQ:6}" },
+            RecordTypes = (await catalog.RecordTypesAsync(caller.ClientId, cancellationToken)).Select(t => new { t.Module, t.RecordType, t.Example })
+        }), A360Actions.View);
+
+    private static Task<IResult> PreviewAsync(
+        PreviewNumberFormatRequest request, HttpContext context, ICurrentUserAccessor currentUser, ICallerAccessProvider access, CancellationToken cancellationToken) =>
+        PlatformAccess.RunAsync(context, currentUser, access, cancellationToken, _ => Task.FromResult(Preview(request)));
+
+    private static IResult Preview(PreviewNumberFormatRequest request)
+    {
+        var defaults = Clean(request.ContextDefaults);
+        var errors = NumberFormatTemplate.Check(request.Pattern, request.Prefix, defaults);
+        if (errors.Count > 0)
+        {
+            return Results.ValidationProblem(new Dictionary<string, string[]> { ["Pattern"] = errors.ToArray() });
+        }
+
+        var local = NumberFormatTemplate.Local(DateTime.UtcNow, request.TimeZone);
+        var values = NumberFormatTemplate.ContextValues(request.Pattern!, NumberingText.Context(request.Context), defaults);
+        var start = Math.Max(0, request.StartNumber ?? 1);
+        var step = Math.Clamp(request.IncrementBy ?? 1, 1, 1000);
+        var numbers = Enumerable.Range(0, Math.Clamp(request.Count ?? 3, 1, 20))
+            .Select(i => NumberFormatTemplate.Render(request.Pattern!, request.Prefix, start + i * step, local, values)).ToList();
+        return Results.Ok(new { Numbers = numbers, Context = values, TooLong = numbers.Any(n => n.Length > NumberFormatTemplate.MaxLength) });
+    }
+
+    private static Task<IResult> GetAsync(
+        string id, HttpContext context, NumberFormatRepository formats, IssuedNumberRepository issued, NumberingService numbering,
+        ICurrentUserAccessor currentUser, ICallerAccessProvider access, CancellationToken cancellationToken) =>
+        PlatformAccess.RunAsync(context, currentUser, access, cancellationToken, async caller =>
+        {
+            if (await formats.GetVisibleAsync(id, caller.ClientId, cancellationToken) is not { } format)
+            {
+                return Results.NotFound();
+            }
+
+            var next = await numbering.PeekFormatAsync(format.ToBsonDocument(), null, cancellationToken);
+            var rule = await numbering.ResolveAsync(format.Module, format.RecordType, caller.ClientId, cancellationToken);
+            return Results.Ok(new
+            {
+                Format = format,
+                NextNumber = next.NextNumber,
+                InEffect = rule.Source == NumberingRule.FormatSource && rule.Id == format.Id,
+                RuleInEffect = rule.Description,
+                Counters = await formats.CountersAsync(format.Id, cancellationToken),
+                Recent = await issued.SearchAsync(new IssuedNumberQuery(caller.ClientId, format.Module, format.RecordType, Limit: 10), cancellationToken)
+            });
+        }, A360Actions.View);
+
+    private static Task<IResult> CreateAsync(
+        SaveNumberFormatRequest request, HttpContext context, NumberFormatRepository formats, NumberingNumbers numbers, ICurrentUserAccessor currentUser,
+        ICallerAccessProvider access, IEventLogger eventLogger, CancellationToken cancellationToken) =>
+        PlatformAccess.RunAsync(context, currentUser, access, cancellationToken, async caller =>
+        {
+            var now = DateTime.UtcNow;
+            var format = new NumberFormat
+            {
+                Status = NumberFormatStatus.Active, ClientId = caller.ClientId, TenantId = caller.TenantId, CreatedAt = now, CreatedBy = caller.Actor.Name,
+                UpdatedAt = now, UpdatedBy = caller.Actor.Name
+            };
+            if (await ApplyAsync(format, request, formats, cancellationToken) is { Count: > 0 } errors)
+            {
+                return Results.ValidationProblem(errors);
+            }
+
+            format.Code ??= await numbers.FormatAsync(caller.ClientId, cancellationToken);
+            format = await formats.CreateAsync(format, cancellationToken);
+            await eventLogger.LogAsync(Entity, format.Id, $"{format.Code} {format.Module} · {format.RecordType}: {format.Pattern}", EventAction.Created, cancellationToken);
+            return Results.Created($"/api/numbering-engine/formats/{format.Id}", format);
+        }, A360Actions.Create);
+
+    private static Task<IResult> UpdateAsync(
+        string id, SaveNumberFormatRequest request, HttpContext context, NumberFormatRepository formats, ICurrentUserAccessor currentUser,
+        ICallerAccessProvider access, IEventLogger eventLogger, CancellationToken cancellationToken) =>
+        PlatformAccess.RunAsync(context, currentUser, access, cancellationToken, async caller =>
+        {
+            if (await Editable(id, caller, formats, cancellationToken) is not { } format)
+            {
+                return Results.NotFound();
+            }
+
+            if (await ApplyAsync(format, request, formats, cancellationToken) is { Count: > 0 } errors)
+            {
+                return Results.ValidationProblem(errors);
+            }
+
+            format.UpdatedAt = DateTime.UtcNow;
+            format.UpdatedBy = caller.Actor.Name;
+            await formats.UpdateAsync(format.Id, format, cancellationToken);
+            await eventLogger.LogAsync(Entity, format.Id, $"{format.Code} {format.Module} · {format.RecordType}: {format.Pattern} ({format.Status})", EventAction.Updated, cancellationToken);
+            return Results.Ok(format);
+        }, A360Actions.Edit);
+
+    /// <summary>
+    /// Moves the counter of the current period (and context) so the next number gets <c>NextSequence</c> as {SEQ}. Going
+    /// back would give out numbers again, so it needs AllowLower.
+    /// </summary>
+    private static Task<IResult> SetCounterAsync(
+        string id, SetNumberFormatCounterRequest request, HttpContext context, NumberFormatRepository formats, NumberingService numbering,
+        ICurrentUserAccessor currentUser, ICallerAccessProvider access, IEventLogger eventLogger, CancellationToken cancellationToken) =>
+        PlatformAccess.RunAsync(context, currentUser, access, cancellationToken, async caller =>
+        {
+            if (await Editable(id, caller, formats, cancellationToken) is not { } format)
+            {
+                return Results.NotFound();
+            }
+
+            var step = Math.Max(1, format.IncrementBy);
+            if (request.NextSequence is not { } sequence || sequence < format.StartNumber || (sequence - format.StartNumber) % step != 0)
+            {
+                return Results.ValidationProblem(new Dictionary<string, string[]>
+                {
+                    ["NextSequence"] = [$"Give a sequence value from {format.StartNumber} in steps of {step}"]
+                });
+            }
+
+            var peek = await numbering.PeekFormatAsync(format.ToBsonDocument(), NumberingText.Context(request.Context), cancellationToken);
+            var position = (sequence - format.StartNumber) / step + 1;
+            if (position <= peek.CounterValue && request.AllowLower != true)
+            {
+                return Results.ValidationProblem(new Dictionary<string, string[]>
+                {
+                    ["NextSequence"] = [$"Numbers up to {peek.CounterValue} of this counter were already given; going back repeats them (send AllowLower to do it anyway)"]
+                });
+            }
+
+            await formats.SetCounterAsync(peek.CounterName!, position, cancellationToken);
+            var after = await numbering.PeekFormatAsync(format.ToBsonDocument(), NumberingText.Context(request.Context), cancellationToken);
+            await eventLogger.LogAsync(Entity, format.Id, $"{format.Code} counter {peek.CounterName}: next {after.NextNumber}", EventAction.Updated, cancellationToken);
+            return Results.Ok(new { Counter = peek.CounterName, Previous = peek.NextNumber, after.NextNumber });
+        }, A360Actions.Edit);
+
+    private static Task<IResult> DeleteAsync(
+        string id, HttpContext context, NumberFormatRepository formats, ICurrentUserAccessor currentUser, ICallerAccessProvider access,
+        IEventLogger eventLogger, CancellationToken cancellationToken) =>
+        PlatformAccess.RunAsync(context, currentUser, access, cancellationToken, async caller =>
+        {
+            if (await Editable(id, caller, formats, cancellationToken) is not { } format)
+            {
+                return Results.NotFound();
+            }
+
+            // Soft delete: the counters stay, so a format brought back under the same id would carry on.
+            format.IsDeleted = true;
+            format.Status = NumberFormatStatus.Inactive;
+            format.UpdatedAt = DateTime.UtcNow;
+            format.UpdatedBy = caller.Actor.Name;
+            await formats.UpdateAsync(format.Id, format, cancellationToken);
+            await eventLogger.LogAsync(Entity, format.Id, $"{format.Code} {format.Module} · {format.RecordType}", EventAction.Deleted, cancellationToken);
+            return Results.NoContent();
+        }, A360Actions.Delete);
+
+    /// <summary>The caller's own format (a shared one only with full access).</summary>
+    private static async Task<NumberFormat?> Editable(string id, PlatformCaller caller, NumberFormatRepository formats, CancellationToken cancellationToken) =>
+        await formats.GetVisibleAsync(id, caller.ClientId, cancellationToken) is { } format && (format.ClientId == caller.ClientId || caller.Actor.FullAccess)
+            ? format
+            : null;
+
+    public static async Task<Dictionary<string, string[]>> ApplyAsync(
+        NumberFormat format, SaveNumberFormatRequest request, NumberFormatRepository formats, CancellationToken cancellationToken)
+    {
+        var errors = new Dictionary<string, string[]>();
+        void Add(string key, string message) => errors[key] = errors.TryGetValue(key, out var messages) ? [.. messages, message] : [message];
+
+        var code = NumberingText.Clean(request.Code)?.ToUpperInvariant();
+        if (code is not null && !Regex.IsMatch(code, "^[A-Z0-9_-]{1,40}$")) Add("Code", "Code: letters, digits, - and _ (at most 40)");
+        var name = NumberingText.Clean(request.Name);
+        if (name is null || name.Length > 120) Add("Name", "A name is required (at most 120 characters)");
+        var module = NumberingText.Clean(request.Module);
+        if (module is null || module.Length > 80) Add("Module", "A module is required (at most 80 characters), e.g. Maintenance");
+        var recordType = NumberingText.Clean(request.RecordType);
+        if (recordType is null || recordType.Length > 80) Add("RecordType", "A record type is required (at most 80 characters), e.g. Work Order");
+        var status = NumberFormatStatus.All.FirstOrDefault(s => s.Equals(NumberingText.Clean(request.Status) ?? format.Status, StringComparison.OrdinalIgnoreCase));
+        if (status is null) Add("Status", $"Status is one of {string.Join(", ", NumberFormatStatus.All)}");
+        var reset = NumberResetFrequencies.All.FirstOrDefault(r => r.Equals(NumberingText.Clean(request.ResetFrequency) ?? NumberResetFrequencies.Never, StringComparison.OrdinalIgnoreCase));
+        if (reset is null) Add("ResetFrequency", $"Reset is one of {string.Join(", ", NumberResetFrequencies.All)}");
+        var start = request.StartNumber ?? 1;
+        if (start is < 0 or > MaxStart) Add("StartNumber", "The start number is 0 or more");
+        var step = request.IncrementBy ?? 1;
+        if (step is < 1 or > 1000) Add("IncrementBy", "The step is 1 to 1000");
+        var zone = NumberingText.Clean(request.TimeZone);
+        if (zone is not null && !TimeZoneInfo.TryFindSystemTimeZoneById(zone, out _)) Add("TimeZone", $"Unknown time zone {zone}");
+
+        var pattern = NumberingText.Clean(request.Pattern);
+        var prefix = NumberingText.Clean(request.Prefix);
+        var defaults = Clean(request.ContextDefaults);
+        var problems = NumberFormatTemplate.Check(pattern, prefix, defaults);
+        foreach (var problem in problems) Add("Pattern", problem);
+        if (problems.Count == 0 && reset is not null && reset != NumberResetFrequencies.Never)
+        {
+            // A counter that restarts must have the period in the number, or the same numbers come back each period.
+            var tokens = Regex.Matches(pattern!, @"\{([A-Za-z]+)").Select(m => m.Groups[1].Value.ToUpperInvariant()).ToHashSet();
+            var hasYear = tokens.Contains("YYYY") || tokens.Contains("YY");
+            var missing = reset switch
+            {
+                NumberResetFrequencies.Yearly => !hasYear,
+                NumberResetFrequencies.Monthly => !hasYear || !tokens.Contains("MM"),
+                _ => !hasYear || !tokens.Contains("MM") || !tokens.Contains("DD")
+            };
+            if (missing) Add("Pattern", $"A {reset.ToLowerInvariant()} reset needs the period in the number ({reset switch { NumberResetFrequencies.Yearly => "{YYYY} or {YY}", NumberResetFrequencies.Monthly => "year and {MM}", _ => "year, {MM} and {DD}" }}), or numbers repeat");
+        }
+
+        if (problems.Count == 0)
+        {
+            var values = NumberFormatTemplate.ContextValues(pattern!, null, defaults)
+                .ToDictionary(v => v.Key, _ => new string('W', 20), StringComparer.OrdinalIgnoreCase);
+            var longest = NumberFormatTemplate.Render(pattern!, prefix, Math.Max(start, 999_999) + step * 1000L, new DateTime(2026, 12, 31), values);
+            if (longest.Length > NumberFormatTemplate.MaxLength) Add("Pattern", $"Numbers could be {longest.Length} characters long; keep them to {NumberFormatTemplate.MaxLength}");
+        }
+
+        if (errors.Count > 0)
+        {
+            return errors;
+        }
+
+        if (code is not null && await formats.CodeTakenAsync(code, format.ClientId, format.Id, cancellationToken))
+        {
+            Add("Code", $"Code {code} is already used");
+        }
+
+        if (status == NumberFormatStatus.Active && await formats.ActiveForAsync(format.ClientId, module!, recordType!, format.Id, cancellationToken) is { } other)
+        {
+            Add("Status", $"Format {other.Code} already numbers {module} · {recordType}; set it Inactive first");
+        }
+
+        if (errors.Count > 0)
+        {
+            return errors;
+        }
+
+        format.Code = code ?? format.Code;
+        format.Name = name!;
+        format.Description = NumberingText.Clean(request.Description);
+        format.Status = status;
+        format.Module = module!;
+        format.RecordType = recordType!;
+        format.Pattern = pattern!;
+        format.Prefix = prefix;
+        format.StartNumber = start;
+        format.IncrementBy = step;
+        format.ResetFrequency = reset!;
+        format.TimeZone = zone;
+        // Keep defaults only for the context names the pattern uses.
+        var used = NumberFormatTemplate.ContextNames(pattern!);
+        format.ContextDefaults = defaults.Where(d => used.Contains(d.Key.ToLowerInvariant())).ToDictionary(d => d.Key.ToLowerInvariant(), d => d.Value);
+        format.SharedCounter = request.SharedCounter ?? false;
+        return errors;
+    }
+
+    private static Dictionary<string, string> Clean(Dictionary<string, string>? defaults) => NumberingText.Context(defaults);
+}

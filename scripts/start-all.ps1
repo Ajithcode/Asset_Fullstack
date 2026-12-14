@@ -41,6 +41,7 @@ $Services = @(
   @('movementcustody',      'Services/MovementCustody/Api/A360.MovementCustody.Api',               'A360.MovementCustody.Api.dll',       5510),
   @('contracts',            'Services/Contracts/Api/A360.Contracts.Api',                         'A360.Contracts.Api.dll',             5520),
   @('notifications',        'Services/Notifications/Api/A360.Notifications.Api',                 'A360.Notifications.Api.dll',         5530),
+  @('sharedplatform',       'Services/SharedPlatform/Api/A360.SharedPlatform.Api',               'A360.SharedPlatform.Api.dll',        5540),
   @('apigateway',           'ApiGateway/A360.ApiGateway',                                        'A360.ApiGateway.dll',                5296)
 )
 
@@ -71,3 +72,4 @@ foreach ($s in $Services) {
 Write-Host "`nGateway: http://localhost:5296/swagger"
 Write-Host "Logs:    $LogDir"
 Write-Host 'Stop with: .\scripts\stop-all.ps1'
+

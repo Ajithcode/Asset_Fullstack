@@ -1,3 +1,13 @@
+using A360.MovementCustody.Api.Reports;
+using A360.MovementCustody.Api.Exceptions;
+using A360.MovementCustody.Api.Compliance;
+using A360.MovementCustody.Integration.Compliance;
+using A360.MovementCustody.Api.Planning;
+using A360.MovementCustody.Integration.Planning;
+using A360.MovementCustody.Api.Transfers;
+using A360.MovementCustody.Integration.Transfers;
+using A360.MovementCustody.Api.Verification;
+using A360.MovementCustody.Integration.Verification;
 using A360.MovementCustody.Integration.Inspection;
 using A360.MovementCustody.Integration.Audit;
 using A360.MovementCustody.Integration.Contracts;
@@ -166,6 +176,91 @@ public static class MovementCustodyServiceCollectionExtensions
         services.AddSingleton(configuration.GetSection(TrackingSettings.SectionName).Get<TrackingSettings>() ?? new TrackingSettings());
         services.AddScoped<IGeofenceAlertFeed, MongoGeofenceAlertFeed>();
         services.AddScoped<ISiteCoordinates, MongoSiteCoordinates>();
+        services.AddSingleton(configuration.GetSection(TemporaryTransferSettings.SectionName).Get<TemporaryTransferSettings>()
+            ?? new TemporaryTransferSettings());
+        services.AddScoped<TemporaryTransferRepository>();
+        services.AddScoped<ITemporaryTransferRepository>(serviceProvider => serviceProvider.GetRequiredService<TemporaryTransferRepository>());
+        services.AddScoped<IMongoIndexConfigurator>(serviceProvider => serviceProvider.GetRequiredService<TemporaryTransferRepository>());
+        services.AddScoped<ITransferSourceReader, MongoTransferSourceReader>();
+        services.AddScoped<AssetHoldings>();
+        services.AddScoped<IAvailabilityRule, TemporaryTransferRule>();
+        services.AddScoped(serviceProvider => new TemporaryTransferService(
+            serviceProvider.GetRequiredService<ITemporaryTransferRepository>(),
+            serviceProvider.GetRequiredService<IAssetMovementRepository>(),
+            serviceProvider.GetRequiredService<AssetHoldings>(),
+            serviceProvider.GetRequiredService<IAssetCurrentLocationRepository>(),
+            serviceProvider.GetRequiredService<MovementCustodyIntegration>(),
+            serviceProvider.GetRequiredService<IMongoClient>(),
+            serviceProvider.GetRequiredService<MovementApprovalSettings>(),
+            serviceProvider.GetRequiredService<IVerificationSourceReader>(),
+            serviceProvider.GetRequiredService<ITransferSourceReader>(),
+            serviceProvider.GetRequiredService<TemporaryTransferSettings>(),
+            serviceProvider.GetRequiredService<ICurrentUserAccessor>(),
+            serviceProvider.GetRequiredService<IEventLogger>(),
+            serviceProvider.GetRequiredService<AssetAccessScope>()));
+        services.AddSingleton(configuration.GetSection(MovementPlanningSettings.SectionName).Get<MovementPlanningSettings>()
+            ?? new MovementPlanningSettings());
+        services.AddScoped<MovementPlanRepository>();
+        services.AddScoped<IMovementPlanRepository>(serviceProvider => serviceProvider.GetRequiredService<MovementPlanRepository>());
+        services.AddScoped<IMongoIndexConfigurator>(serviceProvider => serviceProvider.GetRequiredService<MovementPlanRepository>());
+        services.AddScoped<IPlanningSourceReader, MongoPlanningSourceReader>();
+        services.AddScoped(serviceProvider => new MovementPlanService(
+            serviceProvider.GetRequiredService<IMovementPlanRepository>(),
+            serviceProvider.GetRequiredService<IAssetMovementRepository>(),
+            serviceProvider.GetRequiredService<AssetHoldings>(),
+            serviceProvider.GetRequiredService<MovementCustodyIntegration>(),
+            serviceProvider.GetRequiredService<MovementApprovalSettings>(),
+            serviceProvider.GetRequiredService<IVerificationSourceReader>(),
+            serviceProvider.GetRequiredService<IPlanningSourceReader>(),
+            serviceProvider.GetRequiredService<MovementPlanningSettings>(),
+            serviceProvider.GetRequiredService<ICurrentUserAccessor>(),
+            serviceProvider.GetRequiredService<IEventLogger>(),
+            serviceProvider.GetRequiredService<AssetAccessScope>()));
+        services.AddSingleton(configuration.GetSection(CustodyComplianceSettings.SectionName).Get<CustodyComplianceSettings>()
+            ?? new CustodyComplianceSettings());
+        services.AddScoped<CustodyComplianceRepository>();
+        services.AddScoped<ICustodyComplianceRepository>(serviceProvider => serviceProvider.GetRequiredService<CustodyComplianceRepository>());
+        services.AddScoped<IMongoIndexConfigurator>(serviceProvider => serviceProvider.GetRequiredService<CustodyComplianceRepository>());
+        services.AddScoped<IComplianceSourceReader, MongoComplianceSourceReader>();
+        services.AddScoped(serviceProvider => new CustodyComplianceService(
+            serviceProvider.GetRequiredService<ICustodyComplianceRepository>(),
+            serviceProvider.GetRequiredService<ICustodyRecordRepository>(),
+            serviceProvider.GetRequiredService<ITemporaryTransferRepository>(),
+            serviceProvider.GetRequiredService<IMovementCustodyExceptionRepository>(),
+            serviceProvider.GetRequiredService<MovementCustodyIntegration>(),
+            serviceProvider.GetRequiredService<IComplianceSourceReader>(),
+            serviceProvider.GetRequiredService<IVerificationSourceReader>(),
+            serviceProvider.GetRequiredService<ITransferSourceReader>(),
+            serviceProvider.GetRequiredService<CustodyComplianceSettings>(),
+            serviceProvider.GetRequiredService<ICurrentUserAccessor>(),
+            serviceProvider.GetRequiredService<IEventLogger>()));
+        services.AddHostedService<CustodyComplianceWorker>();
+        services.AddSingleton(configuration.GetSection(MovementCustodyExceptionSettings.SectionName).Get<MovementCustodyExceptionSettings>()
+            ?? new MovementCustodyExceptionSettings());
+        services.AddScoped<ExceptionScanner>();
+        services.AddScoped<MovementCustodyExceptionService>();
+        services.AddHostedService<ExceptionScanWorker>();
+        services.AddSingleton(configuration.GetSection(MovementCustodyReportSettings.SectionName).Get<MovementCustodyReportSettings>()
+            ?? new MovementCustodyReportSettings());
+        services.AddScoped<MovementCustodyReportRepository>();
+        services.AddScoped<IMovementCustodyReportRepository>(serviceProvider => serviceProvider.GetRequiredService<MovementCustodyReportRepository>());
+        services.AddScoped<IMongoIndexConfigurator>(serviceProvider => serviceProvider.GetRequiredService<MovementCustodyReportRepository>());
+        services.AddScoped(serviceProvider => ActivatorUtilities.CreateInstance<ReportDataBuilder>(serviceProvider,
+            serviceProvider.GetRequiredService<MovementCustodyExceptionSettings>().StaleLocationHours));
+        services.AddScoped<MovementCustodyReportService>();
+        services.AddHostedService<ReportSchedulerWorker>();
+        services.AddScoped<VerificationCampaignRepository>();
+        services.AddScoped<IVerificationCampaignRepository>(serviceProvider => serviceProvider.GetRequiredService<VerificationCampaignRepository>());
+        services.AddScoped<IMongoIndexConfigurator>(serviceProvider => serviceProvider.GetRequiredService<VerificationCampaignRepository>());
+        services.AddScoped<IVerificationSourceReader, MongoVerificationSourceReader>();
+        services.AddScoped(serviceProvider => new VerificationCampaignService(
+            serviceProvider.GetRequiredService<IVerificationCampaignRepository>(),
+            serviceProvider.GetRequiredService<IVerificationSourceReader>(),
+            serviceProvider.GetRequiredService<INumberingService>(),
+            serviceProvider.GetRequiredService<ICurrentUserAccessor>(),
+            serviceProvider.GetRequiredService<IEventLogger>(),
+            serviceProvider.GetRequiredService<ICallerAccessProvider>(),
+            serviceProvider.GetRequiredService<IHttpContextAccessor>()));
         services.AddScoped<MovementCustodyExceptionRepository>();
         services.AddScoped<IMovementCustodyExceptionRepository>(serviceProvider => serviceProvider.GetRequiredService<MovementCustodyExceptionRepository>());
         services.AddScoped<IMongoIndexConfigurator>(serviceProvider => serviceProvider.GetRequiredService<MovementCustodyExceptionRepository>());

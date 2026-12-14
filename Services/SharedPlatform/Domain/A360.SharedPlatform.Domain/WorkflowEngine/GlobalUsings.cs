@@ -1,0 +1,5 @@
+// Workflow Engine module: its sub-modules use each other's types.
+global using A360.SharedPlatform.Domain.WorkflowEngine.WorkflowBuilder;
+global using A360.SharedPlatform.Domain.WorkflowEngine.Approvals;
+global using A360.SharedPlatform.Domain.WorkflowEngine.TasksInstances;
+global using A360.SharedPlatform.Domain.WorkflowEngine.SlaEscalation;

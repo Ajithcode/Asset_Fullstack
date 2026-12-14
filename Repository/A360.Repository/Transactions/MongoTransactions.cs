@@ -30,6 +30,11 @@ public static class MongoTransactions
         {
             return await work(cancellationToken);
         }
+        catch (NotSupportedException exception) when (IsTransactionsUnsupported(exception))
+        {
+            // The driver refuses before the work starts when it already knows the server is standalone.
+            return await work(cancellationToken);
+        }
     }
 
     public static Task RunAsync(IMongoClient client, Func<CancellationToken, Task> work, CancellationToken cancellationToken = default) =>
@@ -38,4 +43,7 @@ public static class MongoTransactions
     public static bool IsTransactionsUnsupported(MongoException exception) =>
         exception is MongoCommandException { Code: 20 }
         || exception.Message.Contains("only allowed on a replica set member", StringComparison.OrdinalIgnoreCase);
+
+    public static bool IsTransactionsUnsupported(NotSupportedException exception) =>
+        exception.Message.Contains("do not support transactions", StringComparison.OrdinalIgnoreCase);
 }

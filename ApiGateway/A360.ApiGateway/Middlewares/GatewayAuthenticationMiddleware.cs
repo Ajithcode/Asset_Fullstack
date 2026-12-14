@@ -19,7 +19,11 @@ public sealed class GatewayAuthenticationMiddleware
         "/api/auth/verify-otp",
         "/api/auth/verify-totp",
         "/api/auth/refresh",
-        "/api/auth/logout"
+        "/api/auth/logout",
+        // IoT devices push data with their connection key (X-IoT-Key), checked by the IoT Engine itself.
+        "/api/iot-engine/ingest",
+        // Outside systems push sync records with an Integration Engine API key (X-Integration-Key), checked by the engine itself.
+        "/api/integration-engine/inbound"
     ];
 
     private readonly RequestDelegate _next;

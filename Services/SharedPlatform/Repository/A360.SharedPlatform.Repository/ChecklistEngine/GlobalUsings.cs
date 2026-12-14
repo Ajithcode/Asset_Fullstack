@@ -1,0 +1,7 @@
+// Checklist Engine module: its sub-modules use each other's types.
+global using A360.SharedPlatform.Domain.ChecklistEngine.ChecklistItems;
+global using A360.SharedPlatform.Domain.ChecklistEngine.Templates;
+global using A360.SharedPlatform.Domain.ChecklistEngine.ReusableAcrossModules;
+global using A360.SharedPlatform.Repository.ChecklistEngine.ChecklistItems;
+global using A360.SharedPlatform.Repository.ChecklistEngine.Templates;
+global using A360.SharedPlatform.Repository.ChecklistEngine.ReusableAcrossModules;
