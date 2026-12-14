@@ -4,7 +4,7 @@
  * and templates, category-specific mandatory fields, duplicate-check registry, identifiers, IoT devices,
  * Financial book value and the Nameplate OCR sample (P2).
  *
- * Sample data follows review §11: GEN-00045 = Diesel Generator 250 kVA, Caterpillar C250D6E,
+ * Sample data follows review §11: AST-0001 = Diesel Generator 250 kVA, Meridian Power MP-250D,
  * Machinery & Equipment -> Power Generation -> Generator (Generator / Transformer are asset TYPES).
  */
 
@@ -234,9 +234,9 @@ export const TYPE_MANDATORY: Record<string, MandatoryRule[]> = {
 
 /** Records already in the Asset Master, used by the duplicate check (tag, serial, identifiers). */
 export const EXISTING_REGISTRY: { tag: string; name: string; serial: string; identifiers: string[] }[] = [
-  { tag: 'GEN-00045', name: 'Diesel Generator 250 kVA', serial: 'CAT2026G45001', identifiers: ['DG250-2026-00045', 'E28011606000020B3C4F8E9A'] },
-  { tag: 'GEN-00031', name: 'Diesel Generator 500 kVA', serial: 'CAT2025G31007', identifiers: ['DG500-2025-00031'] },
-  { tag: 'TRF-00012', name: 'Transformer 1000 kVA', serial: 'SIE-TR-2024-0012', identifiers: ['TRF-1000-2024-00012'] },
+  { tag: 'AST-0001', name: 'Diesel Generator 250 kVA', serial: 'MER2026G45001', identifiers: ['DG250-2026-00045', 'E28011606000020B3C4F8E9A'] },
+  { tag: 'AST-0002', name: 'Diesel Generator 500 kVA', serial: 'CAT2025G31007', identifiers: ['DG500-2025-00031'] },
+  { tag: 'AST-0008', name: 'Transformer 1 MVA', serial: 'SIE-TR-2024-0012', identifiers: ['TRF-1000-2024-00012'] },
 ];
 
 export type IdentifierType = 'Barcode' | 'QR Code' | 'RFID' | 'NFC';
@@ -252,7 +252,7 @@ export interface AssetIdentifier {
 
 export const SAMPLE_IDENTIFIERS: AssetIdentifier[] = [
   { type: 'RFID', value: 'E28011606000020B3C4F8E9B', label: 'Canopy rear (secondary)', source: 'FD', status: 'Active' },
-  { type: 'QR Code', value: 'QR-GEN-00045-CP', label: 'Control panel door', source: 'FE', status: 'Pending print' },
+  { type: 'QR Code', value: 'QR-AST-0001-CP', label: 'Control panel door', source: 'FE', status: 'Pending print' },
 ];
 
 /** Devices known to Tracking & IoT; mapping one links its telemetry to this asset. */
@@ -289,7 +289,7 @@ export const ASSET_CLASSES = [
 
 export const PARENT_ASSETS = [
   { label: 'PWR-SYS-001 - Main Plant Power System', value: 'PWR-SYS-001' },
-  { label: 'PWR-SYS-002 - Building A Emergency Power', value: 'PWR-SYS-002' },
+  { label: 'PWR-SYS-002 - Production Block 1 Emergency Power', value: 'PWR-SYS-002' },
   { label: 'HVAC-SYS-001 - Central Cooling Plant', value: 'HVAC-SYS-001' },
 ];
 

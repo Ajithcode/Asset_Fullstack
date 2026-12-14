@@ -342,14 +342,14 @@ export class AssetCategories {
     { code: 'BE', label: 'Backend Processing', hint: 'Generated, calculated or aggregated' },
   ];
 
-  /** Classification structure, with the GEN-00045 reference example. */
+  /** Classification structure, with the AST-0001 reference example. */
   readonly classificationChain: { level: string; example: string; owner: string; here: boolean }[] = [
     { level: 'Category', example: 'Machinery & Equipment', owner: 'Asset Categories', here: true },
     { level: 'Subcategory', example: 'Power Generation', owner: 'Asset Categories', here: true },
     { level: 'Asset Type', example: 'Generator', owner: 'Asset Types & Models', here: false },
     { level: 'Manufacturer', example: 'Caterpillar', owner: 'Manufacturer Master', here: false },
     { level: 'Model', example: 'C250D6E', owner: 'Model Master', here: false },
-    { level: 'Asset', example: 'GEN-00045 · Diesel Generator 250 kVA', owner: 'Asset Registration', here: false },
+    { level: 'Asset', example: 'AST-0001 · Diesel Generator 250 kVA', owner: 'Asset Registration', here: false },
   ];
 
   readonly templateKeys: { key: TemplateKey; label: string; source: DataSource; owner: string }[] = [

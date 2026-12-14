@@ -143,7 +143,7 @@ const WORKFLOW = [
 ];
 
 /** People allowed to approve a merge (sample). */
-const APPROVERS = ['Sara Ahmed (Asset Data Steward)', 'Mohan Kumar (Asset Manager)'];
+const APPROVERS = ['Isha Verma (Asset Data Steward)', 'Sanjay Patil (Asset Manager)'];
 
 /** Small stable number from text, for sample counts. */
 function hash(text: string): number {

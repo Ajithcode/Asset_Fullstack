@@ -499,7 +499,7 @@ export class AssetImages implements OnDestroy {
     let r = OCR_RESULTS.get(img.id);
     if (!r) {
       const rec = findAsset(img.assetTag);
-      const gen = img.assetTag === 'GEN-00045';
+      const gen = img.assetTag === 'AST-0001';
       r = {
         manufacturer: gen ? 'Caterpillar' : rec?.manufacturer ?? '',
         model: gen ? 'C250D6E' : rec?.model ?? '',

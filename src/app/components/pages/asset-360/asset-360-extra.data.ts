@@ -480,7 +480,7 @@ export function buildAsset360Extra(page: Asset360Page): Asset360Extra {
     { label: 'Next Maintenance', value: nextMaint, owner: 'Maintenance', source: 'BE' },
     { label: 'Next Inspection', value: nextInsp, owner: 'Inspection', source: 'BE' },
     { label: 'Warranty Expiry', value: fmt(page.contract.warrantyEnd), owner: 'Warranty & Contracts', source: 'LM' },
-    { label: 'Net Book Value', value: `AED ${page.money.book.toLocaleString('en-US')}`, owner: 'Financial / ERP', source: 'EXT' },
+    { label: 'Net Book Value', value: `INR ${page.money.book.toLocaleString('en-IN')}`, owner: 'Financial / ERP', source: 'EXT' },
     { label: 'Spare Part Qty (on hand)', value: `${spareQty} units · ${spares.length} part numbers`, owner: 'Inventory', source: 'LM' },
     { label: 'Disposal Status', value: disposed ? 'Completed' : 'Not initiated', owner: 'Asset Disposal', source: 'BE' }
   ];

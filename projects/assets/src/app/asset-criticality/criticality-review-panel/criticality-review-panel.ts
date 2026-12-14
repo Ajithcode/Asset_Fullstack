@@ -179,7 +179,7 @@ export class CriticalityReviewPanel {
       name: sc?.assetName ?? tag,
       level: sc?.criticality ?? 'Not Assessed',
       score: seed?.score ?? null,
-      assessor: 'Rex Kumar',
+      assessor: 'Demo Admin',
       assessmentDate: seed?.assessmentDate ?? '',
       nextReview: seed?.nextReview ?? '',
       approval: open ? `${OPEN_LABEL[open.status] ?? open.status} (${open.date} reassessment by ${open.assessedBy})` : seed ? `Approved by ${seed.approvedBy}` : 'Unassessed',

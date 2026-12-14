@@ -32,14 +32,14 @@ export type VerificationStatus = 'Verified' | 'Unverified' | 'Missing' | 'Discre
 
 /** Read-only dimensions owned by other modules (sample values per asset; anything not listed uses the default). */
 const CUSTODY: Record<string, CustodyStatus> = {
-  'IT-00204': 'Checked Out', 'TRF-00067': 'In Transit', 'AC-00318': 'Available', 'SOL-00462': 'Available', 'FLT-00033': 'Available',
+  'AST-0051': 'Checked Out', 'AST-0010': 'In Transit', 'AST-0048': 'Available', 'AST-0024': 'Available', 'AST-0014': 'Available',
 };
 const TRACKING: Record<string, TrackingStatus> = {
-  'TRF-00067': 'Offline', 'HVAC-00118': 'Stale', 'FLT-00033': 'Offline',
-  'AC-00311': 'Not Tracked', 'AC-00318': 'Not Tracked', 'SOL-00456': 'Not Tracked', 'SOL-00462': 'Not Tracked', 'FP-00061': 'Not Tracked',
+  'AST-0010': 'Offline', 'AST-0007': 'Stale', 'AST-0014': 'Offline',
+  'AST-0055': 'Not Tracked', 'AST-0048': 'Not Tracked', 'AST-0030': 'Not Tracked', 'AST-0024': 'Not Tracked', 'AST-0027': 'Not Tracked',
 };
 const VERIFICATION: Record<string, VerificationStatus> = {
-  'CCTV-00241': 'Discrepancy', 'AC-00318': 'Unverified', 'FLT-00033': 'Unverified', 'IT-00204': 'Unverified',
+  'AST-0044': 'Discrepancy', 'AST-0048': 'Unverified', 'AST-0014': 'Unverified', 'AST-0051': 'Unverified',
 };
 
 /** Asset types with condition-monitoring sensors (Sensor Condition input of the Health Score). */

@@ -281,7 +281,7 @@ const CATEGORY_NUMBERING: Record<string, string> = {
   'Vehicles & Fleet': 'VEH-#####',
 };
 
-/** Generator models — one Model Master: GEN-00045 is a Caterpillar C250D6E (Diesel Generator 250 kVA). */
+/** Generator models — one Model Master: AST-0001 is a Meridian Power MP-250D (Diesel Generator 250 kVA). */
 const GENERATOR_MODELS: Omit<AssetModel, 'id' | 'spec'>[] = [
   { name: 'C250D6E', code: 'C250D6E', manufacturer: 'Caterpillar', assetCount: 18, status: 'Active' },
   { name: 'C500D5', code: 'C500D5', manufacturer: 'Caterpillar', assetCount: 10, status: 'Active' },

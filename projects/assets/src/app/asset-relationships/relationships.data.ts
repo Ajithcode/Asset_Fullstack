@@ -393,11 +393,11 @@ export interface FailureEvent {
 
 export const CONFIRMED_FAILURES: FailureEvent[] = [
   {
-    id: 'FL-2026-0112', tag: 'TRF-00067', reportedAt: '2026-12-08T06:40', ownerModule: 'Maintenance', source: 'LM', reference: 'WO-2026-0471',
+    id: 'FL-2026-0112', tag: 'AST-0010', reportedAt: '2026-12-08T06:40', ownerModule: 'Maintenance', source: 'LM', reference: 'WO-2026-0471',
     description: 'On-load tap changer failure confirmed by inspection; transformer is In Repair.',
   },
   {
-    id: 'FL-2026-0109', tag: 'HVAC-00118', reportedAt: '2026-12-02T11:15', ownerModule: 'Tracking & IoT', source: 'FD', reference: 'ALM-AHU118-2231',
+    id: 'FL-2026-0109', tag: 'AST-0007', reportedAt: '2026-12-02T11:15', ownerModule: 'Tracking & IoT', source: 'FD', reference: 'ALM-AHU118-2231',
     description: 'Supply fan motor over-current trip (BMS alarm), confirmed by technician; AHU Under Maintenance.',
   },
 ];
