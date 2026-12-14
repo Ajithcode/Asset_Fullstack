@@ -1,26 +1,20 @@
 import { Component, computed, effect, inject, signal, untracked } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { SiteScopeService, siteIdOf } from 'shared-ui';
+import { SiteScopeService } from 'shared-ui';
 import { Router, RouterLink, RouterLinkActive } from '@angular/router';
-import { RES_ASSETS, RES_DEPARTMENTS, RES_PEOPLE, RES_SCHEDULE, initials, resAsset } from '../reservation.data';
-import { RES_WAITLIST, ResWaitEntry, anyResAsset, recommendAlternatives, waitPosition } from '../reservation.data';
+import { forkJoin } from 'rxjs';
+import { mcError, mcSaveFile } from '../mc-api';
+import { initials } from '../reservation.data';
+import {
+  AssetAvailabilityCalendar, ReservationApi, ReservationAssetOption, ReservationBoardQuery, ReservationBoardRow, ReservationDetails, ReservationFilters,
+  ReservationSummary, fmtDateTime, localDay
+} from '../reservation.api';
 import { RowMenu } from '../row-menu/row-menu';
 
-/** '14:30' → '02:30 PM'. */
-const to12 = (t: string): string => { const [h, m] = t.split(':').map(Number); return `${String(h % 12 || 12).padStart(2, '0')}:${String(m).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`; };
-
-type ResStatus = 'Pending Approval' | 'Approved' | 'Booked' | 'Rejected' | 'Checked-Out';
 type Tab = 'requests' | 'booked' | 'rejected' | 'all';
-
-interface Reservation {
-  rv: string; assetId: string; name: string; category: string; requestor: string; dept: string; purpose: string;
-  dateKey: string; from: string; to: string; duration: string; status: ResStatus;
-  location: string; requestType: string; costCenter: string; project: string; approver: string;
-}
-const mk = (rv: string, assetId: string, requestor: string, dept: string, purpose: string, dateKey: string, from: string, to: string, duration: string, status: ResStatus, location: string, costCenter: string, project: string, approver: string): Reservation => {
-  const a = resAsset(assetId);
-  return { rv, assetId, name: a.name, category: a.category, requestor, dept, purpose, dateKey, from, to, duration, status, location, requestType: 'Asset Reservation', costCenter, project, approver };
-};
+/** Page tab → board tab of the service. */
+const TABS: Record<Tab, string> = { requests: 'requests', booked: 'approved', rejected: 'rejected', all: 'all' };
+const EMPTY = { category: '', type: '', req: '', rtype: '', status: '', from: '', to: '' };
 
 @Component({
   selector: 'app-reservation-approval',
@@ -33,166 +27,202 @@ const mk = (rv: string, assetId: string, requestor: string, dept: string, purpos
 export class ReservationApproval {
   /** Row actions (⋯) menu */
   readonly rowMenu = new RowMenu();
-  /** Site chosen in the header; records whose location names no known site stay visible. */
+  /** Site chosen in the header (the board has no site filter, so it only resets paging). */
   private readonly siteScope = inject(SiteScopeService);
+  private readonly api = inject(ReservationApi);
 
   constructor(private router: Router) {
     effect(() => { this.siteScope.selected(); untracked(() => this.page.set(1)); });
+    this.api.boardFilters().subscribe({ next: (f) => this.filters.set(f), error: () => this.filters.set(null) });
+    this.load();
   }
 
-  readonly rows = signal<Reservation[]>([
-    mk('RV-2026-0146', 'PR-00218', 'Vikram J.', 'IT Department', 'Training Session', '2026-11-20', '09:00 AM', '05:00 PM', '8 Hours', 'Pending Approval', 'HQ › Meeting Rm-1', 'CC-IT-002', 'TRN-2026-019', 'Vikram J. (Asset Manager)'),
-    mk('RV-2026-0145', 'LT-00341', 'Neha K.', 'Operations', 'Client Presentation', '2026-11-19', '09:00 AM', '05:30 PM', '8.5 Hours', 'Approved', 'HQ › Floor 5', 'CC-OP-001', 'PRJ-2026-014', 'Vikram J. (Asset Manager)'),
-    mk('RV-2026-0144', 'CM-00125', 'Rohan Desai', 'Marketing', 'Event Coverage', '2026-11-18', '08:30 AM', '06:00 PM', '9.5 Hours', 'Booked', 'HQ › Marketing', 'CC-MK-003', 'EVT-2026-007', 'Vikram J. (Asset Manager)'),
-    mk('RV-2026-0143', 'TK-00127', 'Sanjay P.', 'Maintenance', 'Plant Maintenance', '2026-11-17', '09:00 AM', '04:00 PM', '7 Hours', 'Approved', 'Plant A › Store', 'CC-MN-004', 'MNT-2026-031', 'Vikram J. (Asset Manager)'),
-    mk('RV-2026-0142', 'AV-00056', 'Meera I.', 'IT Department', 'Townhall Meeting', '2026-11-16', '10:00 AM', '04:00 PM', '6 Hours', 'Rejected', 'HQ › Auditorium', 'CC-IT-002', 'TWN-2026-002', 'Vikram J. (Asset Manager)')
-  ]);
-  readonly kpis = [
-    { label: 'Total Requests', value: '356', tone: 'lilac' }, { label: 'Approved', value: '248', tone: 'green' }, { label: 'Pending Approval', value: '36', tone: 'blue' },
-    { label: 'Booked', value: '52', tone: 'amber' }, { label: 'Rejected', value: '14', tone: 'red' }, { label: 'On-time Booking', value: '98.2%', tone: 'lilac' }
-  ];
-  readonly categories = [...new Set(RES_ASSETS.map((a) => a.category))];
-  readonly names = RES_ASSETS.map((a) => a.name);
-  readonly requestors = ['All', ...RES_PEOPLE.map((p) => p.name), ...RES_DEPARTMENTS];
-  readonly statuses: ResStatus[] = ['Pending Approval', 'Approved', 'Booked', 'Rejected', 'Checked-Out'];
-  readonly slots = ['09:00 AM – 05:00 PM', '05:00 PM – 06:00 PM', '06:00 PM – 07:00 PM'];
+  readonly filters = signal<ReservationFilters | null>(null);
+  readonly summary = signal<ReservationSummary | null>(null);
+  readonly rows = signal<ReservationBoardRow[]>([]);
+  readonly total = signal(0);
+  readonly totalPages = signal(1);
+  readonly tabCounts = signal<Record<string, number>>({});
+  readonly loading = signal(false);
+  readonly error = signal('');
+  readonly busy = signal(false);
+
+  readonly kpis = computed(() => {
+    const s = this.summary(), v = (n: number | undefined) => (s ? String(n) : '–');
+    return [
+      { label: 'Total Requests', value: v(s?.totalRequests), tone: 'lilac' }, { label: 'Approved', value: v(s?.approved), tone: 'green' }, { label: 'Pending Approval', value: v(s?.pendingApproval), tone: 'blue' },
+      { label: 'Booked', value: v(s?.booked), tone: 'amber' }, { label: 'Rejected', value: v(s?.rejected), tone: 'red' }, { label: 'On-time Booking', value: s ? s.onTimeBookingPercent + '%' : '–', tone: 'lilac' }
+    ];
+  });
+  readonly categories = computed(() => this.filters()?.categories ?? []);
+  readonly names = computed(() => this.filters()?.assetTypes ?? []);
+  readonly requestors = computed(() => ['All', ...(this.filters()?.requestors ?? []), ...(this.filters()?.departments ?? [])]);
+  readonly requestTypes = computed(() => this.filters()?.requestTypes ?? []);
+  readonly statuses = computed(() => this.filters()?.statuses ?? []);
   readonly weekdays = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
-  d = signal({ category: '', type: '', req: '', rtype: '', status: '' });
-  applied = signal({ category: '', type: '', req: '', rtype: '', status: '' });
+  d = signal({ ...EMPTY });
+  applied = signal({ ...EMPTY });
   search = signal('');
   tab = signal<Tab>('requests');
   pageSize = signal(5);
   page = signal(1);
-  selectedRv = signal('RV-2026-0146');
-  month = signal({ y: 2026, m: 10 });
-  selectedDate = signal('2026-11-20');
+  selectedId = signal('');
+  readonly details = signal<ReservationDetails | null>(null);
+  readonly avail = signal<AssetAvailabilityCalendar | null>(null);
+  readonly alternatives = signal<ReservationAssetOption[]>([]);
+  month = signal({ y: new Date().getFullYear(), m: new Date().getMonth() });
+  selectedDate = signal(localDay(new Date()));
   picked = signal<number[]>([]);
   toast = signal('');
 
-  readonly siteRows = computed(() => this.rows().filter((r) => !siteIdOf(r.location) || this.siteScope.matches(r.location)));
-
-  readonly counts = computed(() => ({
-    req: this.siteRows().filter((r) => r.status === 'Pending Approval').length,
-    booked: this.siteRows().filter((r) => r.status === 'Approved' || r.status === 'Booked').length,
-    rej: this.siteRows().filter((r) => r.status === 'Rejected').length, all: this.siteRows().length }));
-  readonly filtered = computed(() => {
-    const f = this.applied(), q = this.search().trim().toLowerCase(), t = this.tab();
-    return this.siteRows().filter((r) =>
-      (t === 'all' || (t === 'requests' && r.status === 'Pending Approval') || (t === 'booked' && (r.status === 'Approved' || r.status === 'Booked')) || (t === 'rejected' && r.status === 'Rejected')) &&
-      (!f.category || r.category === f.category) && (!f.type || r.name === f.type) && (!f.req || f.req === 'All' || r.requestor === f.req || r.dept === f.req) &&
-      (!f.rtype || f.rtype === 'All' || r.requestType === f.rtype) && (!f.status || r.status === f.status) &&
-      (!q || [r.rv, r.assetId, r.name, r.requestor].some((v) => v.toLowerCase().includes(q))));
-  });
-  readonly pages = computed(() => Math.max(1, Math.ceil(this.filtered().length / this.pageSize())));
-  readonly visible = computed(() => { const s = (this.page() - 1) * this.pageSize(); return this.filtered().slice(s, s + this.pageSize()); });
-  readonly selected = computed(() => this.siteRows().find((r) => r.rv === this.selectedRv()) ?? this.siteRows()[0] ?? this.rows()[0]);
-  readonly assetInfo = computed(() => anyResAsset(this.selected().assetId));
-  readonly workflow = computed(() => {
-    const s = this.selected().status;
-    const l1 = 'Approved', l2 = s === 'Pending Approval' ? 'Pending' : s === 'Rejected' ? 'Rejected' : 'Approved';
-    return [
-      { title: 'Level 1 – Department Head', who: 'Neha K. (IT Head)', when: '19 Nov 2026, 11:30 AM', state: l1 },
-      { title: 'Level 2 – Asset Manager', who: 'Vikram J. (Asset Manager)', when: '', state: l2 },
-      { title: 'Level 3 – Operations (Optional)', who: 'Sanjay P. (Operations)', when: '', state: 'Not Required' }
-    ];
-  });
+  readonly counts = computed(() => { const c = this.tabCounts(); return { req: c['requests'] ?? 0, booked: c['approved'] ?? 0, rej: c['rejected'] ?? 0, all: c['all'] ?? 0 }; });
+  readonly pages = computed(() => Math.max(1, this.totalPages()));
+  readonly visible = computed(() => this.rows());
+  readonly selected = computed(() => this.details()?.reservation ?? null);
+  readonly assetInfo = computed(() => this.details()?.assets[0] ?? null);
+  readonly workflow = computed(() => this.details()?.workflow ?? []);
+  readonly action = (key: string) => this.details()?.actions.find((a) => a.key === key) ?? null;
   readonly monthLabel = computed(() => new Date(this.month().y, this.month().m, 1).toLocaleDateString('en-GB', { month: 'long', year: 'numeric' }));
   readonly cells = computed(() => {
     const { y, m } = this.month();
     const lead = (new Date(y, m, 1).getDay() + 6) % 7, days = new Date(y, m + 1, 0).getDate();
-    const reserved = new Set(this.rows().filter((r) => r.status !== 'Rejected').map((r) => r.dateKey));
+    const states = new Map((this.avail()?.days ?? []).map((d) => [d.date, d.state]));
     const key = (n: number) => `${y}-${String(m + 1).padStart(2, '0')}-${String(n).padStart(2, '0')}`;
-    const maint = new Set(RES_SCHEDULE.filter((e) => e.kind === 'maint' && e.assetId === this.selected().assetId).map((e) => e.date));
-    return [...Array(lead).fill(null), ...Array.from({ length: days }, (_, i) => ({ n: i + 1, key: key(i + 1), reserved: reserved.has(key(i + 1)), maint: maint.has(key(i + 1)) }))];
+    return [...Array(lead).fill(null), ...Array.from({ length: days }, (_, i) => {
+      const s = states.get(key(i + 1)) ?? '';
+      return { n: i + 1, key: key(i + 1), reserved: ['reserved', 'pending', 'in-use', 'partial'].includes(s), maint: s === 'maintenance' };
+    })];
   });
-  /** Maintenance blocks for the selected asset on its reservation date (availability re-validated at confirmation). */
-  readonly maintOnDate = computed(() => RES_SCHEDULE.find((e) => e.kind === 'maint' && e.assetId === this.selected().assetId && e.date === this.selected().dateKey));
+  readonly slots = computed(() => this.avail()?.date === this.selectedDate() ? this.avail()!.slots : []);
+  /** Maintenance on a day of the selected reservation's next period (availability re-validated at confirmation). */
+  readonly maintOnDate = computed(() => {
+    const r = this.selected(), p = r?.nextPeriod;
+    if (!p) return null;
+    const first = localDay(new Date(p.start)), last = localDay(new Date(p.end));
+    return (this.avail()?.days ?? []).find((d) => d.state === 'maintenance' && d.date >= first && d.date <= last) ?? null;
+  });
   /** Approval status is shown separately from the reservation (booking) status. */
-  readonly approvalStatus = computed(() => { const s = this.selected().status; return s === 'Pending Approval' ? 'Pending (Level 2)' : s === 'Rejected' ? 'Rejected' : 'Approved'; });
-  readonly reservationStatus = computed(() => { const s = this.selected().status; return s === 'Booked' ? 'Confirmed' : s === 'Checked-Out' ? 'In Use (Converted to Check-Out)' : s === 'Approved' ? 'Awaiting Confirmation' : s === 'Rejected' ? 'Cancelled' : 'Requested'; });
+  readonly approvalStatus = computed(() => {
+    const r = this.selected();
+    if (!r) return '–';
+    if (r.status === 'Rejected') return 'Rejected';
+    if (r.status === 'Draft') return 'Not Submitted';
+    const pending = r.approvalSteps.find((s) => s.status === 'Pending');
+    return pending ? `Pending (Level ${pending.level})` : r.approvedAt ? 'Approved' : r.status === 'Pending Approval' ? 'Pending' : 'Approved';
+  });
   readonly dateLabel = computed(() => new Date(this.selectedDate()).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }));
 
   initials = initials;
-  statusClass(s: ResStatus): string { return s === 'Pending Approval' ? 'pend' : s === 'Approved' ? 'ok' : s === 'Booked' ? 'book' : s === 'Checked-Out' ? 'co' : 'rej'; }
-  upd(k: 'category' | 'type' | 'req' | 'rtype' | 'status', v: string): void { this.d.update((x) => ({ ...x, [k]: v })); }
-  apply(): void { this.applied.set(this.d()); this.page.set(1); }
-  reset(): void { const e = { category: '', type: '', req: '', rtype: '', status: '' }; this.d.set(e); this.applied.set(e); this.search.set(''); this.page.set(1); }
-  setTab(t: Tab): void { this.tab.set(t); this.page.set(1); }
-  setPageSize(n: string | number): void { this.pageSize.set(+n); this.page.set(1); }
-  go(p: number): void { this.page.set(Math.min(this.pages(), Math.max(1, p))); }
+  dt = fmtDateTime;
+  statusClass(s: string): string { return s === 'Pending Approval' || s === 'Draft' ? 'pend' : s === 'Approved' ? 'ok' : s === 'Booked' ? 'book' : s === 'In Use' || s === 'Completed' ? 'co' : 'rej'; }
+  stageClass(state: string): string { return state === 'done' ? 'approved' : state === 'current' ? 'pending' : state === 'rejected' ? 'rejected' : 'not'; }
+  upd(k: keyof typeof EMPTY, v: string): void { this.d.update((x) => ({ ...x, [k]: v })); }
+  apply(): void { this.applied.set(this.d()); this.page.set(1); this.load(); }
+  reset(): void { this.d.set({ ...EMPTY }); this.applied.set({ ...EMPTY }); this.search.set(''); this.page.set(1); this.load(); }
+  setTab(t: Tab): void { this.tab.set(t); this.page.set(1); this.load(); }
+  setSearch(v: string): void { this.search.set(v); this.page.set(1); this.load(); }
+  setPageSize(n: string | number): void { this.pageSize.set(+n); this.page.set(1); this.load(); }
+  go(p: number): void { this.page.set(Math.min(this.pages(), Math.max(1, p))); this.load(); }
   pageNumbers(): number[] { return Array.from({ length: this.pages() }, (_, i) => i + 1); }
-  select(r: Reservation): void { this.selectedRv.set(r.rv); this.selectedDate.set(r.dateKey); this.picked.set([]); }
-  shift(n: number): void { const { y, m } = this.month(); const dt = new Date(y, m + n, 1); this.month.set({ y: dt.getFullYear(), m: dt.getMonth() }); }
-  pickDate(key: string): void { this.selectedDate.set(key); this.picked.set([]); }
-  slotBooked(i: number): boolean { return i === 0 && this.selected().dateKey === this.selectedDate() && this.selected().status !== 'Rejected'; }
-  togglePick(i: number): void { this.picked.update((p) => (p.includes(i) ? p.filter((x) => x !== i) : [...p, i])); }
 
-  /** Waitlist management: queued requests per taken slot; a slot is freed when its blocking reservation is rejected / cancelled. */
-  readonly waitlist = RES_WAITLIST;
-  wlFilter = signal<'active' | 'all'>('active');
-  readonly waitRows = computed(() => {
-    const all = this.waitlist();
-    return all.filter((w) => this.wlFilter() === 'all' || w.status === 'Waiting').map((w) => {
-      const a = anyResAsset(w.assetId);
-      return { ...w, name: a.name, pos: w.status === 'Waiting' ? waitPosition(w, all) : 0, freed: w.status === 'Waiting' && this.slotFreed(w) };
+  private query(): ReservationBoardQuery {
+    const f = this.applied();
+    return {
+      category: f.category, assetType: f.type, requestor: f.req, requestType: f.rtype, status: f.status, search: this.search().trim(), tab: TABS[this.tab()],
+      from: f.from ? new Date(f.from + 'T00:00').toISOString() : undefined, to: f.to ? new Date(f.to + 'T23:59:59').toISOString() : undefined
+    };
+  }
+  load(): void {
+    const q = this.query();
+    this.loading.set(true); this.error.set('');
+    forkJoin({ board: this.api.board(q, this.page(), this.pageSize()), sum: this.api.boardSummary(q) }).subscribe({
+      next: ({ board, sum }) => {
+        this.rows.set(board.rows); this.total.set(board.totalCount); this.totalPages.set(board.totalPages); this.tabCounts.set(board.tabCounts);
+        this.page.set(board.page); this.summary.set(sum); this.loading.set(false);
+        if (!board.rows.some((r) => r.id === this.selectedId())) { if (board.rows[0]) this.select(board.rows[0]); else { this.selectedId.set(''); this.details.set(null); this.avail.set(null); } }
+      },
+      error: (e) => { this.loading.set(false); this.rows.set([]); this.error.set(mcError(e, 'Could not load the reservations.')); }
     });
-  });
-  readonly waitCount = computed(() => this.waitlist().filter((w) => w.status === 'Waiting').length);
-  slotFreed(w: ResWaitEntry): boolean {
-    const b = this.rows().find((r) => r.rv === w.blockingRv);
-    return !!b && b.status === 'Rejected';
   }
-  /** Promote the first waiting request of a freed slot into a new reservation request (Pending Approval). */
-  promote(w: ResWaitEntry): void {
-    if (!this.slotFreed(w)) { this.flash(`${w.id}: slot is still held by ${w.blockingRv} – cannot promote yet.`); return; }
-    const all = this.waitlist();
-    if (waitPosition(w, all) !== 1) { this.flash(`${w.id}: only position #1 can be promoted first.`); return; }
-    const rv = `RV-2026-${String(148 + all.filter((x) => x.status === 'Promoted').length).padStart(4, '0')}`;
-    const hrs = (+w.end.slice(0, 2) * 60 + +w.end.slice(3) - (+w.start.slice(0, 2) * 60 + +w.start.slice(3))) / 60;
-    this.rows.update((l) => [mk(rv, w.assetId, w.requestor, w.dept, w.purpose, w.date, to12(w.start), to12(w.end), `${hrs} Hours`, 'Pending Approval', anyResAsset(w.assetId).location, '—', '—', 'Vikram J. (Asset Manager)'), ...l]);
-    this.waitlist.update((l) => l.map((x) => (x.id === w.id ? { ...x, status: 'Promoted' as const, promotedRv: rv } : x)));
-    this.flash(`${w.id} promoted to ${rv} (Pending Approval) – ${w.requestor} notified; remaining waitlist positions moved up.`);
+  select(r: ReservationBoardRow): void {
+    this.selectedId.set(r.id); this.picked.set([]); this.alternatives.set([]);
+    if (r.from) { const d = new Date(r.from); this.selectedDate.set(localDay(d)); this.month.set({ y: d.getFullYear(), m: d.getMonth() }); }
+    this.loadDetails(r.id);
   }
-  withdraw(w: ResWaitEntry): void {
-    this.waitlist.update((l) => l.map((x) => (x.id === w.id ? { ...x, status: 'Withdrawn' as const } : x)));
-    this.flash(`${w.id} removed from the waitlist.`);
+  private loadDetails(id: string): void {
+    this.api.details(id).subscribe({
+      next: (d) => { if (this.selectedId() !== id) return; this.details.set(d); this.loadAvailability(); },
+      error: (e) => this.flash(mcError(e, 'Could not load the reservation details.'))
+    });
   }
-  /** Alternative assets for the selected reservation when its date has a maintenance block (conflict). */
-  readonly altForSelected = computed(() => {
-    if (!this.maintOnDate()) return [];
-    const s = this.selected();
-    return recommendAlternatives(s.assetId, [], (id) => !RES_SCHEDULE.some((e) => e.assetId === id && e.date === s.dateKey)).slice(0, 3);
-  });
+  private loadAvailability(): void {
+    const a = this.assetInfo();
+    if (!a) { this.avail.set(null); return; }
+    const { y, m } = this.month();
+    this.api.assetAvailability(a.assetId, { month: `${y}-${String(m + 1).padStart(2, '0')}`, date: this.selectedDate() }).subscribe({
+      next: (r) => { this.avail.set(r); this.loadAlternatives(); },
+      error: () => this.avail.set(null)
+    });
+  }
+  /** Free assets of the same category for the reservation period, offered when a maintenance block hits it. */
+  private loadAlternatives(): void {
+    const r = this.selected(), a = this.assetInfo();
+    if (!this.maintOnDate() || !r?.nextPeriod || !a) { this.alternatives.set([]); return; }
+    this.api.assetOptions({ category: a.category ?? undefined, from: r.nextPeriod.start, to: r.nextPeriod.end, excludeReservationId: r.id, limit: 10 }).subscribe({
+      next: (l) => this.alternatives.set(l.filter((x) => x.available && x.assetId !== a.assetId).slice(0, 3)),
+      error: () => this.alternatives.set([])
+    });
+  }
+  shift(n: number): void { const { y, m } = this.month(); const dt = new Date(y, m + n, 1); this.month.set({ y: dt.getFullYear(), m: dt.getMonth() }); this.selectedDate.set(localDay(dt)); this.loadAvailability(); }
+  pickDate(key: string): void { this.selectedDate.set(key); this.picked.set([]); this.loadAvailability(); }
+  slotBooked(i: number): boolean { return this.slots()[i]?.state !== 'Available'; }
+  togglePick(i: number): void { this.picked.update((p) => (p.includes(i) ? p.filter((x) => x !== i) : [...p, i])); }
   useAlt(id: string): void {
-    const s = this.selected(), a = anyResAsset(id);
-    this.rows.update((l) => l.map((r) => (r.rv === s.rv ? { ...r, assetId: a.id, name: a.name, category: a.category } : r)));
-    this.flash(`${s.rv} reassigned to alternative asset ${a.id} – availability re-validated.`);
+    const r = this.selected();
+    if (!r) return;
+    this.router.navigate(['/movement-custody/reservation-management/reservation-request'], { queryParams: { id: r.id, replace: this.assetInfo()?.assetId, asset: id } });
   }
 
-  private flash(m: string): void { this.toast.set(m); setTimeout(() => this.toast.set(''), 3000); }
-  decide(rv: string, status: 'Approved' | 'Rejected'): void {
-    this.rows.update((l) => l.map((r) => (r.rv === rv && r.status === 'Pending Approval' ? { ...r, status } : r)));
-    this.flash(`${rv} ${status.toLowerCase()}.`);
-    const waiting = this.waitlist().filter((w) => w.status === 'Waiting' && w.blockingRv === rv).length;
-    if (status === 'Rejected' && waiting) this.flash(`${rv} rejected – slot freed; ${waiting} waitlisted request(s) can now be promoted.`);
-    this.page.set(Math.min(this.page(), this.pages()));
+  private flash(m: string): void { this.toast.set(m); setTimeout(() => this.toast.set(''), 3500); }
+  private done(m: string): void { this.busy.set(false); this.flash(m); this.load(); if (this.selectedId()) this.loadDetails(this.selectedId()); }
+  private fail(e: unknown, m: string): void { this.busy.set(false); this.flash(mcError(e, m)); }
+  decide(row: ReservationBoardRow, status: 'Approved' | 'Rejected'): void {
+    const no = row.reservationNumber ?? 'Reservation';
+    if (status === 'Approved') {
+      const remarks = window.prompt(`Remarks for approving ${no} (optional):`);
+      if (remarks === null) return;
+      this.busy.set(true);
+      this.api.approve(row.id, remarks.trim()).subscribe({ next: () => this.done(`${no} approved.`), error: (e) => this.fail(e, 'Approval failed.') });
+    } else {
+      const reason = window.prompt(`Reason for rejecting ${no}:`)?.trim();
+      if (!reason) { if (reason === '') this.flash('A rejection reason is required.'); return; }
+      this.busy.set(true);
+      this.api.reject(row.id, reason).subscribe({ next: () => this.done(`${no} rejected.`), error: (e) => this.fail(e, 'Rejection failed.') });
+    }
   }
   confirm(): void {
-    const s = this.selected();
-    if (s.status !== 'Approved') { this.flash(s.status === 'Booked' ? `${s.rv} is already booked.` : `${s.rv} must be approved before booking.`); return; }
-    const m = this.maintOnDate();
-    if (m) { this.flash(`Availability check failed: ${s.assetId} has a maintenance block on this date (${m.note ?? 'Maintenance'}).`); return; }
-    this.rows.update((l) => l.map((r) => (r.rv === s.rv ? { ...r, status: 'Booked' as const } : r)));
-    this.flash(`${s.rv} booking confirmed.`);
-  }
-  /** Confirmed (booked) reservation → check-out: custody moves to the requestor, asset becomes unavailable, reservation becomes In Use. */
-  convertToCheckOut(rv = this.selected().rv): void {
-    const r = this.rows().find((x) => x.rv === rv);
+    const r = this.selected();
     if (!r) return;
-    if (r.status !== 'Booked') { this.flash(`Only confirmed (booked) reservations can be converted to check-out.`); return; }
-    this.rows.update((l) => l.map((x) => (x.rv === rv ? { ...x, status: 'Checked-Out' as const } : x)));
-    this.flash(`${rv} converted to check-out – ${r.assetId} issued to ${r.requestor}; reservation now In Use.`);
+    const a = this.action('confirm');
+    if (!a || !a.enabled) { this.flash(a?.disabledReason ?? (r.status === 'Booked' ? `${r.reservationNumber} is already booked.` : `${r.reservationNumber} must be approved before booking.`)); return; }
+    this.busy.set(true);
+    this.api.confirm(r.id).subscribe({ next: () => this.done(`${r.reservationNumber} booking confirmed.`), error: (e) => this.fail(e, 'Booking could not be confirmed.') });
   }
-  modify(): void { this.router.navigateByUrl('/movement-custody/reservation-management/reservation-request'); }
+  /** Confirmed (booked) reservation → check-out of every asset for the current period. */
+  convertToCheckOut(id = this.selectedId()): void {
+    const no = this.rows().find((x) => x.id === id)?.reservationNumber ?? this.selected()?.reservationNumber ?? 'Reservation';
+    this.busy.set(true);
+    this.api.checkOut(id, {}).subscribe({ next: () => this.done(`${no} converted to check-out; reservation now In Use.`), error: (e) => this.fail(e, 'Check-out failed.') });
+  }
+  modify(): void {
+    const r = this.selected();
+    this.router.navigate(['/movement-custody/reservation-management/reservation-request'], { queryParams: r ? { id: r.id } : {} });
+  }
+  exportCsv(): void {
+    this.api.boardExport(this.query()).subscribe({
+      next: (r) => { mcSaveFile(r.body!, r.headers.get('Content-Disposition'), `reservations-${TABS[this.tab()]}.csv`); this.flash('Reservations exported.'); },
+      error: (e) => this.flash(mcError(e, 'Export failed.'))
+    });
+  }
 }

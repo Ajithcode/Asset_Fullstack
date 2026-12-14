@@ -20,12 +20,13 @@
   <div class="kpis">@for (k of kpis(); track k.label) { <div [class]="'kpi ' + k.tone"><strong>{{ k.value }}</strong><span>{{ k.label }}</span></div> }</div>
 
   <div class="filters">
-    <label>Asset Category<select [ngModel]="d().category" (ngModelChange)="upd('category', $event)"><option value="">All Categories</option>@for (c of categories; track c) { <option>{{ c }}</option> }</select></label>
-    <label>Asset Type<select [ngModel]="d().type" (ngModelChange)="upd('type', $event)"><option value="">All Types</option>@for (c of names; track c) { <option>{{ c }}</option> }</select></label>
-    <label>Department<select [ngModel]="d().dept" (ngModelChange)="upd('dept', $event)"><option value="">All Departments</option>@for (c of departments; track c) { <option>{{ c }}</option> }</select></label>
-    <label>Custodian / User<select [ngModel]="d().cust" (ngModelChange)="upd('cust', $event)"><option value="">All Custodians</option>@for (c of custodians; track c) { <option>{{ c }}</option> }</select></label>
-    <label>Overdue Duration<select [ngModel]="d().dur" (ngModelChange)="upd('dur', $event)"><option value="">All Durations</option>@for (c of durations; track c) { <option>{{ c }}</option> }</select></label>
-    <button class="btn range">📅 01 Nov 2026 – 30 Nov 2026</button>
+    <label>Asset Category<select [ngModel]="d().category" (ngModelChange)="upd('category', $event)"><option value="">All Categories</option>@for (c of categories(); track c) { <option>{{ c }}</option> }</select></label>
+    <label>Asset Type<select [ngModel]="d().type" (ngModelChange)="upd('type', $event)"><option value="">All Types</option>@for (c of names(); track c) { <option>{{ c }}</option> }</select></label>
+    <label>Department<select [ngModel]="d().dept" (ngModelChange)="upd('dept', $event)"><option value="">All Departments</option>@for (c of departments(); track c) { <option>{{ c }}</option> }</select></label>
+    <label>Custodian / User<select [ngModel]="d().cust" (ngModelChange)="upd('cust', $event)"><option value="">All Custodians</option>@for (c of custodians(); track c) { <option>{{ c }}</option> }</select></label>
+    <label>Overdue Duration<select [ngModel]="d().dur" (ngModelChange)="upd('dur', $event)"><option value="">All Durations</option>@for (c of durations(); track c) { <option>{{ c }}</option> }</select></label>
+    <label>Expected Return From<input type="date" [ngModel]="d().from" (ngModelChange)="upd('from', $event)" /></label>
+    <label>To<input type="date" [ngModel]="d().to" (ngModelChange)="upd('to', $event)" /></label>
     <button class="btn primary" (click)="apply()">Apply</button><button class="btn" (click)="reset()">⟳ Reset</button>
   </div>
 
@@ -34,29 +35,34 @@
       <div class="tabs">
         <button [class.on]="tab() === 'overdue'" (click)="setTab('overdue')">⚠ Overdue Assets ({{ counts().overdue }})</button>
         <button [class.on]="tab() === 'today'" (click)="setTab('today')">Return Due Today ({{ counts().today }})</button>
-        <button [class.on]="tab() === 'noshow'" (click)="setTab('noshow')">No-show ({{ counts().noshow }})</button>
-        <button [class.on]="tab() === 'conflict'" (click)="setTab('conflict')">Conflict ({{ counts().conflict }})</button>
-        <button [class.on]="tab() === 'maint'" (click)="setTab('maint')">Maintenance Block ({{ counts().maint }})</button>
-        <button [class.on]="tab() === 'extension'" (click)="setTab('extension')">Extension Request ({{ counts().extension }})</button>
-        <button [class.on]="tab() === 'all'" (click)="setTab('all')">All Exceptions ({{ counts().all }})</button>
+        <button [class.on]="tab() === 'noshow'" (click)="setTab('noshow')" title="Not available yet">No-show (–)</button>
+        <button [class.on]="tab() === 'conflict'" (click)="setTab('conflict')" title="Not available yet">Conflict (–)</button>
+        <button [class.on]="tab() === 'maint'" (click)="setTab('maint')" title="Not available yet">Maintenance Block (–)</button>
+        <button [class.on]="tab() === 'extension'" (click)="setTab('extension')" title="Not available yet">Extension Request (–)</button>
+        <button [class.on]="tab() === 'all'" (click)="setTab('all')">All Reserved Assets Out ({{ counts().all }})</button>
       </div>
-      <input class="search" type="search" placeholder="Search by Asset ID, Asset Name, Reservation No..." [ngModel]="search()" (ngModelChange)="search.set($event); page.set(1)" />
+      <input class="search" type="search" placeholder="Search by Asset ID, Asset Name, Reservation No..." [ngModel]="search()" (ngModelChange)="setSearch($event)" />
     </div>
     <div class="table-wrap"><table>
-      <thead><tr><th>Reservation No.</th><th>Exception Type</th><th>Asset ID</th><th>Asset Name</th><th>Category</th><th>Custodian / User</th><th>Department</th><th>Expected Return</th><th>Actual / Current Status</th><th>Overdue By / Details</th><th>Actions</th></tr></thead>
+      <thead><tr><th>Reservation No.</th><th>Check-Out No.</th><th>Asset ID</th><th>Asset Name</th><th>Category</th><th>Custodian / User</th><th>Department</th><th>Expected Return</th><th>Actual / Current Status</th><th>Overdue By</th><th>Actions</th></tr></thead>
       <tbody>
-        @for (r of visible(); track r.rv) {
-          <tr [class.sel]="r.rv === selectedRv()" (click)="selectedRv.set(r.rv)">
-            <td class="id">{{ r.rv }}</td><td class="nowrap">{{ r.type }}</td><td class="id">{{ r.assetId }}</td><td>{{ r.name }}</td><td>{{ r.category }}</td>
-            <td class="nowrap"><span class="av">{{ initials(r.custodian) }}</span>{{ r.custodian }}</td><td>{{ r.dept }}</td><td class="nowrap">{{ r.expected }}</td>
-            <td><span [class]="'st ' + stateClass(r.state)">{{ r.state }}</span></td>
-            @if (isReturn(r)) { <td class="red nowrap">{{ over(r.overdueH) }}</td> } @else { <td class="ex-detail">{{ r.detail }}</td> }
-            <td class="nowrap" (click)="$event.stopPropagation()"><button class="rm-btn" title="More actions" [class.on]="rowMenu.open() === r.rv" (click)="rowMenu.toggle(r.rv, $event)">⋯</button>@if (rowMenu.open() === r.rv) { <div class="rm-pop" role="menu" [class.up]="rowMenu.pos().up" [style.top.px]="rowMenu.pos().top" [style.left.px]="rowMenu.pos().left" (click)="rowMenu.close()"><button type="button" role="menuitem" (click)="selectedRv.set(r.rv)"><span class="ico">👁</span>View Details</button>@switch (r.state) { @case ('No-show') { <button type="button" role="menuitem" class="danger" (click)="resolve(r.rv, 'cancel-noshow')"><span class="ico">⊘</span>Cancel as No-show</button> } @case ('Conflict') { <button type="button" role="menuitem" (click)="resolve(r.rv, 'reassign')"><span class="ico">⇆</span>Reassign Alternative Asset</button> } @case ('Maintenance Block') { <button type="button" role="menuitem" (click)="resolve(r.rv, 'reschedule')"><span class="ico">📅</span>Reschedule</button> } @case ('Extension Requested') { <button type="button" role="menuitem" class="ok" (click)="resolve(r.rv, 'approve-ext')"><span class="ico">✓</span>Approve Extension</button><button type="button" role="menuitem" class="danger" (click)="resolve(r.rv, 'reject-ext')"><span class="ico">✕</span>Reject Extension</button> } @default { <button type="button" role="menuitem" (click)="forceCheckIn(r.rv)"><span class="ico">⇄</span>Force Check-In</button><button type="button" role="menuitem" (click)="remind(r.rv)"><span class="ico">✉</span>Send Reminder</button> } }</div> }</td>
+        @if (!supported()) { <tr><td colspan="11" class="empty">Not available yet – the reservation service does not report this exception type.</td></tr> }
+        @else if (error()) { <tr><td colspan="11" class="empty">{{ error() }} <button class="btn" (click)="load()">Retry</button></td></tr> }
+        @else if (loading() && !visible().length) { <tr><td colspan="11" class="empty">Loading…</td></tr> }
+        @else {
+        @for (r of visible(); track key(r)) {
+          <tr [class.sel]="key(r) === selectedKey()" (click)="selectedKey.set(key(r))">
+            <td class="id">{{ r.reservationNumber ?? '–' }}</td><td class="id">{{ r.checkOutNumber ?? '–' }}</td><td class="id">{{ r.assetCode ?? '–' }}</td><td>{{ r.assetName ?? '–' }}</td><td>{{ r.category ?? '–' }}</td>
+            <td class="nowrap"><span class="av">{{ initials(r.custodian) }}</span>{{ r.custodian ?? '–' }}</td><td>{{ r.department ?? '–' }}</td><td class="nowrap">{{ dt(r.expectedReturnAt) }}</td>
+            <td><span [class]="'st ' + stateClass(r.status)">{{ r.status }}</span></td>
+            <td [class.red]="r.status === 'Overdue'" class="nowrap">{{ over(r) }}</td>
+            <td class="nowrap" (click)="$event.stopPropagation()"><button class="rm-btn" title="More actions" [class.on]="rowMenu.open() === key(r)" (click)="rowMenu.toggle(key(r), $event)">⋯</button>@if (rowMenu.open() === key(r)) { <div class="rm-pop" role="menu" [class.up]="rowMenu.pos().up" [style.top.px]="rowMenu.pos().top" [style.left.px]="rowMenu.pos().left" (click)="rowMenu.close()"><button type="button" role="menuitem" (click)="selectedKey.set(key(r))"><span class="ico">👁</span>View Details</button>@if (can(r, 'check-in')) { <button type="button" role="menuitem" [disabled]="busy()" (click)="forceCheckIn(r)"><span class="ico">⇄</span>Force Check-In</button> }@if (can(r, 'extend')) { <button type="button" role="menuitem" [disabled]="busy()" (click)="extend(r)"><span class="ico">📅</span>Extend 1 Day</button> }</div> }</td>
           </tr>
-        } @empty { <tr><td colspan="11" class="empty">No exceptions found.</td></tr> }
+        } @empty { <tr><td colspan="11" class="empty">No reserved assets in this view.</td></tr> }
+        }
       </tbody></table></div>
     <footer class="pager">
-      <span>Showing {{ filtered().length ? (page() - 1) * pageSize() + 1 : 0 }} – {{ (page() - 1) * pageSize() + visible().length }} of {{ filtered().length }} exceptions</span>
+      <span>Showing {{ visible().length ? (page() - 1) * pageSize() + 1 : 0 }} – {{ (page() - 1) * pageSize() + visible().length }} of {{ supported() ? total() : 0 }} assets</span>
       <span class="pages"><button (click)="go(page() - 1)" [disabled]="page() === 1">‹</button>@for (p of pageNumbers(); track p) { <button [class.on]="p === page()" (click)="go(p)">{{ p }}</button> }<button (click)="go(page() + 1)" [disabled]="page() === pages()">›</button></span>
       <span>Rows per page: <select [ngModel]="pageSize()" (ngModelChange)="setPageSize($event)"><option [value]="5">5</option><option [value]="10">10</option></select></span>
     </footer>
@@ -67,16 +73,17 @@
   <div class="lower">
     <div class="panel card">
       <h2>📅 Selected Asset Details</h2>
-      <div class="sel-body"><div class="photo">{{ icon(selected().assetId) }}</div>
+      @if (selected(); as s) {
+      <div class="sel-body"><div class="photo">📦</div>
       <dl>
-        <dt>Asset ID</dt><dd class="id">{{ selected().assetId }}</dd><dt>Asset Name</dt><dd>{{ selected().name }}</dd><dt>Category</dt><dd>{{ selected().category }}</dd>
-        <dt>Current Custodian</dt><dd><span class="av">{{ initials(selected().custodian) }}</span>{{ selected().custodian }}</dd><dt>Department</dt><dd>{{ selected().dept }}</dd>
-        <dt>Reservation No.</dt><dd class="id">{{ selected().rv }}</dd><dt>Reservation Period</dt><dd>{{ selected().period }}</dd>
-        <dt>Exception Type</dt><dd>{{ selected().type }}</dd>
-        @if (isReturn(selected())) { <dt>Overdue By</dt><dd><span class="st bad">{{ over(selected().overdueH) }}</span></dd> }
-        @else { <dt>Details</dt><dd>{{ selected().detail }}</dd> }
-        @if (selected().remarks.length) { <dt>Remarks</dt><dd>{{ selected().remarks.join('; ') }}</dd> }
+        <dt>Asset ID</dt><dd class="id">{{ s.assetCode ?? '–' }}</dd><dt>Asset Name</dt><dd>{{ s.assetName ?? '–' }}</dd><dt>Category</dt><dd>{{ s.category ?? '–' }}</dd>
+        <dt>Current Custodian</dt><dd><span class="av">{{ initials(s.custodian) }}</span>{{ s.custodian ?? '–' }}</dd><dt>Department</dt><dd>{{ s.department ?? '–' }}</dd>
+        <dt>Reservation No.</dt><dd class="id">{{ s.reservationNumber ?? '–' }}</dd><dt>Check-Out No.</dt><dd class="id">{{ s.checkOutNumber ?? '–' }}</dd>
+        <dt>Checked Out – Expected Return</dt><dd>{{ dt(s.checkedOutAt) }} – {{ dt(s.expectedReturnAt) }}</dd>
+        <dt>Status</dt><dd><span [class]="'st ' + stateClass(s.status)">{{ s.status }}</span></dd>
+        @if (s.overdueBy) { <dt>Overdue By</dt><dd><span class="st bad">{{ s.overdueBy }}</span></dd> }
       </dl></div>
+      } @else { <p class="empty">{{ supported() ? 'No reserved asset selected.' : 'Not available yet.' }}</p> }
     </div>
 
     <div class="panel card">
@@ -90,14 +97,13 @@
     <div class="panel card">
       <h2>⚙ Actions</h2>
       <div class="acts">
-        <button (click)="remind()">⇄<span>Send Return Reminder</span></button>
-        <button (click)="extend()">📅<span>Extend Reservation</span></button>
-        <button (click)="forceCheckIn()">→<span>Force Check-In</span></button>
-        <button (click)="contact()">👤<span>Contact Custodian</span></button>
-        <button (click)="remarkOpen.set(!remarkOpen())">📄<span>Add Remarks</span></button>
+        <button (click)="remind()" title="Not available yet">⇄<span>Send Return Reminder</span></button>
+        <button [disabled]="busy() || !can(selected(), 'extend')" (click)="extend()">📅<span>Extend Check-Out (+1 Day)</span></button>
+        <button [disabled]="busy() || !can(selected(), 'check-in')" (click)="forceCheckIn()">→<span>Force Check-In</span></button>
+        <button (click)="contact()" title="Not available yet">👤<span>Contact Custodian</span></button>
+        <button (click)="addRemark()" title="Not available yet">📄<span>Add Remarks</span></button>
         <button (click)="exportReport()">⭳<span>Export Report</span></button>
       </div>
-      @if (remarkOpen()) { <div class="remark"><input type="text" placeholder="Remark for {{ selected().rv }}" [ngModel]="remarkText()" (ngModelChange)="remarkText.set($event)" (keyup.enter)="addRemark()" /><button class="btn primary" (click)="addRemark()">Add</button></div> }
     </div>
   </div>
 </section>
