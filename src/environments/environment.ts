@@ -40,6 +40,8 @@ export const environment = {
   reportAnalyticsApiUrl: `${HOST}:5480/`,
   // Tracking & IoT service (5490)
   trackingApiUrl: `${HOST}:5490/`,
+  // Movement & Custody service (5510)
+  movementCustodyApiUrl: `${HOST}:5510/`,
   // Project / site-hierarchy endpoints: gateway
   projectApiUrl: `${HOST}:5296/`,
 
