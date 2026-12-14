@@ -96,7 +96,7 @@ export const CALENDARS: WorkCalendar[] = mockOnly<WorkCalendar[]>(() => [
   {
     code: 'CAL-005', name: 'Warehouse – 2 Shift', isDefault: false, status: 'Active', scope: 'Site', timezone: '(UTC+05:30) Kolkata',
     schedule: week([0, 1, 2, 3, 4, 5], '06:00', '22:00'), breaks: [{ name: 'Meal Break', start: '13:45', end: '14:15', days: 'Mon – Sat', paid: false }],
-    exceptions: [], applicability: ['Central Warehouse', 'Central Warehouse'], audit: [audit('2026-06-02 12:00', 'Fatima A.', 'Calendar created')]
+    exceptions: [], applicability: ['Central Warehouse', 'Riverside Plant'], audit: [audit('2026-06-02 12:00', 'Meera I.', 'Calendar created')]
   },
   {
     code: 'CAL-006', name: 'Project – 6 Days', isDefault: false, status: 'Active', scope: 'Team', timezone: '(UTC+05:30) Kolkata',

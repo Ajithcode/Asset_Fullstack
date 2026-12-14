@@ -35,7 +35,7 @@ export interface IoJob { file: string; direction: 'Import' | 'Export'; rows: num
 export const IO_JOBS: IoJob[] = mockOnly<IoJob[]>(() => [
   { file: 'checklist_templates_nov.csv', direction: 'Export', rows: 36, at: `${sampleDay(31)}T09:12`, by: 'Demo Admin', status: 'Completed' },
   { file: 'hse_templates_v2.csv', direction: 'Import', rows: 4, at: `${sampleDay(24)}T15:40`, by: 'Priya M.', status: 'Completed' },
-  { file: 'legacy_cmms_templates.csv', direction: 'Import', rows: 0, at: `${sampleDay(16)}T11:05`, by: 'Omar H.', status: 'Failed' }
+  { file: 'legacy_cmms_templates.csv', direction: 'Import', rows: 0, at: `${sampleDay(16)}T11:05`, by: 'Vikram J.', status: 'Failed' }
 ], []);
 
 export const CSV_HEADERS = ['Template ID', 'Template Name', 'Category', 'Applicable To', 'Items', 'Version', 'Status', 'Last Updated'];

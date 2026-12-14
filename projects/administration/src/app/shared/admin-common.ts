@@ -12,9 +12,9 @@ export const CURRENT_USER = { id: 'USR-000121', name: 'Demo Admin', role: 'Syste
 
 /** Shared people pool so owners, approvers and audit actors line up across the Administration pages. */
 export const ADMIN_PEOPLE: string[] = [
-  'Demo Admin', 'Rohan Desai', 'Isha Verma', 'James Tan', 'Isha Verma', 'Neha Kulkarni', 'Vikram Joshi',
-  'Aarav Mehta', 'Rahul Mehta', 'Rohan Desai', 'Lisa Wong', 'Rohan Desai', 'Neha Kulkarni', 'Rohan Desai',
-  'Michael Chen', 'Ananya Rao', 'Sanjay Patil', 'Isha Verma', 'Sanjay Patil', 'Meera Iyer', 'James Wilson'
+  'Demo Admin', 'Rohan Desai', 'Isha Verma', 'James Tan', 'Kabir Shah', 'Neha Kulkarni', 'Vikram Joshi',
+  'Aarav Mehta', 'Rahul Mehta', 'Priya Patil', 'Lisa Wong', 'Rakesh Bhatia', 'Pranav Kulkarni', 'Harsh Vyas',
+  'Michael Chen', 'Ananya Rao', 'Sanjay Patil', 'Sonal Deshmukh', 'Arjun Nair', 'Meera Iyer', 'James Wilson'
 ];
 
 export const ADMIN_LOCATIONS: string[] = SAMPLE_SITES.map((x) => x.name);

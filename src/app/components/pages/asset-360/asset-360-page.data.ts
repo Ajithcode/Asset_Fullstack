@@ -1233,7 +1233,7 @@ export function buildAsset360Warranty(asset: AssetRecord, page: Asset360Page): A
     excluded: ['Consumables (filters, oils, belts)', 'Damage from misuse or accident', 'Unauthorised repairs', 'Normal wear of cosmetic parts'],
     contact: [
       { label: 'Vendor', value: c.vendor },
-      { label: 'Account Manager', value: ['Rohan Desaiaddad', 'Priya Patil', 'Daniel Smith'][r(0, 2)] },
+      { label: 'Account Manager', value: ['Rohan Desai', 'Priya Patil', 'Daniel Smith'][r(0, 2)] },
       { label: 'Phone', value: `+91 20 ${r(2000, 8999)} ${r(1000, 9999)}` },
       { label: 'Email', value: `service@${c.vendor.split(' ')[0].toLowerCase()}.example` },
       { label: 'Response Time (SLA)', value: sla },
@@ -1594,7 +1594,7 @@ export interface Asset360Movement {
 export function buildAsset360Movement(asset: AssetRecord, page: Asset360Page): Asset360Movement {
   const r = rng(asset.tag + ':movement');
   const disposed = asset.status === 'Disposed';
-  const people = ['Isha Verma', 'Kabir Shah', 'Rohan Desai', 'Meera Iyer', 'Rohan Desaiaddad', 'Priya Patil'];
+  const people = ['Isha Verma', 'Kabir Shah', 'Rohan Desai', 'Meera Iyer', 'Vikram Joshi', 'Priya Patil'];
   const who = () => people[r(0, people.length - 1)];
   const managers = ['Facility Manager', 'Asset Manager', 'Operations Head'];
   const sites = ['Riverside Plant', 'Central Warehouse', 'Tech Park Office'].filter((x) => x !== asset.site);

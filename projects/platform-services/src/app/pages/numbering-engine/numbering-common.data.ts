@@ -144,7 +144,7 @@ export const NUMBERING_AUDIT: AuditRow[] = mockOnly<AuditRow[]>(() => [
   { when: `${sampleDMY(0)}, 16:42`, user: 'Demo Admin', action: 'Format Updated', target: 'Work Order No.', detail: 'Padding 5 → 6' },
   { when: `${sampleDMY(0)}, 11:15`, user: 'Aarav Mehta Raj', action: 'Rule Created', target: 'Visitor Pass No.', detail: 'VIS-{YYYYMMDD}-{####}' },
   { when: `${sampleDMY(-1)}, 18:30`, user: 'System', action: 'Sequence Reset', target: 'Visitor Pass No.', detail: 'Daily reset to 1' },
-  { when: `${sampleDMY(-2)}, 09:05`, user: 'Ananya Rao Krik', action: 'Manual Override', target: 'Asset Registration No.', detail: 'AST-2026-004500 issued manually' },
+  { when: `${sampleDMY(-2)}, 09:05`, user: 'Neha Kulkarni', action: 'Manual Override', target: 'Asset Registration No.', detail: 'AST-2026-004500 issued manually' },
   { when: `${sampleDMY(-3)}, 14:48`, user: 'Demo Admin', action: 'Rule Deactivated', target: 'Asset Disposal No.', detail: 'Status Active → Inactive' },
   { when: `${sampleDMY(-26)}, 00:00`, user: 'System', action: 'Sequence Reset', target: 'Inspection No.', detail: 'Monthly reset to 1' },
   { when: `${sampleDMY(-30)}, 10:20`, user: 'Vikram Joshi', action: 'Series Reserved', target: 'Purchase Order No.', detail: 'PO-2027 reserved' }

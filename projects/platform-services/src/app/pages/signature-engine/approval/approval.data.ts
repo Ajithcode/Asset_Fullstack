@@ -32,7 +32,7 @@ export const APPROVAL_FIGURES = { total: 1248, approved: 1082, rejected: 46, pen
 
 export const APPROVAL_MODULES = ['Maintenance', 'Inspection', 'Procurement', 'Asset360 – Asset', 'Inventory', 'Financial'];
 export const APPROVAL_WORKFLOWS = ['Work Order Approval (L2)', 'Contract Approval & e-Sign', 'Inspection Sign-off (L1)', 'Procurement Approval (L3)'];
-export const APPROVERS = ['Vikram Joshi', 'Vikram Joshi Hassan', 'Demo Admin', 'Ananya Rao Krik'];
+export const APPROVERS = ['Vikram Joshi', 'Kabir Shah', 'Demo Admin', 'Neha Kulkarni'];
 
 const flow = (state: ApprovalStatus, approver: string, at: string, submittedAt = '20 Nov 10:24', reviewedAt = '20 Nov 12:10'): ApprovalStep[] => [
   { label: 'Submitted', by: 'Aarav Mehta', at: submittedAt, state: 'done' },
@@ -50,14 +50,14 @@ const req = (n: number, document: string, docTitle: string, module: string, stat
 export const APPROVAL_REQUESTS: ApprovalRequest[] = [
   req(456, 'AMC_Agreement.pdf', 'Annual Maintenance Contract', 'Maintenance', 'Approved', 'Contract Approval & e-Sign', 'Vikram Joshi', `${sampleDMY(-8)} 18:00`, `${sampleDMY(-8)} 15:02`, 12),
   req(457, 'Work_Order_0823.pdf', 'Work Order', 'Maintenance', 'Pending'),
-  req(458, 'Inspection_Report.pdf', 'Inspection Report', 'Inspection', 'Approved', 'Inspection Sign-off (L1)', 'Vikram Joshi Hassan', `${sampleDMY(-6)} 12:00`, `${sampleDMY(-6)} 10:45`, 4),
+  req(458, 'Inspection_Report.pdf', 'Inspection Report', 'Inspection', 'Approved', 'Inspection Sign-off (L1)', 'Kabir Shah', `${sampleDMY(-6)} 12:00`, `${sampleDMY(-6)} 10:45`, 4),
   req(459, 'Maintenance_Plan.pdf', 'Maintenance Plan 2027', 'Maintenance', 'Rejected', 'Work Order Approval (L2)', 'Vikram Joshi', `${sampleDMY(-5)} 17:00`, `${sampleDMY(-5)} 11:30`, 9),
   req(460, 'Supplier_Contract.pdf', 'Supplier Contract', 'Procurement', 'Pending', 'Procurement Approval (L3)', 'Demo Admin', `${sampleDMY(6)} 17:00`, `${sampleDMY(6)} 17:00`, 8),
   req(461, 'SLA_Agreement.pdf', 'Service Level Agreement', 'Maintenance', 'Approved', 'Contract Approval & e-Sign', 'Vikram Joshi', `${sampleDMY(-4)} 18:00`, `${sampleDMY(-4)} 09:40`, 6),
-  req(462, 'Asset_Disposal_Form.pdf', 'Asset Disposal Form', 'Asset360 – Asset', 'Pending', 'Procurement Approval (L3)', 'Ananya Rao Krik', `${sampleDMY(7)} 12:00`, `${sampleDMY(7)} 12:00`, 2),
+  req(462, 'Asset_Disposal_Form.pdf', 'Asset Disposal Form', 'Asset360 – Asset', 'Pending', 'Procurement Approval (L3)', 'Neha Kulkarni', `${sampleDMY(7)} 12:00`, `${sampleDMY(7)} 12:00`, 2),
   req(463, 'PO_2026_001873.pdf', 'Purchase Order', 'Procurement', 'Approved', 'Procurement Approval (L3)', 'Demo Admin', `${sampleDMY(-3)} 18:00`, `${sampleDMY(-3)} 14:12`, 3),
-  req(464, 'Stock_Adjustment.pdf', 'Stock Adjustment', 'Inventory', 'Pending', 'Work Order Approval (L2)', 'Vikram Joshi Hassan', `${sampleDMY(8)} 10:00`, `${sampleDMY(8)} 10:00`, 2),
+  req(464, 'Stock_Adjustment.pdf', 'Stock Adjustment', 'Inventory', 'Pending', 'Work Order Approval (L2)', 'Kabir Shah', `${sampleDMY(8)} 10:00`, `${sampleDMY(8)} 10:00`, 2),
   req(465, 'Invoice_INV_6402.pdf', 'Tax Invoice', 'Financial', 'Rejected', 'Procurement Approval (L3)', 'Vikram Joshi', `${sampleDMY(-2)} 18:00`, `${sampleDMY(-2)} 13:20`, 1),
   req(466, 'Permit_To_Work_0389.pdf', 'Permit to Work', 'Maintenance', 'Approved', 'Work Order Approval (L2)', 'Vikram Joshi', `${sampleDMY(-1)} 09:00`, `${sampleDMY(-1)} 08:31`, 2),
-  req(467, 'Calibration_Cert_077.pdf', 'Calibration Certificate', 'Inspection', 'Pending', 'Inspection Sign-off (L1)', 'Vikram Joshi Hassan', `${sampleDMY(5)} 16:00`, `${sampleDMY(5)} 16:00`, 3)
+  req(467, 'Calibration_Cert_077.pdf', 'Calibration Certificate', 'Inspection', 'Pending', 'Inspection Sign-off (L1)', 'Kabir Shah', `${sampleDMY(5)} 16:00`, `${sampleDMY(5)} 16:00`, 3)
 ];

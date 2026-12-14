@@ -54,7 +54,7 @@ export interface Signer {
 
 export const SIGNERS: Signer[] = mockOnly<Signer[]>(() => [
   { name: 'Rohan Desai', email: 'ananth@example.com', organisation: 'Apex Industrial Supplies', role: 'Service Provider', verified: true, signatures: 248 },
-  { name: 'Neha Kulkarni', email: 'karima@client.example.com', organisation: 'Client', role: 'Client', verified: true, signatures: 96 },
+  { name: 'Neha Kulkarni', email: 'neha.kulkarni@client.example.com', organisation: 'Client', role: 'Client', verified: true, signatures: 96 },
   { name: 'Vikram Joshi', email: 'vikram.joshi@example.com', organisation: 'Demo Manufacturing Co.', role: 'Approver', verified: true, signatures: 512 },
   { name: 'Kabir Shah', email: 'kamal@example.com', organisation: 'Demo Manufacturing Co.', role: 'Reviewer', verified: true, signatures: 377 },
   { name: 'Demo Admin', email: 'demo.admin@example.com', organisation: 'Demo Manufacturing Co.', role: 'Administrator', verified: true, signatures: 158 },

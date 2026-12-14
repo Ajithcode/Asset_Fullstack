@@ -76,7 +76,7 @@ const S = (key: string, campaignId: string, zone: string, assetId: string, asset
   ({ key, campaignId, zone, assetId, assetName, expected, scanned, method, by, at, result, exc });
 
 const SCANS: Scan[] = mockOnly(() => shellDates<Scan[]>([
-  S('s01', 'PV-2026-0034', 'Central Warehouse', 'AST-0001', 'Diesel Generator 250 kVA', 'Riverside Plant › Zone C › Zone C', 'Riverside Plant › Zone C › Zone C', 'RFID', 'Sanjay Patil', '2026-12-10T09:12', 'Found'),
+  S('s01', 'PV-2026-0034', 'Central Warehouse', 'AST-0001', 'Diesel Generator 250 kVA', 'Riverside Plant › Zone C', 'Riverside Plant › Zone C', 'RFID', 'Sanjay Patil', '2026-12-10T09:12', 'Found'),
   S('s02', 'PV-2026-0034', 'Central Warehouse', 'AST-0015', 'Electric Pallet Jack', 'Riverside Plant › Zone C › Bay 01', 'Riverside Plant › Zone C', 'RFID', 'Sanjay Patil', '2026-12-10T09:20', 'Misplaced'),
   S('s03', 'PV-2026-0034', 'Central Warehouse', 'AST-0008', 'Transformer 1 MVA', 'Riverside Plant › Zone C › Charging Bay', '—', 'RFID', '—', '', 'Missing'),
   S('s04', 'PV-2026-0034', 'Central Warehouse', 'AST-0020', 'Cage Trolley', 'Registered: Riverside Plant › Zone A', 'Riverside Plant › Zone C › Bay 05', 'RFID', 'Vikram Joshi', '2026-12-10T09:34', 'Unexpected'),
@@ -84,15 +84,15 @@ const SCANS: Scan[] = mockOnly(() => shellDates<Scan[]>([
   S('s06', 'PV-2026-0034', 'Central Warehouse', 'AST-0003', 'Diesel Generator 250 kVA', 'Riverside Plant › Zone C', '—', 'Barcode', '—', '', 'Pending'),
   S('s07', 'PV-2026-0034', 'Central Warehouse', 'AST-0017', 'Platform Trolley', 'Riverside Plant › Zone C', 'Riverside Plant › Zone B', 'RFID', 'Neha Kulkarni', '2026-12-10T10:11', 'Misplaced'),
   S('s08', 'PV-2026-0034', 'Zone A', 'AST-0018', 'Platform Trolley', 'Riverside Plant › Zone A', '—', 'RFID', '—', '', 'Missing'),
-  S('s09', 'PV-2026-0034', 'Zone A', 'AST-0027', 'Fire Alarm Panel', 'Riverside Plant › Zone A › Zone B', 'Riverside Plant › Zone A › Zone B', 'Barcode', 'Vikram Joshi', '2026-12-09T15:40', 'Found'),
+  S('s09', 'PV-2026-0034', 'Zone A', 'AST-0027', 'Fire Alarm Panel', 'Riverside Plant › Zone B', 'Riverside Plant › Zone B', 'Barcode', 'Vikram Joshi', '2026-12-09T15:40', 'Found'),
   S('s10', 'PV-2026-0034', 'Zone A', 'AST-0028', 'CCTV Camera - Dome', 'Registered: Riverside Plant › Store', 'Riverside Plant › Zone A', 'Manual', 'Vikram Joshi', '2026-12-09T16:05', 'Unexpected'),
   S('s11', 'PV-2026-0034', 'Assembly Station', 'AST-0030', 'Solar Array 550 W', 'Riverside Plant › Zone B', '—', 'RFID', '—', '', 'Pending'),
   S('s12', 'PV-2026-0035', 'Floor 1 › Workspaces', 'AST-0049', 'Business Laptop', 'Tech Park Office › Floor 1', 'Tech Park Office › Floor 1', 'Barcode', 'Priya S.', '2026-12-10T08:45', 'Found'),
   S('s13', 'PV-2026-0035', 'Floor 1 › Workspaces', 'AST-0053', 'UPS 60 kVA', 'Tech Park Office › Floor 1-1608', 'Tech Park Office › Floor 1-1612', 'Barcode', 'Priya S.', '2026-12-10T08:58', 'Misplaced'),
   S('s14', 'PV-2026-0035', 'Floor 1 › Workspaces', 'AST-0051', 'Business Laptop', 'Tech Park Office › Floor 1-1617', '—', 'Barcode', '—', '', 'Pending'),
   S('s15', 'PV-2026-0035', 'Floor 1 › Workspaces', 'AST-0058', 'Air Handling Unit', 'Tech Park Office › Floor 1-1631', '—', 'Barcode', '—', '', 'Missing'),
-  S('s16', 'PV-2026-0035', 'Floor 1 › Store', 'AST-0054', 'UPS 60 kVA', 'Tech Park Office › Floor 1› Shelf B', 'Tech Park Office › Floor 1› Shelf B', 'Barcode', 'Rohan Desai', '2026-12-09T16:10', 'Found'),
-  S('s17', 'PV-2026-0035', 'Floor 1 › Store', 'AST-0053', 'UPS 60 kVA', 'Registered: Tech Park Office › Floor 2', 'Tech Park Office › Floor 1› Shelf D', 'Barcode', 'Rohan Desai', '2026-12-09T16:22', 'Unexpected'),
+  S('s16', 'PV-2026-0035', 'Floor 1 › Store', 'AST-0054', 'UPS 60 kVA', 'Tech Park Office › Floor 1 › Shelf B', 'Tech Park Office › Floor 1 › Shelf B', 'Barcode', 'Rohan Desai', '2026-12-09T16:10', 'Found'),
+  S('s17', 'PV-2026-0035', 'Floor 1 › Store', 'AST-0053', 'UPS 60 kVA', 'Registered: Tech Park Office › Floor 2', 'Tech Park Office › Floor 1 › Shelf D', 'Barcode', 'Rohan Desai', '2026-12-09T16:22', 'Unexpected'),
   S('s18', 'PV-2026-0036', 'Floor 2', 'AST-0012', 'Electric Forklift 2 Ton', 'Tech Park Office › Floor 2', 'Tech Park Office › Floor 2', 'BLE', 'Auto – GW-HS-03', '2026-12-10T07:55', 'Found'),
   S('s19', 'PV-2026-0036', 'Floor 2', 'AST-0025', 'Fire Pump', 'Tech Park Office › OT-02', 'Tech Park Office › Floor 2 › Bed 12', 'BLE', 'Auto – GW-HS-05', '2026-12-10T08:02', 'Misplaced'),
   S('s20', 'PV-2026-0036', 'Floor 2', 'AST-0054', 'UPS 60 kVA', 'Tech Park Office › Recovery', '—', 'BLE', '—', '', 'Missing'),

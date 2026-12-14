@@ -27,7 +27,7 @@ export const FONTS = ['Segoe UI', 'Arial', 'Georgia', 'Courier New', 'Times New 
 export const FONT_SIZES = [16, 18, 20, 22, 24, 26, 28, 32, 36, 40];
 
 /** Sample signer shown on the preview */
-export const SAMPLE_SIGNER = { name: 'Ananya Rao Krik', date: `${sampleDMY(-7)} 14:18` };
+export const SAMPLE_SIGNER = { name: 'Neha Kulkarni', date: `${sampleDMY(-7)} 14:18` };
 
 export const STAMP_FIGURES = {
   usedThisMonth: 486,

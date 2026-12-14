@@ -72,7 +72,7 @@ export class MovementRequest {
   readonly types: MType[] = ['Transfer', 'Relocation', 'Deployment', 'Return'];
   readonly reasons = ['Operational Requirement', 'Maintenance / Repair', 'Project Deployment', 'Relocation / Re-organisation', 'Return to Store', 'Disposal Staging'];
   readonly units = ['Manufacturing', 'IT Services', 'Operations', 'Projects', 'Packaging'];
-  readonly locations = ['Riverside Plant › Store', 'Riverside Plant › Zone B', 'Central Warehouse › Zone A', 'Central Warehouse › Zone C', 'Tech Park Office › Floor 1', 'Tech Park Office › Floor 1', 'Central Warehouse › Store', 'Riverside Plant › Store'];
+  readonly locations = ['Riverside Plant › Store', 'Riverside Plant › Zone B', 'Central Warehouse › Zone A', 'Central Warehouse › Zone C', 'Tech Park Office › Floor 1', 'Tech Park Office › Floor 2', 'Central Warehouse › Store', 'Riverside Plant › Zone A'];
   readonly custodians = ['Rohan Desai', 'Kabir Shah', 'Neha Kulkarni', 'Vikram Joshi', 'Sanjay Patil', 'Meera Iyer', 'Isha Verma', 'Demo Admin'];
   readonly transports = ['Internal Transfer', 'Hand Carry', 'Truck Delivery', 'Vendor Relocation', 'Courier', 'Northwind Equipment Co.'];
   readonly availableAssets = mockOnly(() => ['AST-0015', 'AST-0016', 'AST-0034', 'AST-0035', 'AST-0036', 'AST-0013', 'AST-0012', 'AST-0017'], [] as string[]);

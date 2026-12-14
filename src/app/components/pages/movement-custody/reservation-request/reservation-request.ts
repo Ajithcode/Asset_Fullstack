@@ -31,7 +31,7 @@ export class ReservationRequest {
   readonly policy = RES_POLICY;
   readonly util = RES_UTILIZATION;
   readonly purposes = ['Project Work', 'Training Session', 'Tech Park Office', 'Event Coverage', 'Plant Maintenance', 'Townhall Meeting'];
-  readonly locations = ['Tech Park Office › Floor 1', 'Tech Park Office › Floor 1', 'Tech Park Office › Floor 1', 'Riverside Plant › Store'];
+  readonly locations = ['Tech Park Office › Floor 1', 'Tech Park Office › Floor 2', 'Central Warehouse › Store', 'Riverside Plant › Store'];
   readonly priorities = ['Low', 'Normal', 'High', 'Urgent'];
   readonly altPrefs = ['Any available asset in same category', 'Same model only', 'No alternative – specific asset only'];
   readonly steps = [{ n: 1, t: 'Request Details', s: 'Enter reservation information' }, { n: 2, t: 'Select Assets', s: 'Choose assets to reserve' }, { n: 3, t: 'Review & Submit', s: 'Verify details and submit' }];

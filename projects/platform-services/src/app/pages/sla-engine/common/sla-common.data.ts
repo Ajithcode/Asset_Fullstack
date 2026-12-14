@@ -237,8 +237,8 @@ export const SEED_HOURS: WorkDay[] = [
 ];
 
 export const SEED_HOLIDAYS: Holiday[] = [
-  { date: sampleDay(36), name: 'Eid Al Etihad (National National Day)' },
-  { date: sampleDay(37), name: 'Eid Al Etihad Holiday' },
+  { date: sampleDay(36), name: 'Company Foundation Day' },
+  { date: sampleDay(37), name: 'Company Foundation Day (Observed)' },
   { date: sampleDay(66), name: "New Year's Day" },
   { date: sampleDay(144), name: 'Eid Al Fitr' }
 ];
