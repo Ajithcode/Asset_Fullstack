@@ -7,14 +7,6 @@
 .hint { color: #6b6478; font-size: 12px; } .hint.warn { color: #b91c1c; }
 .fld-lbl { font-size: 12px; font-weight: 700; }
 
-/* unauthorized movement */
-.ua-panel { border-color: #f3a5a5; }
-.ua-head { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; padding: 10px 16px; background: #fde0e0; color: #991b1b; }
-.ua-head small { color: #7f1d1d; font-size: 12px; }
-.ua-list { list-style: none; margin: 0; padding: 4px 16px; }
-.ua-list li { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; min-height: 38px; font-size: 13px; border-top: 1px solid #fbe3e3; }
-.ua-list li:first-child { border-top: 0; }
-.ua-list small { color: #6b6478; } .ua-list em { font-style: normal; color: #b91c1c; margin-left: auto; }
 
 /* transit tracking */
 .track-meta { display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-top: 10px; font-size: 12px; color: #3d3650; }
@@ -41,13 +33,3 @@
 .dx-count { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
 .dx-count div { border: 1px solid #e0daf0; border-radius: 8px; padding: 6px 10px; font-size: 12px; color: #6b6478; } .dx-count b { display: block; font-size: 18px; color: #4f2bd8; }
 .dx-done { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin: 0; font-size: 13px; }
-
-/* gate pass */
-.gp-back { position: fixed; inset: 0; background: rgba(33, 29, 43, .45); display: flex; align-items: center; justify-content: center; z-index: 1000; padding: 16px; }
-.gp { width: min(640px, 100%); max-height: 90vh; overflow: auto; }
-.gp-top { display: flex; gap: 18px; align-items: flex-start; margin-bottom: 12px; }
-.gp-top dl { flex: 1; grid-template-columns: 120px 1fr; }
-.gp-qr { display: flex; flex-direction: column; align-items: center; gap: 4px; border: 1px solid #e0daf0; border-radius: 8px; padding: 8px; flex: none; }
-.gp-qr small { font-size: 11px; color: #6b6478; }
-.gp-kind { gap: 14px; font-size: 13px; } .gp-kind label { font-size: 13px; font-weight: 600; display: flex; }
-@media (max-width: 600px) { .gp-top { flex-direction: column; align-items: center; } }

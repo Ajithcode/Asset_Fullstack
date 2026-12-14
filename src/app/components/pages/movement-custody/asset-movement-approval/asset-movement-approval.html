@@ -6,10 +6,11 @@
   </header>
 
   <div class="kpis">
-    @for (k of kpis; track k.label) {
-      <div [class]="'kpi ' + k.tone"><strong>{{ kpiValue(k) }}</strong><span>{{ k.label }}</span></div>
+    @for (k of kpis(); track k.label) {
+      <div [class]="'kpi ' + k.tone"><strong>{{ k.value }}</strong><span>{{ k.label }}</span></div>
     }
   </div>
+  @if (toast()) { <div class="toast">{{ toast() }}</div> }
 
   <div class="panel list">
     <div class="bar">
@@ -25,30 +26,36 @@
       <table>
         <thead><tr><th>Request No.</th><th>Request Date</th><th>Movement Type</th><th>Assets (Qty)</th><th>From Location</th><th>To Location</th><th>Priority</th><th>Requested By</th><th>Current Approver</th><th>Aging</th><th>Actions</th></tr></thead>
         <tbody>
-          @for (r of visible(); track r.no) {
-            <tr [class.sel]="r.no === selectedNo()" (click)="select(r.no)">
-              <td class="id">{{ r.no }}</td>
-              <td class="nowrap">{{ r.date }}</td>
-              <td><span [class]="'chip ' + typeClass(r.type)">{{ r.type }}</span></td>
-              <td>{{ r.qty }}</td>
-              <td>{{ r.from }}</td>
-              <td>{{ r.to }}</td>
-              <td><span [class]="'prio ' + prioClass(r.priority)">⚑ {{ r.priority }}</span></td>
-              <td class="nowrap"><span class="av">{{ initials(r.by) }}</span>{{ r.by }}</td>
-              <td class="nowrap"><span class="av alt">{{ initials(r.approver) }}</span>{{ r.approver }}</td>
-              <td>@if (r.status === 'Pending') { <span class="age">{{ r.aging }}</span> } @else { <span [class]="'state ' + r.status.split(' ')[0].toLowerCase()">{{ r.status }}</span> }</td>
-              <td class="acts nowrap" (click)="$event.stopPropagation()">
-                <button class="rm-btn" title="More actions" [class.on]="rowMenu.open() === r.no" (click)="rowMenu.toggle(r.no, $event)">⋯</button>@if (rowMenu.open() === r.no) { <div class="rm-pop" role="menu" [class.up]="rowMenu.pos().up" [style.top.px]="rowMenu.pos().top" [style.left.px]="rowMenu.pos().left" (click)="rowMenu.close()"><button type="button" role="menuitem" (click)="select(r.no)"><span class="ico">👁</span>View Details</button><button type="button" role="menuitem" class="ok" [disabled]="r.status !== 'Pending'" (click)="decide(r.no, 'Approved')"><span class="ico">✓</span>Approve</button><button type="button" role="menuitem" class="danger" [disabled]="r.status !== 'Pending'" (click)="decide(r.no, 'Rejected')"><span class="ico">✕</span>Reject</button></div> }
-              </td>
-            </tr>
-          } @empty {
-            <tr><td colspan="11" class="empty">No requests found.</td></tr>
+          @if (loading() && !rows().length) {
+            <tr><td colspan="11" class="empty">Loading requests…</td></tr>
+          } @else if (error()) {
+            <tr><td colspan="11" class="empty">{{ error() }} <button class="btn" (click)="load()">Retry</button></td></tr>
+          } @else {
+            @for (r of rows(); track r.id) {
+              <tr [class.sel]="r.id === selectedId()" (click)="select(r)">
+                <td class="id">{{ r.requestNumber }}</td>
+                <td class="nowrap">{{ dt(r.requestDate) }}</td>
+                <td><span [class]="'chip ' + typeClass(r.movementType)">{{ r.movementType || '–' }}</span></td>
+                <td>{{ r.assetCount }}</td>
+                <td>{{ r.fromLocation || '–' }}</td>
+                <td>{{ r.toLocation || '–' }}</td>
+                <td><span [class]="'prio ' + prioClass(r.priority)">⚑ {{ r.priority || '–' }}</span></td>
+                <td class="nowrap"><span class="av">{{ initials(r.requestedBy) }}</span>{{ r.requestedBy || '–' }}</td>
+                <td class="nowrap">@if (r.approver) { <span class="av alt">{{ initials(r.approver) }}</span>{{ r.approver }} } @else { – }</td>
+                <td>@if (r.status === 'Pending Approval') { <span class="age">{{ aging(r.requestDate) }}</span> } @else { <span [class]="'state ' + stateClass(r.status)">{{ r.status }}</span> }</td>
+                <td class="acts nowrap" (click)="$event.stopPropagation()">
+                  <button class="rm-btn" title="More actions" [class.on]="rowMenu.open() === r.id" (click)="rowMenu.toggle(r.id, $event)">⋯</button>@if (rowMenu.open() === r.id) { <div class="rm-pop" role="menu" [class.up]="rowMenu.pos().up" [style.top.px]="rowMenu.pos().top" [style.left.px]="rowMenu.pos().left" (click)="rowMenu.close()"><button type="button" role="menuitem" (click)="select(r)"><span class="ico">👁</span>View Details</button><button type="button" role="menuitem" class="ok" [disabled]="!r.canApprove || busy()" (click)="approve(r.id)"><span class="ico">✓</span>Approve</button><button type="button" role="menuitem" class="danger" [disabled]="!r.canApprove || busy()" (click)="openReject(r.id, r.requestNumber)"><span class="ico">✕</span>Reject</button></div> }
+                </td>
+              </tr>
+            } @empty {
+              <tr><td colspan="11" class="empty">No requests found.</td></tr>
+            }
           }
         </tbody>
       </table>
     </div>
     <footer class="pager">
-      <span>Showing {{ filtered().length ? (page() - 1) * pageSize() + 1 : 0 }} – {{ (page() - 1) * pageSize() + visible().length }} of {{ filtered().length }} requests</span>
+      <span>Showing {{ total() ? (page() - 1) * pageSize() + 1 : 0 }} – {{ (page() - 1) * pageSize() + rows().length }} of {{ total() }} requests</span>
       <span class="pages">
         <button (click)="go(page() - 1)" [disabled]="page() === 1">‹</button>
         @for (p of pageNumbers(); track p) { <button [class.on]="p === page()" (click)="go(p)">{{ p }}</button> }
@@ -60,45 +67,47 @@
     </footer>
   </div>
 
+  @if (selected(); as s) {
   <div class="lower">
     <div class="panel details">
-      <h2>Request Details ({{ selected().no }})</h2>
+      <h2>Request Details ({{ s.movementNumber }})</h2>
       <div class="d-top">
         <div class="photo">🏭</div>
         <dl>
-          <dt>Title</dt><dd>{{ selected().title }}</dd>
-          <dt>Movement Type</dt><dd>{{ selected().type }}</dd>
-          <dt>Priority</dt><dd><span [class]="'prio ' + prioClass(selected().priority)">⚑ {{ selected().priority }}</span></dd>
-          <dt>Requested By</dt><dd>{{ selected().by }}</dd>
-          <dt>Request Date</dt><dd>{{ selected().date }}</dd>
-          <dt>Required By</dt><dd>{{ selected().requiredBy }}</dd>
-          <dt>Reason</dt><dd>{{ selected().reason }}</dd>
+          <dt>Title</dt><dd>{{ s.title || '–' }}</dd>
+          <dt>Movement Type</dt><dd>{{ s.movementType || '–' }}</dd>
+          <dt>Priority</dt><dd><span [class]="'prio ' + prioClass(s.priority)">⚑ {{ s.priority || '–' }}</span></dd>
+          <dt>Requested By</dt><dd>{{ s.requestedByName || s.requestedBy || '–' }}</dd>
+          <dt>Request Date</dt><dd>{{ dt(s.requestedAt) }}</dd>
+          <dt>Required By</dt><dd>{{ fmt(s.requiredBy) }}</dd>
+          <dt>Reason</dt><dd>{{ s.reason || '–' }}</dd>
           <dt>Approval Chain</dt><dd><span [class]="'chain-mode ' + (levels().length > 1 ? 'multi' : 'single')">{{ levelText() }}</span></dd>
         </dl>
         <div class="mv">
           <h3>📍 Movement Details</h3>
           <dl>
-            <dt>From Location</dt><dd>{{ selected().from }}</dd>
-            <dt>To Location</dt><dd>{{ selected().to }}</dd>
-            <dt>Business Unit</dt><dd>{{ selected().unit }}</dd>
-            <dt>Est. Downtime</dt><dd>{{ selected().downtime }}</dd>
-            <dt>Movement Method</dt><dd>{{ selected().method }}</dd>
-            <dt>Attachments</dt><dd class="link">📎 {{ selected().attachment }}</dd>
+            <dt>From Location</dt><dd>{{ where(s.fromLocation) }}</dd>
+            <dt>To Location</dt><dd>{{ where(s.toLocation) }}</dd>
+            <dt>Business Unit</dt><dd>{{ s.businessUnit?.name || '–' }}</dd>
+            <dt>Movement Date</dt><dd>{{ fmt(s.scheduledDate) }}</dd>
+            <dt>Status</dt><dd>{{ s.status || '–' }}</dd>
+            <dt>Attachments</dt><dd>@for (a of s.attachments; track a.fileUrl) { <a class="link" [href]="a.fileUrl" target="_blank" rel="noopener">📎 {{ a.fileName }}</a><br /> } @empty { – }</dd>
+            @if (s.rejectionReason) { <dt>Rejection Reason</dt><dd>{{ s.rejectionReason }}</dd> }
           </dl>
         </div>
       </div>
       <div class="assets">
-        <h3>Assets in This Request ({{ selected().qty }})</h3>
+        <h3>Assets in This Request ({{ s.assets.length }})</h3>
         <table>
-          <thead><tr><th>#</th><th>Asset ID</th><th>Asset Name</th><th>Category</th><th>Model</th><th>Serial No.</th><th>Current Location</th></tr></thead>
+          <thead><tr><th>#</th><th>Asset ID</th><th>Asset Name</th><th>Category</th><th>Serial No.</th><th>Condition</th></tr></thead>
           <tbody>
-            @for (a of shownAssets(); track a.id; let i = $index) {
-              <tr><td>{{ i + 1 }}</td><td class="id">{{ a.id }}</td><td>{{ a.name }}</td><td>{{ a.category }}</td><td>{{ a.model }}</td><td>{{ a.serial }}</td><td>{{ a.location }}</td></tr>
-            }
+            @for (a of shownAssets(); track a.assetId; let i = $index) {
+              <tr><td>{{ i + 1 }}</td><td class="id">{{ a.assetTag || a.assetId }}</td><td>{{ a.assetName || '–' }}</td><td>{{ a.category || '–' }}</td><td>{{ a.serialNumber || '–' }}</td><td>{{ a.condition || '–' }}</td></tr>
+            } @empty { <tr><td colspan="6" class="empty">No assets on this request.</td></tr> }
           </tbody>
         </table>
-        @if (selected().assets.length > 3 || showAllAssets()) {
-          <button class="viewall" (click)="showAllAssets.set(!showAllAssets())">{{ showAllAssets() ? 'Show less' : 'View All (' + selected().assets.length + ')' }}</button>
+        @if (s.assets.length > 3 || showAllAssets()) {
+          <button class="viewall" (click)="showAllAssets.set(!showAllAssets())">{{ showAllAssets() ? 'Show less' : 'View All (' + s.assets.length + ')' }}</button>
         }
       </div>
     </div>
@@ -119,41 +128,69 @@
           }
         </div>
         <ol class="steps">
-          <li class="done"><i></i><div><b>Submitted</b><span>By {{ selected().by }} on {{ selected().date }}</span></div></li>
+          <li class="done"><i></i><div><b>Submitted</b><span>By {{ s.requestedByName || s.requestedBy || '–' }} on {{ dt(s.requestedAt) }}</span></div></li>
           @for (l of levels(); track l.no) {
             <li [class]="l.cls"><i></i>
               <div>
                 <b>Level {{ l.no }} – {{ l.role }}@if (l.state === 'Pending') { (Current) }</b>
-                <span>{{ l.name }}@if (l.when) { · {{ l.when }} }</span>
+                <span>{{ l.by || l.name }}@if (l.when) { · {{ l.when }} }</span>
+                @if (l.remarks) { <span>“{{ l.remarks }}”</span> }
                 <span [class]="'st lvl-st ' + levelClass(l.state)">{{ l.state }}</span>
               </div>
-              @if (l.state === 'Pending') {
+              @if (l.state === 'Pending' && selCan()) {
                 <div class="btns">
-                  <button class="approve" (click)="decide(selected().no, 'Approved')">✓ Approve</button>
-                  <button class="reject" (click)="decide(selected().no, 'Rejected')">✕ Reject</button>
+                  <button class="approve" [disabled]="busy()" (click)="approve(s.id)">✓ Approve</button>
+                  <button class="reject" [disabled]="busy()" (click)="openReject(s.id, s.movementNumber)">✕ Reject</button>
                 </div>
               }
             </li>
           }
-          @if (selected().status === 'Rejected') {
+          @if (!levels().length && s.status === 'Requested' && selCan()) {
+            <li class="cur"><i></i><div><b>Approval</b><span>Waiting for a decision</span></div>
+              <div class="btns"><button class="approve" [disabled]="busy()" (click)="approve(s.id)">✓ Approve</button><button class="reject" [disabled]="busy()" (click)="openReject(s.id, s.movementNumber)">✕ Reject</button></div>
+            </li>
+          }
+          @if (s.status === 'Rejected') {
             <li><i></i><div><b>Completion</b><span>Not executed – request rejected</span></div></li>
-          } @else if (selected().status === 'Pending') {
+          } @else if (s.status === 'Cancelled') {
+            <li><i></i><div><b>Completion</b><span>Not executed – request cancelled</span></div></li>
+          } @else if (s.status === 'Requested') {
             <li><i></i><div><b>Completion</b><span>Asset Movement Execution</span></div></li>
           } @else {
-            <li [class.done]="selected().status === 'In Progress'" [class.cur]="selected().status === 'In Progress'"><i></i><div><b>Execution</b><span>{{ selected().status === 'In Progress' ? 'In progress' : 'Asset Movement Execution' }}</span></div></li>
+            <li [class.done]="s.status === 'Received'" [class.cur]="s.status === 'In Transit'"><i></i><div><b>Execution</b><span>{{ s.status === 'In Transit' ? 'In progress' : s.status === 'Received' ? 'Completed' : 'Asset Movement Execution' }}</span></div></li>
           }
         </ol>
+        @if (selCan()) {
+          <div class="add" style="padding: 0 24px 16px"><input type="text" placeholder="Approval remarks (optional)" [ngModel]="approveRemarks()" (ngModelChange)="approveRemarks.set($event)" /></div>
+        }
+        @if (rejectFor(); as rj) {
+          <div class="comments">
+            <b>Reject {{ rj.no }}</b>
+            <div class="add">
+              <input type="text" placeholder="Rejection reason (required)" [ngModel]="rejectReason()" (ngModelChange)="rejectReason.set($event)" (keyup.enter)="confirmReject()" />
+              <button class="btn" (click)="rejectFor.set(null)">Close</button>
+              <button class="reject" [disabled]="busy() || !rejectReason().trim()" (click)="confirmReject()">Confirm Reject</button>
+            </div>
+          </div>
+        }
       } @else {
         <div class="comments">
           @for (a of activity(); track $index) {
             <div class="act"><span class="av">{{ initials(a.who) }}</span><div><b>{{ a.who }}</b> <small>{{ a.when }}</small><p>{{ a.text }}</p></div></div>
           } @empty { <p class="empty">No activity yet.</p> }
-          <div class="add">
-            <input type="text" placeholder="Add a comment..." [ngModel]="comment()" (ngModelChange)="comment.set($event)" (keyup.enter)="addComment()" />
-            <button class="btn" (click)="addComment()">Post</button>
-          </div>
+          <p class="empty">Posting comments is not available yet.</p>
         </div>
       }
     </div>
   </div>
+  } @else if (rejectFor(); as rj) {
+    <div class="panel comments">
+      <b>Reject {{ rj.no }}</b>
+      <div class="add">
+        <input type="text" placeholder="Rejection reason (required)" [ngModel]="rejectReason()" (ngModelChange)="rejectReason.set($event)" (keyup.enter)="confirmReject()" />
+        <button class="btn" (click)="rejectFor.set(null)">Close</button>
+        <button class="reject" [disabled]="busy() || !rejectReason().trim()" (click)="confirmReject()">Confirm Reject</button>
+      </div>
+    </div>
+  }
 </section>
