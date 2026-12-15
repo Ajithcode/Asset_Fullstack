@@ -9,7 +9,7 @@ import { CheckOutApi, CheckOutAssetOption } from '../check-out-check-in/check-ou
 import { ComplianceDashboard, CustodyComplianceApi } from '../custody-compliance/compliance.api';
 import {
   CustodyActionInfo, CustodyApi, CustodyBoardFilters, CustodyBoardQuery, CustodyBoardRow, CustodyBoardSummary, CustodyBoardTab,
-  CustodyBoardTabCounts, CustodyDetails, CustodyOptions, CustodyRecord, Custodian, HandoverEvidenceResult, fmtDate, fmtDateTime, localInput, toIso
+  CustodyBoardTabCounts, CustodyDetails, CustodyOptions, CustodyRecord, Custodian, CustodyConfirmationResult, HandoverEvidenceResult, fmtDate, fmtDateTime, localInput, toIso
 } from './custody.api';
 
 /** Files picked in the Capture Evidence dialog. */
@@ -102,6 +102,10 @@ export class CustodyManagement {
   readonly savedSecondary = signal<Record<string, Custodian | null>>({});
   evDialog = signal(false); evFiles = signal<EvidenceFiles>({ sender: null, receiver: null, photos: [] });
   secDialog = signal(false); secUser = signal(''); secRemarks = signal('');
+  /** Re-confirmations saved here (the record API does not return them). */
+  readonly savedConfirm = signal<Record<string, CustodyConfirmationResult>>({});
+  confDialog = signal(false); confCondition = signal(''); confRemarks = signal('');
+  readonly lastConfirm = computed(() => { const r = this.rec(); const c = r ? this.savedConfirm()[r.id] : undefined; return c ? c.confirmations[c.confirmations.length - 1] ?? null : null; });
   readonly evidence = computed(() => { const r = this.rec(); return r ? this.savedEvidence()[r.id] ?? null : null; });
   readonly secondary = computed(() => { const r = this.rec(); return r && r.id in this.savedSecondary() ? { known: true, c: this.savedSecondary()[r.id] } : { known: false, c: null }; });
 
@@ -405,6 +409,27 @@ export class CustodyManagement {
         },
         error: (e) => { this.saving.set(false); this.formError.set(mcError(e, 'The evidence could not be saved.')); }
       });
+  }
+
+  // ---- periodic custody re-confirmation ----
+  openConfirm(): void {
+    if (!this.rec() || !this.isOpen()) { this.flash('Select an open custody record first.'); return; }
+    this.confCondition.set(this.options()?.conditions[0] ?? ''); this.confRemarks.set(''); this.formError.set(''); this.confDialog.set(true);
+  }
+  saveConfirm(): void {
+    const r = this.rec(), condition = this.confCondition().trim();
+    if (!r) return;
+    if (!condition) { this.formError.set("Give the asset's condition."); return; }
+    this.saving.set(true); this.formError.set('');
+    this.api.confirm(r.id, { condition, remarks: this.confRemarks().trim() || null }).subscribe({
+      next: (res) => {
+        this.saving.set(false); this.confDialog.set(false);
+        this.savedConfirm.update((m) => ({ ...m, [r.id]: res }));
+        this.flash(`${res.custodyNumber}: custody re-confirmed (${condition}).`);
+        this.loadSummary();
+      },
+      error: (e) => { this.saving.set(false); this.formError.set(mcError(e, 'The custody could not be re-confirmed.')); }
+    });
   }
 
   // ---- secondary custodian ----

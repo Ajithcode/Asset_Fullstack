@@ -236,6 +236,13 @@ export interface HandoverEvidence {
 }
 /** Response of POST /{id}/evidence. complete: both signatures and at least one photo (rule CR-04). */
 export interface HandoverEvidenceResult { id: string; custodyNumber: string; evidence: HandoverEvidence; complete: boolean; }
+/** Body of POST /{id}/confirm: periodic re-confirmation by the custodian (condition required). */
+export interface CustodyConfirmationRequest { condition: string; remarks?: string | null; photoUrls?: string[] | null; }
+/** One stored confirmation. */
+export interface CustodyConfirmation { confirmedAt: string; confirmedBy?: { userId?: string | null; userName?: string | null } | null; condition: string; remarks?: string | null; photoUrls?: string[]; }
+/** Response of POST /{id}/confirm. */
+export interface CustodyConfirmationResult { id: string; custodyNumber: string; lastConfirmedAt: string | null; confirmations: CustodyConfirmation[]; }
+
 /** Response of PUT /{id}/secondary-custodian. */
 export interface SecondaryCustodianResult { id: string; custodyNumber: string; secondaryCustodian: Custodian | null; }
 
@@ -284,6 +291,10 @@ export class CustodyApi {
   /** CR-05: second custodian of a high-value asset – a User Management user (user id, username or email). */
   setSecondaryCustodian(id: string, userId: string, remarks?: string | null): Observable<SecondaryCustodianResult> {
     return this.http.put<SecondaryCustodianResult>(`${BASE}/${encodeURIComponent(id)}/secondary-custodian`, { userId, remarks: remarks || null });
+  }
+  /** Periodic custody re-confirmation (only records in custody); clears the periodic-confirmation compliance violation. */
+  confirm(id: string, body: CustodyConfirmationRequest): Observable<CustodyConfirmationResult> {
+    return this.http.post<CustodyConfirmationResult>(`${BASE}/${encodeURIComponent(id)}/confirm`, body);
   }
   removeSecondaryCustodian(id: string): Observable<void> { return this.http.delete<void>(`${BASE}/${encodeURIComponent(id)}/secondary-custodian`); }
 

@@ -242,6 +242,12 @@
           <dt>Custodian Type</dt><dd><span [class]="'ctype ' + ctClass(details()!.custodian.custodianType)">{{ details()!.custodian.custodianType }}</span></dd>
           <dt>Contact</dt><dd>{{ details()!.custodian.phone ?? '–' }}</dd><dt>Email</dt><dd>{{ details()!.custodian.email ?? '–' }}</dd>
           <dt>Previous Custodian</dt><dd>{{ selRow()?.transferredFrom ?? '–' }}</dd>
+          <dt>Last Confirmed</dt>
+          <dd>
+            @if (lastConfirm(); as c) { {{ fmtDateTime(c.confirmedAt) }} · {{ c.condition }} }
+            @else { <span title="The custody record API does not return confirmations yet">Not shown by the API</span> }
+            @if (isOpen()) { <button class="lnk" (click)="openConfirm()">Re-confirm</button> }
+          </dd>
           <dt>Secondary Custodian</dt>
           <dd>
             @if (secondary().known) { {{ secondary().c?.custodianName ?? 'None' }}@if (secondary().c?.departmentName) { · {{ secondary().c?.departmentName }} } }
@@ -374,6 +380,24 @@
         @if (formError()) { <p class="full form-err">⚠ {{ formError() }}</p> }
       </div>
       <div class="foot"><button class="btn" (click)="evDialog.set(false)">Cancel</button><button class="btn primary" [disabled]="saving()" (click)="saveEvidence()">{{ saving() ? 'Uploading…' : 'Save' }}</button></div>
+    </div>
+  }
+
+  @if (confDialog()) {
+    <div class="mback" (click)="confDialog.set(false)"></div>
+    <div class="modal" role="dialog" aria-label="Re-confirm custody">
+      <header><h2>✅ Re-confirm Custody – {{ rec()?.custodyNumber }}</h2><button class="ic x" (click)="confDialog.set(false)" aria-label="Close">✕</button></header>
+      <div class="form">
+        <label class="full">Condition *
+          <select [ngModel]="confCondition()" (ngModelChange)="confCondition.set($event)">
+            @for (c of options()?.conditions ?? []; track c) { <option [value]="c">{{ c }}</option> }
+          </select>
+        </label>
+        <label class="full">Remarks<textarea rows="2" maxlength="500" [ngModel]="confRemarks()" (ngModelChange)="confRemarks.set($event)"></textarea></label>
+        <p class="full def small">The custodian confirms they still hold the asset. This clears the periodic-confirmation compliance check.</p>
+        @if (formError()) { <p class="full form-err">⚠ {{ formError() }}</p> }
+      </div>
+      <div class="foot"><button class="btn" (click)="confDialog.set(false)">Cancel</button><button class="btn primary" [disabled]="saving()" (click)="saveConfirm()">{{ saving() ? 'Saving…' : 'Confirm' }}</button></div>
     </div>
   }
 
