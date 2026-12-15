@@ -73,3 +73,4 @@ tbody tr { height: auto; }
 .db .steps li { min-height: 52px; }
 
 .ftoast { position: fixed; right: 24px; bottom: 24px; z-index: 1000; background: #2e1065; color: #fff; padding: 10px 14px; border-radius: 6px; font-size: 13px; box-shadow: 0 6px 18px rgba(0, 0, 0, .2); }
+.acts .row { flex-wrap: wrap; }
