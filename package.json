@@ -9,6 +9,7 @@
     "build": "ng build frontend && cp public/federation.manifest.production.json dist/frontend/browser/federation.manifest.json",
     "watch": "ng build --watch --configuration development",
     "test": "ng test",
+    "lint:perf": "node scripts/perf-lint.mjs",
     "serve:ssr:frontend": "node dist/frontend/server/server.mjs",
     "start:mf": "concurrently -n shell,dashboard,assets,iot,wip,inspection,maintenance,reports,admin,mdm,locating,financial,inventory,platform,audit -c blue,green,cyan,magenta,yellow,blue,green,white,gray,yellow,red,green,cyan,magenta,yellow \"ng serve frontend\" \"ng serve dashboard\" \"ng serve assets\" \"ng serve tracking-iot\" \"ng serve wip-operations\" \"ng serve inspection\" \"ng serve maintenance\" \"ng serve reports\" \"ng serve administration\" \"ng serve master-data-management\" \"ng serve locating\" \"ng serve financial\" \"ng serve inventory\" \"ng serve platform-services\" \"ng serve audit-compliance\"",
     "build:frontend": "ng build frontend && cp public/federation.manifest.production.json dist/frontend/browser/federation.manifest.json",

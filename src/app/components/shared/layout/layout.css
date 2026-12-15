@@ -31,7 +31,7 @@
   flex-direction: column;
   flex: 1;
   margin-left: var(--piq-side-w);
-  transition: margin-left 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+  /* no margin transition: animating it re-lays out the whole page (and re-renders every chart) on every frame of the sidebar collapse */
   min-width: 0;
   /* People360 content padding: 18 24 24 28 (top right bottom left) */
   padding: 18px 24px 24px 28px;
@@ -47,7 +47,6 @@
   box-sizing: border-box;
   padding: 0 0 0 var(--piq-side-w);
   background: #fff;
-  transition: padding-left 0.3s cubic-bezier(0.4, 0, 0.2, 1);
 }
 
 .layout-content {

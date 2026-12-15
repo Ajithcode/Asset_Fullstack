@@ -35,7 +35,7 @@
 
   <!-- ===== Requests per workflow step (sum = total) ===== -->
   <div class="card dx-stages" aria-label="Requests by workflow step">
-    <button *ngFor="let s of stageCounts; let i = index" type="button" class="dx-stage" [class.is-on]="stageFilter === s.stage || (s.stage === 'Rejected / Cancelled' && bucket === 'closed')" [class.dx-stage--closed]="s.stage === 'Rejected / Cancelled'" (click)="setStage(s.stage)" [title]="s.owner">
+    <button *ngFor="let s of stageCounts; let i = index; trackBy: byIdx" type="button" class="dx-stage" [class.is-on]="stageFilter === s.stage || (s.stage === 'Rejected / Cancelled' && bucket === 'closed')" [class.dx-stage--closed]="s.stage === 'Rejected / Cancelled'" (click)="setStage(s.stage)" [title]="s.owner">
       <small>{{ s.stage === 'Rejected / Cancelled' ? '–' : i + 1 }}</small><span>{{ s.stage }}</span><strong>{{ s.n | number }}</strong>
     </button>
     <p class="dx-foot">
@@ -46,7 +46,7 @@
 
   <!-- ===== Views ===== -->
   <div class="card dp-tabs" role="tablist" aria-label="Disposal views">
-    <button *ngFor="let v of views" type="button" role="tab" [class.is-on]="view.key === v.key" [attr.aria-selected]="view.key === v.key" (click)="setView(v)">
+    <button *ngFor="let v of views; trackBy: byIdx" type="button" role="tab" [class.is-on]="view.key === v.key" [attr.aria-selected]="view.key === v.key" (click)="setView(v)">
       {{ v.title }} <span class="dp-tab-count">{{ viewCount(v) | number }}</span>
     </button>
   </div>
@@ -59,10 +59,10 @@
   <!-- ===== Filters ===== -->
   <form class="card filters" (ngSubmit)="onFilter()">
     <label class="search"><lucide-icon [img]="icons.Search" [size]="16"></lucide-icon><input type="search" name="q" [(ngModel)]="search" (ngModelChange)="onFilter()" placeholder="Search asset, tag or disposal ID..." aria-label="Search disposal requests" /></label>
-    <label class="field"><span class="field-label">Status</span><select class="control" name="status" [(ngModel)]="statusFilter" (ngModelChange)="onFilter()"><option value="">{{ allStatusLabel }}</option><option *ngFor="let s of statuses" [value]="s">{{ s }}</option></select></label>
-    <label class="field"><span class="field-label">Disposal Method</span><select class="control" name="method" [(ngModel)]="methodFilter" (ngModelChange)="onFilter()"><option value="">All Methods</option><option *ngFor="let m of methods" [value]="m">{{ m }}</option></select></label>
-    <label class="field"><span class="field-label">Category</span><select class="control" name="cat" [(ngModel)]="categoryFilter" (ngModelChange)="onFilter()"><option value="">All Categories</option><option *ngFor="let c of categories" [value]="c">{{ c }}</option></select></label>
-    <label class="field"><span class="field-label">Location</span><select class="control" name="loc" [(ngModel)]="locationFilter" (ngModelChange)="onFilter()"><option value="">All Locations</option><option *ngFor="let l of locations" [value]="l">{{ l }}</option></select></label>
+    <label class="field"><span class="field-label">Status</span><select class="control" name="status" [(ngModel)]="statusFilter" (ngModelChange)="onFilter()"><option value="">{{ allStatusLabel }}</option><option *ngFor="let s of statuses; trackBy: byIdx" [value]="s">{{ s }}</option></select></label>
+    <label class="field"><span class="field-label">Disposal Method</span><select class="control" name="method" [(ngModel)]="methodFilter" (ngModelChange)="onFilter()"><option value="">All Methods</option><option *ngFor="let m of methods; trackBy: byIdx" [value]="m">{{ m }}</option></select></label>
+    <label class="field"><span class="field-label">Category</span><select class="control" name="cat" [(ngModel)]="categoryFilter" (ngModelChange)="onFilter()"><option value="">All Categories</option><option *ngFor="let c of categories; trackBy: byIdx" [value]="c">{{ c }}</option></select></label>
+    <label class="field"><span class="field-label">Location</span><select class="control" name="loc" [(ngModel)]="locationFilter" (ngModelChange)="onFilter()"><option value="">All Locations</option><option *ngFor="let l of locations; trackBy: byIdx" [value]="l">{{ l }}</option></select></label>
     <div class="filter-actions">
       <button type="button" class="btn btn-outline" [class.is-on]="moreFilters" (click)="moreFilters = !moreFilters" [attr.aria-expanded]="moreFilters"><lucide-icon [img]="icons.SlidersHorizontal" [size]="16"></lucide-icon>More Filters</button>
       <button type="button" class="link-btn" (click)="resetFilters()">Reset</button>
@@ -115,7 +115,7 @@
             </tr>
           </thead>
           <tbody>
-            <tr *ngFor="let r of pageRows; let i = index" [class.is-selected]="selected === r" (click)="select(r)" tabindex="0" (keydown.enter)="select(r)">
+            <tr *ngFor="let r of pageRows; let i = index; trackBy: byIdx" [class.is-selected]="selected === r" (click)="select(r)" tabindex="0" (keydown.enter)="select(r)">
               <td class="ck" (click)="$event.stopPropagation()"><input type="checkbox" [checked]="checked.has(r.id)" (change)="toggleCheck(r.id)" [attr.aria-label]="'Select ' + r.reference" /></td>
               <td>{{ rowNo(i) }}</td>
               <td class="nowrap"><strong class="dp-ref">{{ r.reference }}</strong></td>
@@ -153,14 +153,14 @@
       </span>
 
       <div class="pager">
-        <label class="pager-size">Show <select class="control" [(ngModel)]="pageSize" (ngModelChange)="onFilter()" aria-label="Rows per page"><option *ngFor="let n of pageSizes" [ngValue]="n">{{ n }}</option></select> per page</label>
+        <label class="pager-size">Show <select class="control" [(ngModel)]="pageSize" (ngModelChange)="onFilter()" aria-label="Rows per page"><option *ngFor="let n of pageSizes; trackBy: byIdx" [ngValue]="n">{{ n }}</option></select> per page</label>
         <span class="grow"></span>
         <span class="showing">{{ showingLabel }}</span>
         <button type="button" class="pg-btn" [disabled]="page === 0" (click)="page = page - 1" aria-label="Previous page"><lucide-icon [img]="icons.ChevronLeft" [size]="16"></lucide-icon></button>
-        <button *ngFor="let p of pages" type="button" class="pg-btn" [class.is-on]="p === page" (click)="page = p" [attr.aria-current]="p === page ? 'page' : null">{{ p + 1 }}</button>
+        <button *ngFor="let p of pages; trackBy: byIdx" type="button" class="pg-btn" [class.is-on]="p === page" (click)="page = p" [attr.aria-current]="p === page ? 'page' : null">{{ p + 1 }}</button>
         <button type="button" class="pg-btn" [disabled]="page >= pageCount - 1" (click)="page = page + 1" aria-label="Next page"><lucide-icon [img]="icons.ChevronRight" [size]="16"></lucide-icon></button>
       </div>
-      <p class="ds-legend"><span>Data source:</span><ng-container *ngFor="let d of dataSources"><i class="ds" [ngClass]="'ds--' + d.code.toLowerCase()">{{ d.code }}</i>{{ d.label }}</ng-container></p>
+      <p class="ds-legend"><span>Data source:</span><ng-container *ngFor="let d of dataSources; trackBy: byIdx"><i class="ds" [ngClass]="'ds--' + d.code.toLowerCase()">{{ d.code }}</i>{{ d.label }}</ng-container></p>
     </section>
 
     <!-- ===== Details ===== -->
@@ -196,7 +196,7 @@
 
       <!-- Compact 8-step stepper -->
       <ol class="dx-mini" [attr.aria-label]="'Workflow step ' + stageNo(s) + ' of 8: ' + s.stage">
-        <li *ngFor="let w of workflow(s); let i = index" [ngClass]="'dx-mini--' + w.state" [title]="(i + 1) + '. ' + w.title + ' – ' + w.label"><span>{{ i + 1 }}</span></li>
+        <li *ngFor="let w of workflow(s); let i = index; trackBy: byIdx" [ngClass]="'dx-mini--' + w.state" [title]="(i + 1) + '. ' + w.title + ' – ' + w.label"><span>{{ i + 1 }}</span></li>
       </ol>
       <p class="dx-mini-cap">Step {{ stageNo(s) }} of 8 · <b>{{ s.stage }}</b><ng-container *ngIf="isBlocked(s)"> · <span class="dx-blocked">blocked by pre-disposal checks</span></ng-container></p>
 
@@ -222,7 +222,7 @@
       </dl>
 
       <ul *ngIf="tab === 'items'" class="related">
-        <li *ngFor="let it of itemsOf(s)">
+        <li *ngFor="let it of itemsOf(s); trackBy: byIdx">
           <span class="dp-item">
             <span class="asset-ic"><lucide-icon [img]="icons.Package" [size]="18"></lucide-icon></span>
             <span class="grow"><strong>{{ it.assetName }}</strong><small>{{ it.tag }}<ng-container *ngIf="it.serial"> · SN: {{ it.serial }}</ng-container></small></span>
@@ -233,7 +233,7 @@
 
       <ng-container *ngIf="tab === 'workflow'">
         <ol class="flow">
-          <li *ngFor="let w of workflow(s); let i = index" [ngClass]="'flow--' + (w.state === 'blocked' ? 'rejected' : w.state)">
+          <li *ngFor="let w of workflow(s); let i = index; trackBy: byIdx" [ngClass]="'flow--' + (w.state === 'blocked' ? 'rejected' : w.state)">
             <span class="flow-dot">
               <lucide-icon *ngIf="w.state === 'done'" [img]="icons.Check" [size]="13"></lucide-icon>
               <lucide-icon *ngIf="w.state === 'rejected'" [img]="icons.X" [size]="13"></lucide-icon>
@@ -249,7 +249,7 @@
         </ol>
         <h4 class="dx-sub">After disposal</h4>
         <ul class="dx-post">
-          <li *ngFor="let p of postActions(s)" [ngClass]="'dx-post--' + p.state">
+          <li *ngFor="let p of postActions(s); trackBy: byIdx" [ngClass]="'dx-post--' + p.state">
             <lucide-icon [img]="p.state === 'done' ? icons.CircleCheck : p.state === 'na' ? icons.Ban : icons.Clock" [size]="15"></lucide-icon>
             <span><b>{{ p.label }}</b> <small class="muted">({{ p.owner }})</small><small>{{ p.state === 'na' ? 'Not applicable: closed without disposal' : p.detail }}</small></span>
           </li>
@@ -260,7 +260,7 @@
       <div *ngIf="tab === 'checks'" class="tab-body">
         <p class="muted dx-small">Pre-disposal checks run at step 4 (Dependency Check). The request can't reach Approval until every check passes.</p>
         <ul class="dx-checks">
-          <li *ngFor="let c of requestChecks(s)" [ngClass]="'dx-check--' + c.state">
+          <li *ngFor="let c of requestChecks(s); trackBy: byIdx" [ngClass]="'dx-check--' + c.state">
             <lucide-icon [img]="c.state === 'pass' ? icons.CircleCheck : c.state === 'blocked' ? icons.Ban : icons.Clock" [size]="16"></lucide-icon>
             <span class="grow"><b>{{ c.label }}</b><small>{{ c.detail }}</small></span>
             <span class="dx-owner">{{ c.owner }}</span>
@@ -272,7 +272,7 @@
       <div *ngIf="tab === 'files'" class="tab-body">
         <h4 class="dx-sub">Certificates &amp; Evidence ({{ evidenceOf(s).length }}) <i class="ds ds--fe" title="Frontend Input (uploaded)">FE</i></h4>
         <ul *ngIf="s.attachments.length; else noFiles" class="file-list">
-          <li *ngFor="let a of s.attachments">
+          <li *ngFor="let a of s.attachments; trackBy: byIdx">
             <lucide-icon [img]="icons.Paperclip" [size]="16"></lucide-icon>
             <span class="grow"><span class="file-name">{{ a.name }}</span><small class="muted">{{ fileSize(a.size) }} · {{ a.added | date: 'dd MMM yyyy' }}</small></span>
             <button *ngIf="s.status !== 'Completed'; else kept" type="button" class="icon-btn" (click)="removeAttachment(a)" [attr.aria-label]="'Remove ' + a.name"><lucide-icon [img]="icons.Trash2" [size]="16"></lucide-icon></button>
@@ -290,7 +290,7 @@
           <button type="submit" class="btn btn-primary btn-sm" [disabled]="!noteText.trim()">Add</button>
         </form>
         <ol *ngIf="s.notes.length; else noNotes" class="timeline">
-          <li *ngFor="let n of s.notes">
+          <li *ngFor="let n of s.notes; trackBy: byIdx">
             <span class="tl-dot"></span>
             <div><strong>{{ n.text }}</strong><span class="muted">{{ n.at | date: 'dd MMM yyyy HH:mm' }} · {{ n.by }}</span></div>
           </li>
@@ -328,8 +328,8 @@
         <label class="field"><span class="field-label">Asset Tag <em>*</em></span><input class="control" [(ngModel)]="f.tag" name="tag" placeholder="e.g. AST-0001" /></label>
       </div>
       <div class="two">
-        <label class="field"><span class="field-label">Category <em>*</em></span><select class="control" [(ngModel)]="f.category" name="category"><option value="" disabled>Select category</option><option *ngFor="let c of categories" [value]="c">{{ c }}</option></select></label>
-        <label class="field"><span class="field-label">Location <em>*</em></span><select class="control" [(ngModel)]="f.location" name="location"><option value="" disabled>Select location</option><option *ngFor="let l of locations" [value]="l">{{ l }}</option></select></label>
+        <label class="field"><span class="field-label">Category <em>*</em></span><select class="control" [(ngModel)]="f.category" name="category"><option value="" disabled>Select category</option><option *ngFor="let c of categories; trackBy: byIdx" [value]="c">{{ c }}</option></select></label>
+        <label class="field"><span class="field-label">Location <em>*</em></span><select class="control" [(ngModel)]="f.location" name="location"><option value="" disabled>Select location</option><option *ngFor="let l of locations; trackBy: byIdx" [value]="l">{{ l }}</option></select></label>
       </div>
       <label class="field"><span class="field-label">Location Detail</span><input class="control" [(ngModel)]="f.locationDetail" name="locationDetail" placeholder="e.g. Riverside Plant - Zone A" /></label>
       <div class="three">
@@ -338,8 +338,8 @@
         <label class="field"><span class="field-label">Serial Number</span><input class="control" [(ngModel)]="f.serial" name="serial" /></label>
       </div>
       <div class="three">
-        <label class="field"><span class="field-label">Disposal Method</span><select class="control" [(ngModel)]="f.method" name="method"><option *ngFor="let m of methods" [value]="m">{{ m }}</option></select></label>
-        <label class="field"><span class="field-label">Reason</span><select class="control" [(ngModel)]="f.reason" name="reason"><option *ngFor="let r of reasons" [value]="r">{{ r }}</option></select></label>
+        <label class="field"><span class="field-label">Disposal Method</span><select class="control" [(ngModel)]="f.method" name="method"><option *ngFor="let m of methods; trackBy: byIdx" [value]="m">{{ m }}</option></select></label>
+        <label class="field"><span class="field-label">Reason</span><select class="control" [(ngModel)]="f.reason" name="reason"><option *ngFor="let r of reasons; trackBy: byIdx" [value]="r">{{ r }}</option></select></label>
         <label class="field"><span class="field-label">Disposal Value (INR)</span><input class="control" type="number" min="0" [(ngModel)]="f.value" name="value" /></label>
       </div>
       <div class="two">

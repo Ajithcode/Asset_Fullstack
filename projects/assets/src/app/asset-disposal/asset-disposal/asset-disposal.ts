@@ -425,6 +425,8 @@ export const DATA_SOURCES: { code: string; label: string }[] = [
   ],
 })
 export class AssetDisposal implements OnDestroy {
+  /** Stable identity for *ngFor: rows are updated in place instead of being destroyed and recreated on every change-detection pass. */
+  readonly byIdx = (i: number) => i;
   readonly icons = {
     Building2, CalendarDays, Check, ChevronDown, ChevronLeft, ChevronRight, CircleCheck, CircleX, Clock, Download, EllipsisVertical, FileText,
     Folder, Funnel, MapPin, Package, Paperclip, Pencil, Plus, Recycle, Save, Search, SlidersHorizontal, Trash2, Upload, X,

@@ -11,15 +11,15 @@
         <button type="button" class="control io-period" (click)="$event.stopPropagation(); periodOpen = !periodOpen; menuOpen = ''" aria-haspopup="menu" [attr.aria-expanded]="periodOpen">
           <lucide-icon [img]="icons.CalendarDays" [size]="16"></lucide-icon><span class="grow">{{ periodLabel }}</span><lucide-icon [img]="icons.ChevronDown" [size]="15"></lucide-icon></button>
         <span *ngIf="periodOpen" class="menu io-menu-left" role="menu" (click)="$event.stopPropagation()">
-          <button *ngFor="let p of ['7', '30', '90']" type="button" role="menuitem" [class.is-on]="period === p" (click)="setPeriod($any(p))">Last {{ p }} Days</button>
+          <button *ngFor="let p of ['7', '30', '90']; trackBy: byIdx" type="button" role="menuitem" [class.is-on]="period === p" (click)="setPeriod($any(p))">Last {{ p }} Days</button>
         </span>
       </span>
       <label class="io-filter"><span>Site</span>
-        <select class="control" [(ngModel)]="site" (ngModelChange)="apply()"><option value="">Select Site</option><option *ngFor="let s of siteOptions" [value]="s">{{ s }}</option></select></label>
+        <select class="control" [(ngModel)]="site" (ngModelChange)="apply()"><option value="">Select Site</option><option *ngFor="let s of siteOptions; trackBy: byIdx" [value]="s">{{ s }}</option></select></label>
       <label class="io-filter"><span>Asset Type</span>
-        <select class="control" [(ngModel)]="type" (ngModelChange)="apply()"><option value="">Select Type</option><option *ngFor="let t of types" [value]="t">{{ t }}</option></select></label>
+        <select class="control" [(ngModel)]="type" (ngModelChange)="apply()"><option value="">Select Type</option><option *ngFor="let t of types; trackBy: byIdx" [value]="t">{{ t }}</option></select></label>
       <label class="io-filter"><span>Status</span>
-        <select class="control" [(ngModel)]="status" (ngModelChange)="apply()"><option value="">Select Status</option><option *ngFor="let s of statuses" [value]="s">{{ s }}</option></select></label>
+        <select class="control" [(ngModel)]="status" (ngModelChange)="apply()"><option value="">Select Status</option><option *ngFor="let s of statuses; trackBy: byIdx" [value]="s">{{ s }}</option></select></label>
       <button type="button" class="btn btn-primary" (click)="exportReport()"><lucide-icon [img]="icons.Download" [size]="17"></lucide-icon>Export Report</button>
     </div>
   </header>
@@ -72,7 +72,7 @@
             <button type="button" (click)="resetView()" aria-label="Show all sites"><lucide-icon [img]="icons.Maximize" [size]="15"></lucide-icon></button>
           </div>
           <ul class="io-map-legend">
-            <li *ngFor="let l of legend" [class.is-on]="!l.alert && status === l.label" (click)="l.alert ? openAlerting() : openStatus($any(l.label))">
+            <li *ngFor="let l of legend; trackBy: byIdx" [class.is-on]="!l.alert && status === l.label" (click)="l.alert ? openAlerting() : openStatus($any(l.label))">
               <i *ngIf="!l.alert" [style.background]="l.color"></i><lucide-icon *ngIf="l.alert" class="io-alert-ic" [img]="icons.TriangleAlert" [size]="14"></lucide-icon>{{ l.label }} ({{ l.count | number }})</li>
           </ul>
         </div>
@@ -81,7 +81,7 @@
           <div class="io-sub-head"><h3><lucide-icon [img]="icons.MapPin" [size]="16"></lucide-icon>Top Active Sites</h3>
             <button type="button" class="io-link" (click)="showAllSites = !showAllSites">{{ showAllSites ? 'Show Top 3' : 'View All' }}</button></div>
           <ul>
-            <li *ngFor="let s of siteStats" [class.is-on]="site === s.site.name" (click)="openSite(s.site.name, s.site.id)" title="Show site details">
+            <li *ngFor="let s of siteStats; trackBy: byIdx" [class.is-on]="site === s.site.name" (click)="openSite(s.site.name, s.site.id)" title="Show site details">
               <div class="io-site-row">
                 <span class="io-site-img" [style.background]="s.site.color + '1f'" [style.color]="s.site.color"><lucide-icon [img]="icons.Warehouse" [size]="26"></lucide-icon></span>
                 <span class="grow"><strong>{{ s.site.name }}</strong><small>{{ s.total | number }} assets</small></span>
@@ -108,7 +108,7 @@
           <div class="io-donut" *ngIf="connectivity as c">
             <svg viewBox="0 0 120 120" role="img" [attr.aria-label]="c.centrePercent + '% online'" (mouseleave)="hoverStatus = null">
               <circle cx="60" cy="60" r="48" fill="none" stroke="#eef0f4" stroke-width="14"></circle>
-              <ng-container *ngFor="let r of c.rows">
+              <ng-container *ngFor="let r of c.rows; trackBy: byIdx">
                 <circle *ngIf="r.count" cx="60" cy="60" r="48" fill="none" [attr.stroke]="r.color" [attr.stroke-width]="hoverStatus === r.status ? 18 : 14"
                   [attr.stroke-dasharray]="r.dash" [attr.stroke-dashoffset]="r.offset" transform="rotate(-90 60 60)" (mouseenter)="hoverStatus = r.status" (click)="openStatus(r.status)" class="io-click"></circle>
               </ng-container>
@@ -116,7 +116,7 @@
               <text x="60" y="76" class="io-donut-cap">{{ hoverStatus ?? 'Online' }}</text>
             </svg>
             <ul class="io-legend">
-              <li *ngFor="let r of c.rows" class="io-click" (mouseenter)="hoverStatus = r.status" (mouseleave)="hoverStatus = null" (click)="openStatus(r.status)"><i [style.background]="r.color"></i><span class="grow">{{ r.status }}</span><b>{{ r.count | number }}</b><small class="muted">{{ r.percent }}%</small></li>
+              <li *ngFor="let r of c.rows; trackBy: byIdx" class="io-click" (mouseenter)="hoverStatus = r.status" (mouseleave)="hoverStatus = null" (click)="openStatus(r.status)"><i [style.background]="r.color"></i><span class="grow">{{ r.status }}</span><b>{{ r.count | number }}</b><small class="muted">{{ r.percent }}%</small></li>
             </ul>
           </div>
         </div>
@@ -145,7 +145,7 @@
           <div class="io-donut io-donut--sm" *ngIf="hasHealthData ? health : null as h">
             <svg viewBox="0 0 120 120" role="img" [attr.aria-label]="h.healthyPct + '% healthy'" (mouseleave)="hoverHealth = null">
               <circle cx="60" cy="60" r="48" fill="none" stroke="#eef0f4" stroke-width="14"></circle>
-              <ng-container *ngFor="let r of h.rows">
+              <ng-container *ngFor="let r of h.rows; trackBy: byIdx">
                 <circle *ngIf="r.count" cx="60" cy="60" r="48" fill="none" [attr.stroke]="r.color" [attr.stroke-width]="hoverHealth === r.band ? 18 : 14"
                   [attr.stroke-dasharray]="r.dash" [attr.stroke-dashoffset]="r.offset" transform="rotate(-90 60 60)" (mouseenter)="hoverHealth = r.band" (click)="openHealth(r.band)" class="io-click"></circle>
               </ng-container>
@@ -153,7 +153,7 @@
               <text x="60" y="76" class="io-donut-cap">{{ hoverHealth ?? 'Healthy' }}</text>
             </svg>
             <ul class="io-legend">
-              <li *ngFor="let r of h.rows" class="io-click" (mouseenter)="hoverHealth = r.band" (mouseleave)="hoverHealth = null" (click)="openHealth(r.band)"><i [style.background]="r.color"></i><span class="grow">{{ r.band }}</span><b>{{ r.count | number }}</b><small>({{ r.pct }}%)</small></li>
+              <li *ngFor="let r of h.rows; trackBy: byIdx" class="io-click" (mouseenter)="hoverHealth = r.band" (mouseleave)="hoverHealth = null" (click)="openHealth(r.band)"><i [style.background]="r.color"></i><span class="grow">{{ r.band }}</span><b>{{ r.count | number }}</b><small>({{ r.pct }}%)</small></li>
             </ul>
           </div>
         </div>
@@ -162,7 +162,7 @@
           <!-- GET api/asset-dashboard/utilization -->
           <p *ngIf="!utilizationRows.length" class="io-empty">{{ emptyText(utilData) }}</p>
           <ul *ngIf="utilizationRows.length">
-            <li *ngFor="let u of utilizationRows" [class.is-on]="type === u.type" (click)="openType(u.type)" [title]="u.count + ' assets · ' + u.running + '% running, ' + u.idle + '% idle'">
+            <li *ngFor="let u of utilizationRows; trackBy: byIdx" [class.is-on]="type === u.type" (click)="openType(u.type)" [title]="u.count + ' assets · ' + u.running + '% running, ' + u.idle + '% idle'">
               <span class="io-util-label">{{ u.type }}</span>
               <span class="io-util-bar"><span class="run" [style.width.%]="u.running"></span><span class="idle" [style.width.%]="u.idle"></span></span>
               <b>{{ u.running }}%</b>
@@ -182,24 +182,24 @@
         <p *ngIf="!timeline" class="io-empty">{{ timelineLoading ? 'Loading…' : 'No data available' }}</p>
         <ng-container *ngIf="timeline as t">
         <svg [attr.viewBox]="'0 0 ' + tw + ' ' + th" role="img" [attr.aria-label]="'IoT events per day, last ' + timelinePeriod + ' days'">
-          <g class="grid"><line *ngFor="let k of t.ticks" [attr.x1]="tp.l" [attr.x2]="tw - tp.r" [attr.y1]="k.y" [attr.y2]="k.y"></line></g>
-          <g class="axis"><text *ngFor="let k of t.ticks" [attr.x]="tp.l - 5" [attr.y]="k.y + 3" text-anchor="end">{{ k.label }}</text>
-            <text *ngFor="let l of t.labels" [attr.x]="l.x" [attr.y]="th - 6" text-anchor="middle">{{ l.label }}</text></g>
+          <g class="grid"><line *ngFor="let k of t.ticks; trackBy: byIdx" [attr.x1]="tp.l" [attr.x2]="tw - tp.r" [attr.y1]="k.y" [attr.y2]="k.y"></line></g>
+          <g class="axis"><text *ngFor="let k of t.ticks; trackBy: byIdx" [attr.x]="tp.l - 5" [attr.y]="k.y + 3" text-anchor="end">{{ k.label }}</text>
+            <text *ngFor="let l of t.labels; trackBy: byIdx" [attr.x]="l.x" [attr.y]="th - 6" text-anchor="middle">{{ l.label }}</text></g>
           <line *ngIf="hoverDay !== null" class="io-cursor" [attr.x1]="t.x(hoverDay)" [attr.x2]="t.x(hoverDay)" [attr.y1]="tp.t" [attr.y2]="th - tp.b"></line>
-          <g *ngFor="let s of t.lines">
+          <g *ngFor="let s of t.lines; trackBy: byIdx">
             <path [attr.d]="s.d" fill="none" [attr.stroke]="s.color" stroke-width="1.6" stroke-linejoin="round"></path>
-            <ng-container *ngIf="t.vals.length <= 31"><circle *ngFor="let p of s.pts" [attr.cx]="p.x" [attr.cy]="p.y" r="2" [attr.fill]="s.color"></circle></ng-container>
+            <ng-container *ngIf="t.vals.length <= 31"><circle *ngFor="let p of s.pts; trackBy: byIdx" [attr.cx]="p.x" [attr.cy]="p.y" r="2" [attr.fill]="s.color"></circle></ng-container>
           </g>
-          <rect *ngFor="let v of t.vals; let i = index" class="hit" [attr.x]="t.x(i) - t.slot / 2" [attr.y]="tp.t" [attr.width]="t.slot" [attr.height]="th - tp.t - tp.b" (mouseenter)="hoverDay = i" (click)="openDay(i)"></rect>
+          <rect *ngFor="let v of t.vals; let i = index; trackBy: byIdx" class="hit" [attr.x]="t.x(i) - t.slot / 2" [attr.y]="tp.t" [attr.width]="t.slot" [attr.height]="th - tp.t - tp.b" (mouseenter)="hoverDay = i" (click)="openDay(i)"></rect>
         </svg>
         <div *ngIf="hoverDay !== null && t.vals[hoverDay] as v" class="io-tip" [style.left.%]="(t.x(hoverDay) / tw) * 100">
           <strong>{{ fmtDate(v.date) }}</strong>
-          <span *ngFor="let s of t.lines"><i [style.background]="s.color"></i>{{ s.label }}<b>{{ $any(v)[s.key] }}</b></span>
+          <span *ngFor="let s of t.lines; trackBy: byIdx"><i [style.background]="s.color"></i>{{ s.label }}<b>{{ $any(v)[s.key] }}</b></span>
         </div>
         </ng-container>
       </div>
       <p class="io-series" *ngIf="timeline">
-        <button *ngFor="let s of timelineSeries" type="button" [class.is-off]="hiddenSeries.has(s.key)" (click)="toggleSeries(s.key)" [attr.aria-pressed]="!hiddenSeries.has(s.key)"><i [style.background]="s.color"></i>{{ s.label }}</button>
+        <button *ngFor="let s of timelineSeries; trackBy: byIdx" type="button" [class.is-off]="hiddenSeries.has(s.key)" (click)="toggleSeries(s.key)" [attr.aria-pressed]="!hiddenSeries.has(s.key)"><i [style.background]="s.color"></i>{{ s.label }}</button>
       </p>
     </section>
 
@@ -234,7 +234,7 @@
             <th>Asset Name</th><th>Site</th><th>Event Type</th><th>Severity</th><th>Status</th><th class="io-act">Actions</th>
           </tr></thead>
           <tbody>
-            <tr *ngFor="let a of alertPageRows" class="io-click" [class.is-selected]="selectedId === a.assetRegistrationId" (click)="openAlert(a)">
+            <tr *ngFor="let a of alertPageRows; trackBy: byIdx" class="io-click" [class.is-selected]="selectedId === a.assetRegistrationId" (click)="openAlert(a)">
               <td class="nowrap">{{ fmtDateTime(a.raisedAt) }}</td>
               <td><button type="button" class="io-id" (click)="$event.stopPropagation(); openDevice(a.assetRegistrationId)">{{ a.tag }}</button></td>
               <td>{{ a.assetName ?? '-' }}</td>
