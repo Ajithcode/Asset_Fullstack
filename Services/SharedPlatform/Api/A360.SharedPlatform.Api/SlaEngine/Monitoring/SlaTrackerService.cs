@@ -66,8 +66,20 @@ public sealed class SlaTrackerService(
             return await definitions.GetByCodeAsync(code.Trim(), clientId, cancellationToken) is { Status: SlaPolicyStatus.Active } named ? named : null;
         }
 
-        return (await definitions.CandidatesAsync(clientId, sourceModule, recordType, cancellationToken)).FirstOrDefault(d => SlaConditionMatcher.Matches(d, data));
+        return (await definitions.CandidatesAsync(clientId, sourceModule, recordType, cancellationToken))
+            .FirstOrDefault(d => PriorityMatches(d, data) && SlaConditionMatcher.Matches(d, data));
     }
+
+    /// <summary>An SLA for one priority covers only records whose data says that priority.</summary>
+    public static bool PriorityMatches(SlaPolicy definition, IReadOnlyDictionary<string, string> data) =>
+        definition.PriorityLevel is null
+        || (data.TryGetValue("priority", out var priority) && string.Equals(priority?.Trim(), definition.PriorityLevel, StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>The record's priority: its data's (in the usual spelling when it is a known level), else the SLA's.</summary>
+    public static string? PriorityOf(SlaPolicy definition, IReadOnlyDictionary<string, string> data) =>
+        data.TryGetValue("priority", out var priority) && SlaText.Clean(priority) is { } given
+            ? SlaPriorityLevels.All.FirstOrDefault(p => p.Equals(given, StringComparison.OrdinalIgnoreCase)) ?? (given.Length > 50 ? given[..50] : given)
+            : definition.PriorityLevel;
 
     public async Task<SlaStartResult> StartAsync(StartSlaCommand command, PlatformActor actor, string? clientId, string? tenantId, CancellationToken cancellationToken)
     {
@@ -116,6 +128,7 @@ public sealed class SlaTrackerService(
             Data = new Dictionary<string, string>(data, StringComparer.Ordinal),
             AssignedUsers = users, AssignedRoles = roles, AssigneeKeys = SlaText.Keys(users, roles),
             DefinitionId = definition.Id, DefinitionCode = definition.Code, DefinitionName = definition.Name, CalendarCode = time.CalendarCode,
+            BusinessService = definition.BusinessService ?? module, PriorityLevel = PriorityOf(definition, data),
             Alerts = new SlaAlertSettings
             {
                 NotifyAssignees = definition.Alerts.NotifyAssignees, Users = [.. definition.Alerts.Users], Roles = [.. definition.Alerts.Roles],

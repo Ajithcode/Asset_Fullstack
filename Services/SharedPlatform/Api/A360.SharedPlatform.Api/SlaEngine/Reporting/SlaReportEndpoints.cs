@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text;
+using A360.Repository.Activity;
 using A360.Security;
 
 namespace A360.SharedPlatform.Api.SlaEngine.Reporting;
@@ -21,7 +22,183 @@ public static class SlaReportEndpoints
         group.MapGet("/compliance", ComplianceAsync).WithName("GetSlaCompliance");
         group.MapGet("/compliance/export", ExportAsync).WithName("ExportSlaCompliance");
         group.MapGet("/breaches", BreachesAsync).WithName("GetSlaBreachReport");
+
+        // The Reporting screen: charts, Generate Report (standard / custom) and Recent Reports.
+        group.MapGet("/overview", OverviewAsync).WithName("GetSlaReportingOverview");
+        group.MapGet("/standard", (SlaEngineSettings settings) => Results.Ok(new
+        {
+            Standard = SlaStandardReports.All,
+            Custom = new
+            {
+                SlaStandardReports.CustomKind.Key,
+                SlaStandardReports.CustomKind.Name,
+                SlaStandardReports.CustomKind.Description,
+                GroupBy = SlaReportBuilder.CustomGroups
+            },
+            Formats = SlaReportFormats.All,
+            settings.BusinessServices,
+            Priorities = SlaPriorityLevels.All,
+            DefaultDays = 30,
+            SlaPeriod.MaxDays
+        })).WithName("GetSlaStandardReports");
+        group.MapPost("/generate", GenerateAsync).WithName("GenerateSlaReport");
+        group.MapGet("/runs", RunsAsync).WithName("GetRecentSlaReports");
+        group.MapGet("/runs/{id}", RunAsync).WithName("GetSlaReportRun");
+        group.MapGet("/runs/{id}/download", DownloadAsync).WithName("DownloadSlaReport");
+        group.MapDelete("/runs/{id}", DeleteRunAsync).WithName("DeleteSlaReport");
     }
+
+    /// <summary>
+    /// The Reporting charts over the records started in the period (default the last 30 days): compliance and its daily
+    /// trend, status distribution, breaches by business service, performance by priority.
+    /// </summary>
+    internal static Task<IResult> OverviewAsync(
+        DateTime? from, DateTime? to, string? businessService, string? priority, HttpContext context, SlaTrackerRepository trackers, SlaEngineSettings settings,
+        ICurrentUserAccessor currentUser, ICallerAccessProvider access, CancellationToken cancellationToken) =>
+        PlatformAccess.RunAsync(context, currentUser, access, cancellationToken, async caller =>
+        {
+            var period = SlaPeriod.Of(from, to, DateTime.UtcNow);
+            var list = await trackers.ForStatisticsAsync(new SlaTrackerQuery(caller.ClientId, BusinessService: businessService, PriorityLevel: priority,
+                StartedFrom: period.From, StartedTo: period.To), settings.MaxStatisticsRecords, cancellationToken);
+            var status = SlaStatistics.Count("all", "All", list);
+            return Results.Ok(new
+            {
+                period.From,
+                To = period.LastDay,
+                status.CompliancePercent,
+                Trend = SlaStatistics.ByDay(list).Select(d => new { Day = d.Key, d.Total, d.Breached, d.CompliancePercent }),
+                Status = status,
+                BreachesByService = SlaStatistics.ByService(list).Select(g => new { Service = g.Label, g.Breached, g.Total }).OrderByDescending(g => g.Breached),
+                PerformanceByPriority = SlaStatistics.ByPriority(list).Select(g => new { Priority = g.Label, g.CompliancePercent, g.Total, g.Breached }),
+                Truncated = list.Count >= settings.MaxStatisticsRecords
+            });
+        }, A360Actions.View);
+
+    internal static Task<IResult> GenerateAsync(
+        GenerateSlaReportRequest request, HttpContext context, SlaReportBuilder builder, SlaReportRunRepository runs, PlatformUsers users,
+        ICurrentUserAccessor currentUser, ICallerAccessProvider access, IEventLogger eventLogger, CancellationToken cancellationToken) =>
+        PlatformAccess.RunAsync(context, currentUser, access, cancellationToken, async caller =>
+        {
+            var errors = new Dictionary<string, string[]>();
+            var kind = SlaStandardReports.Of(request.Type);
+            if (kind is null) errors["Type"] = [$"Type is one of {string.Join(", ", SlaStandardReports.All.Select(k => k.Key))} or custom"];
+            var format = request.Format is null ? SlaReportFormats.Csv
+                : SlaReportFormats.All.FirstOrDefault(f => f.Equals(request.Format.Trim(), StringComparison.OrdinalIgnoreCase)
+                                                           || (f == SlaReportFormats.Excel && request.Format.Trim().Equals("xlsx", StringComparison.OrdinalIgnoreCase)));
+            if (format is null) errors["Format"] = [$"Format is {string.Join(" or ", SlaReportFormats.All)}"];
+            string? groupBy = null;
+            if (kind?.Key == SlaStandardReports.Custom)
+            {
+                groupBy = request.GroupBy is null ? SlaReportGroups.Service
+                    : SlaReportBuilder.CustomGroups.FirstOrDefault(g => g.Equals(request.GroupBy.Trim(), StringComparison.OrdinalIgnoreCase));
+                if (groupBy is null) errors["GroupBy"] = [$"Group by one of {string.Join(", ", SlaReportBuilder.CustomGroups)}"];
+            }
+
+            var name = SlaText.Clean(request.Name);
+            if (name?.Length > 150) errors["Name"] = ["Name is at most 150 characters"];
+            if (errors.Count > 0)
+            {
+                return Results.ValidationProblem(errors);
+            }
+
+            var now = DateTime.UtcNow;
+            var period = SlaPeriod.Of(request.From, request.To, now);
+            var service = SlaText.Clean(request.BusinessService);
+            var priority = SlaText.Clean(request.Priority);
+            var table = await builder.BuildAsync(kind!, period, caller.ClientId, service, priority, groupBy, now, cancellationToken);
+            var content = SlaReportBuilder.Write(table, format!);
+            if (content.Length > SlaReportBuilder.MaxFileBytes)
+            {
+                return Results.Json(new { message = "The report is too large; choose a shorter period or a filter." }, statusCode: StatusCodes.Status413PayloadTooLarge);
+            }
+
+            var filters = new Dictionary<string, string>();
+            if (service is not null) filters["businessService"] = service;
+            if (priority is not null) filters["priority"] = priority;
+            if (groupBy is not null) filters["groupBy"] = groupBy;
+            var names = await users.NamesAsync(caller.Actor.Keys, cancellationToken);
+            var run = await runs.CreateAsync(new SlaReportRun
+            {
+                Name = name ?? $"{kind!.Name.Replace(" Report", "")} – {period.From:dd MMM yyyy} to {period.LastDay:dd MMM yyyy}",
+                ReportType = kind!.Key, ReportTypeName = kind.Name, From = period.From, To = period.LastDay, Format = format!, Filters = filters,
+                FileName = $"sla-{kind.Key}-{period.From:yyyyMMdd}-{period.LastDay:yyyyMMdd}.{SlaReportBuilder.ExtensionOf(format!)}",
+                ContentType = SlaReportBuilder.ContentTypeOf(format!), RowCount = table.Rows.Count, SizeBytes = content.Length, Content = content,
+                GeneratedByName = caller.Actor.Keys.Select(k => names.GetValueOrDefault(k)).FirstOrDefault(n => n is not null),
+                Status = "Generated", ClientId = caller.ClientId, TenantId = caller.TenantId, CreatedAt = now, CreatedBy = caller.Actor.Name, UpdatedAt = now,
+                UpdatedBy = caller.Actor.Name
+            }, cancellationToken);
+            await eventLogger.LogAsync("SlaReport", run.Id, run.Name, "Generated", cancellationToken);
+            return Results.Created($"/api/sla-engine/reports/runs/{run.Id}", RunRow(run));
+        }, A360Actions.View);
+
+    /// <summary>Recent Reports, newest first.</summary>
+    internal static Task<IResult> RunsAsync(
+        string? type, int? limit, HttpContext context, SlaReportRunRepository runs, ICurrentUserAccessor currentUser, ICallerAccessProvider access,
+        CancellationToken cancellationToken) =>
+        PlatformAccess.RunAsync(context, currentUser, access, cancellationToken, async caller =>
+            Results.Ok(new
+            {
+                Items = (await runs.RecentAsync(caller.ClientId, type, limit ?? 20, cancellationToken)).Select(RunRow),
+                Total = await runs.CountAsync(caller.ClientId, cancellationToken)
+            }), A360Actions.View);
+
+    internal static Task<IResult> RunAsync(
+        string id, HttpContext context, SlaReportRunRepository runs, ICurrentUserAccessor currentUser, ICallerAccessProvider access,
+        CancellationToken cancellationToken) =>
+        PlatformAccess.RunAsync(context, currentUser, access, cancellationToken, async caller =>
+            await runs.GetVisibleAsync(id, caller.ClientId, cancellationToken) is { } run ? Results.Ok(RunRow(run)) : Results.NotFound(), A360Actions.View);
+
+    internal static Task<IResult> DownloadAsync(
+        string id, HttpContext context, SlaReportRunRepository runs, ICurrentUserAccessor currentUser, ICallerAccessProvider access,
+        CancellationToken cancellationToken) =>
+        PlatformAccess.RunAsync(context, currentUser, access, cancellationToken, async caller =>
+            await runs.GetVisibleAsync(id, caller.ClientId, cancellationToken) is { Content: { } content } run
+                ? Results.File(content, run.ContentType, run.FileName)
+                : Results.NotFound(), A360Actions.View);
+
+    /// <summary>Whoever generated the report, or someone with the delete permission, may remove it.</summary>
+    internal static Task<IResult> DeleteRunAsync(
+        string id, HttpContext context, SlaReportRunRepository runs, ICurrentUserAccessor currentUser, ICallerAccessProvider access, IEventLogger eventLogger,
+        CancellationToken cancellationToken) =>
+        PlatformAccess.RunAsync(context, currentUser, access, cancellationToken, async caller =>
+        {
+            if (await runs.GetVisibleAsync(id, caller.ClientId, cancellationToken) is not { } run)
+            {
+                return Results.NotFound();
+            }
+
+            if (run.CreatedBy != caller.Actor.Name && !caller.Allows(A360Actions.Delete))
+            {
+                return PlatformAccess.Forbidden("Only whoever generated the report may delete it.");
+            }
+
+            run.IsDeleted = true;
+            run.Content = null;
+            run.UpdatedAt = DateTime.UtcNow;
+            run.UpdatedBy = caller.Actor.Name;
+            await runs.UpdateAsync(run.Id, run, cancellationToken);
+            await eventLogger.LogAsync("SlaReport", run.Id, run.Name, "Deleted", cancellationToken);
+            return Results.NoContent();
+        }, A360Actions.View);
+
+    private static object RunRow(SlaReportRun run) => new
+    {
+        run.Id,
+        run.Name,
+        Type = run.ReportTypeName,
+        run.ReportType,
+        Period = $"{run.From:dd MMM yyyy} – {run.To:dd MMM yyyy}",
+        run.From,
+        run.To,
+        GeneratedOn = run.CreatedAt,
+        GeneratedBy = run.GeneratedByName ?? run.CreatedBy,
+        run.Format,
+        run.FileName,
+        run.RowCount,
+        run.SizeBytes,
+        run.Filters,
+        DownloadUrl = $"/api/sla-engine/reports/runs/{run.Id}/download"
+    };
 
     private static Task<IResult> ComplianceAsync(
         DateTime? from, DateTime? to, string? groupBy, string? sourceModule, string? recordType, string? definitionCode, string? targetKey, HttpContext context,

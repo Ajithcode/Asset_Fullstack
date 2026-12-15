@@ -5,3 +5,5 @@ global using A360.SharedPlatform.Domain.ChecklistEngine.ReusableAcrossModules;
 global using A360.SharedPlatform.Repository.ChecklistEngine.ChecklistItems;
 global using A360.SharedPlatform.Repository.ChecklistEngine.Templates;
 global using A360.SharedPlatform.Repository.ChecklistEngine.ReusableAcrossModules;
+global using A360.SharedPlatform.Domain.ChecklistEngine.Categories;
+global using A360.SharedPlatform.Repository.ChecklistEngine.Categories;

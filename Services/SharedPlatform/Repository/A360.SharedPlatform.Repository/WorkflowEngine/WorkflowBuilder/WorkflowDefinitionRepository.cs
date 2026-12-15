@@ -75,6 +75,25 @@ public sealed class WorkflowDefinitionRepository(IMongoDatabase database)
         return await Find(query).AnyAsync(cancellationToken);
     }
 
+    /// <summary>
+    /// Codes of the workflows whose SLA counts in working calendar <paramref name="calendarCode"/>: in the draft, or in
+    /// the live version (<paramref name="liveVersions"/>: definition id → version number that uses it).
+    /// </summary>
+    public async Task<IReadOnlyList<string>> CodesUsingCalendarAsync(
+        string calendarCode, IReadOnlyCollection<(string DefinitionId, int Version)> liveVersions, CancellationToken cancellationToken = default)
+    {
+        var inDraft = F.Regex("draft.steps.sla_calendar_code", Exactly(calendarCode));
+        var ids = liveVersions.Select(v => v.DefinitionId).Distinct().ToList();
+        var found = await Find(F.Eq(x => x.IsDeleted, false) & (inDraft | F.In(x => x.Id, ids))).ToListAsync(cancellationToken);
+        return found
+            .Where(d => d.Draft.Steps.Any(s => string.Equals(s.SlaCalendarCode?.Trim(), calendarCode.Trim(), StringComparison.OrdinalIgnoreCase))
+                        || liveVersions.Contains((d.Id, d.PublishedVersion ?? -1)))
+            .Select(d => d.Code)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .Order()
+            .ToList();
+    }
+
     public static MongoDB.Bson.BsonRegularExpression Exactly(string value) => new($"^{Regex.Escape(value.Trim())}$", "i");
 
     public Task CreateIndexesAsync(CancellationToken cancellationToken = default) =>
@@ -104,6 +123,14 @@ public sealed class WorkflowVersionRepository(IMongoDatabase database)
 
     public async Task<IReadOnlyList<WorkflowVersion>> ListAsync(string definitionId, CancellationToken cancellationToken = default) =>
         await Find(x => x.DefinitionId == definitionId).SortByDescending(x => x.Version).ToListAsync(cancellationToken);
+
+    /// <summary>The versions whose SLA counts in working calendar <paramref name="calendarCode"/>.</summary>
+    public async Task<IReadOnlyList<(string DefinitionId, int Version)>> UsingCalendarAsync(string calendarCode, CancellationToken cancellationToken = default) =>
+        (await Find(Builders<WorkflowVersion>.Filter.Regex("graph.steps.sla_calendar_code", WorkflowDefinitionRepository.Exactly(calendarCode)))
+            .Project(x => new { x.DefinitionId, x.Version })
+            .ToListAsync(cancellationToken))
+        .Select(v => (v.DefinitionId, v.Version))
+        .ToList();
 
     public Task CreateIndexesAsync(CancellationToken cancellationToken = default) =>
         Collection.Indexes.CreateOneAsync(

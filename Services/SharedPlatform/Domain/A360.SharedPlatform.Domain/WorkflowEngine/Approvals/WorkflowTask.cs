@@ -94,6 +94,21 @@ public sealed class WorkflowTask : BaseEntity
     [BsonElement("due_at")]
     public DateTime? DueAt { get; set; }
 
+    /// <summary>The working calendar the SLA counts in (copied from the step); null = every hour.</summary>
+    [BsonElement("calendar_code")]
+    public string? CalendarCode { get; set; }
+
+    /// <summary>The SLA rule the task's SLA came from (SLA &amp; Escalation); null when the step set its own or there is none.</summary>
+    [BsonElement("sla_rule_code")]
+    public string? SlaRuleCode { get; set; }
+
+    /// <summary>
+    /// When the task turns At Risk, worked out in the calendar's working time when the task was made. Null for 24×7
+    /// tasks: they use the share of <see cref="DueAt"/> − <see cref="AssignedAt"/> instead.
+    /// </summary>
+    [BsonElement("at_risk_at")]
+    public DateTime? AtRiskAt { get; set; }
+
     /// <summary>See <see cref="WorkflowSlaStates"/>.</summary>
     [BsonElement("sla_state")]
     public string SlaState { get; set; } = WorkflowSlaStates.None;

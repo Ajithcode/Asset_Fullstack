@@ -22,7 +22,8 @@ public static class HolidayCalendarEndpoints
     {
         var group = routes.MapGroup("/api/calendar-engine/holiday-calendars").WithTags("Calendar Engine · Holiday Calendar");
         group.MapGet("", SearchAsync).WithName("GetHolidayCalendars");
-        group.MapGet("/options", () => Results.Ok(new { Statuses = HolidayListStatus.All, Types = HolidayTypes.All })).WithName("GetHolidayCalendarOptions");
+        group.MapGet("/options", () => Results.Ok(new { Statuses = HolidayListStatus.All, Types = HolidayTypes.All, HolidayStatuses = HolidayStatus.All }))
+            .WithName("GetHolidayCalendarOptions");
         group.MapGet("/{id}", GetAsync).WithName("GetHolidayCalendar");
         group.MapGet("/{id}/holidays", OccurrencesAsync).WithName("GetHolidayCalendarYear");
         group.MapPost("", CreateAsync).WithName("CreateHolidayCalendar");
@@ -72,7 +73,7 @@ public static class HolidayCalendarEndpoints
             foreach (var holiday in list.Holidays.Where(h => CalendarSchedule.Covers(h, date)))
             {
                 result.Add(new HolidayOccurrence(date, date.DayOfWeek.ToString(), holiday.Key, holiday.Name, holiday.Type, holiday.RecursAnnually,
-                    holiday.Type != HolidayTypes.Optional));
+                    holiday.ClosesDay));
             }
         }
 
@@ -186,9 +187,18 @@ public static class HolidayCalendarEndpoints
             if (!CalendarText.TryDate(holiday.Date, out _)) Add("Holidays", $"{label}: \"{holiday.Date}\" isn't a date (yyyy-MM-dd)");
             else holiday.Date = holiday.Date.Trim();
             if (holiday.Days is < 1 or > 31) Add("Holidays", $"{label}: lasts 1 to 31 days");
-            var type = HolidayTypes.All.FirstOrDefault(t => t.Equals(holiday.Type?.Trim(), StringComparison.OrdinalIgnoreCase));
+            var type = HolidayTypes.Of(holiday.Type);
             if (type is null) Add("Holidays", $"{label}: type is one of {string.Join(", ", HolidayTypes.All)}");
             else holiday.Type = type;
+            var holidayStatus = HolidayStatus.All.FirstOrDefault(t => t.Equals(holiday.Status?.Trim() ?? HolidayStatus.Active, StringComparison.OrdinalIgnoreCase));
+            if (holidayStatus is null) Add("Holidays", $"{label}: status is Active or Cancelled");
+            else holiday.Status = holidayStatus;
+            holiday.Description = CalendarText.Clean(holiday.Description);
+            if (holiday.Description?.Length > 2000) Add("Holidays", $"{label}: description is at most 2000 characters");
+            holiday.ApplicableTo ??= [];
+            if (holiday.ApplicableTo.Count == 0) holiday.ApplicableTo.Add(new CalendarTarget { Type = CalendarTargetTypes.All });
+            foreach (var error in CalendarText.CheckTargets(holiday.ApplicableTo, label)) Add("Holidays", error);
+            holiday.History = list.Holidays.FirstOrDefault(h => h.Key == holiday.Key)?.History ?? [];  // kept by the engine, not the caller
         }
 
         foreach (var duplicate in holidays.GroupBy(h => h.Key).Where(g => g.Count() > 1))

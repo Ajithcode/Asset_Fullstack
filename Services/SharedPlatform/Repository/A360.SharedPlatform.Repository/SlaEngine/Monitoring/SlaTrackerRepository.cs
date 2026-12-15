@@ -16,7 +16,11 @@ public sealed record SlaTrackerQuery(
     string? Search = null,
     bool? OpenOnly = null,
     IReadOnlyCollection<string>? AssigneeKeys = null,
-    int Limit = 200);
+    int Limit = 200,
+    string? BusinessService = null,
+    string? PriorityLevel = null,
+    DateTime? StartedFrom = null,
+    DateTime? StartedTo = null);
 
 /// <summary>Live counts of open clocks.</summary>
 public sealed record SlaTrackerCounts(int Open, int OnTrack, int AtRisk, int Breached, int Paused);
@@ -66,6 +70,11 @@ public sealed class SlaTrackerRepository(IMongoDatabase database)
             Of((status, _) => status == SlaTrackerStatus.Paused));
     }
 
+    /// <summary>Clocks for figures (monitoring charts, reports), without their history and data; at most <paramref name="limit"/>.</summary>
+    public async Task<IReadOnlyList<SlaTracker>> ForStatisticsAsync(SlaTrackerQuery query, int limit, CancellationToken cancellationToken = default) =>
+        await Find(Filter(query)).Project<SlaTracker>(Builders<SlaTracker>.Projection.Exclude(x => x.History).Exclude(x => x.Data))
+            .SortByDescending(x => x.StartedAt).Limit(limit).ToListAsync(cancellationToken);
+
     /// <summary>Running clocks with a timer whose state is due to change.</summary>
     public async Task<IReadOnlyList<SlaTracker>> DueAsync(DateTime now, int limit, CancellationToken cancellationToken = default) =>
         await Find(F.Eq(x => x.IsDeleted, false) & F.Eq(x => x.Status, SlaTrackerStatus.Running) & F.Lte(x => x.NextCheckAt, now))
@@ -95,6 +104,10 @@ public sealed class SlaTrackerRepository(IMongoDatabase database)
         if (!string.IsNullOrWhiteSpace(query.RecordId)) filter &= F.Eq(x => x.RecordId, query.RecordId.Trim());
         if (!string.IsNullOrWhiteSpace(query.DefinitionCode)) filter &= F.Regex(x => x.DefinitionCode, MongoText.Exactly(query.DefinitionCode));
         if (query.AssigneeKeys is not null) filter &= F.AnyIn(x => x.AssigneeKeys, query.AssigneeKeys);
+        if (!string.IsNullOrWhiteSpace(query.BusinessService)) filter &= F.Regex(x => x.BusinessService, MongoText.Exactly(query.BusinessService));
+        if (!string.IsNullOrWhiteSpace(query.PriorityLevel)) filter &= F.Regex(x => x.PriorityLevel, MongoText.Exactly(query.PriorityLevel));
+        if (query.StartedFrom is { } from) filter &= F.Gte(x => x.StartedAt, from);
+        if (query.StartedTo is { } to) filter &= F.Lt(x => x.StartedAt, to);
         if (!string.IsNullOrWhiteSpace(query.Search))
         {
             var pattern = MongoText.Containing(query.Search);

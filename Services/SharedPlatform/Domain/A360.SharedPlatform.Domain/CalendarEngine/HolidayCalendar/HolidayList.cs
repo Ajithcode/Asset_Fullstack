@@ -51,17 +51,73 @@ public sealed class Holiday
     /// <summary>Public, Company or Optional: see <see cref="HolidayTypes"/>.</summary>
     [BsonElement("type")]
     public string Type { get; set; } = HolidayTypes.Public;
+
+    /// <summary>Active or Cancelled (a cancelled holiday is listed but closes no day).</summary>
+    [BsonElement("status")]
+    public string Status { get; set; } = HolidayStatus.Active;
+
+    [BsonElement("description")]
+    public string? Description { get; set; }
+
+    /// <summary>All (the whole region), the organization, or sites / departments / teams.</summary>
+    [BsonElement("applicable_to")]
+    public List<CalendarTarget> ApplicableTo { get; set; } = [];
+
+    [BsonElement("history")]
+    public List<CalendarAuditEntry> History { get; set; } = [];
+
+    /// <summary>A day it closes in working calendars: active and not optional.</summary>
+    [BsonIgnore]
+    public bool ClosesDay => Status != HolidayStatus.Cancelled && Type != HolidayTypes.Optional;
+}
+
+public sealed class CalendarAuditEntry
+{
+    [BsonElement("at")]
+    public DateTime At { get; set; }
+
+    [BsonElement("action")]
+    public string Action { get; set; } = null!;
+
+    [BsonElement("by")]
+    public string By { get; set; } = null!;
+
+    [BsonElement("remarks")]
+    public string? Remarks { get; set; }
+}
+
+public static class HolidayStatus
+{
+    public const string Active = "Active";
+    public const string Cancelled = "Cancelled";
+    public static readonly string[] All = [Active, Cancelled];
 }
 
 public static class HolidayTypes
 {
     public const string Public = "Public";
+    public const string Organization = "Organization";
+
+    /// <summary>The former name of <see cref="Organization"/> (still closes the day).</summary>
     public const string Company = "Company";
 
     /// <summary>Listed, but the day stays a working day.</summary>
     public const string Optional = "Optional";
 
-    public static readonly string[] All = [Public, Company, Optional];
+    public static readonly string[] All = [Public, Organization, Optional];
+
+    /// <summary>The type for "public holiday", "organization", "company", "optional holiday" …; null when unknown.</summary>
+    public static string? Of(string? text)
+    {
+        var value = text?.Trim().ToLowerInvariant().Replace(" holiday", "");
+        return value switch
+        {
+            "public" => Public,
+            "organization" or "organisation" or "company" => Organization,
+            "optional" => Optional,
+            _ => null
+        };
+    }
 }
 
 public static class HolidayListStatus

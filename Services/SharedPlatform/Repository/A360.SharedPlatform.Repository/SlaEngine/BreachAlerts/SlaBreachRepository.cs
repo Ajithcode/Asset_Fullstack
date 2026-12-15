@@ -17,7 +17,28 @@ public sealed record SlaBreachQuery(
     DateTime? To = null,
     IReadOnlyCollection<string>? RecipientKeys = null,
     bool UnresolvedOnly = false,
-    int Limit = 200);
+    int Limit = 200,
+    string? BusinessService = null,
+    string? PriorityLevel = null,
+    string? RecordId = null,
+    string? BoardStatus = null);
+
+/// <summary>How an alert shows on the Breach Alerts screen.</summary>
+public static class SlaBreachBoardStatus
+{
+    public const string Open = "Open";
+    public const string InProgress = "In Progress";
+    public const string AtRisk = "At Risk";
+    public const string Resolved = "Resolved";
+    public static readonly string[] All = [Open, InProgress, AtRisk, Resolved];
+
+    /// <summary>An unresolved warning is At Risk; an acknowledged breach is In Progress.</summary>
+    public static string Of(SlaBreach breach) =>
+        breach.Status == SlaBreachStatus.Resolved ? Resolved
+        : breach.Kind == SlaBreachKinds.AtRisk ? AtRisk
+        : breach.Status == SlaBreachStatus.Acknowledged ? InProgress
+        : Open;
+}
 
 public sealed class SlaBreachRepository(IMongoDatabase database)
     : MongoRepository<SlaBreach>(database.GetCollection<SlaBreach>(CollectionName)), IMongoIndexConfigurator
@@ -35,9 +56,38 @@ public sealed class SlaBreachRepository(IMongoDatabase database)
     public async Task<SlaBreach?> GetVisibleAsync(string id, string? clientId, CancellationToken cancellationToken = default) =>
         MongoObjectId.IsValid(id) ? await Find(Visible(clientId) & F.Eq(x => x.Id, id)).FirstOrDefaultAsync(cancellationToken) : null;
 
-    public async Task<IReadOnlyList<SlaBreach>> SearchAsync(SlaBreachQuery query, CancellationToken cancellationToken = default)
+    public async Task<IReadOnlyList<SlaBreach>> SearchAsync(SlaBreachQuery query, CancellationToken cancellationToken = default) =>
+        await Find(Filter(query)).SortByDescending(x => x.RaisedAt).Limit(Math.Clamp(query.Limit, 1, 1000)).ToListAsync(cancellationToken);
+
+    /// <summary>Alerts for a report, newest first, at most <paramref name="limit"/>.</summary>
+    public async Task<IReadOnlyList<SlaBreach>> ForReportAsync(SlaBreachQuery query, int limit, CancellationToken cancellationToken = default) =>
+        await Find(Filter(query)).Project<SlaBreach>(Builders<SlaBreach>.Projection.Exclude(x => x.History))
+            .SortByDescending(x => x.RaisedAt).Limit(limit).ToListAsync(cancellationToken);
+
+    /// <summary>One page of alerts, newest first, and how many there are.</summary>
+    public async Task<(IReadOnlyList<SlaBreach> Items, long Total)> PageAsync(SlaBreachQuery query, int page, int pageSize, CancellationToken cancellationToken = default)
+    {
+        var filter = Filter(query);
+        var total = await Collection.CountDocumentsAsync(filter, cancellationToken: cancellationToken);
+        var items = await Find(filter).SortByDescending(x => x.RaisedAt).Skip((page - 1) * pageSize).Limit(pageSize).ToListAsync(cancellationToken);
+        return (items, total);
+    }
+
+    private static FilterDefinition<SlaBreach> Filter(SlaBreachQuery query)
     {
         var filter = Visible(query.ClientId);
+        if (!string.IsNullOrWhiteSpace(query.BusinessService)) filter &= F.Regex(x => x.BusinessService, MongoText.Exactly(query.BusinessService));
+        if (!string.IsNullOrWhiteSpace(query.PriorityLevel)) filter &= F.Regex(x => x.PriorityLevel, MongoText.Exactly(query.PriorityLevel));
+        if (!string.IsNullOrWhiteSpace(query.RecordId)) filter &= F.Eq(x => x.RecordId, query.RecordId);
+        filter &= query.BoardStatus?.Trim().ToLowerInvariant() switch
+        {
+            null or "" => F.Empty,
+            "open" => F.Eq(x => x.Status, SlaBreachStatus.Open) & F.Eq(x => x.Kind, SlaBreachKinds.Breached),
+            "in progress" => F.Eq(x => x.Status, SlaBreachStatus.Acknowledged) & F.Eq(x => x.Kind, SlaBreachKinds.Breached),
+            "at risk" => F.In(x => x.Status, SlaBreachStatus.Unresolved) & F.Eq(x => x.Kind, SlaBreachKinds.AtRisk),
+            "resolved" => F.Eq(x => x.Status, SlaBreachStatus.Resolved),
+            _ => F.Eq(x => x.Id, "-")  // unknown status: nothing
+        };
         if (!string.IsNullOrWhiteSpace(query.Status)) filter &= F.Regex(x => x.Status, MongoText.Exactly(query.Status));
         if (!string.IsNullOrWhiteSpace(query.Kind)) filter &= F.Regex(x => x.Kind, MongoText.Exactly(query.Kind));
         if (!string.IsNullOrWhiteSpace(query.Severity)) filter &= F.Regex(x => x.Severity, MongoText.Exactly(query.Severity));
@@ -51,10 +101,11 @@ public sealed class SlaBreachRepository(IMongoDatabase database)
         if (!string.IsNullOrWhiteSpace(query.Search))
         {
             var pattern = MongoText.Containing(query.Search);
-            filter &= F.Regex(x => x.Number, pattern) | F.Regex(x => x.Reference, pattern) | F.Regex(x => x.Title, pattern) | F.Regex(x => x.TrackerNumber, pattern);
+            filter &= F.Regex(x => x.Number, pattern) | F.Regex(x => x.Reference, pattern) | F.Regex(x => x.Title, pattern) | F.Regex(x => x.TrackerNumber, pattern)
+                      | F.Regex(x => x.BusinessService, pattern) | F.Regex(x => x.DefinitionName, pattern);
         }
 
-        return await Find(filter).SortByDescending(x => x.RaisedAt).Limit(Math.Clamp(query.Limit, 1, 1000)).ToListAsync(cancellationToken);
+        return filter;
     }
 
     public async Task<long> CountAsync(string? clientId, string status, IReadOnlyCollection<string>? recipientKeys, CancellationToken cancellationToken = default)

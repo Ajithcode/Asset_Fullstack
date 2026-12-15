@@ -12,8 +12,8 @@ namespace A360.SharedPlatform.Api.SlaEngine;
 /// moves timers On Track → At Risk → Breached: /api/sla-engine/trackers</item>
 /// <item>BreachAlerts — warnings and breaches, told in-app and to the Notification Engine, acknowledged, resolved or
 /// excluded from compliance: /api/sla-engine/breaches</item>
-/// <item>Reporting — compliance and breach figures by SLA, module, target or period, the dashboard and a CSV export:
-/// /api/sla-engine/reports</item>
+/// <item>Reporting — compliance and breach figures by SLA, module, target or period, the dashboard and a CSV export;
+/// the Reporting screen's charts, standard and custom reports (CSV / Excel) and Recent Reports: /api/sla-engine/reports</item>
 /// </list>
 /// Shared holds settings, numbering, condition matching and the notifier.
 /// </summary>
@@ -33,6 +33,9 @@ public static class SlaEngineModule
         services.AddScoped<SlaBreachRepository>();
         services.AddScoped<IMongoIndexConfigurator>(serviceProvider => serviceProvider.GetRequiredService<SlaBreachRepository>());
         services.AddScoped<SlaReportRepository>();
+        services.AddScoped<SlaReportRunRepository>();
+        services.AddScoped<IMongoIndexConfigurator>(serviceProvider => serviceProvider.GetRequiredService<SlaReportRunRepository>());
+        services.AddScoped<SlaReportBuilder>();
 
         services.AddSingleton<SlaNumbers>();
         services.AddSingleton<SlaNotifier>();

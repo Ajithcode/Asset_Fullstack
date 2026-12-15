@@ -45,10 +45,15 @@ public sealed class WorkflowTaskRepository(IMongoDatabase database)
         await Find(Filter(query)).SortBy(x => x.DueAt).ThenByDescending(x => x.AssignedAt)
             .Limit(Math.Clamp(query.Limit, 1, 1000)).ToListAsync(cancellationToken);
 
-    /// <summary>The ids of runs where any of these keys has (or had) a task.</summary>
-    public async Task<IReadOnlyList<string>> InstanceIdsForAsync(IReadOnlyCollection<string> assigneeKeys, string? clientId, CancellationToken cancellationToken = default) =>
-        (await Collection.DistinctAsync(x => x.InstanceId, Visible(clientId) & F.AnyIn(x => x.AssigneeKeys, assigneeKeys), cancellationToken: cancellationToken)
-            .ConfigureAwait(false)).ToList();
+    /// <summary>The ids of runs where any of these keys has (or had) a task; only tasks of <paramref name="status"/> / <paramref name="kind"/> when given.</summary>
+    public async Task<IReadOnlyList<string>> InstanceIdsForAsync(
+        IReadOnlyCollection<string> assigneeKeys, string? clientId, CancellationToken cancellationToken = default, string? status = null, string? kind = null)
+    {
+        var filter = Visible(clientId) & F.AnyIn(x => x.AssigneeKeys, assigneeKeys);
+        if (status is not null) filter &= F.Eq(x => x.Status, status);
+        if (kind is not null) filter &= F.Eq(x => x.Kind, kind);
+        return (await Collection.DistinctAsync(x => x.InstanceId, filter, cancellationToken: cancellationToken).ConfigureAwait(false)).ToList();
+    }
 
     private static FilterDefinition<WorkflowTask> Filter(WorkflowTaskQuery query)
     {

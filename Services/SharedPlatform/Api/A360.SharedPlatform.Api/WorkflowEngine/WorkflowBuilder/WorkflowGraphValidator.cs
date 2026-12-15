@@ -141,6 +141,11 @@ public static class WorkflowGraphValidator
             error(step.Key, "Each outcome may be listed once.");
         if (step.SlaHours is { } sla && (sla <= 0 || sla > 24 * 365)) error(step.Key, "SLA hours must be more than 0 and at most a year.");
         if (step.Escalations.Count > 0 && step.SlaHours is null) error(step.Key, "Escalations need an SLA on the step (they count from its due time).");
+        if (step.SlaCalendarCode is { } calendar)
+        {
+            if (step.SlaHours is null) error(step.Key, "A working calendar needs SLA hours on the step to count.");
+            if (calendar.Length > 50) error(step.Key, "The working calendar code is at most 50 characters.");
+        }
 
         foreach (var level in step.Escalations)
         {

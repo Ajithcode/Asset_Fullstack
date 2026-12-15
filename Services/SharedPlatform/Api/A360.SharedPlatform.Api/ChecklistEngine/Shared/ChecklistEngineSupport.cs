@@ -16,15 +16,29 @@ public sealed class ChecklistEngineSettings
 
     /// <summary>Front-end path of a checklist; {id} is replaced.</summary>
     public string RunLink { get; set; } = "/shared-platform/checklist-engine/checklists/{id}";
+
+    /// <summary>Modules a template can be reused in (Reusable Across Modules); a client may add more in configuration.</summary>
+    public List<string> Modules { get; set; } =
+        ["Maintenance", "Inspection", "Inventory", "Operations", "WIP", "Compliance", "Audit", "IoT", "Project", "Movement & Custody"];
+
+    /// <summary>What a template can apply to (Applicable To).</summary>
+    public List<string> ApplicableTo { get; set; } = ["Asset", "Location", "Facility", "Work Order", "Vehicle", "Project"];
+
+    /// <summary>SLA / Frequency choices of a template.</summary>
+    public List<string> Frequencies { get; set; } = ["On Demand", "Per Use", "Daily", "Weekly", "Fortnightly", "Monthly", "Quarterly", "Half-Yearly", "Yearly"];
+
+    /// <summary>Shared categories added when the service starts (only those missing; clients add their own).</summary>
+    public List<string> DefaultCategories { get; set; } =
+        ["Maintenance", "Compliance", "Safety", "Environment", "Operations", "Inventory", "Quality", "Calibration", "Facility"];
 }
 
-/// <summary>Record numbers from Administration › Numbering Sequences, falling back to CHI- / CHK- / CLR- counters.</summary>
+/// <summary>Record numbers from Administration › Numbering Sequences, falling back to ITM- / CHK- / CLR- counters.</summary>
 public sealed class ChecklistNumbers(INumberingService numbering)
 {
     public const string Module = "Shared Platform Services";
 
-    private static readonly NumberingDefault Item = new("platform_checklist_item", n => $"CHI-{n:D5}");
-    private static readonly NumberingDefault Template = new("platform_checklist_template", n => $"CHK-{n:D4}");
+    private static readonly NumberingDefault Item = new("platform_checklist_item", n => $"ITM-{n:D6}");
+    private static readonly NumberingDefault Template = new("platform_checklist_template", n => $"CHK-{n:D5}");
     private static readonly NumberingDefault Run = new("platform_checklist_run", n => $"CLR-{n:D6}");
 
     public Task<string> ItemAsync(string? clientId, CancellationToken cancellationToken) =>
@@ -35,6 +49,23 @@ public sealed class ChecklistNumbers(INumberingService numbering)
 
     public Task<string> RunAsync(string? clientId, CancellationToken cancellationToken) =>
         numbering.NextAsync(Module, "Checklist", Run, clientId, cancellationToken);
+
+    /// <summary>The code the next item would get (shown on the New Checklist Item form); not taken.</summary>
+    public Task<string?> NextItemCodeAsync(string? clientId, CancellationToken cancellationToken) => PeekAsync("Checklist Item", Item, clientId, cancellationToken);
+
+    /// <summary>The code the next template would get; not taken.</summary>
+    public Task<string?> NextTemplateCodeAsync(string? clientId, CancellationToken cancellationToken) => PeekAsync("Checklist Template", Template, clientId, cancellationToken);
+
+    private async Task<string?> PeekAsync(string recordType, NumberingDefault fallback, string? clientId, CancellationToken cancellationToken)
+    {
+        if (numbering is not NumberingService service)
+        {
+            return null;
+        }
+
+        var peek = await service.PeekAsync(Module, recordType, clientId, null, fallback.CounterName, cancellationToken);
+        return peek.NextNumber ?? fallback.Format(peek.CounterValue + 1);
+    }
 }
 
 /// <summary>
@@ -74,8 +105,23 @@ public static class ChecklistItemRules
             definition.MinValue = null;
             definition.MaxValue = null;
             definition.Unit = null;
+            definition.DataType = null;
+        }
+        else
+        {
+            definition.DataType = Canonical(definition.DataType, ChecklistDataTypes.All, ChecklistDataTypes.Number);
         }
 
+        if (definition.ResponseType != ChecklistResponseTypes.Text)
+        {
+            definition.MaxLength = null;
+            definition.Multiline = false;
+        }
+
+        definition.FileTypes = definition.ResponseType == ChecklistResponseTypes.Attachment
+            ? (definition.FileTypes ?? []).Where(t => !string.IsNullOrWhiteSpace(t))
+                .Select(t => Canonical(t, ChecklistFileTypes.All, t.Trim())).Distinct(StringComparer.OrdinalIgnoreCase).ToList()
+            : [];
         return definition;
     }
 
@@ -105,6 +151,16 @@ public static class ChecklistItemRules
                 break;
             case ChecklistResponseTypes.Numeric:
                 if (definition.MinValue is { } min && definition.MaxValue is { } max && min > max) errors.Add("The lowest passing value is above the highest.");
+                if (!ChecklistDataTypes.All.Contains(definition.DataType)) errors.Add($"Data type must be {string.Join(" or ", ChecklistDataTypes.All)}.");
+                if (definition.DataType == ChecklistDataTypes.Integer && (definition.MinValue % 1 is not (null or 0) || definition.MaxValue % 1 is not (null or 0)))
+                    errors.Add("Whole-number items need whole-number limits.");
+                if (definition.Unit?.Length > 20) errors.Add("Unit is at most 20 characters.");
+                break;
+            case ChecklistResponseTypes.Text:
+                if (definition.MaxLength is < 1 or > MaxAnswerLength) errors.Add($"Maximum length is 1–{MaxAnswerLength} characters.");
+                break;
+            case ChecklistResponseTypes.Attachment:
+                if (definition.FileTypes.Any(t => !ChecklistFileTypes.All.Contains(t))) errors.Add($"File types are {string.Join(", ", ChecklistFileTypes.All)}.");
                 break;
         }
 
@@ -132,12 +188,12 @@ public static class ChecklistItemRules
         if (value is null)
         {
             // A photo item is answered by its attachments.
-            return item.ResponseType == ChecklistResponseTypes.Photo && attachments.Count > 0 ? (null, ChecklistItemOutcomes.Recorded) : (null, null);
+            return ChecklistResponseTypes.IsFile(item.ResponseType) && attachments.Count > 0 ? (null, ChecklistItemOutcomes.Recorded) : (null, null);
         }
 
-        if (value.Length > MaxAnswerLength)
+        if (value.Length > (item.MaxLength ?? MaxAnswerLength))
         {
-            throw PlatformException.Invalid($"The answer to \"{item.Text}\" is longer than {MaxAnswerLength} characters.");
+            throw PlatformException.Invalid($"The answer to \"{item.Text}\" is longer than {item.MaxLength ?? MaxAnswerLength} characters.");
         }
 
         switch (item.ResponseType)
@@ -157,6 +213,11 @@ public static class ChecklistItemRules
                 if (!decimal.TryParse(value, NumberStyles.Number, CultureInfo.InvariantCulture, out var number))
                 {
                     throw PlatformException.Invalid($"\"{item.Text}\" needs a number.");
+                }
+
+                if (item.DataType == ChecklistDataTypes.Integer && number % 1 != 0)
+                {
+                    throw PlatformException.Invalid($"\"{item.Text}\" needs a whole number.");
                 }
 
                 var canonical = number.ToString(CultureInfo.InvariantCulture);
@@ -182,6 +243,32 @@ public static class ChecklistItemRules
             default:
                 return (value, ChecklistItemOutcomes.Recorded);
         }
+    }
+
+    /// <summary>How the answer box is shown, e.g. "Number (0 – 20 bar)", "Dropdown (Normal / Abnormal)", "File (Image / PDF)".</summary>
+    public static string InputTypeLabel(ChecklistItemDefinition item)
+    {
+        static string N(decimal? value) => value?.ToString("0.####", CultureInfo.InvariantCulture) ?? "";
+        var unit = item.Unit is null ? "" : $" {item.Unit}";
+        return item.ResponseType switch
+        {
+            ChecklistResponseTypes.Numeric => (item.DataType == ChecklistDataTypes.Integer ? "Whole number" : "Number") + (item.MinValue, item.MaxValue) switch
+            {
+                (null, null) => unit.Length > 0 ? $" ({unit.Trim()})" : "",
+                ({ } min, { } max) => $" ({N(min)} – {N(max)}{unit})",
+                ({ } min, null) => $" (≥ {N(min)}{unit})",
+                (null, { } max) => $" (≤ {N(max)}{unit})"
+            },
+            ChecklistResponseTypes.Choice => $"Dropdown ({string.Join(" / ", item.Options)})",
+            ChecklistResponseTypes.YesNo => "Yes / No",
+            ChecklistResponseTypes.PassFail => "Pass / Fail",
+            ChecklistResponseTypes.Text => (item.Multiline ? "Multiline Text" : "Text") + (item.MaxLength is { } length ? $" (≤ {length} chars)" : ""),
+            ChecklistResponseTypes.Date => "Date",
+            ChecklistResponseTypes.Photo => "Photo",
+            ChecklistResponseTypes.Attachment => "File" + (item.FileTypes.Count > 0 ? $" ({string.Join(" / ", item.FileTypes)})" : ""),
+            ChecklistResponseTypes.Signature => "Digital Signature",
+            _ => item.ResponseType
+        };
     }
 
     private static string OneOf(string value, IReadOnlyCollection<string> allowed, ChecklistItemDefinition item) =>

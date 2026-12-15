@@ -56,6 +56,22 @@ public sealed class ChecklistItemDefinition
     [BsonElement("unit")]
     public string? Unit { get; set; }
 
+    /// <summary>Numeric: Number (any) or Integer (whole numbers only); see <see cref="ChecklistDataTypes"/>.</summary>
+    [BsonElement("data_type")]
+    public string? DataType { get; set; }
+
+    /// <summary>Text: longest answer allowed (default and at most 4000).</summary>
+    [BsonElement("max_length")]
+    public int? MaxLength { get; set; }
+
+    /// <summary>Text: a multi-line box instead of one line.</summary>
+    [BsonElement("multiline")]
+    public bool Multiline { get; set; }
+
+    /// <summary>Attachment: the kinds of file accepted (Image, PDF, Document); empty = any.</summary>
+    [BsonElement("file_types")]
+    public List<string> FileTypes { get; set; } = [];
+
     /// <summary>Numeric: lowest passing value.</summary>
     [BsonElement("min_value")]
     public decimal? MinValue { get; set; }
@@ -105,7 +121,13 @@ public static class ChecklistResponseTypes
     public const string Photo = "Photo";
     public const string Signature = "Signature";
 
-    public static readonly string[] All = [PassFail, YesNo, Numeric, Choice, Text, Date, Photo, Signature];
+    /// <summary>A file (image, PDF …) attached as the answer.</summary>
+    public const string Attachment = "Attachment";
+
+    public static readonly string[] All = [PassFail, YesNo, Numeric, Choice, Text, Date, Photo, Signature, Attachment];
+
+    /// <summary>Types answered by attaching files instead of a value.</summary>
+    public static bool IsFile(string? type) => type is Photo or Attachment;
 
     /// <summary>Types whose answer can fail; the others only record information.</summary>
     public static bool CanFail(string? type) => type is PassFail or YesNo or Numeric or Choice;
@@ -136,4 +158,53 @@ public static class ChecklistItemStatus
     public const string Inactive = "Inactive";
 
     public static readonly string[] All = [Active, Inactive];
+}
+
+/// <summary>The item types as the Checklist Items screen names them, and the response type each one is.</summary>
+public static class ChecklistItemTypes
+{
+    public static readonly IReadOnlyList<(string Name, string ResponseType)> All =
+    [
+        ("Yes / No", ChecklistResponseTypes.YesNo),
+        ("Pass / Fail", ChecklistResponseTypes.PassFail),
+        ("Numeric", ChecklistResponseTypes.Numeric),
+        ("Single Select", ChecklistResponseTypes.Choice),
+        ("Text", ChecklistResponseTypes.Text),
+        ("Date", ChecklistResponseTypes.Date),
+        ("Photo", ChecklistResponseTypes.Photo),
+        ("Attachment", ChecklistResponseTypes.Attachment),
+        ("Signature", ChecklistResponseTypes.Signature)
+    ];
+
+    /// <summary>The response type for a screen name ("Single Select") or a response type ("Choice"); null when unknown.</summary>
+    public static string? ResponseTypeOf(string? itemType)
+    {
+        var value = itemType?.Trim();
+        if (string.IsNullOrEmpty(value)) return null;
+        return All.FirstOrDefault(t => t.Name.Equals(value, StringComparison.OrdinalIgnoreCase) || t.Name.Replace(" ", "").Equals(value.Replace(" ", ""), StringComparison.OrdinalIgnoreCase)).ResponseType
+               ?? ChecklistResponseTypes.All.FirstOrDefault(t => t.Equals(value, StringComparison.OrdinalIgnoreCase));
+    }
+
+    public static string NameOf(string responseType) => All.FirstOrDefault(t => t.ResponseType == responseType).Name ?? responseType;
+
+    /// <summary>Response types whose answer is a value someone enters (the "Variable Items" card).</summary>
+    public static bool IsVariable(string? responseType) =>
+        responseType is ChecklistResponseTypes.Numeric or ChecklistResponseTypes.Text or ChecklistResponseTypes.Date;
+}
+
+public static class ChecklistDataTypes
+{
+    public const string Number = "Number";
+    public const string Integer = "Integer";
+
+    public static readonly string[] All = [Number, Integer];
+}
+
+public static class ChecklistFileTypes
+{
+    public const string Image = "Image";
+    public const string Pdf = "PDF";
+    public const string Document = "Document";
+
+    public static readonly string[] All = [Image, Pdf, Document];
 }

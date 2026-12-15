@@ -6,20 +6,25 @@ using A360.Security;
 namespace A360.SharedPlatform.Api.WorkflowEngine.TasksInstances;
 
 /// <summary>Start by <see cref="DefinitionCode"/>, or by <see cref="Module"/> + <see cref="TriggerEvent"/>.</summary>
+/// <param name="RequiredBy">When the requester needs the decision.</param>
+/// <param name="EstimatedCost">Also given to conditions as data field "estimatedCost".</param>
 public sealed record StartWorkflowRequest(
     string? DefinitionCode, string? Module, string? TriggerEvent, string? RecordType, string? SourceId, string? SourceNumber, string? Title,
-    string? Link, string? Priority, Dictionary<string, JsonElement>? Data, string? RequestedBy);
+    string? Link, string? Priority, Dictionary<string, JsonElement>? Data, string? RequestedBy,
+    string? Description = null, DateTime? RequiredBy = null, decimal? EstimatedCost = null);
 
 public sealed record CancelWorkflowRequest(string? Reason);
 
 public sealed record WorkflowInstanceSummary(
     string Id, string Number, string DefinitionCode, string WorkflowName, int Version, string? SourceModule, string? RecordType,
     string? SourceId, string? SourceNumber, string? Title, string? Priority, string Status, string? CurrentStepKey, string? CurrentStepName,
-    string? Outcome, string? StartedBy, DateTime StartedAt, DateTime? CompletedAt)
+    string? Outcome, string? StartedBy, DateTime StartedAt, DateTime? CompletedAt, string WorkflowType, string? Description, DateTime? RequiredBy,
+    decimal? EstimatedCost)
 {
     public static WorkflowInstanceSummary From(WorkflowInstance i) => new(
         i.Id, i.Number, i.DefinitionCode, i.WorkflowName, i.Version, i.SourceModule, i.RecordType, i.SourceId, i.SourceNumber, i.Title,
-        i.Priority, i.Status ?? WorkflowInstanceStatus.Running, i.CurrentStepKey, i.CurrentStepName, i.Outcome, i.StartedBy, i.StartedAt, i.CompletedAt);
+        i.Priority, i.Status ?? WorkflowInstanceStatus.Running, i.CurrentStepKey, i.CurrentStepName, i.Outcome, i.StartedBy, i.StartedAt, i.CompletedAt,
+        WorkflowTypes.Of(i.WorkflowType), i.Description, i.RequiredBy, i.EstimatedCost);
 }
 
 public sealed record WorkflowInstanceResponse(
@@ -117,6 +122,8 @@ public static class WorkflowInstanceEndpoints
             var data = WorkflowEngineAccess.ToData(request.Data);
             var errors = WorkflowEngineAccess.CheckData(data);
             if (request.Title?.Length > 300) errors["Title"] = ["Title is at most 300 characters"];
+            if (request.Description?.Length > 4000) errors["Description"] = ["Description is at most 4000 characters"];
+            if (request.EstimatedCost is < 0) errors["EstimatedCost"] = ["Estimated cost can't be negative"];
             if (!caller.Actor.IsService && !string.IsNullOrWhiteSpace(request.RequestedBy)) errors["RequestedBy"] = ["Only another module may start a run for someone else"];
             if (errors.Count > 0)
             {
@@ -125,7 +132,8 @@ public static class WorkflowInstanceEndpoints
 
             var result = await runner.StartAsync(new StartWorkflowCommand(
                 request.DefinitionCode, request.Module, request.TriggerEvent, request.RecordType, request.SourceId, request.SourceNumber,
-                request.Title, request.Link, request.Priority, data, request.RequestedBy, caller.ClientId, caller.TenantId), caller.Actor, cancellationToken);
+                request.Title, request.Link, request.Priority, data, request.RequestedBy, caller.ClientId, caller.TenantId,
+                request.Description, AsUtc(request.RequiredBy), request.EstimatedCost), caller.Actor, cancellationToken);
             if (result.Created)
             {
                 await eventLogger.LogAsync(EntityName, result.Instance.Id, $"{result.Instance.Number} {result.Instance.WorkflowName}", EventAction.Submitted, cancellationToken);
@@ -164,7 +172,10 @@ public static class WorkflowInstanceEndpoints
             return Results.Ok(await ResponseAsync(instance, await tasks.ForInstanceAsync(instance.Id, cancellationToken), runner, caller, false, cancellationToken));
         });
 
-    private static async Task<WorkflowInstanceResponse> ResponseAsync(
+    public static DateTime? AsUtc(DateTime? value) =>
+        value is not { } at ? null : at.Kind == DateTimeKind.Unspecified ? DateTime.SpecifyKind(at, DateTimeKind.Utc) : at.ToUniversalTime();
+
+    public static async Task<WorkflowInstanceResponse> ResponseAsync(
         WorkflowInstance instance, IReadOnlyList<WorkflowTask> tasks, WorkflowRunner runner, PlatformCaller caller, bool created,
         CancellationToken cancellationToken)
     {

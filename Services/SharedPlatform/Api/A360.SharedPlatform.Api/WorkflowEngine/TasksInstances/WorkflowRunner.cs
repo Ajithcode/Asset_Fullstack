@@ -6,6 +6,7 @@ namespace A360.SharedPlatform.Api.WorkflowEngine.TasksInstances;
 
 /// <summary>Start a workflow by its code, or by the module event its published version listens to.</summary>
 /// <param name="RequestedBy">A service starting a run for a person names them here (user id or user name).</param>
+/// <param name="EstimatedCost">Also put in the run's data as "estimatedCost" (unless the data has it), so conditions can route on it.</param>
 public sealed record StartWorkflowCommand(
     string? DefinitionCode,
     string? Module,
@@ -19,7 +20,10 @@ public sealed record StartWorkflowCommand(
     IReadOnlyDictionary<string, string?>? Data,
     string? RequestedBy,
     string? ClientId,
-    string? TenantId);
+    string? TenantId,
+    string? Description = null,
+    DateTime? RequiredBy = null,
+    decimal? EstimatedCost = null);
 
 public sealed record StartWorkflowResult(WorkflowInstance Instance, bool Created);
 
@@ -39,6 +43,7 @@ public sealed class WorkflowRunner(
     WorkflowTaskRepository tasks,
     WorkflowNumbers numbers,
     WorkflowNotifier notifier,
+    WorkflowTaskSla taskSla,
     WorkflowEngineSettings settings,
     TimeProvider? clock = null)
 {
@@ -95,7 +100,11 @@ public sealed class WorkflowRunner(
                     Title = Clean(command.Title) ?? version.Name,
                     Link = Clean(command.Link),
                     Priority = Clean(command.Priority) ?? version.Priority ?? "Medium",
-                    Data = (command.Data ?? new Dictionary<string, string?>()).ToDictionary(p => p.Key.Trim(), p => p.Value),
+                    Data = DataOf(command),
+                    WorkflowType = WorkflowTypes.Of(version.WorkflowType ?? definition.WorkflowType),
+                    Description = Clean(command.Description),
+                    RequiredBy = command.RequiredBy,
+                    EstimatedCost = command.EstimatedCost,
                     StartedBy = requester,
                     StartedByKeys = requesterKeys,
                     StartedAt = now,
@@ -137,6 +146,19 @@ public sealed class WorkflowRunner(
 
             return new StartWorkflowResult(existing, false);
         }
+    }
+
+    public const string EstimatedCostField = "estimatedCost";
+
+    private static Dictionary<string, string?> DataOf(StartWorkflowCommand command)
+    {
+        var data = (command.Data ?? new Dictionary<string, string?>()).ToDictionary(p => p.Key.Trim(), p => p.Value);
+        if (command.EstimatedCost is { } cost && !data.Keys.Any(k => k.Equals(EstimatedCostField, StringComparison.OrdinalIgnoreCase)))
+        {
+            data[EstimatedCostField] = cost.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        }
+
+        return data;
     }
 
     private async Task<WorkflowDefinition> FindDefinitionAsync(StartWorkflowCommand command, CancellationToken cancellationToken)
@@ -416,20 +438,18 @@ public sealed class WorkflowRunner(
             groups = [(groups.SelectMany(g => g.Users).ToList(), groups.SelectMany(g => g.Roles).ToList())];
         }
 
-        var escalations = step.Escalations.OrderBy(e => e.AfterHours).Select((level, index) =>
+        var sla = await taskSla.PlanAsync(instance, step, now, cancellationToken);
+        if (sla.Warning is not null)
         {
-            var targets = level.To.Select(a => Resolve(a, instance)).ToList();
-            return new WorkflowTaskEscalation
+            instance.History.Add(new WorkflowHistoryEntry
             {
-                Level = index + 1, AfterHours = level.AfterHours, Action = level.Action,
-                Users = targets.SelectMany(t => t.Users).Distinct(StringComparer.OrdinalIgnoreCase).ToList(),
-                Roles = targets.SelectMany(t => t.Roles).Distinct(StringComparer.OrdinalIgnoreCase).ToList()
-            };
-        }).ToList();
+                At = now, StepKey = step.Key, StepName = step.Name, Action = WorkflowHistoryActions.Note, By = "system", Remarks = sla.Warning
+            });
+        }
 
         for (var slot = 0; slot < groups.Count; slot++)
         {
-            var due = step.SlaHours is { } hours ? now.AddHours(hours) : (DateTime?)null;
+            var due = sla.DueAt;
             var task = new WorkflowTask
             {
                 Id = MongoObjectId.Create(),
@@ -457,11 +477,11 @@ public sealed class WorkflowRunner(
                 RequestedByKeys = instance.StartedByKeys,
                 AssignedAt = now,
                 DueAt = due,
+                CalendarCode = sla.CalendarCode,
+                SlaRuleCode = sla.RuleCode,
+                AtRiskAt = sla.AtRiskAt,
                 SlaState = due is null ? WorkflowSlaStates.None : WorkflowSlaStates.OnTrack,
-                Escalations = escalations.Select(e => new WorkflowTaskEscalation
-                {
-                    Level = e.Level, AfterHours = e.AfterHours, Action = e.Action, Users = [.. e.Users], Roles = [.. e.Roles]
-                }).ToList(),
+                Escalations = Escalations(sla, instance, groups[slot]),
                 Status = WorkflowTaskStatus.Open,
                 ClientId = instance.ClientId,
                 TenantId = instance.TenantId,
@@ -474,6 +494,20 @@ public sealed class WorkflowRunner(
             await notifier.TaskAssignedAsync(task, now, cancellationToken);
         }
     }
+
+    /// <summary>The planned escalation levels with their targets resolved for one task (Assignee = the task's own assignees).</summary>
+    private static List<WorkflowTaskEscalation> Escalations(TaskSlaPlan sla, WorkflowInstance instance, (List<string> Users, List<string> Roles) assignees) =>
+        sla.Escalations.Select((level, index) =>
+        {
+            var targets = level.To.Select(a => a.Type == WorkflowAssigneeTypes.CurrentAssignee ? assignees : Resolve(a, instance)).ToList();
+            return new WorkflowTaskEscalation
+            {
+                Level = index + 1, Name = level.Name, AfterHours = level.AfterHours, FromAssignment = level.FromAssignment, EscalateAt = level.EscalateAt,
+                Action = level.Action,
+                Users = targets.SelectMany(t => t.Users).Distinct(StringComparer.OrdinalIgnoreCase).ToList(),
+                Roles = targets.SelectMany(t => t.Roles).Distinct(StringComparer.OrdinalIgnoreCase).ToList()
+            };
+        }).ToList();
 
     private static (List<string> Users, List<string> Roles) Resolve(WorkflowAssignee assignee, WorkflowInstance instance)
     {

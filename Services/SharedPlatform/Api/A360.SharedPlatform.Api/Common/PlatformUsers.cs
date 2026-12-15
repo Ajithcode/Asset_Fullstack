@@ -43,6 +43,30 @@ public sealed class PlatformUsers(IMongoDatabase database)
         return documents.Select(From).ToList();
     }
 
+    /// <summary>Display names of these users (by user id or user name, any case); unknown ones are left out.</summary>
+    public async Task<Dictionary<string, string>> NamesAsync(IEnumerable<string?> keys, CancellationToken cancellationToken)
+    {
+        var wanted = keys.Where(k => !string.IsNullOrWhiteSpace(k)).Select(k => k!.Trim()).Distinct(StringComparer.OrdinalIgnoreCase).Take(500).ToList();
+        var names = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        if (wanted.Count == 0)
+        {
+            return names;
+        }
+
+        var values = new BsonArray(wanted);
+        var documents = await database.GetCollection<BsonDocument>(Collection)
+            .Find(F.Ne("is_deleted", true) & (F.In("user_id", values) | F.In("username", values)), new FindOptions { Collation = IgnoreCase })
+            .ToListAsync(cancellationToken);
+        foreach (var user in documents.Select(From))
+        {
+            var name = user.Name ?? user.UserName ?? user.Key;
+            if (user.UserId is not null) names.TryAdd(user.UserId, name);
+            if (user.UserName is not null) names.TryAdd(user.UserName, name);
+        }
+
+        return names;
+    }
+
     private static PlatformUser From(BsonDocument document)
     {
         string? Text(string field) =>

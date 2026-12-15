@@ -31,7 +31,8 @@ public static class CalendarEngineModule
     public static WebApplication MapCalendarEngineModule(this WebApplication app)
     {
         app.MapWorkingCalendarEndpoints();  // Working Calendar
-        app.MapHolidayCalendarEndpoints();  // Holiday Calendar
+        app.MapHolidayCalendarEndpoints();  // Holiday Calendar (the lists)
+        app.MapHolidayEndpoints();          // Holiday Calendar screen (holiday by holiday)
         return app;
     }
 }

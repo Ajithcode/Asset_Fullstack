@@ -132,12 +132,16 @@ public sealed class SlaReportRepository(IMongoDatabase database)
             SlaReportGroups.Module => ("$source_module", "$source_module"),
             SlaReportGroups.Target => (targetKey, targetName),
             SlaReportGroups.RecordType => ("$record_type", "$record_type"),
+            SlaReportGroups.Service => (IfNull("$business_service", "$source_module"), IfNull("$business_service", "$source_module")),
+            SlaReportGroups.Priority => (IfNull("$priority_level", "(none)"), IfNull("$priority_level", "(none)")),
             SlaReportGroups.Day => (Date("%Y-%m-%d"), Date("%Y-%m-%d")),
             SlaReportGroups.Week => (Date("%G-W%V"), Date("%G-W%V")),
             SlaReportGroups.Month => (Date("%Y-%m"), Date("%Y-%m")),
             _ => ("$definition_code", "$definition_name")
         };
     }
+
+    private static BsonValue IfNull(string field, BsonValue otherwise) => new BsonDocument("$ifNull", new BsonArray { field, otherwise });
 
     private static string? Text(BsonValue value) => value.IsString ? value.AsString : value.IsBsonNull ? null : value.ToString();
 

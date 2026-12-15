@@ -31,6 +31,30 @@ public sealed class ChecklistTemplate : BaseEntity
     [BsonElement("asset_categories")]
     public List<string> AssetCategories { get; set; } = [];
 
+    /// <summary>Free tags the search box also matches.</summary>
+    [BsonElement("tags")]
+    public List<string> Tags { get; set; } = [];
+
+    /// <summary>What the checklist is filled in for: Asset, Location, Work Order …; see ChecklistEngineSettings.ApplicableTo.</summary>
+    [BsonElement("applicable_to")]
+    public string? ApplicableTo { get; set; }
+
+    /// <summary>SLA / Frequency: how often it is done (Daily, Weekly, … On Demand).</summary>
+    [BsonElement("frequency")]
+    public string? Frequency { get; set; }
+
+    /// <summary>Version label of the draft, e.g. "v1.0"; publishing gives it to the new version (or the next minor one when taken).</summary>
+    [BsonElement("version_label")]
+    public string? VersionLabel { get; set; }
+
+    /// <summary>Number of Items planned when the template was created (the draft's real count is shown once it has items).</summary>
+    [BsonElement("planned_item_count")]
+    public int? PlannedItemCount { get; set; }
+
+    /// <summary>The live version's label (e.g. "v2.1").</summary>
+    [BsonElement("published_version_label")]
+    public string? PublishedVersionLabel { get; set; }
+
     [BsonElement("draft")]
     public ChecklistTemplateContent Draft { get; set; } = new();
 
@@ -131,6 +155,10 @@ public sealed class ChecklistTemplateVersion : BaseEntity
     [BsonElement("version")]
     public int Version { get; set; }
 
+    /// <summary>e.g. "v2.1".</summary>
+    [BsonElement("label")]
+    public string? Label { get; set; }
+
     [BsonElement("content")]
     public ChecklistTemplateContent Content { get; set; } = new();
 
@@ -157,4 +185,26 @@ public static class ChecklistTemplateStatus
     public const string Draft = "Draft";
     public const string Published = "Published";
     public const string Archived = "Archived";
+
+    /// <summary>How the screens name the statuses: Draft, Active (published), Inactive (archived).</summary>
+    public const string Active = "Active";
+    public const string Inactive = "Inactive";
+
+    public static readonly string[] ScreenStatuses = [Draft, Active, Inactive];
+
+    public static string ScreenName(string? status) => status switch
+    {
+        Published => Active,
+        Archived => Inactive,
+        _ => Draft
+    };
+
+    /// <summary>The stored status for a screen or stored name; null when unknown.</summary>
+    public static string? Stored(string? status) => status?.Trim().ToLowerInvariant() switch
+    {
+        "draft" => Draft,
+        "active" or "published" => Published,
+        "inactive" or "archived" => Archived,
+        _ => null
+    };
 }

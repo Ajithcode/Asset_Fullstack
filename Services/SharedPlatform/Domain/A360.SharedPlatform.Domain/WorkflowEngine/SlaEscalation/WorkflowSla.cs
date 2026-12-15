@@ -8,8 +8,24 @@ public sealed class WorkflowTaskEscalation
     [BsonElement("level")]
     public int Level { get; set; }
 
+    /// <summary>e.g. "Team Lead" (from an escalation template); null for a step's own levels.</summary>
+    [BsonElement("name")]
+    public string? Name { get; set; }
+
+    /// <summary>Hours after the due time; or, when <see cref="FromAssignment"/>, after the task was assigned.</summary>
     [BsonElement("after_hours")]
     public double AfterHours { get; set; }
+
+    /// <summary>The level comes from an SLA rule's escalation template: its hours count from assignment, not from the due time.</summary>
+    [BsonElement("from_assignment")]
+    public bool FromAssignment { get; set; }
+
+    /// <summary>
+    /// When the level applies, worked out when the task was made (in its working calendar when it has one). Always set
+    /// for template levels; null for a 24×7 step level, which applies at due time + <see cref="AfterHours"/>.
+    /// </summary>
+    [BsonElement("escalate_at")]
+    public DateTime? EscalateAt { get; set; }
 
     [BsonElement("action")]
     public string Action { get; set; } = null!;

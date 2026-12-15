@@ -114,6 +114,23 @@ public sealed class SlaBreach : BaseEntity
 
     [BsonElement("revision")]
     public long Revision { get; set; } = 1;
+
+    [BsonElement("business_service")]
+    public string? BusinessService { get; set; }
+
+    [BsonElement("priority_level")]
+    public string? PriorityLevel { get; set; }
+
+    /// <summary>What happened, as people describe it on the alert (none: a description is made from the alert).</summary>
+    [BsonElement("description")]
+    public string? Description { get; set; }
+
+    /// <summary>User key of the person working on it (the record's first assignee until changed).</summary>
+    [BsonElement("assigned_to")]
+    public string? AssignedTo { get; set; }
+
+    [BsonElement("assigned_to_name")]
+    public string? AssignedToName { get; set; }
 }
 
 public sealed class SlaBreachEntry

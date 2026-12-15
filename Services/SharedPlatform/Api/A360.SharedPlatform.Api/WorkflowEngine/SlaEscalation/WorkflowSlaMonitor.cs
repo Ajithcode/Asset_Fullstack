@@ -7,6 +7,8 @@ public sealed record WorkflowSlaScanResult(int Scanned, int StateChanges, int Br
 /// SLA &amp; Escalation: keeps each open task's SLA state current (On Track, At Risk once
 /// <see cref="WorkflowEngineSettings.AtRiskPercent"/> of its time has passed, Breached once due) and applies the step's
 /// escalation levels as their hours after the due time pass: Notify tells the targets, Reassign hands them the task.
+/// A task whose step names a working calendar counts only working hours; its At Risk and escalation times were worked
+/// out in that calendar when it was made, so a scan needs no calendar.
 /// Every change is conditional on the task being unchanged, so scans running side by side apply each change once.
 /// </summary>
 public sealed class WorkflowSlaMonitor(
@@ -32,11 +34,20 @@ public sealed class WorkflowSlaMonitor(
             return WorkflowSlaStates.Breached;
         }
 
+        if (task.AtRiskAt is { } atRisk)
+        {
+            // Business hours: worked out in the task's working calendar when it was made.
+            return now >= atRisk ? WorkflowSlaStates.AtRisk : WorkflowSlaStates.OnTrack;
+        }
+
         var allowed = due - task.AssignedAt;
         return allowed > TimeSpan.Zero && now >= task.AssignedAt + allowed * (Math.Clamp(atRiskPercent, 1, 100) / 100.0)
             ? WorkflowSlaStates.AtRisk
             : WorkflowSlaStates.OnTrack;
     }
+
+    /// <summary>When an escalation level applies: its stored time (working calendar), else due time + its hours.</summary>
+    public static DateTime EscalateAt(WorkflowTaskEscalation level, DateTime due) => level.EscalateAt ?? due.AddHours(level.AfterHours);
 
     public async Task<WorkflowSlaScanResult> ScanAsync(CancellationToken cancellationToken)
     {
@@ -74,7 +85,7 @@ public sealed class WorkflowSlaMonitor(
         while (task.DueAt is { } due && task.EscalationLevel < task.Escalations.Count)
         {
             var level = task.Escalations[task.EscalationLevel];
-            if (now < due.AddHours(level.AfterHours))
+            if (now < EscalateAt(level, due))
             {
                 break;
             }

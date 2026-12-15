@@ -29,11 +29,57 @@ public sealed class ChecklistTemplateRepository(IMongoDatabase database)
         if (!string.IsNullOrWhiteSpace(search))
         {
             var pattern = MongoText.Containing(search);
-            query &= F.Regex(x => x.Name, pattern) | F.Regex(x => x.Code, pattern) | F.Regex(x => x.Description, pattern);
+            query &= F.Regex(x => x.Name, pattern) | F.Regex(x => x.Code, pattern) | F.Regex(x => x.Description, pattern)
+                     | F.Regex(x => x.Category, pattern) | F.Regex("tags", pattern);
         }
 
         return await Find(query).SortBy(x => x.Name).Limit(500).ToListAsync(cancellationToken);
     }
+
+    /// <summary>Every visible template: for the summary cards and the per-category counts.</summary>
+    public async Task<IReadOnlyList<ChecklistTemplate>> AllVisibleAsync(string? clientId, CancellationToken cancellationToken = default) =>
+        await Find(Visible(clientId)).ToListAsync(cancellationToken);
+
+    /// <summary>
+    /// Reusable Across Modules: templates mapped to modules (all templates when <paramref name="includeUnmapped"/>),
+    /// newest change first.
+    /// </summary>
+    public async Task<IReadOnlyList<ChecklistTemplate>> MappingsAsync(
+        string? clientId, string? module, string? category, string? status, string? search, bool includeUnmapped, CancellationToken cancellationToken = default)
+    {
+        var query = Visible(clientId);
+        if (!includeUnmapped) query &= F.SizeGt(x => x.Modules, 0);
+        if (!string.IsNullOrWhiteSpace(module)) query &= F.Regex("modules", MongoText.Exactly(module));
+        if (!string.IsNullOrWhiteSpace(category)) query &= F.Regex(x => x.Category, MongoText.Exactly(category));
+        if (!string.IsNullOrWhiteSpace(status)) query &= F.Regex(x => x.Status, MongoText.Exactly(status));
+        if (!string.IsNullOrWhiteSpace(search))
+        {
+            var pattern = MongoText.Containing(search);
+            query &= F.Regex(x => x.Name, pattern) | F.Regex(x => x.Code, pattern) | F.Regex("modules", pattern);
+        }
+
+        return await Find(query).SortByDescending(x => x.UpdatedAt).Limit(1000).ToListAsync(cancellationToken);
+    }
+
+    /// <summary>How many templates (drafts) use each library item id (the "Used In" column).</summary>
+    public async Task<Dictionary<string, int>> ItemUsageAsync(string? clientId, CancellationToken cancellationToken = default)
+    {
+        var templates = await Find(Visible(clientId) & F.Exists("draft.sections.items.library_item_id"))
+            .Project(x => x.Draft).ToListAsync(cancellationToken);
+        return templates
+            .SelectMany(draft => draft.AllItems().Select(x => x.Item.LibraryItemId).Where(id => id is not null).Distinct())
+            .GroupBy(id => id!).ToDictionary(g => g.Key, g => g.Count());
+    }
+
+    /// <summary>Templates (the client's own) of this category.</summary>
+    public async Task<long> CountInCategoryAsync(string category, string? clientId, CancellationToken cancellationToken = default) =>
+        await Collection.CountDocumentsAsync(Visible(clientId) & F.Regex(x => x.Category, MongoText.Exactly(category)), cancellationToken: cancellationToken);
+
+    /// <summary>Gives the templates of one category another name (a category was renamed).</summary>
+    public async Task RenameCategoryAsync(string from, string to, string? clientId, CancellationToken cancellationToken = default) =>
+        await Collection.UpdateManyAsync(
+            F.Eq(x => x.IsDeleted, false) & F.Eq(x => x.ClientId, clientId) & F.Regex(x => x.Category, MongoText.Exactly(from)),
+            Builders<ChecklistTemplate>.Update.Set(x => x.Category, to), cancellationToken: cancellationToken);
 
     public async Task<ChecklistTemplate?> GetVisibleAsync(string id, string? clientId, CancellationToken cancellationToken = default) =>
         MongoObjectId.IsValid(id) ? await Find(Visible(clientId) & F.Eq(x => x.Id, id)).FirstOrDefaultAsync(cancellationToken) : null;

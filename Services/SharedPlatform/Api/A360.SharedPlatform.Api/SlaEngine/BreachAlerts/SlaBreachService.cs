@@ -42,6 +42,7 @@ public sealed class SlaBreachService(
             TrackerId = tracker.Id, TrackerNumber = tracker.Number, SourceModule = tracker.SourceModule, RecordType = tracker.RecordType, RecordId = tracker.RecordId,
             Reference = tracker.Reference, Title = tracker.Title, AssetId = tracker.AssetId, Link = tracker.Link,
             DefinitionCode = tracker.DefinitionCode, DefinitionName = tracker.DefinitionName,
+            BusinessService = tracker.BusinessService ?? tracker.SourceModule, PriorityLevel = tracker.PriorityLevel, AssignedTo = tracker.AssignedUsers.FirstOrDefault(),
             TargetKey = timer.Key, TargetName = timer.Name, TargetMinutes = timer.TargetMinutes, CalendarCode = tracker.CalendarCode, DueAt = timer.DueAt, RaisedAt = now,
             NotifiedUsers = users, NotifiedRoles = roles, RecipientKeys = SlaText.Keys(users, roles),
             Status = SlaBreachStatus.Open, ClientId = tracker.ClientId, TenantId = tracker.TenantId, CreatedAt = now, CreatedBy = Actor,
@@ -103,6 +104,84 @@ public sealed class SlaBreachService(
         var now = Now();
         Resolve(breach, resolution, actor.Name, now);
         await SaveOrConflictAsync(breach, actor.Name, now, cancellationToken);
+        return breach;
+    }
+
+    /// <summary>
+    /// The alert's details panel: its status (In Progress acknowledges it, Resolved resolves it and needs remarks; an alert
+    /// can't go back to Open), its description and who works on it (they may then see and act on it).
+    /// </summary>
+    public async Task<SlaBreach> UpdateAsync(
+        string id, SlaBreachUpdate update, PlatformActor actor, bool canManage, string? clientId, CancellationToken cancellationToken)
+    {
+        var breach = await ForActorAsync(id, actor, canManage, clientId, cancellationToken);
+        var now = Now();
+        var changed = false;
+
+        if (update.Description is not null)
+        {
+            var description = SlaText.Clean(update.Description);
+            if (description?.Length > 2000) throw PlatformException.Invalid("Description is at most 2000 characters.");
+            if (description is null) throw PlatformException.Invalid("Description is required.");
+            if (description != breach.Description)
+            {
+                breach.Description = description;
+                breach.History.Add(new SlaBreachEntry { At = now, Action = "Updated", By = actor.Name, Remarks = "Description changed" });
+                changed = true;
+            }
+        }
+
+        if (update.AssigneeKey is { } assignee && !assignee.Equals(breach.AssignedTo, StringComparison.OrdinalIgnoreCase))
+        {
+            breach.AssignedTo = assignee;
+            breach.AssignedToName = update.AssigneeName;
+            var key = "user:" + assignee.Trim().ToLowerInvariant();
+            if (!breach.RecipientKeys.Contains(key)) breach.RecipientKeys.Add(key);
+            breach.History.Add(new SlaBreachEntry { At = now, Action = "Assigned", By = actor.Name, Remarks = update.AssigneeName ?? assignee });
+            changed = true;
+        }
+
+        var status = update.Status is null ? null
+            : SlaBreachBoardStatus.All.Append(SlaBreachStatus.Acknowledged).FirstOrDefault(s => s.Equals(update.Status.Trim(), StringComparison.OrdinalIgnoreCase))
+              ?? throw PlatformException.Invalid("Status is Open, In Progress or Resolved.");
+        if (status == SlaBreachStatus.Acknowledged) status = SlaBreachBoardStatus.InProgress;
+        var unchanged = status is null
+                        || (status == SlaBreachBoardStatus.Open && breach.Status == SlaBreachStatus.Open)
+                        || (status == SlaBreachBoardStatus.InProgress && breach.Status == SlaBreachStatus.Acknowledged)
+                        || (status == SlaBreachBoardStatus.Resolved && breach.Status == SlaBreachStatus.Resolved)
+                        || (status == SlaBreachBoardStatus.AtRisk && SlaBreachBoardStatus.Of(breach) == SlaBreachBoardStatus.AtRisk);
+        if (!unchanged)
+        {
+            if (breach.Status == SlaBreachStatus.Resolved)
+            {
+                throw PlatformException.Conflict($"{breach.Number} is resolved.");
+            }
+
+            switch (status)
+            {
+                case SlaBreachBoardStatus.InProgress when breach.Status == SlaBreachStatus.Open:
+                    breach.Status = SlaBreachStatus.Acknowledged;
+                    breach.AcknowledgedBy = actor.Name;
+                    breach.AcknowledgedAt = now;
+                    breach.History.Add(new SlaBreachEntry { At = now, Action = SlaBreachActions.Acknowledged, By = actor.Name, Remarks = SlaText.Clean(update.Remarks) });
+                    break;
+                case SlaBreachBoardStatus.Resolved:
+                    Resolve(breach, SlaText.Clean(update.Remarks) ?? throw PlatformException.Invalid("Say how it was resolved (Remarks)."), actor.Name, now);
+                    break;
+                case SlaBreachBoardStatus.AtRisk:
+                    throw PlatformException.Invalid("At Risk is set by the SLA monitor.");
+                default:
+                    throw PlatformException.Conflict($"{breach.Number} can't go back to {status}.");
+            }
+
+            changed = true;
+        }
+
+        if (changed)
+        {
+            await SaveOrConflictAsync(breach, actor.Name, now, cancellationToken);
+        }
+
         return breach;
     }
 
@@ -211,3 +290,6 @@ public sealed class SlaBreachService(
         }
     }
 }
+
+/// <summary>Changes to an alert from its details panel; null: unchanged. The assignee is an active user found by the caller.</summary>
+public sealed record SlaBreachUpdate(string? Status, string? Description, string? AssigneeKey, string? AssigneeName, string? Remarks);

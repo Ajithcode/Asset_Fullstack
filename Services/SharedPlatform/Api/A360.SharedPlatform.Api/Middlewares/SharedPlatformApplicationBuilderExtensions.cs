@@ -4,6 +4,7 @@ using A360.SharedPlatform.Api.DocumentEngine;
 using A360.SharedPlatform.Api.IotEngine;
 using A360.SharedPlatform.Api.RbacSecurityEngine;
 using A360.SharedPlatform.Api.IntegrationEngine;
+using A360.SharedPlatform.Api.IssueExceptionEngine;
 using A360.SharedPlatform.Api.NumberingEngine;
 using A360.SharedPlatform.Api.ReportingEngine;
 using A360.SharedPlatform.Api.SignatureEngine;
@@ -33,6 +34,7 @@ public static class SharedPlatformApplicationBuilderExtensions
         app.MapWorkflowEngineModule();
         app.MapChecklistEngineModule();
         app.MapNotificationEngineModule();
+        app.MapIssueExceptionEngineModule();
         app.MapSlaEngineModule();
         app.MapCalendarEngineModule();
         app.MapNumberingEngineModule();

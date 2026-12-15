@@ -101,6 +101,14 @@ public sealed class SlaTracker : BaseEntity
 
     [BsonElement("revision")]
     public long Revision { get; set; } = 1;
+
+    /// <summary>The SLA's business service (else the module), for monitoring and reports.</summary>
+    [BsonElement("business_service")]
+    public string? BusinessService { get; set; }
+
+    /// <summary>The record's priority (its data's "priority", else the SLA's).</summary>
+    [BsonElement("priority_level")]
+    public string? PriorityLevel { get; set; }
 }
 
 /// <summary>The clock of one target of a record.</summary>

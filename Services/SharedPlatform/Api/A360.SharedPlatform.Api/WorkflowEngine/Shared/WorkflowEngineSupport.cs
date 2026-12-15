@@ -30,6 +30,9 @@ public sealed class WorkflowEngineSettings
 
     public string TaskInstanceLink { get; set; } = "/shared-platform/workflow-engine/task-instances/{id}";
 
+    /// <summary>Currency of approval requests' estimated cost (shown on the New Approval Request form).</summary>
+    public string Currency { get; set; } = "INR";
+
     /// <summary>Modules offered in the Create Task form (any other module name is accepted too).</summary>
     public List<string> TaskModules { get; set; } =
     [
@@ -47,6 +50,8 @@ public sealed class WorkflowNumbers(INumberingService numbering)
     private static readonly NumberingDefault Instance = new("platform_workflow_instance", n => $"WFI-{n:D6}");
     private static readonly NumberingDefault Task = new("platform_workflow_task", n => $"WFT-{n:D6}");
     private static readonly NumberingDefault TaskInstance = new("platform_workflow_task_instance", n => $"WI-{n:D6}");
+    private static readonly NumberingDefault SlaRule = new("platform_workflow_sla_rule", n => $"SLR-{n:D4}");
+    private static readonly NumberingDefault EscalationTemplate = new("platform_workflow_escalation_template", n => $"ESC-{n:D4}");
 
     public Task<string> DefinitionAsync(string? clientId, CancellationToken cancellationToken) =>
         numbering.NextAsync(Module, "Workflow Definition", Definition, clientId, cancellationToken);
@@ -56,6 +61,14 @@ public sealed class WorkflowNumbers(INumberingService numbering)
 
     public Task<string> TaskAsync(string? clientId, CancellationToken cancellationToken) =>
         numbering.NextAsync(Module, "Workflow Task", Task, clientId, cancellationToken);
+
+    /// <summary>SLA &amp; Escalation rules (SLR-0001).</summary>
+    public Task<string> SlaRuleAsync(string? clientId, CancellationToken cancellationToken) =>
+        numbering.NextAsync(Module, "Workflow SLA Rule", SlaRule, clientId, cancellationToken);
+
+    /// <summary>Escalation templates (ESC-0001).</summary>
+    public Task<string> EscalationTemplateAsync(string? clientId, CancellationToken cancellationToken) =>
+        numbering.NextAsync(Module, "Workflow Escalation Template", EscalationTemplate, clientId, cancellationToken);
 
     /// <summary>Tasks created by hand under Tasks / Instances (WI-000001).</summary>
     public Task<string> TaskInstanceAsync(string? clientId, CancellationToken cancellationToken) =>
@@ -110,15 +123,21 @@ public sealed class WorkflowNotifier(IOutbox outbox, WorkflowEngineSettings sett
             task.ClientId,
             at), cancellationToken);
 
+    private string EscalationMessage(WorkflowTask task, WorkflowTaskEscalation level, DateTime at)
+    {
+        var waiting = task.DueAt is { } due && at < due
+            ? $"{task.Number} has waited since {task.AssignedAt:dd MMM yyyy HH:mm} UTC (due {due:dd MMM yyyy HH:mm} UTC)"
+            : $"{task.Number} is overdue since {task.DueAt:dd MMM yyyy HH:mm} UTC";
+        return level.Action == WorkflowEscalationActions.Reassign ? $"{waiting} and is now assigned to you." : $"{waiting} and still waits for {Describe(task)}.";
+    }
+
     public Task EscalatedAsync(WorkflowTask task, WorkflowTaskEscalation level, DateTime at, CancellationToken cancellationToken) =>
         PublishAsync(new NotificationEvent(
             $"wf-task:{task.Id}:escalation:{level.Level}",
             NotificationEventTypes.WorkflowTaskEscalated,
             SourceModule,
-            $"Escalated (level {level.Level}): {task.StepName} — {task.Title ?? task.WorkflowName}",
-            level.Action == WorkflowEscalationActions.Reassign
-                ? $"{task.Number} is overdue since {task.DueAt:dd MMM yyyy HH:mm} UTC and is now assigned to you."
-                : $"{task.Number} is overdue since {task.DueAt:dd MMM yyyy HH:mm} UTC and still waiting for {Describe(task)}.",
+            $"Escalated (level {level.Level}{(level.Name is null ? "" : $" {level.Name}")}): {task.StepName} — {task.Title ?? task.WorkflowName}",
+            EscalationMessage(task, level, at),
             NotificationSeverities.High,
             null,
             task.Number,

@@ -34,6 +34,12 @@ public static class WorkflowEngineModule
 
         services.AddSingleton<WorkflowNumbers>();
         services.AddScoped<WorkflowNotifier>();
+        services.AddScoped<WorkflowSlaCalendar>(); // business-hours SLAs through the Calendar Engine
+        services.AddScoped<WorkflowTaskSla>();
+        services.AddScoped<WorkflowSlaRuleRepository>();
+        services.AddScoped<IMongoIndexConfigurator>(serviceProvider => serviceProvider.GetRequiredService<WorkflowSlaRuleRepository>());
+        services.AddScoped<WorkflowEscalationTemplateRepository>();
+        services.AddScoped<IMongoIndexConfigurator>(serviceProvider => serviceProvider.GetRequiredService<WorkflowEscalationTemplateRepository>());
         services.AddScoped<WorkflowRunner>();
         services.AddScoped<WorkflowTaskInstanceService>();
         services.AddScoped<WorkflowSlaMonitor>();
@@ -48,7 +54,10 @@ public static class WorkflowEngineModule
         app.MapWorkflowTaskEndpoints();         // Approvals
         app.MapWorkflowInstanceEndpoints();     // Tasks / Instances: workflow runs
         app.MapWorkflowTaskInstanceEndpoints(); // Tasks / Instances: tasks created by hand (Create Task)
+        app.MapApprovalRequestEndpoints();      // Approvals screen: new request, tabs, cards, bulk decide
         app.MapWorkflowSlaEndpoints();          // SLA & Escalation
+        app.MapWorkflowSlaRuleEndpoints();      // SLA & Escalation: SLA rules (policies)
+        app.MapEscalationTemplateEndpoints();   // SLA & Escalation: escalation templates
         return app;
     }
 }

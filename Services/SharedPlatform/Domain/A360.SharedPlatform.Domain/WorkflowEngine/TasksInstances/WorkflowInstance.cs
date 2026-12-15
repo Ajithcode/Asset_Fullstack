@@ -50,6 +50,22 @@ public sealed class WorkflowInstance : BaseEntity
     [BsonElement("priority")]
     public string? Priority { get; set; }
 
+    /// <summary>The workflow's type when the run started (see <see cref="WorkflowBuilder.WorkflowTypes"/>).</summary>
+    [BsonElement("workflow_type")]
+    public string? WorkflowType { get; set; }
+
+    /// <summary>What is asked for (the New Approval Request form's Description).</summary>
+    [BsonElement("description")]
+    public string? Description { get; set; }
+
+    /// <summary>When the requester needs the decision (date).</summary>
+    [BsonElement("required_by")]
+    public DateTime? RequiredBy { get; set; }
+
+    /// <summary>Estimated cost of what is asked for; also in <see cref="Data"/> as "estimatedCost" for conditions.</summary>
+    [BsonElement("estimated_cost")]
+    public decimal? EstimatedCost { get; set; }
+
     /// <summary>Values the conditions read (amount, site, category, ...); keys match case-insensitively. Decisions may add to them.</summary>
     [BsonElement("data")]
     public Dictionary<string, string?> Data { get; set; } = [];
@@ -132,4 +148,7 @@ public static class WorkflowHistoryActions
     public const string Escalated = "Escalated";
     public const string Finished = "Finished";
     public const string Cancelled = "Cancelled";
+
+    /// <summary>Something the run should remember, e.g. an SLA calendar that could not be used.</summary>
+    public const string Note = "Note";
 }

@@ -61,6 +61,13 @@ public sealed class WorkflowStep
     [BsonElement("sla_hours")]
     public double? SlaHours { get; set; }
 
+    /// <summary>
+    /// Working calendar (Calendar Engine code) the SLA counts in: SLA and escalation hours are then working hours, so
+    /// nights, weekends and holidays don't count. None = every hour (24×7).
+    /// </summary>
+    [BsonElement("sla_calendar_code")]
+    public string? SlaCalendarCode { get; set; }
+
     /// <summary>What happens when a task of this step is still open after its due time.</summary>
     [BsonElement("escalations")]
     public List<WorkflowEscalationLevel> Escalations { get; set; } = [];
@@ -164,6 +171,9 @@ public static class WorkflowAssigneeTypes
     public const string User = "User";
     public const string Requester = "Requester";
     public const string DataField = "DataField";
+
+    /// <summary>Escalation templates only: whoever has the task at the time (e.g. a reminder to them).</summary>
+    public const string CurrentAssignee = "Assignee";
 
     public static readonly string[] All = [Role, User, Requester, DataField];
 }

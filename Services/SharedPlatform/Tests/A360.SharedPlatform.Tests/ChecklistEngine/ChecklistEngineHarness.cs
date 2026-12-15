@@ -20,6 +20,8 @@ public sealed class ChecklistEngineHarness
     public required ChecklistBindingRepository Bindings { get; init; }
     public required ChecklistRunRepository Runs { get; init; }
     public required ChecklistRunner Runner { get; init; }
+    public required ChecklistCategoryRepository Categories { get; init; }
+    public required ChecklistNumbers Numbers { get; init; }
 
     public static async Task<ChecklistEngineHarness> CreateAsync(MongoFixture mongo, ChecklistEngineSettings? settings = null)
     {
@@ -35,6 +37,8 @@ public sealed class ChecklistEngineHarness
         await versions.CreateIndexesAsync();
         await bindings.CreateIndexesAsync();
         await runs.CreateIndexesAsync();
+        var categories = new ChecklistCategoryRepository(database);
+        await categories.CreateIndexesAsync();
         foreach (var name in new[] { MongoOutbox.CollectionName, MongoSequenceGenerator.CollectionName })
         {
             await database.CreateCollectionAsync(name);
@@ -44,7 +48,7 @@ public sealed class ChecklistEngineHarness
         var numbers = new ChecklistNumbers(new NumberingService(database, new MongoSequenceGenerator(database)));
         return new ChecklistEngineHarness
         {
-            Database = database, Clock = clock, Library = library, Templates = templates, Versions = versions, Bindings = bindings, Runs = runs,
+            Database = database, Clock = clock, Library = library, Templates = templates, Versions = versions, Bindings = bindings, Runs = runs, Categories = categories, Numbers = numbers,
             Runner = new ChecklistRunner(mongo.Client, templates, versions, bindings, runs, numbers, notifier, clock)
         };
     }

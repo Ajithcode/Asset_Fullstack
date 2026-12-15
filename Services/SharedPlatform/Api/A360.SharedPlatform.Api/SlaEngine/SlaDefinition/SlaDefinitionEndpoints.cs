@@ -6,10 +6,30 @@ using A360.Security;
 
 namespace A360.SharedPlatform.Api.SlaEngine.SlaDefinition;
 
+/// <summary>
+/// An SLA as the SLA Definition screen fills it (Name, BusinessService, PriorityLevel, ResponseTarget, ResolutionTarget,
+/// ApplicableTo, Status, Description) or in full (module, record type, conditions, any targets, alerts, calendar).
+/// </summary>
+/// <param name="Priority">Precedence when several SLAs match a record (higher wins), not the record priority: that is <paramref name="PriorityLevel"/>.</param>
 /// <param name="CalendarCode">Working calendar the targets count in (Calendar Engine); none or empty: every hour (24×7).</param>
+/// <param name="SourceModule">The module whose records it covers; none: those record types from any module.</param>
+/// <param name="RecordType">The kind of record; none: the first of <paramref name="ApplicableTo"/>.</param>
+/// <param name="PriorityLevel">The record priority it is for (Critical, High, Medium, Normal, Low): it covers records whose data says that priority.</param>
 public sealed record SaveSlaDefinitionRequest(
     string? Code, string? Name, string? Description, string? Status, string? SourceModule, string? RecordType, int? Priority,
-    List<SlaCondition>? Conditions, List<SlaTargetDefinition>? Targets, SlaAlertSettings? Alerts, string? CalendarCode);
+    List<SlaCondition>? Conditions, List<SlaTargetDefinition>? Targets, SlaAlertSettings? Alerts, string? CalendarCode,
+    string? BusinessService = null, string? PriorityLevel = null, List<string>? ApplicableTo = null, SlaTargetInput? ResponseTarget = null,
+    SlaTargetInput? ResolutionTarget = null);
+
+/// <summary>A target as entered: a number and its unit (min, hrs, days).</summary>
+public sealed record SlaTargetInput(int? Value, string? Unit);
+
+/// <param name="Action">Activate, Expire, Deactivate or Delete.</param>
+public sealed record SlaDefinitionBulkRequest(List<string>? Ids, string? Action);
+
+public sealed record SlaBulkOutcome(string Id, string? Code, string? Name, string? Reason);
+
+public sealed record SlaDefinitionCards(int Total, int Active, int Draft, int Inactive, int Expired);
 
 public sealed record SlaMatchRequest(string? SourceModule, string? RecordType, Dictionary<string, string>? Data, DateTime? StartedAt);
 
@@ -28,9 +48,16 @@ public static class SlaDefinitionEndpoints
     {
         var group = routes.MapGroup("/api/sla-engine/definitions").WithTags("SLA Engine · SLA Definition");
         group.MapGet("", SearchAsync).WithName("GetSlaDefinitions");
+        group.MapGet("/summary", SummaryAsync).WithName("GetSlaDefinitionSummary");
+        group.MapPost("/bulk", BulkAsync).WithName("BulkActOnSlaDefinitions");
         group.MapGet("/options", (SlaEngineSettings settings) => Results.Ok(new
         {
             Statuses = SlaPolicyStatus.All,
+            settings.BusinessServices,
+            Priorities = SlaPriorityLevels.All,
+            ApplicableTo = settings.RecordTypes,
+            Units = SlaTimeUnits.All,
+            BulkActions = BulkActions,
             Operators = SlaConditionOperators.All,
             Severities = NotificationSeverities.All,
             settings.DefaultAtRiskPercent,
@@ -43,13 +70,90 @@ public static class SlaDefinitionEndpoints
         group.MapDelete("/{id}", DeleteAsync).WithName("DeleteSlaDefinition");
     }
 
-    private static Task<IResult> SearchAsync(
-        string? sourceModule, string? recordType, string? status, string? search, HttpContext context, SlaPolicyRepository definitions,
-        ICurrentUserAccessor currentUser, ICallerAccessProvider access, CancellationToken cancellationToken) =>
-        PlatformAccess.RunAsync(context, currentUser, access, cancellationToken, async caller =>
-            Results.Ok(await definitions.SearchAsync(caller.ClientId, sourceModule, recordType, status, search, cancellationToken)), A360Actions.View);
+    private static readonly string[] BulkActions = ["Activate", "Expire", "Deactivate", "Delete"];
 
-    private static Task<IResult> GetAsync(
+    /// <summary>The SLA policies list: filter by business service (Service), priority, status, module, record type; search name, code or service.</summary>
+    internal static Task<IResult> SearchAsync(
+        string? sourceModule, string? recordType, string? status, string? search, string? businessService, string? priority, HttpContext context,
+        SlaPolicyRepository definitions, ICurrentUserAccessor currentUser, ICallerAccessProvider access, CancellationToken cancellationToken) =>
+        PlatformAccess.RunAsync(context, currentUser, access, cancellationToken, async caller =>
+            Results.Ok(await definitions.SearchAsync(caller.ClientId, sourceModule, recordType, status, search, cancellationToken, businessService, priority)),
+            A360Actions.View);
+
+    /// <summary>The cards: Total SLA Policies, Active SLAs, In Draft, Inactive, Expired.</summary>
+    internal static Task<IResult> SummaryAsync(
+        HttpContext context, SlaPolicyRepository definitions, ICurrentUserAccessor currentUser, ICallerAccessProvider access, CancellationToken cancellationToken) =>
+        PlatformAccess.RunAsync(context, currentUser, access, cancellationToken, async caller =>
+        {
+            var counts = await definitions.CountByStatusAsync(caller.ClientId, cancellationToken);
+            int Of(string status) => counts.GetValueOrDefault(status);
+            return Results.Ok(new SlaDefinitionCards(counts.Values.Sum(), Of(SlaPolicyStatus.Active), Of(SlaPolicyStatus.Draft), Of(SlaPolicyStatus.Inactive),
+                Of(SlaPolicyStatus.Expired)));
+        }, A360Actions.View);
+
+    /// <summary>
+    /// The selected rows: Activate, Expire (retire; running clocks finish), Deactivate or Delete (needs the delete
+    /// permission; an SLA still timing open records is skipped). Each SLA that can't be changed is listed with the reason.
+    /// </summary>
+    internal static Task<IResult> BulkAsync(
+        SlaDefinitionBulkRequest request, HttpContext context, SlaPolicyRepository definitions, SlaTrackerRepository trackers, ICurrentUserAccessor currentUser,
+        ICallerAccessProvider access, IEventLogger eventLogger, CancellationToken cancellationToken) =>
+        PlatformAccess.RunAsync(context, currentUser, access, cancellationToken, async caller =>
+        {
+            var action = BulkActions.FirstOrDefault(a => a.Equals(request.Action?.Trim(), StringComparison.OrdinalIgnoreCase));
+            var ids = (request.Ids ?? []).Where(id => !string.IsNullOrWhiteSpace(id)).Select(id => id.Trim()).Distinct().ToList();
+            if (action is null || ids.Count is 0 or > 200)
+            {
+                return Results.ValidationProblem(new Dictionary<string, string[]>
+                {
+                    [action is null ? "Action" : "Ids"] = [action is null ? $"Action is one of {string.Join(", ", BulkActions)}" : "Select 1 to 200 SLAs"]
+                });
+            }
+
+            if (!caller.Allows(action == "Delete" ? A360Actions.Delete : A360Actions.Edit))
+            {
+                return PlatformAccess.Forbidden($"You may not {action.ToLowerInvariant()} SLAs.");
+            }
+
+            var found = (await definitions.GetManyVisibleAsync(ids, caller.ClientId, cancellationToken)).ToDictionary(d => d.Id);
+            var done = new List<SlaBulkOutcome>();
+            var skipped = new List<SlaBulkOutcome>();
+            var now = DateTime.UtcNow;
+            foreach (var id in ids)
+            {
+                if (!found.TryGetValue(id, out var definition) || (definition.ClientId != caller.ClientId && !caller.Actor.FullAccess))
+                {
+                    skipped.Add(new SlaBulkOutcome(id, null, null, "Not found"));
+                    continue;
+                }
+
+                var target = action switch { "Activate" => SlaPolicyStatus.Active, "Expire" => SlaPolicyStatus.Expired, "Deactivate" => SlaPolicyStatus.Inactive, _ => null };
+                string? reason = null;
+                if (target is not null && definition.Status == target) reason = $"Already {target}";
+                else if (target == SlaPolicyStatus.Active && definition.Targets.Count == 0) reason = "It has no targets";
+                else if (target is null && await trackers.CountOpenForDefinitionAsync(definition.Id, cancellationToken) is var open and > 0)
+                    reason = $"Still times {open} open record(s); expire it instead";
+
+                if (reason is not null)
+                {
+                    skipped.Add(new SlaBulkOutcome(id, definition.Code, definition.Name, reason));
+                    continue;
+                }
+
+                if (target is null) definition.IsDeleted = true;
+                else definition.Status = target;
+                definition.UpdatedAt = now;
+                definition.UpdatedBy = caller.Actor.Name;
+                await definitions.UpdateAsync(definition.Id, definition, cancellationToken);
+                await eventLogger.LogAsync(Entity, definition.Id, $"{definition.Code} {definition.Name}",
+                    target is null ? EventAction.Deleted : $"{action}d", cancellationToken);  // Activated, Expired, Deactivated
+                done.Add(new SlaBulkOutcome(id, definition.Code, definition.Name, null));
+            }
+
+            return Results.Ok(new { Action = action, Done = done, Skipped = skipped });
+        });
+
+    internal static Task<IResult> GetAsync(
         string id, HttpContext context, SlaPolicyRepository definitions, SlaTrackerRepository trackers, ICurrentUserAccessor currentUser,
         ICallerAccessProvider access, CancellationToken cancellationToken) =>
         PlatformAccess.RunAsync(context, currentUser, access, cancellationToken, async caller =>
@@ -58,7 +162,7 @@ public static class SlaDefinitionEndpoints
                 : Results.NotFound(), A360Actions.View);
 
     /// <summary>Which SLA a record would fall under, and when its targets would be at risk and due (nothing is saved).</summary>
-    private static Task<IResult> MatchAsync(
+    internal static Task<IResult> MatchAsync(
         SlaMatchRequest request, HttpContext context, SlaTrackerService service, SlaTimeSource times, ICurrentUserAccessor currentUser,
         ICallerAccessProvider access, SlaEngineSettings settings, CancellationToken cancellationToken) =>
         PlatformAccess.RunAsync(context, currentUser, access, cancellationToken, async caller =>
@@ -82,9 +186,9 @@ public static class SlaDefinitionEndpoints
             return Results.Ok(new { Matched = true, Definition = definition, time.CalendarCode, Warning = warning, Targets = targets });
         }, A360Actions.View);
 
-    private static Task<IResult> CreateAsync(
+    internal static Task<IResult> CreateAsync(
         SaveSlaDefinitionRequest request, HttpContext context, SlaPolicyRepository definitions, WorkCalendarRepository calendars, SlaNumbers numbers,
-        ICurrentUserAccessor currentUser, ICallerAccessProvider access, IEventLogger eventLogger, CancellationToken cancellationToken) =>
+        SlaEngineSettings settings, ICurrentUserAccessor currentUser, ICallerAccessProvider access, IEventLogger eventLogger, CancellationToken cancellationToken) =>
         PlatformAccess.RunAsync(context, currentUser, access, cancellationToken, async caller =>
         {
             var now = DateTime.UtcNow;
@@ -93,7 +197,7 @@ public static class SlaDefinitionEndpoints
                 Status = SlaPolicyStatus.Active, ClientId = caller.ClientId, TenantId = caller.TenantId, CreatedAt = now, CreatedBy = caller.Actor.Name,
                 UpdatedAt = now, UpdatedBy = caller.Actor.Name
             };
-            if (await ApplyAsync(definition, request, definitions, calendars, caller, cancellationToken) is { Count: > 0 } errors)
+            if (await ApplyAsync(definition, request, definitions, calendars, settings, caller, cancellationToken) is { Count: > 0 } errors)
             {
                 return Results.ValidationProblem(errors);
             }
@@ -104,9 +208,9 @@ public static class SlaDefinitionEndpoints
             return Results.Created($"/api/sla-engine/definitions/{definition.Id}", definition);
         }, A360Actions.Create);
 
-    private static Task<IResult> UpdateAsync(
+    internal static Task<IResult> UpdateAsync(
         string id, SaveSlaDefinitionRequest request, HttpContext context, SlaPolicyRepository definitions, WorkCalendarRepository calendars,
-        ICurrentUserAccessor currentUser, ICallerAccessProvider access, IEventLogger eventLogger, CancellationToken cancellationToken) =>
+        SlaEngineSettings settings, ICurrentUserAccessor currentUser, ICallerAccessProvider access, IEventLogger eventLogger, CancellationToken cancellationToken) =>
         PlatformAccess.RunAsync(context, currentUser, access, cancellationToken, async caller =>
         {
             if (await definitions.GetVisibleAsync(id, caller.ClientId, cancellationToken) is not { } definition
@@ -115,7 +219,7 @@ public static class SlaDefinitionEndpoints
                 return Results.NotFound();
             }
 
-            if (await ApplyAsync(definition, request, definitions, calendars, caller, cancellationToken) is { Count: > 0 } errors)
+            if (await ApplyAsync(definition, request, definitions, calendars, settings, caller, cancellationToken) is { Count: > 0 } errors)
             {
                 return Results.ValidationProblem(errors);
             }
@@ -127,7 +231,7 @@ public static class SlaDefinitionEndpoints
             return Results.Ok(definition);
         }, A360Actions.Edit);
 
-    private static Task<IResult> DeleteAsync(
+    internal static Task<IResult> DeleteAsync(
         string id, HttpContext context, SlaPolicyRepository definitions, SlaTrackerRepository trackers, ICurrentUserAccessor currentUser,
         ICallerAccessProvider access, IEventLogger eventLogger, CancellationToken cancellationToken) =>
         PlatformAccess.RunAsync(context, currentUser, access, cancellationToken, async caller =>
@@ -155,16 +259,61 @@ public static class SlaDefinitionEndpoints
             return Results.NoContent();
         }, A360Actions.Delete);
 
-    private static async Task<Dictionary<string, string[]>> ApplyAsync(
-        SlaPolicy definition, SaveSlaDefinitionRequest request, SlaPolicyRepository definitions, WorkCalendarRepository calendars, PlatformCaller caller,
-        CancellationToken cancellationToken)
+    internal static async Task<Dictionary<string, string[]>> ApplyAsync(
+        SlaPolicy definition, SaveSlaDefinitionRequest request, SlaPolicyRepository definitions, WorkCalendarRepository calendars, SlaEngineSettings settings,
+        PlatformCaller caller, CancellationToken cancellationToken)
     {
         var errors = new Dictionary<string, string[]>();
         void Add(string field, string message) => errors[field] = errors.TryGetValue(field, out var list) ? [.. list, message] : [message];
 
         if (string.IsNullOrWhiteSpace(request.Name) || request.Name.Trim().Length > 150) Add("Name", "Name is required (at most 150 characters)");
-        if (string.IsNullOrWhiteSpace(request.SourceModule) || request.SourceModule.Trim().Length > 100) Add("SourceModule", "Module is required (at most 100 characters)");
-        if (string.IsNullOrWhiteSpace(request.RecordType) || request.RecordType.Trim().Length > 100) Add("RecordType", "Record type is required (at most 100 characters)");
+        if (request.SourceModule?.Trim().Length > 100) Add("SourceModule", "Module is at most 100 characters");
+        if (request.RecordType?.Trim().Length > 100) Add("RecordType", "Record type is at most 100 characters");
+
+        // The screen's fields: business service, priority, applicable to and the two targets with their units.
+        var screen = request.BusinessService is not null || request.PriorityLevel is not null || request.ResponseTarget is not null
+                     || request.ResolutionTarget is not null || request.ApplicableTo is { Count: > 0 };
+        string? businessService = null;
+        if (SlaText.Clean(request.BusinessService) is { } wantedService)
+        {
+            businessService = settings.BusinessServices.FirstOrDefault(b => b.Equals(wantedService, StringComparison.OrdinalIgnoreCase));
+            if (businessService is null) Add("BusinessService", $"Business Service is one of {string.Join(", ", settings.BusinessServices)}");
+        }
+        else if (screen) Add("BusinessService", "Business Service is required");
+
+        string? priorityLevel = null;
+        if (SlaText.Clean(request.PriorityLevel) is { } wantedPriority)
+        {
+            priorityLevel = SlaPriorityLevels.All.FirstOrDefault(p => p.Equals(wantedPriority, StringComparison.OrdinalIgnoreCase));
+            if (priorityLevel is null) Add("PriorityLevel", $"Priority is one of {string.Join(", ", SlaPriorityLevels.All)}");
+        }
+        else if (screen) Add("PriorityLevel", "Priority is required");
+
+        var applicable = SlaText.List(request.ApplicableTo)
+            .Select(a => settings.RecordTypes.FirstOrDefault(r => r.Equals(a, StringComparison.OrdinalIgnoreCase)) ?? a).ToList();
+        if (applicable.Count > 20 || applicable.Any(a => a.Length > 100)) Add("ApplicableTo", "At most 20 record types of at most 100 characters");
+        var recordType = SlaText.Clean(request.RecordType) ?? applicable.FirstOrDefault();
+        if (recordType is null) Add(screen ? "ApplicableTo" : "RecordType", screen ? "Pick what the SLA applies to" : "Record type is required");
+        else if (!applicable.Contains(recordType, StringComparer.OrdinalIgnoreCase)) applicable.Insert(0, recordType);
+
+        SlaTargetDefinition? ScreenTarget(SlaTargetInput? input, string key, string name)
+        {
+            if (input is null) return null;
+            var unit = SlaTimeUnits.Of(input.Unit);
+            if (input.Value is not { } value || value < 1 || unit is null)
+            {
+                Add(name + "Target", $"{name} Target is a number above 0 with a unit ({string.Join(", ", SlaTimeUnits.All)})");
+                return null;
+            }
+
+            var minutes = SlaTimeUnits.ToMinutes(value, unit);
+            if (minutes > 525600) Add(name + "Target", $"{name} Target is at most 365 days");
+            var before = definition.Targets?.FirstOrDefault(t => t.Key == key);
+            return new SlaTargetDefinition { Key = key, Name = name, TargetMinutes = minutes, Value = value, Unit = unit, AtRiskPercent = before?.AtRiskPercent };
+        }
+
+        var response = ScreenTarget(request.ResponseTarget, SlaTargetKeys.Response, "Response");
+        var resolution = ScreenTarget(request.ResolutionTarget, SlaTargetKeys.Resolution, "Resolution");
         if (request.Description?.Length > 2000) Add("Description", "Description is at most 2000 characters");
         if (request.Priority is < 0 or > 1000) Add("Priority", "Priority is 0 to 1000");
 
@@ -177,7 +326,7 @@ public static class SlaDefinitionEndpoints
 
         var status = request.Status is null ? definition.Status ?? SlaPolicyStatus.Active
             : SlaPolicyStatus.All.FirstOrDefault(s => s.Equals(request.Status.Trim(), StringComparison.OrdinalIgnoreCase));
-        if (status is null) Add("Status", "Status is Active or Inactive");
+        if (status is null) Add("Status", $"Status is one of {string.Join(", ", SlaPolicyStatus.All)}");
 
         var conditions = request.Conditions ?? [];
         if (conditions.Count > 20) Add("Conditions", "At most 20 conditions");
@@ -194,7 +343,18 @@ public static class SlaDefinitionEndpoints
                 Add("Conditions", $"{condition.Field}: give a value to compare with");
         }
 
-        var targets = request.Targets ?? [];
+        var targets = request.Targets ?? (screen ? [.. definition.Targets ?? []] : []);
+        foreach (var given in new[] { response, resolution }.OfType<SlaTargetDefinition>())
+        {
+            targets = [.. targets.Where(t => !string.Equals(t.Key?.Trim(), given.Key, StringComparison.OrdinalIgnoreCase)), given];
+        }
+
+        if (screen && request.ResponseTarget is null && !targets.Any(t => string.Equals(t.Key?.Trim(), SlaTargetKeys.Response, StringComparison.OrdinalIgnoreCase)))
+            Add("ResponseTarget", "Response Target is required");
+        if (screen && request.ResolutionTarget is null && !targets.Any(t => string.Equals(t.Key?.Trim(), SlaTargetKeys.Resolution, StringComparison.OrdinalIgnoreCase)))
+            Add("ResolutionTarget", "Resolution Target is required");
+        targets = [.. targets.OrderBy(t => string.Equals(t.Key?.Trim(), SlaTargetKeys.Response, StringComparison.OrdinalIgnoreCase) ? 0
+            : string.Equals(t.Key?.Trim(), SlaTargetKeys.Resolution, StringComparison.OrdinalIgnoreCase) ? 1 : 2)];
         if (targets.Count is 0 or > 10) Add("Targets", "An SLA has 1 to 10 targets");
         foreach (var target in targets)
         {
@@ -205,6 +365,12 @@ public static class SlaDefinitionEndpoints
             if (target.Name.Length is 0 or > 100) Add("Targets", $"{label}: a name is required (at most 100 characters)");
             if (target.TargetMinutes is < 1 or > 525600) Add("Targets", $"{label}: the target is 1 minute to 365 days");
             if (target.AtRiskPercent is < 1 or > 99) Add("Targets", $"{label}: at risk after 1 to 99 percent of the time");
+            target.Unit = SlaTimeUnits.Of(target.Unit);
+            if (target.Unit is null || target.Value is not { } entered || SlaTimeUnits.ToMinutes(entered, target.Unit) != target.TargetMinutes)
+            {
+                target.Value = null;  // not entered in a unit (or it doesn't match the minutes): shown from the minutes
+                target.Unit = null;
+            }
         }
 
         foreach (var duplicate in targets.GroupBy(t => t.Key).Where(g => g.Key.Length > 0 && g.Count() > 1))
@@ -239,8 +405,11 @@ public static class SlaDefinitionEndpoints
         definition.Name = request.Name!.Trim();
         definition.Description = SlaText.Clean(request.Description);
         definition.Status = status;
-        definition.SourceModule = request.SourceModule!.Trim();
-        definition.RecordType = request.RecordType!.Trim();
+        definition.SourceModule = SlaText.Clean(request.SourceModule)!;  // none: any module
+        definition.RecordType = recordType!;
+        definition.ApplicableTo = applicable;
+        definition.BusinessService = businessService;
+        definition.PriorityLevel = priorityLevel;
         definition.Priority = request.Priority ?? definition.Priority;
         definition.Conditions = conditions;
         definition.Targets = targets;

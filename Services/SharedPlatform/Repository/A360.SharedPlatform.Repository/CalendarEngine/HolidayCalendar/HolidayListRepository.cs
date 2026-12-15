@@ -51,6 +51,18 @@ public sealed class HolidayListRepository(IMongoDatabase database)
         return await Find(query).AnyAsync(cancellationToken);
     }
 
+    /// <summary>Saves the list only if nobody saved it since it was read (same UpdatedAt).</summary>
+    public async Task<bool> ReplaceIfUnchangedAsync(HolidayList list, DateTime? expectedUpdatedAt, CancellationToken cancellationToken = default)
+    {
+        var result = await Collection.ReplaceOneAsync(F.Eq(x => x.Id, list.Id) & F.Eq(x => x.UpdatedAt, expectedUpdatedAt), list, cancellationToken: cancellationToken);
+        return result.MatchedCount == 1;
+    }
+
+    /// <summary>The regions the visible holiday calendars are for.</summary>
+    public async Task<IReadOnlyList<string>> RegionsAsync(string? clientId, CancellationToken cancellationToken = default) =>
+        (await Find(Visible(clientId)).Project(x => x.Region).ToListAsync(cancellationToken))
+        .Where(r => !string.IsNullOrWhiteSpace(r)).Select(r => r!).Distinct(StringComparer.OrdinalIgnoreCase).Order().ToList();
+
     public Task CreateIndexesAsync(CancellationToken cancellationToken = default) =>
         Collection.Indexes.CreateOneAsync(
             new CreateIndexModel<HolidayList>(

@@ -20,16 +20,20 @@ public sealed class SlaPolicyRepository(IMongoDatabase database)
     }
 
     public async Task<IReadOnlyList<SlaPolicy>> SearchAsync(
-        string? clientId, string? sourceModule, string? recordType, string? status, string? search, CancellationToken cancellationToken = default)
+        string? clientId, string? sourceModule, string? recordType, string? status, string? search, CancellationToken cancellationToken = default,
+        string? businessService = null, string? priorityLevel = null)
     {
         var query = Visible(clientId);
+        if (!string.IsNullOrWhiteSpace(businessService)) query &= F.Regex(x => x.BusinessService, MongoText.Exactly(businessService));
+        if (!string.IsNullOrWhiteSpace(priorityLevel)) query &= F.Regex(x => x.PriorityLevel, MongoText.Exactly(priorityLevel));
         if (!string.IsNullOrWhiteSpace(sourceModule)) query &= F.Regex(x => x.SourceModule, MongoText.Exactly(sourceModule));
         if (!string.IsNullOrWhiteSpace(recordType)) query &= F.Regex(x => x.RecordType, MongoText.Exactly(recordType));
         if (!string.IsNullOrWhiteSpace(status)) query &= F.Regex(x => x.Status, MongoText.Exactly(status));
         if (!string.IsNullOrWhiteSpace(search))
         {
             var pattern = MongoText.Containing(search);
-            query &= F.Regex(x => x.Code, pattern) | F.Regex(x => x.Name, pattern) | F.Regex(x => x.SourceModule, pattern) | F.Regex(x => x.RecordType, pattern);
+            query &= F.Regex(x => x.Code, pattern) | F.Regex(x => x.Name, pattern) | F.Regex(x => x.SourceModule, pattern) | F.Regex(x => x.RecordType, pattern)
+                     | F.Regex(x => x.BusinessService, pattern);
         }
 
         return await Find(query).SortBy(x => x.SourceModule).ThenBy(x => x.RecordType).ThenByDescending(x => x.Priority).ToListAsync(cancellationToken);
@@ -54,12 +58,28 @@ public sealed class SlaPolicyRepository(IMongoDatabase database)
     public async Task<IReadOnlyList<string>> CodesUsingCalendarAsync(string calendarCode, CancellationToken cancellationToken = default) =>
         await Find(F.Eq(x => x.IsDeleted, false) & F.Regex(x => x.CalendarCode, MongoText.Exactly(calendarCode))).Project(x => x.Code).ToListAsync(cancellationToken);
 
-    /// <summary>Active SLAs for records of this module and type, best first (priority, then the client's own).</summary>
+    /// <summary>
+    /// Active SLAs for records of this module and type, best first (precedence, then the client's own, then the most
+    /// specific). An SLA without a module covers that type of record from any module; its type is its record type or any of
+    /// its Applicable To.
+    /// </summary>
     public async Task<IReadOnlyList<SlaPolicy>> CandidatesAsync(string? clientId, string sourceModule, string recordType, CancellationToken cancellationToken = default) =>
         (await Find(Visible(clientId) & F.Eq(x => x.Status, SlaPolicyStatus.Active)
-                    & F.Regex(x => x.SourceModule, MongoText.Exactly(sourceModule)) & F.Regex(x => x.RecordType, MongoText.Exactly(recordType)))
+                    & (F.Regex(x => x.SourceModule, MongoText.Exactly(sourceModule)) | F.Eq(x => x.SourceModule, null) | F.Eq(x => x.SourceModule, ""))
+                    & (F.Regex(x => x.RecordType, MongoText.Exactly(recordType)) | F.Regex("applicable_to", MongoText.Exactly(recordType))))
             .ToListAsync(cancellationToken))
-        .OrderByDescending(p => p.Priority).ThenByDescending(p => p.ClientId is not null).ThenByDescending(p => p.Conditions.Count).ToList();
+        .OrderByDescending(p => p.Priority).ThenByDescending(p => p.ClientId is not null)
+        .ThenByDescending(p => !string.IsNullOrEmpty(p.SourceModule)).ThenByDescending(p => p.PriorityLevel is not null).ThenByDescending(p => p.Conditions.Count).ToList();
+
+    /// <summary>How many of the visible SLAs are in each status.</summary>
+    public async Task<Dictionary<string, int>> CountByStatusAsync(string? clientId, CancellationToken cancellationToken = default)
+    {
+        var groups = await Collection.Aggregate().Match(Visible(clientId)).Group(x => x.Status, g => new { Status = g.Key, Count = g.Count() }).ToListAsync(cancellationToken);
+        return groups.ToDictionary(g => g.Status ?? "", g => g.Count, StringComparer.OrdinalIgnoreCase);
+    }
+
+    public async Task<IReadOnlyList<SlaPolicy>> GetManyVisibleAsync(IEnumerable<string> ids, string? clientId, CancellationToken cancellationToken = default) =>
+        await Find(Visible(clientId) & F.In(x => x.Id, ids.Where(MongoObjectId.IsValid).Distinct())).ToListAsync(cancellationToken);
 
     public Task CreateIndexesAsync(CancellationToken cancellationToken = default) =>
         Collection.Indexes.CreateManyAsync(

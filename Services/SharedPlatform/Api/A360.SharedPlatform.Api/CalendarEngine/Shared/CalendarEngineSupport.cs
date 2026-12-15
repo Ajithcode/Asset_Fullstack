@@ -14,6 +14,18 @@ public sealed class CalendarNumbers(INumberingService numbering)
     public Task<string> WorkingAsync(string? clientId, CancellationToken cancellationToken) =>
         numbering.NextAsync(Module, "Working Calendar", Working, clientId, cancellationToken);
 
+    /// <summary>The code the next working calendar would get (e.g. CAL-009); not taken.</summary>
+    public async Task<string?> NextWorkingCodeAsync(string? clientId, CancellationToken cancellationToken)
+    {
+        if (numbering is not NumberingService service)
+        {
+            return null;
+        }
+
+        var peek = await service.PeekAsync(Module, "Working Calendar", clientId, null, Working.CounterName, cancellationToken);
+        return peek.NextNumber ?? Working.Format(peek.CounterValue + 1);
+    }
+
     public Task<string> HolidaysAsync(string? clientId, CancellationToken cancellationToken) =>
         numbering.NextAsync(Module, "Holiday Calendar", Holidays, clientId, cancellationToken);
 }
@@ -94,4 +106,99 @@ public static class CalendarText
     }
 
     public static string? Clean(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+
+    /// <summary>"HH:mm" for minutes after midnight (1440 → "24:00").</summary>
+    public static string Time(int minutes) => minutes >= 1440 ? "24:00" : $"{minutes / 60:D2}:{minutes % 60:D2}";
+
+    /// <summary>"166h 30m", "9h", "45m".</summary>
+    public static string Hours(double minutes)
+    {
+        var total = (int)Math.Round(minutes);
+        return total < 60 ? $"{total}m" : total % 60 == 0 ? $"{total / 60}h" : $"{total / 60}h {total % 60}m";
+    }
+
+    /// <summary>The shifts with the day's unpaid breaks cut out (a break inside a shift splits it).</summary>
+    public static IReadOnlyList<WorkingShift> WithoutBreaks(IReadOnlyList<WorkingShift> shifts, IReadOnlyList<WorkingBreak>? breaks, string day)
+    {
+        var cuts = (breaks ?? []).Where(b => !b.Paid && (b.Days.Count == 0 || b.Days.Contains(day, StringComparer.OrdinalIgnoreCase)))
+            .Select(b => TryMinutes(b.Start, out var s) && TryMinutes(b.End, out var e) && e > s ? (Start: s, End: e) : (Start: 0, End: 0))
+            .Where(c => c.End > c.Start).OrderBy(c => c.Start).ToList();
+        if (cuts.Count == 0 || shifts.Count == 0)
+        {
+            return shifts;
+        }
+
+        var result = new List<WorkingShift>();
+        foreach (var shift in shifts)
+        {
+            if (!TryMinutes(shift.Start, out var start) || !TryMinutes(shift.End, out var end)) continue;
+            var cursor = start;
+            foreach (var (cutStart, cutEnd) in cuts.Where(c => c.End > start && c.Start < end))
+            {
+                if (cutStart > cursor) result.Add(new WorkingShift { Start = Time(cursor), End = Time(cutStart) });
+                cursor = Math.Max(cursor, cutEnd);
+            }
+
+            if (cursor < end) result.Add(new WorkingShift { Start = Time(cursor), End = Time(end) });
+        }
+
+        return result;
+    }
+
+    /// <summary>Problems with breaks: a name, "HH:mm" to a later "HH:mm", known days; at most 20.</summary>
+    public static List<string> CheckBreaks(List<WorkingBreak>? breaks)
+    {
+        var errors = new List<string>();
+        if (breaks?.Count > 20) errors.Add("At most 20 breaks");
+        foreach (var item in breaks ?? [])
+        {
+            item.Name = item.Name?.Trim() ?? "";
+            item.Start = item.Start?.Trim()!;
+            item.End = item.End?.Trim()!;
+            var label = item.Name.Length > 0 ? item.Name : "A break";
+            if (item.Name.Length is 0 or > 100) errors.Add($"{label}: a name is required (at most 100 characters)");
+            if (!TryMinutes(item.Start, out var start) || !TryMinutes(item.End, out var end) || end <= start)
+                errors.Add($"{label}: from HH:mm to a later HH:mm");
+            item.Days ??= [];
+            var days = new List<string>();
+            foreach (var day in item.Days)
+            {
+                if (CanonicalDay(day) is { } name) { if (!days.Contains(name)) days.Add(name); }
+                else errors.Add($"{label}: \"{day}\" isn't a day of the week");
+            }
+
+            item.Days = days;
+        }
+
+        return errors;
+    }
+
+    /// <summary>
+    /// Problems with "applies to" entries (type All, Organization, Site, Department or Team, an optional id and name);
+    /// cleans them. All can't be combined with anything else.
+    /// </summary>
+    public static List<string> CheckTargets(List<CalendarTarget>? targets, string label)
+    {
+        var errors = new List<string>();
+        if (targets?.Count > 200) errors.Add($"{label}: at most 200 entries");
+        foreach (var target in targets ?? [])
+        {
+            var type = CalendarTargetTypes.Kinds.FirstOrDefault(k => k.Equals(target.Type?.Trim(), StringComparison.OrdinalIgnoreCase));
+            if (type is null) errors.Add($"{label}: \"{target.Type}\" is not one of {string.Join(", ", CalendarTargetTypes.Kinds)}");
+            else target.Type = type;
+            target.RefId = Clean(target.RefId);
+            target.Name = Clean(target.Name);
+            if (target.RefId?.Length > 100 || target.Name?.Length > 150) errors.Add($"{label}: ids are at most 100 characters, names 150");
+        }
+
+        if (targets is { Count: > 1 } && targets.Any(t => t.Type == CalendarTargetTypes.All)) errors.Add($"{label}: All can't be combined with anything else");
+        return errors;
+    }
+
+    /// <summary>"All (India)", "Organization", "Site: Chennai, Pune" …</summary>
+    public static string TargetsLabel(IReadOnlyList<CalendarTarget> targets, string? region) =>
+        targets.Count == 0 || targets.Any(t => t.Type == CalendarTargetTypes.All)
+            ? (region is null ? "All" : $"All ({region})")
+            : string.Join("; ", targets.GroupBy(t => t.Type).Select(g =>
+                g.Any(t => t.RefId is null && t.Name is null) ? g.Key : $"{g.Key}: {string.Join(", ", g.Select(t => t.Name ?? t.RefId))}"));
 }

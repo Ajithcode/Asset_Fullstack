@@ -14,7 +14,8 @@ public sealed record SlaTimerView(
 public sealed record SlaTrackerSummary(
     string Id, string Number, string SourceModule, string RecordType, string RecordId, string? Reference, string? Title, string? Link, string DefinitionCode,
     string DefinitionName, string? CalendarCode, string Status, string State, DateTime StartedAt, DateTime? PausedAt, DateTime? NextDueAt, double? MinutesToNextDue,
-    IReadOnlyList<string> AssignedUsers, IReadOnlyList<string> AssignedRoles, IReadOnlyList<SlaTimerView> Timers, DateTime? CompletedAt, long Revision)
+    IReadOnlyList<string> AssignedUsers, IReadOnlyList<string> AssignedRoles, IReadOnlyList<SlaTimerView> Timers, DateTime? CompletedAt, long Revision,
+    string BusinessService, string? Priority, string SlaStatus, string? TimeLeft, string? Owner, string? OwnerName = null)
 {
     /// <summary>Minutes (elapsed, remaining) are working minutes when the clock counts in a calendar.</summary>
     public static SlaTrackerSummary From(SlaTracker t, DateTime now, SlaTime time)
@@ -24,7 +25,17 @@ public sealed record SlaTrackerSummary(
         return new SlaTrackerSummary(
             t.Id, t.Number, t.SourceModule, t.RecordType, t.RecordId, t.Reference, t.Title, t.Link, t.DefinitionCode, t.DefinitionName, t.CalendarCode,
             t.Status ?? SlaTrackerStatus.Running, t.State, t.StartedAt, t.PausedAt, next?.DueAt, next is null ? null : SlaClock.RemainingMinutes(t, next, now, time),
-            t.AssignedUsers, t.AssignedRoles, timers, t.CompletedAt, t.Revision);
+            t.AssignedUsers, t.AssignedRoles, timers, t.CompletedAt, t.Revision, SlaStatistics.ServiceOf(t), t.PriorityLevel, SlaStatistics.StatusOf(t),
+            next is null ? null : SlaText.Duration(SlaClock.RemainingMinutes(t, next, now, time)), t.AssignedUsers.FirstOrDefault());
+    }
+
+    /// <summary>The same rows with their owners' names.</summary>
+    public static async Task<IReadOnlyList<SlaTrackerSummary>> WithOwnersAsync(
+        IEnumerable<SlaTrackerSummary> rows, PlatformUsers users, CancellationToken cancellationToken)
+    {
+        var list = rows.ToList();
+        var names = await users.NamesAsync(list.Select(r => r.Owner), cancellationToken);
+        return list.Select(r => r.Owner is { } owner && names.TryGetValue(owner, out var name) ? r with { OwnerName = name } : r).ToList();
     }
 
     private static SlaTimerView View(SlaTracker tracker, SlaTimer timer, DateTime now, SlaTime time)
@@ -57,6 +68,7 @@ public static class SlaMonitoringEndpoints
             Actions = SlaTrackerActions.ModuleActions
         })).WithName("GetSlaTrackerOptions");
         group.MapGet("/summary", SummaryAsync).WithName("GetSlaTrackerSummary");
+        group.MapGet("/overview", OverviewAsync).WithName("GetSlaMonitoringOverview");
         group.MapGet("/mine", MineAsync).WithName("GetMySlaTrackers");
         group.MapGet("/by-record", ByRecordAsync).WithName("GetSlaTrackerByRecord");
         group.MapPost("", StartAsync).WithName("StartSlaTracker");
@@ -76,17 +88,50 @@ public static class SlaMonitoringEndpoints
             ActAsync(id, SlaTrackerActions.Cancelled, r, c, s, u, a, l, t)).WithName("CancelSlaTracker");
     }
 
-    private static Task<IResult> SearchAsync(
+    /// <summary>
+    /// Active SLA Monitoring (Live): filter by business service, priority, record type, status, state; search ref. no., title.
+    /// Open clocks first, the soonest due first.
+    /// </summary>
+    internal static Task<IResult> SearchAsync(
         string? status, string? state, string? sourceModule, string? recordType, string? definitionCode, string? search, bool? open, int? limit,
-        HttpContext context, SlaTrackerRepository trackers, SlaTimeSource times, ICurrentUserAccessor currentUser, ICallerAccessProvider access,
-        CancellationToken cancellationToken) =>
+        string? businessService, string? priority, HttpContext context, SlaTrackerRepository trackers, SlaTimeSource times, PlatformUsers users,
+        ICurrentUserAccessor currentUser, ICallerAccessProvider access, CancellationToken cancellationToken) =>
         PlatformAccess.RunAsync(context, currentUser, access, cancellationToken, async caller =>
         {
             var now = DateTime.UtcNow;
             var list = await trackers.SearchAsync(new SlaTrackerQuery(caller.ClientId, status, state, sourceModule, recordType, null, definitionCode, search, open,
-                Limit: limit ?? 200), cancellationToken);
+                Limit: limit ?? 200, BusinessService: businessService, PriorityLevel: priority), cancellationToken);
             var timeOf = await times.ForTrackersAsync(list, cancellationToken);
-            return Results.Ok(list.Select(t => SlaTrackerSummary.From(t, now, timeOf(t))));
+            var rows = list.Select(t => SlaTrackerSummary.From(t, now, timeOf(t)))
+                .OrderByDescending(r => r.Status is SlaTrackerStatus.Running or SlaTrackerStatus.Paused).ThenBy(r => r.NextDueAt ?? DateTime.MaxValue);
+            return Results.Ok(await SlaTrackerSummary.WithOwnersAsync(rows, users, cancellationToken));
+        }, A360Actions.View);
+
+    /// <summary>
+    /// The Monitoring charts over the records started in the period (default the last 30 days): SLA status (within / at
+    /// risk / breached), SLA by business service, compliance by priority; and the aging of the open records.
+    /// </summary>
+    internal static Task<IResult> OverviewAsync(
+        DateTime? from, DateTime? to, string? businessService, string? priority, string? recordType, HttpContext context, SlaTrackerRepository trackers,
+        SlaEngineSettings settings, ICurrentUserAccessor currentUser, ICallerAccessProvider access, CancellationToken cancellationToken) =>
+        PlatformAccess.RunAsync(context, currentUser, access, cancellationToken, async caller =>
+        {
+            var now = DateTime.UtcNow;
+            var period = SlaPeriod.Of(from, to, now);
+            var query = new SlaTrackerQuery(caller.ClientId, RecordType: recordType, BusinessService: businessService, PriorityLevel: priority);
+            var list = await trackers.ForStatisticsAsync(query with { StartedFrom = period.From, StartedTo = period.To }, settings.MaxStatisticsRecords, cancellationToken);
+            var open = await trackers.ForStatisticsAsync(query with { OpenOnly = true }, settings.MaxStatisticsRecords, cancellationToken);
+            return Results.Ok(new
+            {
+                period.From,
+                To = period.LastDay,
+                Status = SlaStatistics.Count("all", "All", list),
+                ByBusinessService = SlaStatistics.ByService(list),
+                ByPriority = SlaStatistics.ByPriority(list),
+                Aging = SlaStatistics.Aging(open, now),
+                OpenRecords = open.Count,
+                Truncated = list.Count >= settings.MaxStatisticsRecords
+            });
         }, A360Actions.View);
 
     private static Task<IResult> SummaryAsync(
@@ -96,7 +141,7 @@ public static class SlaMonitoringEndpoints
 
     /// <summary>Clocks of records assigned to me or a role of mine; open ones by default (open=false for closed ones).</summary>
     private static Task<IResult> MineAsync(
-        bool? open, int? limit, HttpContext context, SlaTrackerRepository trackers, SlaTimeSource times, ICurrentUserAccessor currentUser,
+        bool? open, int? limit, HttpContext context, SlaTrackerRepository trackers, SlaTimeSource times, PlatformUsers users, ICurrentUserAccessor currentUser,
         ICallerAccessProvider access, CancellationToken cancellationToken) =>
         PlatformAccess.RunAsync(context, currentUser, access, cancellationToken, async caller =>
         {
@@ -104,8 +149,9 @@ public static class SlaMonitoringEndpoints
             var list = await trackers.SearchAsync(new SlaTrackerQuery(caller.ClientId, OpenOnly: open ?? true, AssigneeKeys: caller.Actor.AssigneeKeys,
                 Limit: limit ?? 200), cancellationToken);
             var timeOf = await times.ForTrackersAsync(list, cancellationToken);
-            return Results.Ok(list.OrderBy(t => t.Timers.Where(x => x.Status == SlaTimerStatus.Running).Select(x => (DateTime?)x.DueAt).Min() ?? DateTime.MaxValue)
-                .Select(t => SlaTrackerSummary.From(t, now, timeOf(t))));
+            return Results.Ok(await SlaTrackerSummary.WithOwnersAsync(
+                list.OrderBy(t => t.Timers.Where(x => x.Status == SlaTimerStatus.Running).Select(x => (DateTime?)x.DueAt).Min() ?? DateTime.MaxValue)
+                    .Select(t => SlaTrackerSummary.From(t, now, timeOf(t))), users, cancellationToken));
         });
 
     /// <summary>A record's open clock, or else its latest (for a module's record page).</summary>

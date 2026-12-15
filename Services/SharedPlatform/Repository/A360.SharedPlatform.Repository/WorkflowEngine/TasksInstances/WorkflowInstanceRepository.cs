@@ -5,6 +5,10 @@ using MongoDB.Driver;
 namespace A360.SharedPlatform.Repository.WorkflowEngine.TasksInstances;
 
 /// <param name="StartedByKeys">With <paramref name="InstanceIds"/>: only runs started by one of these lower-case keys or with one of these ids.</param>
+/// <param name="StartedByKeys">With <paramref name="InstanceIds"/>: runs started by one of these keys OR with one of those ids.</param>
+/// <param name="WorkflowType">Approval Workflow also matches runs from before the type existed.</param>
+/// <param name="OnlyInstanceIds">Only these runs (ANDed with everything else).</param>
+/// <param name="CompletedFrom">Finished at or after (with <paramref name="CompletedTo"/>: before).</param>
 public sealed record WorkflowInstanceQuery(
     string? ClientId,
     string? Status = null,
@@ -15,7 +19,12 @@ public sealed record WorkflowInstanceQuery(
     string? Search = null,
     IReadOnlyCollection<string>? StartedByKeys = null,
     IReadOnlyCollection<string>? InstanceIds = null,
-    int Limit = 200);
+    int Limit = 200,
+    string? WorkflowType = null,
+    string? Priority = null,
+    IReadOnlyCollection<string>? OnlyInstanceIds = null,
+    DateTime? CompletedFrom = null,
+    DateTime? CompletedTo = null);
 
 public sealed class WorkflowInstanceRepository(IMongoDatabase database)
     : MongoRepository<WorkflowInstance>(database.GetCollection<WorkflowInstance>(CollectionName)), IMongoIndexConfigurator
@@ -39,9 +48,25 @@ public sealed class WorkflowInstanceRepository(IMongoDatabase database)
                    & F.Eq(x => x.SourceModule, sourceModule) & F.Eq(x => x.RecordType, recordType) & F.Eq(x => x.SourceId, sourceId))
             .FirstOrDefaultAsync(cancellationToken);
 
-    public async Task<IReadOnlyList<WorkflowInstance>> SearchAsync(WorkflowInstanceQuery query, CancellationToken cancellationToken = default)
+    public async Task<IReadOnlyList<WorkflowInstance>> SearchAsync(WorkflowInstanceQuery query, CancellationToken cancellationToken = default) =>
+        await Find(Filter(query)).SortByDescending(x => x.StartedAt).Limit(Math.Clamp(query.Limit, 1, 1000)).ToListAsync(cancellationToken);
+
+    public Task<long> CountAsync(WorkflowInstanceQuery query, CancellationToken cancellationToken = default) =>
+        Collection.CountDocumentsAsync(Filter(query), cancellationToken: cancellationToken);
+
+    private static FilterDefinition<WorkflowInstance> Filter(WorkflowInstanceQuery query)
     {
         var filter = Visible(query.ClientId);
+        if (!string.IsNullOrWhiteSpace(query.WorkflowType))
+        {
+            var type = F.Regex(x => x.WorkflowType, WorkflowDefinitionRepository.Exactly(query.WorkflowType));
+            filter &= query.WorkflowType.Trim().Equals(WorkflowTypes.Approval, StringComparison.OrdinalIgnoreCase) ? type | F.Eq(x => x.WorkflowType, null) : type;
+        }
+
+        if (!string.IsNullOrWhiteSpace(query.Priority)) filter &= F.Regex(x => x.Priority, WorkflowDefinitionRepository.Exactly(query.Priority));
+        if (query.OnlyInstanceIds is not null) filter &= F.In(x => x.Id, query.OnlyInstanceIds);
+        if (query.CompletedFrom is { } from) filter &= F.Gte(x => x.CompletedAt, from);
+        if (query.CompletedTo is { } to) filter &= F.Lt(x => x.CompletedAt, to);
         if (!string.IsNullOrWhiteSpace(query.Status)) filter &= F.Regex(x => x.Status, WorkflowDefinitionRepository.Exactly(query.Status));
         if (!string.IsNullOrWhiteSpace(query.DefinitionCode)) filter &= F.Regex(x => x.DefinitionCode, WorkflowDefinitionRepository.Exactly(query.DefinitionCode));
         if (!string.IsNullOrWhiteSpace(query.SourceModule)) filter &= F.Regex(x => x.SourceModule, WorkflowDefinitionRepository.Exactly(query.SourceModule));
@@ -60,7 +85,7 @@ public sealed class WorkflowInstanceRepository(IMongoDatabase database)
             filter &= query.InstanceIds is { Count: > 0 } ids ? mine | F.In(x => x.Id, ids) : mine;
         }
 
-        return await Find(filter).SortByDescending(x => x.StartedAt).Limit(Math.Clamp(query.Limit, 1, 1000)).ToListAsync(cancellationToken);
+        return filter;
     }
 
     /// <summary>Saves the run only if nobody changed it since it was read (its revision is still <paramref name="expectedRevision"/>).</summary>

@@ -47,6 +47,73 @@ public sealed class SlaPolicy : BaseEntity
 
     [BsonElement("alerts")]
     public SlaAlertSettings Alerts { get; set; } = new();
+
+    /// <summary>The business service it belongs to (SLA Definition screen), e.g. "Incident Management".</summary>
+    [BsonElement("business_service")]
+    public string? BusinessService { get; set; }
+
+    /// <summary>The record priority it is for, e.g. "High": it covers only records whose data says priority = this. None: any priority.</summary>
+    [BsonElement("priority_level")]
+    public string? PriorityLevel { get; set; }
+
+    /// <summary>The kinds of record it covers (Incident, Defect, Service Request, Maintenance …); always holds <see cref="RecordType"/>.</summary>
+    [BsonElement("applicable_to")]
+    public List<string> ApplicableTo { get; set; } = [];
+
+    /// <summary>"15 min", "4 hrs", "1 day": the response target as entered.</summary>
+    [BsonIgnore]
+    public string? ResponseTarget => Targets.FirstOrDefault(t => t.Key == SlaTargetKeys.Response)?.Label;
+
+    [BsonIgnore]
+    public string? ResolutionTarget => Targets.FirstOrDefault(t => t.Key == SlaTargetKeys.Resolution)?.Label;
+}
+
+public static class SlaTargetKeys
+{
+    public const string Response = "response";
+    public const string Resolution = "resolution";
+}
+
+/// <summary>Units a target is entered in on the SLA Definition screen.</summary>
+public static class SlaTimeUnits
+{
+    public const string Minutes = "min";
+    public const string Hours = "hrs";
+    public const string Days = "days";
+    public static readonly string[] All = [Minutes, Hours, Days];
+
+    /// <summary>The unit's canonical name ("minutes", "Hours", "day" … allowed); null when unknown.</summary>
+    public static string? Of(string? unit) => unit?.Trim().ToLowerInvariant() switch
+    {
+        "min" or "mins" or "minute" or "minutes" or "m" => Minutes,
+        "hr" or "hrs" or "hour" or "hours" or "h" => Hours,
+        "day" or "days" or "d" => Days,
+        _ => null
+    };
+
+    public static int ToMinutes(int value, string unit) => unit switch { Hours => value * 60, Days => value * 1440, _ => value };
+
+    /// <summary>"15 min", "4 hrs", "1 hr", "1 day", "2 days".</summary>
+    public static string Label(int value, string unit) => unit switch
+    {
+        Hours => value == 1 ? "1 hr" : $"{value} hrs",
+        Days => value == 1 ? "1 day" : $"{value} days",
+        _ => $"{value} min"
+    };
+
+    /// <summary>The largest whole unit for these minutes: 240 → (4, hrs), 1440 → (1, days), 45 → (45, min).</summary>
+    public static (int Value, string Unit) FromMinutes(int minutes) =>
+        minutes % 1440 == 0 ? (minutes / 1440, Days) : minutes % 60 == 0 ? (minutes / 60, Hours) : (minutes, Minutes);
+}
+
+public static class SlaPriorityLevels
+{
+    public const string Critical = "Critical";
+    public const string High = "High";
+    public const string Medium = "Medium";
+    public const string Normal = "Normal";
+    public const string Low = "Low";
+    public static readonly string[] All = [Critical, High, Medium, Normal, Low];
 }
 
 public sealed class SlaCondition
@@ -81,6 +148,24 @@ public sealed class SlaTargetDefinition
     /// <summary>The share of the time after which the target is At Risk (none: the engine's default).</summary>
     [BsonElement("at_risk_percent")]
     public int? AtRiskPercent { get; set; }
+
+    /// <summary>The target as entered (e.g. 4) in <see cref="Unit"/> (min, hrs, days); none: entered in minutes.</summary>
+    [BsonElement("value")]
+    public int? Value { get; set; }
+
+    [BsonElement("unit")]
+    public string? Unit { get; set; }
+
+    [BsonIgnore]
+    public string Label
+    {
+        get
+        {
+            if (Value is { } value && SlaTimeUnits.Of(Unit) is { } unit) return SlaTimeUnits.Label(value, unit);
+            var (v, u) = SlaTimeUnits.FromMinutes(TargetMinutes);
+            return SlaTimeUnits.Label(v, u);
+        }
+    }
 }
 
 /// <summary>Who is told when a target of the SLA is at risk or breached.</summary>
@@ -119,10 +204,13 @@ public static class SlaConditionOperators
     public static readonly string[] All = [Equals, NotEquals, In, Contains, GreaterThan, LessThan, Exists, NotExists];
 }
 
+/// <summary>Only Active SLAs time new records. Draft: being written; Expired: retired (running clocks finish).</summary>
 public static class SlaPolicyStatus
 {
+    public const string Draft = "Draft";
     public const string Active = "Active";
     public const string Inactive = "Inactive";
+    public const string Expired = "Expired";
 
-    public static readonly string[] All = [Active, Inactive];
+    public static readonly string[] All = [Draft, Active, Inactive, Expired];
 }

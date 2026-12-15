@@ -28,6 +28,10 @@ public sealed class WorkflowEngineHarness
     public required WorkflowTaskRepository Tasks { get; init; }
     public required WorkflowNotifier Notifier { get; init; }
     public required WorkflowRunner Runner { get; init; }
+    public required WorkCalendarRepository Calendars { get; init; }
+    public required WorkflowSlaCalendar SlaCalendar { get; init; }
+    public required WorkflowSlaRuleRepository SlaRules { get; init; }
+    public required WorkflowEscalationTemplateRepository EscalationTemplates { get; init; }
 
     public static async Task<WorkflowEngineHarness> CreateAsync(MongoFixture mongo)
     {
@@ -50,13 +54,31 @@ public sealed class WorkflowEngineHarness
 
         var notifier = new WorkflowNotifier(new MongoOutbox(database, "SharedPlatform", clock), settings);
         var numbers = new WorkflowNumbers(new NumberingService(database, new MongoSequenceGenerator(database)));
+        var calendars = new WorkCalendarRepository(database);
+        var slaCalendar = new WorkflowSlaCalendar(new CalendarService(calendars, new HolidayListRepository(database)), calendars);
+        var slaRules = new WorkflowSlaRuleRepository(database);
+        var escalationTemplates = new WorkflowEscalationTemplateRepository(database);
+        await slaRules.CreateIndexesAsync();
+        await escalationTemplates.CreateIndexesAsync();
+        var taskSla = new WorkflowTaskSla(slaCalendar, slaRules, escalationTemplates, settings);
         return new WorkflowEngineHarness
         {
             Database = database, Clock = clock, Settings = settings, Definitions = definitions, Versions = versions, Instances = instances,
-            Tasks = tasks, Notifier = notifier,
-            Runner = new WorkflowRunner(mongo.Client, definitions, versions, instances, tasks, numbers, notifier, settings, clock)
+            Tasks = tasks, Notifier = notifier, Calendars = calendars, SlaCalendar = slaCalendar, SlaRules = slaRules, EscalationTemplates = escalationTemplates,
+            Runner = new WorkflowRunner(mongo.Client, definitions, versions, instances, tasks, numbers, notifier, taskSla, settings, clock)
         };
     }
+
+    /// <summary>Office hours: Monday to Friday 09:00–17:00 UTC.</summary>
+    public Task<WorkCalendar> OfficeCalendarAsync(string code = "CAL-001", string status = WorkCalendarStatus.Active) =>
+        Calendars.CreateAsync(new WorkCalendar
+        {
+            Code = code, Name = "Office", TimeZone = "UTC", Status = status,
+            Week = CalendarText.Days.Select(d => new WorkingDay
+            {
+                Day = d, Shifts = d is "Saturday" or "Sunday" ? [] : [new WorkingShift { Start = "09:00", End = "17:00" }]
+            }).ToList()
+        });
 
     public WorkflowSlaMonitor Sla() => new(Tasks, Runner, Notifier, Settings, NullLogger<WorkflowSlaMonitor>.Instance, Clock);
 

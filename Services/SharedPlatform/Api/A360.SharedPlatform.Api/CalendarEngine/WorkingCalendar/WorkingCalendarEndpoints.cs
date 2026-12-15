@@ -5,9 +5,17 @@ using A360.Security;
 
 namespace A360.SharedPlatform.Api.CalendarEngine.WorkingCalendar;
 
+/// <summary>
+/// A working calendar. On create, the week can be copied from another calendar (<paramref name="CopyWeekFrom"/>: its code
+/// or id, with its breaks); with neither a week nor a copy it starts as Monday to Friday 09:00–17:00. On update, a list
+/// left out (null) stays as it is.
+/// </summary>
+/// <param name="Scope">Organization (default), Site, Department or Team.</param>
+/// <param name="AppliesTo">The sites / departments / teams it is for (Applicability tab).</param>
 public sealed record SaveWorkingCalendarRequest(
     string? Code, string? Name, string? Description, string? Status, string? TimeZone, List<WorkingDay>? Week, List<string>? HolidayCalendarCodes,
-    List<CalendarException>? Exceptions);
+    List<CalendarException>? Exceptions, string? Scope = null, List<CalendarTarget>? AppliesTo = null, List<WorkingBreak>? Breaks = null,
+    string? CopyWeekFrom = null);
 
 public sealed record AddWorkingTimeRequest(string? CalendarCode, DateTime? Start, double? Minutes);
 
@@ -30,11 +38,15 @@ public static class WorkingCalendarEndpoints
         group.MapGet("/options", () => Results.Ok(new
         {
             Statuses = WorkCalendarStatus.All,
+            Scopes = CalendarScopes.All,
+            AppliesToTypes = CalendarTargetTypes.Kinds,
             Days = CalendarText.Days,
             TimeZones = TimeZoneInfo.GetSystemTimeZones().Select(z => new { z.Id, z.DisplayName }),
             Template = DefaultWeek()
         })).WithName("GetWorkingCalendarOptions");
+        group.MapGet("/next-code", NextCodeAsync).WithName("GetNextWorkingCalendarCode");
         group.MapGet("/{id}", GetAsync).WithName("GetWorkingCalendar");
+        group.MapGet("/{id}/summary", SummaryAsync).WithName("GetWorkingCalendarSummary");
         group.MapGet("/{id}/days", DaysAsync).WithName("GetWorkingCalendarDays");
         group.MapPost("", CreateAsync).WithName("CreateWorkingCalendar");
         group.MapPut("/{id}", UpdateAsync).WithName("UpdateWorkingCalendar");
@@ -47,20 +59,63 @@ public static class WorkingCalendarEndpoints
         time.MapGet("/check", CheckAsync).WithName("CheckWorkingTime");
     }
 
-    private static Task<IResult> SearchAsync(
+    /// <summary>The code a new calendar would get (e.g. CAL-009), without taking it.</summary>
+    internal static Task<IResult> NextCodeAsync(
+        HttpContext context, CalendarNumbers numbers, ICurrentUserAccessor currentUser, ICallerAccessProvider access, CancellationToken cancellationToken) =>
+        PlatformAccess.RunAsync(context, currentUser, access, cancellationToken, async caller =>
+            Results.Ok(new { Code = await numbers.NextWorkingCodeAsync(caller.ClientId, cancellationToken) }), A360Actions.Create);
+
+    /// <summary>The cards for a month (this month by default): Total Working Days, Total Working Hours, Non-Working Days, Holidays.</summary>
+    internal static Task<IResult> SummaryAsync(
+        string id, int? year, int? month, HttpContext context, WorkCalendarRepository calendars, CalendarService service, ICurrentUserAccessor currentUser,
+        ICallerAccessProvider access, CancellationToken cancellationToken) =>
+        PlatformAccess.RunAsync(context, currentUser, access, cancellationToken, async caller =>
+        {
+            if (await calendars.GetVisibleAsync(id, caller.ClientId, cancellationToken) is not { } calendar)
+            {
+                return Results.NotFound();
+            }
+
+            var today = DateTime.UtcNow;
+            var (y, m) = (year ?? today.Year, month ?? today.Month);
+            if (y is < 1900 or > 2200 || m is < 1 or > 12)
+            {
+                return Results.ValidationProblem(new Dictionary<string, string[]> { ["Month"] = ["Year is 1900 to 2200, month 1 to 12"] });
+            }
+
+            var schedule = await service.ScheduleForAsync(calendar, caller.ClientId, cancellationToken);
+            var first = new DateOnly(y, m, 1);
+            var days = Enumerable.Range(0, DateTime.DaysInMonth(y, m)).Select(i => schedule.Day(first.AddDays(i))).ToList();
+            var minutes = days.Sum(d => d.WorkingMinutes);
+            return Results.Ok(new
+            {
+                calendar.Code,
+                Year = y,
+                Month = m,
+                Label = first.ToString("MMMM yyyy", System.Globalization.CultureInfo.InvariantCulture),
+                TotalWorkingDays = days.Count(d => d.IsWorkingDay),
+                TotalWorkingMinutes = minutes,
+                TotalWorkingHours = CalendarText.Hours(minutes),
+                NonWorkingDays = days.Count(d => !d.IsWorkingDay),
+                Holidays = days.Count(d => d.Source == "Holiday"),
+                ExceptionDays = days.Count(d => d.Source == "Exception")
+            });
+        }, A360Actions.View);
+
+    internal static Task<IResult> SearchAsync(
         string? status, string? search, HttpContext context, WorkCalendarRepository calendars, ICurrentUserAccessor currentUser, ICallerAccessProvider access,
         CancellationToken cancellationToken) =>
         PlatformAccess.RunAsync(context, currentUser, access, cancellationToken, async caller =>
             Results.Ok(await calendars.SearchAsync(caller.ClientId, status, search, cancellationToken)), A360Actions.View);
 
-    private static Task<IResult> GetAsync(
+    internal static Task<IResult> GetAsync(
         string id, HttpContext context, WorkCalendarRepository calendars, ICurrentUserAccessor currentUser, ICallerAccessProvider access,
         CancellationToken cancellationToken) =>
         PlatformAccess.RunAsync(context, currentUser, access, cancellationToken, async caller =>
             await calendars.GetVisibleAsync(id, caller.ClientId, cancellationToken) is { } calendar ? Results.Ok(calendar) : Results.NotFound(), A360Actions.View);
 
     /// <summary>Each date from..to (at most 400 days; this month when not given) with its working shifts, holidays and totals.</summary>
-    private static Task<IResult> DaysAsync(
+    internal static Task<IResult> DaysAsync(
         string id, string? from, string? to, HttpContext context, WorkCalendarRepository calendars, CalendarService service, ICurrentUserAccessor currentUser,
         ICallerAccessProvider access, CancellationToken cancellationToken) =>
         PlatformAccess.RunAsync(context, currentUser, access, cancellationToken, async caller =>
@@ -99,7 +154,7 @@ public static class WorkingCalendarEndpoints
             });
         }, A360Actions.View);
 
-    private static Task<IResult> CreateAsync(
+    internal static Task<IResult> CreateAsync(
         SaveWorkingCalendarRequest request, HttpContext context, WorkCalendarRepository calendars, HolidayListRepository holidays, CalendarNumbers numbers,
         ICurrentUserAccessor currentUser, ICallerAccessProvider access, IEventLogger eventLogger, CancellationToken cancellationToken) =>
         PlatformAccess.RunAsync(context, currentUser, access, cancellationToken, async caller =>
@@ -126,9 +181,10 @@ public static class WorkingCalendarEndpoints
             return Results.Created($"/api/calendar-engine/working-calendars/{calendar.Id}", calendar);
         }, A360Actions.Create);
 
-    private static Task<IResult> UpdateAsync(
+    internal static Task<IResult> UpdateAsync(
         string id, SaveWorkingCalendarRequest request, HttpContext context, WorkCalendarRepository calendars, HolidayListRepository holidays,
-        SlaPolicyRepository slas, ICurrentUserAccessor currentUser, ICallerAccessProvider access, IEventLogger eventLogger, CancellationToken cancellationToken) =>
+        SlaPolicyRepository slas, WorkflowDefinitionRepository workflows, WorkflowVersionRepository workflowVersions, WorkflowSlaRuleRepository workflowSlaRules,
+        ICurrentUserAccessor currentUser, ICallerAccessProvider access, IEventLogger eventLogger, CancellationToken cancellationToken) =>
         PlatformAccess.RunAsync(context, currentUser, access, cancellationToken, async caller =>
         {
             if (await calendars.GetVisibleAsync(id, caller.ClientId, cancellationToken) is not { } calendar || (calendar.ClientId != caller.ClientId && !caller.Actor.FullAccess))
@@ -147,6 +203,12 @@ public static class WorkingCalendarEndpoints
                 return Results.ValidationProblem(new Dictionary<string, string[]> { ["Code"] = ["The code can't change while SLA definitions use the calendar"] });
             }
 
+            if (!oldCode.Equals(calendar.Code, StringComparison.OrdinalIgnoreCase)
+                && (await WorkflowsUsingAsync(oldCode, workflows, workflowVersions, workflowSlaRules, cancellationToken)).Count > 0)
+            {
+                return Results.ValidationProblem(new Dictionary<string, string[]> { ["Code"] = ["The code can't change while workflow SLAs use the calendar"] });
+            }
+
             if (calendar.IsDefault && calendar.Status == WorkCalendarStatus.Inactive)
             {
                 return Results.Conflict(new { message = $"{calendar.Code} is the default calendar; make another one the default before setting it Inactive." });
@@ -159,7 +221,7 @@ public static class WorkingCalendarEndpoints
             return Results.Ok(calendar);
         }, A360Actions.Edit);
 
-    private static Task<IResult> MakeDefaultAsync(
+    internal static Task<IResult> MakeDefaultAsync(
         string id, HttpContext context, WorkCalendarRepository calendars, ICurrentUserAccessor currentUser, ICallerAccessProvider access,
         IEventLogger eventLogger, CancellationToken cancellationToken) =>
         PlatformAccess.RunAsync(context, currentUser, access, cancellationToken, async caller =>
@@ -179,9 +241,10 @@ public static class WorkingCalendarEndpoints
             return Results.Ok(calendar);
         }, A360Actions.Edit);
 
-    private static Task<IResult> DeleteAsync(
-        string id, HttpContext context, WorkCalendarRepository calendars, SlaPolicyRepository slas, ICurrentUserAccessor currentUser, ICallerAccessProvider access,
-        IEventLogger eventLogger, CancellationToken cancellationToken) =>
+    internal static Task<IResult> DeleteAsync(
+        string id, HttpContext context, WorkCalendarRepository calendars, SlaPolicyRepository slas, WorkflowDefinitionRepository workflows,
+        WorkflowVersionRepository workflowVersions, WorkflowSlaRuleRepository workflowSlaRules, ICurrentUserAccessor currentUser, ICallerAccessProvider access, IEventLogger eventLogger,
+        CancellationToken cancellationToken) =>
         PlatformAccess.RunAsync(context, currentUser, access, cancellationToken, async caller =>
         {
             if (await calendars.GetVisibleAsync(id, caller.ClientId, cancellationToken) is not { } calendar || (calendar.ClientId != caller.ClientId && !caller.Actor.FullAccess))
@@ -197,6 +260,11 @@ public static class WorkingCalendarEndpoints
             if (await slas.CodesUsingCalendarAsync(calendar.Code, cancellationToken) is { Count: > 0 } usedBy)
             {
                 return Results.Conflict(new { message = $"SLA definition(s) {string.Join(", ", usedBy)} count in {calendar.Code}. Change them first, or set the calendar Inactive." });
+            }
+
+            if (await WorkflowsUsingAsync(calendar.Code, workflows, workflowVersions, workflowSlaRules, cancellationToken) is { Count: > 0 } workflowCodes)
+            {
+                return Results.Conflict(new { message = $"Workflow(s) / workflow SLA rule(s) {string.Join(", ", workflowCodes)} count SLAs in {calendar.Code}. Change them first, or set the calendar Inactive." });
             }
 
             calendar.IsDeleted = true;
@@ -279,12 +347,33 @@ public static class WorkingCalendarEndpoints
             : WorkCalendarStatus.All.FirstOrDefault(s => s.Equals(request.Status.Trim(), StringComparison.OrdinalIgnoreCase));
         if (status is null) Add("Status", "Status is Active or Inactive");
 
-        var timeZone = CalendarText.Clean(request.TimeZone) ?? "UTC";
+        var scope = request.Scope is null ? calendar.Scope ?? CalendarScopes.Organization
+            : CalendarScopes.All.FirstOrDefault(x => x.Equals(request.Scope.Trim(), StringComparison.OrdinalIgnoreCase));
+        if (scope is null) Add("Scope", $"Scope is one of {string.Join(", ", CalendarScopes.All)}");
+        var appliesTo = request.AppliesTo ?? calendar.AppliesTo ?? [];
+        foreach (var error in CalendarText.CheckTargets(appliesTo, "Applies to")) Add("AppliesTo", error);
+
+        // Copy the week (and breaks) from another calendar when asked and no week is given.
+        WorkCalendar? copied = null;
+        if (CalendarText.Clean(request.CopyWeekFrom) is { } from && request.Week is null)
+        {
+            copied = await calendars.GetByCodeAsync(from, caller.ClientId, cancellationToken) ?? await calendars.GetVisibleAsync(from, caller.ClientId, cancellationToken);
+            if (copied is null) Add("CopyWeekFrom", $"There is no working calendar {from}");
+        }
+
+        var breaks = request.Breaks ?? copied?.Breaks.Select(b => new WorkingBreak { Name = b.Name, Start = b.Start, End = b.End, Days = [.. b.Days], Paid = b.Paid }).ToList()
+                     ?? calendar.Breaks ?? [];
+        foreach (var error in CalendarText.CheckBreaks(breaks)) Add("Breaks", error);
+
+        var timeZone = CalendarText.Clean(request.TimeZone) ?? calendar.TimeZone ?? "UTC";
         if (!CalendarText.TryZone(timeZone, out _)) Add("TimeZone", $"\"{timeZone}\" isn't a known time zone (e.g. Asia/Kolkata, Europe/London, UTC)");
 
         // The week: every day once; days not given are days off.
         var week = new List<WorkingDay>();
-        foreach (var day in request.Week ?? [])
+        var givenWeek = request.Week
+                        ?? copied?.Week.Select(d => new WorkingDay { Day = d.Day, Shifts = d.Shifts.Select(x => new WorkingShift { Start = x.Start, End = x.End }).ToList() }).ToList()
+                        ?? (calendar.Week is { Count: > 0 } ? calendar.Week : DefaultWeek());
+        foreach (var day in givenWeek)
         {
             if (CalendarText.CanonicalDay(day.Day) is not { } name) { Add("Week", $"\"{day.Day}\" isn't a day of the week"); continue; }
             if (week.Any(d => d.Day == name)) { Add("Week", $"{name} is given twice"); continue; }
@@ -295,7 +384,7 @@ public static class WorkingCalendarEndpoints
         week = CalendarText.Days.Select(name => week.FirstOrDefault(d => d.Day == name) ?? new WorkingDay { Day = name }).ToList();
         if (week.All(d => d.Shifts.Count == 0)) Add("Week", "Give working hours for at least one day");
 
-        var exceptions = request.Exceptions ?? [];
+        var exceptions = request.Exceptions ?? calendar.Exceptions ?? [];
         if (exceptions.Count > 1000) Add("Exceptions", "At most 1000 exceptions");
         foreach (var exception in exceptions)
         {
@@ -312,7 +401,7 @@ public static class WorkingCalendarEndpoints
         }
 
         var holidayCodes = new List<string>();
-        foreach (var holidayCode in (request.HolidayCalendarCodes ?? []).Where(c => !string.IsNullOrWhiteSpace(c)).Select(c => c.Trim()).Distinct(StringComparer.OrdinalIgnoreCase))
+        foreach (var holidayCode in (request.HolidayCalendarCodes ?? calendar.HolidayCalendarCodes ?? []).Where(c => !string.IsNullOrWhiteSpace(c)).Select(c => c.Trim()).Distinct(StringComparer.OrdinalIgnoreCase))
         {
             if (await holidays.GetByCodeAsync(holidayCode, caller.ClientId, cancellationToken) is { } list) holidayCodes.Add(list.Code);
             else Add("HolidayCalendarCodes", $"There is no holiday calendar {holidayCode}");
@@ -331,6 +420,9 @@ public static class WorkingCalendarEndpoints
         calendar.Week = week;
         calendar.HolidayCalendarCodes = holidayCodes;
         calendar.Exceptions = exceptions.OrderBy(e => e.Date, StringComparer.Ordinal).ToList();
+        calendar.Scope = scope!;
+        calendar.AppliesTo = appliesTo;
+        calendar.Breaks = breaks;
         return errors;
     }
 
@@ -341,4 +433,13 @@ public static class WorkingCalendarEndpoints
             Day = day,
             Shifts = day is "Saturday" or "Sunday" ? [] : [new WorkingShift { Start = "09:00", End = "17:00" }]
         }).ToList();
+
+    /// <summary>Workflows (Workflow Engine) whose draft or live version counts step SLAs in the calendar, and workflow SLA rules counting in it.</summary>
+    private static async Task<IReadOnlyList<string>> WorkflowsUsingAsync(
+        string calendarCode, WorkflowDefinitionRepository workflows, WorkflowVersionRepository versions, WorkflowSlaRuleRepository slaRules,
+        CancellationToken cancellationToken) =>
+        [
+            .. await workflows.CodesUsingCalendarAsync(calendarCode, await versions.UsingCalendarAsync(calendarCode, cancellationToken), cancellationToken),
+            .. await slaRules.CodesUsingCalendarAsync(calendarCode, cancellationToken)
+        ];
 }

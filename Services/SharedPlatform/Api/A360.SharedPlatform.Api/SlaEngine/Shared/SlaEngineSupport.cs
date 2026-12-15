@@ -29,6 +29,15 @@ public sealed class SlaEngineSettings
     public string TrackerLink { get; set; } = "/shared-platform/sla-engine/monitoring/{id}";
 
     public string BreachLink { get; set; } = "/shared-platform/sla-engine/breach-alerts/{id}";
+
+    /// <summary>Business services an SLA can belong to (SLA Definition screen).</summary>
+    public List<string> BusinessServices { get; set; } = ["Incident Management", "Service Request", "Maintenance", "Defect Management"];
+
+    /// <summary>Suggested kinds of record for Applicable To (any other record type is allowed too).</summary>
+    public List<string> RecordTypes { get; set; } = ["Incident", "Defect", "Service Request", "Maintenance"];
+
+    /// <summary>The most clocks one chart or report reads (the newest ones; the answer says when there were more).</summary>
+    public int MaxStatisticsRecords { get; set; } = 50000;
 }
 
 /// <summary>Record numbers from Administration › Numbering Sequences, falling back to SLA- / SLT- / SLB- counters.</summary>

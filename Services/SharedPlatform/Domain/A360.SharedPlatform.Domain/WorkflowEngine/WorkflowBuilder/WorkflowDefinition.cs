@@ -34,6 +34,10 @@ public sealed class WorkflowDefinition : BaseEntity
     [BsonElement("priority")]
     public string? Priority { get; set; }
 
+    /// <summary>See <see cref="WorkflowTypes"/>: Approval Workflow (decisions) or Process Workflow (work steps).</summary>
+    [BsonElement("workflow_type")]
+    public string? WorkflowType { get; set; }
+
     [BsonElement("draft")]
     public WorkflowGraph Draft { get; set; } = new();
 
@@ -81,6 +85,10 @@ public sealed class WorkflowVersion : BaseEntity
     [BsonElement("priority")]
     public string? Priority { get; set; }
 
+    /// <summary>See <see cref="WorkflowTypes"/>: Approval Workflow (decisions) or Process Workflow (work steps).</summary>
+    [BsonElement("workflow_type")]
+    public string? WorkflowType { get; set; }
+
     [BsonElement("version")]
     public int Version { get; set; }
 
@@ -102,4 +110,15 @@ public static class WorkflowDefinitionStatus
     public const string Draft = "Draft";
     public const string Published = "Published";
     public const string Archived = "Archived";
+}
+
+public static class WorkflowTypes
+{
+    public const string Approval = "Approval Workflow";
+    public const string Process = "Process Workflow";
+
+    public static readonly string[] All = [Approval, Process];
+
+    /// <summary>Workflows saved before the type existed count as approval workflows.</summary>
+    public static string Of(string? type) => type ?? Approval;
 }

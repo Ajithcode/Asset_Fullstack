@@ -64,6 +64,11 @@ public sealed class ChecklistBindingRepository(IMongoDatabase database)
     public async Task<long> CountForTemplateAsync(string templateId, CancellationToken cancellationToken = default) =>
         await Collection.CountDocumentsAsync(F.Eq(x => x.TemplateId, templateId) & F.Eq(x => x.IsDeleted, false), cancellationToken: cancellationToken);
 
+    /// <summary>Active links per template id (the "In Use (Assignments)" figures).</summary>
+    public async Task<Dictionary<string, int>> ActiveCountsByTemplateAsync(string? clientId, CancellationToken cancellationToken = default) =>
+        (await Find(Visible(clientId) & F.Eq(x => x.Active, true)).Project(x => x.TemplateId).ToListAsync(cancellationToken))
+        .GroupBy(id => id).ToDictionary(g => g.Key, g => g.Count());
+
     public Task CreateIndexesAsync(CancellationToken cancellationToken = default) =>
         Collection.Indexes.CreateOneAsync(
             new CreateIndexModel<ChecklistBinding>(

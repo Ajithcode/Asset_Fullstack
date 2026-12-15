@@ -10,6 +10,7 @@ using A360.SharedPlatform.Api.ChecklistEngine;
 using A360.SharedPlatform.Api.IotEngine;
 using A360.SharedPlatform.Api.RbacSecurityEngine;
 using A360.SharedPlatform.Api.IntegrationEngine;
+using A360.SharedPlatform.Api.IssueExceptionEngine;
 using A360.SharedPlatform.Api.Common;
 using A360.SharedPlatform.Api.NotificationEngine;
 using A360.SharedPlatform.Api.NumberingEngine;
@@ -87,6 +88,7 @@ public static class SharedPlatformServiceCollectionExtensions
         services.AddWorkflowEngineModule(configuration);
         services.AddChecklistEngineModule(configuration);
         services.AddNotificationEngineModule(configuration);
+        services.AddIssueExceptionEngineModule(configuration);
         services.AddSlaEngineModule(configuration);
         services.AddCalendarEngineModule(configuration);
         services.AddNumberingEngineModule(configuration);

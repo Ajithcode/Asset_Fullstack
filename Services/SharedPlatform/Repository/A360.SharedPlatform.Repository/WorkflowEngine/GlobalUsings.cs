@@ -6,3 +6,4 @@ global using A360.SharedPlatform.Domain.WorkflowEngine.SlaEscalation;
 global using A360.SharedPlatform.Repository.WorkflowEngine.WorkflowBuilder;
 global using A360.SharedPlatform.Repository.WorkflowEngine.Approvals;
 global using A360.SharedPlatform.Repository.WorkflowEngine.TasksInstances;
+global using A360.SharedPlatform.Repository.WorkflowEngine.SlaEscalation;

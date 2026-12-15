@@ -16,7 +16,7 @@ public sealed record WorkflowTaskResponse(
     IReadOnlyList<string> AssignedRoles, string? Title, string? SourceModule, string? RecordType, string? SourceId, string? SourceNumber,
     string? Link, string? Priority, string? RequestedBy, DateTime AssignedAt, DateTime? DueAt, string SlaState, int EscalationLevel,
     IReadOnlyList<WorkflowTaskEscalation> Escalations, string Status, string? Outcome, string? CompletedBy, DateTime? CompletedAt,
-    string? Remarks, bool CanAct)
+    string? Remarks, bool CanAct, string? CalendarCode, DateTime? AtRiskAt)
 {
     public static WorkflowTaskResponse From(WorkflowTask t, PlatformActor actor) => new(
         t.Id, t.Number, t.InstanceId, t.InstanceNumber, t.DefinitionCode, t.WorkflowName, t.StepKey, t.StepName, t.Kind, t.ApprovalMode,
@@ -24,7 +24,8 @@ public sealed record WorkflowTaskResponse(
         t.RequestedBy, t.AssignedAt, t.DueAt, t.SlaState, t.EscalationLevel, t.Escalations, t.Status ?? WorkflowTaskStatus.Open, t.Outcome,
         t.CompletedBy, t.CompletedAt, t.Remarks,
         t.Status == WorkflowTaskStatus.Open && actor.CanAct(t)
-        && !(t.Kind == WorkflowStepTypes.Approval && !t.AllowRequesterDecision && actor.IsRequesterOf(t.RequestedByKeys)));
+        && !(t.Kind == WorkflowStepTypes.Approval && !t.AllowRequesterDecision && actor.IsRequesterOf(t.RequestedByKeys)),
+        t.CalendarCode, t.AtRiskAt);
 }
 
 /// <summary>

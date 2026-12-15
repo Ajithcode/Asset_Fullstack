@@ -5,8 +5,12 @@ using A360.Security;
 
 namespace A360.SharedPlatform.Api.WorkflowEngine.WorkflowBuilder;
 
+/// <summary>The New Workflow form (Workflow Name *, Applicable Module *, Workflow Type, Description) plus the builder's fields.</summary>
+/// <param name="Code">Optional; a WF- number is given when left out.</param>
+/// <param name="WorkflowType">Approval Workflow (default) or Process Workflow.</param>
 public sealed record SaveWorkflowDefinitionRequest(
-    string? Code, string? Name, string? Description, string? Module, string? RecordType, string? TriggerEvent, string? Priority, WorkflowGraph? Draft);
+    string? Code, string? Name, string? Description, string? Module, string? RecordType, string? TriggerEvent, string? Priority, WorkflowGraph? Draft,
+    string? WorkflowType = null);
 
 public sealed record PublishWorkflowRequest(string? Notes);
 
@@ -14,22 +18,23 @@ public sealed record CloneWorkflowRequest(string? Code, string? Name);
 
 public sealed record WorkflowDefinitionSummary(
     string Id, string Code, string Name, string? Description, string? Module, string? RecordType, string? TriggerEvent, string Status,
-    int? PublishedVersion, int LatestVersion, bool HasUnpublishedChanges, int StepCount, DateTime? UpdatedAt, string? UpdatedBy)
+    int? PublishedVersion, int LatestVersion, bool HasUnpublishedChanges, int StepCount, DateTime? UpdatedAt, string? UpdatedBy, string WorkflowType)
 {
     public static WorkflowDefinitionSummary From(WorkflowDefinition d) => new(
         d.Id, d.Code, d.Name, d.Description, d.Module, d.RecordType, d.TriggerEvent, d.Status ?? WorkflowDefinitionStatus.Draft,
-        d.PublishedVersion, d.LatestVersion, d.HasUnpublishedChanges, d.Draft.Steps.Count, d.UpdatedAt, d.UpdatedBy);
+        d.PublishedVersion, d.LatestVersion, d.HasUnpublishedChanges, d.Draft.Steps.Count, d.UpdatedAt, d.UpdatedBy, WorkflowTypes.Of(d.WorkflowType));
 }
 
 public sealed record WorkflowDefinitionResponse(
     string Id, string Code, string Name, string? Description, string? Module, string? RecordType, string? TriggerEvent, string? Priority,
     string Status, WorkflowGraph Draft, int? PublishedVersion, int LatestVersion, DateTime? PublishedAt, string? PublishedBy,
-    bool HasUnpublishedChanges, IReadOnlyList<WorkflowValidationIssue> Issues, DateTime? CreatedAt, string? CreatedBy, DateTime? UpdatedAt, string? UpdatedBy)
+    bool HasUnpublishedChanges, IReadOnlyList<WorkflowValidationIssue> Issues, DateTime? CreatedAt, string? CreatedBy, DateTime? UpdatedAt, string? UpdatedBy,
+    string WorkflowType)
 {
     public static WorkflowDefinitionResponse From(WorkflowDefinition d) => new(
         d.Id, d.Code, d.Name, d.Description, d.Module, d.RecordType, d.TriggerEvent, d.Priority, d.Status ?? WorkflowDefinitionStatus.Draft,
         d.Draft, d.PublishedVersion, d.LatestVersion, d.PublishedAt, d.PublishedBy, d.HasUnpublishedChanges,
-        WorkflowGraphValidator.Validate(d.Draft), d.CreatedAt, d.CreatedBy, d.UpdatedAt, d.UpdatedBy);
+        WorkflowGraphValidator.Validate(d.Draft), d.CreatedAt, d.CreatedBy, d.UpdatedAt, d.UpdatedBy, WorkflowTypes.Of(d.WorkflowType));
 }
 
 public sealed record WorkflowVersionResponse(
@@ -54,8 +59,11 @@ public static class WorkflowDefinitionEndpoints
     {
         var group = routes.MapGroup("/api/workflow-engine/definitions").WithTags("Workflow Engine · Builder");
         group.MapGet("", SearchAsync).WithName("GetWorkflowDefinitions");
-        group.MapGet("/options", () => Results.Ok(new
+        group.MapGet("/options", (WorkflowEngineSettings settings) => Results.Ok(new
         {
+            Modules = settings.TaskModules,
+            WorkflowTypes = WorkflowTypes.All,
+            DefaultWorkflowType = WorkflowTypes.Approval,
             StepTypes = WorkflowStepTypes.All,
             AssigneeTypes = WorkflowAssigneeTypes.All,
             ApprovalModes = WorkflowApprovalModes.Values,
@@ -83,11 +91,14 @@ public static class WorkflowDefinitionEndpoints
         return group;
     }
 
+    /// <param name="type">Approval Workflow or Process Workflow.</param>
     private static Task<IResult> SearchAsync(
-        string? module, string? status, string? search, HttpContext context, WorkflowDefinitionRepository repository,
+        string? module, string? status, string? type, string? search, HttpContext context, WorkflowDefinitionRepository repository,
         ICurrentUserAccessor currentUser, ICallerAccessProvider access, CancellationToken cancellationToken) =>
         PlatformAccess.RunAsync(context, currentUser, access, cancellationToken, async caller =>
-            Results.Ok((await repository.SearchAsync(caller.ClientId, module, status, search, cancellationToken)).Select(WorkflowDefinitionSummary.From)));
+            Results.Ok((await repository.SearchAsync(caller.ClientId, module, status, search, cancellationToken))
+                .Where(d => string.IsNullOrWhiteSpace(type) || WorkflowTypes.Of(d.WorkflowType).Equals(type.Trim(), StringComparison.OrdinalIgnoreCase))
+                .Select(WorkflowDefinitionSummary.From)));
 
     private static Task<IResult> GetAsync(
         string id, HttpContext context, WorkflowDefinitionRepository repository, ICurrentUserAccessor currentUser, ICallerAccessProvider access,
@@ -165,7 +176,7 @@ public static class WorkflowDefinitionEndpoints
         }, A360Actions.Edit);
 
     private static Task<IResult> DeleteAsync(
-        string id, HttpContext context, WorkflowDefinitionRepository repository, WorkflowInstanceRepository instances,
+        string id, HttpContext context, WorkflowDefinitionRepository repository, WorkflowInstanceRepository instances, WorkflowSlaRuleRepository slaRules,
         ICurrentUserAccessor currentUser, ICallerAccessProvider access, IEventLogger eventLogger, CancellationToken cancellationToken) =>
         PlatformAccess.RunAsync(context, currentUser, access, cancellationToken, async caller =>
         {
@@ -179,6 +190,11 @@ public static class WorkflowDefinitionEndpoints
                 return Results.Conflict(new { message = $"{running} run(s) of {definition.Code} are still going. Archive it instead: no new runs start, these finish." });
             }
 
+            if (await slaRules.CodesUsingWorkflowAsync(definition.Id, cancellationToken) is { Count: > 0 } rules)
+            {
+                return Results.Conflict(new { message = $"SLA rule(s) {string.Join(", ", rules)} are for {definition.Code}. Delete them first." });
+            }
+
             definition.IsDeleted = true;
             definition.UpdatedAt = DateTime.UtcNow;
             definition.UpdatedBy = caller.Actor.Name;
@@ -188,16 +204,21 @@ public static class WorkflowDefinitionEndpoints
         }, A360Actions.Delete);
 
     private static Task<IResult> ValidateAsync(
-        string id, HttpContext context, WorkflowDefinitionRepository repository, ICurrentUserAccessor currentUser, ICallerAccessProvider access,
-        CancellationToken cancellationToken) =>
+        string id, HttpContext context, WorkflowDefinitionRepository repository, WorkflowSlaCalendar slaCalendar, ICurrentUserAccessor currentUser,
+        ICallerAccessProvider access, CancellationToken cancellationToken) =>
         PlatformAccess.RunAsync(context, currentUser, access, cancellationToken, async caller =>
             await repository.GetVisibleAsync(id, caller.ClientId, cancellationToken) is { } definition
-                ? Results.Ok(WorkflowGraphValidator.Validate(definition.Draft))
+                ? Results.Ok(await IssuesAsync(definition, slaCalendar, cancellationToken))
                 : Results.NotFound());
+
+    /// <summary>The design's problems, including working calendars (SLA) that don't exist, are inactive or have no working hours.</summary>
+    private static async Task<IReadOnlyList<WorkflowValidationIssue>> IssuesAsync(
+        WorkflowDefinition definition, WorkflowSlaCalendar slaCalendar, CancellationToken cancellationToken) =>
+        [.. WorkflowGraphValidator.Validate(definition.Draft), .. await slaCalendar.IssuesAsync(definition.Draft, definition.ClientId, cancellationToken)];
 
     private static Task<IResult> PublishAsync(
         string id, PublishWorkflowRequest? request, HttpContext context, WorkflowDefinitionRepository repository, WorkflowVersionRepository versions,
-        ICurrentUserAccessor currentUser, ICallerAccessProvider access, IEventLogger eventLogger, CancellationToken cancellationToken) =>
+        WorkflowSlaCalendar slaCalendar, ICurrentUserAccessor currentUser, ICallerAccessProvider access, IEventLogger eventLogger, CancellationToken cancellationToken) =>
         PlatformAccess.RunAsync(context, currentUser, access, cancellationToken, async caller =>
         {
             if (await OwnAsync(id, repository, caller, cancellationToken) is not { } definition)
@@ -205,7 +226,7 @@ public static class WorkflowDefinitionEndpoints
                 return Results.NotFound();
             }
 
-            var issues = WorkflowGraphValidator.Validate(definition.Draft);
+            var issues = await IssuesAsync(definition, slaCalendar, cancellationToken);
             if (issues.Any(i => i.Severity == WorkflowValidationIssue.Error))
             {
                 return Results.UnprocessableEntity(new { message = "Fix the errors before publishing.", issues });
@@ -216,7 +237,7 @@ public static class WorkflowDefinitionEndpoints
             {
                 DefinitionId = definition.Id, Code = definition.Code, Name = definition.Name, Module = definition.Module,
                 RecordType = definition.RecordType, TriggerEvent = definition.TriggerEvent, Priority = definition.Priority,
-                Version = definition.LatestVersion + 1, Graph = definition.Draft, Notes = request?.Notes?.Trim(),
+                WorkflowType = WorkflowTypes.Of(definition.WorkflowType), Version = definition.LatestVersion + 1, Graph = definition.Draft, Notes = request?.Notes?.Trim(),
                 PublishedBy = caller.Actor.Name, PublishedAt = now, ClientId = definition.ClientId, TenantId = definition.TenantId,
                 CreatedAt = now, CreatedBy = caller.Actor.Name, Status = "Published"
             };
@@ -285,6 +306,7 @@ public static class WorkflowDefinitionEndpoints
             {
                 Name = string.IsNullOrWhiteSpace(request?.Name) ? $"{source.Name} (copy)" : request.Name.Trim(),
                 Description = source.Description, Module = source.Module, RecordType = source.RecordType, Priority = source.Priority,
+                WorkflowType = WorkflowTypes.Of(source.WorkflowType),
                 // A copy starts no runs on the source's event until someone sets it.
                 TriggerEvent = null,
                 Draft = Normalize(MongoDB.Bson.Serialization.BsonSerializer.Deserialize<WorkflowGraph>(MongoDB.Bson.BsonExtensionMethods.ToBson(source.Draft))),
@@ -324,6 +346,9 @@ public static class WorkflowDefinitionEndpoints
         var errors = new Dictionary<string, string[]>();
         if (string.IsNullOrWhiteSpace(request.Name) || request.Name.Trim().Length > 150) errors["Name"] = ["Name is required (at most 150 characters)"];
         if (request.Description?.Length > 2000) errors["Description"] = ["Description is at most 2000 characters"];
+        if (string.IsNullOrWhiteSpace(request.Module) || request.Module.Trim().Length > 100) errors["Module"] = ["Applicable Module is required (at most 100 characters)"];
+        var workflowType = request.WorkflowType is null ? null : WorkflowTypes.All.FirstOrDefault(t => t.Equals(request.WorkflowType.Trim(), StringComparison.OrdinalIgnoreCase));
+        if (request.WorkflowType is not null && workflowType is null) errors["WorkflowType"] = [$"Workflow Type is {string.Join(" or ", WorkflowTypes.All)}"];
         if (request.Priority is { } priority && !new[] { "Low", "Medium", "High", "Critical" }.Contains(priority.Trim(), StringComparer.OrdinalIgnoreCase))
             errors["Priority"] = ["Priority is Low, Medium, High or Critical"];
         var code = string.IsNullOrWhiteSpace(request.Code) ? null : request.Code.Trim();
@@ -345,6 +370,7 @@ public static class WorkflowDefinitionEndpoints
         definition.Name = request.Name!.Trim();
         definition.Description = Clean(request.Description);
         definition.Module = Clean(request.Module);
+        definition.WorkflowType = workflowType ?? definition.WorkflowType ?? WorkflowTypes.Approval;
         definition.RecordType = Clean(request.RecordType);
         definition.TriggerEvent = Clean(request.TriggerEvent);
         definition.Priority = request.Priority is null ? definition.Priority
@@ -403,9 +429,11 @@ public static class WorkflowDefinitionEndpoints
                     AfterHours = e.AfterHours, Action = Canonical(e.Action, WorkflowEscalationActions.All) ?? WorkflowEscalationActions.Notify, To = Assignees(e.To)
                 }).ToList()
                 : [];
+            step.SlaCalendarCode = Clean(step.SlaCalendarCode);
             if (!WorkflowStepTypes.IsHuman(step.Type))
             {
                 step.SlaHours = null;
+                step.SlaCalendarCode = null;
             }
         }
 

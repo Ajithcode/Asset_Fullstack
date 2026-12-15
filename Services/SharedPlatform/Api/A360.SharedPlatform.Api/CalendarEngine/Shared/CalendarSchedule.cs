@@ -70,7 +70,7 @@ public sealed class CalendarSchedule
         else
         {
             var weekday = CalendarText.Day(date.DayOfWeek);
-            (shifts, source, reason) = (_week.TryGetValue(weekday, out var day) ? day.Shifts : [], "Week", null);
+            (shifts, source, reason) = (CalendarText.WithoutBreaks(_week.TryGetValue(weekday, out var day) ? day.Shifts : [], _calendar.Breaks, weekday), "Week", null);
         }
 
         var minutes = shifts.Sum(s => CalendarText.TryMinutes(s.Start, out var a) && CalendarText.TryMinutes(s.End, out var b) ? b - a : 0);
@@ -180,9 +180,9 @@ public sealed class CalendarSchedule
         {
             foreach (var holiday in list.Holidays)
             {
-                if (Covers(holiday, date))
+                if (holiday.Status != HolidayStatus.Cancelled && Covers(holiday, date))
                 {
-                    found.Add(new HolidayOnDate(holiday.Name, holiday.Type, list.Code, holiday.Type != HolidayTypes.Optional));
+                    found.Add(new HolidayOnDate(holiday.Name, holiday.Type, list.Code, holiday.ClosesDay));
                 }
             }
         }
