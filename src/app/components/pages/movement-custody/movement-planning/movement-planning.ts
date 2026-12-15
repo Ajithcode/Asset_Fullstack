@@ -1,126 +1,52 @@
-import { Component, computed, inject, signal } from '@angular/core';
+import { Component, DestroyRef, computed, effect, inject, signal, untracked } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
+import { HttpErrorResponse } from '@angular/common/http';
+import { Observable, Subject, catchError, debounceTime, of, switchMap } from 'rxjs';
 import { SiteScopeService, siteIdOf } from 'shared-ui';
+import { environment } from '../../../../../environments/environment';
 import { McBreadcrumb } from '../mc-breadcrumb/mc-breadcrumb';
+import { mcError } from '../mc-api';
+import { AssetMovementApi, MovementAssetOption, fmtDate, fmtDateTime } from '../movement-request/asset-movement.api';
+import {
+  MovementPlan, MovementPlanApi, MovementPlanOptions, MovementPlanRequest, MovementPlanSummary, PlanCalendarEvent, PlanConflict,
+  PlanDriverOption, PlanLocationOption, PlanSite, PlanVehicleOption, crewText, planToRequest
+} from './movement-plan.api';
 
-/** Field classification: FD field device, BE backend generated, FE user entered, LM linked module. */
-type PlanType = 'Site Relocation' | 'Project Mobilization' | 'Project Demobilization' | 'Rebalancing' | 'Maintenance Shipment';
-type Mode = 'Truck' | 'Van' | 'Courier' | 'Forklift' | 'Hand-carry';
-type Status = 'Draft' | 'Planned' | 'Resources Confirmed' | 'Converted to Request' | 'Completed' | 'Cancelled';
 type View = 'calendar' | 'list' | 'board';
-type CheckKey = 'permits' | 'packing' | 'gatePass' | 'handling';
-type ConflictKind = 'Asset under maintenance' | 'Active reservation overlap' | 'Custody not accepted' | 'Vehicle double-booked';
-
-interface Asset {
-  id: string; name: string; cat: string; site: string; custodian: string; cond: 'Good' | 'Fair';
-  /** Open maintenance work order (Maintenance module). */
-  maint?: string;
-  /** Active reservation overlapping upcoming windows (Reservation module). */
-  resv?: string;
-  /** Custody handover not yet accepted (Custody module). */
-  custody?: string;
-}
-interface Plan {
-  id: string; title: string; type: PlanType;
-  fromSite: string; from: string; toSite: string; to: string;
-  /** Planned window, 'YYYY-MM-DD'. */
-  start: string; end: string;
-  assets: string[]; mode: Mode; vehicle: string; driver: string; crew: string[]; equipment: string[];
-  via: string[]; cost: number; status: Status; mr: string; owner: string; notes: string;
-  check: Record<CheckKey, boolean>;
-}
-interface Conflict { key: string; kind: ConflictKind; assetId: string; ref: string; detail: string; }
-interface Day { iso: string; day: number; inMonth: boolean; today: boolean; weekend: boolean; plans: Plan[]; }
+type Side = 'from' | 'to';
+interface Day { iso: string; day: number; inMonth: boolean; today: boolean; weekend: boolean; events: PlanCalendarEvent[]; }
+interface PickedAsset { assetId: string; label: string; }
 interface Draft {
-  title: string; type: PlanType; fromSite: string; from: string; toSite: string; to: string;
-  start: string; end: string; mode: Mode; vehicle: string; driver: string; crew: string; cost: number; notes: string; assets: string[];
+  title: string; planType: string; transportMode: string;
+  fromSiteId: string; fromLocation: string; toSiteId: string; toLocation: string;
+  start: string; end: string; vehicleId: string; driverId: string; crew: string; cost: number | null; notes: string;
+  assets: PickedAsset[];
 }
 
-const AS_OF = '2026-12-10';
-const ME = 'You (Movement Planner)';
-const TYPES: PlanType[] = ['Site Relocation', 'Project Mobilization', 'Project Demobilization', 'Rebalancing', 'Maintenance Shipment'];
-const MODES: Mode[] = ['Truck', 'Van', 'Courier', 'Forklift', 'Hand-carry'];
-const STATUSES: Status[] = ['Draft', 'Planned', 'Resources Confirmed', 'Converted to Request', 'Completed', 'Cancelled'];
-const BOARD: Status[] = ['Draft', 'Planned', 'Resources Confirmed', 'Converted to Request', 'Completed'];
-const SITES = ['Plant A', 'Plant B', 'HQ', 'Hospital', 'DC-01', 'Airport', 'Project Site'];
-const VEHICLES = ['—', 'TRK-07 (10 t Flatbed)', 'TRK-11 (Low-bed)', 'TRK-14 (Low-loader)', 'VAN-03 (Panel van)', 'VAN-05 (Panel van)', 'FLT-04 (Electric forklift)', 'Courier – Aramex Medical', 'Courier – DHL Express'];
-const DRIVERS = ['—', 'Imran S.', 'Yousef H.', 'Ali R.', 'Kabir S.', 'Vikram J.'];
-const CHECKS: { k: CheckKey; label: string }[] = [
-  { k: 'permits', label: 'Permits / work permit obtained' },
-  { k: 'packing', label: 'Packing, labelling & tagging done' },
-  { k: 'gatePass', label: 'Gate pass raised' },
-  { k: 'handling', label: 'Handling equipment booked' }
-];
-const HINT: Record<ConflictKind, string> = {
-  'Asset under maintenance': 'Close or defer the work order in Maintenance, or remove the asset from this plan.',
-  'Active reservation overlap': 'Shift the plan window, release the reservation, or offer an alternative asset.',
-  'Custody not accepted': 'Ask the receiver to accept the pending handover in Custody Management first.',
-  'Vehicle double-booked': 'Assign another vehicle or move one of the plans to a non-overlapping window.'
-};
-const KIND_ICON: Record<ConflictKind, string> = {
-  'Asset under maintenance': '🔧', 'Active reservation overlap': '📅', 'Custody not accepted': '🤝', 'Vehicle double-booked': '🚚'
-};
-
-const ASSETS: Asset[] = [
-  { id: 'AST-000123', name: 'CNC Machine (Haas VF-2)', cat: 'Machinery', site: 'Plant A', custodian: 'Rohan Desai', cond: 'Good' },
-  { id: 'AST-000124', name: 'Lathe (Mazak QT-200)', cat: 'Machinery', site: 'Plant A', custodian: 'Rohan Desai', cond: 'Good' },
-  { id: 'AST-000131', name: 'Forklift 2.5 t', cat: 'Vehicles', site: 'Plant A', custodian: 'Neha K.', cond: 'Fair', maint: 'WO-2026-0915' },
-  { id: 'AST-000140', name: 'Generator 250 kVA', cat: 'Power', site: 'Plant B', custodian: 'Kabir S.', cond: 'Good', resv: 'RV-2026-0152' },
-  { id: 'AST-000152', name: 'Welding Set', cat: 'Tools', site: 'Plant B', custodian: 'Kabir S.', cond: 'Good' },
-  { id: 'AST-000158', name: 'Scaffold Set (40 m²)', cat: 'Site Equipment', site: 'Plant B', custodian: 'Kabir S.', cond: 'Fair' },
-  { id: 'AST-000166', name: 'Air Compressor', cat: 'Power', site: 'Plant B', custodian: 'Kabir S.', cond: 'Good' },
-  { id: 'AST-000171', name: 'Laptop (Dell 7450)', cat: 'IT', site: 'HQ', custodian: 'IT Asset Desk', cond: 'Good' },
-  { id: 'AST-000172', name: 'Laptop (Dell 7450)', cat: 'IT', site: 'HQ', custodian: 'IT Asset Desk', cond: 'Good' },
-  { id: 'AST-000173', name: 'Monitor 27"', cat: 'IT', site: 'HQ', custodian: 'IT Asset Desk', cond: 'Good' },
-  { id: 'AST-000180', name: 'Server Rack 42U', cat: 'IT', site: 'DC-01', custodian: 'DC Operations', cond: 'Good', custody: 'CT-2026-01522' },
-  { id: 'AST-000181', name: 'Core Network Switch', cat: 'IT', site: 'DC-01', custodian: 'DC Operations', cond: 'Good' },
-  { id: 'AST-000190', name: 'Infusion Pump', cat: 'Medical', site: 'Hospital', custodian: 'Dr. Reem', cond: 'Good', custody: 'CT-2026-01528' },
-  { id: 'AST-000191', name: 'Patient Monitor', cat: 'Medical', site: 'Hospital', custodian: 'Biomedical Engineering', cond: 'Fair' },
-  { id: 'AST-000200', name: 'Baggage Tug (GSE)', cat: 'Vehicles', site: 'Airport', custodian: 'GSE Control', cond: 'Good' },
-  { id: 'AST-000204', name: 'Ground Power Unit', cat: 'Power', site: 'Airport', custodian: 'GSE Control', cond: 'Good', resv: 'RV-2026-0158' },
-  { id: 'AST-000210', name: 'Office Desk Set', cat: 'Furniture', site: 'HQ', custodian: 'Facilities', cond: 'Good' },
-  { id: 'AST-000211', name: 'Printer (HP M506)', cat: 'IT', site: 'HQ', custodian: 'Facilities', cond: 'Good' },
-  { id: 'AST-000215', name: 'Projector', cat: 'AV', site: 'HQ', custodian: 'Meera I.', cond: 'Good', custody: 'CT-2026-01530' },
-  { id: 'AST-000222', name: 'Pallet Jack', cat: 'Handling', site: 'Plant A', custodian: 'Store Keeper – Plant A', cond: 'Good' },
-  { id: 'AST-000230', name: 'Survey Total Station', cat: 'Instruments', site: 'HQ', custodian: 'Engineering Store', cond: 'Good', resv: 'RV-2026-0160' },
-  { id: 'AST-000231', name: 'Laser Level', cat: 'Instruments', site: 'HQ', custodian: 'Engineering Store', cond: 'Good' },
-  { id: 'AST-000240', name: 'Water Pump', cat: 'Pumps', site: 'Plant B', custodian: 'Meera I.', cond: 'Fair' },
-  { id: 'AST-000245', name: 'Tool Kit (Heavy Duty)', cat: 'Tools', site: 'Plant B', custodian: 'Sanjay P.', cond: 'Good' },
-  { id: 'AST-000250', name: 'Thermal Camera', cat: 'Instruments', site: 'Plant B', custodian: 'Meera I.', cond: 'Good' }
-];
-const ASSET_MAP = new Map(ASSETS.map((a) => [a.id, a]));
-
-const ck = (permits: boolean, packing: boolean, gatePass: boolean, handling: boolean): Record<CheckKey, boolean> => ({ permits, packing, gatePass, handling });
-
-const SEED: Plan[] = [
-  { id: 'MP-2026-031', title: 'Line-02 CNC relocation to Plant B', type: 'Site Relocation', fromSite: 'Plant A', from: 'Plant A › Shop Floor › Line-02', toSite: 'Plant B', to: 'Plant B › Machining Bay 2', start: '2026-12-14', end: '2026-12-15', assets: ['AST-000123', 'AST-000124', 'AST-000222'], mode: 'Truck', vehicle: 'TRK-07 (10 t Flatbed)', driver: 'Imran S.', crew: ['Sanjay P.', 'Neha K.', 'Riggers ×3'], equipment: ['Forklift 5 t', 'Lifting beam', 'Machine skates'], via: ['Plant A › Gate 2 (exit)', 'Plant B › Gate 1 (entry)'], cost: 18500, status: 'Resources Confirmed', mr: '', owner: 'Faisal A.', notes: 'Line shutdown approved 14–15 Dec. Re-levelling by OEM on arrival.', check: ck(true, true, false, true) },
-  { id: 'MP-2026-032', title: 'Metro Extension site mobilization', type: 'Project Mobilization', fromSite: 'Plant B', from: 'Plant B › Yard', toSite: 'Project Site', to: 'Project Site – Metro Ext. (Al Barsha)', start: '2026-12-16', end: '2026-12-18', assets: ['AST-000140', 'AST-000152', 'AST-000158', 'AST-000166', 'AST-000245'], mode: 'Truck', vehicle: 'TRK-11 (Low-bed)', driver: 'Yousef H.', crew: ['Kabir S.', 'Site crew ×4'], equipment: ['Mobile crane 25 t', 'Forklift 3 t'], via: ['Plant B › Gate 3 (exit)', 'RTA checkpoint – Al Khail Rd'], cost: 32400, status: 'Planned', mr: '', owner: 'Kabir S.', notes: 'Project PRJ-METRO-EXT. Abnormal load permit required for generator.', check: ck(false, true, false, true) },
-  { id: 'MP-2026-033', title: 'HQ Floor 14 → 16 IT refresh move', type: 'Rebalancing', fromSite: 'HQ', from: 'HQ › Floor 14 › IT Store', toSite: 'HQ', to: 'HQ › Floor 16 › Workspace-1624', start: '2026-12-11', end: '2026-12-11', assets: ['AST-000171', 'AST-000172', 'AST-000173', 'AST-000211'], mode: 'Hand-carry', vehicle: '—', driver: '—', crew: ['IT Asset Desk ×2'], equipment: ['Trolley'], via: ['HQ › Service lift L3'], cost: 600, status: 'Converted to Request', mr: 'MR-2026-0124', owner: 'IT Asset Desk', notes: 'After-hours move, 6 PM onward.', check: ck(true, true, true, true) },
-  { id: 'MP-2026-034', title: 'Infusion pump & monitor calibration shipment', type: 'Maintenance Shipment', fromSite: 'Hospital', from: 'Hospital › Ward 4B', toSite: 'Vendor', to: 'Vendor – BioMed Calibration Lab (Client Site A)', start: '2026-12-17', end: '2026-12-17', assets: ['AST-000190', 'AST-000191'], mode: 'Courier', vehicle: 'Courier – Aramex Medical', driver: '—', crew: ['Biomedical Engineering'], equipment: ['Shock-proof crates'], via: [], cost: 1450, status: 'Draft', mr: '', owner: 'Biomedical Engineering', notes: 'Annual calibration; loaners to be arranged for Ward 4B.', check: ck(false, false, false, false) },
-  { id: 'MP-2026-035', title: 'DC-01 rack consolidation Row-B → Row-D', type: 'Rebalancing', fromSite: 'DC-01', from: 'DC-01 › Hall 1 › Row-B Rack-12', toSite: 'DC-01', to: 'DC-01 › Hall 2 › Row-D Rack-03', start: '2026-12-19', end: '2026-12-20', assets: ['AST-000180', 'AST-000181'], mode: 'Forklift', vehicle: 'FLT-04 (Electric forklift)', driver: 'Vikram J.', crew: ['DC Operations ×3'], equipment: ['Server lift', 'Anti-static wrap'], via: [], cost: 2200, status: 'Planned', mr: '', owner: 'DC Operations', notes: 'Change window CHG-2026-0412, Sat 02:00–06:00.', check: ck(true, false, false, true) },
-  { id: 'MP-2026-036', title: 'Airport GSE rebalancing Zone-A → T3', type: 'Rebalancing', fromSite: 'Airport', from: 'Airport › GSE Yard Zone-A', toSite: 'Airport', to: 'Airport › T3 Apron Stand 40', start: '2026-12-22', end: '2026-12-22', assets: ['AST-000200', 'AST-000204'], mode: 'Truck', vehicle: 'TRK-14 (Low-loader)', driver: 'Kabir S.', crew: ['GSE crew ×2'], equipment: ['Tow bar'], via: ['Airside checkpoint AC-2'], cost: 3100, status: 'Draft', mr: '', owner: 'GSE Control', notes: 'Peak season demand at T3.', check: ck(false, false, false, false) },
-  { id: 'MP-2026-037', title: 'Pump & thermal camera to Plant A workshop', type: 'Maintenance Shipment', fromSite: 'Plant B', from: 'Plant B › Utility Yard', toSite: 'Plant A', to: 'Plant A › Maintenance Workshop', start: '2026-12-15', end: '2026-12-16', assets: ['AST-000240', 'AST-000250'], mode: 'Truck', vehicle: 'TRK-07 (10 t Flatbed)', driver: 'Imran S.', crew: ['Meera I.'], equipment: ['Pallet jack'], via: ['Plant B › Gate 1 (exit)', 'Plant A › Gate 2 (entry)'], cost: 2650, status: 'Planned', mr: '', owner: 'Maintenance Planner', notes: 'Linked to WO-2026-0948 (pump overhaul).', check: ck(true, true, false, false) },
-  { id: 'MP-2026-038', title: 'Survey kit to Expo City project', type: 'Project Mobilization', fromSite: 'HQ', from: 'HQ › Engineering Store', toSite: 'Project Site', to: 'Project Site – Expo City (Plot 7)', start: '2026-12-23', end: '2026-12-23', assets: ['AST-000230', 'AST-000231'], mode: 'Van', vehicle: 'VAN-03 (Panel van)', driver: 'Ali R.', crew: ['Survey team'], equipment: [], via: [], cost: 900, status: 'Draft', mr: '', owner: 'Engineering Store', notes: 'Kick-off survey 24 Dec.', check: ck(false, false, false, true) },
-  { id: 'MP-2026-039', title: 'Metro Phase-1 demobilization', type: 'Project Demobilization', fromSite: 'Project Site', from: 'Project Site – Metro Ph-1 (Al Quoz)', toSite: 'Plant B', to: 'Plant B › Yard', start: '2026-12-02', end: '2026-12-04', assets: ['AST-000152', 'AST-000158', 'AST-000166'], mode: 'Truck', vehicle: 'TRK-11 (Low-bed)', driver: 'Yousef H.', crew: ['Kabir S.', 'Site crew ×3'], equipment: ['Forklift 3 t'], via: ['RTA checkpoint – Al Khail Rd', 'Plant B › Gate 3 (entry)'], cost: 21800, status: 'Completed', mr: 'MR-2026-0119', owner: 'Kabir S.', notes: 'All assets received and inspected.', check: ck(true, true, true, true) },
-  { id: 'MP-2026-040', title: 'HQ Admin relocation to Floor 12', type: 'Site Relocation', fromSite: 'HQ', from: 'HQ › Floor 9 › Admin', toSite: 'HQ', to: 'HQ › Floor 12 › Admin Wing', start: '2027-01-05', end: '2027-01-07', assets: ['AST-000210', 'AST-000211', 'AST-000215'], mode: 'Van', vehicle: 'VAN-05 (Panel van)', driver: 'Ali R.', crew: ['Facilities ×4'], equipment: ['Dollies', 'Crates'], via: ['HQ › Loading bay', 'HQ › Service lift L3'], cost: 4800, status: 'Draft', mr: '', owner: 'Facilities', notes: 'Phased over 3 days, one zone per day.', check: ck(false, false, false, false) },
-  { id: 'MP-2026-041', title: 'Forklift rebalancing Plant A → Plant B', type: 'Rebalancing', fromSite: 'Plant A', from: 'Plant A › Warehouse A', toSite: 'Plant B', to: 'Plant B › Warehouse', start: '2026-12-28', end: '2026-12-28', assets: ['AST-000131', 'AST-000222'], mode: 'Truck', vehicle: 'TRK-11 (Low-bed)', driver: 'Yousef H.', crew: ['Neha K.'], equipment: ['Loading ramp'], via: ['Plant A › Gate 2 (exit)'], cost: 1900, status: 'Planned', mr: '', owner: 'Faisal A.', notes: 'Plant B year-end stock count support.', check: ck(true, false, false, true) },
-  { id: 'MP-2026-042', title: 'Hospital OT equipment swap', type: 'Rebalancing', fromSite: 'Hospital', from: 'Hospital › OT Block OT-03', toSite: 'Hospital', to: 'Hospital › OT Block OT-05', start: '2026-11-30', end: '2026-11-30', assets: ['AST-000191'], mode: 'Hand-carry', vehicle: '—', driver: '—', crew: ['Biomedical Engineering'], equipment: [], via: [], cost: 0, status: 'Completed', mr: 'MR-2026-0116', owner: 'Biomedical Engineering', notes: '', check: ck(true, true, true, true) }
-];
+/** Stages a plan goes through; Rejected and Cancelled end it early. */
+const STAGES = ['Draft', 'Planned', 'Converted', 'Completed'];
+const STATUS_CLASS: Record<string, string> = { Draft: 'dr', Planned: 'pl', Converted: 'cv', Completed: 'cp', Rejected: 'cx', Cancelled: 'cx' };
+const TYPE_CLASSES = ['reloc', 'mob', 'rebal', 'demob', 'mnt', 'disp'];
+const MODE_ICON: Record<string, string> = { Truck: '🚛', Van: '🚐', Trailer: '🚚', Forklift: '🏗', Crane: '🏗', 'Hand Carry': '🧳', Courier: '📦', 'Third-party Logistics': '📦' };
+const CONFLICT_ICON: Record<string, string> = { Asset: '📦', Vehicle: '🚚', Driver: '🧑‍✈️', Crew: '👷' };
+const MONTH = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
 const pad = (n: number): string => String(n).padStart(2, '0');
-const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-const MONTH = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 const toIso = (d: Date): string => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 const parse = (iso: string): Date => new Date(`${iso}T00:00`);
 const addDays = (iso: string, n: number): string => { const d = parse(iso); d.setDate(d.getDate() + n); return toIso(d); };
 const short = (iso: string): string => { const d = parse(iso); return `${pad(d.getDate())} ${MON[d.getMonth()]}`; };
 const mondayOf = (iso: string): string => { const d = parse(iso); return addDays(iso, -((d.getDay() + 6) % 7)); };
-const ACTIVE = (s: Status): boolean => s !== 'Completed' && s !== 'Cancelled';
+/** The service keeps plan days as UTC midnights: their calendar day is the first 10 characters. */
+const day = (dt: string): string => (dt ?? '').slice(0, 10);
+const todayIso = (): string => toIso(new Date());
 
 const emptyDraft = (): Draft => ({
-  title: '', type: 'Site Relocation', fromSite: 'Plant A', from: '', toSite: 'Plant B', to: '',
-  start: addDays(AS_OF, 7), end: addDays(AS_OF, 7), mode: 'Truck', vehicle: '—', driver: '—', crew: '', cost: 0, notes: '', assets: []
+  title: '', planType: '', transportMode: '', fromSiteId: '', fromLocation: '', toSiteId: '', toLocation: '',
+  start: todayIso(), end: todayIso(), vehicleId: '', driverId: '', crew: '', cost: null, notes: '', assets: []
 });
 
 @Component({
@@ -131,91 +57,158 @@ const emptyDraft = (): Draft => ({
   styleUrls: ['../mc-shared.css', './movement-planning.css']
 })
 export class MovementPlanning {
-  /** Site chosen in the header; plans touching a non-scoped site (project site, vendor) stay visible. */
+  private readonly api = inject(MovementPlanApi);
+  private readonly movementApi = inject(AssetMovementApi);
+  private readonly destroyRef = inject(DestroyRef);
+  /** Site chosen in the header; plans touching a site outside the header's list stay visible. */
   private readonly siteScope = inject(SiteScopeService);
 
-  readonly types = TYPES;
-  readonly modes = MODES;
-  readonly statuses = STATUSES;
-  readonly sites = SITES;
-  readonly vehicles = VEHICLES;
-  readonly drivers = DRIVERS;
-  readonly checks = CHECKS;
-  readonly catalog = ASSETS;
-  readonly hint = HINT;
-  readonly kindIcon = KIND_ICON;
   readonly weekdays = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
-  readonly asOfLabel = short(AS_OF) + ' ' + AS_OF.slice(0, 4);
   readonly mrLink = '/movement-custody/asset-movement/movement-request';
+  readonly stages = STAGES;
+  readonly fmtDate = fmtDate;
+  readonly fmtDateTime = fmtDateTime;
+  readonly crewText = crewText;
+  readonly conflictIcon = CONFLICT_ICON;
 
-  readonly rows = signal<Plan[]>(SEED);
-  /** Conflict keys the planner has marked as resolved. */
-  readonly resolved = signal<string[]>([]);
-  /** Last conflict check time per plan id. */
-  readonly checked = signal<Record<string, string>>({});
+  /* ---- reference data (API) ---- */
+  readonly options = signal<MovementPlanOptions | null>(null);
+  readonly sites = signal<PlanSite[]>([]);
+  readonly summary = signal<MovementPlanSummary | null>(null);
+  readonly summaryError = signal('');
 
-  view = signal<View>('calendar'); calMode = signal<'month' | 'week'>('month'); anchor = signal(AS_OF);
-  siteF = signal(''); typeF = signal(''); statusF = signal(''); dateFrom = signal(''); dateTo = signal(''); q = signal('');
-  selectedId = signal(''); toast = signal('');
-  dialog = signal(false); draft = signal<Draft>(emptyDraft()); assetQ = signal(''); formErr = signal('');
+  /* ---- list / board ---- */
+  readonly rows = signal<MovementPlan[]>([]);
+  readonly loading = signal(false);
+  readonly error = signal('');
 
-  readonly siteRows = computed(() => this.rows().filter((r) =>
-    [r.fromSite, r.toSite].some((s) => !siteIdOf(s) || this.siteScope.matches(s))));
+  /* ---- calendar ---- */
+  readonly events = signal<PlanCalendarEvent[]>([]);
+  readonly calLoading = signal(false);
+  readonly calError = signal('');
 
-  readonly filtered = computed(() => {
-    const site = this.siteF(), t = this.typeF(), st = this.statusF(), df = this.dateFrom(), dt = this.dateTo(), q = this.q().trim().toLowerCase();
-    return this.siteRows().filter((r) =>
-      (!site || r.fromSite === site || r.toSite === site) && (!t || r.type === t) &&
-      (!st || (st === 'active' ? ACTIVE(r.status) : r.status === st)) &&
-      (!df || r.end >= df) && (!dt || r.start <= dt) &&
-      (!q || [r.id, r.title, r.from, r.to, r.mr, r.owner, ...r.assets, ...r.crew].some((v) => v.toLowerCase().includes(q))))
-      .sort((a, b) => a.start.localeCompare(b.start) || a.id.localeCompare(b.id));
-  });
+  view = signal<View>('calendar'); calMode = signal<'month' | 'week'>('month'); anchor = signal(todayIso());
+  siteF = signal(''); typeF = signal(''); statusF = signal(''); dateFrom = signal(''); dateTo = signal('');
+  qInput = signal(''); q = signal('');
+  toast = signal('');
 
-  /** Conflict engine: maintenance, reservation and custody flags from linked modules + vehicle overlap between active plans. */
-  readonly conflictMap = computed(() => {
-    const all = this.rows(), done = new Set(this.resolved()), out = new Map<string, Conflict[]>();
-    for (const p of all) {
-      const list: Conflict[] = [];
-      if (ACTIVE(p.status)) {
-        for (const id of p.assets) {
-          const a = ASSET_MAP.get(id);
-          if (!a) continue;
-          if (a.maint && p.type !== 'Maintenance Shipment') list.push({ key: `${p.id}|M|${id}`, kind: 'Asset under maintenance', assetId: id, ref: a.maint, detail: `${a.name} is locked out under open work order ${a.maint}.` });
-          if (a.resv) list.push({ key: `${p.id}|R|${id}`, kind: 'Active reservation overlap', assetId: id, ref: a.resv, detail: `${a.name} is reserved on ${a.resv} during ${short(p.start)} – ${short(p.end)}.` });
-          if (a.custody) list.push({ key: `${p.id}|C|${id}`, kind: 'Custody not accepted', assetId: id, ref: a.custody, detail: `Handover ${a.custody} to the current custodian is still pending acceptance.` });
-        }
-        if (p.vehicle !== '—' && !p.vehicle.startsWith('Courier')) {
-          for (const o of all) {
-            if (o.id !== p.id && ACTIVE(o.status) && o.vehicle === p.vehicle && o.start <= p.end && p.start <= o.end) {
-              list.push({ key: `${p.id}|V|${o.id}`, kind: 'Vehicle double-booked', assetId: '—', ref: o.id, detail: `${p.vehicle} is also allocated to ${o.id} (${short(o.start)} – ${short(o.end)}).` });
-            }
-          }
-        }
-      }
-      out.set(p.id, list.filter((c) => !done.has(c.key)));
-    }
-    return out;
-  });
+  /* ---- detail drawer ---- */
+  selectedId = signal('');
+  readonly sel = signal<MovementPlan | null>(null);
+  readonly selLoading = signal(false);
+  readonly selError = signal('');
+  readonly selConflicts = signal<PlanConflict[] | null>(null);
+  readonly conflictsAt = signal('');
+  readonly conflictsLoading = signal(false);
+  readonly acting = signal(false);
+
+  /* ---- cancel / delete confirmation ---- */
+  act = signal<{ kind: 'cancel' | 'delete'; plan: MovementPlan } | null>(null); actReason = signal(''); actErr = signal('');
+
+  /* ---- new / edit dialog ---- */
+  dialog = signal(false); editingId = signal<string | null>(null); draft = signal<Draft>(emptyDraft());
+  formErr = signal(''); busy = signal(false);
+  readonly formConflicts = signal<PlanConflict[] | null>(null);
+  readonly fromPlaces = signal<PlanLocationOption[]>([]);
+  readonly toPlaces = signal<PlanLocationOption[]>([]);
+  readonly vehicles = signal<PlanVehicleOption[]>([]);
+  readonly drivers = signal<PlanDriverOption[]>([]);
+  readonly resourcesLoading = signal(false);
+  assetQ = signal('');
+  readonly assetOptions = signal<MovementAssetOption[]>([]);
+  readonly assetTotal = signal(0);
+  readonly assetsLoading = signal(false);
+
+  private readonly reload$ = new Subject<void>();
+  private readonly calendar$ = new Subject<{ from: string; to: string; siteId: string }>();
+  private readonly search$ = new Subject<string>();
+  private readonly assetSearch$ = new Subject<string>();
+
+  constructor() {
+    this.reload$.pipe(
+      switchMap(() => {
+        this.loading.set(true); this.error.set('');
+        return this.api.list({
+          search: this.q().trim(), status: this.statusF(), planType: this.typeF(), siteId: this.siteF(), from: this.dateFrom(), to: this.dateTo()
+        }).pipe(catchError((e) => { this.error.set(mcError(e, 'Could not load movement plans.')); return of(null); }));
+      }),
+      takeUntilDestroyed()
+    ).subscribe((list) => { this.loading.set(false); this.rows.set(list ?? []); });
+
+    this.calendar$.pipe(
+      switchMap(({ from, to, siteId }) => {
+        this.calLoading.set(true); this.calError.set('');
+        return this.api.calendar(from, to, siteId || undefined)
+          .pipe(catchError((e) => { this.calError.set(mcError(e, 'Could not load the planning calendar.')); return of(null); }));
+      }),
+      takeUntilDestroyed()
+    ).subscribe((ev) => { this.calLoading.set(false); this.events.set(ev ?? []); });
+
+    this.search$.pipe(debounceTime(300), takeUntilDestroyed()).subscribe((v) => this.q.set(v));
+
+    this.assetSearch$.pipe(
+      debounceTime(300),
+      switchMap((q) => {
+        this.assetsLoading.set(true);
+        return this.movementApi.assetOptions({ search: q.trim(), pageSize: 50 })
+          .pipe(catchError((e) => { this.formErr.set(mcError(e, 'Could not load assets.')); return of(null); }));
+      }),
+      takeUntilDestroyed()
+    ).subscribe((p) => { this.assetsLoading.set(false); this.assetOptions.set(p?.assets ?? []); this.assetTotal.set(p?.totalCount ?? 0); });
+
+    // List: reload when a server-side filter changes.
+    effect(() => {
+      this.q(); this.statusF(); this.typeF(); this.siteF(); this.dateFrom(); this.dateTo();
+      untracked(() => this.load());
+    });
+    // Calendar: the visible grid's days.
+    effect(() => {
+      const range = this.gridRange(), siteId = this.siteF();
+      untracked(() => this.calendar$.next({ ...range, siteId }));
+    });
+
+    this.loadSummary();
+    this.api.options().pipe(takeUntilDestroyed()).subscribe({
+      next: (o) => this.options.set(o),
+      error: (e) => this.flash(mcError(e, 'Could not load plan types and transport modes.'))
+    });
+    this.api.sites().pipe(takeUntilDestroyed()).subscribe({ next: (s) => this.sites.set(s), error: () => this.sites.set([]) });
+  }
+
+  // ================================================================ derived
+
+  readonly planTypes = computed(() => this.options()?.planTypes ?? []);
+  readonly modes = computed(() => this.options()?.transportModes ?? []);
+  readonly statuses = computed(() => this.options()?.statuses ?? []);
+  readonly currency = computed(() => this.options()?.currency ?? this.summary()?.currency ?? '');
+  readonly boardStatuses = computed(() => this.statuses().filter((s) => s !== 'Cancelled' && s !== 'Rejected'));
+
+  /** Rows inside the header's site scope. */
+  readonly filtered = computed(() => this.rows()
+    .filter((r) => [r.fromLocation?.siteName, r.toLocation?.siteName].some((s) => !siteIdOf(s) || this.siteScope.matches(s)))
+    .sort((a, b) => a.plannedStart.localeCompare(b.plannedStart) || a.planNumber.localeCompare(b.planNumber)));
+
+  readonly board = computed(() => this.boardStatuses().map((s) => ({ status: s, items: this.filtered().filter((r) => r.status === s) })));
+  readonly offBoardCount = computed(() => this.filtered().filter((r) => r.status === 'Cancelled' || r.status === 'Rejected').length);
 
   readonly kpis = computed(() => {
-    const rows = this.siteRows(), active = rows.filter((r) => ACTIVE(r.status)), horizon = addDays(AS_OF, 30);
-    const next30 = active.filter((r) => r.start >= AS_OF && r.start <= horizon && r.status !== 'Converted to Request');
-    const transport = active.filter((r) => (r.status === 'Draft' || r.status === 'Planned') && r.mode !== 'Hand-carry' && (r.vehicle === '—' || !r.check.handling));
-    const conflicts = active.reduce((s, r) => s + this.conf(r).length, 0);
-    const cost = active.reduce((s, r) => s + r.cost, 0);
+    const s = this.summary(), v = (n?: number | null) => (s ? String(n ?? 0) : '–');
     return [
-      { label: 'Planned Moves (next 30 days)', value: String(next30.length), tone: 'purple' },
-      { label: 'Assets Scheduled', value: String(active.reduce((s, r) => s + r.assets.length, 0)), tone: 'blue' },
-      { label: 'Open Conflicts', value: String(conflicts), tone: 'red' },
-      { label: 'Awaiting Transport', value: String(transport.length), tone: 'amber' },
-      { label: 'Est. Cost (active plans)', value: this.money(cost), tone: 'lilac' },
-      { label: 'Converted to Requests', value: String(rows.filter((r) => r.mr !== '').length), tone: 'green' }
+      { label: `Planned Moves (next ${s?.days ?? 30} days)`, value: v(s?.plannedNext), tone: 'purple' },
+      { label: 'Drafts', value: v(s?.byStatus?.['Draft']), tone: 'blue' },
+      { label: 'Planned', value: v(s?.byStatus?.['Planned']), tone: 'amber' },
+      { label: 'Est. Cost (active plans)', value: s ? this.money(s.estimatedCostActive, s.currency) : '–', tone: 'lilac' },
+      { label: 'Converted to Requests', value: v(s?.convertedToRequests), tone: 'green' },
+      { label: 'Completed', value: v(s?.completed), tone: 'green' }
     ];
   });
 
-  readonly board = computed(() => BOARD.map((s) => ({ status: s, items: this.filtered().filter((r) => r.status === s) })));
-  readonly cancelledCount = computed(() => this.filtered().filter((r) => r.status === 'Cancelled').length);
+  /** First and last day shown by the calendar grid. */
+  readonly gridRange = computed(() => {
+    const a = parse(this.anchor()), month = this.calMode() === 'month';
+    const from = month ? mondayOf(toIso(new Date(a.getFullYear(), a.getMonth(), 1))) : mondayOf(this.anchor());
+    return { from, to: addDays(from, month ? 41 : 6) };
+  });
 
   readonly calTitle = computed(() => {
     const a = parse(this.anchor());
@@ -223,138 +216,306 @@ export class MovementPlanning {
     const m = mondayOf(this.anchor());
     return `Week of ${short(m)} – ${short(addDays(m, 6))} ${parse(addDays(m, 6)).getFullYear()}`;
   });
+
+  /** Calendar events after the type / status / search filters and the header site scope. */
+  readonly calEvents = computed(() => {
+    const t = this.typeF(), st = this.statusF(), q = this.q().trim().toLowerCase();
+    return this.events().filter((e) =>
+      (!t || e.planType === t) && (!st || e.status === st) &&
+      [e.fromLabel, e.toLabel].some((s) => !siteIdOf(s) || this.siteScope.matches(s)) &&
+      (!q || [e.planNumber, e.title, e.fromLabel, e.toLabel, e.vehicleName ?? '', e.driverName ?? ''].some((v) => v.toLowerCase().includes(q))));
+  });
+
   readonly days = computed<Day[]>(() => {
-    const a = parse(this.anchor()), month = this.calMode() === 'month';
-    const first = month ? mondayOf(toIso(new Date(a.getFullYear(), a.getMonth(), 1))) : mondayOf(this.anchor());
-    const plans = this.filtered().filter((r) => r.status !== 'Cancelled');
+    const a = parse(this.anchor()), month = this.calMode() === 'month', { from } = this.gridRange(), today = todayIso(), events = this.calEvents();
     return Array.from({ length: month ? 42 : 7 }, (_, i) => {
-      const iso = addDays(first, i), d = parse(iso);
+      const iso = addDays(from, i), d = parse(iso);
       return {
-        iso, day: d.getDate(), inMonth: !month || d.getMonth() === a.getMonth(), today: iso === AS_OF,
-        weekend: d.getDay() === 0 || d.getDay() === 6, plans: plans.filter((p) => p.start <= iso && iso <= p.end)
+        iso, day: d.getDate(), inMonth: !month || d.getMonth() === a.getMonth(), today: iso === today,
+        weekend: d.getDay() === 0 || d.getDay() === 6, events: events.filter((e) => day(e.start) <= iso && iso <= day(e.end))
       };
     });
   });
 
-  readonly sel = computed(() => this.rows().find((r) => r.id === this.selectedId()) ?? null);
-  readonly pickable = computed(() => {
-    const q = this.assetQ().trim().toLowerCase();
-    return ASSETS.filter((a) => !q || [a.id, a.name, a.cat, a.site].some((v) => v.toLowerCase().includes(q)));
-  });
+  // ================================================================ display helpers
 
-  // ---- derived per-plan values ----
-  conf(p: Plan): Conflict[] { return this.conflictMap().get(p.id) ?? []; }
-  asset(id: string): Asset { return ASSET_MAP.get(id) ?? { id, name: 'Unregistered asset', cat: '—', site: '—', custodian: '—', cond: 'Good' }; }
-  money(n: number): string { return 'INR ' + n.toLocaleString('en-US'); }
-  window(p: Plan): string { return p.start === p.end ? short(p.start) : `${short(p.start)} – ${short(p.end)}`; }
-  stClass(s: Status): string { return ['dr', 'pl', 'rc', 'cv', 'cp', 'cx'][STATUSES.indexOf(s)]; }
-  typeClass(t: PlanType): string { return ['reloc', 'mob', 'demob', 'rebal', 'mnt'][TYPES.indexOf(t)]; }
-  modeIcon(m: Mode): string { return { Truck: '🚛', Van: '🚐', Courier: '📦', Forklift: '🏗', 'Hand-carry': '🧳' }[m]; }
-  checkDone(p: Plan): number { return CHECKS.filter((c) => p.check[c.k]).length; }
-  stops(p: Plan): { place: string; act: string; at: string }[] {
-    const pts = [{ place: p.from, act: 'Pick-up & load' }, ...p.via.map((v) => ({ place: v, act: /Gate|checkpoint/i.test(v) ? 'Gate / checkpoint scan' : 'Via' })), { place: p.to, act: 'Drop-off & receipt' }];
-    return pts.map((s, i) => { const m = 8 * 60 + i * 50; return { ...s, at: `${pad(Math.floor(m / 60))}:${pad(m % 60)}` }; });
+  money(n: number, currency = this.currency()): string { return `${currency} ${Number(n ?? 0).toLocaleString('en-US')}`.trim(); }
+  window(start: string, end: string): string { const s = day(start), e = day(end); return s === e ? short(s) : `${short(s)} – ${short(e)}`; }
+  stClass(s: string): string { return STATUS_CLASS[s] ?? 'dr'; }
+  typeClass(t: string): string { const i = this.planTypes().indexOf(t); return i < 0 ? 'reloc' : TYPE_CLASSES[i % TYPE_CLASSES.length]; }
+  modeIcon(m: string): string { return MODE_ICON[m] ?? '🚚'; }
+  stageClass(stage: string, status: string): string {
+    const i = STAGES.indexOf(stage), cur = STAGES.indexOf(status);
+    return i < cur || status === 'Completed' ? 'done' : i === cur ? 'cur' : 'todo';
   }
-  stageIdx(s: Status): number { return BOARD.indexOf(s); }
-  readonly boardStages = BOARD;
+  needsVehicle(mode: string): boolean { return (this.options()?.modesNeedingVehicle ?? []).includes(mode); }
+  canEdit(p: MovementPlan): boolean { return p.status === 'Draft' || p.status === 'Planned'; }
+  canCancel(p: MovementPlan): boolean { return p.status === 'Draft' || p.status === 'Planned' || p.status === 'Converted'; }
+  canDelete(p: MovementPlan): boolean { return p.status !== 'Converted' && p.status !== 'Completed'; }
 
-  // ---- view / calendar ----
+  // ================================================================ loading
+
+  load(): void { this.reload$.next(); }
+  reloadCalendar(): void { this.calendar$.next({ ...this.gridRange(), siteId: this.siteF() }); }
+  loadSummary(): void {
+    this.summaryError.set('');
+    this.api.summary().pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (s) => this.summary.set(s),
+      error: (e) => this.summaryError.set(mcError(e, 'Could not load the planning summary.'))
+    });
+  }
+  private refreshAll(): void { this.load(); this.reloadCalendar(); this.loadSummary(); }
+
+  // ================================================================ view / calendar / filters
+
+  setSearch(v: string): void { this.qInput.set(v); this.search$.next(v); }
   shift(dir: number): void {
     if (this.calMode() === 'week') { this.anchor.set(addDays(this.anchor(), dir * 7)); return; }
     const a = parse(this.anchor());
     this.anchor.set(toIso(new Date(a.getFullYear(), a.getMonth() + dir, 1)));
   }
-  goToday(): void { this.anchor.set(AS_OF); }
+  goToday(): void { this.anchor.set(todayIso()); }
   openDay(iso: string): void { this.anchor.set(iso); this.calMode.set('week'); }
-  resetFilters(): void { this.siteF.set(''); this.typeF.set(''); this.statusF.set(''); this.dateFrom.set(''); this.dateTo.set(''); this.q.set(''); }
-  open(id: string): void { this.selectedId.set(id); }
-  close(): void { this.selectedId.set(''); }
-
-  // ---- actions ----
-  checkAll(): void {
-    const now = this.stamp(), active = this.siteRows().filter((r) => ACTIVE(r.status));
-    this.checked.update((m) => { const n = { ...m }; for (const r of active) n[r.id] = now; return n; });
-    const total = active.reduce((s, r) => s + this.conf(r).length, 0);
-    const affected = active.filter((r) => this.conf(r).length).length;
-    this.flash(total ? `Conflict check: ${total} conflict(s) across ${affected} plan(s).` : 'Conflict check: no conflicts found.');
+  resetFilters(): void {
+    this.siteF.set(''); this.typeF.set(''); this.statusF.set(''); this.dateFrom.set(''); this.dateTo.set(''); this.qInput.set(''); this.q.set('');
   }
-  checkOne(p: Plan): void {
-    this.checked.update((m) => ({ ...m, [p.id]: this.stamp() }));
-    const n = this.conf(p).length;
-    this.flash(n ? `${p.id}: ${n} conflict(s) found.` : `${p.id}: no conflicts – ready to convert.`);
+
+  // ================================================================ detail drawer
+
+  open(id: string): void {
+    this.selectedId.set(id); this.sel.set(null); this.selError.set(''); this.selConflicts.set(null); this.conflictsAt.set('');
+    this.selLoading.set(true);
+    this.api.get(id).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (p) => {
+        this.selLoading.set(false);
+        if (this.selectedId() !== id) return;
+        this.sel.set(p);
+        if (p.status === 'Draft' || p.status === 'Planned') this.checkOne(p, true);
+      },
+      error: (e) => { this.selLoading.set(false); this.selError.set(mcError(e, 'Could not load the movement plan.')); }
+    });
   }
-  resolve(c: Conflict): void { this.resolved.update((l) => [...l, c.key]); this.flash(`${c.kind} (${c.ref}) marked resolved.`); }
+  close(): void { this.selectedId.set(''); this.sel.set(null); }
 
-  toggleCheck(p: Plan, k: CheckKey): void { this.patch(p.id, { check: { ...p.check, [k]: !p.check[k] } }); }
-  setVehicle(p: Plan, v: string): void { this.patch(p.id, { vehicle: v }); }
-  setDriver(p: Plan, v: string): void { this.patch(p.id, { driver: v }); }
+  /** GET {id}/conflicts: what stands in the plan's way on its days. */
+  checkOne(p: MovementPlan, quiet = false): void {
+    this.conflictsLoading.set(true);
+    this.api.conflicts(p.id).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (r) => {
+        this.conflictsLoading.set(false);
+        if (this.selectedId() !== p.id) return;
+        this.selConflicts.set(r.conflicts); this.conflictsAt.set(fmtDateTime(new Date().toISOString()));
+        if (!quiet) this.flash(r.hasConflicts ? `${p.planNumber}: ${r.conflicts.length} conflict(s) found.` : `${p.planNumber}: no conflicts.`);
+      },
+      error: (e) => { this.conflictsLoading.set(false); this.flash(mcError(e, 'Could not check conflicts.')); }
+    });
+  }
 
-  advance(p: Plan): void {
-    if (p.status === 'Draft') {
-      if (!p.assets.length) { this.flash('Add at least one asset before planning.'); return; }
-      this.patch(p.id, { status: 'Planned' }); this.flash(`${p.id} → Planned`);
-    } else if (p.status === 'Planned') {
-      const needsVehicle = p.mode === 'Truck' || p.mode === 'Van' || p.mode === 'Forklift';
-      if (needsVehicle && (p.vehicle === '—' || p.driver === '—')) { this.flash('Allocate a vehicle and driver to confirm resources.'); return; }
-      this.patch(p.id, { status: 'Resources Confirmed' }); this.flash(`${p.id} → Resources Confirmed`);
-    } else if (p.status === 'Converted to Request') {
-      this.patch(p.id, { status: 'Completed' }); this.flash(`${p.id} marked completed.`);
+  /** Draft → Planned: re-saves the plan as Planned (the service refuses it while it has conflicts). */
+  markPlanned(p: MovementPlan): void {
+    this.acting.set(true);
+    this.api.update(p.id, planToRequest(p, 'Planned')).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (u) => { this.acting.set(false); this.sel.set(u); this.flash(`${u.planNumber} → Planned`); this.refreshAll(); this.checkOne(u, true); },
+      error: (e) => {
+        this.acting.set(false);
+        const conflicts = conflictsOf(e);
+        if (conflicts) { this.selConflicts.set(conflicts); this.flash(`Resolve ${conflicts.length} conflict(s) before planning ${p.planNumber}.`); }
+        else this.flash(mcError(e, 'Could not mark the plan as Planned.'));
+      }
+    });
+  }
+
+  /** POST {id}/convert: creates the Movement Request, which then follows the approval workflow. */
+  convert(p: MovementPlan): void {
+    this.acting.set(true);
+    this.api.convert(p.id).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (u) => {
+        this.acting.set(false); this.sel.set(u); this.selConflicts.set(null);
+        this.flash(`${u.planNumber} converted to Movement Request ${u.movementNumber ?? ''}.`.replace(' .', '.'));
+        this.refreshAll();
+      },
+      error: (e) => {
+        this.acting.set(false);
+        const conflicts = conflictsOf(e);
+        if (conflicts) { this.selConflicts.set(conflicts); this.flash(`Resolve ${conflicts.length} conflict(s) before converting.`); }
+        else this.flash(mcError(e, 'Could not convert the plan.'));
+      }
+    });
+  }
+
+  askCancel(p: MovementPlan): void { this.act.set({ kind: 'cancel', plan: p }); this.actReason.set(''); this.actErr.set(''); }
+  askDelete(p: MovementPlan): void { this.act.set({ kind: 'delete', plan: p }); this.actErr.set(''); }
+  closeAct(): void { this.act.set(null); }
+  confirmAct(): void {
+    const a = this.act();
+    if (!a) return;
+    if (a.kind === 'cancel') {
+      const reason = this.actReason().trim();
+      if (!reason) { this.actErr.set('A reason is required to cancel the plan.'); return; }
+      this.acting.set(true);
+      this.api.cancel(a.plan.id, reason).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+        next: (u) => {
+          this.acting.set(false); this.act.set(null);
+          if (this.selectedId() === u.id) { this.sel.set(u); this.selConflicts.set(null); }
+          this.flash(`${u.planNumber} cancelled.`); this.refreshAll();
+        },
+        error: (e) => { this.acting.set(false); this.actErr.set(mcError(e, 'Could not cancel the plan.')); }
+      });
+    } else {
+      this.acting.set(true);
+      this.api.remove(a.plan.id).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+        next: () => { this.acting.set(false); this.act.set(null); this.close(); this.flash(`${a.plan.planNumber} deleted.`); this.refreshAll(); },
+        error: (e) => { this.acting.set(false); this.actErr.set(mcError(e, 'Could not delete the plan.')); }
+      });
     }
   }
-  convert(p: Plan): void {
-    if (p.status !== 'Planned' && p.status !== 'Resources Confirmed') { this.flash('Only Planned or Resources Confirmed plans can be converted.'); return; }
-    const n = this.conf(p).length;
-    if (n) { this.flash(`Resolve ${n} conflict(s) before converting to a movement request.`); return; }
-    const max = Math.max(124, ...this.rows().map((r) => Number(r.mr.slice(8)) || 0));
-    const mr = `MR-2026-${String(max + 1).padStart(4, '0')}`;
-    const pending = CHECKS.length - this.checkDone(p);
-    this.patch(p.id, { status: 'Converted to Request', mr });
-    this.flash(`${p.id} converted to ${mr}${pending ? ` – ${pending} checklist item(s) still open` : ''}.`);
-  }
-  duplicate(p: Plan): void {
-    const id = this.nextId();
-    this.rows.update((l) => [...l, { ...p, id, title: `${p.title} (copy)`, status: 'Draft', mr: '', owner: ME, check: ck(false, false, false, false), assets: [...p.assets], crew: [...p.crew], equipment: [...p.equipment], via: [...p.via] }]);
-    this.selectedId.set(id);
-    this.flash(`Duplicated ${p.id} as ${id} (Draft).`);
-  }
-  cancel(p: Plan): void {
-    if (!this.canCancel(p)) return;
-    this.patch(p.id, { status: 'Cancelled' });
-    this.flash(`${p.id} cancelled.`);
-  }
-  canCancel(p: Plan): boolean { return p.status === 'Draft' || p.status === 'Planned' || p.status === 'Resources Confirmed'; }
 
-  // ---- new plan dialog ----
-  newPlan(): void { this.draft.set(emptyDraft()); this.assetQ.set(''); this.formErr.set(''); this.dialog.set(true); }
+  // ================================================================ new / edit dialog
+
+  newPlan(): void {
+    const o = this.options();
+    this.openForm(null, { ...emptyDraft(), planType: o?.planTypes[0] ?? '', transportMode: o?.transportModes[0] ?? '' });
+  }
+  edit(p: MovementPlan): void { this.openForm(p.id, this.draftOf(p)); }
+  /** A new plan pre-filled from this one (dates reset to today). */
+  duplicate(p: MovementPlan): void {
+    this.openForm(null, { ...this.draftOf(p), title: `${p.title} (copy)`, start: todayIso(), end: addDays(todayIso(), Math.max(0, (p.durationDays || 1) - 1)) });
+  }
   closeDialog(): void { this.dialog.set(false); }
-  setD<K extends keyof Draft>(k: K, v: Draft[K]): void { this.draft.update((d) => ({ ...d, [k]: v })); }
-  toggleAsset(id: string): void {
-    this.draft.update((d) => ({ ...d, assets: d.assets.includes(id) ? d.assets.filter((x) => x !== id) : [...d.assets, id] }));
-  }
-  saveDraft(asPlanned: boolean): void {
-    const d = this.draft();
-    if (!d.title.trim() || !d.from.trim() || !d.to.trim()) { this.formErr.set('Title, from and to locations are required.'); return; }
-    if (!d.start || !d.end || d.end < d.start) { this.formErr.set('Enter a valid planned window (end on or after start).'); return; }
-    if (!d.assets.length) { this.formErr.set('Select at least one asset.'); return; }
-    const id = this.nextId();
-    const plan: Plan = {
-      id, title: d.title.trim(), type: d.type, fromSite: d.fromSite, from: d.from.trim(), toSite: d.toSite, to: d.to.trim(),
-      start: d.start, end: d.end, assets: d.assets, mode: d.mode, vehicle: d.vehicle, driver: d.driver,
-      crew: d.crew.split(',').map((c) => c.trim()).filter((c) => c), equipment: [], via: [], cost: Number(d.cost) || 0,
-      status: asPlanned ? 'Planned' : 'Draft', mr: '', owner: ME, notes: d.notes.trim(), check: ck(false, false, false, false)
+
+  private draftOf(p: MovementPlan): Draft {
+    return {
+      title: p.title, planType: p.planType, transportMode: p.transportMode,
+      fromSiteId: p.fromLocation.siteId ?? '', fromLocation: this.placePart(p.fromLocation.locationPath, p.fromLocation.siteName),
+      toSiteId: p.toLocation.siteId ?? '', toLocation: this.placePart(p.toLocation.locationPath, p.toLocation.siteName),
+      start: day(p.plannedStart), end: day(p.plannedEnd), vehicleId: p.vehicle?.assetId ?? '', driverId: p.driver?.userId ?? '',
+      crew: crewText(p.crew), cost: p.estimatedCost, notes: p.notes ?? '',
+      assets: p.assets.map((a) => ({ assetId: a.assetId, label: [a.assetTag, a.assetName].filter(Boolean).join(' · ') || a.assetId }))
     };
-    this.rows.update((l) => [...l, plan]);
-    this.dialog.set(false);
-    this.selectedId.set(id);
-    const n = this.conf(plan).length;
-    this.flash(`${id} created as ${plan.status}${n ? ` – ${n} conflict(s) detected` : ''}.`);
+  }
+  /** The location path when it goes below the site, else '' (= the site itself). */
+  private placePart(path: string, siteName?: string | null): string { return path && path !== siteName ? path : ''; }
+
+  private openForm(id: string | null, d: Draft): void {
+    this.editingId.set(id); this.draft.set(d); this.formErr.set(''); this.formConflicts.set(null); this.busy.set(false);
+    this.fromPlaces.set([]); this.toPlaces.set([]); this.vehicles.set([]); this.drivers.set([]);
+    this.assetQ.set(''); this.dialog.set(true);
+    if (d.fromSiteId) this.loadPlaces('from', d.fromSiteId);
+    if (d.toSiteId) this.loadPlaces('to', d.toSiteId);
+    this.loadResources();
+    this.assetSearch$.next('');
   }
 
-  private nextId(): string {
-    const max = Math.max(...this.rows().map((r) => Number(r.id.slice(8)) || 0));
-    return `MP-2026-${String(max + 1).padStart(3, '0')}`;
+  setD<K extends keyof Draft>(k: K, v: Draft[K]): void {
+    this.draft.update((d) => ({ ...d, [k]: v }));
+    this.formConflicts.set(null);
+    if (k === 'start' || k === 'end') this.loadResources();
+    if (k === 'transportMode' && !this.needsVehicle(String(v))) this.draft.update((d) => ({ ...d, vehicleId: '' }));
   }
-  private stamp(): string { const d = new Date(); return `${pad(d.getHours())}:${pad(d.getMinutes())}`; }
-  private patch(id: string, p: Partial<Plan>): void { this.rows.update((l) => l.map((r) => (r.id === id ? { ...r, ...p } : r))); }
-  private flash(m: string): void { this.toast.set(m); setTimeout(() => this.toast.set(''), 2800); }
+  setSite(side: Side, siteId: string): void {
+    this.draft.update((d) => (side === 'from' ? { ...d, fromSiteId: siteId, fromLocation: '' } : { ...d, toSiteId: siteId, toLocation: '' }));
+    this.formConflicts.set(null);
+    this.loadPlaces(side, siteId);
+  }
+  private loadPlaces(side: Side, siteId: string): void {
+    const target = side === 'from' ? this.fromPlaces : this.toPlaces;
+    target.set([]);
+    if (!siteId) return;
+    this.api.locations(siteId).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (l) => target.set(l),
+      error: (e) => this.formErr.set(mcError(e, 'Could not load the locations of the site.'))
+    });
+  }
+  /** Vehicles and drivers, each with whether it is free for the plan's dates. */
+  loadResources(): void {
+    const d = this.draft(), q = { from: d.start || undefined, to: d.end || d.start || undefined, excludePlanId: this.editingId() ?? undefined, limit: 200 };
+    this.resourcesLoading.set(true);
+    let pending = 2;
+    const done = () => { if (--pending === 0) this.resourcesLoading.set(false); };
+    this.api.vehicles(q).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (v) => { this.vehicles.set(v); done(); },
+      error: (e) => { this.vehicles.set([]); this.formErr.set(mcError(e, 'Could not load vehicles.')); done(); }
+    });
+    this.api.drivers(q).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (v) => { this.drivers.set(v); done(); },
+      error: (e) => { this.drivers.set([]); this.formErr.set(mcError(e, 'Could not load drivers.')); done(); }
+    });
+  }
+  /** Keeps the plan's current vehicle / driver choosable even when it is outside the loaded list. */
+  readonly vehicleMissing = computed(() => { const id = this.draft().vehicleId; return !!id && !this.vehicles().some((v) => v.id === id); });
+  readonly driverMissing = computed(() => { const id = this.draft().driverId; return !!id && !this.drivers().some((v) => v.userId === id); });
+
+  searchAssets(v: string): void { this.assetQ.set(v); this.assetSearch$.next(v); }
+  isPicked(id: string): boolean { return this.draft().assets.some((a) => a.assetId === id); }
+  toggleAsset(a: MovementAssetOption): void {
+    this.formConflicts.set(null);
+    this.draft.update((d) => ({
+      ...d,
+      assets: d.assets.some((x) => x.assetId === a.assetId)
+        ? d.assets.filter((x) => x.assetId !== a.assetId)
+        : [...d.assets, { assetId: a.assetId, label: [a.assetCode, a.assetName].filter(Boolean).join(' · ') }]
+    }));
+  }
+  removeAsset(id: string): void { this.draft.update((d) => ({ ...d, assets: d.assets.filter((x) => x.assetId !== id) })); }
+
+  private request(saveAs: 'Draft' | 'Planned'): MovementPlanRequest {
+    const d = this.draft(), site = (id: string) => this.sites().find((s) => s.id === id)?.name ?? '';
+    return {
+      title: d.title.trim(), planType: d.planType, transportMode: d.transportMode,
+      fromSiteId: d.fromSiteId || null, fromLocation: d.fromLocation || site(d.fromSiteId),
+      toSiteId: d.toSiteId || null, toLocation: d.toLocation || site(d.toSiteId),
+      plannedStart: d.start || null, plannedEnd: d.end || null,
+      vehicleId: this.needsVehicle(d.transportMode) ? d.vehicleId || null : null, driverId: d.driverId || null,
+      crew: d.crew.trim() || null, estimatedCost: d.cost === null || (d.cost as unknown) === '' ? null : Number(d.cost),
+      assetIds: d.assets.map((a) => a.assetId), notes: d.notes.trim() || null, saveAs, clientId: environment.clientId
+    };
+  }
+  private validate(): boolean {
+    const d = this.draft();
+    if (!d.title.trim()) { this.formErr.set('Plan Title is required.'); return false; }
+    if (!d.planType || !d.transportMode) { this.formErr.set('Choose the plan type and transport mode.'); return false; }
+    if (!d.fromSiteId || !d.toSiteId) { this.formErr.set('Choose the From and To sites.'); return false; }
+    if (!d.start || !d.end || d.end < d.start) { this.formErr.set('Enter a valid planned window (end on or after start).'); return false; }
+    this.formErr.set('');
+    return true;
+  }
+
+  /** POST check-conflicts with the form as it stands. */
+  checkForm(): void {
+    if (!this.validate()) return;
+    this.busy.set(true);
+    this.api.checkConflicts(this.request('Planned'), this.editingId()).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (r) => { this.busy.set(false); this.formConflicts.set(r.conflicts); },
+      error: (e) => { this.busy.set(false); this.formErr.set(mcError(e, 'Could not check conflicts.')); }
+    });
+  }
+
+  save(saveAs: 'Draft' | 'Planned'): void {
+    if (!this.validate()) return;
+    const id = this.editingId(), body = this.request(saveAs);
+    const call: Observable<MovementPlan> = id ? this.api.update(id, body) : this.api.create(body);
+    this.busy.set(true);
+    call.pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (p) => {
+        this.busy.set(false); this.dialog.set(false);
+        this.flash(`${p.planNumber} ${id ? 'saved' : 'created'} as ${p.status}.`);
+        this.refreshAll(); this.open(p.id);
+      },
+      error: (e) => {
+        this.busy.set(false);
+        const conflicts = conflictsOf(e);
+        if (conflicts) { this.formConflicts.set(conflicts); this.formErr.set('The plan has conflicts: resolve them or save it as a Draft.'); }
+        else this.formErr.set(mcError(e, 'Could not save the movement plan.'));
+      }
+    });
+  }
+
+  private flash(m: string): void { this.toast.set(m); setTimeout(() => this.toast.set(''), 3200); }
+}
+
+/** The conflicts of a 409 "The plan has conflicts." response. */
+function conflictsOf(e: unknown): PlanConflict[] | null {
+  if (!(e instanceof HttpErrorResponse) || e.status !== 409) return null;
+  const list = (e.error as { conflicts?: PlanConflict[] } | null)?.conflicts;
+  return Array.isArray(list) ? list : null;
 }
