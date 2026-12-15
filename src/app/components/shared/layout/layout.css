@@ -6,17 +6,13 @@
   /* Full-height sidebar and header, edge to edge (no floating gap or rounded shell) */
   --piq-shell-gap: 0px;
   --piq-shell-radius: 0px;
-  /* Current sidebar width: the header and the page start right of it */
-  --piq-side-w: var(--piq-sidebar-width, 280px);
+  /* The sidebar width is NOT a custom property on this host: a custom property that changes on an ancestor restyles the whole page (every descendant inherits it).
+     The two consumers below read the width tokens directly and switch with the .sidebar-collapsed class. */
   display: flex;
   flex-direction: column;
   min-height: calc(100vh / var(--app-zoom, 1));
   font-family: var(--piq-font);
   background: #f5f5fb;
-
-  &.sidebar-collapsed {
-    --piq-side-w: var(--piq-sidebar-collapsed-width, 84px);
-  }
 }
 
 .layout-shell {
@@ -30,13 +26,16 @@
   display: flex;
   flex-direction: column;
   flex: 1;
-  margin-left: var(--piq-side-w);
+  margin-inline-start: var(--piq-sidebar-width, 280px);
   /* no margin transition: animating it re-lays out the whole page (and re-renders every chart) on every frame of the sidebar collapse */
   min-width: 0;
   /* People360 content padding: 18 24 24 28 (top right bottom left) */
   padding: 18px 24px 24px 28px;
   background: #f5f5fb;
 }
+
+:host(.sidebar-collapsed) .main-area { margin-inline-start: var(--piq-sidebar-collapsed-width, 84px); }
+:host(.sidebar-collapsed) .topbar-bar { padding-inline-start: var(--piq-sidebar-collapsed-width, 84px); }
 
 /* White header across the top, to the right of the full-height sidebar */
 .topbar-bar {
@@ -45,7 +44,8 @@
   z-index: 1500;
   height: var(--piq-topbar-h);
   box-sizing: border-box;
-  padding: 0 0 0 var(--piq-side-w);
+  padding: 0;
+  padding-inline-start: var(--piq-sidebar-width, 280px);
   background: #fff;
 }
 
@@ -63,12 +63,8 @@
 }
 
 @media (max-width: 720px) {
-  :host,
-  :host.sidebar-collapsed {
-    --piq-side-w: var(--piq-sidebar-collapsed-width, 84px);
-  }
-
-  .main-area { padding: 16px; }
+  .main-area { margin-inline-start: var(--piq-sidebar-collapsed-width, 84px); padding: 16px; }
+  .topbar-bar { padding-inline-start: var(--piq-sidebar-collapsed-width, 84px); }
   .layout-content {
     padding: 0;
   }
