@@ -1,14 +1,19 @@
 import { Component, computed, inject, signal } from '@angular/core';
 import { McBreadcrumb } from '../mc-breadcrumb/mc-breadcrumb';
 import { FormsModule } from '@angular/forms';
-import { Observable } from 'rxjs';
+import { Observable, forkJoin, of } from 'rxjs';
+import { switchMap } from 'rxjs/operators';
 import { RowMenu } from '../row-menu/row-menu';
 import { mcError, mcSaveFile } from '../mc-api';
 import { CheckOutApi, CheckOutAssetOption } from '../check-out-check-in/check-out.api';
+import { ComplianceDashboard, CustodyComplianceApi } from '../custody-compliance/compliance.api';
 import {
   CustodyActionInfo, CustodyApi, CustodyBoardFilters, CustodyBoardQuery, CustodyBoardRow, CustodyBoardSummary, CustodyBoardTab,
-  CustodyBoardTabCounts, CustodyDetails, CustodyOptions, CustodyRecord, Custodian, fmtDate, fmtDateTime, localInput, toIso
+  CustodyBoardTabCounts, CustodyDetails, CustodyOptions, CustodyRecord, Custodian, HandoverEvidenceResult, fmtDate, fmtDateTime, localInput, toIso
 } from './custody.api';
+
+/** Files picked in the Capture Evidence dialog. */
+interface EvidenceFiles { sender: File | null; receiver: File | null; photos: File[]; }
 
 type Tab = CustodyBoardTab;
 type Dialog = '' | 'assign' | 'handover' | 'extend' | 'return' | 'release' | 'edit';
@@ -61,6 +66,9 @@ export class CustodyManagement {
   readonly rowMenu = new RowMenu();
   private readonly api = inject(CustodyApi);
   private readonly checkOuts = inject(CheckOutApi);
+  private readonly complianceApi = inject(CustodyComplianceApi);
+  /** Custody Compliance KPIs (invalid custodians, open discrepancies) for the definition panel. */
+  readonly complianceDash = signal<ComplianceDashboard | null>(null);
 
   readonly fmtDate = fmtDate;
   readonly fmtDateTime = fmtDateTime;
@@ -87,6 +95,15 @@ export class CustodyManagement {
   search = signal(''); tab = signal<Tab>('register'); pageSize = signal(5); page = signal(1); selectedId = signal(''); toast = signal('');
   dialog = signal<Dialog>(''); f = signal<CForm>(emptyForm()); saving = signal(false); formError = signal('');
   private searchTimer: ReturnType<typeof setTimeout> | undefined;
+
+  // ---- handover evidence (CR-04) and secondary custodian (CR-05) ----
+  /** The custody record API does not return these yet, so only what was saved here (per record id) is shown. */
+  readonly savedEvidence = signal<Record<string, HandoverEvidenceResult>>({});
+  readonly savedSecondary = signal<Record<string, Custodian | null>>({});
+  evDialog = signal(false); evFiles = signal<EvidenceFiles>({ sender: null, receiver: null, photos: [] });
+  secDialog = signal(false); secUser = signal(''); secRemarks = signal('');
+  readonly evidence = computed(() => { const r = this.rec(); return r ? this.savedEvidence()[r.id] ?? null : null; });
+  readonly secondary = computed(() => { const r = this.rec(); return r && r.id in this.savedSecondary() ? { known: true, c: this.savedSecondary()[r.id] } : { known: false, c: null }; });
 
   readonly kpis = computed(() => {
     const s = this.summary(), v = (n: number | undefined) => (s ? String(n) : '–');
@@ -146,7 +163,8 @@ export class CustodyManagement {
   /** Custody compliance of the records matching the filters (counts of the board tabs). */
   readonly compliance = computed(() => {
     const c = this.counts();
-    return { total: c.register, acknowledged: Math.max(0, c.register - c.handover), overdue: c.overdue, pct: this.summary()?.custodyCompliancePercent };
+    const d = this.complianceDash();
+    return { total: c.register, acknowledged: Math.max(0, c.register - c.handover), overdue: c.overdue, pct: this.summary()?.custodyCompliancePercent, invalid: d?.invalidCustodians, discrepancies: d?.openDiscrepancies };
   });
 
   /** Custody timeline of the selected record, newest first (the expected return, when upcoming, comes first). */
@@ -174,6 +192,7 @@ export class CustodyManagement {
   }
   private loadSummary(): void {
     this.api.boardSummary().subscribe({ next: (s) => this.summary.set(s), error: () => this.summary.set(null) });
+    this.complianceApi.dashboard().subscribe({ next: (d) => this.complianceDash.set(d), error: () => this.complianceDash.set(null) });
   }
   load(): void {
     this.loading.set(true); this.error.set('');
@@ -355,6 +374,65 @@ export class CustodyManagement {
     this.api.exportBoard(this.query()).subscribe({
       next: (res) => mcSaveFile(res.body!, res.headers.get('Content-Disposition'), `custody-management-${this.tab()}.csv`),
       error: (e) => this.flash(mcError(e, 'The export could not be downloaded.'))
+    });
+  }
+
+  // ---- handover evidence: files go to the Media service first, then their URLs to POST /{id}/evidence ----
+  openEvidence(): void {
+    if (!this.rec()) return;
+    this.evFiles.set({ sender: null, receiver: null, photos: [] }); this.formError.set(''); this.evDialog.set(true);
+  }
+  pickEvidence(kind: 'sender' | 'receiver' | 'photos', input: HTMLInputElement): void {
+    const files = Array.from(input.files ?? []);
+    this.evFiles.update((f) => (kind === 'photos' ? { ...f, photos: files } : { ...f, [kind]: files[0] ?? null }));
+  }
+  saveEvidence(): void {
+    const r = this.rec(), f = this.evFiles();
+    if (!r) return;
+    if (!f.sender && !f.receiver && !f.photos.length) { this.formError.set('Choose a signature or at least one photo.'); return; }
+    const up = (file: File | null): Observable<string | null> => (file ? this.api.uploadEvidenceFile(file) : of(null));
+    this.saving.set(true); this.formError.set('');
+    forkJoin({ sender: up(f.sender), receiver: up(f.receiver), photos: f.photos.length ? forkJoin(f.photos.map((p) => this.api.uploadEvidenceFile(p))) : of([] as string[]) })
+      .pipe(switchMap((u) => this.api.recordEvidence(r.id, {
+        senderSignatureUrl: u.sender || null, receiverSignatureUrl: u.receiver || null, photoUrls: u.photos.filter(Boolean), source: 'Web'
+      })))
+      .subscribe({
+        next: (res) => {
+          this.saving.set(false); this.evDialog.set(false);
+          this.savedEvidence.update((m) => ({ ...m, [r.id]: res }));
+          this.flash(`${res.custodyNumber}: handover evidence saved${res.complete ? ' (complete)' : ' – still incomplete (both signatures and a photo are needed)'}.`);
+          this.loadSummary();
+        },
+        error: (e) => { this.saving.set(false); this.formError.set(mcError(e, 'The evidence could not be saved.')); }
+      });
+  }
+
+  // ---- secondary custodian ----
+  openSecondary(): void {
+    if (!this.rec() || !this.isOpen()) { this.flash('Select an open custody record first.'); return; }
+    this.secUser.set(''); this.secRemarks.set(''); this.formError.set(''); this.secDialog.set(true);
+  }
+  saveSecondary(): void {
+    const r = this.rec(), user = this.secUser().trim();
+    if (!r) return;
+    if (!user) { this.formError.set('Enter the secondary custodian (user id, username or email).'); return; }
+    this.saving.set(true); this.formError.set('');
+    this.api.setSecondaryCustodian(r.id, user, this.secRemarks().trim() || null).subscribe({
+      next: (res) => {
+        this.saving.set(false); this.secDialog.set(false);
+        this.savedSecondary.update((m) => ({ ...m, [r.id]: res.secondaryCustodian }));
+        this.flash(`${res.custodyNumber}: secondary custodian ${res.secondaryCustodian?.custodianName ?? user} assigned.`);
+        this.loadSummary();
+      },
+      error: (e) => { this.saving.set(false); this.formError.set(mcError(e, 'The secondary custodian could not be set.')); }
+    });
+  }
+  removeSecondary(): void {
+    const r = this.rec();
+    if (!r || !window.confirm(`Remove the secondary custodian of ${r.custodyNumber}?`)) return;
+    this.api.removeSecondaryCustodian(r.id).subscribe({
+      next: () => { this.savedSecondary.update((m) => ({ ...m, [r.id]: null })); this.flash(`${r.custodyNumber}: secondary custodian removed.`); this.loadSummary(); },
+      error: (e) => this.flash(mcError(e, 'The secondary custodian could not be removed.'))
     });
   }
 

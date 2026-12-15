@@ -1,6 +1,8 @@
 import { HttpClient, HttpResponse } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 import { Observable } from 'rxjs';
+import { map } from 'rxjs/operators';
+import { environment } from '../../../../../environments/environment';
 import { MC_API, mcParams } from '../mc-api';
 
 /** Custodian (A360.MovementCustody.Domain.Entities.Custodian). custodianType: Employee, Department, Vendor or Other. */
@@ -226,6 +228,17 @@ export interface ReturnCustodyRequest { returnedAt?: string | null; conditionIn?
 export interface ExtendCustodyRequest { newExpectedReturnDate: string; reason: string; }
 export interface ReleaseCustodyRequest { releasedAt?: string | null; reason: string; conditionIn?: string | null; remarks?: string | null; }
 
+/** HandoverEvidenceRequest: Media service URLs; photos are added to those already kept. */
+export interface HandoverEvidenceRequest { senderSignatureUrl?: string | null; receiverSignatureUrl?: string | null; photoUrls?: string[] | null; source?: string | null; }
+/** HandoverEvidence as saved on the custody record. */
+export interface HandoverEvidence {
+  senderSignatureUrl: string | null; receiverSignatureUrl: string | null; photoUrls: string[]; source: string | null; capturedBy: string | null; capturedAt: string | null;
+}
+/** Response of POST /{id}/evidence. complete: both signatures and at least one photo (rule CR-04). */
+export interface HandoverEvidenceResult { id: string; custodyNumber: string; evidence: HandoverEvidence; complete: boolean; }
+/** Response of PUT /{id}/secondary-custodian. */
+export interface SecondaryCustodianResult { id: string; custodyNumber: string; secondaryCustodian: Custodian | null; }
+
 const BASE = `${MC_API}custody-records`;
 
 /** Custody records (/api/custody-records) and the Custody Management board (/api/custody-records/board). */
@@ -263,6 +276,24 @@ export class CustodyApi {
   returnCustody(id: string, body: ReturnCustodyRequest): Observable<CustodyRecord> { return this.http.post<CustodyRecord>(`${BASE}/${encodeURIComponent(id)}/return`, body); }
   extend(id: string, body: ExtendCustodyRequest): Observable<CustodyRecord> { return this.http.post<CustodyRecord>(`${BASE}/${encodeURIComponent(id)}/extend`, body); }
   release(id: string, body: ReleaseCustodyRequest): Observable<CustodyRecord> { return this.http.post<CustodyRecord>(`${BASE}/${encodeURIComponent(id)}/release`, body); }
+
+  /** CR-04: handover signatures / condition photos (URLs of files already uploaded to the Media service). JSON body, not multipart. */
+  recordEvidence(id: string, body: HandoverEvidenceRequest): Observable<HandoverEvidenceResult> {
+    return this.http.post<HandoverEvidenceResult>(`${BASE}/${encodeURIComponent(id)}/evidence`, body);
+  }
+  /** CR-05: second custodian of a high-value asset – a User Management user (user id, username or email). */
+  setSecondaryCustodian(id: string, userId: string, remarks?: string | null): Observable<SecondaryCustodianResult> {
+    return this.http.put<SecondaryCustodianResult>(`${BASE}/${encodeURIComponent(id)}/secondary-custodian`, { userId, remarks: remarks || null });
+  }
+  removeSecondaryCustodian(id: string): Observable<void> { return this.http.delete<void>(`${BASE}/${encodeURIComponent(id)}/secondary-custodian`); }
+
+  /** POST api/media/upload (multipart `file` + `category`) → the stored file's URL, for the evidence request. */
+  uploadEvidenceFile(file: File): Observable<string> {
+    const form = new FormData();
+    form.append('file', file);
+    form.append('category', 'custody-evidence');
+    return this.http.post<{ url: string }>(`${environment.mediaApiUrl}api/media/upload`, form).pipe(map((r) => r?.url ?? ''));
+  }
 }
 
 /** '14 Dec 2026, 09:30 AM' from an ISO date ('–' when empty). */

@@ -163,7 +163,17 @@
         </dl>
         <div class="evidence">
           <b>✍ Digital Signature / Evidence</b>
-          <div class="sig">Not available yet – signatures and photos are not stored by the custody service.</div>
+          @if (evidence(); as ev) {
+            <div class="sig">
+              <span>Sender signature: @if (ev.evidence.senderSignatureUrl) { <a [href]="ev.evidence.senderSignatureUrl" target="_blank" rel="noopener">view</a> } @else { – }</span><br />
+              <span>Receiver signature: @if (ev.evidence.receiverSignatureUrl) { <a [href]="ev.evidence.receiverSignatureUrl" target="_blank" rel="noopener">view</a> } @else { – }</span><br />
+              <span>Photos: @for (p of ev.evidence.photoUrls; track p; let i = $index) { <a [href]="p" target="_blank" rel="noopener">#{{ i + 1 }}</a>&nbsp;} @empty { – }</span><br />
+              <small>{{ ev.complete ? '✔ Complete' : '⚠ Incomplete' }} · {{ ev.evidence.capturedBy ?? '–' }} · {{ fmtDateTime(ev.evidence.capturedAt) }}</small>
+            </div>
+          } @else {
+            <div class="sig">Saved evidence is not returned by the custody record API yet; evidence captured here is shown after saving.</div>
+          }
+          <button class="btn" (click)="openEvidence()">✍ Capture Evidence</button>
         </div>
       </div>
       @if (isOpen() && !r.acknowledged) {
@@ -232,6 +242,12 @@
           <dt>Custodian Type</dt><dd><span [class]="'ctype ' + ctClass(details()!.custodian.custodianType)">{{ details()!.custodian.custodianType }}</span></dd>
           <dt>Contact</dt><dd>{{ details()!.custodian.phone ?? '–' }}</dd><dt>Email</dt><dd>{{ details()!.custodian.email ?? '–' }}</dd>
           <dt>Previous Custodian</dt><dd>{{ selRow()?.transferredFrom ?? '–' }}</dd>
+          <dt>Secondary Custodian</dt>
+          <dd>
+            @if (secondary().known) { {{ secondary().c?.custodianName ?? 'None' }}@if (secondary().c?.departmentName) { · {{ secondary().c?.departmentName }} } }
+            @else { <span title="The custody record API does not return the secondary custodian yet">Not shown by the API</span> }
+            @if (isOpen()) { <button class="lnk" (click)="openSecondary()">Set</button><button class="lnk" (click)="removeSecondary()">Remove</button> }
+          </dd>
         </dl>
         <p class="note">Custody does not change the asset's ownership or assignment.</p>
       </div>
@@ -266,9 +282,9 @@
       <p class="def">An open custody record is <b>compliant</b> when it is acknowledged by the custodian and not overdue. Custody Compliance % = compliant open custody ÷ open custody (100% when nothing is open).</p>
       <ul class="crit">
         <li><b>Acknowledged handover</b><span>Receiver has accepted the handover.</span><em>{{ compliance().acknowledged }} / {{ compliance().total }}</em></li>
-        <li><b>Valid custodian</b><span>Custodian is active and eligible (employee, team, department or approved vendor).</span><em>Not tracked yet</em></li>
+        <li><b>Valid custodian</b><span>Custodian is active and eligible (employee, team, department or approved vendor).</span><em>{{ compliance().invalid ?? "–" }} invalid</em></li>
         <li><b>No overdue return</b><span>Temporary / external custody returned by the expected date.</span><em>{{ compliance().overdue }} overdue</em></li>
-        <li><b>No unresolved discrepancy</b><span>No open condition, quantity or location discrepancy from a handover.</span><em>Not tracked yet</em></li>
+        <li><b>No unresolved discrepancy</b><span>No open condition, quantity or location discrepancy from a handover.</span><em>{{ compliance().discrepancies ?? "–" }} open</em></li>
       </ul>
       <p class="def small">Records matching the filters: <b>{{ compliance().total }}</b> open. Organisation-wide compliance: <b>{{ compliance().pct ?? '–' }}{{ compliance().pct !== undefined ? '%' : '' }}</b> (KPI tile).</p>
     </div>
@@ -343,6 +359,35 @@
         @if (formError()) { <p class="full form-err">⚠ {{ formError() }}</p> }
       </div>
       <div class="foot"><button class="btn" (click)="close()">Cancel</button><button class="btn primary" [disabled]="saving()" (click)="submit()">{{ saving() ? 'Saving…' : 'Save' }}</button></div>
+    </div>
+  }
+
+  @if (evDialog()) {
+    <div class="mback" (click)="evDialog.set(false)"></div>
+    <div class="modal" role="dialog" aria-label="Capture handover evidence">
+      <header><h2>✍ Capture Handover Evidence – {{ rec()?.custodyNumber }}</h2><button class="ic x" (click)="evDialog.set(false)" aria-label="Close">✕</button></header>
+      <div class="form">
+        <label>Sender signature<input type="file" accept="image/*,.pdf" (change)="pickEvidence('sender', $any($event.target))" /></label>
+        <label>Receiver signature<input type="file" accept="image/*,.pdf" (change)="pickEvidence('receiver', $any($event.target))" /></label>
+        <label class="full">Condition photos<input type="file" accept="image/*" multiple (change)="pickEvidence('photos', $any($event.target))" /><small>{{ evFiles().photos.length }} selected · added to photos already kept</small></label>
+        <p class="full def small">Files are uploaded to the Media service, then linked to the custody record. Evidence is complete with both signatures and at least one photo.</p>
+        @if (formError()) { <p class="full form-err">⚠ {{ formError() }}</p> }
+      </div>
+      <div class="foot"><button class="btn" (click)="evDialog.set(false)">Cancel</button><button class="btn primary" [disabled]="saving()" (click)="saveEvidence()">{{ saving() ? 'Uploading…' : 'Save' }}</button></div>
+    </div>
+  }
+
+  @if (secDialog()) {
+    <div class="mback" (click)="secDialog.set(false)"></div>
+    <div class="modal" role="dialog" aria-label="Secondary custodian">
+      <header><h2>👥 Secondary Custodian – {{ rec()?.custodyNumber }}</h2><button class="ic x" (click)="secDialog.set(false)" aria-label="Close">✕</button></header>
+      <div class="form">
+        <label class="full">User *<input type="text" placeholder="User id, username or email (User Management)" [ngModel]="secUser()" (ngModelChange)="secUser.set($event)" /></label>
+        <label class="full">Remarks<textarea rows="2" maxlength="500" [ngModel]="secRemarks()" (ngModelChange)="secRemarks.set($event)"></textarea></label>
+        <p class="full def small">Required for high-value assets (dual custody). Must be an active user different from the primary custodian.</p>
+        @if (formError()) { <p class="full form-err">⚠ {{ formError() }}</p> }
+      </div>
+      <div class="foot"><button class="btn" (click)="secDialog.set(false)">Cancel</button><button class="btn primary" [disabled]="saving()" (click)="saveSecondary()">{{ saving() ? 'Saving…' : 'Save' }}</button></div>
     </div>
   }
 </section>
