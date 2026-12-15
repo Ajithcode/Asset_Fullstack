@@ -3,36 +3,33 @@
   <header class="head">
     <div>
       <h1>Movement Planning</h1>
-      <p>Plan site relocations, project mobilization / demobilization, rebalancing and maintenance shipments before they become movement requests.</p>
-      <span class="engine">🗓 Planning horizon from {{ asOfLabel }} · conflicts checked against Maintenance, Reservation, Custody &amp; Fleet</span>
+      <p>Plan site relocations, inter-site transfers, project deployments and maintenance transfers before they become movement requests.</p>
+      <span class="engine">🗓 Conflicts are checked against other plans, open movements, check-outs, reservations, transfers and asset availability rules</span>
     </div>
     <div class="actions">
-      <button class="btn" (click)="checkAll()">⚠ Check Conflicts</button>
       <button class="btn" (click)="resetFilters()">⟳ Reset Filters</button>
-      <button class="btn primary" (click)="newPlan()">＋ New Movement Plan</button>
+      <button class="btn primary" [disabled]="!options()" (click)="newPlan()">＋ New Movement Plan</button>
     </div>
   </header>
 
   <div class="kpis">
     @for (k of kpis(); track k.label) { <div [class]="'kpi ' + k.tone"><strong>{{ k.value }}</strong><span>{{ k.label }}</span></div> }
   </div>
+  @if (summaryError()) { <p class="err">{{ summaryError() }} <button class="btn sm" (click)="loadSummary()">Retry</button></p> }
 
   <div class="filters">
     <label>Site
-      <select [ngModel]="siteF()" (ngModelChange)="siteF.set($event)"><option value="">All Sites</option>@for (s of sites; track s) { <option [value]="s">{{ s }}</option> }</select>
+      <select [ngModel]="siteF()" (ngModelChange)="siteF.set($event)"><option value="">All Sites</option>@for (s of sites(); track s.id) { <option [value]="s.id">{{ s.name }}</option> }</select>
     </label>
     <label>Plan Type
-      <select [ngModel]="typeF()" (ngModelChange)="typeF.set($event)"><option value="">All Types</option>@for (t of types; track t) { <option [value]="t">{{ t }}</option> }</select>
+      <select [ngModel]="typeF()" (ngModelChange)="typeF.set($event)"><option value="">All Types</option>@for (t of planTypes(); track t) { <option [value]="t">{{ t }}</option> }</select>
     </label>
     <label>Status
-      <select [ngModel]="statusF()" (ngModelChange)="statusF.set($event)">
-        <option value="">All Statuses</option><option value="active">All Active</option>
-        @for (s of statuses; track s) { <option [value]="s">{{ s }}</option> }
-      </select>
+      <select [ngModel]="statusF()" (ngModelChange)="statusF.set($event)"><option value="">All Statuses</option>@for (s of statuses(); track s) { <option [value]="s">{{ s }}</option> }</select>
     </label>
     <label>From <input type="date" [ngModel]="dateFrom()" (ngModelChange)="dateFrom.set($event)" /></label>
     <label>To <input type="date" [ngModel]="dateTo()" (ngModelChange)="dateTo.set($event)" /></label>
-    <input class="search" type="search" placeholder="Search Plan ID, title, asset, location, MR..." [ngModel]="q()" (ngModelChange)="q.set($event)" />
+    <input class="search" type="search" placeholder="Search plan number, title, location, asset..." [ngModel]="qInput()" (ngModelChange)="setSearch($event)" />
   </div>
 
   <div class="panel list">
@@ -42,7 +39,6 @@
         <button [class.on]="view() === 'list'" (click)="view.set('list')">☰ List ({{ filtered().length }})</button>
         <button [class.on]="view() === 'board'" (click)="view.set('board')">▦ Board</button>
       </div>
-      <span class="legend">Source: <span class="tag fe">FE</span> User entered <span class="tag be">BE</span> Backend <span class="tag fd">FD</span> Field device <span class="tag lm">LM</span> Linked module</span>
     </div>
 
     @switch (view()) {
@@ -53,34 +49,38 @@
             <button class="btn sm" (click)="goToday()">Today</button>
             <button class="ic" (click)="shift(1)" aria-label="Next">›</button>
             <h3>{{ calTitle() }}</h3>
+            @if (calLoading()) { <small class="muted">Loading…</small> }
           </div>
           <div class="seg">
             <button [class.on]="calMode() === 'week'" (click)="calMode.set('week')">Week</button>
             <button [class.on]="calMode() === 'month'" (click)="calMode.set('month')">Month</button>
           </div>
         </div>
+        @if (calError()) { <p class="note err-note">{{ calError() }} <button class="btn sm" (click)="reloadCalendar()">Retry</button></p> }
+        @else if (!calLoading() && !calEvents().length) { <p class="note">No movement plans in this {{ calMode() }}.</p> }
         <div class="cal-wrap">
           <div class="cal" [class.week]="calMode() === 'week'">
             @for (w of weekdays; track w) { <div class="wd">{{ w }}</div> }
             @for (d of days(); track d.iso) {
               <div class="cell" [class.out]="!d.inMonth" [class.today]="d.today" [class.we]="d.weekend">
                 <button class="dn" (click)="openDay(d.iso)" [title]="'Open week of ' + d.iso">{{ d.day }}</button>
-                @for (p of d.plans; track p.id; let i = $index) {
+                @for (e of d.events; track e.id; let i = $index) {
                   @if (calMode() === 'week' || i < 3) {
-                    <button [class]="'mchip ' + typeClass(p.type)" [class.dim]="p.status === 'Completed'" (click)="open(p.id)" [title]="p.id + ' · ' + p.title">
-                      @if (conf(p).length) { <i class="cf">!</i> }<b>{{ p.id.slice(8) }}</b> {{ p.title }}
-                      @if (calMode() === 'week') { <small>{{ modeIcon(p.mode) }} {{ p.assets.length }} assets · {{ p.status }}</small> }
+                    <button [class]="'mchip ' + typeClass(e.planType)" [class.dim]="e.status === 'Completed' || e.status === 'Rejected'" (click)="open(e.id)" [title]="e.planNumber + ' · ' + e.title + ' · ' + e.fromLabel + ' → ' + e.toLabel">
+                      <b>{{ e.planNumber }}</b> {{ e.title }}
+                      @if (calMode() === 'week') {
+                        <small>{{ e.assetCount }} asset(s) · {{ e.status }}@if (e.vehicleName) { · {{ e.vehicleName }} }@if (e.driverName) { · {{ e.driverName }} }</small>
+                      }
                     </button>
                   }
                 }
-                @if (calMode() === 'month' && d.plans.length > 3) { <button class="more" (click)="openDay(d.iso)">+{{ d.plans.length - 3 }} more</button> }
+                @if (calMode() === 'month' && d.events.length > 3) { <button class="more" (click)="openDay(d.iso)">+{{ d.events.length - 3 }} more</button> }
               </div>
             }
           </div>
         </div>
         <div class="type-key">
-          @for (t of types; track t) { <span><i [class]="'sw ' + typeClass(t)"></i>{{ t }}</span> }
-          <span><i class="cf">!</i> Has open conflicts</span>
+          @for (t of planTypes(); track t) { <span><i [class]="'sw ' + typeClass(t)"></i>{{ t }}</span> }
         </div>
       }
       @case ('list') {
@@ -88,199 +88,256 @@
           <table>
             <thead>
               <tr>
-                <th>Plan ID <span class="tag be">BE</span></th><th>Title <span class="tag fe">FE</span></th><th>Type</th><th>From → To <span class="tag fe">FE</span></th>
-                <th>Assets <span class="tag lm">LM</span></th><th>Planned Window</th><th>Transport</th><th>Assigned Crew</th>
-                <th>Est. Cost <span class="tag be">BE</span></th><th>Conflicts</th><th>Status</th><th></th>
+                <th>Plan No.</th><th>Title</th><th>Type</th><th>From → To</th>
+                <th>Assets</th><th>Planned Window</th><th>Transport</th><th>Crew</th>
+                <th>Est. Cost</th><th>Status</th><th></th>
               </tr>
             </thead>
             <tbody>
-              @for (r of filtered(); track r.id) {
-                <tr [class.sel]="r.id === selectedId()" (click)="open(r.id)">
-                  <td class="id">{{ r.id }}@if (r.mr) { <small class="sub">{{ r.mr }}</small> }</td>
-                  <td class="ttl">{{ r.title }}<small class="sub">Owner: {{ r.owner }}</small></td>
-                  <td><span [class]="'pt ' + typeClass(r.type)">{{ r.type }}</span></td>
-                  <td class="loc"><span>{{ r.from }}</span><span class="to">→ {{ r.to }}</span></td>
-                  <td class="num">{{ r.assets.length }}</td>
-                  <td class="nowrap">{{ window(r) }}</td>
-                  <td class="nowrap">{{ modeIcon(r.mode) }} {{ r.mode }}<small class="sub">{{ r.vehicle === '—' ? 'No vehicle' : r.vehicle }}</small></td>
-                  <td class="crew">{{ r.crew.join(', ') }}</td>
-                  <td class="nowrap">{{ money(r.cost) }}</td>
-                  <td>@if (conf(r).length) { <span class="cfb">⚠ {{ conf(r).length }}</span> } @else { <span class="okb">✓ None</span> }</td>
-                  <td><span [class]="'ps ' + stClass(r.status)">{{ r.status }}</span></td>
-                  <td (click)="$event.stopPropagation()"><button class="ic" title="Open" (click)="open(r.id)">👁</button></td>
-                </tr>
-              } @empty { <tr><td colspan="12" class="empty">No movement plans match the current filters.</td></tr> }
+              @if (loading() && !rows().length) { <tr><td colspan="11" class="empty">Loading movement plans…</td></tr> }
+              @else if (error()) { <tr><td colspan="11" class="empty">{{ error() }} <button class="btn sm" (click)="load()">Retry</button></td></tr> }
+              @else {
+                @for (r of filtered(); track r.id) {
+                  <tr [class.sel]="r.id === selectedId()" (click)="open(r.id)">
+                    <td class="id">{{ r.planNumber }}@if (r.movementNumber) { <small class="sub">{{ r.movementNumber }}</small> }</td>
+                    <td class="ttl">{{ r.title }}@if (r.createdBy) { <small class="sub">By {{ r.createdBy }}</small> }</td>
+                    <td><span [class]="'pt ' + typeClass(r.planType)">{{ r.planType }}</span></td>
+                    <td class="loc"><span>{{ r.fromLocation.locationPath }}</span><span class="to">→ {{ r.toLocation.locationPath }}</span></td>
+                    <td class="num">{{ r.assets.length }}</td>
+                    <td class="nowrap">{{ window(r.plannedStart, r.plannedEnd) }}</td>
+                    <td class="nowrap">{{ modeIcon(r.transportMode) }} {{ r.transportMode }}<small class="sub">{{ r.vehicle ? (r.vehicle.name || r.vehicle.assetCode) : 'No vehicle' }}@if (r.driver) { · {{ r.driver.name }} }</small></td>
+                    <td class="crew">{{ crewText(r.crew) || '—' }}</td>
+                    <td class="nowrap">{{ money(r.estimatedCost, r.currency) }}</td>
+                    <td><span [class]="'ps ' + stClass(r.status)">{{ r.status }}</span></td>
+                    <td (click)="$event.stopPropagation()"><button class="ic" title="Open" (click)="open(r.id)">👁</button></td>
+                  </tr>
+                } @empty { <tr><td colspan="11" class="empty">No movement plans match the current filters.</td></tr> }
+              }
             </tbody>
           </table>
         </div>
       }
       @case ('board') {
+        @if (loading() && !rows().length) { <p class="note">Loading movement plans…</p> }
+        @else if (error()) { <p class="note err-note">{{ error() }} <button class="btn sm" (click)="load()">Retry</button></p> }
         <div class="board">
           @for (col of board(); track col.status) {
             <div class="col">
               <header><span [class]="'ps ' + stClass(col.status)">{{ col.status }}</span><b>{{ col.items.length }}</b></header>
               @for (p of col.items; track p.id) {
                 <button class="card-p" [class.sel]="p.id === selectedId()" (click)="open(p.id)">
-                  <span class="top"><b>{{ p.id }}</b>@if (conf(p).length) { <span class="cfb">⚠ {{ conf(p).length }}</span> }</span>
+                  <span class="top"><b>{{ p.planNumber }}</b></span>
                   <span class="t">{{ p.title }}</span>
-                  <span [class]="'pt ' + typeClass(p.type)">{{ p.type }}</span>
-                  <small>{{ p.fromSite }} → {{ p.toSite }}</small>
-                  <small>📅 {{ window(p) }} · {{ modeIcon(p.mode) }} {{ p.mode }} · {{ p.assets.length }} assets</small>
-                  @if (p.mr) { <small class="mr">{{ p.mr }}</small> }
+                  <span [class]="'pt ' + typeClass(p.planType)">{{ p.planType }}</span>
+                  <small>{{ p.fromLocation.siteName || p.fromLocation.locationPath }} → {{ p.toLocation.siteName || p.toLocation.locationPath }}</small>
+                  <small>📅 {{ window(p.plannedStart, p.plannedEnd) }} · {{ modeIcon(p.transportMode) }} {{ p.transportMode }} · {{ p.assets.length }} assets</small>
+                  @if (p.movementNumber) { <small class="mr">{{ p.movementNumber }}</small> }
                 </button>
               } @empty { <p class="none">No plans</p> }
             </div>
           }
         </div>
-        @if (cancelledCount()) { <p class="note">{{ cancelledCount() }} cancelled plan(s) hidden from the board – switch to List to view them.</p> }
+        @if (offBoardCount()) { <p class="note">{{ offBoardCount() }} cancelled or rejected plan(s) hidden from the board – switch to List to view them.</p> }
       }
     }
-    <footer class="pager"><span>{{ filtered().length }} of {{ siteRows().length }} movement plans · Plans become Movement Requests on conversion and follow the approval workflow.</span></footer>
+    <footer class="pager"><span>{{ filtered().length }} movement plan(s) · Plans become Movement Requests on conversion and follow the approval workflow.</span></footer>
   </div>
 
-  @if (sel(); as s) {
+  @if (selectedId()) {
     <div class="backdrop" (click)="close()"></div>
     <aside class="drawer" role="dialog" aria-label="Movement plan detail">
-      <header class="dh">
-        <div>
-          <small>{{ s.id }} · <span [class]="'ps ' + stClass(s.status)">{{ s.status }}</span> · <span [class]="'pt ' + typeClass(s.type)">{{ s.type }}</span></small>
-          <h2>{{ s.title }}</h2>
-          <p>{{ window(s) }} · {{ modeIcon(s.mode) }} {{ s.mode }} · {{ s.assets.length }} assets · {{ money(s.cost) }}</p>
-        </div>
-        <button class="ic x" (click)="close()" aria-label="Close">✕</button>
-      </header>
-      <div class="db">
-        @if (s.status !== 'Cancelled') {
-          <div class="stepper">
-            @for (st of boardStages; track st; let i = $index) {
-              <div [class]="'s ' + (i < stageIdx(s.status) || s.status === 'Completed' ? 'done' : i === stageIdx(s.status) ? 'cur' : 'todo')"><i></i><b>{{ st }}</b></div>
+      @if (sel(); as s) {
+        <header class="dh">
+          <div>
+            <small>{{ s.planNumber }} · <span [class]="'ps ' + stClass(s.status)">{{ s.status }}</span> · <span [class]="'pt ' + typeClass(s.planType)">{{ s.planType }}</span></small>
+            <h2>{{ s.title }}</h2>
+            <p>{{ window(s.plannedStart, s.plannedEnd) }} ({{ s.durationDays }} day(s)) · {{ modeIcon(s.transportMode) }} {{ s.transportMode }} · {{ s.assets.length }} assets · {{ money(s.estimatedCost, s.currency) }}</p>
+          </div>
+          <button class="ic x" (click)="close()" aria-label="Close">✕</button>
+        </header>
+        <div class="db">
+          @if (s.status === 'Cancelled' || s.status === 'Rejected') {
+            <div class="cancelled">✕ This plan was {{ s.status === 'Rejected' ? 'rejected' : 'cancelled' }}.@if (s.cancelReason) { Reason: {{ s.cancelReason }} }</div>
+          } @else {
+            <div class="stepper">
+              @for (st of stages; track st) { <div [class]="'s ' + stageClass(st, s.status)"><i></i><b>{{ st }}</b></div> }
+            </div>
+          }
+
+          <div class="locs">
+            <div class="lc"><small>From · {{ s.fromLocation.siteName }}</small><b>{{ s.fromLocation.locationPath }}</b></div>
+            <span class="arr">→</span>
+            <div class="lc"><small>To · {{ s.toLocation.siteName }}</small><b>{{ s.toLocation.locationPath }}</b></div>
+          </div>
+
+          <dl>
+            <dt>Plan No.</dt><dd>{{ s.planNumber }}</dd>
+            <dt>Created</dt><dd>{{ s.createdBy || '–' }} · {{ fmtDateTime(s.createdAt) }}</dd>
+            @if (s.plannedBy) { <dt>Planned</dt><dd>{{ s.plannedBy }} · {{ fmtDateTime(s.plannedAt) }}</dd> }
+            <dt>Planned Window</dt><dd>{{ fmtDate(s.plannedStart.slice(0, 10)) }} – {{ fmtDate(s.plannedEnd.slice(0, 10)) }}</dd>
+            <dt>Movement Request</dt>
+            <dd>@if (s.movementNumber) { <a class="txn" [routerLink]="mrLink">{{ s.movementNumber }}</a>&nbsp;@if (s.movementType) { · {{ s.movementType }} }@if (s.movementStatus) { · {{ s.movementStatus }} } } @else { <span class="muted">Not converted yet</span> }</dd>
+            @if (s.convertedBy) { <dt>Converted</dt><dd>{{ s.convertedBy }} · {{ fmtDateTime(s.convertedAt) }}</dd> }
+            @if (s.completedAt) { <dt>Completed</dt><dd>{{ fmtDateTime(s.completedAt) }}</dd> }
+            @if (s.cancelledAt) { <dt>Cancelled</dt><dd>{{ fmtDateTime(s.cancelledAt) }}</dd> }
+            @if (canEdit(s)) { <dt>Last Conflict Check</dt><dd>{{ conflictsAt() || 'Not run yet' }}</dd> }
+            @if (s.notes) { <dt>Notes</dt><dd>{{ s.notes }}</dd> }
+          </dl>
+
+          @if (canEdit(s)) {
+            <h3>⚠ Conflict Checks</h3>
+            @if (conflictsLoading()) { <p class="muted">Checking conflicts…</p> }
+            @else if (selConflicts(); as list) {
+              @for (c of list; track $index) {
+                <div class="conf">
+                  <div class="ch"><b>{{ conflictIcon[c.kind] || '⚠' }} {{ c.kind }} · {{ c.subject }}</b>@if (c.reference) { <span class="ref">{{ c.reference }}</span> }</div>
+                  <p>{{ c.message }}</p>
+                </div>
+              } @empty { <div class="okbox">✓ No conflicts with other plans, movements, bookings or availability rules.</div> }
+            } @else { <p class="muted">Run “Check Conflicts” to see what stands in the plan's way.</p> }
+          } @else if (selConflicts()?.length) {
+            <h3>⚠ Conflicts</h3>
+            @for (c of selConflicts() ?? []; track $index) {
+              <div class="conf"><div class="ch"><b>{{ conflictIcon[c.kind] || '⚠' }} {{ c.kind }} · {{ c.subject }}</b>@if (c.reference) { <span class="ref">{{ c.reference }}</span> }</div><p>{{ c.message }}</p></div>
             }
+          }
+
+          @if (s.status === 'Planned' && s.missingForConversion.length) {
+            <div class="conf"><div class="ch"><b>Needed before converting</b></div>@for (m of s.missingForConversion; track m) { <p>• {{ m }}</p> }</div>
+          }
+
+          <h3>📦 Assets ({{ s.assets.length }})</h3>
+          <div class="table-wrap">
+            <table class="mini-tbl">
+              <thead><tr><th>Asset</th><th>Name</th><th>Category</th><th>Serial No.</th></tr></thead>
+              <tbody>
+                @for (a of s.assets; track a.assetId) {
+                  <tr><td class="id">{{ a.assetTag || a.assetId }}</td><td>{{ a.assetName || '–' }}</td><td>{{ a.category || '–' }}</td><td>{{ a.serialNumber || '–' }}</td></tr>
+                } @empty { <tr><td colspan="4" class="empty">No assets added yet.</td></tr> }
+              </tbody>
+            </table>
           </div>
-        } @else { <div class="cancelled">✕ This plan was cancelled.</div> }
 
-        <div class="locs">
-          <div class="lc"><small>From · {{ s.fromSite }}</small><b>{{ s.from }}</b></div>
-          <span class="arr">→</span>
-          <div class="lc"><small>To · {{ s.toSite }}</small><b>{{ s.to }}</b></div>
-        </div>
-
-        <dl>
-          <dt>Plan ID</dt><dd>{{ s.id }} <span class="tag be">BE</span></dd>
-          <dt>Plan Owner</dt><dd>{{ s.owner }} <span class="tag fe">FE</span></dd>
-          <dt>Planned Window</dt><dd>{{ window(s) }} <span class="tag fe">FE</span></dd>
-          <dt>Movement Request</dt><dd>@if (s.mr) { <a class="txn" [routerLink]="mrLink" [queryParams]="{ ref: s.mr }">{{ s.mr }}</a>&nbsp;<span class="tag lm">LM</span> } @else { <span class="muted">Not converted yet</span> }</dd>
-          <dt>Live Tracking</dt><dd>@if (s.status === 'Converted to Request') { GPS / RFID events after dispatch <span class="tag fd">FD</span> } @else { <span class="muted">Starts after dispatch</span> }</dd>
-          <dt>Last Conflict Check</dt><dd>{{ checked()[s.id] || 'Not run this session' }} <span class="tag be">BE</span></dd>
-          @if (s.notes) { <dt>Notes</dt><dd>{{ s.notes }}</dd> }
-        </dl>
-
-        <h3>⚠ Conflict Checks <span class="tag be">BE</span><span class="tag lm">LM</span></h3>
-        @for (c of conf(s); track c.key) {
-          <div class="conf">
-            <div class="ch"><b>{{ kindIcon[c.kind] }} {{ c.kind }}</b><span class="ref">{{ c.ref }}</span></div>
-            <p>{{ c.detail }}</p>
-            <p class="hint">💡 {{ hint[c.kind] }}</p>
-            <button class="btn sm" (click)="resolve(c)">✓ Mark resolved</button>
+          <h3>🚛 Resources</h3>
+          <div class="res">
+            <div class="fld"><small>Vehicle</small><span>@if (s.vehicle) { {{ s.vehicle.name || s.vehicle.assetCode }}@if (s.vehicle.registration) { ({{ s.vehicle.registration }}) } } @else { — }</span></div>
+            <div class="fld"><small>Driver</small><span>{{ s.driver?.name || '—' }}</span></div>
+            <div class="fld"><small>Crew</small><span>{{ crewText(s.crew) || '—' }}</span></div>
+            <div class="fld"><small>Crew Size</small><span>{{ s.crewSize }}</span></div>
           </div>
-        } @empty { <div class="okbox">✓ No open conflicts (maintenance, reservations, custody, vehicle).</div> }
 
-        <h3>📦 Assets ({{ s.assets.length }}) <span class="tag lm">LM</span></h3>
-        <div class="table-wrap">
-          <table class="mini-tbl">
-            <thead><tr><th>Asset ID</th><th>Name</th><th>Category</th><th>Custodian</th><th>Condition</th></tr></thead>
-            <tbody>
-              @for (id of s.assets; track id) {
-                @let a = asset(id);
-                <tr><td class="id">{{ a.id }}</td><td>{{ a.name }}</td><td>{{ a.cat }}</td><td>{{ a.custodian }}</td><td><span class="cond" [class.fair]="a.cond === 'Fair'">{{ a.cond }}</span></td></tr>
-              }
-            </tbody>
-          </table>
+          <div class="acts">
+            @if (canEdit(s)) {
+              <button class="btn" [disabled]="conflictsLoading()" (click)="checkOne(s)">⚠ Check Conflicts</button>
+              <button class="btn" (click)="edit(s)">✎ Edit</button>
+            }
+            @if (s.status === 'Draft') { <button class="btn" [disabled]="acting()" (click)="markPlanned(s)">➜ Mark Planned</button> }
+            @if (s.status === 'Planned') {
+              <button class="btn primary" [disabled]="acting() || !s.readyToConvert" [title]="s.readyToConvert ? '' : s.missingForConversion.join('; ')" (click)="convert(s)">⇢ Convert to Movement Request</button>
+            }
+            @if (s.movementNumber) { <a class="btn primary" [routerLink]="mrLink">Open {{ s.movementNumber }}</a> }
+            <button class="btn" (click)="duplicate(s)">⧉ Duplicate</button>
+            @if (canCancel(s)) { <button class="btn danger" [disabled]="acting()" (click)="askCancel(s)">✕ Cancel Plan</button> }
+            @if (canDelete(s)) { <button class="btn danger" [disabled]="acting()" (click)="askDelete(s)">🗑 Delete</button> }
+          </div>
         </div>
-
-        <h3>🛣 Route &amp; Stops <span class="tag fe">FE</span></h3>
-        <ol class="route">
-          @for (st of stops(s); track $index) { <li><i></i><div><b>{{ st.place }}</b><span>{{ st.act }} · ETA {{ st.at }}</span></div></li> }
-        </ol>
-
-        <h3>🚛 Resource Allocation <span class="tag fe">FE</span><span class="tag lm">LM</span></h3>
-        <div class="res">
-          <label>Vehicle
-            <select [ngModel]="s.vehicle" (ngModelChange)="setVehicle(s, $event)" [disabled]="!canCancel(s)">@for (v of vehicles; track v) { <option [value]="v">{{ v }}</option> }</select>
-          </label>
-          <label>Driver
-            <select [ngModel]="s.driver" (ngModelChange)="setDriver(s, $event)" [disabled]="!canCancel(s)">@for (d of drivers; track d) { <option [value]="d">{{ d }}</option> }</select>
-          </label>
-          <div class="fld"><small>Crew</small><span>{{ s.crew.join(', ') || '—' }}</span></div>
-          <div class="fld"><small>Handling Equipment</small><span>{{ s.equipment.join(', ') || '—' }}</span></div>
+      } @else {
+        <header class="dh"><div><h2>Movement plan</h2></div><button class="ic x" (click)="close()" aria-label="Close">✕</button></header>
+        <div class="db">
+          @if (selLoading()) { <p class="muted">Loading…</p> }
+          @if (selError()) { <p class="err">{{ selError() }} <button class="btn sm" (click)="open(selectedId())">Retry</button></p> }
         </div>
-
-        <h3>☑ Checklist ({{ checkDone(s) }}/{{ checks.length }}) <span class="tag fe">FE</span></h3>
-        <div class="chk">
-          @for (c of checks; track c.k) {
-            <label><input type="checkbox" [checked]="s.check[c.k]" (change)="toggleCheck(s, c.k)" [disabled]="!canCancel(s)" /> {{ c.label }}</label>
-          }
-        </div>
-
-        <div class="acts">
-          <button class="btn" (click)="checkOne(s)">⚠ Check Conflicts</button>
-          @if (s.status === 'Draft' || s.status === 'Planned') {
-            <button class="btn" (click)="advance(s)">➜ {{ s.status === 'Draft' ? 'Mark Planned' : 'Confirm Resources' }}</button>
-          }
-          @if (s.status === 'Planned' || s.status === 'Resources Confirmed') {
-            <button class="btn primary" (click)="convert(s)">⇢ Convert to Movement Request</button>
-          }
-          @if (s.status === 'Converted to Request') {
-            <a class="btn primary" [routerLink]="mrLink" [queryParams]="{ ref: s.mr }">Open {{ s.mr }}</a>
-            <button class="btn" (click)="advance(s)">✔ Mark Completed</button>
-          }
-          <button class="btn" (click)="duplicate(s)">⧉ Duplicate</button>
-          @if (canCancel(s)) { <button class="btn danger" (click)="cancel(s)">✕ Cancel Plan</button> }
-        </div>
-      </div>
+      }
     </aside>
   }
 
+  @if (act(); as a) {
+    <div class="backdrop top" (click)="closeAct()"></div>
+    <div class="modal small" role="dialog" [attr.aria-label]="a.kind === 'cancel' ? 'Cancel plan' : 'Delete plan'">
+      <header class="dh"><div><h2>{{ a.kind === 'cancel' ? '✕ Cancel ' : '🗑 Delete ' }}{{ a.plan.planNumber }}</h2>
+        <p>@if (a.kind === 'cancel') { @if (a.plan.status === 'Converted') { Its Movement Request {{ a.plan.movementNumber }} is cancelled too, while not yet dispatched. } @else { The plan is kept as a cancelled record. } } @else { The plan is removed. This cannot be undone. }</p></div>
+        <button class="ic x" (click)="closeAct()" aria-label="Close">✕</button></header>
+      <div class="mb">
+        @if (a.kind === 'cancel') { <div class="form"><label class="full">Reason *<textarea rows="3" maxlength="300" [ngModel]="actReason()" (ngModelChange)="actReason.set($event)"></textarea></label></div> }
+        @if (actErr()) { <p class="err">{{ actErr() }}</p> }
+      </div>
+      <footer class="mf">
+        <button class="btn" (click)="closeAct()">Back</button>
+        <button class="btn danger" [disabled]="acting()" (click)="confirmAct()">{{ a.kind === 'cancel' ? 'Cancel Plan' : 'Delete Plan' }}</button>
+      </footer>
+    </div>
+  }
+
   @if (dialog()) {
-    <div class="backdrop" (click)="closeDialog()"></div>
-    <div class="modal" role="dialog" aria-label="New movement plan">
-      <header class="dh"><div><h2>＋ New Movement Plan</h2><p>Saved as a plan – convert to a Movement Request once resources are confirmed.</p></div><button class="ic x" (click)="closeDialog()" aria-label="Close">✕</button></header>
+    <div class="backdrop top" (click)="closeDialog()"></div>
+    <div class="modal" role="dialog" [attr.aria-label]="editingId() ? 'Edit movement plan' : 'New movement plan'">
+      <header class="dh"><div><h2>{{ editingId() ? '✎ Edit Movement Plan' : '＋ New Movement Plan' }}</h2><p>Saved as a plan – convert to a Movement Request once it is Planned and its resources are set.</p></div><button class="ic x" (click)="closeDialog()" aria-label="Close">✕</button></header>
       <div class="mb">
         <div class="form">
-          <label class="full">Plan Title *<input type="text" [ngModel]="draft().title" (ngModelChange)="setD('title', $event)" placeholder="e.g. Line-03 relocation to Plant B" /></label>
-          <label>Plan Type<select [ngModel]="draft().type" (ngModelChange)="setD('type', $event)">@for (t of types; track t) { <option [value]="t">{{ t }}</option> }</select></label>
-          <label>Transport Mode<select [ngModel]="draft().mode" (ngModelChange)="setD('mode', $event)">@for (m of modes; track m) { <option [value]="m">{{ m }}</option> }</select></label>
-          <label>From Site<select [ngModel]="draft().fromSite" (ngModelChange)="setD('fromSite', $event)">@for (x of sites; track x) { <option [value]="x">{{ x }}</option> }</select></label>
-          <label>From Location *<input type="text" [ngModel]="draft().from" (ngModelChange)="setD('from', $event)" placeholder="Site › Building › Zone" /></label>
-          <label>To Site<select [ngModel]="draft().toSite" (ngModelChange)="setD('toSite', $event)">@for (x of sites; track x) { <option [value]="x">{{ x }}</option> }</select></label>
-          <label>To Location *<input type="text" [ngModel]="draft().to" (ngModelChange)="setD('to', $event)" placeholder="Site › Building › Zone" /></label>
+          <label class="full">Plan Title *<input type="text" maxlength="150" [ngModel]="draft().title" (ngModelChange)="setD('title', $event)" /></label>
+          <label>Plan Type *<select [ngModel]="draft().planType" (ngModelChange)="setD('planType', $event)">@for (t of planTypes(); track t) { <option [value]="t">{{ t }}</option> }</select></label>
+          <label>Transport Mode *<select [ngModel]="draft().transportMode" (ngModelChange)="setD('transportMode', $event)">@for (m of modes(); track m) { <option [value]="m">{{ m }}</option> }</select></label>
+          <label>From Site *<select [ngModel]="draft().fromSiteId" (ngModelChange)="setSite('from', $event)"><option value="">Select site</option>@for (x of sites(); track x.id) { <option [value]="x.id">{{ x.name }}</option> }</select></label>
+          <label>From Location<select [ngModel]="draft().fromLocation" (ngModelChange)="setD('fromLocation', $event)" [disabled]="!draft().fromSiteId">
+            <option value="">Whole site</option>@for (l of fromPlaces(); track l.id) { <option [value]="l.path">{{ l.path }}</option> }
+            @if (draft().fromLocation && !fromPlaces().length) { <option [value]="draft().fromLocation">{{ draft().fromLocation }}</option> }
+          </select></label>
+          <label>To Site *<select [ngModel]="draft().toSiteId" (ngModelChange)="setSite('to', $event)"><option value="">Select site</option>@for (x of sites(); track x.id) { <option [value]="x.id">{{ x.name }}</option> }</select></label>
+          <label>To Location<select [ngModel]="draft().toLocation" (ngModelChange)="setD('toLocation', $event)" [disabled]="!draft().toSiteId">
+            <option value="">Whole site</option>@for (l of toPlaces(); track l.id) { <option [value]="l.path">{{ l.path }}</option> }
+            @if (draft().toLocation && !toPlaces().length) { <option [value]="draft().toLocation">{{ draft().toLocation }}</option> }
+          </select></label>
           <label>Planned Start *<input type="date" [ngModel]="draft().start" (ngModelChange)="setD('start', $event)" /></label>
           <label>Planned End *<input type="date" [ngModel]="draft().end" (ngModelChange)="setD('end', $event)" /></label>
-          <label>Vehicle<select [ngModel]="draft().vehicle" (ngModelChange)="setD('vehicle', $event)">@for (v of vehicles; track v) { <option [value]="v">{{ v }}</option> }</select></label>
-          <label>Driver<select [ngModel]="draft().driver" (ngModelChange)="setD('driver', $event)">@for (d of drivers; track d) { <option [value]="d">{{ d }}</option> }</select></label>
-          <label>Crew (comma separated)<input type="text" [ngModel]="draft().crew" (ngModelChange)="setD('crew', $event)" placeholder="Sanjay P., Riggers ×2" /></label>
-          <label>Est. Cost (INR)<input type="number" min="0" [ngModel]="draft().cost" (ngModelChange)="setD('cost', $event)" /></label>
+          <label>Vehicle @if (resourcesLoading()) { <small>loading…</small> }
+            <select [ngModel]="draft().vehicleId" (ngModelChange)="setD('vehicleId', $event)" [disabled]="!needsVehicle(draft().transportMode)">
+              <option value="">{{ needsVehicle(draft().transportMode) ? 'No vehicle yet' : 'Not used for ' + draft().transportMode }}</option>
+              @for (v of vehicles(); track v.id) { <option [value]="v.id" [title]="v.conflicts.join('; ')">{{ v.code }}@if (v.name) { · {{ v.name }} }{{ v.available ? '' : ' – busy: ' + v.conflicts.join('; ') }}</option> }
+              @if (vehicleMissing()) { <option [value]="draft().vehicleId">Current vehicle</option> }
+            </select>
+            @if (needsVehicle(draft().transportMode) && !resourcesLoading() && !vehicles().length) { <small>No vehicles found in the vehicle categories ({{ options()?.vehicleCategories?.join(', ') }}).</small> }
+          </label>
+          <label>Driver
+            <select [ngModel]="draft().driverId" (ngModelChange)="setD('driverId', $event)">
+              <option value="">No driver yet</option>
+              @for (d of drivers(); track d.userId) { <option [value]="d.userId">{{ d.name }}@if (d.department) { · {{ d.department }} }{{ d.available ? '' : ' – on ' + d.bookedOn }}</option> }
+              @if (driverMissing()) { <option [value]="draft().driverId">Current driver</option> }
+            </select>
+          </label>
+          <label>Crew (comma separated)<input type="text" maxlength="300" [ngModel]="draft().crew" (ngModelChange)="setD('crew', $event)" placeholder="Name, Riggers ×2" /></label>
+          <label>Est. Cost{{ currency() ? ' (' + currency() + ')' : '' }}<input type="number" min="0" [ngModel]="draft().cost" (ngModelChange)="setD('cost', $event)" /></label>
           <div class="full picker">
-            <div class="ph"><b>Assets * ({{ draft().assets.length }} selected)</b><input type="search" placeholder="Filter assets..." [ngModel]="assetQ()" (ngModelChange)="assetQ.set($event)" /></div>
+            <div class="ph"><b>Assets ({{ draft().assets.length }} selected)</b><input type="search" placeholder="Search assets..." [ngModel]="assetQ()" (ngModelChange)="searchAssets($event)" /></div>
+            @if (draft().assets.length) {
+              <div class="picked">@for (a of draft().assets; track a.assetId) { <span class="chip">{{ a.label }} <button type="button" (click)="removeAsset(a.assetId)" aria-label="Remove">✕</button></span> }</div>
+            }
             <div class="plist">
-              @for (a of pickable(); track a.id) {
-                <label [class.on]="draft().assets.includes(a.id)">
-                  <input type="checkbox" [checked]="draft().assets.includes(a.id)" (change)="toggleAsset(a.id)" />
-                  <span><b>{{ a.id }}</b> {{ a.name }} <small>· {{ a.site }}</small></span>
-                  @if (a.maint) { <em class="w">🔧 {{ a.maint }}</em> }
-                  @if (a.resv) { <em class="w">📅 {{ a.resv }}</em> }
-                  @if (a.custody) { <em class="w">🤝 {{ a.custody }}</em> }
+              @if (assetsLoading()) { <p class="none">Loading assets…</p> }
+              @for (a of assetOptions(); track a.assetId) {
+                <label [class.on]="isPicked(a.assetId)">
+                  <input type="checkbox" [checked]="isPicked(a.assetId)" (change)="toggleAsset(a)" />
+                  <span><b>{{ a.assetCode }}</b> {{ a.assetName }}@if (a.location) { <small>· {{ a.location }}</small> }</span>
+                  @if (a.openMovementNumber) { <em class="w">In {{ a.openMovementNumber }}</em> }
                 </label>
-              } @empty { <p class="none">No assets match.</p> }
+              } @empty { @if (!assetsLoading()) { <p class="none">No assets match.</p> } }
             </div>
+            @if (assetTotal() > assetOptions().length) { <small class="none">Showing {{ assetOptions().length }} of {{ assetTotal() }} – refine the search.</small> }
           </div>
-          <label class="full">Notes<textarea rows="2" [ngModel]="draft().notes" (ngModelChange)="setD('notes', $event)"></textarea></label>
+          <label class="full">Notes<textarea rows="2" maxlength="1000" [ngModel]="draft().notes" (ngModelChange)="setD('notes', $event)"></textarea></label>
         </div>
+        @if (formConflicts(); as list) {
+          <h3 class="fc">⚠ Conflict Check</h3>
+          @for (c of list; track $index) {
+            <div class="conf"><div class="ch"><b>{{ conflictIcon[c.kind] || '⚠' }} {{ c.kind }} · {{ c.subject }}</b>@if (c.reference) { <span class="ref">{{ c.reference }}</span> }</div><p>{{ c.message }}</p></div>
+          } @empty { <div class="okbox">✓ No conflicts – the plan can be saved as Planned.</div> }
+        }
         @if (formErr()) { <p class="err">{{ formErr() }}</p> }
       </div>
       <footer class="mf">
         <button class="btn" (click)="closeDialog()">Cancel</button>
-        <button class="btn" (click)="saveDraft(false)">Save as Draft</button>
-        <button class="btn primary" (click)="saveDraft(true)">Save as Planned</button>
+        <button class="btn" [disabled]="busy()" (click)="checkForm()">⚠ Check Conflicts</button>
+        <button class="btn" [disabled]="busy()" (click)="save('Draft')">Save as Draft</button>
+        <button class="btn primary" [disabled]="busy()" (click)="save('Planned')">{{ busy() ? 'Saving…' : 'Save as Planned' }}</button>
       </footer>
     </div>
   }
