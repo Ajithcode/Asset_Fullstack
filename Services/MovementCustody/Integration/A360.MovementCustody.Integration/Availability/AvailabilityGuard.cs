@@ -94,22 +94,36 @@ public sealed class AvailabilityGuard
         {
             return rollBack.Result;
         }
-        catch (MongoException exception) when (IsTransactionsUnsupported(exception))
+        catch (MongoException exception) when (MongoTransactions.IsTransactionsUnsupported(exception))
         {
-            if (_settings.RequireTransactions)
-            {
-                throw new InvalidOperationException(
-                    "The database does not support transactions (standalone mongod); AvailabilityGuard:RequireTransactions is on.", exception);
-            }
-
-            if (Interlocked.Exchange(ref _standaloneWarned, 1) == 0)
-            {
-                _logger.LogWarning("MongoDB is a standalone server: availability checks run just before each save instead of in its transaction. Use a replica set or Atlas in production.");
-            }
-
-            await RunAsync(request, null, cancellationToken);
-            return await save(cancellationToken);
+            return await SaveWithoutTransactionAsync(request, save, exception, cancellationToken);
         }
+        catch (NotSupportedException exception) when (MongoTransactions.IsTransactionsUnsupported(exception))
+        {
+            // The driver refuses before the work starts once it knows the server is standalone.
+            return await SaveWithoutTransactionAsync(request, save, exception, cancellationToken);
+        }
+    }
+
+    private async Task<T> SaveWithoutTransactionAsync<T>(
+        AvailabilityRequest request,
+        Func<CancellationToken, Task<T>> save,
+        Exception cause,
+        CancellationToken cancellationToken)
+    {
+        if (_settings.RequireTransactions)
+        {
+            throw new InvalidOperationException(
+                "The database does not support transactions (standalone mongod); AvailabilityGuard:RequireTransactions is on.", cause);
+        }
+
+        if (Interlocked.Exchange(ref _standaloneWarned, 1) == 0)
+        {
+            _logger.LogWarning("MongoDB is a standalone server: availability checks run just before each save instead of in its transaction. Use a replica set or Atlas in production.");
+        }
+
+        await RunAsync(request, null, cancellationToken);
+        return await save(cancellationToken);
     }
 
     private async Task RunAsync(AvailabilityRequest request, IClientSessionHandle? session, CancellationToken cancellationToken)
@@ -134,10 +148,6 @@ public sealed class AvailabilityGuard
             throw new AvailabilityBlockedException(blocks);
         }
     }
-
-    private static bool IsTransactionsUnsupported(MongoException exception) =>
-        exception is MongoCommandException { Code: 20 } // IllegalOperation: "Transaction numbers are only allowed on a replica set member or mongos"
-        || exception.Message.Contains("only allowed on a replica set member", StringComparison.OrdinalIgnoreCase);
 
     private sealed class RollBack<TResult>(TResult result) : Exception("Save rolled back by its own validation")
     {

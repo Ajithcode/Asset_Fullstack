@@ -175,22 +175,9 @@ public sealed class AssetLifecycleEnforcer(
         await LogAsync("AssetMovement", movement.Id, $"{movement.MovementNumber}: {(cancel ? "Cancelled" : "Assets removed")} ({reason})", cancellationToken);
     }
 
-    private async Task<bool> InTransactionAsync(Func<Task<bool>> write, CancellationToken cancellationToken)
-    {
-        using var session = await client.StartSessionAsync(cancellationToken: cancellationToken);
-        try
-        {
-            return await session.WithTransactionAsync(async (transaction, _) =>
-            {
-                using var scope = MongoAmbientSession.Enter(transaction);
-                return await write();
-            }, cancellationToken: cancellationToken);
-        }
-        catch (MongoException exception) when (exception.Message.Contains("replica set member", StringComparison.OrdinalIgnoreCase))
-        {
-            return await write();
-        }
-    }
+    /// <summary>Runs the write in a transaction, or without one on a standalone server (see <see cref="MongoTransactions"/>).</summary>
+    private Task<bool> InTransactionAsync(Func<Task<bool>> write, CancellationToken cancellationToken) =>
+        MongoTransactions.RunAsync(client, _ => write(), cancellationToken);
 
     private void Attention(LifecycleEnforcementResult result, string message)
     {
