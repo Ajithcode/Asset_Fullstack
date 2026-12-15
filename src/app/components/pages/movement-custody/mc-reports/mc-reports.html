@@ -4,7 +4,7 @@
     <div>
       <h1>Movement &amp; Custody Reports</h1>
       <p>Location, movement, custody, usage and accountability reports for the Movement &amp; Custody module.</p>
-      <span class="engine">📑 Generated on demand from the Movement &amp; Custody service exports (CSV)</span>
+      <span class="engine">📑 Previewed, exported (PDF / Excel / CSV) and scheduled by the Movement &amp; Custody report service</span>
     </div>
   </header>
 
@@ -16,91 +16,198 @@
     <aside class="panel catalogue">
       <div class="cat-head">
         <h2>Report Catalogue</h2>
-        <input class="search" type="search" placeholder="Search reports, modules..." [ngModel]="q()" (ngModelChange)="q.set($event)" />
+        <input class="search" type="search" placeholder="Search reports, modules..." [ngModel]="q()" (ngModelChange)="onSearch($event)" />
         <div class="cchips">
-          <button type="button" [class.on]="catF() === ''" (click)="catF.set('')">All {{ reports().length }}</button>
-          @for (c of cats; track c) { <button type="button" [class.on]="catF() === c" (click)="catF.set(catF() === c ? '' : c)">{{ c }} {{ catCount(c) }}</button> }
+          <button type="button" [class.on]="catF() === ''" (click)="catF.set('')">All {{ catalogue()?.reportsInCatalogue ?? '' }}</button>
+          @for (c of cats(); track c) { <button type="button" [class.on]="catF() === c" (click)="catF.set(catF() === c ? '' : c)">{{ c }} {{ catCount(c) }}</button> }
         </div>
       </div>
       <div class="cat-list">
+        @if (catalogueError()) { <ul class="errs"><li>{{ catalogueError() }}</li></ul> }
         @for (g of groups(); track g.cat) {
           <h3>{{ g.cat }} <span>{{ g.items.length }}</span></h3>
-          @for (r of g.items; track r.id) {
-            <button type="button" class="ritem" [class.on]="r.id === sel().id" (click)="pick(r.id)">
-              <span class="ri">{{ r.icon }}</span>
-              <span class="rt"><b>{{ r.name }}</b><small>{{ r.api ? 'On demand · CSV' : 'Not available yet' }}</small></span>
+          @for (r of g.items; track r.code) {
+            <button type="button" class="ritem" [class.on]="r.code === selectedCode()" (click)="pick(r.code)">
+              <span class="ri">{{ icon(r.category) }}</span>
+              <span class="rt"><b>{{ r.name }}</b><small>{{ r.schedule.label }} · {{ r.formats.join(' / ') }}</small></span>
             </button>
           }
-        } @empty { <p class="empty">No reports match “{{ q() }}”.</p> }
+        } @empty {
+          <p class="empty">{{ catalogueLoading() ? 'Loading reports…' : catalogueError() ? 'The catalogue could not be loaded.' : q() ? 'No reports match “' + q() + '”.' : 'No reports.' }}</p>
+        }
       </div>
     </aside>
 
     <div class="detail">
-      <div class="panel card">
-        <h2>{{ sel().icon }} {{ sel().name }} Report <span class="rid">{{ sel().id }}</span></h2>
-        <p class="purpose">{{ sel().purpose }}</p>
-        <div class="meta">
-          <div><small>Category</small><b>{{ sel().category }}</b></div>
-          <div><small>Last Generated</small><b>{{ lastGenerated(sel()) }}</b></div>
-          <div><small>Schedule</small><b>{{ sel().api ? 'On demand' : '–' }}</b></div>
-          <div><small>Formats</small><b>@for (f of formats(sel()); track f) { <span [class]="'fmt ' + f.toLowerCase()">{{ f }}</span> } @empty { – }</b></div>
-        </div>
-        <div class="srcs"><small>Data sources</small>
-          @for (m of sel().sources; track m) { <span [class]="'mod ' + modClass(m)">{{ m }}</span> }
-        </div>
+      @if (sel(); as r) {
+        <div class="panel card">
+          <h2>{{ icon(r.category) }} {{ r.name }} Report <span class="rid">{{ r.code }}</span></h2>
+          <p class="purpose">{{ r.description }}</p>
+          <div class="meta">
+            <div><small>Category</small><b>{{ r.category }}</b></div>
+            <div><small>Last Generated</small><b>{{ fmtDateTime(r.lastGeneratedAt) }}</b></div>
+            <div><small>Schedule</small><b>{{ r.schedule.label }}</b>@if (r.schedule.nextRunAt) { <small class="sub">Next {{ fmtDateTime(r.schedule.nextRunAt) }}</small> }</div>
+            <div><small>Formats</small><b>@for (f of r.formats; track f) { <span [class]="'fmt ' + f.toLowerCase()">{{ f }}</span> } @empty { – }</b></div>
+          </div>
+          <div class="srcs"><small>Data sources</small>
+            @for (m of r.dataSources; track m) { <span [class]="'mod ' + modClass(m)">{{ m }}</span> }
+          </div>
 
-        @if (sel().api) {
+          @if (detailError()) { <ul class="errs"><li>{{ detailError() }}</li></ul> }
           <div class="filters rf">
-            <label>From<input type="date" [ngModel]="from()" (ngModelChange)="from.set($event)" [disabled]="applicable().date === 'none' || applicable().date === 'day'" /></label>
-            <label>To<input type="date" [ngModel]="to()" (ngModelChange)="to.set($event)" [disabled]="applicable().date === 'none' || applicable().date === 'month'" /></label>
-            <label>Location
-              <select [ngModel]="site()" (ngModelChange)="site.set($event)" [disabled]="!applicable().site"><option value="">All Locations</option>@for (s of sites(); track s) { <option [value]="s">{{ s }}</option> }</select>
+            <label>From<input type="date" [ngModel]="from()" (ngModelChange)="from.set($event)" [disabled]="!applies().date" /></label>
+            <label>To<input type="date" [ngModel]="to()" (ngModelChange)="to.set($event)" [disabled]="!applies().date" /></label>
+            <label>Site
+              <select [ngModel]="site()" (ngModelChange)="site.set($event ?? '')" [disabled]="!applies().site"><option value="">All Sites</option>@for (s of options()?.sites ?? []; track s.id) { <option [value]="s.id">{{ s.name }}</option> }</select>
             </label>
             <label>Asset Category
-              <select [ngModel]="assetCat()" (ngModelChange)="assetCat.set($event)" [disabled]="!applicable().cat"><option value="">All Categories</option>@for (s of assetCats(); track s) { <option [value]="s">{{ s }}</option> }</select>
+              <select [ngModel]="assetCat()" (ngModelChange)="assetCat.set($event ?? '')" [disabled]="!applies().cat"><option value="">All Categories</option>@for (s of options()?.assetCategories ?? []; track s) { <option [value]="s">{{ s }}</option> }</select>
             </label>
             <label>Custodian
-              <select [ngModel]="custodian()" (ngModelChange)="custodian.set($event)" [disabled]="!applicable().cust"><option value="">All Custodians</option>@for (s of custodians(); track s) { <option [value]="s">{{ s }}</option> }</select>
+              <select [ngModel]="custodian()" (ngModelChange)="custodian.set($event ?? '')" [disabled]="!applies().cust"><option value="">All Custodians</option>@for (s of options()?.custodians ?? []; track s.id) { <option [value]="s.id">{{ s.name }}</option> }</select>
             </label>
             <button class="btn" (click)="clearFilters()">⟳ Clear</button>
           </div>
-        }
+          @if (r.snapshot) { <p class="hint">This report is a snapshot of now – From / To do not apply.</p> }
 
-        <div class="ractions">
-          <button class="btn primary" [disabled]="!sel().api || running()" (click)="run()">▶ Run / Preview</button>
-          <button class="btn off" (click)="openSchedule()" title="Not available yet">🗓 Schedule</button>
-          <span class="sep"></span>
-          @for (f of allFormats; track f) {
-            <button class="btn" [class.off]="!formats(sel()).includes(f)" (click)="exportAs(f)">⬇ {{ f }}</button>
+          <div class="ractions">
+            <button class="btn primary" [disabled]="running() || !detail()" (click)="run()">{{ running() ? 'Generating…' : '▶ Run / Preview' }}</button>
+            <button class="btn" (click)="openSchedule()">🗓 Schedule</button>
+            <span class="sep"></span>
+            @for (f of r.formats; track f) {
+              <button class="btn" [disabled]="!!exporting() || !detail()" (click)="exportAs(f)">{{ exporting() === f ? 'Exporting…' : '⬇ ' + f }}</button>
+            }
+          </div>
+        </div>
+
+        <div class="panel list">
+          <div class="bar">
+            <div class="tabs">
+              <button [class.on]="lowerTab() === 'preview'" (click)="lowerTab.set('preview')">Preview</button>
+              <button [class.on]="lowerTab() === 'runs'" (click)="lowerTab.set('runs')">Run History ({{ runs().length }})</button>
+            </div>
+            @if (lowerTab() === 'preview') {
+              @if (preview(); as p) { <span class="chip">{{ p.totalRows }} rows · run {{ fmtDateTime(p.generatedAt) }}</span> }
+            } @else {
+              <span class="cchips">
+                <button type="button" [class.on]="runsScope() === 'report'" (click)="runsScope.set('report')">This report</button>
+                <button type="button" [class.on]="runsScope() === 'all'" (click)="runsScope.set('all')">All reports</button>
+              </span>
+            }
+          </div>
+          @if (lowerTab() === 'preview') {
+            @if (previewError()) { <ul class="errs"><li>{{ previewError() }}</li></ul> }
+            @if (preview(); as p) {
+              <div class="pv-meta">
+                <span>{{ p.filters }}</span>
+                @for (e of summaryEntries(p); track e.k) { <span class="chip">{{ e.k }}: <b>{{ e.v }}</b></span> }
+              </div>
+              <div class="table-wrap">
+                <table>
+                  <thead><tr>@for (c of p.columns; track c.key) { <th>{{ c.label }}</th> }</tr></thead>
+                  <tbody>
+                    @for (row of p.rows; track $index) {
+                      <tr>@for (c of p.columns; track c.key; let first = $first) { <td [class.id]="first">{{ row[c.key] || '–' }}</td> }</tr>
+                    } @empty { <tr><td [attr.colspan]="p.columns.length || 1" class="empty">No rows for the selected filters.</td></tr> }
+                  </tbody>
+                </table>
+              </div>
+              <footer class="pager"><span>{{ p.truncated ? 'First ' + p.rows.length + ' of ' + p.totalRows + ' rows.' : p.totalRows + ' rows.' }} Export for the full report.</span></footer>
+            } @else if (!previewError()) {
+              <div class="ph">{{ running() ? 'Generating…' : 'Choose filters and press Run / Preview to generate a preview of the ' + r.name + ' report.' }}</div>
+            }
+          } @else {
+            @if (runsError()) { <ul class="errs"><li>{{ runsError() }}</li></ul> }
+            <div class="table-wrap">
+              <table>
+                <thead><tr><th>Generated</th>@if (runsScope() === 'all') { <th>Report</th> }<th>Trigger</th><th>Format</th><th>Period</th><th>Filters</th><th>Rows</th><th>By / Recipients</th><th></th></tr></thead>
+                <tbody>
+                  @if (runsLoading() && !runs().length) {
+                    <tr><td [attr.colspan]="runsScope() === 'all' ? 9 : 8" class="empty">Loading runs…</td></tr>
+                  } @else {
+                    @for (run of runs(); track run.id) {
+                      <tr>
+                        <td class="nowrap">{{ fmtDateTime(run.generatedAt) }}</td>
+                        @if (runsScope() === 'all') { <td>{{ run.reportName }}<small class="sub">{{ run.reportCode }}</small></td> }
+                        <td>{{ run.trigger }}</td>
+                        <td><span [class]="'fmt ' + run.format.toLowerCase()">{{ run.format }}</span></td>
+                        <td class="nowrap">{{ runPeriod(run) }}</td>
+                        <td>{{ runFilters(run) }}</td>
+                        <td class="num">{{ run.rowCount }}</td>
+                        <td>{{ run.generatedBy || '–' }}@if (run.recipients.length) { <small class="sub">→ {{ run.recipients.join(', ') }}</small> }@if (run.error) { <small class="sub err">{{ run.error }}</small> }</td>
+                        <td>
+                          @if (run.downloadable) {
+                            <button class="btn" [disabled]="!!downloading()" (click)="download(run)">{{ downloading() === run.id ? '…' : '⬇ Download' }}</button>
+                          } @else { <span class="muted">File not kept</span> }
+                        </td>
+                      </tr>
+                    } @empty { <tr><td [attr.colspan]="runsScope() === 'all' ? 9 : 8" class="empty">{{ runsError() ? 'Runs could not be loaded.' : 'No runs yet. Exports and scheduled runs are listed here.' }}</td></tr> }
+                  }
+                </tbody>
+              </table>
+            </div>
           }
         </div>
-      </div>
-
-      <div class="panel list">
-        <div class="bar">
-          <div class="tabs"><button class="on">Preview</button></div>
-          @if (preview(); as p) { <span class="chip">{{ p.total }} rows · run {{ ranAt() }}</span> }
-        </div>
-        @if (!sel().api) {
-          <div class="ph">Not available yet – the Movement &amp; Custody service has no export for the {{ sel().name }} report.</div>
-        } @else if (preview(); as p) {
-          <div class="table-wrap">
-            <table>
-              <thead><tr>@for (c of p.cols; track $index) { <th>{{ c }}</th> }</tr></thead>
-              <tbody>
-                @for (row of p.rows; track $index) {
-                  <tr>@for (v of row; track $index; let first = $first) { <td [class.id]="first">{{ v || '–' }}</td> }</tr>
-                } @empty { <tr><td [attr.colspan]="p.cols.length || 1" class="empty">No rows for the selected filters.</td></tr> }
-              </tbody>
-            </table>
-          </div>
-          <footer class="pager"><span>{{ p.total > p.rows.length ? 'First ' + p.rows.length + ' of ' + p.total + ' rows.' : p.total + ' rows.' }} Download CSV for the full report.</span></footer>
-        } @else {
-          <div class="ph">{{ running() ? 'Generating…' : 'Choose filters and press Run / Preview to generate a preview of the ' + sel().name + ' report.' }}</div>
-        }
-      </div>
+      } @else {
+        <div class="panel card"><div class="ph">{{ catalogueLoading() ? 'Loading reports…' : 'Choose a report from the catalogue.' }}</div></div>
+      }
     </div>
   </div>
+
+  @if (scheduleOpen()) {
+    <div class="modal-back" (click)="closeSchedule()">
+      <div class="panel card modal" role="dialog" aria-label="Report schedule" (click)="$event.stopPropagation()">
+        <h2>🗓 Schedule – {{ sel()?.name }}</h2>
+        @if (scheduleLoading()) {
+          <p class="ph">Loading schedule…</p>
+        } @else if (schedule(); as s) {
+          <p class="hint">Current: {{ s.label }}@if (s.nextRunAt) { · next run {{ fmtDateTime(s.nextRunAt) }} }@if (s.lastRunAt) { · last run {{ fmtDateTime(s.lastRunAt) }} }@if (s.isDefault) { · default schedule }</p>
+          <div class="form">
+            <label>Frequency
+              <select [ngModel]="sFrequency()" (ngModelChange)="sFrequency.set($event)">@for (f of options()?.frequencies ?? [s.frequency]; track f) { <option [value]="f">{{ f }}</option> }</select>
+            </label>
+            <label>Time (UTC)
+              <input type="time" [ngModel]="sTime()" (ngModelChange)="sTime.set($event)" [disabled]="sFrequency() === 'On Demand'" />
+            </label>
+            @if (sFrequency() === 'Weekly') {
+              <label>Day of Week
+                <select [ngModel]="sDayOfWeek()" (ngModelChange)="sDayOfWeek.set($event)"><option value="">Choose a day</option>@for (d of days; track d) { <option [value]="d">{{ d }}</option> }</select>
+              </label>
+            }
+            @if (sFrequency() === 'Monthly') {
+              <label>Day of Month
+                <select [ngModel]="sDayOfMonth()" (ngModelChange)="sDayOfMonth.set($event)"><option [ngValue]="null">Choose a day</option>@for (d of monthDays; track d) { <option [ngValue]="d">{{ d }}</option> }</select>
+              </label>
+            }
+            <div class="fld full">
+              <span class="flbl">Formats</span>
+              <span class="cchips">@for (f of sel()?.formats ?? []; track f) { <button type="button" [class.on]="sFormats().includes(f)" (click)="toggleFormat(f)">{{ f }}</button> }</span>
+            </div>
+            <label class="full">Recipients <small>User Management users – email, username or user id, comma separated</small>
+              <input type="text" [ngModel]="sRecipients()" (ngModelChange)="sRecipients.set($event)" placeholder="e.g. user@company.com" />
+            </label>
+            <label>Site
+              <select [ngModel]="sSite()" (ngModelChange)="sSite.set($event ?? '')"><option value="">All Sites</option>@for (o of options()?.sites ?? []; track o.id) { <option [value]="o.id">{{ o.name }}</option> }</select>
+            </label>
+            <label>Asset Category
+              <select [ngModel]="sCategory()" (ngModelChange)="sCategory.set($event ?? '')"><option value="">All Categories</option>@for (o of options()?.assetCategories ?? []; track o) { <option [value]="o">{{ o }}</option> }</select>
+            </label>
+            <label>Custodian
+              <select [ngModel]="sCustodian()" (ngModelChange)="sCustodian.set($event ?? '')"><option value="">All Custodians</option>@for (o of options()?.custodians ?? []; track o.id) { <option [value]="o.id">{{ o.name }}</option> }</select>
+            </label>
+            <label class="chk-row"><span>Enabled</span>
+              <input type="checkbox" [checked]="sEnabled() && sFrequency() !== 'On Demand'" [disabled]="sFrequency() === 'On Demand'" (change)="sEnabled.set(!sEnabled())" />
+            </label>
+          </div>
+        }
+        @if (scheduleError()) { <ul class="errs"><li>{{ scheduleError() }}</li></ul> }
+        <div class="foot">
+          <button class="btn" (click)="closeSchedule()">Close</button>
+          <button class="btn primary" [disabled]="scheduleSaving() || !schedule()" (click)="saveSchedule()">{{ scheduleSaving() ? 'Saving…' : 'Save Schedule' }}</button>
+        </div>
+      </div>
+    </div>
+  }
 
   @if (toast()) { <div class="ftoast">{{ toast() }}</div> }
 </section>

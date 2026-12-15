@@ -15,6 +15,16 @@ import {
   fmtDateTime,
   isVerifiedSource
 } from '../current-location/current-location.api';
+import {
+  CampaignStatus,
+  VerificationCampaign,
+  VerificationCampaignApi,
+  VerificationCampaignRequest,
+  VerificationOptions,
+  VerificationOwnerOption,
+  VerificationSiteOption,
+  VerificationZoneOption
+} from './verification-campaign.api';
 
 /** Field classification: FD field device, BE backend generated, FE user entered, LM linked module. */
 type Result = 'Found' | 'Missing' | 'Misplaced' | 'Unexpected' | 'Pending';
@@ -22,7 +32,7 @@ interface ResultDef { result: Result; icon: string; meaning: string; action: str
 /** Location check of one asset, derived from its current location row. */
 type Check = 'Matched' | 'Mismatch' | 'Verified' | 'Verified – Mismatch' | 'Not Located';
 
-const CAMPAIGN_STATUSES = ['Planned', 'In Progress', 'Completed', 'Cancelled'] as const;
+const CAMPAIGN_STATUSES: CampaignStatus[] = ['Planned', 'In Progress', 'Completed', 'Cancelled'];
 const CHECKS: Check[] = ['Matched', 'Mismatch', 'Verified', 'Verified – Mismatch', 'Not Located'];
 
 const RESULT_DEFS: ResultDef[] = [
@@ -33,8 +43,15 @@ const RESULT_DEFS: ResultDef[] = [
   { result: 'Pending', icon: '⏳', meaning: 'Expected in the zone and not scanned yet', action: 'Continue the sweep (scan or Mark Found)' }
 ];
 
-/** Shown where the page needs verification campaigns: the backend has no campaign service yet. */
-export const NO_CAMPAIGN_API = 'Verification campaigns are not available yet – the Movement & Custody service has no campaign API.';
+/** Campaign dates are whole UTC days: "18 Nov 2026". */
+function fmtDay(iso: string | null | undefined): string {
+  if (!iso) return '–';
+  const d = new Date(iso);
+  return isNaN(d.getTime()) ? '–' : d.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric', timeZone: 'UTC' });
+}
+const isoDay = (iso: string | null | undefined): string => (iso ? iso.slice(0, 10) : '');
+const dayToIso = (day: string): string => `${day}T00:00:00Z`;
+const todayDay = (): string => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 
 @Component({
   selector: 'app-asset-verification',
@@ -45,13 +62,14 @@ export const NO_CAMPAIGN_API = 'Verification campaigns are not available yet –
 })
 export class AssetVerification {
   private readonly api = inject(CurrentLocationApi);
+  private readonly campApi = inject(VerificationCampaignApi);
 
   readonly campaignStatuses = CAMPAIGN_STATUSES;
   readonly resultDefs = RESULT_DEFS;
   readonly checks = CHECKS;
   readonly methods = VERIFICATION_METHODS;
-  readonly noCampaignApi = NO_CAMPAIGN_API;
   readonly fmtDateTime = fmtDateTime;
+  readonly fmtDay = fmtDay;
 
   listTab = signal<'assets' | 'campaigns'>('assets');
 
@@ -98,6 +116,13 @@ export class AssetVerification {
 
   constructor() {
     this.api.filters().subscribe({ next: (f) => this.filters.set(f), error: () => this.filters.set(null) });
+    this.campApi.options().subscribe({ next: (o) => this.campOptions.set(o), error: () => this.campOptions.set(null) });
+    this.campApi.sites().subscribe({ next: (s) => this.campSites.set(s), error: () => this.campSites.set([]) });
+    this.loadAllCampaigns();
+    effect(() => {
+      const status = this.campStatusF(), siteId = this.campSiteF(), search = this.campSearchQ().trim();
+      untracked(() => this.loadCampaigns(status, siteId, search));
+    });
     effect(() => {
       const q = this.query();
       untracked(() => this.loadSummary(q));
@@ -108,8 +133,9 @@ export class AssetVerification {
     });
     inject(DestroyRef).onDestroy(() => {
       if (this.searchTimer) clearTimeout(this.searchTimer);
+      if (this.campSearchTimer) clearTimeout(this.campSearchTimer);
       if (this.toastTimer) clearTimeout(this.toastTimer);
-      [this.listSub, this.summarySub, this.detailsSub].forEach((s) => s?.unsubscribe());
+      [this.listSub, this.summarySub, this.detailsSub, this.campSub, this.zonesSub, this.expectedSub].forEach((s) => s?.unsubscribe());
     });
   }
 
@@ -144,17 +170,22 @@ export class AssetVerification {
     this.loadSummary(q);
   }
 
-  // ---- KPI cards (GET /current-locations/summary; campaign figures have no API) ----
+  // ---- KPI cards (GET /current-locations/summary and GET /asset-verifications) ----
   readonly kpis = computed(() => {
-    const s = this.summary();
+    const s = this.summary(), all = this.allCampaigns(), loaded = this.allCampaignsLoaded();
+    const lastAudit = all
+      .filter((c) => c.status === 'Completed' && c.scope === 'Full Audit' && c.completedAt)
+      .map((c) => c.completedAt!)
+      .sort()
+      .pop();
     const n = (v: number | undefined): string => (s && v !== undefined ? v.toLocaleString('en-US') : '–');
     return [
-      { label: 'Active Campaigns', value: '–', tone: 'purple' },
+      { label: 'Active Campaigns', value: loaded ? String(this.campaignCount('In Progress')) : '–', tone: 'purple' },
       { label: s ? `Assets Located · ${n(s.located)} of ${n(s.trackedAssets)} tracked` : 'Assets Located', value: s ? `${s.locatedOfTrackedPercent}%` : '–', tone: 'green' },
       { label: 'Not Located', value: n(s?.notLocated), tone: 'red' },
       { label: 'Location Mismatches', value: n(s?.locationMismatches), tone: 'amber' },
       { label: s ? `Last Seen > ${s.freshnessHours}h` : 'Last Seen > 24h', value: n(s?.stale), tone: 'blue' },
-      { label: 'Last Full Audit', value: '–', tone: 'lilac' }
+      { label: 'Last Full Audit', value: lastAudit ? fmtDay(lastAudit) : '–', tone: 'lilac' }
     ];
   });
 
@@ -292,6 +323,317 @@ export class AssetVerification {
         this.saving.set(false);
         this.actionError.set(mcError(err, 'Could not clear the verification.'));
       }
+    });
+  }
+
+  // ================================================================ Verification campaigns (/asset-verifications)
+
+  readonly campOptions = signal<VerificationOptions | null>(null);
+  readonly campSites = signal<VerificationSiteOption[]>([]);
+  /** Every campaign (no filters): KPI cards, the status strip and the result reference. */
+  readonly allCampaigns = signal<VerificationCampaign[]>([]);
+  readonly allCampaignsLoaded = signal(false);
+  /** The Verification Campaigns tab (filtered by the service). */
+  readonly campaigns = signal<VerificationCampaign[]>([]);
+  readonly campLoading = signal(false);
+  readonly campError = signal('');
+  campStatusF = signal('');
+  campSiteF = signal('');
+  campQ = signal('');
+  private readonly campSearchQ = signal('');
+  private campSub?: Subscription;
+  private campSearchTimer?: ReturnType<typeof setTimeout>;
+
+  campaignCount(status: string): number {
+    return this.allCampaigns().filter((c) => c.status === status).length;
+  }
+  /** Active & Completed column of the result reference: totals over In Progress and Completed campaigns. */
+  resultTotal(r: Result): string {
+    const done = this.allCampaigns().filter((c) => c.status === 'In Progress' || c.status === 'Completed');
+    if (!done.length) return '–';
+    const sum = (f: (c: VerificationCampaign) => number): string => done.reduce((n, c) => n + f(c), 0).toLocaleString('en-US');
+    if (r === 'Found') return sum((c) => c.verifiedAssets);
+    if (r === 'Missing') return sum((c) => c.missingAssets);
+    if (r === 'Unexpected') return sum((c) => c.unexpectedAssets);
+    return '–';
+  }
+  cstClass(s: string): string {
+    return s === 'Planned' ? 'pl' : s === 'In Progress' ? 'ip' : s === 'Completed' ? 'cp' : 'cx';
+  }
+  zonesLabel(c: VerificationCampaign): string {
+    return c.wholeSite ? 'Whole site' : c.zones.map((z) => z.zoneName).join(', ');
+  }
+
+  private loadAllCampaigns(): void {
+    this.campApi.list().subscribe({
+      next: (list) => { this.allCampaigns.set(list); this.allCampaignsLoaded.set(true); },
+      error: () => { this.allCampaigns.set([]); this.allCampaignsLoaded.set(false); }
+    });
+  }
+  private loadCampaigns(status: string, siteId: string, search: string): void {
+    this.campSub?.unsubscribe();
+    this.campLoading.set(true);
+    this.campSub = this.campApi.list({ status, siteId, search }).subscribe({
+      next: (list) => { this.campaigns.set(list); this.campError.set(''); this.campLoading.set(false); },
+      error: (err) => {
+        this.campaigns.set([]);
+        this.campError.set(mcError(err, 'Could not load the verification campaigns.'));
+        this.campLoading.set(false);
+      }
+    });
+  }
+  private reloadCampaigns(): void {
+    this.loadAllCampaigns();
+    this.loadCampaigns(this.campStatusF(), this.campSiteF(), this.campSearchQ().trim());
+  }
+  pickStatus(s: string): void {
+    this.campStatusF.set(this.campStatusF() === s ? '' : s);
+    this.listTab.set('campaigns');
+  }
+  onCampSearch(v: string): void {
+    this.campQ.set(v);
+    if (this.campSearchTimer) clearTimeout(this.campSearchTimer);
+    this.campSearchTimer = setTimeout(() => this.campSearchQ.set(v), 300);
+  }
+  resetCampFilters(): void {
+    this.campStatusF.set(''); this.campSiteF.set(''); this.campQ.set(''); this.campSearchQ.set('');
+  }
+
+  // ---- campaign drawer: GET /asset-verifications/{id}, status changes (PUT) and delete ----
+  readonly campaign = signal<VerificationCampaign | null>(null);
+  readonly campaignLoading = signal(false);
+  readonly campActionError = signal('');
+  readonly campSaving = signal(false);
+  cancelOpen = signal(false);
+  cancelReason = signal('');
+  deleteArmed = signal(false);
+
+  openCampaign(c: VerificationCampaign): void {
+    this.campaign.set(c);
+    this.campActionError.set('');
+    this.cancelOpen.set(false);
+    this.cancelReason.set('');
+    this.deleteArmed.set(false);
+    this.campaignLoading.set(true);
+    this.campApi.get(c.id).subscribe({
+      next: (d) => { if (this.campaign()?.id === d.id) this.campaign.set(d); this.campaignLoading.set(false); },
+      error: (err) => { this.campActionError.set(mcError(err, 'Could not load the campaign.')); this.campaignLoading.set(false); }
+    });
+  }
+  closeCampaign(): void { this.campaign.set(null); }
+
+  /** The campaign as a PUT body: every field is sent again. */
+  private toRequest(c: VerificationCampaign, extra: Partial<VerificationCampaignRequest> = {}): VerificationCampaignRequest {
+    return {
+      campaignName: c.campaignName,
+      siteId: c.siteId,
+      scope: c.scope,
+      zoneIds: c.zones.map((z) => z.zoneId),
+      scanMethods: c.scanMethods,
+      startDate: c.startDate,
+      endDate: c.endDate,
+      ownerId: c.owner.userId,
+      notes: c.notes,
+      ...extra
+    };
+  }
+  /** PUT /asset-verifications/{id} with a new status: In Progress, Completed or Cancelled (with a reason). */
+  setCampaignStatus(status: CampaignStatus): void {
+    const c = this.campaign();
+    if (!c || this.campSaving()) return;
+    const reason = this.cancelReason().trim();
+    if (status === 'Cancelled' && !reason) { this.campActionError.set('A reason is required to cancel the campaign.'); return; }
+    this.campSaving.set(true);
+    this.campActionError.set('');
+    this.campApi.update(c.id, this.toRequest(c, { status, cancelReason: status === 'Cancelled' ? reason : null })).subscribe({
+      next: (d) => {
+        this.campSaving.set(false);
+        this.campaign.set(d);
+        this.cancelOpen.set(false);
+        this.cancelReason.set('');
+        this.flash(`${d.campaignNumber}: ${d.status}.`);
+        this.reloadCampaigns();
+      },
+      error: (err) => { this.campSaving.set(false); this.campActionError.set(mcError(err, 'Could not change the campaign status.')); }
+    });
+  }
+  /** DELETE /asset-verifications/{id}: planned or cancelled campaigns only. Needs a second click to confirm. */
+  deleteCampaign(): void {
+    const c = this.campaign();
+    if (!c || this.campSaving()) return;
+    if (!this.deleteArmed()) { this.deleteArmed.set(true); return; }
+    this.campSaving.set(true);
+    this.campActionError.set('');
+    this.campApi.delete(c.id).subscribe({
+      next: () => {
+        this.campSaving.set(false);
+        this.campaign.set(null);
+        this.flash(`${c.campaignNumber} deleted.`);
+        this.reloadCampaigns();
+      },
+      error: (err) => { this.campSaving.set(false); this.deleteArmed.set(false); this.campActionError.set(mcError(err, 'Could not delete the campaign.')); }
+    });
+  }
+
+  // ---- schedule / edit campaign form: POST and PUT /asset-verifications with the option lists ----
+  readonly formMode = signal<'create' | 'edit' | null>(null);
+  private readonly editing = signal<VerificationCampaign | null>(null);
+  readonly owners = signal<VerificationOwnerOption[]>([]);
+  private ownersLoaded = false;
+  readonly zones = signal<VerificationZoneOption[]>([]);
+  readonly zonesLoading = signal(false);
+  readonly expected = signal<number | null>(null);
+  readonly expectedError = signal('');
+  fName = signal('');
+  fSiteId = signal('');
+  fScope = signal('');
+  fZoneIds = signal<string[]>([]);
+  fMethods = signal<string[]>([]);
+  fStart = signal('');
+  fEnd = signal('');
+  fOwnerId = signal('');
+  fNotes = signal('');
+  fTried = signal(false);
+  readonly formSaving = signal(false);
+  readonly formError = signal('');
+  private zonesSub?: Subscription;
+  private expectedSub?: Subscription;
+
+  /** Site, zones and start date are fixed once a campaign is in progress. */
+  readonly locationLocked = computed(() => this.formMode() === 'edit' && this.editing()?.status === 'In Progress');
+  readonly formValid = computed(() =>
+    !!this.fName().trim() && !!this.fSiteId() && !!this.fScope() && this.fMethods().length > 0 && !!this.fStart() && !!this.fEnd()
+    && this.fEnd() >= this.fStart() && !!this.fOwnerId());
+  /** The edited campaign's owner stays in the list even if User Management no longer returns it. */
+  readonly ownerOptions = computed<VerificationOwnerOption[]>(() => {
+    const list = this.owners(), c = this.editing();
+    return c && !list.some((o) => o.userId === c.owner.userId)
+      ? [{ userId: c.owner.userId, name: c.owner.name, userName: null, email: c.owner.email, department: c.owner.department, jobTitle: null }, ...list]
+      : list;
+  });
+
+  private loadOwners(): void {
+    if (this.ownersLoaded) return;
+    this.campApi.owners().subscribe({
+      next: (o) => { this.owners.set(o); this.ownersLoaded = true; },
+      error: (err) => this.formError.set(mcError(err, 'Could not load the owners.'))
+    });
+  }
+  /** GET /asset-verifications/options/sites/{siteId}/zones */
+  private loadZones(siteId: string): void {
+    this.zonesSub?.unsubscribe();
+    this.zones.set([]);
+    if (!siteId) return;
+    this.zonesLoading.set(true);
+    this.zonesSub = this.campApi.zones(siteId).subscribe({
+      next: (z) => { this.zones.set(z); this.zonesLoading.set(false); },
+      error: (err) => { this.zonesLoading.set(false); this.formError.set(mcError(err, 'Could not load the zones of the site.')); }
+    });
+  }
+  /** GET /asset-verifications/expected: "N assets expected" before saving. */
+  private loadExpected(): void {
+    const siteId = this.fSiteId(), zoneIds = this.fZoneIds();
+    this.expectedSub?.unsubscribe();
+    this.expected.set(null);
+    this.expectedError.set('');
+    if (!siteId) return;
+    this.expectedSub = this.campApi.expected(siteId, zoneIds).subscribe({
+      next: (e) => this.expected.set(e.expectedAssets),
+      error: (err) => this.expectedError.set(mcError(err, 'Could not count the expected assets.'))
+    });
+  }
+
+  openCreate(): void {
+    const o = this.campOptions();
+    this.editing.set(null);
+    this.fName.set('');
+    this.fSiteId.set('');
+    this.fScope.set(o?.defaultScope ?? '');
+    this.fZoneIds.set([]);
+    this.fMethods.set([...(o?.defaultScanMethods ?? [])]);
+    this.fStart.set(todayDay());
+    this.fEnd.set('');
+    this.fOwnerId.set('');
+    this.fNotes.set('');
+    this.openForm('create');
+  }
+  openEdit(): void {
+    const c = this.campaign();
+    if (!c) return;
+    this.editing.set(c);
+    this.fName.set(c.campaignName);
+    this.fSiteId.set(c.siteId);
+    this.fScope.set(c.scope);
+    this.fZoneIds.set(c.zones.map((z) => z.zoneId));
+    this.fMethods.set([...c.scanMethods]);
+    this.fStart.set(isoDay(c.startDate));
+    this.fEnd.set(isoDay(c.endDate));
+    this.fOwnerId.set(c.owner.userId);
+    this.fNotes.set(c.notes ?? '');
+    this.openForm('edit');
+  }
+  private openForm(mode: 'create' | 'edit'): void {
+    this.fTried.set(false);
+    this.formError.set('');
+    this.formMode.set(mode);
+    this.loadOwners();
+    this.loadZones(this.fSiteId());
+    this.loadExpected();
+  }
+  closeForm(): void {
+    this.formMode.set(null);
+    this.editing.set(null);
+    this.zonesSub?.unsubscribe();
+    this.expectedSub?.unsubscribe();
+  }
+  onSiteChange(id: string): void {
+    this.fSiteId.set(id ?? '');
+    this.fZoneIds.set([]);
+    this.loadZones(this.fSiteId());
+    this.loadExpected();
+  }
+  toggleZone(id: string): void {
+    this.fZoneIds.update((ids) => (ids.includes(id) ? ids.filter((x) => x !== id) : [...ids, id]));
+    this.loadExpected();
+  }
+  wholeSite(): void {
+    this.fZoneIds.set([]);
+    this.loadExpected();
+  }
+  toggleMethod(m: string): void {
+    this.fMethods.update((ms) => (ms.includes(m) ? ms.filter((x) => x !== m) : [...ms, m]));
+  }
+  ownerLabel(o: VerificationOwnerOption): string {
+    return [o.name, o.department || o.email].filter(Boolean).join(' – ');
+  }
+
+  saveForm(): void {
+    this.fTried.set(true);
+    if (!this.formValid() || this.formSaving()) return;
+    const editing = this.formMode() === 'edit' ? this.editing() : null;
+    const body: VerificationCampaignRequest = {
+      campaignName: this.fName().trim(),
+      siteId: this.fSiteId(),
+      scope: this.fScope(),
+      zoneIds: this.fZoneIds(),
+      scanMethods: this.fMethods(),
+      startDate: dayToIso(this.fStart()),
+      endDate: dayToIso(this.fEnd()),
+      ownerId: this.fOwnerId(),
+      notes: this.fNotes().trim() || null
+    };
+    this.formSaving.set(true);
+    this.formError.set('');
+    (editing ? this.campApi.update(editing.id, body) : this.campApi.create(body)).subscribe({
+      next: (c) => {
+        this.formSaving.set(false);
+        this.closeForm();
+        if (editing) this.campaign.set(c);
+        this.flash(editing ? `${c.campaignNumber} updated.` : `${c.campaignNumber} scheduled – ${c.expectedAssets} assets expected.`);
+        this.listTab.set('campaigns');
+        this.reloadCampaigns();
+      },
+      error: (err) => { this.formSaving.set(false); this.formError.set(mcError(err, 'Could not save the campaign.')); }
     });
   }
 
