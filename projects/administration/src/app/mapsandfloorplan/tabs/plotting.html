@@ -1,256 +1,210 @@
-<div class="mws">
-  <aside class="side">
-    <section class="panel">
-      <span class="field-label">Location</span>
-      <select class="select select--full" aria-label="Location" [ngModel]="store.selectedFloorId" (ngModelChange)="store.selectFloor($event)">
-        <option value="" disabled>Select Location</option>
-        @for (f of store.floors; track f.id) { <option [value]="f.id">{{ f.label }}</option> }
-      </select>
+<div class="dp">
+  <!-- ===== Left: location + type filters ===== -->
+  <aside class="panel dp-side">
+    <select class="dp-select" aria-label="Site / building" [ngModel]="parentId" (ngModelChange)="pickParent($event)">
+      <option value="" disabled>Select location</option>
+      @for (p of parents; track p.id) { <option [value]="p.id">{{ parentLabel(p.label) }}</option> }
+    </select>
+    <select class="dp-select" aria-label="Floor" [ngModel]="store.selectedFloorId" (ngModelChange)="pickFloor($event)">
+      @if (!floorsHere.length) { <option [value]="parentId">No floors – whole location</option> }
+      @for (f of floorsHere; track f.id) { <option [value]="f.id">{{ floorLabel(f.id) }}</option> }
+    </select>
 
-      <nav class="subtabs" role="tablist" style="margin-top: 12px">
-        <button type="button" role="tab" [class.active]="listTab === 'device'" (click)="listTab = 'device'">Devices ({{ count('device') }})</button>
-        <button type="button" role="tab" [class.active]="listTab === 'asset'" (click)="listTab = 'asset'">Assets ({{ count('asset') }})</button>
-      </nav>
-
-      <div class="tools-row">
-        <label class="search">
-          <lucide-icon [img]="icons.Search" [size]="15"></lucide-icon>
-          <input [placeholder]="'Search ' + listTab + 's...'" [attr.aria-label]="'Search ' + listTab + 's'" [(ngModel)]="search" />
-        </label>
-        <button type="button" class="icon-btn" [class.on]="activeOnly" aria-label="Active only" title="Active only" (click)="activeOnly = !activeOnly">
-          <lucide-icon [img]="icons.ListFilter" [size]="15"></lucide-icon>
-        </button>
+    <div class="dp-search-row">
+      <label class="dp-search">
+        <lucide-icon [img]="icons.Search" [size]="15"></lucide-icon>
+        <input placeholder="Search devices or assets..." aria-label="Search devices or assets" [(ngModel)]="search" />
+      </label>
+      <button type="button" class="dp-icon dp-icon--box" [class.on]="showOptions || activeOnly" aria-label="Filter and plotting options" (click)="showOptions = !showOptions">
+        <lucide-icon [img]="icons.ListFilter" [size]="16"></lucide-icon>
+      </button>
+    </div>
+    @if (showOptions) {
+      <div class="dp-options">
+        <label class="check-row"><input type="checkbox" [(ngModel)]="activeOnly" /> Active only</label>
+        <label class="check-row"><input type="checkbox" [(ngModel)]="settings.snap" /> Snap to grid</label>
+        <label class="dp-inline">Grid size (m) <input type="number" min="0.1" step="0.1" [(ngModel)]="settings.grid" [disabled]="!settings.snap" /></label>
+        <label class="check-row"><input type="checkbox" [ngModel]="settings.labelMode !== 'None'" (ngModelChange)="settings.labelMode = $event ? 'ID' : 'None'" /> Show marker labels</label>
       </div>
+    }
 
-      <div class="dd" style="display: flex; justify-content: flex-end; margin-bottom: 6px">
-        <button type="button" class="btn btn--primary btn--sm" [disabled]="!store.editing || store.working || store.creatingPlan || !store.canDraw" (click)="togglePlotMenu($event, 'list-' + listTab)">
-          <lucide-icon [img]="icons.Plus" [size]="14"></lucide-icon> Plot {{ listTab === 'device' ? 'Device' : 'Asset' }}
-        </button>
-        @if (plotMenu === 'list-' + listTab) {
-          <div class="menu" role="menu" style="left: auto; right: 0">
-            @for (i of unplottedOf(listTab); track i.id) {
-              <button type="button" role="menuitem" (click)="startPlacing(i)"><lucide-icon [img]="i.icon" [size]="14"></lucide-icon> {{ i.name }} ({{ i.code }})</button>
-            } @empty {
-              <button type="button" role="menuitem" disabled>Everything is plotted</button>
-            }
-          </div>
-        }
-      </div>
-
-      @for (i of list; track i.id) {
-        <div class="item-row" role="button" tabindex="0" [class.active]="i.id === store.selectedItemId" [style.--tone]="hex(i.tone)" (click)="select(i)" (keydown.enter)="select(i)">
-          <span class="item-row__icon"><lucide-icon [img]="i.icon" [size]="15"></lucide-icon></span>
-          <span class="item-row__body">
-            <b>{{ i.name }} – {{ i.code }}</b>
-            <small>{{ i.type }} · <span class="dot" [class.dot--off]="i.status !== 'Active'"></span> {{ i.status }}@if (i.x === null) { · <em>Not plotted</em> }</small>
-          </span>
-          <div class="dd dd--right">
-            <button type="button" class="icon-btn icon-btn--bare" [attr.aria-label]="'Actions for ' + i.code" (click)="toggleMenu($event, i.id)">
-              <lucide-icon [img]="icons.Ellipsis" [size]="15"></lucide-icon>
-            </button>
-            @if (menuFor === i.id) {
-              <div class="menu" role="menu">
-                <button type="button" role="menuitem" (click)="startPlacing(i)">
-                  <lucide-icon [img]="icons.Move" [size]="14"></lucide-icon> {{ i.x === null ? 'Plot on map' : 'Reposition' }}
-                </button>
-                @if (i.x !== null) {
-                  <button type="button" role="menuitem" class="danger" (click)="remove(i)"><lucide-icon [img]="icons.Trash2" [size]="14"></lucide-icon> Remove plot</button>
-                }
-              </div>
-            }
-          </div>
-        </div>
-      } @empty {
-        <p class="list-empty">{{ emptyText }}</p>
-      }
-    </section>
-
-    <section class="panel unplotted panel--grow">
-      <div class="panel__head">
-        <h3>Unplotted Items ({{ store.unplotted.length }})</h3>
-        <button type="button" class="icon-btn icon-btn--bare" [attr.aria-label]="unplottedOpen ? 'Collapse' : 'Expand'" (click)="unplottedOpen = !unplottedOpen">
-          <lucide-icon [img]="unplottedOpen ? icons.ChevronUp : icons.ChevronDown" [size]="16"></lucide-icon>
-        </button>
-      </div>
-      @if (unplottedOpen) {
-        <div class="list">
-          @for (i of store.unplotted; track i.id) {
-            <div class="item-row" [style.--tone]="hex(i.tone)">
-              <span class="item-row__icon"><lucide-icon [img]="i.icon" [size]="15"></lucide-icon></span>
-              <span class="item-row__body"><b>{{ i.name }} ({{ i.code }})</b><small>{{ i.kind === 'asset' ? 'Asset' : 'Device' }} · {{ i.type }}</small></span>
-              <button type="button" class="icon-btn" [class.on]="placingId === i.id" [attr.aria-label]="'Plot ' + i.code" title="Plot on map" (click)="startPlacing(i)">
-                <lucide-icon [img]="icons.MapPin" [size]="14"></lucide-icon>
-              </button>
-            </div>
-          } @empty {
-            <p class="list-empty">{{ store.itemsLoading ? 'Loading…' : store.items.length ? 'Everything is plotted.' : 'No assets or devices registered yet.' }}</p>
+    @for (g of kinds; track g.kind) {
+      <label class="dp-field dp-filter">
+        <span>{{ g.title }} ({{ count(g.kind) }})</span>
+        <select class="dp-select" [attr.aria-label]="g.title" [ngModel]="pick[g.kind]" (ngModelChange)="pickType(g.kind, $event)">
+          <option value="">{{ g.kind === 'device' ? 'All device types' : 'All asset categories' }} ({{ count(g.kind) }})</option>
+          @for (t of groups(g.kind); track t.key) {
+            <option [value]="t.key">{{ t.type }} ({{ t.count }})</option>
           }
-        </div>
-      }
-    </section>
+        </select>
+      </label>
+    }
   </aside>
 
-  <app-map-viewer #v>
-    <ng-container ngProjectAs="[tools]">
-      <button type="button" class="btn" [class.on]="!placingId" (click)="placingId = null">
-        <lucide-icon [img]="icons.MousePointer2" [size]="15"></lucide-icon> Select
-      </button>
-      <div class="dd">
-        <button type="button" class="btn" [disabled]="!store.editing || store.working || store.creatingPlan || !store.canDraw" (click)="togglePlotMenu($event, 'device')">
-          <lucide-icon [img]="icons.Cpu" [size]="15"></lucide-icon> Plot Device <lucide-icon [img]="icons.ChevronDown" [size]="14"></lucide-icon>
-        </button>
-        @if (plotMenu === 'device') {
-          <div class="menu" role="menu">
-            @for (i of unplottedOf('device'); track i.id) {
-              <button type="button" role="menuitem" (click)="startPlacing(i)">{{ i.name }} ({{ i.code }})</button>
-            } @empty {
-              <button type="button" role="menuitem" disabled>All devices plotted</button>
-            }
-          </div>
-        }
-      </div>
-      <div class="dd">
-        <button type="button" class="btn" [disabled]="!store.editing || store.working || store.creatingPlan || !store.canDraw" (click)="togglePlotMenu($event, 'asset')">
-          <lucide-icon [img]="icons.Package" [size]="15"></lucide-icon> Plot Asset <lucide-icon [img]="icons.ChevronDown" [size]="14"></lucide-icon>
-        </button>
-        @if (plotMenu === 'asset') {
-          <div class="menu" role="menu">
-            @for (i of unplottedOf('asset'); track i.id) {
-              <button type="button" role="menuitem" (click)="startPlacing(i)">{{ i.name }} ({{ i.code }})</button>
-            } @empty {
-              <button type="button" role="menuitem" disabled>All assets plotted</button>
-            }
-          </div>
-        }
-      </div>
-      <button type="button" class="btn" [disabled]="!store.editing || store.working || store.creatingPlan || !store.canDraw" (click)="autoPlot()">
-        <lucide-icon [img]="icons.Sparkles" [size]="15"></lucide-icon> Auto Plot (Bulk)
-      </button>
-    </ng-container>
-
-    @if (placingId) {
-      <p class="note placing-hint">Click on the map to place {{ selected?.name }} ({{ selected?.code }}). <button type="button" class="btn--link btn" (click)="placingId = null">Cancel</button></p>
-    }
-    <!-- the map, with the live asset popup over its top-right corner -->
-    <div class="map-stage">
-      <app-map-canvas
-        [zoom]="v.zoom"
-        [showZones]="show.zones"
-        [showDevices]="show.devices && showFilter !== 'assets'"
-        [showAssets]="show.assets && showFilter !== 'devices'"
-        [showLabels]="show.labels"
-        [showItemLabels]="settings.labelMode !== 'None'"
-        [selectedItemId]="store.selectedItemId"
-        [placing]="!!placingId"
-        [anchorItemId]="live.popupItem?.id ?? null"
-        [anchorZoneId]="live.zonePopup?.zone?.id ?? null"
-        (zoneTotalSelect)="live.openZoneTotals($event)"
-        [gatewayCounts]="live.gatewayCounts"
-        (anchorMove)="live.popupAnchor = $event"
-        (itemSelect)="select($event)"
-        (place)="place($event)"
-      ></app-map-canvas>
-      @if (live.popupItem; as p) {
-        <app-asset-live-popup [item]="p" [anchor]="live.popupAnchor" [zone]="live.zonePopupInfo" [gateway]="p.kind === 'device' ? live.gatewayOf(p) : null" [gatewayState]="live.gatewayState" (close)="live.close()"></app-asset-live-popup>
-      }
-    </div>
-
-    <div class="map-foot" foot>
-      <label><input type="checkbox" [(ngModel)]="show.devices" /> Devices ({{ count('device') }})</label>
-      <label><input type="checkbox" [(ngModel)]="show.assets" /> Assets ({{ count('asset') }})</label>
-      <label><input type="checkbox" [(ngModel)]="show.zones" /> Zones ({{ store.zones.length }})</label>
-      <label><input type="checkbox" [(ngModel)]="show.labels" /> Labels</label>
-      <span class="map-foot__spacer"></span>
-      Show
-      <select class="zoom-select" aria-label="Show" [(ngModel)]="showFilter">
-        <option value="all">Select Show</option>
-        <option value="devices">Devices only</option>
-        <option value="assets">Assets only</option>
-      </select>
-    </div>
-  </app-map-viewer>
-
-  <aside class="panel">
-    <nav class="rtabs" role="tablist">
-      <button type="button" role="tab" [class.active]="rightTab === 'details'" (click)="rightTab = 'details'">Asset / Device Details</button>
-      <button type="button" role="tab" [class.active]="rightTab === 'settings'" (click)="rightTab = 'settings'">Plotting Settings</button>
-    </nav>
-
-    @if (rightTab === 'details') {
-      @if (selected; as i) {
-        <div class="rhead">
-          <span class="rhead__icon rhead__icon--solid" [style.color]="hex(i.tone)"><lucide-icon [img]="i.icon" [size]="17"></lucide-icon></span>
-          <h3>{{ i.name }} ({{ i.code }})</h3>
-          <span class="pill" [attr.data-tone]="i.x !== null ? 'green' : 'grey'">{{ i.x !== null ? 'Plotted' : 'Unplotted' }}</span>
-        </div>
-        <dl class="rows">
-          <dt>Type</dt><dd>{{ i.kind === 'asset' ? 'Asset' : 'Device' }}</dd>
-          <dt>{{ i.kind === 'asset' ? 'Asset Category' : 'Device Type' }}</dt><dd>{{ i.type }}</dd>
-          @if (i.assetType) { <dt>Asset Type</dt><dd>{{ i.assetType }}</dd> }
-          <dt>Model</dt><dd>{{ i.model ?? '—' }}</dd>
-          <dt>Serial Number</dt><dd>{{ i.serial ?? '—' }}</dd>
-          <dt>Location</dt><dd>{{ store.locationLabel() || '—' }}</dd>
-          <dt>Zone</dt><dd>{{ selectedZoneLabel }}</dd>
-          @if (i.x !== null) {
-            <dt>Map Position</dt><dd>X: {{ metres(i).x }} m &nbsp; Y: {{ metres(i).y }} m</dd>
-            <dt>Orientation</dt>
-            <dd class="inline">
-              <input class="mini-input" type="number" step="15" aria-label="Orientation in degrees" [ngModel]="i.orientation" (ngModelChange)="rotate(i, $event)" [ngModelOptions]="{ updateOn: 'blur' }" [disabled]="!store.editing || store.working" /> °
-            </dd>
-          }
-          <dt>Icon &amp; Color</dt>
-          <dd>
-            <div class="swatches">
-              @for (t of tones; track t) {
-                <button type="button" [class.on]="i.tone === t" [style.background]="hex(t)" [attr.aria-label]="t" [disabled]="!store.editing" (click)="setTone(i, t)"></button>
+  <!-- ===== Centre: map + placed / unplotted items ===== -->
+  <div class="dp-centre">
+    <app-map-viewer #v>
+      <ng-container ngProjectAs="[tools]">
+        <button type="button" class="btn" [class.on]="!placingId" (click)="placingId = null"><lucide-icon [img]="icons.MousePointer2" [size]="15"></lucide-icon> Select</button>
+        <div class="dd">
+          <button type="button" class="btn" [disabled]="store.working || !store.canDraw" (click)="toggleMenu($event, 'device')">
+            <lucide-icon [img]="icons.Cpu" [size]="15"></lucide-icon> Plot Device <lucide-icon [img]="icons.ChevronDown" [size]="14"></lucide-icon>
+          </button>
+          @if (menu === 'device') {
+            <div class="menu dp-menu" role="menu">
+              @for (i of unplottedOf('device'); track i.id) {
+                <button type="button" role="menuitem" (click)="startPlacing(i)"><lucide-icon [img]="i.icon" [size]="14"></lucide-icon> {{ i.name }} ({{ i.code }})</button>
+              } @empty {
+                <button type="button" role="menuitem" disabled>All devices plotted</button>
               }
             </div>
-          </dd>
-          <dt>Status</dt><dd><span class="pill" [attr.data-tone]="i.status === 'Active' ? 'green' : 'grey'"><i></i>{{ i.status }}</span></dd>
-          <dt>Last Updated</dt><dd>{{ date(i.lastUpdated) }} {{ time(i.lastUpdated) }}</dd>
-        </dl>
-        <div class="action-grid">
-          <button type="button" class="btn btn--outline" [disabled]="!store.editing || store.working || store.creatingPlan || !store.canDraw" (click)="startPlacing(i)">
-            <lucide-icon [img]="icons.Move" [size]="14"></lucide-icon> {{ i.x === null ? 'Plot on Map' : 'Reposition' }}
-          </button>
-          <button type="button" class="btn btn--outline" [disabled]="!store.editing" (click)="replaceIcon()">
-            <lucide-icon [img]="icons.Image" [size]="14"></lucide-icon> Replace Icon
-          </button>
-          @if (i.x !== null) {
-            <button type="button" class="btn btn--danger btn--full" [disabled]="!store.editing || store.working" (click)="remove(i)">
-              <lucide-icon [img]="icons.Trash2" [size]="14"></lucide-icon> Remove Plot
-            </button>
           }
         </div>
-      } @else {
-        <p class="empty">Select a device or asset from the list or the map.</p>
+        <div class="dd">
+          <button type="button" class="btn" [disabled]="store.working || !store.canDraw" (click)="toggleMenu($event, 'asset')">
+            <lucide-icon [img]="icons.Package" [size]="15"></lucide-icon> Plot Asset <lucide-icon [img]="icons.ChevronDown" [size]="14"></lucide-icon>
+          </button>
+          @if (menu === 'asset') {
+            <div class="menu dp-menu" role="menu">
+              @for (i of unplottedOf('asset'); track i.id) {
+                <button type="button" role="menuitem" (click)="startPlacing(i)"><lucide-icon [img]="i.icon" [size]="14"></lucide-icon> {{ i.name }} ({{ i.code }})</button>
+              } @empty {
+                <button type="button" role="menuitem" disabled>All assets plotted</button>
+              }
+            </div>
+          }
+        </div>
+        <button type="button" class="btn" [class.on]="!!placingId && placingId === store.selectedItemId && store.selectedItem?.x !== null" [disabled]="!store.selectedItem || store.working" (click)="moveSelected()"><lucide-icon [img]="icons.Move" [size]="15"></lucide-icon> Move</button>
+        <button type="button" class="btn" [disabled]="!store.selectedItem || store.selectedItem.x === null || store.working" (click)="rotateSelected()"><lucide-icon [img]="icons.RotateCw" [size]="15"></lucide-icon> Rotate</button>
+        <button type="button" class="btn" [disabled]="!store.selectedItem || store.selectedItem.x === null || store.working" (click)="remove()"><lucide-icon [img]="icons.Trash2" [size]="14"></lucide-icon> Remove</button>
+      </ng-container>
+
+      @if (placingId) {
+        <p class="note placing-hint">Click on the map to place {{ store.selectedItem?.name }} ({{ store.selectedItem?.code }}). <button type="button" class="btn--link btn" (click)="placingId = null">Cancel</button></p>
+      }
+
+      <div class="map-stage">
+        <app-map-canvas
+          [zoom]="v.zoom"
+          [showZones]="show.zones"
+          [showLabels]="show.labels"
+          [hiddenTypes]="hidden"
+          [showItemLabels]="settings.labelMode !== 'None'"
+          [selectedItemId]="store.selectedItemId"
+          [placing]="!!placingId"
+          [anchorItemId]="live.popupItem?.id ?? null"
+          [anchorZoneId]="live.zonePopup?.zone?.id ?? null"
+          (zoneTotalSelect)="live.openZoneTotals($event)"
+          [gatewayCounts]="live.gatewayCounts"
+          (anchorMove)="live.popupAnchor = $event"
+          (itemSelect)="select($event)"
+          (place)="place($event)"
+        ></app-map-canvas>
+        @if (live.popupItem; as p) {
+          <app-asset-live-popup [item]="p" [anchor]="live.popupAnchor" [zone]="live.zonePopupInfo" [gateway]="p.kind === 'device' ? live.gatewayOf(p) : null" [gatewayState]="live.gatewayState" (close)="live.close()"></app-asset-live-popup>
+        }
+      </div>
+
+      <div class="map-foot" foot>
+        @for (t of groups('device'); track t.key) {
+          <label><input type="checkbox" [checked]="isShown(t.key)" (change)="toggleType(t.key)" /><lucide-icon [img]="t.icon" [size]="15" [style.color]="hex(t.tone)"></lucide-icon> {{ t.type }}</label>
+        }
+        <label><input type="checkbox" [checked]="groupState('asset')" (change)="toggleGroup('asset')" /><lucide-icon [img]="icons.Package" [size]="15" style="color: #f59e0b"></lucide-icon> Asset</label>
+        <label><input type="checkbox" [(ngModel)]="show.zones" /> Zones</label>
+        <label><input type="checkbox" [(ngModel)]="show.labels" /> Labels</label>
+      </div>
+    </app-map-viewer>
+
+    <section class="panel dp-table">
+      <div class="dp-table__head">
+        <nav class="dp-tabs" role="tablist">
+          <button type="button" role="tab" [class.active]="listTab === 'placed'" (click)="listTab = 'placed'">Placed Items ({{ placed.length }})</button>
+          <button type="button" role="tab" [class.active]="listTab === 'unplotted'" (click)="listTab = 'unplotted'">Unplotted Items ({{ unplotted.length }})</button>
+        </nav>
+        <button type="button" class="btn btn--sm" (click)="exportCsv()"><lucide-icon [img]="icons.Download" [size]="14"></lucide-icon> Export</button>
+      </div>
+      <div class="dp-table__scroll">
+        <table class="table">
+          <thead>
+            <tr><th>Name / ID</th><th>Type</th><th>Category</th><th>Location (Zone)</th><th>X (m)</th><th>Y (m)</th><th>Status</th><th>Actions</th></tr>
+          </thead>
+          <tbody>
+            @for (i of listTab === 'placed' ? placed : unplotted; track i.id) {
+              <tr class="clickable" [class.is-selected]="i.id === store.selectedItemId" (click)="select(i)">
+                <td><span class="dp-code">{{ i.code }}</span><small class="dp-sub">{{ i.name }}</small></td>
+                <td><span class="dp-type"><lucide-icon [img]="i.icon" [size]="15" [style.color]="hex(i.tone)"></lucide-icon>{{ i.type }}</span></td>
+                <td>{{ i.kind === 'device' ? 'Device' : 'Asset' }}</td>
+                <td>{{ zoneName(i) }}</td>
+                <td>{{ metres(i).x }}</td>
+                <td>{{ metres(i).y }}</td>
+                <td><span class="dp-status" [class.off]="i.status !== 'Active'">{{ i.status }}</span></td>
+                <td (click)="$event.stopPropagation()">
+                  <span class="dp-actions">
+                    <button type="button" class="dp-icon" aria-label="Edit" title="Edit" (click)="select(i)"><lucide-icon [img]="icons.Pencil" [size]="15"></lucide-icon></button>
+                    <button type="button" class="dp-icon" [attr.aria-label]="i.x === null ? 'Plot on map' : 'Move'" [title]="i.x === null ? 'Plot on map' : 'Move'" (click)="startPlacing(i)">
+                      <lucide-icon [img]="i.x === null ? icons.MapPin : icons.Move" [size]="15"></lucide-icon>
+                    </button>
+                    @if (i.x !== null) {
+                      <button type="button" class="dp-icon" aria-label="Remove from map" title="Remove from map" [disabled]="store.working" (click)="remove(i)"><lucide-icon [img]="icons.Trash2" [size]="15"></lucide-icon></button>
+                    }
+                  </span>
+                </td>
+              </tr>
+            } @empty {
+              <tr><td colspan="8" class="empty">{{ store.itemsLoading ? 'Loading…' : listTab === 'placed' ? 'Nothing plotted on this floor yet - use Plot Device or Plot Asset.' : 'Everything is plotted.' }}</td></tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </div>
+
+  <!-- ===== Right: Plot Device / Asset ===== -->
+  <aside class="panel dp-details">
+    <h2 class="dp-details__title">Plot Device / Asset</h2>
+    <nav class="rtabs dp-rtabs" role="tablist">
+      <button type="button" role="tab" [class.active]="kindTab === 'device'" (click)="kindTab = 'device'">Device Details</button>
+      <button type="button" role="tab" [class.active]="kindTab === 'asset'" (click)="kindTab = 'asset'">Asset Details</button>
+    </nav>
+
+    @if (formFor; as i) {
+      @if (form; as f) {
+        <div class="dp-form">
+          <label class="dp-field"><span>{{ i.kind === 'device' ? 'Device Name' : 'Asset Name' }}</span><input class="dp-control" [value]="i.name + ' (' + i.code + ')'" readonly /></label>
+          <label class="dp-field"><span>{{ i.kind === 'device' ? 'Device Type' : 'Asset Category' }}</span>
+            <span class="dp-control dp-control--icon"><lucide-icon [img]="i.icon" [size]="16" [style.color]="hex(i.tone)"></lucide-icon>{{ i.type || '—' }}</span>
+          </label>
+          @if (i.assetType) {
+            <label class="dp-field"><span>Asset Type</span><input class="dp-control" [value]="i.assetType" readonly /></label>
+          }
+          <label class="dp-field"><span>{{ i.kind === 'device' ? 'Device Model' : 'Model' }}</span><input class="dp-control" [value]="i.model ?? '—'" readonly /></label>
+          <label class="dp-field"><span>Serial Number</span><input class="dp-control" [value]="i.serial ?? '—'" readonly /></label>
+          <label class="dp-field"><span>Location</span><input class="dp-control" [value]="store.locationLabel() || '—'" readonly /></label>
+          <label class="dp-field"><span>Zone</span><input class="dp-control" [value]="zoneName(i)" readonly title="Worked out from where the item sits on the plan" /></label>
+          <div class="dp-two">
+            <label class="dp-field"><span>X Coordinate (m)</span><input class="dp-control" type="number" step="0.1" min="0" [(ngModel)]="f.x" [disabled]="!store.editing || store.working" placeholder="—" /></label>
+            <label class="dp-field"><span>Y Coordinate (m)</span><input class="dp-control" type="number" step="0.1" min="0" [(ngModel)]="f.y" [disabled]="!store.editing || store.working" placeholder="—" /></label>
+          </div>
+          <div class="dp-two">
+            <label class="dp-field"><span>Orientation (°)</span><input class="dp-control" type="number" step="15" [(ngModel)]="f.orientation" [disabled]="!store.editing || store.working || i.x === null" /></label>
+            <label class="dp-field"><span>Last Updated</span><input class="dp-control" [value]="date(i.lastUpdated) + ' ' + time(i.lastUpdated)" readonly /></label>
+          </div>
+          <div class="dp-statusrow">
+            <span>Status</span>
+            <span class="dp-status" [class.off]="i.status !== 'Active'">{{ i.status }}</span>
+            <span class="dp-status" [class.off]="i.x === null">{{ i.x === null ? 'Unplotted' : 'Plotted' }}</span>
+          </div>
+          <p class="dp-note">Name, type, model and serial come from the {{ i.kind === 'device' ? 'device' : 'asset' }} register. Type coordinates and Save, or click Move and place it on the map.</p>
+        </div>
+
+        <div class="dp-buttons">
+          <button type="button" class="btn btn--primary" [disabled]="!store.editing || store.working || f.x === null || f.y === null" (click)="save()">Save</button>
+          <button type="button" class="btn" [disabled]="!store.editing || store.working || f.x === null || f.y === null" (click)="save(true)">Save &amp; Plot Next</button>
+          <button type="button" class="btn" (click)="resetForm(i)">Cancel</button>
+        </div>
       }
     } @else {
-      <div class="rform">
-        <label class="check-row">
-          Snap to grid
-          <span class="map-tools__spacer"></span>
-          <span class="switch"><input type="checkbox" [(ngModel)]="settings.snap" aria-label="Snap to grid" /><i></i></span>
-        </label>
-        <div class="field">
-          <label for="pl-grid">Grid size (m)</label>
-          <input id="pl-grid" type="number" min="0.1" step="0.1" [(ngModel)]="settings.grid" [disabled]="!settings.snap" />
-        </div>
-        <label class="check-row">
-          Assign zone from position
-          <span class="map-tools__spacer"></span>
-          <span class="switch"><input type="checkbox" [(ngModel)]="settings.autoZone" aria-label="Assign zone from position" disabled checked /><i></i></span>
-        </label>
-        <div class="field">
-          <label for="pl-label">Marker label</label>
-          <select id="pl-label" [(ngModel)]="settings.labelMode">
-            <option value="" disabled>Select Marker Label</option>
-            <option value="ID">Asset / Device ID</option>
-            <option value="None">None</option>
-          </select>
-        </div>
-        <p class="note">Zones are worked out from where an item sits on the plan.</p>
-      </div>
+      <p class="empty">Select a {{ kindTab }} on the map or in the list, or use Plot {{ kindTab === 'device' ? 'Device' : 'Asset' }}.</p>
     }
   </aside>
 </div>

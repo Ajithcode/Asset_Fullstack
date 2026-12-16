@@ -1,166 +1,126 @@
-import { Component, HostListener, inject } from '@angular/core';
+import { Component, DestroyRef, HostListener, inject } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { NgTemplateOutlet } from '@angular/common';
 import { FormsModule } from '@angular/forms';
-import { ChevronDown, Circle, Hexagon, LucideAngularModule, MousePointer2, PenTool, Plus, Search, ShieldAlert, Square } from 'lucide-angular';
+import {
+  ChevronDown,
+  Circle,
+  Download,
+  Ellipsis,
+  EllipsisVertical,
+  Hexagon,
+  ListFilter,
+  LucideAngularModule,
+  MousePointer2,
+  Pencil,
+  PenTool,
+  Plus,
+  Radio,
+  Search,
+  ShieldCheck,
+  Square,
+  SquareDashed,
+  Trash2
+} from 'lucide-angular';
 import { MapCanvas } from '../map-canvas/map-canvas';
 import { MapViewer } from '../map-viewer/map-viewer';
-import { MapZone, TONE_HEX, ZoneGeometry, ZoneType, zoneIcon } from '../maps.data';
+import { MapZone, SiteNode, ZoneGeometry, ZoneType } from '../maps.data';
 import { MapsStore } from '../maps.store';
 import { ZoneForm } from '../zone-form/zone-form';
 
-/** Zones & Geofences: every zone on the floor with type filters, the map, and the zone form. */
+type Shape = MapZone['shape'];
+
+/**
+ * Zones & Geofences: location pickers, zone and geofence lists (left), the map with zone / geofence drawing and a
+ * zone / geofence table under it (centre), and the selected zone's details and geofence rules (right).
+ * A geofence is a zone with geofence alerts switched on (entry / exit / dwell).
+ */
 @Component({
   standalone: true,
   selector: 'app-maps-zones',
-  imports: [FormsModule, LucideAngularModule, MapViewer, MapCanvas, ZoneForm],
-  template: `
-    <div class="mws">
-      <aside class="panel side">
-        <div>
-          <span class="field-label">Location</span>
-          <select class="select select--full" aria-label="Location" [ngModel]="store.selectedFloorId" (ngModelChange)="store.selectFloor($event)">
-            <option value="" disabled>Select Location</option>
-            @for (f of store.floors; track f.id) { <option [value]="f.id">{{ f.label }}</option> }
-          </select>
-        </div>
-        <div>
-          <span class="field-label">Zone (Master Data)</span>
-          <select class="select select--full" aria-label="Zone" [ngModel]="store.mdmZone?.id ?? ''" (ngModelChange)="$event && store.selectMdmZone($event)">
-            <option value="" disabled>{{ store.mdmZonesOf().length ? 'Select a zone to draw' : 'No zones on this location' }}</option>
-            @for (z of store.mdmZonesOf(); track z.id) {
-              <option [value]="z.id">{{ z.label }}{{ store.drawnZoneOf(z) ? ' - drawn' : '' }}</option>
-            }
-          </select>
-        </div>
-
-        <div class="panel__head" style="margin: 0">
-          <h3>Zones ({{ store.zones.length }})</h3>
-          <button type="button" class="btn btn--primary btn--sm" [disabled]="!store.editing || store.working || store.creatingPlan || !store.canDraw" (click)="draw('Rectangle')">
-            <lucide-icon [img]="icons.Plus" [size]="14"></lucide-icon> Draw Zone
-          </button>
-        </div>
-
-        <div class="tools-row" style="margin: 0">
-          <label class="search">
-            <lucide-icon [img]="icons.Search" [size]="15"></lucide-icon>
-            <input placeholder="Search zones..." aria-label="Search zones" [(ngModel)]="search" />
-          </label>
-        </div>
-
-        <div class="chips">
-          <button type="button" class="chip-btn" [class.on]="!typeFilter" (click)="typeFilter = ''">All</button>
-          @for (t of types; track t.type) {
-            @if (store.zoneCountOf(t.type)) {
-              <button type="button" class="chip-btn" [class.on]="typeFilter === t.type" (click)="typeFilter = typeFilter === t.type ? '' : t.type">
-                {{ t.type }} ({{ store.zoneCountOf(t.type) }})
-              </button>
-            }
-          }
-        </div>
-
-        <div>
-          @for (z of rows; track z.id) {
-            <button type="button" class="item-row" [class.active]="z.id === store.selectedZoneId" [style.--tone]="hex(z)" (click)="store.selectedZoneId = z.id">
-              <span class="item-row__icon"><lucide-icon [img]="icon(z)" [size]="15"></lucide-icon></span>
-              <span class="item-row__body">
-                <b>{{ z.name }} ({{ z.code }})</b>
-                <small>{{ z.type }} · {{ z.areaM2 }} m²</small>
-              </span>
-              @if (z.geofence) {
-                <lucide-icon [img]="icons.ShieldAlert" [size]="15" class="geo" title="Geofence alerts on"></lucide-icon>
-              }
-            </button>
-          } @empty {
-            <p class="list-empty">{{ emptyText }}</p>
-          }
-        </div>
-
-        <p class="note">{{ geofenceCount }} of {{ store.zones.length }} zones raise geofence alerts.</p>
-      </aside>
-
-      <app-map-viewer #v>
-        <ng-container ngProjectAs="[tools]">
-          <button type="button" class="btn on"><lucide-icon [img]="icons.MousePointer2" [size]="15"></lucide-icon> Select</button>
-          <div class="dd">
-            <button type="button" class="btn" [disabled]="!store.editing || store.working || store.creatingPlan || !store.canDraw" aria-haspopup="menu" [attr.aria-expanded]="drawOpen" (click)="toggleDraw($event)">
-              <lucide-icon [img]="icons.Hexagon" [size]="15"></lucide-icon> Draw Zone <lucide-icon [img]="icons.ChevronDown" [size]="14"></lucide-icon>
-            </button>
-            @if (drawOpen) {
-              <div class="menu" role="menu">
-                @for (s of shapes; track s.shape) {
-                  <button type="button" role="menuitem" (click)="draw(s.shape)"><lucide-icon [img]="s.icon" [size]="14"></lucide-icon> {{ s.label }}</button>
-                }
-              </div>
-            }
-          </div>
-        </ng-container>
-
-        <app-map-canvas
-          [zoom]="v.zoom"
-          [showDevices]="showDevices"
-          [showAssets]="showAssets"
-          [showLabels]="labels"
-          [selectedZoneId]="store.selectedZoneId"
-          (zoneSelect)="store.selectedZoneId = $event.id"
-          [drawShape]="drawing"
-          (zoneDrawn)="zoneDrawn($event)"
-          (drawCancel)="drawing = null"
-        ></app-map-canvas>
-
-        <div class="map-foot" foot>
-          <label><input type="checkbox" [(ngModel)]="showDevices" /> Devices ({{ shownCount('device') }})</label>
-          <label><input type="checkbox" [(ngModel)]="showAssets" /> Assets ({{ shownCount('asset') }})</label>
-          <label><input type="checkbox" [(ngModel)]="labels" /> Labels</label>
-          @for (t of types; track t.type) {
-            @if (store.zoneCountOf(t.type)) {
-              <span class="legend"><i [style.background]="toneHex(t.tone)"></i>{{ t.type }}</span>
-            }
-          }
-        </div>
-      </app-map-viewer>
-
-      <aside class="panel">
-        <nav class="rtabs" role="tablist"><button type="button" role="tab" class="active">Zone Details</button></nav>
-        <app-zone-form [zone]="store.selectedZone"></app-zone-form>
-      </aside>
-    </div>
-  `,
-  styleUrls: ['../../shared/admin-workspace.css', '../maps.css'],
-  styles: `
-    .chips { display: flex; flex-wrap: wrap; gap: 6px; }
-    .chip-btn { padding: 4px 10px; border: 1px solid var(--adm-border); border-radius: 999px; background: #fff; font: inherit; font-size: 0.719rem; cursor: pointer; }
-    .chip-btn.on { background: var(--adm-purple); border-color: var(--adm-purple); color: #fff; }
-    .geo { color: var(--adm-red); }
-    .legend { display: inline-flex; align-items: center; gap: 6px; }
-    .legend i { width: 10px; height: 10px; border-radius: 3px; opacity: 0.7; }
-  `
+  imports: [FormsModule, NgTemplateOutlet, LucideAngularModule, MapViewer, MapCanvas, ZoneForm],
+  templateUrl: './zones.html',
+  styleUrls: ['../../shared/admin-workspace.css', '../maps.css', './zones.css']
 })
 export class ZonesTab {
   readonly store = inject(MapsStore);
-  readonly icons = { ChevronDown, Hexagon, MousePointer2, Plus, Search, ShieldAlert };
-  get types() {
-    return this.store.zoneTypes;
-  }
-
-  readonly shapes: { shape: MapZone['shape']; label: string; icon: typeof Square }[] = [
-    { shape: 'Polygon', label: 'Polygon Zone', icon: Hexagon },
-    { shape: 'Rectangle', label: 'Rectangle Zone', icon: Square },
-    { shape: 'Circle', label: 'Circle Zone', icon: Circle },
+  readonly icons = {
+    ChevronDown, Download, Ellipsis, EllipsisVertical, Hexagon, ListFilter, MousePointer2, Pencil, Plus, Radio, Search, ShieldCheck,
+    SquareDashed, Trash2
+  };
+  readonly shapes: { shape: Shape; label: string; icon: typeof Square }[] = [
+    { shape: 'Polygon', label: 'Polygon', icon: Hexagon },
+    { shape: 'Rectangle', label: 'Rectangle', icon: Square },
+    { shape: 'Circle', label: 'Circle', icon: Circle },
     { shape: 'Custom', label: 'Custom Shape', icon: PenTool }
   ];
 
   search = '';
   typeFilter: '' | ZoneType = '';
+  showFilters = false;
+  panel: 'details' | 'rules' = 'details';
+  listTab: 'zones' | 'geofences' = 'zones';
   labels = true;
-  /** Devices / assets plotted in the zones (floor view: the whole floor; zone picked above: that zone). */
   showDevices = true;
   showAssets = true;
-  drawOpen = false;
+  /** Open menu: 'draw' / 'geo' (toolbar shape menus), 'pick-zone' / 'pick-geo' (which Master Data zone to draw), or a row id. */
+  menu: string | null = null;
+  /** Zone shape being drawn on the map, or null. */
+  drawing: Shape | null = null;
+  /** The zone being drawn becomes a geofence (alerts on) once saved. */
+  private asGeofence = false;
+  private nextShape: Shape = 'Rectangle';
 
-  shownCount(kind: 'device' | 'asset'): number {
-    return this.store.scopedPlotted.filter((i) => i.kind === kind).length;
+  constructor() {
+    // Page header buttons (Create Zone / Create Geofence)
+    this.store.zoneRequest.pipe(takeUntilDestroyed(inject(DestroyRef))).subscribe((kind) => this.create(kind === 'geofence'));
   }
-  /** Zone shape being drawn on the map (clicks draw its outline), or null. */
-  drawing: MapZone['shape'] | null = null;
+
+  @HostListener('document:click')
+  closeMenus(): void {
+    this.menu = null;
+  }
+
+  toggleMenu(event: MouseEvent, id: string): void {
+    event.stopPropagation();
+    this.menu = this.menu === id ? null : id;
+  }
+
+  /* ===== Location pickers: site / building, then floor ===== */
+
+  get parents() {
+    return this.store.floors.filter((f) => f.kind !== 'floor');
+  }
+
+  /** The site / building of the picked location. */
+  get parentId(): string {
+    return this.store.parentIdOf();
+  }
+
+  get floorsHere() {
+    return this.store.floorsUnder(this.parentId);
+  }
+
+  parentLabel(label: string): string {
+    return label.replace(/\s*>\s*/g, ' – ');
+  }
+
+  floorLabel(id: string): string {
+    return (this.store.locationNode(id)?.label ?? id).replace(/\s*\(.*\)$/, '');
+  }
+
+  pickParent(id: string): void {
+    const first = this.store.floorsUnder(id)[0];
+    this.store.selectFloor(first?.id ?? id);
+    this.drawing = null;
+  }
+
+  pickFloor(id: string): void {
+    this.store.selectFloor(id);
+    this.drawing = null;
+  }
+
+  /* ===== Lists ===== */
 
   get rows(): MapZone[] {
     const q = this.search.trim().toLowerCase();
@@ -169,51 +129,133 @@ export class ZonesTab {
     );
   }
 
-  get geofenceCount(): number {
-    return this.store.zones.filter((z) => z.geofence).length;
+  get geofences(): MapZone[] {
+    return this.rows.filter((z) => z.geofence);
   }
 
-  icon(z: MapZone) {
-    return zoneIcon(z.type);
+  get types() {
+    return this.store.zoneTypes.filter((t) => this.store.zoneCountOf(t.type));
+  }
+
+  /** Devices and assets plotted inside the zone. */
+  monitored(z: MapZone): number {
+    return this.store.items.filter((i) => i.zoneId === z.id && i.x !== null).length;
+  }
+
+  alerts(z: MapZone): string {
+    if (!z.geofence) return '-';
+    const on = [z.entryAlert && 'Entry', z.exitAlert && 'Exit', z.dwellAlert && `Dwell ${z.dwellMinutes} min`].filter(Boolean);
+    return on.length ? on.join(', ') : 'On';
   }
 
   hex(z: MapZone): string {
     return this.store.zoneHex(z);
   }
 
-  toneHex(tone: keyof typeof TONE_HEX): string {
-    return TONE_HEX[tone];
+  area(z: MapZone): string {
+    return `${z.areaM2.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} m²`;
   }
 
-  toggleDraw(event: MouseEvent): void {
-    event.stopPropagation();
-    this.drawOpen = !this.drawOpen;
-    this.drawing = null;
+  select(z: MapZone, panel?: 'details' | 'rules'): void {
+    this.menu = null;
+    this.store.selectedZoneId = z.id;
+    if (panel) this.panel = panel;
   }
 
-  @HostListener('document:click')
-  closeMenus(): void {
-    this.drawOpen = false;
+  edit(z?: MapZone): void {
+    this.menu = null;
+    const zone = z ?? this.store.selectedZone;
+    if (!zone) {
+      this.store.notify('Select a zone on the map or in the list first', 'error');
+      return;
+    }
+    this.store.editing = true;
+    this.select(zone, 'details');
   }
 
-  draw(shape: MapZone['shape']): void {
-    this.drawOpen = false;
-    // Zones are drawn per Master Data zone (picked in the Zone list above)
+  remove(z?: MapZone): void {
+    this.menu = null;
+    const zone = z ?? this.store.selectedZone;
+    if (!zone || this.store.working) return;
+    if (!confirm(`Delete zone ${zone.name} (${zone.code})? Plots inside it are kept but lose their zone.`)) return;
+    this.store.removeZone(zone.id);
+  }
+
+  /* ===== Create / draw ===== */
+
+  /** Master Data zones on this location that have no outline yet. */
+  get undrawn(): SiteNode[] {
+    return this.store.mdmZonesOf().filter((z) => !this.store.drawnZoneOf(z));
+  }
+
+  /** Create Zone / Create Geofence (header, "+" buttons, toolbar): draw the outline of a Master Data zone. */
+  create(geofence: boolean, shape: Shape = 'Rectangle'): void {
+    this.asGeofence = geofence;
+    this.nextShape = shape;
+    const mdm = this.store.mdmZone;
+    if (mdm && !this.store.drawnZoneOf(mdm)) return this.draw(shape);
+    const list = this.undrawn;
+    if (list.length === 1) return this.pick(list[0]);
+    if (list.length > 1) {
+      setTimeout(() => (this.menu = geofence ? 'pick-geo' : 'pick-zone'));
+      return;
+    }
+    // None left: let the store say why (no zones in Master Data, or all drawn)
+    this.store.canDrawMdmZone();
+  }
+
+  pick(mdm: SiteNode): void {
+    this.menu = null;
+    this.store.selectMdmZone(mdm.id);
+    this.draw(this.nextShape);
+  }
+
+  private draw(shape: Shape): void {
+    this.menu = null;
     if (!this.store.canDrawMdmZone()) return;
-    // Draw the outline on the map; a floor with only a Master Data image gets its floor plan first
+    this.store.editing = true;
     this.store.ensurePlan(() => (this.drawing = shape));
   }
 
-  /** The outline is finished: save the zone there. */
+  /** The outline is finished: save the zone (as a geofence when asked) and open its details. */
   zoneDrawn(geometry: ZoneGeometry): void {
     const shape = this.drawing;
     this.drawing = null;
-    if (shape) this.store.addZone(shape, () => (this.typeFilter = ''), geometry);
+    if (!shape) return;
+    const geofence = this.asGeofence;
+    this.asGeofence = false;
+    this.typeFilter = '';
+    this.store.addZone(
+      shape,
+      (z) => {
+        this.panel = geofence ? 'rules' : 'details';
+        if (geofence) this.store.saveZone({ ...z, geofence: true, entryAlert: true, exitAlert: true });
+      },
+      geometry
+    );
+  }
+
+  /* ===== Export ===== */
+
+  exportCsv(): void {
+    const list = this.listTab === 'zones' ? this.rows : this.geofences;
+    const esc = (v: unknown) => {
+      const t = String(v ?? '');
+      return /[",\n]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t;
+    };
+    const lines = [['Zone Code', 'Zone Name', 'Type', 'Area (m²)', 'Geofence Alerts', 'Monitored Assets', 'Status']];
+    for (const z of list) lines.push([z.code, z.name, z.type, String(z.areaM2), this.alerts(z), String(this.monitored(z)), z.active ? 'Active' : 'Inactive']);
+    const url = URL.createObjectURL(new Blob(['﻿' + lines.map((l) => l.map(esc).join(',')).join('\r\n')], { type: 'text/csv;charset=utf-8' }));
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${this.listTab === 'zones' ? 'zones' : 'geofences'}-${this.store.floorTitle().replace(/[^\w]+/g, '-')}.csv`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 5000);
   }
 
   get emptyText(): string {
     if (this.store.zonesLoading) return 'Loading zones…';
-    if (!this.store.currentPlan) return this.store.canDraw ? 'No zones yet - use Add Zone or Draw Zone.' : 'No floor plan for this location - upload one to draw zones.';
-    return this.store.zones.length ? 'No zones match.' : 'No zones yet - use Add Zone or Draw Zone.';
+    if (!this.store.currentPlan) return 'No floor plan for this location - upload one to draw zones.';
+    return this.store.zones.length ? 'No zones match.' : 'No zones yet - use Create Zone.';
   }
 }

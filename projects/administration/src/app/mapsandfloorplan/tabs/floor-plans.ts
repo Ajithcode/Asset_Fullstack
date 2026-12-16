@@ -1,203 +1,163 @@
-import { Component, EventEmitter, HostListener, Output, inject } from '@angular/core';
+import { Component, DoCheck, OnInit } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import {
-  Building2,
+  ArrowLeft,
+  ArrowLeftRight,
+  Building,
   ChevronDown,
-  ChevronLeft,
-  ChevronRight,
-  Download,
-  Ellipsis,
-  Eye,
+  Circle,
+  Cpu,
+  FileText,
+  HardDrive,
+  Hexagon,
+  History,
   Info,
-  LayoutGrid,
   Layers,
-  List,
   LucideAngularModule,
-  Maximize2,
+  MousePointer2,
+  Move,
   Package,
-  Pencil,
-  Plus,
-  Search,
-  Wifi
+  PenTool,
+  RefreshCw,
+  Ruler,
+  Settings,
+  Square,
+  Upload,
+  CloudUpload
 } from 'lucide-angular';
+import { AssetLivePopup } from '../asset-live-popup/asset-live-popup';
 import { MapCanvas } from '../map-canvas/map-canvas';
-import { FloorPlan, MapStatus, STATUS_TONE, fmtDate, fmtTime } from '../maps.data';
-import { MapsStore } from '../maps.store';
+import { MapViewer } from '../map-viewer/map-viewer';
+import { FloorPlan, MapZone } from '../maps.data';
 import { SiteTree } from '../site-tree/site-tree';
 import { UploadDialog } from '../upload-dialog/upload-dialog';
+import { MapLibraryTab } from './map-library';
 
-type SortKey = 'updated' | 'name' | 'version';
-
-/** Floor Plans: list of plans for the selected location with filters, and details of the selected plan. */
+/**
+ * Floor Plans: location tree (left), the PUBLISHED floor plan of the picked floor on the map with the drawing / plotting
+ * tools (centre), and its details and map settings (right). Drafts and archived plans are not shown here - they are
+ * managed in Map Library and Versions & Publishing.
+ * The map tools (draw zone, plot device / asset, live popups) are the Map Library map view's, inherited from MapLibraryTab.
+ */
 @Component({
   standalone: true,
   selector: 'app-maps-floor-plans',
-  imports: [FormsModule, LucideAngularModule, SiteTree, MapCanvas, UploadDialog],
+  imports: [FormsModule, LucideAngularModule, SiteTree, MapViewer, MapCanvas, UploadDialog, AssetLivePopup],
   templateUrl: './floor-plans.html',
-  styleUrls: ['../../shared/admin-workspace.css', '../maps.css']
+  styleUrls: ['../../shared/admin-workspace.css', '../maps.css', './floor-plans.css']
 })
-export class FloorPlansTab {
-  readonly store = inject(MapsStore);
-  readonly icons = {
-    Building2, ChevronDown, ChevronLeft, ChevronRight, Download, Ellipsis, Eye, Info, LayoutGrid, Layers, List, Maximize2, Package,
-    Pencil, Plus, Search, Wifi
+export class FloorPlansTab extends MapLibraryTab implements OnInit, DoCheck {
+  override readonly icons = {
+    ...this.baseIcons(),
+    ArrowLeftRight, Building, CloudUpload, FileText, HardDrive, History, Info, Layers, Move, RefreshCw, Ruler, Settings
   };
-  readonly pageSizes = [5, 10, 20];
 
-  @Output() goTo = new EventEmitter<string>();
+  panel: 'details' | 'settings' = 'details';
+  /** Replace File: uploads a new version of the shown plan. */
+  replaceOpen = false;
+  /** Editable copy of the shown plan (name, scale, description). */
+  draft: FloorPlan | null = null;
+  tried = false;
 
-  search = '';
-  statusFilter: '' | MapStatus = '';
-  typeFilter: '' | FloorPlan['type'] = '';
-  sort: SortKey = 'updated';
-  view: 'list' | 'grid' = 'list';
-  page = 0;
-  pageSize = 10;
-  checked = new Set<string>();
-  menuFor: string | null = null;
-  headMenuOpen = false;
-  uploadOpen = false;
-  editing: FloorPlan | null = null;
-
-  date = fmtDate;
-  time = fmtTime;
-
-  tone(s: MapStatus) {
-    return STATUS_TONE[s];
+  ngOnInit(): void {
+    this.showPublished();
   }
 
-  get all(): FloorPlan[] {
-    return this.store.plansOf(this.store.selectedFloorId);
+  /** Keeps the form in step with the shown plan (another floor picked, plan saved elsewhere). */
+  ngDoCheck(): void {
+    const p = this.plan;
+    if (!p) this.draft = null;
+    else if (this.draft?.id !== p.id) {
+      this.draft = { ...p };
+      this.tried = false;
+    }
+  }
+
+  /** The plan on the map: the selected one only when it is published. */
+  get plan(): FloorPlan | undefined {
+    const p = this.store.currentPlan;
+    return p?.status === 'Published' && p.locationId === this.store.selectedFloorId ? p : undefined;
+  }
+
+  /** Published plans on the picked location. */
+  get published(): FloorPlan[] {
+    return this.store.plansOf(this.store.selectedFloorId).filter((p) => p.status === 'Published');
+  }
+
+  /** Tree click (or opening the tab): show the location's published plan, or none. */
+  showPublished(): void {
+    this.placing = null;
+    this.drawing = null;
+    const current = this.store.currentPlan;
+    if (current?.status === 'Published' && current.locationId === this.store.selectedFloorId) return;
+    this.store.selectPlan(this.published[0]?.id ?? '');
   }
 
   get emptyText(): string {
     if (this.store.plansLoading || this.store.treeLoading) return 'Loading floor plans…';
     if (this.store.plansError) return this.store.plansError;
-    if (!this.store.selectedFloorId) return 'Select a site, building or floor.';
-    return this.all.length ? 'No floor plans match.' : 'No floor plans for this location yet. Use Add Floor Plan to upload one.';
+    if (!this.store.selectedFloorId) return 'Select a floor in the location tree.';
+    const others = this.store.plansOf(this.store.selectedFloorId).length;
+    return others
+      ? `${this.store.floorTitle()} has no published floor plan yet. Publish it in Versions & Publishing to show it here.`
+      : `${this.store.floorTitle()} has no floor plan yet. Use Create Floor Plan to upload one.`;
   }
 
-  get rows(): FloorPlan[] {
-    const q = this.search.trim().toLowerCase();
-    const list = this.all.filter(
-      (p) =>
-        (!q || `${p.name} ${p.subtitle} ${p.fileName}`.toLowerCase().includes(q)) &&
-        (!this.statusFilter || p.status === this.statusFilter) &&
-        (!this.typeFilter || p.type === this.typeFilter)
-    );
-    const by: Record<SortKey, (a: FloorPlan, b: FloorPlan) => number> = {
-      updated: (a, b) => (b.updated ?? '').localeCompare(a.updated ?? ''),
-      name: (a, b) => a.name.localeCompare(b.name),
-      version: (a, b) => b.version.localeCompare(a.version, undefined, { numeric: true })
-    };
-    return [...list].sort(by[this.sort]);
+  get publishedTotal(): number {
+    return this.store.floorPlans.filter((p) => p.status === 'Published').length;
   }
 
-  get paged(): FloorPlan[] {
-    return this.rows.slice(this.page * this.pageSize, (this.page + 1) * this.pageSize);
+  get publishedPct(): number {
+    const all = this.store.floorPlans.length;
+    return all ? Math.round((this.publishedTotal / all) * 100) : 0;
   }
 
-  get pageCount(): number {
-    return Math.max(1, Math.ceil(this.rows.length / this.pageSize));
+  /** "Dubai HQ › Building A" (the floor itself is its own row). */
+  location(p: FloorPlan): string {
+    const path = this.store.pathOf(p.locationId).map((n) => n.label.replace(/\s*\(.*\)$/, ''));
+    if (!path.length) return p.locationPath?.replace(/\s*>\s*/g, ' › ') || '—';
+    return (path.length > 1 && this.store.pathOf(p.locationId).at(-1)?.kind === 'floor' ? path.slice(0, -1) : path).join(' › ');
   }
 
-  get pages(): number[] {
-    return Array.from({ length: this.pageCount }, (_, i) => i);
+  floor(p: FloorPlan): string {
+    const last = this.store.pathOf(p.locationId).at(-1);
+    return last?.kind === 'floor' ? last.label.replace(/\s*\(.*\)$/, '') : '—';
   }
 
-  get selected(): FloorPlan | undefined {
-    return this.all.find((p) => p.id === this.store.selectedPlanId) ?? this.all[0];
+  size(p: FloorPlan): string {
+    return p.sizeMb ? `${p.sizeMb} MB` : '—';
   }
 
-  get allChecked(): boolean {
-    return this.paged.length > 0 && this.paged.every((p) => this.checked.has(p.id));
+  get changed(): boolean {
+    const p = this.plan;
+    const d = this.draft;
+    return !!p && !!d && (d.name !== p.name || d.scale !== p.scale || d.subtitle !== p.subtitle);
   }
 
-  toggleAll(): void {
-    const on = !this.allChecked;
-    this.paged.forEach((p) => (on ? this.checked.add(p.id) : this.checked.delete(p.id)));
+  update(): void {
+    this.tried = true;
+    const d = this.draft;
+    if (!d || !d.name.trim() || this.store.working) return;
+    this.store.updatePlan({ ...d, name: d.name.trim() });
   }
 
-  toggle(id: string): void {
-    if (this.checked.has(id)) this.checked.delete(id);
-    else this.checked.add(id);
+  /** Zone clicked on the map: select it (its details are in Zones & Geofences). */
+  override selectZone(z: MapZone): void {
+    this.store.selectedZoneId = z.id;
   }
 
-  onFilter(): void {
-    this.page = 0;
+  override zoneDrawn(geometry: Parameters<MapLibraryTab['zoneDrawn']>[0]): void {
+    const shape = this.drawing;
+    this.drawing = null;
+    if (shape) this.store.addZone(shape, undefined, geometry);
   }
 
-  onFloor(): void {
-    this.page = 0;
-    this.checked.clear();
-    this.editing = null;
+  replaced(version: string): void {
+    this.replaceOpen = false;
+    this.store.notify(`${version} uploaded as a draft - publish it in Versions & Publishing to show it here`);
   }
 
-  select(p: FloorPlan): void {
-    this.store.selectPlan(p.id);
-    this.editing = null;
-  }
-
-  toggleMenu(event: MouseEvent, id: string): void {
-    event.stopPropagation();
-    this.menuFor = this.menuFor === id ? null : id;
-  }
-
-  toggleHeadMenu(event: MouseEvent): void {
-    event.stopPropagation();
-    this.headMenuOpen = !this.headMenuOpen;
-  }
-
-  @HostListener('document:click')
-  closeMenus(): void {
-    this.menuFor = null;
-    this.headMenuOpen = false;
-  }
-
-  publish(p: FloorPlan): void {
-    this.store.publishPlan(p);
-  }
-
-  archive(p: FloorPlan): void {
-    this.store.archivePlan(p);
-  }
-
-  remove(p: FloorPlan): void {
-    if (!confirm(`Delete ${p.name}? Its zones, plots and layers are deleted with it.`)) return;
-    this.store.removePlans([p.id], () => this.checked.delete(p.id));
-  }
-
-  removeChecked(): void {
-    const ids = [...this.checked];
-    if (!ids.length || !confirm(`Delete ${ids.length} floor plan${ids.length === 1 ? '' : 's'}? Their zones, plots and layers are deleted with them.`)) return;
-    this.store.removePlans(ids, () => this.checked.clear());
-  }
-
-  download(p: FloorPlan): void {
-    this.store.download(p.fileUrl, p.fileName);
-  }
-
-  edit(p: FloorPlan): void {
-    this.editing = { ...p };
-  }
-
-  saveEdit(): void {
-    const draft = this.editing;
-    if (!draft || !draft.name.trim() || this.store.working) return;
-    const num = (v: unknown) => (v === null || v === undefined || v === '' || Number.isNaN(Number(v)) ? null : Number(v));
-    this.store.updatePlan(
-      { ...draft, name: draft.name.trim(), subtitle: draft.subtitle.trim(), widthMeters: num(draft.widthMeters), heightMeters: num(draft.heightMeters), scale: draft.scale.trim() },
-      () => (this.editing = null)
-    );
-  }
-
-  open(p: FloorPlan, tab: string): void {
-    this.store.selectPlan(p.id);
-    this.goTo.emit(tab);
-  }
-
-  /** The store already showed the success toast. */
-  uploaded(): void {
-    this.uploadOpen = false;
+  private baseIcons() {
+    return { ArrowLeft, ChevronDown, Circle, Cpu, Hexagon, MousePointer2, Package, PenTool, Square, Upload };
   }
 }

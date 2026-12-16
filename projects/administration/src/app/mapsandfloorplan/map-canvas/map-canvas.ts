@@ -219,12 +219,16 @@ export class MapCanvas implements AfterViewInit, OnChanges, DoCheck, OnDestroy {
   @Input() showZones = true;
   @Input() showDevices = true;
   @Input() showAssets = true;
+  /** Plotted items hidden by type, as "device:Access Point" / "asset:HVAC" (Device & Asset Plotting filters). */
+  @Input() hiddenTypes: ReadonlySet<string> | null = null;
   @Input() showLabels = true;
   @Input() showItemLabels = true;
   /** Kept for the tabs' templates; Leaflet's own panning replaces the old minimap. */
   @Input() showMinimap = true;
   @Input() showScale = true;
   @Input() preview = false;
+  /** Fit the plan again whenever the map box changes size (Settings preview). */
+  @Input() refitOnResize = false;
   @Input() selectedZoneId: string | null = null;
   @Input() selectedItemId: string | null = null;
   /** While set, a click on the map reports its position (in % of the plan) instead of selecting. */
@@ -500,7 +504,14 @@ export class MapCanvas implements AfterViewInit, OnChanges, DoCheck, OnDestroy {
       this.drawPreview();
     });
     if (typeof ResizeObserver !== 'undefined') {
-      this.resizeObserver = new ResizeObserver(() => this.map?.invalidateSize());
+      this.resizeObserver = new ResizeObserver(() => {
+        if (!this.map) return;
+        this.map.invalidateSize();
+        // Settings preview: keep the whole plan filling the box as the card resizes
+        if (this.refitOnResize && this.frame && (this.imageMode || this.showFrame)) {
+          this.map.fitBounds(this.frameBounds(this.frame), { padding: [12, 12], animate: false });
+        }
+      });
       this.resizeObserver.observe(el);
     }
     this.viewKey = '';
@@ -623,7 +634,9 @@ export class MapCanvas implements AfterViewInit, OnChanges, DoCheck, OnDestroy {
   private visibleItems(): PlotItem[] {
     if (this.preview || !this.ownZones || !(this.imageMode || this.showFrame)) return [];
     // Floor view: everything on the floor; zone view: only what is plotted in that zone
-    return this.store.scopedPlotted.filter((i) => (i.kind === 'device' && this.showDevices) || (i.kind === 'asset' && this.showAssets));
+    return this.store.scopedPlotted.filter(
+      (i) => ((i.kind === 'device' && this.showDevices) || (i.kind === 'asset' && this.showAssets)) && !this.hiddenTypes?.has(`${i.kind}:${i.type}`)
+    );
   }
 
   private visibleZones(): MapZone[] {

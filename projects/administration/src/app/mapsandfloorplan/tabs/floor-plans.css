@@ -1,0 +1,325 @@
+/* Floor Plans tab: tree | published map | details (layout from maps.css .mws) */
+:host {
+  display: block;
+  container: fp / inline-size;
+}
+
+.map-stage {
+  position: relative;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+/* No published plan on the picked floor */
+.fp-empty {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  min-height: 420px;
+  padding: 24px;
+  border: 1px dashed #d8d2ee;
+  border-radius: 12px;
+  background: #faf9fe;
+  color: #7c6bb0;
+  text-align: center;
+}
+
+.fp-empty p {
+  max-width: 420px;
+  margin: 0;
+  color: #475569;
+  line-height: 1.5;
+}
+
+/* Floor Plan Usage */
+.fp-usage b {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 10px;
+  font-size: 0.906rem;
+}
+
+.fp-usage__icon {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  background: var(--adm-purple-soft);
+  color: #4f2bd8;
+}
+
+/* Details */
+.fp-side {
+  display: flex;
+  flex-direction: column;
+}
+
+.fp-side .rtabs button.active {
+  color: #4f2bd8;
+  border-bottom-color: #4f2bd8;
+}
+
+.fp-form {
+  display: flex;
+  flex-direction: column;
+  margin-top: 6px;
+}
+
+.fp-row {
+  display: grid;
+  grid-template-columns: 18px minmax(90px, 110px) minmax(0, 1fr);
+  align-items: center;
+  gap: 10px;
+  padding: 9px 0;
+  border-bottom: 1px solid #f1f2f6;
+}
+
+.fp-row > lucide-icon {
+  color: #475569;
+}
+
+.fp-row--field {
+  grid-template-columns: 18px minmax(0, 1fr);
+}
+
+.fp-field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+}
+
+.fp-field span {
+  font-size: 0.75rem;
+  color: #334155;
+}
+
+.fp-field em {
+  color: var(--adm-red);
+  font-style: normal;
+}
+
+.fp-row.invalid .control {
+  border-color: var(--adm-red);
+}
+
+.fp-k {
+  color: #334155;
+}
+
+.fp-v {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+  color: #0f172a;
+  font-weight: 500;
+  overflow-wrap: break-word;
+}
+
+.fp-v--input {
+  flex-wrap: nowrap;
+}
+
+.fp-v--input .control {
+  width: 110px;
+  min-width: 0;
+}
+
+.fp-hint {
+  color: #64748b;
+  flex: none;
+}
+
+.fp-pill {
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: var(--adm-green-soft);
+  color: #059669;
+  font-size: 0.688rem;
+  font-weight: 600;
+}
+
+.fp-row--desc {
+  grid-template-columns: 18px minmax(0, 1fr);
+  border-bottom: 0;
+}
+
+.fp-row--desc textarea {
+  grid-column: 1 / -1;
+  resize: vertical;
+  min-height: 90px;
+}
+
+.fp-actions {
+  display: flex;
+  gap: 10px;
+  margin-top: auto;
+  padding-top: 16px;
+}
+
+.fp-actions .btn {
+  flex: 1;
+  justify-content: center;
+  height: 40px;
+}
+
+.fp-sub {
+  margin-top: 6px;
+  font-size: 0.813rem;
+  color: #0f172a;
+}
+
+.fp-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+/* Layout: location tree (left) | map (right) on the first row, Floor Plan Details / Map Settings full width under both.
+   The workspace's fixed screen-fitting height (maps.css .mws:has(> app-map-viewer)) is dropped - repeated
+   selector so this rule is as specific and wins - and the map row gets its own height instead. */
+.mws.fp:has(> app-map-viewer) {
+  height: auto;
+  grid-template-columns: 260px minmax(0, 1fr);
+  grid-template-rows: auto auto;
+  grid-template-areas:
+    'side map'
+    'details details';
+}
+
+.fp > .side { grid-area: side; min-height: 0; }
+.fp > app-map-viewer { grid-area: map; min-height: 0; }
+
+/* The map card grows with its header / tool rows; the map itself has the height, so nothing spills out of the card.
+   The tree column matches the map row and scrolls inside. */
+.fp app-map-canvas {
+  flex: none;
+  height: clamp(400px, calc(100vh - 360px), 680px);
+}
+
+.fp > .side > .panel--grow {
+  min-height: 0;
+  max-height: calc(clamp(400px, calc(100vh - 360px), 680px) + 40px);
+}
+.mws.fp > aside.fp-side { grid-area: details; overflow: visible; }
+
+/* Details under the map: wide enough for two columns of fields, buttons on the right */
+.fp-side .fp-form {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  column-gap: 32px;
+}
+
+.fp-side .fp-row--field,
+.fp-side .fp-row--desc {
+  grid-column: 1 / -1;
+}
+
+.fp-side .fp-actions {
+  justify-content: flex-end;
+  margin-top: 6px;
+}
+
+.fp-side .fp-actions .btn {
+  flex: 0 0 auto;
+  min-width: 150px;
+}
+
+.fp-side .rform {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  gap: 6px 20px;
+  align-items: center;
+}
+
+.fp-side .rform .fp-sub,
+.fp-side .rform .fp-links {
+  grid-column: 1 / -1;
+}
+
+.fp-side .rtabs {
+  justify-content: flex-start;
+}
+
+.fp-side .rtabs button {
+  flex: 0 0 auto;
+  padding: 12px 22px;
+}
+
+/* Narrow: tree above the map, one column of fields */
+@container fp (max-width: 820px) {
+  .mws.fp:has(> app-map-viewer) {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto auto auto;
+    grid-template-areas: 'side' 'map' 'details';
+  }
+
+  .fp > .side > .panel--grow {
+    max-height: 320px;
+  }
+
+  .fp-side .fp-form {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .fp-side .fp-actions .btn {
+    flex: 1;
+    min-width: 0;
+  }
+}
+
+/* Editable fields in Floor Plan Details: input boxes (Name, Scale, Description) */
+.fp-form .control {
+  width: 100%;
+  box-sizing: border-box;
+  height: 40px;
+  padding: 0 12px;
+  border: 1px solid var(--adm-border);
+  border-radius: 8px;
+  background: #fff;
+  font: inherit;
+  font-size: 0.844rem;
+  color: #0f172a;
+  outline: none;
+  transition: border-color 0.15s, box-shadow 0.15s;
+}
+
+.fp-form textarea.control {
+  height: auto;
+  min-height: 96px;
+  padding: 10px 12px;
+  line-height: 1.5;
+}
+
+.fp-form .control:hover {
+  border-color: #c9bcf5;
+}
+
+.fp-form .control:focus {
+  border-color: #4f2bd8;
+  box-shadow: 0 0 0 3px rgba(79, 43, 216, 0.12);
+}
+
+.fp-form .control:disabled {
+  background: #f8fafc;
+  color: #64748b;
+}
+
+.fp-form .fp-v--input .control {
+  width: 120px;
+}
+
+.fp-row.invalid .control {
+  border-color: var(--adm-red);
+}

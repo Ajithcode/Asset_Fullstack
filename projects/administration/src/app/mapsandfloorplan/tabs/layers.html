@@ -1,156 +1,232 @@
-<div class="mws">
-  <aside class="side">
-    <section class="panel">
-      <span class="field-label">Location</span>
-      <select class="select select--full" aria-label="Location" [ngModel]="store.selectedFloorId" (ngModelChange)="store.selectFloor($event)">
-        <option value="" disabled>Select Location</option>
-        @for (f of store.floors; track f.id) { <option [value]="f.id">{{ f.label }}</option> }
-      </select>
-      @if (!store.currentPlan && !store.plansLoading) {
-        <p class="note">No floor plan for this location - layer changes are shown but not saved.</p>
-      }
+<div class="ly">
+  <!-- ===== Left: Layer Control ===== -->
+  <aside class="panel ly-side">
+    <select class="ly-select" aria-label="Site / building" [ngModel]="parentId" (ngModelChange)="pickParent($event)">
+      <option value="" disabled>Select location</option>
+      @for (p of parents; track p.id) { <option [value]="p.id">{{ parentLabel(p.label) }}</option> }
+    </select>
+    <select class="ly-select" aria-label="Floor" [ngModel]="store.selectedFloorId" (ngModelChange)="pickFloor($event)">
+      @if (!floorsHere.length) { <option [value]="parentId">No floors – whole location</option> }
+      @for (f of floorsHere; track f.id) { <option [value]="f.id">{{ floorLabel(f.id) }}</option> }
+    </select>
+    @if (!store.currentPlan && !store.plansLoading) {
+      <p class="ly-note">No floor plan for this location - layer changes are shown but not saved.</p>
+    }
 
-      <div class="panel__head" style="margin: 14px 0 8px">
-        <h3>Layers ({{ enabledCount }})</h3>
-        <button type="button" class="btn btn--primary btn--sm" title="The maps API has a fixed set of layers" (click)="addLayer()"><lucide-icon [img]="icons.Plus" [size]="14"></lucide-icon> Add Layer</button>
-      </div>
+    <div class="ly-head">
+      <h3>Layer Control</h3>
+      <button type="button" class="ly-link" [disabled]="store.working" (click)="resetControl()"><lucide-icon [img]="icons.RotateCcw" [size]="14"></lucide-icon> Reset</button>
+    </div>
 
-      @if (store.layersLoading) {
-        <p class="list-empty">Loading layers…</p>
-      }
+    @if (store.layersLoading) {
+      <p class="ly-empty">Loading layers…</p>
+    }
+    <ul class="ly-layers">
       @for (l of store.layers; track l.id) {
-        <div
-          class="layer-row"
-          [class.active]="l.id === selectedId"
-          [class.drag-over]="overId === l.id && dragId !== l.id"
-          draggable="true"
-          (dragstart)="dragStart(l.id)"
-          (dragover)="dragOver($event, l.id)"
-          (dragleave)="overId = null"
-          (drop)="drop(l.id)"
-          (click)="pick(l.id)"
-        >
-          <input type="checkbox" [attr.aria-label]="'Show ' + l.name" [ngModel]="l.enabled" (ngModelChange)="setShown(l.id, $event)" [disabled]="l.locked || store.working" (click)="$event.stopPropagation()" />
-          <span class="layer-row__name"><lucide-icon [img]="l.icon" [size]="15"></lucide-icon>{{ l.name }}</span>
-          @if (l.locked) {
-            <lucide-icon [img]="icons.Lock" [size]="14" class="muted" title="Layer is locked"></lucide-icon>
-          } @else {
-            <button type="button" class="icon-btn icon-btn--bare" [attr.aria-label]="(l.visible ? 'Hide ' : 'Show ') + l.name" [disabled]="store.working" (click)="toggleEye($event, l)">
-              <lucide-icon [img]="l.visible ? icons.Eye : icons.EyeOff" [size]="15"></lucide-icon>
-            </button>
-          }
-          <lucide-icon class="grip" [img]="icons.GripVertical" [size]="15" aria-hidden="true"></lucide-icon>
-        </div>
-      }
-    </section>
-
-    <section class="panel panel--grow">
-      <div class="panel__head">
-        <h3>Layer Sets (Views) <lucide-icon [img]="icons.CircleHelp" [size]="13" class="muted" title="A layer set remembers which layers are switched on"></lucide-icon></h3>
-        <button type="button" class="btn btn--primary btn--sm" aria-label="Add layer set" [disabled]="store.working" (click)="addSet()"><lucide-icon [img]="icons.Plus" [size]="14"></lucide-icon></button>
-      </div>
-      <div class="sets" role="radiogroup" aria-label="Layer sets">
-        @for (s of store.layerSets; track s.id) {
-          <div class="set-row" [class.active]="s.id === store.activeLayerSet">
-            @if (renaming === s.id) {
-              <input type="text" aria-label="Layer set name" [(ngModel)]="renameText" (keydown.enter)="commitRename()" (blur)="commitRename()" />
+        <li>
+          <div class="ly-row" [class.active]="l.id === selectedId" (click)="pick(l.id)">
+            <input type="checkbox" [attr.aria-label]="'Turn on ' + l.name" [checked]="l.enabled" [disabled]="l.locked || store.working" (click)="$event.stopPropagation()" (change)="setEnabled(l, !l.enabled)" />
+            <lucide-icon class="ly-row__icon" [img]="l.icon" [size]="17"></lucide-icon>
+            <span class="ly-row__name">{{ l.name }} @if (count(l.id) !== null) {<span class="ly-count">({{ count(l.id) }})</span> }</span>
+            @if (subTypes(l.id).length) {
+              <button type="button" class="ly-icon" [attr.aria-label]="(expanded[l.id] ? 'Collapse ' : 'Expand ') + l.name" (click)="$event.stopPropagation(); expanded[l.id] = !expanded[l.id]">
+                <lucide-icon [img]="expanded[l.id] ? icons.ChevronDown : icons.ChevronRight" [size]="14"></lucide-icon>
+              </button>
+            }
+            @if (l.locked) {
+              <span class="ly-icon" title="Layer is locked"><lucide-icon [img]="icons.Lock" [size]="15"></lucide-icon></span>
             } @else {
-              <label><input type="radio" name="layer-set" [checked]="s.id === store.activeLayerSet" [disabled]="store.working" (change)="applySet(s.id)" /> {{ s.name }}</label>
-              <button type="button" class="icon-btn icon-btn--bare" [attr.aria-label]="'Rename ' + s.name" [disabled]="store.working" (click)="startRename(s.id, s.name)"><lucide-icon [img]="icons.Pencil" [size]="13"></lucide-icon></button>
-              <button type="button" class="icon-btn icon-btn--bare" [attr.aria-label]="'Delete ' + s.name" [disabled]="store.working" (click)="removeSet(s.id)"><lucide-icon [img]="icons.Trash2" [size]="13"></lucide-icon></button>
+              <button type="button" class="ly-icon" [class.off]="!l.visible" [attr.aria-label]="(l.visible ? 'Hide ' : 'Show ') + l.name" [disabled]="store.working" (click)="toggleEye($event, l)">
+                <lucide-icon [img]="l.visible ? icons.Eye : icons.EyeOff" [size]="16"></lucide-icon>
+              </button>
             }
           </div>
-        } @empty {
-          <p class="list-empty">No layer sets yet - use + to save the current layers as a view.</p>
-        }
-      </div>
-    </section>
+          @if (expanded[l.id] && subTypes(l.id).length) {
+            <ul class="ly-sub">
+              @for (t of subTypes(l.id); track t.key) {
+                <li>
+                  <label class="ly-row ly-row--sub">
+                    <input type="checkbox" [checked]="isTypeShown(t.key)" (change)="toggleType(t.key)" />
+                    <lucide-icon [img]="t.icon" [size]="16" [style.color]="hex(t.tone)"></lucide-icon>
+                    <span class="ly-row__name">{{ t.type }} <span class="ly-count">({{ t.count }})</span></span>
+                    <span class="ly-icon" [class.off]="!isTypeShown(t.key)"><lucide-icon [img]="isTypeShown(t.key) ? icons.Eye : icons.EyeOff" [size]="16"></lucide-icon></span>
+                  </label>
+                </li>
+              }
+            </ul>
+          }
+        </li>
+      }
+    </ul>
+
+    <div class="ly-head">
+      <h3>Layer Sets (Views)</h3>
+      <button type="button" class="ly-link" [disabled]="store.working" (click)="addSet()"><lucide-icon [img]="icons.Plus" [size]="14"></lucide-icon> Save view</button>
+    </div>
+    <div class="ly-sets" role="radiogroup" aria-label="Layer sets">
+      @for (s of store.layerSets; track s.id) {
+        <div class="ly-set" [class.active]="s.id === store.activeLayerSet">
+          @if (renaming === s.id) {
+            <input type="text" aria-label="Layer set name" [(ngModel)]="renameText" (keydown.enter)="commitRename()" (blur)="commitRename()" />
+          } @else {
+            <label><input type="radio" name="layer-set" [checked]="s.id === store.activeLayerSet" [disabled]="store.working" (change)="applySet(s.id)" /> {{ s.name }}</label>
+            <button type="button" class="ly-icon" [attr.aria-label]="'Rename ' + s.name" [disabled]="store.working" (click)="startRename(s.id, s.name)"><lucide-icon [img]="icons.Pencil" [size]="14"></lucide-icon></button>
+            <button type="button" class="ly-icon" [attr.aria-label]="'Delete ' + s.name" [disabled]="store.working" (click)="removeSet(s.id)"><lucide-icon [img]="icons.Trash2" [size]="14"></lucide-icon></button>
+          }
+        </div>
+      } @empty {
+        <p class="ly-empty">No layer sets yet - use Save view to keep the current layers.</p>
+      }
+    </div>
   </aside>
 
-  <app-map-viewer #v>
-    <ng-container ngProjectAs="[tools]">
-      <label class="show-row">
-        Layer Set:
-        <select class="zoom-select" aria-label="Layer set" [ngModel]="store.activeLayerSet ?? ''" (ngModelChange)="applySet($event)" [disabled]="store.working">
-          <option value="" disabled>Select Layer Set</option>
-          @for (s of store.layerSets; track s.id) { <option [value]="s.id">{{ s.name }}</option> }
-        </select>
-      </label>
-      <span class="show-row">
-        Show:
-        <label><input type="checkbox" [ngModel]="isShown('zones')" (ngModelChange)="setShown('zones', $event)" [disabled]="store.working" /> Zones</label>
-        <label><input type="checkbox" [ngModel]="isShown('devices')" (ngModelChange)="setShown('devices', $event)" [disabled]="store.working" /> Devices</label>
-        <label><input type="checkbox" [ngModel]="isShown('assets')" (ngModelChange)="setShown('assets', $event)" [disabled]="store.working" /> Assets</label>
-        <label><input type="checkbox" [ngModel]="isShown('annotations')" (ngModelChange)="setShown('annotations', $event)" [disabled]="store.working" /> Annotations</label>
-      </span>
-    </ng-container>
+  <!-- ===== Centre: map + layer list ===== -->
+  <div class="ly-centre">
+    <app-map-viewer #v>
+      <app-map-canvas
+        [zoom]="v.zoom"
+        [showZones]="store.isOn('zones')"
+        [showDevices]="store.isOn('devices')"
+        [showAssets]="store.isOn('assets')"
+        [hiddenTypes]="hidden"
+        [showLabels]="store.layer('assets')?.showLabel ?? true"
+        [showItemLabels]="store.layer('assets')?.showId ?? true"
+      ></app-map-canvas>
+    </app-map-viewer>
 
-    <app-map-canvas
-      [zoom]="v.zoom"
-      [showZones]="store.isOn('zones')"
-      [showDevices]="store.isOn('devices')"
-      [showAssets]="store.isOn('assets')"
-      [showLabels]="store.layer('assets')?.showLabel ?? true"
-      [showItemLabels]="store.layer('assets')?.showId ?? true"
-    ></app-map-canvas>
-  </app-map-viewer>
+    <section class="panel ly-table">
+      <div class="ly-table__head">
+        <nav class="ly-tabs" role="tablist">
+          <button type="button" role="tab" [class.active]="listTab === 'list'" (click)="listTab = 'list'">Layer List</button>
+          <button type="button" role="tab" [class.active]="listTab === 'order'" (click)="listTab = 'order'">Display Order</button>
+        </nav>
+        <span class="ly-table__actions">
+          <button type="button" class="btn btn--sm" (click)="listTab = 'order'"><lucide-icon [img]="icons.ArrowUpDown" [size]="14"></lucide-icon> Reorder</button>
+          <button type="button" class="btn btn--sm" (click)="exportCsv()"><lucide-icon [img]="icons.Download" [size]="14"></lucide-icon> Export</button>
+        </span>
+      </div>
 
-  <aside class="panel">
-    <nav class="rtabs" role="tablist">
+      @if (listTab === 'list') {
+        <div class="ly-table__scroll">
+          <table class="table">
+            <thead>
+              <tr>
+                <th class="ly-check"><input type="checkbox" aria-label="Turn on all layers" [checked]="allEnabled" [disabled]="store.working" (change)="setAll(!allEnabled)" /></th>
+                <th>Layer Name</th><th>Type</th><th>Items</th><th>Display</th><th>Style</th><th>Status</th><th>Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              @for (l of store.layers; track l.id) {
+                <tr class="clickable" [class.is-selected]="l.id === selectedId" (click)="pick(l.id)">
+                  <td class="ly-check" (click)="$event.stopPropagation()">
+                    <input type="checkbox" [attr.aria-label]="'Turn on ' + l.name" [checked]="l.enabled" [disabled]="l.locked || store.working" (change)="setEnabled(l, !l.enabled)" />
+                  </td>
+                  <td class="ly-name">{{ l.name }}</td>
+                  <td><span class="ly-type"><lucide-icon [img]="l.icon" [size]="15"></lucide-icon>{{ l.type }}</span></td>
+                  <td>{{ count(l.id) ?? '—' }}</td>
+                  <td>
+                    @if (l.locked) {
+                      <span class="ly-icon"><lucide-icon [img]="icons.Lock" [size]="15"></lucide-icon></span>
+                    } @else {
+                      <button type="button" class="ly-icon" [class.off]="!l.visible" [attr.aria-label]="(l.visible ? 'Hide ' : 'Show ') + l.name" [disabled]="store.working" (click)="toggleEye($event, l)">
+                        <lucide-icon [img]="l.visible ? icons.Eye : icons.EyeOff" [size]="16"></lucide-icon>
+                      </button>
+                    }
+                  </td>
+                  <td><span class="ly-swatch" [style.border-color]="l.color" [style.background]="l.color" [style.opacity]="l.opacity / 100" [title]="l.color + ', ' + l.opacity + '%'"></span></td>
+                  <td><span class="ly-status" [class.off]="!l.enabled">{{ l.enabled ? 'Active' : 'Inactive' }}</span></td>
+                  <td (click)="$event.stopPropagation()">
+                    <span class="ly-actions">
+                      <button type="button" class="ly-icon" aria-label="Edit layer" title="Edit layer" (click)="pick(l.id); rightTab = 'details'"><lucide-icon [img]="icons.Pencil" [size]="15"></lucide-icon></button>
+                      <button type="button" class="ly-icon" [attr.aria-label]="l.enabled ? 'Turn off' : 'Turn on'" [title]="l.enabled ? 'Turn off' : 'Turn on'" [disabled]="l.locked || store.working" (click)="setEnabled(l, !l.enabled)"><lucide-icon [img]="icons.Power" [size]="15"></lucide-icon></button>
+                    </span>
+                  </td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      } @else {
+        <p class="ly-note">Drag a layer, or use the arrows, to change the order it is listed in. Layers higher in the list draw on top.</p>
+        <ol class="ly-order">
+          @for (l of store.layers; track l.id; let n = $index, last = $last) {
+            <li
+              class="ly-order__row"
+              [class.drag-over]="overId === l.id && dragId !== l.id"
+              [class.active]="l.id === selectedId"
+              draggable="true"
+              (dragstart)="dragStart(l.id)"
+              (dragover)="dragOver($event, l.id)"
+              (dragleave)="overId = null"
+              (drop)="drop(l.id)"
+              (click)="pick(l.id)"
+            >
+              <lucide-icon class="ly-grip" [img]="icons.GripVertical" [size]="16" aria-hidden="true"></lucide-icon>
+              <span class="ly-order__n">{{ n + 1 }}</span>
+              <lucide-icon class="ly-row__icon" [img]="l.icon" [size]="16"></lucide-icon>
+              <span class="ly-row__name">{{ l.name }}</span>
+              <button type="button" class="ly-icon" aria-label="Move up" [disabled]="n === 0" (click)="$event.stopPropagation(); move(l, -1)"><lucide-icon [img]="icons.ChevronDown" [size]="15" style="transform: rotate(180deg)"></lucide-icon></button>
+              <button type="button" class="ly-icon" aria-label="Move down" [disabled]="last" (click)="$event.stopPropagation(); move(l, 1)"><lucide-icon [img]="icons.ChevronDown" [size]="15"></lucide-icon></button>
+            </li>
+          }
+        </ol>
+      }
+    </section>
+  </div>
+
+  <!-- ===== Right: Layer Details / Display Settings ===== -->
+  <aside class="panel ly-details">
+    <nav class="rtabs ly-rtabs" role="tablist">
       <button type="button" role="tab" [class.active]="rightTab === 'details'" (click)="rightTab = 'details'">Layer Details</button>
-      <button type="button" role="tab" [class.active]="rightTab === 'style'" (click)="rightTab = 'style'">Layer Style</button>
+      <button type="button" role="tab" [class.active]="rightTab === 'display'" (click)="rightTab = 'display'">Display Settings</button>
     </nav>
 
     @if (d; as d) {
-      <div class="rhead">
-        <span class="rhead__icon" style="border-style: solid"><lucide-icon [img]="d.icon" [size]="17"></lucide-icon></span>
+      <div class="ly-card">
+        <span class="ly-card__icon"><lucide-icon [img]="d.icon" [size]="18"></lucide-icon></span>
         <h3>{{ d.name }}</h3>
-        <label class="check-row">
-          <span class="switch"><input type="checkbox" [(ngModel)]="d.visible" [disabled]="d.locked" aria-label="Visible" /><i></i></span>
-          {{ d.visible ? 'Visible' : 'Hidden' }}
-        </label>
+        <span class="ly-status" [class.off]="!d.enabled">{{ d.enabled ? 'Active' : 'Inactive' }}</span>
       </div>
 
-      <form class="rform" (ngSubmit)="save()">
+      <form class="ly-form" (ngSubmit)="save()">
         @if (rightTab === 'details') {
-          <div class="field">
-            <label for="ly-name">Layer Name</label>
-            <input id="ly-name" name="name" [ngModel]="d.name" readonly />
-          </div>
-          <div class="field">
-            <label for="ly-type">Layer Type</label>
-            <select id="ly-type" name="type" [ngModel]="d.type" disabled>
-              <option value="" disabled>Select Layer Type</option>
+          <label class="ly-field"><span>Layer Name <b>*</b></span><input class="ly-control" name="name" [ngModel]="d.name" readonly /></label>
+          <label class="ly-field"><span>Layer Type</span>
+            <select class="ly-control" name="type" [ngModel]="d.type" disabled>
               @for (t of layerTypes; track t) { <option [value]="t">{{ t }}</option> }
             </select>
-          </div>
-          <div class="field">
-            <label for="ly-desc">Description</label>
-            <textarea id="ly-desc" name="desc" rows="3" [ngModel]="d.description" readonly></textarea>
-          </div>
+          </label>
+          <label class="ly-field"><span>Description</span><textarea class="ly-control ly-control--area" name="desc" rows="3" [ngModel]="d.description" readonly></textarea></label>
 
-          <h4>Display Options</h4>
-          <label class="check-row"><input type="checkbox" name="label" [(ngModel)]="d.showLabel" /> Show Asset Label</label>
-          <label class="check-row"><input type="checkbox" name="id" [(ngModel)]="d.showId" /> Show Asset ID</label>
-          <label class="check-row"><input type="checkbox" name="statusIcon" [(ngModel)]="d.showStatusIcon" /> Show Asset Status Icon</label>
-          <label class="check-row"><input type="checkbox" name="catColor" [(ngModel)]="d.useCategoryColor" /> Use Category Color</label>
-          <div class="field">
-            <label for="ly-pos">Label Position</label>
-            <select id="ly-pos" name="pos" [(ngModel)]="d.labelPosition">
-              <option value="" disabled>Select Label Position</option>
-              @for (p of labelPositions; track p) { <option [value]="p">{{ p }}</option> }
-            </select>
+          <h4 class="ly-sub-title">Style &amp; Display</h4>
+          <div class="ly-two">
+            <label class="ly-field"><span>Color</span><input class="ly-control ly-control--color" name="color" type="color" [(ngModel)]="d.color" /></label>
+            <label class="ly-field"><span>Label Position</span>
+              <select class="ly-control" name="pos" [(ngModel)]="d.labelPosition">
+                @for (p of labelPositions; track p) { <option [value]="p">{{ p }}</option> }
+              </select>
+            </label>
           </div>
+          <label class="ly-field"><span>Opacity</span>
+            <span class="ly-range"><input name="opacity" type="range" min="10" max="100" [(ngModel)]="d.opacity" /> <b>{{ d.opacity }}%</b></span>
+          </label>
+          <label class="ly-toggle">Label Display <span class="switch"><input type="checkbox" name="label" [(ngModel)]="d.showLabel" /><i></i></span></label>
+          <label class="ly-toggle">Show {{ d.id === 'devices' ? 'device' : d.id === 'assets' ? 'asset' : '' }} ID <span class="switch"><input type="checkbox" name="id" [(ngModel)]="d.showId" /><i></i></span></label>
+          <label class="ly-toggle">Visible <span class="switch"><input type="checkbox" name="visible" [(ngModel)]="d.visible" [disabled]="d.locked" /><i></i></span></label>
+        } @else {
+          <h4 class="ly-sub-title">Display Options</h4>
+          <label class="ly-toggle">Show Asset Status Icon <span class="switch"><input type="checkbox" name="statusIcon" [(ngModel)]="d.showStatusIcon" /><i></i></span></label>
+          <label class="ly-toggle">Use Category Color <span class="switch"><input type="checkbox" name="catColor" [(ngModel)]="d.useCategoryColor" /><i></i></span></label>
+          <label class="ly-toggle">Lock layer (no editing) <span class="switch"><input type="checkbox" name="locked" [(ngModel)]="d.locked" [disabled]="d.id === 'base'" /><i></i></span></label>
 
-          <h4>Filters (Optional)</h4>
-          <div class="field">
+          <h4 class="ly-sub-title">Filters (Optional)</h4>
+          <div class="ly-field">
             <span>Asset Category</span>
-            <div class="chips">
+            <div class="ly-chips">
               @for (c of d.categories; track c) {
-                <span class="chip">{{ c }} <button type="button" [attr.aria-label]="'Remove ' + c" (click)="removeCategory(c)"><lucide-icon [img]="icons.X" [size]="12"></lucide-icon></button></span>
+                <span class="ly-chip">{{ c }} <button type="button" [attr.aria-label]="'Remove ' + c" (click)="removeCategory(c)"><lucide-icon [img]="icons.X" [size]="12"></lucide-icon></button></span>
               }
               <select aria-label="Add asset category" name="cat" [ngModel]="''" (ngModelChange)="addCategory($event)">
-                <option value="" disabled>Select Asset Category</option>
                 <option value="">Add...</option>
                 @for (c of categories; track c) {
                   @if (!d.categories.includes(c)) { <option [value]="c">{{ c }}</option> }
@@ -158,32 +234,16 @@
               </select>
             </div>
           </div>
-          <div class="field">
-            <label for="ly-status">Asset Status</label>
-            <select id="ly-status" name="status" [(ngModel)]="d.statusFilter">
-              <option value="" disabled>Select Asset Status</option>
+          <label class="ly-field"><span>Asset Status</span>
+            <select class="ly-control" name="status" [(ngModel)]="d.statusFilter">
               @for (s of statuses; track s) { <option [value]="s">{{ s }}</option> }
             </select>
-          </div>
-        } @else {
-          <div class="field">
-            <label for="ly-color">Color</label>
-            <input id="ly-color" name="color" type="color" [(ngModel)]="d.color" style="height: 38px; padding: 2px" />
-          </div>
-          <div class="field">
-            <label for="ly-op">Opacity</label>
-            <div class="range"><input id="ly-op" name="opacity" type="range" min="10" max="100" [(ngModel)]="d.opacity" /> <b>{{ d.opacity }}%</b></div>
-          </div>
-          <label class="check-row"><input type="checkbox" name="locked" [(ngModel)]="d.locked" [disabled]="d.id === 'base'" /> Lock layer (no editing)</label>
+          </label>
         }
 
-        <div class="rfoot">
-          <button type="button" class="btn" [disabled]="store.working" (click)="reset()">Reset</button>
-          @if (rightTab === 'style') {
-            <button type="submit" class="btn btn--primary" [disabled]="store.working || !d.name.trim()">{{ store.working ? 'Saving…' : 'Save Layer' }}</button>
-          } @else {
-            <button type="button" class="btn btn--primary" (click)="rightTab = 'style'">Next</button>
-          }
+        <div class="ly-buttons">
+          <button type="submit" class="btn btn--primary" [disabled]="store.working || !d.name.trim()"><lucide-icon [img]="icons.Check" [size]="16"></lucide-icon> {{ store.working ? 'Saving…' : 'Update Layer' }}</button>
+          <button type="button" class="btn" [disabled]="store.working" (click)="reset()">Cancel</button>
         </div>
       </form>
     } @else {

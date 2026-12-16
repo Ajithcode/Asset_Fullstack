@@ -1,30 +1,31 @@
-import { Component, inject } from '@angular/core';
+import { Component, DestroyRef, EventEmitter, Output, inject } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
+import { RouterLink } from '@angular/router';
+import { ADMINISTRATION_BASE_PATH } from 'shared-ui';
 import {
   Bell,
   Check,
+  ChevronDown,
+  ChevronRight,
   CircleHelp,
   Crosshair,
   FileStack,
   Layers,
+  Link,
   Lock,
   LucideAngularModule,
-  LucideIconData,
   Map,
   MapPin,
-  Minus,
-  Plug,
-  Plus,
-  RotateCcw,
-  Save,
+  Monitor,
   Settings,
   Shield,
-  SlidersHorizontal
+  SlidersHorizontal,
+  UsersRound
 } from 'lucide-angular';
+import { MapCanvas } from '../map-canvas/map-canvas';
 import { MapsApiService, SettingsDto } from '../maps-api.service';
 import { MapsStore } from '../maps.store';
-
-type SectionId = 'general' | 'plotting' | 'zones' | 'layers' | 'access' | 'calibration' | 'integrations' | 'advanced';
 
 const DEFAULTS = {
   defaultView: 'Fit to Floor Plan',
@@ -63,7 +64,32 @@ const DEFAULTS = {
   integrations: { 'BMS / BACnet': false, 'RTLS (BLE)': true, 'CAFM / IWMS': false, 'Autodesk (DWG import)': true } as Record<string, boolean>,
   tileCache: true,
   cacheHours: 24,
-  auditEdits: true
+  auditEdits: true,
+  language: 'English',
+  enableSearch: true,
+  showScaleBar: true,
+  showNorth: true,
+  iconStyle: 'Modern (Color)',
+  labelDisplay: 'Name + Code',
+  markerStyle: 'Pin with Icon',
+  clusterDevices: true,
+  statusColor: true,
+  zoneBoundaries: true,
+  geofenceBoundaries: true,
+  transparency: 60,
+  mapScale: 10,
+  newPlanStatus: 'Draft',
+  geofenceType: 'Monitoring',
+  autoLocation: true,
+  inheritPermissions: true,
+  allowCreate: true,
+  allowZoneEdit: true,
+  allowPlotting: true,
+  allowPublishing: true,
+  locationSync: true,
+  externalBaseMap: false,
+  tileUrl: '',
+  cacheDays: 30
 };
 
 export type MapSettings = typeof DEFAULTS;
@@ -97,66 +123,41 @@ export function mergeSettings(dto: SettingsDto | null | undefined): MapSettings 
   return out as unknown as MapSettings;
 }
 
-/** Settings: global defaults for maps, plotting, zones, versioning, access and notifications. */
+/**
+ * Settings: global defaults for maps, display, coordinates, behaviour, access and integrations, with a live preview
+ * of the selected floor plan. Save Changes / Reset to Default sit in the page header (MapsStore.settingsRequest).
+ */
 @Component({
   standalone: true,
   selector: 'app-maps-settings',
-  imports: [FormsModule, LucideAngularModule],
+  imports: [FormsModule, RouterLink, LucideAngularModule, MapCanvas],
   templateUrl: './settings.html',
-  styleUrls: ['../../shared/admin-workspace.css', '../maps.css'],
-  styles: `
-    .set-ws { display: grid; grid-template-columns: 230px minmax(0, 1fr); gap: 12px; align-items: stretch; }
-    .set-nav { display: flex; flex-direction: column; gap: 2px; padding: 10px; }
-    .set-nav button { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border: 0; border-radius: 8px; background: none; font: inherit; font-weight: 600; color: #334155; text-align: left; cursor: pointer; }
-    .set-nav button:hover { background: #faf9fe; }
-    .set-nav button.active { background: var(--adm-purple-soft); color: var(--adm-purple); }
-    .set-nav lucide-icon { color: var(--adm-purple); }
-    .set-cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; align-items: stretch; }
-    .srow select { width: 100%; }
-    .set-card { border: 1px solid var(--adm-border); border-radius: 12px; padding: 14px 16px; }
-    .set-card h3 { display: flex; align-items: center; gap: 8px; margin: 0 0 12px; font-size: 0.906rem; font-weight: 800; }
-    .set-card h3 lucide-icon { color: var(--adm-purple); }
-    .srow { display: grid; grid-template-columns: 170px minmax(0, 1fr); align-items: center; gap: 10px; min-height: 38px; font-size: 0.781rem; }
-    .srow > span:first-child { display: flex; align-items: center; gap: 4px; color: #334155; }
-    .srow select, .srow input[type='number'] { height: 32px; padding: 0 8px; border: 1px solid var(--adm-border); border-radius: 8px; font: inherit; background: #fff; }
-    .srow input[type='number'] { width: 90px; }
-    .srow .inline { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
-    .srow .inline label { display: inline-flex; align-items: center; gap: 5px; cursor: pointer; }
-    .stepper { display: inline-flex; align-items: center; border: 1px solid var(--adm-border); border-radius: 8px; overflow: hidden; }
-    .stepper button { width: 30px; height: 30px; border: 0; background: #fff; cursor: pointer; display: grid; place-items: center; }
-    .stepper span { min-width: 54px; text-align: center; font-weight: 600; }
-    .swatch { width: 24px; height: 24px; border: 2px solid #fff; border-radius: 6px; cursor: pointer; box-shadow: 0 0 0 1px var(--adm-border); display: grid; place-items: center; color: #fff; padding: 0; }
-    .swatch.on { box-shadow: 0 0 0 2px var(--adm-purple); }
-    .switch { justify-self: end; }
-    @media (max-width: 1100px) { .set-ws, .set-cards { grid-template-columns: minmax(0, 1fr); } }
-  `
+  styleUrls: ['../../shared/admin-workspace.css', '../maps.css', './settings.css']
 })
 export class SettingsTab {
   readonly store = inject(MapsStore);
-  readonly icons = { Check, CircleHelp, Minus, Plus, RotateCcw, Save, Bell, Layers, Lock, MapPin, Map, Shield, FileStack, SlidersHorizontal };
-  readonly sections: { id: SectionId; label: string; icon: LucideIconData }[] = [
-    { id: 'general', label: 'General Settings', icon: Settings },
-    { id: 'plotting', label: 'Map & Plotting', icon: Map },
-    { id: 'zones', label: 'Zones & Geofences', icon: Shield },
-    { id: 'layers', label: 'Layers & Display', icon: Layers },
-    { id: 'access', label: 'Access & Permissions', icon: Lock },
-    { id: 'calibration', label: 'Coordinate Calibration', icon: Crosshair },
-    { id: 'integrations', label: 'Integrations', icon: Plug },
-    { id: 'advanced', label: 'Advanced', icon: SlidersHorizontal }
-  ];
-  readonly zoneColors = ['#7c3aed', '#2563eb', '#10b981', '#f59e0b', '#f97316', '#ec4899'];
-  readonly objectKeys = Object.keys;
-
   private readonly api = inject(MapsApiService);
+  readonly icons = {
+    Bell, Check, ChevronDown, ChevronRight, CircleHelp, Crosshair, FileStack, Layers, Link, Lock, Map, MapPin, Monitor, Settings, Shield,
+    SlidersHorizontal, UsersRound
+  };
+  readonly zoneColors = ['#7c3aed', '#2563eb', '#10b981', '#f59e0b', '#f97316', '#ec4899'];
+  readonly zoomLevels = [50, 75, 100, 125, 150, 200];
+  readonly gridSizes = [0.5, 1, 2, 5, 10];
+  readonly objectKeys = Object.keys;
+  readonly rolesPath = `${ADMINISTRATION_BASE_PATH}/role-access-control`;
 
-  section: SectionId = 'general';
   s: MapSettings = clone(DEFAULTS);
   private saved: MapSettings = clone(DEFAULTS);
   loading = true;
   loadError: string | null = null;
 
+  /** Navigates to another Maps tab (the Layers link in Map Display). */
+  @Output() goTo = new EventEmitter<string>();
+
   constructor() {
     this.load();
+    this.store.settingsRequest.pipe(takeUntilDestroyed(inject(DestroyRef))).subscribe((req) => (req === 'save' ? this.save() : this.reset()));
   }
 
   /** GET settings (the API answers with defaults when none are saved). */
@@ -177,20 +178,18 @@ export class SettingsTab {
     });
   }
 
-  get sectionLabel(): string {
-    return this.sections.find((x) => x.id === this.section)!.label;
-  }
-
-  get sectionIcon(): LucideIconData {
-    return this.sections.find((x) => x.id === this.section)!.icon;
-  }
-
   get dirty(): boolean {
     return JSON.stringify(this.s) !== JSON.stringify(this.saved);
   }
 
-  zoomBy(step: number): void {
-    this.s.defaultZoom = Math.min(200, Math.max(25, this.s.defaultZoom + step));
+  /* ===== Preview: floors that have a floor plan ===== */
+
+  get previewFloors() {
+    return this.store.floors.filter((f) => this.store.plansOf(f.id).length > 0 || f.id === this.store.selectedFloorId);
+  }
+
+  floorLabel(id: string): string {
+    return (this.store.locationNode(id)?.label ?? id).replace(/s*>s*/g, ' – ');
   }
 
   reset(): void {
@@ -200,8 +199,12 @@ export class SettingsTab {
 
   save(): void {
     if (this.store.working || this.loading) return;
-    if (this.s.maxFileMb < 1 || this.s.keepVersions < 1 || this.s.gridSize <= 0) {
-      this.store.notify('Check the values: file size, versions kept and grid size must be above zero', 'error');
+    if (!this.dirty) {
+      this.store.notify('No changes to save');
+      return;
+    }
+    if (this.s.maxFileMb < 1 || this.s.keepVersions < 1 || this.s.gridSize <= 0 || this.s.mapScale <= 0 || this.s.cacheDays < 0) {
+      this.store.notify('Check the values: file size, versions kept, grid size and map scale must be above zero', 'error');
       return;
     }
     const sent = clone(this.s);

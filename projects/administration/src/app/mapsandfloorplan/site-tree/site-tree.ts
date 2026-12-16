@@ -59,7 +59,7 @@ import { MapsStore } from '../maps.store';
             @if (node.kind === 'zone') {
               @if (drawn(node)) { <span class="node__drawn">Drawn</span> }
             } @else if (node.kind !== 'org') {
-              <span class="node__count">{{ store.countOf(node.id) }}</span>
+              <span class="node__count">{{ count(node) }}</span>
             }
           </div>
           @if (node.children?.length && isOpen(node)) {
@@ -104,12 +104,21 @@ export class SiteTree {
   readonly icons = { ChevronDown, ChevronRight, ListFilter, Search };
 
   @Input() placeholder = 'Search maps, sites or floors...';
+  /** Floor Plans tab: counts (and the "only floors with plans" filter) consider published plans only. */
+  @Input() publishedOnly = false;
   @Output() floorSelect = new EventEmitter<string>();
 
   query = '';
   /** Filter button: hide floors that hold no floor plans. */
   floorsOnly = false;
   private closed = new Set<string>();
+
+  /** Floor plans on the node (published ones only when publishedOnly). */
+  count(node: SiteNode): number {
+    return this.publishedOnly
+      ? this.store.floorPlans.filter((p) => p.locationId === node.id && p.status === 'Published').length
+      : this.store.countOf(node.id);
+  }
 
   kindIcon(node: SiteNode) {
     return KIND_ICONS[node.kind];
@@ -161,7 +170,7 @@ export class SiteTree {
 
   matches(node: SiteNode): boolean {
     const q = this.query.trim().toLowerCase();
-    const self = (!q || node.label.toLowerCase().includes(q)) && (!this.floorsOnly || node.kind !== 'floor' || this.store.countOf(node.id) > 0);
+    const self = (!q || node.label.toLowerCase().includes(q)) && (!this.floorsOnly || node.kind !== 'floor' || this.count(node) > 0);
     return self || !!node.children?.some((c) => this.matches(c));
   }
 }

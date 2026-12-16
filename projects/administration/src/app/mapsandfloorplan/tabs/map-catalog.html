@@ -1,0 +1,230 @@
+<div class="mc" [class.mc--no-details]="!detailsOpen || !selected">
+  <!-- ===== Map Folders ===== -->
+  <aside class="panel mc-folders">
+    <div class="mc-head">
+      <h2>Map Folders</h2>
+      <button type="button" class="mc-icon" aria-label="Upload Map" title="Upload Map" (click)="upload.emit()"><lucide-icon [img]="icons.Plus" [size]="17"></lucide-icon></button>
+      <span class="dd dd--right">
+        <button type="button" class="mc-icon" aria-label="Folder options" (click)="toggleMenu($event, 'folders')"><lucide-icon [img]="icons.EllipsisVertical" [size]="17"></lucide-icon></button>
+        @if (menuFor === 'folders') {
+          <div class="menu" role="menu" (click)="$event.stopPropagation()">
+            <button type="button" role="menuitem" (click)="setAll(true)">Expand all</button>
+            <button type="button" role="menuitem" (click)="setAll(false)">Collapse all</button>
+          </div>
+        }
+      </span>
+    </div>
+
+    <label class="mc-search">
+      <lucide-icon [img]="icons.Search" [size]="15"></lucide-icon>
+      <input placeholder="Search folders..." aria-label="Search folders" [(ngModel)]="folderQuery" />
+    </label>
+
+    @if (store.treeLoading) {
+      <p class="mc-note">Loading locations…</p>
+    } @else if (store.treeEmpty) {
+      <p class="mc-note">{{ store.treeError || 'No sites yet — add sites, buildings and floors in Master Data Management.' }}</p>
+    } @else if (store.tree) {
+      <ul class="mc-tree" role="tree">
+        <ng-container *ngTemplateOutlet="branch; context: { $implicit: store.tree, depth: 0 }"></ng-container>
+      </ul>
+    }
+
+    <ng-template #branch let-node let-depth="depth">
+      @if (matches(node)) {
+        <li role="treeitem" [attr.aria-expanded]="children(node).length ? isOpen(node) : null" [attr.aria-selected]="isFolder(node)">
+          <div class="mc-node" [class.active]="isFolder(node)" [style.padding-left.px]="depth * 16 + 4" [title]="node.label" (click)="pickFolder(node)">
+            <span class="mc-node__caret" (click)="toggle($event, node)">
+              @if (children(node).length) {
+                <lucide-icon [img]="isOpen(node) ? icons.ChevronDown : icons.ChevronRight" [size]="14"></lucide-icon>
+              }
+            </span>
+            <lucide-icon class="mc-node__icon" [img]="kindIcon(node)" [size]="16"></lucide-icon>
+            <span class="mc-node__label">{{ node.label }}</span>
+            <span class="mc-node__count">({{ count(node) }})</span>
+          </div>
+          @if (children(node).length && isOpen(node)) {
+            <ul role="group">
+              @for (c of children(node); track c.id) {
+                <ng-container *ngTemplateOutlet="branch; context: { $implicit: c, depth: depth + 1 }"></ng-container>
+              }
+            </ul>
+          }
+        </li>
+      }
+    </ng-template>
+
+    <button type="button" class="mc-bin" [class.active]="statusF === 'Archived'" (click)="showArchived()">
+      <lucide-icon [img]="icons.Archive" [size]="16"></lucide-icon> Archived <span>({{ archivedCount }})</span>
+    </button>
+  </aside>
+
+  <!-- ===== Maps ===== -->
+  <section class="panel mc-maps">
+    <div class="mc-maps__head">
+      <h2>{{ folderLabel }} – Maps ({{ shown.length }})</h2>
+      <div class="mc-switch" role="group" aria-label="Layout">
+        <button type="button" [class.on]="layout === 'grid'" aria-label="Grid view" (click)="layout = 'grid'"><lucide-icon [img]="icons.LayoutGrid" [size]="16"></lucide-icon></button>
+        <button type="button" [class.on]="layout === 'list'" aria-label="List view" (click)="layout = 'list'"><lucide-icon [img]="icons.List" [size]="16"></lucide-icon></button>
+      </div>
+      <label class="mc-search mc-search--maps">
+        <lucide-icon [img]="icons.Search" [size]="15"></lucide-icon>
+        <input placeholder="Search maps..." aria-label="Search maps" [(ngModel)]="query" />
+      </label>
+    </div>
+
+    <div class="mc-filters">
+      <label><span>Map Type</span>
+        <select [(ngModel)]="typeF"><option value="">All Types</option><option>Floor Plan</option><option>Site Map</option></select>
+      </label>
+      <label><span>Status</span>
+        <select [(ngModel)]="statusF"><option value="">All Status</option><option>Published</option><option>Draft</option><option>Archived</option></select>
+      </label>
+      <label><span>File Type</span>
+        <select [(ngModel)]="fileF"><option value="">All</option>@for (f of fileFormats; track f) {<option>{{ f }}</option>}</select>
+      </label>
+      <label><span>Sort by</span>
+        <select [(ngModel)]="sort">
+          <option value="updated-desc">Updated Date (Newest)</option>
+          <option value="updated-asc">Updated Date (Oldest)</option>
+          <option value="name">Name (A–Z)</option>
+          <option value="size">File Size (Largest)</option>
+        </select>
+      </label>
+    </div>
+
+    @if (store.plansLoading && !store.floorPlans.length) {
+      <p class="mc-empty">Loading maps…</p>
+    } @else if (!shown.length) {
+      <div class="mc-empty">
+        <p>{{ scoped.length ? 'No maps match these filters.' : 'No maps in this folder yet.' }}</p>
+        @if (scoped.length) {
+          <button type="button" class="btn btn--sm" (click)="resetFilters()">Clear filters</button>
+        } @else {
+          <button type="button" class="btn btn--primary btn--sm" (click)="upload.emit()"><lucide-icon [img]="icons.Plus" [size]="14"></lucide-icon> Upload Map</button>
+        }
+      </div>
+    } @else if (layout === 'grid') {
+      <div class="mc-grid">
+        @for (p of shown; track p.id) {
+          <article class="mc-card" [class.active]="p.id === selected?.id" tabindex="0" (click)="select(p)" (keydown.enter)="select(p)">
+            <div class="mc-thumb">
+              @if (hasImage(p)) {
+                <img [src]="p.fileUrl" [alt]="p.name" loading="lazy" (error)="imageFailed(p)" />
+              } @else {
+                <span class="mc-thumb__none"><lucide-icon [img]="icons.FileImage" [size]="34"></lucide-icon>{{ p.format }}</span>
+              }
+              <span class="mc-type"><lucide-icon [img]="p.type === 'Site Map' ? icons.MapPin : icons.Layers" [size]="13"></lucide-icon>{{ p.type }}</span>
+              <button type="button" class="mc-star" [class.on]="isStarred(p)" [attr.aria-pressed]="isStarred(p)" aria-label="Favourite" (click)="star($event, p)">
+                <lucide-icon [img]="icons.Star" [size]="17"></lucide-icon>
+              </button>
+            </div>
+            <div class="mc-card__body">
+              <b class="mc-card__name" [title]="p.name">{{ p.name }}</b>
+              <span class="mc-meta">{{ p.version }} <i></i> {{ size(p) }} <i></i> {{ p.format }}</span>
+              <div class="mc-card__row">
+                <span class="mc-status" [attr.data-status]="p.status">{{ p.status }}</span>
+                <span class="dd dd--right" (click)="$event.stopPropagation()">
+                  <button type="button" class="mc-more" aria-label="More actions" (click)="toggleMenu($event, p.id)"><lucide-icon [img]="icons.Ellipsis" [size]="18"></lucide-icon></button>
+                  @if (menuFor === p.id) { <ng-container *ngTemplateOutlet="actions; context: { $implicit: p }"></ng-container> }
+                </span>
+              </div>
+              <span class="mc-updated">Updated: {{ day(p.updated) }}</span>
+            </div>
+          </article>
+        }
+      </div>
+    } @else {
+      <div class="mc-list">
+        <table class="table">
+          <thead><tr><th></th><th>Name</th><th>Type</th><th>Location</th><th>Version</th><th>Size</th><th>File</th><th>Status</th><th>Updated</th><th></th></tr></thead>
+          <tbody>
+            @for (p of shown; track p.id) {
+              <tr class="clickable" [class.is-selected]="p.id === selected?.id" (click)="select(p)">
+                <td><button type="button" class="mc-star mc-star--row" [class.on]="isStarred(p)" aria-label="Favourite" (click)="star($event, p)"><lucide-icon [img]="icons.Star" [size]="15"></lucide-icon></button></td>
+                <td><b>{{ p.name }}</b></td>
+                <td>{{ p.type }}</td>
+                <td>{{ location(p) }}</td>
+                <td>{{ p.version }}</td>
+                <td>{{ size(p) }}</td>
+                <td>{{ p.format }}</td>
+                <td><span class="mc-status" [attr.data-status]="p.status">{{ p.status }}</span></td>
+                <td>{{ day(p.updated) }}</td>
+                <td (click)="$event.stopPropagation()">
+                  <span class="dd dd--right">
+                    <button type="button" class="mc-more" aria-label="More actions" (click)="toggleMenu($event, p.id)"><lucide-icon [img]="icons.Ellipsis" [size]="18"></lucide-icon></button>
+                    @if (menuFor === p.id) { <ng-container *ngTemplateOutlet="actions; context: { $implicit: p }"></ng-container> }
+                  </span>
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    }
+  </section>
+
+  <!-- ===== Map Details ===== -->
+  @if (detailsOpen && selected; as p) {
+    <aside class="panel mc-details">
+      <div class="mc-head">
+        <h2>Map Details</h2>
+        <button type="button" class="mc-icon" aria-label="Open file" title="Open file" (click)="download(p)"><lucide-icon [img]="icons.Maximize2" [size]="16"></lucide-icon></button>
+        <button type="button" class="mc-icon" aria-label="Close details" (click)="detailsOpen = false"><lucide-icon [img]="icons.X" [size]="17"></lucide-icon></button>
+      </div>
+
+      <div class="mc-preview">
+        @if (hasImage(p)) {
+          <img [src]="p.fileUrl" [alt]="p.name" (error)="imageFailed(p)" />
+        } @else {
+          <span class="mc-thumb__none"><lucide-icon [img]="icons.ImageOff" [size]="34"></lucide-icon>No preview for {{ p.format }}</span>
+        }
+        <button type="button" class="mc-preview__open" aria-label="View on map" title="View on map" (click)="open(p)"><lucide-icon [img]="icons.Maximize2" [size]="16"></lucide-icon></button>
+      </div>
+
+      <div class="mc-title">
+        <h3>{{ p.name }}</h3>
+        <span class="mc-status" [attr.data-status]="p.status">{{ p.status }}</span>
+      </div>
+
+      <dl class="mc-kv">
+        <dt><lucide-icon [img]="icons.Layers" [size]="15"></lucide-icon>Map Type</dt><dd>{{ p.type }}</dd>
+        <dt><lucide-icon [img]="icons.MapPin" [size]="15"></lucide-icon>Location</dt><dd>{{ location(p) }}</dd>
+        <dt><lucide-icon [img]="icons.Layers" [size]="15"></lucide-icon>Floor</dt><dd>{{ floor(p) }}</dd>
+        <dt><lucide-icon [img]="icons.FileText" [size]="15"></lucide-icon>File Name</dt><dd>{{ p.fileName || '—' }}</dd>
+        <dt><lucide-icon [img]="icons.HardDrive" [size]="15"></lucide-icon>File Size</dt><dd>{{ size(p) }}</dd>
+        <dt><lucide-icon [img]="icons.FileImage" [size]="15"></lucide-icon>File Type</dt><dd>{{ p.format }}</dd>
+        <dt><lucide-icon [img]="icons.History" [size]="15"></lucide-icon>Version</dt><dd>{{ p.version }} <span class="mc-status" [attr.data-status]="p.status">{{ p.status }}</span></dd>
+        <dt><lucide-icon [img]="icons.Ruler" [size]="15"></lucide-icon>Scale</dt><dd>{{ p.scale || '—' }}</dd>
+        <dt><lucide-icon [img]="icons.Move" [size]="15"></lucide-icon>Dimensions</dt><dd>{{ p.dimensions }}</dd>
+        <dt><lucide-icon [img]="icons.UserRound" [size]="15"></lucide-icon>Uploaded By</dt><dd>{{ p.updatedBy || '—' }}</dd>
+        <dt><lucide-icon [img]="icons.CalendarDays" [size]="15"></lucide-icon>Uploaded On</dt><dd>{{ dayTime(p.updated) }}</dd>
+      </dl>
+
+      <div class="mc-actions">
+        <button type="button" class="btn btn--primary" (click)="open(p)"><lucide-icon [img]="icons.Eye" [size]="15"></lucide-icon> View</button>
+        <button type="button" class="btn" (click)="editPlan(p)"><lucide-icon [img]="icons.Pencil" [size]="14"></lucide-icon> Edit</button>
+        <button type="button" class="btn" (click)="download(p)"><lucide-icon [img]="icons.Download" [size]="14"></lucide-icon> Download</button>
+        <span class="dd dd--right dd--up">
+          <button type="button" class="btn mc-actions__more" aria-label="More actions" (click)="toggleMenu($event, 'details')"><lucide-icon [img]="icons.Ellipsis" [size]="18"></lucide-icon></button>
+          @if (menuFor === 'details') { <ng-container *ngTemplateOutlet="actions; context: { $implicit: p }"></ng-container> }
+        </span>
+      </div>
+    </aside>
+  }
+</div>
+
+<ng-template #actions let-p>
+  <div class="menu" role="menu" (click)="$event.stopPropagation()">
+    <button type="button" role="menuitem" (click)="open(p)">View on map</button>
+    <button type="button" role="menuitem" (click)="editPlan(p)">Edit details</button>
+    <button type="button" role="menuitem" (click)="download(p)">Download</button>
+    @if (p.status !== 'Published') {
+      <button type="button" role="menuitem" [disabled]="store.working" (click)="publish(p)">Publish</button>
+    }
+    @if (p.status !== 'Archived') {
+      <button type="button" role="menuitem" [disabled]="store.working" (click)="archive(p)">Archive</button>
+    }
+    <button type="button" role="menuitem" class="danger" [disabled]="store.working" (click)="remove(p)">Delete</button>
+  </div>
+</ng-template>

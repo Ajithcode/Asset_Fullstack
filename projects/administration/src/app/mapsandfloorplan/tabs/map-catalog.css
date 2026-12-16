@@ -1,0 +1,611 @@
+/* Map Library catalogue: folders | maps (cards / list) | map details. Sizes follow the page's own width (container
+   queries), since the sidebar takes room and screen-width rules come too late. */
+:host {
+  display: block;
+  container: mc / inline-size;
+}
+
+.mc {
+  display: grid;
+  grid-template-columns: 260px minmax(0, 1fr) 330px;
+  gap: 14px;
+  align-items: start;
+}
+
+.mc--no-details {
+  grid-template-columns: 260px minmax(0, 1fr);
+}
+
+.mc > .panel {
+  padding: 16px;
+  border-radius: 14px;
+}
+
+/* ===== Shared bits ===== */
+.mc-head {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-bottom: 14px;
+}
+
+.mc-head h2,
+.mc-maps__head h2 {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  font-size: 1.063rem;
+  font-weight: 800;
+  color: #0f172a;
+}
+
+.mc-icon {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: #334155;
+  cursor: pointer;
+}
+
+.mc-icon:hover {
+  background: var(--adm-purple-soft);
+  color: var(--adm-purple);
+}
+
+.mc-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 38px;
+  padding: 0 12px;
+  border: 1px solid var(--adm-border);
+  border-radius: 10px;
+  background: #fff;
+  color: #94a3b8;
+}
+
+.mc-search input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  font: inherit;
+  color: #0f172a;
+}
+
+.mc-search:focus-within {
+  border-color: var(--adm-purple);
+}
+
+.mc-note {
+  margin: 10px 4px;
+  color: var(--adm-muted);
+  line-height: 1.45;
+}
+
+.mc-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-size: 0.688rem;
+  font-weight: 600;
+  white-space: nowrap;
+  background: #f1f5f9;
+  color: #64748b;
+}
+
+.mc-status::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.mc-status[data-status='Published'] { background: var(--adm-green-soft); color: #059669; }
+.mc-status[data-status='Draft'] { background: #fff4dc; color: #b45309; }
+.mc-status[data-status='Archived'] { background: #f1f5f9; color: #64748b; }
+
+/* ===== Folders ===== */
+.mc-folders {
+  display: flex;
+  flex-direction: column;
+  min-height: 560px;
+}
+
+.mc-tree,
+.mc-tree ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.mc-tree {
+  flex: 1;
+  margin: 12px 0;
+  overflow: auto;
+}
+
+.mc-node {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  height: 34px;
+  padding-right: 8px;
+  border-radius: 8px;
+  color: #1e293b;
+  cursor: pointer;
+}
+
+.mc-node:hover {
+  background: #faf9fe;
+}
+
+.mc-node.active {
+  background: var(--adm-purple-soft);
+  color: #4f2bd8;
+  font-weight: 700;
+}
+
+.mc-node__caret {
+  display: grid;
+  place-items: center;
+  width: 16px;
+  min-height: 22px;
+  color: #475569;
+  flex: none;
+}
+
+.mc-node__icon {
+  color: #6d4fd8;
+  flex: none;
+}
+
+.mc-node__label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mc-node__count {
+  flex: none;
+  color: #64748b;
+  font-weight: 400;
+}
+
+.mc-bin {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 40px;
+  padding: 0 8px;
+  border: 0;
+  border-top: 1px solid var(--adm-border);
+  background: none;
+  font: inherit;
+  color: #1e293b;
+  text-align: left;
+  cursor: pointer;
+}
+
+.mc-bin span {
+  color: #64748b;
+}
+
+.mc-bin:hover,
+.mc-bin.active {
+  color: #4f2bd8;
+}
+
+/* ===== Maps ===== */
+.mc-maps__head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+
+.mc-switch {
+  display: inline-flex;
+  padding: 3px;
+  border: 1px solid var(--adm-border);
+  border-radius: 10px;
+}
+
+.mc-switch button {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 30px;
+  border: 0;
+  border-radius: 7px;
+  background: none;
+  color: #475569;
+  cursor: pointer;
+}
+
+.mc-switch button.on {
+  background: #4f2bd8;
+  color: #fff;
+}
+
+.mc-search--maps {
+  flex: 0 1 240px;
+}
+
+.mc-filters {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: 10px;
+  margin-bottom: 16px;
+}
+
+.mc-filters label {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+}
+
+.mc-filters label > span {
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: #334155;
+}
+
+.mc-filters select {
+  width: 100%;
+  height: 38px;
+  min-width: 0;
+  padding: 0 30px 0 10px;
+  border: 1px solid var(--adm-border);
+  border-radius: 10px;
+  background: #fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%23111827' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E") no-repeat right 10px center;
+  font: inherit;
+  font-size: 0.781rem;
+  color: #0f172a;
+  appearance: none;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+
+.mc-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+  gap: 14px;
+}
+
+.mc-card {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  padding: 8px;
+  border: 1px solid var(--adm-border);
+  border-radius: 12px;
+  background: #fff;
+  cursor: pointer;
+  transition: border-color 0.15s, box-shadow 0.15s;
+}
+
+.mc-card:hover {
+  border-color: #c9bcf5;
+  box-shadow: 0 6px 18px rgba(79, 43, 216, 0.08);
+}
+
+.mc-card.active {
+  border: 2px solid #8b6cf0;
+  padding: 7px;
+  box-shadow: 0 6px 18px rgba(79, 43, 216, 0.12);
+}
+
+.mc-card:focus-visible {
+  outline: 2px solid #4f2bd8;
+  outline-offset: 2px;
+}
+
+.mc-thumb {
+  position: relative;
+  height: 140px;
+  border-radius: 8px;
+  overflow: hidden;
+  background: #f6f5fb;
+}
+
+.mc-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.mc-thumb__none {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 100%;
+  color: #8b7fc7;
+  font-size: 0.75rem;
+  font-weight: 700;
+}
+
+.mc-type {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: #fff;
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.12);
+  font-size: 0.688rem;
+  font-weight: 700;
+  color: #4f2bd8;
+}
+
+.mc-star {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border: 0;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.92);
+  color: #475569;
+  cursor: pointer;
+}
+
+.mc-star.on {
+  color: #f59e0b;
+}
+
+.mc-star.on lucide-icon {
+  fill: #f59e0b;
+}
+
+.mc-star--row {
+  position: static;
+  width: 26px;
+  height: 26px;
+  background: none;
+}
+
+.mc-card__body {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 4px 2px;
+  min-width: 0;
+}
+
+.mc-card__name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 0.875rem;
+  color: #0f172a;
+}
+
+.mc-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.75rem;
+  color: #64748b;
+}
+
+.mc-meta i {
+  width: 1px;
+  height: 11px;
+  background: #cbd5e1;
+}
+
+.mc-card__row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.mc-more {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: #1e293b;
+  cursor: pointer;
+}
+
+.mc-more:hover {
+  background: var(--adm-purple-soft);
+}
+
+.mc-updated {
+  font-size: 0.75rem;
+  color: #64748b;
+}
+
+.mc-list {
+  overflow-x: auto;
+}
+
+.mc-list td,
+.mc-list th {
+  white-space: nowrap;
+}
+
+.mc-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 50px 16px;
+  color: var(--adm-muted);
+  text-align: center;
+}
+
+.mc-empty p {
+  margin: 0;
+}
+
+/* ===== Details ===== */
+.mc-details {
+  position: sticky;
+  top: 12px;
+}
+
+.mc-preview {
+  position: relative;
+  height: 170px;
+  border: 1px solid var(--adm-border);
+  border-radius: 10px;
+  overflow: hidden;
+  background: #f8f8fc;
+}
+
+.mc-preview img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
+}
+
+.mc-preview__open {
+  position: absolute;
+  right: 8px;
+  bottom: 8px;
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border: 1px solid var(--adm-border);
+  border-radius: 8px;
+  background: #fff;
+  color: #1e293b;
+  cursor: pointer;
+}
+
+.mc-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin: 16px 0 10px;
+}
+
+.mc-title h3 {
+  min-width: 0;
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 800;
+  overflow-wrap: break-word;
+}
+
+.mc-kv {
+  display: grid;
+  grid-template-columns: minmax(110px, max-content) minmax(0, 1fr);
+  gap: 0 14px;
+  margin: 0;
+}
+
+.mc-kv dt,
+.mc-kv dd {
+  margin: 0;
+  padding: 7px 0;
+  border-bottom: 1px solid #f1f2f6;
+}
+
+.mc-kv dt {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  color: #334155;
+}
+
+.mc-kv dt lucide-icon {
+  color: #475569;
+  flex: none;
+}
+
+.mc-kv dd {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+  color: #0f172a;
+  overflow-wrap: break-word;
+}
+
+.mc-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 18px;
+}
+
+.mc-actions .btn {
+  flex: 1 1 auto;
+  justify-content: center;
+}
+
+.mc-actions .dd .btn,
+.mc-actions__more {
+  flex: none;
+  width: 40px;
+  padding: 0;
+}
+
+.dd--up .menu {
+  top: auto;
+  bottom: calc(100% + 4px);
+}
+
+/* ===== Narrower page: details move under the maps, then folders go on top ===== */
+@container mc (max-width: 1180px) {
+  .mc,
+  .mc--no-details {
+    grid-template-columns: 240px minmax(0, 1fr);
+  }
+
+  .mc-details {
+    grid-column: 1 / -1;
+    position: static;
+  }
+}
+
+@container mc (max-width: 760px) {
+  .mc,
+  .mc--no-details {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .mc-folders {
+    min-height: 0;
+  }
+
+  .mc-tree {
+    max-height: 260px;
+  }
+}

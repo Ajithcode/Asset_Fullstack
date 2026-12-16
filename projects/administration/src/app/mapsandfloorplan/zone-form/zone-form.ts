@@ -18,6 +18,7 @@ import { MapsStore } from '../maps.store';
       </div>
 
       <form class="rform" (ngSubmit)="save()">
+        @if (section !== 'rules') {
         <div class="field" [class.invalid]="tried && !draft.name.trim()">
           <label for="zf-name">Zone Name <span class="req">*</span></label>
           <input id="zf-name" name="name" [(ngModel)]="draft.name" [disabled]="!store.editing" [readonly]="linked" [title]="linked ? 'From Master Data Management' : ''" />
@@ -36,11 +37,11 @@ import { MapsStore } from '../maps.store';
           </select>
         </div>
         <div class="field">
-          <label for="zf-parent">Parent Location</label>
+          <label for="zf-parent">Location</label>
           <input id="zf-parent" name="parent" [value]="store.locationLabel()" readonly />
         </div>
         <div class="field">
-          <label for="zf-area">Area (calculated)</label>
+          <label for="zf-area">Area (Calculated)</label>
           <input id="zf-area" name="area" [value]="draft.areaM2.toLocaleString('en-US', { minimumFractionDigits: 2 }) + ' m²'" readonly />
         </div>
         <div class="field">
@@ -55,6 +56,12 @@ import { MapsStore } from '../maps.store';
           </select>
         </div>
 
+        }
+        @if (section === 'details') {
+          <label class="check-row"><input type="checkbox" name="active" [(ngModel)]="draft.active" [disabled]="!store.editing" /> Zone is active</label>
+        }
+
+        @if (section !== 'details') {
         <h4>
           Geofence &amp; Alerts
           <label class="switch">
@@ -69,7 +76,10 @@ import { MapsStore } from '../maps.store';
           <input class="mini-input" type="number" min="1" name="dwellMin" aria-label="Dwell minutes" [(ngModel)]="draft.dwellMinutes" [disabled]="!draft.dwellAlert || !draft.geofence || !store.editing" />
           <span class="muted">min</span>
         </label>
-        <label class="check-row"><input type="checkbox" name="active" [(ngModel)]="draft.active" [disabled]="!store.editing" /> Zone is active</label>
+        @if (section === 'all') {
+          <label class="check-row"><input type="checkbox" name="active" [(ngModel)]="draft.active" [disabled]="!store.editing" /> Zone is active</label>
+        }
+        }
 
         <div class="rfoot">
           <button type="button" class="icon-btn btn--danger" aria-label="Delete zone" [disabled]="!store.editing || store.working" (click)="remove()">
@@ -94,6 +104,8 @@ export class ZoneForm implements OnChanges {
 
 
   @Input() zone: MapZone | undefined;
+  /** Which part to show: everything, the zone fields (Zone Details tab) or the geofence alerts (Geofence Rules tab). */
+  @Input() section: 'all' | 'details' | 'rules' = 'all';
 
   draft: MapZone | null = null;
   tried = false;

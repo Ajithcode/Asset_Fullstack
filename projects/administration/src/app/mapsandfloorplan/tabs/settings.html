@@ -1,209 +1,244 @@
-<div class="set-ws">
-  <nav class="panel set-nav" aria-label="Settings sections">
-    @for (x of sections; track x.id) {
-      <button type="button" [class.active]="section === x.id" [attr.aria-current]="section === x.id ? 'page' : null" (click)="section = x.id">
-        <lucide-icon [img]="x.icon" [size]="16"></lucide-icon> {{ x.label }}
-      </button>
-    }
-  </nav>
+@if (loading || loadError) {
+  <p class="st-status" [class.error]="loadError">{{ loading ? 'Loading settings…' : loadError }}</p>
+}
 
-  <section class="panel">
-    <header class="map-head">
-      <span class="map-head__icon"><lucide-icon [img]="sectionIcon" [size]="20"></lucide-icon></span>
-      <div class="map-head__text">
-        <h2>{{ sectionLabel }}</h2>
-        <p>{{ loading ? 'Loading settings…' : loadError || 'Configure global settings for maps, floor plans and spatial management.' }}</p>
-      </div>
-      <div class="map-head__actions">
-        <button type="button" class="btn btn--outline" [disabled]="loading || store.working" (click)="reset()"><lucide-icon [img]="icons.RotateCcw" [size]="15"></lucide-icon> Reset to Default</button>
-        <button type="button" class="btn btn--primary" [disabled]="!dirty || loading || store.working" (click)="save()"><lucide-icon [img]="icons.Save" [size]="15"></lucide-icon> {{ store.working ? 'Saving…' : 'Save Changes' }}</button>
-      </div>
+<div class="st">
+  <!-- ===== General Settings ===== -->
+  <section class="panel st-card st-general">
+    <h3 class="st-title"><span class="st-title__icon"><lucide-icon [img]="icons.Settings" [size]="18"></lucide-icon></span> General Settings</h3>
+    <div class="st-row">
+      <span>Default Map View <lucide-icon [img]="icons.CircleHelp" [size]="13" class="st-help" title="How a map opens"></lucide-icon></span>
+      <select class="st-control" [(ngModel)]="s.defaultView" aria-label="Default map view">
+        <option>Fit to Floor Plan</option><option>Actual Size</option><option>Last Used</option>
+      </select>
+    </div>
+    <div class="st-row">
+      <span>Default Zoom Level <lucide-icon [img]="icons.CircleHelp" [size]="13" class="st-help" title="Zoom a map opens at"></lucide-icon></span>
+      <select class="st-control" [(ngModel)]="s.defaultZoom" aria-label="Default zoom level">
+        @for (z of zoomLevels; track z) { <option [ngValue]="z">{{ z }}%</option> }
+      </select>
+    </div>
+    <div class="st-row">
+      <span>Measurement Unit</span>
+      <select class="st-control" [(ngModel)]="s.unit" aria-label="Measurement unit"><option>Metric (m, m²)</option><option>Imperial (ft, ft²)</option></select>
+    </div>
+    <div class="st-row">
+      <span>Language for Labels</span>
+      <select class="st-control" [(ngModel)]="s.language" aria-label="Language for labels"><option>English</option><option>Arabic</option><option>French</option><option>Hindi</option></select>
+    </div>
+    <label class="st-toggle">Enable Map Search <span class="switch"><input type="checkbox" [(ngModel)]="s.enableSearch" /><i></i></span></label>
+    <label class="st-toggle">Show Scale Bar <span class="switch"><input type="checkbox" [(ngModel)]="s.showScaleBar" /><i></i></span></label>
+    <label class="st-toggle">Show North Direction <span class="switch"><input type="checkbox" [(ngModel)]="s.showNorth" /><i></i></span></label>
+  </section>
+
+  <!-- ===== Map Display & Visualization ===== -->
+  <section class="panel st-card st-display">
+    <h3 class="st-title"><span class="st-title__icon"><lucide-icon [img]="icons.Monitor" [size]="18"></lucide-icon></span> Map Display &amp; Visualization</h3>
+    <button type="button" class="st-row st-link-row" (click)="goTo.emit('layers')">
+      <span>Default Layers Visibility <lucide-icon [img]="icons.CircleHelp" [size]="13" class="st-help" title="Set which layers show in the Layers tab"></lucide-icon></span>
+      <lucide-icon [img]="icons.ChevronRight" [size]="16"></lucide-icon>
+    </button>
+    <div class="st-row">
+      <span>Icon Style</span>
+      <select class="st-control" [(ngModel)]="s.iconStyle" aria-label="Icon style"><option>Modern (Color)</option><option>Classic</option><option>Monochrome</option></select>
+    </div>
+    <div class="st-row">
+      <span>Label Display</span>
+      <select class="st-control" [(ngModel)]="s.labelDisplay" aria-label="Label display"><option>Name + Code</option><option>Name</option><option>Code</option><option>None</option></select>
+    </div>
+    <div class="st-row">
+      <span>Asset Marker Style</span>
+      <select class="st-control" [(ngModel)]="s.markerStyle" aria-label="Asset marker style"><option>Pin with Icon</option><option>Circle with Icon</option><option>Dot</option></select>
+    </div>
+    <label class="st-toggle"><span>Cluster Devices (auto) <lucide-icon [img]="icons.CircleHelp" [size]="13" class="st-help" title="Group nearby devices when zoomed out"></lucide-icon></span> <span class="switch"><input type="checkbox" [(ngModel)]="s.clusterDevices" /><i></i></span></label>
+    <label class="st-toggle">Show Asset Status Color <span class="switch"><input type="checkbox" [(ngModel)]="s.statusColor" /><i></i></span></label>
+    <label class="st-toggle">Show Zone Boundaries <span class="switch"><input type="checkbox" [(ngModel)]="s.zoneBoundaries" /><i></i></span></label>
+    <label class="st-toggle">Show Geofence Boundaries <span class="switch"><input type="checkbox" [(ngModel)]="s.geofenceBoundaries" /><i></i></span></label>
+    <div class="st-row st-range">
+      <span>Transparency (Layers)</span>
+      <span class="st-range__ctl"><input type="range" min="0" max="100" step="5" [(ngModel)]="s.transparency" aria-label="Layer transparency" /> <b>{{ s.transparency }}%</b></span>
+    </div>
+  </section>
+
+  <!-- ===== Preview ===== -->
+  <section class="panel st-card st-preview">
+    <header class="st-preview__head">
+      <h3 class="st-title"><span class="st-title__icon"><lucide-icon [img]="icons.Map" [size]="18"></lucide-icon></span> Preview</h3>
+      <select class="st-control st-preview__pick" aria-label="Preview floor plan" [ngModel]="store.selectedFloorId" (ngModelChange)="store.selectFloor($event)">
+        @for (f of previewFloors; track f.id) { <option [value]="f.id">{{ floorLabel(f.id) }}</option> }
+      </select>
     </header>
-
-    <div class="set-cards">
-      @if (section === 'general' || section === 'plotting') {
-        <div class="set-card">
-          <h3><lucide-icon [img]="icons.Map" [size]="17"></lucide-icon> Map Management</h3>
-          <div class="srow">
-            <span>Default Map View <lucide-icon [img]="icons.CircleHelp" [size]="12" class="muted" title="How a map opens"></lucide-icon></span>
-            <select [(ngModel)]="s.defaultView" aria-label="Default map view">
-              <option value="" disabled>Select Default Map View</option>
-              <option>Fit to Floor Plan</option><option>Actual Size</option><option>Last Used</option>
-            </select>
-          </div>
-          <div class="srow">
-            <span>Default Zoom Level</span>
-            <span class="stepper">
-              <button type="button" aria-label="Zoom out" (click)="zoomBy(-25)"><lucide-icon [img]="icons.Minus" [size]="14"></lucide-icon></button>
-              <span>{{ s.defaultZoom }}%</span>
-              <button type="button" aria-label="Zoom in" (click)="zoomBy(25)"><lucide-icon [img]="icons.Plus" [size]="14"></lucide-icon></button>
-            </span>
-          </div>
-          <div class="srow">
-            <span>Measurement Unit</span>
-            <select [(ngModel)]="s.unit" aria-label="Measurement unit"><option value="" disabled>Select Measurement Unit</option><option>Metric (m, m²)</option><option>Imperial (ft, ft²)</option></select>
-          </div>
-          <div class="srow">
-            <span>Supported File Types</span>
-            <span class="inline">
-              @for (k of objectKeys(s.fileTypes); track k) {
-                <label><input type="checkbox" [(ngModel)]="s.fileTypes[k]" /> {{ k }}</label>
-              }
-            </span>
-          </div>
-          <div class="srow">
-            <span>Max File Size</span>
-            <span class="inline"><input type="number" min="1" [(ngModel)]="s.maxFileMb" aria-label="Max file size" /> MB</span>
-          </div>
-          <div class="srow">
-            <span>Default Coordinate System</span>
-            <select [(ngModel)]="s.coordinateSystem" aria-label="Coordinate system"><option value="" disabled>Select Coordinate System</option><option>Floor Plan (Local XY)</option><option>WGS 84 (Lat / Long)</option><option>UTM</option></select>
-          </div>
-        </div>
-      }
-
-      @if (section === 'general' || section === 'plotting' || section === 'layers') {
-        <div class="set-card">
-          <h3><lucide-icon [img]="icons.MapPin" [size]="17"></lucide-icon> Plotting &amp; Display</h3>
-          <div class="srow">
-            <span>Default Plotted Items</span>
-            <span class="inline">
-              @for (k of objectKeys(s.plotted); track k) {
-                <label><input type="checkbox" [(ngModel)]="s.plotted[k]" /> {{ k }}</label>
-              }
-            </span>
-          </div>
-          <div class="srow">
-            <span>Asset Label Display</span>
-            <select [(ngModel)]="s.assetLabel" aria-label="Asset label display"><option value="" disabled>Select Asset Label Display</option><option>Asset ID + Name</option><option>Asset ID</option><option>Name</option><option>None</option></select>
-          </div>
-          <div class="srow">
-            <span>Label Position</span>
-            <select [(ngModel)]="s.labelPosition" aria-label="Label position"><option value="" disabled>Select Label Position</option><option>Bottom Center</option><option>Top Center</option><option>Right</option><option>Left</option></select>
-          </div>
-          <div class="srow"><span>Show Asset Status Icon</span><label class="switch"><input type="checkbox" [(ngModel)]="s.statusIcon" aria-label="Show asset status icon" /><i></i></label></div>
-          <div class="srow"><span>Snap to Grid (Plotting)</span><label class="switch"><input type="checkbox" [(ngModel)]="s.snap" aria-label="Snap to grid" /><i></i></label></div>
-          <div class="srow">
-            <span>Grid Size</span>
-            <span class="inline"><input type="number" min="0.1" step="0.1" [(ngModel)]="s.gridSize" [disabled]="!s.snap" aria-label="Grid size" /> m</span>
-          </div>
-        </div>
-      }
-
-      @if (section === 'general' || section === 'zones') {
-        <div class="set-card">
-          <h3><lucide-icon [img]="icons.Shield" [size]="17"></lucide-icon> Zone &amp; Geofence</h3>
-          <div class="srow">
-            <span>Default Zone Type</span>
-            <select [(ngModel)]="s.zoneType" aria-label="Default zone type">
-              <option value="" disabled>Select Default Zone Type</option>
-              <option>Operational</option><option>Production</option><option>Office</option><option>Storage</option><option>Restricted</option><option>Maintenance</option>
-            </select>
-          </div>
-          <div class="srow">
-            <span>Default Geofence Dwell Time</span>
-            <span class="inline"><input type="number" min="1" [(ngModel)]="s.dwellMinutes" aria-label="Dwell time" /> min</span>
-          </div>
-          <div class="srow">
-            <span>Zone Color Scheme</span>
-            <span class="inline">
-              @for (c of zoneColors; track c) {
-                <button type="button" class="swatch" [class.on]="s.zoneColor === c" [style.background]="c" [attr.aria-label]="'Colour ' + c" (click)="s.zoneColor = c">
-                  @if (s.zoneColor === c) { <lucide-icon [img]="icons.Check" [size]="13"></lucide-icon> }
-                </button>
-              }
-            </span>
-          </div>
-          <div class="srow"><span>Allow Zone Overlap</span><label class="switch"><input type="checkbox" [(ngModel)]="s.zoneOverlap" aria-label="Allow zone overlap" /><i></i></label></div>
-          <div class="srow"><span>Geofence Event Logging</span><label class="switch"><input type="checkbox" [(ngModel)]="s.geofenceLogging" aria-label="Geofence event logging" /><i></i></label></div>
-        </div>
-      }
-
-      @if (section === 'general' || section === 'access') {
-        <div class="set-card">
-          <h3><lucide-icon [img]="icons.FileStack" [size]="17"></lucide-icon> Versioning &amp; Publishing</h3>
-          <div class="srow">
-            <span>Version Numbering</span>
-            <select [(ngModel)]="s.versioning" aria-label="Version numbering"><option value="" disabled>Select Version Numbering</option><option>Semantic (v1.0, v1.1, v2.0)</option><option>Sequential (1, 2, 3)</option><option>Date based (2026.01.15)</option></select>
-          </div>
-          <div class="srow"><span>Require Approval to Publish</span><label class="switch"><input type="checkbox" [(ngModel)]="s.approval" aria-label="Require approval" /><i></i></label></div>
-          <div class="srow">
-            <span>Keep Version History</span>
-            <span class="inline"><input type="number" min="1" [(ngModel)]="s.keepVersions" aria-label="Versions kept" /> versions</span>
-          </div>
-          <div class="srow"><span>Auto Archive Older Versions</span><label class="switch"><input type="checkbox" [(ngModel)]="s.autoArchive" aria-label="Auto archive" /><i></i></label></div>
-          <div class="srow">
-            <span>Archive After</span>
-            <span class="inline"><input type="number" min="1" [(ngModel)]="s.archiveAfter" [disabled]="!s.autoArchive" aria-label="Archive after days" /> days</span>
-          </div>
-        </div>
-
-        <div class="set-card">
-          <h3><lucide-icon [img]="icons.Lock" [size]="17"></lucide-icon> Access &amp; Security</h3>
-          <div class="srow">
-            <span>Default Map Access</span>
-            <select [(ngModel)]="s.mapAccess" aria-label="Default map access"><option value="" disabled>Select Default Map Access</option><option>View Only</option><option>View &amp; Plot</option><option>Full Edit</option><option>No Access</option></select>
-          </div>
-          <div class="srow"><span>Allow Download of Map Files</span><label class="switch"><input type="checkbox" [(ngModel)]="s.allowDownload" aria-label="Allow download" /><i></i></label></div>
-          <div class="srow"><span>Watermark Published Maps</span><label class="switch"><input type="checkbox" [(ngModel)]="s.watermark" aria-label="Watermark" /><i></i></label></div>
-        </div>
-      }
-
-      @if (section === 'general' || section === 'advanced') {
-        <div class="set-card">
-          <h3><lucide-icon [img]="icons.Bell" [size]="17"></lucide-icon> Notifications</h3>
-          <div class="srow"><span>Notify on Map Publication</span><label class="switch"><input type="checkbox" [(ngModel)]="s.notifyPublish" aria-label="Notify on publication" /><i></i></label></div>
-          <div class="srow"><span>Notify on Geofence Events</span><label class="switch"><input type="checkbox" [(ngModel)]="s.notifyGeofence" aria-label="Notify on geofence events" /><i></i></label></div>
-          <div class="srow"><span>Notify on Version Change</span><label class="switch"><input type="checkbox" [(ngModel)]="s.notifyVersion" aria-label="Notify on version change" /><i></i></label></div>
-        </div>
-      }
-
-      @if (section === 'calibration') {
-        <div class="set-card">
-          <h3><lucide-icon [img]="icons.MapPin" [size]="17"></lucide-icon> Coordinate Calibration</h3>
-          <div class="srow">
-            <span>Reference Points</span>
-            <span class="inline"><input type="number" min="2" max="10" [(ngModel)]="s.calibrationPoints" aria-label="Reference points" /> points</span>
-          </div>
-          <div class="srow">
-            <span>Tolerance</span>
-            <span class="inline"><input type="number" min="0.01" step="0.05" [(ngModel)]="s.calibrationTolerance" aria-label="Tolerance" /> m</span>
-          </div>
-          <div class="srow">
-            <span>Origin (X / Y)</span>
-            <span class="inline">
-              <input type="number" step="0.1" [(ngModel)]="s.originX" aria-label="Origin X" />
-              <input type="number" step="0.1" [(ngModel)]="s.originY" aria-label="Origin Y" /> m
-            </span>
-          </div>
-          <div class="srow">
-            <span>Rotation</span>
-            <span class="inline"><input type="number" step="0.5" [(ngModel)]="s.rotation" aria-label="Rotation" /> °</span>
-          </div>
-          <p class="note">Calibration lines the floor plan up with real-world positions from RTLS gateways.</p>
-        </div>
-      }
-
-      @if (section === 'integrations') {
-        <div class="set-card">
-          <h3><lucide-icon [img]="icons.Layers" [size]="17"></lucide-icon> Integrations</h3>
-          @for (k of objectKeys(s.integrations); track k) {
-            <div class="srow"><span>{{ k }}</span><label class="switch"><input type="checkbox" [(ngModel)]="s.integrations[k]" [attr.aria-label]="k" /><i></i></label></div>
-          }
-        </div>
-      }
-
-      @if (section === 'advanced') {
-        <div class="set-card">
-          <h3><lucide-icon [img]="icons.SlidersHorizontal" [size]="17"></lucide-icon> Advanced</h3>
-          <div class="srow"><span>Map Tile Cache</span><label class="switch"><input type="checkbox" [(ngModel)]="s.tileCache" aria-label="Tile cache" /><i></i></label></div>
-          <div class="srow">
-            <span>Cache Lifetime</span>
-            <span class="inline"><input type="number" min="1" [(ngModel)]="s.cacheHours" [disabled]="!s.tileCache" aria-label="Cache lifetime" /> hours</span>
-          </div>
-          <div class="srow"><span>Audit Map Edits</span><label class="switch"><input type="checkbox" [(ngModel)]="s.auditEdits" aria-label="Audit map edits" /><i></i></label></div>
-        </div>
+    <div class="st-preview__map">
+      @if (store.currentPlan) {
+        <app-map-canvas
+          [showMinimap]="false"
+          [refitOnResize]="true"
+          [showScale]="s.showScaleBar"
+          [showZones]="s.zoneBoundaries"
+          [showLabels]="s.labelDisplay !== 'None'"
+          [showItemLabels]="s.labelDisplay !== 'None'"
+        ></app-map-canvas>
+      } @else {
+        <p class="empty">{{ store.plansLoading ? 'Loading floor plan…' : 'No floor plan for this location.' }}</p>
       }
     </div>
   </section>
+
+  <!-- ===== Coordinate & Scale ===== -->
+  <section class="panel st-card">
+    <h3 class="st-title"><span class="st-title__icon"><lucide-icon [img]="icons.Crosshair" [size]="18"></lucide-icon></span> Coordinate &amp; Scale</h3>
+    <label class="st-field">
+      <span>Coordinate System</span>
+      <select class="st-control" [(ngModel)]="s.coordinateSystem" aria-label="Coordinate system"><option>Floor Plan (Local XY)</option><option>WGS 84 (Lat / Long)</option><option>UTM</option></select>
+    </label>
+    <div class="st-row">
+      <span>Map Scale (mm per pixel) <lucide-icon [img]="icons.CircleHelp" [size]="13" class="st-help" title="Real-world millimetres one plan pixel stands for"></lucide-icon></span>
+      <input class="st-control" type="number" min="0.1" step="0.1" [(ngModel)]="s.mapScale" aria-label="Map scale" />
+    </div>
+    <div class="st-row">
+      <span>Default Grid</span>
+      <select class="st-control" [(ngModel)]="s.gridSize" aria-label="Default grid">
+        @for (g of gridSizes; track g) { <option [ngValue]="g">{{ g }} m</option> }
+      </select>
+    </div>
+    <label class="st-toggle">Snap to Grid <span class="switch"><input type="checkbox" [(ngModel)]="s.snap" /><i></i></span></label>
+  </section>
+
+  <!-- ===== Default Behavior ===== -->
+  <section class="panel st-card">
+    <h3 class="st-title"><span class="st-title__icon"><lucide-icon [img]="icons.SlidersHorizontal" [size]="18"></lucide-icon></span> Default Behavior</h3>
+    <div class="st-row">
+      <span>New Floor Plan Status</span>
+      <select class="st-control" [(ngModel)]="s.newPlanStatus" aria-label="New floor plan status"><option>Draft</option><option>Published</option></select>
+    </div>
+    <div class="st-row">
+      <span>Default Zone Type</span>
+      <select class="st-control" [(ngModel)]="s.zoneType" aria-label="Default zone type">
+        <option>Operational</option><option>Production</option><option>Office</option><option>Storage</option><option>Restricted</option><option>Maintenance</option>
+      </select>
+    </div>
+    <div class="st-row">
+      <span>Default Geofence Type</span>
+      <select class="st-control" [(ngModel)]="s.geofenceType" aria-label="Default geofence type"><option>Monitoring</option><option>Restricted</option><option>Safety</option></select>
+    </div>
+    <label class="st-toggle">Auto-assign Location from Hierarchy <span class="switch"><input type="checkbox" [(ngModel)]="s.autoLocation" /><i></i></span></label>
+    <label class="st-toggle">Inherit Permissions from Building/Site <span class="switch"><input type="checkbox" [(ngModel)]="s.inheritPermissions" /><i></i></span></label>
+  </section>
+
+  <!-- ===== Access Control ===== -->
+  <section class="panel st-card">
+    <h3 class="st-title"><span class="st-title__icon"><lucide-icon [img]="icons.UsersRound" [size]="18"></lucide-icon></span> Access Control</h3>
+    <label class="st-toggle">Allow Map &amp; Floor Plan Creation <span class="switch"><input type="checkbox" [(ngModel)]="s.allowCreate" /><i></i></span></label>
+    <label class="st-toggle">Allow Zone Editing <span class="switch"><input type="checkbox" [(ngModel)]="s.allowZoneEdit" /><i></i></span></label>
+    <label class="st-toggle">Allow Device Plotting <span class="switch"><input type="checkbox" [(ngModel)]="s.allowPlotting" /><i></i></span></label>
+    <label class="st-toggle">Allow Version Publishing <span class="switch"><input type="checkbox" [(ngModel)]="s.allowPublishing" /><i></i></span></label>
+    <a class="btn st-outline-btn" [routerLink]="rolesPath"><lucide-icon [img]="icons.UsersRound" [size]="17"></lucide-icon> Manage Role Permissions</a>
+  </section>
+
+  <!-- ===== Integration & Advanced ===== -->
+  <section class="panel st-card">
+    <h3 class="st-title"><span class="st-title__icon"><lucide-icon [img]="icons.Link" [size]="18"></lucide-icon></span> Integration &amp; Advanced</h3>
+    <label class="st-toggle"><span>Location Master Sync <lucide-icon [img]="icons.CircleHelp" [size]="13" class="st-help" title="Keep sites, buildings and floors in step with Master Data"></lucide-icon></span> <span class="switch"><input type="checkbox" [(ngModel)]="s.locationSync" /><i></i></span></label>
+    <label class="st-toggle"><span>Use External Base Map (GIS) <lucide-icon [img]="icons.CircleHelp" [size]="13" class="st-help" title="Draw outdoor sites over a GIS tile map"></lucide-icon></span> <span class="switch"><input type="checkbox" [(ngModel)]="s.externalBaseMap" /><i></i></span></label>
+    <label class="st-field">
+      <span>Tile Server / Map URL <lucide-icon [img]="icons.CircleHelp" [size]="13" class="st-help" title="{z}, {x} and {y} are replaced by the tile position"></lucide-icon></span>
+      <input class="st-control" type="url" [(ngModel)]="s.tileUrl" [disabled]="!s.externalBaseMap" placeholder="https://maps.example.com/tiles/{z}/{x}/{y}.png" aria-label="Tile server URL" />
+    </label>
+    <div class="st-row">
+      <span>Map Cache (Days)</span>
+      <input class="st-control" type="number" min="0" [(ngModel)]="s.cacheDays" aria-label="Map cache days" />
+    </div>
+  </section>
+
+  <!-- ===== Files, zones, versioning, notifications, calibration, integrations ===== -->
+    <div class="panel st-card">
+      <h3 class="st-title"><span class="st-title__icon"><lucide-icon [img]="icons.Map" [size]="18"></lucide-icon></span> Files &amp; Plotting</h3>
+      <div class="st-row st-row--wrap">
+        <span>Supported File Types</span>
+        <span class="st-inline">
+          @for (k of objectKeys(s.fileTypes); track k) { <label><input type="checkbox" [(ngModel)]="s.fileTypes[k]" /> {{ k }}</label> }
+        </span>
+      </div>
+      <div class="st-row"><span>Max File Size (MB)</span><input class="st-control" type="number" min="1" [(ngModel)]="s.maxFileMb" aria-label="Max file size" /></div>
+      <div class="st-row st-row--wrap">
+        <span>Default Plotted Items</span>
+        <span class="st-inline">
+          @for (k of objectKeys(s.plotted); track k) { <label><input type="checkbox" [(ngModel)]="s.plotted[k]" /> {{ k }}</label> }
+        </span>
+      </div>
+      <div class="st-row">
+        <span>Asset Label Display</span>
+        <select class="st-control" [(ngModel)]="s.assetLabel" aria-label="Asset label display"><option>Asset ID + Name</option><option>Asset ID</option><option>Name</option><option>None</option></select>
+      </div>
+      <div class="st-row">
+        <span>Label Position</span>
+        <select class="st-control" [(ngModel)]="s.labelPosition" aria-label="Label position"><option>Bottom Center</option><option>Top Center</option><option>Right</option><option>Left</option></select>
+      </div>
+      <label class="st-toggle">Show Asset Status Icon <span class="switch"><input type="checkbox" [(ngModel)]="s.statusIcon" /><i></i></span></label>
+    </div>
+
+    <div class="panel st-card">
+      <h3 class="st-title"><span class="st-title__icon"><lucide-icon [img]="icons.Shield" [size]="18"></lucide-icon></span> Zone &amp; Geofence</h3>
+      <div class="st-row"><span>Default Geofence Dwell Time (min)</span><input class="st-control" type="number" min="1" [(ngModel)]="s.dwellMinutes" aria-label="Dwell time" /></div>
+      <div class="st-row">
+        <span>Zone Color Scheme</span>
+        <span class="st-inline">
+          @for (c of zoneColors; track c) {
+            <button type="button" class="st-swatch" [class.on]="s.zoneColor === c" [style.background]="c" [attr.aria-label]="'Colour ' + c" (click)="s.zoneColor = c">
+              @if (s.zoneColor === c) { <lucide-icon [img]="icons.Check" [size]="13"></lucide-icon> }
+            </button>
+          }
+        </span>
+      </div>
+      <label class="st-toggle">Allow Zone Overlap <span class="switch"><input type="checkbox" [(ngModel)]="s.zoneOverlap" /><i></i></span></label>
+      <label class="st-toggle">Geofence Event Logging <span class="switch"><input type="checkbox" [(ngModel)]="s.geofenceLogging" /><i></i></span></label>
+    </div>
+
+    <div class="panel st-card">
+      <h3 class="st-title"><span class="st-title__icon"><lucide-icon [img]="icons.FileStack" [size]="18"></lucide-icon></span> Versioning &amp; Publishing</h3>
+      <div class="st-row">
+        <span>Version Numbering</span>
+        <select class="st-control" [(ngModel)]="s.versioning" aria-label="Version numbering"><option>Semantic (v1.0, v1.1, v2.0)</option><option>Sequential (1, 2, 3)</option><option>Date based (2026.01.15)</option></select>
+      </div>
+      <label class="st-toggle">Require Approval to Publish <span class="switch"><input type="checkbox" [(ngModel)]="s.approval" /><i></i></span></label>
+      <div class="st-row"><span>Keep Version History (versions)</span><input class="st-control" type="number" min="1" [(ngModel)]="s.keepVersions" aria-label="Versions kept" /></div>
+      <label class="st-toggle">Auto Archive Older Versions <span class="switch"><input type="checkbox" [(ngModel)]="s.autoArchive" /><i></i></span></label>
+      <div class="st-row"><span>Archive After (days)</span><input class="st-control" type="number" min="1" [(ngModel)]="s.archiveAfter" [disabled]="!s.autoArchive" aria-label="Archive after days" /></div>
+    </div>
+
+    <div class="panel st-card">
+      <h3 class="st-title"><span class="st-title__icon"><lucide-icon [img]="icons.Lock" [size]="18"></lucide-icon></span> Access &amp; Security</h3>
+      <div class="st-row">
+        <span>Default Map Access</span>
+        <select class="st-control" [(ngModel)]="s.mapAccess" aria-label="Default map access"><option>View Only</option><option>View &amp; Plot</option><option>Full Edit</option><option>No Access</option></select>
+      </div>
+      <label class="st-toggle">Allow Download of Map Files <span class="switch"><input type="checkbox" [(ngModel)]="s.allowDownload" /><i></i></span></label>
+      <label class="st-toggle">Watermark Published Maps <span class="switch"><input type="checkbox" [(ngModel)]="s.watermark" /><i></i></span></label>
+      <label class="st-toggle">Audit Map Edits <span class="switch"><input type="checkbox" [(ngModel)]="s.auditEdits" /><i></i></span></label>
+      <label class="st-toggle">Map Tile Cache <span class="switch"><input type="checkbox" [(ngModel)]="s.tileCache" /><i></i></span></label>
+      <div class="st-row"><span>Cache Lifetime (hours)</span><input class="st-control" type="number" min="1" [(ngModel)]="s.cacheHours" [disabled]="!s.tileCache" aria-label="Cache lifetime" /></div>
+    </div>
+
+    <div class="panel st-card">
+      <h3 class="st-title"><span class="st-title__icon"><lucide-icon [img]="icons.Bell" [size]="18"></lucide-icon></span> Notifications</h3>
+      <label class="st-toggle">Notify on Map Publication <span class="switch"><input type="checkbox" [(ngModel)]="s.notifyPublish" /><i></i></span></label>
+      <label class="st-toggle">Notify on Geofence Events <span class="switch"><input type="checkbox" [(ngModel)]="s.notifyGeofence" /><i></i></span></label>
+      <label class="st-toggle">Notify on Version Change <span class="switch"><input type="checkbox" [(ngModel)]="s.notifyVersion" /><i></i></span></label>
+    </div>
+
+    <div class="panel st-card">
+      <h3 class="st-title"><span class="st-title__icon"><lucide-icon [img]="icons.MapPin" [size]="18"></lucide-icon></span> Coordinate Calibration</h3>
+      <div class="st-row"><span>Reference Points</span><input class="st-control" type="number" min="2" max="10" [(ngModel)]="s.calibrationPoints" aria-label="Reference points" /></div>
+      <div class="st-row"><span>Tolerance (m)</span><input class="st-control" type="number" min="0.01" step="0.05" [(ngModel)]="s.calibrationTolerance" aria-label="Tolerance" /></div>
+      <div class="st-row"><span>Origin X (m)</span><input class="st-control" type="number" step="0.1" [(ngModel)]="s.originX" aria-label="Origin X" /></div>
+      <div class="st-row"><span>Origin Y (m)</span><input class="st-control" type="number" step="0.1" [(ngModel)]="s.originY" aria-label="Origin Y" /></div>
+      <div class="st-row"><span>Rotation (°)</span><input class="st-control" type="number" step="0.5" [(ngModel)]="s.rotation" aria-label="Rotation" /></div>
+    </div>
+
+    <div class="panel st-card">
+      <h3 class="st-title"><span class="st-title__icon"><lucide-icon [img]="icons.Layers" [size]="18"></lucide-icon></span> Integrations</h3>
+      @for (k of objectKeys(s.integrations); track k) {
+        <label class="st-toggle">{{ k }} <span class="switch"><input type="checkbox" [(ngModel)]="s.integrations[k]" [attr.aria-label]="k" /><i></i></span></label>
+      }
+    </div>
 </div>

@@ -1,0 +1,199 @@
+<div class="zg">
+  <!-- ===== Left: location, zones, geofences ===== -->
+  <aside class="panel zg-side">
+    <select class="zg-select" aria-label="Site / building" [ngModel]="parentId" (ngModelChange)="pickParent($event)">
+      <option value="" disabled>Select location</option>
+      @for (p of parents; track p.id) { <option [value]="p.id">{{ parentLabel(p.label) }}</option> }
+    </select>
+    <select class="zg-select" aria-label="Floor" [ngModel]="store.selectedFloorId" (ngModelChange)="pickFloor($event)">
+      @if (!floorsHere.length) { <option [value]="parentId">No floors – whole location</option> }
+      @for (f of floorsHere; track f.id) { <option [value]="f.id">{{ floorLabel(f.id) }}</option> }
+    </select>
+
+    <div class="zg-search-row">
+      <label class="zg-search">
+        <lucide-icon [img]="icons.Search" [size]="15"></lucide-icon>
+        <input placeholder="Search zones..." aria-label="Search zones" [(ngModel)]="search" />
+      </label>
+      <button type="button" class="zg-icon zg-icon--box" [class.on]="showFilters || typeFilter" aria-label="Filter by type" (click)="showFilters = !showFilters">
+        <lucide-icon [img]="icons.ListFilter" [size]="16"></lucide-icon>
+      </button>
+    </div>
+    @if (showFilters) {
+      <div class="zg-chips">
+        <button type="button" [class.on]="!typeFilter" (click)="typeFilter = ''">All</button>
+        @for (t of types; track t.type) {
+          <button type="button" [class.on]="typeFilter === t.type" (click)="typeFilter = typeFilter === t.type ? '' : t.type">{{ t.type }} ({{ store.zoneCountOf(t.type) }})</button>
+        }
+      </div>
+    }
+
+    <!-- Zones -->
+    <div class="zg-head">
+      <h3>Zones ({{ rows.length }})</h3>
+      <span class="dd dd--right">
+        <button type="button" class="zg-icon" aria-label="Create Zone" title="Create Zone" (click)="$event.stopPropagation(); create(false)"><lucide-icon [img]="icons.Plus" [size]="17"></lucide-icon></button>
+        @if (menu === 'pick-zone') { <ng-container *ngTemplateOutlet="picker"></ng-container> }
+      </span>
+    </div>
+    <ul class="zg-list">
+      @for (z of rows; track z.id) {
+        <li>
+          <button type="button" class="zg-item" [class.active]="z.id === store.selectedZoneId" (click)="select(z, 'details')">
+            <i class="zg-swatch" [style.border-color]="hex(z)" [style.background]="hex(z) + '22'"></i>
+            <span class="zg-item__name">{{ z.name }}</span>
+            <span class="zg-count" title="Devices and assets in the zone">{{ monitored(z) }}</span>
+          </button>
+        </li>
+      } @empty {
+        <li class="zg-empty">{{ emptyText }}</li>
+      }
+    </ul>
+
+    <!-- Geofences -->
+    <div class="zg-head">
+      <h3>Geofences ({{ geofences.length }})</h3>
+      <span class="dd dd--right">
+        <button type="button" class="zg-icon" aria-label="Create Geofence" title="Create Geofence" (click)="$event.stopPropagation(); create(true)"><lucide-icon [img]="icons.Plus" [size]="17"></lucide-icon></button>
+        @if (menu === 'pick-geo') { <ng-container *ngTemplateOutlet="picker"></ng-container> }
+      </span>
+    </div>
+    <ul class="zg-list">
+      @for (z of geofences; track z.id) {
+        <li>
+          <button type="button" class="zg-item" [class.active]="z.id === store.selectedZoneId" (click)="select(z, 'rules')">
+            <lucide-icon class="zg-geo-icon" [img]="icons.Radio" [size]="16"></lucide-icon>
+            <span class="zg-item__name">{{ z.name }}</span>
+            <span class="zg-status" [class.off]="!z.active">{{ z.active ? 'Active' : 'Inactive' }}</span>
+          </button>
+        </li>
+      } @empty {
+        <li class="zg-empty">No geofences yet - use Create Geofence.</li>
+      }
+    </ul>
+  </aside>
+
+  <!-- ===== Centre: map + zone / geofence list ===== -->
+  <div class="zg-centre">
+    <app-map-viewer #v>
+      <ng-container ngProjectAs="[tools]">
+        <button type="button" class="btn" [class.on]="!drawing" (click)="drawing = null"><lucide-icon [img]="icons.MousePointer2" [size]="15"></lucide-icon> Select</button>
+        <div class="dd">
+          <button type="button" class="btn" [disabled]="store.working || !store.canDraw" aria-haspopup="menu" [attr.aria-expanded]="menu === 'draw'" (click)="toggleMenu($event, 'draw')">
+            <lucide-icon [img]="icons.Hexagon" [size]="15"></lucide-icon> Draw Zone <lucide-icon [img]="icons.ChevronDown" [size]="14"></lucide-icon>
+          </button>
+          @if (menu === 'draw') {
+            <div class="menu" role="menu">
+              @for (s of shapes; track s.shape) {
+                <button type="button" role="menuitem" (click)="$event.stopPropagation(); create(false, s.shape)"><lucide-icon [img]="s.icon" [size]="14"></lucide-icon> {{ s.label }}</button>
+              }
+            </div>
+          }
+        </div>
+        <div class="dd">
+          <button type="button" class="btn" [disabled]="store.working || !store.canDraw" aria-haspopup="menu" [attr.aria-expanded]="menu === 'geo'" (click)="toggleMenu($event, 'geo')">
+            <lucide-icon [img]="icons.SquareDashed" [size]="15"></lucide-icon> Draw Geofence <lucide-icon [img]="icons.ChevronDown" [size]="14"></lucide-icon>
+          </button>
+          @if (menu === 'geo') {
+            <div class="menu" role="menu">
+              @for (s of shapes; track s.shape) {
+                <button type="button" role="menuitem" (click)="$event.stopPropagation(); create(true, s.shape)"><lucide-icon [img]="s.icon" [size]="14"></lucide-icon> {{ s.label }}</button>
+              }
+            </div>
+          }
+        </div>
+        <button type="button" class="btn" [disabled]="!store.selectedZone" (click)="edit()"><lucide-icon [img]="icons.Pencil" [size]="14"></lucide-icon> Edit</button>
+        <button type="button" class="btn" [disabled]="!store.selectedZone || store.working" (click)="remove()"><lucide-icon [img]="icons.Trash2" [size]="14"></lucide-icon> Delete</button>
+      </ng-container>
+
+      @if (drawing) {
+        <p class="note placing-hint">Draw the {{ drawing.toLowerCase() }} outline of {{ store.mdmZone?.label ?? 'the zone' }} on the map. Press Esc to cancel.</p>
+      }
+
+      <app-map-canvas
+        [zoom]="v.zoom"
+        [showDevices]="showDevices"
+        [showAssets]="showAssets"
+        [showLabels]="labels"
+        [selectedZoneId]="store.selectedZoneId"
+        (zoneSelect)="select($event)"
+        [drawShape]="drawing"
+        (zoneDrawn)="zoneDrawn($event)"
+        (drawCancel)="drawing = null"
+      ></app-map-canvas>
+
+      <div class="map-foot" foot>
+        <label><input type="checkbox" [(ngModel)]="showDevices" /> Devices</label>
+        <label><input type="checkbox" [(ngModel)]="showAssets" /> Assets</label>
+        <label><input type="checkbox" [(ngModel)]="labels" /> Labels</label>
+      </div>
+    </app-map-viewer>
+
+    <section class="panel zg-table">
+      <div class="zg-table__head">
+        <nav class="zg-tabs" role="tablist">
+          <button type="button" role="tab" [class.active]="listTab === 'zones'" (click)="listTab = 'zones'">Zone List</button>
+          <button type="button" role="tab" [class.active]="listTab === 'geofences'" (click)="listTab = 'geofences'">Geofence List</button>
+        </nav>
+        <button type="button" class="btn btn--sm" (click)="exportCsv()"><lucide-icon [img]="icons.Download" [size]="14"></lucide-icon> Export</button>
+      </div>
+      <div class="zg-table__scroll">
+        <table class="table">
+          <thead>
+            <tr><th>Zone Code</th><th>Zone Name</th><th>Type</th><th>Area</th><th>Geofence Alerts</th><th>Monitored Assets</th><th>Status</th><th>Actions</th></tr>
+          </thead>
+          <tbody>
+            @for (z of listTab === 'zones' ? rows : geofences; track z.id) {
+              <tr class="clickable" [class.is-selected]="z.id === store.selectedZoneId" (click)="select(z, listTab === 'zones' ? 'details' : 'rules')">
+                <td><span class="zg-code">{{ z.code }}</span></td>
+                <td>{{ z.name }}</td>
+                <td>{{ z.type }}</td>
+                <td>{{ area(z) }}</td>
+                <td>{{ alerts(z) }}</td>
+                <td>{{ monitored(z) }}</td>
+                <td><span class="zg-status" [class.off]="!z.active">{{ z.active ? 'Active' : 'Inactive' }}</span></td>
+                <td (click)="$event.stopPropagation()">
+                  <span class="zg-actions">
+                    <button type="button" class="zg-icon" aria-label="Edit zone" title="Edit" (click)="edit(z)"><lucide-icon [img]="icons.Pencil" [size]="15"></lucide-icon></button>
+                    <button type="button" class="zg-icon" aria-label="Geofence rules" title="Geofence rules" (click)="select(z, 'rules')"><lucide-icon [img]="icons.ShieldCheck" [size]="15"></lucide-icon></button>
+                    <span class="dd dd--right">
+                      <button type="button" class="zg-icon" aria-label="More actions" (click)="toggleMenu($event, z.id)"><lucide-icon [img]="icons.Ellipsis" [size]="16"></lucide-icon></button>
+                      @if (menu === z.id) {
+                        <div class="menu" role="menu">
+                          <button type="button" role="menuitem" (click)="edit(z)">Edit details</button>
+                          <button type="button" role="menuitem" (click)="select(z, 'rules')">Geofence rules</button>
+                          <button type="button" role="menuitem" class="danger" [disabled]="store.working" (click)="remove(z)">Delete</button>
+                        </div>
+                      }
+                    </span>
+                  </span>
+                </td>
+              </tr>
+            } @empty {
+              <tr><td colspan="8" class="empty">{{ listTab === 'zones' ? emptyText : 'No geofences yet - use Create Geofence.' }}</td></tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </div>
+
+  <!-- ===== Right: Zone Details / Geofence Rules ===== -->
+  <aside class="panel zg-details">
+    <nav class="rtabs" role="tablist">
+      <button type="button" role="tab" [class.active]="panel === 'details'" (click)="panel = 'details'">Zone Details</button>
+      <button type="button" role="tab" [class.active]="panel === 'rules'" (click)="panel = 'rules'">Geofence Rules</button>
+    </nav>
+    <app-zone-form [zone]="store.selectedZone" [section]="panel"></app-zone-form>
+  </aside>
+</div>
+
+<!-- Which Master Data zone to draw (more than one without an outline) -->
+<ng-template #picker>
+  <div class="menu zg-picker" role="menu" (click)="$event.stopPropagation()">
+    <small>Draw which zone?</small>
+    @for (m of undrawn; track m.id) {
+      <button type="button" role="menuitem" (click)="pick(m)">{{ m.label }}</button>
+    }
+  </div>
+</ng-template>

@@ -1,58 +1,69 @@
 import { Component, inject } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { CircleHelp, Eye, EyeOff, GripVertical, Lock, LucideAngularModule, Pencil, Plus, Trash2, X } from 'lucide-angular';
+import {
+  ArrowUpDown,
+  Check,
+  ChevronDown,
+  ChevronRight,
+  Download,
+  Eye,
+  EyeOff,
+  GripVertical,
+  Lock,
+  LucideAngularModule,
+  Pencil,
+  Plus,
+  Power,
+  RotateCcw,
+  Trash2,
+  X
+} from 'lucide-angular';
 import { MapCanvas } from '../map-canvas/map-canvas';
 import { MapViewer } from '../map-viewer/map-viewer';
-import { MapLayer } from '../maps.data';
+import { LAYERS, MapLayer, PlotItem, PlotKind, TONE_HEX, Tone } from '../maps.data';
 import { MapsStore } from '../maps.store';
 
 const CATEGORIES = ['HVAC', 'Electrical', 'Mechanical', 'Plumbing', 'Fire Safety', 'IT'];
 const LAYER_TYPES = ['Zone (Area)', 'Geofence (Alerting)', 'Asset (Plotted / Tracked)', 'Device (IoT)', 'Annotation (Text)', 'Room (Space)', 'Heatmap', 'Base Map'];
 
+interface SubType {
+  key: string;
+  type: string;
+  icon: PlotItem['icon'];
+  tone: Tone;
+  count: number;
+}
+
 /**
- * Layers: which layers draw on the map and their style (per floor plan, GET / PUT layers), and saved layer sets
- * (views, GET / POST / DELETE layer-sets). The API has a fixed set of eight layers: name, type and description are
- * read only, layers can't be added or removed, and the drag order is kept on this page only.
+ * Layers: layer control (left), the map and the layer list / display order (centre), and the selected layer's
+ * details and display settings (right). Per floor plan, GET / PUT layers; saved layer sets via layer-sets.
+ * The API has a fixed set of eight layers: name, type and description are read only, layers can't be added or
+ * removed, and the drag order is kept on this page only.
  */
 @Component({
   standalone: true,
   selector: 'app-maps-layers',
   imports: [FormsModule, LucideAngularModule, MapViewer, MapCanvas],
   templateUrl: './layers.html',
-  styleUrls: ['../../shared/admin-workspace.css', '../maps.css'],
-  styles: `
-    .layer-row { display: flex; align-items: center; gap: 8px; padding: 7px 6px; border: 1px solid transparent; border-bottom-color: #f1f2f6; border-radius: 8px; cursor: pointer; }
-    .layer-row:hover { background: #faf9fe; }
-    .layer-row.active { background: var(--adm-purple-soft); border-color: #c9b8ef; }
-    .layer-row.drag-over { box-shadow: inset 0 2px 0 var(--adm-purple); }
-    .layer-row__name { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; font-weight: 600; font-size: 0.781rem; }
-    .layer-row__name lucide-icon { color: var(--adm-purple); }
-    .grip { cursor: grab; color: #94a3b8; }
-    .sets { display: flex; flex-direction: column; gap: 2px; }
-    .set-row { display: flex; align-items: center; gap: 8px; padding: 6px; border-radius: 8px; font-size: 0.781rem; }
-    .set-row.active { background: var(--adm-purple-soft); }
-    .set-row label { flex: 1; display: flex; align-items: center; gap: 8px; cursor: pointer; }
-    .set-row input[type='text'] { flex: 1; height: 28px; border: 1px solid var(--adm-border); border-radius: 6px; padding: 0 6px; font: inherit; }
-    .chips { display: flex; flex-wrap: wrap; gap: 6px; padding: 6px; border: 1px solid var(--adm-border); border-radius: 10px; }
-    .chip { display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: 999px; background: var(--adm-purple-soft); color: var(--adm-purple); font-size: 0.75rem; font-weight: 600; }
-    .chip button { display: grid; place-items: center; padding: 0; border: 0; background: none; color: inherit; cursor: pointer; }
-    .chips select { flex: 1; min-width: 90px; border: 0; outline: 0; font: inherit; background: transparent; }
-    .range { display: flex; align-items: center; gap: 10px; }
-    .range input { flex: 1; }
-    .show-row { display: flex; align-items: center; gap: 12px; font-size: 0.781rem; }
-    .show-row label { display: inline-flex; align-items: center; gap: 5px; cursor: pointer; }
-  `
+  styleUrls: ['../../shared/admin-workspace.css', '../maps.css', './layers.css']
 })
 export class LayersTab {
   readonly store = inject(MapsStore);
-  readonly icons = { CircleHelp, Eye, EyeOff, GripVertical, Lock, Pencil, Plus, Trash2, X };
+  readonly icons = {
+    ArrowUpDown, Check, ChevronDown, ChevronRight, Download, Eye, EyeOff, GripVertical, Lock, Pencil, Plus, Power, RotateCcw, Trash2, X
+  };
   readonly categories = CATEGORIES;
   readonly layerTypes = LAYER_TYPES;
   readonly labelPositions = ['Bottom Center', 'Top Center', 'Right', 'Left', 'Hidden'];
   readonly statuses = ['All Statuses', 'Active', 'Inactive', 'Under Maintenance'];
 
-  rightTab: 'details' | 'style' = 'details';
-  selectedId = 'assets';
+  rightTab: 'details' | 'display' = 'details';
+  listTab: 'list' | 'order' = 'list';
+  selectedId = 'devices';
+  /** Layers whose device types / asset categories are listed under them in Layer Control. */
+  expanded: Record<string, boolean> = { devices: true, assets: false };
+  /** Hidden device types / asset categories on the map ("device:Access Point"). */
+  hidden = new Set<string>();
   dragId: string | null = null;
   overId: string | null = null;
   /** Id of the layer set being renamed. */
@@ -63,29 +74,121 @@ export class LayersTab {
   /** Store layer the draft was copied from; a new object (load, save, toggle) refreshes the draft. */
   private draftSource: MapLayer | undefined;
 
-  get enabledCount(): number {
-    return this.store.layers.length;
+  /* ===== Location pickers ===== */
+
+  get parentId(): string {
+    return this.store.parentIdOf();
   }
 
-  /** Editable copy of the selected layer. */
-  get d(): MapLayer | null {
-    const l = this.store.layer(this.selectedId);
-    if (l !== this.draftSource) {
-      this.draftSource = l;
-      this.draft = l ? { ...l, categories: [...l.categories] } : null;
+  get parents() {
+    return this.store.floors.filter((f) => f.kind !== 'floor');
+  }
+
+  get floorsHere() {
+    return this.store.floorsUnder(this.parentId);
+  }
+
+  parentLabel(label: string): string {
+    return label.replace(/\s*>\s*/g, ' – ');
+  }
+
+  floorLabel(id: string): string {
+    return (this.store.locationNode(id)?.label ?? id).replace(/\s*\(.*\)$/, '');
+  }
+
+  pickParent(id: string): void {
+    this.store.selectFloor(this.store.floorsUnder(id)[0]?.id ?? id);
+  }
+
+  pickFloor(id: string): void {
+    this.store.selectFloor(id);
+  }
+
+  /* ===== Layer control ===== */
+
+  /** Items on the current floor plan for a layer, or null when the layer has nothing to count. */
+  count(id: string): number | null {
+    switch (id) {
+      case 'zones':
+        return this.store.zones.length;
+      case 'geofences':
+        return this.store.zones.filter((z) => z.geofence).length;
+      case 'devices':
+        return this.store.plotted.filter((i) => i.kind === 'device').length;
+      case 'assets':
+        return this.store.plotted.filter((i) => i.kind === 'asset').length;
+      case 'base':
+        return this.store.currentPlan ? 1 : 0;
+      default:
+        return null;
     }
-    return this.draft;
   }
 
-  pick(id: string): void {
-    this.selectedId = id;
-    this.draftSource = undefined;
+  kindOf(id: string): PlotKind | null {
+    return id === 'devices' ? 'device' : id === 'assets' ? 'asset' : null;
+  }
+
+  subTypes(id: string): SubType[] {
+    const kind = this.kindOf(id);
+    if (!kind) return [];
+    const map = new Map<string, SubType>();
+    for (const i of this.store.plotted) {
+      if (i.kind !== kind) continue;
+      const key = `${kind}:${i.type}`;
+      const g = map.get(key) ?? { key, type: i.type || 'Other', icon: i.icon, tone: i.tone, count: 0 };
+      g.count++;
+      map.set(key, g);
+    }
+    return [...map.values()].sort((a, b) => b.count - a.count || a.type.localeCompare(b.type));
+  }
+
+  isTypeShown(key: string): boolean {
+    return !this.hidden.has(key);
+  }
+
+  toggleType(key: string): void {
+    const next = new Set(this.hidden);
+    if (next.has(key)) next.delete(key);
+    else next.add(key);
+    this.hidden = next;
+  }
+
+  hex(t: Tone): string {
+    return TONE_HEX[t];
+  }
+
+  setEnabled(l: MapLayer, on: boolean): void {
+    if (l.locked || this.store.working) return;
+    this.store.setLayerEnabled(l.id, on);
   }
 
   toggleEye(event: MouseEvent, l: MapLayer): void {
     event.stopPropagation();
     if (l.locked || this.store.working) return;
     this.store.saveLayer({ ...l, visible: !l.visible }, { quiet: true });
+  }
+
+  get allEnabled(): boolean {
+    return this.store.layers.every((l) => l.enabled);
+  }
+
+  setAll(on: boolean): void {
+    for (const l of this.store.layers) if (!l.locked && l.enabled !== on) this.store.setLayerEnabled(l.id, on);
+  }
+
+  /** Back to the default layers: on / off and visible as shipped, every device type and asset category shown. */
+  resetControl(): void {
+    this.hidden = new Set();
+    for (const l of this.store.layers) {
+      const def = LAYERS.find((x) => x.id === l.id);
+      if (!def || l.locked || (l.enabled === def.enabled && l.visible === def.visible)) continue;
+      this.store.saveLayer({ ...l, enabled: def.enabled, visible: def.visible }, { quiet: true });
+    }
+  }
+
+  pick(id: string): void {
+    this.selectedId = id;
+    this.draftSource = undefined;
   }
 
   /* ===== Drag to reorder (this page only - the API keeps a fixed order) ===== */
@@ -110,6 +213,15 @@ export class LayersTab {
     }
     this.dragId = null;
     this.overId = null;
+  }
+
+  move(l: MapLayer, by: -1 | 1): void {
+    const list = [...this.store.layers];
+    const from = list.indexOf(l);
+    const to = from + by;
+    if (from < 0 || to < 0 || to >= list.length) return;
+    [list[from], list[to]] = [list[to], list[from]];
+    this.store.layers = list;
   }
 
   /* ===== Layer sets ===== */
@@ -151,8 +263,14 @@ export class LayersTab {
 
   /* ===== Edit layer ===== */
 
-  addLayer(): void {
-    this.store.notify('The maps API has a fixed set of layers - custom layers are not supported yet');
+  /** Editable copy of the selected layer. */
+  get d(): MapLayer | null {
+    const l = this.store.layer(this.selectedId);
+    if (l !== this.draftSource) {
+      this.draftSource = l;
+      this.draft = l ? { ...l, categories: [...l.categories] } : null;
+    }
+    return this.draft;
   }
 
   addCategory(c: string): void {
@@ -170,23 +288,27 @@ export class LayersTab {
   }
 
   save(): void {
-    // Enter on the Details tab moves on to Style instead of saving
-    if (this.rightTab === 'details') {
-      this.rightTab = 'style';
-      return;
-    }
     const d = this.d;
     if (!d || this.store.working || !d.name.trim()) return;
     this.store.saveLayer({ ...d, name: d.name.trim(), categories: [...d.categories] }, { success: `Layer ${d.name.trim()} saved` });
   }
 
-  /* ===== Quick "Show" toggles above the map ===== */
+  /* ===== Export ===== */
 
-  isShown(id: string): boolean {
-    return !!this.store.layer(id)?.enabled;
-  }
-
-  setShown(id: string, on: boolean): void {
-    this.store.setLayerEnabled(id, on);
+  exportCsv(): void {
+    const esc = (v: unknown) => {
+      const t = String(v ?? '');
+      return /[",\n]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t;
+    };
+    const lines = [['Order', 'Layer Name', 'Type', 'Items', 'Visible', 'Color', 'Opacity (%)', 'Status']];
+    this.store.layers.forEach((l, n) =>
+      lines.push([String(n + 1), l.name, l.type, String(this.count(l.id) ?? ''), l.visible ? 'Yes' : 'No', l.color, String(l.opacity), l.enabled ? 'Active' : 'Inactive'])
+    );
+    const url = URL.createObjectURL(new Blob(['﻿' + lines.map((l) => l.map(esc).join(',')).join('\r\n')], { type: 'text/csv;charset=utf-8' }));
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `layers-${this.store.floorTitle().replace(/[^\w]+/g, '-')}.csv`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 5000);
   }
 }

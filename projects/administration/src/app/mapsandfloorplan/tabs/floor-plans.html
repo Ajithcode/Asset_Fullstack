@@ -1,264 +1,130 @@
-<div class="mws">
-  <aside class="panel">
-    <app-site-tree placeholder="Search location..." (floorSelect)="onFloor()"></app-site-tree>
+<div class="mws fp">
+  <!-- ===== Location tree + usage ===== -->
+  <aside class="side">
+    <section class="panel panel--grow">
+      <app-site-tree placeholder="Search floors, buildings..." [publishedOnly]="true" (floorSelect)="showPublished()"></app-site-tree>
+    </section>
+
+    <section class="panel fp-usage">
+      <b><span class="fp-usage__icon"><lucide-icon [img]="icons.Layers" [size]="16"></lucide-icon></span>Floor Plan Usage</b>
+      <div class="storage__meta"><span>{{ publishedTotal }} of {{ store.floorPlans.length }} Floor Plans published</span><span>{{ publishedPct }}%</span></div>
+      <div class="progress"><i [style.width.%]="publishedPct" style="background: #4f2bd8"></i></div>
+    </section>
   </aside>
 
-  <section class="panel" aria-label="Floor plans">
-    <header class="map-head">
-      <span class="map-head__icon"><lucide-icon [img]="icons.Building2" [size]="20"></lucide-icon></span>
-      <div class="map-head__text">
-        <h2>Floor Plans – {{ store.floorTitle() }}</h2>
-        <p>Manage floor plans, versions and publication for this location.</p>
-      </div>
-      <div class="map-head__actions">
-        <div class="dd upload-split">
-          <button type="button" class="btn btn--primary upload-split__main" (click)="uploadOpen = true">
-            <lucide-icon [img]="icons.Plus" [size]="16"></lucide-icon> Add Floor Plan
-          </button>
-          <button type="button" class="btn btn--primary upload-split__caret" aria-label="More add options" (click)="toggleHeadMenu($event)">
-            <lucide-icon [img]="icons.ChevronDown" [size]="16"></lucide-icon>
-          </button>
-          @if (headMenuOpen) {
-            <div class="menu" role="menu">
-              <button type="button" role="menuitem" (click)="uploadOpen = true">Upload floor plan</button>
-              <button type="button" role="menuitem" (click)="goTo.emit('versions-publishing')">Upload new version</button>
-            </div>
-          }
-        </div>
-        <button type="button" class="icon-btn" aria-label="Delete selected" [disabled]="!checked.size || store.working" (click)="removeChecked()" title="Delete selected">
-          <lucide-icon [img]="icons.Ellipsis" [size]="16"></lucide-icon>
-        </button>
-      </div>
-    </header>
+  <!-- ===== Map (published plan of the picked floor) ===== -->
+  <app-map-viewer #v (versions)="goTo.emit('versions-publishing')">
 
-    <div class="mstats">
-      <div class="stat">
-        <span class="stat__icon"><lucide-icon [img]="icons.Building2" [size]="20"></lucide-icon></span>
-        <span class="stat__body"><span class="stat__value">{{ store.summary.floorPlans }}</span><span class="stat__label">Floor Plans</span></span>
-      </div>
-      <div class="stat">
-        <span class="stat__icon"><lucide-icon [img]="icons.Layers" [size]="20"></lucide-icon></span>
-        <span class="stat__body"><span class="stat__value">{{ store.summary.zones }}</span><span class="stat__label">Zones</span></span>
-      </div>
-      <div class="stat">
-        <span class="stat__icon" data-tone="blue"><lucide-icon [img]="icons.Wifi" [size]="20"></lucide-icon></span>
-        <span class="stat__body"><span class="stat__value">{{ store.summary.devicesPlotted }}</span><span class="stat__label">Devices Plotted</span></span>
-      </div>
-      <div class="stat">
-        <span class="stat__icon"><lucide-icon [img]="icons.Package" [size]="20"></lucide-icon></span>
-        <span class="stat__body"><span class="stat__value">{{ store.summary.assetsPlotted }}</span><span class="stat__label">Assets Plotted</span></span>
-      </div>
-    </div>
-
-    <div class="toolbar">
-      <label class="search">
-        <lucide-icon [img]="icons.Search" [size]="15"></lucide-icon>
-        <input placeholder="Search floor plans..." aria-label="Search floor plans" [(ngModel)]="search" (ngModelChange)="onFilter()" />
-      </label>
-      <select class="select" aria-label="Status" [(ngModel)]="statusFilter" (ngModelChange)="onFilter()">
-        <option value="" disabled>Select Status</option>
-        <option value="">Status: All</option>
-        <option value="Published">Published</option>
-        <option value="Draft">Draft</option>
-        <option value="Archived">Archived</option>
-      </select>
-      <select class="select" aria-label="Type" [(ngModel)]="typeFilter" (ngModelChange)="onFilter()">
-        <option value="" disabled>Select Type</option>
-        <option value="">Type: All</option>
-        <option value="Floor Plan">Floor Plan</option>
-        <option value="Site Map">Site Map</option>
-      </select>
-      <select class="select" aria-label="Sort" [(ngModel)]="sort">
-        <option value="" disabled>Select Sort</option>
-        <option value="updated">Sort: Updated Date</option>
-        <option value="name">Sort: Name</option>
-        <option value="version">Sort: Version</option>
-      </select>
-      <span class="toolbar__spacer"></span>
-      <button type="button" class="icon-btn" [class.on]="view === 'list'" aria-label="List view" (click)="view = 'list'">
-        <lucide-icon [img]="icons.List" [size]="16"></lucide-icon>
-      </button>
-      <button type="button" class="icon-btn" [class.on]="view === 'grid'" aria-label="Grid view" (click)="view = 'grid'">
-        <lucide-icon [img]="icons.LayoutGrid" [size]="16"></lucide-icon>
-      </button>
-    </div>
-
-    @if (view === 'list') {
-      <div class="table-wrap">
-        <table class="table">
-          <thead>
-            <tr>
-              <th><input type="checkbox" aria-label="Select all" [checked]="allChecked" (change)="toggleAll()" /></th>
-              <th>Floor Plan Name</th>
-              <th>Type</th>
-              <th>File</th>
-              <th>Version</th>
-              <th>Status</th>
-              <th>Last Updated</th>
-              <th class="center">Actions</th>
-            </tr>
-          </thead>
-          <tbody>
-            @for (p of paged; track p.id) {
-              <tr class="clickable" [class.is-selected]="p.id === selected?.id" (click)="select(p)">
-                <td (click)="$event.stopPropagation()"><input type="checkbox" [attr.aria-label]="'Select ' + p.name" [checked]="checked.has(p.id)" (change)="toggle(p.id)" /></td>
-                <td>
-                  <div class="name-cell">
-                    <app-map-canvas class="thumb" [preview]="true" [plan]="p"></app-map-canvas>
-                    <span><b>{{ p.name }}</b><small>{{ p.subtitle }}</small></span>
-                  </div>
-                </td>
-                <td><span class="pill" data-tone="purple">{{ p.type }}</span></td>
-                <td>{{ p.format }} ({{ p.sizeMb }} MB)</td>
-                <td>{{ p.version }}</td>
-                <td><span class="pill" [attr.data-tone]="tone(p.status)"><i></i>{{ p.status }}</span></td>
-                <td>{{ date(p.updated) }}<br /><small class="muted">{{ time(p.updated) }}</small></td>
-                <td (click)="$event.stopPropagation()">
-                  <div class="row-actions">
-                    <button type="button" class="icon-btn" aria-label="View on map" (click)="open(p, 'map-library')">
-                      <lucide-icon [img]="icons.Eye" [size]="15"></lucide-icon>
-                    </button>
-                    <div class="dd">
-                      <button type="button" class="icon-btn" aria-label="More actions" (click)="toggleMenu($event, p.id)">
-                        <lucide-icon [img]="icons.Ellipsis" [size]="15"></lucide-icon>
-                      </button>
-                      @if (menuFor === p.id) {
-                        <div class="menu" role="menu">
-                          <button type="button" role="menuitem" (click)="select(p); edit(p)">Edit details</button>
-                          <button type="button" role="menuitem" (click)="download(p)">Download</button>
-                          @if (p.status !== 'Published') {
-                            <button type="button" role="menuitem" [disabled]="store.working" (click)="publish(p)">Publish</button>
-                          }
-                          @if (p.status !== 'Archived') {
-                            <button type="button" role="menuitem" [disabled]="store.working" (click)="archive(p)">Archive</button>
-                          }
-                          <button type="button" role="menuitem" class="danger" [disabled]="store.working" (click)="remove(p)">Delete</button>
-                        </div>
-                      }
-                    </div>
-                  </div>
-                </td>
-              </tr>
-            } @empty {
-              <tr><td colspan="8" class="empty">{{ emptyText }}</td></tr>
-            }
-          </tbody>
-        </table>
+    @if (plan) {
+      <div class="map-stage">
+        <app-map-canvas
+          [zoom]="v.zoom"
+          [showZones]="show.zones"
+          [showDevices]="show.devices"
+          [showAssets]="show.assets"
+          [showLabels]="show.labels"
+          [selectedZoneId]="store.selectedZoneId"
+          [selectedItemId]="store.selectedItemId"
+          [placing]="!!placing"
+          [drawShape]="drawing"
+          [gatewayCounts]="live.gatewayCounts"
+          [anchorItemId]="live.popupItem?.id ?? null"
+          [anchorZoneId]="live.zonePopup?.zone?.id ?? null"
+          (zoneTotalSelect)="live.openZoneTotals($event)"
+          (anchorMove)="live.popupAnchor = $event"
+          (zoneDrawn)="zoneDrawn($event)"
+          (drawCancel)="drawing = null"
+          (zoneSelect)="selectZone($event)"
+          (itemSelect)="selectItem($event)"
+          (place)="place($event)"
+        ></app-map-canvas>
+        @if (live.popupItem; as p) {
+          <app-asset-live-popup [item]="p" [anchor]="live.popupAnchor" [zone]="live.zonePopupInfo" [gateway]="p.kind === 'device' ? live.gatewayOf(p) : null" [gatewayState]="live.gatewayState" (close)="live.close()"></app-asset-live-popup>
+        }
       </div>
     } @else {
-      <div class="plan-grid">
-        @for (p of paged; track p.id) {
-          <button type="button" class="plan-card" [class.active]="p.id === selected?.id" (click)="select(p)">
-            <app-map-canvas [preview]="true" [plan]="p"></app-map-canvas>
-            <b>{{ p.name }}</b>
-            <small class="muted">{{ p.format }} · {{ p.version }}</small>
-            <span class="pill" [attr.data-tone]="tone(p.status)"><i></i>{{ p.status }}</span>
-          </button>
-        } @empty {
-          <p class="empty">{{ emptyText }}</p>
+      <div class="fp-empty">
+        <lucide-icon [img]="icons.Layers" [size]="38"></lucide-icon>
+        <p>{{ emptyText }}</p>
+        @if (store.selectedFloorId && store.plansOf(store.selectedFloorId).length) {
+          <button type="button" class="btn btn--outline btn--sm" (click)="goTo.emit('versions-publishing')">Go to Versions &amp; Publishing</button>
         }
       </div>
     }
 
-    <div class="pager">
-      <span>Showing {{ rows.length ? page * pageSize + 1 : 0 }}–{{ page * pageSize + paged.length }} of {{ rows.length }} floor plans</span>
-      <span class="pager__pages">
-        Rows per page:
-        <select class="zoom-select" aria-label="Rows per page" [(ngModel)]="pageSize" (ngModelChange)="onFilter()">
-          @for (s of pageSizes; track s) { <option [ngValue]="s">{{ s }}</option> }
-        </select>
-        <button type="button" class="page-btn" aria-label="Previous page" [disabled]="page === 0" (click)="page = page - 1">
-          <lucide-icon [img]="icons.ChevronLeft" [size]="14"></lucide-icon>
-        </button>
-        @for (n of pages; track n) {
-          <button type="button" class="page-btn" [class.active]="n === page" (click)="page = n">{{ n + 1 }}</button>
-        }
-        <button type="button" class="page-btn" aria-label="Next page" [disabled]="page >= pageCount - 1" (click)="page = page + 1">
-          <lucide-icon [img]="icons.ChevronRight" [size]="14"></lucide-icon>
-        </button>
-      </span>
+    <div class="map-foot" foot>
+      <label><input type="checkbox" [(ngModel)]="show.zones" /> Zones ({{ plan ? store.scopedZones.length : 0 }})</label>
+      <label><input type="checkbox" [(ngModel)]="show.devices" /> Devices ({{ plan ? shownCount('device') : 0 }})</label>
+      <label><input type="checkbox" [(ngModel)]="show.assets" /> Assets ({{ plan ? shownCount('asset') : 0 }})</label>
+      <label><input type="checkbox" [(ngModel)]="show.labels" /> Labels</label>
     </div>
-  </section>
+  </app-map-viewer>
 
-  <aside class="panel">
-    <div class="rhead">
-      <lucide-icon [img]="icons.Info" [size]="18" class="muted"></lucide-icon>
-      <h3>Floor Plan Details</h3>
-    </div>
-    @if (selected; as p) {
-      <div class="preview">
-        <app-map-canvas [preview]="true" [plan]="p"></app-map-canvas>
-        <button type="button" class="icon-btn" aria-label="Open on map" (click)="open(p, 'map-library')">
-          <lucide-icon [img]="icons.Maximize2" [size]="13"></lucide-icon>
-        </button>
-      </div>
+  <!-- ===== Floor Plan Details / Map Settings ===== -->
+  <aside class="panel fp-side">
+    <nav class="rtabs" role="tablist">
+      <button type="button" role="tab" [class.active]="panel === 'details'" (click)="panel = 'details'">Floor Plan Details</button>
+      <button type="button" role="tab" [class.active]="panel === 'settings'" (click)="panel = 'settings'">Map Settings</button>
+    </nav>
 
-      @if (editing) {
-        <form class="rform" (ngSubmit)="saveEdit()">
-          <div class="field" [class.invalid]="!editing.name.trim()">
-            <label for="fp-name">Name <span class="req">*</span></label>
-            <input id="fp-name" name="name" [(ngModel)]="editing.name" />
+    @if (panel === 'details') {
+      @if (plan && draft; as p) {
+        <div class="fp-form">
+          <div class="fp-row fp-row--field" [class.invalid]="tried && !draft.name.trim()">
+            <lucide-icon [img]="icons.RefreshCw" [size]="16"></lucide-icon>
+            <label class="fp-field">
+              <span>Floor Plan Name <em>*</em></span>
+              <input class="control" [(ngModel)]="draft.name" name="fp-name" [disabled]="store.working" />
+            </label>
           </div>
-          <div class="field">
-            <label for="fp-sub">Description</label>
-            <input id="fp-sub" name="subtitle" [(ngModel)]="editing.subtitle" />
+          <div class="fp-row"><lucide-icon [img]="icons.Building" [size]="16"></lucide-icon><span class="fp-k">Location</span><span class="fp-v">{{ location(plan) }}</span></div>
+          <div class="fp-row"><lucide-icon [img]="icons.Building" [size]="16"></lucide-icon><span class="fp-k">Floor</span><span class="fp-v">{{ floor(plan) }}</span></div>
+          <div class="fp-row"><lucide-icon [img]="icons.CloudUpload" [size]="16"></lucide-icon><span class="fp-k">Map Source</span><span class="fp-v">Upload ({{ plan.format }})</span></div>
+          <div class="fp-row"><lucide-icon [img]="icons.FileText" [size]="16"></lucide-icon><span class="fp-k">File Name</span><span class="fp-v">{{ plan.fileName || '—' }}</span></div>
+          <div class="fp-row"><lucide-icon [img]="icons.HardDrive" [size]="16"></lucide-icon><span class="fp-k">File Size</span><span class="fp-v">{{ size(plan) }}</span></div>
+          <div class="fp-row"><lucide-icon [img]="icons.History" [size]="16"></lucide-icon><span class="fp-k">Version</span><span class="fp-v">{{ plan.version }} <span class="fp-pill">Published</span></span></div>
+          <div class="fp-row">
+            <lucide-icon [img]="icons.Ruler" [size]="16"></lucide-icon><span class="fp-k">Scale</span>
+            <span class="fp-v fp-v--input"><input class="control" [(ngModel)]="draft.scale" name="fp-scale" [disabled]="store.working" /><lucide-icon class="fp-hint" [img]="icons.Info" [size]="15" title="Map scale, e.g. 1:100"></lucide-icon></span>
           </div>
-          <div class="field">
-            <label for="fp-type">Type</label>
-            <select id="fp-type" name="type" [(ngModel)]="editing.type">
-              <option value="" disabled>Select Type</option>
-              <option value="Floor Plan">Floor Plan</option>
-              <option value="Site Map">Site Map</option>
-            </select>
+          <div class="fp-row"><lucide-icon [img]="icons.Move" [size]="16"></lucide-icon><span class="fp-k">Dimensions</span><span class="fp-v">{{ plan.dimensions }}</span></div>
+          <div class="fp-row fp-row--desc">
+            <lucide-icon [img]="icons.Info" [size]="16"></lucide-icon><span class="fp-k">Description</span>
+            <textarea class="control" rows="4" [(ngModel)]="draft.subtitle" name="fp-desc" [disabled]="store.working"></textarea>
           </div>
-          <div class="field">
-            <label for="fp-w">Width (m)</label>
-            <input id="fp-w" name="width" type="number" min="0" step="0.01" [(ngModel)]="editing.widthMeters" />
-          </div>
-          <div class="field">
-            <label for="fp-h">Height (m)</label>
-            <input id="fp-h" name="height" type="number" min="0" step="0.01" [(ngModel)]="editing.heightMeters" />
-          </div>
-          <div class="field">
-            <label for="fp-scale">Scale</label>
-            <input id="fp-scale" name="scale" [(ngModel)]="editing.scale" />
-          </div>
-          <div class="rfoot">
-            <button type="button" class="btn" [disabled]="store.working" (click)="editing = null">Cancel</button>
-            <button type="submit" class="btn btn--primary" [disabled]="store.working || !editing.name.trim()">{{ store.working ? 'Saving…' : 'Save' }}</button>
-          </div>
-        </form>
-      } @else {
-        <dl class="rows">
-          <dt>Name</dt><dd>{{ p.name }}</dd>
-          <dt>Location</dt><dd class="inline"><lucide-icon [img]="icons.Building2" [size]="14"></lucide-icon> {{ store.planLocation(p) }}</dd>
-          <dt>Type</dt><dd>{{ p.type }}</dd>
-          <dt>File</dt>
-          <dd class="inline">
-            {{ p.fileName }} ({{ p.sizeMb }} MB)
-            <button type="button" class="icon-btn icon-btn--bare" aria-label="Download file" (click)="download(p)">
-              <lucide-icon [img]="icons.Download" [size]="14"></lucide-icon>
-            </button>
-          </dd>
-          <dt>Version</dt><dd>{{ p.version }}</dd>
-          <dt>Status</dt><dd><span class="pill" [attr.data-tone]="tone(p.status)"><i></i>{{ p.status }}</span></dd>
-          <dt>Dimensions</dt><dd>{{ p.dimensions }}</dd>
-          <dt>Scale</dt><dd>{{ p.scale }}</dd>
-          <dt>{{ p.status === 'Published' ? 'Published On' : 'Updated On' }}</dt><dd>{{ date(p.status === 'Published' ? (p.publishedAt ?? p.updated) : p.updated) }} {{ time(p.status === 'Published' ? (p.publishedAt ?? p.updated) : p.updated) }}</dd>
-          <dt>{{ p.status === 'Published' ? 'Published By' : 'Updated By' }}</dt><dd>{{ (p.status === 'Published' ? (p.publishedBy ?? p.updatedBy) : p.updatedBy) || '—' }}</dd>
-        </dl>
-        <div class="action-grid">
-          <button type="button" class="btn btn--outline" (click)="edit(p)"><lucide-icon [img]="icons.Pencil" [size]="14"></lucide-icon> Edit Details</button>
-          <button type="button" class="btn btn--outline" (click)="open(p, 'zones-geofences')"><lucide-icon [img]="icons.Layers" [size]="14"></lucide-icon> Manage Zones</button>
-          <button type="button" class="btn btn--outline btn--full" (click)="open(p, 'map-library')"><lucide-icon [img]="icons.Eye" [size]="14"></lucide-icon> View on Map</button>
         </div>
+
+        <div class="fp-actions">
+          <button type="button" class="btn btn--primary" [disabled]="!changed || store.working" (click)="update()"><lucide-icon [img]="icons.Upload" [size]="15"></lucide-icon> Update Plan</button>
+          <button type="button" class="btn" [disabled]="store.working" (click)="replaceOpen = true"><lucide-icon [img]="icons.ArrowLeftRight" [size]="15"></lucide-icon> Replace File</button>
+        </div>
+      } @else {
+        <p class="empty">No published floor plan on this location.</p>
       }
     } @else {
-      <p class="empty">{{ emptyText }}</p>
+      <div class="rform">
+        <b class="fp-sub">Layers</b>
+        @for (l of store.layers; track l.id) {
+          <label class="check-row">
+            <input type="checkbox" [ngModel]="l.enabled" (ngModelChange)="store.setLayerEnabled(l.id, $event)" [disabled]="!plan || l.locked || store.working" />
+            <lucide-icon [img]="l.icon" [size]="15"></lucide-icon>
+            {{ l.name }}
+          </label>
+        }
+        <b class="fp-sub">On the map</b>
+        <label class="check-row"><input type="checkbox" [(ngModel)]="show.zones" /> Zones</label>
+        <label class="check-row"><input type="checkbox" [(ngModel)]="show.devices" /> Devices</label>
+        <label class="check-row"><input type="checkbox" [(ngModel)]="show.assets" /> Assets</label>
+        <label class="check-row"><input type="checkbox" [(ngModel)]="show.labels" /> Labels</label>
+        <div class="fp-links">
+          <button type="button" class="btn btn--outline" (click)="goTo.emit('layers')"><lucide-icon [img]="icons.Layers" [size]="15"></lucide-icon> Manage Layers</button>
+          <button type="button" class="btn" (click)="goTo.emit('settings')"><lucide-icon [img]="icons.Settings" [size]="15"></lucide-icon> Map Settings</button>
+        </div>
+      </div>
     }
   </aside>
 </div>
 
-@if (uploadOpen) {
-  <app-upload-dialog (done)="uploaded()" (cancel)="uploadOpen = false"></app-upload-dialog>
+@if (replaceOpen) {
+  <app-upload-dialog mode="version" (done)="replaced($event)" (cancel)="replaceOpen = false"></app-upload-dialog>
 }

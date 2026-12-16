@@ -1,0 +1,350 @@
+/* Zones & Geofences: lists | map + table | zone details. Layout follows the tab's own width (container queries). */
+:host {
+  display: block;
+  container: zg / inline-size;
+}
+
+.zg {
+  display: grid;
+  grid-template-columns: 250px minmax(0, 1fr) 320px;
+  gap: 14px;
+  align-items: start;
+}
+
+.zg > .panel {
+  padding: 14px;
+  border-radius: 14px;
+}
+
+/* ===== Left ===== */
+.zg-side {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.zg-select {
+  width: 100%;
+  height: 40px;
+  padding: 0 32px 0 12px;
+  border: 1px solid var(--adm-border);
+  border-radius: 10px;
+  background: #fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%23111827' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E") no-repeat right 12px center;
+  font: inherit;
+  font-size: 0.844rem;
+  font-weight: 500;
+  color: #0f172a;
+  appearance: none;
+  cursor: pointer;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.zg-search-row {
+  display: flex;
+  gap: 8px;
+}
+
+.zg-search {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 38px;
+  padding: 0 12px;
+  border: 1px solid var(--adm-border);
+  border-radius: 10px;
+  color: #94a3b8;
+  background: #fff;
+}
+
+.zg-search input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  font: inherit;
+  color: #0f172a;
+}
+
+.zg-icon {
+  display: inline-grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: #334155;
+  cursor: pointer;
+}
+
+.zg-icon:hover {
+  background: var(--adm-purple-soft);
+  color: #4f2bd8;
+}
+
+.zg-icon--box {
+  width: 38px;
+  height: 38px;
+  border: 1px solid var(--adm-border);
+  border-radius: 10px;
+}
+
+.zg-icon.on {
+  border-color: #4f2bd8;
+  color: #4f2bd8;
+  background: var(--adm-purple-soft);
+}
+
+.zg-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.zg-chips button {
+  padding: 4px 10px;
+  border: 1px solid var(--adm-border);
+  border-radius: 999px;
+  background: #fff;
+  font: inherit;
+  font-size: 0.719rem;
+  cursor: pointer;
+}
+
+.zg-chips button.on {
+  background: #4f2bd8;
+  border-color: #4f2bd8;
+  color: #fff;
+}
+
+.zg-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 6px;
+  padding-top: 10px;
+  border-top: 1px solid #f1f2f6;
+}
+
+.zg-head h3 {
+  margin: 0;
+  font-size: 0.938rem;
+  font-weight: 700;
+}
+
+.zg-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  max-height: 260px;
+  overflow: auto;
+}
+
+.zg-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  height: 36px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  font: inherit;
+  color: #1e293b;
+  text-align: left;
+  cursor: pointer;
+}
+
+.zg-item:hover {
+  background: #faf9fe;
+}
+
+.zg-item.active {
+  background: var(--adm-purple-soft);
+  color: #4f2bd8;
+  font-weight: 600;
+}
+
+.zg-swatch {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  border: 2px solid;
+  border-radius: 4px;
+}
+
+.zg-item__name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.zg-count {
+  flex: none;
+  min-width: 22px;
+  padding: 1px 7px;
+  border-radius: 6px;
+  background: #f1f5f9;
+  font-size: 0.719rem;
+  text-align: center;
+  color: #475569;
+}
+
+.zg-item.active .zg-count {
+  background: #fff;
+  color: #4f2bd8;
+}
+
+.zg-geo-icon {
+  flex: none;
+  color: #7c3aed;
+}
+
+.zg-status {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: var(--adm-green-soft);
+  color: #059669;
+  font-size: 0.688rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.zg-status.off {
+  background: #f1f5f9;
+  color: #64748b;
+}
+
+.zg-empty {
+  padding: 8px;
+  color: var(--adm-muted);
+  font-size: 0.781rem;
+  line-height: 1.45;
+}
+
+.zg-picker {
+  min-width: 200px;
+  max-height: 260px;
+  overflow: auto;
+}
+
+.zg-picker small {
+  display: block;
+  padding: 4px 10px 6px;
+  color: var(--adm-muted);
+}
+
+/* ===== Centre ===== */
+.zg-centre {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+}
+
+/* The map card grows with its header / tool rows (they wrap on narrow screens); the map itself has the height,
+   so nothing spills out of the card */
+.zg-centre app-map-viewer {
+  height: auto;
+}
+
+.zg-centre app-map-canvas {
+  flex: none;
+  height: clamp(360px, calc(100vh - 420px), 560px);
+}
+
+.zg-table {
+  padding: 10px 14px 14px;
+  border-radius: 14px;
+}
+
+.zg-table__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 8px;
+  border-bottom: 1px solid var(--adm-border);
+}
+
+.zg-tabs {
+  display: flex;
+}
+
+.zg-tabs button {
+  padding: 10px 18px;
+  margin-bottom: -1px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: none;
+  font: inherit;
+  font-weight: 600;
+  color: #475569;
+  cursor: pointer;
+}
+
+.zg-tabs button.active {
+  color: #4f2bd8;
+  border-bottom-color: #4f2bd8;
+}
+
+.zg-table__scroll {
+  overflow-x: auto;
+}
+
+.zg-table td,
+.zg-table th {
+  white-space: nowrap;
+}
+
+.zg-code {
+  color: #4f2bd8;
+  font-weight: 600;
+}
+
+.zg-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+/* ===== Right ===== */
+.zg-details {
+  position: sticky;
+  top: 12px;
+}
+
+.zg-details .rtabs button.active {
+  color: #4f2bd8;
+  border-bottom-color: #4f2bd8;
+}
+
+/* ===== Narrower page ===== */
+@container zg (max-width: 1240px) {
+  .zg {
+    grid-template-columns: 230px minmax(0, 1fr);
+  }
+
+  .zg-details {
+    grid-column: 1 / -1;
+    position: static;
+  }
+}
+
+@container zg (max-width: 760px) {
+  .zg {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

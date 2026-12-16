@@ -14,6 +14,71 @@
     <h1>Maps &amp; Floor Plans</h1>
     <p>Upload, manage floor plans, draw zones, and plot assets &amp; devices across your locations.</p>
   </div>
+  @if (active === 'zones-geofences') {
+    <div class="page-head__actions">
+      <button type="button" class="btn btn--outline head-btn" (click)="$event.stopPropagation(); store.zoneRequest.next('zone')"><lucide-icon [img]="icons.Plus" [size]="17"></lucide-icon> Create Zone</button>
+      <button type="button" class="btn btn--primary head-btn" (click)="$event.stopPropagation(); store.zoneRequest.next('geofence')"><lucide-icon [img]="icons.Plus" [size]="17"></lucide-icon> Create Geofence</button>
+    </div>
+  }
+  @if (active === 'settings') {
+    <div class="page-head__actions">
+      <button type="button" class="btn btn--primary head-btn" [disabled]="store.working" (click)="store.settingsRequest.next('save')"><lucide-icon [img]="icons.Check" [size]="17"></lucide-icon> Save Changes</button>
+      <button type="button" class="btn btn--outline head-btn" [disabled]="store.working" (click)="store.settingsRequest.next('reset')"><lucide-icon [img]="icons.RotateCcw" [size]="17"></lucide-icon> Reset to Default</button>
+    </div>
+  }
+  @if (active === 'layers') {
+    <div class="page-head__actions">
+      <button type="button" class="btn btn--primary head-btn" (click)="store.notify('The maps API has a fixed set of layers - custom layers are not supported yet')"><lucide-icon [img]="icons.Plus" [size]="17"></lucide-icon> Create Layer</button>
+    </div>
+  }
+  @if (active === 'device-asset-plotting') {
+    <div class="page-head__actions">
+      <button type="button" class="btn btn--outline head-btn" [disabled]="store.working" (click)="$event.stopPropagation(); store.plotRequest.next('auto')"><lucide-icon [img]="icons.MapPinned" [size]="17"></lucide-icon> Auto Plot (Bulk)</button>
+      <div class="dd dd--right">
+        <button type="button" class="btn btn--primary head-btn" aria-haspopup="menu" [attr.aria-expanded]="bulkMenu" (click)="toggleBulkMenu($event)"><lucide-icon [img]="icons.Plus" [size]="17"></lucide-icon> Plot Device / Asset <lucide-icon [img]="icons.ChevronDown" [size]="16"></lucide-icon></button>
+        @if (bulkMenu) {
+          <div class="menu head-plot-menu" role="menu">
+            @for (i of store.unplotted; track i.id) {
+              <button type="button" role="menuitem" (click)="store.plotRequest.next(i.id)">{{ i.kind === 'device' ? 'Device' : 'Asset' }} · {{ i.name }} ({{ i.code }})</button>
+            } @empty {
+              <button type="button" role="menuitem" disabled>Everything on this floor is plotted</button>
+            }
+          </div>
+        }
+      </div>
+    </div>
+  }
+  @if (active === 'floor-plans') {
+    <div class="page-head__actions">
+      <button type="button" class="btn btn--primary head-btn" (click)="uploadOpen = true"><lucide-icon [img]="icons.Plus" [size]="17"></lucide-icon> Create Floor Plan</button>
+      <div class="dd dd--right">
+        <button type="button" class="btn head-btn head-btn--plain" aria-haspopup="menu" [attr.aria-expanded]="bulkMenu" (click)="toggleBulkMenu($event)">Bulk Actions <lucide-icon [img]="icons.ChevronDown" [size]="16"></lucide-icon></button>
+        @if (bulkMenu) {
+          <div class="menu" role="menu">
+            <button type="button" role="menuitem" [disabled]="!draftsHere.length || store.working" (click)="publishDraftsHere()">Publish drafts on this location ({{ draftsHere.length }})</button>
+            <button type="button" role="menuitem" (click)="goTo('versions-publishing')">Versions &amp; Publishing</button>
+            <button type="button" role="menuitem" (click)="goTo('map-library')">All maps in Map Library</button>
+          </div>
+        }
+      </div>
+    </div>
+  }
+  @if (active === 'map-library') {
+    <div class="page-head__actions">
+      <button type="button" class="btn btn--outline head-btn" (click)="importGis()"><lucide-icon [img]="icons.MapPin" [size]="17"></lucide-icon> Import from GIS</button>
+      <div class="dd dd--right head-split">
+        <button type="button" class="btn btn--primary head-btn head-split__main" (click)="uploadOpen = true"><lucide-icon [img]="icons.Plus" [size]="17"></lucide-icon> Upload Map</button>
+        <button type="button" class="btn btn--primary head-btn head-split__caret" aria-label="More upload options" (click)="toggleUploadMenu($event)"><lucide-icon [img]="icons.ChevronDown" [size]="16"></lucide-icon></button>
+        @if (uploadMenu) {
+          <div class="menu" role="menu">
+            <button type="button" role="menuitem" (click)="uploadOpen = true">Upload floor plan</button>
+            <button type="button" role="menuitem" (click)="goTo('versions-publishing')">Upload new version</button>
+            <button type="button" role="menuitem" (click)="goTo('floor-plans')">Manage floor plans</button>
+          </div>
+        }
+      </div>
+    </div>
+  }
 </header>
 
 <nav class="maps-tabs" role="tablist" aria-label="Maps & Floor Plans">
@@ -37,7 +102,11 @@
   @case ('device-asset-plotting') { <app-maps-plotting></app-maps-plotting> }
   @case ('layers') { <app-maps-layers></app-maps-layers> }
   @case ('versions-publishing') { <app-maps-versions></app-maps-versions> }
-  @case ('settings') { <app-maps-settings></app-maps-settings> }
+  @case ('settings') { <app-maps-settings (goTo)="goTo($any($event))"></app-maps-settings> }
+}
+
+@if (uploadOpen) {
+  <app-upload-dialog (done)="uploadOpen = false" (cancel)="uploadOpen = false"></app-upload-dialog>
 }
 
 @if (store.toast) {

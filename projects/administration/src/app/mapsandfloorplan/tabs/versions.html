@@ -1,212 +1,236 @@
-<div class="mws">
-  <aside class="side">
-    <section class="panel panel--grow">
-      <app-site-tree></app-site-tree>
+<div class="vp">
+  <!-- ===== Left: select map + current status ===== -->
+  <div class="vp-left">
+    <section class="panel vp-card">
+      <h3 class="vp-title">Select Map</h3>
+      <label class="vp-pick">
+        <lucide-icon [img]="icons.Building" [size]="16"></lucide-icon>
+        <select aria-label="Site / building" [ngModel]="parentId" (ngModelChange)="pickParent($event)">
+          <option value="" disabled>Select location</option>
+          @for (p of parents; track p.id) { <option [value]="p.id">{{ parentLabel(p.label) }}</option> }
+        </select>
+      </label>
+      <label class="vp-pick">
+        <lucide-icon [img]="icons.Layers" [size]="16"></lucide-icon>
+        <select aria-label="Floor" [ngModel]="store.selectedFloorId" (ngModelChange)="pickFloor($event)">
+          @if (!floorsHere.length) { <option [value]="parentId">No floors – whole location</option> }
+          @for (f of floorsHere; track f.id) { <option [value]="f.id">{{ floorLabel(f.id) }}</option> }
+        </select>
+      </label>
+      <button type="button" class="btn vp-upload" [disabled]="!store.currentPlan || store.working" (click)="uploadOpen = true">
+        <lucide-icon [img]="icons.CloudUpload" [size]="16"></lucide-icon> Upload New Version
+      </button>
     </section>
 
-    <button type="button" class="btn btn--primary" [disabled]="!store.currentPlan || store.working" (click)="uploadOpen = true">
-      <lucide-icon [img]="icons.CloudUpload" [size]="16"></lucide-icon> Upload New Version
-    </button>
-
-    @if (store.currentPlan; as p) {
-      <section class="panel">
-        <h3 class="sub-panel__title">Map Information</h3>
-        <dl class="rows">
-          <dt>Name</dt><dd>{{ store.floorTitle() }}</dd>
-          <dt>Type</dt><dd>{{ p.type }}</dd>
-          <dt>Format</dt><dd>{{ p.format }}</dd>
-          <dt>Current Version</dt>
-          <dd><span class="pill" data-tone="green">{{ store.currentVersion?.version ?? p.version }} ({{ store.currentVersion?.status ?? p.status }})</span></dd>
-          <dt>Size</dt><dd>{{ p.sizeMb }} MB</dd>
-          <dt>Dimensions</dt><dd>{{ p.dimensions }}</dd>
+    <section class="panel vp-card">
+      <h3 class="vp-title">Current Status</h3>
+      @if (published; as p) {
+        <span class="vp-badge" data-tone="green">Published ({{ p.version }})</span>
+        <dl class="vp-meta">
+          <dt>Published On:</dt><dd>{{ stamp(store.currentPlan?.publishedAt) }}</dd>
+          <dt>Published By:</dt><dd>{{ store.currentPlan?.publishedBy || p.uploadedBy || '-' }}</dd>
         </dl>
-      </section>
-    }
-  </aside>
+      } @else {
+        <span class="vp-badge" data-tone="grey">Not published</span>
+        <p class="vp-note">{{ store.versionsLoading ? 'Loading versions…' : store.currentPlan ? 'No version of this map is published yet.' : 'No floor plan for this location - upload one first.' }}</p>
+      }
+    </section>
+  </div>
 
-  <section class="panel" aria-label="Versions">
-    <header class="map-head">
-      <span class="map-head__icon"><lucide-icon [img]="icons.Building2" [size]="20"></lucide-icon></span>
-      <div class="map-head__text">
-        <h2>
-          {{ store.floorTitle() }}
-          @if (store.currentVersion; as cv) { <span class="pill" data-tone="green">Published {{ cv.version }}</span> }
-        </h2>
-        <p>Type: {{ store.currentPlan?.type ?? 'Floor Plan' }} | Location: {{ store.locationLabel() }}</p>
-      </div>
-      <div class="map-head__actions">
-        <button type="button" class="btn btn--sm btn--outline" (click)="previewOpen = true"><lucide-icon [img]="icons.Eye" [size]="14"></lucide-icon> Preview</button>
-        <button type="button" class="btn btn--sm btn--primary" [disabled]="!store.currentPlan || store.working" (click)="uploadOpen = true">Upload New Version</button>
-        <div class="dd dd--right">
-          <button type="button" class="icon-btn" aria-label="More actions" (click)="toggleHeadMenu($event)"><lucide-icon [img]="icons.Ellipsis" [size]="16"></lucide-icon></button>
-          @if (headMenuOpen) {
-            <div class="menu" role="menu">
-              
-              <button type="button" role="menuitem" (click)="rightTab = 'access'">Publishing &amp; access</button>
-            </div>
-          }
-        </div>
-      </div>
+  <!-- ===== Centre: version comparison ===== -->
+  <section class="panel vp-compare">
+    <header class="vp-compare__head">
+      <h3 class="vp-title">Version Comparison:</h3>
+      @if (base; as b) { <span class="vp-badge" [attr.data-tone]="b.status === 'Published' ? 'green' : 'purple'">{{ b.version }} ({{ b.status }})</span> }
+      <span class="vp-vs">vs</span>
+      @if (selected; as s) { <span class="vp-badge" [attr.data-tone]="s.status === 'Published' ? 'green' : 'purple'">{{ s.version }} ({{ s.status }})</span> }
     </header>
 
-    <div class="mstats">
-      <div class="stat">
-        <span class="stat__icon"><lucide-icon [img]="icons.Layers" [size]="20"></lucide-icon></span>
-        <span class="stat__body"><span class="stat__value">{{ store.versions.length }}</span><span class="stat__label">Total Versions</span></span>
+    @if (store.versions.length) {
+      <div class="vp-panes">
+        @for (side of ['base', 'selected']; track side) {
+          @if (side === 'base' ? base : selected; as v) {
+            <div class="vp-pane">
+              <div class="vp-pane__bar">
+                <label class="vp-vselect">
+                  <select [attr.aria-label]="side === 'base' ? 'Compare from version' : 'Compare to version'" [ngModel]="v.version" (ngModelChange)="pickVersion(side, $event)">
+                    @for (o of store.versions; track o.version) { <option [value]="o.version">{{ o.version }} – {{ o.status }}</option> }
+                  </select>
+                  <span class="vp-vselect__text">{{ v.version }} – <span class="vp-dot" [attr.data-tone]="tone(v.status)">{{ v.status }}</span></span>
+                </label>
+                <button type="button" class="vp-icon vp-icon--box" aria-label="Full screen preview" (click)="preview = v"><lucide-icon [img]="icons.Maximize" [size]="16"></lucide-icon></button>
+              </div>
+              <div class="vp-map">
+                <app-map-canvas [preview]="true" [fileUrl]="v.fileUrl" [fileFormat]="v.format"></app-map-canvas>
+              </div>
+            </div>
+          }
+        }
       </div>
-      <div class="stat">
-        <span class="stat__icon" data-tone="green"><lucide-icon [img]="icons.CircleCheck" [size]="20"></lucide-icon></span>
-        <span class="stat__body"><span class="stat__value">{{ store.versionCount('Published') }}</span><span class="stat__label">Published</span></span>
-      </div>
-      <div class="stat">
-        <span class="stat__icon"><lucide-icon [img]="icons.Clock" [size]="20"></lucide-icon></span>
-        <span class="stat__body"><span class="stat__value">{{ store.versionCount('Draft') }}</span><span class="stat__label">Draft</span></span>
-      </div>
-      <div class="stat">
-        <span class="stat__icon" data-tone="blue"><lucide-icon [img]="icons.RefreshCw" [size]="20"></lucide-icon></span>
-        <span class="stat__body"><span class="stat__value">{{ store.versionCount('Archived') }}</span><span class="stat__label">Archived</span></span>
-      </div>
-    </div>
 
-    <div class="table-wrap">
+      @if (selected; as s) {
+        <div class="vp-changes">
+          <lucide-icon class="vp-changes__icon" [img]="icons.GitCompareArrows" [size]="18"></lucide-icon>
+          <div>
+            <b>Changes in {{ s.version }} ({{ s.status }})</b>
+            <ul>
+              @for (c of s.changes; track $index) { <li>{{ c }}</li> } @empty { <li>No change notes for this version.</li> }
+            </ul>
+          </div>
+        </div>
+      }
+    } @else {
+      <p class="empty">{{ store.versionsLoading ? 'Loading versions…' : store.currentPlan ? 'No versions yet.' : 'No floor plan for this location - upload one first.' }}</p>
+    }
+  </section>
+
+  <!-- ===== Right: version details + workflow ===== -->
+  <div class="vp-right">
+    <section class="panel vp-card">
+      @if (selected; as v) {
+        <header class="vp-card__head">
+          <h3 class="vp-title">Version Details – {{ v.version }}</h3>
+          <span class="vp-badge" [attr.data-tone]="v.status === 'Draft' ? 'yellow' : tone(v.status)">{{ v.status }}</span>
+        </header>
+        <dl class="vp-details">
+          <dt><lucide-icon [img]="icons.Layers" [size]="15"></lucide-icon> Version</dt><dd>{{ v.version }}</dd>
+          <dt><lucide-icon [img]="icons.CalendarDays" [size]="15"></lucide-icon> Created On</dt><dd>{{ stamp(v.uploadedOn) }}</dd>
+          <dt><lucide-icon [img]="icons.User" [size]="15"></lucide-icon> Created By</dt><dd>{{ v.uploadedBy || '-' }}</dd>
+          <dt class="vp-details__wide"><lucide-icon [img]="icons.FilePen" [size]="15"></lucide-icon> Change Summary</dt>
+        </dl>
+        <textarea class="vp-summary" rows="3" aria-label="Change summary" [ngModel]="summary(v)" readonly></textarea>
+      } @else {
+        <h3 class="vp-title">Version Details</h3>
+        <p class="vp-note">Select a version.</p>
+      }
+    </section>
+
+    <section class="panel vp-card">
+      <header class="vp-card__head">
+        <h3 class="vp-title">Publishing Workflow</h3>
+        <button type="button" class="vp-icon" [class.on]="showAccess" aria-label="Publishing settings" title="Publishing settings" (click)="showAccess = !showAccess"><lucide-icon [img]="icons.Settings2" [size]="16"></lucide-icon></button>
+      </header>
+
+      @if (showAccess) {
+        <div class="vp-access">
+          <label class="vp-field"><span>Who can view published maps</span>
+            <select class="vp-control" [(ngModel)]="access.audience">
+              <option>All Users</option>
+              <option>Selected Roles</option>
+              <option>Administrators Only</option>
+            </select>
+          </label>
+          <label class="vp-toggle">Require approval to publish <span class="switch"><input type="checkbox" [(ngModel)]="access.approval" /><i></i></span></label>
+          <label class="vp-toggle">Allow download of map files <span class="switch"><input type="checkbox" [(ngModel)]="access.download" /><i></i></span></label>
+          <label class="vp-toggle">Watermark published maps <span class="switch"><input type="checkbox" [(ngModel)]="access.watermark" /><i></i></span></label>
+          <div class="vp-buttons">
+            <button type="button" class="btn btn--primary" [disabled]="store.working" (click)="saveAccess()">{{ store.working ? 'Saving…' : 'Save' }}</button>
+            <button type="button" class="btn" (click)="showAccess = false">Cancel</button>
+          </div>
+        </div>
+      } @else {
+        <ol class="vp-steps">
+          <li [attr.data-state]="step('Draft')"><span class="vp-step__dot">@if (step('Draft') === 'done') { <lucide-icon [img]="icons.Check" [size]="13"></lucide-icon> }</span>Draft</li>
+          <li [attr.data-state]="step('Review')"><span class="vp-step__dot">@if (step('Review') === 'done') { <lucide-icon [img]="icons.Check" [size]="13"></lucide-icon> }</span>Under Review</li>
+          <li [attr.data-state]="step('Approved')"><span class="vp-step__dot">@if (step('Approved') === 'done') { <lucide-icon [img]="icons.Check" [size]="13"></lucide-icon> }</span>Approved</li>
+          <li [attr.data-state]="step('Published')"><span class="vp-step__dot">@if (step('Published') === 'done') { <lucide-icon [img]="icons.Check" [size]="13"></lucide-icon> }</span>Published</li>
+        </ol>
+
+        @if (selected; as v) {
+          <button type="button" class="btn btn--primary vp-wide" [disabled]="v.status !== 'Draft' || store.working" (click)="submitForReview()">
+            <lucide-icon [img]="icons.Send" [size]="16"></lucide-icon> Submit for Review
+          </button>
+          <div class="vp-buttons">
+            <button type="button" class="btn" [disabled]="(v.current && v.status === 'Published') || store.working" (click)="publish(v)"><lucide-icon [img]="icons.CloudUpload" [size]="15"></lucide-icon> Publish Now</button>
+            <button type="button" class="btn" [disabled]="store.working" (click)="restore(v)"><lucide-icon [img]="icons.Copy" [size]="15"></lucide-icon> Restore as Draft</button>
+          </div>
+        }
+      }
+    </section>
+  </div>
+
+  <!-- ===== Bottom: version history ===== -->
+  <section class="panel vp-history">
+    <header class="vp-history__head">
+      <h3 class="vp-title">Version History ({{ store.floorTitle() }})</h3>
+      <span class="vp-history__tools">
+        <label class="vp-search">
+          <lucide-icon [img]="icons.Search" [size]="15"></lucide-icon>
+          <input placeholder="Search versions..." aria-label="Search versions" [(ngModel)]="search" />
+        </label>
+        <span class="dd dd--right">
+          <button type="button" class="vp-icon vp-icon--box" [class.on]="showFilter || statusFilter" aria-label="Filter by status" (click)="$event.stopPropagation(); showFilter = !showFilter"><lucide-icon [img]="icons.ListFilter" [size]="16"></lucide-icon></button>
+          @if (showFilter) {
+            <div class="menu" role="menu" (click)="$event.stopPropagation()">
+              @for (s of statusFilters; track s) {
+                <button type="button" role="menuitemradio" [attr.aria-checked]="statusFilter === s" [class.active]="statusFilter === s" (click)="statusFilter = s; showFilter = false">{{ s || 'All statuses' }}</button>
+              }
+            </div>
+          }
+        </span>
+        <button type="button" class="btn btn--sm vp-export" (click)="exportCsv()"><lucide-icon [img]="icons.Download" [size]="15"></lucide-icon> Export</button>
+      </span>
+    </header>
+
+    <div class="vp-table">
       <table class="table">
         <thead>
           <tr>
-            <th></th>
-            <th>Version</th>
-            <th>Status</th>
-            <th>Changes / Description</th>
-            <th>Uploaded By</th>
-            <th>Uploaded On</th>
-            <th class="center">Actions</th>
+            <th class="vp-check"><input type="checkbox" aria-label="Select all versions" [checked]="allChecked" (change)="toggleAll()" /></th>
+            <th>Version</th><th>Status</th><th>Change Summary</th><th>Created By</th><th>Created On</th><th>Published On</th><th class="center">Actions</th>
           </tr>
         </thead>
         <tbody>
-          @for (v of paged; track v.version) {
-            <tr class="clickable" [class.is-selected]="v.version === selected?.version" (click)="selectedVersion = v.version">
-              <td></td>
-              <td>
-                <div class="name-cell">
-                  <app-map-canvas class="thumb" [preview]="true" [fileUrl]="v.fileUrl" [fileFormat]="v.format"></app-map-canvas>
-                  <span><b>{{ v.version }}</b>@if (v.current) { <span class="pill" data-tone="purple">Current</span> }</span>
-                </div>
-              </td>
-              <td><span class="pill" [attr.data-tone]="tone(v.status)">{{ v.status }}</span></td>
-              <td><ul class="changes">@for (c of v.changes; track $index) { <li>{{ c }}</li> }</ul></td>
-              <td>{{ v.uploadedBy }}</td>
-              <td>{{ date(v.uploadedOn) }}<br /><small class="muted">{{ time(v.uploadedOn) }}</small></td>
+          @for (v of rows; track v.version) {
+            <tr class="clickable" [class.is-selected]="v.version === selected?.version" (click)="select(v)">
+              <td class="vp-check" (click)="$event.stopPropagation()"><input type="checkbox" [attr.aria-label]="'Select ' + v.version" [checked]="checked.has(v.version)" (change)="toggleCheck(v.version)" /></td>
+              <td><b class="vp-ver">{{ v.version }}</b></td>
+              <td><span class="vp-dot vp-dot--pill" [attr.data-tone]="tone(v.status)">{{ v.status }}</span></td>
+              <td class="vp-sum">{{ summary(v) }}</td>
+              <td>{{ v.uploadedBy || '-' }}</td>
+              <td>{{ stamp(v.uploadedOn) }}</td>
+              <td>{{ publishedOn(v) }}</td>
               <td (click)="$event.stopPropagation()">
-                <div class="row-actions">
-                  <button type="button" class="icon-btn" aria-label="Preview" (click)="selectedVersion = v.version; previewOpen = true"><lucide-icon [img]="icons.Eye" [size]="15"></lucide-icon></button>
-                  <div class="dd">
-                    <button type="button" class="icon-btn" aria-label="More actions" (click)="toggleMenu($event, v.version)"><lucide-icon [img]="icons.Ellipsis" [size]="15"></lucide-icon></button>
+                <span class="vp-actions">
+                  <button type="button" class="vp-icon" aria-label="Preview" title="Preview" (click)="preview = v"><lucide-icon [img]="icons.Eye" [size]="16"></lucide-icon></button>
+                  @if (v.status === 'Draft') {
+                    <button type="button" class="vp-icon" aria-label="Publish" title="Publish" [disabled]="store.working" (click)="publish(v)"><lucide-icon [img]="icons.Send" [size]="16"></lucide-icon></button>
+                  } @else {
+                    <button type="button" class="vp-icon" aria-label="Restore as new draft" title="Restore as new draft" [disabled]="store.working" (click)="restore(v)"><lucide-icon [img]="icons.Copy" [size]="16"></lucide-icon></button>
+                  }
+                  <span class="dd dd--right">
+                    <button type="button" class="vp-icon" aria-label="More actions" (click)="toggleMenu($event, v.version)"><lucide-icon [img]="icons.Ellipsis" [size]="16"></lucide-icon></button>
                     @if (menuFor === v.version) {
                       <div class="menu" role="menu">
+                        <button type="button" role="menuitem" (click)="select(v); menuFor = null">Compare</button>
                         @if (!v.current || v.status !== 'Published') { <button type="button" role="menuitem" [disabled]="store.working" (click)="publish(v)">Publish</button> }
                         <button type="button" role="menuitem" [disabled]="store.working" (click)="restore(v)">Restore as new draft</button>
                         <button type="button" role="menuitem" (click)="download(v)">Download</button>
-                        
                       </div>
                     }
-                  </div>
-                </div>
+                  </span>
+                </span>
               </td>
             </tr>
+          } @empty {
+            <tr><td colspan="8" class="empty">{{ store.versionsLoading ? 'Loading versions…' : store.versions.length ? 'No versions match.' : store.currentPlan ? 'No versions yet.' : 'No floor plan for this location - upload one first.' }}</td></tr>
           }
         </tbody>
       </table>
     </div>
-
-    <div class="pager">
-      <span>Showing {{ store.versions.length ? page * pageSize + 1 : 0 }}–{{ page * pageSize + paged.length }} of {{ store.versions.length }} versions</span>
-      <span class="pager__pages">
-        Rows per page:
-        <select class="zoom-select" aria-label="Rows per page" [(ngModel)]="pageSize" (ngModelChange)="page = 0">
-          @for (s of pageSizes; track s) { <option [ngValue]="s">{{ s }}</option> }
-        </select>
-        <button type="button" class="page-btn" aria-label="Previous page" [disabled]="page === 0" (click)="page = page - 1"><lucide-icon [img]="icons.ChevronLeft" [size]="14"></lucide-icon></button>
-        @for (n of pages; track n) { <button type="button" class="page-btn" [class.active]="n === page" (click)="page = n">{{ n + 1 }}</button> }
-        <button type="button" class="page-btn" aria-label="Next page" [disabled]="page >= pageCount - 1" (click)="page = page + 1"><lucide-icon [img]="icons.ChevronRight" [size]="14"></lucide-icon></button>
-      </span>
-    </div>
   </section>
-
-  <aside class="panel">
-    <nav class="rtabs" role="tablist">
-      <button type="button" role="tab" [class.active]="rightTab === 'details'" (click)="rightTab = 'details'">Version Details</button>
-      <button type="button" role="tab" [class.active]="rightTab === 'access'" (click)="rightTab = 'access'">Publishing &amp; Access</button>
-    </nav>
-
-    @if (rightTab === 'details') {
-      @if (selected; as v) {
-        <div class="rhead">
-          <span class="rhead__icon" style="border-style: solid"><lucide-icon [img]="icons.Layers" [size]="17"></lucide-icon></span>
-          <h3>Version {{ v.version }}</h3>
-          <span class="pill" [attr.data-tone]="tone(v.status)">{{ v.status }}</span>
-        </div>
-        <div class="preview">
-          <app-map-canvas [preview]="true" [fileUrl]="v.fileUrl" [fileFormat]="v.format"></app-map-canvas>
-          <button type="button" class="icon-btn" aria-label="Preview larger" (click)="previewOpen = true"><lucide-icon [img]="icons.Maximize2" [size]="13"></lucide-icon></button>
-        </div>
-        <dl class="rows">
-          <dt>Version Ref.</dt><dd>{{ v.version }}</dd>
-          <dt>Status</dt><dd><span class="pill" [attr.data-tone]="tone(v.status)">{{ v.status }}</span></dd>
-          <dt>Uploaded On</dt><dd>{{ date(v.uploadedOn) }} {{ time(v.uploadedOn) }}</dd>
-          <dt>Uploaded By</dt><dd>{{ v.uploadedBy || '—' }}</dd>
-          <dt>File Name</dt><dd>{{ v.fileName }}</dd>
-          <dt>File Size</dt><dd>{{ v.sizeMb }} MB</dd>
-          <dt>Dimensions</dt><dd>{{ store.currentPlan?.dimensions }}</dd>
-          <dt>Scale</dt><dd>{{ store.currentPlan?.scale }}</dd>
-        </dl>
-        <div class="field" style="margin-top: 12px">
-          <label for="vr-desc">Description</label>
-          <textarea id="vr-desc" rows="3" [ngModel]="v.description" readonly></textarea>
-        </div>
-        <div class="action-grid" style="grid-template-columns: repeat(3, minmax(0, 1fr))">
-          <button type="button" class="btn btn--outline btn--sm" [disabled]="store.working" (click)="restore(v)"><lucide-icon [img]="icons.FileText" [size]="13"></lucide-icon> Restore</button>
-          <button type="button" class="btn btn--outline btn--sm" [disabled]="store.working" (click)="publish(v)"><lucide-icon [img]="icons.RefreshCw" [size]="13"></lucide-icon> {{ v.current ? 'Republish' : 'Publish' }}</button>
-          <button type="button" class="btn btn--outline btn--sm" (click)="download(v)"><lucide-icon [img]="icons.Archive" [size]="13"></lucide-icon> Download</button>
-        </div>
-      } @else {
-        <p class="empty">{{ store.versions.length ? 'Select a version.' : emptyText }}</p>
-      }
-    } @else {
-      <div class="rform">
-        <div class="field">
-          <label for="ac-aud">Who can view published maps</label>
-          <select id="ac-aud" [(ngModel)]="access.audience">
-            <option value="" disabled>Select Map Visibility</option>
-            <option>All Users</option>
-            <option>Selected Roles</option>
-            <option>Administrators Only</option>
-          </select>
-        </div>
-        @if (access.audience === 'Selected Roles') {
-          <div class="checks">
-            @for (r of roles; track r) {
-              <label class="check-row"><input type="checkbox" [checked]="access.roles.includes(r)" (change)="toggleRole(r)" /> {{ r }}</label>
-            }
-          </div>
-        }
-        <label class="check-row">Require approval to publish<span class="map-tools__spacer"></span><span class="switch"><input type="checkbox" [(ngModel)]="access.approval" aria-label="Require approval" /><i></i></span></label>
-        <label class="check-row">Allow download of map files<span class="map-tools__spacer"></span><span class="switch"><input type="checkbox" [(ngModel)]="access.download" aria-label="Allow download" /><i></i></span></label>
-        <label class="check-row">Watermark published maps<span class="map-tools__spacer"></span><span class="switch"><input type="checkbox" [(ngModel)]="access.watermark" aria-label="Watermark" /><i></i></span></label>
-        <div class="rfoot"><button type="button" class="btn btn--primary" [disabled]="store.working" (click)="saveAccess()">{{ store.working ? 'Saving…' : 'Save' }}</button></div>
-      </div>
-    }
-  </aside>
 </div>
 
 @if (uploadOpen) {
   <app-upload-dialog mode="version" (done)="uploaded($event)" (cancel)="uploadOpen = false"></app-upload-dialog>
 }
 
-@if (previewOpen) {
-  <div class="overlay" (click)="previewOpen = false">
+@if (preview; as p) {
+  <div class="overlay" (click)="preview = null">
     <div class="modal preview-modal" role="dialog" aria-modal="true" aria-label="Version preview" (click)="$event.stopPropagation()">
-      <h2>{{ store.floorTitle() }} – {{ selected?.version }}</h2>
-      <app-map-canvas [showMinimap]="false" [fileUrl]="selected?.fileUrl ?? null" [fileFormat]="selected?.format ?? null"></app-map-canvas>
-      <div class="rfoot"><button type="button" class="btn" (click)="previewOpen = false">Close</button></div>
+      <h2>{{ store.floorTitle() }} – {{ p.version }}</h2>
+      <app-map-canvas [showMinimap]="false" [fileUrl]="p.fileUrl" [fileFormat]="p.format"></app-map-canvas>
+      <div class="rfoot"><button type="button" class="btn" (click)="preview = null">Close</button></div>
     </div>
   </div>
 }

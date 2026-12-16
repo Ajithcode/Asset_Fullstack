@@ -1,3 +1,8 @@
+@if (store.libraryView === 'map') {
+<div class="map-back">
+  <button type="button" class="btn" (click)="store.libraryView = 'catalog'"><lucide-icon [img]="icons.ArrowLeft" [size]="15"></lucide-icon> Back to Map Library</button>
+  @if (store.currentPlan; as p) { <b>{{ p.name }}</b><span class="map-back__loc">{{ store.planLocation(p) }}</span> }
+</div>
 <div class="mws">
   <aside class="side">
     <section class="panel panel--grow">
@@ -136,6 +141,9 @@
     }
   </aside>
 </div>
+} @else {
+<app-map-catalog (view)="store.libraryView = 'map'" (edit)="goTo.emit('floor-plans')" (upload)="uploadOpen = true"></app-map-catalog>
+}
 
 @if (uploadOpen) {
   <app-upload-dialog (done)="uploaded()" (cancel)="uploadOpen = false"></app-upload-dialog>
