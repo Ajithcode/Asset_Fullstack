@@ -129,6 +129,7 @@ export class IotTrackingOverview implements AfterViewInit, OnDestroy {
   @ViewChild('mapEl') private mapEl?: ElementRef<HTMLDivElement>;
   @ViewChild('chartEl') private chartEl?: ElementRef<HTMLDivElement>;
   private resizeObserver?: ResizeObserver;
+  private resizeTimer?: number;
   private map?: L.Map;
   private markerLayer?: L.LayerGroup;
   private selectedRing?: L.CircleMarker;
@@ -428,19 +429,24 @@ export class IotTrackingOverview implements AfterViewInit, OnDestroy {
 
   ngOnDestroy(): void {
     clearTimeout(this.toastTimer);
+    clearTimeout(this.resizeTimer);
     this.resizeObserver?.disconnect();
     this.map?.remove();
   }
 
   /** The grid columns change width on window resize, breakpoints and sidebar collapse: keep the map tiles and the timeline in step. */
   private observeSizes(): void {
+    // debounced: a resize burst (window drag, sidebar collapse) redraws the map tiles and the timeline once, not on every frame
     this.resizeObserver = new ResizeObserver(() => {
-      this.map?.invalidateSize();
-      const width = this.chartEl?.nativeElement.clientWidth;
-      if (!width) return;
-      const tw = Math.max(TW_MIN, Math.round(width));
-      // ResizeObserver callbacks run outside Angular's zone
-      if (tw !== this.tw) this.zone.run(() => (this.tw = tw));
+      clearTimeout(this.resizeTimer);
+      this.resizeTimer = window.setTimeout(() => {
+        this.map?.invalidateSize();
+        const width = this.chartEl?.nativeElement.clientWidth;
+        if (!width) return;
+        const tw = Math.max(TW_MIN, Math.round(width));
+        // runs outside Angular's zone
+        if (tw !== this.tw) this.zone.run(() => (this.tw = tw));
+      }, 120);
     });
     if (this.mapEl) this.resizeObserver.observe(this.mapEl.nativeElement);
     if (this.chartEl) this.resizeObserver.observe(this.chartEl.nativeElement);
@@ -615,11 +621,31 @@ export class IotTrackingOverview implements AfterViewInit, OnDestroy {
 
   /** Legend entries: only the series the API returned. */
   get timelineSeries() {
-    return SERIES.filter((s) => this.eventSeries.includes(s.key));
+    // memoised: the template reads this on every change-detection pass, so a fresh array each time would rebuild the legend
+    if (this.tlSeriesFor !== this.eventSeries) {
+      this.tlSeriesFor = this.eventSeries;
+      this.tlSeries = SERIES.filter((s) => this.eventSeries.includes(s.key));
+    }
+    return this.tlSeries;
   }
+  private tlSeriesFor: EventSeries[] | null = null;
+  private tlSeries: (typeof SERIES)[number][] = [];
+  private tlMemo: { days: EventDay[] | null; tw: number; hidden: string; series: unknown; value: unknown } | null = null;
+  /** Stable identity for *ngFor: rows are updated in place instead of being destroyed and recreated. */
+  readonly byIdx = (i: number) => i;
 
   /** Chart geometry; null while there is nothing to draw (no response, no dated rows, or no events in the window). */
   get timeline() {
+    // memoised on its inputs (days, width, hidden series, series list): the template reads it several times per change-detection pass
+    const hidden = [...this.hiddenSeries].join(',');
+    const m = this.tlMemo;
+    if (m && m.days === this.eventDays && m.tw === this.tw && m.hidden === hidden && m.series === this.timelineSeries) return m.value as ReturnType<IotTrackingOverview['buildTimeline']>;
+    const value = this.buildTimeline();
+    this.tlMemo = { days: this.eventDays, tw: this.tw, hidden, series: this.timelineSeries, value };
+    return value;
+  }
+
+  buildTimeline() {
     const vals = this.eventDays ?? [];
     const shown = this.timelineSeries;
     if (!vals.length || !shown.length || vals.every((v) => shown.every((s) => !v[s.key]))) return null;

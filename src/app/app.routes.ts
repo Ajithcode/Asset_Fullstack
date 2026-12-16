@@ -6,7 +6,6 @@ import { Signup } from './components/pages/signup/signup/signup';
 import { SectionUnavailable } from './section-unavailable/section-unavailable';
 import { Events } from './components/pages/events/events/events';
 import { Layout } from './components/shared/layout/layout';
-import { Asset360PageComponent } from './components/pages/asset-360/asset-360-page';
 
 import { authGuard } from './components/guard/auth-guard';
 import { moduleGuard } from './components/guard/module-guard';
@@ -54,7 +53,7 @@ export const routes: Routes = [
       // Each main sidebar menu is its own micro-frontend (projects/<name>); its pages are routed inside it
       licensed('Dashboard', { path: 'dashboard', loadChildren: remoteRoutes('dashboard'), canActivate: [moduleGuard('Dashboard')], canActivateChild: [moduleGuard('Dashboard')] }),
       // Asset 360° View of one asset (opened from the Assets360 side panel)
-      licensed('Assets', { path: 'asset-360/:tag', component: Asset360PageComponent, canActivate: [moduleGuard('Assets')], title: 'Asset 360° View' }),
+      licensed('Assets', { path: 'asset-360/:tag', loadComponent: () => import('./components/pages/asset-360/asset-360-page').then((m) => m.Asset360PageComponent), canActivate: [moduleGuard('Assets')], title: 'Asset 360° View' }),
       licensed('Assets', { path: 'assets', loadChildren: remoteRoutes('assets'), canActivate: [moduleGuard('Assets')], canActivateChild: [moduleGuard('Assets')] }),
       // previous floor-plan Locating module (federated remote), kept reachable
       licensed('Tracking & IoT', { path: 'tracking-iot/locating-classic', loadChildren: remoteRoutes('locating'), canActivate: [moduleGuard('Tracking & IoT')], canActivateChild: [moduleGuard('Tracking & IoT')] }),

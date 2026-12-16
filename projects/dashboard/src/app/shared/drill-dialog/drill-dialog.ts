@@ -16,6 +16,8 @@ import { Drill, DrillColumn, DrillRow } from './drill';
   styleUrls: ['./drill-dialog.css'],
 })
 export class DrillDialog {
+  /** Stable identity for *ngFor: rows are updated in place instead of being recreated on every change-detection pass. */
+  readonly byIdx = (i: number) => i;
   readonly icons = { ArrowDown, ArrowUp, ArrowUpDown, ChevronLeft, ChevronRight, Download, Search, X };
   readonly pageSize = 10;
 
