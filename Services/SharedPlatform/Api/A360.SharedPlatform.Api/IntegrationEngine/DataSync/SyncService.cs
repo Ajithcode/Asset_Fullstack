@@ -47,6 +47,8 @@ public sealed class SyncService(
     {
         var job = await jobs.GetVisibleAsync(id, clientId, cancellationToken) ?? throw PlatformException.NotFound("Sync job not found.");
         if (job.Status != SyncJobStatus.Active) throw PlatformException.Conflict($"{job.Code} is inactive.");
+        if (SyncJobSetup.Missing(job) is { Count: > 0 } missing) throw PlatformException.Conflict($"{job.Name} isn't set up yet: add {IntegrationText.Join(missing)}.");
+        if (!SyncJobSetup.Runnable(job)) throw PlatformException.Conflict($"{job.Name} has no API to pull from: it takes records only when the system pushes them in.");
         var now = Now();
         var claimed = await jobs.ClaimAsync(job.Id, now, now.AddMinutes(settings.LeaseMinutes), cancellationToken)
                       ?? throw PlatformException.Conflict($"{job.Code} is running already.");
@@ -57,16 +59,25 @@ public sealed class SyncService(
     public async Task<SyncRun> RunClaimedAsync(SyncJob job, string trigger, string actor, CancellationToken cancellationToken)
     {
         var run = await StartAsync(job, trigger, actor, cancellationToken);
+        if (trigger == IntegrationTriggers.Schedule && job.FailedRunsInARow > 0 && job.FailedRunsInARow <= job.RetryAttempts) run.Retry = job.FailedRunsInARow;
         var watermark = job.Watermark;
         try
         {
-            if (job.Direction == IntegrationDirections.Inbound)
+            if (SyncJobSetup.Missing(job) is { Count: > 0 } missing)
             {
-                watermark = await PullAsync(job, run, cancellationToken);
+                run.Message = $"{job.Code} isn't set up: add {IntegrationText.Join(missing)}.";
             }
             else
             {
-                await SendAsync(job, run, cancellationToken);
+                if (IntegrationDirections.TakesIn(job.Direction) && (job.EndpointCode is not null || job.Direction == IntegrationDirections.Inbound))
+                {
+                    watermark = await PullAsync(job, run, cancellationToken);
+                }
+
+                if (IntegrationDirections.SendsOut(job.Direction) && run.Message is null)
+                {
+                    await SendAsync(job, run, cancellationToken);
+                }
             }
         }
         catch (Exception exception) when (exception is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
@@ -84,7 +95,8 @@ public sealed class SyncService(
     /// <summary>Records a system pushed in (inbound jobs).</summary>
     public async Task<SyncRun> IngestAsync(SyncJob job, IReadOnlyList<JsonNode?> items, string trigger, string actor, CancellationToken cancellationToken)
     {
-        if (job.Direction != IntegrationDirections.Inbound) throw PlatformException.Conflict($"{job.Code} sends records out; it doesn't take them in.");
+        if (!IntegrationDirections.TakesIn(job.Direction)) throw PlatformException.Conflict($"{job.Code} sends records out; it doesn't take them in.");
+        if (SyncJobSetup.Missing(job) is { Count: > 0 } missing) throw PlatformException.Conflict($"{job.Name} isn't set up yet: add {IntegrationText.Join(missing)}.");
         var run = await StartAsync(job, trigger, actor, cancellationToken);
         var watermark = job.Watermark;
         try
@@ -104,8 +116,9 @@ public sealed class SyncService(
     /// <summary>Records to send out (outbound jobs): mapped, and queued when new or changed since last sent.</summary>
     public async Task<SyncBatchResult> StageAsync(SyncJob job, IReadOnlyList<JsonNode?> items, CancellationToken cancellationToken)
     {
-        if (job.Direction != IntegrationDirections.Outbound) throw PlatformException.Conflict($"{job.Code} takes records in; hand records only to outbound jobs.");
-        var (mapped, errors) = MapAll(job, items);
+        if (!IntegrationDirections.SendsOut(job.Direction)) throw PlatformException.Conflict($"{job.Code} takes records in; hand records only to outbound or bi-directional jobs.");
+        if (SyncJobSetup.Missing(job) is { Count: > 0 } missing) throw PlatformException.Conflict($"{job.Name} isn't set up yet: add {IntegrationText.Join(missing)}.");
+        var (mapped, errors, skipped) = MapAll(job, items, SyncJobSetup.StageFields(job));
         var now = Now();
         var existing = await records.GetManyAsync(job.Id, mapped.Keys, cancellationToken);
         var inserts = new List<SyncRecord>();
@@ -115,7 +128,8 @@ public sealed class SyncService(
         {
             if (existing.TryGetValue(key, out var record))
             {
-                var alreadyThere = record.Hash == hash && (record.OutboundStatus == SyncOutboundStatus.Pending || record.SentHash == hash);
+                // Unchanged: already waiting, already sent, or (bi-directional) just as the outside system last gave it.
+                var alreadyThere = record.Hash == hash && (record.OutboundStatus is null or SyncOutboundStatus.Pending || record.SentHash == hash);
                 if (alreadyThere)
                 {
                     unchanged++;
@@ -138,7 +152,7 @@ public sealed class SyncService(
         }
 
         await records.SaveAsync(inserts, replaces, [], now, null, cancellationToken);
-        return new SyncBatchResult(items.Count, inserts.Count, replaces.Count, unchanged, errors.Count, errors.Take(MaxErrorsKept).ToList());
+        return new SyncBatchResult(items.Count, inserts.Count, replaces.Count, unchanged + skipped, errors.Count, errors.Take(MaxErrorsKept).ToList());
     }
 
     private async Task<SyncRun> StartAsync(SyncJob job, string trigger, string actor, CancellationToken cancellationToken)
@@ -152,19 +166,19 @@ public sealed class SyncService(
         }, cancellationToken);
     }
 
-    private async Task<(IntegrationSystem System, IntegrationEndpoint Endpoint)?> TargetAsync(SyncJob job, SyncRun run, CancellationToken cancellationToken)
+    private async Task<(IntegrationSystem System, IntegrationEndpoint Endpoint)?> TargetAsync(SyncJob job, SyncRun run, string? endpointCode, CancellationToken cancellationToken)
     {
-        if (job.EndpointCode is null)
+        if (endpointCode is null)
         {
             run.Message = $"{job.Code} has no API to call: records come only when a system pushes them in.";
             return null;
         }
 
-        var endpoint = await endpoints.GetByCodeAsync(job.EndpointCode, job.ClientId, cancellationToken);
+        var endpoint = await endpoints.GetByCodeAsync(endpointCode, job.ClientId, cancellationToken);
         var system = await systems.GetVisibleAsync(job.SystemId, job.ClientId, cancellationToken);
         if (endpoint is null || system is null)
         {
-            run.Message = endpoint is null ? $"API {job.EndpointCode} no longer exists." : $"System {job.SystemCode} no longer exists.";
+            run.Message = endpoint is null ? $"API {endpointCode} no longer exists." : $"System {job.SystemCode} no longer exists.";
             return null;
         }
 
@@ -174,7 +188,7 @@ public sealed class SyncService(
     /// <summary>Inbound pull; returns the new watermark.</summary>
     private async Task<string?> PullAsync(SyncJob job, SyncRun run, CancellationToken cancellationToken)
     {
-        if (await TargetAsync(job, run, cancellationToken) is not { } target) return job.Watermark;
+        if (await TargetAsync(job, run, job.EndpointCode, cancellationToken) is not { } target) return job.Watermark;
         var (system, endpoint) = target;
         var incremental = job.Mode == SyncModes.Incremental;
         var query = incremental && job.WatermarkParam is not null && job.Watermark is not null
@@ -210,10 +224,12 @@ public sealed class SyncService(
     /// <summary>Maps and keeps inbound records; returns the highest watermark (incremental jobs).</summary>
     private async Task<string?> KeepAsync(SyncJob job, SyncRun run, IReadOnlyList<JsonNode?> items, CancellationToken cancellationToken)
     {
-        var (mapped, errors) = MapAll(job, items);
+        var (mapped, errors, skipped) = MapAll(job, items, job.Fields);
         run.Read += items.Count;
+        run.Skipped += skipped;
         foreach (var error in errors) AddError(run, error.Key, error.Message);
         run.Failed += errors.Count;
+        var assetWins = job.Direction == IntegrationDirections.BiDirectional && job.ConflictRule == SyncConflictRules.Asset360;
 
         var now = Now();
         var watermark = job.Watermark;
@@ -240,8 +256,21 @@ public sealed class SyncService(
                 {
                     touched.Add(record.Id);
                 }
+                else if (record.OutboundStatus == SyncOutboundStatus.Pending && assetWins)
+                {
+                    // Changed in Asset360 too, and Asset360 wins: its values stay and are sent on.
+                    run.Conflicts++;
+                    touched.Add(record.Id);
+                }
                 else
                 {
+                    if (record.OutboundStatus == SyncOutboundStatus.Pending)
+                    {
+                        run.Conflicts++;   // the outside system wins: the Asset360 change waiting to go out is dropped
+                        record.OutboundStatus = null;
+                        record.OutboundError = null;
+                    }
+
                     record.Data = IntegrationJson.ToBson(data);
                     record.Hash = hash;
                     record.Version++;
@@ -278,14 +307,17 @@ public sealed class SyncService(
     /// <summary>Outbound: sends the queued records, one call each.</summary>
     private async Task SendAsync(SyncJob job, SyncRun run, CancellationToken cancellationToken)
     {
-        if (await TargetAsync(job, run, cancellationToken) is not { } target) return;
+        var bi = job.Direction == IntegrationDirections.BiDirectional;
+        if (await TargetAsync(job, run, bi ? job.OutboundEndpointCode : job.EndpointCode, cancellationToken) is not { } target) return;
         var (system, endpoint) = target;
         var pending = await records.PendingOutboundAsync(job.Id, job.MaxRecordsPerRun, cancellationToken);
-        run.Read = pending.Count;
+        var sendFields = bi ? SyncJobSetup.SendFields(job) : null;
+        if (!bi) run.Read = pending.Count;
         var failuresInARow = 0;
         foreach (var record in pending)
         {
             var data = IntegrationJson.FromBson(record.Data);
+            if (sendFields is not null) data = IntegrationMapper.Map(data, sendFields).Output;   // Asset360 record → the outside system's fields
             var response = await http.CallAsync(system, endpoint, data, data, null, new IntegrationCall(IntegrationTriggers.Sync, run.Number, job.ClientId), cancellationToken);
             record.OutboundAttempts++;
             record.LastRunNumber = run.Number;
@@ -316,13 +348,15 @@ public sealed class SyncService(
         }
     }
 
-    private (Dictionary<string, (JsonObject Data, string Hash)> Mapped, List<SyncRunError> Errors) MapAll(SyncJob job, IReadOnlyList<JsonNode?> items)
+    private static (Dictionary<string, (JsonObject Data, string Hash)> Mapped, List<SyncRunError> Errors, int Skipped) MapAll(
+        SyncJob job, IReadOnlyList<JsonNode?> items, IReadOnlyCollection<IntegrationFieldMapping> fields)
     {
         var mapped = new Dictionary<string, (JsonObject, string)>(StringComparer.Ordinal);
         var errors = new List<SyncRunError>();
+        var skipped = 0;
         for (var i = 0; i < items.Count; i++)
         {
-            var result = IntegrationMapper.Map(items[i], job.Fields);
+            var result = IntegrationMapper.Map(items[i], fields);
             var key = IntegrationJson.Text(IntegrationJson.Get(result.Output, job.KeyField))?.Trim();
             if (!result.Ok)
             {
@@ -332,13 +366,17 @@ public sealed class SyncService(
             {
                 errors.Add(new SyncRunError { Key = $"#{i + 1}", Message = $"No {job.KeyField} (the record's key), or longer than 300 characters" });
             }
+            else if (job.Filters.Count > 0 && !SyncFilters.Matches(result.Output, job.Filters))
+            {
+                skipped++;
+            }
             else
             {
                 mapped[key] = (result.Output, IntegrationJson.Hash(result.Output));   // the same key twice: the last one wins
             }
         }
 
-        return (mapped, errors);
+        return (mapped, errors, skipped);
     }
 
     private static SyncRecord NewRecord(SyncJob job, string key, JsonObject data, string hash, DateTime now, string? runNumber, string? outboundStatus) => new()
@@ -355,8 +393,17 @@ public sealed class SyncService(
     private async Task FinishAsync(SyncJob job, SyncRun run, string? watermark, CancellationToken cancellationToken)
     {
         await FinishRunAsync(run, watermark, cancellationToken);
-        var next = job.IntervalMinutes is { } minutes && job.Status == SyncJobStatus.Active ? Now().AddMinutes(minutes) : (DateTime?)null;
-        await jobs.ReleaseAsync(job.Id, new SyncJobRunResult(run.Number, run.Status!, run.StartedAt, next, watermark), cancellationToken);
+        var now = Now();
+        var next = SyncJobSetup.NextRun(job, now);
+        var failedInARow = run.Status == SyncRunStatus.Failed ? job.FailedRunsInARow + 1 : 0;
+        if (failedInARow > 0 && failedInARow <= job.RetryAttempts && job.Status == SyncJobStatus.Active)
+        {
+            // Retry policy: try again after the policy's wait, unless the schedule comes sooner.
+            var retryAt = now.AddMinutes(SyncRetryPolicy.Delay(job.RetryDelaysMinutes, failedInARow));
+            if (next is null || retryAt < next) next = retryAt;
+        }
+
+        await jobs.ReleaseAsync(job.Id, new SyncJobRunResult(run.Number, run.Status!, run.StartedAt, next, watermark, failedInARow), cancellationToken);
     }
 
     private async Task FinishRunAsync(SyncRun run, string? watermark, CancellationToken cancellationToken)

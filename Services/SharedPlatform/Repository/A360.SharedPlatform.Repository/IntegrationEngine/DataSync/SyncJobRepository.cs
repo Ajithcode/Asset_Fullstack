@@ -6,7 +6,7 @@ using MongoDB.Driver;
 namespace A360.SharedPlatform.Repository.IntegrationEngine.DataSync;
 
 /// <summary>What a finished run writes back to its job.</summary>
-public sealed record SyncJobRunResult(string RunNumber, string RunStatus, DateTime RunAt, DateTime? NextRunAt, string? Watermark);
+public sealed record SyncJobRunResult(string RunNumber, string RunStatus, DateTime RunAt, DateTime? NextRunAt, string? Watermark, int FailedRunsInARow = 0);
 
 public sealed class SyncJobRepository(IMongoDatabase database)
     : MongoRepository<SyncJob>(database.GetCollection<SyncJob>(CollectionName)), IMongoIndexConfigurator
@@ -58,10 +58,14 @@ public sealed class SyncJobRepository(IMongoDatabase database)
 
     private static FilterDefinition<SyncJob> Free(DateTime now) => F.Eq(x => x.LeaseUntil, null) | F.Lt(x => x.LeaseUntil, now);
 
+    /// <summary>Jobs of these systems (integration flows of ERP systems).</summary>
+    public async Task<IReadOnlyList<SyncJob>> ForSystemsAsync(string? clientId, IReadOnlyCollection<string> systemIds, CancellationToken cancellationToken = default) =>
+        systemIds.Count == 0 ? [] : await Find(Visible(clientId) & F.In(x => x.SystemId, systemIds)).SortBy(x => x.Name).ToListAsync(cancellationToken);
+
     /// <summary>Takes one active scheduled job whose time has come and nobody is running.</summary>
     public async Task<SyncJob?> ClaimDueAsync(DateTime now, DateTime leaseUntil, CancellationToken cancellationToken = default) =>
         await Collection.FindOneAndUpdateAsync(
-            F.Eq(x => x.IsDeleted, false) & F.Eq(x => x.Status, SyncJobStatus.Active) & F.Ne(x => x.IntervalMinutes, null) & F.Lte(x => x.NextRunAt, now) & Free(now),
+            F.Eq(x => x.IsDeleted, false) & F.Eq(x => x.Status, SyncJobStatus.Active) & F.Ne(x => x.NextRunAt, null) & F.Lte(x => x.NextRunAt, now) & Free(now),
             Builders<SyncJob>.Update.Set(x => x.LeaseUntil, leaseUntil),
             new FindOneAndUpdateOptions<SyncJob> { ReturnDocument = ReturnDocument.After, Sort = Builders<SyncJob>.Sort.Ascending(x => x.NextRunAt) }, cancellationToken);
 
@@ -74,7 +78,12 @@ public sealed class SyncJobRepository(IMongoDatabase database)
     public Task ReleaseAsync(string id, SyncJobRunResult result, CancellationToken cancellationToken = default) =>
         Collection.UpdateOneAsync(F.Eq(x => x.Id, id), Builders<SyncJob>.Update
             .Set(x => x.LeaseUntil, null).Set(x => x.LastRunNumber, result.RunNumber).Set(x => x.LastRunStatus, result.RunStatus).Set(x => x.LastRunAt, result.RunAt)
-            .Set(x => x.NextRunAt, result.NextRunAt).Max(x => x.Watermark, result.Watermark), cancellationToken: cancellationToken);
+            .Set(x => x.NextRunAt, result.NextRunAt).Set(x => x.FailedRunsInARow, result.FailedRunsInARow).Max(x => x.Watermark, result.Watermark),
+            cancellationToken: cancellationToken);
+
+    /// <summary>Jobs running now (holding a lease).</summary>
+    public Task<long> CountRunningAsync(string? clientId, DateTime now, CancellationToken cancellationToken = default) =>
+        Collection.CountDocumentsAsync(Visible(clientId) & F.Gt(x => x.LeaseUntil, now), cancellationToken: cancellationToken);
 
     /// <summary>Moves the watermark on (never back: pushes and pulls at the same time keep the highest).</summary>
     public Task RaiseWatermarkAsync(string id, string? watermark, CancellationToken cancellationToken = default) =>

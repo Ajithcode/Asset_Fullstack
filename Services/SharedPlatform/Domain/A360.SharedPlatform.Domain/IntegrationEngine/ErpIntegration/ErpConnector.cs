@@ -30,6 +30,10 @@ public sealed class ErpConnector : BaseEntity
     [BsonElement("erp_type")]
     public string ErpType { get; set; } = ErpTypes.Generic;
 
+    /// <summary>How the ERP is reached, see <see cref="ErpConnectionTypes"/>.</summary>
+    [BsonElement("connection_type")]
+    public string ConnectionType { get; set; } = ErpConnectionTypes.Rest;
+
     [BsonElement("company_code")]
     public string? CompanyCode { get; set; }
 
@@ -84,6 +88,50 @@ public static class ErpTypes
     public const string Generic = "Generic";
 
     public static readonly string[] All = [SapS4Hana, SapEcc, Oracle, Dynamics365, Odoo, Generic];
+}
+
+public static class ErpConnectionTypes
+{
+    public const string OData = "REST API (OData)";
+    public const string Rest = "REST API";
+
+    /// <summary>Recorded as said; postings still send JSON, so a SOAP ERP needs a JSON gateway in front of it.</summary>
+    public const string Soap = "Web Service (SOAP)";
+
+    public static readonly string[] All = [OData, Rest, Soap];
+}
+
+/// <summary>ERP vendors on the Add ERP form and the ERP type each usually means.</summary>
+public static class ErpVendors
+{
+    public const string Sap = "SAP";
+    public const string Oracle = "Oracle";
+    public const string Microsoft = "Microsoft Dynamics";
+    public const string Odoo = "Odoo";
+    public const string Infor = "Infor";
+    public const string Other = "Other";
+
+    public static readonly string[] All = [Sap, Oracle, Microsoft, Odoo, Infor, Other];
+
+    /// <summary>The ERP type for a vendor and system name ("SAP ECC (Legacy)" is SAP ECC, other SAP is S/4HANA).</summary>
+    public static string TypeOf(string vendor, string? systemName) => vendor switch
+    {
+        Sap => systemName?.Contains("ECC", StringComparison.OrdinalIgnoreCase) == true ? ErpTypes.SapEcc : ErpTypes.SapS4Hana,
+        Oracle => ErpTypes.Oracle,
+        Microsoft => ErpTypes.Dynamics365,
+        Odoo => ErpTypes.Odoo,
+        _ => ErpTypes.Generic
+    };
+
+    /// <summary>The vendor an ERP type belongs to.</summary>
+    public static string OfType(string? erpType) => erpType switch
+    {
+        ErpTypes.SapS4Hana or ErpTypes.SapEcc => Sap,
+        ErpTypes.Oracle => Oracle,
+        ErpTypes.Dynamics365 => Microsoft,
+        ErpTypes.Odoo => Odoo,
+        _ => Other
+    };
 }
 
 public static class ErpDocumentTypes

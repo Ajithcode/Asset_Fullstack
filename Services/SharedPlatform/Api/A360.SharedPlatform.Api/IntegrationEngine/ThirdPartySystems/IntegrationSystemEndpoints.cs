@@ -7,19 +7,28 @@ namespace A360.SharedPlatform.Api.IntegrationEngine.ThirdPartySystems;
 public sealed record SaveIntegrationSystemRequest(
     string? Code, string? Name, string? Description, string? Category, string? Vendor, string? Environment, string? BaseUrl, string? AuthType, string? AuthUserName,
     string? ApiKeyHeader, string? TokenUrl, string? TokenScope, string? Secret, Dictionary<string, string>? Headers, int? TimeoutSeconds, string? HealthPath,
-    string? ContactName, string? ContactEmail, string? Status);
+    string? ContactName, string? ContactEmail, string? Status, string? SystemType = null, string? IntegrationType = null, string? Direction = null,
+    string? DataExchanged = null);
 
 /// <summary>A system as shown: the secret is never returned, only whether one is set and its last characters.</summary>
 public sealed record IntegrationSystemView(
-    string Id, string Code, string Name, string? Description, string Category, string? Vendor, string Environment, string BaseUrl, string AuthType, string? AuthUserName,
+    string Id, string Code, string Name, string? Description, string Category, string? Vendor, string Environment, string? BaseUrl, string AuthType, string? AuthUserName,
     string? ApiKeyHeader, string? TokenUrl, string? TokenScope, bool HasSecret, string? SecretHint, Dictionary<string, string> Headers, int TimeoutSeconds,
     string? HealthPath, string? ContactName, string? ContactEmail, string? Status, DateTime? LastCheckAt, bool? LastCheckOk, string? LastCheckMessage,
     long? LastLatencyMs, int ConsecutiveFailures, DateTime? DownSince, DateTime? CreatedAt, DateTime? UpdatedAt, string? UpdatedBy)
 {
+    public string? SystemType { get; init; }
+    public string? IntegrationType { get; init; }
+    public string? Direction { get; init; }
+    public string? DataExchanged { get; init; }
+
     public static IntegrationSystemView From(IntegrationSystem s) => new(
         s.Id, s.Code, s.Name, s.Description, s.Category, s.Vendor, s.Environment, s.BaseUrl, s.AuthType, s.AuthUserName, s.ApiKeyHeader, s.TokenUrl, s.TokenScope,
         s.SecretProtected is not null, s.SecretHint, s.Headers, s.TimeoutSeconds, s.HealthPath, s.ContactName, s.ContactEmail, s.Status, s.LastCheckAt, s.LastCheckOk,
-        s.LastCheckMessage, s.LastLatencyMs, s.ConsecutiveFailures, s.DownSince, s.CreatedAt, s.UpdatedAt, s.UpdatedBy);
+        s.LastCheckMessage, s.LastLatencyMs, s.ConsecutiveFailures, s.DownSince, s.CreatedAt, s.UpdatedAt, s.UpdatedBy)
+    {
+        SystemType = s.SystemType, IntegrationType = s.IntegrationType, Direction = s.Direction, DataExchanged = s.DataExchanged
+    };
 }
 
 /// <summary>
@@ -37,7 +46,7 @@ public static class IntegrationSystemEndpoints
         group.MapGet("/options", (IntegrationSecrets secrets) => Results.Ok(new
         {
             Categories = IntegrationCategories.All, Environments = IntegrationEnvironments.All, AuthTypes = IntegrationAuthTypes.All, Statuses = IntegrationSystemStatus.All,
-            SecretsAvailable = secrets.Available
+            SystemTypes = IntegrationSystemTypes.All, Directions = IntegrationDirections.WithBoth, SecretsAvailable = secrets.Available
         })).WithName("GetIntegrationSystemOptions");
         group.MapGet("/{id}", GetAsync).WithName("GetIntegrationSystem");
         group.MapPost("", CreateAsync).WithName("CreateIntegrationSystem");
@@ -105,11 +114,12 @@ public static class IntegrationSystemEndpoints
         PlatformAccess.RunAsync(context, currentUser, access, cancellationToken, async caller =>
         {
             if (await systems.GetVisibleAsync(id, caller.ClientId, cancellationToken) is not { } system) return Results.NotFound();
+            if (system.BaseUrl is null) return Results.Conflict(new { message = $"{system.Code} has no address yet: add its base URL first." });
             var response = await monitor.CheckAsync(system, IntegrationTriggers.Manual, cancellationToken);
             return Results.Ok(new { response.Success, response.StatusCode, response.DurationMs, response.Error, response.Url, System = IntegrationSystemView.From(system) });
         }, A360Actions.Edit);
 
-    private static Task<IResult> DeleteAsync(
+    internal static Task<IResult> DeleteAsync(
         string id, HttpContext context, IntegrationSystemRepository systems, IntegrationEndpointRepository endpoints, ErpConnectorRepository connectors,
         SyncJobRepository jobs, ICurrentUserAccessor currentUser, ICallerAccessProvider access, IEventLogger eventLogger, CancellationToken cancellationToken) =>
         PlatformAccess.RunAsync(context, currentUser, access, cancellationToken, async caller =>
@@ -148,8 +158,17 @@ public static class IntegrationSystemEndpoints
         var environment = IntegrationText.Pick(request.Environment, IntegrationEnvironments.All, system.Environment);
         if (environment.Length == 0) errors.Add("Environment", $"Environment is one of {IntegrationText.Join(IntegrationEnvironments.All)}");
         var status = IntegrationText.Pick(request.Status, IntegrationSystemStatus.All, system.Status ?? IntegrationSystemStatus.Active);
-        if (status.Length == 0) errors.Add("Status", "Status is Active or Inactive");
-        var baseUrl = IntegrationChecks.Address(request.BaseUrl, "BaseUrl", errors, settings);
+        if (status.Length == 0) errors.Add("Status", "Status is Active, Inactive or In Progress");
+        var baseUrl = IntegrationText.Clean(request.BaseUrl) is null ? null : IntegrationChecks.Address(request.BaseUrl, "BaseUrl", errors, settings);
+        var systemType = IntegrationText.Clean(request.SystemType) is null ? system.SystemType : IntegrationText.Pick(request.SystemType, IntegrationSystemTypes.All, "");
+        if (systemType == "") errors.Add("SystemType", $"System type is one of {IntegrationText.Join(IntegrationSystemTypes.All)}");
+        if (request.Category is null && system.Id is null && systemType is { Length: > 0 }) category = IntegrationSystemTypes.CategoryOf(systemType);
+        var direction = IntegrationText.Clean(request.Direction) is null ? system.Direction : IntegrationText.Pick(request.Direction, IntegrationDirections.WithBoth, "");
+        if (direction == "") errors.Add("Direction", "Direction is Inbound, Outbound or Bi-directional");
+        var integrationType = IntegrationText.Clean(request.IntegrationType);
+        if (integrationType?.Length > 100) errors.Add("IntegrationType", "Integration type is at most 100 characters");
+        var dataExchanged = IntegrationText.Clean(request.DataExchanged);
+        if (dataExchanged?.Length > 500) errors.Add("DataExchanged", "At most 500 characters");
 
         var authType = IntegrationText.Pick(request.AuthType, IntegrationAuthTypes.All, system.AuthType);
         if (authType.Length == 0) errors.Add("AuthType", $"Sign-in is one of {IntegrationText.Join(IntegrationAuthTypes.All)}");
@@ -192,7 +211,11 @@ public static class IntegrationSystemEndpoints
         system.Vendor = IntegrationText.Clean(request.Vendor);
         system.Environment = environment;
         system.Status = status;
-        system.BaseUrl = baseUrl!;
+        system.BaseUrl = baseUrl;
+        system.SystemType = systemType;
+        system.Direction = direction;
+        system.IntegrationType = integrationType ?? (request.IntegrationType is null ? system.IntegrationType : null);
+        system.DataExchanged = dataExchanged ?? (request.DataExchanged is null ? system.DataExchanged : null);
         system.AuthType = authType;
         system.AuthUserName = authType is IntegrationAuthTypes.Basic or IntegrationAuthTypes.OAuth2 ? user : null;
         system.ApiKeyHeader = authType == IntegrationAuthTypes.ApiKey ? apiKeyHeader ?? "X-API-Key" : null;

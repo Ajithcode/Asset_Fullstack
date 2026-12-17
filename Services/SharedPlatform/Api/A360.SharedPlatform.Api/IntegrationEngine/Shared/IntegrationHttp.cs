@@ -120,6 +120,7 @@ public sealed class IntegrationHttp(
         foreach (var (name, value) in extraQuery ?? new Dictionary<string, string>()) query.Add(KeyValuePair.Create(name, value));
 
         var url = Url(system.BaseUrl, path, query);
+        if (system.BaseUrl is null) return await RefuseAsync(system, endpoint, url, call, $"System {system.Code} has no address yet", cancellationToken);
         if (missing.Count > 0) return await RefuseAsync(system, endpoint, url, call, $"No value for {IntegrationText.Join(missing.Distinct())} in the record", cancellationToken);
         if (system.Status != IntegrationSystemStatus.Active) return await RefuseAsync(system, endpoint, url, call, $"System {system.Code} is inactive", cancellationToken);
         if (endpoint.Status != IntegrationEndpointStatus.Active) return await RefuseAsync(system, endpoint, url, call, $"API {endpoint.Code} is inactive", cancellationToken);
@@ -153,9 +154,9 @@ public sealed class IntegrationHttp(
         SendAsync(system, IntegrationMethods.Get, Url(system.BaseUrl, system.HealthPath ?? "", []), new Dictionary<string, string>(), null,
             TimeSpan.FromSeconds(Math.Clamp(system.TimeoutSeconds, 1, 60)), call, null, 1, cancellationToken, healthy: code => code is >= 200 and < 400);
 
-    public static string Url(string baseUrl, string path, IEnumerable<KeyValuePair<string, string>> query)
+    public static string Url(string? baseUrl, string path, IEnumerable<KeyValuePair<string, string>> query)
     {
-        var url = baseUrl.TrimEnd('/') + (string.IsNullOrEmpty(path) ? "" : "/" + path.TrimStart('/'));
+        var url = (baseUrl ?? "").TrimEnd('/') + (string.IsNullOrEmpty(path) ? "" : "/" + path.TrimStart('/'));
         var parts = query.Where(q => q.Value is not null).Select(q => $"{Uri.EscapeDataString(q.Key)}={Uri.EscapeDataString(q.Value)}").ToList();
         return parts.Count == 0 ? url : url + (url.Contains('?') ? "&" : "?") + string.Join("&", parts);
     }
@@ -237,6 +238,17 @@ public sealed class IntegrationHttp(
         }
 
         return null;
+    }
+
+    /// <summary>Reads at most <paramref name="maxBytes"/> of an answer (the rest is dropped), as UTF-8 text.</summary>
+    public static async Task<string> ReadLimitedAsync(HttpResponseMessage response, int maxBytes, CancellationToken cancellationToken)
+    {
+        await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
+        var buffer = new byte[maxBytes];
+        var total = 0;
+        int read;
+        while (total < maxBytes && (read = await stream.ReadAsync(buffer.AsMemory(total, maxBytes - total), cancellationToken)) > 0) total += read;
+        return System.Text.Encoding.UTF8.GetString(buffer, 0, total);
     }
 
     private async Task<string> ReadAsync(HttpContent content, CancellationToken cancellationToken)

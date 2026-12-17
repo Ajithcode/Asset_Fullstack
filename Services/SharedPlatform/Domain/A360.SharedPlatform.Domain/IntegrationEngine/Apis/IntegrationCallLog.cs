@@ -78,7 +78,16 @@ public static class IntegrationDirections
     public const string Inbound = "Inbound";
     public const string Outbound = "Outbound";
 
+    /// <summary>Both ways (sync jobs, integration flows and systems; never a single call).</summary>
+    public const string BiDirectional = "Bi-directional";
+
     public static readonly string[] All = [Inbound, Outbound];
+
+    public static readonly string[] WithBoth = [Inbound, Outbound, BiDirectional];
+
+    public static bool TakesIn(string? direction) => direction is Inbound or BiDirectional;
+
+    public static bool SendsOut(string? direction) => direction is Outbound or BiDirectional;
 }
 
 public static class IntegrationTriggers

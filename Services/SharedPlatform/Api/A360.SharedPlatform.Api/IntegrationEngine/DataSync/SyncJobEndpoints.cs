@@ -5,10 +5,17 @@ using A360.Security;
 
 namespace A360.SharedPlatform.Api.IntegrationEngine.DataSync;
 
+/// <summary>
+/// A sync job (or integration flow) to save. The Create Sync Job form's labels are taken as they are: Schedule ("Every 15
+/// min", "Hourly", "Daily (01:00)", "Manual"), DataScope ("All Records" / "Changed Records Only"), RetryPolicy ("3 Retries
+/// (5 min, 15 min, 30 min)"), Enabled (the Status toggle). Entity (what is synced) defaults to the record type.
+/// </summary>
 public sealed record SaveSyncJobRequest(
     string? Code, string? Name, string? Description, string? SystemId, string? Direction, string? Entity, string? EndpointCode, string? KeyField,
     List<IntegrationFieldMapping>? Fields, string? Mode, string? WatermarkField, string? WatermarkParam, bool? ResetWatermark, bool? DeleteMissing, int? IntervalMinutes,
-    int? MaxRecordsPerRun, string? Status);
+    int? MaxRecordsPerRun, string? Status, string? OutboundEndpointCode = null, string? TargetModule = null, string? RecordType = null, string? ConflictRule = null,
+    List<SyncFilter>? Filters = null, string? Schedule = null, string? DailyAt = null, string? ScheduleTimeZone = null, string? DataScope = null,
+    string? RetryPolicy = null, int? RetryAttempts = null, List<int>? RetryDelaysMinutes = null, bool? Enabled = null);
 
 /// <summary>Records handed to a job: kept (inbound) or queued to send (outbound); outbound may send at once.</summary>
 public sealed record SyncRecordsRequest(List<JsonNode?>? Records, bool? SendNow);
@@ -36,7 +43,7 @@ public static class SyncJobEndpoints
         group.MapGet("", SearchAsync).WithName("GetSyncJobs");
         group.MapGet("/options", () => Results.Ok(new
         {
-            Directions = IntegrationDirections.All, Modes = SyncModes.All, Statuses = SyncJobStatus.All, Transforms = IntegrationTransforms.All,
+            Directions = IntegrationDirections.WithBoth, Modes = SyncModes.All, Statuses = SyncJobStatus.All, Transforms = IntegrationTransforms.All,
             OutboundStatuses = SyncOutboundStatus.All, RunStatuses = SyncRunStatus.All
         })).WithName("GetSyncJobOptions");
         group.MapGet("/{id}", GetAsync).WithName("GetSyncJob");
@@ -166,12 +173,12 @@ public static class SyncJobEndpoints
         PlatformAccess.RunAsync(context, currentUser, access, cancellationToken, async caller =>
         {
             if (await jobs.GetVisibleAsync(id, caller.ClientId, cancellationToken) is not { } job) return Results.NotFound();
-            if (job.Direction != IntegrationDirections.Outbound) return Results.Conflict(new { message = $"{job.Code} takes records in; nothing is queued to send." });
+            if (!IntegrationDirections.SendsOut(job.Direction)) return Results.Conflict(new { message = $"{job.Code} takes records in; nothing is queued to send." });
             return Results.Ok(new { Requeued = await records.RequeueFailedAsync(job.Id, cancellationToken) });
         }, A360Actions.Edit);
 
     /// <summary>Removes the job and the records it kept.</summary>
-    private static Task<IResult> DeleteAsync(
+    internal static Task<IResult> DeleteAsync(
         string id, HttpContext context, SyncJobRepository jobs, SyncRecordRepository records, ICurrentUserAccessor currentUser, ICallerAccessProvider access,
         IEventLogger eventLogger, CancellationToken cancellationToken) =>
         PlatformAccess.RunAsync(context, currentUser, access, cancellationToken, async caller =>
@@ -211,71 +218,142 @@ public static class SyncJobEndpoints
         else if (code is not null && job.Id is null && await jobs.CodeTakenAsync(code, clientId, null, cancellationToken)) errors.Add("Code", $"There is already a sync job {code}");
         if (string.IsNullOrWhiteSpace(request.Name) || request.Name.Trim().Length > 150) errors.Add("Name", "Name is required (at most 150 characters)");
         if (request.Description?.Length > 2000) errors.Add("Description", "Description is at most 2000 characters");
-        if (string.IsNullOrWhiteSpace(request.Entity) || request.Entity.Trim().Length > 100) errors.Add("Entity", "Say what is synced, e.g. Vendors (at most 100 characters)");
+
+        var dataObject = IntegrationDataObjects.Find(request.RecordType) ?? IntegrationDataObjects.Find(request.Entity);
+        var recordType = IntegrationText.Clean(request.RecordType) ?? (request.RecordType is null ? job.RecordType ?? dataObject?.RecordType : null);
+        var entity = IntegrationText.Clean(request.Entity) ?? dataObject?.Name ?? recordType;
+        if (entity is null || entity.Length > 100) errors.Add("Entity", "Say what is synced (the data object or record type, at most 100 characters)");
+        if (recordType?.Length > 100) errors.Add("RecordType", "Record type is at most 100 characters");
+        var targetModule = IntegrationText.Clean(request.TargetModule) ?? (request.TargetModule is null ? job.TargetModule ?? dataObject?.Module : null);
+        if (targetModule?.Length > 100) errors.Add("TargetModule", "Target module is at most 100 characters");
+
         var system = string.IsNullOrWhiteSpace(request.SystemId) ? null : await systems.FindAsync(request.SystemId.Trim(), clientId, cancellationToken);
-        if (system is null) errors.Add("SystemId", "Choose the system");
+        if (system is null) errors.Add("SystemId", "Choose the source system");
 
-        var direction = IntegrationText.Pick(request.Direction, IntegrationDirections.All, job.Direction);
-        if (direction.Length == 0) errors.Add("Direction", "Direction is Inbound or Outbound");
-        else if (job.Id is not null && direction != job.Direction) errors.Add("Direction", "A job's direction can't change: make a new job");
+        var direction = IntegrationText.Pick(request.Direction, IntegrationDirections.WithBoth, job.Direction);
+        if (direction.Length == 0) errors.Add("Direction", "Sync type is Inbound, Outbound or Bi-directional");
+        else if (job.Id is not null && direction != job.Direction) errors.Add("Direction", "A job's sync type can't change: make a new job");
 
-        var endpoint = string.IsNullOrWhiteSpace(request.EndpointCode) ? null : await endpoints.GetByCodeAsync(request.EndpointCode.Trim(), clientId, cancellationToken);
-        if (!string.IsNullOrWhiteSpace(request.EndpointCode) && endpoint is null) errors.Add("EndpointCode", $"There is no API \"{request.EndpointCode}\"");
-        else if (endpoint is not null && system is not null && endpoint.SystemId != system.Id) errors.Add("EndpointCode", $"API {endpoint.Code} belongs to {endpoint.SystemCode}, not {system.Code}");
-        if (direction == IntegrationDirections.Outbound && endpoint is null && !errors.ContainsKey("EndpointCode")) errors.Add("EndpointCode", "Outbound jobs need the API each record is sent to");
+        async Task<IntegrationEndpoint?> EndpointAsync(string? requested, string field)
+        {
+            if (string.IsNullOrWhiteSpace(requested)) return null;
+            var found = await endpoints.GetByCodeAsync(requested.Trim(), clientId, cancellationToken);
+            if (found is null) errors.Add(field, $"There is no API \"{requested}\"");
+            else if (system is not null && found.SystemId != system.Id) errors.Add(field, $"API {found.Code} belongs to {found.SystemCode}, not {system.Code}");
+            return found;
+        }
+
+        var endpoint = await EndpointAsync(request.EndpointCode, "EndpointCode");
+        var sendEndpoint = direction == IntegrationDirections.BiDirectional ? await EndpointAsync(request.OutboundEndpointCode, "OutboundEndpointCode") : null;
         if (direction == IntegrationDirections.Outbound && endpoint is not null && !IntegrationMethods.HasBody(endpoint.Method))
             errors.Add("EndpointCode", $"API {endpoint.Code} is a {endpoint.Method}; records are sent with POST, PUT or PATCH");
-        if (direction == IntegrationDirections.Inbound && endpoint is not null && endpoint.Method is not (IntegrationMethods.Get or IntegrationMethods.Post))
+        if (IntegrationDirections.TakesIn(direction) && endpoint is not null && endpoint.Method is not (IntegrationMethods.Get or IntegrationMethods.Post))
             errors.Add("EndpointCode", $"API {endpoint.Code} is a {endpoint.Method}; records are listed with GET (or POST)");
+        if (sendEndpoint is not null && !IntegrationMethods.HasBody(sendEndpoint.Method))
+            errors.Add("OutboundEndpointCode", $"API {sendEndpoint.Code} is a {sendEndpoint.Method}; records are sent with POST, PUT or PATCH");
 
         var fields = IntegrationMapper.Check(request.Fields ?? job.Fields, errors, "Fields");
-        var keyField = request.KeyField?.Trim() ?? "";
-        if (!IntegrationText.IsTargetPath(keyField)) errors.Add("KeyField", "Choose the field that identifies a record (a mapped target)");
-        else if (fields.Count > 0 && !fields.Any(f => f.Target == keyField)) errors.Add("KeyField", $"{keyField} isn't one of the mapped fields");
+        var keyField = IntegrationText.Clean(request.KeyField) ?? (request.KeyField is null && request.Fields is null ? IntegrationText.Clean(job.KeyField) : null);
+        if (keyField is not null && !IntegrationText.IsTargetPath(keyField)) errors.Add("KeyField", "Choose the field that identifies a record (a mapped target)");
+        else if (keyField is not null && fields.Count > 0 && !fields.Any(f => f.Target == keyField)) errors.Add("KeyField", $"{keyField} isn't one of the mapped fields");
+        else if (keyField is null && fields.Count > 0) errors.Add("KeyField", "Choose which mapped field identifies a record");
 
-        var mode = IntegrationText.Pick(request.Mode, SyncModes.All, job.Mode);
-        if (mode.Length == 0) errors.Add("Mode", "Mode is Full or Incremental");
-        var watermarkField = IntegrationText.Clean(request.WatermarkField);
-        var watermarkParam = IntegrationText.Clean(request.WatermarkParam);
+        var mode = request.DataScope is not null ? SyncDataScopes.Mode(request.DataScope) ?? "" : IntegrationText.Pick(request.Mode, SyncModes.All, job.Mode);
+        if (mode.Length == 0) errors.Add(request.DataScope is not null ? "DataScope" : "Mode", $"Data scope is {IntegrationText.Join(SyncDataScopes.Presets)}");
+        var watermarkField = IntegrationText.Clean(request.WatermarkField) ?? (request.WatermarkField is null ? job.WatermarkField : null);
+        var watermarkParam = IntegrationText.Clean(request.WatermarkParam) ?? (request.WatermarkParam is null ? job.WatermarkParam : null);
         if (mode == SyncModes.Incremental)
         {
-            if (direction != IntegrationDirections.Inbound) errors.Add("Mode", "Only inbound jobs pull incrementally");
-            if (!IntegrationText.IsTargetPath(watermarkField)) errors.Add("WatermarkField", "Incremental jobs need the mapped field that holds when a record last changed");
+            if (!IntegrationDirections.TakesIn(direction)) errors.Add("Mode", "Only jobs that take records in can pull just the changed ones");
+            if (fields.Count > 0 && !IntegrationText.IsTargetPath(watermarkField)) errors.Add("WatermarkField", "Changed-only pulls need the mapped field that holds when a record last changed");
             if (endpoint is not null && (watermarkParam is null || watermarkParam.Length > 100)) errors.Add("WatermarkParam", "Give the query parameter the last change time is sent in");
         }
 
         var deleteMissing = request.DeleteMissing ?? job.DeleteMissing;
         if (deleteMissing && (direction != IntegrationDirections.Inbound || mode != SyncModes.Full || endpoint is null))
             errors.Add("DeleteMissing", "Only full inbound pulls can tell which records were removed");
+
+        // Schedule: a label from the form, or the interval / daily time.
         var interval = request.IntervalMinutes;
-        if (interval is < 5 or > 10080) errors.Add("IntervalMinutes", "Every 5 minutes to 7 days (10080), or none for by hand only");
-        if (interval is not null && direction == IntegrationDirections.Inbound && endpoint is null) errors.Add("IntervalMinutes", "A push-only job (no API) has nothing to run on a schedule");
+        var dailyAt = IntegrationText.Clean(request.DailyAt);
+        if (request.Schedule is not null)
+        {
+            if (!SyncSchedule.TryParse(request.Schedule, out interval, out dailyAt)) errors.Add("Schedule", $"Schedule is one of {IntegrationText.Join(SyncSchedule.Presets)}");
+        }
+        else if (dailyAt is not null)
+        {
+            if (!SyncSchedule.TryClock(dailyAt, out dailyAt)) errors.Add("DailyAt", "A time of day, HH:mm");
+            interval = null;
+        }
+
+        if (interval is < 5 or > 10080) errors.Add(request.Schedule is null ? "IntervalMinutes" : "Schedule", "Every 5 minutes to 7 days (10080), or Manual");
+        var zone = IntegrationText.Clean(request.ScheduleTimeZone) ?? (request.ScheduleTimeZone is null ? job.ScheduleTimeZone : null);
+        if (zone is not null && !TimeZoneInfo.TryFindSystemTimeZoneById(zone, out _)) errors.Add("ScheduleTimeZone", $"Unknown time zone {zone}");
+
+        var conflictRule = IntegrationText.Pick(request.ConflictRule is null ? null : ConflictRuleOf(request.ConflictRule), SyncConflictRules.All, job.ConflictRule);
+        if (conflictRule.Length == 0) errors.Add("ConflictRule", "Conflict rule is SourceSystem (the outside system wins) or Asset360 (Asset360 wins)");
+        var filters = SyncFilters.Check(request.Filters ?? job.Filters, errors, "Filters");
+
+        var retryAttempts = request.RetryAttempts ?? job.RetryAttempts;
+        var retryDelays = request.RetryDelaysMinutes ?? job.RetryDelaysMinutes;
+        if (request.RetryPolicy is not null && !SyncRetryPolicy.TryParse(request.RetryPolicy, out retryAttempts, out retryDelays))
+            errors.Add("RetryPolicy", $"Retry policy is like {IntegrationText.Join(SyncRetryPolicy.Presets)}");
+        if (retryAttempts is < 0 or > 5) errors.Add("RetryAttempts", "0 to 5 retries");
+        if (retryDelays.Count > 5 || retryDelays.Any(d => d is < 1 or > 1440)) errors.Add("RetryDelaysMinutes", "Up to 5 waits of 1 to 1440 minutes");
+
         var maxRecords = request.MaxRecordsPerRun ?? job.MaxRecordsPerRun;
         if (maxRecords is < 1 or > 100000) errors.Add("MaxRecordsPerRun", "1 to 100000 records a run");
-        var status = IntegrationText.Pick(request.Status, SyncJobStatus.All, job.Status ?? SyncJobStatus.Active);
+        var status = request.Enabled is { } enabled ? enabled ? SyncJobStatus.Active : SyncJobStatus.Inactive
+            : IntegrationText.Pick(request.Status, SyncJobStatus.All, job.Status ?? SyncJobStatus.Active);
         if (status.Length == 0) errors.Add("Status", "Status is Active or Inactive");
         if (errors.Count > 0) throw new IntegrationValidationException(errors);
 
-        var intervalChanged = interval != job.IntervalMinutes;
+        var scheduleChanged = interval != job.IntervalMinutes || dailyAt != job.DailyAt || zone != job.ScheduleTimeZone;
+        var wasRunnable = job.Id is not null && SyncJobSetup.Runnable(job) && job.Status == SyncJobStatus.Active;
         job.Code = code ?? job.Code!;
         job.Name = request.Name!.Trim();
         job.Description = IntegrationText.Clean(request.Description);
-        job.Entity = request.Entity!.Trim();
+        job.Entity = entity!;
+        job.RecordType = recordType;
+        job.TargetModule = targetModule;
         job.SystemId = system!.Id;
         job.SystemCode = system.Code;
         job.Direction = direction;
         job.EndpointCode = endpoint?.Code;
+        job.OutboundEndpointCode = sendEndpoint?.Code;
         job.Fields = fields;
-        job.KeyField = keyField;
+        job.KeyField = keyField ?? "";
         job.Mode = mode;
         job.WatermarkField = mode == SyncModes.Incremental ? watermarkField : null;
         job.WatermarkParam = mode == SyncModes.Incremental ? watermarkParam : null;
         if (request.ResetWatermark == true || mode != SyncModes.Incremental) job.Watermark = null;
         job.DeleteMissing = deleteMissing;
         job.IntervalMinutes = interval;
+        job.DailyAt = dailyAt;
+        job.ScheduleTimeZone = zone;
+        job.ConflictRule = conflictRule;
+        job.Filters = filters;
+        job.RetryAttempts = retryAttempts;
+        job.RetryDelaysMinutes = retryAttempts == 0 ? [] : retryDelays.Take(5).ToList();
         job.MaxRecordsPerRun = maxRecords;
         job.Status = status;
-        if (interval is null || status != SyncJobStatus.Active) job.NextRunAt = null;
-        else if (job.NextRunAt is null || intervalChanged) job.NextRunAt = now;
+        var runnable = status == SyncJobStatus.Active && SyncJobSetup.Runnable(job);
+        if (!runnable || (interval is null && dailyAt is null)) job.NextRunAt = null;
+        else if (job.NextRunAt is null || scheduleChanged || !wasRunnable) job.NextRunAt = dailyAt is null ? now : SyncSchedule.Next(job, now);
+    }
+
+    /// <summary>A save request that keeps the job as it is (change what you need with <c>with</c>).</summary>
+    public static SaveSyncJobRequest RequestFrom(SyncJob job) => new(
+        job.Code, job.Name, job.Description, job.SystemId, job.Direction, job.Entity, job.EndpointCode, job.KeyField, job.Fields, job.Mode, job.WatermarkField,
+        job.WatermarkParam, false, job.DeleteMissing, job.IntervalMinutes, job.MaxRecordsPerRun, job.Status, job.OutboundEndpointCode, job.TargetModule, job.RecordType,
+        job.ConflictRule, job.Filters, null, job.DailyAt, job.ScheduleTimeZone, null, null, job.RetryAttempts, job.RetryDelaysMinutes);
+
+    /// <summary>"Source of Truth – SAP" → SourceSystem, "Source of Truth – Asset360" → Asset360.</summary>
+    public static string ConflictRuleOf(string value)
+    {
+        var text = value.Trim();
+        if (SyncConflictRules.All.Contains(text, StringComparer.OrdinalIgnoreCase)) return text;
+        return text.EndsWith("Asset360", StringComparison.OrdinalIgnoreCase) ? SyncConflictRules.Asset360
+            : text.StartsWith("Source of Truth", StringComparison.OrdinalIgnoreCase) ? SyncConflictRules.SourceSystem : text;
     }
 }

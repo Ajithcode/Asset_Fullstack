@@ -83,6 +83,28 @@ public sealed class IntegrationEngineSettings
     public string PostingLink { get; set; } = "/shared-platform/integration-engine/erp/postings/{id}";
 
     public string RunLink { get; set; } = "/shared-platform/integration-engine/sync/runs/{id}";
+
+    /// <summary>API Catalogue: the address consumers call Asset360's APIs at, shown in examples, OpenAPI and Postman (e.g. https://api.asset360.com).</summary>
+    public string? CatalogueBaseUrl { get; set; }
+
+    /// <summary>
+    /// API Catalogue: where Test API sends calls (usually the API gateway, e.g. http://localhost:5000); none: <see cref="CatalogueBaseUrl"/>;
+    /// neither: Test API is off. The tester's own sign-in is sent along, so a test can do only what the tester may do.
+    /// </summary>
+    public string? CatalogueTestBaseUrl { get; set; }
+
+    public int CatalogueTestTimeoutSeconds { get; set; } = 30;
+
+    /// <summary>Modules offered on the Create API form (others may be typed).</summary>
+    public string[] CatalogueModules { get; set; } =
+        ["Asset360 – Asset Management", "Asset360", "People360", "IoT Engine", "Maintenance", "Inventory", "Procurement", "Movement & Custody", "Shared Platform Services"];
+
+    /// <summary>API Resources links (none: the entry is left out).</summary>
+    public string? DocumentationUrl { get; set; }
+
+    public string? SdkUrl { get; set; }
+
+    public string? GuideUrl { get; set; }
 }
 
 /// <summary>Record numbers from Administration › Numbering Sequences, falling back to the engine's own counters.</summary>
@@ -96,6 +118,8 @@ public sealed class IntegrationNumbers(INumberingService numbering)
     private static readonly NumberingDefault PostingDefault = new("platform_integration_erp_posting", n => $"ERP-{n:D6}");
     private static readonly NumberingDefault JobDefault = new("platform_integration_sync_job", n => $"JOB-{n:D3}");
     private static readonly NumberingDefault RunDefault = new("platform_integration_sync_run", n => $"SYN-{n:D6}");
+    private static readonly NumberingDefault CatalogueDefault = new("platform_integration_api_catalogue", n => $"CAT-{n:D3}");
+    private static readonly NumberingDefault ConsumerDefault = new("platform_integration_api_consumer", n => $"CON-{n:D3}");
 
     public Task<string> SystemAsync(string? clientId, CancellationToken ct) => numbering.NextAsync(Module, "Integration System", SystemDefault, clientId, ct);
 
@@ -108,6 +132,10 @@ public sealed class IntegrationNumbers(INumberingService numbering)
     public Task<string> JobAsync(string? clientId, CancellationToken ct) => numbering.NextAsync(Module, "Sync Job", JobDefault, clientId, ct);
 
     public Task<string> RunAsync(string? clientId, CancellationToken ct) => numbering.NextAsync(Module, "Sync Run", RunDefault, clientId, ct);
+
+    public Task<string> CatalogueAsync(string? clientId, CancellationToken ct) => numbering.NextAsync(Module, "Catalogue API", CatalogueDefault, clientId, ct);
+
+    public Task<string> ConsumerAsync(string? clientId, CancellationToken ct) => numbering.NextAsync(Module, "API Consumer", ConsumerDefault, clientId, ct);
 }
 
 public static class IntegrationText

@@ -66,6 +66,10 @@ public sealed class IntegrationEngineHarness
     public required ErpPostingService Erp { get; init; }
     public required SyncService Sync { get; init; }
     public required SyncInboundService Inbound { get; init; }
+    public required IntegrationActivity Activity { get; init; }
+    public required ApiCatalogueRepository Catalogue { get; init; }
+    public required ApiConsumerRepository Consumers { get; init; }
+    public required ApiUsageRepository Usage { get; init; }
 
     public static async Task<IntegrationEngineHarness> CreateAsync(MongoFixture mongo, IHttpClientFactory? transport = null, IntegrationEngineSettings? settings = null)
     {
@@ -83,7 +87,10 @@ public sealed class IntegrationEngineHarness
         var jobs = new SyncJobRepository(database);
         var records = new SyncRecordRepository(database);
         var runs = new SyncRunRepository(database);
-        foreach (IMongoIndexConfigurator configurator in new IMongoIndexConfigurator[] { systems, endpoints, keys, logs, connectors, postings, jobs, records, runs })
+        var catalogue = new ApiCatalogueRepository(database);
+        var consumers = new ApiConsumerRepository(database);
+        var usage = new ApiUsageRepository(database);
+        foreach (IMongoIndexConfigurator configurator in new IMongoIndexConfigurator[] { systems, endpoints, keys, logs, connectors, postings, jobs, records, runs, catalogue, consumers, usage })
         {
             await configurator.CreateIndexesAsync();
         }
@@ -104,7 +111,8 @@ public sealed class IntegrationEngineHarness
             Health = new IntegrationHealthMonitor(systems, http, notifier, settings, clock),
             Erp = new ErpPostingService(connectors, postings, systems, endpoints, http, numbers, notifier, settings, clock),
             Sync = sync,
-            Inbound = new SyncInboundService(keys, jobs, sync, logs, settings, clock)
+            Inbound = new SyncInboundService(keys, jobs, sync, logs, settings, clock),
+            Activity = new IntegrationActivity(jobs, runs, connectors, postings), Catalogue = catalogue, Consumers = consumers, Usage = usage
         };
     }
 

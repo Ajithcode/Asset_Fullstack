@@ -9,6 +9,9 @@ public sealed record ErpPostingQuery(
     string? ClientId, string? ConnectorId = null, string? Status = null, string? DocumentType = null, string? SourceModule = null, string? SourceRecordId = null,
     string? Search = null, DateTime? From = null, DateTime? To = null, int Limit = 200);
 
+/// <summary>Postings of one connector in a period.</summary>
+public sealed record ErpPostingStats(string ConnectorId, long Posted, long Failed, long Pending, DateTime? LastPostedAt);
+
 public sealed class ErpPostingRepository(IMongoDatabase database)
     : MongoRepository<ErpPosting>(database.GetCollection<ErpPosting>(CollectionName)), IMongoIndexConfigurator
 {
@@ -40,6 +43,22 @@ public sealed class ErpPostingRepository(IMongoDatabase database)
         }
 
         return await Find(query).SortByDescending(x => x.CreatedAt).Limit(Math.Clamp(q.Limit, 1, 1000)).ToListAsync(cancellationToken);
+    }
+
+    /// <summary>Per connector: postings made from <paramref name="from"/>, and when one was last posted.</summary>
+    public async Task<IReadOnlyList<ErpPostingStats>> StatsByConnectorAsync(string? clientId, DateTime from, CancellationToken cancellationToken = default)
+    {
+        static BsonDocument When(params string[] statuses) =>
+            new("$cond", new BsonArray { new BsonDocument("$in", new BsonArray { "$status", new BsonArray(statuses) }), 1, 0 });
+        var rows = await Collection.Aggregate().Match(Visible(clientId) & F.Gte(x => x.CreatedAt, from)).Group(new BsonDocument
+        {
+            { "_id", "$connector_id" }, { "posted", new BsonDocument("$sum", When(ErpPostingStatus.Posted)) },
+            { "failed", new BsonDocument("$sum", When(ErpPostingStatus.Failed)) },
+            { "pending", new BsonDocument("$sum", When(ErpPostingStatus.Pending, ErpPostingStatus.Posting)) },
+            { "last", new BsonDocument("$max", "$posted_at") }
+        }).ToListAsync(cancellationToken);
+        return rows.Select(r => new ErpPostingStats(r["_id"].ToString()!, r["posted"].ToInt64(), r["failed"].ToInt64(), r["pending"].ToInt64(),
+            r["last"].IsBsonNull ? null : r["last"].ToUniversalTime())).ToList();
     }
 
     public async Task<ErpPosting?> GetVisibleAsync(string id, string? clientId, CancellationToken cancellationToken = default) =>

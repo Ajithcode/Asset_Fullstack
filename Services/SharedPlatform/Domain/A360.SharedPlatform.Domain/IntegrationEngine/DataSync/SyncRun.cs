@@ -50,6 +50,18 @@ public sealed class SyncRun : BaseEntity
     [BsonElement("failed")]
     public int Failed { get; set; }
 
+    /// <summary>Left out by the job's filters.</summary>
+    [BsonElement("skipped")]
+    public int Skipped { get; set; }
+
+    /// <summary>Bi-directional: changed on both sides; settled by the job's conflict rule.</summary>
+    [BsonElement("conflicts")]
+    public int Conflicts { get; set; }
+
+    /// <summary>A retry of a failed run (which try).</summary>
+    [BsonElement("retry")]
+    public int? Retry { get; set; }
+
     /// <summary>The first 100 record failures.</summary>
     [BsonElement("errors")]
     public List<SyncRunError> Errors { get; set; } = [];

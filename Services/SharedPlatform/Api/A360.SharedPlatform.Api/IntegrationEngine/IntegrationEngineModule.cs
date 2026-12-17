@@ -14,6 +14,9 @@ namespace A360.SharedPlatform.Api.IntegrationEngine;
 /// <item>ErpIntegration — ERP connectors (per document type: API, field mapping, where the ERP number comes back) and
 /// postings: once per idempotency key, retried, ERP number kept: /api/integration-engine/erp/connectors,
 /// /api/integration-engine/erp/postings</item>
+/// <item>Screens (2026-12-17): API Catalogue of Asset360's own APIs (/catalogue, /catalogue-consumers), Third-Party Systems
+/// (/third-party-systems), ERP Integration (/erp/connections, /erp/flows, /erp/overview, …) and Data Sync (/sync/board, …).
+/// Integration flows and data sync jobs are the same sync jobs.</item>
 /// <item>DataSync — jobs keeping records in step with a system (pulled on a schedule, full or incremental; pushed in with a
 /// key; or sent out), the records they keep and their runs: /api/integration-engine/sync/jobs, /api/integration-engine/sync/runs,
 /// /api/integration-engine/inbound</item>
@@ -52,15 +55,28 @@ public static class IntegrationEngineModule
         services.AddScoped<IMongoIndexConfigurator>(serviceProvider => serviceProvider.GetRequiredService<SyncRecordRepository>());
         services.AddScoped<SyncRunRepository>();
         services.AddScoped<IMongoIndexConfigurator>(serviceProvider => serviceProvider.GetRequiredService<SyncRunRepository>());
+        services.AddScoped<ApiCatalogueRepository>();
+        services.AddScoped<IMongoIndexConfigurator>(serviceProvider => serviceProvider.GetRequiredService<ApiCatalogueRepository>());
+        services.AddScoped<ApiConsumerRepository>();
+        services.AddScoped<IMongoIndexConfigurator>(serviceProvider => serviceProvider.GetRequiredService<ApiConsumerRepository>());
+        services.AddScoped<ApiUsageRepository>();
+        services.AddScoped<IMongoIndexConfigurator>(serviceProvider => serviceProvider.GetRequiredService<ApiUsageRepository>());
+        services.AddScoped<ApiTestCallRepository>();
+        services.AddScoped<IMongoIndexConfigurator>(serviceProvider => serviceProvider.GetRequiredService<ApiTestCallRepository>());
 
         services.AddHttpClient(IntegrationHttp.ClientName, client => client.Timeout = TimeSpan.FromMinutes(6))
             .ConfigurePrimaryHttpMessageHandler(() => IntegrationNetworkGuard.Handler(settings));
+
+        // Test API calls go only to the configured catalogue address (usually the gateway), never following redirects.
+        services.AddHttpClient(ApiCatalogueEndpoints.TestClientName, client => client.Timeout = TimeSpan.FromMinutes(3))
+            .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { AllowAutoRedirect = false, UseCookies = false });
 
         services.AddSingleton<IntegrationNumbers>();
         services.AddSingleton<IntegrationNotifier>();
         services.AddSingleton<IOutboxHandler, IntegrationNotificationEngineHandler>();
         services.AddScoped<IntegrationHttp>();
         services.AddScoped<IntegrationHealthMonitor>();
+        services.AddScoped<IntegrationActivity>();
         services.AddScoped<ErpPostingService>();
         services.AddScoped<SyncService>();
         services.AddScoped<SyncInboundService>();
@@ -78,6 +94,10 @@ public static class IntegrationEngineModule
         app.MapErpPostingEndpoints();           // ERP Integration
         app.MapSyncJobEndpoints();              // Data Sync
         app.MapSyncInboundEndpoints();          // Data Sync
+        app.MapApiCatalogueEndpoints();         // APIs screen: API Catalogue, consumers, usage, tests
+        app.MapThirdPartyScreenEndpoints();     // Third-Party Systems screen
+        app.MapErpScreenEndpoints();            // ERP Integration screen
+        app.MapSyncScreenEndpoints();           // Data Sync screen
         return app;
     }
 }

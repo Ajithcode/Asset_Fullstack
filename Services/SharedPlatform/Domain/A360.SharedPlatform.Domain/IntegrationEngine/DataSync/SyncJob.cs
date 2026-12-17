@@ -38,9 +38,48 @@ public sealed class SyncJob : BaseEntity
     [BsonElement("entity")]
     public string Entity { get; set; } = null!;
 
-    /// <summary>Inbound: the operation listing records (none: push only). Outbound: the operation each record is sent to.</summary>
+    /// <summary>Inbound and bi-directional: the operation listing records (none: push only). Outbound: the operation each record is sent to.</summary>
     [BsonElement("endpoint_code")]
     public string? EndpointCode { get; set; }
+
+    /// <summary>Bi-directional: the operation each changed Asset360 record is sent to.</summary>
+    [BsonElement("outbound_endpoint_code")]
+    public string? OutboundEndpointCode { get; set; }
+
+    /// <summary>The Asset360 module the records belong to (Asset360, People360, …).</summary>
+    [BsonElement("target_module")]
+    public string? TargetModule { get; set; }
+
+    /// <summary>The kind of record (Asset, Employee, Work Order, …).</summary>
+    [BsonElement("record_type")]
+    public string? RecordType { get; set; }
+
+    /// <summary>Bi-directional: which side wins when a record changed on both, see <see cref="SyncConflictRules"/>.</summary>
+    [BsonElement("conflict_rule")]
+    public string ConflictRule { get; set; } = SyncConflictRules.SourceSystem;
+
+    /// <summary>Only records matching all of these are kept or sent (on the mapped record).</summary>
+    [BsonElement("filters")]
+    public List<SyncFilter> Filters { get; set; } = [];
+
+    /// <summary>A failed run is tried again this many times, after the waits in <see cref="RetryDelaysMinutes"/>.</summary>
+    [BsonElement("retry_attempts")]
+    public int RetryAttempts { get; set; }
+
+    [BsonElement("retry_delays_minutes")]
+    public List<int> RetryDelaysMinutes { get; set; } = [];
+
+    /// <summary>Failed runs in a row (retries count them).</summary>
+    [BsonElement("failed_runs_in_a_row")]
+    public int FailedRunsInARow { get; set; }
+
+    /// <summary>Runs once a day at this time (HH:mm) instead of every <see cref="IntervalMinutes"/>.</summary>
+    [BsonElement("daily_at")]
+    public string? DailyAt { get; set; }
+
+    /// <summary>Time zone of <see cref="DailyAt"/> (IANA or Windows id; none: UTC).</summary>
+    [BsonElement("schedule_time_zone")]
+    public string? ScheduleTimeZone { get; set; }
 
     /// <summary>The mapped field that identifies a record.</summary>
     [BsonElement("key_field")]
@@ -99,6 +138,48 @@ public static class SyncJobStatus
     public const string Inactive = "Inactive";
 
     public static readonly string[] All = [Active, Inactive];
+}
+
+/// <summary>One condition on a mapped record: Field Operator Value.</summary>
+public sealed class SyncFilter
+{
+    [BsonElement("field")]
+    public string Field { get; set; } = null!;
+
+    /// <summary>See <see cref="SyncFilterOperators"/>.</summary>
+    [BsonElement("operator")]
+    public string Operator { get; set; } = SyncFilterOperators.Is;
+
+    /// <summary>In / NotIn: values separated by commas.</summary>
+    [BsonElement("value")]
+    public string? Value { get; set; }
+}
+
+public static class SyncFilterOperators
+{
+    public const string Is = "Equals";
+    public const string IsNot = "NotEquals";
+    public const string In = "In";
+    public const string NotIn = "NotIn";
+    public const string Contains = "Contains";
+    public const string StartsWith = "StartsWith";
+    public const string Exists = "Exists";
+    public const string Missing = "Missing";
+
+    public static readonly string[] All = [Is, IsNot, In, NotIn, Contains, StartsWith, Exists, Missing];
+}
+
+public static class SyncConflictRules
+{
+    /// <summary>The outside system is the source of truth: its change replaces an Asset360 change still waiting to be sent.</summary>
+    public const string SourceSystem = "SourceSystem";
+
+    /// <summary>Asset360 is the source of truth: a record waiting to be sent keeps its Asset360 values.</summary>
+    public const string Asset360 = "Asset360";
+
+    public static readonly string[] All = [SourceSystem, Asset360];
+
+    public static string Label(string rule, string? systemName) => rule == Asset360 ? "Source of Truth – Asset360" : $"Source of Truth – {systemName ?? "source system"}";
 }
 
 public static class SyncModes

@@ -50,7 +50,7 @@ public sealed class IntegrationSystemRepository(IMongoDatabase database)
 
     /// <summary>Active systems with a health path not checked since <paramref name="checkedBefore"/>.</summary>
     public async Task<IReadOnlyList<IntegrationSystem>> DueForCheckAsync(DateTime checkedBefore, int limit, CancellationToken cancellationToken = default) =>
-        await Find(F.Eq(x => x.IsDeleted, false) & F.Eq(x => x.Status, IntegrationSystemStatus.Active) & F.Ne(x => x.HealthPath, null)
+        await Find(F.Eq(x => x.IsDeleted, false) & F.Eq(x => x.Status, IntegrationSystemStatus.Active) & F.Ne(x => x.HealthPath, null) & F.Ne(x => x.BaseUrl, null)
                    & (F.Eq(x => x.LastCheckAt, null) | F.Lt(x => x.LastCheckAt, checkedBefore)))
             .SortBy(x => x.LastCheckAt).Limit(limit).ToListAsync(cancellationToken);
 
