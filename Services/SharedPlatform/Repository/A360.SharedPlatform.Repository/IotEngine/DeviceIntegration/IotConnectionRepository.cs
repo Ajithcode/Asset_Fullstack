@@ -35,6 +35,17 @@ public sealed class IotConnectionRepository(IMongoDatabase database)
     public async Task<IotConnection?> GetVisibleAsync(string id, string? clientId, CancellationToken cancellationToken = default) =>
         MongoObjectId.IsValid(id) ? await Find(Visible(clientId) & F.Eq(x => x.Id, id)).FirstOrDefaultAsync(cancellationToken) : null;
 
+    /// <summary>A visible connection by id or code (ignoring case).</summary>
+    public async Task<IotConnection?> FindAsync(string idOrCode, string? clientId, CancellationToken cancellationToken = default) =>
+        await GetVisibleAsync(idOrCode.Trim(), clientId, cancellationToken)
+        ?? await Find(Visible(clientId) & F.Regex(x => x.Code, MongoText.Exactly(idOrCode.Trim()))).FirstOrDefaultAsync(cancellationToken);
+
+    /// <summary>Replaces the data mapping only (traffic counters are updated by ingest at the same time, so no whole-document write).</summary>
+    public Task SetMappingsAsync(string id, List<IotFieldMapping> mappings, string? connector, string by, DateTime at, CancellationToken cancellationToken = default) =>
+        Collection.UpdateOneAsync(F.Eq(x => x.Id, id), Builders<IotConnection>.Update
+            .Set(x => x.Mappings, mappings).Set(x => x.Connector, connector).Set(x => x.MappingsUpdatedAt, at).Set(x => x.MappingsUpdatedBy, by),
+            cancellationToken: cancellationToken);
+
     /// <summary>The (not deleted) connection whose key hashes to this.</summary>
     public async Task<IotConnection?> GetByKeyHashAsync(string keyHash, CancellationToken cancellationToken = default) =>
         await Find(F.Eq(x => x.IsDeleted, false) & F.Eq(x => x.KeyHash, keyHash)).FirstOrDefaultAsync(cancellationToken);

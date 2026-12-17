@@ -54,6 +54,82 @@ public sealed class StampDesign : BaseEntity
     /// <summary>"user:…" / "role:…" keys of AllowedUsers and AllowedRoles, lower case.</summary>
     [BsonElement("allowed_keys")]
     public List<string> AllowedKeys { get; set; } = [];
+
+    /// <summary>Category of the Stamp Library (Approval, Review, Security, Document, Workflow …).</summary>
+    [BsonElement("category")]
+    public string? Category { get; set; }
+
+    /// <summary>Text or Image (logo / seal picture).</summary>
+    [BsonElement("stamp_kind")]
+    public string? StampKind { get; set; }
+
+    /// <summary>SHA-256 of the picture of an image stamp (kept in platform_stamp_images).</summary>
+    [BsonElement("image_sha256")]
+    public string? ImageSha256 { get; set; }
+
+    /// <summary>#RRGGBB; Color is the text colour.</summary>
+    [BsonElement("border_color")]
+    public string? BorderColor { get; set; }
+
+    /// <summary>Solid, Dashed, Dotted or Double.</summary>
+    [BsonElement("border_style")]
+    public string? BorderStyle { get; set; }
+
+    [BsonElement("font")]
+    public string? Font { get; set; }
+
+    [BsonElement("font_size")]
+    public int? FontSize { get; set; }
+
+    [BsonElement("include_signer_name")]
+    public bool IncludeSignerName { get; set; }
+
+    [BsonElement("include_date_time")]
+    public bool IncludeDateTime { get; set; }
+
+    [BsonElement("seed_key")]
+    public string? SeedKey { get; set; }
+}
+
+public static class StampCategories
+{
+    public static readonly string[] All = ["Approval", "Review", "Security", "Document", "Workflow", "Status", "Received", "Company Seal", "Custom"];
+}
+
+public static class StampKinds
+{
+    public const string Text = "Text";
+    public const string Image = "Image";
+
+    public static readonly string[] All = [Text, Image];
+}
+
+public static class StampBorderStyles
+{
+    public const string Solid = "Solid";
+    public const string Dashed = "Dashed";
+    public const string Dotted = "Dotted";
+    public const string Double = "Double";
+
+    public static readonly string[] All = [Solid, Dashed, Dotted, Double];
+}
+
+public static class StampFonts
+{
+    public static readonly string[] All = ["Segoe UI", "Arial", "Helvetica", "Times New Roman", "Georgia", "Courier New", "Verdana", "Roboto"];
+}
+
+/// <summary>The picture of an image stamp, kept once per content (id = SHA-256) so impressions always show what was applied.</summary>
+public sealed class StampImage
+{
+    [BsonId]
+    public string Id { get; set; } = null!;
+
+    [BsonElement("data")]
+    public byte[] Data { get; set; } = null!;
+
+    [BsonElement("created_at")]
+    public DateTime CreatedAt { get; set; }
 }
 
 public static class StampTypes
@@ -126,6 +202,28 @@ public sealed class StampImpression : BaseEntity
 
     [BsonElement("rotation")]
     public int Rotation { get; set; }
+
+    // Appearance not covered by the seal (added later; older impressions have none).
+    [BsonElement("stamp_kind")]
+    public string? StampKind { get; set; }
+
+    [BsonElement("image_sha256")]
+    public string? ImageSha256 { get; set; }
+
+    [BsonElement("border_color")]
+    public string? BorderColor { get; set; }
+
+    [BsonElement("border_style")]
+    public string? BorderStyle { get; set; }
+
+    [BsonElement("font")]
+    public string? Font { get; set; }
+
+    [BsonElement("font_size")]
+    public int? FontSize { get; set; }
+
+    [BsonElement("category")]
+    public string? Category { get; set; }
 
     [BsonElement("page")]
     public int? Page { get; set; }

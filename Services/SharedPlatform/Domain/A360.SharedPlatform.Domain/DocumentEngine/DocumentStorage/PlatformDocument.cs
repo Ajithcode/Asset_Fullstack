@@ -84,6 +84,46 @@ public sealed class PlatformDocument : BaseEntity
     [BsonElement("link_count")]
     public int LinkCount { get; set; }
 
+    // Folder (Document Storage › Folder Structure). None for documents added before folders, or attached straight to a record.
+    [BsonElement("folder_id")]
+    public string? FolderId { get; set; }
+
+    /// <summary>The folder and every folder above it, for "this folder and below" look-ups and folder-scoped access.</summary>
+    [BsonElement("folder_ids")]
+    public List<string> FolderIds { get; set; } = [];
+
+    /// <summary>"Organization Documents / Policies", copied for lists.</summary>
+    [BsonElement("folder_path")]
+    public string? FolderPath { get; set; }
+
+    /// <summary>Owning department shown on the details ("HR Department"); the owner stays the user who manages it.</summary>
+    [BsonElement("department")]
+    public string? Department { get; set; }
+
+    [BsonElement("pages")]
+    public int? Pages { get; set; }
+
+    [BsonElement("effective_date")]
+    public DateTime? EffectiveDate { get; set; }
+
+    [BsonElement("next_review_date")]
+    public DateTime? NextReviewDate { get; set; }
+
+    /// <summary>"v2.0": the label of <see cref="CurrentVersion"/>.</summary>
+    [BsonElement("current_version_label")]
+    public string? CurrentVersionLabel { get; set; }
+
+    /// <summary>The newest version (may be pending approval and not current yet).</summary>
+    [BsonElement("latest_version")]
+    public int LatestVersion { get; set; }
+
+    [BsonElement("latest_version_label")]
+    public string? LatestVersionLabel { get; set; }
+
+    /// <summary>Approval of the current version: Approved (also for documents before approvals), Pending, Rejected, Draft.</summary>
+    [BsonElement("approval_status")]
+    public string? ApprovalStatus { get; set; }
+
     [BsonElement("revision")]
     public long Revision { get; set; } = 1;
 }

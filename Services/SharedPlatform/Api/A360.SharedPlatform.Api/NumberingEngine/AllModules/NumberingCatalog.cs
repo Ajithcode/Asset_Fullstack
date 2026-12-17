@@ -102,6 +102,23 @@ public sealed class NumberingCatalog(NumberedRecordTypeRepository catalog, Numbe
             peek.NextNumber, type.Example, type.IssuedCount, type.LastNumber, type.LastIssuedAt);
     }
 
+    /// <summary>
+    /// Module groups to pick from: every module the catalogue, a format (any status) or an Administration sequence names,
+    /// plus NumberingEngine:ModuleGroups from configuration.
+    /// </summary>
+    public async Task<IReadOnlyList<string>> ModuleGroupsAsync(string? clientId, IConfiguration configuration, CancellationToken cancellationToken)
+    {
+        var groups = new SortedSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var type in await RecordTypesAsync(clientId, cancellationToken)) groups.Add(type.Module);
+        foreach (var format in await formats.SearchAsync(clientId, null, null, null, null, cancellationToken)) groups.Add(format.Module);
+        foreach (var group in configuration.GetSection("NumberingEngine:ModuleGroups").Get<string[]>() ?? [])
+        {
+            if (!string.IsNullOrWhiteSpace(group)) groups.Add(group.Trim());
+        }
+
+        return groups.ToList();
+    }
+
     private static DateTime? Max(DateTime? a, DateTime? b) => a is null ? b : b is null ? a : a > b ? a : b;
 
     private sealed class KeyComparer : IEqualityComparer<(string, string)>

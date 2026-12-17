@@ -17,6 +17,39 @@ public sealed class DocumentVersionRepository(IMongoDatabase database)
     public async Task<DocumentVersion?> GetAsync(string documentId, int number, CancellationToken cancellationToken = default) =>
         await Find(F.Eq(x => x.DocumentId, documentId) & F.Eq(x => x.Number, number)).FirstOrDefaultAsync(cancellationToken);
 
+    /// <summary>The newest version (highest number), current or not.</summary>
+    public async Task<DocumentVersion?> LatestAsync(string documentId, CancellationToken cancellationToken = default) =>
+        await Find(F.Eq(x => x.DocumentId, documentId)).SortByDescending(x => x.Number).FirstOrDefaultAsync(cancellationToken);
+
+    /// <summary>Versions in all, documents with more than one version, versions waiting for approval.</summary>
+    public async Task<(long Versions, long DocumentsWithVersions, long Pending)> FiguresAsync(string? clientId, CancellationToken cancellationToken = default)
+    {
+        var mine = string.IsNullOrWhiteSpace(clientId) ? F.Empty : F.Eq(x => x.ClientId, clientId);
+        var total = await Collection.CountDocumentsAsync(mine, cancellationToken: cancellationToken);
+        var pending = await Collection.CountDocumentsAsync(mine & F.Eq(x => x.ApprovalStatus, DocumentApprovalStatus.Pending), cancellationToken: cancellationToken);
+        var many = await Collection.Aggregate().Match(mine).Group(x => x.DocumentId, g => new { Id = g.Key, Count = g.Count() })
+            .Match(x => x.Count > 1).Count().FirstOrDefaultAsync(cancellationToken);
+        return (total, many?.Count ?? 0, pending);
+    }
+
+    /// <summary>Versions waiting for approval, oldest first.</summary>
+    public async Task<IReadOnlyList<DocumentVersion>> PendingAsync(string? clientId, int limit, CancellationToken cancellationToken = default)
+    {
+        var filter = F.Eq(x => x.ApprovalStatus, DocumentApprovalStatus.Pending);
+        if (!string.IsNullOrWhiteSpace(clientId)) filter &= F.Eq(x => x.ClientId, clientId);
+        return await Find(filter).SortBy(x => x.UploadedAt).Limit(Math.Clamp(limit, 1, 1000)).ToListAsync(cancellationToken);
+    }
+
+    /// <summary>Saves a version's approval (versions are otherwise never changed).</summary>
+    public Task SetApprovalAsync(DocumentVersion version, CancellationToken cancellationToken = default)
+    {
+        var update = Builders<DocumentVersion>.Update.Set(x => x.ApprovalStatus, version.ApprovalStatus).Set(x => x.DecidedBy, version.DecidedBy)
+            .Set(x => x.DecidedAt, version.DecidedAt).Set(x => x.DecisionComment, version.DecisionComment).Set(x => x.Status, version.Status);
+        return Session is { } session
+            ? Collection.UpdateOneAsync(session, F.Eq(x => x.Id, version.Id), update, cancellationToken: cancellationToken)
+            : Collection.UpdateOneAsync(F.Eq(x => x.Id, version.Id), update, cancellationToken: cancellationToken);
+    }
+
     /// <summary>Marks every other version of the document Superseded.</summary>
     public Task SupersedeOthersAsync(string documentId, string currentId, CancellationToken cancellationToken = default)
     {

@@ -54,6 +54,20 @@ public sealed class IotConnection : BaseEntity
 
     [BsonElement("messages_rejected")]
     public long MessagesRejected { get; set; }
+
+    /// <summary>Data Mapping: how this integration's own payloads (sent to /api/iot-engine/ingest/raw) become device readings.</summary>
+    [BsonElement("mappings")]
+    public List<IotFieldMapping> Mappings { get; set; } = [];
+
+    /// <summary>The connector template the mapping started from, if any.</summary>
+    [BsonElement("connector")]
+    public string? Connector { get; set; }
+
+    [BsonElement("mappings_updated_at")]
+    public DateTime? MappingsUpdatedAt { get; set; }
+
+    [BsonElement("mappings_updated_by")]
+    public string? MappingsUpdatedBy { get; set; }
 }
 
 public static class IotConnectionStatus

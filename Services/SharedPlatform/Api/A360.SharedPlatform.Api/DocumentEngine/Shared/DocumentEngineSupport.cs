@@ -10,8 +10,37 @@ public sealed class DocumentEngineSettings
 {
     public const string SectionName = "DocumentEngine";
 
-    /// <summary>Largest file accepted. Keep it under the gateway's / Kestrel's request limit (30 MB by default).</summary>
-    public int MaxFileSizeMb { get; set; } = 25;
+    /// <summary>Largest file accepted ("Max 100 MB per file"). The gateway route allows MaxFilesPerUpload of them per request.</summary>
+    public int MaxFileSizeMb { get; set; } = 100;
+
+    /// <summary>Files one upload request may carry.</summary>
+    public int MaxFilesPerUpload { get; set; } = 5;
+
+    /// <summary>Storage the client may use, for the "Storage Used" card (2 TB).</summary>
+    public int StorageQuotaGb { get; set; } = 2048;
+
+    /// <summary>Put the default folders (Organization Documents, Asset360 …) in place at start-up.</summary>
+    public bool SeedFolders { get; set; } = true;
+
+    /// <summary>Modules records can be picked from on Link to Records: the label shown, and the module + record type links are kept under.</summary>
+    public List<DocumentLinkModule> LinkModules { get; set; } =
+    [
+        new() { Label = "Asset360 – Assets", Module = "Asset360", RecordType = "Asset" },
+        new() { Label = "Maintenance – Work Orders", Module = "Maintenance", RecordType = "Work Order" },
+        new() { Label = "Inspection – Inspections", Module = "Inspection", RecordType = "Inspection" },
+        new() { Label = "Contracts & ERP – Contracts", Module = "Contracts & ERP", RecordType = "Asset Contract" },
+        new() { Label = "Movement & Custody – Movements", Module = "Movement & Custody", RecordType = "Asset Movement" },
+        new() { Label = "WIP / Operations – Projects", Module = "WIP / Operations", RecordType = "Project" },
+        new() { Label = "Inventory – Items", Module = "Inventory", RecordType = "Item" }
+    ];
+
+    /// <summary>Document types offered in pickers (types already used are offered too).</summary>
+    public List<string> DocumentTypes { get; set; } =
+    [
+        "Policy", "SOP", "Manual", "Technical Document", "Certificate", "Warranty", "Contract", "Drawing", "Invoice", "Report", "Compliance", "Photo", "Image"
+    ];
+
+    public long UploadRequestBytes => MaxBytes * Math.Max(1, MaxFilesPerUpload) + 1024 * 1024;
 
     /// <summary>File types accepted (with the dot). Anything else is refused.</summary>
     public List<string> AllowedExtensions { get; set; } =
@@ -24,6 +53,13 @@ public sealed class DocumentEngineSettings
     public long MaxBytes => Math.Max(1, MaxFileSizeMb) * 1024L * 1024L;
 }
 
+public sealed class DocumentLinkModule
+{
+    public string Label { get; set; } = null!;
+    public string Module { get; set; } = null!;
+    public string RecordType { get; set; } = null!;
+}
+
 /// <summary>The engine's document numbers (DOC-000001), through the Numbering Engine like every module.</summary>
 public sealed class DocumentNumbers(INumberingService numbering)
 {
@@ -31,8 +67,17 @@ public sealed class DocumentNumbers(INumberingService numbering)
 
     private static readonly NumberingDefault Document = new("platform_document", n => $"DOC-{n:D6}");
 
+    private static readonly NumberingDefault Group = new("platform_document_group", n => $"DGR-{n:D3}");
+    private static readonly NumberingDefault Policy = new("platform_document_policy", n => $"DPL-{n:D3}");
+
     public Task<string> NextAsync(string? clientId, CancellationToken cancellationToken) =>
         numbering.NextAsync(Module, "Document", Document, clientId, cancellationToken);
+
+    public Task<string> GroupAsync(string? clientId, CancellationToken cancellationToken) =>
+        numbering.NextAsync(Module, "Document User Group", Group, clientId, cancellationToken);
+
+    public Task<string> PolicyAsync(string? clientId, CancellationToken cancellationToken) =>
+        numbering.NextAsync(Module, "Document Access Policy", Policy, clientId, cancellationToken);
 }
 
 public static partial class DocumentText
@@ -71,7 +116,19 @@ public static partial class DocumentText
             .Where(t => t.Length > 0).Select(t => t.Length > 40 ? t[..40] : t).Distinct(StringComparer.OrdinalIgnoreCase).Take(20).ToList();
 
     public static string Size(long bytes) =>
-        bytes >= 1024 * 1024 ? $"{bytes / 1024d / 1024d:0.#} MB" : bytes >= 1024 ? $"{bytes / 1024d:0.#} KB" : $"{bytes} bytes";
+        bytes >= 1024L * 1024 * 1024 * 1024 ? $"{bytes / 1024d / 1024d / 1024d / 1024d:0.#} TB"
+        : bytes >= 1024L * 1024 * 1024 ? $"{bytes / 1024d / 1024d / 1024d:0.#} GB"
+        : bytes >= 1024 * 1024 ? $"{bytes / 1024d / 1024d:0.#} MB" : bytes >= 1024 ? $"{bytes / 1024d:0.#} KB" : $"{bytes} bytes";
+
+    /// <summary>"PDF", "DOCX" from ".pdf".</summary>
+    public static string FileType(string? extension) => (extension ?? "").TrimStart('.').ToUpperInvariant();
+
+    /// <summary>Lines of a "one per line" box: trimmed, no blanks, at most 50 of 300 characters.</summary>
+    public static List<string> Lines(IEnumerable<string>? values) =>
+        (values ?? []).SelectMany(v => (v ?? "").Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+            .Where(v => v.Length > 0).Select(v => v.Length > 300 ? v[..300] : v).Take(50).ToList();
+
+    public static DateTime? Day(DateTime? value) => value is { } v ? DateTime.SpecifyKind(v.Date, DateTimeKind.Utc) : null;
 }
 
 /// <summary>
@@ -111,9 +168,11 @@ public static class DocumentAccessPolicy
     }
 
     /// <summary>The caller's level, at least <paramref name="needed"/>; refuses otherwise (404 without any access).</summary>
-    public static string Require(PlatformDocument document, PlatformCaller caller, string needed)
+    public static string Require(PlatformDocument document, PlatformCaller caller, string needed) => Require(document, needed, LevelOf(document, caller));
+
+    /// <summary>Refuses unless <paramref name="level"/> (worked out already, user groups included) is at least <paramref name="needed"/>.</summary>
+    public static string Require(PlatformDocument document, string needed, string level)
     {
-        var level = LevelOf(document, caller);
         if (level == DocumentAccessLevels.None)
         {
             throw PlatformException.NotFound("Document not found");

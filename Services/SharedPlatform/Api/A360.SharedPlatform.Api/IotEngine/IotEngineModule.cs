@@ -23,7 +23,7 @@ public static class IotEngineModule
 {
     public const string Name = "IoT Engine";
 
-    /// <summary>Paths that take a connection key instead of a sign-in.</summary>
+    /// <summary>Paths that take a connection key instead of a sign-in (prefix: also /api/iot-engine/ingest/raw).</summary>
     public static readonly string[] PublicPaths = [IotConnectionEndpoints.IngestPath];
 
     public static IServiceCollection AddIotEngineModule(this IServiceCollection services, IConfiguration configuration)
@@ -46,12 +46,28 @@ public static class IotEngineModule
         services.AddScoped<IotEventRepository>();
         services.AddScoped<IMongoIndexConfigurator>(serviceProvider => serviceProvider.GetRequiredService<IotEventRepository>());
 
+        services.AddScoped(serviceProvider => new IotIntegrationLogRepository(serviceProvider.GetRequiredService<IMongoDatabase>(), settings.LogRetentionDays));
+        services.AddScoped<IMongoIndexConfigurator>(serviceProvider => serviceProvider.GetRequiredService<IotIntegrationLogRepository>());
+        services.AddScoped<IotClientSettingsRepository>();
+        services.AddScoped<IMongoIndexConfigurator>(serviceProvider => serviceProvider.GetRequiredService<IotClientSettingsRepository>());
+        services.AddScoped<IotIntegrationLogger>();
+        services.AddScoped<IotSettingsService>();
+        services.AddScoped<IotOverviewService>();
+        services.AddScoped<IotMappingService>();
+        services.AddSingleton<IotSites>();
+        services.AddSingleton<IotPeopleDirectory>();
+
         services.AddSingleton<IotNumbers>();
         services.AddSingleton<IotNotifier>();
         services.AddSingleton<IOutboxHandler, IotNotificationEngineHandler>();
         services.AddSingleton<TrackingDevices>();
         services.AddScoped<IotEventService>();
-        services.AddScoped<IotIngestService>();
+        services.AddScoped(serviceProvider => new IotIngestService(
+            serviceProvider.GetRequiredService<IotConnectionRepository>(), serviceProvider.GetRequiredService<IotDeviceRepository>(),
+            serviceProvider.GetRequiredService<IotReadingRepository>(), serviceProvider.GetRequiredService<IotRejectionRepository>(),
+            serviceProvider.GetRequiredService<IotEventRuleRepository>(), serviceProvider.GetRequiredService<IotEventService>(),
+            serviceProvider.GetRequiredService<IotNumbers>(), settings, serviceProvider.GetService<ILogger<IotIngestService>>(), null,
+            serviceProvider.GetRequiredService<IotIntegrationLogger>()));
         services.AddScoped<IotConnectivityMonitor>();
         services.AddHostedService<IotMonitorWorker>();
         return services;
@@ -61,6 +77,7 @@ public static class IotEngineModule
     {
         app.MapIotConnectionEndpoints();    // Device Integration
         app.MapIotDeviceEndpoints();        // Device Integration
+        app.MapIotIntegrationEndpoints();   // Device Integration screen: cards, protocols, registry, onboarding, data mapping, logs, settings
         app.MapIotDataEndpoints();          // Data Processing
         app.MapIotEventRuleEndpoints();     // Event Management
         app.MapIotEventEndpoints();         // Event Management

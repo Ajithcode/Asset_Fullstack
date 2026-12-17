@@ -13,6 +13,8 @@ public static class DashboardEndpoints
     {
         var group = routes.MapGroup("/api/reporting-engine/dashboards").WithTags("Reporting Engine · Dashboard");
         group.MapGet("", SearchAsync).WithName("GetDashboards");
+        group.MapGet("/options", OptionsAsync).WithName("GetDashboardOptions");
+        group.MapGet("/summary", SummaryAsync).WithName("GetDashboardSummary");
         group.MapGet("/{idOrCode}", GetAsync).WithName("GetDashboard");
         group.MapGet("/{idOrCode}/data", DataAsync).WithName("GetDashboardData");
         group.MapGet("/{idOrCode}/widgets/{key}/data", WidgetDataAsync).WithName("GetDashboardWidgetData");
@@ -22,11 +24,38 @@ public static class DashboardEndpoints
         group.MapPost("/{idOrCode}/copy", CopyAsync).WithName("CopyDashboard");
     }
 
+    /// <summary>Dashboards (tab Dashboards) or ?mine=true (My Dashboards); ?module= filters.</summary>
     private static Task<IResult> SearchAsync(
-        string? kind, string? category, string? search, HttpContext context, DashboardService service, ICurrentUserAccessor currentUser,
+        string? kind, string? category, string? module, string? search, bool? mine, HttpContext context, DashboardService service, ICurrentUserAccessor currentUser,
         ICallerAccessProvider access, CancellationToken cancellationToken) =>
         PlatformAccess.RunAsync(context, currentUser, access, cancellationToken, async caller =>
-            Results.Ok(await service.SearchAsync(kind, category, search, caller, cancellationToken)));
+            Results.Ok(await service.SearchAsync(kind, category, search, caller, cancellationToken, mine == true, module)));
+
+    /// <summary>The Create Dashboard panel: modules (with "All Modules"), visibilities and the Widget Library checklist.</summary>
+    private static Task<IResult> OptionsAsync(
+        string? module, HttpContext context, DashboardLibraryService library, ICurrentUserAccessor currentUser, ICallerAccessProvider access, CancellationToken cancellationToken) =>
+        PlatformAccess.RunAsync(context, currentUser, access, cancellationToken, async caller => Results.Ok(new
+        {
+            Modules = new[] { "All Modules" }.Concat(ReportSources.All.Where(s => s.CanView(caller)).Select(s => s.Library).Distinct()),
+            Visibilities = new[]
+            {
+                new { Value = ReportVisibility.Private, Label = "Only me" }, new { Value = ReportVisibility.Team, Label = "Team" },
+                new { Value = ReportVisibility.Shared, Label = "Organization" }
+            },
+            Widgets = (await library.WidgetsAsync(null, module, null, null, caller, cancellationToken))
+                .Select(w => new { w.Code, w.Name, w.Type, w.Module, Label = $"{w.Name} ({DashboardLibraryEndpoints.Label(w.Type)})" }),
+            RefreshSeconds = new[] { 0, 60, 300, 900, 1800, 3600 }
+        }));
+
+    /// <summary>The figure cards on top (KPIs marked as cards) with trend, and when they were refreshed.</summary>
+    private static Task<IResult> SummaryAsync(
+        string? module, HttpContext context, DashboardLibraryService library, ICurrentUserAccessor currentUser, ICallerAccessProvider access,
+        CancellationToken cancellationToken) =>
+        PlatformAccess.RunAsync(context, currentUser, access, cancellationToken, async caller =>
+        {
+            var cards = await library.KpisAsync(null, string.IsNullOrWhiteSpace(module) || module == "All Modules" ? null : module, null, true, caller, cancellationToken);
+            return Results.Ok(new { Cards = await library.EvaluateAsync(cards.Select(c => c.Code), caller, cancellationToken), RefreshedAt = DateTime.UtcNow, RefreshSeconds = 300 });
+        });
 
     private static Task<IResult> GetAsync(
         string idOrCode, HttpContext context, DashboardService service, ICurrentUserAccessor currentUser, ICallerAccessProvider access, CancellationToken cancellationToken) =>

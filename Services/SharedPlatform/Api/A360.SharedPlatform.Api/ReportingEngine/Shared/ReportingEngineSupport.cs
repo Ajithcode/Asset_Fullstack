@@ -28,6 +28,30 @@ public sealed class ReportingEngineSettings
 
     /// <summary>Put the standard reports and dashboards in the database at start-up.</summary>
     public bool SeedStandard { get; set; } = true;
+
+    /// <summary>Export files are kept this long for "Download history"; 0 keeps none.</summary>
+    public int KeepExportFilesDays { get; set; } = 30;
+
+    /// <summary>Files larger than this are not kept (MongoDB documents hold at most 16 MB).</summary>
+    public int KeepExportFileMaxMb { get; set; } = 15;
+
+    /// <summary>Rows a PDF, Word or PowerPoint file shows at most (the rest is in Excel / CSV).</summary>
+    public int MaxDocumentRows { get; set; } = 2_000;
+
+    /// <summary>Run due scheduled reports.</summary>
+    public bool SchedulesEnabled { get; set; } = true;
+
+    /// <summary>Seconds between looks for due schedules.</summary>
+    public int SchedulePollSeconds { get; set; } = 60;
+
+    /// <summary>Link in the notification of a scheduled report; {id} is the export id.</summary>
+    public string DownloadLink { get; set; } = "/platform-services/reporting-engine/export-api?export={id}";
+
+    /// <summary>Public address of the export API shown on the API Integration panel (sample request).</summary>
+    public string PublicApiBaseUrl { get; set; } = "/api/reporting-engine/external/v1";
+
+    /// <summary>API keys live at most this many days.</summary>
+    public int MaxApiKeyDays { get; set; } = 730;
 }
 
 public static class ReportActions
@@ -42,6 +66,21 @@ public sealed class ReportingNumbers(INumberingService numbering)
 
     private static readonly NumberingDefault Report = new("platform_report", n => $"RPT-{n:D4}");
     private static readonly NumberingDefault Dashboard = new("platform_report_dashboard", n => $"DSH-{n:D3}");
+    private static readonly NumberingDefault Template = new("platform_report_template", n => $"TPL-{n:D3}");
+    private static readonly NumberingDefault Schedule = new("platform_report_schedule", n => $"SCH-{n:D3}");
+    private static readonly NumberingDefault List = new("platform_report_distribution_list", n => $"DST-{n:D3}");
+    private static readonly NumberingDefault Delivery = new("platform_report_delivery", n => $"DLV-{n:D5}");
+    private static readonly NumberingDefault Export = new("platform_report_export", n => $"EXP-{n:D4}");
+    private static readonly NumberingDefault Kpi = new("platform_report_kpi", n => $"KPI-{n:D3}");
+    private static readonly NumberingDefault Widget = new("platform_report_widget", n => $"WGT-{n:D3}");
+
+    public Task<string> TemplateAsync(string? clientId, CancellationToken cancellationToken) => numbering.NextAsync(Module, "Report Template", Template, clientId, cancellationToken);
+    public Task<string> ScheduleAsync(string? clientId, CancellationToken cancellationToken) => numbering.NextAsync(Module, "Report Schedule", Schedule, clientId, cancellationToken);
+    public Task<string> ListAsync(string? clientId, CancellationToken cancellationToken) => numbering.NextAsync(Module, "Report Distribution List", List, clientId, cancellationToken);
+    public Task<string> DeliveryAsync(string? clientId, CancellationToken cancellationToken) => numbering.NextAsync(Module, "Report Delivery", Delivery, clientId, cancellationToken);
+    public Task<string> ExportAsync(string? clientId, CancellationToken cancellationToken) => numbering.NextAsync(Module, "Report Export", Export, clientId, cancellationToken);
+    public Task<string> KpiAsync(string? clientId, CancellationToken cancellationToken) => numbering.NextAsync(Module, "KPI", Kpi, clientId, cancellationToken);
+    public Task<string> WidgetAsync(string? clientId, CancellationToken cancellationToken) => numbering.NextAsync(Module, "Dashboard Widget", Widget, clientId, cancellationToken);
 
     public Task<string> ReportAsync(string? clientId, CancellationToken cancellationToken) => numbering.NextAsync(Module, "Report", Report, clientId, cancellationToken);
     public Task<string> DashboardAsync(string? clientId, CancellationToken cancellationToken) => numbering.NextAsync(Module, "Dashboard", Dashboard, clientId, cancellationToken);
@@ -88,4 +127,49 @@ public static partial class ReportText
             return (TimeZoneInfo.Utc, "UTC");
         }
     }
+}
+
+/// <summary>Permissions kept for later (scheduled runs, API keys), and the caller rebuilt from them.</summary>
+public static class ReportAccess
+{
+    public static ReportAccessSnapshot Snapshot(PlatformCaller caller) => new()
+    {
+        User = caller.Actor.Name, Keys = caller.Actor.Keys.ToList(), Roles = caller.Actor.Roles.ToList(), FullAccess = caller.Actor.FullAccess,
+        Modules = (caller.Access?.Modules ?? []).Select(m => new ReportModuleAccess { Module = m.Module, Actions = m.Actions ?? [] }).ToList(),
+        Sites = caller.Access?.Scope?.Sites, Categories = caller.Access?.Scope?.Categories, TakenAt = DateTime.UtcNow
+    };
+
+    /// <summary>
+    /// A caller acting with the kept permissions. <paramref name="keys"/> are the keys it is known by (the owner's for a
+    /// schedule, so it sees their private reports; "apikey:{id}" for a key, so it sees only shared ones).
+    /// </summary>
+    public static PlatformCaller Caller(ReportAccessSnapshot snapshot, string name, IReadOnlyList<string> keys, string? clientId, string? tenantId, bool asOwner = true)
+    {
+        var access = new A360.Security.CallerAccess(null, snapshot.FullAccess,
+            snapshot.Modules.Select(m => new A360.Security.ModuleAccess(m.Module, m.Actions.ToList())).ToList(), snapshot.Roles.ToList(),
+            snapshot.Sites is null && snapshot.Categories is null ? null : new A360.Security.CallerScope(snapshot.Sites, snapshot.Categories));
+        // An API key never acts as an administrator in the catalogue (it sees only standard and shared items), even when its creator was one.
+        return new PlatformCaller(new PlatformActor(name, keys, snapshot.Roles, asOwner && snapshot.FullAccess, false), access, clientId, tenantId);
+    }
+
+    /// <summary>Sees every row of the client (no site limit): KPI values from such a caller are kept for trends.</summary>
+    public static bool SeesWholeClient(PlatformCaller caller) =>
+        caller.Actor.FullAccess || caller.Access?.Scope?.Sites is not { Count: > 0 };
+}
+
+/// <summary>Paging of the screens' lists ("Showing 1 – 6 of 28").</summary>
+public static class ReportPaging
+{
+    public static (int Page, int Size, int Skip) Of(int? page, int? pageSize, int defaultSize = 10)
+    {
+        var size = Math.Clamp(pageSize ?? defaultSize, 1, 200);
+        var number = Math.Max(1, page ?? 1);
+        return (number, size, (number - 1) * size);
+    }
+
+    public static object Page<T>(IReadOnlyList<T> items, long total, int page, int size) => new
+    {
+        Items = items, Total = total, Page = page, PageSize = size, Pages = (int)Math.Ceiling(total / (double)size),
+        Showing = total == 0 ? "Showing 0 of 0" : $"Showing {(page - 1) * size + 1} \u2013 {Math.Min(total, (long)page * size)} of {total}"
+    };
 }

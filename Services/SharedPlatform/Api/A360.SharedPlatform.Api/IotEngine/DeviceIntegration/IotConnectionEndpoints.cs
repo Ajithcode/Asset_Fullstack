@@ -63,7 +63,7 @@ public static class IotConnectionEndpoints
 
     private static Task<IResult> CreateAsync(
         SaveIotConnectionRequest request, HttpContext context, IotConnectionRepository connections, IotNumbers numbers, ICurrentUserAccessor currentUser,
-        ICallerAccessProvider access, IEventLogger eventLogger, CancellationToken cancellationToken) =>
+        ICallerAccessProvider access, IEventLogger eventLogger, IotIntegrationLogger integrationLog, CancellationToken cancellationToken) =>
         PlatformAccess.RunAsync(context, currentUser, access, cancellationToken, async caller =>
         {
             var now = DateTime.UtcNow;
@@ -81,13 +81,14 @@ public static class IotConnectionEndpoints
             connection.Code ??= await numbers.ConnectionAsync(caller.ClientId, cancellationToken);
             connection = await connections.CreateAsync(connection, cancellationToken);
             await eventLogger.LogAsync(Entity, connection.Id, $"{connection.Code} {connection.Name}", EventAction.Created, cancellationToken);
+            await integrationLog.ConnectionAsync(connection, EventAction.Created, caller.Actor.Name, cancellationToken);
             return Results.Created($"/api/iot-engine/connections/{connection.Id}",
                 new IotConnectionWithKey(IotConnectionView.From(connection), key, IotEngineSettings.KeyHeader, IngestPath));
         }, A360Actions.Create);
 
     private static Task<IResult> UpdateAsync(
         string id, SaveIotConnectionRequest request, HttpContext context, IotConnectionRepository connections, ICurrentUserAccessor currentUser,
-        ICallerAccessProvider access, IEventLogger eventLogger, CancellationToken cancellationToken) =>
+        ICallerAccessProvider access, IEventLogger eventLogger, IotIntegrationLogger integrationLog, CancellationToken cancellationToken) =>
         PlatformAccess.RunAsync(context, currentUser, access, cancellationToken, async caller =>
         {
             if (await connections.GetVisibleAsync(id, caller.ClientId, cancellationToken) is not { } connection)
@@ -104,13 +105,14 @@ public static class IotConnectionEndpoints
             connection.UpdatedBy = caller.Actor.Name;
             await connections.UpdateAsync(connection.Id, connection, cancellationToken);
             await eventLogger.LogAsync(Entity, connection.Id, $"{connection.Code} {connection.Name}", EventAction.Updated, cancellationToken);
+            await integrationLog.ConnectionAsync(connection, EventAction.Updated, caller.Actor.Name, cancellationToken);
             return Results.Ok(IotConnectionView.From(connection));
         }, A360Actions.Edit);
 
     /// <summary>Issues a new key; the old one stops working at once.</summary>
     private static Task<IResult> RotateKeyAsync(
         string id, HttpContext context, IotConnectionRepository connections, ICurrentUserAccessor currentUser, ICallerAccessProvider access,
-        IEventLogger eventLogger, CancellationToken cancellationToken) =>
+        IEventLogger eventLogger, IotIntegrationLogger integrationLog, CancellationToken cancellationToken) =>
         PlatformAccess.RunAsync(context, currentUser, access, cancellationToken, async caller =>
         {
             if (await connections.GetVisibleAsync(id, caller.ClientId, cancellationToken) is not { } connection)
@@ -126,12 +128,13 @@ public static class IotConnectionEndpoints
             connection.UpdatedBy = caller.Actor.Name;
             await connections.UpdateAsync(connection.Id, connection, cancellationToken);
             await eventLogger.LogAsync(Entity, connection.Id, $"{connection.Code} {connection.Name}", "Key rotated", cancellationToken);
+            await integrationLog.ConnectionAsync(connection, "Key rotated", caller.Actor.Name, cancellationToken);
             return Results.Ok(new IotConnectionWithKey(IotConnectionView.From(connection), key, IotEngineSettings.KeyHeader, IngestPath));
         }, A360Actions.Edit);
 
     private static Task<IResult> DeleteAsync(
         string id, HttpContext context, IotConnectionRepository connections, IotDeviceRepository devices, ICurrentUserAccessor currentUser,
-        ICallerAccessProvider access, IEventLogger eventLogger, CancellationToken cancellationToken) =>
+        ICallerAccessProvider access, IEventLogger eventLogger, IotIntegrationLogger integrationLog, CancellationToken cancellationToken) =>
         PlatformAccess.RunAsync(context, currentUser, access, cancellationToken, async caller =>
         {
             if (await connections.GetVisibleAsync(id, caller.ClientId, cancellationToken) is not { } connection)
@@ -151,6 +154,7 @@ public static class IotConnectionEndpoints
             connection.UpdatedBy = caller.Actor.Name;
             await connections.UpdateAsync(connection.Id, connection, cancellationToken);
             await eventLogger.LogAsync(Entity, connection.Id, $"{connection.Code} {connection.Name}", EventAction.Deleted, cancellationToken);
+            await integrationLog.ConnectionAsync(connection, EventAction.Deleted, caller.Actor.Name, cancellationToken);
             return Results.NoContent();
         }, A360Actions.Delete);
 

@@ -4,9 +4,15 @@ using A360.Security;
 
 namespace A360.SharedPlatform.Api.SignatureEngine.Stamp;
 
+/// <summary>
+/// A stamp design. The New Stamp form adds Category, Stamp Type (Text / Image with a PNG as base64 or data URL), Text /
+/// Border Color, Border Style, Font, Font Size, and Include Signer Name / Date &amp; Time (used when SubText isn't given).
+/// </summary>
 public sealed record SaveStampCommand(
     string? Code, string? Name, string? Type, string? Status, string? Text, string? SubText, string? RingText, string? Shape, string? Color,
-    bool? DoubleBorder, int? Rotation, List<string>? AllowedUsers, List<string>? AllowedRoles);
+    bool? DoubleBorder, int? Rotation, List<string>? AllowedUsers, List<string>? AllowedRoles,
+    string? Category = null, string? StampKind = null, string? ImageData = null, string? BorderColor = null, string? BorderStyle = null, string? Font = null,
+    int? FontSize = null, bool? IncludeSignerName = null, bool? IncludeDateTime = null);
 
 public sealed record ApplyStampCommand(string? StampId, string? StampCode, SubjectInput Subject, int? Page, double? X, double? Y, string? Comment);
 
@@ -20,7 +26,9 @@ public sealed partial class StampService(
     SignatureSubjects subjects,
     SignatureSeal seal,
     SignatureNumbers numbers,
-    PlatformUsers users)
+    PlatformUsers users,
+    StampImageRepository? images = null,
+    SignatureEngineSettings? settings = null)
 {
     public const string Tokens = "{DATE} {TIME} {USER} {REFERENCE} {NUMBER}";
 
@@ -37,13 +45,43 @@ public sealed partial class StampService(
         if (code is not null && !Regex.IsMatch(code, "^[A-Z0-9_-]{1,40}$")) errors.Add("Code: letters, digits, - and _ (at most 40)");
         var name = SignatureText.Clean(command.Name, 200);
         if (name is null || name.Length > 100) errors.Add("A name is required (at most 100 characters)");
-        var text = SignatureText.Clean(command.Text, 200);
+        var kind = StampKinds.All.FirstOrDefault(k => k.Equals(SignatureText.Clean(command.StampKind) ?? stamp.StampKind ?? StampKinds.Text, StringComparison.OrdinalIgnoreCase)
+                                                      || (k == StampKinds.Image && (command.StampKind ?? "").StartsWith("Image", StringComparison.OrdinalIgnoreCase)));
+        if (kind is null) errors.Add("Stamp type is Text or Image");
+        byte[]? picture = null;
+        try
+        {
+            picture = SignatureText.Png(command.ImageData, settings?.MaxImageKb ?? 200, "The stamp picture");
+        }
+        catch (PlatformException bad)
+        {
+            errors.Add(bad.Message);
+        }
+
+        if (kind == StampKinds.Image && picture is null && stamp.ImageSha256 is null) errors.Add("An image stamp needs its picture (PNG)");
+        var text = SignatureText.Clean(command.Text, 200) ?? (kind == StampKinds.Image && name is not null ? name.ToUpperInvariant()[..Math.Min(30, name.Length)] : null);
         if (text is null || text.Length > 30) errors.Add("The stamp text is required (at most 30 characters), e.g. APPROVED");
-        var sub = SignatureText.Clean(command.SubText, 200);
-        if (sub is { Length: > 60 }) errors.Add($"The line under it is at most 60 characters (tokens {Tokens})");
+        var includeName = command.IncludeSignerName ?? stamp.IncludeSignerName;
+        var includeTime = command.IncludeDateTime ?? stamp.IncludeDateTime;
+        var sub = SignatureText.Clean(command.SubText, 400)?.Replace("\r", "") ?? AutoSubText(includeName, includeTime);
+        if (sub is not null && (sub.Length > 130 || sub.Split('\n').Length > 3 || sub.Split('\n').Any(l => l.Trim().Length > 60)))
+        {
+            errors.Add($"The lines under it are at most 3 of 60 characters (tokens {Tokens})");
+        }
+
+        var category = StampCategories.All.FirstOrDefault(c => c.Replace(" ", "").Equals((SignatureText.Clean(command.Category) ?? "").Replace(" ", ""), StringComparison.OrdinalIgnoreCase))
+                       ?? (command.Category is null ? null : SignatureText.Clean(command.Category, 40));
+        var borderColor = SignatureText.Clean(command.BorderColor) ?? stamp.BorderColor;
+        if (borderColor is not null && !HexColor().IsMatch(borderColor)) errors.Add("Border colour is #RRGGBB");
+        var borderStyle = command.BorderStyle is null ? stamp.BorderStyle : StampBorderStyles.All.FirstOrDefault(b => b.Equals(command.BorderStyle.Trim(), StringComparison.OrdinalIgnoreCase));
+        if (command.BorderStyle is not null && borderStyle is null) errors.Add($"Border style is one of {string.Join(", ", StampBorderStyles.All)}");
+        var font = command.Font is null ? stamp.Font : StampFonts.All.FirstOrDefault(f => f.Equals(command.Font.Trim(), StringComparison.OrdinalIgnoreCase));
+        if (command.Font is not null && font is null) errors.Add($"Font is one of {string.Join(", ", StampFonts.All)}");
+        var fontSize = command.FontSize ?? stamp.FontSize;
+        if (fontSize is < 12 or > 72) errors.Add("Font size is 12 to 72");
         var ring = SignatureText.Clean(command.RingText, 200);
         if (ring is { Length: > 40 }) errors.Add("The ring text is at most 40 characters");
-        var type = StampTypes.All.FirstOrDefault(t => t.Equals(SignatureText.Clean(command.Type) ?? stamp.Type, StringComparison.OrdinalIgnoreCase));
+        var type = StampTypes.All.FirstOrDefault(t => t.Equals(SignatureText.Clean(command.Type) ?? TypeOf(category) ?? stamp.Type, StringComparison.OrdinalIgnoreCase));
         if (type is null) errors.Add($"Type is one of {string.Join(", ", StampTypes.All)}");
         var shape = StampShapes.All.FirstOrDefault(s => s.Equals(SignatureText.Clean(command.Shape) ?? (type == StampTypes.CompanySeal ? StampShapes.Circle : stamp.Shape), StringComparison.OrdinalIgnoreCase));
         if (shape is null) errors.Add($"Shape is one of {string.Join(", ", StampShapes.All)}");
@@ -89,6 +127,21 @@ public sealed partial class StampService(
         stamp.AllowedUsers = allowedUsers;
         stamp.AllowedRoles = roles;
         stamp.AllowedKeys = keys.Distinct().ToList();
+        stamp.Category = category ?? stamp.Category ?? CategoryOf(type!);
+        stamp.StampKind = kind;
+        stamp.BorderColor = borderColor?.ToUpperInvariant();
+        stamp.BorderStyle = borderStyle;
+        stamp.Font = font;
+        stamp.FontSize = fontSize;
+        stamp.IncludeSignerName = includeName;
+        stamp.IncludeDateTime = includeTime;
+        if (picture is not null && images is not null)
+        {
+            var sha = SignatureText.Sha256(picture);
+            await images.PutAsync(sha, picture, cancellationToken);
+            stamp.ImageSha256 = sha;
+        }
+
         stamp.UpdatedAt = now;
         stamp.UpdatedBy = caller.Actor.Name;
         if (stamp.Id is null)
@@ -155,6 +208,8 @@ public sealed partial class StampService(
             Id = MongoDB.Bson.ObjectId.GenerateNewId().ToString(), Number = number, StampId = stamp.Id, StampCode = stamp.Code, StampName = stamp.Name,
             Subject = subject, Text = stamp.Text, SubText = stamp.SubText is null ? null : Fill(stamp.SubText), RingText = stamp.RingText is null ? null : Fill(stamp.RingText),
             Shape = stamp.Shape, Color = stamp.Color, DoubleBorder = stamp.DoubleBorder, Rotation = stamp.Rotation,
+            StampKind = stamp.StampKind, ImageSha256 = stamp.StampKind == StampKinds.Image ? stamp.ImageSha256 : null, BorderColor = stamp.BorderColor,
+            BorderStyle = stamp.BorderStyle, Font = stamp.Font, FontSize = stamp.FontSize, Category = stamp.Category,
             Page = page, X = x is null ? null : Math.Round(x.Value, 4), Y = y is null ? null : Math.Round(y.Value, 4), Comment = comment,
             AppliedBy = by, AppliedByKeys = byKeys, AppliedAt = at, RequestId = requestId, Status = SignatureStatus.Valid,
             ClientId = clientId, TenantId = tenantId, CreatedAt = at, CreatedBy = by
@@ -219,4 +274,55 @@ public sealed partial class StampService(
             stamp.RingText, stamp.Shape, stamp.Color, stamp.DoubleBorder, stamp.Rotation);
 
     public static string Svg(StampImpression i) => StampRenderer.Svg(i.Text, i.SubText, i.RingText, i.Shape, i.Color, i.DoubleBorder, i.Rotation);
+
+    /// <summary>The design with its full look (picture included); tokens show as [USER], [DATE] … unless <paramref name="sample"/> fills them.</summary>
+    public async Task<string> SvgAsync(StampDesign stamp, string? sample, CancellationToken cancellationToken)
+    {
+        var now = DateTime.UtcNow;
+        var sub = stamp.SubText is null ? null : Token().Replace(stamp.SubText, m => sample is null
+            ? $"[{m.Groups[1].Value.ToUpperInvariant()}]"
+            : m.Groups[1].Value.ToUpperInvariant() switch
+            {
+                "DATE" => now.ToString("dd MMM yyyy", CultureInfo.InvariantCulture),
+                "TIME" => now.ToString("HH:mm", CultureInfo.InvariantCulture),
+                "USER" => sample,
+                _ => m.Value
+            });
+        return StampRenderer.Svg(stamp.Text, sub, stamp.RingText, stamp.Shape, stamp.Color, stamp.DoubleBorder, stamp.Rotation, await LookAsync(
+            stamp.StampKind, stamp.ImageSha256, stamp.BorderColor, stamp.BorderStyle, stamp.Font, stamp.FontSize, cancellationToken));
+    }
+
+    public async Task<string> SvgAsync(StampImpression i, CancellationToken cancellationToken) =>
+        StampRenderer.Svg(i.Text, i.SubText, i.RingText, i.Shape, i.Color, i.DoubleBorder, i.Rotation,
+            await LookAsync(i.StampKind, i.ImageSha256, i.BorderColor, i.BorderStyle, i.Font, i.FontSize, cancellationToken));
+
+    private async Task<StampLook> LookAsync(
+        string? kind, string? imageSha, string? borderColor, string? borderStyle, string? font, int? fontSize, CancellationToken cancellationToken) =>
+        new(borderColor, borderStyle, font, fontSize, kind == StampKinds.Image && images is not null ? await images.GetAsync(imageSha, cancellationToken) : null);
+
+    /// <summary>"By: {USER}" / "On: {DATE} {TIME}" lines for the Include Signer Name / Date &amp; Time boxes.</summary>
+    public static string? AutoSubText(bool name, bool time) =>
+        (name, time) switch
+        {
+            (true, true) => "By: {USER}\nOn: {DATE} {TIME}",
+            (true, false) => "By: {USER}",
+            (false, true) => "On: {DATE} {TIME}",
+            _ => null
+        };
+
+    private static string? TypeOf(string? category) => category switch
+    {
+        "Approval" => StampTypes.Approval,
+        "Status" => StampTypes.Status,
+        "Received" => StampTypes.Received,
+        "Company Seal" => StampTypes.CompanySeal,
+        null => null,
+        _ => StampTypes.Custom
+    };
+
+    private static string CategoryOf(string type) => type switch
+    {
+        StampTypes.CompanySeal => "Company Seal",
+        _ => type
+    };
 }

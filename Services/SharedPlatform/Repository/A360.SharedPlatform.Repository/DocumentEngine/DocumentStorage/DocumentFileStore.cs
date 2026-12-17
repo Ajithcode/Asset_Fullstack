@@ -72,6 +72,16 @@ public sealed class DocumentFileStore(IMongoDatabase database)
         }
     }
 
+    /// <summary>Bytes the client's files take in the store (every version's file, once).</summary>
+    public async Task<long> UsedBytesAsync(string? clientId, CancellationToken cancellationToken = default)
+    {
+        var files = database.GetCollection<BsonDocument>(BucketName + ".files");
+        var match = string.IsNullOrWhiteSpace(clientId) ? new BsonDocument() : new BsonDocument("metadata.client_id", clientId);
+        var result = await files.Aggregate().Match(match).Group(new BsonDocument { { "_id", BsonNull.Value }, { "bytes", new BsonDocument("$sum", "$length") } })
+            .FirstOrDefaultAsync(cancellationToken);
+        return result is not null && result["bytes"].IsNumeric ? result["bytes"].ToInt64() : 0;
+    }
+
     /// <summary>Reads through, counting and hashing, and stops at the size limit.</summary>
     private sealed class HashingStream(Stream inner, long maxBytes) : Stream
     {

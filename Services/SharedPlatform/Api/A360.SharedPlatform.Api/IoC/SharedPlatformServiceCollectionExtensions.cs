@@ -56,8 +56,8 @@ public static class SharedPlatformServiceCollectionExtensions
         services.AddA360JwtAuthentication(configuration);
         // Sign-in only at the door: acting on one's own tasks needs no module permission; designing workflows and seeing
         // everyone's runs check the "Shared Platform Services" permission in the endpoints themselves.
-        // IoT devices push data with their connection key, not a sign-in.
-        services.AddA360AccessGuard(configuration, null, [.. IotEngineModule.PublicPaths, .. IntegrationEngineModule.PublicPaths]);
+        // IoT devices push data with their connection key, other systems read reports with a report API key: not a sign-in.
+        services.AddA360AccessGuard(configuration, null, [.. IotEngineModule.PublicPaths, .. IntegrationEngineModule.PublicPaths, .. ReportingEngineModule.PublicPaths]);
         services.AddScoped<IEventLogger>(serviceProvider => new EventLogger(
             serviceProvider.GetRequiredService<IEventLogRepository>(),
             ServiceName,

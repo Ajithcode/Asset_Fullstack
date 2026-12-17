@@ -20,6 +20,9 @@ public sealed record IotDeviceQuery(
 
 public sealed record IotDeviceCounts(long Total, long Active, long Pending, long Online, long Offline, long Never);
 
+/// <summary>An integration's devices: all (not deleted), active, pending, online and offline (active only).</summary>
+public sealed record IotConnectionDeviceCounts(string ConnectionId, long Total, long Active, long Pending, long Online, long Offline);
+
 /// <summary>What a batch of messages did to a device: one atomic update.</summary>
 public sealed record IotDeviceTraffic(string DeviceId, DateTime SeenAt, DateTime OfflineDueAt, long Messages, IReadOnlyDictionary<string, IotLatestValue> NewValues);
 
@@ -61,6 +64,52 @@ public sealed class IotDeviceRepository(IMongoDatabase database)
 
     public async Task<IReadOnlyList<IotDevice>> SearchAsync(IotDeviceQuery query, CancellationToken cancellationToken = default) =>
         await Find(Filter(query)).SortBy(x => x.Number).Limit(Math.Clamp(query.Limit, 1, 2000)).ToListAsync(cancellationToken);
+
+    /// <summary>A page of devices (Device Registry), optionally only <paramref name="ids"/>; with the total.</summary>
+    public async Task<(IReadOnlyList<IotDevice> Items, long Total)> PageAsync(
+        IotDeviceQuery query, IReadOnlyCollection<string>? ids, int skip, int take, CancellationToken cancellationToken = default)
+    {
+        var filter = Filter(query);
+        if (ids is not null) filter &= F.In(x => x.Id, ids);
+        var items = await Find(filter).SortBy(x => x.Number).Skip(Math.Max(0, skip)).Limit(Math.Clamp(take, 1, 500)).ToListAsync(cancellationToken);
+        return (items, await Collection.CountDocumentsAsync(filter, cancellationToken: cancellationToken));
+    }
+
+    /// <summary>Newest devices first (Onboarding › recent), optionally only those added a given way.</summary>
+    public async Task<IReadOnlyList<IotDevice>> RecentAsync(string? clientId, string? registeredVia, string? status, int limit, CancellationToken cancellationToken = default)
+    {
+        var filter = Visible(clientId);
+        if (!string.IsNullOrWhiteSpace(registeredVia)) filter &= F.Eq(x => x.RegisteredVia, registeredVia);
+        if (!string.IsNullOrWhiteSpace(status)) filter &= F.Eq(x => x.Status, status);
+        return await Find(filter).SortByDescending(x => x.CreatedAt).Limit(Math.Clamp(limit, 1, 200)).ToListAsync(cancellationToken);
+    }
+
+    /// <summary>The integration (connection id) of each of these devices.</summary>
+    public async Task<Dictionary<string, string>> ConnectionsOfAsync(IReadOnlyCollection<string> ids, CancellationToken cancellationToken = default)
+    {
+        if (ids.Count == 0) return [];
+        var rows = await Collection.Find(F.In(x => x.Id, ids.Where(MongoObjectId.IsValid))).Project(x => new { x.Id, x.ConnectionId }).ToListAsync(cancellationToken);
+        return rows.ToDictionary(r => r.Id, r => r.ConnectionId);
+    }
+
+    /// <summary>Device counts per integration (connection).</summary>
+    public async Task<Dictionary<string, IotConnectionDeviceCounts>> CountByConnectionAsync(string? clientId, CancellationToken cancellationToken = default)
+    {
+        BsonDocument When(BsonDocument condition) => new("$sum", new BsonDocument("$cond", new BsonArray { condition, 1, 0 }));
+        var active = new BsonDocument("$eq", new BsonArray { "$status", IotDeviceStatus.Active });
+        BsonDocument ActiveAnd(string connectivity) => new("$and", new BsonArray { active, new BsonDocument("$eq", new BsonArray { "$connectivity", connectivity }) });
+        var rows = await Collection.Aggregate().Match(Visible(clientId)).AppendStage<BsonDocument>(new BsonDocument("$group", new BsonDocument
+        {
+            ["_id"] = "$connection_id",
+            ["total"] = new BsonDocument("$sum", 1),
+            ["active"] = When(active),
+            ["pending"] = When(new BsonDocument("$eq", new BsonArray { "$status", IotDeviceStatus.Pending })),
+            ["online"] = When(ActiveAnd(IotConnectivity.Online)),
+            ["offline"] = When(ActiveAnd(IotConnectivity.Offline))
+        })).ToListAsync(cancellationToken);
+        return rows.Where(r => r["_id"].IsString).Select(r => new IotConnectionDeviceCounts(r["_id"].AsString, r["total"].ToInt64(), r["active"].ToInt64(),
+            r["pending"].ToInt64(), r["online"].ToInt64(), r["offline"].ToInt64())).ToDictionary(c => c.ConnectionId);
+    }
 
     public async Task<IotDevice?> GetVisibleAsync(string id, string? clientId, CancellationToken cancellationToken = default) =>
         MongoObjectId.IsValid(id) ? await Find(Visible(clientId) & F.Eq(x => x.Id, id)).FirstOrDefaultAsync(cancellationToken) : null;

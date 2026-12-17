@@ -6,7 +6,13 @@ using MongoDB.Driver;
 namespace A360.SharedPlatform.Api.DocumentEngine.DocumentStorage;
 
 /// <summary>A record to attach a new document to straight away.</summary>
-public sealed record RecordRef(string? Module, string? RecordType, string? RecordId, string? Reference = null, string? Title = null, string? Purpose = null);
+public sealed record RecordRef(
+    string? Module, string? RecordType, string? RecordId, string? Reference = null, string? Title = null, string? Purpose = null, string? LinkedFrom = null,
+    IReadOnlyDictionary<string, string>? Info = null);
+
+/// <summary>Details of the Document Storage screens: folder, department, pages, effective and review dates, status (Active or Archived).</summary>
+public sealed record DocumentExtras(
+    string? FolderId = null, string? Department = null, int? Pages = null, DateTime? EffectiveDate = null, DateTime? NextReviewDate = null, string? Status = null);
 
 public sealed record UploadDocumentCommand(
     Stream Content,
@@ -18,9 +24,13 @@ public sealed record UploadDocumentCommand(
     DateTime? ExpiresOn = null,
     string? Visibility = null,
     RecordRef? Link = null,
-    string? ClientId = null);
+    string? ClientId = null,
+    DocumentExtras? Extras = null);
 
-public sealed record UpdateDocumentCommand(string? Title, string? Description, string? Category, IEnumerable<string>? Tags, DateTime? ExpiresOn, bool ClearExpiry);
+/// <summary>A change of details; FolderId moves the document. Null keeps a value.</summary>
+public sealed record UpdateDocumentCommand(
+    string? Title, string? Description, string? Category, IEnumerable<string>? Tags, DateTime? ExpiresOn, bool ClearExpiry, string? FolderId = null,
+    string? Department = null, int? Pages = null, DateTime? EffectiveDate = null, DateTime? NextReviewDate = null);
 
 public sealed record UploadedDocument(PlatformDocument Document, DocumentVersion Version, DocumentLink? Link);
 
@@ -35,16 +45,24 @@ public sealed class DocumentStorageService(
     DocumentLinkRepository links,
     DocumentFileStore files,
     DocumentNumbers numbers,
-    DocumentEngineSettings settings)
+    DocumentEngineSettings settings,
+    DocumentFolderRepository? folders = null)
 {
     public async Task<UploadedDocument> UploadAsync(UploadDocumentCommand command, PlatformCaller caller, CancellationToken cancellationToken)
     {
-        if (!caller.Allows(A360Actions.Create))
+        var clientId = caller.Actor.IsService ? DocumentText.Clean(command.ClientId, 100) : caller.ClientId;
+        var extras = command.Extras ?? new DocumentExtras();
+        var folder = await FolderAsync(extras.FolderId, clientId, cancellationToken);
+        if (!caller.Allows(A360Actions.Create)
+            && !(folder is not null && records.Groups is not null && DocumentGroupAccess.CanUploadTo(folder, await records.Groups.GrantsAsync(caller, cancellationToken))))
         {
-            throw PlatformException.Forbidden($"Your role doesn't allow you to add documents in {PlatformAccess.PermissionModule}. Ask an administrator for access.");
+            throw PlatformException.Forbidden(
+                $"Your role doesn't allow you to add documents{(folder is null ? "" : " to " + folder.Path)} in {PlatformAccess.PermissionModule}. Ask an administrator for access.");
         }
 
-        var clientId = caller.Actor.IsService ? DocumentText.Clean(command.ClientId, 100) : caller.ClientId;
+        var status = PlatformDocumentStatus.All.FirstOrDefault(s => s.Equals(DocumentText.Clean(extras.Status) ?? PlatformDocumentStatus.Active, StringComparison.OrdinalIgnoreCase))
+                     ?? throw PlatformException.Invalid($"Status is {string.Join(" or ", PlatformDocumentStatus.All)}");
+        var (department, pages) = CheckExtras(extras.Department, extras.Pages);
         var fileName = DocumentText.FileName(command.FileName);
         var details = CheckDetails(command.Title ?? Path.GetFileNameWithoutExtension(fileName), command.Description, command.Category, command.ExpiresOn);
         var visibility = DocumentVisibility.All.FirstOrDefault(v => v.Equals(DocumentText.Clean(command.Visibility) ?? DocumentVisibility.Everyone, StringComparison.OrdinalIgnoreCase))
@@ -60,12 +78,16 @@ public sealed class DocumentStorageService(
             CurrentVersion = 1, CurrentVersionId = ObjectId.GenerateNewId().ToString(), FileName = fileName, ContentType = DocumentText.ContentType(fileName),
             Extension = DocumentText.Extension(fileName), Size = stored.Size, Sha256 = stored.Sha256,
             Owner = caller.Actor.Name, OwnerKeys = DocumentAccessPolicy.UserKeys(caller.Actor.Keys), Visibility = visibility,
-            Status = PlatformDocumentStatus.Active, ClientId = clientId, TenantId = caller.TenantId, CreatedAt = now, CreatedBy = caller.Actor.Name,
-            UpdatedAt = now, UpdatedBy = caller.Actor.Name
+            Status = status, ClientId = clientId, TenantId = caller.TenantId, CreatedAt = now, CreatedBy = caller.Actor.Name,
+            UpdatedAt = now, UpdatedBy = caller.Actor.Name,
+            Department = department, Pages = pages, EffectiveDate = DocumentText.Day(extras.EffectiveDate), NextReviewDate = DocumentText.Day(extras.NextReviewDate),
+            CurrentVersionLabel = "v1.0", LatestVersion = 1, LatestVersionLabel = "v1.0", ApprovalStatus = DocumentApprovalStatus.Approved
         };
+        PlaceIn(document, folder);
         DocumentAccessPolicy.RefreshKeys(document);
         var version = DocumentVersionService.NewVersion(document, 1, stored, fileName, "First version", caller, now);
         version.Id = document.CurrentVersionId;
+        (version.Major, version.Minor, version.Label, version.ApprovalStatus) = (1, 0, "v1.0", DocumentApprovalStatus.Approved);
 
         try
         {
@@ -126,15 +148,33 @@ public sealed class DocumentStorageService(
     {
         var (document, _) = await records.GetAsync(id, caller, DocumentAccessLevels.Edit, cancellationToken);
         DocumentRecords.RequireActive(document);
-        var details = CheckDetails(command.Title ?? document.Title, command.Description, command.Category,
+        // Null keeps a value; "" clears it.
+        var details = CheckDetails(command.Title ?? document.Title, command.Description ?? document.Description, command.Category ?? document.Category,
             command.ClearExpiry ? null : command.ExpiresOn ?? document.ExpiresOn);
         document.Title = details.Title;
         document.Description = details.Description;
         document.Category = details.Category;
         document.ExpiresOn = details.ExpiresOn;
         if (command.Tags is not null) document.Tags = DocumentText.Tags(command.Tags);
+        var (department, pages) = CheckExtras(command.Department ?? document.Department, command.Pages ?? document.Pages);
+        document.Department = department;
+        document.Pages = pages;
+        if (command.EffectiveDate is not null) document.EffectiveDate = DocumentText.Day(command.EffectiveDate);
+        if (command.NextReviewDate is not null) document.NextReviewDate = DocumentText.Day(command.NextReviewDate);
+        var movedFrom = document.FolderPath;
+        var moved = command.FolderId is not null && command.FolderId != document.FolderId;
+        if (moved)
+        {
+            PlaceIn(document, await FolderAsync(command.FolderId, document.ClientId, cancellationToken));
+        }
+
         await records.SaveAsync(document, caller, cancellationToken);
         await records.LogAsync(document, DocumentActions.DetailsChanged, caller, cancellationToken);
+        if (moved)
+        {
+            await records.LogAsync(document, DocumentActions.Moved, caller, cancellationToken, detail: $"{movedFrom ?? "(no folder)"} → {document.FolderPath ?? "(no folder)"}");
+        }
+
         return document;
     }
 
@@ -196,6 +236,35 @@ public sealed class DocumentStorageService(
             await records.SaveAsync(document, caller, token);
             await records.LogAsync(document, DocumentActions.Deleted, caller, token, detail: linked.Count > 0 ? $"Unlinked from {linked.Count} record(s)" : null);
         }, cancellationToken);
+    }
+
+    /// <summary>The folder to upload to or move into: one the client sees and that is active ("" or none: no folder).</summary>
+    private async Task<DocumentFolder?> FolderAsync(string? folderId, string? clientId, CancellationToken cancellationToken)
+    {
+        if (DocumentText.Clean(folderId, 100) is not { } id)
+        {
+            return null;
+        }
+
+        var folder = folders is null ? null : await folders.GetVisibleAsync(id, clientId, cancellationToken);
+        if (folder is null) throw PlatformException.Invalid("The folder was not found");
+        if (folder.Status == DocumentFolderStatus.Inactive) throw PlatformException.Invalid($"{folder.Path} is inactive; choose another folder");
+        return folder;
+    }
+
+    private static void PlaceIn(PlatformDocument document, DocumentFolder? folder)
+    {
+        document.FolderId = folder?.Id;
+        document.FolderIds = folder is null ? [] : [.. folder.AncestorIds, folder.Id];
+        document.FolderPath = folder?.Path;
+    }
+
+    private static (string? Department, int? Pages) CheckExtras(string? department, int? pages)
+    {
+        var d = DocumentText.Clean(department, 500);
+        if (d is { Length: > 100 }) throw PlatformException.Invalid("The department is at most 100 characters");
+        if (pages is < 0 or > 100_000) throw PlatformException.Invalid("Pages is 0 to 100000");
+        return (d, pages is 0 ? null : pages);
     }
 
     private static (string Title, string? Description, string? Category, DateTime? ExpiresOn) CheckDetails(

@@ -78,6 +78,14 @@ public sealed class IotEventRepository(IMongoDatabase database)
     }
 
     /// <summary>The rule's unresolved event for this device, if any.</summary>
+    /// <summary>Devices with an unresolved event (open or acknowledged), with how many: the "devices with issues".</summary>
+    public async Task<Dictionary<string, long>> UnresolvedByDeviceAsync(string? clientId, CancellationToken cancellationToken = default)
+    {
+        var rows = await Collection.Aggregate().Match(Visible(clientId) & F.In(x => x.Status, IotEventStatus.Unresolved) & F.Ne(x => x.DeviceId, null))
+            .Group(x => x.DeviceId, g => new { DeviceId = g.Key, Count = g.LongCount() }).ToListAsync(cancellationToken);
+        return rows.Where(r => r.DeviceId is not null).ToDictionary(r => r.DeviceId!, r => r.Count);
+    }
+
     public async Task<IotEvent?> GetOpenAsync(string ruleId, string deviceId, CancellationToken cancellationToken = default) =>
         await Find(F.Eq(x => x.OpenKey, OpenKeyOf(ruleId, deviceId))).FirstOrDefaultAsync(cancellationToken);
 

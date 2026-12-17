@@ -36,7 +36,8 @@ public sealed class IotIngestService(
     IotNumbers numbers,
     IotEngineSettings settings,
     ILogger<IotIngestService>? logger = null,
-    TimeProvider? clock = null)
+    TimeProvider? clock = null,
+    IotIntegrationLogger? integrationLog = null)
 {
     private static readonly JsonSerializerOptions PayloadJson = new(JsonSerializerDefaults.Web);
 
@@ -44,6 +45,15 @@ public sealed class IotIngestService(
 
     /// <summary>Messages sent with a connection key (POST /api/iot-engine/ingest).</summary>
     public async Task<IotIngestResult> IngestAsync(string? key, IotIngestRequest request, CancellationToken cancellationToken)
+    {
+        var connection = await AuthenticateAsync(key, cancellationToken);
+        var result = await ProcessAsync(connection, MessagesOf(request), cancellationToken);
+        if (integrationLog is not null) await integrationLog.IngestAsync(connection, result, 0, cancellationToken);
+        return result;
+    }
+
+    /// <summary>The active connection whose key this is; 401 / 403 otherwise.</summary>
+    public async Task<IotConnection> AuthenticateAsync(string? key, CancellationToken cancellationToken)
     {
         if (string.IsNullOrWhiteSpace(key) || await connections.GetByKeyHashAsync(IotKeys.Hash(key), cancellationToken) is not { } connection)
         {
@@ -55,7 +65,7 @@ public sealed class IotIngestService(
             throw PlatformException.Forbidden($"Connection {connection.Code} is inactive.");
         }
 
-        return await ProcessAsync(connection, MessagesOf(request), cancellationToken);
+        return connection;
     }
 
     public static List<IotIngestMessage> MessagesOf(IotIngestRequest request) =>
@@ -248,7 +258,7 @@ public sealed class IotIngestService(
             {
                 Number = await numbers.DeviceAsync(connection.ClientId, cancellationToken), DeviceKey = deviceKey, Name = deviceKey,
                 DeviceType = connection.DefaultDeviceType ?? "Unspecified", ConnectionId = connection.Id, ConnectionCode = connection.Code, SiteId = connection.SiteId,
-                OfflineAfterMinutes = settings.DefaultOfflineAfterMinutes, Status = IotDeviceStatus.Pending, ClientId = connection.ClientId, TenantId = connection.TenantId,
+                OfflineAfterMinutes = settings.DefaultOfflineAfterMinutes, Status = IotDeviceStatus.Pending, RegisteredVia = IotRegisteredVia.AutoRegistered, ClientId = connection.ClientId, TenantId = connection.TenantId,
                 CreatedAt = now, CreatedBy = $"connection {connection.Code}"
             };
             try

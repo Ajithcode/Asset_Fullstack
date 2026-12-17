@@ -44,12 +44,25 @@ public static class BuiltInRecordTypes
         new(Platform, "Holiday Calendar", "Calendar Engine › holiday calendars", "HOL-001", "platform_calendar_holiday"),
         new(Platform, "Number Format", "Numbering Engine › number formats", "NF-001", "platform_numbering_format"),
         new(Platform, "Document", "Document Engine › documents", "DOC-000001", "platform_document"),
+        new(Platform, "Document User Group", "Document Engine › user groups", "DGR-001", "platform_document_group"),
+        new(Platform, "Document Access Policy", "Document Engine › access policies", "DPL-001", "platform_document_policy"),
         new(Platform, "Signature", "Signature Engine › signatures", "SIG-000001", "platform_signature"),
         new(Platform, "Stamp", "Signature Engine › stamp designs", "STP-001", "platform_signature_stamp"),
         new(Platform, "Stamp Impression", "Signature Engine › stamps applied", "STI-000001", "platform_stamp_impression"),
-        new(Platform, "Signature Request", "Signature Engine › approval requests", "SGR-000001", "platform_signature_request"),
+        new(Platform, "Signature Request", "Signature Engine › signature requests", "SGR-000001", "platform_signature_request"),
+        new(Platform, "Signing Request", "Signature Engine › Digital Signature signing requests (per year)", "DSR-2026-00001", "platform_signing_request"),
+        new(Platform, "Approval Request", "Signature Engine › Approval requests (per year)", "APR-2026-0001", "platform_approval_request"),
+        new(Platform, "Signing Workflow", "Signature Engine › signing workflows", "SWF-001", "platform_signing_workflow"),
+        new(Platform, "Signature Template", "Signature Engine › signature templates", "STM-001", "platform_signature_template"),
         new(Platform, "Report", "Reporting Engine › custom reports", "RPT-0001", "platform_report"),
-        new(Platform, "Dashboard", "Reporting Engine › custom dashboards", "DSH-001", "platform_report_dashboard")
+        new(Platform, "Dashboard", "Reporting Engine › custom dashboards", "DSH-001", "platform_report_dashboard"),
+        new(Platform, "Report Template", "Reporting Engine › report templates", "TPL-001", "platform_report_template"),
+        new(Platform, "Report Schedule", "Reporting Engine › scheduled reports", "SCH-001", "platform_report_schedule"),
+        new(Platform, "Report Distribution List", "Reporting Engine › distribution lists", "DST-001", "platform_report_distribution_list"),
+        new(Platform, "Report Delivery", "Reporting Engine › scheduled deliveries", "DLV-00001", "platform_report_delivery"),
+        new(Platform, "Report Export", "Reporting Engine › exports", "EXP-0001", "platform_report_export"),
+        new(Platform, "KPI", "Reporting Engine › KPIs", "KPI-001", "platform_report_kpi"),
+        new(Platform, "Dashboard Widget", "Reporting Engine › widget library", "WGT-001", "platform_report_widget")
     ];
 }
 
@@ -102,6 +115,18 @@ public static partial class NumberingText
             n => $"{(string.IsNullOrWhiteSpace(prefix) ? Initials(recordType) : prefix.Trim().ToUpperInvariant())}-{n:D6}");
 
     public static string? Clean(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+
+    [GeneratedRegex(@"\s*(\bNo\.?|\bNumber|\bNum\.?|#|\bID)\s*$", RegexOptions.IgnoreCase)]
+    private static partial Regex NumberSuffix();
+
+    /// <summary>The record type a rule name numbers: "Work Order No." → "Work Order", "Employee ID" → "Employee".</summary>
+    public static string? EntityFromName(string? name)
+    {
+        if (Clean(name) is not { } text) return null;
+        var entity = NumberSuffix().Replace(text, "").Trim();
+        entity = entity.Length == 0 ? text : entity;
+        return entity.Length > 80 ? entity[..80].Trim() : entity;
+    }
 
     /// <summary>Context values from a caller: at most 10, names letters / digits / '_'.</summary>
     public static Dictionary<string, string> Context(Dictionary<string, string>? context) =>

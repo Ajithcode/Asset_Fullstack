@@ -51,6 +51,10 @@ public static class NotificationEventTypes
     public const string SignatureRequestCompleted = "signature-engine.request-completed";
     public const string SignatureRequestDeclined = "signature-engine.request-declined";
 
+    // Shared Platform Services › Reporting Engine
+    public const string ReportDelivered = "reporting-engine.report-delivered";
+    public const string ReportDeliveryFailed = "reporting-engine.report-delivery-failed";
+
     // Shared Platform Services › IoT Engine
     public const string IotEventRaised = "iot-engine.event-raised";
     public const string IotDeviceOffline = "iot-engine.device-offline";

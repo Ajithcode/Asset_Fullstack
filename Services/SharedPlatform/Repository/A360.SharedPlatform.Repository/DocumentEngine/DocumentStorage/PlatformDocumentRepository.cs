@@ -20,7 +20,41 @@ public sealed record DocumentQuery(
     DateTime? ExpiresBefore = null,
     IReadOnlyList<string>? OwnerKeys = null,
     IReadOnlyCollection<string>? Ids = null,
-    int Limit = 200);
+    int Limit = 200,
+    IReadOnlyCollection<string>? FolderIds = null,
+    string? Extension = null,
+    DocumentGroupScope? GroupScope = null);
+
+/// <summary>
+/// The Everyone documents a person's user groups and access policies let them see (on top of module permissions):
+/// all of them, or those in these folders (and below), of these types, with these tags, owned by these users, or these ids.
+/// </summary>
+public sealed record DocumentGroupScope(
+    bool All,
+    IReadOnlyCollection<string> FolderIds,
+    IReadOnlyCollection<string> Categories,
+    IReadOnlyCollection<string> Tags,
+    IReadOnlyCollection<string> OwnerKeys,
+    IReadOnlyCollection<string> DocumentIds)
+{
+    public bool IsEmpty => !All && FolderIds.Count == 0 && Categories.Count == 0 && Tags.Count == 0 && OwnerKeys.Count == 0 && DocumentIds.Count == 0;
+
+    public FilterDefinition<PlatformDocument> ToFilter()
+    {
+        var f = Builders<PlatformDocument>.Filter;
+        if (All) return f.Empty;
+        var parts = new List<FilterDefinition<PlatformDocument>>();
+        if (FolderIds.Count > 0) parts.Add(f.AnyIn(x => x.FolderIds, FolderIds));
+        if (Categories.Count > 0) parts.Add(f.Or(Categories.Select(c => f.Regex(x => x.Category, MongoText.Exactly(c)))));
+        if (Tags.Count > 0) parts.Add(f.Or(Tags.Select(t => f.Regex("tags", MongoText.Exactly(t)))));
+        if (OwnerKeys.Count > 0) parts.Add(f.AnyIn(x => x.OwnerKeys, OwnerKeys));
+        if (DocumentIds.Count > 0) parts.Add(f.In(x => x.Id, DocumentIds.Where(MongoObjectId.IsValid)));
+        return parts.Count == 0 ? f.Eq(x => x.Id, "-") : f.Or(parts);
+    }
+}
+
+/// <summary>The Document Storage cards.</summary>
+public sealed record DocumentStorageFigures(long Total, long Active, long Archived, int FileTypes, long ExpiringSoon, long AddedThisMonth);
 
 public sealed class PlatformDocumentRepository(IMongoDatabase database)
     : MongoRepository<PlatformDocument>(database.GetCollection<PlatformDocument>(CollectionName)), IMongoIndexConfigurator
@@ -43,7 +77,17 @@ public sealed class PlatformDocumentRepository(IMongoDatabase database)
         if (query.AccessKeys is { } keys)
         {
             var allowed = F.AnyIn(x => x.AccessKeys, keys);
-            filter &= query.IncludeEveryone ? allowed | F.Eq(x => x.Visibility, DocumentVisibility.Everyone) : allowed;
+            var everyone = F.Eq(x => x.Visibility, DocumentVisibility.Everyone);
+            filter &= query.IncludeEveryone ? allowed | everyone
+                : query.GroupScope is { IsEmpty: false } scope ? allowed | (everyone & scope.ToFilter())
+                : allowed;
+        }
+
+        if (query.FolderIds is { Count: > 0 } folders) filter &= F.AnyIn(x => x.FolderIds, folders);
+        if (!string.IsNullOrWhiteSpace(query.Extension))
+        {
+            var extension = query.Extension.Trim().ToLowerInvariant();
+            filter &= F.Eq(x => x.Extension, extension.StartsWith('.') ? extension : "." + extension);
         }
 
         if (!string.IsNullOrWhiteSpace(query.Search))
@@ -77,6 +121,34 @@ public sealed class PlatformDocumentRepository(IMongoDatabase database)
             .Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.OrdinalIgnoreCase).ToList();
     }
 
+    /// <summary>Documents per folder (the folder itself, not below), not counting deleted ones.</summary>
+    public async Task<Dictionary<string, long>> FolderCountsAsync(string? clientId, CancellationToken cancellationToken = default)
+    {
+        var rows = await Collection.Aggregate().Match(Visible(clientId) & F.Ne(x => x.FolderId, null))
+            .Group(x => x.FolderId, g => new { Folder = g.Key, Count = g.LongCount() }).ToListAsync(cancellationToken);
+        return rows.Where(r => r.Folder is not null).ToDictionary(r => r.Folder!, r => r.Count);
+    }
+
+    public async Task<bool> AnyInFolderAsync(string folderId, CancellationToken cancellationToken = default) =>
+        await Find(F.Eq(x => x.IsDeleted, false) & F.AnyEq(x => x.FolderIds, folderId)).AnyAsync(cancellationToken);
+
+    /// <summary>Copies a renamed folder's path onto its documents.</summary>
+    public Task SetFolderPathAsync(string folderId, string path, CancellationToken cancellationToken = default) =>
+        Collection.UpdateManyAsync(F.Eq(x => x.FolderId, folderId), Builders<PlatformDocument>.Update.Set(x => x.FolderPath, path), cancellationToken: cancellationToken);
+
+    public async Task<DocumentStorageFigures> FiguresAsync(string? clientId, DateTime today, CancellationToken cancellationToken = default)
+    {
+        var visible = Visible(clientId);
+        var total = await Collection.CountDocumentsAsync(visible, cancellationToken: cancellationToken);
+        var archived = await Collection.CountDocumentsAsync(visible & F.Eq(x => x.Status, PlatformDocumentStatus.Archived), cancellationToken: cancellationToken);
+        var types = await (await Collection.DistinctAsync(x => x.Extension, visible, cancellationToken: cancellationToken)).ToListAsync(cancellationToken);
+        var expiring = await Collection.CountDocumentsAsync(visible & F.Eq(x => x.Status, PlatformDocumentStatus.Active) & F.Ne(x => x.ExpiresOn, null)
+                                                            & F.Lt(x => x.ExpiresOn, today.AddDays(31)), cancellationToken: cancellationToken);
+        var added = await Collection.CountDocumentsAsync(visible & F.Gte(x => x.CreatedAt, new DateTime(today.Year, today.Month, 1, 0, 0, 0, DateTimeKind.Utc)),
+            cancellationToken: cancellationToken);
+        return new DocumentStorageFigures(total, total - archived, archived, types.Count(t => !string.IsNullOrWhiteSpace(t)), expiring, added);
+    }
+
     public async Task<bool> ReplaceIfRevisionAsync(PlatformDocument document, long expectedRevision, CancellationToken cancellationToken = default)
     {
         var filter = F.Eq(x => x.Id, document.Id) & F.Eq(x => x.Revision, expectedRevision);
@@ -101,6 +173,9 @@ public sealed class PlatformDocumentRepository(IMongoDatabase database)
                 new CreateIndexOptions { Name = "ix_platform_document_access" }),
             new CreateIndexModel<PlatformDocument>(
                 Builders<PlatformDocument>.IndexKeys.Ascending(x => x.ClientId).Ascending(x => x.ExpiresOn),
-                new CreateIndexOptions { Name = "ix_platform_document_expires" })
+                new CreateIndexOptions { Name = "ix_platform_document_expires" }),
+            new CreateIndexModel<PlatformDocument>(
+                Builders<PlatformDocument>.IndexKeys.Ascending(x => x.ClientId).Ascending(x => x.FolderIds),
+                new CreateIndexOptions { Name = "ix_platform_document_folders" })
         ], cancellationToken);
 }

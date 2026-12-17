@@ -6,11 +6,11 @@ namespace A360.SharedPlatform.Api.NumberingEngine;
 /// Shared Platform Services › Numbering Engine. One module with three sub-modules, each in its own folder:
 /// <list type="bullet">
 /// <item>AutoNumbering — issue the next number for any module's record type (with an issue register, look-up and
-/// voiding), and preview the next number: /api/numbering-engine/numbers</item>
+/// voiding), and preview the next number: /api/numbering-engine/numbers; the Numbering Rules screen: /api/numbering-engine/rules</item>
 /// <item>ConfigurableFormat — number formats as token patterns ("WO-{YYYY}-{CTX:site}-{SEQ:5}") with start, step,
 /// reset (never / yearly / monthly / daily), time zone and per-site counters: /api/numbering-engine/formats</item>
 /// <item>AllModules — the catalogue of every module's numbered record types, with the rule in effect, the next number
-/// and how many were issued: /api/numbering-engine/modules</item>
+/// and how many were issued: /api/numbering-engine/modules; Module Numbering Configuration: /api/numbering-engine/modules/configuration</item>
 /// </list>
 /// The numbering itself is the shared A360.Repository.Sequences.NumberingService every service already uses, so an
 /// active format here changes the numbers of that module straight away: format → Administration sequence → built-in default.
@@ -30,6 +30,7 @@ public static class NumberingEngineModule
 
         services.AddSingleton<NumberingNumbers>();
         services.AddScoped<AutoNumberingService>();
+        services.AddScoped<NumberFormatCommands>();
         services.AddScoped<NumberingCatalog>();
         if (configuration.GetValue("NumberingEngine:SeedCatalog", true))
         {
@@ -41,9 +42,11 @@ public static class NumberingEngineModule
 
     public static WebApplication MapNumberingEngineModule(this WebApplication app)
     {
-        app.MapAutoNumberingEndpoints();       // Auto Numbering
-        app.MapConfigurableFormatEndpoints();  // Configurable Format
-        app.MapAllModulesEndpoints();          // All Modules
+        app.MapAutoNumberingEndpoints();          // Auto Numbering › issue / preview / void numbers
+        app.MapNumberingRuleEndpoints();          // Auto Numbering › Numbering Rules
+        app.MapConfigurableFormatEndpoints();     // Configurable Format
+        app.MapAllModulesEndpoints();             // All Modules › catalogue
+        app.MapModuleConfigurationEndpoints();    // All Modules › Module Numbering Configuration
         return app;
     }
 }

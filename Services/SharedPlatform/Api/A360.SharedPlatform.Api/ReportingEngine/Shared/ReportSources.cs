@@ -24,6 +24,14 @@ public sealed record ReportSource(
     string DefaultSort,
     IReadOnlyList<string>? SiteFields = null)
 {
+    /// <summary>The module shown in the report library ("Inventory", "People360"); <see cref="Module"/> (the permission module) when null.</summary>
+    public string? Area { get; init; }
+
+    public string Library => Area ?? Module;
+
+    /// <summary>The date field a Date Range applies to (exports, schedules); none when null.</summary>
+    public string? DateField { get; init; }
+
     /// <summary>Extra row condition for the caller (e.g. restricted documents); null for none.</summary>
     public Func<PlatformCaller, BsonDocument?>? RowFilter { get; init; }
 
@@ -76,7 +84,7 @@ public static class ReportSources
             Text("returnedTo", "returned_to", "Returned to"), Date("returnedAt", "returned_at", "Returned at"), Text("conditionIn", "condition_in", "Condition in"),
             Text("checkOutNumber", "check_out_number", "Check-out no."), Text("releaseReason", "release_reason", "Release reason"), .. Audit
         ],
-        "checked_out_at");
+        "checked_out_at") { DateField = "checkedOutAt" };
 
     public static readonly ReportSource AssetMovements = new(
         "asset-movements", "Asset movements", MovementCustody, "asset_movements",
@@ -97,7 +105,7 @@ public static class ReportSources
             List("assetTags", "assets.asset_tag", "Asset tags"), List("assetNames", "assets.asset_name", "Assets"), .. Audit
         ],
         "requested_at",
-        ["from_location.site_id", "to_location.site_id"]);
+        ["from_location.site_id", "to_location.site_id"]) { DateField = "requestedAt" };
 
     public static readonly ReportSource AssetCheckOuts = new(
         "asset-check-outs", "Asset check-outs", MovementCustody, "asset_check_outs",
@@ -113,7 +121,7 @@ public static class ReportSources
             Date("checkedInAt", "checked_in_at", "Checked in at"), Text("conditionIn", "condition_in", "Condition in"),
             Text("reservationNumber", "reservation_number", "Reservation no."), .. Audit
         ],
-        "checked_out_at");
+        "checked_out_at") { DateField = "checkedOutAt" };
 
     public static readonly ReportSource CustodyExceptions = new(
         "custody-exceptions", "Custody exceptions", MovementCustody, "movement_custody_exceptions",
@@ -129,7 +137,7 @@ public static class ReportSources
             Text("acknowledgedBy", "acknowledged_by", "Acknowledged by"), Date("acknowledgedAt", "acknowledged_at", "Acknowledged at"),
             Text("resolvedBy", "resolved_by", "Resolved by"), Date("resolvedAt", "resolved_at", "Resolved at"), Text("resolution", "resolution", "Resolution"), .. Audit
         ],
-        "detected_at");
+        "detected_at") { DateField = "detectedAt" };
 
     public static readonly ReportSource Documents = new(
         "documents", "Documents", PlatformAccess.PermissionModule, "platform_documents",
@@ -143,6 +151,7 @@ public static class ReportSources
         ],
         "created_at")
     {
+        DateField = "createdAt",
         // Same rule as the Document Engine list: restricted documents only for their owner and grantees.
         RowFilter = caller => caller.Actor.FullAccess
             ? null
@@ -166,7 +175,124 @@ public static class ReportSources
         ],
         "requested_at");
 
-    public static readonly IReadOnlyList<ReportSource> All = [CustodyRecords, AssetMovements, AssetCheckOuts, CustodyExceptions, Documents, SignatureRequests];
+
+    // ── Other modules (all in the shared Asset360 database, read only) ─────────
+    public const string AssetsModule = "Assets";
+    public const string MaintenanceModule = "Maintenance";
+    public const string InspectionModule = "Inspection";
+    public const string MasterDataModule = "Master Data Management";
+
+    public static readonly ReportSource Assets = new(
+        "assets", "Assets", AssetsModule, "AssetRegistration",
+        "The asset register: identity, classification, location, custodian, purchase and warranty.",
+        [
+            Text("assetId", "asset_registration_id", "Asset id"), Text("assetTag", "basic_information.asset_tag", "Asset code"),
+            Text("assetName", "basic_information.asset_name", "Asset name"),
+            Text("assetStatus", "basic_information.status", "Status", "Active", "Inactive", "In Storage", "Under Maintenance", "In Repair", "Out of Service", "Lost", "Disposed"),
+            Text("condition", "basic_information.condition", "Condition"), Text("criticality", "classification.criticality", "Criticality", "Low", "Medium", "High", "Critical"),
+            Text("manufacturer", "basic_information.manufacturer", "Manufacturer"), Text("model", "basic_information.model", "Model"),
+            Text("serialNumber", "basic_information.serial_number", "Serial no."), Text("category", "classification.category", "Category"),
+            Text("subCategory", "classification.sub_category", "Sub-category"), Text("assetType", "classification.asset_type", "Asset type"),
+            Text("department", "classification.department", "Department"), Text("costCenter", "classification.cost_center", "Cost centre"),
+            Text("businessUnit", "classification.business_unit", "Business unit"),
+            Text("lifecycleStage", "classification.lifecycle_stage", "Lifecycle stage", "Planned", "Procured", "Received", "Installed", "Commissioned", "In Use",
+                "Under Maintenance", "Idle", "Retired", "Disposed"),
+            Text("utilization", "additional_information.operational.utilization", "Utilization", "Primary", "Standby", "Backup", "Shared", "Idle"),
+            Text("siteId", "location_assignment.location.site_id", "Site id"), Text("site", "location_assignment.location.site_name", "Site"),
+            Text("building", "location_assignment.location.building_name", "Building"), Text("location", "location_assignment.location.location_path", "Location"),
+            Number("latitude", "location_assignment.location.latitude", "Latitude"), Number("longitude", "location_assignment.location.longitude", "Longitude"),
+            Text("assignedTo", "location_assignment.assignment.assigned_to_name", "Assigned to"),
+            Text("custodianDepartment", "location_assignment.assignment.custodian_department", "Custodian department"),
+            Date("purchaseDate", "purchase_warranty.purchase.purchase_date", "Purchase date"), Number("purchaseCost", "purchase_warranty.purchase.purchase_cost", "Purchase cost"),
+            Number("totalCost", "purchase_warranty.purchase.total_cost", "Total cost"), Text("currency", "purchase_warranty.purchase.currency", "Currency"),
+            Text("supplier", "purchase_warranty.purchase.supplier_vendor", "Supplier"), Date("warrantyEnd", "purchase_warranty.warranty.warranty_end_date", "Warranty ends"),
+            Date("lastMaintenance", "additional_information.operational.last_maintenance_date", "Last maintenance"),
+            Date("nextMaintenance", "additional_information.operational.next_maintenance_date", "Next maintenance"), .. Audit
+        ],
+        "basic_information.asset_tag",
+        ["location_assignment.location.site_id", "location_assignment.location.site_name"]) { DateField = "createdAt" };
+
+    public static readonly ReportSource WorkOrders = new(
+        "work-orders", "Work orders", MaintenanceModule, "work_orders",
+        "Maintenance work orders: type, priority, status, technician, schedule and progress.",
+        [
+            Text("workOrderId", "work_order_id", "Work order no."), Text("title", "title", "Title"), Text("assetId", "asset_id", "Asset id"),
+            Text("assetName", "asset_name", "Asset"), Text("workType", "work_type", "Work type", "Preventive", "Corrective", "Predictive"),
+            Text("priority", "priority", "Priority", "Low", "Medium", "High"),
+            Text("status", "status", "Status", "Open", "Scheduled", "In Progress", "On Hold", "Completed", "Closed", "Cancelled"),
+            Text("technician", "assigned_technician", "Technician"), Text("category", "category", "Category"), Text("source", "source", "Source"),
+            Text("site", "site", "Site"), Text("building", "building", "Building"), Text("department", "department", "Department"), Text("team", "team", "Team"),
+            Text("vendor", "vendor", "Vendor"), Date("scheduledDate", "scheduled_date", "Scheduled"), Date("dueDate", "due_date", "Due"),
+            Date("actualStart", "actual_start_date", "Started"), Date("completedAt", "actual_end_date", "Completed"),
+            Number("estimatedHours", "estimated_hours", "Estimated hours"), Number("progress", "progress", "Progress %"),
+            Number("additionalCost", "additional_cost", "Additional cost"), .. Audit
+        ],
+        "created_at",
+        ["site"]) { DateField = "createdAt" };
+
+    public static readonly ReportSource Inspections = new(
+        "inspections", "Inspections", InspectionModule, "inspections",
+        "Inspections: type, plan, asset, inspector, result and findings. (Dates are kept as text by the Inspection module.)",
+        [
+            Text("inspectionCode", "inspection_code", "Inspection no."), Text("title", "title", "Title"), Text("inspectionType", "inspection_type_name", "Type"),
+            Text("priority", "priority", "Priority"), Text("status", "status", "Status", "Draft", "Scheduled", "In Progress", "Completed", "Overdue", "Cancelled"),
+            Text("result", "overall_result", "Result", "Pass", "Fail"), Number("findings", "findings_count", "Findings"),
+            Text("site", "site_name", "Site"), Text("department", "department", "Department"), Text("planCode", "plan_code", "Plan no."),
+            Text("planName", "plan_name", "Plan"), Text("trigger", "trigger", "Trigger", "Scheduled", "Manual"), Text("category", "category", "Category"),
+            Text("assetCode", "asset_code", "Asset code"), Text("assetName", "asset_name", "Asset"), Text("location", "location", "Location"),
+            Text("inspector", "assigned_to", "Inspector"), Text("team", "assigned_team", "Team"), Text("checklist", "checklist_name", "Checklist"),
+            Text("dueDate", "due_date", "Due (text)"), Text("scheduledStart", "scheduled_start", "Scheduled (text)"), Text("completedOn", "completed_at", "Completed (text)"),
+            .. Audit
+        ],
+        "created_at",
+        ["site_name"]) { DateField = "createdAt" };
+
+    public static readonly ReportSource InventoryItems = new(
+        "inventory-items", "Inventory items", MasterDataModule, "master_items",
+        "Stock items: quantity on hand against the reorder level.",
+        [
+            Text("itemCode", "item_code", "Item code"), Text("itemName", "item_name", "Item"), Text("partNumber", "part_number", "Part no."),
+            Text("category", "category.name", "Category"), Text("uom", "uom.name", "Unit"), Number("currentStock", "current_stock", "On hand"),
+            Number("reorderLevel", "reorder_level", "Reorder level"), Text("status", "status", "Status"), .. Audit
+        ],
+        "item_code") { Area = "Inventory", DateField = "createdAt" };
+
+    public static readonly ReportSource SpareParts = new(
+        "spare-parts", "Spare parts", MaintenanceModule, "spare_parts",
+        "Maintenance spare parts: stock, minimum level and unit cost.",
+        [
+            Text("partId", "part_id", "Part id"), Text("partName", "part_name", "Part"), Text("category", "category", "Category"),
+            Text("assetId", "asset_id", "Asset id"), Text("assetName", "asset_name", "Asset"), Number("quantityInStock", "quantity_in_stock", "In stock"),
+            Number("minimumStock", "minimum_stock_level", "Minimum stock"), Number("unitCost", "unit_cost", "Unit cost"), Text("supplier", "supplier", "Supplier"),
+            Text("status", "status", "Status"), .. Audit
+        ],
+        "part_name") { Area = "Inventory", DateField = "createdAt" };
+
+    public static readonly ReportSource Employees = new(
+        "employees", "People", MasterDataModule, "master_employees",
+        "Registered people (employees): department, designation and status.",
+        [
+            Text("employeeId", "employee_id", "Employee id"), Text("employeeName", "employee_name", "Name"), Text("department", "department.name", "Department"),
+            Text("designation", "designation", "Designation"), Text("email", "email", "Email"), Text("status", "status", "Status"), .. Audit
+        ],
+        "employee_name") { Area = "People360", DateField = "createdAt" };
+
+    public static readonly ReportSource Alerts = new(
+        "alerts", "Alerts", PlatformAccess.PermissionModule, "notifications",
+        "Alerts and notifications raised by every module (one row per recipient).",
+        [
+            Text("eventType", "event_type", "Event"), Text("category", "source_module", "Category"), Text("title", "title", "Title"),
+            Text("severity", "severity", "Severity", "Info", "Low", "Medium", "High", "Critical"), Text("reference", "reference", "Reference"),
+            Text("assetId", "asset_id", "Asset id"), Text("recipientType", "recipient_type", "Recipient type", "User", "Role"),
+            Text("recipient", "recipient", "Recipient"), Date("occurredAt", "occurred_at", "Occurred at"), .. Audit
+        ],
+        "occurred_at") { Area = "Alerts", DateField = "occurredAt" };
+
+    public static readonly IReadOnlyList<ReportSource> All = [CustodyRecords, AssetMovements, AssetCheckOuts, CustodyExceptions, Documents, SignatureRequests,
+        Assets, WorkOrders, Inspections, InventoryItems, SpareParts, Employees, Alerts];
+
+    /// <summary>The library modules (Assets, Maintenance … ) in display order.</summary>
+    public static IReadOnlyList<string> Libraries => All.Select(s => s.Library).Distinct().ToList();
 
     public static ReportSource? Find(string? key) =>
         key is null ? null : All.FirstOrDefault(s => s.Key.Equals(key.Trim(), StringComparison.OrdinalIgnoreCase));

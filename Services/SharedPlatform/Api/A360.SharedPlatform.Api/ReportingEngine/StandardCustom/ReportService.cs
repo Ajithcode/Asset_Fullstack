@@ -20,9 +20,13 @@ public sealed record SaveReportCommand(
     int? RowLimit = null,
     ReportChart? Chart = null,
     string? Visibility = null,
-    long? Revision = null);
+    long? Revision = null,
+    string? Module = null,
+    string? ReportType = null,
+    List<string>? TeamRoles = null,
+    string? TemplateCode = null);
 
-public sealed record ReportSummary(ReportDefinition Report, string SourceName, string Module, bool CanRun, bool CanExport, bool CanEdit);
+public sealed record ReportSummary(ReportDefinition Report, string SourceName, string Module, bool CanRun, bool CanExport, bool CanEdit, string ReportType = ReportTypes.Tabular);
 
 /// <summary>
 /// Standard &amp; Custom reports. Anyone signed in may build private reports on data their role can view; sharing a
@@ -39,19 +43,30 @@ public sealed class ReportService(
     public const int PreviewRows = 200;
 
     public async Task<IReadOnlyList<ReportSummary>> SearchAsync(
-        string? kind, string? category, string? source, string? search, PlatformCaller caller, CancellationToken cancellationToken)
+        string? kind, string? category, string? source, string? search, PlatformCaller caller, CancellationToken cancellationToken, string? module = null,
+        string? reportType = null)
     {
         var more = string.IsNullOrWhiteSpace(source) ? null : MongoDB.Driver.Builders<ReportDefinition>.Filter.Eq(x => x.Source, ReportSources.Get(source).Key);
         var found = await reports.SearchAsync(ReportHttp.Viewer(caller), kind, category, search, more, cancellationToken);
-        return found.Select(r => Summary(r, caller)).ToList();
+        return found.Select(r => Summary(r, caller))
+            .Where(r => string.IsNullOrWhiteSpace(module) || r.Module.Equals(module.Trim(), StringComparison.OrdinalIgnoreCase))
+            .Where(r => string.IsNullOrWhiteSpace(reportType) || r.ReportType.Equals(reportType.Trim(), StringComparison.OrdinalIgnoreCase))
+            .ToList();
     }
 
     public ReportSummary Summary(ReportDefinition report, PlatformCaller caller)
     {
         var source = ReportSources.Find(report.Source);
-        return new ReportSummary(report, source?.Name ?? report.Source, source?.Module ?? "", source?.CanView(caller) == true,
-            source?.CanView(caller) == true && source.CanExport(caller, settings.RequireExportPermission), CanEdit(report, caller));
+        return new ReportSummary(report, source?.Name ?? report.Source, ModuleOf(report.Module, source), source?.CanView(caller) == true,
+            source?.CanView(caller) == true && source.CanExport(caller, settings.RequireExportPermission), CanEdit(report, caller), TypeOf(report));
     }
+
+    public static string ModuleOf(string? module, ReportSource? source) => module ?? source?.Library ?? "";
+
+    /// <summary>The report's type: as set, else Tabular for rows, Analytical for drawn totals, Summary for totals.</summary>
+    public static string TypeOf(ReportDefinition report) =>
+        report.ReportType ?? (report.GroupBy.Count == 0 && report.Measures.Count == 0 ? ReportTypes.Tabular
+            : report.Chart is { } chart && chart.Type != ReportChartTypes.Table ? ReportTypes.Analytical : ReportTypes.Summary);
 
     public async Task<ReportDefinition> GetAsync(string idOrCode, PlatformCaller caller, CancellationToken cancellationToken) =>
         await reports.FindAsync(idOrCode, ReportHttp.Viewer(caller), cancellationToken) ?? throw PlatformException.NotFound($"Report {idOrCode} not found");
@@ -117,7 +132,7 @@ public sealed class ReportService(
         var original = await GetAsync(idOrCode, caller, cancellationToken);
         var copy = BsonSerializer.Deserialize<ReportDefinition>(original.ToBson());
         var command = new SaveReportCommand(code, name ?? $"{original.Name} (copy)", copy.Description, copy.Category, copy.Source, copy.Columns, copy.Filters,
-            copy.Parameters, copy.GroupBy, copy.Measures, copy.Sort, copy.RowLimit, copy.Chart, ReportVisibility.Private);
+            copy.Parameters, copy.GroupBy, copy.Measures, copy.Sort, copy.RowLimit, copy.Chart, ReportVisibility.Private, null, copy.Module, copy.ReportType);
         var created = await CreateAsync(command, caller, cancellationToken);
         created.CopiedFrom = original.Code;
         await reports.UpdateAsync(created.Id, created, cancellationToken);
@@ -158,17 +173,54 @@ public sealed class ReportService(
         report.Sort = command.Sort ?? report.Sort;
         report.RowLimit = command.RowLimit ?? report.RowLimit;
         report.Chart = command.Chart ?? report.Chart;
+        if (report.Chart is { } chart) chart.Type = ReportChartTypes.Parse(chart.Type) ?? chart.Type;
+        if (command.TemplateCode is not null) report.TemplateCode = ReportText.Clean(command.TemplateCode, 40);
 
         var visibility = command.Visibility is null ? report.Visibility
-            : ReportText.Pick(command.Visibility, ReportVisibility.All) ?? throw PlatformException.Invalid($"Visibility is one of {string.Join(", ", ReportVisibility.All)}");
-        if (visibility == ReportVisibility.Shared && report.Visibility != ReportVisibility.Shared && !caller.Allows(A360Actions.Create))
+            : ReportVisibility.Parse(command.Visibility) ?? throw PlatformException.Invalid($"Visibility is one of {string.Join(", ", ReportVisibility.All)}");
+        if (ReportVisibility.IsShared(visibility) && visibility != report.Visibility && !caller.Allows(A360Actions.Create))
         {
             throw PlatformException.Forbidden($"Sharing a report needs the create permission of {PlatformAccess.PermissionModule}; keep it private");
         }
 
         report.Visibility = visibility;
+        if (visibility == ReportVisibility.Team && (command.TeamRoles is not null || report.TeamRoles.Count == 0))
+        {
+            report.TeamRoles = ReportHttp.TeamRoles(command.TeamRoles, caller);
+            if (report.TeamRoles.Count == 0) throw PlatformException.Invalid("Name the team's roles (TeamRoles); you have no role to share with");
+        }
+
         var plan = runner.Plan(report);
         runner.RequireAccess(plan.Source, caller, export: false);
+
+        if (command.Module is not null)
+        {
+            var module = ReportText.Clean(command.Module, 80);
+            report.Module = module is null || module.Equals(plan.Source.Library, StringComparison.OrdinalIgnoreCase) ? null
+                : ReportText.Pick(module, ReportSources.Libraries) ?? throw PlatformException.Invalid($"Module is one of {string.Join(", ", ReportSources.Libraries)}");
+        }
+
+        if (command.ReportType is not null)
+        {
+            report.ReportType = ReportText.Pick(command.ReportType, ReportTypes.All) ?? throw PlatformException.Invalid($"Report type is one of {string.Join(", ", ReportTypes.All)}");
+        }
+
+        CheckType(report, plan);
+    }
+
+    /// <summary>The design matches its type: Tabular lists rows, Summary groups with totals, Analytical also draws a chart.</summary>
+    public static void CheckType(ReportDefinition report, ReportPlan plan)
+    {
+        switch (report.ReportType)
+        {
+            case ReportTypes.Tabular when plan.IsGrouped:
+                throw PlatformException.Invalid("A Tabular report lists rows; remove the grouping and totals, or choose Summary");
+            case ReportTypes.Summary or ReportTypes.Analytical when !plan.IsGrouped:
+                throw PlatformException.Invalid($"A {report.ReportType} report groups rows with totals: add a Group by or a total (count, sum …)");
+            case ReportTypes.Analytical when report.Chart is null || report.Chart.Type == ReportChartTypes.Table:
+                report.Chart = new ReportChart { Type = plan.Groups.Count > 0 ? ReportChartTypes.Column : ReportChartTypes.Kpi };
+                break;
+        }
     }
 
     private async Task<string> CodeAsync(string? wanted, PlatformCaller caller, string? exceptId, CancellationToken cancellationToken)

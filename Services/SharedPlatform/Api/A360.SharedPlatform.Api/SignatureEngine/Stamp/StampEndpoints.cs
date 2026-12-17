@@ -5,9 +5,18 @@ using A360.Security;
 
 namespace A360.SharedPlatform.Api.SignatureEngine.Stamp;
 
+/// <summary>
+/// A stamp design. New Stamp form: Name, Category, StampType (Text or Image; ImageData = PNG base64 / data URL), Text,
+/// TextColor (same as Color), BorderColor, BorderStyle, Font, FontSize, IncludeSignerName, IncludeDateTime.
+/// </summary>
 public sealed record SaveStampRequest(
     string? Code, string? Name, string? Type, string? Status, string? Text, string? SubText, string? RingText, string? Shape, string? Color,
-    bool? DoubleBorder, int? Rotation, List<string>? AllowedUsers, List<string>? AllowedRoles);
+    bool? DoubleBorder, int? Rotation, List<string>? AllowedUsers, List<string>? AllowedRoles,
+    string? Category = null, string? StampType = null, string? ImageData = null, string? TextColor = null, string? BorderColor = null, string? BorderStyle = null,
+    string? Font = null, int? FontSize = null, bool? IncludeSignerName = null, bool? IncludeDateTime = null);
+
+/// <summary>Library row checkboxes: Activate, Deactivate or Delete the chosen stamps.</summary>
+public sealed record BulkStampRequest(List<string>? Ids, string? Action);
 
 public sealed record ApplyStampRequest(
     string? StampId, string? StampCode, string? DocumentId, string? Module, string? RecordType, string? RecordId, string? Reference, string? Title,
@@ -23,8 +32,15 @@ public static class StampEndpoints
     {
         var group = routes.MapGroup("/api/signature-engine/stamps").WithTags("Signature Engine · Stamp");
         group.MapGet("", SearchAsync).WithName("GetStamps");
-        group.MapGet("/options", () => Results.Ok(new { Types = StampTypes.All, Shapes = StampShapes.All, Statuses = StampDesignStatus.All, StampService.Tokens }))
+        group.MapGet("/options", () => Results.Ok(new
+            {
+                Types = StampTypes.All, Categories = StampCategories.All, StampTypes = StampKinds.All, Shapes = StampShapes.All, BorderStyles = StampBorderStyles.All,
+                Fonts = StampFonts.All, FontSizes = new[] { 12, 14, 16, 18, 20, 24, 28, 32, 36, 40, 48, 56, 64, 72 }, Statuses = StampDesignStatus.All, StampService.Tokens
+            }))
             .WithName("GetStampOptions");
+        group.MapGet("/summary", SummaryAsync).WithName("GetStampSummary");
+        group.MapGet("/export", ExportAsync).WithName("ExportStamps");
+        group.MapPost("/bulk", BulkAsync).WithName("BulkUpdateStamps");
         group.MapPost("/preview", PreviewDraftAsync).WithName("PreviewStampDesign");
         group.MapGet("/{id}", GetAsync).WithName("GetStamp");
         group.MapGet("/{id}/preview", PreviewAsync).WithName("PreviewStamp");
@@ -41,25 +57,116 @@ public static class StampEndpoints
         impressions.MapPost("/{id}/revoke", RevokeAsync).WithName("RevokeStampImpression");
     }
 
+    /// <summary>The Stamp Library; with page / pageSize a page ({Items, Total, …}), otherwise every match. Each with its use count and last use.</summary>
     private static Task<IResult> SearchAsync(
-        string? type, string? status, string? search, HttpContext context, StampDesignRepository stamps, ICurrentUserAccessor currentUser,
-        ICallerAccessProvider access, CancellationToken cancellationToken) =>
+        string? type, string? category, string? status, string? search, int? page, int? pageSize, HttpContext context, StampDesignRepository stamps,
+        StampImpressionRepository impressions, ICurrentUserAccessor currentUser, ICallerAccessProvider access, CancellationToken cancellationToken) =>
         PlatformAccess.RunAsync(context, currentUser, access, cancellationToken, async caller =>
         {
-            var found = await stamps.SearchAsync(caller.ClientId, type, status, search, cancellationToken);
-            return Results.Ok(found.Select(s => new { Stamp = s, CanApply = StampService.CanApply(s, caller) }));
+            var all = category is not null && category.StartsWith("All", StringComparison.OrdinalIgnoreCase) ? null : category;
+            var found = await stamps.SearchAsync(caller.ClientId, type, status, search, cancellationToken, all);
+            var usage = await impressions.UsageAsync(caller.ClientId, cancellationToken);
+            var rows = found.Select(s => new
+            {
+                Stamp = s, CanApply = StampService.CanApply(s, caller), Shared = s.ClientId is null,
+                Used = usage.TryGetValue(s.Id, out var u) ? u.Count : 0, LastUsedAt = usage.TryGetValue(s.Id, out var l) ? l.LastUsedAt : (DateTime?)null,
+                PreviewUrl = $"/api/signature-engine/stamps/{s.Id}/preview"
+            }).ToList();
+            if (page is null && pageSize is null) return Results.Ok(rows);
+            var (p, size, skip) = SignaturePaging.Of(page, pageSize);
+            return Results.Ok(SignaturePaging.Page(rows.Skip(skip).Take(size), rows.Count, p, size));
+        });
+
+    /// <summary>The cards: Total Stamps, Active Stamps, Used (This Month), Documents Stamped, Last Used.</summary>
+    private static Task<IResult> SummaryAsync(
+        HttpContext context, StampDesignRepository stamps, StampImpressionRepository impressions, ICurrentUserAccessor currentUser, ICallerAccessProvider access,
+        CancellationToken cancellationToken) =>
+        PlatformAccess.RunAsync(context, currentUser, access, cancellationToken, async caller =>
+        {
+            var all = await stamps.SearchAsync(caller.ClientId, null, null, null, cancellationToken);
+            var now = DateTime.UtcNow;
+            var (used, stamped, last) = await impressions.FiguresAsync(caller.ClientId, new DateTime(now.Year, now.Month, 1, 0, 0, 0, DateTimeKind.Utc), cancellationToken);
+            return Results.Ok(new
+            {
+                TotalStamps = all.Count,
+                ActiveStamps = all.Count(s => s.Status == StampDesignStatus.Active),
+                UsedThisMonth = used,
+                DocumentsStamped = stamped,
+                LastUsedAt = last
+            });
+        }, A360Actions.View);
+
+    private static Task<IResult> ExportAsync(
+        string? category, string? status, string? search, HttpContext context, StampDesignRepository stamps, StampImpressionRepository impressions,
+        ICurrentUserAccessor currentUser, ICallerAccessProvider access, CancellationToken cancellationToken) =>
+        PlatformAccess.RunAsync(context, currentUser, access, cancellationToken, async caller =>
+        {
+            var all = category is not null && category.StartsWith("All", StringComparison.OrdinalIgnoreCase) ? null : category;
+            var found = await stamps.SearchAsync(caller.ClientId, null, status, search, cancellationToken, all);
+            var usage = await impressions.UsageAsync(caller.ClientId, cancellationToken);
+            return SignatureCsv.File("stamps", ["Code", "Stamp Name", "Text", "Category", "Stamp Type", "Status", "Shared", "Used", "Last Used", "Updated By", "Updated At"],
+                found.Select(s => new object?[]
+                {
+                    s.Code, s.Name, s.Text, s.Category ?? s.Type, s.StampKind ?? StampKinds.Text, s.Status, s.ClientId is null ? "Yes" : "No",
+                    usage.TryGetValue(s.Id, out var u) ? u.Count : 0, usage.TryGetValue(s.Id, out var l) ? l.LastUsedAt : null, s.UpdatedBy, s.UpdatedAt
+                }));
+        }, A360Actions.View);
+
+    private static Task<IResult> BulkAsync(
+        BulkStampRequest request, HttpContext context, StampService service, StampDesignRepository stamps, ICurrentUserAccessor currentUser,
+        ICallerAccessProvider access, IEventLogger eventLogger, CancellationToken cancellationToken) =>
+        PlatformAccess.RunAsync(context, currentUser, access, cancellationToken, async caller =>
+        {
+            var action = SignatureText.Clean(request.Action)?.ToLowerInvariant();
+            if (action is not ("activate" or "deactivate" or "delete")) throw PlatformException.Invalid("Action is Activate, Deactivate or Delete");
+            if (!caller.Allows(action == "delete" ? A360Actions.Delete : A360Actions.Edit)) throw PlatformException.Forbidden($"Your role doesn't allow you to {action} stamps");
+            var ids = (request.Ids ?? []).Select(i => SignatureText.Clean(i, 100)).OfType<string>().Distinct().ToList();
+            if (ids.Count is 0 or > 200) throw PlatformException.Invalid("Choose 1 to 200 stamps");
+            var done = new List<string>();
+            var failed = new List<object>();
+            foreach (var id in ids)
+            {
+                try
+                {
+                    var stamp = await Own(service, id, caller, cancellationToken);
+                    stamp.Status = action == "activate" ? StampDesignStatus.Active : StampDesignStatus.Inactive;
+                    stamp.IsDeleted = action == "delete";
+                    stamp.UpdatedAt = DateTime.UtcNow;
+                    stamp.UpdatedBy = caller.Actor.Name;
+                    await stamps.UpdateAsync(stamp.Id, stamp, cancellationToken);
+                    await eventLogger.LogAsync(Entity, stamp.Id, $"{stamp.Code} {action}d", action == "delete" ? EventAction.Deleted : EventAction.Updated, cancellationToken);
+                    done.Add(stamp.Id);
+                }
+                catch (PlatformException refusal)
+                {
+                    failed.Add(new { Id = id, Error = refusal.Message });
+                }
+            }
+
+            return Results.Ok(new { Done = done, Failed = failed });
         });
 
     /// <summary>Draws a design that isn't saved yet.</summary>
+    /// <summary>The Preview box: draws a design that isn't saved yet, with the caller's name and now for the signer / date lines.</summary>
     private static Task<IResult> PreviewDraftAsync(
-        SaveStampRequest r, HttpContext context, ICurrentUserAccessor currentUser, ICallerAccessProvider access, CancellationToken cancellationToken) =>
-        PlatformAccess.RunAsync(context, currentUser, access, cancellationToken, _ =>
+        SaveStampRequest r, HttpContext context, ICurrentUserAccessor currentUser, ICallerAccessProvider access, SignatureEngineSettings settings,
+        CancellationToken cancellationToken) =>
+        PlatformAccess.RunAsync(context, currentUser, access, cancellationToken, caller =>
         {
             var shape = StampShapes.All.FirstOrDefault(s => s.Equals(r.Shape, StringComparison.OrdinalIgnoreCase)) ?? StampShapes.Rectangle;
-            var color = Regex.IsMatch(r.Color ?? "", "^#[0-9A-Fa-f]{6}$") ? r.Color! : "#1E7B34";
+            bool Hex(string? value) => Regex.IsMatch(value ?? "", "^#[0-9A-Fa-f]{6}$");
+            var color = Hex(r.TextColor ?? r.Color) ? (r.TextColor ?? r.Color)! : "#1E7B34";
             string? Short(string? text, int max) => SignatureText.Clean(text, max);
-            var svg = StampRenderer.Svg(Short(r.Text, 30) ?? "STAMP", Short(r.SubText, 60), shape == StampShapes.Circle ? Short(r.RingText, 40) : null, shape, color,
-                r.DoubleBorder == true, Math.Clamp(r.Rotation ?? 0, -30, 30));
+            var now = DateTime.UtcNow;
+            var sub = (Short(r.SubText, 130) ?? StampService.AutoSubText(r.IncludeSignerName == true, r.IncludeDateTime == true))?
+                .Replace("{USER}", caller.Actor.Name, StringComparison.OrdinalIgnoreCase)
+                .Replace("{DATE}", now.ToString("dd MMM yyyy", System.Globalization.CultureInfo.InvariantCulture), StringComparison.OrdinalIgnoreCase)
+                .Replace("{TIME}", now.ToString("HH:mm", System.Globalization.CultureInfo.InvariantCulture), StringComparison.OrdinalIgnoreCase);
+            var image = (r.StampType ?? "").StartsWith("Image", StringComparison.OrdinalIgnoreCase) ? SignatureText.Png(r.ImageData, settings.MaxImageKb, "The stamp picture") : null;
+            var look = new StampLook(Hex(r.BorderColor) ? r.BorderColor : null, StampBorderStyles.All.FirstOrDefault(b => b.Equals(r.BorderStyle, StringComparison.OrdinalIgnoreCase)),
+                r.Font, r.FontSize is { } size ? Math.Clamp(size, 12, 72) : null, image);
+            var svg = StampRenderer.Svg(Short(r.Text, 30) ?? (image is null ? "STAMP" : Short(r.Name, 30) ?? "STAMP"), sub,
+                shape == StampShapes.Circle ? Short(r.RingText, 40) : null, shape, color, r.DoubleBorder == true, Math.Clamp(r.Rotation ?? 0, -30, 30), look);
             return Task.FromResult(SignatureHttp.Svg(context, svg));
         });
 
@@ -73,10 +180,11 @@ public static class StampEndpoints
             return Results.Ok(new { Stamp = stamp, CanApply = StampService.CanApply(stamp, caller), Recent = recent });
         });
 
+    /// <param name="sample">true: fill the signer / date lines with the caller and now (else [USER], [DATE] …).</param>
     private static Task<IResult> PreviewAsync(
-        string id, HttpContext context, StampService service, ICurrentUserAccessor currentUser, ICallerAccessProvider access, CancellationToken cancellationToken) =>
+        string id, bool? sample, HttpContext context, StampService service, ICurrentUserAccessor currentUser, ICallerAccessProvider access, CancellationToken cancellationToken) =>
         PlatformAccess.RunAsync(context, currentUser, access, cancellationToken, async caller =>
-            SignatureHttp.Svg(context, StampService.Svg(await service.FindAsync(id, null, caller, cancellationToken))));
+            SignatureHttp.Svg(context, await service.SvgAsync(await service.FindAsync(id, null, caller, cancellationToken), sample == true ? caller.Actor.Name : null, cancellationToken)));
 
     private static Task<IResult> CreateAsync(
         SaveStampRequest r, HttpContext context, StampService service, ICurrentUserAccessor currentUser, ICallerAccessProvider access, IEventLogger eventLogger,
@@ -141,7 +249,7 @@ public static class StampEndpoints
     private static Task<IResult> ImpressionSvgAsync(
         string id, HttpContext context, StampService service, ICurrentUserAccessor currentUser, ICallerAccessProvider access, CancellationToken cancellationToken) =>
         PlatformAccess.RunAsync(context, currentUser, access, cancellationToken, async caller =>
-            SignatureHttp.Svg(context, StampService.Svg(await service.GetImpressionAsync(id, caller, cancellationToken))));
+            SignatureHttp.Svg(context, await service.SvgAsync(await service.GetImpressionAsync(id, caller, cancellationToken), cancellationToken)));
 
     private static Task<IResult> VerifyAsync(
         string id, HttpContext context, StampService service, ICurrentUserAccessor currentUser, ICallerAccessProvider access, CancellationToken cancellationToken) =>
@@ -166,5 +274,6 @@ public static class StampEndpoints
     }
 
     private static SaveStampCommand Command(SaveStampRequest r) =>
-        new(r.Code, r.Name, r.Type, r.Status, r.Text, r.SubText, r.RingText, r.Shape, r.Color, r.DoubleBorder, r.Rotation, r.AllowedUsers, r.AllowedRoles);
+        new(r.Code, r.Name, r.Type, r.Status, r.Text, r.SubText, r.RingText, r.Shape, r.TextColor ?? r.Color, r.DoubleBorder, r.Rotation, r.AllowedUsers, r.AllowedRoles,
+            r.Category, r.StampType, r.ImageData, r.BorderColor, r.BorderStyle, r.Font, r.FontSize, r.IncludeSignerName, r.IncludeDateTime);
 }

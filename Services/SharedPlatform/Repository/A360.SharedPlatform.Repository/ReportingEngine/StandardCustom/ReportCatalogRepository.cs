@@ -6,8 +6,8 @@ using MongoDB.Driver;
 
 namespace A360.SharedPlatform.Repository.ReportingEngine.StandardCustom;
 
-/// <summary>Who is looking: the client, and their keys (null when they see everything of the client).</summary>
-public sealed record CatalogViewer(string? ClientId, IReadOnlyList<string>? Keys);
+/// <summary>Who is looking: the client, their keys (null when they see everything of the client) and their roles (for team items).</summary>
+public sealed record CatalogViewer(string? ClientId, IReadOnlyList<string>? Keys, IReadOnlyList<string>? Roles = null);
 
 /// <summary>
 /// Reports and dashboards: the standard ones (no client), and the client's custom ones that are shared or owned by
@@ -31,7 +31,13 @@ public abstract class ReportCatalogRepository<T>(IMongoCollection<T> collection,
 
         if (viewer.Keys is { } keys)
         {
-            custom &= F.Eq("visibility", ReportVisibility.Shared) | F.AnyIn("owner_keys", keys);
+            var seen = F.Eq("visibility", ReportVisibility.Shared) | F.AnyIn("owner_keys", keys);
+            if (viewer.Roles is { Count: > 0 } roles)
+            {
+                seen |= F.Eq("visibility", ReportVisibility.Team) & F.AnyIn("team_roles", roles.Select(r => r.Trim().ToLowerInvariant()));
+            }
+
+            custom &= seen;
         }
 
         return F.Eq(x => x.IsDeleted, false) & (standard | custom);
@@ -39,6 +45,28 @@ public abstract class ReportCatalogRepository<T>(IMongoCollection<T> collection,
 
     public async Task<IReadOnlyList<T>> SearchAsync(
         CatalogViewer viewer, string? kind, string? category, string? search, FilterDefinition<T>? more, CancellationToken cancellationToken = default)
+    {
+        var query = Query(viewer, kind, category, search, more);
+        return await Find(query).SortBy(x => x.Kind).ThenBy(x => x.Code).Limit(1000).ToListAsync(cancellationToken);
+    }
+
+    /// <summary>How many of each kind the viewer sees (Standard / Custom).</summary>
+    public async Task<Dictionary<string, long>> CountByKindAsync(CatalogViewer viewer, FilterDefinition<T>? more, CancellationToken cancellationToken = default)
+    {
+        var query = Visible(viewer);
+        if (more is not null) query &= more;
+        var counts = new Dictionary<string, long>();
+        foreach (var kind in ReportKinds.All)
+        {
+            counts[kind] = await Collection.CountDocumentsAsync(query & F.Eq("kind", kind), cancellationToken: cancellationToken);
+        }
+
+        return counts;
+    }
+
+    public static FilterDefinition<T> ModuleIs(string module) => F.Regex("module", MongoText.Exactly(module));
+
+    protected FilterDefinition<T> Query(CatalogViewer viewer, string? kind, string? category, string? search, FilterDefinition<T>? more)
     {
         var query = Visible(viewer);
         if (!string.IsNullOrWhiteSpace(kind)) query &= F.Regex("kind", MongoText.Exactly(kind));
@@ -50,7 +78,7 @@ public abstract class ReportCatalogRepository<T>(IMongoCollection<T> collection,
         }
 
         if (more is not null) query &= more;
-        return await Find(query).SortBy(x => x.Kind).ThenBy(x => x.Code).Limit(1000).ToListAsync(cancellationToken);
+        return query;
     }
 
     public async Task<T?> GetVisibleAsync(string id, CatalogViewer viewer, CancellationToken cancellationToken = default) =>
@@ -107,4 +135,13 @@ public sealed class ReportDefinitionRepository(IMongoDatabase database)
     : ReportCatalogRepository<ReportDefinition>(database.GetCollection<ReportDefinition>(CollectionName), "ux_platform_report_code")
 {
     public const string CollectionName = "platform_reports";
+}
+
+public sealed class ReportTemplateRepository(IMongoDatabase database)
+    : ReportCatalogRepository<ReportTemplate>(database.GetCollection<ReportTemplate>(CollectionName), "ux_platform_report_template_code")
+{
+    public const string CollectionName = "platform_report_templates";
+
+    public Task CountUseAsync(string id, CancellationToken cancellationToken = default) =>
+        Collection.UpdateOneAsync(F.Eq(x => x.Id, id), Builders<ReportTemplate>.Update.Inc(x => x.UseCount, 1), cancellationToken: cancellationToken);
 }

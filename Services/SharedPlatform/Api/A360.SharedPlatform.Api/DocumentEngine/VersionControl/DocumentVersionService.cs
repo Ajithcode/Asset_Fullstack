@@ -4,7 +4,16 @@ using MongoDB.Driver;
 
 namespace A360.SharedPlatform.Api.DocumentEngine.VersionControl;
 
-public sealed record AddVersionCommand(Stream Content, string? FileName, string? Comment, bool KeepCheckedOut = false);
+public sealed record AddVersionCommand(Stream Content, string? FileName, string? Comment, bool KeepCheckedOut = false, string? VersionType = null);
+
+/// <summary>
+/// "Create New Version": Minor (v2.0 → v2.1) or Major (→ v3.0) from the latest version, a change summary with what was
+/// added / removed / modified, an approval status (Draft, Pending or Approved) and whether it becomes the current version
+/// (approved versions only). The file is optional: without one the version shares the latest version's file.
+/// </summary>
+public sealed record CreateVersionCommand(
+    Stream? Content, string? FileName, string? VersionType, string? ChangeSummary, IEnumerable<string>? Added = null, IEnumerable<string>? Removed = null,
+    IEnumerable<string>? Modified = null, string? Status = null, bool SetAsCurrent = false);
 
 /// <summary>
 /// Version Control: new versions (Edit), restoring an old version as a new one, and check-out / check-in so two people
@@ -24,6 +33,199 @@ public sealed class DocumentVersionService(
         Sha256 = file.Sha256, Comment = comment, UploadedBy = caller.Actor.Name, UploadedAt = now, Status = DocumentVersionStatus.Current,
         ClientId = document.ClientId, TenantId = document.TenantId, CreatedAt = now, CreatedBy = caller.Actor.Name
     };
+
+    /// <summary>v{major}.{minor} of a version (versions before labels: v{number}.0).</summary>
+    public static (int Major, int Minor) LabelOf(DocumentVersion? version, int fallback) =>
+        version is null ? (Math.Max(1, fallback), 0) : (version.Major ?? version.Number, version.Minor ?? 0);
+
+    public static (int Major, int Minor) Next((int Major, int Minor) latest, string type) =>
+        type == DocumentVersionTypes.Major ? (latest.Major + 1, 0) : (latest.Major, latest.Minor + 1);
+
+    public static string TypeOf(string? type) =>
+        DocumentVersionTypes.All.FirstOrDefault(t => t.Equals(DocumentText.Clean(type) ?? DocumentVersionTypes.Minor, StringComparison.OrdinalIgnoreCase))
+        ?? throw PlatformException.Invalid("Version type is Minor or Major");
+
+    /// <summary>Who may approve, reject or publish versions: managers of the document, Approve permission, or a group / policy with Approve on it.</summary>
+    public async Task<bool> CanApproveAsync(PlatformDocument document, PlatformCaller caller, string level, CancellationToken cancellationToken) =>
+        level == DocumentAccessLevels.Manage || caller.Allows(A360.Security.A360Actions.Approve)
+        || (records.Groups is not null && DocumentGroupAccess.ActionsOn(document, await records.Groups.GrantsAsync(caller, cancellationToken)).Contains(DocumentPermissions.Approve));
+
+    /// <summary>"Create New Version" (see <see cref="CreateVersionCommand"/>).</summary>
+    public async Task<(PlatformDocument Document, DocumentVersion Version)> CreateAsync(string id, CreateVersionCommand command, PlatformCaller caller, CancellationToken cancellationToken)
+    {
+        var (document, level) = await records.GetAsync(id, caller, DocumentAccessLevels.Edit, cancellationToken);
+        DocumentRecords.RequireActive(document);
+        RequireNotCheckedOutByOther(document, caller, level);
+        var type = TypeOf(command.VersionType);
+        var summary = DocumentText.Clean(command.ChangeSummary, 1000);
+        if (summary is null || summary.Length > 500) throw PlatformException.Invalid("A change summary is required (at most 500 characters)");
+        var status = DocumentApprovalStatus.All.FirstOrDefault(s => s.Equals(DocumentText.Clean(command.Status) ?? DocumentApprovalStatus.Pending, StringComparison.OrdinalIgnoreCase));
+        if (status is null or DocumentApprovalStatus.Rejected) throw PlatformException.Invalid("Status is Draft, Pending or Approved");
+        if (command.SetAsCurrent && status != DocumentApprovalStatus.Approved) throw PlatformException.Invalid("Only an approved version can be set as the current version");
+        if (status == DocumentApprovalStatus.Approved && !await CanApproveAsync(document, caller, level, cancellationToken))
+        {
+            throw PlatformException.Forbidden("You can't approve versions of this document; save it as Pending for an approver");
+        }
+
+        var latest = await versions.LatestAsync(document.Id, cancellationToken) ?? throw PlatformException.Conflict($"{document.Code} has no versions");
+        StoredFile file;
+        string fileName;
+        var shared = command.Content is null;
+        if (command.Content is { } content)
+        {
+            fileName = DocumentText.FileName(command.FileName);
+            file = await storage.StoreAsync(content, fileName, document.ClientId, cancellationToken);
+            if (file.Sha256 == latest.Sha256)
+            {
+                await files.DeleteAsync(file.Id, CancellationToken.None);
+                throw PlatformException.Conflict($"This file is the same as {latest.DisplayLabel}; leave the file out to make a version of the same file");
+            }
+        }
+        else
+        {
+            (file, fileName) = (new StoredFile(latest.FileId, latest.Size, latest.Sha256), latest.FileName);
+        }
+
+        var now = DateTime.UtcNow;
+        var (major, minor) = Next(LabelOf(latest, latest.Number), type);
+        var version = NewVersion(document, latest.Number + 1, file, fileName, summary, caller, now);
+        version.Id = ObjectId.GenerateNewId().ToString();
+        (version.Major, version.Minor, version.Label, version.VersionType) = (major, minor, $"v{major}.{minor}", type);
+        (version.ChangeSummary, version.Added, version.Removed, version.Modified) = (summary, DocumentText.Lines(command.Added), DocumentText.Lines(command.Removed), DocumentText.Lines(command.Modified));
+        version.ApprovalStatus = status;
+        version.FileShared = shared;
+        version.Status = command.SetAsCurrent ? DocumentVersionStatus.Current : DocumentVersionStatus.Proposed;
+        if (status == DocumentApprovalStatus.Approved) (version.DecidedBy, version.DecidedAt) = (caller.Actor.Name, now);
+
+        var revision = document.Revision;
+        var wasCheckedOut = document.CheckedOutBy is not null;
+        try
+        {
+            await MongoTransactions.RunAsync(client, async token =>
+            {
+                document.Revision = revision;
+                document.LatestVersion = version.Number;
+                document.LatestVersionLabel = version.Label;
+                if (command.SetAsCurrent)
+                {
+                    MakeCurrent(document, version);
+                    ClearCheckOut(document);
+                }
+
+                await versions.CreateAsync(version, token);
+                if (command.SetAsCurrent) await versions.SupersedeOthersAsync(document.Id, version.Id, token);
+                await records.SaveAsync(document, caller, token);
+                await records.LogAsync(document, DocumentActions.VersionAdded, caller, token, version.Number,
+                    $"{version.Label} ({type.ToLowerInvariant()}, {status.ToLowerInvariant()}{(command.SetAsCurrent ? ", current" : "")}): {summary}");
+                if (command.SetAsCurrent && wasCheckedOut) await records.LogAsync(document, DocumentActions.CheckedIn, caller, token, version.Number);
+            }, cancellationToken);
+        }
+        catch
+        {
+            if (!shared) await files.DeleteAsync(file.Id, CancellationToken.None);
+            throw;
+        }
+
+        return (document, version);
+    }
+
+    /// <summary>Approves a pending (or draft) version, and makes it current when <paramref name="setAsCurrent"/>.</summary>
+    public async Task<(PlatformDocument Document, DocumentVersion Version)> ApproveAsync(
+        string id, int number, string? comment, bool setAsCurrent, PlatformCaller caller, CancellationToken cancellationToken)
+    {
+        var (document, level, version) = await DecidableAsync(id, number, caller, cancellationToken);
+        if (version.EffectiveApproval == DocumentApprovalStatus.Approved && (!setAsCurrent || version.Number == document.CurrentVersion))
+        {
+            throw PlatformException.Conflict($"{version.DisplayLabel} is already approved");
+        }
+
+        if (version.EffectiveApproval == DocumentApprovalStatus.Rejected) throw PlatformException.Conflict($"{version.DisplayLabel} was rejected; create a new version");
+        if (setAsCurrent) RequireNotCheckedOutByOther(document, caller, level);
+        var now = DateTime.UtcNow;
+        if (version.EffectiveApproval != DocumentApprovalStatus.Approved)
+        {
+            (version.ApprovalStatus, version.DecidedBy, version.DecidedAt, version.DecisionComment) = (DocumentApprovalStatus.Approved, caller.Actor.Name, now, DocumentText.Clean(comment, 500));
+        }
+
+        await DecideAsync(document, version, setAsCurrent, DocumentActions.VersionApproved, caller, cancellationToken);
+        return (document, version);
+    }
+
+    public async Task<(PlatformDocument Document, DocumentVersion Version)> RejectAsync(string id, int number, string? reason, PlatformCaller caller, CancellationToken cancellationToken)
+    {
+        var (document, _, version) = await DecidableAsync(id, number, caller, cancellationToken);
+        if (version.EffectiveApproval is not (DocumentApprovalStatus.Pending or DocumentApprovalStatus.Draft))
+        {
+            throw PlatformException.Conflict($"{version.DisplayLabel} is {version.EffectiveApproval.ToLowerInvariant()}; only pending or draft versions can be rejected");
+        }
+
+        if (DocumentText.Clean(reason, 1000) is not { Length: <= 500 } why) throw PlatformException.Invalid("Give the reason (at most 500 characters)");
+        (version.ApprovalStatus, version.DecidedBy, version.DecidedAt, version.DecisionComment) = (DocumentApprovalStatus.Rejected, caller.Actor.Name, DateTime.UtcNow, why);
+        await DecideAsync(document, version, false, DocumentActions.VersionRejected, caller, cancellationToken);
+        return (document, version);
+    }
+
+    /// <summary>Makes an approved version the current one (newer or older than the current).</summary>
+    public async Task<(PlatformDocument Document, DocumentVersion Version)> SetCurrentAsync(string id, int number, PlatformCaller caller, CancellationToken cancellationToken)
+    {
+        var (document, level, version) = await DecidableAsync(id, number, caller, cancellationToken);
+        if (version.EffectiveApproval != DocumentApprovalStatus.Approved) throw PlatformException.Invalid("Only an approved version can be set as the current version");
+        if (version.Number == document.CurrentVersion) throw PlatformException.Conflict($"{version.DisplayLabel} is already the current version");
+        RequireNotCheckedOutByOther(document, caller, level);
+        await DecideAsync(document, version, true, DocumentActions.VersionMadeCurrent, caller, cancellationToken);
+        return (document, version);
+    }
+
+    private async Task<(PlatformDocument Document, string Level, DocumentVersion Version)> DecidableAsync(
+        string id, int number, PlatformCaller caller, CancellationToken cancellationToken)
+    {
+        var (document, level) = await records.GetAsync(id, caller, DocumentAccessLevels.View, cancellationToken);
+        DocumentRecords.RequireActive(document);
+        var version = await versions.GetAsync(document.Id, number, cancellationToken) ?? throw PlatformException.NotFound($"{document.Code} has no version {number}");
+        if (!await CanApproveAsync(document, caller, level, cancellationToken))
+        {
+            throw PlatformException.Forbidden($"You can't approve versions of {document.Code}. Ask its owner ({document.Owner}) or an approver.");
+        }
+
+        return (document, level, version);
+    }
+
+    private async Task DecideAsync(PlatformDocument document, DocumentVersion version, bool makeCurrent, string action, PlatformCaller caller, CancellationToken cancellationToken)
+    {
+        var revision = document.Revision;
+        await MongoTransactions.RunAsync(client, async token =>
+        {
+            document.Revision = revision;
+            if (makeCurrent)
+            {
+                MakeCurrent(document, version);
+                version.Status = DocumentVersionStatus.Current;
+            }
+
+            await versions.SetApprovalAsync(version, token);
+            if (makeCurrent)
+            {
+                await versions.SupersedeOthersAsync(document.Id, version.Id, token);
+                await records.SaveAsync(document, caller, token);
+            }
+
+            await records.LogAsync(document, action, caller, token, version.Number,
+                $"{version.DisplayLabel}{(version.DecisionComment is null ? "" : ": " + version.DecisionComment)}{(makeCurrent && action != DocumentActions.VersionMadeCurrent ? " (now current)" : "")}");
+        }, cancellationToken);
+    }
+
+    private static void MakeCurrent(PlatformDocument document, DocumentVersion version)
+    {
+        document.CurrentVersion = version.Number;
+        document.CurrentVersionId = version.Id;
+        document.CurrentVersionLabel = version.DisplayLabel;
+        document.ApprovalStatus = version.EffectiveApproval;
+        document.FileName = version.FileName;
+        document.ContentType = version.ContentType;
+        document.Extension = DocumentText.Extension(version.FileName);
+        document.Size = version.Size;
+        document.Sha256 = version.Sha256;
+    }
 
     public async Task<IReadOnlyList<DocumentVersion>> ListAsync(string id, PlatformCaller caller, CancellationToken cancellationToken)
     {
@@ -55,7 +257,7 @@ public sealed class DocumentVersionService(
 
         try
         {
-            var version = await SaveVersionAsync(document, stored, fileName, comment, null, !command.KeepCheckedOut, caller, cancellationToken);
+            var version = await SaveVersionAsync(document, stored, fileName, comment, null, !command.KeepCheckedOut, caller, cancellationToken, TypeOf(command.VersionType));
             return (document, version);
         }
         catch
@@ -124,14 +326,18 @@ public sealed class DocumentVersionService(
 
     private async Task<DocumentVersion> SaveVersionAsync(
         PlatformDocument document, StoredFile file, string fileName, string? comment, int? restoredFrom, bool checkIn, PlatformCaller caller,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken, string type = DocumentVersionTypes.Minor)
     {
         var revision = document.Revision;
-        var number = document.CurrentVersion + 1;
+        var latest = await versions.LatestAsync(document.Id, cancellationToken);
+        var number = Math.Max(latest?.Number ?? 0, document.CurrentVersion) + 1;
         var now = DateTime.UtcNow;
         var version = NewVersion(document, number, file, fileName, comment, caller, now);
         version.Id = ObjectId.GenerateNewId().ToString();
         version.RestoredFrom = restoredFrom;
+        var (major, minor) = Next(LabelOf(latest, document.CurrentVersion), type);
+        (version.Major, version.Minor, version.Label, version.VersionType) = (major, minor, $"v{major}.{minor}", type);
+        (version.ApprovalStatus, version.DecidedBy, version.DecidedAt, version.ChangeSummary) = (DocumentApprovalStatus.Approved, caller.Actor.Name, now, comment);
         var wasCheckedOut = document.CheckedOutBy is not null;
 
         await MongoTransactions.RunAsync(client, async token =>
@@ -144,6 +350,10 @@ public sealed class DocumentVersionService(
             document.Extension = DocumentText.Extension(fileName);
             document.Size = file.Size;
             document.Sha256 = file.Sha256;
+            document.CurrentVersionLabel = version.Label;
+            document.LatestVersion = number;
+            document.LatestVersionLabel = version.Label;
+            document.ApprovalStatus = DocumentApprovalStatus.Approved;
             if (checkIn) ClearCheckOut(document);
             await versions.CreateAsync(version, token);
             await versions.SupersedeOthersAsync(document.Id, version.Id, token);

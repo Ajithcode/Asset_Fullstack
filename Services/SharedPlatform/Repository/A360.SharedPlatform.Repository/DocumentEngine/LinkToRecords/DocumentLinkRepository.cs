@@ -40,6 +40,31 @@ public sealed class DocumentLinkRepository(IMongoDatabase database)
     public async Task<DocumentLink?> GetVisibleAsync(string id, string? clientId, CancellationToken cancellationToken = default) =>
         MongoObjectId.IsValid(id) ? await Find(Visible(clientId) & F.Eq(x => x.Id, id)).FirstOrDefaultAsync(cancellationToken) : null;
 
+    public async Task<IReadOnlyList<DocumentLink>> ForDocumentsAsync(IReadOnlyCollection<string> documentIds, CancellationToken cancellationToken = default) =>
+        documentIds.Count == 0 ? [] : await Find(F.Eq(x => x.IsDeleted, false) & F.In(x => x.DocumentId, documentIds)).Limit(5000).ToListAsync(cancellationToken);
+
+    /// <summary>Ids of documents linked to records of these modules (for module-scoped access).</summary>
+    public async Task<IReadOnlyList<string>> DocumentIdsOfModulesAsync(string? clientId, IReadOnlyCollection<string> modules, CancellationToken cancellationToken = default)
+    {
+        if (modules.Count == 0) return [];
+        var filter = Visible(clientId) & F.Or(modules.Select(m => F.Regex(x => x.Module, MongoText.Exactly(m))));
+        return await (await Collection.DistinctAsync(x => x.DocumentId, filter, cancellationToken: cancellationToken)).ToListAsync(cancellationToken);
+    }
+
+    /// <summary>All of the client's links (for the Link to Records cards and the record picker), newest first.</summary>
+    public async Task<IReadOnlyList<DocumentLink>> AllAsync(string? clientId, string? module, string? search, int limit, CancellationToken cancellationToken = default)
+    {
+        var filter = Visible(clientId);
+        if (!string.IsNullOrWhiteSpace(module)) filter &= F.Regex(x => x.Module, MongoText.Exactly(module));
+        if (!string.IsNullOrWhiteSpace(search))
+        {
+            var pattern = MongoText.Containing(search);
+            filter &= F.Regex(x => x.Reference, pattern) | F.Regex(x => x.Title, pattern) | F.Regex(x => x.RecordId, pattern);
+        }
+
+        return await Find(filter).SortByDescending(x => x.LinkedAt).Limit(Math.Clamp(limit, 1, 100_000)).ToListAsync(cancellationToken);
+    }
+
     /// <summary>Counts within the running transaction, so links just added or removed in it count.</summary>
     public Task<long> CountForDocumentAsync(string documentId, CancellationToken cancellationToken = default)
     {

@@ -127,7 +127,12 @@ public static class ReportHttp
             .Where(q => !reserved.Contains(q.Key, StringComparer.OrdinalIgnoreCase))
             .ToDictionary(q => q.Key, q => (string?)q.Value.ToString(), StringComparer.OrdinalIgnoreCase);
 
-    public static CatalogViewer Viewer(PlatformCaller caller) => new(caller.ClientId, caller.Actor.FullAccess ? null : caller.Actor.Keys);
+    public static CatalogViewer Viewer(PlatformCaller caller) => new(caller.ClientId, caller.Actor.FullAccess ? null : caller.Actor.Keys, caller.Actor.Roles);
+
+    /// <summary>The roles a team item is shared with: those given, else the caller's own (lower case).</summary>
+    public static List<string> TeamRoles(IEnumerable<string>? given, PlatformCaller caller) =>
+        (given ?? []).Concat(given?.Any() == true ? [] : caller.Actor.Roles).Select(r => r?.Trim().ToLowerInvariant()).OfType<string>()
+            .Where(r => r.Length > 0).Distinct().Take(20).ToList();
 
     public static bool Owns(IReportCatalogItem item, PlatformCaller caller) =>
         !caller.Actor.IsService && item.OwnerKeys.Intersect(caller.Actor.Keys, StringComparer.OrdinalIgnoreCase).Any();

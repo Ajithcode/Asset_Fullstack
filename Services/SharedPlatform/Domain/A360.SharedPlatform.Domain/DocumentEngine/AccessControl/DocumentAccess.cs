@@ -93,6 +93,10 @@ public sealed class DocumentActivity : BaseEntity
 
 public static class DocumentActions
 {
+    public const string VersionApproved = "VersionApproved";
+    public const string VersionRejected = "VersionRejected";
+    public const string VersionMadeCurrent = "VersionMadeCurrent";
+    public const string Moved = "Moved";
     public const string Uploaded = "Uploaded";
     public const string VersionAdded = "VersionAdded";
     public const string VersionRestored = "VersionRestored";

@@ -56,6 +56,13 @@ public sealed class IotDevice : BaseEntity
     [BsonElement("site_id")]
     public string? SiteId { get; set; }
 
+    [BsonElement("site_name")]
+    public string? SiteName { get; set; }
+
+    /// <summary>How the device was added: <see cref="IotRegisteredVia"/>.</summary>
+    [BsonElement("registered_via")]
+    public string? RegisteredVia { get; set; }
+
     [BsonElement("location")]
     public string? Location { get; set; }
 
@@ -153,6 +160,13 @@ public sealed class IotLatestValue
     /// <summary>When the device measured it.</summary>
     [BsonElement("at")]
     public DateTime At { get; set; }
+}
+
+public static class IotRegisteredVia
+{
+    public const string Registry = "Device Registry";
+    public const string Onboarding = "Onboarding";
+    public const string AutoRegistered = "Auto-registered";
 }
 
 public static class IotDeviceStatus

@@ -170,8 +170,10 @@ public sealed class NumberingService : INumberingService
             : new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         var values = NumberFormatTemplate.ContextValues(pattern, context, defaults);
         var shared = format.TryGetValue("shared_counter", out var s) && s.IsBoolean && s.AsBoolean;
-        var counter = NumberFormatTemplate.CounterName(rule.Id!, NumberFormatTemplate.Period(Text(format, "reset_frequency"), local), values, shared);
-        return (counter, n => NumberFormatTemplate.Render(pattern, prefix, start + (n - 1) * step, local, values));
+        var scope = NumberFormatTemplate.Scopes.KeysOf(Text(format, "sequence_scope"));
+        int? padding = format.TryGetValue("padding_length", out var p) && p.IsNumeric ? (int)Math.Clamp(p.ToInt64(), 1, 18) : null;
+        var counter = NumberFormatTemplate.CounterName(rule.Id!, NumberFormatTemplate.Period(Text(format, "reset_frequency"), local), values, shared, scope);
+        return (counter, n => NumberFormatTemplate.Render(pattern, prefix, start + (n - 1) * step, local, values, padding));
     }
 
     private async Task<string> NextFromSequenceAsync(BsonDocument sequence, DateTime now, CancellationToken cancellationToken)

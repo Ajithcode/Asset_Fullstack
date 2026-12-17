@@ -54,6 +54,18 @@ public sealed class NumberFormat : BaseEntity
     /// <summary>One counter for all context values (otherwise each site / location … counts on its own).</summary>
     [BsonElement("shared_counter")]
     public bool SharedCounter { get; set; }
+
+    /// <summary>Digits the sequence is padded to ("Padding Length"); none: as the pattern says ({####} = 4, {SEQ:5} = 5).</summary>
+    [BsonElement("padding_length")]
+    public int? PaddingLength { get; set; }
+
+    /// <summary>
+    /// How the counter is split ("Sequence Scope"): Global, By Site, By Warehouse, By Organization, By Department or By
+    /// Type (A360.Repository.Sequences.NumberFormatTemplate.Scopes). None: each context value counts on its own unless
+    /// <see cref="SharedCounter"/>.
+    /// </summary>
+    [BsonElement("sequence_scope")]
+    public string? SequenceScope { get; set; }
 }
 
 public static class NumberResetFrequencies

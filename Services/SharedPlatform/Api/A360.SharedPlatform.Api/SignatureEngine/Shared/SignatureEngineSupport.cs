@@ -41,6 +41,68 @@ public sealed class SignatureNumbers(INumberingService numbering)
     public Task<string> StampAsync(string? clientId, CancellationToken cancellationToken) => numbering.NextAsync(Module, "Stamp", Stamp, clientId, cancellationToken);
     public Task<string> ImpressionAsync(string? clientId, CancellationToken cancellationToken) => numbering.NextAsync(Module, "Stamp Impression", Impression, clientId, cancellationToken);
     public Task<string> RequestAsync(string? clientId, CancellationToken cancellationToken) => numbering.NextAsync(Module, "Signature Request", Request, clientId, cancellationToken);
+
+    /// <summary>DSR-2026-00001 (Digital Signature signing requests), counted per year.</summary>
+    public Task<string> SigningRequestAsync(string? clientId, CancellationToken cancellationToken)
+    {
+        var year = DateTime.UtcNow.Year;
+        return numbering.NextAsync(Module, "Signing Request", new NumberingDefault($"platform_signing_request_{year}", n => $"DSR-{year}-{n:D5}"), clientId, cancellationToken);
+    }
+
+    /// <summary>APR-2026-0001 (Approval screen requests), counted per year.</summary>
+    public Task<string> ApprovalRequestAsync(string? clientId, CancellationToken cancellationToken)
+    {
+        var year = DateTime.UtcNow.Year;
+        return numbering.NextAsync(Module, "Approval Request", new NumberingDefault($"platform_approval_request_{year}", n => $"APR-{year}-{n:D4}"), clientId, cancellationToken);
+    }
+
+    public Task<string> WorkflowAsync(string? clientId, CancellationToken cancellationToken) =>
+        numbering.NextAsync(Module, "Signing Workflow", new NumberingDefault("platform_signing_workflow", n => $"SWF-{n:D3}"), clientId, cancellationToken);
+
+    public Task<string> TemplateAsync(string? clientId, CancellationToken cancellationToken) =>
+        numbering.NextAsync(Module, "Signature Template", new NumberingDefault("platform_signature_template", n => $"STM-{n:D3}"), clientId, cancellationToken);
+}
+
+/// <summary>CSV for the screens' download buttons; cells that a spreadsheet would run as formulas are quoted with a leading '.</summary>
+public static class SignatureCsv
+{
+    public static IResult File(string name, IEnumerable<string> header, IEnumerable<IEnumerable<object?>> rows)
+    {
+        var sb = new StringBuilder();
+        sb.AppendLine(string.Join(",", header.Select(Cell)));
+        foreach (var row in rows) sb.AppendLine(string.Join(",", row.Select(Cell)));
+        return Results.File(Encoding.UTF8.GetPreamble().Concat(Encoding.UTF8.GetBytes(sb.ToString())).ToArray(), "text/csv", $"{name}-{DateTime.UtcNow:yyyyMMdd-HHmm}.csv");
+    }
+
+    private static string Cell(object? value)
+    {
+        var text = value switch
+        {
+            null => "",
+            DateTime at => at.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture),
+            IFormattable f => f.ToString(null, CultureInfo.InvariantCulture),
+            _ => value.ToString() ?? ""
+        };
+        if (text.Length > 0 && "=+-@\t\r".Contains(text[0])) text = "'" + text;
+        return text.IndexOfAny([',', '"', '\n', '\r']) >= 0 ? $"\"{text.Replace("\"", "\"\"")}\"" : text;
+    }
+}
+
+/// <summary>Paging of the screens' lists (default 6 rows, as on the screens).</summary>
+public static class SignaturePaging
+{
+    public static (int Page, int Size, int Skip) Of(int? page, int? pageSize, int fallback = 6)
+    {
+        var size = Math.Clamp(pageSize ?? fallback, 1, 200);
+        var p = Math.Max(1, page ?? 1);
+        return (p, size, (p - 1) * size);
+    }
+
+    public static object Page<T>(IEnumerable<T> items, long total, int page, int size) => new
+    {
+        Items = items, Total = total, Page = page, PageSize = size, Pages = (int)((total + size - 1) / size),
+        Showing = total == 0 ? "Showing 0 of 0" : $"Showing {(page - 1) * size + 1} – {Math.Min(total, (long)page * size)} of {total}"
+    };
 }
 
 /// <summary>A seal and whether it still matches.</summary>

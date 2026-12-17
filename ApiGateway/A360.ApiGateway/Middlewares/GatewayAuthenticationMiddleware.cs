@@ -22,9 +22,13 @@ public sealed class GatewayAuthenticationMiddleware
         "/api/auth/logout",
         // IoT devices push data with their connection key (X-IoT-Key), checked by the IoT Engine itself.
         "/api/iot-engine/ingest",
+        "/api/iot-engine/ingest/raw",
         // Outside systems push sync records with an Integration Engine API key (X-Integration-Key), checked by the engine itself.
         "/api/integration-engine/inbound"
     ];
+
+    // Path prefixes open without a sign-in: other systems read reports with a report API key, checked by the Reporting Engine itself.
+    private static readonly string[] PublicPrefixes = ["/api/reporting-engine/external"];
 
     private readonly RequestDelegate _next;
 
@@ -67,7 +71,8 @@ public sealed class GatewayAuthenticationMiddleware
     {
         var value = (path.Value ?? string.Empty).TrimEnd('/');
 
-        if (PublicAuthPaths.Contains(value, StringComparer.OrdinalIgnoreCase))
+        if (PublicAuthPaths.Contains(value, StringComparer.OrdinalIgnoreCase)
+            || PublicPrefixes.Any(prefix => path.StartsWithSegments(prefix, StringComparison.OrdinalIgnoreCase)))
         {
             return true;
         }

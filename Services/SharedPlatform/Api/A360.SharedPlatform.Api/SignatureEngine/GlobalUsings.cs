@@ -10,3 +10,6 @@ global using A360.SharedPlatform.Api.SignatureEngine.Shared;
 global using A360.SharedPlatform.Api.SignatureEngine.DigitalSignature;
 global using A360.SharedPlatform.Api.SignatureEngine.Stamp;
 global using A360.SharedPlatform.Api.SignatureEngine.Approval;
+global using A360.SharedPlatform.Domain.SignatureEngine.Workflows;
+global using A360.SharedPlatform.Repository.SignatureEngine.Workflows;
+global using A360.SharedPlatform.Api.SignatureEngine.Workflows;

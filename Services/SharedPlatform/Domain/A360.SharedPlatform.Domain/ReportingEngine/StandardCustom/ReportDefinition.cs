@@ -28,6 +28,22 @@ public sealed class ReportDefinition : BaseEntity, IReportCatalogItem
     [BsonElement("kind")]
     public string Kind { get; set; } = ReportKinds.Custom;
 
+    /// <summary>The module the report belongs to in the library ("Assets", "Maintenance" …); the data source's when empty.</summary>
+    [BsonElement("module")]
+    public string? Module { get; set; }
+
+    /// <summary><see cref="ReportTypes"/>: Tabular (rows), Summary (grouped totals) or Analytical (grouped totals drawn as a chart).</summary>
+    [BsonElement("report_type")]
+    public string? ReportType { get; set; }
+
+    /// <summary>For <see cref="ReportVisibility.Team"/>: the roles that see it (the owner's roles when it was shared).</summary>
+    [BsonElement("team_roles")]
+    public List<string> TeamRoles { get; set; } = [];
+
+    /// <summary>The template the report was made from (code).</summary>
+    [BsonElement("template_code")]
+    public string? TemplateCode { get; set; }
+
     /// <summary>Key of the data source (see the sources endpoint).</summary>
     [BsonElement("source")]
     public string Source { get; set; } = null!;
@@ -88,6 +104,7 @@ public interface IReportCatalogItem
     string Name { get; set; }
     string Kind { get; set; }
     string Visibility { get; set; }
+    List<string> TeamRoles { get; set; }
     string? Owner { get; set; }
     List<string> OwnerKeys { get; set; }
     long Revision { get; set; }
@@ -208,10 +225,40 @@ public static class ReportVisibility
     /// <summary>Only the owner (and administrators).</summary>
     public const string Private = "Private";
 
+    /// <summary>People holding one of the item's team roles (the owner's roles by default).</summary>
+    public const string Team = "Team";
+
     /// <summary>Everyone of the client who can read the data source.</summary>
     public const string Shared = "Shared";
 
-    public static readonly string[] All = [Private, Shared];
+    public static readonly string[] All = [Private, Team, Shared];
+
+    /// <summary>Screen labels: "Only me" → Private, "Team", "Organization" / "Everyone" / "Public" → Shared.</summary>
+    public static string? Parse(string? value) => value?.Trim().ToLowerInvariant() switch
+    {
+        null or "" => null,
+        "private" or "only me" or "me" or "personal" => Private,
+        "team" or "my team" => Team,
+        "shared" or "organization" or "organisation" or "everyone" or "public" or "all" or "company" => Shared,
+        _ => null
+    };
+
+    /// <summary>Visible beyond the owner.</summary>
+    public static bool IsShared(string visibility) => visibility is Team or Shared;
+}
+
+public static class ReportTypes
+{
+    /// <summary>A list of rows.</summary>
+    public const string Tabular = "Tabular";
+
+    /// <summary>Rows grouped with totals (counts, sums …).</summary>
+    public const string Summary = "Summary";
+
+    /// <summary>Grouped totals drawn as a chart, with the table under it.</summary>
+    public const string Analytical = "Analytical";
+
+    public static readonly string[] All = [Tabular, Summary, Analytical];
 }
 
 public static class ReportFieldTypes
@@ -299,8 +346,34 @@ public static class ReportChartTypes
     public const string Pie = "Pie";
     public const string Donut = "Donut";
     public const string Kpi = "Kpi";
-    public static readonly string[] All = [Table, Bar, HorizontalBar, Line, Area, Pie, Donut, Kpi];
+
+    /// <summary>Vertical bars ("Column chart" on the screens); drawn like <see cref="Bar"/>.</summary>
+    public const string Column = "Column";
+
+    /// <summary>A table of KPIs with current value, target and status (dashboard widgets only).</summary>
+    public const string KpiTable = "KpiTable";
+
+    /// <summary>Points on a map: a report grouped by location (with latitude / longitude totals when the source has them).</summary>
+    public const string Map = "Map";
+
+    public static readonly string[] All = [Table, Bar, Column, HorizontalBar, Line, Area, Pie, Donut, Kpi, KpiTable, Map];
 
     /// <summary>Charts that need a grouped report (a category axis).</summary>
-    public static readonly string[] Grouped = [Bar, HorizontalBar, Line, Area, Pie, Donut];
+    public static readonly string[] Grouped = [Bar, Column, HorizontalBar, Line, Area, Pie, Donut, Map];
+
+    /// <summary>Screen labels ("Column chart", "Bar chart", "KPI table", "Donut") to a type.</summary>
+    public static string? Parse(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value)) return null;
+        var text = value.Trim().Replace(" chart", "", StringComparison.OrdinalIgnoreCase).Replace(" ", "").Replace("-", "");
+        return text.ToLowerInvariant() switch
+        {
+            "kpitable" or "kpis" => KpiTable,
+            "doughnut" => Donut,
+            "verticalbar" or "columns" => Column,
+            "horizontalbars" => HorizontalBar,
+            "number" or "card" => Kpi,
+            _ => All.FirstOrDefault(t => t.Equals(text, StringComparison.OrdinalIgnoreCase))
+        };
+    }
 }

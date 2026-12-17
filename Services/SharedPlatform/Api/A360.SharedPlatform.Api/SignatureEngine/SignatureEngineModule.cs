@@ -12,6 +12,8 @@ namespace A360.SharedPlatform.Api.SignatureEngine;
 /// <item>Approval — signature requests in order (sign-off), sign / decline / cancel / remind, completion stamp, in-app
 /// notices: /api/signature-engine/approvals</item>
 /// </list>
+/// The screens: /signing-requests (Digital Signature, DSR-), /approval-requests (Approval, APR-), /workflows, /templates,
+/// /signers, and /stamps/summary|export|bulk. Default stamps and workflows are seeded (SignatureEngine:SeedDefaults).
 /// These are electronic signatures sealed by this service, not certificate (PKI / PAdES) signatures inside PDF files.
 /// </summary>
 public static class SignatureEngineModule
@@ -33,6 +35,11 @@ public static class SignatureEngineModule
         services.AddScoped<SignatureRequestRepository>();
         services.AddScoped<IMongoIndexConfigurator>(serviceProvider => serviceProvider.GetRequiredService<SignatureRequestRepository>());
         services.AddSingleton<SignatureKeyStore>();
+        services.AddScoped<SigningWorkflowRepository>();
+        services.AddScoped<IMongoIndexConfigurator>(serviceProvider => serviceProvider.GetRequiredService<SigningWorkflowRepository>());
+        services.AddScoped<SignatureTemplateRepository>();
+        services.AddScoped<IMongoIndexConfigurator>(serviceProvider => serviceProvider.GetRequiredService<SignatureTemplateRepository>());
+        services.AddScoped<StampImageRepository>();
 
         services.AddSingleton<SignatureNumbers>();
         services.AddSingleton<SignatureSeal>();
@@ -41,6 +48,12 @@ public static class SignatureEngineModule
         services.AddScoped<SignatureService>();
         services.AddScoped<StampService>();
         services.AddScoped<SignatureRequestService>();
+        services.AddScoped<ScreenRequestService>();
+        if (configuration.GetValue(SignatureEngineSettings.SectionName + ":SeedDefaults", true))
+        {
+            services.AddHostedService<SignatureSeeder>();
+        }
+
         return services;
     }
 
@@ -49,6 +62,8 @@ public static class SignatureEngineModule
         app.MapDigitalSignatureEndpoints();  // Digital Signature
         app.MapStampEndpoints();             // Stamp
         app.MapApprovalEndpoints();          // Approval
+        app.MapSigningRequestEndpoints();    // Digital Signature signing requests, Approval requests (the screens)
+        app.MapSigningWorkflowEndpoints();   // Signing Workflows, Signature Templates, Signer Management
         return app;
     }
 }

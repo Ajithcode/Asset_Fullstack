@@ -86,6 +86,15 @@ public sealed class NumberFormatRepository(IMongoDatabase database)
         }).OrderByDescending(c => c.Period).ThenBy(c => c.Context).ToList();
     }
 
+    /// <summary>How many counters (number series: one per format, reset period and scope value) the formats have.</summary>
+    public async Task<long> CounterCountAsync(IEnumerable<string> formatIds, CancellationToken cancellationToken = default)
+    {
+        var ids = formatIds.Where(MongoObjectId.IsValid).Distinct().ToList();
+        if (ids.Count == 0) return 0;
+        var pattern = $"^numbering-format:({string.Join("|", ids.Select(Regex.Escape))})(:|$)";
+        return await Counters.CountDocumentsAsync(Builders<BsonDocument>.Filter.Regex("_id", new BsonRegularExpression(pattern)), cancellationToken: cancellationToken);
+    }
+
     /// <summary>Sets a counter so the next number drawn from it is <paramref name="nextValue"/> (counter values count from 1).</summary>
     public Task SetCounterAsync(string name, long nextValue, CancellationToken cancellationToken = default) =>
         Counters.UpdateOneAsync(Builders<BsonDocument>.Filter.Eq("_id", name), Builders<BsonDocument>.Update.Set("seq", Math.Max(0, nextValue - 1)),

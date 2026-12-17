@@ -173,11 +173,244 @@ public static class StandardReports
             r.Parameters = Period(90);
             r.Filters = [F("requestedAt", ReportOperators.GreaterOrEqual, parameter: "from"), F("requestedAt", ReportOperators.LessOrEqual, parameter: "to")];
             r.Chart = new ReportChart { Type = ReportChartTypes.Pie };
+        }),
+
+        // ── Assets, Maintenance, Inspection, Inventory, People360, Alerts ─────
+        R("STD-018", "Asset Register", "Assets", "assets", "Every registered asset with its classification, location, custodian and warranty.", r =>
+        {
+            r.Columns = Cols("assetTag", "assetName", "category", "assetType", "assetStatus", "site", "location", "assignedTo", "purchaseDate", "warrantyEnd");
+            r.Parameters = [P("category", "Category", ReportFieldTypes.Text), P("site", "Site", ReportFieldTypes.Text),
+                P("status", "Status", ReportFieldTypes.Text, null, "Active", "Inactive", "In Storage", "Under Maintenance", "In Repair", "Out of Service", "Lost", "Disposed")];
+            r.Filters = [F("category", ReportOperators.Equal, parameter: "category"), F("site", ReportOperators.Equal, parameter: "site"),
+                F("assetStatus", ReportOperators.Equal, parameter: "status")];
+            r.Sort = [S("assetTag")];
+            r.RowLimit = 10_000;
+        }),
+        R("STD-019", "Asset Utilization", "Assets", "assets", "Assets by lifecycle stage (In Use, Idle, Under Maintenance …).", r =>
+        {
+            r.GroupBy = ["lifecycleStage"];
+            r.Measures = [Count()];
+            r.Filters = [F("assetStatus", ReportOperators.NotEqual, "Disposed")];
+            r.Sort = [S("count", true)];
+            r.Chart = new ReportChart { Type = ReportChartTypes.Donut };
+        }),
+        R("STD-020", "Utilization by Location", "Assets", "assets", "Assets per site.", r =>
+        {
+            r.GroupBy = ["site"];
+            r.Measures = [Count()];
+            r.Filters = [F("assetStatus", ReportOperators.NotEqual, "Disposed")];
+            r.Sort = [S("count", true)];
+            r.RowLimit = 100;
+            r.Chart = new ReportChart { Type = ReportChartTypes.Bar };
+        }),
+        R("STD-021", "Total assets", "Assets", "assets", "Number of registered assets (not disposed).", r =>
+        {
+            r.Measures = [Count()];
+            r.Filters = [F("assetStatus", ReportOperators.NotEqual, "Disposed")];
+            r.Chart = new ReportChart { Type = ReportChartTypes.Kpi };
+        }),
+        R("STD-022", "Available assets", "Assets", "assets", "Assets that can be used: not under maintenance, in repair, out of service, lost or disposed.", r =>
+        {
+            r.Measures = [Count()];
+            r.Filters = [new ReportFilter { Field = "assetStatus", Operator = ReportOperators.NotIn, Values = ["Under Maintenance", "In Repair", "Out of Service", "Lost", "Disposed"] }];
+            r.Chart = new ReportChart { Type = ReportChartTypes.Kpi };
+        }),
+        R("STD-023", "Warranties expiring soon", "Assets", "assets", "Assets whose warranty ends in the next N days.", r =>
+        {
+            r.Columns = Cols("assetTag", "assetName", "category", "site", "supplier", "warrantyEnd");
+            r.Parameters = [P("days", "Next … days", ReportFieldTypes.Number, "90")];
+            r.Filters = [F("warrantyEnd", ReportOperators.NextDays, parameter: "days")];
+            r.Sort = [S("warrantyEnd")];
+        }),
+        R("STD-024", "Work Order Summary", "Maintenance", "work-orders", "Work orders raised in a period: type, priority, status and technician.", r =>
+        {
+            r.Columns = Cols("workOrderId", "title", "assetName", "workType", "priority", "status", "technician", "site", "dueDate", "completedAt");
+            r.Parameters = [.. Period(30), P("status", "Status", ReportFieldTypes.Text, null, "Open", "Scheduled", "In Progress", "On Hold", "Completed", "Closed", "Cancelled")];
+            r.Filters = [F("createdAt", ReportOperators.GreaterOrEqual, parameter: "from"), F("createdAt", ReportOperators.LessOrEqual, parameter: "to"),
+                F("status", ReportOperators.Equal, parameter: "status")];
+            r.Sort = [S("createdAt", true)];
+            r.RowLimit = 10_000;
+        }),
+        R("STD-025", "Work Orders by Status", "Maintenance", "work-orders", "Work orders counted by status.", r =>
+        {
+            r.GroupBy = ["status"];
+            r.Measures = [Count()];
+            r.Filters = [F("status", ReportOperators.NotEqual, "Cancelled")];
+            r.Sort = [S("count", true)];
+            r.Chart = new ReportChart { Type = ReportChartTypes.Column };
+        }),
+        R("STD-026", "Open work orders", "Maintenance", "work-orders", "Work orders not completed, closed or cancelled.", r =>
+        {
+            r.Measures = [Count()];
+            r.Filters = [In("status", "Open", "Scheduled", "In Progress", "On Hold")];
+            r.Chart = new ReportChart { Type = ReportChartTypes.Kpi };
+        }),
+        R("STD-027", "Maintenance Compliance", "Maintenance", "work-orders", "Preventive work orders due in the last N days, by status: how much planned maintenance was done.", r =>
+        {
+            r.GroupBy = ["status"];
+            r.Measures = [Count()];
+            r.Parameters = [P("days", "Last … days", ReportFieldTypes.Number, "90")];
+            r.Filters = [F("workType", ReportOperators.Equal, "Preventive"), F("dueDate", ReportOperators.LastDays, parameter: "days")];
+            r.Sort = [S("count", true)];
+            r.Chart = new ReportChart { Type = ReportChartTypes.Column };
+        }),
+        R("STD-028", "Overdue work orders", "Maintenance", "work-orders", "Open work orders past their due date.", r =>
+        {
+            r.Columns = Cols("workOrderId", "title", "assetName", "priority", "status", "technician", "site", "dueDate");
+            r.Filters = [In("status", "Open", "Scheduled", "In Progress", "On Hold"), F("dueDate", ReportOperators.BeforeNow)];
+            r.Sort = [S("dueDate")];
+        }),
+        R("STD-029", "Inspection Status", "Inspection", "inspections", "Inspections by status.", r =>
+        {
+            r.GroupBy = ["status"];
+            r.Measures = [Count()];
+            r.Sort = [S("count", true)];
+            r.Chart = new ReportChart { Type = ReportChartTypes.Donut };
+        }),
+        R("STD-030", "Passed inspections", "Inspection", "inspections", "Number of inspections that passed.", r =>
+        {
+            r.Measures = [Count()];
+            r.Filters = [F("result", ReportOperators.Equal, "Pass")];
+            r.Chart = new ReportChart { Type = ReportChartTypes.Kpi };
+        }),
+        R("STD-031", "Inspections with a result", "Inspection", "inspections", "Number of inspections that passed or failed.", r =>
+        {
+            r.Measures = [Count()];
+            r.Filters = [In("result", "Pass", "Fail")];
+            r.Chart = new ReportChart { Type = ReportChartTypes.Kpi };
+        }),
+        R("STD-032", "Inventory Stock Status", "Inventory", "inventory-items", "Stock items with quantity on hand and reorder level, lowest stock first.", r =>
+        {
+            r.Columns = Cols("itemCode", "itemName", "category", "uom", "currentStock", "reorderLevel", "status");
+            r.Parameters = [P("category", "Category", ReportFieldTypes.Text)];
+            r.Filters = [F("category", ReportOperators.Equal, parameter: "category")];
+            r.Sort = [S("currentStock")];
+            r.RowLimit = 10_000;
+        }),
+        R("STD-033", "People Summary by Department", "People360", "employees",
+            "Registered people per department. (Attendance isn't recorded in Asset360 yet, so this stands in for an attendance summary.)", r =>
+        {
+            r.GroupBy = ["department"];
+            r.Measures = [Count()];
+            r.Sort = [S("count", true)];
+            r.Chart = new ReportChart { Type = ReportChartTypes.Donut };
+        }),
+        R("STD-034", "Registered people", "People360", "employees", "Number of registered people.", r =>
+        {
+            r.Measures = [Count()];
+            r.Chart = new ReportChart { Type = ReportChartTypes.Kpi };
+        }),
+        R("STD-035", "Alerts by Category (Last 7 Days)", "Alerts", "alerts", "Alerts of the last seven days by the module that raised them.", r =>
+        {
+            r.GroupBy = ["category"];
+            r.Measures = [Count()];
+            r.Filters = [F("occurredAt", ReportOperators.LastDays, "7")];
+            r.Sort = [S("count", true)];
+            r.Chart = new ReportChart { Type = ReportChartTypes.Bar };
         })
     ];
 
-    private static DashboardWidget W(string key, string report, string? type, int x, int y, int w, int h, string? title = null, int maxRows = 0) =>
-        new() { Key = key, ReportCode = report, Type = type, X = x, Y = y, W = w, H = h, Title = title, MaxRows = maxRows };
+    // ── KPIs, Widget Library and templates ───────────────────────────────────
+
+    private static ReportKpi K(string code, string name, string module, string report, Action<ReportKpi>? build = null)
+    {
+        var kpi = new ReportKpi
+        {
+            Code = code, Name = name, Module = module, ReportCode = report, Measure = "count", Kind = ReportKinds.Standard, Visibility = ReportVisibility.Shared,
+            Owner = "System", Status = "Active", TrendDays = 30
+        };
+        build?.Invoke(kpi);
+        return kpi;
+    }
+
+    public static IReadOnlyList<ReportKpi> Kpis() =>
+    [
+        K("STD-KPI-001", "Total Assets", "Assets", "STD-021", k => (k.ShowAsCard, k.CardOrder) = (true, 1)),
+        K("STD-KPI-002", "Registered People", "People360", "STD-034", k => (k.ShowAsCard, k.CardOrder) = (true, 2)),
+        K("STD-KPI-003", "Open Work Orders", "Maintenance", "STD-026", k => (k.ShowAsCard, k.CardOrder) = (true, 3)),
+        K("STD-KPI-004", "Asset Availability", "Assets", "STD-022", k =>
+        {
+            (k.OfReportCode, k.Format, k.Unit, k.Decimals, k.Target, k.Comparison, k.TolerancePercent) = ("STD-021", KpiFormats.Percent, "%", 1, 98, KpiComparisons.AtLeast, 2);
+            k.Description = "Available assets as a share of all assets (not disposed)";
+        }),
+        K("STD-KPI-005", "Inspection Pass Rate", "Inspection", "STD-030", k =>
+        {
+            (k.OfReportCode, k.Format, k.Unit, k.Decimals, k.Target, k.Comparison) = ("STD-031", KpiFormats.Percent, "%", 1, 95, KpiComparisons.AtLeast);
+            k.Description = "Passed inspections as a share of those with a result";
+        }),
+        K("STD-KPI-006", "Open Custody Exceptions", "Movement & Custody", "STD-014", k => (k.Target, k.Comparison) = (0, KpiComparisons.AtMost))
+    ];
+
+    private static LibraryWidget LW(string code, string name, string module, string type, string? report, int w, int h, Action<LibraryWidget>? build = null)
+    {
+        var widget = new LibraryWidget
+        {
+            Code = code, Name = name, Module = module, Type = type, ReportCode = report, W = w, H = h, Kind = ReportKinds.Standard, Visibility = ReportVisibility.Shared,
+            Owner = "System", Status = "Active"
+        };
+        build?.Invoke(widget);
+        return widget;
+    }
+
+    public static IReadOnlyList<LibraryWidget> Widgets() =>
+    [
+        LW("STD-WGT-001", "Asset Utilization", "Assets", ReportChartTypes.Donut, "STD-019", 4, 4, w => w.Description = "Assets by lifecycle stage"),
+        LW("STD-WGT-002", "Work Orders by Status", "Maintenance", ReportChartTypes.Column, "STD-025", 4, 4),
+        LW("STD-WGT-003", "People by Department", "People360", ReportChartTypes.Donut, "STD-033", 4, 4,
+            w => w.Description = "Stands in for People Attendance (Today): attendance isn't recorded in Asset360 yet"),
+        LW("STD-WGT-004", "Alerts by Category (Last 7 Days)", "Alerts", ReportChartTypes.Bar, "STD-035", 6, 4),
+        LW("STD-WGT-005", "Key KPIs", "All Modules", ReportChartTypes.KpiTable, null, 6, 4, w => w.KpiCodes = ["STD-KPI-004", "STD-KPI-005", "STD-KPI-003", "STD-KPI-006"]),
+        LW("STD-WGT-006", "Location Overview", "Assets", ReportChartTypes.Map, "STD-020", 12, 5, w => w.Description = "Assets per site, for a map"),
+        LW("STD-WGT-007", "Total Assets", "Assets", ReportChartTypes.Kpi, "STD-021", 3, 2),
+        LW("STD-WGT-008", "Open Work Orders", "Maintenance", ReportChartTypes.Kpi, "STD-026", 3, 2),
+        LW("STD-WGT-009", "Overdue Work Orders", "Maintenance", ReportChartTypes.Table, "STD-028", 6, 4, w => w.MaxRows = 10)
+    ];
+
+    private static ReportTemplate T(string code, string name, string module, string source, string type, string description, Action<ReportTemplate> build)
+    {
+        var template = new ReportTemplate
+        {
+            Code = code, Name = name, Module = module, Source = source, ReportType = type, Description = description, Category = module, Kind = ReportKinds.Standard,
+            Visibility = ReportVisibility.Shared, Owner = "System", Status = "Active", RowLimit = 1000
+        };
+        build(template);
+        return template;
+    }
+
+    public static IReadOnlyList<ReportTemplate> Templates() =>
+    [
+        T("STD-TPL-001", "Asset list by site", "Assets", "assets", ReportTypes.Tabular, "A list of assets for one site; pick your columns.", t =>
+        {
+            t.Columns = Cols("assetTag", "assetName", "category", "assetStatus", "site", "location", "assignedTo");
+            t.Parameters = [P("site", "Site", ReportFieldTypes.Text)];
+            t.Filters = [F("site", ReportOperators.Equal, parameter: "site")];
+            t.Sort = [S("assetTag")];
+        }),
+        T("STD-TPL-002", "Work orders per month", "Maintenance", "work-orders", ReportTypes.Analytical, "Work orders raised each month of the last year.", t =>
+        {
+            t.GroupBy = ["createdAt:month"];
+            t.Measures = [Count()];
+            t.Filters = [F("createdAt", ReportOperators.LastDays, "365")];
+            t.Chart = new ReportChart { Type = ReportChartTypes.Line };
+        }),
+        T("STD-TPL-003", "Work order count by technician", "Maintenance", "work-orders", ReportTypes.Summary, "Open work orders per technician.", t =>
+        {
+            t.GroupBy = ["technician"];
+            t.Measures = [Count()];
+            t.Filters = [In("status", "Open", "Scheduled", "In Progress", "On Hold")];
+            t.Sort = [S("count", true)];
+        }),
+        T("STD-TPL-004", "Inspection results by site", "Inspection", "inspections", ReportTypes.Analytical, "Passed and failed inspections per site.", t =>
+        {
+            t.GroupBy = ["site", "result"];
+            t.Measures = [Count()];
+            t.Filters = [In("result", "Pass", "Fail")];
+            t.Chart = new ReportChart { Type = ReportChartTypes.Column, X = "site" };
+        })
+    ];
+
+    private static DashboardWidget W(string key, string report, string? type, int x, int y, int w, int h, string? title = null, int maxRows = 0, string? library = null) =>
+        new() { Key = key, ReportCode = report, Type = type, X = x, Y = y, W = w, H = h, Title = title, MaxRows = maxRows, LibraryCode = library };
 
     public static IReadOnlyList<ReportDashboard> Dashboards() =>
     [
@@ -210,11 +443,30 @@ public static class StandardReports
                 W("openRequests", "STD-016", ReportChartTypes.Table, 4, 0, 8, 4, maxRows: 10),
                 W("expiring", "STD-015", ReportChartTypes.Table, 0, 4, 12, 4, maxRows: 20)
             ]
+        },
+        new ReportDashboard
+        {
+            Code = "STD-DSH-003", Name = "Operations overview", Category = "All Modules", Module = "All Modules", Kind = ReportKinds.Standard,
+            Visibility = ReportVisibility.Shared, Owner = "System", Status = "Active", RefreshSeconds = 300,
+            Description = "Asset utilization, work orders, people, alerts, key KPIs and assets by location.",
+            Widgets =
+            [
+                W("assetUtilization", "STD-019", ReportChartTypes.Donut, 0, 0, 4, 4, "Asset Utilization", library: "STD-WGT-001"),
+                W("workOrdersByStatus", "STD-025", ReportChartTypes.Column, 4, 0, 4, 4, "Work Orders by Status", library: "STD-WGT-002"),
+                W("peopleByDepartment", "STD-033", ReportChartTypes.Donut, 8, 0, 4, 4, "People by Department", library: "STD-WGT-003"),
+                W("alertsByCategory", "STD-035", ReportChartTypes.Bar, 0, 4, 6, 4, "Alerts by Category (Last 7 Days)", library: "STD-WGT-004"),
+                new DashboardWidget
+                {
+                    Key = "keyKpis", Title = "Key KPIs", Type = ReportChartTypes.KpiTable, LibraryCode = "STD-WGT-005", X = 6, Y = 4, W = 6, H = 4,
+                    KpiCodes = ["STD-KPI-004", "STD-KPI-005", "STD-KPI-003", "STD-KPI-006"]
+                },
+                W("locationOverview", "STD-020", ReportChartTypes.Map, 0, 8, 12, 5, "Location Overview", library: "STD-WGT-006")
+            ]
         }
     ];
 }
 
-/// <summary>Puts the standard reports and dashboards in the database at start-up (replacing older built-in copies).</summary>
+/// <summary>Puts the standard reports, templates, KPIs, library widgets and dashboards in the database at start-up (replacing older built-in copies).</summary>
 public sealed class StandardReportingSeeder(IServiceScopeFactory scopes, ILogger<StandardReportingSeeder> logger) : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
@@ -241,6 +493,30 @@ public sealed class StandardReportingSeeder(IServiceScopeFactory scopes, ILogger
             runner.Plan(report); // a built-in report that doesn't check out is a bug; fail loudly here
             (report.CreatedAt, report.UpdatedAt, report.CreatedBy) = (now, now, "System");
             await reports.UpsertStandardAsync(report, cancellationToken);
+        }
+
+        var templates = services.GetRequiredService<ReportTemplateRepository>();
+        foreach (var template in StandardReports.Templates())
+        {
+            runner.Plan(ReportTemplateService.Definition(template));
+            var existing = await templates.GetByCodeAsync(template.Code, new CatalogViewer(null, []), cancellationToken);
+            template.UseCount = existing?.UseCount ?? 0;   // keep how often people used it
+            (template.CreatedAt, template.UpdatedAt, template.CreatedBy) = (now, now, "System");
+            await templates.UpsertStandardAsync(template, cancellationToken);
+        }
+
+        var kpis = services.GetRequiredService<ReportKpiRepository>();
+        foreach (var kpi in StandardReports.Kpis())
+        {
+            (kpi.CreatedAt, kpi.UpdatedAt, kpi.CreatedBy) = (now, now, "System");
+            await kpis.UpsertStandardAsync(kpi, cancellationToken);
+        }
+
+        var widgets = services.GetRequiredService<LibraryWidgetRepository>();
+        foreach (var widget in StandardReports.Widgets())
+        {
+            (widget.CreatedAt, widget.UpdatedAt, widget.CreatedBy) = (now, now, "System");
+            await widgets.UpsertStandardAsync(widget, cancellationToken);
         }
 
         foreach (var dashboard in StandardReports.Dashboards())

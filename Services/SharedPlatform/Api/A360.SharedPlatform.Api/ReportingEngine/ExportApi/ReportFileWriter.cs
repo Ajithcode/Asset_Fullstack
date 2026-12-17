@@ -36,7 +36,7 @@ public static class ReportFileWriter
         return [.. Encoding.UTF8.GetPreamble(), .. Encoding.UTF8.GetBytes(text.ToString())];
     }
 
-    public static byte[] Xlsx(ReportResult result, string reportName)
+    public static byte[] Xlsx(ReportResult result, string reportName, ReportDocument? extras = null)
     {
         var zone = ReportText.Zone(result.TimeZone).Zone;
         using var workbook = new XLWorkbook();
@@ -76,6 +76,38 @@ public static class ReportFileWriter
         sheet.SheetView.FreezeRows(1);
         if (result.Rows.Count > 0) sheet.Range(1, 1, result.Rows.Count + 1, Math.Max(1, result.Columns.Count)).SetAutoFilter();
         sheet.Columns(1, Math.Max(1, result.Columns.Count)).AdjustToContents(1, Math.Min(result.Rows.Count + 1, 200), 8, 60);
+
+        if (extras is not null && (extras.Summary.Count > 0 || extras.Chart.Count > 0))
+        {
+            var summary = workbook.Worksheets.Add("Summary");
+            var row = 1;
+            summary.Cell(row++, 1).Value = extras.Title;
+            summary.Cell(1, 1).Style.Font.Bold = true;
+            summary.Cell(1, 1).Style.Font.FontSize = 14;
+            foreach (var (label, value) in extras.Summary)
+            {
+                summary.Cell(row, 1).Value = label;
+                summary.Cell(row++, 2).Value = Guard(value);
+            }
+
+            if (extras.Chart.Count > 0)
+            {
+                row++;
+                summary.Cell(row, 1).Value = extras.ChartTitle ?? "Chart";
+                summary.Cell(row++, 1).Style.Font.Bold = true;
+                var first = row;
+                foreach (var bar in extras.Chart)
+                {
+                    summary.Cell(row, 1).Value = Guard(bar.Label);
+                    summary.Cell(row++, 2).Value = bar.Value;
+                }
+
+                summary.Range(first, 2, row - 1, 2).AddConditionalFormat().DataBar(XLColor.FromHtml("#4318FF")).LowestValue().HighestValue();
+            }
+
+            summary.Column(1).Style.Font.Bold = true;
+            summary.Columns(1, 2).AdjustToContents(8, 60);
+        }
 
         var about = workbook.Worksheets.Add("About");
         var lines = new List<(string, string)>

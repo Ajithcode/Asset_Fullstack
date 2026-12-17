@@ -17,6 +17,12 @@ public sealed class DocumentActivityRepository(IMongoDatabase database)
         return await Find(filter).SortByDescending(x => x.At).Limit(Math.Clamp(limit, 1, 1000)).ToListAsync(cancellationToken);
     }
 
+    /// <summary>What happened to these documents, newest first.</summary>
+    public async Task<IReadOnlyList<DocumentActivity>> ForDocumentsAsync(IReadOnlyCollection<string> documentIds, int limit, CancellationToken cancellationToken = default) =>
+        documentIds.Count == 0
+            ? []
+            : await Find(F.In(x => x.DocumentId, documentIds)).SortByDescending(x => x.At).Limit(Math.Clamp(limit, 1, 1000)).ToListAsync(cancellationToken);
+
     public Task CreateIndexesAsync(CancellationToken cancellationToken = default) =>
         Collection.Indexes.CreateOneAsync(
             new CreateIndexModel<DocumentActivity>(Builders<DocumentActivity>.IndexKeys.Ascending(x => x.DocumentId).Descending(x => x.At),

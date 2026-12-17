@@ -27,6 +27,13 @@ public sealed class ReportDashboard : BaseEntity, IReportCatalogItem
     [BsonElement("kind")]
     public string Kind { get; set; } = ReportKinds.Custom;
 
+    /// <summary>The module the dashboard is about; null for "All Modules".</summary>
+    [BsonElement("module")]
+    public string? Module { get; set; }
+
+    [BsonElement("team_roles")]
+    public List<string> TeamRoles { get; set; } = [];
+
     [BsonElement("widgets")]
     public List<DashboardWidget> Widgets { get; set; } = [];
 
@@ -65,9 +72,17 @@ public sealed class DashboardWidget
     [BsonElement("type")]
     public string? Type { get; set; }
 
-    /// <summary>The report shown, by code (STD-001, RPT-0004).</summary>
+    /// <summary>The report shown, by code (STD-001, RPT-0004); none for a KPI table.</summary>
     [BsonElement("report_code")]
-    public string ReportCode { get; set; } = null!;
+    public string? ReportCode { get; set; }
+
+    /// <summary>The Widget Library entry it was added from (code).</summary>
+    [BsonElement("library_code")]
+    public string? LibraryCode { get; set; }
+
+    /// <summary>For a KPI table: the KPIs shown (codes), in order.</summary>
+    [BsonElement("kpi_codes")]
+    public List<string> KpiCodes { get; set; } = [];
 
     /// <summary>Fixed parameter values for this widget.</summary>
     [BsonElement("parameters")]

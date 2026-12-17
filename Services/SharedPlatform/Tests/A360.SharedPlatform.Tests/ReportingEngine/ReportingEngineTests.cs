@@ -45,7 +45,9 @@ public sealed class ReportingEngineTests(MongoFixture mongo)
         var numbers = new ReportingNumbers(new NumberingService(database, new MongoSequenceGenerator(database)));
         var service = new ReportService(reports, dashboards, runner, numbers, settings);
 
-        using var provider = new ServiceCollection().AddSingleton(reports).AddSingleton(dashboards).AddSingleton(runner).BuildServiceProvider();
+        using var provider = new ServiceCollection().AddSingleton(reports).AddSingleton(dashboards).AddSingleton(runner)
+            .AddSingleton(new ReportTemplateRepository(database)).AddSingleton(new ReportKpiRepository(database)).AddSingleton(new LibraryWidgetRepository(database))
+            .BuildServiceProvider();
         await StandardReportingSeeder.SeedAsync(provider, default);
         await StandardReportingSeeder.SeedAsync(provider, default); // twice: replaces, no duplicates
         await SeedDataAsync(database);
@@ -239,7 +241,9 @@ public sealed class ReportingEngineTests(MongoFixture mongo)
 
         var xlsx = await h.Exports.ReportFileAsync("STD-003", "XLSX", null, Mira, null, default);
         Assert.Equal("PK"u8.ToArray(), xlsx.Content.Take(2).ToArray());
-        Assert.Equal(400, await StatusOf(() => h.Exports.ReportFileAsync("STD-001", "pdf", null, Mira, null, default)));
+        var pdf = await h.Exports.ReportFileAsync("STD-001", "pdf", null, Mira, null, default);   // Export / API screen: PDF, Word, PowerPoint too
+        Assert.Equal("%PDF"u8.ToArray(), pdf.Content.Take(4).ToArray());
+        Assert.Equal(400, await StatusOf(() => h.Exports.ReportFileAsync("STD-001", "html", null, Mira, null, default)));
 
         var first = await h.Exports.ReportPageAsync("STD-001", 1, 2, true, null, Mira, null, default);
         Assert.Equal((2, true, 3L), (first.Rows.Count, first.HasMore, first.Total!.Value));
@@ -252,7 +256,7 @@ public sealed class ReportingEngineTests(MongoFixture mongo)
         Assert.Equal(["Received"], query.Rows.Select(r => r["status"]));
 
         var history = await h.Exports.HistoryAsync(false, null, null, null, null, null, Mira, default);
-        Assert.Equal(4, history.Count(e => e.ExportedBy == "Mira"));
+        Assert.Equal(5, history.Count(e => e.ExportedBy == "Mira"));
         Assert.Contains(history, e => e is { ReportCode: "STD-001", Format: "csv", Channel: ExportChannels.Download, Rows: 3, IpAddress: "10.0.0.9" });
         Assert.Empty(await h.Exports.HistoryAsync(false, null, null, null, null, null, Ben, default));
     }

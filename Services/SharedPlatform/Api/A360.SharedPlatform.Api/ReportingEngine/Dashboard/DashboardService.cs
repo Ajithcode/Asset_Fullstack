@@ -13,7 +13,10 @@ public sealed record SaveDashboardCommand(
     Dictionary<string, string>? Parameters = null,
     int? RefreshSeconds = null,
     string? Visibility = null,
-    long? Revision = null);
+    long? Revision = null,
+    string? Module = null,
+    List<string>? TeamRoles = null,
+    List<string>? LibraryWidgets = null);
 
 public sealed record DashboardSummary(ReportDashboard Dashboard, bool CanEdit);
 
@@ -24,7 +27,7 @@ public sealed record DashboardSummary(ReportDashboard Dashboard, bool CanEdit);
 public sealed record WidgetData(
     string Key, string? Title, string Type, string ReportCode, string? ReportName, int X, int Y, int W, int H,
     IReadOnlyList<ReportResultColumn>? Columns, IReadOnlyList<Dictionary<string, object?>>? Rows, object? Value, string? ValueLabel, ReportChart? Chart,
-    bool HasMore, string? Error, int? ErrorStatus);
+    bool HasMore, string? Error, int? ErrorStatus, IReadOnlyList<KpiValue>? Kpis = null);
 
 public sealed record DashboardData(ReportDashboard Dashboard, IReadOnlyDictionary<string, string?> Parameters, IReadOnlyList<WidgetData> Widgets, DateTime GeneratedAt);
 
@@ -36,12 +39,18 @@ public sealed class DashboardService(
     ReportDashboardRepository dashboards,
     ReportDefinitionRepository reports,
     ReportRunner runner,
-    ReportingNumbers numbers)
+    ReportingNumbers numbers,
+    DashboardLibraryService? library = null)
 {
     public const int MaxWidgets = 24;
 
-    public async Task<IReadOnlyList<DashboardSummary>> SearchAsync(string? kind, string? category, string? search, PlatformCaller caller, CancellationToken cancellationToken) =>
+    /// <summary>Dashboards (?mine=true for My Dashboards; ?module= for one module, "All Modules" dashboards included).</summary>
+    public async Task<IReadOnlyList<DashboardSummary>> SearchAsync(
+        string? kind, string? category, string? search, PlatformCaller caller, CancellationToken cancellationToken, bool mine = false, string? module = null) =>
         (await dashboards.SearchAsync(ReportHttp.Viewer(caller), kind, category, search, null, cancellationToken))
+        .Where(d => !mine || ReportHttp.Owns(d, caller))
+        .Where(d => string.IsNullOrWhiteSpace(module) || module.Equals("All Modules", StringComparison.OrdinalIgnoreCase) || d.Module is null
+                    || d.Module.Equals(module.Trim(), StringComparison.OrdinalIgnoreCase))
         .Select(d => new DashboardSummary(d, ReportService.CanEdit(d, caller))).ToList();
 
     public async Task<ReportDashboard> GetAsync(string idOrCode, PlatformCaller caller, CancellationToken cancellationToken) =>
@@ -102,7 +111,7 @@ public sealed class DashboardService(
         var original = await GetAsync(idOrCode, caller, cancellationToken);
         var copy = BsonSerializer.Deserialize<ReportDashboard>(original.ToBson());
         return await CreateAsync(new SaveDashboardCommand(code, name ?? $"{original.Name} (copy)", copy.Description, copy.Category, copy.Widgets, copy.Parameters,
-            copy.RefreshSeconds, ReportVisibility.Private), caller, cancellationToken);
+            copy.RefreshSeconds, ReportVisibility.Private, null, copy.Module), caller, cancellationToken);
     }
 
     /// <summary>
@@ -131,12 +140,22 @@ public sealed class DashboardService(
     private async Task<WidgetData> WidgetAsync(DashboardWidget widget, IReadOnlyDictionary<string, string?> common, PlatformCaller caller, CancellationToken cancellationToken)
     {
         ReportDefinition? report = null;
-        WidgetData Failed(string message, int status) => new(widget.Key, widget.Title ?? report?.Name, widget.Type ?? ReportChartTypes.Table, widget.ReportCode, report?.Name,
+        WidgetData Failed(string message, int status) => new(widget.Key, widget.Title ?? report?.Name, widget.Type ?? ReportChartTypes.Table, widget.ReportCode ?? "", report?.Name,
             widget.X, widget.Y, widget.W, widget.H, null, null, null, null, null, false, message, status);
 
         try
         {
-            report = await reports.GetByCodeAsync(widget.ReportCode, ReportHttp.Viewer(caller), cancellationToken);
+            if (widget.Type == ReportChartTypes.KpiTable)
+            {
+                var kpiValues = library is null ? [] : await library.EvaluateAsync(widget.KpiCodes, caller, cancellationToken);
+                return new WidgetData(widget.Key, widget.Title ?? "Key KPIs", widget.Type, "", null, widget.X, widget.Y, widget.W, widget.H,
+                    [new("kpi", "KPI", ReportFieldTypes.Text, "group"), new("current", "Current", ReportFieldTypes.Text, "column"),
+                        new("target", "Target", ReportFieldTypes.Text, "column"), new("status", "Status", ReportFieldTypes.Text, "column")],
+                    kpiValues.Select(v => new Dictionary<string, object?> { ["kpi"] = v.Name, ["current"] = v.Display, ["target"] = v.TargetDisplay, ["status"] = v.Status }).ToList(),
+                    null, null, null, false, null, null, kpiValues);
+            }
+
+            report = await reports.GetByCodeAsync(widget.ReportCode ?? "", ReportHttp.Viewer(caller), cancellationToken);
             if (report is null)
             {
                 return Failed($"Report {widget.ReportCode} was deleted or isn't shared with you", StatusCodes.Status404NotFound);
@@ -174,16 +193,46 @@ public sealed class DashboardService(
             ? refresh == 0 ? 0 : refresh is >= 30 and <= 86_400 ? refresh : throw PlatformException.Invalid("Refresh every 30 seconds to 24 hours, or 0 for never")
             : dashboard.RefreshSeconds;
         if (command.Parameters is not null) dashboard.Parameters = Values(command.Parameters, "Dashboard");
+        if (command.Module is not null)
+        {
+            var module = ReportText.Clean(command.Module, 80);
+            dashboard.Module = module is null || module.Equals("All Modules", StringComparison.OrdinalIgnoreCase) ? null : module;
+        }
 
         var visibility = command.Visibility is null ? dashboard.Visibility
-            : ReportText.Pick(command.Visibility, ReportVisibility.All) ?? throw PlatformException.Invalid($"Visibility is one of {string.Join(", ", ReportVisibility.All)}");
-        if (visibility == ReportVisibility.Shared && dashboard.Visibility != ReportVisibility.Shared && !caller.Allows(A360Actions.Create))
+            : ReportVisibility.Parse(command.Visibility) ?? throw PlatformException.Invalid($"Visibility is one of {string.Join(", ", ReportVisibility.All)}");
+        if (ReportVisibility.IsShared(visibility) && visibility != dashboard.Visibility && !caller.Allows(A360Actions.Create))
         {
             throw PlatformException.Forbidden($"Sharing a dashboard needs the create permission of {PlatformAccess.PermissionModule}; keep it private");
         }
 
         dashboard.Visibility = visibility;
+        if (visibility == ReportVisibility.Team && (command.TeamRoles is not null || dashboard.TeamRoles.Count == 0))
+        {
+            dashboard.TeamRoles = ReportHttp.TeamRoles(command.TeamRoles, caller);
+            if (dashboard.TeamRoles.Count == 0) throw PlatformException.Invalid("Name the team's roles (TeamRoles); you have no role to share with");
+        }
+
         var widgets = command.Widgets ?? dashboard.Widgets;
+        if (command.LibraryWidgets is { Count: > 0 } picked)
+        {
+            if (library is null) throw PlatformException.Invalid("The Widget Library isn't available");
+            widgets = command.Widgets is null && !isNew ? [.. dashboard.Widgets] : [.. command.Widgets ?? []];
+            foreach (var name in picked)
+            {
+                var entry = await library.WidgetAsync(name, caller, cancellationToken);
+                widgets.Add(new DashboardWidget
+                {
+                    Key = UniqueKey(entry.Code, widgets), Title = entry.Name, Type = entry.Type, ReportCode = entry.ReportCode, LibraryCode = entry.Code,
+                    KpiCodes = [.. entry.KpiCodes], Measure = entry.Measure, Parameters = new Dictionary<string, string>(entry.Parameters), MaxRows = entry.MaxRows,
+                    W = entry.W, H = entry.H
+                });
+            }
+
+            Layout(widgets);
+        }
+
+        if (isNew && widgets.Count == 0) throw PlatformException.Invalid("Choose at least one widget");
         if (widgets.Count > MaxWidgets) throw PlatformException.Invalid($"At most {MaxWidgets} widgets");
         var keys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var index = 0;
@@ -194,26 +243,32 @@ public sealed class DashboardService(
             if (!ReportText.IsKey(widget.Key)) throw PlatformException.Invalid($"Widget key '{widget.Key}': letters, digits and _ only, starting with a letter");
             if (!keys.Add(widget.Key)) throw PlatformException.Invalid($"Two widgets are called {widget.Key}");
             widget.Title = ReportText.Clean(widget.Title, 120);
+            widget.KpiCodes ??= [];
+            if (widget.Type is not null) widget.Type = ReportChartTypes.Parse(widget.Type) ?? widget.Type;
+            if (widget.Type == ReportChartTypes.KpiTable)
+            {
+                if (library is null) throw PlatformException.Invalid("KPI tables aren't available");
+                widget.KpiCodes = await library.KpiCodesAsync(widget.KpiCodes, caller, cancellationToken);
+                if (widget.KpiCodes.Count == 0) throw PlatformException.Invalid($"Widget {widget.Key}: a KPI table needs its KPIs (KpiCodes)");
+                widget.ReportCode = null;
+                widget.W = Math.Clamp(widget.W, 1, 12);
+                widget.X = Math.Clamp(widget.X, 0, 12 - widget.W);
+                widget.H = Math.Clamp(widget.H, 1, 12);
+                widget.Y = Math.Clamp(widget.Y, 0, 500);
+                continue;
+            }
+
             var report = await reports.GetByCodeAsync(widget.ReportCode ?? "", ReportHttp.Viewer(caller), cancellationToken)
                          ?? throw PlatformException.Invalid($"Widget {widget.Key}: report {widget.ReportCode} not found");
             widget.ReportCode = report.Code;
-            if (visibility == ReportVisibility.Shared && report.Kind == ReportKinds.Custom && report.Visibility != ReportVisibility.Shared)
+            if (ReportVisibility.IsShared(visibility) && report.Kind == ReportKinds.Custom && report.Visibility == ReportVisibility.Private)
             {
                 throw PlatformException.Invalid($"Widget {widget.Key}: {report.Code} is private; share it before showing it on a shared dashboard");
             }
 
             var plan = runner.Plan(BsonSerializer.Deserialize<ReportDefinition>(report.ToBson()));
-            if (widget.Type is not null)
-            {
-                widget.Type = ReportText.Pick(widget.Type, ReportChartTypes.All) ?? throw PlatformException.Invalid($"Widget {widget.Key}: type is one of {string.Join(", ", ReportChartTypes.All)}");
-                if (ReportChartTypes.Grouped.Contains(widget.Type) && plan.Groups.Count == 0) throw PlatformException.Invalid($"Widget {widget.Key}: a {widget.Type} chart needs a grouped report");
-                if (widget.Type == ReportChartTypes.Kpi && plan.Measures.Count == 0) throw PlatformException.Invalid($"Widget {widget.Key}: a KPI needs a report with a total");
-            }
-
-            if (widget.Measure is not null && plan.Measures.All(m => !m.Key.Equals(widget.Measure, StringComparison.OrdinalIgnoreCase)))
-            {
-                throw PlatformException.Invalid($"Widget {widget.Key}: {report.Code} has no total called {widget.Measure}");
-            }
+            if (widget.Type is not null) widget.Type = CheckType(widget.Type, plan, widget.Measure, $"Widget {widget.Key}");
+            else if (widget.Measure is not null) CheckType(ReportChartTypes.Table, plan, widget.Measure, $"Widget {widget.Key}");
 
             widget.Parameters = Values(widget.Parameters ?? [], $"Widget {widget.Key}");
             widget.MaxRows = Math.Clamp(widget.MaxRows, 0, 1000);
@@ -224,6 +279,48 @@ public sealed class DashboardService(
         }
 
         dashboard.Widgets = widgets;
+    }
+
+    /// <summary>A widget type that suits the report: grouped charts need groups, a KPI a total.</summary>
+    public static string CheckType(string type, ReportPlan plan, string? measure, string where)
+    {
+        var chosen = ReportChartTypes.Parse(type) ?? throw PlatformException.Invalid($"{where}: type is one of {string.Join(", ", ReportChartTypes.All)}");
+        if (chosen == ReportChartTypes.KpiTable) throw PlatformException.Invalid($"{where}: a KPI table shows KPIs, not a report");
+        if (ReportChartTypes.Grouped.Contains(chosen) && plan.Groups.Count == 0) throw PlatformException.Invalid($"{where}: a {chosen} chart needs a grouped report");
+        if (chosen == ReportChartTypes.Kpi && plan.Measures.Count == 0) throw PlatformException.Invalid($"{where}: a KPI needs a report with a total");
+        if (measure is not null && plan.Measures.All(m => !m.Key.Equals(measure, StringComparison.OrdinalIgnoreCase)))
+        {
+            throw PlatformException.Invalid($"{where}: the report has no total called {measure}");
+        }
+
+        return chosen;
+    }
+
+    private static string UniqueKey(string code, List<DashboardWidget> widgets)
+    {
+        var stem = new string(code.Where(char.IsLetterOrDigit).ToArray());
+        stem = stem.Length == 0 || !char.IsLetter(stem[0]) ? "w" + stem : stem;
+        var key = stem;
+        for (var i = 2; widgets.Any(w => w.Key.Equals(key, StringComparison.OrdinalIgnoreCase)); i++) key = $"{stem}_{i}";
+        return key;
+    }
+
+    /// <summary>Places widgets left to right, top to bottom, on the 12-column grid (in the order picked).</summary>
+    private static void Layout(List<DashboardWidget> widgets)
+    {
+        int x = 0, y = 0, rowHeight = 0;
+        foreach (var widget in widgets)
+        {
+            widget.W = Math.Clamp(widget.W, 1, 12);
+            if (x + widget.W > 12)
+            {
+                (x, y, rowHeight) = (0, y + rowHeight, 0);
+            }
+
+            (widget.X, widget.Y) = (x, y);
+            x += widget.W;
+            rowHeight = Math.Max(rowHeight, widget.H);
+        }
     }
 
     private static Dictionary<string, string> Values(Dictionary<string, string> values, string where)

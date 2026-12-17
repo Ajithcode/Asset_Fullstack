@@ -32,6 +32,9 @@ public sealed class IotEngineSettings
 
     public int RejectionRetentionDays { get; set; } = 14;
 
+    /// <summary>Integration Logs are deleted this long after they were written.</summary>
+    public int LogRetentionDays { get; set; } = 30;
+
     public int DefaultOfflineAfterMinutes { get; set; } = 15;
 
     /// <summary>Background check for devices gone silent.</summary>

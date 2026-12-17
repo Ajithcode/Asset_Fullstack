@@ -19,6 +19,9 @@ public static class ReportingEngineModule
 {
     public const string Name = "Reporting Engine";
 
+    /// <summary>Other systems read reports here with a report API key (checked by the engine), not a sign-in.</summary>
+    public static readonly string[] PublicPaths = [ReportApiEndpoints.ExternalPath];
+
     public static IServiceCollection AddReportingEngineModule(this IServiceCollection services, IConfiguration configuration)
     {
         var settings = configuration.GetSection(ReportingEngineSettings.SectionName).Get<ReportingEngineSettings>() ?? new ReportingEngineSettings();
@@ -31,12 +34,40 @@ public static class ReportingEngineModule
         services.AddScoped<ReportExportRepository>();
         services.AddScoped<IMongoIndexConfigurator>(serviceProvider => serviceProvider.GetRequiredService<ReportExportRepository>());
         services.AddScoped<ReportDataReader>();
+        foreach (var add in new Action<IServiceCollection>[]
+                 {
+                     s => s.AddScoped<ReportTemplateRepository>(), s => s.AddScoped<ReportScheduleRepository>(), s => s.AddScoped<ReportDistributionListRepository>(),
+                     s => s.AddScoped<ReportDeliveryRepository>(), s => s.AddScoped<LibraryWidgetRepository>(), s => s.AddScoped<ReportKpiRepository>(),
+                     s => s.AddScoped<KpiSnapshotRepository>(), s => s.AddScoped<ReportFileRepository>(), s => s.AddScoped<ReportApiKeyRepository>()
+                 })
+        {
+            add(services);
+        }
+
+        services.AddScoped<IMongoIndexConfigurator>(sp => sp.GetRequiredService<ReportTemplateRepository>());
+        services.AddScoped<IMongoIndexConfigurator>(sp => sp.GetRequiredService<ReportScheduleRepository>());
+        services.AddScoped<IMongoIndexConfigurator>(sp => sp.GetRequiredService<ReportDistributionListRepository>());
+        services.AddScoped<IMongoIndexConfigurator>(sp => sp.GetRequiredService<ReportDeliveryRepository>());
+        services.AddScoped<IMongoIndexConfigurator>(sp => sp.GetRequiredService<LibraryWidgetRepository>());
+        services.AddScoped<IMongoIndexConfigurator>(sp => sp.GetRequiredService<ReportKpiRepository>());
+        services.AddScoped<IMongoIndexConfigurator>(sp => sp.GetRequiredService<KpiSnapshotRepository>());
+        services.AddScoped<IMongoIndexConfigurator>(sp => sp.GetRequiredService<ReportFileRepository>());
+        services.AddScoped<IMongoIndexConfigurator>(sp => sp.GetRequiredService<ReportApiKeyRepository>());
+        services.AddSingleton(sp => new ReportingDatabase(sp.GetRequiredService<MongoDB.Driver.IMongoDatabase>()));
 
         services.AddSingleton<ReportingNumbers>();
         services.AddScoped<ReportRunner>();
         services.AddScoped<ReportService>();
         services.AddScoped<DashboardService>();
         services.AddScoped<ExportService>();
+        services.AddScoped<ReportTemplateService>();
+        services.AddScoped<ReportScheduleService>();
+        services.AddScoped<DashboardLibraryService>();
+        services.AddScoped<ReportApiKeyService>();
+        if (settings.SchedulesEnabled)
+        {
+            services.AddHostedService<ReportScheduleWorker>();
+        }
         if (settings.SeedStandard)
         {
             services.AddHostedService<StandardReportingSeeder>();
@@ -50,6 +81,10 @@ public static class ReportingEngineModule
         app.MapStandardCustomEndpoints();  // Standard & Custom
         app.MapDashboardEndpoints();       // Dashboard
         app.MapExportApiEndpoints();       // Export API
+        app.MapReportTemplateEndpoints();  // Report Templates
+        app.MapReportScheduleEndpoints();  // Scheduled Reports, Report Distribution
+        app.MapDashboardLibraryEndpoints(); // KPIs, Widget Library
+        app.MapReportApiEndpoints();       // Report Export, API keys, external API
         return app;
     }
 }

@@ -7,10 +7,39 @@ namespace A360.SharedPlatform.Domain.SignatureEngine.Approval;
 /// A request for signatures on a subject (sign-off / approval). Signers sign in order: everyone with the lowest open
 /// order signs (in any order among them) before the next order is asked. A role signer is signed by any member. One
 /// decline ends the request. When all have signed it completes, and the completion stamp (if any) is put on the subject.
-/// Status (BaseEntity) Pending, InProgress, Completed, Declined, Cancelled.
+/// Status (BaseEntity) Draft, Pending, InProgress, Completed, Declined, Cancelled. Kind tells the Digital Signature screen's
+/// signing requests ("envelopes", DSR-) from the Approval screen's approval requests (APR-); requests made before kinds
+/// existed (SGR-) have none.
 /// </summary>
 public sealed class SignatureRequest : BaseEntity
 {
+    /// <summary>Signing, Approval, or null (general request).</summary>
+    [BsonElement("kind")]
+    public string? Kind { get; set; }
+
+    [BsonElement("module")]
+    public string? Module { get; set; }
+
+    [BsonElement("workflow_id")]
+    public string? WorkflowId { get; set; }
+
+    [BsonElement("workflow_name")]
+    public string? WorkflowName { get; set; }
+
+    [BsonElement("template_id")]
+    public string? TemplateId { get; set; }
+
+    /// <summary>The document's name as typed when it isn't a Document Engine document.</summary>
+    [BsonElement("document_name")]
+    public string? DocumentName { get; set; }
+
+    /// <summary>The record the request is about ("AST-0002 (Asset)") when the document is what gets signed.</summary>
+    [BsonElement("related_record")]
+    public RelatedRecord? RelatedRecord { get; set; }
+
+    [BsonElement("sent_at")]
+    public DateTime? SentAt { get; set; }
+
     [BsonElement("number")]
     public string Number { get; set; } = null!;
 
@@ -61,8 +90,46 @@ public sealed class SignatureRequest : BaseEntity
     public long Revision { get; set; } = 1;
 }
 
+public sealed class RelatedRecord
+{
+    [BsonElement("module")]
+    public string? Module { get; set; }
+
+    [BsonElement("record_type")]
+    public string? RecordType { get; set; }
+
+    [BsonElement("record_id")]
+    public string? RecordId { get; set; }
+
+    [BsonElement("reference")]
+    public string? Reference { get; set; }
+
+    /// <summary>As shown: "AST-0002 (Asset)".</summary>
+    [BsonElement("display")]
+    public string Display { get; set; } = null!;
+}
+
+public static class SignatureRequestKinds
+{
+    public const string Signing = "Signing";
+    public const string Approval = "Approval";
+
+    public static readonly string[] All = [Signing, Approval];
+}
+
 public sealed class RequestSigner
 {
+    [BsonElement("email")]
+    public string? Email { get; set; }
+
+    /// <summary>The part they sign as, from the workflow step ("Service Provider", "Approver").</summary>
+    [BsonElement("role_label")]
+    public string? RoleLabel { get; set; }
+
+    /// <summary>Taken from a workflow step that names its signer (not from the form).</summary>
+    [BsonElement("from_workflow")]
+    public bool FromWorkflow { get; set; }
+
     [BsonElement("key")]
     public string Key { get; set; } = null!;
 
@@ -119,13 +186,14 @@ public sealed class RequestEvent
 
 public static class SignatureRequestStatus
 {
+    public const string Draft = "Draft";
     public const string Pending = "Pending";
     public const string InProgress = "InProgress";
     public const string Completed = "Completed";
     public const string Declined = "Declined";
     public const string Cancelled = "Cancelled";
 
-    public static readonly string[] All = [Pending, InProgress, Completed, Declined, Cancelled];
+    public static readonly string[] All = [Draft, Pending, InProgress, Completed, Declined, Cancelled];
     public static readonly string[] Open = [Pending, InProgress];
 }
 

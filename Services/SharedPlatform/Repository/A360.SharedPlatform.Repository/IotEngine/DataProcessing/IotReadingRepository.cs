@@ -90,6 +90,19 @@ public sealed class IotReadingRepository(IMongoDatabase database, int retentionD
             r["_id"].ToUniversalTime(), r["count"].ToInt64(), r["min"].ToDouble(), r["max"].ToDouble(), r["avg"].ToDouble(), r["last"].ToDouble())).ToList();
     }
 
+    /// <summary>Readings received since <paramref name="from"/>, per integration (connection).</summary>
+    public async Task<Dictionary<string, long>> CountByConnectionSinceAsync(string? clientId, DateTime from, CancellationToken cancellationToken = default)
+    {
+        var match = new BsonDocument("received_at", new BsonDocument("$gte", from));
+        if (!string.IsNullOrWhiteSpace(clientId)) match["client_id"] = clientId;
+        var rows = await Collection.Aggregate<BsonDocument>(new[]
+        {
+            new BsonDocument("$match", match),
+            new BsonDocument("$group", new BsonDocument { ["_id"] = "$connection_id", ["count"] = new BsonDocument("$sum", 1) })
+        }, cancellationToken: cancellationToken).ToListAsync(cancellationToken);
+        return rows.Where(r => r["_id"].IsString).ToDictionary(r => r["_id"].AsString, r => r["count"].ToInt64());
+    }
+
     /// <summary>Readings received per hour since <paramref name="from"/>.</summary>
     public async Task<IReadOnlyList<IotThroughput>> ThroughputAsync(string? clientId, DateTime from, CancellationToken cancellationToken = default)
     {
@@ -131,7 +144,7 @@ public sealed class IotReadingRepository(IMongoDatabase database, int retentionD
 }
 
 /// <summary>TTL indexes whose expiry follows a setting.</summary>
-internal static class IotTtl
+public static class IotTtl
 {
     /// <summary>Creates the TTL index on <paramref name="field"/>, or changes its expiry when the setting changed.</summary>
     public static async Task EnsureAsync<T>(IMongoDatabase database, string collectionName, string indexName, string field, int days, CancellationToken cancellationToken)
@@ -182,6 +195,15 @@ public sealed class IotRejectionRepository(IMongoDatabase database, int retentio
         if (!string.IsNullOrWhiteSpace(query.Reason)) filter &= F.Eq(x => x.Reason, query.Reason.Trim());
         if (!string.IsNullOrWhiteSpace(query.DeviceKey)) filter &= F.Eq(x => x.DeviceKey, query.DeviceKey.Trim());
         return await Collection.Find(filter).SortByDescending(x => x.ReceivedAt).Limit(Math.Clamp(query.Limit, 1, 1000)).ToListAsync(cancellationToken);
+    }
+
+    /// <summary>Rejections since <paramref name="from"/>, per integration (connection).</summary>
+    public async Task<Dictionary<string, long>> CountByConnectionSinceAsync(string? clientId, DateTime from, CancellationToken cancellationToken = default)
+    {
+        var filter = F.Gte(x => x.ReceivedAt, from);
+        if (!string.IsNullOrWhiteSpace(clientId)) filter &= F.Eq(x => x.ClientId, clientId);
+        var rows = await Collection.Aggregate().Match(filter).Group(x => x.ConnectionId, g => new { ConnectionId = g.Key, Count = g.LongCount() }).ToListAsync(cancellationToken);
+        return rows.Where(r => r.ConnectionId is not null).ToDictionary(r => r.ConnectionId!, r => r.Count);
     }
 
     /// <summary>Rejections per reason since <paramref name="from"/>.</summary>

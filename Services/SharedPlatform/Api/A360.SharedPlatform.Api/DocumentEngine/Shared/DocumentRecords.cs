@@ -1,11 +1,13 @@
 namespace A360.SharedPlatform.Api.DocumentEngine.Shared;
 
 /// <summary>Loads documents with the caller's access, saves them only when unchanged meanwhile, and logs what happened.</summary>
-public sealed class DocumentRecords(PlatformDocumentRepository documents, DocumentActivityRepository activity)
+public sealed class DocumentRecords(PlatformDocumentRepository documents, DocumentActivityRepository activity, DocumentGroupAccess? groups = null)
 {
     public PlatformDocumentRepository Documents => documents;
 
-    /// <summary>The document with the caller's access level (at least <paramref name="needed"/>).</summary>
+    public DocumentGroupAccess? Groups => groups;
+
+    /// <summary>The document with the caller's access level (at least <paramref name="needed"/>); user groups and policies count.</summary>
     public async Task<(PlatformDocument Document, string Level)> GetAsync(string id, PlatformCaller caller, string needed, CancellationToken cancellationToken)
     {
         if (await documents.GetVisibleAsync(id, caller.ClientId, cancellationToken) is not { } document)
@@ -13,7 +15,32 @@ public sealed class DocumentRecords(PlatformDocumentRepository documents, Docume
             throw PlatformException.NotFound("Document not found");
         }
 
-        return (document, DocumentAccessPolicy.Require(document, caller, needed));
+        return (document, DocumentAccessPolicy.Require(document, needed, await LevelAsync(document, caller, cancellationToken)));
+    }
+
+    /// <summary>The caller's level on the document: module permissions, owner and grants, and their user groups / policies.</summary>
+    public async Task<string> LevelAsync(PlatformDocument document, PlatformCaller caller, CancellationToken cancellationToken)
+    {
+        var level = DocumentAccessPolicy.LevelOf(document, caller);
+        return groups is null || level == DocumentAccessLevels.Manage
+            ? level
+            : DocumentAccessLevels.Max(level, DocumentGroupAccess.LevelOf(document, await groups.GrantsAsync(caller, cancellationToken)));
+    }
+
+    /// <summary>The documents the caller may list, user groups and policies included.</summary>
+    public async Task<DocumentQuery> QueryAsync(PlatformCaller caller, CancellationToken cancellationToken)
+    {
+        var query = DocumentAccessPolicy.Query(caller);
+        return groups is null || query.AccessKeys is null || query.IncludeEveryone
+            ? query
+            : query with { GroupScope = DocumentGroupAccess.ScopeOf(await groups.GrantsAsync(caller, cancellationToken)) };
+    }
+
+    /// <summary>Levels for a list of documents (one look-up of the caller's groups).</summary>
+    public async Task<Func<PlatformDocument, string>> LevelsAsync(PlatformCaller caller, CancellationToken cancellationToken)
+    {
+        var grants = groups is null ? [] : await groups.GrantsAsync(caller, cancellationToken);
+        return document => DocumentAccessLevels.Max(DocumentAccessPolicy.LevelOf(document, caller), DocumentGroupAccess.LevelOf(document, grants));
     }
 
     /// <summary>A document that can be changed (not archived).</summary>

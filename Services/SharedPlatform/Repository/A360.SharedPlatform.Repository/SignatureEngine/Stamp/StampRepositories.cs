@@ -21,10 +21,12 @@ public sealed class StampDesignRepository(IMongoDatabase database)
         return string.IsNullOrWhiteSpace(clientId) ? query : query & (F.Eq(x => x.ClientId, clientId) | F.Eq(x => x.ClientId, null));
     }
 
-    public async Task<IReadOnlyList<StampDesign>> SearchAsync(string? clientId, string? type, string? status, string? search, CancellationToken cancellationToken = default)
+    public async Task<IReadOnlyList<StampDesign>> SearchAsync(
+        string? clientId, string? type, string? status, string? search, CancellationToken cancellationToken = default, string? category = null)
     {
         var query = Visible(clientId);
         if (!string.IsNullOrWhiteSpace(type)) query &= F.Regex(x => x.Type, MongoText.Exactly(type));
+        if (!string.IsNullOrWhiteSpace(category)) query &= F.Regex(x => x.Category, MongoText.Exactly(category));
         if (!string.IsNullOrWhiteSpace(status)) query &= F.Regex(x => x.Status, MongoText.Exactly(status));
         if (!string.IsNullOrWhiteSpace(search))
         {
@@ -44,6 +46,9 @@ public sealed class StampDesignRepository(IMongoDatabase database)
         var found = await Find(Visible(clientId) & F.Regex(x => x.Code, MongoText.Exactly(code))).ToListAsync(cancellationToken);
         return found.FirstOrDefault(s => s.ClientId == clientId) ?? found.FirstOrDefault();
     }
+
+    public async Task<StampDesign?> SeededAsync(string seedKey, CancellationToken cancellationToken = default) =>
+        await Find(F.Eq(x => x.SeedKey, seedKey) & F.Eq(x => x.ClientId, null)).FirstOrDefaultAsync(cancellationToken);
 
     public async Task<bool> CodeTakenAsync(string code, string? clientId, string? exceptId, CancellationToken cancellationToken = default)
     {
@@ -84,6 +89,30 @@ public sealed class StampImpressionRepository(IMongoDatabase database)
     public async Task<StampImpression?> GetVisibleAsync(string id, string? clientId, CancellationToken cancellationToken = default) =>
         MongoObjectId.IsValid(id) ? await Find(Visible(clientId) & F.Eq(x => x.Id, id)).FirstOrDefaultAsync(cancellationToken) : null;
 
+    /// <summary>The Stamp cards: impressions since <paramref name="since"/>, subjects (documents and records) ever stamped, and the last use.</summary>
+    public async Task<(long UsedSince, long SubjectsStamped, DateTime? LastUsedAt)> FiguresAsync(string? clientId, DateTime since, CancellationToken cancellationToken = default)
+    {
+        var valid = Visible(clientId) & F.Ne(x => x.Status, "Revoked");
+        var used = await Collection.CountDocumentsAsync(valid & F.Gte(x => x.AppliedAt, since), cancellationToken: cancellationToken);
+        var subjects = await Collection.Aggregate().Match(valid).Group(new BsonDocument("_id", new BsonDocument
+            {
+                { "kind", "$subject.kind" }, { "document", "$subject.document_id" }, { "module", "$subject.module" }, { "type", "$subject.record_type" },
+                { "record", "$subject.record_id" }
+            }))
+            .Count().FirstOrDefaultAsync(cancellationToken);
+        var last = await Find(valid).SortByDescending(x => x.AppliedAt).Limit(1).FirstOrDefaultAsync(cancellationToken);
+        return (used, subjects?.Count ?? 0, last?.AppliedAt);
+    }
+
+    /// <summary>How often each stamp has been used (not revoked) and when last.</summary>
+    public async Task<IReadOnlyDictionary<string, (long Count, DateTime LastUsedAt)>> UsageAsync(string? clientId, CancellationToken cancellationToken = default)
+    {
+        var rows = await Collection.Aggregate().Match(Visible(clientId) & F.Ne(x => x.Status, "Revoked"))
+            .Group(new BsonDocument { { "_id", "$stamp_id" }, { "count", new BsonDocument("$sum", 1) }, { "last", new BsonDocument("$max", "$applied_at") } })
+            .ToListAsync(cancellationToken);
+        return rows.ToDictionary(r => r["_id"].ToString()!, r => ((long)r["count"].ToInt64(), r["last"].ToUniversalTime()));
+    }
+
     public Task CreateIndexesAsync(CancellationToken cancellationToken = default) =>
         Collection.Indexes.CreateManyAsync(
         [
@@ -92,4 +121,22 @@ public sealed class StampImpressionRepository(IMongoDatabase database)
             new CreateIndexModel<StampImpression>(Builders<StampImpression>.IndexKeys.Ascending(x => x.StampId).Descending(x => x.AppliedAt),
                 new CreateIndexOptions { Name = "ix_platform_stamp_impression_stamp" })
         ], cancellationToken);
+}
+
+/// <summary>Pictures of image stamps, one per content (id = SHA-256).</summary>
+public sealed class StampImageRepository(IMongoDatabase database)
+{
+    public const string CollectionName = "platform_stamp_images";
+
+    private readonly IMongoCollection<StampImage> _images = database.GetCollection<StampImage>(CollectionName);
+
+    public Task PutAsync(string sha256, byte[] data, CancellationToken cancellationToken = default) =>
+        _images.UpdateOneAsync(Builders<StampImage>.Filter.Eq(x => x.Id, sha256),
+            Builders<StampImage>.Update.SetOnInsert(x => x.Data, data).SetOnInsert(x => x.CreatedAt, DateTime.UtcNow),
+            new UpdateOptions { IsUpsert = true }, cancellationToken);
+
+    public async Task<byte[]?> GetAsync(string? sha256, CancellationToken cancellationToken = default) =>
+        string.IsNullOrWhiteSpace(sha256)
+            ? null
+            : (await _images.Find(Builders<StampImage>.Filter.Eq(x => x.Id, sha256)).FirstOrDefaultAsync(cancellationToken))?.Data;
 }

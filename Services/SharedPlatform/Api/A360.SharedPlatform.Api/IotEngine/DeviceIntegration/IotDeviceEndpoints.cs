@@ -81,13 +81,13 @@ public static class IotDeviceEndpoints
     private static Task<IResult> CreateAsync(
         SaveIotDeviceRequest request, HttpContext context, IotDeviceRepository devices, IotConnectionRepository connections, TrackingDevices tracking,
         IotNumbers numbers, IotEngineSettings settings, ICurrentUserAccessor currentUser, ICallerAccessProvider access, IEventLogger eventLogger,
-        CancellationToken cancellationToken) =>
+        IotIntegrationLogger integrationLog, CancellationToken cancellationToken) =>
         PlatformAccess.RunAsync(context, currentUser, access, cancellationToken, async caller =>
         {
             var now = DateTime.UtcNow;
             var device = new IotDevice
             {
-                Status = IotDeviceStatus.Active, OfflineAfterMinutes = settings.DefaultOfflineAfterMinutes, ClientId = caller.ClientId, TenantId = caller.TenantId,
+                Status = IotDeviceStatus.Active, OfflineAfterMinutes = settings.DefaultOfflineAfterMinutes, RegisteredVia = IotRegisteredVia.Registry, ClientId = caller.ClientId, TenantId = caller.TenantId,
                 CreatedAt = now, CreatedBy = caller.Actor.Name, UpdatedAt = now, UpdatedBy = caller.Actor.Name
             };
             if (await ApplyAsync(device, request, devices, connections, tracking, caller, cancellationToken) is { Count: > 0 } errors)
@@ -98,12 +98,13 @@ public static class IotDeviceEndpoints
             device.Number = await numbers.DeviceAsync(caller.ClientId, cancellationToken);
             device = await devices.CreateAsync(device, cancellationToken);
             await eventLogger.LogAsync(Entity, device.Id, $"{device.Number} {device.Name}", EventAction.Created, cancellationToken);
+            await integrationLog.DeviceAsync(device, EventAction.Created, caller.Actor.Name, cancellationToken);
             return Results.Created($"/api/iot-engine/devices/{device.Id}", device);
         }, A360Actions.Create);
 
     private static Task<IResult> UpdateAsync(
         string id, SaveIotDeviceRequest request, HttpContext context, IotDeviceRepository devices, IotConnectionRepository connections, TrackingDevices tracking,
-        ICurrentUserAccessor currentUser, ICallerAccessProvider access, IEventLogger eventLogger, CancellationToken cancellationToken) =>
+        ICurrentUserAccessor currentUser, ICallerAccessProvider access, IEventLogger eventLogger, IotIntegrationLogger integrationLog, CancellationToken cancellationToken) =>
         PlatformAccess.RunAsync(context, currentUser, access, cancellationToken, async caller =>
         {
             if (await devices.GetVisibleAsync(id, caller.ClientId, cancellationToken) is not { } device)
@@ -120,13 +121,14 @@ public static class IotDeviceEndpoints
             device.UpdatedBy = caller.Actor.Name;
             await devices.UpdateAsync(device.Id, device, cancellationToken);
             await eventLogger.LogAsync(Entity, device.Id, $"{device.Number} {device.Name}", EventAction.Updated, cancellationToken);
+            await integrationLog.DeviceAsync(device, EventAction.Updated, caller.Actor.Name, cancellationToken);
             return Results.Ok(device);
         }, A360Actions.Edit);
 
     /// <summary>A Pending device (registered by its connection) starts being processed.</summary>
     private static Task<IResult> ApproveAsync(
         string id, IotDeviceActionRequest? request, HttpContext context, IotDeviceRepository devices, ICurrentUserAccessor currentUser,
-        ICallerAccessProvider access, IEventLogger eventLogger, CancellationToken cancellationToken) =>
+        ICallerAccessProvider access, IEventLogger eventLogger, IotIntegrationLogger integrationLog, CancellationToken cancellationToken) =>
         PlatformAccess.RunAsync(context, currentUser, access, cancellationToken, async caller =>
         {
             if (await devices.GetVisibleAsync(id, caller.ClientId, cancellationToken) is not { } device)
@@ -144,6 +146,7 @@ public static class IotDeviceEndpoints
             device.UpdatedBy = caller.Actor.Name;
             await devices.UpdateAsync(device.Id, device, cancellationToken);
             await eventLogger.LogAsync(Entity, device.Id, $"{device.Number} {device.Name}", "Approved" + (IotText.Clean(request?.Remarks) is { } r ? $": {r}" : ""), cancellationToken);
+            await integrationLog.DeviceAsync(device, "Approved", caller.Actor.Name, cancellationToken);
             return Results.Ok(device);
         }, A360Actions.Edit);
 
@@ -165,7 +168,7 @@ public static class IotDeviceEndpoints
 
     private static Task<IResult> DeleteAsync(
         string id, HttpContext context, IotDeviceRepository devices, ICurrentUserAccessor currentUser, ICallerAccessProvider access,
-        IEventLogger eventLogger, CancellationToken cancellationToken) =>
+        IEventLogger eventLogger, IotIntegrationLogger integrationLog, CancellationToken cancellationToken) =>
         PlatformAccess.RunAsync(context, currentUser, access, cancellationToken, async caller =>
         {
             if (await devices.GetVisibleAsync(id, caller.ClientId, cancellationToken) is not { } device)
@@ -178,10 +181,11 @@ public static class IotDeviceEndpoints
             device.UpdatedBy = caller.Actor.Name;
             await devices.UpdateAsync(device.Id, device, cancellationToken);
             await eventLogger.LogAsync(Entity, device.Id, $"{device.Number} {device.Name}", EventAction.Deleted, cancellationToken);
+            await integrationLog.DeviceAsync(device, EventAction.Deleted, caller.Actor.Name, cancellationToken);
             return Results.NoContent();
         }, A360Actions.Delete);
 
-    private static async Task<IotErrors> ApplyAsync(
+    internal static async Task<IotErrors> ApplyAsync(
         IotDevice device, SaveIotDeviceRequest request, IotDeviceRepository devices, IotConnectionRepository connections, TrackingDevices tracking,
         PlatformCaller caller, CancellationToken cancellationToken)
     {

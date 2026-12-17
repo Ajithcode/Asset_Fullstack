@@ -41,4 +41,12 @@ public sealed class DocumentLink : BaseEntity
 
     [BsonElement("linked_at")]
     public DateTime LinkedAt { get; set; }
+
+    /// <summary>Where the link was made from ("Assets", "Maintenance", "Work Order" …); none: the record's own module.</summary>
+    [BsonElement("linked_from")]
+    public string? LinkedFrom { get; set; }
+
+    /// <summary>What the module says about the record for the header (Category, Site / Location, Image …).</summary>
+    [BsonElement("record_info")]
+    public Dictionary<string, string> RecordInfo { get; set; } = [];
 }

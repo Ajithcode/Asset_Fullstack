@@ -18,8 +18,8 @@ public sealed class NumberFormatTemplateTests
     }
 
     [Theory]
-    [InlineData("WO-{YYYY}", "{SEQ} exactly once")]
-    [InlineData("{SEQ}-{SEQ}", "{SEQ} exactly once")]
+    [InlineData("WO-{YYYY}", "exactly once")]
+    [InlineData("{SEQ}-{SEQ}", "exactly once")]
     [InlineData("WO-{WEEK}-{SEQ}", "isn't a known token")]
     [InlineData("WO {SEQ}", "Text outside tokens")]
     [InlineData("{CTX:site}-{SEQ}", "default value for {CTX:site}")]
