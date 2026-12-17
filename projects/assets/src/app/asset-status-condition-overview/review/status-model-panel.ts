@@ -2,7 +2,7 @@ import { Component, Input } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { STATE_DIMENSIONS, STATUS_TRANSITION_RULES, StatusTransitionRule } from '../status-condition.service';
 import { AssetStateDimensions, DataSourceCode, stateDimensionsOf } from '../asset-state';
-import { AssessmentCountsStrip, SourceLegend, SourceTag } from './review-bits';
+import { AssessmentCountsStrip } from './review-bits';
 import { SAMPLE_ASSETS } from 'shared-ui';
 
 /**
@@ -13,7 +13,7 @@ import { SAMPLE_ASSETS } from 'shared-ui';
 @Component({
   selector: 'app-status-model-panel',
   standalone: true,
-  imports: [CommonModule, SourceTag, SourceLegend, AssessmentCountsStrip],
+  imports: [CommonModule, AssessmentCountsStrip],
   templateUrl: './status-model-panel.html',
   styleUrls: [
     '../../asset-status-condition/asset-status-condition.css',

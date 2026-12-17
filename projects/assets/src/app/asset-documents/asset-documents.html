@@ -97,23 +97,10 @@
         </div>
       </div>
 
-      <!-- Common document repository (review 4.11) -->
-      <div class="repo-note">
-        <lucide-icon [img]="icons.Database" [size]="16"></lucide-icon>
-        <span>
-          <strong>Common document repository.</strong> Procurement, ERP, Maintenance, Inspection, Compliance, Warranty, Lifecycle and Disposal keep
-          ownership of their documents — Assets shows the association read-only (<lucide-icon [img]="icons.Lock" [size]="12"></lucide-icon> Owned by …).
-        </span>
-      </div>
-      <div class="ds-legend" aria-label="Data source legend">
-        <span class="ds-legend-title">Data source:</span>
-        <span *ngFor="let s of sourceLegend" class="ds-legend-item"><span class="ds-tag" [ngClass]="'ds-tag--' + s.code.toLowerCase()">{{ s.code }}</span>{{ s.label }}</span>
-      </div>
-
       <div class="doc-kpis" *ngIf="kpis as k">
         <div class="doc-kpi" title="All documents associated with the asset(s) in view">
           <span class="doc-kpi-label">Total</span><strong>{{ k.total }}</strong>
-          <small>= Active + Expired + Draft</small>
+          <small>all documents</small>
         </div>
         <div class="doc-kpi" title="Has a file, not a draft, and expiry date is today or later (or none)">
           <span class="doc-kpi-label">Active</span><strong>{{ k.active }}</strong><small>valid, not expired</small>
@@ -121,7 +108,7 @@
         <button type="button" class="doc-kpi doc-kpi--warn" [class.is-on]="expiringOnly" (click)="showExpiring()"
           [title]="'Active documents whose expiry date falls within the next ' + expiryWindow + ' days; owners are notified'">
           <span class="doc-kpi-label"><lucide-icon [img]="icons.BellRing" [size]="13"></lucide-icon> Expiring Soon</span><strong>{{ k.expiring }}</strong>
-          <small>≤ {{ expiryWindow }} days · subset of Active</small>
+          <small>≤ {{ expiryWindow }} days</small>
         </button>
         <div class="doc-kpi doc-kpi--bad" title="Expiry date is before today">
           <span class="doc-kpi-label">Expired</span><strong>{{ k.expired }}</strong><small>expiry date passed</small>
@@ -247,7 +234,6 @@
                 <lucide-icon *ngIf="meta(d).signature === 'Signed'" class="sig-ok" [img]="icons.Signature" [size]="14" [attr.title]="'Digitally signed by ' + meta(d).signedBy"></lucide-icon>
               </td>
               <td class="nowrap">
-                <span class="ds-tag" [ngClass]="'ds-tag--' + sourceOf(d).toLowerCase()">{{ sourceOf(d) }}</span>
                 <span *ngIf="isReadOnly(d); else ownAsset" class="owner-chip" [title]="'Owned by ' + ownerOf(d) + ' — read-only in Assets'">
                   <lucide-icon [img]="icons.Lock" [size]="11"></lucide-icon>{{ ownerOf(d) }}
                 </span>
@@ -496,7 +482,6 @@
         </dd>
         <dt>Owner Module</dt>
         <dd>
-          <span class="ds-tag" [ngClass]="'ds-tag--' + sourceOf(doc).toLowerCase()">{{ sourceOf(doc) }}</span>
           {{ ownerOf(doc) }}
         </dd>
         <dt>Tags</dt>

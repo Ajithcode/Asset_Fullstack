@@ -16,7 +16,7 @@
     </p>
     <div class="rv-dims">
       <div *ngFor="let d of dimensions" class="rv-dim">
-        <h4>{{ d.name }}<app-src [code]="src(d.source)"></app-src></h4>
+        <h4>{{ d.name }}</h4>
         <span class="rv-owner">Owner: {{ d.owner }}</span>
         <div class="rv-chips">
           <span *ngFor="let v of d.values" class="rv-chip" [class.is-current]="isCurrent(d.name, v)">{{ v === '0–100' && isCurrent(d.name, v) ? valueOf(d.name) : v }}</span>
@@ -53,5 +53,4 @@
   </ng-container>
 
   <app-assessment-counts [here]="'Condition'"></app-assessment-counts>
-  <app-src-legend></app-src-legend>
 </section>

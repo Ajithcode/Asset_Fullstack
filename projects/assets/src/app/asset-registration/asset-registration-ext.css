@@ -318,7 +318,7 @@
 }
 
 .xt-row--ids {
-  grid-template-columns: 110px minmax(0, 1.4fr) minmax(0, 1fr) 46px 96px 96px;
+  grid-template-columns: 110px minmax(0, 1.4fr) minmax(0, 1fr) 96px 96px;
 }
 
 .xt-row--meters {

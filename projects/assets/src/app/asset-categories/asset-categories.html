@@ -15,17 +15,6 @@
       <h1>Asset Categories</h1>
       <p>Manage asset categories and subcategories to classify your assets</p>
     </div>
-    <div class="hdr-aside">
-      <span class="shared-note" title="Same master record set as Administration (common database / API). Changes made here appear there and vice versa.">
-        <lucide-icon [img]="icons.Link2" [size]="14"></lucide-icon>
-        Shared master with Administration &rsaquo; Asset Master Data
-      </span>
-      <div class="ds-legend" aria-label="Data source legend">
-        <span *ngFor="let d of dataSources" class="ds-legend-item" [title]="d.hint">
-          <span class="ds" [ngClass]="'ds--' + d.code.toLowerCase()">{{ d.code }}</span>{{ d.label }}
-        </span>
-      </div>
-    </div>
   </div>
 
   <!-- Classification structure (one structure: Generator / Transformer are asset types, not categories) -->
@@ -43,11 +32,6 @@
         <lucide-icon *ngIf="!last" class="chain-arrow" [img]="icons.ChevronRight" [size]="16"></lucide-icon>
       </li>
     </ol>
-    <p class="chain-note">
-      <lucide-icon [img]="icons.Info" [size]="13"></lucide-icon>
-      Generator and Transformer are <strong>asset types</strong> (under Power Generation and Power Distribution), not categories.
-      Asset types, manufacturers and models are maintained in Asset Types &amp; Models.
-    </p>
   </div>
 
   <div class="cat-body">
@@ -149,7 +133,7 @@
         <div class="details-grid">
           <div class="details-fields">
             <label class="field">
-              <span class="field-label">Category Name <em>*</em> <span class="ds ds--fe">FE</span></span>
+              <span class="field-label">Category Name <em>*</em></span>
               <input
                 class="control"
                 [(ngModel)]="detailForm.name"
@@ -159,7 +143,7 @@
               />
             </label>
             <label class="field">
-              <span class="field-label">Category Code <em>*</em> <span class="ds ds--fe">FE</span></span>
+              <span class="field-label">Category Code <em>*</em></span>
               <input
                 class="control mono"
                 [(ngModel)]="detailForm.code"
@@ -169,7 +153,7 @@
               />
             </label>
             <label class="field">
-              <span class="field-label">Parent Category <span class="ds ds--fe">FE</span></span>
+              <span class="field-label">Parent Category</span>
               <input *ngIf="!editing; else parentPicker" class="control" [value]="selectedParentName" readonly />
               <ng-template #parentPicker>
                 <select class="control" [(ngModel)]="detailForm.parentId">
@@ -179,7 +163,7 @@
               </ng-template>
             </label>
             <label class="field">
-              <span class="field-label">Status <span class="ds ds--fe">FE</span></span>
+              <span class="field-label">Status</span>
               <input *ngIf="!editing; else statusPicker" class="control" [value]="selected.status" readonly />
               <ng-template #statusPicker>
                 <select class="control" [(ngModel)]="detailForm.status">
@@ -189,21 +173,21 @@
               </ng-template>
             </label>
             <label class="field">
-              <span class="field-label">Subcategories <span class="ds ds--be">BE</span></span>
+              <span class="field-label">Subcategories</span>
               <input class="control" [value]="selected.children.length + ' subcategories · ' + typeRows.length + ' asset types'" readonly />
             </label>
             <label class="field">
-              <span class="field-label">Asset Count <span class="ds ds--be">BE</span></span>
+              <span class="field-label">Asset Count</span>
               <input class="control" [value]="(assetCount(selected) | number) + ' assets (incl. subcategories)'" readonly title="Assets registered under this category and all of its subcategories / asset types" />
             </label>
             <label class="field field--wide">
-              <span class="field-label">Description <span class="ds ds--fe">FE</span></span>
+              <span class="field-label">Description</span>
               <textarea class="control" rows="2" [(ngModel)]="detailForm.description" [readonly]="!editing" maxlength="300"></textarea>
             </label>
           </div>
 
           <div class="image-block">
-            <span class="field-label">Category Image <span class="ds ds--fe">FE</span></span>
+            <span class="field-label">Category Image</span>
             <div class="image-row">
               <div class="image-preview">
                 <img *ngIf="selected.image; else iconPreview" [src]="selected.image" [alt]="selected.name" />
@@ -285,9 +269,9 @@
                       Subcategory Name <lucide-icon [img]="subSortIcon" [size]="13"></lucide-icon>
                     </button>
                   </th>
-                  <th>Code <span class="ds ds--fe">FE</span></th>
+                  <th>Code</th>
                   <th>Description</th>
-                  <th>Asset Count <span class="ds ds--be">BE</span></th>
+                  <th>Asset Count</th>
                   <th>Status</th>
                   <th class="col-actions">Actions</th>
                 </tr>
@@ -396,7 +380,7 @@
           <div class="assets-head">
             <p class="tab-intro">
               Asset types classified under <strong>{{ selected.name }}</strong> and its subcategories.
-              Types, manufacturers and models are owned by <strong>Asset Types &amp; Models</strong> <span class="ds ds--lm">LM</span>.
+              Types, manufacturers and models are owned by <strong>Asset Types &amp; Models</strong>.
             </p>
             <button type="button" class="btn btn-outline" (click)="openTypesModels()">
               <lucide-icon [img]="icons.ExternalLink" [size]="15"></lucide-icon>
@@ -407,12 +391,12 @@
             <table class="data-table">
               <thead>
                 <tr>
-                  <th>Asset Type <span class="ds ds--lm">LM</span></th>
+                  <th>Asset Type</th>
                   <th>Type Code</th>
                   <th>Subcategory</th>
-                  <th>Manufacturers <span class="ds ds--lm">LM</span></th>
-                  <th>Models <span class="ds ds--be">BE</span></th>
-                  <th>Asset Count <span class="ds ds--be">BE</span></th>
+                  <th>Manufacturers</th>
+                  <th>Models</th>
+                  <th>Asset Count</th>
                 </tr>
               </thead>
               <tbody>
@@ -442,14 +426,10 @@
         <!-- ===== Custom fields ===== -->
         <ng-container *ngIf="activeTab === 'fields'">
           <p class="tab-intro">Extra fields captured when an asset in <strong>{{ selected.name }}</strong> is registered. Fields defined on a parent category are inherited.</p>
-          <p class="tab-note">
-            <lucide-icon [img]="icons.Info" [size]="13"></lucide-icon>
-            Warranty Expiry, Asset Condition and Installation Date are standard asset fields &mdash; they are not defined as custom fields.
-          </p>
           <div class="table-wrap">
             <table class="data-table">
               <thead>
-                <tr><th>Field Name <span class="ds ds--fe">FE</span></th><th>Type</th><th>Required</th><th>Defined On</th><th class="col-actions">Actions</th></tr>
+                <tr><th>Field Name</th><th>Type</th><th>Required</th><th>Defined On</th><th class="col-actions">Actions</th></tr>
               </thead>
               <tbody>
                 <tr *ngFor="let r of fieldRows">
@@ -490,7 +470,7 @@
           <div class="table-wrap">
             <table class="data-table">
               <thead>
-                <tr><th>Attribute <span class="ds ds--fe">FE</span></th><th>Unit</th><th>Example Value</th><th>Defined On</th><th class="col-actions">Actions</th></tr>
+                <tr><th>Attribute</th><th>Unit</th><th>Example Value</th><th>Defined On</th><th class="col-actions">Actions</th></tr>
               </thead>
               <tbody>
                 <tr *ngFor="let r of attributeRows">
@@ -554,7 +534,7 @@
               </thead>
               <tbody>
                 <tr>
-                  <td>Asset Tag Numbering Rule <span class="ds ds--fe">FE</span></td>
+                  <td>Asset Tag Numbering Rule</td>
                   <td>
                     <span class="mono rule">{{ numbering.value }}</span>
                     <small class="muted rule-eg">e.g. {{ numberingExample }}</small>
@@ -572,7 +552,7 @@
                   </td>
                 </tr>
                 <tr *ngFor="let t of templateKeys">
-                  <td>{{ t.label }} <span class="ds" [ngClass]="'ds--' + t.source.toLowerCase()">{{ t.source }}</span></td>
+                  <td>{{ t.label }}</td>
                   <td>
                     {{ template(t.key).value }}
                     <small *ngIf="t.source === 'LM'" class="muted rule-eg">{{ t.owner }}</small>
@@ -594,7 +574,7 @@
           <p class="tab-note">
             <lucide-icon [img]="icons.Info" [size]="13"></lucide-icon>
             Numbering tokens: <span class="mono">{{ tokenType }}</span> asset type code, <span class="mono">{{ tokenCat }}</span> category code,
-            <span class="mono">#####</span> running number (generated by the backend at registration <span class="ds ds--be">BE</span>).
+            <span class="mono">#####</span> running number (generated by the backend at registration).
           </p>
         </ng-container>
 

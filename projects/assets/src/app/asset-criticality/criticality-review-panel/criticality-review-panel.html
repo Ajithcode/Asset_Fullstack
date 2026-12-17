@@ -18,13 +18,13 @@
   <div *ngIf="asset as a" class="rv-card">
     <h3>{{ a.tag }} · {{ a.name }}</h3>
     <dl class="rv-dl">
-      <dt>Criticality Level<app-src [code]="'BE'"></app-src></dt><dd>{{ a.level }}<ng-container *ngIf="a.score !== null"> · score {{ a.score }}</ng-container></dd>
-      <dt>Assessor<app-src [code]="'FE'"></app-src></dt><dd>{{ a.assessor }}</dd>
-      <dt>Assessment Date<app-src [code]="'FE'"></app-src></dt><dd>{{ a.assessmentDate ? (a.assessmentDate | date: 'dd MMM yyyy') : '-' }}</dd>
-      <dt>Next Review Due<app-src [code]="'BE'"></app-src></dt><dd>{{ a.nextReview ? (a.nextReview | date: 'dd MMM yyyy') : 'Not scheduled' }}</dd>
-      <dt>Approval Status<app-src [code]="'BE'"></app-src></dt><dd>{{ a.approval }}</dd>
-      <dt>Assessment History<app-src [code]="'BE'"></app-src></dt><dd>{{ a.history }} approved assessment{{ a.history === 1 ? '' : 's' }}</dd>
-      <dt>Health Score<app-src [code]="'LM'"></app-src></dt><dd>{{ a.health !== null ? a.health + '%' : 'Not Assessed' }} <span class="muted">(Health Calculation Engine; shown for reference, not an input)</span></dd>
+      <dt>Criticality Level</dt><dd>{{ a.level }}<ng-container *ngIf="a.score !== null"> · score {{ a.score }}</ng-container></dd>
+      <dt>Assessor</dt><dd>{{ a.assessor }}</dd>
+      <dt>Assessment Date</dt><dd>{{ a.assessmentDate ? (a.assessmentDate | date: 'dd MMM yyyy') : '-' }}</dd>
+      <dt>Next Review Due</dt><dd>{{ a.nextReview ? (a.nextReview | date: 'dd MMM yyyy') : 'Not scheduled' }}</dd>
+      <dt>Approval Status</dt><dd>{{ a.approval }}</dd>
+      <dt>Assessment History</dt><dd>{{ a.history }} approved assessment{{ a.history === 1 ? '' : 's' }}</dd>
+      <dt>Health Score</dt><dd>{{ a.health !== null ? a.health + '%' : 'Not Assessed' }} <span class="muted">(Health Calculation Engine; shown for reference, not an input)</span></dd>
     </dl>
   </div>
 
@@ -32,7 +32,7 @@
   <ng-container *ngIf="tab === 'weights'">
     <div class="rv-grid2">
       <div class="rv-card">
-        <h3>Assessment Criteria &amp; Weights<app-src [code]="'FE'"></app-src></h3>
+        <h3>Assessment Criteria &amp; Weights</h3>
         <p class="rv-p">Template: {{ template?.name || '-' }} (v{{ template?.version }}). Each criterion is rated 1–5; score = Σ (rating ÷ 5 × weight). Weights must total 100%.</p>
         <table class="data-table">
           <thead><tr><th>Criterion</th><th>Weight %</th><th></th></tr></thead>
@@ -51,7 +51,7 @@
         </table>
       </div>
       <div class="rv-card">
-        <h3>Criticality Level Thresholds<app-src [code]="'FE'"></app-src></h3>
+        <h3>Criticality Level Thresholds</h3>
         <p class="rv-p">A score from a level's minimum up to the next level maps to that level. Low starts at 20 (lowest possible score).</p>
         <table class="data-table">
           <thead><tr><th>Level</th><th>Minimum score</th><th>Range</th></tr></thead>
@@ -78,7 +78,7 @@
 
   <!-- Influence -->
   <ng-container *ngIf="tab === 'influence'">
-    <p class="rv-p">The approved criticality level is read by other modules<app-src [code]="'LM'"></app-src>. These rules are configured per level.</p>
+    <p class="rv-p">The approved criticality level is read by other modules. These rules are configured per level.</p>
     <div class="table-wrap">
       <table class="data-table">
         <thead><tr><th>Level</th><th>Maintenance Priority</th><th>Inspection Frequency</th><th>Alert Escalation</th><th>Spare Parts Planning</th><th>Replacement Planning</th></tr></thead>
@@ -144,5 +144,4 @@
   </ng-container>
 
   <app-assessment-counts [here]="'Criticality'"></app-assessment-counts>
-  <app-src-legend></app-src-legend>
 </section>

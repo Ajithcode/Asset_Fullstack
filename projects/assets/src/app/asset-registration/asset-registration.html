@@ -80,15 +80,6 @@
       </span>
     </div>
 
-    <div class="ds-legend" aria-label="Data source legend">
-      <span class="ds-legend-title">Data source</span>
-      <span class="ds-legend-item" *ngFor="let d of dataSources" [title]="d.hint">
-        <i class="ds" [ngClass]="'ds-' + d.code.toLowerCase()">{{ d.code }}</i>{{ d.label }}
-      </span>
-      <span class="ds-legend-item">
-        <span class="inh-badge"><lucide-icon [img]="icons.Link" [size]="11"></lucide-icon>model</span>Inherited from model
-      </span>
-    </div>
   </div>
 
   <div class="reg-body" [class.reg-body--wide-side]="currentStep >= 2">
@@ -128,17 +119,17 @@
 
         <div class="form-grid">
           <label class="field">
-            <span class="field-label">Asset Name <em>*</em><i aria-hidden="true" class="ds ds-fe">FE</i></span>
+            <span class="field-label">Asset Name <em>*</em></span>
             <input class="control" [class.is-invalid]="isInvalid('assetName')" [(ngModel)]="form.assetName" placeholder="Enter asset name" />
           </label>
 
           <label class="field">
-            <span class="field-label">Asset Tag / Asset ID <em>*</em><i aria-hidden="true" class="ds ds-fe">FE</i></span>
+            <span class="field-label">Asset Tag / Asset ID <em>*</em></span>
             <input class="control" [class.is-invalid]="isInvalid('assetTag')" [(ngModel)]="form.assetTag" placeholder="e.g. AST-0001" />
           </label>
 
           <div class="field">
-            <span class="field-label">Internal Asset ID (UUID)<i aria-hidden="true" class="ds ds-be">BE</i></span>
+            <span class="field-label">Internal Asset ID (UUID)</span>
             <span class="control-group">
               <input class="control control--readonly mono" readonly tabindex="-1" [value]="form.internalAssetId"
                 aria-label="Internal Asset ID (UUID)" />
@@ -153,7 +144,7 @@
           </div>
 
           <div class="field">
-            <label class="field-label" for="id-barcode">Barcode<i aria-hidden="true" class="ds ds-fe">FE</i><i aria-hidden="true" class="ds ds-fd">FD</i></label>
+            <label class="field-label" for="id-barcode">Barcode</label>
             <span class="control-group">
               <input id="id-barcode" class="control" [(ngModel)]="form.barcode" placeholder="Enter or scan barcode" />
               <button type="button" class="control-addon" title="Scan barcode" (click)="scanBarcode()">
@@ -163,7 +154,7 @@
           </div>
 
           <div class="field">
-            <label class="field-label" for="id-qr">QR Code<i aria-hidden="true" class="ds ds-fe">FE</i><i aria-hidden="true" class="ds ds-fd">FD</i></label>
+            <label class="field-label" for="id-qr">QR Code</label>
             <span class="control-group">
               <input id="id-qr" class="control" [(ngModel)]="form.qrCode" placeholder="Enter or scan QR code" />
               <button type="button" class="control-addon" title="Scan QR code" (click)="scanQr()">
@@ -173,7 +164,7 @@
           </div>
 
           <div class="field">
-            <label class="field-label" for="id-rfid">RFID Tag ID<i aria-hidden="true" class="ds ds-fd">FD</i></label>
+            <label class="field-label" for="id-rfid">RFID Tag ID</label>
             <span class="control-group">
               <input id="id-rfid" class="control" [(ngModel)]="form.rfidTag" placeholder="Enter or read RFID tag" />
               <button type="button" class="control-addon" title="Read RFID tag" (click)="readRfid()">
@@ -183,7 +174,7 @@
           </div>
 
           <label class="field">
-            <span class="field-label">Model <em *ngIf="isCategoryRequired('model')">*</em><i aria-hidden="true" class="ds ds-lm">LM</i></span>
+            <span class="field-label">Model <em *ngIf="isCategoryRequired('model')">*</em></span>
             <span class="opt-row">
               <span class="select-wrap">
                 <select class="control control--clearable" [class.is-invalid]="isInvalid('model')" [(ngModel)]="form.model"
@@ -205,7 +196,7 @@
 
           <label class="field">
             <span class="field-label">
-              Manufacturer <em *ngIf="isCategoryRequired('manufacturer')">*</em><i aria-hidden="true" class="ds ds-lm">LM</i>
+              Manufacturer <em *ngIf="isCategoryRequired('manufacturer')">*</em>
               <span class="inh-badge" *ngIf="isInherited('manufacturer')"><lucide-icon [img]="icons.Link" [size]="11"></lucide-icon>from model {{ inheritedFrom }}</span>
             </span>
             <span class="opt-row">
@@ -224,13 +215,13 @@
           </label>
 
           <label class="field">
-            <span class="field-label">Serial Number <em *ngIf="isCategoryRequired('serialNumber')">*</em><i aria-hidden="true" class="ds ds-fe">FE</i></span>
+            <span class="field-label">Serial Number <em *ngIf="isCategoryRequired('serialNumber')">*</em></span>
             <input class="control" [class.is-invalid]="isInvalid('serialNumber')" [(ngModel)]="form.serialNumber" placeholder="Enter serial number" />
           </label>
 
           <div class="form-row-3">
             <label class="field">
-              <span class="field-label">Status <em>*</em><i aria-hidden="true" class="ds ds-lm">LM</i></span>
+              <span class="field-label">Status <em>*</em></span>
               <span class="opt-row">
                 <span class="select-wrap select-wrap--dot">
                   <span class="status-dot" [style.background]="colorOf(statuses, form.status)"></span>
@@ -243,7 +234,7 @@
             </label>
 
             <label class="field">
-              <span class="field-label">Condition<i aria-hidden="true" class="ds ds-fe">FE</i></span>
+              <span class="field-label">Condition</span>
               <span class="opt-row">
                 <span class="select-wrap select-wrap--dot">
                   <span class="status-dot" [style.background]="colorOf(conditions, form.condition)"></span>
@@ -256,7 +247,7 @@
             </label>
 
             <label class="field">
-              <span class="field-label">Criticality<i aria-hidden="true" class="ds ds-lm">LM</i></span>
+              <span class="field-label">Criticality</span>
               <span class="opt-row">
                 <span class="select-wrap select-wrap--dot">
                   <span class="status-dot" [style.background]="colorOf(criticalities, form.criticality)"></span>
@@ -270,7 +261,7 @@
           </div>
 
           <label class="field field--full">
-            <span class="field-label">Description<i aria-hidden="true" class="ds ds-fe">FE</i></span>
+            <span class="field-label">Description</span>
             <span class="textarea-wrap">
               <textarea class="control" rows="4" [maxlength]="descriptionMax" [(ngModel)]="form.description"
                 placeholder="Describe the asset"></textarea>
@@ -283,7 +274,7 @@
         <div class="sub-head sub-head--desc sub-head--spaced">
           <span class="icon-tile icon-tile--sm"><lucide-icon [img]="icons.Tag" [size]="16"></lucide-icon></span>
           <div>
-            <h3>Additional Identifiers<i aria-hidden="true" class="ds ds-fe">FE</i><i aria-hidden="true" class="ds ds-fd">FD</i></h3>
+            <h3>Additional Identifiers</h3>
             <p>Every barcode, QR and RFID tag below is linked to the same asset ({{ form.internalAssetId | slice: 0 : 8 }}…)</p>
           </div>
           <button type="button" class="btn btn-outline btn-sm" (click)="scanWithMobile()">
@@ -301,7 +292,6 @@
             <span role="columnheader">Type</span>
             <span role="columnheader">Value</span>
             <span role="columnheader">Label / Position</span>
-            <span role="columnheader">Source</span>
             <span role="columnheader">Status</span>
             <span role="columnheader" class="sr-only">Actions</span>
           </div>
@@ -315,7 +305,6 @@
               [title]="identifierClash(i) ? 'This value is already used by another identifier' : ''" [(ngModel)]="id.value"
               placeholder="Scan or enter" />
             <input class="control control--sm" role="cell" aria-label="Label or position" [(ngModel)]="id.label" placeholder="e.g. Canopy rear" />
-            <span role="cell"><i class="ds" [ngClass]="id.source === 'FD' ? 'ds-fd' : 'ds-fe'">{{ id.source }}</i></span>
             <span role="cell" class="xt-status" [class.xt-status--ok]="id.status === 'Active'"
               [class.xt-status--warn]="id.status === 'Pending print'">{{ id.status }}</span>
             <span role="cell" class="xt-actions">
@@ -346,7 +335,7 @@
 
         <div class="form-grid">
           <div class="field">
-            <label class="field-label" for="cls-category">Category <em>*</em><i aria-hidden="true" class="ds ds-lm">LM</i></label>
+            <label class="field-label" for="cls-category">Category <em>*</em></label>
             <span class="select-row">
               <span class="select-wrap">
                 <select id="cls-category" class="control" [class.is-invalid]="isInvalid('category')"
@@ -360,7 +349,7 @@
           </div>
 
           <div class="field">
-            <label class="field-label" for="cls-subcategory">Sub Category <em>*</em><i aria-hidden="true" class="ds ds-lm">LM</i></label>
+            <label class="field-label" for="cls-subcategory">Sub Category <em>*</em></label>
             <span class="select-row">
               <span class="select-wrap">
                 <select id="cls-subcategory" class="control" [class.is-invalid]="isInvalid('subCategory')"
@@ -374,7 +363,7 @@
           </div>
 
           <label class="field">
-            <span class="field-label">Asset Type <em>*</em><i aria-hidden="true" class="ds ds-lm">LM</i></span>
+            <span class="field-label">Asset Type <em>*</em></span>
             <span class="opt-row">
               <span class="select-wrap">
                 <select class="control" [class.is-invalid]="isInvalid('assetType')" [(ngModel)]="form.assetType"
@@ -388,7 +377,7 @@
           </label>
 
           <label class="field">
-            <span class="field-label">Asset Sub Type<i aria-hidden="true" class="ds ds-lm">LM</i></span>
+            <span class="field-label">Asset Sub Type</span>
             <span class="opt-row">
               <span class="select-wrap">
                 <select class="control" [(ngModel)]="form.assetSubType" [disabled]="!assetSubTypes.length">
@@ -401,7 +390,7 @@
           </label>
 
           <label class="field">
-            <span class="field-label">Model <em *ngIf="isCategoryRequired('model')">*</em><i aria-hidden="true" class="ds ds-lm">LM</i></span>
+            <span class="field-label">Model <em *ngIf="isCategoryRequired('model')">*</em></span>
             <span class="select-wrap">
               <select class="control" [class.is-invalid]="isInvalid('model')" [(ngModel)]="form.model" (ngModelChange)="onModelChange()">
                 <option value="" disabled>Select model</option>
@@ -411,7 +400,7 @@
           </label>
 
           <label class="field">
-            <span class="field-label">Parent Asset<i aria-hidden="true" class="ds ds-lm">LM</i></span>
+            <span class="field-label">Parent Asset</span>
             <span class="select-wrap">
               <select class="control" [(ngModel)]="form.parentAsset">
                 <option value="">None (top-level asset)</option>
@@ -421,7 +410,7 @@
           </label>
 
           <label class="field">
-            <span class="field-label">Asset Class<i aria-hidden="true" class="ds ds-lm">LM</i></span>
+            <span class="field-label">Asset Class</span>
             <span class="select-wrap">
               <select class="control" [(ngModel)]="form.assetClass">
                 <option value="" disabled>Select asset class</option>
@@ -432,7 +421,7 @@
 
           <div class="field">
             <label class="field-label" for="cls-life">
-              Useful Life <em *ngIf="isCategoryRequired('usefulLife')">*</em><i aria-hidden="true" class="ds ds-lm">LM</i><i aria-hidden="true" class="ds ds-fe">FE</i>
+              Useful Life <em *ngIf="isCategoryRequired('usefulLife')">*</em>
               <span class="inh-badge" *ngIf="isInherited('usefulLife')"><lucide-icon [img]="icons.Link" [size]="11"></lucide-icon>from model {{ inheritedFrom }}</span>
             </label>
             <span class="control-group" [class.is-invalid]="isInvalid('usefulLife')">
@@ -442,7 +431,7 @@
           </div>
 
           <div class="field field--full">
-            <span class="field-label">Technical Specifications<i aria-hidden="true" class="ds ds-lm">LM</i><i aria-hidden="true" class="ds ds-fe">FE</i></span>
+            <span class="field-label">Technical Specifications</span>
             <div class="spec-summary">
               <span class="spec-chip">{{ form.specs.powerRating }} {{ form.specs.powerUnit }}</span>
               <span class="spec-chip">{{ form.specs.voltage }} {{ form.specs.voltageUnit }}</span>
@@ -455,7 +444,7 @@
           </div>
 
           <label class="field">
-            <span class="field-label">Function / Purpose<i aria-hidden="true" class="ds ds-fe">FE</i></span>
+            <span class="field-label">Function / Purpose</span>
             <span class="opt-row">
               <span class="select-wrap">
                 <select class="control" [(ngModel)]="form.functionPurpose">
@@ -468,7 +457,7 @@
           </label>
 
           <label class="field">
-            <span class="field-label">Criticality <em>*</em><i aria-hidden="true" class="ds ds-lm">LM</i></span>
+            <span class="field-label">Criticality <em>*</em></span>
             <span class="opt-row">
               <span class="select-wrap select-wrap--dot">
                 <span class="status-dot" [style.background]="colorOf(criticalities, form.criticality)"></span>
@@ -481,7 +470,7 @@
           </label>
 
           <label class="field">
-            <span class="field-label">Department <em>*</em><i aria-hidden="true" class="ds ds-lm">LM</i></span>
+            <span class="field-label">Department <em>*</em></span>
             <span class="opt-row">
               <span class="select-wrap">
                 <select class="control" [class.is-invalid]="isInvalid('department')" [(ngModel)]="form.department">
@@ -494,7 +483,7 @@
           </label>
 
           <label class="field">
-            <span class="field-label">Cost Center<i aria-hidden="true" class="ds ds-lm">LM</i></span>
+            <span class="field-label">Cost Center</span>
             <span class="opt-row">
               <span class="select-wrap">
                 <select class="control" [(ngModel)]="form.costCenter">
@@ -507,7 +496,7 @@
           </label>
 
           <label class="field">
-            <span class="field-label">Business Unit<i aria-hidden="true" class="ds ds-lm">LM</i></span>
+            <span class="field-label">Business Unit</span>
             <span class="opt-row">
               <span class="select-wrap">
                 <select class="control" [(ngModel)]="form.businessUnit">
@@ -520,7 +509,7 @@
           </label>
 
           <div class="field" role="radiogroup" aria-labelledby="cls-tagging-label">
-            <span class="field-label" id="cls-tagging-label">Tagging Method <em>*</em><i aria-hidden="true" class="ds ds-fe">FE</i></span>
+            <span class="field-label" id="cls-tagging-label">Tagging Method <em>*</em></span>
             <span class="radio-row" [class.is-invalid]="isInvalid('taggingMethod')">
               <label class="radio" *ngFor="let o of taggingMethods">
                 <input type="radio" name="taggingMethod" [value]="o.value" [(ngModel)]="form.taggingMethod" />
@@ -531,7 +520,7 @@
           </div>
 
           <label class="field">
-            <span class="field-label">Compliance Category<i aria-hidden="true" class="ds ds-lm">LM</i></span>
+            <span class="field-label">Compliance Category</span>
             <span class="opt-row">
               <span class="select-wrap">
                 <select class="control" [(ngModel)]="form.complianceCategory">
@@ -544,7 +533,7 @@
           </label>
 
           <label class="field">
-            <span class="field-label">Lifecycle Stage <em>*</em><i aria-hidden="true" class="ds ds-lm">LM</i></span>
+            <span class="field-label">Lifecycle Stage <em>*</em></span>
             <span class="opt-row">
               <span class="select-wrap">
                 <select class="control" [class.is-invalid]="isInvalid('lifecycleStage')" [(ngModel)]="form.lifecycleStage">
@@ -557,7 +546,7 @@
           </label>
 
           <div class="field field--full">
-            <label class="field-label" for="cls-keywords">Keywords / Tags<i aria-hidden="true" class="ds ds-fe">FE</i></label>
+            <label class="field-label" for="cls-keywords">Keywords / Tags</label>
             <span class="chip-input" (click)="keywordInput.focus()">
               <span class="chip" *ngFor="let k of form.keywords; let i = index">
                 {{ k }}
@@ -591,7 +580,7 @@
 
         <div class="form-grid form-grid--3">
           <label class="field">
-            <span class="field-label">Organization<i aria-hidden="true" class="ds ds-lm">LM</i></span>
+            <span class="field-label">Organization</span>
             <span class="select-wrap">
               <select class="control" [(ngModel)]="form.organization">
                 <option value="" disabled>Select organization</option>
@@ -601,7 +590,7 @@
           </label>
 
           <label class="field" *ngFor="let level of locationLevels; let i = index">
-            <span class="field-label">{{ level.label }} <em *ngIf="isLevelRequired(level)">*</em><i aria-hidden="true" class="ds ds-lm">LM</i></span>
+            <span class="field-label">{{ level.label }} <em *ngIf="isLevelRequired(level)">*</em></span>
             <span class="select-wrap">
               <select class="control" [class.is-invalid]="isInvalid(level.key)" [(ngModel)]="form[level.key]"
                 (ngModelChange)="onLocationLevelChange(i)" [disabled]="!locationOptions(i).length">
@@ -612,7 +601,7 @@
           </label>
 
           <div class="field">
-            <label class="field-label" for="loc-coords">Coordinates<i aria-hidden="true" class="ds ds-lm">LM</i><i aria-hidden="true" class="ds ds-fd">FD</i></label>
+            <label class="field-label" for="loc-coords">Coordinates</label>
             <span class="control-group">
               <input id="loc-coords" class="control control--readonly mono" readonly tabindex="-1" [value]="coordinatesText"
                 placeholder="Select a location" />
@@ -623,7 +612,7 @@
           </div>
 
           <div class="field field--full">
-            <span class="field-label">Assigned Location (Location Path)<i aria-hidden="true" class="ds ds-lm">LM</i></span>
+            <span class="field-label">Assigned Location (Location Path)</span>
             <div class="location-path">
               <lucide-icon [img]="icons.House" [size]="16"></lucide-icon>
               <ng-container *ngFor="let n of locationPath; let last = last">
@@ -645,7 +634,7 @@
 
         <div class="form-grid">
           <label class="field">
-            <span class="field-label">Department <em>*</em><i aria-hidden="true" class="ds ds-lm">LM</i></span>
+            <span class="field-label">Department <em>*</em></span>
             <span class="opt-row">
               <span class="select-wrap">
                 <select class="control" [class.is-invalid]="isInvalid('department')" [(ngModel)]="form.department">
@@ -658,7 +647,7 @@
           </label>
 
           <label class="field">
-            <span class="field-label">Custodian (Assigned To)<i aria-hidden="true" class="ds ds-lm">LM</i></span>
+            <span class="field-label">Custodian (Assigned To)</span>
             <span class="opt-row">
               <span class="select-wrap select-wrap--person" [class.has-avatar]="assignedPerson">
                 <lucide-icon class="person-icon" [img]="icons.User" [size]="17"></lucide-icon>
@@ -677,7 +666,7 @@
           </label>
 
           <label class="field">
-            <span class="field-label">Owner<i aria-hidden="true" class="ds ds-lm">LM</i></span>
+            <span class="field-label">Owner</span>
             <span class="select-wrap">
               <select class="control" [(ngModel)]="form.owner">
                 <option value="" disabled>Select owner</option>
@@ -687,7 +676,7 @@
           </label>
 
           <label class="field">
-            <span class="field-label">Ownership Type<i aria-hidden="true" class="ds ds-fe">FE</i></span>
+            <span class="field-label">Ownership Type</span>
             <span class="opt-row">
               <span class="select-wrap">
                 <select class="control" [(ngModel)]="form.ownershipType">
@@ -700,7 +689,7 @@
           </label>
 
           <label class="field">
-            <span class="field-label">Cost Center<i aria-hidden="true" class="ds ds-lm">LM</i></span>
+            <span class="field-label">Cost Center</span>
             <span class="opt-row">
               <span class="select-wrap">
                 <select class="control" [(ngModel)]="form.costCenter">
@@ -715,7 +704,7 @@
           <div class="form-row-3">
             <div class="field">
               <span class="field-label field-label--action">
-                <label for="loc-team">Responsible Team<i aria-hidden="true" class="ds ds-lm">LM</i></label>
+                <label for="loc-team">Responsible Team</label>
                 <button type="button" class="label-action" title="Reset to the department's default team"
                   (click)="resetResponsibleTeam()">
                   <lucide-icon [img]="icons.RotateCcw" [size]="12" [strokeWidth]="2.5"></lucide-icon>
@@ -733,7 +722,7 @@
             </div>
 
             <div class="field">
-              <label class="field-label" for="loc-start">Assignment Start Date<i aria-hidden="true" class="ds ds-fe">FE</i></label>
+              <label class="field-label" for="loc-start">Assignment Start Date</label>
               <span class="date-control" (click)="openDatePicker(startInput)">
                 <lucide-icon [img]="icons.Calendar" [size]="17"></lucide-icon>
                 <span [class.muted]="!form.assignmentStart">
@@ -746,7 +735,7 @@
 
             <div class="field">
               <span class="field-label field-label--action">
-                <label for="loc-end">Assignment End Date<i aria-hidden="true" class="ds ds-fe">FE</i></label>
+                <label for="loc-end">Assignment End Date</label>
                 <button type="button" class="label-action" title="Clear end date" (click)="form.assignmentEnd = ''">
                   <lucide-icon [img]="icons.RotateCcw" [size]="12" [strokeWidth]="2.5"></lucide-icon>
                 </button>
@@ -795,18 +784,18 @@
 
         <div class="form-grid">
           <label class="field">
-            <span class="field-label">Purchase Order Number <em>*</em><i aria-hidden="true" class="ds ds-ext">EXT</i><i aria-hidden="true" class="ds ds-fe">FE</i></span>
+            <span class="field-label">Purchase Order Number <em>*</em></span>
             <input class="control" [class.is-invalid]="isInvalid('purchaseOrder')" [(ngModel)]="form.purchaseOrder"
               placeholder="e.g. PO-2026-00458" />
           </label>
 
           <label class="field">
-            <span class="field-label">Invoice Number<i aria-hidden="true" class="ds ds-ext">EXT</i><i aria-hidden="true" class="ds ds-fe">FE</i></span>
+            <span class="field-label">Invoice Number</span>
             <input class="control" [(ngModel)]="form.invoiceNumber" placeholder="e.g. INV-2026-0789" />
           </label>
 
           <label class="field">
-            <span class="field-label">Supplier / Vendor <em>*</em><i aria-hidden="true" class="ds ds-lm">LM</i><i aria-hidden="true" class="ds ds-ext">EXT</i></span>
+            <span class="field-label">Supplier / Vendor <em>*</em></span>
             <span class="opt-row">
               <span class="select-wrap">
                 <select class="control control--clearable" [class.is-invalid]="isInvalid('vendor')" [(ngModel)]="form.vendor">
@@ -824,7 +813,7 @@
 
           <label class="field">
             <span class="field-label">
-              Manufacturer <em>*</em><i aria-hidden="true" class="ds ds-lm">LM</i>
+              Manufacturer <em>*</em>
               <span class="inh-badge" *ngIf="isInherited('manufacturer')"><lucide-icon [img]="icons.Link" [size]="11"></lucide-icon>from model {{ inheritedFrom }}</span>
             </span>
             <span class="opt-row">
@@ -843,7 +832,7 @@
           </label>
 
           <div class="field">
-            <label class="field-label" for="pur-date">Purchase Date <em>*</em><i aria-hidden="true" class="ds ds-fe">FE</i><i aria-hidden="true" class="ds ds-ext">EXT</i></label>
+            <label class="field-label" for="pur-date">Purchase Date <em>*</em></label>
             <span class="date-control" [class.is-invalid]="isInvalid('purchaseDate')" (click)="openDatePicker(purchaseInput)">
               <lucide-icon [img]="icons.Calendar" [size]="17"></lucide-icon>
               <span [class.muted]="!form.purchaseDate">
@@ -855,7 +844,7 @@
           </div>
 
           <div class="field">
-            <label class="field-label" for="pur-delivery">Delivery Date<i aria-hidden="true" class="ds ds-fe">FE</i></label>
+            <label class="field-label" for="pur-delivery">Delivery Date</label>
             <span class="date-control" (click)="openDatePicker(deliveryInput)">
               <lucide-icon [img]="icons.Calendar" [size]="17"></lucide-icon>
               <span [class.muted]="!form.deliveryDate">
@@ -868,7 +857,7 @@
 
           <div class="field">
             <label class="field-label" for="pur-install">
-              Installation Date <em *ngIf="isCategoryRequired('installationDate')">*</em><i aria-hidden="true" class="ds ds-fe">FE</i>
+              Installation Date <em *ngIf="isCategoryRequired('installationDate')">*</em>
             </label>
             <span class="date-control" [class.is-invalid]="isInvalid('installationDate')" (click)="openDatePicker(installInput)">
               <lucide-icon [img]="icons.Calendar" [size]="17"></lucide-icon>
@@ -881,7 +870,7 @@
           </div>
 
           <div class="field">
-            <span class="field-label">Useful Life<i aria-hidden="true" class="ds ds-lm">LM</i></span>
+            <span class="field-label">Useful Life</span>
             <span class="control-group">
               <input class="control control--readonly" readonly tabindex="-1" [value]="form.usefulLife || '—'" aria-label="Useful life" />
               <span class="control-suffix">Years</span>
@@ -892,7 +881,7 @@
           </div>
 
           <label class="field">
-            <span class="field-label">Purchase Cost ({{ form.currency }}) <em>*</em><i aria-hidden="true" class="ds ds-ext">EXT</i><i aria-hidden="true" class="ds ds-fe">FE</i></span>
+            <span class="field-label">Purchase Cost ({{ form.currency }}) <em>*</em></span>
             <span class="control-group" [class.is-invalid]="isInvalid('purchaseCost')">
               <input class="control" inputmode="decimal" placeholder="0.00"
                 [value]="costEditing ? form.purchaseCost : formatAmount(form.purchaseCost)"
@@ -902,7 +891,7 @@
           </label>
 
           <div class="field">
-            <label class="field-label" for="pur-qty">Quantity <em>*</em><i aria-hidden="true" class="ds ds-fe">FE</i></label>
+            <label class="field-label" for="pur-qty">Quantity <em>*</em></label>
             <span class="split-row">
               <input id="pur-qty" class="control" type="number" min="1" step="1" [class.is-invalid]="isInvalid('quantity')"
                 [(ngModel)]="form.quantity" />
@@ -915,7 +904,7 @@
           </div>
 
           <label class="field">
-            <span class="field-label">Currency<i aria-hidden="true" class="ds ds-lm">LM</i></span>
+            <span class="field-label">Currency</span>
             <span class="opt-row">
               <span class="select-wrap">
                 <select class="control" [(ngModel)]="form.currency">
@@ -928,7 +917,7 @@
 
           <div class="field">
             <span class="field-label field-label--action">
-              <label for="pur-tax">Tax (VAT %)<i aria-hidden="true" class="ds ds-fe">FE</i></label>
+              <label for="pur-tax">Tax (VAT %)</label>
               <button type="button" class="label-action" title="Reset to the standard VAT rate for this currency"
                 (click)="resetTaxRate()">
                 <lucide-icon [img]="icons.RotateCcw" [size]="12" [strokeWidth]="2.5"></lucide-icon>
@@ -941,13 +930,13 @@
           </div>
 
           <label class="field">
-            <span class="field-label">Total Cost ({{ form.currency }})<i aria-hidden="true" class="ds ds-be">BE</i></span>
+            <span class="field-label">Total Cost ({{ form.currency }})</span>
             <input class="control control--readonly" readonly tabindex="-1" [value]="formatAmount(totalCost)"
               title="Purchase cost × quantity, plus VAT" />
           </label>
 
           <div class="field">
-            <span class="field-label">Book Value (INR)<i aria-hidden="true" class="ds ds-ext">EXT</i><i aria-hidden="true" class="ds ds-be">BE</i></span>
+            <span class="field-label">Book Value (INR)</span>
             <span class="control-group">
               <input class="control control--readonly" readonly tabindex="-1" [value]="formatAmount(financial.bookValue)"
                 aria-label="Book value from Financial" />
@@ -961,7 +950,7 @@
           </div>
 
           <label class="field">
-            <span class="field-label">Payment Terms<i aria-hidden="true" class="ds ds-lm">LM</i></span>
+            <span class="field-label">Payment Terms</span>
             <span class="opt-row">
               <span class="select-wrap">
                 <select class="control" [(ngModel)]="form.paymentTerms">
@@ -974,7 +963,7 @@
           </label>
 
           <label class="field">
-            <span class="field-label">Procurement Method<i aria-hidden="true" class="ds ds-lm">LM</i></span>
+            <span class="field-label">Procurement Method</span>
             <span class="opt-row">
               <span class="select-wrap">
                 <select class="control" [(ngModel)]="form.procurementMethod">
@@ -987,12 +976,12 @@
           </label>
 
           <label class="field">
-            <span class="field-label">Project / Reference<i aria-hidden="true" class="ds ds-fe">FE</i></span>
+            <span class="field-label">Project / Reference</span>
             <input class="control" [(ngModel)]="form.projectReference" placeholder="Project or reference" />
           </label>
 
           <label class="field field--full">
-            <span class="field-label">Remarks<i aria-hidden="true" class="ds ds-fe">FE</i></span>
+            <span class="field-label">Remarks</span>
             <span class="textarea-wrap">
               <textarea class="control" rows="2" [maxlength]="remarksMax" [(ngModel)]="form.remarks"
                 placeholder="Any notes about this purchase"></textarea>
@@ -1026,7 +1015,7 @@
             <div class="sub-head sub-head--desc">
               <span class="icon-tile icon-tile--sm"><lucide-icon [img]="icons.Cpu" [size]="16"></lucide-icon></span>
               <div>
-                <h3>Technical Specifications<i aria-hidden="true" class="ds ds-lm">LM</i><i aria-hidden="true" class="ds ds-fe">FE</i></h3>
+                <h3>Technical Specifications</h3>
                 <p>Enter the technical and operational specifications of the asset</p>
               </div>
               <span class="inh-badge" *ngIf="modelMaster">
@@ -1076,7 +1065,7 @@
               </div>
 
               <label class="field field--full">
-                <span class="field-label">Technical Remarks<i aria-hidden="true" class="ds ds-fe">FE</i></span>
+                <span class="field-label">Technical Remarks</span>
                 <span class="textarea-wrap">
                   <textarea class="control" rows="2" [maxlength]="technicalRemarksMax" [(ngModel)]="form.specs.remarks"
                     placeholder="Any technical notes about the asset"></textarea>
@@ -1101,7 +1090,7 @@
             <div class="sub-head sub-head--desc">
               <span class="icon-tile icon-tile--sm"><lucide-icon [img]="icons.LayoutGrid" [size]="16"></lucide-icon></span>
               <div>
-                <h3>Custom Fields<i aria-hidden="true" class="ds ds-fe">FE</i></h3>
+                <h3>Custom Fields</h3>
                 <p>Organization specific fields for additional asset information</p>
               </div>
               <button type="button" class="btn btn-outline btn-sm" (click)="addCustomField()">
@@ -1116,7 +1105,7 @@
             <div class="sub-head sub-head--desc">
               <span class="icon-tile icon-tile--sm"><lucide-icon [img]="icons.Paperclip" [size]="16"></lucide-icon></span>
               <div>
-                <h3>Documents / Attachments<i aria-hidden="true" class="ds ds-fe">FE</i></h3>
+                <h3>Documents / Attachments</h3>
                 <p>Manuals, certificates, photos and other supporting files</p>
               </div>
               <button type="button" class="btn btn-outline btn-sm" (click)="openDocumentPicker('attachments')">
@@ -1131,7 +1120,7 @@
             <div class="sub-head sub-head--desc">
               <span class="icon-tile icon-tile--sm"><lucide-icon [img]="icons.Wrench" [size]="16"></lucide-icon></span>
               <div>
-                <h3>Templates<i aria-hidden="true" class="ds ds-lm">LM</i></h3>
+                <h3>Templates</h3>
                 <p>Component, maintenance and inspection templates; inherited from the model, can be changed</p>
               </div>
             </div>
@@ -1184,7 +1173,7 @@
             <div class="sub-head sub-head--desc sub-head--spaced">
               <span class="icon-tile icon-tile--sm"><lucide-icon [img]="icons.Layers" [size]="16"></lucide-icon></span>
               <div>
-                <h3>Meter Configuration<i aria-hidden="true" class="ds ds-fd">FD</i><i aria-hidden="true" class="ds ds-fe">FE</i></h3>
+                <h3>Meter Configuration</h3>
                 <p>Meters used for usage-based maintenance; device meters are read by Tracking &amp; IoT</p>
               </div>
               <button type="button" class="btn btn-outline btn-sm" (click)="addMeter()">
@@ -1206,8 +1195,8 @@
                 <input class="control control--sm" role="cell" aria-label="Unit" [(ngModel)]="m.unit" placeholder="Unit" />
                 <span class="select-wrap" role="cell">
                   <select class="control control--sm" aria-label="Meter source" [(ngModel)]="m.source">
-                    <option value="FD">Field Device (FD)</option>
-                    <option value="FE">Manual (FE)</option>
+                    <option value="FD">Field Device</option>
+                    <option value="FE">Manual</option>
                   </select>
                 </span>
                 <input class="control control--sm" role="cell" type="number" min="0" aria-label="Opening reading" [(ngModel)]="m.reading" />
@@ -1223,7 +1212,7 @@
             <div class="sub-head sub-head--desc sub-head--spaced">
               <span class="icon-tile icon-tile--sm"><lucide-icon [img]="icons.Wifi" [size]="16"></lucide-icon></span>
               <div>
-                <h3>IoT Device Mapping<i aria-hidden="true" class="ds ds-fd">FD</i></h3>
+                <h3>IoT Device Mapping</h3>
                 <p>Devices from Tracking &amp; IoT linked to this asset; telemetry stays in Tracking &amp; IoT</p>
               </div>
               <span class="select-wrap xt-add-select" *ngIf="unmappedDevices.length">
@@ -1448,7 +1437,7 @@
       <div class="card side-card">
         <div class="card-head card-head--row">
           <span class="icon-tile"><lucide-icon [img]="icons.FileText" [size]="18"></lucide-icon></span>
-          <h2>Invoice & Documents<i aria-hidden="true" class="ds ds-fe">FE</i></h2>
+          <h2>Invoice & Documents</h2>
           <button type="button" class="btn btn-outline btn-sm" (click)="openDocumentPicker('purchaseDocuments')">
             <lucide-icon [img]="icons.Upload" [size]="16"></lucide-icon>
             Upload Document
@@ -1466,7 +1455,7 @@
 
         <div class="form-grid form-grid--3 side-grid">
           <label class="field">
-            <span class="field-label">Warranty Type<i aria-hidden="true" class="ds ds-lm">LM</i></span>
+            <span class="field-label">Warranty Type</span>
             <span class="opt-row">
               <span class="select-wrap">
                 <select class="control" [(ngModel)]="form.warrantyType">
@@ -1478,7 +1467,7 @@
           </label>
 
           <div class="field">
-            <label class="field-label" for="war-start">Warranty Start Date<i aria-hidden="true" class="ds ds-fe">FE</i></label>
+            <label class="field-label" for="war-start">Warranty Start Date</label>
             <span class="date-control" (click)="openDatePicker(warrantyStartInput)">
               <lucide-icon [img]="icons.Calendar" [size]="17"></lucide-icon>
               <span [class.muted]="!form.warrantyStart">
@@ -1489,7 +1478,7 @@
           </div>
 
           <div class="field">
-            <span class="field-label">Warranty End Date<i aria-hidden="true" class="ds ds-be">BE</i></span>
+            <span class="field-label">Warranty End Date</span>
             <span class="date-control date-control--readonly" title="Calculated from the start date and warranty period">
               <lucide-icon [img]="icons.Calendar" [size]="17"></lucide-icon>
               <span [class.muted]="!warrantyEnd">{{ warrantyEnd ? (warrantyEnd | date: 'dd MMM yyyy') : '—' }}</span>
@@ -1497,7 +1486,7 @@
           </div>
 
           <div class="field">
-            <label class="field-label" for="war-period">Warranty Period<i aria-hidden="true" class="ds ds-fe">FE</i></label>
+            <label class="field-label" for="war-period">Warranty Period</label>
             <span class="split-row split-row--joined">
               <input id="war-period" class="control" type="number" min="1" step="1" [(ngModel)]="form.warrantyPeriod" />
               <span class="select-wrap">
@@ -1509,7 +1498,7 @@
           </div>
 
           <div class="field">
-            <span class="field-label" id="war-amc">AMC Included<i aria-hidden="true" class="ds ds-fe">FE</i></span>
+            <span class="field-label" id="war-amc">AMC Included</span>
             <label class="switch">
               <input type="checkbox" role="switch" aria-labelledby="war-amc" [(ngModel)]="form.amcIncluded" />
               <span class="switch-track"></span>
@@ -1517,7 +1506,7 @@
           </div>
 
           <label class="field">
-            <span class="field-label">Support Coverage<i aria-hidden="true" class="ds ds-fe">FE</i></span>
+            <span class="field-label">Support Coverage</span>
             <span class="opt-row">
               <span class="select-wrap">
                 <select class="control" [(ngModel)]="form.supportCoverage">
@@ -1531,7 +1520,7 @@
 
         <div class="form-grid side-grid side-grid--spaced">
           <label class="field">
-            <span class="field-label">Service Provider<i aria-hidden="true" class="ds ds-lm">LM</i></span>
+            <span class="field-label">Service Provider</span>
             <span class="opt-row">
               <span class="select-wrap">
                 <select class="control" [(ngModel)]="form.serviceProvider">
@@ -1544,18 +1533,18 @@
           </label>
 
           <label class="field">
-            <span class="field-label">Warranty Reference<i aria-hidden="true" class="ds ds-fe">FE</i></span>
+            <span class="field-label">Warranty Reference</span>
             <input class="control" [(ngModel)]="form.warrantyReference" placeholder="e.g. WARR-2026-CAT-001" />
           </label>
 
           <ng-container *ngIf="form.amcIncluded">
             <label class="field">
-              <span class="field-label">AMC Contract<i aria-hidden="true" class="ds ds-lm">LM</i></span>
+              <span class="field-label">AMC Contract</span>
               <input class="control" [(ngModel)]="form.amcContract" placeholder="e.g. AMC-2026-CAT-014" />
             </label>
 
             <div class="field">
-              <label class="field-label" for="war-amc-exp">AMC Expiry<i aria-hidden="true" class="ds ds-lm">LM</i></label>
+              <label class="field-label" for="war-amc-exp">AMC Expiry</label>
               <span class="date-control" (click)="openDatePicker(amcExpiryInput)">
                 <lucide-icon [img]="icons.Calendar" [size]="17"></lucide-icon>
                 <span [class.muted]="!form.amcExpiry">
@@ -1609,7 +1598,7 @@
       <div class="card side-card">
         <div class="card-head card-head--row">
           <span class="icon-tile"><lucide-icon [img]="icons.Images" [size]="18"></lucide-icon></span>
-          <h2>Asset Images<i aria-hidden="true" class="ds ds-fe">FE</i></h2>
+          <h2>Asset Images</h2>
           <button type="button" class="btn btn-outline btn-sm" (click)="openImagePicker()">
             <lucide-icon [img]="icons.Camera" [size]="16"></lucide-icon>
             Add Images
@@ -1817,7 +1806,7 @@
   <ng-template #operationalFields>
     <div class="form-grid side-grid">
       <div class="field">
-        <label class="field-label" for="op-hours">Operating Hours (Per Day)<i aria-hidden="true" class="ds ds-fe">FE</i></label>
+        <label class="field-label" for="op-hours">Operating Hours (Per Day)</label>
         <span class="split-row split-row--joined split-row--unit">
           <input id="op-hours" class="control" type="number" min="0" max="24" [(ngModel)]="form.operations.operatingHours" />
           <span class="select-wrap">
@@ -1829,7 +1818,7 @@
       </div>
 
       <label class="field">
-        <span class="field-label">Operating Shift<i aria-hidden="true" class="ds ds-fe">FE</i></span>
+        <span class="field-label">Operating Shift</span>
         <span class="opt-row">
           <span class="select-wrap">
             <select class="control" [(ngModel)]="form.operations.operatingShift">
@@ -1841,7 +1830,7 @@
       </label>
 
       <label class="field">
-        <span class="field-label">Utilization<i aria-hidden="true" class="ds ds-fe">FE</i></span>
+        <span class="field-label">Utilization</span>
         <span class="opt-row">
           <span class="select-wrap">
             <select class="control" [(ngModel)]="form.operations.utilization">
@@ -1853,7 +1842,7 @@
       </label>
 
       <div class="field">
-        <label class="field-label" for="op-maint-freq">Maintenance Frequency<i aria-hidden="true" class="ds ds-lm">LM</i></label>
+        <label class="field-label" for="op-maint-freq">Maintenance Frequency</label>
         <span class="split-row split-row--joined split-row--unit">
           <input id="op-maint-freq" class="control" type="number" min="0" [(ngModel)]="form.operations.maintenanceFrequency" />
           <span class="select-wrap">
@@ -1865,7 +1854,7 @@
       </div>
 
       <div class="field">
-        <span class="field-label">Last Maintenance Date<i aria-hidden="true" class="ds ds-be">BE</i></span>
+        <span class="field-label">Last Maintenance Date</span>
         <span class="date-control date-control--readonly" title="Owned by Maintenance (read-only)">
           <lucide-icon [img]="icons.Calendar" [size]="17"></lucide-icon>
           <span [class.muted]="!form.operations.lastMaintenance">
@@ -1876,7 +1865,7 @@
       </div>
 
       <div class="field">
-        <span class="field-label">Next Maintenance Date<i aria-hidden="true" class="ds ds-be">BE</i></span>
+        <span class="field-label">Next Maintenance Date</span>
         <span class="date-control date-control--readonly" title="Owned by Maintenance (read-only)">
           <lucide-icon [img]="icons.Calendar" [size]="17"></lucide-icon>
           <span [class.muted]="!form.operations.nextMaintenance">
@@ -1887,7 +1876,7 @@
       </div>
 
       <div class="field field--full">
-        <span class="field-label" id="op-compliance">Compliance Standards<i aria-hidden="true" class="ds ds-lm">LM</i></span>
+        <span class="field-label" id="op-compliance">Compliance Standards</span>
         <span class="chip-input chip-input--select" role="group" aria-labelledby="op-compliance">
           <span class="chip" *ngFor="let v of form.operations.complianceStandards">
             {{ labelOf(complianceOptions, v) }}

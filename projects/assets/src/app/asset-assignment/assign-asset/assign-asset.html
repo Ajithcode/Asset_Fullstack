@@ -222,7 +222,7 @@
             <label *ngFor="let t of assignmentTypes" class="radio" [class.is-on]="w.target === t"><input type="radio" name="target" [checked]="w.target === t" (change)="setTarget(t)" />Assign to {{ targetLabels[t] }}</label>
           </div>
           <div class="form-grid form-grid--2">
-            <label class="field"><span class="field-label">Assignment Type <em>*</em> <span class="ds ds-fe">FE</span></span>
+            <label class="field"><span class="field-label">Assignment Type <em>*</em></span>
               <select class="control" [(ngModel)]="w.role"><option *ngFor="let r of roles" [value]="r.role">{{ r.role }}</option></select>
               <small class="role-hint">{{ roleDesc(w.role) }}</small>
             </label>

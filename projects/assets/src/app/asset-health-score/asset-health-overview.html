@@ -44,9 +44,9 @@
     <div class="ov-filters">
       <label class="ov-search">
         <lucide-icon [img]="icons.Search" [size]="16"></lucide-icon>
-        <input class="control" type="search" name="search" [(ngModel)]="search" placeholder="Search by tag, name, category or location" />
+        <input class="control" type="search" name="search" [(ngModel)]="search" (ngModelChange)="page = 1" placeholder="Search by tag, name, category or location" />
       </label>
-      <select class="control" name="status" [(ngModel)]="statusFilter" aria-label="Health status">
+      <select class="control" name="status" [(ngModel)]="statusFilter" (ngModelChange)="page = 1" aria-label="Health status">
         <option value="">All Health Statuses</option>
         <option *ngFor="let s of statuses" [value]="s">{{ s }}</option>
       </select>
@@ -63,22 +63,22 @@
             <th>Asset</th>
             <th>Category</th>
             <th>Location</th>
-            <th>Health Score<app-src [code]="'BE'"></app-src></th>
-            <th>Health Status<app-src [code]="'BE'"></app-src></th>
-            <th>Grade<app-src [code]="'BE'"></app-src></th>
-            <th>Input Coverage<app-src [code]="'BE'"></app-src></th>
+            <th>Health Score</th>
+            <th>Health Status</th>
+            <th>Grade</th>
+            <th>Input Coverage</th>
             <th>Confidence</th>
             <th>Trend</th>
-            <th>Calculated On<app-src [code]="'BE'"></app-src></th>
-            <th>Assessed On<app-src [code]="'LM'"></app-src></th>
-            <th>Next Assessment<app-src [code]="'BE'"></app-src></th>
+            <th>Calculated On</th>
+            <th>Assessed On</th>
+            <th>Next Assessment</th>
             <th>Next Maintenance</th>
             <th>Assessed By</th>
             <th class="col-actions">View</th>
           </tr>
         </thead>
         <tbody>
-          <tr *ngFor="let r of filtered; trackBy: trackByTag" class="ov-row" (click)="open(r)">
+          <tr *ngFor="let r of pageRows; trackBy: trackByTag" class="ov-row" (click)="open(r)">
             <td>
               <div class="ov-asset">
                 <span class="ov-asset-icon"><lucide-icon [img]="typeIcons[r.icon]" [size]="18"></lucide-icon></span>
@@ -127,7 +127,20 @@
         </tbody>
       </table>
     </div>
-    <p class="ov-count" *ngIf="!loading">Showing {{ filtered.length }} of {{ rows.length }} assets</p>
+    <!-- Pagination -->
+    <footer *ngIf="!loading && filtered.length" class="hs-pager">
+      <span class="muted grow">{{ rangeLabel }}</span>
+      <label class="hs-page-size">
+        Show
+        <select class="control" name="pageSize" [(ngModel)]="pageSize" (ngModelChange)="page = 1" aria-label="Rows per page">
+          <option *ngFor="let s of pageSizeOptions" [ngValue]="s">{{ s }}</option>
+        </select>
+        per page
+      </label>
+      <button type="button" class="btn btn-outline btn-sm" [disabled]="currentPage <= 1" (click)="goToPage(currentPage - 1)">Previous</button>
+      <span class="muted">Page {{ currentPage }} of {{ pageCount }}</span>
+      <button type="button" class="btn btn-outline btn-sm" [disabled]="currentPage >= pageCount" (click)="goToPage(currentPage + 1)">Next</button>
+    </footer>
 
     <!-- Inputs & weights (configuration P1), Status vs Grade, sensor limits, counts, legend -->
     <app-health-review-panel></app-health-review-panel>

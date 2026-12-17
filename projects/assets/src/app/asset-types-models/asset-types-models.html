@@ -15,17 +15,6 @@
       <h1>Asset Types &amp; Models</h1>
       <p>Define asset types and models to standardize asset registration and classification</p>
     </div>
-    <div class="hdr-aside">
-      <span class="shared-note" title="Selecting a model during Asset Registration auto-fills manufacturer, specifications, components and maintenance / inspection defaults.">
-        <lucide-icon [img]="icons.Link2" [size]="14"></lucide-icon>
-        Single source for Asset Type, Manufacturer &amp; Model
-      </span>
-      <div class="ds-legend" aria-label="Data source legend">
-        <span *ngFor="let d of dataSources" class="ds-legend-item" [title]="d.hint">
-          <span class="ds" [ngClass]="'ds--' + d.code.toLowerCase()">{{ d.code }}</span>{{ d.label }}
-        </span>
-      </div>
-    </div>
   </div>
 
   <!-- Tabs: each shows its own table -->
@@ -51,7 +40,7 @@
         <span class="icon-tile"><lucide-icon [img]="icons.FileStack" [size]="18"></lucide-icon></span>
         <div class="card-head-text">
           <h2>Asset Types</h2>
-          <p>Manage asset types and link to categories &middot; Generator / Transformer are types, not categories</p>
+          <p>Manage asset types and link to categories</p>
         </div>
         <button type="button" class="btn btn-primary" (click)="openTypeModal()">
           <lucide-icon [img]="icons.Plus" [size]="16"></lucide-icon>
@@ -88,11 +77,11 @@
                 <input type="checkbox" [checked]="allTypesChecked" [indeterminate]="someTypesChecked" (change)="toggleAllTypes()" aria-label="Select all types on this page" />
               </th>
               <th class="col-num">#</th>
-              <th>Type Name <span class="ds ds--fe">FE</span></th>
+              <th>Type Name</th>
               <th>Code</th>
-              <th>Category <span class="ds ds--lm">LM</span></th>
+              <th>Category</th>
               <th>Description</th>
-              <th class="col-count">Models <span class="ds ds--be">BE</span></th>
+              <th class="col-count">Models</th>
               <th>Status</th>
               <th class="col-actions">Actions</th>
             </tr>
@@ -224,11 +213,11 @@
 
             <div class="details-fields">
               <label class="field">
-                <span class="field-label">Type Name <em *ngIf="editing">*</em> <span class="ds ds--fe">FE</span></span>
+                <span class="field-label">Type Name <em *ngIf="editing">*</em></span>
                 <input class="control" [(ngModel)]="detailForm.name" [readonly]="!editing" [class.is-invalid]="detailSubmitted && !detailForm.name.trim()" maxlength="80" />
               </label>
               <label class="field field--code">
-                <span class="field-label">Type Code <em *ngIf="editing">*</em> <span class="ds ds--fe">FE</span></span>
+                <span class="field-label">Type Code <em *ngIf="editing">*</em></span>
                 <input
                   class="control mono"
                   [(ngModel)]="detailForm.code"
@@ -238,7 +227,7 @@
                 />
               </label>
               <label class="field">
-                <span class="field-label">Category <em *ngIf="editing">*</em> <span class="ds ds--lm">LM</span></span>
+                <span class="field-label">Category <em *ngIf="editing">*</em></span>
                 <input *ngIf="!editing; else categoryPicker" class="control" [value]="categoryPath(detailForm.category)" readonly [title]="'From Asset Categories: ' + categoryPath(detailForm.category)" />
                 <ng-template #categoryPicker>
                   <select class="control" [(ngModel)]="detailForm.category" [class.is-invalid]="detailSubmitted && !detailForm.category">
@@ -247,7 +236,7 @@
                 </ng-template>
               </label>
               <label class="field field--code">
-                <span class="field-label">Status <span class="ds ds--fe">FE</span></span>
+                <span class="field-label">Status</span>
                 <input *ngIf="!editing; else typeStatusPicker" class="control" [value]="t.status" readonly />
                 <ng-template #typeStatusPicker>
                   <select class="control" [(ngModel)]="detailForm.status">
@@ -257,15 +246,15 @@
                 </ng-template>
               </label>
               <label class="field">
-                <span class="field-label">Asset Tag Numbering <span class="ds ds--lm">LM</span></span>
+                <span class="field-label">Asset Tag Numbering</span>
                 <input class="control mono" [value]="numberingFor(t) + '  (e.g. ' + (t.code === 'GEN' ? 'GEN-00045' : numberingFor(t).replace('#####', '00001').replace('####', '0001')) + ')'" readonly title="Inherited from the category numbering rule (Asset Categories › Defaults & Rules)" />
               </label>
               <label class="field field--code">
-                <span class="field-label">Model Count <span class="ds ds--be">BE</span></span>
+                <span class="field-label">Model Count</span>
                 <input class="control" [value]="t.models.length + ' models · ' + typeAssetCount(t) + ' assets'" readonly />
               </label>
               <label class="field field--wide">
-                <span class="field-label">Description <span class="ds ds--fe">FE</span></span>
+                <span class="field-label">Description</span>
                 <textarea class="control" rows="2" [(ngModel)]="detailForm.description" [readonly]="!editing" maxlength="300"></textarea>
               </label>
             </div>
@@ -331,13 +320,13 @@
               <input type="checkbox" [checked]="allModelsChecked" [indeterminate]="someModelsChecked" (change)="toggleAllModels()" aria-label="Select all models on this page" />
             </th>
             <th class="col-num">#</th>
-            <th>Model Name <span class="ds ds--fe">FE</span></th>
+            <th>Model Name</th>
             <th>Model Number</th>
-            <th>Asset Type <span class="ds ds--lm">LM</span></th>
+            <th>Asset Type</th>
             <th>Category</th>
-            <th>Manufacturer <span class="ds ds--lm">LM</span></th>
+            <th>Manufacturer</th>
             <th>Template</th>
-            <th class="col-count">Asset Count <span class="ds ds--be">BE</span></th>
+            <th class="col-count">Asset Count</th>
             <th>Status</th>
             <th class="col-actions">Actions</th>
           </tr>
@@ -450,12 +439,12 @@
         <thead>
           <tr>
             <th class="col-num">#</th>
-            <th>Manufacturer <span class="ds ds--fe">FE</span></th>
-            <th>Code <span class="ds ds--fe">FE</span></th>
-            <th>Country <span class="ds ds--fe">FE</span></th>
-            <th>Website / Support Contact <span class="ds ds--fe">FE</span></th>
-            <th>Asset Types <span class="ds ds--be">BE</span></th>
-            <th class="col-count">Models <span class="ds ds--be">BE</span></th>
+            <th>Manufacturer</th>
+            <th>Code</th>
+            <th>Country</th>
+            <th>Website / Support Contact</th>
+            <th>Asset Types</th>
+            <th class="col-count">Models</th>
             <th>Status</th>
             <th class="col-actions">Actions</th>
           </tr>
@@ -539,10 +528,10 @@
       <table class="data-table">
         <thead>
           <tr>
-            <th>Template <span class="ds ds--fe">FE</span></th>
+            <th>Template</th>
             <th>Code</th>
-            <th>Asset Type <span class="ds ds--lm">LM</span></th>
-            <th>Used by Models <span class="ds ds--be">BE</span></th>
+            <th>Asset Type</th>
+            <th>Used by Models</th>
             <th class="col-count">Components</th>
             <th>Version</th>
             <th>Last Updated</th>
@@ -596,10 +585,6 @@
         <p>Try a different search.</p>
       </div>
     </div>
-    <p class="tab-note">
-      <lucide-icon [img]="icons.Info" [size]="13"></lucide-icon>
-      Templates are versioned like model templates: editing one publishes a new version for new assets; installed components on existing assets are not changed.
-    </p>
   </div>
 
   <!-- ===== Model Master drawer ===== -->
@@ -631,35 +616,35 @@
         <!-- Overview -->
         <ng-container *ngIf="drawerTab === 'overview'">
           <div class="kv-grid">
-            <div class="kv"><span>Model Name <span class="ds ds--fe">FE</span></span><strong>{{ m.name }}</strong></div>
-            <div class="kv"><span>Model Number <span class="ds ds--fe">FE</span></span><strong class="mono">{{ m.code }}</strong></div>
-            <div class="kv"><span>Manufacturer <span class="ds ds--lm">LM</span></span><strong>{{ m.manufacturer }}</strong></div>
-            <div class="kv"><span>Asset Type <span class="ds ds--lm">LM</span></span><strong>{{ typeOf(m)?.name }}</strong></div>
-            <div class="kv kv--wide"><span>Category <span class="ds ds--lm">LM</span></span><strong>{{ categoryPath(typeOf(m)?.category || '') }}</strong></div>
-            <div class="kv"><span>Standard Warranty <span class="ds ds--fe">FE</span></span><strong>{{ m.spec.warrantyMonths }} months</strong></div>
-            <div class="kv"><span>Expected Useful Life <span class="ds ds--fe">FE</span></span><strong>{{ m.spec.usefulLifeYears }} years</strong></div>
+            <div class="kv"><span>Model Name</span><strong>{{ m.name }}</strong></div>
+            <div class="kv"><span>Model Number</span><strong class="mono">{{ m.code }}</strong></div>
+            <div class="kv"><span>Manufacturer</span><strong>{{ m.manufacturer }}</strong></div>
+            <div class="kv"><span>Asset Type</span><strong>{{ typeOf(m)?.name }}</strong></div>
+            <div class="kv kv--wide"><span>Category</span><strong>{{ categoryPath(typeOf(m)?.category || '') }}</strong></div>
+            <div class="kv"><span>Standard Warranty</span><strong>{{ m.spec.warrantyMonths }} months</strong></div>
+            <div class="kv"><span>Expected Useful Life</span><strong>{{ m.spec.usefulLifeYears }} years</strong></div>
             <div class="kv">
-              <span>End-of-Support Date <span class="ds ds--fe">FE</span></span>
+              <span>End-of-Support Date</span>
               <strong>
                 {{ m.spec.endOfSupport ? (m.spec.endOfSupport | date: 'dd MMM yyyy') : 'Not announced' }}
                 <span *ngIf="isEndOfSupport(m)" class="eos-badge">Reached</span>
               </strong>
             </div>
-            <div class="kv"><span>Asset Count <span class="ds ds--be">BE</span></span><strong>{{ m.assetCount }}</strong></div>
+            <div class="kv"><span>Asset Count</span><strong>{{ m.assetCount }}</strong></div>
           </div>
           <p *ngIf="m.code === 'C250D6E'" class="tab-note tab-note--ref">
             <lucide-icon [img]="icons.Info" [size]="13"></lucide-icon>
             Reference asset: <strong>GEN-00045</strong> &middot; Diesel Generator 250 kVA (Caterpillar C250D6E), registered on template v1.
           </p>
 
-          <h3 class="drawer-h">Technical Specifications <span class="ds ds--fe">FE</span></h3>
+          <h3 class="drawer-h">Technical Specifications</h3>
           <table class="mini-table">
             <tbody>
               <tr *ngFor="let s of m.spec.specs"><td class="muted">{{ s.label }}</td><td>{{ s.value }}</td></tr>
             </tbody>
           </table>
 
-          <h3 class="drawer-h">Documents &amp; Images <span class="ds ds--fe">FE</span></h3>
+          <h3 class="drawer-h">Documents &amp; Images</h3>
           <ul class="chip-list">
             <li *ngFor="let d of m.spec.documents" class="chip">{{ d }}</li>
             <li class="chip chip--muted">{{ m.spec.images }} image{{ m.spec.images === 1 ? '' : 's' }}</li>
@@ -668,7 +653,7 @@
 
         <!-- Components & spare parts -->
         <ng-container *ngIf="drawerTab === 'components'">
-          <h3 class="drawer-h">Standard Components <span class="ds ds--lm">LM</span></h3>
+          <h3 class="drawer-h">Standard Components</h3>
           <ng-container *ngIf="template(m.spec.componentTemplate) as tpl; else noTpl">
             <p class="drawer-sub">Model Component Template <strong class="mono">{{ tpl.code }}</strong> &middot; {{ tpl.name }} &middot; v{{ tpl.version }}</p>
             <table class="mini-table">
@@ -685,7 +670,7 @@
           </ng-container>
           <ng-template #noTpl><p class="drawer-sub">No component template linked to this model.</p></ng-template>
 
-          <h3 class="drawer-h">Compatible Spare Parts <span class="ds ds--lm">LM</span> <small class="muted">from Inventory</small></h3>
+          <h3 class="drawer-h">Compatible Spare Parts <small class="muted">from Inventory</small></h3>
           <ul *ngIf="m.spec.spareParts.length; else noParts" class="chip-list">
             <li *ngFor="let p of m.spec.spareParts" class="chip">{{ p }}</li>
           </ul>
@@ -695,15 +680,15 @@
         <!-- Maintenance / inspection templates, meters & sensors -->
         <ng-container *ngIf="drawerTab === 'service'">
           <div class="kv-grid">
-            <div class="kv kv--wide"><span>Maintenance Template <span class="ds ds--lm">LM</span> <small>from Maintenance</small></span><strong>{{ m.spec.maintenanceTemplate }}</strong></div>
-            <div class="kv kv--wide"><span>Inspection Template <span class="ds ds--lm">LM</span> <small>from Inspection</small></span><strong>{{ m.spec.inspectionTemplate }}</strong></div>
+            <div class="kv kv--wide"><span>Maintenance Template <small>from Maintenance</small></span><strong>{{ m.spec.maintenanceTemplate }}</strong></div>
+            <div class="kv kv--wide"><span>Inspection Template <small>from Inspection</small></span><strong>{{ m.spec.inspectionTemplate }}</strong></div>
           </div>
-          <h3 class="drawer-h">Meter Types <span class="ds ds--lm">LM</span> <small class="muted">from Tracking &amp; IoT</small></h3>
+          <h3 class="drawer-h">Meter Types <small class="muted">from Tracking &amp; IoT</small></h3>
           <ul *ngIf="m.spec.meters.length; else noMeters" class="chip-list">
             <li *ngFor="let x of m.spec.meters" class="chip">{{ x }}</li>
           </ul>
           <ng-template #noMeters><p class="drawer-sub">No meter types.</p></ng-template>
-          <h3 class="drawer-h">Compatible Sensors <span class="ds ds--lm">LM</span> <small class="muted">from Tracking &amp; IoT</small></h3>
+          <h3 class="drawer-h">Compatible Sensors <small class="muted">from Tracking &amp; IoT</small></h3>
           <ul *ngIf="m.spec.sensors.length; else noSensors" class="chip-list">
             <li *ngFor="let x of m.spec.sensors" class="chip">{{ x }}</li>
           </ul>
@@ -718,7 +703,7 @@
             Specs are never silently overwritten.
           </p>
           <table class="mini-table">
-            <thead><tr><th>Version</th><th>Published</th><th>By</th><th>Change</th><th>Approved Assets <span class="ds ds--be">BE</span></th></tr></thead>
+            <thead><tr><th>Version</th><th>Published</th><th>By</th><th>Change</th><th>Approved Assets</th></tr></thead>
             <tbody>
               <tr *ngFor="let v of versionsDesc(m)">
                 <td>
@@ -749,7 +734,7 @@
               <tr *ngFor="let r of inheritance(m)">
                 <td>{{ r.field }}</td>
                 <td>{{ r.value }}</td>
-                <td class="nowrap"><span class="ds" [ngClass]="'ds--' + r.source.toLowerCase()">{{ r.source }}</span> <small class="muted">{{ r.owner }}</small></td>
+                <td class="nowrap"> <small class="muted">{{ r.owner }}</small></td>
               </tr>
             </tbody>
           </table>
@@ -885,7 +870,7 @@
           </label>
         </div>
         <label class="field">
-          <span class="field-label">Manufacturer <em>*</em> <span class="ds ds--lm">LM</span></span>
+          <span class="field-label">Manufacturer <em>*</em></span>
           <select class="control" name="manufacturer" [(ngModel)]="modelModal.manufacturer" [class.is-invalid]="modelModalSubmitted && !modelModal.manufacturer.trim()">
             <option value="" disabled>Select from Manufacturer Master</option>
             <option *ngFor="let name of modalManufacturerOptions" [value]="name">{{ name }}</option>

@@ -12,7 +12,8 @@
 .ds-legend > span { display: inline-flex; align-items: center; gap: 5px; }
 .ds-legend .ds { margin-left: 0; }
 .ds-legend strong { color: var(--lo-text-2); }
-.ds-note { margin-left: auto; color: var(--lo-text-2); }
+.lh-note-row { display: flex; justify-content: flex-end; padding: 0 4px; font-size: 12px; }
+.ds-note { display: inline-flex; align-items: center; gap: 5px; margin-left: auto; color: var(--lo-text-2); }
 
 /* ============ Sources (full list) ============ */
 .src-bleaoa { background: #d9f3f4; color: #0b6f78; }

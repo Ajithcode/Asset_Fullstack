@@ -57,16 +57,11 @@
     </button>
   </div>
 
-  <!-- ===== Stage mix: the 8 lifecycle stages add up to the total ===== -->
+  <!-- ===== Stage mix: assets per lifecycle stage ===== -->
   <div class="card lx-mix" aria-label="Assets by lifecycle stage">
     <button *ngFor="let s of stageMix; let i = index" type="button" class="lx-mix-cell" [class.is-on]="stageFilter === s.code" [style.--c]="s.color" (click)="stageFilter = stageFilter === s.code ? '' : s.code; setView('summary'); onFilter()">
       <small>{{ i + 1 }}</small><span>{{ s.name }}</span><strong>{{ s.n | number }}</strong>
     </button>
-    <p class="lx-foot">
-      <b>{{ stageMixTotal | number }}</b> = Total Registered Assets: each asset is counted once, in its current lifecycle stage. Nearing / Exceeded End of Life are In Service subsets;
-      Pending Disposal also counts Retired assets with an open disposal request.
-      <span class="lx-op"><lucide-icon [img]="icons.Info" [size]="13"></lucide-icon>{{ operationalStates.join(', ') }} are operational states (Asset Status &amp; Condition), not lifecycle stages: maintenance, repair or standby never changes the stage.</span>
-    </p>
   </div>
 
   <!-- ===== Filters ===== -->
@@ -205,8 +200,6 @@
           <button type="button" class="pg" [disabled]="page >= pageCount - 1" (click)="page = page + 1">›</button>
         </div>
       </div>
-      <p class="lc-note">Life Used = elapsed service life ÷ planned service life incl. approved extensions (capped at 100%). It is not a condition or health measure.</p>
-      <p class="ds-legend"><span>Data source:</span><ng-container *ngFor="let d of dataSources"><i class="ds" [ngClass]="'ds--' + d.code.toLowerCase()">{{ d.code }}</i>{{ d.label }}</ng-container></p>
     </section>
 
     <!-- Right-side detail panel -->
@@ -219,16 +212,16 @@
         <span *ngFor="let st of stages" class="lc-step" [class.is-done]="st.sequence < seqOf(s.stage)" [class.is-now]="st.code === s.stage" [style.--c]="st.color" [title]="st.name">{{ st.name }}</span>
       </div>
       <dl class="lc-dl">
-        <dt>Lifecycle Stage <i class="ds ds--fe" title="Frontend Input: recorded transitions">FE</i></dt><dd><span class="lc-stage" [style.--c]="stageColor(s.stage)">{{ stageName(s.stage) }}</span></dd>
-        <dt>Operational Status <i class="ds ds--lm" title="Linked Master: Asset Status &amp; Condition">LM</i></dt><dd>{{ s.asset.status }} · {{ s.condition }}</dd>
-        <dt>Purchase Date <i class="ds ds--ext" title="External Integration: ERP purchase order">EXT</i></dt><dd>{{ fmtDate(s.rec.acquisitionDate) }}</dd>
-        <dt>Installation Date <i class="ds ds--fe" title="Frontend Input">FE</i></dt><dd>{{ fmtDate(s.rec.installationDate) }}</dd>
-        <dt>Commissioning Date <i class="ds ds--fe" title="Frontend Input">FE</i></dt><dd>{{ fmtDate(s.rec.commissioningDate) }}</dd>
-        <dt>Useful Life <i class="ds ds--lm" title="Linked Master: Asset Types &amp; Models">LM</i></dt><dd>{{ effectiveLife(s.rec) }} years<small *ngIf="extensionYears(s.rec)" class="muted"> ({{ s.rec.usefulLifeYears }} + {{ extensionYears(s.rec) }} extended)</small></dd>
-        <dt>Asset Age / Life Used <i class="ds ds--be" title="Backend Processing">BE</i></dt><dd>{{ s.age }} years ({{ s.used }}%)</dd>
-        <dt>Planned Replacement <i class="ds ds--be" title="Backend Processing">BE</i></dt><dd [class.c-red]="s.eol === 'exceeded'">{{ fmtDate(s.replacement) }}</dd>
-        <dt>Net Book Value <i class="ds ds--ext" title="External Integration: Financial / ERP">EXT</i></dt><dd>{{ fmtAed(s.nbv) }}</dd>
-        <dt>Disposal Status <i class="ds ds--lm" title="From Asset Disposal">LM</i></dt><dd><span class="status" [ngClass]="disposalClass(s.disposal)">{{ s.disposal }}</span></dd>
+        <dt>Lifecycle Stage</dt><dd><span class="lc-stage" [style.--c]="stageColor(s.stage)">{{ stageName(s.stage) }}</span></dd>
+        <dt>Operational Status</dt><dd>{{ s.asset.status }} · {{ s.condition }}</dd>
+        <dt>Purchase Date</dt><dd>{{ fmtDate(s.rec.acquisitionDate) }}</dd>
+        <dt>Installation Date</dt><dd>{{ fmtDate(s.rec.installationDate) }}</dd>
+        <dt>Commissioning Date</dt><dd>{{ fmtDate(s.rec.commissioningDate) }}</dd>
+        <dt>Useful Life</dt><dd>{{ effectiveLife(s.rec) }} years<small *ngIf="extensionYears(s.rec)" class="muted"> ({{ s.rec.usefulLifeYears }} + {{ extensionYears(s.rec) }} extended)</small></dd>
+        <dt>Asset Age / Life Used</dt><dd>{{ s.age }} years ({{ s.used }}%)</dd>
+        <dt>Planned Replacement</dt><dd [class.c-red]="s.eol === 'exceeded'">{{ fmtDate(s.replacement) }}</dd>
+        <dt>Net Book Value</dt><dd>{{ fmtAed(s.nbv) }}</dd>
+        <dt>Disposal Status</dt><dd><span class="status" [ngClass]="disposalClass(s.disposal)">{{ s.disposal }}</span></dd>
       </dl>
       <h3 class="lc-sub">Recent lifecycle events</h3>
       <ol class="lc-mini">
@@ -404,7 +397,6 @@
         </tbody>
       </table>
     </div>
-    <p class="lc-note">{{ operationalStates.join(', ') }} are operational states, not lifecycle stages; they have no transition rules here. Disposed is terminal: the asset stays in history and is never deleted.</p>
   </section>
   <section class="card panel">
     <div class="panel-head"><div class="grow"><h2>Transition Approvals ({{ pendingApprovals }} pending)</h2><p>Stage changes waiting for approval. Approving records the transition with the approval id as its reference; rejecting leaves the stage unchanged.</p></div></div>

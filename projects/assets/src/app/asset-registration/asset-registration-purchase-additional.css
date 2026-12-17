@@ -311,9 +311,11 @@
 }
 
 /* ============ Step 5: Additional Information ============ */
+/* Five tabs: each is at least as wide as its icon + label (no text spilling out of the button); they share the row
+   and wrap onto a second row only when the panel is too narrow */
 .info-tabs {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  display: flex;
+  flex-wrap: wrap;
   gap: 10px;
   margin-bottom: 18px;
   padding-bottom: 14px;
@@ -325,9 +327,10 @@
   align-items: center;
   justify-content: center;
   gap: 8px;
-  min-width: 0;
+  flex: 1 0 auto;
+  min-width: max-content;
   height: 38px;
-  padding: 0 10px;
+  padding: 0 14px;
   border: 1px solid var(--reg-border);
   border-radius: 8px;
   background: #fff;
@@ -785,10 +788,6 @@ textarea.control--sm {
 }
 
 @media (max-width: 700px) {
-  .info-tabs {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
   .form-grid,
   .form-grid--3,
   .form-row-3,

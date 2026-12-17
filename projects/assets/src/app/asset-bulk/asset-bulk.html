@@ -15,11 +15,6 @@
     <button type="button" class="btn btn-outline" (click)="openHistory()"><lucide-icon [img]="icons.History" [size]="17"></lucide-icon>View Import/Export History</button>
   </div>
 
-  <!-- Data source legend (review: common rules) -->
-  <div class="ds-legend" aria-label="Data source legend">
-    <span class="ds-legend-title">Data source:</span>
-    <span *ngFor="let d of dataSources" class="ds-legend-item"><span class="ds-tag" [ngClass]="'ds-' + d.code.toLowerCase()">{{ d.code }}</span>{{ d.label }}</span>
-  </div>
 
   <div class="top-row">
     <!-- ===== Import (left): one tab per step ===== -->
@@ -47,7 +42,7 @@
         <!-- Step 1: Download Template -->
         <div *ngIf="step === 1" class="step-pane" role="tabpanel">
           <div class="form-rows">
-            <span class="row-label">Import Type <span class="ds-tag ds-fe">FE</span></span>
+            <span class="row-label">Import Type</span>
             <div class="radios" role="radiogroup" aria-label="Import type">
               <label class="radio"><input type="radio" name="importType" value="create" [(ngModel)]="importType" (ngModelChange)="onMappingChange()" />Create New Assets<small class="radio-sub">New Registration</small></label>
               <label class="radio"><input type="radio" name="importType" value="update" [(ngModel)]="importType" (ngModelChange)="onMappingChange()" />Update Existing Assets<small class="radio-sub">Bulk Update: modify existing records</small></label>
@@ -66,7 +61,7 @@
                 <small *ngIf="!upsertKeyError" class="hint">Only stable identifiers are allowed; Asset Name alone is never used to match records.</small>
               </div>
             </ng-container>
-            <span class="row-label">Select Template <span class="ds-tag ds-fe">FE</span></span>
+            <span class="row-label">Select Template</span>
             <select class="control control--md" [(ngModel)]="templateName" name="templateName" aria-label="Template">
               <option value="" disabled>Select Template</option>
               <option *ngFor="let t of templates" [value]="t.name">{{ t.name }}</option>
@@ -76,7 +71,7 @@
           <div *ngIf="importType === 'clone'" class="clone-box">
             <h4><lucide-icon [img]="icons.Copy" [size]="16"></lucide-icon>Bulk Clone</h4>
             <div class="clone-grid">
-              <label class="field"><span class="field-label">Template Asset <span class="ds-tag ds-lm">LM</span></span>
+              <label class="field"><span class="field-label">Template Asset</span>
                 <select class="control" [(ngModel)]="cloneSource" (ngModelChange)="onCloneSourceChange()" name="cloneSource">
                   <option *ngFor="let t of cloneTemplates" [value]="t.tag">{{ t.tag }} · {{ t.name }}</option>
                 </select>
@@ -89,7 +84,7 @@
               </label>
             </div>
             <p class="muted">{{ cloneTemplate.manufacturer }} {{ cloneTemplate.model }} · {{ cloneTemplate.category }} › {{ cloneTemplate.type }} · {{ cloneTemplate.site }} - {{ cloneTemplate.area }}</p>
-            <p *ngIf="cloneIds.length" class="clone-preview">Asset IDs <span class="ds-tag ds-be">BE</span>: <strong>{{ cloneIds[0] }}</strong><ng-container *ngIf="cloneIds.length > 1"> … <strong>{{ cloneIds[cloneIds.length - 1] }}</strong></ng-container>
+            <p *ngIf="cloneIds.length" class="clone-preview">Asset IDs: <strong>{{ cloneIds[0] }}</strong><ng-container *ngIf="cloneIds.length > 1"> … <strong>{{ cloneIds[cloneIds.length - 1] }}</strong></ng-container>
               · Serials: {{ cloneSerial(0) }}<ng-container *ngIf="cloneIds.length > 1"> … {{ cloneSerial(cloneIds.length - 1) }}</ng-container></p>
             <div class="right"><button type="button" class="btn btn-outline btn-sm" [disabled]="!cloneIds.length" (click)="generateClones()"><lucide-icon [img]="icons.Copy" [size]="15"></lucide-icon>Generate {{ cloneIds.length }} Clone Rows</button></div>
           </div>
@@ -101,7 +96,7 @@
         <!-- Step 2: Upload File -->
         <div *ngIf="step === 2" class="step-pane" role="tabpanel">
           <div class="form-rows">
-            <span class="row-label">File <span class="ds-tag ds-fe">FE</span></span>
+            <span class="row-label">File</span>
             <span>Microsoft Excel (.xlsx) or CSV (.csv), up to 10 MB · {{ importTypeLabel }}</span>
           </div>
           <div class="upload-row">
@@ -138,7 +133,7 @@
           <p *ngIf="file && mapFieldsError" class="form-error" role="alert">{{ mapFieldsError }} <button type="button" class="link-btn link-btn--u" (click)="loadMapFields()">Retry</button></p>
           <ng-container *ngIf="file">
             <div class="pane-tools">
-              <span class="muted grow">Field Mapping <span class="ds-tag ds-fe">FE</span>: map the columns from your file to Asset360 fields.</span>
+              <span class="muted grow">Field Mapping: map the columns from your file to Asset360 fields.</span>
               <select class="control control--sm" [(ngModel)]="savedMappingName" name="savedMapping" aria-label="Saved mapping template">
                 <option value="">Saved mapping…</option>
                 <option *ngFor="let m of savedMappings" [value]="m.name">{{ m.name }}</option>
@@ -222,7 +217,7 @@
             <p *ngIf="serverChecking" class="muted">Saving mapping and validating on the server…</p>
             <p *ngIf="serverCheckError" class="form-error" role="alert">{{ serverCheckError }} <button type="button" class="link-btn link-btn--u" (click)="runServerCheck()">Retry</button></p>
             <p *ngIf="serverCheck" class="muted">Server check: {{ serverCheck.valid ?? '-' }} valid, {{ serverCheck.invalid ?? '-' }} invalid{{ serverCheck.message ? ' · ' + serverCheck.message : '' }}</p>
-            <p class="muted">Validation Status <span class="ds-tag ds-be">BE</span> · this is a dry run: nothing is written until you Import.</p>
+            <p class="muted">Validation Status · this is a dry run: nothing is written until you Import.</p>
             <ul class="results">
               <li><lucide-icon class="c-good" [img]="icons.CircleCheck" [size]="20"></lucide-icon><span class="grow">Valid Records</span><strong class="c-good">{{ validCount }}</strong></li>
               <li><lucide-icon class="c-bad" [img]="icons.CircleX" [size]="20"></lucide-icon><span class="grow">Invalid Records</span><strong class="c-bad">{{ invalidTotal }}</strong></li>
@@ -268,7 +263,7 @@
         <!-- Step 5: Import -->
         <div *ngIf="step === 5" class="step-pane" role="tabpanel">
           <ng-container *ngIf="importResult; else preview">
-            <p class="done-line"><lucide-icon class="c-good" [img]="icons.CircleCheck" [size]="22"></lucide-icon>{{ importResult }} <span class="ds-tag ds-be">BE</span></p>
+            <p class="done-line"><lucide-icon class="c-good" [img]="icons.CircleCheck" [size]="22"></lucide-icon>{{ importResult }}</p>
             <div class="right">
               <button *ngIf="dryRun && file" type="button" class="btn btn-outline" (click)="dryRun = false; importResult = ''">Run Real Import</button>
               <button type="button" class="btn btn-primary" (click)="goStep(2)"><lucide-icon [img]="icons.FileUp" [size]="16"></lucide-icon>Import Another File</button>
@@ -315,14 +310,14 @@
       </header>
       <div class="card-body">
         <div class="form-rows form-rows--export">
-          <span class="row-label">Export Type <span class="ds-tag ds-fe">FE</span></span>
+          <span class="row-label">Export Type</span>
           <div class="radios" role="radiogroup" aria-label="Export type">
             <label class="radio"><input type="radio" name="exportType" [checked]="exportType === 'master'" (change)="setExportType('master')" />Asset Master Data</label>
             <label class="radio"><input type="radio" name="exportType" [checked]="exportType === 'related'" (change)="setExportType('related')" />Asset with Related Data</label>
             <label class="radio"><input type="radio" name="exportType" [checked]="exportType === 'custom'" (change)="setExportType('custom')" />Custom Export</label>
           </div>
 
-          <span class="row-label">Select Fields <span class="ds-tag ds-fe">FE</span></span>
+          <span class="row-label">Select Fields</span>
           <div>
             <select class="control control--md" [ngModel]="fieldSet" (ngModelChange)="setFieldSet($event)" name="fieldSet" aria-label="Fields to export">
               <option value="" disabled>Select Fields</option>
@@ -339,7 +334,7 @@
             <small *ngIf="exportType === 'related'" class="hint">Adds the full Location, Department and Custodian of each asset.</small>
           </div>
 
-          <span class="row-label">Filters (Optional) <span class="ds-tag ds-lm">LM</span></span>
+          <span class="row-label">Filters (Optional)</span>
           <div class="filters">
             <label class="field"><span class="field-label">Category</span>
               <select class="control" [(ngModel)]="filterCategory" (ngModelChange)="refreshExportCount()" name="filterCategory"><option value="">Select Category</option><option *ngFor="let c of categories" [value]="c">{{ c }}</option></select>
@@ -371,7 +366,7 @@
             </div>
           </div>
 
-          <span class="row-label">File Format <span class="ds-tag ds-fe">FE</span></span>
+          <span class="row-label">File Format</span>
           <div class="export-foot">
             <div class="radios" role="radiogroup" aria-label="File format">
               <label class="radio"><input type="radio" name="exportFormat" value="xlsx" [(ngModel)]="exportFormat" />Microsoft Excel (.xlsx)</label>
@@ -388,7 +383,7 @@
   <section class="card panel" aria-labelledby="bulk-hist-title">
     <header class="panel-head">
       <lucide-icon class="head-icon" [img]="icons.History" [size]="20"></lucide-icon>
-      <h3 id="bulk-hist-title" class="grow">Import / Export History <span class="ds-tag ds-be">BE</span></h3>
+      <h3 id="bulk-hist-title" class="grow">Import / Export History</h3>
       <button type="button" class="link-btn link-btn--u" (click)="openHistory()">View All</button>
     </header>
     <div class="table-wrap">

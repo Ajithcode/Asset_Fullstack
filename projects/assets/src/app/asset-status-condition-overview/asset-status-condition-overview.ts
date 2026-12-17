@@ -40,7 +40,6 @@ import {
 } from './status-condition.service';
 import { AssetStateDimensions, stateDimensionsOf } from './asset-state';
 import { StatusModelPanel } from './review/status-model-panel';
-import { SourceTag } from './review/review-bits';
 
 /** Asset Summary, Status Change History, Condition Assessment History. */
 type View = 'assets' | 'status' | 'condition';
@@ -68,7 +67,7 @@ const POOR_OR_CRITICAL = 'Poor,Critical';
 @Component({
   selector: 'app-asset-status-condition-overview',
   standalone: true,
-  imports: [CommonModule, FormsModule, RouterModule, LucideAngularModule, StatusModelPanel, SourceTag],
+  imports: [CommonModule, FormsModule, RouterModule, LucideAngularModule, StatusModelPanel],
   templateUrl: './asset-status-condition-overview.html',
   styleUrls: [
     '../asset-status-condition/asset-status-condition.css',

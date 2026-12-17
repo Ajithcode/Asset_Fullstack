@@ -33,15 +33,11 @@
     </button>
   </div>
 
-  <!-- ===== Requests per workflow step (sum = total) ===== -->
+  <!-- ===== Requests per workflow step ===== -->
   <div class="card dx-stages" aria-label="Requests by workflow step">
     <button *ngFor="let s of stageCounts; let i = index" type="button" class="dx-stage" [class.is-on]="stageFilter === s.stage || (s.stage === 'Rejected / Cancelled' && bucket === 'closed')" [class.dx-stage--closed]="s.stage === 'Rejected / Cancelled'" (click)="setStage(s.stage)" [title]="s.owner">
       <small>{{ s.stage === 'Rejected / Cancelled' ? '–' : i + 1 }}</small><span>{{ s.stage }}</span><strong>{{ s.n | number }}</strong>
     </button>
-    <p class="dx-foot">
-      <b>{{ stageTotal | number }}</b> = Total Disposal Requests. Each request is counted once, in its current workflow step; Closure counts completed disposals and
-      Rejected / Cancelled counts requests closed without disposal. In Progress ({{ bucketCount('open') | number }}) + Completed ({{ bucketCount('completed') | number }}) + Rejected / Cancelled ({{ bucketCount('closed') | number }}) = {{ siteRequests.length | number }}.
-    </p>
   </div>
 
   <!-- ===== Views ===== -->
@@ -50,11 +46,6 @@
       {{ v.title }} <span class="dp-tab-count">{{ viewCount(v) | number }}</span>
     </button>
   </div>
-  <p class="dx-note">
-    Disposal Requests ({{ siteRequests.length | number }}) = Draft ({{ countOf('Draft') | number }}) + Approvals – steps 2–5 ({{ countOf('Pending') | number }}) + Execution – steps 6–7 ({{ countOf('Approved') | number }})
-    + History – Closure, Rejected, Cancelled ({{ countOf('Completed') + countOf('Rejected') + countOf('Cancelled') | number }}).
-  </p>
-  <p *ngIf="view.key === 'history'" class="dx-note dx-note--info"><lucide-icon [img]="icons.Lock" [size]="15"></lucide-icon>Disposed assets are retained in history (Asset Lifecycle stage Disposed, record locked) and are never permanently deleted. Certificates and evidence are preserved in Audit &amp; Compliance.</p>
 
   <!-- ===== Filters ===== -->
   <form class="card filters" (ngSubmit)="onFilter()">
@@ -160,7 +151,6 @@
         <button *ngFor="let p of pages" type="button" class="pg-btn" [class.is-on]="p === page" (click)="page = p" [attr.aria-current]="p === page ? 'page' : null">{{ p + 1 }}</button>
         <button type="button" class="pg-btn" [disabled]="page >= pageCount - 1" (click)="page = page + 1" aria-label="Next page"><lucide-icon [img]="icons.ChevronRight" [size]="16"></lucide-icon></button>
       </div>
-      <p class="ds-legend"><span>Data source:</span><ng-container *ngFor="let d of dataSources"><i class="ds" [ngClass]="'ds--' + d.code.toLowerCase()">{{ d.code }}</i>{{ d.label }}</ng-container></p>
     </section>
 
     <!-- ===== Details ===== -->
@@ -201,24 +191,24 @@
       <p class="dx-mini-cap">Step {{ stageNo(s) }} of 8 · <b>{{ s.stage }}</b><ng-container *ngIf="isBlocked(s)"> · <span class="dx-blocked">blocked by pre-disposal checks</span></ng-container></p>
 
       <dl *ngIf="tab === 'details'" class="kv dx-kv">
-        <dt>Disposal ID <i class="ds ds--be" title="Backend Processing">BE</i></dt><dd>{{ s.reference }}</dd>
-        <dt>Asset ID &amp; Name <i class="ds ds--lm" title="Linked Master: Asset Registration">LM</i></dt><dd>{{ s.tag }} · {{ s.assetName }}</dd>
+        <dt>Disposal ID</dt><dd>{{ s.reference }}</dd>
+        <dt>Asset ID &amp; Name</dt><dd>{{ s.tag }} · {{ s.assetName }}</dd>
         <dt>Serial Number</dt><dd>{{ s.serial || '—' }}</dd>
         <dt>Model</dt><dd>{{ s.model || '—' }}</dd>
         <dt>Manufacturer</dt><dd>{{ s.manufacturer || '—' }}</dd>
         <dt>Location</dt><dd>{{ s.locationDetail }}</dd>
-        <dt>Disposal Method <i class="ds ds--fe" title="Frontend Input">FE</i></dt><dd>{{ s.method }}</dd>
-        <dt>Reason <i class="ds ds--fe" title="Frontend Input">FE</i></dt><dd>{{ s.reason }}</dd>
-        <dt>Disposal Status <i class="ds ds--be" title="Backend Processing: workflow">BE</i></dt><dd><span class="status" [ngClass]="statusClass(s.status)">{{ s.status }}</span> <small class="muted">step {{ stageNo(s) }}/8 · {{ s.stage }}</small></dd>
-        <dt>Requested By &amp; Date <i class="ds ds--fe" title="Frontend Input">FE</i></dt><dd>{{ s.requestedBy }} · {{ s.requested | date: 'dd MMM yyyy HH:mm' }}</dd>
-        <dt>Approver <i class="ds ds--lm" title="Linked Master: Users / approval chain">LM</i></dt><dd>{{ s.approver || '—' }}</dd>
-        <dt>Disposal Value <i class="ds ds--fe" title="Frontend Input (realised value from the vendor)">FE</i></dt><dd>INR {{ s.value | number: '1.2-2' }}</dd>
-        <dt>Disposal Cost <i class="ds ds--fe" title="Frontend Input">FE</i></dt><dd>INR {{ s.cost | number: '1.2-2' }}</dd>
-        <dt>Current Book Value <i class="ds ds--ext" title="External Integration: Financial / ERP">EXT</i></dt><dd>INR {{ s.bookValue | number: '1.2-2' }} <small class="muted">from Financial / ERP</small></dd>
-        <dt>Gain / (Loss) <i class="ds ds--be" title="Backend Processing">BE</i></dt><dd [class.dx-neg]="gainLoss(s) < 0">INR {{ gainLoss(s) | number: '1.2-2' }}</dd>
-        <dt>Disposal Vendor <i class="ds ds--lm" title="Linked Master: Vendor Master">LM</i></dt><dd>{{ s.vendor || '—' }}</dd>
-        <dt>Disposal Date <i class="ds ds--fe" title="Frontend Input">FE</i></dt><dd>{{ s.disposalDate ? (s.disposalDate | date: 'dd MMM yyyy') : '—' }}<small *ngIf="s.disposalDate && s.status !== 'Completed' && s.stage !== 'Evidence Verification'" class="muted"> (planned)</small></dd>
-        <dt>Certificates &amp; Evidence <i class="ds ds--fe" title="Frontend Input (uploaded)">FE</i></dt><dd>{{ evidenceOf(s).length ? evidenceOf(s).length + ' file(s)' : 'None yet' }}</dd>
+        <dt>Disposal Method</dt><dd>{{ s.method }}</dd>
+        <dt>Reason</dt><dd>{{ s.reason }}</dd>
+        <dt>Disposal Status</dt><dd><span class="status" [ngClass]="statusClass(s.status)">{{ s.status }}</span> <small class="muted">step {{ stageNo(s) }}/8 · {{ s.stage }}</small></dd>
+        <dt>Requested By &amp; Date</dt><dd>{{ s.requestedBy }} · {{ s.requested | date: 'dd MMM yyyy HH:mm' }}</dd>
+        <dt>Approver</dt><dd>{{ s.approver || '—' }}</dd>
+        <dt>Disposal Value</dt><dd>INR {{ s.value | number: '1.2-2' }}</dd>
+        <dt>Disposal Cost</dt><dd>INR {{ s.cost | number: '1.2-2' }}</dd>
+        <dt>Current Book Value</dt><dd>INR {{ s.bookValue | number: '1.2-2' }} <small class="muted">from Financial / ERP</small></dd>
+        <dt>Gain / (Loss)</dt><dd [class.dx-neg]="gainLoss(s) < 0">INR {{ gainLoss(s) | number: '1.2-2' }}</dd>
+        <dt>Disposal Vendor</dt><dd>{{ s.vendor || '—' }}</dd>
+        <dt>Disposal Date</dt><dd>{{ s.disposalDate ? (s.disposalDate | date: 'dd MMM yyyy') : '—' }}<small *ngIf="s.disposalDate && s.status !== 'Completed' && s.stage !== 'Evidence Verification'" class="muted"> (planned)</small></dd>
+        <dt>Certificates &amp; Evidence</dt><dd>{{ evidenceOf(s).length ? evidenceOf(s).length + ' file(s)' : 'None yet' }}</dd>
       </dl>
 
       <ul *ngIf="tab === 'items'" class="related">
@@ -254,7 +244,6 @@
             <span><b>{{ p.label }}</b> <small class="muted">({{ p.owner }})</small><small>{{ p.state === 'na' ? 'Not applicable: closed without disposal' : p.detail }}</small></span>
           </li>
         </ul>
-        <p class="dx-note dx-note--info"><lucide-icon [img]="icons.Lock" [size]="14"></lucide-icon>Disposed assets are retained in history and never permanently deleted.</p>
       </ng-container>
 
       <div *ngIf="tab === 'checks'" class="tab-body">
@@ -270,7 +259,7 @@
       </div>
 
       <div *ngIf="tab === 'files'" class="tab-body">
-        <h4 class="dx-sub">Certificates &amp; Evidence ({{ evidenceOf(s).length }}) <i class="ds ds--fe" title="Frontend Input (uploaded)">FE</i></h4>
+        <h4 class="dx-sub">Certificates &amp; Evidence ({{ evidenceOf(s).length }})</h4>
         <ul *ngIf="s.attachments.length; else noFiles" class="file-list">
           <li *ngFor="let a of s.attachments">
             <lucide-icon [img]="icons.Paperclip" [size]="16"></lucide-icon>

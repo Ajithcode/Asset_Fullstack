@@ -32,7 +32,6 @@ import { ASSET_RECORDS, ASSET_TYPE_ICONS, AssetHeader, AssetTabLink, assetHeader
 import { HealthData, HealthRecord, HealthStatus, StatusData, cloneDetail, loadAssetDetail } from '../asset-details/asset-details';
 import { HEALTH_INPUTS, HealthResult, healthConfigVersion, healthOf, healthWeights } from './health-model';
 import { HealthReviewPanel } from './health-review-panel/health-review-panel';
-import { SourceTag } from '../asset-status-condition-overview/review/review-bits';
 import { assessmentOf } from '../asset-status-condition-overview/asset-state';
 
 type Range = 6 | 12;
@@ -86,7 +85,7 @@ export function healthStatus(score: number): HealthStatus {
 @Component({
   selector: 'app-asset-health-score',
   standalone: true,
-  imports: [CommonModule, FormsModule, RouterModule, LucideAngularModule, HealthReviewPanel, SourceTag],
+  imports: [CommonModule, FormsModule, RouterModule, LucideAngularModule, HealthReviewPanel],
   templateUrl: './asset-health-score.html',
   // Shares the Status & Condition page's header, tab, table and modal styles
   styleUrls: [

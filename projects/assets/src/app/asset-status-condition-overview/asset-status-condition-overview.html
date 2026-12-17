@@ -109,13 +109,13 @@
               <th>Asset ID</th><th>Asset Name</th>
               <th *ngIf="col('category')">Category / Type</th>
               <th *ngIf="col('site')">Site / Location</th>
-              <th>Operational Status<app-src [code]="'FE'"></app-src></th><th>Condition<app-src [code]="'FE'"></app-src></th>
-              <th *ngIf="col('lifecycle')">Lifecycle<app-src [code]="'LM'"></app-src></th>
-              <th *ngIf="col('criticality')">Criticality<app-src [code]="'LM'"></app-src></th>
-              <th *ngIf="col('health')">Health Score<app-src [code]="'BE'"></app-src></th>
-              <th *ngIf="col('assessed')">Last Assessment<app-src [code]="'BE'"></app-src></th>
-              <th *ngIf="col('source')">Assessment Source<app-src [code]="'FE'"></app-src></th>
-              <th *ngIf="col('due')">Next Assessment Due<app-src [code]="'BE'"></app-src></th>
+              <th>Operational Status</th><th>Condition</th>
+              <th *ngIf="col('lifecycle')">Lifecycle</th>
+              <th *ngIf="col('criticality')">Criticality</th>
+              <th *ngIf="col('health')">Health Score</th>
+              <th *ngIf="col('assessed')">Last Assessment</th>
+              <th *ngIf="col('source')">Assessment Source</th>
+              <th *ngIf="col('due')">Next Assessment Due</th>
               <th *ngIf="col('issues')">Open Issues / WOs</th>
               <th *ngIf="col('updatedBy')">Last Updated By</th>
               <th class="col-actions">Actions</th>
@@ -159,19 +159,19 @@
           <button type="button" class="icon-btn" (click)="detail = null" aria-label="Close details"><lucide-icon [img]="icons.X" [size]="16"></lucide-icon></button>
         </div>
         <dl class="sco-dl sco-dl--side">
-          <dt>Operational status<app-src [code]="'FE'"></app-src></dt><dd><span class="pill pill--xs" [ngClass]="statusTone(d.status)">{{ d.status }}</span></dd>
-          <dt>Condition<app-src [code]="'FE'"></app-src></dt><dd><span class="pill pill--xs" [ngClass]="conditionTone(d.condition)">{{ d.condition }}</span></dd>
-          <dt>Lifecycle state<app-src [code]="'LM'"></app-src></dt><dd>{{ d.lifecycleState }} <span class="muted">(from Asset Lifecycle)</span></dd>
-          <dt>Criticality<app-src [code]="'LM'"></app-src></dt><dd>{{ d.criticality }} <span class="muted">(business impact)</span></dd>
-          <dt>Health score<app-src [code]="'BE'"></app-src></dt><dd>{{ d.healthScore != null && d.lifecycleState === 'In Service' ? d.healthScore + '%' : 'Not Assessed' }} <span class="muted">(calculated)</span></dd>
+          <dt>Operational status</dt><dd><span class="pill pill--xs" [ngClass]="statusTone(d.status)">{{ d.status }}</span></dd>
+          <dt>Condition</dt><dd><span class="pill pill--xs" [ngClass]="conditionTone(d.condition)">{{ d.condition }}</span></dd>
+          <dt>Lifecycle state</dt><dd>{{ d.lifecycleState }} <span class="muted">(from Asset Lifecycle)</span></dd>
+          <dt>Criticality</dt><dd>{{ d.criticality }} <span class="muted">(business impact)</span></dd>
+          <dt>Health score</dt><dd>{{ d.healthScore != null && d.lifecycleState === 'In Service' ? d.healthScore + '%' : 'Not Assessed' }} <span class="muted">(calculated)</span></dd>
           <ng-container *ngIf="dimensionsOf(d) as dim">
-            <dt>Custody status<app-src [code]="'LM'"></app-src></dt><dd>{{ dim.custodyStatus }} <span class="muted">(Movement &amp; Custody)</span></dd>
-            <dt>Tracking status<app-src [code]="'FD'"></app-src></dt><dd>{{ dim.trackingStatus }} <span class="muted">(Tracking &amp; IoT)</span></dd>
-            <dt>Verification status<app-src [code]="'BE'"></app-src></dt><dd>{{ dim.verificationStatus }} <span class="muted">(Audit &amp; Verification)</span></dd>
+            <dt>Custody status</dt><dd>{{ dim.custodyStatus }} <span class="muted">(Movement &amp; Custody)</span></dd>
+            <dt>Tracking status</dt><dd>{{ dim.trackingStatus }} <span class="muted">(Tracking &amp; IoT)</span></dd>
+            <dt>Verification status</dt><dd>{{ dim.verificationStatus }} <span class="muted">(Audit &amp; Verification)</span></dd>
           </ng-container>
-          <dt>Last assessment<app-src [code]="'BE'"></app-src></dt><dd>{{ formatDate(d.lastAssessmentDate) }}</dd>
-          <dt>Assessment source<app-src [code]="'FE'"></app-src></dt><dd>{{ d.lastAssessmentSource || '-' }} <span class="muted">(Maintenance / Inspection / Manual / IoT)</span></dd>
-          <dt>Next assessment due<app-src [code]="'BE'"></app-src></dt><dd>{{ formatDate(d.nextAssessmentDue) }} <span class="pill pill--xs" [ngClass]="dueClass(d)">{{ dueState(d) }}</span></dd>
+          <dt>Last assessment</dt><dd>{{ formatDate(d.lastAssessmentDate) }}</dd>
+          <dt>Assessment source</dt><dd>{{ d.lastAssessmentSource || '-' }} <span class="muted">(Maintenance / Inspection / Manual / IoT)</span></dd>
+          <dt>Next assessment due</dt><dd>{{ formatDate(d.nextAssessmentDue) }} <span class="pill pill--xs" [ngClass]="dueClass(d)">{{ dueState(d) }}</span></dd>
           <dt>Open issues / WOs</dt><dd>{{ d.openIssues }}</dd>
           <dt>Last updated by</dt><dd>{{ d.lastUpdatedBy || '-' }}</dd>
         </dl>

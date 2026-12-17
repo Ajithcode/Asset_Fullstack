@@ -238,6 +238,8 @@ main.layout-content:not(#p360) .tabs > button {
   border-radius: 6px;
   padding: 5px 12px;
   font-size: 12px;
+  /* one weight for every tab: the active tab is marked by its box and colour, so switching tabs never shifts the text */
+  font-weight: 500;
   color: var(--p360-text-3);
   box-shadow: none;
 }
@@ -280,6 +282,11 @@ main.layout-content:not(#p360) :is(.tab, .cp-tab, .dp-tab, .aa-tab, .seg-btn, .s
   background: var(--p360-card);
   border-color: var(--p360-primary);
   color: var(--p360-primary);
+  font-weight: 500;
+}
+
+/* One weight for every tab (link tabs and pill tabs too), so the active tab never changes width when it is selected */
+main.layout-content:not(#p360) :is(.tabs > :is(button, a), .tab, .cp-tab, .dp-tab, .aa-tab, .seg-btn, .seg > button) {
   font-weight: 500;
 }
 

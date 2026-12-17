@@ -63,7 +63,6 @@
 
           <div class="nav-dropdown" *ngIf="isInlineOpen(item.label)">
             <ng-container *ngFor="let child of item.children">
-              <div class="nav-dropdown-heading" *ngIf="child.heading && !searching">{{ child.heading }}</div>
               <a
                 *ngIf="!child.children"
                 [routerLink]="child.path"

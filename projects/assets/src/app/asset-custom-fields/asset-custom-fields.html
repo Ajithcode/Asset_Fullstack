@@ -21,6 +21,10 @@
       <p>{{ meta.subtitle }}</p>
     </div>
     <div class="header-actions">
+      <button type="button" class="btn btn-soft" (click)="historyOpen = true" title="Schema version history">
+        <lucide-icon [img]="icons.History" [size]="16"></lucide-icon>
+        Schema v{{ schemaVersion }}
+      </button>
       <label class="btn btn-soft" [title]="'Import ' + headerNoun.toLowerCase() + ' from a JSON file exported here'">
         <lucide-icon [img]="icons.Upload" [size]="16"></lucide-icon>
         Import {{ headerNoun }}
@@ -34,31 +38,6 @@
         <lucide-icon [img]="icons.Plus" [size]="16"></lucide-icon>
         {{ addLabel }}
       </button>
-    </div>
-  </div>
-
-  <!-- Shared engine, standard-field rule and data-source legend (review 4.10 / §11) -->
-  <div class="card cf-engine">
-    <div class="cf-engine-row">
-      <lucide-icon [img]="icons.Info" [size]="16"></lucide-icon>
-      <span class="grow">
-        Uses the shared <strong>Dynamic Field Configuration engine</strong> (Administration) — definitions, validation and API keys are common with other modules.
-      </span>
-      <button type="button" class="btn btn-soft btn-sm" (click)="historyOpen = true" title="Schema version history">
-        <lucide-icon [img]="icons.History" [size]="15"></lucide-icon>
-        Schema v{{ schemaVersion }}
-      </button>
-    </div>
-    <div class="cf-engine-row cf-engine-row--warn">
-      <lucide-icon [img]="icons.Lock" [size]="15"></lucide-icon>
-      <span>
-        Standard asset-master fields — <strong>Warranty Expiry</strong> (Warranty &amp; Contracts), <strong>Asset Condition</strong> (Condition Service),
-        <strong>Installation Date</strong> (Registration / Lifecycle), Operational Status, Health Score, Lifecycle Stage, Book Value — are owned by their modules and cannot be recreated as custom fields.
-      </span>
-    </div>
-    <div class="ds-legend" aria-label="Data source legend">
-      <span class="ds-legend-title">Data source:</span>
-      <span *ngFor="let s of sourceLegend" class="ds-legend-item"><span class="ds-tag" [ngClass]="'ds-tag--' + s.code.toLowerCase()">{{ s.code }}</span>{{ s.label }}</span>
     </div>
   </div>
 
@@ -147,7 +126,6 @@
               <th *ngIf="activeTab === 'category'">Applies To</th>
               <th *ngIf="activeTab === 'asset' || activeTab === 'category'">Category</th>
               <th *ngIf="activeTab === 'component'">Field Group</th>
-              <th title="Data source of the value">Source</th>
               <th>Required</th>
               <th>Status</th>
               <th class="col-actions">Actions</th>
@@ -165,7 +143,7 @@
               </td>
               <td class="col-num">{{ rangeStart + i }}</td>
               <td class="mono">{{ f.name }}</td>
-              <td>{{ f.label }}</td>
+              <td>{{ f.label }} <lucide-icon *ngIf="f.visibleWhenField" class="row-flag" [img]="icons.Eye" [size]="13" [attr.title]="'Visible when ' + f.visibleWhenField + ' = ' + f.visibleWhenValue"></lucide-icon></td>
               <td *ngIf="activeTab === 'component'" class="muted">{{ f.appliesTo }}</td>
               <td *ngIf="activeTab === 'compound'">{{ usedIn(f) }}</td>
               <td *ngIf="activeTab === 'compound'"><span class="part-chips"><span *ngFor="let p of f.parts" class="part-chip">{{ p }}</span></span></td>
@@ -178,10 +156,6 @@
                 <span *ngIf="f.inherit" class="inherit-chip" title="Inherited by sub-categories and asset types">Inherited ↓</span>
               </td>
               <td *ngIf="activeTab === 'asset' || activeTab === 'category' || activeTab === 'component'" [class.muted]="!f.group">{{ f.group || 'Unassigned' }}</td>
-              <td>
-                <span class="ds-tag" [ngClass]="'ds-tag--' + fieldSource(f).toLowerCase()" [title]="f.integrationSource ? 'From ' + f.integrationSource : f.formula ? 'Calculated: ' + f.formula : ''">{{ fieldSource(f) }}</span>
-                <lucide-icon *ngIf="f.visibleWhenField" class="row-flag" [img]="icons.Eye" [size]="13" [attr.title]="'Visible when ' + f.visibleWhenField + ' = ' + f.visibleWhenValue"></lucide-icon>
-              </td>
               <td>{{ f.required ? 'Yes' : 'No' }}</td>
               <td><span class="pill" [class.pill--active]="f.status === 'Active'" [class.pill--inactive]="f.status === 'Inactive'"><span class="dot"></span>{{ f.status }}</span></td>
               <td class="col-actions" (click)="$event.stopPropagation()">
@@ -361,7 +335,7 @@
         </label>
 
         <label *ngIf="form.type === 'Calculated'" class="field">
-          <span class="field-label">Formula <em>*</em> <span class="ds-tag ds-tag--be">BE</span></span>
+          <span class="field-label">Formula <em>*</em></span>
           <input class="control mono" name="formula" [(ngModel)]="form.formula" [class.is-invalid]="formSubmitted && !!formulaError" placeholder="{fuel_tank_capacity} / {fuel_burn_rate}" />
           <span *ngIf="formSubmitted && formulaError; else formulaHint" class="error">{{ formulaError }}</span>
           <ng-template #formulaHint><span class="hint">Calculated by the backend; read-only on the asset form. Reference other fields by name in braces, as in the example.</span></ng-template>
@@ -470,7 +444,7 @@
                 <option *ngFor="let a of sampleAssets" [value]="a">{{ a }}</option>
               </select>
               <input *ngSwitchCase="'File'" class="control" disabled value="" placeholder="Not available for file fields" aria-label="Default value" />
-              <input *ngSwitchCase="'Calculated'" class="control" disabled value="" placeholder="Value calculated by the backend (BE)" aria-label="Default value" />
+              <input *ngSwitchCase="'Calculated'" class="control" disabled value="" placeholder="Value calculated automatically" aria-label="Default value" />
               <input *ngSwitchCase="'Read-only Integration'" class="control" disabled value="" placeholder="Value synced from the source system" aria-label="Default value" />
               <input *ngSwitchDefault class="control" name="defaultValue" [(ngModel)]="form.defaultValue" maxlength="120" aria-label="Default value" />
             </ng-container>

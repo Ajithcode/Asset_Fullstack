@@ -216,20 +216,20 @@
         <button type="button" class="link-btn" (click)="openDetailsEdit()"><lucide-icon [img]="icons.Pencil" [size]="14"></lucide-icon>Edit</button>
       </header>
       <dl class="details">
-        <dt>Health Score<app-src [code]="'BE'"></app-src></dt><dd>{{ h.score }} / 100</dd>
+        <dt>Health Score</dt><dd>{{ h.score }} / 100</dd>
         <ng-container *ngIf="model as m">
-          <dt>Health Status<app-src [code]="'BE'"></app-src></dt><dd><span class="pill pill--xs" [ngClass]="m.statusTone ? 'pill--' + m.statusTone : ''"><span class="dot"></span>{{ m.status }}</span> <small class="muted">action band</small></dd>
-          <dt>Health Grade<app-src [code]="'BE'"></app-src></dt><dd><b>{{ m.grade }}</b> <small class="muted">A–E score band</small></dd>
-          <dt>Calculation Date<app-src [code]="'BE'"></app-src></dt><dd>{{ m.calculationDate ? (m.calculationDate | date: 'dd MMM yyyy') : '-' }}</dd>
-          <dt>Assessment Date<app-src [code]="'LM'"></app-src></dt><dd>{{ m.assessmentDate ? (m.assessmentDate | date: 'dd MMM yyyy') : '-' }}</dd>
+          <dt>Health Status</dt><dd><span class="pill pill--xs" [ngClass]="m.statusTone ? 'pill--' + m.statusTone : ''"><span class="dot"></span>{{ m.status }}</span> <small class="muted">action band</small></dd>
+          <dt>Health Grade</dt><dd><b>{{ m.grade }}</b> <small class="muted">A–E score band</small></dd>
+          <dt>Calculation Date</dt><dd>{{ m.calculationDate ? (m.calculationDate | date: 'dd MMM yyyy') : '-' }}</dd>
+          <dt>Assessment Date</dt><dd>{{ m.assessmentDate ? (m.assessmentDate | date: 'dd MMM yyyy') : '-' }}</dd>
         </ng-container>
-        <dt>Next Assessment<app-src [code]="'BE'"></app-src></dt>
+        <dt>Next Assessment</dt>
         <dd [class.text-danger]="isOverdue(h.nextAssessment)">{{ h.nextAssessment ? (h.nextAssessment | date: 'dd MMM yyyy') : '-' }}</dd>
         <ng-container *ngIf="model as m">
-          <dt>Input Coverage<app-src [code]="'BE'"></app-src></dt><dd>{{ m.coverage }}%</dd>
-          <dt>Score Confidence<app-src [code]="'BE'"></app-src></dt><dd>{{ m.confidence }}</dd>
-          <dt>Health Trend<app-src [code]="'BE'"></app-src></dt><dd>{{ m.trend }}</dd>
-          <dt>Calculation Method<app-src [code]="'BE'"></app-src></dt><dd>{{ m.method }}</dd>
+          <dt>Input Coverage</dt><dd>{{ m.coverage }}%</dd>
+          <dt>Score Confidence</dt><dd>{{ m.confidence }}</dd>
+          <dt>Health Trend</dt><dd>{{ m.trend }}</dd>
+          <dt>Calculation Method</dt><dd>{{ m.method }}</dd>
         </ng-container>
         <dt>Assessed By</dt><dd>{{ h.assessedBy }}</dd>
         <dt>Assessment Method</dt><dd>{{ h.method }}</dd>

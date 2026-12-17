@@ -26,16 +26,30 @@
   min-width: 0;
 }
 
-/* Fills the screen below the app's top bar (12px + 52px bar + 9px gap) so the action bar sits at the bottom */
+/*
+ * Fills the screen below the app's header exactly (header + the page area's 18px top and 24px bottom padding), so only
+ * .reg-scroll scrolls and the action bar sits at the bottom - the page itself never adds a second scrollbar.
+ */
 .reg-page {
+  --reg-chrome: calc(var(--piq-topbar-h, 62px) + 42px);
   position: relative;
   display: flex;
   flex-direction: column;
-  height: calc((100vh / var(--app-zoom, 1)) - 73px);
+  height: calc((100vh / var(--app-zoom, 1)) - var(--reg-chrome));
   min-height: 480px;
 }
 
+/* Small screens: the page area's padding is 16px all round */
+@media (max-width: 720px) {
+  .reg-page {
+    --reg-chrome: calc(var(--piq-topbar-h, 62px) + 32px);
+  }
+}
+
+/* position: relative keeps absolutely placed bits (clear buttons, status dots, counters, screen-reader labels) inside
+   this scroll area; without it they hang below the page and the app's content area shows a second scrollbar */
 .reg-scroll {
+  position: relative;
   flex: 1 1 auto;
   min-height: 0;
   overflow-y: auto;

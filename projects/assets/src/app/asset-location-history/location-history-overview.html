@@ -71,10 +71,8 @@
     </div>
   </div>
 
-  <!-- Data-source legend (review: common rules) -->
-  <div class="ds-legend" aria-label="Data source legend">
-    <strong>Data source:</strong>
-    <span *ngFor="let d of dataSources"><span class="ds" [ngClass]="'ds-' + d.code.toLowerCase()">{{ d.code }}</span>{{ d.label }}</span>
+  <!-- Offline-tracker note -->
+  <div class="lh-note-row">
     <span class="ds-note"><lucide-icon [img]="icons.Info" [size]="14"></lucide-icon>Offline trackers ({{ offlineCount }}) show a <em>Last Known Location</em> instead of the current one.</span>
   </div>
 
@@ -131,11 +129,11 @@
         <thead>
           <tr>
             <th>Asset</th>
-            <th>Assigned Location <span class="ds ds-lm" title="Linked Master: Assignment">LM</span></th>
-            <th>Observed Location <span class="ds ds-fd" title="Field Device / Location Engine">FD</span></th>
+            <th>Assigned Location</th>
+            <th>Observed Location</th>
             <th>Source &amp; Confidence</th>
             <th>Observed Since</th>
-            <th>Verification <span class="ds ds-be" title="Backend: verification rules">BE</span></th>
+            <th>Verification</th>
             <th class="c-recon-act">Resolve</th>
           </tr>
         </thead>
@@ -206,12 +204,12 @@
               <th>Asset Name</th>
               <th>Asset Type</th>
               <th>Site</th>
-              <th>Current Location <span class="ds ds-fd" title="Field Device / Location Engine">FD</span></th>
-              <th>Previous Location <span class="ds ds-be" title="Backend: from accepted history">BE</span></th>
+              <th>Current Location</th>
+              <th>Previous Location</th>
               <th><button type="button" class="sort" (click)="sortBy('last')">Last Movement<lucide-icon [img]="icons.ArrowUpDown" [size]="13"></lucide-icon></button></th>
               <th>Source</th>
-              <th>Last Detected <span class="ds ds-fd" title="Field Device: last tag read or scan">FD</span></th>
-              <th>Verification <span class="ds ds-be" title="Backend: explicit verification rules">BE</span></th>
+              <th>Last Detected</th>
+              <th>Verification</th>
               <th>Status</th>
               <th class="c-act">Actions</th>
             </tr>
@@ -282,7 +280,6 @@
       </div>
 
       <!-- Location-change events -->
-      <p *ngIf="tab === 'events'" class="info-note"><lucide-icon [img]="icons.Info" [size]="16"></lucide-icon><span>Only <strong>accepted location-change events</strong> are recorded here: a new zone confirmed by the Location Engine (stable for the dwell threshold), a scan, an authorised manual entry or an ERP/MES transaction. Individual BLE / GPS transmissions stay in Tracking &amp; Telemetry.</span></p>
       <div *ngIf="tab === 'events'" class="table-wrap">
         <table class="lo-table">
           <thead>
@@ -422,23 +419,23 @@
       <p class="drawer-sub"><strong>{{ d.row.asset.name }}</strong> · {{ modelOf(d.row.asset) }} · {{ d.row.asset.type }}</p>
       <div *ngIf="!d.row.online" class="lk-banner"><lucide-icon [img]="icons.TriangleAlert" [size]="16"></lucide-icon>Tracker offline since {{ fmtStamp(d.row.lastDetected) }}: showing the Last Known Location.</div>
       <dl class="dkv">
-        <dt>Asset ID &amp; Name <span class="ds ds-lm">LM</span></dt><dd>{{ d.row.asset.tag }} · {{ d.row.asset.name }}</dd>
-        <dt>{{ d.row.online ? 'Current Location' : 'Last Known Location' }} <span class="ds ds-fd">FD</span></dt><dd>{{ d.row.current.place.name }}</dd>
-        <dt>Previous Location <span class="ds ds-be">BE</span></dt><dd>{{ d.row.previous || '—' }}</dd>
-        <dt>Site / Building / Floor / Zone <span class="ds ds-lm">LM</span></dt><dd>{{ d.row.current.place.site }} / {{ d.building }} / {{ d.floor }} / {{ d.row.current.place.zone }}</dd>
-        <dt>Location Source <span class="ds" [ngClass]="d.row.current.m.source === 'ERP/MES Sync' ? 'ds-ext' : d.row.current.m.source === 'Manual Update' ? 'ds-fe' : 'ds-fd'">{{ d.row.current.m.source === 'ERP/MES Sync' ? 'EXT' : d.row.current.m.source === 'Manual Update' ? 'FE' : 'FD' }}</span></dt>
+        <dt>Asset ID &amp; Name</dt><dd>{{ d.row.asset.tag }} · {{ d.row.asset.name }}</dd>
+        <dt>{{ d.row.online ? 'Current Location' : 'Last Known Location' }}</dt><dd>{{ d.row.current.place.name }}</dd>
+        <dt>Previous Location</dt><dd>{{ d.row.previous || '—' }}</dd>
+        <dt>Site / Building / Floor / Zone</dt><dd>{{ d.row.current.place.site }} / {{ d.building }} / {{ d.floor }} / {{ d.row.current.place.zone }}</dd>
+        <dt>Location Source</dt>
         <dd><span class="src" [ngClass]="sourceClass(d.row.current.m.source)">{{ sourceShort(d.row.current.m.source) }}</span> · recorded by {{ d.row.current.m.by }}</dd>
-        <dt>Last Movement <span class="ds ds-be">BE</span></dt><dd>{{ fmtStamp(d.row.current.m.at) }} · {{ d.row.current.m.remarks }}</dd>
-        <dt>Last Detected Time <span class="ds ds-fd">FD</span></dt><dd>{{ fmtStamp(d.row.lastDetected) }} <span class="trk" [class.trk-off]="!d.row.online"><i></i>{{ d.row.online ? 'Online' : 'Offline' }}</span></dd>
-        <dt>Coordinates <span class="ds ds-fd">FD</span></dt><dd>{{ d.row.current.place.lat | number: '1.5-5' }}, {{ d.row.current.place.lng | number: '1.5-5' }}</dd>
-        <dt>Verification Status <span class="ds ds-be">BE</span></dt><dd><span class="ver" [ngClass]="verifyClass(d.row.verify.status)">{{ d.row.verify.status }}</span><small class="block">{{ d.row.verify.rule }}</small></dd>
-        <dt>Accuracy &amp; Confidence <span class="ds ds-be">BE</span></dt><dd>{{ d.accuracy }} · {{ d.confidence === null ? 'User-declared (no device confidence)' : d.confidence + '% confidence' }}</dd>
-        <dt>Dwell Time (here) <span class="ds ds-be">BE</span></dt><dd>{{ fmtDwell(d.dwellNow) }}</dd>
-        <dt>Assigned Location <span class="ds ds-lm">LM</span></dt><dd>{{ d.assigned.name }} <small class="block">from Assignment · {{ d.assigned.name === d.row.current.place.name ? 'matches observed' : 'differs from observed (see Location Reconciliation)' }}</small></dd>
-        <dt>Location History <span class="ds ds-be">BE</span></dt><dd>{{ d.row.changes }} accepted changes · <button type="button" class="link-btn" (click)="detailTag = ''; open(d.row.asset.tag)">Open history</button></dd>
+        <dt>Last Movement</dt><dd>{{ fmtStamp(d.row.current.m.at) }} · {{ d.row.current.m.remarks }}</dd>
+        <dt>Last Detected Time</dt><dd>{{ fmtStamp(d.row.lastDetected) }} <span class="trk" [class.trk-off]="!d.row.online"><i></i>{{ d.row.online ? 'Online' : 'Offline' }}</span></dd>
+        <dt>Coordinates</dt><dd>{{ d.row.current.place.lat | number: '1.5-5' }}, {{ d.row.current.place.lng | number: '1.5-5' }}</dd>
+        <dt>Verification Status</dt><dd><span class="ver" [ngClass]="verifyClass(d.row.verify.status)">{{ d.row.verify.status }}</span><small class="block">{{ d.row.verify.rule }}</small></dd>
+        <dt>Accuracy &amp; Confidence</dt><dd>{{ d.accuracy }} · {{ d.confidence === null ? 'User-declared (no device confidence)' : d.confidence + '% confidence' }}</dd>
+        <dt>Dwell Time (here)</dt><dd>{{ fmtDwell(d.dwellNow) }}</dd>
+        <dt>Assigned Location</dt><dd>{{ d.assigned.name }} <small class="block">from Assignment · {{ d.assigned.name === d.row.current.place.name ? 'matches observed' : 'differs from observed (see Location Reconciliation)' }}</small></dd>
+        <dt>Location History</dt><dd>{{ d.row.changes }} accepted changes · <button type="button" class="link-btn" (click)="detailTag = ''; open(d.row.asset.tag)">Open history</button></dd>
       </dl>
 
-      <h3 class="drawer-h"><lucide-icon [img]="icons.Tags" [size]="16"></lucide-icon>Tag Association History <span class="ds ds-fd">FD</span><small>from Tracking &amp; IoT (read-only)</small></h3>
+      <h3 class="drawer-h"><lucide-icon [img]="icons.Tags" [size]="16"></lucide-icon>Tag Association History<small>from Tracking &amp; IoT (read-only)</small></h3>
       <table class="lo-table tag-table">
         <thead><tr><th>Tag / Device</th><th>Technology</th><th>Linked</th><th>Unlinked</th><th>Note</th></tr></thead>
         <tbody>

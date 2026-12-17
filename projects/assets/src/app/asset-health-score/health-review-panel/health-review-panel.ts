@@ -2,7 +2,7 @@ import { Component, Input, OnChanges, OnInit } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { AssetDetail, loadAssetDetail } from '../../asset-details/asset-details';
-import { AssessmentCountsStrip, SourceLegend, SourceTag } from '../../asset-status-condition-overview/review/review-bits';
+import { AssessmentCountsStrip } from '../../asset-status-condition-overview/review/review-bits';
 import {
   DEFAULT_HEALTH_WEIGHTS,
   HEALTH_GRADES,
@@ -37,7 +37,7 @@ interface LimitRow {
 @Component({
   selector: 'app-health-review-panel',
   standalone: true,
-  imports: [CommonModule, FormsModule, SourceTag, SourceLegend, AssessmentCountsStrip],
+  imports: [CommonModule, FormsModule, AssessmentCountsStrip],
   templateUrl: './health-review-panel.html',
   styleUrls: [
     '../../asset-status-condition/asset-status-condition.css',
