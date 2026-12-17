@@ -1,5 +1,4 @@
 using System.Globalization;
-using System.Text;
 using A360.Security;
 
 namespace A360.SharedPlatform.Api.RbacSecurityEngine.AuditLog;
@@ -19,58 +18,166 @@ public static class RbacAuditEndpoints
     {
         var group = routes.MapGroup("/api/rbac-engine/audit-log").WithTags("RBAC & Security Engine · Audit Log");
         group.MapGet("", SearchAsync).WithName("GetRbacAuditLog");
-        group.MapGet("/options", () => Results.Ok(new { Categories = RbacAuditCategories.All, Outcomes = RbacAuditOutcomes.All })).WithName("GetRbacAuditOptions");
+        group.MapGet("/options", OptionsAsync).WithName("GetRbacAuditOptions");
         group.MapGet("/summary", SummaryAsync).WithName("GetRbacAuditSummary");
         group.MapGet("/export", ExportAsync).WithName("ExportRbacAuditLog");
         group.MapGet("/verify", VerifyAsync).WithName("VerifyRbacAuditLog");
+        group.MapGet("/retention", RetentionAsync).WithName("GetRbacAuditRetention");
+        group.MapPut("/retention", SaveRetentionAsync).WithName("SaveRbacAuditRetention");
+        group.MapPost("/retention/apply", ApplyRetentionAsync).WithName("ApplyRbacAuditRetention");
         group.MapGet("/{id}", GetAsync).WithName("GetRbacAuditEntry");
         group.MapPost("", RecordAsync).WithName("RecordRbacAuditEntry");
     }
 
+    /// <summary>
+    /// The filters of the log. <c>area</c> is a Module / Area value: an area of the engine (Users, Roles &amp; Permissions, …)
+    /// picks its category, anything else a module. <c>range</c> is today, 7d, 30d, 90d or all (from / to win when given).
+    /// </summary>
     private static RbacAuditQuery Query(
-        string? clientId, string? category, string? action, string? outcome, string? actor, string? module, string? entityType, string? entityId, string? search,
-        DateTime? from, DateTime? to, int limit) =>
-        new(clientId, category, action, outcome, actor, module, entityType, entityId, search, from?.ToUniversalTime(), to?.ToUniversalTime(), limit);
+        string? clientId, string? category, string? action, string? outcome, string? actor, string? module, string? area, string? entityType, string? entityId,
+        string? search, string? range, DateTime? from, DateTime? to, int limit, int skip = 0, string? sort = null, bool descending = true)
+    {
+        if (RbacText.Clean(area) is { } picked)
+        {
+            var categoryOfArea = RbacAuditCategories.All.FirstOrDefault(c => c != RbacAuditCategories.Access && c != RbacAuditCategories.External
+                && RbacAuditCategories.AreaOf(c, null).Equals(picked, StringComparison.OrdinalIgnoreCase));
+            if (categoryOfArea is not null) category ??= categoryOfArea;
+            else module ??= picked;
+        }
 
+        var start = from?.ToUniversalTime() ?? (range?.Trim().ToLowerInvariant() switch
+        {
+            "today" => DateTime.UtcNow.Date,
+            "7d" => DateTime.UtcNow.AddDays(-7),
+            "30d" => DateTime.UtcNow.AddDays(-30),
+            "90d" => DateTime.UtcNow.AddDays(-90),
+            _ => (DateTime?)null
+        });
+        return new(clientId, category, action, outcome, actor, module, entityType, entityId, search, start, to?.ToUniversalTime(), limit, skip, sort, descending);
+    }
+
+    /// <summary>An entry with its Module / Area as the log shows it (module keys turned into names).</summary>
+    private static object Row(RbacAuditEntry e, IReadOnlyDictionary<string, string> moduleNames) => new
+    {
+        e.Id, e.Sequence, Timestamp = e.At, User = e.Actor, e.ActorIsService, e.Category, e.Action, e.Outcome, e.Module,
+        Area = RbacAuditCategories.AreaOf(e.Category, e.Module is { } key ? moduleNames.GetValueOrDefault(key, key) : null),
+        e.EntityType, e.EntityId, e.EntityName, e.Details, e.Changes, e.IpAddress, e.UserAgent, e.Hash
+    };
+
+    private static async Task<Dictionary<string, string>> ModuleNamesAsync(RbacModuleRepository modules, string? clientId, CancellationToken cancellationToken) =>
+        (await modules.SearchAsync(clientId, null, null, cancellationToken)).GroupBy(m => m.Key).ToDictionary(g => g.Key, g => g.First().Name);
+
+    /// <summary>A page of the log (newest first unless sorted by another column: at, actor, action, ip_address, outcome).</summary>
     private static Task<IResult> SearchAsync(
-        string? category, string? action, string? outcome, string? actor, string? module, string? entityType, string? entityId, string? search, DateTime? from,
-        DateTime? to, int? limit, HttpContext context, RbacAuditRepository audit, ICurrentUserAccessor currentUser, ICallerAccessProvider access,
-        CancellationToken cancellationToken) =>
-        PlatformAccess.RunAsync(context, currentUser, access, cancellationToken, async caller =>
-            Results.Ok(await audit.SearchAsync(Query(caller.ClientId, category, action, outcome, actor, module, entityType, entityId, search, from, to,
-                Math.Clamp(limit ?? 200, 1, 1000)), cancellationToken)), A360Actions.View);
-
-    private static Task<IResult> GetAsync(
-        string id, HttpContext context, RbacAuditRepository audit, ICurrentUserAccessor currentUser, ICallerAccessProvider access, CancellationToken cancellationToken) =>
-        PlatformAccess.RunAsync(context, currentUser, access, cancellationToken, async caller =>
-            await audit.GetAsync(id, caller.ClientId, cancellationToken) is { } entry ? Results.Ok(entry) : Results.NotFound(), A360Actions.View);
-
-    /// <summary>Entries per category, outcome and action over the last <c>days</c> (default 30).</summary>
-    private static Task<IResult> SummaryAsync(
-        int? days, HttpContext context, RbacAuditRepository audit, ICurrentUserAccessor currentUser, ICallerAccessProvider access, CancellationToken cancellationToken) =>
+        string? category, string? action, string? outcome, string? actor, string? module, string? area, string? entityType, string? entityId, string? search,
+        string? range, DateTime? from, DateTime? to, int? page, int? pageSize, int? limit, string? sort, bool? descending, HttpContext context, RbacAuditRepository audit,
+        RbacModuleRepository modules, ICurrentUserAccessor currentUser, ICallerAccessProvider access, CancellationToken cancellationToken) =>
         PlatformAccess.RunAsync(context, currentUser, access, cancellationToken, async caller =>
         {
-            var since = DateTime.UtcNow.AddDays(-Math.Clamp(days ?? 30, 1, 366));
+            var (number, size, skip) = RbacPage<object>.Of(page, pageSize ?? limit, 25, 1000);
+            var (items, total) = await audit.PageAsync(Query(caller.ClientId, category, action, outcome, actor, module, area, entityType, entityId, search, range, from, to,
+                size, skip, sort, descending ?? true), cancellationToken);
+            var names = await ModuleNamesAsync(modules, caller.ClientId, cancellationToken);
+            return Results.Ok(new RbacPage<object>(items.Select(e => Row(e, names)).ToList(), total, number, size));
+        }, A360Actions.View);
+
+    private static Task<IResult> OptionsAsync(
+        HttpContext context, RbacAuditRepository audit, RbacModuleRepository modules, ICurrentUserAccessor currentUser, ICallerAccessProvider access,
+        CancellationToken cancellationToken) =>
+        PlatformAccess.RunAsync(context, currentUser, access, cancellationToken, async caller =>
+        {
+            var names = await ModuleNamesAsync(modules, caller.ClientId, cancellationToken);
+            var used = await audit.DistinctAsync(caller.ClientId, "module", cancellationToken);
             return Results.Ok(new
             {
-                Since = since,
-                ByCategory = await audit.CountByAsync(caller.ClientId, since, "category", cancellationToken),
-                ByOutcome = await audit.CountByAsync(caller.ClientId, since, "outcome", cancellationToken),
-                ByAction = await audit.CountByAsync(caller.ClientId, since, "action", cancellationToken)
+                Categories = RbacAuditCategories.All, Outcomes = RbacAuditOutcomes.All, Actions = await audit.DistinctAsync(caller.ClientId, "action", cancellationToken),
+                Areas = RbacAuditCategories.All.Where(c => c is not RbacAuditCategories.Access and not RbacAuditCategories.External).Select(c => RbacAuditCategories.AreaOf(c, null))
+                    .Concat(used.Select(m => names.GetValueOrDefault(m, m))).Distinct(StringComparer.OrdinalIgnoreCase).ToList(),
+                Modules = used.Select(m => new { Key = m, Name = names.GetValueOrDefault(m, m) }),
+                Ranges = new[] { "today", "7d", "30d", "90d", "all" }, SortFields = RbacAuditRepository.SortFields, ExportFormats = RbacExport.Formats
             });
         }, A360Actions.View);
 
-    private static Task<IResult> ExportAsync(
-        string? category, string? action, string? outcome, string? actor, string? module, string? entityType, string? entityId, string? search, DateTime? from,
-        DateTime? to, HttpContext context, RbacAuditRepository audit, RbacEngineSettings settings, ICurrentUserAccessor currentUser, ICallerAccessProvider access,
+    private static Task<IResult> GetAsync(
+        string id, HttpContext context, RbacAuditRepository audit, RbacModuleRepository modules, ICurrentUserAccessor currentUser, ICallerAccessProvider access,
         CancellationToken cancellationToken) =>
         PlatformAccess.RunAsync(context, currentUser, access, cancellationToken, async caller =>
+            await audit.GetAsync(id, caller.ClientId, cancellationToken) is { } entry
+                ? Results.Ok(Row(entry, await ModuleNamesAsync(modules, caller.ClientId, cancellationToken)))
+                : Results.NotFound(), A360Actions.View);
+
+    /// <summary>
+    /// The tiles for the filters chosen (total, successful with %, failed / denied with %, unique users, admin actions,
+    /// security events), and counts per category, outcome and action. Without a range: the last <c>days</c> (default 30;
+    /// range=all for everything).
+    /// </summary>
+    private static Task<IResult> SummaryAsync(
+        int? days, string? category, string? action, string? outcome, string? actor, string? module, string? area, string? search, string? range, DateTime? from,
+        DateTime? to, HttpContext context, RbacAuditRepository audit, ICurrentUserAccessor currentUser, ICallerAccessProvider access, CancellationToken cancellationToken) =>
+        PlatformAccess.RunAsync(context, currentUser, access, cancellationToken, async caller =>
         {
-            var entries = await audit.SearchAsync(Query(caller.ClientId, category, action, outcome, actor, module, entityType, entityId, search, from, to,
-                settings.MaxExportRows), cancellationToken);
-            return Results.File(Encoding.UTF8.GetPreamble().Concat(Encoding.UTF8.GetBytes(Csv(entries))).ToArray(), "text/csv",
-                $"security-audit-log-{DateTime.UtcNow:yyyyMMdd-HHmm}.csv");
+            var since = DateTime.UtcNow.AddDays(-Math.Clamp(days ?? 30, 1, 3660));
+            var query = Query(caller.ClientId, category, action, outcome, actor, module, area, null, null, search, range, from, to, 1);
+            if (query.From is null && !string.Equals(range, "all", StringComparison.OrdinalIgnoreCase)) query = query with { From = since };
+            var stats = await audit.StatsAsync(query, cancellationToken);
+            double Percent(long part) => stats.Total == 0 ? 0 : Math.Round(part * 100.0 / stats.Total, 1);
+            var countFrom = query.From ?? DateTime.MinValue;
+            return Results.Ok(new
+            {
+                Since = query.From, Until = query.To,
+                Tiles = new
+                {
+                    TotalLogEntries = stats.Total, SuccessfulEvents = stats.Successful, SuccessfulPercent = Percent(stats.Successful), FailedOrDenied = stats.FailedOrDenied,
+                    FailedOrDeniedPercent = Percent(stats.FailedOrDenied), stats.UniqueUsers, stats.AdminActions, stats.SecurityEvents
+                },
+                ByCategory = await audit.CountByAsync(caller.ClientId, countFrom, "category", cancellationToken),
+                ByOutcome = await audit.CountByAsync(caller.ClientId, countFrom, "outcome", cancellationToken),
+                ByAction = await audit.CountByAsync(caller.ClientId, countFrom, "action", cancellationToken)
+            });
         }, A360Actions.View);
+
+    /// <summary>The entries matching the filters as CSV (default) or Excel (format=xlsx). The export itself is audited.</summary>
+    private static Task<IResult> ExportAsync(
+        string? category, string? action, string? outcome, string? actor, string? module, string? area, string? entityType, string? entityId, string? search,
+        string? range, DateTime? from, DateTime? to, string? format, HttpContext context, RbacAuditRepository audit, RbacAuditTrail trail, RbacModuleRepository modules,
+        RbacEngineSettings settings, ICurrentUserAccessor currentUser, ICallerAccessProvider access, CancellationToken cancellationToken) =>
+        PlatformAccess.RunAsync(context, currentUser, access, cancellationToken, async caller =>
+        {
+            var entries = await audit.SearchAsync(Query(caller.ClientId, category, action, outcome, actor, module, area, entityType, entityId, search, range, from, to,
+                settings.MaxExportRows), cancellationToken);
+            var names = await ModuleNamesAsync(modules, caller.ClientId, cancellationToken);
+            await trail.RecordAsync(RbacAuditContext.Of(caller, context), caller.ClientId, new RbacAuditRecord(RbacAuditCategories.Settings, "Exported", "RbacAuditLog", null,
+                "Audit log", $"Exported {entries.Count} audit entries ({(string.Equals(format, "xlsx", StringComparison.OrdinalIgnoreCase) ? "Excel" : "CSV")})"), cancellationToken);
+            return RbacExport.File(format, "security-audit-log", CsvColumns, entries.Select(e => CsvRow(e, names)));
+        }, A360Actions.View);
+
+    private static Task<IResult> RetentionAsync(
+        HttpContext context, RbacSecurityService service, RbacAuditRepository audit, RbacEngineSettings settings, ICurrentUserAccessor currentUser,
+        ICallerAccessProvider access, CancellationToken cancellationToken) =>
+        PlatformAccess.RunAsync(context, currentUser, access, cancellationToken, async caller =>
+        {
+            var retention = (await service.GetAsync(caller.ClientId, cancellationToken)).AuditRetention;
+            var chain = RbacAuditRepository.ChainOf(caller.ClientId);
+            var oldest = await audit.FirstAsync(chain, cancellationToken);
+            var checkpoint = await audit.CheckpointAsync(chain, cancellationToken);
+            return Results.Ok(new
+            {
+                retention.Enabled, retention.RetentionDays, MinimumDays = settings.MinRetentionDays, retention.LastAppliedAt, retention.LastRemoved,
+                OldestEntryAt = oldest?.At, RemovedInAll = checkpoint?.PurgedTotal ?? 0
+            });
+        }, A360Actions.View);
+
+    private static Task<IResult> SaveRetentionAsync(
+        SaveRbacRetentionRequest request, HttpContext context, RbacSecurityService service, ICurrentUserAccessor currentUser, ICallerAccessProvider access,
+        CancellationToken cancellationToken) =>
+        RbacEndpoint.RunAsync(context, currentUser, access, cancellationToken, async caller =>
+            Results.Ok((await service.SaveRetentionAsync(request, caller.ClientId, RbacAuditContext.Of(caller, context), cancellationToken)).AuditRetention), A360Actions.Edit);
+
+    /// <summary>Removes entries older than the retention days now (deleting needs the delete permission).</summary>
+    private static Task<IResult> ApplyRetentionAsync(
+        HttpContext context, RbacSecurityService service, ICurrentUserAccessor currentUser, ICallerAccessProvider access, CancellationToken cancellationToken) =>
+        PlatformAccess.RunAsync(context, currentUser, access, cancellationToken, async caller =>
+            Results.Ok(await service.ApplyRetentionAsync(caller.ClientId, RbacAuditContext.Of(caller, context), true, cancellationToken)), A360Actions.Delete);
 
     /// <summary>Whether the client's audit trail is complete and unchanged.</summary>
     private static Task<IResult> VerifyAsync(
@@ -115,29 +222,17 @@ public static class RbacAuditEndpoints
             return Results.Created($"/api/rbac-engine/audit-log/{entry.Id}", entry);
         }, A360Actions.Create);
 
-    public static string Csv(IEnumerable<RbacAuditEntry> entries)
-    {
-        var csv = new StringBuilder("Sequence,At (UTC),Actor,Category,Action,Outcome,Module,Entity type,Entity id,Entity,Details,Changes,IP address\r\n");
-        foreach (var e in entries)
-        {
-            var changes = string.Join("; ", e.Changes.Select(c => $"{c.Field}: {c.Before ?? "—"} → {c.After ?? "—"}"));
-            csv.AppendJoin(',', new[]
-            {
-                e.Sequence.ToString(CultureInfo.InvariantCulture), e.At.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture), e.Actor, e.Category, e.Action, e.Outcome,
-                e.Module, e.EntityType, e.EntityId, e.EntityName, e.Details, changes, e.IpAddress
-            }.Select(Cell)).Append("\r\n");
-        }
+    private static readonly string[] CsvColumns =
+        ["Sequence", "At (UTC)", "Actor", "Category", "Action", "Outcome", "Module / Area", "Entity type", "Entity id", "Entity", "Details", "Changes", "IP address"];
 
-        return csv.ToString();
-    }
+    private static string?[] CsvRow(RbacAuditEntry e, IReadOnlyDictionary<string, string>? names = null) =>
+    [
+        e.Sequence.ToString(CultureInfo.InvariantCulture), e.At.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture), e.Actor, e.Category, e.Action, e.Outcome,
+        RbacAuditCategories.AreaOf(e.Category, e.Module is { } key ? names?.GetValueOrDefault(key, key) ?? key : null), e.EntityType, e.EntityId, e.EntityName, e.Details,
+        string.Join("; ", e.Changes.Select(c => $"{c.Field}: {c.Before ?? "—"} → {c.After ?? "—"}")), e.IpAddress
+    ];
 
-    /// <summary>Quoted, and text that a spreadsheet would run as a formula made inert.</summary>
-    private static string Cell(string? value)
-    {
-        var text = value ?? "";
-        if (text.Length > 0 && text[0] is '=' or '+' or '-' or '@' or '\t' or '\r') text = "'" + text;
-        return "\"" + text.Replace("\"", "\"\"") + "\"";
-    }
+    public static string Csv(IEnumerable<RbacAuditEntry> entries) => RbacExport.Csv(CsvColumns, entries.Select(e => CsvRow(e)));
 
     private static string? Cut(string? text, int max) => text is null ? null : text.Length > max ? text[..max] : text;
 }

@@ -4,13 +4,16 @@ using A360.Security;
 
 namespace A360.SharedPlatform.Api.RbacSecurityEngine.ModuleAccess;
 
-public sealed record SaveRbacModuleRequest(string? Key, string? Name, string? Description, string? Category, List<string>? Actions, int? SortOrder);
+public sealed record SaveRbacModuleRequest(
+    string? Key, string? Name, string? Description, string? Category, List<string>? Actions, int? SortOrder, string? ParentKey = null, List<RbacModuleField>? Fields = null);
 
 public sealed record RbacModuleView(
-    string Id, string Key, string Name, string? Description, string? Category, IReadOnlyList<string> Actions, bool IsSystem, bool IsShared, bool Enabled, int SortOrder)
+    string Id, string Key, string Name, string? Description, string? Category, IReadOnlyList<string> Actions, bool IsSystem, bool IsShared, bool Enabled, int SortOrder,
+    string? ParentKey, IReadOnlyList<RbacModuleField> Fields, IReadOnlyList<string> SpecialActions)
 {
     public static RbacModuleView From(RbacModule m, bool enabled) =>
-        new(m.Id, m.Key, m.Name, m.Description, m.Category, m.Actions, m.IsSystem, m.ClientId is null, enabled, m.SortOrder);
+        new(m.Id, m.Key, m.Name, m.Description, m.Category, m.Actions, m.IsSystem, m.ClientId is null, enabled, m.SortOrder, m.ParentKey, m.Fields,
+            m.Actions.Where(RbacActions.IsSpecial).ToList());
 }
 
 /// <summary>
@@ -28,6 +31,7 @@ public static class RbacModuleAccessEndpoints
         group.MapGet("", SearchAsync).WithName("GetRbacModules");
         group.MapGet("/options", () => Results.Ok(new { StandardActions = RbacActions.Standard, Scopes = RbacScopes.Ordered, Statuses = RbacModuleStatus.All }))
             .WithName("GetRbacModuleOptions");
+        group.MapGet("/tree", TreeAsync).WithName("GetRbacModuleTree");
         group.MapGet("/{id}", GetAsync).WithName("GetRbacModule");
         group.MapPost("", CreateAsync).WithName("CreateRbacModule");
         group.MapPut("/{id}", UpdateAsync).WithName("UpdateRbacModule");
@@ -40,6 +44,23 @@ public static class RbacModuleAccessEndpoints
         var access = routes.MapGroup("/api/rbac-engine/access").WithTags("RBAC & Security Engine · Module Access");
         access.MapPost("/check", CheckAsync).WithName("CheckRbacAccess");
     }
+
+    /// <summary>Top-level modules with their sub-modules under them.</summary>
+    private static Task<IResult> TreeAsync(
+        HttpContext context, RbacAccessService accessService, ICurrentUserAccessor currentUser, ICallerAccessProvider access, CancellationToken cancellationToken) =>
+        PlatformAccess.RunAsync(context, currentUser, access, cancellationToken, async caller =>
+        {
+            var modules = await accessService.ModulesWithStateAsync(caller.ClientId, cancellationToken);
+            var keys = modules.Select(m => m.Module.Key).ToHashSet();
+            return Results.Ok(modules.Where(m => m.Module.ParentKey is null || !keys.Contains(m.Module.ParentKey))
+                .OrderBy(m => m.Module.SortOrder).ThenBy(m => m.Module.Name)
+                .Select(m => new
+                {
+                    Module = RbacModuleView.From(m.Module, m.Enabled),
+                    SubModules = modules.Where(c => c.Module.ParentKey == m.Module.Key).OrderBy(c => c.Module.SortOrder).ThenBy(c => c.Module.Name)
+                        .Select(c => RbacModuleView.From(c.Module, c.Enabled))
+                }));
+        }, A360Actions.View);
 
     private static Task<IResult> SearchAsync(
         string? category, string? search, HttpContext context, RbacModuleRepository modules, RbacAccessService accessService, ICurrentUserAccessor currentUser,
@@ -175,6 +196,12 @@ public static class RbacModuleAccessEndpoints
                 return Results.Conflict(new { message = $"{module.Name} is a standard module; disable it instead." });
             }
 
+            var children = await modules.CountChildrenAsync(module.Key, caller.ClientId, cancellationToken);
+            if (children > 0)
+            {
+                return Results.Conflict(new { message = $"{module.Name} still has {children} sub-module(s). Delete or move them first." });
+            }
+
             var used = await roles.CountUsingModuleAsync(module.Key, cancellationToken);
             if (used > 0)
             {
@@ -227,6 +254,30 @@ public static class RbacModuleAccessEndpoints
         foreach (var action in actions.Where(a => !RbacText.IsAction(a))) errors.Add("Actions", $"\"{action}\": actions are lower-case letters, digits or '-'");
         if (!actions.Contains(RbacActions.View)) errors.Add("Actions", "Every module has the view action");
 
+        // Sub-modules: one level, under a module the client can see.
+        var parentKey = request.ParentKey is null ? module.ParentKey : RbacText.Clean(request.ParentKey)?.ToLowerInvariant();
+        if (parentKey is not null)
+        {
+            var parent = await modules.GetByKeyAsync(parentKey, caller.ClientId, cancellationToken);
+            if (parentKey == key) errors.Add("ParentKey", "A module can't be its own sub-module");
+            else if (parent is null) errors.Add("ParentKey", $"There is no module {parentKey}");
+            else if (parent.ParentKey is not null) errors.Add("ParentKey", $"{parent.Name} is itself a sub-module; sub-modules go one level deep");
+            else if (module.Id is not null && await modules.CountChildrenAsync(module.Key, caller.ClientId, cancellationToken) > 0)
+                errors.Add("ParentKey", $"{module.Name} has sub-modules of its own, so it can't become one");
+        }
+
+        var fields = new List<RbacModuleField>();
+        foreach (var field in request.Fields ?? module.Fields)
+        {
+            var fieldKey = field.Key?.Trim() ?? "";
+            if (!RbacText.IsFieldKey(fieldKey)) { errors.Add("Fields", $"\"{fieldKey}\": field keys are letters, digits, '-', '_' or '.'"); continue; }
+            if (string.IsNullOrWhiteSpace(field.Label) || field.Label.Trim().Length > 100) { errors.Add("Fields", $"{fieldKey}: a label of at most 100 characters"); continue; }
+            fields.Add(new RbacModuleField { Key = fieldKey, Label = field.Label.Trim(), Sensitive = field.Sensitive });
+        }
+
+        if (fields.Count > 200) errors.Add("Fields", "At most 200 fields");
+        foreach (var duplicate in fields.GroupBy(f => f.Key, StringComparer.OrdinalIgnoreCase).Where(g => g.Count() > 1)) errors.Add("Fields", $"Field {duplicate.Key} is listed twice");
+
         if (errors.Count > 0)
         {
             return errors;
@@ -238,12 +289,14 @@ public static class RbacModuleAccessEndpoints
         module.Category = RbacText.Clean(request.Category);
         module.Actions = actions;
         module.SortOrder = request.SortOrder ?? module.SortOrder;
+        module.ParentKey = parentKey;
+        module.Fields = fields;
         return errors;
     }
 
     private static Dictionary<string, string?> Snapshot(RbacModule m) => new()
     {
         ["Key"] = m.Key, ["Name"] = m.Name, ["Description"] = m.Description, ["Category"] = m.Category, ["Actions"] = RbacChanges.Text(m.Actions),
-        ["SortOrder"] = m.SortOrder.ToString()
+        ["SortOrder"] = m.SortOrder.ToString(), ["Parent"] = m.ParentKey, ["Fields"] = RbacChanges.Text(m.Fields.Select(f => f.Key))
     };
 }

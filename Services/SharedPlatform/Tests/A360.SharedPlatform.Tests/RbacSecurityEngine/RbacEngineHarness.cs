@@ -20,8 +20,15 @@ public sealed class RbacEngineHarness
     public required RbacModuleRepository Modules { get; init; }
     public required RbacAuditRepository Audit { get; init; }
     public required RbacAuditTrail Trail { get; init; }
+    public required RbacAccessPolicyRepository Policies { get; init; }
+    public required RbacSecuritySettingsRepository SecuritySettings { get; init; }
     public required RbacAccessService Access { get; init; }
     public required RbacUserService UserService { get; init; }
+    public required RbacRoleService RoleService { get; init; }
+    public required RbacSecurityService SecurityService { get; init; }
+    public required RbacAuthenticationService Authentication { get; init; }
+
+    public static readonly RbacRoleActor RoleAdmin = new(Client, null, true, Admin);
 
     public static async Task<RbacEngineHarness> CreateAsync(MongoFixture mongo)
     {
@@ -32,6 +39,9 @@ public sealed class RbacEngineHarness
         var roles = new RbacRoleRepository(database);
         var modules = new RbacModuleRepository(database);
         var audit = new RbacAuditRepository(database);
+        var policies = new RbacAccessPolicyRepository(database);
+        var securitySettings = new RbacSecuritySettingsRepository(database);
+        await policies.CreateIndexesAsync();
         await users.CreateIndexesAsync();
         await roles.CreateIndexesAsync();
         await modules.CreateIndexesAsync();
@@ -41,11 +51,15 @@ public sealed class RbacEngineHarness
 
         var trail = new RbacAuditTrail(audit, clock);
         var numbers = new RbacNumbers(new NumberingService(database, new MongoSequenceGenerator(database)));
+        var accessService = new RbacAccessService(users, roles, modules, policies, securitySettings, trail, settings, clock);
         return new RbacEngineHarness
         {
             Database = database, Clock = clock, Settings = settings, Users = users, Roles = roles, Modules = modules, Audit = audit, Trail = trail,
-            Access = new RbacAccessService(users, roles, modules, trail, settings, clock),
-            UserService = new RbacUserService(users, roles, numbers, trail, clock)
+            Policies = policies, SecuritySettings = securitySettings, Access = accessService,
+            UserService = new RbacUserService(users, roles, numbers, trail, clock),
+            RoleService = new RbacRoleService(roles, users, modules, policies, numbers, trail, clock),
+            SecurityService = new RbacSecurityService(securitySettings, roles, audit, trail, settings, clock),
+            Authentication = new RbacAuthenticationService(users, accessService, roles, securitySettings, trail, clock)
         };
     }
 
@@ -70,8 +84,18 @@ public sealed class RbacEngineHarness
         UserService.CreateAsync(new SaveRbacUserRequest(userName, $"{userName} test", $"{userName}@acme.test", null, "Maintenance", null, null, null,
             [.. roles], ["SITE-N"], null, null, null, null), Client, null, Admin, default);
 
-    public Task<RbacAccessDecision> CheckAsync(string user, string module, string action, string? siteId = null, string? owner = null) =>
-        Access.CheckAsync(new RbacAccessRequest(user, module, action, siteId, owner), Client, Admin, default);
+    public Task<RbacAccessDecision> CheckAsync(string user, string module, string action, string? siteId = null, string? owner = null, string? ip = null) =>
+        Access.CheckAsync(new RbacAccessRequest(user, module, action, siteId, owner, ip), Client, Admin, default);
+
+    public Task<RbacAccessPolicy> PolicyAsync(string code, string type, string effect, string[] roles, Action<RbacAccessPolicy>? set = null)
+    {
+        var policy = new RbacAccessPolicy
+        {
+            Code = code, Name = code, Type = type, Effect = effect, AllRoles = roles.Length == 0, RoleCodes = [.. roles], Enabled = true, ClientId = Client
+        };
+        set?.Invoke(policy);
+        return Policies.CreateAsync(policy);
+    }
 
     public async Task<List<RbacAuditEntry>> AuditAsync(string? action = null) =>
         [.. (await Audit.SearchAsync(new RbacAuditQuery(Client, Action: action, Limit: 1000))).OrderBy(e => e.Sequence)];

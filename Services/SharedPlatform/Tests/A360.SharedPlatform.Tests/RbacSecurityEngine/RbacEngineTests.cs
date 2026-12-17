@@ -103,7 +103,7 @@ public sealed class RbacEngineTests(MongoFixture mongo)
         await RbacStandardCatalogue.SeedAsync(engine.Modules, engine.Roles, default);   // again: nothing doubles
 
         var modules = await engine.Modules.SearchAsync(Client, null, null);
-        Assert.Equal(RbacStandardCatalogue.Modules.Length, modules.Count);
+        Assert.Equal(RbacStandardCatalogue.Modules.Length + RbacStandardCatalogue.SubModules.Length, modules.Count);
         Assert.Equal("dashboard", modules[0].Key);
         var roles = await engine.Roles.SearchAsync(Client, null, null, null);
         Assert.Equal(["ADMIN", "AUDITOR", "VIEWER"], roles.Select(r => r.Code).Order());

@@ -27,11 +27,34 @@ public sealed class RbacModule : BaseEntity
     [BsonElement("actions")]
     public List<string> Actions { get; set; } = [];
 
+    /// <summary>The module this is a sub-module of (its key); null for a top-level module. One level only.</summary>
+    [BsonElement("parent_key")]
+    public string? ParentKey { get; set; }
+
+    /// <summary>Fields of the module's records that field rules and data-scope policies can hide or make read-only.</summary>
+    [BsonElement("fields")]
+    public List<RbacModuleField> Fields { get; set; } = [];
+
     [BsonElement("is_system")]
     public bool IsSystem { get; set; }
 
     [BsonElement("sort_order")]
     public int SortOrder { get; set; }
+}
+
+/// <summary>A field of a module's records, e.g. salary on People.</summary>
+public sealed class RbacModuleField
+{
+    /// <summary>e.g. salary; lower case letters, digits, '-', '_' or '.'.</summary>
+    [BsonElement("key")]
+    public string Key { get; set; } = null!;
+
+    [BsonElement("label")]
+    public string Label { get; set; } = null!;
+
+    /// <summary>Personal or financial data (shown with a marker; audited when exported).</summary>
+    [BsonElement("sensitive")]
+    public bool Sensitive { get; set; }
 }
 
 /// <summary>A client switching a shared module off (or on again) for itself.</summary>
@@ -75,4 +98,7 @@ public static class RbacActions
     public const string Export = "export";
 
     public static readonly string[] Standard = [View, Create, Edit, Delete, Approve, Export];
+
+    /// <summary>An action beyond the standard six (an "action right", e.g. transfer or bulk-import).</summary>
+    public static bool IsSpecial(string action) => !Standard.Contains(action, StringComparer.OrdinalIgnoreCase);
 }

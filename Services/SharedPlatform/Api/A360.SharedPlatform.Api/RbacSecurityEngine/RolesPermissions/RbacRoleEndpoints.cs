@@ -4,41 +4,101 @@ using A360.Security;
 
 namespace A360.SharedPlatform.Api.RbacSecurityEngine.RolesPermissions;
 
-public sealed record SaveRbacRoleRequest(
-    string? Code, string? Name, string? Description, string? Status, bool? FullAccess, List<RbacPermission>? Permissions, List<string>? ConflictingRoleCodes);
-
 public sealed record CloneRbacRoleRequest(string? Code, string? Name);
 
+/// <summary>Standard actions (view … export) per module, from the Permissions grid; special actions are kept.</summary>
+public sealed record SaveRbacRolePermissionsRequest(List<RbacPermission>? Permissions);
+
+public sealed record RbacModuleAccessChange(string? ModuleKey, bool Enabled, string? Scope);
+
+public sealed record SaveRbacRoleModuleAccessRequest(List<RbacModuleAccessChange>? Modules);
+
+/// <summary>Special actions per module (Action Rights); standard actions are kept.</summary>
+public sealed record SaveRbacRoleActionRightsRequest(List<RbacPermission>? Rights);
+
+public sealed record SaveRbacRoleFieldRulesRequest(List<RbacFieldRule>? Rules);
+
+public sealed record RbacRoleUsersRequest(List<string>? UserIds);
+
+/// <summary>Granted permission items of a role out of all there are (each action of each module counts one).</summary>
+public sealed record RbacPermissionSummary(int Granted, int Total);
+
 /// <summary>
-/// Roles &amp; Permissions: roles and the actions they allow on each module with a scope (all records, the user's sites,
-/// own records), full-access roles, and separation of duties (roles nobody may hold together). The matrix shows every role
-/// against every module. Needs the Shared Platform Services permissions; shared (system) roles change only for
-/// administrators, the Administrator role always keeps full access and system roles can't be deleted.
+/// Roles &amp; Permissions: roles and the actions they allow on each module and sub-module with a scope (all records, the
+/// user's sites, own records), full-access roles, separation of duties, Data Access (sites, data class, networks, hours),
+/// special action rights, field rules and who holds the role. Each tab of the role's details reads and saves its own
+/// part. Needs the Shared Platform Services permissions; shared (system) roles change only for administrators.
 /// </summary>
 public static class RbacRoleEndpoints
 {
-    private const string Entity = "RbacRole";
-
     public static void MapRbacRoleEndpoints(this IEndpointRouteBuilder routes)
     {
         var group = routes.MapGroup("/api/rbac-engine/roles").WithTags("RBAC & Security Engine · Roles & Permissions");
         group.MapGet("", SearchAsync).WithName("GetRbacRoles");
-        group.MapGet("/options", () => Results.Ok(new { Statuses = RbacRoleStatus.All, Scopes = RbacScopes.Ordered, StandardActions = RbacActions.Standard }))
-            .WithName("GetRbacRoleOptions");
+        group.MapGet("/summary", SummaryAsync).WithName("GetRbacRoleSummary");
+        group.MapGet("/options", () => Results.Ok(new
+        {
+            Statuses = RbacRoleStatus.All, Scopes = RbacScopes.Ordered, StandardActions = RbacActions.Standard, OrganizationScopes = RbacOrganizationScopes.All,
+            DataScopes = RbacDataScopes.All, TimeModes = RbacTimeModes.All, FieldAccess = RbacFieldAccess.Ordered
+        })).WithName("GetRbacRoleOptions");
         group.MapGet("/matrix", MatrixAsync).WithName("GetRbacRoleMatrix");
         group.MapGet("/{id}", GetAsync).WithName("GetRbacRole");
-        group.MapGet("/{id}/users", UsersAsync).WithName("GetRbacRoleUsers");
         group.MapPost("", CreateAsync).WithName("CreateRbacRole");
         group.MapPut("/{id}", UpdateAsync).WithName("UpdateRbacRole");
         group.MapPost("/{id}/clone", CloneAsync).WithName("CloneRbacRole");
         group.MapDelete("/{id}", DeleteAsync).WithName("DeleteRbacRole");
+
+        // Tabs of the role's details.
+        group.MapGet("/{id}/permissions", PermissionsAsync).WithName("GetRbacRolePermissions");
+        group.MapPut("/{id}/permissions", SavePermissionsAsync).WithName("SaveRbacRolePermissions");
+        group.MapGet("/{id}/module-access", ModuleAccessAsync).WithName("GetRbacRoleModuleAccess");
+        group.MapPut("/{id}/module-access", SaveModuleAccessAsync).WithName("SaveRbacRoleModuleAccess");
+        group.MapGet("/{id}/data-access", DataAccessAsync).WithName("GetRbacRoleDataAccess");
+        group.MapPut("/{id}/data-access", SaveDataAccessAsync).WithName("SaveRbacRoleDataAccess");
+        group.MapGet("/{id}/action-rights", ActionRightsAsync).WithName("GetRbacRoleActionRights");
+        group.MapPut("/{id}/action-rights", SaveActionRightsAsync).WithName("SaveRbacRoleActionRights");
+        group.MapGet("/{id}/field-rules", FieldRulesAsync).WithName("GetRbacRoleFieldRules");
+        group.MapPut("/{id}/field-rules", SaveFieldRulesAsync).WithName("SaveRbacRoleFieldRules");
+        group.MapGet("/{id}/users", UsersAsync).WithName("GetRbacRoleUsers");
+        group.MapPost("/{id}/users", AssignUsersAsync).WithName("AssignRbacRoleUsers");
+        group.MapDelete("/{id}/users/{userId}", RemoveUserAsync).WithName("RemoveRbacRoleUser");
     }
 
+    // ── List, tiles, details ────────────────────────────────────────────────
+
+    /// <summary>The roles with how many users hold each, a page at a time.</summary>
     private static Task<IResult> SearchAsync(
-        string? status, string? module, string? search, HttpContext context, RbacRoleRepository roles, ICurrentUserAccessor currentUser, ICallerAccessProvider access,
-        CancellationToken cancellationToken) =>
+        string? status, string? module, string? search, int? page, int? pageSize, HttpContext context, RbacRoleRepository roles, RbacUserRepository users,
+        RbacAccessService accessService, ICurrentUserAccessor currentUser, ICallerAccessProvider access, CancellationToken cancellationToken) =>
         PlatformAccess.RunAsync(context, currentUser, access, cancellationToken, async caller =>
-            Results.Ok(await roles.SearchAsync(caller.ClientId, status, module, search, cancellationToken)), A360Actions.View);
+        {
+            var (number, size, skip) = RbacPage<object>.Of(page, pageSize, 10);
+            var all = await roles.SearchAsync(caller.ClientId, status, module, search, cancellationToken);
+            var holders = await users.CountByRoleAsync(caller.ClientId, cancellationToken);
+            var modules = await accessService.ModulesWithStateAsync(caller.ClientId, cancellationToken);
+            var items = all.Skip(skip).Take(size).Select(r => new
+            {
+                r.Id, r.Code, r.Name, r.Description, r.Status, r.IsSystem, r.FullAccess, Users = holders.GetValueOrDefault(r.Code.ToUpperInvariant()),
+                Permissions = Summary(r, modules), r.UpdatedAt, r.UpdatedBy
+            }).ToList<object>();
+            return Results.Ok(new RbacPage<object>(items, all.Count, number, size));
+        }, A360Actions.View);
+
+    /// <summary>Total / active / inactive roles, role assignments, permission items and secured (enabled) modules.</summary>
+    private static Task<IResult> SummaryAsync(
+        HttpContext context, RbacRoleRepository roles, RbacUserRepository users, RbacAccessService accessService, ICurrentUserAccessor currentUser,
+        ICallerAccessProvider access, CancellationToken cancellationToken) =>
+        PlatformAccess.RunAsync(context, currentUser, access, cancellationToken, async caller =>
+        {
+            var all = await roles.SearchAsync(caller.ClientId, null, null, null, cancellationToken);
+            var modules = await accessService.ModulesWithStateAsync(caller.ClientId, cancellationToken);
+            return Results.Ok(new
+            {
+                TotalRoles = all.Count, ActiveRoles = all.Count(r => r.Status == RbacRoleStatus.Active), InactiveRoles = all.Count(r => r.Status != RbacRoleStatus.Active),
+                RoleAssignments = await users.CountAssignmentsAsync(caller.ClientId, cancellationToken),
+                PermissionItems = modules.Sum(m => m.Module.Actions.Count), SecuredModules = modules.Count(m => m.Enabled)
+            });
+        }, A360Actions.View);
 
     /// <summary>Every active role against every module: the actions allowed and their scope.</summary>
     private static Task<IResult> MatrixAsync(
@@ -50,203 +110,410 @@ public static class RbacRoleEndpoints
             var list = await roles.SearchAsync(caller.ClientId, RbacRoleStatus.Active, null, null, cancellationToken);
             return Results.Ok(new
             {
-                Modules = modules.Select(m => new { m.Module.Key, m.Module.Name, m.Module.Category, m.Module.Actions, m.Enabled }),
+                Modules = modules.Select(m => new { m.Module.Key, m.Module.Name, m.Module.Category, m.Module.ParentKey, m.Module.Actions, m.Enabled }),
                 Roles = list.Select(r => new { r.Id, r.Code, r.Name, r.FullAccess, r.IsSystem, Access = RbacAccessEvaluator.Effective([r], modules) })
             });
         }, A360Actions.View);
 
+    /// <summary>The role, its users, permission summary and access scope (the header of the role's details).</summary>
     private static Task<IResult> GetAsync(
-        string id, HttpContext context, RbacRoleRepository roles, RbacUserRepository users, ICurrentUserAccessor currentUser, ICallerAccessProvider access,
+        string id, HttpContext context, RbacRoleRepository roles, RbacUserRepository users, RbacAccessService accessService, ICurrentUserAccessor currentUser,
+        ICallerAccessProvider access, CancellationToken cancellationToken) =>
+        PlatformAccess.RunAsync(context, currentUser, access, cancellationToken, async caller =>
+        {
+            if (await roles.GetVisibleAsync(id, caller.ClientId, cancellationToken) is not { } role)
+            {
+                return Results.NotFound();
+            }
+
+            var modules = await accessService.ModulesWithStateAsync(caller.ClientId, cancellationToken);
+            var data = role.DataAccess ?? new RbacDataAccess();
+            return Results.Ok(new
+            {
+                Role = role, Users = await users.CountWithRoleAsync(role.Code, caller.ClientId, cancellationToken), Permissions = Summary(role, modules),
+                LastUpdated = role.UpdatedAt ?? role.CreatedAt,
+                AccessScope = new
+                {
+                    data.OrganizationScope, data.SiteIds, data.DataScope, IpRestriction = data.IpRanges.Count == 0 ? "Not Configured" : RbacText.Join(data.IpRanges),
+                    TimeAccess = RbacTime.Describe(data.TimeAccess)
+                }
+            });
+        }, A360Actions.View);
+
+    private static Task<IResult> CreateAsync(
+        SaveRbacRoleRequest request, HttpContext context, RbacRoleService service, ICurrentUserAccessor currentUser, ICallerAccessProvider access,
+        IEventLogger eventLogger, CancellationToken cancellationToken) =>
+        RbacEndpoint.RunAsync(context, currentUser, access, cancellationToken, async caller =>
+        {
+            var role = await service.CreateAsync(request, RbacRoleActor.Of(caller, context), cancellationToken);
+            await eventLogger.LogAsync(RbacRoleService.Entity, role.Id, $"{role.Code} {role.Name}", EventAction.Created, cancellationToken);
+            return Results.Created($"/api/rbac-engine/roles/{role.Id}", role);
+        }, A360Actions.Create);
+
+    private static Task<IResult> UpdateAsync(
+        string id, SaveRbacRoleRequest request, HttpContext context, RbacRoleService service, ICurrentUserAccessor currentUser, ICallerAccessProvider access,
+        IEventLogger eventLogger, CancellationToken cancellationToken) =>
+        SaveAsync(id, _ => request, context, service, currentUser, access, eventLogger, cancellationToken);
+
+    /// <summary>Duplicate: a new role with the same permissions, Data Access and field rules.</summary>
+    private static Task<IResult> CloneAsync(
+        string id, CloneRbacRoleRequest request, HttpContext context, RbacRoleService service, ICurrentUserAccessor currentUser, ICallerAccessProvider access,
+        IEventLogger eventLogger, CancellationToken cancellationToken) =>
+        RbacEndpoint.RunAsync(context, currentUser, access, cancellationToken, async caller =>
+        {
+            var role = await service.CloneAsync(id, request.Code, request.Name, RbacRoleActor.Of(caller, context), cancellationToken);
+            await eventLogger.LogAsync(RbacRoleService.Entity, role.Id, $"{role.Code} {role.Name}", EventAction.Created, cancellationToken);
+            return Results.Created($"/api/rbac-engine/roles/{role.Id}", role);
+        }, A360Actions.Create);
+
+    private static Task<IResult> DeleteAsync(
+        string id, HttpContext context, RbacRoleService service, ICurrentUserAccessor currentUser, ICallerAccessProvider access, IEventLogger eventLogger,
+        CancellationToken cancellationToken) =>
+        RbacEndpoint.RunAsync(context, currentUser, access, cancellationToken, async caller =>
+        {
+            await service.DeleteAsync(id, RbacRoleActor.Of(caller, context), cancellationToken);
+            await eventLogger.LogAsync(RbacRoleService.Entity, id, id, EventAction.Deleted, cancellationToken);
+            return Results.NoContent();
+        }, A360Actions.Delete);
+
+    // ── Permissions ─────────────────────────────────────────────────────────
+
+    /// <summary>The Permissions grid: each module and sub-module with the standard actions it has and those granted.</summary>
+    private static Task<IResult> PermissionsAsync(
+        string id, HttpContext context, RbacRoleRepository roles, RbacAccessService accessService, ICurrentUserAccessor currentUser, ICallerAccessProvider access,
         CancellationToken cancellationToken) =>
         PlatformAccess.RunAsync(context, currentUser, access, cancellationToken, async caller =>
+        {
+            if (await roles.GetVisibleAsync(id, caller.ClientId, cancellationToken) is not { } role)
+            {
+                return Results.NotFound();
+            }
+
+            var modules = Tree(await accessService.ModulesWithStateAsync(caller.ClientId, cancellationToken));
+            return Results.Ok(new
+            {
+                role.FullAccess, Columns = RbacActions.Standard, Summary = Summary(role, modules),
+                Rows = modules.Select(m =>
+                {
+                    var permission = role.FullAccess ? null : RbacAccessEvaluator.PermissionFor(role, m.Module);
+                    return new
+                    {
+                        m.Module.Key, m.Module.Name, m.Module.ParentKey, m.Module.Category, ModuleEnabled = m.Enabled,
+                        Inherited = !role.FullAccess && permission is not null && role.Permissions.All(p => p.ModuleKey != m.Module.Key),
+                        Scope = role.FullAccess ? RbacScopes.All : permission?.Scope,
+                        Actions = RbacActions.Standard.ToDictionary(a => a, a => new
+                        {
+                            Available = m.Module.Actions.Contains(a), Granted = m.Module.Actions.Contains(a) && (role.FullAccess || permission?.Actions.Contains(a) == true)
+                        })
+                    };
+                })
+            });
+        }, A360Actions.View);
+
+    private static Task<IResult> SavePermissionsAsync(
+        string id, SaveRbacRolePermissionsRequest request, HttpContext context, RbacRoleService service, ICurrentUserAccessor currentUser, ICallerAccessProvider access,
+        IEventLogger eventLogger, CancellationToken cancellationToken) =>
+        SaveAsync(id, role =>
+        {
+            NotFullAccess(role);
+            var list = role.Permissions.Select(SaveRbacRoleRequest.Copy).ToList();
+            foreach (var row in request.Permissions ?? [])
+            {
+                var key = row.ModuleKey?.Trim().ToLowerInvariant() ?? "";
+                var current = list.FirstOrDefault(p => p.ModuleKey == key);
+                var special = current?.Actions.Where(RbacActions.IsSpecial).ToList() ?? [];
+                var actions = RbacText.List(row.Actions).Where(a => !RbacActions.IsSpecial(a)).Concat(special).ToList();
+                list.RemoveAll(p => p.ModuleKey == key);
+                if (actions.Count > 0) list.Add(new RbacPermission { ModuleKey = key, Actions = actions, Scope = row.Scope ?? current?.Scope ?? RbacScopes.All });
+            }
+
+            return SaveRbacRoleRequest.From(role) with { Permissions = list };
+        }, context, service, currentUser, access, eventLogger, cancellationToken);
+
+    // ── Module Access ───────────────────────────────────────────────────────
+
+    /// <summary>Which modules the role opens, and how far (scope).</summary>
+    private static Task<IResult> ModuleAccessAsync(
+        string id, HttpContext context, RbacRoleRepository roles, RbacAccessService accessService, ICurrentUserAccessor currentUser, ICallerAccessProvider access,
+        CancellationToken cancellationToken) =>
+        PlatformAccess.RunAsync(context, currentUser, access, cancellationToken, async caller =>
+        {
+            if (await roles.GetVisibleAsync(id, caller.ClientId, cancellationToken) is not { } role)
+            {
+                return Results.NotFound();
+            }
+
+            var modules = Tree(await accessService.ModulesWithStateAsync(caller.ClientId, cancellationToken));
+            return Results.Ok(new
+            {
+                role.FullAccess, Scopes = RbacScopes.Ordered,
+                Modules = modules.Select(m =>
+                {
+                    var permission = role.FullAccess ? null : RbacAccessEvaluator.PermissionFor(role, m.Module);
+                    return new
+                    {
+                        m.Module.Key, m.Module.Name, m.Module.ParentKey, m.Module.Category, ModuleEnabled = m.Enabled, Granted = role.FullAccess || permission is not null,
+                        Inherited = permission is not null && role.Permissions.All(p => p.ModuleKey != m.Module.Key),
+                        Scope = role.FullAccess ? RbacScopes.All : permission?.Scope, Actions = role.FullAccess ? m.Module.Actions : permission?.Actions ?? []
+                    };
+                })
+            });
+        }, A360Actions.View);
+
+    /// <summary>Opens (with view, if nothing yet) or closes modules for the role, and sets their scope.</summary>
+    private static Task<IResult> SaveModuleAccessAsync(
+        string id, SaveRbacRoleModuleAccessRequest request, HttpContext context, RbacRoleService service, ICurrentUserAccessor currentUser,
+        ICallerAccessProvider access, IEventLogger eventLogger, CancellationToken cancellationToken) =>
+        SaveAsync(id, role =>
+        {
+            NotFullAccess(role);
+            var list = role.Permissions.Select(SaveRbacRoleRequest.Copy).ToList();
+            foreach (var change in request.Modules ?? [])
+            {
+                var key = change.ModuleKey?.Trim().ToLowerInvariant() ?? "";
+                var current = list.FirstOrDefault(p => p.ModuleKey == key);
+                if (!change.Enabled)
+                {
+                    list.RemoveAll(p => p.ModuleKey == key);
+                }
+                else if (current is null)
+                {
+                    list.Add(new RbacPermission { ModuleKey = key, Actions = [RbacActions.View], Scope = change.Scope ?? RbacScopes.All });
+                }
+                else if (change.Scope is not null)
+                {
+                    current.Scope = change.Scope;
+                }
+            }
+
+            return SaveRbacRoleRequest.From(role) with { Permissions = list };
+        }, context, service, currentUser, access, eventLogger, cancellationToken);
+
+    // ── Data Access ─────────────────────────────────────────────────────────
+
+    private static Task<IResult> DataAccessAsync(
+        string id, HttpContext context, RbacRoleRepository roles, ICurrentUserAccessor currentUser, ICallerAccessProvider access, CancellationToken cancellationToken) =>
+        PlatformAccess.RunAsync(context, currentUser, access, cancellationToken, async caller =>
             await roles.GetVisibleAsync(id, caller.ClientId, cancellationToken) is { } role
-                ? Results.Ok(new { Role = role, Users = await users.CountWithRoleAsync(role.Code, caller.ClientId, cancellationToken) })
+                ? Results.Ok(new
+                {
+                    DataAccess = role.DataAccess ?? new RbacDataAccess(), OrganizationScopes = RbacOrganizationScopes.All, DataScopes = RbacDataScopes.All,
+                    TimeModes = RbacTimeModes.All, TimeAccessLabel = RbacTime.Describe(role.DataAccess?.TimeAccess)
+                })
                 : Results.NotFound(), A360Actions.View);
+
+    private static Task<IResult> SaveDataAccessAsync(
+        string id, RbacDataAccess request, HttpContext context, RbacRoleService service, ICurrentUserAccessor currentUser, ICallerAccessProvider access,
+        IEventLogger eventLogger, CancellationToken cancellationToken) =>
+        SaveAsync(id, role => SaveRbacRoleRequest.From(role) with { DataAccess = request }, context, service, currentUser, access, eventLogger, cancellationToken);
+
+    // ── Action Rights ───────────────────────────────────────────────────────
+
+    /// <summary>Special actions of each module beyond the standard six (e.g. transfer, dispose, bulk-import) and which the role has.</summary>
+    private static Task<IResult> ActionRightsAsync(
+        string id, HttpContext context, RbacRoleRepository roles, RbacAccessService accessService, ICurrentUserAccessor currentUser, ICallerAccessProvider access,
+        CancellationToken cancellationToken) =>
+        PlatformAccess.RunAsync(context, currentUser, access, cancellationToken, async caller =>
+        {
+            if (await roles.GetVisibleAsync(id, caller.ClientId, cancellationToken) is not { } role)
+            {
+                return Results.NotFound();
+            }
+
+            var modules = Tree(await accessService.ModulesWithStateAsync(caller.ClientId, cancellationToken));
+            return Results.Ok(new
+            {
+                role.FullAccess,
+                Modules = modules.Where(m => m.Module.Actions.Any(RbacActions.IsSpecial)).Select(m =>
+                {
+                    var permission = role.FullAccess ? null : RbacAccessEvaluator.PermissionFor(role, m.Module);
+                    return new
+                    {
+                        m.Module.Key, m.Module.Name, m.Module.ParentKey, ModuleEnabled = m.Enabled,
+                        Rights = m.Module.Actions.Where(RbacActions.IsSpecial).Select(a => new { Action = a, Granted = role.FullAccess || permission?.Actions.Contains(a) == true })
+                    };
+                })
+            });
+        }, A360Actions.View);
+
+    private static Task<IResult> SaveActionRightsAsync(
+        string id, SaveRbacRoleActionRightsRequest request, HttpContext context, RbacRoleService service, ICurrentUserAccessor currentUser,
+        ICallerAccessProvider access, IEventLogger eventLogger, CancellationToken cancellationToken) =>
+        SaveAsync(id, role =>
+        {
+            NotFullAccess(role);
+            var list = role.Permissions.Select(SaveRbacRoleRequest.Copy).ToList();
+            foreach (var row in request.Rights ?? [])
+            {
+                var key = row.ModuleKey?.Trim().ToLowerInvariant() ?? "";
+                var current = list.FirstOrDefault(p => p.ModuleKey == key);
+                var standard = current?.Actions.Where(a => !RbacActions.IsSpecial(a)).ToList() ?? [];
+                var special = RbacText.List(row.Actions).Where(RbacActions.IsSpecial).ToList();
+
+                // A right without view is no use: it brings view with it.
+                if (special.Count > 0 && !standard.Contains(RbacActions.View)) standard.Insert(0, RbacActions.View);
+                list.RemoveAll(p => p.ModuleKey == key);
+                if (standard.Count + special.Count > 0)
+                    list.Add(new RbacPermission { ModuleKey = key, Actions = [.. standard, .. special], Scope = current?.Scope ?? row.Scope ?? RbacScopes.All });
+            }
+
+            return SaveRbacRoleRequest.From(role) with { Permissions = list };
+        }, context, service, currentUser, access, eventLogger, cancellationToken);
+
+    // ── Field Rules ─────────────────────────────────────────────────────────
+
+    private static Task<IResult> FieldRulesAsync(
+        string id, HttpContext context, RbacRoleRepository roles, RbacAccessService accessService, ICurrentUserAccessor currentUser, ICallerAccessProvider access,
+        CancellationToken cancellationToken) =>
+        PlatformAccess.RunAsync(context, currentUser, access, cancellationToken, async caller =>
+        {
+            if (await roles.GetVisibleAsync(id, caller.ClientId, cancellationToken) is not { } role)
+            {
+                return Results.NotFound();
+            }
+
+            var modules = Tree(await accessService.ModulesWithStateAsync(caller.ClientId, cancellationToken));
+            return Results.Ok(new
+            {
+                role.FullAccess, AccessLevels = RbacFieldAccess.Ordered, Rules = role.FieldRules,
+                Modules = modules.Where(m => m.Module.Fields.Count > 0).Select(m => new { m.Module.Key, m.Module.Name, m.Module.ParentKey, m.Module.Fields })
+            });
+        }, A360Actions.View);
+
+    private static Task<IResult> SaveFieldRulesAsync(
+        string id, SaveRbacRoleFieldRulesRequest request, HttpContext context, RbacRoleService service, ICurrentUserAccessor currentUser, ICallerAccessProvider access,
+        IEventLogger eventLogger, CancellationToken cancellationToken) =>
+        SaveAsync(id, role =>
+        {
+            NotFullAccess(role);
+            return SaveRbacRoleRequest.From(role) with { FieldRules = request.Rules ?? [] };
+        }, context, service, currentUser, access, eventLogger, cancellationToken);
+
+    // ── User Assignments ────────────────────────────────────────────────────
 
     private static Task<IResult> UsersAsync(
         string id, HttpContext context, RbacRoleRepository roles, RbacUserRepository users, ICurrentUserAccessor currentUser, ICallerAccessProvider access,
         CancellationToken cancellationToken) =>
         PlatformAccess.RunAsync(context, currentUser, access, cancellationToken, async caller =>
             await roles.GetVisibleAsync(id, caller.ClientId, cancellationToken) is { } role
-                ? Results.Ok((await users.WithRoleAsync(role.Code, caller.ClientId, cancellationToken)).Select(u => new { u.Id, u.Number, u.UserName, u.FullName, u.Email, u.Status }))
+                ? Results.Ok((await users.WithRoleAsync(role.Code, caller.ClientId, cancellationToken))
+                    .Select(u => new { u.Id, u.Number, u.UserName, u.FullName, u.Email, u.Department, u.Status, u.LastLoginAt }))
                 : Results.NotFound(), A360Actions.View);
 
-    private static Task<IResult> CreateAsync(
-        SaveRbacRoleRequest request, HttpContext context, RbacRoleRepository roles, RbacUserRepository users, RbacModuleRepository modules, RbacNumbers numbers,
-        RbacAuditTrail audit, ICurrentUserAccessor currentUser, ICallerAccessProvider access, IEventLogger eventLogger, CancellationToken cancellationToken) =>
+    /// <summary>Gives the role to users (separation of duties checked for each); answers per user.</summary>
+    private static Task<IResult> AssignUsersAsync(
+        string id, RbacRoleUsersRequest request, HttpContext context, RbacRoleRepository roles, RbacUserService userService, ICurrentUserAccessor currentUser,
+        ICallerAccessProvider access, CancellationToken cancellationToken) =>
         PlatformAccess.RunAsync(context, currentUser, access, cancellationToken, async caller =>
         {
-            var now = DateTime.UtcNow;
-            var role = new RbacRole
-            {
-                Status = RbacRoleStatus.Active, ClientId = caller.ClientId, TenantId = caller.TenantId, CreatedAt = now, CreatedBy = caller.Actor.Name,
-                UpdatedAt = now, UpdatedBy = caller.Actor.Name
-            };
-            if (await ApplyAsync(role, request, roles, users, modules, caller, cancellationToken) is { Count: > 0 } errors)
-            {
-                return Results.ValidationProblem(errors);
-            }
-
-            role.Code ??= await numbers.RoleAsync(caller.ClientId, cancellationToken);
-            role = await roles.CreateAsync(role, cancellationToken);
-            await audit.RecordAsync(RbacAuditContext.Of(caller, context), caller.ClientId, new RbacAuditRecord(
-                RbacAuditCategories.Role, "Created", Entity, role.Id, $"{role.Code} {role.Name}", Changes: RbacChanges.Between(null, Snapshot(role))), cancellationToken);
-            await eventLogger.LogAsync(Entity, role.Id, $"{role.Code} {role.Name}", EventAction.Created, cancellationToken);
-            return Results.Created($"/api/rbac-engine/roles/{role.Id}", role);
-        }, A360Actions.Create);
-
-    private static Task<IResult> UpdateAsync(
-        string id, SaveRbacRoleRequest request, HttpContext context, RbacRoleRepository roles, RbacUserRepository users, RbacModuleRepository modules,
-        RbacAuditTrail audit, ICurrentUserAccessor currentUser, ICallerAccessProvider access, IEventLogger eventLogger, CancellationToken cancellationToken) =>
-        PlatformAccess.RunAsync(context, currentUser, access, cancellationToken, async caller =>
-        {
-            if (await roles.GetVisibleAsync(id, caller.ClientId, cancellationToken) is not { } role || (role.ClientId != caller.ClientId && !caller.Actor.FullAccess))
+            if (await roles.GetVisibleAsync(id, caller.ClientId, cancellationToken) is not { } role)
             {
                 return Results.NotFound();
             }
 
-            var before = Snapshot(role);
-            if (await ApplyAsync(role, request, roles, users, modules, caller, cancellationToken) is { Count: > 0 } errors)
+            var ids = RbacText.List(request.UserIds);
+            if (ids.Count is 0 or > 500)
             {
-                return Results.ValidationProblem(errors);
+                return Results.ValidationProblem(new Dictionary<string, string[]> { ["UserIds"] = ["Choose 1 to 500 users"] });
             }
 
-            role.UpdatedAt = DateTime.UtcNow;
-            role.UpdatedBy = caller.Actor.Name;
-            await roles.UpdateAsync(role.Id, role, cancellationToken);
-            var changes = RbacChanges.Between(before, Snapshot(role));
-            await audit.RecordAsync(RbacAuditContext.Of(caller, context), caller.ClientId, new RbacAuditRecord(
-                RbacAuditCategories.Role, changes.Any(c => c.Field.StartsWith("Permission", StringComparison.Ordinal) || c.Field == "FullAccess") ? "PermissionsChanged" : "Updated",
-                Entity, role.Id, $"{role.Code} {role.Name}", Changes: changes), cancellationToken);
-            await eventLogger.LogAsync(Entity, role.Id, $"{role.Code} {role.Name}", EventAction.Updated, cancellationToken);
+            var results = new List<RbacBulkResult>();
+            foreach (var userId in ids)
+            {
+                results.Add(await RbacBulkResult.TryAsync(userId, async () =>
+                {
+                    var user = await userService.GetAsync(userId, caller.ClientId, cancellationToken);
+                    if (user.RoleCodes.Contains(role.Code, StringComparer.OrdinalIgnoreCase)) return user;
+                    return await userService.AssignRolesAsync(userId, [.. user.RoleCodes, role.Code], caller.ClientId, RbacAuditContext.Of(caller, context), cancellationToken);
+                }));
+            }
+
+            return Results.Ok(new { Succeeded = results.Count(r => r.Ok), Failed = results.Count(r => !r.Ok), Results = results });
+        }, A360Actions.Edit);
+
+    private static Task<IResult> RemoveUserAsync(
+        string id, string userId, HttpContext context, RbacRoleRepository roles, RbacUserService userService, ICurrentUserAccessor currentUser,
+        ICallerAccessProvider access, CancellationToken cancellationToken) =>
+        RbacEndpoint.RunAsync(context, currentUser, access, cancellationToken, async caller =>
+        {
+            if (await roles.GetVisibleAsync(id, caller.ClientId, cancellationToken) is not { } role)
+            {
+                return Results.NotFound();
+            }
+
+            var user = await userService.GetAsync(userId, caller.ClientId, cancellationToken);
+            if (!user.RoleCodes.Contains(role.Code, StringComparer.OrdinalIgnoreCase))
+            {
+                return Results.NoContent();
+            }
+
+            await userService.AssignRolesAsync(userId, user.RoleCodes.Where(c => !c.Equals(role.Code, StringComparison.OrdinalIgnoreCase)).ToList(), caller.ClientId,
+                RbacAuditContext.Of(caller, context), cancellationToken);
+            return Results.NoContent();
+        }, A360Actions.Edit);
+
+    // ── Helpers ─────────────────────────────────────────────────────────────
+
+    private static Task<IResult> SaveAsync(
+        string id, Func<RbacRole, SaveRbacRoleRequest> change, HttpContext context, RbacRoleService service, ICurrentUserAccessor currentUser,
+        ICallerAccessProvider access, IEventLogger eventLogger, CancellationToken cancellationToken) =>
+        RbacEndpoint.RunAsync(context, currentUser, access, cancellationToken, async caller =>
+        {
+            var role = await service.UpdateAsync(id, change, RbacRoleActor.Of(caller, context), cancellationToken);
+            await eventLogger.LogAsync(RbacRoleService.Entity, role.Id, $"{role.Code} {role.Name}", EventAction.Updated, cancellationToken);
             return Results.Ok(role);
         }, A360Actions.Edit);
 
-    /// <summary>A new role with the same permissions (never system, never full access unless the source was a client role with it).</summary>
-    private static Task<IResult> CloneAsync(
-        string id, CloneRbacRoleRequest request, HttpContext context, RbacRoleRepository roles, RbacUserRepository users, RbacModuleRepository modules,
-        RbacNumbers numbers, RbacAuditTrail audit, ICurrentUserAccessor currentUser, ICallerAccessProvider access, IEventLogger eventLogger, CancellationToken cancellationToken) =>
-        PlatformAccess.RunAsync(context, currentUser, access, cancellationToken, async caller =>
-        {
-            if (await roles.GetVisibleAsync(id, caller.ClientId, cancellationToken) is not { } source)
-            {
-                return Results.NotFound();
-            }
-
-            var copy = new SaveRbacRoleRequest(request.Code, request.Name ?? $"{source.Name} (copy)", source.Description, RbacRoleStatus.Active, source.FullAccess,
-                source.Permissions.Select(p => new RbacPermission { ModuleKey = p.ModuleKey, Actions = [.. p.Actions], Scope = p.Scope }).ToList(), [.. source.ConflictingRoleCodes]);
-            return await CreateAsync(copy, context, roles, users, modules, numbers, audit, currentUser, access, eventLogger, cancellationToken);
-        }, A360Actions.Create);
-
-    private static Task<IResult> DeleteAsync(
-        string id, HttpContext context, RbacRoleRepository roles, RbacUserRepository users, RbacAuditTrail audit, ICurrentUserAccessor currentUser,
-        ICallerAccessProvider access, IEventLogger eventLogger, CancellationToken cancellationToken) =>
-        PlatformAccess.RunAsync(context, currentUser, access, cancellationToken, async caller =>
-        {
-            if (await roles.GetVisibleAsync(id, caller.ClientId, cancellationToken) is not { } role || (role.ClientId != caller.ClientId && !caller.Actor.FullAccess))
-            {
-                return Results.NotFound();
-            }
-
-            if (role.IsSystem)
-            {
-                return Results.Conflict(new { message = $"{role.Name} is a system role and can't be deleted." });
-            }
-
-            var holders = await users.CountWithRoleAsync(role.Code, caller.ClientId, cancellationToken);
-            if (holders > 0)
-            {
-                return Results.Conflict(new { message = $"{holders} user(s) still hold {role.Code}. Take it from them first, or set the role Inactive." });
-            }
-
-            role.IsDeleted = true;
-            role.UpdatedAt = DateTime.UtcNow;
-            role.UpdatedBy = caller.Actor.Name;
-            await roles.UpdateAsync(role.Id, role, cancellationToken);
-            await audit.RecordAsync(RbacAuditContext.Of(caller, context), caller.ClientId, new RbacAuditRecord(
-                RbacAuditCategories.Role, "Deleted", Entity, role.Id, $"{role.Code} {role.Name}"), cancellationToken);
-            await eventLogger.LogAsync(Entity, role.Id, $"{role.Code} {role.Name}", EventAction.Deleted, cancellationToken);
-            return Results.NoContent();
-        }, A360Actions.Delete);
-
-    private static async Task<RbacErrors> ApplyAsync(
-        RbacRole role, SaveRbacRoleRequest request, RbacRoleRepository roles, RbacUserRepository users, RbacModuleRepository modules, PlatformCaller caller,
-        CancellationToken cancellationToken)
+    private static void NotFullAccess(RbacRole role)
     {
-        var errors = new RbacErrors();
-        if (string.IsNullOrWhiteSpace(request.Name) || request.Name.Trim().Length > 100) errors.Add("Name", "Name is required (at most 100 characters)");
-        if (request.Description?.Length > 1000) errors.Add("Description", "Description is at most 1000 characters");
-
-        var code = RbacText.Clean(request.Code)?.ToUpperInvariant();
-        if (code is not null && role.Id is not null && !code.Equals(role.Code, StringComparison.OrdinalIgnoreCase)) errors.Add("Code", "A role's code can't change: users refer to it");
-        else if (code is not null && !RbacText.IsCode(code)) errors.Add("Code", "Code is at most 30 letters, digits, '-' or '_'");
-        else if (code is not null && role.Id is null && await roles.CodeTakenAsync(code, caller.ClientId, null, cancellationToken)) errors.Add("Code", $"There is already a role {code}");
-
-        var status = RbacText.Pick(request.Status, RbacRoleStatus.All, role.Status ?? RbacRoleStatus.Active);
-        if (status.Length == 0) errors.Add("Status", "Status is Active or Inactive");
-        var fullAccess = request.FullAccess ?? role.FullAccess;
-        if (role.Code == RbacStandardCatalogue.AdministratorRole && role.IsSystem && (!fullAccess || status != RbacRoleStatus.Active))
-            errors.Add("FullAccess", "The Administrator role always has full access and stays active");
-
-        // Permissions: known modules and their actions only; one entry per module.
-        List<RbacPermission> permissions = fullAccess ? [] : request.Permissions ?? role.Permissions;
-        Dictionary<string, RbacModule> known = permissions.Count == 0 ? [] : (await modules.SearchAsync(caller.ClientId, null, null, cancellationToken)).GroupBy(m => m.Key).ToDictionary(g => g.Key, g => g.First());
-        foreach (var permission in permissions)
-        {
-            permission.ModuleKey = permission.ModuleKey?.Trim().ToLowerInvariant() ?? "";
-            permission.Actions = RbacText.List(permission.Actions).Select(a => a.ToLowerInvariant()).Distinct().ToList();
-            permission.Scope = RbacText.Pick(permission.Scope, RbacScopes.Ordered, RbacScopes.All);
-            if (!known.TryGetValue(permission.ModuleKey, out var module)) { errors.Add("Permissions", $"There is no module \"{permission.ModuleKey}\""); continue; }
-            if (permission.Actions.Count == 0) errors.Add("Permissions", $"{module.Name}: choose at least one action");
-            foreach (var unknown in permission.Actions.Where(a => !module.Actions.Contains(a))) errors.Add("Permissions", $"{module.Name} has no action \"{unknown}\" ({RbacText.Join(module.Actions)})");
-            if (permission.Scope.Length == 0) errors.Add("Permissions", $"{module.Name}: scope is one of {RbacText.Join(RbacScopes.Ordered)}");
-        }
-
-        foreach (var duplicate in permissions.GroupBy(p => p.ModuleKey).Where(g => g.Key.Length > 0 && g.Count() > 1))
-            errors.Add("Permissions", $"Module \"{duplicate.Key}\" is listed more than once");
-
-        // Separation of duties: conflicting roles must exist, and nobody may already hold both.
-        var conflicts = RbacText.List(request.ConflictingRoleCodes ?? role.ConflictingRoleCodes).Select(c => c.ToUpperInvariant()).ToList();
-        var ownCode = code ?? role.Code;
-        if (ownCode is not null && conflicts.Contains(ownCode, StringComparer.OrdinalIgnoreCase)) errors.Add("ConflictingRoleCodes", "A role can't conflict with itself");
-        var found = await roles.GetByCodesAsync(conflicts, caller.ClientId, cancellationToken);
-        foreach (var missing in conflicts.Where(c => !found.ContainsKey(c))) errors.Add("ConflictingRoleCodes", $"There is no role {missing}");
-        if (ownCode is not null && role.Id is not null)
-        {
-            foreach (var other in conflicts.Where(found.ContainsKey))
-            {
-                var both = (await users.WithRoleAsync(ownCode, caller.ClientId, cancellationToken)).Where(u => u.RoleCodes.Contains(other, StringComparer.OrdinalIgnoreCase)).ToList();
-                if (both.Count > 0) errors.Add("ConflictingRoleCodes", $"{RbacText.Join(both.Take(5).Select(u => u.UserName))} already hold both {ownCode} and {other}");
-            }
-        }
-
-        if (errors.Count > 0)
-        {
-            return errors;
-        }
-
-        role.Code = code ?? role.Code!;   // null for a new role until it is numbered
-        role.Name = request.Name!.Trim();
-        role.Description = RbacText.Clean(request.Description);
-        role.Status = status;
-        role.FullAccess = fullAccess;
-        role.Permissions = permissions;
-        role.ConflictingRoleCodes = conflicts.Select(c => found[c].Code).ToList();
-        return errors;
+        if (role.FullAccess) throw PlatformException.Conflict($"{role.Name} has full access to everything; take full access away to choose permissions.");
     }
 
-    private static Dictionary<string, string?> Snapshot(RbacRole r)
+    public static RbacPermissionSummary Summary(RbacRole role, IEnumerable<(RbacModule Module, bool Enabled)> modules)
     {
-        var snapshot = new Dictionary<string, string?>
+        int granted = 0, total = 0;
+        foreach (var (module, _) in modules)
         {
-            ["Name"] = r.Name, ["Description"] = r.Description, ["Status"] = r.Status, ["FullAccess"] = RbacChanges.Text(r.FullAccess),
-            ["ConflictingRoles"] = RbacChanges.Text(r.ConflictingRoleCodes)
-        };
-        foreach (var permission in r.Permissions)
-        {
-            snapshot[$"Permission:{permission.ModuleKey}"] = $"{RbacChanges.Text(permission.Actions)} ({permission.Scope})";
+            total += module.Actions.Count;
+            granted += role.FullAccess ? module.Actions.Count : RbacAccessEvaluator.PermissionFor(role, module)?.Actions.Count(module.Actions.Contains) ?? 0;
         }
 
-        return snapshot;
+        return new RbacPermissionSummary(granted, total);
+    }
+
+    /// <summary>Top-level modules in order, each followed by its sub-modules.</summary>
+    public static List<(RbacModule Module, bool Enabled)> Tree(List<(RbacModule Module, bool Enabled)> modules)
+    {
+        var keys = modules.Select(m => m.Module.Key).ToHashSet();
+        var top = modules.Where(m => m.Module.ParentKey is null || !keys.Contains(m.Module.ParentKey)).OrderBy(m => m.Module.SortOrder).ThenBy(m => m.Module.Name);
+        var result = new List<(RbacModule, bool)>();
+        foreach (var parent in top)
+        {
+            result.Add(parent);
+            result.AddRange(modules.Where(m => m.Module.ParentKey == parent.Module.Key).OrderBy(m => m.Module.SortOrder).ThenBy(m => m.Module.Name));
+        }
+
+        return result;
+    }
+}
+
+/// <summary>The outcome for one item of a bulk action.</summary>
+public sealed record RbacBulkResult(string Id, bool Ok, string? Message, string? UserName = null)
+{
+    public static async Task<RbacBulkResult> TryAsync(string id, Func<Task<RbacUser>> action)
+    {
+        try
+        {
+            var user = await action();
+            return new RbacBulkResult(id, true, null, user.UserName);
+        }
+        catch (PlatformException refusal)
+        {
+            return new RbacBulkResult(id, false, refusal.Message);
+        }
+        catch (RbacValidationException invalid)
+        {
+            return new RbacBulkResult(id, false, string.Join(" ", invalid.Errors.SelectMany(e => e.Value)));
+        }
     }
 }

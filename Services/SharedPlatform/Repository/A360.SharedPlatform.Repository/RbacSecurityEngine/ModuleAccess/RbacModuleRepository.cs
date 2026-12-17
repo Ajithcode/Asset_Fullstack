@@ -50,6 +50,10 @@ public sealed class RbacModuleRepository(IMongoDatabase database)
         return await Find(query).AnyAsync(cancellationToken);
     }
 
+    /// <summary>Sub-modules of a module (to stop deleting a parent that still has some).</summary>
+    public Task<long> CountChildrenAsync(string parentKey, string? clientId, CancellationToken cancellationToken = default) =>
+        Collection.CountDocumentsAsync(Visible(clientId) & F.Eq(x => x.ParentKey, parentKey), cancellationToken: cancellationToken);
+
     /// <summary>A client's on / off choices for shared modules, by module key.</summary>
     public async Task<Dictionary<string, bool>> SettingsAsync(string? clientId, CancellationToken cancellationToken = default) =>
         (await Settings.Find(Builders<RbacModuleSetting>.Filter.Eq(x => x.ClientId, clientId)).ToListAsync(cancellationToken))
@@ -67,7 +71,8 @@ public sealed class RbacModuleRepository(IMongoDatabase database)
         Collection.UpdateOneAsync(F.Eq(x => x.ClientId, null) & F.Eq(x => x.Key, module.Key) & F.Eq(x => x.IsDeleted, false),
             Builders<RbacModule>.Update
                 .Set(x => x.Name, module.Name).Set(x => x.Description, module.Description).Set(x => x.Category, module.Category)
-                .AddToSetEach(x => x.Actions, module.Actions).Set(x => x.IsSystem, true)
+                .AddToSetEach(x => x.Actions, module.Actions).Set(x => x.IsSystem, true).Set(x => x.ParentKey, module.ParentKey)
+                .AddToSetEach(x => x.Fields, module.Fields)
                 .SetOnInsert(x => x.Id, MongoObjectId.Create()).SetOnInsert(x => x.Status, RbacModuleStatus.Enabled)
                 .SetOnInsert(x => x.SortOrder, module.SortOrder).SetOnInsert(x => x.CreatedAt, module.CreatedAt).SetOnInsert(x => x.CreatedBy, module.CreatedBy),
             new UpdateOptions { IsUpsert = true }, cancellationToken);

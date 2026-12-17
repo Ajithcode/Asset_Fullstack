@@ -11,7 +11,12 @@ namespace A360.SharedPlatform.Api.RbacSecurityEngine;
 /// <item>ModuleAccess — the module catalogue (standard ones seeded), switching modules off, and the access check other
 /// modules call: /api/rbac-engine/modules, /api/rbac-engine/access/check</item>
 /// <item>AuditLog — the hash-chained security trail of every change and denied check, plus entries modules send; search,
-/// CSV export, verify: /api/rbac-engine/audit-log</item>
+/// CSV / Excel export, verify, retention: /api/rbac-engine/audit-log</item>
+/// <item>AccessPolicy — IP, time and data-scope rules (Allow / Deny) per role: /api/rbac-engine/access-policies</item>
+/// <item>Authentication — password, MFA and SSO settings; sign-in check, sign-in events with lockout:
+/// /api/rbac-engine/authentication</item>
+/// <item>Security — lockout, session, business hours, invitations: /api/rbac-engine/security-settings; invitation links:
+/// /api/rbac-engine/invitations</item>
 /// </list>
 /// The engine keeps its own users and roles: it is separate from Administration › User Management / Role &amp; Access
 /// Control, which still sign people in and guard every service. Shared holds settings, numbering, diffs and the audit trail.
@@ -33,12 +38,20 @@ public static class RbacSecurityEngineModule
         services.AddScoped<IMongoIndexConfigurator>(serviceProvider => serviceProvider.GetRequiredService<RbacModuleRepository>());
         services.AddScoped<RbacAuditRepository>();
         services.AddScoped<IMongoIndexConfigurator>(serviceProvider => serviceProvider.GetRequiredService<RbacAuditRepository>());
+        services.AddScoped<RbacAccessPolicyRepository>();
+        services.AddScoped<IMongoIndexConfigurator>(serviceProvider => serviceProvider.GetRequiredService<RbacAccessPolicyRepository>());
+        services.AddScoped<RbacSecuritySettingsRepository>();
 
         services.AddSingleton<RbacNumbers>();
         services.AddScoped<RbacAuditTrail>();
         services.AddScoped<RbacAccessService>();
         services.AddScoped<RbacUserService>();
+        services.AddScoped<RbacRoleService>();
+        services.AddScoped<RbacInvitationService>();
+        services.AddScoped<RbacSecurityService>();
+        services.AddScoped<RbacAuthenticationService>();
         services.AddHostedService<RbacSeedHostedService>();
+        services.AddHostedService<RbacRetentionHostedService>();
         return services;
     }
 
@@ -48,6 +61,10 @@ public static class RbacSecurityEngineModule
         app.MapRbacRoleEndpoints();             // Roles & Permissions
         app.MapRbacModuleAccessEndpoints();     // Module Access
         app.MapRbacAuditEndpoints();            // Audit Log
+        app.MapRbacAccessPolicyEndpoints();     // Access Policy
+        app.MapRbacAuthenticationEndpoints();   // Authentication
+        app.MapRbacSecurityEndpoints();         // Security Settings
+        app.MapRbacInvitationEndpoints();       // Invitation links (no sign-in)
         return app;
     }
 }

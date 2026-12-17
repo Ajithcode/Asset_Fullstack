@@ -17,18 +17,53 @@ public static class RbacStandardCatalogue
     public static readonly (string Key, string Name, string Category, string[] Actions)[] Modules =
     [
         ("dashboard", "Dashboard", "General", [RbacActions.View, RbacActions.Export]),
-        ("asset-management", "Asset Management", "Operations", WithApprove),
-        ("maintenance", "Maintenance", "Operations", WithApprove),
+        ("asset-management", "Asset Management", "Operations", [.. WithApprove, "transfer", "dispose", "bulk-import"]),
+        ("maintenance", "Maintenance", "Operations", [.. WithApprove, "assign", "close"]),
         ("inspection", "Inspection", "Operations", WithApprove),
-        ("movement-custody", "Movement & Custody", "Operations", WithApprove),
+        ("movement-custody", "Movement & Custody", "Operations", [.. WithApprove, "check-out", "check-in", "transfer"]),
         ("wip-operations", "WIP / Operations", "Operations", WithApprove),
-        ("contracts-erp", "Contracts & ERP", "Commercial", WithApprove),
+        ("contracts-erp", "Contracts & ERP", "Commercial", [.. WithApprove, "sync"]),
         ("tracking-iot", "Tracking & IoT", "Operations", Crud),
-        ("master-data", "Master Data Management", "Configuration", WithApprove),
-        ("report-analytics", "Report & Analytics", "Insight", [RbacActions.View, RbacActions.Create, RbacActions.Edit, RbacActions.Delete, RbacActions.Export]),
+        ("master-data", "Master Data Management", "Configuration", [.. WithApprove, "bulk-import"]),
+        ("report-analytics", "Report & Analytics", "Insight", [RbacActions.View, RbacActions.Create, RbacActions.Edit, RbacActions.Delete, RbacActions.Export, "schedule"]),
         ("notifications", "Notifications", "General", Crud),
-        ("administration", "Administration", "Configuration", WithApprove),
-        ("shared-platform", "Shared Platform Services", "Platform", WithApprove)
+        ("administration", "Administration", "Configuration", [.. WithApprove, "reset-password"]),
+        ("shared-platform", "Shared Platform Services", "Platform", [.. WithApprove, "manage-security"])
+    ];
+
+    /// <summary>Sub-modules: (key, name, parent, actions). A role that doesn't list one follows its permission on the parent.</summary>
+    public static readonly (string Key, string Name, string Parent, string[] Actions)[] SubModules =
+    [
+        ("asset-register", "Asset Register", "asset-management", [.. WithApprove, "transfer", "dispose", "bulk-import"]),
+        ("asset-lifecycle", "Asset Lifecycle", "asset-management", WithApprove),
+        ("asset-relationships", "Asset Relationships", "asset-management", Crud),
+        ("work-orders", "Work Orders", "maintenance", [.. WithApprove, "assign", "close"]),
+        ("preventive-maintenance", "Preventive Maintenance", "maintenance", WithApprove),
+        ("custody-transfers", "Transfers", "movement-custody", [.. WithApprove, "transfer"]),
+        ("check-out-in", "Check-out / Check-in", "movement-custody", [.. Crud, "check-out", "check-in"]),
+        ("master-organization", "Organization", "master-data", WithApprove),
+        ("master-people", "People", "master-data", [.. WithApprove, "bulk-import"]),
+        ("master-vendor", "Vendor", "master-data", WithApprove),
+        ("user-management", "User Management", "administration", [.. WithApprove, "reset-password"])
+    ];
+
+    /// <summary>Fields field rules and data-scope policies work on: (module key, field key, label, sensitive).</summary>
+    public static readonly (string Module, string Key, string Label, bool Sensitive)[] Fields =
+    [
+        ("asset-management", "purchase_cost", "Purchase cost", true),
+        ("asset-management", "book_value", "Book value", true),
+        ("asset-management", "serial_number", "Serial number", false),
+        ("asset-register", "purchase_cost", "Purchase cost", true),
+        ("asset-register", "book_value", "Book value", true),
+        ("asset-register", "warranty_expiry", "Warranty expiry", false),
+        ("contracts-erp", "contract_value", "Contract value", true),
+        ("contracts-erp", "payment_terms", "Payment terms", true),
+        ("master-people", "salary", "Salary", true),
+        ("master-people", "national_id", "National ID", true),
+        ("master-people", "personal_phone", "Personal phone", true),
+        ("master-people", "date_of_birth", "Date of birth", true),
+        ("master-vendor", "bank_account", "Bank account", true),
+        ("master-vendor", "tax_number", "Tax number", true)
     ];
 
     public static async Task SeedAsync(RbacModuleRepository modules, RbacRoleRepository roles, CancellationToken cancellationToken)
@@ -39,7 +74,19 @@ public static class RbacStandardCatalogue
             var (key, name, category, actions) = Modules[i];
             await modules.UpsertSharedAsync(new RbacModule
             {
-                Key = key, Name = name, Category = category, Actions = [.. actions], SortOrder = (i + 1) * 10, CreatedAt = now, CreatedBy = RbacAuditContext.System.Actor
+                Key = key, Name = name, Category = category, Actions = [.. actions], SortOrder = (i + 1) * 10, CreatedAt = now, CreatedBy = RbacAuditContext.System.Actor,
+                Fields = FieldsOf(key)
+            }, cancellationToken);
+        }
+
+        for (var i = 0; i < SubModules.Length; i++)
+        {
+            var (key, name, parent, actions) = SubModules[i];
+            var parentIndex = Array.FindIndex(Modules, m => m.Key == parent);
+            await modules.UpsertSharedAsync(new RbacModule
+            {
+                Key = key, Name = name, Category = Modules[parentIndex].Category, ParentKey = parent, Actions = [.. actions], SortOrder = (parentIndex + 1) * 10 + 1 + i,
+                CreatedAt = now, CreatedBy = RbacAuditContext.System.Actor, Fields = FieldsOf(key)
             }, cancellationToken);
         }
 
@@ -61,6 +108,9 @@ public static class RbacStandardCatalogue
             Permissions = Modules.Select(m => new RbacPermission { ModuleKey = m.Key, Scope = RbacScopes.Site, Actions = [RbacActions.View] }).ToList()
         }, now, cancellationToken);
     }
+
+    private static List<RbacModuleField> FieldsOf(string module) =>
+        Fields.Where(f => f.Module == module).Select(f => new RbacModuleField { Key = f.Key, Label = f.Label, Sensitive = f.Sensitive }).ToList();
 
     private static async Task AddRoleAsync(RbacRoleRepository roles, RbacRole role, DateTime now, CancellationToken cancellationToken)
     {

@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Net;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
@@ -20,6 +21,173 @@ public sealed class RbacEngineSettings
     public bool AuditGrantedChecks { get; set; }
 
     public int MaxExportRows { get; set; } = 50000;
+
+    /// <summary>Base address of the web app for links in emails, e.g. https://piq-a360demo.purpleiq.ai.</summary>
+    public string AppBaseUrl { get; set; } = "";
+
+    /// <summary>Invitation link; {token} is replaced with the invitation token.</summary>
+    public string InvitationLink { get; set; } = "/accept-invitation?token={token}";
+
+    /// <summary>Apply each client's audit retention policy in the background (daily).</summary>
+    public bool RetentionWorkerEnabled { get; set; } = true;
+
+    /// <summary>Retention can't be set shorter than this.</summary>
+    public int MinRetentionDays { get; set; } = 30;
+}
+
+/// <summary>A page of a list and how many items match in all.</summary>
+public sealed record RbacPage<T>(IReadOnlyList<T> Items, long Total, int Page, int PageSize)
+{
+    public static (int Page, int PageSize, int Skip) Of(int? page, int? pageSize, int defaultSize = 25, int max = 500)
+    {
+        var size = Math.Clamp(pageSize ?? defaultSize, 1, max);
+        var number = Math.Max(1, page ?? 1);
+        return (number, size, (number - 1) * size);
+    }
+}
+
+/// <summary>IP addresses and CIDR ranges (IPv4 and IPv6; IPv4-mapped IPv6 addresses count as IPv4).</summary>
+public static class RbacNetwork
+{
+    public static bool TryParseRange(string? text, out IPNetwork network)
+    {
+        network = default;
+        var value = text?.Trim();
+        if (string.IsNullOrEmpty(value)) return false;
+        if (!value.Contains('/'))
+        {
+            if (!IPAddress.TryParse(value, out var single)) return false;
+            single = Normal(single);
+            network = new IPNetwork(single, single.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork ? 32 : 128);
+            return true;
+        }
+
+        return IPNetwork.TryParse(value, out network);
+    }
+
+    public static bool InAny(string? ip, IEnumerable<string> ranges)
+    {
+        if (ip is null || !IPAddress.TryParse(ip.Trim(), out var address)) return false;
+        address = Normal(address);
+        return ranges.Any(r => TryParseRange(r, out var network) && network.Contains(address));
+    }
+
+    private static IPAddress Normal(IPAddress address) => address.IsIPv4MappedToIPv6 ? address.MapToIPv4() : address;
+}
+
+/// <summary>Time zones and time windows (24 × 7, business hours, chosen days and hours).</summary>
+public static class RbacTime
+{
+    public static TimeZoneInfo? Zone(string? id)
+    {
+        if (string.IsNullOrWhiteSpace(id) || id.Trim().Equals("UTC", StringComparison.OrdinalIgnoreCase)) return TimeZoneInfo.Utc;
+        return TimeZoneInfo.TryFindSystemTimeZoneById(id.Trim(), out var zone) ? zone : null;
+    }
+
+    public static bool IsZone(string? id) => Zone(id) is not null;
+
+    public static bool TryParseClock(string? text, out TimeSpan time) =>
+        TimeSpan.TryParseExact(text?.Trim(), @"hh\:mm", CultureInfo.InvariantCulture, out time) && time < TimeSpan.FromDays(1);
+
+    /// <summary>Whether <paramref name="utc"/> falls in the window (business hours taken from the client's settings).</summary>
+    public static bool Within(RbacTimeWindow? window, DateTime utc, RbacBusinessHours businessHours)
+    {
+        if (window is null || window.Mode == RbacTimeModes.Always) return true;
+        var (days, start, end, zone) = window.Mode == RbacTimeModes.BusinessHours
+            ? (businessHours.Days, businessHours.Start, businessHours.End, businessHours.TimeZone)
+            : (window.Days, window.Start, window.End, window.TimeZone);
+        return Within(days, start, end, zone, utc);
+    }
+
+    public static bool Within(IReadOnlyCollection<DayOfWeek> days, string? start, string? end, string? zoneId, DateTime utc)
+    {
+        if (!TryParseClock(start, out var from) || !TryParseClock(end, out var to)) return false;
+        var local = TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(utc, DateTimeKind.Utc), Zone(zoneId) ?? TimeZoneInfo.Utc);
+        var time = local.TimeOfDay;
+        if (from <= to)
+        {
+            return days.Contains(local.DayOfWeek) && time >= from && time < to;
+        }
+
+        // Past midnight: the evening belongs to today, the early hours to the day before.
+        return (days.Contains(local.DayOfWeek) && time >= from) || (days.Contains(local.AddDays(-1).DayOfWeek) && time < to);
+    }
+
+    public static string Describe(RbacTimeWindow? window) => window is null || window.Mode == RbacTimeModes.Always ? "24 × 7"
+        : window.Mode == RbacTimeModes.BusinessHours ? "Business hours"
+        : $"{string.Join(", ", window.Days.Select(d => d.ToString()[..3]))} {window.Start}–{window.End} {window.TimeZone ?? "UTC"}";
+
+    /// <summary>Adds problems with a window to <paramref name="errors"/>.</summary>
+    public static RbacTimeWindow? Check(RbacTimeWindow? window, string field, RbacErrors errors)
+    {
+        if (window is null) return null;
+        var mode = RbacText.Pick(window.Mode, RbacTimeModes.All, RbacTimeModes.Always);
+        if (mode.Length == 0) { errors.Add(field, $"Mode is one of {RbacText.Join(RbacTimeModes.All)}"); return null; }
+        if (mode != RbacTimeModes.Custom) return new RbacTimeWindow { Mode = mode };
+        var days = (window.Days ?? []).Distinct().Order().ToList();
+        if (days.Count == 0) errors.Add(field, "Choose at least one day");
+        if (!TryParseClock(window.Start, out var start)) errors.Add(field, "Start is HH:mm (24 h)");
+        if (!TryParseClock(window.End, out var end)) errors.Add(field, "End is HH:mm (24 h)");
+        else if (start == end) errors.Add(field, "Start and end can't be the same time");
+        if (!IsZone(window.TimeZone)) errors.Add(field, $"Unknown time zone \"{window.TimeZone}\"");
+        return new RbacTimeWindow { Mode = mode, Days = days, Start = window.Start?.Trim(), End = window.End?.Trim(), TimeZone = RbacText.Clean(window.TimeZone) ?? "UTC" };
+    }
+}
+
+/// <summary>CSV and Excel files of a list (cells that a spreadsheet would run as a formula are made inert).</summary>
+public static class RbacExport
+{
+    public static readonly string[] Formats = ["csv", "xlsx"];
+
+    public static IResult File(string? format, string name, IReadOnlyList<string> columns, IEnumerable<string?[]> rows)
+    {
+        var stamp = DateTime.UtcNow.ToString("yyyyMMdd-HHmm", CultureInfo.InvariantCulture);
+        if (string.Equals(format, "xlsx", StringComparison.OrdinalIgnoreCase))
+        {
+            return Results.File(Xlsx(name, columns, rows), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", $"{name}-{stamp}.xlsx");
+        }
+
+        return Results.File(Encoding.UTF8.GetPreamble().Concat(Encoding.UTF8.GetBytes(Csv(columns, rows))).ToArray(), "text/csv", $"{name}-{stamp}.csv");
+    }
+
+    public static string Csv(IReadOnlyList<string> columns, IEnumerable<string?[]> rows)
+    {
+        var csv = new StringBuilder().AppendJoin(',', columns.Select(Cell)).Append("\r\n");
+        foreach (var row in rows)
+        {
+            csv.AppendJoin(',', row.Select(Cell)).Append("\r\n");
+        }
+
+        return csv.ToString();
+    }
+
+    public static byte[] Xlsx(string name, IReadOnlyList<string> columns, IEnumerable<string?[]> rows)
+    {
+        using var workbook = new ClosedXML.Excel.XLWorkbook();
+        var sheet = workbook.Worksheets.Add(name.Length > 31 ? name[..31] : name);
+        for (var c = 0; c < columns.Count; c++) sheet.Cell(1, c + 1).Value = columns[c];
+        sheet.Row(1).Style.Font.Bold = true;
+        var r = 2;
+        foreach (var row in rows)
+        {
+            for (var c = 0; c < row.Length; c++) sheet.Cell(r, c + 1).SetValue(row[c] ?? "");   // text, never a formula
+            r++;
+        }
+
+        sheet.SheetView.FreezeRows(1);
+        if (r > 2) sheet.Range(1, 1, r - 1, columns.Count).SetAutoFilter();
+        sheet.Columns(1, columns.Count).AdjustToContents(1, Math.Min(r, 200), 8, 60);
+        using var stream = new MemoryStream();
+        workbook.SaveAs(stream);
+        return stream.ToArray();
+    }
+
+    public static string Cell(string? value)
+    {
+        var text = value ?? "";
+        if (text.Length > 0 && text[0] is '=' or '+' or '-' or '@' or '\t' or '\r') text = "'" + text;
+        return "\"" + text.Replace("\"", "\"\"") + "\"";
+    }
 }
 
 /// <summary>Record numbers from Administration › Numbering Sequences, falling back to USR- / ROL- counters.</summary>
@@ -29,12 +197,16 @@ public sealed class RbacNumbers(INumberingService numbering)
 
     private static readonly NumberingDefault User = new("platform_rbac_user", n => $"USR-{n:D5}");
     private static readonly NumberingDefault Role = new("platform_rbac_role", n => $"ROL-{n:D3}");
+    private static readonly NumberingDefault Policy = new("platform_rbac_policy", n => $"PR-{n:D2}");
 
     public Task<string> UserAsync(string? clientId, CancellationToken cancellationToken) =>
         numbering.NextAsync(Module, "RBAC User", User, clientId, cancellationToken);
 
     public Task<string> RoleAsync(string? clientId, CancellationToken cancellationToken) =>
         numbering.NextAsync(Module, "RBAC Role", Role, clientId, cancellationToken);
+
+    public Task<string> PolicyAsync(string? clientId, CancellationToken cancellationToken) =>
+        numbering.NextAsync(Module, "RBAC Access Policy", Policy, clientId, cancellationToken);
 }
 
 public static class RbacText
@@ -42,6 +214,7 @@ public static class RbacText
     private static readonly Regex CodePattern = new("^[A-Za-z0-9][A-Za-z0-9_-]{0,29}$", RegexOptions.Compiled);
     private static readonly Regex ModuleKeyPattern = new("^[a-z0-9][a-z0-9-]{0,49}$", RegexOptions.Compiled);
     private static readonly Regex ActionPattern = new("^[a-z][a-z0-9-]{0,29}$", RegexOptions.Compiled);
+    private static readonly Regex FieldKeyPattern = new("^[A-Za-z][A-Za-z0-9_.-]{0,59}$", RegexOptions.Compiled);
     private static readonly Regex EmailPattern = new(@"^[^@\s]+@[^@\s]+\.[^@\s]+$", RegexOptions.Compiled);
 
     public static string? Clean(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
@@ -54,6 +227,8 @@ public static class RbacText
     public static bool IsModuleKey(string? key) => key is not null && ModuleKeyPattern.IsMatch(key);
 
     public static bool IsAction(string? action) => action is not null && ActionPattern.IsMatch(action);
+
+    public static bool IsFieldKey(string? key) => key is not null && FieldKeyPattern.IsMatch(key);
 
     public static bool IsEmail(string? email) => email is not null && email.Length <= 200 && EmailPattern.IsMatch(email);
 
@@ -110,7 +285,13 @@ public sealed record RbacAuditRecord(
     string Category, string Action, string? EntityType = null, string? EntityId = null, string? EntityName = null, string? Details = null,
     List<RbacAuditChange>? Changes = null, string Outcome = RbacAuditOutcomes.Success, string? Module = null);
 
-public sealed record RbacChainVerification(bool Valid, long Entries, long? BrokenAtSequence, string? Problem);
+public sealed record RbacChainVerification(bool Valid, long Entries, long? BrokenAtSequence, string? Problem)
+{
+    /// <summary>First sequence checked (after entries the retention policy removed).</summary>
+    public long FromSequence { get; init; } = 1;
+
+    public long Removed { get; init; }
+}
 
 /// <summary>
 /// Appends audit entries to the client's hash chain: entry n carries hash(entry n's content + hash of entry n-1). The
@@ -152,24 +333,28 @@ public sealed class RbacAuditTrail(RbacAuditRepository audit, TimeProvider? cloc
     public async Task<RbacChainVerification> VerifyAsync(string? clientId, CancellationToken cancellationToken)
     {
         var chain = RbacAuditRepository.ChainOf(clientId);
-        long expected = 1, count = 0;
-        var previous = Genesis;
+        var checkpoint = await audit.CheckpointAsync(chain, cancellationToken);
+        long from = checkpoint?.FirstSequence ?? 1, expected = from, count = 0;
+        var previous = checkpoint?.AnchorHash ?? Genesis;
+        RbacChainVerification Result(bool valid, long? brokenAt, string? problem) =>
+            new(valid, count, brokenAt, problem) { FromSequence = from, Removed = checkpoint?.PurgedTotal ?? 0 };
         while (true)
         {
             var page = await audit.ChainPageAsync(chain, expected - 1, 1000, cancellationToken);
             if (page.Count == 0)
             {
-                return new RbacChainVerification(true, count, null, null);
+                // Entries before the checkpoint that are still there (a purge that stopped half way) are not checked.
+                return Result(true, null, null);
             }
 
             foreach (var entry in page)
             {
                 if (entry.Sequence != expected)
-                    return new RbacChainVerification(false, count, expected, $"Entry {expected} is missing.");
+                    return Result(false, expected, $"Entry {expected} is missing.");
                 if (entry.PreviousHash != previous)
-                    return new RbacChainVerification(false, count, entry.Sequence, $"Entry {entry.Sequence} doesn't follow entry {entry.Sequence - 1}.");
+                    return Result(false, entry.Sequence, $"Entry {entry.Sequence} doesn't follow entry {entry.Sequence - 1}.");
                 if (HashOf(entry) != entry.Hash)
-                    return new RbacChainVerification(false, count, entry.Sequence, $"Entry {entry.Sequence} was changed after it was written.");
+                    return Result(false, entry.Sequence, $"Entry {entry.Sequence} was changed after it was written.");
 
                 previous = entry.Hash;
                 expected++;

@@ -3,12 +3,34 @@ namespace A360.SharedPlatform.Api.RbacSecurityEngine.ModuleAccess;
 /// <param name="User">User id, user name, email or number.</param>
 /// <param name="SiteId">The record's site, when the action is on a record: a site-scoped permission must cover it.</param>
 /// <param name="OwnerKey">The record's owner (user name / email / id / number): an own-records permission must match it.</param>
-public sealed record RbacAccessRequest(string? User, string? Module, string? Action, string? SiteId = null, string? OwnerKey = null);
+/// <param name="IpAddress">The user's address, for IP rules (not judged without it).</param>
+/// <param name="At">When (default now), for time rules.</param>
+public sealed record RbacAccessRequest(
+    string? User, string? Module, string? Action, string? SiteId = null, string? OwnerKey = null, string? IpAddress = null, DateTime? At = null);
 
 /// <param name="Scope">The widest scope that allows it (All, Site, Own).</param>
 /// <param name="GrantedBy">Codes of the roles that allow it.</param>
 public sealed record RbacAccessDecision(bool Allowed, string Reason, string? Scope, IReadOnlyList<string> GrantedBy)
 {
+    /// <summary>The user must have used multi-factor authentication.</summary>
+    public bool MfaRequired { get; init; }
+
+    /// <summary>Widest data scope of the granting roles (the caller filters its records by it).</summary>
+    public string? DataScope { get; init; }
+
+    public IReadOnlyList<string> HiddenFields { get; init; } = [];
+
+    public IReadOnlyList<string> ReadOnlyFields { get; init; } = [];
+
+    /// <summary>Access policy rules judged for this request.</summary>
+    public IReadOnlyList<string> AppliedPolicies { get; init; } = [];
+
+    /// <summary>IP rules not judged because no address was given.</summary>
+    public IReadOnlyList<string> NotEvaluated { get; init; } = [];
+
+    /// <summary>Roles of the user that a rule or their Data Access stopped for this request (code → why).</summary>
+    public IReadOnlyDictionary<string, string> BlockedRoles { get; init; } = new Dictionary<string, string>();
+
     public static RbacAccessDecision Deny(string reason) => new(false, reason, null, []);
 }
 
@@ -41,12 +63,12 @@ public static class RbacAccessEvaluator
         if (full.Count > 0) return new RbacAccessDecision(true, "Full access.", RbacScopes.All, full);
 
         var fits = held
-            .SelectMany(r => r.Permissions.Where(p => p.ModuleKey == module.Key && p.Actions.Contains(action, StringComparer.OrdinalIgnoreCase)).Select(p => (Role: r, p.Scope)))
+            .SelectMany(r => PermissionsFor(r, module).Where(p => p.Actions.Contains(action, StringComparer.OrdinalIgnoreCase)).Select(p => (Role: r, p.Scope)))
             .Where(g => Fits(g.Scope, user, siteId, ownerKey))
             .ToList();
         if (fits.Count == 0)
         {
-            var narrower = held.Any(r => r.Permissions.Any(p => p.ModuleKey == module.Key && p.Actions.Contains(action, StringComparer.OrdinalIgnoreCase)));
+            var narrower = held.Any(r => PermissionsFor(r, module).Any(p => p.Actions.Contains(action, StringComparer.OrdinalIgnoreCase)));
             return RbacAccessDecision.Deny(narrower
                 ? $"{user.UserName} may {action} in {module.Name} only on {(siteId is not null ? "their sites or own records" : "their own records")}."
                 : $"No role of {user.UserName} allows {action} in {module.Name}.");
@@ -57,10 +79,41 @@ public static class RbacAccessEvaluator
         return new RbacAccessDecision(true, $"Allowed ({scope}).", scope, fits.Where(g => RbacScopes.Rank(g.Scope) == widest).Select(g => g.Role.Code).Distinct().ToList());
     }
 
+    /// <summary>
+    /// The role's permission on a module. A sub-module the role doesn't list follows the role's permission on its parent
+    /// (the actions the sub-module has).
+    /// </summary>
+    public static List<RbacPermission> PermissionsFor(RbacRole role, RbacModule module)
+    {
+        var own = role.Permissions.Where(p => p.ModuleKey == module.Key).ToList();
+        if (own.Count > 0 || module.ParentKey is null) return own;
+        return role.Permissions.Where(p => p.ModuleKey == module.ParentKey)
+            .Select(p => new RbacPermission { ModuleKey = module.Key, Actions = p.Actions.Where(a => module.Actions.Contains(a, StringComparer.OrdinalIgnoreCase)).ToList(), Scope = p.Scope })
+            .Where(p => p.Actions.Count > 0).ToList();
+    }
+
+    /// <summary>The role's permissions on a module as one (actions together, widest scope), for screens; null when none.</summary>
+    public static RbacPermission? PermissionFor(RbacRole role, RbacModule module)
+    {
+        var all = PermissionsFor(role, module);
+        return all.Count == 0 ? null : new RbacPermission
+        {
+            ModuleKey = module.Key, Actions = all.SelectMany(p => p.Actions).Distinct(StringComparer.OrdinalIgnoreCase).ToList(),
+            Scope = RbacScopes.Ordered[all.Max(p => RbacScopes.Rank(p.Scope))]
+        };
+    }
+
+    /// <summary>A lock from failed sign-ins whose time is up.</summary>
+    public static bool LockExpired(RbacUser user, DateTime now) => user.Status == RbacUserStatus.Locked && user.LockedUntil is { } until && until <= now;
+
     /// <summary>Why the user can't act at all right now; null when they can.</summary>
     public static string? UserBlock(RbacUser user, DateTime now) => user.Status switch
     {
-        RbacUserStatus.Locked => $"{user.UserName} is locked" + (user.LockReason is { } reason ? $": {reason}" : "."),
+        RbacUserStatus.Locked when LockExpired(user, now) && user.ValidFrom > now => $"{user.UserName}'s access starts {user.ValidFrom:dd MMM yyyy HH:mm} UTC.",
+        RbacUserStatus.Locked when LockExpired(user, now) && user.ValidUntil <= now => $"{user.UserName}'s access ended {user.ValidUntil:dd MMM yyyy HH:mm} UTC.",
+        RbacUserStatus.Locked when LockExpired(user, now) => null,
+        RbacUserStatus.Locked => $"{user.UserName} is locked" + (user.LockReason is { } reason ? $": {reason}" : ".")
+            + (user.LockedUntil is { } lockedUntil ? $" Until {lockedUntil:dd MMM yyyy HH:mm} UTC." : ""),
         not RbacUserStatus.Active => $"{user.UserName} is inactive.",
         _ when user.ValidFrom > now => $"{user.UserName}'s access starts {user.ValidFrom:dd MMM yyyy HH:mm} UTC.",
         _ when user.ValidUntil <= now => $"{user.UserName}'s access ended {user.ValidUntil:dd MMM yyyy HH:mm} UTC.",
@@ -95,8 +148,8 @@ public static class RbacAccessEvaluator
                 foreach (var action in m.Module.Actions)
                 {
                     List<string> scopes = full ? [RbacScopes.All]
-                        : held.SelectMany(r => r.Permissions.Where(p => p.ModuleKey == m.Module.Key && p.Actions.Contains(action, StringComparer.OrdinalIgnoreCase))
-                            .Select(p => p.Scope)).ToList();
+                        : held.SelectMany(r => PermissionsFor(r, m.Module))
+                            .Where(p => p.Actions.Contains(action, StringComparer.OrdinalIgnoreCase)).Select(p => p.Scope).ToList();
                     if (scopes.Count > 0) actions[action] = RbacScopes.Ordered[scopes.Max(RbacScopes.Rank)];
                 }
             }

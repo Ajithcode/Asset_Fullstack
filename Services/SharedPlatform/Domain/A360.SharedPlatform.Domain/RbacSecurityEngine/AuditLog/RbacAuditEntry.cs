@@ -98,11 +98,56 @@ public static class RbacAuditCategories
     public const string Role = "Role";
     public const string Module = "Module";
     public const string Access = "Access";
+    public const string Policy = "Policy";
+    public const string Authentication = "Authentication";
+    public const string Settings = "Settings";
 
     /// <summary>Sent by another module.</summary>
     public const string External = "External";
 
-    public static readonly string[] All = [User, Role, Module, Access, External];
+    public static readonly string[] All = [User, Role, Module, Access, Policy, Authentication, Settings, External];
+
+    /// <summary>Changes administrators make to security (the "Admin Actions" tile).</summary>
+    public static readonly string[] Administrative = [User, Role, Module, Policy, Settings];
+
+    /// <summary>The area shown in the Module / Area column.</summary>
+    public static string AreaOf(string category, string? module) => category switch
+    {
+        User => "Users",
+        Role => "Roles & Permissions",
+        Module => "Module Access",
+        Policy => "Access Policy",
+        Authentication => "Authentication",
+        Settings => "Security Settings",
+        Access => module ?? "Access Check",
+        _ => module ?? "External"
+    };
+}
+
+/// <summary>
+/// Where a chain starts after the retention policy removed its oldest entries: verification begins at
+/// <see cref="FirstSequence"/> and expects its previous hash to be <see cref="AnchorHash"/>. Each purge moves it forward
+/// and is itself written to the chain.
+/// </summary>
+public sealed class RbacAuditCheckpoint
+{
+    [BsonId]
+    public string Chain { get; set; } = null!;
+
+    [BsonElement("first_sequence")]
+    public long FirstSequence { get; set; }
+
+    [BsonElement("anchor_hash")]
+    public string AnchorHash { get; set; } = null!;
+
+    [BsonElement("purged_total")]
+    public long PurgedTotal { get; set; }
+
+    [BsonElement("last_purged_at")]
+    public DateTime LastPurgedAt { get; set; }
+
+    [BsonElement("last_purged_by")]
+    public string LastPurgedBy { get; set; } = null!;
 }
 
 public static class RbacAuditOutcomes

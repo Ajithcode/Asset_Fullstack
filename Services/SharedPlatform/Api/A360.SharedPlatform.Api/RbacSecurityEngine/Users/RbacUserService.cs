@@ -2,7 +2,8 @@ namespace A360.SharedPlatform.Api.RbacSecurityEngine.Users;
 
 public sealed record SaveRbacUserRequest(
     string? UserName, string? FullName, string? Email, string? Phone, string? Department, string? JobTitle, string? ExternalRef, string? Status,
-    List<string>? RoleCodes, List<string>? SiteIds, bool? AllSites, DateTime? ValidFrom, DateTime? ValidUntil, bool? MfaRequired);
+    List<string>? RoleCodes, List<string>? SiteIds, bool? AllSites, DateTime? ValidFrom, DateTime? ValidUntil, bool? MfaRequired, string? TimeZone = null,
+    bool? SendInvitation = null);
 
 /// <summary>Validation problems (400) as a refusal.</summary>
 public sealed class RbacValidationException(RbacErrors errors) : Exception("Validation failed.")
@@ -82,6 +83,7 @@ public sealed class RbacUserService(RbacUserRepository users, RbacRoleRepository
         user.LockedAt = Now();
         user.LockedBy = context.Actor;
         user.LockReason = reason;
+        user.LockedUntil = null;
         await SaveAsync(user, context, cancellationToken);
         await audit.RecordAsync(context, clientId, new RbacAuditRecord(RbacAuditCategories.User, "Locked", Entity, user.Id, user.UserName, reason,
             [new RbacAuditChange { Field = "Status", Before = previous, After = RbacUserStatus.Locked }]), cancellationToken);
@@ -96,9 +98,33 @@ public sealed class RbacUserService(RbacUserRepository users, RbacRoleRepository
         user.LockedAt = null;
         user.LockedBy = null;
         user.LockReason = null;
+        user.LockedUntil = null;
+        user.FailedLoginCount = 0;
         await SaveAsync(user, context, cancellationToken);
         await audit.RecordAsync(context, clientId, new RbacAuditRecord(RbacAuditCategories.User, "Unlocked", Entity, user.Id, user.UserName, remarks,
             [new RbacAuditChange { Field = "Status", Before = RbacUserStatus.Locked, After = RbacUserStatus.Active }]), cancellationToken);
+        return user;
+    }
+
+    /// <summary>Activate (also unlocks) or deactivate (also ends a lock); the last administrator stays active.</summary>
+    public async Task<RbacUser> SetActiveAsync(string id, bool active, string? remarks, string? clientId, RbacAuditContext context, CancellationToken cancellationToken)
+    {
+        var user = await GetAsync(id, clientId, cancellationToken);
+        if (active && user.Status == RbacUserStatus.Locked) return await UnlockAsync(id, remarks ?? "Activated", clientId, context, cancellationToken);
+        var target = active ? RbacUserStatus.Active : RbacUserStatus.Inactive;
+        if (user.Status == target) return user;
+
+        var previous = user.Status;
+        var wasAdmin = await IsActiveAdminAsync(user, clientId, cancellationToken);
+        user.Status = target;
+        if (wasAdmin) await KeepAnAdministratorAsync(user, clientId, cancellationToken);
+        user.LockedAt = null;
+        user.LockedBy = null;
+        user.LockReason = null;
+        user.LockedUntil = null;
+        await SaveAsync(user, context, cancellationToken);
+        await audit.RecordAsync(context, clientId, new RbacAuditRecord(RbacAuditCategories.User, active ? "Activated" : "Deactivated", Entity, user.Id, user.UserName, remarks,
+            [new RbacAuditChange { Field = "Status", Before = previous, After = target }]), cancellationToken);
         return user;
     }
 
@@ -146,6 +172,8 @@ public sealed class RbacUserService(RbacUserRepository users, RbacRoleRepository
         // Locked only through lock / unlock: saving a locked user keeps the lock.
         var status = user.Status == RbacUserStatus.Locked ? RbacUserStatus.Locked : RbacText.Pick(request.Status, RbacUserStatus.Editable, user.Status ?? RbacUserStatus.Active);
         if (status.Length == 0) errors.Add("Status", "Status is Active or Inactive (use lock / unlock to lock)");
+        var timeZone = RbacText.Clean(request.TimeZone) ?? user.TimeZone;
+        if (timeZone is not null && !RbacTime.IsZone(timeZone)) errors.Add("TimeZone", $"Unknown time zone \"{timeZone}\"");
         var validFrom = request.ValidFrom?.ToUniversalTime();
         var validUntil = request.ValidUntil?.ToUniversalTime();
         if (validFrom >= validUntil) errors.Add("ValidUntil", "Access must end after it starts");
@@ -172,6 +200,7 @@ public sealed class RbacUserService(RbacUserRepository users, RbacRoleRepository
         user.ValidFrom = validFrom;
         user.ValidUntil = validUntil;
         user.MfaRequired = request.MfaRequired ?? user.MfaRequired;
+        user.TimeZone = timeZone;
     }
 
     /// <summary>The roles as stored (their real codes); adds errors for unknown roles and conflicting pairs.</summary>
@@ -221,6 +250,6 @@ public sealed class RbacUserService(RbacUserRepository users, RbacRoleRepository
     {
         ["UserName"] = u.UserName, ["FullName"] = u.FullName, ["Email"] = u.Email, ["Phone"] = u.Phone, ["Department"] = u.Department, ["JobTitle"] = u.JobTitle,
         ["ExternalRef"] = u.ExternalRef, ["Status"] = u.Status, ["Roles"] = RbacChanges.Text(u.RoleCodes), ["Sites"] = u.AllSites ? "All sites" : RbacChanges.Text(u.SiteIds),
-        ["ValidFrom"] = RbacChanges.Text(u.ValidFrom), ["ValidUntil"] = RbacChanges.Text(u.ValidUntil), ["MfaRequired"] = RbacChanges.Text(u.MfaRequired)
+        ["ValidFrom"] = RbacChanges.Text(u.ValidFrom), ["ValidUntil"] = RbacChanges.Text(u.ValidUntil), ["MfaRequired"] = RbacChanges.Text(u.MfaRequired), ["TimeZone"] = u.TimeZone
     };
 }
