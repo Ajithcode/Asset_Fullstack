@@ -1,0 +1,169 @@
+<div class="mk">
+  <mk-page-head [crumbs]="crumbs" title="Numbering Engine – All Modules" subtitle="View and manage numbering configuration across all application modules." [icon]="Binary" />
+
+  <sps-numbering-tabs [active]="tab()" (select)="tab.set($event)" />
+
+  @if (tab() === 'all-modules') {
+    <div class="row kpi-row" style="grid-template-columns: minmax(0, 1fr) auto">
+      <mk-kpis [items]="kpis()" />
+      <div class="kpi-action">
+        <button type="button" class="btn btn-primary btn-lg" (click)="openConfigure()"><lucide-icon [img]="Plus" [size]="20" />Configure Module</button>
+      </div>
+    </div>
+
+    <div class="row" style="grid-template-columns: minmax(0, 1fr) minmax(280px, 0.3fr)">
+      <section class="card">
+        <div class="card-head">
+          <h2 class="card-title"><lucide-icon [img]="Layers" [size]="20" />Module Numbering Configuration</h2>
+          <div class="inline">
+            <div class="search" style="flex:0 1 220px">
+              <lucide-icon [img]="Search" [size]="16" />
+              <input type="search" placeholder="Search module..." [ngModel]="query()" (ngModelChange)="setFilter('query', $event)" aria-label="Search module" />
+            </div>
+            <select class="select-sm" [ngModel]="groupFilter()" (ngModelChange)="setFilter('group', $event)" aria-label="Module group">
+              <option value="">All Modules</option>
+              @for (g of groups; track g) { <option [value]="g">{{ g }}</option> }
+            </select>
+            <select class="select-sm" [ngModel]="statusFilter()" (ngModelChange)="setFilter('status', $event)" aria-label="Status">
+              <option value="">All Status</option><option value="Active">Active</option><option value="Pending">Pending</option><option value="Disabled">Disabled</option>
+            </select>
+            <button type="button" class="filter-btn" (click)="exportCsv()" title="Export CSV" aria-label="Export CSV"><lucide-icon [img]="Download" [size]="18" /></button>
+          </div>
+        </div>
+        <div class="table-scroll">
+          <table class="tbl">
+            <thead><tr><th>#</th><th>Module / Entity</th><th>Number Format</th><th>Next Number</th><th class="center">Sequence</th><th>Reset Policy</th><th>Status</th><th class="center">Actions</th></tr></thead>
+            <tbody>
+              @for (r of pageRows(); track r.id; let i = $index) {
+                <tr class="clickable" [class.selected]="r.id === selectedId()" (click)="selectedId.set(r.id)">
+                  <td>{{ pageStart() + i + 1 }}</td>
+                  <td><span class="mod"><lucide-icon [img]="r.icon" [size]="18" />{{ r.module }}</span></td>
+                  <td><span class="fmt">{{ r.format }}</span></td>
+                  <td class="mono">{{ next(r) }}</td>
+                  <td class="center">{{ r.padding }}</td>
+                  <td>{{ r.reset }}</td>
+                  <td>
+                    <span class="status" [class]="'status status--' + statusTone[r.status]">
+                      <lucide-icon [img]="r.status === 'Active' ? CircleCheck : r.status === 'Pending' ? Clock : Ban" [size]="14" />{{ r.status }}
+                    </span>
+                  </td>
+                  <td class="menu-cell actions" (click)="$event.stopPropagation()">
+                    <button type="button" class="icon-btn c-accent" (click)="openConfigure(r.id)" aria-label="Edit"><lucide-icon [img]="Pencil" [size]="16" /></button>
+                    <button type="button" class="icon-btn" (click)="menuFor.set(menuFor() === r.id ? null : r.id)" aria-label="More actions"><lucide-icon [img]="EllipsisVertical" [size]="16" /></button>
+                    @if (menuFor() === r.id) {
+                      <div class="menu">
+                        @if (r.status !== 'Active') { <button type="button" (click)="setStatus(r.id, 'Active')">Mark as Configured</button> }
+                        @if (r.status !== 'Disabled') { <button type="button" (click)="setStatus(r.id, 'Disabled')">Disable</button> }
+                        <button type="button" (click)="resetSequence(r.id)">Reset Sequence</button>
+                        <button type="button" (click)="clone(r.id)">Clone</button>
+                        <button type="button" class="c-bad" (click)="remove(r.id)">Delete</button>
+                      </div>
+                    }
+                  </td>
+                </tr>
+              } @empty { <tr><td colspan="8" class="empty">No modules match the filters</td></tr> }
+            </tbody>
+          </table>
+        </div>
+        <div class="pager">
+          <span>{{ rangeLabel() }}</span>
+          <div class="pages">
+            <button type="button" [disabled]="page() <= 1" (click)="goPage(page() - 1)" aria-label="Previous page"><lucide-icon [img]="ChevronLeft" [size]="16" /></button>
+            @for (p of pages(); track p) { <button type="button" [class.on]="p === page()" (click)="goPage(p)">{{ p }}</button> }
+            <button type="button" [disabled]="page() >= pageCount()" (click)="goPage(page() + 1)" aria-label="Next page"><lucide-icon [img]="ChevronRight" [size]="16" /></button>
+          </div>
+          <label class="inline">Rows per page:
+            <select class="select-sm" [ngModel]="pageSize()" (ngModelChange)="pageSize.set(+$event); page.set(1)">
+              @for (s of pageSizes; track s) { <option [ngValue]="s">{{ s }}</option> }
+            </select>
+          </label>
+        </div>
+      </section>
+
+      <div class="stack">
+        <section class="card">
+          <div class="card-head"><h2 class="card-title"><lucide-icon [img]="Layers" [size]="20" />Module Coverage</h2></div>
+          <ra-donut-chart [slices]="slices()" [centerValue]="totalLabel()" centerLabel="Modules" [size]="160" [thickness]="22" legend="right" [legendValues]="false" [showPercent]="false" />
+        </section>
+        <section class="card">
+          <div class="card-head"><h2 class="card-title"><lucide-icon [img]="Zap" [size]="20" />Quick Actions</h2></div>
+          <ul class="qa">
+            <li><button type="button" (click)="openConfigure()"><lucide-icon [img]="Settings2" [size]="18" /><span class="grow">Configure a Module</span><lucide-icon [img]="ChevronRight" [size]="16" /></button></li>
+            <li><button type="button" (click)="clone()"><lucide-icon [img]="Copy" [size]="18" /><span class="grow">Clone Numbering Rule<span class="cell-sub">{{ selected()?.module }}</span></span><lucide-icon [img]="ChevronRight" [size]="16" /></button></li>
+            <li>
+              <button type="button" (click)="ioOpen.set(!ioOpen())"><lucide-icon [img]="Download" [size]="18" /><span class="grow">Import / Export Configuration</span><lucide-icon [img]="ChevronRight" [size]="16" [class.rot]="ioOpen()" /></button>
+              @if (ioOpen()) {
+                <div class="io">
+                  <button type="button" class="btn btn-outline btn-sm" (click)="pickFile()"><lucide-icon [img]="Upload" [size]="14" />Import CSV</button>
+                  <button type="button" class="btn btn-outline btn-sm" (click)="exportCsv()"><lucide-icon [img]="Download" [size]="14" />Export CSV</button>
+                </div>
+              }
+            </li>
+            <li><button type="button" (click)="resetSequence()"><lucide-icon [img]="RotateCcw" [size]="18" /><span class="grow">Reset Sequence (By Module)<span class="cell-sub">{{ selected()?.module }}</span></span><lucide-icon [img]="ChevronRight" [size]="16" /></button></li>
+            <li><button type="button" (click)="tab.set('audit')"><lucide-icon [img]="FileText" [size]="18" /><span class="grow">View Audit Log</span><lucide-icon [img]="ChevronRight" [size]="16" /></button></li>
+          </ul>
+          <input #fileInput type="file" accept=".csv,text/csv" hidden (change)="importCsv($event)" />
+        </section>
+      </div>
+    </div>
+  } @else {
+    <sps-numbering-extra [tab]="tab()" />
+  }
+</div>
+
+@if (drawerOpen()) {
+  <div class="backdrop" (click)="drawerOpen.set(false)"></div>
+  <aside class="drawer" role="dialog" aria-label="Configure Module">
+    <div class="drawer-head">
+      <h2 class="grow">{{ editingId() ? 'Edit Module Numbering' : 'Configure Module' }}</h2>
+      <button type="button" class="icon-btn" (click)="drawerOpen.set(false)" aria-label="Close"><lucide-icon [img]="X" [size]="18" /></button>
+    </div>
+    <div class="drawer-body">
+      <div class="form-grid">
+        <label class="field"><span class="field-label">Module / Entity <span class="req">*</span></span>
+          <input class="control" [class.invalid]="formTried() && !form().module.trim()" [ngModel]="form().module" (ngModelChange)="setForm('module', $event)" placeholder="e.g. Goods Return" />
+          @if (formTried() && !form().module.trim()) { <span class="field-error">Module name is required</span> }
+        </label>
+        <label class="field"><span class="field-label">Module Group <span class="req">*</span></span>
+          <select class="control" [class.invalid]="formTried() && !form().group" [ngModel]="form().group" (ngModelChange)="setForm('group', $event)">
+            <option value="">Select group</option>
+            @for (g of groups; track g) { <option [value]="g">{{ g }}</option> }
+          </select>
+          @if (formTried() && !form().group) { <span class="field-error">Group is required</span> }
+        </label>
+        <label class="field span-2"><span class="field-label">Number Format <span class="req">*</span></span>
+          <input class="control mono" [class.invalid]="formTried() && !!formatError()" [ngModel]="form().format" (ngModelChange)="setForm('format', $event)" />
+          @if (formTried() && formatError()) { <span class="field-error">{{ formatError() }}</span> }
+        </label>
+        <div class="span-2 chips">
+          @for (t of tokens; track t) { <button type="button" class="chip tok-chip" (click)="addToken(t)">+ {{ t }}</button> }
+        </div>
+        <label class="field"><span class="field-label">Sequence (Padding)</span>
+          <select class="control" [ngModel]="form().padding" (ngModelChange)="setForm('padding', +$event)">
+            @for (p of paddings; track p) { <option [ngValue]="p">{{ p }}</option> }
+          </select>
+        </label>
+        <label class="field"><span class="field-label">Reset Policy</span>
+          <select class="control" [ngModel]="form().reset" (ngModelChange)="setForm('reset', $event)">
+            @for (p of resets; track p) { <option [value]="p">{{ p }}</option> }
+          </select>
+        </label>
+        <label class="field"><span class="field-label">Site / Scope Code</span>
+          <input class="control" [ngModel]="form().site" (ngModelChange)="setForm('site', $event.toUpperCase())" />
+        </label>
+        <label class="field"><span class="field-label">Status</span>
+          <select class="control" [ngModel]="form().status" (ngModelChange)="setForm('status', $event)">
+            <option value="Active">Active</option><option value="Pending">Pending</option><option value="Disabled">Disabled</option>
+          </select>
+        </label>
+      </div>
+      <div class="note"><lucide-icon [img]="CircleCheck" [size]="18" /><span>Next number preview: <b class="mono">{{ formPreview() }}</b></span></div>
+    </div>
+    <div class="drawer-foot">
+      <button type="button" class="btn btn-outline" (click)="drawerOpen.set(false)">Cancel</button>
+      <button type="button" class="btn btn-primary" (click)="saveForm()">{{ editingId() ? 'Save Changes' : 'Configure' }}</button>
+    </div>
+  </aside>
+}
+
+<mk-toast />

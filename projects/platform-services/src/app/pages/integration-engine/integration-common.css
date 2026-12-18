@@ -1,0 +1,86 @@
+/* Shared Integration Engine styles: engine tab bar, vendor logo badges, architecture diagrams, code block. */
+
+/* ===== Engine tab bar (boxed tabs, active one filled) ===== */
+.ie-tabs { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 2px; }
+.ie-tab {
+  flex: 1 0 auto; display: inline-flex; align-items: center; justify-content: center; gap: 8px; height: 44px; padding: 0 14px;
+  border: 1px solid var(--mp-border); border-radius: 10px; background: #fff; font: inherit; font-size: 13.5px; font-weight: 600;
+  color: var(--mp-accent); cursor: pointer; white-space: nowrap; text-decoration: none;
+}
+.ie-tab:hover { border-color: var(--mp-accent-border); background: #faf8ff; }
+.ie-tab.active { background: var(--mp-accent); border-color: var(--mp-accent); color: #fff; }
+
+/* ===== Vendor logos ===== */
+.logo { display: inline-flex; align-items: center; gap: 6px; font-weight: 800; line-height: 1; white-space: nowrap; }
+.logo--sap {
+  padding: 4px 14px 4px 7px; color: #fff; font-size: 12.5px; font-style: italic; letter-spacing: 0.02em;
+  background: linear-gradient(180deg, #19a9ec, #0a6ed1); clip-path: polygon(0 0, 100% 0, 78% 100%, 0 100%);
+}
+.logo--oracle { color: #e11d26; font-size: 12.5px; letter-spacing: 0.06em; }
+.logo--dyn { gap: 5px; font-size: 9px; font-weight: 600; color: #1c1442; line-height: 1.15; }
+.logo--dyn b { font-size: 10px; }
+.dyn-mark { width: 16px; height: 18px; background: linear-gradient(135deg, #0b53ce, #1f8fff); clip-path: polygon(0 0, 100% 50%, 0 100%, 25% 50%); }
+.logo--ms { display: inline-grid; grid-template-columns: 9px 9px; gap: 2px; }
+.logo--ms i { width: 9px; height: 9px; }
+.logo--ms i:nth-child(1) { background: #f25022; } .logo--ms i:nth-child(2) { background: #7fba00; }
+.logo--ms i:nth-child(3) { background: #00a4ef; } .logo--ms i:nth-child(4) { background: #ffb900; }
+.logo--text { font-size: 13px; color: var(--mp-ink); }
+
+/* ===== Architecture / flow diagrams ===== */
+.arch { display: grid; grid-template-columns: minmax(0, 1fr) 44px minmax(0, 1.25fr) 44px minmax(0, 1fr); align-items: center; gap: 4px; }
+.arch-box {
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; min-height: 120px; padding: 12px;
+  border: 1px solid var(--mp-border); border-radius: 12px; background: #f6f3ff; text-align: center; font-size: 12.5px; color: var(--mp-ink);
+}
+.arch-box strong { font-size: 13.5px; }
+.arch-box lucide-icon { color: var(--mp-purple); }
+.arch-box.core { border: 2px solid #8b5cf6; background: #efe8ff; }
+.arch-box.core strong { color: var(--mp-accent); font-size: 15px; }
+.arch-box ul { margin: 0; padding-left: 16px; text-align: left; font-size: 12px; line-height: 1.55; }
+.arch-arrow { display: flex; justify-content: center; color: var(--mp-accent); }
+@media (max-width: 760px) {
+  .arch { grid-template-columns: minmax(0, 1fr); }
+  .arch-arrow { transform: rotate(90deg); }
+}
+
+/* ===== Code sample ===== */
+.code {
+  position: relative; margin: 0; padding: 14px 44px 14px 0; border-radius: 10px; background: #0f172a; color: #e2e8f0;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12.5px; line-height: 1.75; overflow-x: auto; min-height: 120px;
+}
+.code-line { display: flex; white-space: pre; }
+.code-line i { flex: 0 0 34px; padding-right: 12px; text-align: right; font-style: normal; color: #64748b; user-select: none; }
+.code-copy {
+  position: absolute; top: 8px; right: 8px; display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 30px;
+  border: 1px solid #334155; border-radius: 7px; background: #1e293b; color: #cbd5e1; cursor: pointer;
+}
+.code-copy:hover { color: #fff; border-color: #64748b; }
+
+/* Arrow glyph cells (direction columns) */
+.dir { display: inline-flex; align-items: center; gap: 6px; color: var(--mp-accent); }
+.dir span { color: var(--mp-text); }
+
+/* Small square icon in table name cells */
+.row-icon { display: inline-flex; align-items: center; gap: 9px; }
+.row-icon lucide-icon { color: var(--mp-accent); flex: 0 0 auto; }
+
+/* Pager shared by the tables */
+.ie-pager { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; padding-top: 12px; font-size: 13px; }
+.ie-pages { display: inline-flex; align-items: center; gap: 4px; }
+.ie-pages button { min-width: 32px; height: 32px; padding: 0 8px; border: 0; border-radius: 7px; background: none; font: inherit; font-size: 13px; cursor: pointer; color: var(--mp-ink); }
+.ie-pages button.on { background: var(--mp-accent); color: #fff; }
+.ie-pages button:disabled { opacity: 0.4; cursor: default; }
+
+/* Architecture diagrams follow the card's own width (the sidebar takes room, so the screen-width rule above comes too late) */
+.card:has(> .arch) { container: arch-card / inline-size; }
+.arch { align-items: stretch; }
+.arch-arrow { align-self: center; }
+.arch-box { min-width: 0; overflow-wrap: break-word; }
+@container arch-card (max-width: 900px) {
+  .arch { grid-template-columns: minmax(0, 1fr) 30px minmax(0, 1.25fr) 30px minmax(0, 1fr); }
+}
+@container arch-card (max-width: 560px) {
+  .arch { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+  .arch-arrow { transform: rotate(90deg); }
+  .arch-box { min-height: 0; }
+}

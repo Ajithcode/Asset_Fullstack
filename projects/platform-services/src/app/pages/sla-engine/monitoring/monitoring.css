@@ -1,0 +1,25 @@
+.badge { padding: 4px 10px; border-radius: 6px; background: #5b2aa8; color: #fff; font-size: 13px; font-weight: 800; }
+.donut-row { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
+.legend-list { flex: 1 1 170px; display: flex; flex-direction: column; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.legend-btn { display: flex; align-items: center; gap: 8px; width: 100%; padding: 6px 8px; border: 1px solid transparent; border-radius: 8px; background: none; font: inherit; font-size: 13.5px; color: var(--mp-ink); cursor: pointer; text-align: left; }
+.legend-btn:hover { background: var(--mp-bg-soft); }
+.legend-btn.on { border-color: var(--mp-accent-border); background: var(--mp-accent-soft); }
+.legend-btn i { width: 14px; height: 14px; border-radius: 3px; flex: 0 0 auto; }
+.legend-btn b { margin-left: auto; font-weight: 600; white-space: nowrap; }
+.svc th { background: #fff; }
+.svc td { border: 0; padding: 7px 10px; font-size: 13.5px; }
+.svc .pill { min-width: 70px; font-size: 13px; font-weight: 700; }
+.live-search { flex: 0 1 260px; }
+.live-search input { padding: 0 36px 0 12px; }
+.live-search lucide-icon { left: auto; right: 11px; top: 10px; color: var(--mp-accent); }
+.bulk { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 8px 12px; margin-bottom: 10px; border-radius: 8px; background: var(--mp-accent-soft); font-size: 13px; }
+.live th { background: #fff; border-bottom: 1px solid var(--mp-border); }
+.live .pill { min-width: 70px; font-size: 12.5px; }
+.title-cell { min-width: 160px; max-width: 220px; }
+.esc-tag { display: inline-block; margin-left: 6px; padding: 1px 6px; border-radius: 4px; background: #fde8e8; color: #c81e1e; font-size: 10.5px; font-weight: 700; }
+.kebab { color: var(--mp-accent); }
+.pages button:disabled:not(.on) { border-color: transparent; }
+.aging-row { display: grid; grid-template-columns: 70px minmax(0, 1fr) 28px; align-items: center; gap: 10px; padding: 5px 0; font-size: 13px; }
+.aging-row span:first-child { text-align: right; }
+.aging-track { height: 16px; }
+.aging-track span { display: block; height: 100%; border-radius: 3px; }

@@ -1,0 +1,132 @@
+@switch (view()) {
+  @case ('shift') {
+    <section class="card">
+      <div class="card-head">
+        <h2 class="card-title">Shift Calendar <small>{{ shifts().length }} shifts</small></h2>
+        <div class="inline">
+          <label class="search"><lucide-icon [img]="I.Search" [size]="16" />
+            <input type="search" placeholder="Search shift or calendar..." [ngModel]="shiftSearch()" (ngModelChange)="shiftSearch.set($event)" aria-label="Search shifts" /></label>
+          <button type="button" class="btn btn-sm btn-outline" (click)="exportShifts()">Export</button>
+        </div>
+      </div>
+      <div class="table-scroll">
+        <table class="tbl">
+          <thead><tr><th>Code</th><th>Shift</th><th>Working Calendar</th><th>Hours</th><th>Duration</th><th>Days</th><th class="num">Headcount</th></tr></thead>
+          <tbody>
+            @for (s of shifts(); track s.code) {
+              <tr><td>{{ s.code }}</td><td class="strong">{{ s.name }}</td><td>{{ store.calendarName(s.calendar) }}</td><td class="nowrap">{{ timeRange(s.start, s.end) }}</td>
+                <td>{{ fmtHours(shiftMinutes(s.start, s.end)) }}</td><td>{{ s.days }}</td><td class="num">{{ s.headcount }}</td></tr>
+            } @empty { <tr><td colspan="7" class="empty">No shifts match.</td></tr> }
+          </tbody>
+        </table>
+      </div>
+    </section>
+  }
+
+  @case ('exceptions') {
+    <section class="card">
+      <div class="card-head"><h2 class="card-title">Exception Days <small>{{ exceptions().length }} across all calendars</small></h2></div>
+      <form class="area-row" (ngSubmit)="addException()">
+        <label class="field"><span class="field-label">Calendar</span>
+          <select class="control" name="exCal" [ngModel]="exForm().calendar" (ngModelChange)="patchEx({ calendar: $event })">
+            @for (c of store.calendars(); track c.code) { <option [value]="c.code">{{ c.name }}</option> }
+          </select></label>
+        <label class="field"><span class="field-label">Date <span class="req">*</span></span>
+          <input class="control" type="date" name="exDate" [class.invalid]="exTried() && !exForm().date" [ngModel]="exForm().date" (ngModelChange)="patchEx({ date: $event })" />
+          @if (exTried() && !exForm().date) { <span class="field-error">Date is required</span> }</label>
+        <label class="field"><span class="field-label">Name <span class="req">*</span></span>
+          <input class="control" name="exName" [class.invalid]="exTried() && !exForm().name.trim()" [ngModel]="exForm().name" (ngModelChange)="patchEx({ name: $event })" />
+          @if (exTried() && !exForm().name.trim()) { <span class="field-error">Name is required</span> }</label>
+        <label class="field"><span class="field-label">Working?</span>
+          <label class="switch"><input type="checkbox" name="exWorking" [ngModel]="exForm().working" (ngModelChange)="patchEx({ working: $event })" /><span class="track"></span>{{ exForm().working ? 'Special hours' : 'Closed' }}</label></label>
+        <label class="field"><span class="field-label">From</span><input class="control" type="time" name="exStart" [disabled]="!exForm().working" [ngModel]="exForm().start" (ngModelChange)="patchEx({ start: $event })" /></label>
+        <label class="field"><span class="field-label">To</span><input class="control" type="time" name="exEnd" [disabled]="!exForm().working" [ngModel]="exForm().end" (ngModelChange)="patchEx({ end: $event })" /></label>
+        <button type="submit" class="btn btn-primary"><lucide-icon [img]="I.Plus" [size]="16" />Add</button>
+      </form>
+      <div class="table-scroll">
+        <table class="tbl">
+          <thead><tr><th>Date</th><th>Exception</th><th>Calendar</th><th>Type</th><th>Hours</th><th></th></tr></thead>
+          <tbody>
+            @for (e of exceptions(); track e.calendar + e.date) {
+              <tr><td class="nowrap">{{ dayLabel(e.date) }}</td><td>{{ e.name }}</td><td>{{ e.calendarName }}</td>
+                <td><span class="pill" [class.pill--amber]="e.working" [class.pill--red]="!e.working">{{ e.working ? 'Special Day' : 'Non-Working' }}</span></td>
+                <td>{{ e.working ? timeRange(e.start, e.end) : '–' }}</td>
+                <td><button type="button" class="icon-btn" (click)="removeException(e.calendar, e.date)" aria-label="Remove exception"><lucide-icon [img]="I.Trash2" [size]="16" /></button></td></tr>
+            } @empty { <tr><td colspan="6" class="empty">No exception days.</td></tr> }
+          </tbody>
+        </table>
+      </div>
+    </section>
+  }
+
+  @case ('assignments') {
+    <section class="card">
+      <div class="card-head"><h2 class="card-title">Calendar Assignments <small>{{ store.assignments().length }}</small></h2></div>
+      <form class="area-row" (ngSubmit)="addAssignment()">
+        <label class="field"><span class="field-label">Calendar <span class="req">*</span></span>
+          <select class="control" name="asCal" [class.invalid]="asTried() && !asForm().calendar" [ngModel]="asForm().calendar" (ngModelChange)="patchAs({ calendar: $event })">
+            <option value="">Select calendar</option>
+            @for (c of store.calendars(); track c.code) { <option [value]="c.code">{{ c.name }}</option> }
+          </select>
+          @if (asTried() && !asForm().calendar) { <span class="field-error">Select a calendar</span> }</label>
+        <label class="field"><span class="field-label">Assign To <span class="req">*</span></span>
+          <input class="control" name="asTo" placeholder="Site, department or team" [class.invalid]="asTried() && !asForm().assignedTo.trim()" [ngModel]="asForm().assignedTo" (ngModelChange)="patchAs({ assignedTo: $event })" />
+          @if (asTried() && !asForm().assignedTo.trim()) { <span class="field-error">Required</span> }</label>
+        <label class="field"><span class="field-label">Type</span>
+          <select class="control" name="asType" [ngModel]="asForm().type" (ngModelChange)="patchAs({ type: $event })">
+            @for (s of scopes; track s) { <option [value]="s">{{ s }}</option> }
+          </select></label>
+        <label class="field"><span class="field-label">Effective From <span class="req">*</span></span>
+          <input class="control" type="date" name="asFrom" [ngModel]="asForm().from" (ngModelChange)="patchAs({ from: $event })" /></label>
+        <span></span><span></span>
+        <button type="submit" class="btn btn-primary"><lucide-icon [img]="I.Plus" [size]="16" />Assign</button>
+      </form>
+      <div class="table-scroll">
+        <table class="tbl">
+          <thead><tr><th>Calendar</th><th>Assigned To</th><th>Type</th><th>Effective From</th><th>Status</th><th></th></tr></thead>
+          <tbody>
+            @for (a of store.assignments(); track $index) {
+              <tr><td class="strong">{{ store.calendarName(a.calendar) }}</td><td>{{ a.assignedTo }}</td><td>{{ a.type }}</td><td class="nowrap">{{ dayLabel(a.from) }}</td>
+                <td><span class="pill" [class.pill--green]="a.status === 'Assigned'" [class.pill--amber]="a.status === 'Pending'">{{ a.status }}</span></td>
+                <td><button type="button" class="icon-btn" (click)="removeAssignment($index)" aria-label="Remove assignment"><lucide-icon [img]="I.Trash2" [size]="16" /></button></td></tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    </section>
+  }
+
+  @case ('settings') {
+    <section class="card settings">
+      <div class="card-head"><h2 class="card-title">Calendar Settings</h2></div>
+      <div class="form-grid">
+        <label class="field"><span class="field-label">Week Starts On</span>
+          <select class="control" [ngModel]="settings().weekStart" (ngModelChange)="patchSettings({ weekStart: $event })">
+            @for (d of days; track d) { <option [value]="d">{{ d }}</option> }
+          </select></label>
+        <label class="field"><span class="field-label">Default Time Zone</span>
+          <select class="control" [ngModel]="settings().timezone" (ngModelChange)="patchSettings({ timezone: $event })">
+            @for (t of timezones; track t) { <option [value]="t">{{ t }}</option> }
+          </select></label>
+        <label class="field"><span class="field-label">Default Working Calendar</span>
+          <select class="control" [ngModel]="settings().defaultCalendar" (ngModelChange)="patchSettings({ defaultCalendar: $event })">
+            @for (c of store.calendars(); track c.code) { <option [value]="c.code">{{ c.name }}</option> }
+          </select></label>
+        <label class="field"><span class="field-label">Time Format</span>
+          <select class="control" [ngModel]="settings().timeFormat" (ngModelChange)="patchSettings({ timeFormat: $event })">
+            <option value="24-hour">24-hour</option><option value="12-hour">12-hour</option>
+          </select></label>
+        <label class="field"><span class="field-label">Fiscal Year Starts</span>
+          <select class="control" [ngModel]="settings().fiscalStart" (ngModelChange)="patchSettings({ fiscalStart: $event })">
+            @for (m of months; track m) { <option [value]="m">{{ m }}</option> }
+          </select></label>
+        <label class="field"><span class="field-label">Holidays</span>
+          <label class="switch"><input type="checkbox" [ngModel]="settings().autoHolidays" (ngModelChange)="patchSettings({ autoHolidays: $event })" /><span class="track"></span>Apply public holidays to new calendars</label></label>
+      </div>
+      <div class="inline" style="justify-content: flex-end; margin-top: 16px">
+        <button type="button" class="btn btn-outline" (click)="resetSettings()">Cancel</button>
+        <button type="button" class="btn btn-primary" (click)="saveSettings()">Save Settings</button>
+      </div>
+    </section>
+  }
+}

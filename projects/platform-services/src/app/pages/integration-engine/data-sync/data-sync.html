@@ -1,0 +1,252 @@
+<div class="mk">
+  <mk-page-head [crumbs]="crumbs" title="Integration Engine – Data Sync" [icon]="i.RefreshCw"
+    subtitle="Configure, schedule and monitor data synchronization between Asset360 and enterprise / third-party systems." />
+
+  <ie-tabs current="data-sync" [section]="section()" (sectionChange)="section.set($event)" />
+
+  @if (section(); as s) {
+    <ie-section [key]="s" />
+  } @else {
+    <mk-kpis [items]="kpis()" />
+
+    <div class="row" style="grid-template-columns: minmax(0, 1.65fr) minmax(0, 0.95fr)">
+      <!-- Data Sync Jobs -->
+      <section class="card">
+        <div class="card-head">
+          <h2 class="card-title"><lucide-icon [img]="i.Layers" [size]="20" />Data Sync Jobs</h2>
+          <div class="inline">
+            @if (checked().size) {
+              <button type="button" class="btn btn-accent-outline btn-sm" (click)="runChecked()"><lucide-icon [img]="i.Play" [size]="14" />Run {{ checked().size }} selected</button>
+            }
+            <button type="button" class="btn btn-outline btn-sm" (click)="exportCsv()">Export</button>
+            <button type="button" class="btn btn-primary btn-sm" (click)="openCreate()"><lucide-icon [img]="i.Plus" [size]="16" />Create Sync Job</button>
+          </div>
+        </div>
+        <div class="toolbar">
+          <div class="search"><lucide-icon [img]="i.Search" [size]="16" />
+            <input placeholder="Search sync job (name, source, target)..." [ngModel]="query()" (ngModelChange)="setFilter('query', $event)" />
+          </div>
+          <select class="select-sm" [ngModel]="sourceFilter()" (ngModelChange)="setFilter('source', $event)" aria-label="Source">
+            <option value="">All Sources</option>@for (s of sources; track s) { <option [value]="s">{{ sourceName(s) }}</option> }
+          </select>
+          <select class="select-sm" [ngModel]="targetFilter()" (ngModelChange)="setFilter('target', $event)" aria-label="Target">
+            <option value="">All Targets</option>@for (t of targets; track t) { <option [value]="t">{{ t }}</option> }
+          </select>
+          <select class="select-sm" [ngModel]="statusFilter()" (ngModelChange)="setFilter('status', $event)" aria-label="Status">
+            <option value="">All Status</option><option>Success</option><option>Running</option><option>Failed</option><option>Disabled</option>
+          </select>
+        </div>
+        <div class="table-scroll">
+          <table class="tbl tbl-compact">
+            <thead>
+              <tr>
+                <th style="width: 30px"><input type="checkbox" [checked]="allOnPageChecked()" (change)="toggleAll()" aria-label="Select all on page" /></th>
+                <th>Sync Job Name</th><th>Source System</th><th>Target (Asset360)</th><th>Sync Type</th><th>Schedule</th><th>Last Run</th><th>Status</th><th class="center">Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              @for (j of pageRows(); track j.id) {
+                <tr class="clickable" [class.selected]="j.id === selectedId()" (click)="selectedId.set(j.id)">
+                  <td><input type="checkbox" [checked]="checked().has(j.id)" (click)="toggleCheck(j, $event)" [attr.aria-label]="'Select ' + j.name" /></td>
+                  <td class="nowrap"><span class="row-icon"><lucide-icon [img]="iconOf(j)" [size]="18" />{{ j.name }}</span></td>
+                  <td class="center"><span [title]="sourceName(j.source)"><ie-logo [vendor]="j.source" /></span></td>
+                  <td>{{ j.target }}</td>
+                  <td class="nowrap">
+                    <span class="dir"><lucide-icon [img]="j.direction === 'Bi-directional' ? i.ArrowLeftRight : j.direction === 'Inbound' ? i.ArrowRight : i.ArrowLeft" [size]="18" /><span>{{ j.direction }}</span></span>
+                  </td>
+                  <td class="nowrap"><span class="dir"><lucide-icon [img]="i.CalendarDays" [size]="15" /><span>{{ j.schedule }}</span></span></td>
+                  <td class="nowrap">{{ j.lastRun }}</td>
+                  <td>
+                    <span class="status" [class]="'status status--' + statusTone(j)">
+                      <lucide-icon [img]="j.result === 'Running' && j.enabled ? i.RefreshCw : j.result === 'Failed' && j.enabled ? i.TriangleAlert : i.CircleCheck" [size]="13" [class.spin]="j.result === 'Running' && j.enabled" />{{ statusOf(j) }}
+                    </span>
+                  </td>
+                  <td class="menu-cell">
+                    <button type="button" class="icon-btn" (click)="openMenu(j.id, $event)" [attr.aria-label]="'Actions for ' + j.name"><lucide-icon [img]="i.EllipsisVertical" [size]="18" /></button>
+                    @if (menuFor() === j.id) {
+                      <div class="menu" (click)="$event.stopPropagation()">
+                        <button type="button" (click)="runNow(j); menuFor.set(null)">Run now</button>
+                        <button type="button" (click)="openEdit(j); menuFor.set(null)">Edit</button>
+                        <button type="button" (click)="toggleEnabled(j); menuFor.set(null)">{{ j.enabled ? 'Disable' : 'Enable' }}</button>
+                        <button type="button" class="danger" (click)="remove(j); menuFor.set(null)">Delete</button>
+                      </div>
+                    }
+                  </td>
+                </tr>
+              } @empty { <tr><td colspan="9" class="empty">No sync jobs match the filters.</td></tr> }
+            </tbody>
+          </table>
+        </div>
+        <div class="ie-pager">
+          <span>{{ rangeLabel() }}</span>
+          <div class="ie-pages">
+            <button type="button" [disabled]="page() <= 1" (click)="goPage(page() - 1)" aria-label="Previous page"><lucide-icon [img]="i.ChevronLeft" [size]="16" /></button>
+            @for (p of pageNumbers(); track p) { <button type="button" [class.on]="p === page()" (click)="goPage(p)">{{ p }}</button> }
+            <button type="button" [disabled]="page() >= pageCount()" (click)="goPage(page() + 1)" aria-label="Next page"><lucide-icon [img]="i.ChevronRight" [size]="16" /></button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Sync Configuration -->
+      <section class="card">
+        <div class="card-head">
+          <h2 class="card-title"><lucide-icon [img]="i.Settings" [size]="20" />Sync Configuration</h2>
+          <div class="inline">
+            <button type="button" class="btn btn-accent-outline btn-sm" (click)="runSelected()" [disabled]="!selected()"><lucide-icon [img]="i.Play" [size]="14" />Run now</button>
+            <button type="button" class="btn btn-accent-outline btn-sm" (click)="openEdit(selected())" [disabled]="!selected()"><lucide-icon [img]="i.Pencil" [size]="14" />Edit</button>
+          </div>
+        </div>
+        @if (selected(); as j) {
+          <dl class="kvs config-kvs">
+            <dt>Job Name</dt><dd>{{ j.name }}</dd>
+            <dt>Source System</dt><dd>{{ sourceName(j.source) }}</dd>
+            <dt>Target Module</dt><dd>{{ targetName(j.target) }}</dd>
+            <dt>Sync Type</dt><dd>{{ directionDetail(j) }}</dd>
+            <dt>Schedule</dt><dd>{{ j.schedule }}</dd>
+            <dt>Conflict Rule</dt><dd>{{ j.conflictRule }}</dd>
+            <dt>Data Scope</dt><dd>{{ j.dataScope }}</dd>
+            <dt>Field Mapping</dt><dd>{{ j.fields }} Fields (Mapped)</dd>
+            <dt>Filters</dt><dd>{{ j.filters }}</dd>
+            <dt>Retry Policy</dt><dd>{{ j.retryPolicy }}</dd>
+          </dl>
+        } @else {
+          <p class="empty">Select a sync job to see its configuration.</p>
+        }
+      </section>
+    </div>
+
+    <div class="row" style="grid-template-columns: minmax(0, 1fr) minmax(0, 1fr)">
+      <!-- Data Sync Flow -->
+      <section class="card">
+        <div class="card-head"><h2 class="card-title"><lucide-icon [img]="i.Workflow" [size]="20" />Data Sync Flow</h2></div>
+        <div class="arch">
+          <div class="arch-box">
+            <lucide-icon [img]="i.Database" [size]="32" />
+            <strong>Source Systems</strong>
+            <span>(ERP / ACS / BMS / Other Systems)</span>
+          </div>
+          <span class="arch-arrow"><lucide-icon [img]="i.ArrowLeftRight" [size]="26" /></span>
+          <div class="arch-box core">
+            <lucide-icon [img]="i.Settings" [size]="26" />
+            <strong>Integration Engine – Data Sync</strong>
+            <ul class="checks flow-checks">
+              @for (s of flowSteps; track s) { <li><lucide-icon class="tick" [img]="i.CircleCheck" [size]="15" />{{ s }}</li> }
+            </ul>
+          </div>
+          <span class="arch-arrow"><lucide-icon [img]="i.ArrowLeftRight" [size]="26" /></span>
+          <div class="arch-box">
+            <lucide-icon [img]="i.Box" [size]="32" />
+            <strong>Asset360 Platform</strong>
+            <span>(People360 / Asset360 / Environment360)</span>
+          </div>
+        </div>
+      </section>
+
+      <!-- Recent Sync Runs -->
+      <section class="card">
+        <div class="card-head">
+          <h2 class="card-title"><lucide-icon [img]="i.CalendarDays" [size]="20" />Recent Sync Runs</h2>
+          <button type="button" class="link" (click)="showAllRuns.set(!showAllRuns())">{{ showAllRuns() ? 'Show Latest 5' : 'View All Runs (' + scopedRuns().length + ')' }} ›</button>
+        </div>
+        <div class="table-scroll runs-scroll">
+          <table class="tbl tbl-compact">
+            <thead><tr><th>Run Time</th><th>Job Name</th><th class="num">Records</th><th>Result</th><th class="num">Duration</th></tr></thead>
+            <tbody>
+              @for (r of visibleRuns(); track $index) {
+                <tr>
+                  <td class="nowrap">{{ r.time }}</td>
+                  <td class="nowrap">{{ r.job }}</td>
+                  <td class="num">{{ num(r.records) }}</td>
+                  <td><span class="status" [class]="'status status--' + (r.result === 'Success' ? 'green' : 'red')"><lucide-icon [img]="r.result === 'Success' ? i.CircleCheck : i.TriangleAlert" [size]="13" />{{ r.result }}</span></td>
+                  <td class="num">{{ hms(r.seconds) }}</td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      </section>
+    </div>
+
+    <div class="row" style="grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr)">
+      <!-- Sync Monitoring -->
+      <section class="card">
+        <div class="card-head"><h2 class="card-title"><lucide-icon [img]="i.ChartNoAxesColumnIncreasing" [size]="20" />Sync Monitoring (Last 7 Days)</h2></div>
+        <ra-cartesian-chart [labels]="monitorLabels" [series]="monitorSeries" kind="bar" [height]="200" [max]="5000000" [rightMin]="95" [rightMax]="100" [rightFormat]="pctFormat" />
+      </section>
+
+      <!-- Sync Summary -->
+      <section class="card">
+        <div class="card-head"><h2 class="card-title"><lucide-icon [img]="i.Layers" [size]="20" />Sync Summary (Last 7 Days)</h2></div>
+        <div class="summary">
+          @for (s of summary; track s.label; let k = $index) {
+            <div class="sum-tile" [class]="'sum-tile sum--' + s.tone">
+              <lucide-icon [img]="k === 0 ? i.Database : k === 1 ? i.CircleCheck : k === 2 ? i.TriangleAlert : k === 3 ? i.RefreshCw : i.Clock" [size]="26" />
+              <span class="sum-label">{{ s.label }}</span>
+              <strong>{{ s.value }}</strong>
+              @if (s.sub) { <em>{{ s.sub }}</em> }
+            </div>
+          }
+        </div>
+      </section>
+    </div>
+  }
+</div>
+
+@if (drawerOpen()) {
+  <div class="backdrop" (click)="drawerOpen.set(false)"></div>
+  <aside class="drawer" role="dialog" aria-modal="true" [attr.aria-label]="editingId() ? 'Edit Sync Job' : 'Create Sync Job'">
+    <div class="drawer-head">
+      <h2 class="grow">{{ editingId() ? 'Edit Sync Job' : 'Create Sync Job' }}</h2>
+      <button type="button" class="icon-btn" (click)="drawerOpen.set(false)" aria-label="Close"><lucide-icon [img]="i.X" [size]="18" /></button>
+    </div>
+    <div class="drawer-body">
+      <div class="form-grid">
+        <label class="field span-2"><span class="field-label">Job Name <span class="req">*</span></span>
+          <input class="control" [class.invalid]="errors()['name']" [(ngModel)]="form.name" placeholder="e.g. Contractor Certifications Sync" />
+          @if (errors()['name']) { <span class="field-error">{{ errors()['name'] }}</span> }
+        </label>
+        <label class="field"><span class="field-label">Source System <span class="req">*</span></span>
+          <select class="control" [(ngModel)]="form.source">@for (s of sources; track s) { <option [value]="s">{{ sourceName(s) }}</option> }</select>
+        </label>
+        <label class="field"><span class="field-label">Target Module <span class="req">*</span></span>
+          <select class="control" [(ngModel)]="form.target">@for (t of targets; track t) { <option [value]="t">{{ t }}</option> }</select>
+        </label>
+        <label class="field"><span class="field-label">Sync Type</span>
+          <select class="control" [(ngModel)]="form.direction">@for (d of directions; track d) { <option [value]="d">{{ d }}</option> }</select>
+        </label>
+        <label class="field"><span class="field-label">Schedule</span>
+          <select class="control" [(ngModel)]="form.schedule">@for (s of schedules; track s) { <option [value]="s">{{ s }}</option> }</select>
+        </label>
+        <label class="field"><span class="field-label">Record Type</span>
+          <select class="control" [(ngModel)]="form.icon">@for (c of iconChoices; track c.key) { <option [value]="c.key">{{ c.label }}</option> }</select>
+        </label>
+        <label class="field"><span class="field-label">Conflict Rule</span>
+          <select class="control" [(ngModel)]="form.conflictRule">@for (c of conflictRules; track c) { <option [value]="c">{{ c }}</option> }</select>
+        </label>
+        <label class="field"><span class="field-label">Data Scope <span class="req">*</span></span>
+          <input class="control" [class.invalid]="errors()['scope']" [(ngModel)]="form.dataScope" />
+          @if (errors()['scope']) { <span class="field-error">{{ errors()['scope'] }}</span> }
+        </label>
+        <label class="field"><span class="field-label">Mapped Fields <span class="req">*</span></span>
+          <input class="control" type="number" min="1" [class.invalid]="errors()['fields']" [(ngModel)]="form.fields" />
+          @if (errors()['fields']) { <span class="field-error">{{ errors()['fields'] }}</span> }
+        </label>
+        <label class="field span-2"><span class="field-label">Filters</span>
+          <input class="control" [(ngModel)]="form.filters" placeholder="e.g. Employment Status = Active" />
+        </label>
+        <label class="field"><span class="field-label">Retry Policy</span>
+          <select class="control" [(ngModel)]="form.retryPolicy">@for (r of retryPolicies; track r) { <option [value]="r">{{ r }}</option> }</select>
+        </label>
+        <div class="field"><span class="field-label">Status</span>
+          <label class="switch"><input type="checkbox" [(ngModel)]="form.enabled" /><span class="track"></span>{{ form.enabled ? 'Enabled' : 'Disabled' }}</label>
+        </div>
+      </div>
+    </div>
+    <div class="drawer-foot">
+      <button type="button" class="btn btn-outline" (click)="drawerOpen.set(false)">Cancel</button>
+      <button type="button" class="btn btn-primary" (click)="save()">{{ editingId() ? 'Save Changes' : 'Create Sync Job' }}</button>
+    </div>
+  </aside>
+}
+
+<mk-toast />

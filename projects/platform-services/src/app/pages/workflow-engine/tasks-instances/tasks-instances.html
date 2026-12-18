@@ -1,0 +1,458 @@
+<div class="mk">
+  <mk-page-head [crumbs]="crumbs" title="Workflow Instances (Tasks)" subtitle="Track and manage all task instances created from workflows, with real-time status, ownership and SLA." [icon]="icons.ClipboardList" />
+
+  <mk-kpis [items]="kpis()" />
+
+  <wf-tabs [tabs]="tabs" [active]="tab()" (select)="setTab($event)" />
+
+  @switch (tab()) {
+    @case ('instances') {
+      <div class="fbar">
+        <label class="fsel">Module:
+          <select [ngModel]="module()" (ngModelChange)="setFilter('module', $event)" aria-label="Module">
+            <option value="All">All Modules</option>
+            @for (m of modules; track m) { <option [value]="m">{{ m }}</option> }
+          </select>
+        </label>
+        <label class="fsel">Workflow:
+          <select [ngModel]="workflow()" (ngModelChange)="setFilter('workflow', $event)" aria-label="Workflow">
+            <option value="All">All Workflows</option>
+            @for (w of workflows(); track w) { <option [value]="w">{{ w }}</option> }
+          </select>
+        </label>
+        <label class="fsel">Status:
+          <select [ngModel]="status()" (ngModelChange)="setFilter('status', $event)" aria-label="Status">
+            <option value="All">All</option>
+            @for (s of statuses; track s) { <option [value]="s">{{ s }}</option> }
+          </select>
+        </label>
+        <label class="fsel">Priority:
+          <select [ngModel]="priority()" (ngModelChange)="setFilter('priority', $event)" aria-label="Priority">
+            <option value="All">All</option>
+            @for (p of priorities; track p) { <option [value]="p">{{ p }}</option> }
+          </select>
+        </label>
+        <label class="fsel">Assigned To:
+          <select [ngModel]="assignee()" (ngModelChange)="setFilter('assignee', $event)" aria-label="Assigned to">
+            <option value="All">All</option>
+            @for (a of assignees; track a) { <option [value]="a">{{ a }}</option> }
+          </select>
+        </label>
+        <div class="search">
+          <lucide-icon [img]="icons.Search" [size]="16" />
+          <input type="search" placeholder="Search by Instance ID, Asset, Task..." [ngModel]="query()" (ngModelChange)="setFilter('query', $event)" />
+        </div>
+        <button type="button" class="view-btn" [class.on]="view() === 'list'" (click)="view.set('list')" aria-label="List view"><lucide-icon [img]="icons.List" [size]="20" /></button>
+        <button type="button" class="view-btn" [class.on]="view() === 'grid'" (click)="view.set('grid')" aria-label="Grid view"><lucide-icon [img]="icons.LayoutGrid" [size]="18" /></button>
+        <button type="button" class="btn btn-primary" (click)="openDrawer()"><lucide-icon [img]="icons.Plus" [size]="18" />Create Task</button>
+      </div>
+
+      <div class="row" style="grid-template-columns: minmax(0, 2.4fr) minmax(330px, 1.2fr)">
+        <section class="card">
+          @if (checkedOpen().length) {
+            <div class="bulk-bar" style="margin-bottom:10px">
+              {{ checkedOpen().length }} open instance(s) selected
+              <button type="button" class="btn btn-sm btn-primary" (click)="completeChecked()">Mark Completed</button>
+              <button type="button" class="link" (click)="clearChecked()">Clear</button>
+            </div>
+          }
+          @if (view() === 'list') {
+            <div class="table-scroll">
+              <table class="tbl">
+                <thead>
+                  <tr>
+                    <th><input type="checkbox" [checked]="allChecked()" (change)="toggleAll()" aria-label="Select all" /></th>
+                    <th>Instance ID</th><th>Workflow / Task</th><th>Related To</th><th>Assignee</th><th>Status</th><th>Priority</th><th>SLA Due</th><th>Actions</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  @for (r of pageRows(); track r.id) {
+                    <tr class="clickable" [class.selected]="r.id === selectedId()" (click)="select(r)">
+                      <td (click)="$event.stopPropagation()"><input type="checkbox" [checked]="checked().has(r.id)" (change)="toggleCheck(r.id)" [attr.aria-label]="'Select ' + r.id" /></td>
+                      <td><span class="id-link">{{ r.id }}</span></td>
+                      <td class="wt">{{ r.workflow }} /<br />{{ r.task }}</td>
+                      <td>
+                        <span class="rel">
+                          <lucide-icon [img]="kindIcon(r.relatedKind)" [size]="22" />
+                          <span><span class="id-link">{{ r.relatedCode }}</span><span class="cell-sub">{{ r.relatedName }}</span></span>
+                        </span>
+                      </td>
+                      <td><span class="who"><span class="mini-av">{{ initials(r.assignee) }}</span>{{ r.assignee }}</span></td>
+                      <td><span class="status" [class]="'status status--' + statusTone(r.status)"><lucide-icon [img]="statusIcon(r.status)" [size]="14" />{{ r.status }}</span></td>
+                      <td><span class="prio" [class]="'prio prio--' + r.priority">{{ r.priority }}</span></td>
+                      <td class="center nowrap" [class.t-bad]="isLate(r)" [class.strong]="isLate(r)">{{ dueDate(r.due) }}<br />{{ dueTime(r.due) }}</td>
+                      <td class="nowrap" (click)="$event.stopPropagation()">
+                        <button type="button" class="icon-btn t-accent" (click)="select(r, 'details')" [attr.aria-label]="'View ' + r.id"><lucide-icon [img]="icons.Eye" [size]="18" /></button>
+                        <span class="menu-wrap">
+                          <button type="button" class="icon-btn" (click)="menuId.set(menuId() === r.id ? null : r.id)" [attr.aria-label]="'Actions for ' + r.id"><lucide-icon [img]="icons.EllipsisVertical" [size]="16" /></button>
+                          @if (menuId() === r.id) {
+                            <div class="menu">
+                              @if (r.status !== 'Completed') {
+                                <button type="button" (click)="advance(r)">Advance to next stage</button>
+                                <button type="button" (click)="complete(r)">Mark completed</button>
+                                <button type="button" (click)="startReassign(r)">Reassign</button>
+                              }
+                              <button type="button" (click)="select(r, 'comments')">Add comment</button>
+                              <button type="button" class="c-bad" (click)="remove(r)">Cancel instance</button>
+                            </div>
+                          }
+                        </span>
+                      </td>
+                    </tr>
+                  } @empty {
+                    <tr><td colspan="9" class="empty">No instances match the filters.</td></tr>
+                  }
+                </tbody>
+              </table>
+            </div>
+          } @else {
+            <div class="grid-cards">
+              @for (r of pageRows(); track r.id) {
+                <button type="button" class="gcard" [class.selected]="r.id === selectedId()" (click)="select(r)">
+                  <span class="between"><span class="id-link">{{ r.id }}</span><span class="prio" [class]="'prio prio--' + r.priority">{{ r.priority }}</span></span>
+                  <strong>{{ r.workflow }} / {{ r.task }}</strong>
+                  <span class="muted">{{ r.relatedCode }} · {{ r.relatedName }}</span>
+                  <span class="between">
+                    <span class="status" [class]="'status status--' + statusTone(r.status)"><lucide-icon [img]="statusIcon(r.status)" [size]="14" />{{ r.status }}</span>
+                    <span class="muted" [class.t-bad]="isLate(r)">{{ stamp(r.due) }}</span>
+                  </span>
+                </button>
+              } @empty {
+                <p class="empty">No instances match the filters.</p>
+              }
+            </div>
+          }
+          <div class="pager">
+            <span>{{ rangeLabel() }}</span>
+            <div class="pages">
+              <button type="button" [disabled]="page() <= 1" (click)="goTo(page() - 1)" aria-label="Previous page">‹</button>
+              @for (p of pageNumbers(); track p) { <button type="button" [class.on]="p === page()" (click)="goTo(p)">{{ p }}</button> }
+              <button type="button" [disabled]="page() >= pageCount()" (click)="goTo(page() + 1)" aria-label="Next page">›</button>
+            </div>
+            <label class="inline">Rows per page:
+              <select class="select-sm" [ngModel]="pageSize()" (ngModelChange)="pageSize.set(+$event); page.set(1)">
+                <option [ngValue]="10">10</option><option [ngValue]="20">20</option><option [ngValue]="50">50</option>
+              </select>
+            </label>
+          </div>
+        </section>
+
+        <!-- Task details -->
+        <section class="stack">
+          <div class="card">
+            @if (selected(); as r) {
+              <div class="between">
+                <h2 class="card-title"><lucide-icon [img]="icons.ClipboardList" [size]="20" />Task Details</h2>
+                <span class="id-chip">{{ r.id }}</span>
+              </div>
+              <div class="between" style="margin-top:10px">
+                <h3 class="detail-h">{{ r.workflow }}</h3>
+                <span class="status" [class]="'status status--' + statusTone(r.status)"><lucide-icon [img]="statusIcon(r.status)" [size]="14" />{{ r.status }}</span>
+              </div>
+              <p class="muted" style="margin:2px 0 0">Workflow: {{ r.workflow }} ({{ r.module }})</p>
+
+              <div class="dtabs" role="tablist">
+                <button type="button" class="dtab" [class.active]="detailTab() === 'details'" (click)="detailTab.set('details')">Details</button>
+                <button type="button" class="dtab" [class.active]="detailTab() === 'progress'" (click)="detailTab.set('progress')">Workflow Progress</button>
+                <button type="button" class="dtab" [class.active]="detailTab() === 'files'" (click)="detailTab.set('files')">Attachments ({{ r.attachments.length }})</button>
+                <button type="button" class="dtab" [class.active]="detailTab() === 'comments'" (click)="detailTab.set('comments')">Comments</button>
+              </div>
+
+              @switch (detailTab()) {
+                @case ('details') {
+                  <dl class="kvs kvs--muted">
+                    <dt>Task</dt><dd>{{ r.task }}</dd>
+                    <dt>Related Asset</dt><dd><span class="id-link">{{ r.relatedCode }}</span>@if (r.relatedName) { <span class="id-link"> – {{ r.relatedName }}</span> }</dd>
+                    <dt>Work Order No.</dt><dd>@if (r.workOrder !== '—') { <span class="id-link">{{ r.workOrder }}</span> } @else { — }</dd>
+                    <dt>Requester</dt><dd>{{ r.requester }}</dd>
+                    <dt>Assigned To</dt>
+                    <dd>
+                      @if (reassigning()) {
+                        <span class="inline">
+                          <select class="select-sm" [(ngModel)]="reassignTo" aria-label="Reassign to">
+                            @for (a of assignees; track a) { <option [value]="a">{{ a }}</option> }
+                          </select>
+                          <button type="button" class="btn btn-sm btn-primary" (click)="saveReassign()">Save</button>
+                          <button type="button" class="link" (click)="reassigning.set(false)">Cancel</button>
+                        </span>
+                      } @else {
+                        {{ r.assignee }} ({{ r.assigneeRole }})
+                        @if (r.status !== 'Completed') { <button type="button" class="link" style="margin-left:6px" (click)="startReassign(r)">Change</button> }
+                      }
+                    </dd>
+                    <dt>Priority</dt><dd><span class="prio" [class]="'prio prio--' + r.priority">{{ r.priority }}</span></dd>
+                    <dt>SLA Due</dt>
+                    <dd class="sla-due" [class.t-bad]="isLate(r)"><lucide-icon [img]="icons.Calendar" [size]="14" />{{ stamp(r.due) }} ({{ slaText(r) }})</dd>
+                    <dt>Current Stage</dt><dd>{{ r.stages[r.stageIndex] }} ({{ r.stageIndex }} of {{ r.stages.length - 1 }})</dd>
+                    <dt>Description</dt><dd></dd>
+                  </dl>
+                  <div class="desc-box" style="margin-top:6px">{{ r.description }}</div>
+                  @if (r.status !== 'Completed') {
+                    <div class="inline" style="margin-top:12px; justify-content:flex-end">
+                      <button type="button" class="btn btn-sm btn-outline" (click)="advance(r)">Advance Stage</button>
+                      <button type="button" class="btn btn-sm btn-primary" (click)="complete(r)">Mark Completed</button>
+                    </div>
+                  }
+                }
+                @case ('progress') {
+                  <mk-timeline [steps]="progressSteps()" />
+                  <p class="muted" style="margin-top:14px">Stage {{ r.stageIndex }} of {{ r.stages.length - 1 }} · {{ slaText(r) }}</p>
+                }
+                @case ('files') {
+                  @for (a of r.attachments; track a) {
+                    <div class="file-row">
+                      <lucide-icon [img]="icons.Paperclip" [size]="16" class="t-accent" />
+                      <span class="grow">{{ a }}</span>
+                      <button type="button" class="icon-btn" (click)="download(a)" [attr.aria-label]="'Download ' + a"><lucide-icon [img]="icons.Download" [size]="16" /></button>
+                      <button type="button" class="icon-btn" (click)="removeAttachment(a)" [attr.aria-label]="'Remove ' + a"><lucide-icon [img]="icons.X" [size]="16" /></button>
+                    </div>
+                  } @empty { <p class="empty">No attachments.</p> }
+                  <input #fileIn type="file" multiple hidden (change)="onAttach(fileIn)" />
+                  <button type="button" class="btn btn-sm btn-accent-outline" style="margin-top:10px" (click)="fileIn.click()"><lucide-icon [img]="icons.Upload" [size]="16" />Add Attachment</button>
+                }
+                @case ('comments') {
+                  @for (c of r.comments; track $index) {
+                    <div class="comment">
+                      <span class="mini-av">{{ initials(c.by) }}</span>
+                      <div><strong>{{ c.by }}</strong> <span class="muted">{{ c.at }}</span><p>{{ c.text }}</p></div>
+                    </div>
+                  } @empty { <p class="empty">No comments yet.</p> }
+                  <label class="field" style="margin-top:8px">
+                    <span class="field-label">Add Comment <span class="req">*</span></span>
+                    <textarea class="control" rows="2" [(ngModel)]="comment" [class.invalid]="commentError && !comment.trim()"></textarea>
+                    @if (commentError && !comment.trim()) { <span class="field-error">Write a comment first.</span> }
+                  </label>
+                  <div class="inline" style="justify-content:flex-end; margin-top:8px">
+                    <button type="button" class="btn btn-sm btn-outline" (click)="comment = ''; commentError = false">Cancel</button>
+                    <button type="button" class="btn btn-sm btn-primary" (click)="addComment()">Post Comment</button>
+                  </div>
+                }
+              }
+            } @else {
+              <p class="empty">Select an instance to see its details.</p>
+            }
+          </div>
+
+          @if (selected()) {
+            <div class="card">
+              <button type="button" class="between tl-head" (click)="timelineOpen.set(!timelineOpen())" [attr.aria-expanded]="timelineOpen()">
+                <span class="card-title"><lucide-icon [img]="icons.CircleCheck" [size]="20" />Activity Timeline</span>
+                <lucide-icon [img]="timelineOpen() ? icons.ChevronUp : icons.ChevronDown" [size]="18" />
+              </button>
+              @if (timelineOpen()) {
+                <ol class="vtl" style="margin-top:12px">
+                  @for (a of activity(); track $index) {
+                    <li [class.done]="a.state === 'done'" [class.current]="a.state === 'current'">
+                      <span class="vtl-dot">@if (a.state === 'done') { <lucide-icon [img]="icons.CircleCheck" [size]="14" /> }</span>
+                      <div><span>{{ a.label }}</span><span class="vtl-time">{{ a.at }}</span></div>
+                    </li>
+                  }
+                </ol>
+              }
+            </div>
+          }
+        </section>
+      </div>
+    }
+
+    @case ('my') {
+      <section class="card">
+        <div class="card-head">
+          <h2 class="card-title">Open Tasks</h2>
+          <label class="fsel">Assigned To:
+            <select [ngModel]="me()" (ngModelChange)="me.set($event)" aria-label="Assignee">
+              @for (a of assignees; track a) { <option [value]="a">{{ a }}</option> }
+            </select>
+          </label>
+        </div>
+        @for (r of myTasks(); track r.id) {
+          <div class="task-card">
+            <lucide-icon [img]="kindIcon(r.relatedKind)" [size]="24" class="t-accent" />
+            <div class="grow">
+              <button type="button" class="id-link" (click)="open(r)">{{ r.id }}</button>
+              <strong> {{ r.workflow }} / {{ r.task }}</strong>
+              <span class="cell-sub">{{ r.relatedCode }} {{ r.relatedName }} · Due {{ stamp(r.due) }} ({{ slaText(r) }})</span>
+            </div>
+            <span class="prio" [class]="'prio prio--' + r.priority">{{ r.priority }}</span>
+            <span class="status" [class]="'status status--' + statusTone(r.status)">{{ r.status }}</span>
+            <button type="button" class="btn btn-sm btn-outline" (click)="advance(r)">Advance</button>
+            <button type="button" class="btn btn-sm btn-primary" (click)="complete(r)">Complete</button>
+          </div>
+        } @empty {
+          <p class="empty">No open tasks for {{ me() }}.</p>
+        }
+      </section>
+    }
+
+    @case ('list') {
+      <section class="card">
+        <div class="toolbar">
+          <div class="search">
+            <lucide-icon [img]="icons.Search" [size]="16" />
+            <input type="search" placeholder="Search tasks..." [ngModel]="listQuery()" (ngModelChange)="listQuery.set($event)" />
+          </div>
+          <input #csvIn type="file" accept=".csv,text/csv" hidden (change)="importCsv(csvIn)" />
+          <button type="button" class="btn btn-outline" (click)="csvIn.click()" title="CSV columns: Workflow, Task, Assignee, Priority, SLA Due"><lucide-icon [img]="icons.Upload" [size]="16" />Import</button>
+          <button type="button" class="btn btn-outline" (click)="exportCsv()"><lucide-icon [img]="icons.Download" [size]="16" />Export</button>
+        </div>
+        <div class="table-scroll">
+          <table class="tbl">
+            <thead><tr><th>Instance ID</th><th>Task</th><th>Workflow</th><th>Stage</th><th>Assignee</th><th>SLA Due</th><th>Status</th></tr></thead>
+            <tbody>
+              @for (r of listRows(); track r.id) {
+                <tr class="clickable" (click)="open(r)">
+                  <td><span class="id-link">{{ r.id }}</span></td>
+                  <td class="strong">{{ r.task }}</td><td>{{ r.workflow }}</td>
+                  <td>{{ r.stageIndex }} / {{ r.stages.length - 1 }}</td>
+                  <td>{{ r.assignee }}</td>
+                  <td class="nowrap" [class.t-bad]="isLate(r)">{{ stamp(r.due) }}</td>
+                  <td><span class="status" [class]="'status status--' + statusTone(r.status)">{{ r.status }}</span></td>
+                </tr>
+              } @empty { <tr><td colspan="7" class="empty">No tasks found.</td></tr> }
+            </tbody>
+          </table>
+        </div>
+      </section>
+    }
+
+    @case ('sla') {
+      <div class="row" style="grid-template-columns: minmax(260px, 1fr) minmax(0, 2.4fr)">
+        <section class="card">
+          <div class="card-head"><h2 class="card-title">SLA Status (open)</h2></div>
+          <ra-donut-chart [slices]="slaSlices()" centerLabel="Open" legend="bottom" [size]="180" />
+        </section>
+        <section class="card">
+          <div class="card-head"><h2 class="card-title">Time to SLA Due</h2><span class="muted">Measured at {{ stamp('2026-11-27T11:00') }}</span></div>
+          @for (s of slaRows(); track s.r.id) {
+            <div class="hbar-row">
+              <span><button type="button" class="id-link" (click)="open(s.r)">{{ s.r.id }}</button><span class="cell-sub">{{ s.r.task }}</span></span>
+              <div class="bar" [class.bar--green]="s.state === 'On Track'"><span [style.width.%]="s.used" [class.bar-red]="s.state === 'Overdue'" [class.bar-amber]="s.state === 'At Risk'"></span></div>
+              <span class="strong nowrap" [class.t-bad]="s.state === 'Overdue'" [class.t-warn]="s.state === 'At Risk'">{{ slaText(s.r) }}</span>
+            </div>
+          } @empty { <p class="empty">No open instances.</p> }
+        </section>
+      </div>
+    }
+
+    @case ('workflow') {
+      <div class="row" style="grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr)">
+        <section class="card">
+          <div class="card-head"><h2 class="card-title">Instances by Workflow</h2></div>
+          <div class="table-scroll">
+            <table class="tbl">
+              <thead><tr><th>Workflow</th><th class="num">Total</th><th class="num">In Progress</th><th class="num">Pending</th><th class="num">Overdue</th><th class="num">Completed</th></tr></thead>
+              <tbody>
+                @for (g of byWorkflow(); track g.name) {
+                  <tr class="clickable" (click)="setFilter('workflow', g.name); tab.set('instances')">
+                    <td class="strong">{{ g.name }}</td><td class="num">{{ g.total }}</td><td class="num">{{ g.inProgress }}</td><td class="num">{{ g.pending }}</td>
+                    <td class="num" [class.t-bad]="g.overdue > 0">{{ g.overdue }}</td><td class="num">{{ g.completed }}</td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        </section>
+        <section class="card">
+          <div class="card-head"><h2 class="card-title">Status Mix</h2></div>
+          <ra-cartesian-chart [labels]="byWorkflowLabels()" [series]="byWorkflowSeries()" [stacked]="true" [height]="300" />
+        </section>
+      </div>
+    }
+
+    @case ('asset') {
+      <section class="card">
+        <div class="card-head"><h2 class="card-title">Instances by Asset / Record</h2></div>
+        <div class="table-scroll">
+          <table class="tbl">
+            <thead><tr><th>Related To</th><th>Workflows</th><th class="num">Instances</th><th class="num">Open</th><th>Last Created</th></tr></thead>
+            <tbody>
+              @for (a of byAsset(); track a.code) {
+                <tr>
+                  <td><span class="rel"><lucide-icon [img]="kindIcon(a.kind)" [size]="20" /><span><span class="id-link">{{ a.code }}</span><span class="cell-sub">{{ a.name }}</span></span></span></td>
+                  <td>{{ a.workflows }}</td><td class="num">{{ a.total }}</td><td class="num strong">{{ a.open }}</td><td class="nowrap">{{ stamp(a.last) }}</td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      </section>
+    }
+
+    @case ('reports') {
+      <div class="row" style="grid-template-columns: minmax(0, 2fr) minmax(280px, 1fr)">
+        <section class="card">
+          <div class="card-head"><h2 class="card-title">Instances Created vs Completed (weekly)</h2></div>
+          <ra-cartesian-chart [labels]="weekly.labels" [series]="weeklySeries" [height]="300" yTitle="Instances" />
+        </section>
+        <section class="card">
+          <div class="card-head"><h2 class="card-title">Status Distribution</h2></div>
+          <ra-donut-chart [slices]="statusSlices()" centerLabel="Instances" legend="bottom" [size]="190" />
+        </section>
+      </div>
+    }
+  }
+</div>
+
+@if (drawerOpen()) {
+  <div class="backdrop" (click)="drawerOpen.set(false)"></div>
+  <aside class="drawer" role="dialog" aria-label="Create task">
+    <div class="drawer-head">
+      <h2 class="grow">Create Task</h2>
+      <button type="button" class="icon-btn" (click)="drawerOpen.set(false)" aria-label="Close"><lucide-icon [img]="icons.X" [size]="18" /></button>
+    </div>
+    <div class="drawer-body">
+      <div class="form-grid">
+        <label class="field">
+          <span class="field-label">Workflow <span class="req">*</span></span>
+          <input class="control" list="wf-names" [(ngModel)]="form.workflow" [class.invalid]="formTried && !form.workflow.trim()" placeholder="Select or type" />
+          <datalist id="wf-names">@for (w of workflows(); track w) { <option [value]="w"></option> }</datalist>
+          @if (formTried && !form.workflow.trim()) { <span class="field-error">Workflow is required.</span> }
+        </label>
+        <label class="field">
+          <span class="field-label">Task <span class="req">*</span></span>
+          <input class="control" [(ngModel)]="form.task" [class.invalid]="formTried && !form.task.trim()" placeholder="e.g. Manager Approval" />
+          @if (formTried && !form.task.trim()) { <span class="field-error">Task is required.</span> }
+        </label>
+        <label class="field">
+          <span class="field-label">Module</span>
+          <select class="control" [(ngModel)]="form.module">@for (m of modules; track m) { <option [value]="m">{{ m }}</option> }</select>
+        </label>
+        <label class="field">
+          <span class="field-label">Priority</span>
+          <select class="control" [(ngModel)]="form.priority">@for (p of priorities; track p) { <option [value]="p">{{ p }}</option> }</select>
+        </label>
+        <label class="field">
+          <span class="field-label">Related To (code)</span>
+          <input class="control" [(ngModel)]="form.relatedCode" placeholder="e.g. AST-000245" />
+        </label>
+        <label class="field">
+          <span class="field-label">Related Name</span>
+          <input class="control" [(ngModel)]="form.relatedName" placeholder="e.g. Chiller – 300 TR" />
+        </label>
+        <label class="field">
+          <span class="field-label">Assignee <span class="req">*</span></span>
+          <select class="control" [(ngModel)]="form.assignee" [class.invalid]="formTried && !form.assignee">
+            <option value="">Select assignee</option>
+            @for (a of assignees; track a) { <option [value]="a">{{ a }}</option> }
+          </select>
+          @if (formTried && !form.assignee) { <span class="field-error">Assignee is required.</span> }
+        </label>
+        <label class="field">
+          <span class="field-label">SLA Due <span class="req">*</span></span>
+          <input type="datetime-local" class="control" [(ngModel)]="form.due" [class.invalid]="formTried && !form.due" />
+          @if (formTried && !form.due) { <span class="field-error">SLA due is required.</span> }
+        </label>
+        <label class="field span-2">
+          <span class="field-label">Description</span>
+          <textarea class="control" rows="3" [(ngModel)]="form.description"></textarea>
+        </label>
+      </div>
+    </div>
+    <div class="drawer-foot">
+      <button type="button" class="btn btn-outline" (click)="drawerOpen.set(false)">Cancel</button>
+      <button type="button" class="btn btn-primary" (click)="createTask()">Create Task</button>
+    </div>
+  </aside>
+}
+
+<mk-toast />

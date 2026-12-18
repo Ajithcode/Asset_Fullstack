@@ -1,0 +1,39 @@
+/* Escalation page */
+.ne-esc-row { grid-template-columns: minmax(0, 2fr) minmax(320px, 1fr); }
+
+/* Flow diagram */
+.ne-flow { display: flex; flex-direction: column; align-items: center; gap: 4px; }
+.ne-flow-box { display: flex; align-items: center; justify-content: center; gap: 14px; width: 100%; max-width: 320px; box-sizing: border-box; padding: 10px 14px; border-radius: 10px; text-align: center; font-size: 14px; font-weight: 700; color: var(--mp-ink); }
+.ne-flow-box span { display: flex; flex-direction: column; }
+.ne-flow-box small { font-size: 12.5px; font-weight: 600; }
+.ne-flow-event { border: 2px solid #6d28d9; border-radius: 26px; background: #fff; }
+.ne-flow-event lucide-icon { color: #6d28d9; }
+.ne-flow--purple { background: #e9e0ff; } .ne-flow--purple lucide-icon { color: #5b21b6; }
+.ne-flow--blue { background: #cfe3fb; } .ne-flow--blue lucide-icon { color: #1d4ed8; }
+.ne-flow--amber { background: #fde9a9; } .ne-flow--amber lucide-icon { color: #92400e; }
+.ne-flow-arrow { color: #3b2bd6; }
+
+/* Level badge */
+.ne-lvl { display: inline-flex; align-items: center; justify-content: center; min-width: 44px; padding: 4px 8px; border-radius: 6px; font-weight: 800; font-size: 13px; }
+.ne-lvl--0 { background: #e9e0ff; color: #5b21b6; }
+.ne-lvl--1 { background: #cfe3fb; color: #1d4ed8; }
+.ne-lvl--2 { background: #fde9a9; color: #92400e; }
+.tbl .ne-actions .ne-del, .ne-del { color: #dc2626; }
+
+.ne-input-sm { height: 34px; min-width: 180px; }
+.ne-input-num { display: inline-block; width: 70px; height: 32px; }
+.ne-ch-toggles { display: inline-flex; gap: 4px; flex-wrap: wrap; }
+.ne-ch-toggle { display: inline-flex; align-items: center; gap: 4px; height: 30px; padding: 0 8px; border: 1px solid var(--mp-control); border-radius: 6px; background: #fff; font: inherit; font-size: 12.5px; color: var(--mp-muted); cursor: pointer; }
+.ne-ch-toggle.on { border-color: #4f46e5; background: var(--mp-accent-soft); color: #3b2bd6; }
+
+/* Settings */
+.ne-settings { display: grid; grid-template-columns: minmax(130px, 0.8fr) minmax(0, 1.4fr); align-items: center; gap: 12px 14px; font-size: 13.5px; color: var(--mp-ink); }
+.ne-settings > label:not(.switch) { font-weight: 500; }
+.ne-switch-end { justify-self: end; }
+
+/* Drawer level rows */
+.ne-flevel { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto auto; align-items: center; gap: 8px; }
+.ne-fwait { font-size: 13px; }
+@media (max-width: 640px) {
+  .ne-flevel { grid-template-columns: auto minmax(0, 1fr); }
+}

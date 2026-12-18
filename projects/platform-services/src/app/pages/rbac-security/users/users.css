@@ -1,0 +1,25 @@
+.users-tbl td { white-space: nowrap; }
+.users-tbl td.login { white-space: normal; min-width: 92px; font-size: 12.5px; }
+.user-cell { display: inline-flex; align-items: center; gap: 8px; }
+.av-sm { width: 30px; height: 30px; font-size: 11px; color: #fff; }
+.avatar--lg { color: #fff; }
+
+.bulk { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 10px; padding: 8px 12px; border-radius: 8px; background: var(--mp-accent-soft); font-size: 13px; }
+
+.menu .danger { color: var(--mp-bad); }
+.menu-anchor { position: relative; }
+.icon-btn.bordered { width: 36px; height: 36px; border: 1px solid var(--mp-accent-border); color: var(--mp-accent); }
+
+.profile { display: flex; align-items: center; gap: 14px; margin-bottom: 14px; }
+.profile .grow { display: flex; flex-direction: column; gap: 2px; }
+.profile-name { font-size: 18px; color: var(--mp-ink); }
+
+.detail-body { margin-top: 12px; padding: 12px; border: 1px solid var(--mp-border); border-radius: 10px; }
+.ikv { display: flex; flex-direction: column; margin: 0; }
+.ikv > div { display: grid; grid-template-columns: minmax(140px, 0.9fr) minmax(0, 1.3fr); gap: 10px; padding: 9px 4px; border-bottom: 1px solid #f0eef6; font-size: 13.5px; }
+.ikv > div:last-child { border-bottom: 0; }
+.ikv dt { display: inline-flex; align-items: center; gap: 10px; font-weight: 600; color: var(--mp-ink); }
+.ikv dt lucide-icon { color: var(--mp-accent); }
+.ikv dd { margin: 0; overflow-wrap: break-word; }
+.role-select { flex: 1 1 180px; width: auto; }
+.vtl li > div { font-size: 13px; }

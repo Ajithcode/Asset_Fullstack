@@ -1,0 +1,306 @@
+<div class="mk" (click)="closeMenus()">
+  <mk-page-head [crumbs]="crumbs" [title]="title" [subtitle]="subtitle" [icon]="I.Box" />
+
+  <!-- Create → Reuse → Benefits diagram -->
+  <section class="reuse">
+    <div class="rbox create">
+      <span class="badge">Create</span>
+      <div class="create-body"><lucide-icon [img]="I.ClipboardList" [size]="46" /><p>Build reusable checklist templates (e.g., Safety, Quality, Maintenance)</p></div>
+      <button type="button" class="btn btn-sm btn-accent-outline" (click)="openMapping()"><lucide-icon [img]="I.Plus" [size]="14" />New template</button>
+    </div>
+    <lucide-icon class="arrow" [img]="I.ChevronsRight" [size]="34" />
+    <div class="rbox modules">
+      <span class="badge">Reuse Across Asset360 Modules</span>
+      <div class="mgrid">
+        @for (c of cards; track c.key) {
+          <button type="button" class="mcard" [class.on]="module() === c.key" [attr.aria-pressed]="module() === c.key" (click)="pickModule(c.key)" [title]="'Filter templates reused in ' + c.label">
+            <lucide-icon [img]="c.icon" [size]="26" />
+            <strong>{{ c.label }}</strong><span>({{ c.sub }})</span>
+          </button>
+        }
+      </div>
+    </div>
+    <lucide-icon class="arrow" [img]="I.ChevronsRight" [size]="34" />
+    <div class="rbox benefits">
+      <span class="badge badge--green">Key Benefits</span>
+      <ul class="checks">
+        @for (b of benefits; track b) { <li><lucide-icon class="tick" [img]="I.CircleCheck" [size]="20" />{{ b }}</li> }
+      </ul>
+    </div>
+  </section>
+
+  <chk-tabs [tabs]="tabs" [active]="tab()" (pick)="tab.set($event)" />
+
+  @switch (tab()) {
+    @case ('usage') {
+      <div class="toolbar">
+        <label class="search">
+          <lucide-icon [img]="I.Search" [size]="16" />
+          <input type="search" placeholder="Search template (name, code)..." [ngModel]="search()" (ngModelChange)="setFilter('search', $event)" aria-label="Search templates" />
+        </label>
+        <label class="flabel">Module:
+          <select class="select-sm" [ngModel]="module()" (ngModelChange)="setFilter('module', $event)">
+            <option value="">All Modules</option>
+            @for (m of modules; track m) { <option [value]="m">{{ m }}</option> }
+          </select>
+        </label>
+        <label class="flabel">Category:
+          <select class="select-sm" [ngModel]="category()" (ngModelChange)="setFilter('category', $event)">
+            <option value="">All Categories</option>
+            @for (c of categories; track c) { <option [value]="c">{{ c }}</option> }
+          </select>
+        </label>
+        <label class="flabel">Status:
+          <select class="select-sm" [ngModel]="status()" (ngModelChange)="setFilter('status', $event)">
+            <option value="">All</option><option value="Active">Active</option><option value="Draft">Draft</option><option value="Inactive">Inactive</option>
+          </select>
+        </label>
+        <div class="view-switch" role="group" aria-label="View">
+          <button type="button" [class.on]="view() === 'list'" (click)="view.set('list')" aria-label="List view"><lucide-icon [img]="I.List" [size]="18" /></button>
+          <button type="button" [class.on]="view() === 'grid'" (click)="view.set('grid')" aria-label="Grid view"><lucide-icon [img]="I.Grid2x2" [size]="18" /></button>
+        </div>
+        <span class="grow"></span>
+        <button type="button" class="btn btn-primary" (click)="openMapping(selected() ?? undefined)"><lucide-icon [img]="I.Plus" [size]="16" />Manage Mapping</button>
+      </div>
+
+      <div class="row split">
+        <section class="card">
+          @if (view() === 'list') {
+            <div class="table-scroll">
+              <table class="tbl">
+                <thead>
+                  <tr>
+                    <th class="chk"><input type="checkbox" [checked]="allPageChecked()" (change)="toggleAllPage()" aria-label="Select all on page" /></th>
+                    <th>Template Code</th><th>Template Name</th><th>Category</th><th>Reusable In (Modules)</th><th>Status</th><th>Last Updated</th><th>Actions</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  @for (r of paged(); track r.code) {
+                    <tr class="clickable" [class.selected]="r.code === selectedCode()" (click)="select(r)">
+                      <td class="chk" (click)="$event.stopPropagation()"><input type="checkbox" [checked]="checked().has(r.code)" (change)="toggleCheck(r.code)" [attr.aria-label]="'Select ' + r.code" /></td>
+                      <td><button type="button" class="link code">{{ r.code }}</button></td>
+                      <td class="strong">{{ r.name }}</td>
+                      <td><span [class]="catPill(r.category)">{{ r.category }}</span></td>
+                      <td><span class="mchips">@for (m of r.modules; track m) { <span class="mchip"><lucide-icon [img]="moduleIcons[m]" [size]="14" />{{ m }}</span> }</span></td>
+                      <td><span [class]="statusPill(r.status)">{{ r.status }}</span></td>
+                      <td class="nowrap">{{ stamp(r.updated) }}</td>
+                      <td (click)="$event.stopPropagation()">
+                        <span class="row-actions">
+                          <button type="button" class="icon-btn" (click)="openMapping(r)" title="Edit mapping" aria-label="Edit mapping"><lucide-icon [img]="I.Pencil" [size]="16" /></button>
+                          <button type="button" class="icon-btn" (click)="toggleMenu(r.code, $event)" title="More" aria-label="More actions"><lucide-icon [img]="I.EllipsisVertical" [size]="16" /></button>
+                          @if (menuFor() === r.code) {
+                            <div class="menu" role="menu">
+                              <button type="button" (click)="publishVersion(r)">Publish new version</button>
+                              <button type="button" (click)="toggleActive(r)">{{ r.status === 'Active' ? 'Deactivate' : 'Activate' }}</button>
+                              <button type="button" class="c-bad" (click)="remove(r)">Remove</button>
+                            </div>
+                          }
+                        </span>
+                      </td>
+                    </tr>
+                  } @empty {
+                    <tr><td colspan="8" class="empty">No templates match the filters.</td></tr>
+                  }
+                </tbody>
+              </table>
+            </div>
+          } @else {
+            <div class="cgrid">
+              @for (r of paged(); track r.code) {
+                <button type="button" class="ccard" [class.selected]="r.code === selectedCode()" (click)="select(r)">
+                  <span class="meta"><strong class="t-accent">{{ r.code }}</strong><span [class]="statusPill(r.status)">{{ r.status }}</span></span>
+                  <h4>{{ r.name }}</h4>
+                  <span [class]="catPill(r.category)">{{ r.category }}</span>
+                  <span class="mchips">@for (m of r.modules; track m) { <span class="mchip"><lucide-icon [img]="moduleIcons[m]" [size]="14" />{{ m }}</span> }</span>
+                </button>
+              } @empty { <p class="empty">No templates match the filters.</p> }
+            </div>
+          }
+
+          <div class="pager">
+            <span>{{ rangeLabel() }}</span>
+            <div class="pages">
+              <button type="button" [disabled]="page() <= 1" (click)="goPage(page() - 1)" aria-label="Previous page"><lucide-icon [img]="I.ChevronLeft" [size]="16" /></button>
+              @for (p of pages(); track $index) {
+                @if (p) { <button type="button" [class.on]="p === page()" (click)="goPage(p)">{{ p }}</button> } @else { <span class="gap">…</span> }
+              }
+              <button type="button" [disabled]="page() >= totalPages()" (click)="goPage(page() + 1)" aria-label="Next page"><lucide-icon [img]="I.ChevronRight" [size]="16" /></button>
+            </div>
+            <label class="flabel">Rows per page:
+              <select class="select-sm" [ngModel]="pageSize()" (ngModelChange)="pageSize.set(+$event); page.set(1)">
+                <option [value]="6">6</option><option [value]="10">10</option><option [value]="20">20</option>
+              </select>
+            </label>
+          </div>
+        </section>
+
+        <section class="card detail">
+          <h2 class="panel-title"><lucide-icon [img]="I.ClipboardList" [size]="22" />Template Usage Details</h2>
+          @if (selected(); as s) {
+            <div class="detail-name"><h3>{{ s.name }}</h3><span class="status" [class]="'status status--' + (s.status === 'Active' ? 'green' : s.status === 'Draft' ? 'grey' : 'red')"><lucide-icon [img]="I.CircleCheck" [size]="14" />{{ s.status }}</span></div>
+            <div class="dtabs" role="tablist">
+              @for (d of detailTabs; track d) {
+                <button type="button" class="dtab" [class.active]="detailTab() === d" (click)="detailTab.set(d)">{{ d }}@if (d === 'Mapped Modules') { ({{ s.modules.length }}) }</button>
+              }
+            </div>
+            @switch (detailTab()) {
+              @case ('Summary') {
+                <dl class="kvs kvs-wide">
+                  <dt>Template Code</dt><dd>{{ s.code }}</dd>
+                  <dt>Category</dt><dd><span [class]="catPill(s.category)">{{ s.category }}</span></dd>
+                  <dt>Reusable In</dt><dd>{{ s.modules.length }} Modules</dd>
+                  <dt>Total Usage</dt><dd>{{ num(totalUsage(s)) }} Checklists</dd>
+                  <dt>Last Updated</dt><dd>{{ stamp(s.updated) }}</dd>
+                  <dt>Version</dt><dd>{{ s.version }}</dd>
+                </dl>
+              }
+              @case ('Mapped Modules') {
+                <table class="tbl tbl-compact">
+                  <thead><tr><th>Module</th><th class="num">Checklists</th><th></th></tr></thead>
+                  <tbody>
+                    @for (m of s.modules; track m) {
+                      <tr><td><span class="mchip"><lucide-icon [img]="moduleIcons[m]" [size]="14" />{{ m }}</span></td><td class="num">{{ num(usageOf(s, m)) }}</td>
+                        <td><button type="button" class="link" (click)="toggleCell(s, m)">Unmap</button></td></tr>
+                    }
+                  </tbody>
+                </table>
+                <button type="button" class="btn btn-sm btn-accent-outline map-btn" (click)="openMapping(s)"><lucide-icon [img]="I.Pencil" [size]="14" />Edit mapping</button>
+              }
+              @case ('Usage History') {
+                <table class="tbl tbl-compact">
+                  <thead><tr><th>Month</th><th class="num">Checklists</th><th>Trend</th></tr></thead>
+                  <tbody>
+                    @for (h of selectedHistory(); track h.month) {
+                      <tr><td>{{ h.month }}</td><td class="num">{{ num(h.count) }}</td>
+                        <td class="trend"><div class="bar"><span [style.width.%]="totalUsage(s) ? (h.count / (totalUsage(s) * 0.23)) * 100 : 0"></span></div></td></tr>
+                    }
+                  </tbody>
+                </table>
+              }
+            }
+          } @else {
+            <p class="empty">Select a template to see its usage.</p>
+          }
+        </section>
+      </div>
+    }
+
+    @case ('mapping') {
+      <section class="card">
+        <div class="card-head">
+          <h2 class="card-title">Module Mapping <small>{{ reusedCount() }} of {{ rows().length }} templates reused in 2+ modules</small></h2>
+          <span class="muted small">Click a cell to map / unmap a module</span>
+        </div>
+        <div class="table-scroll">
+          <table class="tbl matrix">
+            <thead><tr><th>Template</th>@for (m of modules; track m) { <th class="center">{{ m }}</th> }</tr></thead>
+            <tbody>
+              @for (r of rows(); track r.code) {
+                <tr>
+                  <td><strong>{{ r.code }}</strong><span class="cell-sub">{{ r.name }}</span></td>
+                  @for (m of modules; track m) {
+                    <td class="center">
+                      <button type="button" class="cell" [class.on]="r.modules.includes(m)" (click)="toggleCell(r, m)" [attr.aria-pressed]="r.modules.includes(m)" [attr.aria-label]="r.code + ' in ' + m">
+                        @if (r.modules.includes(m)) { <lucide-icon [img]="I.CircleCheck" [size]="18" /> }
+                      </button>
+                    </td>
+                  }
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      </section>
+    }
+
+    @case ('analytics') {
+      <div class="row" style="grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr)">
+        <section class="card">
+          <div class="card-head"><h2 class="card-title">Checklists Generated by Module</h2></div>
+          <ra-cartesian-chart [labels]="modules" [series]="moduleSeries()" [height]="260" yTitle="Checklists" />
+        </section>
+        <section class="card">
+          <div class="card-head"><h2 class="card-title">Usage by Category <small>{{ num(grandTotal()) }} checklists</small></h2></div>
+          <ra-donut-chart [slices]="categorySlices()" [centerValue]="num(grandTotal())" centerLabel="Checklists" />
+        </section>
+      </div>
+      <section class="card">
+        <div class="card-head"><h2 class="card-title">Monthly Usage Trend (2026)</h2></div>
+        <ra-cartesian-chart [labels]="months" [series]="trendSeries()" [height]="220" />
+      </section>
+    }
+
+    @case ('versions') {
+      <section class="card">
+        <div class="card-head"><h2 class="card-title">Version Management</h2></div>
+        <div class="table-scroll">
+          <table class="tbl">
+            <thead><tr><th>Template Code</th><th>Template Name</th><th>Current Version</th><th>Status</th><th>Deployed To</th><th>Last Updated</th><th></th></tr></thead>
+            <tbody>
+              @for (r of rows(); track r.code) {
+                <tr>
+                  <td>{{ r.code }}</td><td>{{ r.name }}</td><td><strong>{{ r.version }}</strong></td>
+                  <td><span [class]="statusPill(r.status)">{{ r.status }}</span></td>
+                  <td>{{ r.modules.length }} module(s)</td><td class="nowrap">{{ stamp(r.updated) }}</td>
+                  <td><button type="button" class="btn btn-sm btn-accent-outline" (click)="publishVersion(r)">{{ r.status === 'Draft' ? 'Publish' : 'Publish new version' }}</button></td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      </section>
+    }
+  }
+</div>
+
+@if (drawer()) {
+  <div class="backdrop" (click)="drawer.set(false)"></div>
+  <aside class="drawer" role="dialog" aria-modal="true" aria-label="Manage Mapping">
+    <div class="drawer-head">
+      <h2 class="grow">{{ isNew() ? 'New Reusable Template' : 'Manage Mapping' }}</h2>
+      <button type="button" class="icon-btn" (click)="drawer.set(false)" aria-label="Close"><lucide-icon [img]="I.X" [size]="18" /></button>
+    </div>
+    <div class="drawer-body">
+      @if (!isNew()) {
+        <label class="field"><span class="field-label">Template</span>
+          <select class="control" [ngModel]="form().code" (ngModelChange)="pickTemplate($event)">
+            @for (r of rows(); track r.code) { <option [value]="r.code">{{ r.code }} – {{ r.name }}</option> }
+          </select>
+        </label>
+      }
+      <div class="form-grid">
+        <label class="field span-2"><span class="field-label">Template Name <span class="req">*</span></span>
+          <input class="control" [class.invalid]="tried() && errors()['name']" [ngModel]="form().name" (ngModelChange)="patch({ name: $event })" />
+          @if (tried() && errors()['name']) { <span class="field-error">{{ errors()['name'] }}</span> }
+        </label>
+        <label class="field"><span class="field-label">Category <span class="req">*</span></span>
+          <select class="control" [class.invalid]="tried() && errors()['category']" [ngModel]="form().category" (ngModelChange)="patch({ category: $event })">
+            <option value="">Select category</option>
+            @for (c of categories; track c) { <option [value]="c">{{ c }}</option> }
+          </select>
+          @if (tried() && errors()['category']) { <span class="field-error">{{ errors()['category'] }}</span> }
+        </label>
+        <label class="field"><span class="field-label">Status</span>
+          <select class="control" [ngModel]="form().status" (ngModelChange)="patch({ status: $event })">
+            <option value="Active">Active</option><option value="Draft">Draft</option><option value="Inactive">Inactive</option>
+          </select>
+        </label>
+      </div>
+      <div class="field">
+        <span class="field-label">Reusable In (Modules) <span class="req">*</span></span>
+        <div class="mpick">
+          @for (m of modules; track m) {
+            <label class="check"><input type="checkbox" [checked]="form().modules.includes(m)" (change)="toggleFormModule(m)" /><lucide-icon [img]="moduleIcons[m]" [size]="15" />{{ m }}</label>
+          }
+        </div>
+        @if (tried() && errors()['modules']) { <span class="field-error">{{ errors()['modules'] }}</span> }
+      </div>
+    </div>
+    <div class="drawer-foot">
+      <button type="button" class="btn btn-outline" (click)="resetForm()">Cancel</button>
+      <button type="button" class="btn btn-primary" (click)="saveMapping()">Save Mapping</button>
+    </div>
+  </aside>
+}
+
+<mk-toast />

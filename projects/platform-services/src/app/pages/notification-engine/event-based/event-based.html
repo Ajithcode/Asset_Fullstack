@@ -1,0 +1,269 @@
+<div class="mk" (click)="menuId.set(null)">
+  <mk-page-head [crumbs]="crumbs" title="Notification Engine – Event-Based" [icon]="icons.Bell"
+    subtitle="Configure event-driven notifications that automatically trigger Email, SMS or In-App alerts based on system events, rules and conditions.">
+    <button type="button" class="btn btn-primary" (click)="startCreate()"><lucide-icon [img]="icons.Plus" [size]="18" />Create Event Rule</button>
+  </mk-page-head>
+
+  <mk-kpis [items]="kpis()" />
+
+  <ne-tabs [tabs]="tabs" home="event-based" [active]="tab()" (select)="selectTab($event)" />
+
+  @switch (tab()) {
+    @case ('event-based') {
+      <div class="row ne-split">
+        <section class="card">
+          <div class="ne-toolbar">
+            <div class="search">
+              <lucide-icon [img]="icons.Search" [size]="16" />
+              <input type="search" placeholder="Search event rule (name, event, module)…" aria-label="Search event rules" [ngModel]="query()" (ngModelChange)="setFilter('query', $event)" />
+            </div>
+            <label class="inline">Module:
+              <select class="select-sm" [ngModel]="module()" (ngModelChange)="setFilter('module', $event)">
+                <option value="All">All Modules</option>
+                @for (m of modules; track m) { <option [value]="m">{{ m }}</option> }
+              </select>
+            </label>
+            <label class="inline">Event Type:
+              <select class="select-sm" [ngModel]="eventType()" (ngModelChange)="setFilter('eventType', $event)">
+                <option value="All">All Types</option>
+                @for (t of eventTypes; track t) { <option [value]="t">{{ t }}</option> }
+              </select>
+            </label>
+            <label class="inline">Status:
+              <select class="select-sm" [ngModel]="status()" (ngModelChange)="setFilter('status', $event)">
+                <option value="All">All</option><option>Active</option><option>Paused</option><option>Inactive</option>
+              </select>
+            </label>
+            <div class="ne-views">
+              <button type="button" class="icon-btn" title="Import CSV" aria-label="Import CSV" (click)="importInput.click()"><lucide-icon [img]="icons.Upload" [size]="18" /></button>
+              <input #importInput type="file" accept=".csv,text/csv" hidden (change)="importCsv($event)" />
+              <button type="button" class="icon-btn" title="Export CSV" aria-label="Export CSV" (click)="exportCsv()"><lucide-icon [img]="icons.Download" [size]="18" /></button>
+              <button type="button" class="icon-btn" [class.on]="view() === 'list'" title="List view" aria-label="List view" (click)="view.set('list')"><lucide-icon [img]="icons.List" [size]="20" /></button>
+              <button type="button" class="icon-btn" [class.on]="view() === 'grid'" title="Grid view" aria-label="Grid view" (click)="view.set('grid')"><lucide-icon [img]="icons.LayoutGrid" [size]="20" /></button>
+            </div>
+          </div>
+
+          @if (checked().size) {
+            <div class="ne-bulk">
+              {{ checked().size }} selected
+              <button type="button" class="btn btn-outline btn-sm" (click)="bulk('Active')">Activate</button>
+              <button type="button" class="btn btn-outline btn-sm" (click)="bulk('Paused')">Pause</button>
+              <button type="button" class="btn btn-danger btn-sm" (click)="bulk('delete')">Delete</button>
+              <button type="button" class="link" (click)="clearChecked()">Clear</button>
+            </div>
+          }
+          @if (confirmId(); as cid) {
+            <div class="confirm" style="margin-bottom: 10px">
+              Delete this event rule? This cannot be undone.
+              <button type="button" class="btn btn-danger btn-sm" (click)="remove(cid)">Delete</button>
+              <button type="button" class="btn btn-outline btn-sm" (click)="confirmId.set(null)">Cancel</button>
+            </div>
+          }
+
+          @if (view() === 'list') {
+            <div class="table-scroll">
+              <table class="tbl">
+                <thead>
+                  <tr>
+                    <th class="ne-check"><input type="checkbox" aria-label="Select all" [checked]="allChecked()" (change)="toggleAll($any($event.target).checked)" /></th>
+                    <th>Rule Name</th><th>Event (Trigger)</th><th>Module</th><th>Channels</th><th>Condition Summary</th><th>Status</th><th>Priority</th><th>Actions</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  @for (r of rows(); track r.id) {
+                    <tr class="clickable" [class.selected]="r.id === selectedId()" (click)="select(r)">
+                      <td class="ne-check" (click)="$event.stopPropagation()">
+                        <input type="checkbox" [attr.aria-label]="'Select ' + r.name" [checked]="checked().has(r.id)" (change)="toggleCheck(r.id, $any($event.target).checked); select(r)" />
+                      </td>
+                      <td><a class="link" href="" (click)="$event.preventDefault()">{{ r.name }}</a></td>
+                      <td>{{ r.event }}</td>
+                      <td><span [class]="modulePill(r.module)">{{ r.module }}</span></td>
+                      <td><ne-channels [channels]="channelsOf(r)" /></td>
+                      <td class="ne-wrap">{{ summary(r.conditions) || '–' }}</td>
+                      <td><span [class]="statusPill(r.status)">{{ r.status }}</span></td>
+                      <td><span [class]="priorityPill(r.priority)">{{ r.priority }}</span></td>
+                      <td class="ne-actions menu-cell" (click)="$event.stopPropagation()">
+                        <button type="button" class="icon-btn" title="Edit" [attr.aria-label]="'Edit ' + r.name" (click)="edit(r)"><lucide-icon [img]="icons.Pencil" [size]="16" /></button>
+                        <button type="button" class="icon-btn" title="More" aria-label="More actions" (click)="menuId.set(menuId() === r.id ? null : r.id)"><lucide-icon [img]="icons.EllipsisVertical" [size]="16" /></button>
+                        @if (menuId() === r.id) {
+                          <div class="menu">
+                            <button type="button" (click)="select(r, 'History')">View history</button>
+                            <button type="button" (click)="duplicate(r)">Duplicate</button>
+                            @if (r.status === 'Active') { <button type="button" (click)="setStatus(r, 'Paused')">Pause</button> }
+                            @else { <button type="button" (click)="setStatus(r, 'Active')">Resume</button> }
+                            <button type="button" class="c-bad" (click)="confirmId.set(r.id); menuId.set(null)">Delete</button>
+                          </div>
+                        }
+                      </td>
+                    </tr>
+                  } @empty {
+                    <tr><td colspan="9" class="empty">No event rules match the filters.</td></tr>
+                  }
+                </tbody>
+              </table>
+            </div>
+          } @else {
+            <div class="ne-grid">
+              @for (r of rows(); track r.id) {
+                <button type="button" class="ne-gcard" [class.selected]="r.id === selectedId()" (click)="select(r)">
+                  <span class="between"><strong>{{ r.name }}</strong><span [class]="priorityPill(r.priority)">{{ r.priority }}</span></span>
+                  <span class="inline"><span [class]="modulePill(r.module)">{{ r.module }}</span><span [class]="statusPill(r.status)">{{ r.status }}</span></span>
+                  <span class="muted">{{ r.event }} · {{ summary(r.conditions) }}</span>
+                  <ne-channels [channels]="channelsOf(r)" />
+                </button>
+              } @empty {
+                <p class="empty">No event rules match the filters.</p>
+              }
+            </div>
+          }
+          <ne-pager [total]="filtered().length" [(page)]="page" [(size)]="size" />
+        </section>
+
+        <!-- Detail panel (also the create form) -->
+        <form class="card" (ngSubmit)="save()">
+          <div class="card-head">
+            <h2 class="card-title"><lucide-icon [img]="icons.Zap" [size]="22" />{{ selectedId() ? 'Event Rule Details' : 'New Event Rule' }}</h2>
+            @if (selected(); as s) {
+              <button type="button" class="btn btn-accent-outline btn-sm" (click)="edit(s)"><lucide-icon [img]="icons.Pencil" [size]="14" />Edit</button>
+            }
+          </div>
+          <div class="ne-detail-head">
+            <h3>{{ draft.name || 'Untitled rule' }}</h3>
+            <span [class]="'status status--' + (draft.status === 'Active' ? 'green' : draft.status === 'Paused' ? 'blue' : 'grey')"><lucide-icon [img]="icons.CircleCheck" [size]="14" />{{ draft.status }}</span>
+          </div>
+          <div class="ne-dtabs" role="tablist">
+            @for (t of detailTabs; track t) {
+              <button type="button" class="utab" role="tab" [class.active]="detailTab() === t" [attr.aria-selected]="detailTab() === t" (click)="detailTab.set(t)">{{ t }}</button>
+            }
+          </div>
+
+          @switch (detailTab()) {
+            @case ('General') {
+              <div class="ne-form">
+                <label for="ne-er-name">Rule Name <span class="req">*</span></label>
+                <div class="field">
+                  <input id="ne-er-name" class="control" name="name" [class.invalid]="submitted() && !!errors().name" [(ngModel)]="draft.name" />
+                  @if (submitted() && errors().name) { <span class="field-error">{{ errors().name }}</span> }
+                </div>
+                <label for="ne-er-module">Module <span class="req">*</span></label>
+                <div class="field">
+                  <select id="ne-er-module" class="control" name="module" [class.invalid]="submitted() && !!errors().module" [ngModel]="draft.module" (ngModelChange)="onModuleChange($event)">
+                    <option value="">Select module…</option>
+                    @for (m of allModules(); track m) { <option [value]="m">{{ m }}</option> }
+                  </select>
+                  @if (submitted() && errors().module) { <span class="field-error">{{ errors().module }}</span> }
+                </div>
+                <label for="ne-er-event">Event (Trigger) <span class="req">*</span></label>
+                <div class="field">
+                  <select id="ne-er-event" class="control" name="event" [class.invalid]="submitted() && !!errors().event" [(ngModel)]="draft.event">
+                    <option value="">Select event…</option>
+                    @for (e of eventOptions(); track e) { <option [value]="e">{{ e }}</option> }
+                  </select>
+                  @if (submitted() && errors().event) { <span class="field-error">{{ errors().event }}</span> }
+                </div>
+                <label for="ne-er-priority">Priority</label>
+                <select id="ne-er-priority" name="priority" [class]="'control ne-prio ne-prio--' + draft.priority" [(ngModel)]="draft.priority">
+                  @for (p of priorities; track p) { <option [value]="p">{{ p }}</option> }
+                </select>
+              </div>
+              <label class="field-label" for="ne-er-desc" style="display: block; margin: 12px 0 6px">Description</label>
+              <textarea id="ne-er-desc" class="control" name="description" rows="2" [(ngModel)]="draft.description"></textarea>
+
+              <h4 class="ne-section-title"><lucide-icon [img]="icons.Funnel" [size]="17" />Trigger Conditions</h4>
+              <ng-container [ngTemplateOutlet]="conditionsEditor" />
+              <h4 class="ne-section-title"><lucide-icon [img]="icons.Bell" [size]="17" />Notification Actions</h4>
+              <ng-container [ngTemplateOutlet]="actionsEditor" />
+            }
+            @case ('Conditions') {
+              <p class="muted" style="margin: 0 0 8px">The rule fires when <strong>all</strong> conditions are true for the selected event. Use the window for sustained or counted conditions.</p>
+              <ng-container [ngTemplateOutlet]="conditionsEditor" />
+              <div class="note" style="margin-top: 10px">{{ summary(draft.conditions) || 'No complete conditions yet.' }}</div>
+            }
+            @case ('Actions') {
+              <ng-container [ngTemplateOutlet]="actionsEditor" />
+              <div class="ne-form" style="margin-top: 14px">
+                <label for="ne-er-throttle">Suppress repeats</label>
+                <select id="ne-er-throttle" class="control" name="throttle" [(ngModel)]="draft.throttle">@for (t of throttles; track t) { <option>{{ t }}</option> }</select>
+                <label for="ne-er-status">Status</label>
+                <select id="ne-er-status" class="control" name="status" [(ngModel)]="draft.status"><option>Active</option><option>Paused</option><option>Inactive</option></select>
+              </div>
+            }
+            @case ('Execution') {
+              @if (selected(); as s) {
+                <div class="tiles" style="--tiles: 2; margin-bottom: 12px">
+                  <div class="tile"><span class="tile-label">Executions (7 days)</span><span class="tile-box">{{ s.executions7d }}</span></div>
+                  <div class="tile"><span class="tile-label">Failures (7 days)</span><span class="tile-box" [class.bad]="s.failures7d > 0" [class.good]="s.failures7d === 0">{{ s.failures7d }}</span></div>
+                </div>
+                <dl class="ne-kv">
+                  <dt>Last Triggered</dt><dd>{{ s.lastTriggered }}</dd>
+                  <dt>Success Rate</dt><dd>{{ successRate(s) }}</dd>
+                  <dt>Suppress Repeats</dt><dd>{{ s.throttle }}</dd>
+                  <dt>Channels</dt><dd><ne-channels [channels]="channelsOf(s)" [labels]="true" /></dd>
+                </dl>
+                <div class="ne-foot"><button type="button" class="btn btn-accent-outline btn-sm" (click)="runTest()"><lucide-icon [img]="icons.Zap" [size]="14" />Run Test Event</button></div>
+              } @else {
+                <p class="empty">Execution statistics appear once the rule is saved.</p>
+              }
+            }
+            @case ('History') {
+              <ul class="vtl">
+                @for (h of draft.history; track $index) {
+                  <li [class.done]="h.ok" [class.current]="!h.ok">
+                    <span class="vtl-dot" [class.ne-dot-bad]="!h.ok"></span>
+                    <div><strong style="font-size: 13px">{{ h.text }}</strong><span class="cell-sub">{{ h.time }}</span></div>
+                  </li>
+                } @empty { <li class="muted">No history yet.</li> }
+              </ul>
+            }
+          }
+
+          @if (detailTab() !== 'Execution' && detailTab() !== 'History') {
+            <div class="ne-foot">
+              <button type="button" class="btn btn-outline btn-sm" (click)="cancel()">Cancel</button>
+              <button type="submit" class="btn btn-primary btn-sm">{{ selectedId() ? 'Save Rule' : 'Create Rule' }}</button>
+            </div>
+          }
+
+          <!-- Shared editors used on several detail tabs -->
+          <ng-template #conditionsEditor>
+            <div class="ne-conds">
+              @for (c of draft.conditions; track $index; let i = $index; let last = $last) {
+                <div class="ne-cond">
+                  <select class="select-sm" [name]="'cf' + i" aria-label="Field" [(ngModel)]="c.field">
+                    <option value="">Field…</option>
+                    @if (c.field && !fields.includes(c.field)) { <option [value]="c.field">{{ c.field }}</option> }
+                    @for (f of fields; track f) { <option [value]="f">{{ f }}</option> }
+                  </select>
+                  <select class="select-sm ne-op" [name]="'co' + i" aria-label="Operator" [(ngModel)]="c.op">@for (o of operators; track o) { <option [value]="o">{{ o }}</option> }</select>
+                  <input class="select-sm ne-val" [name]="'cv' + i" aria-label="Value" list="ne-er-values" placeholder="Value" [(ngModel)]="c.value" />
+                  <input class="select-sm ne-win" [name]="'cw' + i" aria-label="Window" placeholder="Window" [(ngModel)]="c.window" />
+                  <button type="button" class="icon-btn" aria-label="Remove condition" title="Remove" (click)="removeCondition(i)"><lucide-icon [img]="icons.Trash2" [size]="15" /></button>
+                  @if (!last) { <span class="ne-and">AND</span> }
+                </div>
+              }
+              <datalist id="ne-er-values">@for (v of valueSuggestions; track v) { <option [value]="v"></option> }</datalist>
+              <button type="button" class="link" style="align-self: flex-start" (click)="addCondition()">+ Add condition</button>
+            </div>
+            @if (submitted() && errors().conditions) { <span class="field-error">{{ errors().conditions }}</span> }
+          </ng-template>
+
+          <ng-template #actionsEditor>
+            <div class="ne-actions-grid">
+              @for (ch of channelList; track ch) {
+                <label class="check"><input type="checkbox" [name]="'ao' + ch" [(ngModel)]="draft.actions[ch].on" />{{ ch }}</label>
+                <input class="control" [name]="'at' + ch" [attr.list]="'ne-er-rcp-' + ch" [disabled]="!draft.actions[ch].on" [attr.aria-label]="ch + ' recipient'"
+                  [class.invalid]="submitted() && draft.actions[ch].on && !draft.actions[ch].to.trim()" [(ngModel)]="draft.actions[ch].to" />
+                <datalist [id]="'ne-er-rcp-' + ch">@for (r of recipients[ch]; track r) { <option [value]="r"></option> }</datalist>
+              }
+            </div>
+            @if (submitted() && errors().actions) { <span class="field-error">{{ errors().actions }}</span> }
+          </ng-template>
+        </form>
+      </div>
+    }
+    @case ('schedule') { <ne-schedules /> }
+    @case ('logs') { <ne-delivery-logs /> }
+  }
+
+  <mk-toast />
+</div>

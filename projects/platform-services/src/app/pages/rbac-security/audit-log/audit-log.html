@@ -1,0 +1,209 @@
+<div class="mk">
+  <mk-page-head [crumbs]="crumbs" title="RBAC & Security – Audit Logs" subtitle="Track and review user activities, access events and security changes across the platform." [icon]="I.ShieldUser" />
+  <sps-rbac-tabs page="audit-logs" [active]="tab()" (select)="tab.set($event)" />
+
+  @if (inPageTab(); as t) {
+    <sps-rbac-extra [kind]="t" />
+  } @else {
+    <mk-kpis [items]="kpis" />
+
+    <section class="card">
+      <div class="card-head">
+        <h2 class="rb-title"><lucide-icon [img]="I.ClipboardList" [size]="26" />Audit Logs</h2>
+        <div class="inline">
+          <div class="menu-anchor">
+            <button type="button" class="btn btn-primary" (click)="toggleExport($event)" [attr.aria-expanded]="exportOpen()">
+              <lucide-icon [img]="I.Download" [size]="17" />Export<lucide-icon [img]="I.ChevronDown" [size]="16" /></button>
+            @if (exportOpen()) {
+              <div class="menu" role="menu" (click)="$event.stopPropagation()">
+                <button type="button" (click)="exportCsv(false)">Filtered entries (CSV)</button>
+                <button type="button" (click)="exportCsv(true)">All loaded entries (CSV)</button>
+              </div>
+            }
+          </div>
+          <button type="button" class="btn btn-accent-outline" (click)="openRetention()"><lucide-icon [img]="I.Settings" [size]="17" />Retention Policy</button>
+        </div>
+      </div>
+
+      <div class="toolbar">
+        <div class="search">
+          <lucide-icon [img]="I.Search" [size]="16" />
+          <input type="search" placeholder="Search by user, action, module, IP…" [ngModel]="search()" (ngModelChange)="setFilter('search', $event)" aria-label="Search logs" />
+        </div>
+        <label class="sel-icon"><lucide-icon [img]="I.Calendar" [size]="16" />
+          <select class="select-sm" [ngModel]="range()" (ngModelChange)="setFilter('range', $event)" aria-label="Time range">
+            @for (r of ranges; track r.value) { <option [value]="r.value">{{ r.label }}</option> }
+          </select>
+        </label>
+        <select class="select-sm" [ngModel]="moduleFilter()" (ngModelChange)="setFilter('module', $event)" aria-label="Module">
+          <option value="">All Modules</option>
+          @for (m of moduleOptions; track m) { <option [value]="m">{{ m }}</option> }
+        </select>
+        <select class="select-sm" [ngModel]="actionFilter()" (ngModelChange)="setFilter('action', $event)" aria-label="Action">
+          <option value="">All Actions</option>
+          @for (a of actionOptions; track a) { <option [value]="a">{{ a }}</option> }
+        </select>
+        <select class="select-sm" [ngModel]="resultFilter()" (ngModelChange)="setFilter('result', $event)" aria-label="Result">
+          <option value="">All Results</option>
+          @for (r of resultOptions; track r) { <option [value]="r">{{ r }}</option> }
+        </select>
+        @if (hasFilters()) { <button type="button" class="link" (click)="clearFilters()">Clear filters</button> }
+      </div>
+
+      <div class="table-scroll">
+        <table class="tbl log-tbl">
+          <thead>
+            <tr>
+              <th></th>
+              <th><button type="button" class="sort" (click)="sortBy('at')">Timestamp<lucide-icon [img]="I.ArrowUpDown" [size]="13" /></button></th>
+              <th><button type="button" class="sort" (click)="sortBy('user')">User<lucide-icon [img]="I.ArrowUpDown" [size]="13" /></button></th>
+              <th><button type="button" class="sort" (click)="sortBy('action')">Action<lucide-icon [img]="I.ArrowUpDown" [size]="13" /></button></th>
+              <th>Module / Area</th>
+              <th>Details</th>
+              <th><button type="button" class="sort" (click)="sortBy('ip')">IP Address<lucide-icon [img]="I.ArrowUpDown" [size]="13" /></button></th>
+              <th><button type="button" class="sort" (click)="sortBy('result')">Result<lucide-icon [img]="I.ArrowUpDown" [size]="13" /></button></th>
+              <th class="center"><lucide-icon [img]="I.EllipsisVertical" [size]="16" /></th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (l of pageRows(); track l.id) {
+              <tr class="clickable" [class.selected]="detail()?.id === l.id" (click)="detail.set(l)">
+                <td class="t-muted"><lucide-icon [img]="I.FileClock" [size]="16" /></td>
+                <td class="nowrap">{{ auditTime(l.at) }}</td>
+                <td class="nowrap"><span class="who"><lucide-icon [img]="l.system ? I.Cog : I.User" [size]="16" />{{ l.user }}</span></td>
+                <td class="nowrap">{{ l.action }}</td>
+                <td class="nowrap">{{ l.module }}</td>
+                <td class="details">{{ l.details }}</td>
+                <td class="nowrap">{{ l.ip }}</td>
+                <td><span [class]="'status status--' + resultTone(l.result)"><lucide-icon [img]="l.result === 'Success' ? I.CircleCheck : I.CircleX" [size]="14" />{{ l.result }}</span></td>
+                <td class="menu-cell" (click)="$event.stopPropagation()">
+                  <button type="button" class="icon-btn" (click)="openMenu(l.id, $event)" [attr.aria-label]="'Actions for entry ' + l.id"><lucide-icon [img]="I.EllipsisVertical" [size]="18" /></button>
+                  @if (menuFor() === l.id) {
+                    <div class="menu" role="menu" (click)="$event.stopPropagation()">
+                      <button type="button" (click)="detail.set(l); closeMenus()">View details</button>
+                      <button type="button" (click)="filterUser(l)">Show entries for {{ l.user }}</button>
+                      <button type="button" (click)="copyIp(l)">Copy IP address</button>
+                    </div>
+                  }
+                </td>
+              </tr>
+            } @empty { <tr><td colspan="9" class="empty">No log entries match the filters.</td></tr> }
+          </tbody>
+        </table>
+      </div>
+
+      <div class="pager">
+        <span>{{ showing() }}</span>
+        <div class="pages pager-pages">
+          <button type="button" [disabled]="page() <= 1" (click)="goTo(page() - 1)" aria-label="Previous page"><lucide-icon [img]="I.ChevronLeft" [size]="16" /></button>
+          @for (p of pages(); track $index) {
+            @if (p === '…') { <span class="gap">…</span> } @else { <button type="button" [class.on]="p === page()" (click)="goTo(p)">{{ p }}</button> }
+          }
+          <button type="button" [disabled]="page() >= pageCount()" (click)="goTo(page() + 1)" aria-label="Next page"><lucide-icon [img]="I.ChevronRight" [size]="16" /></button>
+        </div>
+      </div>
+    </section>
+
+    <div class="row" style="grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) minmax(0, 1fr)">
+      <section class="card">
+        <div class="card-head"><h2 class="rb-title"><lucide-icon [img]="I.ChartColumn" [size]="24" />Log Insights (Last 7 Days)</h2></div>
+        <div class="insights">
+          <div class="ins-total">
+            <strong>{{ num(insights.total) }}</strong>
+            <span>Total Events</span>
+            <span class="t-good up"><lucide-icon [img]="I.ArrowUp" [size]="16" />{{ insights.change }}</span>
+            <span class="muted">vs. previous 7 days</span>
+          </div>
+          <ra-donut-chart [slices]="insightSlices" [centerValue]="insights.successPct" centerLabel="Success" legend="none" [showPercent]="false" [size]="130" [thickness]="22" />
+          <ul class="legend">
+            <li><i class="sw" style="background:#15803d"></i>Success ({{ num(insights.success) }})</li>
+            <li><i class="sw" style="background:#ef4444"></i>Failed ({{ num(insights.failed) }})</li>
+          </ul>
+        </div>
+      </section>
+
+      <section class="card">
+        <div class="card-head"><h2 class="rb-title"><lucide-icon [img]="I.ClipboardList" [size]="24" />Top Activities</h2></div>
+        @for (a of topActivities; track a.label; let i = $index) {
+          <div class="hbar-row">
+            <span>{{ a.label }}</span>
+            <div class="bar act-bar"><span [style.width.%]="(a.pct / topMax) * 100" [style.opacity]="1 - i * 0.16"></span></div>
+            <span class="num">{{ a.pct }}%</span>
+          </div>
+        }
+      </section>
+
+      <section class="card">
+        <div class="card-head"><h2 class="rb-title"><lucide-icon [img]="I.ShieldCheck" [size]="24" />Security Events</h2></div>
+        <ul class="events">
+          @for (e of securityEvents; track e.key) {
+            <li>
+              <button type="button" (click)="showEvent(e.key)">
+                <lucide-icon [class]="'ev-ic ev-ic--' + e.tone" [img]="eventIcons[e.key]" [size]="20" />
+                <strong>{{ e.count }}</strong>
+                <span class="grow">{{ e.label }}</span>
+                <lucide-icon [img]="I.ChevronRight" [size]="16" />
+              </button>
+            </li>
+          }
+        </ul>
+      </section>
+    </div>
+  }
+</div>
+
+@if (detail(); as l) {
+  <div class="backdrop" (click)="detail.set(null)"></div>
+  <aside class="drawer" role="dialog" aria-modal="true" aria-label="Log entry details">
+    <div class="drawer-head">
+      <h2 class="grow">Log Entry {{ l.id }}</h2>
+      <button type="button" class="icon-btn" (click)="detail.set(null)" aria-label="Close"><lucide-icon [img]="I.X" [size]="18" /></button>
+    </div>
+    <div class="drawer-body">
+      <span [class]="'status status--' + resultTone(l.result)" style="align-self:flex-start"><lucide-icon [img]="l.result === 'Success' ? I.CircleCheck : I.CircleX" [size]="14" />{{ l.result }}</span>
+      <dl class="kvs">
+        <dt>Timestamp</dt><dd>{{ auditTime(l.at) }}</dd>
+        <dt>User</dt><dd>{{ l.user }}{{ l.system ? ' (system process)' : '' }}</dd>
+        <dt>Action</dt><dd>{{ l.action }}</dd>
+        <dt>Module / Area</dt><dd>{{ l.module }}</dd>
+        <dt>Details</dt><dd>{{ l.details }}</dd>
+        <dt>IP Address</dt><dd>{{ l.ip }}</dd>
+      </dl>
+    </div>
+    <div class="drawer-foot">
+      <button type="button" class="btn btn-outline" (click)="filterUser(l); detail.set(null)">Show entries for {{ l.user }}</button>
+      <button type="button" class="btn btn-primary" (click)="detail.set(null)">Close</button>
+    </div>
+  </aside>
+}
+
+@if (retentionOpen()) {
+  <div class="backdrop" (click)="retentionOpen.set(false)"></div>
+  <aside class="drawer" role="dialog" aria-modal="true" aria-label="Retention policy">
+    <div class="drawer-head">
+      <h2 class="grow">Audit Log Retention Policy</h2>
+      <button type="button" class="icon-btn" (click)="retentionOpen.set(false)" aria-label="Close"><lucide-icon [img]="I.X" [size]="18" /></button>
+    </div>
+    <div class="drawer-body">
+      <div class="form-grid">
+        <label class="field span-2"><span class="field-label">Keep Logs For <span class="req">*</span></span>
+          <select class="control" [(ngModel)]="retention.days">@for (d of retentionDays; track d) { <option [value]="d">{{ d }} days</option> }</select>
+        </label>
+        <div class="field span-2"><label class="switch"><input type="checkbox" [(ngModel)]="retention.archive" /><span class="track"></span>Move older entries to archive storage</label></div>
+        @if (retention.archive) {
+          <label class="field"><span class="field-label">Archive After (days) <span class="req">*</span></span>
+            <input class="control" type="number" [(ngModel)]="retention.archiveAfter" [class.invalid]="retentionTried && retentionError()" />
+          </label>
+        }
+        @if (retentionTried && retentionError()) { <span class="field-error span-2">{{ retentionError() }}</span> }
+      </div>
+    </div>
+    <div class="drawer-foot">
+      <button type="button" class="btn btn-outline" (click)="openRetention()">Reset</button>
+      <button type="button" class="btn btn-outline" (click)="retentionOpen.set(false)">Cancel</button>
+      <button type="button" class="btn btn-primary" (click)="saveRetention()">Save Policy</button>
+    </div>
+  </aside>
+}
+
+<mk-toast />

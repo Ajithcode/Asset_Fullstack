@@ -1,0 +1,336 @@
+<div class="mk">
+  <mk-page-head [crumbs]="crumbs" title="Issue & Exception Engine – Incident / Defect / Issue" [icon]="icons.TriangleAlert"
+    subtitle="Log, track and resolve operational incidents, asset defects and general issues with unified workflows, SLA and escalation.">
+    <button type="button" class="btn btn-primary" (click)="openCreate()"><lucide-icon [img]="icons.Plus" [size]="18" />Create Incident / Defect / Issue</button>
+  </mk-page-head>
+
+  <mk-kpis [items]="kpis()" />
+
+  <nav class="iee-tabs" aria-label="Record type">
+    @for (t of tabs; track t.key) {
+      <button type="button" class="iee-tab" [class.active]="tab() === t.key" (click)="setTab(t.key)">
+        <lucide-icon [img]="tabIcons[t.key]" [size]="20" />{{ t.label }}
+      </button>
+    }
+  </nav>
+
+  @switch (tab()) {
+    @case ('sla') {
+      <div class="row" style="grid-template-columns: minmax(0, 2fr) minmax(0, 1fr)">
+        <mk-card title="SLA Status" [icon]="icons.Clock" [note]="slaRows().length + ' records'">
+          <div class="table-scroll">
+            <table class="tbl">
+              <thead><tr><th>Ref. No.</th><th>Title / Summary</th><th>Priority</th><th>Target</th><th>SLA Due</th><th>Remaining</th><th>Level</th><th>State</th></tr></thead>
+              <tbody>
+                @for (s of slaRows(); track s.r.ref) {
+                  <tr class="clickable" [class.selected]="s.r.ref === selected()?.ref" (click)="select(s.r)">
+                    <td class="ref-link">{{ s.r.ref }}</td>
+                    <td>{{ s.r.title }}</td>
+                    <td><span [class]="'pill pill--' + tone(s.r.priority)">{{ s.r.priority }}</span></td>
+                    <td>{{ s.target }} h</td>
+                    <td class="nowrap">{{ s.r.slaDue }}</td>
+                    <td><span class="sla" [class.sla--bad]="s.state !== 'On Track' && s.state !== 'Met'">{{ slaLabel(s.r.slaMins) }}</span></td>
+                    <td>{{ s.level }}</td>
+                    <td><span [class]="'status status--' + (s.state === 'Breached' ? 'red' : s.state === 'At Risk' ? 'amber' : 'green')">{{ s.state }}</span></td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        </mk-card>
+        <mk-card title="Escalation Matrix">
+          <ol class="vtl">
+            @for (e of escalation; track e.level) {
+              <li class="done"><span class="vtl-dot"></span>
+                <div><strong>{{ e.level }} · {{ e.when }}</strong><span class="cell-sub">Notify: {{ e.notify }}</span></div>
+              </li>
+            }
+          </ol>
+        </mk-card>
+      </div>
+    }
+
+    @case ('reports') {
+      <div class="row" style="grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr) minmax(0, 1.4fr)">
+        <mk-card title="Records by Type">
+          <ra-donut-chart [slices]="typeSlices()" centerLabel="Records" [size]="160" legend="bottom" />
+        </mk-card>
+        <mk-card title="Records by Category">
+          <ra-cartesian-chart [labels]="categoryLabels()" [series]="categorySeries()" [height]="240" [showValues]="true" [legend]="false" />
+        </mk-card>
+        <mk-card title="Reported vs Resolved" note="Last 6 months">
+          <ra-cartesian-chart [labels]="trendLabels" [series]="trendSeries" [height]="240" />
+        </mk-card>
+      </div>
+      <mk-card title="Export">
+        <div class="between">
+          <span class="muted">Download the current list ({{ filtered().length }} records) with type, category, priority, status, SLA and assignee.</span>
+          <button type="button" class="btn btn-outline" (click)="exportCsv()"><lucide-icon [img]="icons.Download" [size]="17" />Export CSV</button>
+        </div>
+      </mk-card>
+    }
+
+    @default {
+      <div class="row main-grid">
+        <section class="card">
+          <div class="toolbar">
+            <div class="search">
+              <lucide-icon [img]="icons.Search" [size]="16" />
+              <input type="search" placeholder="Search by ID, title, asset, location, person…" [ngModel]="search()" (ngModelChange)="setFilter(search, $event)" aria-label="Search records" />
+            </div>
+            <label class="lbl">Category:
+              <select class="select-sm" [ngModel]="category()" (ngModelChange)="setFilter(category, $event)">
+                <option value="All">All Categories</option>
+                @for (c of categories; track c) { <option [value]="c">{{ c }}</option> }
+              </select>
+            </label>
+            <label class="lbl">Priority:
+              <select class="select-sm" [ngModel]="priority()" (ngModelChange)="setFilter(priority, $event)">
+                <option value="All">All</option>
+                @for (p of priorities; track p) { <option [value]="p">{{ p }}</option> }
+              </select>
+            </label>
+            <label class="lbl">Status:
+              <select class="select-sm" [ngModel]="status()" (ngModelChange)="setFilter(status, $event)">
+                <option value="All">All</option>
+                @for (s of statuses; track s) { <option [value]="s">{{ s }}</option> }
+              </select>
+            </label>
+            <div class="view-toggle">
+              <button type="button" class="icon-btn" [class.on]="layout() === 'list'" aria-label="List view" (click)="layout.set('list')"><lucide-icon [img]="icons.List" [size]="20" /></button>
+              <button type="button" class="icon-btn" [class.on]="layout() === 'grid'" aria-label="Card view" (click)="layout.set('grid')"><lucide-icon [img]="icons.LayoutGrid" [size]="20" /></button>
+            </div>
+          </div>
+
+          @if (checked().size) {
+            <div class="note bulk">
+              <span class="grow"><strong>{{ checked().size }}</strong> selected</span>
+              <button type="button" class="btn btn-sm btn-primary" (click)="resolveChecked()">Mark Resolved</button>
+              <button type="button" class="btn btn-sm btn-outline" (click)="clearChecked()">Clear</button>
+            </div>
+          }
+
+          @if (layout() === 'list') {
+            <div class="table-scroll">
+              <table class="tbl">
+                <thead>
+                  <tr>
+                    <th><input type="checkbox" aria-label="Select all" [checked]="allChecked()" (change)="toggleAll($any($event.target).checked)" /></th>
+                    <th>Ref. No.</th><th>Title / Summary</th><th>Type</th><th>Category</th><th>Priority</th><th>Status</th><th>SLA</th><th>Assigned To</th><th>Updated</th><th>Actions</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  @for (r of paged(); track r.ref) {
+                    <tr class="clickable" [class.selected]="r.ref === selected()?.ref" (click)="select(r)">
+                      <td (click)="$event.stopPropagation()"><input type="checkbox" [attr.aria-label]="'Select ' + r.ref" [checked]="checked().has(r.ref)" (change)="toggleCheck(r.ref, $any($event.target).checked); select(r)" /></td>
+                      <td><span class="ref-link">{{ r.ref }}</span></td>
+                      <td class="title-cell">{{ r.title }}</td>
+                      <td><iee-type [type]="r.type" /></td>
+                      <td>{{ r.category }}</td>
+                      <td><span [class]="'pill pill--' + tone(r.priority)">{{ r.priority }}</span></td>
+                      <td><iee-status [value]="r.status" /></td>
+                      <td>
+                        @if (r.slaMins !== null) { <span class="sla" [class.sla--bad]="r.priority === 'High'"><lucide-icon [img]="icons.Clock" [size]="15" />{{ slaLabel(r.slaMins) }}</span> }
+                        @else { <span class="muted">—</span> }
+                      </td>
+                      <td><span class="person"><span class="av">{{ avatarOf(r.assignee) }}</span>{{ r.assignee }}</span></td>
+                      <td class="nowrap">{{ r.updated }}</td>
+                      <td class="menu-cell" (click)="$event.stopPropagation()">
+                        <span class="actions">
+                          <button type="button" class="icon-btn" [attr.aria-label]="'Edit ' + r.ref" (click)="openEdit(r)"><lucide-icon [img]="icons.Pencil" [size]="16" /></button>
+                          <button type="button" class="icon-btn" aria-label="More actions" (click)="menuRef.set(menuRef() === r.ref ? null : r.ref); confirmDelete.set(null)"><lucide-icon [img]="icons.EllipsisVertical" [size]="16" /></button>
+                        </span>
+                        @if (menuRef() === r.ref) {
+                          <div class="menu">
+                            <button type="button" (click)="select(r); detailTab.set('summary'); menuRef.set(null)">View details</button>
+                            <button type="button" (click)="openEdit(r)">Edit</button>
+                            @if (r.status !== 'Resolved' && r.status !== 'Closed') { <button type="button" (click)="setStatus(r.ref, 'Resolved')">Mark resolved</button> }
+                            @else { <button type="button" (click)="setStatus(r.ref, 'In Progress')">Reopen</button> }
+                            @if (confirmDelete() === r.ref) {
+                              <div class="confirm">Delete {{ r.ref }}? <button type="button" class="btn btn-sm btn-danger" (click)="remove(r.ref)">Delete</button></div>
+                            } @else {
+                              <button type="button" class="c-bad" (click)="confirmDelete.set(r.ref)">Delete</button>
+                            }
+                          </div>
+                        }
+                      </td>
+                    </tr>
+                  } @empty {
+                    <tr><td colspan="11" class="empty">No records match the filters.</td></tr>
+                  }
+                </tbody>
+              </table>
+            </div>
+          } @else {
+            <div class="rec-grid">
+              @for (r of paged(); track r.ref) {
+                <button type="button" class="rec-card" [class.selected]="r.ref === selected()?.ref" (click)="select(r)">
+                  <span class="between"><span class="ref-link">{{ r.ref }}</span><iee-type [type]="r.type" /></span>
+                  <span class="rec-card-title">{{ r.title }}</span>
+                  <span class="inline"><span [class]="'pill pill--' + tone(r.priority)">{{ r.priority }}</span><iee-status [value]="r.status" /></span>
+                  <span class="between muted"><span class="person"><span class="av">{{ avatarOf(r.assignee) }}</span>{{ r.assignee }}</span>{{ r.updated }}</span>
+                </button>
+              } @empty {
+                <p class="empty">No records match the filters.</p>
+              }
+            </div>
+          }
+          <iee-pager [total]="filtered().length" [(page)]="page" [(size)]="size" />
+        </section>
+
+        <section class="card">
+          @if (selected(); as r) {
+            <div class="dp-head">
+              <h2 class="dp-title"><lucide-icon [img]="icons.TriangleAlert" [size]="24" />{{ r.type }} Details</h2>
+              <button type="button" class="btn btn-sm btn-accent-outline" (click)="openEdit(r)"><lucide-icon [img]="icons.Pencil" [size]="15" />Edit</button>
+            </div>
+            <div class="between">
+              <p class="dp-ref">{{ r.ref }}</p>
+              <iee-status [value]="r.status" />
+            </div>
+            <p class="dp-sub">{{ r.title }}</p>
+            <div class="utabs">
+              @for (t of detailTabs; track t.key) {
+                <button type="button" class="utab" [class.active]="detailTab() === t.key" (click)="detailTab.set(t.key)">{{ t.label }}</button>
+              }
+            </div>
+            <div class="dp-body">
+              @switch (detailTab()) {
+                @case ('summary') {
+                  <dl class="kvs">
+                    <dt>Type</dt><dd><iee-type [type]="r.type" /></dd>
+                    <dt>Category</dt><dd>{{ r.category }}</dd>
+                    <dt>Priority</dt><dd><span [class]="'pill pill--' + tone(r.priority)">{{ r.priority }}</span></dd>
+                    <dt>Asset</dt><dd><span class="ref-link">{{ r.asset }}</span></dd>
+                    <dt>Location</dt><dd>{{ r.location }}</dd>
+                    <dt>Reported By</dt><dd><span class="person"><span class="av">{{ avatarOf(r.reportedBy) }}</span>{{ r.reportedBy }}</span></dd>
+                    <dt>Assigned To</dt><dd><span class="person"><span class="av">{{ avatarOf(r.assignee) }}</span>{{ r.assignee }}</span></dd>
+                    <dt>Created On</dt><dd>{{ r.createdOn }}</dd>
+                    <dt>SLA Due</dt>
+                    <dd>
+                      @if (r.slaMins !== null) { <span class="sla sla--bad"><lucide-icon [img]="icons.Clock" [size]="15" />{{ r.slaDue }} ({{ slaLabel(r.slaMins) }} remaining)</span> }
+                      @else { {{ r.slaDue }} (met) }
+                    </dd>
+                    <dt>Description</dt><dd></dd>
+                  </dl>
+                  <p class="desc-box">{{ r.description || 'No description.' }}</p>
+                }
+                @case ('workflow') {
+                  <mk-timeline [steps]="workflow()" />
+                  <h3 class="sub-h">History</h3>
+                  <ol class="vtl">
+                    @for (h of r.history; track $index) {
+                      <li class="done"><span class="vtl-dot"></span><div><strong>{{ h.text }}</strong><span class="cell-sub">{{ h.at }} · {{ h.by }}</span></div></li>
+                    }
+                  </ol>
+                }
+                @case ('sla') {
+                  <div class="tiles" style="--tiles: 2">
+                    <div class="tile"><span class="tile-label">SLA Target</span><span class="tile-box">{{ r.slaDue }}</span></div>
+                    <div class="tile"><span class="tile-label">Time Remaining</span><span class="tile-box" [class.bad]="r.slaMins !== null && r.slaMins < 120" [class.good]="r.slaMins === null">{{ slaLabel(r.slaMins) }}</span></div>
+                    <div class="tile"><span class="tile-label">Escalation Level</span><span class="tile-box warn">{{ escalationLevel() }}</span></div>
+                    <div class="tile"><span class="tile-label">Priority</span><span class="tile-box">{{ r.priority }}</span></div>
+                  </div>
+                  <h3 class="sub-h">Escalation Matrix</h3>
+                  <ul class="checks">
+                    @for (e of escalation; track e.level) { <li><strong>{{ e.level }}</strong>&nbsp;{{ e.when }} → {{ e.notify }}</li> }
+                  </ul>
+                }
+                @case ('attachments') {
+                  <ul class="files">
+                    @for (a of attachments(); track a.name) {
+                      <li>
+                        <lucide-icon class="kind" [img]="kindIcons[a.kind]" [size]="18" />
+                        <span>{{ a.name }}</span>
+                        <span class="muted">{{ a.meta }}</span>
+                        <button type="button" class="icon-btn" aria-label="Download" (click)="downloadFile(a.name)"><lucide-icon [img]="icons.Download" [size]="16" /></button>
+                      </li>
+                    } @empty {
+                      <li class="empty">No attachments yet.</li>
+                    }
+                  </ul>
+                  <label class="btn btn-sm btn-outline upload">
+                    <lucide-icon [img]="icons.Upload" [size]="15" />Add attachment
+                    <input type="file" hidden (change)="addAttachment($event)" />
+                  </label>
+                }
+              }
+            </div>
+          } @else {
+            <p class="empty">Select a record to see its details.</p>
+          }
+        </section>
+      </div>
+    }
+  }
+</div>
+
+@if (drawerOpen()) {
+  <div class="backdrop" (click)="drawerOpen.set(false)"></div>
+  <aside class="drawer" role="dialog" aria-label="Incident form">
+    <div class="drawer-head">
+      <h2 class="grow">{{ editRef() ? 'Edit ' + editRef() : 'Create Incident / Defect / Issue' }}</h2>
+      <button type="button" class="icon-btn" aria-label="Close" (click)="drawerOpen.set(false)"><lucide-icon [img]="icons.X" [size]="18" /></button>
+    </div>
+    <div class="drawer-body">
+      <div class="form-grid">
+        <label class="field"><span class="field-label">Type <span class="req">*</span></span>
+          <select class="control" [class.invalid]="invalid('type')" [(ngModel)]="form.type">
+            <option value="">Select type</option>
+            @for (t of types; track t) { <option [value]="t">{{ t }}</option> }
+          </select>
+          @if (invalid('type')) { <span class="field-error">Type is required</span> }
+        </label>
+        <label class="field"><span class="field-label">Category <span class="req">*</span></span>
+          <select class="control" [class.invalid]="invalid('category')" [(ngModel)]="form.category">
+            <option value="">Select category</option>
+            @for (c of categories; track c) { <option [value]="c">{{ c }}</option> }
+          </select>
+          @if (invalid('category')) { <span class="field-error">Category is required</span> }
+        </label>
+        <label class="field span-2"><span class="field-label">Title / Summary <span class="req">*</span></span>
+          <input class="control" [class.invalid]="invalid('title')" [(ngModel)]="form.title" placeholder="e.g. Compressor stopped unexpectedly" />
+          @if (invalid('title')) { <span class="field-error">Title is required</span> }
+        </label>
+        <label class="field"><span class="field-label">Priority <span class="req">*</span></span>
+          <select class="control" [class.invalid]="invalid('priority')" [(ngModel)]="form.priority">
+            <option value="">Select priority</option>
+            @for (p of priorities; track p) { <option [value]="p">{{ p }}</option> }
+          </select>
+          @if (invalid('priority')) { <span class="field-error">Priority is required</span> }
+        </label>
+        <label class="field"><span class="field-label">Assigned To <span class="req">*</span></span>
+          <select class="control" [class.invalid]="invalid('assignee')" [(ngModel)]="form.assignee">
+            <option value="">Select person</option>
+            @for (p of people; track p) { <option [value]="p">{{ p }}</option> }
+          </select>
+          @if (invalid('assignee')) { <span class="field-error">Assignee is required</span> }
+        </label>
+        <label class="field"><span class="field-label">Asset</span>
+          <input class="control" [(ngModel)]="form.asset" placeholder="e.g. CMP-00145 (Air Compressor)" />
+        </label>
+        <label class="field"><span class="field-label">Location</span>
+          <select class="control" [(ngModel)]="form.location">
+            <option value="">Select location</option>
+            @for (l of locations; track l) { <option [value]="l">{{ l }}</option> }
+          </select>
+        </label>
+        @if (editRef()) {
+          <label class="field"><span class="field-label">Status</span>
+            <select class="control" [(ngModel)]="form.status">
+              @for (s of statuses; track s) { <option [value]="s">{{ s }}</option> }
+            </select>
+          </label>
+        }
+        <label class="field span-2"><span class="field-label">Description</span>
+          <textarea class="control" rows="4" [(ngModel)]="form.description"></textarea>
+        </label>
+      </div>
+    </div>
+    <div class="drawer-foot">
+      <button type="button" class="btn btn-outline" (click)="drawerOpen.set(false)">Cancel</button>
+      <button type="button" class="btn btn-primary" (click)="save()">{{ editRef() ? 'Save Changes' : 'Create' }}</button>
+    </div>
+  </aside>
+}
+<mk-toast />

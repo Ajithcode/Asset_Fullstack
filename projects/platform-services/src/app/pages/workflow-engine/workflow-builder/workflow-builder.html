@@ -1,0 +1,372 @@
+<div class="mk">
+  <mk-page-head [crumbs]="crumbs" title="Workflow Builder" subtitle="Design, configure and automate business workflows across Asset360 modules." [icon]="icons.Workflow">
+    <label class="switch draft-switch" [title]="status() === 'Draft' ? 'Switch off to publish' : 'Switch on to start a new draft'">
+      <input #draftSw type="checkbox" [checked]="status() === 'Draft'" (change)="toggleDraft(draftSw.checked); draftSw.checked = status() === 'Draft'" />
+      <span class="track"></span>{{ status() }}
+    </label>
+    <button type="button" class="btn btn-accent-outline" (click)="testRun()"><lucide-icon [img]="icons.Play" [size]="17" />Test Run</button>
+    <button type="button" class="btn btn-accent-outline" (click)="save()"><lucide-icon [img]="icons.Save" [size]="17" />Save</button>
+    <button type="button" class="btn btn-primary" (click)="publish()"><lucide-icon [img]="icons.Check" [size]="17" />Publish</button>
+    <span class="menu-wrap">
+      <button type="button" class="icon-btn more" (click)="menuOpen.set(!menuOpen())" aria-label="More actions"><lucide-icon [img]="icons.EllipsisVertical" [size]="18" /></button>
+      @if (menuOpen()) {
+        <div class="menu">
+          <button type="button" (click)="duplicate()">Duplicate workflow</button>
+          <button type="button" (click)="exportDefinition()">Export definition (CSV)</button>
+          <button type="button" (click)="resetChanges()">Discard unsaved changes</button>
+        </div>
+      }
+    </span>
+  </mk-page-head>
+
+  <!-- Workflow header form -->
+  <section class="wf-form card">
+    <label class="field">
+      <span class="field-label">Workflow Name <span class="req">*</span></span>
+      <input class="control" [(ngModel)]="form.name" [class.invalid]="formTried && !form.name.trim()" />
+      @if (formTried && !form.name.trim()) { <span class="field-error">Workflow name is required.</span> }
+    </label>
+    <label class="field">
+      <span class="field-label">Applicable Module <span class="req">*</span></span>
+      <select class="control" [(ngModel)]="form.module" [class.invalid]="formTried && !form.module">
+        <option value="">Select module</option>
+        @for (m of modules; track m) { <option [value]="m">{{ m }}</option> }
+      </select>
+      @if (formTried && !form.module) { <span class="field-error">Module is required.</span> }
+    </label>
+    <label class="field">
+      <span class="field-label">Workflow Type</span>
+      <select class="control" [(ngModel)]="form.type">@for (t of types; track t) { <option [value]="t">{{ t }}</option> }</select>
+    </label>
+    <label class="field">
+      <span class="field-label">Version</span>
+      <input class="control" [value]="versionLabel()" readonly />
+    </label>
+    <label class="field">
+      <span class="field-label">Description</span>
+      <input class="control" [(ngModel)]="form.description" />
+    </label>
+  </section>
+
+  <wf-tabs [tabs]="tabs" [active]="tab()" (select)="setTab($event)" />
+
+  @switch (tab()) {
+    @case ('builder') {
+      <div class="row builder" style="grid-template-columns: minmax(230px, 0.8fr) minmax(0, 2.2fr) minmax(300px, 1.1fr)">
+        <!-- Palette -->
+        <section class="card palette">
+          <div class="search">
+            <lucide-icon [img]="icons.Search" [size]="16" />
+            <input type="search" placeholder="Search activities..." [ngModel]="paletteQuery()" (ngModelChange)="paletteQuery.set($event)" />
+          </div>
+          <h2 class="pal-title">Workflow Elements</h2>
+          <p class="muted" style="margin:-4px 0 6px">Click or drag onto the canvas.</p>
+          @for (g of palette(); track g.title) {
+            <button type="button" class="pal-group" (click)="toggleGroup(g.title)" [attr.aria-expanded]="!collapsed().has(g.title)">
+              {{ g.title }}<lucide-icon [img]="collapsed().has(g.title) ? icons.ChevronDown : icons.ChevronUp" [size]="16" />
+            </button>
+            @if (!collapsed().has(g.title)) {
+              <div class="pal-items">
+                @for (i of g.items; track i.kind) {
+                  <button type="button" class="pal-item" draggable="true" (dragstart)="onDragStart($event, i)" (click)="addNode(i)" [title]="'Add ' + i.label">
+                    <span class="pal-icon" [class]="'pal-icon k-' + i.kind"><lucide-icon [img]="kindIcon(i.kind)" [size]="22" /></span>
+                    {{ i.label }}
+                  </button>
+                }
+              </div>
+            }
+          } @empty {
+            <p class="empty">No elements match.</p>
+          }
+        </section>
+
+        <!-- Canvas -->
+        <section class="card canvas-card">
+          <div class="canvas-tools">
+            <button type="button" class="icon-btn" (click)="undo()" [disabled]="!canUndo()" aria-label="Undo"><lucide-icon [img]="icons.Undo2" [size]="18" /></button>
+            <button type="button" class="icon-btn" (click)="redo()" [disabled]="!canRedo()" aria-label="Redo"><lucide-icon [img]="icons.Redo2" [size]="18" /></button>
+            <span class="sep"></span>
+            <button type="button" class="icon-btn" (click)="stepZoom(-1)" aria-label="Zoom out"><lucide-icon [img]="icons.ZoomOut" [size]="18" /></button>
+            <button type="button" class="icon-btn" (click)="stepZoom(1)" aria-label="Zoom in"><lucide-icon [img]="icons.ZoomIn" [size]="18" /></button>
+            <select class="select-sm" [ngModel]="zoom()" (ngModelChange)="setZoom(+$event)" aria-label="Zoom">
+              @for (z of zoomOptions; track z) { <option [ngValue]="z">{{ z }}%</option> }
+            </select>
+            <span class="grow"></span>
+            <button type="button" class="icon-btn" [class.on]="grid()" (click)="grid.set(!grid())" aria-label="Toggle grid" title="Toggle grid"><lucide-icon [img]="icons.LayoutGrid" [size]="18" /></button>
+            <button type="button" class="icon-btn" (click)="setZoom(100)" aria-label="Reset zoom" title="Fit (100%)"><lucide-icon [img]="icons.Scan" [size]="18" /></button>
+          </div>
+          <div class="canvas-scroll" [class.grid]="grid()" [class.dropping]="dropping()"
+            (dragover)="$event.preventDefault(); dropping.set(true)" (dragleave)="dropping.set(false)" (drop)="onDrop($event)"
+            (click)="selectedId.set(null)">
+            <div class="canvas" [style.width.px]="canvasW * zoom() / 100" [style.height.px]="canvasH() * zoom() / 100">
+              <div class="stage" [style.width.px]="canvasW" [style.height.px]="canvasH()" [style.transform]="'scale(' + zoom() / 100 + ')'">
+                <svg class="edges" [attr.width]="canvasW" [attr.height]="canvasH()" aria-hidden="true">
+                  <defs>
+                    <marker id="wf-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+                      <path d="M0 0 L10 5 L0 10 z" fill="#1f1d2e" />
+                    </marker>
+                  </defs>
+                  @for (p of paths(); track $index) {
+                    <path [attr.d]="p.d" fill="none" stroke="#1f1d2e" stroke-width="1.8" marker-end="url(#wf-arrow)" />
+                  }
+                </svg>
+                @for (p of paths(); track $index) {
+                  @if (p.label) {
+                    <span class="edge-label" [class.yes]="p.label === 'Yes'" [style.left.px]="p.lx" [style.top.px]="p.ly">{{ p.label }}</span>
+                  }
+                }
+                @for (n of nodes(); track n.id) {
+                  <button type="button" class="node" [class]="'node k-' + n.kind" [class.selected]="n.id === selectedId()" [class.diamond]="isDiamond(n.kind)"
+                    [style.left.px]="n.x - n.w / 2" [style.top.px]="n.y" [style.width.px]="n.w" [style.height.px]="n.h"
+                    (click)="$event.stopPropagation(); selectNode(n)" [attr.aria-label]="(n.name || 'Merge point') + ' ' + n.sub">
+                    @if (isDiamond(n.kind)) {
+                      <svg class="diamond-bg" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><polygon points="50,2 98,50 50,98 2,50" /></svg>
+                      <span class="diamond-text">{{ n.name }}</span>
+                    } @else if (n.kind === 'join') {
+                      <lucide-icon [img]="icons.Plus" [size]="16" />
+                    } @else {
+                      <span class="node-icon"><lucide-icon [img]="kindIcon(n.kind)" [size]="n.kind === 'start' || n.kind === 'end' ? 20 : 22" /></span>
+                      <span class="node-text"><strong>{{ n.name || 'Untitled' }}</strong><span>({{ n.sub }})</span></span>
+                      @if (n.kind === 'user') { <lucide-icon class="node-trail" [img]="icons.Users" [size]="18" /> }
+                      @if (n.kind === 'notification') { <lucide-icon class="node-trail" [img]="icons.Mail" [size]="18" /> }
+                    }
+                  </button>
+                }
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- Activity properties -->
+        <section class="card props">
+          <button type="button" class="between props-head" (click)="propsOpen.set(!propsOpen())" [attr.aria-expanded]="propsOpen()">
+            <span class="card-title"><lucide-icon [img]="icons.Settings" [size]="20" />Activity Properties</span>
+            <lucide-icon [img]="propsOpen() ? icons.ChevronUp : icons.ChevronDown" [size]="18" />
+          </button>
+          @if (propsOpen()) {
+            @if (selected(); as n) {
+              <div class="props-node">
+                <span class="pal-icon" [class]="'pal-icon k-' + n.kind"><lucide-icon [img]="kindIcon(n.kind)" [size]="24" /></span>
+                <div><strong>{{ n.name || 'Merge point' }}</strong><span>({{ n.kind === 'start' || n.kind === 'end' ? kindLabel(n.kind) : n.sub }})</span></div>
+              </div>
+
+              @if (n.kind === 'join') {
+                <p class="muted">Merge point: waits for the incoming branches and continues the flow. It has no properties.</p>
+              } @else {
+                <div class="dtabs" role="tablist">
+                  <button type="button" class="dtab" [class.active]="propsTab() === 'general'" (click)="propsTab.set('general')">General</button>
+                  <button type="button" class="dtab" [class.active]="propsTab() === 'assignment'" (click)="propsTab.set('assignment')">Assignment</button>
+                  <button type="button" class="dtab" [class.active]="propsTab() === 'actions'" (click)="propsTab.set('actions')">Actions</button>
+                  <button type="button" class="dtab" [class.active]="propsTab() === 'sla'" (click)="propsTab.set('sla')">SLA</button>
+                </div>
+
+                @switch (propsTab()) {
+                  @case ('general') {
+                    <div class="stack" style="gap:12px">
+                      <label class="field">
+                        <span class="field-label">{{ n.kind === 'user' || n.kind === 'system' || n.kind === 'service' ? 'Task Name' : 'Name' }} <span class="req">*</span></span>
+                        <input class="control" [ngModel]="n.name" (ngModelChange)="patch('name', $event)" [class.invalid]="!n.name.trim()" />
+                        @if (!n.name.trim()) { <span class="field-error">Name is required.</span> }
+                      </label>
+                      @if (n.kind === 'start' || n.kind === 'end') {
+                        <label class="field">
+                          <span class="field-label">{{ n.kind === 'start' ? 'Trigger' : 'Outcome' }}</span>
+                          <input class="control" [ngModel]="n.sub" (ngModelChange)="patch('sub', $event)" />
+                        </label>
+                      }
+                      <label class="field">
+                        <span class="field-label">Task Description</span>
+                        <textarea class="control" rows="3" [ngModel]="n.description" (ngModelChange)="patch('description', $event)"></textarea>
+                      </label>
+                      <label class="field">
+                        <span class="field-label">Priority</span>
+                        <span class="input-icon"><lucide-icon [img]="icons.Flag" [size]="16" class="flag" [class.t-bad]="n.priority === 'High'" />
+                          <select class="control" [ngModel]="n.priority" (ngModelChange)="patch('priority', $event)">@for (p of priorities; track p) { <option [value]="p">{{ p }}</option> }</select>
+                        </span>
+                      </label>
+                      <label class="field">
+                        <span class="field-label">Due In (SLA)</span>
+                        <span class="input-icon"><lucide-icon [img]="icons.Clock" [size]="16" />
+                          <select class="control" [ngModel]="n.dueIn" (ngModelChange)="patch('dueIn', $event)">@for (d of dueOptions; track d) { <option [value]="d">{{ d }}</option> }</select>
+                        </span>
+                      </label>
+                      <div class="toggles">
+                        <label class="switch"><span class="grow">Enable Escalation</span><input #t1 type="checkbox" [checked]="n.enableEscalation" (change)="patch('enableEscalation', t1.checked)" /><span class="track"></span></label>
+                        <label class="switch"><span class="grow">Send Notification</span><input #t2 type="checkbox" [checked]="n.sendNotification" (change)="patch('sendNotification', t2.checked)" /><span class="track"></span></label>
+                        <label class="switch"><span class="grow">Allow Reassignment</span><input #t3 type="checkbox" [checked]="n.allowReassignment" (change)="patch('allowReassignment', t3.checked)" /><span class="track"></span></label>
+                      </div>
+                    </div>
+                  }
+                  @case ('assignment') {
+                    <div class="stack" style="gap:12px">
+                      <label class="field">
+                        <span class="field-label">Assign To</span>
+                        <select class="control" [ngModel]="n.assigneeType" (ngModelChange)="patch('assigneeType', $event)">@for (a of assigneeTypes; track a) { <option [value]="a">{{ a }}</option> }</select>
+                      </label>
+                      <label class="field">
+                        <span class="field-label">{{ n.assigneeType }}</span>
+                        <select class="control" [ngModel]="n.assignee" (ngModelChange)="patch('assignee', $event)">@for (r of roles; track r) { <option [value]="r">{{ r }}</option> }</select>
+                      </label>
+                      <div class="toggles">
+                        <label class="switch"><span class="grow">Allow Reassignment</span><input #t4 type="checkbox" [checked]="n.allowReassignment" (change)="patch('allowReassignment', t4.checked)" /><span class="track"></span></label>
+                      </div>
+                    </div>
+                  }
+                  @case ('actions') {
+                    <p class="field-label" style="margin:0 0 8px">Allowed actions on this task</p>
+                    <div class="stack" style="gap:8px">
+                      @for (a of taskActions; track a) {
+                        <label class="check"><input type="checkbox" [checked]="n.actions.includes(a)" (change)="toggleAction(a)" />{{ a }}</label>
+                      }
+                    </div>
+                  }
+                  @case ('sla') {
+                    <div class="stack" style="gap:12px">
+                      <label class="field">
+                        <span class="field-label">Due In</span>
+                        <select class="control" [ngModel]="n.dueIn" (ngModelChange)="patch('dueIn', $event)">@for (d of dueOptions; track d) { <option [value]="d">{{ d }}</option> }</select>
+                      </label>
+                      <label class="field">
+                        <span class="field-label">Reminder before due</span>
+                        <span class="input-suffix"><input type="number" min="0" class="control" [ngModel]="n.reminderHrs" (ngModelChange)="patch('reminderHrs', +$event)" /><span>hrs</span></span>
+                      </label>
+                      <label class="field">
+                        <span class="field-label">Escalate To</span>
+                        <select class="control" [ngModel]="n.escalateTo" (ngModelChange)="patch('escalateTo', $event)" [disabled]="!n.enableEscalation">@for (r of roles; track r) { <option [value]="r">{{ r }}</option> }</select>
+                      </label>
+                      <div class="toggles">
+                        <label class="switch"><span class="grow">Enable Escalation</span><input #t5 type="checkbox" [checked]="n.enableEscalation" (change)="patch('enableEscalation', t5.checked)" /><span class="track"></span></label>
+                      </div>
+                    </div>
+                  }
+                }
+              }
+              @if (n.kind !== 'start' && n.kind !== 'end' && n.kind !== 'join') {
+                <button type="button" class="btn btn-sm btn-outline del-btn" (click)="deleteSelected()"><lucide-icon [img]="icons.Trash2" [size]="15" />Remove Element</button>
+              }
+            } @else {
+              <p class="empty">Select an element on the canvas to edit its properties.</p>
+            }
+          }
+        </section>
+      </div>
+    }
+
+    @case ('list') {
+      <section class="card">
+        <div class="toolbar">
+          <div class="search">
+            <lucide-icon [img]="icons.Search" [size]="16" />
+            <input type="search" placeholder="Search workflows..." [ngModel]="listQuery()" (ngModelChange)="listQuery.set($event)" />
+          </div>
+          <input #csvIn type="file" accept=".csv,text/csv" hidden (change)="importList(csvIn)" />
+          <button type="button" class="btn btn-outline" (click)="csvIn.click()" title="CSV columns: Workflow Name, Module, Type"><lucide-icon [img]="icons.Upload" [size]="16" />Import</button>
+          <button type="button" class="btn btn-outline" (click)="exportList()"><lucide-icon [img]="icons.Download" [size]="16" />Export</button>
+          <button type="button" class="btn btn-primary" (click)="openNew()"><lucide-icon [img]="icons.Plus" [size]="16" />New Workflow</button>
+        </div>
+        <div class="table-scroll">
+          <table class="tbl">
+            <thead><tr><th>Workflow Name</th><th>Module</th><th>Type</th><th>Version</th><th>Status</th><th class="num">Instances</th><th>Last Updated</th><th></th></tr></thead>
+            <tbody>
+              @for (w of filteredWorkflows(); track w.name) {
+                <tr class="clickable" (click)="openWorkflow(w)">
+                  <td class="strong">{{ w.name }}</td><td>{{ w.module }}</td><td>{{ w.type }}</td><td>{{ w.version }}</td>
+                  <td><span class="status" [class]="'status status--' + (w.status === 'Published' ? 'green' : w.status === 'Draft' ? 'amber' : 'grey')">{{ w.status }}</span></td>
+                  <td class="num">{{ w.instances }}</td><td class="nowrap">{{ w.updated }}</td>
+                  <td class="menu-cell" (click)="$event.stopPropagation()">
+                    <button type="button" class="icon-btn" (click)="listMenu.set(listMenu() === w.name ? null : w.name)" [attr.aria-label]="'Actions for ' + w.name"><lucide-icon [img]="icons.EllipsisVertical" [size]="16" /></button>
+                    @if (listMenu() === w.name) {
+                      <div class="menu">
+                        <button type="button" (click)="openWorkflow(w)">Open in builder</button>
+                        <button type="button" (click)="toggleActive(w)">{{ w.status === 'Inactive' ? 'Activate' : 'Deactivate' }}</button>
+                        <button type="button" class="c-bad" (click)="deleteWorkflow(w)">Delete</button>
+                      </div>
+                    }
+                  </td>
+                </tr>
+              } @empty { <tr><td colspan="8" class="empty">No workflows found.</td></tr> }
+            </tbody>
+          </table>
+        </div>
+      </section>
+    }
+
+    @case ('settings') {
+      <section class="card">
+        <div class="card-head"><h2 class="card-title"><lucide-icon [img]="icons.Settings" [size]="20" />Workflow Engine Settings</h2></div>
+        <div class="form-grid settings-grid">
+          <label class="field">
+            <span class="field-label">Default Task SLA</span>
+            <select class="control" [(ngModel)]="settings.defaultSla">@for (d of dueOptions; track d) { <option [value]="d">{{ d }}</option> }</select>
+          </label>
+          <label class="field">
+            <span class="field-label">Business Calendar</span>
+            <select class="control" [(ngModel)]="settings.calendar">@for (c of calendars; track c) { <option [value]="c">{{ c }}</option> }</select>
+          </label>
+          <label class="field">
+            <span class="field-label">Instance Number Prefix <span class="req">*</span></span>
+            <input class="control" [(ngModel)]="settings.numberPrefix" [class.invalid]="settingsTried && !settings.numberPrefix.trim()" />
+            @if (settingsTried && !settings.numberPrefix.trim()) { <span class="field-error">Prefix is required.</span> }
+          </label>
+          <label class="field">
+            <span class="field-label">Retain Completed Instances <span class="req">*</span></span>
+            <span class="input-suffix"><input type="number" min="1" class="control" [(ngModel)]="settings.retainDays" [class.invalid]="settingsTried && !(settings.retainDays > 0)" /><span>days</span></span>
+            @if (settingsTried && !(settings.retainDays > 0)) { <span class="field-error">Enter at least 1 day.</span> }
+          </label>
+          <div class="toggles span-2">
+            <label class="switch"><input type="checkbox" [(ngModel)]="settings.allowParallelVersions" /><span class="track"></span>Allow multiple published versions</label>
+            <label class="switch"><input type="checkbox" [(ngModel)]="settings.autoArchive" /><span class="track"></span>Auto-archive completed instances</label>
+            <label class="switch"><input type="checkbox" [(ngModel)]="settings.notifyOnStart" /><span class="track"></span>Notify requester when a workflow starts</label>
+            <label class="switch"><input type="checkbox" [(ngModel)]="settings.notifyOnComplete" /><span class="track"></span>Notify requester on completion</label>
+            <label class="switch"><input type="checkbox" [(ngModel)]="settings.auditTrail" /><span class="track"></span>Keep full audit trail</label>
+          </div>
+        </div>
+        <div class="inline" style="justify-content:flex-end; margin-top:16px">
+          <button type="button" class="btn btn-outline" (click)="resetSettings()">Cancel</button>
+          <button type="button" class="btn btn-primary" (click)="saveSettings()">Save Settings</button>
+        </div>
+      </section>
+    }
+  }
+</div>
+
+@if (drawerOpen()) {
+  <div class="backdrop" (click)="drawerOpen.set(false)"></div>
+  <aside class="drawer" role="dialog" aria-label="New workflow">
+    <div class="drawer-head">
+      <h2 class="grow">New Workflow</h2>
+      <button type="button" class="icon-btn" (click)="drawerOpen.set(false)" aria-label="Close"><lucide-icon [img]="icons.X" [size]="18" /></button>
+    </div>
+    <div class="drawer-body">
+      <div class="form-grid">
+        <label class="field span-2">
+          <span class="field-label">Workflow Name <span class="req">*</span></span>
+          <input class="control" [(ngModel)]="newWf.name" [class.invalid]="newWfTried && !newWf.name.trim()" />
+          @if (newWfTried && !newWf.name.trim()) { <span class="field-error">Workflow name is required.</span> }
+        </label>
+        <label class="field">
+          <span class="field-label">Applicable Module <span class="req">*</span></span>
+          <select class="control" [(ngModel)]="newWf.module" [class.invalid]="newWfTried && !newWf.module">
+            <option value="">Select module</option>
+            @for (m of modules; track m) { <option [value]="m">{{ m }}</option> }
+          </select>
+          @if (newWfTried && !newWf.module) { <span class="field-error">Module is required.</span> }
+        </label>
+        <label class="field">
+          <span class="field-label">Workflow Type</span>
+          <select class="control" [(ngModel)]="newWf.type">@for (t of types; track t) { <option [value]="t">{{ t }}</option> }</select>
+        </label>
+        <label class="field span-2">
+          <span class="field-label">Description</span>
+          <textarea class="control" rows="3" [(ngModel)]="newWf.description"></textarea>
+        </label>
+      </div>
+    </div>
+    <div class="drawer-foot">
+      <button type="button" class="btn btn-outline" (click)="drawerOpen.set(false)">Cancel</button>
+      <button type="button" class="btn btn-primary" (click)="createWorkflow()">Create Workflow</button>
+    </div>
+  </aside>
+}
+
+<mk-toast />

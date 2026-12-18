@@ -1,0 +1,5 @@
+/* Incident / Defect / Issue page */
+.bulk { align-items: center; margin-bottom: 10px; }
+.sub-h { margin: 16px 0 10px; font-size: 14px; font-weight: 800; color: var(--mp-ink); }
+.upload { margin-top: 10px; }
+.kvs { grid-template-columns: 110px minmax(0, 1fr); }

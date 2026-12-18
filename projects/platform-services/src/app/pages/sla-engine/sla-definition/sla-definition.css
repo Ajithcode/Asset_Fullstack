@@ -1,0 +1,79 @@
+.btn-lg { height: 46px; padding: 0 22px; font-size: 16px; }
+.policy-search { flex: 1 1 230px; max-width: 320px; }
+.policy-search input { padding: 0 36px 0 12px; }
+.policy-search lucide-icon { left: auto; right: 11px; top: 10px; color: var(--mp-accent); }
+.bulk { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 8px 12px; margin-bottom: 10px; border-radius: 8px; background: var(--mp-accent-soft); font-size: 13px; }
+.btn.danger, .menu button.danger { color: var(--mp-bad); }
+.confirm { margin-bottom: 10px; }
+.policies th { background: #fff; border-bottom: 1px solid var(--mp-border); }
+.policies .pill { min-width: 70px; font-size: 12.5px; }
+.ref { text-align: left; }
+.more { margin-left: 4px; font-size: 11.5px; font-weight: 700; color: var(--mp-accent); }
+.icon-btn.edit { color: var(--mp-accent); }
+.policy-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 10px; }
+.policy-card { display: flex; flex-direction: column; gap: 8px; padding: 12px; border: 1px solid var(--mp-border); border-radius: 10px; background: #fff; font: inherit; font-size: 13px; text-align: left; cursor: pointer; }
+.policy-card:hover { border-color: var(--mp-accent-border); }
+.policy-card.selected { border-color: var(--mp-accent); background: var(--mp-accent-soft); }
+.policy-card .small { font-size: 12px; }
+.policy-card .pill { min-width: 0; }
+
+.detail .card-title { font-size: 15px; }
+.detail-tabs { margin-bottom: 14px; }
+.detail-tabs .utab { flex: 1 1 0; justify-content: center; padding: 9px 8px; font-size: 13.5px; }
+.detail-form { display: grid; grid-template-columns: 130px minmax(0, 1fr); gap: 10px 12px; align-items: center; }
+.d-label { font-size: 13.5px; font-weight: 600; color: var(--mp-ink); }
+.d-label .req { color: var(--mp-bad); }
+.detail-form .control:disabled { background: #fff; color: var(--mp-ink); opacity: 1; }
+.detail-form .control { height: 36px; }
+.detail-form textarea.control { height: auto; min-height: 64px; }
+.pri--red { background: #fde8e8 !important; color: #c81e1e !important; border-color: #f7c1c1; }
+.pri--amber { background: #fff1c7 !important; color: #8a5a00 !important; }
+.pri--sky { background: #eef4ff !important; color: #3b5bdb !important; }
+.pri--lilac { background: #efe9ff !important; color: #3b2a84 !important; }
+.status.big { padding: 6px 14px; font-size: 14px; }
+.status-select { width: 160px; }
+.detail-foot { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
+.targets-kv { margin: 14px 0 12px; }
+.apply-list { margin-bottom: 14px; }
+.apply-edit { margin-top: 12px; }
+.esc { margin-bottom: 8px; font-size: 13px; }
+.esc .vtl-dot { margin-top: 1px; }
+
+.sla-flow { display: flex; align-items: center; gap: 6px; }
+.flow-box { flex: 1 1 0; display: flex; flex-direction: column; align-items: center; gap: 8px; min-width: 0; padding: 14px 4px; border: 1px solid transparent; border-radius: 10px; background: #f3effc; font: inherit; font-size: 12.5px; font-weight: 600; color: var(--mp-ink); text-align: center; cursor: pointer; }
+.flow-box lucide-icon { color: #5b2aa8; }
+.flow-box.final { background: #e8f8ee; }
+.flow-box.final lucide-icon { color: #16a34a; }
+.flow-box.on { border-color: var(--mp-accent); box-shadow: 0 0 0 2px var(--mp-accent-border); }
+.flow-arrow { flex: 0 0 auto; color: var(--mp-accent); }
+.flow-note { margin: 12px 0 0; }
+
+.target-sum th { background: #fff; }
+.target-sum td { padding: 6px 10px; border: 0; }
+.target-sum .pill { min-width: 84px; font-size: 13px; }
+
+.compliance { display: flex; align-items: center; gap: 18px; flex-wrap: wrap; }
+.legend-list { flex: 1 1 160px; display: flex; flex-direction: column; gap: 12px; margin: 0; padding: 0; list-style: none; font-size: 13.5px; }
+.legend-list li { display: flex; align-items: center; gap: 8px; }
+.legend-list b { margin-left: auto; }
+.legend-list .total { padding-left: 26px; font-weight: 600; }
+
+@media (max-width: 640px) {
+  .detail-form { grid-template-columns: minmax(0, 1fr); }
+  .sla-flow { flex-wrap: wrap; }
+  .flow-arrow { display: none; }
+  .flow-box { flex: 1 1 40%; }
+}
+
+/* SLA Flow: steps share the card width evenly with their labels on readable lines; they wrap two per row only
+   when the card is really narrow */
+.card:has(> .sla-flow) { container-type: inline-size; }
+.flow-box { padding: 14px 8px; text-align: center; }
+.flow-box span { line-height: 1.35; overflow-wrap: break-word; }
+@container (max-width: 560px) {
+  .sla-flow { flex-wrap: wrap; }
+  .flow-arrow { display: none; }
+  .flow-box { flex: 1 1 40%; }
+}
+/* SLA Target Summary: values stay on one line */
+.target-sum th, .target-sum .time { white-space: nowrap; }

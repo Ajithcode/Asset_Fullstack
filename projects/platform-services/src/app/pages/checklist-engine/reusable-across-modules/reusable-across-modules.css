@@ -1,0 +1,49 @@
+/* Reusable Across Modules page */
+
+/* Create → Reuse → Benefits diagram */
+.reuse { display: grid; grid-template-columns: minmax(200px, 0.9fr) auto minmax(0, 2.6fr) auto minmax(260px, 1.3fr); align-items: center; gap: 12px; }
+.rbox { position: relative; display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 30px 16px 16px; border: 1px solid var(--mp-border); border-radius: 16px; background: #fff; box-shadow: 0 2px 10px rgba(67, 24, 255, 0.06); min-width: 0; }
+.rbox.modules { border: 2px solid var(--mp-accent-border); background: #fbfaff; }
+.badge { position: absolute; top: -14px; left: 50%; transform: translateX(-50%); padding: 5px 18px; border-radius: 10px; background: var(--mp-accent); color: #fff; font-size: 15px; font-weight: 800; white-space: nowrap; }
+.badge--green { background: #bbf7d0; color: #14532d; }
+.create-body { display: flex; align-items: center; gap: 12px; color: var(--mp-accent); }
+.create-body p { margin: 0; font-size: 13.5px; color: var(--mp-ink); }
+.arrow { color: var(--mp-ink); }
+.mgrid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; width: 100%; }
+.mcard { display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 10px 6px; border: 1px solid var(--mp-border); border-radius: 12px; background: #fff; font: inherit; color: var(--mp-ink); cursor: pointer; text-align: center; box-shadow: 0 1px 4px rgba(28, 20, 66, 0.06); }
+.mcard lucide-icon { color: var(--mp-accent); }
+.mcard strong { font-size: 13px; }
+.mcard span { font-size: 12px; color: var(--mp-muted); }
+.mcard:hover { border-color: var(--mp-accent-border); }
+.mcard.on { border-color: var(--mp-accent); background: var(--mp-accent-soft); }
+.benefits .checks { font-size: 14.5px; font-weight: 600; color: var(--mp-ink); gap: 12px; }
+
+.toolbar .search { max-width: 300px; }
+.split { grid-template-columns: minmax(0, 2.6fr) minmax(300px, 1fr); }
+.code { text-decoration: underline; }
+.mchips { display: flex; flex-wrap: wrap; gap: 6px; }
+.mchip { display: inline-flex; align-items: center; gap: 5px; padding: 3px 8px; border: 1px solid var(--mp-border); border-radius: 6px; background: #fff; font-size: 12px; font-weight: 600; color: var(--mp-ink); white-space: nowrap; }
+.mchip lucide-icon { color: var(--mp-accent); }
+.gap { display: inline-flex; align-items: center; padding: 0 4px; color: var(--mp-muted); }
+.kvs-wide { gap: 12px 24px; }
+.map-btn { margin-top: 10px; }
+.trend { min-width: 90px; }
+.small { font-size: 12.5px; }
+
+/* Module mapping matrix */
+.matrix td, .matrix th { white-space: nowrap; }
+.cell { display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 30px; border: 1px dashed var(--mp-control); border-radius: 8px; background: #fff; color: #16a34a; cursor: pointer; }
+.cell.on { border: 1px solid #c4ebd2; background: #e8f8ee; }
+.cell:hover { border-color: var(--mp-accent); }
+
+.mpick { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; padding: 10px; border: 1px solid var(--mp-border); border-radius: 8px; }
+.mpick lucide-icon { color: var(--mp-accent); }
+
+@media (max-width: 1280px) {
+  .reuse { grid-template-columns: minmax(0, 1fr); }
+  .arrow { justify-self: center; transform: rotate(90deg); }
+}
+@media (max-width: 640px) {
+  .mgrid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .mpick { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}

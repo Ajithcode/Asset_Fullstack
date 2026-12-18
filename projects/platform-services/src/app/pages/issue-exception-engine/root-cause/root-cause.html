@@ -1,0 +1,248 @@
+<div class="mk">
+  <mk-page-head [crumbs]="crumbs" title="Issue & Exception Engine – Root Cause (RCA)" [icon]="icons.Settings"
+    subtitle="Analyze, identify and document the underlying root cause for incidents, defects and exceptions to prevent recurrence.">
+    <button type="button" class="btn btn-primary" (click)="openNew()"><lucide-icon [img]="icons.Plus" [size]="18" />New RCA</button>
+  </mk-page-head>
+
+  <mk-kpis [items]="kpis()" />
+
+  <iee-tabs page="root-cause" [(view)]="view" />
+
+  @if (view() !== 'main') {
+    <iee-extra-view [view]="view()" />
+  } @else {
+    <div class="row rca-grid">
+      <!-- RCA records -->
+      <section class="card">
+        <div class="card-head">
+          <h2 class="card-title"><lucide-icon [img]="icons.Settings" [size]="20" />RCA Records</h2>
+          <span class="actions">
+            <button type="button" class="icon-btn" [class.on]="showSearch()" aria-label="Search RCAs" (click)="showSearch.set(!showSearch())"><lucide-icon [img]="icons.Search" [size]="19" /></button>
+            <button type="button" class="icon-btn" [class.on]="showFilter()" aria-label="Filter RCAs" (click)="showFilter.set(!showFilter())"><lucide-icon [img]="icons.Funnel" [size]="19" /></button>
+          </span>
+        </div>
+        @if (showSearch()) {
+          <div class="search mb"><lucide-icon [img]="icons.Search" [size]="16" />
+            <input type="search" placeholder="Search RCA, record, title…" [ngModel]="search()" (ngModelChange)="setFilter(search, $event)" aria-label="Search RCAs" />
+          </div>
+        }
+        @if (showFilter()) {
+          <select class="select-sm mb full" [ngModel]="statusFilter()" (ngModelChange)="setFilter(statusFilter, $event)" aria-label="RCA status">
+            <option value="All">All statuses</option>
+            @for (s of statuses; track s) { <option [value]="s">{{ s }}</option> }
+          </select>
+        }
+        <table class="tbl">
+          <thead><tr><th></th><th>Ref. No.</th><th>Title / Summary</th></tr></thead>
+          <tbody>
+            @for (r of paged(); track r.ref) {
+              <tr class="clickable" [class.selected]="r.ref === selected()?.ref" (click)="select(r)">
+                <td><input type="checkbox" [attr.aria-label]="'Select ' + r.rca?.id" [checked]="r.ref === selected()?.ref" (click)="$event.stopPropagation(); select(r)" /></td>
+                <td><span class="ref-link">{{ r.rca?.id }}</span></td>
+                <td>{{ r.title }}</td>
+              </tr>
+            } @empty {
+              <tr><td colspan="3" class="empty">No RCAs match.</td></tr>
+            }
+          </tbody>
+        </table>
+        <iee-pager [total]="filtered().length" [sizes]="[]" [(page)]="page" [(size)]="size" />
+      </section>
+
+      <!-- Analysis -->
+      <section class="card">
+        @if (selected(); as r) {
+          @if (r.rca; as rca) {
+            <div class="utabs">
+              @for (t of rcaTabs; track t.key) {
+                <button type="button" class="utab" [class.active]="rcaTab() === t.key" (click)="rcaTab.set(t.key)">{{ t.label }}</button>
+              }
+            </div>
+            <div class="dp-body">
+              @switch (rcaTab()) {
+                @case ('analysis') {
+                  <h3 class="sec-h"><lucide-icon [img]="icons.Network" [size]="18" />Cause & Effect (Fishbone / Ishikawa)</h3>
+                  <div class="fishbone">
+                    @for (k of fishTop; track k; let i = $index) {
+                      <div class="fb-cat" [style.grid-column]="i + 1" style="grid-row: 1">
+                        <span class="fb-label"><lucide-icon [img]="fishIcons[k]" [size]="16" />{{ k }}</span>
+                        <ul>@for (f of rca.fishbone[k]; track f) { <li>{{ f }}</li> }</ul>
+                      </div>
+                      <svg class="fb-bone" [style.grid-column]="i + 1" style="grid-row: 2" viewBox="0 0 100 40" preserveAspectRatio="none" aria-hidden="true">
+                        <line x1="38" y1="0" x2="55" y2="40" />
+                      </svg>
+                    }
+                    <div class="fb-spine" style="grid-column: 1 / 4; grid-row: 3"></div>
+                    @for (k of fishBottom; track k; let i = $index) {
+                      <svg class="fb-bone" [style.grid-column]="i + 1" style="grid-row: 4" viewBox="0 0 100 40" preserveAspectRatio="none" aria-hidden="true">
+                        <line x1="38" y1="40" x2="55" y2="0" />
+                      </svg>
+                      <div class="fb-cat" [style.grid-column]="i + 1" style="grid-row: 5">
+                        <span class="fb-label"><lucide-icon [img]="fishIcons[k]" [size]="16" />{{ k }}</span>
+                        <ul>@for (f of rca.fishbone[k]; track f) { <li>{{ f }}</li> }</ul>
+                      </div>
+                    }
+                    <div class="fb-head">{{ r.title }}</div>
+                  </div>
+
+                  <h3 class="sec-h"><lucide-icon [img]="icons.Target" [size]="18" />5 Whys Analysis</h3>
+                  <table class="whys">
+                    @for (w of rca.whys; track $index) {
+                      <tr><td><span class="why-tag">Why {{ $index + 1 }}?</span></td><td>{{ w.q || '–' }}</td><td>{{ w.a || '–' }}</td></tr>
+                    }
+                  </table>
+                  <p class="note note--good mt"><lucide-icon [img]="icons.CircleCheck" [size]="18" /><span><strong>Root Cause:</strong> {{ rca.rootCause }}</span></p>
+                }
+                @case ('whys') {
+                  <table class="tbl">
+                    <thead><tr><th></th><th>Question</th><th>Answer</th></tr></thead>
+                    <tbody>
+                      @for (w of whys; track $index) {
+                        <tr>
+                          <td><span class="why-tag">Why {{ $index + 1 }}?</span></td>
+                          <td><input class="control" [class.invalid]="whysSubmitted() && !w.q.trim()" [(ngModel)]="w.q" [attr.aria-label]="'Why ' + ($index + 1) + ' question'" /></td>
+                          <td><input class="control" [class.invalid]="whysSubmitted() && !w.a.trim()" [(ngModel)]="w.a" [attr.aria-label]="'Why ' + ($index + 1) + ' answer'" /></td>
+                        </tr>
+                      }
+                    </tbody>
+                  </table>
+                  @if (whysSubmitted() && !whysComplete()) { <p class="field-error">Every why needs a question and an answer.</p> }
+                  <div class="form-actions">
+                    <button type="button" class="btn btn-sm btn-outline" (click)="resetWhys()">Cancel</button>
+                    <button type="button" class="btn btn-sm btn-primary" (click)="saveWhys()">Save 5 Whys</button>
+                  </div>
+                }
+                @case ('factors') {
+                  <div class="factor-grid">
+                    @for (k of fishKeys; track k) {
+                      <div class="factor-box">
+                        <span class="fb-label"><lucide-icon [img]="fishIcons[k]" [size]="16" />{{ k }}</span>
+                        <ul class="factor-list">
+                          @for (f of rca.fishbone[k]; track f) {
+                            <li><span>{{ f }}</span><button type="button" class="icon-btn" [attr.aria-label]="'Remove ' + f" (click)="removeFactor(k, f)"><lucide-icon [img]="icons.Trash2" [size]="14" /></button></li>
+                          } @empty { <li class="muted">None recorded</li> }
+                        </ul>
+                      </div>
+                    }
+                  </div>
+                  <div class="inline mt">
+                    <select class="select-sm" [(ngModel)]="factorKey" aria-label="Category">
+                      @for (k of fishKeys; track k) { <option [value]="k">{{ k }}</option> }
+                    </select>
+                    <input class="control grow factor-input" placeholder="Add contributing factor…" [(ngModel)]="factorText" (keyup.enter)="addFactor()" aria-label="Contributing factor" />
+                    <button type="button" class="btn btn-sm btn-primary" [disabled]="!factorText.trim()" (click)="addFactor()"><lucide-icon [img]="icons.Plus" [size]="15" />Add</button>
+                  </div>
+                }
+                @case ('actions') {
+                  @if (r.capa; as c) {
+                    <div class="between"><strong>{{ c.id }} · {{ c.title }}</strong><iee-status [value]="c.status" /></div>
+                    <dl class="kvs mt">
+                      <dt>Type</dt><dd>{{ c.type }}</dd>
+                      <dt>Owner</dt><dd>{{ c.owner }}</dd>
+                      <dt>Due Date</dt><dd>{{ isoDateLabel(c.due) }}</dd>
+                    </dl>
+                    <ul class="checks mt">
+                      @for (t of c.tasks; track t.label) {
+                        <li><lucide-icon [class]="t.done ? 'tick' : 'tick-off'" [img]="icons.CircleCheck" [size]="17" />{{ t.label }}<span class="muted">&nbsp;· {{ t.owner }}</span></li>
+                      }
+                    </ul>
+                    <a class="btn btn-sm btn-accent-outline mt" [routerLink]="base + '/capa'">Open CAPA</a>
+                  } @else {
+                    <p class="empty">No CAPA raised for this RCA yet.</p>
+                    <a class="btn btn-sm btn-primary" [routerLink]="base + '/capa'">Create CAPA</a>
+                  }
+                }
+              }
+            </div>
+          }
+        } @else {
+          <p class="empty">Select an RCA.</p>
+        }
+      </section>
+
+      <!-- Details -->
+      <section class="card">
+        @if (selected(); as r) {
+          @if (r.rca; as rca) {
+            <div class="dp-head">
+              <h2 class="card-title"><lucide-icon [img]="icons.Settings" [size]="20" />RCA Details – {{ rca.id }}</h2>
+              <iee-status [value]="rca.status" />
+            </div>
+            <dl class="kvs mt">
+              <dt>Related Incident</dt><dd><a class="ref-link" [routerLink]="base + '/incidents'">{{ r.ref }}</a> <lucide-icon class="kind" [img]="icons.ExternalLink" [size]="14" /></dd>
+              <dt>Asset</dt><dd><span class="ref-link">{{ r.asset }}</span></dd>
+              <dt>Category</dt><dd>{{ r.category }}</dd>
+              <dt>Priority</dt><dd><span [class]="'pill pill--' + tone(r.priority)">{{ r.priority }}</span></dd>
+              <dt>RCA Owner</dt><dd><span class="person"><span class="av">{{ avatarOf(rca.owner) }}</span>{{ rca.owner }}</span></dd>
+              <dt>RCA Date</dt><dd>{{ rca.date }}</dd>
+              <dt>Closure Date</dt><dd>{{ rca.closureDate }}</dd>
+              <dt>Status</dt>
+              <dd>
+                <select class="select-sm" [ngModel]="rca.status" (ngModelChange)="setStatus($event)" aria-label="RCA status">
+                  @for (s of statuses; track s) { <option [value]="s">{{ s }}</option> }
+                </select>
+              </dd>
+            </dl>
+
+            <h3 class="sec-h"><lucide-icon [img]="icons.Target" [size]="18" />Root Cause</h3>
+            <textarea class="control" rows="3" [(ngModel)]="rootCause" aria-label="Root cause"></textarea>
+            <div class="form-actions">
+              <button type="button" class="btn btn-sm btn-outline" (click)="rootCause = rca.rootCause">Cancel</button>
+              <button type="button" class="btn btn-sm btn-primary" (click)="saveRootCause()">Save</button>
+            </div>
+
+            <h3 class="sec-h"><lucide-icon [img]="icons.ChartColumnIncreasing" [size]="18" />Outcome & Impact</h3>
+            <table class="kv-table big">
+              <tr><th>Downtime</th><td>{{ rca.downtime }}</td></tr>
+              <tr><th>Production Impact</th><td>{{ rca.impact }}</td></tr>
+              <tr><th>Recurrence Risk</th><td><span class="hl" [class.hl--good]="rca.recurrenceRisk.startsWith('Low')" [class.hl--warn]="!rca.recurrenceRisk.startsWith('Low')">{{ rca.recurrenceRisk }}</span></td></tr>
+            </table>
+          }
+        }
+      </section>
+    </div>
+  }
+</div>
+
+@if (drawerOpen()) {
+  <div class="backdrop" (click)="drawerOpen.set(false)"></div>
+  <aside class="drawer" role="dialog" aria-label="New RCA">
+    <div class="drawer-head">
+      <h2 class="grow">New RCA</h2>
+      <button type="button" class="icon-btn" aria-label="Close" (click)="drawerOpen.set(false)"><lucide-icon [img]="icons.X" [size]="18" /></button>
+    </div>
+    <div class="drawer-body">
+      @if (!candidates().length) { <p class="note">Every open record already has an RCA.</p> }
+      <div class="form-grid">
+        <label class="field span-2"><span class="field-label">Related Record <span class="req">*</span></span>
+          <select class="control" [class.invalid]="newInvalid('ref')" [(ngModel)]="newRca.ref">
+            <option value="">Select record</option>
+            @for (c of candidates(); track c.ref) { <option [value]="c.ref">{{ c.ref }} – {{ c.title }}</option> }
+          </select>
+          @if (newInvalid('ref')) { <span class="field-error">Record is required</span> }
+        </label>
+        <label class="field"><span class="field-label">RCA Owner <span class="req">*</span></span>
+          <select class="control" [class.invalid]="newInvalid('owner')" [(ngModel)]="newRca.owner">
+            <option value="">Select owner</option>
+            @for (p of people; track p) { <option [value]="p">{{ p }}</option> }
+          </select>
+          @if (newInvalid('owner')) { <span class="field-error">Owner is required</span> }
+        </label>
+        <label class="field"><span class="field-label">Status</span>
+          <select class="control" [(ngModel)]="newRca.status">
+            @for (s of statuses; track s) { <option [value]="s">{{ s }}</option> }
+          </select>
+        </label>
+        <label class="field span-2"><span class="field-label">Root Cause <span class="req">*</span></span>
+          <textarea class="control" rows="4" [class.invalid]="newInvalid('rootCause')" [(ngModel)]="newRca.rootCause"></textarea>
+          @if (newInvalid('rootCause')) { <span class="field-error">Root cause is required</span> }
+        </label>
+      </div>
+    </div>
+    <div class="drawer-foot">
+      <button type="button" class="btn btn-outline" (click)="drawerOpen.set(false)">Cancel</button>
+      <button type="button" class="btn btn-primary" (click)="saveNew()">Create RCA</button>
+    </div>
+  </aside>
+}
+<mk-toast />

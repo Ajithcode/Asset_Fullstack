@@ -1,0 +1,36 @@
+.badge { padding: 4px 10px; border-radius: 6px; background: #5b2aa8; color: #fff; font-size: 13px; font-weight: 800; }
+.donut-row { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
+.legend-list { flex: 1 1 160px; display: flex; flex-direction: column; gap: 14px; margin: 0; padding: 0; list-style: none; font-size: 13.5px; color: var(--mp-ink); }
+.legend-list li { display: flex; align-items: center; gap: 8px; }
+.legend-list i { width: 14px; height: 14px; border-radius: 3px; flex: 0 0 auto; }
+.legend-list b { margin-left: auto; font-weight: 600; white-space: nowrap; }
+
+.hbars { display: flex; flex-direction: column; gap: 10px; }
+.hb-row { display: grid; grid-template-columns: 150px minmax(0, 1fr); align-items: center; gap: 10px; font-size: 13.5px; }
+.hb-label { color: var(--mp-ink); }
+.hb-track { position: relative; height: 18px; margin-right: 26px; }
+.hb-track span { display: block; height: 100%; border-radius: 3px; }
+.hb-track b { position: absolute; top: 0; margin-left: 8px; font-size: 13px; }
+.hb-axis { display: flex; justify-content: space-between; margin-right: 26px; font-size: 12.5px; color: var(--mp-ink); }
+
+.gen-tabs { margin-bottom: 12px; }
+.gen-tabs .utab { flex: 1 1 0; justify-content: center; }
+.std-list { display: flex; flex-direction: column; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.std { display: flex; align-items: center; gap: 14px; width: 100%; padding: 10px 12px; border: 1px solid var(--mp-border); border-radius: 10px; background: #fff; font: inherit; text-align: left; cursor: pointer; }
+.std:hover { border-color: var(--mp-accent-border); background: #faf8ff; }
+.std b { display: block; font-size: 14px; color: var(--mp-ink); }
+.std small { display: block; font-size: 12.5px; color: var(--mp-ink); }
+.std-icon { color: #5b2aa8; }
+.std-dl { color: var(--mp-accent); }
+.custom-form { display: flex; flex-direction: column; gap: 12px; }
+.svc-checks { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 12px; }
+.end { justify-content: flex-end; }
+
+.recent th { background: #fff; border-bottom: 1px solid var(--mp-border); }
+.recent .pill { min-width: 96px; font-size: 13px; }
+.fmt { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; }
+.fmt lucide-icon { color: #16a34a; }
+.fmt--pdf lucide-icon { color: #dc2626; }
+.acc { color: var(--mp-accent); }
+.menu button.danger { color: var(--mp-bad); }
+.gen { align-self: start; }

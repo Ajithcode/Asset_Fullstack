@@ -1,0 +1,280 @@
+<div class="mk">
+  <mk-page-head [crumbs]="crumbs" title="RBAC & Security – Users" subtitle="Manage application users, their access, roles and security settings." [icon]="I.ShieldUser" />
+  <sps-rbac-tabs page="users" [active]="tab()" (select)="onTab($event)" />
+
+  @if (inPageTab(); as t) {
+    <sps-rbac-extra [kind]="t" />
+  } @else {
+    <mk-kpis [items]="kpis()" />
+
+    <div class="row" style="grid-template-columns: minmax(0, 2.05fr) minmax(320px, 1fr)">
+      <!-- Users table -->
+      <section class="card">
+        <div class="card-head">
+          <h2 class="rb-title"><lucide-icon [img]="I.Users" [size]="26" />Users</h2>
+          <div class="inline">
+            <button type="button" class="btn btn-primary" (click)="openAdd()"><lucide-icon [img]="I.Plus" [size]="18" />Add User</button>
+            <button type="button" class="btn btn-accent-outline" (click)="fileInput.click()"><lucide-icon [img]="I.Upload" [size]="18" />Import Users</button>
+            <input #fileInput type="file" accept=".csv,text/csv" hidden (change)="importCsv(fileInput)" />
+          </div>
+        </div>
+        <div class="toolbar">
+          <div class="search">
+            <lucide-icon [img]="I.Search" [size]="16" />
+            <input type="search" placeholder="Search by name, email, username or department…" [ngModel]="search()" (ngModelChange)="setFilter('search', $event)" aria-label="Search users" />
+          </div>
+          <select class="select-sm" [ngModel]="statusFilter()" (ngModelChange)="setFilter('status', $event)" aria-label="Status">
+            <option value="">All Status</option>
+            @for (s of statuses; track s) { <option [value]="s">{{ s }}</option> }
+          </select>
+          <select class="select-sm" [ngModel]="roleFilter()" (ngModelChange)="setFilter('role', $event)" aria-label="Role">
+            <option value="">All Roles</option>
+            @for (r of roles; track r.id) { <option [value]="r.name">{{ r.name }}</option> }
+          </select>
+          <button type="button" class="filter-btn" (click)="exportUsers()" title="Export CSV" aria-label="Export CSV"><lucide-icon [img]="I.Download" [size]="18" /></button>
+        </div>
+
+        @if (checked().size) {
+          <div class="bulk">
+            <strong>{{ checked().size }} selected</strong>
+            <button type="button" class="btn btn-outline btn-sm" (click)="bulkStatus('Active')">Activate</button>
+            <button type="button" class="btn btn-outline btn-sm" (click)="bulkStatus('Inactive')">Deactivate</button>
+            <button type="button" class="btn btn-outline btn-sm" (click)="bulkStatus('Locked')">Lock</button>
+            <button type="button" class="btn btn-outline btn-sm" (click)="exportUsers()">Export Selected</button>
+            <button type="button" class="link" (click)="clearChecked()">Clear</button>
+          </div>
+        }
+
+        <div class="table-scroll">
+          <table class="tbl users-tbl">
+            <thead>
+              <tr>
+                <th><input type="checkbox" [checked]="allPageChecked()" (change)="togglePage()" aria-label="Select all on page" /></th>
+                <th>User Name</th><th>Full Name</th><th>Email</th><th>Department</th><th>Role(s)</th><th>Status</th><th>Last Login</th><th class="center">Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              @for (u of pageRows(); track u.username) {
+                <tr class="clickable" [class.selected]="selected()?.username === u.username" (click)="select(u)">
+                  <td (click)="$event.stopPropagation()"><input type="checkbox" [checked]="checked().has(u.username)" (change)="toggleCheck(u.username)" [attr.aria-label]="'Select ' + u.username" /></td>
+                  <td><span class="user-cell"><span class="avatar av-sm" [style.background]="u.avatar">{{ initials(u.fullName) }}</span>{{ u.username }}</span></td>
+                  <td class="nowrap">{{ u.fullName }}</td>
+                  <td>{{ u.email }}</td>
+                  <td>{{ u.department }}</td>
+                  <td><span class="rp" [class]="'rp rp--' + (roleByName(u.role)?.tone ?? 'grey')">{{ u.role }}</span></td>
+                  <td><span [class]="'status status--' + statusTone(u.status)"><lucide-icon [img]="statusIcon(u.status)" [size]="14" />{{ u.status }}</span></td>
+                  <td class="login">{{ u.lastLogin }}</td>
+                  <td class="menu-cell" (click)="$event.stopPropagation()">
+                    <button type="button" class="icon-btn" (click)="openMenu(u.username, $event)" [attr.aria-label]="'Actions for ' + u.username"><lucide-icon [img]="I.EllipsisVertical" [size]="18" /></button>
+                    @if (menuFor() === u.username) {
+                      <ng-container *ngTemplateOutlet="userMenu; context: { $implicit: u }" />
+                    }
+                  </td>
+                </tr>
+              } @empty { <tr><td colspan="9" class="empty">No users match the filters.</td></tr> }
+            </tbody>
+          </table>
+        </div>
+
+        <div class="pager">
+          <span>{{ showing() }}</span>
+          <div class="pages pager-pages">
+            <button type="button" [disabled]="page() <= 1" (click)="goTo(page() - 1)" aria-label="Previous page"><lucide-icon [img]="I.ChevronLeft" [size]="16" /></button>
+            @for (p of pages(); track $index) {
+              @if (p === '…') { <span class="gap">…</span> } @else { <button type="button" [class.on]="p === page()" (click)="goTo(p)">{{ p }}</button> }
+            }
+            <button type="button" [disabled]="page() >= pageCount()" (click)="goTo(page() + 1)" aria-label="Next page"><lucide-icon [img]="I.ChevronRight" [size]="16" /></button>
+          </div>
+        </div>
+      </section>
+
+      <!-- User details -->
+      <section class="card">
+        @if (selected(); as u) {
+          <div class="card-head">
+            <h2 class="rb-title"><lucide-icon [img]="I.User" [size]="24" />User Details</h2>
+            <div class="inline menu-anchor">
+              <button type="button" class="icon-btn bordered" (click)="openEdit(u)" aria-label="Edit user"><lucide-icon [img]="I.Pencil" [size]="17" /></button>
+              <button type="button" class="icon-btn bordered" (click)="openMenu('detail', $event)" aria-label="More actions"><lucide-icon [img]="I.EllipsisVertical" [size]="17" /></button>
+              @if (menuFor() === 'detail') {
+                <ng-container *ngTemplateOutlet="userMenu; context: { $implicit: u }" />
+              }
+            </div>
+          </div>
+
+          <div class="profile">
+            <span class="avatar avatar--lg" [style.background]="u.avatar">{{ initials(u.fullName) }}</span>
+            <div class="grow">
+              <strong class="profile-name">{{ u.fullName }}</strong>
+              <span class="muted">{{ u.email }}</span>
+            </div>
+            <span [class]="'status status--' + statusTone(u.status)"><lucide-icon [img]="statusIcon(u.status)" [size]="14" />{{ u.status }}</span>
+          </div>
+
+          <div class="ptabs" role="tablist">
+            @for (t of detailTabs; track t) {
+              <button type="button" class="ptab" role="tab" [class.active]="detailTab() === t" [attr.aria-selected]="detailTab() === t" (click)="detailTab.set(t)">{{ t }}</button>
+            }
+          </div>
+
+          <div class="detail-body">
+            @switch (detailTab()) {
+              @case ('Profile') {
+                <dl class="ikv">
+                  <div><dt><lucide-icon [img]="I.User" [size]="17" />User Name</dt><dd>{{ u.username }}</dd></div>
+                  <div><dt><lucide-icon [img]="I.User" [size]="17" />Full Name</dt><dd>{{ u.fullName }}</dd></div>
+                  <div><dt><lucide-icon [img]="I.Building2" [size]="17" />Department</dt><dd>{{ u.department }}</dd></div>
+                  <div><dt><lucide-icon [img]="I.Briefcase" [size]="17" />Designation</dt><dd>{{ u.designation || '–' }}</dd></div>
+                  <div><dt><lucide-icon [img]="I.Phone" [size]="17" />Mobile</dt><dd>{{ u.mobile || '–' }}</dd></div>
+                  <div><dt><lucide-icon [img]="I.Globe" [size]="17" />Time Zone</dt><dd>{{ u.timeZone }}</dd></div>
+                  <div><dt><lucide-icon [img]="I.Calendar" [size]="17" />Account Created</dt><dd>{{ u.created }}</dd></div>
+                  <div><dt><lucide-icon [img]="I.Clock" [size]="17" />Last Login</dt><dd>{{ u.lastLogin }}</dd></div>
+                </dl>
+              }
+              @case ('Access & Roles') {
+                <div class="stack">
+                  <div class="inline">
+                    <select class="control role-select" [(ngModel)]="roleDraft" aria-label="Role">
+                      @for (r of roles; track r.id) { <option [value]="r.name" [disabled]="r.status === 'Inactive'">{{ r.name }}{{ r.status === 'Inactive' ? ' (inactive)' : '' }}</option> }
+                    </select>
+                    <button type="button" class="btn btn-primary btn-sm" [disabled]="roleDraft === u.role" (click)="changeRole(u)">Update Role</button>
+                  </div>
+                  @if (roleByName(u.role); as r) {
+                    <dl class="kvs kvs--muted">
+                      <dt>Organization Scope</dt><dd>{{ r.orgScope }}</dd>
+                      <dt>Data Scope</dt><dd>{{ r.dataScope }}</dd>
+                      <dt>IP Restriction</dt><dd>{{ r.ipRestriction }}</dd>
+                      <dt>Time Access</dt><dd>{{ r.timeAccess }}</dd>
+                    </dl>
+                  }
+                  <table class="tbl tbl-compact">
+                    <thead><tr><th>Module</th><th>Access</th></tr></thead>
+                    <tbody>
+                      @for (m of roleModules; track m.name; let i = $index) {
+                        <tr><td>{{ m.name }}</td><td>{{ levelText(u.role, i) }}</td></tr>
+                      }
+                    </tbody>
+                  </table>
+                </div>
+              }
+              @case ('Security') {
+                <div class="stack">
+                  <label class="switch"><input type="checkbox" [checked]="u.mfa" (change)="toggleMfa(u)" /><span class="track"></span>Multi-factor authentication</label>
+                  <dl class="kvs kvs--muted">
+                    <dt>Account Status</dt><dd>{{ u.status }}</dd>
+                    <dt>Failed / Denied (recent)</dt><dd>{{ failedLogins() }}</dd>
+                    <dt>Last Login</dt><dd>{{ u.lastLogin }}</dd>
+                  </dl>
+                  <div class="inline">
+                    @if (u.status === 'Locked') {
+                      <button type="button" class="btn btn-primary btn-sm" (click)="setStatus(u, 'Active')">Unlock Account</button>
+                    } @else {
+                      <button type="button" class="btn btn-outline btn-sm" (click)="setStatus(u, 'Locked')">Lock Account</button>
+                    }
+                    <button type="button" class="btn btn-outline btn-sm" (click)="sendLink(u, 'reset')">Send Password Reset Link</button>
+                    <button type="button" class="btn btn-outline btn-sm" (click)="sendLink(u, 'sessions')">Sign Out All Sessions</button>
+                  </div>
+                </div>
+              }
+              @case ('Activity') {
+                <ul class="vtl">
+                  @for (l of activity(); track l.id) {
+                    <li [class.done]="l.result === 'Success'">
+                      <span class="vtl-dot"></span>
+                      <div>
+                        <strong>{{ l.action }}</strong> · {{ l.module }}
+                        <span class="cell-sub">{{ l.details }}</span>
+                        <span class="cell-sub">{{ auditTime(l.at) }} · {{ l.ip }} · <span [class.t-bad]="l.result !== 'Success'">{{ l.result }}</span></span>
+                      </div>
+                    </li>
+                  } @empty { <li class="muted">No recent activity for this user.</li> }
+                </ul>
+              }
+            }
+          </div>
+        } @else {
+          <p class="empty">Select a user to see details.</p>
+        }
+      </section>
+    </div>
+  }
+</div>
+
+<!-- Row / detail actions menu -->
+<ng-template #userMenu let-u>
+  <div class="menu" role="menu" (click)="$event.stopPropagation()">
+    <button type="button" (click)="openEdit(u)">Edit</button>
+    @if (u.status === 'Locked') {
+      <button type="button" (click)="setStatus(u, 'Active')">Unlock</button>
+    } @else {
+      <button type="button" (click)="setStatus(u, 'Locked')">Lock</button>
+    }
+    @if (u.status === 'Inactive') {
+      <button type="button" (click)="setStatus(u, 'Active')">Activate</button>
+    } @else {
+      <button type="button" (click)="setStatus(u, 'Inactive')">Deactivate</button>
+    }
+    <button type="button" (click)="sendLink(u, 'invite')">Resend Invitation</button>
+    <button type="button" class="danger" (click)="remove(u)">{{ confirmDelete() === u.username ? 'Click again to delete' : 'Delete' }}</button>
+  </div>
+</ng-template>
+
+@if (drawerOpen()) {
+  <div class="backdrop" (click)="drawerOpen.set(false)"></div>
+  <aside class="drawer" role="dialog" aria-modal="true" [attr.aria-label]="editing ? 'Edit user' : 'Add user'">
+    <div class="drawer-head">
+      <h2 class="grow">{{ editing ? 'Edit User – ' + editing : 'Add User' }}</h2>
+      <button type="button" class="icon-btn" (click)="drawerOpen.set(false)" aria-label="Close"><lucide-icon [img]="I.X" [size]="18" /></button>
+    </div>
+    <div class="drawer-body">
+      <div class="form-grid">
+        <label class="field"><span class="field-label">User Name <span class="req">*</span></span>
+          <input class="control" [(ngModel)]="form.username" [readonly]="!!editing" placeholder="e.g. ahmad.h" [class.invalid]="tried && errors().username" />
+          @if (tried && errors().username) { <span class="field-error">{{ errors().username }}</span> }
+        </label>
+        <label class="field"><span class="field-label">Full Name <span class="req">*</span></span>
+          <input class="control" [(ngModel)]="form.fullName" [class.invalid]="tried && errors().fullName" />
+          @if (tried && errors().fullName) { <span class="field-error">{{ errors().fullName }}</span> }
+        </label>
+        <label class="field span-2"><span class="field-label">Email <span class="req">*</span></span>
+          <input class="control" type="email" [(ngModel)]="form.email" placeholder="name@example.com" [class.invalid]="tried && errors().email" />
+          @if (tried && errors().email) { <span class="field-error">{{ errors().email }}</span> }
+        </label>
+        <label class="field"><span class="field-label">Department <span class="req">*</span></span>
+          <select class="control" [(ngModel)]="form.department" [class.invalid]="tried && errors().department">
+            <option value="">Select…</option>
+            @for (d of departments; track d) { <option [value]="d">{{ d }}</option> }
+          </select>
+          @if (tried && errors().department) { <span class="field-error">{{ errors().department }}</span> }
+        </label>
+        <label class="field"><span class="field-label">Role <span class="req">*</span></span>
+          <select class="control" [(ngModel)]="form.role" [class.invalid]="tried && errors().role">
+            <option value="">Select…</option>
+            @for (r of roles; track r.id) { <option [value]="r.name" [disabled]="r.status === 'Inactive'">{{ r.name }}</option> }
+          </select>
+          @if (tried && errors().role) { <span class="field-error">{{ errors().role }}</span> }
+        </label>
+        <label class="field"><span class="field-label">Designation</span><input class="control" [(ngModel)]="form.designation" /></label>
+        <label class="field"><span class="field-label">Mobile</span><input class="control" type="tel" [(ngModel)]="form.mobile" placeholder="+91 5X XXX XXXX" /></label>
+        <label class="field span-2"><span class="field-label">Time Zone</span>
+          <select class="control" [(ngModel)]="form.timeZone">@for (z of timeZones; track z) { <option [value]="z">{{ z }}</option> }</select>
+        </label>
+        <div class="field span-2">
+          <label class="switch"><input type="checkbox" [(ngModel)]="form.mfa" /><span class="track"></span>Require multi-factor authentication</label>
+        </div>
+        @if (!editing) {
+          <div class="field span-2">
+            <label class="check"><input type="checkbox" [(ngModel)]="form.sendInvite" />Send invitation email</label>
+            <span class="field-hint">The user sets up their own sign-in through the invitation link; no password is entered here.</span>
+          </div>
+        }
+      </div>
+    </div>
+    <div class="drawer-foot">
+      <button type="button" class="btn btn-outline" (click)="drawerOpen.set(false)">Cancel</button>
+      <button type="button" class="btn btn-primary" (click)="save()">{{ editing ? 'Save Changes' : 'Create User' }}</button>
+    </div>
+  </aside>
+}
+
+<mk-toast />

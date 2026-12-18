@@ -1,0 +1,409 @@
+<div class="mk" (click)="closeMenus()">
+  <mk-page-head [crumbs]="crumbs" [title]="title" [subtitle]="subtitle" [icon]="I.ClipboardList">
+    <button type="button" class="btn btn-primary" (click)="openCreate()"><lucide-icon [img]="I.Plus" [size]="18" />Create Template</button>
+  </mk-page-head>
+
+  <mk-kpis [items]="kpis()" />
+
+  <chk-tabs [tabs]="tabs" [active]="tab()" (pick)="tab.set($event)" />
+
+  @switch (tab()) {
+    @case ('templates') {
+      <div class="row split">
+        <!-- Template list -->
+        <section class="card">
+          <div class="toolbar">
+            <label class="search">
+              <lucide-icon [img]="I.Search" [size]="16" />
+              <input type="search" placeholder="Search template (name, category, tag)..." [ngModel]="search()" (ngModelChange)="setFilter('search', $event)" aria-label="Search templates" />
+            </label>
+            <label class="flabel">Category:
+              <select class="select-sm" [ngModel]="category()" (ngModelChange)="setFilter('category', $event)">
+                <option value="">All Categories</option>
+                @for (c of categories(); track c.name) { <option [value]="c.name">{{ c.name }}</option> }
+              </select>
+            </label>
+            <label class="flabel">Status:
+              <select class="select-sm" [ngModel]="status()" (ngModelChange)="setFilter('status', $event)">
+                <option value="">All</option>
+                @for (s of statuses; track s) { <option [value]="s">{{ s }}</option> }
+              </select>
+            </label>
+            <div class="view-switch" role="group" aria-label="View">
+              <button type="button" [class.on]="view() === 'list'" (click)="view.set('list')" aria-label="List view"><lucide-icon [img]="I.List" [size]="18" /></button>
+              <button type="button" [class.on]="view() === 'grid'" (click)="view.set('grid')" aria-label="Grid view"><lucide-icon [img]="I.Grid2x2" [size]="18" /></button>
+            </div>
+          </div>
+
+          @if (checked().size) {
+            <div class="bulk">
+              {{ checked().size }} selected
+              <button type="button" class="btn btn-sm btn-outline" (click)="exportChecked()"><lucide-icon [img]="I.Download" [size]="14" />Export selected</button>
+              <button type="button" class="btn btn-sm btn-danger-outline" (click)="removeChecked()"><lucide-icon [img]="I.Trash2" [size]="14" />Delete selected</button>
+              <button type="button" class="link" (click)="clearChecked()">Clear</button>
+            </div>
+          }
+
+          @if (view() === 'list') {
+            <div class="table-scroll">
+              <table class="tbl">
+                <thead>
+                  <tr>
+                    <th class="chk"><input type="checkbox" [checked]="allPageChecked()" (change)="toggleAllPage()" aria-label="Select all on page" /></th>
+                    <th>Template Name</th><th>Category</th><th>Applicable To</th><th class="num">Items</th><th>Version</th><th>Status</th><th>Last Updated</th><th>Actions</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  @for (t of paged(); track t.id) {
+                    <tr class="clickable" [class.selected]="t.id === selectedId()" (click)="select(t)">
+                      <td class="chk" (click)="$event.stopPropagation()"><input type="checkbox" [checked]="checked().has(t.id)" (change)="toggleCheck(t.id)" [attr.aria-label]="'Select ' + t.name" /></td>
+                      <td><span class="name-cell"><lucide-icon [img]="icons[t.icon]" [size]="18" />{{ t.name }}</span></td>
+                      <td><span [class]="catPill(t.category)">{{ t.category }}</span></td>
+                      <td>{{ t.applicableTo }}</td>
+                      <td class="num">{{ t.items }}</td>
+                      <td>{{ t.version }}</td>
+                      <td><span [class]="statusPill(t.status)">{{ t.status }}</span></td>
+                      <td class="nowrap">{{ stamp(t.updated) }}</td>
+                      <td (click)="$event.stopPropagation()">
+                        <span class="row-actions">
+                          <button type="button" class="icon-btn" (click)="openEdit(t)" title="Edit" aria-label="Edit"><lucide-icon [img]="I.Pencil" [size]="16" /></button>
+                          <button type="button" class="icon-btn" (click)="duplicate(t)" title="Duplicate" aria-label="Duplicate"><lucide-icon [img]="I.Copy" [size]="16" /></button>
+                          <button type="button" class="icon-btn" (click)="toggleMenu(t.id, $event)" title="More" aria-label="More actions"><lucide-icon [img]="I.EllipsisVertical" [size]="16" /></button>
+                          @if (menuFor() === t.id) {
+                            <div class="menu" role="menu">
+                              <button type="button" (click)="select(t); detailTab.set('Details')">View details</button>
+                              <button type="button" (click)="createVersion(t)">Create version</button>
+                              <button type="button" (click)="toggleActive(t)">{{ t.status === 'Active' ? 'Deactivate' : 'Activate' }}</button>
+                              <button type="button" class="c-bad" (click)="confirmDelete.set(t.id); menuFor.set(null)">Delete</button>
+                            </div>
+                          }
+                        </span>
+                      </td>
+                    </tr>
+                    @if (confirmDelete() === t.id) {
+                      <tr><td colspan="9"><div class="confirm">Delete "{{ t.name }}"? This cannot be undone.
+                        <button type="button" class="btn btn-sm btn-danger" (click)="remove(t.id)">Delete</button>
+                        <button type="button" class="btn btn-sm btn-outline" (click)="confirmDelete.set(null)">Cancel</button></div></td></tr>
+                    }
+                  } @empty {
+                    <tr><td colspan="9" class="empty">No templates match the filters.</td></tr>
+                  }
+                </tbody>
+              </table>
+            </div>
+          } @else {
+            <div class="cgrid">
+              @for (t of paged(); track t.id) {
+                <button type="button" class="ccard" [class.selected]="t.id === selectedId()" (click)="select(t)">
+                  <span class="name-cell"><lucide-icon [img]="icons[t.icon]" [size]="18" /><h4>{{ t.name }}</h4></span>
+                  <span class="inline"><span [class]="catPill(t.category)">{{ t.category }}</span><span [class]="statusPill(t.status)">{{ t.status }}</span></span>
+                  <span class="meta"><span>{{ t.items }} items · {{ t.version }}</span><span>{{ t.applicableTo }}</span></span>
+                  <span class="meta"><span>Updated {{ stamp(t.updated) }}</span></span>
+                </button>
+              } @empty { <p class="empty">No templates match the filters.</p> }
+            </div>
+          }
+
+          <div class="pager">
+            <span>{{ rangeLabel() }}</span>
+            <div class="pages">
+              <button type="button" [disabled]="page() <= 1" (click)="goPage(page() - 1)" aria-label="Previous page"><lucide-icon [img]="I.ChevronLeft" [size]="16" /></button>
+              @for (p of pages(); track $index) {
+                @if (p) { <button type="button" [class.on]="p === page()" (click)="goPage(p)">{{ p }}</button> } @else { <span class="gap">…</span> }
+              }
+              <button type="button" [disabled]="page() >= totalPages()" (click)="goPage(page() + 1)" aria-label="Next page"><lucide-icon [img]="I.ChevronRight" [size]="16" /></button>
+            </div>
+            <label class="flabel">Rows per page:
+              <select class="select-sm" [ngModel]="pageSize()" (ngModelChange)="pageSize.set(+$event); page.set(1)">
+                <option [value]="10">10</option><option [value]="20">20</option><option [value]="50">50</option>
+              </select>
+            </label>
+          </div>
+        </section>
+
+        <!-- Template details -->
+        <section class="card detail">
+          <div class="between">
+            <h2 class="panel-title"><lucide-icon [img]="I.ClipboardList" [size]="22" />Template Details</h2>
+            @if (selected(); as s) { <button type="button" class="btn btn-sm btn-accent-outline" (click)="openEdit(s)"><lucide-icon [img]="I.Pencil" [size]="14" />Edit</button> }
+          </div>
+          @if (selected(); as s) {
+            <div class="detail-name"><h3>{{ s.name }}</h3><span [class]="statusPill(s.status)">{{ s.status }}</span></div>
+            <div class="dtabs" role="tablist">
+              @for (d of detailTabs; track d) {
+                <button type="button" class="dtab" [class.active]="detailTab() === d" (click)="detailTab.set(d)">{{ d }}@if (d === 'Checklist Items') { ({{ s.items }}) }</button>
+              }
+            </div>
+
+            @switch (detailTab()) {
+              @case ('Details') {
+                <div class="dgrid">
+                  <dl class="kvs">
+                    <dt>Category</dt><dd><span [class]="catPill(s.category)">{{ s.category }}</span></dd>
+                    <dt>Applicable To</dt><dd>{{ s.applicableTo }}</dd>
+                    <dt>Version</dt><dd>{{ s.version }}</dd>
+                  </dl>
+                  <dl class="kvs">
+                    <dt>Created By</dt><dd>{{ s.createdBy }}</dd>
+                    <dt>Created On</dt><dd>{{ stamp(s.createdOn) }}</dd>
+                    <dt>Last Updated</dt><dd>{{ stamp(s.updated.slice(0, 10)) }}</dd>
+                    <dt>SLA / Frequency</dt><dd>{{ s.frequency }}</dd>
+                  </dl>
+                </div>
+                <div class="field-label desc-label">Description</div>
+                <p class="desc">{{ s.description }}</p>
+                <h4 class="sub-head">Checklist Items (Preview)</h4>
+                <table class="tbl tbl-compact">
+                  <thead><tr><th>#</th><th>Checklist Item</th><th>Type</th><th class="center">Mandatory</th></tr></thead>
+                  <tbody>
+                    @for (it of selectedItems().slice(0, 5); track $index) {
+                      <tr>
+                        <td>{{ $index + 1 }}</td><td>{{ it.name }}</td>
+                        <td><span class="type-cell"><lucide-icon [img]="typeIcons[it.type]" [size]="15" />{{ it.type }}</span></td>
+                        <td class="center"><lucide-icon [class]="it.mandatory ? 'mand-yes' : 'mand-no'" [img]="I.CircleCheck" [size]="18" /></td>
+                      </tr>
+                    }
+                  </tbody>
+                </table>
+              }
+              @case ('Checklist Items') {
+                <div class="scroll-box">
+                  <table class="tbl tbl-compact">
+                    <thead><tr><th>#</th><th>Checklist Item</th><th>Type</th><th class="center">Mandatory</th></tr></thead>
+                    <tbody>
+                      @for (it of selectedItems(); track $index) {
+                        <tr>
+                          <td>{{ $index + 1 }}</td><td>{{ it.name }}</td>
+                          <td><span class="type-cell"><lucide-icon [img]="typeIcons[it.type]" [size]="15" />{{ it.type }}</span></td>
+                          <td class="center"><lucide-icon [class]="it.mandatory ? 'mand-yes' : 'mand-no'" [img]="I.CircleCheck" [size]="18" /></td>
+                        </tr>
+                      }
+                    </tbody>
+                  </table>
+                </div>
+              }
+              @case ('Usage') {
+                <p class="muted small">{{ s.assignments }} active assignment(s)</p>
+                <div class="scroll-box">
+                  <table class="tbl tbl-compact">
+                    <thead><tr><th>Assigned To</th><th>Site</th><th>Next Due</th></tr></thead>
+                    <tbody>
+                      @for (u of usage(); track $index) { <tr><td>{{ u.name }}</td><td>{{ u.site }}</td><td class="nowrap">{{ u.due }}</td></tr> }
+                      @empty { <tr><td colspan="3" class="empty">Not assigned yet{{ s.status === 'Draft' ? ' – publish the draft to assign it' : '' }}.</td></tr> }
+                    </tbody>
+                  </table>
+                </div>
+              }
+              @case ('Versions') {
+                <ul class="vtl">
+                  @for (v of s.versions; track v.version; let first = $first) {
+                    <li [class.current]="first" [class.done]="!first">
+                      <span class="vtl-dot"></span>
+                      <div><strong>{{ v.version }}</strong>@if (first) { <span class="pill pill--green tiny">Current</span> }
+                        <span class="cell-sub">{{ stamp(v.date) }} · {{ v.by }} · {{ v.note }}</span></div>
+                    </li>
+                  }
+                </ul>
+              }
+              @case ('History') {
+                <ul class="vtl">
+                  @for (h of s.history; track $index) {
+                    <li class="done"><span class="vtl-dot"></span><div>{{ h.text }}<span class="cell-sub">{{ stamp(h.at) }} · {{ h.by }}</span></div></li>
+                  }
+                </ul>
+              }
+            }
+
+            <div class="panel-actions">
+              <button type="button" class="btn btn-accent-outline" (click)="duplicate(s)"><lucide-icon [img]="I.Copy" [size]="16" />Duplicate</button>
+              <button type="button" class="btn btn-accent-outline" (click)="createVersion(s)"><lucide-icon [img]="I.GitFork" [size]="16" />Create Version</button>
+              <button type="button" class="btn" [class.btn-danger-outline]="s.status === 'Active'" [class.btn-accent-outline]="s.status !== 'Active'" (click)="toggleActive(s)">
+                <lucide-icon [img]="s.status === 'Active' ? I.Ban : I.CircleCheck" [size]="16" />{{ s.status === 'Active' ? 'Deactivate' : 'Activate' }}
+              </button>
+            </div>
+          } @else {
+            <p class="empty">Select a template to see its details.</p>
+          }
+        </section>
+      </div>
+    }
+
+    @case ('library') {
+      <section class="card">
+        <div class="card-head">
+          <h2 class="card-title">Template Library <small>{{ library().length }} published templates</small></h2>
+          <div class="chips">
+            <button type="button" class="chip chip-btn" [class.on]="!libraryCategory()" (click)="libraryCategory.set('')">All</button>
+            @for (c of categories(); track c.name) {
+              <button type="button" class="chip chip-btn" [class.on]="libraryCategory() === c.name" (click)="libraryCategory.set(c.name)">{{ c.name }}</button>
+            }
+          </div>
+        </div>
+        <div class="cgrid">
+          @for (t of library(); track t.id) {
+            <div class="ccard lib">
+              <span class="name-cell"><lucide-icon [img]="icons[t.icon]" [size]="18" /><h4>{{ t.name }}</h4></span>
+              <span [class]="catPill(t.category)">{{ t.category }}</span>
+              <span class="meta"><span>{{ t.items }} items · {{ t.version }}</span><span>{{ t.frequency }}</span></span>
+              <div class="inline">
+                <button type="button" class="btn btn-sm btn-accent-outline" (click)="duplicate(t)"><lucide-icon [img]="I.Copy" [size]="14" />Use template</button>
+                <button type="button" class="link" (click)="select(t); tab.set('templates')">View</button>
+              </div>
+            </div>
+          } @empty { <p class="empty">No published templates in this category.</p> }
+        </div>
+      </section>
+    }
+
+    @case ('categories') {
+      <div class="row" style="grid-template-columns: minmax(0, 2fr) minmax(280px, 1fr)">
+        <section class="card">
+          <div class="card-head"><h2 class="card-title">Categories <small>{{ categories().length }}</small></h2></div>
+          <div class="table-scroll">
+            <table class="tbl">
+              <thead><tr><th>Category</th><th>Description</th><th class="num">Templates</th><th class="num">Active</th><th class="num">Items</th><th class="num">Assignments</th><th></th></tr></thead>
+              <tbody>
+                @for (c of categoryRows(); track c.name) {
+                  <tr>
+                    <td><span [class]="catPill(c.name)">{{ c.name }}</span></td><td>{{ c.description }}</td>
+                    <td class="num">{{ c.templates }}</td><td class="num">{{ c.active }}</td><td class="num">{{ num(c.items) }}</td><td class="num">{{ c.assignments }}</td>
+                    <td><button type="button" class="link" (click)="showCategory(c.name)">View templates</button></td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        </section>
+        <section class="card">
+          <div class="card-head"><h2 class="card-title">Add Category</h2></div>
+          <form class="stack" (ngSubmit)="addCategory()">
+            <label class="field"><span class="field-label">Category Name <span class="req">*</span></span>
+              <input class="control" name="catName" [class.invalid]="categoryTried() && categoryError()" [ngModel]="newCategory().name" (ngModelChange)="newCategory.set({ name: $event, description: newCategory().description })" />
+              @if (categoryTried() && categoryError()) { <span class="field-error">{{ categoryError() }}</span> }
+            </label>
+            <label class="field"><span class="field-label">Description</span>
+              <input class="control" name="catDesc" [ngModel]="newCategory().description" (ngModelChange)="newCategory.set({ name: newCategory().name, description: $event })" />
+            </label>
+            <div class="inline">
+              <button type="submit" class="btn btn-primary"><lucide-icon [img]="I.Plus" [size]="16" />Add Category</button>
+              <button type="button" class="btn btn-outline" (click)="newCategory.set({ name: '', description: '' }); categoryTried.set(false)">Cancel</button>
+            </div>
+          </form>
+        </section>
+      </div>
+    }
+
+    @case ('versions') {
+      <section class="card">
+        <div class="card-head">
+          <h2 class="card-title">Version History <small>{{ allVersions().length }} versions</small></h2>
+          <label class="search" style="max-width: 320px">
+            <lucide-icon [img]="I.Search" [size]="16" />
+            <input type="search" placeholder="Search template, version, author..." [ngModel]="versionSearch()" (ngModelChange)="versionSearch.set($event)" aria-label="Search versions" />
+          </label>
+        </div>
+        <div class="table-scroll">
+          <table class="tbl">
+            <thead><tr><th>Template</th><th>Version</th><th>Date</th><th>By</th><th>Change Note</th><th>State</th></tr></thead>
+            <tbody>
+              @for (v of allVersions(); track v.id + v.version) {
+                <tr class="clickable" (click)="selectedId.set(v.id); detailTab.set('Versions'); tab.set('templates')">
+                  <td>{{ v.template }}</td><td><strong>{{ v.version }}</strong></td><td class="nowrap">{{ stamp(v.date) }}</td><td>{{ v.by }}</td><td>{{ v.note }}</td>
+                  <td><span class="pill" [class.pill--green]="v.current">{{ v.current ? 'Current' : 'Superseded' }}</span></td>
+                </tr>
+              } @empty { <tr><td colspan="6" class="empty">No versions match.</td></tr> }
+            </tbody>
+          </table>
+        </div>
+      </section>
+    }
+
+    @case ('io') {
+      <section class="card">
+        <div class="row io-grid">
+          <div class="io-box">
+            <h3>Export Templates</h3>
+            <p>Download the {{ filtered().length }} templates matching the current filters as a CSV file.</p>
+            <button type="button" class="btn btn-primary" (click)="exportCsv()"><lucide-icon [img]="I.Download" [size]="16" />Export CSV</button>
+          </div>
+          <div class="io-box">
+            <h3>Import Templates</h3>
+            <p>CSV columns: Template Name, Category, Applicable To, Items, Version, Status (the export file can be re-imported).</p>
+            <label class="btn btn-accent-outline"><lucide-icon [img]="I.Upload" [size]="16" />Choose CSV file
+              <input type="file" accept=".csv,text/csv" hidden (change)="importCsv($event)" />
+            </label>
+          </div>
+        </div>
+        <h3 class="sub-head">Recent Jobs</h3>
+        <div class="table-scroll">
+          <table class="tbl">
+            <thead><tr><th>File</th><th>Type</th><th class="num">Rows</th><th>Date</th><th>By</th><th>Status</th></tr></thead>
+            <tbody>
+              @for (j of jobs(); track $index) {
+                <tr><td>{{ j.file }}</td><td>{{ j.direction }}</td><td class="num">{{ j.rows }}</td><td class="nowrap">{{ stamp(j.at) }}</td><td>{{ j.by }}</td>
+                  <td><span class="pill" [class.pill--green]="j.status === 'Completed'" [class.pill--red]="j.status === 'Failed'">{{ j.status }}</span></td></tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      </section>
+    }
+  }
+</div>
+
+@if (drawer()) {
+  <div class="backdrop" (click)="closeDrawer()"></div>
+  <aside class="drawer" role="dialog" aria-modal="true" [attr.aria-label]="drawer() === 'new' ? 'Create Template' : 'Edit Template'">
+    <div class="drawer-head">
+      <h2 class="grow">{{ drawer() === 'new' ? 'Create Template' : 'Edit Template' }}</h2>
+      <button type="button" class="icon-btn" (click)="closeDrawer()" aria-label="Close"><lucide-icon [img]="I.X" [size]="18" /></button>
+    </div>
+    <div class="drawer-body">
+      <div class="form-grid">
+        <label class="field span-2"><span class="field-label">Template Name <span class="req">*</span></span>
+          <input class="control" [class.invalid]="tried() && formErrors().name" [ngModel]="form().name" (ngModelChange)="patchForm({ name: $event })" />
+          @if (tried() && formErrors().name) { <span class="field-error">{{ formErrors().name }}</span> }
+        </label>
+        <label class="field"><span class="field-label">Category <span class="req">*</span></span>
+          <select class="control" [class.invalid]="tried() && formErrors().category" [ngModel]="form().category" (ngModelChange)="patchForm({ category: $event })">
+            <option value="">Select category</option>
+            @for (c of categories(); track c.name) { <option [value]="c.name">{{ c.name }}</option> }
+          </select>
+          @if (tried() && formErrors().category) { <span class="field-error">{{ formErrors().category }}</span> }
+        </label>
+        <label class="field"><span class="field-label">Applicable To <span class="req">*</span></span>
+          <select class="control" [ngModel]="form().applicableTo" (ngModelChange)="patchForm({ applicableTo: $event })">
+            @for (a of applicableTo; track a) { <option [value]="a">{{ a }}</option> }
+          </select>
+        </label>
+        <label class="field"><span class="field-label">Version <span class="req">*</span></span>
+          <input class="control" [class.invalid]="tried() && formErrors().version" [ngModel]="form().version" (ngModelChange)="patchForm({ version: $event })" />
+          @if (tried() && formErrors().version) { <span class="field-error">{{ formErrors().version }}</span> }
+        </label>
+        <label class="field"><span class="field-label">Status</span>
+          <select class="control" [ngModel]="form().status" (ngModelChange)="patchForm({ status: $event })">
+            @for (s of statuses; track s) { <option [value]="s">{{ s }}</option> }
+          </select>
+        </label>
+        <label class="field"><span class="field-label">SLA / Frequency</span>
+          <select class="control" [ngModel]="form().frequency" (ngModelChange)="patchForm({ frequency: $event })">
+            @for (f of frequencies; track f) { <option [value]="f">{{ f }}</option> }
+          </select>
+        </label>
+        <label class="field"><span class="field-label">Number of Items <span class="req">*</span></span>
+          <input class="control" type="number" min="1" [class.invalid]="tried() && formErrors().items" [ngModel]="form().items" (ngModelChange)="patchForm({ items: +$event })" />
+          @if (tried() && formErrors().items) { <span class="field-error">{{ formErrors().items }}</span> }
+        </label>
+        <label class="field span-2"><span class="field-label">Description</span>
+          <textarea class="control area" rows="4" [ngModel]="form().description" (ngModelChange)="patchForm({ description: $event })"></textarea>
+        </label>
+      </div>
+    </div>
+    <div class="drawer-foot">
+      <button type="button" class="btn btn-outline" (click)="resetForm()">Cancel</button>
+      <button type="button" class="btn btn-primary" (click)="save()">{{ drawer() === 'new' ? 'Create Template' : 'Save Changes' }}</button>
+    </div>
+  </aside>
+}
+
+<mk-toast />

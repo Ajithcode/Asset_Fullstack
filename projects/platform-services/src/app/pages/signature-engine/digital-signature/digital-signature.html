@@ -1,0 +1,222 @@
+<div class="mk">
+  <mk-page-head [crumbs]="crumbs" title="Signature Engine – Digital Signature" subtitle="Create, send, sign, and manage documents with secure, legally compliant digital signatures." [icon]="PenLine" />
+
+  <sps-signature-tabs [active]="tab()" (select)="tab.set($event)" />
+
+  @if (tab() === 'digital-signature') {
+    <div class="row" style="grid-template-columns: minmax(0, 1fr) auto">
+      <mk-kpis [items]="kpis()" />
+      <div class="kpi-action"><button type="button" class="btn btn-primary btn-lg" (click)="openNew()"><lucide-icon [img]="Plus" [size]="20" />New Signing Request</button></div>
+    </div>
+
+    <div class="row" style="grid-template-columns: minmax(0, 0.95fr) minmax(0, 1.2fr) minmax(0, 1.25fr)">
+      <!-- Left: request details + actions -->
+      <div class="stack">
+        <section class="card">
+          <div class="card-head">
+            <h2 class="card-title"><lucide-icon [img]="FileText" [size]="20" />Signing Request Details</h2>
+            <select class="select-sm" [ngModel]="selectedId()" (ngModelChange)="select($event)" aria-label="Signing request">
+              @for (r of requests(); track r.id) { <option [value]="r.id">{{ r.id }}</option> }
+            </select>
+          </div>
+          <dl class="kvs req-kvs">
+            <dt>Request ID</dt><dd>{{ req().id }}</dd>
+            <dt>Title</dt><dd>{{ req().title }}</dd>
+            <dt>Module</dt><dd><span class="pill pill--purple">{{ req().module }}</span></dd>
+            <dt>Related Record</dt><dd><a class="link" href="javascript:void(0)" (click)="$event.preventDefault()">{{ req().record }} <lucide-icon [img]="ExternalLink" [size]="14" /></a></dd>
+            <dt>Workflow</dt><dd>{{ req().workflow }}</dd>
+            <dt>Status</dt><dd><span class="status" [class]="'status status--' + statusTone[req().status]"><lucide-icon [img]="req().status === 'Completed' ? CircleCheck : req().status === 'In Progress' || req().status === 'Draft' ? Clock : CircleX" [size]="14" />{{ req().status }}</span></dd>
+            <dt>Created By</dt><dd>{{ req().createdBy }}</dd>
+            <dt>Created On</dt><dd>{{ req().createdOn }}</dd>
+          </dl>
+        </section>
+
+        <section class="card">
+          <div class="card-head"><h2 class="card-title"><lucide-icon [img]="Settings" [size]="20" />Actions</h2></div>
+          <div class="actions-grid">
+            <button type="button" class="btn btn-primary" (click)="sendForSignature()"><lucide-icon [img]="Send" [size]="16" />{{ req().status === 'In Progress' ? 'Send Reminder' : 'Send for Signature' }}</button>
+            <button type="button" class="btn btn-outline" (click)="downloadSigned()"><lucide-icon [img]="Download" [size]="16" />Download Signed Copy</button>
+            <button type="button" class="btn btn-outline" (click)="historyOpen.set(true)"><lucide-icon [img]="History" [size]="16" />View History</button>
+            <button type="button" class="btn btn-outline" (click)="cancelRequest()"><lucide-icon [img]="X" [size]="16" />Cancel Request</button>
+          </div>
+          @if (confirmCancel()) {
+            <div class="confirm" style="margin-top:10px">
+              <span class="grow">Cancel {{ req().id }}? Pending signers will be notified.</span>
+              <button type="button" class="btn btn-danger btn-sm" (click)="doCancel()">Yes, cancel</button>
+              <button type="button" class="btn btn-outline btn-sm" (click)="confirmCancel.set(false)">No</button>
+            </div>
+          }
+        </section>
+      </div>
+
+      <!-- Middle: document preview -->
+      @if (fullscreen()) { <div class="backdrop" (click)="fullscreen.set(false)"></div> }
+      <section class="card doc-card" [class.fs]="fullscreen()">
+        <div class="card-head">
+          <h2 class="card-title"><lucide-icon [img]="FileText" [size]="20" />Document Preview</h2>
+          <div class="inline">
+            <button type="button" class="icon-btn" [disabled]="docPage() <= 1" (click)="docPage.set(docPage() - 1)" aria-label="Previous page"><lucide-icon [img]="ChevronLeft" [size]="16" /></button>
+            <span class="pg">{{ docPage() }}/{{ req().pages }}</span>
+            <button type="button" class="icon-btn" [disabled]="docPage() >= req().pages" (click)="docPage.set(docPage() + 1)" aria-label="Next page"><lucide-icon [img]="ChevronRight" [size]="16" /></button>
+            <button type="button" class="icon-btn" (click)="downloadSigned()" aria-label="Download"><lucide-icon [img]="Download" [size]="18" /></button>
+            <button type="button" class="icon-btn" (click)="fullscreen.set(!fullscreen())" [attr.aria-label]="fullscreen() ? 'Exit full screen' : 'Full screen'"><lucide-icon [img]="fullscreen() ? Minimize : Maximize" [size]="18" /></button>
+          </div>
+        </div>
+        <sps-mock-doc [title]="req().document" [page]="docPage()" [pages]="req().pages" [full]="fullscreen()">
+          @if (docPage() === req().pages || docPage() === 1) {
+            <div class="sig-boxes">
+              @for (s of req().signers.slice(0, 2); track s.email) {
+                <div class="sig-box">
+                  <span class="sig-cap">Signed by ({{ s.role }})</span>
+                  @if (s.status === 'Signed') {
+                    <span class="sig-script">{{ s.name }}</span>
+                    <lucide-icon class="sig-ok" [img]="CircleCheck" [size]="18" />
+                    <b>{{ s.name }}</b><small>{{ s.at }}</small>
+                  } @else {
+                    <span class="sig-wait" [class.c-bad]="s.status === 'Declined'">{{ s.status === 'Declined' ? 'Declined' : 'Awaiting signature' }}</span>
+                    <b>{{ s.name }}</b><small>&nbsp;</small>
+                  }
+                </div>
+              }
+            </div>
+          }
+        </sps-mock-doc>
+      </section>
+
+      <!-- Right: signers, e-signature, audit -->
+      <div class="stack">
+        <section class="card">
+          <div class="card-head"><h2 class="card-title"><lucide-icon [img]="Users" [size]="20" />Signers &amp; Status</h2></div>
+          <ol class="signers">
+            @for (s of req().signers; track s.email; let i = $index; let last = $last) {
+              <li>
+                <span class="sn">{{ i + 1 }}</span>
+                <div class="grow"><b>{{ s.name }} ({{ s.role }})</b><span class="cell-sub">{{ s.email }}</span></div>
+                <div class="sig-state">
+                  <span class="status" [class]="'status status--' + (s.status === 'Signed' ? 'green' : s.status === 'Declined' ? 'red' : 'amber')">
+                    <lucide-icon [img]="s.status === 'Signed' ? CircleCheck : s.status === 'Declined' ? CircleX : Clock" [size]="13" />{{ s.status }}
+                  </span>
+                  @if (s.at) { <small>{{ s.at }}</small> }
+                  @if (s.status === 'Pending' && req().status === 'In Progress') {
+                    <span class="inline" style="gap:4px">
+                      <button type="button" class="btn btn-primary btn-sm" (click)="sign(i)">Sign</button>
+                      <button type="button" class="icon-btn" (click)="remind(s)" aria-label="Send reminder"><lucide-icon [img]="Bell" [size]="15" /></button>
+                    </span>
+                  }
+                </div>
+              </li>
+              @if (!last) { <li class="arrow"><lucide-icon [img]="ArrowDown" [size]="15" /></li> }
+            }
+          </ol>
+        </section>
+
+        <section class="card">
+          <div class="card-head"><h2 class="card-title"><lucide-icon [img]="PenLine" [size]="20" />E-Signature Details</h2></div>
+          <dl class="kvs esig">
+            <dt>Signature Type</dt><dd>{{ esign.type }}</dd>
+            <dt>Certificate Provider</dt><dd>{{ esign.provider }}</dd>
+            <dt>Signing Method</dt><dd>{{ esign.method }}</dd>
+            <dt>Time Stamp</dt><dd>{{ esign.timestamp }}</dd>
+            <dt>Document Hash (SHA-256)</dt>
+            <dd class="between"><span class="mono" [title]="req().hash">{{ shortHash(req().hash) }}</span><button type="button" class="icon-btn c-accent" (click)="copyHash()" aria-label="Copy hash"><lucide-icon [img]="Copy" [size]="15" /></button></dd>
+            <dt>Compliance</dt><dd><span class="inline" style="gap:6px"><lucide-icon class="tick" [img]="CircleCheck" [size]="16" />{{ esign.compliance }}</span></dd>
+          </dl>
+        </section>
+
+        <section class="card">
+          <div class="card-head">
+            <h2 class="card-title"><lucide-icon [img]="History" [size]="20" />Audit Trail</h2>
+            <button type="button" class="link" (click)="historyOpen.set(true)">View Full Log</button>
+          </div>
+          <ul class="audit">
+            @for (a of req().audit.slice(-4); track $index) {
+              <li><span class="dot"></span><span class="nowrap">{{ a.at }}</span><span>{{ a.text }} @if (a.done) { <span class="status status--green">Completed</span> }</span></li>
+            }
+          </ul>
+        </section>
+      </div>
+    </div>
+  } @else {
+    <sps-signature-extra [tab]="tab()" />
+  }
+</div>
+
+@if (historyOpen()) {
+  <div class="backdrop" (click)="historyOpen.set(false)"></div>
+  <aside class="drawer" role="dialog" aria-label="Request history">
+    <div class="drawer-head">
+      <h2 class="grow">History – {{ req().id }}</h2>
+      <button type="button" class="icon-btn" (click)="historyOpen.set(false)" aria-label="Close"><lucide-icon [img]="X" [size]="18" /></button>
+    </div>
+    <div class="drawer-body">
+      <ul class="vtl">
+        @for (a of req().audit; track $index; let last = $last) {
+          <li [class.done]="!last || req().status === 'Completed'" [class.current]="last && req().status !== 'Completed'">
+            <span class="vtl-dot">@if (!last || req().status === 'Completed') { <lucide-icon [img]="Check" [size]="13" [strokeWidth]="3" /> }</span>
+            <div><b>{{ a.text }}</b>@if (a.done) { <span class="status status--green" style="margin-left:6px">Completed</span> }<span class="cell-sub">{{ a.at }}</span></div>
+          </li>
+        }
+      </ul>
+    </div>
+  </aside>
+}
+
+@if (drawerOpen()) {
+  <div class="backdrop" (click)="drawerOpen.set(false)"></div>
+  <aside class="drawer" role="dialog" aria-label="New Signing Request">
+    <div class="drawer-head">
+      <h2 class="grow">New Signing Request</h2>
+      <button type="button" class="icon-btn" (click)="drawerOpen.set(false)" aria-label="Close"><lucide-icon [img]="X" [size]="18" /></button>
+    </div>
+    <div class="drawer-body">
+      <div class="form-grid">
+        <label class="field span-2"><span class="field-label">Title <span class="req">*</span></span>
+          <input class="control" [class.invalid]="tried() && !form().title.trim()" [ngModel]="form().title" (ngModelChange)="setForm('title', $event)" placeholder="e.g. AMC Agreement – Chiller" />
+          @if (tried() && !form().title.trim()) { <span class="field-error">Title is required</span> }
+        </label>
+        <label class="field"><span class="field-label">Module <span class="req">*</span></span>
+          <select class="control" [class.invalid]="tried() && !form().module" [ngModel]="form().module" (ngModelChange)="setForm('module', $event)">
+            <option value="">Select module</option>
+            @for (m of modules; track m) { <option [value]="m">{{ m }}</option> }
+          </select>
+          @if (tried() && !form().module) { <span class="field-error">Module is required</span> }
+        </label>
+        <label class="field"><span class="field-label">Workflow</span>
+          <select class="control" [ngModel]="form().workflow" (ngModelChange)="setForm('workflow', $event)">
+            @for (w of workflows; track w) { <option [value]="w">{{ w }}</option> }
+          </select>
+        </label>
+        <label class="field"><span class="field-label">Document <span class="req">*</span></span>
+          <input class="control" [class.invalid]="tried() && !form().document.trim()" [ngModel]="form().document" (ngModelChange)="setForm('document', $event)" placeholder="e.g. Annual Maintenance Contract" />
+          @if (tried() && !form().document.trim()) { <span class="field-error">Document is required</span> }
+        </label>
+        <label class="field"><span class="field-label">Related Record</span>
+          <input class="control" [ngModel]="form().record" (ngModelChange)="setForm('record', $event)" placeholder="e.g. AST-000873 (Asset)" />
+        </label>
+        <div class="form-section">Signers (signing order)</div>
+        @for (s of form().signers; track $index; let i = $index) {
+          <div class="span-2 signer-row">
+            <span class="sn">{{ i + 1 }}</span>
+            <label class="field grow"><span class="field-label">Name <span class="req">*</span></span>
+              <input class="control" [class.invalid]="tried() && signerErrors()[i]?.name" [ngModel]="s.name" (ngModelChange)="setSigner(i, 'name', $event)" />
+              @if (tried() && signerErrors()[i]?.name) { <span class="field-error">Name is required</span> }
+            </label>
+            <label class="field grow"><span class="field-label">Email <span class="req">*</span></span>
+              <input class="control" type="email" [class.invalid]="tried() && signerErrors()[i]?.email" [ngModel]="s.email" (ngModelChange)="setSigner(i, 'email', $event)" />
+              @if (tried() && signerErrors()[i]?.email) { <span class="field-error">Enter a valid email</span> }
+            </label>
+            <button type="button" class="icon-btn" [disabled]="form().signers.length <= 1" (click)="removeSigner(i)" aria-label="Remove signer"><lucide-icon [img]="Trash2" [size]="16" /></button>
+          </div>
+        }
+        <div class="span-2"><button type="button" class="btn btn-accent-outline btn-sm" (click)="addSigner()"><lucide-icon [img]="Plus" [size]="14" />Add Signer</button></div>
+      </div>
+    </div>
+    <div class="drawer-foot">
+      <button type="button" class="btn btn-outline" (click)="drawerOpen.set(false)">Cancel</button>
+      <button type="button" class="btn btn-outline" (click)="create(false)">Save as Draft</button>
+      <button type="button" class="btn btn-primary" (click)="create(true)"><lucide-icon [img]="Send" [size]="16" />Send for Signature</button>
+    </div>
+  </aside>
+}
+
+<mk-toast />

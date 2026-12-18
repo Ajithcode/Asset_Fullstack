@@ -1,0 +1,264 @@
+@switch (key()) {
+  <!-- ===== Connectors ===== -->
+  @case ('connectors') {
+    <mk-card [title]="title()" [icon]="icon()" [note]="conEnabled() + ' of ' + store.connectors().length + ' enabled'">
+      <div card-actions><button type="button" class="btn btn-primary btn-sm" (click)="conAdding.set(!conAdding())"><lucide-icon [img]="Plus" [size]="16" />Add Connector</button></div>
+      @if (conAdding()) {
+        <div class="sec-form">
+          <label class="field"><span class="field-label">Connector Name <span class="req">*</span></span>
+            <input class="control" [class.invalid]="conErrors()['name']" [(ngModel)]="conForm.name" placeholder="e.g. Maximo REST Connector" />
+            @if (conErrors()['name']) { <span class="field-error">{{ conErrors()['name'] }}</span> }
+          </label>
+          <label class="field"><span class="field-label">Target System <span class="req">*</span></span>
+            <input class="control" [class.invalid]="conErrors()['system']" [(ngModel)]="conForm.system" placeholder="e.g. IBM Maximo" />
+            @if (conErrors()['system']) { <span class="field-error">{{ conErrors()['system'] }}</span> }
+          </label>
+          <label class="field"><span class="field-label">Protocol</span>
+            <select class="control" [(ngModel)]="conForm.type">@for (t of connectorTypes; track t) { <option [value]="t">{{ t }}</option> }</select>
+          </label>
+          <div class="sec-form-actions"><button type="button" class="btn btn-outline btn-sm" (click)="cancelConnector()">Cancel</button><button type="button" class="btn btn-primary btn-sm" (click)="addConnector()">Add</button></div>
+        </div>
+      }
+      <div class="toolbar">
+        <div class="search"><lucide-icon [img]="Search" [size]="16" /><input placeholder="Search connectors (name, system, protocol)..." [ngModel]="conQuery()" (ngModelChange)="conQuery.set($event)" /></div>
+        <select class="select-sm" [ngModel]="conHealth()" (ngModelChange)="conHealth.set($event)" aria-label="Health">
+          <option value="">All Health</option><option>Healthy</option><option>Degraded</option><option>Down</option>
+        </select>
+      </div>
+      <div class="table-scroll">
+        <table class="tbl">
+          <thead><tr><th>Connector</th><th>System</th><th>Protocol</th><th>Version</th><th>Health</th><th>Last Check</th><th>Enabled</th><th class="right">Actions</th></tr></thead>
+          <tbody>
+            @for (c of conRows(); track c.id) {
+              <tr>
+                <td><strong>{{ c.name }}</strong><span class="cell-sub">{{ c.id }}</span></td>
+                <td>{{ c.system }}</td>
+                <td><span class="pill pill--purple">{{ c.type }}</span></td>
+                <td>v{{ c.version }}</td>
+                <td><span class="status" [class]="'status status--' + (c.health === 'Healthy' ? 'green' : c.health === 'Degraded' ? 'amber' : 'red')">{{ c.health }}</span></td>
+                <td class="nowrap">{{ c.lastCheck }}</td>
+                <td><label class="switch"><input type="checkbox" [checked]="c.enabled" (change)="toggleConnector(c)" [attr.aria-label]="'Enable ' + c.name" /><span class="track"></span></label></td>
+                <td class="right nowrap">
+                  <button type="button" class="btn btn-accent-outline btn-sm" (click)="testConnector(c)"><lucide-icon [img]="Zap" [size]="14" />Test</button>
+                  <button type="button" class="icon-btn" (click)="removeConnector(c)" [attr.aria-label]="'Remove ' + c.name"><lucide-icon [img]="Trash2" [size]="16" /></button>
+                </td>
+              </tr>
+            } @empty { <tr><td colspan="8" class="empty">No connectors match the filters.</td></tr> }
+          </tbody>
+        </table>
+      </div>
+    </mk-card>
+  }
+
+  <!-- ===== Data Mapping ===== -->
+  @case ('data-mapping') {
+    <mk-card [title]="title()" [icon]="icon()" [note]="store.mappings().length + ' field mappings'">
+      <div card-actions><button type="button" class="btn btn-outline btn-sm" (click)="exportMappings()"><lucide-icon [img]="Download" [size]="16" />Export</button></div>
+      <div class="sec-form">
+        <label class="field"><span class="field-label">Asset360 Field <span class="req">*</span></span>
+          <input class="control" [class.invalid]="mapErrors()['source']" [(ngModel)]="mapForm.source" placeholder="e.g. Serial Number" />
+          @if (mapErrors()['source']) { <span class="field-error">{{ mapErrors()['source'] }}</span> }
+        </label>
+        <label class="field"><span class="field-label">External Field <span class="req">*</span></span>
+          <input class="control" [class.invalid]="mapErrors()['target']" [(ngModel)]="mapForm.target" placeholder="e.g. SERIAL_NO" />
+          @if (mapErrors()['target']) { <span class="field-error">{{ mapErrors()['target'] }}</span> }
+        </label>
+        <label class="field"><span class="field-label">System</span>
+          <select class="control" [(ngModel)]="mapForm.system">@for (s of mapSystems(); track s) { <option [value]="s">{{ s }}</option> }</select>
+        </label>
+        <label class="field"><span class="field-label">Transformation</span>
+          <select class="control" [(ngModel)]="mapForm.transformation">@for (t of transformations; track t) { <option [value]="t">{{ t }}</option> }</select>
+        </label>
+        <div class="sec-form-actions"><button type="button" class="btn btn-primary btn-sm" (click)="addMapping()"><lucide-icon [img]="Plus" [size]="16" />Add Mapping</button></div>
+      </div>
+      <div class="toolbar">
+        <div class="search"><lucide-icon [img]="Search" [size]="16" /><input placeholder="Search fields..." [ngModel]="mapQuery()" (ngModelChange)="mapQuery.set($event)" /></div>
+        <select class="select-sm" [ngModel]="mapSystem()" (ngModelChange)="mapSystem.set($event)" aria-label="System">
+          <option value="">All Systems</option>@for (s of mapSystems(); track s) { <option [value]="s">{{ s }}</option> }
+        </select>
+      </div>
+      <div class="table-scroll">
+        <table class="tbl">
+          <thead><tr><th>Asset360 Field</th><th></th><th>External Field</th><th>System</th><th>Transformation</th><th class="right">Actions</th></tr></thead>
+          <tbody>
+            @for (m of mapRows(); track m.id) {
+              <tr>
+                <td><strong>{{ m.source }}</strong></td>
+                <td class="t-accent">↔</td>
+                <td><code>{{ m.target }}</code></td>
+                <td>{{ m.system }}</td>
+                <td><span class="pill" [class.pill--purple]="m.transformation !== 'Direct'" [class.pill--green]="m.transformation === 'Direct'">{{ m.transformation }}</span></td>
+                <td class="right"><button type="button" class="icon-btn" (click)="removeMapping(m)" [attr.aria-label]="'Remove mapping ' + m.source"><lucide-icon [img]="Trash2" [size]="16" /></button></td>
+              </tr>
+            } @empty { <tr><td colspan="6" class="empty">No mappings match the filters.</td></tr> }
+          </tbody>
+        </table>
+      </div>
+    </mk-card>
+  }
+
+  <!-- ===== Integration Flows ===== -->
+  @case ('integration-flows') {
+    <mk-card [title]="title()" [icon]="icon()" [note]="flowActive() + ' active · ' + (store.flows().length - flowActive()) + ' paused'">
+      <div card-actions><button type="button" class="btn btn-primary btn-sm" (click)="flowAdding.set(!flowAdding())"><lucide-icon [img]="Plus" [size]="16" />Create Flow</button></div>
+      @if (flowAdding()) {
+        <div class="sec-form">
+          <label class="field"><span class="field-label">Flow Name <span class="req">*</span></span>
+            <input class="control" [class.invalid]="flowErrors()['name']" [(ngModel)]="flowForm.name" placeholder="e.g. Sync Vendors" />
+            @if (flowErrors()['name']) { <span class="field-error">{{ flowErrors()['name'] }}</span> }
+          </label>
+          <label class="field"><span class="field-label">System <span class="req">*</span></span>
+            <input class="control" [class.invalid]="flowErrors()['system']" [(ngModel)]="flowForm.system" placeholder="e.g. SAP S/4HANA" />
+            @if (flowErrors()['system']) { <span class="field-error">{{ flowErrors()['system'] }}</span> }
+          </label>
+          <label class="field"><span class="field-label">Trigger</span>
+            <select class="control" [(ngModel)]="flowForm.trigger">@for (t of triggers; track t) { <option [value]="t">{{ t }}</option> }</select>
+          </label>
+          <div class="sec-form-actions"><button type="button" class="btn btn-outline btn-sm" (click)="flowAdding.set(false)">Cancel</button><button type="button" class="btn btn-primary btn-sm" (click)="addFlow()">Create</button></div>
+        </div>
+      }
+      <div class="table-scroll">
+        <table class="tbl">
+          <thead><tr><th>Flow</th><th>System</th><th>Trigger</th><th class="num">Steps</th><th>Last Run</th><th>Status</th><th class="right">Actions</th></tr></thead>
+          <tbody>
+            @for (f of store.flows(); track f.id) {
+              <tr>
+                <td><strong>{{ f.name }}</strong><span class="cell-sub">{{ f.id }}</span></td>
+                <td>{{ f.system }}</td>
+                <td><span class="pill" [class.pill--blue]="f.trigger === 'Scheduled'" [class.pill--sky]="f.trigger === 'Event-based'" [class.pill--purple]="f.trigger === 'Real-time'">{{ f.trigger }}</span></td>
+                <td class="num">{{ f.steps }}</td>
+                <td class="nowrap">{{ f.lastRun }}</td>
+                <td><span class="status" [class]="'status status--' + (f.status === 'Active' ? 'green' : 'amber')">{{ f.status }}</span></td>
+                <td class="right nowrap">
+                  <button type="button" class="btn btn-accent-outline btn-sm" (click)="runFlow(f)"><lucide-icon [img]="Play" [size]="14" />Run now</button>
+                  <button type="button" class="icon-btn" (click)="toggleFlow(f)" [attr.aria-label]="(f.status === 'Active' ? 'Pause ' : 'Resume ') + f.name">
+                    <lucide-icon [img]="f.status === 'Active' ? Pause : Play" [size]="16" />
+                  </button>
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    </mk-card>
+  }
+
+  <!-- ===== Message Broker ===== -->
+  @case ('message-broker') {
+    <div class="row" style="grid-template-columns: minmax(0, 2fr) minmax(0, 1fr)">
+      <mk-card [title]="title()" [icon]="icon()" note="Topics & queues">
+        <div class="tiles" style="--tiles: 4; margin-bottom: 12px">
+          <div class="tile"><span class="tile-label">Topics / Queues</span><span class="tile-box">{{ store.topics().length }}</span></div>
+          <div class="tile"><span class="tile-label">Throughput</span><span class="tile-box">{{ num(throughput()) }}/min</span></div>
+          <div class="tile"><span class="tile-label">Consumers</span><span class="tile-box">{{ consumers() }}</span></div>
+          <div class="tile"><span class="tile-label">Lagging</span><span class="tile-box" [class.warn]="lagging() > 0" [class.good]="lagging() === 0">{{ lagging() }}</span></div>
+        </div>
+        <div class="table-scroll">
+          <table class="tbl">
+            <thead><tr><th>Name</th><th>Type</th><th class="num">Msgs / min</th><th class="num">Consumers</th><th class="num">Lag</th><th class="num">Published</th><th class="right">Actions</th></tr></thead>
+            <tbody>
+              @for (t of store.topics(); track t.name) {
+                <tr>
+                  <td><code>{{ t.name }}</code></td>
+                  <td><span class="pill" [class.pill--purple]="t.kind === 'Topic'" [class.pill--blue]="t.kind === 'Queue'">{{ t.kind }}</span></td>
+                  <td class="num">{{ num(t.ratePerMin) }}</td>
+                  <td class="num">{{ t.consumers }}</td>
+                  <td class="num" [class.t-bad]="t.lag >= 1000" [class.t-warn]="t.lag >= 100 && t.lag < 1000">{{ num(t.lag) }}</td>
+                  <td class="num">{{ num(t.published) }}</td>
+                  <td class="right">@if (t.lag > 0) { <button type="button" class="link" (click)="drain(t.name)">Catch up</button> } @else { <span class="muted">—</span> }</td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      </mk-card>
+      <mk-card title="Publish Test Message" [icon]="Send">
+        <div class="stack" style="gap: 12px">
+          <label class="field"><span class="field-label">Topic / Queue</span>
+            <select class="control" [(ngModel)]="pubTopic">@for (t of store.topics(); track t.name) { <option [value]="t.name">{{ t.name }}</option> }</select>
+          </label>
+          <label class="field"><span class="field-label">Payload (JSON) <span class="req">*</span></span>
+            <textarea class="control sec-textarea" [class.invalid]="pubError()" rows="7" [(ngModel)]="pubPayload"></textarea>
+            @if (pubError()) { <span class="field-error">{{ pubError() }}</span> }
+          </label>
+          <button type="button" class="btn btn-primary" (click)="publish()"><lucide-icon [img]="Send" [size]="16" />Publish</button>
+        </div>
+      </mk-card>
+    </div>
+  }
+
+  <!-- ===== Logs & Monitoring ===== -->
+  @case ('logs') {
+    <mk-card [title]="title()" [icon]="icon()" [note]="scopedLogs().length + ' entries'">
+      <div card-actions><button type="button" class="btn btn-outline btn-sm" (click)="exportLogs()"><lucide-icon [img]="Download" [size]="16" />Export</button></div>
+      <div class="tiles" style="--tiles: 3; margin-bottom: 12px">
+        <div class="tile"><span class="tile-label">Info</span><span class="tile-box good">{{ logCount('INFO') }}</span></div>
+        <div class="tile"><span class="tile-label">Warnings</span><span class="tile-box warn">{{ logCount('WARN') }}</span></div>
+        <div class="tile"><span class="tile-label">Errors</span><span class="tile-box bad">{{ logCount('ERROR') }}</span></div>
+      </div>
+      <div class="toolbar">
+        <div class="search"><lucide-icon [img]="Search" [size]="16" /><input placeholder="Search source or message..." [ngModel]="logQuery()" (ngModelChange)="logQuery.set($event)" /></div>
+        <select class="select-sm" [ngModel]="logLevel()" (ngModelChange)="logLevel.set($event)" aria-label="Level">
+          <option value="">All Levels</option><option>INFO</option><option>WARN</option><option>ERROR</option>
+        </select>
+      </div>
+      <div class="table-scroll">
+        <table class="tbl">
+          <thead><tr><th>Time</th><th>Level</th><th>Source</th><th>Message</th><th class="num">Duration</th></tr></thead>
+          <tbody>
+            @for (l of logRows(); track $index) {
+              <tr>
+                <td class="nowrap">{{ l.time }}</td>
+                <td><span class="status" [class]="'status status--' + (l.level === 'INFO' ? 'blue' : l.level === 'WARN' ? 'amber' : 'red')">{{ l.level }}</span></td>
+                <td>{{ l.source }}</td>
+                <td>{{ l.message }}</td>
+                <td class="num">{{ duration(l.ms) }}</td>
+              </tr>
+            } @empty { <tr><td colspan="5" class="empty">No log entries match the filters.</td></tr> }
+          </tbody>
+        </table>
+      </div>
+    </mk-card>
+  }
+
+  <!-- ===== Settings ===== -->
+  @case ('settings') {
+    <mk-card [title]="title()" [icon]="icon()" note="Engine-wide defaults">
+      <div class="form-grid">
+        <div class="form-section">Runtime</div>
+        <label class="field"><span class="field-label">Environment</span>
+          <select class="control" [(ngModel)]="setForm.environment"><option>Production</option><option>Staging</option><option>Development</option></select>
+        </label>
+        <label class="field"><span class="field-label">Request Timeout <span class="req">*</span></span>
+          <div class="input-suffix"><input class="control" type="number" [class.invalid]="setErrors()['timeout']" [(ngModel)]="setForm.timeoutSec" /><span>sec</span></div>
+          @if (setErrors()['timeout']) { <span class="field-error">{{ setErrors()['timeout'] }}</span> }
+        </label>
+        <label class="field"><span class="field-label">Retry Attempts <span class="req">*</span></span>
+          <input class="control" type="number" [class.invalid]="setErrors()['retries']" [(ngModel)]="setForm.retries" />
+          @if (setErrors()['retries']) { <span class="field-error">{{ setErrors()['retries'] }}</span> }
+        </label>
+        <label class="field"><span class="field-label">Retry Backoff</span>
+          <select class="control" [(ngModel)]="setForm.backoff"><option>Fixed</option><option>Linear</option><option>Exponential</option></select>
+        </label>
+        <label class="field"><span class="field-label">Default Rate Limit <span class="req">*</span></span>
+          <div class="input-suffix"><input class="control" type="number" [class.invalid]="setErrors()['rate']" [(ngModel)]="setForm.rateLimit" /><span>req / min</span></div>
+          @if (setErrors()['rate']) { <span class="field-error">{{ setErrors()['rate'] }}</span> }
+        </label>
+        <label class="field"><span class="field-label">Alert Email <span class="req">*</span></span>
+          <input class="control" type="email" [class.invalid]="setErrors()['email']" [(ngModel)]="setForm.alertEmail" />
+          @if (setErrors()['email']) { <span class="field-error">{{ setErrors()['email'] }}</span> }
+        </label>
+        <div class="form-section">Logging & Reliability</div>
+        <div class="span-2 sec-switches">
+          <label class="switch"><input type="checkbox" [(ngModel)]="setForm.auditLogging" /><span class="track"></span>Audit logging</label>
+          <label class="switch"><input type="checkbox" [(ngModel)]="setForm.payloadLogging" /><span class="track"></span>Log request / response payloads</label>
+          <label class="switch"><input type="checkbox" [(ngModel)]="setForm.deadLetter" /><span class="track"></span>Dead-letter queue for failed messages</label>
+        </div>
+      </div>
+      <div class="sec-foot">
+        <button type="button" class="btn btn-outline" (click)="resetSettings()">Cancel</button>
+        <button type="button" class="btn btn-primary" (click)="saveSettings()">Save Settings</button>
+      </div>
+    </mk-card>
+  }
+}

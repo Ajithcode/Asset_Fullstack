@@ -1,0 +1,198 @@
+<div class="mk">
+  <mk-page-head [crumbs]="crumbs" title="Signature Engine – Approval" subtitle="Configure multi-level approval workflows, review documents, and approve/reject with digital signature and audit trail." [icon]="PenLine" />
+
+  <sps-signature-tabs [active]="tab()" (select)="tab.set($event)" />
+
+  @if (tab() === 'approval') {
+    <div class="row" style="grid-template-columns: minmax(0, 1fr) auto">
+      <mk-kpis [items]="kpis()" />
+      <div class="kpi-action"><button type="button" class="btn btn-primary btn-lg" (click)="openNew()"><lucide-icon [img]="Plus" [size]="20" />New Approval Request</button></div>
+    </div>
+
+    <div class="row" style="grid-template-columns: minmax(0, 1fr) minmax(0, 0.95fr) minmax(0, 1.1fr)">
+      <!-- Requests -->
+      <section class="card">
+        <div class="card-head">
+          <h2 class="card-title"><lucide-icon [img]="FileText" [size]="20" />Approval Requests</h2>
+          <button type="button" class="icon-btn" (click)="exportCsv()" title="Export CSV" aria-label="Export CSV"><lucide-icon [img]="Download" [size]="18" /></button>
+        </div>
+        <div class="toolbar">
+          <div class="search">
+            <lucide-icon [img]="Search" [size]="16" />
+            <input type="search" placeholder="Search requests..." [ngModel]="query()" (ngModelChange)="setQuery($event)" aria-label="Search requests" />
+          </div>
+          <select class="select-sm" [ngModel]="statusFilter()" (ngModelChange)="setStatus($event)" aria-label="Status">
+            <option value="">All Status</option><option>Pending</option><option>Approved</option><option>Rejected</option><option>Sent Back</option>
+          </select>
+        </div>
+        <div class="table-scroll">
+          <table class="tbl">
+            <thead><tr><th></th><th>Request ID</th><th>Title / Document</th><th>Status</th></tr></thead>
+            <tbody>
+              @for (r of pageRows(); track r.id) {
+                <tr class="clickable" [class.selected]="r.id === selectedId()" (click)="select(r.id)">
+                  <td><input type="checkbox" [checked]="r.id === selectedId()" (click)="$event.stopPropagation(); select(r.id)" [attr.aria-label]="'Select ' + r.id" /></td>
+                  <td class="nowrap">{{ r.id }}</td>
+                  <td>{{ r.document }}</td>
+                  <td>
+                    <span class="status" [class]="'status status--' + statusTone[r.status]">
+                      <lucide-icon [img]="r.status === 'Approved' ? CircleCheck : r.status === 'Rejected' ? CircleX : r.status === 'Pending' ? Hourglass : Undo2" [size]="14" />{{ r.status }}
+                    </span>
+                  </td>
+                </tr>
+              } @empty { <tr><td colspan="4" class="empty">No requests match the filters</td></tr> }
+            </tbody>
+          </table>
+        </div>
+        <div class="pager">
+          <span>{{ rangeLabel() }}</span>
+          <div class="pages">
+            <button type="button" [disabled]="page() <= 1" (click)="goPage(page() - 1)" aria-label="Previous page"><lucide-icon [img]="ChevronLeft" [size]="16" /></button>
+            @for (p of pages(); track p) { <button type="button" [class.on]="p === page()" (click)="goPage(p)">{{ p }}</button> }
+            <button type="button" [disabled]="page() >= pageCount()" (click)="goPage(page() + 1)" aria-label="Next page"><lucide-icon [img]="ChevronRight" [size]="16" /></button>
+          </div>
+        </div>
+      </section>
+
+      @if (req(); as r) {
+        <!-- Document preview -->
+        @if (fullscreen()) { <div class="backdrop" (click)="fullscreen.set(false)"></div> }
+        <section class="card doc-card" [class.fs]="fullscreen()">
+          <div class="card-head"><h2 class="card-title"><lucide-icon [img]="FileText" [size]="20" />Document Preview – {{ r.document }}</h2></div>
+          <div class="viewer-bar">
+            <button type="button" class="icon-btn" [disabled]="docPage() <= 1" (click)="docPage.set(docPage() - 1)" aria-label="Previous page"><lucide-icon [img]="ChevronLeft" [size]="16" /></button>
+            <span class="pg">{{ docPage() }}/{{ r.pages }}</span>
+            <button type="button" class="icon-btn" [disabled]="docPage() >= r.pages" (click)="docPage.set(docPage() + 1)" aria-label="Next page"><lucide-icon [img]="ChevronRight" [size]="16" /></button>
+            <select class="select-sm" [ngModel]="zoom()" (ngModelChange)="zoom.set(+$event)" aria-label="Zoom">
+              @for (z of zooms; track z) { <option [ngValue]="z">{{ z }}%</option> }
+            </select>
+            <button type="button" class="icon-btn" (click)="zoomIn()" aria-label="Zoom in"><lucide-icon [img]="ZoomIn" [size]="18" /></button>
+            <button type="button" class="icon-btn" (click)="download()" aria-label="Download"><lucide-icon [img]="Download" [size]="18" /></button>
+            <button type="button" class="icon-btn" (click)="fullscreen.set(!fullscreen())" [attr.aria-label]="fullscreen() ? 'Exit full screen' : 'Full screen'"><lucide-icon [img]="fullscreen() ? Minimize : Maximize" [size]="18" /></button>
+          </div>
+          <sps-mock-doc [title]="r.docTitle" [page]="docPage()" [pages]="r.pages" [zoom]="zoom()" [table]="true" [full]="fullscreen()">
+            @if (r.status !== 'Sent Back') {
+              <div class="doc-stamp" [class.ghost]="r.status === 'Pending'" [title]="r.status === 'Pending' ? 'Stamp applied on approval' : ''">
+                <sps-stamp-view [look]="r.status === 'Rejected' ? rejectedLook : approvedLook" [name]="r.approver" [date]="r.stampAt" [rotate]="-7" [scale]="0.8" />
+              </div>
+            }
+          </sps-mock-doc>
+          @if (r.status === 'Pending') { <p class="muted center" style="margin:8px 0 0">Faded stamp shows how the approval stamp will be applied.</p> }
+        </section>
+
+        <!-- Workflow, details, actions -->
+        <div class="stack">
+          <section class="card">
+            <div class="card-head"><h2 class="card-title"><lucide-icon [img]="Workflow" [size]="20" />Approval Workflow</h2></div>
+            <ol class="wf" [style.--steps]="r.steps.length">
+              @for (s of r.steps; track $index) {
+                <li [class]="s.state" [class.bad]="s.label === 'Rejected'">
+                  <span class="wf-dot">@if (s.state === 'done') { <lucide-icon [img]="s.label === 'Rejected' ? X : Check" [size]="16" [strokeWidth]="3" /> }</span>
+                  <b>{{ s.label }}</b>
+                  @if (s.by) { <span>by {{ s.by }}</span> }
+                  @if (s.at) { <small>{{ s.at }}</small> }
+                  @if (s.note) { <small class="wf-note">{{ s.note }}</small> }
+                </li>
+              }
+            </ol>
+          </section>
+
+          <section class="card">
+            <div class="card-head"><h2 class="card-title"><lucide-icon [img]="Info" [size]="20" />Approval Details</h2></div>
+            <div class="details">
+              <div><span class="d-label">Request ID</span><span>{{ r.id }}</span></div>
+              <div><span class="d-label">Document</span><button type="button" class="link inline" style="gap:5px" (click)="openDoc()">{{ r.document }}<lucide-icon [img]="ExternalLink" [size]="14" /></button></div>
+              <div><span class="d-label">Module</span><span><span class="pill pill--purple">{{ r.module }}</span></span></div>
+              <div><span class="d-label">Workflow</span><span>{{ r.workflow }}</span></div>
+              <div><span class="d-label">Current Approver</span><span>{{ r.approver }}</span></div>
+              <div><span class="d-label">Due Date</span><span class="inline" style="gap:6px"><lucide-icon [img]="CalendarDays" [size]="15" />{{ r.due }}</span></div>
+            </div>
+            @if (r.comment) { <div class="note" [class.note--bad]="r.status === 'Rejected'" style="margin-top:12px"><lucide-icon [img]="Info" [size]="16" /><span><b>Comment:</b> {{ r.comment }}</span></div> }
+          </section>
+
+          <section class="card">
+            <div class="card-head"><h2 class="card-title"><lucide-icon [img]="Settings" [size]="20" />Actions</h2></div>
+            @if (r.status === 'Pending') {
+              <div class="act">
+                <button type="button" class="btn act-ok" (click)="approve()"><lucide-icon [img]="Check" [size]="18" />Approve</button>
+                <button type="button" class="btn act-bad" (click)="startDecision('reject')"><lucide-icon [img]="X" [size]="18" />Reject</button>
+                <button type="button" class="btn act-back" (click)="startDecision('back')"><lucide-icon [img]="Undo2" [size]="18" />Send Back</button>
+              </div>
+              @if (decision(); as d) {
+                <div class="decision">
+                  <label class="field"><span class="field-label">{{ d === 'reject' ? 'Reason for rejection' : 'Comment for the submitter' }} <span class="req">*</span></span>
+                    <textarea class="control" [class.invalid]="commentTried() && !comment().trim()" [ngModel]="comment()" (ngModelChange)="comment.set($event)" rows="3"></textarea>
+                    @if (commentTried() && !comment().trim()) { <span class="field-error">A comment is required</span> }
+                  </label>
+                  <div class="inline" style="justify-content:flex-end">
+                    <button type="button" class="btn btn-outline btn-sm" (click)="decision.set(null)">Cancel</button>
+                    <button type="button" class="btn btn-sm" [class.btn-danger]="d === 'reject'" [class.btn-primary]="d === 'back'" (click)="confirmDecision()">{{ d === 'reject' ? 'Confirm Reject' : 'Confirm Send Back' }}</button>
+                  </div>
+                </div>
+              }
+            } @else if (r.status === 'Sent Back') {
+              <div class="inline"><span class="muted grow">Returned to the submitter for changes.</span><button type="button" class="btn btn-primary btn-sm" (click)="resubmit()">Resubmit</button></div>
+            } @else {
+              <div class="note" [class.note--good]="r.status === 'Approved'" [class.note--bad]="r.status === 'Rejected'">
+                <lucide-icon [img]="r.status === 'Approved' ? CircleCheck : CircleX" [size]="18" /><span>{{ r.status }} by {{ r.approver }} on {{ r.stampAt }}</span>
+              </div>
+            }
+          </section>
+        </div>
+      } @else {
+        <section class="card" style="grid-column: span 2"><p class="empty">Select an approval request</p></section>
+      }
+    </div>
+  } @else {
+    <sps-signature-extra [tab]="tab()" />
+  }
+</div>
+
+@if (drawerOpen()) {
+  <div class="backdrop" (click)="drawerOpen.set(false)"></div>
+  <aside class="drawer" role="dialog" aria-label="New Approval Request">
+    <div class="drawer-head">
+      <h2 class="grow">New Approval Request</h2>
+      <button type="button" class="icon-btn" (click)="drawerOpen.set(false)" aria-label="Close"><lucide-icon [img]="X" [size]="18" /></button>
+    </div>
+    <div class="drawer-body">
+      <div class="form-grid">
+        <label class="field span-2"><span class="field-label">Title / Document <span class="req">*</span></span>
+          <input class="control" [class.invalid]="tried() && !form().document.trim()" [ngModel]="form().document" (ngModelChange)="setForm('document', $event)" placeholder="e.g. Work_Order_0824.pdf" />
+          @if (tried() && !form().document.trim()) { <span class="field-error">Document is required</span> }
+        </label>
+        <label class="field"><span class="field-label">Module <span class="req">*</span></span>
+          <select class="control" [class.invalid]="tried() && !form().module" [ngModel]="form().module" (ngModelChange)="setForm('module', $event)">
+            <option value="">Select module</option>
+            @for (m of modules; track m) { <option [value]="m">{{ m }}</option> }
+          </select>
+          @if (tried() && !form().module) { <span class="field-error">Module is required</span> }
+        </label>
+        <label class="field"><span class="field-label">Workflow <span class="req">*</span></span>
+          <select class="control" [class.invalid]="tried() && !form().workflow" [ngModel]="form().workflow" (ngModelChange)="setForm('workflow', $event)">
+            <option value="">Select workflow</option>
+            @for (w of workflows; track w) { <option [value]="w">{{ w }}</option> }
+          </select>
+          @if (tried() && !form().workflow) { <span class="field-error">Workflow is required</span> }
+        </label>
+        <label class="field"><span class="field-label">Approver <span class="req">*</span></span>
+          <select class="control" [class.invalid]="tried() && !form().approver" [ngModel]="form().approver" (ngModelChange)="setForm('approver', $event)">
+            <option value="">Select approver</option>
+            @for (a of approvers; track a) { <option [value]="a">{{ a }}</option> }
+          </select>
+          @if (tried() && !form().approver) { <span class="field-error">Approver is required</span> }
+        </label>
+        <label class="field"><span class="field-label">Due Date <span class="req">*</span></span>
+          <input class="control" type="datetime-local" [class.invalid]="tried() && !form().due" [ngModel]="form().due" (ngModelChange)="setForm('due', $event)" />
+          @if (tried() && !form().due) { <span class="field-error">Due date is required</span> }
+        </label>
+      </div>
+    </div>
+    <div class="drawer-foot">
+      <button type="button" class="btn btn-outline" (click)="drawerOpen.set(false)">Cancel</button>
+      <button type="button" class="btn btn-primary" (click)="create()">Submit for Approval</button>
+    </div>
+  </aside>
+}
+
+<mk-toast />

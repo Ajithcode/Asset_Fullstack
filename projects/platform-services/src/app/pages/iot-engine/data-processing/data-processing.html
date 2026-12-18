@@ -1,0 +1,235 @@
+<div class="mk">
+  <mk-page-head [crumbs]="crumbs" title="IoT Engine – Data Processing" [icon]="pageIcon"
+    subtitle="Ingest, normalize, enrich, analyze and distribute IoT data in real time for operations and insights." />
+
+  <sps-engine-tabs [tabs]="tabs" home="processing" [active]="tab()" (activeChange)="tab.set($event)" />
+
+  <mk-kpis [items]="kpis()" />
+
+  @switch (tab()) {
+    @case ('processing') {
+      <div class="row" style="grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr)">
+        <!-- Pipeline -->
+        <section class="card">
+          <h2 class="card-title big"><lucide-icon [img]="icons.Shuffle" [size]="20" />Data Processing Pipeline</h2>
+          <div class="pipeline">
+            @for (s of stages; track s.key; let last = $last) {
+              <button type="button" class="stage" [class.on]="stage().key === s.key" (click)="stage.set(s)">
+                <lucide-icon [img]="stageIcons[s.key]" [size]="34" />
+                <b>{{ s.title }}</b>
+                <span>{{ s.detail }}</span>
+              </button>
+              @if (!last) { <lucide-icon class="pipe-arrow" [img]="icons.ArrowRight" [size]="20" /> }
+            }
+          </div>
+          <div class="stage-info">
+            <b>{{ stage().title }}</b>
+            <span>{{ stage().description }}</span>
+            <span class="stage-facts"><span>Throughput <b>{{ stage().throughput }}</b></span><span>Stage latency <b>{{ stage().latency }}</b></span></span>
+          </div>
+        </section>
+
+        <!-- Rules -->
+        <section class="card">
+          <div class="card-head">
+            <h2 class="card-title big"><lucide-icon [img]="icons.Shuffle" [size]="20" />Processing Rules (Examples)</h2>
+            <span class="muted">{{ activeRules() }} of {{ rules().length }} active</span>
+          </div>
+          <ng-container [ngTemplateOutlet]="rulesTpl" [ngTemplateOutletContext]="{ $implicit: false }" />
+        </section>
+      </div>
+
+      <div class="row" style="grid-template-columns: repeat(3, minmax(0, 1fr))">
+        <!-- Transformation -->
+        <section class="card">
+          <h2 class="card-title big"><lucide-icon [img]="icons.Settings" [size]="20" />Data Transformation</h2>
+          <ul class="transforms">
+            @for (t of transformations(); track t.name) {
+              <li>
+                <button type="button" (click)="toggleTransformation(t)" [attr.aria-pressed]="t.enabled" [title]="t.enabled ? 'Click to bypass' : 'Click to enable'">
+                  <span><b>{{ t.name }}</b> {{ t.detail }}</span>
+                  <span class="tick-dot" [class.off]="!t.enabled"><lucide-icon [img]="t.enabled ? icons.CircleCheck : icons.X" [size]="16" [strokeWidth]="2.6" /></span>
+                </button>
+              </li>
+            }
+          </ul>
+        </section>
+
+        <!-- Live chart -->
+        <section class="card">
+          <div class="card-head">
+            <h2 class="card-title big"><lucide-icon [img]="icons.ChartSpline" [size]="20" />Real-time Processing (Live)</h2>
+            <span class="live-badge">{{ num(liveNow) }} msgs/sec</span>
+          </div>
+          <ra-cartesian-chart [labels]="liveLabels" [series]="liveSeries" [height]="230" [format]="compactK" [legend]="false" [max]="40000" />
+        </section>
+
+        <!-- Outputs -->
+        <section class="card">
+          <h2 class="card-title big"><lucide-icon [img]="icons.Share2" [size]="20" />Data Output &amp; Distribution</h2>
+          <ng-container [ngTemplateOutlet]="outputsTpl" />
+        </section>
+      </div>
+    }
+
+    @case ('rules') {
+      <section class="card">
+        <div class="card-head">
+          <h2 class="card-title"><lucide-icon [img]="icons.Shuffle" [size]="20" />Rules &amp; Automation <small>({{ activeRules() }} active)</small></h2>
+          <button type="button" class="btn btn-primary btn-sm" (click)="ruleOpen.set(true)"><lucide-icon [img]="icons.Plus" [size]="14" />Add Rule</button>
+        </div>
+        @if (ruleOpen()) {
+          <div class="inline-form">
+            <div class="field">
+              <label class="field-label" for="r-name">Rule Name <span class="req">*</span></label>
+              <input id="r-name" class="control" [class.invalid]="ruleSubmitted() && !ruleForm.name.trim()" [(ngModel)]="ruleForm.name" />
+              @if (ruleSubmitted() && !ruleForm.name.trim()) { <span class="field-error">Name is required</span> }
+            </div>
+            <div class="field">
+              <label class="field-label" for="r-cond">Condition <span class="req">*</span></label>
+              <input id="r-cond" class="control" placeholder="e.g. Humidity > 70%" [class.invalid]="ruleSubmitted() && !ruleForm.condition.trim()" [(ngModel)]="ruleForm.condition" />
+              @if (ruleSubmitted() && !ruleForm.condition.trim()) { <span class="field-error">Condition is required</span> }
+            </div>
+            <div class="field">
+              <label class="field-label" for="r-act">Action</label>
+              <select id="r-act" class="control" [(ngModel)]="ruleForm.action">
+                @for (a of actions; track a) { <option [value]="a">{{ a }}</option> }
+              </select>
+            </div>
+            <div class="inline form-actions">
+              <button type="button" class="btn btn-outline btn-sm" (click)="cancelRule()">Cancel</button>
+              <button type="button" class="btn btn-primary btn-sm" (click)="saveRule()">Save</button>
+            </div>
+          </div>
+        }
+        <ng-container [ngTemplateOutlet]="rulesTpl" [ngTemplateOutletContext]="{ $implicit: true }" />
+      </section>
+    }
+
+    @case ('stream') {
+      <div class="row" style="grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr)">
+        <section class="card">
+          <h2 class="card-title"><lucide-icon [img]="icons.ChartSpline" [size]="20" />Ingested vs Processed (msgs/sec)</h2>
+          <ra-cartesian-chart [labels]="liveLabels" [series]="streamSeries" [height]="260" [format]="compactK" />
+        </section>
+        <section class="card">
+          <h2 class="card-title"><lucide-icon [img]="icons.Activity" [size]="20" />Windowed Aggregations</h2>
+          <table class="tbl tbl-compact top-gap">
+            <thead><tr><th>Metric</th><th>Window</th><th class="num">Value</th><th class="num">Devices</th></tr></thead>
+            <tbody>
+              @for (w of windows; track w.metric) {
+                <tr><td class="strong">{{ w.metric }}</td><td>{{ w.window }}</td><td class="num">{{ w.value }}</td><td class="num">{{ num(w.devices) }}</td></tr>
+              }
+            </tbody>
+          </table>
+        </section>
+      </div>
+    }
+
+    @case ('storage') {
+      <section class="card">
+        <div class="card-head"><h2 class="card-title"><lucide-icon [img]="icons.Database" [size]="20" />Data Storage Tiers</h2></div>
+        <div class="table-scroll">
+          <table class="tbl">
+            <thead><tr><th>Tier</th><th>Store</th><th>Retention</th><th class="num">Size</th><th class="num">Records</th></tr></thead>
+            <tbody>
+              @for (s of storage; track s.tier) {
+                <tr>
+                  <td><span class="pill" [class.pill--red]="s.tier === 'Hot'" [class.pill--amber]="s.tier === 'Warm'" [class.pill--blue]="s.tier === 'Cold'">{{ s.tier }}</span></td>
+                  <td class="strong">{{ s.store }}</td>
+                  <td>
+                    <select class="select-sm" [attr.aria-label]="s.tier + ' retention'" [(ngModel)]="s.retention">
+                      @for (r of retentions; track r) { <option [value]="r">{{ r }}</option> }
+                    </select>
+                  </td>
+                  <td class="num">{{ s.size }}</td>
+                  <td class="num">{{ s.records }}</td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+        <div class="inline form-actions top-gap">
+          <button type="button" class="btn btn-outline" (click)="cancelStorage()">Cancel</button>
+          <button type="button" class="btn btn-primary" (click)="saveStorage()">Save</button>
+        </div>
+      </section>
+    }
+
+    @case ('distribution') {
+      <section class="card narrow">
+        <div class="card-head"><h2 class="card-title"><lucide-icon [img]="icons.Share2" [size]="20" />Data Distribution Targets</h2></div>
+        <ng-container [ngTemplateOutlet]="outputsTpl" />
+        <p class="muted top-gap">Click a status to pause or activate a target. Pausing any target marks processing health as degraded.</p>
+      </section>
+    }
+
+    @case ('settings') {
+      <section class="card narrow">
+        <div class="card-head"><h2 class="card-title"><lucide-icon [img]="icons.Settings" [size]="20" />Processing Settings</h2></div>
+        <div class="form-grid">
+          <div class="field">
+            <label class="field-label" for="ps-batch">Batch Size (messages) <span class="req">*</span></label>
+            <input id="ps-batch" type="number" min="1" class="control" [class.invalid]="settingsSubmitted() && !(settings.batchSize && settings.batchSize > 0)" [(ngModel)]="settings.batchSize" />
+            @if (settingsSubmitted() && !(settings.batchSize && settings.batchSize > 0)) { <span class="field-error">Enter a positive number</span> }
+          </div>
+          <div class="field">
+            <label class="field-label" for="ps-lat">Max Latency Alarm (ms) <span class="req">*</span></label>
+            <input id="ps-lat" type="number" min="1" class="control" [class.invalid]="settingsSubmitted() && !(settings.maxLatency && settings.maxLatency > 0)" [(ngModel)]="settings.maxLatency" />
+            @if (settingsSubmitted() && !(settings.maxLatency && settings.maxLatency > 0)) { <span class="field-error">Enter a positive number</span> }
+          </div>
+          <div class="field">
+            <label class="field-label" for="ps-dd">De-duplication Window</label>
+            <select id="ps-dd" class="control" [(ngModel)]="settings.dedupeWindow"><option>10 sec</option><option>30 sec</option><option>1 min</option><option>5 min</option></select>
+          </div>
+          <span></span>
+          <label class="switch span-2"><input type="checkbox" [(ngModel)]="settings.dropInvalid" /><span class="track"></span>Drop messages that fail validation (otherwise quarantine)</label>
+          <label class="switch span-2"><input type="checkbox" [(ngModel)]="settings.backpressure" /><span class="track"></span>Enable back-pressure on ingestion spikes</label>
+        </div>
+        <div class="inline form-actions top-gap">
+          <button type="button" class="btn btn-outline" (click)="cancelSettings()">Cancel</button>
+          <button type="button" class="btn btn-primary" (click)="saveSettings()">Save</button>
+        </div>
+      </section>
+    }
+  }
+</div>
+
+<!-- Rules table; `full` adds hits and delete -->
+<ng-template #rulesTpl let-full>
+  <div class="table-scroll">
+    <table class="tbl tbl-compact rules">
+      <thead><tr><th>Rule Name</th><th>Condition</th><th>Action</th>@if (full) { <th class="num">Hits (24h)</th> }<th>Status</th>@if (full) { <th></th> }</tr></thead>
+      <tbody>
+        @for (r of rules(); track r.name) {
+          <tr>
+            <td class="strong">{{ r.name }}</td>
+            <td>{{ r.condition }}</td>
+            <td><span class="action"><lucide-icon [img]="actionIcons[r.action]" [size]="16" />{{ r.action }}</span></td>
+            @if (full) { <td class="num">{{ r.hits24h }}</td> }
+            <td><label class="switch"><input type="checkbox" [checked]="r.enabled" (change)="toggleRule(r)" [attr.aria-label]="'Enable ' + r.name" /><span class="track"></span></label></td>
+            @if (full) { <td><button type="button" class="icon-btn" title="Delete" (click)="removeRule(r)"><lucide-icon [img]="icons.Trash2" [size]="16" /></button></td> }
+          </tr>
+        } @empty {
+          <tr><td colspan="6" class="empty">No rules defined.</td></tr>
+        }
+      </tbody>
+    </table>
+  </div>
+</ng-template>
+
+<ng-template #outputsTpl>
+  <ul class="outputs">
+    @for (o of outputs(); track o.name) {
+      <li>
+        <lucide-icon class="out-ico" [img]="outputIcons[o.icon]" [size]="30" />
+        <span class="grow"><b>{{ o.name }}</b><span class="cell-sub">{{ o.detail }} · {{ o.subscribers }} consumers</span></span>
+        <button type="button" class="status" [class.status--green]="o.active" [class.status--grey]="!o.active" (click)="toggleOutput(o)" [title]="o.active ? 'Pause' : 'Activate'">
+          <lucide-icon [img]="icons.CircleCheck" [size]="14" />{{ o.active ? 'Active' : 'Paused' }}
+        </button>
+      </li>
+    }
+  </ul>
+</ng-template>
+
+<mk-toast />

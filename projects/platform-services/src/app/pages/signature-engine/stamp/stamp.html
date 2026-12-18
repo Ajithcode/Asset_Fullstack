@@ -1,0 +1,177 @@
+<div class="mk">
+  <mk-page-head [crumbs]="crumbs" title="Signature Engine – Stamp" subtitle="Create, manage and apply digital stamps (e.g., Approved, Reviewed, Confidential) on documents with user, date and custom details." [icon]="PenLine" />
+
+  <sps-signature-tabs [active]="tab()" (select)="tab.set($event)" />
+
+  @if (tab() === 'stamp') {
+    <div class="row kpi-row" style="grid-template-columns: minmax(0, 1fr) auto">
+      <mk-kpis [items]="kpis()" />
+      <div class="kpi-action"><button type="button" class="btn btn-primary btn-lg" (click)="createNew()"><lucide-icon [img]="Plus" [size]="20" />Create New Stamp</button></div>
+    </div>
+
+    <div class="row" style="grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.05fr)">
+      <!-- Library -->
+      <section class="card">
+        <div class="card-head">
+          <h2 class="card-title"><lucide-icon [img]="Library" [size]="20" />Stamp Library</h2>
+          <button type="button" class="icon-btn" (click)="exportCsv()" title="Export CSV" aria-label="Export CSV"><lucide-icon [img]="Download" [size]="18" /></button>
+        </div>
+        <div class="toolbar">
+          <div class="search">
+            <lucide-icon [img]="Search" [size]="16" />
+            <input type="search" placeholder="Search stamps..." [ngModel]="query()" (ngModelChange)="setQuery($event)" aria-label="Search stamps" />
+          </div>
+          <select class="select-sm" [ngModel]="category()" (ngModelChange)="setCategory($event)" aria-label="Category">
+            <option value="">All Categories</option>
+            @for (c of categories; track c) { <option [value]="c">{{ c }}</option> }
+          </select>
+        </div>
+        <div class="table-scroll">
+          <table class="tbl">
+            <thead><tr><th></th><th>Stamp Name</th><th>Category</th><th>Status</th><th></th></tr></thead>
+            <tbody>
+              @for (s of pageRows(); track s.id) {
+                <tr class="clickable" [class.selected]="s.id === selectedId()" (click)="select(s.id)">
+                  <td><input type="checkbox" [checked]="s.id === selectedId()" (click)="$event.stopPropagation(); select(s.id)" [attr.aria-label]="'Select ' + s.name" /></td>
+                  <td>
+                    <span class="mini-stamp" [style.color]="s.textColor" [style.border-color]="s.borderColor" [style.border-style]="s.borderStyle" [style.font-family]="s.font">{{ s.type === 'image' ? '◉ ' : '' }}{{ s.text || s.name }}</span>
+                  </td>
+                  <td><span class="pill pill--purple">{{ s.category }}</span></td>
+                  <td><span class="status" [class]="'status status--' + (s.status === 'Active' ? 'green' : 'grey')"><lucide-icon [img]="s.status === 'Active' ? CircleCheck : CircleX" [size]="13" />{{ s.status }}</span></td>
+                  <td class="menu-cell" (click)="$event.stopPropagation()">
+                    <button type="button" class="icon-btn" (click)="menuFor.set(menuFor() === s.id ? null : s.id)" aria-label="Row actions"><lucide-icon [img]="EllipsisVertical" [size]="18" /></button>
+                    @if (menuFor() === s.id) {
+                      <div class="menu">
+                        <button type="button" (click)="select(s.id)">Edit</button>
+                        <button type="button" (click)="duplicate(s.id)">Duplicate</button>
+                        <button type="button" (click)="toggleStatus(s.id)">{{ s.status === 'Active' ? 'Deactivate' : 'Activate' }}</button>
+                        <button type="button" class="c-bad" (click)="remove(s.id)">Delete</button>
+                      </div>
+                    }
+                  </td>
+                </tr>
+              } @empty { <tr><td colspan="5" class="empty">No stamps match the filters</td></tr> }
+            </tbody>
+          </table>
+        </div>
+        <div class="pager">
+          <span>{{ rangeLabel() }}</span>
+          <div class="pages">
+            <button type="button" [disabled]="page() <= 1" (click)="goPage(page() - 1)" aria-label="Previous page"><lucide-icon [img]="ChevronLeft" [size]="16" /></button>
+            @for (p of pages(); track p) { <button type="button" [class.on]="p === page()" (click)="goPage(p)">{{ p }}</button> }
+            <button type="button" [disabled]="page() >= pageCount()" (click)="goPage(page() + 1)" aria-label="Next page"><lucide-icon [img]="ChevronRight" [size]="16" /></button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Document -->
+      @if (fullscreen()) { <div class="backdrop" (click)="fullscreen.set(false)"></div> }
+      <section class="card doc-card" [class.fs]="fullscreen()">
+        <div class="card-head">
+          <h2 class="card-title"><lucide-icon [img]="FileText" [size]="20" />Document with Stamp – AMC_Agreement.pdf</h2>
+        </div>
+        <div class="viewer-bar">
+          <button type="button" class="icon-btn" [disabled]="docPage() <= 1" (click)="docPage.set(docPage() - 1)" aria-label="Previous page"><lucide-icon [img]="ChevronLeft" [size]="16" /></button>
+          <span class="pg">{{ docPage() }}/{{ docPages }}</span>
+          <button type="button" class="icon-btn" [disabled]="docPage() >= docPages" (click)="docPage.set(docPage() + 1)" aria-label="Next page"><lucide-icon [img]="ChevronRight" [size]="16" /></button>
+          <select class="select-sm" [ngModel]="zoom()" (ngModelChange)="zoom.set(+$event)" aria-label="Zoom">
+            @for (z of zooms; track z) { <option [ngValue]="z">{{ z }}%</option> }
+          </select>
+          <button type="button" class="icon-btn" (click)="zoomIn()" aria-label="Zoom in"><lucide-icon [img]="ZoomIn" [size]="18" /></button>
+          <button type="button" class="icon-btn" (click)="download()" aria-label="Download"><lucide-icon [img]="Download" [size]="18" /></button>
+          <button type="button" class="icon-btn" (click)="fullscreen.set(!fullscreen())" [attr.aria-label]="fullscreen() ? 'Exit full screen' : 'Full screen'"><lucide-icon [img]="fullscreen() ? Minimize : Maximize" [size]="18" /></button>
+          <button type="button" class="btn btn-accent-outline btn-sm push" (click)="applyStamp()"><lucide-icon [img]="Stamp" [size]="14" />Apply Stamp</button>
+        </div>
+        <sps-mock-doc title="Annual Maintenance Contract" [page]="docPage()" [pages]="docPages" [zoom]="zoom()" [full]="fullscreen()">
+          <div class="doc-stamp">
+            <sps-stamp-view [look]="draft()" [name]="draft().includeName ? signer.name : ''" [date]="draft().includeDate ? signer.date : ''" [rotate]="-9" [scale]="0.85" />
+          </div>
+        </sps-mock-doc>
+      </section>
+
+      <!-- Details -->
+      <section class="card">
+        <div class="card-head"><h2 class="card-title"><lucide-icon [img]="Stamp" [size]="20" />{{ isNew() ? 'New Stamp' : 'Stamp Details' }}</h2></div>
+        <div class="form-cols" style="grid-template-columns: 1.3fr 1fr">
+          <label class="field"><span class="field-label">Stamp Name <span class="req">*</span></span>
+            <input class="control" [class.invalid]="tried() && !!errors().name" [ngModel]="draft().name" (ngModelChange)="setName($event)" placeholder="e.g. VERIFIED" />
+            @if (tried() && errors().name) { <span class="field-error">{{ errors().name }}</span> }
+          </label>
+          <label class="field"><span class="field-label">Category</span>
+            <select class="control" [ngModel]="draft().category" (ngModelChange)="set('category', $event)">
+              @for (c of categories; track c) { <option [value]="c">{{ c }}</option> }
+            </select>
+          </label>
+        </div>
+
+        <div class="field" style="margin-top:12px">
+          <span class="field-label">Stamp Type</span>
+          <div class="inline radios">
+            <label class="check"><input type="radio" name="stampType" value="text" [ngModel]="draft().type" (ngModelChange)="set('type', $event)" />Text Stamp</label>
+            <label class="check"><input type="radio" name="stampType" value="image" [ngModel]="draft().type" (ngModelChange)="set('type', $event)" />Image Stamp (Logo/Seal)</label>
+          </div>
+        </div>
+
+        <label class="field" style="margin-top:12px"><span class="field-label">Stamp Text @if (draft().type === 'text') { <span class="req">*</span> }</span>
+          <input class="control" [class.invalid]="tried() && !!errors().text" [ngModel]="draft().text" (ngModelChange)="set('text', $event)" maxlength="24" />
+          @if (tried() && errors().text) { <span class="field-error">{{ errors().text }}</span> }
+        </label>
+
+        <div class="appearance">
+          <div class="app-fields">
+            <span class="field-label">Appearance</span>
+            <label class="app-row"><span>Text Color</span>
+              <span class="color-in">
+                <input type="color" [ngModel]="draft().textColor" (ngModelChange)="set('textColor', $event.toUpperCase())" aria-label="Pick text colour" />
+                <input class="control" [class.invalid]="!!errors().textColor" [ngModel]="draft().textColor" (ngModelChange)="set('textColor', $event)" maxlength="7" />
+              </span>
+            </label>
+            @if (errors().textColor) { <span class="field-error">{{ errors().textColor }}</span> }
+            <label class="app-row"><span>Border Color</span>
+              <span class="color-in">
+                <input type="color" [ngModel]="draft().borderColor" (ngModelChange)="set('borderColor', $event.toUpperCase())" aria-label="Pick border colour" />
+                <input class="control" [class.invalid]="!!errors().borderColor" [ngModel]="draft().borderColor" (ngModelChange)="set('borderColor', $event)" maxlength="7" />
+              </span>
+            </label>
+            @if (errors().borderColor) { <span class="field-error">{{ errors().borderColor }}</span> }
+            <label class="app-row"><span>Border Style</span>
+              <select class="control" [ngModel]="draft().borderStyle" (ngModelChange)="set('borderStyle', $event)">
+                @for (b of borderStyles; track b.value) { <option [value]="b.value">{{ b.label }}</option> }
+              </select>
+            </label>
+            <label class="app-row"><span>Font</span>
+              <select class="control" [ngModel]="draft().font" (ngModelChange)="set('font', $event)">
+                @for (f of fonts; track f) { <option [value]="f">{{ f }}</option> }
+              </select>
+            </label>
+            <label class="app-row"><span>Font Size</span>
+              <select class="control" [ngModel]="draft().fontSize" (ngModelChange)="set('fontSize', +$event)">
+                @for (f of fontSizes; track f) { <option [ngValue]="f">{{ f }}</option> }
+              </select>
+            </label>
+          </div>
+          <div class="preview-panel">
+            <div class="preview-head">Preview</div>
+            <div class="preview-body">
+              <sps-stamp-view [look]="draft()" [name]="draft().includeName ? signer.name : ''" [date]="draft().includeDate ? signer.date : ''" [scale]="0.8" />
+            </div>
+          </div>
+        </div>
+
+        <div class="checks-col">
+          <label class="check"><input type="checkbox" [ngModel]="draft().includeName" (ngModelChange)="set('includeName', $event)" />Include Signer Name</label>
+          <label class="check"><input type="checkbox" [ngModel]="draft().includeDate" (ngModelChange)="set('includeDate', $event)" />Include Date &amp; Time</label>
+        </div>
+
+        <div class="foot-actions">
+          <button type="button" class="btn btn-outline" (click)="cancel()">Cancel</button>
+          <button type="button" class="btn btn-primary" (click)="save()">Save Stamp</button>
+        </div>
+      </section>
+    </div>
+  } @else {
+    <sps-signature-extra [tab]="tab()" />
+  }
+</div>
+
+<mk-toast />

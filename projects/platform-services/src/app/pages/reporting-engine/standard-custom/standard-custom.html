@@ -1,0 +1,451 @@
+<div class="mk">
+  <mk-page-head [crumbs]="crumbs" title="Reporting Engine – Standard & Custom" [icon]="pageIcon"
+    subtitle="Access a library of ready-to-use reports or build custom reports with flexible filters, fields, and visualizations." />
+
+  <sps-engine-tabs [tabs]="tabs" home="standard" [active]="tab()" (activeChange)="tab.set($event)" />
+
+  <mk-kpis [items]="kpis()" />
+
+  @switch (tab()) {
+    @case ('standard') {
+      <div class="row" style="grid-template-columns: minmax(0, 1fr) minmax(0, 1.45fr)">
+        <!-- Report library -->
+        <section class="card lib">
+          <div class="card-head">
+            <h2 class="card-title big"><lucide-icon [img]="icons.FileText" [size]="22" />Report Library</h2>
+            @if (checked().size) {
+              <button type="button" class="btn btn-outline btn-sm" (click)="exportChecked()"><lucide-icon [img]="icons.Download" [size]="15" />Export {{ checked().size }} selected</button>
+            }
+          </div>
+          <div class="toolbar">
+            <div class="search">
+              <lucide-icon [img]="icons.Search" [size]="16" />
+              <input type="search" placeholder="Search reports..." aria-label="Search reports" [ngModel]="search()" (ngModelChange)="setSearch($event)" />
+            </div>
+            <select class="select-sm" aria-label="Module" [ngModel]="moduleFilter()" (ngModelChange)="setModule($event)">
+              <option value="">All Modules</option>
+              @for (m of modules; track m) { <option [value]="m">{{ m }}</option> }
+            </select>
+          </div>
+          <div class="lib-seg">
+            <button type="button" [class.on]="libType() === 'Standard'" (click)="setLibType('Standard')">Standard Reports ({{ standardCount() }})</button>
+            <button type="button" [class.on]="libType() === 'Custom'" (click)="setLibType('Custom')">Custom Reports ({{ customCount() }})</button>
+          </div>
+          <div class="table-scroll">
+            <table class="tbl lib-tbl">
+              <thead>
+                <tr>
+                  <th style="width: 32px"><input #allChk type="checkbox" aria-label="Select page" [checked]="allPageChecked()" (change)="togglePage(allChk.checked)" /></th>
+                  <th>Report Name</th>
+                  <th>Module</th>
+                  <th>Type</th>
+                  <th class="center">Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                @for (r of pageRows(); track r.id) {
+                  <tr class="clickable" [class.selected]="checked().has(r.id)" (click)="toggleCheck(r.id)">
+                    <td><input type="checkbox" [attr.aria-label]="'Select ' + r.name" [checked]="checked().has(r.id)" (click)="$event.stopPropagation()" (change)="toggleCheck(r.id)" /></td>
+                    <td class="strong-name">{{ r.name }}</td>
+                    <td><span [class]="'pill ' + modulePill[r.module]">{{ r.module }}</span></td>
+                    <td><span class="pill pill--purple">{{ r.type }}</span></td>
+                    <td class="menu-cell actions" (click)="$event.stopPropagation()">
+                      <button type="button" class="icon-btn eye" title="Preview in builder" (click)="openReport(r)"><lucide-icon [img]="icons.Eye" [size]="18" /></button>
+                      <button type="button" class="icon-btn" aria-label="More actions" (click)="menuFor.set(menuFor() === r.id ? null : r.id)"><lucide-icon [img]="icons.EllipsisVertical" [size]="18" /></button>
+                      @if (menuFor() === r.id) {
+                        <div class="menu">
+                          <button type="button" (click)="openReport(r)">Open in Builder</button>
+                          <button type="button" (click)="runReport(r); menuFor.set(null)">Run Now</button>
+                          <button type="button" (click)="duplicate(r)">Duplicate as Custom</button>
+                          @if (r.type === 'Custom') { <button type="button" class="c-bad" (click)="remove(r)">Delete</button> }
+                        </div>
+                      }
+                    </td>
+                  </tr>
+                } @empty {
+                  <tr><td colspan="5" class="empty">No reports match the filters.</td></tr>
+                }
+              </tbody>
+            </table>
+          </div>
+          <div class="pager">
+            <span>Showing {{ showingFrom() }} – {{ showingTo() }} of {{ filtered().length }}</span>
+            <div class="pages">
+              <button type="button" aria-label="Previous page" [disabled]="page() === 1" (click)="goPage(page() - 1)"><lucide-icon [img]="icons.ChevronLeft" [size]="16" /></button>
+              @for (p of pageNumbers(); track p) { <button type="button" [class.on]="p === page()" (click)="goPage(p)">{{ p }}</button> }
+              @if (pageNumbers()[pageNumbers().length - 1] < pageCount()) { <button type="button" (click)="goPage(page() + 5)">…</button> }
+              <button type="button" aria-label="Next page" [disabled]="page() === pageCount()" (click)="goPage(page() + 1)"><lucide-icon [img]="icons.ChevronRight" [size]="16" /></button>
+            </div>
+          </div>
+        </section>
+
+        <ng-container [ngTemplateOutlet]="builderTpl" />
+      </div>
+    }
+
+    @case ('custom') {
+      <section class="card">
+        <div class="card-head">
+          <h2 class="card-title"><lucide-icon [img]="icons.Pencil" [size]="20" />Custom Reports <small>({{ customRows().length }})</small></h2>
+          <button type="button" class="btn btn-primary btn-sm" (click)="resetBuilder(); tab.set('builder')"><lucide-icon [img]="icons.Plus" [size]="15" />New Custom Report</button>
+        </div>
+        <div class="toolbar">
+          <div class="search">
+            <lucide-icon [img]="icons.Search" [size]="16" />
+            <input type="search" placeholder="Search by name, module or owner..." aria-label="Search custom reports" [ngModel]="customSearch()" (ngModelChange)="customSearch.set($event)" />
+          </div>
+        </div>
+        <div class="table-scroll scroll-y">
+          <table class="tbl">
+            <thead><tr><th>ID</th><th>Report Name</th><th>Module</th><th>Owner</th><th>Last Updated</th><th class="num">Runs</th><th class="center">Actions</th></tr></thead>
+            <tbody>
+              @for (r of customRows(); track r.id) {
+                <tr>
+                  <td class="muted">{{ r.id }}</td>
+                  <td class="strong-name">{{ r.name }}</td>
+                  <td><span [class]="'pill ' + modulePill[r.module]">{{ r.module }}</span></td>
+                  <td>{{ r.owner }}</td>
+                  <td>{{ r.updated }}</td>
+                  <td class="num">{{ r.runs }}</td>
+                  <td class="center nowrap">
+                    <button type="button" class="icon-btn" title="Run now" (click)="runReport(r)"><lucide-icon [img]="icons.Play" [size]="16" /></button>
+                    <button type="button" class="icon-btn" title="Open in builder" (click)="openReport(r); tab.set('builder')"><lucide-icon [img]="icons.Pencil" [size]="16" /></button>
+                    <button type="button" class="icon-btn" title="Delete" (click)="remove(r)"><lucide-icon [img]="icons.Trash2" [size]="16" /></button>
+                  </td>
+                </tr>
+              } @empty {
+                <tr><td colspan="7" class="empty">No custom reports found.</td></tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      </section>
+    }
+
+    @case ('builder') {
+      <ng-container [ngTemplateOutlet]="builderTpl" />
+    }
+
+    @case ('scheduled') {
+      <section class="card">
+        <div class="card-head">
+          <h2 class="card-title"><lucide-icon [img]="icons.CalendarDays" [size]="20" />Scheduled Reports <small>({{ schedules().length }})</small></h2>
+          <button type="button" class="btn btn-primary btn-sm" (click)="scheduleOpen.set(true)"><lucide-icon [img]="icons.Plus" [size]="15" />New Schedule</button>
+        </div>
+        @if (scheduleOpen()) {
+          <div class="inline-form">
+            <div class="field">
+              <label class="field-label" for="sch-report">Report <span class="req">*</span></label>
+              <select id="sch-report" class="control" [class.invalid]="scheduleSubmitted() && !scheduleForm.report" [(ngModel)]="scheduleForm.report">
+                <option value="">Select report</option>
+                @for (r of reports(); track r.id) { <option [value]="r.name">{{ r.name }}</option> }
+              </select>
+              @if (scheduleSubmitted() && !scheduleForm.report) { <span class="field-error">Report is required</span> }
+            </div>
+            <div class="field">
+              <label class="field-label" for="sch-freq">Frequency</label>
+              <select id="sch-freq" class="control" [(ngModel)]="scheduleForm.frequency">
+                @for (f of frequencies; track f) { <option [value]="f">{{ f }}</option> }
+              </select>
+            </div>
+            <div class="field">
+              <label class="field-label" for="sch-format">Format</label>
+              <select id="sch-format" class="control" [(ngModel)]="scheduleForm.format">
+                @for (f of formats; track f) { <option [value]="f">{{ f }}</option> }
+              </select>
+            </div>
+            <div class="field">
+              <label class="field-label" for="sch-rec">Recipients <span class="req">*</span></label>
+              <input id="sch-rec" type="number" min="1" class="control" [class.invalid]="scheduleSubmitted() && !(scheduleForm.recipients && scheduleForm.recipients > 0)" [(ngModel)]="scheduleForm.recipients" />
+              @if (scheduleSubmitted() && !(scheduleForm.recipients && scheduleForm.recipients > 0)) { <span class="field-error">At least 1 recipient</span> }
+            </div>
+            <div class="inline form-actions">
+              <button type="button" class="btn btn-outline btn-sm" (click)="cancelSchedule()">Cancel</button>
+              <button type="button" class="btn btn-primary btn-sm" (click)="saveScheduleForm()">Save</button>
+            </div>
+          </div>
+        }
+        <div class="table-scroll scroll-y">
+          <table class="tbl">
+            <thead><tr><th>ID</th><th>Report</th><th>Frequency</th><th>Next Run</th><th>Format</th><th class="num">Recipients</th><th>Active</th><th></th></tr></thead>
+            <tbody>
+              @for (s of schedules(); track s.id) {
+                <tr>
+                  <td class="muted">{{ s.id }}</td>
+                  <td class="strong-name">{{ s.report }}</td>
+                  <td>{{ s.frequency }}</td>
+                  <td>{{ s.active ? s.nextRun : '—' }}</td>
+                  <td><span class="pill pill--blue">{{ s.format }}</span></td>
+                  <td class="num">{{ s.recipients }}</td>
+                  <td><label class="switch"><input type="checkbox" [checked]="s.active" (change)="toggleSchedule(s)" [attr.aria-label]="'Active ' + s.id" /><span class="track"></span></label></td>
+                  <td><button type="button" class="icon-btn" title="Delete" (click)="removeSchedule(s)"><lucide-icon [img]="icons.Trash2" [size]="16" /></button></td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      </section>
+    }
+
+    @case ('distribution') {
+      <section class="card">
+        <div class="card-head">
+          <h2 class="card-title"><lucide-icon [img]="icons.Send" [size]="20" />Report Distribution Lists</h2>
+          <button type="button" class="btn btn-primary btn-sm" (click)="distOpen.set(true)"><lucide-icon [img]="icons.Plus" [size]="15" />Add List</button>
+        </div>
+        @if (distOpen()) {
+          <div class="inline-form">
+            <div class="field">
+              <label class="field-label" for="dist-name">List Name <span class="req">*</span></label>
+              <input id="dist-name" class="control" [class.invalid]="distSubmitted() && !distForm.name.trim()" [(ngModel)]="distForm.name" />
+              @if (distSubmitted() && !distForm.name.trim()) { <span class="field-error">Name is required</span> }
+            </div>
+            <div class="field">
+              <label class="field-label" for="dist-ch">Channel</label>
+              <select id="dist-ch" class="control" [(ngModel)]="distForm.channel">
+                @for (c of channels; track c) { <option [value]="c">{{ c }}</option> }
+              </select>
+            </div>
+            <div class="field">
+              <label class="field-label" for="dist-rec">Recipients <span class="req">*</span></label>
+              <input id="dist-rec" type="number" min="1" class="control" [class.invalid]="distSubmitted() && !(distForm.recipients && distForm.recipients > 0)" [(ngModel)]="distForm.recipients" />
+              @if (distSubmitted() && !(distForm.recipients && distForm.recipients > 0)) { <span class="field-error">At least 1 recipient</span> }
+            </div>
+            <div class="inline form-actions">
+              <button type="button" class="btn btn-outline btn-sm" (click)="cancelDistribution()">Cancel</button>
+              <button type="button" class="btn btn-primary btn-sm" (click)="saveDistribution()">Save</button>
+            </div>
+          </div>
+        }
+        <div class="table-scroll">
+          <table class="tbl">
+            <thead><tr><th>Distribution List</th><th>Channel</th><th class="num">Recipients</th><th class="num">Reports</th><th>Last Sent</th><th></th></tr></thead>
+            <tbody>
+              @for (d of distributions(); track d.name) {
+                <tr>
+                  <td class="strong-name">{{ d.name }}</td>
+                  <td><span class="pill pill--purple">{{ d.channel }}</span></td>
+                  <td class="num">{{ d.recipients }}</td>
+                  <td class="num">{{ d.reports }}</td>
+                  <td>{{ d.lastSent }}</td>
+                  <td class="right"><button type="button" class="btn btn-accent-outline btn-sm" (click)="sendNow(d)"><lucide-icon [img]="icons.Send" [size]="14" />Send Now</button></td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      </section>
+    }
+
+    @case ('templates') {
+      <section class="card">
+        <div class="card-head">
+          <h2 class="card-title"><lucide-icon [img]="icons.FileText" [size]="20" />Report Templates <small>({{ templates().length }})</small></h2>
+        </div>
+        <div class="tpl-grid">
+          @for (t of templates(); track t.name) {
+            <article class="tpl">
+              <div class="between">
+                <span [class]="'pill ' + modulePill[t.module]">{{ t.module }}</span>
+                <button type="button" class="icon-btn" title="Remove template" (click)="removeTemplate(t)"><lucide-icon [img]="icons.X" [size]="15" /></button>
+              </div>
+              <h3>{{ t.name }}</h3>
+              <p class="muted">{{ t.kind }} · {{ t.fields }} fields · by {{ t.createdBy }}</p>
+              <button type="button" class="btn btn-accent-outline btn-sm" (click)="useTemplate(t)">Use Template</button>
+            </article>
+          }
+        </div>
+      </section>
+    }
+  }
+</div>
+
+<!-- Custom report builder + preview (Standard Reports and Report Builder tabs) -->
+<ng-template #builderTpl>
+  <section class="card builder">
+    <div class="card-head">
+      <h2 class="card-title big"><lucide-icon [img]="icons.CalendarDays" [size]="22" />Custom Report – Builder</h2>
+      <div class="inline">
+        <button type="button" class="btn btn-outline btn-sm" (click)="resetBuilder()">Reset</button>
+        <button type="button" class="btn btn-accent-outline" (click)="saveTemplate()"><lucide-icon [img]="icons.Save" [size]="16" />Save as Template</button>
+        <button type="button" class="btn btn-primary" (click)="generate()"><lucide-icon [img]="icons.Play" [size]="16" />Generate Report</button>
+      </div>
+    </div>
+
+    <div class="builder-body">
+      <ol class="steps">
+        @for (s of steps; track s; let i = $index) {
+          <li>
+            <button type="button" [class.on]="step() === i" [attr.aria-current]="step() === i ? 'step' : null" (click)="step.set(i)">
+              <span class="step-no">{{ i + 1 }}</span>{{ s }}
+            </button>
+          </li>
+        }
+      </ol>
+
+      <div class="builder-main">
+        <div class="step-form">
+          <h3 class="step-title">{{ steps[step()] }}</h3>
+          @switch (step()) {
+            @case (0) {
+              <div class="form-grid">
+                <div class="field">
+                  <label class="field-label" for="rb-name">Report Name <span class="req">*</span></label>
+                  <input id="rb-name" class="control" [class.invalid]="builderSubmitted() && !builder.name.trim()" [(ngModel)]="builder.name" />
+                  @if (builderSubmitted() && !builder.name.trim()) { <span class="field-error">Report name is required</span> }
+                </div>
+                <div class="field">
+                  <label class="field-label" for="rb-desc">Description</label>
+                  <input id="rb-desc" class="control" [(ngModel)]="builder.description" />
+                </div>
+                <div class="field">
+                  <label class="field-label" for="rb-module">Module <span class="req">*</span></label>
+                  <select id="rb-module" class="control" [class.invalid]="builderSubmitted() && !builder.module" [ngModel]="builder.module" (ngModelChange)="moduleChanged($event)">
+                    <option value="">Select module</option>
+                    @for (m of modules; track m) { <option [value]="m">{{ m }}</option> }
+                  </select>
+                  @if (builderSubmitted() && !builder.module) { <span class="field-error">Module is required</span> }
+                </div>
+                <div class="field">
+                  <span class="field-label">Report Type <span class="req">*</span></span>
+                  <div class="radios" role="radiogroup" aria-label="Report type">
+                    @for (k of kinds; track k) {
+                      <label class="check"><input type="radio" name="rb-kind" [value]="k" [(ngModel)]="builder.kind" />{{ k }}</label>
+                    }
+                  </div>
+                </div>
+              </div>
+            }
+            @case (1) {
+              <div class="form-grid">
+                <div class="field">
+                  <label class="field-label" for="rb-src">Data Source</label>
+                  <select id="rb-src" class="control" [(ngModel)]="builder.source" [disabled]="!builder.module">
+                    @if (builder.module) { @for (s of sources[builder.module]; track s) { <option [value]="s">{{ s }}</option> } }
+                  </select>
+                </div>
+                <div class="field">
+                  <label class="field-label" for="rb-range">Date Range</label>
+                  <select id="rb-range" class="control" [(ngModel)]="builder.dateRange">
+                    @for (d of dateRanges; track d) { <option [value]="d">{{ d }}</option> }
+                  </select>
+                </div>
+                <label class="check span-2"><input type="checkbox" [(ngModel)]="builder.includeArchived" />Include archived records</label>
+              </div>
+            }
+            @case (2) {
+              @if (!builder.module) { <p class="muted">Choose a module in step 1 first.</p> }
+              <div class="field-picks">
+                @for (f of fieldsFor(); track f) {
+                  <label class="check pick" [class.on]="builder.fields.includes(f)"><input type="checkbox" [checked]="builder.fields.includes(f)" (change)="toggleField(f)" />{{ f }}</label>
+                }
+              </div>
+              <p class="muted">{{ builder.fields.length }} field(s) selected</p>
+              @if (builderSubmitted() && !builder.fields.length) { <span class="field-error">Select at least one field</span> }
+            }
+            @case (3) {
+              <div class="stack tight">
+                @for (r of builder.filters; track $index; let i = $index) {
+                  <div class="filter-row">
+                    <select class="control" aria-label="Field" [(ngModel)]="r.field">
+                      @for (f of fieldsFor(); track f) { <option [value]="f">{{ f }}</option> }
+                    </select>
+                    <select class="control" aria-label="Operator" [(ngModel)]="r.operator">
+                      @for (o of operators; track o) { <option [value]="o">{{ o }}</option> }
+                    </select>
+                    <input class="control" aria-label="Value" placeholder="Value" [(ngModel)]="r.value" />
+                    <button type="button" class="icon-btn" aria-label="Remove condition" (click)="removeFilter(i)"><lucide-icon [img]="icons.X" [size]="16" /></button>
+                  </div>
+                } @empty {
+                  <p class="muted">No conditions – all records are included.</p>
+                }
+                <button type="button" class="btn btn-accent-outline btn-sm add-cond" [disabled]="!builder.module" (click)="addFilter()"><lucide-icon [img]="icons.Plus" [size]="14" />Add Condition</button>
+              </div>
+            }
+            @case (4) {
+              <div class="form-grid">
+                <div class="field">
+                  <label class="field-label" for="rb-group">Group By</label>
+                  <select id="rb-group" class="control" [(ngModel)]="builder.groupBy">
+                    @for (g of groupBys; track g) { <option [value]="g">{{ g }}</option> }
+                  </select>
+                </div>
+                <div class="field">
+                  <label class="field-label" for="rb-sum">Summary</label>
+                  <select id="rb-sum" class="control" [(ngModel)]="builder.summary">
+                    @for (s of summaries; track s) { <option [value]="s">{{ s }}</option> }
+                  </select>
+                </div>
+              </div>
+            }
+            @case (5) {
+              <div class="viz-picks">
+                @for (c of chartKinds; track c) {
+                  <button type="button" class="viz" [class.on]="builder.chart === c" (click)="builder.chart = c">{{ c }}</button>
+                }
+              </div>
+              <label class="switch"><input type="checkbox" [(ngModel)]="builder.showTable" /><span class="track"></span>Show data table under the chart</label>
+            }
+            @case (6) {
+              <div class="form-grid">
+                <div class="field">
+                  <label class="field-label" for="rb-freq">Frequency</label>
+                  <select id="rb-freq" class="control" [(ngModel)]="builder.frequency">
+                    @for (f of frequencies; track f) { <option [value]="f">{{ f }}</option> }
+                  </select>
+                </div>
+                <div class="field">
+                  <label class="field-label" for="rb-fmt">Format</label>
+                  <select id="rb-fmt" class="control" [(ngModel)]="builder.format">
+                    @for (f of formats; track f) { <option [value]="f">{{ f }}</option> }
+                  </select>
+                </div>
+                <div class="field span-2">
+                  <label class="field-label" for="rb-rec">Recipients</label>
+                  <input id="rb-rec" class="control" placeholder="name@company.com, team@company.com" [(ngModel)]="builder.recipients" />
+                  <span class="field-hint">Separate addresses with commas</span>
+                </div>
+                <div class="span-2"><button type="button" class="btn btn-accent-outline btn-sm" (click)="scheduleBuilt()"><lucide-icon [img]="icons.CalendarDays" [size]="14" />Schedule this Report</button></div>
+              </div>
+            }
+          }
+          <div class="step-nav">
+            <button type="button" class="btn btn-outline btn-sm" [disabled]="step() === 0" (click)="step.set(step() - 1)">Back</button>
+            <button type="button" class="btn btn-outline btn-sm" [disabled]="step() === steps.length - 1" (click)="step.set(step() + 1)">Next</button>
+          </div>
+        </div>
+
+        <div class="preview">
+          <div class="between">
+            <h3 class="step-title">Preview (Chart + Table)</h3>
+            <span class="muted">{{ preview().generatedAt }}</span>
+          </div>
+          @if (preview().chart !== 'Table only') {
+            <div class="preview-charts" [class.no-donut]="preview().chart !== 'Donut + Bar'">
+              @if (preview().chart === 'Donut + Bar') {
+                <ra-donut-chart [slices]="donutSlices()" [centerValue]="preview().overall + '%'" [centerLabel]="preview().metric" legend="none" [showPercent]="false" [size]="170" [thickness]="26" />
+              }
+              <div class="preview-bar">
+                <strong class="chart-title">{{ preview().title }}</strong>
+                <ra-cartesian-chart [labels]="barLabels()" [series]="barSeries()" [stacked]="preview().chart !== 'Line'" [max]="100" [format]="pctFormat" [showValues]="preview().chart !== 'Line'" [legend]="false" [height]="200" />
+              </div>
+            </div>
+          }
+          @if (preview().showTable || preview().chart === 'Table only') {
+            <table class="tbl tbl-compact preview-tbl">
+              <thead><tr><th>{{ preview().title.split(' by ')[1] }}</th><th class="num">{{ preview().metric }}</th><th class="num">Records</th></tr></thead>
+              <tbody>
+                @for (r of preview().rows; track r.label) {
+                  <tr><td>{{ r.label }}</td><td class="num">{{ r.value }}%</td><td class="num">{{ num(r.records) }}</td></tr>
+                }
+              </tbody>
+              <tfoot><tr><td>Overall</td><td class="num">{{ preview().overall }}%</td><td class="num">{{ num(sumRecords()) }}</td></tr></tfoot>
+            </table>
+          }
+        </div>
+      </div>
+    </div>
+  </section>
+</ng-template>
+
+<mk-toast />

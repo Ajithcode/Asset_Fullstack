@@ -1,0 +1,256 @@
+<div class="mk" (click)="menuOpen.set(false)">
+  <mk-page-head [crumbs]="crumbs" [title]="title" [subtitle]="subtitle" [icon]="I.CalendarDays">
+    <button type="button" class="btn btn-primary" (click)="openCreate()"><lucide-icon [img]="I.Plus" [size]="18" />Create Working Calendar</button>
+  </mk-page-head>
+
+  <cal-tabs [tabs]="tabs" [active]="view()" (pick)="view.set($event)" />
+
+  @if (view() === 'working') {
+    <mk-kpis [items]="kpis()" />
+
+    <div class="row wc-layout">
+      <!-- Calendar list -->
+      <section class="card">
+        <h2 class="panel-title"><lucide-icon [img]="I.CalendarDays" [size]="22" />Calendar List ({{ calendars().length }})</h2>
+        <label class="search cal-search">
+          <lucide-icon [img]="I.Search" [size]="16" />
+          <input type="search" placeholder="Search calendar..." [ngModel]="calSearch()" (ngModelChange)="calSearch.set($event)" aria-label="Search calendars" />
+        </label>
+        <ul class="cal-list">
+          @for (c of listed(); track c.code) {
+            <li>
+              <button type="button" class="cal-item" [class.on]="c.code === cal().code" (click)="selectCal(c)">
+                <lucide-icon [img]="I.CalendarDays" [size]="20" />
+                <span class="grow">{{ c.name }}@if (c.isDefault) { (Default) }</span>
+                <span class="status" [class]="'status status--' + (c.status === 'Active' ? 'green' : 'grey')"><lucide-icon [img]="I.CircleCheck" [size]="14" />{{ c.status }}</span>
+              </button>
+            </li>
+          } @empty { <li class="empty">No calendars match.</li> }
+        </ul>
+      </section>
+
+      <!-- Calendar detail -->
+      <section class="card">
+        <div class="between">
+          <div class="inline">
+            <lucide-icon class="t-accent" [img]="I.CalendarDays" [size]="24" />
+            <h2 class="cal-title">{{ cal().name }}@if (cal().isDefault) { (Default) }</h2>
+            <span class="status" [class]="'status status--' + (cal().status === 'Active' ? 'green' : 'grey')"><lucide-icon [img]="I.CircleCheck" [size]="14" />{{ cal().status }}</span>
+          </div>
+          <div class="inline head-btns">
+            @if (editing()) {
+              <button type="button" class="btn btn-sm btn-outline" (click)="cancelEdit()">Cancel</button>
+              <button type="button" class="btn btn-sm btn-primary" (click)="saveHeader()">Save</button>
+            } @else {
+              <button type="button" class="btn btn-sm btn-accent-outline" (click)="startEdit()"><lucide-icon [img]="I.Pencil" [size]="14" />Edit</button>
+            }
+            <button type="button" class="btn btn-sm btn-accent-outline" (click)="duplicate()"><lucide-icon [img]="I.Copy" [size]="14" />Duplicate</button>
+            <button type="button" class="btn btn-sm btn-accent-outline" (click)="toggleStatus()"><lucide-icon [img]="cal().status === 'Active' ? I.Ban : I.CircleCheck" [size]="14" />{{ cal().status === 'Active' ? 'Deactivate' : 'Activate' }}</button>
+            <span class="more">
+              <button type="button" class="icon-btn" (click)="$event.stopPropagation(); menuOpen.set(!menuOpen())" aria-label="More actions"><lucide-icon [img]="I.EllipsisVertical" [size]="18" /></button>
+              @if (menuOpen()) {
+                <div class="menu" role="menu" (click)="$event.stopPropagation()">
+                  <button type="button" (click)="setDefault()" [disabled]="cal().isDefault">Set as default</button>
+                  <button type="button" class="c-bad" (click)="deleteCal()">Delete calendar</button>
+                </div>
+              }
+            </span>
+          </div>
+        </div>
+
+        <div class="head-form">
+          <label class="field"><span class="field-label">Calendar Code <span class="req">*</span></span>
+            <input class="control" [value]="cal().code" readonly /></label>
+          <label class="field"><span class="field-label">Calendar Name <span class="req">*</span></span>
+            <input class="control" [readonly]="!editing()" [class.invalid]="headerTried() && !header().name.trim()" [ngModel]="editing() ? header().name : cal().name" (ngModelChange)="patchHeader({ name: $event })" />
+            @if (headerTried() && !header().name.trim()) { <span class="field-error">Calendar name is required</span> }</label>
+          <label class="field"><span class="field-label">Scope <span class="req">*</span></span>
+            <select class="control" [disabled]="!editing()" [ngModel]="editing() ? header().scope : cal().scope" (ngModelChange)="patchHeader({ scope: $event })">
+              @for (s of scopes; track s) { <option [value]="s">{{ s }}</option> }
+            </select></label>
+          <label class="field"><span class="field-label">Time Zone <span class="req">*</span></span>
+            <select class="control" [disabled]="!editing()" [ngModel]="editing() ? header().timezone : cal().timezone" (ngModelChange)="patchHeader({ timezone: $event })">
+              @for (t of timezones; track t) { <option [value]="t">{{ t }}</option> }
+            </select></label>
+        </div>
+
+        <div class="dtabs" role="tablist">
+          @for (t of innerTabs; track t) { <button type="button" class="dtab" [class.active]="innerTab() === t" (click)="innerTab.set(t)">{{ t }}</button> }
+        </div>
+
+        <div class="inner">
+          @switch (innerTab()) {
+            @case ('Working Days & Hours') {
+              <div class="row sched-row">
+                <section class="sub-card">
+                  <h3 class="panel-title sm"><lucide-icon [img]="I.CalendarDays" [size]="20" />Weekly Working Schedule</h3>
+                  <table class="tbl sched">
+                    <thead><tr><th>Day</th><th>Working</th><th>Work Hours</th><th>Total</th></tr></thead>
+                    <tbody>
+                      @for (d of cal().schedule; track d.day; let i = $index) {
+                        <tr>
+                          <td>{{ d.day }}</td>
+                          <td><label class="switch"><input type="checkbox" [checked]="d.working" (change)="toggleWorking(i)" [attr.aria-label]="d.day + ' working'" /><span class="track"></span></label></td>
+                          <td>
+                            @if (!d.working) { Non-Working }
+                            @else if (editDay() === i) {
+                              <span class="hours-edit">
+                                <input class="control" type="time" [ngModel]="dayDraft().start" (ngModelChange)="patchDraft({ start: $event })" aria-label="Start" />
+                                <input class="control" type="time" [ngModel]="dayDraft().end" (ngModelChange)="patchDraft({ end: $event })" aria-label="End" />
+                                <button type="button" class="icon-btn" (click)="saveDay(i)" aria-label="Save hours"><lucide-icon [img]="I.Check" [size]="16" /></button>
+                                <button type="button" class="icon-btn" (click)="editDay.set(null)" aria-label="Cancel"><lucide-icon [img]="I.X" [size]="16" /></button>
+                              </span>
+                            } @else {
+                              <span class="hours"><lucide-icon [img]="I.Clock" [size]="16" />{{ timeRange(d.start, d.end) }}
+                                <button type="button" class="icon-btn" (click)="startDayEdit(i)" [attr.aria-label]="'Edit ' + d.day + ' hours'"><lucide-icon [img]="I.Pencil" [size]="15" /></button></span>
+                            }
+                          </td>
+                          <td>{{ d.working ? fmtHours(shiftMinutes(d.start, d.end)) : '–' }}</td>
+                        </tr>
+                      }
+                    </tbody>
+                    <tfoot><tr><td colspan="3">Weekly total</td><td>{{ fmtHours(weekTotal()) }}</td></tr></tfoot>
+                  </table>
+                </section>
+
+                <section class="sub-card cal-box">
+                  <div>
+                    <div class="month-head">
+                      <button type="button" class="icon-btn" (click)="shiftMonth(-1)" aria-label="Previous month"><lucide-icon [img]="I.ChevronLeft" [size]="20" /></button>
+                      <h3>{{ monthLabel() }}</h3>
+                      <button type="button" class="icon-btn" (click)="shiftMonth(1)" aria-label="Next month"><lucide-icon [img]="I.ChevronRight" [size]="20" /></button>
+                    </div>
+                    <div class="mgrid">
+                      @for (w of weekdays; track w) { <span class="wd">{{ w }}</span> }
+                      @for (c of cells(); track c.key) {
+                        <button type="button" class="mday" [class.out]="!c.inMonth" [class]="c.inMonth ? c.kind : ''" [class.sel]="c.key === selectedDay()"
+                          (click)="pickDay(c.key, c.inMonth)" [title]="dayLabel(c.key) + ' – ' + c.note">{{ c.day }}</button>
+                      }
+                    </div>
+                    <div class="day-info">
+                      <strong>{{ dayLabel(selectedDay()) }}</strong>
+                      <span>{{ selectedInfo().note }}@if (selectedInfo().minutes) { ({{ fmtHours(selectedInfo().minutes) }}) }</span>
+                      @if (selectedInfo().kind !== 'holiday') {
+                        <button type="button" class="btn btn-sm btn-outline" (click)="toggleException()">{{ selectedException() ? 'Remove exception' : 'Mark as exception day' }}</button>
+                      }
+                    </div>
+                  </div>
+                  <div class="legend">
+                    @for (l of legend; track l.label) { <span><i [class]="l.cls"></i>{{ l.label }}</span> }
+                  </div>
+                </section>
+              </div>
+            }
+            @case ('Breaks') {
+              <form class="break-form" (ngSubmit)="addBreak()">
+                <label class="field"><span class="field-label">Break Name <span class="req">*</span></span>
+                  <input class="control" name="bName" [class.invalid]="breakTried() && !breakForm().name.trim()" [ngModel]="breakForm().name" (ngModelChange)="patchBreak({ name: $event })" />
+                  @if (breakTried() && !breakForm().name.trim()) { <span class="field-error">Required</span> }</label>
+                <label class="field"><span class="field-label">From</span><input class="control" type="time" name="bStart" [ngModel]="breakForm().start" (ngModelChange)="patchBreak({ start: $event })" /></label>
+                <label class="field"><span class="field-label">To</span><input class="control" type="time" name="bEnd" [ngModel]="breakForm().end" (ngModelChange)="patchBreak({ end: $event })" /></label>
+                <label class="field"><span class="field-label">Days</span>
+                  <select class="control" name="bDays" [ngModel]="breakForm().days" (ngModelChange)="patchBreak({ days: $event })">
+                    @for (d of breakDays; track d) { <option [value]="d">{{ d }}</option> }
+                  </select></label>
+                <label class="check"><input type="checkbox" name="bPaid" [ngModel]="breakForm().paid" (ngModelChange)="patchBreak({ paid: $event })" />Paid</label>
+                <button type="submit" class="btn btn-primary"><lucide-icon [img]="I.Plus" [size]="16" />Add Break</button>
+              </form>
+              <table class="tbl">
+                <thead><tr><th>Break</th><th>Time</th><th>Duration</th><th>Days</th><th>Paid</th><th></th></tr></thead>
+                <tbody>
+                  @for (b of cal().breaks; track $index) {
+                    <tr><td>{{ b.name }}</td><td>{{ timeRange(b.start, b.end) }}</td><td>{{ fmtHours(shiftMinutes(b.start, b.end)) }}</td><td>{{ b.days }}</td>
+                      <td><span class="pill" [class.pill--green]="b.paid">{{ b.paid ? 'Paid' : 'Unpaid' }}</span></td>
+                      <td><button type="button" class="icon-btn" (click)="removeBreak($index)" aria-label="Remove break"><lucide-icon [img]="I.Trash2" [size]="16" /></button></td></tr>
+                  } @empty { <tr><td colspan="6" class="empty">No breaks defined.</td></tr> }
+                </tbody>
+              </table>
+            }
+            @case ('Applicability') {
+              <p class="muted small">Sites and departments that follow this calendar.</p>
+              <div class="app-grid">
+                @for (o of applicabilityOptions; track o) {
+                  <label class="check"><input type="checkbox" [checked]="applicability().includes(o)" (change)="toggleApplicability(o)" />{{ o }}</label>
+                }
+              </div>
+              <div class="inline end">
+                <button type="button" class="btn btn-outline" (click)="applicability.set(cal().applicability.slice())">Cancel</button>
+                <button type="button" class="btn btn-primary" (click)="saveApplicability()">Save</button>
+              </div>
+            }
+            @case ('Exceptions') {
+              <p class="muted small">Select a day on the month grid (Working Days &amp; Hours) to mark it as an exception, or use the Exception Days tab above for all calendars.</p>
+              <table class="tbl">
+                <thead><tr><th>Date</th><th>Exception</th><th>Type</th><th>Hours</th><th></th></tr></thead>
+                <tbody>
+                  @for (e of cal().exceptions; track e.date) {
+                    <tr><td class="nowrap">{{ dayLabel(e.date) }}</td><td>{{ e.name }}</td>
+                      <td><span class="pill" [class.pill--amber]="e.working" [class.pill--red]="!e.working">{{ e.working ? 'Special Day' : 'Non-Working' }}</span></td>
+                      <td>{{ e.working ? timeRange(e.start, e.end) : '–' }}</td>
+                      <td><button type="button" class="icon-btn" (click)="removeException(e.date)" aria-label="Remove exception"><lucide-icon [img]="I.Trash2" [size]="16" /></button></td></tr>
+                  } @empty { <tr><td colspan="5" class="empty">No exception days for this calendar.</td></tr> }
+                </tbody>
+              </table>
+            }
+            @case ('Linked Shifts') {
+              <table class="tbl">
+                <thead><tr><th>Code</th><th>Shift</th><th>Hours</th><th>Days</th><th class="num">Headcount</th></tr></thead>
+                <tbody>
+                  @for (s of linkedShifts(); track s.code) {
+                    <tr><td>{{ s.code }}</td><td>{{ s.name }}</td><td>{{ timeRange(s.start, s.end) }}</td><td>{{ s.days }}</td><td class="num">{{ s.headcount }}</td></tr>
+                  } @empty { <tr><td colspan="5" class="empty">No shifts linked to this calendar.</td></tr> }
+                </tbody>
+              </table>
+            }
+            @case ('Audit History') {
+              <ul class="vtl">
+                @for (a of cal().audit; track $index) {
+                  <li class="done"><span class="vtl-dot"></span><div>{{ a.text }}<span class="cell-sub">{{ stampLabel(a.at) }} · {{ a.by }}</span></div></li>
+                }
+              </ul>
+            }
+          }
+        </div>
+      </section>
+    </div>
+
+  } @else {
+    <cal-engine-views [view]="view()" />
+  }
+</div>
+
+@if (drawer()) {
+  <div class="backdrop" (click)="drawer.set(false)"></div>
+  <aside class="drawer" role="dialog" aria-modal="true" aria-label="Create Working Calendar">
+    <div class="drawer-head">
+      <h2 class="grow">Create Working Calendar</h2>
+      <button type="button" class="icon-btn" (click)="drawer.set(false)" aria-label="Close"><lucide-icon [img]="I.X" [size]="18" /></button>
+    </div>
+    <div class="drawer-body">
+      <div class="form-grid">
+        <label class="field"><span class="field-label">Calendar Code</span><input class="control" [value]="createForm().code" readonly /></label>
+        <label class="field"><span class="field-label">Calendar Name <span class="req">*</span></span>
+          <input class="control" [class.invalid]="createTried() && createErrors()['name']" [ngModel]="createForm().name" (ngModelChange)="patchCreate({ name: $event })" />
+          @if (createTried() && createErrors()['name']) { <span class="field-error">{{ createErrors()['name'] }}</span> }</label>
+        <label class="field"><span class="field-label">Scope <span class="req">*</span></span>
+          <select class="control" [ngModel]="createForm().scope" (ngModelChange)="patchCreate({ scope: $event })">
+            @for (s of scopes; track s) { <option [value]="s">{{ s }}</option> }
+          </select></label>
+        <label class="field"><span class="field-label">Time Zone <span class="req">*</span></span>
+          <select class="control" [ngModel]="createForm().timezone" (ngModelChange)="patchCreate({ timezone: $event })">
+            @for (t of timezones; track t) { <option [value]="t">{{ t }}</option> }
+          </select></label>
+        <label class="field span-2"><span class="field-label">Copy weekly schedule from</span>
+          <select class="control" [ngModel]="createForm().copyFrom" (ngModelChange)="patchCreate({ copyFrom: $event })">
+            @for (c of calendars(); track c.code) { <option [value]="c.code">{{ c.name }}</option> }
+          </select></label>
+      </div>
+    </div>
+    <div class="drawer-foot">
+      <button type="button" class="btn btn-outline" (click)="resetCreate()">Cancel</button>
+      <button type="button" class="btn btn-primary" (click)="create()">Create Calendar</button>
+    </div>
+  </aside>
+}
+
+<mk-toast />

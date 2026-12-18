@@ -1,0 +1,223 @@
+<div class="mk">
+  <mk-page-head [crumbs]="crumbs" title="Integration Engine – Third-Party Systems" [icon]="i.Share2"
+    subtitle="Integrate and exchange data with external and third-party systems (e.g., VMS, ACS, BMS, GIS, Network, etc.) for a unified and connected platform." />
+
+  <ie-tabs current="third-party-systems" [section]="section()" (sectionChange)="section.set($event)" />
+
+  @if (section(); as s) {
+    <ie-section [key]="s" />
+  } @else {
+    <mk-kpis [items]="kpis()" />
+
+    <div class="row" style="grid-template-columns: minmax(0, 1fr) minmax(0, 0.98fr)">
+      <!-- Third-Party Integrations -->
+      <section class="card">
+        <div class="card-head">
+          <h2 class="card-title"><lucide-icon [img]="i.Share2" [size]="20" />Third-Party Integrations</h2>
+          <div class="inline">
+            <button type="button" class="btn btn-outline btn-sm" (click)="exportCsv()">Export{{ checked().size ? ' (' + checked().size + ')' : '' }}</button>
+            <button type="button" class="btn btn-primary btn-sm" (click)="openCreate()"><lucide-icon [img]="i.Plus" [size]="16" />Add Integration</button>
+          </div>
+        </div>
+        <div class="toolbar">
+          <div class="search"><lucide-icon [img]="i.Search" [size]="16" />
+            <input placeholder="Search integration (system, type, etc.)" [ngModel]="query()" (ngModelChange)="setQuery($event)" />
+          </div>
+          <select class="select-sm" [ngModel]="category()" (ngModelChange)="setCategory($event)" aria-label="Category">
+            <option value="">All Categories</option>@for (c of categories; track c) { <option [value]="c">{{ c }}</option> }
+          </select>
+          @if (kind()) {
+            <span class="chip">{{ kindLabel(kind()) }}<button type="button" (click)="kind.set(''); page.set(1)" aria-label="Clear system filter"><lucide-icon [img]="i.X" [size]="13" /></button></span>
+          }
+        </div>
+        <div class="table-scroll">
+          <table class="tbl tbl-compact">
+            <thead>
+              <tr>
+                <th style="width: 30px"><input type="checkbox" [checked]="allOnPageChecked()" (change)="toggleAll()" aria-label="Select all on page" /></th>
+                <th>System / Application</th><th>Category</th><th>Integration Type</th><th>Status</th><th>Last Sync</th><th class="center">Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              @for (r of pageRows(); track r.id) {
+                <tr class="clickable" [class.selected]="r.id === selectedId()" (click)="selectedId.set(r.id)">
+                  <td><input type="checkbox" [checked]="checked().has(r.id)" (click)="toggleCheck(r, $event)" [attr.aria-label]="'Select ' + r.name" /></td>
+                  <td class="nowrap"><span class="row-icon"><lucide-icon [img]="iconOf(r.kind)" [size]="18" />{{ r.name }}</span></td>
+                  <td><span class="cat" [class]="'cat cat--' + categoryTone(r.category)">{{ r.category }}</span></td>
+                  <td class="nowrap">{{ r.type }}</td>
+                  <td><span class="status" [class]="'status status--' + statusTone(r.status)"><lucide-icon [img]="i.CircleCheck" [size]="13" />{{ r.status }}</span></td>
+                  <td class="nowrap">{{ r.lastSync }}</td>
+                  <td class="menu-cell">
+                    <button type="button" class="icon-btn" (click)="openMenu(r.id, $event)" [attr.aria-label]="'Actions for ' + r.name"><lucide-icon [img]="i.EllipsisVertical" [size]="18" /></button>
+                    @if (menuFor() === r.id) {
+                      <div class="menu" (click)="$event.stopPropagation()">
+                        <button type="button" (click)="syncNow(r); menuFor.set(null)">{{ r.status === 'Failed' ? 'Retry sync' : 'Sync now' }}</button>
+                        <button type="button" (click)="openEdit(r); menuFor.set(null)">Edit</button>
+                        @if (r.status === 'Active') {
+                          <button type="button" (click)="setStatus(r, 'Inactive'); menuFor.set(null)">Disable</button>
+                        } @else if (r.status !== 'Failed') {
+                          <button type="button" (click)="setStatus(r, 'Active'); menuFor.set(null)">{{ r.status === 'In Progress' ? 'Go live' : 'Enable' }}</button>
+                        }
+                        <button type="button" class="danger" (click)="remove(r); menuFor.set(null)">Remove</button>
+                      </div>
+                    }
+                  </td>
+                </tr>
+              } @empty { <tr><td colspan="7" class="empty">No integrations match the filters.</td></tr> }
+            </tbody>
+          </table>
+        </div>
+        <div class="ie-pager">
+          <span>{{ rangeLabel() }}</span>
+          <div class="ie-pages">
+            <button type="button" [disabled]="page() <= 1" (click)="goPage(page() - 1)" aria-label="Previous page"><lucide-icon [img]="i.ChevronLeft" [size]="16" /></button>
+            @for (p of pageNumbers(); track p) { <button type="button" [class.on]="p === page()" (click)="goPage(p)">{{ p }}</button> }
+            <button type="button" [disabled]="page() >= pageCount()" (click)="goPage(page() + 1)" aria-label="Next page"><lucide-icon [img]="i.ChevronRight" [size]="16" /></button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Integration Architecture -->
+      <section class="card">
+        <div class="card-head"><h2 class="card-title"><lucide-icon [img]="i.Share2" [size]="20" />Integration Architecture</h2></div>
+        <div class="arch">
+          <div class="arch-col">
+            <strong>Third-Party Systems</strong>
+            @for (a of archSystems; track a.kind) {
+              <button type="button" class="arch-item" [class.on]="kind() === a.kind" (click)="filterKind(a.kind)"><lucide-icon [img]="iconOf(a.kind)" [size]="16" />{{ a.label }}</button>
+            }
+          </div>
+          <span class="arch-arrow"><lucide-icon [img]="i.ArrowLeftRight" [size]="26" /></span>
+          <div class="arch-box core">
+            <lucide-icon [img]="i.Settings" [size]="30" />
+            <strong>Integration Engine</strong>
+            <ul>@for (f of engineFeatures; track f) { <li>{{ f }}</li> }</ul>
+          </div>
+          <span class="arch-arrow"><lucide-icon [img]="i.ArrowLeftRight" [size]="26" /></span>
+          <div class="arch-col">
+            <strong class="platform-title"><lucide-icon [img]="i.Box" [size]="22" />Asset360 Platform</strong>
+            @for (m of platformModules; track m; let k = $index) {
+              <span class="arch-item static"><lucide-icon [img]="platformIcons[k]" [size]="16" />{{ m }}</span>
+            }
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <!-- Common Third-Party Systems -->
+    <section class="card">
+      <div class="card-head">
+        <h2 class="card-title"><lucide-icon [img]="i.Boxes" [size]="20" />Common Third-Party Systems<small>click a system to filter the list</small></h2>
+      </div>
+      <div class="sys-tiles">
+        @for (t of tiles; track t.kind) {
+          <button type="button" class="sys-tile" [class.on]="kind() === t.kind" (click)="filterKind(t.kind)">
+            <lucide-icon [img]="iconOf(t.kind)" [size]="28" />
+            <span>{{ t.label }}</span>
+            <em>{{ kindCount(t.kind) }} connected</em>
+          </button>
+        }
+      </div>
+    </section>
+
+    <div class="row" style="grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr)">
+      <!-- Integration Details -->
+      <section class="card">
+        @if (selected(); as s) {
+          <div class="card-head">
+            <h2 class="card-title"><lucide-icon [img]="iconOf(s.kind)" [size]="20" />Integration Details – {{ s.name }}</h2>
+            <button type="button" class="btn btn-accent-outline btn-sm" (click)="syncNow(s)">{{ s.status === 'Failed' ? 'Retry Sync' : 'Sync Now' }}</button>
+          </div>
+          <div class="details">
+            <span class="thumb thumb--md"><lucide-icon [img]="iconOf(s.kind)" [size]="44" /></span>
+            <dl class="kvs detail-kvs">
+              <dt>System</dt><dd>{{ s.name }}</dd>
+              <dt>Category</dt><dd>{{ s.category }}</dd>
+              <dt>Integration Type</dt><dd>{{ s.type }}</dd>
+              <dt>Direction</dt><dd>{{ s.direction }}</dd>
+              <dt>Data</dt><dd>{{ s.data }}</dd>
+              <dt>Status</dt><dd><span class="status" [class]="'status status--' + statusTone(s.status)"><lucide-icon [img]="i.CircleCheck" [size]="13" />{{ s.status }}</span></dd>
+            </dl>
+            <div class="use-cases">
+              <h3>Integrated Use Cases</h3>
+              <ul class="checks">
+                @for (u of useCases(s.kind); track u) { <li><lucide-icon class="tick" [img]="i.CircleCheck" [size]="16" />{{ u }}</li> }
+              </ul>
+            </div>
+          </div>
+        } @else {
+          <p class="empty">Select an integration to see its details.</p>
+        }
+      </section>
+
+      <!-- Recent Sync Jobs -->
+      <section class="card">
+        <div class="card-head"><h2 class="card-title"><lucide-icon [img]="i.CalendarDays" [size]="20" />Recent Sync Jobs</h2></div>
+        <div class="table-scroll jobs-scroll">
+          <table class="tbl tbl-compact">
+            <thead><tr><th>Job Name</th><th>System</th><th>Type</th><th class="num">Records</th><th>Status</th><th>Time</th></tr></thead>
+            <tbody>
+              @for (j of jobs(); track $index) {
+                <tr>
+                  <td class="nowrap">{{ j.name }}</td>
+                  <td>{{ j.system }}</td>
+                  <td>{{ j.type }}</td>
+                  <td class="num">{{ num(j.records) }}</td>
+                  <td><span class="status" [class]="'status status--' + (j.success ? 'green' : 'red')"><lucide-icon [img]="i.CircleCheck" [size]="13" />{{ j.success ? 'Success' : 'Failed' }}</span></td>
+                  <td class="nowrap">{{ j.time }}</td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      </section>
+    </div>
+  }
+</div>
+
+@if (drawerOpen()) {
+  <div class="backdrop" (click)="drawerOpen.set(false)"></div>
+  <aside class="drawer" role="dialog" aria-modal="true" [attr.aria-label]="editingId() ? 'Edit Integration' : 'Add Integration'">
+    <div class="drawer-head">
+      <h2 class="grow">{{ editingId() ? 'Edit Integration' : 'Add Integration' }}</h2>
+      <button type="button" class="icon-btn" (click)="drawerOpen.set(false)" aria-label="Close"><lucide-icon [img]="i.X" [size]="18" /></button>
+    </div>
+    <div class="drawer-body">
+      <div class="form-grid">
+        <label class="field"><span class="field-label">System / Application <span class="req">*</span></span>
+          <input class="control" [class.invalid]="errors()['name']" [(ngModel)]="form.name" placeholder="e.g. Genetec Security Center" />
+          @if (errors()['name']) { <span class="field-error">{{ errors()['name'] }}</span> }
+        </label>
+        <label class="field"><span class="field-label">Short Code <span class="req">*</span></span>
+          <input class="control" [class.invalid]="errors()['code']" [(ngModel)]="form.code" placeholder="e.g. GEN" />
+          @if (errors()['code']) { <span class="field-error">{{ errors()['code'] }}</span> }
+        </label>
+        <label class="field"><span class="field-label">System Type</span>
+          <select class="control" [(ngModel)]="form.kind">@for (t of tiles; track t.kind) { <option [value]="t.kind">{{ t.label }}</option> }</select>
+        </label>
+        <label class="field"><span class="field-label">Category</span>
+          <select class="control" [(ngModel)]="form.category">@for (c of categories; track c) { <option [value]="c">{{ c }}</option> }</select>
+        </label>
+        <label class="field"><span class="field-label">Integration Type <span class="req">*</span></span>
+          <input class="control" [class.invalid]="errors()['type']" [(ngModel)]="form.type" placeholder="REST API, Web Service, SNMP..." />
+          @if (errors()['type']) { <span class="field-error">{{ errors()['type'] }}</span> }
+        </label>
+        <label class="field"><span class="field-label">Direction</span>
+          <select class="control" [(ngModel)]="form.direction">@for (d of directions; track d) { <option [value]="d">{{ d }}</option> }</select>
+        </label>
+        <label class="field span-2"><span class="field-label">Data Exchanged</span>
+          <input class="control" [(ngModel)]="form.data" placeholder="e.g. Cameras, Events, Alarms" />
+        </label>
+        <label class="field"><span class="field-label">Status</span>
+          <select class="control" [(ngModel)]="form.status">@for (s of statuses; track s) { <option [value]="s">{{ s }}</option> }</select>
+        </label>
+      </div>
+    </div>
+    <div class="drawer-foot">
+      <button type="button" class="btn btn-outline" (click)="drawerOpen.set(false)">Cancel</button>
+      <button type="button" class="btn btn-primary" (click)="save()">{{ editingId() ? 'Save Changes' : 'Add Integration' }}</button>
+    </div>
+  </aside>
+}
+
+<mk-toast />

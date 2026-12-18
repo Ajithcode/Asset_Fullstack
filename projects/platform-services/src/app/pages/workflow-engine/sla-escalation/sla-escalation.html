@@ -1,0 +1,384 @@
+<div class="mk">
+  <mk-page-head [crumbs]="crumbs" title="SLA & Escalation" subtitle="Define SLA targets, monitoring rules and multi-level escalations for workflows and tasks across Asset360." [icon]="icons.Clock">
+    <button type="button" class="btn btn-accent-outline" (click)="drawer.set('library')"><lucide-icon [img]="icons.Layers" [size]="18" />SLA Library</button>
+    <button type="button" class="btn btn-accent-outline" (click)="drawer.set('templates')"><lucide-icon [img]="icons.Network" [size]="18" />Escalation Templates</button>
+    <button type="button" class="btn btn-primary" (click)="openCreate()"><lucide-icon [img]="icons.Plus" [size]="18" />Create SLA Rule</button>
+  </mk-page-head>
+
+  <mk-kpis [items]="kpis()" />
+
+  <wf-tabs [tabs]="tabs" [active]="tab()" (select)="setTab($event)" />
+
+  @switch (tab()) {
+    @case ('escalation') {
+      <div class="row" style="grid-template-columns: minmax(250px, 0.95fr) minmax(0, 2fr) minmax(320px, 1.25fr)">
+        <!-- Policies -->
+        <section class="card card--flush">
+          <div class="card-head"><h2 class="card-title"><lucide-icon [img]="icons.FileText" [size]="20" />SLA Policies</h2></div>
+          <div class="search pol-search">
+            <lucide-icon [img]="icons.Search" [size]="16" />
+            <input type="search" placeholder="Search SLA policies..." [ngModel]="policyQuery()" (ngModelChange)="policyQuery.set($event)" />
+          </div>
+          <table class="tbl pol-tbl">
+            <thead><tr><th></th><th>Policy Name</th><th>Status</th></tr></thead>
+            <tbody>
+              @for (p of filteredPolicies(); track p.id) {
+                <tr class="clickable" [class.selected]="p.id === selectedId()" (click)="selectPolicy(p)">
+                  <td class="pol-ic"><lucide-icon [img]="policyIcon(p.icon)" [size]="22" /></td>
+                  <td class="strong">{{ p.name }}</td>
+                  <td><span class="spill" [class.off]="p.status !== 'Active'">{{ p.status }}</span></td>
+                </tr>
+              } @empty { <tr><td colspan="3" class="empty">No policies found.</td></tr> }
+            </tbody>
+          </table>
+        </section>
+
+        <!-- Escalation flow + alerts -->
+        <div class="stack">
+          <section class="card">
+            <div class="card-head"><h2 class="card-title"><lucide-icon [img]="icons.Network" [size]="20" />Escalation Workflow – {{ selected().name }}</h2></div>
+            <div class="esc-flow">
+              @for (l of selected().levels; track $index; let i = $index; let last = $last) {
+                <button type="button" class="esc-box" [class]="'esc-box esc-' + (i % 5)" (click)="openLevel()" [attr.aria-label]="'Level ' + (i + 1) + ' ' + l.role">
+                  <lucide-icon [img]="levelIcon(i)" [size]="26" />
+                  <strong>L{{ i + 1 }}</strong>
+                  <span>{{ l.role }}</span>
+                  <span>({{ rangeOf(selected().levels, i) }})</span>
+                </button>
+                @if (!last) { <lucide-icon class="esc-arrow" [img]="icons.ArrowRight" [size]="22" /> }
+              }
+            </div>
+          </section>
+
+          <section class="card">
+            <div class="card-head"><h2 class="card-title"><lucide-icon [img]="icons.Bell" [size]="20" />SLA Violations &amp; Escalation Alerts</h2></div>
+            <div class="table-scroll">
+              <table class="tbl tbl-compact">
+                <thead><tr><th>#</th><th>Task / Instance</th><th>Workflow</th><th>Due Time</th><th>Delay</th><th>Escalation Level</th><th>Status</th><th></th></tr></thead>
+                <tbody>
+                  @for (v of openViolations(); track v.instance; let i = $index) {
+                    <tr>
+                      <td>{{ i + 1 }}</td>
+                      <td><a class="id-link" [routerLink]="instancesRoute" [queryParams]="{ id: v.instance }">{{ v.instance }}</a></td>
+                      <td>{{ v.workflow }}</td>
+                      <td class="nowrap">{{ v.due }}</td>
+                      <td class="t-bad strong nowrap">+{{ v.delayHrs }} {{ v.delayHrs === 1 ? 'hr' : 'hrs' }}</td>
+                      <td class="nowrap">L{{ v.level }} – {{ ladder[v.level - 1] }}</td>
+                      <td><span class="vpill" [class.vpill--risk]="v.status === 'At Risk'">{{ v.status }}</span></td>
+                      <td class="nowrap">
+                        <button type="button" class="icon-btn" (click)="escalate(v)" title="Escalate to next level" [attr.aria-label]="'Escalate ' + v.instance"><lucide-icon [img]="icons.CircleArrowUp" [size]="17" /></button>
+                        <button type="button" class="icon-btn" (click)="resolve(v)" title="Mark resolved" [attr.aria-label]="'Resolve ' + v.instance"><lucide-icon [img]="icons.Check" [size]="17" /></button>
+                      </td>
+                    </tr>
+                  } @empty { <tr><td colspan="8" class="empty">No open SLA violations.</td></tr> }
+                </tbody>
+              </table>
+            </div>
+          </section>
+        </div>
+
+        <!-- Rule details -->
+        <section class="card">
+          @if (selected()) {
+            <div class="between">
+              <h2 class="card-title"><lucide-icon [img]="icons.FileText" [size]="20" />SLA Rule Details</h2>
+              @if (editing()) {
+                <span class="inline">
+                  <button type="button" class="btn btn-sm btn-outline" (click)="cancelEdit()">Cancel</button>
+                  <button type="button" class="btn btn-sm btn-primary" (click)="saveEdit()">Save</button>
+                </span>
+              } @else {
+                <button type="button" class="btn btn-sm btn-accent-outline" (click)="startEdit()"><lucide-icon [img]="icons.Pencil" [size]="15" />Edit</button>
+              }
+            </div>
+            <div class="between" style="margin-top:14px">
+              @if (editing()) {
+                <input class="control" [(ngModel)]="draft.name" [class.invalid]="draftTried && !draft.name.trim()" aria-label="Policy name" />
+              } @else {
+                <h3 class="rule-name">{{ selected().name }}</h3>
+              }
+              <button type="button" class="status" [class]="'status status--' + (view().status === 'Active' ? 'green' : 'grey')" style="cursor:pointer" (click)="toggleStatus(selected())" title="Toggle status">
+                <lucide-icon [img]="icons.CircleCheck" [size]="14" />{{ selected().status }}
+              </button>
+            </div>
+
+            <div class="dtabs" role="tablist">
+              <button type="button" class="dtab" [class.active]="detailTab() === 'general'" (click)="detailTab.set('general')">General</button>
+              <button type="button" class="dtab" [class.active]="detailTab() === 'target'" (click)="detailTab.set('target')">SLA Target</button>
+              <button type="button" class="dtab" [class.active]="detailTab() === 'escalation'" (click)="detailTab.set('escalation')">Escalation</button>
+              <button type="button" class="dtab" [class.active]="detailTab() === 'notifications'" (click)="detailTab.set('notifications')">Notifications</button>
+            </div>
+
+            @switch (detailTab()) {
+              @case ('general') {
+                <div class="rule-grid">
+                  <span class="rl">Applicable Module</span>
+                  @if (editing()) {
+                    <select class="control" [(ngModel)]="draft.module" [class.invalid]="draftTried && !draft.module">@for (m of modules; track m) { <option [value]="m">{{ m }}</option> }</select>
+                  } @else { <input class="control" [value]="selected().module" readonly /> }
+                  <span class="rl">Workflow</span>
+                  @if (editing()) {
+                    <span class="field"><input class="control" [(ngModel)]="draft.workflow" [class.invalid]="draftTried && !draft.workflow.trim()" />
+                    @if (draftTried && !draft.workflow.trim()) { <span class="field-error">Workflow is required.</span> }</span>
+                  } @else { <input class="control" [value]="selected().workflow" readonly /> }
+                  <span class="rl">SLA Target</span>
+                  <input class="control" [value]="view().targetHrs + ' Hours (from ' + view().startEvent.toLowerCase() + ')'" readonly />
+                  <span class="rl">Escalation Levels</span>
+                  <input class="control" [value]="levelsSummary(view())" readonly />
+                  <span class="rl">Business Hours</span>
+                  @if (editing()) { <input class="control" [(ngModel)]="draft.businessHours" /> } @else { <input class="control" [value]="selected().businessHours" readonly /> }
+                  <span class="rl">Exclude</span>
+                  @if (editing()) { <input class="control" [(ngModel)]="draft.exclude" /> } @else { <input class="control" [value]="selected().exclude" readonly /> }
+                </div>
+                <div class="toggles">
+                  <label class="switch between"><span>Auto Escalation</span>
+                    <input #ae type="checkbox" [checked]="view().autoEscalation" (change)="setFlag('autoEscalation', ae.checked)" /><span class="track"></span></label>
+                  <label class="switch between"><span>Notify on Breach</span>
+                    <input #nb type="checkbox" [checked]="view().notifyOnBreach" (change)="setFlag('notifyOnBreach', nb.checked)" /><span class="track"></span></label>
+                </div>
+              }
+              @case ('target') {
+                <div class="form-grid">
+                  <label class="field">
+                    <span class="field-label">Target (hours) <span class="req">*</span></span>
+                    <input type="number" min="1" class="control" [disabled]="!editing()" [ngModel]="view().targetHrs" (ngModelChange)="draft.targetHrs = +$event" [class.invalid]="draftTried && !(draft.targetHrs > 0)" />
+                    @if (editing() && draftTried && !(draft.targetHrs > 0)) { <span class="field-error">Enter a target above 0.</span> }
+                  </label>
+                  <label class="field">
+                    <span class="field-label">Warn at (% of target)</span>
+                    <input type="number" min="1" max="100" class="control" [disabled]="!editing()" [ngModel]="view().warnAtPct" (ngModelChange)="draft.warnAtPct = +$event" />
+                  </label>
+                  <label class="field">
+                    <span class="field-label">Clock starts</span>
+                    <select class="control" [disabled]="!editing()" [ngModel]="view().startEvent" (ngModelChange)="draft.startEvent = $event">@for (e of startEvents; track e) { <option [value]="e">{{ e }}</option> }</select>
+                  </label>
+                  <label class="field">
+                    <span class="field-label">Clock stops</span>
+                    <select class="control" [disabled]="!editing()" [ngModel]="view().stopEvent" (ngModelChange)="draft.stopEvent = $event">@for (e of stopEvents; track e) { <option [value]="e">{{ e }}</option> }</select>
+                  </label>
+                </div>
+                <div class="note" style="margin-top:12px">Warning raised after {{ (view().targetHrs * view().warnAtPct / 100).toFixed(1) }} hrs; breach after {{ view().targetHrs }} hrs (business hours only).</div>
+              }
+              @case ('escalation') {
+                @if (editing()) {
+                  @for (l of draft.levels; track $index; let i = $index; let last = $last) {
+                    <div class="lvl-row">
+                      <span class="lvl-tag">L{{ i + 1 }}</span>
+                      <input class="control" [(ngModel)]="l.role" placeholder="Role" [class.invalid]="draftTried && !l.role.trim()" [attr.aria-label]="'Level ' + (i + 1) + ' role'" />
+                      @if (!last) {
+                        <span class="input-suffix"><input type="number" min="1" class="control" [(ngModel)]="l.upTo" aria-label="Up to hours" /><span>hrs</span></span>
+                      } @else { <span class="muted nowrap">open-ended</span> }
+                      <button type="button" class="icon-btn" (click)="removeLevel(i)" [disabled]="draft.levels.length <= 1" [attr.aria-label]="'Remove level ' + (i + 1)"><lucide-icon [img]="icons.Trash2" [size]="16" /></button>
+                    </div>
+                  }
+                  <button type="button" class="btn btn-sm btn-accent-outline" (click)="addLevel()"><lucide-icon [img]="icons.Plus" [size]="15" />Add Level</button>
+                } @else {
+                  <ol class="vtl">
+                    @for (l of selected().levels; track $index; let i = $index) {
+                      <li class="done"><span class="vtl-dot"></span><div><span><strong>L{{ i + 1 }} – {{ l.role }}</strong></span><span class="vtl-time">{{ rangeOf(selected().levels, i) }}</span></div></li>
+                    }
+                  </ol>
+                  <p class="muted">Click <strong>Edit</strong> to change levels, or apply an Escalation Template.</p>
+                }
+              }
+              @case ('notifications') {
+                <p class="field-label" style="margin:0 0 8px">Channels</p>
+                <div class="chips">
+                  @for (c of channels; track c) {
+                    <label class="check chan" [class.on]="view().channels.includes(c)">
+                      <input type="checkbox" [disabled]="!editing()" [checked]="view().channels.includes(c)" (change)="toggleChannel(c)" />{{ c }}
+                    </label>
+                  }
+                </div>
+                <label class="field" style="margin-top:12px">
+                  <span class="field-label">Recipients</span>
+                  <input class="control" [disabled]="!editing()" [ngModel]="view().recipients" (ngModelChange)="draft.recipients = $event" />
+                </label>
+                @if (!editing()) { <p class="muted">Click <strong>Edit</strong> to change notification settings.</p> }
+              }
+            }
+          }
+        </section>
+      </div>
+    }
+
+    @case ('rules') {
+      <section class="card">
+        <div class="card-head">
+          <h2 class="card-title">SLA Rules</h2>
+          <span class="inline">
+            <button type="button" class="btn btn-sm btn-outline" (click)="exportPolicies()"><lucide-icon [img]="icons.Download" [size]="15" />Export</button>
+            <button type="button" class="btn btn-sm btn-primary" (click)="openCreate()"><lucide-icon [img]="icons.Plus" [size]="15" />Create SLA Rule</button>
+          </span>
+        </div>
+        <div class="table-scroll">
+          <table class="tbl">
+            <thead><tr><th>Policy</th><th>Module</th><th>Workflow</th><th class="num">Target</th><th>Escalation</th><th>Auto Esc.</th><th>Status</th><th></th></tr></thead>
+            <tbody>
+              @for (p of policies(); track p.id) {
+                <tr>
+                  <td><span class="inline"><lucide-icon class="t-accent" [img]="policyIcon(p.icon)" [size]="18" /><strong>{{ p.name }}</strong></span></td>
+                  <td>{{ p.module }}</td><td>{{ p.workflow }}</td><td class="num">{{ p.targetHrs }} hrs</td><td>{{ levelsSummary(p) }}</td>
+                  <td>{{ p.autoEscalation ? 'Yes' : 'No' }}</td>
+                  <td><label class="switch"><input type="checkbox" [checked]="p.status === 'Active'" (change)="toggleStatus(p)" /><span class="track"></span>{{ p.status }}</label></td>
+                  <td class="nowrap">
+                    <button type="button" class="icon-btn" (click)="editFromRules(p)" [attr.aria-label]="'Edit ' + p.name"><lucide-icon [img]="icons.Pencil" [size]="16" /></button>
+                    <button type="button" class="icon-btn" (click)="deletePolicy(p)" [attr.aria-label]="'Delete ' + p.name"><lucide-icon [img]="icons.Trash2" [size]="16" /></button>
+                  </td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      </section>
+    }
+
+    @case ('monitor') {
+      <div class="row" style="grid-template-columns: minmax(260px, 1fr) minmax(0, 2.4fr)">
+        <section class="card center">
+          <div class="card-head"><h2 class="card-title">Overall Compliance</h2></div>
+          <ra-gauge-chart [value]="97.8" [min]="0" [max]="100" text="97.8%" label="SLA Compliance" [bands]="true" [size]="230" />
+          <div class="tiles" style="--tiles: 2; margin-top:44px">
+            <div class="tile"><span class="tile-label">Breached</span><span class="tile-box bad">{{ kpis()[2].value }}</span></div>
+            <div class="tile"><span class="tile-label">At Risk</span><span class="tile-box warn">{{ kpis()[3].value }}</span></div>
+          </div>
+        </section>
+        <section class="card">
+          <div class="card-head"><h2 class="card-title">Policy Thresholds</h2></div>
+          <div class="table-scroll">
+            <table class="tbl">
+              <thead><tr><th>Policy</th><th class="num">Target</th><th class="num">Warn After</th><th style="width:34%">Escalation Coverage</th><th>Status</th></tr></thead>
+              <tbody>
+                @for (p of policies(); track p.id) {
+                  <tr class="clickable" (click)="selectPolicy(p); tab.set('escalation')">
+                    <td class="strong">{{ p.name }}</td>
+                    <td class="num">{{ p.targetHrs }} hrs</td>
+                    <td class="num">{{ (p.targetHrs * p.warnAtPct / 100).toFixed(1) }} hrs</td>
+                    <td><div class="bar"><span [style.width.%]="(p.levels.length / 5) * 100"></span></div><span class="cell-sub">{{ p.levels.length }} of 5 levels</span></td>
+                    <td><span class="status" [class]="'status status--' + toneOf(p.status)">{{ p.status }}</span></td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        </section>
+      </div>
+    }
+
+    @case ('breaches') {
+      <section class="card">
+        <div class="card-head">
+          <h2 class="card-title">Breaches &amp; Alerts</h2>
+          <span class="inline">
+            <div class="seg">
+              @for (f of breachFilters; track f) {
+                <button type="button" [class.on]="breachFilter() === f" (click)="breachFilter.set(f)">{{ f }}</button>
+              }
+            </div>
+            <button type="button" class="btn btn-sm btn-outline" (click)="exportViolations()"><lucide-icon [img]="icons.Download" [size]="15" />Export</button>
+          </span>
+        </div>
+        <div class="table-scroll">
+          <table class="tbl">
+            <thead><tr><th>Task / Instance</th><th>Workflow</th><th>Due Time</th><th>Delay</th><th>Escalation Level</th><th>Status</th><th>Actions</th></tr></thead>
+            <tbody>
+              @for (v of breachRows(); track v.instance) {
+                <tr>
+                  <td><a class="id-link" [routerLink]="instancesRoute" [queryParams]="{ id: v.instance }">{{ v.instance }}</a></td>
+                  <td>{{ v.workflow }}</td><td class="nowrap">{{ v.due }}</td><td class="t-bad strong">+{{ v.delayHrs }} hrs</td>
+                  <td>L{{ v.level }} – {{ ladder[v.level - 1] }}</td>
+                  <td><span class="vpill" [class.vpill--risk]="v.status === 'At Risk'" [class.vpill--ok]="v.status === 'Resolved'">{{ v.status }}</span></td>
+                  <td class="nowrap">
+                    @if (v.status !== 'Resolved') {
+                      <button type="button" class="btn btn-sm btn-outline" (click)="escalate(v)">Escalate</button>
+                      <button type="button" class="btn btn-sm btn-primary" (click)="resolve(v)">Resolve</button>
+                    } @else { <span class="muted">—</span> }
+                  </td>
+                </tr>
+              } @empty { <tr><td colspan="7" class="empty">No alerts for this filter.</td></tr> }
+            </tbody>
+          </table>
+        </div>
+      </section>
+    }
+
+    @case ('reports') {
+      <section class="card">
+        <div class="card-head"><h2 class="card-title">SLA Compliance &amp; Breaches (last 6 months)</h2></div>
+        <ra-cartesian-chart [labels]="trend.labels" [series]="trendSeries" [rightMax]="100" yTitle="Breaches" [height]="320" />
+      </section>
+    }
+  }
+</div>
+
+<!-- Drawers -->
+@if (drawer(); as d) {
+  <div class="backdrop" (click)="drawer.set(null)"></div>
+  <aside class="drawer" role="dialog" [attr.aria-label]="d === 'create' ? 'Create SLA rule' : d === 'library' ? 'SLA library' : 'Escalation templates'">
+    <div class="drawer-head">
+      <h2 class="grow">{{ d === 'create' ? 'Create SLA Rule' : d === 'library' ? 'SLA Library' : 'Escalation Templates' }}</h2>
+      <button type="button" class="icon-btn" (click)="drawer.set(null)" aria-label="Close"><lucide-icon [img]="icons.X" [size]="18" /></button>
+    </div>
+    <div class="drawer-body">
+      @switch (d) {
+        @case ('create') {
+          <div class="form-grid">
+            <label class="field span-2">
+              <span class="field-label">Policy Name <span class="req">*</span></span>
+              <input class="control" [(ngModel)]="rule.name" [class.invalid]="ruleTried && !rule.name.trim()" placeholder="e.g. Critical Breakdown SLA" />
+              @if (ruleTried && !rule.name.trim()) { <span class="field-error">Policy name is required.</span> }
+            </label>
+            <label class="field">
+              <span class="field-label">Applicable Module <span class="req">*</span></span>
+              <select class="control" [(ngModel)]="rule.module" [class.invalid]="ruleTried && !rule.module">
+                <option value="">Select module</option>
+                @for (m of modules; track m) { <option [value]="m">{{ m }}</option> }
+              </select>
+              @if (ruleTried && !rule.module) { <span class="field-error">Module is required.</span> }
+            </label>
+            <label class="field">
+              <span class="field-label">Workflow <span class="req">*</span></span>
+              <input class="control" [(ngModel)]="rule.workflow" [class.invalid]="ruleTried && !rule.workflow.trim()" placeholder="e.g. Maintenance Work Order" />
+              @if (ruleTried && !rule.workflow.trim()) { <span class="field-error">Workflow is required.</span> }
+            </label>
+            <label class="field">
+              <span class="field-label">SLA Target (hours) <span class="req">*</span></span>
+              <input type="number" min="1" class="control" [(ngModel)]="rule.targetHrs" [class.invalid]="ruleTried && !(rule.targetHrs && rule.targetHrs > 0)" />
+              @if (ruleTried && !(rule.targetHrs && rule.targetHrs > 0)) { <span class="field-error">Enter a target above 0.</span> }
+            </label>
+            <label class="field">
+              <span class="field-label">Escalation Template</span>
+              <select class="control" [(ngModel)]="rule.template">@for (t of templates; track t.name) { <option [value]="t.name">{{ t.name }}</option> }</select>
+            </label>
+          </div>
+        }
+        @case ('library') {
+          @for (l of library; track l.name) {
+            <div class="file-row">
+              <div class="grow"><strong>{{ l.name }}</strong><span class="cell-sub">{{ l.module }} · {{ l.targetHrs }} hrs · {{ l.note }}</span></div>
+              <button type="button" class="btn btn-sm btn-accent-outline" (click)="openCreate(l)">Use</button>
+            </div>
+          }
+        }
+        @case ('templates') {
+          <p class="muted" style="margin:0">Apply a ladder to <strong>{{ selected().name }}</strong>.</p>
+          @for (t of templates; track t.name) {
+            <div class="file-row">
+              <div class="grow"><strong>{{ t.name }}</strong>
+                <span class="cell-sub">@for (l of t.levels; track $index; let last = $last) { {{ l.role }}@if (!last) { → } }</span></div>
+              <button type="button" class="btn btn-sm btn-accent-outline" (click)="applyTemplate(t)">Apply</button>
+            </div>
+          }
+        }
+      }
+    </div>
+    @if (d === 'create') {
+      <div class="drawer-foot">
+        <button type="button" class="btn btn-outline" (click)="drawer.set(null)">Cancel</button>
+        <button type="button" class="btn btn-primary" (click)="createRule()">Create Rule</button>
+      </div>
+    }
+  </aside>
+}
+
+<mk-toast />

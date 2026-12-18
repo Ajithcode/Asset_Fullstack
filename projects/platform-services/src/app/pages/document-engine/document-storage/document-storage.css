@@ -1,0 +1,29 @@
+/* Document Storage: KPI icon tints, folder tree, sortable headers, grid view. */
+.kpi--white { background: #fff; }
+.kpi--green-icon .kpi-icon { background: #e8f8ee; color: #16a34a; }
+.kpi--blue-icon .kpi-icon { background: #e9f0ff; color: #2563eb; }
+.kpi-value--sm { font-size: 18px; }
+
+.tree { display: flex; flex-direction: column; gap: 2px; margin: 0; padding: 0; list-style: none; }
+.tree-row { display: flex; align-items: center; gap: 6px; min-height: 34px; padding-right: 6px; border-radius: 8px; font-size: 13.5px; color: var(--mp-ink); cursor: pointer; }
+.tree-row:hover { background: #faf8ff; }
+.tree-row.on { background: var(--mp-accent-soft); color: var(--mp-accent); font-weight: 700; }
+.tree-toggle { display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; padding: 0; border: 0; border-radius: 4px; background: none; color: var(--mp-ink); cursor: pointer; flex: 0 0 auto; }
+.tree-toggle:hover { background: #ece8fb; }
+.tree-toggle--leaf { cursor: default; }
+.tree-icon { color: var(--mp-accent); flex: 0 0 auto; }
+.tree-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tree-count { min-width: 38px; padding: 2px 7px; border-radius: 6px; background: #f3f1f8; font-size: 12px; font-weight: 700; text-align: center; color: var(--mp-ink); }
+
+.title-path { color: var(--mp-ink) !important; font-size: 15px !important; }
+.th-sort { display: inline-flex; align-items: center; gap: 3px; padding: 0; border: 0; background: none; font: inherit; font-weight: 700; color: inherit; cursor: pointer; }
+.th-sort lucide-icon.flip { transform: rotate(180deg); }
+.seg--icons button { padding: 0 9px; display: inline-flex; align-items: center; }
+.bulk { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; padding: 8px 12px; border-radius: 8px; background: var(--mp-accent-soft); font-size: 13px; }
+
+.doc-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 12px; }
+.doc-card { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding: 12px; border: 1px solid var(--mp-border); border-radius: 10px; cursor: pointer; }
+.doc-card .between { width: 100%; }
+.doc-card:hover { border-color: var(--mp-accent-border); }
+.doc-card.selected { border-color: var(--mp-accent); background: #faf8ff; }
+.doc-card-name { font-size: 13px; color: var(--mp-ink); overflow-wrap: anywhere; }

@@ -1,0 +1,411 @@
+<div class="mk" (click)="menuId.set(null)">
+  <mk-page-head [crumbs]="crumbs" title="Notification Engine" [icon]="icons.Bell"
+    subtitle="Configure and manage multi-channel notifications (Email, SMS and In-App) with templates, rules and delivery tracking.">
+    <button type="button" class="btn btn-primary" (click)="openCreate()"><lucide-icon [img]="icons.Plus" [size]="18" />Create Notification Rule</button>
+  </mk-page-head>
+
+  <mk-kpis [items]="kpis()" />
+
+  <ne-tabs [tabs]="tabs" home="channels" [active]="tab()" (select)="selectTab($event)" />
+
+  @switch (tab()) {
+    <!-- ===== Email / SMS / In-App (design) ===== -->
+    @case ('channels') {
+      <div class="row ne-split">
+        <section class="card">
+          <div class="ne-toolbar">
+            <div class="search">
+              <lucide-icon [img]="icons.Search" [size]="16" />
+              <input type="search" placeholder="Search notification (name, event, template)…" aria-label="Search notification rules" [ngModel]="query()" (ngModelChange)="setFilter('query', $event)" />
+            </div>
+            <label class="inline">Channel:
+              <select class="select-sm" [ngModel]="channel()" (ngModelChange)="setFilter('channel', $event)">
+                <option value="All">All Channels</option>
+                @for (c of channelList; track c) { <option [value]="c">{{ c }}</option> }
+              </select>
+            </label>
+            <label class="inline">Status:
+              <select class="select-sm" [ngModel]="status()" (ngModelChange)="setFilter('status', $event)">
+                <option value="All">All</option><option>Active</option><option>Draft</option><option>Inactive</option>
+              </select>
+            </label>
+            <div class="ne-views">
+              <button type="button" class="icon-btn" title="Import CSV" aria-label="Import CSV" (click)="importInput.click()"><lucide-icon [img]="icons.Upload" [size]="18" /></button>
+              <input #importInput type="file" accept=".csv,text/csv" hidden (change)="importCsv($event)" />
+              <button type="button" class="icon-btn" title="Export CSV" aria-label="Export CSV" (click)="exportCsv()"><lucide-icon [img]="icons.Download" [size]="18" /></button>
+              <button type="button" class="icon-btn" [class.on]="view() === 'list'" title="List view" aria-label="List view" (click)="view.set('list')"><lucide-icon [img]="icons.List" [size]="20" /></button>
+              <button type="button" class="icon-btn" [class.on]="view() === 'grid'" title="Grid view" aria-label="Grid view" (click)="view.set('grid')"><lucide-icon [img]="icons.LayoutGrid" [size]="20" /></button>
+            </div>
+          </div>
+
+          @if (checked().size) {
+            <div class="ne-bulk">
+              {{ checked().size }} selected
+              <button type="button" class="btn btn-outline btn-sm" (click)="bulk('Active')">Activate</button>
+              <button type="button" class="btn btn-outline btn-sm" (click)="bulk('Inactive')">Deactivate</button>
+              <button type="button" class="btn btn-danger btn-sm" (click)="bulk('delete')">Delete</button>
+              <button type="button" class="link" (click)="clearChecked()">Clear</button>
+            </div>
+          }
+          @if (confirmId(); as cid) {
+            <div class="confirm" style="margin-bottom: 10px">
+              Delete this notification rule? This cannot be undone.
+              <button type="button" class="btn btn-danger btn-sm" (click)="remove(cid)">Delete</button>
+              <button type="button" class="btn btn-outline btn-sm" (click)="confirmId.set(null)">Cancel</button>
+            </div>
+          }
+
+          @if (view() === 'list') {
+            <div class="table-scroll">
+              <table class="tbl">
+                <thead>
+                  <tr>
+                    <th class="ne-check"><input type="checkbox" aria-label="Select all" [checked]="allChecked()" (change)="toggleAll($any($event.target).checked)" /></th>
+                    <th>Rule Name</th><th>Event / Trigger</th><th>Channels</th><th>Template</th><th>Status</th><th>Last Executed</th><th>Actions</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  @for (r of rows(); track r.id) {
+                    <tr class="clickable" [class.selected]="r.id === selectedId()" (click)="select(r)">
+                      <td class="ne-check" (click)="$event.stopPropagation()">
+                        <input type="checkbox" [attr.aria-label]="'Select ' + r.name" [checked]="checked().has(r.id)" (change)="toggleCheck(r.id, $any($event.target).checked); select(r)" />
+                      </td>
+                      <td class="strong">{{ r.name }}</td>
+                      <td class="ne-wrap">{{ r.event }}</td>
+                      <td><ne-channels [channels]="r.channels" /></td>
+                      <td>{{ r.template }}</td>
+                      <td><span [class]="statusPill(r.status)">{{ r.status }}</span></td>
+                      <td class="nowrap">{{ r.lastExecuted }}</td>
+                      <td class="ne-actions menu-cell" (click)="$event.stopPropagation()">
+                        <button type="button" class="icon-btn" title="Edit" [attr.aria-label]="'Edit ' + r.name" (click)="openEdit(r)"><lucide-icon [img]="icons.Pencil" [size]="16" /></button>
+                        <button type="button" class="icon-btn" title="More" aria-label="More actions" (click)="menuId.set(menuId() === r.id ? null : r.id)"><lucide-icon [img]="icons.EllipsisVertical" [size]="16" /></button>
+                        @if (menuId() === r.id) {
+                          <div class="menu">
+                            <button type="button" (click)="select(r); detailTab.set('General')">View details</button>
+                            <button type="button" (click)="duplicate(r)">Duplicate</button>
+                            @if (r.status === 'Active') { <button type="button" (click)="setStatus(r, 'Inactive')">Deactivate</button> }
+                            @else { <button type="button" (click)="setStatus(r, 'Active')">Activate</button> }
+                            <button type="button" class="c-bad" (click)="confirmId.set(r.id); menuId.set(null)">Delete</button>
+                          </div>
+                        }
+                      </td>
+                    </tr>
+                  } @empty {
+                    <tr><td colspan="8" class="empty">No notification rules match the filters.</td></tr>
+                  }
+                </tbody>
+              </table>
+            </div>
+          } @else {
+            <div class="ne-grid">
+              @for (r of rows(); track r.id) {
+                <button type="button" class="ne-gcard" [class.selected]="r.id === selectedId()" (click)="select(r)">
+                  <span class="between"><strong>{{ r.name }}</strong><span [class]="statusPill(r.status)">{{ r.status }}</span></span>
+                  <span class="muted">{{ r.event }}</span>
+                  <ne-channels [channels]="r.channels" />
+                  <span class="between muted"><span>{{ r.template }}</span><span>{{ r.lastExecuted }}</span></span>
+                </button>
+              } @empty {
+                <p class="empty">No notification rules match the filters.</p>
+              }
+            </div>
+          }
+          <ne-pager [total]="filtered().length" [(page)]="page" [(size)]="size" />
+        </section>
+
+        <!-- Detail panel -->
+        <section class="card">
+          <div class="card-head">
+            <h2 class="card-title"><lucide-icon [img]="icons.Bell" [size]="22" />Notification Rule Details</h2>
+            @if (selected(); as s) {
+              <button type="button" class="btn btn-accent-outline btn-sm" (click)="openEdit(s)"><lucide-icon [img]="icons.Pencil" [size]="14" />Edit</button>
+            }
+          </div>
+          @if (selected(); as s) {
+            <div class="ne-detail-head">
+              <h3>{{ s.name }}</h3>
+              <span [class]="'status status--' + (s.status === 'Active' ? 'green' : s.status === 'Draft' ? 'amber' : 'grey')"><lucide-icon [img]="icons.CircleCheck" [size]="14" />{{ s.status }}</span>
+            </div>
+            <div class="ne-dtabs" role="tablist">
+              @for (t of detailTabs; track t) {
+                <button type="button" class="utab" role="tab" [class.active]="detailTab() === t" [attr.aria-selected]="detailTab() === t" (click)="detailTab.set(t)">{{ t }}</button>
+              }
+            </div>
+
+            @switch (detailTab()) {
+              @case ('General') {
+                <dl class="ne-kv">
+                  <dt>Rule Name</dt><dd>{{ s.name }}</dd>
+                  <dt>Event / Trigger</dt><dd>{{ s.event }}</dd>
+                  <dt>Channels</dt><dd><ne-channels [channels]="s.channels" [labels]="true" /></dd>
+                  <dt>Template</dt><dd>{{ s.template }}</dd>
+                  <dt>Recipients</dt><dd>{{ s.recipients.join(', ') }}</dd>
+                  <dt>Execution</dt><dd>{{ s.execution }}</dd>
+                  <dt>Retry Policy</dt><dd>{{ s.retryPolicy }}</dd>
+                  <dt>Status</dt><dd><span [class]="'status status--' + (s.status === 'Active' ? 'green' : s.status === 'Draft' ? 'amber' : 'grey')"><lucide-icon [img]="icons.CircleCheck" [size]="14" />{{ s.status }}</span></dd>
+                </dl>
+                <p class="field-label" style="margin: 14px 0 6px">Description</p>
+                <div class="ne-desc">{{ s.description || 'No description.' }}</div>
+              }
+              @case ('Template') {
+                <dl class="ne-kv">
+                  <dt>Template</dt><dd class="strong">{{ s.template }}</dd>
+                  <dt>Channels</dt><dd><ne-channels [channels]="s.channels" [labels]="true" /></dd>
+                </dl>
+                @if (preview(); as p) {
+                  <div class="ne-mail">
+                    <div class="ne-mail-head">Asset360</div>
+                    <p class="strong">{{ p.subject }}</p>
+                    <p>{{ p.body }}</p>
+                  </div>
+                }
+                <div class="ne-foot">
+                  <button type="button" class="btn btn-outline btn-sm" (click)="sendTest()">Send Test</button>
+                  <a class="btn btn-primary btn-sm" routerLink="/platform-services/notification-engine/templates">Open Templates</a>
+                </div>
+              }
+              @case ('Recipients') {
+                <div class="chips" style="margin-bottom: 12px">
+                  @for (name of s.recipients; track name) {
+                    <span class="chip">{{ name }}<button type="button" [attr.aria-label]="'Remove ' + name" (click)="removeRecipient(name)"><lucide-icon [img]="icons.X" [size]="13" /></button></span>
+                  } @empty { <span class="muted">No recipients – this rule will not send anything.</span> }
+                </div>
+                <div class="inline" style="flex-wrap: nowrap">
+                  <input class="control" list="ne-recipient-groups" placeholder="Add recipient or group…" aria-label="Recipient" [(ngModel)]="newRecipient" (keyup.enter)="addRecipient()" />
+                  <datalist id="ne-recipient-groups">@for (g of recipientGroups; track g) { <option [value]="g"></option> }</datalist>
+                  <button type="button" class="btn btn-primary btn-sm" [disabled]="!newRecipient.trim()" (click)="addRecipient()">Add</button>
+                </div>
+              }
+              @case ('Delivery') {
+                <dl class="ne-kv">
+                  <dt>Execution</dt><dd>{{ s.execution }}</dd>
+                  <dt>Retry Policy</dt><dd>{{ s.retryPolicy }}</dd>
+                  <dt>Last Executed</dt><dd>{{ s.lastExecuted }}</dd>
+                </dl>
+                <p class="field-label" style="margin: 14px 0 6px">Recent Deliveries</p>
+                <ul class="ne-log-list">
+                  @for (l of ruleLogs(); track l.id) {
+                    <li><span>{{ l.channel }} → {{ l.recipient }}<span class="cell-sub">{{ l.time }}</span></span><span [class]="statusPill(l.status)">{{ l.status }}</span></li>
+                  } @empty { <li class="muted">No deliveries recorded in the last 7 days.</li> }
+                </ul>
+              }
+            }
+          } @else {
+            <p class="empty">Select a rule to see its details.</p>
+          }
+        </section>
+      </div>
+    }
+
+    <!-- ===== Notification Rules ===== -->
+    @case ('rules') {
+      <section class="card">
+        <div class="card-head">
+          <h2 class="card-title">Notification Rules <small>{{ rules().length }} rules</small></h2>
+          <button type="button" class="btn btn-primary btn-sm" (click)="openCreate()"><lucide-icon [img]="icons.Plus" [size]="15" />New Rule</button>
+        </div>
+        <div class="table-scroll">
+          <table class="tbl">
+            <thead><tr><th>Rule Name</th><th>Source</th><th>Event / Trigger</th><th>Recipients</th><th>Execution</th><th>Retry Policy</th><th>Enabled</th></tr></thead>
+            <tbody>
+              @for (r of rules(); track r.id) {
+                <tr>
+                  <td><button type="button" class="link" (click)="openRule(r)">{{ r.name }}</button></td>
+                  <td>{{ moduleOf(r) }}</td>
+                  <td>{{ r.event }}</td>
+                  <td class="ne-wrap">{{ r.recipients.join(', ') }}</td>
+                  <td>{{ r.execution }}</td>
+                  <td>{{ r.retryPolicy }}</td>
+                  <td>
+                    <label class="switch"><input type="checkbox" [checked]="r.status === 'Active'" (change)="toggleActive(r, $any($event.target).checked)" /><span class="track"></span>{{ r.status }}</label>
+                  </td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      </section>
+    }
+
+    <!-- ===== Channels & Settings ===== -->
+    @case ('settings') {
+      <form class="stack" (ngSubmit)="saveSettings()">
+        <div class="row cols-3">
+          <section class="card stack">
+            <div class="between">
+              <h2 class="card-title"><lucide-icon [img]="icons.Bell" [size]="18" />Email (SMTP)</h2>
+              <label class="switch"><input type="checkbox" name="emailEnabled" [(ngModel)]="settings.emailEnabled" /><span class="track"></span></label>
+            </div>
+            <label class="field"><span class="field-label">SMTP Host <span class="req">*</span></span>
+              <input class="control" name="smtpHost" [disabled]="!settings.emailEnabled" [class.invalid]="hasError('smtpHost')" [(ngModel)]="settings.smtpHost" />
+              @if (hasError('smtpHost')) { <span class="field-error">SMTP host is required</span> }
+            </label>
+            <label class="field"><span class="field-label">Port <span class="req">*</span></span>
+              <input class="control" type="number" name="smtpPort" [disabled]="!settings.emailEnabled" [class.invalid]="hasError('smtpPort')" [(ngModel)]="settings.smtpPort" />
+              @if (hasError('smtpPort')) { <span class="field-error">Enter a valid port</span> }
+            </label>
+            <label class="field"><span class="field-label">Sender Name</span>
+              <input class="control" name="senderName" [disabled]="!settings.emailEnabled" [(ngModel)]="settings.senderName" />
+            </label>
+            <label class="field"><span class="field-label">Sender Email <span class="req">*</span></span>
+              <input class="control" type="email" name="senderEmail" [disabled]="!settings.emailEnabled" [class.invalid]="hasError('senderEmail')" [(ngModel)]="settings.senderEmail" />
+              @if (hasError('senderEmail')) { <span class="field-error">Enter a valid email address</span> }
+            </label>
+            <label class="check"><input type="checkbox" name="useTls" [disabled]="!settings.emailEnabled" [(ngModel)]="settings.useTls" />Use TLS</label>
+            <button type="button" class="btn btn-outline btn-sm" [disabled]="!settings.emailEnabled" (click)="testChannel('Email')">Send Test Email</button>
+          </section>
+
+          <section class="card stack">
+            <div class="between">
+              <h2 class="card-title"><lucide-icon [img]="icons.Bell" [size]="18" />SMS Gateway</h2>
+              <label class="switch"><input type="checkbox" name="smsEnabled" [(ngModel)]="settings.smsEnabled" /><span class="track"></span></label>
+            </div>
+            <label class="field"><span class="field-label">Provider</span>
+              <select class="control" name="smsProvider" [disabled]="!settings.smsEnabled" [(ngModel)]="settings.smsProvider">
+                @for (p of smsProviders; track p) { <option>{{ p }}</option> }
+              </select>
+            </label>
+            <label class="field"><span class="field-label">Sender ID <span class="req">*</span></span>
+              <input class="control" name="smsSenderId" maxlength="11" [disabled]="!settings.smsEnabled" [class.invalid]="hasError('smsSenderId')" [(ngModel)]="settings.smsSenderId" />
+              @if (hasError('smsSenderId')) { <span class="field-error">Sender ID is required</span> }
+            </label>
+            <label class="field"><span class="field-label">Daily Limit</span>
+              <input class="control" type="number" name="smsDailyLimit" [disabled]="!settings.smsEnabled" [(ngModel)]="settings.smsDailyLimit" />
+            </label>
+            <button type="button" class="btn btn-outline btn-sm" [disabled]="!settings.smsEnabled" (click)="testChannel('SMS')">Send Test SMS</button>
+          </section>
+
+          <section class="card stack">
+            <div class="between">
+              <h2 class="card-title"><lucide-icon [img]="icons.Bell" [size]="18" />In-App</h2>
+              <label class="switch"><input type="checkbox" name="inAppEnabled" [(ngModel)]="settings.inAppEnabled" /><span class="track"></span></label>
+            </div>
+            <label class="field"><span class="field-label">Keep Notifications For (days) <span class="req">*</span></span>
+              <input class="control" type="number" name="retentionDays" [disabled]="!settings.inAppEnabled" [class.invalid]="hasError('retentionDays')" [(ngModel)]="settings.retentionDays" />
+              @if (hasError('retentionDays')) { <span class="field-error">Enter the number of days</span> }
+            </label>
+            <label class="check"><input type="checkbox" name="pushToMobile" [disabled]="!settings.inAppEnabled" [(ngModel)]="settings.pushToMobile" />Also push to the mobile app</label>
+            <div class="form-grid">
+              <label class="field"><span class="field-label">Quiet Hours From</span><input class="control" type="time" name="quietStart" [(ngModel)]="settings.quietStart" /></label>
+              <label class="field"><span class="field-label">To</span><input class="control" type="time" name="quietEnd" [(ngModel)]="settings.quietEnd" /></label>
+            </div>
+            <button type="button" class="btn btn-outline btn-sm" [disabled]="!settings.inAppEnabled" (click)="testChannel('In-App')">Send Test Notification</button>
+          </section>
+        </div>
+        <div class="card between">
+          <span class="muted">Last saved {{ lastSaved() }}</span>
+          <div class="inline">
+            <button type="button" class="btn btn-outline" (click)="cancelSettings()">Cancel</button>
+            <button type="submit" class="btn btn-primary">Save Settings</button>
+          </div>
+        </div>
+      </form>
+    }
+
+    <!-- ===== Delivery & Logs ===== -->
+    @case ('delivery') {
+      <ne-delivery-logs />
+    }
+
+    <!-- ===== Reports ===== -->
+    @case ('reports') {
+      <div class="row" style="grid-template-columns: minmax(0, 2fr) minmax(0, 1fr)">
+        <section class="card">
+          <div class="card-head"><h2 class="card-title">Notifications Sent – Last 7 Days <small>by channel</small></h2></div>
+          <ra-cartesian-chart [labels]="dailyLabels" [series]="dailySeries" [stacked]="true" kind="bar" [height]="260" yTitle="Notifications" />
+        </section>
+        <section class="card">
+          <div class="card-head"><h2 class="card-title">Channel Mix</h2></div>
+          <ra-donut-chart [slices]="mixSlices" centerLabel="Last 7 days" legend="bottom" [size]="170" />
+        </section>
+      </div>
+      <div class="row" style="grid-template-columns: minmax(0, 1fr) minmax(0, 2fr)">
+        <section class="card">
+          <div class="card-head"><h2 class="card-title">Delivery Status</h2></div>
+          <ra-donut-chart [slices]="statusSlices" [centerValue]="successRate" centerLabel="Success" legend="bottom" [size]="170" />
+        </section>
+        <section class="card">
+          <div class="card-head"><h2 class="card-title">Rule Coverage by Channel</h2></div>
+          <table class="tbl">
+            <thead><tr><th>Channel</th><th class="num">Rules</th><th class="num">Active</th><th class="num">Draft</th><th>Active Share</th></tr></thead>
+            <tbody>
+              @for (c of coverage(); track c.channel) {
+                <tr>
+                  <td><ne-channels [channels]="[c.channel]" [labels]="true" /></td>
+                  <td class="num">{{ c.total }}</td>
+                  <td class="num">{{ c.active }}</td>
+                  <td class="num">{{ c.draft }}</td>
+                  <td style="min-width: 140px"><div class="bar bar--green"><span [style.width.%]="c.total ? (c.active / c.total) * 100 : 0"></span></div></td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </section>
+      </div>
+    }
+  }
+
+  <!-- ===== Create / edit drawer ===== -->
+  @if (drawerOpen()) {
+    <div class="backdrop" (click)="drawerOpen.set(false)"></div>
+    <form class="drawer" role="dialog" aria-modal="true" aria-labelledby="ne-rule-title" (ngSubmit)="saveRule()">
+      <div class="drawer-head">
+        <h2 id="ne-rule-title" class="grow">{{ editingId() ? 'Edit Notification Rule' : 'Create Notification Rule' }}</h2>
+        <button type="button" class="icon-btn" aria-label="Close" (click)="drawerOpen.set(false)"><lucide-icon [img]="icons.X" [size]="18" /></button>
+      </div>
+      <div class="drawer-body">
+        <div class="form-grid">
+          <label class="field span-2"><span class="field-label">Rule Name <span class="req">*</span></span>
+            <input class="control" name="name" [class.invalid]="submitted() && !form.name.trim()" [(ngModel)]="form.name" />
+            @if (submitted() && !form.name.trim()) { <span class="field-error">Rule name is required</span> }
+          </label>
+          <label class="field"><span class="field-label">Event / Trigger <span class="req">*</span></span>
+            <select class="control" name="event" [class.invalid]="submitted() && !form.event" [(ngModel)]="form.event">
+              <option value="">Select event…</option>
+              @for (e of events; track e) { <option>{{ e }}</option> }
+            </select>
+            @if (submitted() && !form.event) { <span class="field-error">Choose an event</span> }
+          </label>
+          <label class="field"><span class="field-label">Template <span class="req">*</span></span>
+            <input class="control" name="template" placeholder="e.g. WO_Created_v1" [class.invalid]="submitted() && !form.template.trim()" [(ngModel)]="form.template" />
+            @if (submitted() && !form.template.trim()) { <span class="field-error">Template is required</span> }
+          </label>
+          <div class="field span-2"><span class="field-label">Channels <span class="req">*</span></span>
+            <div class="ne-checks">
+              @for (c of channelList; track c) {
+                <label class="check"><input type="checkbox" [checked]="form.channels.includes(c)" (change)="toggleFormChannel(c, $any($event.target).checked)" />{{ c }}</label>
+              }
+            </div>
+            @if (submitted() && !form.channels.length) { <span class="field-error">Pick at least one channel</span> }
+          </div>
+          <div class="field span-2"><span class="field-label">Recipients <span class="req">*</span></span>
+            <div class="ne-checks">
+              @for (g of recipientGroups; track g) {
+                <label class="check"><input type="checkbox" [checked]="form.recipients.includes(g)" (change)="toggleFormRecipient(g, $any($event.target).checked)" />{{ g }}</label>
+              }
+            </div>
+            @if (submitted() && !form.recipients.length) { <span class="field-error">Pick at least one recipient</span> }
+          </div>
+          <label class="field"><span class="field-label">Execution</span>
+            <select class="control" name="execution" [(ngModel)]="form.execution">@for (e of executions; track e) { <option>{{ e }}</option> }</select>
+          </label>
+          <label class="field"><span class="field-label">Retry Policy</span>
+            <select class="control" name="retryPolicy" [(ngModel)]="form.retryPolicy">@for (p of retryPolicies; track p) { <option>{{ p }}</option> }</select>
+          </label>
+          <label class="field"><span class="field-label">Status</span>
+            <select class="control" name="status" [(ngModel)]="form.status"><option>Active</option><option>Draft</option><option>Inactive</option></select>
+          </label>
+          <label class="field span-2"><span class="field-label">Description</span>
+            <textarea class="control" name="description" rows="3" [(ngModel)]="form.description"></textarea>
+          </label>
+        </div>
+      </div>
+      <div class="drawer-foot">
+        <button type="button" class="btn btn-outline" (click)="drawerOpen.set(false)">Cancel</button>
+        <button type="submit" class="btn btn-primary">{{ editingId() ? 'Save Changes' : 'Create Rule' }}</button>
+      </div>
+    </form>
+  }
+
+  <mk-toast />
+</div>

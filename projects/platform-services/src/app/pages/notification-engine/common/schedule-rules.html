@@ -1,0 +1,87 @@
+<section class="card">
+  <div class="card-head">
+    <h2 class="card-title">Schedule-Based Notifications <small>{{ activeCount() }} active of {{ items().length }}</small></h2>
+    <button type="button" class="btn btn-primary btn-sm" (click)="openForm()"><lucide-icon [img]="Plus" [size]="15" />New Schedule</button>
+  </div>
+
+  @if (showForm()) {
+    <form class="card card--soft" style="margin-bottom: 14px" (ngSubmit)="save()">
+      <div class="form-grid" style="grid-template-columns: repeat(3, minmax(0, 1fr))">
+        <label class="field">
+          <span class="field-label">Schedule Name <span class="req">*</span></span>
+          <input class="control" name="name" [class.invalid]="submitted() && !form.name.trim()" [(ngModel)]="form.name" />
+          @if (submitted() && !form.name.trim()) { <span class="field-error">Schedule name is required</span> }
+        </label>
+        <label class="field">
+          <span class="field-label">Module</span>
+          <select class="control" name="module" [(ngModel)]="form.module">@for (m of modules; track m) { <option>{{ m }}</option> }</select>
+        </label>
+        <label class="field">
+          <span class="field-label">Recipients</span>
+          <select class="control" name="recipients" [(ngModel)]="form.recipients">@for (r of recipientGroups; track r) { <option>{{ r }}</option> }</select>
+        </label>
+        <label class="field">
+          <span class="field-label">Frequency</span>
+          <select class="control" name="frequency" [(ngModel)]="form.frequency">@for (f of frequencies; track f) { <option>{{ f }}</option> }</select>
+        </label>
+        <label class="field">
+          <span class="field-label">Run At <span class="req">*</span></span>
+          <input class="control" type="time" name="time" [class.invalid]="submitted() && !form.time" [(ngModel)]="form.time" />
+          @if (submitted() && !form.time) { <span class="field-error">Time is required</span> }
+        </label>
+        <div class="field">
+          <span class="field-label">Channels <span class="req">*</span></span>
+          <div class="ne-checks">
+            @for (c of channels; track c) {
+              <label class="check"><input type="checkbox" [checked]="form.channels.includes(c)" (change)="toggleChannel(c, $any($event.target).checked)" />{{ c }}</label>
+            }
+          </div>
+          @if (submitted() && !form.channels.length) { <span class="field-error">Pick at least one channel</span> }
+        </div>
+      </div>
+      <div class="ne-foot">
+        <button type="button" class="btn btn-outline btn-sm" (click)="showForm.set(false)">Cancel</button>
+        <button type="submit" class="btn btn-primary btn-sm">Create Schedule</button>
+      </div>
+    </form>
+  }
+
+  <div class="ne-toolbar">
+    <div class="search">
+      <lucide-icon [img]="Search" [size]="16" />
+      <input type="search" placeholder="Search schedule (name, module, recipients)…" aria-label="Search schedules" [ngModel]="query()" (ngModelChange)="query.set($event); page.set(1)" />
+    </div>
+  </div>
+
+  <div class="table-scroll">
+    <table class="tbl">
+      <thead>
+        <tr><th>ID</th><th>Schedule Name</th><th>Module</th><th>Frequency</th><th>Run At</th><th>Next Run</th><th>Channels</th><th>Recipients</th><th>Status</th><th>Actions</th></tr>
+      </thead>
+      <tbody>
+        @for (s of rows(); track s.id) {
+          <tr>
+            <td class="strong">{{ s.id }}</td>
+            <td>{{ s.name }}</td>
+            <td><span [class]="modulePill(s.module)">{{ s.module }}</span></td>
+            <td>{{ s.frequency }}</td>
+            <td>{{ s.time }}</td>
+            <td class="nowrap">{{ s.status === 'Active' ? s.nextRun : '–' }}</td>
+            <td><ne-channels [channels]="s.channels" /></td>
+            <td>{{ s.recipients }}</td>
+            <td><span [class]="statusPill(s.status)">{{ s.status }}</span></td>
+            <td class="ne-actions">
+              <button type="button" class="icon-btn" [attr.aria-label]="s.status === 'Active' ? 'Pause' : 'Resume'" [title]="s.status === 'Active' ? 'Pause' : 'Resume'" (click)="toggle(s)">
+                <lucide-icon [img]="s.status === 'Active' ? Pause : Play" [size]="16" />
+              </button>
+              <button type="button" class="icon-btn" aria-label="Delete" title="Delete" (click)="remove(s)"><lucide-icon [img]="Trash2" [size]="16" /></button>
+            </td>
+          </tr>
+        } @empty {
+          <tr><td colspan="10" class="empty">No scheduled notifications match the search.</td></tr>
+        }
+      </tbody>
+    </table>
+  </div>
+  <ne-pager [total]="filtered().length" [(page)]="page" [(size)]="size" />
+</section>

@@ -1,0 +1,187 @@
+<div class="mk">
+  <mk-page-head [crumbs]="crumbs" title="RBAC & Security – Module Access" subtitle="Control role-based access to application modules, sub-modules and key functions across the platform." [icon]="I.ShieldUser" />
+  <sps-rbac-tabs page="module-access" [active]="tab()" (select)="tab.set($event)" />
+
+  @if (inPageTab(); as t) {
+    <sps-rbac-extra [kind]="t" />
+  } @else {
+    <mk-kpis [items]="kpis" />
+
+    <div class="row" style="grid-template-columns: minmax(0, 2.6fr) minmax(280px, 1fr)">
+      <!-- Configuration matrix -->
+      <section class="card">
+        <div class="card-head">
+          <h2 class="rb-title"><lucide-icon [img]="I.LayoutGrid" [size]="26" />Module Access Configuration</h2>
+          <div class="inline">
+            <label class="role-pick"><span>Role</span>
+              <select [ngModel]="roleId()" (ngModelChange)="setRole($event)" aria-label="Role">
+                @for (r of roles; track r.id) { <option [value]="r.id">{{ r.name }}</option> }
+              </select>
+            </label>
+            <button type="button" class="btn btn-primary" [disabled]="!dirty()" (click)="save()"><lucide-icon [img]="I.Save" [size]="17" />Save Changes</button>
+            <button type="button" class="btn btn-accent-outline" [disabled]="!dirty()" (click)="reset()"><lucide-icon [img]="I.RotateCcw" [size]="17" />Reset</button>
+          </div>
+        </div>
+
+        @if (checked().size || dirty()) {
+          <div class="bulk">
+            @if (checked().size) {
+              <strong>{{ checked().size }} module(s) selected</strong>
+              <button type="button" class="btn btn-outline btn-sm" (click)="bulk(true)">Grant All Actions</button>
+              <button type="button" class="btn btn-outline btn-sm" (click)="bulk(false)">Revoke All Actions</button>
+            }
+            @if (dirty()) { <span class="unsaved">Unsaved changes for {{ role().name }}</span> }
+          </div>
+        }
+
+        <div class="table-scroll">
+          <table class="tbl access-tbl">
+            <thead>
+              <tr>
+                <th class="w-check"><input type="checkbox" [checked]="allChecked()" (change)="toggleAll()" aria-label="Select all modules" /></th>
+                <th>Module / Sub-module</th>
+                @for (a of actions; track a; let c = $index) {
+                  <th class="center"><span class="th-ic"><lucide-icon [img]="actionIcons[c]" [size]="15" />{{ a }}</span></th>
+                }
+              </tr>
+            </thead>
+            <tbody>
+              @for (m of modules; track m.name; let i = $index) {
+                @let e = current().entries[i];
+                <tr class="mod-row" [class.selected]="checked().has(i)">
+                  <td class="w-check"><input type="checkbox" [checked]="checked().has(i)" (change)="toggleRow(i)" [attr.aria-label]="'Select ' + m.name" /></td>
+                  <td>
+                    <button type="button" class="mod-name" (click)="toggleExpand(i)" [attr.aria-expanded]="expanded().has(i)">
+                      <lucide-icon class="chev" [img]="expanded().has(i) ? I.ChevronDown : I.ChevronRight" [size]="16" />
+                      <lucide-icon class="mod-ic" [img]="I.Box" [size]="18" />{{ m.name }}
+                    </button>
+                  </td>
+                  @for (a of actions; track a; let c = $index) {
+                    <td class="center"><input type="checkbox" class="perm-box" [checked]="e.row[c]" (change)="toggleModuleCell(i, c)" [attr.aria-label]="a + ' – ' + m.name" /></td>
+                  }
+                </tr>
+                @if (expanded().has(i)) {
+                  @for (s of m.subs ?? []; track s; let si = $index) {
+                    <tr class="sub-row">
+                      <td></td>
+                      <td><span class="sub-name">{{ s }}</span></td>
+                      @for (a of actions; track a; let c = $index) {
+                        <td class="center"><input type="checkbox" class="perm-box" [checked]="e.subs[si][c]" (change)="toggleSubCell(i, si, c)" [attr.aria-label]="a + ' – ' + s" /></td>
+                      }
+                    </tr>
+                  }
+                }
+              }
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- Access scope -->
+      <section class="card">
+        <div class="card-head"><h2 class="rb-title"><lucide-icon [img]="I.Target" [size]="26" />Access Scope</h2></div>
+        <div class="radios" role="radiogroup" aria-label="Access scope">
+          <label class="radio"><input type="radio" name="scope" [checked]="current().mode === 'all'" (change)="setMode('all')" /><span><strong class="t-accent">All Organizations</strong> (Tenant)</span></label>
+          <label class="radio"><input type="radio" name="scope" [checked]="current().mode === 'specific'" (change)="setMode('specific')" /><span>Specific Organizations / Sites</span></label>
+        </div>
+        <ul class="tree" [class.disabled]="current().mode === 'all'">
+          @for (g of current().tree; track g.name; let gi = $index) {
+            <li>
+              <div class="tree-row">
+                <button type="button" class="icon-btn tree-chev" (click)="toggleGroupOpen(gi)" [attr.aria-label]="(g.open ? 'Collapse ' : 'Expand ') + g.name">
+                  <lucide-icon [img]="g.open ? I.ChevronDown : I.ChevronRight" [size]="16" />
+                </button>
+                <label class="check"><input type="checkbox" [checked]="groupState(g) === 'all'" [indeterminate]="groupState(g) === 'some'" [disabled]="current().mode === 'all'" (change)="toggleGroup(gi)" />
+                  <lucide-icon class="t-accent" [img]="I.Folder" [size]="16" />{{ g.name }}</label>
+              </div>
+              @if (g.open) {
+                <ul>
+                  @for (s of g.sites; track s.name; let si = $index) {
+                    <li><label class="check"><input type="checkbox" [checked]="s.checked" [disabled]="current().mode === 'all'" (change)="toggleSite(gi, si)" />{{ s.name }}</label></li>
+                  }
+                </ul>
+              }
+            </li>
+          }
+        </ul>
+        @if (current().mode === 'all') { <p class="muted">All current and future sites of the tenant are included.</p> }
+        @else { <p class="muted">{{ siteCount() }} site(s) selected.</p> }
+      </section>
+    </div>
+
+    <div class="row" style="grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr)">
+      <section class="card">
+        <div class="card-head"><h2 class="rb-title"><lucide-icon [img]="I.ShieldCheck" [size]="24" />Effective Permissions ({{ role().name }})</h2></div>
+        <div class="eff">
+          <div class="eff-box"><lucide-icon [img]="I.LayoutGrid" [size]="30" /><span>Modules</span><strong>{{ effective().modules }} / {{ totals.modules }}</strong></div>
+          <div class="eff-box"><lucide-icon [img]="I.Layers" [size]="30" /><span>Sub-modules</span><strong>{{ effective().subs }} / {{ totals.subs }}</strong></div>
+          <div class="eff-box"><lucide-icon [img]="I.KeyRound" [size]="30" /><span>Permissions</span><strong>{{ effective().perms }}</strong></div>
+          <div class="eff-box"><lucide-icon class="t-good" [img]="I.CircleCheck" [size]="30" /><span>Access Scope</span><strong>{{ effective().scope }}</strong></div>
+        </div>
+      </section>
+
+      <section class="card">
+        <div class="card-head">
+          <h2 class="rb-title"><lucide-icon [img]="I.Users" [size]="24" />Role Assignment (Users)</h2>
+          <div class="inline">
+            @if (checkedUsers().size) {
+              <button type="button" class="btn btn-outline btn-sm" (click)="unassignChecked()">Remove {{ checkedUsers().size }}</button>
+            }
+            <button type="button" class="btn btn-accent-outline btn-sm" (click)="openAssign()"><lucide-icon [img]="I.Plus" [size]="16" />Assign Users</button>
+          </div>
+        </div>
+        <div class="table-scroll assign-scroll">
+          <table class="tbl">
+            <thead><tr><th class="w-check"></th><th>User Name</th><th>Department</th><th>Status</th><th>Assigned On</th><th></th></tr></thead>
+            <tbody>
+              @for (a of roleUsers(); track a.username) {
+                <tr>
+                  <td class="w-check"><input type="checkbox" [checked]="checkedUsers().has(a.username)" (change)="toggleUser(a.username)" [attr.aria-label]="'Select ' + a.username" /></td>
+                  <td>{{ a.username }}</td>
+                  <td>{{ a.department }}</td>
+                  <td><span [class]="'status status--' + (a.status === 'Active' ? 'green' : a.status === 'Locked' ? 'red' : 'grey')">
+                    <lucide-icon [img]="a.status === 'Active' ? I.CircleCheck : I.Lock" [size]="14" />{{ a.status }}</span></td>
+                  <td class="nowrap">{{ a.assignedOn }}</td>
+                  <td class="menu-cell">
+                    <button type="button" class="icon-btn" (click)="openMenu(a.username, $event)" [attr.aria-label]="'Actions for ' + a.username"><lucide-icon [img]="I.EllipsisVertical" [size]="18" /></button>
+                    @if (menuFor() === a.username) {
+                      <div class="menu" role="menu" (click)="$event.stopPropagation()">
+                        <button type="button" (click)="unassign([a.username])">Remove from role</button>
+                      </div>
+                    }
+                  </td>
+                </tr>
+              } @empty { <tr><td colspan="6" class="empty">No users assigned to this role yet.</td></tr> }
+            </tbody>
+          </table>
+        </div>
+      </section>
+    </div>
+  }
+</div>
+
+@if (assignOpen()) {
+  <div class="backdrop" (click)="assignOpen.set(false)"></div>
+  <aside class="drawer" role="dialog" aria-modal="true" aria-label="Assign users">
+    <div class="drawer-head">
+      <h2 class="grow">Assign Users – {{ role().name }}</h2>
+      <button type="button" class="icon-btn" (click)="assignOpen.set(false)" aria-label="Close"><lucide-icon [img]="I.X" [size]="18" /></button>
+    </div>
+    <div class="drawer-body">
+      <div class="search"><input type="search" placeholder="Search users…" [ngModel]="pickSearch()" (ngModelChange)="pickSearch.set($event)" aria-label="Search users" /></div>
+      <ul class="pick-list">
+        @for (u of candidates(); track u.username) {
+          <li><label class="check"><input type="checkbox" [checked]="pick().has(u.username)" (change)="togglePick(u.username)" />
+            <span><strong>{{ u.username }}</strong> · {{ u.fullName }}<span class="cell-sub">{{ u.department }} · currently {{ u.role }}</span></span></label></li>
+        } @empty { <li class="muted">No more users to assign.</li> }
+      </ul>
+      @if (pickTried && !pick().size) { <span class="field-error">Select at least one user</span> }
+    </div>
+    <div class="drawer-foot">
+      <button type="button" class="btn btn-outline" (click)="assignOpen.set(false)">Cancel</button>
+      <button type="button" class="btn btn-primary" (click)="assign()">Assign {{ pick().size || '' }} User(s)</button>
+    </div>
+  </aside>
+}
+
+<mk-toast />

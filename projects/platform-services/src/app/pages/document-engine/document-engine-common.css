@@ -1,0 +1,59 @@
+/* Shared Document Engine styles: tab bar, file badges, drop zone, KPI with meter, preview page. */
+
+/* ===== Tab bar (filled purple active tab, as in the designs) ===== */
+.doc-tabs { display: flex; gap: 4px; overflow-x: auto; padding: 4px; background: #fff; border: 1px solid var(--mp-border); border-radius: 12px; }
+.doc-tab { display: inline-flex; flex: 1 0 auto; align-items: center; justify-content: center; gap: 8px; height: 44px; padding: 0 14px; border: 0; border-radius: 9px; background: none; font: inherit; font-size: 13.5px; font-weight: 600; color: #3b2bb5; white-space: nowrap; text-decoration: none; cursor: pointer; }
+.doc-tab:hover { background: var(--mp-accent-soft); }
+.doc-tab.active { background: var(--mp-accent); color: #fff; box-shadow: 0 4px 12px rgba(67, 24, 255, 0.25); }
+
+/* ===== File type badge (PDF red, Word blue, Excel green, PowerPoint orange) ===== */
+.ftype { display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto; width: 24px; height: 28px; border-radius: 4px; color: #fff; font-size: 8.5px; font-weight: 800; letter-spacing: 0.02em; background: #64748b; clip-path: polygon(0 0, 72% 0, 100% 24%, 100% 100%, 0 100%); }
+.ftype--pdf { background: #e5322d; }
+.ftype--doc { background: #2563eb; }
+.ftype--xls { background: #16a34a; }
+.ftype--ppt { background: #ea580c; }
+.ftype--img { background: #7c3aed; }
+.ftype--lg { width: 58px; height: 68px; font-size: 15px; border-radius: 8px; }
+.fname { display: inline-flex; align-items: center; gap: 10px; font-weight: 600; color: var(--mp-ink); }
+
+/* ===== Tag pills ===== */
+.tag { display: inline-flex; align-items: center; padding: 3px 9px; margin: 2px 4px 2px 0; border-radius: 6px; background: #ede7ff; color: #4c1d95; font-size: 12px; font-weight: 600; white-space: nowrap; }
+
+/* ===== KPI card with extra content (storage meter) ===== */
+.kpi-meter { display: flex; align-items: center; gap: 10px; font-size: 12.5px; font-weight: 700; }
+.kpi-meter .bar { flex: 1 1 auto; min-width: 90px; height: 8px; }
+.kpi-meter .bar > span { background: var(--mp-accent); }
+
+/* ===== Drop zone + selected file list ===== */
+.dropzone { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; padding: 18px 12px; border: 1.5px dashed var(--mp-accent-border); border-radius: 10px; background: #faf9ff; text-align: center; font-size: 13px; color: var(--mp-ink); cursor: pointer; }
+.dropzone.over { border-color: var(--mp-accent); background: var(--mp-accent-soft); }
+.dropzone.invalid { border-color: var(--mp-bad); }
+.dropzone lucide-icon { color: var(--mp-accent); }
+.file-list { display: flex; flex-direction: column; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.file-list li { display: flex; align-items: center; gap: 10px; padding: 6px 10px; border: 1px solid var(--mp-border); border-radius: 8px; font-size: 13px; }
+.file-list li span.grow { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+/* ===== Version pill ===== */
+.ver { display: inline-flex; padding: 2px 8px; border-radius: 6px; border: 1px solid #d5c8fb; background: #f3efff; color: #4318ff; font-size: 12.5px; font-weight: 700; white-space: nowrap; }
+
+/* ===== Mock document page for previews ===== */
+.paper { display: flex; flex-direction: column; gap: 9px; padding: 26px 28px; border: 1px solid var(--mp-border); border-radius: 6px; background: #fff; box-shadow: 0 6px 18px rgba(28, 20, 66, 0.08); font-size: 12.5px; }
+.paper h3 { margin: 0 0 4px; font-size: 16px; color: var(--mp-ink); }
+.paper i { display: block; height: 8px; border-radius: 4px; background: #ebe8f4; }
+.paper i.short { width: 60%; }
+.paper i.mid { width: 82%; }
+.paper .paper-meta { color: var(--mp-muted); }
+
+/* ===== Actions column ===== */
+.acts { display: inline-flex; align-items: center; gap: 2px; position: relative; }
+.acts .icon-btn { color: #3b2bb5; }
+.acts .menu { right: 0; top: 32px; }
+
+.pager select { width: auto; height: 34px; }
+.card-head .head-btns { display: flex; gap: 8px; flex-wrap: wrap; }
+
+/* ===== In-page tabs (extras) ===== */
+.add-form { margin-top: 14px; padding-top: 12px; border-top: 1px dashed var(--mp-border); }
+.type-chip { padding: 5px 10px; border: 1px solid var(--mp-control); border-radius: 7px; font-weight: 600; }
+.type-chip.on { border-color: var(--mp-accent-border); background: var(--mp-accent-soft); color: var(--mp-accent); }

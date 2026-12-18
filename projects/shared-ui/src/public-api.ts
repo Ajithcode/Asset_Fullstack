@@ -27,3 +27,5 @@ export * from './lib/menu-viewport/menu-viewport';
 export * from './lib/map-controls/map-controls';
 export * from './lib/site-scope/site-scope';
 export * from './lib/date-scope/date-scope';
+export * from './lib/platform-services/platform-services-menu';
+export * from './lib/live-data/live-data';

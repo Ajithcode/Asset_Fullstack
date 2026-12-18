@@ -1,0 +1,210 @@
+<div class="mk">
+  <mk-page-head [crumbs]="crumbs" title="Numbering Engine – Configurable Format" subtitle="Define flexible numbering formats using prefixes, dates, site codes, sequences and custom tokens." [icon]="Settings">
+    <button type="button" class="btn btn-primary" (click)="openCreate()"><lucide-icon [img]="Plus" [size]="18" />Create Format</button>
+  </mk-page-head>
+
+  <sps-numbering-tabs [active]="tab()" (select)="tab.set($event)" />
+
+  @if (tab() === 'configurable-format') {
+    <div class="row" style="grid-template-columns: minmax(250px, 0.32fr) minmax(0, 1fr)">
+      <!-- Template list -->
+      <section class="card">
+        <div class="card-head"><h2 class="card-title"><lucide-icon [img]="Tags" [size]="20" />Format Templates ({{ templates().length }})</h2></div>
+        <div class="search" style="margin-bottom:10px">
+          <lucide-icon [img]="Search" [size]="16" />
+          <input type="search" placeholder="Search formats..." [ngModel]="query()" (ngModelChange)="query.set($event)" aria-label="Search formats" />
+        </div>
+        <ul class="tpl-list">
+          @for (t of filtered(); track t.id) {
+            <li>
+              <button type="button" class="tpl" [class.on]="t.id === selectedId()" (click)="select(t.id)">
+                <lucide-icon [img]="Tag" [size]="18" />
+                <span class="grow">{{ t.name }}</span>
+                <span class="status" [class]="'status status--' + (t.status === 'Active' ? 'green' : 'grey')"><lucide-icon [img]="t.status === 'Active' ? CircleCheck : CircleX" [size]="13" />{{ t.status }}</span>
+              </button>
+            </li>
+          } @empty { <li class="empty">No formats match your search</li> }
+        </ul>
+      </section>
+
+      <!-- Editor -->
+      <div class="stack">
+        <section class="card">
+          <div class="card-head">
+            <h2 class="card-title">Edit Configurable Format – {{ selected()?.name }}
+              <span class="status" [class]="'status status--' + (draft().status === 'Active' ? 'green' : 'grey')"><lucide-icon [img]="draft().status === 'Active' ? CircleCheck : CircleX" [size]="13" />{{ draft().status }}</span>
+              @if (dirty()) { <small class="c-warn">Unsaved changes</small> }
+            </h2>
+            <div class="inline">
+              <button type="button" class="btn btn-primary btn-sm" (click)="save()"><lucide-icon [img]="Save" [size]="15" />Save</button>
+              <button type="button" class="btn btn-outline btn-sm" (click)="cancel()"><lucide-icon [img]="RotateCcw" [size]="15" />Cancel</button>
+              <div class="menu-cell">
+                <button type="button" class="icon-btn" (click)="menuOpen.set(!menuOpen())" aria-label="More actions"><lucide-icon [img]="EllipsisVertical" [size]="18" /></button>
+                @if (menuOpen()) {
+                  <div class="menu">
+                    <button type="button" (click)="toggleStatus()">{{ draft().status === 'Active' ? 'Deactivate' : 'Activate' }}</button>
+                    <button type="button" (click)="duplicate(); menuOpen.set(false)">Duplicate</button>
+                    <button type="button" class="c-bad" (click)="remove()">Delete</button>
+                  </div>
+                }
+              </div>
+            </div>
+          </div>
+          <div class="form-cols" style="grid-template-columns: 1fr 1fr 1.6fr">
+            <label class="field"><span class="field-label">Format Name <span class="req">*</span></span>
+              <input class="control" [class.invalid]="tried() && !draft().name.trim()" [ngModel]="draft().name" (ngModelChange)="setField('name', $event)" />
+              @if (tried() && !draft().name.trim()) { <span class="field-error">Format name is required</span> }
+            </label>
+            <label class="field"><span class="field-label">Module / Entity <span class="req">*</span></span>
+              <select class="control" [class.invalid]="tried() && !draft().module" [ngModel]="draft().module" (ngModelChange)="setField('module', $event)">
+                <option value="">Select module</option>
+                @for (m of modules; track m) { <option [value]="m">{{ m }}</option> }
+              </select>
+              @if (tried() && !draft().module) { <span class="field-error">Module is required</span> }
+            </label>
+            <label class="field"><span class="field-label">Description</span>
+              <input class="control" [ngModel]="draft().description" (ngModelChange)="setField('description', $event)" />
+            </label>
+          </div>
+        </section>
+
+        <div class="row" style="grid-template-columns: minmax(0, 1.75fr) minmax(0, 1fr)">
+          <section class="card">
+            <div class="card-head"><h2 class="card-title"><lucide-icon [img]="Wand" [size]="20" />Number Format Builder</h2><span class="fmt">{{ formatString() || '—' }}</span></div>
+            <div class="builder" [class.over]="dropAt() === tokens().length" (dragover)="dragOver($event, tokens().length)" (dragleave)="dropAt.set(null)" (drop)="drop($event, tokens().length)">
+              <lucide-icon class="grip" [img]="GripVertical" [size]="18" />
+              @for (t of tokens(); track t.id; let i = $index; let first = $first; let last = $last) {
+                <div class="chip-tok" [class.text]="t.kind === 'TEXT'" [class.seq]="t.kind === 'SEQ'" [class.drop-before]="dropAt() === i"
+                     draggable="true" (dragstart)="dragStart($event, 'move:' + i)" (dragover)="dragOver($event, i)" (drop)="drop($event, i)" (dragend)="dropAt.set(null)">
+                  @if (editingText() === t.id) {
+                    <input class="txt-edit" [ngModel]="t.text" (ngModelChange)="setText(t.id, $event)" (blur)="editingText.set(null)" (keydown.enter)="editingText.set(null)" maxlength="12" aria-label="Text token" autofocus />
+                  } @else {
+                    <b (click)="t.kind === 'TEXT' && editingText.set(t.id)" [title]="t.kind === 'TEXT' ? 'Click to edit text' : ''">{{ chipCode(t) }}</b>
+                  }
+                  <span>{{ chipLabel(t) }}</span>
+                  <div class="chip-ctl">
+                    <button type="button" [disabled]="first" (click)="moveToken(i, -1)" aria-label="Move left"><lucide-icon [img]="ChevronLeft" [size]="12" /></button>
+                    <button type="button" (click)="removeToken(t.id)" aria-label="Remove token"><lucide-icon [img]="X" [size]="12" /></button>
+                    <button type="button" [disabled]="last" (click)="moveToken(i, 1)" aria-label="Move right"><lucide-icon [img]="ChevronRight" [size]="12" /></button>
+                  </div>
+                </div>
+              } @empty {
+                <span class="muted">Drag tokens here or click a token below</span>
+              }
+            </div>
+            @if (tried() && !hasSeq()) { <span class="field-error">The format needs a sequence token {{ '{####}' }}</span> }
+
+            <h3 class="sub-title"><lucide-icon [img]="Wand" [size]="17" />Available Tokens (Drag &amp; Drop)</h3>
+            <div class="palette">
+              @for (c of catalog; track c.kind) {
+                <button type="button" class="pal" draggable="true" (dragstart)="dragStart($event, 'new:' + c.kind)" (click)="addToken(c.kind)" [title]="'Click or drag to add ' + c.code">
+                  <span class="pal-head"><lucide-icon [img]="c.icon" [size]="16" /><b>{{ c.code }}</b></span>
+                  <span class="pal-sub">{{ c.label }}</span>
+                </button>
+              }
+            </div>
+          </section>
+
+          <section class="card">
+            <div class="card-head"><h2 class="card-title"><lucide-icon [img]="SlidersHorizontal" [size]="20" />Format Settings</h2></div>
+            <div class="form-cols" style="grid-template-columns: 1fr 1fr">
+              <label class="field"><span class="field-label">Starting Number <span class="req">*</span></span>
+                <input class="control" type="number" min="0" [class.invalid]="tried() && !(draft().start >= 0)" [ngModel]="draft().start" (ngModelChange)="setField('start', +$event)" />
+                @if (tried() && !(draft().start >= 0)) { <span class="field-error">Enter 0 or more</span> }
+              </label>
+              <label class="field"><span class="field-label">Padding Length <span class="req">*</span></span>
+                <select class="control" [ngModel]="draft().padding" (ngModelChange)="setField('padding', +$event)">
+                  @for (p of paddings; track p) { <option [ngValue]="p">{{ p }}</option> }
+                </select>
+              </label>
+              <label class="field"><span class="field-label">Reset Policy <span class="req">*</span></span>
+                <select class="control" [ngModel]="draft().reset" (ngModelChange)="setField('reset', $event)">
+                  @for (p of resets; track p) { <option [value]="p">{{ p }}</option> }
+                </select>
+              </label>
+              <label class="field"><span class="field-label">Sequence Scope <span class="req">*</span></span>
+                <select class="control" [ngModel]="draft().scope" (ngModelChange)="setField('scope', $event)">
+                  @for (p of scopes; track p) { <option [value]="p">{{ p }}</option> }
+                </select>
+              </label>
+            </div>
+            <div class="settings-switches" style="margin-top:16px">
+              <label class="switch"><input type="checkbox" [ngModel]="draft().zeros" (ngModelChange)="setField('zeros', $event)" /><span class="track"></span><span>Include Leading Zeros<span class="cell-sub">(e.g., {{ '1'.padStart(draft().padding, '0') }})</span></span></label>
+              <label class="switch"><input type="checkbox" [ngModel]="draft().manual" (ngModelChange)="setField('manual', $event)" /><span class="track"></span>Allow Manual Override</label>
+              <label class="switch"><input type="checkbox" [ngModel]="draft().lock" (ngModelChange)="setField('lock', $event)" /><span class="track"></span>Lock After Generation</label>
+            </div>
+          </section>
+        </div>
+
+        <section class="card preview-card">
+          <div class="pv-left">
+            <h2 class="card-title"><lucide-icon [img]="Eye" [size]="20" />Format Preview</h2>
+            <div class="pv-num">{{ preview() || '—' }}</div>
+            @if (showNext()) {
+              <div class="pv-next"><span class="muted">Next numbers:</span>
+                @for (n of nextFive(); track $index) { <span class="mono">{{ n }}</span> }
+              </div>
+            }
+          </div>
+          <div class="pv-right">
+            <h3 class="sub-title" style="margin-top:0">Preview with Sample Values</h3>
+            <div class="pv-fields">
+              <label class="field"><span class="field-label">Site Code</span>
+                <select class="control" [ngModel]="sampleSite()" (ngModelChange)="sampleSite.set($event)">
+                  @for (s of sites; track s) { <option [value]="s">{{ s }}</option> }
+                </select>
+              </label>
+              <label class="field"><span class="field-label">Date</span>
+                <input class="control" type="date" [ngModel]="sampleDate()" (ngModelChange)="sampleDate.set($event)" />
+              </label>
+              <label class="field"><span class="field-label">Sequence</span>
+                <input class="control" type="number" min="0" [ngModel]="sampleSeq()" (ngModelChange)="sampleSeq.set(+$event)" />
+              </label>
+              <button type="button" class="btn btn-accent-outline" (click)="previewNow()"><lucide-icon [img]="Eye" [size]="16" />Preview</button>
+            </div>
+          </div>
+        </section>
+      </div>
+    </div>
+  } @else {
+    <sps-numbering-extra [tab]="tab()" />
+  }
+</div>
+
+@if (drawerOpen()) {
+  <div class="backdrop" (click)="drawerOpen.set(false)"></div>
+  <aside class="drawer" role="dialog" aria-label="Create Format">
+    <div class="drawer-head">
+      <h2 class="grow">Create Format</h2>
+      <button type="button" class="icon-btn" (click)="drawerOpen.set(false)" aria-label="Close"><lucide-icon [img]="X" [size]="18" /></button>
+    </div>
+    <div class="drawer-body">
+      <label class="field"><span class="field-label">Format Name <span class="req">*</span></span>
+        <input class="control" [class.invalid]="formTried() && !form().name.trim()" [ngModel]="form().name" (ngModelChange)="setForm('name', $event)" placeholder="e.g. Goods Receipt No." />
+        @if (formTried() && !form().name.trim()) { <span class="field-error">Format name is required</span> }
+      </label>
+      <label class="field"><span class="field-label">Module / Entity <span class="req">*</span></span>
+        <select class="control" [class.invalid]="formTried() && !form().module" [ngModel]="form().module" (ngModelChange)="setForm('module', $event)">
+          <option value="">Select module</option>
+          @for (m of modules; track m) { <option [value]="m">{{ m }}</option> }
+        </select>
+        @if (formTried() && !form().module) { <span class="field-error">Module is required</span> }
+      </label>
+      <label class="field"><span class="field-label">Description</span>
+        <textarea class="control" [ngModel]="form().description" (ngModelChange)="setForm('description', $event)"></textarea>
+      </label>
+      <label class="field"><span class="field-label">Start From</span>
+        <select class="control" [ngModel]="form().base" (ngModelChange)="setForm('base', $event)">
+          <option value="">Blank format (NEW-{{ '{YYYY}' }}-{{ '{####}' }})</option>
+          @for (t of templates(); track t.id) { <option [value]="t.id">Copy of {{ t.name }} – {{ t.format }}</option> }
+        </select>
+      </label>
+    </div>
+    <div class="drawer-foot">
+      <button type="button" class="btn btn-outline" (click)="drawerOpen.set(false)">Cancel</button>
+      <button type="button" class="btn btn-primary" (click)="create()">Create Format</button>
+    </div>
+  </aside>
+}
+
+<mk-toast />

@@ -1,0 +1,33 @@
+/* Stamp */
+.kpi-action { display: flex; align-items: center; padding: 0 16px; background: #fff; border: 1px solid var(--mp-border); border-radius: 12px; }
+.btn-lg { height: 48px; padding: 0 22px; font-size: 15px; }
+.mini-stamp { display: inline-block; min-width: 100px; padding: 4px 10px; border-width: 2px; border-radius: 5px; font-size: 12.5px; font-weight: 800; text-align: center; white-space: nowrap; background: #fff; }
+
+.viewer-bar { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-bottom: 10px; }
+.viewer-bar .pg { padding: 4px 10px; border: 1px solid var(--mp-border); border-radius: 6px; font-size: 13px; }
+.viewer-bar .push { margin-left: auto; }
+.doc-stamp { position: absolute; right: 26px; bottom: 96px; }
+.doc-card.fs { position: fixed; inset: 20px; z-index: 3001; overflow: auto; }
+
+.radios { gap: 24px; }
+.appearance { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 14px; margin-top: 14px; }
+.app-fields { display: flex; flex-direction: column; gap: 8px; }
+.app-row { display: grid; grid-template-columns: 96px minmax(0, 1fr); align-items: center; gap: 8px; font-size: 13px; }
+.app-row .control { height: 34px; }
+.color-in { display: flex; align-items: center; gap: 6px; }
+.color-in input[type='color'] { flex: 0 0 auto; width: 34px; height: 30px; padding: 0; border: 1px solid var(--mp-control); border-radius: 6px; background: #fff; cursor: pointer; }
+.preview-panel { display: flex; flex-direction: column; border: 1px solid var(--mp-border); border-radius: 10px; overflow: hidden; }
+.preview-head { padding: 8px 12px; background: #f1edff; color: var(--mp-accent); font-weight: 800; font-size: 13.5px; }
+.preview-body { flex: 1; display: flex; align-items: center; justify-content: center; min-height: 150px; padding: 8px; overflow: hidden; }
+.checks-col { display: flex; flex-direction: column; gap: 10px; margin-top: 14px; }
+.foot-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 16px; }
+@media (max-width: 1500px) {
+  .appearance { grid-template-columns: minmax(0, 1fr); }
+}
+
+/* Summary cards + main action button: cards stay on one row, button without the white box */
+.kpi-row { align-items: center; --kpi-min: 150px; }
+.kpi-action { padding: 0; background: none; border: 0; border-radius: 0; justify-content: flex-end; }
+@media (max-width: 1100px) {
+  .kpi-action { padding: 0; justify-content: flex-end; }
+}

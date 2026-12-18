@@ -1,0 +1,20 @@
+.menu .danger { color: var(--mp-bad); }
+.config-kvs { gap: 7px 22px; }
+.config-kvs dt::after { content: ' :'; float: right; margin-right: -14px; color: var(--mp-muted); }
+.flow-checks { gap: 4px; font-size: 12px; text-align: left; }
+.runs-scroll { max-height: 230px; overflow-y: auto; }
+
+.spin { animation: spin 1s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+
+/* Sync summary tiles */
+.summary { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; }
+.sum-tile { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 14px 8px; border: 1px solid var(--mp-border); border-radius: 10px; text-align: center; }
+.sum-label { font-size: 13px; color: var(--mp-ink); }
+.sum-tile strong { font-size: 22px; font-weight: 800; color: var(--mp-ink); }
+.sum-tile em { font-style: normal; font-size: 12.5px; font-weight: 700; }
+.sum--purple lucide-icon { color: var(--mp-purple); }
+.sum--green lucide-icon, .sum--green em { color: #16a34a; }
+.sum--red lucide-icon, .sum--red em { color: #dc2626; }
+.sum--blue lucide-icon { color: var(--mp-accent); }
+@media (max-width: 760px) { .summary { grid-template-columns: repeat(2, minmax(0, 1fr)); } }

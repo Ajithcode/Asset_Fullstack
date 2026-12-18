@@ -1,0 +1,24 @@
+/* Templates page */
+.ne-name { min-width: 120px; }
+.ne-chpill { display: inline-flex; padding: 3px 8px; border-radius: 6px; background: #f1edff; }
+.ne-row { display: grid; grid-template-columns: 90px minmax(0, 1fr); align-items: center; gap: 10px; }
+
+/* Rich-text toolbar + email mock */
+.ne-toolbar-rt { display: flex; align-items: center; gap: 2px; flex-wrap: wrap; padding: 4px 6px; border: 1px solid var(--mp-border); border-radius: 8px; background: var(--mp-bg-soft); }
+.ne-toolbar-rt .select-sm { height: 30px; margin-right: 4px; }
+.ne-toolbar-rt .icon-btn { width: 28px; height: 28px; }
+.ne-email { border: 1px solid var(--mp-border); border-radius: 10px; overflow: hidden; padding-bottom: 14px; background: #fff; }
+.ne-email-banner { padding: 12px 14px; background: linear-gradient(100deg, #f3efff 55%, #a78bfa 80%, #6d28d9); font-size: 20px; font-weight: 800; color: var(--mp-ink); }
+.ne-editor { min-height: 70px; margin: 10px 12px; padding: 6px 8px; border: 1px dashed transparent; border-radius: 6px; line-height: 1.5; outline: none; }
+.ne-editor:hover { border-color: var(--mp-control); }
+.ne-editor:focus { border-color: var(--mp-accent); }
+.ne-email-table { width: calc(100% - 24px); margin: 0 12px 12px; border-collapse: collapse; font-size: 12.5px; }
+.ne-email-table td { padding: 5px 8px; border: 1px solid var(--mp-border); }
+.ne-email-table td:first-child { width: 42%; background: var(--mp-bg-soft); font-weight: 600; }
+.ne-email-cta { background: #7c3aed; }
+
+.ne-ph-list { display: flex; flex-direction: column; gap: 6px; max-height: 320px; overflow-y: auto; margin: 0; padding: 0; list-style: none; font-size: 13px; }
+.ne-ph-list li { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 7px 10px; border-radius: 8px; background: var(--mp-bg-soft); }
+.ne-lib-preview { padding: 8px 10px; border-radius: 8px; background: var(--mp-bg-soft); font-size: 12.5px; }
+.ne-code { padding: 2px 6px; border-radius: 4px; background: var(--mp-accent-soft); color: var(--mp-purple); font-size: 12.5px; }
+.ne-pre { margin: 0; padding: 10px 12px; border-radius: 8px; background: #1f1b2e; color: #e9e5ff; font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; }

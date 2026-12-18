@@ -1,0 +1,385 @@
+<div class="mk">
+  <mk-page-head [crumbs]="crumbs" title="Reporting Engine – Export / API" [icon]="pageIcon"
+    subtitle="Export reports in multiple formats and access reporting data programmatically via secure APIs." />
+
+  <sps-engine-tabs [tabs]="tabs" home="export" [active]="tab()" (activeChange)="tab.set($event)" />
+
+  <mk-kpis [items]="kpis()" />
+
+  @switch (tab()) {
+    @case ('export') {
+      <div class="row" style="grid-template-columns: minmax(0, 0.95fr) minmax(0, 1.4fr)">
+        <!-- Report export -->
+        <section class="card ex-card">
+          <h2 class="card-title big"><lucide-icon [img]="icons.Download" [size]="24" />Report Export</h2>
+          <p class="card-desc">Export any report or dashboard data in your preferred format.</p>
+          <div class="form-grid">
+            <div class="field">
+              <label class="field-label" for="ex-report">Select Report <span class="req">*</span></label>
+              <select id="ex-report" class="control" [class.invalid]="submitted() && !form.report" [(ngModel)]="form.report">
+                <option value="">Select report</option>
+                @for (r of reports; track r) { <option [value]="r">{{ r }}</option> }
+              </select>
+              @if (submitted() && !form.report) { <span class="field-error">Report is required</span> }
+            </div>
+            <div class="field">
+              <label class="field-label" for="ex-range">Date Range</label>
+              <div class="input-icon">
+                <lucide-icon [img]="icons.CalendarDays" [size]="16" />
+                <select id="ex-range" class="control" [(ngModel)]="form.range">
+                  @for (r of ranges; track r) { <option [value]="r">{{ r }}</option> }
+                </select>
+              </div>
+            </div>
+          </div>
+
+          <h3 class="sub-title">Export Format</h3>
+          <div class="formats" role="radiogroup" aria-label="Export format">
+            @for (f of formats; track f.key) {
+              <button type="button" class="fmt" [class]="'fmt fmt--' + f.key" [class.on]="form.format === f.key" role="radio" [attr.aria-checked]="form.format === f.key" (click)="form.format = f.key">
+                @if (form.format === f.key) { <span class="fmt-check"><lucide-icon [img]="icons.Check" [size]="12" [strokeWidth]="3" /></span> }
+                <lucide-icon class="fmt-ico" [img]="formatIcons[f.key]" [size]="34" />
+                <b>{{ f.label }}</b>
+                @if (f.ext) { <span>{{ f.ext }}</span> }
+              </button>
+            }
+          </div>
+
+          <h3 class="sub-title">Options</h3>
+          <div class="stack tight">
+            <label class="check"><input type="checkbox" [(ngModel)]="form.charts" />Include Charts &amp; Visuals</label>
+            <label class="check"><input type="checkbox" [(ngModel)]="form.summary" />Include Summary</label>
+            <label class="check"><input type="checkbox" [(ngModel)]="form.detailed" />Export All Data (Detailed)</label>
+            <label class="check"><input type="checkbox" [(ngModel)]="form.protect" />Password Protect File</label>
+            @if (form.protect) {
+              <div class="field pw">
+                <input type="password" class="control" placeholder="File password (min. 6 characters)" aria-label="File password" [class.invalid]="submitted() && form.password.length < 6" [(ngModel)]="form.password" />
+                @if (submitted() && form.password.length < 6) { <span class="field-error">Password must be at least 6 characters</span> }
+              </div>
+            }
+          </div>
+
+          <div class="export-actions">
+            <button type="button" class="btn btn-outline" (click)="resetExport()"><lucide-icon [img]="icons.RotateCcw" [size]="16" />Reset</button>
+            <button type="button" class="btn btn-primary" (click)="exportNow()"><lucide-icon [img]="icons.Download" [size]="16" />Export Now</button>
+          </div>
+
+          <div class="recent">
+            <div class="between"><h3 class="sub-title">Recent Exports</h3><button type="button" class="link" (click)="exportHistory()">Download history</button></div>
+            @for (h of scopedHistory().slice(0, 3); track h.id) {
+              <div class="recent-row"><span><b>{{ h.report }}</b><span class="cell-sub">{{ h.id }} · {{ h.at }} · {{ h.by }}</span></span><span class="pill pill--purple">{{ h.format }}</span></div>
+            }
+          </div>
+        </section>
+
+        <!-- API integration -->
+        <section class="card api-card">
+          <div class="card-head">
+            <div>
+              <h2 class="card-title big"><lucide-icon [img]="icons.CodeXml" [size]="24" />API Integration</h2>
+              <p class="card-desc">Access reporting data and dashboards programmatically via secure REST APIs.</p>
+            </div>
+            <button type="button" class="btn btn-primary" (click)="openKeyDrawer()"><lucide-icon [img]="icons.Plus" [size]="18" />Create API Key</button>
+          </div>
+          <div class="api-tabs">
+            @for (t of apiTabs; track t.key) {
+              <button type="button" [class.on]="apiTab() === t.key" (click)="apiTab.set(t.key)"><lucide-icon [img]="t.icon" [size]="16" />{{ t.label }}</button>
+            }
+          </div>
+
+          @switch (apiTab()) {
+            @case ('overview') {
+              <div class="row api-ov">
+                <div>
+                  <h3 class="sub-title accent">Key Endpoints</h3>
+                  <div class="table-scroll">
+                    <table class="tbl tbl-compact">
+                      <thead><tr><th>Endpoint</th><th>Method</th><th>Description</th></tr></thead>
+                      <tbody>
+                        @for (e of keyEndpoints; track e.path + e.method) {
+                          <tr class="clickable" [class.selected]="selectedEndpoint() === e" (click)="selectedEndpoint.set(e)">
+                            <td class="mono">{{ e.path }}</td>
+                            <td><span class="method" [class]="'method method--' + e.method">{{ e.method }}</span></td>
+                            <td>{{ e.description }}</td>
+                          </tr>
+                        }
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+                <div>
+                  <h3 class="sub-title accent"><lucide-icon [img]="icons.Info" [size]="18" />Integration Details</h3>
+                  <dl class="kvs details">
+                    @for (d of details; track d[0]) { <dt>{{ d[0] }}</dt><dd>{{ d[1] }}</dd> }
+                  </dl>
+                </div>
+              </div>
+            }
+            @case ('endpoints') {
+              <div class="toolbar">
+                <select class="select-sm" aria-label="Method" [ngModel]="methodFilter()" (ngModelChange)="methodFilter.set($event)">
+                  <option value="">All Methods</option>
+                  @for (m of methods; track m) { <option [value]="m">{{ m }}</option> }
+                </select>
+                <span class="muted">{{ filteredEndpoints().length }} endpoints</span>
+              </div>
+              <div class="table-scroll">
+                <table class="tbl tbl-compact">
+                  <thead><tr><th>Endpoint</th><th>Method</th><th>Description</th><th></th></tr></thead>
+                  <tbody>
+                    @for (e of filteredEndpoints(); track e.path + e.method) {
+                      <tr [class.selected]="selectedEndpoint() === e">
+                        <td class="mono">{{ e.path }}</td>
+                        <td><span [class]="'method method--' + e.method">{{ e.method }}</span></td>
+                        <td>{{ e.description }}</td>
+                        <td class="right"><button type="button" class="btn btn-accent-outline btn-sm" (click)="tryEndpoint(e)">Try it</button></td>
+                      </tr>
+                    }
+                  </tbody>
+                </table>
+              </div>
+            }
+            @case ('keys') { <ng-container [ngTemplateOutlet]="keysTpl" /> }
+            @case ('logs') { <ng-container [ngTemplateOutlet]="logsTpl" /> }
+          }
+
+          <div class="sample">
+            <div class="between">
+              <h3 class="sub-title accent"><lucide-icon [img]="icons.CodeXml" [size]="18" />Sample Request</h3>
+              <span class="muted">{{ selectedEndpoint().method }} {{ selectedEndpoint().path }}</span>
+            </div>
+            <div class="code-wrap">
+              <button type="button" class="btn btn-outline btn-sm copy" (click)="copySample()"><lucide-icon [img]="icons.Copy" [size]="14" />Copy</button>
+              <pre class="code">{{ sample() }}</pre>
+            </div>
+          </div>
+        </section>
+      </div>
+    }
+
+    @case ('scheduled') {
+      <section class="card">
+        <div class="card-head"><h2 class="card-title"><lucide-icon [img]="icons.CalendarDays" [size]="20" />Scheduled Exports</h2></div>
+        <div class="table-scroll">
+          <table class="tbl">
+            <thead><tr><th>Report</th><th>Format</th><th>Frequency</th><th>Next Run</th><th>Active</th><th></th></tr></thead>
+            <tbody>
+              @for (s of scheduled(); track s.report) {
+                <tr>
+                  <td class="strong">{{ s.report }}</td>
+                  <td><span class="pill pill--purple">{{ s.format }}</span></td>
+                  <td>{{ s.frequency }}</td>
+                  <td>{{ s.active ? s.nextRun : '—' }}</td>
+                  <td><label class="switch"><input type="checkbox" [checked]="s.active" (change)="toggleScheduled(s)" [attr.aria-label]="'Active ' + s.report" /><span class="track"></span></label></td>
+                  <td class="right"><button type="button" class="btn btn-accent-outline btn-sm" (click)="runScheduled(s)">Run Now</button></td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      </section>
+    }
+
+    @case ('feeds') {
+      <section class="card">
+        <div class="card-head">
+          <h2 class="card-title"><lucide-icon [img]="icons.Rss" [size]="20" />Data Feeds</h2>
+          <button type="button" class="btn btn-primary btn-sm" (click)="feedOpen.set(true)"><lucide-icon [img]="icons.Plus" [size]="14" />Add Feed</button>
+        </div>
+        @if (feedOpen()) {
+          <div class="inline-form">
+            <div class="field">
+              <label class="field-label" for="fd-name">Feed Name <span class="req">*</span></label>
+              <input id="fd-name" class="control" [class.invalid]="feedSubmitted() && !feedForm.name.trim()" [(ngModel)]="feedForm.name" />
+              @if (feedSubmitted() && !feedForm.name.trim()) { <span class="field-error">Name is required</span> }
+            </div>
+            <div class="field">
+              <label class="field-label" for="fd-fmt">Format</label>
+              <select id="fd-fmt" class="control" [(ngModel)]="feedForm.format">
+                @for (f of feedFormats; track f) { <option [value]="f">{{ f }}</option> }
+              </select>
+            </div>
+            <div class="field">
+              <label class="field-label" for="fd-dest">Destination <span class="req">*</span></label>
+              <input id="fd-dest" class="control" placeholder="e.g. Azure Data Lake" [class.invalid]="feedSubmitted() && !feedForm.destination.trim()" [(ngModel)]="feedForm.destination" />
+              @if (feedSubmitted() && !feedForm.destination.trim()) { <span class="field-error">Destination is required</span> }
+            </div>
+            <div class="field">
+              <label class="field-label" for="fd-freq">Frequency</label>
+              <select id="fd-freq" class="control" [(ngModel)]="feedForm.frequency">
+                <option>Real-time</option><option>Hourly</option><option>Daily 02:00</option><option>Weekly</option>
+              </select>
+            </div>
+            <div class="inline form-actions">
+              <button type="button" class="btn btn-outline btn-sm" (click)="cancelFeed()">Cancel</button>
+              <button type="button" class="btn btn-primary btn-sm" (click)="saveFeed()">Save</button>
+            </div>
+          </div>
+        }
+        <div class="table-scroll">
+          <table class="tbl">
+            <thead><tr><th>Feed</th><th>Format</th><th>Destination</th><th>Frequency</th><th>Status</th><th>Active</th></tr></thead>
+            <tbody>
+              @for (f of feeds(); track f.name) {
+                <tr>
+                  <td class="strong">{{ f.name }}</td>
+                  <td><span class="pill pill--blue">{{ f.format }}</span></td>
+                  <td>{{ f.destination }}</td>
+                  <td>{{ f.frequency }}</td>
+                  <td><span class="status" [class.status--green]="f.active" [class.status--grey]="!f.active">{{ f.active ? 'Active' : 'Paused' }}</span></td>
+                  <td><label class="switch"><input type="checkbox" [checked]="f.active" (change)="toggleFeed(f)" [attr.aria-label]="'Active ' + f.name" /><span class="track"></span></label></td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      </section>
+    }
+
+    @case ('keys') {
+      <section class="card">
+        <div class="card-head">
+          <h2 class="card-title"><lucide-icon [img]="icons.KeyRound" [size]="20" />API Keys</h2>
+          <button type="button" class="btn btn-primary btn-sm" (click)="openKeyDrawer()"><lucide-icon [img]="icons.Plus" [size]="14" />Create API Key</button>
+        </div>
+        <ng-container [ngTemplateOutlet]="keysTpl" />
+      </section>
+    }
+
+    @case ('logs') {
+      <section class="card">
+        <div class="card-head"><h2 class="card-title"><lucide-icon [img]="icons.Info" [size]="20" />Usage &amp; Logs</h2></div>
+        <ng-container [ngTemplateOutlet]="logsTpl" />
+      </section>
+    }
+
+    @case ('settings') {
+      <section class="card narrow">
+        <div class="card-head"><h2 class="card-title"><lucide-icon [img]="icons.Settings" [size]="20" />Export &amp; API Settings</h2></div>
+        <div class="form-grid">
+          <div class="field">
+            <label class="field-label" for="st-fmt">Default Export Format</label>
+            <select id="st-fmt" class="control" [(ngModel)]="settings.defaultFormat">
+              @for (f of formats; track f.key) { <option [value]="f.key">{{ f.label }}</option> }
+            </select>
+          </div>
+          <div class="field">
+            <label class="field-label" for="st-ret">Export File Retention</label>
+            <select id="st-ret" class="control" [(ngModel)]="settings.retention">
+              <option>30 days</option><option>90 days</option><option>1 year</option>
+            </select>
+          </div>
+          <div class="field">
+            <label class="field-label" for="st-rate">API Rate Limit (calls / hour) <span class="req">*</span></label>
+            <input id="st-rate" type="number" min="1" class="control" [class.invalid]="settingsSubmitted() && !(settings.rateLimit && settings.rateLimit > 0)" [(ngModel)]="settings.rateLimit" />
+            @if (settingsSubmitted() && !(settings.rateLimit && settings.rateLimit > 0)) { <span class="field-error">Enter a positive number</span> }
+          </div>
+          <div class="field">
+            <label class="field-label" for="st-ip">IP Allowlist</label>
+            <input id="st-ip" class="control" placeholder="e.g. 10.0.0.0/24, 52.18.4.10" [(ngModel)]="settings.ipAllowlist" />
+          </div>
+          <label class="switch span-2"><input type="checkbox" [(ngModel)]="settings.watermark" /><span class="track"></span>Add “Confidential” watermark to PDF exports</label>
+        </div>
+        <div class="inline form-actions top-gap">
+          <button type="button" class="btn btn-outline" (click)="cancelSettings()">Cancel</button>
+          <button type="button" class="btn btn-primary" (click)="saveSettings()">Save</button>
+        </div>
+      </section>
+    }
+  }
+</div>
+
+<ng-template #keysTpl>
+  <div class="table-scroll">
+    <table class="tbl tbl-compact">
+      <thead><tr><th>Name</th><th>Key</th><th>Scope</th><th>Last Used</th><th>Expires</th><th>Status</th><th></th></tr></thead>
+      <tbody>
+        @for (k of keys(); track k.id) {
+          <tr>
+            <td class="strong">{{ k.name }}</td>
+            <td class="mono">{{ k.prefix }}••••</td>
+            <td>{{ k.scope }}</td>
+            <td>{{ k.lastUsed }}</td>
+            <td>{{ k.expires }}</td>
+            <td><span class="status" [class.status--green]="k.active" [class.status--red]="!k.active">{{ k.active ? 'Active' : 'Revoked' }}</span></td>
+            <td class="right"><button type="button" class="btn btn-sm" [class.btn-outline]="k.active" [class.btn-accent-outline]="!k.active" (click)="toggleKey(k)">{{ k.active ? 'Revoke' : 'Activate' }}</button></td>
+          </tr>
+        }
+      </tbody>
+    </table>
+  </div>
+</ng-template>
+
+<ng-template #logsTpl>
+  <div class="toolbar">
+    <select class="select-sm" aria-label="Status" [ngModel]="logStatus()" (ngModelChange)="logStatus.set($event)">
+      <option value="">All Statuses</option><option value="ok">Success (2xx)</option><option value="error">Errors (4xx/5xx)</option>
+    </select>
+    <span class="muted grow">{{ filteredLogs().length }} requests</span>
+    <button type="button" class="btn btn-outline btn-sm" (click)="exportLogs()"><lucide-icon [img]="icons.Download" [size]="14" />Export</button>
+  </div>
+  <div class="table-scroll logs">
+    <table class="tbl tbl-compact">
+      <thead><tr><th>Time</th><th>Method</th><th>Endpoint</th><th>Status</th><th class="num">Latency</th><th>Client</th></tr></thead>
+      <tbody>
+        @for (l of filteredLogs(); track $index) {
+          <tr>
+            <td class="nowrap">{{ l.time }}</td>
+            <td><span [class]="'method method--' + l.method">{{ l.method }}</span></td>
+            <td class="mono">{{ l.endpoint }}</td>
+            <td><span class="status" [class.status--green]="l.status < 400" [class.status--red]="l.status >= 400">{{ l.status }}</span></td>
+            <td class="num">{{ l.latency }} ms</td>
+            <td>{{ l.client }}</td>
+          </tr>
+        }
+      </tbody>
+    </table>
+  </div>
+</ng-template>
+
+@if (keyDrawer()) {
+  <div class="backdrop" (click)="closeKeyDrawer()"></div>
+  <aside class="drawer" role="dialog" aria-label="Create API key">
+    <div class="drawer-head">
+      <h2 class="grow">Create API Key</h2>
+      <button type="button" class="icon-btn" aria-label="Close" (click)="closeKeyDrawer()"><lucide-icon [img]="icons.X" [size]="18" /></button>
+    </div>
+    <div class="drawer-body">
+      @if (newSecret(); as secret) {
+        <div class="note note--good">Copy this key now – it will not be shown again.</div>
+        <pre class="code secret">{{ secret }}</pre>
+        <button type="button" class="btn btn-accent-outline" (click)="copySecret()"><lucide-icon [img]="icons.Copy" [size]="16" />Copy Key</button>
+      } @else {
+        <div class="form-grid">
+          <div class="field span-2">
+            <label class="field-label" for="key-name">Key Name <span class="req">*</span></label>
+            <input id="key-name" class="control" placeholder="e.g. Power BI Connector" [class.invalid]="keySubmitted() && !keyForm.name.trim()" [(ngModel)]="keyForm.name" />
+            @if (keySubmitted() && !keyForm.name.trim()) { <span class="field-error">Name is required</span> }
+          </div>
+          <div class="field">
+            <label class="field-label" for="key-scope">Scope</label>
+            <select id="key-scope" class="control" [(ngModel)]="keyForm.scope">
+              @for (s of scopes; track s) { <option [value]="s">{{ s }}</option> }
+            </select>
+          </div>
+          <div class="field">
+            <label class="field-label" for="key-exp">Expires In</label>
+            <select id="key-exp" class="control" [(ngModel)]="keyForm.expiry">
+              @for (e of expiries; track e) { <option [value]="e">{{ e }}</option> }
+            </select>
+          </div>
+        </div>
+      }
+    </div>
+    <div class="drawer-foot">
+      @if (newSecret()) {
+        <button type="button" class="btn btn-primary" (click)="closeKeyDrawer()">Done</button>
+      } @else {
+        <button type="button" class="btn btn-outline" (click)="closeKeyDrawer()">Cancel</button>
+        <button type="button" class="btn btn-primary" (click)="createKey()">Create Key</button>
+      }
+    </div>
+  </aside>
+}
+
+<mk-toast />

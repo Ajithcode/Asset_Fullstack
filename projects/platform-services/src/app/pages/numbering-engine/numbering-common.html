@@ -1,0 +1,185 @@
+@switch (tab) {
+  @case ('rules') {
+    <div class="extra-grid">
+      <mk-card title="Numbering Rules" [note]="'(' + filteredRules().length + ')'">
+        <div card-actions class="search" style="flex:0 1 260px">
+          <lucide-icon [img]="Search" [size]="16" />
+          <input type="search" placeholder="Search rules..." [ngModel]="ruleQuery()" (ngModelChange)="ruleQuery.set($event)" aria-label="Search rules" />
+        </div>
+        <div class="table-scroll">
+          <table class="tbl">
+            <thead><tr><th>Rule Name</th><th>Module / Entity</th><th>Format</th><th>Next Number</th><th>Reset</th><th>Scope</th><th>Status</th></tr></thead>
+            <tbody>
+              @for (r of filteredRules(); track r.id) {
+                <tr>
+                  <td class="strong">{{ r.name }}</td><td>{{ r.module }}</td><td><span class="fmt">{{ r.format }}</span></td>
+                  <td class="mono">{{ nextNumber(r) }}</td><td>{{ r.reset }}</td><td>{{ r.scope }}</td>
+                  <td><span class="status" [class]="'status status--' + (r.status === 'Active' ? 'green' : 'grey')">{{ r.status }}</span></td>
+                </tr>
+              } @empty { <tr><td colspan="7" class="empty">No rules match your search</td></tr> }
+            </tbody>
+          </table>
+        </div>
+      </mk-card>
+      <mk-card title="Reset Policies">
+        @for (m of resetMix(); track m.policy) {
+          <div class="hbar-row">
+            <span>{{ m.policy }}</span>
+            <div class="bar"><span [style.width.%]="ruleList().length ? (m.count / ruleList().length) * 100 : 0"></span></div>
+            <b>{{ m.count }}</b>
+          </div>
+        }
+      </mk-card>
+    </div>
+  }
+
+  @case ('series') {
+    <mk-card title="Number Series" [note]="'(' + series.length + ')'">
+      <div class="table-scroll">
+        <table class="tbl">
+          <thead><tr><th>Series</th><th>Numbering Rule</th><th>Scope</th><th class="num">Range</th><th class="num">Current</th><th>Utilisation</th><th>Status</th></tr></thead>
+          <tbody>
+            @for (s of series; track s.code) {
+              <tr>
+                <td class="mono strong">{{ s.code }}</td><td>{{ s.rule }}</td><td>{{ s.scopeValue }}</td>
+                <td class="num">{{ num(s.start) }} – {{ num(s.end) }}</td><td class="num">{{ num(s.current) }}</td>
+                <td><div class="util"><div class="bar"><span [style.width.%]="usage(s.current, s.end)"></span></div><small>{{ pct(usage(s.current, s.end), 2) }}</small></div></td>
+                <td><span class="status" [class]="'status status--' + (s.status === 'Active' ? 'green' : s.status === 'Reserved' ? 'blue' : 'grey')">{{ s.status }}</span></td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    </mk-card>
+  }
+
+  @case ('sequence') {
+    <mk-card title="Sequence Control" note="Skip, reset or lock running sequences">
+      <div class="table-scroll">
+        <table class="tbl">
+          <thead><tr><th>Sequence</th><th>Scope</th><th class="num">Current Value</th><th>Last Generated</th><th>Lock</th><th>Actions</th></tr></thead>
+          <tbody>
+            @for (s of sequences(); track s.name + s.scope) {
+              <tr>
+                <td class="strong">{{ s.name }}</td><td>{{ s.scope }}</td><td class="num">{{ num(s.current) }}</td><td>{{ s.lastGenerated }}</td>
+                <td>
+                  <button type="button" class="btn btn-sm" [class.btn-accent-outline]="s.locked" [class.btn-outline]="!s.locked" (click)="toggleLock(s)">
+                    <lucide-icon [img]="s.locked ? Lock : LockOpen" [size]="14" />{{ s.locked ? 'Locked' : 'Unlocked' }}
+                  </button>
+                </td>
+                <td class="inline">
+                  <button type="button" class="btn btn-outline btn-sm" (click)="skip(s)"><lucide-icon [img]="SkipForward" [size]="14" />Skip</button>
+                  <button type="button" class="btn btn-outline btn-sm" (click)="resetSeq(s)"><lucide-icon [img]="RotateCcw" [size]="14" />Reset</button>
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    </mk-card>
+  }
+
+  @case ('prefixes') {
+    <mk-card title="Prefixes & Suffixes" [note]="'(' + prefixes().length + ')'">
+      <div class="table-scroll">
+        <table class="tbl">
+          <thead><tr><th>Module / Entity</th><th>Prefix</th><th>Separator</th><th>Suffix</th><th>Example</th><th></th></tr></thead>
+          <tbody>
+            @for (p of prefixes(); track p.module + p.prefix) {
+              <tr>
+                <td>{{ p.module }}</td><td><span class="fmt">{{ p.prefix }}</span></td><td class="mono">{{ p.separator || '–' }}</td>
+                <td>@if (p.suffix) { <span class="fmt">{{ p.suffix }}</span> } @else { <span class="muted">None</span> }</td>
+                <td class="mono">{{ p.prefix }}{{ p.separator }}000001{{ p.suffix }}</td>
+                <td class="menu-cell"><button type="button" class="icon-btn" (click)="removePrefix(p)" aria-label="Remove prefix"><lucide-icon [img]="Trash2" [size]="16" /></button></td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+      <div class="mini-form">
+        <label class="field"><span class="field-label">Module <span class="req">*</span></span>
+          <select class="control" [class.invalid]="prefixTried() && !prefixDraft().module" [ngModel]="prefixDraft().module" (ngModelChange)="setPrefix('module', $event)">
+            <option value="">Select module</option>
+            @for (m of modules; track m) { <option [value]="m">{{ m }}</option> }
+          </select>
+          @if (prefixTried() && !prefixDraft().module) { <span class="field-error">Module is required</span> }
+        </label>
+        <label class="field"><span class="field-label">Prefix <span class="req">*</span></span>
+          <input class="control" [class.invalid]="prefixTried() && !prefixDraft().prefix.trim()" [ngModel]="prefixDraft().prefix" (ngModelChange)="setPrefix('prefix', $event)" placeholder="e.g. GRN" />
+          @if (prefixTried() && !prefixDraft().prefix.trim()) { <span class="field-error">Prefix is required</span> }
+        </label>
+        <label class="field"><span class="field-label">Separator</span>
+          <select class="control" [ngModel]="prefixDraft().separator" (ngModelChange)="setPrefix('separator', $event)">
+            <option value="-">-</option><option value="/">/</option><option value="_">_</option><option value="">None</option>
+          </select>
+        </label>
+        <label class="field"><span class="field-label">Suffix</span>
+          <input class="control" [ngModel]="prefixDraft().suffix" (ngModelChange)="setPrefix('suffix', $event)" placeholder="Optional" />
+        </label>
+        <button type="button" class="btn btn-primary" (click)="addPrefix()"><lucide-icon [img]="Plus" [size]="16" />Add</button>
+      </div>
+    </mk-card>
+  }
+
+  @case ('audit') {
+    <mk-card title="Reset & Audit Log" [note]="'(' + filteredAudit().length + ')'">
+      <div card-actions class="inline">
+        <div class="search" style="flex:0 1 240px">
+          <lucide-icon [img]="Search" [size]="16" />
+          <input type="search" placeholder="Search log..." [ngModel]="auditQuery()" (ngModelChange)="auditQuery.set($event)" aria-label="Search audit log" />
+        </div>
+        <button type="button" class="btn btn-outline btn-sm" (click)="exportAudit()"><lucide-icon [img]="Download" [size]="14" />Export</button>
+      </div>
+      <div class="table-scroll">
+        <table class="tbl">
+          <thead><tr><th>Date &amp; Time</th><th>User</th><th>Action</th><th>Rule</th><th>Detail</th></tr></thead>
+          <tbody>
+            @for (a of filteredAudit(); track $index) {
+              <tr>
+                <td class="nowrap">{{ a.when }}</td><td>{{ a.user }}</td>
+                <td><span class="pill" [class]="'pill pill--' + (a.action.includes('Reset') ? 'amber' : a.action.includes('Deactivated') ? 'red' : 'purple')">{{ a.action }}</span></td>
+                <td>{{ a.target }}</td><td>{{ a.detail }}</td>
+              </tr>
+            } @empty { <tr><td colspan="5" class="empty">No log entries match your search</td></tr> }
+          </tbody>
+        </table>
+      </div>
+    </mk-card>
+  }
+
+  @case ('settings') {
+    <mk-card title="Numbering Settings" note="Defaults applied to new rules">
+      <div class="settings-grid">
+        <label class="field"><span class="field-label">Default Padding Length</span>
+          <select class="control" [ngModel]="settings().padding" (ngModelChange)="setSetting('padding', +$event)">
+            @for (p of paddings; track p) { <option [ngValue]="p">{{ p }}</option> }
+          </select>
+        </label>
+        <label class="field"><span class="field-label">Default Reset Policy</span>
+          <select class="control" [ngModel]="settings().reset" (ngModelChange)="setSetting('reset', $event)">
+            @for (p of resets; track p) { <option [value]="p">{{ p }}</option> }
+          </select>
+        </label>
+        <label class="field"><span class="field-label">Default Sequence Scope</span>
+          <select class="control" [ngModel]="settings().scope" (ngModelChange)="setSetting('scope', $event)">
+            @for (p of scopes; track p) { <option [value]="p">{{ p }}</option> }
+          </select>
+        </label>
+        <label class="field"><span class="field-label">Series Utilisation Alert (%)</span>
+          <input class="control" type="number" min="1" max="100" [ngModel]="settings().threshold" (ngModelChange)="setSetting('threshold', $event)" />
+          <span class="field-hint">Notify admins when a series reaches this level</span>
+        </label>
+        <div class="settings-switches" style="grid-column: span 2">
+          <label class="switch"><input type="checkbox" [ngModel]="settings().manual" (ngModelChange)="setSetting('manual', $event)" /><span class="track"></span>Allow manual override of generated numbers</label>
+          <label class="switch"><input type="checkbox" [ngModel]="settings().lock" (ngModelChange)="setSetting('lock', $event)" /><span class="track"></span>Lock numbers after generation</label>
+          <label class="switch"><input type="checkbox" [ngModel]="settings().gapFree" (ngModelChange)="setSetting('gapFree', $event)" /><span class="track"></span>Gap-free sequences (reuse cancelled numbers)</label>
+          <label class="switch"><input type="checkbox" [ngModel]="settings().notify" (ngModelChange)="setSetting('notify', $event)" /><span class="track"></span>Notify on sequence reset</label>
+        </div>
+      </div>
+      <div class="foot-actions">
+        <button type="button" class="btn btn-outline" (click)="cancelSettings()">Cancel</button>
+        <button type="button" class="btn btn-primary" (click)="saveSettings()">Save Settings</button>
+      </div>
+    </mk-card>
+  }
+}

@@ -1,0 +1,146 @@
+@switch (view()) {
+  @case ('analysis') {
+    <div class="row" style="grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr)">
+      <mk-card title="Evidence Repository" [icon]="FileSpreadsheet" [note]="evidence().length + ' items'">
+        <div class="toolbar">
+          <div class="search">
+            <input type="search" placeholder="Search evidence, source, record…" [ngModel]="evidenceSearch()" (ngModelChange)="evidenceSearch.set($event)" aria-label="Search evidence" />
+          </div>
+          <select class="select-sm" [ngModel]="evidenceRef()" (ngModelChange)="evidenceRef.set($event)" aria-label="Record">
+            <option value="All">All Records</option>
+            @for (r of store.lifecycle(); track r.ref) { <option [value]="r.ref">{{ r.ref }}</option> }
+          </select>
+        </div>
+        <div class="table-scroll">
+          <table class="tbl">
+            <thead><tr><th>#</th><th>Record</th><th>Evidence / Document</th><th>Source</th><th>Added On</th><th></th></tr></thead>
+            <tbody>
+              @for (e of evidence(); track e.ref + e.name; let i = $index) {
+                <tr class="clickable" [class.selected]="e.ref === store.selectedRef()" (click)="select(e.ref)">
+                  <td>{{ i + 1 }}</td>
+                  <td class="link">{{ e.ref }}</td>
+                  <td><span class="inline"><lucide-icon class="kind" [img]="kindIcons[e.kind]" [size]="17" />{{ e.name }}</span></td>
+                  <td>{{ e.source }}</td>
+                  <td class="nowrap">{{ e.addedOn }}</td>
+                  <td><button type="button" class="icon-btn" aria-label="Download" (click)="$event.stopPropagation(); download(e.name, e.ref)"><lucide-icon [img]="Download" [size]="17" /></button></td>
+                </tr>
+              } @empty {
+                <tr><td colspan="6" class="empty">No evidence matches the filter.</td></tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      </mk-card>
+
+      @if (store.selected(); as r) {
+        <mk-card [title]="'Preliminary Analysis – ' + r.ref">
+          <select card-actions class="select-sm" [ngModel]="r.ref" (ngModelChange)="select($event)" aria-label="Record">
+            @for (x of store.lifecycle(); track x.ref) { <option [value]="x.ref">{{ x.ref }}</option> }
+          </select>
+          @if (r.prelim; as p) {
+            <table class="kv-table">
+              <tr><th>Latest Operating State</th><td>{{ p.state }}</td></tr>
+              <tr><th>Last Fault Code</th><td>{{ p.faultCode }}</td></tr>
+              <tr><th>Temperature (°C)</th><td>{{ p.temperature }}</td></tr>
+              <tr><th>Pressure (bar)</th><td>{{ p.pressure }}</td></tr>
+              <tr><th>Run Hours (Since Service)</th><td>{{ p.runHours }}</td></tr>
+              <tr><th>Observation</th><td>{{ p.observation }}</td></tr>
+            </table>
+          } @else {
+            <p class="empty">No preliminary analysis recorded.</p>
+          }
+        </mk-card>
+      }
+    </div>
+    <mk-card title="Telemetry Trend – CMP-00145 (Air Compressor)" note="27 Nov 2026">
+      <ra-cartesian-chart [labels]="telemetryLabels" [series]="telemetrySeries" [height]="240" yTitle="°C" [rightMax]="10" />
+    </mk-card>
+  }
+
+  @case ('findings') {
+    <div class="row" style="grid-template-columns: minmax(0, 2fr) minmax(0, 1fr)">
+      <mk-card title="Findings & Actions">
+        <div class="table-scroll">
+          <table class="tbl">
+            <thead><tr><th>Ref. No.</th><th>Finding (Root Cause)</th><th>RCA</th><th>Action (CAPA)</th><th>Owner</th><th>Due Date</th><th>Status</th></tr></thead>
+            <tbody>
+              @for (r of store.lifecycle(); track r.ref) {
+                <tr class="clickable" [class.selected]="r.ref === store.selectedRef()" (click)="select(r.ref)">
+                  <td class="link nowrap">{{ r.ref }}</td>
+                  <td>{{ r.rca?.rootCause || '–' }}</td>
+                  <td>@if (r.rca) { <iee-status [value]="r.rca.status" /> } @else { – }</td>
+                  <td>@if (r.capa) { <span class="strong">{{ r.capa.id }}</span><span class="cell-sub">{{ r.capa.title }}</span> } @else { – }</td>
+                  <td class="nowrap">{{ r.capa?.owner || r.inv?.owner }}</td>
+                  <td class="nowrap">{{ r.capa ? isoDateLabel(r.capa.due) : '–' }}</td>
+                  <td>@if (r.capa) { <iee-status [value]="r.capa.status" /> }</td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      </mk-card>
+      <mk-card title="Key Findings">
+        <mk-insights [items]="insights()" />
+      </mk-card>
+    </div>
+  }
+
+  @case ('linked') {
+    <mk-card title="Linked Records" note="Incident → Investigation → RCA → CAPA → Closure">
+      <div class="table-scroll">
+        <table class="tbl">
+          <thead><tr><th>Ref. No.</th><th>Type</th><th>Asset</th><th>Investigation</th><th>RCA</th><th>CAPA</th><th>Closure</th></tr></thead>
+          <tbody>
+            @for (r of store.lifecycle(); track r.ref) {
+              <tr [class.selected]="r.ref === store.selectedRef()">
+                <td><a class="link" [routerLink]="base + '/incidents'" (click)="select(r.ref)">{{ r.ref }}</a><span class="cell-sub">{{ r.title }}</span></td>
+                <td><iee-type [type]="r.type" /></td>
+                <td>{{ r.asset }}</td>
+                <td><a class="link" [routerLink]="base + '/investigation'" (click)="select(r.ref)">{{ r.inv?.phase }}</a></td>
+                <td>@if (r.rca) { <a class="link" [routerLink]="base + '/root-cause'" (click)="select(r.ref)">{{ r.rca.id }}</a><span class="cell-sub">{{ r.rca.status }}</span> }</td>
+                <td>@if (r.capa) { <a class="link" [routerLink]="base + '/capa'" (click)="select(r.ref)">{{ r.capa.id }}</a><span class="cell-sub">{{ r.capa.status }}</span> }</td>
+                <td>@if (r.closure) { <a class="link" [routerLink]="base + '/closure'" (click)="select(r.ref)"><iee-status [value]="r.closure.status" /></a> }</td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    </mk-card>
+  }
+
+  @case ('reports') {
+    <div class="row" style="grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.3fr)">
+      <mk-card title="Records by Type">
+        <ra-donut-chart [slices]="typeSlices()" centerLabel="Records" [size]="160" legend="bottom" />
+      </mk-card>
+      <mk-card title="Lifecycle Stage">
+        <ra-cartesian-chart [labels]="stageLabels" [series]="stageSeries()" [height]="230" [showValues]="true" [legend]="false" />
+      </mk-card>
+      <mk-card title="Reported vs Closed" note="Last 6 months">
+        <ra-cartesian-chart [labels]="trendLabels" [series]="trendSeries" [height]="230" />
+      </mk-card>
+    </div>
+    <mk-card title="Lifecycle Summary">
+      <button card-actions type="button" class="btn btn-outline btn-sm" (click)="exportReport()"><lucide-icon [img]="Download" [size]="16" />Export CSV</button>
+      <div class="table-scroll">
+        <table class="tbl">
+          <thead><tr><th>Ref. No.</th><th>Title / Summary</th><th>Type</th><th>Priority</th><th>Investigation</th><th>RCA</th><th>CAPA</th><th>Closure</th></tr></thead>
+          <tbody>
+            @for (r of store.lifecycle(); track r.ref) {
+              <tr class="clickable" [class.selected]="r.ref === store.selectedRef()" (click)="select(r.ref)">
+                <td class="link nowrap">{{ r.ref }}</td>
+                <td>{{ r.title }}</td>
+                <td><iee-type [type]="r.type" /></td>
+                <td><span [class]="'pill pill--' + tone(r.priority)">{{ r.priority }}</span></td>
+                <td>{{ r.inv?.phase }}</td>
+                <td>{{ r.rca?.status }}</td>
+                <td>{{ r.capa?.status }}</td>
+                <td>{{ r.closure?.status }}</td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    </mk-card>
+  }
+}

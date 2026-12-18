@@ -1,0 +1,10 @@
+:host { display: block; }
+.sec-form {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; align-items: start;
+  margin-bottom: 14px; padding: 12px; border: 1px dashed var(--mp-accent-border); border-radius: 10px; background: #fbfaff;
+}
+.sec-form-actions { display: flex; gap: 8px; align-items: flex-end; align-self: end; height: 40px; }
+.sec-textarea { height: auto; padding: 8px 10px; font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 12.5px; resize: vertical; }
+.sec-switches { display: flex; flex-direction: column; gap: 12px; }
+.sec-foot { display: flex; justify-content: flex-end; gap: 10px; margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--mp-border); }
+code { font-size: 12.5px; color: var(--mp-purple); }

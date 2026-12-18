@@ -1,0 +1,153 @@
+@switch (tab) {
+  @case ('templates') {
+    <mk-card title="Signature Templates" [note]="'(' + templates().length + ')'">
+      <div card-actions class="search" style="flex:0 1 260px">
+        <lucide-icon [img]="Search" [size]="16" />
+        <input type="search" placeholder="Search templates..." [ngModel]="tplQuery()" (ngModelChange)="tplQuery.set($event)" aria-label="Search templates" />
+      </div>
+      <div class="table-scroll">
+        <table class="tbl">
+          <thead><tr><th>Template</th><th>Document Type</th><th>Module</th><th class="num">Signers</th><th class="num">Fields</th><th class="num">Times Used</th><th>Status</th><th></th></tr></thead>
+          <tbody>
+            @for (t of templates(); track t.name) {
+              <tr>
+                <td class="strong">{{ t.name }}</td><td>{{ t.docType }}</td><td><span class="pill pill--purple">{{ t.module }}</span></td>
+                <td class="num">{{ t.signers }}</td><td class="num">{{ t.fields }}</td><td class="num">{{ num(t.used) }}</td>
+                <td><span class="status" [class]="'status status--' + (t.status === 'Active' ? 'green' : 'grey')">{{ t.status }}</span></td>
+                <td><button type="button" class="btn btn-outline btn-sm" [disabled]="t.status !== 'Active'" (click)="useTemplate(t.name)">Use</button></td>
+              </tr>
+            } @empty { <tr><td colspan="8" class="empty">No templates match your search</td></tr> }
+          </tbody>
+        </table>
+      </div>
+    </mk-card>
+  }
+
+  @case ('signers') {
+    <mk-card title="Signer Management" [note]="'(' + signers().length + ')'">
+      <div class="table-scroll">
+        <table class="tbl">
+          <thead><tr><th>Signer</th><th>Email</th><th>Organisation</th><th>Role</th><th>Identity</th><th class="num">Signatures</th></tr></thead>
+          <tbody>
+            @for (s of signers(); track s.email) {
+              <tr>
+                <td class="strong">{{ s.name }}</td><td>{{ s.email }}</td><td>{{ s.organisation }}</td><td>{{ s.role }}</td>
+                <td>
+                  @if (s.verified) { <span class="status status--green"><lucide-icon [img]="BadgeCheck" [size]="14" />Verified</span> }
+                  @else { <button type="button" class="btn btn-accent-outline btn-sm" (click)="verify(s)">Verify</button> }
+                </td>
+                <td class="num">{{ num(s.signatures) }}</td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+      <div class="mini-form">
+        <label class="field"><span class="field-label">Name <span class="req">*</span></span>
+          <input class="control" [class.invalid]="signerTried() && !signerDraft().name.trim()" [ngModel]="signerDraft().name" (ngModelChange)="setSigner('name', $event)" />
+          @if (signerTried() && !signerDraft().name.trim()) { <span class="field-error">Name is required</span> }
+        </label>
+        <label class="field"><span class="field-label">Email <span class="req">*</span></span>
+          <input class="control" type="email" [class.invalid]="signerTried() && !emailOk()" [ngModel]="signerDraft().email" (ngModelChange)="setSigner('email', $event)" />
+          @if (signerTried() && !emailOk()) { <span class="field-error">Enter a valid email</span> }
+        </label>
+        <label class="field"><span class="field-label">Organisation</span>
+          <input class="control" [ngModel]="signerDraft().organisation" (ngModelChange)="setSigner('organisation', $event)" />
+        </label>
+        <label class="field"><span class="field-label">Role</span>
+          <input class="control" [ngModel]="signerDraft().role" (ngModelChange)="setSigner('role', $event)" />
+        </label>
+        <button type="button" class="btn btn-primary" (click)="addSigner()"><lucide-icon [img]="Plus" [size]="16" />Add Signer</button>
+      </div>
+    </mk-card>
+  }
+
+  @case ('workflows') {
+    <div class="wf-grid">
+      @for (w of workflows(); track w.name) {
+        <section class="card">
+          <div class="between">
+            <h3 class="wf-name">{{ w.name }}</h3>
+            <label class="switch"><input type="checkbox" [checked]="w.active" (change)="toggleWorkflow(w)" /><span class="track"></span></label>
+          </div>
+          <p class="muted">{{ w.mode }} signing · {{ num(w.documents) }} documents</p>
+          <div class="wf-steps">
+            @for (s of w.steps; track s; let last = $last) {
+              <span class="wf-step"><b>{{ $index + 1 }}</b>{{ s }}</span>
+              @if (!last) { <lucide-icon [img]="ArrowRight" [size]="14" class="t-muted" /> }
+            }
+          </div>
+        </section>
+      }
+    </div>
+  }
+
+  @case ('certs') {
+    <div class="row" style="grid-template-columns: minmax(0, 1fr) minmax(0, 1.6fr)">
+      <mk-card title="Signature Providers">
+        <div class="stack" style="gap:10px">
+          @for (p of providers(); track p.name) {
+            <div class="provider">
+              <span class="prov-logo">{{ p.name.slice(0, 2).toUpperCase() }}</span>
+              <div class="grow"><b>{{ p.name }}</b><span class="cell-sub">{{ p.type }} · {{ num(p.signatures) }} signatures</span></div>
+              <button type="button" class="btn btn-sm" [class.btn-outline]="p.status === 'Connected'" [class.btn-primary]="p.status !== 'Connected'" (click)="toggleProvider(p)">
+                <lucide-icon [img]="p.status === 'Connected' ? Unplug : Plug" [size]="14" />{{ p.status === 'Connected' ? 'Disconnect' : 'Connect' }}
+              </button>
+            </div>
+          }
+        </div>
+      </mk-card>
+      <mk-card title="Certificates">
+        <div class="table-scroll">
+          <table class="tbl">
+            <thead><tr><th>Subject</th><th>Issuer</th><th>Serial</th><th>Valid To</th><th>Status</th></tr></thead>
+            <tbody>
+              @for (c of certificates; track c.serial) {
+                <tr>
+                  <td>{{ c.subject }}</td><td>{{ c.issuer }}</td><td class="mono">{{ c.serial }}</td><td class="nowrap">{{ c.validLabel }}</td>
+                  <td><span class="status" [class]="'status status--' + (c.status === 'Valid' ? 'green' : c.status === 'Expiring' ? 'amber' : 'red')">{{ c.status }}</span></td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      </mk-card>
+    </div>
+  }
+
+  @case ('compliance') {
+    <mk-card title="Compliance & Settings" note="Applied to all new signing requests">
+      <div class="settings-grid">
+        <label class="field"><span class="field-label">Default Signature Type</span>
+          <select class="control" [ngModel]="settings().defaultType" (ngModelChange)="setSetting('defaultType', $event)">
+            <option>Digital Signature (PKI)</option><option>Electronic Signature (SES)</option><option>Qualified e-Sign (QES)</option>
+          </select>
+        </label>
+        <label class="field"><span class="field-label">Document Hash Algorithm</span>
+          <select class="control" [ngModel]="settings().hash" (ngModelChange)="setSetting('hash', $event)">
+            <option>SHA-256</option><option>SHA-384</option><option>SHA-512</option>
+          </select>
+        </label>
+        <label class="field"><span class="field-label">Retention (years)</span>
+          <input class="control" type="number" min="1" [ngModel]="settings().retention" (ngModelChange)="setSetting('retention', +$event)" />
+        </label>
+        <label class="field"><span class="field-label">Request Expiry (days)</span>
+          <input class="control" type="number" min="1" [ngModel]="settings().expiryDays" (ngModelChange)="setSetting('expiryDays', +$event)" />
+        </label>
+        <label class="field"><span class="field-label">Reminder Every (days)</span>
+          <input class="control" type="number" min="0" [ngModel]="settings().reminderDays" (ngModelChange)="setSetting('reminderDays', +$event)" />
+        </label>
+        <div class="settings-switches">
+          <label class="switch"><input type="checkbox" [ngModel]="settings().timestamp" (ngModelChange)="setSetting('timestamp', $event)" /><span class="track"></span>RFC 3161 trusted timestamp</label>
+          <label class="switch"><input type="checkbox" [ngModel]="settings().otp" (ngModelChange)="setSetting('otp', $event)" /><span class="track"></span>Require OTP before signing</label>
+          <label class="switch"><input type="checkbox" [ngModel]="settings().auditPdf" (ngModelChange)="setSetting('auditPdf', $event)" /><span class="track"></span>Attach audit certificate to signed PDF</label>
+        </div>
+      </div>
+      <div class="note note--good" style="margin-top:14px"><lucide-icon [img]="ShieldCheck" [size]="18" />Compliant with UAE e-Sign Law (Federal Decree-Law No. 46 of 2021) and eIDAS.</div>
+      <div class="foot-actions">
+        <button type="button" class="btn btn-outline" (click)="cancelSettings()">Cancel</button>
+        <button type="button" class="btn btn-primary" (click)="saveSettings()">Save Settings</button>
+      </div>
+    </mk-card>
+  }
+}

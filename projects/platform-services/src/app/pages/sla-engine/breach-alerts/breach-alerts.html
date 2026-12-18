@@ -1,0 +1,239 @@
+<div class="mk">
+  <mk-page-head
+    [crumbs]="crumbs"
+    title="SLA Engine – Breach Alerts"
+    subtitle="Real-time notifications and escalation for SLA violations, at-risk SLAs and potential breaches."
+    [icon]="icons.Bell"
+  >
+    <sla-range [range]="range()" (rangeChange)="setRange($event)" />
+    <button type="button" class="icon-btn refresh-btn" [class.spin]="refreshing()" (click)="refresh()" aria-label="Refresh"><lucide-icon [img]="icons.RefreshCw" [size]="20" /></button>
+    <sla-export [options]="exportOptions" (pick)="exportCsv($event)" />
+  </mk-page-head>
+
+  <mk-kpis [items]="kpis()" />
+
+  <sla-tabs page="breach" [view]="view()" (viewChange)="view.set($event)" />
+
+  @if (view(); as v) {
+    <sla-config [view]="v" />
+  } @else {
+    <div class="row" style="grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr)">
+      <!-- ===== Alerts list ===== -->
+      <section class="card">
+        <div class="card-head">
+          <h2 class="card-title"><lucide-icon [img]="icons.Bell" [size]="22" />Breach Alerts ({{ filtered().length }})</h2>
+          <div class="inline">
+            <select class="select-sm" [ngModel]="serviceFilter()" (ngModelChange)="setFilter('service', $event)" aria-label="Service">
+              <option value="All">All Services</option>
+              @for (s of services; track s) { <option [value]="s">{{ s }}</option> }
+            </select>
+            <select class="select-sm" [ngModel]="priorityFilter()" (ngModelChange)="setFilter('priority', $event)" aria-label="Priority">
+              <option value="All">All Priorities</option>
+              @for (p of priorities; track p) { <option [value]="p">{{ p }}</option> }
+            </select>
+            <select class="select-sm" [ngModel]="statusFilter()" (ngModelChange)="setFilter('status', $event)" aria-label="Status">
+              <option value="All">All Status</option>
+              @for (s of statuses; track s) { <option [value]="s">{{ s }}</option> }
+            </select>
+            @if (searchOpen()) {
+              <div class="search alert-search">
+                <lucide-icon [img]="icons.Search" [size]="16" />
+                <input type="search" placeholder="Alert, record, owner…" [ngModel]="search()" (ngModelChange)="setFilter('search', $event)" aria-label="Search alerts" />
+              </div>
+            }
+            <div class="view-toggle">
+              <button type="button" class="icon-btn" [class.on]="searchOpen()" (click)="searchOpen.set(!searchOpen()); searchOpen() || setFilter('search', '')" aria-label="Search"><lucide-icon [img]="icons.Search" [size]="20" /></button>
+              <button type="button" class="icon-btn" [class.on]="layout() === 'list'" (click)="layout.set('list')" aria-label="List view"><lucide-icon [img]="icons.List" [size]="20" /></button>
+              <button type="button" class="icon-btn" [class.on]="layout() === 'grid'" (click)="layout.set('grid')" aria-label="Grid view"><lucide-icon [img]="icons.LayoutGrid" [size]="20" /></button>
+            </div>
+          </div>
+        </div>
+
+        @if (checked().length > 1) {
+          <div class="bulk">
+            <b>{{ checked().length }} selected</b>
+            <button type="button" class="btn btn-outline btn-sm" (click)="setStatus(checked(), 'Acknowledged')">Acknowledge</button>
+            <button type="button" class="btn btn-outline btn-sm" (click)="setStatus(checked(), 'Resolved')">Resolve</button>
+            <button type="button" class="link" (click)="checked.set([])">Clear</button>
+          </div>
+        }
+
+        @if (layout() === 'list') {
+          <div class="table-scroll">
+            <table class="tbl alerts">
+              <thead>
+                <tr>
+                  <th><input type="checkbox" [checked]="allChecked()" (change)="toggleAll()" aria-label="Select all on page" /></th>
+                  <th>Alert ID</th><th>SLA / Service</th><th>Title / Summary</th><th>Breach By</th><th class="center">Priority</th><th class="center">Status</th><th class="center">Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                @for (a of pageRows(); track a.id) {
+                  <tr class="clickable" [class.selected]="a.id === selectedId()" (click)="select(a.id)">
+                    <td (click)="$event.stopPropagation()"><input type="checkbox" [checked]="checked().includes(a.id)" (change)="toggleCheck(a.id)" [attr.aria-label]="'Select ' + a.id" /></td>
+                    <td><button type="button" class="link ref" (click)="select(a.id)">{{ a.id }}</button></td>
+                    <td class="svc-cell">{{ a.service }}</td>
+                    <td class="title-cell">{{ a.title }}</td>
+                    <td><span class="time" [class.bad]="a.overBy > 0" [class.warn]="a.overBy <= 0"><lucide-icon [img]="icons.Clock" [size]="16" />{{ a.overBy > 0 ? '+' : '-' }}{{ fmtLeft(a.overBy) }}</span></td>
+                    <td class="center"><span [class]="'pill pill--' + priorityTone(a.priority)">{{ a.priority }}</span></td>
+                    <td class="center"><span [class]="'pill pill--' + slaStatusTone(a.status)">{{ a.status }}</span></td>
+                    <td class="actions-cell center" (click)="$event.stopPropagation()">
+                      <button type="button" class="icon-btn eye" (click)="select(a.id)" [attr.aria-label]="'View ' + a.id"><lucide-icon [img]="icons.Eye" [size]="18" /></button>
+                      <button type="button" class="icon-btn eye" (click)="menuFor.set(menuFor() === a.id ? null : a.id)" [attr.aria-label]="'Actions for ' + a.id"><lucide-icon [img]="icons.EllipsisVertical" [size]="18" /></button>
+                      @if (menuFor() === a.id) {
+                        <div class="menu" role="menu">
+                          <button type="button" (click)="setStatus([a.id], 'Acknowledged')">Acknowledge</button>
+                          <button type="button" (click)="setStatus([a.id], 'In Progress')">Mark In Progress</button>
+                          <button type="button" (click)="escalate(a.id)">Escalate</button>
+                          <button type="button" (click)="setStatus([a.id], 'Resolved')">Resolve</button>
+                        </div>
+                      }
+                    </td>
+                  </tr>
+                } @empty {
+                  <tr><td colspan="8" class="empty">No breach alerts match the filters</td></tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        } @else {
+          <div class="alert-grid">
+            @for (a of pageRows(); track a.id) {
+              <button type="button" class="alert-card" [class.selected]="a.id === selectedId()" (click)="select(a.id)">
+                <span class="between"><b>{{ a.id }}</b><span [class]="'pill pill--' + priorityTone(a.priority)">{{ a.priority }}</span></span>
+                <span>{{ a.title }}</span>
+                <span class="muted">{{ a.service }} · {{ a.record }}</span>
+                <span class="between">
+                  <span class="time" [class.bad]="a.overBy > 0" [class.warn]="a.overBy <= 0"><lucide-icon [img]="icons.Clock" [size]="14" />{{ a.overBy > 0 ? '+' : '-' }}{{ fmtLeft(a.overBy) }}</span>
+                  <span [class]="'pill pill--' + slaStatusTone(a.status)">{{ a.status }}</span>
+                </span>
+              </button>
+            } @empty {
+              <p class="empty">No breach alerts match the filters</p>
+            }
+          </div>
+        }
+
+        <div class="pager">
+          <span>{{ showing() }}</span>
+          <div class="pages">
+            <button type="button" [disabled]="page() <= 1" (click)="goTo(page() - 1)" aria-label="Previous page">‹</button>
+            @for (p of pages(); track $index) {
+              <button type="button" [class.on]="p === page()" [disabled]="p === '…'" (click)="goTo(p)">{{ p }}</button>
+            }
+            <button type="button" [disabled]="page() >= pageCount()" (click)="goTo(page() + 1)" aria-label="Next page">›</button>
+          </div>
+          <label class="label-inline">Rows per page:
+            <select class="select-sm" [ngModel]="pageSize()" (ngModelChange)="setPageSize($event)">
+              @for (s of pageSizes; track s) { <option [ngValue]="s">{{ s }}</option> }
+            </select>
+          </label>
+        </div>
+      </section>
+
+      <!-- ===== Detail ===== -->
+      <section class="card detail">
+        @if (selected(); as a) {
+          <div class="card-head">
+            <h2 class="card-title"><lucide-icon class="t-bad" [img]="icons.TriangleAlert" [size]="22" />Breach Alert – {{ a.id }}</h2>
+            <span [class]="'pill pill--' + priorityTone(a.priority)">{{ a.priority }}</span>
+          </div>
+          <div class="utabs detail-tabs">
+            @for (t of detailTabs; track t.key) {
+              <button type="button" class="utab" [class.active]="detailTab() === t.key" (click)="detailTab.set(t.key)">{{ t.label }}</button>
+            }
+          </div>
+          @switch (detailTab()) {
+            @case ('details') {
+              <div class="d-grid">
+                <span class="d-label">SLA / Service</span><span class="d-val">{{ a.service }}</span>
+                <span class="d-label">Related Record</span><span class="d-val"><button type="button" class="link ref" (click)="detailTab.set('related')">{{ a.record }}</button><lucide-icon class="t-accent" [img]="icons.ExternalLink" [size]="16" /></span>
+                <span class="d-label">Breach Since</span><span class="d-val"><lucide-icon [img]="icons.Calendar" [size]="16" />{{ a.since }} ({{ fmtLeft(a.overBy) }})</span>
+                <span class="d-label">SLA Target</span><span class="d-val">{{ a.target }}</span>
+                <span class="d-label">Current Status</span>
+                <span class="d-val plain">
+                  <select class="control status-sel" [ngModel]="a.status" (ngModelChange)="setStatus([a.id], $event)" aria-label="Current status">
+                    @for (s of statuses; track s) { <option [value]="s">{{ s }}</option> }
+                  </select>
+                </span>
+                <span class="d-label">Assigned To</span><span class="d-val"><span class="owner"><span class="avatar">{{ initials(a.assignedTo) }}</span>{{ a.assignedTo }}</span></span>
+                <label class="d-label" for="ba-desc">Description <span class="req">*</span></label>
+                <div class="field">
+                  <textarea id="ba-desc" class="control" rows="3" [class.invalid]="descError()" [ngModel]="descDraft()" (ngModelChange)="descDraft.set($event)"></textarea>
+                  @if (descError()) { <span class="field-error">{{ descError() }}</span> }
+                </div>
+              </div>
+              @if (descDraft() !== a.description) {
+                <div class="detail-foot">
+                  <button type="button" class="btn btn-outline btn-sm" (click)="cancelDescription()">Cancel</button>
+                  <button type="button" class="btn btn-primary btn-sm" (click)="saveDescription()"><lucide-icon [img]="icons.Save" [size]="15" />Save</button>
+                </div>
+              }
+            }
+            @case ('timeline') {
+              <ol class="vtl">
+                @for (t of timeline(); track t.label) {
+                  <li [class.done]="t.done"><span class="vtl-dot"></span><div><b>{{ t.label }}</b><span class="cell-sub">{{ t.note }}</span></div></li>
+                }
+              </ol>
+            }
+            @case ('escalation') {
+              <ol class="vtl">
+                @for (l of escalationPath(); track l.level) {
+                  <li [class.done]="l.reached"><span class="vtl-dot"></span>
+                    <div><b>L{{ l.level }} – {{ l.notify }}</b><span class="cell-sub">At {{ l.trigger }}% ({{ l.after }}) · {{ l.channel }} · {{ l.reached ? 'Notified' : 'Pending' }}</span></div>
+                  </li>
+                }
+              </ol>
+              <button type="button" class="btn btn-accent-outline btn-sm" (click)="escalate(a.id)">Escalate to next level</button>
+            }
+            @case ('related') {
+              <table class="tbl tbl-compact">
+                <thead><tr><th>Record</th><th>Type</th><th>Status</th></tr></thead>
+                <tbody>
+                  <tr><td class="ref">{{ a.record }}</td><td>Source record</td><td>{{ a.status === 'Resolved' ? 'Closed' : 'Open' }}</td></tr>
+                  <tr><td class="ref">WO-{{ a.record.replace('-', '').slice(-6) }}</td><td>Work Order</td><td>In Progress</td></tr>
+                  <tr><td class="ref">{{ a.id }}</td><td>Breach Alert</td><td>{{ a.status }}</td></tr>
+                </tbody>
+              </table>
+            }
+          }
+        } @else {
+          <p class="empty">Select an alert to see its details</p>
+        }
+      </section>
+    </div>
+
+    <div class="row row--3" style="grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.95fr) minmax(0, 1.1fr)">
+      <section class="card">
+        <div class="card-head"><h2 class="card-title"><lucide-icon [img]="icons.Bell" [size]="20" />Breach Trend</h2></div>
+        <ra-cartesian-chart [labels]="trendLabels" [series]="trendSeries" [max]="50" [rightMax]="5" [rightFormat]="rateFmt" [showValues]="true" [height]="210" ariaLabel="Breach trend" />
+      </section>
+      <section class="card">
+        <div class="card-head"><h2 class="card-title"><lucide-icon [img]="icons.Calendar" [size]="20" />Breach by Priority</h2></div>
+        <div class="donut-row">
+          <ra-donut-chart [slices]="prioritySlices()" [centerValue]="num(scoped().length)" centerLabel="Breaches" legend="none" [size]="160" [thickness]="22" [showPercent]="false" />
+          <ul class="legend-list">
+            @for (s of prioritySlices(); track s.name) {
+              <li>
+                <button type="button" class="legend-btn" [class.on]="priorityFilter() === s.name" (click)="setFilter('priority', priorityFilter() === s.name ? 'All' : s.name)">
+                  <i [style.background]="s.color"></i>{{ s.name }}<b>{{ s.value }} ({{ share(s.value) }})</b>
+                </button>
+              </li>
+            }
+          </ul>
+        </div>
+      </section>
+      <section class="card">
+        <div class="card-head"><h2 class="card-title"><lucide-icon [img]="icons.Bell" [size]="20" />Recent Breach Notifications</h2></div>
+        <ul class="notices">
+          @for (n of notices().slice(0, 4); track n.title + n.time) {
+            <li><lucide-icon [img]="icons.Mail" [size]="22" /><b>{{ n.title }}</b><span>{{ n.time }}</span></li>
+          }
+        </ul>
+      </section>
+    </div>
+  }
+</div>
+
+<mk-toast />

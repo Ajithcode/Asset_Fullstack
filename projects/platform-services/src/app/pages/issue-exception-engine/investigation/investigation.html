@@ -1,0 +1,321 @@
+<div class="mk">
+  <mk-page-head [crumbs]="crumbs" title="Issue & Exception Engine – Investigation" [icon]="icons.Wrench"
+    subtitle="Investigate the root cause, analyze context and record findings for incidents, defects and exceptions.">
+    <button type="button" class="btn btn-primary" (click)="openStart()"><lucide-icon [img]="icons.Plus" [size]="18" />Start Investigation</button>
+  </mk-page-head>
+
+  <mk-kpis [items]="kpis()" />
+
+  <iee-tabs page="investigation" [(view)]="view" />
+
+  @if (view() !== 'main') {
+    <iee-extra-view [view]="view()" />
+  } @else {
+    <div class="row main-grid">
+      <section class="card">
+        <div class="toolbar">
+          <div class="search">
+            <lucide-icon [img]="icons.Search" [size]="16" />
+            <input type="search" placeholder="Search by Ref. No., title, asset…" [ngModel]="search()" (ngModelChange)="setFilter(search, $event)" aria-label="Search investigations" />
+          </div>
+          <label class="lbl">Type:
+            <select class="select-sm" [ngModel]="type()" (ngModelChange)="setFilter(type, $event)">
+              <option value="All">All</option>
+              @for (t of types; track t) { <option [value]="t">{{ t }}</option> }
+            </select>
+          </label>
+          <label class="lbl">Priority:
+            <select class="select-sm" [ngModel]="priority()" (ngModelChange)="setFilter(priority, $event)">
+              <option value="All">All</option>
+              @for (p of priorities; track p) { <option [value]="p">{{ p }}</option> }
+            </select>
+          </label>
+          <label class="lbl">Status:
+            <select class="select-sm" [ngModel]="phase()" (ngModelChange)="setFilter(phase, $event)">
+              <option value="All">All</option>
+              @for (p of phases; track p) { <option [value]="p">{{ p }}</option> }
+            </select>
+          </label>
+          <div class="view-toggle">
+            <button type="button" class="icon-btn" [class.on]="layout() === 'list'" aria-label="List view" (click)="layout.set('list')"><lucide-icon [img]="icons.List" [size]="20" /></button>
+            <button type="button" class="icon-btn" [class.on]="layout() === 'grid'" aria-label="Card view" (click)="layout.set('grid')"><lucide-icon [img]="icons.LayoutGrid" [size]="20" /></button>
+          </div>
+        </div>
+
+        @if (layout() === 'list') {
+          <div class="table-scroll">
+            <table class="tbl">
+              <thead>
+                <tr>
+                  <th><input type="checkbox" aria-label="Select all" [checked]="allChecked()" (change)="toggleAll($any($event.target).checked)" /></th>
+                  <th>Ref. No.</th><th>Title / Summary</th><th>Type</th><th>Priority</th><th>Status</th><th>Investigator</th><th>Age</th><th>Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                @for (r of paged(); track r.ref) {
+                  <tr class="clickable" [class.selected]="r.ref === selected()?.ref" (click)="select(r)">
+                    <td (click)="$event.stopPropagation()"><input type="checkbox" [attr.aria-label]="'Select ' + r.ref" [checked]="checked().has(r.ref)" (change)="toggleCheck(r.ref, $any($event.target).checked); select(r)" /></td>
+                    <td><span class="ref-link">{{ r.ref }}</span></td>
+                    <td class="title-cell">{{ r.title }}</td>
+                    <td><iee-type [type]="r.type" /></td>
+                    <td><span [class]="'pill pill--' + tone(r.priority)">{{ r.priority }}</span></td>
+                    <td><iee-status [value]="r.inv?.phase ?? ''" /></td>
+                    <td><span class="person"><span class="av">{{ avatarOf(r.inv?.owner ?? '') }}</span>{{ r.inv?.owner }}</span></td>
+                    <td class="nowrap">{{ r.inv?.age }}</td>
+                    <td class="menu-cell" (click)="$event.stopPropagation()">
+                      <span class="actions">
+                        <button type="button" class="icon-btn" [attr.aria-label]="'Edit ' + r.ref" (click)="select(r, 'investigation')"><lucide-icon [img]="icons.Pencil" [size]="16" /></button>
+                        <button type="button" class="icon-btn" aria-label="More actions" (click)="menuRef.set(menuRef() === r.ref ? null : r.ref)"><lucide-icon [img]="icons.EllipsisVertical" [size]="16" /></button>
+                      </span>
+                      @if (menuRef() === r.ref) {
+                        <div class="menu">
+                          <button type="button" (click)="select(r, 'overview')">View overview</button>
+                          @if (r.inv?.phase !== 'Completed') { <button type="button" (click)="advance(r)">Move to next phase</button> }
+                          <button type="button" [routerLink]="base + '/root-cause'" (click)="select(r)">Open RCA</button>
+                        </div>
+                      }
+                    </td>
+                  </tr>
+                } @empty {
+                  <tr><td colspan="9" class="empty">No investigations match the filters.</td></tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        } @else {
+          <div class="rec-grid">
+            @for (r of paged(); track r.ref) {
+              <button type="button" class="rec-card" [class.selected]="r.ref === selected()?.ref" (click)="select(r)">
+                <span class="between"><span class="ref-link">{{ r.ref }}</span><iee-type [type]="r.type" /></span>
+                <span class="rec-card-title">{{ r.title }}</span>
+                <span class="inline"><span [class]="'pill pill--' + tone(r.priority)">{{ r.priority }}</span><iee-status [value]="r.inv?.phase ?? ''" /></span>
+                <span class="between muted"><span class="person"><span class="av">{{ avatarOf(r.inv?.owner ?? '') }}</span>{{ r.inv?.owner }}</span>{{ r.inv?.age }}</span>
+              </button>
+            } @empty {
+              <p class="empty">No investigations match the filters.</p>
+            }
+          </div>
+        }
+        <iee-pager [total]="filtered().length" [(page)]="page" [(size)]="size" />
+      </section>
+
+      <section class="card">
+        @if (selected(); as r) {
+          <div class="dp-head">
+            <h2 class="dp-title"><lucide-icon [img]="icons.TriangleAlert" [size]="24" />{{ r.ref }} – Investigation</h2>
+            <span class="badge-outline"><lucide-icon [img]="icons.Layers" [size]="15" />{{ r.inv?.phase }}</span>
+          </div>
+          <p class="dp-sub dp-gap">{{ r.title }}</p>
+          <div class="utabs">
+            @for (t of detailTabs; track t.key) {
+              <button type="button" class="utab" [class.active]="detailTab() === t.key" (click)="detailTab.set(t.key)">{{ t.label }}</button>
+            }
+          </div>
+          <div class="dp-body">
+            @switch (detailTab()) {
+              @case ('overview') {
+                <dl class="kvs">
+                  <dt>Type</dt><dd><iee-type [type]="r.type" /></dd>
+                  <dt>Category</dt><dd>{{ r.category }}</dd>
+                  <dt>Priority</dt><dd><span [class]="'pill pill--' + tone(r.priority)">{{ r.priority }}</span></dd>
+                  <dt>Asset</dt><dd><span class="ref-link">{{ r.asset }}</span></dd>
+                  <dt>Location</dt><dd>{{ r.location }}</dd>
+                  <dt>Reported By</dt><dd>{{ r.reportedBy }}</dd>
+                  <dt>Created On</dt><dd>{{ r.createdOn }}</dd>
+                  <dt>Investigation Age</dt><dd>{{ r.inv?.age }}</dd>
+                </dl>
+                <p class="desc-box">{{ r.description }}</p>
+              }
+              @case ('investigation') {
+                <div class="form-rows">
+                  <label for="inv-owner">Investigation Owner <span class="req">*</span></label>
+                  <div class="field">
+                    <select id="inv-owner" class="control" [class.invalid]="formSubmitted() && !form.owner" [(ngModel)]="form.owner">
+                      <option value="">Select owner</option>
+                      @for (p of people; track p) { <option [value]="p">{{ p }}</option> }
+                    </select>
+                    @if (formSubmitted() && !form.owner) { <span class="field-error">Owner is required</span> }
+                  </div>
+                  <label for="inv-start">Start Time <span class="req">*</span></label>
+                  <div class="field">
+                    <input id="inv-start" type="datetime-local" class="control" [class.invalid]="formSubmitted() && !form.startTime" [(ngModel)]="form.startTime" />
+                    @if (formSubmitted() && !form.startTime) { <span class="field-error">Start time is required</span> }
+                  </div>
+                  <label for="inv-type">Investigation Type</label>
+                  <select id="inv-type" class="control" [(ngModel)]="form.type">
+                    @for (t of invTypes; track t) { <option [value]="t">{{ t }}</option> }
+                  </select>
+                  <label for="inv-sev">Severity</label>
+                  <select id="inv-sev" class="control" [class.sev-high]="form.severity === 'High'" [(ngModel)]="form.severity">
+                    @for (p of priorities; track p) { <option [value]="p">{{ p }}</option> }
+                  </select>
+                  <label for="inv-phase">Current Phase</label>
+                  <select id="inv-phase" class="control" [(ngModel)]="form.currentPhase">
+                    @for (p of currentPhases; track p) { <option [value]="p">{{ p }}</option> }
+                  </select>
+                  <label for="inv-notes">Investigation Notes</label>
+                  <textarea id="inv-notes" class="control" rows="3" [(ngModel)]="form.notes"></textarea>
+                </div>
+                <div class="form-actions">
+                  <button type="button" class="btn btn-sm btn-outline" (click)="resetForm()">Cancel</button>
+                  <button type="button" class="btn btn-sm btn-primary" (click)="saveForm()">Save</button>
+                </div>
+              }
+              @case ('rca') {
+                @if (r.rca; as rca) {
+                  <div class="between"><strong>{{ rca.id }}</strong><iee-status [value]="rca.status" /></div>
+                  <p class="desc-box">{{ rca.rootCause }}</p>
+                  <dl class="kvs mt">
+                    <dt>RCA Owner</dt><dd>{{ rca.owner }}</dd>
+                    <dt>RCA Date</dt><dd>{{ rca.date }}</dd>
+                    <dt>Recurrence Risk</dt><dd>{{ rca.recurrenceRisk }}</dd>
+                  </dl>
+                  <a class="btn btn-sm btn-accent-outline mt" [routerLink]="base + '/root-cause'">Open Root Cause Analysis</a>
+                } @else {
+                  <p class="empty">No RCA yet.</p>
+                }
+              }
+              @case ('actions') {
+                @if (r.capa; as c) {
+                  <div class="between"><strong>{{ c.id }}</strong><iee-status [value]="c.status" /></div>
+                  <p class="dp-sub">{{ c.title }} · due {{ isoDateLabel(c.due) }}</p>
+                  <ul class="checks">
+                    @for (t of c.tasks; track t.label) {
+                      <li><lucide-icon [class]="t.done ? 'tick' : 'tick-off'" [img]="icons.CircleCheck" [size]="16" />{{ t.label }} <span class="muted">· {{ t.owner }}</span></li>
+                    }
+                  </ul>
+                  <a class="btn btn-sm btn-accent-outline mt" [routerLink]="base + '/capa'">Open CAPA</a>
+                } @else {
+                  <p class="empty">No actions yet.</p>
+                }
+              }
+              @case ('closure') {
+                @if (r.closure; as cl) {
+                  <dl class="kvs">
+                    <dt>Closure Status</dt><dd><iee-status [value]="cl.status" /></dd>
+                    <dt>Resolution</dt><dd><iee-status [value]="cl.resolution" /></dd>
+                    <dt>Verified By</dt><dd>{{ cl.verifiedBy || '–' }}</dd>
+                    <dt>Verification Date</dt><dd>{{ isoDateTimeLabel(cl.verifiedOn) }}</dd>
+                  </dl>
+                  <a class="btn btn-sm btn-accent-outline mt" [routerLink]="base + '/closure'">Open Closure</a>
+                } @else {
+                  <p class="empty">Not ready for closure.</p>
+                }
+              }
+            }
+          </div>
+        } @else {
+          <p class="empty">Select an investigation.</p>
+        }
+      </section>
+    </div>
+
+    @if (selected(); as r) {
+      <div class="row" style="grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr) minmax(0, 1.1fr)">
+        <section class="card">
+          <div class="card-head">
+            <h2 class="card-title"><lucide-icon [img]="icons.Paperclip" [size]="20" />Evidence & Data Collected</h2>
+            <label class="btn btn-sm btn-outline upload"><lucide-icon [img]="icons.Upload" [size]="15" />Add<input type="file" hidden (change)="addEvidence($event)" /></label>
+          </div>
+          <div class="table-scroll">
+            <table class="tbl tbl-compact">
+              <thead><tr><th>#</th><th>Evidence / Document</th><th>Source</th><th>Added On</th><th></th></tr></thead>
+              <tbody>
+                @for (e of r.evidence ?? []; track e.name; let i = $index) {
+                  <tr>
+                    <td>{{ i + 1 }}</td>
+                    <td><span class="inline nowrap"><lucide-icon class="kind" [img]="kindIcons[e.kind]" [size]="17" />{{ e.name }}</span></td>
+                    <td>{{ e.source }}</td>
+                    <td class="nowrap">{{ e.addedOn }}</td>
+                    <td><button type="button" class="icon-btn" [attr.aria-label]="'Download ' + e.name" (click)="download(e.name)"><lucide-icon [img]="icons.Download" [size]="17" /></button></td>
+                  </tr>
+                } @empty {
+                  <tr><td colspan="5" class="empty">No evidence yet – use Add to upload.</td></tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <section class="card">
+          <div class="card-head"><h2 class="card-title"><lucide-icon [img]="icons.Clock" [size]="20" />Investigation Timeline</h2></div>
+          <ol class="vtl">
+            @for (t of r.timeline ?? []; track t.label) {
+              <li [class.done]="t.state === 'done'" [class.current]="t.state === 'current'">
+                <span class="vtl-dot"></span>
+                <div><strong>{{ t.label }}</strong><span class="cell-sub">{{ t.detail }}</span></div>
+              </li>
+            }
+          </ol>
+        </section>
+
+        <section class="card">
+          <div class="card-head"><h2 class="card-title"><lucide-icon [img]="icons.ChartColumnIncreasing" [size]="20" />Preliminary Analysis</h2></div>
+          @if (r.prelim; as p) {
+            <table class="kv-table">
+              <tr><th>Latest Operating State</th><td><span class="hl hl--good">{{ p.state }}</span></td></tr>
+              <tr><th>Last Fault Code</th><td><span class="hl" [class.hl--bad]="p.faultCode !== '–'">{{ p.faultCode }}</span></td></tr>
+              <tr><th>Temperature (°C)</th><td><span class="hl" [class.hl--bad]="p.temperature.includes('High')">{{ p.temperature }}</span></td></tr>
+              <tr><th>Pressure (bar)</th><td><span class="hl" [class.hl--good]="p.pressure.includes('Normal')">{{ p.pressure }}</span></td></tr>
+              <tr><th>Run Hours (Since Service)</th><td>{{ p.runHours }}</td></tr>
+              <tr><th>Observation</th><td><span class="hl hl--warn">{{ p.observation }}</span></td></tr>
+            </table>
+          } @else {
+            <p class="empty">No preliminary analysis yet.</p>
+          }
+        </section>
+      </div>
+    }
+  }
+</div>
+
+@if (drawerOpen()) {
+  <div class="backdrop" (click)="drawerOpen.set(false)"></div>
+  <aside class="drawer" role="dialog" aria-label="Start investigation">
+    <div class="drawer-head">
+      <h2 class="grow">Start Investigation</h2>
+      <button type="button" class="icon-btn" aria-label="Close" (click)="drawerOpen.set(false)"><lucide-icon [img]="icons.X" [size]="18" /></button>
+    </div>
+    <div class="drawer-body">
+      @if (!candidates().length) {
+        <p class="note">All open records are already under investigation. Create a new record on the Incident / Defect / Issue page first.</p>
+      }
+      <div class="form-grid">
+        <label class="field span-2"><span class="field-label">Record <span class="req">*</span></span>
+          <select class="control" [class.invalid]="startInvalid('ref')" [(ngModel)]="start.ref">
+            <option value="">Select record</option>
+            @for (c of candidates(); track c.ref) { <option [value]="c.ref">{{ c.ref }} – {{ c.title }}</option> }
+          </select>
+          @if (startInvalid('ref')) { <span class="field-error">Record is required</span> }
+        </label>
+        <label class="field"><span class="field-label">Investigation Owner <span class="req">*</span></span>
+          <select class="control" [class.invalid]="startInvalid('owner')" [(ngModel)]="start.owner">
+            <option value="">Select owner</option>
+            @for (p of people; track p) { <option [value]="p">{{ p }}</option> }
+          </select>
+          @if (startInvalid('owner')) { <span class="field-error">Owner is required</span> }
+        </label>
+        <label class="field"><span class="field-label">Investigation Type <span class="req">*</span></span>
+          <select class="control" [(ngModel)]="start.type">
+            @for (t of invTypes; track t) { <option [value]="t">{{ t }}</option> }
+          </select>
+        </label>
+        <label class="field"><span class="field-label">Severity <span class="req">*</span></span>
+          <select class="control" [class.invalid]="startInvalid('severity')" [(ngModel)]="start.severity">
+            <option value="">Select severity</option>
+            @for (p of priorities; track p) { <option [value]="p">{{ p }}</option> }
+          </select>
+          @if (startInvalid('severity')) { <span class="field-error">Severity is required</span> }
+        </label>
+        <label class="field span-2"><span class="field-label">Investigation Notes</span>
+          <textarea class="control" rows="4" [(ngModel)]="start.notes"></textarea>
+        </label>
+      </div>
+    </div>
+    <div class="drawer-foot">
+      <button type="button" class="btn btn-outline" (click)="drawerOpen.set(false)">Cancel</button>
+      <button type="button" class="btn btn-primary" (click)="saveStart()">Start Investigation</button>
+    </div>
+  </aside>
+}
+<mk-toast />

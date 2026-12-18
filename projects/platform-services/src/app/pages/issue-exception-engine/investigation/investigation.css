@@ -1,0 +1,3 @@
+/* Investigation page */
+.dp-gap { margin-top: 10px; }
+.kvs { grid-template-columns: 130px minmax(0, 1fr); }
