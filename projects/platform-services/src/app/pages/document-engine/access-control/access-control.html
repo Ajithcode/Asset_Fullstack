@@ -1,0 +1,232 @@
+<div class="mk" (click)="closeMenus()">
+  <mk-page-head [crumbs]="crumbs" title="Document Engine – Access Control" [icon]="i.Lock"
+    subtitle="Define, manage and enforce who can view, upload, edit, approve and manage documents across modules." />
+
+  <sps-doc-tabs page="access" [view]="view()" (viewChange)="view.set($event)" />
+
+  @if (extraView(); as ev) {
+    <sps-doc-extras [view]="ev" />
+  } @else {
+    <section class="kpis" style="--kpi-count: 5" aria-label="Key figures">
+      <div class="kpi kpi--white"><span class="kpi-icon"><lucide-icon [img]="i.Users" [size]="28" /></span>
+        <div class="kpi-text"><span class="kpi-label">Total Users</span><span class="kpi-value">{{ num(totalUsers()) }}</span></div></div>
+      <div class="kpi kpi--white kpi--amber-icon"><span class="kpi-icon"><lucide-icon [img]="i.UsersRound" [size]="28" /></span>
+        <div class="kpi-text"><span class="kpi-label">User Groups</span><span class="kpi-value">{{ groups().length }}</span></div></div>
+      <div class="kpi kpi--white"><span class="kpi-icon"><lucide-icon [img]="i.KeyRound" [size]="28" /></span>
+        <div class="kpi-text"><span class="kpi-label">Permission Policies</span><span class="kpi-value">{{ policyCount() }}</span></div></div>
+      <div class="kpi kpi--white"><span class="kpi-icon"><lucide-icon [img]="i.Layers" [size]="28" /></span>
+        <div class="kpi-text"><span class="kpi-label">Controlled Folders</span><span class="kpi-value">{{ controlledFolders }}</span></div></div>
+      <div class="kpi kpi--white kpi--green-icon"><span class="kpi-icon"><lucide-icon [img]="i.ShieldCheck" [size]="28" /></span>
+        <div class="kpi-text"><span class="kpi-label">Compliant Access</span><span class="kpi-value">{{ compliantAccess }}%</span></div></div>
+    </section>
+
+    <div class="row" style="grid-template-columns: minmax(0, 1fr) minmax(0, 1.75fr)">
+      <!-- User Groups -->
+      <section class="card">
+        <div class="card-head"><h2 class="card-title"><lucide-icon [img]="i.Users" [size]="20" />User Groups</h2></div>
+        <div class="toolbar">
+          <label class="search">
+            <lucide-icon [img]="i.Search" [size]="16" />
+            <input type="search" placeholder="Search groups..." [ngModel]="groupQuery()" (ngModelChange)="setQuery($event)" aria-label="Search groups" />
+          </label>
+          <button type="button" class="btn btn-primary" (click)="openGroupDrawer()"><lucide-icon [img]="i.Plus" [size]="18" />Create Group</button>
+        </div>
+        @if (checked().size) {
+          <div class="bulk">
+            <span class="strong">{{ checked().size }} selected</span>
+            <button type="button" class="btn btn-outline btn-sm" (click)="setCheckedStatus('Active')">Activate</button>
+            <button type="button" class="btn btn-outline btn-sm" (click)="setCheckedStatus('Inactive')">Deactivate</button>
+            <button type="button" class="link" (click)="clearChecked()">Clear</button>
+          </div>
+        }
+        <div class="table-scroll">
+          <table class="tbl tbl-compact">
+            <thead><tr><th></th><th>Group Name</th><th class="num">Users</th><th>Status</th></tr></thead>
+            <tbody>
+              @for (g of pagedGroups(); track g.id) {
+                <tr class="clickable" [class.selected]="g.id === selectedId()" (click)="selectGroup(g.id)">
+                  <td (click)="$event.stopPropagation()"><input type="checkbox" [checked]="checked().has(g.id)" (change)="toggleCheck(g.id)" [attr.aria-label]="'Select ' + g.name" /></td>
+                  <td>{{ g.name }}</td>
+                  <td class="num">{{ num(g.users) }}</td>
+                  <td><span class="status" [class]="'status status--' + (g.status === 'Active' ? 'green' : 'grey')"><lucide-icon [img]="i.CircleCheck" [size]="14" />{{ g.status }}</span></td>
+                </tr>
+              } @empty {
+                <tr><td colspan="4" class="empty">No groups match</td></tr>
+              }
+            </tbody>
+          </table>
+        </div>
+        <div class="pager">
+          <span>{{ rangeLabel() }}</span>
+          <div class="pages">
+            <button type="button" (click)="goTo(currentPage() - 1)" [disabled]="currentPage() === 1" aria-label="Previous page"><lucide-icon [img]="i.ChevronLeft" [size]="16" /></button>
+            @for (p of pages(); track p) { <button type="button" [class.on]="p === currentPage()" (click)="goTo(p)">{{ p }}</button> }
+            <button type="button" (click)="goTo(currentPage() + 1)" [disabled]="currentPage() === pageCount()" aria-label="Next page"><lucide-icon [img]="i.ChevronRight" [size]="16" /></button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Group Permissions -->
+      <section class="card">
+        <div class="card-head">
+          <h2 class="card-title"><lucide-icon [img]="i.Users" [size]="20" />Group Permissions – {{ selectedGroup().name }}</h2>
+          <div class="head-btns">
+            <span class="acts">
+              <button type="button" class="btn btn-outline btn-sm" (click)="$event.stopPropagation(); copyMenu.set(!copyMenu())"><lucide-icon [img]="i.Copy" [size]="16" />Copy from Group</button>
+              @if (copyMenu()) {
+                <div class="menu copy-menu" role="menu" (click)="$event.stopPropagation()">
+                  @for (g of otherGroups(); track g.id) { <button type="button" (click)="copyFrom(g.id)">{{ g.name }}</button> }
+                </div>
+              }
+            </span>
+            @if (editing()) {
+              <button type="button" class="btn btn-outline btn-sm" (click)="cancelEdit()">Cancel</button>
+              <button type="button" class="btn btn-primary btn-sm" (click)="savePermissions()"><lucide-icon [img]="i.Save" [size]="16" />Save Permissions</button>
+            } @else {
+              <button type="button" class="btn btn-primary btn-sm" (click)="startEdit()"><lucide-icon [img]="i.Pencil" [size]="16" />Edit Permissions</button>
+            }
+          </div>
+        </div>
+        @if (editing()) { <div class="note" style="margin-bottom:10px">Editing — tick or untick permissions, then save.</div> }
+        <div class="table-scroll">
+          <table class="tbl matrix" [class.editing]="editing()">
+            <thead><tr><th>Permission</th>@for (s of scopes; track s) { <th class="center">{{ s }}</th> }</tr></thead>
+            <tbody>
+              @for (p of permissions; track p; let pi = $index) {
+                <tr>
+                  <td><span class="perm"><lucide-icon [img]="permIcons[pi]" [size]="20" />{{ p }}</span></td>
+                  @for (s of scopes; track s; let si = $index) {
+                    <td class="center">
+                      <button type="button" class="cb" [class.on]="matrix()[pi][si]" [disabled]="!editing()" (click)="toggleCell(pi, si)"
+                        role="checkbox" [attr.aria-checked]="matrix()[pi][si]" [attr.aria-label]="p + ' – ' + s">
+                        @if (matrix()[pi][si]) { <lucide-icon [img]="i.Check" [size]="14" [strokeWidth]="3.5" /> }
+                      </button>
+                    </td>
+                  }
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      </section>
+    </div>
+
+    <div class="row" style="grid-template-columns: minmax(0, 1fr) minmax(0, 1fr)">
+      <!-- Access Policy -->
+      <section class="card">
+        <div class="card-head"><h2 class="card-title"><lucide-icon [img]="i.Shield" [size]="20" />Access Policy</h2></div>
+        <div class="form-grid">
+          <label class="field">
+            <span class="field-label">Policy Name <span class="req">*</span></span>
+            <input class="control" [class.invalid]="policyTried() && !policy().name.trim()" [ngModel]="policy().name" (ngModelChange)="patchPolicy({ name: $event })" />
+            @if (policyTried() && !policy().name.trim()) { <span class="field-error">Policy name is required</span> }
+          </label>
+          <label class="field">
+            <span class="field-label">Description</span>
+            <textarea class="control desc" [ngModel]="policy().description" (ngModelChange)="patchPolicy({ description: $event })"></textarea>
+          </label>
+          <label class="field">
+            <span class="field-label">Applies To <span class="req">*</span></span>
+            <select class="control" [class.invalid]="policyTried() && !policy().appliesTo" [ngModel]="policy().appliesTo" (ngModelChange)="patchPolicy({ appliesTo: $event })">
+              <option value="">Select group</option>
+              @for (g of groups(); track g.id) { <option [value]="g.name">{{ g.name }}</option> }
+            </select>
+            @if (policyTried() && !policy().appliesTo) { <span class="field-error">Choose a group</span> }
+          </label>
+          <label class="field">
+            <span class="field-label">Status</span>
+            <select class="control" [class.status-active]="policy().status === 'Active'" [ngModel]="policy().status" (ngModelChange)="patchPolicy({ status: $event })">
+              <option value="Active">Active</option>
+              <option value="Inactive">Inactive</option>
+            </select>
+          </label>
+          <div class="span-2 inline" style="justify-content:flex-end">
+            <button type="button" class="btn btn-outline" (click)="resetPolicy()">Cancel</button>
+            <button type="button" class="btn btn-primary" (click)="savePolicy()"><lucide-icon [img]="i.Save" [size]="16" />Save Policy</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Policy Scope -->
+      <section class="card">
+        <div class="card-head"><h2 class="card-title"><lucide-icon [img]="i.Layers" [size]="20" />Policy Scope</h2></div>
+        <div class="scope">
+          <div class="scope-kinds" role="radiogroup" aria-label="Scope type">
+            @for (k of scopeKinds; track k.key) {
+              <label class="check"><input type="radio" name="scopeKind" [checked]="policy().scopeKind === k.key" (change)="setScopeKind(k.key)" />{{ k.label }}</label>
+            }
+          </div>
+          <div class="scope-sel">
+            <h3>Selected Scope</h3>
+            <ul class="file-list">
+              @for (s of policy().scopes; track s) {
+                <li><lucide-icon class="c-accent" [img]="i.Folder" [size]="18" /><span class="grow">{{ s }}</span>
+                  <button type="button" class="icon-btn" (click)="removeScope(s)" [attr.aria-label]="'Remove ' + s"><lucide-icon [img]="i.X" [size]="15" /></button></li>
+              } @empty {
+                <li class="muted">Nothing selected yet</li>
+              }
+            </ul>
+            @if (policyTried() && !policy().scopes.length) { <span class="field-error">Add at least one scope</span> }
+            @if (addingScope()) {
+              <div class="inline" style="margin-top:8px">
+                <select class="select-sm grow" [ngModel]="scopeChoice()" (ngModelChange)="scopeChoice.set($event)" aria-label="Scope to add">
+                  <option value="">Select...</option>
+                  @for (o of scopeOptions(); track o) { <option [value]="o">{{ o }}</option> }
+                </select>
+                <button type="button" class="btn btn-primary btn-sm" [disabled]="!scopeChoice()" (click)="addScope()">Add</button>
+                <button type="button" class="icon-btn" (click)="addingScope.set(false)" aria-label="Close"><lucide-icon [img]="i.X" [size]="15" /></button>
+              </div>
+            } @else {
+              <button type="button" class="link add-scope" (click)="addingScope.set(true)"><lucide-icon [img]="i.Plus" [size]="15" />Add Scope</button>
+            }
+          </div>
+        </div>
+      </section>
+    </div>
+  }
+</div>
+
+<!-- Create group drawer -->
+@if (groupDrawer()) {
+  <div class="backdrop" (click)="groupDrawer.set(false)"></div>
+  <aside class="drawer" role="dialog" aria-modal="true" aria-label="Create Group">
+    <div class="drawer-head">
+      <lucide-icon class="c-accent" [img]="i.UsersRound" [size]="22" />
+      <h2 class="grow">Create Group</h2>
+      <button type="button" class="icon-btn" (click)="groupDrawer.set(false)" aria-label="Close"><lucide-icon [img]="i.X" [size]="18" /></button>
+    </div>
+    <div class="drawer-body">
+      <label class="field">
+        <span class="field-label">Group Name <span class="req">*</span></span>
+        <input class="control" [class.invalid]="groupTried() && (!groupForm().name.trim() || nameTaken())" [ngModel]="groupForm().name" (ngModelChange)="patchGroup({ name: $event })" />
+        @if (groupTried() && !groupForm().name.trim()) { <span class="field-error">Group name is required</span> }
+        @if (groupTried() && nameTaken()) { <span class="field-error">A group with this name already exists</span> }
+      </label>
+      <div class="form-grid">
+        <label class="field">
+          <span class="field-label">Users <span class="req">*</span></span>
+          <input class="control" type="number" min="0" [class.invalid]="groupTried() && usersInvalid()" [ngModel]="groupForm().users" (ngModelChange)="patchGroup({ users: $event })" />
+          @if (groupTried() && usersInvalid()) { <span class="field-error">Enter a whole number</span> }
+        </label>
+        <label class="field">
+          <span class="field-label">Status</span>
+          <select class="control" [ngModel]="groupForm().status" (ngModelChange)="patchGroup({ status: $event })">
+            <option value="Active">Active</option>
+            <option value="Inactive">Inactive</option>
+          </select>
+        </label>
+      </div>
+      <label class="field">
+        <span class="field-label">Description</span>
+        <textarea class="control" [ngModel]="groupForm().description" (ngModelChange)="patchGroup({ description: $event })"></textarea>
+      </label>
+      <div class="note">New groups start with view-only access. Use Edit Permissions or Copy from Group afterwards.</div>
+    </div>
+    <div class="drawer-foot">
+      <button type="button" class="btn btn-outline" (click)="groupDrawer.set(false)">Cancel</button>
+      <button type="button" class="btn btn-primary" (click)="saveGroup()">Create Group</button>
+    </div>
+  </aside>
+}
+
+<mk-toast />

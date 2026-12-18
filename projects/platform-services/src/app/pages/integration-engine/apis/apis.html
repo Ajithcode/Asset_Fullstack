@@ -1,0 +1,248 @@
+<div class="mk">
+  <mk-page-head [crumbs]="crumbs" title="Integration Engine – APIs" [icon]="i.Layers"
+    subtitle="Secure, scalable and standards-based APIs to integrate Asset360 with enterprise and third-party systems." />
+
+  <ie-tabs current="apis" [section]="section()" (sectionChange)="section.set($event)" />
+
+  @if (section(); as s) {
+    <ie-section [key]="s" />
+  } @else {
+    <mk-kpis [items]="kpis()" />
+
+    <div class="row" style="grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr)">
+      <!-- API Catalogue -->
+      <section class="card">
+        <div class="card-head">
+          <h2 class="card-title"><lucide-icon [img]="i.Code" [size]="20" />API Catalogue</h2>
+          <div class="inline">
+            <button type="button" class="btn btn-primary btn-sm" (click)="openCreate()"><lucide-icon [img]="i.Plus" [size]="16" />Create API</button>
+            <div class="menu-anchor">
+              <button type="button" class="btn btn-accent-outline btn-sm" (click)="toggleIoMenu($event)" [attr.aria-expanded]="ioMenu()">
+                <lucide-icon [img]="i.Upload" [size]="16" />Import / Export<lucide-icon [img]="i.ChevronDown" [size]="14" />
+              </button>
+              @if (ioMenu()) {
+                <div class="menu" (click)="$event.stopPropagation()">
+                  <button type="button" (click)="fileInput.click(); ioMenu.set(false)">Import CSV</button>
+                  <button type="button" (click)="exportCsv()">Export CSV{{ checked().size ? ' (' + checked().size + ' selected)' : '' }}</button>
+                </div>
+              }
+              <input #fileInput type="file" accept=".csv,text/csv" hidden (change)="importCsv($event)" />
+            </div>
+          </div>
+        </div>
+
+        <div class="toolbar">
+          <div class="search"><lucide-icon [img]="i.Search" [size]="16" />
+            <input placeholder="Search APIs (name, endpoint, module)..." [ngModel]="query()" (ngModelChange)="setFilter('query', $event)" />
+          </div>
+          <select class="select-sm" [ngModel]="moduleFilter()" (ngModelChange)="setFilter('module', $event)" aria-label="Module">
+            <option value="">All Modules</option>@for (m of modules; track m) { <option [value]="m">{{ m }}</option> }
+          </select>
+          <select class="select-sm" [ngModel]="methodFilter()" (ngModelChange)="setFilter('method', $event)" aria-label="Method">
+            <option value="">All Methods</option>@for (m of methods; track m) { <option [value]="m">{{ m }}</option> }
+          </select>
+          <select class="select-sm" [ngModel]="statusFilter()" (ngModelChange)="setFilter('status', $event)" aria-label="Status">
+            <option value="">All Status</option>@for (s of statuses; track s) { <option [value]="s">{{ s }}</option> }
+          </select>
+        </div>
+
+        <div class="table-scroll">
+          <table class="tbl">
+            <thead>
+              <tr>
+                <th style="width: 32px"><input type="checkbox" [checked]="allOnPageChecked()" (change)="toggleAll()" aria-label="Select all on page" /></th>
+                <th>API Name</th><th>Module</th><th>Method</th><th>Endpoint</th><th>Status</th><th>Auth</th><th class="center">Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              @for (a of pageRows(); track a.id) {
+                <tr class="clickable" [class.selected]="a.id === selectedId()" (click)="select(a)">
+                  <td><input type="checkbox" [checked]="checked().has(a.id)" (click)="toggleCheck(a, $event)" [attr.aria-label]="'Select ' + a.name" /></td>
+                  <td class="nowrap">{{ a.name }}</td>
+                  <td><span class="tag" [class]="'tag tag--' + moduleTone(a.module)">{{ a.module }}</span></td>
+                  <td><span class="pill method" [class]="'pill method pill--' + methodTone(a.method)">{{ a.method }}</span></td>
+                  <td class="nowrap mono">{{ a.endpoint }}</td>
+                  <td><span class="status" [class]="'status status--' + (a.status === 'Active' ? 'green' : a.status === 'Deprecated' ? 'amber' : 'grey')"><lucide-icon [img]="i.CircleCheck" [size]="13" />{{ a.status }}</span></td>
+                  <td>{{ a.auth }}</td>
+                  <td class="menu-cell">
+                    <button type="button" class="icon-btn" (click)="openMenu(a.id, $event)" [attr.aria-label]="'Actions for ' + a.name"><lucide-icon [img]="i.EllipsisVertical" [size]="18" /></button>
+                    @if (menuFor() === a.id) {
+                      <div class="menu" (click)="$event.stopPropagation()">
+                        <button type="button" (click)="select(a); menuFor.set(null)">View details</button>
+                        <button type="button" (click)="openEdit(a); menuFor.set(null)">Edit</button>
+                        @if (a.status === 'Active') {
+                          <button type="button" (click)="setStatus(a, 'Deprecated'); menuFor.set(null)">Deprecate</button>
+                        } @else {
+                          <button type="button" (click)="setStatus(a, 'Active'); menuFor.set(null)">Activate</button>
+                        }
+                        <button type="button" class="danger" (click)="remove(a); menuFor.set(null)">Delete</button>
+                      </div>
+                    }
+                  </td>
+                </tr>
+              } @empty {
+                <tr><td colspan="8" class="empty">No APIs match the filters.</td></tr>
+              }
+            </tbody>
+          </table>
+        </div>
+
+        <div class="ie-pager">
+          <span>{{ rangeLabel() }}</span>
+          <div class="ie-pages">
+            <button type="button" [disabled]="page() <= 1" (click)="goPage(page() - 1)" aria-label="Previous page"><lucide-icon [img]="i.ChevronLeft" [size]="16" /></button>
+            @for (p of pageNumbers(); track p) { <button type="button" [class.on]="p === page()" (click)="goPage(p)">{{ p }}</button> }
+            <button type="button" [disabled]="page() >= pageCount()" (click)="goPage(page() + 1)" aria-label="Next page"><lucide-icon [img]="i.ChevronRight" [size]="16" /></button>
+          </div>
+        </div>
+      </section>
+
+      <!-- API Details -->
+      <section class="card">
+        <div class="card-head">
+          <h2 class="card-title"><lucide-icon [img]="i.Braces" [size]="20" />API Details</h2>
+          <div class="inline">
+            <button type="button" class="btn btn-accent-outline btn-sm" (click)="openEdit(selected())" [disabled]="!selected()"><lucide-icon [img]="i.Pencil" [size]="15" />Edit</button>
+            <button type="button" class="btn btn-accent-outline btn-sm" (click)="testApi()" [disabled]="!selected()"><lucide-icon [img]="i.Play" [size]="15" />Test API</button>
+          </div>
+        </div>
+        @if (selected(); as a) {
+          <div class="api-hero">
+            <span class="api-hero-icon"><lucide-icon [img]="i.Code" [size]="26" /></span>
+            <div class="grow">
+              <strong>{{ a.name }}</strong>
+              <span>{{ a.description }}</span>
+            </div>
+            <span class="status" [class]="'status status--' + (a.status === 'Active' ? 'green' : a.status === 'Deprecated' ? 'amber' : 'grey')"><lucide-icon [img]="i.CircleCheck" [size]="13" />{{ a.status }}</span>
+          </div>
+          <dl class="kvs detail-kvs">
+            <dt>Module</dt><dd>{{ moduleLong(a.module) }}</dd>
+            <dt>Method</dt><dd>{{ a.method }}</dd>
+            <dt>Endpoint</dt><dd class="mono">{{ a.endpoint }}</dd>
+            <dt>Authentication</dt><dd>{{ authLabel(a.auth) }}</dd>
+            <dt>Rate Limit</dt><dd>{{ num(a.rateLimit) }} requests / minute</dd>
+            <dt>Version</dt><dd>{{ a.version }}</dd>
+            <dt>Data Format</dt><dd>JSON</dd>
+            <dt>Last Updated</dt><dd>{{ a.lastUpdated }}</dd>
+          </dl>
+          <div class="tests">
+            <span class="tests-title">Recent Test Calls</span>
+            <ul>
+              @for (t of tests().slice(0, 4); track $index) {
+                <li>
+                  <span class="pill method" [class]="'pill method pill--' + methodTone(t.method)">{{ t.method }}</span>
+                  <span class="grow">{{ t.api }}</span>
+                  <span class="t-good strong">{{ t.status }}</span>
+                  <span class="muted">{{ t.ms }} ms</span>
+                  <span class="muted nowrap">{{ t.time }}</span>
+                </li>
+              }
+            </ul>
+          </div>
+        } @else {
+          <p class="empty">Select an API to see its details.</p>
+        }
+      </section>
+    </div>
+
+    <div class="row" style="grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr) minmax(0, 0.95fr)">
+      <!-- Usage -->
+      <section class="card">
+        <div class="card-head"><h2 class="card-title"><lucide-icon [img]="i.ChartNoAxesColumnIncreasing" [size]="20" />API Usage (Last 30 Days)</h2></div>
+        <div class="usage-head">
+          <div><strong>{{ num(totalCalls) }}</strong><span>Total API Calls</span></div>
+          <div><strong class="t-good"><lucide-icon [img]="i.ArrowUp" [size]="16" />{{ callsGrowth }}</strong><span>vs. previous 30 days</span></div>
+        </div>
+        <ra-cartesian-chart [labels]="usageLabels" [series]="usageSeries" [height]="190" [legend]="false" />
+      </section>
+
+      <!-- Example request / response -->
+      <section class="card">
+        <div class="card-head"><h2 class="card-title"><lucide-icon [img]="i.Braces" [size]="20" />Example Request &amp; Response</h2></div>
+        <div class="between code-bar">
+          <div class="mode">
+            <button type="button" [class.on]="codeMode() === 'request'" (click)="codeMode.set('request')">Request</button>
+            <button type="button" [class.on]="codeMode() === 'response'" (click)="codeMode.set('response')">Response</button>
+          </div>
+          <select class="select-sm" [ngModel]="lang()" (ngModelChange)="lang.set($event)" [disabled]="codeMode() === 'response'" aria-label="Language">
+            @for (l of langs; track l) { <option [value]="l">{{ l }}</option> }
+          </select>
+        </div>
+        <pre class="code" aria-label="Code sample">@for (line of codeLines(); track $index) {<span class="code-line"><i>{{ $index + 1 }}</i>{{ line }}</span>}<button type="button" class="code-copy" (click)="copyCode()" aria-label="Copy code"><lucide-icon [img]="i.Copy" [size]="15" /></button></pre>
+        @if (selected(); as a) { <p class="muted code-note">Showing {{ a.method }} {{ a.endpoint }} — select another API in the catalogue to change the sample.</p> }
+      </section>
+
+      <!-- Resources -->
+      <section class="card">
+        <div class="card-head"><h2 class="card-title"><lucide-icon [img]="i.Layers" [size]="20" />API Resources</h2></div>
+        <ul class="resources">
+          @for (r of resources; track r.label) {
+            <li>
+              <button type="button" (click)="openResource(r)">
+                @switch (r.kind) {
+                  @case ('docs') { <lucide-icon class="res-icon" [img]="i.BookOpen" [size]="20" /> }
+                  @case ('postman') { <span class="postman"><lucide-icon [img]="i.Rocket" [size]="13" /></span> }
+                  @case ('sdk') { <lucide-icon class="res-icon" [img]="i.Code" [size]="20" /> }
+                  @default { <lucide-icon class="res-icon" [img]="i.FileText" [size]="20" /> }
+                }
+                <span class="grow">{{ r.label }}</span>
+                <lucide-icon [img]="r.kind === 'postman' ? i.Download : i.ExternalLink" [size]="16" />
+              </button>
+            </li>
+          }
+        </ul>
+      </section>
+    </div>
+  }
+</div>
+
+@if (drawerOpen()) {
+  <div class="backdrop" (click)="closeDrawer()"></div>
+  <aside class="drawer" role="dialog" aria-modal="true" [attr.aria-label]="editingId() ? 'Edit API' : 'Create API'">
+    <div class="drawer-head">
+      <h2 class="grow">{{ editingId() ? 'Edit API' : 'Create API' }}</h2>
+      <button type="button" class="icon-btn" (click)="closeDrawer()" aria-label="Close"><lucide-icon [img]="i.X" [size]="18" /></button>
+    </div>
+    <div class="drawer-body">
+      <div class="form-grid">
+        <label class="field span-2"><span class="field-label">API Name <span class="req">*</span></span>
+          <input class="control" [class.invalid]="errors()['name']" [(ngModel)]="form.name" placeholder="e.g. Get Spare Parts" />
+          @if (errors()['name']) { <span class="field-error">{{ errors()['name'] }}</span> }
+        </label>
+        <label class="field"><span class="field-label">Module <span class="req">*</span></span>
+          <select class="control" [(ngModel)]="form.module">@for (m of modules; track m) { <option [value]="m">{{ m }}</option> }</select>
+        </label>
+        <label class="field"><span class="field-label">Method <span class="req">*</span></span>
+          <select class="control" [(ngModel)]="form.method">@for (m of methods; track m) { <option [value]="m">{{ m }}</option> }</select>
+        </label>
+        <label class="field span-2"><span class="field-label">Endpoint <span class="req">*</span></span>
+          <input class="control mono" [class.invalid]="errors()['endpoint']" [(ngModel)]="form.endpoint" placeholder="/api/v1/resource" />
+          @if (errors()['endpoint']) { <span class="field-error">{{ errors()['endpoint'] }}</span> }
+        </label>
+        <label class="field"><span class="field-label">Authentication</span>
+          <select class="control" [(ngModel)]="form.auth">@for (a of auths; track a) { <option [value]="a">{{ a }}</option> }</select>
+        </label>
+        <label class="field"><span class="field-label">Rate Limit <span class="req">*</span></span>
+          <div class="input-suffix"><input class="control" type="number" min="1" [class.invalid]="errors()['rateLimit']" [(ngModel)]="form.rateLimit" /><span>req / min</span></div>
+          @if (errors()['rateLimit']) { <span class="field-error">{{ errors()['rateLimit'] }}</span> }
+        </label>
+        <label class="field"><span class="field-label">Version <span class="req">*</span></span>
+          <input class="control" [class.invalid]="errors()['version']" [(ngModel)]="form.version" />
+          @if (errors()['version']) { <span class="field-error">{{ errors()['version'] }}</span> }
+        </label>
+        <label class="field"><span class="field-label">Status</span>
+          <select class="control" [(ngModel)]="form.status">@for (s of statuses; track s) { <option [value]="s">{{ s }}</option> }</select>
+        </label>
+        <label class="field span-2"><span class="field-label">Description</span>
+          <textarea class="control textarea" rows="3" [(ngModel)]="form.description" placeholder="What does this API do?"></textarea>
+        </label>
+      </div>
+    </div>
+    <div class="drawer-foot">
+      <button type="button" class="btn btn-outline" (click)="closeDrawer()">Cancel</button>
+      <button type="button" class="btn btn-primary" (click)="save()">{{ editingId() ? 'Save Changes' : 'Create API' }}</button>
+    </div>
+  </aside>
+}
+
+<mk-toast />

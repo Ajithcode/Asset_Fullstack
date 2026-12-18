@@ -1,0 +1,246 @@
+<div class="mk" (click)="closeMenus()">
+  <mk-page-head [crumbs]="crumbs" title="Document Engine – Link to Records" [icon]="i.Link"
+    subtitle="Attach and manage documents against business records (assets, work orders, people, visitors, etc.) with contextual access and traceability." />
+
+  <sps-doc-tabs page="links" [view]="view()" (viewChange)="view.set($event)" />
+
+  @if (extraView(); as ev) {
+    <sps-doc-extras [view]="ev" />
+  } @else {
+    <section class="kpis" style="--kpi-count: 4" aria-label="Key figures">
+      <div class="kpi kpi--white"><span class="kpi-icon"><lucide-icon [img]="i.Link2" [size]="28" /></span>
+        <div class="kpi-text"><span class="kpi-label">Total Linked Documents</span><span class="kpi-value">{{ num(totalLinked()) }}</span></div></div>
+      <div class="kpi kpi--white"><span class="kpi-icon"><lucide-icon [img]="i.Layers" [size]="28" /></span>
+        <div class="kpi-text"><span class="kpi-label">Business Records Linked</span><span class="kpi-value">{{ num(recordsLinked()) }}</span></div></div>
+      <div class="kpi kpi--white"><span class="kpi-icon"><lucide-icon [img]="i.ClipboardCheck" [size]="28" /></span>
+        <div class="kpi-text"><span class="kpi-label">Modules Covered</span><span class="kpi-value">{{ kpi.modules }}</span></div></div>
+      <div class="kpi kpi--white kpi--green-icon"><span class="kpi-icon"><lucide-icon [img]="i.ShieldCheck" [size]="28" /></span>
+        <div class="kpi-text"><span class="kpi-label">Link Compliance</span><span class="kpi-value">{{ kpi.compliance }}%</span></div></div>
+    </section>
+
+    <div class="row" style="grid-template-columns: minmax(300px, 1fr) minmax(0, 2.6fr)">
+      <!-- Link Document to Record -->
+      <section class="card" id="link-form">
+        <div class="card-head"><h2 class="card-title"><lucide-icon [img]="i.Link" [size]="20" />Link Document to Record</h2></div>
+        <div class="stack link-form">
+          <label class="field">
+            <span class="field-label">Module <span class="req">*</span></span>
+            <select class="control" [ngModel]="form().module" (ngModelChange)="setModule($event)">
+              @for (m of modules; track m.name) { <option [value]="m.name">{{ m.name }}</option> }
+            </select>
+          </label>
+          <label class="field">
+            <span class="field-label">Select Record <span class="req">*</span></span>
+            <select class="control" [class.invalid]="tried() && !form().record" [ngModel]="form().record" (ngModelChange)="setRecord($event)">
+              @for (r of moduleRecords(); track r.id) { <option [value]="r.id">{{ r.id }} – {{ r.name }}</option> }
+            </select>
+            @if (tried() && !form().record) { <span class="field-error">Choose a record</span> }
+          </label>
+          <div class="field">
+            <span class="field-label">Document(s) <span class="req">*</span></span>
+            <label class="dropzone" [class.over]="dragOver()" [class.invalid]="tried() && !form().files.length"
+              (dragover)="$event.preventDefault(); dragOver.set(true)" (dragleave)="dragOver.set(false)" (drop)="onDrop($event)">
+              <lucide-icon [img]="i.CloudUpload" [size]="28" />
+              <span>Drag &amp; drop files here or</span>
+              <span class="link">Browse Files</span>
+              <input #fileInput type="file" multiple class="visually-hidden" (change)="onFileInput($event)" />
+            </label>
+            @if (tried() && !form().files.length) { <span class="field-error">Add at least one document</span> }
+            @if (form().files.length) {
+              <ul class="file-list">
+                @for (f of form().files; track f.name) {
+                  <li>
+                    <span class="ftype" [class]="'ftype ftype--' + fileKind(f.name)">{{ fileBadge(f.name) }}</span>
+                    <span class="grow">{{ f.name }} ({{ fileSize(f.size) }})</span>
+                    <button type="button" class="icon-btn" (click)="removeFile(f.name)" [attr.aria-label]="'Remove ' + f.name"><lucide-icon [img]="i.X" [size]="15" /></button>
+                  </li>
+                }
+              </ul>
+            }
+          </div>
+          <label class="field">
+            <span class="field-label">Document Type <span class="req">*</span></span>
+            <select class="control" [ngModel]="form().docType" (ngModelChange)="patchForm({ docType: $event })">
+              @for (t of docTypes; track t.label) { <option [value]="t.label">{{ t.label }}</option> }
+            </select>
+          </label>
+          <div class="field">
+            <span class="field-label">Tags</span>
+            <div class="tag-input control">
+              @for (t of form().tags; track t) {
+                <span class="tag-chip">{{ t }}<button type="button" (click)="removeTag(t)" [attr.aria-label]="'Remove tag ' + t"><lucide-icon [img]="i.X" [size]="12" /></button></span>
+              }
+              <input [ngModel]="tagInput()" (ngModelChange)="tagInput.set($event)" (keydown)="onTagKey($event)" (blur)="addTag()" placeholder="Add tag" aria-label="Add tag" />
+            </div>
+          </div>
+          <div class="link-actions">
+            <button type="button" class="btn btn-primary" (click)="linkDocuments()"><lucide-icon [img]="i.Link" [size]="18" />Link Document</button>
+            <button type="button" class="btn btn-outline" (click)="cancel()">Cancel</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Linked Documents -->
+      <section class="card">
+        <div class="card-head">
+          <h2 class="card-title"><lucide-icon [img]="i.FolderOpen" [size]="20" />Linked Documents – {{ form().record }} ({{ record()?.name }})</h2>
+          <div class="head-btns">
+            <button type="button" class="btn btn-outline btn-sm" (click)="refresh()"><lucide-icon [img]="i.RefreshCw" [size]="16" />Refresh</button>
+            <button type="button" class="btn btn-primary btn-sm" (click)="fileInput.click()"><lucide-icon [img]="i.Plus" [size]="16" />Add Document</button>
+          </div>
+        </div>
+
+        @if (record(); as r) {
+          <div class="rec">
+            <span class="thumb thumb--md thumb--amber"><lucide-icon [img]="recordIcon()" [size]="36" /></span>
+            <div class="rec-fact"><span>{{ moduleDef().noLabel }}</span><strong>{{ r.id }}</strong></div>
+            <div class="rec-fact"><span>{{ moduleDef().nameLabel }}</span><strong>{{ r.name }}</strong></div>
+            <div class="rec-fact"><span>Category</span><strong>{{ r.category }}</strong></div>
+            <div class="rec-fact"><span>Site / Location</span><strong>{{ r.location }}</strong></div>
+            <div class="rec-fact rec-count"><span>Documents</span><strong>{{ recordLinks().length }}</strong></div>
+          </div>
+        }
+
+        <div class="inner-tabs" role="tablist">
+          <button type="button" role="tab" [class.on]="tab() === 'docs'" [attr.aria-selected]="tab() === 'docs'" (click)="tab.set('docs')"><lucide-icon [img]="i.FolderOpen" [size]="17" />Linked Documents ({{ recordLinks().length }})</button>
+          <button type="button" role="tab" [class.on]="tab() === 'history'" [attr.aria-selected]="tab() === 'history'" (click)="tab.set('history')"><lucide-icon [img]="i.History" [size]="17" />Document History</button>
+          <button type="button" role="tab" [class.on]="tab() === 'related'" [attr.aria-selected]="tab() === 'related'" (click)="tab.set('related')"><lucide-icon [img]="i.Network" [size]="17" />Related Records</button>
+        </div>
+
+        @switch (tab()) {
+          @case ('docs') {
+            @if (checked().size) {
+              <div class="bulk">
+                <span class="strong">{{ checked().size }} selected</span>
+                <button type="button" class="btn btn-outline btn-sm" (click)="download(checkedDocs())"><lucide-icon [img]="i.Download" [size]="15" />Download</button>
+                <button type="button" class="btn btn-outline btn-sm c-bad" (click)="unlink(checkedIds())">Unlink</button>
+                <button type="button" class="link" (click)="clearChecked()">Clear</button>
+              </div>
+            }
+            <div class="table-scroll">
+              <table class="tbl">
+                <thead>
+                  <tr>
+                    <th><input type="checkbox" [checked]="allChecked()" (change)="toggleAll()" aria-label="Select all" /></th>
+                    <th>Document Name</th><th>Type</th><th>Version</th><th>Linked From</th><th>Linked On</th><th>Linked By</th><th>Status</th><th class="center">Actions</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  @for (d of paged(); track d.id) {
+                    <tr class="clickable" [class.selected]="checked().has(d.id)" (click)="openPreview(d)">
+                      <td (click)="$event.stopPropagation()"><input type="checkbox" [checked]="checked().has(d.id)" (change)="toggleCheck(d.id)" [attr.aria-label]="'Select ' + d.name" /></td>
+                      <td><span class="fname"><span class="ftype" [class]="'ftype ftype--' + fileKind(d.name)">{{ fileBadge(d.name) }}</span>{{ d.name }}</span></td>
+                      <td><span class="pill" [class]="'pill pill--' + typeTone(d.type)">{{ d.type }}</span></td>
+                      <td>{{ d.version }}</td>
+                      <td>{{ d.from }}</td>
+                      <td class="nowrap">{{ d.linkedOn }}</td>
+                      <td class="nowrap">{{ d.linkedBy }}</td>
+                      <td><span class="status" [class]="'status status--' + (d.status === 'Active' ? 'green' : 'grey')"><lucide-icon [img]="i.CircleCheck" [size]="14" />{{ d.status }}</span></td>
+                      <td class="center" (click)="$event.stopPropagation()">
+                        <span class="acts">
+                          <button type="button" class="icon-btn" (click)="openPreview(d)" [attr.aria-label]="'View ' + d.name"><lucide-icon [img]="i.Eye" [size]="18" /></button>
+                          <button type="button" class="icon-btn" (click)="download([d])" [attr.aria-label]="'Download ' + d.name"><lucide-icon [img]="i.Download" [size]="18" /></button>
+                          <button type="button" class="icon-btn" (click)="openMenu(d.id, $event)" [attr.aria-label]="'More actions for ' + d.name"><lucide-icon [img]="i.EllipsisVertical" [size]="18" /></button>
+                          @if (menuFor() === d.id) {
+                            <div class="menu" role="menu">
+                              @if (d.status === 'Active') { <button type="button" (click)="setStatus(d.id, 'Inactive')">Mark inactive</button> }
+                              @else { <button type="button" (click)="setStatus(d.id, 'Active')">Mark active</button> }
+                              <button type="button" class="c-bad" (click)="unlink([d.id])">Unlink from record</button>
+                            </div>
+                          }
+                        </span>
+                      </td>
+                    </tr>
+                  } @empty {
+                    <tr><td colspan="9" class="empty">No documents linked to this record yet. Use the form to link some.</td></tr>
+                  }
+                </tbody>
+              </table>
+            </div>
+            <div class="pager">
+              <span>{{ rangeLabel() }}</span>
+              <div class="pages">
+                <button type="button" (click)="goTo(currentPage() - 1)" [disabled]="currentPage() === 1" aria-label="Previous page"><lucide-icon [img]="i.ChevronLeft" [size]="16" /></button>
+                @for (p of pages(); track p) { <button type="button" [class.on]="p === currentPage()" (click)="goTo(p)">{{ p }}</button> }
+                <button type="button" (click)="goTo(currentPage() + 1)" [disabled]="currentPage() === pageCount()" aria-label="Next page"><lucide-icon [img]="i.ChevronRight" [size]="16" /></button>
+              </div>
+              <label class="inline">Rows per page:
+                <select class="select-sm" [ngModel]="perPage()" (ngModelChange)="setPerPage($event)">
+                  @for (n of rowsOptions; track n) { <option [ngValue]="n">{{ n }}</option> }
+                </select>
+              </label>
+            </div>
+          }
+          @case ('history') {
+            <ul class="vtl hist">
+              @for (e of recordEvents(); track $index) {
+                <li class="done">
+                  <span class="vtl-dot"></span>
+                  <div>
+                    <strong>{{ e.action }}</strong> · {{ e.document }}
+                    <div class="muted">{{ e.time }} · {{ e.user }}</div>
+                  </div>
+                </li>
+              } @empty {
+                <li class="empty">No link history for this record</li>
+              }
+            </ul>
+          }
+          @case ('related') {
+            <div class="table-scroll">
+              <table class="tbl">
+                <thead><tr><th>Record</th><th>Title</th><th>Module</th><th>Relation</th><th>Status</th></tr></thead>
+                <tbody>
+                  @for (r of related(); track r.id) {
+                    <tr class="clickable" (click)="openRelated(r.id)">
+                      <td><button type="button" class="link">{{ r.id }}</button></td>
+                      <td>{{ r.title }}</td>
+                      <td>{{ r.module }}</td>
+                      <td>{{ r.relation }}</td>
+                      <td><span class="status" [class]="'status status--' + toneOf(r.status)">{{ r.status }}</span></td>
+                    </tr>
+                  } @empty {
+                    <tr><td colspan="5" class="empty">No related records</td></tr>
+                  }
+                </tbody>
+              </table>
+            </div>
+          }
+        }
+      </section>
+    </div>
+  }
+</div>
+
+<!-- Preview drawer -->
+@if (preview(); as d) {
+  <div class="backdrop" (click)="preview.set(null)"></div>
+  <aside class="drawer" role="dialog" aria-modal="true" [attr.aria-label]="d.name">
+    <div class="drawer-head">
+      <span class="ftype" [class]="'ftype ftype--' + fileKind(d.name)">{{ fileBadge(d.name) }}</span>
+      <h2 class="grow">{{ d.name }}</h2>
+      <button type="button" class="icon-btn" (click)="preview.set(null)" aria-label="Close"><lucide-icon [img]="i.X" [size]="18" /></button>
+    </div>
+    <div class="drawer-body">
+      <div class="paper">
+        <h3>{{ docTitle(d.name) }}</h3>
+        <span class="paper-meta">{{ d.record }} · {{ d.version }} · {{ d.size }}</span>
+        <i></i><i class="mid"></i><i></i><i class="short"></i><i></i><i class="mid"></i>
+      </div>
+      <dl class="kvs kvs--muted">
+        <dt>Linked Record</dt><dd>{{ d.record }}</dd>
+        <dt>Type</dt><dd>{{ d.type }}</dd>
+        <dt>Version</dt><dd>{{ d.version }}</dd>
+        <dt>Linked From</dt><dd>{{ d.from }}</dd>
+        <dt>Linked</dt><dd>{{ d.linkedBy }}, {{ d.linkedOn }}</dd>
+        <dt>Status</dt><dd>{{ d.status }}</dd>
+      </dl>
+    </div>
+    <div class="drawer-foot">
+      <button type="button" class="btn btn-outline c-bad" (click)="unlink([d.id])">Unlink</button>
+      <button type="button" class="btn btn-primary" (click)="download([d])"><lucide-icon [img]="i.Download" [size]="16" />Download</button>
+    </div>
+  </aside>
+}
+
+<mk-toast />

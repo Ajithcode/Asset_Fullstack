@@ -1,0 +1,398 @@
+<div class="mk">
+  <mk-page-head [crumbs]="crumbs" title="IoT Engine – Device Integration" [icon]="pageIcon"
+    subtitle="Integrate, onboard and manage IoT devices from multiple protocols and manufacturers with centralized control." />
+
+  <sps-engine-tabs [tabs]="tabs" home="integration" [active]="tab()" (activeChange)="tab.set($event)" />
+
+  <mk-kpis [items]="kpis()" />
+
+  @switch (tab()) {
+    @case ('integration') {
+      <div class="row" style="grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr)">
+        <!-- Integrated devices -->
+        <section class="card">
+          <div class="card-head">
+            <h2 class="card-title big"><lucide-icon [img]="icons.Cpu" [size]="22" />Integrated Devices</h2>
+            <div class="inline">
+              <button type="button" class="btn btn-outline btn-sm" (click)="exportTable()"><lucide-icon [img]="icons.Download" [size]="14" />Export</button>
+              <button type="button" class="btn btn-primary" (click)="openAdd()"><lucide-icon [img]="icons.Plus" [size]="18" />Add Integration</button>
+            </div>
+          </div>
+          <div class="toolbar">
+            <div class="search">
+              <lucide-icon [img]="icons.Search" [size]="16" />
+              <input type="search" placeholder="Search by device, type or site..." aria-label="Search integrations" [ngModel]="search()" (ngModelChange)="setSearch($event)" />
+            </div>
+            <select class="select-sm" aria-label="Filter integrations" [ngModel]="filter()" (ngModelChange)="setFilter($event)">
+              <option value="">All Integrations</option>
+              <optgroup label="Status"><option value="Connected">Connected</option><option value="Degraded">Degraded</option><option value="Disconnected">Disconnected</option></optgroup>
+              <optgroup label="Device Type">@for (t of deviceTypes; track t) { <option [value]="t">{{ t }}</option> }</optgroup>
+            </select>
+          </div>
+          <div class="table-scroll">
+            <table class="tbl">
+              <thead>
+                <tr><th style="width: 30px"></th><th>Integration Name</th><th>Device Type</th><th>Protocol / Connector</th><th>Status</th><th class="num">Devices</th><th class="center">Actions</th></tr>
+              </thead>
+              <tbody>
+                @for (i of pageRows(); track i.id) {
+                  <tr class="clickable" [class.selected]="selected()?.id === i.id" (click)="select(i)">
+                    <td><input type="checkbox" [checked]="selected()?.id === i.id" [attr.aria-label]="'Select ' + i.name" (click)="$event.stopPropagation()" (change)="select(i)" /></td>
+                    <td><span class="dev-name"><lucide-icon [img]="deviceIcons[i.icon]" [size]="20" />{{ i.name }}</span></td>
+                    <td><span [class]="'pill ' + typePill[i.deviceType]">{{ i.deviceType }}</span></td>
+                    <td class="nowrap">{{ i.protocol }}</td>
+                    <td>
+                      <span class="status" [class.status--green]="i.status === 'Connected'" [class.status--amber]="i.status === 'Degraded'" [class.status--red]="i.status === 'Disconnected'">
+                        @if (i.status === 'Connected') { <lucide-icon [img]="icons.CircleCheck" [size]="14" /> }{{ i.status }}
+                      </span>
+                    </td>
+                    <td class="num">{{ num(i.devices) }}</td>
+                    <td class="menu-cell" (click)="$event.stopPropagation()">
+                      <button type="button" class="icon-btn" aria-label="More actions" (click)="menuFor.set(menuFor() === i.id ? null : i.id)"><lucide-icon [img]="icons.EllipsisVertical" [size]="18" /></button>
+                      @if (menuFor() === i.id) {
+                        <div class="menu">
+                          <button type="button" (click)="openEdit(i)">Edit</button>
+                          <button type="button" (click)="testConnection(i)">Test Connection</button>
+                          <button type="button" (click)="toggleEnabled(i)">{{ i.status === 'Disconnected' ? 'Enable' : 'Disable' }}</button>
+                          <button type="button" class="c-bad" (click)="remove(i)">Delete</button>
+                        </div>
+                      }
+                    </td>
+                  </tr>
+                } @empty {
+                  <tr><td colspan="7" class="empty">No integrations match the filters.</td></tr>
+                }
+              </tbody>
+            </table>
+          </div>
+          <div class="pager">
+            <span>Showing {{ showingFrom() }} – {{ showingTo() }} of {{ filtered().length }}</span>
+            <div class="pages">
+              <button type="button" aria-label="Previous page" [disabled]="page() === 1" (click)="goPage(page() - 1)"><lucide-icon [img]="icons.ChevronLeft" [size]="16" /></button>
+              @for (p of pages(); track p) { <button type="button" [class.on]="p === page()" (click)="goPage(p)">{{ p }}</button> }
+              <button type="button" aria-label="Next page" [disabled]="page() === pageCount()" (click)="goPage(page() + 1)"><lucide-icon [img]="icons.ChevronRight" [size]="16" /></button>
+            </div>
+          </div>
+        </section>
+
+        <div class="stack">
+          <!-- Integration details -->
+          <section class="card di-details">
+            <div class="card-head">
+              <h2 class="card-title big"><lucide-icon [img]="icons.Cpu" [size]="22" />Integration Details</h2>
+              <div class="inline">
+                <button type="button" class="btn btn-accent-outline btn-sm" [disabled]="!selected()" (click)="openEdit(selected())"><lucide-icon [img]="icons.Pencil" [size]="15" />Edit</button>
+                <button type="button" class="btn btn-accent-outline btn-sm" [disabled]="!selected() || testing()" (click)="testConnection(selected())"><lucide-icon [img]="icons.Play" [size]="15" />{{ testing() ? 'Testing…' : 'Test Connection' }}</button>
+              </div>
+            </div>
+            @if (selected(); as s) {
+              <div class="details">
+                <div class="photo">
+                  <span class="thumb thumb--md"><lucide-icon [img]="s.icon === 'face' ? icons.Smartphone : deviceIcons[s.icon]" [size]="44" /></span>
+                  <span class="status" [class.status--green]="s.status === 'Connected'" [class.status--amber]="s.status === 'Degraded'" [class.status--red]="s.status === 'Disconnected'">
+                    <lucide-icon [img]="icons.CircleCheck" [size]="14" />{{ s.status }}
+                  </span>
+                </div>
+                <dl class="kvs">
+                  <dt>Integration Name</dt><dd>{{ s.name }}</dd>
+                  <dt>Device Type</dt><dd>{{ s.deviceType }}</dd>
+                  <dt>Manufacturer</dt><dd>{{ s.manufacturer }}</dd>
+                  <dt>Protocol / Connector</dt><dd>{{ s.protocol }}</dd>
+                  <dt>Data Sync Mode</dt><dd>{{ s.syncMode }}</dd>
+                </dl>
+                <dl class="kvs">
+                  <dt>Total Devices</dt><dd>{{ num(s.devices) }}</dd>
+                  <dt>Active Devices</dt><dd class="t-good strong">{{ num(s.devices - s.offline) }}</dd>
+                  <dt>Offline Devices</dt><dd class="t-bad strong">{{ num(s.offline) }}</dd>
+                  <dt>Last Data Received</dt><dd>{{ s.lastData }}</dd>
+                  <dt>Integration Health</dt>
+                  <dd><span class="status" [class.status--green]="s.health === 'Healthy'" [class.status--amber]="s.health === 'Warning'" [class.status--red]="s.health === 'Critical'"><lucide-icon [img]="icons.CircleCheck" [size]="14" />{{ s.health }}</span></dd>
+                </dl>
+              </div>
+            } @else {
+              <p class="empty">Select an integration.</p>
+            }
+          </section>
+
+          <!-- Architecture -->
+          <section class="card di-arch">
+            <h2 class="card-title big arch-title"><lucide-icon [img]="icons.Activity" [size]="22" />Integration Architecture (Device to Platform)</h2>
+            <div class="arch">
+              <div class="arch-box">
+                <b>Field Devices</b>
+                <div class="arch-icons">
+                  <lucide-icon [img]="icons.Smartphone" [size]="26" /><lucide-icon [img]="icons.Gauge" [size]="26" /><lucide-icon [img]="icons.Camera" [size]="26" /><lucide-icon [img]="icons.Router" [size]="26" />
+                </div>
+              </div>
+              <lucide-icon class="arch-arrow" [img]="icons.ArrowRight" [size]="22" />
+              <div class="arch-box">
+                <b>Protocol / Connector</b>
+                <span>(MQTT, HTTP, Modbus, ONVIF, LoRaWAN, etc.)</span>
+              </div>
+              <lucide-icon class="arch-arrow" [img]="icons.ArrowRight" [size]="22" />
+              <div class="arch-box arch-box--core">
+                <lucide-icon [img]="icons.Settings" [size]="28" />
+                <b>IoT Engine</b>
+                <span>(Device Integration)</span>
+              </div>
+              <lucide-icon class="arch-arrow" [img]="icons.ArrowRight" [size]="22" />
+              <div class="arch-box">
+                <lucide-icon [img]="icons.Layers" [size]="28" />
+                <b>Platform Modules</b>
+                <span>(Asset360 / People360 / Environment360)</span>
+              </div>
+            </div>
+            <div class="protocols">
+              <b>Supported Protocols &amp; Interfaces:</b>
+              @for (p of supported; track p) { <button type="button" class="proto" (click)="filterProtocol(p)" [title]="'Filter by ' + p">{{ p }}</button> }
+              <button type="button" class="proto" (click)="tab.set('protocols')" title="All protocols">…</button>
+            </div>
+          </section>
+        </div>
+      </div>
+    }
+
+    @case ('protocols') {
+      <section class="card">
+        <div class="card-head"><h2 class="card-title"><lucide-icon [img]="icons.Cable" [size]="20" />Protocols &amp; Connectors in Use</h2></div>
+        <div class="table-scroll">
+          <table class="tbl">
+            <thead><tr><th>Protocol / Connector</th><th class="num">Integrations</th><th class="num">Devices</th><th>Connector Status</th></tr></thead>
+            <tbody>
+              @for (p of protocolRows(); track p.protocol) {
+                <tr>
+                  <td class="strong">{{ p.protocol }}</td>
+                  <td class="num">{{ p.integrations }}</td>
+                  <td class="num">{{ num(p.devices) }}</td>
+                  <td><span class="status" [class.status--green]="p.connected" [class.status--amber]="!p.connected">{{ p.connected ? 'Running' : 'Partially down' }}</span></td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      </section>
+    }
+
+    @case ('registry') {
+      <section class="card">
+        <div class="card-head">
+          <h2 class="card-title"><lucide-icon [img]="icons.Cpu" [size]="20" />Device Registry <small>({{ regRows().length }})</small></h2>
+          <button type="button" class="btn btn-primary btn-sm" (click)="tab.set('onboarding')"><lucide-icon [img]="icons.Plus" [size]="14" />Onboard Device</button>
+        </div>
+        <div class="toolbar">
+          <div class="search">
+            <lucide-icon [img]="icons.Search" [size]="16" />
+            <input type="search" placeholder="Search devices..." aria-label="Search devices" [ngModel]="regSearch()" (ngModelChange)="regSearch.set($event)" />
+          </div>
+        </div>
+        <div class="table-scroll">
+          <table class="tbl">
+            <thead><tr><th>Device ID</th><th>Name</th><th>Integration</th><th>Site</th><th>Firmware</th><th>Last Seen</th><th>Status</th></tr></thead>
+            <tbody>
+              @for (d of regRows(); track d.id) {
+                <tr>
+                  <td class="muted">{{ d.id }}</td><td class="strong">{{ d.name }}</td><td>{{ d.integration }}</td><td>{{ d.site }}</td><td>{{ d.firmware }}</td><td>{{ d.lastSeen }}</td>
+                  <td><span class="status" [class.status--green]="d.online" [class.status--grey]="!d.online">{{ d.online ? 'Online' : 'Offline' }}</span></td>
+                </tr>
+              } @empty {
+                <tr><td colspan="7" class="empty">No devices found.</td></tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      </section>
+    }
+
+    @case ('onboarding') {
+      <section class="card narrow">
+        <div class="card-head"><h2 class="card-title"><lucide-icon [img]="icons.UserPlus" [size]="20" />Onboard a Device</h2></div>
+        <div class="form-grid">
+          <div class="field">
+            <label class="field-label" for="ob-serial">Device ID / Serial <span class="req">*</span></label>
+            <input id="ob-serial" class="control" placeholder="e.g. DEV-ENV-3001" [class.invalid]="onboardSubmitted() && !onboard.serial.trim()" [(ngModel)]="onboard.serial" />
+            @if (onboardSubmitted() && !onboard.serial.trim()) { <span class="field-error">Serial is required</span> }
+          </div>
+          <div class="field">
+            <label class="field-label" for="ob-name">Device Name <span class="req">*</span></label>
+            <input id="ob-name" class="control" [class.invalid]="onboardSubmitted() && !onboard.name.trim()" [(ngModel)]="onboard.name" />
+            @if (onboardSubmitted() && !onboard.name.trim()) { <span class="field-error">Name is required</span> }
+          </div>
+          <div class="field">
+            <label class="field-label" for="ob-int">Integration <span class="req">*</span></label>
+            <select id="ob-int" class="control" [class.invalid]="onboardSubmitted() && !onboard.integration" [(ngModel)]="onboard.integration">
+              <option value="">Select integration</option>
+              @for (i of integrations(); track i.id) { <option [value]="i.name">{{ i.name }}</option> }
+            </select>
+            @if (onboardSubmitted() && !onboard.integration) { <span class="field-error">Integration is required</span> }
+          </div>
+          <div class="field">
+            <label class="field-label" for="ob-site">Site</label>
+            <select id="ob-site" class="control" [(ngModel)]="onboard.site">
+              @for (s of sites; track s) { <option [value]="s">{{ s }}</option> }
+            </select>
+          </div>
+          <div class="field">
+            <label class="field-label" for="ob-fw">Firmware Version</label>
+            <input id="ob-fw" class="control" placeholder="e.g. v2.0.5" [(ngModel)]="onboard.firmware" />
+          </div>
+        </div>
+        <div class="inline form-actions top-gap">
+          <button type="button" class="btn btn-outline" (click)="resetOnboard()">Cancel</button>
+          <button type="button" class="btn btn-primary" (click)="submitOnboard()">Onboard Device</button>
+        </div>
+      </section>
+    }
+
+    @case ('mapping') {
+      <section class="card">
+        <div class="card-head">
+          <h2 class="card-title"><lucide-icon [img]="icons.Layers" [size]="20" />Data Mapping</h2>
+          <button type="button" class="btn btn-accent-outline btn-sm" (click)="addMapping()"><lucide-icon [img]="icons.Plus" [size]="14" />Add Mapping</button>
+        </div>
+        <div class="table-scroll">
+          <table class="tbl">
+            <thead><tr><th>Source Field (Device Payload)</th><th>Platform Field</th><th>Transform</th><th></th></tr></thead>
+            <tbody>
+              @for (m of mappings; track $index; let i = $index) {
+                <tr>
+                  <td><input class="control" aria-label="Source field" [class.invalid]="mappingSubmitted() && !m.source.trim()" [(ngModel)]="m.source" /></td>
+                  <td><input class="control" aria-label="Platform field" [class.invalid]="mappingSubmitted() && !m.target.trim()" [(ngModel)]="m.target" /></td>
+                  <td>
+                    <select class="control" aria-label="Transform" [(ngModel)]="m.transform">
+                      @for (t of transforms; track t) { <option [value]="t">{{ t }}</option> }
+                    </select>
+                  </td>
+                  <td><button type="button" class="icon-btn" aria-label="Remove mapping" (click)="removeMapping(i)"><lucide-icon [img]="icons.X" [size]="16" /></button></td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+        @if (mappingSubmitted() && mappingInvalid) { <p class="field-error">Source and platform fields are required on every row</p> }
+        <div class="inline form-actions top-gap">
+          <button type="button" class="btn btn-outline" (click)="cancelMappings()">Cancel</button>
+          <button type="button" class="btn btn-primary" (click)="saveMappings()">Save</button>
+        </div>
+      </section>
+    }
+
+    @case ('logs') {
+      <section class="card">
+        <div class="card-head">
+          <h2 class="card-title"><lucide-icon [img]="icons.RefreshCw" [size]="20" />Integration Logs</h2>
+          <div class="inline">
+            <select class="select-sm" aria-label="Level" [ngModel]="logLevel()" (ngModelChange)="logLevel.set($event)">
+              <option value="">All Levels</option><option>Info</option><option>Warning</option><option>Error</option>
+            </select>
+            <button type="button" class="btn btn-outline btn-sm" (click)="exportLogs()"><lucide-icon [img]="icons.Download" [size]="14" />Export</button>
+          </div>
+        </div>
+        <div class="table-scroll">
+          <table class="tbl">
+            <thead><tr><th>Time</th><th>Integration</th><th>Level</th><th>Message</th></tr></thead>
+            <tbody>
+              @for (l of logRows(); track $index) {
+                <tr>
+                  <td class="nowrap">{{ l.time }}</td><td>{{ l.integration }}</td>
+                  <td><span class="status" [class.status--blue]="l.level === 'Info'" [class.status--amber]="l.level === 'Warning'" [class.status--red]="l.level === 'Error'">{{ l.level }}</span></td>
+                  <td>{{ l.message }}</td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      </section>
+    }
+
+    @case ('settings') {
+      <section class="card narrow">
+        <div class="card-head"><h2 class="card-title"><lucide-icon [img]="icons.Settings" [size]="20" />Integration Settings</h2></div>
+        <div class="form-grid">
+          <div class="field">
+            <label class="field-label" for="st-hb">Heartbeat Interval (sec) <span class="req">*</span></label>
+            <input id="st-hb" type="number" min="1" class="control" [class.invalid]="settingsSubmitted() && !(settings.heartbeat && settings.heartbeat > 0)" [(ngModel)]="settings.heartbeat" />
+            @if (settingsSubmitted() && !(settings.heartbeat && settings.heartbeat > 0)) { <span class="field-error">Enter a positive number</span> }
+          </div>
+          <div class="field">
+            <label class="field-label" for="st-off">Mark Offline After (missed heartbeats) <span class="req">*</span></label>
+            <input id="st-off" type="number" min="1" class="control" [class.invalid]="settingsSubmitted() && !(settings.offlineAfter && settings.offlineAfter > 0)" [(ngModel)]="settings.offlineAfter" />
+            @if (settingsSubmitted() && !(settings.offlineAfter && settings.offlineAfter > 0)) { <span class="field-error">Enter a positive number</span> }
+          </div>
+          <div class="field">
+            <label class="field-label" for="st-log">Log Level</label>
+            <select id="st-log" class="control" [(ngModel)]="settings.logLevel"><option>Info</option><option>Warning</option><option>Error</option><option>Debug</option></select>
+          </div>
+          <span></span>
+          <label class="switch span-2"><input type="checkbox" [(ngModel)]="settings.autoRetry" /><span class="track"></span>Auto-retry failed connections</label>
+          <label class="switch span-2"><input type="checkbox" [(ngModel)]="settings.tls" /><span class="track"></span>Require TLS for all connectors</label>
+        </div>
+        <div class="inline form-actions top-gap">
+          <button type="button" class="btn btn-outline" (click)="cancelSettings()">Cancel</button>
+          <button type="button" class="btn btn-primary" (click)="saveSettings()">Save</button>
+        </div>
+      </section>
+    }
+  }
+</div>
+
+@if (drawerOpen()) {
+  <div class="backdrop" (click)="cancel()"></div>
+  <aside class="drawer" role="dialog" [attr.aria-label]="editingId() ? 'Edit integration' : 'Add integration'">
+    <div class="drawer-head">
+      <h2 class="grow">{{ editingId() ? 'Edit Integration' : 'Add Integration' }}</h2>
+      <button type="button" class="icon-btn" aria-label="Close" (click)="cancel()"><lucide-icon [img]="icons.X" [size]="18" /></button>
+    </div>
+    <div class="drawer-body">
+      <div class="form-grid">
+        <div class="field span-2">
+          <label class="field-label" for="in-name">Integration Name <span class="req">*</span></label>
+          <input id="in-name" class="control" [class.invalid]="submitted() && !form.name.trim()" [(ngModel)]="form.name" />
+          @if (submitted() && !form.name.trim()) { <span class="field-error">Name is required</span> }
+        </div>
+        <div class="field">
+          <label class="field-label" for="in-type">Device Type <span class="req">*</span></label>
+          <select id="in-type" class="control" [class.invalid]="submitted() && !form.deviceType" [(ngModel)]="form.deviceType">
+            <option value="">Select type</option>
+            @for (t of deviceTypes; track t) { <option [value]="t">{{ t }}</option> }
+          </select>
+          @if (submitted() && !form.deviceType) { <span class="field-error">Device type is required</span> }
+        </div>
+        <div class="field">
+          <label class="field-label" for="in-proto">Protocol / Connector <span class="req">*</span></label>
+          <select id="in-proto" class="control" [class.invalid]="submitted() && !form.protocol" [(ngModel)]="form.protocol">
+            <option value="">Select protocol</option>
+            @for (p of protocols; track p) { <option [value]="p">{{ p }}</option> }
+          </select>
+          @if (submitted() && !form.protocol) { <span class="field-error">Protocol is required</span> }
+        </div>
+        <div class="field">
+          <label class="field-label" for="in-man">Manufacturer</label>
+          <input id="in-man" class="control" [(ngModel)]="form.manufacturer" />
+        </div>
+        <div class="field">
+          <label class="field-label" for="in-dev">Devices <span class="req">*</span></label>
+          <input id="in-dev" type="number" min="1" class="control" [class.invalid]="submitted() && !(form.devices && form.devices > 0)" [(ngModel)]="form.devices" />
+          @if (submitted() && !(form.devices && form.devices > 0)) { <span class="field-error">At least 1 device</span> }
+        </div>
+        <div class="field">
+          <label class="field-label" for="in-sync">Data Sync Mode</label>
+          <select id="in-sync" class="control" [(ngModel)]="form.syncMode">
+            @for (m of syncModes; track m) { <option [value]="m">{{ m }}</option> }
+          </select>
+        </div>
+        <div class="field">
+          <label class="field-label" for="in-site">Site</label>
+          <select id="in-site" class="control" [(ngModel)]="form.site">
+            @for (s of sites; track s) { <option [value]="s">{{ s }}</option> }
+          </select>
+        </div>
+      </div>
+    </div>
+    <div class="drawer-foot">
+      <button type="button" class="btn btn-outline" (click)="cancel()">Cancel</button>
+      <button type="button" class="btn btn-primary" (click)="save()">{{ editingId() ? 'Save' : 'Add Integration' }}</button>
+    </div>
+  </aside>
+}
+
+<mk-toast />

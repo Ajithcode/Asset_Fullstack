@@ -1,0 +1,18 @@
+.mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12.5px; }
+.menu .danger { color: var(--mp-bad); }
+.erp-cell { display: flex; align-items: center; gap: 12px; white-space: nowrap; }
+.erp-logo { display: inline-flex; justify-content: center; width: 76px; }
+
+.erp-stack { gap: 8px; }
+.erp-stack-item { display: inline-flex; padding: 4px 8px; border-radius: 8px; border: 1px solid transparent; }
+.erp-stack-item.on { border-color: var(--mp-accent); background: #fff; }
+
+.status-btn { cursor: pointer; font: inherit; font-size: 12px; font-weight: 700; }
+.control-sm { height: 32px; font-size: 12.5px; }
+.jobs-scroll { max-height: 230px; overflow-y: auto; }
+
+.health { display: flex; align-items: center; gap: 22px; flex-wrap: wrap; }
+.health-list { flex: 1 1 240px; display: flex; flex-direction: column; margin: 0; padding: 4px 12px; list-style: none; border: 1px solid var(--mp-border); border-radius: 10px; }
+.health-list li { display: grid; grid-template-columns: 22px minmax(0, 1fr) auto; align-items: center; gap: 8px; padding: 8px 0; font-size: 13px; border-bottom: 1px solid #f0eef6; }
+.health-list li:last-child { border-bottom: 0; }
+.health-list b { font-weight: 600; }

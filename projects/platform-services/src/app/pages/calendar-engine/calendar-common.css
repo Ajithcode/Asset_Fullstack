@@ -1,0 +1,44 @@
+/* Shared Calendar Engine styles: engine tab bar, month grids, detail panels. */
+
+.etabs { display: flex; gap: 4px; overflow-x: auto; padding: 6px; border: 1px solid var(--mp-border); border-radius: 12px; background: #fff; }
+.etab { display: inline-flex; align-items: center; justify-content: center; gap: 10px; flex: 1 0 auto; padding: 11px 18px; border: 0; border-radius: 9px; background: none; font: inherit; font-size: 15px; font-weight: 700; color: var(--mp-accent); cursor: pointer; text-decoration: none; white-space: nowrap; }
+.etab:hover { background: var(--mp-accent-soft); }
+.etab.active { background: var(--mp-accent); color: #fff; }
+.etab:focus-visible { outline: 2px solid var(--mp-accent-border); outline-offset: -2px; }
+
+.panel-title { display: inline-flex; align-items: center; gap: 9px; margin: 0; font-size: 17px; font-weight: 800; color: var(--mp-accent); }
+.panel-title lucide-icon { color: var(--mp-accent); }
+
+/* Small underline tabs */
+.dtabs { display: flex; gap: 2px; overflow-x: auto; border-bottom: 1px solid var(--mp-border); }
+.dtab { position: relative; padding: 10px 16px; border: 0; background: none; font: inherit; font-size: 14px; font-weight: 600; color: var(--mp-ink); cursor: pointer; white-space: nowrap; }
+.dtab.active { color: var(--mp-accent); font-weight: 800; }
+.dtab.active::after { content: ''; position: absolute; left: 8px; right: 8px; bottom: -1px; height: 3px; border-radius: 3px 3px 0 0; background: var(--mp-accent); }
+
+/* Month grid */
+.month-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
+.month-head h3 { margin: 0; font-size: 18px; font-weight: 800; color: var(--mp-ink); }
+.mgrid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; }
+.mgrid .wd { padding: 4px 0; text-align: center; font-size: 12.5px; font-weight: 700; color: var(--mp-ink); }
+.mday { display: inline-flex; align-items: center; justify-content: center; height: 36px; border: 2px solid transparent; border-radius: 6px; background: none; font: inherit; font-size: 14px; color: var(--mp-ink); cursor: pointer; }
+.mday:hover { border-color: var(--mp-accent-border); }
+.mday.out { color: #9b98ab; background: #f6f5f9; }
+.mday.working { background: #e7f7ec; }
+.mday.off { background: #fdecec; color: #dc2626; }
+.mday.holiday { background: #ece5ff; color: #5b21b6; }
+.mday.exception { background: #fff3c4; }
+.mday.sel { border-color: var(--mp-accent); }
+.mday.strong-sel { background: var(--mp-accent); color: #fff; }
+
+.legend { display: flex; flex-direction: column; gap: 12px; font-size: 13px; color: var(--mp-ink); }
+.legend span { display: flex; align-items: center; gap: 10px; }
+.legend i { flex: 0 0 auto; width: 26px; height: 22px; border-radius: 5px; }
+.sw-working { background: #d9f3e2; } .sw-off { background: #fbdcdc; } .sw-sel { border: 2px solid var(--mp-accent); box-sizing: border-box; }
+.sw-holiday { background: #e2d8ff; } .sw-exception { background: #ffeaa0; }
+
+.vtl .cell-sub { margin-top: 2px; }
+.small { font-size: 12.5px; }
+
+@media (max-width: 640px) {
+  .etab { padding: 9px 12px; font-size: 13.5px; }
+}

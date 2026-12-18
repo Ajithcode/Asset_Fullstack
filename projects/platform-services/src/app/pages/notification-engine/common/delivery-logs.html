@@ -1,0 +1,57 @@
+<section class="card">
+  <div class="tiles" style="--tiles: 4; margin-bottom: 14px">
+    <div class="tile"><span class="tile-label">Delivered</span><span class="tile-box good">{{ num(delivered()) }}</span></div>
+    <div class="tile"><span class="tile-label">Failed</span><span class="tile-box bad">{{ num(failed()) }}</span></div>
+    <div class="tile"><span class="tile-label">Pending</span><span class="tile-box warn">{{ num(pending()) }}</span></div>
+    <div class="tile"><span class="tile-label">Success Rate</span><span class="tile-box">{{ rate() }}</span></div>
+  </div>
+
+  <div class="ne-toolbar">
+    <div class="search">
+      <lucide-icon [img]="Search" [size]="16" />
+      <input type="search" placeholder="Search log (rule, recipient, ID)…" aria-label="Search delivery logs" [ngModel]="query()" (ngModelChange)="setFilter('query', $event)" />
+    </div>
+    <label class="inline">Channel:
+      <select class="select-sm" [ngModel]="channel()" (ngModelChange)="setFilter('channel', $event)">
+        <option value="All">All Channels</option>
+        @for (c of channels; track c) { <option [value]="c">{{ c }}</option> }
+      </select>
+    </label>
+    <label class="inline">Status:
+      <select class="select-sm" [ngModel]="status()" (ngModelChange)="setFilter('status', $event)">
+        <option value="All">All</option><option>Delivered</option><option>Failed</option><option>Pending</option>
+      </select>
+    </label>
+    <button type="button" class="btn btn-outline btn-sm" style="margin-left:auto" (click)="exportCsv()"><lucide-icon [img]="Download" [size]="15" />Export</button>
+  </div>
+
+  <div class="table-scroll">
+    <table class="tbl">
+      <thead>
+        <tr><th>Log ID</th><th>Time</th><th>Rule</th><th>Channel</th><th>Recipient</th><th>Status</th><th class="num">Attempts</th><th>Detail</th><th>Actions</th></tr>
+      </thead>
+      <tbody>
+        @for (l of rows(); track l.id) {
+          <tr>
+            <td class="strong">{{ l.id }}</td>
+            <td class="nowrap">{{ l.time }}</td>
+            <td>{{ l.rule }}</td>
+            <td><ne-channels [channels]="[l.channel]" [labels]="true" /></td>
+            <td>{{ l.recipient }}</td>
+            <td><span [class]="statusPill(l.status)">{{ l.status }}</span></td>
+            <td class="num">{{ l.attempts }}</td>
+            <td class="ne-wrap muted">{{ l.detail }}</td>
+            <td>
+              @if (l.status !== 'Delivered') {
+                <button type="button" class="btn btn-accent-outline btn-sm" (click)="retry(l)"><lucide-icon [img]="RotateCcw" [size]="14" />Retry</button>
+              }
+            </td>
+          </tr>
+        } @empty {
+          <tr><td colspan="9" class="empty">No delivery logs match the filters.</td></tr>
+        }
+      </tbody>
+    </table>
+  </div>
+  <ne-pager [total]="filtered().length" [(page)]="page" [(size)]="size" />
+</section>

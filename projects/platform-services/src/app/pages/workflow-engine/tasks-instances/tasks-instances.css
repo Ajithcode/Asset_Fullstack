@@ -1,0 +1,13 @@
+.wt { font-size: 12.5px; line-height: 1.35; min-width: 160px; }
+.rel { display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; }
+.rel > lucide-icon { color: var(--mp-accent); flex: 0 0 auto; }
+.detail-h { margin: 0; font-size: 18px; font-weight: 800; color: var(--mp-ink); }
+.sla-due { display: inline-flex; align-items: center; gap: 6px; color: var(--mp-accent); font-weight: 700; }
+.sla-due.t-bad { color: #dc2626; }
+.tl-head { width: 100%; padding: 0; border: 0; background: none; font: inherit; cursor: pointer; color: var(--mp-ink); }
+.comment { display: flex; gap: 10px; padding: 8px 0; border-bottom: 1px solid #f0eef6; font-size: 13px; }
+.comment p { margin: 3px 0 0; }
+.task-card { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 12px; border: 1px solid var(--mp-border); border-radius: 10px; font-size: 13px; }
+.task-card + .task-card { margin-top: 10px; }
+.bar > span.bar-red { background: #ef4444; }
+.bar > span.bar-amber { background: #f59e0b; }

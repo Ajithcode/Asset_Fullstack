@@ -1,0 +1,399 @@
+<div class="mk">
+  <mk-page-head [crumbs]="crumbs" title="Reporting Engine – Dashboards" [icon]="pageIcon"
+    subtitle="Real-time, visual insights across all modules with configurable widgets, drill-downs and role-based views.">
+    <label class="head-field">
+      <span>Module</span>
+      <select class="control" aria-label="Module" [ngModel]="moduleFilter()" (ngModelChange)="moduleFilter.set($event)">
+        <option value="">All Modules</option>
+        @for (m of modules; track m) { <option [value]="m">{{ m }}</option> }
+      </select>
+    </label>
+    <button type="button" class="btn btn-primary" (click)="openCreate()"><lucide-icon [img]="icons.Plus" [size]="18" />Create Dashboard</button>
+  </mk-page-head>
+
+  <sps-engine-tabs [tabs]="tabs" home="dashboards" [active]="tab()" (activeChange)="tab.set($event)" />
+
+  <mk-kpis [items]="kpis()" />
+
+  @switch (tab()) {
+    @case ('dashboards') {
+      <div class="between refresh-line">
+        <span class="muted">Last refreshed {{ lastRefreshed() }} · {{ refresh.interval }}</span>
+        <button type="button" class="btn btn-outline btn-sm" (click)="refreshNow()"><lucide-icon [img]="icons.RefreshCw" [size]="14" />Refresh</button>
+      </div>
+      <div class="widget-grid">
+        @for (w of widgetDefs; track w.key) {
+          @if (visibleWidgets().has(w.key)) {
+            <ng-container [ngTemplateOutlet]="widgetTpl" [ngTemplateOutletContext]="{ $implicit: w.key }" />
+          }
+        }
+      </div>
+    }
+
+    @case ('mine') {
+      <section class="card">
+        <div class="card-head">
+          <h2 class="card-title"><lucide-icon [img]="icons.LayoutDashboard" [size]="20" />My Dashboards <small>({{ dashRows().length }})</small></h2>
+          <div class="inline">
+            <button type="button" class="btn btn-outline btn-sm" (click)="exportDashboards()"><lucide-icon [img]="icons.Download" [size]="14" />Export</button>
+            <button type="button" class="btn btn-primary btn-sm" (click)="openCreate()"><lucide-icon [img]="icons.Plus" [size]="14" />Create Dashboard</button>
+          </div>
+        </div>
+        <div class="toolbar">
+          <div class="search">
+            <lucide-icon [img]="icons.Search" [size]="16" />
+            <input type="search" placeholder="Search dashboards..." aria-label="Search dashboards" [ngModel]="dashSearch()" (ngModelChange)="dashSearch.set($event)" />
+          </div>
+        </div>
+        <div class="table-scroll">
+          <table class="tbl">
+            <thead><tr><th>ID</th><th>Dashboard</th><th>Module</th><th class="num">Widgets</th><th>Owner</th><th>Visibility</th><th>Updated</th><th class="center">Actions</th></tr></thead>
+            <tbody>
+              @for (d of dashRows(); track d.id) {
+                <tr>
+                  <td class="muted">{{ d.id }}</td>
+                  <td class="strong">{{ d.name }}</td>
+                  <td>{{ d.module }}</td>
+                  <td class="num">{{ d.widgets.length }}</td>
+                  <td>{{ d.owner }}</td>
+                  <td><span class="pill" [class.pill--green]="d.visibility === 'Public'" [class.pill--blue]="d.visibility === 'Team'">{{ d.visibility }}</span></td>
+                  <td>{{ d.updated }}</td>
+                  <td class="center nowrap">
+                    <button type="button" class="btn btn-accent-outline btn-sm" (click)="openDashboard(d)">Open</button>
+                    <button type="button" class="icon-btn" title="Delete" (click)="removeDashboard(d)"><lucide-icon [img]="icons.Trash2" [size]="16" /></button>
+                  </td>
+                </tr>
+              } @empty {
+                <tr><td colspan="8" class="empty">No dashboards found.</td></tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      </section>
+    }
+
+    @case ('builder') {
+      <div class="row" style="grid-template-columns: 280px minmax(0, 1fr)">
+        <section class="card">
+          <div class="card-head"><h2 class="card-title">Widgets</h2></div>
+          <p class="card-sub">Click a widget to add it to the canvas.</p>
+          <div class="stack tight">
+            @for (w of widgetDefs; track w.key) {
+              <button type="button" class="widget-pick" [class.on]="canvas().includes(w.key)" (click)="addToCanvas(w.key)">
+                <strong>{{ w.title }}</strong><span class="muted">{{ w.type }} · {{ w.module }}</span>
+              </button>
+            }
+          </div>
+        </section>
+        <section class="card">
+          <div class="card-head">
+            <div class="field builder-name">
+              <label class="field-label" for="db-name">Dashboard Name <span class="req">*</span></label>
+              <input id="db-name" class="control" placeholder="e.g. Site Operations" [class.invalid]="builderSubmitted() && !builderName.trim()" [(ngModel)]="builderName" />
+              @if (builderSubmitted() && !builderName.trim()) { <span class="field-error">Name is required</span> }
+            </div>
+            <div class="inline">
+              <button type="button" class="btn btn-outline btn-sm" (click)="canvas.set([])">Clear</button>
+              <button type="button" class="btn btn-primary btn-sm" (click)="saveBuilder()">Save Dashboard</button>
+            </div>
+          </div>
+          @if (builderSubmitted() && !canvas().length) { <p class="field-error">Add at least one widget</p> }
+          <div class="widget-grid canvas">
+            @for (k of canvas(); track k; let i = $index) {
+              <div class="canvas-item">
+                <div class="canvas-tools">
+                  <button type="button" class="icon-btn" title="Move left" [disabled]="i === 0" (click)="moveWidget(i, -1)">‹</button>
+                  <button type="button" class="icon-btn" title="Move right" [disabled]="i === canvas().length - 1" (click)="moveWidget(i, 1)">›</button>
+                  <button type="button" class="icon-btn" title="Remove" (click)="removeFromCanvas(k)"><lucide-icon [img]="icons.X" [size]="15" /></button>
+                </div>
+                <ng-container [ngTemplateOutlet]="widgetTpl" [ngTemplateOutletContext]="{ $implicit: k }" />
+              </div>
+            } @empty {
+              <p class="empty">The canvas is empty – pick widgets on the left.</p>
+            }
+          </div>
+        </section>
+      </div>
+    }
+
+    @case ('widgets') {
+      <section class="card">
+        <div class="card-head"><h2 class="card-title"><lucide-icon [img]="icons.ChartColumn" [size]="20" />Widget Library <small>({{ widgetDefs.length }})</small></h2></div>
+        <div class="lib-grid">
+          @for (w of widgetDefs; track w.key) {
+            <article class="lib-card">
+              <span class="pill pill--purple">{{ w.type }}</span>
+              <h3>{{ w.title }}</h3>
+              <p class="muted">{{ w.description }}</p>
+              <div class="between">
+                <span class="muted">Module: {{ w.module }}</span>
+                <button type="button" class="btn btn-accent-outline btn-sm" (click)="addToCanvas(w.key); tab.set('builder')">Add to Builder</button>
+              </div>
+            </article>
+          }
+        </div>
+      </section>
+    }
+
+    @case ('kpis') {
+      <section class="card">
+        <div class="card-head">
+          <h2 class="card-title"><lucide-icon [img]="icons.Target" [size]="20" />KPI Library <small>({{ kpiRows().length }})</small></h2>
+          <button type="button" class="btn btn-primary btn-sm" (click)="kpiOpen.set(true)"><lucide-icon [img]="icons.Plus" [size]="14" />Add KPI</button>
+        </div>
+        @if (kpiOpen()) {
+          <div class="inline-form">
+            <div class="field">
+              <label class="field-label" for="kpi-name">KPI Name <span class="req">*</span></label>
+              <input id="kpi-name" class="control" [class.invalid]="kpiSubmitted() && !kpiForm.name.trim()" [(ngModel)]="kpiForm.name" />
+              @if (kpiSubmitted() && !kpiForm.name.trim()) { <span class="field-error">Name is required</span> }
+            </div>
+            <div class="field">
+              <label class="field-label" for="kpi-mod">Module</label>
+              <select id="kpi-mod" class="control" [(ngModel)]="kpiForm.module">
+                @for (m of modules; track m) { <option [value]="m">{{ m }}</option> }
+              </select>
+            </div>
+            <div class="field">
+              <label class="field-label" for="kpi-cur">Current <span class="req">*</span></label>
+              <input id="kpi-cur" type="number" class="control" [class.invalid]="kpiSubmitted() && kpiForm.current === null" [(ngModel)]="kpiForm.current" />
+              @if (kpiSubmitted() && kpiForm.current === null) { <span class="field-error">Required</span> }
+            </div>
+            <div class="field">
+              <label class="field-label" for="kpi-tgt">Target <span class="req">*</span></label>
+              <input id="kpi-tgt" type="number" class="control" [class.invalid]="kpiSubmitted() && kpiForm.target === null" [(ngModel)]="kpiForm.target" />
+              @if (kpiSubmitted() && kpiForm.target === null) { <span class="field-error">Required</span> }
+            </div>
+            <div class="field">
+              <label class="field-label" for="kpi-unit">Unit</label>
+              <select id="kpi-unit" class="control" [(ngModel)]="kpiForm.unit">
+                <option value="%">%</option><option value=" Days">Days</option><option value=" h">Hours</option><option value="">Count</option>
+              </select>
+            </div>
+            <label class="check"><input type="checkbox" [(ngModel)]="kpiForm.higherIsBetter" />Higher is better</label>
+            <div class="inline form-actions">
+              <button type="button" class="btn btn-outline btn-sm" (click)="cancelKpi()">Cancel</button>
+              <button type="button" class="btn btn-primary btn-sm" (click)="saveKpi()">Save</button>
+            </div>
+          </div>
+        }
+        <div class="table-scroll">
+          <table class="tbl">
+            <thead><tr><th>KPI</th><th>Module</th><th class="num">Current</th><th class="num">Target</th><th>Status</th><th></th></tr></thead>
+            <tbody>
+              @for (k of kpiRows(); track k.name) {
+                <tr>
+                  <td class="strong">{{ k.name }}</td>
+                  <td>{{ k.module }}</td>
+                  <td class="num">{{ k.current }}{{ k.unit }}</td>
+                  <td class="num">{{ k.higherIsBetter ? '≥' : '≤' }} {{ k.target }}{{ k.unit }}</td>
+                  <td><span class="status" [class.status--green]="k.met" [class.status--red]="!k.met">{{ k.met ? 'On Target' : 'Off Target' }}</span></td>
+                  <td><button type="button" class="icon-btn" title="Remove" (click)="removeKpi(k.name)"><lucide-icon [img]="icons.Trash2" [size]="16" /></button></td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      </section>
+    }
+
+    @case ('access') {
+      <section class="card">
+        <div class="card-head">
+          <h2 class="card-title"><lucide-icon [img]="icons.UsersRound" [size]="20" />Access & Sharing</h2>
+          <select class="select-sm" aria-label="Dashboard" [ngModel]="accessDashboard()" (ngModelChange)="accessDashboard.set($event)">
+            @for (d of dashboards(); track d.id) { <option [value]="d.id">{{ d.name }}</option> }
+          </select>
+        </div>
+        @if (access[accessDashboard()]; as perms) {
+          <div class="table-scroll">
+            <table class="tbl">
+              <thead><tr><th>Role</th>@for (p of permissions; track p) { <th class="center">{{ p }}</th> }</tr></thead>
+              <tbody>
+                @for (r of roles; track r) {
+                  <tr>
+                    <td class="strong">{{ r }}</td>
+                    @for (p of permissions; track p) {
+                      <td class="center"><input type="radio" [name]="'perm-' + r" [value]="p" [(ngModel)]="perms[r]" [attr.aria-label]="r + ' ' + p" /></td>
+                    }
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        }
+        <div class="inline form-actions top-gap">
+          <button type="button" class="btn btn-outline" (click)="cancelAccess()">Cancel</button>
+          <button type="button" class="btn btn-primary" (click)="saveAccess()">Save</button>
+        </div>
+      </section>
+    }
+
+    @case ('refresh') {
+      <section class="card narrow">
+        <div class="card-head"><h2 class="card-title"><lucide-icon [img]="icons.RefreshCw" [size]="20" />Refresh Settings</h2></div>
+        <div class="form-grid">
+          <div class="field">
+            <label class="field-label" for="rf-int">Auto Refresh</label>
+            <select id="rf-int" class="control" [(ngModel)]="refresh.interval">
+              @for (i of intervals; track i) { <option [value]="i">{{ i }}</option> }
+            </select>
+          </div>
+          <div class="field">
+            <label class="field-label" for="rf-cache">Query Cache</label>
+            <select id="rf-cache" class="control" [(ngModel)]="refresh.cache">
+              @for (c of cacheOptions; track c) { <option [value]="c">{{ c }}</option> }
+            </select>
+          </div>
+          <label class="switch span-2"><input type="checkbox" [(ngModel)]="refresh.realtime" /><span class="track"></span>Stream real-time widgets (alerts, attendance)</label>
+          <label class="switch span-2"><input type="checkbox" [(ngModel)]="refresh.refreshOnOpen" /><span class="track"></span>Refresh when a dashboard is opened</label>
+        </div>
+        <div class="inline form-actions top-gap">
+          <button type="button" class="btn btn-outline" (click)="cancelRefresh()">Cancel</button>
+          <button type="button" class="btn btn-primary" (click)="saveRefresh()">Save</button>
+        </div>
+      </section>
+    }
+  }
+</div>
+
+<!-- One dashboard widget by key (used on the dashboard and in the builder canvas) -->
+<ng-template #widgetTpl let-key>
+  @switch (key) {
+    @case ('utilization') {
+      <section class="card widget">
+        <h2 class="w-title"><lucide-icon [img]="icons.ChartNoAxesColumn" [size]="22" />Asset Utilization</h2>
+        <ra-donut-chart [slices]="utilization" centerValue="78%" centerLabel="Utilization" [showPercent]="false" [legendValues]="false" [size]="180" [thickness]="30" />
+      </section>
+    }
+    @case ('workOrders') {
+      <section class="card widget">
+        <h2 class="w-title"><lucide-icon [img]="icons.ChartColumn" [size]="22" />Work Orders by Status</h2>
+        <ra-cartesian-chart [labels]="woLabels" [series]="woSeries" [stacked]="true" [showValues]="true" [legend]="false" [max]="200" [height]="210" />
+      </section>
+    }
+    @case ('attendance') {
+      <section class="card widget">
+        <h2 class="w-title"><lucide-icon [img]="icons.UsersRound" [size]="22" />People Attendance (Today)</h2>
+        <ra-donut-chart [slices]="attendance" centerValue="95%" centerLabel="Present" [showPercent]="false" [legendValues]="false" [size]="180" [thickness]="30" />
+      </section>
+    }
+    @case ('alerts') {
+      <section class="card widget">
+        <h2 class="w-title"><lucide-icon [img]="icons.Bell" [size]="22" />Alerts by Category (Last 7 Days)</h2>
+        <div class="hbars">
+          @for (b of alertBars(); track b.name) {
+            <button type="button" class="hbar" [class.on]="drillCategory() === b.name" (click)="toggleDrill(b.name)" [attr.aria-label]="b.name + ': ' + b.count + ' alerts, show details'">
+              <span class="hbar-name">{{ b.name }}</span>
+              <span class="hbar-track"><span [style.width.%]="(b.count / alertMax()) * 100" [style.background]="b.color"></span></span>
+              <span class="hbar-val">{{ b.count }}</span>
+            </button>
+          }
+          <div class="hbar-axis">@for (t of alertTicks(); track $index) { <span>{{ t }}</span> }</div>
+        </div>
+        @if (drillCategory()) {
+          <div class="drill">
+            <div class="between"><strong>{{ drillCategory() }} alerts</strong><button type="button" class="icon-btn" aria-label="Close" (click)="drillCategory.set(null)"><lucide-icon [img]="icons.X" [size]="14" /></button></div>
+            @for (a of drillAlerts(); track a.id) {
+              <div class="drill-row">
+                <span><b>{{ a.title }}</b><span class="cell-sub">{{ a.id }} · {{ a.site }} · {{ a.raised }}</span></span>
+                <button type="button" class="btn btn-accent-outline btn-sm" (click)="acknowledge(a)">Acknowledge</button>
+              </div>
+            } @empty {
+              <p class="muted">No open alerts.</p>
+            }
+          </div>
+        }
+      </section>
+    }
+    @case ('kpis') {
+      <section class="card widget">
+        <h2 class="w-title"><lucide-icon [img]="icons.Target" [size]="22" />Key KPIs</h2>
+        <table class="tbl tbl-compact">
+          <thead><tr><th>KPI</th><th>Current</th><th>Target</th><th class="center">Status</th></tr></thead>
+          <tbody>
+            @for (k of widgetKpis(); track k.name) {
+              <tr>
+                <td>{{ k.name }}</td>
+                <td>{{ k.current }}{{ k.unit }}</td>
+                <td>{{ k.higherIsBetter ? '≥' : '≤' }} {{ k.target }}{{ k.unit }}</td>
+                <td class="center"><lucide-icon [img]="k.met ? icons.CircleCheck : icons.CircleX" [size]="20" [class]="k.met ? 'ok-ico' : 'bad-ico'" /></td>
+              </tr>
+            } @empty {
+              <tr><td colspan="4" class="empty">No KPIs for this module.</td></tr>
+            }
+          </tbody>
+        </table>
+      </section>
+    }
+    @case ('locations') {
+      <section class="card widget">
+        <h2 class="w-title"><lucide-icon [img]="icons.MapPin" [size]="22" />Location Overview</h2>
+        <div class="loc">
+          <div class="map">
+            <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+              <polygon class="land" points="2,62 10,60 20,63 30,60 40,55 50,50 58,44 66,38 72,30 78,22 82,12 86,4 90,8 89,18 92,26 94,36 90,44 86,52 84,62 80,72 74,82 62,92 48,96 30,96 14,90 4,80" />
+            </svg>
+            @for (s of sites; track s.name) {
+              <button type="button" class="pin" [class.on]="selectedSite() === s.name" [style.left.%]="s.x" [style.top.%]="s.y" (click)="selectSite(s.name)" [attr.aria-label]="s.name">
+                <i></i><span>{{ s.name }}</span>
+              </button>
+            }
+          </div>
+          <ul class="loc-list">
+            @for (s of sites; track s.name) {
+              <li><button type="button" [class.on]="selectedSite() === s.name" (click)="selectSite(s.name)"><b>{{ s.name }}</b>{{ num(s.assets) }} Assets</button></li>
+            }
+          </ul>
+        </div>
+      </section>
+    }
+  }
+</ng-template>
+
+@if (drawerOpen()) {
+  <div class="backdrop" (click)="cancelCreate()"></div>
+  <aside class="drawer" role="dialog" aria-label="Create dashboard">
+    <div class="drawer-head">
+      <h2 class="grow">Create Dashboard</h2>
+      <button type="button" class="icon-btn" aria-label="Close" (click)="cancelCreate()"><lucide-icon [img]="icons.X" [size]="18" /></button>
+    </div>
+    <div class="drawer-body">
+      <div class="form-grid">
+        <div class="field span-2">
+          <label class="field-label" for="cd-name">Dashboard Name <span class="req">*</span></label>
+          <input id="cd-name" class="control" [class.invalid]="submitted() && !form.name.trim()" [(ngModel)]="form.name" />
+          @if (submitted() && !form.name.trim()) { <span class="field-error">Name is required</span> }
+        </div>
+        <div class="field">
+          <label class="field-label" for="cd-mod">Module <span class="req">*</span></label>
+          <select id="cd-mod" class="control" [(ngModel)]="form.module">
+            <option value="All Modules">All Modules</option>
+            @for (m of modules; track m) { <option [value]="m">{{ m }}</option> }
+          </select>
+        </div>
+        <div class="field">
+          <label class="field-label" for="cd-vis">Visibility</label>
+          <select id="cd-vis" class="control" [(ngModel)]="form.visibility">
+            @for (v of visibilities; track v) { <option [value]="v">{{ v }}</option> }
+          </select>
+        </div>
+        <div class="field span-2">
+          <span class="field-label">Widgets <span class="req">*</span></span>
+          <div class="stack tight">
+            @for (w of widgetDefs; track w.key) {
+              <label class="check"><input type="checkbox" [checked]="form.widgets.includes(w.key)" (change)="toggleFormWidget(w.key)" />{{ w.title }} <span class="muted">({{ w.type }})</span></label>
+            }
+          </div>
+          @if (submitted() && !form.widgets.length) { <span class="field-error">Select at least one widget</span> }
+        </div>
+      </div>
+    </div>
+    <div class="drawer-foot">
+      <button type="button" class="btn btn-outline" (click)="cancelCreate()">Cancel</button>
+      <button type="button" class="btn btn-primary" (click)="saveDashboard()">Create</button>
+    </div>
+  </aside>
+}
+
+<mk-toast />

@@ -1,0 +1,26 @@
+/* All Modules */
+.kpi-action { display: flex; align-items: center; padding: 0 16px; background: #fff; border: 1px solid var(--mp-border); border-radius: 12px; }
+.btn-lg { height: 48px; padding: 0 24px; font-size: 15px; }
+.mod { display: inline-flex; align-items: center; gap: 10px; white-space: nowrap; }
+.mod lucide-icon { color: var(--mp-accent); }
+.actions { width: 80px; white-space: nowrap; }
+.qa { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; }
+.qa li { border-bottom: 1px solid #f0eef6; }
+.qa li:last-child { border-bottom: 0; }
+.qa button { display: flex; align-items: center; gap: 12px; width: 100%; padding: 11px 4px; border: 0; background: none; font: inherit; font-size: 13.5px; font-weight: 600; color: var(--mp-ink); text-align: left; cursor: pointer; }
+.qa button:hover { color: var(--mp-accent); }
+.qa button > lucide-icon:first-child { color: var(--mp-accent); }
+.rot { transform: rotate(90deg); }
+.io { display: flex; gap: 8px; padding: 0 4px 10px 34px; }
+.tok-chip { border: 0; font: inherit; font-size: 12.5px; cursor: pointer; }
+@media (max-width: 1100px) {
+  .kpi-action { padding: 12px; justify-content: center; }
+}
+
+/* Summary cards + Configure Module: the four cards fit on one row (smaller minimum card width), and the button
+   sits on its own — no white box around it — centred beside them, or right-aligned under them when narrow */
+.kpi-row { align-items: center; --kpi-min: 150px; }
+.kpi-action { padding: 0; background: none; border: 0; border-radius: 0; justify-content: flex-end; }
+@media (max-width: 1100px) {
+  .kpi-action { padding: 0; justify-content: flex-end; }
+}

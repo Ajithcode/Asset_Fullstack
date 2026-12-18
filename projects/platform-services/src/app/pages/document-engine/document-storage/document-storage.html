@@ -1,0 +1,279 @@
+<div class="mk" (click)="closeMenus()">
+  <mk-page-head [crumbs]="crumbs" title="Document Engine – Document Storage" [icon]="i.FileText"
+    subtitle="Centralized, secure and scalable repository to store, organize, version and manage all business documents across modules.">
+    <button type="button" class="btn btn-primary" (click)="openUpload()"><lucide-icon [img]="i.Plus" [size]="18" />Upload Document</button>
+  </mk-page-head>
+
+  <sps-doc-tabs page="storage" [view]="view()" (viewChange)="view.set($event)" />
+
+  @if (extraView(); as ev) {
+    <sps-doc-extras [view]="ev" />
+  } @else {
+    <!-- KPI strip (Storage Used carries a meter, so the strip is built here) -->
+    <section class="kpis" style="--kpi-count: 5" aria-label="Key figures">
+      <div class="kpi kpi--white"><span class="kpi-icon"><lucide-icon [img]="i.FolderOpen" [size]="28" /></span>
+        <div class="kpi-text"><span class="kpi-label">Total Documents</span><span class="kpi-value">{{ num(totalDocs()) }}</span></div></div>
+      <div class="kpi kpi--white kpi--green-icon"><span class="kpi-icon"><lucide-icon [img]="i.Database" [size]="28" /></span>
+        <div class="kpi-text grow"><span class="kpi-label">Storage Used</span><span class="kpi-value kpi-value--sm">{{ num(storageUsed()) }} GB / 2 TB</span>
+          <span class="kpi-meter"><span class="bar"><span [style.width.%]="storagePct()"></span></span>{{ storagePct() }}%</span></div></div>
+      <div class="kpi kpi--white kpi--blue-icon"><span class="kpi-icon"><lucide-icon [img]="i.FilePlus" [size]="28" /></span>
+        <div class="kpi-text"><span class="kpi-label">File Types</span><span class="kpi-value">{{ fileTypeCount() }}</span></div></div>
+      <div class="kpi kpi--white"><span class="kpi-icon"><lucide-icon [img]="i.Layers" [size]="28" /></span>
+        <div class="kpi-text"><span class="kpi-label">Total Versions</span><span class="kpi-value">{{ num(totalVersions()) }}</span></div></div>
+      <div class="kpi kpi--white kpi--green-icon"><span class="kpi-icon"><lucide-icon [img]="i.ShieldCheck" [size]="28" /></span>
+        <div class="kpi-text"><span class="kpi-label">Active Policies</span><span class="kpi-value">{{ activePolicies() }}</span></div></div>
+    </section>
+
+    <div class="row" style="grid-template-columns: minmax(250px, 1fr) minmax(0, 3.2fr)">
+      <!-- Folder Structure -->
+      <section class="card">
+        <div class="card-head"><h2 class="card-title"><lucide-icon [img]="i.FolderOpen" [size]="20" />Folder Structure</h2></div>
+        <label class="search" style="display:block;margin-bottom:10px">
+          <lucide-icon [img]="i.Search" [size]="16" />
+          <input type="search" placeholder="Search folders..." [ngModel]="folderQuery()" (ngModelChange)="folderQuery.set($event)" aria-label="Search folders" />
+        </label>
+        <ul class="tree" role="tree">
+          @for (r of treeRows(); track r.node.id) {
+            <li role="treeitem" [attr.aria-expanded]="r.node.children?.length ? r.open : null" [attr.aria-selected]="selectedFolder() === r.node.id"
+              class="tree-row" [class.on]="selectedFolder() === r.node.id" [style.padding-left.px]="4 + r.depth * 20" (click)="selectFolder(r.node.id)">
+              @if (r.node.children?.length) {
+                <button type="button" class="tree-toggle" (click)="toggleFolder(r.node.id, $event)" [attr.aria-label]="(r.open ? 'Collapse ' : 'Expand ') + r.node.name">
+                  <lucide-icon [img]="r.open ? i.ChevronDown : i.ChevronRight" [size]="15" />
+                </button>
+              } @else { <span class="tree-toggle tree-toggle--leaf"></span> }
+              <lucide-icon class="tree-icon" [img]="r.open ? i.FolderOpen : i.Folder" [size]="18" />
+              <span class="grow tree-name">{{ r.node.name }}</span>
+              @if (r.count !== null) { <span class="tree-count">{{ num(r.count) }}</span> }
+            </li>
+          } @empty {
+            <li class="empty">No folders match</li>
+          }
+        </ul>
+      </section>
+
+      <!-- Documents -->
+      <section class="card">
+        <div class="card-head">
+          <h2 class="card-title"><lucide-icon [img]="i.FileText" [size]="20" />Documents <small class="title-path">({{ folderPath() }})</small></h2>
+        </div>
+        <div class="toolbar">
+          <label class="search">
+            <lucide-icon [img]="i.Search" [size]="16" />
+            <input type="search" placeholder="Search documents..." [ngModel]="query()" (ngModelChange)="setFilter('query', $event)" aria-label="Search documents" />
+          </label>
+          <select class="select-sm" [ngModel]="typeFilter()" (ngModelChange)="setFilter('type', $event)" aria-label="File type">
+            <option value="All">All File Types</option>
+            @for (t of typeOptions(); track t) { <option [value]="t">{{ t }}</option> }
+          </select>
+          <select class="select-sm" [ngModel]="tagFilter()" (ngModelChange)="setFilter('tag', $event)" aria-label="Tag">
+            <option value="All">All Tags</option>
+            @for (t of tagOptions(); track t) { <option [value]="t">{{ t }}</option> }
+          </select>
+          <select class="select-sm" [ngModel]="statusFilter()" (ngModelChange)="setFilter('status', $event)" aria-label="Status">
+            <option value="All">All Status</option>
+            @for (s of statuses; track s) { <option [value]="s">{{ s }}</option> }
+          </select>
+          <div class="seg seg--icons" role="group" aria-label="Layout">
+            <button type="button" [class.on]="mode() === 'list'" (click)="mode.set('list')" aria-label="List view"><lucide-icon [img]="i.List" [size]="18" /></button>
+            <button type="button" [class.on]="mode() === 'grid'" (click)="mode.set('grid')" aria-label="Grid view"><lucide-icon [img]="i.LayoutGrid" [size]="18" /></button>
+          </div>
+        </div>
+
+        @if (selected().size) {
+          <div class="bulk">
+            <span class="strong">{{ selected().size }} selected</span>
+            <button type="button" class="btn btn-outline btn-sm" (click)="download(selectedDocs())"><lucide-icon [img]="i.Download" [size]="15" />Download</button>
+            <button type="button" class="btn btn-outline btn-sm" (click)="setStatus(selectedIds(), 'Archived')"><lucide-icon [img]="i.Archive" [size]="15" />Archive</button>
+            <button type="button" class="btn btn-outline btn-sm c-bad" (click)="askDelete(selectedIds())"><lucide-icon [img]="i.Trash2" [size]="15" />Delete</button>
+            <button type="button" class="link" (click)="clearSelection()">Clear</button>
+          </div>
+        }
+        @if (confirmDelete(); as ids) {
+          <div class="confirm" style="margin-bottom:10px">
+            Delete {{ ids.length === 1 ? 'this document' : ids.length + ' documents' }}? This cannot be undone.
+            <button type="button" class="btn btn-danger btn-sm" (click)="doDelete()">Delete</button>
+            <button type="button" class="btn btn-outline btn-sm" (click)="confirmDelete.set(null)">Cancel</button>
+          </div>
+        }
+
+        @if (mode() === 'list') {
+          <div class="table-scroll">
+            <table class="tbl">
+              <thead>
+                <tr>
+                  <th><input type="checkbox" [checked]="allOnPageSelected()" (change)="toggleAll()" aria-label="Select all on page" /></th>
+                  <th><button type="button" class="th-sort" (click)="sortBy('name')">Document Name</button></th>
+                  <th>File Type</th>
+                  <th><button type="button" class="th-sort" (click)="sortBy('size')">Size <lucide-icon [img]="i.ChevronDown" [size]="13" [class.flip]="sort().key === 'size' && sort().dir === 1" /></button></th>
+                  <th>Version</th>
+                  <th>Tags</th>
+                  <th>Uploaded By</th>
+                  <th><button type="button" class="th-sort" (click)="sortBy('uploadedOn')">Uploaded On <lucide-icon [img]="i.ChevronDown" [size]="13" [class.flip]="sort().key === 'uploadedOn' && sort().dir === 1" /></button></th>
+                  <th><button type="button" class="th-sort" (click)="sortBy('status')">Status <lucide-icon [img]="i.ChevronDown" [size]="13" [class.flip]="sort().key === 'status' && sort().dir === 1" /></button></th>
+                  <th class="center">Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                @for (d of paged(); track d.id) {
+                  <tr class="clickable" [class.selected]="selected().has(d.id)" (click)="openDoc(d)">
+                    <td (click)="$event.stopPropagation()"><input type="checkbox" [checked]="selected().has(d.id)" (change)="toggleRow(d.id)" [attr.aria-label]="'Select ' + d.name" /></td>
+                    <td><span class="fname"><span class="ftype" [class]="'ftype ftype--' + fileKind(d.name)">{{ fileBadge(d.name) }}</span>{{ d.name }}</span></td>
+                    <td>{{ fileExt(d.name) }}</td>
+                    <td class="nowrap">{{ d.size }}</td>
+                    <td>{{ d.version }}</td>
+                    <td class="nowrap">@for (t of d.tags; track t) { <span class="tag">{{ t }}</span> }</td>
+                    <td>{{ d.uploadedBy }}</td>
+                    <td class="nowrap">{{ d.uploadedOn }}</td>
+                    <td><span class="status" [class]="'status status--' + toneOf(d.status)"><lucide-icon [img]="d.status === 'Archived' ? i.Archive : i.ShieldCheck" [size]="14" />{{ d.status }}</span></td>
+                    <td class="center" (click)="$event.stopPropagation()">
+                      <span class="acts">
+                        <button type="button" class="icon-btn" (click)="openMenu(d.id, $event)" [attr.aria-label]="'Actions for ' + d.name"><lucide-icon [img]="i.EllipsisVertical" [size]="18" /></button>
+                        @if (menuFor() === d.id) {
+                          <div class="menu" role="menu">
+                            <button type="button" (click)="openDoc(d)">View details</button>
+                            <button type="button" (click)="download([d])">Download</button>
+                            @if (d.status === 'Archived') { <button type="button" (click)="setStatus([d.id], 'Active')">Restore</button> }
+                            @else { <button type="button" (click)="setStatus([d.id], 'Archived')">Archive</button> }
+                            <button type="button" class="c-bad" (click)="askDelete([d.id])">Delete</button>
+                          </div>
+                        }
+                      </span>
+                    </td>
+                  </tr>
+                } @empty {
+                  <tr><td colspan="10" class="empty">No documents in this folder match the filters</td></tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        } @else {
+          <div class="doc-grid">
+            @for (d of paged(); track d.id) {
+              <article class="doc-card" [class.selected]="selected().has(d.id)" (click)="openDoc(d)">
+                <div class="between">
+                  <input type="checkbox" [checked]="selected().has(d.id)" (click)="$event.stopPropagation()" (change)="toggleRow(d.id)" [attr.aria-label]="'Select ' + d.name" />
+                  <span class="status" [class]="'status status--' + toneOf(d.status)">{{ d.status }}</span>
+                </div>
+                <span class="ftype ftype--lg" [class]="'ftype ftype--lg ftype--' + fileKind(d.name)">{{ fileBadge(d.name) }}</span>
+                <strong class="doc-card-name">{{ d.name }}</strong>
+                <span class="muted">{{ d.size }} · {{ d.version }} · {{ d.uploadedBy }}</span>
+                <span>@for (t of d.tags; track t) { <span class="tag">{{ t }}</span> }</span>
+              </article>
+            } @empty {
+              <p class="empty">No documents in this folder match the filters</p>
+            }
+          </div>
+        }
+
+        <div class="pager">
+          <span>{{ rangeLabel() }}</span>
+          <div class="pages">
+            <button type="button" (click)="goTo(currentPage() - 1)" [disabled]="currentPage() === 1" aria-label="Previous page"><lucide-icon [img]="i.ChevronLeft" [size]="16" /></button>
+            @for (p of pages(); track p) { <button type="button" [class.on]="p === currentPage()" (click)="goTo(p)">{{ p }}</button> }
+            <button type="button" (click)="goTo(currentPage() + 1)" [disabled]="currentPage() === pageCount()" aria-label="Next page"><lucide-icon [img]="i.ChevronRight" [size]="16" /></button>
+          </div>
+          <label class="inline">Rows per page:
+            <select class="select-sm" [ngModel]="perPage()" (ngModelChange)="setPerPage($event)">
+              @for (n of rowsOptions; track n) { <option [ngValue]="n">{{ n }}</option> }
+            </select>
+          </label>
+        </div>
+      </section>
+    </div>
+  }
+</div>
+
+<!-- Upload drawer -->
+@if (uploadOpen()) {
+  <div class="backdrop" (click)="uploadOpen.set(false)"></div>
+  <aside class="drawer" role="dialog" aria-modal="true" aria-label="Upload Document">
+    <div class="drawer-head">
+      <lucide-icon class="c-accent" [img]="i.CloudUpload" [size]="22" />
+      <h2 class="grow">Upload Document</h2>
+      <button type="button" class="icon-btn" (click)="uploadOpen.set(false)" aria-label="Close"><lucide-icon [img]="i.X" [size]="18" /></button>
+    </div>
+    <div class="drawer-body">
+      <div class="field">
+        <span class="field-label">File(s) <span class="req">*</span></span>
+        <label class="dropzone" [class.over]="dragOver()" [class.invalid]="tried() && !picked().length"
+          (dragover)="$event.preventDefault(); dragOver.set(true)" (dragleave)="dragOver.set(false)" (drop)="onDrop($event)">
+          <lucide-icon [img]="i.CloudUpload" [size]="30" />
+          <span>Drag &amp; drop files here or <span class="link">Browse Files</span></span>
+          <span class="muted">Max {{ maxSizeMb() }} MB per file</span>
+          <input type="file" multiple class="visually-hidden" (change)="onFileInput($event)" />
+        </label>
+        @if (tried() && !picked().length) { <span class="field-error">Choose at least one file</span> }
+        @if (picked().length) {
+          <ul class="file-list">
+            @for (f of picked(); track f.name) {
+              <li>
+                <span class="ftype" [class]="'ftype ftype--' + fileKind(f.name)">{{ fileBadge(f.name) }}</span>
+                <span class="grow">{{ f.name }} <span class="muted">({{ fileSize(f.size) }})</span></span>
+                <button type="button" class="icon-btn" (click)="removeFile(f.name)" [attr.aria-label]="'Remove ' + f.name"><lucide-icon [img]="i.X" [size]="15" /></button>
+              </li>
+            }
+          </ul>
+        }
+        @if (oversize().length) { <span class="field-error">Too large: {{ oversize()[0].name }}@if (oversize().length > 1) { and {{ oversize().length - 1 }} more }</span> }
+      </div>
+      <label class="field">
+        <span class="field-label">Folder <span class="req">*</span></span>
+        <select class="control" [class.invalid]="tried() && !form().folder" [ngModel]="form().folder" (ngModelChange)="patchForm({ folder: $event })">
+          <option value="">Select folder</option>
+          @for (f of leafFolders; track f.id) { <option [value]="f.id">{{ f.label }}</option> }
+        </select>
+        @if (tried() && !form().folder) { <span class="field-error">Folder is required</span> }
+      </label>
+      <label class="field">
+        <span class="field-label">Tags</span>
+        <input class="control" placeholder="Comma separated, e.g. HR, Policy" [ngModel]="form().tags" (ngModelChange)="patchForm({ tags: $event })" />
+      </label>
+      <label class="field">
+        <span class="field-label">Status</span>
+        <select class="control" [ngModel]="form().status" (ngModelChange)="patchForm({ status: $event })">
+          <option value="Active">Active</option>
+          <option value="Draft">Draft</option>
+        </select>
+      </label>
+    </div>
+    <div class="drawer-foot">
+      <button type="button" class="btn btn-outline" (click)="uploadOpen.set(false)">Cancel</button>
+      <button type="button" class="btn btn-primary" (click)="saveUpload()"><lucide-icon [img]="i.CloudUpload" [size]="16" />Upload</button>
+    </div>
+  </aside>
+}
+
+<!-- Document detail drawer -->
+@if (viewing(); as d) {
+  <div class="backdrop" (click)="viewing.set(null)"></div>
+  <aside class="drawer" role="dialog" aria-modal="true" [attr.aria-label]="d.name">
+    <div class="drawer-head">
+      <span class="ftype" [class]="'ftype ftype--' + fileKind(d.name)">{{ fileBadge(d.name) }}</span>
+      <h2 class="grow">{{ d.name }}</h2>
+      <button type="button" class="icon-btn" (click)="viewing.set(null)" aria-label="Close"><lucide-icon [img]="i.X" [size]="18" /></button>
+    </div>
+    <div class="drawer-body">
+      <div class="paper">
+        <h3>{{ docTitle(d.name) }}</h3>
+        <span class="paper-meta">{{ d.id }} · {{ d.version }} · {{ d.uploadedOn }}</span>
+        <i></i><i class="mid"></i><i></i><i class="short"></i><i></i><i class="mid"></i>
+      </div>
+      <dl class="kvs kvs--muted">
+        <dt>Document ID</dt><dd>{{ d.id }}</dd>
+        <dt>Folder</dt><dd>{{ folderLabel(d.folder) }}</dd>
+        <dt>File Type</dt><dd>{{ fileExt(d.name) }} · {{ d.size }}</dd>
+        <dt>Version</dt><dd>{{ d.version }}</dd>
+        <dt>Uploaded</dt><dd>{{ d.uploadedBy }}, {{ d.uploadedOn }}</dd>
+        <dt>Status</dt><dd><span class="status" [class]="'status status--' + toneOf(d.status)">{{ d.status }}</span></dd>
+        <dt>Tags</dt><dd>@for (t of d.tags; track t) { <span class="tag">{{ t }}</span> } @empty { – }</dd>
+      </dl>
+    </div>
+    <div class="drawer-foot">
+      @if (d.status === 'Archived') { <button type="button" class="btn btn-outline" (click)="setStatus([d.id], 'Active')"><lucide-icon [img]="i.ArchiveRestore" [size]="16" />Restore</button> }
+      @else { <button type="button" class="btn btn-outline" (click)="setStatus([d.id], 'Archived')"><lucide-icon [img]="i.Archive" [size]="16" />Archive</button> }
+      <button type="button" class="btn btn-primary" (click)="download([d])"><lucide-icon [img]="i.Download" [size]="16" />Download</button>
+    </div>
+  </aside>
+}
+
+<mk-toast />

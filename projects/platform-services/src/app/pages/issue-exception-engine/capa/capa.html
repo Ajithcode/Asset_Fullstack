@@ -1,0 +1,292 @@
+<div class="mk">
+  <mk-page-head [crumbs]="crumbs" title="Issue & Exception Engine – Corrective & Preventive Action (CAPA)" [icon]="icons.Target"
+    subtitle="Define, assign, track and close corrective actions (to fix the current issue) and preventive actions (to avoid future recurrence).">
+    <button type="button" class="btn btn-primary" (click)="openCreate()"><lucide-icon [img]="icons.Plus" [size]="18" />Create CAPA</button>
+  </mk-page-head>
+
+  <mk-kpis [items]="kpis()" />
+
+  <iee-tabs page="capa" [(view)]="view" />
+
+  @if (view() !== 'main') {
+    <iee-extra-view [view]="view()" />
+  } @else {
+    <div class="row main-grid">
+      <section class="card">
+        <div class="toolbar">
+          <div class="search">
+            <lucide-icon [img]="icons.Search" [size]="16" />
+            <input type="search" placeholder="Search CAPA (Ref. No., title, asset…)" [ngModel]="search()" (ngModelChange)="setFilter(search, $event)" aria-label="Search CAPA" />
+          </div>
+          <label class="lbl">Type:
+            <select class="select-sm" [ngModel]="type()" (ngModelChange)="setFilter(type, $event)">
+              <option value="All">All</option>
+              @for (t of capaTypes; track t) { <option [value]="t">{{ t }}</option> }
+            </select>
+          </label>
+          <label class="lbl">Priority:
+            <select class="select-sm" [ngModel]="priority()" (ngModelChange)="setFilter(priority, $event)">
+              <option value="All">All</option>
+              @for (p of priorities; track p) { <option [value]="p">{{ p }}</option> }
+            </select>
+          </label>
+          <label class="lbl">Status:
+            <select class="select-sm" [ngModel]="status()" (ngModelChange)="setFilter(status, $event)">
+              <option value="All">All</option>
+              @for (s of capaStatuses; track s) { <option [value]="s">{{ s }}</option> }
+            </select>
+          </label>
+          <div class="view-toggle">
+            <button type="button" class="icon-btn" [class.on]="layout() === 'list'" aria-label="List view" (click)="layout.set('list')"><lucide-icon [img]="icons.List" [size]="20" /></button>
+            <button type="button" class="icon-btn" [class.on]="layout() === 'grid'" aria-label="Card view" (click)="layout.set('grid')"><lucide-icon [img]="icons.LayoutGrid" [size]="20" /></button>
+          </div>
+        </div>
+
+        @if (layout() === 'list') {
+          <div class="table-scroll">
+            <table class="tbl">
+              <thead>
+                <tr>
+                  <th><input type="checkbox" aria-label="Select all" [checked]="allChecked()" (change)="toggleAll($any($event.target).checked)" /></th>
+                  <th>CAPA Ref.</th><th>Title / Summary</th><th>Type</th><th>Priority</th><th>Status</th><th>Due Date</th><th>Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                @for (r of paged(); track r.ref) {
+                  @if (r.capa; as c) {
+                    <tr class="clickable" [class.selected]="r.ref === selected()?.ref" (click)="select(r)">
+                      <td (click)="$event.stopPropagation()"><input type="checkbox" [attr.aria-label]="'Select ' + c.id" [checked]="checked().has(r.ref)" (change)="toggleCheck(r.ref, $any($event.target).checked); select(r)" /></td>
+                      <td><span class="ref-link">{{ c.id }}</span></td>
+                      <td class="title-cell">{{ c.title }}</td>
+                      <td><span class="capa-type"><lucide-icon [img]="c.type === 'Corrective' ? icons.Wrench : icons.ShieldCheck" [size]="15" />{{ c.type }}</span></td>
+                      <td><span [class]="'pill pill--' + tone(c.priority)">{{ c.priority }}</span></td>
+                      <td><iee-status [value]="c.status" /></td>
+                      <td class="nowrap"><span class="inline" [class.c-bad]="isOverdue(c.due, c.status)"><lucide-icon [img]="icons.Calendar" [size]="15" />{{ isoDateLabel(c.due) }}</span></td>
+                      <td class="menu-cell" (click)="$event.stopPropagation()">
+                        <span class="actions">
+                          <button type="button" class="icon-btn" [attr.aria-label]="'Edit ' + c.id" (click)="select(r, 'details')"><lucide-icon [img]="icons.Pencil" [size]="16" /></button>
+                          <button type="button" class="icon-btn" aria-label="More actions" (click)="menuRef.set(menuRef() === r.ref ? null : r.ref)"><lucide-icon [img]="icons.EllipsisVertical" [size]="16" /></button>
+                        </span>
+                        @if (menuRef() === r.ref) {
+                          <div class="menu">
+                            @for (s of capaStatuses; track s) {
+                              @if (s !== c.status) { <button type="button" (click)="setStatus(r, s)">Mark {{ s }}</button> }
+                            }
+                            <button type="button" (click)="select(r, 'tasks')">Actions & tasks</button>
+                            <button type="button" class="c-bad" (click)="removeCapa(r)">Delete CAPA</button>
+                          </div>
+                        }
+                      </td>
+                    </tr>
+                  }
+                } @empty {
+                  <tr><td colspan="8" class="empty">No CAPAs match the filters.</td></tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        } @else {
+          <div class="rec-grid">
+            @for (r of paged(); track r.ref) {
+              @if (r.capa; as c) {
+                <button type="button" class="rec-card" [class.selected]="r.ref === selected()?.ref" (click)="select(r)">
+                  <span class="between"><span class="ref-link">{{ c.id }}</span><span class="capa-type">{{ c.type }}</span></span>
+                  <span class="rec-card-title">{{ c.title }}</span>
+                  <span class="inline"><span [class]="'pill pill--' + tone(c.priority)">{{ c.priority }}</span><iee-status [value]="c.status" /></span>
+                  <span class="muted">Due {{ isoDateLabel(c.due) }}</span>
+                </button>
+              }
+            } @empty {
+              <p class="empty">No CAPAs match the filters.</p>
+            }
+          </div>
+        }
+        <iee-pager [total]="filtered().length" [(page)]="page" [(size)]="size" />
+      </section>
+
+      <section class="card">
+        @if (selected()?.capa; as c) {
+          <div class="dp-head">
+            <h2 class="dp-title capa-title"><lucide-icon [img]="icons.Target" [size]="24" />CAPA Details – {{ c.id }}</h2>
+            <iee-status [value]="c.status" />
+          </div>
+          <div class="utabs mt">
+            @for (t of detailTabs; track t.key) {
+              <button type="button" class="utab" [class.active]="detailTab() === t.key" (click)="detailTab.set(t.key)">{{ t.label }}</button>
+            }
+          </div>
+          <div class="dp-body">
+            @switch (detailTab()) {
+              @case ('details') {
+                <div class="form-rows">
+                  <label for="capa-type">CAPA Type <span class="req">*</span></label>
+                  <div class="field">
+                    <select id="capa-type" class="control" [class.invalid]="fieldInvalid(form.type)" [(ngModel)]="form.type">
+                      <option value="">Select type</option>
+                      @for (t of capaTypes; track t) { <option [value]="t">{{ t }}</option> }
+                    </select>
+                    @if (fieldInvalid(form.type)) { <span class="field-error">Type is required</span> }
+                  </div>
+                  <label for="capa-prio">Priority <span class="req">*</span></label>
+                  <div class="field">
+                    <select id="capa-prio" class="control" [class.sev-high]="form.priority === 'High'" [class.invalid]="fieldInvalid(form.priority)" [(ngModel)]="form.priority">
+                      <option value="">Select priority</option>
+                      @for (p of priorities; track p) { <option [value]="p">{{ p }}</option> }
+                    </select>
+                    @if (fieldInvalid(form.priority)) { <span class="field-error">Priority is required</span> }
+                  </div>
+                  <span class="fr-label">Related RCA <span class="req">*</span></span>
+                  <span>
+                    @if (selected()?.rca; as rca) { <a class="ref-link" [routerLink]="base + '/root-cause'">{{ rca.id }}</a> <lucide-icon class="kind" [img]="icons.ExternalLink" [size]="14" /> }
+                    @else { <span class="muted">{{ selected()?.ref }} (no RCA yet)</span> }
+                  </span>
+                  <span class="fr-label">Asset</span>
+                  <span><span class="ref-link">{{ selected()?.asset }}</span> <lucide-icon class="kind" [img]="icons.ExternalLink" [size]="14" /></span>
+                  <label for="capa-owner">Owner</label>
+                  <select id="capa-owner" class="control" [(ngModel)]="form.owner">
+                    @for (p of people; track p) { <option [value]="p">{{ p }}</option> }
+                  </select>
+                  <label for="capa-due">Due Date <span class="req">*</span></label>
+                  <div class="field">
+                    <input id="capa-due" type="date" class="control" [class.invalid]="fieldInvalid(form.due)" [(ngModel)]="form.due" />
+                    @if (fieldInvalid(form.due)) { <span class="field-error">Due date is required</span> }
+                  </div>
+                  <label for="capa-desc" class="span-2">Description</label>
+                  <textarea id="capa-desc" class="control span-2" rows="3" [(ngModel)]="form.description"></textarea>
+                </div>
+                <div class="form-actions">
+                  <button type="button" class="btn btn-sm btn-outline" (click)="resetDetails()">Cancel</button>
+                  <button type="button" class="btn btn-sm btn-primary" (click)="saveDetails()">Save</button>
+                </div>
+              }
+              @case ('tasks') {
+                <div class="between mb-s"><span class="muted">{{ c.tasks.length }} tasks · {{ doneCount(c.tasks) }} done</span></div>
+                <ul class="task-list">
+                  @for (t of c.tasks; track t.label; let i = $index) {
+                    <li>
+                      <label class="check"><input type="checkbox" [checked]="t.done" (change)="toggleTask(i)" /><span [class.done]="t.done">{{ t.label }}</span></label>
+                      <span class="person muted"><span class="av">{{ avatarOf(t.owner) }}</span>{{ t.owner }}</span>
+                    </li>
+                  } @empty {
+                    <li class="empty">No tasks yet.</li>
+                  }
+                </ul>
+                <div class="inline mt">
+                  <input class="control grow task-input" placeholder="New task…" [(ngModel)]="newTask" (keyup.enter)="addTask()" aria-label="New task" />
+                  <button type="button" class="btn btn-sm btn-primary" [disabled]="!newTask.trim()" (click)="addTask()"><lucide-icon [img]="icons.Plus" [size]="15" />Add Task</button>
+                </div>
+              }
+              @case ('effectiveness') {
+                <div class="eff">
+                  <ra-donut-chart [slices]="effSlices()" [centerValue]="c.effectiveness ? c.effectiveness + '%' : '–'" centerLabel="Effectiveness" legend="none" [showPercent]="false" [size]="150" [thickness]="22" />
+                  <dl class="kvs">
+                    <dt>Post-Action Observation</dt><dd>{{ c.observationDays }} days</dd>
+                    <dt>Recurrence (Last 90 Days)</dt><dd>{{ c.recurrence }}</dd>
+                    <dt>Status</dt><dd><iee-status [value]="effStatus()" /></dd>
+                  </dl>
+                </div>
+              }
+              @case ('history') {
+                <ol class="vtl">
+                  @for (h of selected()?.history ?? []; track $index) {
+                    <li class="done"><span class="vtl-dot"></span><div><strong>{{ h.text }}</strong><span class="cell-sub">{{ h.at }} · {{ h.by }}</span></div></li>
+                  }
+                </ol>
+              }
+            }
+          </div>
+        } @else {
+          <p class="empty">Select a CAPA to see its details.</p>
+        }
+      </section>
+    </div>
+
+    @if (selected()?.capa; as c) {
+      <div class="row" style="grid-template-columns: minmax(0, 1.75fr) minmax(340px, 1fr)">
+        <section class="card">
+          <div class="card-head"><h2 class="card-title"><lucide-icon [img]="icons.Settings" [size]="20" />CAPA Workflow</h2><span class="muted">{{ c.id }}</span></div>
+          <div class="wf">
+            @for (s of workflow; track s.label; let i = $index; let last = $last) {
+              <div class="wf-step" [class.done]="i < workflowAt() || (last && c.status === 'Completed')" [class.current]="i === workflowAt() && c.status !== 'Completed'">
+                <lucide-icon [img]="workflowIcons[i]!" [size]="28" />
+                <strong>{{ s.label }}</strong>
+                <span class="muted">{{ s.sub }}</span>
+              </div>
+              @if (!last) { <lucide-icon class="wf-arrow" [img]="icons.ArrowRight" [size]="22" /> }
+            }
+          </div>
+        </section>
+        <section class="card">
+          <div class="card-head"><h2 class="card-title"><lucide-icon [img]="icons.ChartColumnIncreasing" [size]="20" />Effectiveness & Recurrence</h2></div>
+          <div class="eff">
+            <ra-donut-chart [slices]="effSlices()" [centerValue]="c.effectiveness ? c.effectiveness + '%' : '–'" centerLabel="Effectiveness" legend="none" [showPercent]="false" [size]="140" [thickness]="22" />
+            <ul class="eff-list">
+              <li><lucide-icon [img]="icons.Calendar" [size]="18" /><span>Post-Action Observation</span><strong>{{ c.observationDays }} days</strong></li>
+              <li><lucide-icon [img]="icons.RefreshCw" [size]="18" /><span>Recurrence (Last 90 Days)</span><span class="hl hl--good">{{ c.recurrence }}</span></li>
+              <li><lucide-icon [img]="icons.Target" [size]="18" /><span>Status</span><iee-status [value]="effStatus()" /></li>
+            </ul>
+          </div>
+        </section>
+      </div>
+    }
+  }
+</div>
+
+@if (drawerOpen()) {
+  <div class="backdrop" (click)="drawerOpen.set(false)"></div>
+  <aside class="drawer" role="dialog" aria-label="Create CAPA">
+    <div class="drawer-head">
+      <h2 class="grow">Create CAPA</h2>
+      <button type="button" class="icon-btn" aria-label="Close" (click)="drawerOpen.set(false)"><lucide-icon [img]="icons.X" [size]="18" /></button>
+    </div>
+    <div class="drawer-body">
+      @if (!candidates().length) { <p class="note">Every open record already has a CAPA.</p> }
+      <div class="form-grid">
+        <label class="field span-2"><span class="field-label">Related Record / RCA <span class="req">*</span></span>
+          <select class="control" [class.invalid]="createInvalid('ref')" [(ngModel)]="create.ref">
+            <option value="">Select record</option>
+            @for (c of candidates(); track c.ref) { <option [value]="c.ref">{{ c.rca?.id ?? c.ref }} – {{ c.title }}</option> }
+          </select>
+          @if (createInvalid('ref')) { <span class="field-error">Related record is required</span> }
+        </label>
+        <label class="field span-2"><span class="field-label">Title / Summary <span class="req">*</span></span>
+          <input class="control" [class.invalid]="createInvalid('title')" [(ngModel)]="create.title" placeholder="e.g. Replace air filter & update maintenance schedule" />
+          @if (createInvalid('title')) { <span class="field-error">Title is required</span> }
+        </label>
+        <label class="field"><span class="field-label">CAPA Type <span class="req">*</span></span>
+          <select class="control" [class.invalid]="createInvalid('type')" [(ngModel)]="create.type">
+            <option value="">Select type</option>
+            @for (t of capaTypes; track t) { <option [value]="t">{{ t }}</option> }
+          </select>
+          @if (createInvalid('type')) { <span class="field-error">Type is required</span> }
+        </label>
+        <label class="field"><span class="field-label">Priority <span class="req">*</span></span>
+          <select class="control" [class.invalid]="createInvalid('priority')" [(ngModel)]="create.priority">
+            <option value="">Select priority</option>
+            @for (p of priorities; track p) { <option [value]="p">{{ p }}</option> }
+          </select>
+          @if (createInvalid('priority')) { <span class="field-error">Priority is required</span> }
+        </label>
+        <label class="field"><span class="field-label">Owner <span class="req">*</span></span>
+          <select class="control" [class.invalid]="createInvalid('owner')" [(ngModel)]="create.owner">
+            <option value="">Select owner</option>
+            @for (p of people; track p) { <option [value]="p">{{ p }}</option> }
+          </select>
+          @if (createInvalid('owner')) { <span class="field-error">Owner is required</span> }
+        </label>
+        <label class="field"><span class="field-label">Due Date <span class="req">*</span></span>
+          <input type="date" class="control" [class.invalid]="createInvalid('due')" [(ngModel)]="create.due" />
+          @if (createInvalid('due')) { <span class="field-error">Due date is required</span> }
+        </label>
+        <label class="field span-2"><span class="field-label">Description</span>
+          <textarea class="control" rows="4" [(ngModel)]="create.description"></textarea>
+        </label>
+      </div>
+    </div>
+    <div class="drawer-foot">
+      <button type="button" class="btn btn-outline" (click)="drawerOpen.set(false)">Cancel</button>
+      <button type="button" class="btn btn-primary" (click)="saveCreate()">Create CAPA</button>
+    </div>
+  </aside>
+}
+<mk-toast />

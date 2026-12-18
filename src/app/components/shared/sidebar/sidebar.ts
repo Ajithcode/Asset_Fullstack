@@ -19,13 +19,14 @@ import {
   ShieldCheck,
   FilePen,
   CircleDollarSign,
+  Layers,
   ChartColumn,
   Settings,
   Database,
   Lock
 } from 'lucide-angular';
 import { isModuleLicensed } from '../../../licence/licence.config';
-import { ADMINISTRATION_BASE_PATH, ADMINISTRATION_MENU, AccessService, MASTER_DATA_BASE_PATH, isCreatePath, MASTER_DATA_MENU, REPORTS_ANALYTICS_BASE_PATH, REPORTS_ANALYTICS_MENU } from 'shared-ui';
+import { ADMINISTRATION_BASE_PATH, ADMINISTRATION_MENU, AccessService, MASTER_DATA_BASE_PATH, isCreatePath, MASTER_DATA_MENU, REPORTS_ANALYTICS_BASE_PATH, REPORTS_ANALYTICS_MENU, PLATFORM_SERVICES_BASE_PATH, PLATFORM_SERVICES_MENU } from 'shared-ui';
 
 export interface NavItem {
   label: string;
@@ -298,6 +299,17 @@ export class Sidebar {
     { label: 'Audit & Compliance', path: '/audit-compliance', icon: ShieldCheck },
     { label: 'Contracts & Warranty', path: '/contracts-warranty', icon: FilePen },
     { label: 'Financial', path: '/financial', icon: CircleDollarSign },
+    {
+      label: 'Shared Platform Services',
+      path: PLATFORM_SERVICES_BASE_PATH,
+      icon: Layers,
+      // Expands in place; each engine opens its own sub pages
+      inline: true,
+      children: PLATFORM_SERVICES_MENU.map((m) => {
+        const path = `${PLATFORM_SERVICES_BASE_PATH}/${m.slug}`;
+        return { label: m.label, path, children: m.children?.map((c) => ({ label: c.label, path: `${path}/${c.slug}` })) };
+      })
+    },
     {
       label: 'Reports & Analytics',
       path: REPORTS_ANALYTICS_BASE_PATH,

@@ -1,0 +1,9 @@
+/* Closure page */
+.cl-title lucide-icon { color: var(--mp-accent); }
+.nowrap-row { flex-wrap: nowrap; }
+.nowrap-row .control { flex: 1 1 auto; }
+.pdf { color: var(--mp-bad); }
+.kvs { grid-template-columns: 120px minmax(0, 1fr); }
+.approvals { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; }
+.approvals li { display: flex; align-items: center; gap: 10px; padding: 10px 2px; border-bottom: 1px solid #f0eef6; font-size: 13px; }
+.approvals li:last-child { border-bottom: 0; }

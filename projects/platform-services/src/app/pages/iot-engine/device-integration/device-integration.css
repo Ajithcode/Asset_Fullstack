@@ -1,0 +1,62 @@
+.card-title.big { font-size: 18px; color: #2a1fa8; }
+.top-gap { margin-top: 14px; }
+.form-actions { justify-content: flex-end; }
+.narrow { max-width: 820px; }
+
+.dev-name { display: inline-flex; align-items: center; gap: 8px; font-weight: 600; color: var(--mp-ink); white-space: nowrap; }
+.dev-name lucide-icon { color: var(--mp-accent); }
+
+/* Integration details */
+.details { display: grid; grid-template-columns: auto minmax(0, 1.2fr) minmax(0, 1fr); gap: 16px; align-items: start; }
+.photo { display: flex; flex-direction: column; align-items: center; gap: 8px; }
+.photo .thumb { width: 110px; height: 120px; }
+
+/* Architecture diagram */
+.arch-title { margin-bottom: 14px; }
+.arch { display: flex; align-items: stretch; gap: 8px; }
+.arch-box { flex: 1 1 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; min-width: 0; padding: 12px 8px; border: 1px solid var(--mp-accent-border); border-radius: 10px; background: #fff; text-align: center; font-size: 12.5px; color: var(--mp-ink); }
+.arch-box b { font-size: 14px; color: #2a1fa8; }
+.arch-box lucide-icon { color: var(--mp-accent); }
+.arch-box--core { background: var(--mp-accent-soft); }
+.arch-icons { display: grid; grid-template-columns: repeat(2, auto); gap: 6px 12px; color: var(--mp-ink); }
+.arch-icons lucide-icon { color: var(--mp-ink); }
+.arch-arrow { align-self: center; flex: 0 0 auto; color: var(--mp-accent); }
+.protocols { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 14px; padding: 10px 12px; border-radius: 10px; background: var(--mp-accent-soft); font-size: 12.5px; }
+.protocols b { color: #2a1fa8; margin-right: 4px; }
+.proto { padding: 3px 8px; border: 1px solid var(--mp-border); border-radius: 6px; background: #fff; font: inherit; font-size: 12px; cursor: pointer; color: var(--mp-ink); }
+.proto:hover { border-color: var(--mp-accent); color: var(--mp-accent); }
+
+@media (max-width: 760px) {
+  .details { grid-template-columns: minmax(0, 1fr); }
+  .arch { flex-direction: column; }
+  .arch-arrow { transform: rotate(90deg); }
+}
+
+/* Integration Details / Architecture: lay out by the card's own width (the sidebar takes room, so screen-width rules come too late) */
+.di-details { container: di-details / inline-size; }
+.di-arch { container: di-arch / inline-size; }
+.details .kvs { grid-template-columns: minmax(110px, max-content) minmax(0, 1fr); }
+.details .kvs dd { overflow-wrap: break-word; }
+.arch-box span { overflow-wrap: break-word; max-width: 100%; }
+
+/* Medium card: photo on the left, the two detail lists stacked on the right */
+@container di-details (max-width: 820px) {
+  .details { grid-template-columns: auto minmax(0, 1fr); }
+  .details > .kvs:last-child { grid-column: 2; padding-top: 12px; border-top: 1px solid var(--mp-border); }
+}
+@container di-details (max-width: 460px) {
+  .details { grid-template-columns: minmax(0, 1fr); }
+  .details > .kvs:last-child { grid-column: auto; }
+  .photo { flex-direction: row; justify-content: flex-start; }
+}
+
+/* Architecture: smaller text in the boxes when tight; boxes stack top-to-bottom when very narrow */
+@container di-arch (max-width: 820px) {
+  .arch { gap: 6px; }
+  .arch-box { padding: 12px 6px; font-size: 12px; }
+  .arch-box b { font-size: 13px; }
+}
+@container di-arch (max-width: 640px) {
+  .arch { flex-direction: column; }
+  .arch-arrow { transform: rotate(90deg); }
+}

@@ -1,0 +1,29 @@
+.menu-anchor { position: relative; }
+.menu-anchor .menu { top: 44px; right: 0; min-width: 210px; }
+.sel-icon { position: relative; display: inline-flex; align-items: center; }
+.sel-icon lucide-icon { position: absolute; left: 10px; color: var(--mp-accent); pointer-events: none; }
+.sel-icon select { padding-left: 32px; min-width: 150px; }
+
+.log-tbl .details { min-width: 260px; }
+.sort { display: inline-flex; align-items: center; gap: 5px; padding: 0; border: 0; background: none; font: inherit; font-weight: 700; color: var(--mp-ink); cursor: pointer; }
+.sort:hover { color: var(--mp-accent); }
+.who { display: inline-flex; align-items: center; gap: 7px; }
+.who lucide-icon { color: var(--mp-accent); }
+
+.insights { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
+.ins-total { display: flex; flex-direction: column; gap: 3px; padding-right: 14px; border-right: 1px solid var(--mp-border); }
+.ins-total strong { font-size: 26px; font-weight: 800; color: var(--mp-ink); }
+.ins-total .up { display: inline-flex; align-items: center; gap: 3px; font-size: 16px; font-weight: 800; }
+.legend { display: flex; flex-direction: column; gap: 8px; margin: 0; padding: 0; list-style: none; font-size: 13px; }
+.legend li { display: inline-flex; align-items: center; gap: 8px; }
+.sw { width: 12px; height: 12px; border-radius: 3px; display: inline-block; }
+.act-bar { height: 14px; border-radius: 3px; }
+.act-bar > span { border-radius: 3px; background: #5b2be0; }
+
+.events { display: flex; flex-direction: column; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.events button { display: flex; align-items: center; gap: 12px; width: 100%; padding: 9px 12px; border: 1px solid var(--mp-border); border-radius: 8px; background: #fff; font: inherit; font-size: 13.5px; text-align: left; color: var(--mp-ink); cursor: pointer; }
+.events button:hover { border-color: var(--mp-accent-border); background: #faf8ff; }
+.events strong { min-width: 18px; font-size: 16px; }
+.ev-ic--amber { color: #d97706; }
+.ev-ic--red { color: #dc2626; }
+.ev-ic--blue { color: #1d4ed8; }

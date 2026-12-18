@@ -1,0 +1,77 @@
+/* SLA Engine: pieces shared by the four SLA pages (tab bar, header controls, pills). */
+
+/* ===== Tab bar ===== */
+.sla-tabs { display: flex; gap: 4px; overflow-x: auto; padding: 0 2px; background: #fff; border: 1px solid var(--mp-border); border-radius: 12px; }
+.sla-tab { flex: 1 0 auto; display: inline-flex; align-items: center; justify-content: center; gap: 8px; padding: 13px 16px; border: 0; border-radius: 10px 10px 0 0; background: none; font: inherit; font-size: 14px; font-weight: 700; color: #2a1fa8; text-decoration: none; white-space: nowrap; cursor: pointer; }
+.sla-tab lucide-icon { color: var(--mp-accent); }
+.sla-tab:hover { background: var(--mp-accent-soft); }
+.sla-tab.active { background: var(--mp-accent); color: #fff; }
+.sla-tab.active lucide-icon { color: #fff; }
+
+/* ===== Header controls ===== */
+.range-pick { position: relative; display: inline-flex; align-items: center; gap: 8px; height: 40px; padding: 0 10px; border: 1px solid var(--mp-control); border-radius: 8px; background: #fff; cursor: pointer; }
+.range-pick lucide-icon { color: var(--mp-ink); pointer-events: none; }
+.range-pick select { appearance: none; border: 0; background: none; padding-right: 22px; font: inherit; font-size: 13.5px; font-weight: 600; color: var(--mp-ink); cursor: pointer; }
+.range-pick select:focus { outline: none; }
+.range-pick:focus-within { outline: 2px solid var(--mp-accent-border); }
+.range-pick .caret { position: absolute; right: 10px; }
+.export-wrap { position: relative; }
+.export-menu { top: 46px; right: 0; min-width: 210px; }
+.refresh-btn { width: 40px; height: 40px; border: 1px solid var(--mp-control); background: #fff; color: var(--mp-accent); }
+.refresh-btn.spin lucide-icon { animation: sla-spin 0.7s linear; }
+@keyframes sla-spin { to { transform: rotate(360deg); } }
+
+/* ===== Pills used across the SLA tables ===== */
+.pill--lilac { background: #efe9ff; color: #3b2a84; border-color: #ddd2fb; }
+.pill--rose { background: #fde8ec; color: #b4233c; border-color: #f7c6d0; }
+.pill--grey { background: #f0eff4; color: #6b6880; border-color: #e2e0ea; }
+.pill--red { color: #c81e1e; }
+.pill--amber { background: #fff1c7; color: #8a5a00; }
+
+/* Shared table bits */
+.ref { color: #2a1fa8; font-weight: 700; text-decoration: underline; }
+.ref:hover { color: var(--mp-accent); }
+.time { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.time lucide-icon { color: var(--mp-ink); }
+.time.bad, .time.bad lucide-icon { color: #dc2626; }
+.time.warn, .time.warn lucide-icon { color: #d97706; }
+.time.good lucide-icon { color: #16a34a; }
+.owner { display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; }
+.owner .avatar { width: 28px; height: 28px; font-size: 11px; background: #5b2aa8; color: #fff; }
+.card-head .count { color: var(--mp-ink); }
+.view-toggle { display: inline-flex; gap: 2px; }
+.view-toggle .icon-btn { width: 34px; height: 34px; color: #2a1fa8; }
+.view-toggle .icon-btn.on { background: var(--mp-accent-soft); color: var(--mp-accent); }
+.select-sm.flat { min-width: 120px; }
+.label-inline { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 600; color: var(--mp-ink); }
+.actions-cell { position: relative; white-space: nowrap; }
+.actions-cell .menu { right: 0; top: 32px; }
+.drawer-body .form-grid { align-items: start; }
+.inline-checks { display: flex; flex-wrap: wrap; gap: 8px 16px; padding-top: 6px; }
+.refreshed { font-size: 12px; color: var(--mp-muted); }
+
+@media (max-width: 1280px) {
+  .sla-tab { flex: 0 0 auto; font-size: 13px; padding: 11px 12px; }
+}
+
+/* Priority column bars */
+.pbars { display: flex; gap: 8px; padding-bottom: 22px; box-sizing: border-box; }
+.pbars-axis { display: flex; flex-direction: column; justify-content: space-between; font-size: 12px; color: var(--mp-ink); text-align: right; }
+.pbars-plot { flex: 1; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; align-items: end; height: 100%; border-bottom: 1px solid var(--mp-border); }
+.pbar { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; height: 100%; }
+.pbar b { font-size: 14px; color: var(--mp-ink); margin-bottom: 4px; }
+.pbar-fill { width: 72%; border-radius: 4px 4px 0 0; }
+.pbar small { position: absolute; bottom: -20px; font-size: 13px; font-weight: 600; color: var(--mp-ink); }
+
+/*
+ * SLA Engine pages: card rows follow the space the page really has (sidebar included). Three-card rows become the
+ * first card full width with the other two side by side underneath; two-card rows stack when narrow.
+ */
+.mk { container: sla / inline-size; }
+@container sla (max-width: 1500px) {
+  .row.row--3 { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }
+  .row.row--3 > :first-child { grid-column: 1 / -1; }
+}
+@container sla (max-width: 1000px) {
+  .row, .row.row--3 { grid-template-columns: minmax(0, 1fr) !important; }
+}

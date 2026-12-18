@@ -1,0 +1,19 @@
+/* Event-Based page */
+.ne-form { display: grid; grid-template-columns: 120px minmax(0, 1fr); align-items: center; gap: 10px 12px; font-size: 13.5px; }
+.ne-form > label { font-weight: 500; color: var(--mp-ink); }
+.ne-prio--High { background: #fde8e8; color: #dc2626; font-weight: 600; }
+.ne-prio--Medium { background: #fff4dc; color: #b45309; font-weight: 600; }
+.ne-prio--Low { background: #e6f7ec; color: #15803d; font-weight: 600; }
+
+.ne-conds { display: flex; flex-direction: column; gap: 8px; padding: 10px; border-radius: 10px; background: #f6f3ff; }
+.ne-cond { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.ne-cond .select-sm { height: 32px; min-width: 0; }
+.ne-cond select.select-sm:first-child { flex: 1 1 110px; }
+.ne-op { width: 54px; }
+.ne-val { flex: 1 1 80px; width: 80px; }
+.ne-win { width: 84px; }
+.ne-and { font-size: 12px; font-weight: 800; color: var(--mp-ink); }
+
+.ne-actions-grid { display: grid; grid-template-columns: 90px minmax(0, 1fr); align-items: center; gap: 8px 12px; }
+.ne-actions-grid datalist { display: none; }
+.vtl .vtl-dot.ne-dot-bad { border-color: #dc2626; background: #fde8e8; }

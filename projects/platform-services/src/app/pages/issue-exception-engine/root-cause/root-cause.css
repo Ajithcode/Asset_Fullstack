@@ -1,0 +1,46 @@
+/* Root Cause (RCA) page */
+.rca-grid { grid-template-columns: minmax(250px, 0.8fr) minmax(0, 1.9fr) minmax(300px, 1fr); }
+.mb { margin-bottom: 10px; }
+.full { width: 100%; }
+.icon-btn.on { background: var(--mp-accent-soft); }
+.sec-h { display: flex; align-items: center; gap: 8px; margin: 16px 0 10px; font-size: 15px; font-weight: 800; color: var(--mp-accent); }
+.sec-h:first-child { margin-top: 0; }
+.sec-h lucide-icon { color: var(--mp-accent); }
+.kvs { grid-template-columns: 120px minmax(0, 1fr); }
+
+/* Fishbone: 3 bone columns + head; rows = top causes, top bones, spine, bottom bones, bottom causes */
+.fishbone { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)) 130px; grid-template-rows: auto 44px 6px 44px auto; column-gap: 12px; padding: 4px 0; }
+.fb-cat { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.fb-label { display: inline-flex; align-items: center; gap: 6px; align-self: flex-start; padding: 4px 12px; border-radius: 6px; background: #ece6ff; color: var(--mp-ink); font-size: 13px; font-weight: 700; }
+.fb-label lucide-icon { color: var(--mp-accent); }
+.fb-cat ul { margin: 0; padding-left: 18px; font-size: 12.5px; color: var(--mp-text); }
+.fb-bone { width: 100%; height: 44px; }
+.fb-bone line { stroke: #2a1fa8; stroke-width: 2.5; vector-effect: non-scaling-stroke; }
+.fb-spine { position: relative; align-self: center; height: 3px; background: #2a1fa8; margin-right: 6px; }
+.fb-spine::after { content: ''; position: absolute; right: -8px; top: -6px; border-left: 10px solid #2a1fa8; border-top: 7.5px solid transparent; border-bottom: 7.5px solid transparent; }
+.fb-head { grid-column: 4; grid-row: 1 / 6; align-self: center; padding: 12px 10px; border-radius: 8px; background: var(--mp-accent); color: #fff; font-size: 14px; font-weight: 800; text-align: center; }
+
+/* 5 whys */
+.whys { width: 100%; border-collapse: collapse; font-size: 13px; }
+.whys td { padding: 5px 8px; border-bottom: 1px solid #f0eef6; }
+.why-tag { display: inline-block; padding: 3px 10px; border-radius: 5px; background: #4318ff; color: #fff; font-size: 12.5px; font-weight: 700; white-space: nowrap; }
+.tbl .control { height: 34px; }
+
+/* Contributing factors */
+.factor-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.factor-box { display: flex; flex-direction: column; gap: 6px; padding: 10px; border: 1px solid var(--mp-border); border-radius: 10px; }
+.factor-list { margin: 0; padding: 0; list-style: none; font-size: 12.5px; }
+.factor-list li { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 2px 0; }
+.factor-input { height: 36px; width: auto; flex: 1 1 200px; }
+.kv-table.big th, .kv-table.big td { padding: 10px 12px; font-size: 14px; }
+
+@media (max-width: 1400px) {
+  .rca-grid { grid-template-columns: minmax(240px, 0.8fr) minmax(0, 2fr); }
+  .rca-grid > :last-child { grid-column: 1 / -1; }
+}
+@media (max-width: 760px) {
+  .fishbone { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; row-gap: 10px; }
+  .fishbone > * { grid-column: 1 !important; grid-row: auto !important; }
+  .fb-bone, .fb-spine { display: none; }
+  .factor-grid { grid-template-columns: minmax(0, 1fr); }
+}

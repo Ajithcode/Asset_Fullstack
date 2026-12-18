@@ -1,0 +1,73 @@
+.card-title.big { font-size: 19px; color: #2a1fa8; }
+.card-desc { margin: 4px 0 14px; font-size: 13.5px; color: var(--mp-ink); }
+.sub-title { display: flex; align-items: center; gap: 7px; margin: 16px 0 8px; font-size: 14.5px; font-weight: 700; color: var(--mp-ink); }
+.sub-title.accent { margin-top: 4px; color: #2a1fa8; }
+.sub-title.accent lucide-icon { color: var(--mp-accent); }
+.stack.tight { gap: 9px; }
+.top-gap { margin-top: 14px; }
+.form-actions { justify-content: flex-end; }
+.narrow { max-width: 760px; }
+.mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12.5px; }
+.pw { max-width: 320px; margin-left: 24px; }
+
+/* Export format tiles */
+.formats { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; }
+.fmt { position: relative; display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 14px 4px 10px; border: 1px solid var(--mp-border); border-radius: 10px; background: #fff; font: inherit; font-size: 12.5px; color: var(--mp-muted); cursor: pointer; }
+.fmt b { font-size: 14px; color: var(--mp-ink); }
+.fmt:hover { border-color: var(--mp-accent-border); }
+.fmt.on { border: 2px solid var(--mp-accent); background: var(--mp-accent-soft); }
+.fmt-check { position: absolute; top: -7px; right: -7px; display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; border-radius: 50%; background: var(--mp-accent); color: #fff; border: 2px solid #fff; }
+.fmt--pdf .fmt-ico { color: #dc2626; }
+.fmt--xlsx .fmt-ico { color: #16a34a; }
+.fmt--csv .fmt-ico { color: #7c3aed; }
+.fmt--docx .fmt-ico { color: #2563eb; }
+.fmt--pptx .fmt-ico { color: #ea580c; }
+
+.export-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 16px; }
+.export-actions .btn { min-width: 150px; }
+.recent { margin-top: 8px; border-top: 1px solid var(--mp-border); }
+.recent-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 0; font-size: 13px; }
+
+/* API card */
+.api-tabs { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; margin-bottom: 14px; }
+.api-tabs button { display: inline-flex; align-items: center; justify-content: center; gap: 7px; height: 38px; border: 1px solid var(--mp-border); border-radius: 8px; background: #fff; font: inherit; font-size: 13.5px; font-weight: 600; color: var(--mp-accent); cursor: pointer; white-space: nowrap; }
+.api-tabs button.on { background: var(--mp-accent); border-color: var(--mp-accent); color: #fff; }
+.method { display: inline-block; min-width: 52px; padding: 2px 8px; border-radius: 4px; font-size: 11.5px; font-weight: 800; text-align: center; }
+.method--GET { background: #e8f8ee; color: #15803d; }
+.method--POST { background: #e3ebff; color: #1d4ed8; }
+.method--PUT { background: #fff4dc; color: #b45309; }
+.method--DELETE { background: #fde8e8; color: #dc2626; }
+.details { padding: 10px 12px; border-radius: 10px; background: var(--mp-bg-soft); }
+.logs { max-height: 360px; overflow-y: auto; }
+
+.sample { margin-top: 14px; }
+.code-wrap { position: relative; }
+.copy { position: absolute; top: 10px; right: 10px; }
+.code { margin: 0; padding: 14px 16px; border-radius: 10px; background: #1c1b2e; color: #f1f0f8; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px; line-height: 1.6; overflow-x: auto; white-space: pre; }
+.secret { white-space: pre-wrap; word-break: break-all; }
+
+.inline-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px 14px; align-items: end; margin-bottom: 14px; padding: 12px; border-radius: 10px; background: var(--mp-bg-soft); }
+
+@media (max-width: 640px) {
+  .formats { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .api-tabs { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+/* Cards size their insides by their own width (the sidebar takes room, so screen-width rules come too late) */
+.ex-card { container: ex-card / inline-size; }
+.api-card { container: api-card / inline-size; }
+.fmt b { max-width: 100%; overflow-wrap: break-word; text-align: center; }
+.api-ov { grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); }
+
+/* Export Format tiles: 3 per row when the card is narrow, so "PowerPoint" stays inside its tile */
+@container ex-card (max-width: 620px) {
+  .formats { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+
+/* API card: endpoints table and Integration Details stack; tabs go 2 per row when tight */
+@container api-card (max-width: 900px) {
+  .api-ov { grid-template-columns: minmax(0, 1fr); }
+}
+@container api-card (max-width: 700px) {
+  .api-tabs { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}

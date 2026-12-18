@@ -10,5 +10,6 @@
 	"trackingIot": "http://localhost:4209/remoteEntry.json",
 	"wipOperations": "http://localhost:4210/remoteEntry.json",
 	"inspection": "http://localhost:4211/remoteEntry.json",
-	"maintenance": "http://localhost:4212/remoteEntry.json"
+	"maintenance": "http://localhost:4212/remoteEntry.json",
+	"platformServices": "http://localhost:4215/remoteEntry.json"
 }

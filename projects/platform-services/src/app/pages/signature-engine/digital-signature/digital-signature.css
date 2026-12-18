@@ -1,0 +1,46 @@
+/* Digital Signature */
+.kpi-action { display: flex; align-items: center; padding: 0 16px; background: #fff; border: 1px solid var(--mp-border); border-radius: 12px; }
+.btn-lg { height: 48px; padding: 0 22px; font-size: 15px; }
+.req-kvs { gap: 14px 18px; font-size: 13.5px; }
+.req-kvs dt, .req-kvs dd { padding-bottom: 10px; border-bottom: 1px solid #f0eef6; }
+.req-kvs .link { display: inline-flex; align-items: center; gap: 6px; }
+.actions-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.actions-grid .btn { height: 44px; white-space: normal; text-align: center; line-height: 1.15; }
+.pg { padding: 4px 10px; border: 1px solid var(--mp-border); border-radius: 6px; font-size: 13px; }
+.doc-card.fs { position: fixed; inset: 20px; z-index: 3001; overflow: auto; }
+
+/* Signature boxes on the mock document */
+.sig-boxes { position: absolute; left: 30px; right: 30px; bottom: 74px; display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
+.sig-box { position: relative; display: flex; flex-direction: column; gap: 1px; padding: 8px 10px; border: 1px solid #d9d4ea; border-radius: 6px; background: #fff; font-size: 11px; color: #1c1442; }
+.sig-cap { font-weight: 600; }
+.sig-script { margin: 2px 0; font-family: 'Brush Script MT', 'Segoe Script', 'Lucida Handwriting', cursive; font-size: 24px; color: #1e3a8a; line-height: 1.1; white-space: nowrap; overflow: hidden; }
+.sig-ok { position: absolute; right: 8px; top: 26px; color: #16a34a; }
+.sig-wait { margin: 8px 0; font-style: italic; color: #b45309; }
+.sig-box small { color: #6b6880; }
+
+.signers { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; font-size: 13px; }
+.signers li { display: flex; align-items: flex-start; gap: 12px; }
+.signers li.arrow { padding: 2px 0 2px 6px; color: #2a1fa8; }
+.sn { display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto; width: 26px; height: 26px; border-radius: 50%; background: #2a1fa8; color: #fff; font-size: 12.5px; font-weight: 800; }
+.sig-state { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; font-size: 12px; }
+.esig { grid-template-columns: minmax(130px, max-content) minmax(0, 1fr); gap: 8px 16px; font-size: 13px; }
+.esig dd.between { gap: 6px; }
+.audit { display: flex; flex-direction: column; gap: 12px; margin: 0; padding: 0; list-style: none; font-size: 13px; }
+.audit li { position: relative; display: grid; grid-template-columns: 14px 130px minmax(0, 1fr); gap: 10px; align-items: center; }
+.audit li:not(:last-child)::after { content: ''; position: absolute; left: 5px; top: 16px; height: 22px; width: 2px; background: #c4b5fd; }
+.audit .dot { width: 10px; height: 10px; border-radius: 50%; background: #2a1fa8; }
+.signer-row { display: flex; align-items: flex-start; gap: 10px; }
+.signer-row .sn { margin-top: 28px; }
+.signer-row .icon-btn { margin-top: 26px; }
+@media (max-width: 640px) {
+  .actions-grid { grid-template-columns: minmax(0, 1fr); }
+  .audit li { grid-template-columns: 14px minmax(0, 1fr); }
+  .audit li > span:last-child { grid-column: 2; }
+}
+
+/* Summary cards + main action button: cards stay on one row, button without the white box */
+.kpi-row { align-items: center; --kpi-min: 150px; }
+.kpi-action { padding: 0; background: none; border: 0; border-radius: 0; justify-content: flex-end; }
+@media (max-width: 1100px) {
+  .kpi-action { padding: 0; justify-content: flex-end; }
+}

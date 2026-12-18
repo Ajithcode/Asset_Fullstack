@@ -1,0 +1,148 @@
+@switch (kind) {
+  @case ('access-policy') {
+    <section class="card">
+      <div class="card-head">
+        <h2 class="card-title">Access Policy Rules <small>{{ enabledRules() }} of {{ rules().length }} enabled</small></h2>
+        <button type="button" class="btn btn-primary btn-sm" (click)="startRule()"><lucide-icon [img]="Plus" [size]="16" />Add Rule</button>
+      </div>
+      <div class="toolbar">
+        <div class="search"><input type="search" placeholder="Search rules or roles…" [ngModel]="ruleSearch()" (ngModelChange)="ruleSearch.set($event)" aria-label="Search rules" /></div>
+        <select class="select-sm" [ngModel]="ruleType()" (ngModelChange)="ruleType.set($event)" aria-label="Rule type">
+          <option value="">All Types</option>
+          @for (t of policyTypes; track t) { <option [value]="t">{{ t }}</option> }
+        </select>
+      </div>
+      @if (adding) {
+        <div class="inline-form">
+          <label class="field grow"><span class="field-label">Rule Name <span class="req">*</span></span>
+            <input class="control" [class.invalid]="ruleTried && !ruleDraft.name.trim()" [(ngModel)]="ruleDraft.name" placeholder="e.g. Block weekend access" />
+            @if (ruleTried && !ruleDraft.name.trim()) { <span class="field-error">Rule name is required</span> }
+          </label>
+          <label class="field"><span class="field-label">Type</span>
+            <select class="control" [(ngModel)]="ruleDraft.type">@for (t of policyTypes; track t) { <option [value]="t">{{ t }}</option> }</select>
+          </label>
+          <label class="field"><span class="field-label">Applies To</span>
+            <select class="control" [(ngModel)]="ruleDraft.appliesTo">@for (r of roleNames; track r) { <option [value]="r">{{ r }}</option> }</select>
+          </label>
+          <label class="field"><span class="field-label">Effect</span>
+            <select class="control" [(ngModel)]="ruleDraft.effect"><option value="Allow">Allow</option><option value="Deny">Deny</option></select>
+          </label>
+          <div class="inline-form-actions">
+            <button type="button" class="btn btn-outline btn-sm" (click)="adding = false">Cancel</button>
+            <button type="button" class="btn btn-primary btn-sm" (click)="saveRule()">Save Rule</button>
+          </div>
+        </div>
+      }
+      <div class="table-scroll">
+        <table class="tbl">
+          <thead><tr><th>Rule</th><th>Type</th><th>Applies To</th><th>Effect</th><th>Enabled</th><th></th></tr></thead>
+          <tbody>
+            @for (r of filteredRules(); track r.id) {
+              <tr>
+                <td><strong>{{ r.name }}</strong><span class="cell-sub">{{ r.id }}</span></td>
+                <td>{{ r.type }}</td>
+                <td>{{ r.appliesTo }}</td>
+                <td><span class="status" [class]="'status status--' + (r.effect === 'Allow' ? 'green' : 'red')">{{ r.effect }}</span></td>
+                <td><label class="switch"><input type="checkbox" [checked]="r.enabled" (change)="toggleRule(r)" [attr.aria-label]="'Enable ' + r.name" /><span class="track"></span></label></td>
+                <td><button type="button" class="icon-btn" (click)="deleteRule(r)" [attr.aria-label]="'Delete ' + r.name"><lucide-icon [img]="Trash2" [size]="16" /></button></td>
+              </tr>
+            } @empty { <tr><td colspan="6" class="empty">No rules match.</td></tr> }
+          </tbody>
+        </table>
+      </div>
+    </section>
+  }
+
+  @case ('authentication') {
+    <section class="card">
+      <div class="card-head">
+        <h2 class="card-title">Authentication Settings</h2>
+        <div class="inline">
+          <button type="button" class="btn btn-outline btn-sm" (click)="resetAuth()">Cancel</button>
+          <button type="button" class="btn btn-primary btn-sm" (click)="saveAuth()">Save Changes</button>
+        </div>
+      </div>
+      <div class="form-grid">
+        <div class="form-section">Multi-factor Authentication</div>
+        <div class="field span-2">
+          <label class="switch"><input type="checkbox" [(ngModel)]="auth.mfaRequired" /><span class="track"></span>Require MFA for all users</label>
+          <div class="inline method-list">
+            <label class="check"><input type="checkbox" [(ngModel)]="auth.authenticatorApp" [disabled]="!auth.mfaRequired" />Authenticator app</label>
+            <label class="check"><input type="checkbox" [(ngModel)]="auth.smsOtp" [disabled]="!auth.mfaRequired" />SMS one-time code</label>
+            <label class="check"><input type="checkbox" [(ngModel)]="auth.emailOtp" [disabled]="!auth.mfaRequired" />Email one-time code</label>
+            <label class="check"><input type="checkbox" [(ngModel)]="auth.biometric" [disabled]="!auth.mfaRequired" />Biometric (device)</label>
+          </div>
+          @if (authTried && authErrors().mfaRequired) { <span class="field-error">{{ authErrors().mfaRequired }}</span> }
+        </div>
+        <label class="field"><span class="field-label">Single Sign-On Provider</span>
+          <select class="control" [(ngModel)]="auth.sso">@for (p of ssoProviders; track p) { <option [value]="p">{{ p }}</option> }</select>
+        </label>
+        <label class="field"><span class="field-label">Session Timeout (minutes) <span class="req">*</span></span>
+          <input class="control" type="number" [(ngModel)]="auth.sessionTimeout" [class.invalid]="authTried && authErrors().sessionTimeout" />
+          @if (authTried && authErrors().sessionTimeout) { <span class="field-error">{{ authErrors().sessionTimeout }}</span> }
+        </label>
+        <div class="form-section">Password Policy</div>
+        <label class="field"><span class="field-label">Minimum Length <span class="req">*</span></span>
+          <input class="control" type="number" [(ngModel)]="auth.minLength" [class.invalid]="authTried && authErrors().minLength" />
+          @if (authTried && authErrors().minLength) { <span class="field-error">{{ authErrors().minLength }}</span> }
+        </label>
+        <label class="field"><span class="field-label">Expiry (days) <span class="req">*</span></span>
+          <input class="control" type="number" [(ngModel)]="auth.expiryDays" [class.invalid]="authTried && authErrors().expiryDays" />
+          @if (authTried && authErrors().expiryDays) { <span class="field-error">{{ authErrors().expiryDays }}</span> }
+        </label>
+        <div class="field span-2">
+          <label class="switch"><input type="checkbox" [(ngModel)]="auth.complexity" /><span class="track"></span>Require upper/lower case, number and symbol</label>
+        </div>
+        <div class="form-section">Account Lockout</div>
+        <label class="field"><span class="field-label">Failed Attempts Before Lock <span class="req">*</span></span>
+          <input class="control" type="number" [(ngModel)]="auth.lockoutAttempts" [class.invalid]="authTried && authErrors().lockoutAttempts" />
+          @if (authTried && authErrors().lockoutAttempts) { <span class="field-error">{{ authErrors().lockoutAttempts }}</span> }
+        </label>
+        <label class="field"><span class="field-label">Lock Duration (minutes) <span class="req">*</span></span>
+          <input class="control" type="number" [(ngModel)]="auth.lockoutMinutes" [class.invalid]="authTried && authErrors().lockoutMinutes" />
+          @if (authTried && authErrors().lockoutMinutes) { <span class="field-error">{{ authErrors().lockoutMinutes }}</span> }
+        </label>
+      </div>
+    </section>
+  }
+
+  @case ('security-settings') {
+    <section class="card">
+      <div class="card-head">
+        <h2 class="card-title">Security Settings</h2>
+        <div class="inline">
+          <button type="button" class="btn btn-outline btn-sm" (click)="resetSec()">Cancel</button>
+          <button type="button" class="btn btn-primary btn-sm" (click)="saveSec()">Save Changes</button>
+        </div>
+      </div>
+      <div class="form-grid">
+        <div class="form-section">Trusted IP Ranges</div>
+        <div class="field span-2">
+          <div class="chips">
+            @for (ip of sec.allowlist; track ip) {
+              <span class="chip">{{ ip }}<button type="button" (click)="removeIp(ip)" [attr.aria-label]="'Remove ' + ip"><lucide-icon [img]="X" [size]="14" /></button></span>
+            } @empty { <span class="muted">No restriction: all IP addresses are allowed.</span> }
+          </div>
+          <div class="inline">
+            <input class="control ip-input" [(ngModel)]="newIp" placeholder="10.20.0.0/16" (keydown.enter)="addIp()" aria-label="IP range" [class.invalid]="ipError" />
+            <button type="button" class="btn btn-outline btn-sm" (click)="addIp()"><lucide-icon [img]="Plus" [size]="16" />Add</button>
+          </div>
+          @if (ipError) { <span class="field-error">{{ ipError }}</span> }
+        </div>
+        <div class="form-section">Devices & Sessions</div>
+        <div class="field span-2 stack-sm">
+          <label class="switch"><input type="checkbox" [(ngModel)]="sec.approveNewDevices" /><span class="track"></span>Approve new devices before first login</label>
+          <label class="switch"><input type="checkbox" [(ngModel)]="sec.notifyPrivilegeChange" /><span class="track"></span>Notify security team on privilege changes</label>
+          <label class="switch"><input type="checkbox" [(ngModel)]="sec.maskPersonalData" /><span class="track"></span>Mask personal data (Emirates ID, mobile) for non-HR roles</label>
+        </div>
+        <label class="field"><span class="field-label">Concurrent Sessions per User <span class="req">*</span></span>
+          <input class="control" type="number" [(ngModel)]="sec.concurrentSessions" [class.invalid]="secTried && secError()" />
+          @if (secTried && secError()) { <span class="field-error">{{ secError() }}</span> }
+        </label>
+        <label class="field"><span class="field-label">Audit Log Retention</span>
+          <select class="control" [(ngModel)]="sec.retentionDays">@for (d of retentionOptions; track d) { <option [value]="d">{{ d }} days</option> }</select>
+        </label>
+      </div>
+    </section>
+  }
+}

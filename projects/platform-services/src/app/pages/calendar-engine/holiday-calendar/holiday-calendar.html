@@ -1,0 +1,234 @@
+<div class="mk" (click)="closeMenus()">
+  <mk-page-head [crumbs]="crumbs" [title]="title" [subtitle]="subtitle" [icon]="I.CalendarDays">
+    <label class="hsel"><span>Year</span>
+      <select class="control" [ngModel]="year()" (ngModelChange)="setYear(+$event)">
+        @for (y of years; track y) { <option [value]="y">{{ y }}</option> }
+      </select>
+    </label>
+    <label class="hsel"><span>Country / Region</span>
+      <select class="control" [ngModel]="country()" (ngModelChange)="setCountry($event)">
+        @for (c of countries; track c) { <option [value]="c">{{ c }}</option> }
+      </select>
+    </label>
+    <button type="button" class="btn btn-primary" (click)="addHoliday()"><lucide-icon [img]="I.Plus" [size]="18" />Add Holiday</button>
+  </mk-page-head>
+
+  <cal-tabs [tabs]="tabs" [active]="view()" (pick)="view.set($event)" />
+
+  @if (view() === 'holiday') {
+    <mk-kpis [items]="kpis()" />
+
+    <div class="row hc-layout">
+      <!-- Holiday list -->
+      <section class="card">
+        <div class="list-head">
+          <h2 class="panel-title"><lucide-icon [img]="I.CalendarDays" [size]="22" />Holiday List ({{ filtered().length }})</h2>
+          <label class="search">
+            <lucide-icon [img]="I.Search" [size]="16" />
+            <input type="search" placeholder="Search holiday..." [ngModel]="search()" (ngModelChange)="setFilter('search', $event)" aria-label="Search holidays" />
+          </label>
+          <select class="select-sm" [ngModel]="typeFilter()" (ngModelChange)="setFilter('typeFilter', $event)" aria-label="Holiday type">
+            <option value="">All Types</option>
+            @for (t of types; track t) { <option [value]="t">{{ t }}</option> }
+          </select>
+          <span class="more">
+            <button type="button" class="filter-btn" [class.on]="!!statusFilter()" (click)="$event.stopPropagation(); filterOpen.set(!filterOpen())" aria-label="Status filter"><lucide-icon [img]="I.Funnel" [size]="18" /></button>
+            @if (filterOpen()) {
+              <div class="menu" role="menu" (click)="$event.stopPropagation()">
+                <button type="button" [class.on]="statusFilter() === ''" (click)="setStatus('')">All statuses</button>
+                <button type="button" [class.on]="statusFilter() === 'Active'" (click)="setStatus('Active')">Active only</button>
+                <button type="button" [class.on]="statusFilter() === 'Cancelled'" (click)="setStatus('Cancelled')">Cancelled only</button>
+              </div>
+            }
+          </span>
+        </div>
+
+        @if (checked().size) {
+          <div class="bulk">
+            {{ checked().size }} selected – highlighted on the overview
+            <button type="button" class="btn btn-sm btn-outline" (click)="bulk('cancel')">Cancel holidays</button>
+            <button type="button" class="btn btn-sm btn-outline c-bad" (click)="bulk('delete')">Delete</button>
+            <button type="button" class="link" (click)="clearChecked()">Clear</button>
+          </div>
+        }
+
+        <div class="table-scroll">
+          <table class="tbl">
+            <thead>
+              <tr>
+                <th class="chk"><input type="checkbox" [checked]="allPageChecked()" (change)="toggleAllPage()" aria-label="Select all on page" /></th>
+                <th>Date</th><th>Holiday Name</th><th>Type</th><th>Applicable To</th><th>Status</th><th></th>
+              </tr>
+            </thead>
+            <tbody>
+              @for (h of paged(); track h.id) {
+                <tr class="clickable" [class.selected]="h.id === selectedId() || checked().has(h.id)" (click)="select(h)">
+                  <td class="chk" (click)="$event.stopPropagation()"><input type="checkbox" [checked]="checked().has(h.id)" (change)="toggleCheck(h.id)" [attr.aria-label]="'Select ' + h.name" /></td>
+                  <td class="nowrap">{{ dayLabel(h.date) }}</td>
+                  <td>{{ h.name }}</td>
+                  <td><span class="pill" [class]="'pill ' + typePill[h.type]">{{ h.type }}</span></td>
+                  <td>{{ h.applicableTo.join(', ') }}</td>
+                  <td><span class="status" [class]="'status status--' + (h.status === 'Active' ? 'green' : 'red')"><lucide-icon [img]="I.CircleCheck" [size]="14" />{{ h.status }}</span></td>
+                  <td class="menu-cell" (click)="$event.stopPropagation()">
+                    <button type="button" class="icon-btn" (click)="toggleMenu(h.id, $event)" aria-label="More actions"><lucide-icon [img]="I.EllipsisVertical" [size]="18" /></button>
+                    @if (menuFor() === h.id) {
+                      <div class="menu" role="menu">
+                        <button type="button" (click)="startEdit(h)">Edit</button>
+                        <button type="button" (click)="duplicate(h)">Duplicate</button>
+                        @if (h.status === 'Active') { <button type="button" (click)="setStatusOf(h, 'Cancelled')">Cancel holiday</button> }
+                        @else { <button type="button" (click)="setStatusOf(h, 'Active')">Reinstate</button> }
+                        <button type="button" class="c-bad" (click)="remove(h.id)">Delete</button>
+                      </div>
+                    }
+                  </td>
+                </tr>
+              } @empty {
+                <tr><td colspan="7" class="empty">No holidays for {{ country() }} in {{ year() }} match the filters.</td></tr>
+              }
+            </tbody>
+          </table>
+        </div>
+
+        <div class="pager">
+          <span>{{ rangeLabel() }}</span>
+          <div class="pages">
+            <button type="button" [disabled]="page() <= 1" (click)="goPage(page() - 1)" aria-label="Previous page"><lucide-icon [img]="I.ChevronLeft" [size]="16" /></button>
+            @for (p of pageNumbers(); track p) { <button type="button" [class.on]="p === page()" (click)="goPage(p)">{{ p }}</button> }
+            <button type="button" [disabled]="page() >= totalPages()" (click)="goPage(page() + 1)" aria-label="Next page"><lucide-icon [img]="I.ChevronRight" [size]="16" /></button>
+          </div>
+          <label class="flabel">Rows per page:
+            <select class="select-sm" [ngModel]="pageSize()" (ngModelChange)="pageSize.set(+$event); page.set(1)">
+              <option [value]="5">5</option><option [value]="10">10</option><option [value]="20">20</option>
+            </select>
+          </label>
+        </div>
+      </section>
+
+      <div class="stack">
+        <!-- Holiday details -->
+        <section class="card">
+          <div class="between">
+            <h2 class="panel-title"><lucide-icon [img]="I.CalendarDays" [size]="22" />{{ mode() === 'new' ? 'New Holiday' : 'Holiday Details' }}</h2>
+            @if (mode() === 'view' && selected(); as s) {
+              <div class="inline">
+                <button type="button" class="btn btn-sm btn-accent-outline" (click)="startEdit()"><lucide-icon [img]="I.Pencil" [size]="14" />Edit</button>
+                <button type="button" class="btn btn-sm btn-accent-outline" (click)="duplicate(s)"><lucide-icon [img]="I.Copy" [size]="14" />Duplicate</button>
+                <button type="button" class="btn btn-sm btn-del" (click)="confirmDelete.set(true)"><lucide-icon [img]="I.Trash2" [size]="14" />Delete</button>
+              </div>
+            } @else if (mode() !== 'view') {
+              <span class="pill pill--purple">{{ mode() === 'new' ? 'Creating' : 'Editing' }}</span>
+            }
+          </div>
+          @if (confirmDelete() && selected(); as s) {
+            <div class="confirm">Delete "{{ s.name }}"? It will be removed from all linked calendars.
+              <button type="button" class="btn btn-sm btn-danger" (click)="remove(s.id)">Delete</button>
+              <button type="button" class="btn btn-sm btn-outline" (click)="confirmDelete.set(false)">Cancel</button>
+            </div>
+          }
+
+          @if (selected() || mode() === 'new') {
+            <fieldset class="hform" [disabled]="mode() === 'view'">
+              <div class="hgrid">
+                <label class="field"><span class="field-label">Holiday Name <span class="req">*</span></span>
+                  <input class="control" [class.invalid]="tried() && errors()['name']" [ngModel]="form().name" (ngModelChange)="patch({ name: $event })" />
+                  @if (tried() && errors()['name']) { <span class="field-error">{{ errors()['name'] }}</span> }</label>
+                <label class="field"><span class="field-label">Holiday Date <span class="req">*</span></span>
+                  <input class="control" type="date" [class.invalid]="tried() && errors()['date']" [ngModel]="form().date" (ngModelChange)="patch({ date: $event })" />
+                  @if (form().date) { <span class="field-hint">{{ dayLabel(form().date) }}</span> }
+                  @if (tried() && errors()['date']) { <span class="field-error">{{ errors()['date'] }}</span> }</label>
+                <label class="field"><span class="field-label">Type <span class="req">*</span></span>
+                  <select class="control type-sel" [class.invalid]="tried() && errors()['type']" [ngModel]="form().type" (ngModelChange)="patch({ type: $event })">
+                    <option value="">Select type</option>
+                    @for (t of types; track t) { <option [value]="t">{{ t }} Holiday</option> }
+                  </select>
+                  @if (tried() && errors()['type']) { <span class="field-error">{{ errors()['type'] }}</span> }</label>
+              </div>
+              <div class="field">
+                <span class="field-label">Applicable To <span class="req">*</span></span>
+                <div class="app-row">
+                  @for (o of applicableOptions(); track o) {
+                    <label class="check"><input type="checkbox" [checked]="form().applicableTo.includes(o)" (change)="toggleApplicable(o)" />{{ o }}</label>
+                  }
+                </div>
+                @if (tried() && errors()['applicableTo']) { <span class="field-error">{{ errors()['applicableTo'] }}</span> }
+              </div>
+              <label class="desc-row"><span class="field-label">Description</span>
+                <textarea class="control area" rows="2" [ngModel]="form().description" (ngModelChange)="patch({ description: $event })"></textarea></label>
+            </fieldset>
+            @if (mode() !== 'view') {
+              <div class="inline end">
+                <button type="button" class="btn btn-outline" (click)="cancel()">Cancel</button>
+                <button type="button" class="btn btn-primary" (click)="save()">{{ mode() === 'new' ? 'Add Holiday' : 'Save' }}</button>
+              </div>
+            }
+          } @else {
+            <p class="empty">No holiday selected.</p>
+          }
+        </section>
+
+        <div class="dtabs" role="tablist">
+          @for (t of bottomTabs; track t) { <button type="button" class="dtab" [class.active]="bottomTab() === t" (click)="bottomTab.set(t)">{{ t }}</button> }
+        </div>
+
+        <div class="row bottom-row">
+          <section class="card">
+            @switch (bottomTab()) {
+              @case ('Applicability') {
+                <h3 class="panel-title sm"><lucide-icon [img]="I.CalendarDays" [size]="20" />Calendar Assignments ({{ assignments().length }})</h3>
+                <table class="tbl tbl-compact">
+                  <thead><tr><th>Calendar</th><th>Scope</th><th>Status</th></tr></thead>
+                  <tbody>
+                    @for (c of assignments(); track c.code) {
+                      <tr><td>{{ c.name }}</td><td>{{ c.scope }}</td><td><span class="status status--green"><lucide-icon [img]="I.CircleCheck" [size]="14" />Assigned</span></td></tr>
+                    } @empty { <tr><td colspan="3" class="empty">Not applied to any calendar – see Linked Calendars.</td></tr> }
+                  </tbody>
+                </table>
+              }
+              @case ('Linked Calendars') {
+                <h3 class="panel-title sm">Linked Calendars</h3>
+                <p class="muted small">Tick a working calendar to apply this holiday to it.</p>
+                <ul class="link-list">
+                  @for (c of calendars(); track c.code) {
+                    <li><label class="check"><input type="checkbox" [checked]="isLinked(c.code)" [disabled]="!selected()" (change)="toggleLink(c.code)" />{{ c.name }}</label>
+                      <span class="cell-sub">{{ c.scope }} · {{ c.status }}</span></li>
+                  }
+                </ul>
+              }
+              @case ('Audit History') {
+                <h3 class="panel-title sm">Audit History</h3>
+                <ul class="vtl">
+                  @for (a of selected()?.audit ?? []; track $index) {
+                    <li class="done"><span class="vtl-dot"></span><div>{{ a.text }}<span class="cell-sub">{{ stampLabel(a.at) }} · {{ a.by }}</span></div></li>
+                  } @empty { <li>No history yet.</li> }
+                </ul>
+              }
+            }
+          </section>
+
+          <!-- Year overview -->
+          <section class="card">
+            <h3 class="panel-title sm"><lucide-icon [img]="I.CalendarDays" [size]="20" />{{ year() }} Holiday Overview</h3>
+            <div class="month-head">
+              <button type="button" class="icon-btn" (click)="shiftMini(-1)" aria-label="Previous month"><lucide-icon [img]="I.ChevronLeft" [size]="18" /></button>
+              <h3 class="mini-label">{{ miniLabel() }}</h3>
+              <button type="button" class="icon-btn" (click)="shiftMini(1)" aria-label="Next month"><lucide-icon [img]="I.ChevronRight" [size]="18" /></button>
+            </div>
+            <div class="mgrid mini">
+              @for (w of weekdays; track w) { <span class="wd">{{ w }}</span> }
+              @for (c of miniCells(); track c.key) {
+                @if (c.inMonth) {
+                  <button type="button" class="mday" [class.holiday]="!!c.holiday && !c.strong" [class.strong-sel]="c.strong" [disabled]="!c.holiday"
+                    (click)="pickMini(c.holiday)" [title]="c.holiday ? c.holiday.name : dayLabel(c.key)">{{ c.day }}</button>
+                } @else { <span></span> }
+              }
+            </div>
+          </section>
+        </div>
+      </div>
+    </div>
+  } @else {
+    <cal-engine-views [view]="view()" />
+  }
+</div>
+
+<mk-toast />

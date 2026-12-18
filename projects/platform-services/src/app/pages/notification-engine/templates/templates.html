@@ -1,0 +1,438 @@
+<div class="mk" (click)="menuId.set(null)">
+  <mk-page-head [crumbs]="crumbs" title="Notification Templates" [icon]="icons.ClipboardList"
+    subtitle="Create and manage reusable notification message templates for Email, SMS and In-App channels.">
+    <button type="button" class="btn btn-primary" (click)="openCreate()"><lucide-icon [img]="icons.Plus" [size]="18" />Create Template</button>
+  </mk-page-head>
+
+  <mk-kpis [items]="kpis()" />
+
+  <ne-tabs [tabs]="tabs" home="templates" [active]="tab()" (select)="selectTab($event)" />
+
+  @switch (tab()) {
+    <!-- ===== Templates (design) ===== -->
+    @case ('templates') {
+      <div class="row ne-split">
+        <section class="card">
+          <div class="ne-toolbar">
+            <div class="search">
+              <lucide-icon [img]="icons.Search" [size]="16" />
+              <input type="search" placeholder="Search template (name, code, subject)…" aria-label="Search templates" [ngModel]="query()" (ngModelChange)="setFilter('query', $event)" />
+            </div>
+            <label class="inline">Channel:
+              <select class="select-sm" [ngModel]="channel()" (ngModelChange)="setFilter('channel', $event)">
+                <option value="All">All Channels</option>
+                @for (c of channelList; track c) { <option [value]="c">{{ c }}</option> }
+              </select>
+            </label>
+            <label class="inline">Category:
+              <select class="select-sm" [ngModel]="category()" (ngModelChange)="setFilter('category', $event)">
+                <option value="All">All Categories</option>
+                @for (c of categories(); track c.name) { <option [value]="c.name">{{ c.name }}</option> }
+              </select>
+            </label>
+            <label class="inline">Status:
+              <select class="select-sm" [ngModel]="status()" (ngModelChange)="setFilter('status', $event)">
+                <option value="All">All</option><option>Active</option><option>Draft</option><option>Archived</option>
+              </select>
+            </label>
+            <div class="ne-views">
+              <button type="button" class="icon-btn" title="Export CSV" aria-label="Export CSV" (click)="exportCsv()"><lucide-icon [img]="icons.Download" [size]="18" /></button>
+              <button type="button" class="icon-btn" [class.on]="view() === 'list'" title="List view" aria-label="List view" (click)="view.set('list')"><lucide-icon [img]="icons.List" [size]="20" /></button>
+              <button type="button" class="icon-btn" [class.on]="view() === 'grid'" title="Grid view" aria-label="Grid view" (click)="view.set('grid')"><lucide-icon [img]="icons.LayoutGrid" [size]="20" /></button>
+            </div>
+          </div>
+
+          @if (checked().size) {
+            <div class="ne-bulk">
+              {{ checked().size }} selected
+              <button type="button" class="btn btn-outline btn-sm" (click)="bulk('Active')">Activate</button>
+              <button type="button" class="btn btn-outline btn-sm" (click)="bulk('Archived')">Archive</button>
+              <button type="button" class="btn btn-danger btn-sm" (click)="bulk('delete')">Delete</button>
+              <button type="button" class="link" (click)="clearChecked()">Clear</button>
+            </div>
+          }
+          @if (confirmId(); as cid) {
+            <div class="confirm" style="margin-bottom: 10px">
+              Delete {{ cid }}? This cannot be undone.
+              <button type="button" class="btn btn-danger btn-sm" (click)="remove(cid)">Delete</button>
+              <button type="button" class="btn btn-outline btn-sm" (click)="confirmId.set(null)">Cancel</button>
+            </div>
+          }
+
+          @if (view() === 'list') {
+            <div class="table-scroll">
+              <table class="tbl">
+                <thead>
+                  <tr>
+                    <th class="ne-check"><input type="checkbox" aria-label="Select all" [checked]="allChecked()" (change)="toggleAll($any($event.target).checked)" /></th>
+                    <th>Template Code</th><th>Template Name</th><th>Channel</th><th>Category</th><th>Subject / Message (Preview)</th><th>Status</th><th>Last Updated</th><th>Actions</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  @for (t of rows(); track t.code) {
+                    <tr class="clickable" [class.selected]="t.code === selectedCode()" (click)="select(t)">
+                      <td class="ne-check" (click)="$event.stopPropagation()">
+                        <input type="checkbox" [attr.aria-label]="'Select ' + t.code" [checked]="checked().has(t.code)" (change)="toggleCheck(t.code, $any($event.target).checked); select(t)" />
+                      </td>
+                      <td><a class="link" href="" (click)="$event.preventDefault()">{{ t.code }}</a></td>
+                      <td class="ne-name">{{ t.name }}</td>
+                      <td><span class="ne-chpill"><ne-channels [channels]="[t.channel]" [labels]="true" /></span></td>
+                      <td><span [class]="modulePill(t.category)">{{ t.category }}</span></td>
+                      <td class="ne-wrap">{{ previewOf(t) }}</td>
+                      <td><span [class]="statusPill(t.status)">{{ t.status }}</span></td>
+                      <td class="nowrap">{{ t.lastUpdated }}</td>
+                      <td class="ne-actions menu-cell" (click)="$event.stopPropagation()">
+                        <button type="button" class="icon-btn" title="Edit" [attr.aria-label]="'Edit ' + t.code" (click)="openEdit(t)"><lucide-icon [img]="icons.Pencil" [size]="16" /></button>
+                        <button type="button" class="icon-btn" title="More" aria-label="More actions" (click)="menuId.set(menuId() === t.code ? null : t.code)"><lucide-icon [img]="icons.EllipsisVertical" [size]="16" /></button>
+                        @if (menuId() === t.code) {
+                          <div class="menu">
+                            <button type="button" (click)="select(t); detailTab.set('Content')">Edit content</button>
+                            <button type="button" (click)="duplicate(t)">Duplicate</button>
+                            @if (t.status !== 'Active') { <button type="button" (click)="setStatus(t, 'Active')">Activate</button> }
+                            @if (t.status !== 'Archived') { <button type="button" (click)="setStatus(t, 'Archived')">Archive</button> }
+                            <button type="button" class="c-bad" (click)="confirmId.set(t.code); menuId.set(null)">Delete</button>
+                          </div>
+                        }
+                      </td>
+                    </tr>
+                  } @empty {
+                    <tr><td colspan="9" class="empty">No templates match the filters.</td></tr>
+                  }
+                </tbody>
+              </table>
+            </div>
+          } @else {
+            <div class="ne-grid">
+              @for (t of rows(); track t.code) {
+                <button type="button" class="ne-gcard" [class.selected]="t.code === selectedCode()" (click)="select(t)">
+                  <span class="between"><span class="link">{{ t.code }}</span><span [class]="statusPill(t.status)">{{ t.status }}</span></span>
+                  <strong>{{ t.name }}</strong>
+                  <span class="inline"><ne-channels [channels]="[t.channel]" [labels]="true" /><span [class]="modulePill(t.category)">{{ t.category }}</span></span>
+                  <span class="muted">{{ previewOf(t) }}</span>
+                </button>
+              } @empty {
+                <p class="empty">No templates match the filters.</p>
+              }
+            </div>
+          }
+          <ne-pager [total]="filtered().length" [(page)]="page" [(size)]="size" />
+        </section>
+
+        <!-- Detail panel -->
+        <section class="card">
+          <div class="card-head">
+            <h2 class="card-title"><lucide-icon [img]="icons.ClipboardList" [size]="22" />Template Details</h2>
+            @if (selected(); as s) {
+              <button type="button" class="btn btn-accent-outline btn-sm" (click)="openEdit(s)"><lucide-icon [img]="icons.Pencil" [size]="14" />Edit</button>
+            }
+          </div>
+          @if (selected(); as s) {
+            <div class="ne-detail-head">
+              <h3>{{ s.name }}</h3>
+              <span [class]="'status status--' + (s.status === 'Active' ? 'green' : s.status === 'Draft' ? 'amber' : 'grey')"><lucide-icon [img]="icons.CircleCheck" [size]="14" />{{ s.status }}</span>
+            </div>
+            <div class="ne-dtabs" role="tablist">
+              @for (t of detailTabs; track t) {
+                <button type="button" class="utab" role="tab" [class.active]="detailTab() === t" [attr.aria-selected]="detailTab() === t" (click)="detailTab.set(t)">{{ t }}</button>
+              }
+            </div>
+
+            @switch (detailTab()) {
+              @case ('General') {
+                <dl class="ne-kv">
+                  <dt>Template Code</dt><dd class="strong">{{ s.code }}</dd>
+                  <dt>Template Name</dt><dd>{{ s.name }}</dd>
+                  <dt>Channel</dt><dd><ne-channels [channels]="[s.channel]" [labels]="true" /></dd>
+                  <dt>Category</dt><dd><span [class]="modulePill(s.category)">{{ s.category }}</span></dd>
+                  <dt>Version</dt><dd>v{{ s.version }}</dd>
+                  <dt>Status</dt><dd><span [class]="statusPill(s.status)">{{ s.status }}</span></dd>
+                  <dt>Last Updated</dt><dd>{{ s.lastUpdated }}</dd>
+                </dl>
+              }
+              @case ('Content') {
+                <div class="stack" style="gap: 10px">
+                  <div class="ne-row"><span class="field-label">Channel</span><ne-channels [channels]="[s.channel]" [labels]="true" /></div>
+                  @if (s.channel !== 'SMS') {
+                    <label class="ne-row">
+                      <span class="field-label">{{ s.channel === 'Email' ? 'Subject' : 'Title' }} <span class="req">*</span></span>
+                      <span class="field">
+                        <input class="control" [class.invalid]="contentSubmitted() && contentErrors().subject" [(ngModel)]="contentSubject" />
+                        @if (contentSubmitted() && contentErrors().subject) { <span class="field-error">{{ s.channel === 'Email' ? 'Subject' : 'Title' }} is required</span> }
+                      </span>
+                    </label>
+                  }
+
+                  @if (s.channel === 'Email') {
+                    <span class="field-label">Message (Email Template)</span>
+                    <div class="ne-toolbar-rt" (mousedown)="$event.target !== fontSel && $event.target !== sizeSel && $event.preventDefault()">
+                      <select #fontSel class="select-sm" aria-label="Font" [(ngModel)]="font" (ngModelChange)="format('fontName', $event)">
+                        @for (f of fonts; track f) { <option>{{ f }}</option> }
+                      </select>
+                      <select #sizeSel class="select-sm" aria-label="Font size" [(ngModel)]="fontSize">
+                        @for (z of fontSizes; track z) { <option [ngValue]="z">{{ z }}</option> }
+                      </select>
+                      <button type="button" class="icon-btn" title="Bold" aria-label="Bold" (click)="format('bold')"><lucide-icon [img]="icons.Bold" [size]="16" /></button>
+                      <button type="button" class="icon-btn" title="Italic" aria-label="Italic" (click)="format('italic')"><lucide-icon [img]="icons.Italic" [size]="16" /></button>
+                      <button type="button" class="icon-btn" title="Underline" aria-label="Underline" (click)="format('underline')"><lucide-icon [img]="icons.Underline" [size]="16" /></button>
+                      <button type="button" class="icon-btn" title="Align left" aria-label="Align left" (click)="format('justifyLeft')"><lucide-icon [img]="icons.TextAlignStart" [size]="16" /></button>
+                      <button type="button" class="icon-btn" title="Center" aria-label="Center" (click)="format('justifyCenter')"><lucide-icon [img]="icons.TextAlignCenter" [size]="16" /></button>
+                      <button type="button" class="icon-btn" title="Bulleted list" aria-label="Bulleted list" (click)="format('insertUnorderedList')"><lucide-icon [img]="icons.List" [size]="16" /></button>
+                      <button type="button" class="icon-btn" title="Insert link" aria-label="Insert link" (click)="addLink()"><lucide-icon [img]="icons.Link" [size]="16" /></button>
+                    </div>
+                    <div class="ne-email">
+                      <div class="ne-email-banner">Asset360</div>
+                      <div #editor class="ne-editor" contenteditable="true" role="textbox" aria-multiline="true" aria-label="Email message"
+                        [style.font-family]="font" [style.font-size.px]="fontSize" [innerHTML]="editorSeed()" (input)="onEditorInput(editor)"></div>
+                      @if (previewRows().length) {
+                        <table class="ne-email-table">
+                          @for (r of previewRows(); track r.token) { <tr><td>{{ r.label }}</td><td>{{ '{' + '{' + r.token + '}' + '}' }}</td></tr> }
+                        </table>
+                      }
+                      <div class="center"><button type="button" class="btn btn-primary btn-sm ne-email-cta">{{ s.category === 'Maintenance' ? 'View Work Order' : 'Open in Asset360' }}</button></div>
+                    </div>
+                  } @else {
+                    <label class="field">
+                      <span class="field-label">Message <span class="req">*</span></span>
+                      <textarea class="control" rows="5" [class.invalid]="contentSubmitted() && contentErrors().body" [ngModel]="contentBody()" (ngModelChange)="contentBody.set($event)"></textarea>
+                      <span class="field-hint">{{ bodyLength() }} characters@if (s.channel === 'SMS') { · {{ bodyLength() > 160 ? 'multi-part SMS' : '1 SMS segment' }} }</span>
+                    </label>
+                  }
+                  @if (contentSubmitted() && contentErrors().body) { <span class="field-error">Message is required</span> }
+                  <div class="ne-foot">
+                    <button type="button" class="btn btn-outline btn-sm" (click)="sendTest()">Send Test</button>
+                    <button type="button" class="btn btn-outline btn-sm" (click)="cancelContent()">Cancel</button>
+                    <button type="button" class="btn btn-primary btn-sm" (click)="saveContent()">Save</button>
+                  </div>
+                </div>
+              }
+              @case ('Placeholders') {
+                <p class="field-label" style="margin: 0 0 6px">Used in this template</p>
+                <div class="chips" style="margin-bottom: 14px">
+                  @for (t of usedTokens(); track t) {
+                    <span class="chip" [title]="placeholderOf(t)?.description ?? ''">{{ '{' + '{' + t + '}' + '}' }}</span>
+                  } @empty { <span class="muted">No placeholders used.</span> }
+                </div>
+                <p class="field-label" style="margin: 0 0 6px">Insert a placeholder</p>
+                <ul class="ne-ph-list">
+                  @for (p of placeholders(); track p.token) {
+                    <li>
+                      <span><strong>{{ p.label }}</strong><span class="cell-sub">e.g. {{ p.sample }}</span></span>
+                      <button type="button" class="btn btn-accent-outline btn-sm" (click)="insertToken(p.token)">Insert</button>
+                    </li>
+                  }
+                </ul>
+              }
+              @case ('Usage') {
+                <div class="tiles" style="--tiles: 2; margin-bottom: 14px">
+                  <div class="tile"><span class="tile-label">Used by rules</span><span class="tile-box">{{ s.usedBy.length }}</span></div>
+                  <div class="tile"><span class="tile-label">Sent (last 30 days)</span><span class="tile-box good">{{ s.sentLast30.toLocaleString('en-US') }}</span></div>
+                </div>
+                <ul class="ne-ph-list">
+                  @for (r of s.usedBy; track r) { <li><span>{{ r }}</span><span class="pill pill--green">Linked</span></li> }
+                  @empty { <li class="muted">Not used by any notification rule yet.</li> }
+                </ul>
+              }
+            }
+          } @else {
+            <p class="empty">Select a template to see its details.</p>
+          }
+        </section>
+      </div>
+    }
+
+    <!-- ===== Template Library ===== -->
+    @case ('library') {
+      <section class="card">
+        <div class="card-head"><h2 class="card-title">Template Library <small>ready-made starters – pick one to create a draft</small></h2></div>
+        <div class="ne-grid">
+          @for (l of library; track l.name) {
+            <div class="ne-gcard" style="cursor: default">
+              <span class="between"><strong>{{ l.name }}</strong><ne-channels [channels]="[l.channel]" /></span>
+              <span><span [class]="modulePill(l.category)">{{ l.category }}</span></span>
+              <span class="muted">{{ l.description }}</span>
+              <span class="ne-lib-preview">{{ l.subject || stripTags(l.body) }}</span>
+              <button type="button" class="btn btn-accent-outline btn-sm" (click)="openCreate(l)"><lucide-icon [img]="icons.Plus" [size]="14" />Use Template</button>
+            </div>
+          }
+        </div>
+      </section>
+    }
+
+    <!-- ===== Categories ===== -->
+    @case ('categories') {
+      <div class="row" style="grid-template-columns: minmax(0, 2fr) minmax(280px, 1fr)">
+        <section class="card">
+          <div class="card-head"><h2 class="card-title">Categories <small>{{ categories().length }}</small></h2></div>
+          <div class="table-scroll">
+            <table class="tbl">
+              <thead><tr><th>Category</th><th>Description</th><th class="num">Templates</th><th class="num">Active</th><th>Actions</th></tr></thead>
+              <tbody>
+                @for (c of categoryRows(); track c.name) {
+                  <tr>
+                    <td><span [class]="modulePill(c.name)">{{ c.name }}</span></td>
+                    <td>{{ c.description || '–' }}</td>
+                    <td class="num"><button type="button" class="link" (click)="filterByCategory(c.name)">{{ c.total }}</button></td>
+                    <td class="num">{{ c.active }}</td>
+                    <td><button type="button" class="link c-bad" (click)="removeCategory(c.name)">Remove</button></td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        </section>
+        <form class="card stack" (ngSubmit)="addCategory()">
+          <h2 class="card-title">Add Category</h2>
+          <label class="field"><span class="field-label">Name <span class="req">*</span></span>
+            <input class="control" name="catName" [class.invalid]="categorySubmitted() && !!categoryError()" [(ngModel)]="newCategory.name" />
+            @if (categorySubmitted() && categoryError()) { <span class="field-error">{{ categoryError() }}</span> }
+          </label>
+          <label class="field"><span class="field-label">Description</span>
+            <textarea class="control" name="catDesc" rows="3" [(ngModel)]="newCategory.description"></textarea>
+          </label>
+          <div class="ne-foot"><button type="submit" class="btn btn-primary btn-sm"><lucide-icon [img]="icons.Plus" [size]="14" />Add Category</button></div>
+        </form>
+      </div>
+    }
+
+    <!-- ===== Placeholders ===== -->
+    @case ('placeholders') {
+      <section class="card">
+        <div class="card-head"><h2 class="card-title">Placeholders <small>tokens replaced with record values when a notification is sent</small></h2></div>
+        <div class="ne-toolbar">
+          <div class="search">
+            <lucide-icon [img]="icons.Search" [size]="16" />
+            <input type="search" placeholder="Search placeholder…" aria-label="Search placeholders" [ngModel]="placeholderQuery()" (ngModelChange)="placeholderQuery.set($event)" />
+          </div>
+        </div>
+        <div class="table-scroll">
+          <table class="tbl">
+            <thead><tr><th>Token</th><th>Label</th><th>Description</th><th>Sample Value</th><th>Module</th><th>Copy</th></tr></thead>
+            <tbody>
+              @for (p of placeholders(); track p.token) {
+                <tr>
+                  <td><code class="ne-code">{{ '{' + '{' + p.token + '}' + '}' }}</code></td>
+                  <td>{{ p.label }}</td>
+                  <td>{{ p.description }}</td>
+                  <td>{{ p.sample }}</td>
+                  <td><span [class]="modulePill(p.module)">{{ p.module }}</span></td>
+                  <td><button type="button" class="icon-btn" title="Copy" [attr.aria-label]="'Copy ' + p.token" (click)="copyToken(p.token)"><lucide-icon [img]="icons.Copy" [size]="16" /></button></td>
+                </tr>
+              } @empty {
+                <tr><td colspan="6" class="empty">No placeholders match the search.</td></tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      </section>
+    }
+
+    <!-- ===== Version History ===== -->
+    @case ('versions') {
+      <section class="card">
+        <div class="card-head"><h2 class="card-title">Version History</h2></div>
+        <div class="ne-toolbar">
+          <div class="search">
+            <lucide-icon [img]="icons.Search" [size]="16" />
+            <input type="search" placeholder="Search by template code, user or note…" aria-label="Search versions" [ngModel]="versionQuery()" (ngModelChange)="versionQuery.set($event)" />
+          </div>
+        </div>
+        <div class="table-scroll">
+          <table class="tbl">
+            <thead><tr><th>Template Code</th><th>Version</th><th>Changed By</th><th>Date</th><th>Change Note</th><th>Actions</th></tr></thead>
+            <tbody>
+              @for (v of versionRows(); track v.code + v.version + v.date) {
+                <tr>
+                  <td class="strong">{{ v.code }}</td>
+                  <td>v{{ v.version }} @if (isCurrent(v)) { <span class="pill pill--green">Current</span> }</td>
+                  <td>{{ v.changedBy }}</td>
+                  <td class="nowrap">{{ v.date }}</td>
+                  <td>{{ v.note }}</td>
+                  <td>@if (!isCurrent(v)) { <button type="button" class="btn btn-accent-outline btn-sm" (click)="restore(v)">Restore</button> }</td>
+                </tr>
+              } @empty {
+                <tr><td colspan="6" class="empty">No versions match the search.</td></tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      </section>
+    }
+
+    <!-- ===== Import / Export ===== -->
+    @case ('import') {
+      <div class="row cols-2">
+        <section class="card stack">
+          <h2 class="card-title"><lucide-icon [img]="icons.Download" [size]="18" />Export Templates</h2>
+          <p class="muted" style="margin: 0">Download templates as CSV for review or for loading into another environment.</p>
+          <label class="field"><span class="field-label">Channel</span>
+            <select class="control" [(ngModel)]="exportChannel">
+              <option value="All">All Channels</option>
+              @for (c of channelList; track c) { <option [value]="c">{{ c }}</option> }
+            </select>
+          </label>
+          <div><button type="button" class="btn btn-primary" (click)="exportCsv(exportChannel)"><lucide-icon [img]="icons.Download" [size]="16" />Export CSV</button></div>
+        </section>
+        <section class="card stack">
+          <h2 class="card-title"><lucide-icon [img]="icons.Upload" [size]="18" />Import Templates</h2>
+          <p class="muted" style="margin: 0">Imported templates are added as new records. Required columns: Template Name, Channel, Message.</p>
+          <pre class="ne-pre">{{ csvSample }}</pre>
+          <div class="inline">
+            <button type="button" class="btn btn-outline btn-sm" (click)="copySample()"><lucide-icon [img]="icons.Copy" [size]="14" />Copy Sample</button>
+            <button type="button" class="btn btn-primary btn-sm" (click)="importInput.click()"><lucide-icon [img]="icons.Upload" [size]="14" />Choose CSV File</button>
+            <input #importInput type="file" accept=".csv,text/csv" hidden (change)="importCsv($event)" />
+          </div>
+          @if (lastImport()) { <div class="note">{{ lastImport() }}</div> }
+        </section>
+      </div>
+    }
+  }
+
+  <!-- ===== Create / edit drawer ===== -->
+  @if (drawerOpen()) {
+    <div class="backdrop" (click)="drawerOpen.set(false)"></div>
+    <form class="drawer" role="dialog" aria-modal="true" aria-labelledby="ne-tpl-title" (ngSubmit)="saveTemplate()">
+      <div class="drawer-head">
+        <h2 id="ne-tpl-title" class="grow">{{ editingCode() ? 'Edit Template ' + editingCode() : 'Create Template' }}</h2>
+        <button type="button" class="icon-btn" aria-label="Close" (click)="drawerOpen.set(false)"><lucide-icon [img]="icons.X" [size]="18" /></button>
+      </div>
+      <div class="drawer-body">
+        <div class="form-grid">
+          <label class="field span-2"><span class="field-label">Template Name <span class="req">*</span></span>
+            <input class="control" name="name" [class.invalid]="submitted() && formErrors().name" [(ngModel)]="form.name" />
+            @if (submitted() && formErrors().name) { <span class="field-error">Template name is required</span> }
+          </label>
+          <label class="field"><span class="field-label">Channel <span class="req">*</span></span>
+            <select class="control" name="channel" [disabled]="!!editingCode()" [(ngModel)]="form.channel">@for (c of channelList; track c) { <option [value]="c">{{ c }}</option> }</select>
+          </label>
+          <label class="field"><span class="field-label">Category <span class="req">*</span></span>
+            <select class="control" name="category" [class.invalid]="submitted() && formErrors().category" [(ngModel)]="form.category">
+              <option value="">Select category…</option>
+              @for (c of categories(); track c.name) { <option [value]="c.name">{{ c.name }}</option> }
+            </select>
+            @if (submitted() && formErrors().category) { <span class="field-error">Choose a category</span> }
+          </label>
+          @if (form.channel !== 'SMS') {
+            <label class="field span-2"><span class="field-label">{{ form.channel === 'Email' ? 'Subject' : 'Title' }} <span class="req">*</span></span>
+              <input class="control" name="subject" [class.invalid]="submitted() && formErrors().subject" [(ngModel)]="form.subject" />
+              @if (submitted() && formErrors().subject) { <span class="field-error">{{ form.channel === 'Email' ? 'Subject' : 'Title' }} is required</span> }
+            </label>
+          }
+          <label class="field span-2"><span class="field-label">Message <span class="req">*</span></span>
+            <textarea class="control" name="body" rows="5" [class.invalid]="submitted() && formErrors().body" [(ngModel)]="form.body"></textarea>
+            <span class="field-hint">Use placeholders such as {{ '{' + '{WO_No}' + '}' }}. Rich formatting can be added on the Content tab.</span>
+            @if (submitted() && formErrors().body) { <span class="field-error">Message is required</span> }
+          </label>
+          <label class="field"><span class="field-label">Status</span>
+            <select class="control" name="status" [(ngModel)]="form.status"><option>Draft</option><option>Active</option><option>Archived</option></select>
+          </label>
+        </div>
+      </div>
+      <div class="drawer-foot">
+        <button type="button" class="btn btn-outline" (click)="drawerOpen.set(false)">Cancel</button>
+        <button type="submit" class="btn btn-primary">{{ editingCode() ? 'Save Changes' : 'Create Template' }}</button>
+      </div>
+    </form>
+  }
+
+  <mk-toast />
+</div>

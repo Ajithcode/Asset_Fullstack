@@ -1,0 +1,9 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "assets360-platform-services",
+  "compatibility_date": "2026-08-18",
+  "assets": {
+    "directory": "dist/platform-services/browser",
+    "not_found_handling": "single-page-application"
+  }
+}

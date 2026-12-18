@@ -1,0 +1,234 @@
+@switch (view) {
+  @case ('rules') {
+    <div class="row" style="grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr)">
+      <mk-card title="Priority Targets" [icon]="icons.Target" note="(default per priority)">
+        <div card-actions class="inline">
+          <button type="button" class="btn btn-outline btn-sm" (click)="resetTargets()"><lucide-icon [img]="icons.Undo2" [size]="15" />Cancel</button>
+          <button type="button" class="btn btn-primary btn-sm" (click)="saveTargets()"><lucide-icon [img]="icons.Save" [size]="15" />Save</button>
+        </div>
+        <div class="table-scroll">
+          <table class="tbl">
+            <thead>
+              <tr><th>Priority</th><th>Response Target</th><th>Resolution Target</th><th>At Risk at</th><th>Pause on Hold</th></tr>
+            </thead>
+            <tbody>
+              @for (t of targetDraft(); track t.priority; let i = $index) {
+                <tr>
+                  <td><span [class]="'pill pill--' + priorityTone(t.priority)">{{ t.priority }}</span></td>
+                  <td>
+                    <div class="dur">
+                      <input class="control" type="number" min="1" [ngModel]="t.respVal" (ngModelChange)="patchTarget(i, { respVal: $event })" [attr.aria-label]="t.priority + ' response target'" />
+                      <select class="control" [ngModel]="t.respUnit" (ngModelChange)="patchTarget(i, { respUnit: $event })" aria-label="Unit">
+                        @for (u of units; track u) { <option [value]="u">{{ u }}</option> }
+                      </select>
+                    </div>
+                  </td>
+                  <td>
+                    <div class="dur">
+                      <input class="control" type="number" min="1" [ngModel]="t.resVal" (ngModelChange)="patchTarget(i, { resVal: $event })" [attr.aria-label]="t.priority + ' resolution target'" />
+                      <select class="control" [ngModel]="t.resUnit" (ngModelChange)="patchTarget(i, { resUnit: $event })" aria-label="Unit">
+                        @for (u of units; track u) { <option [value]="u">{{ u }}</option> }
+                      </select>
+                    </div>
+                  </td>
+                  <td>
+                    <div class="input-suffix pct">
+                      <input class="control" type="number" min="10" max="100" [ngModel]="t.atRisk" (ngModelChange)="patchTarget(i, { atRisk: $event })" [attr.aria-label]="t.priority + ' at-risk threshold'" />
+                      <span>%</span>
+                    </div>
+                  </td>
+                  <td>
+                    <label class="switch"><input type="checkbox" [ngModel]="t.pauseOnHold" (ngModelChange)="patchTarget(i, { pauseOnHold: $event })" /><span class="track"></span></label>
+                  </td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+        @for (e of targetErrors(); track e) { <p class="field-error">{{ e }}</p> }
+        <p class="muted hint">An SLA turns <b>At Risk</b> once the threshold share of the target has elapsed. "Pause on Hold" stops the clock while a record waits on the requester or parts.</p>
+      </mk-card>
+
+      <mk-card title="Policy Targets" [icon]="icons.Clock" [note]="'(' + policyRows().length + ')'">
+        <div card-actions class="search compact">
+          <lucide-icon [img]="icons.Search" [size]="16" />
+          <input type="search" placeholder="Search policy…" [ngModel]="policySearch()" (ngModelChange)="policySearch.set($event)" aria-label="Search policies" />
+        </div>
+        <div class="table-scroll scroll-y">
+          <table class="tbl tbl-compact">
+            <thead><tr><th>SLA Name</th><th>Priority</th><th>Response</th><th>Resolution</th><th>Status</th></tr></thead>
+            <tbody>
+              @for (p of policyRows(); track p.id) {
+                <tr>
+                  <td><span class="strong">{{ p.name }}</span><span class="cell-sub">{{ p.service }}</span></td>
+                  <td><span [class]="'pill pill--' + priorityTone(p.priority)">{{ p.priority }}</span></td>
+                  <td class="nowrap">{{ fmtDur(p.response) }}</td>
+                  <td class="nowrap">{{ fmtDur(p.resolution) }}</td>
+                  <td><span [class]="'pill pill--' + slaStatusTone(p.status)">{{ p.status }}</span></td>
+                </tr>
+              } @empty {
+                <tr><td colspan="5" class="empty">No policies match "{{ policySearch() }}"</td></tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      </mk-card>
+    </div>
+  }
+
+  @case ('applicability') {
+    <div class="row" style="grid-template-columns: minmax(0, 2.2fr) minmax(0, 1fr)">
+      <mk-card title="Applicability Matrix" [icon]="icons.Network" note="(record types each SLA policy applies to)">
+        <div card-actions class="inline">
+          <button type="button" class="btn btn-outline btn-sm" (click)="resetApplicability()"><lucide-icon [img]="icons.Undo2" [size]="15" />Cancel</button>
+          <button type="button" class="btn btn-primary btn-sm" (click)="saveApplicability()"><lucide-icon [img]="icons.Save" [size]="15" />Save</button>
+        </div>
+        @if (applySubmitted() && applyMissing().length) {
+          <p class="field-error">Every policy needs at least one record type ({{ applyMissing().length }} without).</p>
+        }
+        <div class="table-scroll scroll-y tall">
+          <table class="tbl tbl-compact">
+            <thead>
+              <tr>
+                <th>SLA Name</th><th>Business Service</th>
+                @for (t of recordTypes; track t) { <th class="center">{{ t }}</th> }
+              </tr>
+            </thead>
+            <tbody>
+              @for (p of policies(); track p.id) {
+                <tr [class.invalid-row]="applySubmitted() && !applyCount(p.id)">
+                  <td><span class="strong">{{ p.name }}</span>@if (p.status !== 'Active') { <span class="cell-sub">{{ p.status }}</span> }</td>
+                  <td>{{ p.service }}</td>
+                  @for (t of recordTypes; track t) {
+                    <td class="center">
+                      <input type="checkbox" [checked]="applies(p.id, t)" (change)="toggleApply(p.id, t)" [attr.aria-label]="p.name + ' applies to ' + t" />
+                    </td>
+                  }
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      </mk-card>
+      <mk-card title="Coverage" [icon]="icons.Target" note="(active policies)">
+        <div class="stack">
+          @for (c of coverage(); track c.type) {
+            <div class="hbar-row">
+              <span class="strong">{{ c.type }}</span>
+              <div class="bar"><span [style.width.%]="c.pct"></span></div>
+              <b>{{ c.count }}</b>
+            </div>
+          }
+          <p class="note">Records without a matching policy fall back to the default priority targets from SLA Rules &amp; Targets.</p>
+        </div>
+      </mk-card>
+    </div>
+  }
+
+  @case ('escalation') {
+    <mk-card title="Escalation Matrix" [icon]="icons.Workflow" note="(triggered by % of the SLA target elapsed)">
+      <div class="table-scroll">
+        <table class="tbl">
+          <thead><tr><th>Level</th><th>Trigger</th><th>Notify</th><th>Channel</th><th>Action</th><th></th></tr></thead>
+          <tbody>
+            @for (l of levels(); track l.level) {
+              <tr>
+                <td><span class="lvl">L{{ l.level }}</span></td>
+                <td><span [class]="'pill pill--' + (l.trigger < 100 ? 'amber' : 'red')">{{ l.trigger }}% of target</span></td>
+                <td class="strong">{{ l.notify }}</td>
+                <td>{{ l.channel }}</td>
+                <td>{{ l.action }}</td>
+                <td class="right"><button type="button" class="icon-btn" (click)="removeLevel(l.level)" [attr.aria-label]="'Remove level ' + l.level"><lucide-icon [img]="icons.Trash2" [size]="16" /></button></td>
+              </tr>
+            } @empty {
+              <tr><td colspan="6" class="empty">No escalation levels yet</td></tr>
+            }
+          </tbody>
+        </table>
+      </div>
+      <h3 class="sub-title">Add Level {{ levels().length + 1 }}</h3>
+      <div class="add-grid">
+        <label class="field">
+          <span class="field-label">Trigger (% of target) <span class="req">*</span></span>
+          <div class="input-suffix"><input class="control" type="number" min="1" [class.invalid]="levelSubmitted() && levelErrors().trigger" [ngModel]="newLevel().trigger" (ngModelChange)="patchLevel({ trigger: $event })" /><span>%</span></div>
+          @if (levelSubmitted() && levelErrors().trigger) { <span class="field-error">{{ levelErrors().trigger }}</span> }
+        </label>
+        <label class="field">
+          <span class="field-label">Notify <span class="req">*</span></span>
+          <select class="control" [class.invalid]="levelSubmitted() && levelErrors().notify" [ngModel]="newLevel().notify" (ngModelChange)="patchLevel({ notify: $event })">
+            <option value="">Select role</option>
+            @for (r of roles; track r) { <option [value]="r">{{ r }}</option> }
+          </select>
+          @if (levelSubmitted() && levelErrors().notify) { <span class="field-error">{{ levelErrors().notify }}</span> }
+        </label>
+        <label class="field">
+          <span class="field-label">Channel</span>
+          <select class="control" [ngModel]="newLevel().channel" (ngModelChange)="patchLevel({ channel: $event })">
+            @for (c of channels; track c) { <option [value]="c">{{ c }}</option> }
+          </select>
+        </label>
+        <label class="field grow-2">
+          <span class="field-label">Action <span class="req">*</span></span>
+          <input class="control" [class.invalid]="levelSubmitted() && levelErrors().action" placeholder="e.g. Escalate to vendor account manager" [ngModel]="newLevel().action" (ngModelChange)="patchLevel({ action: $event })" />
+          @if (levelSubmitted() && levelErrors().action) { <span class="field-error">{{ levelErrors().action }}</span> }
+        </label>
+        <button type="button" class="btn btn-primary add-btn" (click)="addLevel()"><lucide-icon [img]="icons.Plus" [size]="16" />Add Level</button>
+      </div>
+    </mk-card>
+  }
+
+  @case ('calendar') {
+    <div class="row" style="grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr)">
+      <mk-card title="Business Hours" [icon]="icons.Clock" [note]="'(' + weeklyHours() + ' hrs / week)'">
+        <div card-actions class="inline">
+          <button type="button" class="btn btn-outline btn-sm" (click)="resetCalendar()"><lucide-icon [img]="icons.Undo2" [size]="15" />Cancel</button>
+          <button type="button" class="btn btn-primary btn-sm" (click)="saveCalendar()"><lucide-icon [img]="icons.Save" [size]="15" />Save</button>
+        </div>
+        <div class="table-scroll">
+          <table class="tbl tbl-compact">
+            <thead><tr><th>Day</th><th>Working</th><th>Start</th><th>End</th></tr></thead>
+            <tbody>
+              @for (d of hoursDraft(); track d.day; let i = $index) {
+                <tr>
+                  <td class="strong">{{ d.day }}</td>
+                  <td><label class="switch"><input type="checkbox" [ngModel]="d.working" (ngModelChange)="patchDay(i, { working: $event })" /><span class="track"></span>{{ d.working ? 'Open' : 'Closed' }}</label></td>
+                  <td><input class="control time-in" type="time" [disabled]="!d.working" [ngModel]="d.start" (ngModelChange)="patchDay(i, { start: $event })" [attr.aria-label]="d.day + ' start'" /></td>
+                  <td><input class="control time-in" type="time" [disabled]="!d.working" [ngModel]="d.end" (ngModelChange)="patchDay(i, { end: $event })" [attr.aria-label]="d.day + ' end'" /></td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+        @if (hoursError()) { <p class="field-error">{{ hoursError() }}</p> }
+        <label class="switch pause"><input type="checkbox" [ngModel]="pauseDraft()" (ngModelChange)="pauseDraft.set($event)" /><span class="track"></span>Pause SLA clocks outside business hours and on holidays</label>
+      </mk-card>
+
+      <mk-card title="Holidays" [icon]="icons.CalendarDays" [note]="'(' + holidays().length + ')'">
+        <ul class="holidays">
+          @for (h of holidays(); track h.date) {
+            <li>
+              <lucide-icon [img]="icons.CalendarX" [size]="18" />
+              <div class="grow"><b>{{ h.name }}</b><span class="cell-sub">{{ holidayLabel(h.date) }}</span></div>
+              <button type="button" class="icon-btn" (click)="removeHoliday(h.date)" [attr.aria-label]="'Remove ' + h.name"><lucide-icon [img]="icons.Trash2" [size]="16" /></button>
+            </li>
+          } @empty {
+            <li class="empty">No holidays defined</li>
+          }
+        </ul>
+        <div class="holiday-form">
+          <label class="field">
+            <span class="field-label">Date <span class="req">*</span></span>
+            <input class="control" type="date" [class.invalid]="holidaySubmitted() && !newHoliday().date" [ngModel]="newHoliday().date" (ngModelChange)="patchHoliday({ date: $event })" />
+            @if (holidaySubmitted() && !newHoliday().date) { <span class="field-error">Date is required</span> }
+          </label>
+          <label class="field">
+            <span class="field-label">Name <span class="req">*</span></span>
+            <input class="control" placeholder="e.g. Eid Al Adha" [class.invalid]="holidaySubmitted() && !newHoliday().name.trim()" [ngModel]="newHoliday().name" (ngModelChange)="patchHoliday({ name: $event })" />
+            @if (holidaySubmitted() && !newHoliday().name.trim()) { <span class="field-error">Name is required</span> }
+          </label>
+          <button type="button" class="btn btn-accent-outline add-btn" (click)="addHoliday()"><lucide-icon [img]="icons.Plus" [size]="16" />Add</button>
+        </div>
+      </mk-card>
+    </div>
+  }
+}

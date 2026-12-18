@@ -1,0 +1,270 @@
+<div class="mk">
+  <mk-page-head [crumbs]="crumbs" title="Integration Engine – ERP Integration" [icon]="i.Database"
+    subtitle="Connect, synchronize and manage data exchange with enterprise ERP systems (e.g., SAP, Oracle, Microsoft Dynamics, etc.)." />
+
+  <ie-tabs current="erp-integration" [section]="section()" (sectionChange)="section.set($event)" />
+
+  @if (section(); as s) {
+    <ie-section [key]="s" />
+  } @else {
+    <mk-kpis [items]="kpis()" />
+
+    <div class="row" style="grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr)">
+      <!-- ERP Connections -->
+      <section class="card">
+        <div class="card-head">
+          <h2 class="card-title"><lucide-icon [img]="i.Database" [size]="20" />ERP Connections</h2>
+          <button type="button" class="btn btn-primary btn-sm" (click)="openDrawer('erp')"><lucide-icon [img]="i.Plus" [size]="16" />Add ERP</button>
+        </div>
+        <div class="table-scroll">
+          <table class="tbl">
+            <thead><tr><th>ERP System</th><th>Connection Type</th><th>Status</th><th>Last Sync</th><th class="center">Actions</th></tr></thead>
+            <tbody>
+              @for (c of connections(); track c.id) {
+                <tr class="clickable" [class.selected]="c.id === selectedErp()" (click)="selectedErp.set(c.id)">
+                  <td><div class="erp-cell"><span class="erp-logo"><ie-logo [vendor]="c.vendor" /></span><span>{{ c.name }}</span></div></td>
+                  <td><span class="pill pill--purple">{{ c.connectionType }}</span></td>
+                  <td>
+                    <span class="status" [class]="'status status--' + (c.connected ? 'green' : 'red')"><lucide-icon [img]="i.CircleCheck" [size]="13" />{{ c.connected ? 'Connected' : 'Disconnected' }}</span>
+                  </td>
+                  <td class="nowrap">{{ c.lastSync }}</td>
+                  <td class="menu-cell">
+                    <button type="button" class="icon-btn" (click)="openMenu(c.id, $event)" [attr.aria-label]="'Actions for ' + c.name"><lucide-icon [img]="i.EllipsisVertical" [size]="18" /></button>
+                    @if (menuFor() === c.id) {
+                      <div class="menu" (click)="$event.stopPropagation()">
+                        <button type="button" (click)="syncNow(c); menuFor.set(null)">Sync now</button>
+                        <button type="button" (click)="testConnection(c); menuFor.set(null)">Test connection</button>
+                        <button type="button" (click)="toggleConnected(c); menuFor.set(null)">{{ c.connected ? 'Disconnect' : 'Connect' }}</button>
+                        <button type="button" class="danger" (click)="removeErp(c); menuFor.set(null)">Remove</button>
+                      </div>
+                    }
+                  </td>
+                </tr>
+              } @empty { <tr><td colspan="5" class="empty">No ERP systems connected.</td></tr> }
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- Integration Overview -->
+      <section class="card">
+        <div class="card-head"><h2 class="card-title"><lucide-icon [img]="i.Network" [size]="20" />Integration Overview</h2></div>
+        <div class="arch">
+          <div class="arch-box">
+            <lucide-icon [img]="i.Layers" [size]="36" />
+            <strong>Asset360</strong>
+            <span>(Application Data)</span>
+          </div>
+          <span class="arch-arrow"><lucide-icon [img]="i.ArrowLeftRight" [size]="26" /></span>
+          <div class="arch-box core">
+            <lucide-icon [img]="i.Settings" [size]="30" />
+            <strong>Integration Engine</strong>
+            <ul>
+              <li>Connectors &amp; Adapters</li>
+              <li>Data Mapping &amp; Transformation</li>
+              <li>Business Rules &amp; Validation</li>
+              <li>Scheduled / Event-based Sync</li>
+              <li>Monitoring &amp; Error Handling</li>
+            </ul>
+          </div>
+          <span class="arch-arrow"><lucide-icon [img]="i.ArrowLeftRight" [size]="26" /></span>
+          <div class="arch-box erp-stack">
+            @for (v of vendors; track v.key) {
+              <span class="erp-stack-item" [class.on]="selectedVendor() === v.key"><ie-logo [vendor]="v.key" /></span>
+            }
+            <strong>ERP Systems</strong>
+            <span class="muted">(Master, Transactions, Financials)</span>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <div class="row" style="grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr)">
+      <!-- Integration Flows -->
+      <section class="card">
+        <div class="card-head">
+          <h2 class="card-title"><lucide-icon [img]="i.Workflow" [size]="20" />Integration Flows</h2>
+          <div class="inline">
+            @if (checkedFlows().size) {
+              <button type="button" class="btn btn-accent-outline btn-sm" (click)="runFlows(checkedIds())"><lucide-icon [img]="i.Play" [size]="14" />Run {{ checkedFlows().size }} selected</button>
+            }
+            <button type="button" class="btn btn-primary btn-sm" (click)="openDrawer('flow')"><lucide-icon [img]="i.Plus" [size]="16" />Create Flow</button>
+          </div>
+        </div>
+        <div class="table-scroll">
+          <table class="tbl tbl-compact">
+            <thead>
+              <tr>
+                <th style="width: 30px"><input type="checkbox" [checked]="allFlowsChecked()" (change)="toggleAllFlows()" aria-label="Select all flows" /></th>
+                <th>Flow Name</th><th>Direction</th><th>Data Object</th><th>ERP</th><th>Status</th>
+              </tr>
+            </thead>
+            <tbody>
+              @for (f of flows(); track f.id) {
+                <tr class="clickable" [class.selected]="checkedFlows().has(f.id)" (click)="toggleFlowCheck(f)">
+                  <td><input type="checkbox" [checked]="checkedFlows().has(f.id)" (click)="$event.stopPropagation()" (change)="toggleFlowCheck(f)" [attr.aria-label]="'Select ' + f.name" /></td>
+                  <td class="nowrap">{{ f.name }}</td>
+                  <td>
+                    <span class="dir" [title]="f.direction">
+                      <lucide-icon [img]="f.direction === 'Bi-directional' ? i.ArrowLeftRight : f.direction === 'Outbound' ? i.ArrowRight : i.ArrowLeft" [size]="20" />
+                    </span>
+                  </td>
+                  <td>{{ f.dataObject }}</td>
+                  <td><ie-logo [vendor]="f.vendor" /></td>
+                  <td>
+                    <button type="button" class="status status-btn" [class]="'status status-btn status--' + (f.active ? 'green' : 'amber')" (click)="$event.stopPropagation(); toggleFlow(f)"
+                      [title]="f.active ? 'Click to pause' : 'Click to activate'">
+                      <lucide-icon [img]="i.CircleCheck" [size]="13" />{{ f.active ? 'Active' : 'Paused' }}
+                    </button>
+                  </td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- Data Mapping -->
+      <section class="card">
+        <div class="card-head">
+          <h2 class="card-title"><lucide-icon [img]="i.Waypoints" [size]="20" />Data Mapping</h2>
+          @if (editingMap()) {
+            <div class="inline">
+              <button type="button" class="btn btn-outline btn-sm" (click)="addMapRow()"><lucide-icon [img]="i.Plus" [size]="14" />Add Field</button>
+              <button type="button" class="btn btn-outline btn-sm" (click)="cancelMapping()">Cancel</button>
+              <button type="button" class="btn btn-primary btn-sm" (click)="saveMapping()">Save</button>
+            </div>
+          } @else {
+            <button type="button" class="btn btn-accent-outline btn-sm" (click)="editMapping()"><lucide-icon [img]="i.Pencil" [size]="14" />Edit Mapping</button>
+          }
+        </div>
+        <div class="table-scroll">
+          <table class="tbl tbl-compact">
+            <thead><tr><th>Asset360 Field</th><th></th><th>ERP Field</th><th>Transformation</th>@if (editingMap()) { <th></th> }</tr></thead>
+            <tbody>
+              @if (editingMap()) {
+                @for (m of mapDraft; track $index; let k = $index) {
+                  <tr>
+                    <td><input class="control control-sm" [class.invalid]="mapErrors().has(k) && !m.field.trim()" [(ngModel)]="m.field" placeholder="Asset360 field" /></td>
+                    <td class="dir"><lucide-icon [img]="i.ArrowLeftRight" [size]="18" /></td>
+                    <td><input class="control control-sm" [class.invalid]="mapErrors().has(k) && !m.erpField.trim()" [(ngModel)]="m.erpField" placeholder="ERP_FIELD" /></td>
+                    <td><select class="control control-sm" [(ngModel)]="m.transformation">@for (t of transformations; track t) { <option [value]="t">{{ t }}</option> }</select></td>
+                    <td><button type="button" class="icon-btn" (click)="removeMapRow(k)" aria-label="Remove field"><lucide-icon [img]="i.X" [size]="16" /></button></td>
+                  </tr>
+                }
+              } @else {
+                @for (m of mappings(); track m.field + m.erpField) {
+                  <tr>
+                    <td>{{ m.field }}</td>
+                    <td class="dir"><lucide-icon [img]="i.ArrowLeftRight" [size]="18" /></td>
+                    <td class="mono">{{ m.erpField }}</td>
+                    <td>{{ m.transformation }}</td>
+                  </tr>
+                }
+              }
+            </tbody>
+          </table>
+        </div>
+        @if (mapErrors().size) { <p class="field-error">Both the Asset360 field and the ERP field are required on every row.</p> }
+      </section>
+    </div>
+
+    <div class="row" style="grid-template-columns: minmax(0, 1.1fr) minmax(0, 0.95fr)">
+      <!-- Sync Jobs -->
+      <section class="card">
+        <div class="card-head">
+          <h2 class="card-title"><lucide-icon [img]="i.CalendarDays" [size]="20" />Sync Jobs (Recent)</h2>
+          <div class="inline">
+            <select class="select-sm" [(ngModel)]="runFlowId" aria-label="Flow to run">
+              @for (f of flows(); track f.id) { <option [value]="f.id">{{ f.name }}</option> }
+            </select>
+            <button type="button" class="btn btn-primary btn-sm" (click)="runFlows([runFlowId])"><lucide-icon [img]="i.Play" [size]="14" />Run Now</button>
+          </div>
+        </div>
+        <div class="table-scroll jobs-scroll">
+          <table class="tbl tbl-compact">
+            <thead><tr><th>Job Name</th><th>Type</th><th>Start Time</th><th>Duration</th><th class="num">Records</th><th>Status</th></tr></thead>
+            <tbody>
+              @for (j of jobs(); track $index) {
+                <tr>
+                  <td class="nowrap">{{ j.name }}</td>
+                  <td><span class="pill" [class.pill--purple]="j.type === 'Scheduled'" [class.pill--sky]="j.type === 'Event-based'" [class.pill--amber]="j.type === 'Manual'">{{ j.type }}</span></td>
+                  <td class="nowrap">{{ j.start }}</td>
+                  <td>{{ hms(j.seconds) }}</td>
+                  <td class="num">{{ num(j.records) }}</td>
+                  <td><span class="status" [class]="'status status--' + (j.success ? 'green' : 'red')"><lucide-icon [img]="i.CircleCheck" [size]="13" />{{ j.success ? 'Success' : 'Failed' }}</span></td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- Integration Health -->
+      <section class="card">
+        <div class="card-head"><h2 class="card-title"><lucide-icon [img]="i.Activity" [size]="20" />Integration Health</h2></div>
+        <div class="health">
+          <ra-donut-chart [slices]="healthSlices" centerValue="99.78%" centerLabel="Sync Success" legend="none" [showPercent]="false" [size]="160" [thickness]="22" />
+          <ul class="health-list">
+            <li><lucide-icon class="tick" [style.color]="connectedCount() < connections().length ? '#d97706' : null" [img]="i.CircleCheck" [size]="18" /><span>Connectivity</span><b>{{ connectivity() }}</b></li>
+            <li><lucide-icon class="tick" [img]="i.CircleCheck" [size]="18" /><span>Last Sync</span><b>{{ lastSync() }}</b></li>
+            <li><lucide-icon class="tick" [img]="i.CircleCheck" [size]="18" /><span>Next Scheduled Sync</span><b>{{ nextSync }}</b></li>
+            <li><lucide-icon class="tick" [img]="i.CircleCheck" [size]="18" /><span>Open Issues</span><b>{{ openIssues }}</b></li>
+          </ul>
+        </div>
+      </section>
+    </div>
+  }
+</div>
+
+@if (drawer(); as d) {
+  <div class="backdrop" (click)="drawer.set(null)"></div>
+  <aside class="drawer" role="dialog" aria-modal="true" [attr.aria-label]="d === 'erp' ? 'Add ERP' : 'Create Flow'">
+    <div class="drawer-head">
+      <h2 class="grow">{{ d === 'erp' ? 'Add ERP System' : 'Create Integration Flow' }}</h2>
+      <button type="button" class="icon-btn" (click)="drawer.set(null)" aria-label="Close"><lucide-icon [img]="i.X" [size]="18" /></button>
+    </div>
+    <div class="drawer-body">
+      @if (d === 'erp') {
+        <div class="form-grid">
+          <label class="field"><span class="field-label">ERP Vendor <span class="req">*</span></span>
+            <select class="control" [ngModel]="erpForm.vendor" (ngModelChange)="onVendorChange($event)">@for (v of vendors; track v.key) { <option [value]="v.key">{{ v.label }}</option> }</select>
+          </label>
+          <label class="field"><span class="field-label">System Name <span class="req">*</span></span>
+            <input class="control" [class.invalid]="errors()['name']" [(ngModel)]="erpForm.name" placeholder="e.g. SAP ECC (Legacy)" />
+            @if (errors()['name']) { <span class="field-error">{{ errors()['name'] }}</span> }
+          </label>
+          <label class="field span-2"><span class="field-label">Connection Type</span>
+            <select class="control" [(ngModel)]="erpForm.connectionType">@for (t of connectionTypes; track t) { <option [value]="t">{{ t }}</option> }</select>
+          </label>
+          <label class="field span-2"><span class="field-label">Endpoint URL <span class="req">*</span></span>
+            <input class="control" [class.invalid]="errors()['endpoint']" [(ngModel)]="erpForm.endpoint" />
+            @if (errors()['endpoint']) { <span class="field-error">{{ errors()['endpoint'] }}</span> }
+          </label>
+        </div>
+      } @else {
+        <div class="form-grid">
+          <label class="field span-2"><span class="field-label">Flow Name <span class="req">*</span></span>
+            <input class="control" [class.invalid]="errors()['flowName']" [(ngModel)]="flowForm.name" placeholder="e.g. Sync Purchase Orders" />
+            @if (errors()['flowName']) { <span class="field-error">{{ errors()['flowName'] }}</span> }
+          </label>
+          <label class="field"><span class="field-label">Direction</span>
+            <select class="control" [(ngModel)]="flowForm.direction">@for (d2 of directions; track d2) { <option [value]="d2">{{ d2 }}</option> }</select>
+          </label>
+          <label class="field"><span class="field-label">Data Object</span>
+            <select class="control" [(ngModel)]="flowForm.dataObject">@for (o of dataObjects; track o) { <option [value]="o">{{ o }}</option> }</select>
+          </label>
+          <label class="field span-2"><span class="field-label">ERP</span>
+            <select class="control" [(ngModel)]="flowForm.vendor">@for (v of vendors; track v.key) { <option [value]="v.key">{{ v.label }}</option> }</select>
+          </label>
+        </div>
+      }
+    </div>
+    <div class="drawer-foot">
+      <button type="button" class="btn btn-outline" (click)="drawer.set(null)">Cancel</button>
+      <button type="button" class="btn btn-primary" (click)="saveDrawer()">{{ d === 'erp' ? 'Add ERP' : 'Create Flow' }}</button>
+    </div>
+  </aside>
+}
+
+<mk-toast />

@@ -1,0 +1,247 @@
+<div class="mk">
+  <mk-page-head [crumbs]="crumbs" title="Issue & Exception Engine – Closure" [icon]="icons.CircleCheck"
+    subtitle="Verify resolution, capture evidence, obtain approvals and formally close the incident, defect or issue.">
+    <button type="button" class="btn btn-primary" (click)="closeRecord()"><lucide-icon [img]="icons.CircleCheck" [size]="18" />Close Record</button>
+  </mk-page-head>
+
+  <mk-kpis [items]="kpis()" />
+
+  <iee-tabs page="closure" [(view)]="view" />
+
+  @if (view() !== 'main') {
+    <iee-extra-view [view]="view()" />
+  } @else {
+    <div class="row main-grid">
+      <section class="card">
+        <div class="toolbar">
+          <div class="search">
+            <lucide-icon [img]="icons.Search" [size]="16" />
+            <input type="search" placeholder="Search (Ref. No., title, asset…)" [ngModel]="search()" (ngModelChange)="setFilter(search, $event)" aria-label="Search closures" />
+          </div>
+          <label class="lbl">Type:
+            <select class="select-sm" [ngModel]="type()" (ngModelChange)="setFilter(type, $event)">
+              <option value="All">All</option>
+              @for (t of types; track t) { <option [value]="t">{{ t }}</option> }
+            </select>
+          </label>
+          <label class="lbl">Priority:
+            <select class="select-sm" [ngModel]="priority()" (ngModelChange)="setFilter(priority, $event)">
+              <option value="All">All</option>
+              @for (p of priorities; track p) { <option [value]="p">{{ p }}</option> }
+            </select>
+          </label>
+          <label class="lbl">Status:
+            <select class="select-sm" [ngModel]="status()" (ngModelChange)="setFilter(status, $event)">
+              @for (s of statusFilters; track s) { <option [value]="s">{{ s }}</option> }
+            </select>
+          </label>
+          <div class="view-toggle">
+            <button type="button" class="icon-btn" [class.on]="layout() === 'list'" aria-label="List view" (click)="layout.set('list')"><lucide-icon [img]="icons.List" [size]="20" /></button>
+            <button type="button" class="icon-btn" [class.on]="layout() === 'grid'" aria-label="Card view" (click)="layout.set('grid')"><lucide-icon [img]="icons.LayoutGrid" [size]="20" /></button>
+          </div>
+        </div>
+
+        @if (layout() === 'list') {
+          <div class="table-scroll">
+            <table class="tbl">
+              <thead>
+                <tr>
+                  <th><input type="checkbox" aria-label="Select all" [checked]="allChecked()" (change)="toggleAll($any($event.target).checked)" /></th>
+                  <th>Ref. No.</th><th>Title / Summary</th><th>Type</th><th>Priority</th><th>CAPA Status</th><th>Resolution Status</th><th>Closure Status</th><th>Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                @for (r of paged(); track r.ref) {
+                  @if (r.closure; as c) {
+                    <tr class="clickable" [class.selected]="r.ref === selected()?.ref" (click)="select(r)">
+                      <td (click)="$event.stopPropagation()"><input type="checkbox" [attr.aria-label]="'Select ' + r.ref" [checked]="checked().has(r.ref)" (change)="toggleCheck(r.ref, $any($event.target).checked); select(r)" /></td>
+                      <td><span class="ref-link">{{ r.ref }}</span></td>
+                      <td class="title-cell">{{ r.title }}</td>
+                      <td><iee-type [type]="r.type" /></td>
+                      <td><span [class]="'pill pill--' + tone(r.priority)">{{ r.priority }}</span></td>
+                      <td><iee-status [value]="c.capaStatus" /></td>
+                      <td><iee-status [value]="c.resolution" /></td>
+                      <td><iee-status [value]="c.status" /></td>
+                      <td class="menu-cell" (click)="$event.stopPropagation()">
+                        <span class="actions">
+                          <button type="button" class="icon-btn" [attr.aria-label]="'Edit ' + r.ref" (click)="select(r, 'resolution')"><lucide-icon [img]="icons.Pencil" [size]="16" /></button>
+                          <button type="button" class="icon-btn" aria-label="More actions" (click)="menuRef.set(menuRef() === r.ref ? null : r.ref)"><lucide-icon [img]="icons.EllipsisVertical" [size]="16" /></button>
+                        </span>
+                        @if (menuRef() === r.ref) {
+                          <div class="menu">
+                            @if (c.status !== 'Closed') { <button type="button" (click)="select(r); closeRecord()">Close record</button> }
+                            @else { <button type="button" (click)="reopen(r)">Reopen</button> }
+                            <button type="button" (click)="select(r, 'approvals')">Approvals</button>
+                            <button type="button" (click)="select(r, 'history')">History</button>
+                          </div>
+                        }
+                      </td>
+                    </tr>
+                  }
+                } @empty {
+                  <tr><td colspan="9" class="empty">No records match the filters.</td></tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        } @else {
+          <div class="rec-grid">
+            @for (r of paged(); track r.ref) {
+              @if (r.closure; as c) {
+                <button type="button" class="rec-card" [class.selected]="r.ref === selected()?.ref" (click)="select(r)">
+                  <span class="between"><span class="ref-link">{{ r.ref }}</span><iee-type [type]="r.type" /></span>
+                  <span class="rec-card-title">{{ r.title }}</span>
+                  <span class="inline"><iee-status [value]="c.resolution" /><iee-status [value]="c.status" /></span>
+                </button>
+              }
+            } @empty {
+              <p class="empty">No records match the filters.</p>
+            }
+          </div>
+        }
+        <iee-pager [total]="filtered().length" [(page)]="page" [(size)]="size" />
+      </section>
+
+      <section class="card">
+        @if (selected(); as r) {
+          @if (r.closure; as c) {
+            <div class="dp-head">
+              <h2 class="dp-title cl-title"><lucide-icon [img]="icons.CircleCheck" [size]="24" />Closure Details – {{ r.ref }}</h2>
+              <iee-status [value]="c.status" />
+            </div>
+            <div class="utabs mt">
+              @for (t of detailTabs; track t.key) {
+                <button type="button" class="utab" [class.active]="detailTab() === t.key" (click)="detailTab.set(t.key)">{{ t.label }}</button>
+              }
+            </div>
+            <div class="dp-body">
+              @switch (detailTab()) {
+                @case ('resolution') {
+                  <div class="form-rows">
+                    <label for="cl-summary">Resolution Summary <span class="req">*</span></label>
+                    <div class="field">
+                      <textarea id="cl-summary" class="control" rows="2" [class.invalid]="invalid('summary')" [(ngModel)]="form.summary"></textarea>
+                      @if (invalid('summary')) { <span class="field-error">Resolution summary is required</span> }
+                    </div>
+                    <label for="cl-method">Verification Method <span class="req">*</span></label>
+                    <div class="field">
+                      <select id="cl-method" class="control" [class.invalid]="invalid('method')" [(ngModel)]="form.method">
+                        <option value="">Select method</option>
+                        @for (m of methods; track m) { <option [value]="m">{{ m }}</option> }
+                      </select>
+                      @if (invalid('method')) { <span class="field-error">Verification method is required</span> }
+                    </div>
+                    <label for="cl-by">Verified By <span class="req">*</span></label>
+                    <div class="field">
+                      <select id="cl-by" class="control" [class.invalid]="invalid('verifiedBy')" [(ngModel)]="form.verifiedBy">
+                        <option value="">Select person</option>
+                        @for (p of people; track p) { <option [value]="p">{{ p }}</option> }
+                      </select>
+                      @if (invalid('verifiedBy')) { <span class="field-error">Verifier is required</span> }
+                    </div>
+                    <label for="cl-on">Verification Date <span class="req">*</span></label>
+                    <div class="field">
+                      <div class="inline nowrap-row">
+                        <input id="cl-on" type="datetime-local" class="control" [class.invalid]="invalid('verifiedOn')" [(ngModel)]="form.verifiedOn" />
+                        <button type="button" class="btn btn-sm btn-outline" (click)="setNow()">Now</button>
+                      </div>
+                      @if (invalid('verifiedOn')) { <span class="field-error">Verification date is required</span> }
+                    </div>
+                    <label for="cl-remarks">Closure Remarks</label>
+                    <textarea id="cl-remarks" class="control" rows="2" [(ngModel)]="form.remarks"></textarea>
+                  </div>
+                  <div class="form-actions">
+                    <button type="button" class="btn btn-sm btn-outline" (click)="resetResolution()">Cancel</button>
+                    <button type="button" class="btn btn-sm btn-accent-outline" (click)="saveResolution()">Save</button>
+                    @if (c.status !== 'Closed') { <button type="button" class="btn btn-sm btn-primary" (click)="closeRecord()">Close Record</button> }
+                  </div>
+                }
+                @case ('approvals') {
+                  <ul class="approvals">
+                    @for (a of c.approvals; track a.role; let i = $index) {
+                      <li>
+                        <span class="av">{{ avatarOf(a.name) }}</span>
+                        <span class="grow"><strong>{{ a.role }}</strong><span class="cell-sub">{{ a.name }}@if (a.on) { · {{ a.on }} }</span></span>
+                        @if (a.state === 'Approved') { <iee-status value="Approved" /> }
+                        @else { <button type="button" class="btn btn-sm btn-primary" (click)="approve(i)">Approve</button> }
+                      </li>
+                    }
+                  </ul>
+                }
+                @case ('info') {
+                  <dl class="kvs">
+                    <dt>Closure Status</dt><dd><iee-status [value]="c.status" /></dd>
+                    <dt>CAPA Status</dt><dd><iee-status [value]="c.capaStatus" /></dd>
+                    <dt>Resolution</dt><dd><iee-status [value]="c.resolution" /></dd>
+                    <dt>Verification</dt><dd>{{ c.method || '–' }} · {{ c.verifiedBy || '–' }}</dd>
+                    <dt>Verified On</dt><dd>{{ isoDateTimeLabel(c.verifiedOn) }}</dd>
+                    <dt>Opened On</dt><dd>{{ c.openedOn }}</dd>
+                    <dt>Closed On</dt><dd>{{ c.closedOn }}</dd>
+                    <dt>SLA Status</dt><dd><iee-status [value]="c.slaStatus" /></dd>
+                  </dl>
+                }
+                @case ('history') {
+                  <ol class="vtl">
+                    @for (h of r.history; track $index) {
+                      <li class="done"><span class="vtl-dot"></span><div><strong>{{ h.text }}</strong><span class="cell-sub">{{ h.at }} · {{ h.by }}</span></div></li>
+                    }
+                  </ol>
+                }
+              }
+            </div>
+          }
+        } @else {
+          <p class="empty">Select a record.</p>
+        }
+      </section>
+    </div>
+
+    @if (selected()?.closure; as c) {
+      <div class="row" style="grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr) minmax(0, 1fr)">
+        <section class="card">
+          <div class="card-head"><h2 class="card-title"><lucide-icon [img]="icons.Settings" [size]="20" />Closure Workflow</h2></div>
+          <div class="wf">
+            @for (s of workflow; track s.label; let i = $index; let last = $last) {
+              <div class="wf-step" [class.done]="workflowDone()[i]">
+                <lucide-icon [img]="workflowIcons[i]!" [size]="28" />
+                <strong>{{ s.label }}</strong>
+                <span class="muted">{{ s.sub }}</span>
+              </div>
+              @if (!last) { <lucide-icon class="wf-arrow" [img]="icons.ArrowRight" [size]="22" /> }
+            }
+          </div>
+        </section>
+
+        <section class="card">
+          <div class="card-head">
+            <h2 class="card-title"><lucide-icon [img]="icons.Paperclip" [size]="20" />Attachments & Evidence</h2>
+            <label class="btn btn-sm btn-outline upload"><lucide-icon [img]="icons.Upload" [size]="15" />Upload<input type="file" hidden (change)="upload($event)" /></label>
+          </div>
+          <ul class="files">
+            @for (a of c.attachments; track a.name) {
+              <li>
+                <lucide-icon [class]="a.kind === 'pdf' ? 'pdf' : 'kind'" [img]="kindIcons[a.kind]" [size]="19" />
+                <span>{{ a.name }}</span>
+                <span class="muted">{{ a.size }}</span>
+                <button type="button" class="icon-btn" [attr.aria-label]="'Download ' + a.name" (click)="download(a.name)"><lucide-icon [img]="icons.Download" [size]="17" /></button>
+              </li>
+            } @empty {
+              <li class="empty">No attachments yet.</li>
+            }
+          </ul>
+        </section>
+
+        <section class="card">
+          <div class="card-head"><h2 class="card-title"><lucide-icon [img]="icons.ChartColumnIncreasing" [size]="20" />Closure Summary</h2></div>
+          <table class="kv-table">
+            <tr><th>Opened On</th><td><span class="inline"><lucide-icon class="kind" [img]="icons.Calendar" [size]="16" />{{ c.openedOn }}</span></td></tr>
+            <tr><th>Closed On</th><td><span class="inline"><lucide-icon class="kind" [img]="icons.Calendar" [size]="16" />{{ c.closedOn }}</span></td></tr>
+            <tr><th>Total Closure Time</th><td><span class="inline"><lucide-icon class="kind" [img]="icons.Clock" [size]="16" />{{ c.totalTime }}</span></td></tr>
+            <tr><th>SLA Status</th><td><iee-status [value]="c.slaStatus" /></td></tr>
+          </table>
+        </section>
+      </div>
+    }
+  }
+</div>
+<mk-toast />

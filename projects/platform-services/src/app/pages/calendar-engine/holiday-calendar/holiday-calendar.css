@@ -1,0 +1,41 @@
+/* Holiday Calendar page */
+.hsel { display: flex; flex-direction: column; gap: 4px; font-size: 13px; font-weight: 700; color: var(--mp-ink); }
+.hsel .control { width: 170px; }
+
+.hc-layout { grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr); }
+.list-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 12px; }
+.list-head .panel-title { margin-right: auto; }
+.list-head .search { flex: 0 1 200px; }
+.more { position: relative; }
+.more .menu { top: 42px; right: 0; }
+.menu button.on { color: var(--mp-accent); font-weight: 700; }
+.tbl .menu { top: 34px; right: 0; }
+.bulk { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 8px 12px; margin-bottom: 10px; border-radius: 8px; background: var(--mp-accent-soft); font-size: 13px; font-weight: 600; }
+.flabel { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 600; }
+
+.btn-del { background: var(--mp-bad-soft); color: var(--mp-bad); border-color: #f7c1c1; }
+.confirm { margin-top: 10px; }
+.hform { display: flex; flex-direction: column; gap: 12px; margin: 12px 0 0; padding: 0; border: 0; min-width: 0; }
+.hform:disabled .control { background: #fff; color: var(--mp-text); }
+.hgrid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.type-sel { background: #e8f8ee; border-color: #c4ebd2; }
+.app-row { display: flex; flex-wrap: wrap; gap: 10px 24px; }
+.desc-row { display: grid; grid-template-columns: 110px minmax(0, 1fr); align-items: center; gap: 10px; }
+.area { height: auto; padding: 8px 10px; resize: vertical; }
+.end { justify-content: flex-end; margin-top: 12px; }
+
+.bottom-row { grid-template-columns: minmax(0, 1.2fr) minmax(250px, 1fr); }
+.panel-title.sm { font-size: 15px; margin-bottom: 10px; }
+.mini-label { font-size: 15px !important; }
+.mini .mday { height: 28px; font-size: 13px; }
+.mini .mday:disabled { cursor: default; border-color: transparent; }
+.link-list { display: flex; flex-direction: column; gap: 10px; margin: 0; padding: 0; list-style: none; }
+
+@media (max-width: 1400px) {
+  .bottom-row { grid-template-columns: minmax(0, 1fr) !important; }
+}
+@media (max-width: 760px) {
+  .hgrid { grid-template-columns: minmax(0, 1fr); }
+  .desc-row { grid-template-columns: minmax(0, 1fr); }
+  .hsel .control { width: 130px; }
+}

@@ -1,0 +1,13 @@
+/* CAPA page */
+.capa-type { display: inline-flex; align-items: center; gap: 5px; padding: 3px 9px; border-radius: 6px; background: #ede7ff; color: #5b21b6; font-size: 12px; font-weight: 700; white-space: nowrap; }
+.capa-title lucide-icon { color: var(--mp-accent); }
+.mb-s { margin-bottom: 8px; }
+.task-list { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; }
+.task-list li { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 2px; border-bottom: 1px solid #f0eef6; font-size: 13px; }
+.task-list .done { text-decoration: line-through; color: var(--mp-muted); }
+.task-input { height: 36px; width: auto; flex: 1 1 200px; }
+.eff { display: flex; align-items: center; gap: 18px; flex-wrap: wrap; }
+.eff .kvs { flex: 1 1 200px; }
+.eff-list { flex: 1 1 220px; display: flex; flex-direction: column; gap: 12px; margin: 0; padding: 0; list-style: none; font-size: 13.5px; }
+.eff-list li { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 10px; }
+.eff-list lucide-icon { color: var(--mp-accent); }

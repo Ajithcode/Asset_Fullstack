@@ -1,0 +1,294 @@
+<div class="mk" (click)="closeMenus()">
+  <mk-page-head [crumbs]="crumbs" title="Document Engine – Version Control" [icon]="i.Layers"
+    subtitle="Track, compare and manage document versions with full history, approvals and rollback." />
+
+  <sps-doc-tabs page="versions" [view]="view()" (viewChange)="view.set($event)" />
+
+  @if (extraView(); as ev) {
+    <sps-doc-extras [view]="ev" />
+  } @else {
+    <section class="kpis" style="--kpi-count: 5" aria-label="Key figures">
+      <div class="kpi kpi--white"><span class="kpi-icon"><lucide-icon [img]="i.Layers" [size]="28" /></span>
+        <div class="kpi-text"><span class="kpi-label">Total Documents</span><span class="kpi-value">{{ num(kpi.totalDocs) }}</span></div></div>
+      <div class="kpi kpi--white"><span class="kpi-icon"><lucide-icon [img]="i.GitBranch" [size]="28" /></span>
+        <div class="kpi-text"><span class="kpi-label">Documents with Versions</span><span class="kpi-value">{{ num(kpi.docsWithVersions) }}</span></div></div>
+      <div class="kpi kpi--white"><span class="kpi-icon"><lucide-icon [img]="i.Layers" [size]="28" /></span>
+        <div class="kpi-text"><span class="kpi-label">Total Versions</span><span class="kpi-value">{{ num(totalVersions()) }}</span></div></div>
+      <div class="kpi kpi--white"><span class="kpi-icon"><lucide-icon [img]="i.History" [size]="28" /></span>
+        <div class="kpi-text"><span class="kpi-label">Latest Updates</span><span class="kpi-value kpi-value--sm">{{ latestUpdate() }}</span></div></div>
+      <div class="kpi kpi--white kpi--green-icon"><span class="kpi-icon"><lucide-icon [img]="i.ShieldCheck" [size]="28" /></span>
+        <div class="kpi-text"><span class="kpi-label">Versioned Compliance</span><span class="kpi-value">{{ compliance() }}%</span></div></div>
+    </section>
+
+    <div class="row" style="grid-template-columns: minmax(0, 1fr) minmax(0, 2.15fr)">
+      <!-- Document Details -->
+      <section class="card">
+        <div class="card-head">
+          <h2 class="card-title"><lucide-icon [img]="i.FileText" [size]="20" />Document Details</h2>
+          <select class="select-sm" [ngModel]="docId()" (ngModelChange)="selectDoc($event)" aria-label="Document">
+            @for (d of docs(); track d.id) { <option [value]="d.id">{{ d.name }}</option> }
+          </select>
+        </div>
+        <div class="doc-head">
+          <span class="ftype ftype--lg" [class]="'ftype ftype--lg ftype--' + fileKind(doc().name)">{{ fileBadge(doc().name) }}</span>
+          <div class="grow">
+            <div class="inline">
+              <strong class="doc-name">{{ doc().name }}</strong>
+              <span class="status" [class]="'status status--' + toneOf(doc().status)"><lucide-icon [img]="i.CircleCheck" [size]="14" />{{ doc().status }}</span>
+            </div>
+            <div class="muted">{{ doc().path }}</div>
+            <div class="muted inline"><lucide-icon [img]="i.FileText" [size]="14" />{{ doc().size }} <span>|</span> {{ doc().pages }} Pages</div>
+          </div>
+          <span class="acts">
+            <button type="button" class="icon-btn" (click)="$event.stopPropagation(); docMenu.set(!docMenu())" aria-label="Document actions"><lucide-icon [img]="i.EllipsisVertical" [size]="18" /></button>
+            @if (docMenu()) {
+              <div class="menu" role="menu">
+                <button type="button" (click)="openDetails()">Edit details</button>
+                <button type="button" (click)="downloadDoc()">Download current</button>
+              </div>
+            }
+          </span>
+        </div>
+        <dl class="details">
+          <dt>Document ID</dt><dd>{{ doc().id }}</dd>
+          <dt>Document Type</dt><dd>{{ doc().type }}</dd>
+          <dt>Owner</dt><dd>{{ doc().owner }}</dd>
+          <dt>Current Version</dt><dd><span class="ver">{{ doc().current }}</span> @if (doc().current === latest()) { (Latest) }</dd>
+          <dt>Effective Date</dt><dd class="inline"><lucide-icon [img]="i.Calendar" [size]="15" />{{ isoLabel(doc().effective) }}</dd>
+          <dt>Next Review Date</dt><dd class="inline"><lucide-icon [img]="i.Calendar" [size]="15" />{{ isoLabel(doc().nextReview) }}</dd>
+          <dt>Status</dt><dd><span class="status status--green"><lucide-icon [img]="i.CircleCheck" [size]="14" />Approved</span></dd>
+          <dt>Description</dt><dd><div class="desc">{{ doc().description }}</div></dd>
+        </dl>
+      </section>
+
+      <div class="stack">
+        <!-- Version History -->
+        <section class="card">
+          <div class="card-head">
+            <h2 class="card-title"><lucide-icon [img]="i.History" [size]="20" />Version History</h2>
+            <div class="head-btns">
+              <button type="button" class="btn btn-outline btn-sm" (click)="compareSelected()"><lucide-icon [img]="i.Scale" [size]="16" />Compare Versions</button>
+              <button type="button" class="btn btn-outline btn-sm" (click)="openDrawer('upload')"><lucide-icon [img]="i.CloudUpload" [size]="16" />Upload New Version</button>
+              <button type="button" class="btn btn-primary btn-sm" (click)="openDrawer('create')"><lucide-icon [img]="i.Plus" [size]="16" />Create New Version</button>
+            </div>
+          </div>
+          <div class="table-scroll">
+            <table class="tbl">
+              <thead><tr><th></th><th>Version</th><th>Created On</th><th>Created By</th><th>Change Summary</th><th>Status</th><th class="center">Actions</th></tr></thead>
+              <tbody>
+                @for (v of history(); track v.v) {
+                  <tr class="clickable" [class.selected]="selectedV() === v.v" (click)="selectedV.set(v.v)">
+                    <td><input type="radio" name="vsel" [checked]="selectedV() === v.v" (change)="selectedV.set(v.v)" [attr.aria-label]="'Select ' + v.v" /></td>
+                    <td><span class="ver">{{ v.v }}@if (v.v === doc().current) { (Current) }</span></td>
+                    <td class="nowrap">{{ v.createdOn }}</td>
+                    <td class="nowrap">{{ v.createdBy }}</td>
+                    <td>{{ v.summary }}</td>
+                    <td><span class="status" [class]="'status status--' + toneOf(v.status === 'Archived' ? 'n/a' : v.status)"><lucide-icon [img]="v.status === 'Approved' ? i.CircleCheck : i.Clock" [size]="14" />{{ v.status }}</span></td>
+                    <td class="center" (click)="$event.stopPropagation()">
+                      <span class="acts">
+                        <button type="button" class="icon-btn" (click)="openPreview(v)" [attr.aria-label]="'View ' + v.v"><lucide-icon [img]="i.Eye" [size]="18" /></button>
+                        <button type="button" class="icon-btn" (click)="download(v)" [attr.aria-label]="'Download ' + v.v"><lucide-icon [img]="i.Download" [size]="18" /></button>
+                        <button type="button" class="icon-btn" (click)="openMenu(v.v, $event)" [attr.aria-label]="'More actions for ' + v.v"><lucide-icon [img]="i.EllipsisVertical" [size]="18" /></button>
+                        @if (menuFor() === v.v) {
+                          <div class="menu" role="menu">
+                            @if (v.status === 'Pending' || v.status === 'Draft') { <button type="button" (click)="setVersionStatus(v.v, 'Approved')">Approve</button> }
+                            @if (v.v !== doc().current) {
+                              <button type="button" (click)="restore(v.v)">Restore as current</button>
+                              @if (v.status !== 'Archived') { <button type="button" (click)="setVersionStatus(v.v, 'Archived')">Archive</button> }
+                              <button type="button" class="c-bad" (click)="deleteVersion(v.v)">Delete version</button>
+                            } @else {
+                              <button type="button" (click)="openPreview(v)">View changes</button>
+                            }
+                          </div>
+                        }
+                      </span>
+                    </td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <div class="row" style="grid-template-columns: minmax(0, 1fr) minmax(0, 1fr)">
+          <!-- Version Timeline -->
+          <section class="card">
+            <div class="card-head"><h2 class="card-title"><lucide-icon [img]="i.Clock" [size]="20" />Version Timeline</h2></div>
+            <ol class="vt" [style.--n]="doc().versions.length">
+              @for (v of doc().versions; track v.v; let first = $first) {
+                <li [class.cur]="v.v === doc().current" [class.sel]="selectedV() === v.v">
+                  <button type="button" class="vt-dot" (click)="selectedV.set(v.v)" [attr.aria-label]="'Select ' + v.v"></button>
+                  <strong>{{ v.v }}</strong>
+                  <span>{{ v.createdOn.slice(0, 11) }}</span>
+                  <span>{{ first ? 'Created' : 'Updated' }}@if (v.v === doc().current) { <br />(Current) }</span>
+                </li>
+              }
+            </ol>
+          </section>
+
+          <!-- Compare Versions -->
+          <section class="card" id="vc-compare">
+            <div class="card-head"><h2 class="card-title"><lucide-icon [img]="i.Scale" [size]="20" />Compare Versions</h2></div>
+            <div class="cmp-form">
+              <label class="field"><span class="field-label">From Version</span>
+                <select class="control" [ngModel]="compareFrom()" (ngModelChange)="compareFrom.set($event)">
+                  @for (v of doc().versions; track v.v) { <option [value]="v.v">{{ v.v }}</option> }
+                </select>
+              </label>
+              <label class="field"><span class="field-label">To Version</span>
+                <select class="control" [ngModel]="compareTo()" (ngModelChange)="compareTo.set($event)">
+                  @for (v of doc().versions; track v.v) { <option [value]="v.v">{{ v.v }}</option> }
+                </select>
+              </label>
+              <button type="button" class="btn btn-primary" (click)="compare()">Compare</button>
+            </div>
+            @if (compareError()) { <span class="field-error">{{ compareError() }}</span> }
+            @if (result(); as r) {
+              <div class="inline" style="margin-top:10px">
+                <span class="diff diff--add"><lucide-icon [img]="i.Plus" [size]="14" />Added ({{ r.changes.added.length }})</span>
+                <span class="diff diff--rem"><lucide-icon [img]="i.Minus" [size]="14" />Removed ({{ r.changes.removed.length }})</span>
+                <span class="diff diff--mod">~ Modified ({{ r.changes.modified.length }})</span>
+              </div>
+              <ul class="diff-list">
+                @for (c of r.changes.added; track $index) { <li class="add">+ {{ c }}</li> }
+                @for (c of r.changes.removed; track $index) { <li class="rem">− {{ c }}</li> }
+                @for (c of r.changes.modified; track $index) { <li class="mod">~ {{ c }}</li> }
+              </ul>
+              <p class="muted">{{ r.from }} → {{ r.to }}@if (r.reversed) { (newer to older) }</p>
+            }
+          </section>
+        </div>
+      </div>
+    </div>
+  }
+</div>
+
+<!-- Preview drawer -->
+@if (preview(); as v) {
+  <div class="backdrop" (click)="preview.set(null)"></div>
+  <aside class="drawer" role="dialog" aria-modal="true" [attr.aria-label]="doc().name + ' ' + v.v">
+    <div class="drawer-head">
+      <span class="ftype" [class]="'ftype ftype--' + fileKind(doc().name)">{{ fileBadge(doc().name) }}</span>
+      <h2 class="grow">{{ doc().name }} · {{ v.v }}</h2>
+      <button type="button" class="icon-btn" (click)="preview.set(null)" aria-label="Close"><lucide-icon [img]="i.X" [size]="18" /></button>
+    </div>
+    <div class="drawer-body">
+      <div class="paper">
+        <h3>{{ docTitle(doc().name) }}</h3>
+        <span class="paper-meta">{{ doc().id }} · {{ v.v }} · {{ v.createdOn }} · {{ v.createdBy }}</span>
+        <i></i><i class="mid"></i><i></i><i class="short"></i><i></i><i class="mid"></i><i class="short"></i>
+      </div>
+      <dl class="kvs kvs--muted">
+        <dt>Change Summary</dt><dd>{{ v.summary }}</dd>
+        <dt>Status</dt><dd>{{ v.status }}</dd>
+      </dl>
+      <ul class="diff-list">
+        @for (c of v.changes.added; track $index) { <li class="add">+ {{ c }}</li> }
+        @for (c of v.changes.removed; track $index) { <li class="rem">− {{ c }}</li> }
+        @for (c of v.changes.modified; track $index) { <li class="mod">~ {{ c }}</li> }
+      </ul>
+    </div>
+    <div class="drawer-foot">
+      <button type="button" class="btn btn-primary" (click)="download(v)"><lucide-icon [img]="i.Download" [size]="16" />Download</button>
+    </div>
+  </aside>
+}
+
+<!-- New version drawer (create or upload) -->
+@if (drawer(); as kind) {
+  <div class="backdrop" (click)="drawer.set(null)"></div>
+  <aside class="drawer" role="dialog" aria-modal="true" [attr.aria-label]="kind === 'upload' ? 'Upload New Version' : 'Create New Version'">
+    <div class="drawer-head">
+      <lucide-icon class="c-accent" [img]="kind === 'upload' ? i.CloudUpload : i.Plus" [size]="22" />
+      <h2 class="grow">{{ kind === 'upload' ? 'Upload New Version' : 'Create New Version' }}</h2>
+      <button type="button" class="icon-btn" (click)="drawer.set(null)" aria-label="Close"><lucide-icon [img]="i.X" [size]="18" /></button>
+    </div>
+    <div class="drawer-body">
+      <p class="muted">{{ doc().name }} · latest {{ latest() }} → new <span class="ver">{{ nextVersion() }}</span></p>
+      @if (kind === 'upload') {
+        <div class="field">
+          <span class="field-label">File <span class="req">*</span></span>
+          <label class="dropzone" [class.invalid]="tried() && !file()">
+            <lucide-icon [img]="i.CloudUpload" [size]="28" />
+            <span>Choose the new file · <span class="link">Browse Files</span></span>
+            <input type="file" class="visually-hidden" (change)="onFile($event)" />
+          </label>
+          @if (file(); as f) {
+            <ul class="file-list"><li><span class="ftype" [class]="'ftype ftype--' + fileKind(f.name)">{{ fileBadge(f.name) }}</span><span class="grow">{{ f.name }} <span class="muted">({{ fileSize(f.size) }})</span></span>
+              <button type="button" class="icon-btn" (click)="file.set(null)" aria-label="Remove file"><lucide-icon [img]="i.X" [size]="15" /></button></li></ul>
+          }
+          @if (tried() && !file()) { <span class="field-error">Choose a file</span> }
+        </div>
+      }
+      <div class="field">
+        <span class="field-label">Version Type</span>
+        <div class="seg">
+          <button type="button" [class.on]="form().bump === 'minor'" (click)="patchForm({ bump: 'minor' })">Minor</button>
+          <button type="button" [class.on]="form().bump === 'major'" (click)="patchForm({ bump: 'major' })">Major</button>
+        </div>
+      </div>
+      <label class="field">
+        <span class="field-label">Change Summary <span class="req">*</span></span>
+        <input class="control" [class.invalid]="tried() && !form().summary.trim()" [ngModel]="form().summary" (ngModelChange)="patchForm({ summary: $event })" />
+        @if (tried() && !form().summary.trim()) { <span class="field-error">Change summary is required</span> }
+      </label>
+      <div class="form-grid">
+        <label class="field"><span class="field-label">Added (one per line)</span><textarea class="control" [ngModel]="form().added" (ngModelChange)="patchForm({ added: $event })"></textarea></label>
+        <label class="field"><span class="field-label">Removed (one per line)</span><textarea class="control" [ngModel]="form().removed" (ngModelChange)="patchForm({ removed: $event })"></textarea></label>
+        <label class="field span-2"><span class="field-label">Modified (one per line)</span><textarea class="control" [ngModel]="form().modified" (ngModelChange)="patchForm({ modified: $event })"></textarea></label>
+      </div>
+      <label class="field">
+        <span class="field-label">Status</span>
+        <select class="control" [ngModel]="form().status" (ngModelChange)="patchForm({ status: $event })">
+          @for (s of statuses; track s) { <option [value]="s">{{ s }}</option> }
+        </select>
+      </label>
+      <label class="check"><input type="checkbox" [disabled]="form().status !== 'Approved'" [ngModel]="form().makeCurrent" (ngModelChange)="patchForm({ makeCurrent: $event })" />Set as current version (approved versions only)</label>
+    </div>
+    <div class="drawer-foot">
+      <button type="button" class="btn btn-outline" (click)="drawer.set(null)">Cancel</button>
+      <button type="button" class="btn btn-primary" (click)="saveVersion()">Save Version</button>
+    </div>
+  </aside>
+}
+
+<!-- Edit details drawer -->
+@if (details(); as f) {
+  <div class="backdrop" (click)="details.set(null)"></div>
+  <aside class="drawer" role="dialog" aria-modal="true" aria-label="Edit document details">
+    <div class="drawer-head">
+      <h2 class="grow">Edit Details · {{ doc().name }}</h2>
+      <button type="button" class="icon-btn" (click)="details.set(null)" aria-label="Close"><lucide-icon [img]="i.X" [size]="18" /></button>
+    </div>
+    <div class="drawer-body">
+      <label class="field">
+        <span class="field-label">Owner <span class="req">*</span></span>
+        <input class="control" [class.invalid]="detailsTried() && !f.owner.trim()" [ngModel]="f.owner" (ngModelChange)="patchDetails({ owner: $event })" />
+        @if (detailsTried() && !f.owner.trim()) { <span class="field-error">Owner is required</span> }
+      </label>
+      <div class="form-grid">
+        <label class="field">
+          <span class="field-label">Effective Date <span class="req">*</span></span>
+          <input class="control" type="date" [class.invalid]="detailsTried() && !f.effective" [ngModel]="f.effective" (ngModelChange)="patchDetails({ effective: $event })" />
+          @if (detailsTried() && !f.effective) { <span class="field-error">Required</span> }
+        </label>
+        <label class="field">
+          <span class="field-label">Next Review Date <span class="req">*</span></span>
+          <input class="control" type="date" [class.invalid]="detailsTried() && (!f.nextReview || !!detailsError())" [ngModel]="f.nextReview" (ngModelChange)="patchDetails({ nextReview: $event })" />
+          @if (detailsTried() && !f.nextReview) { <span class="field-error">Required</span> }
+          @if (detailsTried() && detailsError()) { <span class="field-error">{{ detailsError() }}</span> }
+        </label>
+      </div>
+      <label class="field">
+        <span class="field-label">Description</span>
+        <textarea class="control" [ngModel]="f.description" (ngModelChange)="patchDetails({ description: $event })"></textarea>
+      </label>
+    </div>
+    <div class="drawer-foot">
+      <button type="button" class="btn btn-outline" (click)="details.set(null)">Cancel</button>
+      <button type="button" class="btn btn-primary" (click)="saveDetails()">Save</button>
+    </div>
+  </aside>
+}
+
+<mk-toast />

@@ -1,0 +1,196 @@
+<div class="mk">
+  <mk-page-head
+    [crumbs]="crumbs"
+    title="SLA Engine – Monitoring"
+    subtitle="Real-time tracking of SLA performance, compliance, breaches and aging across incidents, service requests and maintenance."
+    [icon]="icons.MonitorCheck"
+  >
+    <sla-range [range]="range()" (rangeChange)="setRange($event)" />
+    <button type="button" class="icon-btn refresh-btn" [class.spin]="refreshing()" (click)="refresh()" [title]="'Last refreshed ' + refreshedAt()" aria-label="Refresh"><lucide-icon [img]="icons.RefreshCw" [size]="20" /></button>
+    <sla-export [options]="exportOptions" (pick)="exportCsv($event)" />
+  </mk-page-head>
+
+  <mk-kpis [items]="kpis()" />
+
+  <sla-tabs page="monitoring" [view]="view()" (viewChange)="view.set($event)" />
+
+  @if (view(); as v) {
+    <sla-config [view]="v" />
+  } @else {
+    <div class="row row--3" style="grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr) minmax(0, 0.95fr)">
+      <section class="card">
+        <div class="card-head"><h2 class="card-title"><lucide-icon [img]="icons.ChartColumn" [size]="20" />SLA Compliance Trend</h2><span class="badge">{{ latest() }}%</span></div>
+        <ra-cartesian-chart [labels]="trend().labels" [series]="trendSeries()" [min]="90" [max]="100" [format]="pctFmt" [height]="200" [legend]="false" ariaLabel="SLA compliance trend" />
+      </section>
+
+      <section class="card">
+        <div class="card-head"><h2 class="card-title"><lucide-icon [img]="icons.Target" [size]="20" />SLA Status by Type</h2></div>
+        <div class="donut-row">
+          <ra-donut-chart [slices]="statusSlices()" [centerValue]="num(total())" centerLabel="Total" legend="none" [size]="150" [thickness]="18" [showPercent]="false" />
+          <ul class="legend-list">
+            @for (s of statusSlices(); track s.name) {
+              <li>
+                <button type="button" class="legend-btn" [class.on]="statusFilter() === s.name" (click)="filterStatus(s.name)" [title]="'Filter table: ' + s.name">
+                  <i [style.background]="s.color"></i>{{ s.name }}<b>{{ num(s.value) }} ({{ share(s.value) }})</b>
+                </button>
+              </li>
+            }
+          </ul>
+        </div>
+      </section>
+
+      <section class="card">
+        <div class="card-head"><h2 class="card-title"><lucide-icon [img]="icons.Settings" [size]="20" />SLA by Business Service</h2></div>
+        <table class="tbl svc">
+          <thead><tr><th>Business Service</th><th class="center">Compliance</th><th class="num">Total</th><th class="num">Breached</th></tr></thead>
+          <tbody>
+            @for (s of byService(); track s.service) {
+              <tr class="clickable" [class.selected]="typeFilter() === s.type" (click)="setFilter('type', typeFilter() === s.type ? 'All' : s.type)" title="Filter the live list by this service">
+                <td>{{ s.service }}</td>
+                <td class="center"><span class="pill pill--green">{{ s.compliance.toFixed(1) }}%</span></td>
+                <td class="num">{{ num(s.total) }}</td>
+                <td class="num t-bad strong">{{ s.breached }}</td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </section>
+    </div>
+
+    <div class="row" style="grid-template-columns: minmax(0, 2.15fr) minmax(0, 1fr)">
+      <section class="card">
+        <div class="card-head">
+          <h2 class="card-title"><lucide-icon [img]="icons.Radio" [size]="20" />Active SLA Monitoring (Live)</h2>
+          <div class="inline">
+            <select class="select-sm" [ngModel]="typeFilter()" (ngModelChange)="setFilter('type', $event)" aria-label="Service">
+              <option value="All">All Services</option>
+              @for (t of types; track t) { <option [value]="t">{{ t }}</option> }
+            </select>
+            <select class="select-sm" [ngModel]="priorityFilter()" (ngModelChange)="setFilter('priority', $event)" aria-label="Priority">
+              <option value="All">All Priorities</option>
+              @for (p of priorities; track p) { <option [value]="p">{{ p }}</option> }
+            </select>
+            <div class="search live-search">
+              <input type="search" placeholder="Search (Ref. No., title, asset...)" [ngModel]="search()" (ngModelChange)="setFilter('search', $event)" aria-label="Search records" />
+              <lucide-icon [img]="icons.Search" [size]="18" />
+            </div>
+          </div>
+        </div>
+        @if (statusFilter() !== 'All' || checked().length) {
+          <div class="bulk">
+            @if (statusFilter() !== 'All') { <span class="chip">Status: {{ statusFilter() }} <button type="button" (click)="setFilter('status', 'All')" aria-label="Clear status filter"><lucide-icon [img]="icons.X" [size]="13" /></button></span> }
+            @if (checked().length) {
+              <b>{{ checked().length }} selected</b>
+              <button type="button" class="btn btn-outline btn-sm" (click)="escalate(checked())">Escalate selected</button>
+              <button type="button" class="link" (click)="checked.set([])">Clear</button>
+            }
+          </div>
+        }
+        <div class="table-scroll">
+          <table class="tbl live">
+            <thead>
+              <tr>
+                <th><input type="checkbox" [checked]="allChecked()" (change)="toggleAll()" aria-label="Select all on page" /></th>
+                <th>Ref. No.</th><th>Title / Summary</th><th class="center">Service</th><th class="center">Priority</th><th>SLA Time Left</th><th class="center">SLA Status</th><th>Owner</th><th></th>
+              </tr>
+            </thead>
+            <tbody>
+              @for (r of pageRows(); track r.ref) {
+                <tr class="clickable" [class.selected]="checked().includes(r.ref)" (click)="open(r)">
+                  <td (click)="$event.stopPropagation()"><input type="checkbox" [checked]="checked().includes(r.ref)" (change)="toggleCheck(r.ref)" [attr.aria-label]="'Select ' + r.ref" /></td>
+                  <td><button type="button" class="link ref" (click)="$event.stopPropagation(); open(r)">{{ r.ref }}</button></td>
+                  <td class="title-cell">{{ r.title }}@if (r.escalated) { <span class="esc-tag">Escalated</span> }</td>
+                  <td class="center nowrap">{{ r.type }}</td>
+                  <td class="center"><span [class]="'pill pill--' + priorityTone(r.priority)">{{ r.priority }}</span></td>
+                  <td>
+                    <span class="time" [class.bad]="r.status !== 'Within SLA'" [class.good]="r.status === 'Within SLA'">
+                      <lucide-icon [img]="icons.Clock" [size]="16" />{{ fmtLeft(r.minutesLeft) }}
+                    </span>
+                  </td>
+                  <td class="center"><span [class]="'pill pill--' + slaStatusTone(r.status)">{{ r.status }}</span></td>
+                  <td><span class="owner"><span class="avatar">{{ initials(r.owner) }}</span>{{ r.owner }}</span></td>
+                  <td class="actions-cell" (click)="$event.stopPropagation()">
+                    <button type="button" class="icon-btn kebab" (click)="menuFor.set(menuFor() === r.ref ? null : r.ref)" [attr.aria-label]="'Actions for ' + r.ref"><lucide-icon [img]="icons.EllipsisVertical" [size]="18" /></button>
+                    @if (menuFor() === r.ref) {
+                      <div class="menu" role="menu">
+                        <button type="button" (click)="open(r)">View details</button>
+                        <button type="button" (click)="open(r)">Reassign owner</button>
+                        <button type="button" (click)="escalate([r.ref])">Escalate</button>
+                      </div>
+                    }
+                  </td>
+                </tr>
+              } @empty {
+                <tr><td colspan="9" class="empty">No SLA records match the filters</td></tr>
+              }
+            </tbody>
+          </table>
+        </div>
+        <div class="pager">
+          <span>{{ showing() }}</span>
+          <div class="pages">
+            <button type="button" [disabled]="page() <= 1" (click)="goTo(page() - 1)" aria-label="Previous page">‹</button>
+            @for (p of pages(); track $index) {
+              <button type="button" [class.on]="p === page()" [disabled]="p === '…'" (click)="goTo(p)">{{ p }}</button>
+            }
+            <button type="button" [disabled]="page() >= pageCount()" (click)="goTo(page() + 1)" aria-label="Next page">›</button>
+          </div>
+        </div>
+      </section>
+
+      <div class="stack">
+        <section class="card">
+          <div class="card-head"><h2 class="card-title"><lucide-icon [img]="icons.Clock" [size]="20" />SLA Aging (Open)</h2></div>
+          @for (a of aging; track a.label) {
+            <div class="aging-row">
+              <span>{{ a.label }}</span>
+              <div class="aging-track"><span [style.width.%]="(a.value / agingMax) * 100" [style.background]="a.color"></span></div>
+              <b>{{ a.value }}</b>
+            </div>
+          }
+        </section>
+        <section class="card">
+          <div class="card-head"><h2 class="card-title"><lucide-icon [img]="icons.ChartColumn" [size]="20" />SLA Compliance by Priority</h2></div>
+          <sla-priority-bars [items]="byPriority" [height]="180" />
+        </section>
+      </div>
+    </div>
+  }
+</div>
+
+@if (detail(); as d) {
+  <div class="backdrop" (click)="detail.set(null)"></div>
+  <aside class="drawer" role="dialog" [attr.aria-label]="d.ref">
+    <div class="drawer-head">
+      <h2 class="grow">{{ d.ref }} – {{ d.title }}</h2>
+      <button type="button" class="icon-btn" (click)="detail.set(null)" aria-label="Close"><lucide-icon [img]="icons.X" [size]="20" /></button>
+    </div>
+    <div class="drawer-body">
+      <div class="inline">
+        <span [class]="'pill pill--' + priorityTone(d.priority)">{{ d.priority }}</span>
+        <span [class]="'pill pill--' + slaStatusTone(d.status)">{{ d.status }}</span>
+        @if (d.escalated) { <span class="esc-tag">Escalated</span> }
+      </div>
+      <dl class="kvs">
+        <dt>Service</dt><dd>{{ d.type }} ({{ d.service }})</dd>
+        <dt>Asset</dt><dd>{{ d.asset }}</dd>
+        <dt>Opened</dt><dd>{{ d.opened }}</dd>
+        <dt>{{ d.status === 'Breached' ? 'Breached by' : 'SLA Time Left' }}</dt><dd>{{ fmtLeft(d.minutesLeft) }}</dd>
+        <dt>Owner</dt><dd>{{ d.owner }}</dd>
+      </dl>
+      <label class="field">
+        <span class="field-label">Reassign Owner <span class="req">*</span></span>
+        <select class="control" [ngModel]="ownerDraft()" (ngModelChange)="ownerDraft.set($event)">
+          @for (o of owners; track o) { <option [value]="o">{{ o }}</option> }
+        </select>
+      </label>
+    </div>
+    <div class="drawer-foot">
+      <button type="button" class="btn btn-outline" (click)="escalate([d.ref]); detail.set(null)">Escalate</button>
+      <button type="button" class="btn btn-outline" (click)="detail.set(null)">Cancel</button>
+      <button type="button" class="btn btn-primary" (click)="saveOwner()">Save</button>
+    </div>
+  </aside>
+}
+
+<mk-toast />

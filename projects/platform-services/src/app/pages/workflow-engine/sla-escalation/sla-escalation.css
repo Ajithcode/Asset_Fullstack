@@ -1,0 +1,31 @@
+.pol-search { margin: 0 14px 10px; }
+.pol-tbl td { padding: 11px 10px; }
+.pol-ic { width: 34px; color: var(--mp-accent); }
+.spill { display: inline-flex; padding: 3px 10px; border-radius: 5px; background: #dff5e6; color: #15803d; font-size: 12px; font-weight: 700; }
+.spill.off { background: #f0eff4; color: var(--mp-muted); }
+
+.esc-flow { display: flex; align-items: center; gap: 8px; overflow-x: auto; padding: 10px 2px 6px; }
+.esc-box { flex: 1 1 0; min-width: 104px; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 12px 8px; border-radius: 10px; border: 1px solid; font: inherit; font-size: 12.5px; font-weight: 600; color: var(--mp-ink); cursor: pointer; text-align: center; }
+.esc-box strong { font-size: 13.5px; }
+.esc-box:hover { box-shadow: 0 4px 12px rgba(28, 20, 66, 0.12); }
+.esc-0 { background: #efe9ff; border-color: #c9b8fb; } .esc-0 lucide-icon { color: #6d28d9; }
+.esc-1 { background: #e3f1ff; border-color: #a9d0f7; } .esc-1 lucide-icon { color: #2563eb; }
+.esc-2 { background: #fff4d6; border-color: #f3d58a; } .esc-2 lucide-icon { color: #b45309; }
+.esc-3 { background: #ffeadb; border-color: #f7c39d; } .esc-3 lucide-icon { color: #ea580c; }
+.esc-4 { background: #fde6e6; border-color: #f4b2b2; } .esc-4 lucide-icon { color: #dc2626; }
+.esc-arrow { flex: 0 0 auto; color: var(--mp-ink); }
+
+.vpill { display: inline-flex; padding: 3px 10px; border-radius: 5px; background: #fde3e3; color: #dc2626; font-size: 12px; font-weight: 700; white-space: nowrap; }
+.vpill--risk { background: #fff1c7; color: #a16207; }
+.vpill--ok { background: #dff5e6; color: #15803d; }
+
+.rule-name { margin: 0; font-size: 17px; font-weight: 800; color: var(--mp-ink); }
+.rule-grid { display: grid; grid-template-columns: max-content minmax(0, 1fr); align-items: center; gap: 8px 14px; font-size: 13px; }
+.rl { font-weight: 600; color: var(--mp-ink); }
+.toggles { display: flex; flex-direction: column; gap: 12px; margin-top: 16px; }
+.toggles .switch { justify-content: space-between; width: 100%; }
+.toggles .switch input:checked + .track { background: var(--mp-accent); }
+.lvl-row { display: grid; grid-template-columns: auto minmax(0, 1fr) 110px auto; align-items: center; gap: 8px; margin-bottom: 8px; }
+.lvl-tag { font-weight: 800; color: var(--mp-accent); }
+.chan { padding: 6px 10px; border: 1px solid var(--mp-border); border-radius: 8px; }
+.chan.on { border-color: var(--mp-accent-border); background: var(--mp-accent-soft); }

@@ -1,0 +1,404 @@
+<div class="mk">
+  <mk-page-head
+    [crumbs]="crumbs"
+    title="SLA Engine – SLA Definition"
+    subtitle="Define SLA policies, targets, escalation rules and applicability for incidents, service requests, and maintenance."
+    [icon]="icons.ShieldCheck"
+  >
+    <button type="button" class="btn btn-outline" (click)="exportCsv()">Export CSV</button>
+    <button type="button" class="btn btn-primary btn-lg" (click)="openCreate()"><lucide-icon [img]="icons.Plus" [size]="20" />Create SLA</button>
+  </mk-page-head>
+
+  <mk-kpis [items]="kpis()" />
+
+  <sla-tabs page="definition" [view]="view()" (viewChange)="view.set($event)" />
+
+  @if (view(); as v) {
+    <sla-config [view]="v" />
+  } @else {
+    <div class="row" style="grid-template-columns: minmax(0, 1.95fr) minmax(0, 1fr)">
+      <!-- ===== SLA Policies ===== -->
+      <section class="card">
+        <div class="card-head">
+          <h2 class="card-title"><lucide-icon [img]="icons.Layers" [size]="20" />SLA Policies ({{ filtered().length }})</h2>
+          <div class="search policy-search">
+            <input type="search" placeholder="Search SLA (name, business service)..." [ngModel]="search()" (ngModelChange)="setFilter('search', $event)" aria-label="Search SLA" />
+            <lucide-icon [img]="icons.Search" [size]="18" />
+          </div>
+          <label class="label-inline">Service:
+            <select class="select-sm" [ngModel]="serviceFilter()" (ngModelChange)="setFilter('service', $event)">
+              <option value="All">All</option>
+              @for (s of services; track s) { <option [value]="s">{{ s }}</option> }
+            </select>
+          </label>
+          <label class="label-inline">Status:
+            <select class="select-sm" [ngModel]="statusFilter()" (ngModelChange)="setFilter('status', $event)">
+              <option value="All">All</option>
+              @for (s of statuses; track s) { <option [value]="s">{{ s }}</option> }
+            </select>
+          </label>
+          <div class="view-toggle">
+            <button type="button" class="icon-btn" [class.on]="layout() === 'list'" (click)="layout.set('list')" aria-label="List view"><lucide-icon [img]="icons.List" [size]="20" /></button>
+            <button type="button" class="icon-btn" [class.on]="layout() === 'grid'" (click)="layout.set('grid')" aria-label="Grid view"><lucide-icon [img]="icons.LayoutGrid" [size]="20" /></button>
+          </div>
+        </div>
+
+        @if (checked().length) {
+          <div class="bulk">
+            <b>{{ checked().length }} selected</b>
+            <button type="button" class="btn btn-outline btn-sm" (click)="setStatus(checked(), 'Active')">Activate</button>
+            <button type="button" class="btn btn-outline btn-sm" (click)="setStatus(checked(), 'Expired')">Expire</button>
+            <button type="button" class="btn btn-outline btn-sm danger" (click)="askDelete(checked())">Delete</button>
+            <button type="button" class="link" (click)="checked.set([])">Clear</button>
+          </div>
+        }
+        @if (confirmDelete(); as ids) {
+          <div class="confirm">
+            Delete {{ ids.length }} SLA {{ ids.length === 1 ? 'policy' : 'policies' }}? This cannot be undone.
+            <button type="button" class="btn btn-danger btn-sm" (click)="doDelete()">Delete</button>
+            <button type="button" class="btn btn-outline btn-sm" (click)="confirmDelete.set(null)">Cancel</button>
+          </div>
+        }
+
+        @if (layout() === 'list') {
+          <div class="table-scroll">
+            <table class="tbl policies">
+              <thead>
+                <tr>
+                  <th><input type="checkbox" [checked]="allOnPageChecked()" (change)="toggleAllOnPage()" aria-label="Select all on page" /></th>
+                  <th>SLA Name</th><th>Business Service</th><th class="center">Priority</th><th>Response Target</th><th>Resolution Target</th>
+                  <th class="center">Applicable To</th><th class="center">Status</th><th class="center">Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                @for (p of pageRows(); track p.id) {
+                  <tr class="clickable" [class.selected]="p.id === selectedId()" (click)="select(p.id)">
+                    <td (click)="$event.stopPropagation()"><input type="checkbox" [checked]="checked().includes(p.id)" (change)="toggleCheck(p.id)" [attr.aria-label]="'Select ' + p.name" /></td>
+                    <td><button type="button" class="link ref" (click)="select(p.id)">{{ p.name }}</button></td>
+                    <td class="nowrap">{{ p.service }}</td>
+                    <td class="center"><span [class]="'pill pill--' + priorityTone(p.priority)">{{ p.priority }}</span></td>
+                    <td><span class="time"><lucide-icon [img]="icons.Clock" [size]="16" />{{ fmtDur(p.response) }}</span></td>
+                    <td><span class="time"><lucide-icon [img]="icons.Clock" [size]="16" />{{ fmtDur(p.resolution) }}</span></td>
+                    <td class="center">
+                      @if (p.applicableTo.length) { <span [class]="'pill pill--' + typeTone(p.applicableTo[0])">{{ p.applicableTo[0] }}</span> } @else { — }
+                      @if (p.applicableTo.length > 1) { <span class="more" [title]="p.applicableTo.join(', ')">+{{ p.applicableTo.length - 1 }}</span> }
+                    </td>
+                    <td class="center">
+                      <span [class]="'status status--' + slaStatusTone(p.status)">
+                        @if (p.status === 'Active') { <lucide-icon [img]="icons.CircleCheck" [size]="15" /> }
+                        @else if (p.status === 'Expired') { <lucide-icon [img]="icons.CircleSlash" [size]="15" /> }
+                        @else { <lucide-icon [img]="icons.FilePenLine" [size]="15" /> }
+                        {{ p.status }}
+                      </span>
+                    </td>
+                    <td class="actions-cell center" (click)="$event.stopPropagation()">
+                      <button type="button" class="icon-btn edit" (click)="openEdit(p)" [attr.aria-label]="'Edit ' + p.name"><lucide-icon [img]="icons.Pencil" [size]="17" /></button>
+                      <button type="button" class="icon-btn" (click)="menuFor.set(menuFor() === p.id ? null : p.id)" [attr.aria-label]="'More actions for ' + p.name"><lucide-icon [img]="icons.EllipsisVertical" [size]="18" /></button>
+                      @if (menuFor() === p.id) {
+                        <div class="menu" role="menu">
+                          <button type="button" (click)="openEdit(p)">Edit</button>
+                          <button type="button" (click)="duplicate(p)">Duplicate</button>
+                          @if (p.status !== 'Active') { <button type="button" (click)="setStatus([p.id], 'Active')">Activate</button> }
+                          @if (p.status === 'Active') { <button type="button" (click)="setStatus([p.id], 'Draft')">Move to Draft</button> }
+                          @if (p.status !== 'Expired') { <button type="button" (click)="setStatus([p.id], 'Expired')">Expire</button> }
+                          <button type="button" class="danger" (click)="askDelete([p.id])">Delete</button>
+                        </div>
+                      }
+                    </td>
+                  </tr>
+                } @empty {
+                  <tr><td colspan="9" class="empty">No SLA policies match the filters</td></tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        } @else {
+          <div class="policy-grid">
+            @for (p of pageRows(); track p.id) {
+              <button type="button" class="policy-card" [class.selected]="p.id === selectedId()" (click)="select(p.id)">
+                <span class="between"><b>{{ p.name }}</b><span [class]="'pill pill--' + priorityTone(p.priority)">{{ p.priority }}</span></span>
+                <span class="muted">{{ p.service }}</span>
+                <span class="inline small">
+                  <span class="time"><lucide-icon [img]="icons.Clock" [size]="14" />Resp. {{ fmtDur(p.response) }}</span>
+                  <span class="time"><lucide-icon [img]="icons.Clock" [size]="14" />Res. {{ fmtDur(p.resolution) }}</span>
+                </span>
+                <span class="between">
+                  <span class="chips">@for (t of p.applicableTo; track t) { <span [class]="'pill pill--' + typeTone(t)">{{ t }}</span> }</span>
+                  <span [class]="'status status--' + slaStatusTone(p.status)">{{ p.status }}</span>
+                </span>
+              </button>
+            } @empty {
+              <p class="empty">No SLA policies match the filters</p>
+            }
+          </div>
+        }
+
+        <div class="pager">
+          <span>{{ showing() }}</span>
+          <div class="pages">
+            <button type="button" [disabled]="page() <= 1" (click)="goTo(page() - 1)" aria-label="Previous page">‹</button>
+            @for (n of pageNumbers(); track n) {
+              <button type="button" [class.on]="n === page()" (click)="goTo(n)">{{ n }}</button>
+            }
+            <button type="button" [disabled]="page() >= pageCount()" (click)="goTo(page() + 1)" aria-label="Next page">›</button>
+          </div>
+          <label class="label-inline">Rows per page:
+            <select class="select-sm" [ngModel]="pageSize()" (ngModelChange)="setPageSize($event)">
+              @for (s of pageSizes; track s) { <option [ngValue]="s">{{ s }}</option> }
+            </select>
+          </label>
+        </div>
+      </section>
+
+      <!-- ===== Detail panel ===== -->
+      <section class="card detail">
+        @if (selected(); as p) {
+          <div class="card-head">
+            <h2 class="card-title"><lucide-icon [img]="icons.Target" [size]="20" />SLA Definition – {{ p.name }}</h2>
+            @if (!detailEditing()) {
+              <button type="button" class="btn btn-accent-outline btn-sm" (click)="startEdit()"><lucide-icon [img]="icons.Pencil" [size]="15" />Edit</button>
+            }
+          </div>
+          <div class="utabs detail-tabs">
+            @for (t of detailTabs; track t.key) {
+              <button type="button" class="utab" [class.active]="detailTab() === t.key" (click)="detailTab.set(t.key)">{{ t.label }}</button>
+            }
+          </div>
+
+          @switch (detailTab()) {
+            @case ('details') {
+              <div class="detail-form">
+                <label class="d-label" for="d-name">SLA Name <span class="req">*</span></label>
+                <div class="field">
+                  <input id="d-name" class="control" [disabled]="!detailEditing()" [class.invalid]="detailSubmitted() && detailErrors().name" [ngModel]="detailForm().name" (ngModelChange)="patchDetail({ name: $event })" />
+                  @if (detailSubmitted() && detailErrors().name) { <span class="field-error">{{ detailErrors().name }}</span> }
+                </div>
+                <label class="d-label" for="d-svc">Business Service <span class="req">*</span></label>
+                <div class="field">
+                  <select id="d-svc" class="control" [disabled]="!detailEditing()" [class.invalid]="detailSubmitted() && detailErrors().service" [ngModel]="detailForm().service" (ngModelChange)="patchDetail({ service: $event })">
+                    @for (s of services; track s) { <option [value]="s">{{ s }}</option> }
+                  </select>
+                </div>
+                <label class="d-label" for="d-pri">Priority <span class="req">*</span></label>
+                <div class="field">
+                  <select id="d-pri" class="control" [class]="'control pri pri--' + priorityTone(detailForm().priority)" [disabled]="!detailEditing()" [ngModel]="detailForm().priority" (ngModelChange)="patchDetail({ priority: $event })">
+                    @for (s of priorities; track s) { <option [value]="s">{{ s }}</option> }
+                  </select>
+                </div>
+                <span class="d-label">Applicable To <span class="req">*</span></span>
+                <div class="field">
+                  <div class="inline-checks">
+                    @for (t of recordTypes; track t) {
+                      <label class="check"><input type="checkbox" [disabled]="!detailEditing()" [checked]="detailForm().applicableTo.includes(t)" (change)="toggleDetailType(t)" />{{ t }}</label>
+                    }
+                  </div>
+                  @if (detailSubmitted() && detailErrors().applicableTo) { <span class="field-error">{{ detailErrors().applicableTo }}</span> }
+                </div>
+                <label class="d-label" for="d-desc">Description</label>
+                <textarea id="d-desc" class="control" rows="3" [disabled]="!detailEditing()" [ngModel]="detailForm().description" (ngModelChange)="patchDetail({ description: $event })"></textarea>
+                <span class="d-label">Status</span>
+                <div>
+                  @if (detailEditing()) {
+                    <select class="control status-select" [ngModel]="detailForm().status" (ngModelChange)="patchDetail({ status: $event })" aria-label="Status">
+                      @for (s of statuses; track s) { <option [value]="s">{{ s }}</option> }
+                    </select>
+                  } @else {
+                    <span [class]="'status status--' + slaStatusTone(p.status) + ' big'"><lucide-icon [img]="icons.CircleCheck" [size]="18" />{{ p.status }}</span>
+                  }
+                </div>
+              </div>
+              @if (detailEditing()) {
+                <div class="detail-foot">
+                  <button type="button" class="btn btn-outline btn-sm" (click)="cancelDetail()">Cancel</button>
+                  <button type="button" class="btn btn-primary btn-sm" (click)="saveDetail()"><lucide-icon [img]="icons.Save" [size]="15" />Save</button>
+                </div>
+              }
+            }
+            @case ('targets') {
+              <div class="tiles" style="--tiles: 2">
+                <div class="tile"><span class="tile-label">Response Target</span><span class="tile-box"><lucide-icon [img]="icons.Clock" [size]="18" />{{ fmtDur(p.response) }}</span></div>
+                <div class="tile"><span class="tile-label">Resolution Target</span><span class="tile-box"><lucide-icon [img]="icons.Clock" [size]="18" />{{ fmtDur(p.resolution) }}</span></div>
+              </div>
+              @if (defaultTarget(); as t) {
+                <dl class="kvs kvs--muted targets-kv">
+                  <dt>Default for {{ p.priority }}</dt><dd>{{ fmtDur(t.response) }} / {{ fmtDur(t.resolution) }}</dd>
+                  <dt>At Risk at</dt><dd>{{ t.atRisk }}% of target ({{ fmtDur(Math.round((p.resolution * t.atRisk) / 100)) }})</dd>
+                  <dt>Pause on Hold</dt><dd>{{ t.pauseOnHold ? 'Yes' : 'No' }}</dd>
+                  <dt>Last Updated</dt><dd>{{ p.updated }}</dd>
+                </dl>
+                @if (p.resolution > t.resolution) {
+                  <p class="note note--warn"><lucide-icon [img]="icons.TriangleAlert" [size]="16" />Resolution target is looser than the {{ p.priority }} default.</p>
+                } @else {
+                  <p class="note note--good"><lucide-icon [img]="icons.CircleCheck" [size]="16" />Targets meet or beat the {{ p.priority }} default.</p>
+                }
+              }
+            }
+            @case ('applicability') {
+              <ul class="checks apply-list">
+                @for (t of recordTypes; track t) {
+                  <li>
+                    <lucide-icon [class]="p.applicableTo.includes(t) ? 'tick' : 'tick-off'" [img]="p.applicableTo.includes(t) ? icons.CircleCheck : icons.CircleSlash" [size]="18" />
+                    {{ t }} <span class="muted">{{ p.applicableTo.includes(t) ? '– applies' : '– not applicable' }}</span>
+                  </li>
+                }
+              </ul>
+              <dl class="kvs kvs--muted">
+                <dt>Business Service</dt><dd>{{ p.service }}</dd>
+                <dt>Priority</dt><dd>{{ p.priority }}</dd>
+              </dl>
+              <button type="button" class="link apply-edit" (click)="view.set('applicability')">Edit in Applicability matrix →</button>
+            }
+            @case ('escalation') {
+              <ol class="vtl esc">
+                @for (l of escalationTimes(); track l.level) {
+                  <li [class.done]="l.trigger < 100" [class.current]="l.trigger >= 100">
+                    <span class="vtl-dot"></span>
+                    <div>
+                      <b>Level {{ l.level }} – {{ l.notify }}</b>
+                      <span class="cell-sub">At {{ l.trigger }}% ({{ l.after }} after start) · {{ l.channel }}</span>
+                      <span class="cell-sub">{{ l.action }}</span>
+                    </div>
+                  </li>
+                }
+              </ol>
+              <button type="button" class="link" (click)="view.set('escalation')">Open Escalation Matrix →</button>
+            }
+          }
+        } @else {
+          <p class="empty">Select an SLA policy to see its definition</p>
+        }
+      </section>
+    </div>
+
+    <div class="row row--3" style="grid-template-columns: minmax(0, 1.25fr) minmax(0, 0.95fr) minmax(0, 1.05fr)">
+      <!-- ===== SLA Flow ===== -->
+      <section class="card">
+        <div class="card-head"><h2 class="card-title"><lucide-icon [img]="icons.Layers" [size]="20" />SLA Flow (Incident Example)</h2></div>
+        <div class="sla-flow">
+          @for (s of flow; track s.label; let i = $index, last = $last) {
+            <button type="button" class="flow-box" [class.final]="last" [class.on]="flowStep() === i" (click)="flowStep.set(i)">
+              <lucide-icon [img]="s.icon" [size]="30" />
+              <span>{{ s.label }}<br />{{ s.sub }}</span>
+            </button>
+            @if (!last) { <lucide-icon class="flow-arrow" [img]="icons.ArrowRight" [size]="22" /> }
+          }
+        </div>
+        <p class="note flow-note">{{ flow[flowStep()]!.detail }}</p>
+      </section>
+
+      <!-- ===== SLA Target Summary ===== -->
+      <section class="card">
+        <div class="card-head">
+          <h2 class="card-title"><lucide-icon [img]="icons.Target" [size]="20" />SLA Target Summary</h2>
+          <button type="button" class="link" (click)="view.set('rules')">Edit</button>
+        </div>
+        <table class="tbl target-sum">
+          <thead><tr><th>Priority</th><th>Response Target</th><th>Resolution Target</th></tr></thead>
+          <tbody>
+            @for (t of targets(); track t.priority) {
+              <tr>
+                <td><span [class]="'pill pill--' + priorityTone(t.priority)">{{ t.priority }}</span></td>
+                <td><span class="time"><lucide-icon [img]="icons.Clock" [size]="16" />≤ {{ fmtDur(t.response) }}</span></td>
+                <td><span class="time"><lucide-icon [img]="icons.Clock" [size]="16" />≤ {{ fmtDur(t.resolution) }}</span></td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </section>
+
+      <!-- ===== SLA Compliance ===== -->
+      <section class="card">
+        <div class="card-head"><h2 class="card-title"><lucide-icon [img]="icons.ChartColumn" [size]="20" />SLA Compliance (Last 30 Days)</h2></div>
+        <div class="compliance">
+          <ra-donut-chart [slices]="complianceSlices" [centerValue]="c30.rate" centerLabel="Compliance" legend="none" [size]="150" [thickness]="16" [showPercent]="false" />
+          <ul class="legend-list">
+            <li><lucide-icon class="t-good" [img]="icons.CircleCheck" [size]="18" />Within SLA<b>{{ num(c30.within) }}</b></li>
+            <li><lucide-icon class="t-bad" [img]="icons.TriangleAlert" [size]="18" />Breached<b>{{ num(c30.breached) }}</b></li>
+            <li><lucide-icon class="t-muted" [img]="icons.CircleSlash" [size]="18" />Excluded<b>{{ num(c30.excluded) }}</b></li>
+            <li class="total">Total Records<b>{{ num(c30.total) }}</b></li>
+          </ul>
+        </div>
+      </section>
+    </div>
+  }
+</div>
+
+<!-- ===== Create / edit drawer ===== -->
+@if (drawerOpen()) {
+  <div class="backdrop" (click)="drawerOpen.set(false)"></div>
+  <aside class="drawer" role="dialog" aria-label="SLA policy">
+    <div class="drawer-head">
+      <h2 class="grow">{{ editingId() ? 'Edit SLA' : 'Create SLA' }}</h2>
+      <button type="button" class="icon-btn" (click)="drawerOpen.set(false)" aria-label="Close"><lucide-icon [img]="icons.X" [size]="20" /></button>
+    </div>
+    <div class="drawer-body">
+      <div class="form-grid">
+        <label class="field span-2">
+          <span class="field-label">SLA Name <span class="req">*</span></span>
+          <input class="control" placeholder="e.g. INC – Critical Priority" [class.invalid]="submitted() && errors().name" [ngModel]="form().name" (ngModelChange)="patch({ name: $event })" />
+          @if (submitted() && errors().name) { <span class="field-error">{{ errors().name }}</span> }
+        </label>
+        <label class="field">
+          <span class="field-label">Business Service <span class="req">*</span></span>
+          <select class="control" [class.invalid]="submitted() && errors().service" [ngModel]="form().service" (ngModelChange)="patch({ service: $event })">
+            <option value="">Select service</option>
+            @for (s of services; track s) { <option [value]="s">{{ s }}</option> }
+          </select>
+          @if (submitted() && errors().service) { <span class="field-error">{{ errors().service }}</span> }
+        </label>
+        <label class="field">
+          <span class="field-label">Priority <span class="req">*</span></span>
+          <select class="control" [class.invalid]="submitted() && errors().priority" [ngModel]="form().priority" (ngModelChange)="pickPriority($event)">
+            <option value="">Select priority</option>
+            @for (s of priorities; track s) { <option [value]="s">{{ s }}</option> }
+          </select>
+          @if (submitted() && errors().priority) { <span class="field-error">{{ errors().priority }}</span> }
+        </label>
+        <div class="field">
+          <span class="field-label">Response Target <span class="req">*</span></span>
+          <div class="dur">
+            <input class="control" type="number" min="1" [ngModel]="form().respVal" (ngModelChange)="patch({ respVal: $event })" aria-label="Response target" />
+            <select class="control" [ngModel]="form().respUnit" (ngModelChange)="patch({ respUnit: $event })" aria-label="Response unit">
+              @for (u of units; track u) { <option [value]="u">{{ u }}</option> }
+            </select>
+          </div>
+        </div>
+        <div class="field">
+          <span class="field-label">Resolution Target <span class="req">*</span></span>
+          <div class="dur">
+            <input class="control" type="number" min="1" [ngModel]="form().resVal" (ngModelChange)="patch({ resVal: $event })" aria-label="Resolution target" />
+            <select class="control" [ngModel]="form().resUnit" (ngModelChange)="patch({ resUnit: $event })" aria-label="Resolution unit">
+              @for (u of units; track u) { <option [value]="u">{{ u }}</option> }
+            </select>
+          </div>
+        </div>
+        @if (submitted() && errors().targets) { <span class="field-error span-2">{{ errors().targets }}</span> }
+        <div class="field span-2">
+          <span class="field-label">Applicable To <span class="req">*</span></span>
+          <div class="inline-checks">
+            @for (t of recordTypes; track t) {
+              <label class="check"><input type="checkbox" [checked]="form().applicableTo.includes(t)" (change)="toggleFormType(t)" />{{ t }}</label>
+            }
+          </div>
+          @if (submitted() && errors().applicableTo) { <span class="field-error">{{ errors().applicableTo }}</span> }
+        </div>
+        <label class="field">
+          <span class="field-label">Status</span>
+          <select class="control" [ngModel]="form().status" (ngModelChange)="patch({ status: $event })">
+            @for (s of statuses; track s) { <option [value]="s">{{ s }}</option> }
+          </select>
+        </label>
+        <label class="field span-2">
+          <span class="field-label">Description</span>
+          <textarea class="control" rows="3" placeholder="What this SLA covers" [ngModel]="form().description" (ngModelChange)="patch({ description: $event })"></textarea>
+        </label>
+      </div>
+    </div>
+    <div class="drawer-foot">
+      <button type="button" class="btn btn-outline" (click)="drawerOpen.set(false)">Cancel</button>
+      <button type="button" class="btn btn-primary" (click)="saveDrawer()"><lucide-icon [img]="icons.Save" [size]="16" />{{ editingId() ? 'Save Changes' : 'Create SLA' }}</button>
+    </div>
+  </aside>
+}
+
+<mk-toast />
