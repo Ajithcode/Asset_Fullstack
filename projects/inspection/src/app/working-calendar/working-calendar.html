@@ -237,7 +237,7 @@
       </div>
       <div class="drawer-body">
         <label class="field"><span class="field-label">Date <span class="req">*</span></span><input class="control" type="date" [(ngModel)]="f.date" /></label>
-        <label class="field"><span class="field-label">Holiday Name <span class="req">*</span></span><input class="control" [(ngModel)]="f.description" placeholder="e.g. UAE National Day" /></label>
+        <label class="field"><span class="field-label">Holiday Name <span class="req">*</span></span><input class="control" [(ngModel)]="f.description" placeholder="e.g. Republic Day" /></label>
         <label class="field"><span class="field-label">Entry Type</span>
           <select class="control" [(ngModel)]="f.type">@for (t of exceptionTypes; track t) { <option [value]="t">{{ t }}</option> }</select></label>
         @if (f.type === 'Holiday') {
