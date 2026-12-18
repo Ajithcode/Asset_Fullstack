@@ -43,3 +43,9 @@ Dashboard pages rebuilt thousands of SVG nodes. They are enforced by `scripts/pe
 - The measurement scripts are in `scripts/perf/` (copies of the demo server's `/opt/ui-standalone/perf` tooling: Playwright in a container on the preview's docker network, with a throw-away test user). `perf.sh` prints the budget table; `perf2.py` (toggle trace, cold loads, route switches) gives layout/style/script times.
 - Sidebar toggle slow but CSS is fine: run `probe_mut.py <base> 1366 <route>` and `probe_idle_all.py`; a page that mutates thousands of DOM nodes on an
   idle click is rebuilding its templates (rules 3 and 4).
+
+## Heavy dashboard pages: render in steps (added with the IoT widget change)
+- A page with many cards must not render them all in one task. Render the numbers and filters first, then the first-screen cards one step at a time (`@defer (when stage >= n)`, `stage` advances after each paint, see `IotTrackingOverview.nextStage`), and the cards below the fold with `@defer (on viewport)`. Give every placeholder the grid classes and a `min-height` so nothing jumps.
+- Load a card's data when the card renders (the `ioInit` directive tells the page when a deferred card was created), not in the constructor.
+- With `ChangeDetectionStrategy.OnPush`, every async path (subscribe, timers, ResizeObserver, map events) must call `markForCheck()` (see the `touch()` operator).
+- `perf.sh` reports two Dashboard numbers: **first content** (KPI numbers on screen) and **first screen ready** (its cards rendered, DOM quiet). Each step costs a frame of extra wall time, so judge a change on both.
