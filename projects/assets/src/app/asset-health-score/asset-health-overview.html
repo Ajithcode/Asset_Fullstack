@@ -48,7 +48,7 @@
       </label>
       <select class="control" name="status" [(ngModel)]="statusFilter" (ngModelChange)="page = 1" aria-label="Health status">
         <option value="">All Health Statuses</option>
-        <option *ngFor="let s of statuses" [value]="s">{{ s }}</option>
+        <option *ngFor="let s of statuses; trackBy: byIdx" [value]="s">{{ s }}</option>
       </select>
       <button *ngIf="hasFilters" type="button" class="btn btn-outline" (click)="resetFilters()">
         <lucide-icon [img]="icons.X" [size]="15"></lucide-icon>Reset
@@ -133,7 +133,7 @@
       <label class="hs-page-size">
         Show
         <select class="control" name="pageSize" [(ngModel)]="pageSize" (ngModelChange)="page = 1" aria-label="Rows per page">
-          <option *ngFor="let s of pageSizeOptions" [ngValue]="s">{{ s }}</option>
+          <option *ngFor="let s of pageSizeOptions; trackBy: byIdx" [ngValue]="s">{{ s }}</option>
         </select>
         per page
       </label>

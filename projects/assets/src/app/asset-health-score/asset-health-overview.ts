@@ -57,6 +57,8 @@ interface HealthRow {
   ],
 })
 export class AssetHealthOverview {
+  /** Stable identity for *ngFor (see docs/PERF-RULES.md). */
+  readonly byIdx = (i: number) => i;
   readonly icons = { Activity, CalendarClock, Eye, HeartPulse, Inbox, Search, TriangleAlert, Wrench, X };
   readonly typeIcons = ASSET_TYPE_ICONS;
   readonly statuses = STATUS_ORDER;
