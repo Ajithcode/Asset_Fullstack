@@ -18,7 +18,7 @@ import {
 import { CRITICALITY_SEED, OPEN_ASSESSMENTS } from '../criticality.data';
 import { REVIEW_CRITICALITY_WEIGHTS } from '../criticality-api.service';
 import { STATUS_CONDITION_ASSETS } from '../../asset-status-condition-overview/status-condition.data';
-import { AssessmentCountsStrip, SourceLegend, SourceTag } from '../../asset-status-condition-overview/review/review-bits';
+import { AssessmentCountsStrip } from '../../asset-status-condition-overview/review/review-bits';
 
 type Tab = 'weights' | 'influence' | 'override' | 'templates';
 
@@ -60,7 +60,7 @@ const OPEN_LABEL: Record<string, string> = { Draft: 'Draft', Submitted: 'Submitt
 @Component({
   selector: 'app-criticality-review-panel',
   standalone: true,
-  imports: [CommonModule, FormsModule, RouterModule, SourceTag, SourceLegend, AssessmentCountsStrip],
+  imports: [CommonModule, FormsModule, RouterModule, AssessmentCountsStrip],
   templateUrl: './criticality-review-panel.html',
   styleUrls: [
     '../../asset-status-condition/asset-status-condition.css',

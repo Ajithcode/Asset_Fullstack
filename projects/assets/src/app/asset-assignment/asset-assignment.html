@@ -9,7 +9,6 @@
     <div class="grow">
       <h1>Assignment / Ownership</h1>
       <p>View and manage asset assignments to employees, departments, locations or other entities.</p>
-      <p class="aa-custody-note"><lucide-icon [img]="icons.Info" [size]="14"></lucide-icon>Assignment records <strong>continuing responsibility</strong> (owner, custodian, user, home location). Physical handover, check-out, transfer and return are recorded in <a routerLink="/movement-custody/custody-management">Movement &amp; Custody</a>.</p>
     </div>
     <span class="split menu-wrap">
       <button type="button" class="btn btn-primary split-main" (click)="goAssign()"><lucide-icon [img]="icons.Plus" [size]="17"></lucide-icon>Assign Asset</button>
@@ -41,18 +40,10 @@
     </div>
   </div>
 
-  <!-- ===== KPI counting rules (review §11) ===== -->
+  <!-- ===== Active records per assignment role ===== -->
   <div class="card aa-rules">
-    <div class="aa-rules-main">
-      <strong><lucide-icon [img]="icons.Info" [size]="15"></lucide-icon>How these numbers are counted</strong>
-      <span>1 record = one asset × one Assignment Type. <b>{{ active.length }}</b> active records = {{ countOf('Employee') }} employee + {{ countOf('Department') }} department + {{ countOf('Location') }} location + {{ countOf('Other') }} other entity, across <b>{{ activeAssets }}</b> assets ({{ multiRoleAssets }} hold more than one role at once).</span>
-      <span>The Asset List counts each registered asset once: {{ registerSplit.assigned }} of its {{ registerSplit.total }} assets have an active assignment; {{ registerSplit.other }} assigned items are issued stock not in the register. Returned records are history and are not counted.</span>
-    </div>
     <div class="aa-role-chips">
       <span *ngFor="let r of roles" class="role-chip" [ngClass]="'role-' + r.role.toLowerCase()" [title]="r.desc">{{ r.role }} <b>{{ roleCount(r.role) }}</b></span>
-    </div>
-    <div class="aa-ds">
-      <span *ngFor="let d of dataSources"><span class="ds" [ngClass]="'ds-' + d.code.toLowerCase()">{{ d.code }}</span>{{ d.label }}</span>
     </div>
   </div>
 
@@ -82,7 +73,7 @@
     <ul *ngIf="alertTab === 'hrms'" class="alert-list">
       <li *ngFor="let e of exits">
         <span class="al-main">
-          <strong>{{ e.exit.name }} ({{ e.exit.id }}) <span class="ds ds-ext" title="External Integration: HRMS">EXT</span></strong>
+          <strong>{{ e.exit.name }} ({{ e.exit.id }})</strong>
           <small>{{ e.exit.department }} · {{ e.exit.reason }} · last working day {{ e.exit.lastDay | date: 'dd MMM yyyy' }} · holds {{ e.rows.length }} active assignment{{ e.rows.length === 1 ? '' : 's' }}<ng-container *ngIf="e.rows.length">: {{ e.rows.map(tagOf).join(', ') }}</ng-container></small>
         </span>
         <button type="button" class="btn btn-primary btn-sm" [disabled]="!e.rows.length" (click)="reassignExit(e)"><lucide-icon [img]="icons.Repeat" [size]="15"></lucide-icon>Reassign {{ e.rows.length }}</button>
@@ -154,12 +145,12 @@
               <th>#</th>
               <th>Asset</th>
               <th *ngIf="show('tag')">Asset Tag / Serial</th>
-              <th *ngIf="show('role')">Assignment Type <span class="ds ds-fe" title="Frontend Input">FE</span></th>
+              <th *ngIf="show('role')">Assignment Type</th>
               <th *ngIf="show('type')">Assignee Type</th>
               <th *ngIf="show('assignee')">Assigned To</th>
               <th *ngIf="show('from')">From Date</th>
               <th *ngIf="show('to')">To Date</th>
-              <th *ngIf="show('status')">Status <span class="ds ds-be" title="Backend: overdue when past the To Date">BE</span></th>
+              <th *ngIf="show('status')">Status</th>
               <th *ngIf="show('acceptance')">Acceptance</th>
               <th class="center">Actions</th>
             </tr>
@@ -243,9 +234,9 @@
       </div>
 
       <dl *ngIf="tab === 'assignment'" class="kv">
-        <dt>Assignment Type <span class="ds ds-fe">FE</span></dt><dd><span class="role-chip" [ngClass]="'role-' + roleOf(s).toLowerCase()">{{ roleOf(s) }}</span><small class="kv-sub">{{ roleDesc(roleOf(s)) }}</small></dd>
-        <dt>Assignee Type <span class="ds ds-fe">FE</span></dt><dd>{{ s.type }}</dd>
-        <dt>Assigned To <span class="ds" [ngClass]="s.type === 'Employee' ? 'ds-ext' : 'ds-lm'">{{ s.type === 'Employee' ? 'EXT' : 'LM' }}</span></dt>
+        <dt>Assignment Type</dt><dd><span class="role-chip" [ngClass]="'role-' + roleOf(s).toLowerCase()">{{ roleOf(s) }}</span><small class="kv-sub">{{ roleDesc(roleOf(s)) }}</small></dd>
+        <dt>Assignee Type</dt><dd>{{ s.type }}</dd>
+        <dt>Assigned To</dt>
         <dd>
           <span class="who">
             <span *ngIf="s.type === 'Employee'; else dEntity" class="avatar" [style.background]="'hsl(' + avatarHue(s.assignee) + ' 55% 42%)'">{{ initials(s.assignee) }}</span>
@@ -253,12 +244,12 @@
             <span><strong>{{ s.assignee }}</strong><small>{{ s.assigneeSub }}</small></span>
           </span>
         </dd>
-        <dt>Department <span class="ds ds-lm">LM</span></dt><dd>{{ s.department || '—' }}</dd>
-        <dt>Assigned Location <span class="ds ds-lm">LM</span></dt><dd>{{ s.location || '—' }}</dd>
+        <dt>Department</dt><dd>{{ s.department || '—' }}</dd>
+        <dt>Assigned Location</dt><dd>{{ s.location || '—' }}</dd>
         <dt>From Date</dt><dd><input class="control" type="date" [(ngModel)]="s.from" (change)="onDatesChange(s)" [disabled]="s.status === 'Returned'" aria-label="From date" /></dd>
         <dt>To Date</dt><dd><input class="control" type="date" [(ngModel)]="s.to" (change)="onDatesChange(s)" [disabled]="s.status === 'Returned'" aria-label="To date" /></dd>
-        <dt>Status <span class="ds ds-be">BE</span></dt><dd><span class="status" [ngClass]="'status--' + s.status.toLowerCase()">{{ s.status }}</span><small *ngIf="s.status === 'Overdue'" class="kv-sub c-overdue">{{ daysOverdue(s) }} days past the To Date</small></dd>
-        <dt>Acceptance <span class="ds ds-fe">FE</span></dt>
+        <dt>Status</dt><dd><span class="status" [ngClass]="'status--' + s.status.toLowerCase()">{{ s.status }}</span><small *ngIf="s.status === 'Overdue'" class="kv-sub c-overdue">{{ daysOverdue(s) }} days past the To Date</small></dd>
+        <dt>Acceptance</dt>
         <dd>
           <span class="acc" [ngClass]="'acc--' + acceptanceOf(s).toLowerCase().replace(' ', '-')">{{ acceptanceOf(s) }}</span>
           <span *ngIf="s.signedOn" class="sig"><lucide-icon [img]="icons.Signature" [size]="15"></lucide-icon>Signed by {{ s.signedBy }} · {{ s.signedOn | date: 'dd MMM yyyy HH:mm' }}</span>
@@ -267,7 +258,7 @@
             <button type="button" class="link-btn" (click)="remind(s)">Send reminder</button>
           </span>
         </dd>
-        <dt>Approval <span class="ds ds-be">BE</span></dt>
+        <dt>Approval</dt>
         <dd>
           <span class="acc" [ngClass]="'acc--' + (s.approval || 'pending').toLowerCase()">{{ s.approval || 'Pending' }}</span><small *ngIf="s.approvedBy" class="kv-sub">by {{ s.approvedBy }}</small>
           <span *ngIf="s.approval === 'Pending' && s.status !== 'Returned'" class="kv-acts">
@@ -307,7 +298,6 @@
         <li *ngIf="!related.length" class="muted">No other assignments for this asset or assignee.</li>
       </ul>
 
-      <p class="aa-custody-note aa-custody-note--box"><lucide-icon [img]="icons.Info" [size]="14"></lucide-icon><span>This is the <strong>assignment</strong> (who is responsible). To hand the asset over physically, check it out or transfer it, use <a routerLink="/movement-custody/custody-management">Custody Management</a> or <a routerLink="/movement-custody/check-out-check-in">Check-Out / Check-In</a>.</span></p>
 
       <div class="d-actions">
         <button type="button" class="btn btn-outline btn-sm" [disabled]="s.status === 'Returned'" (click)="openReassign(s)"><lucide-icon [img]="icons.Repeat" [size]="16"></lucide-icon>Reassign</button>

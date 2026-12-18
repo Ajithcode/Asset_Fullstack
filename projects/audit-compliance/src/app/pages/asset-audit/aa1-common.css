@@ -119,3 +119,19 @@
 .aa-kpi-value { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 4px; white-space: normal; }
 .aa-kpi-value small { white-space: nowrap; }
 .aa-kpi-text { flex: 1 1 auto; }
+
+/* Narrow cards (sidebar open on a laptop screen): the icon sits above the text, so the label and the
+   "figure (percentage)" each stay on one line and every card's figure lines up, instead of the text
+   wrapping word by word beside the icon */
+.aa-kpis { container: aa-kpis / inline-size; }
+@container aa-kpis (max-width: 1120px) {
+  .aa-kpi { flex-direction: column; align-items: flex-start; gap: 10px; }
+  .aa-kpi-icon { width: 40px; height: 40px; }
+  .aa-kpi-icon svg { width: 20px; height: 20px; }
+  .aa-kpi-text { width: 100%; }
+  .aa-kpi-value { flex-wrap: nowrap; }
+}
+
+/* Keyboard focus on a tab: a purple ring drawn inside the tab, so it never runs over the neighbouring tabs */
+.aa-tab:focus { outline: none; }
+.aa-tab:focus-visible { outline: 2px solid var(--mp-accent); outline-offset: -3px; }

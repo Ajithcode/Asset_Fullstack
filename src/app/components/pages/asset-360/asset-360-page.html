@@ -50,7 +50,7 @@
         @if (extra(); as x) {
           <p class="a3-uuid">
             <span>Asset Tag <b>{{ p.tag }}</b></span>
-            <span>Internal Asset ID (UUID) <code>{{ x.uuid }}</code> <span class="a3-src a3-src--BE" title="Backend Processing - generated once, never changes">BE</span></span>
+            <span>Internal Asset ID (UUID) <code>{{ x.uuid }}</code></span>
           </p>
         }
 
@@ -116,16 +116,13 @@
         <section class="a3-card a3-span12">
           <header class="a3-card__head">
             <h3>Asset State <small>(8 separate dimensions)</small></h3>
-            <ul class="a3-srclegend" aria-label="Data source codes">
-              @for (d of dataSources; track d.code) { <li [title]="d.label"><span class="a3-src a3-src--{{ d.code }}">{{ d.code }}</span> {{ d.label }}</li> }
-            </ul>
           </header>
           <div class="a3-states">
             @for (s of x.states; track s.label) {
               <div class="a3-state" [title]="'Allowed values: ' + s.values.join(', ')">
                 <small>{{ s.label }}</small>
                 <span class="a3-pill a3-pill--{{ s.tone }}">{{ s.value }}</span>
-                <small class="a3-muted">from {{ s.owner }} <span class="a3-src a3-src--{{ s.source }}">{{ s.source }}</span></small>
+                <small class="a3-muted">from {{ s.owner }}</small>
               </div>
             }
           </div>
@@ -143,7 +140,6 @@
                 <dd [class.a3-mono]="f.mono">{{ f.value }}</dd>
                 <dd class="a3-muted">
                   @if (f.editable) { Editable · {{ f.owner }} } @else { Read-only · from {{ f.owner }} }
-                  <span class="a3-src a3-src--{{ f.source }}">{{ f.source }}</span>
                 </dd>
               </div>
             }
@@ -541,14 +537,13 @@
           </header>
           <div class="a3-table">
             <table>
-              <thead><tr><th>Meter</th><th>Current Reading</th><th>Last Reading</th><th>Source</th><th>Maintenance / Alert Trigger</th></tr></thead>
+              <thead><tr><th>Meter</th><th>Current Reading</th><th>Last Reading</th><th>Maintenance / Alert Trigger</th></tr></thead>
               <tbody>
                 @for (m of x.meters; track m.name) {
                   <tr>
                     <td class="a3-strong">{{ m.name }}</td>
                     <td>{{ m.reading }}</td>
                     <td>{{ m.last }}</td>
-                    <td><span class="a3-src a3-src--{{ m.source }}">{{ m.source }}</span></td>
                     <td>{{ m.trigger }}</td>
                   </tr>
                 }
@@ -1535,7 +1530,7 @@
                 <small>{{ ro.role }}</small>
                 <b>{{ ro.value }}</b>
                 <small class="a3-muted">{{ ro.detail }}</small>
-                <small class="a3-muted">from {{ ro.owner }} <span class="a3-src a3-src--{{ ro.source }}">{{ ro.source }}</span></small>
+                <small class="a3-muted">from {{ ro.owner }}</small>
               </div>
             }
           </div>
@@ -2132,9 +2127,9 @@
           </header>
           <dl class="a3-kv">
             <dt>Assigned Location</dt>
-            <dd>{{ x.placement.assigned }} <small class="a3-muted">from Assignment</small> <span class="a3-src a3-src--LM">LM</span></dd>
+            <dd>{{ x.placement.assigned }} <small class="a3-muted">from Assignment</small></dd>
             <dt>Observed Location</dt>
-            <dd>{{ x.placement.observed }} <small class="a3-muted">from Location Engine</small> <span class="a3-src a3-src--{{ x.states[6].value === 'Not Tracked' ? 'FE' : 'FD' }}">{{ x.states[6].value === 'Not Tracked' ? 'FE' : 'FD' }}</span></dd>
+            <dd>{{ x.placement.observed }} <small class="a3-muted">from Location Engine</small></dd>
             <dt>Last Seen</dt>
             <dd>{{ x.placement.lastSeen }}</dd>
             <dt>Tracking Status</dt>
@@ -2142,7 +2137,6 @@
             <dt>Verification Status</dt>
             <dd><span class="a3-pill a3-pill--{{ x.states[7].tone }}">{{ x.states[7].value }}</span></dd>
           </dl>
-          <p class="a3-note"><lucide-icon [img]="icons.Info" [size]="14"></lucide-icon> {{ x.placement.rule }} A tracker going offline changes Tracking Status only, never Operational Status.</p>
         </section>
 
         <section class="a3-card a3-span6">
@@ -2185,8 +2179,8 @@
             <button type="button" class="a3-link" (click)="go('/assets/types-models')">Open Types &amp; Models <lucide-icon [img]="icons.ArrowRight" [size]="14"></lucide-icon></button>
           </header>
           <dl class="a3-kv">
-            <dt>Manufacturer</dt><dd>{{ x.model.manufacturer }} <span class="a3-src a3-src--LM">LM</span></dd>
-            <dt>Model</dt><dd class="a3-strong">{{ x.model.name }} <span class="a3-src a3-src--LM">LM</span></dd>
+            <dt>Manufacturer</dt><dd>{{ x.model.manufacturer }}</dd>
+            <dt>Model</dt><dd class="a3-strong">{{ x.model.name }}</dd>
             <dt>Model Version</dt><dd><span class="a3-pill a3-pill--purple">{{ x.model.version }}</span></dd>
             <dt>Version Released</dt><dd>{{ x.model.released }}</dd>
             <dt>Category</dt><dd>{{ x.categoryPath[0] }}</dd>
@@ -2214,8 +2208,8 @@
                     <td class="a3-strong">{{ s.label }}</td>
                     <td>{{ s.value }}</td>
                     <td>
-                      @if (s.inherited) { <span class="a3-pill a3-pill--purple">Inherited · {{ x.model.name }} {{ x.model.version }}</span> <span class="a3-src a3-src--LM">LM</span> }
-                      @else { <span class="a3-pill a3-pill--amber">Asset override</span> <span class="a3-src a3-src--FE">FE</span> }
+                      @if (s.inherited) { <span class="a3-pill a3-pill--purple">Inherited · {{ x.model.name }} {{ x.model.version }}</span> }
+                      @else { <span class="a3-pill a3-pill--amber">Asset override</span> }
                     </td>
                   </tr>
                 }
@@ -2245,7 +2239,6 @@
               <li class="a3-tree__child"><small class="a3-muted">{{ c.level }}</small><b>{{ c.tag }}</b> <span>{{ c.name }}</span></li>
             }
           </ol>
-          <p class="a3-note"><lucide-icon [img]="icons.Info" [size]="14"></lucide-icon> Physical asset hierarchy only - locations and departments are separate structures.</p>
         </section>
 
         <section class="a3-card a3-span8">
@@ -2275,7 +2268,6 @@
         <section class="a3-card a3-span12">
           <header class="a3-card__head">
             <h3>Spare Parts <small>(stock items, not installed · read-only from Inventory)</small></h3>
-            <span class="a3-src a3-src--LM">LM</span>
           </header>
           <div class="a3-table">
             <table>
@@ -2383,7 +2375,7 @@
           </header>
           <div class="a3-table">
             <table>
-              <thead><tr><th>Input</th><th class="num">Weight</th><th class="num">Score</th><th class="num">Contribution</th><th>Owner</th><th>Source</th><th>Updated</th><th>Freshness</th></tr></thead>
+              <thead><tr><th>Input</th><th class="num">Weight</th><th class="num">Score</th><th class="num">Contribution</th><th>Owner</th><th>Updated</th><th>Freshness</th></tr></thead>
               <tbody>
                 @for (i of x.health.inputs; track i.label) {
                   <tr>
@@ -2397,7 +2389,6 @@
                       <td class="num a3-muted">excluded</td>
                     }
                     <td>{{ i.owner }}</td>
-                    <td><span class="a3-src a3-src--{{ i.source }}">{{ i.source }}</span></td>
                     <td>{{ i.updated }}</td>
                     <td><span class="a3-pill" [class.a3-pill--green]="i.freshness === 'Fresh'" [class.a3-pill--amber]="i.freshness === 'Stale'" [class.a3-pill--red]="i.freshness === 'Missing'">{{ i.freshness }}</span></td>
                   </tr>
@@ -2405,7 +2396,6 @@
               </tbody>
             </table>
           </div>
-          <p class="a3-note"><lucide-icon [img]="icons.Info" [size]="14"></lucide-icon> Missing or stale inputs are never treated as healthy: they are excluded and the score is marked Incomplete. Tracker battery health is not asset health.</p>
         </section>
 
         <section class="a3-card a3-span4">
@@ -2445,7 +2435,6 @@
               </tbody>
             </table>
           </div>
-          <p class="a3-note"><lucide-icon [img]="icons.Info" [size]="14"></lucide-icon> Thresholds: Critical ≥ 80 · High ≥ 60 · Medium ≥ 40 · Low &lt; 40. Weights and thresholds are configurable; safety-critical overrides need justification and approval.</p>
         </section>
 
         <section class="a3-card a3-span4">

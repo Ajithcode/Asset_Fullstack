@@ -313,25 +313,25 @@
         </div>
 
         <dl class="detail-list">
-          <div><dt>Parent Asset <span class="src-tag" data-src="LM">LM</span></dt><dd>{{ asset.name }} <span class="mono muted">({{ asset.tag }})</span></dd></div>
-          <div><dt>Entity Type <span class="src-tag" data-src="FE">FE</span></dt><dd><span class="entity-chip" [attr.data-entity]="entityOf(d)">{{ entityOf(d) }}</span></dd></div>
-          <div><dt>Component Tag <span class="src-tag" data-src="FE">FE</span></dt><dd class="mono">{{ d.tag }}</dd></div>
-          <div><dt>Model <span class="src-tag" data-src="LM">LM</span></dt><dd>{{ d.model || '–' }}</dd></div>
-          <div><dt>Manufacturer <span class="src-tag" data-src="LM">LM</span></dt><dd>{{ d.manufacturer || '–' }}</dd></div>
+          <div><dt>Parent Asset</dt><dd>{{ asset.name }} <span class="mono muted">({{ asset.tag }})</span></dd></div>
+          <div><dt>Entity Type</dt><dd><span class="entity-chip" [attr.data-entity]="entityOf(d)">{{ entityOf(d) }}</span></dd></div>
+          <div><dt>Component Tag</dt><dd class="mono">{{ d.tag }}</dd></div>
+          <div><dt>Model</dt><dd>{{ d.model || '–' }}</dd></div>
+          <div><dt>Manufacturer</dt><dd>{{ d.manufacturer || '–' }}</dd></div>
           <div><dt>Part Number</dt><dd class="mono">{{ d.partNumber || '–' }}</dd></div>
-          <div><dt>Serial Number <span class="src-tag" data-src="FE">FE</span></dt><dd class="mono">{{ d.serialNumber || '–' }}</dd></div>
-          <div><dt>Installed Date <span class="src-tag" data-src="FE">FE</span></dt><dd>{{ d.installedDate ? (d.installedDate | date: 'dd MMM yyyy') : '–' }}</dd></div>
-          <div><dt>Removal Date <span class="src-tag" data-src="BE">BE</span></dt><dd>{{ d.removalDate ? (d.removalDate | date: 'dd MMM yyyy') : '–' }}<span *ngIf="d.removalDate" class="muted"> (previous unit)</span></dd></div>
-          <div><dt>Status <span class="src-tag" data-src="FE">FE</span></dt><dd><span class="pill" [ngClass]="statusClass(d.status)"><span class="dot"></span>{{ d.status }}</span></dd></div>
-          <div><dt>Condition <span class="src-tag" data-src="BE">BE</span></dt><dd>{{ conditionOf(d) }}</dd></div>
+          <div><dt>Serial Number</dt><dd class="mono">{{ d.serialNumber || '–' }}</dd></div>
+          <div><dt>Installed Date</dt><dd>{{ d.installedDate ? (d.installedDate | date: 'dd MMM yyyy') : '–' }}</dd></div>
+          <div><dt>Removal Date</dt><dd>{{ d.removalDate ? (d.removalDate | date: 'dd MMM yyyy') : '–' }}<span *ngIf="d.removalDate" class="muted"> (previous unit)</span></dd></div>
+          <div><dt>Status</dt><dd><span class="pill" [ngClass]="statusClass(d.status)"><span class="dot"></span>{{ d.status }}</span></dd></div>
+          <div><dt>Condition</dt><dd>{{ conditionOf(d) }}</dd></div>
           <div>
-            <dt>Warranty Expiry <span class="src-tag" data-src="LM">LM</span></dt>
+            <dt>Warranty Expiry</dt>
             <dd [class.is-due]="isWarrantyExpired(d)">
               {{ warrantyOf(d) ? (warrantyOf(d) | date: 'dd MMM yyyy') : '–' }}
               <span *ngIf="isWarrantyExpired(d)" class="due-tag">Expired</span>
             </dd>
           </div>
-          <div><dt>Expected Life <span class="src-tag" data-src="LM">LM</span></dt><dd>{{ d.lifeTotal ? (d.lifeTotal | number) : '–' }} {{ d.lifeTotal ? d.lifeUnit : '' }}</dd></div>
+          <div><dt>Expected Life</dt><dd>{{ d.lifeTotal ? (d.lifeTotal | number) : '–' }} {{ d.lifeTotal ? d.lifeUnit : '' }}</dd></div>
           <div>
             <dt>Expected Replacement</dt>
             <dd [class.is-due]="isReplacementDue(d)">
@@ -351,7 +351,7 @@
           </div>
           <div><dt>Parent Component</dt><dd>{{ parentOf(d.id)?.name ?? asset.name }}</dd></div>
           <div>
-            <dt>Maintenance History <span class="src-tag" data-src="LM">LM</span></dt>
+            <dt>Maintenance History</dt>
             <dd><button type="button" class="link-btn" (click)="openTab('service', d)">{{ serviceCount(d) ? serviceCount(d) + ' records' : 'View' }} &middot; from Maintenance</button></dd>
           </div>
           <div>
@@ -421,7 +421,6 @@
               <th>Example</th>
               <th>Managed in</th>
               <th>Tracked as</th>
-              <th>Source</th>
             </tr>
           </thead>
           <tbody>
@@ -430,14 +429,9 @@
               <td>{{ e.example }}</td>
               <td><strong>{{ e.ownedBy }}</strong></td>
               <td class="muted">{{ e.tracked }}</td>
-              <td><span class="src-tag" [attr.data-src]="e.source">{{ e.source }}</span></td>
             </tr>
           </tbody>
         </table>
-      </div>
-      <div class="src-legend" aria-label="Data source legend">
-        <span class="src-legend-title">Data source:</span>
-        <span *ngFor="let s of dataSources" class="src-legend-item" [title]="s.hint"><span class="src-tag" [attr.data-src]="s.code">{{ s.code }}</span>{{ s.label }}</span>
       </div>
     </ng-container>
   </div>
@@ -665,7 +659,7 @@
           <div class="grow">
             <h4>New component</h4>
             <label class="field">
-              <span class="field-label">New Component Serial Number <em>*</em> <span class="src-tag" data-src="FE">FE</span></span>
+              <span class="field-label">New Component Serial Number <em>*</em></span>
               <input class="control mono" name="rpSerial" [(ngModel)]="replaceForm.newSerial" placeholder="e.g. SN-AF-2026-014" maxlength="40" [class.is-invalid]="replaceSubmitted && (!replaceForm.newSerial.trim() || isSerialTaken(replaceForm.newSerial))" />
               <span *ngIf="replaceSubmitted && !replaceForm.newSerial.trim()" class="error">New serial number is required.</span>
               <span *ngIf="isSerialTaken(replaceForm.newSerial)" class="error">This serial is already installed on {{ asset.tag }}.</span>
@@ -676,7 +670,7 @@
         <div class="rp-section">
           <span class="rp-step">3</span>
           <div class="grow">
-            <h4>Spare part issued from Inventory <span class="src-tag" data-src="LM">LM</span></h4>
+            <h4>Spare part issued from Inventory</h4>
             <label class="field">
               <span class="field-label">Spare Part <em>*</em></span>
               <select class="control" name="rpPart" [(ngModel)]="replaceForm.sparePartCode" [class.is-invalid]="replaceSubmitted && (!replacePart || replacePart.stock < 1)">
@@ -699,7 +693,7 @@
         <div class="rp-section">
           <span class="rp-step">4</span>
           <div class="grow">
-            <h4>Work order &amp; cost <span class="src-tag" data-src="LM">LM</span></h4>
+            <h4>Work order &amp; cost</h4>
             <div class="field-pair">
               <label class="field">
                 <span class="field-label">Linked Work Order (Maintenance) <em>*</em></span>
@@ -715,7 +709,7 @@
               </label>
             </div>
             <p class="rp-cost">
-              Total replacement cost <span class="src-tag" data-src="BE">BE</span>:
+              Total replacement cost:
               <strong>{{ money(replaceTotalCost) }}</strong>
               <span class="muted">(part {{ money(replacePart ? replacePart.unitCost : 0) }} + labour {{ money(replaceTotalCost - (replacePart ? replacePart.unitCost : 0)) }}) &middot; booked to the work order</span>
             </p>

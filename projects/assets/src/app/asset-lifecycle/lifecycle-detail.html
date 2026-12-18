@@ -45,20 +45,18 @@
       <section class="card panel">
         <div class="panel-head"><div class="grow"><h2>Lifecycle Position</h2></div></div>
         <dl class="lc-dl lc-dl--wide">
-          <dt>Lifecycle Stage <i class="ds ds--fe" title="Frontend Input: recorded transitions">FE</i></dt><dd><span class="lc-stage" [style.--c]="stageColor(stage)">{{ stageName(stage) }}</span><small *ngIf="pendingApproval as p" class="muted"> · {{ p.id }}: {{ stageName(p.to) }} awaiting approval</small></dd>
-          <dt>Purchase Date <i class="ds ds--ext" title="External Integration: ERP purchase order">EXT</i></dt><dd>{{ fmtDate(r.acquisitionDate) }}</dd>
-          <dt>Installation Date <i class="ds ds--fe" title="Frontend Input">FE</i></dt><dd>{{ fmtDate(r.installationDate) }}</dd>
-          <dt>Commissioning Date <i class="ds ds--fe" title="Frontend Input">FE</i></dt><dd>{{ fmtDate(r.commissioningDate) }}</dd>
-          <dt>Useful Life <i class="ds ds--lm" title="Linked Master: Asset Types &amp; Models">LM</i></dt><dd>{{ life }} years<small *ngIf="extended" class="muted"> ({{ r.usefulLifeYears }} + {{ extended }} extended)</small></dd>
-          <dt>Asset Age <i class="ds ds--be" title="Backend Processing">BE</i></dt><dd>{{ age }} years</dd>
-          <dt>Life Used <i class="ds ds--be" title="Backend Processing">BE</i></dt><dd><span class="lc-used" [class.u-red]="eol === 'exceeded'" [class.u-amber]="eol === 'nearing'" [class.u-green]="eol === 'ok'"><span class="lc-bar"><i [style.width.%]="used"></i></span>{{ used }}%</span></dd>
-          <dt>Planned Replacement <i class="ds ds--be" title="Backend Processing">BE</i></dt><dd [class.c-red]="eol === 'exceeded'">{{ stage === 'DISPOSED' ? '—' : fmtDate(replacement) }}{{ eol === 'exceeded' ? ' (exceeded)' : eol === 'nearing' ? ' (nearing end of life)' : '' }}</dd>
-          <dt>Net Book Value <i class="ds ds--ext" title="External Integration: Financial / ERP">EXT</i></dt><dd>{{ fmtAed(nbv) }}</dd>
-          <dt>Disposal Status <i class="ds ds--lm" title="From Asset Disposal">LM</i></dt><dd><span class="status" [ngClass]="disposalClass(disposalStatus)">{{ disposalStatus }}</span></dd>
-          <dt>Lifecycle Events <i class="ds ds--be" title="Backend Processing">BE</i></dt><dd>{{ events.length }} recorded · <button type="button" class="link-btn" (click)="tab = 'timeline'">View timeline</button></dd>
+          <dt>Lifecycle Stage</dt><dd><span class="lc-stage" [style.--c]="stageColor(stage)">{{ stageName(stage) }}</span><small *ngIf="pendingApproval as p" class="muted"> · {{ p.id }}: {{ stageName(p.to) }} awaiting approval</small></dd>
+          <dt>Purchase Date</dt><dd>{{ fmtDate(r.acquisitionDate) }}</dd>
+          <dt>Installation Date</dt><dd>{{ fmtDate(r.installationDate) }}</dd>
+          <dt>Commissioning Date</dt><dd>{{ fmtDate(r.commissioningDate) }}</dd>
+          <dt>Useful Life</dt><dd>{{ life }} years<small *ngIf="extended" class="muted"> ({{ r.usefulLifeYears }} + {{ extended }} extended)</small></dd>
+          <dt>Asset Age</dt><dd>{{ age }} years</dd>
+          <dt>Life Used</dt><dd><span class="lc-used" [class.u-red]="eol === 'exceeded'" [class.u-amber]="eol === 'nearing'" [class.u-green]="eol === 'ok'"><span class="lc-bar"><i [style.width.%]="used"></i></span>{{ used }}%</span></dd>
+          <dt>Planned Replacement</dt><dd [class.c-red]="eol === 'exceeded'">{{ stage === 'DISPOSED' ? '—' : fmtDate(replacement) }}{{ eol === 'exceeded' ? ' (exceeded)' : eol === 'nearing' ? ' (nearing end of life)' : '' }}</dd>
+          <dt>Net Book Value</dt><dd>{{ fmtAed(nbv) }}</dd>
+          <dt>Disposal Status</dt><dd><span class="status" [ngClass]="disposalClass(disposalStatus)">{{ disposalStatus }}</span></dd>
+          <dt>Lifecycle Events</dt><dd>{{ events.length }} recorded · <button type="button" class="link-btn" (click)="tab = 'timeline'">View timeline</button></dd>
         </dl>
-        <p class="lc-note">Life Used = elapsed service life ÷ planned service life incl. approved extensions (capped at 100%); not a condition or health measure. Maintenance, repair and standby are operational states and never change the lifecycle stage.</p>
-        <p class="ds-legend"><span>Data source:</span><ng-container *ngFor="let d of dataSources"><i class="ds" [ngClass]="'ds--' + d.code.toLowerCase()">{{ d.code }}</i>{{ d.label }}</ng-container></p>
       </section>
     </div>
 
@@ -129,7 +127,6 @@
           </tbody>
         </table>
       </div>
-      <p class="lc-note">Only approved extensions move the planned replacement date and the Life Used calculation.</p>
     </section>
 
     <!-- ===== Financial Summary ===== -->

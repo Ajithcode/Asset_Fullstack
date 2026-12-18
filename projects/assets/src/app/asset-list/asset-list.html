@@ -248,17 +248,6 @@
       </div>
     </div>
 
-    <!-- KPI counting rule: the parts add up to the total -->
-    <p class="kpi-note">
-      <lucide-icon [img]="icons.Info" [size]="13"></lucide-icon>
-      <span>
-        Total {{ siteAssets.length }} =
-        <ng-container *ngFor="let card of statusCards; let last = last">{{ card.label }} {{ card.count }}{{ last ? '' : ' + ' }}</ng-container>.
-        Status cards count assets that are not disposed; Disposed is a lifecycle stage. Draft registrations ({{ drafts.length }}),
-        archived records ({{ archivedAssets.length }}) and sub assets are not counted.
-        <b *ngIf="!reconciles" class="kpi-note__warn">Counts do not reconcile.</b>
-      </span>
-    </p>
 
     <!-- Register / Archived, saved views and column chooser -->
     <div class="list-toolbar no-print">
@@ -293,7 +282,6 @@
             <label *ngFor="let c of columns" class="col-option" [title]="c.hint">
               <input type="checkbox" [checked]="isShown(c.key)" (change)="toggleColumn(c.key)" />
               <span class="col-option__label">{{ c.label }}</span>
-              <span class="src" [ngClass]="'src--' + c.source.toLowerCase()">{{ c.source }}</span>
             </label>
             <div class="col-panel__foot">
               <button type="button" class="btn btn-outline btn-sm" (click)="applyPreset('default')">
@@ -310,13 +298,6 @@
       </div>
     </div>
 
-    <!-- Data source legend -->
-    <div class="src-legend">
-      <span class="src-legend__title">Data source:</span>
-      <span *ngFor="let s of dataSources" class="src-legend__item">
-        <span class="src" [ngClass]="'src--' + s.code.toLowerCase()">{{ s.code }}</span>{{ s.label }}
-      </span>
-    </div>
 
     <p *ngIf="recordView === 'archived'" class="archived-banner">
       <lucide-icon [img]="icons.Archive" [size]="15"></lucide-icon>
@@ -349,10 +330,10 @@
             <th class="col-num">#</th>
             <th class="col-img">Image</th>
             <th title="Asset name from Asset Registration. Click a name to open the Asset 360° view.">
-              <button type="button" class="sort-btn" (click)="sortBy('name')">Asset Name <span class="src src--fe">FE</span><lucide-icon [img]="sortIcon('name')" [size]="13"></lucide-icon></button>
+              <button type="button" class="sort-btn" (click)="sortBy('name')">Asset Name<lucide-icon [img]="sortIcon('name')" [size]="13"></lucide-icon></button>
             </th>
             <th *ngFor="let c of shownColumns" [title]="c.hint">
-              <button type="button" class="sort-btn" (click)="sortBy(c.key)">{{ c.label }} <span class="src" [ngClass]="'src--' + c.source.toLowerCase()">{{ c.source }}</span><lucide-icon [img]="sortIcon(c.key)" [size]="13"></lucide-icon></button>
+              <button type="button" class="sort-btn" (click)="sortBy(c.key)">{{ c.label }}<lucide-icon [img]="sortIcon(c.key)" [size]="13"></lucide-icon></button>
             </th>
             <th class="col-actions no-print">Actions</th>
           </tr>

@@ -17,6 +17,36 @@
   cursor: help;
 }
 
+/* Each status card is at least as wide as its dot + label + info icon (the global KPI rule sets min-width: 0, which let
+   long labels such as "Under Maintenance" wrap and push the icon out of the box); cards wrap to a new row when needed */
+.summary-stats > .stat-card:not(#\9) {
+  flex: 1 0 auto;
+  min-width: max-content;
+  max-width: 300px;
+}
+
+/* When the cards and the Export / Print / view buttons do not fit on one line, the buttons move to the next line
+   (right aligned) so the status cards stay on one row; a card that still wraps keeps a normal card size */
+.summary-row:not(#\9) {
+  flex-wrap: wrap;
+}
+
+.summary-row:not(#\9) > .summary-stats {
+  flex: 1 1 max-content;
+}
+
+.summary-row:not(#\9) > .summary-actions {
+  margin-left: auto;
+}
+
+.summary-stats .stat-label {
+  white-space: nowrap;
+}
+
+.summary-stats .stat-label > :is(.dot, lucide-icon) {
+  flex: 0 0 auto;
+}
+
 .stat-card--draft {
   border-style: dashed;
 }

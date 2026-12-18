@@ -867,18 +867,21 @@ select.control {
 
 .tabs button.is-active {
   color: var(--cf-accent);
-  font-weight: 600;
 }
 
-.tabs button.is-active::after {
-  content: '';
-  position: absolute;
-  right: 8px;
-  bottom: 0;
-  left: 8px;
-  height: 3px;
-  border-radius: 3px 3px 0 0;
-  background: var(--cf-accent);
+/* The app styles every .tabs bar as a segmented control (the active tab is a white box with a primary border), so this
+   bar has no underline: an underline inside the box looked broken. Every tab keeps one height and one weight, so
+   switching tabs never moves the text */
+.cf-page .tabs:not(#\9) {
+  align-items: center;
+  padding: 4px;
+  gap: 4px;
+}
+
+.cf-page .tabs:not(#\9) > button {
+  height: 38px;
+  padding: 0 16px;
+  font-size: 0.813rem;
 }
 
 /* ============ Body ============ */

@@ -248,6 +248,8 @@ interface PendingFile {
   ],
 })
 export class NewDisposal implements OnDestroy {
+  /** Stable identity for *ngFor (see docs/PERF-RULES.md). */
+  readonly byIdx = (i: number) => i;
   readonly icons = {
     ArrowLeft, ArrowRight, ArrowUpDown, Building2, CalendarDays, Check, ChevronLeft, ChevronRight, CloudUpload, EllipsisVertical, FileSpreadsheet,
     FileText, Funnel, GripVertical, HandHeart, Hexagon, Image, Info, MapPin, Package, Paperclip, Pencil, Plus, Recycle, RefreshCw, Save, Search, Send, ShieldCheck, Tag, Trash2, Upload, X,

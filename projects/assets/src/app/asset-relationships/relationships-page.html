@@ -65,10 +65,6 @@
     <button type="button" role="tab" class="tab" [class.is-on]="tab === 'history'" [attr.aria-selected]="tab === 'history'" (click)="setTab('history')"><lucide-icon [img]="icons.History" [size]="18"></lucide-icon>Relationship History</button>
   </div>
 
-  <div class="src-legend" aria-label="Data source legend">
-    <span class="src-legend-title">Data source:</span>
-    <span *ngFor="let d of dataSources" class="src-legend-item" [title]="d.hint"><span class="src-tag" [attr.data-src]="d.code">{{ d.code }}</span>{{ d.label }}</span>
-  </div>
 
   <div class="rl-layout" [class.has-panel]="selected && (tab === 'list' || tab === 'diagram')">
     <!-- ===== List ===== -->
@@ -86,9 +82,9 @@
         <table class="lo-table">
           <thead>
             <tr>
-              <th>Relationship ID <span class="src-tag" data-src="BE">BE</span></th><th>Source Asset <span class="src-tag" data-src="LM">LM</span></th><th>Relationship Type <span class="src-tag" data-src="LM">LM</span></th><th>Target Asset <span class="src-tag" data-src="LM">LM</span></th>
-              <th *ngIf="col('site')">Site</th><th *ngIf="col('criticality')">Criticality <span class="src-tag" data-src="FE">FE</span></th><th *ngIf="col('dependency')">Dependency <span class="src-tag" data-src="FE">FE</span></th>
-              <th *ngIf="col('status')">Status <span class="src-tag" data-src="FE">FE</span></th><th *ngIf="col('from')">Effective From <span class="src-tag" data-src="FE">FE</span></th><th *ngIf="col('to')">Effective To <span class="src-tag" data-src="FE">FE</span></th>
+              <th>Relationship ID</th><th>Source Asset</th><th>Relationship Type</th><th>Target Asset</th>
+              <th *ngIf="col('site')">Site</th><th *ngIf="col('criticality')">Criticality</th><th *ngIf="col('dependency')">Dependency</th>
+              <th *ngIf="col('status')">Status</th><th *ngIf="col('from')">Effective From</th><th *ngIf="col('to')">Effective To</th>
               <th *ngIf="col('department')">Department</th><th *ngIf="col('owner')">Owner</th><th *ngIf="col('createdBy')">Created By</th><th *ngIf="col('updated')">Last Updated</th>
               <th class="c-act">Actions</th>
             </tr>
@@ -166,15 +162,15 @@
         <small>{{ relType(s.type).directional ? 'Directional' : 'Bidirectional' }} · one record, read from both assets</small>
       </div>
       <dl class="rl-kv">
-        <div><dt>Source Asset <span class="src-tag" data-src="LM">LM</span></dt><dd>{{ assetLabel(s.source) }}</dd></div>
-        <div><dt>Target Asset <span class="src-tag" data-src="LM">LM</span></dt><dd>{{ assetLabel(s.target) }}</dd></div>
-        <div><dt>Relationship Type <span class="src-tag" data-src="LM">LM</span></dt><dd>{{ relType(s.type).name }}</dd></div>
-        <div><dt>Site <span class="src-tag" data-src="LM">LM</span></dt><dd>{{ siteOfRow(s) || '—' }}</dd></div>
-        <div><dt>Dependency <span class="src-tag" data-src="FE">FE</span></dt><dd>{{ s.dependency || '—' }}</dd></div>
-        <div><dt>Criticality <span class="src-tag" data-src="FE">FE</span></dt><dd>{{ s.criticality || '—' }}</dd></div>
-        <div><dt>Effective Dates <span class="src-tag" data-src="FE">FE</span></dt><dd>{{ fmtDate(s.effectiveFrom) }} – {{ s.effectiveTo ? fmtDate(s.effectiveTo) : 'open' }}</dd></div>
-        <div><dt>Relationship Status <span class="src-tag" data-src="FE">FE</span></dt><dd>{{ s.status }}</dd></div>
-        <div class="rl-kv__wide" *ngIf="groupOf(s.target) as g"><dt>Redundancy Group <span class="src-tag" data-src="BE">BE</span></dt><dd>{{ g.name }} ({{ g.configuration }}) · {{ g.state }}</dd></div>
+        <div><dt>Source Asset</dt><dd>{{ assetLabel(s.source) }}</dd></div>
+        <div><dt>Target Asset</dt><dd>{{ assetLabel(s.target) }}</dd></div>
+        <div><dt>Relationship Type</dt><dd>{{ relType(s.type).name }}</dd></div>
+        <div><dt>Site</dt><dd>{{ siteOfRow(s) || '—' }}</dd></div>
+        <div><dt>Dependency</dt><dd>{{ s.dependency || '—' }}</dd></div>
+        <div><dt>Criticality</dt><dd>{{ s.criticality || '—' }}</dd></div>
+        <div><dt>Effective Dates</dt><dd>{{ fmtDate(s.effectiveFrom) }} – {{ s.effectiveTo ? fmtDate(s.effectiveTo) : 'open' }}</dd></div>
+        <div><dt>Relationship Status</dt><dd>{{ s.status }}</dd></div>
+        <div class="rl-kv__wide" *ngIf="groupOf(s.target) as g"><dt>Redundancy Group</dt><dd>{{ g.name }} ({{ g.configuration }}) · {{ g.state }}</dd></div>
         <div><dt>Department / Owner</dt><dd>{{ s.department || '—' }} · {{ s.owner || '—' }}</dd></div>
         <div class="rl-kv__wide"><dt>Description</dt><dd>{{ s.description || '—' }}</dd></div>
         <div class="rl-kv__wide" *ngIf="s.impactNote"><dt>Operational impact</dt><dd>{{ s.impactNote }}</dd></div>
@@ -215,14 +211,14 @@
       <lucide-icon [img]="icons.ShieldAlert" [size]="18"></lucide-icon>
       <div>
         <b>Confirmed failure {{ fe.id }} &middot; {{ assetLabel(fe.tag) }}</b>
-        <small>{{ stamp(fe.reportedAt) }} &middot; from {{ fe.ownerModule }} <span class="src-tag" [attr.data-src]="fe.source">{{ fe.source }}</span> &middot; ref {{ fe.reference }}</small>
+        <small>{{ stamp(fe.reportedAt) }} &middot; from {{ fe.ownerModule }} &middot; ref {{ fe.reference }}</small>
         <small>{{ fe.description }} Downstream assets below are a <b>potential operational impact</b> until their own failure is confirmed.</small>
       </div>
     </div>
     <p class="rl-impact-sum"><lucide-icon [img]="icons.TriangleAlert" [size]="17"></lucide-icon><b>{{ impact.length }}</b> asset{{ impact.length === 1 ? '' : 's' }} {{ impactMode === 'confirmed' ? 'downstream of the confirmed failure' : 'potentially affected' }}<span *ngIf="impactCritical"> · <b class="c-red">{{ impactCritical }}</b> critical</span></p>
     <div class="table-wrap">
       <table class="lo-table">
-        <thead><tr><th>Affected Asset</th><th>Impact Classification <span class="src-tag" data-src="BE">BE</span></th><th>How it is affected</th><th>Level</th><th>Through</th><th>Dependency</th><th>Asset Criticality</th><th>Backup available</th></tr></thead>
+        <thead><tr><th>Affected Asset</th><th>Impact Classification</th><th>How it is affected</th><th>Level</th><th>Through</th><th>Dependency</th><th>Asset Criticality</th><th>Backup available</th></tr></thead>
         <tbody>
           <tr *ngFor="let i of impact">
             <td><strong>{{ i.tag }}</strong><small class="block">{{ assetName(i.tag) }}</small></td>

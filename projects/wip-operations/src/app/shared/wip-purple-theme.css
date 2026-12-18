@@ -20,7 +20,8 @@
 .jm-head.wip-head h1 { display: flex; align-items: center; gap: 8px; white-space: nowrap; }
 .jm-head.wip-head > .btn-primary,
 .jm-head.wip-head > .menu-wrap { order: 2; flex: none; margin: 0 0 0 auto; align-self: center; white-space: nowrap; }
-.jm-head.wip-head > .wip-kpis { order: 3; flex: 1 1 100%; min-width: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; }
+/* :not(#\9) outranks the global "7 tiles = 7 columns" rule (piq-page-layout.css), which squeezes labels to 3-5 lines when the sidebar is open */
+.jm-head.wip-head > .wip-kpis:not(#\9) { order: 3; flex: 1 1 100%; min-width: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; }
 .wip-kpis > .kpi { min-width: 0; box-sizing: border-box; display: flex; align-items: center; justify-content: flex-start; gap: 10px; margin: 0; }
 .wip-kpis > .kpi > div { min-width: 0; }
 .wip-kpis > .kpi .kpi-ic { flex: none; }
@@ -30,3 +31,11 @@
 
 /* Popups (all WIP pages): space between the title / close (X) row and the first field */
 .dialog > .form-head { margin-bottom: 18px; }
+/* Filter boxes: the dropdown list opens under the whole box (left edges line up, at least as wide as the box)
+   instead of under the inner select, which sits inset by the box padding */
+.filter { anchor-name: --wip-filter; anchor-scope: --wip-filter; }
+.filter select::picker(select) { position-anchor: --wip-filter; min-inline-size: anchor-size(width); }
+/* No second border around the inner select after it is clicked; the focus shows on the whole filter box instead
+   (:not(#\9) outranks the app-wide input focus outline) */
+.filter select:not(#\9):focus { outline: none; box-shadow: none; }
+.filter:focus-within { border-color: #c4b5fd; }

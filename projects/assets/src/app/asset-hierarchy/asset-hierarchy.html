@@ -34,40 +34,10 @@
           <strong>{{ t.label }}</strong>
           <small>{{ t.levels }}</small>
         </span>
-        <span class="src-tag" [attr.data-src]="t.source">{{ t.source }}</span>
       </button>
-    </div>
-    <div class="src-legend" aria-label="Data source legend">
-      <span class="src-legend-title">Data source:</span>
-      <span *ngFor="let d of dataSources" class="src-legend-item" [title]="d.hint">
-        <span class="src-tag" [attr.data-src]="d.code">{{ d.code }}</span>{{ d.label }}
-      </span>
     </div>
   </div>
 
-  <div class="hv-note" [class.hv-note--lm]="viewTab.readOnly" role="note">
-    <lucide-icon [img]="viewTab.readOnly ? icons.Lock : icons.Info" [size]="16"></lucide-icon>
-    <span [ngSwitch]="view">
-      <ng-container *ngSwitchCase="'location'">
-        <strong>Read-only &middot; from Administration &rsaquo; Location Master (LM).</strong>
-        Site &rarr; Building &rarr; Floor &rarr; Room is the live Location Master structure, not a copy; maintain it there.
-        A location change does not change an asset's physical parent.
-      </ng-container>
-      <ng-container *ngSwitchCase="'organizational'">
-        <strong>Read-only &middot; from Administration &rsaquo; Organization &amp; Department Master (LM).</strong>
-        Organization &rarr; Department ownership. Changing an asset's department does not move it physically or change its parent asset.
-      </ng-container>
-      <ng-container *ngSwitchCase="'functional'">
-        <strong>Functional hierarchy (FE).</strong>
-        Assets grouped by the operational function they serve, independent of where they are installed or which department owns them.
-      </ng-container>
-      <ng-container *ngSwitchDefault>
-        <strong>Physical hierarchy &middot; System &rarr; Equipment &rarr; Assembly (FE).</strong>
-        Parent-child asset structure edited here. Site / building / floor groupings in this tree are context from Location Master (LM, read-only).
-        A location change does not automatically change the physical parent asset, and circular parent-child links are blocked.
-      </ng-container>
-    </span>
-  </div>
 
   <!-- ===== Read-only views: Location / Organizational / Functional ===== -->
   <div *ngIf="view !== 'physical'" class="ah-body">
@@ -75,7 +45,6 @@
       <div class="card-head">
         <span class="icon-tile"><lucide-icon [img]="viewIcons[view]" [size]="18"></lucide-icon></span>
         <h2 class="grow">{{ viewTab.label }} Hierarchy</h2>
-        <span class="src-tag" [attr.data-src]="viewTab.source">{{ viewTab.source }}</span>
       </div>
       <p class="hv-owner"><lucide-icon [img]="viewTab.readOnly ? icons.Lock : icons.SquarePen" [size]="13"></lucide-icon>Owner: {{ viewTab.owner }}</p>
       <ul class="tree" role="tree">
@@ -129,24 +98,24 @@
           <div class="selected-info">
             <h3>{{ viewSelected.name }}</h3>
             <dl class="facts">
-              <div><dt>{{ viewSelected.assetTag ? 'Asset Tag / ID' : 'Code' }} <span class="src-tag" [attr.data-src]="viewSelected.assetTag ? 'LM' : viewTab.source">{{ viewSelected.assetTag ? 'LM' : viewTab.source }}</span></dt><dd class="mono">{{ viewSelected.code }}</dd></div>
+              <div><dt>{{ viewSelected.assetTag ? 'Asset Tag / ID' : 'Code' }}</dt><dd class="mono">{{ viewSelected.code }}</dd></div>
               <div><dt>Level</dt><dd>{{ viewSelected.level }}</dd></div>
-              <div><dt>Parent <span class="src-tag" [attr.data-src]="viewTab.source">{{ viewTab.source }}</span></dt><dd>{{ viewParent ? viewParent.name : '–' }}</dd></div>
-              <div><dt>Child Count <span class="src-tag" data-src="BE">BE</span></dt><dd>{{ viewSelected.children.length }}</dd></div>
-              <div *ngIf="!viewSelected.assetTag"><dt>Asset Count <span class="src-tag" data-src="BE">BE</span></dt><dd>{{ viewAssetCount(viewSelected) }}</dd></div>
+              <div><dt>Parent</dt><dd>{{ viewParent ? viewParent.name : '–' }}</dd></div>
+              <div><dt>Child Count</dt><dd>{{ viewSelected.children.length }}</dd></div>
+              <div *ngIf="!viewSelected.assetTag"><dt>Asset Count</dt><dd>{{ viewAssetCount(viewSelected) }}</dd></div>
               <ng-container *ngIf="viewSelected.assetTag as tag">
-                <div><dt>Asset Type &amp; Model <span class="src-tag" data-src="LM">LM</span></dt><dd>{{ viewSelected.type }} &middot; {{ viewSelected.model }}</dd></div>
-                <div><dt>Manufacturer <span class="src-tag" data-src="LM">LM</span></dt><dd>{{ viewSelected.manufacturer }}</dd></div>
-                <div><dt>Organization <span class="src-tag" data-src="LM">LM</span></dt><dd>Asset360 Holdings</dd></div>
-                <div><dt>Department <span class="src-tag" data-src="LM">LM</span></dt><dd>{{ viewSelected.department }}</dd></div>
-                <div class="facts-wide"><dt>Location <span class="src-tag" data-src="LM">LM</span></dt><dd>{{ viewSelected.location }}</dd></div>
+                <div><dt>Asset Type &amp; Model</dt><dd>{{ viewSelected.type }} &middot; {{ viewSelected.model }}</dd></div>
+                <div><dt>Manufacturer</dt><dd>{{ viewSelected.manufacturer }}</dd></div>
+                <div><dt>Organization</dt><dd>Asset360 Holdings</dd></div>
+                <div><dt>Department</dt><dd>{{ viewSelected.department }}</dd></div>
+                <div class="facts-wide"><dt>Location</dt><dd>{{ viewSelected.location }}</dd></div>
                 <div class="facts-wide">
-                  <dt>Physical Parent <span class="src-tag" data-src="BE">BE</span></dt>
+                  <dt>Physical Parent</dt>
                   <dd>{{ physicalParentOf(tag) }} <span class="muted">&middot; from the Physical hierarchy; not changed by location or department changes</span></dd>
                 </div>
-                <div class="facts-wide"><dt>Internal Asset ID (UUID) <span class="src-tag" data-src="BE">BE</span></dt><dd class="mono">{{ internalId(tag) }}</dd></div>
+                <div class="facts-wide"><dt>Internal Asset ID (UUID)</dt><dd class="mono">{{ internalId(tag) }}</dd></div>
               </ng-container>
-              <div class="facts-wide"><dt>Hierarchy Path <span class="src-tag" data-src="BE">BE</span></dt><dd>{{ viewPathText(viewPath) }}</dd></div>
+              <div class="facts-wide"><dt>Hierarchy Path</dt><dd>{{ viewPathText(viewPath) }}</dd></div>
             </dl>
           </div>
         </div>
@@ -334,24 +303,24 @@
           <div class="selected-info">
             <h3>{{ selected.name }}</h3>
             <dl class="facts">
-              <div><dt>{{ selected.kind === 'asset' ? 'Asset Tag / ID' : 'Code' }} <span class="src-tag" [attr.data-src]="selected.kind === 'asset' ? 'LM' : 'FE'">{{ selected.kind === 'asset' ? 'LM' : 'FE' }}</span></dt><dd class="mono">{{ selected.tag }}</dd></div>
+              <div><dt>{{ selected.kind === 'asset' ? 'Asset Tag / ID' : 'Code' }}</dt><dd class="mono">{{ selected.tag }}</dd></div>
               <div><dt>{{ selected.kind === 'asset' ? 'Asset Type' : 'Level' }}</dt><dd>{{ typeLabel(selected) }}</dd></div>
               <ng-container *ngIf="selected.kind === 'asset'; else groupFacts">
-                <div><dt>Model <span class="src-tag" data-src="LM">LM</span></dt><dd>{{ selected.model || '–' }}</dd></div>
-                <div><dt>Manufacturer <span class="src-tag" data-src="LM">LM</span></dt><dd>{{ selected.manufacturer || '–' }}</dd></div>
+                <div><dt>Model</dt><dd>{{ selected.model || '–' }}</dd></div>
+                <div><dt>Manufacturer</dt><dd>{{ selected.manufacturer || '–' }}</dd></div>
                 <div>
-                  <dt>Status <span class="src-tag" data-src="LM">LM</span></dt>
+                  <dt>Status</dt>
                   <dd><span class="pill" [ngClass]="statusClass(selected.status)"><span class="dot"></span>{{ selected.status }}</span></dd>
                 </div>
-                <div><dt>Physical Level <span class="src-tag" data-src="BE">BE</span></dt><dd>{{ physicalLevel(selected) }}</dd></div>
-                <div><dt>Parent Asset <span class="src-tag" data-src="FE">FE</span></dt><dd>{{ parentAssetOf(selected) }}</dd></div>
-                <div><dt>Child Asset Count <span class="src-tag" data-src="BE">BE</span></dt><dd>{{ children.length }}</dd></div>
+                <div><dt>Physical Level</dt><dd>{{ physicalLevel(selected) }}</dd></div>
+                <div><dt>Parent Asset</dt><dd>{{ parentAssetOf(selected) }}</dd></div>
+                <div><dt>Child Asset Count</dt><dd>{{ children.length }}</dd></div>
                 <ng-container *ngIf="recordFor(selected) as rec">
-                  <div><dt>Department <span class="src-tag" data-src="LM">LM</span></dt><dd>{{ rec.department }}</dd></div>
-                  <div class="facts-wide"><dt>Organization &amp; Location <span class="src-tag" data-src="LM">LM</span></dt><dd>Asset360 Holdings &middot; {{ rec.site }} &rsaquo; {{ rec.area }}</dd></div>
+                  <div><dt>Department</dt><dd>{{ rec.department }}</dd></div>
+                  <div class="facts-wide"><dt>Organization &amp; Location</dt><dd>Asset360 Holdings &middot; {{ rec.site }} &rsaquo; {{ rec.area }}</dd></div>
                 </ng-container>
-                <div class="facts-wide"><dt>Hierarchy Path <span class="src-tag" data-src="BE">BE</span></dt><dd>{{ pathText(selected) }}</dd></div>
-                <div class="facts-wide"><dt>Internal Asset ID (UUID) <span class="src-tag" data-src="BE">BE</span></dt><dd class="mono">{{ internalId(selected.tag) }}</dd></div>
+                <div class="facts-wide"><dt>Hierarchy Path</dt><dd>{{ pathText(selected) }}</dd></div>
+                <div class="facts-wide"><dt>Internal Asset ID (UUID)</dt><dd class="mono">{{ internalId(selected.tag) }}</dd></div>
               </ng-container>
               <ng-template #groupFacts>
                 <div><dt>Physical Level</dt><dd>{{ physicalLevel(selected) }}</dd></div>
@@ -528,7 +497,6 @@
             <th>From</th>
             <th>To</th>
             <th>By</th>
-            <th>Source</th>
           </tr>
         </thead>
         <tbody>
@@ -543,7 +511,6 @@
             <td>{{ h.from }}</td>
             <td>{{ h.to }}</td>
             <td>{{ h.by }}</td>
-            <td><span class="src-tag" [attr.data-src]="h.source">{{ h.source }}</span></td>
           </tr>
         </tbody>
       </table>

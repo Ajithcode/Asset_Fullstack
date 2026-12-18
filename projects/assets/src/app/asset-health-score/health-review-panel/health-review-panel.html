@@ -19,16 +19,16 @@
   <div *ngIf="result as r" class="rv-card">
     <h3>{{ sampleTag }}<ng-container *ngIf="sampleTag === defaultTag"> · {{ defaultLabel }}</ng-container></h3>
     <dl class="rv-dl">
-      <dt>Health Score<app-src [code]="'BE'"></app-src></dt><dd>{{ r.score !== null ? r.score + ' / 100' : 'Not Assessed' }}<span *ngIf="r.recalculated !== null" class="muted"> (from fresh inputs only: {{ r.recalculated }})</span></dd>
-      <dt>Health Status<app-src [code]="'BE'"></app-src></dt><dd><span class="pill pill--xs" [ngClass]="r.statusTone ? 'pill--' + r.statusTone : ''">{{ r.status }}</span> <span class="muted">{{ r.statusAction }}</span></dd>
-      <dt>Grade<app-src [code]="'BE'"></app-src></dt><dd>{{ r.grade }}</dd>
-      <dt>Calculation Date<app-src [code]="'BE'"></app-src></dt><dd>{{ r.calculationDate ? (r.calculationDate | date: 'dd MMM yyyy') : '-' }}</dd>
-      <dt>Assessment Date<app-src [code]="'LM'"></app-src></dt><dd>{{ r.assessmentDate ? (r.assessmentDate | date: 'dd MMM yyyy') : '-' }} <span class="muted">(physical condition, Status &amp; Condition)</span></dd>
-      <dt>Next Assessment<app-src [code]="'BE'"></app-src></dt><dd>{{ r.nextAssessment ? (r.nextAssessment | date: 'dd MMM yyyy') : 'Not scheduled' }}</dd>
-      <dt>Input Coverage<app-src [code]="'BE'"></app-src></dt><dd>{{ r.coverage }}%</dd>
-      <dt>Score Confidence<app-src [code]="'BE'"></app-src></dt><dd>{{ r.confidence }}</dd>
-      <dt>Health Trend<app-src [code]="'BE'"></app-src></dt><dd>{{ r.trend }} <span class="muted">(last 3 months)</span></dd>
-      <dt>Calculation Method<app-src [code]="'BE'"></app-src></dt><dd>{{ r.method }}</dd>
+      <dt>Health Score</dt><dd>{{ r.score !== null ? r.score + ' / 100' : 'Not Assessed' }}<span *ngIf="r.recalculated !== null" class="muted"> (from fresh inputs only: {{ r.recalculated }})</span></dd>
+      <dt>Health Status</dt><dd><span class="pill pill--xs" [ngClass]="r.statusTone ? 'pill--' + r.statusTone : ''">{{ r.status }}</span> <span class="muted">{{ r.statusAction }}</span></dd>
+      <dt>Grade</dt><dd>{{ r.grade }}</dd>
+      <dt>Calculation Date</dt><dd>{{ r.calculationDate ? (r.calculationDate | date: 'dd MMM yyyy') : '-' }}</dd>
+      <dt>Assessment Date</dt><dd>{{ r.assessmentDate ? (r.assessmentDate | date: 'dd MMM yyyy') : '-' }} <span class="muted">(physical condition, Status &amp; Condition)</span></dd>
+      <dt>Next Assessment</dt><dd>{{ r.nextAssessment ? (r.nextAssessment | date: 'dd MMM yyyy') : 'Not scheduled' }}</dd>
+      <dt>Input Coverage</dt><dd>{{ r.coverage }}%</dd>
+      <dt>Score Confidence</dt><dd>{{ r.confidence }}</dd>
+      <dt>Health Trend</dt><dd>{{ r.trend }} <span class="muted">(last 3 months)</span></dd>
+      <dt>Calculation Method</dt><dd>{{ r.method }}</dd>
     </dl>
   </div>
 
@@ -39,7 +39,7 @@
         <thead><tr><th>Input</th><th>Owner module</th><th>Weight %</th><th>{{ sampleTag }} score</th><th>Input state</th><th>Note</th></tr></thead>
         <tbody>
           <tr *ngFor="let d of inputDefs">
-            <td><b>{{ d.name }}</b><app-src [code]="d.source"></app-src></td>
+            <td><b>{{ d.name }}</b></td>
             <td>{{ d.owner }}</td>
             <td><input class="rv-w" type="number" min="0" max="100" [ngModel]="draft[d.key]" (ngModelChange)="setWeight(d.key, $event)" [attr.aria-label]="d.name + ' weight'" /></td>
             <ng-container *ngIf="result as r">
@@ -101,7 +101,7 @@
 
   <!-- Equipment-specific sensor operating limits -->
   <ng-container *ngIf="tab === 'limits'">
-    <p class="rv-p">Operating limits are set per equipment model (here from the {{ sampleTag }} model master / OEM data), not one limit for all assets. Readings come from Tracking &amp; IoT<app-src [code]="'FD'"></app-src>; limits from the Model Master<app-src [code]="'LM'"></app-src>.</p>
+    <p class="rv-p">Operating limits are set per equipment model (here from the {{ sampleTag }} model master / OEM data), not one limit for all assets. Readings come from Tracking &amp; IoT; limits from the Model Master.</p>
     <div class="table-wrap">
       <table class="data-table">
         <thead><tr><th>Parameter</th><th>Latest reading</th><th>Min</th><th>Max</th><th>Unit</th><th>State</th></tr></thead>
@@ -121,5 +121,4 @@
   </ng-container>
 
   <app-assessment-counts [here]="'Health'"></app-assessment-counts>
-  <app-src-legend></app-src-legend>
 </section>

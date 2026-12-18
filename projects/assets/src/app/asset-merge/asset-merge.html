@@ -15,18 +15,13 @@
     <button type="button" class="btn btn-outline" (click)="openRules()"><lucide-icon [img]="icons.Settings" [size]="17"></lucide-icon>Deduplication Rules</button>
   </div>
 
-  <!-- Data source legend (review: common rules) -->
-  <div class="ds-legend" aria-label="Data source legend">
-    <span class="ds-legend-title">Data source:</span>
-    <span *ngFor="let d of dataSources" class="ds-legend-item"><span class="ds-tag" [ngClass]="'ds-' + d.code.toLowerCase()">{{ d.code }}</span>{{ d.label }}</span>
-  </div>
 
   <!-- ===== KPIs and settings ===== -->
   <div class="kpi-row">
     <div class="card kpi">
       <div class="kpi-top">
         <span class="kpi-icon kpi-icon--violet"><lucide-icon [img]="icons.Database" [size]="24"></lucide-icon></span>
-        <div><span class="kpi-label">Potential Duplicates <span class="ds-tag ds-be">BE</span></span><strong class="kpi-value">{{ allMembers.length }}</strong>
+        <div><span class="kpi-label">Potential Duplicates</span><strong class="kpi-value">{{ allMembers.length }}</strong>
           <small class="muted" title="Duplicate records = duplicate pairs: each is compared with its group's primary">records in {{ groupTotal }} group{{ groupTotal === 1 ? '' : 's' }}</small></div>
       </div>
       <button type="button" class="btn btn-primary btn-block" [disabled]="scanning" (click)="scan()">
@@ -82,12 +77,12 @@
     </div>
   </div>
 
-  <!-- ===== Counting rules: records vs pairs vs groups (review §11) ===== -->
-  <div class="card count-defs" aria-label="How duplicates are counted">
-    <div class="count-item"><strong>{{ groupTotal }}</strong><span>Duplicate Groups</span><small>One primary (kept) record + its potential duplicates. Filter chips below count groups, by their best pair.</small></div>
-    <div class="count-item"><strong>{{ pairTotal }}</strong><span>Duplicate Pairs</span><small>Each duplicate compared with its group's primary. High {{ memberCount('High') }} + Medium {{ memberCount('Medium') }} + Low {{ memberCount('Low') }} = {{ pairTotal }}.</small></div>
-    <div class="count-item"><strong>{{ recordTotal }}</strong><span>Records Involved</span><small>{{ groupTotal }} primary + {{ pairTotal }} duplicate records; a record is in one group only.</small></div>
-    <div class="count-item"><strong>{{ afterMergeTotal }}</strong><span>Records After Merge</span><small>If every group is merged, {{ pairTotal }} records are retired and their history re-linked.</small></div>
+  <!-- ===== Duplicate counts ===== -->
+  <div class="card count-defs" aria-label="Duplicate counts">
+    <div class="count-item"><strong>{{ groupTotal }}</strong><span>Duplicate Groups</span></div>
+    <div class="count-item"><strong>{{ pairTotal }}</strong><span>Duplicate Pairs</span></div>
+    <div class="count-item"><strong>{{ recordTotal }}</strong><span>Records Involved</span></div>
+    <div class="count-item"><strong>{{ afterMergeTotal }}</strong><span>Records After Merge</span></div>
   </div>
 
   <!-- ===== Duplicate assets ===== -->
@@ -132,8 +127,8 @@
         <thead>
           <tr>
             <th><input type="checkbox" [checked]="allPageChecked" (change)="toggleAll($any($event.target).checked)" aria-label="Select all on this page" /></th>
-            <th>#</th><th>Duplicate Group</th><th>Asset Name <small class="th-sub">(Primary Asset)</small></th><th>Asset Type <span class="ds-tag ds-lm">LM</span></th><th>Model <span class="ds-tag ds-lm">LM</span></th><th>Serial Number</th><th>Category</th><th>Location</th><th>Status</th>
-            <th class="center">Match Score <span class="ds-tag ds-be">BE</span></th><th>Matching Fields</th><th class="center">Potential Duplicates <small class="th-sub">(Duplicate Assets)</small></th><th>Last Modified</th><th>Merge Status <span class="ds-tag ds-be">BE</span></th><th class="center">Actions</th>
+            <th>#</th><th>Duplicate Group</th><th>Asset Name <small class="th-sub">(Primary Asset)</small></th><th>Asset Type</th><th>Model</th><th>Serial Number</th><th>Category</th><th>Location</th><th>Status</th>
+            <th class="center">Match Score</th><th>Matching Fields</th><th class="center">Potential Duplicates <small class="th-sub">(Duplicate Assets)</small></th><th>Last Modified</th><th>Merge Status</th><th class="center">Actions</th>
           </tr>
         </thead>
         <tbody>
@@ -239,7 +234,7 @@
           </div>
           <dl class="mc-fields">
             <ng-container *ngFor="let f of mergeFields">
-              <dt>{{ f.label }} <span class="ds-tag" [ngClass]="'ds-' + f.src.toLowerCase()">{{ f.src }}</span></dt>
+              <dt>{{ f.label }}</dt>
               <dd [class.is-diff]="differs(r, f.key)" [class.is-chosen]="isChosen(r, f.key)">
                 <span *ngIf="f.key === 'status' && value(r, f.key); else plainVal" class="status" [ngClass]="'status--' + (value(r, f.key) === 'Active' ? 'good' : value(r, f.key) === 'Disposed' ? 'bad' : 'warn')"><span class="dot"></span>{{ value(r, f.key) }}</span>
                 <ng-template #plainVal><span class="val">{{ display(r, f.key) }}</span></ng-template>
@@ -263,7 +258,7 @@
             <div><strong>{{ cards[0]?.tag }}</strong><span>{{ merged('name') }}</span></div>
           </div>
           <dl class="mc-fields mc-fields--result">
-            <dt>Internal Asset ID (UUID) <span class="ds-tag ds-be">BE</span></dt><dd><span class="val uuid">{{ internalId(cards[0]?.tag || '') }}</span></dd>
+            <dt>Internal Asset ID (UUID)</dt><dd><span class="val uuid">{{ internalId(cards[0]?.tag || '') }}</span></dd>
             <ng-container *ngFor="let f of mergeFields">
               <dt>{{ f.label }}</dt>
               <dd>
@@ -288,7 +283,7 @@
           <thead><tr><th>Field</th><th *ngFor="let r of cards">{{ r.tag }}{{ r.tag === primaryTag ? ' (Primary)' : '' }}</th><th>Value Kept</th><th>Status</th></tr></thead>
           <tbody>
             <tr *ngFor="let f of conflicts">
-              <td class="nowrap">{{ f.label }} <span class="ds-tag" [ngClass]="'ds-' + f.src.toLowerCase()">{{ f.src }}</span></td>
+              <td class="nowrap">{{ f.label }}</td>
               <td *ngFor="let r of cards"><button type="button" class="pick-btn" [class.is-on]="isChosen(r, f.key)" [disabled]="!value(r, f.key)" (click)="use(r, f.key)">{{ display(r, f.key) }}</button></td>
               <td>{{ merged(f.key) }} <small class="muted block">from {{ chosenSource(f.key) }}</small></td>
               <td><span class="status" [ngClass]="resolved.has(f.key) ? 'status--good' : 'status--warn'"><span class="dot"></span>{{ resolved.has(f.key) ? 'Resolved' : 'Open' }}</span></td>
@@ -322,7 +317,7 @@
       <div *ngIf="wf >= 4" class="wf-panel">
         <h3>Authorized Approval</h3>
         <div *ngIf="!approved; else approvedLine" class="approve-row">
-          <label class="field"><span class="field-label">Approver <span class="ds-tag ds-lm">LM</span></span>
+          <label class="field"><span class="field-label">Approver</span>
             <select class="control" [(ngModel)]="approver" aria-label="Approver"><option value="">Select approver</option><option *ngFor="let a of approvers" [value]="a">{{ a }}</option></select>
           </label>
           <label class="field grow"><span class="field-label">Approval Comment</span>

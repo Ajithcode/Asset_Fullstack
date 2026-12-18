@@ -6,7 +6,6 @@ import { LucideAngularModule, Activity, CalendarClock, Eye, HeartPulse, Inbox, S
 import { ASSET_RECORDS, ASSET_TYPE_ICONS, AssetIconKey, SiteScopeService, TODAY, assetLocation, toIsoDate } from 'shared-ui';
 import { loadAssetDetail } from '../asset-details/asset-details';
 import { HealthReviewPanel } from './health-review-panel/health-review-panel';
-import { SourceTag } from '../asset-status-condition-overview/review/review-bits';
 import { healthOf } from './health-model';
 
 /** Health Status = action band (plus data-quality states); Grade is the separate A–E score band. */
@@ -47,13 +46,14 @@ interface HealthRow {
 @Component({
   selector: 'app-asset-health-overview',
   standalone: true,
-  imports: [CommonModule, FormsModule, RouterModule, LucideAngularModule, HealthReviewPanel, SourceTag],
+  imports: [CommonModule, FormsModule, RouterModule, LucideAngularModule, HealthReviewPanel],
   templateUrl: './asset-health-overview.html',
   styleUrls: [
     '../asset-status-condition/asset-status-condition.css',
     '../asset-status-condition/asset-status-condition-panels.css',
     '../asset-status-condition/asset-status-overview.css',
     '../asset-status-condition-overview/review/review.css',
+    './asset-health-overview.css',
   ],
 })
 export class AssetHealthOverview {
@@ -69,6 +69,11 @@ export class AssetHealthOverview {
 
   search = '';
   statusFilter = '';
+
+  /** Table pagination (filters reset it to page 1) */
+  page = 1;
+  pageSize = 10;
+  readonly pageSizeOptions = [10, 20, 50];
 
   constructor(private readonly router: Router) {
     this.load();
@@ -127,6 +132,36 @@ export class AssetHealthOverview {
   resetFilters(): void {
     this.search = '';
     this.statusFilter = '';
+    this.page = 1;
+  }
+
+  // ===== Pagination =====
+
+  get pageCount(): number {
+    return Math.max(1, Math.ceil(this.filtered.length / this.pageSize));
+  }
+
+  /** Current page, kept in range when the filters or the header site shrink the list */
+  get currentPage(): number {
+    return Math.min(this.page, this.pageCount);
+  }
+
+  /** Rows shown on the current page */
+  get pageRows(): HealthRow[] {
+    const start = (this.currentPage - 1) * this.pageSize;
+    return this.filtered.slice(start, start + this.pageSize);
+  }
+
+  get rangeLabel(): string {
+    const total = this.filtered.length;
+    if (!total) return '0 assets';
+    const from = (this.currentPage - 1) * this.pageSize + 1;
+    const to = Math.min(total, this.currentPage * this.pageSize);
+    return `Showing ${from}–${to} of ${total} assets`;
+  }
+
+  goToPage(p: number): void {
+    this.page = Math.max(1, Math.min(p, this.pageCount));
   }
 
   // ===== KPIs (over the filtered assets) =====

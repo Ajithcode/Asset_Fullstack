@@ -100,10 +100,6 @@
         </div>
       </div>
 
-      <div class="ds-legend" aria-label="Data source legend">
-        <span class="ds-legend-title">Data source:</span>
-        <span *ngFor="let s of sourceLegend" class="ds-legend-item"><span class="ds-tag" [ngClass]="'ds-tag--' + s.code.toLowerCase()">{{ s.code }}</span>{{ s.label }}</span>
-      </div>
 
       <div class="toolbar">
         <label class="search">
@@ -161,7 +157,6 @@
               <lucide-icon [img]="icons.Star" [size]="12"></lucide-icon>
             </span>
             <span class="card-flags">
-              <span class="ds-tag" [ngClass]="'ds-tag--' + sourceTag(img).toLowerCase()" [title]="'Source: ' + meta(img).source">{{ sourceTag(img) }}</span>
               <span *ngIf="meta(img).component" class="comp-chip">{{ meta(img).component }}</span>
               <span *ngIf="ocr(img)" class="comp-chip comp-chip--ocr">OCR</span>
             </span>
@@ -235,7 +230,7 @@
               </td>
               <td><span class="tag-list"><span class="type-tag" *ngFor="let t of distinct(g, typeOf)">{{ t }}</span></span></td>
               <td>{{ meta(g.images[0]).component || 'Asset' }}</td>
-              <td class="nowrap"><span class="ds-tag" [ngClass]="'ds-tag--' + sourceTag(g.images[0]).toLowerCase()">{{ sourceTag(g.images[0]) }}</span> {{ meta(g.images[0]).source }}</td>
+              <td class="nowrap"> {{ meta(g.images[0]).source }}</td>
               <td>
                 <span class="tag-list">
                   <span class="tag" *ngFor="let t of distinct(g, tagsOf).slice(0, 4)">{{ t }}</span>
@@ -286,7 +281,7 @@
               </td>
               <td><span class="type-tag">{{ img.type }}</span></td>
               <td>{{ meta(img).component || 'Asset' }}</td>
-              <td class="nowrap"><span class="ds-tag" [ngClass]="'ds-tag--' + sourceTag(img).toLowerCase()">{{ sourceTag(img) }}</span> {{ meta(img).source }}</td>
+              <td class="nowrap"> {{ meta(img).source }}</td>
               <td><span class="tag-list"><span class="tag" *ngFor="let t of img.tags">{{ t }}</span></span></td>
               <td>{{ img.uploadedBy }}</td>
               <td class="nowrap">{{ meta(img).capturedAt | date: 'dd MMM yyyy' }}</td>
@@ -385,7 +380,6 @@
         <div class="ocr-head">
           <lucide-icon [img]="icons.ScanText" [size]="16"></lucide-icon>
           <strong class="grow">Nameplate OCR</strong>
-          <span class="ds-tag ds-tag--be">BE</span>
           <span class="ocr-conf" [class.ocr-conf--low]="o.confidence < 90">{{ o.confidence }}% confidence</span>
         </div>
         <table class="ocr-table">
@@ -431,7 +425,7 @@
         <dt>Primary Image</dt><dd>{{ isPrimary(img) ? 'Yes' : 'No' }}</dd>
         <dt>Component</dt><dd>{{ meta(img).component || 'Asset-level image' }}</dd>
         <dt>Source</dt>
-        <dd><span class="ds-tag" [ngClass]="'ds-tag--' + sourceTag(img).toLowerCase()">{{ sourceTag(img) }}</span> {{ meta(img).source }}</dd>
+        <dd> {{ meta(img).source }}</dd>
         <dt>Linked WO / Inspection</dt>
         <dd>
           <ng-container *ngIf="meta(img).linkedRef; else noLink">

@@ -290,8 +290,12 @@ html {
 }
 
 @supports (appearance: base-select) {
-  /* Filter boxes (.lsel) whose arrow was a separate shape: the dropdown's own chevron replaces it */
-  .lsel:not(#\9)::after {
+  /* Dropdowns whose arrow was a separate shape (filter boxes, Asset Registration, Locating, sign-up Role): the
+     dropdown's own chevron replaces it, so there is one arrow that turns when the list opens */
+  .lsel:not(#\9)::after,
+  .select-wrap:not(#\9)::after,
+  .select-pill:not(#\9)::after,
+  .input--select .select-caret:not(#\9) {
     display: none;
   }
 }

@@ -183,11 +183,11 @@
           <fieldset class="group">
             <legend>Method Details</legend>
             <div class="form-grid form-grid--2">
-              <label class="field"><span class="field-label">Disposal Method <em>*</em> <i class="ds ds--fe" title="Frontend Input">FE</i></span><select class="control" name="method" [ngModel]="method" (ngModelChange)="setMethod($event)"><option *ngFor="let m of methods" [value]="m">{{ m }}</option></select></label>
-              <label class="field"><span class="field-label">Expected Disposal Date <em>*</em> <i class="ds ds--fe" title="Frontend Input">FE</i></span><input class="control" type="date" name="expDate" [(ngModel)]="expectedDate" [min]="requestDate" /></label>
+              <label class="field"><span class="field-label">Disposal Method <em>*</em></span><select class="control" name="method" [ngModel]="method" (ngModelChange)="setMethod($event)"><option *ngFor="let m of methods; trackBy: byIdx" [value]="m">{{ m }}</option></select></label>
+              <label class="field"><span class="field-label">Expected Disposal Date <em>*</em></span><input class="control" type="date" name="expDate" [(ngModel)]="expectedDate" [min]="requestDate" /></label>
             </div>
             <div class="form-grid nd-vendor-grid">
-              <label class="field"><span class="field-label">Disposal Vendor <em>*</em> <i class="ds ds--lm" title="Linked Master: Vendor Master">LM</i></span><select class="control" name="vendor" [ngModel]="vendor" (ngModelChange)="setVendor($event)"><option value="">Select vendor</option><option *ngFor="let v of vendors" [value]="v.name">{{ v.name }}</option></select></label>
+              <label class="field"><span class="field-label">Disposal Vendor <em>*</em></span><select class="control" name="vendor" [ngModel]="vendor" (ngModelChange)="setVendor($event)"><option value="">Select vendor</option><option *ngFor="let v of vendors; trackBy: byIdx" [value]="v.name">{{ v.name }}</option></select></label>
               <label class="field"><span class="field-label">Contact Person</span><input class="control" name="contact" [(ngModel)]="contactPerson" /></label>
               <label class="field"><span class="field-label">Contact Number</span><input class="control" type="tel" name="phone" [(ngModel)]="contactNumber" /></label>
             </div>
@@ -200,13 +200,12 @@
           <fieldset class="group">
             <legend>Valuation &amp; Evidence</legend>
             <div class="form-grid">
-              <label class="field"><span class="field-label">Disposal Value (INR) <i class="ds ds--be" title="Backend Processing: sum of the selected assets">BE</i></span><input class="control" [value]="totalValue | number: '1.2-2'" readonly /></label>
-              <label class="field"><span class="field-label">Disposal Cost (INR) <i class="ds ds--fe" title="Frontend Input">FE</i></span><input class="control" type="number" min="0" name="dispCost" [(ngModel)]="disposalCost" [placeholder]="'Typical: ' + (effectiveCost | number)" /></label>
-              <label class="field"><span class="field-label">Current Book Value (INR) <i class="ds ds--ext" title="External Integration: Financial / ERP">EXT</i></span><input class="control" [value]="totalBookValue | number: '1.2-2'" readonly /></label>
-              <label class="field"><span class="field-label">Gain / (Loss) (INR) <i class="ds ds--be" title="Backend Processing">BE</i></span><input class="control" [class.dx-neg]="gainLoss < 0" [value]="gainLoss | number: '1.2-2'" readonly /></label>
-              <label class="field"><span class="field-label">Certificates &amp; Evidence <i class="ds ds--fe" title="Uploaded after execution">FE</i></span><input class="control" [value]="evidenceDoc + ', handover photos'" readonly /></label>
+              <label class="field"><span class="field-label">Disposal Value (INR)</span><input class="control" [value]="totalValue | number: '1.2-2'" readonly /></label>
+              <label class="field"><span class="field-label">Disposal Cost (INR)</span><input class="control" type="number" min="0" name="dispCost" [(ngModel)]="disposalCost" [placeholder]="'Typical: ' + (effectiveCost | number)" /></label>
+              <label class="field"><span class="field-label">Current Book Value (INR)</span><input class="control" [value]="totalBookValue | number: '1.2-2'" readonly /></label>
+              <label class="field"><span class="field-label">Gain / (Loss) (INR)</span><input class="control" [class.dx-neg]="gainLoss < 0" [value]="gainLoss | number: '1.2-2'" readonly /></label>
+              <label class="field"><span class="field-label">Certificates &amp; Evidence</span><input class="control" [value]="evidenceDoc + ', handover photos'" readonly /></label>
             </div>
-            <p class="ds-legend"><span>Data source:</span><ng-container *ngFor="let d of dataSources"><i class="ds" [ngClass]="'ds--' + d.code.toLowerCase()">{{ d.code }}</i>{{ d.label }}</ng-container></p>
           </fieldset>
           <section>
             <h3 class="nd-sub">Selected Assets ({{ chosen.length }})</h3>
@@ -366,7 +365,6 @@
             <ul class="dx-post">
               <li *ngFor="let p of postDisposal" class="dx-post--pending"><lucide-icon [img]="icons.Clock" [size]="15"></lucide-icon><span><b>{{ p.label }}</b> <small class="muted">({{ p.owner }})</small><small>{{ p.text }}</small></span></li>
             </ul>
-            <p class="dx-note dx-note--info"><lucide-icon [img]="icons.Lock" [size]="14"></lucide-icon>Disposed assets are retained in history and are never permanently deleted.</p>
           </section>
 
           <section>
