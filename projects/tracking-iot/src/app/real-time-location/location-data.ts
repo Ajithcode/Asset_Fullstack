@@ -1,9 +1,10 @@
 /**
  * DEMO MODE: indoor real-time location for Riverside Plant, Level 1. The floor plan, zones, gateways, featured assets
- * and the forklift's route come from facility-level1.geo.json (geo-referenced, WGS84). The rest of the 238 assets in
- * view are generated once from a fixed seed inside those zones. Zone membership is always computed with
+ * and the forklift's route come from facility-level1.geo.json (geo-referenced, WGS84). The other tracked assets of the
+ * site come from the shared sample register and are placed inside the zone of their sample zone. Zone membership is always computed with
  * point-in-polygon against the GeoJSON, so zone names, events and boundary distances agree with the map.
  */
+import { SAMPLE_ASSETS, mockOnly } from 'shared-ui';
 import FACILITY from './facility-level1.geo.json';
 
 export type LngLat = [number, number];
@@ -165,19 +166,6 @@ function mulberry32(seed: number): () => number {
   };
 }
 
-const KINDS: { type: string; prefix: string; zones: string[]; device: string }[] = [
-  { type: 'Pallet', prefix: 'PLT', zones: ['warehouse-a', 'warehouse-a', 'warehouse-a', 'loading-bay'], device: 'RF' },
-  { type: 'Pallet Jack', prefix: 'PJ', zones: ['warehouse-a', 'loading-bay', 'charging'], device: 'BL' },
-  { type: 'Container', prefix: 'CNT', zones: ['warehouse-a', 'loading-bay'], device: 'RF' },
-  { type: 'Tool Kit', prefix: 'TK', zones: ['maintenance', 'production'], device: 'BL' },
-  { type: 'Tool Cart', prefix: 'TC', zones: ['production', 'maintenance'], device: 'BL' },
-  { type: 'Welding Set', prefix: 'WS', zones: ['production', 'maintenance'], device: 'BL' },
-  { type: 'Handheld Scanner', prefix: 'HS', zones: ['warehouse-a', 'loading-bay', 'production'], device: 'WF' },
-  { type: 'Mould', prefix: 'MLD', zones: ['production'], device: 'BL' },
-  { type: 'Compressor', prefix: 'CMP', zones: ['utilities'], device: 'VS' },
-  { type: 'Forklift', prefix: 'FL', zones: ['warehouse-a', 'loading-bay', 'charging'], device: 'BL' },
-];
-
 /** Random point inside a zone, kept 1 m from its edges. */
 function pointIn(zone: Zone, rng: () => number): LngLat {
   const xs = zone.ring.map((p) => p[0]);
@@ -188,13 +176,16 @@ function pointIn(zone: Zone, rng: () => number): LngLat {
   return [x1 + rng() * (x2 - x1), y1 + rng() * (y2 - y1)];
 }
 
+/** Zone of the Level 1 plan that each sample zone maps to. */
+const ZONE_OF: Record<string, string> = { 'Zone A': 'warehouse-a', 'Zone B': 'loading-bay', 'Zone C': 'maintenance', 'Zone D': 'production' };
+
 function build(): TrackedAsset[] {
   const rng = mulberry32(238_421);
   const zoneById = (id: string) => ZONES.find((z) => z.id === id)!;
   const list: TrackedAsset[] = [];
 
-  // featured assets come straight from the GeoJSON
-  const SEEN: Record<string, number> = { 'AST-0012': 8, 'AST-0025': 12, 'AST-0001': 18, 'TC-021': 25, 'BL-20963': 10 };
+  // featured assets come straight from the GeoJSON (ids are AST tags of the shared sample register)
+  const SEEN: Record<string, number> = { 'AST-0012': 8, 'AST-0025': 12, 'AST-0001': 18, 'AST-0018': 25, 'AST-0020': 10 };
   for (const f of FACILITY_GEO.features.filter((x) => x.properties.kind === 'asset')) {
     const [lng, lat] = f.geometry.coordinates as LngLat;
     const p = f.properties;
@@ -204,50 +195,36 @@ function build(): TrackedAsset[] {
     });
   }
 
-  // the rest of the estate on this level: 41 more moving, 178 more stationary, 3 more breaches, 8 stale, 3 offline
-  const plan: [AssetState, number][] = [['moving', 41], ['stationary', 178], ['breach', 3], ['stale', 8], ['offline', 3]];
+  // the other tracked assets of Riverside Plant (shared sample register, assets with an IoT tag): moving, idle or offline as their tag reports
   const used = new Set(list.map((a) => a.id));
   let serial = 0;
-  for (const [state, count] of plan) {
-    for (let i = 0; i < count; i++) {
-      const kind = KINDS[Math.floor(rng() * KINDS.length)];
-      let id = '';
-      do id = `${kind.prefix}-${String(100 + Math.floor(rng() * 880)).padStart(3, '0')}`; while (used.has(id));
-      used.add(id);
-      const zone = state === 'breach' ? RESTRICTED : zoneById(kind.zones[Math.floor(rng() * kind.zones.length)]);
-      let [lng, lat] = pointIn(zone, rng);
-      let path: LngLat[] | null = null;
-      if (state === 'moving') {
-        // movers run back and forth along a straight lane inside their zone
-        const len = 6 + rng() * 14;
-        const vertical = zone.id === 'warehouse-a';
-        const end = vertical ? offset(lng, lat, 0, rng() < 0.5 ? len : -len) : offset(lng, lat, rng() < 0.5 ? len : -len, 0);
-        const endZone = zoneAt(end[0], end[1]);
-        path = endZone?.id === zone.id ? [[lng, lat], end] : [[lng, lat], offset(lng, lat, 0, 0.5)];
-      }
-      if (state === 'breach') {
-        // breaches sit just inside the restricted boundary
-        const xs = zone.ring.map((p) => p[0]);
-        [lng, lat] = [Math.min(...xs) + (1.2 + rng() * 2.2) / mLng(lat), lat];
-      }
-      serial++;
-      const devPrefix = kind.device;
-      list.push({
-        id, name: kind.type, type: kind.type, state, lng, lat,
-        device: `${devPrefix}-${String(30000 + Math.floor(rng() * 9000))}`,
-        source: devPrefix === 'WF' ? 'Wi-Fi' : devPrefix === 'RF' ? 'RFID portal' : 'BLE',
-        accuracy: Math.round((state === 'stationary' && serial % 18 === 0 ? 8 + rng() * 4 : 1.6 + rng() * 3.8) * 10) / 10,
-        seenSec: state === 'moving' ? 1 + Math.floor(rng() * 9) : state === 'stationary' || state === 'breach' ? 5 + Math.floor(rng() * 55)
-          : state === 'stale' ? 180 + Math.floor(rng() * 2200) : 3600 * (2 + Math.floor(rng() * 20)),
-        speed: state === 'moving' ? Math.round((0.5 + rng() * 1.2) * 10) / 10 : 0,
-        featured: false, path,
-      });
+  for (const asset of SAMPLE_ASSETS.filter((x) => x.device && x.siteId === 'site-01' && !used.has(x.tag))) {
+    const net = asset.device!.network;
+    const state: AssetState = net === 'Offline' ? 'offline' : net === 'Idle' ? 'stale' : serial % 2 === 0 ? 'moving' : 'stationary';
+    const zone = zoneById(ZONE_OF[asset.zone] ?? 'warehouse-a');
+    let [lng, lat] = pointIn(zone, rng);
+    let path: LngLat[] | null = null;
+    if (state === 'moving') {
+      const len = 6 + rng() * 14;
+      const vertical = zone.id === 'warehouse-a';
+      const end = vertical ? offset(lng, lat, 0, rng() < 0.5 ? len : -len) : offset(lng, lat, rng() < 0.5 ? len : -len, 0);
+      const endZone = zoneAt(end[0], end[1]);
+      path = endZone?.id === zone.id ? [[lng, lat], end] : [[lng, lat], offset(lng, lat, 0, 0.5)];
     }
+    serial++;
+    list.push({
+      id: asset.tag, name: asset.name, type: asset.type === 'Pallet Jack' ? 'Pallet Jack' : asset.type, state, lng, lat,
+      device: asset.device!.tagId, source: 'BLE',
+      accuracy: Math.round((1.6 + rng() * 3.8) * 10) / 10,
+      seenSec: state === 'moving' ? 1 + Math.floor(rng() * 9) : state === 'stationary' ? 5 + Math.floor(rng() * 55) : state === 'stale' ? 180 + Math.floor(rng() * 2200) : 3600 * (2 + Math.floor(rng() * 20)),
+      speed: state === 'moving' ? Math.round((0.5 + rng() * 1.2) * 10) / 10 : 0,
+      featured: false, path,
+    });
   }
   return list;
 }
 
-export const ASSETS: TrackedAsset[] = build();
+export const ASSETS: TrackedAsset[] = mockOnly(build, []);
 
 /** Assets whose location raises an alert: inside / near the restricted zone, stale fixes or lost signal. */
 export function isAlert(a: TrackedAsset): boolean {
@@ -262,12 +239,13 @@ export function isLowConfidence(a: TrackedAsset): boolean {
 
 export function buildEvents(now: number): LocEvent[] {
   const rng = mulberry32(51_204);
-  const tc = ASSETS.find((a) => a.id === 'TC-021')!;
+  const tc = ASSETS.find((a) => a.id === 'AST-0018');
+  if (!tc) return [];
   const dTc = distToRingM(tc.lng, tc.lat, RESTRICTED.ring);
   const ev: LocEvent[] = [
-    { at: now - 66_000, assetId: 'AST-0012', assetName: 'Forklift', event: 'Entered Zone', zone: 'Warehouse A', details: 'Entered Warehouse A from Main Corridor' },
-    { at: now - 255_000, assetId: 'AST-0012', assetName: 'Forklift', event: 'Departed Zone', zone: 'Charging Zone', details: 'Departed Charging Zone (dwell time 18 min)' },
-    { at: now - 457_000, assetId: 'TC-021', assetName: 'Tool Cart', event: 'Geofence Alert', zone: 'Restricted Zone', details: `Asset within ${Math.max(1, Math.round(dTc))} m of Restricted Zone boundary` },
+    { at: now - 66_000, assetId: 'AST-0012', assetName: 'Electric Forklift 2 Ton', event: 'Entered Zone', zone: 'Warehouse A', details: 'Entered Warehouse A from Main Corridor' },
+    { at: now - 255_000, assetId: 'AST-0012', assetName: 'Electric Forklift 2 Ton', event: 'Departed Zone', zone: 'Charging Zone', details: 'Departed Charging Zone (dwell time 18 min)' },
+    { at: now - 457_000, assetId: 'AST-0018', assetName: 'Platform Trolley', event: 'Geofence Alert', zone: 'Restricted Zone', details: `Asset within ${Math.max(1, Math.round(dTc))} m of Restricted Zone boundary` },
   ];
   let t = now - 520_000;
   for (const a of ASSETS.filter((x) => !x.featured && x.state !== 'stationary')) {

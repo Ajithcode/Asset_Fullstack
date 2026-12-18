@@ -1,3 +1,4 @@
+import { sampleDay } from 'shared-ui';
 import { ChartPreview, ChartTypeRecord, SyncStatusRecord, SystemSettings, UpdateSourceRecord } from '../../../system-configuration/system-config.model';
 
 /* DEMO MODE: system configuration from the approved designs until the API is wired up. */
@@ -6,7 +7,7 @@ export const SYNC_COLORS = ['#15803d', '#1d4ed8', '#ef4444', '#f59e0b', '#94a3b8
 export const CHART_CATEGORIES = ['Comparison', 'Trend', 'Distribution', 'KPI', 'Tabular', 'Relationship'];
 export const SOURCE_TYPES = ['Manual', 'Device', 'External', 'File', 'API', 'System'];
 
-const stamp = (day: number) => new Date(Date.UTC(2024, 1, 1) + day * 86400000).toISOString().slice(0, 16);
+const stamp = (day: number) => `${sampleDay(-Math.max(1, 900 - day))}T${String(8 + (day % 9)).padStart(2, '0')}:30`;
 
 // [code, name, description, colour, success]
 const SYNC: [string, string, string, string, boolean][] = [
@@ -96,7 +97,7 @@ export function blankUpdateSource(): UpdateSourceRecord {
 }
 
 /* System Settings choices */
-export const TIME_ZONES = ['(UTC+04:00) Dubai, Abu Dhabi', '(UTC+03:00) Riyadh, Kuwait', '(UTC+03:00) Doha', '(UTC+05:30) Mumbai, Pune', '(UTC+00:00) London', '(UTC-05:00) New York'];
+export const TIME_ZONES = ['(UTC+05:30) Mumbai, Pune', '(UTC+00:00) London', '(UTC-05:00) New York'];
 export const DATE_FORMATS = ['dd-MMM-yyyy (26-Oct-2026)', 'dd/MM/yyyy (26/10/2026)', 'MM/dd/yyyy (10/26/2026)', 'yyyy-MM-dd (2026-10-26)'];
 export const TIME_FORMATS = ['24 Hour (14:30)', '12 Hour (2:30 PM)'];
 export const LANGUAGES = ['English', 'Arabic', 'Hindi', 'French'];

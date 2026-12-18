@@ -1,5 +1,6 @@
 import { Component, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
+import { SiteScopeService } from 'shared-ui';
 import {
   Award, CalendarDays, ChartColumn, ChevronLeft, ChevronRight, CircleCheck, Clock, Coffee, Download, Funnel, Lightbulb, LucideAngularModule, Plus,
   Search, Trash2, Upload, User, UserRound, Users, Wrench, X
@@ -63,6 +64,7 @@ const splitList = (s: string) => s.split(/[,;|]/).map((x) => x.trim()).filter(Bo
 })
 export class TechnicianTeamPage {
   private readonly toast = inject(Toast);
+  private readonly siteScope = inject(SiteScopeService);
 
   protected readonly icons = {
     Plus, Upload, Download, User, UserRound, Users, Search, Funnel, Wrench, Award, CalendarDays, ChevronLeft, ChevronRight, ChartColumn, Lightbulb,
@@ -84,13 +86,16 @@ export class TechnicianTeamPage {
   readonly assignments = signal<Assignment[]>(ASSIGNMENTS.map((a) => ({ ...a })));
   readonly selectedId = signal('TECH-001');
 
+  /** Technicians in the header's site scope */
+  private readonly scoped = computed(() => this.technicians().filter((t) => this.siteScope.matches(t.siteName)));
+
   // ===== KPIs and workload =====
   private count(a: Availability): number {
-    return this.technicians().filter((t) => t.availability === a).length;
+    return this.scoped().filter((t) => t.availability === a).length;
   }
 
   readonly kpis = computed<Kpi[]>(() => {
-    const total = this.technicians().length;
+    const total = this.scoped().length;
     const leave = this.count('On Leave');
     return [
       { label: 'Total Technicians', value: num(total), icon: Users, tone: 'purple' },
@@ -119,7 +124,8 @@ export class TechnicianTeamPage {
     return this.technicians().filter((t) =>
       (!q || `${t.id} ${t.name} ${t.team} ${t.skillCodes} ${t.skills.join(' ')}`.toLowerCase().includes(q)) &&
       (!this.teamFilter() || t.team === this.teamFilter()) &&
-      (!this.availabilityFilter() || t.availability === this.availabilityFilter()));
+      (!this.availabilityFilter() || t.availability === this.availabilityFilter()) &&
+      this.siteScope.matches(t.siteName));
   });
   readonly pages = computed(() => Math.max(1, Math.ceil(this.filtered().length / TECH_PAGE)));
   readonly paged = computed(() => {

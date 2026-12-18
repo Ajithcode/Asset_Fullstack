@@ -1,6 +1,7 @@
 /** Sample data of the Non-Conformance page. The first six NCs are the ones in the design; the rest are generated. */
 import { Tone } from '../../../kit';
 import { Cm2Doc, Cm2Event, REF_TODAY, addDays, pick, seeded } from '../cm2-common';
+import { rdIso, mockOnly } from 'shared-ui';
 
 export type NcStatus = 'Open' | 'In Progress' | 'Overdue' | 'Closed';
 export type Severity = 'High' | 'Medium' | 'Low';
@@ -38,7 +39,7 @@ export const NC_STATUSES: NcStatus[] = ['Open', 'In Progress', 'Overdue', 'Close
 export const SEVERITIES: Severity[] = ['High', 'Medium', 'Low'];
 export const NC_CATEGORIES = ['Safety', 'Calibration', 'HSE', 'Asset Control', 'Regulatory', 'Maintenance'];
 export const SOURCE_TYPES: SourceType[] = ['Asset Audit', 'Internal Audit', 'Regulatory Inspection', 'Safety Walk', 'Calibration Check', 'Self-Report'];
-export const NC_LOCATIONS = ['Block A, Level 2', 'Block B, Level 1', 'Plant A', 'Zone B', 'Pump House', 'Warehouse 1', 'Main Building'];
+export const NC_LOCATIONS = ['Riverside Plant – Production Hall', 'Central Warehouse – Dock Area', 'Riverside Plant – Utility Block', 'Zone B', 'Riverside Plant – Pump Room', 'Central Warehouse – Bay 1', 'Tech Park Office – Floor 1'];
 export const PEOPLE = ['Auditor – Neha K.', 'Meera I.', 'Kabir S.', 'Meera I.', 'Isha V.', 'Demo Admin'];
 export const RCA_METHODS = ['5 Whys', 'Fishbone (Ishikawa)', 'Fault Tree', 'Pareto'];
 export const CLOSURE_STEPS = ['Replacement completed', 'Certificate / inspection updated', 'Record updated in Asset360', 'Verify & close NC'];
@@ -77,47 +78,47 @@ export function makeNc(p: Omit<Nc, 'attachments' | 'history' | 'checklist' | 'cl
 const SEED: Nc[] = [
   makeNc({
     id: 'NC-2026-0087', title: 'Fire Extinguisher Expired', description: 'Fire extinguisher expired', kind: 'extinguisher', category: 'Safety', severity: 'High',
-    raisedOn: '2026-11-18T10:24', due: '2026-11-25', status: 'In Progress', asset: 'A-000572', location: 'Block A, Level 2', sourceType: 'Asset Audit',
+    raisedOn: rdIso('2026-11-18T10:24'), due: rdIso('2026-11-25'), status: 'In Progress', asset: 'AST-0033', location: 'Riverside Plant – Production Hall', sourceType: 'Asset Audit',
     sourceRef: 'Asset Audit (AUD-0345)', raisedBy: 'Auditor – Neha K.', photoTag: 'EXPIRY : NOV 2026',
     rootCause: { method: '5 Whys', cause: 'Expiry reminder was not configured for the extinguisher after it was relocated to Block A.', factors: ['Asset relocation', 'Missing reminder'] },
-    capa: { action: 'Replace the expired fire extinguisher with a valid, certified unit and update records.', owner: 'Meera I.', due: '2026-11-25', progress: 50 },
+    capa: { action: 'Replace the expired fire extinguisher with a valid, certified unit and update records.', owner: 'Meera I.', due: rdIso('2026-11-25'), progress: 50 },
     checklist: [true, false, false, false]
   }),
   makeNc({
     id: 'NC-2026-0088', title: 'Calibration Overdue – Flow Meter', description: 'Calibration overdue – flow meter', kind: 'gauge', category: 'Calibration', severity: 'Medium',
-    raisedOn: '2026-11-18T14:10', due: '2026-11-28', status: 'Open', asset: 'A-001623', location: 'Pump House', sourceType: 'Calibration Check',
+    raisedOn: rdIso('2026-11-18T14:10'), due: rdIso('2026-11-28'), status: 'Open', asset: 'AST-0004', location: 'Riverside Plant – Pump Room', sourceType: 'Calibration Check',
     sourceRef: 'Calibration Check (CAL-0219)', raisedBy: 'Isha V.', photoTag: 'CAL DUE : OCT 2026',
     rootCause: { method: '5 Whys', cause: '', factors: [] },
-    capa: { action: 'Send the flow meter to the accredited lab for calibration and update the certificate.', owner: 'Kabir S.', due: '2026-11-28', progress: 0 }
+    capa: { action: 'Send the flow meter to the accredited lab for calibration and update the certificate.', owner: 'Kabir S.', due: rdIso('2026-11-28'), progress: 0 }
   }),
   makeNc({
     id: 'NC-2026-0089', title: 'Missing Safety Signage in Zone B', description: 'Missing safety signage in Zone B', kind: 'signage', category: 'HSE', severity: 'Medium',
-    raisedOn: '2026-11-17T09:40', due: '2026-11-24', status: 'In Progress', asset: 'Zone B', location: 'Zone B', sourceType: 'Safety Walk',
+    raisedOn: rdIso('2026-11-17T09:40'), due: rdIso('2026-11-24'), status: 'In Progress', asset: 'Zone B', location: 'Zone B', sourceType: 'Safety Walk',
     sourceRef: 'Safety Walk (SW-0112)', raisedBy: 'Meera I.',
     rootCause: { method: 'Fishbone (Ishikawa)', cause: 'Signage removed during painting works and not reinstated.', factors: ['Contractor works', 'No handover check'] },
-    capa: { action: 'Install hazard and emergency exit signage in Zone B and add signage to the handover checklist.', owner: 'Meera I.', due: '2026-11-24', progress: 60 },
+    capa: { action: 'Install hazard and emergency exit signage in Zone B and add signage to the handover checklist.', owner: 'Meera I.', due: rdIso('2026-11-24'), progress: 60 },
     checklist: [true, true, false, false]
   }),
   makeNc({
     id: 'NC-2026-0090', title: 'Asset Not Tagged (Pump P-102)', description: 'Asset not tagged (Pump P-102)', kind: 'tag', category: 'Asset Control', severity: 'Low',
-    raisedOn: '2026-11-16T11:05', due: '2026-11-23', status: 'Open', asset: 'P-102', location: 'Pump House', sourceType: 'Asset Audit',
+    raisedOn: rdIso('2026-11-16T11:05'), due: rdIso('2026-11-23'), status: 'Open', asset: 'P-102', location: 'Riverside Plant – Pump Room', sourceType: 'Asset Audit',
     sourceRef: 'Asset Audit (AUD-0345)', raisedBy: 'Auditor – Neha K.',
     rootCause: { method: '5 Whys', cause: '', factors: [] },
-    capa: { action: 'Print and fix an RFID asset tag on Pump P-102 and verify it in Asset360.', owner: 'Kabir S.', due: '2026-11-23', progress: 0 }
+    capa: { action: 'Print and fix an RFID asset tag on Pump P-102 and verify it in Asset360.', owner: 'Kabir S.', due: rdIso('2026-11-23'), progress: 0 }
   }),
   makeNc({
     id: 'NC-2026-0091', title: 'Permit Not Available on Site', description: 'Permit not available on site', kind: 'permit', category: 'Regulatory', severity: 'High',
-    raisedOn: '2026-11-15T08:30', due: '2026-11-22', status: 'Overdue', asset: 'Boiler-01', location: 'Plant A', sourceType: 'Regulatory Inspection',
+    raisedOn: rdIso('2026-11-15T08:30'), due: rdIso('2026-11-22'), status: 'Overdue', asset: 'Boiler-01', location: 'Riverside Plant – Utility Block', sourceType: 'Regulatory Inspection',
     sourceRef: 'Regulatory Inspection (RI-0031)', raisedBy: 'Meera I.',
     rootCause: { method: '5 Whys', cause: 'Permit copy kept in the site office instead of at the work point.', factors: ['Procedure not followed'] },
-    capa: { action: 'Display the hot work permit at the work point and brief supervisors on permit display rules.', owner: 'Meera I.', due: '2026-11-22', progress: 20 }
+    capa: { action: 'Display the hot work permit at the work point and brief supervisors on permit display rules.', owner: 'Meera I.', due: rdIso('2026-11-22'), progress: 20 }
   }),
   makeNc({
     id: 'NC-2026-0092', title: 'Incomplete Maintenance Record', description: 'Incomplete maintenance record', kind: 'maintenance', category: 'Maintenance', severity: 'Medium',
-    raisedOn: '2026-11-14T15:20', due: '2026-11-21', status: 'In Progress', asset: 'Chiller CH-3', location: 'Main Building', sourceType: 'Internal Audit',
+    raisedOn: rdIso('2026-11-14T15:20'), due: rdIso('2026-11-21'), status: 'In Progress', asset: 'Chiller CH-3', location: 'Tech Park Office – Floor 1', sourceType: 'Internal Audit',
     sourceRef: 'Internal Audit (IA-0087)', raisedBy: 'Isha V.',
     rootCause: { method: '5 Whys', cause: 'Technician closed the work order without filling the checklist.', factors: ['Mobile app sync issue'] },
-    capa: { action: 'Complete the missing PM checklist entries and make the checklist mandatory before closing work orders.', owner: 'Kabir S.', due: '2026-11-21', progress: 75 },
+    capa: { action: 'Complete the missing PM checklist entries and make the checklist mandatory before closing work orders.', owner: 'Kabir S.', due: rdIso('2026-11-21'), progress: 75 },
     checklist: [true, true, true, false]
   })
 ];
@@ -135,7 +136,7 @@ const GEN_TEMPLATES: { title: string; kind: NcKind; category: string; action: st
   { title: 'PM Task Skipped', kind: 'maintenance', category: 'Maintenance', action: 'Carry out the skipped PM task and review the scheduler settings.' },
   { title: 'Lubrication Record Missing', kind: 'maintenance', category: 'Maintenance', action: 'Record lubrication and update the PM checklist.' }
 ];
-const ASSETS = ['A-000418', 'A-000861', 'A-001245', 'A-001302', 'A-001556', 'A-001780', 'P-104', 'CH-2', 'G-2', 'MDB-01', 'L-03'];
+const ASSETS = ['AST-0059', 'AST-0022', 'AST-0046', 'AST-0043', 'AST-0057', 'AST-0041', 'P-104', 'CH-2', 'G-2', 'MDB-01', 'L-03'];
 
 /**
  * Status mix of the 90 generated NCs. With the six design rows this gives the design KPIs:
@@ -188,7 +189,7 @@ function generate(): Nc[] {
   });
 }
 
-export const SEED_NCS: Nc[] = [...SEED, ...generate()];
+export const SEED_NCS: Nc[] = mockOnly(() => [...SEED, ...generate()], []);
 
 export type NcTab = 'list' | 'category' | 'source' | 'capa' | 'trends';
 export type NcDetailTab = 'details' | 'root' | 'capa' | 'attachments' | 'history';

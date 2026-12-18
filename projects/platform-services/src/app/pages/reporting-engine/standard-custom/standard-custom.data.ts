@@ -1,3 +1,4 @@
+import { mockOnly, sampleDMY } from 'shared-ui';
 import { REPORT_MODULES, ReportModule } from '../reporting-common';
 
 export type ReportType = 'Standard' | 'Custom';
@@ -47,7 +48,7 @@ export interface FilterRule {
   value: string;
 }
 
-const OWNERS = ['Demo Admin', 'Isha Verma', 'Meera Iyer', 'Isha Verma', 'Daniel Costa'];
+const OWNERS = ['Demo Admin', 'Isha Verma', 'Meera Iyer', 'Isha Verma', 'Kabir Shah'];
 
 /** The 8 standard reports on page one of the design */
 const DESIGN_STANDARD: [string, ReportModule][] = [
@@ -107,20 +108,20 @@ export const SCHEDULES: Schedule[] = Array.from({ length: 18 }, (_, i) => ({
   active: true
 }));
 
-export const DISTRIBUTIONS: Distribution[] = [
-  { name: 'Executive Leadership', channel: 'Email', recipients: 8, reports: 6, lastSent: '27 Nov 2026, 07:00' },
-  { name: 'Maintenance Supervisors', channel: 'Microsoft Teams', recipients: 14, reports: 5, lastSent: '27 Nov 2026, 06:30' },
-  { name: 'Finance Controllers', channel: 'Email', recipients: 6, reports: 3, lastSent: '26 Nov 2026, 18:00' },
-  { name: 'ERP Data Lake', channel: 'SFTP', recipients: 1, reports: 2, lastSent: '27 Nov 2026, 02:00' },
-  { name: 'HSE Committee', channel: 'Webhook', recipients: 3, reports: 2, lastSent: '25 Nov 2026, 09:00' }
-];
+export const DISTRIBUTIONS: Distribution[] = mockOnly<Distribution[]>(() => [
+  { name: 'Executive Leadership', channel: 'Email', recipients: 8, reports: 6, lastSent: `${sampleDMY(0)}, 07:00` },
+  { name: 'Maintenance Supervisors', channel: 'Microsoft Teams', recipients: 14, reports: 5, lastSent: `${sampleDMY(0)}, 06:30` },
+  { name: 'Finance Controllers', channel: 'Email', recipients: 6, reports: 3, lastSent: `${sampleDMY(-1)}, 18:00` },
+  { name: 'ERP Data Lake', channel: 'SFTP', recipients: 1, reports: 2, lastSent: `${sampleDMY(0)}, 02:00` },
+  { name: 'HSE Committee', channel: 'Webhook', recipients: 3, reports: 2, lastSent: `${sampleDMY(-2)}, 09:00` }
+], []);
 
 export const TEMPLATES: ReportTemplate[] = [
   { name: 'Utilization by Location', module: 'Assets', kind: 'Analytical', fields: 8, createdBy: 'Demo Admin' },
   { name: 'Monthly PM Compliance', module: 'Maintenance', kind: 'Summary', fields: 6, createdBy: 'Meera Iyer' },
   { name: 'Inspection Findings Log', module: 'Inspection', kind: 'Tabular', fields: 10, createdBy: 'Isha Verma' },
   { name: 'Stock Below Reorder', module: 'Inventory', kind: 'Tabular', fields: 7, createdBy: 'Isha Verma' },
-  { name: 'Attendance Exceptions', module: 'People360', kind: 'Summary', fields: 5, createdBy: 'Daniel Costa' }
+  { name: 'Attendance Exceptions', module: 'People360', kind: 'Summary', fields: 5, createdBy: 'Kabir Shah' }
 ];
 
 export const BUILDER_STEPS = ['Report Details', 'Data Source', 'Select Fields', 'Filters & Conditions', 'Grouping & Summary', 'Visualization', 'Schedule & Share'];
@@ -138,7 +139,7 @@ export const FIELDS: Record<ReportModule, string[]> = {
   Assets: ['Asset ID', 'Asset Name', 'Category', 'Location', 'Status', 'Utilization %', 'Purchase Value', 'Criticality'],
   Maintenance: ['Work Order', 'Asset', 'Type', 'Priority', 'Status', 'Technician', 'Labour Hours', 'Cost'],
   Inspection: ['Inspection ID', 'Checklist', 'Inspector', 'Result', 'Score', 'Findings', 'Due Date'],
-  Inventory: ['Item Code', 'Description', 'Warehouse', 'On Hand', 'Reorder Level', 'Unit Cost', 'Value'],
+  Inventory: ['Item Code', 'Description', 'Central Warehouse', 'On Hand', 'Reorder Level', 'Unit Cost', 'Value'],
   People360: ['Employee', 'Department', 'Shift', 'Check-in', 'Check-out', 'Status', 'Hours'],
   Financial: ['Document', 'Cost Centre', 'Account', 'Amount', 'Vendor', 'Posting Date']
 };
@@ -154,10 +155,10 @@ export const FORMATS = ['PDF', 'Excel', 'CSV'];
 /** Preview buckets per grouping: label, base value (%) and record count (weights the overall figure) */
 export const GROUP_DATA: Record<GroupBy, { label: string; value: number; records: number }[]> = {
   Location: [
-    { label: 'Main Plant', value: 92, records: 12000 },
-    { label: 'Warehouse', value: 78, records: 8650 },
-    { label: 'Site A', value: 65, records: 5420 },
-    { label: 'Site B', value: 60, records: 4980 }
+    { label: 'Riverside Plant', value: 92, records: 12000 },
+    { label: 'Central Warehouse', value: 78, records: 8650 },
+    { label: 'Tech Park Office', value: 65, records: 5420 },
+    { label: 'Central Warehouse', value: 60, records: 4980 }
   ],
   Category: [
     { label: 'HVAC', value: 86, records: 6400 },

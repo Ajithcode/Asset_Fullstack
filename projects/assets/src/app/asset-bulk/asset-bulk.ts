@@ -171,11 +171,11 @@ function categoryOf(message: string): ValidationKey {
 
 const SAVED_MAPPINGS: SavedMapping[] = [
   {
-    name: 'Legacy CMMS export (Asset Master)', by: 'Rex Kumar', at: '2026-11-18',
+    name: 'Legacy CMMS export (Asset Master)', by: 'Demo Admin', at: '2026-11-18',
     columns: { assettag: 'assetTag', assetname: 'assetName', category: 'category', assettype: 'assetType', make: 'manufacturer', model: 'model', serialno: 'serialNumber', purchased: 'purchaseDate', site: 'site', status: 'status' },
   },
   {
-    name: 'ERP fixed-asset register (Bulk Update)', by: 'Sara Ahmed', at: '2026-10-02',
+    name: 'ERP fixed-asset register (Bulk Update)', by: 'Isha Verma', at: '2026-10-02',
     columns: { assetcode: 'assetTag', description: 'assetName', location: 'site', department: 'department', owner: 'custodian' },
   },
 ];
@@ -405,7 +405,7 @@ export class AssetBulk implements OnInit, OnDestroy {
     const columns: Record<string, string> = {};
     for (const c of this.columns) if (c.field) columns[squash(c.header.replace('*', ''))] = c.field;
     const d = new Date();
-    const entry: SavedMapping = { name, columns, by: 'Rex Kumar', at: `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}` };
+    const entry: SavedMapping = { name, columns, by: 'Demo Admin', at: `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}` };
     this.savedMappings = [entry, ...this.savedMappings.filter((x) => x.name !== name)];
     this.savedMappingName = name;
     this.newMappingName = '';

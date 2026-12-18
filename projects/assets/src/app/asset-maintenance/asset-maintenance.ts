@@ -36,7 +36,7 @@ import {
   X,
 } from 'lucide-angular';
 import DATA from './maintenance.json';
-import { SAMPLE_TECHNICIANS, ASSET_RECORDS, ASSET_TYPE_ICONS, AssetRecord, SAMPLE_VENDORS, TODAY, assetLocation, findAsset, mockOnly, toIsoDate } from 'shared-ui';
+import { SAMPLE_TECHNICIANS, SAMPLE_WORK_ORDERS, ASSET_RECORDS, ASSET_TYPE_ICONS, AssetRecord, SAMPLE_VENDORS, TODAY, assetLocation, findAsset, mockOnly, toIsoDate } from 'shared-ui';
 import { MaintenanceTask, loadAssetDetail } from '../asset-details/asset-details';
 import { WoDetail, buildWoDetail } from './maintenance-history';
 import { PmSchedule, schedulesFromPlan } from './maintenance-pm';
@@ -168,6 +168,7 @@ export function dataFor(a: AssetRecord): MaintenanceData {
   if (d) return d;
   d = structuredClone(SOURCE);
   d.activity = [];
+  const base = d.workOrders;
   if (a.tag !== 'AST-0001') {
     let seed = 0;
     for (const ch of a.tag) seed = (seed * 31 + ch.charCodeAt(0)) >>> 0;
@@ -200,8 +201,63 @@ export function dataFor(a: AssetRecord): MaintenanceData {
       else if (diff > 0) d.partsUsage.push({ wo, date: lines[0].date, partNo: 'SP-00001', qty: 1, unitCost: diff });
     }
   }
+  applyDatasetWorkOrders(a, d, base);
   STORE.set(a.tag, d);
   return d;
+}
+
+/**
+ * The asset's work-order history = its work orders in the shared dataset (same codes, dates, assignees and priorities as the Maintenance
+ * module). The recorded history above only supplies the detail fields (root cause, downtime, parts lines) of a matching type and status.
+ */
+function applyDatasetWorkOrders(a: AssetRecord, d: MaintenanceData, templates: WorkOrder[]): void {
+  const own = SAMPLE_WORK_ORDERS.filter((w) => w.assetTag === a.tag);
+  if (!templates.length) return;
+  if (!own.length) {
+    // no work orders in the dataset for this asset: no recorded history either
+    d.workOrders = [];
+    d.serviceRequests = [];
+    d.partsUsage = [];
+    d.lastYear = { cost: 0, downtimeMin: 0 };
+    d.lastMonthOpen = 0;
+    return;
+  }
+  const ids = new Map<string, string>();
+  const used = new Set<number>();
+  const mapped: WorkOrder[] = own.map((w) => {
+    const type: WoType = w.kind === 'Predictive' ? 'Inspection' : w.kind;
+    const status: WoStatus = w.status === 'Completed' ? 'Completed' : w.status === 'In Progress' ? 'In Progress' : 'Scheduled';
+    let ti = templates.findIndex((t, i) => !used.has(i) && t.type === type && t.status === status);
+    if (ti < 0) ti = templates.findIndex((t) => t.type === type && t.status === status);
+    if (ti < 0) ti = 0;
+    used.add(ti);
+    const t = templates[ti];
+    const done = status === 'Completed';
+    const labor = done ? Math.round((w.cost * 0.4) / 100) * 100 : 0;
+    const parts = done ? Math.round((w.cost * 0.45) / 100) * 100 : 0;
+    const out: WorkOrder = {
+      ...t, id: w.code, date: done ? (w.completed ?? w.due) : w.due, type, description: w.title, status, technician: w.assignee,
+      labor, parts, service: done ? w.cost - labor - parts : 0,
+      priority: status === 'Completed' ? undefined : w.priority === 'Critical' ? 'High' : (w.priority as 'High' | 'Medium' | 'Low'),
+    };
+    if (!done) { out.downtimeMin = 0; out.reason = ''; delete out.rootCause; delete out.resolution; delete out.nextAction; }
+    return out;
+  });
+  templates.forEach((t, i) => ids.set(t.id, mapped[used.has(i) ? [...used].indexOf(i) : -1]?.id ?? ''));
+  d.workOrders = mapped;
+  d.serviceRequests = d.serviceRequests.map((sr) => ({ ...sr, workOrder: ids.get(sr.workOrder) || '' }));
+  d.partsUsage = d.partsUsage.filter((u) => ids.get(u.wo)).map((u) => ({ ...u, wo: ids.get(u.wo) as string }));
+  // each completed work order's parts lines must add up to its parts cost
+  for (const w of mapped) {
+    const lines = d.partsUsage.filter((u) => u.wo === w.id);
+    const diff = w.parts - lines.reduce((t, u) => t + u.qty * u.unitCost, 0);
+    if (!lines.length && w.parts > 0) d.partsUsage.push({ wo: w.id, date: w.date, partNo: 'SP-00001', qty: 1, unitCost: w.parts });
+    else if (lines.length && diff !== 0) {
+      const l = lines.find((u) => u.partNo === 'SP-00001' && u.unitCost + diff >= 0);
+      if (l) l.unitCost += diff;
+      else d.partsUsage.push({ wo: w.id, date: lines[0].date, partNo: 'SP-00001', qty: 1, unitCost: diff });
+    }
+  }
 }
 
 @Component({

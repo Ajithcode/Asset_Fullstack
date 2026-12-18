@@ -12,6 +12,7 @@ import {
   CERTIFICATIONS, CertForm, CertStatus, Certification, EMPTY_CERT, HistoryEntry, ISSUERS, OWNERS, REF_TODAY, RenewalStatus, SITES, STATUSES, TYPES,
   TYPE_TONE, historyOf, issuerLogo
 } from './certification.data';
+import { SiteScopeService, siteOfLocation } from 'shared-ui';
 
 type MainTab = 'certifications' | 'bodies' | 'types' | 'calendar';
 type DetailTab = 'overview' | 'assets' | 'documents' | 'renewal';
@@ -48,6 +49,12 @@ export class CertificationPage {
   ];
 
   protected readonly certs = signal<Certification[]>(CERTIFICATIONS.map((c) => ({ ...c })));
+
+  private readonly siteScope = inject(SiteScopeService);
+
+  /** Rows of the site chosen in the header site selector. */
+
+  protected readonly scoped = computed(() => this.siteScope.filter(this.certs(), (r) => siteOfLocation(r.site)));
   private readonly history = signal<Record<string, HistoryEntry[]>>({});
 
   /* ----- list ----- */
@@ -65,7 +72,7 @@ export class CertificationPage {
 
   protected readonly filtered = computed(() => {
     const q = this.search().trim().toLowerCase();
-    return this.certs().filter((c) =>
+    return this.scoped().filter((c) =>
       (this.type() === 'All' || c.type === this.type()) &&
       (this.status() === 'All' || c.status === this.status()) &&
       (this.site() === 'All' || c.site === this.site()) &&
@@ -89,7 +96,7 @@ export class CertificationPage {
   });
 
   protected readonly kpis = computed<Cm1Kpi[]>(() => {
-    const rows = this.certs();
+    const rows = this.scoped();
     const total = rows.length;
     const count = (s: CertStatus) => rows.filter((c) => c.status === s).length;
     const share = (n: number) => `(${pct(total ? (n / total) * 100 : 0)})`;
@@ -104,7 +111,7 @@ export class CertificationPage {
 
   /* ----- detail ----- */
   protected readonly selectedId = signal(CERTIFICATIONS[0]!.id);
-  protected readonly selected = computed(() => this.certs().find((c) => c.id === this.selectedId()) ?? this.certs()[0] ?? null);
+  protected readonly selected = computed(() => this.scoped().find((c) => c.id === this.selectedId()) ?? this.scoped()[0] ?? null);
   protected readonly detailTab = signal<string>('overview');
   protected readonly detailTabs = computed<Cm1Tab<DetailTab>[]>(() => {
     const c = this.selected();
@@ -235,7 +242,7 @@ export class CertificationPage {
   protected remove(c: Certification): void {
     this.certs.update((list) => list.filter((x) => x.id !== c.id));
     this.checked.set(this.checked().toggle(c.id, false));
-    if (this.selectedId() === c.id) this.selectedId.set(this.certs()[0]?.id ?? '');
+    if (this.selectedId() === c.id) this.selectedId.set(this.scoped()[0]?.id ?? '');
     this.menuId.set(null);
     this.headMenu.set(false);
     this.toast.show(`${c.name} deleted`);
@@ -302,11 +309,11 @@ export class CertificationPage {
     };
     const editing = this.editingId();
     if (editing) {
-      const current = this.certs().find((c) => c.id === editing);
+      const current = this.scoped().find((c) => c.id === editing);
       this.patch(editing, { ...fields, status: current?.status === 'Under Renewal' ? 'Under Renewal' : status }, 'Certificate details updated');
       this.toast.show(`${fields.name} updated`);
     } else {
-      const max = this.certs().reduce((m, c) => Math.max(m, Number(c.id.replace(/\D/g, '')) || 0), 0);
+      const max = this.scoped().reduce((m, c) => Math.max(m, Number(c.id.replace(/\D/g, '')) || 0), 0);
       const id = `CERT-${String(max + 1).padStart(4, '0')}`;
       const c: Certification = { id, ...fields, status, renewal: 'Not Started', openNc: 0, linkedAssets: 0, documents: 1 };
       this.certs.update((list) => [c, ...list]);
@@ -346,7 +353,7 @@ export class CertificationPage {
 
   private groupBy(key: (c: Certification) => string) {
     const map = new Map<string, Certification[]>();
-    for (const c of this.certs()) map.set(key(c), [...(map.get(key(c)) ?? []), c]);
+    for (const c of this.scoped()) map.set(key(c), [...(map.get(key(c)) ?? []), c]);
     return [...map.entries()].map(([name, rows]) => ({
       name, total: rows.length,
       valid: rows.filter((c) => c.status === 'Valid').length,

@@ -1,4 +1,4 @@
-import { SAMPLE_COUNTS, mockOnly } from 'shared-ui';
+import { sampleDay, SAMPLE_COUNTS, mockOnly } from 'shared-ui';
 import { SiteContact, SiteRecord, SiteType } from '../../../organization/site/site.model';
 
 /*
@@ -30,8 +30,8 @@ function base(): Omit<SiteRecord, 'id' | 'code' | 'name' | 'siteType' | 'busines
     enableTracking: true,
     assets: 0,
     people: 0,
-    createdOn: '2024-01-01T10:30',
-    updatedOn: '2026-10-15T14:45'
+    createdOn: `${sampleDay(-1030)}T10:30`,
+    updatedOn: `${sampleDay(-12)}T14:45`
   };
 }
 
@@ -70,11 +70,6 @@ type Gen = [string, string, SiteType, string, string, string, string, string, nu
 const GENERATED: Gen[] = [];
 
 const ZONES_BY_COUNTRY: Record<string, string> = {
-  'Saudi Arabia': '(GMT+03:00) Riyadh',
-  Qatar: '(GMT+03:00) Qatar',
-  Kuwait: '(GMT+03:00) Riyadh',
-  Bahrain: '(GMT+03:00) Riyadh',
-  Oman: '(GMT+04:00) Muscat',
   India: '(GMT+05:30) Kolkata'
 };
 

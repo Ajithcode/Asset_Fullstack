@@ -158,11 +158,11 @@ interface Vendor {
 // DEMO MODE: vendor register until the Vendor API serves it
 const VENDORS: Vendor[] = [
   { name: 'GreenCycle Recyclers', methods: ['Recycle'], address: '12 Industrial Estate, Sample City', license: 'LIC-100001', contact: 'Priya Menon', phone: '+91 90000 00001' },
-  { name: 'EcoTech Disposal', methods: ['Recycle', 'Scrap'], address: '30 Green Park, Sample City', license: 'LIC-100006', contact: 'Priya Nair', phone: '+91 90000 00006' },
-  { name: 'Metro Scrap Traders', methods: ['Scrap', 'Sale', 'Auction'], address: '48 Trade Park, Sample City', license: 'LIC-100002', contact: 'Imran Qureshi', phone: '+91 90000 00002' },
+  { name: 'EcoTech Disposal', methods: ['Recycle', 'Scrap'], address: '30 Green Park, Sample City', license: 'LIC-100006', contact: 'Isha Verma', phone: '+91 90000 00006' },
+  { name: 'Metro Scrap Traders', methods: ['Scrap', 'Sale', 'Auction'], address: '48 Trade Park, Sample City', license: 'LIC-100002', contact: 'Rakesh Bhatia', phone: '+91 90000 00002' },
   { name: 'Apex Industrial Supplies', methods: ['Return to Vendor'], address: '5 Business Avenue, Sample City', license: 'LIC-100003', contact: 'Sarah Thompson', phone: '+91 90000 00003' },
   { name: 'Hope Charity Foundation', methods: ['Donation'], address: '21 Community Road, Sample City', license: 'LIC-100004', contact: 'Fatima Khan', phone: '+91 90000 00004' },
-  { name: 'City Auction House', methods: ['Sale', 'Auction'], address: '9 Market Street, Sample City', license: 'LIC-100005', contact: 'Khalid Rahman', phone: '+91 90000 00005' },
+  { name: 'City Auction House', methods: ['Sale', 'Auction'], address: '9 Market Street, Sample City', license: 'LIC-100005', contact: 'Pranav Kulkarni', phone: '+91 90000 00005' },
 ];
 
 /** Method cards on the Disposal Method step (Sale, Auction, Recycle, Scrap, Donation, Return to Vendor). */
@@ -202,20 +202,20 @@ interface ApprovalStep {
 
 // DEMO MODE: approver directory until the Users API serves it
 const APPROVERS: Approver[] = [
-  { name: 'Ahmed Salim', role: 'IT Manager', color: '#6b7cc9' },
+  { name: 'Ananya Rao', role: 'IT Manager', color: '#6b7cc9' },
   { name: 'Nisha Patel', role: 'Head - IT Department', color: '#7c6ee6' },
-  { name: 'Ramesh Kumar', role: 'Finance Department', color: '#6d28d9' },
+  { name: 'Sanjay Patil', role: 'Finance Department', color: '#6d28d9' },
   { name: 'Mohammed Al Hassan', role: 'Operations Director', color: '#0e7490' },
   { name: 'Fatima Hassan', role: 'Finance Manager', color: '#be185d' },
   { name: 'Arjun Mehta', role: 'Asset Manager', color: '#15803d' },
-  { name: 'Sara Ahmed', role: 'Procurement Lead', color: '#c2410c' },
+  { name: 'Meera Iyer', role: 'Procurement Lead', color: '#c2410c' },
 ];
 
 /** Default approval chain for a new request. */
 const DEFAULT_CHAIN: ApprovalStep[] = [
-  { level: 'Line Manager', approver: 'Ahmed Salim', type: 'Mandatory' },
+  { level: 'Line Manager', approver: 'Ananya Rao', type: 'Mandatory' },
   { level: 'Department Head', approver: 'Nisha Patel', type: 'Mandatory' },
-  { level: 'Finance Approval', approver: 'Ramesh Kumar', type: 'Mandatory' },
+  { level: 'Finance Approval', approver: 'Sanjay Patil', type: 'Mandatory' },
   { level: 'Final Approval', approver: 'Mohammed Al Hassan', type: 'Mandatory' },
 ];
 
@@ -248,6 +248,8 @@ interface PendingFile {
   ],
 })
 export class NewDisposal implements OnDestroy {
+  /** Stable identity for *ngFor (see docs/PERF-RULES.md). */
+  readonly byIdx = (i: number) => i;
   readonly icons = {
     ArrowLeft, ArrowRight, ArrowUpDown, Building2, CalendarDays, Check, ChevronLeft, ChevronRight, CloudUpload, EllipsisVertical, FileSpreadsheet,
     FileText, Funnel, GripVertical, HandHeart, Hexagon, Image, Info, MapPin, Package, Paperclip, Pencil, Plus, Recycle, RefreshCw, Save, Search, Send, ShieldCheck, Tag, Trash2, Upload, X,

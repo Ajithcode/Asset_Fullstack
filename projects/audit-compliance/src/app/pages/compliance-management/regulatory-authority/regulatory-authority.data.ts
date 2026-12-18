@@ -1,5 +1,6 @@
 import { BadgeCheck, Building2, Bus, HardHat, Landmark, Leaf, Radiation, ShieldCheck, Zap } from 'lucide-angular';
 import { Cm1LogoSpec, addMonthsIso } from '../cm1-common';
+import { rdIso, mockOnly } from 'shared-ui';
 
 export type AuthorityStatus = 'Active' | 'Inactive';
 export type ObligationStatus = 'Compliant' | 'Due Soon' | 'Non-Compliant';
@@ -46,7 +47,7 @@ export interface Obligation {
   status: ObligationStatus;
 }
 
-export const COUNTRIES = ['India', 'KSA', 'Qatar', 'Oman'];
+export const COUNTRIES = ['India', 'USA', 'UK', 'Singapore'];
 export const CATEGORIES = [
   'Facilities & Assets', 'Fire & Life Safety', 'Workplace & Labor', 'Health & Safety', 'Healthcare Assets', 'Environment',
   'Utilities', 'Quality & Standards', 'Fleet & Transport', 'Radiation Safety'
@@ -55,7 +56,7 @@ export const STATUSES: AuthorityStatus[] = ['Active', 'Inactive'];
 export const FREQUENCIES = ['Monthly', 'Quarterly', 'Semi-Annual', 'Annual', 'Biennial', 'On Change'];
 
 /** Reference "today" of the sample data */
-export const TODAY_ISO = '2026-12-02';
+export const TODAY_ISO = rdIso('2026-12-02');
 
 function contacts(domain: string, second: string, phoneBase: string): AuthorityContact[] {
   return [
@@ -64,14 +65,14 @@ function contacts(domain: string, second: string, phoneBase: string): AuthorityC
   ];
 }
 
-export const AUTHORITIES: Authority[] = [
+export const AUTHORITIES: Authority[] = mockOnly(() => [
   {
     code: 'MC', name: 'Municipal Corporation (MC)', country: 'India', category: 'Facilities & Assets', status: 'Active',
-    logo: { icon: Landmark, tone: 'red' }, website: 'www.adm.gov.example',
+    logo: { icon: Landmark, tone: 'red' }, website: 'www.mc.gov.example',
     description: 'Regulatory authority for facilities, buildings, infrastructure and public health & safety within the city.',
     contacts: [
-      { dept: 'Compliance Dept.', email: 'compliance@adm.gov.example', phone: '+91 2 678 8888' },
-      { dept: 'Permit & Inspection', email: 'inspection@adm.gov.example', phone: '+91 2 678 8899' }
+      { dept: 'Compliance Dept.', email: 'compliance@mc.gov.example', phone: '+91 2 678 8888' },
+      { dept: 'Permit & Inspection', email: 'inspection@mc.gov.example', phone: '+91 2 678 8899' }
     ],
     scope: ['Facility & building regulations', 'Health, safety and environmental (HSE)', 'Asset maintenance & operational standards', 'Waste, water and environmental controls'],
     regulations: [
@@ -88,9 +89,9 @@ export const AUTHORITIES: Authority[] = [
   },
   {
     code: 'FES', name: 'Fire & Emergency Services (FES)', country: 'India', category: 'Fire & Life Safety', status: 'Active',
-    logo: { icon: ShieldCheck, tone: 'red' }, website: 'www.dcd.gov.example',
+    logo: { icon: ShieldCheck, tone: 'red' }, website: 'www.fes.gov.example',
     description: 'Statutory fire and life safety authority issuing NOCs, approving fire systems and inspecting buildings across the city.',
-    contacts: contacts('dcd.gov.example', 'Fire Prevention Section', '+91 4 211 '),
+    contacts: contacts('fes.gov.example', 'Fire Prevention Section', '+91 4 211 '),
     scope: ['Fire detection & alarm systems', 'Fire suppression and extinguishers', 'Emergency exits, lighting & signage', 'Annual fire safety NOC renewal'],
     regulations: [
       { name: 'India Fire & Life Safety Code of Practice', ref: 'FES-FLS-2018', frequency: 'Annual' },
@@ -103,22 +104,22 @@ export const AUTHORITIES: Authority[] = [
   },
   {
     code: 'LED', name: 'Labour & Employment Department (LED)', country: 'India', category: 'Workplace & Labor', status: 'Active',
-    logo: { icon: Landmark, tone: 'gold' }, website: 'www.mohre.gov.example',
+    logo: { icon: Landmark, tone: 'gold' }, website: 'www.led.gov.example',
     description: 'Federal ministry regulating labour relations, workplace welfare, working hours and occupational protection of employees.',
-    contacts: contacts('mohre.gov.example', 'Inspection Affairs', '+91 4 702 '),
+    contacts: contacts('led.gov.example', 'Inspection Affairs', '+91 4 702 '),
     scope: ['Workplace welfare & accommodation', 'Heat stress and midday break rules', 'Occupational injury reporting', 'Worker training records'],
     regulations: [
-      { name: 'Midday Break & Heat Stress Rules', ref: 'LED-MDB-2024', frequency: 'Annual' },
-      { name: 'Labour Accommodation Standards', ref: 'LED-LAS-2022', frequency: 'Annual' },
+      { name: 'Heat Stress Prevention Rules', ref: 'LED-MDB-2024', frequency: 'Annual' },
+      { name: 'Workplace Welfare Standards', ref: 'LED-LAS-2022', frequency: 'Annual' },
       { name: 'Occupational Injury Reporting', ref: 'LED-OIR-2021', frequency: 'On Change' }
     ],
     obligations: 10, dueSoon: 0, nonCompliant: 0, linkedAssets: 64
   },
   {
     code: 'NHS', name: 'National Health Services (NHS)', country: 'India', category: 'Health & Safety', status: 'Active',
-    logo: { text: 'NHS', tone: 'navy' }, website: 'www.ehs.gov.example',
+    logo: { text: 'NHS', tone: 'navy' }, website: 'www.nhs.gov.example',
     description: 'Federal health services provider setting health & safety requirements for medical facilities and their equipment.',
-    contacts: contacts('ehs.gov.example', 'Facility Licensing', '+91 4 230 '),
+    contacts: contacts('nhs.gov.example', 'Facility Licensing', '+91 4 230 '),
     scope: ['Medical facility licensing', 'Biomedical equipment safety', 'Infection control in facilities', 'Medical gas systems'],
     regulations: [
       { name: 'Health Facility Design Guidelines', ref: 'NHS-HFD-2023', frequency: 'On Change' },
@@ -129,9 +130,9 @@ export const AUTHORITIES: Authority[] = [
   },
   {
     code: 'SHS', name: 'State Health Services (SHS)', country: 'India', category: 'Healthcare Assets', status: 'Active',
-    logo: { text: 'SHS', tone: 'teal' }, website: 'www.seha.example',
+    logo: { text: 'SHS', tone: 'teal' }, website: 'www.shs.gov.example',
     description: 'State healthcare operator governing the upkeep, calibration and safety of healthcare assets and buildings.',
-    contacts: contacts('seha.example', 'Asset Management Office', '+91 2 410 '),
+    contacts: contacts('shs.gov.example', 'Asset Management Office', '+91 2 410 '),
     scope: ['Healthcare asset calibration', 'Planned preventive maintenance', 'Critical systems uptime', 'Clinical engineering records'],
     regulations: [
       { name: 'Healthcare Asset Maintenance Policy', ref: 'SHS-HAM-2023', frequency: 'Quarterly' },
@@ -141,9 +142,9 @@ export const AUTHORITIES: Authority[] = [
   },
   {
     code: 'ENV', name: 'State Environment Agency (SEA)', country: 'India', category: 'Environment', status: 'Inactive',
-    logo: { icon: Leaf, tone: 'green' }, website: 'www.ead.gov.example',
+    logo: { icon: Leaf, tone: 'green' }, website: 'www.sea.gov.example',
     description: 'Environmental regulator for air quality, emissions, waste, water and biodiversity protection in the state.',
-    contacts: contacts('ead.gov.example', 'Permitting Unit', '+91 2 693 '),
+    contacts: contacts('sea.gov.example', 'Permitting Unit', '+91 2 693 '),
     scope: ['Air emissions monitoring', 'Hazardous waste handling', 'Refrigerant management', 'Environmental permits'],
     regulations: [
       { name: 'Air Quality & Emissions Standard', ref: 'SEA-AQE-2022', frequency: 'Quarterly' },
@@ -154,9 +155,9 @@ export const AUTHORITIES: Authority[] = [
   },
   {
     code: 'CBA', name: 'City Building Authority (CBA)', country: 'India', category: 'Facilities & Assets', status: 'Active',
-    logo: { icon: Building2, tone: 'gold' }, website: 'www.dm.gov.example',
+    logo: { icon: Building2, tone: 'gold' }, website: 'www.cba.gov.example',
     description: 'Municipal authority for building codes, public health, food safety and environmental services in the city.',
-    contacts: contacts('dm.gov.example', 'Building Inspection', '+91 4 221 '),
+    contacts: contacts('cba.gov.example', 'Building Inspection', '+91 4 221 '),
     scope: ['City Building Code', 'Food establishment hygiene', 'Swimming pool safety', 'Facade & structural inspections'],
     regulations: [
       { name: 'City Building Code', ref: 'CBA-BC-2021', frequency: 'On Change' },
@@ -167,9 +168,9 @@ export const AUTHORITIES: Authority[] = [
   },
   {
     code: 'PUA', name: 'Power & Water Utility Authority (PUA)', country: 'India', category: 'Utilities', status: 'Active',
-    logo: { icon: Zap, tone: 'blue' }, website: 'www.dewa.gov.example',
+    logo: { icon: Zap, tone: 'blue' }, website: 'www.pua.gov.example',
     description: 'Utility regulator for electrical installations, substations, water connections and energy efficiency in the city.',
-    contacts: contacts('dewa.gov.example', 'Connections Services', '+91 4 601 '),
+    contacts: contacts('pua.gov.example', 'Connections Services', '+91 4 601 '),
     scope: ['Electrical installation safety', 'Substation access & maintenance', 'Water meter & connection rules', 'Energy efficiency reporting'],
     regulations: [
       { name: 'PUA Electrical Regulations', ref: 'PUA-ER-2023', frequency: 'Annual' },
@@ -179,9 +180,9 @@ export const AUTHORITIES: Authority[] = [
   },
   {
     code: 'SQCC', name: 'State Quality & Conformity Council', country: 'India', category: 'Quality & Standards', status: 'Active',
-    logo: { icon: BadgeCheck, tone: 'purple' }, website: 'www.qcc.gov.example',
+    logo: { icon: BadgeCheck, tone: 'purple' }, website: 'www.sqcc.gov.example',
     description: 'Quality infrastructure body for conformity assessment, metrology and product certification schemes in the state.',
-    contacts: contacts('qcc.gov.example', 'Metrology Services', '+91 2 406 '),
+    contacts: contacts('sqcc.gov.example', 'Metrology Services', '+91 2 406 '),
     scope: ['Legal metrology & weighing equipment', 'Product conformity schemes', 'Calibration laboratory accreditation', 'Trustmark certification'],
     regulations: [
       { name: 'Legal Metrology Regulation', ref: 'QCC-LMR-2022', frequency: 'Annual' },
@@ -191,9 +192,9 @@ export const AUTHORITIES: Authority[] = [
   },
   {
     code: 'OSHC', name: 'State Occupational Safety & Health Centre', country: 'India', category: 'Health & Safety', status: 'Active',
-    logo: { icon: HardHat, tone: 'gold' }, website: 'www.oshad.example',
+    logo: { icon: HardHat, tone: 'gold' }, website: 'www.oshc.gov.example',
     description: 'Regulator of the State OSH management system framework (OSHC-SF) for entities and contractors.',
-    contacts: contacts('oshad.example', 'Audit & Inspection', '+91 2 404 '),
+    contacts: contacts('oshc.gov.example', 'Audit & Inspection', '+91 2 404 '),
     scope: ['OSHC-SF management system', 'Lifting equipment inspection', 'Confined space and permits to work', 'Incident notification'],
     regulations: [
       { name: 'OSHC System Framework v3.1', ref: 'OSHC-SF-2024', frequency: 'Annual' },
@@ -202,10 +203,10 @@ export const AUTHORITIES: Authority[] = [
     obligations: 8, dueSoon: 0, nonCompliant: 0, linkedAssets: 152
   },
   {
-    code: 'TRA', name: 'Road Transport Authority (TRA)', country: 'India', category: 'Fleet & Transport', status: 'Active',
-    logo: { icon: Bus, tone: 'red' }, website: 'www.rta.example',
+    code: 'TRA', name: 'Regional Transport Authority (RTA)', country: 'India', category: 'Fleet & Transport', status: 'Active',
+    logo: { icon: Bus, tone: 'red' }, website: 'www.tra.gov.example',
     description: 'Transport regulator for vehicle registration, fleet safety inspections and commercial transport permits in the city.',
-    contacts: contacts('rta.example', 'Licensing Agency', '+91 4 284 '),
+    contacts: contacts('tra.gov.example', 'Licensing Agency', '+91 4 284 '),
     scope: ['Vehicle registration & testing', 'Commercial fleet permits', 'Driver qualification', 'Speed limiter & tracking devices'],
     regulations: [
       { name: 'Vehicle Technical Inspection', ref: 'TRA-VTI-2023', frequency: 'Annual' },
@@ -214,15 +215,15 @@ export const AUTHORITIES: Authority[] = [
     obligations: 6, dueSoon: 0, nonCompliant: 1, linkedAssets: 74
   },
   {
-    code: 'FANR', name: 'Federal Authority for Nuclear Regulation (FANR)', country: 'India', category: 'Radiation Safety', status: 'Active',
-    logo: { icon: Radiation, tone: 'gold' }, website: 'www.fanr.gov.example',
+    code: 'SRSB', name: 'State Radiation Safety Board (SRSB)', country: 'India', category: 'Radiation Safety', status: 'Active',
+    logo: { icon: Radiation, tone: 'gold' }, website: 'www.srsb.gov.example',
     description: 'Federal regulator licensing radiation sources such as X-ray, CT and industrial radiography equipment.',
-    contacts: contacts('fanr.gov.example', 'Licensing Department', '+91 2 651 '),
+    contacts: contacts('srsb.gov.example', 'Licensing Department', '+91 2 651 '),
     scope: ['Radiation source licensing', 'Dosimetry and exposure records', 'Shielding surveys', 'Source disposal'],
-    regulations: [{ name: 'Radiation Safety Regulation (FANR-REG-24)', ref: 'FANR-REG-24', frequency: 'Annual' }],
+    regulations: [{ name: 'Radiation Safety Regulation (SRSB-REG-24)', ref: 'SRSB-REG-24', frequency: 'Annual' }],
     obligations: 4, dueSoon: 0, nonCompliant: 0, linkedAssets: 18
   }
-];
+], []);
 
 const OBLIGATION_TITLES = [
   'Submit annual compliance report', 'Renew operating permit', 'Quarterly inspection & test records', 'Maintain asset register for inspection',
@@ -252,7 +253,7 @@ export function buildObligations(a: Authority): Obligation[] {
 }
 
 const ASSET_NAMES = ['Chiller Unit', 'Fire Pump Set', 'Diesel Generator', 'Passenger Lift', 'AHU', 'Fire Alarm Panel', 'Water Tank', 'LV Switchboard', 'Cooling Tower', 'Sprinkler Riser'];
-const SITES = ['HQ Tower', 'Warehouse A', 'Clinic Block B', 'Data Centre', 'Staff Village'];
+const SITES = ['Tech Park Office', 'Central Warehouse', 'Riverside Plant'];
 
 export interface LinkedAsset {
   id: string;

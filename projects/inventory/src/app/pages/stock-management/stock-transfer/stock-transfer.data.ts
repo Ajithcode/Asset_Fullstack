@@ -1,4 +1,5 @@
 import { DocFile, LOCATIONS, WorkflowStage } from '../stock-receipt/stock-doc';
+import { rdIso } from 'shared-ui';
 
 export interface TransferLine {
   code: string;
@@ -46,18 +47,18 @@ export const SEED_STOCK: Record<string, number> = {
   'WH-01 – Central Warehouse|SP-000184': 200,
   'WH-01 – Central Warehouse|CS-000321': 80,
   'WH-01 – Central Warehouse|SP-000186': 40,
-  'ST-01 – General Store|SP-000184': 120,
-  'ST-01 – General Store|CS-000321': 60,
-  'ST-01 – General Store|SP-000186': 30
+  'ST-01 – Spare Parts Store|SP-000184': 120,
+  'ST-01 – Spare Parts Store|CS-000321': 60,
+  'ST-01 – Spare Parts Store|SP-000186': 30
 };
 
 export const SEED_DOC: TransferDoc = {
   no: 'ST-000184',
-  date: '2026-11-27',
+  date: rdIso('2026-11-27'),
   from: 'WH-01 – Central Warehouse',
-  to: 'ST-01 – General Store',
+  to: 'ST-01 – Spare Parts Store',
   type: 'Internal Transfer',
-  reference: 'PO-001256',
+  reference: 'PO-004392',
   remarks: 'Stock transfer for maintenance team',
   lines: [
     { code: 'SP-000184', name: 'Ball Bearing 6205', spec: 'Deep groove, 25 mm (ID) × 52 mm (OD)', uom: 'Nos', qty: 50, remarks: 'For maintenance' },

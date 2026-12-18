@@ -1,4 +1,4 @@
-import { Component, computed, signal } from '@angular/core';
+import { inject, Component, computed, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { FormsModule } from '@angular/forms';
 import {
@@ -9,6 +9,7 @@ import { CONS, ConsRow, utilPct, CONS_SERVICES, CONS_MONTHS, CONS_CUM, CONS_ALER
 
 type Tab = 'overview' | 'contract' | 'asset' | 'service' | 'trends';
 
+import { SiteScopeService, siteIdOf } from 'shared-ui';
 @Component({
   selector: 'app-contract-consumption',
   standalone: true,
@@ -20,14 +21,26 @@ export class ContractConsumption {
   readonly I = { CircleCheck, Clock, Settings, Download, List, LayoutGrid, Search, ChevronLeft, ChevronRight, Eye, EllipsisVertical, Bell, FileText, CalendarDays, ChartColumn, Hourglass, TriangleAlert, Info };
   readonly util = utilPct; readonly services = CONS_SERVICES; readonly months = CONS_MONTHS;
   readonly rows = signal<ConsRow[]>(CONS);
+  /** Site chosen in the header; rows naming no known site stay visible. */
+  private readonly siteScope = inject(SiteScopeService);
+  readonly siteRows = computed(() => this.rows().filter((r) => !siteIdOf(r.location) || this.siteScope.matches(r.location)));
 
-  readonly kpis = [
-    { label: 'Total Entitlement', value: '2,400', sub: 'Units', tone: 'purple', icon: Settings },
-    { label: 'Consumed', value: '1,620', sub: 'Units (67.5%)', tone: 'green', icon: Layers },
-    { label: 'Remaining', value: '780', sub: 'Units (32.5%)', tone: 'amber', icon: Hourglass },
-    { label: 'Avg. Consumption / Month', value: '135', sub: 'Units', tone: 'purple', icon: CalendarDays },
-    { label: 'Projected Utilization', value: '2,160', sub: 'Units (90.0%)', tone: 'purple', icon: TrendingUp }
-  ];
+  readonly kpis = computed(() => {
+    const r = this.siteRows();
+    const ent = r.reduce((s, x) => s + x.entitlement, 0);
+    const used = r.reduce((s, x) => s + x.consumed, 0);
+    const f = (n: number) => n.toLocaleString('en-IN');
+    const pct = (n: number) => (ent ? (Math.round((n / ent) * 1000) / 10).toFixed(1) : '0.0');
+    const avg = Math.round(used / 12);
+    const proj = Math.min(ent, avg * 12 + Math.round(avg * 2));
+    return [
+      { label: 'Total Entitlement', value: f(ent), sub: 'Units', tone: 'purple', icon: Settings },
+      { label: 'Consumed', value: f(used), sub: `Units (${pct(used)}%)`, tone: 'green', icon: Layers },
+      { label: 'Remaining', value: f(ent - used), sub: `Units (${pct(ent - used)}%)`, tone: 'amber', icon: Hourglass },
+      { label: 'Avg. Consumption / Month', value: f(avg), sub: 'Units', tone: 'purple', icon: CalendarDays },
+      { label: 'Projected Utilization', value: f(proj), sub: `Units (${pct(proj)}%)`, tone: 'purple', icon: TrendingUp }
+    ];
+  });
   readonly tabs: { key: Tab; label: string; icon: typeof List }[] = [
     { key: 'overview', label: 'Consumption Overview', icon: List }, { key: 'contract', label: 'Consumption by Contract', icon: ScrollText },
     { key: 'asset', label: 'Consumption by Asset', icon: Package }, { key: 'service', label: 'Service Utilization', icon: Activity }, { key: 'trends', label: 'Consumption Trends', icon: ChartBar }
@@ -55,18 +68,18 @@ export class ContractConsumption {
 
   readonly filtered = computed(() => {
     const q = this.search().trim().toLowerCase();
-    return this.rows().filter((x) => (!this.contract() || x.no === this.contract()) && (!this.serviceType() || x.serviceType === this.serviceType()) &&
+    return this.siteRows().filter((x) => (!this.contract() || x.no === this.contract()) && (!this.serviceType() || x.serviceType === this.serviceType()) &&
       (!this.assetType() || x.assetType === this.assetType()) && (!this.status() || x.status === this.status()) &&
       (!q || [x.no, x.name, x.service, x.assetType].some((t) => t.toLowerCase().includes(q))));
   });
   readonly pages = computed(() => Math.max(1, Math.ceil(this.filtered().length / this.pageSize())));
   readonly pageList = computed(() => Array.from({ length: this.pages() }, (_, i) => i + 1));
   readonly visible = computed(() => { const s = (this.page() - 1) * this.pageSize(); return this.filtered().slice(s, s + this.pageSize()); });
-  readonly sel = computed(() => this.rows().find((x) => x.id === this.selectedId()) ?? this.rows()[0]);
+  readonly sel = computed(() => this.siteRows().find((x) => x.id === this.selectedId()) ?? this.siteRows()[0]);
   readonly allChecked = computed(() => this.visible().length > 0 && this.visible().every((x) => this.checked().has(x.id)));
   readonly from = computed(() => (this.filtered().length ? (this.page() - 1) * this.pageSize() + 1 : 0));
   readonly to = computed(() => Math.min(this.page() * this.pageSize(), this.filtered().length));
-  readonly byAsset = computed(() => this.assetTypes.map((a) => { const l = this.rows().filter((x) => x.assetType === a); const e = l.reduce((n, x) => n + x.entitlement, 0); const c = l.reduce((n, x) => n + x.consumed, 0); return { a, e, c, u: Math.round((c / e) * 1000) / 10 }; }));
+  readonly byAsset = computed(() => this.assetTypes.map((a) => { const l = this.siteRows().filter((x) => x.assetType === a); const e = l.reduce((n, x) => n + x.entitlement, 0); const c = l.reduce((n, x) => n + x.consumed, 0); return { a, e, c, u: Math.round((c / e) * 1000) / 10 }; }));
   readonly monthly = CONS_CUM.map((v, i) => ({ m: CONS_MONTHS[i], used: i === 0 ? v : v - CONS_CUM[i - 1], cum: v }));
 
   setTab(t: Tab) { this.tab.set(t); this.page.set(1); }

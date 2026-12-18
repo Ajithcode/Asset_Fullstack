@@ -152,7 +152,7 @@
           </div>
           @if (c.status === 'In Progress') {
             <div class="row">
-              <input type="text" placeholder="Manual scan – Asset ID (AST-000123)" [ngModel]="mAsset()" (ngModelChange)="mAsset.set($event)" aria-label="Asset ID" />
+              <input type="text" placeholder="Manual scan – Asset ID (AST-0001)" [ngModel]="mAsset()" (ngModelChange)="mAsset.set($event)" aria-label="Asset ID" />
               <select [ngModel]="mZone()" (ngModelChange)="mZone.set($event)" aria-label="Zone scanned">
                 <option value="">Zone scanned…</option>
                 @for (x of c.zones; track x.name) { <option [value]="x.name">{{ x.name }}</option> }
@@ -248,7 +248,7 @@
       <div class="mb">
         <div class="form">
           <label class="full">Campaign Name <span class="tag fe">FE</span>
-            <input type="text" placeholder="e.g. Plant A – Warehouse cycle count" [ngModel]="fName()" (ngModelChange)="fName.set($event)" [class.invalid]="fTried() && !fName().trim()" />
+            <input type="text" placeholder="e.g. Riverside Plant – Warehouse cycle count" [ngModel]="fName()" (ngModelChange)="fName.set($event)" [class.invalid]="fTried() && !fName().trim()" />
           </label>
           <label>Site <span class="tag fe">FE</span>
             <select [ngModel]="fSite()" (ngModelChange)="setSite($event)">@for (s of sites; track s) { <option [value]="s">{{ s }}</option> }</select>

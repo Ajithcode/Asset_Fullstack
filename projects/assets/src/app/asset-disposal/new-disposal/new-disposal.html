@@ -183,11 +183,11 @@
           <fieldset class="group">
             <legend>Method Details</legend>
             <div class="form-grid form-grid--2">
-              <label class="field"><span class="field-label">Disposal Method <em>*</em></span><select class="control" name="method" [ngModel]="method" (ngModelChange)="setMethod($event)"><option *ngFor="let m of methods" [value]="m">{{ m }}</option></select></label>
+              <label class="field"><span class="field-label">Disposal Method <em>*</em></span><select class="control" name="method" [ngModel]="method" (ngModelChange)="setMethod($event)"><option *ngFor="let m of methods; trackBy: byIdx" [value]="m">{{ m }}</option></select></label>
               <label class="field"><span class="field-label">Expected Disposal Date <em>*</em></span><input class="control" type="date" name="expDate" [(ngModel)]="expectedDate" [min]="requestDate" /></label>
             </div>
             <div class="form-grid nd-vendor-grid">
-              <label class="field"><span class="field-label">Disposal Vendor <em>*</em></span><select class="control" name="vendor" [ngModel]="vendor" (ngModelChange)="setVendor($event)"><option value="">Select vendor</option><option *ngFor="let v of vendors" [value]="v.name">{{ v.name }}</option></select></label>
+              <label class="field"><span class="field-label">Disposal Vendor <em>*</em></span><select class="control" name="vendor" [ngModel]="vendor" (ngModelChange)="setVendor($event)"><option value="">Select vendor</option><option *ngFor="let v of vendors; trackBy: byIdx" [value]="v.name">{{ v.name }}</option></select></label>
               <label class="field"><span class="field-label">Contact Person</span><input class="control" name="contact" [(ngModel)]="contactPerson" /></label>
               <label class="field"><span class="field-label">Contact Number</span><input class="control" type="tel" name="phone" [(ngModel)]="contactNumber" /></label>
             </div>

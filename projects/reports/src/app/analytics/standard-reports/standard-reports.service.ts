@@ -1,6 +1,6 @@
 import { Injectable, inject } from '@angular/core';
 import { Observable, defer, delay, of, throwError } from 'rxjs';
-import { AuthService } from 'shared-ui';
+import { AuthService, SAMPLE_ASSETS, SAMPLE_SITES, mockOnly } from 'shared-ui';
 import { CURRENT_USER, money, percent } from '../shared/analytics-common';
 import {
   ReportFrequency, ReportModule, ReportPeriod, ReportSchedule, ReportStatus, SR_FORMATS, SR_MODULES, SR_STATUSES, SR_TODAY, StandardReport,
@@ -174,40 +174,38 @@ function nowStamp(): string {
 
 /** Sample reports. */
 const SEED_REPORTS: StandardReportDto[] = [
-  { reportId: 'SR-1001', reportName: 'Asset Register Summary', description: 'All registered assets by category, site and status.', category: 'Assets', reportType: 'Asset Register', frequency: 'Monthly', status: 'Ready', createdBy: 'priya.sharma@assets360.com', reportPeriodFrom: daysFromToday(-30, '00:00'), reportPeriodTo: daysFromToday(0, '23:59'), generatedOn: daysFromToday(-1, '07:30'), nextScheduledOn: daysFromToday(29), createdAt: daysFromToday(-90), updatedAt: daysFromToday(-1, '07:30') },
-  { reportId: 'SR-1002', reportName: 'Preventive Maintenance Compliance', description: 'PM work orders completed on time vs. scheduled.', category: 'Maintenance', reportType: 'Work Orders', frequency: 'Weekly', status: 'Scheduled', createdBy: 'rahul.verma@assets360.com', reportPeriodFrom: daysFromToday(-7, '00:00'), reportPeriodTo: daysFromToday(0, '23:59'), generatedOn: daysFromToday(-7, '06:00'), nextScheduledOn: daysFromToday(1, '06:00'), createdAt: daysFromToday(-60), updatedAt: daysFromToday(-7), schedule: { frequency: 'Weekly', days: ['Monday'], time: '06:00', format: 'PDF', recipients: ['maintenance.leads@assets360.com'] } },
-  { reportId: 'SR-1003', reportName: 'Inspection Findings by Site', description: 'Open and closed findings with severity breakdown.', category: 'Inspection', reportType: 'Inspection Findings', frequency: 'Monthly', status: 'Needs review', createdBy: 'anita.nair@assets360.com', reportPeriodFrom: daysFromToday(-30, '00:00'), reportPeriodTo: daysFromToday(0, '23:59'), generatedOn: daysFromToday(-2, '09:15'), reviewDueOn: daysFromToday(3, '00:00'), createdAt: daysFromToday(-45), updatedAt: daysFromToday(-2) },
-  { reportId: 'SR-1004', reportName: 'Asset Depreciation Schedule', description: 'Book value and depreciation by asset class.', category: 'Financial', reportType: 'Depreciation', frequency: 'Quarterly', status: 'Ready', createdBy: 'vikram.iyer@assets360.com', reportPeriodFrom: daysFromToday(-90, '00:00'), reportPeriodTo: daysFromToday(0, '23:59'), generatedOn: daysFromToday(-5, '10:00'), nextScheduledOn: daysFromToday(85), createdAt: daysFromToday(-180), updatedAt: daysFromToday(-40) },
-  { reportId: 'SR-1005', reportName: 'Spare Parts Stock Levels', description: 'Stock on hand, reorder points and stock-outs.', category: 'Inventory', reportType: 'Stock Levels', frequency: 'Weekly', status: 'Scheduled', createdBy: 'meera.pillai@assets360.com', reportPeriodFrom: daysFromToday(-7, '00:00'), reportPeriodTo: daysFromToday(0, '23:59'), generatedOn: daysFromToday(-7, '05:30'), nextScheduledOn: daysFromToday(2, '05:30'), createdAt: daysFromToday(-30), updatedAt: daysFromToday(-7), schedule: { frequency: 'Weekly', days: ['Wednesday'], time: '05:30', format: 'Excel', recipients: ['stores@assets360.com'] } },
-  { reportId: 'SR-1006', reportName: 'Certificate Expiry Tracker', description: 'Compliance certificates expiring in the next 90 days.', category: 'Audit & Compliance', reportType: 'Certificates', frequency: 'Monthly', status: 'Ready', createdBy: 'arjun.menon@assets360.com', reportPeriodFrom: daysFromToday(0, '00:00'), reportPeriodTo: daysFromToday(90, '23:59'), generatedOn: daysFromToday(-3, '08:45'), nextScheduledOn: daysFromToday(27), createdAt: daysFromToday(-120), updatedAt: daysFromToday(-3) },
-  { reportId: 'SR-1007', reportName: 'Production Throughput', description: 'Jobs completed, cycle time and delays by line.', category: 'WIP / Operations', reportType: 'Throughput', frequency: 'Daily', status: 'Ready', createdBy: 'karthik.raj@assets360.com', reportPeriodFrom: daysFromToday(-1, '00:00'), reportPeriodTo: daysFromToday(-1, '23:59'), generatedOn: daysFromToday(0, '06:00'), nextScheduledOn: daysFromToday(1, '06:00'), createdAt: daysFromToday(-20), updatedAt: daysFromToday(0) },
-  { reportId: 'SR-1008', reportName: 'IoT Device Health', description: 'Offline devices, battery levels and signal quality.', category: 'Tracking & IoT', reportType: 'Device Health', frequency: 'Daily', status: 'Scheduled', createdBy: 'sneha.reddy@assets360.com', reportPeriodFrom: daysFromToday(-1, '00:00'), reportPeriodTo: daysFromToday(-1, '23:59'), generatedOn: daysFromToday(0, '05:00'), nextScheduledOn: daysFromToday(1, '05:00'), createdAt: daysFromToday(-15), updatedAt: daysFromToday(0), schedule: { frequency: 'Daily', days: [], time: '05:00', format: 'CSV', recipients: ['iot.ops@assets360.com'] } },
-  { reportId: 'SR-1009', reportName: 'Asset Movement Log', description: 'Tag readings and zone changes for tracked assets.', category: 'Movement & Custody', reportType: MOVEMENT_TYPE, frequency: 'Weekly', status: 'Ready', createdBy: 'rahul.verma@assets360.com', reportPeriodFrom: daysFromToday(-7, '00:00'), reportPeriodTo: daysFromToday(0, '23:59'), generatedOn: daysFromToday(-1, '18:00'), nextScheduledOn: daysFromToday(6, '18:00'), createdAt: daysFromToday(-25), updatedAt: daysFromToday(-1) },
-  { reportId: 'SR-1010', reportName: 'Warranty Expiry Summary', description: 'Contracts and warranties ending this quarter.', category: 'Contracts & Warranty', reportType: 'Warranties', frequency: 'On demand', status: 'Ready', createdBy: 'priya.sharma@assets360.com', reportPeriodFrom: daysFromToday(-14, '00:00'), reportPeriodTo: daysFromToday(0, '23:59'), generatedOn: daysFromToday(-1, '16:20'), createdAt: daysFromToday(-10), updatedAt: daysFromToday(-1) },
-  { reportId: 'SR-1011', reportName: 'Warehouse Zone Movements', description: 'Asset movements between zones at Central Warehouse.', category: 'Tracking & IoT', reportType: MOVEMENT_TYPE, frequency: 'Daily', status: 'Ready', createdBy: 'sneha.reddy@assets360.com', reportPeriodFrom: daysFromToday(-2, '00:00'), reportPeriodTo: daysFromToday(0, '23:59'), generatedOn: daysFromToday(0, '07:00'), nextScheduledOn: daysFromToday(1, '07:00'), createdAt: daysFromToday(-12), updatedAt: daysFromToday(0) },
-  { reportId: 'SR-1012', reportName: 'High-Value Asset Trail', description: 'Movement trail of IT and medical equipment above INR 50K.', category: 'Assets', reportType: MOVEMENT_TYPE, frequency: 'Monthly', status: 'Needs review', createdBy: 'arjun.menon@assets360.com', reportPeriodFrom: daysFromToday(-30, '00:00'), reportPeriodTo: daysFromToday(0, '23:59'), generatedOn: daysFromToday(-2, '11:40'), reviewDueOn: daysFromToday(2, '00:00'), createdAt: daysFromToday(-70), updatedAt: daysFromToday(-2) },
-  { reportId: 'SR-1013', reportName: 'Breakdown & Reliability', description: 'Breakdowns, downtime, MTBF and MTTR by asset class.', category: 'Maintenance', reportType: 'Work Orders', frequency: 'Monthly', status: 'Draft', createdBy: 'rahul.verma@assets360.com', reportPeriodFrom: daysFromToday(-30, '00:00'), reportPeriodTo: daysFromToday(0, '23:59'), createdAt: daysFromToday(-4), updatedAt: daysFromToday(-4) },
-  { reportId: 'SR-1014', reportName: 'Custody Check-out Register', description: 'Assets checked out to staff, with return dates.', category: 'Movement & Custody', reportType: MOVEMENT_TYPE, frequency: 'On demand', status: 'Draft', createdBy: 'meera.pillai@assets360.com', reportPeriodFrom: daysFromToday(-14, '00:00'), reportPeriodTo: daysFromToday(0, '23:59'), createdAt: daysFromToday(-3), updatedAt: daysFromToday(-3) }
+  { reportId: 'SR-1001', reportName: 'Asset Register Summary', description: 'All registered assets by category, site and status.', category: 'Assets', reportType: 'Asset Register', frequency: 'Monthly', status: 'Ready', createdBy: 'isha.verma@example.com', reportPeriodFrom: daysFromToday(-30, '00:00'), reportPeriodTo: daysFromToday(0, '23:59'), generatedOn: daysFromToday(-1, '07:30'), nextScheduledOn: daysFromToday(29), createdAt: daysFromToday(-90), updatedAt: daysFromToday(-1, '07:30') },
+  { reportId: 'SR-1002', reportName: 'Preventive Maintenance Compliance', description: 'PM work orders completed on time vs. scheduled.', category: 'Maintenance', reportType: 'Work Orders', frequency: 'Weekly', status: 'Scheduled', createdBy: 'aarav.mehta@example.com', reportPeriodFrom: daysFromToday(-7, '00:00'), reportPeriodTo: daysFromToday(0, '23:59'), generatedOn: daysFromToday(-7, '06:00'), nextScheduledOn: daysFromToday(1, '06:00'), createdAt: daysFromToday(-60), updatedAt: daysFromToday(-7), schedule: { frequency: 'Weekly', days: ['Monday'], time: '06:00', format: 'PDF', recipients: ['maintenance.leads@example.com'] } },
+  { reportId: 'SR-1003', reportName: 'Inspection Findings by Site', description: 'Open and closed findings with severity breakdown.', category: 'Inspection', reportType: 'Inspection Findings', frequency: 'Monthly', status: 'Needs review', createdBy: 'neha.kulkarni@example.com', reportPeriodFrom: daysFromToday(-30, '00:00'), reportPeriodTo: daysFromToday(0, '23:59'), generatedOn: daysFromToday(-2, '09:15'), reviewDueOn: daysFromToday(3, '00:00'), createdAt: daysFromToday(-45), updatedAt: daysFromToday(-2) },
+  { reportId: 'SR-1004', reportName: 'Asset Depreciation Schedule', description: 'Book value and depreciation by asset class.', category: 'Financial', reportType: 'Depreciation', frequency: 'Quarterly', status: 'Ready', createdBy: 'sanjay.patil@example.com', reportPeriodFrom: daysFromToday(-90, '00:00'), reportPeriodTo: daysFromToday(0, '23:59'), generatedOn: daysFromToday(-5, '10:00'), nextScheduledOn: daysFromToday(85), createdAt: daysFromToday(-180), updatedAt: daysFromToday(-40) },
+  { reportId: 'SR-1005', reportName: 'Spare Parts Stock Levels', description: 'Stock on hand, reorder points and stock-outs.', category: 'Inventory', reportType: 'Stock Levels', frequency: 'Weekly', status: 'Scheduled', createdBy: 'vikram.joshi@example.com', reportPeriodFrom: daysFromToday(-7, '00:00'), reportPeriodTo: daysFromToday(0, '23:59'), generatedOn: daysFromToday(-7, '05:30'), nextScheduledOn: daysFromToday(2, '05:30'), createdAt: daysFromToday(-30), updatedAt: daysFromToday(-7), schedule: { frequency: 'Weekly', days: ['Wednesday'], time: '05:30', format: 'Excel', recipients: ['stores@example.com'] } },
+  { reportId: 'SR-1006', reportName: 'Certificate Expiry Tracker', description: 'Compliance certificates expiring in the next 90 days.', category: 'Audit & Compliance', reportType: 'Certificates', frequency: 'Monthly', status: 'Ready', createdBy: 'kabir.shah@example.com', reportPeriodFrom: daysFromToday(0, '00:00'), reportPeriodTo: daysFromToday(90, '23:59'), generatedOn: daysFromToday(-3, '08:45'), nextScheduledOn: daysFromToday(27), createdAt: daysFromToday(-120), updatedAt: daysFromToday(-3) },
+  { reportId: 'SR-1007', reportName: 'Production Throughput', description: 'Jobs completed, cycle time and delays by line.', category: 'WIP / Operations', reportType: 'Throughput', frequency: 'Daily', status: 'Ready', createdBy: 'rohan.desai@example.com', reportPeriodFrom: daysFromToday(-1, '00:00'), reportPeriodTo: daysFromToday(-1, '23:59'), generatedOn: daysFromToday(0, '06:00'), nextScheduledOn: daysFromToday(1, '06:00'), createdAt: daysFromToday(-20), updatedAt: daysFromToday(0) },
+  { reportId: 'SR-1008', reportName: 'IoT Device Health', description: 'Offline devices, battery levels and signal quality.', category: 'Tracking & IoT', reportType: 'Device Health', frequency: 'Daily', status: 'Scheduled', createdBy: 'ananya.rao@example.com', reportPeriodFrom: daysFromToday(-1, '00:00'), reportPeriodTo: daysFromToday(-1, '23:59'), generatedOn: daysFromToday(0, '05:00'), nextScheduledOn: daysFromToday(1, '05:00'), createdAt: daysFromToday(-15), updatedAt: daysFromToday(0), schedule: { frequency: 'Daily', days: [], time: '05:00', format: 'CSV', recipients: ['iot.ops@example.com'] } },
+  { reportId: 'SR-1009', reportName: 'Asset Movement Log', description: 'Tag readings and zone changes for tracked assets.', category: 'Movement & Custody', reportType: MOVEMENT_TYPE, frequency: 'Weekly', status: 'Ready', createdBy: 'aarav.mehta@example.com', reportPeriodFrom: daysFromToday(-7, '00:00'), reportPeriodTo: daysFromToday(0, '23:59'), generatedOn: daysFromToday(-1, '18:00'), nextScheduledOn: daysFromToday(6, '18:00'), createdAt: daysFromToday(-25), updatedAt: daysFromToday(-1) },
+  { reportId: 'SR-1010', reportName: 'Warranty Expiry Summary', description: 'Contracts and warranties ending this quarter.', category: 'Contracts & Warranty', reportType: 'Warranties', frequency: 'On demand', status: 'Ready', createdBy: 'isha.verma@example.com', reportPeriodFrom: daysFromToday(-14, '00:00'), reportPeriodTo: daysFromToday(0, '23:59'), generatedOn: daysFromToday(-1, '16:20'), createdAt: daysFromToday(-10), updatedAt: daysFromToday(-1) },
+  { reportId: 'SR-1011', reportName: 'Warehouse Zone Movements', description: 'Asset movements between zones at Central Warehouse.', category: 'Tracking & IoT', reportType: MOVEMENT_TYPE, frequency: 'Daily', status: 'Ready', createdBy: 'ananya.rao@example.com', reportPeriodFrom: daysFromToday(-2, '00:00'), reportPeriodTo: daysFromToday(0, '23:59'), generatedOn: daysFromToday(0, '07:00'), nextScheduledOn: daysFromToday(1, '07:00'), createdAt: daysFromToday(-12), updatedAt: daysFromToday(0) },
+  { reportId: 'SR-1012', reportName: 'High-Value Asset Trail', description: 'Movement trail of IT and electrical equipment above INR 5,00,000.', category: 'Assets', reportType: MOVEMENT_TYPE, frequency: 'Monthly', status: 'Needs review', createdBy: 'kabir.shah@example.com', reportPeriodFrom: daysFromToday(-30, '00:00'), reportPeriodTo: daysFromToday(0, '23:59'), generatedOn: daysFromToday(-2, '11:40'), reviewDueOn: daysFromToday(2, '00:00'), createdAt: daysFromToday(-70), updatedAt: daysFromToday(-2) },
+  { reportId: 'SR-1013', reportName: 'Breakdown & Reliability', description: 'Breakdowns, downtime, MTBF and MTTR by asset class.', category: 'Maintenance', reportType: 'Work Orders', frequency: 'Monthly', status: 'Draft', createdBy: 'aarav.mehta@example.com', reportPeriodFrom: daysFromToday(-30, '00:00'), reportPeriodTo: daysFromToday(0, '23:59'), createdAt: daysFromToday(-4), updatedAt: daysFromToday(-4) },
+  { reportId: 'SR-1014', reportName: 'Custody Check-out Register', description: 'Assets checked out to staff, with return dates.', category: 'Movement & Custody', reportType: MOVEMENT_TYPE, frequency: 'On demand', status: 'Draft', createdBy: 'vikram.joshi@example.com', reportPeriodFrom: daysFromToday(-14, '00:00'), reportPeriodTo: daysFromToday(0, '23:59'), createdAt: daysFromToday(-3), updatedAt: daysFromToday(-3) }
 ];
 
 // ----- Asset Movement readings -----
 
-const TAGGED_ASSETS = [
-  { assetId: 'AST-S03-0101', reg: 'REG-24-0101', name: 'Dell Latitude 7440', category: 'IT Equipment', sub: 'Laptops' },
-  { assetId: 'AST-S03-0108', reg: 'REG-24-0108', name: 'Forklift 3T F-12', category: 'Vehicles', sub: 'Material Handling' },
-  { assetId: 'AST-S02-0115', reg: 'REG-23-0115', name: 'Pallet Jack PJ-04', category: 'Machinery', sub: 'Material Handling' },
-  { assetId: 'AST-S02-0122', reg: 'REG-23-0122', name: 'Reach Truck RT-02', category: 'Vehicles', sub: 'Material Handling' },
-  { assetId: 'AST-S02-0129', reg: 'REG-22-0129', name: 'Portable Ultrasound', category: 'Medical Equipment', sub: 'Diagnostics' },
-  { assetId: 'AST-S03-0136', reg: 'REG-24-0136', name: 'Projector Epson EB-L', category: 'IT Equipment', sub: 'AV Equipment' },
-  { assetId: 'AST-S03-0143', reg: 'REG-21-0143', name: 'Gas Detector Kit G-3', category: 'Safety & PPE', sub: 'Detection' },
-  { assetId: 'AST-S02-0150', reg: 'REG-24-0150', name: 'Scissor Lift SL-08', category: 'Machinery', sub: 'Access Equipment' },
-  { assetId: null, reg: null, name: null, category: null, sub: null }
-];
+/** Tracked assets of the shared register (those carrying an IoT tag), plus untagged readings. */
+interface Tagged { assetId: string | null; reg: string | null; name: string | null; category: string | null; sub: string | null; tagId: string | null; siteId: string | null; gateway: string | null }
+const TAGGED_ASSETS: Tagged[] = mockOnly(
+  () => [
+    ...SAMPLE_ASSETS.filter((a) => a.device).map((a): Tagged => ({
+      assetId: a.tag, reg: a.registrationId, name: a.name, category: a.category, sub: a.subCategory, tagId: a.device!.tagId, siteId: a.siteId, gateway: a.device!.gateway
+    })),
+    { assetId: null, reg: null, name: null, category: null, sub: null, tagId: null, siteId: null, gateway: null }
+  ],
+  []
+);
 
-const ZONES = [
-  { name: 'Main Lobby', code: 'Z-LOB' }, { name: 'Server Room', code: 'Z-SRV' }, { name: 'Loading Bay', code: 'Z-LDB' },
-  { name: 'Store Room A', code: 'Z-STA' }, { name: 'Workshop', code: 'Z-WSH' }, { name: 'Yard Gate 2', code: 'Z-YG2' }, { name: 'Level 3 Office', code: 'Z-L3O' }
-];
+/** Zones of the sample sites, as "Zone A" with a code per site. */
+const ZONES = SAMPLE_SITES.flatMap((site) => site.zones.map((zone) => ({ name: zone, code: `Z-${site.code}-${zone.replace(/\s+/g, '').toUpperCase()}`, siteId: site.id })));
 
 function noise(k: number, salt: number): number {
   const x = Math.sin((k + 1) * 12.9898 + salt * 78.233) * 43758.5453;
@@ -232,28 +230,30 @@ function movementData(report: StandardReport): { totalRecords: number; truncated
   for (let d = 0; d < days; d++) {
     const day = new Date(start.getTime() + d * 86_400_000);
     const date = day.toISOString().slice(0, 10);
-    const weekend = day.getUTCDay() === 5 || day.getUTCDay() === 6;
+    const weekend = day.getUTCDay() === 0 || day.getUTCDay() === 6;
     const count = Math.round((weekend ? 6 : 18) + noise(seed + d, 1) * (weekend ? 8 : 22));
     const records: MovementRecord[] = [];
     for (let i = 0; i < count; i++) {
       const k = seed * 7 + d * 97 + i;
+      if (!TAGGED_ASSETS.length) break;
       const asset = TAGGED_ASSETS[Math.floor(noise(k, 2) * TAGGED_ASSETS.length)];
-      const zone = ZONES[Math.floor(noise(k, 3) * ZONES.length)];
+      const siteZones = ZONES.filter((z) => !asset.siteId || z.siteId === asset.siteId);
+      const zone = siteZones[Math.floor(noise(k, 3) * siteZones.length)];
       const minutes = Math.floor(((i + noise(k, 4)) / count) * 24 * 60);
       const local = `${date} ${pad(Math.floor(minutes / 60))}:${pad(minutes % 60)}:${pad(Math.floor(noise(k, 5) * 60))}`;
-      // Asia/Kolkata is UTC+4
-      const utc = new Date(Date.parse(`${local.replace(' ', 'T')}Z`) - 4 * 3_600_000).toISOString();
+      // Asia/Kolkata is UTC+5:30
+      const utc = new Date(Date.parse(`${local.replace(' ', 'T')}Z`) - 5.5 * 3_600_000).toISOString();
       if (kept < MAX_RECORDS) {
         records.push({
           timestamp: utc,
           localTime: local,
-          tagId: `TAG-${(4100 + TAGGED_ASSETS.indexOf(asset) * 13).toString(16).toUpperCase()}`,
+          tagId: asset.tagId ?? `TAG-${String(9000 + (k % 40)).padStart(4, '0')}`,
           assetId: asset.assetId,
           assetRegistrationId: asset.reg,
           assetName: asset.name,
           category: asset.category,
           subCategory: asset.sub,
-          deviceId: `GW-${zone.code.slice(2)}-0${1 + (k % 3)}`,
+          deviceId: asset.gateway ?? `GW-0${1 + (k % 3)}`,
           zoneName: zone.name,
           zoneCode: zone.code
         });
@@ -475,7 +475,7 @@ export class StandardReportsService {
   }
 
   private userEmail(): string {
-    return this.auth.getUserEmail() || CURRENT_USER.email || 'demo.user@assets360.com';
+    return this.auth.getUserEmail() || CURRENT_USER.email || 'demo.user@example.com';
   }
 
   /** Adds a new report; emits the created report. */

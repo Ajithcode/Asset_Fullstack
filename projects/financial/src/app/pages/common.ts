@@ -1,16 +1,31 @@
 import { FileText } from 'lucide-angular';
-import { SAMPLE_ASSETS } from 'shared-ui';
+import { FIN_MONTHS, FIN_YEAR, SAMPLE_ASSETS, sampleDay } from 'shared-ui';
 import { ChartSeries, RA_COLORS } from '../shared/charts';
 import { Tab, Tone } from '../shared/fin.models';
 
 export const C = RA_COLORS;
 /** Lighter purple used for the second bar series */
 export const LILAC = '#c4b5fd';
-export const MONTHS_YTD = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov'];
-export const MONTHS_FY = [...MONTHS_YTD, 'Dec'];
+/** Month labels from January to the current month (relative to today) */
+export const MONTHS_YTD = FIN_MONTHS;
+export const MONTHS_FY = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
-export const PERIOD_YTD = { options: ['This Year (Jan – Nov 2026)', 'Last Quarter (Aug – Oct 2026)', 'Last Year (Jan – Dec 2025)'] };
-export const AS_OF = { prefix: 'As of Date: ', options: ['30 Nov 2026', '31 Oct 2026', '30 Sep 2026', '31 Dec 2025'] };
+const MON = MONTHS_FY;
+const endOfMonth = (monthsBack: number): Date => {
+  const t = new Date(sampleDay(0) + 'T00:00:00');
+  return new Date(t.getFullYear(), t.getMonth() - monthsBack + 1, 0);
+};
+const day = (d: Date) => `${String(d.getDate()).padStart(2, '0')} ${MON[d.getMonth()]} ${d.getFullYear()}`;
+const quarter = (() => {
+  const t = new Date(sampleDay(0) + 'T00:00:00');
+  const q = Math.floor(t.getMonth() / 3);
+  const first = new Date(t.getFullYear(), (q - 1) * 3, 1);
+  const last = new Date(t.getFullYear(), q * 3, 0);
+  return `Last Quarter (${MON[first.getMonth()]} – ${MON[last.getMonth()]} ${last.getFullYear()})`;
+})();
+
+export const PERIOD_YTD = { options: [`This Year (Jan – ${MON[FIN_MONTHS.length - 1]} ${FIN_YEAR})`, quarter, `Last Year (Jan – Dec ${FIN_YEAR - 1})`] };
+export const AS_OF = { prefix: 'As of Date: ', options: [day(new Date(sampleDay(0) + 'T00:00:00')), day(endOfMonth(1)), day(endOfMonth(2)), `31 Dec ${FIN_YEAR - 1}`] };
 
 /** Asset categories of the shared register. */
 export const CATEGORIES = [...new Set(SAMPLE_ASSETS.map((a) => a.category))];

@@ -33,6 +33,7 @@ import {
 import { DateScopeService, SiteScopeService, siteIdOf } from 'shared-ui';
 import { JobOrder, OrderStatus, Priority } from './job-order.model';
 import { rd } from '../shared/wip-dates';
+import { mockOnly } from 'shared-ui';
 
 type DetailTab = 'overview' | 'tasks' | 'resources' | 'materials' | 'progress' | 'issues' | 'permits' | 'attachments' | 'costs' | 'history';
 
@@ -56,7 +57,7 @@ function mk(o: Partial<JobOrder> & Pick<JobOrder, 'code' | 'name' | 'templateCod
 }
 
 /** Demo job orders, kept in memory until the WIP API is wired up. */
-const ORDERS: JobOrder[] = [
+const ORDERS: JobOrder[] = mockOnly(() => [
   mk({
     code: 'JO-000784', name: 'Conveyor Line Changeover', templateCode: 'JOB-TMP-006', templateName: 'Equipment Changeover (CoC)', operationType: 'Changeover',
     category: 'Production', assetCode: 'CNC-00123', assetName: 'CNC Machine', location: 'Production Line A', priority: 'High',
@@ -73,7 +74,7 @@ const ORDERS: JobOrder[] = [
   mk({ code: 'JO-000782', name: 'Quality Inspection – Batch B27', templateCode: 'JOB-TMP-004', assetCode: 'INS-00211', location: 'QC Lab', priority: 'High', plannedStart: rd('2026-11-09T14:00'), plannedEnd: rd('2026-11-10T12:00'), progress: 0, status: 'Not Started' }),
   mk({ code: 'JO-000781', name: 'Material Replenishment', templateCode: 'JOB-TMP-003', assetCode: 'WH-00012', location: 'Main Warehouse', priority: 'Medium', plannedStart: rd('2026-11-09T09:00'), plannedEnd: rd('2026-11-09T17:00'), progress: 100, status: 'Completed', stage: 4 }),
   mk({ code: 'JO-000780', name: 'Packaging & Dispatch – Lot A15', templateCode: 'JOB-TMP-005', assetCode: 'PKG-00890', location: 'Packaging Line', priority: 'Low', plannedStart: rd('2026-11-08T08:00'), plannedEnd: rd('2026-11-08T16:00'), progress: 100, status: 'Completed', stage: 4 }),
-];
+], []);
 
 const pad = (n: number) => String(n).padStart(2, '0');
 const isoDate = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;

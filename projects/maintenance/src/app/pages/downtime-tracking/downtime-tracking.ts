@@ -1,6 +1,6 @@
 import { Component, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { DateScopeService } from 'shared-ui';
+import { DateScopeService, SiteScopeService } from 'shared-ui';
 import {
   ArrowRight, Building2, CalendarDays, ChartColumn, ChartNoAxesColumn, ChartPie, ChevronLeft, ChevronRight, CircleCheck, Clock,
   Cog, Container, Fan, Hourglass, ListChecks, LucideAngularModule, LucideIconData, Plus, Search, Settings, ShieldCheck, Snowflake,
@@ -11,7 +11,7 @@ import {
   dateTimeLabel, downloadCsv, nextId, num, sum, toneOf
 } from '../../kit';
 import {
-  DT_ASSETS, DT_AVAILABILITY, DT_CAUSES, DT_DEFAULT_SETTINGS, DT_EVENTS, DT_PERIODS, DT_PRIOR, DT_RELIABILITY, DowntimeEvent,
+  DT_ASSETS, DT_ASSET_SITE, DT_AVAILABILITY, DT_CAUSES, DT_DEFAULT_SETTINGS, DT_EVENTS, DT_PERIODS, DT_PRIOR, DT_RELIABILITY, DowntimeEvent, dtDate, dtDayOf,
   DowntimeSettings
 } from './downtime-tracking.data';
 
@@ -41,6 +41,7 @@ export class DowntimeTrackingPage {
   private readonly toast = inject(Toast);
   /** Date range chosen in the header: downtime events that started in it (the page's own period also applies). */
   private readonly dateScope = inject(DateScopeService);
+  private readonly siteScope = inject(SiteScopeService);
 
   protected readonly crumbs: Crumb[] = [{ label: 'Maintenance', link: '/maintenance' }, { label: 'Downtime Tracking' }];
   protected readonly icons = {
@@ -75,17 +76,19 @@ export class DowntimeTrackingPage {
   readonly days = computed(() => this.period().toDay - this.period().fromDay + 1);
   readonly rangeLabel = computed(() => {
     const d = (n: number) => String(n).padStart(2, '0');
-    return `${d(this.period().fromDay)} Nov 2026 – ${d(this.period().toDay)} Nov 2026`;
+    void d;
+    const f = (n: number) => dtDate(n).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
+    return `${f(this.period().fromDay)} – ${f(this.period().toDay)}`;
   });
 
   /** Events that start inside the selected period, newest first */
   readonly inRange = computed(() => {
-    const from = new Date(2026, 10, this.period().fromDay).getTime();
-    const to = new Date(2026, 10, this.period().toDay).getTime() + DAY_MS;
+    const from = dtDate(this.period().fromDay).getTime();
+    const to = dtDate(this.period().toDay).getTime() + DAY_MS;
     return this.events()
       .filter((e) => {
         const t = new Date(e.start).getTime();
-        return t >= from && t < to && this.dateScope.matches(e.start);
+        return t >= from && t < to && this.dateScope.matches(e.start) && this.siteScope.matches(DT_ASSET_SITE[e.asset]);
       })
       .sort((a, b) => b.start.localeCompare(a.start));
   });
@@ -93,7 +96,7 @@ export class DowntimeTrackingPage {
   readonly avgHours = computed(() => (this.inRange().length ? this.totalHours() / this.inRange().length : 0));
 
   readonly kpis = computed<Kpi[]>(() => {
-    const scale = this.days() / 27;
+    const scale = this.days() / 28;
     const priorHours = DT_PRIOR.hours * scale;
     const priorEvents = Math.round(DT_PRIOR.events * scale);
     const change = (cur: number, prev: number) => (prev ? ((cur - prev) / prev) * 100 : 0);
@@ -121,10 +124,10 @@ export class DowntimeTrackingPage {
     const buckets = starts.map((d, i) => {
       const end = i === starts.length - 1 ? toDay : starts[i + 1] - 1;
       const list = this.inRange().filter((e) => {
-        const day = new Date(e.start).getDate();
+        const day = dtDayOf(e.start);
         return day >= d && day <= end;
       });
-      return { label: `${String(d).padStart(2, '0')} Nov`, hours: sum(list.map((e) => this.duration(e))), count: list.length };
+      return { label: dtDate(d).toLocaleDateString('en-GB', { day: '2-digit', month: 'short' }), hours: sum(list.map((e) => this.duration(e))), count: list.length };
     });
     const series: ChartSeries[] = [
       { name: 'Downtime (Hours)', values: buckets.map((b) => +b.hours.toFixed(2)), color: '#c4b5fd', type: 'bar' },
@@ -152,7 +155,7 @@ export class DowntimeTrackingPage {
   );
 
   readonly insights = computed(() => {
-    const prior = DT_PRIOR.hours * (this.days() / 27);
+    const prior = DT_PRIOR.hours * (this.days() / 28);
     const d = prior ? ((this.totalHours() - prior) / prior) * 100 : 0;
     const top = [...this.byCause()].sort((a, b) => b.hours - a.hours)[0];
     const below = this.availability().filter((a) => !a.onTarget).map((a) => a.name);

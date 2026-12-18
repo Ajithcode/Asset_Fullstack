@@ -51,7 +51,7 @@ export class MeterManagementPage {
 
   readonly meters = signal<Meter[]>(SEED_METERS.map((m) => ({ ...m, series: [...m.series] })));
   readonly tasks = signal<MeterTask[]>(SEED_TASKS);
-  readonly selectedAsset = signal('CH-00123');
+  readonly selectedAsset = signal('AST-0004');
 
   // List filters
   readonly query = signal('');

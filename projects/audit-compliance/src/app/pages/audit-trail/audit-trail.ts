@@ -1,7 +1,7 @@
 import { Component, computed, effect, inject, signal, untracked } from '@angular/core';
 import { NgTemplateOutlet } from '@angular/common';
 import { FormsModule } from '@angular/forms';
-import { DateScopeService } from 'shared-ui';
+import { DateScopeService, sampleDay } from 'shared-ui';
 import {
   ArrowLeftRight, ArrowRight, Calendar, CalendarClock, CalendarDays, ChartColumn, ChevronDown, ClipboardList, Cog, Database, Download,
   EllipsisVertical, KeyRound, List, LogIn, LucideAngularModule, Search, Settings, ShieldCheck, User
@@ -61,8 +61,8 @@ export class AuditTrailPage {
   protected readonly module = signal('All');
   protected readonly action = signal('All');
   protected readonly user = signal('All');
-  protected readonly from = signal('2026-11-18');
-  protected readonly to = signal('2026-11-25');
+  protected readonly from = signal(sampleDay(-7));
+  protected readonly to = signal(sampleDay(0));
   protected readonly datesOpen = signal(false);
   protected readonly rangeLabel = computed(() => `${isoToLabel(this.from())} – ${isoToLabel(this.to())}`);
 

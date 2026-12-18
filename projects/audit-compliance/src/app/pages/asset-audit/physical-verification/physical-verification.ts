@@ -8,6 +8,7 @@ import { MkCrumbs, MkToast, Toast, downloadCsv, num, pct } from '../../../kit';
 import { CartesianChart, ChartSeries, ChartSlice, DonutChart, RA_COLORS } from '../../../kit/charts';
 import { AA_CRUMBS, AA_USER, AaKpi, AaKpis, AaPager, AaStatus, HQ_LOCATIONS, KIND_ICONS, aaDateTime, aaNow, aaPageRows } from '../aa1-common';
 import { AUDIT_CAMPAIGNS, Evidence, SEED_ASSETS, SITE, VERIFY_STATUSES, VerifyAsset, VerifyStatus } from './physical-verification.data';
+import { SiteScopeService, siteOfLocation } from 'shared-ui';
 
 type Tab = 'verification' | 'exceptions' | 'notfound' | 'summary';
 type Action = 'Verified' | 'Variance' | 'Not Found' | 'Not Applicable';
@@ -41,6 +42,12 @@ export class PhysicalVerificationPage {
   ];
 
   protected readonly assets = signal<VerifyAsset[]>(structuredClone(SEED_ASSETS));
+
+  private readonly siteScope = inject(SiteScopeService);
+
+  /** Rows of the site chosen in the header site selector. */
+
+  protected readonly scoped = computed(() => this.siteScope.filter(this.assets(), (r) => siteOfLocation(r.location)));
   protected readonly tab = signal<Tab>('verification');
   protected readonly campaign = signal(AUDIT_CAMPAIGNS[0]!);
   protected readonly checkedOut = signal(false);
@@ -54,13 +61,13 @@ export class PhysicalVerificationPage {
   protected readonly checked = signal<Set<string>>(new Set());
 
   private count(s: VerifyStatus): number {
-    return this.assets().filter((r) => r.status === s).length;
+    return this.scoped().filter((r) => r.status === s).length;
   }
   protected readonly varianceCount = computed(() => this.count('Variance'));
   protected readonly notFoundCount = computed(() => this.count('Not Found'));
 
   protected readonly kpis = computed<AaKpi[]>(() => {
-    const total = this.assets().length;
+    const total = this.scoped().length;
     const share = (n: number) => `(${pct((n / (total || 1)) * 100)})`;
     const v = this.count('Verified');
     const notChecked = this.count('Not Checked');
@@ -76,7 +83,7 @@ export class PhysicalVerificationPage {
   protected readonly filtered = computed(() => {
     const q = this.search().trim().toLowerCase();
     const tab = this.tab();
-    return this.assets().filter((r) =>
+    return this.scoped().filter((r) =>
       (tab !== 'exceptions' || r.status === 'Variance') &&
       (tab !== 'notfound' || r.status === 'Not Found') &&
       (this.location() === 'All' || r.location === this.location()) &&
@@ -90,9 +97,9 @@ export class PhysicalVerificationPage {
   protected readonly allChecked = computed(() => this.paged().length > 0 && this.paged().every((r) => this.checked().has(r.id)));
 
   /* ----- selection + verify form ----- */
-  protected readonly selectedId = signal<string | null>('A-000567');
-  protected readonly selected = computed(() => this.assets().find((r) => r.id === this.selectedId()) ?? null);
-  protected lookup = 'A-000567';
+  protected readonly selectedId = signal<string | null>('AST-0028');
+  protected readonly selected = computed(() => this.scoped().find((r) => r.id === this.selectedId()) ?? null);
+  protected lookup = 'AST-0028';
   protected action: Action = 'Verified';
   protected remarks = '';
   protected readonly evidence = signal<Evidence[]>([]);
@@ -107,7 +114,7 @@ export class PhysicalVerificationPage {
   ].filter((s) => s.value > 0));
   protected readonly locLabels = computed(() => HQ_LOCATIONS.map((l) => l.replace(' - ', '\n')));
   protected readonly locSeries = computed<ChartSeries[]>(() => {
-    const rows = this.assets();
+    const rows = this.scoped();
     const by = (pred: (r: VerifyAsset) => boolean) => HQ_LOCATIONS.map((l) => rows.filter((r) => r.location === l && pred(r)).length);
     return [
       { name: 'Verified', color: '#16a34a', type: 'bar', values: by((r) => r.status === 'Verified') },
@@ -116,7 +123,7 @@ export class PhysicalVerificationPage {
     ];
   });
   protected readonly progressPct = computed(() => {
-    const total = this.assets().length || 1;
+    const total = this.scoped().length || 1;
     return ((total - this.count('Not Checked')) / total) * 100;
   });
   protected readonly pct = pct;
@@ -155,7 +162,7 @@ export class PhysicalVerificationPage {
     let idx = this.filtered().findIndex((r) => r.id === id);
     if (idx < 0) {
       this.tab.set('verification'); this.search.set(''); this.location.set('All'); this.status.set('All');
-      idx = this.assets().findIndex((r) => r.id === id);
+      idx = this.scoped().findIndex((r) => r.id === id);
     }
     this.selectedId.set(id);
     this.page.set(Math.floor(idx / this.size()) + 1);
@@ -164,8 +171,8 @@ export class PhysicalVerificationPage {
   protected findAsset(): void {
     const q = this.lookup.trim().toLowerCase();
     if (!q) return;
-    const hit = this.assets().find((r) => r.id.toLowerCase() === q || r.serial.toLowerCase() === q)
-      ?? this.assets().find((r) => r.id.toLowerCase().endsWith(q.replace(/^a-?0*/, '')));
+    const hit = this.scoped().find((r) => r.id.toLowerCase() === q || r.serial.toLowerCase() === q)
+      ?? this.scoped().find((r) => r.id.toLowerCase().endsWith(q.replace(/^a-?0*/, '')));
     if (!hit) {
       this.toast.show(`No asset found for "${this.lookup.trim()}"`);
       return;
@@ -175,7 +182,7 @@ export class PhysicalVerificationPage {
 
   /** Simulates a tag scan: picks the next asset that has not been checked yet */
   protected scanTag(): void {
-    const next = this.assets().find((r) => r.status === 'Not Checked');
+    const next = this.scoped().find((r) => r.status === 'Not Checked');
     if (!next) {
       this.toast.show('All in-scope assets have been checked');
       return;
@@ -265,7 +272,7 @@ export class PhysicalVerificationPage {
 
   protected exportCsv(): void {
     const picked = this.checked();
-    const rows = picked.size ? this.assets().filter((r) => picked.has(r.id)) : this.filtered();
+    const rows = picked.size ? this.scoped().filter((r) => picked.has(r.id)) : this.filtered();
     downloadCsv('physical-verification', ['Asset ID', 'Asset Name', 'Category', 'Location', 'Serial No.', 'Assigned To', 'Audit Status', 'Verified On', 'Verified By', 'Remarks'],
       rows.map((r) => [r.id, r.name, r.category, r.location, r.serial, r.assignedTo, r.status, r.verifiedOn ? aaDateTime(r.verifiedOn) : '', r.verifiedBy, r.remarks]));
     this.toast.show(`Exported ${num(rows.length)} asset${rows.length === 1 ? '' : 's'}`);

@@ -3,7 +3,9 @@
  * patrol route) lives in campus.geo.json; this file holds the tracked assets, their linked devices, thresholds, seeded
  * telemetry history and recent events. Series are generated from fixed seeds so the page looks the same on every load.
  */
+import { SAMPLE_ASSETS, mockOnly } from 'shared-ui';
 import CAMPUS from './campus.geo.json';
+import { IOT_ALERTS } from '../shared/iot-alerts.data';
 
 export type Status = 'online' | 'warning' | 'offline';
 export type MarkerIcon = 'forklift' | 'pump' | 'cold' | 'generator' | 'sensor';
@@ -52,7 +54,7 @@ export interface TelemetryEvent {
 }
 
 export const CAMPUS_GEO = CAMPUS as unknown as { type: 'FeatureCollection'; name: string; features: CampusFeature[] };
-export const CAMPUS_NAME = 'Riverside Industrial Campus';
+export const CAMPUS_NAME = 'Riverside Plant';
 export const SITE_OPTIONS = [CAMPUS_NAME];
 
 export const BUILDINGS: { id: string; name: string }[] = CAMPUS_GEO.features
@@ -63,76 +65,82 @@ export function buildingName(id: string): string {
   return BUILDINGS.find((b) => b.id === id)?.name ?? id;
 }
 
-export const ASSETS: TrackedAsset[] = [
+/** "09 Apr 2026" style date, `days` before today. */
+const installedOn = (days: number) => new Date(Date.now() - days * 86_400_000).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
+
+/** The featured assets: real entries of the shared sample register and the devices registered for them (see iot-devices.data.ts). */
+export const ASSETS: TrackedAsset[] = mockOnly(() => [
   {
     id: 'AST-0012', name: 'Electric Forklift 2 Ton', type: 'Forklift', icon: 'forklift', kind: 'asset', status: 'online', health: 'Healthy', building: 'WH-B',
-    device: { id: 'BL-20951', type: 'BLE Beacon', model: 'Minew E8', firmware: 'v2.1.0', protocol: 'BLE 5.0', gateway: 'GW-01', serial: 'E8-20951-AC233F', installed: '09 Apr 2025' },
-    live: { temp: 24.6, vib: 1.8, battery: 82, rssi: -61 }, thresholds: { temp: 35, vib: 7.1, battery: 20 },
+    device: { id: 'TAG-0012', type: 'BLE Asset Tag', model: 'Asset Tag 2', firmware: 'v4.2.1', protocol: 'BLE 5.0', gateway: 'GW-01', serial: 'KTAG2-000012', installed: installedOn(228) },
+    live: { temp: 24.6, vib: 1.8, battery: 78, rssi: -61 }, thresholds: { temp: 35, vib: 7.1, battery: 20 },
     alerts: [{ id: 'AL-5521', title: 'High temperature', detail: '35.8 °C at 02:14 (threshold 35 °C)', severity: 'Warning', minsAgo: 738, acknowledged: false }],
     history: [
       { minsAgo: 0.5, text: 'Entered geofence Warehouse Zone B', by: 'System' },
       { minsAgo: 738, text: 'High temperature alert raised (35.8 °C)', by: 'Rule: High temperature' },
-      { minsAgo: 1980, text: 'Battery replaced on BL-20951 (100%)', by: 'Isha Verma' },
-      { minsAgo: 8700, text: 'Firmware updated v2.0.4 → v2.1.0', by: 'OTA service' },
+      { minsAgo: 1980, text: 'Battery replaced on TAG-0012 (100%)', by: 'Isha Verma' },
+      { minsAgo: 8700, text: 'Firmware updated v4.1.0 → v4.2.1', by: 'OTA service' },
     ],
   },
   {
     id: 'AST-0025', name: 'Fire Pump', type: 'Fire Pump', icon: 'pump', kind: 'asset', status: 'warning', health: 'Attention', building: 'MFG',
-    device: { id: 'IOT-77521', type: 'Vibration Sensor', model: 'VibeSense VS3', firmware: 'v3.0.4', protocol: 'LoRaWAN', gateway: 'GW-02', serial: 'VS3-77521-0091', installed: '27 Nov 2025' },
-    live: { temp: 41.2, vib: 6.4, battery: 64, rssi: -72 }, thresholds: { temp: 55, vib: 5.0, battery: 20 },
+    device: { id: 'VIB-4001', type: 'Vibration Sensor', model: 'WISE-2410', firmware: 'v2.2.1', protocol: 'LoRaWAN', gateway: 'GW-01', serial: 'AKW0000401', installed: installedOn(410) },
+    live: { temp: 41.2, vib: 6.4, battery: 67, rssi: -89 }, thresholds: { temp: 55, vib: 5.0, battery: 20 },
     alerts: [{ id: 'AL-5530', title: 'Vibration threshold exceeded', detail: '6.4 mm/s (threshold 5.0 mm/s)', severity: 'Critical', minsAgo: 74, acknowledged: false }],
     history: [
       { minsAgo: 74, text: 'Vibration threshold exceeded (6.4 mm/s)', by: 'Rule: Vibration > 5.0' },
-      { minsAgo: 2880, text: 'Bearing inspection completed', by: 'Field Services LLC' },
-      { minsAgo: 12960, text: 'Sensor channel re-mapped to Motor DE', by: 'Michael Tan' },
+      { minsAgo: 2880, text: 'Bearing inspection completed', by: 'Summit Service Partners' },
+      { minsAgo: 12960, text: 'Sensor channel re-mapped to pump bearing', by: 'Rohan Desai' },
     ],
   },
   {
     id: 'AST-0005', name: 'HVAC Chiller 120 TR', type: 'Chiller', icon: 'cold', kind: 'asset', status: 'online', health: 'Healthy', building: 'WH-A',
-    device: { id: 'TH-99872', type: 'Temperature & Humidity', model: 'Milesight EM300-TH', firmware: 'v1.3.2', protocol: 'LoRaWAN', gateway: 'GW-03', serial: 'EM300-99872-61', installed: '10 Sep 2025' },
-    live: { temp: 4.2, vib: 0.3, battery: 91, rssi: -66 }, thresholds: { temp: 8, vib: 2, battery: 20 },
+    device: { id: 'TMP-3003', type: 'Temperature & Humidity', model: 'EM300-TH', firmware: 'v1.2.0', protocol: 'LoRaWAN', gateway: 'GW-01', serial: 'EM300-3003-61', installed: installedOn(452) },
+    live: { temp: 7.3, vib: 0.3, battery: 72, rssi: -91 }, thresholds: { temp: 12, vib: 2, battery: 20 },
     alerts: [],
     history: [
-      { minsAgo: 105, text: 'Temperature reading 4.2 °C', by: 'TH-99872' },
-      { minsAgo: 4320, text: 'Door-open alert cleared after 3 min', by: 'System' },
+      { minsAgo: 105, text: 'Supply water temperature 7.3 °C', by: 'TMP-3003' },
+      { minsAgo: 4320, text: 'High temperature alert cleared after 3 min', by: 'System' },
     ],
   },
   {
-    id: 'AST-0001', name: 'Diesel Generator 250 kVA', type: 'Diesel Generator', icon: 'generator', kind: 'asset', status: 'offline', health: 'Critical', building: 'FUEL',
-    device: { id: 'IOT-44109', type: 'Multi-sensor Node', model: 'Teltonika FMC130', firmware: 'v03.27', protocol: 'LTE Cat-M1', gateway: 'Cellular (du)', serial: 'FMC130-44109', installed: '08 Feb 2022' },
-    live: { temp: null, vib: null, battery: null, rssi: null }, thresholds: { temp: 90, vib: 9, battery: 20 }, silentMins: 250,
-    alerts: [{ id: 'AL-5502', title: 'Device offline', detail: 'No uplink from IOT-44109 for 4 hours', severity: 'Critical', minsAgo: 250, acknowledged: false }],
+    id: 'AST-0001', name: 'Diesel Generator 250 kVA', type: 'Diesel Generator', icon: 'generator', kind: 'asset', status: 'warning', health: 'Attention', building: 'FUEL',
+    device: { id: 'TMP-3005', type: 'Temperature Sensor', model: 'EM300-TH', firmware: 'v1.1.0', protocol: 'LoRaWAN', gateway: 'GW-01', serial: 'EM300-3005-44', installed: installedOn(505) },
+    live: { temp: 41.6, vib: null, battery: 41, rssi: -104 }, thresholds: { temp: 55, vib: 9, battery: 20 }, silentMins: 38,
+    alerts: [{ id: 'AL-5502', title: 'Late heartbeat', detail: 'No uplink from TMP-3005 for 38 minutes (expected every 10)', severity: 'Warning', minsAgo: 55, acknowledged: false }],
     history: [
-      { minsAgo: 250, text: 'Device went offline: no uplink from IOT-44109', by: 'System' },
-      { minsAgo: 250, text: 'Location updated: Fuel & Generators (x: 284, y: 118)', by: 'IOT-44109' },
+      { minsAgo: 55, text: 'Late heartbeat: no uplink from TMP-3005', by: 'System' },
       { minsAgo: 20160, text: 'Load test completed (85% for 2 h)', by: 'Kabir Shah' },
     ],
   },
   {
-    id: 'TS-80214', name: 'Sensor TS-80214', type: 'Temperature Sensor', icon: 'sensor', kind: 'device', status: 'online', health: 'Attention', building: 'ADM',
-    device: { id: 'TS-80214', type: 'Temperature Sensor', model: 'Milesight EM300-TH', firmware: 'v1.4.2', protocol: 'LoRaWAN', gateway: 'GW-01', serial: 'TS300-80214-7765', installed: '12 Nov 2025' },
-    live: { temp: 22.8, vib: 0.1, battery: 18, rssi: -78 }, thresholds: { temp: 30, vib: 2, battery: 20 },
-    alerts: [{ id: 'AL-5490', title: 'Low battery', detail: 'Battery 18% (threshold 20%)', severity: 'Warning', minsAgo: 381, acknowledged: false }],
+    id: 'TMP-3004', name: 'Sensor TMP-3004', type: 'Temperature Sensor', icon: 'sensor', kind: 'device', status: 'online', health: 'Healthy', building: 'ADM',
+    device: { id: 'TMP-3004', type: 'Temperature Sensor', model: 'EM300-TH', firmware: 'v1.3.2', protocol: 'LoRaWAN', gateway: 'GW-02', serial: 'EM300-3004-77', installed: installedOn(150) },
+    live: { temp: 62.7, vib: 0.1, battery: 54, rssi: -99 }, thresholds: { temp: 85, vib: 2, battery: 20 },
+    alerts: [],
     history: [
-      { minsAgo: 381, text: 'Low battery warning (18%)', by: 'Rule: Battery < 20%' },
-      { minsAgo: 52560, text: 'Calibrated (±0.3 °C)', by: 'TempSense Lab' },
+      { minsAgo: 381, text: 'Winding temperature 62.7 °C', by: 'Rule: Winding temperature' },
+      { minsAgo: 52560, text: 'Calibrated (±0.3 °C)', by: 'Calibration lab' },
     ],
   },
-];
+], []);
 
-export const EVENTS: TelemetryEvent[] = [
-  { secsAgo: 20, assetId: 'AST-0012', deviceId: 'BL-20951', icon: 'pin', event: 'Entered geofence', reading: 'Warehouse Zone B', severity: 'Info', configurable: false },
-  { secsAgo: 4436, assetId: 'AST-0025', deviceId: 'IOT-77521', icon: 'warn', event: 'Vibration threshold exceeded', reading: '6.4 mm/s (threshold 5.0)', severity: 'Critical', configurable: true },
-  { secsAgo: 6308, assetId: 'AST-0005', deviceId: 'TH-99872', icon: 'temp', event: 'Temperature reading', reading: '4.2 °C', severity: 'Info', configurable: false },
-  { secsAgo: 15004, assetId: 'AST-0001', deviceId: 'IOT-44109', icon: 'pin', event: 'Location updated', reading: 'Fuel & Generators (x: 284, y: 118)', severity: 'Info', configurable: false },
-  { secsAgo: 22872, assetId: 'TS-80214', deviceId: 'TS-80214', icon: 'battery', event: 'Low battery warning', reading: 'Battery 18% (threshold 20%)', severity: 'Warning', configurable: true },
-];
+export const EVENTS: TelemetryEvent[] = mockOnly(() => [
+  { secsAgo: 20, assetId: 'AST-0012', deviceId: 'TAG-0012', icon: 'pin', event: 'Entered geofence', reading: 'Warehouse Zone B', severity: 'Info', configurable: false },
+  { secsAgo: 4436, assetId: 'AST-0025', deviceId: 'VIB-4001', icon: 'warn', event: 'Vibration threshold exceeded', reading: '6.4 mm/s (threshold 5.0)', severity: 'Critical', configurable: true },
+  { secsAgo: 6308, assetId: 'AST-0005', deviceId: 'TMP-3003', icon: 'temp', event: 'Temperature reading', reading: '7.3 °C', severity: 'Info', configurable: false },
+  { secsAgo: 15004, assetId: 'AST-0001', deviceId: 'TMP-3005', icon: 'warn', event: 'Late heartbeat', reading: 'No uplink for 38 min', severity: 'Warning', configurable: true },
+  { secsAgo: 22872, assetId: 'TMP-3004', deviceId: 'TMP-3004', icon: 'temp', event: 'Temperature reading', reading: '62.7 °C', severity: 'Info', configurable: false },
+] as TelemetryEvent[], []);
 
+const TRACKED = SAMPLE_ASSETS.filter((x) => x.device);
+const pctOf = (n: number, d: number) => (d ? `${Math.round((n / d) * 100)}%` : '0%');
+/** Header tiles: computed from the shared sample register (25 tracked assets, 16 online). */
 export const KPIS = [
-  { key: 'tracked', label: 'Tracked Assets', value: '486', note: '', delta: '6%', up: true, good: true, color: '#22c55e' },
-  { key: 'online', label: 'Devices Online', value: '442', note: '91% of 486', delta: '3%', up: true, good: true, color: '#22c55e' },
-  { key: 'alerts', label: 'Active Alerts', value: '18', note: '', delta: '2', up: true, good: false, color: '#ef4444' },
-  { key: 'points', label: 'Telemetry Points', value: '12.8M', note: '', delta: '12%', up: true, good: true, color: '#6366f1' },
+  { key: 'tracked', label: 'Tracked Assets', value: String(mockOnly(() => TRACKED.length, 0)), note: '', delta: '6%', up: true, good: true, color: '#22c55e' },
+  { key: 'online', label: 'Devices Online', value: String(mockOnly(() => TRACKED.filter((x) => x.device!.network === 'Online').length, 0)), note: mockOnly(() => `${pctOf(TRACKED.filter((x) => x.device!.network === 'Online').length, TRACKED.length)} of ${TRACKED.length}`, ''), delta: '3%', up: true, good: true, color: '#22c55e' },
+  { key: 'alerts', label: 'Active Alerts', value: String(mockOnly(() => IOT_ALERTS.filter((x) => x.status !== 'Resolved').length, 0)), note: '', delta: '2', up: true, good: false, color: '#ef4444' },
+  { key: 'points', label: 'Telemetry Points', value: mockOnly(() => '1.2M', '0'), note: '', delta: '12%', up: true, good: true, color: '#6366f1' },
 ] as const;
 
 // ===== seeded series =====
@@ -179,7 +187,7 @@ const BASE: Record<string, { temp: number; vib: number; battery: number }> = {
   'AST-0025': { temp: 40.5, vib: 5.2, battery: 66 },
   'AST-0005': { temp: 4.1, vib: 0.3, battery: 92 },
   'AST-0001': { temp: 52, vib: 3.1, battery: 40 },
-  'TS-80214': { temp: 22.6, vib: 0.1, battery: 21 },
+  'TMP-3004': { temp: 62.7, vib: 0.1, battery: 54 },
 };
 
 export interface Series { metric: Metric; mins: number[]; values: (number | null)[] }

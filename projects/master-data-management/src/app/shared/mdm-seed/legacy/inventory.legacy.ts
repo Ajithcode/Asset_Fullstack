@@ -1,3 +1,4 @@
+import { sampleDay } from 'shared-ui';
 import {
   BinRecord,
   ItemCategoryRecord,
@@ -22,7 +23,7 @@ export const STATUS_COLORS = ['#16a34a', '#f59e0b', '#ef4444', '#2563eb', '#7c3a
 export const STORE_TYPES = ['Spare Parts', 'Consumables', 'Tools', 'PPE', 'Chemicals', 'Electrical', 'General'];
 export const BIN_TYPES = ['Shelf', 'Rack', 'Drawer', 'Pallet', 'Cabinet', 'Floor', 'Hazmat Cabinet'];
 
-const stamp = (day: number) => new Date(Date.UTC(2024, 0, 8) + day * 86400000).toISOString().slice(0, 16);
+const stamp = (day: number) => `${sampleDay(-Math.max(1, 900 - day))}T${String(8 + (day % 9)).padStart(2, '0')}:30`;
 
 // [code, name, parent, description, default UOM]
 const CATEGORIES: [string, string, string | null, string, string][] = [
@@ -115,12 +116,12 @@ export function initialStockStatuses(): StockStatusRecord[] {
   }));
 }
 
-// [code, name, location, manager, city, emirate]
+// [code, name, site, manager, city, state]
 const WAREHOUSES: [string, string, string, string, string, string][] = [
-  ['WH-001', 'Main Warehouse', 'Pune - HQ', 'EMP005', 'Pune', 'Pune'],
-  ['WH-002', 'Spare Parts Warehouse', 'Bhiwandi', 'EMP001', 'Pune', 'Pune'],
-  ['WH-003', 'Maintenance Warehouse', 'Bengaluru', 'EMP004', 'Bengaluru', 'Bengaluru'],
-  ['WH-004', 'Project Site Warehouse', 'Bhiwandi', 'EMP007', 'Bhiwandi', 'Bhiwandi']
+  ['WH-001', 'Main Warehouse', 'Riverside Plant', 'EMP005', 'Pune', 'Maharashtra'],
+  ['WH-002', 'Spare Parts Warehouse', 'Central Warehouse', 'EMP001', 'Bhiwandi', 'Maharashtra'],
+  ['WH-003', 'Maintenance Warehouse', 'Tech Park Office', 'EMP004', 'Bengaluru', 'Karnataka'],
+  ['WH-004', 'Project Site Warehouse', 'Central Warehouse', 'EMP007', 'Bhiwandi', 'Maharashtra']
 ];
 
 export function initialWarehouses(): WarehouseRecord[] {

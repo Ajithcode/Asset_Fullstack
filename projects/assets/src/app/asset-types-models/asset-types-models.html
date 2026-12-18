@@ -247,7 +247,7 @@
               </label>
               <label class="field">
                 <span class="field-label">Asset Tag Numbering</span>
-                <input class="control mono" [value]="numberingFor(t) + '  (e.g. ' + (t.code === 'GEN' ? 'GEN-00045' : numberingFor(t).replace('#####', '00001').replace('####', '0001')) + ')'" readonly title="Inherited from the category numbering rule (Asset Categories › Defaults & Rules)" />
+                <input class="control mono" [value]="numberingFor(t) + '  (e.g. ' + (t.code === 'GEN' ? 'GEN-10045' : numberingFor(t).replace('#####', '00001').replace('####', '0001')) + ')'" readonly title="Inherited from the category numbering rule (Asset Categories › Defaults & Rules)" />
               </label>
               <label class="field field--code">
                 <span class="field-label">Model Count</span>
@@ -634,7 +634,7 @@
           </div>
           <p *ngIf="m.code === 'C250D6E'" class="tab-note tab-note--ref">
             <lucide-icon [img]="icons.Info" [size]="13"></lucide-icon>
-            Reference asset: <strong>GEN-00045</strong> &middot; Diesel Generator 250 kVA (Caterpillar C250D6E), registered on template v1.
+            Reference asset: <strong>AST-0001</strong> &middot; Diesel Generator 250 kVA (Meridian Power MP-250D), registered on template v1.
           </p>
 
           <h3 class="drawer-h">Technical Specifications</h3>

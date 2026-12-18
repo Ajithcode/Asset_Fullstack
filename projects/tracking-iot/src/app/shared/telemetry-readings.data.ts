@@ -83,7 +83,7 @@ function seriesList(): Series[] {
     out.push({
       key: s.sensorId, deviceId: s.deviceId, sensorId: s.sensorId, parameter: p, unit: s.unit, base: v,
       amp: spec.amp!, noise: spec.noise!, decimals: spec.decimals!, min: spec.min!, max: spec.max!, shift: !!spec.shift,
-      // Pump P-14 has been deteriorating; Compressor AC-03 slowly too
+      // the fire pump bearing sensor has been deteriorating; the chiller motor slowly too
       trendPerDay: s.sensorId === 'SEN-V-40311' ? 0.32 : s.sensorId === 'SEN-V-40321' ? 0.12 : 0,
     });
   }

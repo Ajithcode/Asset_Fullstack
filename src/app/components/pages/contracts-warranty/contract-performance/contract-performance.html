@@ -14,7 +14,7 @@
   </header>
 
   <div class="kpis">
-    @for (k of kpis; track k.label; let i = $index) {
+    @for (k of kpis(); track k.label; let i = $index) {
       <div [class]="'kpi ' + k.tone"><span class="ic"><lucide-icon [img]="kpiIcons[i]" [size]="22" /></span><div><small>{{ k.label }}</small><strong>{{ k.value }} @if (k.delta) { <span class="d">{{ k.delta }}</span> }</strong></div></div>
     }
   </div>
@@ -80,7 +80,7 @@
       <div class="panel chart" [style.--s]="span('vendor')">
         <h3>Vendor Performance (Top 5)</h3>
         <div class="table-wrap"><table><thead><tr><th>#</th><th>Vendor</th><th>SLA %</th><th>MTTR (hrs)</th><th>WO Closed</th><th>Rating</th></tr></thead>
-          <tbody>@for (v of vendors; track v.n) { <tr><td>{{ v.n }}</td><td>{{ v.name }}</td><td><span [class]="'chip2 ' + chip(v.sla)">{{ v.sla }}%</span></td><td>{{ v.mttr }}</td><td>{{ v.wo }}</td><td class="stars">★ {{ v.rating }}</td></tr> }</tbody></table></div>
+          <tbody>@for (v of vendors(); track v.n) { <tr><td>{{ v.n }}</td><td>{{ v.name }}</td><td><span [class]="'chip2 ' + chip(v.sla)">{{ v.sla }}%</span></td><td>{{ v.mttr }}</td><td>{{ v.wo }}</td><td class="stars">★ {{ v.rating }}</td></tr> }</tbody></table></div>
       </div>
     }
     @if (has('cost')) {

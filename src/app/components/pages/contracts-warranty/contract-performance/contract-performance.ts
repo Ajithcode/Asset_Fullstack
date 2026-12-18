@@ -1,15 +1,16 @@
-import { Component, signal } from '@angular/core';
+import { computed, inject, Component, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { FormsModule } from '@angular/forms';
 import {
   LucideAngularModule, Settings, Download, CalendarDays, ChartColumn, List, FileText, Target, Wrench, Timer, CalendarCheck, TriangleAlert, Coins, Layers, Users,
   TrendingUp, Lightbulb, CircleCheck, Star, Headphones, Package, Monitor, UsersRound
 } from 'lucide-angular';
-import { PERF_KPIS, PERF_MONTHS, PERF_SLA, PERF_RES, PERF_BY_SERVICE, PERF_VENDORS, PERF_COST } from '../cw.data';
+import { AMCS, CONS, VENDORS, utilPct, PERF_KPIS, PERF_MONTHS, PERF_SLA, PERF_RES, PERF_BY_SERVICE, PERF_VENDORS, PERF_COST } from '../cw.data';
 
 type Tab = 'overview' | 'sla' | 'service' | 'cost' | 'vendor' | 'trends';
 const px = (i: number, n: number) => 40 + (i * 252) / (n - 1);
 
+import { SiteScopeService } from 'shared-ui';
 @Component({
   selector: 'app-contract-performance',
   standalone: true,
@@ -19,10 +20,25 @@ const px = (i: number, n: number) => 40 + (i * 252) / (n - 1);
 })
 export class ContractPerformance {
   readonly I = { Settings, Download, CalendarDays, ChartColumn, FileText, Lightbulb, CircleCheck, Wrench, TrendingUp, TriangleAlert, Star };
-  readonly months = PERF_MONTHS; readonly vendors = PERF_VENDORS; readonly byService = PERF_BY_SERVICE; readonly cost = PERF_COST;
+  readonly months = PERF_MONTHS; readonly vendors = computed(() => PERF_VENDORS.filter((v) => VENDORS.find((x) => x.name === v.name)?.location.split(', ').some((l) => this.siteScope.matches(l)) ?? true)); readonly byService = PERF_BY_SERVICE; readonly cost = PERF_COST;
   readonly kpiIcons = [Target, Wrench, Timer, CalendarCheck, TriangleAlert, Coins];
   readonly svcIcons = [Wrench, UsersRound, Headphones, Package, Monitor];
-  readonly kpis = PERF_KPIS;
+  private readonly siteScope = inject(SiteScopeService);
+  /** KPI tiles from the contracts of the selected site. */
+  readonly kpis = computed(() => {
+    const l = AMCS.filter((a) => this.siteScope.matches(a.location));
+    if (!l.length) return PERF_KPIS.map((k) => ({ ...k, value: '—', delta: '' }));
+    const avg = (f: (a: (typeof AMCS)[number]) => number) => l.reduce((n, a) => n + f(a), 0) / l.length;
+    const breaches = l.reduce((n, a) => n + a.breaches, 0);
+    const cons = CONS.filter((c) => this.siteScope.matches(c.location));
+    const util = cons.length ? cons.reduce((n, c) => n + utilPct(c), 0) / cons.length : 0;
+    const v = (n: number) => n.toFixed(1) + '%';
+    return [
+      { ...PERF_KPIS[0], value: v(avg((a) => a.compliance)) }, { ...PERF_KPIS[1], value: v(avg((a) => a.onTimeResolution)) },
+      { ...PERF_KPIS[2] }, { ...PERF_KPIS[3], value: v(avg((a) => a.onTimeResponse)) },
+      { ...PERF_KPIS[4], value: String(breaches), delta: '' }, { ...PERF_KPIS[5], value: v(util), delta: '' }
+    ];
+  });
   readonly tabs: { key: Tab; label: string; icon: typeof List }[] = [
     { key: 'overview', label: 'Performance Overview', icon: List }, { key: 'sla', label: 'SLA Performance', icon: Target }, { key: 'service', label: 'Service Performance', icon: Wrench },
     { key: 'cost', label: 'Cost & Utilization', icon: Layers }, { key: 'vendor', label: 'Vendor Performance', icon: Users }, { key: 'trends', label: 'Trends & Insights', icon: TrendingUp }

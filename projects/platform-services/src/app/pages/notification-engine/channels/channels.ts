@@ -307,7 +307,7 @@ export class ChannelsPage {
   protected settings: ChannelSettings = { ...CHANNEL_SETTINGS };
   private savedSettings: ChannelSettings = { ...CHANNEL_SETTINGS };
   protected readonly settingsSubmitted = signal(false);
-  protected readonly lastSaved = signal('27 Nov 2026, 08:15');
+  protected readonly lastSaved = signal(`${new Date().toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' })}, 08:15`);
 
   protected settingsErrors(): string[] {
     const s = this.settings;

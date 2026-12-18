@@ -4,7 +4,7 @@
     <div><h1>Asset Movement – Receipt / History</h1><p>Record asset receipt, verify delivered assets and view complete movement history and status.</p></div>
     <div class="actions"><button class="btn primary" (click)="recordReceipt()">＋ Record Receipt</button><button class="btn">Export ▾</button></div>
   </header>
-  <div class="kpis">@for (k of kpis; track k.label) { <div [class]="'kpi ' + k.tone"><strong>{{ k.value }}</strong><span>{{ k.label }}</span></div> }</div>
+  <div class="kpis">@for (k of kpis(); track k.label) { <div [class]="'kpi ' + k.tone"><strong>{{ k.value }}</strong><span>{{ k.label }}</span></div> }</div>
 
   <div class="filters">
     <label>Movement Type<select [ngModel]="d().type" (ngModelChange)="upd('type', $event)"><option value="">All Types</option><option>Transfer</option><option>Relocation</option><option>Deployment</option><option>Return</option></select></label>

@@ -1,10 +1,11 @@
 import { Component, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
+import { SiteScopeService } from 'shared-ui';
 import {
   Bell, Box, Building2, ChartColumn, ChevronRight, CircleCheck, Clock, Database, Download, FileText, Funnel, Handshake, Mail, Plus, RefreshCw,
   Search, Settings, Star, TriangleAlert, Upload, Users, Wrench, X, LucideAngularModule
 } from 'lucide-angular';
-import { Kpi, MkKpis, MkPageHead, MkTimeline, MkToast, TimelineStep, Toast, aed, dateLabel, downloadCsv, nextId, num, toneOf } from '../../kit';
+import { Kpi, MkKpis, MkPageHead, MkTimeline, MkToast, TimelineStep, Toast, inr, dateLabel, downloadCsv, nextId, num, toneOf } from '../../kit';
 import {
   AmcContract, AmcStatus, CONTRACTS, COVERAGE_OPTIONS, EXPIRY_WINDOW_DAYS, REMINDERS_SENT, TODAY, VENDORS, VENDOR_CATEGORIES, VENDOR_TYPES, Vendor, VendorStatus
 } from './vendor-amc.data';
@@ -62,6 +63,7 @@ interface AmcForm { vendorId: string; assetGroup: string; start: string; end: st
 })
 export class VendorAmcPage {
   private readonly toast = inject(Toast);
+  private readonly siteScope = inject(SiteScopeService);
 
   protected readonly icons = {
     Plus, Upload, Download, Users, Search, Funnel, Box, Building2, FileText, Wrench, Star, ChartColumn, Bell, TriangleAlert, ChevronRight,
@@ -73,7 +75,7 @@ export class VendorAmcPage {
   protected readonly types = VENDOR_TYPES;
   protected readonly coverageOptions = COVERAGE_OPTIONS;
   protected readonly toneOf = toneOf;
-  protected readonly aed = aed;
+  protected readonly inr = inr;
   protected readonly num = num;
   protected readonly daysLeft = daysLeft;
   protected readonly amcStatus = amcStatus;
@@ -98,9 +100,13 @@ export class VendorAmcPage {
     return counts;
   });
 
+  /** Vendors in the site scope, before the list's own filters */
+  readonly filteredVendorsAll = computed(() => this.vendors().filter((v) => this.siteScope.matches(v.siteName ?? v.location)));
+
   readonly filteredVendors = computed(() => {
     const q = this.search().trim().toLowerCase();
     return this.vendors().filter((v) =>
+      this.siteScope.matches(v.siteName ?? v.location) &&
       (!q || `${v.name} ${v.category} ${v.contact} ${v.email} ${v.phone}`.toLowerCase().includes(q)) &&
       (!this.categoryFilter() || v.category === this.categoryFilter()) &&
       (!this.statusFilter() || v.status === this.statusFilter()));
@@ -115,12 +121,14 @@ export class VendorAmcPage {
 
   // ===== AMC contracts =====
   readonly amcPage = signal(1);
-  readonly amcPages = computed(() => Math.max(1, Math.ceil(this.contracts().length / AMC_PAGE)));
+  /** Contracts in the header's site scope */
+  readonly scopedContracts = computed(() => this.contracts().filter((c) => this.siteScope.matches(c.siteName ?? c.assetGroup)));
+  readonly amcPages = computed(() => Math.max(1, Math.ceil(this.scopedContracts().length / AMC_PAGE)));
   readonly pagedContracts = computed(() => {
     const page = Math.min(this.amcPage(), this.amcPages());
-    return this.contracts().slice((page - 1) * AMC_PAGE, page * AMC_PAGE);
+    return this.scopedContracts().slice((page - 1) * AMC_PAGE, page * AMC_PAGE);
   });
-  readonly selectedAmc = computed(() => this.contracts().find((c) => c.id === this.selectedAmcId()) ?? this.contracts()[0]);
+  readonly selectedAmc = computed(() => this.scopedContracts().find((c) => c.id === this.selectedAmcId()) ?? this.scopedContracts()[0] ?? this.contracts()[0]);
 
   readonly timeline = computed<TimelineStep[]>(() => {
     const c = this.selectedAmc();
@@ -151,17 +159,17 @@ export class VendorAmcPage {
   // ===== Renewals & alerts: contracts expiring soonest =====
   readonly showAllAlerts = signal(false);
   readonly expiring = computed(() =>
-    this.contracts().filter((c) => amcStatus(c) === 'Expiring').sort((a, b) => daysLeft(a) - daysLeft(b)));
+    this.scopedContracts().filter((c) => amcStatus(c) === 'Expiring').sort((a, b) => daysLeft(a) - daysLeft(b)));
   readonly alerts = computed(() => (this.showAllAlerts() ? this.expiring() : this.expiring().slice(0, 3)));
 
   readonly kpis = computed<Kpi[]>(() => {
-    const live = this.contracts().filter((c) => amcStatus(c) !== 'Expired');
+    const live = this.scopedContracts().filter((c) => amcStatus(c) !== 'Expired');
     return [
-      { label: 'Total Vendors', value: num(this.vendors().length), icon: Users, tone: 'purple' },
+      { label: 'Total Vendors', value: num(this.filteredVendorsAll().length), icon: Users, tone: 'purple' },
       { label: 'Active AMCs', value: num(live.length), icon: FileText, tone: 'green' },
       { label: `Expiring (≤ ${EXPIRY_WINDOW_DAYS} Days)`, value: num(this.expiring().length), icon: Clock, tone: 'amber' },
-      { label: 'Expired', value: num(this.contracts().length - live.length), icon: TriangleAlert, tone: 'red' },
-      { label: 'AMC Value (Annual)', value: aed(live.reduce((t, c) => t + c.value, 0)), icon: Database, tone: 'blue' }
+      { label: 'Expired', value: num(this.scopedContracts().length - live.length), icon: TriangleAlert, tone: 'red' },
+      { label: 'AMC Value (Annual)', value: inr(live.reduce((t, c) => t + c.value, 0)), icon: Database, tone: 'blue' }
     ];
   });
 

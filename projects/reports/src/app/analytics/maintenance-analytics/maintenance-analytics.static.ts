@@ -34,13 +34,14 @@ const MONTH_NAMES = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Se
 
 /** Preventive interval in months, cost factor and parts that run short, per category. */
 const CATEGORY_PROFILE: Record<string, { pm: number; inspection: number; cost: number; electrical: boolean; parts: string[] }> = {
-  'HVAC': { pm: 1, inspection: 6, cost: 1.1, electrical: false, parts: ['Compressor contactor', 'Fan belt set', 'Refrigerant R-410A'] },
-  'Power & Electrical': { pm: 3, inspection: 6, cost: 1.3, electrical: true, parts: ['AVR module', 'Fuel injector', 'MCCB 400A'] },
-  'Machinery': { pm: 1, inspection: 6, cost: 1.2, electrical: false, parts: ['Spindle bearing', 'Hydraulic seal kit', 'Drive belt'] },
-  'Vehicles': { pm: 3, inspection: 6, cost: 0.8, electrical: false, parts: ['Brake pad set', 'Alternator', 'Hydraulic hose'] },
-  'Facilities': { pm: 2, inspection: 6, cost: 0.9, electrical: false, parts: ['Door operator board', 'Pump mechanical seal', 'Limit switch'] },
+  'HVAC': { pm: 1, inspection: 6, cost: 1.1, electrical: false, parts: ['Compressor contactor', 'Fan belt set', 'Filter element'] },
+  'Electrical': { pm: 3, inspection: 6, cost: 1.3, electrical: true, parts: ['Contactor 40A', 'Fuse 32A', 'MCCB 400A'] },
+  'Power Generation': { pm: 3, inspection: 6, cost: 1.5, electrical: true, parts: ['AVR module', 'Fuel injector', 'Battery 12V 100Ah'] },
+  'Renewable Energy': { pm: 6, inspection: 6, cost: 0.9, electrical: true, parts: ['Inverter fan', 'DC isolator', 'String fuse'] },
+  'Material Handling': { pm: 3, inspection: 6, cost: 0.8, electrical: false, parts: ['Hydraulic hose', 'Mast chain', 'Battery 12V 100Ah'] },
   'IT Equipment': { pm: 6, inspection: 6, cost: 0.7, electrical: true, parts: ['PSU module', 'SFP transceiver', 'Cooling fan'] },
-  'Safety & PPE': { pm: 3, inspection: 3, cost: 0.5, electrical: false, parts: ['Sensor cell', 'Cylinder valve', 'Harness lanyard'] }
+  'Security': { pm: 6, inspection: 6, cost: 0.6, electrical: true, parts: ['Camera lens', 'Power adapter', 'Mounting bracket'] },
+  'Safety & Security': { pm: 3, inspection: 3, cost: 0.5, electrical: false, parts: ['Sensor cell', 'Pump seal kit', 'Valve kit'] }
 };
 const DEFAULT_PROFILE = { pm: 3, inspection: 6, cost: 1, electrical: false, parts: ['Spare part'] };
 

@@ -31,14 +31,19 @@ export class WarrantyManagement {
     effect(() => { this.siteScope.selected(); untracked(() => { this.page.set(1); this.checked.set(new Set()); }); });
   }
 
-  readonly kpis = [
-    { label: 'Total Warranties', value: '1,842', sub: '', tone: 'purple', icon: ShieldCheck },
-    { label: 'Active', value: '1,256', sub: '(68.2%)', tone: 'green', icon: CircleCheck },
-    { label: 'Expiring (Next 90 Days)', value: '142', sub: '(7.7%)', tone: 'amber', icon: Clock },
-    { label: 'Expired', value: '236', sub: '(12.8%)', tone: 'red', icon: TriangleAlert },
-    { label: 'Open Claims', value: '28', sub: '', tone: 'purple', icon: FileText },
-    { label: 'In Warranty Service', value: '64', sub: '', tone: 'purple', icon: Wrench }
-  ];
+  readonly kpis = computed(() => {
+    const r = this.siteRows();
+    const n = (f: (x: Warranty) => boolean) => r.filter(f).length;
+    const pc = (n: number, t: number) => (t ? `(${(Math.round((n / t) * 1000) / 10).toFixed(1)}%)` : '');
+    return [
+      { label: 'Total Warranties', value: String(r.length), sub: '', tone: 'purple', icon: ShieldCheck },
+      { label: 'Active', value: String(n((x) => x.status === 'Active')), sub: pc(n((x) => x.status === 'Active'), r.length), tone: 'green', icon: CircleCheck },
+      { label: 'Expiring (Next 90 Days)', value: String(n((x) => x.status === 'Expiring')), sub: pc(n((x) => x.status === 'Expiring'), r.length), tone: 'amber', icon: Clock },
+      { label: 'Expired', value: String(n((x) => x.status === 'Expired')), sub: pc(n((x) => x.status === 'Expired'), r.length), tone: 'red', icon: TriangleAlert },
+      { label: 'Open Claims', value: String(r.reduce((s, x) => s + x.claims, 0)), sub: '', tone: 'purple', icon: FileText },
+      { label: 'In Warranty Service', value: String(n((x) => x.claims > 1)), sub: '', tone: 'purple', icon: Wrench }
+    ];
+  });
   readonly tabs: { key: Tab; label: string; icon: typeof ShieldCheck }[] = [
     { key: 'register', label: 'Warranty Register', icon: ShieldCheck }, { key: 'claims', label: 'Warranty Claims', icon: ClipboardCheck },
     { key: 'expiry', label: 'Expiry & Renewal', icon: CalendarClock }, { key: 'coverage', label: 'Coverage & Terms', icon: FileText },

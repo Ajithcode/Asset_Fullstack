@@ -28,36 +28,37 @@ import {
 import { SiteScopeService, siteIdOf } from 'shared-ui';
 import { AssetLinkRecord, LinkedAsset, LinkStatus, RegisterAsset, RelationshipType } from './asset-link.model';
 import { rdm } from '../shared/wip-dates';
+import { mockOnly } from 'shared-ui';
 
 type DetailTab = 'details' | 'linked' | 'hierarchy' | 'impact' | 'documents' | 'history';
 
-const asset = (code: string, name: string, type: string, location = 'Main Plant – Block A'): RegisterAsset => ({ code, name, type, location, status: 'Active' });
+const asset = (code: string, name: string, type: string, location = 'Riverside Plant – Zone A'): RegisterAsset => ({ code, name, type, location, status: 'Active' });
 const child = (code: string, name: string, type: string, relationship: string, status: LinkStatus = 'Active'): LinkedAsset => ({ code, name, type, relationship, status });
 
 /** Static demo data until the asset linking API is wired up. */
-const REGISTER: RegisterAsset[] = [
+const REGISTER: RegisterAsset[] = mockOnly(() => [
   asset('HVAC-SYS-001', 'HVAC System', 'System'),
-  asset('GEN-001', 'Diesel Generator', 'Equipment', 'Main Plant – Utility Yard'),
-  asset('CNC-001', 'CNC Machine', 'Equipment', 'Main Plant – Block B'),
-  asset('PROD-LINE-01', 'Production Line 1', 'Line', 'Main Plant – Block B'),
-  asset('PUMP-001', 'Process Pump', 'Equipment', 'Main Plant – Block C'),
+  asset('GEN-001', 'Diesel Generator', 'Equipment', 'Riverside Plant – Utility Yard'),
+  asset('CNC-001', 'CNC Machine', 'Equipment', 'Riverside Plant – Zone B'),
+  asset('PROD-LINE-01', 'Production Line 1', 'Line', 'Riverside Plant – Zone B'),
+  asset('PUMP-001', 'Process Pump', 'Equipment', 'Riverside Plant – Zone C'),
   asset('AHU-01', 'Air Handling Unit', 'Equipment'),
   asset('CH-01', 'Chiller', 'Equipment'),
   asset('PUMP-01', 'Chilled Water Pump', 'Equipment'),
   asset('CT-01', 'Cooling Tower', 'Equipment'),
   asset('VFD-01', 'Variable Frequency Drive', 'Device'),
-  asset('GEN-CTRL-01', 'Generator Controller', 'Device', 'Main Plant – Utility Yard'),
-  asset('FUEL-01', 'Fuel Tank', 'Equipment', 'Main Plant – Utility Yard'),
-  asset('CNC-SP-001', 'Spindle', 'Component', 'Main Plant – Block B'),
-  asset('MTR-001', 'Motor', 'Component', 'Main Plant – Block C'),
-  asset('ROB-01', 'Robot Arm', 'Equipment', 'Main Plant – Block B'),
-  asset('CONV-01', 'Conveyor', 'Equipment', 'Main Plant – Block B'),
-];
+  asset('GEN-CTRL-01', 'Generator Controller', 'Device', 'Riverside Plant – Utility Yard'),
+  asset('FUEL-01', 'Fuel Tank', 'Equipment', 'Riverside Plant – Utility Yard'),
+  asset('CNC-SP-001', 'Spindle', 'Component', 'Riverside Plant – Zone B'),
+  asset('MTR-001', 'Motor', 'Component', 'Riverside Plant – Zone C'),
+  asset('ROB-01', 'Robot Arm', 'Equipment', 'Riverside Plant – Zone B'),
+  asset('CONV-01', 'Conveyor', 'Equipment', 'Riverside Plant – Zone B'),
+], []);
 
 const find = (code: string): RegisterAsset => REGISTER.find((a) => a.code === code)!;
 const hist = (at: string, by: string, action: string) => ({ at, by, action });
 
-const LINKS: AssetLinkRecord[] = [
+const LINKS: AssetLinkRecord[] = mockOnly(() => [
   {
     id: 'LNK-01425', primary: find('HVAC-SYS-001'), relationship: 'System → Component', level: '1 – Component', status: 'Active', createdOn: rdm('15-Nov-2026 10:24'),
     effectiveFrom: rdm('15-Nov-2026'), effectiveTo: '', description: 'Linking major components under the HVAC system for operational and maintenance management.',
@@ -100,7 +101,7 @@ const LINKS: AssetLinkRecord[] = [
     usedIn: ['Maintenance (WO)', 'Failure Impact Analysis'], dependency: 'Flow Rate, Motor Load',
     history: [hist(rdm('11-Nov-2026 14:05'), 'Demo Admin', 'Link created with 1 asset')],
   },
-];
+], []);
 
 @Component({
   selector: 'app-asset-linking',

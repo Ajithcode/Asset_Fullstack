@@ -1,4 +1,5 @@
-import { Component, HostListener, computed, signal } from '@angular/core';
+import { SiteScopeService } from 'shared-ui';
+import { Component, HostListener, computed, signal, inject } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import {
   LucideAngularModule,
@@ -27,6 +28,7 @@ import {
   carrierRef,
   jobTitle,
 } from '../shared/wip-reference.data';
+import { wipJobSite, wipSiteOf } from '../shared/wip-site';
 
 type Tone = 'green' | 'amber' | 'red' | 'blue' | 'purple' | 'grey';
 
@@ -53,6 +55,7 @@ const OWNERSHIP: { entity: string; example: string; kind: string; owner: string;
   styleUrls: ['../job-templates/job-master.css', '../job-orders/job-order-page.css', './wip-item-register.css', '../shared/wip-purple-theme.css'],
 })
 export class WipItemRegister {
+  private readonly siteScope = inject(SiteScopeService);
   readonly icons = { Boxes, CircleAlert, Clock, Eye, Info, Link2Off, MapPin, QrCode, RotateCcw, Search, ShieldCheck, Timer, Truck, X };
   readonly ownership = OWNERSHIP;
   readonly statuses = STATUSES;
@@ -78,6 +81,7 @@ export class WipItemRegister {
   readonly filtered = computed(() => {
     const q = this.search().trim().toLowerCase();
     return this.items().filter((i) => {
+      if (!this.siteScope.matches(wipJobSite(i.jobCode))) return false;
       if (this.fStatus() && i.status !== this.fStatus()) return false;
       if (this.fQuality() && i.quality !== this.fQuality()) return false;
       if (this.fJob() && i.jobCode !== this.fJob()) return false;

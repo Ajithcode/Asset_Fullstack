@@ -3,6 +3,7 @@ import { Component, computed, input, model } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { ChevronLeft, ChevronRight, LucideAngularModule, LucideIconData } from 'lucide-angular';
 import { Crumb, Tone } from '../../kit';
+import { rdIso } from 'shared-ui';
 
 export const CM2_BASE = '/audit-compliance/compliance-management';
 
@@ -13,7 +14,7 @@ export const CM2_CRUMBS: Crumb[] = [
 ];
 
 /** Reference "today" of the sample data, so days-left values match the designs */
-export const REF_TODAY = '2026-11-27';
+export const REF_TODAY = rdIso('2026-11-27');
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 

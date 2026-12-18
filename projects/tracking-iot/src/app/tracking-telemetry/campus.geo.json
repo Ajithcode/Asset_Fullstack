@@ -617,8 +617,8 @@
    "type": "Feature",
    "properties": {
     "kind": "device",
-    "id": "TS-80214",
-    "name": "TS-80214",
+    "id": "TMP-3004",
+    "name": "TMP-3004",
     "icon": "sensor",
     "status": "online",
     "building": "ADM"

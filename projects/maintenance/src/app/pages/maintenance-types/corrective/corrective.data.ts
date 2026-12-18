@@ -1,3 +1,4 @@
+import { sampleIso, sampleDate, sampleShort, mockOnly } from 'shared-ui';
 import { CircleCheck, ClipboardCheck, LucideIconData, Settings, Snowflake, Wrench } from 'lucide-angular';
 import { ApprovalStep, AssetInfo, Attachment, HistoryEntry } from './mt-common';
 
@@ -41,16 +42,16 @@ export const PRIORITIES: Priority[] = ['Low', 'Medium', 'High', 'Critical'];
 export const ISSUE_SOURCES = ['Work Order / Request', 'Inspection Finding', 'BMS / IoT Alarm', 'Operator Report', 'Customer Complaint'];
 export const RESOURCE_TYPES: Resource['type'][] = ['Technician', 'Spare Part', 'Tool'];
 export const RESOURCE_STATUSES: Resource['status'][] = ['Assigned', 'Available', 'Requested', 'Picking'];
-export const TECHNICIANS = ['Rohan Desai', 'Kabir Shah', 'Aarav Mehta', 'Rashid K.'];
+export const TECHNICIANS = ['Rohan Desai', 'Kabir Shah', 'Aarav Mehta', 'Kabir S.'];
 
 /** SLA target hours per priority */
 export const SLA_HOURS: Record<Priority, number> = { Low: 48, Medium: 8, High: 4, Critical: 2 };
 
 /** Labour rate used for the cost tab (INR / hour) */
-export const LABOR_RATE = 150;
+export const LABOR_RATE = 3500;
 
 /** Fixed "now" of the design, so the remaining time reads 5 h 42 min for Medium (10:24 + 8 h − 12:42) */
-export const NOW = new Date(2026, 10, 26, 12, 42);
+export const NOW = sampleDate(0, 12, 42);
 
 export const FORM_SEED: CorrectiveForm = {
   type: 'Corrective',
@@ -62,14 +63,14 @@ export const FORM_SEED: CorrectiveForm = {
   active: true,
   issueSource: 'Work Order / Request',
   reportedBy: 'Rohan Desai',
-  reportedAt: '2026-11-26T10:24',
+  reportedAt: sampleIso(0, '10:24'),
   issueDescription: 'Chiller not reaching set temperature, cooling capacity reduced.'
 };
 
 export const ASSET: AssetInfo = {
-  code: 'CH-00123',
-  name: 'Chiller (500 TR)',
-  location: 'Plant Room A',
+  code: 'AST-0004',
+  name: 'HVAC Chiller 120 TR',
+  location: 'Riverside Plant › Zone A',
   type: 'Chiller',
   criticality: 'High',
   icon: Snowflake
@@ -86,37 +87,37 @@ export const STAGES: { label: string; icon: LucideIconData }[] = [
 export const STAGE_SEED = 1;
 
 export const TIMELINE_LABELS = ['Reported', 'Assigned', 'In Progress', 'Testing', 'Closure'];
-export const TIMELINE_TIMES = ['26 Nov, 10:24', '26 Nov, 11:05', '26 Nov, 11:30', '', ''];
+export const TIMELINE_TIMES = [sampleShort(0, '10:24'), sampleShort(0, '11:05'), sampleShort(0, '11:30'), '', ''];
 /** Which timeline step is current for each stage; the last stage completes every step */
 export const STAGE_TO_STEP = [1, 2, 2, 3, 5];
 
-export const TASKS: WorkTask[] = [
+export const TASKS: WorkTask[] = mockOnly(() => [
   { id: 'T1', task: 'Check refrigerant charge and pressures', assignee: 'Rohan Desai', hours: 1.5, done: true },
   { id: 'T2', task: 'Inspect condenser coils and fans', assignee: 'Kabir Shah', hours: 1, done: true },
   { id: 'T3', task: 'Replace faulty expansion valve', assignee: 'Rohan Desai', hours: 2.5, done: false },
   { id: 'T4', task: 'Run performance test and record readings', assignee: 'Aarav Mehta', hours: 1, done: false }
-];
+], [] as never[]);
 
-export const RESOURCES: Resource[] = [
+export const RESOURCES: Resource[] = mockOnly(() => [
   { id: 'R1', type: 'Technician', name: 'HVAC Technician', qty: 1, unitCost: 0, status: 'Assigned' },
-  { id: 'R2', type: 'Spare Part', name: 'Expansion Valve', qty: 1, unitCost: 1450, status: 'Available' },
-  { id: 'R3', type: 'Spare Part', name: 'Refrigerant R-134a (kg)', qty: 4, unitCost: 95, status: 'Picking' },
+  { id: 'R2', type: 'Spare Part', name: 'Expansion Valve', qty: 1, unitCost: 31900, status: 'Available' },
+  { id: 'R3', type: 'Spare Part', name: 'Refrigerant R-134a (kg)', qty: 4, unitCost: 2100, status: 'Picking' },
   { id: 'R4', type: 'Tool', name: 'Manifold Gauge Set', qty: 1, unitCost: 0, status: 'Available' }
-];
+], [] as never[]);
 
-export const ATTACHMENTS: Attachment[] = [
-  { name: 'chiller-alarm-log.pdf', size: '214 KB', by: 'Rohan Desai', at: '26 Nov, 10:30' },
-  { name: 'condenser-photo.jpg', size: '1,380 KB', by: 'Kabir Shah', at: '26 Nov, 11:20' }
-];
+export const ATTACHMENTS: Attachment[] = mockOnly(() => [
+  { name: 'chiller-alarm-log.pdf', size: '214 KB', by: 'Rohan Desai', at: sampleShort(0, '10:30') },
+  { name: 'condenser-photo.jpg', size: '1,380 KB', by: 'Kabir Shah', at: sampleShort(0, '11:20') }
+], [] as never[]);
 
-export const APPROVALS: ApprovalStep[] = [
-  { role: 'Maintenance Supervisor', name: 'Imran Shaikh', state: 'Approved', at: '26 Nov, 11:02', comment: 'Proceed with diagnosis.' },
+export const APPROVALS: ApprovalStep[] = mockOnly(() => [
+  { role: 'Maintenance Supervisor', name: 'Aditya Nair', state: 'Approved', at: sampleShort(0, '11:02'), comment: 'Proceed with diagnosis.' },
   { role: 'Maintenance Manager', name: 'Isha Verma', state: 'Pending', at: '', comment: '' },
-  { role: 'Facility Manager', name: 'Demo Admin', state: 'Waiting', at: '', comment: '' }
-];
+  { role: 'Facility Manager', name: 'Isha Verma', state: 'Waiting', at: '', comment: '' }
+], [] as never[]);
 
-export const HISTORY: HistoryEntry[] = [
-  { at: '26 Nov, 11:30', by: 'Rohan Desai', text: 'Diagnosis started on site' },
-  { at: '26 Nov, 11:05', by: 'Imran Shaikh', text: 'Assigned to HVAC Maintenance – Rohan Desai' },
-  { at: '26 Nov, 10:24', by: 'Rohan Desai', text: 'Issue reported: chiller not reaching set temperature' }
-];
+export const HISTORY: HistoryEntry[] = mockOnly(() => [
+  { at: sampleShort(0, '11:30'), by: 'Rohan Desai', text: 'Diagnosis started on site' },
+  { at: sampleShort(0, '11:05'), by: 'Aditya Nair', text: 'Assigned to HVAC Maintenance – Rohan Desai' },
+  { at: sampleShort(0, '10:24'), by: 'Rohan Desai', text: 'Issue reported: chiller not reaching set temperature' }
+], [] as never[]);

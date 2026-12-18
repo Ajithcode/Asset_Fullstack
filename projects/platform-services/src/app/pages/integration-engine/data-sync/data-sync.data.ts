@@ -1,3 +1,4 @@
+import { mockOnly } from 'shared-ui';
 /** Seed data for Integration Engine – Data Sync (design: "PurpleIQ Integration Engine Dashboard"). */
 
 export type SyncDirection = 'Bi-directional' | 'Inbound' | 'Outbound';
@@ -96,7 +97,7 @@ export const SYNC_JOBS: SyncJob[] = [
   job(24, 'Legacy CMMS History', 'workorder', 'Maximo', 'Asset360', 'Inbound', 'Monthly', '01 Nov, 03:00', 'Success', false, { fields: 28 })
 ];
 
-export const SYNC_RUNS: SyncRun[] = [
+export const SYNC_RUNS: SyncRun[] = mockOnly<SyncRun[]>(() => [
   { time: '20 Nov, 14:30', job: 'Employee Master Sync', records: 24_520, result: 'Success', seconds: 192 },
   { time: '20 Nov, 14:15', job: 'Work Order Sync', records: 4_892, result: 'Success', seconds: 107 },
   { time: '20 Nov, 14:00', job: 'Asset Master Sync', records: 82_340, result: 'Success', seconds: 266 },
@@ -104,7 +105,7 @@ export const SYNC_RUNS: SyncRun[] = [
   { time: '20 Nov, 01:00', job: 'Location / Site Sync', records: 320, result: 'Success', seconds: 56 },
   { time: '20 Nov, 01:00', job: 'Cost Center Sync', records: 1_184, result: 'Success', seconds: 41 },
   { time: '19 Nov, 23:00', job: 'Payroll Hours Export', records: 0, result: 'Failed', seconds: 18 }
-];
+], []);
 
 /** Headline figures from the design (24 h totals that cover runs not listed on the page) */
 export const COMPLETED_24H = 3_620;

@@ -169,7 +169,7 @@ function buildRawAssets(): AssetRecord[] {
       manufacturer: 'Meridian Power',
       location: 'Riverside Plant - Production Block 1',
       area: 'Plant Room',
-      custodian: 'Ahmed Basim',
+      custodian: 'Rohan Desai',
       status: 'Active',
       icon: 'generator',
       components: [
@@ -197,7 +197,7 @@ function buildRawAssets(): AssetRecord[] {
                 {
                   date: '2026-01-15', action: 'Replaced', removedSerial: 'SN-OF-2025-014', newSerial: 'SN-OF-2026-001',
                   reason: 'Preventive replacement', sparePart: 'SP-OF-1R0739 Engine Oil Filter', workOrder: 'WO-2026-0102',
-                  partCost: 38, labourCost: 45, warrantyExpiry: '2027-01-15', by: 'Ahmed Basim',
+                  partCost: 38, labourCost: 45, warrantyExpiry: '2027-01-15', by: 'Kabir Shah',
                 },
                 {
                   date: '2025-07-02', action: 'Installed', removedSerial: '–', newSerial: 'SN-OF-2025-014',
@@ -260,14 +260,14 @@ function buildRawAssets(): AssetRecord[] {
       ],
     },
     {
-      name: 'HVAC Chiller',
-      tag: 'HVAC-00112',
+      name: 'HVAC Chiller 120 TR',
+      tag: 'AST-0004',
       type: 'Chiller',
-      model: 'TR-350',
+      model: 'VC-120X',
       manufacturer: 'Vertex Climate',
       location: 'Riverside Plant - Production Block 1',
       area: 'Roof',
-      custodian: 'Sara Ahmed',
+      custodian: 'Isha Verma',
       status: 'Active',
       icon: 'cooling',
       components: [
@@ -287,13 +287,13 @@ function buildRawAssets(): AssetRecord[] {
     },
     {
       name: 'UPS 100 kVA',
-      tag: 'UPS-00078',
+      tag: 'AST-0011',
       type: 'UPS',
       model: 'Galaxy VS',
       manufacturer: 'Altair Controls',
-      location: 'Data Center - Building A',
+      location: 'Riverside Plant - Production Block 1',
       area: 'DC Room',
-      custodian: 'Mohan Kumar',
+      custodian: 'Sanjay Patil',
       status: 'Active',
       icon: 'battery',
       components: [

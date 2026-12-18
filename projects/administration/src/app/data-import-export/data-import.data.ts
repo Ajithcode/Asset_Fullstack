@@ -1,3 +1,4 @@
+import { mockOnly, sampleDay } from 'shared-ui';
 import { ADMIN_PEOPLE, CURRENT_USER } from '../shared/admin-common';
 import { DataJob, FieldMapping, JobRun, JobSchedule, JobStatus, JobType, ValidationIssue, ValidationRule } from './data-import.model';
 
@@ -26,16 +27,16 @@ export const DATA_OBJECTS: DataObjectDef[] = [
   {
     name: 'Asset Master', abbr: 'AST', icon: 'database', tone: 'purple',
     fields: [
-      f('Asset Code', true, 'AST-2026-S03-000247'), f('Asset Name', true, 'Dell Latitude 7440'), f('Asset Category', true, 'IT Equipment'),
+      f('Asset Code', true, 'AST-0049'), f('Asset Name', true, 'Business Laptop 14"'), f('Asset Category', true, 'IT Equipment'),
       f('Serial Number', true, 'DL7440-88K2Q'), f('Location Code', true, 'S03-OFFICE-F3'), f('Department', false, 'IT'),
-      f('Purchase Date', false, '12/03/2026'), f('Purchase Cost', false, '5,450.00'), f('Vendor', false, 'Dell Technologies'),
+      f('Purchase Date', false, '12/03/2026'), f('Purchase Cost', false, '5,450.00'), f('Vendor', false, 'Quanta Devices'),
       f('Warranty Expiry', false, '11/03/2029'), f('Status', false, 'In Use')
     ]
   },
   {
     name: 'Work Order', abbr: 'WO', icon: 'file', tone: 'pink',
     fields: [
-      f('Work Order No', true, 'WO-10245'), f('Title', true, 'Chiller PM - Q4'), f('Asset Code', true, 'AST-2026-S03-000118'),
+      f('Work Order No', true, 'WO-10245'), f('Title', true, 'Chiller PM - Q4'), f('Asset Code', true, 'AST-0004'),
       f('Priority', true, 'High'), f('Assigned To', false, 'James Tan'), f('Due Date', false, '30/10/2026'), f('Status', false, 'Open')
     ]
   },
@@ -49,21 +50,21 @@ export const DATA_OBJECTS: DataObjectDef[] = [
   {
     name: 'Inventory Stock', abbr: 'INV', icon: 'package', tone: 'orange',
     fields: [
-      f('Item Code', true, 'INV-SP-0091'), f('Item Name', true, 'Air Filter 24x24'), f('Warehouse', true, 'S03-WH-01'),
+      f('Item Code', true, 'INV-SP-0091'), f('Item Name', true, 'Air Filter 24x24'), f('Central Warehouse', true, 'S03-WH-01'),
       f('Quantity', true, '120'), f('Unit of Measure', false, 'EA'), f('Reorder Level', false, '40'), f('Unit Cost', false, '38.50')
     ]
   },
   {
     name: 'Vendor', abbr: 'VEN', icon: 'truck', tone: 'purple',
     fields: [
-      f('Vendor Code', true, 'VEN-0042'), f('Vendor Name', true, 'Summit Facility Services'), f('Trade License', true, 'DED-778812'),
+      f('Vendor Code', true, 'VEN-0042'), f('Vendor Name', true, 'Summit Facility Services'), f('GSTIN', true, '27ABCDE1234F1Z5'),
       f('Contact Email', false, 'ops@gfs.example.com'), f('Phone', false, '+91 4 555 0192'), f('Country', false, 'India'), f('Payment Terms', false, 'Net 45')
     ]
   },
   {
     name: 'Compliance', abbr: 'CMP', icon: 'shield', tone: 'green',
     fields: [
-      f('Certificate No', true, 'CERT-2026-0193'), f('Asset Code', true, 'AST-2026-S03-000031'), f('Certificate Type', true, 'Fire Safety'),
+      f('Certificate No', true, 'CERT-2026-0193'), f('Asset Code', true, 'AST-0011'), f('Certificate Type', true, 'Fire Safety'),
       f('Issued On', false, '01/02/2026'), f('Expires On', true, '31/01/2027'), f('Issuing Body', false, 'Pune Civil Defence')
     ]
   },
@@ -201,12 +202,12 @@ interface SeedSpec {
 
 /** The six jobs shown at the top of the list in the design. */
 const FEATURED: SeedSpec[] = [
-  { name: 'Asset Master Import', type: 'Import', object: 'Asset Master', owner: 'Sarah Ahmed', records: 12450, date: '2026-10-24T10:32' },
-  { name: 'Work Order Export', type: 'Export', object: 'Work Order', owner: 'James Tan', records: 8320, date: '2026-10-22T14:20' },
-  { name: 'People Directory Import', type: 'Import', object: 'People', owner: 'Aisha Khan', records: 4105, date: '2026-10-20T09:15' },
-  { name: 'Inventory Stock Update', type: 'Import', object: 'Inventory Stock', owner: 'Rahul Mehta', records: 25680, date: '2026-10-18T16:08' },
-  { name: 'Vendor Master Export', type: 'Export', object: 'Vendor', owner: 'Sarah Ahmed', records: 2350, date: '2026-10-15T11:45' },
-  { name: 'Compliance Certificates Import', type: 'Import', object: 'Compliance', owner: 'Daniel Kim', records: 1420, date: '2026-10-12T10:12' }
+  { name: 'Asset Master Import', type: 'Import', object: 'Asset Master', owner: 'Demo Admin', records: 12450, date: `${sampleDay(-3)}T10:32` },
+  { name: 'Work Order Export', type: 'Export', object: 'Work Order', owner: 'James Tan', records: 8320, date: `${sampleDay(-5)}T14:20` },
+  { name: 'People Directory Import', type: 'Import', object: 'People', owner: 'Aisha Khan', records: 4105, date: `${sampleDay(-7)}T09:15` },
+  { name: 'Inventory Stock Update', type: 'Import', object: 'Inventory Stock', owner: 'Rahul Mehta', records: 25680, date: `${sampleDay(-9)}T16:08` },
+  { name: 'Vendor Master Export', type: 'Export', object: 'Vendor', owner: 'Demo Admin', records: 2350, date: `${sampleDay(-12)}T11:45` },
+  { name: 'Compliance Certificates Import', type: 'Import', object: 'Compliance', owner: 'Aarav Mehta', records: 1420, date: `${sampleDay(-15)}T10:12` }
 ];
 
 const IMPORT_TOTAL = 86;
@@ -269,6 +270,10 @@ function buildJob(spec: SeedSpec, code: string, status: JobStatus, version: stri
 
 /** 228 jobs (86 imports, 142 exports), newest first. */
 export function seedJobs(): DataJob[] {
+  return mockOnly<DataJob[]>(() => seedJobsRaw(), []);
+}
+
+function seedJobsRaw(): DataJob[] {
   const rand = seeded(228);
   const featuredImports = FEATURED.filter((s) => s.type === 'Import').length;
   const featuredExports = FEATURED.length - featuredImports;
@@ -277,7 +282,7 @@ export function seedJobs(): DataJob[] {
 
   // Older generated jobs, walking back in time from 11 Oct 2026
   const specs: SeedSpec[] = [];
-  let t = new Date('2026-10-11T15:40').getTime();
+  let t = new Date(`${sampleDay(-16)}T15:40`).getTime();
   while (importsLeft + exportsLeft > 0) {
     const pickImport = rand() < importsLeft / (importsLeft + exportsLeft);
     const type: JobType = pickImport ? 'Import' : 'Export';

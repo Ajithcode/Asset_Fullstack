@@ -36,6 +36,7 @@ import {
 import { DateScopeService, SiteScopeService, siteIdOf } from 'shared-ui';
 import { ActionStatus, Issue, IssuePriority, IssueStatus, SlaState } from './issue.model';
 import { rd } from '../shared/wip-dates';
+import { mockOnly } from 'shared-ui';
 
 type Tab = 'details' | 'impact' | 'investigation' | 'resolution' | 'sla' | 'attachments' | 'activity';
 type Dialog = 'log' | 'update' | 'delay' | null;
@@ -43,7 +44,7 @@ type Dialog = 'log' | 'update' | 'delay' | null;
 const TYPES = ['Equipment Issue', 'Material Issue', 'Quality Issue', 'Resource Issue', 'Infrastructure Issue'];
 const PRIORITIES: IssuePriority[] = ['Critical', 'High', 'Medium', 'Low'];
 const STATUSES: IssueStatus[] = ['Open', 'Assigned', 'In Progress', 'Resolved', 'Closed'];
-const LOCATIONS = ['Production Line A', 'Packing Zone', 'QC Lab', 'Assembly Line 2', 'Main Plant – Block B'];
+const LOCATIONS = ['Production Line A', 'Packing Zone', 'QC Lab', 'Assembly Line 2', 'Riverside Plant – Zone B'];
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const pad = (n: number) => String(n).padStart(2, '0');
 
@@ -69,13 +70,13 @@ function make(p: Pick<Issue, 'id' | 'title' | 'type' | 'job' | 'jobTitle' | 'ass
 }
 
 /** Demo issues, kept in memory until the issues API is wired up. */
-const ISSUES: Issue[] = [
+const ISSUES: Issue[] = mockOnly(() => [
   make({ id: 'ISS-1045', title: 'Conveyor Motor Overheating', type: 'Equipment Issue', job: 'JO-000784', jobTitle: 'Conveyor Changeover', asset: 'MTR-001', assetName: 'Conveyor Motor', location: 'Production Line A', priority: 'Critical', delay: 8, status: 'In Progress', slaDue: rd('2026-11-18T18:00'), description: 'Conveyor motor temperature is above the configured threshold (92°C). Production impacted.', productionImpact: 'Partial stoppage (Line A – 60% capacity)', costImpact: 1200, rootCause: 'High bearing temperature due to inadequate lubrication.\nFinal root cause to be confirmed after inspection.' }),
   make({ id: 'ISS-1044', title: 'Material shortage – Packing', type: 'Material Issue', job: 'JO-000783', jobTitle: 'HVAC Filter Replacement', asset: '', location: 'Packing Zone', priority: 'High', delay: 6, status: 'In Progress', slaDue: rd('2026-11-18T16:00'), reportedBy: 'Meera Iyer' }),
   make({ id: 'ISS-1043', title: 'QC inspection failed', type: 'Quality Issue', job: 'JO-000782', jobTitle: 'QC Inspection – Line A', asset: 'CNC-001', location: 'QC Lab', priority: 'High', delay: 4, status: 'Open', slaDue: rd('2026-11-17T17:00'), reportedBy: 'Ravi Menon', elapsedHrs: 2 }),
   make({ id: 'ISS-1042', title: 'Operator unavailability', type: 'Resource Issue', job: 'JO-000781', jobTitle: 'Tank Cleaning', asset: '', location: 'Assembly Line 2', priority: 'Medium', delay: 2, status: 'In Progress', slaDue: rd('2026-11-17T14:00'), reportedBy: 'Vikram Joshi' }),
-  make({ id: 'ISS-1041', title: 'Power interruption (Utility)', type: 'Infrastructure Issue', job: 'JO-000780', jobTitle: 'Electrical Isolation (LOTO)', asset: '', location: 'Main Plant – Block B', priority: 'Critical', delay: 10, status: 'Resolved', slaDue: rd('2026-11-17T12:30'), reportedBy: 'Maya Das', elapsedHrs: 7 }),
-];
+  make({ id: 'ISS-1041', title: 'Power interruption (Utility)', type: 'Infrastructure Issue', job: 'JO-000780', jobTitle: 'Electrical Isolation (LOTO)', asset: '', location: 'Riverside Plant – Zone B', priority: 'Critical', delay: 10, status: 'Resolved', slaDue: rd('2026-11-17T12:30'), reportedBy: 'Maya Das', elapsedHrs: 7 }),
+], []);
 
 @Component({
   selector: 'app-issues-delays',

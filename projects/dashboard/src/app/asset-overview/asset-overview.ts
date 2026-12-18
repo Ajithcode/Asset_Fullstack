@@ -133,6 +133,8 @@ const CRIT_PILLS: Record<string, string> = { Critical: '#dc2626', High: '#f59e0b
   styleUrls: ['../iot-tracking-overview/iot-tracking-overview.css', '../iot-tracking-overview/iot-tracking-overview-panels.css', './asset-overview.css'],
 })
 export class AssetOverview implements AfterViewInit, OnDestroy {
+  /** Stable identity for *ngFor: rows are updated in place instead of being destroyed and recreated on every change-detection pass. */
+  readonly byIdx = (i: number) => i;
   readonly icons = {
     ArrowDown, ArrowUp, Archive, Bell, Box, Building2, CalendarDays, ChevronDown, ChevronLeft, ChevronRight, CircleDollarSign, CirclePause, CirclePlay, ClipboardList, Cog, Database,
     ExternalLink, Factory, FileText, FileUp, HardHat, Heart, HeartPulse, House, Lightbulb, MapPin, Monitor, PieChart, Plus, Power, Radio, Settings, Trash2, TriangleAlert, Truck, Upload,

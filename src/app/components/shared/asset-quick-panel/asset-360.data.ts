@@ -1,4 +1,4 @@
-import { AssetRecord, TODAY, assetCondition, assetLocation } from 'shared-ui';
+import { AssetRecord, TODAY, assetCondition, assetLocation, sampleAssetByTag } from 'shared-ui';
 
 /** One line in a section card: a label and its value (value omitted for plain bullet items). */
 export interface A360Item {
@@ -64,14 +64,14 @@ function plural(n: number, word: string): string {
   return `${n} ${word}${n === 1 ? '' : 's'}`;
 }
 
-export function aed(v: number): string {
+export function inr(v: number): string {
   return `INR ${v.toLocaleString('en-US')}`;
 }
 
 /** Rough purchase price by asset type, so the financial figures look plausible */
 export const BASE_COST: Record<string, number> = {
-  Generator: 420000, Chiller: 380000, UPS: 160000, Forklift: 140000, 'Fire System': 95000, 'Air Conditioner': 18000, Laptop: 6500,
-  CCTV: 2400, Transformer: 520000, 'Solar Panel': 1200, AHU: 210000, 'Pallet Jack': 28000
+  Generator: 2400000, Chiller: 3500000, UPS: 1250000, Forklift: 1650000, 'Fire System': 620000, 'Air Conditioner': 145000, Laptop: 95000,
+  CCTV: 20000, Transformer: 1800000, 'Solar Panel': 42000, AHU: 780000, 'Pallet Jack': 320000
 };
 
 export function healthOf(asset: AssetRecord): number {
@@ -106,12 +106,13 @@ export function buildAsset360(asset: AssetRecord): A360View {
   const lastInspection = addDays(TODAY, -r(4, 70));
   const nextInspection = addDays(lastInspection, 90);
   const calibration = addDays(TODAY, r(15, 200));
-  const warrantyEnd = addDays(purchase, 365 * r(2, 5));
+  const sampleWarranty = sampleAssetByTag(asset.tag)?.warrantyEnd;
+  const warrantyEnd = sampleWarranty ? new Date(sampleWarranty) : addDays(purchase, 365 * r(2, 5));
   const warrantyDays = Math.round((warrantyEnd.getTime() - TODAY.getTime()) / 86400000);
   const amcEnd = addDays(TODAY, r(20, 330));
 
   // money
-  const cost = Math.round((BASE_COST[asset.type] ?? 50000) * (0.9 + r(0, 20) / 100));
+  const cost = sampleAssetByTag(asset.tag)?.cost ?? Math.round((BASE_COST[asset.type] ?? 50000) * (0.9 + r(0, 20) / 100));
   const usefulLife = asset.type === 'Laptop' || asset.type === 'CCTV' ? 5 : asset.type === 'Solar Panel' ? 25 : 15;
   const depreciated = Math.min(cost, Math.round((cost / usefulLife) * ageYears));
   const bookValue = disposed ? 0 : cost - depreciated;
@@ -180,10 +181,10 @@ export function buildAsset360(asset: AssetRecord): A360View {
     {
       key: 'financial', title: 'Financial', theme: 'teal', link: '/financial/acquisition-cost',
       items: [
-        { label: 'Acquisition Cost', value: aed(cost) },
-        { label: 'Depreciation', value: `${aed(depreciated)} (SL, ${usefulLife} yrs)` },
-        { label: 'Book Value', value: aed(bookValue) },
-        { label: 'Lifetime Cost (TCO)', value: aed(tco) }
+        { label: 'Acquisition Cost', value: inr(cost) },
+        { label: 'Depreciation', value: `${inr(depreciated)} (SL, ${usefulLife} yrs)` },
+        { label: 'Book Value', value: inr(bookValue) },
+        { label: 'Lifetime Cost (TCO)', value: inr(tco) }
       ]
     },
     {

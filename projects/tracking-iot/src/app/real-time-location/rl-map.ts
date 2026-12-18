@@ -29,7 +29,7 @@ interface Mover {
 
 /** Status colours (legend): live moving, live stationary, stale, low-confidence, offline / breach. */
 const COLOR = { moving: '#16a34a', stationary: '#2563eb', stale: '#d97706', lowconf: '#6b7280', offline: '#dc2626', breach: '#dc2626' };
-const ICONS: Record<string, LucideIconData> = { Forklift, Pump: Droplets, Generator: Zap, 'Tool Cart': Wrench, 'BLE Tag': Tag, gateway: Wifi, alert: TriangleAlert, other: Package };
+const ICONS: Record<string, LucideIconData> = { Forklift, Pump: Droplets, Generator: Zap, 'Pallet Jack': Forklift, Trolley: Package, 'Tool Cart': Wrench, 'BLE Tag': Tag, gateway: Wifi, alert: TriangleAlert, other: Package };
 
 function svgOf(data: LucideIconData, width = 2.2): string {
   const body = data.map(([tag, attrs]) => `<${tag} ${Object.entries(attrs).map(([k, v]) => `${k}="${v}"`).join(' ')}/>`).join('');

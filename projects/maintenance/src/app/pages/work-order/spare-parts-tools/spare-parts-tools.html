@@ -328,15 +328,15 @@
       <div class="row" style="grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr)">
         <section class="card">
           <h2 class="card-title mb"><lucide-icon [img]="Wallet" [size]="20" />Cost Summary</h2>
-          <ra-donut-chart [slices]="costSlices()" [centerValue]="aed(woCost())" centerLabel="Total Cost" [format]="fmtAed" [size]="180" />
+          <ra-donut-chart [slices]="costSlices()" [centerValue]="inr(woCost())" centerLabel="Total Cost" [format]="fmtAed" [size]="180" />
           <table class="tbl mt">
             <tbody>
-              <tr><td>Spare Parts</td><td class="num">{{ aed(partsCost(), 2) }}</td></tr>
-              <tr><td>Tools</td><td class="num">{{ aed(toolsCost(), 2) }}</td></tr>
-              <tr><td>Labor ({{ wo.laborHours }} h × INR {{ wo.laborRate }})</td><td class="num">{{ aed(laborCost, 2) }}</td></tr>
-              <tr><td>Other</td><td class="num">{{ aed(wo.otherCost, 2) }}</td></tr>
+              <tr><td>Spare Parts</td><td class="num">{{ inr(partsCost(), 2) }}</td></tr>
+              <tr><td>Tools</td><td class="num">{{ inr(toolsCost(), 2) }}</td></tr>
+              <tr><td>Labor ({{ wo.laborHours }} h × INR {{ wo.laborRate }})</td><td class="num">{{ inr(laborCost, 2) }}</td></tr>
+              <tr><td>Other</td><td class="num">{{ inr(wo.otherCost, 2) }}</td></tr>
             </tbody>
-            <tfoot><tr><td>Total Work Order Cost</td><td class="num">{{ aed(woCost(), 2) }}</td></tr></tfoot>
+            <tfoot><tr><td>Total Work Order Cost</td><td class="num">{{ inr(woCost(), 2) }}</td></tr></tfoot>
           </table>
         </section>
         <section class="card">
@@ -437,7 +437,7 @@
           @if (fe('warehouse')) { <span class="field-error">{{ fe('warehouse') }}</span> }
         </label>
       </div>
-      <div class="note"><lucide-icon [img]="Info" [size]="16" />Line total: {{ aed((+form().qtyPlanned || 0) * (+form().unitCost || 0), 2) }}</div>
+      <div class="note"><lucide-icon [img]="Info" [size]="16" />Line total: {{ inr((+form().qtyPlanned || 0) * (+form().unitCost || 0), 2) }}</div>
     </div>
     <div class="drawer-foot">
       <button type="button" class="btn btn-outline" (click)="drawer.set(false)">Cancel</button>

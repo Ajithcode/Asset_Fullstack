@@ -1,3 +1,4 @@
+import { sampleDay } from 'shared-ui';
 import { ShiftRecord, ShiftType } from '../../../people/shift/shift.model';
 
 /* DEMO MODE: the eight shifts from the approved design. */
@@ -46,7 +47,7 @@ export function initialShifts(): ShiftRecord[] {
       workingDays: [...workingDays],
       description: shiftType === 'On Call' ? 'Standby cover outside normal hours.' : shiftType === 'Flexible' ? 'Hours agreed with the supervisor.' : `${name} for maintenance crews.`,
       status: inactive ? 'Inactive' : 'Active',
-      effectiveFrom: '2024-01-01',
+      effectiveFrom: sampleDay(-1030),
       graceMinutes: 10,
       rotationPattern: shiftType === 'Rotational' ? '2 days on, 2 days off' : '',
       breaks: hours >= 8 ? [{ name: 'Lunch', start: '', minutes: 60 }, { name: 'Tea', start: '', minutes: 15 }] : hours ? [{ name: 'Tea', start: '', minutes: 15 }] : [],

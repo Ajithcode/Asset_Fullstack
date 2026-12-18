@@ -72,7 +72,7 @@ export class RoleAccessService {
     }
     stored.id = this.nextId();
     stored.createdOn = todayIso();
-    stored.createdBy = stored.createdBy || 'Sarah Ahmed';
+    stored.createdBy = stored.createdBy || 'Demo Admin';
     this.roles.update((list) => [...list, stored]);
     return of(stored);
   }

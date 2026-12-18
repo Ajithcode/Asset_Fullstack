@@ -317,7 +317,7 @@ export class AssetHierarchy {
     return `${hex(1, 8)}-${hex(2, 4)}-4${hex(3, 3)}-a${hex(4, 3)}-${hex(5, 8)}${hex(6, 4)}`;
   }
 
-  /** Text path of a node in the editable tree ("Head Office › Building A › …"). */
+  /** Text path of a node in the editable tree ("Riverside Plant › Production Block 1 › …"). */
   pathText(n: HierarchyNode): string {
     return this.lineage(n.id).slice(1).map((a) => a.name).join(' › ') || n.name;
   }

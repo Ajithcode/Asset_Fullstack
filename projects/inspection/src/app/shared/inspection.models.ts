@@ -123,6 +123,8 @@ export interface InspectionPlan extends InspectionAudit {
   /** 'Daily' | 'Weekly' | 'Monthly' | 'Quarterly' | 'Annually' */
   frequency: string;
   assetCount: number;
+  /** Site the plan runs at (one of the sample sites) */
+  siteName?: string;
   nextDueDate: string | null;
   inspectorName: string;
   checklistCode: string;

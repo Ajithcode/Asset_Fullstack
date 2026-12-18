@@ -1,5 +1,8 @@
+import { SAMPLE_ASSETS, SAMPLE_COMPANY, SAMPLE_SITES, mockOnly, sampleDateTime } from 'shared-ui';
+import type { SampleAsset } from 'shared-ui';
+
 /**
- * Asset Hierarchy views (static demo, review 4.5 / gap 11): location, organizational, physical and functional
+ * Asset Hierarchy views (shared sample dataset, review 4.5 / gap 11): location, organizational, physical and functional
  * structures are kept SEPARATE instead of one mixed tree.
  *  - Location: Site > Building > Floor > Room, read-only, owned by Administration › Location Master (LM).
  *  - Organizational: Organization > Department, read-only, owned by Administration › Organization Master (LM).
@@ -61,70 +64,63 @@ function a(name: string, tag: string, type: string, model: string, manufacturer:
   return { id: `v${++seq}`, level: 'Asset', name, code: tag, assetTag: tag, type, model, manufacturer, department, location, children: [] };
 }
 
-// Registered assets used by the views (same tags / names as the asset register).
-const GEN45 = () => a('Diesel Generator 250 kVA', 'GEN-00045', 'Generator', 'C250D6E', 'Caterpillar', 'Facilities', 'Head Office › Building A › Ground Floor › ER-101');
-const CHILLER = () => a('HVAC Chiller', 'HVAC-00112', 'Chiller', '30XA 400', 'Carrier', 'Facilities', 'Head Office › Building B › Roof › Roof Plant Deck');
-const AHU = () => a('Air Handling Unit', 'HVAC-00118', 'AHU', 'Performance CSAA', 'Trane', 'Facilities', 'Head Office › Building B › Level 1 › Plant Room');
-const FP56 = () => a('Fire Pump', 'FP-00056', 'Fire System', 'NKF 150', 'Grundfos', 'Safety', 'Head Office › Building A › Basement › Pump Room B1');
-const FP61 = () => a('Fire Alarm Panel', 'FP-00061', 'Fire Alarm', 'NFS2-3030', 'Honeywell', 'Safety', 'Head Office › Building A › Ground Floor › Security Room');
-const UPS81 = () => a('UPS 60 kVA', 'UPS-00081', 'UPS', '93PM 60', 'Eaton', 'IT', 'Head Office › Building A › Level 3 › Server Room');
-const IT189 = () => a('Laptop - Dell Latitude', 'IT-00189', 'Laptop', 'Latitude 5440', 'Dell', 'IT', 'Head Office › Building A › Level 3 › IT Office');
-const UPS78 = () => a('UPS 100 kVA', 'UPS-00078', 'UPS', 'Galaxy VS 100', 'Schneider Electric', 'IT', 'Data Center › Building A › Ground Floor › DC Room');
-const TRF67 = () => a('Transformer 1 MVA', 'TRF-00067', 'Transformer', 'RESIBLOC 1000', 'ABB', 'Engineering', 'Main Substation › Yard › Outdoor › Bay 1');
-const GEN52 = () => a('Gas Generator 500 kVA', 'GEN-00052', 'Generator', 'C500N5', 'Cummins', 'Engineering', 'Main Substation › Yard › Outdoor › Bay 2');
-const FLT21 = () => a('Forklift - Electric', 'FLT-00021', 'Forklift', '8FBE20', 'Toyota', 'Logistics', 'Warehouse › Main Warehouse › Ground › Aisle 4');
-const CCTV234 = () => a('CCTV Camera - Dome', 'CCTV-00234', 'CCTV', 'DS-2CD2143', 'Hikvision', 'Security', 'Building A › Ground Floor › Lobby');
+// Registered assets used by the views: the shared sample register (disposed assets are not part of the hierarchy).
+const LIVE = (): SampleAsset[] => SAMPLE_ASSETS.filter((x) => x.status !== 'Disposed');
+const assetNode = (x: SampleAsset): ViewNode =>
+  a(x.name, x.tag, x.type, x.model, x.manufacturer, x.department, `${x.siteName} › ${x.building} › ${x.floor} › ${x.zone}`);
 
-export const LOCATION_TREE: ViewNode = n('Root', 'All Sites', 'LM', [
-  n('Site', 'Head Office', 'HO', [
-    n('Building', 'Building A', 'HO-BA', [
-      n('Floor', 'Ground Floor', 'HO-BA-GF', [
-        n('Room', 'Electrical Room ER-101', 'HO-BA-GF-ER101', [GEN45()]),
-        n('Room', 'Security Room', 'HO-BA-GF-SEC', [FP61()]),
-      ]),
-      n('Floor', 'Basement', 'HO-BA-B1', [n('Room', 'Pump Room B1', 'HO-BA-B1-PR', [FP56()])]),
-      n('Floor', 'Level 3', 'HO-BA-L3', [
-        n('Room', 'Server Room', 'HO-BA-L3-SR', [UPS81()]),
-        n('Room', 'IT Office', 'HO-BA-L3-ITO', [IT189()]),
-      ]),
-    ]),
-    n('Building', 'Building B', 'HO-BB', [
-      n('Floor', 'Roof', 'HO-BB-RF', [n('Room', 'Roof Plant Deck', 'HO-BB-RF-PD', [CHILLER()])]),
-      n('Floor', 'Level 1', 'HO-BB-L1', [n('Room', 'Plant Room', 'HO-BB-L1-PR', [AHU()])]),
-    ]),
-  ]),
-  n('Site', 'Data Center', 'DC', [
-    n('Building', 'Building A', 'DC-BA', [n('Floor', 'Ground Floor', 'DC-BA-GF', [n('Room', 'DC Room', 'DC-BA-GF-DCR', [UPS78()])])]),
-  ]),
-  n('Site', 'Main Substation', 'MS', [
-    n('Building', 'Yard', 'MS-YD', [
-      n('Floor', 'Outdoor', 'MS-YD-OUT', [n('Room', 'Bay 1', 'MS-YD-B1', [TRF67()]), n('Room', 'Bay 2', 'MS-YD-B2', [GEN52()])]),
-    ]),
-  ]),
-  n('Site', 'Warehouse', 'WH', [
-    n('Building', 'Main Warehouse', 'WH-MW', [n('Floor', 'Ground', 'WH-MW-GF', [n('Room', 'Aisle 4', 'WH-MW-A4', [FLT21()])])]),
-  ]),
-]);
+const slug = (t: string) => t.replace(/[^A-Za-z0-9]+/g, '').toUpperCase();
 
-export const ORG_TREE: ViewNode = n('Root', 'All Organizations', 'LM', [
-  n('Organization', 'Asset360 Holdings', 'ORG-01', [
-    n('Department', 'Facilities', 'DEP-FAC', [GEN45(), CHILLER(), AHU()]),
-    n('Department', 'IT', 'DEP-IT', [UPS78(), UPS81(), IT189()]),
-    n('Department', 'Engineering', 'DEP-ENG', [TRF67(), GEN52()]),
-    n('Department', 'Safety', 'DEP-SAF', [FP56(), FP61()]),
-    n('Department', 'Security', 'DEP-SEC', [CCTV234()]),
-    n('Department', 'Logistics', 'DEP-LOG', [FLT21()]),
-  ]),
-]);
+function buildLocationTree(): ViewNode {
+  return n('Root', 'All Sites', 'LM', SAMPLE_SITES.map((site) => {
+    const inSite = LIVE().filter((x) => x.siteId === site.id);
+    const floors = [...new Set(inSite.map((x) => x.floor))];
+    return n('Site', site.name, site.code, [
+      n('Building', site.building, `${site.code}-B1`, floors.map((fl) => {
+        const onFloor = inSite.filter((x) => x.floor === fl);
+        const rooms = [...new Set(onFloor.map((x) => x.zone))];
+        return n('Floor', fl, `${site.code}-B1-${slug(fl)}`, rooms.map((z) =>
+          n('Room', z, `${site.code}-B1-${slug(fl)}-${slug(z)}`, onFloor.filter((x) => x.zone === z).map(assetNode))));
+      })),
+    ]);
+  }));
+}
 
-export const FUNCTIONAL_TREE: ViewNode = n('Root', 'All Functions', 'FE', [
-  n('Function', 'Power Supply & Backup', 'FN-PWR', [GEN45(), GEN52(), TRF67(), UPS78(), UPS81()]),
-  n('Function', 'Cooling & Ventilation', 'FN-HVAC', [CHILLER(), AHU()]),
-  n('Function', 'Life Safety', 'FN-SAFE', [FP56(), FP61()]),
-  n('Function', 'Surveillance', 'FN-SEC', [CCTV234()]),
-  n('Function', 'IT End-User Computing', 'FN-IT', [IT189()]),
-  n('Function', 'Material Handling', 'FN-MH', [FLT21()]),
-]);
+function buildOrgTree(): ViewNode {
+  const live = LIVE();
+  const depts = [...new Set(live.map((x) => x.department))].sort();
+  return n('Root', 'All Organizations', 'LM', [
+    n('Organization', SAMPLE_COMPANY.name, 'ORG-01', depts.map((d) => n('Department', d, `DEP-${slug(d).slice(0, 3)}`, live.filter((x) => x.department === d).map(assetNode)))),
+  ]);
+}
+
+/** Operational function served by each asset category. */
+const FUNCTION_OF: Record<string, [string, string]> = {
+  'Power Generation': ['Power Supply & Backup', 'FN-PWR'],
+  Electrical: ['Power Supply & Backup', 'FN-PWR'],
+  'Renewable Energy': ['Power Supply & Backup', 'FN-PWR'],
+  HVAC: ['Cooling & Ventilation', 'FN-HVAC'],
+  'Safety & Security': ['Life Safety', 'FN-SAFE'],
+  Security: ['Surveillance', 'FN-SEC'],
+  'IT Equipment': ['IT End-User Computing', 'FN-IT'],
+  'Material Handling': ['Material Handling', 'FN-MH'],
+};
+
+function buildFunctionalTree(): ViewNode {
+  const live = LIVE();
+  const fns = new Map<string, { code: string; assets: SampleAsset[] }>();
+  for (const x of live) {
+    const [name, code] = FUNCTION_OF[x.category] ?? [x.category, `FN-${slug(x.category).slice(0, 4)}`];
+    if (!fns.has(name)) fns.set(name, { code, assets: [] });
+    fns.get(name)!.assets.push(x);
+  }
+  return n('Root', 'All Functions', 'FE', [...fns].map(([name, v]) => n('Function', name, v.code, v.assets.map(assetNode))));
+}
+
+const EMPTY = (name: string, code: string) => n('Root', name, code);
+export const LOCATION_TREE: ViewNode = mockOnly(buildLocationTree, EMPTY('All Sites', 'LM'));
+export const ORG_TREE: ViewNode = mockOnly(buildOrgTree, EMPTY('All Organizations', 'LM'));
+export const FUNCTIONAL_TREE: ViewNode = mockOnly(buildFunctionalTree, EMPTY('All Functions', 'FE'));
 
 /** Read-only trees for the non-physical views (the Physical view is the editable asset tree on this page). */
 export const VIEW_TREES: Record<Exclude<HierarchyView, 'physical'>, ViewNode> = {
@@ -148,29 +144,32 @@ export interface HierarchyChange {
   source: DataSource;
 }
 
-export const HIERARCHY_HISTORY: HierarchyChange[] = [
+const GEN_A = SAMPLE_ASSETS[0];
+const UPS_A = SAMPLE_ASSETS.find((x) => x.typeKey === 'ups' && x.siteId === GEN_A.siteId) ?? SAMPLE_ASSETS[1];
+
+export const HIERARCHY_HISTORY: HierarchyChange[] = mockOnly(() => [
   {
-    date: '2026-11-28 10:42', tag: 'GEN-00045', name: 'Diesel Generator 250 kVA', change: 'Location Changed', hierarchy: 'Location',
-    from: 'Building A › Ground Floor › ER-102', to: 'Building A › Ground Floor › ER-101', by: 'Ahmed Basim', source: 'LM',
+    date: sampleDateTime(-13, '10:42').replace('T', ' '), tag: GEN_A.tag, name: GEN_A.name, change: 'Location Changed', hierarchy: 'Location',
+    from: `${GEN_A.building} › ${GEN_A.floor} › Zone D`, to: `${GEN_A.building} › ${GEN_A.floor} › ${GEN_A.zone}`, by: 'Kabir Shah', source: 'LM',
     note: 'Moved by Movement & Custody transfer. Physical parent (Standby Power System) unchanged.',
   },
   {
-    date: '2026-11-12 15:08', tag: 'BCH-00045', name: 'Battery Charger', change: 'Parent Changed', hierarchy: 'Physical',
-    from: 'UPS 60 kVA (UPS-00081)', to: 'Diesel Generator 250 kVA (GEN-00045)', by: 'Sara Ahmed', source: 'FE',
+    date: sampleDateTime(-29, '15:08').replace('T', ' '), tag: 'BCH-0001', name: 'Battery Charger', change: 'Parent Changed', hierarchy: 'Physical',
+    from: `${UPS_A.name} (${UPS_A.tag})`, to: `${GEN_A.name} (${GEN_A.tag})`, by: 'Isha Verma', source: 'FE',
     note: 'Charger re-wired to the generator starter batteries.',
   },
   {
-    date: '2026-10-30 09:15', tag: 'GEN-00045', name: 'Diesel Generator 250 kVA', change: 'Circular Link Blocked', hierarchy: 'Physical',
-    from: 'Diesel Generator 250 kVA', to: 'Engine Control Panel (ECP-00045)', by: 'System', source: 'BE',
-    note: 'Rejected: ECP-00045 is a descendant of GEN-00045, so it cannot become its parent.',
+    date: sampleDateTime(-42, '09:15').replace('T', ' '), tag: GEN_A.tag, name: GEN_A.name, change: 'Circular Link Blocked', hierarchy: 'Physical',
+    from: GEN_A.name, to: 'Engine Control Panel (ECP-0001)', by: 'System', source: 'BE',
+    note: `Rejected: ECP-0001 is a descendant of ${GEN_A.tag}, so it cannot become its parent.`,
   },
   {
-    date: '2026-09-18 11:30', tag: 'GEN-00045', name: 'Diesel Generator 250 kVA', change: 'Department Changed', hierarchy: 'Organizational',
-    from: 'Engineering', to: 'Facilities', by: 'HR sync (Organization Master)', source: 'EXT',
+    date: sampleDateTime(-84, '11:30').replace('T', ' '), tag: GEN_A.tag, name: GEN_A.name, change: 'Department Changed', hierarchy: 'Organizational',
+    from: 'Engineering', to: GEN_A.department, by: 'HR sync (Organization Master)', source: 'EXT',
     note: 'Department realigned in Organization Master; location and physical parent unchanged.',
   },
   {
-    date: '2026-08-04 08:55', tag: 'SYS-PWR-HO', name: 'Standby Power System', change: 'Node Created', hierarchy: 'Physical',
-    from: '–', to: 'All Systems', by: 'Sara Ahmed', source: 'FE', note: 'System node created for head office standby power.',
+    date: sampleDateTime(-130, '08:55').replace('T', ' '), tag: 'SYS-PWR-S01', name: 'Standby Power System', change: 'Node Created', hierarchy: 'Physical',
+    from: '–', to: 'All Systems', by: 'Isha Verma', source: 'FE', note: `System node created for ${GEN_A.siteName} standby power.`,
   },
-];
+], []);

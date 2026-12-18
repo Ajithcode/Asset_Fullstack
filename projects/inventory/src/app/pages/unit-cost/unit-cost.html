@@ -92,7 +92,7 @@
           <label class="field"><span class="field-label">Previous Unit Cost (INR)</span><input class="control" [value]="previousCost(r) === null ? '—' : num(previousCost(r)!, 2)" readonly /></label>
           <label class="field"><span class="field-label">Item Name</span><input class="control" [value]="r.name" readonly /></label>
           <label class="field"><span class="field-label">Effective Date <span class="req">*</span></span>
-            <input class="control" type="date" [class.invalid]="errors()['date']" [(ngModel)]="form.date" max="2026-12-01" />
+            <input class="control" type="date" [class.invalid]="errors()['date']" [(ngModel)]="form.date" [max]="todayIso" />
             @if (errors()['date']; as e) { <span class="field-error">{{ e }}</span> }</label>
           <label class="field"><span class="field-label">Valuation Method <span class="req">*</span></span>
             <select class="control" [class.invalid]="errors()['method']" [(ngModel)]="form.method">

@@ -125,7 +125,7 @@
             <div class="lookup">
               <label class="field-label" for="pv-lookup">Enter Asset ID / Serial No.</label>
               <div class="lookup-row">
-                <input id="pv-lookup" class="control" [(ngModel)]="lookup" (keydown.enter)="findAsset()" placeholder="e.g. A-000567" />
+                <input id="pv-lookup" class="control" [(ngModel)]="lookup" (keydown.enter)="findAsset()" placeholder="e.g. AST-0028" />
                 <button type="button" class="btn btn-primary lookup-btn" aria-label="Find asset" (click)="findAsset()"><lucide-icon [img]="icons.Search" [size]="20" /></button>
               </div>
             </div>

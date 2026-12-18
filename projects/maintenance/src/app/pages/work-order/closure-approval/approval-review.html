@@ -101,7 +101,7 @@
                       </tr>
                     } @empty { <tr><td colspan="9" class="empty">No labor entries.</td></tr> }
                   </tbody>
-                  <tfoot><tr><td colspan="7" class="right">Total Labor Cost</td><td colspan="2" class="num">{{ aed(laborTotal(), 2) }}</td></tr></tfoot>
+                  <tfoot><tr><td colspan="7" class="right">Total Labor Cost</td><td colspan="2" class="num">{{ inr(laborTotal(), 2) }}</td></tr></tfoot>
                 </table>
               </div>
             </section>
@@ -136,7 +136,7 @@
                       </tr>
                     } @empty { <tr><td colspan="8" class="empty">No materials used.</td></tr> }
                   </tbody>
-                  <tfoot><tr><td colspan="6" class="right">Total Material Cost</td><td colspan="2" class="num">{{ aed(materialTotal(), 2) }}</td></tr></tfoot>
+                  <tfoot><tr><td colspan="6" class="right">Total Material Cost</td><td colspan="2" class="num">{{ inr(materialTotal(), 2) }}</td></tr></tfoot>
                 </table>
               </div>
             </section>
@@ -171,7 +171,7 @@
                       </tr>
                     } @empty { <tr><td colspan="8" class="empty">No tools or equipment.</td></tr> }
                   </tbody>
-                  <tfoot><tr><td colspan="6" class="right">Total Tool Cost</td><td colspan="2" class="num">{{ aed(toolTotal(), 2) }}</td></tr></tfoot>
+                  <tfoot><tr><td colspan="6" class="right">Total Tool Cost</td><td colspan="2" class="num">{{ inr(toolTotal(), 2) }}</td></tr></tfoot>
                 </table>
               </div>
             </section>
@@ -182,15 +182,15 @@
             <section class="card card--flush rv-card">
               <div class="card-head"><h2 class="card-title"><lucide-icon [img]="icons.Coins" [size]="20" />Cost Summary</h2></div>
               <dl class="cost-list">
-                <dt>Labor Cost</dt><dd>{{ aed(laborTotal(), 2) }}</dd>
-                <dt>Material Cost</dt><dd>{{ aed(materialTotal(), 2) }}</dd>
-                <dt>Tool / Equipment Cost</dt><dd>{{ aed(toolTotal(), 2) }}</dd>
+                <dt>Labor Cost</dt><dd>{{ inr(laborTotal(), 2) }}</dd>
+                <dt>Material Cost</dt><dd>{{ inr(materialTotal(), 2) }}</dd>
+                <dt>Tool / Equipment Cost</dt><dd>{{ inr(toolTotal(), 2) }}</dd>
                 <dt>Other Cost <lucide-icon [img]="icons.Info" [size]="14" title="Contractor call-out and miscellaneous charges" /></dt>
                 <dd>
                   <span class="other-input">INR <input type="number" min="0" aria-label="Other cost" [disabled]="locked" [ngModel]="otherCost()" (ngModelChange)="otherCost.set(+$event >= 0 ? +$event : 0)" /></span>
                 </dd>
               </dl>
-              <div class="cost-total"><span>Total Work Order Cost</span><strong>{{ aed(total(), 2) }}</strong></div>
+              <div class="cost-total"><span>Total Work Order Cost</span><strong>{{ inr(total(), 2) }}</strong></div>
             </section>
 
             <!-- Cost allocation -->
@@ -424,7 +424,7 @@
               <input class="control" type="number" min="0" step="0.25" name="overtime" [class.invalid]="lineSubmitted && lineErrors()['overtime']" [(ngModel)]="line.overtime" />
               @if (lineSubmitted && lineErrors()['overtime']) { <span class="field-error">Enter 0 or more.</span> }
             </label>
-            <p class="span-2 cell-sub">Labor cost: {{ aed(((+(line.regular ?? 0)) + (+(line.overtime ?? 0))) * (+(line.rate ?? 0)), 2) }}</p>
+            <p class="span-2 cell-sub">Labor cost: {{ inr(((+(line.regular ?? 0)) + (+(line.overtime ?? 0))) * (+(line.rate ?? 0)), 2) }}</p>
           }
           @case ('material') {
             <label class="field">
@@ -442,7 +442,7 @@
               <input class="control" type="number" min="0" name="unitCost" [class.invalid]="lineSubmitted && lineErrors()['unitCost']" [(ngModel)]="line.unitCost" />
               @if (lineSubmitted && lineErrors()['unitCost']) { <span class="field-error">Enter a cost of 0 or more.</span> }
             </label>
-            <p class="span-2 cell-sub">Line cost: {{ aed((+(line.qty ?? 0)) * (+(line.unitCost ?? 0)), 2) }}</p>
+            <p class="span-2 cell-sub">Line cost: {{ inr((+(line.qty ?? 0)) * (+(line.unitCost ?? 0)), 2) }}</p>
           }
           @default {
             <label class="field">
@@ -459,7 +459,7 @@
               <input class="control" type="number" min="0" name="rate" [class.invalid]="lineSubmitted && lineErrors()['rate']" [(ngModel)]="line.rate" />
               @if (lineSubmitted && lineErrors()['rate']) { <span class="field-error">Enter a rate of 0 or more.</span> }
             </label>
-            <p class="span-2 cell-sub">Cost: {{ aed((+(line.hours ?? 0)) * (+(line.rate ?? 0)), 2) }}</p>
+            <p class="span-2 cell-sub">Cost: {{ inr((+(line.hours ?? 0)) * (+(line.rate ?? 0)), 2) }}</p>
           }
         }
       </div>

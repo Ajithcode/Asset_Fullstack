@@ -191,7 +191,7 @@
           @if (tried() && !form().document.trim()) { <span class="field-error">Document is required</span> }
         </label>
         <label class="field"><span class="field-label">Related Record</span>
-          <input class="control" [ngModel]="form().record" (ngModelChange)="setForm('record', $event)" placeholder="e.g. AST-000873 (Asset)" />
+          <input class="control" [ngModel]="form().record" (ngModelChange)="setForm('record', $event)" placeholder="e.g. AST-0002 (Asset)" />
         </label>
         <div class="form-section">Signers (signing order)</div>
         @for (s of form().signers; track $index; let i = $index) {

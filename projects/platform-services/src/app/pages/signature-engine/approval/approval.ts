@@ -209,7 +209,7 @@ export class ApprovalPage {
       id: `APR-2026-${String(max + 1).padStart(4, '0')}`, document: doc, docTitle: doc.replace(/\.pdf$/i, '').replace(/[_-]+/g, ' '),
       module: f.module, workflow: f.workflow, approver: f.approver, due, pages: 1, status: 'Pending', stampAt: due,
       steps: [
-        { label: 'Submitted', by: 'Rex', at: now.replace(/ \d{4}/, ''), state: 'done' },
+        { label: 'Submitted', by: 'Isha Verma', at: now.replace(/ \d{4}/, ''), state: 'done' },
         { label: 'Approval', by: f.approver.split(' ')[0]!, state: 'current', note: 'Pending' },
         { label: 'Completed', by: '', state: 'todo' }
       ]

@@ -1,4 +1,4 @@
-import { SAMPLE_ASSETS, SAMPLE_WORK_ORDER_COUNTS, mockOnly, sampleDay } from 'shared-ui';
+import { SAMPLE_ASSETS, SAMPLE_WORK_ORDER_COUNTS, mockOnly, sampleDay, sampleStamp, sampleIso } from 'shared-ui';
 
 /** Seed data for Work Order – Create / Schedule (designs: Work Order Dashboard + Work Order Scheduling Dashboard). */
 
@@ -163,7 +163,7 @@ export const TECHNICIANS: Technician[] = [
   { name: 'Rohan Desai', empId: 'EMP-0110', role: 'HVAC Lead Technician', available: true },
   { name: 'Isha Verma', empId: 'EMP-0124', role: 'HVAC Technician', available: true },
   { name: 'Kabir Shah', empId: 'EMP-0142', role: 'HVAC Technician', available: true },
-  { name: 'Vikram Joshi', empId: 'EMP-0178', role: 'HVAC Technician', available: true },
+  { name: 'Harsh Vyas', empId: 'EMP-0178', role: 'HVAC Technician', available: true },
   { name: 'Aarav Mehta', empId: 'EMP-0201', role: 'Mechanical Technician', available: true },
   { name: 'Sanjay Patil', empId: 'EMP-0215', role: 'Mechanical Technician', available: false }
 ];
@@ -192,7 +192,7 @@ export const SEED_PARTS: PartRow[] = [
 
 // Design 1 shows 29 Nov; the planned day is moved to Tue 01 Dec so the draft lands in the design's calendar week.
 export const SEED_DRAFT: DraftWo = {
-  no: 'WO-2026-00039',
+  no: 'WO-0039',
   title: 'Air Handling Unit – Cooling Issue',
   type: 'Corrective (Breakdown)',
   priority: 'High',
@@ -200,11 +200,11 @@ export const SEED_DRAFT: DraftWo = {
   status: 'Scheduled',
   source: 'Issue Report',
   location: ASSETS[0] ? ASSETS[0].location : '',
-  dueBy: '2026-12-02T18:00',
+  dueBy: sampleIso(1, '18:00'),
   description: 'The air handling unit is not cooling and showing high filter pressure. Requires inspection, filter cleaning and performance check.',
   assetId: ASSETS[0] ? ASSETS[0].id : '',
-  plannedStart: '2026-12-01T09:00',
-  plannedEnd: '2026-12-01T17:00',
+  plannedStart: sampleIso(0, '09:00'),
+  plannedEnd: sampleIso(0, '17:00'),
   team: 'HVAC Maintenance Team',
   technician: 'Rohan Desai',
   additional: ['Isha Verma'],
@@ -221,8 +221,8 @@ export const SEED_DRAFT: DraftWo = {
   laborRate: 250,
   toolsCost: 350,
   vendorFee: 1205,
-  createdAt: '27 Nov 2026, 10:15 by Rex Kumar',
-  scheduledAt: '27 Nov 2026, 10:20'
+  createdAt: `${sampleStamp(0, '10:15')} by Isha Verma`,
+  scheduledAt: sampleStamp(-4, '10:20')
 };
 
 /** Blank draft used after a work order is created (number is set by the page) */
@@ -235,19 +235,19 @@ export const BLANK_DRAFT: Omit<DraftWo, 'no' | 'createdAt'> = {
 
 export const SEED_CLOSURE: Closure = {
   notes: 'Work completed. Filters replaced, coil cleaned, belt tension adjusted. Test run ok. Unit operating normally.',
-  actualStart: '2026-11-29T09:10',
-  actualEnd: '2026-11-29T16:35',
+  actualStart: sampleIso(-2, '09:10'),
+  actualEnd: sampleIso(-2, '16:35'),
   finalStatus: 'Completed',
   attachment: 'Service_Report.pdf',
   approval: 'Approved'
 };
 
 export const CAL_EVENTS: CalEvent[] = [
-  { no: 'PM-000983', title: 'AHU Service', start: '2026-12-02T10:00', end: '2026-12-02T13:00', tone: 'blue' },
-  { no: 'WO-014521', title: 'Pump Overhaul', start: '2026-12-04T14:00', end: '2026-12-04T17:00', tone: 'green' },
-  { no: 'PM-000977', title: 'Generator Load Test', start: '2026-11-26T08:00', end: '2026-11-26T11:00', tone: 'blue' },
-  { no: 'WO-014498', title: 'Cooling Tower Fan', start: '2026-12-08T13:00', end: '2026-12-08T16:00', tone: 'green' },
-  { no: 'PM-000990', title: 'Chiller Quarterly PM', start: '2026-12-10T09:00', end: '2026-12-10T15:00', tone: 'blue' }
+  { no: 'PM-000983', title: 'AHU Service', start: sampleIso(1, '10:00'), end: sampleIso(1, '13:00'), tone: 'blue' },
+  { no: 'WO-014521', title: 'Pump Overhaul', start: sampleIso(3, '14:00'), end: sampleIso(3, '17:00'), tone: 'green' },
+  { no: 'PM-000977', title: 'Generator Load Test', start: sampleIso(-5, '08:00'), end: sampleIso(-5, '11:00'), tone: 'blue' },
+  { no: 'WO-014498', title: 'Cooling Tower Fan', start: sampleIso(7, '13:00'), end: sampleIso(7, '16:00'), tone: 'green' },
+  { no: 'PM-000990', title: 'Chiller Quarterly PM', start: sampleIso(9, '09:00'), end: sampleIso(9, '15:00'), tone: 'blue' }
 ];
 
 export const CAL_HOURS = [8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18];

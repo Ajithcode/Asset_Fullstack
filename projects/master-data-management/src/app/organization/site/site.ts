@@ -29,8 +29,7 @@ type SortKey = 'name' | 'code';
 
 const EMPTY_FILTERS: SiteFilters = { search: '', status: '', siteType: '', businessUnit: '' };
 const COUNTRY_SHORT: Record<string, string> = {
-  'United Arab Emirates': 'India',
-  'Saudi Arabia': 'KSA',
+  India: 'India',
   'United Kingdom': 'UK',
   'United States': 'USA'
 };

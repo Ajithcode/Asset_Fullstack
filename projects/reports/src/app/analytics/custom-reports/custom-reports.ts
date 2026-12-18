@@ -11,7 +11,7 @@ import { LibrarySort, ReportLibrary } from './report-library/report-library';
 import { previewSignature } from './report-preview/report-preview';
 import { RA_MODULES, SCHEDULES } from './custom-reports.data';
 import { CustomReport, ReportStatus, ReportVisibility } from './custom-reports.model';
-import { CustomReportOwner, CustomReportsService, apiError, cloneReport, dubaiNow } from './custom-reports.service';
+import { CustomReportOwner, CustomReportsService, apiError, cloneReport, istNow } from './custom-reports.service';
 
 type UpdatedRange = '' | '1' | '7' | '30' | 'older';
 
@@ -161,7 +161,7 @@ export class CustomReportsPage extends AnalyticsPage implements OnInit {
 
   /** Local part of the filtering: the Last Updated range and the favourites-first order. */
   refilter(): void {
-    const now = new Date(`${dubaiNow()}:00Z`).getTime();
+    const now = new Date(`${istNow()}:00Z`).getTime();
     const list = this.service.reports.filter((r) => {
       if (this.updated) {
         const days = (now - new Date(`${r.updatedAt}:00Z`).getTime()) / 86_400_000;
@@ -272,7 +272,7 @@ export class CustomReportsPage extends AnalyticsPage implements OnInit {
   exportData(r: CustomReport): void {
     this.service.exportData(r.id, 'xlsx').subscribe({
       next: (blob) => {
-        download(blob, `${r.name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}-${dubaiNow().slice(0, 10)}.xlsx`);
+        download(blob, `${r.name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}-${istNow().slice(0, 10)}.xlsx`);
         this.notify(`Exported “${r.name}” data.`);
       },
       error: (err) => this.notify(apiError(err, 'Could not export the report data. Make sure the report is complete.'))
@@ -414,7 +414,7 @@ export class CustomReportsPage extends AnalyticsPage implements OnInit {
     }
     this.service.exportTemplates(reports.map((r) => r.id)).subscribe({
       next: (blob) => {
-        download(blob, `custom-reports-${dubaiNow().slice(0, 10)}.json`);
+        download(blob, `custom-reports-${istNow().slice(0, 10)}.json`);
         this.notify(`Exported ${reports.length} report${reports.length === 1 ? '' : 's'} as JSON (current filters).`);
       },
       error: (err) => this.notify(apiError(err, 'Could not export the reports.'))

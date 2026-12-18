@@ -1,5 +1,5 @@
 import type { AnalyticsQuery, FilterOptionDto, KpiDto, PeriodDto, SeriesDto } from './analytics-api.service';
-import { siteIdOf } from 'shared-ui';
+import { SAMPLE_ASSETS, SAMPLE_PEOPLE, SAMPLE_TECHNICIANS, mockOnly, siteIdOf } from 'shared-ui';
 
 // STATIC DEMO: building blocks for the Report Analytics responses (asset-performance, maintenance-analytics,
 // inspection-analytics, production-analytics) that AnalyticsApiService serves without a backend. Everything is
@@ -73,13 +73,21 @@ export const DEMO_SITES: DemoSite[] = [
 
 export const DEMO_ORGANIZATIONS = [...new Set(DEMO_SITES.map((s) => s.org))];
 
-export const DEMO_CATEGORIES = ['HVAC', 'Power & Electrical', 'Machinery', 'Vehicles', 'Facilities', 'IT Equipment', 'Safety & PPE'];
+/** The asset categories of the shared sample register (HVAC, Electrical, Power Generation, ...). */
+export const DEMO_CATEGORIES: string[] = mockOnly(() => [...new Set(SAMPLE_ASSETS.map((a) => a.category))].sort(), [] as string[]);
 
 export const DEMO_ASSET_TYPES = ['Rotating Equipment', 'Static Equipment', 'Mobile Equipment', 'Electrical Equipment', 'IT & Electronics'];
 
-export const DEMO_TECHNICIANS = ['Rahul Mehta', 'Ahmed Khan', 'Rohan Desai', 'Rohan Desai', 'Michael Chen', 'Daniel Tan', 'Meera Iyer', 'Vikram Iyer'];
+/** Equipment class of each sample asset category. */
+const TYPE_OF_CATEGORY: Record<string, string> = {
+  HVAC: 'Rotating Equipment', Electrical: 'Electrical Equipment', 'Power Generation': 'Electrical Equipment', 'Renewable Energy': 'Electrical Equipment',
+  'Material Handling': 'Mobile Equipment', 'IT Equipment': 'IT & Electronics', Security: 'IT & Electronics', 'Safety & Security': 'Static Equipment'
+};
 
-export const DEMO_INSPECTORS = ['Neha Kulkarni', 'Vikram Joshi', 'Lisa Wong', 'Isha Verma', 'Sanjay Patil', 'Kabir Shah'];
+/** People who do maintenance work, and who inspect, from the shared sample staff. */
+export const DEMO_TECHNICIANS: string[] = mockOnly(() => (SAMPLE_TECHNICIANS.length ? SAMPLE_TECHNICIANS : ['Rohan Desai']), [] as string[]);
+
+export const DEMO_INSPECTORS: string[] = mockOnly(() => SAMPLE_PEOPLE.filter((p) => ['Quality', 'Safety', 'Facilities', 'Maintenance'].includes(p.department)).map((p) => p.name), [] as string[]);
 
 /** FilterOptionDto list for plain labels (the API matches names as well as ids). */
 export function options(labels: readonly string[]): FilterOptionDto[] {
@@ -108,50 +116,35 @@ export interface DemoAsset {
   plannedHoursYear: number;
 }
 
-const MODELS: Record<string, { names: string[]; type: string }> = {
-  'HVAC': { names: ['Chiller Unit 250TR', 'AHU', 'Cooling Tower', 'Split AC Package', 'FCU Bank'], type: 'Rotating Equipment' },
-  'Power & Electrical': { names: ['Diesel Generator 500kVA', 'Main LV Panel', 'Transformer 1MVA', 'UPS 80kVA', 'Solar Inverter'], type: 'Electrical Equipment' },
-  'Machinery': { names: ['CNC Lathe', 'Air Compressor 75kW', 'Hydraulic Press', 'Industrial Mixer', 'Conveyor Line'], type: 'Rotating Equipment' },
-  'Vehicles': { names: ['Toyota Hilux Pickup', 'Forklift 3T', 'Nissan Urvan Van', 'Mitsubishi Canter Truck', 'Reach Truck'], type: 'Mobile Equipment' },
-  'Facilities': { names: ['Passenger Lift', 'Fire Pump Set', 'Loading Dock Leveller', 'Water Tank System', 'Boom Barrier'], type: 'Static Equipment' },
-  'IT Equipment': { names: ['Core Network Switch', 'Rack Server', 'Storage Array', 'Edge Gateway', 'Access Controller'], type: 'IT & Electronics' },
-  'Safety & PPE': { names: ['Gas Detector Kit', 'Breathing Apparatus', 'Fall Arrest System', 'Fire Suppression Unit', 'Eye Wash Station'], type: 'Static Equipment' }
-};
-
-function buildAssets(count: number): DemoAsset[] {
-  const out: DemoAsset[] = [];
-  for (let i = 0; i < count; i++) {
-    const category = DEMO_CATEGORIES[i % DEMO_CATEGORIES.length];
-    const model = MODELS[category];
-    const site = DEMO_SITES[(i * 3 + Math.floor(i / 7)) % DEMO_SITES.length];
-    // A few weak assets, most in the good / excellent bands
-    const r = rnd(i, 1);
-    const health = Math.round(r < 0.08 ? 22 + rnd(i, 2) * 16 : r < 0.25 ? 42 + rnd(i, 2) * 17 : 62 + rnd(i, 2) * 36);
-    const utilization = round1(clamp(35 + rnd(i, 3) * 55 - (health < 40 ? 15 : 0), 5, 97));
-    const availability = round1(clamp(86 + health * 0.12 + rnd(i, 4) * 3, 80, 99.8));
+function buildAssets(): DemoAsset[] {
+  return SAMPLE_ASSETS.map((a, i) => {
+    const site = DEMO_SITES.find((x) => x.name === a.siteName) ?? DEMO_SITES[0];
+    const health = a.health;
+    const down = a.status === 'Under Maintenance' || a.status === 'In Repair';
+    const utilization = round1(clamp(a.utilization || 35 + rnd(i, 3) * 40, 5, 97));
+    const availability = round1(clamp((down ? 80 : 86) + health * 0.12 + rnd(i, 4) * 3, 70, 99.8));
     const mtbfHours = Math.round(600 + health * 28 + rnd(i, 5) * 500);
     const mttrHours = round1(2 + (100 - health) * 0.08 + rnd(i, 6) * 2);
-    out.push({
+    return {
       id: `a-${1000 + i}`,
-      assetId: `AST-${site.code}-${String(101 + i * 7).padStart(4, '0')}`,
-      assetName: `${model.names[i % model.names.length]} ${String.fromCharCode(65 + (i % 6))}-${10 + (i % 23)}`,
-      category,
-      assetType: i % 11 === 5 ? DEMO_ASSET_TYPES[(i + 2) % DEMO_ASSET_TYPES.length] : model.type,
+      assetId: a.tag,
+      assetName: a.name,
+      category: a.category,
+      assetType: TYPE_OF_CATEGORY[a.category] ?? 'Static Equipment',
       site,
       health,
       utilization,
       availability,
       mtbfHours,
       mttrHours,
-      failuresYear: Math.max(0, Math.round(8760 / mtbfHours * (0.6 + rnd(i, 7) * 0.6))),
+      failuresYear: Math.max(0, Math.round((8760 / mtbfHours) * (0.6 + rnd(i, 7) * 0.6))),
       plannedHoursYear: Math.round(24 + rnd(i, 8) * 60)
-    });
-  }
-  return out;
+    };
+  });
 }
 
 /** The demo asset register every analytics page reads. */
-export const DEMO_ASSETS: DemoAsset[] = buildAssets(126);
+export const DEMO_ASSETS: DemoAsset[] = mockOnly(() => buildAssets(), [] as DemoAsset[]);
 
 /** '' and "All …" values mean no filter. */
 function filterOf(value: unknown): string {

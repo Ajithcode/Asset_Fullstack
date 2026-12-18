@@ -6,6 +6,7 @@ import {
   LucideIconData, Monitor, Printer, Projector, Server, Smartphone, TriangleAlert, Tv, Wifi
 } from 'lucide-angular';
 import { Crumb, Tone } from '../../kit';
+import { rdIso } from 'shared-ui';
 
 export const AA_BASE = '/audit-compliance/asset-audit';
 export const AA_CRUMBS: Crumb[] = [
@@ -14,7 +15,7 @@ export const AA_CRUMBS: Crumb[] = [
 ];
 
 /** Fixed "today" of the sample data */
-export const AA_TODAY = '2026-12-02';
+export const AA_TODAY = rdIso('2026-12-02');
 export const AA_USER = 'Demo Admin';
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -104,12 +105,12 @@ export const ASSET_TEMPLATES: AssetTemplate[] = [
   { kind: 'phone', name: 'IP Desk Phone Cisco 8845', category: 'IT Equipment' }
 ];
 
-export const HQ_LOCATIONS = ['IT - Floor 16', 'Admin - Floor 16', 'Meeting Room 1', 'IT - IDF 16-A', 'Finance - Floor 15', 'HR - Floor 15', 'Reception - Floor 14'];
+export const HQ_LOCATIONS = ['Riverside Plant - Plant Room', 'Riverside Plant - Production Hall', 'Central Warehouse - Bay 1', 'Central Warehouse - Dock Area', 'Tech Park Office - Floor 1', 'Tech Park Office - Floor 2', 'Tech Park Office - Reception'];
 export const PEOPLE = ['Rohan Desai', 'Demo Admin', 'Isha Verma', 'Meera Iyer', 'Isha Verma', 'Rohan Desai', 'Isha Verma', 'Facility Team', 'IT Team'];
 
-/** "A-000567" style asset ID */
+/** "AST-0028" style asset ID */
 export function assetId(n: number): string {
-  return `A-${String(n).padStart(6, '0')}`;
+  return `AST-${String((n % 60) + 1).padStart(4, '0')}`;
 }
 
 /* ---------- audit status pill ---------- */

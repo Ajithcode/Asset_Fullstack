@@ -10,6 +10,7 @@ import { AC_CRUMB, Aa2Modal, Aa2Pager, downloadPdf, isoDateLabel, pageRows } fro
 import {
   FREQUENCIES, GROUPS, GroupKey, ME, OVERDUE_ITEMS, Report, ReportStatus, ReportType, ReportsTab, STATUSES, TEMPLATES, TREND_LABELS, TYPES, buildReports
 } from './reports.data';
+import { sampleDay } from 'shared-ui';
 
 const GROUP_ICONS: Record<GroupKey, LucideIconData> = {
   audit: ClipboardList, compliance: ShieldCheck, certification: Award, permit: TriangleAlert, inspection: UserSearch, capa: Cog,
@@ -116,7 +117,7 @@ export class AcReportsPage {
   /* ----- KPIs ----- */
   protected readonly kpis = computed<Kpi[]>(() => {
     const rows = this.reports();
-    const thisMonth = rows.filter((r) => r.lastGenerated.startsWith('2026-11')).length;
+    const thisMonth = rows.filter((r) => r.lastGenerated >= sampleDay(-24)).length;
     const next = rows.map((r) => r.nextDue).filter((d): d is string => !!d).sort()[0];
     return [
       { label: 'Total Reports', value: num(rows.length), icon: ClipboardList, tone: 'purple' },
@@ -152,7 +153,7 @@ export class AcReportsPage {
   /* ----- modals ----- */
   protected readonly modal = signal<'generate' | 'schedule' | 'settings' | 'full' | 'delete' | null>(null);
   protected readonly genForm = signal<GenerateForm>(this.emptyGen());
-  protected readonly schedForm = signal<ScheduleForm>({ id: 'RPT-1001', frequency: 'Weekly', nextDue: '2026-12-07', recipients: 'compliance@asset360.local' });
+  protected readonly schedForm = signal<ScheduleForm>({ id: 'RPT-1001', frequency: 'Weekly', nextDue: sampleDay(7), recipients: 'compliance@asset360.local' });
   protected readonly config = signal({ format: 'PDF', logo: true, emailOnGenerate: true, keep: '12 months' });
   protected readonly deleteId = signal<string | null>(null);
 
@@ -232,7 +233,7 @@ export class AcReportsPage {
 
   /* Generate */
   private emptyGen(): GenerateForm {
-    return { name: '', group: 'compliance', type: 'Summary', from: '2026-11-01', to: todayIso() };
+    return { name: '', group: 'compliance', type: 'Summary', from: sampleDay(-24), to: todayIso() };
   }
 
   protected openGenerate(t?: { name: string; group: GroupKey; type: ReportType }): void {
@@ -271,7 +272,7 @@ export class AcReportsPage {
     this.menuId.set(null);
     const target = r ?? this.selected();
     this.schedForm.set({
-      id: target?.id ?? this.reports()[0].id, frequency: target?.schedule ?? 'Weekly', nextDue: target?.nextDue ?? '2026-12-07', recipients: 'compliance@asset360.local'
+      id: target?.id ?? this.reports()[0].id, frequency: target?.schedule ?? 'Weekly', nextDue: target?.nextDue ?? sampleDay(7), recipients: 'compliance@asset360.local'
     });
     this.modal.set('schedule');
   }

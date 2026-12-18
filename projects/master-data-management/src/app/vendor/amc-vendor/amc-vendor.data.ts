@@ -1,27 +1,19 @@
 import { blankVendorBase } from '../vendor.data';
 import { AmcVendorRecord } from './amc-vendor.model';
 
-export const AMC_ASSET_TYPES = [
-  'Network Equipment', 'Machinery', 'HVAC', 'Elevators', 'Communication Systems', 'Fire Safety', 'Power & UPS',
-  'Security Systems', 'IT Hardware', 'Vehicles', 'Generators', 'Pumps & Compressors'
-];
+export const AMC_ASSET_TYPES = ['Generators', 'HVAC', 'Power & UPS', 'Fire Safety', 'Security Systems', 'IT Hardware', 'Vehicles'];
 export const CONTRACT_TYPES = ['Comprehensive AMC', 'Non-Comprehensive AMC', 'Preventive Maintenance', 'Support & Maintenance', 'On-call Support', 'Warranty Extension'];
 export const BILLING_CYCLES = ['Monthly', 'Quarterly', 'Half-yearly', 'Yearly', 'Upfront'];
 
 // Asset types on the Asset Model page that each AMC asset type usually covers
 export const MODEL_TYPES_FOR: Record<string, string[]> = {
-  'Network Equipment': ['Network Switch', 'Access Point', 'Router', 'Firewall', 'Wireless Controller'],
-  Machinery: ['Generator', 'CNC Machine', 'Compressor', 'Conveyor', 'Lathe', 'Injection Moulding Machine'],
-  HVAC: ['Air Conditioner', 'Chiller', 'Cooling Tower', 'Fan Coil Unit'],
-  Elevators: ['Elevator'],
-  'Communication Systems': ['Mobile Device'],
-  'Fire Safety': ['Fire Extinguisher', 'Fire Alarm Panel'],
-  'Power & UPS': ['UPS', 'Transformer', 'Distribution Panel'],
-  'Security Systems': ['CCTV Camera'],
-  'IT Hardware': ['Laptop', 'Desktop', 'Server', 'Printer', 'Monitor', 'Storage Array'],
-  Vehicles: ['Forklift', 'Reach Truck', 'Pickup Truck', 'Van', 'Bus'],
   Generators: ['Generator'],
-  'Pumps & Compressors': ['Pump', 'Compressor']
+  HVAC: ['Air Conditioner', 'Chiller', 'AHU'],
+  'Power & UPS': ['UPS', 'Transformer', 'Solar Panel'],
+  'Fire Safety': ['Fire Alarm Panel', 'Fire Pump'],
+  'Security Systems': ['CCTV Camera'],
+  'IT Hardware': ['Laptop'],
+  Vehicles: ['Forklift', 'Pallet Jack', 'Trolley']
 };
 
 function addYears(date: string, years: number): string {

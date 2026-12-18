@@ -1,4 +1,5 @@
 import { CP_TODAY, ThumbKind, addDays, isoLabel, seeded, shuffle, spread } from '../cp-common';
+import { rdIso, mockOnly } from 'shared-ui';
 
 export type PaStatus = 'Open' | 'Planned' | 'In Progress' | 'Overdue' | 'Closed';
 export type PaPriority = 'High' | 'Medium' | 'Low';
@@ -59,7 +60,7 @@ export interface PaForm {
 
 export const EMPTY_PA_FORM: PaForm = {
   title: '', description: '', source: 'Audit Finding', category: 'Safety', priority: '', status: 'Planned', due: addDays(CP_TODAY, 30),
-  owner: 'Facilities Team', asset: '', location: 'Block A, Level 2'
+  owner: 'Facilities Team', asset: '', location: 'Riverside Plant – Production Hall'
 };
 
 const STEP_TEXT = ['Risk identified', 'Action planned', 'Implementation completed', 'Action closed'];
@@ -77,9 +78,9 @@ function make(s: Seed): PreventiveAction {
 const DESIGN_ROWS: PreventiveAction[] = [
   make({
     id: 'PA-2026-0081', title: 'Review fire extinguisher locations', source: 'Audit Finding', category: 'Safety', priority: 'High', status: 'In Progress',
-    description: 'Review fire extinguisher locations and ensure availability in all critical areas.', due: '2026-11-30', owner: 'Facilities Team',
+    description: 'Review fire extinguisher locations and ensure availability in all critical areas.', due: rdIso('2026-11-30'), owner: 'Facilities Team',
     kind: 'shield', assetKind: 'extinguisher', asset: 'Fire Extinguishers – Block A', location: 'Block A, all levels',
-    stepDates: ['2026-11-18', '2026-11-21', '2026-11-24', '2026-11-30'], stage: 2,
+    stepDates: [rdIso('2026-11-18'), rdIso('2026-11-21'), rdIso('2026-11-24'), rdIso('2026-11-30')], stage: 2,
     actions: [
       { label: 'Confirm locations on site', done: true }, { label: 'Update inventory list', done: true }, { label: 'Verify inspection records', done: true },
       { label: 'Install missing units', done: false }, { label: 'Close action after validation', done: false }
@@ -88,36 +89,36 @@ const DESIGN_ROWS: PreventiveAction[] = [
   }),
   make({
     id: 'PA-2026-0082', title: 'Improve ventilation in storage area', source: 'Inspection', category: 'Environment', priority: 'Medium', status: 'Open',
-    description: 'Improve ventilation in the chemical storage area to keep fumes below exposure limits.', due: '2026-12-15', owner: 'HSE Team',
-    kind: 'leaf', assetKind: 'ahu', asset: 'Exhaust Fan EF-04', location: 'Warehouse 1 – Storage', stepDates: ['2026-11-20', '2026-11-28', '2026-12-08', '2026-12-15'],
+    description: 'Improve ventilation in the chemical storage area to keep fumes below exposure limits.', due: rdIso('2026-12-15'), owner: 'HSE Team',
+    kind: 'leaf', assetKind: 'ahu', asset: 'Exhaust Fan EF-04', location: 'Warehouse 1 – Storage', stepDates: [rdIso('2026-11-20'), rdIso('2026-11-28'), rdIso('2026-12-08'), rdIso('2026-12-15')],
     stage: 1, actions: [{ label: 'Measure air changes per hour', done: true }, { label: 'Design extra exhaust', done: false }, { label: 'Install and test', done: false }],
     evidence: ['Air_quality_readings.xlsx'], risk: 'Fume build-up during summer months.'
   }),
   make({
     id: 'PA-2026-0083', title: 'Calibrate pressure sensors regularly', source: 'Maintenance', category: 'Equipment', priority: 'Medium', status: 'Planned',
-    description: 'Add pressure sensors to the 6-monthly calibration plan.', due: '2026-12-20', owner: 'Maintenance Team',
-    kind: 'sensor', assetKind: 'gauge', asset: 'Pressure Sensors PS-01..PS-12', location: 'Block A, Plant Room', stepDates: ['2026-11-22', '2026-12-01', '2026-12-12', '2026-12-20'],
+    description: 'Add pressure sensors to the 6-monthly calibration plan.', due: rdIso('2026-12-20'), owner: 'Maintenance Team',
+    kind: 'sensor', assetKind: 'gauge', asset: 'Pressure Sensors PS-01..PS-12', location: 'Riverside Plant – Plant Room', stepDates: [rdIso('2026-11-22'), rdIso('2026-12-01'), rdIso('2026-12-12'), rdIso('2026-12-20')],
     stage: 1, actions: [{ label: 'List all pressure sensors', done: true }, { label: 'Add to calibration plan', done: false }, { label: 'Book accredited lab', done: false }],
     evidence: [], risk: 'Sensor drift goes unnoticed between failures.'
   }),
   make({
     id: 'PA-2026-0084', title: 'Update SOP for chemical handling', source: 'Regulatory', category: 'Regulatory', priority: 'High', status: 'Closed',
-    description: 'Update the chemical handling SOP to the new regulation and train staff.', due: '2027-01-05', owner: 'Quality Team',
-    kind: 'sop', assetKind: 'sop', asset: 'SOP-HSE-014', location: 'All sites', stepDates: ['2026-11-02', '2026-11-08', '2026-11-16', '2026-11-20'],
+    description: 'Update the chemical handling SOP to the new regulation and train staff.', due: rdIso('2027-01-05'), owner: 'Quality Team',
+    kind: 'sop', assetKind: 'sop', asset: 'SOP-HSE-014', location: 'All sites', stepDates: [rdIso('2026-11-02'), rdIso('2026-11-08'), rdIso('2026-11-16'), rdIso('2026-11-20')],
     stage: 4, actions: [{ label: 'Draft SOP update', done: true }, { label: 'Approve SOP', done: true }, { label: 'Train staff', done: true }],
     evidence: ['SOP-HSE-014_rev3.pdf', 'Training_attendance.pdf'], risk: 'Non-compliance with the updated chemical regulation.', effectiveness: 'Effective'
   }),
   make({
     id: 'PA-2026-0085', title: 'Improve access control in warehouse', source: 'Risk Assessment', category: 'Security', priority: 'Low', status: 'In Progress',
-    description: 'Fit card access to the warehouse side doors.', due: '2027-01-18', owner: 'Security Team',
-    kind: 'access', assetKind: 'access', asset: 'Warehouse Side Doors D3, D4', location: 'Warehouse 1', stepDates: ['2026-11-10', '2026-11-25', '2027-01-05', '2027-01-18'],
+    description: 'Fit card access to the warehouse side doors.', due: rdIso('2027-01-18'), owner: 'Security Team',
+    kind: 'access', assetKind: 'access', asset: 'Warehouse Side Doors D3, D4', location: 'Central Warehouse – Bay 1', stepDates: [rdIso('2026-11-10'), rdIso('2026-11-25'), rdIso('2027-01-05'), rdIso('2027-01-18')],
     stage: 2, actions: [{ label: 'Survey doors', done: true }, { label: 'Order card readers', done: true }, { label: 'Install readers', done: false }, { label: 'Test and close', done: false }],
     evidence: ['Risk_assessment_RA-019.pdf'], risk: 'Unauthorised entry through unmonitored doors.'
   }),
   make({
     id: 'PA-2026-0086', title: 'Install spill prevention measures', source: 'Incident', category: 'Environment', priority: 'Medium', status: 'Overdue',
-    description: 'Install drip trays and bunding at the diesel transfer point.', due: '2027-01-28', owner: 'HSE Team',
-    kind: 'spill', assetKind: 'leak', asset: 'Diesel Transfer Point', location: 'Block B, Ground Floor', stepDates: ['2026-10-20', '2026-10-28', '2026-11-15', '2027-01-28'],
+    description: 'Install drip trays and bunding at the diesel transfer point.', due: rdIso('2027-01-28'), owner: 'HSE Team',
+    kind: 'spill', assetKind: 'leak', asset: 'Diesel Transfer Point', location: 'Central Warehouse – Dock Area', stepDates: [rdIso('2026-10-20'), rdIso('2026-10-28'), rdIso('2026-11-15'), rdIso('2027-01-28')],
     stage: 2, actions: [{ label: 'Order drip trays', done: true }, { label: 'Build bund wall', done: false }, { label: 'Verify containment', done: false }],
     evidence: [], risk: 'Diesel spill reaching the storm drain.'
   })
@@ -139,7 +140,7 @@ const TEMPLATES: Template[] = [
 ];
 
 const OWNERS = PA_OWNERS;
-const LOCATIONS = ['Block A, Level 2', 'Block A, Plant Room', 'Block B, Ground Floor', 'Warehouse 1', 'Generator Yard', 'All sites'];
+const LOCATIONS = ['Riverside Plant – Production Hall', 'Riverside Plant – Plant Room', 'Central Warehouse – Dock Area', 'Central Warehouse – Bay 1', 'Generator Yard', 'All sites'];
 
 function generate(): PreventiveAction[] {
   const rnd = seeded(81);
@@ -176,4 +177,4 @@ function generate(): PreventiveAction[] {
   });
 }
 
-export const PA_SEED: PreventiveAction[] = [...DESIGN_ROWS, ...generate()];
+export const PA_SEED: PreventiveAction[] = mockOnly(() => [...DESIGN_ROWS, ...generate()], []);

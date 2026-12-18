@@ -183,7 +183,7 @@ export class ComplianceInspectionPage {
     if (!f.code.trim()) errors.code = 'Enter the asset code';
     if (!f.type) errors.type = 'Select an inspection type';
     if (!f.due) errors.due = 'Select a due date';
-    else if (new Date(`${f.due}T00:00`) < CI_TODAY) errors.due = 'Due date cannot be before 27 Nov 2026';
+    else if (new Date(`${f.due}T00:00`) < CI_TODAY) errors.due = 'Due date cannot be in the past';
     this.formErrors = errors;
     if (Object.keys(errors).length || !f.type) return;
     const type = f.type;

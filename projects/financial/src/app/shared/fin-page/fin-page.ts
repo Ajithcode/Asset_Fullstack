@@ -6,14 +6,14 @@ import {
   ArrowUpDown, CalendarDays, ChevronDown, ChevronLeft, ChevronRight, CircleCheck, Download, EllipsisVertical, Eye, FileSpreadsheet, FileText,
   House, LayoutGrid, List, LucideAngularModule, Paperclip, Pencil, Play, Plus, Search, Trash2, Upload, X
 } from 'lucide-angular';
-import { DateScopeService, FINANCIAL_BASE_PATH, FINANCIAL_MENU } from 'shared-ui';
+import { DateScopeService, FINANCIAL_BASE_PATH, FINANCIAL_MENU, SiteScopeService } from 'shared-ui';
 import { CartesianChart, ChartSeries, ChartSlice, DonutChart, RA_SERIES_COLORS, compactNumber } from '../charts';
 import {
   downloadCsv, formatCell, isNumericType, parseCsv, signTone, slugify, statusTone, sumBy, toNumber, todayLabel
 } from '../fin-format';
 import { CellValue, Column, FinPageConfig, KvField, LayoutRow, Register, Row, TableCol, Tone, Widget, WidgetDef } from '../fin.models';
 import { FinStore, ReportRun } from '../fin-store';
-import { FIN_PAGES } from '../../pages';
+import { FIN_PAGES, finPage } from '../../pages';
 
 interface ResolvedRow {
   cols: string;
@@ -51,6 +51,9 @@ export class FinPage implements OnInit {
   readonly store = inject(FinStore);
   /** Date range chosen in the header: filters registers with a `dateKey` and the report history */
   private readonly dateScope = inject(DateScopeService);
+  private readonly siteScope = inject(SiteScopeService);
+  private slug = '';
+  private loadedSite = '';
 
   @ViewChild('importInput') importInput?: ElementRef<HTMLInputElement>;
 
@@ -101,8 +104,11 @@ export class FinPage implements OnInit {
     // New header date range: back to page 1, untick rows out of range, and redraw the register and widgets
     effect(() => {
       this.dateScope.value();
+      const site = this.siteScope.selected();
       untracked(() => {
         if (!this.config) return;
+        // New header site: rebuild the page (KPIs, charts, register) for that site
+        if (site !== this.loadedSite) this.load();
         this.page = 1;
         const inScope = new Set(this.scopedRows.map((r) => this.idOf(r)));
         this.checked = new Set([...this.checked].filter((id) => inScope.has(id)));
@@ -112,16 +118,36 @@ export class FinPage implements OnInit {
   }
 
   ngOnInit(): void {
-    this.config = this.route.snapshot.data['config'] as FinPageConfig;
-    this.reg = this.config.register ?? null;
+    this.slug = (this.route.snapshot.data['config'] as FinPageConfig).slug;
+    this.load();
     this.period = this.config.period?.options[0] ?? '';
-    if (this.reg) {
-      this.rows = this.store.rows(this.config.slug, this.reg);
-      this.selectedId = this.rows.length ? this.idOf(this.rows[0]) : null;
-    }
     this.builderSlug = Object.keys(FIN_PAGES).find((s) => FIN_PAGES[s].register) ?? '';
     this.resetBuilderCols();
     this.refresh();
+  }
+
+  /** The page for the site chosen in the header (rebuilt from the sample ledger), with its register rows */
+  private load(): void {
+    const site = this.siteScope.selected();
+    this.loadedSite = site;
+    this.config = finPage(this.slug, site) ?? FIN_PAGES[this.slug];
+    this.reg = this.config.register ?? null;
+    this.rows = [];
+    this.selectedId = null;
+    this.checked = new Set();
+    if (this.reg) {
+      this.rows = this.store.rows(this.storeKey(this.slug), this.reg);
+      this.selectedId = this.rows.length ? this.idOf(this.rows[0]) : null;
+    }
+  }
+
+  /** Register rows are kept per page and site */
+  private storeKey(slug: string): string {
+    return `${slug}|${this.siteScope.selected()}`;
+  }
+
+  private pageOf(slug: string): FinPageConfig | undefined {
+    return finPage(slug, this.siteScope.selected());
   }
 
   // ===== Derived state =====
@@ -325,7 +351,7 @@ export class FinPage implements OnInit {
   }
 
   private save(): void {
-    this.store.set(this.config.slug, this.rows);
+    this.store.set(this.storeKey(this.config.slug), this.rows);
     this.refresh();
   }
 
@@ -627,9 +653,9 @@ export class FinPage implements OnInit {
   }
 
   downloadRun(run: ReportRun): void {
-    const cfg = run.slug ? FIN_PAGES[run.slug] : null;
+    const cfg = run.slug ? this.pageOf(run.slug) ?? null : null;
     if (cfg?.register) {
-      this.exportRows(run.slug!, cfg.register, this.store.rows(run.slug!, cfg.register));
+      this.exportRows(run.slug!, cfg.register, this.store.rows(this.storeKey(run.slug!), cfg.register));
     } else if (cfg) {
       downloadCsv(slugify(run.name), ['Item', 'Value'], cfg.kpis.map((k) => [k.label, k.value]));
     } else {
@@ -638,8 +664,8 @@ export class FinPage implements OnInit {
   }
 
   previewRows(run: ReportRun): { cols: Column[]; rows: Row[] } {
-    const cfg = run.slug ? FIN_PAGES[run.slug] : null;
-    if (cfg?.register) return { cols: cfg.register.columns, rows: this.store.rows(run.slug!, cfg.register).slice(0, 10) };
+    const cfg = run.slug ? this.pageOf(run.slug) ?? null : null;
+    if (cfg?.register) return { cols: cfg.register.columns, rows: this.store.rows(this.storeKey(run.slug!), cfg.register).slice(0, 10) };
     const src = cfg ?? this.config;
     return { cols: [{ key: 'label', label: 'Item' }, { key: 'value', label: 'Value' }], rows: src.kpis.map((k) => ({ label: k.label, value: k.value })) };
   }
@@ -680,11 +706,11 @@ export class FinPage implements OnInit {
   // ===== Custom report builder =====
 
   get builderPages(): { slug: string; title: string }[] {
-    return Object.values(FIN_PAGES).filter((p) => p.register).map((p) => ({ slug: p.slug, title: p.title }));
+    return Object.keys(FIN_PAGES).map((slug) => this.pageOf(slug) ?? FIN_PAGES[slug]).filter((p) => p.register).map((p) => ({ slug: p.slug, title: p.title }));
   }
 
   get builderColumns(): Column[] {
-    return FIN_PAGES[this.builderSlug]?.register?.columns ?? [];
+    return this.pageOf(this.builderSlug)?.register?.columns ?? [];
   }
 
   resetBuilderCols(): void {
@@ -697,9 +723,9 @@ export class FinPage implements OnInit {
   }
 
   runBuilder(): void {
-    const cfg = FIN_PAGES[this.builderSlug];
+    const cfg = this.pageOf(this.builderSlug)!;
     if (!cfg?.register || !this.builderCols.size) return;
-    this.exportRows(cfg.slug, cfg.register, this.store.rows(cfg.slug, cfg.register), [...this.builderCols]);
+    this.exportRows(cfg.slug, cfg.register, this.store.rows(this.storeKey(cfg.slug), cfg.register), [...this.builderCols]);
     this.store.reportHistory.unshift({ name: `Custom: ${cfg.title}`, period: this.period || 'All', generatedOn: this.nowLabel(), generatedBy: 'You', format: 'CSV', slug: cfg.slug });
     this.notify('Custom report generated');
   }

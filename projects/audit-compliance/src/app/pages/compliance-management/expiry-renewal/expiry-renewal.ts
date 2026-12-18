@@ -11,6 +11,7 @@ import {
   AUTHORITIES, Bucket, CATEGORIES, EMPTY_ITEM_FORM, EXPIRY_TYPES, ExpDetailTab, ExpItem, ExpTab, ExpiryType, ItemForm, ItemKind, KIND_OPTIONS,
   LOCATIONS, RENEWAL_STEPS, RenewalRecord, RenewalStage, SEED_HISTORY, SEED_ITEMS, TEAMS, TYPE_TONES, makeItem
 } from './expiry-renewal.data';
+import { SiteScopeService, siteOfLocation } from 'shared-ui';
 
 const KIND_ICONS: Record<ItemKind, LucideIconData> = {
   extinguisher: FireExtinguisher, hvac: AirVent, forklift: Forklift, compressor: Cylinder, harness: HardHat, firstaid: BriefcaseMedical,
@@ -82,6 +83,12 @@ export class ExpiryRenewalPage {
   protected readonly frequencies = ['30, 15, 7 Days', '60, 30, 15, 7 Days', '30, 7, 1 Days', '15, 7 Days'];
 
   protected readonly items = signal<ExpItem[]>(structuredClone(SEED_ITEMS));
+
+  private readonly siteScope = inject(SiteScopeService);
+
+  /** Rows of the site chosen in the header site selector. */
+
+  protected readonly scoped = computed(() => this.siteScope.filter(this.items(), (r) => siteOfLocation(r.location)));
   protected readonly renewals = signal<RenewalRecord[]>(structuredClone(SEED_HISTORY));
   protected readonly config = signal<RenewalConfig>({ leadTime: 30, autoRenewal: true, frequency: '30, 15, 7 Days', team: 'Facilities & Compliance', alerts: [true, true, true, true] });
 
@@ -90,7 +97,7 @@ export class ExpiryRenewalPage {
   protected readonly detailTab = signal<ExpDetailTab>('details');
   private readonly buckets = computed(() => {
     const map = new Map<string, Bucket>();
-    for (const i of this.items()) map.set(i.id, bucketOf(i));
+    for (const i of this.scoped()) map.set(i.id, bucketOf(i));
     return map;
   });
   private readonly counts = computed(() => {
@@ -120,13 +127,13 @@ export class ExpiryRenewalPage {
   protected readonly checked = signal<Set<string>>(new Set());
   protected readonly menuId = signal<string | null>(null);
   protected readonly dpMenu = signal(false);
-  protected readonly selectedId = signal('A-000572');
+  protected readonly selectedId = signal('AST-0033');
 
   protected readonly filtered = computed(() => {
     const q = this.search().trim().toLowerCase();
     const t = this.tab();
     const buckets = this.buckets();
-    return this.items().filter((i) =>
+    return this.scoped().filter((i) =>
       (t === 'all' || t === 'history' || buckets.get(i.id) === t) &&
       (this.type() === 'All' || i.expiryType === this.type()) &&
       (this.category() === 'All' || i.category === this.category()) &&
@@ -139,7 +146,7 @@ export class ExpiryRenewalPage {
     const last = Math.max(1, Math.ceil(this.filtered().length / this.size()));
     return (Math.min(Math.max(1, this.page()), last) - 1) * this.size();
   });
-  protected readonly selected = computed<ExpItem | null>(() => this.items().find((i) => i.id === this.selectedId()) ?? this.filtered()[0] ?? null);
+  protected readonly selected = computed<ExpItem | null>(() => this.scoped().find((i) => i.id === this.selectedId()) ?? this.filtered()[0] ?? null);
   protected readonly allChecked = computed(() => this.paged().length > 0 && this.paged().every((i) => this.checked().has(i.id)));
 
   /* Renewal history list */
@@ -152,7 +159,7 @@ export class ExpiryRenewalPage {
   protected readonly historyPaged = computed(() => pageRows(this.historyRows(), this.historyPage(), this.historySize()));
 
   protected readonly kpis = computed<Kpi[]>(() => {
-    const total = this.items().length;
+    const total = this.scoped().length;
     const c = this.counts();
     const share = (v: number) => `(${pct(total ? (v / total) * 100 : 0)})`;
     return [
@@ -299,7 +306,7 @@ export class ExpiryRenewalPage {
     const next = (i.stage + 1) as RenewalStage;
     this.setStage(i, next, `Renewal ${RENEWAL_STEPS[next]!.toLowerCase()}`);
     this.toast.show(`${i.id} – renewal ${next === 0 ? 'requested' : RENEWAL_STEPS[next]!.toLowerCase()}`);
-    this.select(this.items().find((x) => x.id === i.id)!);
+    this.select(this.scoped().find((x) => x.id === i.id)!);
   }
 
   protected submitRenewal(): void {
@@ -425,7 +432,7 @@ export class ExpiryRenewalPage {
 
   protected idTaken(): boolean {
     const id = this.form.id.trim().toUpperCase();
-    return this.formTried() && !this.editing() && !!id && this.items().some((i) => i.id === id);
+    return this.formTried() && !this.editing() && !!id && this.scoped().some((i) => i.id === id);
   }
 
   protected saveForm(): void {
@@ -444,7 +451,7 @@ export class ExpiryRenewalPage {
     } else {
       const newId = f.id.trim().toUpperCase();
       this.items.update((rows) => [makeItem({ id: newId, ...values }), ...rows]);
-      const added = this.items()[0]!;
+      const added = this.scoped()[0]!;
       this.tab.set('all');
       this.page.set(1);
       this.select(added);

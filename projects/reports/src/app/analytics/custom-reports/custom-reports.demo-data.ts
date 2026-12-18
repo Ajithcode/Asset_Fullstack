@@ -1,4 +1,6 @@
+import { SAMPLE_ASSETS, SAMPLE_INSPECTIONS, SAMPLE_SITES, SAMPLE_WORK_ORDERS, finDepreciation, finLedger, mockOnly, sampleDay } from 'shared-ui';
 import { CURRENT_USER } from '../shared/analytics-common';
+import { DEMO_ASSETS } from '../shared/analytics-demo';
 import { SCHEDULES, blankDefinition } from './custom-reports.data';
 import { CustomReport, FieldKind, ReportDefinition, ReportRow, ReportStatus, ReportVisibility } from './custom-reports.model';
 
@@ -24,22 +26,12 @@ export const SOURCE_SPECS: SourceSpec[] = [
   { key: 'inspection', label: 'Inspection', description: 'Inspection results, scores, findings and the next due date', required: false }
 ];
 
-const CONDITIONS = ['Excellent', 'Good', 'Fair', 'Poor'];
-const ASSET_STATUSES = ['Active', 'Under Maintenance', 'Idle', 'Retired'];
-const RESULTS = ['Pass', 'Pass with findings', 'Fail'];
-const SITES = ['Tech Park Office', 'Tech Park Office', 'Central Warehouse', 'Tech Park Office', 'Central Warehouse', 'Central Warehouse'];
+const CONDITIONS = ['Good', 'Fair', 'Poor'];
+const ASSET_STATUSES = ['Active', 'Under Maintenance', 'In Repair', 'Checked Out', 'In Storage', 'Disposed'];
+const RESULTS = ['Pass', 'Pass with remarks', 'Fail'];
+const SITES = SAMPLE_SITES.map((s) => s.name);
 
-const CATALOG_MODELS: Record<string, { names: string[]; makers: string[]; cost: [number, number]; life: number }> = {
-  'Vehicles': { names: ['Toyota Hilux Pickup', 'Forklift 3T', 'Nissan Urvan Van', 'Mitsubishi Canter Truck'], makers: ['Toyota', 'Nissan', 'Mitsubishi', 'Hyster'], cost: [85_000, 240_000], life: 8 },
-  'Machinery': { names: ['CNC Lathe', 'Air Compressor 75kW', 'Hydraulic Press', 'Industrial Mixer'], makers: ['Atlas Copco', 'Haas', 'Bosch Rexroth', 'Siemens'], cost: [120_000, 650_000], life: 12 },
-  'Facilities': { names: ['Passenger Lift', 'Fire Pump Set', 'Loading Dock Leveller', 'Water Tank System'], makers: ['Otis', 'Grundfos', 'Kone', 'Schindler'], cost: [60_000, 420_000], life: 20 },
-  'IT Equipment': { names: ['Core Network Switch', 'Rack Server', 'UPS 20kVA', 'Storage Array'], makers: ['Cisco', 'Dell', 'HPE', 'APC'], cost: [18_000, 160_000], life: 5 },
-  'HVAC': { names: ['Chiller Unit 250TR', 'AHU-04', 'Cooling Tower', 'Split AC Package'], makers: ['Carrier', 'Daikin', 'Trane', 'York'], cost: [45_000, 780_000], life: 15 },
-  'Power & Electrical': { names: ['Diesel Generator 500kVA', 'Main LV Panel', 'Transformer 1MVA', 'Solar Inverter'], makers: ['Caterpillar', 'ABB', 'Schneider', 'Cummins'], cost: [70_000, 520_000], life: 18 },
-  'Safety & PPE': { names: ['Gas Detector Kit', 'Breathing Apparatus', 'Fall Arrest System', 'Fire Suppression Unit'], makers: ['Dräger', 'MSA', '3M', 'Honeywell'], cost: [6_000, 48_000], life: 6 }
-};
-
-const CATEGORIES = Object.keys(CATALOG_MODELS);
+const CATEGORIES: string[] = mockOnly(() => [...new Set(SAMPLE_ASSETS.map((a) => a.category))].sort(), [] as string[]);
 
 export const FIELD_GROUP_SPECS: FieldGroupSpec[] = [
   {
@@ -93,17 +85,6 @@ export const FIELD_GROUP_SPECS: FieldGroupSpec[] = [
 
 // ----- Asset rows (one per asset; maintenance and inspection figures are per asset) -----
 
-/** Deterministic pseudo-random numbers so the demo shows the same data on every load. */
-function seeded(seed: number): () => number {
-  let a = seed;
-  return () => {
-    a = (a + 0x6d2b79f5) | 0;
-    let t = Math.imul(a ^ (a >>> 15), 1 | a);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
-
 /** 'YYYY-MM-DD' `days` from today (UTC). */
 export function daysFromToday(days: number): string {
   const d = new Date();
@@ -112,75 +93,59 @@ export function daysFromToday(days: number): string {
   return d.toISOString().slice(0, 10);
 }
 
-const SITE_CODES: Record<string, string> = {
-  'Riverside Plant': 'S01', 'Central Warehouse': 'S02', 'Tech Park Office': 'S03'
-};
-
-const TECHNICIANS = ['Rahul Mehta', 'Ahmed Khan', 'Rohan Desai', 'Rohan Desai', 'Michael Chen', 'Daniel Tan'];
-const INSPECTORS = ['Neha Kulkarni', 'Vikram Joshi', 'Lisa Wong', 'Isha Verma', 'Sanjay Patil'];
-
-function assetId(siteCode: string, n: number): string {
-  return `AST-${siteCode}-${String(n).padStart(5, '0')}`;
-}
-
-function buildAssetRows(count: number): ReportRow[] {
-  const rnd = seeded(20260417);
-  const pick = <T,>(list: T[]): T => list[Math.floor(rnd() * list.length)];
-  const between = (min: number, max: number): number => min + rnd() * (max - min);
-  const rows: ReportRow[] = [];
-  for (let i = 0; i < count; i++) {
-    const category = CATEGORIES[i % CATEGORIES.length];
-    const model = CATALOG_MODELS[category];
-    const site = SITES[(i * 5 + Math.floor(i / 7)) % SITES.length];
-    const ageDays = Math.round(between(120, 365 * 7));
-    const purchaseCost = Math.round(between(model.cost[0], model.cost[1]) / 100) * 100;
-    const ageYears = ageDays / 365;
-    const bookValue = Math.max(Math.round((purchaseCost * (1 - Math.min(ageYears / model.life, 0.95))) / 100) * 100, Math.round(purchaseCost * 0.05));
-    const depreciationYtd = Math.round(((purchaseCost / model.life) * (10.5 / 12)) / 100) * 100;
-    const conditionIndex = Math.min(3, Math.floor(ageYears / 2 + rnd() * 1.4));
-    const condition = CONDITIONS[conditionIndex];
-    const status = conditionIndex === 3 && rnd() < 0.4 ? 'Under Maintenance' : ageYears > 6.5 && rnd() < 0.3 ? 'Retired' : rnd() < 0.1 ? 'Idle' : 'Active';
-    const totalWo = Math.round(between(2, 10) + conditionIndex * between(2, 6));
-    const openWo = Math.min(totalWo, Math.round(rnd() * (1 + conditionIndex * 1.6)));
-    const maintenanceCost = Math.round((purchaseCost * between(0.015, 0.05) * (1 + conditionIndex * 0.6)) / 10) * 10;
-    const failed = conditionIndex >= 2 ? Math.round(between(0, conditionIndex + 1)) : rnd() < 0.15 ? 1 : 0;
-    const score = Math.round((97 - conditionIndex * 9 - failed * 3 - rnd() * 6) * 10) / 10;
-    const result = failed > 1 || score < 70 ? 'Fail' : score < 85 ? 'Pass with findings' : 'Pass';
-    rows.push({
-      asset_id: assetId(SITE_CODES[site] ?? 'GEN', 101 + i * 7),
-      asset_name: `${pick(model.names)} ${String.fromCharCode(65 + (i % 6))}-${10 + (i % 23)}`,
-      asset_category: category,
-      location: site,
-      condition,
-      asset_status: status,
-      manufacturer: pick(model.makers),
-      purchase_date: daysFromToday(-ageDays),
-      purchase_cost: purchaseCost,
-      book_value: bookValue,
-      depreciation_ytd: status === 'Retired' ? 0 : depreciationYtd,
-      utilization_pct: status === 'Active' ? Math.round(between(58, 94) * 10) / 10 : Math.round(between(5, 40) * 10) / 10,
-      maintenance_cost: maintenanceCost,
-      open_work_orders: openWo,
-      total_work_orders: totalWo,
-      last_service_date: daysFromToday(-Math.round(between(3, 120))),
-      mtbf_hours: Math.round(between(1400, 4200) / (1 + conditionIndex * 0.45)),
-      mttr_hours: Math.round(between(2, 7) * (1 + conditionIndex * 0.5) * 10) / 10,
-      pm_compliance: Math.round(Math.min(100, between(82, 100) - conditionIndex * between(2, 7)) * 10) / 10,
-      technician: TECHNICIANS[(i * 3) % TECHNICIANS.length],
-      last_inspection_date: daysFromToday(-Math.round(between(5, 170))),
-      last_inspection_result: result,
+/** One row per asset of the shared register; maintenance and inspection figures come from its work orders, inspections and the finance ledger. */
+function buildAssetRows(): ReportRow[] {
+  const ledger = finLedger('all');
+  const maintCost = new Map(ledger.tco.map((t) => [t.tag, t.maintenance]));
+  const demo = new Map(DEMO_ASSETS.map((d) => [d.assetId, d]));
+  const today = sampleDay(0);
+  return SAMPLE_ASSETS.map((a) => {
+    const wos = SAMPLE_WORK_ORDERS.filter((w) => w.assetTag === a.tag);
+    const pm = wos.filter((w) => w.kind === 'Preventive' && (w.status === 'Completed' || w.overdue));
+    const pmOnTime = pm.filter((w) => w.status === 'Completed' && (w.completed ?? '') <= w.due).length;
+    const insp = SAMPLE_INSPECTIONS.filter((i) => i.assetTag === a.tag);
+    const done = insp.filter((i) => i.status === 'Completed').sort((x, y) => y.dayOffset - x.dayOffset);
+    const next = insp.filter((i) => i.status === 'Scheduled' || i.status === 'In Progress').sort((x, y) => x.dayOffset - y.dayOffset)[0];
+    const last = done[0];
+    const failed = insp.filter((i) => i.result === 'Fail').length;
+    const score = last ? (last.result === 'Pass' ? 92 : last.result === 'Pass with remarks' ? 80 : 62) + (a.health % 7) : 0;
+    const dep = a.status === 'Disposed' ? Math.round(a.cost * 0.9) : finDepreciation(a);
+    const live = a.status !== 'Disposed' && (new Date(today).getTime() - new Date(a.purchaseDate).getTime()) / (365.25 * 86_400_000) < 8;
+    const d = demo.get(a.tag);
+    return {
+      asset_id: a.tag,
+      asset_name: a.name,
+      asset_category: a.category,
+      location: a.siteName,
+      condition: a.condition,
+      asset_status: a.status,
+      manufacturer: a.manufacturer,
+      purchase_date: a.purchaseDate,
+      purchase_cost: a.cost,
+      book_value: Math.max(a.cost - dep, Math.round(a.cost * 0.1)),
+      depreciation_ytd: live ? Math.round((a.cost * 0.9) / 8) : 0,
+      utilization_pct: a.utilization,
+      maintenance_cost: maintCost.get(a.tag) ?? 0,
+      open_work_orders: wos.filter((w) => w.status !== 'Completed').length,
+      total_work_orders: wos.length,
+      last_service_date: a.lastService,
+      mtbf_hours: d?.mtbfHours ?? 0,
+      mttr_hours: d?.mttrHours ?? 0,
+      pm_compliance: pm.length ? Math.round((pmOnTime / pm.length) * 1000) / 10 : 100,
+      technician: wos.find((w) => w.status !== 'Completed')?.assignee ?? wos[0]?.assignee ?? '-',
+      last_inspection_date: last ? sampleDay(last.dayOffset) : '-',
+      last_inspection_result: last?.result ?? '-',
       inspection_score: score,
       failed_inspections: failed,
-      open_findings: result === 'Pass' ? (rnd() < 0.2 ? 1 : 0) : Math.round(between(1, 6)),
-      next_inspection_date: daysFromToday(Math.round(between(2, 120))),
-      inspector: INSPECTORS[(i * 2) % INSPECTORS.length]
-    });
-  }
-  return rows;
+      open_findings: last && last.result !== 'Pass' ? (last.result === 'Fail' ? 3 : 1) : 0,
+      next_inspection_date: next ? sampleDay(next.dayOffset) : '-',
+      inspector: (next ?? last)?.inspector ?? '-'
+    };
+  });
 }
 
-/** The asset rows every custom report runs against (84 assets). */
-export const ASSET_ROWS: ReportRow[] = buildAssetRows(84);
+/** The asset rows every custom report runs against (the shared register: 60 assets). */
+export const ASSET_ROWS: ReportRow[] = mockOnly(() => buildAssetRows(), [] as ReportRow[]);
 
 // ----- Saved reports -----
 
@@ -189,13 +154,13 @@ export const DEMO_OWNERS = [
   DEMO_USER,
   { id: 'USR-000134', name: 'Rohan Desai' },
   { id: 'USR-000142', name: 'Isha Verma' },
-  { id: 'USR-000157', name: 'James Tan' },
-  { id: 'USR-000163', name: 'Priya Sharma' }
+  { id: 'USR-000157', name: 'Meera Iyer' },
+  { id: 'USR-000163', name: 'Sanjay Patil' }
 ];
 
-/** 'YYYY-MM-DDTHH:mm' in Asia/Kolkata (UTC+4), `days` from now. */
-export function dubaiStamp(days = 0): string {
-  return new Date(Date.now() + days * 86_400_000 + 4 * 3_600_000).toISOString().slice(0, 16);
+/** 'YYYY-MM-DDTHH:mm' in Asia/Kolkata (UTC+5:30), `days` from now. */
+export function istStamp(days = 0): string {
+  return new Date(Date.now() + days * 86_400_000 + 5.5 * 3_600_000).toISOString().slice(0, 16);
 }
 
 interface Seed {
@@ -236,7 +201,6 @@ const SEEDS: Seed[] = [
     def: {
       sourceKey: 'assets', fields: ['asset_id', 'asset_name', 'asset_category', 'location', 'condition', 'purchase_date'],
       filters: [
-        { field: 'condition', op: 'not equals', value: 'Excellent' },
         { field: 'condition', op: 'not equals', value: 'Good' }
       ],
       sortBy: 'purchase_date', sortDir: 'asc', rowLimit: 50
@@ -251,11 +215,11 @@ const SEEDS: Seed[] = [
     }
   },
   {
-    id: 'CR-1005', name: 'Assets with 3+ Open Work Orders', owner: 2, module: 'Maintenance', status: 'Draft', visibility: 'My team',
+    id: 'CR-1005', name: 'Assets with 2+ Open Work Orders', owner: 2, module: 'Maintenance', status: 'Draft', visibility: 'My team',
     description: 'Backlog hotspots by asset and technician.', updated: 12.3,
     def: {
       sourceKey: 'assets+maintenance', fields: ['asset_id', 'asset_name', 'location', 'open_work_orders', 'technician'],
-      filters: [{ field: 'open_work_orders', op: '≥', value: '3' }], sortBy: 'open_work_orders', sortDir: 'desc'
+      filters: [{ field: 'open_work_orders', op: '≥', value: '2' }], sortBy: 'open_work_orders', sortDir: 'desc'
     }
   },
   {
@@ -339,7 +303,7 @@ export function seedReports(): CustomReport[] {
       module: s.module,
       status: s.status,
       favourite: !!s.favourite,
-      updatedAt: dubaiStamp(-s.updated),
+      updatedAt: istStamp(-s.updated),
       visibility: s.visibility,
       schedule: s.schedule ?? SCHEDULES[0],
       canEdit: owner.id === DEMO_USER.id,

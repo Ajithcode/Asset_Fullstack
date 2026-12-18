@@ -1,6 +1,6 @@
 import { Component, computed, effect, inject, signal, untracked } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { DateScopeService } from 'shared-ui';
+import { DateScopeService, SiteScopeService, siteOfLocation } from 'shared-ui';
 import {
   CalendarDays, ChartColumn, ChartPie, CircleCheck, ClipboardList, CloudUpload, Download, EllipsisVertical, FileText, FireExtinguisher, Gauge, HardHat,
   History, LucideAngularModule, LucideIconData, Network, Paperclip, Pencil, Plus, RefreshCw, Search, Settings, ShieldAlert, Tag, Target, TriangleAlert,
@@ -42,6 +42,7 @@ export class NonConformancePage {
   private readonly toast = inject(Toast);
   /** Date range chosen in the header (NCs, by raised date) */
   private readonly dateScope = inject(DateScopeService);
+  private readonly siteScope = inject(SiteScopeService);
 
   protected readonly crumbs = [...CM2_CRUMBS, { label: 'Non-Conformance' }];
   protected readonly icons = {
@@ -67,7 +68,7 @@ export class NonConformancePage {
 
   protected readonly ncs = signal<Nc[]>(structuredClone(SEED_NCS));
   /** NCs raised in the header date range */
-  protected readonly scoped = computed(() => this.dateScope.filter(this.ncs(), (n) => n.raisedOn));
+  protected readonly scoped = computed(() => this.dateScope.filter(this.siteScope.filter(this.ncs(), (r) => siteOfLocation(r.location)), (n) => n.raisedOn));
 
   /* ----- tabs ----- */
   protected readonly tab = signal<NcTab>('list');

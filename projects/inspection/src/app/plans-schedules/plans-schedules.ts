@@ -122,7 +122,7 @@ export class PlansSchedulesPage {
   readonly filtered = computed(() => {
     const q = this.search().trim().toLowerCase();
     const status = this.statusFilter();
-    return this.plans.items().filter((p) => {
+    return this.api.scopedPlans().filter((p) => {
       if (status === 'Active' && !this.isActive(p)) return false;
       if (status === 'Inactive' && this.isActive(p)) return false;
       if (!q) return true;
@@ -155,7 +155,7 @@ export class PlansSchedulesPage {
     const t = this.today;
     const month = t.slice(0, 7);
     const day = (v: string | null) => (v ? v.slice(0, 10) : '');
-    const plans = this.plans.items();
+    const plans = this.api.scopedPlans();
     const active = plans.filter((p) => this.isActive(p));
     const insp = this.scopedInspections();
     const open = insp.filter((i) => !CLOSED.includes(i.status ?? ''));

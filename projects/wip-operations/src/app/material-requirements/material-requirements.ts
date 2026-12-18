@@ -1,4 +1,5 @@
-import { Component, HostListener, OnDestroy, computed, signal } from '@angular/core';
+import { SiteScopeService } from 'shared-ui';
+import { Component, HostListener, OnDestroy, computed, signal, inject } from '@angular/core';
 import { NgClass } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
@@ -30,6 +31,7 @@ import {
 } from 'lucide-angular';
 import { DataSource, WIP_JOBS, WORK_CENTERS, WipJobRef, jobRef, templateRef, workCenterRef } from '../shared/wip-reference.data';
 import { ALTERNATES, BOM_LINES, BomLine, COLUMN_SOURCE, JOB_PLANS, JobMaterialPlan, MAT_CATEGORIES, MR_NOW } from './material-requirements.data';
+import { wipJobSite, wipSiteOf } from '../shared/wip-site';
 
 type LineStatus = 'Fully Available' | 'Partial' | 'Shortage' | 'Issued';
 
@@ -100,6 +102,7 @@ function toMin(s: string): number {
   styleUrls: ['../job-templates/job-master.css', '../job-orders/job-order-page.css', './material-requirements.css', '../shared/wip-purple-theme.css']
 })
 export class MaterialRequirements implements OnDestroy {
+  private readonly siteScope = inject(SiteScopeService);
   readonly icons = {
     ArrowLeftRight, Boxes, CalendarClock, ChevronDown, ChevronRight, CircleCheck, ClipboardList, ExternalLink, Info, Layers, ListTree, Lock,
     Package, PackageCheck, PackageX, RotateCcw, Search, Send, ShoppingCart, TriangleAlert, Truck, Warehouse, X
@@ -171,7 +174,7 @@ export class MaterialRequirements implements OnDestroy {
 
   /** Jobs that have a BOM, limited by the work center filter. */
   readonly jobs = computed<WipJobRef[]>(() =>
-    WIP_JOBS.filter((j) => JOB_PLANS.some((p) => p.jobCode === j.code) && (!this.wc() || j.workCenter === this.wc()))
+    WIP_JOBS.filter((j) => JOB_PLANS.some((p) => p.jobCode === j.code) && (!this.wc() || j.workCenter === this.wc()) && this.siteScope.matches(wipSiteOf(j.location)))
   );
 
   readonly job = computed<WipJobRef | null>(() => this.jobs().find((j) => j.code === this.jobCode()) || this.jobs()[0] || null);

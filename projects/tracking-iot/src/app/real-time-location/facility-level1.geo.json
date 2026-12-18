@@ -3399,10 +3399,10 @@
    "properties": {
     "kind": "asset",
     "id": "AST-0012",
-    "name": "Forklift",
+    "name": "Electric Forklift 2 Ton",
     "type": "Forklift",
     "state": "moving",
-    "device": "BL-20951",
+    "device": "TAG-0012",
     "source": "BLE + Wi-Fi",
     "accuracy": 3.2
    },
@@ -3419,10 +3419,10 @@
    "properties": {
     "kind": "asset",
     "id": "AST-0025",
-    "name": "Process Pump",
+    "name": "Fire Pump",
     "type": "Pump",
     "state": "stationary",
-    "device": "VS-30018",
+    "device": "VIB-4001",
     "source": "BLE",
     "accuracy": 2.8
    },
@@ -3439,10 +3439,10 @@
    "properties": {
     "kind": "asset",
     "id": "AST-0001",
-    "name": "Generator",
+    "name": "Diesel Generator 250 kVA",
     "type": "Generator",
     "state": "stationary",
-    "device": "GPS-10482",
+    "device": "TMP-3005",
     "source": "Wi-Fi",
     "accuracy": 4.1
    },
@@ -3458,11 +3458,11 @@
    "type": "Feature",
    "properties": {
     "kind": "asset",
-    "id": "TC-021",
-    "name": "Tool Cart",
-    "type": "Tool Cart",
+    "id": "AST-0018",
+    "name": "Platform Trolley",
+    "type": "Trolley",
     "state": "breach",
-    "device": "BL-30344",
+    "device": "TAG-0018",
     "source": "BLE",
     "accuracy": 5.6
    },
@@ -3478,11 +3478,11 @@
    "type": "Feature",
    "properties": {
     "kind": "asset",
-    "id": "BL-20963",
-    "name": "BLE Tag",
-    "type": "BLE Tag",
+    "id": "AST-0020",
+    "name": "Cage Trolley",
+    "type": "Trolley",
     "state": "stationary",
-    "device": "BL-20963",
+    "device": "TAG-0020",
     "source": "BLE",
     "accuracy": 3.9
    },

@@ -6,7 +6,7 @@
 
 /* Asset 360° View: the panel widens across the page, stopping short of the sidebar so the tab stays visible */
 :host(.is-wide) {
-  --aqp-w: min(1400px, calc(100vw - var(--piq-side-w, 230px) - 72px));
+  --aqp-w: min(1400px, calc(100vw - var(--piq-sidebar-width, 280px) - 72px));
 }
 
 /* ---------- panel ---------- */

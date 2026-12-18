@@ -1,5 +1,5 @@
 import { Box, Cog, Droplet, Fan, FlaskConical, HardHat, Lightbulb, LucideIconData, Monitor, Package, SprayCan, Wrench, Zap } from 'lucide-angular';
-import { seeded } from '../item-master/table-utils';
+import { SAMPLE_INV_ITEMS, mockOnly, sampleItemStock } from 'shared-ui';
 
 export interface Category {
   code: string;
@@ -57,7 +57,7 @@ function cat(p: Partial<Category> & Pick<Category, 'code' | 'name' | 'descriptio
 }
 
 /** Twelve categories – the first eight are the rows in the design */
-export const SEED_CATEGORIES: Category[] = [
+const BASE_CATEGORIES: Category[] = [
   cat({
     code: 'CAT-MEC', name: 'Mechanical', description: 'Mechanical components, parts and accessories.', icon: 'gear', items: 268,
     inactiveItems: 8, minStockAlerts: 5, reorderItems: 12, itemGroups: ['Bearings', 'Belts & Pulleys', 'Seals & Gaskets', 'Couplings'],
@@ -77,27 +77,27 @@ export const SEED_CATEGORIES: Category[] = [
   cat({ code: 'CAT-UTL', name: 'Utilities', description: 'Water treatment and utility consumables.', icon: 'drop', items: 28, itemGroups: ['Water Filters'], attributes: ['Micron Rating'] })
 ];
 
-const ITEM_WORDS: Record<string, string[]> = {
-  'CAT-MEC': ['Ball Bearing 62', 'V-Belt A', 'Oil Seal OS-', 'Coupling Insert CI-'],
-  'CAT-ELE': ['Cable 4C x ', 'Fuse ', 'Contactor ', 'MCB '],
-  'CAT-IT': ['Patch Cord Cat6 ', 'Network Switch NS-', 'Keyboard KB-', 'SSD 512GB S'],
-  'CAT-HVAC': ['Air Filter AF-', 'Fan Motor FM-', 'Refrigerant R410A ', 'Capacitor '],
-  'CAT-PPE': ['Safety Helmet H-', 'Nitrile Gloves ', 'Reflective Vest ', 'Safety Goggles G-'],
-  'CAT-CON': ['Engine Oil ', 'Cleaning Spray ', 'Adhesive ', 'Shop Towels ']
-};
+/** Sample catalog categories (item category name used by the catalog → category code). */
+const CATALOG_CAT: Record<string, string> = { Mechanical: 'CAT-MEC', Electrical: 'CAT-ELE', HVAC: 'CAT-HVAC', 'Safety (PPE)': 'CAT-PPE', Consumables: 'CAT-CON', Cleaning: 'CAT-CLN', Utilities: 'CAT-UTL', Chemicals: 'CAT-CHM' };
 
-/** Deterministic list of items assigned to a category (as many as its item count) */
+const CHEMICALS: Category = cat({ code: 'CAT-CHM', name: 'Chemicals', description: 'Coolants, solvents and treatment chemicals.', icon: 'flask', items: 1, itemGroups: ['Coolants', 'Solvents'], defaultUom: 'Ltr' });
+
+/** Categories of the shared sample catalog, with item counts and alert counts taken from the catalog (api mode: empty). */
+export const SEED_CATEGORIES: Category[] = mockOnly(
+  () => [...BASE_CATEGORIES, CHEMICALS]
+    .filter((c) => Object.values(CATALOG_CAT).includes(c.code))
+    .map((c) => {
+      const mine = SAMPLE_INV_ITEMS.filter((i) => CATALOG_CAT[i.category] === c.code);
+      const low = mine.filter((i) => sampleItemStock(i) <= i.reorderLevel).length;
+      return { ...c, parent: '', items: mine.length, inactiveItems: 0, minStockAlerts: Math.min(low, 1), reorderItems: low, itemGroups: [...new Set(mine.map((i) => i.group))] };
+    }),
+  [],
+);
+
+
+/** Items of the shared catalog that belong to a category. */
 export function assignedItems(c: Category): AssignedItem[] {
-  const rnd = seeded(c.code.split('').reduce((a, ch) => a + ch.charCodeAt(0), 0));
-  const words = ITEM_WORDS[c.code] ?? [`${c.name} Item `];
-  const prefix = c.code.replace('CAT-', '');
-  return Array.from({ length: c.items }, (_, i) => {
-    const reorderLevel = 10 + Math.floor(rnd() * 8) * 5;
-    const low = i < c.reorderItems;
-    return {
-      code: `${prefix}-${String(1001 + i)}`, name: `${words[i % words.length]}${10 + i}`, uom: c.defaultUom,
-      stock: low ? Math.floor(rnd() * reorderLevel) : reorderLevel + Math.floor(rnd() * 200), reorderLevel,
-      active: i < c.items - c.inactiveItems
-    };
-  });
+  return SAMPLE_INV_ITEMS.filter((i) => CATALOG_CAT[i.category] === c.code).map((i) => ({
+    code: i.code, name: i.name, uom: i.uom, stock: sampleItemStock(i), reorderLevel: i.reorderLevel, active: true,
+  }));
 }

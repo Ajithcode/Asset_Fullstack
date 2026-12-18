@@ -36,6 +36,7 @@ import {
 } from 'lucide-angular';
 import { ApplicableFor, SlaEscalation, SlaPriority, SlaRecord, SlaRule, SlaType } from './sla.model';
 import { rd } from '../shared/wip-dates';
+import { mockOnly } from 'shared-ui';
 
 type DetailTab = 'general' | 'rules' | 'applicability' | 'escalation' | 'performance' | 'history';
 
@@ -53,19 +54,19 @@ const esc = (a: number, b: number, c: number, ...to: string[]): SlaEscalation[] 
   [a, b, c].map((afterMin, i) => ({ level: i + 1, afterMin, escalateTo: to[i], email: true, push: true }));
 
 const sla = (r: Partial<SlaRecord> & Pick<SlaRecord, 'code' | 'name' | 'type' | 'applicableTo' | 'priority' | 'responseMin' | 'resolutionMin' | 'compliance'>): SlaRecord => ({
-  category: 'General', status: 'Active', owner: 'Maintenance', description: '', validUntil: '2027-06-30', rules: rules(r.responseMin, 10, r.resolutionMin, 15), assetTypes: [], locations: ['Main Plant'],
+  category: 'General', status: 'Active', owner: 'Maintenance', description: '', validUntil: '2027-06-30', rules: rules(r.responseMin, 10, r.resolutionMin, 15), assetTypes: [], locations: ['Riverside Plant'],
   departments: ['Maintenance'], applicableFor: [], escalations: esc(15, 30, 60, 'Team Lead', 'Maintenance Manager', 'Operations Head'), totalTickets: 0, breached: 0, avgResponseMin: 0, avgResolutionMin: 0, ...r,
 });
 
 /** Static demo data until the SLA API is wired up. */
-const SLAS: SlaRecord[] = [
+const SLAS: SlaRecord[] = mockOnly(() => [
   sla({
     code: 'SLA-MNT-001', name: 'Preventive Maintenance SLA', type: 'Maintenance', category: 'Preventive', applicableTo: 'All Equipment', priority: 'High', responseMin: 30, resolutionMin: 240, compliance: 98.6,
     description: 'Planned maintenance completed inside the scheduled window.', assetTypes: ['Generator', 'Chiller', 'HVAC'], applicableFor: ['Preventive'], totalTickets: 212, breached: 3, avgResponseMin: 18, avgResolutionMin: 205, validUntil: rd('2026-12-15'),
   }),
   sla({
     code: 'SLA-BKD-002', name: 'Breakdown Response SLA', type: 'Maintenance', category: 'Breakdown / Corrective', applicableTo: 'Critical Assets', priority: 'Critical', responseMin: 15, resolutionMin: 120, compliance: 96.4,
-    description: 'SLA for breakdown incidents to ensure rapid response and restoration of asset availability.', assetTypes: ['Generator', 'Chiller', 'HVAC'], locations: ['Main Plant', 'Utilities Block'],
+    description: 'SLA for breakdown incidents to ensure rapid response and restoration of asset availability.', assetTypes: ['Generator', 'Chiller', 'HVAC'], locations: ['Riverside Plant', 'Utilities Block'],
     applicableFor: ['Breakdown (Unplanned)'], rules: rules(15, 10, 120, 15), totalTickets: 147, breached: 5, avgResponseMin: 11, avgResolutionMin: 106,
   }),
   sla({
@@ -80,7 +81,7 @@ const SLAS: SlaRecord[] = [
     code: 'SLA-SRV-005', name: 'Service Request SLA', type: 'Service Request', category: 'Service', applicableTo: 'All Assets', priority: 'Medium', responseMin: 60, resolutionMin: 480, compliance: 97.2,
     owner: 'Facilities', departments: ['Facilities'], totalTickets: 74, breached: 2, avgResponseMin: 38, avgResolutionMin: 395,
   }),
-];
+], []);
 
 function blank(type: SlaType = 'Maintenance'): SlaRecord {
   return sla({ code: '', name: '', type, applicableTo: 'All Assets', priority: 'Medium', responseMin: 60, resolutionMin: 480, compliance: 0, status: 'Active' });
@@ -105,7 +106,7 @@ export class SlaManagement implements OnDestroy {
   readonly types: SlaType[] = ['Maintenance', 'Inspection', 'Operations', 'Service Request'];
   readonly priorities: SlaPriority[] = ['Low', 'Medium', 'High', 'Critical'];
   readonly assetTypeOptions = ['Generator', 'Chiller', 'HVAC', 'Conveyor', 'CNC', 'Boiler', 'Pressure Vessel'];
-  readonly locationOptions = ['Main Plant', 'Utilities Block', 'Warehouse', 'Production Hall'];
+  readonly locationOptions = ['Riverside Plant', 'Utilities Block', 'Warehouse', 'Production Hall'];
   readonly departments = ['Maintenance', 'Quality', 'Production', 'Facilities', 'Logistics'];
   readonly categories = ['Preventive', 'Breakdown / Corrective', 'Regulatory', 'Execution', 'Service', 'General'];
   readonly appliesTo = ['All Equipment', 'All Assets', 'Critical Assets', 'Regulatory Assets', 'Production Lines'];

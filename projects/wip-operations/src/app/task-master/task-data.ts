@@ -1,5 +1,6 @@
 import { TaskRecord } from './task.model';
 import { rd } from '../shared/wip-dates';
+import { mockOnly } from 'shared-ui';
 
 /** Static demo data until the task API is wired up. */
 const task = (t: Partial<TaskRecord> & Pick<TaskRecord, 'code' | 'name' | 'category' | 'taskType' | 'assetType' | 'estHours' | 'skill' | 'criticality' | 'status'>): TaskRecord => ({
@@ -8,7 +9,7 @@ const task = (t: Partial<TaskRecord> & Pick<TaskRecord, 'code' | 'name' | 'categ
   instructions: [], ppe: [], permitRequired: false, updatedOn: rd('2026-11-20'), updatedBy: 'Demo Admin', ...t,
 });
 
-export const TASKS: TaskRecord[] = [
+export const TASKS: TaskRecord[] = mockOnly(() => [
   task({ code: 'TSK-001', name: 'Clean & Inspect', category: 'Maintenance', taskType: 'Regular', assetType: 'Production Machine', estHours: 0.5, skill: 'Technician', criticality: 'Medium', status: 'Active',
     description: 'Clean the machine and visually inspect for wear or damage.', tags: ['Cleaning'], slaHours: 1, instructions: ['Isolate power', 'Clean surfaces', 'Inspect for wear'], ppe: ['Gloves'] }),
   task({ code: 'TSK-002', name: 'Lubrication Service', category: 'Maintenance', taskType: 'Preventive', assetType: 'Conveyor / Motor', estHours: 0.75, skill: 'Technician', criticality: 'Low', status: 'Active',
@@ -21,4 +22,4 @@ export const TASKS: TaskRecord[] = [
     description: 'Replace worn parts after a breakdown.', tags: ['Repair'], requiresDowntime: true, requireApproval: true, permitRequired: true, slaHours: 3, ppe: ['Gloves', 'Safety shoes'] }),
   task({ code: 'TSK-005', name: 'Functional Test', category: 'QA / QC', taskType: 'Verification', assetType: 'Any Asset', estHours: 0.5, skill: 'QC Inspector', criticality: 'Medium', status: 'Draft',
     description: 'Verify the asset works as intended after service.', tags: ['QA'], captureOutput: true, slaHours: 1 }),
-];
+], []);

@@ -5,7 +5,7 @@ export const SERVICE_TYPES = [
   'Installation', 'Maintenance', 'Facilities Management', 'Inspection', 'Calibration', 'Cleaning', 'Security Services',
   'Pest Control', 'Testing & Commissioning', 'Repairs'
 ];
-export const COVERAGE_AREAS = ['Pune', 'Bengaluru', 'Bhiwandi', 'Ajman', 'Ras Al Khaimah', 'Fujairah', 'Umm Al Quwain', 'Oman', 'Qatar', 'Saudi Arabia'];
+export const COVERAGE_AREAS = ['Pune', 'Bengaluru', 'Bhiwandi'];
 
 export function blankServiceProvider(): ServiceProviderRecord {
   return {

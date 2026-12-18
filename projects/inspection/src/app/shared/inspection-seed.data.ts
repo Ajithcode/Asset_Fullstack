@@ -278,7 +278,10 @@ const PLAN_SEEDS: PlanSeed[] = [
   ['PLN-006', 'Fire Alarm Panel Weekly Test', 0, 'Weekly', countTypes('fap'), 4, SAFETY, 1, false]
 ];
 
-export const INSPECTION_PLANS: InspectionPlan[] = PLAN_SEEDS.map(([code, name, typeIdx, frequency, assets, nextDue, inspector, lead, active], i) => {
+/** Sites the sample plans run at (Riverside Plant first: most plans are there). */
+const PLAN_SITES = ['Riverside Plant', 'Riverside Plant', 'Central Warehouse', 'Tech Park Office'];
+
+export const INSPECTION_PLANS: InspectionPlan[] = mockOnly(() => PLAN_SEEDS.map(([code, name, typeIdx, frequency, assets, nextDue, inspector, lead, active], i) => {
   const type = INSPECTION_TYPES[typeIdx]!;
   return {
     ...audit(`pln-${i + 1}`, active ? 'Active' : 'Inactive', 160 - i * 9, PLANNER, 12 + i),
@@ -288,6 +291,7 @@ export const INSPECTION_PLANS: InspectionPlan[] = PLAN_SEEDS.map(([code, name, t
     category: type.category,
     frequency,
     assetCount: assets,
+    siteName: PLAN_SITES[i % PLAN_SITES.length],
     nextDueDate: active ? day(nextDue) : null,
     inspectorName: inspector,
     checklistCode: type.defaultChecklistCode,
@@ -296,7 +300,7 @@ export const INSPECTION_PLANS: InspectionPlan[] = PLAN_SEEDS.map(([code, name, t
     autoGenerate: active,
     isActive: active
   };
-});
+}), []);
 
 // ===== Inspections =====
 /** Responses for a checklist; `answers` maps task code -> [reading, result, notes] (missing = pending). */
@@ -428,7 +432,7 @@ const INSPECTION_SEEDS: InspSeed[] = SAMPLE_INSPECTIONS.map((x, i) => {
   };
 });
 
-export const INSPECTIONS: Inspection[] = INSPECTION_SEEDS.map((s, i) => {
+export const INSPECTIONS: Inspection[] = mockOnly(() => INSPECTION_SEEDS.map((s, i) => {
   const plan = s.plan !== null ? INSPECTION_PLANS[s.plan]! : null;
   const typeIdx = s.typeIdx;
   const type = INSPECTION_TYPES[typeIdx]!;
@@ -473,7 +477,7 @@ export const INSPECTIONS: Inspection[] = INSPECTION_SEEDS.map((s, i) => {
     responses: responsesFor(chk.checklistCode, s.answers),
     signOff: signOff(completed ? (s.dueOffset < -5 ? 'done' : 'review') : 'pending', s.inspector, s.dueOffset)
   };
-});
+}), []);
 
 const inspByCode = new Map(INSPECTIONS.map((i) => [i.inspectionCode, i]));
 const insCode = (seq: number) => `INS-${YEAR}-${String(seq).padStart(4, '0')}`;
@@ -530,7 +534,7 @@ const FINDING_SEEDS: FindingSeed[] = INSPECTION_SEEDS.filter((x) => x.findings >
   };
 });
 
-export const INSPECTION_FINDINGS: InspectionFinding[] = FINDING_SEEDS.map((f) => {
+export const INSPECTION_FINDINGS: InspectionFinding[] = mockOnly(() => FINDING_SEEDS.map((f) => {
   const ins = inspByCode.get(insCode(f.ins))!;
   const task = taskByCode.get(f.task)!;
   const raised = ins.completedAt ?? ins.startedAt ?? at(-1);
@@ -571,7 +575,7 @@ export const INSPECTION_FINDINGS: InspectionFinding[] = FINDING_SEEDS.map((f) =>
     stampedAt: f.step === 'Closed' ? at(f.dueOffset, '10:35') : null,
     signRemarks: f.step === 'Closed' ? 'Corrective action verified and closed. Finding resolved as per procedure.' : ''
   };
-});
+}), []);
 
 // ===== Calibration instruments =====
 type InstrumentSeed = [code: string, name: string, serial: string, location: string, range: string, unit: string, tolerance: string, months: number, provider: string, providerType: string, assignedTo: string, lastOffset: number, result: string, ref: number[]];
@@ -604,7 +608,7 @@ const CAL_META: Record<string, [category: string, manufacturer: string, model: s
   'TP-007': ['Temperature', 'Fluke', 'PT100', 'Reliability', 'TL-0007']
 };
 
-export const CALIBRATION_INSTRUMENTS: CalibrationInstrument[] = INSTRUMENT_SEEDS.map(
+export const CALIBRATION_INSTRUMENTS: CalibrationInstrument[] = mockOnly(() => INSTRUMENT_SEEDS.map(
   ([code, name, serial, location, range, unit, tolerance, months, provider, providerType, assignedTo, lastOffset, result, refs], i) => {
     const nextOffset = addMonths(lastOffset, months);
     const status = code === 'TP-007' ? 'Under Calibration' : result === 'Fail' ? 'Out of Tolerance' : nextOffset < 0 ? 'Overdue' : nextOffset <= 30 ? 'Due Soon' : 'Valid';
@@ -646,7 +650,7 @@ export const CALIBRATION_INSTRUMENTS: CalibrationInstrument[] = INSTRUMENT_SEEDS
       ]
     };
   }
-);
+), []);
 
 // ===== Signatures & stamps =====
 function signatureSvg(name: string): string {

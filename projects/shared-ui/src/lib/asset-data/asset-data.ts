@@ -2,7 +2,7 @@
  * Shared asset sample data (DEMO MODE, derived from the shared sample dataset) used by the Asset List and the asset detail tabs
  * (Relationships, Documents, Images, Status & Condition) until the Assets API is wired up.
  * Per-asset detail data lives in asset-details/ (one JSON file per asset).
- * Detail pages are opened with the asset tag in the query string, e.g. /assets/relationships?tag=GEN-00045.
+ * Detail pages are opened with the asset tag in the query string, e.g. /assets/relationships?tag=AST-0001.
  */
 
 import { mockOnly, SAMPLE_ASSETS } from '../sample-data/sample-data';

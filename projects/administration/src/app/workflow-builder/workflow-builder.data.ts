@@ -1,3 +1,4 @@
+import { mockOnly, sampleDay } from 'shared-ui';
 import { ADMIN_PEOPLE } from '../shared/admin-common';
 import { NodeConfig, NodeType, Tone, WfEdge, WfGraph, WfNode, Workflow, WorkflowIcon, WorkflowStatus } from './workflow-builder.model';
 
@@ -179,36 +180,36 @@ function linearGraph(name: string, category: string, index: number): WfGraph {
 // name, category, owner, updated, status, running instances, pending approvals, icon, tone
 type Row = [string, string, string, string, WorkflowStatus, number, number, WorkflowIcon, Tone];
 const ROWS: Row[] = [
-  ['Asset Movement Approval', 'Asset Management', 'Sarah Ahmed', '2026-03-12', 'Active', 18, 3, 'zap', 'purple'],
-  ['Work Order Approval', 'Maintenance', 'James Wilson', '2026-03-10', 'Draft', 0, 0, 'circle', 'blue'],
-  ['Purchase Requisition', 'Inventory', 'Fatima Al Mansoori', '2026-03-08', 'Active', 14, 2, 'cart', 'green'],
-  ['Compliance Renewal', 'Compliance', 'Rohan Desai', '2026-03-05', 'Active', 9, 1, 'shield', 'pink'],
-  ['Inventory Reorder', 'Inventory', 'Priya Sharma', '2026-02-28', 'Inactive', 0, 0, 'package', 'orange'],
-  ['User Access Request', 'Administration', 'Ahmed Khan', '2026-02-25', 'Active', 11, 2, 'user', 'blue'],
-  ['Asset Disposal Approval', 'Asset Management', 'Michael Chen', '2026-02-22', 'Active', 4, 1, 'file', 'red'],
-  ['Preventive Maintenance Schedule', 'Maintenance', 'Daniel Kim', '2026-02-20', 'Active', 12, 0, 'wrench', 'blue'],
-  ['Asset Check-out Request', 'Asset Management', 'Lisa Wong', '2026-02-18', 'Active', 8, 1, 'truck', 'purple'],
-  ['Vendor Onboarding', 'Procurement', 'Rahul Mehta', '2026-02-15', 'Draft', 0, 0, 'clipboard', 'orange'],
-  ['Warranty Claim', 'Contracts & Warranty', 'Rohan Desai', '2026-02-13', 'Active', 3, 1, 'shield', 'green'],
-  ['Inspection Failure Escalation', 'Inspection', 'Isha Verma', '2026-02-11', 'Active', 5, 0, 'clipboard', 'red'],
-  ['Stock Transfer Approval', 'Inventory', 'Isha Verma', '2026-02-09', 'Active', 7, 1, 'package', 'green'],
-  ['Contract Renewal', 'Contracts & Warranty', 'Neha Kulkarni', '2026-02-06', 'Active', 2, 1, 'file', 'purple'],
-  ['Audit Finding Remediation', 'Compliance', 'Rohan Desai', '2026-02-04', 'Active', 6, 1, 'shield', 'pink'],
-  ['Asset Transfer Between Sites', 'Asset Management', 'Vikram Joshi', '2026-02-01', 'Draft', 0, 0, 'truck', 'blue'],
-  ['Spare Parts Request', 'Inventory', 'Daniel Tan', '2026-01-29', 'Active', 9, 1, 'cart', 'orange'],
-  ['Breakdown Work Order', 'Maintenance', 'James Tan', '2026-01-27', 'Active', 7, 0, 'wrench', 'red'],
-  ['Capex Request', 'Financial', 'Sanjay Patil', '2026-01-24', 'Active', 3, 1, 'file', 'green'],
-  ['Asset Registration', 'Asset Management', 'Sarah Khan', '2026-01-21', 'Active', 5, 0, 'zap', 'purple'],
-  ['Calibration Due Reminder', 'Maintenance', 'Priya Sharma', '2026-01-18', 'Active', 4, 0, 'wrench', 'orange'],
-  ['Role Change Approval', 'Administration', 'Sarah Ahmed', '2026-01-15', 'Draft', 0, 0, 'user', 'purple'],
-  ['Lost Asset Report', 'Asset Management', 'Fatima Ali', '2026-01-12', 'Active', 2, 1, 'circle', 'red'],
-  ['Insurance Claim', 'Financial', 'Rohan Desai', '2026-01-09', 'Active', 1, 0, 'shield', 'blue'],
-  ['Safety Permit to Work', 'Compliance', 'Rohan Desai', '2026-01-06', 'Active', 3, 1, 'clipboard', 'pink'],
-  ['Asset Revaluation', 'Financial', 'Michael Chen', '2026-01-03', 'Draft', 0, 0, 'file', 'orange'],
-  ['Goods Receipt Inspection', 'Inventory', 'Lisa Wong', '2025-12-30', 'Active', 2, 0, 'package', 'green'],
-  ['Tracking Device Alert', 'Tracking & IoT', 'Rahul Mehta', '2025-12-27', 'Active', 1, 0, 'zap', 'blue'],
-  ['Lease Termination', 'Contracts & Warranty', 'Daniel Kim', '2025-12-22', 'Active', 1, 0, 'file', 'pink'],
-  ['Data Import Approval', 'Administration', 'Ahmed Khan', '2025-12-18', 'Active', 0, 0, 'user', 'green']
+  ['Asset Movement Approval', 'Asset Management', 'Demo Admin', sampleDay(-229), 'Active', 18, 3, 'zap', 'purple'],
+  ['Work Order Approval', 'Maintenance', 'James Wilson', sampleDay(-231), 'Draft', 0, 0, 'circle', 'blue'],
+  ['Purchase Requisition', 'Inventory', 'Meera Iyer', sampleDay(-233), 'Active', 14, 2, 'cart', 'green'],
+  ['Compliance Renewal', 'Compliance', 'Rohan Desai', sampleDay(-236), 'Active', 9, 1, 'shield', 'pink'],
+  ['Inventory Reorder', 'Inventory', 'Isha Verma', sampleDay(-241), 'Inactive', 0, 0, 'package', 'orange'],
+  ['User Access Request', 'Administration', 'Rohan Desai', sampleDay(-244), 'Active', 11, 2, 'user', 'blue'],
+  ['Asset Disposal Approval', 'Asset Management', 'Michael Chen', sampleDay(-247), 'Active', 4, 1, 'file', 'red'],
+  ['Preventive Maintenance Schedule', 'Maintenance', 'Aarav Mehta', sampleDay(-249), 'Active', 12, 0, 'wrench', 'blue'],
+  ['Asset Check-out Request', 'Asset Management', 'Lisa Wong', sampleDay(-251), 'Active', 8, 1, 'truck', 'purple'],
+  ['Vendor Onboarding', 'Procurement', 'Rahul Mehta', sampleDay(-254), 'Draft', 0, 0, 'clipboard', 'orange'],
+  ['Warranty Claim', 'Contracts & Warranty', 'Rohan Desai', sampleDay(-256), 'Active', 3, 1, 'shield', 'green'],
+  ['Inspection Failure Escalation', 'Inspection', 'Isha Verma', sampleDay(-258), 'Active', 5, 0, 'clipboard', 'red'],
+  ['Stock Transfer Approval', 'Inventory', 'Isha Verma', sampleDay(-260), 'Active', 7, 1, 'package', 'green'],
+  ['Contract Renewal', 'Contracts & Warranty', 'Neha Kulkarni', sampleDay(-263), 'Active', 2, 1, 'file', 'purple'],
+  ['Audit Finding Remediation', 'Compliance', 'Rohan Desai', sampleDay(-265), 'Active', 6, 1, 'shield', 'pink'],
+  ['Asset Transfer Between Sites', 'Asset Management', 'Vikram Joshi', sampleDay(-268), 'Draft', 0, 0, 'truck', 'blue'],
+  ['Spare Parts Request', 'Inventory', 'Sanjay Patil', sampleDay(-271), 'Active', 9, 1, 'cart', 'orange'],
+  ['Breakdown Work Order', 'Maintenance', 'James Tan', sampleDay(-273), 'Active', 7, 0, 'wrench', 'red'],
+  ['Capex Request', 'Financial', 'Sanjay Patil', sampleDay(-276), 'Active', 3, 1, 'file', 'green'],
+  ['Asset Registration', 'Asset Management', 'Ananya Rao', sampleDay(-279), 'Active', 5, 0, 'zap', 'purple'],
+  ['Calibration Due Reminder', 'Maintenance', 'Isha Verma', sampleDay(-282), 'Active', 4, 0, 'wrench', 'orange'],
+  ['Role Change Approval', 'Administration', 'Demo Admin', sampleDay(-285), 'Draft', 0, 0, 'user', 'purple'],
+  ['Lost Asset Report', 'Asset Management', 'Neha Kulkarni', sampleDay(-288), 'Active', 2, 1, 'circle', 'red'],
+  ['Insurance Claim', 'Financial', 'Rohan Desai', sampleDay(-291), 'Active', 1, 0, 'shield', 'blue'],
+  ['Safety Permit to Work', 'Compliance', 'Rohan Desai', sampleDay(-294), 'Active', 3, 1, 'clipboard', 'pink'],
+  ['Asset Revaluation', 'Financial', 'Michael Chen', sampleDay(-297), 'Draft', 0, 0, 'file', 'orange'],
+  ['Goods Receipt Inspection', 'Inventory', 'Lisa Wong', sampleDay(-301), 'Active', 2, 0, 'package', 'green'],
+  ['Tracking Device Alert', 'Tracking & IoT', 'Rahul Mehta', sampleDay(-304), 'Active', 1, 0, 'zap', 'blue'],
+  ['Lease Termination', 'Contracts & Warranty', 'Aarav Mehta', sampleDay(-309), 'Active', 1, 0, 'file', 'pink'],
+  ['Data Import Approval', 'Administration', 'Rohan Desai', sampleDay(-313), 'Active', 0, 0, 'user', 'green']
 ];
 
 const SEEDED_GRAPHS: Record<number, () => WfGraph> = { 0: assetMovementGraph, 1: workOrderGraph, 2: purchaseGraph, 3: complianceGraph };
@@ -219,6 +220,10 @@ function codeFor(name: string, index: number): string {
 }
 
 export function seedWorkflows(): Workflow[] {
+  return mockOnly<Workflow[]>(() => seedWorkflowsRaw(), []);
+}
+
+function seedWorkflowsRaw(): Workflow[] {
   return ROWS.map(([name, category, owner, updated, status, running, pending, icon, tone], i) => {
     const graph = SEEDED_GRAPHS[i] ? SEEDED_GRAPHS[i]() : linearGraph(name, category, i);
     const major = i === 0 ? 3 : 1 + (i % 3);

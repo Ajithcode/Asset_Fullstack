@@ -6,6 +6,7 @@
  */
 import { DataSource } from '../shared/wip-reference.data';
 import { rd, rdm } from '../shared/wip-dates';
+import { mockOnly } from 'shared-ui';
 
 export type CostElement = 'Material' | 'Labour' | 'Machine' | 'Overhead' | 'Rework & Scrap';
 export type CostStatus = 'Open' | 'Locked' | 'Posted';
@@ -97,7 +98,7 @@ export interface JobCost {
   overhead: OverheadRule;
 }
 
-export const JOB_COSTS: JobCost[] = [
+export const JOB_COSTS: JobCost[] = mockOnly(() => [
   {
     jobCode: 'JO-000785', period: 'Nov 2026', completedQty: 58, pctComplete: 62, qualityAllowance: 250, committed: 3150,
     start: rd('2026-11-12'), plannedDays: 9, daily: [0.8, 1.1, 1.2, 1, 1.3, 0.9, 1.1], status: 'Open', lastCalc: rdm('18-Nov-2026 08:30'), erpDoc: '',
@@ -211,4 +212,4 @@ export const JOB_COSTS: JobCost[] = [
     losses: [{ kind: 'Scrap', ref: 'A15-DMG-01', stage: 'STG-P1 Pack', qty: 12, cost: 58, reason: 'Crushed cartons – re-packed' }],
     overhead: { basis: 'Machine hours', stdRate: 70, rate: 72, pool: 'Packaging line overhead' }
   }
-];
+], []);

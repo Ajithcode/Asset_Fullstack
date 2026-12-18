@@ -96,8 +96,8 @@ export class CostAssetTable implements OnChanges {
     this.update();
   }
 
-  fmt(aed: number): string {
-    return moneyIn(aed, this.currency);
+  fmt(amount: number): string {
+    return moneyIn(amount, this.currency);
   }
 
   perHour(a: CostAsset): string {
@@ -190,8 +190,8 @@ export class CostCenterTable implements OnChanges {
     this.visible = sortBy(this.rows, this.sort);
   }
 
-  fmt(aed: number): string {
-    return moneyIn(aed, this.currency);
+  fmt(amount: number): string {
+    return moneyIn(amount, this.currency);
   }
 
   variance(r: CostCenterRow): string {

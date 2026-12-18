@@ -1,3 +1,4 @@
+import { SAMPLE_STAFF, mockOnly, sampleDay } from 'shared-ui';
 import { ModuleRecord, PermissionRecord, PermissionType, RoleRecord, RoleType, UserRecord } from '../../../security/security.model';
 
 /*
@@ -14,11 +15,11 @@ export const PERMISSION_TYPES: PermissionType[] = ['Read', 'Create', 'Update', '
 export const ROLE_TYPES: RoleType[] = ['System', 'Business', 'Operational', 'Read Only'];
 export const USER_DEPARTMENTS = ['Management', 'Operations', 'Maintenance', 'Logistics', 'Compliance', 'IT', 'Finance', 'HSE', 'Procurement'];
 export const LANGUAGES = ['English', 'Arabic', 'Hindi'];
-export const TIME_ZONES = ['(GMT+04:00) Dubai', '(GMT+03:00) Riyadh', '(GMT+05:30) Kolkata', '(GMT+00:00) London'];
+export const TIME_ZONES = ['(GMT+05:30) Kolkata', '(GMT+00:00) London'];
 export const DATE_FORMATS = ['DD-MMM-YYYY', 'DD/MM/YYYY', 'MM/DD/YYYY', 'YYYY-MM-DD'];
-export const ACCESS_SITES = ['Riverside Plant', 'Tech Park Office', 'Central Warehouse', 'Riverside Plant', 'Tech Park Office'];
+export const ACCESS_SITES = ['Riverside Plant', 'Central Warehouse', 'Tech Park Office'];
 
-const stamp = (day: number) => new Date(Date.UTC(2024, 0, 3) + day * 86400000).toISOString().slice(0, 16);
+const stamp = (day: number) => `${sampleDay(-Math.max(1, 900 - day))}T${String(8 + (day % 9)).padStart(2, '0')}:30`;
 
 // [name, category, description, icon]
 const MODULES: [string, string, string, string][] = [
@@ -180,23 +181,20 @@ export function initialRoles(): RoleRecord[] {
   }));
 }
 
-// [name, username, email, department, primary role, inactive?]; the first eight are the design rows
-const USERS: [string, string, string, string, string, boolean?][] = [
-  ['Demo Admin', 'rex.kumar', 'rex.kumar@example.com', 'Management', 'System Administrator'],
-  ['Sarah Ahmed', 'sarah.ahmed', 'sarah.ahmed@example.com', 'Operations', 'Asset Manager'],
-  ['Vikram Joshi', 'mohammed.ali', 'm.ali@example.com', 'Maintenance', 'Maintenance Manager'],
-  ['Isha Verma', 'priya.nair', 'priya.nair@example.com', 'Operations', 'Inspector'],
-  ['John Smith', 'john.smith', 'john.smith@example.com', 'Logistics', 'Inventory Manager'],
-  ['Fatima Khan', 'fatima.khan', 'fatima.khan@example.com', 'Compliance', 'Compliance Officer'],
-  ['Rajesh Kumar', 'rajesh.kumar', 'rajesh.kumar@example.com', 'Maintenance', 'Technician'],
-  ['Lisa Wong', 'lisa.wong', 'lisa.wong@example.com', 'Management', 'Report Viewer', true]
-];
-const MORE_NAMES = [
-  'Arun Pillai', 'Meera Iyer', 'David Chen', 'Meena Iyer', 'Omar Farouk', 'Grace Thomas', 'Vikram Rao', 'Huda Karim', 'Peter Novak', 'Anil Menon',
-  'Sana Qureshi', 'Mark Evans', 'Divya Shetty', 'Vikram Joshi', 'Emily Clark', 'Rohan Desai', 'Layla Haddad', 'Tom Becker', 'Nisha Gupta', 'Yusuf Hamdan',
-  'Carla Ruiz', 'Imran Sheikh', 'Joseph Mathew', 'Aisha Noor', 'Kevin Brown', 'Reem Al Amiri', 'Rohan Desai', 'Hana Lee'
-];
-const TOTAL_USERS = 36;
+// [name, username, email, department, primary role, inactive?]: the sample staff (SAMPLE_STAFF) as application users
+const USER_ROLE_BY_DESIGNATION: Record<string, string> = {
+  Administrator: 'System Administrator', Manager: 'Asset Manager', Planner: 'Planner', Technician: 'Technician', 'Senior Technician': 'Technician',
+  Engineer: 'Maintenance Manager', Inspector: 'Inspector', Supervisor: 'Supervisor', Officer: 'Compliance Officer', Coordinator: 'Report Viewer', Storekeeper: 'Storekeeper'
+};
+const USERS: [string, string, string, string, string, boolean?][] = mockOnly(
+  () => SAMPLE_STAFF.map((p, i): [string, string, string, string, string, boolean?] => {
+    const username = p.name.toLowerCase().replace(/[^a-z ]/g, '').replace(/\s+/g, '.');
+    return [p.name, username, `${username}@example.com`, p.department, i === 0 ? 'System Administrator' : (USER_ROLE_BY_DESIGNATION[p.designation] ?? 'Report Viewer'), i === 23];
+  }),
+  [],
+);
+const MORE_NAMES: string[] = [];
+const TOTAL_USERS = USERS.length;
 
 export function initialUsers(): UserRecord[] {
   const roles = initialRoles();
@@ -221,7 +219,7 @@ export function initialUsers(): UserRecord[] {
     photo: null,
     status: inactive ? 'Inactive' : 'Active',
     employeeId: '',
-    sites: i === 0 ? [...ACCESS_SITES] : [ACCESS_SITES[i % ACCESS_SITES.length]],
+    sites: i === 0 ? [...ACCESS_SITES] : [SAMPLE_STAFF[i]?.site ?? ACCESS_SITES[0]],
     accountExpiry: '',
     mfaRequired: i === 0 || primary === 'System Administrator',
     mustChangePassword: false,
@@ -231,7 +229,7 @@ export function initialUsers(): UserRecord[] {
     dateFormat: DATE_FORMATS[0],
     emailNotifications: true,
     smsNotifications: primary === 'Technician',
-    lastLogin: inactive ? '2026-03-02T09:10' : new Date(Date.UTC(2026, 9, 27) - (i % 9) * 86400000 + (8 + (i % 9)) * 3600000).toISOString().slice(0, 16),
+    lastLogin: inactive ? `${sampleDay(-60)}T09:10` : `${sampleDay(-(i % 9))}T${String(8 + (i % 9)).padStart(2, '0')}:10`,
     createdOn: stamp(i + 90),
     updatedOn: stamp(420 + i * 2)
   }));

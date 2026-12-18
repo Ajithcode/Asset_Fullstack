@@ -5,6 +5,7 @@
  */
 import { WIP_ITEMS, jobRef } from '../shared/wip-reference.data';
 import { rd } from '../shared/wip-dates';
+import { mockOnly } from 'shared-ui';
 
 export type QueuePriority = 'High' | 'Medium' | 'Low';
 
@@ -80,7 +81,7 @@ const fromReference: QueueEntry[] = WIP_ITEMS.filter((i) => i.status === 'Queued
 
 type Extra = Pick<QueueEntry, 'itemId' | 'productCode' | 'jobCode' | 'carrier' | 'workCenter' | 'station' | 'arrival' | 'locSource' | 'priority'>;
 
-const extra: Extra[] = [
+const extra: Extra[] = mockOnly(() => [
   { itemId: 'WIP-B28-0001', productCode: 'PCB-CTRL-220', jobCode: 'JO-000785', carrier: '', workCenter: 'WC-ASM-01', station: 'ST-01 Receiving', arrival: rd('2026-11-18T08:35'), locSource: 'Barcode', priority: 'Low' },
   { itemId: 'WIP-B28-0002', productCode: 'PCB-CTRL-220', jobCode: 'JO-000785', carrier: '', workCenter: 'WC-ASM-01', station: 'ST-01 Receiving', arrival: rd('2026-11-18T08:37'), locSource: 'Barcode', priority: 'Low' },
   { itemId: 'WIP-B27-0073', productCode: 'PCB-CTRL-220', jobCode: 'JO-000785', carrier: 'AST-0019', workCenter: 'WC-ASM-01', station: 'ST-02 Kitting', arrival: rd('2026-11-18T08:22'), locSource: 'BLE AoA (via carrier)', priority: 'Medium' },
@@ -98,7 +99,7 @@ const extra: Extra[] = [
   { itemId: 'SMP-B27-02', productCode: 'CMP-RESIN-40', jobCode: 'JO-000782', carrier: 'TOT-0120', workCenter: 'WC-QC-01', station: 'ST-Q1 Sampling', arrival: rd('2026-11-18T08:15'), locSource: 'RFID', priority: 'Medium' },
   { itemId: 'SMP-B27-03', productCode: 'CMP-RESIN-40', jobCode: 'JO-000782', carrier: 'TOT-0121', workCenter: 'WC-QC-01', station: 'ST-Q2 Testing', arrival: rd('2026-11-18T08:30'), locSource: 'RFID', priority: 'Medium' },
   { itemId: 'FG-A15-0901', productCode: 'FG-BOX-A15', jobCode: 'JO-000780', carrier: 'PLT-0402', workCenter: 'WC-PKG-01', station: 'ST-P2 Label', arrival: rd('2026-11-18T07:30'), locSource: 'Barcode', priority: 'Low' }
-];
+], []);
 
 /** Queue order per station = arrival order to start with (FIFO); the screen can re-sequence it. */
 export const QUEUE_ENTRIES: QueueEntry[] = [...fromReference, ...extra.map((e): QueueEntry => ({ ...e, seq: 0, expedited: false, issue: '' }))]

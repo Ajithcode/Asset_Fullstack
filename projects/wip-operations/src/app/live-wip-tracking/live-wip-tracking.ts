@@ -1,3 +1,5 @@
+import { SiteScopeService } from 'shared-ui';
+import { wipJobSite, wipSiteOf } from '../shared/wip-site';
 import { Component, DestroyRef, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
@@ -19,6 +21,7 @@ import {
   X,
 } from 'lucide-angular';
 import { CARRIERS, CarrierRef, WIP_ITEMS, WipItemRef, carrierRef, itemsOnCarrier, jobTitle, workCenterRef } from '../shared/wip-reference.data';
+import { mockOnly } from 'shared-ui';
 
 type Tone = 'green' | 'amber' | 'red' | 'blue' | 'grey';
 type CmdState = 'Sent' | 'Acknowledged' | 'No response';
@@ -40,14 +43,14 @@ interface Command {
 const WORK_CENTER = 'WC-ASM-01';
 
 /** Occupancy per station (zone counts from IoT & Tracking, capacity from the work center setup). */
-const LOAD: StationLoad[] = [
+const LOAD: StationLoad[] = mockOnly(() => [
   { station: 'ST-01 Receiving', wip: 6, capacity: 20, avgDwell: 5, maxDwell: 15 },
   { station: 'ST-02 Kitting', wip: 14, capacity: 15, avgDwell: 9, maxDwell: 20 },
   { station: 'ST-03 Assembly', wip: 22, capacity: 20, avgDwell: 26, maxDwell: 30 },
   { station: 'ST-04 Testing', wip: 11, capacity: 12, avgDwell: 48, maxDwell: 30 },
   { station: 'ST-05 QC', wip: 7, capacity: 10, avgDwell: 21, maxDwell: 20 },
   { station: 'ST-06 Packing', wip: 4, capacity: 20, avgDwell: 7, maxDwell: 15 },
-];
+], []);
 
 /** Floor-level figures for today (calculated by the WIP service from stage events). */
 const TODAY = { delayed: 9, completed: 38, avgCycleMin: 74, targetCycleMin: 65 };
@@ -77,21 +80,23 @@ const clock = () => {
 export class LiveWipTracking {
   readonly icons = { Activity, ArrowRight, Boxes, CircleCheck, Clock, GitBranch, Hourglass, MapPin, Radio, Search, Timer, TriangleAlert, Truck, X };
   readonly workCenter = workCenterRef(WORK_CENTER);
-  readonly load = LOAD;
+  private readonly siteScope = inject(SiteScopeService);
+  /** Stations belong to the plant; other sites have no WIP stations. */
+  get load(): StationLoad[] { return LOAD.filter((l) => this.siteScope.matches(wipSiteOf(l.station))); }
   readonly carriers = CARRIERS;
-  readonly exceptions = ROUTING_EXCEPTIONS;
-  readonly activeItems = WIP_ITEMS.filter((i) => i.status !== 'Completed' && i.status !== 'Scrapped');
+  get exceptions() { return this.siteScope.matches('Riverside Plant') ? ROUTING_EXCEPTIONS : []; }
+  get activeItems() { return WIP_ITEMS.filter((i) => i.status !== 'Completed' && i.status !== 'Scrapped' && this.siteScope.matches(wipJobSite(i.jobCode))); }
 
-  readonly kpis = {
-    activeWip: LOAD.reduce((s, l) => s + l.wip, 0),
-    capacity: LOAD.reduce((s, l) => s + l.capacity, 0),
-    trolleys: CARRIERS.filter((c) => c.type === 'Trolley' && itemsOnCarrier(c.assetId).length > 0).length,
-    delayed: TODAY.delayed,
-    completed: TODAY.completed,
-    avgCycle: TODAY.avgCycleMin,
+  get kpis() { const load = this.load; const none = !load.length; return {
+    activeWip: load.reduce((s, l) => s + l.wip, 0),
+    capacity: load.reduce((s, l) => s + l.capacity, 0),
+    trolleys: none ? 0 : CARRIERS.filter((c) => c.type === 'Trolley' && itemsOnCarrier(c.assetId).length > 0).length,
+    delayed: none ? 0 : TODAY.delayed,
+    completed: none ? 0 : TODAY.completed,
+    avgCycle: none ? 0 : TODAY.avgCycleMin,
     targetCycle: TODAY.targetCycleMin,
-    routing: ROUTING_EXCEPTIONS.length,
-  };
+    routing: none ? 0 : ROUTING_EXCEPTIONS.length,
+  }; }
 
   readonly query = signal('');
   readonly commands = signal<Record<string, Command>>({});
@@ -105,6 +110,7 @@ export class LiveWipTracking {
     const q = this.query().trim().toLowerCase();
     if (q.length < 2) return [];
     return WIP_ITEMS.filter((i) => {
+      if (!this.siteScope.matches(wipJobSite(i.jobCode))) return false;
       const c = carrierRef(i.carrier);
       const tracker = c ? c.trackerId : '';
       return [i.id, i.serial, i.barcode, i.rfidEpc, i.jobCode, i.carrier, tracker, i.productCode, i.batch].some((v) => !!v && v.toLowerCase().includes(q));

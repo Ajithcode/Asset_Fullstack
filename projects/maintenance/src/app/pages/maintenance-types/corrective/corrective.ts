@@ -4,7 +4,7 @@ import {
   Box, CalendarDays, ChevronRight, CircleCheck, CircleAlert, Clock, FileText, Flag, LucideAngularModule, Plus, Save, Settings, Target,
   Trash2, TriangleAlert, User, Workflow, Wrench, X
 } from 'lucide-angular';
-import { MkCard, MkPageHead, MkTimeline, MkToast, TimelineStep, Toast, aed, nextId, sumBy } from '../../../kit';
+import { MkCard, MkPageHead, MkTimeline, MkToast, TimelineStep, Toast, inr, nextId, sumBy } from '../../../kit';
 import {
   ASSET, APPROVALS, ATTACHMENTS, CATEGORIES, CorrectiveForm, FORM_SEED, HISTORY, ISSUE_SOURCES, LABOR_RATE, MAINTENANCE_TYPES, NOW, PRIORITIES,
   Priority, RESOURCES, RESOURCE_STATUSES, RESOURCE_TYPES, Resource, SLA_HOURS, STAGES, STAGE_SEED, STAGE_TO_STEP, TASKS, TECHNICIANS,
@@ -39,7 +39,7 @@ export class CorrectivePage {
   readonly attachmentSeed = ATTACHMENTS;
   readonly approvalSeed = APPROVALS;
   readonly nowLabel = dayTime(NOW);
-  readonly aed = aed;
+  readonly inr = inr;
   readonly laborRate = LABOR_RATE;
 
   readonly tab = signal<Tab>('General');
@@ -49,7 +49,7 @@ export class CorrectivePage {
   readonly tasks = signal<WorkTask[]>(TASKS.map((t) => ({ ...t })));
   readonly resources = signal<Resource[]>(RESOURCES.map((r) => ({ ...r })));
   readonly history = signal<HistoryEntry[]>([...HISTORY]);
-  readonly workOrders = signal<string[]>(['WO-2026-01874']);
+  readonly workOrders = signal<string[]>(['WO-0004']);
 
   // Inline add forms (Work Details / Resources)
   newTask = { task: '', assignee: TECHNICIANS[0], hours: 1 };
@@ -138,7 +138,7 @@ export class CorrectivePage {
   createWorkOrder(fromIssue = false): void {
     this.submitted.set(true);
     if (!this.valid()) { this.toast.show('Please fill in the required fields.'); return; }
-    const no = nextId(this.workOrders(), 'WO-2026-', 5);
+    const no = nextId(this.workOrders(), 'WO-', 4);
     this.workOrders.update((w) => [...w, no]);
     const what = fromIssue ? `from issue (${this.form().issueSource})` : `for ${ASSET.code}`;
     this.log(`Work order ${no} created ${what}`);

@@ -1,3 +1,4 @@
+import { SAMPLE_ASSETS, sampleDay } from 'shared-ui';
 import { AssetModelIcon } from '../../../asset/asset-model/asset-model.icons';
 import { AssetModelRecord, AssetTypeInfo, Criticality, MaintenanceStrategy, ModelSpec, PmFrequency, TrackingMethod } from '../../../asset/asset-model/asset-model.model';
 
@@ -9,8 +10,8 @@ import { AssetModelRecord, AssetTypeInfo, Criticality, MaintenanceStrategy, Mode
 
 // [asset type, category, icon, tag prefix, lifecycle years, warranty months, manufacturers, series name]
 type TypeSeed = [string, string, AssetModelIcon, string, number, number, string[], string];
-const TYPE_SEEDS: TypeSeed[] = [
-  ['Laptop', 'IT Equipment', 'laptop', 'LAP', 4, 36, ['Dell', 'Lenovo', 'HP', 'Apple', 'Acer', 'Asus', 'Microsoft'], 'Notebook'],
+const LEGACY_TYPE_SEEDS: TypeSeed[] = [
+  ['Laptop', 'IT Equipment', 'laptop', 'LAP', 4, 36, ['Dell', 'Lenovo', 'HP', 'Apple', 'Acer', 'Asus', 'Microsoft', 'Quanta Devices'], 'Notebook'],
   ['Desktop', 'IT Equipment', 'monitor', 'DSK', 5, 36, ['Dell', 'HP', 'Lenovo', 'Acer'], 'Tower'],
   ['Mobile Device', 'IT Equipment', 'smartphone', 'MOB', 3, 12, ['Apple', 'Samsung', 'Huawei'], 'Phone'],
   ['Tablet', 'IT Equipment', 'tablet', 'TAB', 3, 12, ['Apple', 'Samsung', 'Microsoft', 'Lenovo'], 'Tab'],
@@ -19,40 +20,54 @@ const TYPE_SEEDS: TypeSeed[] = [
   ['Server', 'IT Equipment', 'server', 'SRV', 6, 36, ['Dell', 'HP', 'Lenovo', 'Cisco'], 'Rack Server'],
   ['Projector', 'IT Equipment', 'projector', 'PRJ', 5, 24, ['Epson', 'BenQ', 'Sony'], 'Beam'],
   ['Scanner', 'IT Equipment', 'scanner', 'SCN', 5, 12, ['Canon', 'Epson', 'Brother'], 'DocScan'],
-  ['CCTV Camera', 'Security', 'cctv', 'CAM', 5, 24, ['Hikvision', 'Axis', 'Bosch', 'Sony'], 'Dome Cam'],
+  ['CCTV Camera', 'Security', 'cctv', 'CAM', 5, 24, ['Hikvision', 'Axis', 'Bosch', 'Sony', 'Sentinel Systems'], 'Dome Cam'],
   ['Storage Array', 'IT Equipment', 'storage', 'STG', 6, 36, ['NetApp', 'Synology', 'Dell'], 'NAS'],
   ['Network Switch', 'Network Equipment', 'network', 'SWT', 7, 60, ['Cisco', 'Juniper', 'Aruba', 'Extreme Networks', 'Huawei', 'Netgear'], 'Switch'],
   ['Access Point', 'Network Equipment', 'wifi', 'APT', 5, 36, ['Extreme Networks', 'Aruba', 'Cisco', 'Ubiquiti', 'Ruckus'], 'AP'],
   ['Router', 'Network Equipment', 'router', 'RTR', 7, 36, ['Cisco', 'Juniper', 'MikroTik', 'Huawei'], 'Edge Router'],
   ['Firewall', 'Network Equipment', 'firewall', 'FWL', 5, 36, ['Fortinet', 'Palo Alto Networks', 'Cisco'], 'NGFW'],
   ['Wireless Controller', 'Network Equipment', 'server', 'WLC', 7, 36, ['Aruba', 'Ruckus', 'Cisco'], 'WLC'],
-  ['Generator', 'Machinery', 'generator', 'GEN', 15, 24, ['Caterpillar', 'Cummins', 'Perkins', 'Kohler'], 'GenSet'],
+  ['Generator', 'Machinery', 'generator', 'GEN', 15, 24, ['Caterpillar', 'Cummins', 'Perkins', 'Kohler', 'Meridian Power'], 'GenSet'],
   ['CNC Machine', 'Machinery', 'machine', 'CNC', 15, 24, ['Haas', 'DMG Mori', 'Mazak'], 'VMC'],
   ['Compressor', 'Machinery', 'gauge', 'CMP', 12, 24, ['Atlas Copco', 'Ingersoll Rand'], 'Screw Compressor'],
   ['Conveyor', 'Machinery', 'conveyor', 'CNV', 12, 12, ['Siemens', 'ABB'], 'Belt Conveyor'],
   ['Pump', 'Machinery', 'gauge', 'PMP', 10, 24, ['Grundfos', 'KSB'], 'Centrifugal Pump'],
   ['Lathe', 'Machinery', 'machine', 'LTH', 15, 24, ['Mazak', 'DMG Mori', 'Haas'], 'Turning Center'],
   ['Injection Moulding Machine', 'Machinery', 'factory', 'IMM', 15, 24, ['Engel'], 'Injection Press'],
-  ['Forklift', 'Vehicles', 'forklift', 'FLT', 10, 24, ['Toyota', 'Komatsu', 'Hyster', 'Linde', 'Jungheinrich', 'Crown'], 'Forklift'],
+  ['Forklift', 'Vehicles', 'forklift', 'FLT', 10, 24, ['Toyota', 'Komatsu', 'Hyster', 'Linde', 'Jungheinrich', 'Crown', 'Ironclad Handling'], 'Forklift'],
   ['Reach Truck', 'Vehicles', 'forklift', 'RCH', 10, 24, ['Crown', 'Jungheinrich', 'Linde'], 'Reach Truck'],
   ['Pickup Truck', 'Vehicles', 'truck', 'PKP', 8, 36, ['Toyota', 'Nissan', 'Ford', 'Isuzu'], 'Pickup'],
   ['Van', 'Vehicles', 'car', 'VAN', 8, 36, ['Ford', 'Mercedes-Benz', 'Toyota', 'Nissan'], 'Cargo Van'],
   ['Bus', 'Vehicles', 'bus', 'BUS', 12, 36, ['Volvo', 'Mercedes-Benz', 'Isuzu'], 'Staff Bus'],
-  ['Air Conditioner', 'HVAC', 'ac', 'ACU', 12, 24, ['Daikin', 'Carrier', 'Mitsubishi Electric', 'Gree', 'LG', 'Midea', 'Hitachi'], 'Split AC'],
-  ['Chiller', 'HVAC', 'chiller', 'CHL', 20, 24, ['Carrier', 'Trane', 'York', 'Daikin', 'Johnson Controls'], 'Chiller'],
+  ['Air Conditioner', 'HVAC', 'ac', 'ACU', 12, 24, ['Daikin', 'Carrier', 'Mitsubishi Electric', 'Gree', 'LG', 'Midea', 'Hitachi', 'Vertex Climate'], 'Split AC'],
+  ['Chiller', 'HVAC', 'chiller', 'CHL', 20, 24, ['Carrier', 'Trane', 'York', 'Daikin', 'Johnson Controls', 'Vertex Climate'], 'Chiller'],
   ['Cooling Tower', 'HVAC', 'fan', 'CTW', 20, 24, ['Johnson Controls', 'Trane', 'Lennox'], 'Cooling Tower'],
   ['Fan Coil Unit', 'HVAC', 'fan', 'FCU', 15, 24, ['Carrier', 'Daikin', 'Trane', 'Lennox'], 'FCU'],
-  ['UPS', 'Electrical', 'battery', 'UPS', 10, 24, ['APC', 'Eaton', 'Vertiv', 'Schneider Electric'], 'UPS'],
-  ['Transformer', 'Electrical', 'generator', 'TRF', 25, 24, ['ABB', 'Siemens', 'Schneider Electric'], 'Transformer'],
+  ['UPS', 'Electrical', 'battery', 'UPS', 10, 24, ['APC', 'Eaton', 'Vertiv', 'Schneider Electric', 'Altair Controls'], 'UPS'],
+  ['Transformer', 'Electrical', 'generator', 'TRF', 25, 24, ['ABB', 'Siemens', 'Schneider Electric', 'Meridian Power'], 'Transformer'],
   ['Distribution Panel', 'Electrical', 'panel', 'DBP', 20, 12, ['Schneider Electric', 'ABB', 'Legrand', 'Eaton'], 'MDB Panel'],
   ['Elevator', 'Facilities', 'elevator', 'ELV', 25, 24, ['Otis', 'Schindler', 'KONE', 'Thyssenkrupp'], 'Passenger Lift'],
   ['Water Heater', 'Facilities', 'flame', 'WHT', 10, 24, ['Ariston', 'Rheem'], 'Water Heater'],
   ['Fire Extinguisher', 'Safety & Security', 'flame', 'FEX', 10, 12, ['Kidde', 'Tyco'], 'CO2 Extinguisher'],
-  ['Fire Alarm Panel', 'Safety & Security', 'siren', 'FAP', 12, 24, ['Honeywell', 'Tyco', 'Bosch', 'Siemens'], 'FACP'],
+  ['Fire Alarm Panel', 'Safety & Security', 'siren', 'FAP', 12, 24, ['Honeywell', 'Tyco', 'Bosch', 'Siemens', 'Flameguard'], 'FACP'],
   ['Power Drill', 'Tools', 'drill', 'DRL', 5, 12, ['Makita', 'DeWalt', 'Bosch', 'Hilti'], 'Hammer Drill'],
   ['Calibration Kit', 'Tools', 'gauge', 'CAL', 8, 12, ['Fluke'], 'Calibrator'],
-  ['Office Chair', 'Furniture', 'chair', 'CHR', 7, 60, ['Herman Miller', 'Steelcase'], 'Task Chair']
+  ['Office Chair', 'Furniture', 'chair', 'CHR', 7, 60, ['Herman Miller', 'Steelcase'], 'Task Chair'],
+  ['Air Handling Unit', 'HVAC', 'ac', 'AHU', 15, 24, ['Vertex Climate', 'Trane'], 'AHU'],
+  ['Solar Panel', 'Electrical', 'solar', 'SOL', 25, 120, ['Helios Solar'], 'Solar Array'],
+  ['Pallet Jack', 'Vehicles', 'forklift', 'PLJ', 7, 12, ['Ironclad Handling', 'Jungheinrich'], 'Pallet Jack'],
+  ['Trolley', 'Vehicles', 'forklift', 'TRL', 8, 12, ['Ironclad Handling'], 'Platform Trolley'],
+  ['Fire Pump', 'Safety & Security', 'droplets', 'FPM', 20, 24, ['Flameguard', 'Grundfos'], 'Fire Pump']
 ];
+
+const TYPE_ALIAS: Record<string, string> = { AHU: 'Air Handling Unit' };
+
+/** The asset types of the shared sample dataset (category / manufacturers from the dataset itself). */
+const TYPE_SEEDS: TypeSeed[] = [...new Set(SAMPLE_ASSETS.map((a) => a.type))].map((name): TypeSeed => {
+  const legacy = LEGACY_TYPE_SEEDS.find((t) => t[0] === (TYPE_ALIAS[name] ?? name))!;
+  const mine = SAMPLE_ASSETS.filter((a) => a.type === name);
+  return [name, mine[0].category, legacy[2], legacy[3], legacy[4], legacy[5], [...new Set(mine.map((a) => a.manufacturer))], legacy[7]];
+});
 
 export const ASSET_TYPES: AssetTypeInfo[] = TYPE_SEEDS.map(([name, category, icon, tagPrefix, lifecycleYears, warrantyMonths]) => ({
   name,
@@ -69,6 +84,9 @@ export const MANUFACTURERS = [...new Set(TYPE_SEEDS.flatMap((t) => t[6]))].sort(
 
 // Default cost center for new models of each category
 export const CATEGORY_COST_CENTERS: Record<string, string> = {
+  'Power Generation': 'MFG-001',
+  'Renewable Energy': 'ELE-001',
+  'Material Handling': 'FLT-001',
   'IT Equipment': 'IT-001',
   'Network Equipment': 'NET-001',
   Machinery: 'MFG-001',
@@ -89,6 +107,9 @@ export const TRACKING_METHODS: TrackingMethod[] = ['RFID', 'BLE', 'QR Code', 'Ba
 
 // Price range in INR for each category, used for the generated rows
 const PRICE_RANGE: Record<string, [number, number]> = {
+  'Power Generation': [1_800_000, 3_000_000],
+  'Renewable Energy': [30_000, 60_000],
+  'Material Handling': [60_000, 1_800_000],
   'IT Equipment': [800, 12000],
   'Network Equipment': [1500, 45000],
   Machinery: [40000, 650000],
@@ -257,7 +278,7 @@ export function specsFor(type: Pick<AssetTypeInfo, 'name'>, s: number): ModelSpe
 function base(type: AssetTypeInfo, manufacturer: string, s: number): Omit<AssetModelRecord, 'code' | 'name' | 'description' | 'specs' | 'status' | 'assetCount' | 'createdOn' | 'updatedOn'> {
   const [low, high] = PRICE_RANGE[type.category] ?? [1000, 10000];
   const price = Math.round((low + ((s % 997) / 997) * (high - low)) / 50) * 50;
-  const heavy = ['Machinery', 'Vehicles', 'HVAC', 'Electrical', 'Facilities'].includes(type.category);
+  const heavy = ['Machinery', 'Vehicles', 'HVAC', 'Electrical', 'Facilities', 'Power Generation', 'Material Handling', 'Renewable Energy'].includes(type.category);
   return {
     manufacturer,
     assetType: type.name,
@@ -285,51 +306,12 @@ function base(type: AssetTypeInfo, manufacturer: string, s: number): Omit<AssetM
   };
 }
 
-// [name, code, manufacturer, asset type, assets, description] - the rows in the approved design
-type DesignSeed = [string, string, string, string, number, string];
-const DESIGN_SEEDS: DesignSeed[] = [
-  ['Latitude 7440', 'MOD-DELL-7440', 'Dell', 'Laptop', 850, 'Business laptop with high performance, security and portability for enterprise users.'],
-  ['ThinkPad X1 Carbon', 'MOD-LEN-X1C', 'Lenovo', 'Laptop', 412, 'Lightweight premium business laptop for executives and travelling staff.'],
-  ['iPhone 15', 'MOD-APL-15', 'Apple', 'Mobile Device', 236, 'Corporate smartphone issued to managers and field staff.'],
-  ['Galaxy S24', 'MOD-SAM-S24', 'Samsung', 'Mobile Device', 198, 'Android corporate smartphone with Knox security.'],
-  ['HP LaserJet M407', 'MOD-HP-M407', 'HP', 'Printer', 64, 'Mono laser printer for office floors.'],
-  ['Cisco C9300-48P', 'MOD-CIS-9300', 'Cisco', 'Network Switch', 38, 'Catalyst 48-port PoE+ access switch.'],
-  ['AP4020', 'MOD-EXT-4020', 'Extreme Networks', 'Access Point', 120, 'Wi-Fi 6 indoor access point.'],
-  ['GenSet 1250kVA', 'MOD-CAT-1250', 'Caterpillar', 'Generator', 6, 'Standby diesel generator set for site backup power.'],
-  ['Forklift 3T', 'MOD-TYT-3T', 'Toyota', 'Forklift', 18, '3 tonne diesel counterbalance forklift for warehouses.'],
-  ['HVAC AHU-10TR', 'MOD-DAI-AHU10', 'Daikin', 'Air Conditioner', 44, '10 TR air handling unit for office floors.']
-];
 
-// Exact specifications shown in the design for the Dell Latitude 7440
-const DELL_SPECS = spec([
-  ['Processor', 'Intel Core i7 (13th Gen)'],
-  ['RAM', '16 GB'],
-  ['Storage', '512 GB SSD'],
-  ['Display', '14" FHD (1920 x 1080)'],
-  ['Operating System', 'Windows 11 Pro'],
-  ['Weight', '1.3 kg'],
-  ['Dimensions (mm)', '313 x 220 x 18'],
-  ['Color', 'Silver']
-]);
 
-const GENERATED = 510;
 
 // Models per manufacturer in the approved Manufacturer design, counting the rows above
-const MODEL_QUOTAS: Record<string, number> = {
-  Dell: 42,
-  HP: 38,
-  Lenovo: 36,
-  Cisco: 28,
-  Samsung: 24,
-  Apple: 18,
-  'Extreme Networks': 22,
-  Caterpillar: 16,
-  Daikin: 12,
-  Toyota: 20
-};
 
 // Registered assets per manufacturer in the same design
-const ASSET_TOTALS: Record<string, number> = { Dell: 1280 };
 const DESCRIPTIONS: Record<string, string> = {
   'IT Equipment': 'for office and remote users',
   'Network Equipment': 'for campus and branch networks',
@@ -345,87 +327,32 @@ const DESCRIPTIONS: Record<string, string> = {
 };
 
 function stamp(day: number): string {
-  return new Date(Date.UTC(2024, 0, 15) + day * 86400000 + (day % 9) * 3600000).toISOString().slice(0, 16);
+  return `${sampleDay(-Math.max(1, 900 - day))}T${String(8 + (day % 9)).padStart(2, '0')}:30`;
 }
 
 export function initialAssetModels(): AssetModelRecord[] {
-  const designed = DESIGN_SEEDS.map(([name, code, manufacturer, assetType, assetCount, description], i): AssetModelRecord => {
-    const type = typeInfo(assetType)!;
+  // One model per distinct (asset type, model) pair of the sample register; asset counts are the register's.
+  const pairs = new Map<string, typeof SAMPLE_ASSETS>();
+  for (const a of SAMPLE_ASSETS) pairs.set(`${a.type}|${a.model}`, [...(pairs.get(`${a.type}|${a.model}`) ?? []), a]);
+  return [...pairs.values()].map((assets, i): AssetModelRecord => {
+    const first = assets[0];
+    const type = typeInfo(first.type)!;
     const s = i * 131 + 17;
-    const record: AssetModelRecord = {
-      ...base(type, manufacturer, s),
-      code,
-      name,
-      description,
-      specs: i === 0 ? DELL_SPECS : specsFor(type, s),
-      status: 'Active',
-      assetCount,
-      createdOn: i === 0 ? '2024-01-12T10:30' : stamp(i * 3),
-      updatedOn: i === 0 ? '2026-10-15T14:45' : stamp(i * 40)
-    };
-    if (i === 0) {
-      Object.assign(record, {
-        purchasePrice: 5000,
-        costCenter: 'IT-001',
-        includeInDepreciation: true,
-        procurementType: 'CAPEX',
-        subcategories: ['Laptops', 'Business Series']
-      });
-    }
-    if (assetType === 'Laptop') record.lifecycleYears = 4;
-    return record;
-  });
-
-  // One job per generated model: the manufacturer and a type it makes, cycling through its types
-  const jobs: [string, TypeSeed][] = [];
-  let spare = GENERATED - Object.entries(MODEL_QUOTAS).reduce((sum, [m, q]) => sum + q - designed.filter((r) => r.manufacturer === m).length, 0);
-  const others = MANUFACTURERS.filter((m) => !(m in MODEL_QUOTAS));
-  for (const manufacturer of MANUFACTURERS) {
-    const makes = TYPE_SEEDS.filter((t) => t[6].includes(manufacturer));
-    let count: number;
-    if (manufacturer in MODEL_QUOTAS) {
-      count = MODEL_QUOTAS[manufacturer] - designed.filter((r) => r.manufacturer === manufacturer).length;
-    } else {
-      // Share what is left as evenly as possible
-      const left = others.length - others.indexOf(manufacturer);
-      count = Math.ceil(spare / left);
-      spare -= count;
-    }
-    for (let k = 0; k < count; k++) jobs.push([manufacturer, makes[k % makes.length]]);
-  }
-
-  const used = new Set(designed.map((r) => r.code));
-  const generated = jobs.map(([manufacturer, seed], i): AssetModelRecord => {
-    const type = typeInfo(seed[0])!;
-    const s = (i * 7919 + 104729) >>> 0;
-    // 37 and 900 share no factors, so every model gets its own number
-    const number = 100 + ((i * 37) % 900);
-    let code = `MOD-${manufacturerCode(manufacturer)}-${number}`;
-    for (let n = 2; used.has(code); n++) code = `MOD-${manufacturerCode(manufacturer)}-${number}-${n}`;
-    used.add(code);
-    const inactive = i % 10 === 9 || i === 4;
+    const avgCost = Math.round(assets.reduce((sum, a) => sum + a.cost, 0) / assets.length / 1000) * 1000;
     return {
-      ...base(type, manufacturer, s),
-      code,
-      name: `${seed[7]} ${number}`,
-      description: `${type.name} ${DESCRIPTIONS[type.category] ?? ''}.`.replace(' .', '.'),
+      ...base(type, first.manufacturer, s),
+      code: `MOD-${manufacturerCode(first.manufacturer)}-${first.model.replace(/[^A-Za-z0-9]/g, '').toUpperCase()}`,
+      name: first.model,
+      description: `${first.name} supplied by ${first.manufacturer}.`,
       specs: specsFor(type, s),
-      status: inactive ? 'Inactive' : 'Active',
-      // Some models are newly added and have no assets yet
-      assetCount: inactive || i % 11 === 5 ? 0 : 1 + (s % 24),
-      createdOn: stamp(30 + i),
-      updatedOn: stamp(30 + i + (s % 300))
+      status: 'Active',
+      purchasePrice: avgCost,
+      subcategories: [first.subCategory],
+      assetCount: assets.length,
+      createdOn: `${sampleDay(-700 + i * 9)}T10:30`,
+      updatedOn: `${sampleDay(-40 + i)}T14:45`
     };
   });
-
-  // Top up one model so the manufacturer's total matches the design
-  for (const [manufacturer, target] of Object.entries(ASSET_TOTALS)) {
-    const mine = [...designed, ...generated].filter((r) => r.manufacturer === manufacturer);
-    const gap = target - mine.reduce((sum, r) => sum + r.assetCount, 0);
-    const pad = generated.find((r) => r.manufacturer === manufacturer && r.status === 'Active' && r.assetCount + gap >= 0);
-    if (pad) pad.assetCount += gap;
-  }
-  return [...designed, ...generated];
 }
 
 export function blankAssetModel(): AssetModelRecord {

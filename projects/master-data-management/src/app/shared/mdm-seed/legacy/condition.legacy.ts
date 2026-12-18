@@ -1,3 +1,4 @@
+import { sampleDay } from 'shared-ui';
 import { LevelIcon } from '../../../asset/level-icons';
 import { ConditionRecord, ConditionType } from '../../../asset/condition/condition.model';
 
@@ -33,7 +34,7 @@ const SEEDS: Seed[] = [
 ];
 
 function stamp(day: number): string {
-  return new Date(Date.UTC(2024, 0, 12) + day * 86400000 + (day % 9) * 3600000).toISOString().slice(0, 16);
+  return `${sampleDay(-Math.max(1, 900 - day))}T${String(8 + (day % 9)).padStart(2, '0')}:30`;
 }
 
 export function initialConditions(): ConditionRecord[] {
@@ -65,9 +66,9 @@ export function initialConditions(): ConditionRecord[] {
       blocksAssignment: !operational,
       usage: { assets, openWorkOrders, slaBreaches, underWarranty },
       documents: operational ? 2 : 1,
-      createdOn: i === 2 ? '2024-01-12T10:30' : stamp(i),
+      createdOn: i === 2 ? `${sampleDay(-1019)}T10:30` : stamp(i),
       createdBy: 'Demo Admin',
-      updatedOn: i === 2 ? '2026-10-15T14:45' : stamp(380 + i * 25)
+      updatedOn: i === 2 ? `${sampleDay(-12)}T14:45` : stamp(380 + i * 25)
     };
   });
 }

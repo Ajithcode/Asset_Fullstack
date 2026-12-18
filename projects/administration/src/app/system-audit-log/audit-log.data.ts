@@ -1,3 +1,4 @@
+import { mockOnly, sampleDay, SAMPLE_ASSETS } from 'shared-ui';
 import { ADMIN_PEOPLE, CURRENT_USER, todayIso } from '../shared/admin-common';
 import { AuditCategory, AuditEvent, AuditOutcome, AuditSeverity } from './audit-log.model';
 
@@ -41,7 +42,7 @@ const DEVICES = [
 ];
 
 const LOCATIONS: [string, string][] = [
-  ['Pune, India', 'IN'], ['Bhiwandi, India', 'IN'], ['Bengaluru, India', 'IN'], ['Mumbai, India', 'IN']
+  ['Pune, India', 'IN'], ['Bhiwandi, India', 'IN'], ['Bengaluru, India', 'IN'], ['Pune, India', 'IN']
 ];
 
 const INTEGRATIONS = ['SAP ERP', 'Oracle Fusion', 'ServiceNow', 'Azure AD', 'Microsoft Teams', 'IoT Gateway'];
@@ -108,7 +109,7 @@ interface Body {
 type Template = (r: Rand) => Body;
 
 function assetCode(r: Rand): string {
-  return `AST-2026-${pick(r, ['S03', 'S03', 'S02', 'S01'])}-${String(Math.floor(r() * 2000) + 1).padStart(6, '0')}`;
+  return pick(r, SAMPLE_ASSETS).tag;
 }
 
 function woCode(r: Rand): string {
@@ -152,7 +153,7 @@ const NORMAL: Record<AuditCategory, Template[]> = {
     (r) => { const q = 40 + Math.floor(r() * 200); return withChange(body('Inventory adjusted', 'Inventory', 'Adjust stock', 'Inventory item', 'INV-SP-0091', 'INV-SP-0091', 'Medium'), { quantity: q }, { quantity: q - 12 }); },
     (r) => { const v = `VEN-${String(10 + Math.floor(r() * 80)).padStart(4, '0')}`; return withChange(body('Vendor updated', 'Master Data Management', 'Update vendor', 'Vendor', v, v, 'Low'), { paymentTerms: 'Net 30' }, { paymentTerms: 'Net 45' }); },
     (r) => { const a = assetCode(r); return withChange(body('Asset transferred', 'Movement & Custody', 'Transfer', 'Asset', a, a, 'Medium'), { location: 'S03-OFFICE-F3' }, { location: 'S03-OFF-F1' }); },
-    (r) => { const c = `CTR-2026-${String(Math.floor(r() * 300)).padStart(4, '0')}`; return withChange(body('Contract renewed', 'Contracts & Warranty', 'Renew', 'Contract', c, c, 'Medium'), { endDate: '2026-12-31' }, { endDate: '2027-12-31' }); }
+    (r) => { const c = `CTR-2026-${String(Math.floor(r() * 300)).padStart(4, '0')}`; return withChange(body('Contract renewed', 'Contracts & Warranty', 'Renew', 'Contract', c, c, 'Medium'), { endDate: sampleDay(65) }, { endDate: sampleDay(430) }); }
   ],
   Integrations: [
     (r) => { const i = pick(r, INTEGRATIONS); return body('Integration sync completed', 'Integration & API', 'Sync', 'Integration', i, `INT-${i.replace(/\W+/g, '').toUpperCase()}`, 'Low'); },
@@ -175,7 +176,7 @@ const NORMAL: Record<AuditCategory, Template[]> = {
 const failedLogin: Template = () => body('Failed login attempt', 'Security', 'Sign in', 'User account', 'User account', 'SELF', 'High', 'Failed');
 const accessDenied: Template = (r) => { const m = pick(r, ['Financial', 'Administration', 'Audit & Compliance']); return body('Access denied', 'Security', 'Open module', 'Module', m, `MOD-${m.slice(0, 3).toUpperCase()}`, 'High', 'Blocked'); };
 const privilegedGrant: Template = (r) => withChange(body('Privileged role granted', 'Security', 'Grant role', 'User account', 'System Administrator', `USR-${String(100 + Math.floor(r() * 140)).padStart(6, '0')}`, 'Critical'), { roles: ['Asset Manager'] }, { roles: ['Asset Manager', 'System Administrator'] });
-const credentialsUpdated: Template = (r) => { const i = pick(r, INTEGRATIONS); return withChange(body('Integration credentials updated', 'Integration & API', 'Rotate credentials', 'Integration', i, `INT-${i.replace(/\W+/g, '').toUpperCase()}`, 'Critical'), { clientSecret: '••••••••3f9a', expires: '2026-11-01' }, { clientSecret: '••••••••c41e', expires: '2027-10-28' }); };
+const credentialsUpdated: Template = (r) => { const i = pick(r, INTEGRATIONS); return withChange(body('Integration credentials updated', 'Integration & API', 'Rotate credentials', 'Integration', i, `INT-${i.replace(/\W+/g, '').toUpperCase()}`, 'Critical'), { clientSecret: '••••••••3f9a', expires: sampleDay(5) }, { clientSecret: '••••••••c41e', expires: sampleDay(366) }); };
 const webhookFailed: Template = (r) => { const i = pick(r, INTEGRATIONS); return body('Webhook delivery failed', 'Integration & API', 'Deliver', 'Webhook', i, `WHK-${100 + Math.floor(r() * 50)}`, 'Medium', 'Failed'); };
 const importFailed: Template = (r) => { const j = `IMP-INV-${String(40 + Math.floor(r() * 20)).padStart(4, '0')}`; return body('Import validation failed', 'Administration', 'Import', 'Data job', j, j, 'Medium', 'Failed'); };
 const configViewed: Template = (r) => { const s = pick(r, ['System Configuration', 'Numbering Sequence', 'Notification Templates', 'Module Access']); return body('Configuration viewed', 'Administration', 'View', 'Configuration', s, 'CFG-VIEW', 'Low'); };
@@ -211,7 +212,7 @@ function designRows(): AuditEvent[] {
     base(omar, '13:17:04', `AUD-${AUDIT_DAY.replace(/-/g, '')}-131704-2C91`, failedLogin(() => 0), 'Security', '10.20.4.22',
       { recordId: omar.id, requestId: 'REQ-2c91be07-77d0-4a1e', sessionId: 'sess-none', authMethod: 'Password', mfa: 'Enabled', riskScore: 64 }),
     base(aisha, '11:05:23', `AUD-${AUDIT_DAY.replace(/-/g, '')}-110523-B4E0`,
-      withChange(body('Asset record edited', 'Assets', 'Update asset', 'Asset', 'AST-2026-S03-000247', 'AST-2026-S03-000247', 'Low'),
+      withChange(body('Asset record edited', 'Assets', 'Update asset', 'Asset', 'AST-0049', 'AST-0049', 'Low'),
         { location: 'S03-OFFICE-F2', custodian: 'USR-000149' }, { location: 'S03-OFFICE-F3', custodian: 'USR-000163' }),
       'Data Changes', '10.20.3.15', { requestId: 'REQ-b4e05a11-9c2d-41f7', sessionId: 'sess-b4e05a119c2d41f7', riskScore: 9 }),
     base(sarah, '09:44:12', `AUD-${AUDIT_DAY.replace(/-/g, '')}-094412-E15D`, credentialsUpdated(() => 0), 'Integrations', '10.20.4.18',
@@ -271,6 +272,10 @@ function interleave(list: Template[]): Template[] {
 
 /** All 1,248 events, newest first. */
 export function seedAuditEvents(): AuditEvent[] {
+  return mockOnly<AuditEvent[]>(() => seedAuditEventsRaw(), []);
+}
+
+function seedAuditEventsRaw(): AuditEvent[] {
   const r = seeded(1248);
   const seeds = designRows();
 

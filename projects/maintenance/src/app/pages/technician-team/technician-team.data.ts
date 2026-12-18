@@ -1,3 +1,5 @@
+import { SAMPLE_MNT_TECHS, SAMPLE_MNT_TEAM_LEADS, SAMPLE_WORK_ORDERS, mockOnly, sampleDay, type SampleTeamKey } from 'shared-ui';
+
 /** Seed data for the Technician & Team Management screen (figures from the design). */
 
 export type Availability = 'On Assignment' | 'Available' | 'On Leave';
@@ -13,6 +15,8 @@ export interface Technician {
   certifications: string[];
   availability: Availability;
   nextAvailable: string;
+  /** Site the technician is based at (one of the three sample sites). */
+  siteName?: string;
 }
 
 export interface Team {
@@ -31,18 +35,28 @@ export interface Assignment {
   task: string;
 }
 
-/** "Today" for the schedule; the design week runs Thu 26 Nov – Wed 02 Dec 2026 */
-export const TODAY_ISO = '2026-12-01';
-export const WEEK_START_ISO = '2026-11-26';
+/** Today and the schedule week (two days back, five ahead); all relative to the current date */
+export const TODAY_ISO = sampleDay(0);
+export const WEEK_START_ISO = sampleDay(-2);
 /** Technicians on "My Schedule" (the signed-in supervisor's crew) */
 export const MY_CREW = ['TECH-001', 'TECH-002', 'TECH-003'];
 export const AVAILABILITIES: Availability[] = ['On Assignment', 'Available', 'On Leave'];
 
-export const INSIGHTS = ['Avg. Workload: 1.8 WOs / Technician / Day', 'On-time Completion: 96%', 'Resource Utilization: 72%'];
+const OPEN_WOS = SAMPLE_WORK_ORDERS.filter((w) => w.status !== 'Completed');
+const DONE_WOS = SAMPLE_WORK_ORDERS.filter((w) => w.status === 'Completed');
+const ON_TIME = DONE_WOS.length ? Math.round((DONE_WOS.filter((w) => w.completed && w.completed <= w.due).length / DONE_WOS.length) * 100) : 0;
+export const INSIGHTS = mockOnly(
+  () => [
+    `Avg. Workload: ${(OPEN_WOS.length / SAMPLE_MNT_TECHS.length / 5).toFixed(1)} WOs / Technician / Day`,
+    `On-time Completion: ${ON_TIME}%`,
+    `Resource Utilization: ${Math.round((new Set(OPEN_WOS.map((w) => w.assignee)).size / SAMPLE_MNT_TECHS.length) * 100)}%`,
+  ],
+  [] as string[],
+);
 
 const TEAM_PROFILE: Record<string, { skills: string[]; certifications: string[] }> = {
   HVAC: { skills: ['HVAC', 'Chiller', 'AHU', 'BMS'], certifications: ['HVAC License', 'Work at Height', 'HSE'] },
-  Electrical: { skills: ['LV/MV', 'PLC', 'Generators', 'UPS'], certifications: ['DEWA Electrical License', 'LOTO', 'HSE'] },
+  Electrical: { skills: ['LV/MV', 'PLC', 'Generators', 'UPS'], certifications: ['Electrical Contractor License', 'LOTO', 'HSE'] },
   Mechanical: { skills: ['Pumps', 'Motors', 'Alignment', 'Valves'], certifications: ['Vibration Analysis L1', 'Confined Space', 'HSE'] },
   Building: { skills: ['MEP', 'Civil', 'Plumbing', 'FM'], certifications: ['Work at Height', 'Scaffolding', 'HSE'] },
   Emergency: { skills: ['HVAC', 'Electrical', 'Fire Alarm', 'First Response'], certifications: ['First Aid', 'Fire Warden', 'HSE'] },
@@ -53,94 +67,71 @@ export function teamProfile(team: string): { skills: string[]; certifications: s
   return TEAM_PROFILE[team] ?? { skills: [], certifications: [] };
 }
 
-const NEXT_AVAILABLE: Record<Availability, string> = { 'On Assignment': 'Today, 16:00', Available: 'Now', 'On Leave': 'Mon, 07 Dec 2026' };
+function leaveBack(): string {
+  return new Date(sampleDay(5) + 'T00:00:00').toLocaleDateString('en-GB', { weekday: 'short', day: '2-digit', month: 'short', year: 'numeric' });
+}
+
+const NEXT_AVAILABLE: Record<Availability, string> = { 'On Assignment': 'Today, 16:00', Available: 'Now', 'On Leave': leaveBack() };
 
 export function defaultNextAvailable(a: Availability): string {
   return NEXT_AVAILABLE[a];
 }
 
-const A: Availability = 'On Assignment';
-const V: Availability = 'Available';
-const L: Availability = 'On Leave';
+const ASSIGNEES = new Set(OPEN_WOS.filter((w) => w.status === 'In Progress').map((w) => w.assignee));
 
-// [name, team, skill codes, availability]
-const ROSTER: [string, string, string, Availability][] = [
-  ['Rohan Desai', 'HVAC', 'HVAC, CH', A],
-  ['Rashid Khan', 'Electrical', 'EL, PLC', A],
-  ['Vijay Kumar', 'Mechanical', 'ME, PMP', A],
-  ['Nabil Hassan', 'Building', 'MEP, FM', L],
-  ['Rohan Desai', 'HVAC', 'HVAC, CH', A],
-  ['Imran Sheikh', 'HVAC', 'HVAC, AHU', A],
-  ['Joseph Thomas', 'HVAC', 'HVAC, BMS', V],
-  ['Anil Menon', 'HVAC', 'HVAC, CH', A],
-  ['Farhan Ali', 'HVAC', 'HVAC, FCU', A],
-  ['Prakash Rao', 'HVAC', 'HVAC, AHU', V],
-  ['Kareem Mostafa', 'HVAC', 'HVAC, CH', V],
-  ['Sanjay Patel', 'Electrical', 'EL, LV', A],
-  ['Hassan Raza', 'Electrical', 'EL, MV', A],
-  ['Mohammed Irfan', 'Electrical', 'EL, GEN', V],
-  ['Rohan Desai', 'Electrical', 'EL, PLC', A],
-  ['Bilal Yousuf', 'Electrical', 'EL, UPS', A],
-  ['Dinesh Kumar', 'Electrical', 'EL, LV', V],
-  ['Abdul Rahman', 'Mechanical', 'ME, PMP', A],
-  ['George Varghese', 'Mechanical', 'ME, MTR', L],
-  ['Tariq Mahmood', 'Mechanical', 'ME, PMP', A],
-  ['Nikhil Joshi', 'Mechanical', 'ME, VAL', A],
-  ['Samir Haddad', 'Mechanical', 'ME, MTR', V],
-  ['Omar Khalil', 'Building', 'MEP, FM', A],
-  ['Rajesh Pillai', 'Building', 'CIV, PLB', A],
-  ['Yusuf Ibrahim', 'Building', 'MEP, CIV', V],
-  ['Arun Das', 'Building', 'PLB, FM', A],
-  ['Isha Verma', 'Emergency', 'HVAC, EL', A],
-  ['Kabir Shah', 'Emergency', 'EL, ME', A],
-  ['Faisal Qureshi', 'Emergency', 'FA, FF', V],
-  ['Manoj Nair', 'Emergency', 'ME, PLB', A],
-  ['Ali Abbas', 'Utilities', 'WTR, PMP', A],
-  ['Santosh Kumar', 'Utilities', 'WTR, GAS', A],
-  ['Hamza Siddiqui', 'Utilities', 'PMP, VAL', V],
-  ['Rakesh Menon', 'Utilities', 'WTR, BMS', A],
-  ['Naveen Reddy', 'Utilities', 'GAS, PLB', V],
-  ['Adel Hamdan', 'Utilities', 'PMP, ME', A]
+function availabilityOf(name: string, i: number): Availability {
+  if (ASSIGNEES.has(name)) return 'On Assignment';
+  return i % 7 === 6 ? 'On Leave' : i % 3 === 0 ? 'On Assignment' : 'Available';
+}
+
+export const TECHNICIANS: Technician[] = mockOnly(
+  () => SAMPLE_MNT_TECHS.map((t, i) => {
+    const availability = availabilityOf(t.name, i);
+    return {
+      id: `TECH-${String(i + 1).padStart(3, '0')}`,
+      name: t.name,
+      team: t.team,
+      skillCodes: t.skillCodes,
+      ...teamProfile(t.team),
+      availability,
+      nextAvailable: defaultNextAvailable(availability),
+      siteName: t.siteName,
+    };
+  }),
+  [] as Technician[],
+);
+
+const TEAM_INFO: { key: SampleTeamKey; specialization: string }[] = [
+  { key: 'HVAC', specialization: 'Chillers, AHU, HVAC' },
+  { key: 'Electrical', specialization: 'Power, Control, LV/MV' },
+  { key: 'Mechanical', specialization: 'Pumps, Motors, Utilities' },
+  { key: 'Building', specialization: 'Civil, Plumbing, FM' },
+  { key: 'Emergency', specialization: 'Critical, 24×7 Response' },
+  { key: 'Utilities', specialization: 'Water, Gas, Pumps' },
 ];
 
-export const TECHNICIANS: Technician[] = ROSTER.map(([name, team, skillCodes, availability], i) => ({
-  id: `TECH-${String(i + 1).padStart(3, '0')}`,
-  name,
-  team,
-  skillCodes,
-  ...teamProfile(team),
-  availability,
-  nextAvailable: defaultNextAvailable(availability)
-}));
+export const TEAMS: Team[] = mockOnly(
+  () => TEAM_INFO.map((t) => ({ name: `${t.key} Team`, key: t.key, specialization: t.specialization, lead: SAMPLE_MNT_TEAM_LEADS[t.key] })),
+  [] as Team[],
+);
 
-export const TEAMS: Team[] = [
-  { name: 'HVAC Team', key: 'HVAC', specialization: 'Chillers, AHU, HVAC', lead: 'Rohan Desai' },
-  { name: 'Electrical Team', key: 'Electrical', specialization: 'Power, Control, LV/MV', lead: 'Rashid Khan' },
-  { name: 'Mechanical Team', key: 'Mechanical', specialization: 'Pumps, Motors, Utilities', lead: 'Vijay Kumar' },
-  { name: 'Building Team', key: 'Building', specialization: 'Civil, Plumbing, FM', lead: 'Omar Khalil' },
-  { name: 'Emergency Team', key: 'Emergency', specialization: 'Critical, 24×7 Response', lead: 'Isha Verma' },
-  { name: 'Utilities Team', key: 'Utilities', specialization: 'Water, Gas, Pumps', lead: 'Ali Abbas' }
-];
-
-export const ASSIGNMENTS: Assignment[] = [
-  { techId: 'TECH-001', date: '2026-11-26', wo: 'WO-5873', task: 'Chiller Service' },
-  { techId: 'TECH-001', date: '2026-11-27', wo: 'WO-5891', task: 'Filter Replace' },
-  { techId: 'TECH-001', date: '2026-11-30', wo: 'WO-5902', task: 'Inspection' },
-  { techId: 'TECH-001', date: '2026-12-01', wo: 'WO-5908', task: 'PM Service' },
-  { techId: 'TECH-002', date: '2026-11-26', wo: 'WO-5869', task: 'Panel Check' },
-  { techId: 'TECH-002', date: '2026-11-28', wo: 'WO-5895', task: 'Repair' },
-  { techId: 'TECH-002', date: '2026-11-30', wo: 'WO-5901', task: 'Testing' },
-  { techId: 'TECH-002', date: '2026-12-02', wo: 'WO-5910', task: 'Maintenance' },
-  { techId: 'TECH-003', date: '2026-11-27', wo: 'WO-5890', task: 'Pump Service' },
-  { techId: 'TECH-003', date: '2026-11-28', wo: 'WO-5896', task: 'Alignment' },
-  { techId: 'TECH-003', date: '2026-12-01', wo: 'WO-5907', task: 'Overhaul' },
-  { techId: 'TECH-005', date: '2026-11-26', wo: 'WO-5874', task: 'Coil Cleaning' },
-  { techId: 'TECH-005', date: '2026-12-01', wo: 'WO-5909', task: 'Chiller Service' },
-  { techId: 'TECH-006', date: '2026-11-27', wo: 'WO-5892', task: 'AHU Belt Change' },
-  { techId: 'TECH-012', date: '2026-11-30', wo: 'WO-5903', task: 'DB Inspection' },
-  { techId: 'TECH-018', date: '2026-11-28', wo: 'WO-5897', task: 'Pump Repair' },
-  { techId: 'TECH-023', date: '2026-12-02', wo: 'WO-5911', task: 'Leak Repair' },
-  { techId: 'TECH-001', date: '2026-11-24', wo: 'WO-5861', task: 'Chiller Service' },
-  { techId: 'TECH-002', date: '2026-11-23', wo: 'WO-5858', task: 'Panel Check' },
-  { techId: 'TECH-003', date: '2026-12-04', wo: 'WO-5914', task: 'Bearing Check' }
-];
+/** Open work orders on the schedule week: each lands on its due day, or on a day this week when the due date is outside it. */
+export const ASSIGNMENTS: Assignment[] = mockOnly(
+  () => {
+    const days = Array.from({ length: 7 }, (_, i) => sampleDay(i - 2));
+    const out: Assignment[] = [];
+    const taken = new Set<string>();
+    for (const w of OPEN_WOS) {
+      const idx = SAMPLE_MNT_TECHS.findIndex((t) => t.name === w.assignee);
+      if (idx < 0) continue;
+      const techId = `TECH-${String(idx + 1).padStart(3, '0')}`;
+      let day = days.includes(w.due) ? w.due : days[(Number(w.code.slice(3)) + 1) % 7];
+      for (let k = 0; k < 7 && taken.has(`${techId}|${day}`); k++) day = days[(days.indexOf(day) + 1) % 7];
+      if (taken.has(`${techId}|${day}`)) continue;
+      taken.add(`${techId}|${day}`);
+      out.push({ techId, date: day, wo: w.code, task: w.title.split(' - ')[0] });
+    }
+    return out;
+  },
+  [] as Assignment[],
+);

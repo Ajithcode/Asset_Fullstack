@@ -377,7 +377,7 @@ export class RealTimeLocation implements OnDestroy {
     const spots = ASSETS.filter((x) => !x.featured && x.state === 'stationary' && !isAlert(x));
     let h = 0;
     for (const ch of id) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
-    const at = spots[h % spots.length];
+    const at = spots.length ? spots[h % spots.length] : ASSETS[0] ?? { lng: 0, lat: 0 };
     const a: TrackedAsset = {
       id, name, type: parent ? `Sub asset of ${parent}` : 'Sub asset', state: 'stationary',
       lng: at.lng + 0.000015, lat: at.lat + 0.00001, device: tag || 'BLE tag', source: 'BLE', accuracy: 2.4,

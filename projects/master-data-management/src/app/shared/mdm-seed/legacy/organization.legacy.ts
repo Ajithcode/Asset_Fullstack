@@ -1,15 +1,9 @@
-import { mockOnly } from 'shared-ui';
+import { sampleDay, mockOnly } from 'shared-ui';
 import { OrganizationRecord, OrganizationSettings } from '../../../organization/organization/organization.model';
 
 /* DEMO MODE: hard-coded organizations from the approved design until the API is wired up. */
 
 export const COUNTRIES = [
-  { name: 'United Arab Emirates', dial: '+91', flag: '🇦🇪' },
-  { name: 'Saudi Arabia', dial: '+966', flag: '🇸🇦' },
-  { name: 'Qatar', dial: '+974', flag: '🇶🇦' },
-  { name: 'Oman', dial: '+968', flag: '🇴🇲' },
-  { name: 'Kuwait', dial: '+965', flag: '🇰🇼' },
-  { name: 'Bahrain', dial: '+973', flag: '🇧🇭' },
   { name: 'India', dial: '+91', flag: '🇮🇳' },
   { name: 'United Kingdom', dial: '+44', flag: '🇬🇧' },
   { name: 'United States', dial: '+1', flag: '🇺🇸' }
@@ -17,22 +11,12 @@ export const COUNTRIES = [
 
 export const CURRENCIES = [
   'INR - Indian Rupee',
-  'INR - Indian Rupee',
-  'QAR - Qatari Riyal',
-  'OMR - Omani Rial',
-  'KWD - Kuwaiti Dinar',
-  'BHD - Bahraini Dinar',
-  'INR - Indian Rupee',
   'USD - US Dollar',
   'GBP - British Pound',
   'EUR - Euro'
 ];
 
 export const TIME_ZONES = [
-  '(GMT+05:30) Kolkata',
-  '(GMT+03:00) Riyadh',
-  '(GMT+03:00) Qatar',
-  '(GMT+04:00) Muscat',
   '(GMT+05:30) Kolkata',
   '(GMT+00:00) London',
   '(GMT-05:00) New York'
@@ -91,8 +75,8 @@ export function initialOrganizations(): OrganizationRecord[] {
       address: { line1: 'Industrial Area Phase 1', line2: 'Plot No. 21', city: 'Pune', state: 'Maharashtra', country: 'India', postalCode: '411001' },
       contact: { person: 'Aarav Mehta', designation: 'Managing Director', email: 'aarav.mehta@example.com', phoneCountry: 'India', phone: '98765 43210' },
       settings: { ...GULF_SETTINGS, effectiveFrom: '2015-01-01', enableFinancialTracking: true },
-      createdOn: '2024-01-02T09:00',
-      updatedOn: '2026-09-14T11:20'
+      createdOn: `${sampleDay(-1029)}T09:00`,
+      updatedOn: `${sampleDay(-43)}T11:20`
     },
     {
       code: 'DMC-IN',
@@ -109,8 +93,8 @@ export function initialOrganizations(): OrganizationRecord[] {
       address: { line1: 'Industrial Area Phase 1', line2: 'Plot No. 21', city: 'Pune', state: 'Maharashtra', country: 'India', postalCode: '411001' },
       contact: { person: 'Sanjay Patil', designation: 'Finance Controller', email: 'sanjay.patil@example.com', phoneCountry: 'India', phone: '98765 43213' },
       settings: { ...GULF_SETTINGS },
-      createdOn: '2024-01-02T09:30',
-      updatedOn: '2026-10-18T16:05'
+      createdOn: `${sampleDay(-1029)}T09:30`,
+      updatedOn: `${sampleDay(-9)}T16:05`
     }
   ], []);
 }

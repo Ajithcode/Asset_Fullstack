@@ -1,10 +1,11 @@
+import { sampleDay } from 'shared-ui';
 /** Helpers for the static demo master data (see mdm-seed.ts). */
 
 export type SeedRow = Record<string, unknown> & { id: string };
 
 const CLIENT_ID = 'demo-client';
 const TENANT_ID = 'demo-tenant';
-const DEFAULT_CREATED = '2024-01-12T10:30';
+const DEFAULT_CREATED = `${sampleDay(-1019)}T10:30`;
 
 /** Stable id of a seeded record, so records can reference each other. */
 export function idFor(resource: string, key: string): string {

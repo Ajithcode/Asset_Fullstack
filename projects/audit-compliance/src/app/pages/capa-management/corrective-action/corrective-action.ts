@@ -1,6 +1,6 @@
 import { Component, computed, effect, inject, signal, untracked } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { DateScopeService } from 'shared-ui';
+import { DateScopeService, SiteScopeService, siteOfLocation } from 'shared-ui';
 import { RouterLink } from '@angular/router';
 import {
   CalendarDays, Check, CircleCheck, ClipboardList, Download, EllipsisVertical, ExternalLink, FilePen, FileText, History, Info, ListChecks,
@@ -24,6 +24,7 @@ export class CorrectiveActionPage {
   private readonly toast = inject(Toast);
   /** Date range chosen in the header (CAPAs, by raised date) */
   private readonly dateScope = inject(DateScopeService);
+  private readonly siteScope = inject(SiteScopeService);
 
   protected readonly crumbs = [
     { label: 'Audit & Compliance', link: '/audit-compliance' },
@@ -54,7 +55,7 @@ export class CorrectiveActionPage {
 
   protected readonly rows = signal<CorrectiveAction[]>(CA_SEED);
   /** CAPAs raised in the header date range */
-  protected readonly scoped = computed(() => this.dateScope.filter(this.rows(), (r) => r.raised));
+  protected readonly scoped = computed(() => this.dateScope.filter(this.siteScope.filter(this.rows(), (r) => siteOfLocation(r.location)), (r) => r.raised));
   protected readonly view = signal<CaView>('main');
   protected readonly detailTab = signal<CaDetailTab>('details');
   protected readonly selectedId = signal<string>(CA_SEED[0]!.id);

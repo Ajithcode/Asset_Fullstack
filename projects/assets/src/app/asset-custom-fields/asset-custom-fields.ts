@@ -95,7 +95,7 @@ const SYSTEM_VALUE_TYPES: FieldType[] = ['Calculated', 'Read-only Integration', 
 const UNITS = ['kVA', 'kW', 'V', 'A', 'Hz', 'L', 'L/h', 'kg', 'mm', '°C', 'bar', 'hrs', 'km', '%'];
 const INTEGRATION_SOURCES = ['ERP (SAP S/4HANA)', 'HRMS', 'MES', 'BMS', 'Tracking & IoT (sensor telemetry)', 'Inventory'];
 const EDIT_ROLES = ['Asset Administrator', 'Asset Manager', 'Maintenance Supervisor', 'Technician', 'Auditor'];
-const SAMPLE_ASSETS = ['GEN-00045 · Diesel Generator 250 kVA', 'TRF-00012 · Transformer 500 kVA', 'ATS-00007 · Automatic Transfer Switch'];
+const SAMPLE_ASSETS = ['AST-0001 · Diesel Generator 250 kVA', 'AST-0008 · Transformer 500 kVA', 'ATS-00007 · Automatic Transfer Switch'];
 const NAME_PATTERN = /^[a-z][a-z0-9_]*$/;
 const DESCRIPTION_MAX = 500;
 const TOOLTIP_MAX = 250;
@@ -249,10 +249,10 @@ function apiKeyFor(scope: FieldScope, name: string): string {
 const SCHEMA_HISTORY: SchemaVersion[] = [
   { version: 14, at: '2026-12-04 10:12', by: 'Aisha Rahman', change: 'Added Fuel Autonomy (Calculated) and Engine Run Hours (Read-only Integration, Tracking & IoT)' },
   { version: 13, at: '2026-11-21 15:40', by: 'Aisha Rahman', change: 'Removed Warranty Expiry, Asset Condition and Installation Date — moved to standard asset-master fields' },
-  { version: 12, at: '2026-11-02 09:05', by: 'Rex Kumar', change: 'Rated Output converted to Unit-based Numeric (kVA); Power Factor added (Decimal 0–1)' },
+  { version: 12, at: '2026-11-02 09:05', by: 'Demo Admin', change: 'Rated Output converted to Unit-based Numeric (kVA); Power Factor added (Decimal 0–1)' },
   { version: 11, at: '2026-10-15 11:30', by: 'Omar Haddad', change: 'Applicable Standards (Multi-select) and Type Test Certificate (File) added to Compliance' },
-  { version: 10, at: '2026-09-28 14:22', by: 'Rex Kumar', change: 'ERP Cost Object mapped from ERP (read-only); API keys published to integration catalogue' },
-  { version: 9, at: '2026-09-02 08:47', by: 'Priya Nair', change: 'Validation rules added: Power Rating 1–5000 kVA' },
+  { version: 10, at: '2026-09-28 14:22', by: 'Demo Admin', change: 'ERP Cost Object mapped from ERP (read-only); API keys published to integration catalogue' },
+  { version: 9, at: '2026-09-02 08:47', by: 'Aarav Mehta', change: 'Validation rules added: Power Rating 1–5000 kVA' },
   { version: 8, at: '2026-08-10 16:03', by: 'Aisha Rahman', change: 'Initial schema migrated to the shared Dynamic Field Configuration engine' },
 ];
 
@@ -437,7 +437,7 @@ export class AssetCustomFields {
     const now = new Date();
     const pad = (n: number) => String(n).padStart(2, '0');
     const at = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())} ${pad(now.getHours())}:${pad(now.getMinutes())}`;
-    this.schemaHistory.unshift({ version, at, by: 'Rex Kumar', change });
+    this.schemaHistory.unshift({ version, at, by: 'Demo Admin', change });
     return version;
   }
 

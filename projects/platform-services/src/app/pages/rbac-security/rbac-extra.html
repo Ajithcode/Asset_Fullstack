@@ -133,7 +133,7 @@
         <div class="field span-2 stack-sm">
           <label class="switch"><input type="checkbox" [(ngModel)]="sec.approveNewDevices" /><span class="track"></span>Approve new devices before first login</label>
           <label class="switch"><input type="checkbox" [(ngModel)]="sec.notifyPrivilegeChange" /><span class="track"></span>Notify security team on privilege changes</label>
-          <label class="switch"><input type="checkbox" [(ngModel)]="sec.maskPersonalData" /><span class="track"></span>Mask personal data (Emirates ID, mobile) for non-HR roles</label>
+          <label class="switch"><input type="checkbox" [(ngModel)]="sec.maskPersonalData" /><span class="track"></span>Mask personal data (Aadhaar, mobile) for non-HR roles</label>
         </div>
         <label class="field"><span class="field-label">Concurrent Sessions per User <span class="req">*</span></span>
           <input class="control" type="number" [(ngModel)]="sec.concurrentSessions" [class.invalid]="secTried && secError()" />

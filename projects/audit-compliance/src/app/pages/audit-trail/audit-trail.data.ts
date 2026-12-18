@@ -1,3 +1,4 @@
+import { rdLabel } from 'shared-ui';
 /** Sample data of the Audit Trail page: 8 events as in the design followed by generated history (28,436 events in total). */
 
 export type EventKind = 'user' | 'system' | 'security';
@@ -33,7 +34,7 @@ export const KPI_FIGURES = { user: 22108, system: 5132, security: 1244, today: 3
 
 export const MODULES = ['Asset', 'Maintenance', 'Compliance', 'Inspection', 'Permit', 'User & Access', 'Configuration', 'Inventory', 'System'];
 export const ACTIONS = ['Create', 'Update', 'Delete', 'Approve', 'Complete', 'View', 'Export', 'Login', 'Logout', 'Failed Login', 'Auto'];
-export const USERS = ['Demo Admin', 'Syed Ali', 'Ananya R.', 'Mudassar', 'Gaurang', 'Sanjay P.', 'Prasad', 'Rohan Desai', 'System'];
+export const USERS = ['Demo Admin', 'Aarav Mehta', 'Ananya Rao', 'Vikram Joshi', 'Neha Kulkarni', 'Meera Iyer', 'Kabir Shah', 'Rohan Desai', 'System'];
 
 export const MODULE_TONES: Record<string, string> = {
   Asset: 'purple', Maintenance: 'blue', Compliance: 'purple', Inspection: 'purple', Permit: 'amber', 'User & Access': 'pink',
@@ -55,12 +56,12 @@ function at(y: number, mo: number, d: number, h: number, mi: number): number {
 }
 
 const SEED: AuditEvent[] = [
-  { id: 'AUD-2026-845921', ts: at(2026, 11, 25, 10, 24), user: 'Demo Admin', module: 'Asset', action: 'Update', record: 'A-000572', details: 'Changed status from In Service → Under Maintenance', ip: '10.20.30.45', device: BROWSER, kind: 'user', group: 'change',
-    changes: [{ field: 'Asset Status', prev: 'In Service', next: 'Under Maintenance' }, { field: 'Assigned To', prev: 'Operations Team', next: 'Maintenance Team' }, { field: 'Next Service Date', prev: '', next: '30 Nov 2026' }] },
-  { id: 'AUD-2026-845920', ts: at(2026, 11, 25, 9, 47), user: 'Syed Ali', module: 'Maintenance', action: 'Create', record: 'WO-026481', details: 'Created work order for A-000572', ip: '10.20.30.47', device: BROWSER, kind: 'user', group: 'change',
-    changes: [{ field: 'Work Order', prev: '', next: 'WO-026481' }, { field: 'Asset', prev: '', next: 'A-000572' }, { field: 'Priority', prev: '', next: 'High' }] },
+  { id: 'AUD-2026-845921', ts: at(2026, 11, 25, 10, 24), user: 'Demo Admin', module: 'Asset', action: 'Update', record: 'AST-0033', details: 'Changed status from In Service → Under Maintenance', ip: '10.20.30.45', device: BROWSER, kind: 'user', group: 'change',
+    changes: [{ field: 'Asset Status', prev: 'In Service', next: 'Under Maintenance' }, { field: 'Assigned To', prev: 'Operations Team', next: 'Maintenance Team' }, { field: 'Next Service Date', prev: '', next: rdLabel('30 Nov 2026') }] },
+  { id: 'AUD-2026-845920', ts: at(2026, 11, 25, 9, 47), user: 'Syed Ali', module: 'Maintenance', action: 'Create', record: 'WO-026481', details: 'Created work order for AST-0033', ip: '10.20.30.47', device: BROWSER, kind: 'user', group: 'change',
+    changes: [{ field: 'Work Order', prev: '', next: 'WO-026481' }, { field: 'Asset', prev: '', next: 'AST-0033' }, { field: 'Priority', prev: '', next: 'High' }] },
   { id: 'AUD-2026-845919', ts: at(2026, 11, 24, 17, 18), user: 'Ananya R.', module: 'Compliance', action: 'Update', record: 'CERT-01345', details: 'Updated expiry date to 30 Nov 2027', ip: '10.20.31.12', device: 'Web Browser (Edge, Windows)', kind: 'user', group: 'change',
-    changes: [{ field: 'Expiry Date', prev: '30 Nov 2026', next: '30 Nov 2027' }] },
+    changes: [{ field: 'Expiry Date', prev: rdLabel('30 Nov 2026'), next: rdLabel('30 Nov 2027') }] },
   { id: 'AUD-2026-845918', ts: at(2026, 11, 24, 15, 2), user: 'Mudassar', module: 'Inspection', action: 'Complete', record: 'INS-2026-0458', details: 'Marked inspection as Compliant', ip: '10.20.31.20', device: 'Mobile App (Android)', kind: 'user', group: 'change',
     changes: [{ field: 'Inspection Status', prev: 'In Progress', next: 'Completed' }, { field: 'Result', prev: '', next: 'Compliant' }] },
   { id: 'AUD-2026-845917', ts: at(2026, 11, 24, 11, 36), user: 'Gaurang', module: 'Permit', action: 'Approve', record: 'PER-00987', details: 'Approved work permit (Hot Work)', ip: '10.20.30.88', device: BROWSER, kind: 'user', group: 'change',

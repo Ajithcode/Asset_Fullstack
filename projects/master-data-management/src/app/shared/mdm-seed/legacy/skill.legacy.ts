@@ -1,3 +1,4 @@
+import { sampleDay } from 'shared-ui';
 import { AssetModelIcon } from '../../../asset/asset-model/asset-model.icons';
 import { SkillRecord, SkillType } from '../../../people/skill/skill.model';
 
@@ -57,7 +58,7 @@ const SEEDS: Seed[] = [
 ];
 
 function stamp(day: number): string {
-  return new Date(Date.UTC(2024, 1, 1) + day * 86400000).toISOString().slice(0, 16);
+  return `${sampleDay(-Math.max(1, 900 - day))}T${String(8 + (day % 9)).padStart(2, '0')}:30`;
 }
 
 export function initialSkills(): SkillRecord[] {

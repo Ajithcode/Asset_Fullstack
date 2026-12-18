@@ -299,3 +299,7 @@ html {
     display: none;
   }
 }
+
+/* Asset 360 view panel stops short of the sidebar: width follows the collapsed state without a custom property on the layout host */
+app-layout.sidebar-collapsed app-asset-quick-panel.is-wide { --aqp-w: min(1400px, calc(100vw - var(--piq-sidebar-collapsed-width, 84px) - 72px)); }
+@media (max-width: 720px) { app-asset-quick-panel.is-wide { --aqp-w: min(1400px, calc(100vw - var(--piq-sidebar-collapsed-width, 84px) - 72px)); } }

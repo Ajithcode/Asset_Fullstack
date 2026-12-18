@@ -1,12 +1,19 @@
 import { Box, CalendarDays, ChartColumn, ChartPie, ChartSpline, Coins, FileText, Layers, List, Network, RefreshCw, Settings, Tag, TrendingDown, ChartNoAxesColumn } from 'lucide-angular';
+import { FIN_YTD_LABEL, FinLedger } from 'shared-ui';
 import { FinPageConfig } from '../shared/fin.models';
-import { toNumber } from '../shared/fin-format';
-import { C, CATEGORIES, MONTHS_YTD, PERIOD_YTD, bars, line, m, reportsTab } from './common';
+import { inr, toNumber } from '../shared/fin-format';
+import { C, CATEGORIES, MONTHS_YTD, PERIOD_YTD, bars, line, reportsTab } from './common';
 
-const MONTHLY = m([1.02, 1.06, 1.08, 1.1, 1.12, 1.14, 1.18, 1.16, 1.15, 1.17, 1.2]);
-const CUMULATIVE = MONTHLY.map((_, i) => MONTHLY.slice(0, i + 1).reduce((a, b) => a + b, 0));
-
-export const TOTAL_COST_OF_OWNERSHIP: FinPageConfig = {
+export const TOTAL_COST_OF_OWNERSHIP = (l: FinLedger): FinPageConfig => {
+  const t = l.totals;
+  const mo = l.monthly;
+  const MONTHLY = mo.maintenance.map((_, i) => mo.maintenance[i] + mo.parts[i] + mo.labor[i] + mo.energy[i] + mo.downtime[i] + mo.capex[i]);
+  const CUMULATIVE = MONTHLY.map((_, i) => MONTHLY.slice(0, i + 1).reduce((a, b) => a + b, 0));
+  const byCat = new Map<string, number>();
+  for (const r of l.tco) byCat.set(r.category, (byCat.get(r.category) ?? 0) + r.total);
+  const catRows = [...byCat.entries()].sort((a, b) => b[1] - a[1]);
+  const catTotal = catRows.reduce((a, [, v]) => a + v, 0);
+  return {
   slug: 'total-cost-of-ownership',
   title: 'Total Cost of Ownership (TCO)',
   subtitle: 'Complete lifecycle cost of assets including acquisition, operation, maintenance and disposal.',
@@ -15,12 +22,12 @@ export const TOTAL_COST_OF_OWNERSHIP: FinPageConfig = {
   addLabel: 'Add TCO',
   actions: ['import', 'export'],
   kpis: [
-    { label: 'Total TCO', value: 'INR 12,680,500', icon: Coins, tone: 'purple' },
-    { label: 'Total Assets', value: '1,248', icon: Tag, tone: 'purple' },
-    { label: 'Avg. TCO per Asset', value: 'INR 10,165', icon: CalendarDays, tone: 'purple' },
-    { label: 'TCO vs. Last Year', value: '-6.9%', icon: TrendingDown, tone: 'green', valueTone: 'good' },
-    { label: 'Total Opex', value: 'INR 7,942,600', icon: RefreshCw, tone: 'purple' },
-    { label: 'Total Capex', value: 'INR 4,191,900', icon: Settings, tone: 'purple' }
+    { label: 'Total TCO', value: inr(t.tco), icon: Coins, tone: 'purple' },
+    { label: 'Total Assets', value: String(t.assets), icon: Tag, tone: 'purple' },
+    { label: 'Avg. TCO per Asset', value: inr(t.assets ? Math.round(t.tco / t.assets) : 0), icon: CalendarDays, tone: 'purple' },
+    { label: 'Opex as % of TCO', value: `${t.tco ? ((t.opex / t.tco) * 100).toFixed(1) : '0.0'}%`, icon: TrendingDown, tone: 'green', valueTone: 'good' },
+    { label: 'Total Opex (YTD)', value: inr(t.opex), icon: RefreshCw, tone: 'purple' },
+    { label: 'Total Capex', value: inr(t.capex), icon: Settings, tone: 'purple' }
   ],
   tabs: [
     { label: 'TCO Overview', icon: List, view: { kind: 'main' } },
@@ -39,13 +46,7 @@ export const TOTAL_COST_OF_OWNERSHIP: FinPageConfig = {
       { key: 'category', label: 'Category', options: CATEGORIES },
       { key: 'tco', label: 'TCO (INR)', type: 'money', highlight: true, required: true }
     ],
-    rows: [
-      { assetId: 'AST-0004', assetName: 'HVAC Chiller 120 TR', category: 'HVAC', tco: 1_247_800 },
-      { assetId: 'AST-0006', assetName: 'Air Handling Unit', category: 'HVAC', tco: 856_200 },
-      { assetId: 'AST-0012', assetName: 'Electric Forklift 2 Ton', category: 'Mechanical', tco: 742_600 },
-      { assetId: 'AST-0002', assetName: 'Diesel Generator 500 kVA', category: 'Electrical', tco: 728_400 },
-      { assetId: 'AST-0008', assetName: 'Transformer 1 MVA', category: 'ELV', tco: 612_700 }
-    ],
+    rows: l.tco.map((r) => ({ assetId: r.tag, assetName: r.name, category: r.category, tco: r.total })),
     idKey: 'assetId',
     searchKeys: ['assetId', 'assetName', 'category'],
     searchPlaceholder: 'Search by asset ID, name...',
@@ -59,16 +60,15 @@ export const TOTAL_COST_OF_OWNERSHIP: FinPageConfig = {
       cols: 'minmax(0, 1fr) minmax(0, 1.15fr)',
       cells: [
         [{
-          id: 'breakdown', type: 'donut', title: 'TCO Cost Breakdown (INR)', icon: ChartPie, center: 'INR 12,680,500', centerLabel: 'TCO',
+          id: 'breakdown', type: 'donut', title: 'TCO Cost Breakdown (INR)', icon: ChartPie, center: inr(t.tco), centerLabel: 'TCO',
           slices: [
-            { name: 'Acquisition (Capex)', value: 4_191_900, color: C.purple }, { name: 'Maintenance Cost', value: 2_183_500, color: C.blue },
-            { name: 'Energy Cost', value: 1_395_600, color: C.green }, { name: 'Labor Cost', value: 1_327_400, color: '#f5b700' },
-            { name: 'Spare Parts', value: 867_200, color: C.orange }, { name: 'Downtime Cost', value: 647_900, color: C.pink },
-            { name: 'Others (Depreciation, etc.)', value: 2_067_000, color: C.lavender }
+            { name: 'Acquisition (Capex)', value: t.capex, color: C.purple }, { name: 'Maintenance Cost', value: t.maintenance, color: C.blue },
+            { name: 'Energy Cost', value: t.energy, color: C.green }, { name: 'Labor Cost', value: t.labor, color: '#f5b700' },
+            { name: 'Spare Parts', value: t.parts, color: C.orange }, { name: 'Downtime Cost', value: t.downtime, color: C.pink }
           ]
         }],
         [{
-          id: 'trend', type: 'combo', title: 'TCO Trend', icon: ChartColumn, labels: MONTHS_YTD, yTitle: 'Monthly Cost (INR)',
+          id: 'trend', type: 'combo', title: 'TCO Trend (Opex + New Assets)', icon: ChartColumn, labels: MONTHS_YTD, yTitle: 'Monthly Cost (INR)',
           series: [bars('Total Cost (INR)', MONTHLY), line('Cumulative TCO (INR)', CUMULATIVE)]
         }]
       ]
@@ -84,26 +84,23 @@ export const TOTAL_COST_OF_OWNERSHIP: FinPageConfig = {
         [{
           id: 'byCategory', type: 'table', title: 'TCO by Asset Category', icon: ChartColumn,
           columns: [{ label: 'Asset Category' }, { label: 'TCO (INR)', type: 'money', bar: true }, { label: '% of Total', type: 'percent' }],
-          rows: [
-            ['HVAC', 3_992_300, 31.5], ['Electrical', 2_114_800, 16.7], ['Mechanical', 1_973_200, 15.6], ['ELV', 1_497_600, 11.8],
-            ['IT', 698_500, 5.5], ['Security', 648_900, 5.1], ['Others', 1_755_200, 13.8]
-          ]
+          rows: catRows.map(([name, v]) => [name, v, catTotal ? Math.round((v / catTotal) * 1000) / 10 : 0])
         }],
         [{
-          id: 'summary', type: 'kv', title: 'TCO Summary (Jan – Nov 2026)', icon: FileText, cols: 1,
+          id: 'summary', type: 'kv', title: `TCO Summary (${FIN_YTD_LABEL})`, icon: FileText, cols: 1,
           fields: [
-            { label: 'Acquisition / Capital Cost (Capex)', value: 'INR 4,191,900' },
-            { label: 'Operational Cost (Opex)', value: 'INR 7,942,600' },
-            { label: '• Maintenance', value: 'INR 2,183,500' },
-            { label: '• Energy', value: 'INR 1,395,600' },
-            { label: '• Labor', value: 'INR 1,327,400' },
-            { label: '• Spare Parts', value: 'INR 867,200' },
-            { label: '• Downtime', value: 'INR 647,900' },
-            { label: '• Others (Depreciation, Insurance, etc.)', value: 'INR 1,520,000' }
+            { label: 'Acquisition / Capital Cost (Capex)', value: inr(t.capex) },
+            { label: 'Operational Cost (Opex)', value: inr(t.opex) },
+            { label: '• Maintenance', value: inr(t.maintenance) },
+            { label: '• Energy', value: inr(t.energy) },
+            { label: '• Labor', value: inr(t.labor) },
+            { label: '• Spare Parts', value: inr(t.parts) },
+            { label: '• Downtime', value: inr(t.downtime) }
           ],
-          footer: { label: 'Total Cost of Ownership (TCO)', value: 'INR 12,680,500' }
+          footer: { label: 'Total Cost of Ownership (TCO)', value: inr(t.tco) }
         }]
       ]
     }
   ]
+};
 };

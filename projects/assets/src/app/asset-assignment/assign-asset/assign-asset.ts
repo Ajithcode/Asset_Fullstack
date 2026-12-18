@@ -178,7 +178,7 @@ export class AssignAsset implements OnDestroy {
   };
   readonly roles = ASSIGNMENT_ROLES;
   readonly acceptanceMethods = ['Digital signature (mobile / e-mail link)', 'In-person signature on handover', 'E-mail acknowledgement'];
-  readonly approvers = ['Rex Kumar (Asset Manager)', 'Department Manager', 'Finance Controller'];
+  readonly approvers = ['Demo Admin (Asset Manager)', 'Department Manager', 'Finance Controller'];
   readonly assignmentTypes: AssignmentType[] = ['Employee', 'Department', 'Location', 'Other'];
   readonly targetLabels = TARGET_LABELS;
   readonly entityKinds = ENTITY_KINDS;
@@ -296,7 +296,7 @@ export class AssignAsset implements OnDestroy {
     const year = new Date().getFullYear();
     return {
       role: DEFAULT_ROLE[target], requireAcceptance: target === 'Employee' || target === 'Other', acceptanceMethod: 'Digital signature (mobile / e-mail link)',
-      requireApproval: false, approver: 'Rex Kumar (Asset Manager)',
+      requireApproval: false, approver: 'Demo Admin (Asset Manager)',
       step: tags.length ? 2 : 1, tags, selectMode: tags.length > 1 ? 'multiple' : 'single', assetSearch: '', target, assignee: '', entityKind: 'Vendor / Supplier', entity: '',
       contact: '', phone: '', email: '', agreement: '', approvalRef: '', costCenter: '', site: '', building: '', floor: '', room: '', reason: '', transfer: TRANSFER_TYPES[target][0], from: isoDate(new Date()),
       to: '', openEnded: target !== 'Other', serviceType: '', workOrder: '', serviceLocation: '', expectedReturn: '', returnCondition: 'Same as Assigned', responsible: '',

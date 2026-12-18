@@ -1,4 +1,5 @@
 /** Static demo maintenance jobs, technicians and AMC vendors. Jobs refer to the demo devices and their assets / sites. */
+import { mockOnly } from 'shared-ui';
 import { deviceById } from '../device-management/iot-devices.data';
 import { isoDaysAgo, isoUtcDay } from '../shared/tracking-api';
 import type { MaintenanceJobDto, MaintenanceOptionsDto } from './maintenance-api.service';
@@ -17,7 +18,7 @@ export const TECHNICIANS = [
   { technicianId: 'TECH-0015', technicianName: 'Isha Verma', primarySkill: 'IoT & Networking', email: 'isha.verma@example.com', phoneNumber: '+91 98401 22871' },
   { technicianId: 'TECH-0021', technicianName: 'Kabir Shah', primarySkill: 'Refrigeration', email: 'kabir.shah@example.com', phoneNumber: '+91 99490 33410' },
   { technicianId: 'TECH-0027', technicianName: 'Vikram Joshi', primarySkill: 'Mechanical', email: 'vikram.joshi@example.com', phoneNumber: '+91 98220 44102' },
-  { technicianId: 'TECH-0033', technicianName: 'Rohan Desai', primarySkill: 'Electrical', email: 'rohan.desai@example.com', phoneNumber: '+91 98200 00133' },
+  { technicianId: 'TECH-0033', technicianName: 'Aarav Mehta', primarySkill: 'Electrical', email: 'aarav.mehta@example.com', phoneNumber: '+91 98200 00133' },
 ];
 
 export const AMC_VENDORS = [
@@ -30,17 +31,17 @@ type Row = [deviceId: string, type: string, dueDays: number, assignee: string | 
 
 const ROWS: Row[] = [
   ['VIB-4005', 'Battery Replacement', -2, 'TECH-0027', 'Critical', 'Overdue', 'Battery at 9% and sensor offline. Replace 2× ER18505 cells and re-join to GW-03.', 6],
-  ['TAG-0018', 'Battery Replacement', 1, 'TECH-0027', 'High', 'Due Soon', 'TMT250 battery 12%. Swap unit with spare from stock and recharge.', 3],
-  ['VIB-4001', 'Inspection', 0, 'TECH-0012', 'Critical', 'In Progress', 'Vibration 8.4 mm/s on P-14. Verify sensor mounting, then raise work order for pump bearings.', 1],
-  ['TMP-3005', 'Inspection', 3, 'TECH-0015', 'Medium', 'Scheduled', 'Late heartbeats from DG-01 enclosure sensor. Check antenna and LoRa coverage.', 2],
-  ['TMP-3001', 'Calibration', 12, 'AMC-011', 'High', 'Scheduled', 'Annual 3-point calibration (-25 / -18 / 0 °C) with certificate for FSSAI audit.', 20],
+  ['TAG-0016', 'Battery Replacement', 1, 'TECH-0027', 'High', 'Due Soon', 'Tag battery 24%. Swap unit with a spare from stock and recharge.', 3],
+  ['VIB-4001', 'Inspection', 0, 'TECH-0012', 'Critical', 'In Progress', 'Vibration 8.4 mm/s on the monitored asset. Verify sensor mounting, then raise a work order for the bearings.', 1],
+  ['TMP-3005', 'Inspection', 3, 'TECH-0015', 'Medium', 'Scheduled', 'Late heartbeats from the enclosure sensor. Check antenna and LoRa coverage.', 2],
+  ['TMP-3001', 'Calibration', 12, 'AMC-011', 'High', 'Scheduled', 'Annual 3-point calibration (-25 / -18 / 0 °C) with certificate for the quality audit.', 20],
   ['TMP-3002', 'Calibration', 12, 'AMC-011', 'High', 'Scheduled', 'Annual 3-point calibration (0 / 4 / 10 °C) with certificate.', 20],
   ['TMP-3003', 'Calibration', -6, 'AMC-011', 'Medium', 'Overdue', 'Calibration overdue. Lab visit postponed; reschedule.', 45],
   ['GW-03', 'Firmware Update', 1, 'TECH-0015', 'Medium', 'Scheduled', 'Upgrade UG65 to 2.4.3 during the night shift window.', 4],
-  ['TAG-0034', 'Battery Replacement', 5, null, 'Medium', 'Due Soon', 'PJ-33 tag battery 17%. Replace CR2477.', 1],
+  ['TAG-0014', 'Battery Replacement', 5, null, 'Medium', 'Due Soon', 'Tag battery 22%. Replace the coin cell.', 1],
   ['GW-02', 'Preventive', 34, 'AMC-007', 'Low', 'Scheduled', 'Half-yearly reader service: antenna check, firmware 3.18.2, cable inspection.', 10],
   ['GW-01', 'Preventive', 52, 'TECH-0015', 'Low', 'Scheduled', 'Quarterly gateway check: enclosure seal, PoE injector, backhaul failover test.', 15],
-  ['EMT-5003', 'Inspection', -1, 'TECH-0033', 'High', 'In Progress', 'DG-05 meter booked for maintenance with the generator service.', 5],
+  ['EMT-5003', 'Inspection', -1, 'TECH-0033', 'High', 'In Progress', 'Energy meter booked for maintenance with the generator service.', 5],
   ['TMP-3004', 'Battery Replacement', -18, 'TECH-0033', 'Medium', 'Completed', 'Replaced battery during reefer PTI. Reading verified against reference probe.', 30],
   ['VIB-4003', 'Inspection', -11, 'TECH-0012', 'High', 'Completed', 'Remounted sensor after spindle tool holder replacement; baseline re-captured.', 14],
   ['TAG-0017', 'Battery Replacement', -19, 'TECH-0027', 'Medium', 'Completed', 'Tag battery replaced at 15%.', 25],
@@ -52,7 +53,7 @@ const ROWS: Row[] = [
 
 const ASSIGNEES = [...TECHNICIANS.map((t) => ({ id: t.technicianId, name: t.technicianName, type: 'Technician' })), ...AMC_VENDORS.map((v) => ({ id: v.code, name: v.amcVendorName, type: 'Vendor' }))];
 
-export const MAINTENANCE_JOBS: MaintenanceJobDto[] = ROWS.map(([deviceId, type, dueDays, assignee, priority, status, description, createdDays], i) => {
+export const MAINTENANCE_JOBS: MaintenanceJobDto[] = mockOnly(() => ROWS.map(([deviceId, type, dueDays, assignee, priority, status, description, createdDays], i) => {
   const d = deviceById(deviceId);
   const who = ASSIGNEES.find((a) => a.id === assignee);
   return {
@@ -78,4 +79,4 @@ export const MAINTENANCE_JOBS: MaintenanceJobDto[] = ROWS.map(([deviceId, type, 
     updatedBy: status === 'Completed' || status === 'In Progress' ? who?.name ?? null : null,
     updatedAt: status === 'Completed' ? isoDaysAgo(Math.max(0, -dueDays)) : status === 'In Progress' ? isoDaysAgo(0.2) : null,
   };
-});
+}), []);

@@ -736,7 +736,7 @@
       "properties": {
         "kind": "zone",
         "id": "gz-17",
-        "name": "Receiving Area",
+        "name": "Reception",
         "site": "Tech Park Office",
         "type": "Allowed"
       },
@@ -773,7 +773,7 @@
       "properties": {
         "kind": "zone",
         "id": "gz-18",
-        "name": "Dispatch Bay",
+        "name": "Mail Room",
         "site": "Tech Park Office",
         "type": "Warning"
       },
@@ -810,7 +810,7 @@
       "properties": {
         "kind": "zone",
         "id": "gz-19",
-        "name": "Bulk Storage",
+        "name": "Store Room",
         "site": "Tech Park Office",
         "type": "Allowed"
       },
@@ -921,7 +921,7 @@
       "properties": {
         "kind": "zone",
         "id": "gz-22",
-        "name": "Workshop",
+        "name": "Pantry",
         "site": "Tech Park Office",
         "type": "Warning"
       },
@@ -958,7 +958,7 @@
       "properties": {
         "kind": "zone",
         "id": "gz-23",
-        "name": "Container Yard",
+        "name": "Visitor Parking",
         "site": "Tech Park Office",
         "type": "Allowed"
       },

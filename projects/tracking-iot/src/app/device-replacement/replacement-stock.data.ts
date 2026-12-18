@@ -1,4 +1,5 @@
 /** Static demo replacement stock: spare devices held at the demo sites, of the same models as the deployed devices. */
+import { mockOnly } from 'shared-ui';
 import { isoDaysAgo } from '../shared/tracking-api';
 import type { ReplacementDeviceDto } from './replacement-device-api.service';
 
@@ -18,8 +19,8 @@ const ROWS: Row[] = [
   ['EMT-5101', 'SDM630-LoRa', 'In Transit', 'Compatible', 'LoRaWAN 1.0.3 / Modbus', null, 'In transit to Central Warehouse', 3],
 ];
 
-export const REPLACEMENT_STOCK: ReplacementDeviceDto[] = ROWS.map(([deviceId, model, availability, compatibility, protocol, batteryLevel, locationName, age], i) => ({
+export const REPLACEMENT_STOCK: ReplacementDeviceDto[] = mockOnly(() => ROWS.map(([deviceId, model, availability, compatibility, protocol, batteryLevel, locationName, age], i) => ({
   id: `6670dae9b8c1f2${String(i + 1).padStart(10, '0')}`,
   deviceId, model, availability, compatibility, protocol, batteryLevel, locationName,
   createdBy: 'isha.verma', createdAt: isoDaysAgo(age), updatedBy: null, updatedAt: null,
-}));
+})), []);

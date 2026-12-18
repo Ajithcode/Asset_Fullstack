@@ -6,7 +6,7 @@ import {
   Copy, FileText, Flag, Info, Layers, ListChecks, LucideAngularModule, LucideIconData, MapPin, Paperclip, Plus, Repeat, Save, Send, ShieldCheck,
   Snowflake, Trash2, TriangleAlert, UserRound, Users, Wallet, Workflow, Wrench, X, Zap, Activity, Package
 } from 'lucide-angular';
-import { Kpi, MkKpis, MkPageHead, MkToast, Toast, Tone, aed, dateTimeLabel, hm, nextId, num, sumBy, toneOf } from '../../../kit';
+import { Kpi, MkKpis, MkPageHead, MkToast, Toast, Tone, inr, dateTimeLabel, hm, nextId, num, sumBy, toneOf } from '../../../kit';
 import {
   APPROVAL_STATES, APPROVERS, ASSETS, AssetInfo, BLANK_DRAFT, CAL_EVENTS, CAL_HOURS, CATEGORIES, CalEvent, CalMode, Closure, CreatedWo, DraftWo,
   FINAL_STATUSES, KPI_BASE, PART_CATALOG, PRIORITIES, PartRow, RECURRENCES, RECUR_UNITS, RISK_LEVELS, SAFETY_ITEMS, SEED_CLOSURE, SEED_DRAFT,
@@ -248,7 +248,7 @@ export class CreateSchedulePage {
   });
 
   // ===== Template helpers =====
-  readonly aed = aed;
+  readonly inr = inr;
   readonly num = num;
   readonly hm = hm;
   readonly weekday = (d: Date) => WEEKDAYS[d.getDay()];
@@ -434,7 +434,7 @@ export class CreateSchedulePage {
     this.startNew();
   }
   private startNew(): void {
-    const no = nextId([this.draft().no, ...this.created().map((w) => w.no)], 'WO-2026-', 5);
+    const no = nextId([this.draft().no, ...this.created().map((w) => w.no)], 'WO-', 4);
     const draft: DraftWo = { ...clone(BLANK_DRAFT), no, createdAt: `${dateTimeLabel()} by Demo Admin` };
     this.draft.set(draft);
     this.tasks.set([]);

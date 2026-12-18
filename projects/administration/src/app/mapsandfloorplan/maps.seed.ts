@@ -1,3 +1,4 @@
+import { sampleDay } from 'shared-ui';
 import type {
   AssetListItemDto,
   FloorPlanDto,
@@ -251,9 +252,9 @@ function plan(p: Partial<FloorPlanDto> & Pick<FloorPlanDto, 'floorPlanId' | 'loc
     publishedBy: null,
     zoneCount: 0,
     plotCount: 0,
-    createdBy: 'Sarah Ahmed',
+    createdBy: 'Demo Admin',
     createdAt: null,
-    updatedBy: 'Sarah Ahmed',
+    updatedBy: 'Demo Admin',
     updatedAt: null,
     ...TENANT,
     ...p
@@ -264,49 +265,49 @@ export const SEED_FLOOR_PLANS: FloorPlanDto[] = [
   plan({
     floorPlanId: 'FP-0001', locationId: 'FLR-S03-A-G', locationPath: 'Tech Park Office > Building A > Ground Floor', name: 'Building A - Ground Floor',
     description: 'Main production floor', fileUrl: IMG_BLDA_GROUND, fileName: 'BuildingA_Ground_v2.1.svg', sizeBytes: 2_516_582,
-    currentVersion: 'v2.1', publishedAt: '2026-10-15T10:24:00Z', publishedBy: 'James Tan',
-    createdAt: '2026-06-05T11:20:00Z', updatedBy: 'James Tan', updatedAt: '2026-10-15T10:24:00Z'
+    currentVersion: 'v2.1', publishedAt: `${sampleDay(-12)}T10:24`, publishedBy: 'James Tan',
+    createdAt: `${sampleDay(-144)}T11:20`, updatedBy: 'James Tan', updatedAt: `${sampleDay(-12)}T10:24`
   }),
   plan({
     floorPlanId: 'FP-0002', locationId: 'FLR-S03-A-G', locationPath: 'Tech Park Office > Building A > Ground Floor', name: 'Building A - Ground Floor (CAD)',
     description: 'Detailed layout from the architect (DWG)', format: 'DWG', fileName: 'BuildingA_Ground_CAD_v1.0.dwg', sizeBytes: 9_122_611,
-    scale: '1 : 50', status: 'Draft', createdBy: 'Priya Sharma', createdAt: '2026-10-28T15:15:00Z', updatedBy: 'Priya Sharma', updatedAt: '2026-10-28T15:15:00Z'
+    scale: '1 : 50', status: 'Draft', createdBy: 'Isha Verma', createdAt: `${sampleDay(1)}T15:15`, updatedBy: 'Isha Verma', updatedAt: `${sampleDay(1)}T15:15`
   }),
   plan({
     floorPlanId: 'FP-0003', locationId: 'FLR-S03-A-1', locationPath: 'Tech Park Office > Building A > Floor 1', name: 'Building A - Floor 1',
     description: 'Offices, meeting rooms and cafeteria', fileUrl: IMG_BLDA_FLOOR1, fileName: 'BuildingA_Floor1_v1.2.svg', sizeBytes: 1_992_294,
-    currentVersion: 'v1.2', publishedAt: '2026-09-02T09:10:00Z', publishedBy: 'Rohan Desai',
-    createdAt: '2026-05-12T08:00:00Z', updatedBy: 'Rohan Desai', updatedAt: '2026-09-02T09:10:00Z'
+    currentVersion: 'v1.2', publishedAt: `${sampleDay(-55)}T09:10`, publishedBy: 'Rohan Desai',
+    createdAt: `${sampleDay(-168)}T08:00`, updatedBy: 'Rohan Desai', updatedAt: `${sampleDay(-55)}T09:10`
   }),
   plan({
     floorPlanId: 'FP-0004', locationId: 'FLR-S03-A-2', locationPath: 'Tech Park Office > Building A > Floor 2', name: 'Building A - Floor 2',
     description: 'Server room, NOC and storage', fileUrl: IMG_BLDA_FLOOR2, fileName: 'BuildingA_Floor2_v1.0.svg', sizeBytes: 1_258_291,
-    publishedAt: '2026-08-20T14:40:00Z', publishedBy: 'Priya Sharma',
-    createdAt: '2026-08-18T10:00:00Z', updatedBy: 'Priya Sharma', updatedAt: '2026-08-20T14:40:00Z'
+    publishedAt: `${sampleDay(-68)}T14:40`, publishedBy: 'Isha Verma',
+    createdAt: `${sampleDay(-70)}T10:00`, updatedBy: 'Isha Verma', updatedAt: `${sampleDay(-68)}T14:40`
   }),
   plan({
     floorPlanId: 'FP-0005', locationId: 'FLR-S03-B-1', locationPath: 'Tech Park Office > Building B > Floor 1', name: 'Building B - Floor 1',
     description: 'Fabrication workshop and tool crib', fileUrl: IMG_BLDB_FLOOR1, fileName: 'BuildingB_Floor1_v1.1.svg', sizeBytes: 2_306_867,
     widthMeters: 48, heightMeters: 30, currentVersion: 'v1.1', status: 'Draft',
-    createdBy: 'Rohan Desai', createdAt: '2026-09-25T11:00:00Z', updatedBy: 'Rohan Desai', updatedAt: '2026-11-03T11:00:00Z'
+    createdBy: 'Rohan Desai', createdAt: `${sampleDay(-32)}T11:00`, updatedBy: 'Rohan Desai', updatedAt: `${sampleDay(7)}T11:00`
   }),
   plan({
     floorPlanId: 'FP-0006', locationId: 'SITE-03', locationType: 'site', locationPath: 'Tech Park Office', name: 'Tech Park Office - Site Map',
     description: 'Campus overview with buildings, parking and utility yard', type: 'Site Map', fileUrl: IMG_OFFICE_SITE, fileName: 'TechParkOffice_site_v3.0.svg',
     sizeBytes: 838_861, widthMeters: 220, heightMeters: 140, scale: '1 : 500', currentVersion: 'v3.0',
-    publishedAt: '2026-07-11T08:30:00Z', publishedBy: 'James Tan', createdAt: '2025-11-02T08:30:00Z', updatedBy: 'James Tan', updatedAt: '2026-07-11T08:30:00Z'
+    publishedAt: `${sampleDay(-108)}T08:30`, publishedBy: 'James Tan', createdAt: `${sampleDay(-359)}T08:30`, updatedBy: 'James Tan', updatedAt: `${sampleDay(-108)}T08:30`
   }),
   plan({
     floorPlanId: 'FP-0007', locationId: 'FLR-S02-WH-G', locationPath: 'Central Warehouse > Main Warehouse > Ground Floor', name: 'Central Warehouse - Ground',
     description: 'Racking layout, cold store and loading docks', fileUrl: IMG_WAREHOUSE, fileName: 'CentralWarehouse_v2.0.svg', sizeBytes: 4_823_449,
     widthMeters: 90, heightMeters: 55, scale: '1 : 200', currentVersion: 'v2.0',
-    publishedAt: '2026-09-18T16:05:00Z', publishedBy: 'Neha Kulkarni', createdAt: '2026-03-08T09:00:00Z', updatedBy: 'Neha Kulkarni', updatedAt: '2026-09-18T16:05:00Z'
+    publishedAt: `${sampleDay(-39)}T16:05`, publishedBy: 'Neha Kulkarni', createdAt: `${sampleDay(-233)}T09:00`, updatedBy: 'Neha Kulkarni', updatedAt: `${sampleDay(-39)}T16:05`
   }),
   plan({
     floorPlanId: 'FP-0008', locationId: 'FLR-S03-A-G', locationPath: 'Tech Park Office > Building A > Ground Floor', name: 'Building A - Ground Floor (2025 fit-out)',
     description: 'Layout before the 2026 production line expansion', fileUrl: IMG_BLDA_GROUND_V2, fileName: 'BuildingA_Ground_2025.svg', sizeBytes: 2_202_009,
-    status: 'Archived', publishedAt: '2025-12-01T09:00:00Z', publishedBy: 'James Tan',
-    createdAt: '2025-11-20T09:00:00Z', updatedBy: 'Sarah Ahmed', updatedAt: '2026-06-05T11:25:00Z'
+    status: 'Archived', publishedAt: `${sampleDay(-330)}T09:00`, publishedBy: 'James Tan',
+    createdAt: `${sampleDay(-341)}T09:00`, updatedBy: 'Demo Admin', updatedAt: `${sampleDay(-144)}T11:25`
   })
 ];
 
@@ -314,56 +315,56 @@ export const SEED_FLOOR_PLANS: FloorPlanDto[] = [
 
 function version(v: Partial<VersionDto> & Pick<VersionDto, 'version' | 'status'>): VersionDto {
   return {
-    current: false, fileUrl: null, fileName: null, format: 'SVG', sizeBytes: null, description: null, changes: [], uploadedBy: 'Sarah Ahmed', uploadedAt: null, ...v
+    current: false, fileUrl: null, fileName: null, format: 'SVG', sizeBytes: null, description: null, changes: [], uploadedBy: 'Demo Admin', uploadedAt: null, ...v
   };
 }
 
 export const SEED_VERSIONS: Record<string, VersionDto[]> = {
   'FP-0001': [
     version({
-      version: 'v2.2', status: 'Draft', fileUrl: IMG_BLDA_GROUND, fileName: 'BuildingA_Ground_v2.2.svg', sizeBytes: 2_570_000, uploadedBy: 'Priya Sharma',
-      uploadedAt: '2026-11-10T13:05:00Z', description: 'Loading bay re-marked for the new forklift route.', changes: ['Loading bay re-marked for the new forklift route', 'Moved the fire assembly point marker']
+      version: 'v2.2', status: 'Draft', fileUrl: IMG_BLDA_GROUND, fileName: 'BuildingA_Ground_v2.2.svg', sizeBytes: 2_570_000, uploadedBy: 'Isha Verma',
+      uploadedAt: `${sampleDay(14)}T13:05`, description: 'Loading bay re-marked for the new forklift route.', changes: ['Loading bay re-marked for the new forklift route', 'Moved the fire assembly point marker']
     }),
     version({
       version: 'v2.1', current: true, status: 'Published', fileUrl: IMG_BLDA_GROUND, fileName: 'BuildingA_Ground_v2.1.svg', sizeBytes: 2_516_582, uploadedBy: 'James Tan',
-      uploadedAt: '2026-10-15T10:24:00Z', description: 'Updated production zone layout, added 2 new asset plots and refined zone boundaries.',
+      uploadedAt: `${sampleDay(-12)}T10:24`, description: 'Updated production zone layout, added 2 new asset plots and refined zone boundaries.',
       changes: ['Updated production zone layout', 'Added 2 new asset plots (CH-001, AHU-01)', 'Refined zone boundaries']
     }),
     version({
-      version: 'v2.0', status: 'Archived', fileUrl: IMG_BLDA_GROUND_V2, fileName: 'BuildingA_Ground_v2.0.svg', sizeBytes: 2_411_724, uploadedBy: 'Priya Sharma',
-      uploadedAt: '2026-08-10T15:15:00Z', description: 'Added the storage zone and moved gateways to their surveyed positions.',
+      version: 'v2.0', status: 'Archived', fileUrl: IMG_BLDA_GROUND_V2, fileName: 'BuildingA_Ground_v2.0.svg', sizeBytes: 2_411_724, uploadedBy: 'Isha Verma',
+      uploadedAt: `${sampleDay(-78)}T15:15`, description: 'Added the storage zone and moved gateways to their surveyed positions.',
       changes: ['Added storage zone (SZ-01)', 'Updated device locations', 'Minor layout adjustments']
     }),
     version({
-      version: 'v1.0', status: 'Archived', fileUrl: IMG_BLDA_GROUND_V2, fileName: 'BuildingA_Ground_v1.0.svg', sizeBytes: 2_202_009, uploadedBy: 'Sarah Ahmed',
-      uploadedAt: '2026-06-05T11:20:00Z', description: 'Initial floor plan upload with the basic zones.', changes: ['Initial floor plan upload', 'Basic zones and locations']
+      version: 'v1.0', status: 'Archived', fileUrl: IMG_BLDA_GROUND_V2, fileName: 'BuildingA_Ground_v1.0.svg', sizeBytes: 2_202_009, uploadedBy: 'Demo Admin',
+      uploadedAt: `${sampleDay(-144)}T11:20`, description: 'Initial floor plan upload with the basic zones.', changes: ['Initial floor plan upload', 'Basic zones and locations']
     })
   ],
   'FP-0002': [
-    version({ version: 'v1.0', current: true, status: 'Draft', format: 'DWG', fileName: 'BuildingA_Ground_CAD_v1.0.dwg', sizeBytes: 9_122_611, uploadedBy: 'Priya Sharma', uploadedAt: '2026-10-28T15:15:00Z', description: 'Initial upload', changes: ['Initial upload of the architect CAD drawing'] })
+    version({ version: 'v1.0', current: true, status: 'Draft', format: 'DWG', fileName: 'BuildingA_Ground_CAD_v1.0.dwg', sizeBytes: 9_122_611, uploadedBy: 'Isha Verma', uploadedAt: `${sampleDay(1)}T15:15`, description: 'Initial upload', changes: ['Initial upload of the architect CAD drawing'] })
   ],
   'FP-0003': [
-    version({ version: 'v1.2', current: true, status: 'Published', fileUrl: IMG_BLDA_FLOOR1, fileName: 'BuildingA_Floor1_v1.2.svg', sizeBytes: 1_992_294, uploadedBy: 'Rohan Desai', uploadedAt: '2026-09-02T09:10:00Z', description: 'Board room merged with meeting room 3.', changes: ['Board room merged with meeting room 3', 'Wi-Fi access points re-plotted'] }),
-    version({ version: 'v1.1', status: 'Archived', fileUrl: IMG_BLDA_FLOOR1, fileName: 'BuildingA_Floor1_v1.1.svg', sizeBytes: 1_960_000, uploadedBy: 'Rohan Desai', uploadedAt: '2026-07-14T12:00:00Z', description: 'Cafeteria extended.', changes: ['Cafeteria extended'] }),
-    version({ version: 'v1.0', status: 'Archived', fileUrl: IMG_BLDA_FLOOR1, fileName: 'BuildingA_Floor1_v1.0.svg', sizeBytes: 1_903_000, uploadedBy: 'Sarah Ahmed', uploadedAt: '2026-05-12T08:00:00Z', description: 'Initial upload', changes: ['Initial upload'] })
+    version({ version: 'v1.2', current: true, status: 'Published', fileUrl: IMG_BLDA_FLOOR1, fileName: 'BuildingA_Floor1_v1.2.svg', sizeBytes: 1_992_294, uploadedBy: 'Rohan Desai', uploadedAt: `${sampleDay(-55)}T09:10`, description: 'Board room merged with meeting room 3.', changes: ['Board room merged with meeting room 3', 'Wi-Fi access points re-plotted'] }),
+    version({ version: 'v1.1', status: 'Archived', fileUrl: IMG_BLDA_FLOOR1, fileName: 'BuildingA_Floor1_v1.1.svg', sizeBytes: 1_960_000, uploadedBy: 'Rohan Desai', uploadedAt: `${sampleDay(-105)}T12:00`, description: 'Cafeteria extended.', changes: ['Cafeteria extended'] }),
+    version({ version: 'v1.0', status: 'Archived', fileUrl: IMG_BLDA_FLOOR1, fileName: 'BuildingA_Floor1_v1.0.svg', sizeBytes: 1_903_000, uploadedBy: 'Demo Admin', uploadedAt: `${sampleDay(-168)}T08:00`, description: 'Initial upload', changes: ['Initial upload'] })
   ],
   'FP-0004': [
-    version({ version: 'v1.0', current: true, status: 'Published', fileUrl: IMG_BLDA_FLOOR2, fileName: 'BuildingA_Floor2_v1.0.svg', sizeBytes: 1_258_291, uploadedBy: 'Priya Sharma', uploadedAt: '2026-08-18T10:00:00Z', description: 'Initial upload', changes: ['Initial upload', 'Server room and UPS zones'] })
+    version({ version: 'v1.0', current: true, status: 'Published', fileUrl: IMG_BLDA_FLOOR2, fileName: 'BuildingA_Floor2_v1.0.svg', sizeBytes: 1_258_291, uploadedBy: 'Isha Verma', uploadedAt: `${sampleDay(-70)}T10:00`, description: 'Initial upload', changes: ['Initial upload', 'Server room and UPS zones'] })
   ],
   'FP-0005': [
-    version({ version: 'v1.1', current: true, status: 'Draft', fileUrl: IMG_BLDB_FLOOR1, fileName: 'BuildingB_Floor1_v1.1.svg', sizeBytes: 2_306_867, uploadedBy: 'Rohan Desai', uploadedAt: '2026-11-03T11:00:00Z', description: 'Paint booth added.', changes: ['Paint booth added', 'Tool crib resized'] }),
-    version({ version: 'v1.0', status: 'Archived', fileUrl: IMG_BLDB_FLOOR1, fileName: 'BuildingB_Floor1_v1.0.svg', sizeBytes: 2_150_000, uploadedBy: 'Rohan Desai', uploadedAt: '2026-09-25T11:00:00Z', description: 'Initial upload', changes: ['Initial upload'] })
+    version({ version: 'v1.1', current: true, status: 'Draft', fileUrl: IMG_BLDB_FLOOR1, fileName: 'BuildingB_Floor1_v1.1.svg', sizeBytes: 2_306_867, uploadedBy: 'Rohan Desai', uploadedAt: `${sampleDay(7)}T11:00`, description: 'Paint booth added.', changes: ['Paint booth added', 'Tool crib resized'] }),
+    version({ version: 'v1.0', status: 'Archived', fileUrl: IMG_BLDB_FLOOR1, fileName: 'BuildingB_Floor1_v1.0.svg', sizeBytes: 2_150_000, uploadedBy: 'Rohan Desai', uploadedAt: `${sampleDay(-32)}T11:00`, description: 'Initial upload', changes: ['Initial upload'] })
   ],
   'FP-0006': [
-    version({ version: 'v3.0', current: true, status: 'Published', fileUrl: IMG_OFFICE_SITE, fileName: 'TechParkOffice_site_v3.0.svg', sizeBytes: 838_861, uploadedBy: 'James Tan', uploadedAt: '2026-07-11T08:30:00Z', description: 'Utility yard and new gatehouse.', changes: ['Utility yard fenced', 'New gatehouse'] }),
-    version({ version: 'v2.0', status: 'Archived', fileUrl: IMG_OFFICE_SITE, fileName: 'TechParkOffice_site_v2.0.svg', sizeBytes: 801_000, uploadedBy: 'James Tan', uploadedAt: '2026-02-03T08:30:00Z', description: 'Building B added.', changes: ['Building B added'] })
+    version({ version: 'v3.0', current: true, status: 'Published', fileUrl: IMG_OFFICE_SITE, fileName: 'TechParkOffice_site_v3.0.svg', sizeBytes: 838_861, uploadedBy: 'James Tan', uploadedAt: `${sampleDay(-108)}T08:30`, description: 'Utility yard and new gatehouse.', changes: ['Utility yard fenced', 'New gatehouse'] }),
+    version({ version: 'v2.0', status: 'Archived', fileUrl: IMG_OFFICE_SITE, fileName: 'TechParkOffice_site_v2.0.svg', sizeBytes: 801_000, uploadedBy: 'James Tan', uploadedAt: `${sampleDay(-266)}T08:30`, description: 'Building B added.', changes: ['Building B added'] })
   ],
   'FP-0007': [
-    version({ version: 'v2.0', current: true, status: 'Published', fileUrl: IMG_WAREHOUSE, fileName: 'CentralWarehouse_v2.0.svg', sizeBytes: 4_823_449, uploadedBy: 'Neha Kulkarni', uploadedAt: '2026-09-18T16:05:00Z', description: 'Racking re-layout for 9 aisles.', changes: ['Racking re-layout for 9 aisles', 'Hazmat cage moved next to the cold store'] }),
-    version({ version: 'v1.0', status: 'Archived', fileUrl: IMG_WAREHOUSE, fileName: 'CentralWarehouse_v1.0.svg', sizeBytes: 4_600_000, uploadedBy: 'Neha Kulkarni', uploadedAt: '2026-03-08T09:00:00Z', description: 'Initial upload', changes: ['Initial upload'] })
+    version({ version: 'v2.0', current: true, status: 'Published', fileUrl: IMG_WAREHOUSE, fileName: 'CentralWarehouse_v2.0.svg', sizeBytes: 4_823_449, uploadedBy: 'Neha Kulkarni', uploadedAt: `${sampleDay(-39)}T16:05`, description: 'Racking re-layout for 9 aisles.', changes: ['Racking re-layout for 9 aisles', 'Hazmat cage moved next to the cold store'] }),
+    version({ version: 'v1.0', status: 'Archived', fileUrl: IMG_WAREHOUSE, fileName: 'CentralWarehouse_v1.0.svg', sizeBytes: 4_600_000, uploadedBy: 'Neha Kulkarni', uploadedAt: `${sampleDay(-233)}T09:00`, description: 'Initial upload', changes: ['Initial upload'] })
   ],
   'FP-0008': [
-    version({ version: 'v1.0', current: true, status: 'Archived', fileUrl: IMG_BLDA_GROUND_V2, fileName: 'BuildingA_Ground_2025.svg', sizeBytes: 2_202_009, uploadedBy: 'James Tan', uploadedAt: '2025-11-20T09:00:00Z', description: 'Initial upload', changes: ['Initial upload'] })
+    version({ version: 'v1.0', current: true, status: 'Archived', fileUrl: IMG_BLDA_GROUND_V2, fileName: 'BuildingA_Ground_2025.svg', sizeBytes: 2_202_009, uploadedBy: 'James Tan', uploadedAt: `${sampleDay(-341)}T09:00`, description: 'Initial upload', changes: ['Initial upload'] })
   ]
 };
 
@@ -389,10 +390,10 @@ function zone(
     exitAlert: false,
     dwellAlert: false,
     dwellMinutes: 30,
-    createdBy: 'Sarah Ahmed',
-    createdAt: '2026-06-05T11:30:00Z',
-    updatedBy: 'Sarah Ahmed',
-    updatedAt: '2026-10-15T10:30:00Z',
+    createdBy: 'Demo Admin',
+    createdAt: `${sampleDay(-144)}T11:30`,
+    updatedBy: 'Demo Admin',
+    updatedAt: `${sampleDay(-12)}T10:30`,
     ...z
   };
 }
@@ -549,19 +550,19 @@ export const SEED_PLOTS: PlotDto[] = [
 
 export const SEED_LAYER_SETS: LayerSetDto[] = [
   {
-    layerSetId: 'LS-0001', name: 'Operations View', createdBy: 'Sarah Ahmed', createdAt: '2026-06-10T09:00:00Z',
+    layerSetId: 'LS-0001', name: 'Operations View', createdBy: 'Demo Admin', createdAt: `${sampleDay(-139)}T09:00`,
     layers: { zones: true, geofences: false, assets: true, devices: true, annotations: false, rooms: true, heatmap: false }
   },
   {
-    layerSetId: 'LS-0002', name: 'Maintenance View', createdBy: 'James Tan', createdAt: '2026-06-12T09:00:00Z',
+    layerSetId: 'LS-0002', name: 'Maintenance View', createdBy: 'James Tan', createdAt: `${sampleDay(-137)}T09:00`,
     layers: { zones: true, geofences: false, assets: true, devices: false, annotations: true, rooms: false, heatmap: false }
   },
   {
-    layerSetId: 'LS-0003', name: 'Security View', createdBy: 'Rohan Desai', createdAt: '2026-07-02T09:00:00Z',
+    layerSetId: 'LS-0003', name: 'Security View', createdBy: 'Rohan Desai', createdAt: `${sampleDay(-117)}T09:00`,
     layers: { zones: false, geofences: true, assets: false, devices: true, annotations: false, rooms: false, heatmap: false }
   },
   {
-    layerSetId: 'LS-0004', name: 'Space Utilization', createdBy: 'Priya Sharma', createdAt: '2026-08-21T09:00:00Z',
+    layerSetId: 'LS-0004', name: 'Space Utilization', createdBy: 'Isha Verma', createdAt: `${sampleDay(-67)}T09:00`,
     layers: { zones: true, geofences: false, assets: false, devices: false, annotations: false, rooms: true, heatmap: true }
   }
 ];

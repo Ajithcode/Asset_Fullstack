@@ -1,3 +1,4 @@
+import { sampleDay } from 'shared-ui';
 import { buildingBounds, center, locationBounds, zoneCells } from '../../../organization/location/location.geometry';
 import { Building, Floor, LocationRecord, LocationType, Site, Zone } from '../../../organization/location/location.model';
 
@@ -94,19 +95,19 @@ type Seed = [
 ];
 
 const SEEDS: Seed[] = [
-  ['LOC-001', 'Production Line 1', 'Area', 'B01', 'GF', 'Z-PROD', null, 'Active', false, 5000, 'Main production line area with CNC machines', '2024-01-12T10:30', '2026-10-15T14:45'],
-  ['LOC-002', 'Assembly Room A', 'Room', 'B01', 'GF', 'Z-ASSEMBLY', 'LOC-001', 'Active', false, 420, 'Final assembly of control panels', '2024-01-12T11:05', '2026-09-28T09:10'],
-  ['LOC-003', 'Rack A1', 'Rack', 'B01', 'GF', 'Z-ASSEMBLY', 'LOC-002', 'Active', false, 4, 'Tool and fixture rack', '2024-01-15T09:20', '2026-08-02T16:40'],
-  ['LOC-004', 'Server Room', 'Room', 'B02', '1F', 'Z-IT', null, 'Active', false, 85, 'Primary server and network room', '2024-02-03T08:45', '2026-10-01T12:00'],
-  ['LOC-005', 'Warehouse Bin 01', 'Bin', 'B03', 'GF', 'Z-WAREHOUSE', null, 'Active', false, 2, 'Fast-moving spares bin', '2024-02-10T14:00', '2026-07-19T10:25'],
-  ['LOC-006', 'Parking - P1-01', 'Parking Bay', 'B04', 'GF', 'Z-PARKING', null, 'Active', true, 15, 'Reserved bay for service vehicles', '2024-02-18T07:30', '2026-05-06T08:15'],
-  ['LOC-007', 'Generator Yard', 'Area', 'B05', 'GF', 'Z-UTILITY', null, 'Inactive', true, 640, 'Standby diesel generator yard (decommissioned)', '2024-03-01T13:10', '2026-06-22T17:50'],
-  ['LOC-008', 'Conference Room', 'Room', 'B01', '2F', 'Z-OFFICE', null, 'Active', false, 60, '12-seat conference room with VC', '2024-03-04T10:00', '2026-10-09T11:35'],
-  ['LOC-009', 'Restroom - 1F-M', 'Room', 'B01', '1F', 'Z-FACILITY', null, 'Active', false, 24, "Men's restroom, first floor", '2024-03-04T10:20', '2026-04-11T09:00'],
-  ['LOC-010', 'Loading Dock 1', 'Area', 'B03', 'GF', 'Z-LOGISTICS', null, 'Active', true, 300, 'Inbound loading dock with leveller', '2024-03-12T06:55', '2026-10-20T15:05'],
-  ['LOC-001-01', 'CNC Machine 1', 'Equipment', 'B01', 'GF', 'Z-PROD', 'LOC-001', 'Active', false, 18, 'Haas VF-2 vertical machining centre', '2024-01-20T09:00', '2026-10-12T10:10'],
-  ['LOC-001-02', 'CNC Machine 2', 'Equipment', 'B01', 'GF', 'Z-PROD', 'LOC-001', 'Active', false, 18, 'Haas VF-2 vertical machining centre', '2024-01-20T09:15', '2026-10-12T10:12'],
-  ['LOC-001-03', 'Inspection Area', 'Area', 'B01', 'GF', 'Z-PROD', 'LOC-001', 'Active', false, 120, 'First-article inspection bench', '2024-01-22T11:40', '2026-09-30T13:30']
+  ['LOC-001', 'Production Line 1', 'Area', 'B01', 'GF', 'Z-PROD', null, 'Active', false, 5000, 'Main production line area with CNC machines', `${sampleDay(-1019)}T10:30`, `${sampleDay(-12)}T14:45`],
+  ['LOC-002', 'Assembly Room A', 'Room', 'B01', 'GF', 'Z-ASSEMBLY', 'LOC-001', 'Active', false, 420, 'Final assembly of control panels', `${sampleDay(-1019)}T11:05`, `${sampleDay(-29)}T09:10`],
+  ['LOC-003', 'Rack A1', 'Rack', 'B01', 'GF', 'Z-ASSEMBLY', 'LOC-002', 'Active', false, 4, 'Tool and fixture rack', `${sampleDay(-1016)}T09:20`, `${sampleDay(-86)}T16:40`],
+  ['LOC-004', 'Server Room', 'Room', 'B02', '1F', 'Z-IT', null, 'Active', false, 85, 'Primary server and network room', `${sampleDay(-997)}T08:45`, `${sampleDay(-26)}T12:00`],
+  ['LOC-005', 'Warehouse Bin 01', 'Bin', 'B03', 'GF', 'Z-WAREHOUSE', null, 'Active', false, 2, 'Fast-moving spares bin', `${sampleDay(-990)}T14:00`, `${sampleDay(-100)}T10:25`],
+  ['LOC-006', 'Parking - P1-01', 'Parking Bay', 'B04', 'GF', 'Z-PARKING', null, 'Active', true, 15, 'Reserved bay for service vehicles', `${sampleDay(-982)}T07:30`, `${sampleDay(-174)}T08:15`],
+  ['LOC-007', 'Generator Yard', 'Area', 'B05', 'GF', 'Z-UTILITY', null, 'Inactive', true, 640, 'Standby diesel generator yard (decommissioned)', `${sampleDay(-970)}T13:10`, `${sampleDay(-127)}T17:50`],
+  ['LOC-008', 'Conference Room', 'Room', 'B01', '2F', 'Z-OFFICE', null, 'Active', false, 60, '12-seat conference room with VC', `${sampleDay(-967)}T10:00`, `${sampleDay(-18)}T11:35`],
+  ['LOC-009', 'Restroom - 1F-M', 'Room', 'B01', '1F', 'Z-FACILITY', null, 'Active', false, 24, "Men's restroom, first floor", `${sampleDay(-967)}T10:20`, `${sampleDay(-199)}T09:00`],
+  ['LOC-010', 'Loading Dock 1', 'Area', 'B03', 'GF', 'Z-LOGISTICS', null, 'Active', true, 300, 'Inbound loading dock with leveller', `${sampleDay(-959)}T06:55`, `${sampleDay(-7)}T15:05`],
+  ['LOC-001-01', 'CNC Machine 1', 'Equipment', 'B01', 'GF', 'Z-PROD', 'LOC-001', 'Active', false, 18, 'Haas VF-2 vertical machining centre', `${sampleDay(-1011)}T09:00`, `${sampleDay(-15)}T10:10`],
+  ['LOC-001-02', 'CNC Machine 2', 'Equipment', 'B01', 'GF', 'Z-PROD', 'LOC-001', 'Active', false, 18, 'Haas VF-2 vertical machining centre', `${sampleDay(-1011)}T09:15`, `${sampleDay(-15)}T10:12`],
+  ['LOC-001-03', 'Inspection Area', 'Area', 'B01', 'GF', 'Z-PROD', 'LOC-001', 'Active', false, 120, 'First-article inspection bench', `${sampleDay(-1009)}T11:40`, `${sampleDay(-27)}T13:30`]
 ];
 
 function fromSeed(s: Seed): LocationRecord {

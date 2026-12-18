@@ -1,4 +1,5 @@
-import { Component, HostListener, OnDestroy, computed, signal } from '@angular/core';
+import { SiteScopeService } from 'shared-ui';
+import { Component, HostListener, OnDestroy, computed, signal, inject } from '@angular/core';
 import { NgClass } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import {
@@ -42,6 +43,7 @@ import {
   WEEK_START
 } from './job-planning.data';
 import { rd } from '../shared/wip-dates';
+import { wipJobSite, wipSiteOf } from '../shared/wip-site';
 
 type ConflictType = 'Capacity overload' | 'Double-booked resource' | 'Resource on leave' | 'Resource in maintenance' | 'Dependency violation' | 'Permit not valid';
 
@@ -218,6 +220,7 @@ function fmtShort(s: string): string {
   styleUrls: ['../job-templates/job-master.css', '../job-orders/job-order-page.css', './job-planning.css', '../shared/wip-purple-theme.css']
 })
 export class JobPlanning implements OnDestroy {
+  private readonly siteScope = inject(SiteScopeService);
   readonly icons = {
     ArrowRight, CalendarPlus, CalendarRange, ChartGantt, ChevronLeft, ChevronRight, CircleAlert, Factory, Forklift, Gauge, Info, Link2, RotateCcw, Search,
     ShieldAlert, Trash2, TriangleAlert, UserX, Users, Workflow, Wrench, X
@@ -275,6 +278,7 @@ export class JobPlanning implements OnDestroy {
   readonly filteredBars = computed(() => {
     const q = this.search().trim().toLowerCase();
     return this.bars().filter((b) => {
+      if (!this.siteScope.matches(wipJobSite(b.jobCode))) return false;
       const job = this.job(b.jobCode);
       return (
         (!this.fWc() || b.workCenter === this.fWc()) &&
@@ -560,7 +564,7 @@ export class JobPlanning implements OnDestroy {
     if (!this.formValid()) return;
     const d = this.draftBar();
     const h = toH(d.start);
-    if (h < 0 || h >= 168) return void this.showToast('Pick a start inside the planning week (16 – 22 Nov 2026).', true);
+    if (h < 0 || h >= 168) return void this.showToast('Pick a start inside the planning week shown.', true);
     this.bars.update((list) => [...list, d]);
     this.dialogOpen = false;
     this.selectedId.set(d.id);

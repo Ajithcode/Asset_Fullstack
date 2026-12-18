@@ -274,8 +274,8 @@
                       <td>{{ p.code }}</td>
                       <td>{{ p.description }}</td>
                       <td class="num"><input class="qty" type="number" min="1" [ngModel]="p.qty" (ngModelChange)="setPartQty(p.code, $event)" [attr.aria-label]="'Qty ' + p.code" /></td>
-                      <td class="num">{{ aed(p.unitCost, 2) }}</td>
-                      <td class="num">{{ aed(p.qty * p.unitCost, 2) }}</td>
+                      <td class="num">{{ inr(p.unitCost, 2) }}</td>
+                      <td class="num">{{ inr(p.qty * p.unitCost, 2) }}</td>
                       <td><button type="button" class="icon-btn sm" (click)="removePart(p.code)" [attr.aria-label]="'Remove ' + p.code"><lucide-icon [img]="Trash2" [size]="13" /></button></td>
                     </tr>
                   } @empty {
@@ -284,7 +284,7 @@
                 </tbody>
               </table>
             </div>
-            <div class="parts-total"><span>Total (Parts)</span><strong>{{ aed(partsTotal(), 2) }}</strong></div>
+            <div class="parts-total"><span>Total (Parts)</span><strong>{{ inr(partsTotal(), 2) }}</strong></div>
           </section>
 
           <!-- Labor / Cost -->
@@ -302,7 +302,7 @@
                 <tr><td>Tools / Equipment (Rental)</td><td class="num"><input class="qty amt" type="number" min="0" [ngModel]="draft().toolsCost" (ngModelChange)="setNum('toolsCost', $event)" aria-label="Tools cost" /></td></tr>
                 <tr><td>Vendor / AMC Service Fee</td><td class="num"><input class="qty amt" type="number" min="0" [ngModel]="draft().vendorFee" (ngModelChange)="setNum('vendorFee', $event)" aria-label="Vendor fee" /></td></tr>
               </tbody>
-              <tfoot><tr><td class="t-accent">Total Estimated Cost</td><td class="num t-accent">{{ aed(estTotal(), 2) }}</td></tr></tfoot>
+              <tfoot><tr><td class="t-accent">Total Estimated Cost</td><td class="num t-accent">{{ inr(estTotal(), 2) }}</td></tr></tfoot>
             </table>
           </section>
         </div>
@@ -322,7 +322,7 @@
             <dt>Planned Start</dt><dd>{{ dt(draft().plannedStart) }}</dd>
             <dt>Planned End</dt><dd>{{ dt(draft().plannedEnd) }}</dd>
             <dt>Assigned To</dt><dd>{{ assignedLabel() }}</dd>
-            <dt>Est. Total Cost</dt><dd class="strong">{{ aed(estTotal(), 2) }}</dd>
+            <dt>Est. Total Cost</dt><dd class="strong">{{ inr(estTotal(), 2) }}</dd>
           </dl>
         </section>
 
@@ -347,7 +347,7 @@
                   <div class="between"><strong>{{ w.no }}</strong><span class="status" [class]="'status status--' + tone(w.status)">{{ w.status }}</span></div>
                   <div>{{ w.title }} · {{ w.asset }}</div>
                   <div class="muted">Created → Scheduled{{ w.status === 'Approved' ? ' → Approved' : '' }} · {{ w.at }}</div>
-                  <div class="muted">{{ dt(w.plannedStart) }} · {{ aed(w.cost, 2) }}</div>
+                  <div class="muted">{{ dt(w.plannedStart) }} · {{ inr(w.cost, 2) }}</div>
                 </li>
               }
             </ul>

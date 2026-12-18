@@ -142,7 +142,7 @@ export class SlaDefinitionPage {
 
   // ===== Bulk + row actions =====
   setStatus(ids: string[], status: PolicyStatus): void {
-    const today = dateLabel(new Date(2026, 11, 1));
+    const today = dateLabel(new Date());
     this.policies.update((list) => list.map((p) => (ids.includes(p.id) ? { ...p, status, updated: today } : p)));
     this.menuFor.set(null);
     this.toast.show(`${ids.length === 1 ? '1 policy' : ids.length + ' policies'} set to ${status}`);
@@ -150,7 +150,7 @@ export class SlaDefinitionPage {
   }
 
   duplicate(p: SlaPolicy): void {
-    const copy: SlaPolicy = { ...p, id: this.newId(), name: `${p.name} (Copy)`, status: 'Draft', applicableTo: [...p.applicableTo], updated: dateLabel(new Date(2026, 11, 1)) };
+    const copy: SlaPolicy = { ...p, id: this.newId(), name: `${p.name} (Copy)`, status: 'Draft', applicableTo: [...p.applicableTo], updated: dateLabel(new Date()) };
     this.store.upsertPolicy(copy);
     this.menuFor.set(null);
     this.page.set(1);
@@ -329,7 +329,7 @@ export class SlaDefinitionPage {
       applicableTo: [...f.applicableTo],
       status: f.status,
       description: f.description.trim(),
-      updated: dateLabel(new Date(2026, 11, 1))
+      updated: dateLabel(new Date())
     };
   }
 

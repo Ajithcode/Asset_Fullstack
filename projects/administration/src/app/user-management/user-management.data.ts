@@ -1,3 +1,4 @@
+import { mockOnly } from 'shared-ui';
 import { RoleRecord, seedRoles } from '../role-access-control/role-access.data';
 import { ADMIN_DEPARTMENTS, ADMIN_LOCATIONS, CURRENT_USER } from '../shared/admin-common';
 import { AdminUser, UserRole, UserStatus } from './user-management.model';
@@ -147,6 +148,10 @@ function slug(name: string): string {
 }
 
 export function seedUsers(): AdminUser[] {
+  return mockOnly<AdminUser[]>(() => seedUsersRaw(), []);
+}
+
+function seedUsersRaw(): AdminUser[] {
   const seeds: Seed[] = [...NAMED];
   const emails = new Set(seeds.map((s) => s.email));
   for (let i = 0; i < GENERATED; i++) {

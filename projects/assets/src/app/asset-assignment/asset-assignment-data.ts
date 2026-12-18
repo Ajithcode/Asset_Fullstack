@@ -11,7 +11,7 @@ export type AssetKind = 'laptop' | 'phone' | 'scanner' | 'projector' | 'forklift
 
 /**
  * Assignment Type (review 4.8): the role the assignee plays for the asset. One asset can hold several roles at once
- * (e.g. GEN-00045: Ownership → Facilities Dept., Custodianship → Ahmed Basim, Location → Head Office ER-101).
+ * (e.g. AST-0001: Ownership → Facilities Dept., Custodianship → Kabir Shah, Location → Riverside Plant Zone A).
  * The older `type` field (Employee / Department / Location / Other) is the Assignee Type.
  */
 export type AssignmentRole = 'Ownership' | 'Custodianship' | 'User' | 'Location' | 'Project' | 'Temporary' | 'Customer';

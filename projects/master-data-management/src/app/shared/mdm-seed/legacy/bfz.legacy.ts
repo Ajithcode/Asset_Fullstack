@@ -1,4 +1,4 @@
-import { mockOnly } from 'shared-ui';
+import { sampleDay, mockOnly } from 'shared-ui';
 import { BfzAddress, BfzRecord, BfzSite } from '../../../organization/building-floor-zone/bfz.model';
 
 /*
@@ -14,14 +14,8 @@ export const BFZ_SITES: BfzSite[] = [
   { id: 'S03', name: 'Tech Park Office', prefix: 'S03', city: 'Bengaluru', state: 'Karnataka', country: 'India', lat: 12.9716, lng: 77.5946 }
 ];
 
-export const COUNTRIES = ['United Arab Emirates', 'Saudi Arabia', 'Qatar', 'Oman', 'Kuwait', 'Bahrain', 'India'];
+export const COUNTRIES = ['India', 'United Kingdom', 'United States'];
 export const COUNTRY_FLAGS: Partial<Record<string, string>> = {
-  'United Arab Emirates': '🇦🇪',
-  'Saudi Arabia': '🇸🇦',
-  Qatar: '🇶🇦',
-  Oman: '🇴🇲',
-  Kuwait: '🇰🇼',
-  Bahrain: '🇧🇭',
   India: '🇮🇳'
 };
 
@@ -63,8 +57,8 @@ function base(): Omit<BfzRecord, 'code' | 'name' | 'type' | 'siteId'> {
     assets: 0,
     people: 0,
     departments: 0,
-    createdOn: '2024-01-01T10:30',
-    updatedOn: '2026-10-12T16:15'
+    createdOn: `${sampleDay(-1030)}T10:30`,
+    updatedOn: `${sampleDay(-15)}T16:15`
   };
 }
 

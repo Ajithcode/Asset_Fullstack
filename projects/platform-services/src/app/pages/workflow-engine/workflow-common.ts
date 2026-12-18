@@ -1,3 +1,4 @@
+import { sampleDay } from 'shared-ui';
 import { Component, EventEmitter, Input, Output } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { LucideAngularModule, LucideIconData } from 'lucide-angular';
@@ -72,7 +73,7 @@ export function spanLabel(hours: number): string {
   return `${Math.floor(h / 24)} d ${h % 24} h`;
 }
 
-/** "2026-11-27T17:00" → "27 Nov 2026 17:00" */
+/** `${sampleDay(31)}T17:00` → "27 Nov 2026 17:00" */
 export function stampLabel(iso: string): string {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return iso;

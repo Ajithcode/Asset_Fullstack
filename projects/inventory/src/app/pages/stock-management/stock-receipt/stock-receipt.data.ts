@@ -1,3 +1,4 @@
+import { SAMPLE_INV_ITEMS, SAMPLE_SUPPLIER_LIST, SAMPLE_WAREHOUSES, mockOnly, rdIso, sampleInvItem, warehouseLabel } from 'shared-ui';
 import { DocFile, LookupOption, WorkflowStage } from './stock-doc';
 
 export interface ReceiptLine {
@@ -70,87 +71,55 @@ export const WORKFLOW: WorkflowStage[] = [
   { label: 'Approved', role: 'Inventory' }
 ];
 
-export const SUPPLIERS: LookupOption[] = [
-  { value: 'Vertex Industrial Ltd', label: 'Industrial spares · Pune' },
-  { value: 'Orion Electricals', label: 'Electrical & HVAC · Bengaluru' },
-  { value: 'Apex Safety Trading', label: 'PPE & safety · Bhiwandi' },
-  { value: 'National Lubricants Co.', label: 'Oils & chemicals · Bhiwandi' }
-];
+export const SUPPLIERS: LookupOption[] = mockOnly(() => SAMPLE_SUPPLIER_LIST.slice(0, 5).map((x) => ({ value: x.name, label: `${x.category} · ${x.city}` })), []);
 
-export const PURCHASE_ORDERS: PurchaseOrder[] = [
-  {
-    no: 'PO-004392',
-    supplier: 'Vertex Industrial Ltd',
-    lines: [
-      { code: 'SP-000184', ordered: 50, unitCost: 32 },
-      { code: 'CS-000321', ordered: 24, unitCost: 68 },
-      { code: 'SP-000186', ordered: 18, unitCost: 55 },
-      { code: 'CS-000322', ordered: 20, unitCost: 18 },
-      { code: 'SP-000187', ordered: 14, unitCost: 45 }
-    ]
-  },
-  {
-    no: 'PO-004401',
-    supplier: 'Orion Electricals',
-    lines: [
-      { code: 'SP-000188', ordered: 100, unitCost: 12 },
-      { code: 'SP-000190', ordered: 250, unitCost: 9 },
-      { code: 'SP-000191', ordered: 4, unitCost: 420 }
-    ]
-  },
-  {
-    no: 'PO-004415',
-    supplier: 'Apex Safety Trading',
-    lines: [
-      { code: 'CS-000322', ordered: 40, unitCost: 18 },
-      { code: 'CS-000325', ordered: 60, unitCost: 15 }
-    ]
-  },
-  {
-    no: 'PO-004422',
-    supplier: 'National Lubricants Co.',
-    lines: [
-      { code: 'CS-000321', ordered: 30, unitCost: 68 },
-      { code: 'CH-000077', ordered: 12, unitCost: 110 }
-    ]
-  }
-];
+/** Open purchase orders: one per supplier, each ordering 2-5 catalog items of that supplier's categories. */
+export const PURCHASE_ORDERS: PurchaseOrder[] = mockOnly(
+  () => SAMPLE_SUPPLIER_LIST.slice(0, 4).map((sup, k): PurchaseOrder => ({
+    no: `PO-${String(4392 + k * 9).padStart(6, '0')}`,
+    supplier: sup.name,
+    lines: SAMPLE_INV_ITEMS.filter((i) => i.supplier === sup.name).slice(0, 5).map((i) => ({ code: i.code, ordered: Math.max(2, Math.round(i.reorderQty / 3)), unitCost: i.unitCost })),
+  })).filter((po) => po.lines.length > 0),
+  [],
+);
+
+const PO0 = PURCHASE_ORDERS[0];
+const lineOf = (l: { code: string; ordered: number; unitCost: number }): ReceiptLine => {
+  const it = sampleInvItem(l.code)!;
+  return { code: it.code, name: it.name, spec: it.spec, uom: it.uom, ordered: l.ordered, received: l.ordered, unitCost: l.unitCost };
+};
 
 export const SEED_DOC: ReceiptDoc = {
   no: 'SR-000568',
-  date: '2026-11-27',
+  date: rdIso('2026-11-27'),
   type: 'Purchase Receipt',
-  po: 'PO-004392',
-  supplier: 'Vertex Industrial Ltd',
-  warehouse: 'WH-01 – Central Warehouse',
-  store: 'ST-02 – Spare Parts Store',
-  bin: 'BIN-B01 – Mechanical',
-  remarks: 'Received items as per PO-004392.\nAll items inspected and in good condition.',
-  lines: [
-    { code: 'SP-000184', name: 'Ball Bearing 6205', spec: 'Deep groove, 25 mm (ID) × 52 mm (OD)', uom: 'Nos', ordered: 50, received: 50, unitCost: 32 },
-    { code: 'CS-000321', name: 'Engine Oil 5L', spec: 'SAE 15W-40, 5 Liter', uom: 'Ltr', ordered: 24, received: 24, unitCost: 68 },
-    { code: 'SP-000186', name: 'Air Filter AF-200', spec: 'For HVAC units', uom: 'Nos', ordered: 18, received: 18, unitCost: 55 },
-    { code: 'CS-000322', name: 'Nitrile Gloves (Box)', spec: 'Powder-free, Size L (100 pcs)', uom: 'Box', ordered: 20, received: 20, unitCost: 18 },
-    { code: 'SP-000187', name: 'V-Belt A42', spec: 'Industrial V-Belt, A42', uom: 'Nos', ordered: 14, received: 14, unitCost: 45 }
-  ],
+  po: PO0?.no ?? '',
+  supplier: PO0?.supplier ?? '',
+  warehouse: warehouseLabel(SAMPLE_WAREHOUSES[0]),
+  store: 'ST-01 – Spare Parts Store',
+  bin: 'BIN-A11 – Mechanical',
+  remarks: `Received items as per ${PO0?.no ?? 'the PO'}.\nAll items inspected and in good condition.`,
+  lines: mockOnly(() => (PO0 ? PO0.lines.map(lineOf) : []), []),
   files: [
-    { name: 'PO-004392.pdf', sizeKb: 406 },
+    { name: `${PO0?.no ?? 'PO'}.pdf`, sizeKb: 406 },
     { name: 'Supplier_Invoice.pdf', sizeKb: 812 }
   ]
 };
 
-export const RECEIPT_HISTORY: ReceiptRecord[] = [
-  { no: 'SR-000567', date: '2026-11-26', type: 'Purchase Receipt', po: 'PO-004388', supplier: 'Orion Electricals', warehouse: 'WH-01 – Central Warehouse', items: 3, qty: 64, value: 3840, status: 'Approved', stage: 3 },
-  { no: 'SR-000566', date: '2026-11-25', type: 'Transfer Receipt', po: 'ST-000181', supplier: 'Internal – WH-02', warehouse: 'WH-01 – Central Warehouse', items: 2, qty: 30, value: 1290, status: 'Posted', stage: 2 },
-  { no: 'SR-000565', date: '2026-11-24', type: 'Purchase Receipt', po: 'PO-004371', supplier: 'Apex Safety Trading', warehouse: 'WH-02 – Riverside Plant Store', items: 4, qty: 180, value: 2950, status: 'Approved', stage: 3 },
-  { no: 'SR-000564', date: '2026-11-22', type: 'Return Receipt', po: 'SI-000771', supplier: 'Maintenance Dept.', warehouse: 'WH-01 – Central Warehouse', items: 1, qty: 6, value: 192, status: 'Posted', stage: 1 },
-  { no: 'SR-000563', date: '2026-11-20', type: 'Purchase Receipt', po: 'PO-004360', supplier: 'National Lubricants Co.', warehouse: 'WH-03 – Tech Park Store', items: 2, qty: 42, value: 3360, status: 'Approved', stage: 3 }
-];
+const WH = SAMPLE_WAREHOUSES.map(warehouseLabel);
+const POS = PURCHASE_ORDERS;
+const valueOf = (po: PurchaseOrder | undefined) => (po ? po.lines.reduce((t, l) => t + l.ordered * l.unitCost, 0) : 0);
+const qtyOf = (po: PurchaseOrder | undefined) => (po ? po.lines.reduce((t, l) => t + l.ordered, 0) : 0);
 
-export const GRN_LIST: GrnRecord[] = [
-  { no: 'GRN-002214', date: '2026-11-26', receipt: 'SR-000567', po: 'PO-004388', supplier: 'Orion Electricals', warehouse: 'WH-01 – Central Warehouse', items: 3, value: 3840, status: 'Completed' },
-  { no: 'GRN-002213', date: '2026-11-25', receipt: 'SR-000566', po: 'ST-000181', supplier: 'Internal – WH-02', warehouse: 'WH-01 – Central Warehouse', items: 2, value: 1290, status: 'Inspected' },
-  { no: 'GRN-002212', date: '2026-11-24', receipt: 'SR-000565', po: 'PO-004371', supplier: 'Apex Safety Trading', warehouse: 'WH-02 – Riverside Plant Store', items: 4, value: 2950, status: 'Completed' },
-  { no: 'GRN-002211', date: '2026-11-22', receipt: 'SR-000564', po: 'SI-000771', supplier: 'Maintenance Dept.', warehouse: 'WH-01 – Central Warehouse', items: 1, value: 192, status: 'Pending QC' },
-  { no: 'GRN-002210', date: '2026-11-20', receipt: 'SR-000563', po: 'PO-004360', supplier: 'National Lubricants Co.', warehouse: 'WH-03 – Tech Park Store', items: 2, value: 3360, status: 'Completed' }
-];
+export const RECEIPT_HISTORY: ReceiptRecord[] = mockOnly(() => [
+  { no: 'SR-000567', date: rdIso('2026-11-26'), type: 'Purchase Receipt', po: POS[1]?.no ?? '', supplier: POS[1]?.supplier ?? '', warehouse: WH[0], items: POS[1]?.lines.length ?? 0, qty: qtyOf(POS[1]), value: valueOf(POS[1]), status: 'Approved', stage: 3 },
+  { no: 'SR-000566', date: rdIso('2026-11-25'), type: 'Transfer Receipt', po: 'ST-000181', supplier: `Internal – ${WH[1]}`, warehouse: WH[0], items: 2, qty: 30, value: 30 * 240, status: 'Posted', stage: 2 },
+  { no: 'SR-000565', date: rdIso('2026-11-24'), type: 'Purchase Receipt', po: POS[2]?.no ?? '', supplier: POS[2]?.supplier ?? '', warehouse: WH[1], items: POS[2]?.lines.length ?? 0, qty: qtyOf(POS[2]), value: valueOf(POS[2]), status: 'Approved', stage: 3 },
+  { no: 'SR-000564', date: rdIso('2026-11-22'), type: 'Return Receipt', po: 'SI-000771', supplier: 'Maintenance Dept.', warehouse: WH[0], items: 1, qty: 6, value: 6 * 380, status: 'Posted', stage: 1 },
+  { no: 'SR-000563', date: rdIso('2026-11-20'), type: 'Purchase Receipt', po: POS[3]?.no ?? '', supplier: POS[3]?.supplier ?? '', warehouse: WH[2], items: POS[3]?.lines.length ?? 0, qty: qtyOf(POS[3]), value: valueOf(POS[3]), status: 'Approved', stage: 3 },
+] as ReceiptRecord[], []);
+
+export const GRN_LIST: GrnRecord[] = mockOnly(() => RECEIPT_HISTORY.map((r, i): GrnRecord => ({
+  no: `GRN-${String(2214 - i).padStart(6, '0')}`, date: r.date, receipt: r.no, po: r.po, supplier: r.supplier, warehouse: r.warehouse, items: r.items, value: r.value,
+  status: r.stage === 3 ? 'Completed' : r.stage === 2 ? 'Inspected' : 'Pending QC',
+})), []);

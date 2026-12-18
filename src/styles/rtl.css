@@ -11,15 +11,9 @@ html[dir='rtl'] .sidebar {
   inset: calc(var(--piq-topbar-h, 0px) + var(--piq-shell-gap, 0px)) var(--piq-shell-gap, 0px) var(--piq-shell-gap, 0px) auto;
   box-shadow: -6px 0 28px rgba(46, 16, 101, 0.28);
 }
+/* the page margin and header padding follow the sidebar side through margin-inline-start / padding-inline-start (layout.css); only the content padding is mirrored here */
 html[dir='rtl'] .main-area {
-  margin-left: 0;
-  margin-right: var(--piq-side-w);
   padding: 18px 28px 24px 24px;
-  transition-property: margin-right;
-}
-html[dir='rtl'] .topbar-bar {
-  padding: 0 var(--piq-side-w) 0 0;
-  transition-property: padding-right;
 }
 
 /* ---------- sidebar internals ---------- */

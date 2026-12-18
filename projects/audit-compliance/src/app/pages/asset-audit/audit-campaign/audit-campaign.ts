@@ -1,6 +1,6 @@
 import { Component, computed, effect, inject, signal, untracked } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { DateScopeService } from 'shared-ui';
+import { DateScopeService, SiteScopeService, siteOfLocation } from 'shared-ui';
 import {
   Calendar, CalendarDays, ChartColumn, ChartNoAxesCombined, CircleCheck, ClipboardCheck, ClipboardList, Download, EllipsisVertical, Eye, Files,
   ListChecks, LucideAngularModule, Pencil, Play, Plus, Search, Settings, Target, TriangleAlert, X, ChartPie
@@ -61,6 +61,9 @@ export class AuditCampaignPage {
 
   protected readonly tab = signal<Tab>('campaigns');
   protected readonly campaigns = signal<Campaign[]>(structuredClone(SEED_CAMPAIGNS));
+  private readonly siteScope = inject(SiteScopeService);
+  /** Rows of the site chosen in the header site selector. */
+  protected readonly scoped = computed(() => this.campaigns().filter((r) => r.locations === 'All Locations' || r.locations.split(',').some((t) => this.siteScope.matches(t.trim()))));
   protected readonly findings = signal<Finding[]>(structuredClone(SEED_FINDINGS));
 
   /* ----- filters / list ----- */
@@ -80,14 +83,14 @@ export class AuditCampaignPage {
       this.dateScope.value();
       untracked(() => {
         this.page.set(1);
-        this.checked.update((set) => new Set([...set].filter((code) => this.dateScope.matches(this.campaigns().find((c) => c.code === code)?.start))));
+        this.checked.update((set) => new Set([...set].filter((code) => this.dateScope.matches(this.scoped().find((c) => c.code === code)?.start))));
       });
     });
   }
 
   protected readonly filtered = computed(() => {
     const q = this.search().trim().toLowerCase();
-    return this.campaigns().filter((c) =>
+    return this.scoped().filter((c) =>
       (this.status() === 'All' || c.status === this.status()) &&
       (this.location() === 'All' || c.locations.includes(this.location()) || c.locations === 'All Locations') &&
       (this.category() === 'All' || c.scope.includes(this.category()) || c.scope.startsWith('All Assets')) &&
@@ -100,7 +103,7 @@ export class AuditCampaignPage {
   protected readonly allChecked = computed(() => this.paged().length > 0 && this.paged().every((c) => this.checked().has(c.code)));
 
   /** Campaigns counted in the figures (drafts are not live yet), started in the header date range */
-  private readonly live = computed(() => this.campaigns().filter((c) => c.status !== 'Draft' && this.dateScope.matches(c.start)));
+  private readonly live = computed(() => this.scoped().filter((c) => c.status !== 'Draft' && this.dateScope.matches(c.start)));
   protected readonly liveTotal = computed(() => this.live().length);
   protected share(value: number): string {
     return `${Math.round((value / (this.liveTotal() || 1)) * 100)}%`;
@@ -147,7 +150,7 @@ export class AuditCampaignPage {
   });
 
   protected readonly upcoming = computed(() =>
-    this.campaigns().filter((c) => c.status === 'Planned' || c.status === 'Draft').sort((a, b) => a.start.localeCompare(b.start))
+    this.scoped().filter((c) => c.status === 'Planned' || c.status === 'Draft').sort((a, b) => a.start.localeCompare(b.start))
   );
   protected readonly showAllUpcoming = signal(false);
 
@@ -156,7 +159,7 @@ export class AuditCampaignPage {
   protected readonly tasks = computed<AuditTask[]>(() => {
     const auditors = OWNERS;
     const out: AuditTask[] = [];
-    this.campaigns().filter((c) => c.status !== 'Completed' && c.status !== 'Draft').forEach((c, ci) => {
+    this.scoped().filter((c) => c.status !== 'Completed' && c.status !== 'Draft').forEach((c, ci) => {
       c.locations.split(',').map((l) => l.trim()).forEach((loc, li) => {
         const progress = c.status === 'Planned' ? 0 : Math.min(100, Math.max(0, c.progress + (li % 2 ? -10 : 10)));
         out.push({
@@ -184,7 +187,7 @@ export class AuditCampaignPage {
   protected form: CampaignForm = { ...EMPTY_FORM };
   protected readonly formSubmitted = signal(false);
   protected readonly viewCode = signal<string | null>(null);
-  protected readonly viewed = computed(() => this.campaigns().find((c) => c.code === this.viewCode()) ?? null);
+  protected readonly viewed = computed(() => this.scoped().find((c) => c.code === this.viewCode()) ?? null);
   protected readonly templatesOpen = signal(false);
   protected readonly settingsOpen = signal(false);
   protected settings = { reminders: true, autoClose: false, photoEvidence: true, tolerance: 2 };
@@ -264,13 +267,13 @@ export class AuditCampaignPage {
       } : c)));
       this.toast.show(`${code} updated`);
     } else {
-      const newCode = nextId(this.campaigns().map((c) => c.code), 'AUD-2026-', 3);
+      const newCode = nextId(this.scoped().map((c) => c.code), 'AUD-2026-', 3);
       this.campaigns.update((rows) => [...rows, {
         code: newCode, name: f.name.trim(), type: f.type, scope: f.scope.trim(), locations: f.locations.trim(), start: f.start, end: f.end,
         owner: f.owner, status: f.status, notes: f.notes, progress: f.status === 'Completed' ? 100 : 0
       }]);
       this.resetFilters();
-      this.page.set(Math.ceil(this.campaigns().length / this.size()));
+      this.page.set(Math.ceil(this.scoped().length / this.size()));
       this.toast.show(`Campaign ${newCode} created`);
     }
     this.formOpen.set(false);
@@ -288,7 +291,7 @@ export class AuditCampaignPage {
 
   protected duplicate(c: Campaign): void {
     this.menuCode.set(null);
-    const code = nextId(this.campaigns().map((r) => r.code), 'AUD-2026-', 3);
+    const code = nextId(this.scoped().map((r) => r.code), 'AUD-2026-', 3);
     this.campaigns.update((rows) => [...rows, { ...c, code, name: `${c.name} (Copy)`, status: 'Draft', progress: 0, accuracy: undefined }]);
     this.toast.show(`${c.code} duplicated as ${code} (Draft)`);
   }
@@ -302,7 +305,7 @@ export class AuditCampaignPage {
 
   protected exportCsv(): void {
     const picked = this.checked();
-    const rows = picked.size ? this.campaigns().filter((c) => picked.has(c.code)) : this.filtered();
+    const rows = picked.size ? this.scoped().filter((c) => picked.has(c.code)) : this.filtered();
     downloadCsv('audit-campaigns', ['Campaign Code', 'Campaign Name', 'Audit Type', 'Asset Scope', 'Locations', 'Start Date', 'End Date', 'Progress %', 'Status', 'Owner'],
       rows.map((c) => [c.code, c.name, c.type, c.scope, c.locations, aaDate(c.start), aaDate(c.end), c.progress, c.status, c.owner]));
     this.toast.show(`Exported ${rows.length} campaign${rows.length === 1 ? '' : 's'}`);

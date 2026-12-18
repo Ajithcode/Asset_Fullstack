@@ -5,8 +5,8 @@ import {
   LucideAngularModule, CalendarDays, Clock, RefreshCw, CircleCheck, Plus, Mail, Download, Settings, Pencil, EllipsisVertical, List, LayoutGrid,
   Search, ChevronLeft, ChevronRight, FileText, History, CalendarClock
 } from 'lucide-angular';
-import { EXPIRY, ExpiryRow, RENEWAL_HISTORY, AUTO_RULES, AutoRule, RenewalStatus, aed, daysClass, renewalClass } from '../cw.data';
-import { DateScopeService } from 'shared-ui';
+import { EXPIRY, ExpiryRow, RENEWAL_HISTORY, AUTO_RULES, AutoRule, RenewalStatus, inr, daysClass, renewalClass } from '../cw.data';
+import { DateScopeService, SiteScopeService, siteIdOf } from 'shared-ui';
 
 type Tab = 'expiring' | 'pipeline' | 'history' | 'rules' | 'calendar';
 
@@ -19,8 +19,11 @@ type Tab = 'expiring' | 'pipeline' | 'history' | 'rules' | 'calendar';
 })
 export class ExpiryRenewal {
   readonly I = { CalendarDays, Clock, RefreshCw, CircleCheck, Plus, Mail, Download, Settings, Pencil, EllipsisVertical, List, LayoutGrid, Search, ChevronLeft, ChevronRight, FileText, CalendarClock };
-  readonly aed = aed; readonly daysCls = daysClass; readonly renCls = renewalClass;
+  readonly inr = inr; readonly daysCls = daysClass; readonly renCls = renewalClass;
   readonly rows = signal<ExpiryRow[]>(EXPIRY);
+  /** Site chosen in the header; rows naming no known site stay visible. */
+  private readonly siteScope = inject(SiteScopeService);
+  readonly siteRows = computed(() => this.rows().filter((r) => !siteIdOf(r.location) || this.siteScope.matches(r.location)));
   /** Date range chosen in the header: past renewals made in it (expiries are forward-looking and stay). */
   private readonly dateScope = inject(DateScopeService);
   readonly scopedHistory = computed(() => this.dateScope.filter(RENEWAL_HISTORY, (h) => h.date));
@@ -38,9 +41,9 @@ export class ExpiryRenewal {
   page = signal(1); pageSize = signal(10); selectedId = signal('e1'); checked = signal<Set<string>>(new Set()); toast = signal('');
 
   readonly kpis = computed(() => {
-    const r = this.rows();
+    const r = this.siteRows();
     return [
-      { label: 'Total Contracts', value: '412', tone: 'purple', icon: CalendarDays },
+      { label: 'Total Contracts', value: String(r.length), tone: 'purple', icon: CalendarDays },
       { label: 'Expiring (≤ 30 Days)', value: String(r.filter((x) => x.days <= 30).length), tone: 'green', icon: Clock },
       { label: 'Expiring (31 – 90 Days)', value: String(r.filter((x) => x.days > 30 && x.days <= 90).length), tone: 'amber', icon: Clock },
       { label: 'Expiring (≤ 6 Months)', value: String(r.filter((x) => x.days <= 180).length), tone: 'purple', icon: CalendarDays },
@@ -51,7 +54,7 @@ export class ExpiryRenewal {
 
   readonly filtered = computed(() => {
     const q = this.search().trim().toLowerCase(); const p = this.period();
-    return this.rows().filter((a) =>
+    return this.siteRows().filter((a) =>
       (!this.type() || a.type === this.type()) && (!this.renewal() || a.renewal === this.renewal()) &&
       (!p || (p === '30' ? a.days <= 30 : p === '90' ? a.days > 30 && a.days <= 90 : a.days > 90)) &&
       (!q || [a.no, a.asset, a.vendor].some((v) => v.toLowerCase().includes(q)))).sort((a, b) => a.days - b.days);
@@ -59,13 +62,13 @@ export class ExpiryRenewal {
   readonly pages = computed(() => Math.max(1, Math.ceil(this.filtered().length / this.pageSize())));
   readonly pageList = computed(() => Array.from({ length: this.pages() }, (_, i) => i + 1));
   readonly visible = computed(() => { const s = (this.page() - 1) * this.pageSize(); return this.filtered().slice(s, s + this.pageSize()); });
-  readonly sel = computed(() => this.rows().find((a) => a.id === this.selectedId()) ?? this.rows()[0]);
+  readonly sel = computed(() => this.siteRows().find((a) => a.id === this.selectedId()) ?? this.siteRows()[0]);
   readonly allChecked = computed(() => this.visible().length > 0 && this.visible().every((a) => this.checked().has(a.id)));
   readonly from = computed(() => (this.filtered().length ? (this.page() - 1) * this.pageSize() + 1 : 0));
   readonly to = computed(() => Math.min(this.page() * this.pageSize(), this.filtered().length));
 
   readonly overview = computed(() => {
-    const r = this.rows(); const n = r.length || 1;
+    const r = this.siteRows(); const n = r.length || 1;
     const a = r.filter((x) => x.days <= 30).length, b = r.filter((x) => x.days > 30 && x.days <= 90).length, c = r.length - a - b;
     const pa = (a / n) * 100, pb = (b / n) * 100;
     return {
@@ -73,10 +76,10 @@ export class ExpiryRenewal {
       gradient: `conic-gradient(#ef4444 0 ${pa}%, #f5b83c ${pa}% ${pa + pb}%, #1e9a55 ${pa + pb}% 100%)`
     };
   });
-  readonly byStage = computed(() => this.stages.map((s) => ({ stage: s, items: this.rows().filter((r) => r.renewal === s).sort((x, y) => x.days - y.days) })));
+  readonly byStage = computed(() => this.stages.map((s) => ({ stage: s, items: this.siteRows().filter((r) => r.renewal === s).sort((x, y) => x.days - y.days) })));
   readonly calendar = computed(() => {
     const m = new Map<string, ExpiryRow[]>();
-    [...this.rows()].sort((a, b) => a.days - b.days).forEach((r) => {
+    [...this.siteRows()].sort((a, b) => a.days - b.days).forEach((r) => {
       const k = new Date(2026, 10, 30 + r.days).toLocaleDateString('en-GB', { month: 'long', year: 'numeric' });
       m.set(k, [...(m.get(k) ?? []), r]);
     });

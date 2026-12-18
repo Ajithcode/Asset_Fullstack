@@ -6,14 +6,14 @@ import {
   EllipsisVertical, FileText, Image, LucideAngularModule, MessageSquare, Network, Package, Paperclip, Printer, RotateCcw, User, Users, X,
   Archive, BadgeCheck
 } from 'lucide-angular';
-import { MkCard, MkToast, MkWoHeader, Toast, WO_BASE, WorkOrderStore, aed, dateTimeLabel, downloadCsv, initials, pct } from '../../../kit';
+import { MkCard, MkToast, MkWoHeader, Toast, WO_BASE, WorkOrderStore, inr, dateTimeLabel, downloadCsv, initials, pct } from '../../../kit';
 import { ApprovalReviewView } from './approval-review';
 import {
   CLOSED_AT, CLOSURE_DOCS, CLOSURE_FORM, CLOSURE_HISTORY, ClosureForm, DocFile, FINAL_REMARKS, HistoryEvent, WORKFLOW_PEOPLE, WORKFLOW_SEED_TIMES,
   WORK_OUTCOMES, fileSize
 } from './closure-approval.data';
 
-/** Where the closure of WO-2026-01874 stands on this page */
+/** Where the closure of WO-0004 stands on this page */
 type ClosureState = 'pending' | 'closed' | 'reopened';
 
 @Component({
@@ -27,7 +27,7 @@ export class ClosureApprovalPage {
   readonly wo = inject(WorkOrderStore);
   private readonly toast = inject(Toast);
 
-  /** Which work order is shown: the closure of WO-2026-01874 or the approval review of WO-2026-01473 */
+  /** Which work order is shown: the closure of WO-0004 or the approval review of WO-0012 */
   readonly view = signal<'closure' | 'review'>('closure');
   /** Selected work order tab; the local ones (Overview, History, Attachments) are rendered on this page */
   readonly tab = signal('Closure / Approval');
@@ -66,7 +66,7 @@ export class ClosureApprovalPage {
     return { ...c, completion: c.total ? (c.completed / c.total) * 100 : 0 };
   });
 
-  protected readonly aed = aed;
+  protected readonly inr = inr;
   protected readonly pct = pct;
   protected readonly initials = initials;
   protected readonly fileSize = fileSize;

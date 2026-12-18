@@ -1,16 +1,16 @@
 import { Component, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
+import { SiteScopeService } from 'shared-ui';
 import {
   ArrowUpDown, CalendarDays, ChartColumn, ChartNoAxesColumn, ChartPie, ChevronLeft, ChevronRight, Cog, Database,
   Ellipsis, FileText, Fan, LayoutGrid, LucideAngularModule, LucideIconData, MapPin, Settings, Snowflake, Upload, Wrench, X, Zap
 } from 'lucide-angular';
 import {
   CartesianChart, ChartSeries, ChartSlice, Crumb, DonutChart, Kpi, MkCard, MkInsights, MkKpis, MkPageHead, MkToast, Toast,
-  aed, downloadCsv, num, pct, sum
+  inr, downloadCsv, num, pct, sum
 } from '../../kit';
 import {
-  COST_BY_ASSET_TYPE, COST_BY_LOCATION, COST_CATEGORIES, COST_DEFAULT_SETTINGS, COST_MONTHLY, COST_MONTHLY_PREV, COST_MONTHS,
-  COST_PERIODS, COST_YEAR, CostCategoryKey, CostSettings
+  COST_CATEGORIES, COST_DEFAULT_SETTINGS, COST_MONTHS, COST_PERIODS, COST_SCOPES, COST_YEAR, CostCategoryKey, CostSettings
 } from './cost-tracking.data';
 
 const MONTH_DAYS = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30];
@@ -24,6 +24,9 @@ const MONTH_DAYS = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30];
 })
 export class CostTrackingPage {
   private readonly toast = inject(Toast);
+  private readonly siteScope = inject(SiteScopeService);
+  /** Cost series of the header's site scope (all sites, or the selected one) */
+  private readonly scope = computed(() => COST_SCOPES[this.siteScope.selected()] ?? COST_SCOPES['all']);
 
   protected readonly crumbs: Crumb[] = [{ label: 'Maintenance', link: '/maintenance' }, { label: 'Cost Tracking' }];
   protected readonly icons = {
@@ -58,15 +61,15 @@ export class CostTrackingPage {
   /** Per-category totals for the selected period, current and previous year */
   readonly totals = computed(() =>
     this.categories.map((c) => {
-      const cost = sum(this.slice(COST_MONTHLY[c.key]));
-      const prev = sum(this.slice(COST_MONTHLY_PREV[c.key]));
+      const cost = sum(this.slice(this.scope().monthly[c.key]));
+      const prev = sum(this.slice(this.scope().prev[c.key]));
       return { ...c, cost, prev };
     })
   );
   readonly total = computed(() => sum(this.totals().map((t) => t.cost)));
   readonly totalPrev = computed(() => sum(this.totals().map((t) => t.prev)));
   /** Share of the year-to-date spend that falls in the selected period (scales the asset / location splits) */
-  private readonly ytdShare = computed(() => this.total() / sum(this.categories.map((c) => sum(COST_MONTHLY[c.key]))));
+  private readonly ytdShare = computed(() => this.total() / (sum(this.categories.map((c) => sum(this.scope().monthly[c.key]))) || 1));
 
   readonly kpis = computed<Kpi[]>(() => {
     const t = (k: CostCategoryKey) => this.totals().find((x) => x.key === k)!;
@@ -87,7 +90,7 @@ export class CostTrackingPage {
   readonly trendSeries = computed<ChartSeries[]>(() => {
     const bars = this.trendLegend
       .filter((c) => !this.hidden().has(c.key))
-      .map((c) => ({ name: c.short, values: this.slice(COST_MONTHLY[c.key]), color: c.color, type: 'bar' as const }));
+      .map((c) => ({ name: c.short, values: this.slice(this.scope().monthly[c.key]), color: c.color, type: 'bar' as const }));
     if (!this.settings().showTotalLine) return bars;
     const totalLine = this.months().map((_, i) => sum(bars.map((b) => b.values[i])));
     return [...bars, { name: 'Total Cost', values: totalLine, color: '#6d28d9', type: 'line' as const }];
@@ -100,12 +103,12 @@ export class CostTrackingPage {
   readonly slices = computed<ChartSlice[]>(() => this.totals().map((t) => ({ name: t.name, value: t.cost, color: t.color })));
 
   readonly byAssetType = computed(() => {
-    const rows = COST_BY_ASSET_TYPE.map((a) => ({ ...a, cost: Math.round(a.cost * this.ytdShare()) }));
+    const rows = this.scope().byType.map((a) => ({ ...a, cost: Math.round(a.cost * this.ytdShare()) }));
     const max = Math.max(1, ...rows.map((r) => r.cost));
     return rows.map((r) => ({ ...r, width: (r.cost / max) * 100 }));
   });
   readonly byLocation = computed(() => {
-    const rows = COST_BY_LOCATION.map((l) => ({ ...l, cost: Math.round(l.cost * this.ytdShare()) }));
+    const rows = this.scope().byLocation.map((l) => ({ ...l, cost: Math.round(l.cost * this.ytdShare()) }));
     const total = sum(rows.map((r) => r.cost)) || 1;
     return rows.map((r) => ({ ...r, share: (r.cost / total) * 100 }));
   });
@@ -120,16 +123,16 @@ export class CostTrackingPage {
     return [
       `Total maintenance cost is ${num(Math.abs(d), 1)}% ${d <= 0 ? 'lower' : 'higher'} than previous period.`,
       `Preventive maintenance accounts for ${pct(this.share(prev.cost))} of total cost.`,
-      `${top.name} assets contribute the highest cost (${aed(top.cost)}).`,
+      `${top.name} assets contribute the highest cost (${inr(top.cost)}).`,
       amc.cost <= budget
-        ? `AMC costs are within the ${months === COST_MONTHS.length ? 'annual' : 'pro-rata'} budget (${aed(budget)}).`
-        : `AMC costs exceed the ${months === COST_MONTHS.length ? 'annual' : 'pro-rata'} budget (${aed(budget)}) by ${aed(amc.cost - budget)}.`
+        ? `AMC costs are within the ${months === COST_MONTHS.length ? 'annual' : 'pro-rata'} budget (${inr(budget)}).`
+        : `AMC costs exceed the ${months === COST_MONTHS.length ? 'annual' : 'pro-rata'} budget (${inr(budget)}) by ${inr(amc.cost - budget)}.`
     ];
   });
 
 
   money(value: number): string {
-    return aed(value, this.settings().decimals);
+    return inr(value, this.settings().decimals);
   }
 
   amount(value: number): string {
@@ -158,7 +161,7 @@ export class CostTrackingPage {
 
   exportCsv(): void {
     const rows = this.months().map((m, i) => {
-      const values = this.categories.map((c) => this.slice(COST_MONTHLY[c.key])[i]);
+      const values = this.categories.map((c) => this.slice(this.scope().monthly[c.key])[i]);
       return [`${m} ${COST_YEAR}`, ...values, sum(values)];
     });
     downloadCsv(`maintenance-cost-${this.periodKey()}`, ['Month', ...this.categories.map((c) => `${c.name} (INR)`), 'Total (INR)'], rows);

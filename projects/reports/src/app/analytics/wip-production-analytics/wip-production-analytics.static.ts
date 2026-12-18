@@ -7,7 +7,7 @@ import {
 } from '../shared/analytics-demo';
 
 // STATIC DEMO: GET api/production-analytics/{filters, overview, orders}, built from a deterministic production order
-// history: six production lines across four plants release orders every few days; each order queues, runs through the
+// history: six production lines of the plant release orders every few days; each order queues, runs through the
 // line's work centers and completes (some late, a few held for quality or material). Output, WIP, on-time completion,
 // work order status, active orders and bottlenecks are all read from that one history at the end of the period.
 
@@ -39,17 +39,17 @@ interface Line {
 }
 
 const LINE_DEFS: { name: string; plant: string; workCenters: string[]; baseUtil: number; monthlyTarget: number }[] = [
-  { name: 'Line A', plant: 'Central Warehouse', workCenters: ['CUT-A1', 'MCH-A2', 'WLD-A3', 'ASM-A4', 'QCI-A5'], baseUtil: 89, monthlyTarget: 6200 },
-  { name: 'Line B', plant: 'Central Warehouse', workCenters: ['CUT-B1', 'PRS-B2', 'ASM-B3', 'PNT-B4', 'QCI-B5'], baseUtil: 84, monthlyTarget: 5400 },
-  { name: 'Line C', plant: 'Central Warehouse', workCenters: ['MCH-C1', 'MCH-C2', 'ASM-C3', 'QCI-C4'], baseUtil: 72, monthlyTarget: 4300 },
-  { name: 'Line D', plant: 'Central Warehouse', workCenters: ['CUT-D1', 'WLD-D2', 'PNT-D3', 'PKG-D4'], baseUtil: 91, monthlyTarget: 5600 },
-  { name: 'Line E', plant: 'Central Warehouse', workCenters: ['MLD-E1', 'ASM-E2', 'QCI-E3', 'PKG-E4'], baseUtil: 79, monthlyTarget: 3900 },
-  { name: 'Line F', plant: 'Tech Park Office', workCenters: ['CUT-F1', 'MCH-F2', 'ASM-F3', 'PKG-F4'], baseUtil: 86, monthlyTarget: 4700 }
+  { name: 'Line A', plant: 'Riverside Plant', workCenters: ['CUT-A1', 'MCH-A2', 'WLD-A3', 'ASM-A4', 'QCI-A5'], baseUtil: 89, monthlyTarget: 6200 },
+  { name: 'Line B', plant: 'Riverside Plant', workCenters: ['CUT-B1', 'PRS-B2', 'ASM-B3', 'PNT-B4', 'QCI-B5'], baseUtil: 84, monthlyTarget: 5400 },
+  { name: 'Line C', plant: 'Riverside Plant', workCenters: ['MCH-C1', 'MCH-C2', 'ASM-C3', 'QCI-C4'], baseUtil: 72, monthlyTarget: 4300 },
+  { name: 'Line D', plant: 'Riverside Plant', workCenters: ['CUT-D1', 'WLD-D2', 'PNT-D3', 'PKG-D4'], baseUtil: 91, monthlyTarget: 5600 },
+  { name: 'Line E', plant: 'Riverside Plant', workCenters: ['MLD-E1', 'ASM-E2', 'QCI-E3', 'PKG-E4'], baseUtil: 79, monthlyTarget: 3900 },
+  { name: 'Line F', plant: 'Riverside Plant', workCenters: ['CUT-F1', 'MCH-F2', 'ASM-F3', 'PKG-F4'], baseUtil: 86, monthlyTarget: 4700 }
 ];
 
 const LINES: Line[] = LINE_DEFS.map((d, idx) => {
   const plant = DEMO_SITES.find((s) => s.name === d.plant) ?? DEMO_SITES[0];
-  const machines = DEMO_ASSETS.filter((a) => a.site.name === plant.name && (a.category === 'Machinery' || a.category === 'Power & Electrical')).map((a) => a.assetId);
+  const machines = DEMO_ASSETS.filter((a) => a.site.name === plant.name && (a.category === 'Material Handling' || a.category === 'Power Generation' || a.category === 'Electrical')).map((a) => a.assetId);
   return { idx, name: d.name, plant, workCenters: d.workCenters, baseUtil: d.baseUtil, monthlyTarget: d.monthlyTarget, assets: machines };
 });
 

@@ -1,3 +1,4 @@
+import { sampleDay } from 'shared-ui';
 import { MasterIcon } from '../../master-icons';
 import { EMPLOYEES } from './business-unit.legacy';
 import { DepartmentRecord, DepartmentType } from '../../../organization/department/department.model';
@@ -129,12 +130,12 @@ export function initialDepartments(): DepartmentRecord[] {
       ...base('ENG', 0), code: 'ENG', name: 'Engineering', businessUnitCode: 'MFG', type: 'Technical', icon: 'gear', head: 'Aarav Mehta',
       costCenter: 'CC-MFG-ENG', employees: 120, assets: 2450, openWorkOrders: 28,
       description: 'Responsible for engineering design, development and technical support for manufacturing operations.',
-      createdOn: '2024-01-15T10:30', updatedOn: '2026-10-12T16:15', effectiveFrom: '2024-01-15'
+      createdOn: `${sampleDay(-1016)}T10:30`, updatedOn: `${sampleDay(-15)}T16:15`, effectiveFrom: sampleDay(-1016)
     },
     { ...base('PRD', 1), code: 'PRD', name: 'Production', businessUnitCode: 'MFG', type: 'Operational', icon: 'chart', head: 'Amit Sharma', costCenter: 'CC-MFG-PRD', employees: 180, assets: 3210, openWorkOrders: 41, description: 'Runs the production lines and shift operations.' },
-    { ...base('MNT', 2), code: 'MNT', name: 'Maintenance', businessUnitCode: 'MFG', type: 'Technical', icon: 'wrench', head: 'Ravi Prakash', costCenter: 'CC-MFG-MNT', employees: 45, assets: 1125, openWorkOrders: 63, description: 'Preventive and corrective maintenance of plant and equipment.' },
+    { ...base('MNT', 2), code: 'MNT', name: 'Maintenance', businessUnitCode: 'MFG', type: 'Technical', icon: 'wrench', head: 'Aarav Mehta', costCenter: 'CC-MFG-MNT', employees: 45, assets: 1125, openWorkOrders: 63, description: 'Preventive and corrective maintenance of plant and equipment.' },
     { ...base('QA', 3), code: 'QA', name: 'Quality Assurance', businessUnitCode: 'MFG', type: 'Quality', icon: 'clipboard', head: 'Neha Kulkarni', costCenter: 'CC-MFG-QA', employees: 60, assets: 980, openWorkOrders: 12, description: 'Inspection, testing and quality records for manufactured goods.' },
-    { ...base('LOG', 4), code: 'LOG', name: 'Logistics', businessUnitCode: 'MFG', type: 'Operational', icon: 'truck', head: 'Khalid Hassan', costCenter: 'CC-MFG-LOG', employees: 75, assets: 812, openWorkOrders: 9, description: 'Plant logistics: material movement, dispatch and stores coordination.' },
+    { ...base('LOG', 4), code: 'LOG', name: 'Logistics', businessUnitCode: 'MFG', type: 'Operational', icon: 'truck', head: 'Vikram Joshi', costCenter: 'CC-MFG-LOG', employees: 75, assets: 812, openWorkOrders: 9, description: 'Plant logistics: material movement, dispatch and stores coordination.' },
     { ...base('FIN', 5), code: 'FIN', name: 'Finance', businessUnitCode: 'CORP', type: 'Finance', icon: 'dollar', head: 'Meera Iyer', costCenter: 'CC-CORP-FIN', employees: 35, assets: 120, openWorkOrders: 0, description: 'Group finance, reporting and budgeting.' }
   ];
   const rest = SEEDS.map(([code, name, businessUnitCode, type, icon, parentCode, inactive], j): DepartmentRecord => {

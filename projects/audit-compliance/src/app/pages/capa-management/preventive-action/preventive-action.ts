@@ -1,6 +1,6 @@
 import { Component, computed, effect, inject, signal, untracked } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { DateScopeService } from 'shared-ui';
+import { DateScopeService, SiteScopeService, siteOfLocation } from 'shared-ui';
 import {
   CalendarDays, Check, CircleCheck, ClipboardList, Download, EllipsisVertical, FileText, History, Info, Layers, Link2, LucideAngularModule, MapPin,
   Paperclip, Pencil, Plus, RefreshCw, Search, Settings, Shield, ShieldCheck, TriangleAlert, Upload, User, X, ChartColumn, ClipboardCheck
@@ -23,6 +23,7 @@ export class PreventiveActionPage {
   private readonly toast = inject(Toast);
   /** Date range chosen in the header (preventive actions, by identified date: the first step date) */
   private readonly dateScope = inject(DateScopeService);
+  private readonly siteScope = inject(SiteScopeService);
 
   protected readonly crumbs = [
     { label: 'Audit & Compliance', link: '/audit-compliance' },
@@ -51,7 +52,7 @@ export class PreventiveActionPage {
 
   protected readonly rows = signal<PreventiveAction[]>(PA_SEED);
   /** Actions identified in the header date range */
-  protected readonly scoped = computed(() => this.dateScope.filter(this.rows(), (r) => r.stepDates[0]));
+  protected readonly scoped = computed(() => this.dateScope.filter(this.siteScope.filter(this.rows(), (r) => siteOfLocation(r.location)), (r) => r.stepDates[0]));
   protected readonly view = signal<PaView>('main');
   protected readonly detailTab = signal<PaDetailTab>('details');
   protected readonly selectedId = signal<string>(PA_SEED[0]!.id);

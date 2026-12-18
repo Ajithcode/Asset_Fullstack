@@ -1,3 +1,4 @@
+import { mockOnly } from 'shared-ui';
 import { Channel } from '../common/notification-common.data';
 
 export type EscalationStatus = 'Active' | 'Paused';
@@ -39,7 +40,7 @@ const settings = (type: string, resetOn: string, workHours: string, skipWeekends
   ({ type, resetOn, workHours, skipWeekends, notifyPrevious });
 const lvl = (escalateTo: string, until: number | null, channels: Channel[] = ALL): EscalationLevel => ({ escalateTo, channels: [...channels], until });
 
-export const ESCALATION_RULES: EscalationRule[] = [
+export const ESCALATION_RULES: EscalationRule[] = mockOnly<EscalationRule[]>(() => [
   {
     id: 'ESC-001', name: 'WO Approval Escalation', module: 'Maintenance', trigger: 'Approval not actioned within 4 hours', event: 'WO Approval Pending',
     priority: 'High', status: 'Active', unit: 'hours',
@@ -88,7 +89,7 @@ export const ESCALATION_RULES: EscalationRule[] = [
     levels: [lvl('Permit Holder', 12), lvl('HSE Officer', null)],
     settings: settings('Time-Based', 'Resolution', BUSINESS, false, true)
   }
-];
+], []);
 
 /** Headline figures from the design (whole engine) */
 export const HEADLINE = { total: 48, active: 44, paused: 2, breached7d: 16, avgEscalation: '12 min', autoResolved: '92.6%' };

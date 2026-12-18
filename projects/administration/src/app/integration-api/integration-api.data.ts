@@ -1,3 +1,4 @@
+import { mockOnly } from 'shared-ui';
 // Static demo data for Administration > Integration & API. Times are relative to page load.
 
 export type IntegrationStatus = 'Connected' | 'Active' | 'Warning' | 'Disabled';
@@ -260,7 +261,7 @@ function logsFor(rs: SyncRun[], testAgo: number, testPassed: boolean): LogEntry[
       level: testPassed ? 'Info' : 'Error',
       event: 'Connection test',
       message: testPassed ? 'Credential test passed (TLS 1.3)' : 'Credential test failed: invalid_client',
-      actor: 'Sarah Ahmed'
+      actor: 'Demo Admin'
     },
     { id: nextId('LOG'), at: ago(testAgo + 4320), level: 'Info', event: 'Configuration updated', message: 'Sync frequency updated', actor: 'Rohan Desai' }
   ];
@@ -353,6 +354,10 @@ function integration(s: Seed): Integration {
 }
 
 export function buildIntegrations(): Integration[] {
+  return mockOnly<Integration[]>(() => buildIntegrationsRaw(), []);
+}
+
+function buildIntegrationsRaw(): Integration[] {
   idSeq = 1;
   return [
     integration({
