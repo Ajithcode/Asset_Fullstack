@@ -67,6 +67,13 @@ for (const [name, project] of Object.entries(REMOTES)) {
 }
 writeFileSync(join(site, 'federation.manifest.json'), JSON.stringify(manifest, null, 2) + '\n');
 
+// Native import map + modulepreload instead of es-module-shims shim mode (see scripts/native-importmap.mjs for why).
+const nativeMap = spawnSync(process.execPath, [join(root, 'scripts', 'native-importmap.mjs'), site], { stdio: 'inherit' });
+if (nativeMap.status !== 0) {
+  console.error('\nGenerating the native import map failed');
+  process.exit(nativeMap.status ?? 1);
+}
+
 // Cloudflare Workers Builds provides WORKERS_CI_* variables; fall back to git for local builds
 function git(args) {
   const result = spawnSync('git', args, { encoding: 'utf8' });
