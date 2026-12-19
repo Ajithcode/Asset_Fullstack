@@ -88,10 +88,17 @@ export class SiteHierarchyService {
     };
   }
 
+  /** The three sample sites (same coordinates as the shared sample dataset): Riverside Plant (Pune), Central Warehouse (Bhiwandi), Tech Park Office (Bengaluru). */
+  private static readonly SAMPLE_SITE_COORDS = [
+    { name: 'Riverside Plant', lat: 18.5204, lng: 73.8567 },
+    { name: 'Central Warehouse', lat: 19.2813, lng: 73.0483 },
+    { name: 'Tech Park Office', lat: 12.9716, lng: 77.5946 },
+  ];
+
   private seedProject(): Project {
-    const projectCoords: Coords = { lat: 25.2048, lng: 55.2708, zoom: 6 };
-    const areaCoords: Coords = { lat: 25.2048, lng: 55.2708, zoom: 11 };
-    const floorCoords: Coords = { lat: 25.2048, lng: 55.2708, zoom: 17 };
+    const sites = SiteHierarchyService.SAMPLE_SITE_COORDS;
+    const projectCoords: Coords = { lat: sites[0].lat, lng: sites[0].lng, zoom: 6 };
+    const areaCoords: Coords = { lat: sites[0].lat, lng: sites[0].lng, zoom: 11 };
 
     const zone = (id: string, name: string, color: string, coords: Coords, subZones: Zone[] = []): Zone => ({
       kind: 'zone',
@@ -102,60 +109,39 @@ export class SiteHierarchyService {
       zones: subZones,
     });
 
-    // Azy floor is a sub-zone nested inside Second Colony.
-    const azyFloorZone = zone('zone-2', 'Azy floor', '#dc2626', { lat: 25.2045, lng: 55.2705, zoom: 19 });
-    const secondColonyZone = zone('zone-1', 'Second Colony', '#158b4b', { lat: 25.2051, lng: 55.2711, zoom: 19 }, [
-      azyFloorZone,
-    ]);
-
-    const thirdRightFloor: Floor = {
-      kind: 'floor',
-      id: 'floor-1',
-      name: 'Third Right',
-      coords: floorCoords,
-      zones: [secondColonyZone],
-    };
-
-    const building: Building = {
-      kind: 'building',
-      id: 'building-1',
-      name: 'Street One',
-      coords: areaCoords,
-      floors: [thirdRightFloor],
-    };
-
-    const outerZone: OuterZone = {
-      kind: 'outerZone',
-      id: 'outerzone-1',
-      name: 'Main Outer Zone',
-      coords: areaCoords,
-      buildings: [building],
-    };
-
-    // A direct outdoor zone on Oman itself, alongside its indoor outer-zone/building/floor/zone chain.
-    const outdoorParkingZone = zone('zone-3', 'Outdoor Parking', '#2563eb', {
-      lat: 25.2058,
-      lng: 55.2695,
-      zoom: 15,
+    // One state per sample site, each with the same chain: State -> Outer Zone -> Building -> Floor -> Zone (+ a direct outdoor zone).
+    // The first site keeps the original ids (state-1, zone-1 ...), the others get suffixed ids.
+    const states = sites.map((site, n): State => {
+      const k = n === 0 ? '' : `-s${n + 1}`;
+      const id = (prefix: string, num: number) => `${prefix}-${num}${k}`;
+      const at = (dLat: number, dLng: number, zoom: number): Coords => ({ lat: site.lat + dLat, lng: site.lng + dLng, zoom });
+      const siteCoords = at(0, 0, 11);
+      // Azy floor is a sub-zone nested inside Second Colony.
+      const azyFloorZone = zone(id('zone', 2), 'Azy floor', '#dc2626', at(-0.0003, -0.0003, 19));
+      const secondColonyZone = zone(id('zone', 1), 'Second Colony', '#158b4b', at(0.0003, 0.0003, 19), [azyFloorZone]);
+      const thirdRightFloor: Floor = { kind: 'floor', id: id('floor', 1), name: 'Third Right', coords: at(0, 0, 17), zones: [secondColonyZone] };
+      const building: Building = { kind: 'building', id: id('building', 1), name: 'Street One', coords: siteCoords, floors: [thirdRightFloor] };
+      const outerZone: OuterZone = { kind: 'outerZone', id: id('outerzone', 1), name: 'Main Outer Zone', coords: siteCoords, buildings: [building] };
+      // A direct outdoor zone on the state itself, alongside its indoor outer-zone/building/floor/zone chain.
+      const outdoorParkingZone = zone(id('zone', 3), 'Outdoor Parking', '#2563eb', at(0.001, -0.0009, 15));
+      return {
+        kind: 'state',
+        id: id('state', 1),
+        name: site.name,
+        type: 'indoor_outdoor',
+        coords: siteCoords,
+        zones: [outdoorParkingZone],
+        outerZones: [outerZone],
+      };
     });
-
-    const state: State = {
-      kind: 'state',
-      id: 'state-1',
-      name: 'Oman',
-      type: 'indoor_outdoor',
-      coords: areaCoords,
-      zones: [outdoorParkingZone],
-      outerZones: [outerZone],
-    };
 
     // Country -> State -> Outer Zone -> Building -> Floor -> Zone.
     const area: Area = {
       kind: 'area',
       id: 'area-1',
-      name: 'UAE',
+      name: 'India',
       coords: areaCoords,
-      states: [state],
+      states,
     };
 
     return {
@@ -211,7 +197,7 @@ export class SiteHierarchyService {
   // ===== Mutators (Projects only) =====
 
   addProject(input: AddProjectInput): Project {
-    const reference = this._projects()[0]?.coords ?? { lat: 24.4539, lng: 54.3773, zoom: 6 };
+    const reference = this._projects()[0]?.coords ?? { lat: 18.5204, lng: 73.8567, zoom: 6 };
     const project: Project = {
       kind: 'project',
       id: this.genId('project'),

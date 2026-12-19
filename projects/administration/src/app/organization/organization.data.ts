@@ -222,7 +222,7 @@ const VENDORS = [
   ['SafeGuard Fire Protection', 'Service Contractor', 'Fire system inspection', 'Silver (8h)'],
   ['Axis Security Solutions', 'Supplier', 'CCTV & access control', 'Silver (8h)'],
   ['Quanta Devices', 'OEM', 'IT hardware & warranty', 'Gold (4h)'],
-  ['Al Futtaim Logistics', 'Logistics', 'Freight & delivery', 'Bronze (24h)'],
+  ['Deccan Freight Logistics', 'Logistics', 'Freight & delivery', 'Bronze (24h)'],
   ['CleanPro Facilities', 'Service Contractor', 'Cleaning & janitorial', 'Bronze (24h)'],
   ['Office Supplies Co.', 'Supplier', 'Stationery & consumables', 'Standard'],
   ['Desert Pest Control', 'Service Contractor', 'Pest control', 'Bronze (24h)'],

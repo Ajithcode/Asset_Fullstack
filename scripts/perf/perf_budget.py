@@ -9,11 +9,12 @@ from playwright.sync_api import sync_playwright
 BASE = sys.argv[1]; W = int(sys.argv[2]) if len(sys.argv) > 2 else 1366
 CPU = float(os.environ.get('PERF_CPU', '4'))
 B_TOGGLE, B_SWITCH, B_DASH, B_LONGTASK = 200, 1000, 2500, 200
+B_DASH_FIRST = 2500   # Dashboard first content: the KPI numbers on screen (warm cache); B_DASH is until every card has rendered and the DOM is quiet
 ROUTES = {'Assets list': '/assets/list', 'Financial': '/financial', 'Movement & Custody': '/movement-custody', 'Dashboard': '/dashboard'}
 INIT = """
-window.__lt=[];window.__mut=0;
+window.__lt=[];window.__mut=0;window.__kpi=null;
 try{new PerformanceObserver(l=>l.getEntries().forEach(e=>window.__lt.push([e.startTime,e.duration]))).observe({type:'longtask',buffered:true})}catch(e){}
-document.addEventListener('DOMContentLoaded',()=>{new MutationObserver(()=>{window.__mut=performance.now()}).observe(document.documentElement,{subtree:true,childList:true})});
+document.addEventListener('DOMContentLoaded',()=>{new MutationObserver(()=>{window.__mut=performance.now();if(window.__kpi===null&&[...document.querySelectorAll('.io-kpi strong')].some(e=>/[1-9]/.test(e.textContent)))window.__kpi=performance.now()}).observe(document.documentElement,{subtree:true,childList:true})});
 """
 TOGGLE = """() => { window.__tg = {t: null, f: null, lt0: window.__lt.length};
   document.addEventListener('click', e => { if (!e.target.closest('.side-brand__toggle')) return; window.__tg.t = e.timeStamp; requestAnimationFrame(ts => { window.__tg.f = ts; }); }, {capture: true, once: true}); }"""
@@ -39,7 +40,7 @@ with sync_playwright() as p:
     check('sidebar toggle: click -> first painted frame (median)', statistics.median(firsts), B_TOGGLE); ctx.close()
     # warm cache: Dashboard ready on the second visit
     ctx, pg = mk(b, INITJS); pg.goto(BASE + '/dashboard', wait_until='load'); quiet(pg, 0, 30000, content=True)
-    pg.goto('about:blank'); pg.goto(BASE + '/dashboard', wait_until='load'); check('Dashboard ready, warm cache', quiet(pg, 0, 30000, content=True), B_DASH); ctx.close()
+    pg.goto('about:blank'); pg.goto(BASE + '/dashboard', wait_until='load'); check('Dashboard ready (all cards), warm cache', quiet(pg, 0, 30000, content=True), B_DASH); check('Dashboard first content (KPIs), warm cache', pg.evaluate('window.__kpi'), B_DASH_FIRST); ctx.close()
     # in-app route switches: revisit (modules already fetched), median of 2 passes
     ctx, pg = mk(b, INITJS); pg.goto(BASE + '/dashboard', wait_until='load'); quiet(pg, 0, 30000, content=True)
     go = lambda path: pg.evaluate("(p)=>{history.pushState({},'',p);dispatchEvent(new PopStateEvent('popstate'))}", path)
