@@ -43,3 +43,8 @@ Dashboard pages rebuilt thousands of SVG nodes. They are enforced by `scripts/pe
 - The measurement scripts are in `scripts/perf/` (copies of the demo server's `/opt/ui-standalone/perf` tooling: Playwright in a container on the preview's docker network, with a throw-away test user). `perf.sh` prints the budget table; `perf2.py` (toggle trace, cold loads, route switches) gives layout/style/script times.
 - Sidebar toggle slow but CSS is fine: run `probe_mut.py <base> 1366 <route>` and `probe_idle_all.py`; a page that mutates thousands of DOM nodes on an
   idle click is rebuilding its templates (rules 3 and 4).
+
+## Module loading: native import map, no shim mode
+- `build:site` runs `scripts/native-importmap.mjs`: the merged federation import map is computed at build time and written into `index.html` before any module script, `main` loads as a normal `type="module"`, and the shell chunk plus the shared libraries have `<link rel="modulepreload">`. es-module-shims stays in `polyfills` only as a fallback for browsers without import map support.
+- Why: Native Federation's default (`shimMode: true`, import map built at runtime) makes es-module-shims fetch, rewrite and blob-evaluate every chunk: about 0.4 to 0.5 s of main-thread time and about 1.1 s of first contentful paint at 4x CPU. Browsers reject an import map added after a module started loading, so just switching shim mode off breaks the app in Chromium, Firefox and WebKit.
+- If you add a shared package the shell needs on every page, add it to `PRELOAD` in the script. If a new remote or a different federation version changes the runtime's import map format, the build fails (it checks the output) instead of shipping a broken index.html.
