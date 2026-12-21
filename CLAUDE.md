@@ -487,20 +487,21 @@
   registers only allowed screens; blocked controls go through `DemoGuard` (core/widgets/demo_guard.dart). New links to a
   screen should use `DemoGuard.push/go`, new sheets / dialogs / pickers on an allowed screen need a `DemoAction`.
   Screenshots: `design/client_demo/`. Tests turn the demo off in `test/flutter_test_config.dart`.
-- WIP / Operations operator journey (UI-only demo, More → WIP / Operations, `/more/wip-ops`, module key `wip`, now licensed
-  by default; design `docs/design/wip_operations.jpg`): `lib/features/wip/` — `models/wip_models.dart` (`WipJob`, `WipData`,
+- WIP / Operations operator journey (UI-only demo, More → WIP / Operations, `/more/wip-ops`, module key `wip`, licensed only through
+  `LICENSED_MODULES` in env/api_demo.json + env/api_dev.json (live / old_26 / no env file = locked); design `docs/design/wip_operations.jpg`): `lib/features/wip/` — `models/wip_models.dart` (`WipJob`, `WipData`,
   stages / tasks / checks / sub assets / issues), `data/wip_repository.dart` (`WipRepository` interface = the seam for a real API,
   `DemoWipRepository` in-memory seed + code lookup, `wipRepositoryProvider`), `data/wip_state.dart` (`wipProvider` /
   `WipNotifier` = every action, `matchSerial`, `wipOperatorProvider`), `screens/` (12 screens: workplace, jobs, scan, job,
   readiness, execute, material, quality, issue, progress, trace, handover; routes `Routes.wipOps*`), `widgets/wip_widgets.dart`
   (`WipPage`, `WipJobScope`, `wipResumeRoute`, `demoSnack` = "Demo – not saved to server") + `wip_scan.dart` (shared camera scanner
   `showScanCapture`, manual dialog; hardware / NFC scans arrive through `ScanTargetScope`). No network, no new API calls.
-  The older production-order module (`features/work/wip/`, `/work/wip`) is separate; both share `AppModule.wip`.
+  The Work hub tile opens this module too; the older production-order screens (`features/work/wip/`) are kept but unreachable:
+  `/work/wip…` redirects to `/more/wip-ops` (tests: `debugLegacyWipRoutes = true` in app_router.dart).
   Tests: `test/wip_ops_test.dart`.
 - Licence gating: `lib/app/licence/` (`AppModule` + `moduleForLocation` route → module (null = always open),
   `licenceProvider` / `LicenceNotifier` (backend `LicenceApi` = TODO(licence-api) → `LICENSED_MODULES` dart-define →
   `defaultLicensedModules` = dashboard, assets, scan, movement, tracking, reports, administration (key alias `admin`), issues,
-  alerts, documents, account, wip; locked by default: maintenance, inspection, audit, inventory, contracts, financial), `LicenceGate` (app_router `licenceRoutes()` wraps every module route: locked = blurred
+  alerts, documents, account; locked by default: maintenance, inspection, wip, audit, inventory, contracts, financial), `LicenceGate` (app_router `licenceRoutes()` wraps every module route: locked = blurred
   `LicenceLockScreen`, real screen never built, back / "Back to Dashboard" → Home; `MainShell` resets a tab left on a
   locked screen), `LicenceTileLook` (faded tile + lock badge: More sheet, Work hub), `LicenceGuard.push/go/open/tap` +
   `showLicenceSheet` for cross-links inside screens (use them, not `DemoGuard.push/go`, for new links), `AssetTabLicence`

@@ -15,7 +15,7 @@ class WorkHubScreen extends ConsumerWidget {
     (Icons.build_rounded, 'Maintenance', TileTone.lavender, Routes.maintenance),
     (Icons.fact_check_outlined, 'Inspection', TileTone.mint, Routes.inspection),
     (Icons.warning_rounded, 'Issues / Defects', TileTone.pink, Routes.issues),
-    (Icons.precision_manufacturing_outlined, 'WIP / Operations', TileTone.sky, Routes.wip),
+    (Icons.precision_manufacturing_outlined, 'WIP / Operations', TileTone.sky, Routes.wipOps),
     (Icons.swap_horiz_rounded, 'Movement & Custody', TileTone.peach, Routes.movement),
     (Icons.view_in_ar_rounded, 'Asset Audit', TileTone.cyan, Routes.audit),
   ];
@@ -53,7 +53,12 @@ class WorkHubScreen extends ConsumerWidget {
                 // A locked module still opens (blurred "Activate licence" screen); faded + lock badge.
                 LicenceTileLook(
                   locked: !licence.allowsLocation(route),
-                  child: ActionTile(icon: icon, label: label, tone: tone, onTap: DemoGuard.go(context, route)),
+                  child: ActionTile(
+                    icon: icon,
+                    label: label,
+                    tone: tone, // WIP / Operations lives in the More tab: push it so Back returns to this hub.
+                    onTap: route == Routes.wipOps ? DemoGuard.push(context, route) : DemoGuard.go(context, route),
+                  ),
                 ),
             ],
           ),

@@ -272,7 +272,11 @@ void main() {
     expect(find.textContaining('MLB MLB-00842 installed'), findsOneWidget);
     await tester.binding.handlePopRoute(); // closes the sheet
     await tester.pumpAndSettle();
-    await tester.scrollUntilVisible(find.byKey(const ValueKey('wip-trace-search')), -300, scrollable: find.byType(Scrollable).first);
+    await tester.scrollUntilVisible(
+      find.byKey(const ValueKey('wip-trace-search')),
+      -300,
+      scrollable: find.byType(Scrollable).first,
+    );
     await tester.enterText(find.byKey(const ValueKey('wip-trace-search')), 'nothing-here');
     await tester.testTextInput.receiveAction(TextInputAction.search);
     await tester.pumpAndSettle();
@@ -280,8 +284,21 @@ void main() {
     expect(c.read(wipProvider).job(_job), isNotNull);
   });
 
+  wt('one WIP only: the Work hub tile and old /work/wip links open the new module', (tester) async {
+    final c = await _open(tester, Routes.work);
+    await _tap(tester, find.text('WIP / Operations'));
+    expect(_loc(c), Routes.wipOps);
+    expect(find.text('My Workplace'), findsOneWidget);
+    for (final old in [Routes.wip, Routes.wipUnit('PCB-A-4587'), Routes.productionOrder('MO-2026-0018')]) {
+      c.read(routerProvider).go(old);
+      await tester.pumpAndSettle();
+      expect(_loc(c), Routes.wipOps, reason: old);
+    }
+  });
+
   group('licence', () {
-    setUp(() => debugLicensedModules = defaultLicensedModules);
+    // As the demo / dev env files: the default list plus WIP.
+    setUp(() => debugLicensedModules = {...defaultLicensedModules, AppModule.wip});
     tearDown(() => debugLicensedModules = AppModule.values.toSet());
 
     wt('WIP tile is unlocked and opens My Workplace; the other locked modules stay locked', (tester) async {

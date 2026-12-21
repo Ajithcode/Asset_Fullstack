@@ -58,6 +58,7 @@ List<String> _allPaths(List<RouteBase> routes, [String parent = '']) {
 const _lockedByDefault = {
   AppModule.maintenance,
   AppModule.inspection,
+  AppModule.wip,
   AppModule.audit,
   AppModule.inventory,
   AppModule.contracts,
@@ -65,7 +66,7 @@ const _lockedByDefault = {
 };
 
 /// Badged tiles in the More sheet with the default licence (the locked modules listed there).
-const _moreSheetLocked = 6;
+const _moreSheetLocked = 7;
 
 /// Screens that never get locked, whatever the licence.
 const _alwaysOpen = [
@@ -143,18 +144,22 @@ void main() {
         'alerts',
         'documents',
         'account',
-        'wip',
       });
       expect(defaultLicensedModules.union(_lockedByDefault), AppModule.values.toSet());
       expect(defaultLicensedModules.intersection(_lockedByDefault), isEmpty);
     });
 
-    test('the env files list exactly the default modules ("admin" = Administration)', () {
+    test('the env files list the default modules; only demo + dev add WIP ("admin" = Administration)', () {
       expect(AppModule.fromKey('admin'), AppModule.administration);
       expect(AppModule.fromKey('Administration'), AppModule.administration);
       for (final f in ['env/api_dev.json', 'env/api_old_26.json', 'env/api_demo.json', 'env/api_live.json']) {
         final raw = (jsonDecode(File(f).readAsStringSync()) as Map)['LICENSED_MODULES'] as String;
-        expect(parseLicensedModules(raw), defaultLicensedModules, reason: f);
+        final wipEnv = f.endsWith('api_demo.json') || f.endsWith('api_dev.json');
+        expect(
+          parseLicensedModules(raw),
+          wipEnv ? {...defaultLicensedModules, AppModule.wip} : defaultLicensedModules,
+          reason: f,
+        );
       }
     });
 
@@ -300,7 +305,7 @@ void main() {
         reason: open,
       );
     }
-    expect(badges, findsNWidgets(_moreSheetLocked), reason: 'Inventory, Contracts & Warranty, Financial, Maintenance, Inspection, Audit (WIP / Operations is licensed)');
+    expect(badges, findsNWidgets(_moreSheetLocked), reason: 'Inventory, Contracts & Warranty, Financial, Maintenance, Inspection, WIP, Audit');
     await tester.tap(find.text('Inventory'));
     await tester.pumpAndSettle();
     expect(loc(router), Routes.inventory);
@@ -310,8 +315,8 @@ void main() {
     await tester.pumpAndSettle();
     expect(
       find.byKey(const ValueKey('licence-lock-badge')),
-      findsNWidgets(3),
-      reason: 'Maintenance, Inspection, Audit (WIP, Issues and Movement are open)',
+      findsNWidgets(4),
+      reason: 'Maintenance, Inspection, WIP, Audit (Issues and Movement are open)',
     );
     await tester.tap(find.text('Movement & Custody'));
     await tester.pumpAndSettle();

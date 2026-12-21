@@ -64,7 +64,7 @@ void main() {
       'Maintenance': 'Manage work orders, preventive maintenance and asset service',
       'Inspection': 'Conduct inspections, checklists and compliance',
       'Issues / Defects': 'Report and track asset issues, breakdowns and incidents',
-      'WIP / Operations': 'Track production flow, WIP assets and operations in real-time',
+      'WIP / Operations': 'My Workplace', // same module as the More tile
       'Movement & Custody': 'Transfer, assign and track asset movement',
       'Asset Audit': 'Physical verification and reconciliation of assets',
     };
@@ -87,7 +87,7 @@ void main() {
       'Maintenance': 'Manage work orders, preventive maintenance and asset service',
       'Inspection': 'Conduct inspections, checklists and compliance',
       'Inventory': 'Manage spare parts, stock levels and procurement',
-      'WIP / Operations': 'My Workplace', // the operator journey (the Work hub tile still opens the production orders)
+      'WIP / Operations': 'My Workplace', // the operator journey
       'Audit & Compliance': 'Physical verification and reconciliation of assets',
       'Contracts & Warranty': 'Warranties and maintenance contracts',
       'Financial': 'Costs, asset value and depreciation',

@@ -111,6 +111,10 @@ import 'package:asset360_mobile/features/more/account/backend_api_screen.dart';
 import 'package:asset360_mobile/app/router/main_shell.dart';
 import 'package:asset360_mobile/app/router/routes.dart';
 
+/// Tests only: keeps the old `/work/wip…` production-order routes reachable (they normally redirect to the WIP
+/// / Operations module at `/more/wip-ops`).
+bool debugLegacyWipRoutes = false;
+
 final _rootKey = GlobalKey<NavigatorState>(debugLabel: 'root');
 
 /// Unregistered location used to refuse a screen the client demo does not allow.
@@ -397,6 +401,8 @@ GoRoute _workRoute() => GoRoute(
     ),
     GoRoute(
       path: 'wip',
+      // One WIP only: the old production-order screens stay in the code but are not reachable.
+      redirect: (_, _) => debugLegacyWipRoutes ? null : Routes.wipOps,
       builder: (_, state) => WipHubScreen(initialView: state.uri.queryParameters['tab']),
       routes: [
         GoRoute(

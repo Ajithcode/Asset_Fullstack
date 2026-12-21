@@ -62,7 +62,6 @@ const defaultLicensedModules = {
   AppModule.alerts,
   AppModule.documents,
   AppModule.account,
-  AppModule.wip, // WIP / Operations (More → WIP / Operations)
 };
 
 /// Home drill-downs that belong to another module than the Dashboard.

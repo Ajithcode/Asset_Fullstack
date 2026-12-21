@@ -340,8 +340,10 @@ Like the web app, modules need a licence (`lib/app/licence/`). `LicenceService` 
 `isLicensed(module)` from, in order: (a) the backend licence endpoint — not available yet, see
 `TODO(licence-api)` in `licence_service.dart` (`LicenceApi` / `LicenceCache`: fetch after sign-in, cache,
 refresh on start); (b) the build setting `LICENSED_MODULES` (comma-separated keys, in every `env/*.json`);
-(c) the default `dashboard,assets,scan,movement,tracking,reports,admin,issues,alerts,documents,account,wip`
-(locked by default: maintenance, inspection, wip, audit, inventory, contracts, financial).
+(c) the default `dashboard,assets,scan,movement,tracking,reports,admin,issues,alerts,documents,account`
+(locked by default: maintenance, inspection, wip, audit, inventory, contracts, financial). WIP / Operations is
+licensed only in `env/api_demo.json` and `env/api_dev.json`; `api_live.json`, `api_old_26.json` and a build without an env
+file keep it locked.
 
 Keys: dashboard, assets, scan, movement, tracking, account, maintenance, inspection, issues, wip, audit,
 inventory, documents, alerts, contracts, financial, reports, administration (or `admin`). Example:

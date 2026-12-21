@@ -55,6 +55,9 @@ Future<void> _showTab(WidgetTester tester, String label) async {
 }
 
 void main() {
+  setUp(() => debugLegacyWipRoutes = true); // the old production-order screens are tested directly
+  tearDown(() => debugLegacyWipRoutes = false);
+
   setUp(() => DemoClock.frozen = true);
 
   test('run MO-2026-0018 from AOI to completion; summary and stations stay in sync', () {

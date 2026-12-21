@@ -138,7 +138,8 @@ void main() {
       expect(demoCanOpen(p), isTrue, reason: p);
       router.go(p);
       await tester.pumpAndSettle();
-      expect(location(), p, reason: p);
+      // The old production-order routes redirect to the WIP / Operations module.
+      expect(location(), p.startsWith(Routes.wip) ? Routes.wipOps : p, reason: p);
       expect(tester.takeException(), isNull, reason: p);
       _expectNothingLocked(tester, p);
     }
