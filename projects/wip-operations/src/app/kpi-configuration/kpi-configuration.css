@@ -1,0 +1,91 @@
+/* KPI Configuration page extras; base look comes from job-master.css and job-order-page.css */
+.ks--active { background: #d1fae5; color: #047857; }
+.ks--paused { background: #fef3c7; color: #92400e; }
+.ks--inactive { background: #fee2e2; color: #b91c1c; }
+
+.kc-tiles { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 12px; }
+.tile { display: flex; align-items: center; gap: 12px; padding: 12px 16px; border: 1px solid var(--jm-border); border-radius: 10px; }
+.tile strong { display: block; font-size: 24px; line-height: 1.1; }
+.tile span:not(.tile-ic) { font-size: 13.5px; color: #374151; }
+.tile-ic { display: grid; place-items: center; flex: none; }
+.tile--blue { background: #eef2ff; } .tile--blue .tile-ic { color: #4338ca; }
+.tile--green { background: #ecfdf5; } .tile--green .tile-ic { color: #16a34a; }
+.tile--amber { background: #fffbeb; } .tile--amber .tile-ic { color: #f59e0b; }
+.tile--red { background: #fef2f2; } .tile--red .tile-ic { color: #dc2626; }
+.tile--purple { background: #f5f3ff; } .tile--purple .tile-ic { color: #6d28d9; }
+.tile--sky { background: #eff6ff; } .tile--sky .tile-ic { color: #2563eb; }
+
+.kc-tabs { width: 100%; box-sizing: border-box; }
+.kc-tabs .tab { flex: 1 1 auto; text-align: center; }
+
+.panel h3 { display: flex; align-items: center; gap: 8px; }
+.kc-charts { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr) minmax(0, 0.9fr); gap: 14px; }
+.kc-charts > .panel { box-sizing: border-box; min-width: 0; }
+
+.kc-overview { display: flex; align-items: center; gap: 18px; flex-wrap: wrap; }
+.gauge-wrap { position: relative; width: 180px; flex: none; }
+.gauge { width: 180px; height: 180px; border: 0; outline: 0; border-radius: 0; }
+.g-bg, .g-fg { fill: none; stroke-width: 14; stroke-linecap: round; }
+.g-bg { stroke: #d1d5db; }
+.g-fg { stroke: #16a34a; }
+.gauge-text { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; font-size: 12.5px; }
+.gauge-text strong { font-size: 30px; line-height: 1.1; }
+.health { flex: 1; min-width: 180px; margin: 0; padding: 0; list-style: none; font-size: 13.5px; }
+.health li { display: flex; align-items: center; gap: 10px; padding: 9px 0; }
+.health strong { margin-left: auto; font-weight: 600; }
+.hd { display: grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; color: #fff; font-size: 12px; font-weight: 800; flex: none; }
+.hd--ok { background: #16a34a; }
+.hd--warn { background: #f59e0b; }
+.hd--bad { background: #dc2626; }
+
+.trend { width: 100%; height: auto; display: block; border: 0; outline: 0; border-radius: 0; }
+.trend .grid { stroke: #e5e7eb; stroke-width: 1; }
+.trend .axis { font-size: 8px; fill: #6b7280; }
+.trend .area { fill: #ede9fe; opacity: 0.8; }
+.trend .line { fill: none; stroke: var(--jm-accent); stroke-width: 2; stroke-linejoin: round; }
+.trend .pt { fill: #fff; stroke: var(--jm-accent); stroke-width: 1.5; }
+.trend .tipbox { fill: #fff; stroke: var(--jm-accent-border); }
+.trend .tip { font-size: 9px; font-weight: 700; fill: var(--jm-text); }
+
+.kc-cat { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
+.donut-wrap { position: relative; width: 130px; flex: none; }
+.donut { width: 130px; height: 130px; border: 0; outline: 0; border-radius: 0; }
+.donut-text { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; font-size: 12px; }
+.donut-text strong { font-size: 24px; line-height: 1; }
+.legend { flex: 1; min-width: 190px; margin: 0; padding: 0; list-style: none; font-size: 13px; }
+.legend li { display: flex; align-items: center; gap: 8px; padding: 5px 0; }
+.legend strong { margin-left: auto; font-weight: 600; white-space: nowrap; }
+.sw { width: 14px; height: 14px; border-radius: 3px; flex: none; }
+
+.kc-list { padding: 14px; border: 1.5px solid var(--jm-accent-border); }
+.kc-list-head { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-bottom: 12px; }
+.kc-list-head h2 { display: flex; align-items: center; gap: 10px; margin: 0; font-size: 18px; color: var(--jm-accent); }
+.kc-list-head h2 lucide-icon { flex: none; }
+.kc-list-head .search { flex: 1 1 240px; max-width: 360px; }
+.kc-list-head label.btn { cursor: pointer; }
+
+.jm-table td.wrap { white-space: normal; min-width: 220px; }
+.jm-table .tgt { font-weight: 700; }
+.thr { display: flex; gap: 10px; align-items: center; }
+.th { position: relative; padding-left: 16px; font-size: 12.5px; white-space: nowrap; }
+.th::before { content: ''; position: absolute; left: 0; top: 50%; width: 10px; height: 10px; margin-top: -5px; border-radius: 50%; }
+.th--ok::before { background: #16a34a; }
+.th--warn::before { background: #f59e0b; }
+.th--bad::before { background: #dc2626; }
+
+.cat { display: inline-flex; align-items: center; gap: 8px; padding: 5px 14px; border-radius: 8px; font-weight: 600; min-width: 150px; }
+.cat--production { background: #ede9fe; color: #5b21b6; }
+.cat--maintenance { background: #dbeafe; color: #1d4ed8; }
+.cat--operations { background: #dcfce7; color: #166534; }
+.cat--asset { background: #fef08a; color: #854d0e; }
+.cat--sla { background: #fecdd3; color: #be123c; }
+
+.kc-foot { display: flex; align-items: center; gap: 12px; margin-top: 14px; font-size: 13.5px; }
+.pager { display: flex; gap: 8px; }
+.pg { display: grid; place-items: center; min-width: 36px; height: 36px; padding: 0 8px; border: 1px solid var(--jm-border); border-radius: 8px; background: #fff; font: inherit; font-weight: 600; cursor: pointer; }
+.pg:hover:not(:disabled) { background: var(--jm-accent-soft); }
+.pg.is-on { background: var(--jm-accent); border-color: var(--jm-accent); color: #fff; }
+.pg:disabled { opacity: 0.4; cursor: default; }
+
+@media (max-width: 1500px) { .kc-tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); } .kc-charts { grid-template-columns: 1fr 1fr; } .kc-charts > .panel:last-child { grid-column: 1 / -1; } }
+@media (max-width: 900px) { .kc-charts { grid-template-columns: 1fr; } .kc-tiles { grid-template-columns: 1fr 1fr; } }

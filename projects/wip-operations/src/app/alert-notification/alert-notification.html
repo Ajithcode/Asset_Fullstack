@@ -1,0 +1,174 @@
+<section class="jm-page">
+  <div class="jm-head wip-head">
+    <span class="jm-head-icon"><lucide-icon [img]="icons.Bell" [size]="26"></lucide-icon></span>
+    <div class="grow">
+      <h1>Alerts &amp; Notifications</h1>
+    </div>
+    <div class="wip-kpis">
+      <div class="kpi"><span class="kpi-ic kpi-ic--red"><lucide-icon [img]="icons.TriangleAlert" [size]="22"></lucide-icon></span><div><strong>{{ summary.critical }}</strong><span>Critical Alerts</span></div></div>
+      <div class="kpi"><span class="kpi-ic kpi-ic--amber"><lucide-icon [img]="icons.CircleAlert" [size]="22"></lucide-icon></span><div><strong>{{ summary.high }}</strong><span>High Alerts</span></div></div>
+      <div class="kpi"><span class="kpi-ic kpi-ic--amber"><lucide-icon [img]="icons.Clock" [size]="22"></lucide-icon></span><div><strong>{{ summary.medium }}</strong><span>Medium Alerts</span></div></div>
+      <div class="kpi"><span class="kpi-ic kpi-ic--blue"><lucide-icon [img]="icons.Info" [size]="22"></lucide-icon></span><div><strong>{{ summary.low }}</strong><span>Low Alerts</span></div></div>
+      <div class="kpi"><span class="kpi-ic kpi-ic--green"><lucide-icon [img]="icons.CircleCheck" [size]="22"></lucide-icon></span><div><strong>{{ summary.resolvedToday }}</strong><span>Resolved (Today)</span></div></div>
+      <div class="kpi"><span class="kpi-ic kpi-ic--blue"><lucide-icon [img]="icons.Bell" [size]="22"></lucide-icon></span><div><strong>{{ summary.total }}</strong><span>Total Alerts (30 Days)</span></div></div>
+    </div>
+  </div>
+
+
+  <!-- Charts -->
+  <div class="al-charts">
+    <div class="panel">
+      <h3><lucide-icon [img]="icons.BellRing" [size]="16"></lucide-icon>Alerts Trend (Last 7 Days)</h3>
+      <ul class="trend-legend"><li *ngFor="let s of severities"><span class="dotc" [style.background]="sevColor[s]"></span>{{ s }}</li></ul>
+      <svg viewBox="0 0 310 150" class="trend" role="img" aria-label="Alerts by severity over the last 7 days">
+        <g *ngFor="let t of yTicks">
+          <line [attr.x1]="chart.x0" [attr.x2]="chart.x1" [attr.y1]="yOf(t)" [attr.y2]="yOf(t)" class="grid" />
+          <text [attr.x]="chart.x0 - 6" [attr.y]="yOf(t) + 3" text-anchor="end" class="axis">{{ t }}</text>
+        </g>
+        <g *ngFor="let s of severities">
+          <polygon [attr.points]="area(s)" [attr.fill]="sevColor[s]" class="area" />
+          <polyline [attr.points]="line(s)" [attr.stroke]="sevColor[s]" class="line" />
+          <circle *ngFor="let p of points(s)" [attr.cx]="p.x" [attr.cy]="p.y" r="2.6" [attr.stroke]="sevColor[s]" class="pt" />
+        </g>
+        <text *ngFor="let d of trendDays; let i = index" [attr.x]="xOf(i)" y="140" text-anchor="middle" class="axis">{{ d }}</text>
+      </svg>
+    </div>
+
+    <div class="panel">
+      <h3><lucide-icon [img]="icons.Settings" [size]="16"></lucide-icon>Alerts by Category</h3>
+      <div class="al-donut">
+        <div class="donut-wrap">
+          <svg viewBox="0 0 120 120" class="donut" role="img" aria-label="Alerts by category">
+            <circle cx="60" cy="60" r="48" fill="none" stroke="#e5e7eb" stroke-width="16" />
+            <circle *ngFor="let s of catSegments" cx="60" cy="60" r="48" fill="none" [attr.stroke]="s.color" stroke-width="16" [attr.stroke-dasharray]="s.len + ' ' + (donutLen - s.len)" [attr.stroke-dashoffset]="s.offset" transform="rotate(-90 60 60)" />
+          </svg>
+          <div class="donut-text"><strong>{{ summary.total }}</strong><span>Alerts</span></div>
+        </div>
+        <ul class="legend"><li *ngFor="let c of categoryShare"><span class="sw" [style.background]="c.color"></span>{{ c.name }}<em>{{ c.pct }}% ({{ c.count }})</em></li></ul>
+      </div>
+    </div>
+
+    <div class="panel">
+      <h3><lucide-icon [img]="icons.CircleCheck" [size]="16"></lucide-icon>Alert Status</h3>
+      <div class="al-donut">
+        <div class="donut-wrap">
+          <svg viewBox="0 0 120 120" class="donut" role="img" aria-label="Alert status">
+            <circle cx="60" cy="60" r="48" fill="none" stroke="#e5e7eb" stroke-width="16" />
+            <circle *ngFor="let s of statusSegments" cx="60" cy="60" r="48" fill="none" [attr.stroke]="s.color" stroke-width="16" [attr.stroke-dasharray]="s.len + ' ' + (donutLen - s.len)" [attr.stroke-dashoffset]="s.offset" transform="rotate(-90 60 60)" />
+          </svg>
+          <div class="donut-text"><strong>{{ statusShare[0].pct }}%</strong><span>Resolved</span></div>
+        </div>
+        <ul class="legend legend--status"><li *ngFor="let c of statusShare"><span class="sw" [style.background]="c.color"></span>{{ c.name }}<em>{{ c.count }} ({{ c.pct }}%)</em></li></ul>
+      </div>
+    </div>
+  </div>
+
+  <div class="al-main">
+    <!-- Alerts list -->
+    <div class="card al-list">
+      <div class="al-list-head">
+        <nav class="tabs" role="tablist" aria-label="Alert views">
+          <button type="button" role="tab" *ngFor="let x of tabs" class="tab" [class.is-active]="tab === x.key" [attr.aria-selected]="tab === x.key" (click)="tab = x.key">{{ x.label }} ({{ tabCounts[x.key] }})</button>
+        </nav>
+        <span class="grow"></span>
+        <button type="button" class="btn btn-outline" [class.is-on]="showFilter" (click)="showFilter = !showFilter"><lucide-icon [img]="icons.Funnel" [size]="16"></lucide-icon>Filter</button>
+        <button type="button" class="btn btn-outline" (click)="exportCsv()"><lucide-icon [img]="icons.Download" [size]="16"></lucide-icon>Export</button>
+        <button type="button" class="btn btn-primary" (click)="openRule()"><lucide-icon [img]="icons.Plus" [size]="17"></lucide-icon>Create Alert Rule</button>
+      </div>
+
+      <div *ngIf="showFilter" class="al-filters">
+        <label class="filter"><span>Severity</span><select [(ngModel)]="fSeverity" name="fSev"><option value="">All Severities</option><option *ngFor="let s of severities" [value]="s">{{ s }}</option></select></label>
+        <label class="filter"><span>Category</span><select [(ngModel)]="fCategory" name="fCat"><option value="">All Categories</option><option *ngFor="let c of categories" [value]="c">{{ c }}</option></select></label>
+        <button type="button" class="link-btn" (click)="fSeverity = ''; fCategory = ''">Reset</button>
+      </div>
+
+      <div class="table-card">
+        <table class="jm-table">
+          <thead>
+            <tr>
+              <th class="chk"><input type="checkbox" [checked]="allSelected" (change)="toggleAll($any($event.target).checked)" aria-label="Select all" /></th>
+              <th>Alert ID</th><th>Title / Description</th><th>Category</th><th>Severity</th><th>Related To</th><th>Location</th><th>Time</th><th>Status</th><th class="actions-h">Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr *ngFor="let a of rows">
+              <td class="chk"><input type="checkbox" [checked]="selected.has(a.id)" (change)="toggleRow(a.id, $any($event.target).checked)" [attr.aria-label]="'Select ' + a.id" /></td>
+              <td class="code">{{ a.id }}</td>
+              <td class="wrap"><strong>{{ a.title }}</strong><br />{{ a.detail }}</td>
+              <td><span class="cell-ic"><lucide-icon [img]="catIcon(a.category)" [size]="16"></lucide-icon>{{ a.category }}</span></td>
+              <td><span class="sev" [ngClass]="sevClass(a.severity)">{{ a.severity }}</span></td>
+              <td><a *ngIf="isRef(a)" class="link">{{ a.relatedTo }}</a><span *ngIf="!isRef(a)">{{ a.relatedTo }}</span></td>
+              <td><span class="cell-ic"><lucide-icon [img]="icons.MapPin" [size]="16"></lucide-icon>{{ a.location }}</span></td>
+              <td>{{ fmt(a.at) }}</td>
+              <td><span class="status" [ngClass]="statusClass(a.status)">{{ a.status }}</span></td>
+              <td class="actions">
+                <button type="button" class="icon-btn" (click)="viewing = a" aria-label="View" title="View"><lucide-icon [img]="icons.Eye" [size]="17"></lucide-icon></button>
+                <button type="button" class="icon-btn" (click)="advance(a)" [disabled]="a.status === 'Resolved'" [attr.aria-label]="advanceLabel(a)" [title]="advanceLabel(a)"><lucide-icon [img]="icons.Check" [size]="17"></lucide-icon></button>
+                <span class="menu-wrap">
+                  <button type="button" class="icon-btn" (click)="toggleMenu(a.id, $event)" aria-label="More" aria-haspopup="menu">&#8943;</button>
+                  <div *ngIf="menuFor === a.id" class="menu" role="menu" (click)="$event.stopPropagation()">
+                    <button type="button" role="menuitem" *ngFor="let s of statuses" [disabled]="a.status === s" (click)="setStatus(a, s)">Mark as {{ s }}</button>
+                  </div>
+                </span>
+              </td>
+            </tr>
+            <tr *ngIf="!rows.length"><td colspan="10" class="empty">No alerts in this view.</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- Rules + channels -->
+    <aside class="al-side">
+      <div class="panel">
+        <h3><lucide-icon [img]="icons.Settings" [size]="16"></lucide-icon>Alert Rules ({{ summary.rulesTotal - 5 + rules.length }})</h3>
+        <ul class="rules">
+          <li *ngFor="let r of rules">
+            <lucide-icon [img]="icons.ChevronRight" [size]="14"></lucide-icon>
+            <span class="rule-name">{{ r.name }} <small>( {{ r.condition }} )</small></span>
+            <label class="switch"><input type="checkbox" [checked]="r.enabled" (change)="toggleRule(r)" [attr.aria-label]="'Toggle ' + r.name" /><span class="slider"></span></label>
+          </li>
+        </ul>
+      </div>
+      <div class="panel">
+        <h3><lucide-icon [img]="icons.Bell" [size]="16"></lucide-icon>Notification Channels</h3>
+        <ul class="channels">
+          <li *ngFor="let c of channels">
+            <label><input type="checkbox" [checked]="c.enabled" (change)="toggleChannel(c)" /><lucide-icon [img]="channelIcon(c.key)" [size]="20"></lucide-icon>{{ c.label }}</label>
+          </li>
+        </ul>
+      </div>
+    </aside>
+  </div>
+
+  <!-- Alert detail -->
+  <div *ngIf="viewing as a" class="overlay" (click)="viewing = null">
+    <div class="dialog card" role="dialog" aria-modal="true" aria-labelledby="al-view" (click)="$event.stopPropagation()">
+      <div class="form-head"><h2 id="al-view" class="grow">{{ a.id }}</h2><button type="button" class="icon-btn" (click)="viewing = null" aria-label="Close"><lucide-icon [img]="icons.X" [size]="20"></lucide-icon></button></div>
+      <dl class="kv kv--sm">
+        <dt>Title</dt><dd>{{ a.title }} {{ a.detail }}</dd>
+        <dt>Category</dt><dd>{{ a.category }}</dd>
+        <dt>Severity</dt><dd><span class="sev" [ngClass]="sevClass(a.severity)">{{ a.severity }}</span></dd>
+        <dt>Related To</dt><dd>{{ a.relatedTo }}</dd>
+        <dt>Location</dt><dd>{{ a.location }}</dd>
+        <dt>Time</dt><dd>{{ fmt(a.at) }}</dd>
+        <dt>Status</dt><dd><span class="status" [ngClass]="statusClass(a.status)">{{ a.status }}</span></dd>
+      </dl>
+      <div class="form-foot"><span class="grow"></span><button type="button" class="btn btn-outline" (click)="viewing = null">Close</button><button type="button" class="btn btn-primary" [disabled]="a.status === 'Resolved'" (click)="advance(a)">{{ advanceLabel(a) }}</button></div>
+    </div>
+  </div>
+
+  <!-- Create rule -->
+  <div *ngIf="ruleDialog" class="overlay" (click)="ruleDialog = false">
+    <div class="dialog card" role="dialog" aria-modal="true" aria-labelledby="al-rule" (click)="$event.stopPropagation()">
+      <div class="form-head"><h2 id="al-rule" class="grow">Create Alert Rule</h2><button type="button" class="icon-btn" (click)="ruleDialog = false" aria-label="Close"><lucide-icon [img]="icons.X" [size]="20"></lucide-icon></button></div>
+      <label class="row"><span class="lbl"><em>*</em> Rule Name</span><input class="control" [(ngModel)]="ruleForm.name" name="rName" [class.is-invalid]="showErrors && !ruleForm.name.trim()" /></label>
+      <label class="row"><span class="lbl"><em>*</em> Condition</span><input class="control" [(ngModel)]="ruleForm.condition" name="rCond" placeholder="e.g. > 70°C" [class.is-invalid]="showErrors && !ruleForm.condition.trim()" /></label>
+      <label class="row"><span class="lbl">Category</span><select class="control" [(ngModel)]="ruleForm.category" name="rCat"><option *ngFor="let c of categories" [value]="c">{{ c }}</option></select></label>
+      <label class="row"><span class="lbl">Severity</span><select class="control" [(ngModel)]="ruleForm.severity" name="rSev"><option *ngFor="let s of severities" [value]="s">{{ s }}</option></select></label>
+      <div class="form-foot"><span class="grow"></span><button type="button" class="btn btn-outline" (click)="ruleDialog = false">Cancel</button><button type="button" class="btn btn-primary" (click)="saveRule()">Create Rule</button></div>
+    </div>
+  </div>
+
+  <div *ngIf="toast" class="toast" [class.toast--error]="toastError" role="status">{{ toast }}</div>
+</section>

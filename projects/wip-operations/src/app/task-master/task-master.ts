@@ -1,368 +1,228 @@
-import { Component, DestroyRef, HostListener, OnDestroy, inject } from '@angular/core';
-import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { Component, HostListener, OnDestroy } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
-import { ActivatedRoute, Router, RouterModule } from '@angular/router';
 import {
   LucideAngularModule,
   ArrowDown,
   ArrowUp,
-  ChevronDown,
+  Check,
   CircleAlert,
   CircleCheck,
+  CircleX,
   ClipboardList,
-  ExternalLink,
-  Eye,
+  Copy,
+  Download,
+  Factory,
   FileText,
   Info,
-  Paperclip,
+  LayoutGrid,
+  List,
+  Pencil,
   Plus,
-  Save,
-  Send,
+  Power,
+  RotateCcw,
+  Search,
+  Settings,
+  ShieldCheck,
   Trash2,
+  Wrench,
   X,
 } from 'lucide-angular';
-import { TaskDef, TaskVersion } from './task.model';
+import { TaskRecord, TaskStatus } from './task.model';
+import { TASKS } from './task-data';
 
-type Tab = 'general' | 'instructions' | 'checklist' | 'resources' | 'materials' | 'safety' | 'sla' | 'versions';
+type DetailTab = 'general' | 'execution' | 'resources' | 'safety' | 'sla' | 'dependencies' | 'audit';
 
-interface Check {
-  label: string;
-  done: boolean;
-  tab: Tab;
-}
+const blank = (): TaskRecord => ({
+  code: '', name: '', category: 'Maintenance', taskType: 'Regular', assetType: 'Any Asset', criticality: 'Medium', status: 'Draft', description: '', tags: [],
+  estHours: 0, frequency: 'As per Schedule', skill: 'Technician', teamSize: 1, requiresDowntime: false, captureOutput: false, requirePhoto: false, requireApproval: false,
+  checklistTemplate: '', referenceDoc: '', workAid: '', slaHours: 0, escalation1: '+15 mins to Team Lead', escalation2: '+30 mins to Operations Manager',
+  instructions: [], ppe: [], permitRequired: false, updatedOn: '', updatedBy: '',
+});
 
-/** Signed-in user's display name; filled from the auth/user API once wired. */
-const CURRENT_USER = '';
-
-/** Tasks are kept in memory; empty until the WIP API is wired up. */
-const TASKS: TaskDef[] = [];
-
-/** Empty task used while there are no tasks to edit. */
-function blankTask(): TaskDef {
-  return {
-    code: '', name: '', version: '0.1', status: 'Draft', lastUpdated: '', lastUpdatedBy: '', usedIn: [],
-    general: { category: '', taskType: '', assetType: '', durationMins: 0, priority: 'Medium', responsibleRole: '', owner: '', description: '' },
-    instructions: [], sop: null, measurements: [], captureReadings: false, requirePassFail: false,
-    resources: { skill: '', resourceType: '', defaultAsset: '', crewSize: '', tools: [] },
-    checklist: { name: '', items: [], photoEvidence: 'Optional', minPhotos: 0, signature: 'None', attachment: 'Optional' },
-    materials: [],
-    safety: { ppe: [], hazards: [], permitRequired: false, permitType: '', isolationRequired: false },
-    completion: { rules: [], failureAction: '' },
-    controls: { mandatory: false, allowSkip: false, approvalRequired: false, slaMins: 0 },
-    notifications: { warnPercent: 80, onComplete: '', onFail: '', onOverdue: '' },
-    versions: [],
-  };
-}
-const WORKING = new Map<string, TaskDef>();
-const SAVED = new Map<string, string>();
-/** SOP files picked in this session, by task code. */
-const SOP_FILES = new Map<string, File>();
-
-const today = () => {
-  const d = new Date();
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-};
-
-function nextVersion(v: string): string {
-  const [major, minor] = v.split('.').map(Number);
-  return `${major || 0}.${(minor || 0) + 1}`;
-}
+const today = () => new Date().toISOString().slice(0, 10);
 
 @Component({
   selector: 'app-task-master',
   standalone: true,
-  imports: [CommonModule, FormsModule, RouterModule, LucideAngularModule],
+  imports: [CommonModule, FormsModule, LucideAngularModule],
   templateUrl: './task-master.html',
-  // Buttons, controls, cards, tabs, switches, tables, modal and toast come from the Job Templates stylesheets
-  styleUrls: ['../job-templates/job-templates.css', '../job-templates/job-templates-tabs.css', './task-master.css', '../shared/wip-purple-theme.css'],
+  styleUrls: ['../job-templates/job-master.css', './task-master.css', '../shared/wip-purple-theme.css'],
 })
 export class TaskMaster implements OnDestroy {
-  readonly icons = { ArrowDown, ArrowUp, ChevronDown, CircleAlert, CircleCheck, ClipboardList, ExternalLink, Eye, FileText, Info, Paperclip, Plus, Save, Send, Trash2, X };
-
-  readonly tabs: { key: Tab; label: string }[] = [
-    { key: 'general', label: 'General' },
-    { key: 'instructions', label: 'Instructions' },
-    { key: 'checklist', label: 'Checklist & Evidence' },
-    { key: 'resources', label: 'Resources & Tools' },
-    { key: 'materials', label: 'Materials' },
-    { key: 'safety', label: 'Safety & Quality' },
-    { key: 'sla', label: 'SLA & Notifications' },
-    { key: 'versions', label: 'Version History' },
+  readonly icons = { ArrowDown, ArrowUp, Check, CircleAlert, CircleCheck, CircleX, ClipboardList, Copy, Download, Factory, FileText, Info, LayoutGrid, List, Pencil, Plus, Power, RotateCcw, Search, Settings, ShieldCheck, Trash2, Wrench, X };
+  readonly detailTabs: { key: DetailTab; label: string }[] = [
+    { key: 'general', label: 'General' }, { key: 'execution', label: 'Execution & Instructions' }, { key: 'resources', label: 'Resources' },
+    { key: 'safety', label: 'Safety & Compliance' }, { key: 'sla', label: 'SLA & Performance' }, { key: 'dependencies', label: 'Dependencies' }, { key: 'audit', label: 'Audit & History' },
   ];
+  readonly categories = ['Maintenance', 'Inspection', 'Repair', 'QA / QC', 'Production'];
+  readonly taskTypes = ['Regular', 'Preventive', 'Compliance', 'Breakdown', 'Verification'];
+  readonly assetTypes = ['Any Asset', 'Production Machine', 'Conveyor / Motor', 'Measuring Equipment', 'Packaging Machine'];
+  readonly criticalities = ['Low', 'Medium', 'High'];
+  readonly frequencies = ['As per Schedule', 'Daily', 'Weekly', 'Monthly', 'Yearly', 'On Demand'];
+  readonly skills = ['Technician', 'Instrument Technician', 'Maintenance Tech', 'QC Inspector', 'Operator'];
+  readonly checklists = ['', 'Calibration Checklist (CHK-017)', 'Routine Inspection (CHK-004)', 'Safety Walkdown (CHK-009)'];
+  readonly ppeOptions = ['Gloves', 'Safety glasses', 'Safety shoes', 'Helmet', 'Ear protection'];
 
-  // ===== Option lists =====
-  readonly categories = ['Testing', 'Assembly', 'Inspection', 'Maintenance', 'Preparation', 'Packing'];
-  readonly taskTypes = ['Measurement', 'Operation', 'Inspection', 'Approval', 'Data Entry'];
-  // Asset types, default assets and named checklists come from master data once the API is wired
-  readonly assetTypes: string[] = [];
-  readonly priorities = ['Low', 'Medium', 'High', 'Critical'];
-  readonly roles = ['Test Technician', 'Fitter', 'QC Inspector', 'Electrician', 'Operator', 'Quality Supervisor', 'Production Manager', 'Process Engineer'];
-  readonly skills = ['Pressure Testing', 'Mechanical Assembly', 'Electrical testing', 'Final QC', 'Valve repair', 'Welding'];
-  readonly resourceTypes = ['Test Bench', 'Workstation', 'Equipment', 'Tool', 'Person', 'Team'];
-  readonly assets = [''];
-  readonly crewSizes = ['1 technician', '2 technicians', '3 technicians', 'Team'];
-  readonly checklists: string[] = [];
-  readonly evidenceOptions = ['Required', 'Optional', 'Not needed'];
-  readonly signatureOptions = ['Technician', 'Technician + Supervisor', 'Supervisor', 'None'];
-  readonly failureActions = ['Create defect & route to rework', 'Repeat task', 'Hold job & notify supervisor', 'Scrap unit'];
-  readonly units = ['Unit', 'Litre', 'Kg', 'Roll', 'Set', 'Metre'];
-  readonly taskList = TASKS.map((t) => ({ code: t.code, name: t.name }));
+  tasks: TaskRecord[] = TASKS;
 
-  t: TaskDef = TASKS.length ? this.working(TASKS[0].code) : blankTask();
-  tab: Tab = 'general';
-  switcherOpen = false;
-  previewOpen = false;
-  usageOpen = false;
-  showChecks = false;
-  formError = '';
-  newTool = '';
-  newPpe = '';
-  newHazard = '';
+  search = '';
+  fCategory = '';
+  fType = '';
+  fAsset = '';
+  fStatus = '';
+  view: 'list' | 'grid' = 'list';
+  sortAsc = true;
+  selected = new Set<string>();
+
+  openCode: string | null = null;
+  tab: DetailTab = 'general';
+  draft: TaskRecord | null = null;
+  tagText = '';
+  newStep = '';
+
+  createOpen = false;
+  showErrors = false;
+  addDraft = blank();
 
   toast = '';
   toastError = false;
   private toastTimer?: ReturnType<typeof setTimeout>;
-  private sopUrl: string | null = null;
 
-  private readonly router = inject(Router);
+  ngOnDestroy(): void { clearTimeout(this.toastTimer); }
 
-  constructor() {
-    inject(ActivatedRoute)
-      .queryParamMap.pipe(takeUntilDestroyed(inject(DestroyRef)))
-      .subscribe((p) => {
-        const code = p.get('code');
-        this.t = code && TASKS.some((x) => x.code === code) ? this.working(code) : TASKS.length ? this.working(TASKS[0].code) : blankTask();
-        this.tab = 'general';
-        this.formError = '';
-        this.showChecks = this.previewOpen = this.usageOpen = this.switcherOpen = false;
-      });
+  // ===== Lookups & counts =====
+  get total(): number { return this.tasks.length; }
+  countStatus(s: TaskStatus): number { return this.tasks.filter((t) => t.status === s).length; }
+  get open(): TaskRecord | undefined { return this.tasks.find((t) => t.code === this.openCode); }
+  statusClass(s: TaskStatus): string { return 'st--' + s.toLowerCase(); }
+  critClass(c: string): string { return 'crit--' + c.toLowerCase(); }
+  hhmm(n: number): string { const h = Math.floor(n); return `${String(h).padStart(2, '0')}:${String(Math.round((n - h) * 60)).padStart(2, '0')}`; }
+  categoryIcon(c: string) { return ({ Maintenance: this.icons.Wrench, Inspection: this.icons.ShieldCheck, Repair: this.icons.Settings, 'QA / QC': this.icons.ClipboardList, Production: this.icons.Factory } as Record<string, typeof Wrench>)[c] ?? this.icons.Settings; }
+  typeIcon(t: string) { return ({ Regular: this.icons.ClipboardList, Preventive: this.icons.RotateCcw, Compliance: this.icons.CircleAlert, Breakdown: this.icons.Wrench, Verification: this.icons.CircleCheck } as Record<string, typeof Wrench>)[t] ?? this.icons.ClipboardList; }
+
+  // ===== Filtering =====
+  get filtered(): TaskRecord[] {
+    const q = this.search.trim().toLowerCase();
+    const rows = this.tasks.filter((t) =>
+      (!q || `${t.code} ${t.name} ${t.category}`.toLowerCase().includes(q)) && (!this.fCategory || t.category === this.fCategory) && (!this.fType || t.taskType === this.fType) &&
+      (!this.fAsset || t.assetType === this.fAsset) && (!this.fStatus || t.status === this.fStatus));
+    return [...rows].sort((a, b) => (this.sortAsc ? 1 : -1) * a.code.localeCompare(b.code));
   }
 
-  ngOnDestroy(): void {
-    clearTimeout(this.toastTimer);
-    if (this.sopUrl) URL.revokeObjectURL(this.sopUrl);
+  resetFilters(): void { this.search = this.fCategory = this.fType = this.fAsset = this.fStatus = ''; }
+
+  // ===== Selection =====
+  get allSelected(): boolean { return this.filtered.length > 0 && this.filtered.every((t) => this.selected.has(t.code)); }
+  toggleAll(on: boolean): void { this.filtered.forEach((t) => (on ? this.selected.add(t.code) : this.selected.delete(t.code))); }
+  toggleRow(code: string, on: boolean): void { if (on) this.selected.add(code); else this.selected.delete(code); }
+
+  // ===== Detail =====
+  openTask(t: TaskRecord): void {
+    this.openCode = t.code;
+    this.tab = 'general';
+    this.draft = { ...t, tags: [...t.tags], instructions: [...t.instructions], ppe: [...t.ppe] };
+    setTimeout(() => document.getElementById('tm-detail')?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
   }
 
-  private working(code: string): TaskDef {
-    let t = WORKING.get(code);
-    if (!t) {
-      t = structuredClone(TASKS.find((x) => x.code === code)!);
-      WORKING.set(code, t);
-      SAVED.set(code, JSON.stringify(t));
-    }
-    return t;
+  closeDetail(): void { this.openCode = null; this.draft = null; }
+
+  get descLength(): number { return this.draft?.description.length ?? 0; }
+
+  addTag(): void {
+    const t = this.tagText.trim();
+    if (t && this.draft && !this.draft.tags.includes(t)) this.draft.tags = [...this.draft.tags, t];
+    this.tagText = '';
   }
-
-  get dirty(): boolean {
-    if (!SAVED.has(this.t.code)) return false;
-    return JSON.stringify(this.t) !== SAVED.get(this.t.code);
-  }
-
-  openTask(code: string): void {
-    this.switcherOpen = false;
-    this.router.navigate([], { queryParams: { code } });
-  }
-
-  get usageLabel(): string {
-    const n = this.t.usedIn.length;
-    return n ? `Used in ${n} process stage${n === 1 ? '' : 's'}` : 'Not used in any process stage yet';
-  }
-
-  // ===== Readiness =====
-
-  get checks(): Check[] {
-    const g = this.t.general;
-    return [
-      { label: 'Task name, code, category and owner', done: !!(this.t.name.trim() && this.t.code && g.category && g.owner && g.responsibleRole), tab: 'general' },
-      { label: 'At least one work instruction', done: this.t.instructions.some((s) => s.trim()), tab: 'instructions' },
-      { label: 'Checklist chosen with items', done: !!this.t.checklist.name && this.t.checklist.items.length > 0, tab: 'checklist' },
-      { label: 'Readings defined when captured', done: !this.t.captureReadings || this.t.measurements.some((m) => m.parameter.trim()), tab: 'safety' },
-      { label: 'Permit type set when a permit is required', done: !this.t.safety.permitRequired || !!this.t.safety.permitType.trim(), tab: 'safety' },
-      { label: 'At least one completion rule', done: this.t.completion.rules.some((r) => r.on), tab: 'general' },
-    ];
-  }
-
-  get missing(): Check[] {
-    return this.checks.filter((c) => !c.done);
-  }
-
-  // ===== Instructions =====
+  removeTag(t: string): void { if (this.draft) this.draft.tags = this.draft.tags.filter((x) => x !== t); }
 
   addStep(): void {
-    this.t.instructions = [...this.t.instructions, ''];
+    const s = this.newStep.trim();
+    if (s && this.draft) this.draft.instructions = [...this.draft.instructions, s];
+    this.newStep = '';
   }
-
-  removeStep(i: number): void {
-    this.t.instructions = this.t.instructions.filter((_, n) => n !== i);
-  }
-
+  removeStep(i: number): void { if (this.draft) this.draft.instructions = this.draft.instructions.filter((_, n) => n !== i); }
   moveStep(i: number, delta: number): void {
+    const d = this.draft;
     const to = i + delta;
-    if (to < 0 || to >= this.t.instructions.length) return;
-    const list = [...this.t.instructions];
+    if (!d || to < 0 || to >= d.instructions.length) return;
+    const list = [...d.instructions];
     [list[i], list[to]] = [list[to], list[i]];
-    this.t.instructions = list;
+    d.instructions = list;
+  }
+  trackIndex(i: number): number { return i; }
+
+  togglePpe(p: string, on: boolean): void {
+    if (!this.draft) return;
+    this.draft.ppe = on ? [...this.draft.ppe, p] : this.draft.ppe.filter((x) => x !== p);
   }
 
-  /** ngFor over strings re-renders inputs on every keystroke without this. */
-  trackIndex(i: number): number {
-    return i;
+  save(): void {
+    const o = this.open;
+    const d = this.draft;
+    if (!o || !d) return;
+    if (!d.name.trim()) return this.showToast('Enter a task name.', true);
+    Object.assign(o, d, { name: d.name.trim(), updatedOn: today() });
+    this.draft = { ...o, tags: [...o.tags], instructions: [...o.instructions], ppe: [...o.ppe] };
+    this.showToast(`${o.name} saved.`);
   }
 
-  onSopFile(event: Event): void {
-    const input = event.target as HTMLInputElement;
-    const file = input.files?.[0];
-    input.value = '';
-    if (!file) return;
-    if (file.size > 25 * 1024 * 1024) {
-      this.showToast('The SOP file can be up to 25 MB.', true);
-      return;
-    }
-    SOP_FILES.set(this.t.code, file);
-    this.t.sop = { name: file.name, revision: this.t.sop?.revision ?? 'Rev A' };
-    this.showToast(`${file.name} attached.`);
+  toggleActive(): void {
+    const o = this.open;
+    if (!o) return;
+    o.status = o.status === 'Active' ? 'Inactive' : 'Active';
+    if (this.draft) this.draft.status = o.status;
+    this.showToast(`${o.name} is now ${o.status}.`);
   }
 
-  viewSop(): void {
-    const file = SOP_FILES.get(this.t.code);
-    if (!file) {
-      this.showToast(`${this.t.sop?.name ?? 'The SOP'} is a sample record with no stored file. Attach the file to view it.`);
-      return;
-    }
-    if (this.sopUrl) URL.revokeObjectURL(this.sopUrl);
-    this.sopUrl = URL.createObjectURL(file);
-    window.open(this.sopUrl, '_blank', 'noopener');
+  clone(t: TaskRecord): void {
+    const copy: TaskRecord = { ...t, code: this.nextCode(), name: `${t.name} (Copy)`, status: 'Draft', tags: [...t.tags], instructions: [...t.instructions], ppe: [...t.ppe], updatedOn: today() };
+    this.tasks = [...this.tasks, copy];
+    this.openTask(copy);
+    this.showToast(`Cloned as ${copy.code}.`);
   }
 
-  removeSop(): void {
-    SOP_FILES.delete(this.t.code);
-    this.t.sop = null;
+  remove(t: TaskRecord): void {
+    this.tasks = this.tasks.filter((x) => x.code !== t.code);
+    this.selected.delete(t.code);
+    if (this.openCode === t.code) this.closeDetail();
+    this.showToast(`${t.name} deleted.`);
   }
 
-  // ===== Lists =====
-
-  private nextId(list: { id: number }[]): number {
-    return Math.max(0, ...list.map((x) => x.id)) + 1;
+  private nextCode(): string {
+    const n = Math.max(0, ...this.tasks.map((t) => Number(t.code.replace('TSK-', '')) || 0)) + 1;
+    return `TSK-${String(n).padStart(3, '0')}`;
   }
 
-  addMeasurement(): void {
-    this.t.measurements = [...this.t.measurements, { id: this.nextId(this.t.measurements), parameter: '', target: '', unit: '', required: true }];
+  // ===== New task =====
+  openAdd(): void { this.addDraft = blank(); this.showErrors = false; this.createOpen = true; }
+
+  createTask(): void {
+    const d = this.addDraft;
+    this.showErrors = true;
+    if (!d.name.trim()) return;
+    const created: TaskRecord = { ...d, name: d.name.trim(), code: this.nextCode(), updatedOn: today() };
+    this.tasks = [...this.tasks, created];
+    this.createOpen = false;
+    this.openTask(created);
+    this.showToast(`${created.name} added as ${created.code}.`);
   }
 
-  removeMeasurement(id: number): void {
-    this.t.measurements = this.t.measurements.filter((m) => m.id !== id);
-  }
-
-  addChecklistItem(): void {
-    this.t.checklist.items = [...this.t.checklist.items, { id: this.nextId(this.t.checklist.items), text: '', mandatory: true }];
-  }
-
-  removeChecklistItem(id: number): void {
-    this.t.checklist.items = this.t.checklist.items.filter((x) => x.id !== id);
-  }
-
-  addMaterial(): void {
-    this.t.materials = [...this.t.materials, { id: this.nextId(this.t.materials), code: '', name: '', quantity: 1, unit: 'Unit', optional: false }];
-  }
-
-  removeMaterial(id: number): void {
-    this.t.materials = this.t.materials.filter((m) => m.id !== id);
-  }
-
-  /** Adds a word to a list (tools, PPE, hazards) and clears its input. */
-  addTo(list: string[], value: string): string {
-    const v = value.trim();
-    if (v && !list.includes(v)) list.push(v);
-    return '';
-  }
-
-  removeFrom(list: string[], value: string): void {
-    const i = list.indexOf(value);
-    if (i >= 0) list.splice(i, 1);
-  }
-
-  // ===== Save / publish =====
-
-  private versionEntry(status: TaskVersion['status'], note: string): void {
-    const versions = this.t.versions;
-    const last = versions[versions.length - 1];
-    const entry: TaskVersion = { version: this.t.version, date: today(), by: CURRENT_USER, note, status };
-    if (last && last.version === this.t.version) versions[versions.length - 1] = { ...entry, note: status === 'Draft' && last.status === 'Draft' ? last.note : note };
-    else versions.push(entry);
-  }
-
-  private commit(): void {
-    this.t.lastUpdated = today();
-    this.t.lastUpdatedBy = CURRENT_USER;
-    this.t.instructions = this.t.instructions.map((s) => s.trim()).filter(Boolean);
-    SAVED.set(this.t.code, JSON.stringify(this.t));
-  }
-
-  saveDraft(): void {
-    if (!this.t.name.trim()) {
-      this.tab = 'general';
-      this.formError = 'The task name is required.';
-      return;
-    }
-    this.formError = '';
-    if (this.t.status === 'Published') {
-      if (!this.dirty) return this.showToast('No changes to save.');
-      this.t.version = nextVersion(this.t.version);
-      this.t.status = 'Draft';
-    }
-    this.versionEntry('Draft', 'Draft saved');
-    this.commit();
-    this.showToast(`Draft saved (version ${this.t.version}).`);
-  }
-
-  publish(): void {
-    if (this.missing.length) {
-      this.showChecks = true;
-      this.showToast(`Cannot publish yet: ${this.missing.length} item${this.missing.length > 1 ? 's' : ''} to complete.`, true);
-      return;
-    }
-    if (this.t.status === 'Published' && !this.dirty) return this.showToast(`Version ${this.t.version} is already published.`);
-    if (this.t.status === 'Published') this.t.version = nextVersion(this.t.version);
-    this.t.status = 'Published';
-    this.versionEntry('Published', 'Published');
-    this.commit();
-    this.showChecks = false;
-    const n = this.t.usedIn.length;
-    this.showToast(`Version ${this.t.version} published.${n ? ` New job orders for the ${n} stage${n > 1 ? 's' : ''} using it get this version.` : ''}`);
-  }
-
-  cancel(): void {
-    if (!this.dirty) return this.showToast('No unsaved changes.');
-    const saved = JSON.parse(SAVED.get(this.t.code)!) as TaskDef;
-    WORKING.set(this.t.code, saved);
-    this.t = saved;
-    this.formError = '';
-    this.showToast('Unsaved changes discarded.');
-  }
-
-  // ===== Menus =====
-
-  toggleSwitcher(event: Event): void {
-    event.stopPropagation();
-    this.switcherOpen = !this.switcherOpen;
-  }
-
-  @HostListener('document:click')
-  closeMenus(): void {
-    this.switcherOpen = false;
+  // ===== Export =====
+  exportCsv(): void {
+    const head = ['Code', 'Name', 'Category', 'Task Type', 'Linked Asset Type', 'Estimated Time (h)', 'Skill / Role', 'Criticality', 'Status'];
+    const q = (v: string | number) => `"${String(v).replace(/"/g, '""')}"`;
+    const lines = this.filtered.map((t) => [t.code, t.name, t.category, t.taskType, t.assetType, t.estHours, t.skill, t.criticality, t.status].map(q).join(','));
+    const url = URL.createObjectURL(new Blob([[head.map(q).join(','), ...lines].join('\n')], { type: 'text/csv' }));
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'tasks.csv';
+    a.click();
+    URL.revokeObjectURL(url);
   }
 
   @HostListener('document:keydown.escape')
-  onEscape(): void {
-    this.closeMenus();
-    this.previewOpen = this.usageOpen = this.showChecks = false;
-  }
-
-  @HostListener('window:beforeunload', ['$event'])
-  onBeforeUnload(event: BeforeUnloadEvent): void {
-    if ([...WORKING.keys()].some((code) => JSON.stringify(WORKING.get(code)) !== SAVED.get(code))) event.preventDefault();
-  }
+  onEscape(): void { this.createOpen = false; }
 
   private showToast(message: string, error = false): void {
     this.toast = message;

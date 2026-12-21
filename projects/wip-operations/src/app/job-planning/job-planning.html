@@ -1,0 +1,333 @@
+<section class="jm-page">
+  <div class="jm-head wip-head">
+    <span class="jm-head-icon"><lucide-icon [img]="icons.ChartGantt" [size]="26"></lucide-icon></span>
+    <div class="grow">
+      <h1>Job Planning &amp; Scheduling</h1>
+      <p class="subtitle">Plan job orders against work centers, reserve assets and operators, and catch conflicts before release.</p>
+    </div>
+    <button type="button" class="btn btn-primary" (click)="openSchedule()"><lucide-icon [img]="icons.CalendarPlus" [size]="18"></lucide-icon>Schedule Job</button>
+    <div class="wip-kpis">
+      <div class="kpi"><span class="kpi-ic kpi-ic--blue"><lucide-icon [img]="icons.CalendarRange" [size]="22"></lucide-icon></span><div><strong>{{ kpi().open }}</strong><span>Open Scheduled Jobs</span></div></div>
+      <div class="kpi"><span class="kpi-ic kpi-ic--blue"><lucide-icon [img]="icons.Workflow" [size]="22"></lucide-icon></span><div><strong>{{ kpi().ext }}</strong><span>From ERP / MES <span class="src src--ext">EXT</span></span></div></div>
+      <div class="kpi"><span class="kpi-ic kpi-ic--green"><lucide-icon [img]="icons.Gauge" [size]="22"></lucide-icon></span><div><strong>{{ kpi().util }}%</strong><span>Avg Work-Center Load (week)</span></div></div>
+      <div class="kpi"><span class="kpi-ic kpi-ic--amber"><lucide-icon [img]="icons.Factory" [size]="22"></lucide-icon></span><div><strong>{{ kpi().overDays }}</strong><span>Overloaded WC-Days</span></div></div>
+      <div class="kpi"><span class="kpi-ic kpi-ic--red"><lucide-icon [img]="icons.TriangleAlert" [size]="22"></lucide-icon></span><div><strong>{{ kpi().conflicts }}</strong><span>Open Conflicts</span></div></div>
+      <div class="kpi"><span class="kpi-ic kpi-ic--blue"><lucide-icon [img]="icons.Forklift" [size]="22"></lucide-icon></span><div><strong>{{ kpi().reserved }}</strong><span>Resources Reserved</span></div></div>
+    </div>
+  </div>
+
+  <!-- Filters & view -->
+  <div class="card filters">
+    <label class="search"><input class="control" [ngModel]="search()" (ngModelChange)="search.set($event)" name="search" placeholder="Search job / resource..." /><lucide-icon [img]="icons.Search" [size]="18"></lucide-icon></label>
+    <label class="filter"><span>Work Center</span><select [ngModel]="fWc()" (ngModelChange)="fWc.set($event)" name="fWc"><option value="">All Work Centers</option>@for (w of workCenters; track w.code) {<option [value]="w.code">{{ w.code }} – {{ w.name }}</option>}</select></label>
+    <label class="filter"><span>Status</span><select [ngModel]="fStatus()" (ngModelChange)="fStatus.set($event)" name="fStatus"><option value="">All Status</option>@for (s of statuses; track s) {<option [value]="s">{{ s }}</option>}</select></label>
+    <label class="filter"><span>Job Source</span><select [ngModel]="fSource()" (ngModelChange)="fSource.set($event)" name="fSource"><option value="">All Sources</option><option value="EXT">ERP / MES (EXT)</option><option value="FE">Planned here (FE)</option></select></label>
+    <button type="button" class="link-btn" (click)="resetFilters()"><lucide-icon [img]="icons.RotateCcw" [size]="16"></lucide-icon>Reset</button>
+    <span class="grow"></span>
+    <div class="seg jp-seg" role="group" aria-label="Rows">
+      <button type="button" [class.is-on]="rowMode() === 'wc'" (click)="rowMode.set('wc')">Work Centers</button>
+      <button type="button" [class.is-on]="rowMode() === 'job'" (click)="rowMode.set('job')">Jobs</button>
+    </div>
+    <div class="seg jp-seg" role="group" aria-label="Time scale">
+      <button type="button" [class.is-on]="view() === 'day'" (click)="setView('day')">Day</button>
+      <button type="button" [class.is-on]="view() === 'week'" (click)="setView('week')">Week</button>
+    </div>
+  </div>
+
+  <div class="jp-layout">
+    <!-- Gantt -->
+    <div class="card jp-card">
+      <div class="jp-card-head">
+        <h3><lucide-icon [img]="icons.ChartGantt" [size]="18"></lucide-icon>Schedule</h3>
+        @if (view() === 'day') {
+          <button type="button" class="icon-btn" (click)="stepDay(-1)" [disabled]="day() === 0" aria-label="Previous day"><lucide-icon [img]="icons.ChevronLeft" [size]="18"></lucide-icon></button>
+        }
+        <strong class="jp-range">{{ rangeLabel() }}</strong>
+        @if (view() === 'day') {
+          <button type="button" class="icon-btn" (click)="stepDay(1)" [disabled]="day() === 6" aria-label="Next day"><lucide-icon [img]="icons.ChevronRight" [size]="18"></lucide-icon></button>
+        }
+        <span class="grow"></span>
+        <span class="jp-legend">
+          @for (s of statuses; track s) {<span><i class="gb" [ngClass]="statusClass(s)"></i>{{ s }}</span>}
+          <span><i class="gb gb--legend-conflict"></i>Conflict</span>
+          <span><i class="gb gb--legend-over"></i>Overload</span>
+        </span>
+      </div>
+
+      <div class="gantt" role="table" aria-label="Job schedule">
+        <div class="g-row g-row--head" role="row">
+          <div class="g-label" role="columnheader">{{ rowMode() === 'wc' ? 'Work Center' : 'Job Order' }}</div>
+          <div class="g-scale" role="columnheader">
+            @for (t of ticks(); track t.key) {
+              @if (view() === 'week') {
+                <button type="button" class="g-tick g-tick--btn" [class.is-today]="t.today" [style.left.%]="t.left" [style.width.%]="t.width" (click)="openDay(days[$index])" title="Open day view">{{ t.label }}</button>
+              } @else {
+                <span class="g-tick" [style.left.%]="t.left" [style.width.%]="t.width">{{ t.label }}</span>
+              }
+            }
+          </div>
+        </div>
+        @for (row of rows(); track row.key) {
+          <div class="g-row" role="row">
+            <div class="g-label" role="rowheader"><strong>{{ row.title }}</strong><small>{{ row.sub }}</small></div>
+            <div class="g-track" [style.height.px]="row.lanes * 34 + 10" [style.background-size]="gridSize()">
+              @for (o of row.overloads; track $index) {
+                <span class="g-over" [style.left.%]="o.left" [style.width.%]="o.width" [title]="o.text"></span>
+              }
+              @if (nowLeft() >= 0) {<span class="g-now" [style.left.%]="nowLeft()"></span>}
+              @for (p of row.items; track p.bar.id) {
+                <button type="button" class="g-bar" [ngClass]="statusClass(p.bar.status)" [class.has-conflict]="hasConflict(p.bar.id)" [class.is-sel]="selectedId() === p.bar.id"
+                  [style.left.%]="p.left" [style.width.%]="p.width" [style.top.px]="p.lane * 34 + 6" [title]="barTitle(p)" (click)="select(p.bar.id)">
+                  @if (hasConflict(p.bar.id)) {<lucide-icon [img]="icons.TriangleAlert" [size]="12"></lucide-icon>}
+                  <span class="g-bar-txt">{{ rowMode() === 'wc' ? p.label : p.bar.workCenter }}@if (p.bar.pred) { · after {{ p.bar.pred }} }</span>
+                  @if (p.bar.source === 'EXT') {<span class="src src--ext src--on-bar">EXT</span>}
+                </button>
+              }
+            </div>
+          </div>
+        } @empty {
+          <p class="empty">No scheduled jobs match the filters.</p>
+        }
+      </div>
+      <p class="jp-note"><lucide-icon [img]="icons.Info" [size]="14"></lucide-icon>Jobs may come from ERP / MES <span class="src src--ext">EXT</span> or be planned here <span class="src src--fe">FE</span>. Purple line = now ({{ fmtH(nowH) }}). Click a day header to open the day view; click a bar for details.</p>
+    </div>
+
+    <!-- Conflicts -->
+    <aside class="card jp-card jp-conflicts">
+      <div class="jp-card-head">
+        <h3><lucide-icon [img]="icons.TriangleAlert" [size]="18"></lucide-icon>Conflict Detection</h3>
+        <span class="src src--be" title="Calculated by WIP">BE</span>
+        <span class="grow"></span>
+        <span class="pill-count" [class.is-zero]="!conflicts().length">{{ conflicts().length }}</span>
+      </div>
+      <div class="cf-chips">
+        <button type="button" class="cf-chip" [class.is-on]="conflictFilter() === ''" (click)="conflictFilter.set('')">All</button>
+        @for (t of conflictTypes; track t) {
+          <button type="button" class="cf-chip" [class.is-on]="conflictFilter() === t" (click)="conflictFilter.set(t)">{{ t }} ({{ conflictCount(t) }})</button>
+        }
+      </div>
+      <ul class="cf-list">
+        @for (c of shownConflicts(); track c.key) {
+          <li class="cf" [class.cf--med]="c.severity === 'Medium'">
+            <span class="cf-ic"><lucide-icon [img]="conflictIcon(c.type)" [size]="16"></lucide-icon></span>
+            <div class="cf-body">
+              <strong>{{ c.type }}</strong>
+              <span>{{ c.text }}</span>
+              <small>Source: {{ c.source }}</small>
+            </div>
+            <button type="button" class="link-btn cf-go" (click)="focusConflict(c)">View</button>
+          </li>
+        } @empty {
+          <li class="empty">No conflicts – the schedule is feasible.</li>
+        }
+      </ul>
+    </aside>
+  </div>
+
+  <!-- Selected bar -->
+  @if (selected(); as b) {
+    <section class="card form-card" aria-labelledby="jp-sel-title">
+      <div class="form-head">
+        <lucide-icon [img]="icons.CalendarRange" [size]="22"></lucide-icon>
+        <h2 id="jp-sel-title">{{ b.jobCode }} – {{ jobName(b.jobCode) }}</h2>
+        <span class="status" [ngClass]="statusClass(b.status)">{{ b.status }}</span>
+        <span class="src" [ngClass]="b.source === 'EXT' ? 'src--ext' : 'src--fe'">{{ b.source }}</span>
+        <span class="grow"></span>
+        @if (b.status === 'Scheduled' || b.status === 'Not Started') {
+          <button type="button" class="btn btn-outline btn-sm" (click)="shift(b, -1)">−1 h</button>
+          <button type="button" class="btn btn-outline btn-sm" (click)="shift(b, 1)">+1 h</button>
+          <button type="button" class="btn btn-outline btn-sm" (click)="shift(b, 24)">+1 day</button>
+        }
+        @if (b.status === 'Scheduled' && b.source === 'FE') {
+          <button type="button" class="btn btn-outline btn-sm btn-danger" (click)="unschedule(b)"><lucide-icon [img]="icons.Trash2" [size]="16"></lucide-icon>Unschedule</button>
+        }
+        <button type="button" class="icon-btn" (click)="selectedId.set(null)" aria-label="Close"><lucide-icon [img]="icons.X" [size]="20"></lucide-icon></button>
+      </div>
+      <div class="jp-detail">
+        <div class="panel">
+          <h3>Schedule</h3>
+          <dl class="kv">
+            <dt>Work Center</dt><dd>{{ b.workCenter }} – {{ wcName(b.workCenter) }}</dd>
+            <dt>Start</dt><dd>{{ fmt(b.start) }}</dd>
+            <dt>End</dt><dd>{{ endOf(b) }}</dd>
+            <dt>Duration</dt><dd>{{ b.dur }} h</dd>
+            @if (job(b.jobCode); as j) {
+              <dt>External Ref</dt><dd>@if (j.extRef) { {{ j.extRef }} <span class="src src--ext">EXT</span>} @else {–}</dd>
+            }
+            <dt>Predecessor</dt><dd>@if (b.pred) { {{ b.pred }} <span class="muted-inline">(finish → start)</span>} @else {–}</dd>
+            <dt>Permit</dt>
+            <dd>
+              @if (permit(b.permit); as p) { {{ p.id }} – {{ p.title }}<span class="block muted-inline">Valid {{ fmt(p.validFrom) }} – {{ fmt(p.validTo) }} · Source: Permit &amp; Compliance <span class="src src--cm">CM</span></span>} @else {Not required}
+            </dd>
+          </dl>
+        </div>
+        <div class="panel">
+          <h3>Reserved Resources</h3>
+          <ul class="res-list">
+            @for (id of b.resources; track id) {
+              @if (res(id); as r) {
+                <li>
+                  <lucide-icon [img]="r.kind === 'Asset' ? icons.Forklift : icons.Users" [size]="16"></lucide-icon>
+                  <div><strong>{{ r.name }}</strong><small>{{ r.kind === 'Asset' ? 'Asset ID' : 'Employee ID' }} {{ r.ref }} · {{ r.role }}</small></div>
+                  <span class="src src--cm" [title]="r.kind === 'Asset' ? 'Source: Assets' : 'Source: People360 / HRMS'">{{ r.kind === 'Asset' ? 'Assets' : 'People360' }}</span>
+                </li>
+              }
+            } @empty {
+              <li class="muted">No resources reserved.</li>
+            }
+          </ul>
+        </div>
+        <div class="panel">
+          <h3>Conflicts for this Job</h3>
+          <ul class="cf-list cf-list--flat">
+            @for (c of selectedConflicts(); track c.key) {
+              <li class="cf" [class.cf--med]="c.severity === 'Medium'"><span class="cf-ic"><lucide-icon [img]="conflictIcon(c.type)" [size]="16"></lucide-icon></span><div class="cf-body"><strong>{{ c.type }}</strong><span>{{ c.text }}</span></div></li>
+            } @empty {
+              <li class="ok-line">No conflicts for this job.</li>
+            }
+          </ul>
+        </div>
+      </div>
+    </section>
+  }
+
+  <!-- Capacity vs load -->
+  <div class="card jp-card">
+    <div class="jp-card-head">
+      <h3><lucide-icon [img]="icons.Gauge" [size]="18"></lucide-icon>Work-Center Capacity vs Load (hours / day)</h3>
+      <span class="src src--be" title="Calculated from the schedule">BE</span>
+      <span class="grow"></span>
+      <span class="muted">Capacity from work-center shift calendar; red = load above capacity.</span>
+    </div>
+    <div class="table-card">
+      <table class="jm-table cap-table">
+        <thead>
+          <tr><th>Work Center</th><th class="num">Capacity</th>@for (d of days; track d) {<th class="num" [class.is-day]="view() === 'day' && day() === d">{{ dayLabel(d) }}</th>}<th class="num">Week Load</th></tr>
+        </thead>
+        <tbody>
+          @for (r of loadGrid(); track r.wc) {
+            <tr>
+              <td><strong>{{ r.wc }}</strong><small class="block muted-inline">{{ r.name }}</small></td>
+              <td class="num">{{ r.cap }} h</td>
+              @for (c of r.cells; track c.day) {
+                <td class="cap-cell" [class.is-over]="c.over" [class.is-day]="view() === 'day' && day() === c.day" [title]="c.load + ' h of ' + c.cap + ' h'">
+                  <span class="cap-val">{{ c.load ? c.load + ' h' : '–' }}</span>
+                  <span class="cap-track"><span class="cap-fill" [style.width.%]="c.pct > 100 ? 100 : c.pct"></span></span>
+                  <small>{{ c.pct }}%</small>
+                </td>
+              }
+              <td class="num"><strong>{{ r.util }}%</strong></td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <div class="jp-two">
+    <!-- Reservations -->
+    <div class="card jp-card">
+      <div class="jp-card-head">
+        <h3><lucide-icon [img]="icons.Forklift" [size]="18"></lucide-icon>Resource &amp; Asset Reservations</h3>
+        <span class="grow"></span>
+        <span class="src src--cm" title="Assets / People360 / HRMS / Maintenance">CM</span>
+      </div>
+      <div class="table-card">
+        <table class="jm-table">
+          <thead><tr><th>Resource</th><th>Source</th><th>Job</th><th>Window</th><th>Status</th></tr></thead>
+          <tbody>
+            @for (x of reservations(); track x.key) {
+              <tr>
+                <td><strong>{{ x.res.name }}</strong><small class="block muted-inline">{{ x.res.kind === 'Asset' ? 'Asset ID' : 'Employee ID' }}: {{ x.res.ref }}</small></td>
+                <td><span class="muted-inline">{{ x.res.kind === 'Asset' ? 'Assets' : 'People360 / HRMS' }}</span></td>
+                <td><a class="link" (click)="select(x.bar.id)">{{ x.bar.jobCode }}</a></td>
+                <td>{{ fmt(x.bar.start) }} → {{ endOf(x.bar) }}</td>
+                <td>
+                  <span class="rs" [ngClass]="'rs--' + x.state.toLowerCase().replace(' ', '-')">{{ x.state }}</span>
+                  @if (x.note) {<small class="block muted-inline">{{ x.note }}@if (x.state === 'In maintenance') { · Source: Maintenance}@if (x.state === 'On leave') { · Source: People360 / HRMS}</small>}
+                </td>
+              </tr>
+            } @empty {
+              <tr><td colspan="5" class="empty">No reservations in view.</td></tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- Dependencies -->
+    <div class="card jp-card">
+      <div class="jp-card-head">
+        <h3><lucide-icon [img]="icons.Link2" [size]="18"></lucide-icon>Job Dependencies</h3>
+        <span class="grow"></span>
+        <span class="muted">Finish → Start</span>
+      </div>
+      <div class="table-card">
+        <table class="jm-table">
+          <thead><tr><th>Predecessor</th><th></th><th>Successor</th><th>Pred. Finish</th><th>Succ. Start</th><th>Status</th></tr></thead>
+          <tbody>
+            @for (d of deps(); track d.succBar) {
+              <tr>
+                <td><strong>{{ d.pred }}</strong><small class="block muted-inline">{{ jobName(d.pred) }}</small></td>
+                <td><lucide-icon [img]="icons.ArrowRight" [size]="16"></lucide-icon></td>
+                <td><a class="link" (click)="select(d.succBar)">{{ d.succ }}</a><small class="block muted-inline">{{ jobName(d.succ) }}</small></td>
+                <td>{{ d.predEnd ? fmtH(d.predEnd) : 'Not scheduled' }}</td>
+                <td>{{ fmtH(d.succStart) }}</td>
+                <td><span class="rs" [ngClass]="d.ok ? 'rs--reserved' : 'rs--double-booked'">{{ d.ok ? 'OK' : 'Violated' }}</span></td>
+              </tr>
+            } @empty {
+              <tr><td colspan="6" class="empty">No dependencies defined.</td></tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <!-- Schedule Job dialog -->
+  @if (dialogOpen) {
+    <div class="overlay" (click)="dialogOpen = false">
+      <div class="dialog card jp-dialog" role="dialog" aria-modal="true" aria-labelledby="jp-dlg-title" (click)="$event.stopPropagation()">
+        <div class="form-head"><h2 id="jp-dlg-title" class="grow">Schedule Job</h2><button type="button" class="icon-btn" (click)="dialogOpen = false" aria-label="Close"><lucide-icon [img]="icons.X" [size]="20"></lucide-icon></button></div>
+        <label class="row"><span class="lbl"><em>*</em> Job Order</span>
+          <select class="control" [ngModel]="form.job" (ngModelChange)="onJobPicked($event)" name="dJob" [class.is-invalid]="showErrors && !form.job">
+            <option value="">Select job…</option>
+            @for (j of jobs; track j.code) {<option [value]="j.code">{{ j.code }} – {{ j.name }}{{ j.source === 'EXT' ? ' (EXT ' + j.extRef + ')' : '' }}</option>}
+          </select>
+        </label>
+        <label class="row"><span class="lbl"><em>*</em> Work Center</span>
+          <select class="control" [(ngModel)]="form.wc" name="dWc" [class.is-invalid]="showErrors && !form.wc">
+            <option value="">Select work center…</option>
+            @for (w of workCenters; track w.code) {<option [value]="w.code">{{ w.code }} – {{ w.name }}</option>}
+          </select>
+        </label>
+        <div class="pair">
+          <label class="field"><span class="lbl"><em>*</em> Start</span><input type="datetime-local" class="control" [(ngModel)]="form.start" name="dStart" min="2026-11-16T00:00" max="2026-11-22T23:00" [class.is-invalid]="showErrors && !form.start" /></label>
+          <label class="field"><span class="lbl"><em>*</em> Duration (h)</span><input type="number" min="1" max="72" class="control" [(ngModel)]="form.dur" name="dDur" [class.is-invalid]="showErrors && !(form.dur > 0)" /></label>
+        </div>
+        <div class="pair">
+          <label class="field"><span class="lbl">Predecessor</span><select class="control" [(ngModel)]="form.pred" name="dPred"><option value="">None</option>@for (j of jobs; track j.code) {@if (j.code !== form.job) {<option [value]="j.code">{{ j.code }}</option>} }</select></label>
+          <label class="field"><span class="lbl">Permit</span><select class="control" [(ngModel)]="form.permit" name="dPermit"><option value="">Not required</option>@for (p of permits; track p.id) {<option [value]="p.id">{{ p.id }} – {{ p.title }}</option>}</select></label>
+        </div>
+        <fieldset class="res-pick">
+          <legend class="lbl">Resources <span class="muted-inline">(Assets · People360 / HRMS)</span></legend>
+          @for (r of resources; track r.id) {
+            <label class="check"><input type="checkbox" [checked]="form.resources.includes(r.id)" (change)="toggleRes(r.id, $any($event.target).checked)" /><span>{{ r.name }} <small class="muted-inline">{{ r.ref }} · {{ r.role }}</small></span></label>
+          }
+        </fieldset>
+        @if (formValid()) {
+          @if (preview(); as pv) {
+            @if (pv.length) {
+              <div class="dlg-alert"><lucide-icon [img]="icons.TriangleAlert" [size]="16"></lucide-icon><div><strong>{{ pv.length }} conflict(s) if scheduled</strong>@for (c of pv; track c.key) {<span class="block">{{ c.type }}: {{ c.text }}</span>}</div></div>
+            } @else {
+              <div class="dlg-ok">No conflicts found for this slot.</div>
+            }
+          }
+        }
+        <div class="form-foot"><span class="grow"></span><button type="button" class="btn btn-outline" (click)="dialogOpen = false">Cancel</button><button type="button" class="btn btn-primary" (click)="saveSchedule()"><lucide-icon [img]="icons.CalendarPlus" [size]="16"></lucide-icon>Schedule</button></div>
+      </div>
+    </div>
+  }
+
+  @if (toast) {<div class="toast" [class.toast--error]="toastError" role="status">{{ toast }}</div>}
+</section>

@@ -1,531 +1,356 @@
-import { Component, DestroyRef, HostListener, OnDestroy, inject } from '@angular/core';
-import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { Component, HostListener, OnDestroy, effect, inject, untracked } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
-import { ActivatedRoute, RouterModule } from '@angular/router';
-import * as XLSX from 'xlsx';
 import {
   LucideAngularModule,
-  ArrowRight,
-  Ban,
+  Building2,
+  Calendar,
   CalendarClock,
-  CalendarPlus,
-  CircleAlert,
-  CircleCheck,
-  CircleX,
-  Clock,
+  Check,
+  ClipboardCheck,
+  Copy,
   Download,
-  FileCheck2,
+  Eye,
   FileText,
-  House,
-  Info,
-  Pause,
-  Play,
+  Flame,
+  Hammer,
+  LayoutGrid,
+  Link,
+  List,
+  MapPin,
+  Pencil,
   Plus,
+  Printer,
+  RotateCcw,
   Search,
+  Settings,
+  ShieldCheck,
+  Upload,
+  User,
   X,
+  Zap,
 } from 'lucide-angular';
-import { CheckResult, ChecklistItem, Evidence, Permit, PermitEvent, PermitState } from './permit.model';
+import { DateScopeService, SiteScopeService, siteIdOf } from 'shared-ui';
+import { Permit, PermitStatus } from './permit.model';
+import { rd } from '../shared/wip-dates';
+import { mockOnly } from 'shared-ui';
 
-type Tab = 'register' | 'requirements' | 'risk' | 'approvals' | 'evidence' | 'history';
+type DetailTab = 'details' | 'checklist' | 'approvals' | 'linked' | 'documents' | 'activity';
 
-interface GateRow {
-  label: string;
-  ok: boolean;
+const TYPES = ['Hot Work Permit', 'Work at Height', 'Confined Space', 'Electrical Permit', 'Lifting Permit'];
+const CATEGORIES = ['Health & Safety', 'HSE / Site Safety', 'Regulatory', 'Safety / LOTO', 'Operations / HSE'];
+const LOCATIONS = ['Production Line A', 'Roof – Zone B', 'Utility Area', 'Riverside Plant', 'Yard – Zone B'];
+const OWNERS = ['Aarav Mehta', 'Neha Kulkarni', 'Vikram Joshi', 'Meera Iyer'];
+
+const CHECKS = [
+  'Risk assessment (JSA) attached', 'Fire watch arrangement', 'Gas test (LEL) within limits', 'Work area barricaded / signages',
+  'Emergency equipment available', 'Competent & authorized personnel', 'PPE (welding, eye, hand, body) available', 'Final area inspection & clearance',
+];
+
+function permit(p: Pick<Permit, 'id' | 'title' | 'type' | 'category' | 'job' | 'jobTitle' | 'location' | 'validFrom' | 'validTo' | 'status'> & { done: number } & Partial<Permit>): Permit {
+  const { done, ...rest } = p;
+  return {
+    owner: 'Aarav Mehta', description: `${p.title} as part of ${p.jobTitle.toLowerCase()}.`, maxDuration: '10 Hours', area: p.location,
+    conditions: ['Continuous fire watch during work', 'No flammable material within 5 m', 'Gas test before and after work'],
+    checklist: CHECKS.map((item, i) => ({ item, done: i < done })),
+    approvals: [
+      { step: 'Requested by', by: 'Aarav Mehta', at: p.validFrom.slice(0, 10) + 'T08:15', done: true },
+      { step: 'Reviewed (HSE)', by: 'Neha Kulkarni', at: p.validFrom.slice(0, 10) + 'T09:00', done: true },
+      { step: 'Approved (Operations)', by: 'Vikram Joshi', at: p.validFrom.slice(0, 10) + 'T09:40', done: done > 0 },
+      { step: 'Issued', by: 'System', at: p.validFrom.slice(0, 10) + 'T10:00', done: p.status === 'Active' || p.status === 'Closed' },
+    ],
+    assets: [{ code: 'CONV-001', name: 'Main Conveyor' }, { code: 'WLD-001', name: 'Welding Machine' }],
+    docs: [{ name: 'JSA – Hot Work.pdf', size: '1.2 MB' }, { name: 'Gas Test Report.pdf', size: '560 KB' }, { name: 'Risk Assessment.pdf', size: '980 KB' }],
+    activity: [
+      { at: p.validFrom.slice(0, 10) + 'T10:00', by: 'System', text: 'Permit issued.' },
+      { at: p.validFrom.slice(0, 10) + 'T09:40', by: 'Vikram Joshi', text: 'Approved by Operations.' },
+      { at: p.validFrom.slice(0, 10) + 'T08:15', by: 'Aarav Mehta', text: 'Permit requested.' },
+    ],
+    ...rest,
+  };
 }
 
-interface RequestForm {
-  type: string;
-  job: string;
-  stage: string;
-  location: string;
-  owner: string;
-  validFrom: string;
-  validUntil: string;
-  scope: string;
-  replaces: string;
-}
-
-/** Signed-in user's display name; filled from the auth/user API once wired. */
-const CURRENT_USER = '';
-/** Job orders that exist on the Job Orders page; filled from the API once wired. */
-const KNOWN_JOBS: string[] = [];
-/** A live permit this close to its end shows as "Expiring Soon". */
-const EXPIRING_SOON_MIN = 120;
-const GOOD_RESULTS: CheckResult[] = ['Verified', 'Valid', 'Complete'];
-
-/** Permits and their history are kept in memory; empty until the permit service is wired up. */
-const PERMITS: Permit[] = [];
-const HISTORY: PermitEvent[] = [];
-
-const pad = (n: number) => String(n).padStart(2, '0');
-const stamp = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
-
-function parseLocal(s: string): Date {
-  const [date, time = '00:00'] = s.split('T');
-  const [y, m, d] = date.split('-').map(Number);
-  const [hh, mm] = time.split(':').map(Number);
-  return new Date(y, m - 1, d, hh, mm);
-}
-
-const minutesBetween = (a: string, b: string) => Math.round((parseLocal(b).getTime() - parseLocal(a).getTime()) / 60_000);
+/** Demo permits, kept in memory until the permit API is wired up. */
+const PERMITS: Permit[] = mockOnly(() => [
+  permit({ id: 'PRM-2026-0145', title: 'Hot Work – Pipe Welding', type: 'Hot Work Permit', category: 'Health & Safety', job: 'JO-000784', jobTitle: 'Conveyor Changeover', location: 'Production Line A', validFrom: rd('2026-11-17T08:00'), validTo: rd('2026-11-17T18:00'), status: 'Active', done: 8 }),
+  permit({ id: 'PRM-2026-0144', title: 'Work at Height – HVAC', type: 'Work at Height', category: 'HSE / Site Safety', job: 'JO-000783', jobTitle: 'HVAC Filter Replacement', location: 'Roof – Zone B', validFrom: rd('2026-11-16T08:00'), validTo: rd('2026-11-20T18:00'), status: 'Active', owner: 'Meera Iyer', done: 8, maxDuration: '10 Hours', conditions: ['Full-body harness anchored at all times', 'No work in wind above 30 km/h', 'Rescue plan in place'], assets: [{ code: 'HVAC-00231', name: 'Rooftop HVAC Unit' }], docs: [{ name: 'Height Work Plan.pdf', size: '740 KB' }] }),
+  permit({ id: 'PRM-2026-0143', title: 'Confined Space – Tank Cleaning', type: 'Confined Space', category: 'Regulatory', job: 'JO-000782', jobTitle: 'Tank Cleaning', location: 'Utility Area', validFrom: rd('2026-11-15T07:00'), validTo: rd('2026-11-15T17:00'), status: 'In Progress', owner: 'Vikram Joshi', done: 6, conditions: ['Attendant stationed at entry', 'Continuous atmospheric monitoring', 'Rescue equipment on standby'], assets: [{ code: 'TNK-00045', name: 'Storage Tank 45' }] }),
+  permit({ id: 'PRM-2026-0142', title: 'Electrical Isolation (LOTO)', type: 'Electrical Permit', category: 'Safety / LOTO', job: 'JO-000781', jobTitle: 'Electrical Isolation', location: 'Riverside Plant', validFrom: rd('2026-11-14T08:00'), validTo: rd('2026-11-14T16:00'), status: 'Closed', owner: 'Neha Kulkarni', done: 8, conditions: ['Lock and tag on all sources', 'Zero-energy verified before start', 'Only authorized electricians'], assets: [{ code: 'SWG-00012', name: 'Main Switchgear' }] }),
+  permit({ id: 'PRM-2026-0141', title: 'Crane Lifting Operation', type: 'Lifting Permit', category: 'Operations / HSE', job: 'JO-000780', jobTitle: 'Equipment Lift', location: 'Yard – Zone B', validFrom: rd('2026-11-14T08:00'), validTo: rd('2026-11-16T18:00'), status: 'Active', owner: 'Meera Iyer', done: 8, conditions: ['Lift plan approved', 'Exclusion zone barricaded', 'Certified rigger and signaller'], assets: [{ code: 'CRN-00007', name: 'Mobile Crane' }] }),
+], []);
 
 @Component({
   selector: 'app-permit-compliance',
   standalone: true,
-  imports: [CommonModule, FormsModule, RouterModule, LucideAngularModule],
+  imports: [CommonModule, FormsModule, LucideAngularModule],
   templateUrl: './permit-compliance.html',
-  // Buttons, controls, tabs, modal and toast come from the Job Templates stylesheet
-  styleUrls: ['../job-templates/job-templates.css', '../shared/wip-board.css', './permit-compliance.css', '../shared/wip-purple-theme.css'],
+  styleUrls: ['../job-templates/job-master.css', '../job-orders/job-order-page.css', './permit-compliance.css', '../shared/wip-purple-theme.css'],
 })
 export class PermitCompliance implements OnDestroy {
   readonly icons = {
-    ArrowRight, Ban, CalendarClock, CalendarPlus, CircleAlert, CircleCheck, CircleX, Clock, Download, FileCheck2, FileText, House, Info, Pause, Play, Plus, Search, X,
+    Building2, Calendar, CalendarClock, Check, ClipboardCheck, Copy, Download, Eye, FileText, Flame, Hammer, LayoutGrid, Link, List, MapPin, Pencil, Plus, Printer,
+    RotateCcw, Search, Settings, ShieldCheck, Upload, User, X, Zap,
   };
-  readonly tabs: { key: Tab; label: string }[] = [
-    { key: 'register', label: 'Permit Register' },
-    { key: 'requirements', label: 'Compliance Requirements' },
-    { key: 'risk', label: 'Risk & Safety Checks' },
-    { key: 'approvals', label: 'Approvals' },
-    { key: 'evidence', label: 'Certificates & Evidence' },
-    { key: 'history', label: 'History' },
+
+  readonly types = TYPES;
+  readonly categories = CATEGORIES;
+  readonly locations = LOCATIONS;
+  readonly owners = OWNERS;
+  readonly statuses: PermitStatus[] = ['Active', 'In Progress', 'Expiring Soon', 'Expired', 'Closed', 'Draft'];
+  readonly detailTabs: { key: DetailTab; label: string }[] = [
+    { key: 'details', label: 'Details' }, { key: 'checklist', label: 'Checklist & Compliance' }, { key: 'approvals', label: 'Approvals & Workflow' },
+    { key: 'linked', label: 'Linked Jobs & Assets' }, { key: 'documents', label: 'Documents' }, { key: 'activity', label: 'Activity & History' },
   ];
-  readonly states: PermitState[] = ['Active', 'Expiring Soon', 'Expired', 'Awaiting Approval', 'Scheduled', 'Suspended', 'Rejected', 'Closed'];
 
-  permits = PERMITS;
-  tab: Tab = 'register';
+  permits: Permit[] = PERMITS;
 
-  // Filters
-  site = PERMITS[0]?.site ?? '';
-  job = '';
-  type = '';
-  state: PermitState | '' = '';
   search = '';
+  fType = '';
+  fCategory = '';
+  fLocation = '';
+  fStatus = '';
+  view: 'list' | 'grid' = 'list';
+  selected = new Set<string>();
+  menuFor = '';
 
-  selectedId = PERMITS[0]?.id ?? '';
+  openId: string | null = null;
+  tab: DetailTab = 'details';
+  editing = false;
+  draft: Permit | null = null;
 
-  // Dialogs
-  requestForm: RequestForm | null = null;
-  requestError = '';
-  suspendFor: Permit | null = null;
-  suspendReason = '';
-  extendFor: Permit | null = null;
-  extendUntil = '';
-  extendReason = '';
-  extendError = '';
-  evidenceView: { permit: Permit; evidence: Evidence } | null = null;
+  dialogOpen = false;
+  showErrors = false;
+  form = this.blankForm();
 
   toast = '';
   toastError = false;
   private toastTimer?: ReturnType<typeof setTimeout>;
 
-  constructor() {
-    // ?permit=PTW-00126 or ?job=JO-2026-00438 opens a permit (links from other pages)
-    inject(ActivatedRoute)
-      .queryParamMap.pipe(takeUntilDestroyed(inject(DestroyRef)))
-      .subscribe((p) => {
-        const id = p.get('permit');
-        const job = p.get('job');
-        const found = (id && this.find(id)) || (job && this.permits.find((x) => x.job === job && this.isLive(x))) || (job && this.permits.find((x) => x.job === job));
-        if (found) {
-          this.site = found.site;
-          this.selectedId = found.id;
-        }
-      });
-  }
-
   ngOnDestroy(): void {
     clearTimeout(this.toastTimer);
   }
 
-  get now(): string {
-    return stamp(new Date());
-  }
+  // ===== Filtering =====
 
-  isKnownJob(job: string): boolean {
-    return KNOWN_JOBS.includes(job);
-  }
-
-  find(id: string): Permit | undefined {
-    return this.permits.find((p) => p.id === id);
-  }
-
-  // ===== State =====
-
-  stateOf(p: Permit): PermitState {
-    if (p.status !== 'Approved') return p.status;
-    const now = this.now;
-    if (p.validUntil <= now) return 'Expired';
-    if (p.validFrom > now) return 'Scheduled';
-    return minutesBetween(now, p.validUntil) <= EXPIRING_SOON_MIN ? 'Expiring Soon' : 'Active';
-  }
-
-  isLive(p: Permit): boolean {
-    const s = this.stateOf(p);
-    return s === 'Active' || s === 'Expiring Soon';
-  }
-
-  stateClass(s: PermitState): string {
-    return (
-      {
-        Active: 'pill--green', 'Expiring Soon': 'pill--amber', Expired: 'pill--red', 'Awaiting Approval': 'pill--amber', Scheduled: 'pill--blue',
-        Suspended: 'pill--red', Rejected: 'pill--grey', Closed: 'pill--grey',
-      } as Record<PermitState, string>
-    )[s];
-  }
-
-  resultOk(r: CheckResult): boolean {
-    return GOOD_RESULTS.includes(r);
-  }
-
-  // ===== Filters =====
-
-  get sites(): string[] {
-    return [...new Set(this.permits.map((p) => p.site))];
-  }
-
+  /** Site chosen in the header; locations that name no known site stay visible. */
+  private readonly siteScope = inject(SiteScopeService);
   private get sitePermits(): Permit[] {
-    return this.permits.filter((p) => p.site === this.site);
+    return this.permits.filter((p) => (!siteIdOf(p.location) || this.siteScope.matches(p.location)) && this.dateScope.matches(p.validFrom));
   }
+  /** Date range chosen in the header: permits issued (valid from) in it. */
+  private readonly dateScope = inject(DateScopeService);
+  /** Close an open permit that the new site or date range no longer shows. */
+  private readonly siteSync = effect(() => {
+    this.siteScope.selected();
+    this.dateScope.value();
+    untracked(() => { if (this.openId && !this.sitePermits.some((p) => p.id === this.openId)) this.closeDetail(); });
+  });
 
-  get jobs(): string[] {
-    return [...new Set(this.sitePermits.map((p) => p.job))].sort();
-  }
-
-  get types(): string[] {
-    return [...new Set(this.permits.map((p) => p.type))].sort();
-  }
-
-  onSite(): void {
-    this.job = '';
-  }
-
-  get rows(): Permit[] {
+  get filtered(): Permit[] {
     const q = this.search.trim().toLowerCase();
     return this.sitePermits.filter(
       (p) =>
-        (!this.job || p.job === this.job) &&
-        (!this.type || p.type === this.type) &&
-        (!this.state || this.stateOf(p) === this.state) &&
-        (!q || `${p.id} ${p.type} ${p.job} ${p.stage} ${p.location} ${p.owner}`.toLowerCase().includes(q)),
+        (!this.fType || p.type === this.fType) && (!this.fCategory || p.category === this.fCategory) && (!this.fLocation || p.location === this.fLocation) &&
+        (!this.fStatus || p.status === this.fStatus) && (!q || `${p.id} ${p.title} ${p.job} ${p.location}`.toLowerCase().includes(q)),
     );
   }
 
-  // ===== KPIs =====
-
-  get kpiActive(): number {
-    return this.sitePermits.filter((p) => this.isLive(p)).length;
+  resetFilters(): void {
+    this.search = this.fType = this.fCategory = this.fLocation = this.fStatus = '';
   }
 
-  get kpiAwaiting(): number {
-    return this.sitePermits.filter((p) => p.status === 'Awaiting Approval').length;
+  get total(): number { return this.sitePermits.length; }
+  countOf(s: PermitStatus): number { return this.sitePermits.filter((p) => p.status === s).length; }
+  /** Active permits, counting those in progress. */
+  get activeCount(): number { return this.sitePermits.filter((p) => p.status === 'Active' || p.status === 'In Progress').length; }
+  get expiringCount(): number { return this.sitePermits.filter((p) => p.status === 'Expiring Soon').length; }
+  get compliance(): number {
+    const all = this.sitePermits.flatMap((p) => p.checklist);
+    return all.length ? Math.round((all.filter((c) => c.done).length / all.length) * 100) : 0;
   }
 
-  get kpiExpiringToday(): number {
-    const day = this.now.slice(0, 10);
-    return this.sitePermits.filter((p) => this.isLive(p) && p.validUntil.slice(0, 10) === day).length;
+  get allSelected(): boolean { return this.filtered.length > 0 && this.filtered.every((p) => this.selected.has(p.id)); }
+  toggleAll(on: boolean): void { this.filtered.forEach((p) => (on ? this.selected.add(p.id) : this.selected.delete(p.id))); }
+  toggleRow(id: string, on: boolean): void { if (on) this.selected.add(id); else this.selected.delete(id); }
+
+  // ===== Per-permit figures =====
+
+  pct(p: Permit): number { return p.checklist.length ? Math.round((p.checklist.filter((c) => c.done).length / p.checklist.length) * 100) : 0; }
+  doneCount(p: Permit): number { return p.checklist.filter((c) => c.done).length; }
+  approvalsDone(p: Permit): number { return p.approvals.filter((a) => a.done).length; }
+  docsRequiredMet(p: Permit): number { return Math.min(p.docs.length, 3); }
+  compliant(p: Permit): boolean { return this.pct(p) === 100 && p.docs.length >= 3; }
+  pctClass(n: number): string { return n >= 100 ? 'bar--done' : n >= 60 ? 'bar--mid' : 'bar--low'; }
+
+  get open(): Permit | null { return this.permits.find((p) => p.id === this.openId) ?? null; }
+
+  // ===== Display helpers =====
+
+  statusClass(s: PermitStatus): string { return 'ps--' + s.toLowerCase().replace(/\s+/g, '-'); }
+  fmtDate(s: string): string {
+    if (!s) return '–';
+    const [y, m, d] = s.slice(0, 10).split('-').map(Number);
+    return `${pad(d)}-${['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][m - 1]}-${y}`;
+  }
+  fmt(s: string): string { return s ? `${this.fmtDate(s)}${s.length > 10 ? ' ' + s.slice(11, 16) : ''}` : '–'; }
+  typeIcon(t: string) {
+    return ({ 'Hot Work Permit': Flame, 'Work at Height': Building2, 'Confined Space': ShieldCheck, 'Electrical Permit': Zap, 'Lifting Permit': Hammer } as Record<string, typeof Flame>)[t] ?? FileText;
+  }
+  initials(n: string): string { return n.split(/\s+/).map((w) => w[0]).join('').slice(0, 2).toUpperCase(); }
+
+  /** Compliance ring (r=52). */
+  readonly ringLen = 2 * Math.PI * 52;
+  ring(p: number): number { return this.ringLen * (1 - p / 100); }
+
+  // ===== Open / edit =====
+
+  view_(p: Permit): void {
+    this.openId = p.id;
+    this.tab = 'details';
+    this.editing = false;
+    this.menuFor = '';
+    setTimeout(() => document.getElementById('pm-detail')?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
   }
 
-  /** Permits whose expiry or suspension stops a job stage (no live replacement of the same type yet). */
-  get blocking(): Permit[] {
-    return this.sitePermits.filter((p) => {
-      const s = this.stateOf(p);
-      if (s !== 'Expired' && s !== 'Suspended') return false;
-      return !this.sitePermits.some((o) => o !== p && o.job === p.job && o.stage === p.stage && o.type === p.type && (this.isLive(o) || o.status === 'Awaiting Approval'));
-    });
+  closeDetail(): void { this.openId = null; this.editing = false; }
+
+  edit(p: Permit): void {
+    this.view_(p);
+    this.draft = structuredClone(p);
+    this.editing = true;
   }
 
-  showState(s: PermitState | ''): void {
-    this.tab = 'register';
-    this.state = s;
-    this.job = this.type = this.search = '';
+  saveEdit(): void {
+    const d = this.draft;
+    const p = this.open;
+    if (!d || !p) return void this.showToast('Click Edit to change this permit.', true);
+    if (!d.title.trim() || !d.validFrom || !d.validTo || d.validTo <= d.validFrom) return void this.showToast('Enter a title and a validity end after the start.', true);
+    Object.assign(p, d);
+    this.editing = false;
+    this.draft = null;
+    this.showToast(`${p.id} saved.`);
   }
 
-  showBlocked(): void {
-    const b = this.blocking[0];
-    if (!b) return this.showToast('No jobs are blocked by permits.');
-    this.tab = 'register';
-    this.state = this.job = this.type = this.search = '';
-    this.selectedId = b.id;
+  cancelEdit(): void { this.editing = false; this.draft = null; }
+
+  /** Model the details form edits: the draft while editing, otherwise the permit. */
+  get f(): Permit { return (this.editing && this.draft) || (this.open as Permit); }
+
+  toggleCheck(p: Permit, i: number): void {
+    p.checklist[i].done = !p.checklist[i].done;
+    this.log(p, `${p.checklist[i].item} marked ${p.checklist[i].done ? 'complete' : 'incomplete'}.`);
   }
 
-  // ===== Selection =====
-
-  get selected(): Permit {
-    return this.find(this.selectedId) ?? this.permits[0];
+  setStatus(p: Permit, s: PermitStatus): void {
+    p.status = s;
+    this.menuFor = '';
+    this.log(p, `Status changed to ${s}.`);
+    this.showToast(`${p.id} marked as ${s}.`);
   }
 
-  select(p: Permit): void {
-    this.selectedId = p.id;
+  extend(p: Permit): void {
+    const d = new Date(p.validTo);
+    d.setDate(d.getDate() + 1);
+    p.validTo = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${p.validTo.slice(11, 16)}`;
+    if (p.status === 'Expired' || p.status === 'Expiring Soon') p.status = 'Active';
+    this.log(p, `Extended to ${this.fmt(p.validTo)}.`);
+    this.showToast(`${p.id} extended by one day.`);
   }
 
-  open(p: Permit): void {
-    this.select(p);
-    this.tab = 'register';
-    if (!this.rows.includes(p)) {
-      this.site = p.site;
-      this.state = this.job = this.type = this.search = '';
-    }
+  close(p: Permit): void {
+    if (this.pct(p) < 100) return void this.showToast('Complete the checklist before closing the permit.', true);
+    this.setStatus(p, 'Closed');
   }
 
-  /** Job Authorization Gate for the selected permit's job stage. */
-  gate(p: Permit): GateRow[] {
-    return [
-      { label: 'Permit active', ok: this.isLive(p) },
-      { label: 'Risk assessment approved', ok: p.gate.riskAssessment && p.risk.status === 'Approved' },
-      { label: 'Personnel qualified', ok: p.gate.personnelQualified },
-      { label: 'Equipment calibration valid', ok: p.gate.calibrationValid },
-      { label: 'Required isolations confirmed', ok: p.gate.isolationsConfirmed },
-      { label: 'Supervisor release recorded', ok: p.gate.supervisorRelease },
-    ];
+  clone(p: Permit): void {
+    const next = this.nextId();
+    const copy: Permit = { ...structuredClone(p), id: next, status: 'Draft', checklist: p.checklist.map((c) => ({ ...c, done: false })), activity: [{ at: nowStamp(), by: p.owner, text: `Cloned from ${p.id}.` }] };
+    this.permits = [copy, ...this.permits];
+    this.menuFor = '';
+    this.showToast(`${next} created as a draft copy of ${p.id}.`);
+    this.view_(copy);
   }
 
-  authorized(p: Permit): boolean {
-    return this.gate(p).every((g) => g.ok);
-  }
+  print(): void { window.print(); }
 
-  gateMessage(p: Permit): string {
-    if (this.authorized(p)) return 'Authorized for the approved scope and validity period.';
-    const s = this.stateOf(p);
-    if (s === 'Expired') return 'Not authorized: the permit has expired.';
-    if (s === 'Suspended') return 'Not authorized: the permit is suspended.';
-    if (s === 'Awaiting Approval') return 'Not authorized yet: approvals are pending.';
-    if (s === 'Scheduled') return `Not authorized yet: the permit starts ${p.validFrom.replace('T', ' ')}.`;
-    return `Not authorized: ${this.gate(p).find((g) => !g.ok)!.label.toLowerCase()} is outstanding.`;
-  }
-
-  // ===== Workflow =====
-
-  private log(p: Permit, action: string, note: string): void {
-    HISTORY.unshift({ at: this.now, permit: p.id, action, by: CURRENT_USER, note });
-  }
-
-  openSuspend(p: Permit): void {
-    this.suspendFor = p;
-    this.suspendReason = '';
-  }
-
-  saveSuspend(): void {
-    const p = this.suspendFor;
-    if (!p || !this.suspendReason.trim()) return;
-    p.status = 'Suspended';
-    p.suspendReason = this.suspendReason.trim();
-    this.log(p, 'Suspended', p.suspendReason);
-    this.suspendFor = null;
-    this.showToast(`${p.id} suspended. ${p.job} ${p.stage} is no longer authorized.`, true);
-  }
-
-  resume(p: Permit): void {
-    if (p.validUntil <= this.now) return this.showToast(`${p.id} has expired; request a replacement permit instead.`, true);
-    p.status = 'Approved';
-    p.suspendReason = '';
-    this.log(p, 'Resumed', 'Conditions reviewed; permit reinstated');
-    this.showToast(`${p.id} resumed. Authorization is rechecked at stage start.`);
-  }
-
-  openExtend(p: Permit): void {
-    this.extendFor = p;
-    this.extendError = '';
-    this.extendReason = '';
-    const until = parseLocal(p.validUntil);
-    this.extendUntil = stamp(new Date(until.getTime() + 2 * 3_600_000));
-  }
-
-  saveExtend(): void {
-    const p = this.extendFor;
-    if (!p) return;
-    if (!this.extendUntil || this.extendUntil <= p.validUntil) return void (this.extendError = 'The new end must be after the current end.');
-    if (minutesBetween(p.validUntil, this.extendUntil) > 24 * 60) return void (this.extendError = 'Extensions are limited to 24 hours; request a new permit for longer work.');
-    if (!this.extendReason.trim()) return void (this.extendError = 'Enter the reason for the extension.');
-    p.extension = { until: this.extendUntil, reason: this.extendReason.trim(), requestedBy: CURRENT_USER, at: this.now };
-    this.log(p, 'Extension requested', `To ${this.extendUntil.replace('T', ' ')}: ${p.extension.reason}`);
-    this.extendFor = null;
-    this.showToast(`Extension for ${p.id} sent for approval (Approvals tab).`);
-  }
-
-  decideExtension(p: Permit, ok: boolean): void {
-    const e = p.extension;
-    if (!e) return;
-    if (ok && p.validUntil <= this.now) {
-      p.extension = null;
-      this.log(p, 'Extension rejected', 'Permit expired before approval');
-      return this.showToast(`${p.id} expired before approval. Expired permits cannot be extended.`, true);
-    }
-    if (ok) p.validUntil = e.until;
-    p.extension = null;
-    this.log(p, ok ? 'Extension approved' : 'Extension rejected', ok ? `Valid until ${e.until.replace('T', ' ')}` : e.reason);
-    this.showToast(ok ? `${p.id} extended to ${e.until.replace('T', ' ')}.` : `Extension for ${p.id} rejected.`);
-  }
-
-  get pendingSteps(): { permit: Permit; step: string }[] {
-    return this.sitePermits
-      .filter((p) => p.status === 'Awaiting Approval')
-      .flatMap((permit) => {
-        // Steps are approved in order: show only the first pending one
-        const next = permit.approvals.find((a) => a.status === 'Pending');
-        return next ? [{ permit, step: next.step }] : [];
-      });
-  }
-
-  get pendingExtensions(): Permit[] {
-    return this.sitePermits.filter((p) => p.extension);
-  }
-
-  decideStep(p: Permit, step: string, ok: boolean): void {
-    const a = p.approvals.find((x) => x.step === step);
-    if (!a) return;
-    a.status = ok ? 'Approved' : 'Rejected';
-    a.by = CURRENT_USER;
-    a.at = this.now;
-    if (!ok) {
-      p.status = 'Rejected';
-      this.log(p, 'Rejected', `${step} rejected`);
-      return this.showToast(`${p.id} rejected at ${step}.`, true);
-    }
-    if (step === 'Safety Review') p.risk = { ...p.risk, status: 'Approved', reviewedBy: CURRENT_USER };
-    this.log(p, step, 'Approved');
-    if (p.approvals.every((x) => x.status === 'Approved')) {
-      p.status = 'Approved';
-      p.gate.supervisorRelease = true;
-      this.log(p, 'Approved', 'All approvals complete');
-      this.showToast(`${p.id} approved. ${this.isLive(p) ? 'It is active now.' : 'It becomes active at ' + p.validFrom.replace('T', ' ') + '.'}`);
-    } else {
-      this.showToast(`${step} approved for ${p.id}.`);
-    }
-  }
-
-  closePermit(p: Permit): void {
-    const open = p.checklist.filter((c) => !this.resultOk(c.result));
-    if (open.length) return this.showToast(`Complete the checklist before closing: ${open.map((c) => c.requirement).join(', ')}.`, true);
-    p.status = 'Closed';
-    this.log(p, 'Closed', 'Handback checks complete');
-    this.showToast(`${p.id} closed after handback checks.`);
-  }
-
-  // ===== Checklist & evidence =====
-
-  completeItem(p: Permit, c: ChecklistItem): void {
-    c.result = 'Complete';
-    this.log(p, 'Checklist', `${c.requirement} marked complete`);
-  }
-
-  attachEvidence(p: Permit, c: ChecklistItem, event: Event): void {
-    const input = event.target as HTMLInputElement;
+  addDoc(p: Permit, e: Event): void {
+    const input = e.target as HTMLInputElement;
     const file = input.files?.[0];
     input.value = '';
     if (!file) return;
-    c.evidence = file.name;
-    c.result = 'Valid';
-    p.evidence = [...p.evidence, { kind: c.requirement, ref: file.name, validTo: '' }];
-    if (/calibration|inspection|certificate/i.test(c.requirement)) p.gate.calibrationValid = true;
-    this.log(p, 'Evidence', `${file.name} attached for ${c.requirement}`);
-    this.showToast(`${file.name} attached to ${p.id}.`);
+    p.docs = [...p.docs, { name: file.name, size: file.size > 1_048_576 ? `${(file.size / 1_048_576).toFixed(1)} MB` : `${Math.max(1, Math.round(file.size / 1024))} KB` }];
+    this.log(p, `${file.name} uploaded.`);
+    this.showToast(`${file.name} added to ${p.id}.`);
   }
 
-  evidenceState(e: Evidence): 'No expiry' | 'Valid' | 'Expiring' | 'Expired' {
-    if (!e.validTo) return 'No expiry';
-    const today = this.now.slice(0, 10);
-    if (e.validTo < today) return 'Expired';
-    return minutesBetween(today, e.validTo) <= 30 * 24 * 60 ? 'Expiring' : 'Valid';
+  removeDoc(p: Permit, i: number): void { p.docs = p.docs.filter((_, k) => k !== i); }
+
+  private log(p: Permit, text: string): void { p.activity = [{ at: nowStamp(), by: p.owner, text }, ...p.activity]; }
+
+  toggleMenu(id: string, e: Event): void { e.stopPropagation(); this.menuFor = this.menuFor === id ? '' : id; }
+
+  // ===== New permit =====
+
+  private blankForm() {
+    return { title: '', type: TYPES[0], category: CATEGORIES[0], job: '', location: LOCATIONS[0], validFrom: '', validTo: '', owner: OWNERS[0], description: '' };
   }
 
-  get evidenceRows(): { permit: Permit; evidence: Evidence }[] {
-    return this.sitePermits.flatMap((permit) => permit.evidence.map((evidence) => ({ permit, evidence })));
+  private nextId(): string {
+    const n = Math.max(0, ...this.permits.map((p) => Number(p.id.split('-')[2]) || 0)) + 1;
+    return `PRM-2026-${String(n).padStart(4, '0')}`;
   }
 
-  get missingItems(): { permit: Permit; item: ChecklistItem }[] {
-    return this.sitePermits.filter((p) => p.status !== 'Closed').flatMap((permit) => permit.checklist.filter((c) => c.result === 'Missing').map((item) => ({ permit, item })));
+  openDialog(): void {
+    this.form = this.blankForm();
+    this.showErrors = false;
+    this.dialogOpen = true;
   }
 
-  // ===== Requirements =====
-
-  /** Requirements per permit type, with how many open permits of that type meet each one. */
-  get requirementsByType(): { type: string; permits: number; items: { requirement: string; met: number }[] }[] {
-    return this.types.map((type) => {
-      const list = this.sitePermits.filter((p) => p.type === type && p.status !== 'Closed' && p.status !== 'Rejected');
-      const names = [...new Set(this.permits.filter((p) => p.type === type).flatMap((p) => p.checklist.map((c) => c.requirement)))];
-      return {
-        type,
-        permits: list.length,
-        items: names.map((requirement) => ({ requirement, met: list.filter((p) => p.checklist.some((c) => c.requirement === requirement && this.resultOk(c.result))).length })),
-      };
+  savePermit(): void {
+    const f = this.form;
+    this.showErrors = true;
+    if (!f.title.trim() || !f.job.trim() || !f.validFrom || !f.validTo || f.validTo <= f.validFrom) return;
+    const p = permit({
+      id: this.nextId(), title: f.title.trim(), type: f.type, category: f.category, job: f.job.trim().toUpperCase(), jobTitle: f.title.trim(), location: f.location,
+      validFrom: f.validFrom, validTo: f.validTo, status: 'Draft', owner: f.owner, description: f.description.trim() || f.title.trim(), done: 0,
     });
-  }
-
-  // ===== History =====
-
-  get history(): PermitEvent[] {
-    const ids = new Set(this.sitePermits.map((p) => p.id));
-    return HISTORY.filter((h) => ids.has(h.permit));
-  }
-
-  // ===== Request permit =====
-
-  openRequest(from?: Permit): void {
-    this.requestError = '';
-    const now = parseLocal(this.now);
-    const start = stamp(new Date(now.getFullYear(), now.getMonth(), now.getDate(), now.getHours() + 1, 0));
-    const end = stamp(new Date(parseLocal(start).getTime() + 8 * 3_600_000));
-    this.requestForm = {
-      type: from?.type ?? this.types[0] ?? '', job: from?.job ?? '', stage: from?.stage ?? '', location: from?.location ?? '', owner: from?.owner ?? CURRENT_USER,
-      validFrom: start, validUntil: end, scope: from ? from.scope : '', replaces: from?.id ?? '',
-    };
-  }
-
-  saveRequest(): void {
-    const f = this.requestForm;
-    if (!f) return;
-    if (!f.job.trim() || !f.stage.trim() || !f.location.trim()) return void (this.requestError = 'Enter the job order, stage and location.');
-    if (!f.validFrom || !f.validUntil || f.validUntil <= f.validFrom) return void (this.requestError = 'The validity end must be after the start.');
-    if (f.validUntil <= this.now) return void (this.requestError = 'The validity period has already ended.');
-    const template = this.permits.find((p) => p.type === f.type);
-    const n = Math.max(0, ...this.permits.map((p) => Number(p.id.slice(4)) || 0)) + 1;
-    const id = `PTW-${String(n).padStart(5, '0')}`;
-    const permit: Permit = {
-      id, type: f.type, site: this.site, job: f.job.trim().toUpperCase(), stage: f.stage.trim(), asset: '', location: f.location.trim(), owner: f.owner.trim() || CURRENT_USER,
-      issuingAuthority: template?.issuingAuthority ?? 'Safety Supervisor', validFrom: f.validFrom, validUntil: f.validUntil, status: 'Awaiting Approval',
-      scope: f.scope.trim() || `${f.type} for ${f.job.trim().toUpperCase()} (${f.stage.trim()}).`, precautions: [...(template?.precautions ?? [])],
-      approvals: [
-        { step: 'Safety Review', status: 'Pending', by: '', at: '' },
-        { step: 'Operations Release', status: 'Pending', by: '', at: '' },
-      ],
-      evidence: [],
-      checklist: (template?.checklist ?? []).map((c) => ({ ...c, evidence: '', result: 'Pending' as CheckResult })),
-      gate: { riskAssessment: true, personnelQualified: true, calibrationValid: true, isolationsConfirmed: true, supervisorRelease: false },
-      risk: { ref: `RA-${String(n).padStart(5, '0')}`, hazards: [...(template?.risk.hazards ?? [])], controls: [...(template?.risk.controls ?? [])], rating: template?.risk.rating ?? 'Medium', status: 'Pending', reviewedBy: '' },
-      extension: null, suspendReason: '', replaces: f.replaces,
-    };
-    this.permits.push(permit);
-    this.log(permit, 'Requested', f.replaces ? `Replacement for ${f.replaces}` : `${f.type} for ${permit.job}`);
-    this.requestForm = null;
-    this.tab = 'register';
-    this.state = this.job = this.type = this.search = '';
-    this.selectedId = id;
-    this.showToast(`${id} requested and sent for safety review.`);
+    p.approvals = p.approvals.map((a, i) => ({ ...a, done: i === 0 }));
+    p.docs = [];
+    this.permits = [p, ...this.permits];
+    this.dialogOpen = false;
+    this.showToast(`${p.id} created as a draft.`);
+    this.view_(p);
   }
 
   // ===== Export =====
 
-  export(): void {
-    const rows = this.rows.map((p) => ({
-      Permit: p.id, Type: p.type, Site: p.site, Job: p.job, Stage: p.stage, Location: p.location, Owner: p.owner, 'Issuing Authority': p.issuingAuthority,
-      'Valid From': p.validFrom.replace('T', ' '), 'Valid Until': p.validUntil.replace('T', ' '), Status: this.stateOf(p), Authorized: this.authorized(p) ? 'Yes' : 'No',
-      'Open Checklist Items': p.checklist.filter((c) => !this.resultOk(c.result)).map((c) => c.requirement).join('; '),
-    }));
-    const book = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(book, XLSX.utils.json_to_sheet(rows), 'Permits');
-    XLSX.writeFile(book, `Permits_${this.site.replace(/\s+/g, '_')}_${this.now.slice(0, 10)}.xlsx`);
+  exportCsv(): void {
+    const head = ['Permit No', 'Title', 'Type', 'Category', 'Job', 'Location', 'Valid From', 'Valid To', 'Status', 'Compliance %'];
+    const rows = this.filtered.map((p) => [p.id, p.title, p.type, p.category, p.job, p.location, p.validFrom, p.validTo, p.status, this.pct(p)]);
+    const csv = [head, ...rows].map((r) => r.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(',')).join('\n');
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }));
+    a.download = 'permits.csv';
+    a.click();
+    URL.revokeObjectURL(a.href);
   }
 
+  @HostListener('document:click')
+  onDocClick(): void { this.menuFor = ''; }
+
   @HostListener('document:keydown.escape')
-  onEscape(): void {
-    this.requestForm = this.suspendFor = this.extendFor = this.evidenceView = null;
-  }
+  onEscape(): void { this.dialogOpen = false; this.menuFor = ''; }
 
   private showToast(message: string, error = false): void {
     this.toast = message;
     this.toastError = error;
     clearTimeout(this.toastTimer);
-    this.toastTimer = setTimeout(() => (this.toast = ''), 4500);
+    this.toastTimer = setTimeout(() => (this.toast = ''), 4000);
   }
+}
+
+function pad(n: number): string { return String(n).padStart(2, '0'); }
+function nowStamp(): string {
+  const d = new Date();
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }

@@ -1,0 +1,340 @@
+<section class="jm-page">
+  <div class="jm-head wip-head">
+    <span class="jm-head-icon"><lucide-icon [img]="icons.Calculator" [size]="26"></lucide-icon></span>
+    <div class="grow">
+      <h1>Job Costing</h1>
+      <p class="subtitle">Cost per job – material, labour, machine, overhead and rework / scrap – estimated (standard) vs actual.</p>
+    </div>
+    <div class="jc-head-actions">
+      <button type="button" class="btn btn-outline" (click)="exportCsv()"><lucide-icon [img]="icons.Download" [size]="18"></lucide-icon>Export</button>
+      <button type="button" class="btn btn-primary" (click)="recalcAll()"><lucide-icon [img]="icons.RefreshCw" [size]="18"></lucide-icon>Recalculate</button>
+    </div>
+    <div class="wip-kpis">
+      <div class="kpi"><span class="kpi-ic kpi-ic--blue"><lucide-icon [img]="icons.Wallet" [size]="22"></lucide-icon></span><div><strong>{{ inr(kpi().actual) }}</strong><span>Total Actual Cost (to date)</span></div></div>
+      <div class="kpi"><span class="kpi-ic kpi-ic--blue"><lucide-icon [img]="icons.Calculator" [size]="22"></lucide-icon></span><div><strong>{{ inr(kpi().est) }}</strong><span>Estimated Cost (standard)</span></div></div>
+      <div class="kpi"><span class="kpi-ic" [ngClass]="kpi().variance > 0 ? 'kpi-ic--red' : 'kpi-ic--green'"><lucide-icon [img]="kpi().variance > 0 ? icons.TrendingUp : icons.TrendingDown" [size]="22"></lucide-icon></span><div><strong [ngClass]="varClass(kpi().variance)">{{ signed(kpi().variance) }}</strong><span>Variance at completion · {{ pctS(kpi().variancePct) }}</span></div></div>
+      <div class="kpi"><span class="kpi-ic kpi-ic--blue"><lucide-icon [img]="icons.Coins" [size]="22"></lucide-icon></span><div><strong>INR {{ aed2(kpi().avgCpu) }}</strong><span>Avg Cost / Unit · std INR {{ aed2(kpi().avgStdCpu) }}</span></div></div>
+      <div class="kpi"><span class="kpi-ic kpi-ic--red"><lucide-icon [img]="icons.TriangleAlert" [size]="22"></lucide-icon></span><div><strong>{{ kpi().over }}</strong><span>Jobs Over Budget (&gt; 5%)</span></div></div>
+      <div class="kpi"><span class="kpi-ic kpi-ic--amber"><lucide-icon [img]="icons.Recycle" [size]="22"></lucide-icon></span><div><strong>{{ inr(kpi().copq) }}</strong><span>Cost of Poor Quality · rework {{ short(kpi().rework) }} + scrap {{ short(kpi().scrap) }}</span></div></div>
+    </div>
+  </div>
+
+  <!-- Filters -->
+  <div class="card filters">
+    <label class="filter"><span>Job</span><select [ngModel]="fJob()" (ngModelChange)="fJob.set($event)" name="job"><option value="">All Jobs</option>@for (j of jobs; track j.code) {<option [value]="j.code">{{ j.code }}</option>}</select></label>
+    <label class="filter"><span>Status</span><select [ngModel]="fStatus()" (ngModelChange)="fStatus.set($event)" name="st"><option value="">All Statuses</option>@for (s of statuses; track s) {<option [value]="s">{{ s }}</option>}</select></label>
+    <label class="filter"><span>Work Center</span><select [ngModel]="fWc()" (ngModelChange)="fWc.set($event)" name="wc"><option value="">All Work Centers</option>@for (w of workCenters; track w.code) {<option [value]="w.code">{{ w.code }} – {{ w.name }}</option>}</select></label>
+    <label class="filter"><span>Period</span><select [ngModel]="fPeriod()" (ngModelChange)="fPeriod.set($event)" name="pd"><option value="">All Periods</option>@for (p of periods; track p) {<option [value]="p">{{ p }}</option>}</select></label>
+    <label class="filter"><span>Variance Band</span><select [ngModel]="fBand()" (ngModelChange)="fBand.set($event)" name="band"><option value="">All</option>@for (b of bands; track b) {<option [value]="b">{{ b === 'On budget' ? 'On budget (±5%)' : b + ' budget' }}</option>}</select></label>
+    <label class="search"><input class="control" [ngModel]="search()" (ngModelChange)="search.set($event)" name="q" placeholder="Search job / product / template..." /><lucide-icon [img]="icons.Search" [size]="18"></lucide-icon></label>
+    <button type="button" class="link-btn" (click)="resetFilters()"><lucide-icon [img]="icons.RotateCcw" [size]="16"></lucide-icon>Reset</button>
+    <span class="grow"></span>
+    <span class="jc-calc">Last calculated <b>{{ lastCalc() }}</b> <span class="src src--be">BE</span> · INR</span>
+  </div>
+
+  <!-- Job cost table -->
+  <div class="card jc-card">
+    <div class="jc-head">
+      <h3><lucide-icon [img]="icons.Layers" [size]="18"></lucide-icon>Job Cost Summary</h3>
+      <span class="grow"></span>
+      <span class="muted">{{ rows().length }} job(s) · EAC = actual to date + remaining estimate · variance = EAC − estimate</span>
+    </div>
+    <div class="table-card">
+      <table class="jm-table jc-table">
+        <thead>
+          <tr>
+            <th>Job</th><th>Product / Template</th><th class="num">Qty Planned / Done</th><th class="num">Estimated <span class="src src--be">BE</span></th>
+            <th class="num">Actual to Date <span class="src src--be">BE</span></th><th class="num">Committed / Remaining <span class="src src--ext">EXT</span></th>
+            <th class="num">EAC</th><th>Variance</th><th class="num">Cost / Unit</th><th>% Complete</th><th class="actions-h">Actions</th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (r of rows(); track r.code) {
+            <tr class="is-click" [class.is-over]="r.band === 'Over'" (click)="view(r.code)">
+              <td>
+                <a class="link">{{ r.code }}</a>@if (r.ext) { <span class="src src--ext" [title]="r.ext">EXT</span>}
+                <small class="block muted-inline">{{ r.name }}</small>
+                <span class="status" [ngClass]="stClass(r.jobStatus)">{{ r.jobStatus }}</span> <span class="cs" [ngClass]="costClass(r.c.status)">{{ r.c.status }}</span>
+              </td>
+              <td><strong>{{ r.product }}</strong><small class="block muted-inline">{{ r.templateCode }} · {{ r.templateName }}</small></td>
+              <td class="num">{{ qty(r.plannedQty) }} / {{ qty(r.c.completedQty) }}<small class="block muted-inline">{{ r.uom }}</small></td>
+              <td class="num">{{ inr(r.budget) }}</td>
+              <td class="num"><strong>{{ inr(r.actual) }}</strong></td>
+              <td class="num">{{ inr(r.c.committed) }}<small class="block muted-inline">rem. {{ inr(r.remaining) }}</small></td>
+              <td class="num"><strong>{{ inr(r.eac) }}</strong></td>
+              <td><span class="vb" [ngClass]="bandClass(r.band)">{{ signed(r.variance) }} · {{ pctS(r.variancePct) }}</span></td>
+              <td class="num">@if (r.cpu !== null) {INR {{ aed2(r.cpu || 0) }}} @else {–}<small class="block muted-inline">std {{ aed2(r.stdCpu) }} / {{ r.uom }}</small></td>
+              <td><span class="pbar"><span class="pbar-track"><span class="pbar-fill" [style.width.%]="r.c.pctComplete"></span></span>{{ r.c.pctComplete }}%</span></td>
+              <td class="actions" (click)="$event.stopPropagation()">
+                <button type="button" class="icon-btn" (click)="view(r.code)" aria-label="View cost detail" title="View cost detail"><lucide-icon [img]="icons.Eye" [size]="16"></lucide-icon></button>
+                <button type="button" class="icon-btn" (click)="toggleLock(r)" [disabled]="r.c.status === 'Posted'" [attr.aria-label]="r.c.status === 'Open' ? 'Lock / close job cost' : 'Reopen job cost'" [title]="r.c.status === 'Open' ? 'Lock / close job cost' : 'Reopen job cost'"><lucide-icon [img]="r.c.status === 'Open' ? icons.Lock : icons.LockOpen" [size]="16"></lucide-icon></button>
+                <button type="button" class="icon-btn" (click)="postErp(r)" [disabled]="r.c.status !== 'Locked'" aria-label="Post to ERP" title="Post to ERP (lock first)"><lucide-icon [img]="icons.Send" [size]="16"></lucide-icon></button>
+              </td>
+            </tr>
+          } @empty {
+            <tr><td colspan="11" class="empty">No jobs match the filters.</td></tr>
+          }
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <p class="jc-note"><lucide-icon [img]="icons.Info" [size]="14"></lucide-icon>
+    Data sources:
+    <span class="src src--fe">FE</span> user entered (labour bookings, rework / scrap) ·
+    <span class="src src--be">BE</span> calculated by WIP (estimates, actual roll-up, overhead absorption, EAC, variances) ·
+    <span class="src src--fd">FD</span> field device (machine run hours, time clock) ·
+    <span class="src src--cm">CM</span> other Asset360 module (Job Master, Process Routing, Material Consumption, Asset Master rates) ·
+    <span class="src src--ext">EXT</span> ERP / MES (prices, open POs, postings).
+  </p>
+
+  <!-- Job detail drawer -->
+  @if (open(); as o) {
+    <div class="jc-overlay" (click)="close()"></div>
+    <aside class="jc-drawer" role="dialog" aria-modal="true" aria-labelledby="jc-title">
+      <div class="jc-drawer-head">
+        <span class="jm-head-icon jc-drawer-ic"><lucide-icon [img]="icons.Calculator" [size]="22"></lucide-icon></span>
+        <div class="grow">
+          <h2 id="jc-title">{{ o.code }} · {{ o.name }}</h2>
+          <p class="muted">{{ o.product }} · {{ o.templateCode }} {{ o.templateName }} · {{ o.workCenter }} · {{ o.c.period }}</p>
+        </div>
+        <button type="button" class="icon-btn" (click)="close()" aria-label="Close"><lucide-icon [img]="icons.X" [size]="20"></lucide-icon></button>
+      </div>
+      <div class="jc-tags">
+        <span class="status" [ngClass]="stClass(o.jobStatus)">{{ o.jobStatus }}</span>
+        <span class="cs" [ngClass]="costClass(o.c.status)">Cost {{ o.c.status }}@if (o.c.erpDoc) { · {{ o.c.erpDoc }}}</span>
+        <span class="vb" [ngClass]="bandClass(o.band)">{{ o.band === 'On budget' ? 'On budget' : o.band + ' budget' }} {{ pctS(o.variancePct) }}</span>
+        <span class="muted-inline">Last calculated {{ o.c.lastCalc }}</span>
+        <span class="grow"></span>
+        <button type="button" class="btn btn-outline btn-xs" (click)="recalcOne(o.code)" [disabled]="o.c.status !== 'Open'"><lucide-icon [img]="icons.RefreshCw" [size]="14"></lucide-icon>Recalculate</button>
+        <button type="button" class="btn btn-outline btn-xs" (click)="toggleLock(o)" [disabled]="o.c.status === 'Posted'"><lucide-icon [img]="o.c.status === 'Open' ? icons.Lock : icons.LockOpen" [size]="14"></lucide-icon>{{ o.c.status === 'Open' ? 'Lock / Close' : 'Reopen' }}</button>
+        <button type="button" class="btn btn-primary btn-xs" (click)="postErp(o)" [disabled]="o.c.status !== 'Locked'"><lucide-icon [img]="icons.Send" [size]="14"></lucide-icon>Post to ERP</button>
+      </div>
+
+      <div class="jc-sum">
+        <div><span>Estimated</span><b>{{ inr(o.budget) }}</b></div>
+        <div><span>Std for work done</span><b>{{ inr(o.std) }}</b></div>
+        <div><span>Actual to date</span><b>{{ inr(o.actual) }}</b></div>
+        <div><span>Remaining</span><b>{{ inr(o.remaining) }}</b></div>
+        <div><span>EAC</span><b>{{ inr(o.eac) }}</b></div>
+        <div><span>Variance</span><b [ngClass]="varClass(o.variance)">{{ signed(o.variance) }}</b></div>
+      </div>
+
+      <div class="jc-tabs-wrap">
+        <div class="tabs" role="tablist">
+          <button type="button" class="tab" [class.is-active]="tab() === 'breakdown'" (click)="tab.set('breakdown')">Breakdown</button>
+          <button type="button" class="tab" [class.is-active]="tab() === 'lines'" (click)="tab.set('lines')">Cost Lines</button>
+          <button type="button" class="tab" [class.is-active]="tab() === 'variance'" (click)="tab.set('variance')">Variance &amp; Trend</button>
+        </div>
+      </div>
+
+      <div class="jc-drawer-body">
+        @switch (tab()) {
+          @case ('breakdown') {
+            <div class="panel">
+              <h3><lucide-icon [img]="icons.ChartColumn" [size]="17"></lucide-icon>Cost by Element – Estimated vs Actual</h3>
+              <div class="stk">
+                @for (b of stacks(); track b.label) {
+                  <div class="stk-row">
+                    <span class="stk-lbl">{{ b.label }}</span>
+                    <span class="stk-bar" [title]="b.label + ': ' + inr(b.total)">
+                      @for (s of b.segs; track s.el) {<span class="stk-seg" [ngClass]="elClass(s.el)" [style.width.%]="s.w" [title]="s.el + ': ' + inr(s.v)"></span>}
+                    </span>
+                    <span class="stk-val">{{ inr(b.total) }}</span>
+                  </div>
+                }
+              </div>
+              <div class="legend">@for (el of elements; track el) {<span><i class="sw" [ngClass]="elClass(el)"></i>{{ el }}</span>}</div>
+              <div class="table-card">
+                <table class="jm-table jc-sm">
+                  <thead><tr><th>Element</th><th class="num">Estimate</th><th class="num">Std (work done)</th><th class="num">Actual</th><th class="num">Variance</th><th class="num">EAC</th></tr></thead>
+                  <tbody>
+                    @for (e of o.elems; track e.el) {
+                      <tr>
+                        <td><i class="sw" [ngClass]="elClass(e.el)"></i>{{ e.el }} @for (d of elementSource[e.el]; track d) {<span class="src" [ngClass]="'src--' + d.toLowerCase()">{{ d }}</span> }</td>
+                        <td class="num">{{ inr(e.budget) }}</td><td class="num">{{ inr(e.std) }}</td><td class="num"><strong>{{ inr(e.actual) }}</strong></td>
+                        <td class="num" [ngClass]="varClass(e.variance)">{{ signed(e.variance) }}</td><td class="num">{{ inr(e.eac) }}</td>
+                      </tr>
+                    }
+                  </tbody>
+                  <tfoot><tr><td>Total</td><td class="num">{{ inr(o.budget) }}</td><td class="num">{{ inr(o.std) }}</td><td class="num">{{ inr(o.actual) }}</td><td class="num" [ngClass]="varClass(o.actual - o.std)">{{ signed(o.actual - o.std) }}</td><td class="num">{{ inr(o.eac) }}</td></tr></tfoot>
+                </table>
+              </div>
+            </div>
+
+            <div class="panel">
+              <h3><lucide-icon [img]="icons.Factory" [size]="17"></lucide-icon>Cost by Process Stage <span class="src src--be">BE</span></h3>
+              <div class="table-card">
+                <table class="jm-table jc-sm">
+                  <thead><tr><th>Stage</th><th class="num">Std (work done)</th><th class="num">Actual</th><th class="num">Variance</th><th>Share of actual</th></tr></thead>
+                  <tbody>
+                    @for (s of o.stages; track s.stage) {
+                      <tr>
+                        <td>{{ s.stage }}</td><td class="num">{{ inr(s.std) }}</td><td class="num">{{ inr(s.actual) }}</td>
+                        <td class="num" [ngClass]="varClass(s.actual - s.std)">{{ signed(s.actual - s.std) }}</td>
+                        <td><span class="share"><span [style.width.%]="o.actual ? (s.actual / o.actual) * 100 : 0"></span></span></td>
+                      </tr>
+                    }
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            <div class="panel">
+              <h3><lucide-icon [img]="icons.Scale" [size]="17"></lucide-icon>Overhead Allocation <span class="src src--be">BE</span></h3>
+              <dl class="kv kv--sm">
+                <dt>Cost pool</dt><dd>{{ o.c.overhead.pool }}</dd>
+                <dt>Allocation basis</dt><dd>{{ o.c.overhead.basis }}</dd>
+                <dt>Rate (std → actual)</dt><dd>INR {{ aed2(o.c.overhead.stdRate) }} → INR {{ aed2(o.c.overhead.rate) }} / h</dd>
+                <dt>Basis hours (std → actual)</dt><dd>{{ qty(o.ohStdBase) }} h → {{ qty(o.ohBase) }} h</dd>
+                <dt>Absorbed to date</dt><dd><strong>{{ inr(o.elems[3].actual) }}</strong> (std {{ inr(o.elems[3].std) }})</dd>
+              </dl>
+            </div>
+          }
+
+          @case ('lines') {
+            <div class="panel">
+              <div class="jc-ph">
+                <h3><lucide-icon [img]="icons.Package" [size]="17"></lucide-icon>Material <span class="src src--cm">CM</span><span class="src src--ext">EXT</span></h3>
+                <a class="link-btn" routerLink="/wip-operations/material-consumption" [queryParams]="{ job: o.code }"><lucide-icon [img]="icons.ExternalLink" [size]="14"></lucide-icon>Open in Material Consumption</a>
+              </div>
+              <div class="table-card">
+                <table class="jm-table jc-sm">
+                  <thead><tr><th>Item</th><th>Stage</th><th class="num">Std Qty</th><th class="num">Issued</th><th class="num">Price (std → act)</th><th class="num">Cost</th><th class="num">Variance</th></tr></thead>
+                  <tbody>
+                    @for (m of o.mats; track m.l.item) {
+                      <tr>
+                        <td><strong>{{ m.l.item }}</strong><small class="block muted-inline">{{ m.l.desc }}</small></td>
+                        <td>{{ m.l.stage }}</td>
+                        <td class="num">{{ qty(m.r.stdQty) }} {{ m.l.uom }}</td>
+                        <td class="num" [ngClass]="varClass(m.l.actQty - m.r.stdQty)">{{ qty(m.l.actQty) }} {{ m.l.uom }}</td>
+                        <td class="num">{{ aed2(m.l.stdPrice) }} → {{ aed2(m.l.actPrice) }}</td>
+                        <td class="num">{{ inr(m.r.actual) }}</td>
+                        <td class="num" [ngClass]="varClass(m.r.actual - m.r.std)">{{ signed(m.r.actual - m.r.std) }}</td>
+                      </tr>
+                    }
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            <div class="panel">
+              <h3><lucide-icon [img]="icons.Users" [size]="17"></lucide-icon>Labour <span class="src src--fe">FE</span><span class="src src--fd">FD</span></h3>
+              <div class="table-card">
+                <table class="jm-table jc-sm">
+                  <thead><tr><th>Operator</th><th>Stage</th><th class="num">Std Hours</th><th class="num">Hours</th><th class="num">Rate (std → act)</th><th class="num">Cost</th><th class="num">Variance</th></tr></thead>
+                  <tbody>
+                    @for (m of o.labs; track m.l.operator + m.l.stage) {
+                      <tr>
+                        <td><strong>{{ m.l.operator }}</strong><small class="block muted-inline">{{ m.l.role }}</small></td>
+                        <td>{{ m.l.stage }}</td>
+                        <td class="num">{{ qty(m.r.stdQty) }} h</td>
+                        <td class="num" [ngClass]="varClass(m.l.hours - m.r.stdQty)">{{ qty(m.l.hours) }} h</td>
+                        <td class="num">{{ aed2(m.l.stdRate) }} → {{ aed2(m.l.rate) }}</td>
+                        <td class="num">{{ inr(m.r.actual) }}</td>
+                        <td class="num" [ngClass]="varClass(m.r.actual - m.r.std)">{{ signed(m.r.actual - m.r.std) }}</td>
+                      </tr>
+                    }
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            <div class="panel">
+              <h3><lucide-icon [img]="icons.Cog" [size]="17"></lucide-icon>Machine / Asset Hours × Rate <span class="src src--fd">FD</span><span class="src src--cm">CM</span></h3>
+              <div class="table-card">
+                <table class="jm-table jc-sm">
+                  <thead><tr><th>Asset</th><th>Stage</th><th class="num">Std Hours</th><th class="num">Run Hours</th><th class="num">Rate (std → act)</th><th class="num">Cost</th><th class="num">Variance</th></tr></thead>
+                  <tbody>
+                    @for (m of o.macs; track m.l.assetId) {
+                      <tr>
+                        <td><strong>{{ m.l.assetId }}</strong><small class="block muted-inline">{{ m.l.name }}</small></td>
+                        <td>{{ m.l.stage }}</td>
+                        <td class="num">{{ qty(m.r.stdQty) }} h</td>
+                        <td class="num" [ngClass]="varClass(m.l.hours - m.r.stdQty)">{{ qty(m.l.hours) }} h</td>
+                        <td class="num">{{ aed2(m.l.stdRate) }} → {{ aed2(m.l.rate) }}</td>
+                        <td class="num">{{ inr(m.r.actual) }}</td>
+                        <td class="num" [ngClass]="varClass(m.r.actual - m.r.std)">{{ signed(m.r.actual - m.r.std) }}</td>
+                      </tr>
+                    }
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            <div class="panel">
+              <h3><lucide-icon [img]="icons.Recycle" [size]="17"></lucide-icon>Rework &amp; Scrap <span class="src src--fe">FE</span><span class="src src--be">BE</span></h3>
+              <div class="table-card">
+                <table class="jm-table jc-sm">
+                  <thead><tr><th>Type</th><th>Reference</th><th>Stage</th><th class="num">Qty</th><th class="num">Cost</th><th>Reason</th></tr></thead>
+                  <tbody>
+                    @for (x of o.c.losses; track x.ref) {
+                      <tr>
+                        <td><span class="cs" [ngClass]="x.kind === 'Scrap' ? 'cs--scrap' : 'cs--rework'">{{ x.kind }}</span></td>
+                        <td><strong>{{ x.ref }}</strong></td><td>{{ x.stage }}</td><td class="num">{{ qty(x.qty) }}</td><td class="num">{{ inr(x.cost) }}</td><td class="wrap">{{ x.reason }}</td>
+                      </tr>
+                    } @empty {
+                      <tr><td colspan="6" class="empty">No rework or scrap booked against this job.</td></tr>
+                    }
+                  </tbody>
+                </table>
+              </div>
+              <p class="muted">Allowance in estimate {{ inr(o.c.qualityAllowance) }} · cost of poor quality to date <strong>{{ inr(o.copq) }}</strong></p>
+            </div>
+          }
+
+          @case ('variance') {
+            <div class="panel">
+              <h3><lucide-icon [img]="icons.Scale" [size]="17"></lucide-icon>Variance Analysis – Price vs Usage / Efficiency <span class="src src--be">BE</span></h3>
+              <div class="table-card">
+                <table class="jm-table jc-sm jc-var">
+                  <thead><tr><th>Element</th><th class="num">Price / Rate</th><th class="num">Usage / Efficiency</th><th class="num">Total</th><th class="dv-h">Favourable ◂ ▸ Adverse</th></tr></thead>
+                  <tbody>
+                    @for (e of o.elems; track e.el) {
+                      <tr>
+                        <td><i class="sw" [ngClass]="elClass(e.el)"></i>{{ e.el }}</td>
+                        <td class="num" [ngClass]="varClass(e.price)">{{ signed(e.price) }}<small class="block muted-inline">{{ priceLabel(e.el) }}</small></td>
+                        <td class="num" [ngClass]="varClass(e.usage)">{{ signed(e.usage) }}<small class="block muted-inline">{{ usageLabel(e.el) }}</small></td>
+                        <td class="num" [ngClass]="varClass(e.variance)"><strong>{{ signed(e.variance) }}</strong></td>
+                        <td>
+                          <span class="dv" [title]="priceLabel(e.el) + ' ' + signed(e.price)"><i [class.neg]="e.price < 0" [style.left.%]="divLeft(e.price)" [style.width.%]="divWidth(e.price)"></i></span>
+                          <span class="dv dv--u" [title]="usageLabel(e.el) + ' ' + signed(e.usage)"><i [class.neg]="e.usage < 0" [style.left.%]="divLeft(e.usage)" [style.width.%]="divWidth(e.usage)"></i></span>
+                        </td>
+                      </tr>
+                    }
+                  </tbody>
+                </table>
+              </div>
+              <p class="muted">Price = (actual − std price) × actual qty · Usage = (actual − std qty for work done) × std price. Negative = favourable. Top bar price, bottom bar usage.</p>
+            </div>
+
+            @if (trend(); as t) {
+              <div class="panel">
+                <h3><lucide-icon [img]="icons.ChartLine" [size]="17"></lucide-icon>Cost Trend – Cumulative</h3>
+                <svg class="trend" [attr.viewBox]="'0 0 ' + t.W + ' ' + t.H" role="img" [attr.aria-label]="'Cumulative cost trend for ' + o.code">
+                  @for (g of t.grid; track g.y) {
+                    <line class="tg" [attr.x1]="t.L" [attr.x2]="t.W - t.R" [attr.y1]="g.y" [attr.y2]="g.y"></line>
+                    <text class="tl" [attr.x]="t.L - 6" [attr.y]="g.y + 4" text-anchor="end">{{ g.label }}</text>
+                  }
+                  @for (k of t.ticks; track k.x) {<text class="tl" [attr.x]="k.x" [attr.y]="t.H - 8" text-anchor="middle">{{ k.label }}</text>}
+                  <polyline class="tp" [attr.points]="t.plan"></polyline>
+                  @if (t.forecast) {<polyline class="tf" [attr.points]="t.forecast"></polyline>}
+                  @if (t.actual) {<polyline class="ta" [attr.points]="t.actual"></polyline>}
+                  @for (d of t.dots; track d.x) {<circle class="td" [attr.cx]="d.x" [attr.cy]="d.y" r="3.5"><title>{{ d.title }}</title></circle>}
+                </svg>
+                <div class="legend">
+                  <span><i class="ln ln--a"></i>Actual (cumulative)</span>
+                  <span><i class="ln ln--p"></i>Planned spend (estimate)</span>
+                  @if (t.forecast) {<span><i class="ln ln--f"></i>Forecast to EAC</span>}
+                </div>
+                @if (!t.actual) {<p class="muted">No cost booked yet – the job has not started.</p>}
+              </div>
+            }
+          }
+        }
+      </div>
+    </aside>
+  }
+
+  @if (toast) {<div class="toast" [class.toast--error]="toastError" role="status">{{ toast }}</div>}
+</section>

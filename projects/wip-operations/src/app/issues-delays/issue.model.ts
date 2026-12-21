@@ -1,76 +1,44 @@
-/** Issue / delay records for WIP jobs.  */
-export type IssueStatus = 'Open' | 'Investigating' | 'Action in progress' | 'Awaiting verification' | 'Closed';
-export type Severity = 'Critical' | 'High' | 'Medium' | 'Low';
-export type ActionStatus = 'Pending' | 'In progress' | 'Done';
+/** Issues and job delays raised against WIP and operations work. */
+export type IssueStatus = 'Open' | 'Assigned' | 'In Progress' | 'Resolved' | 'Closed';
+export type IssuePriority = 'Critical' | 'High' | 'Medium' | 'Low';
+export type ActionStatus = 'Completed' | 'In Progress' | 'Pending';
+export type SlaState = 'On Track' | 'At Risk' | 'Breached';
 
-export interface CorrectiveAction {
-  id: number;
-  text: string;
+export interface ActionItem {
+  item: string;
   owner: string;
-  /** Local time, "YYYY-MM-DDTHH:mm". */
-  due: string;
+  /** Local date-time yyyy-MM-ddTHH:mm */
+  target: string;
   status: ActionStatus;
-  /** Must be done before the issue can close. */
-  mandatory: boolean;
-}
-
-/** A delay on the job; `end` is empty while the delay is still running. */
-export interface DelayEvent {
-  start: string;
-  end: string;
-}
-
-export interface Escalation {
-  at: string;
-  level: string;
-  to: string;
-  reason: string;
-  by: string;
-}
-
-export interface HistoryEntry {
-  at: string;
-  by: string;
-  text: string;
 }
 
 export interface Issue {
   id: string;
   title: string;
-  /** Longer headline shown in the details panel. */
-  summary: string;
   type: string;
-  site: string;
+  source: string;
   job: string;
-  stage: string;
-  task: string;
+  jobTitle: string;
   asset: string;
-  severity: Severity;
-  priority: string;
-  owner: string;
-  responsible: string;
+  assetName: string;
+  location: string;
+  priority: IssuePriority;
+  /** Estimated delay in hours */
+  delay: number;
   status: IssueStatus;
+  slaDue: string;
   reportedBy: string;
-  reportedAt: string;
-  due: string;
+  reportedOn: string;
   description: string;
-  /** Blocking stops the stage; non-blocking lets work continue. */
-  blocking: boolean;
-  delays: DelayEvent[];
-  /** SLA clock on the affected stage. */
-  sla: string;
-  slaTimer: 'Running' | 'Paused';
-  slaPause: '' | 'Requested' | 'Approved';
-  workOrder: string;
-  photos: number;
-  logs: number;
+  productionImpact: string;
+  revisedCompletion: string;
+  costImpact: number;
   rootCause: string;
-  actions: CorrectiveAction[];
-  resolution: string;
-  verificationOwner: string;
-  retestPassed: boolean;
-  evidenceReviewed: boolean;
-  closedAt: string;
-  escalations: Escalation[];
-  history: HistoryEntry[];
+  /** Time each workflow step was reached; empty if not yet */
+  steps: { status: IssueStatus; at: string }[];
+  actions: ActionItem[];
+  slaTargetHrs: number;
+  elapsedHrs: number;
+  attachments: string[];
+  history: { at: string; by: string; text: string }[];
 }

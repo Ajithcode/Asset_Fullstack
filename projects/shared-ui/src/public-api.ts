@@ -29,3 +29,4 @@ export * from './lib/site-scope/site-scope';
 export * from './lib/date-scope/date-scope';
 export * from './lib/platform-services/platform-services-menu';
 export * from './lib/live-data/live-data';
+export * from './lib/sample-data/sample-data';

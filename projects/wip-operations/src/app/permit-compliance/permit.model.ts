@@ -1,86 +1,44 @@
-/** Work permits and their compliance evidence for WIP jobs.  */
-export type PermitStatus = 'Awaiting Approval' | 'Approved' | 'Suspended' | 'Rejected' | 'Closed';
-/** Status shown to users, derived from the stored status and the validity window. */
-export type PermitState = 'Active' | 'Expiring Soon' | 'Expired' | 'Scheduled' | 'Awaiting Approval' | 'Suspended' | 'Rejected' | 'Closed';
-export type CheckResult = 'Verified' | 'Valid' | 'Complete' | 'Pending' | 'Missing';
+/** Work permits and their compliance evidence for WIP jobs. */
+export type PermitStatus = 'Active' | 'In Progress' | 'Expiring Soon' | 'Expired' | 'Closed' | 'Draft';
 
-export interface ApprovalStep {
+export interface PermitCheck {
+  item: string;
+  done: boolean;
+}
+
+export interface PermitApproval {
   step: string;
-  status: 'Approved' | 'Pending' | 'Rejected';
   by: string;
   at: string;
+  /** Step finished (green tick) vs. current/pending */
+  done: boolean;
 }
 
-export interface Evidence {
-  kind: string;
-  ref: string;
-  /** Empty when the evidence has no expiry. */
-  validTo: string;
-}
-
-export interface ChecklistItem {
-  requirement: string;
-  evidence: string;
-  owner: string;
-  result: CheckResult;
-}
-
-/** Job Authorization Gate conditions other than "permit active", which comes from the permit itself. */
-export interface GateChecks {
-  riskAssessment: boolean;
-  personnelQualified: boolean;
-  calibrationValid: boolean;
-  isolationsConfirmed: boolean;
-  supervisorRelease: boolean;
-}
-
-export interface RiskAssessment {
-  ref: string;
-  hazards: string[];
-  controls: string[];
-  rating: 'Low' | 'Medium' | 'High';
-  status: 'Approved' | 'Pending';
-  reviewedBy: string;
-}
-
-export interface Extension {
-  until: string;
-  reason: string;
-  requestedBy: string;
-  at: string;
+export interface PermitDoc {
+  name: string;
+  size: string;
 }
 
 export interface Permit {
   id: string;
+  title: string;
   type: string;
-  site: string;
+  category: string;
   job: string;
-  stage: string;
-  asset: string;
+  jobTitle: string;
   location: string;
-  owner: string;
-  issuingAuthority: string;
+  /** Local date-time yyyy-MM-ddTHH:mm */
   validFrom: string;
-  validUntil: string;
+  validTo: string;
   status: PermitStatus;
-  scope: string;
-  precautions: string[];
-  approvals: ApprovalStep[];
-  evidence: Evidence[];
-  checklist: ChecklistItem[];
-  gate: GateChecks;
-  risk: RiskAssessment;
-  /** Pending extension request (needs approval). */
-  extension: Extension | null;
-  suspendReason: string;
-  /** Permit this one replaces (e.g. after expiry). */
-  replaces: string;
-}
-
-export interface PermitEvent {
-  at: string;
-  permit: string;
-  action: string;
-  by: string;
-  note: string;
+  owner: string;
+  description: string;
+  maxDuration: string;
+  area: string;
+  conditions: string[];
+  checklist: PermitCheck[];
+  approvals: PermitApproval[];
+  assets: { code: string; name: string }[];
+  docs: PermitDoc[];
+  activity: { at: string; by: string; text: string }[];
 }
