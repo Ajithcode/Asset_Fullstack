@@ -22,7 +22,9 @@ RUN dotnet publish ApiGateway/A360.ApiGateway/A360.ApiGateway.csproj -c Release 
     dotnet publish Services/MasterDataManagement/Api/A360.MasterDataManagement.Api/A360.MasterDataManagement.Api.csproj -c Release -o /out/masterdatamanagement --no-restore && \
     dotnet publish Services/MovementCustody/Api/A360.MovementCustody.Api/A360.MovementCustody.Api.csproj -c Release -o /out/movementcustody --no-restore && \
     dotnet publish Services/Contracts/Api/A360.Contracts.Api/A360.Contracts.Api.csproj -c Release -o /out/contracts --no-restore && \
-    dotnet publish Services/Notifications/Api/A360.Notifications.Api/A360.Notifications.Api.csproj -c Release -o /out/notifications --no-restore && \n    dotnet publish Services/SharedPlatform/Api/A360.SharedPlatform.Api/A360.SharedPlatform.Api.csproj -c Release -o /out/sharedplatform --no-restore
+    dotnet publish Services/Notifications/Api/A360.Notifications.Api/A360.Notifications.Api.csproj -c Release -o /out/notifications --no-restore && \
+    dotnet publish Services/SharedPlatform/Api/A360.SharedPlatform.Api/A360.SharedPlatform.Api.csproj -c Release -o /out/sharedplatform --no-restore && \
+    dotnet publish Services/Inventory/Api/A360.Inventory.Api/A360.Inventory.Api.csproj -c Release -o /out/inventory --no-restore
 
 FROM mcr.microsoft.com/dotnet/aspnet:8.0 AS final
 WORKDIR /app

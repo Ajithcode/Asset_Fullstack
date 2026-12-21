@@ -1,0 +1,123 @@
+using MongoDB.Driver;
+using A360.Inventory.Domain.Entities;
+using A360.Repository.Repositories;
+
+namespace A360.Inventory.Repository.Repositories;
+
+public interface IWarehouseRepository : IInventoryRepository<Warehouse>;
+
+public sealed class WarehouseRepository(IMongoDatabase database)
+    : InventoryRepository<Warehouse>(database.GetCollection<Warehouse>(CollectionName)), IWarehouseRepository, IMongoIndexConfigurator
+{
+    public const string CollectionName = "inventory_warehouses";
+
+    public Task CreateIndexesAsync(CancellationToken cancellationToken = default) =>
+        Collection.Indexes.CreateManyAsync(
+        [
+            Index("ux_inventory_warehouse_code", Builders<Warehouse>.IndexKeys.Ascending(x => x.ClientId).Ascending(x => x.Code), unique: true),
+            Index("ix_inventory_warehouse_status", Builders<Warehouse>.IndexKeys.Ascending(x => x.ClientId).Ascending(x => x.Status)),
+        ], cancellationToken);
+}
+
+public interface IInventoryStoreRepository : IInventoryRepository<InventoryStore>;
+
+public sealed class InventoryStoreRepository(IMongoDatabase database)
+    : InventoryRepository<InventoryStore>(database.GetCollection<InventoryStore>(CollectionName)), IInventoryStoreRepository, IMongoIndexConfigurator
+{
+    public const string CollectionName = "inventory_stores";
+
+    public Task CreateIndexesAsync(CancellationToken cancellationToken = default) =>
+        Collection.Indexes.CreateManyAsync(
+        [
+            Index("ux_inventory_store_code", Builders<InventoryStore>.IndexKeys.Ascending(x => x.ClientId).Ascending(x => x.Code), unique: true),
+            Index("ix_inventory_store_warehouse", Builders<InventoryStore>.IndexKeys.Ascending(x => x.WarehouseId)),
+        ], cancellationToken);
+}
+
+public interface IStorageBinRepository : IInventoryRepository<StorageBin>;
+
+public sealed class StorageBinRepository(IMongoDatabase database)
+    : InventoryRepository<StorageBin>(database.GetCollection<StorageBin>(CollectionName)), IStorageBinRepository, IMongoIndexConfigurator
+{
+    public const string CollectionName = "inventory_bins";
+
+    public Task CreateIndexesAsync(CancellationToken cancellationToken = default) =>
+        Collection.Indexes.CreateManyAsync(
+        [
+            Index("ux_inventory_bin_code", Builders<StorageBin>.IndexKeys.Ascending(x => x.ClientId).Ascending(x => x.WarehouseId).Ascending(x => x.Code), unique: true),
+        ], cancellationToken);
+}
+
+public interface IInventoryItemRepository : IInventoryRepository<InventoryItem>;
+
+public sealed class InventoryItemRepository(IMongoDatabase database)
+    : InventoryRepository<InventoryItem>(database.GetCollection<InventoryItem>(CollectionName)), IInventoryItemRepository, IMongoIndexConfigurator
+{
+    public const string CollectionName = "inventory_items";
+
+    public Task CreateIndexesAsync(CancellationToken cancellationToken = default) =>
+        Collection.Indexes.CreateManyAsync(
+        [
+            Index("ux_inventory_item_code", Builders<InventoryItem>.IndexKeys.Ascending(x => x.ClientId).Ascending(x => x.ItemCode), unique: true),
+            Index("ix_inventory_item_category", Builders<InventoryItem>.IndexKeys.Ascending(x => x.ClientId).Ascending(x => x.Category)),
+            Index("ix_inventory_item_master", Builders<InventoryItem>.IndexKeys.Ascending(x => x.MasterItemId)),
+            Index("ix_inventory_item_assets", Builders<InventoryItem>.IndexKeys.Ascending(x => x.CompatibleAssetIds)),
+        ], cancellationToken);
+}
+
+public interface IStockReservationRepository : IInventoryRepository<StockReservation>;
+
+public sealed class StockReservationRepository(IMongoDatabase database)
+    : InventoryRepository<StockReservation>(database.GetCollection<StockReservation>(CollectionName)), IStockReservationRepository, IMongoIndexConfigurator
+{
+    public const string CollectionName = "inventory_reservations";
+
+    public Task CreateIndexesAsync(CancellationToken cancellationToken = default) =>
+        Collection.Indexes.CreateManyAsync(
+        [
+            Index("ux_inventory_reservation_number", Builders<StockReservation>.IndexKeys.Ascending(x => x.ClientId).Ascending(x => x.ReservationNumber), unique: true),
+            Index("ix_inventory_reservation_item", Builders<StockReservation>.IndexKeys.Ascending(x => x.ItemId).Ascending(x => x.Status)),
+            Index("ix_inventory_reservation_reference", Builders<StockReservation>.IndexKeys.Ascending(x => x.ReferenceType).Ascending(x => x.ReferenceId)),
+            Index("ux_inventory_reservation_external", Builders<StockReservation>.IndexKeys.Ascending(x => x.ClientId).Ascending(x => x.SourceModule).Ascending(x => x.ExternalReference),
+                unique: true, partial: Builders<StockReservation>.Filter.Type(x => x.ExternalReference, MongoDB.Bson.BsonType.String)),
+        ], cancellationToken);
+}
+
+public interface IStockTransactionRepository : IInventoryRepository<StockTransaction>;
+
+public sealed class StockTransactionRepository(IMongoDatabase database)
+    : InventoryRepository<StockTransaction>(database.GetCollection<StockTransaction>(CollectionName)), IStockTransactionRepository, IMongoIndexConfigurator
+{
+    public const string CollectionName = "inventory_transactions";
+
+    public Task CreateIndexesAsync(CancellationToken cancellationToken = default) =>
+        Collection.Indexes.CreateManyAsync(
+        [
+            Index("ux_inventory_transaction_number", Builders<StockTransaction>.IndexKeys.Ascending(x => x.ClientId).Ascending(x => x.TransactionNumber), unique: true),
+            Index("ix_inventory_transaction_date", Builders<StockTransaction>.IndexKeys.Ascending(x => x.ClientId).Descending(x => x.TransactionDate)),
+            Index("ix_inventory_transaction_item", Builders<StockTransaction>.IndexKeys.Ascending(x => x.ItemId).Descending(x => x.TransactionDate)),
+            Index("ix_inventory_transaction_warehouse", Builders<StockTransaction>.IndexKeys.Ascending(x => x.WarehouseId)),
+            Index("ix_inventory_transaction_to_warehouse", Builders<StockTransaction>.IndexKeys.Ascending(x => x.ToWarehouseId)),
+            Index("ix_inventory_transaction_reference", Builders<StockTransaction>.IndexKeys.Ascending(x => x.ReferenceType).Ascending(x => x.ReferenceId)),
+            Index("ux_inventory_transaction_external", Builders<StockTransaction>.IndexKeys.Ascending(x => x.ClientId).Ascending(x => x.SourceModule).Ascending(x => x.ExternalReference),
+                unique: true, partial: Builders<StockTransaction>.Filter.Type(x => x.ExternalReference, MongoDB.Bson.BsonType.String)),
+        ], cancellationToken);
+}
+
+public interface IStockDocumentRepository : IInventoryRepository<StockDocument>;
+
+public sealed class StockDocumentRepository(IMongoDatabase database)
+    : InventoryRepository<StockDocument>(database.GetCollection<StockDocument>(CollectionName)), IStockDocumentRepository, IMongoIndexConfigurator
+{
+    public const string CollectionName = "inventory_stock_documents";
+
+    public Task CreateIndexesAsync(CancellationToken cancellationToken = default) =>
+        Collection.Indexes.CreateManyAsync(
+        [
+            Index("ux_inventory_stock_document_number",
+                Builders<StockDocument>.IndexKeys.Ascending(x => x.ClientId).Ascending(x => x.Kind).Ascending(x => x.DocumentNumber), unique: true),
+            Index("ix_inventory_stock_document_list",
+                Builders<StockDocument>.IndexKeys.Ascending(x => x.ClientId).Ascending(x => x.Kind).Descending(x => x.DocumentDate)),
+            Index("ix_inventory_stock_document_item", Builders<StockDocument>.IndexKeys.Ascending("lines.item_id")),
+        ], cancellationToken);
+}

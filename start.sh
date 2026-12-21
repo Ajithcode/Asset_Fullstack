@@ -43,6 +43,7 @@ declare -A SERVICES=(
   ["contracts"]="A360.Contracts.Api.dll:5520"
   ["notifications"]="A360.Notifications.Api.dll:5530"
   ["sharedplatform"]="A360.SharedPlatform.Api.dll:5540"
+  ["inventory"]="A360.Inventory.Api.dll:5550"
 )
 
 for name in "${!SERVICES[@]}"; do
