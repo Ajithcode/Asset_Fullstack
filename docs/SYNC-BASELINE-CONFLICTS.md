@@ -29,3 +29,14 @@ Counts: 21 by rule, 6 by judgement (27 files).
 ## Locked / limited (a360demo config.json)
 Locked: Movement & Custody, WIP / Operations, Shared Platform Services, Inventory, Audit & Compliance, Contracts & Warranty, Financial (no real API; they would only show empty states).
 On: Dashboard, Assets, Tracking & IoT, Maintenance, Inspection, Reports & Analytics, Administration, Master Data Management. Maintenance, Inspection and Reports have only part of their API adapters; pages without one show empty states in api mode.
+
+## Result of making it compile (read this first, all judgement calls)
+The design UI and Asset_Fullstack's data layer do not fit file by file: the design pages (Assets, Tracking, Administration,
+Inspection, Reports, MDM) have no HttpClient calls at all and call mock-only service methods. Mixing the two produced ~1,300 type errors.
+Resolution, per module (so the real API keeps working):
+- **Dashboard**: design UI + F's `dashboard.ts` / `module-widgets.ts` / `dashboard-widgets.api.ts` (real API). F types extended (`lifecycleValue?`, `siteIds?`, `dateRange?`). Design's `module-widgets.data.ts` INSPECTIONS list stubbed empty.
+- **Assets, Administration, Tracking & IoT, Inspection, Reports, Master Data Management**: the whole module is Asset_Fullstack + demo/customer state (the state before this merge), NOT the design restyle. Pages that exist only in design are locked in `config.json` (Assets: lifecycle, disposal, bulk-assignment, assign-asset, all-criticality, all-health-score, all-status-condition).
+- **Taken wholesale from design (compiles, mock-only)**: Locating, WIP, Maintenance, Financial, Inventory, Platform Services, Audit & Compliance, shell, shared-ui (except `map-controls.ts` from demo). Those with no API are locked.
+- `angular.json`: anyScript error budget 2MB -> 6MB for assets, master-data-management, tracking-iot (shared sample-data chunk is about 5.5 MB).
+- All files that differ from design are in `.sync/design-exceptions.txt`; `scripts/sync-check.sh` exits 0. To move a module to the design restyle, adapt its design pages to F's services in a follow-up PR per module, then delete its exception lines.
+- Deleted orphans (design replaced the page): `asset-assignment.service.ts`.
