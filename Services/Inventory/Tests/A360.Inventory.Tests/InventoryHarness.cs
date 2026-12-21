@@ -68,6 +68,7 @@ public sealed class InventoryHarness
     public required ReorderLevelRepository ReorderLevels { get; init; }
     public required ReorderSettingsRepository ReorderSettings { get; init; }
     public required PurchaseRequestRepository PurchaseRequests { get; init; }
+    public required SupplierRecordRepository Suppliers { get; init; }
     public ReorderLevels Reorder => new(ReorderLevels, ReorderSettings, PurchaseRequests, Items, Warehouses, Bins, Balances, Transactions, Numbers, Log);
 
     public StockDocuments StockDocuments => new(Documents, Warehouses, Stores, Bins, Balances, Reservations, Items, Ledger, Numbers);
@@ -128,6 +129,7 @@ public sealed class InventoryHarness
             ReorderLevels = reorderLevels,
             ReorderSettings = reorderSettings,
             PurchaseRequests = purchaseRequests,
+            Suppliers = new SupplierRecordRepository(database),
             Items = items,
             Balances = balances,
             Transactions = transactions,

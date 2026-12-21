@@ -227,3 +227,12 @@ public sealed class PurchaseRequestRepository(IMongoDatabase database)
         Collection.Indexes.CreateOneAsync(Index("ux_inventory_pr_number", Builders<InventoryPurchaseRequest>.IndexKeys.Ascending(x => x.ClientId)
             .Ascending(x => x.RequestNumber), unique: true), cancellationToken: cancellationToken);
 }
+
+public interface ISupplierRecordRepository : IInventoryRepository<SupplierRecord>;
+
+/// <summary>Master Data Management's supplier collection; MDM owns its indexes.</summary>
+public sealed class SupplierRecordRepository(IMongoDatabase database)
+    : InventoryRepository<SupplierRecord>(database.GetCollection<SupplierRecord>(SupplierRecord.CollectionName)), ISupplierRecordRepository, IMongoIndexConfigurator
+{
+    public Task CreateIndexesAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
+}

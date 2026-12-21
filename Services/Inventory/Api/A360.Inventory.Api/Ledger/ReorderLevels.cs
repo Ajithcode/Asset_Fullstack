@@ -298,6 +298,7 @@ public sealed class ReorderLevels(
         if (status == PurchaseRequestStatuses.Requested) return Problem(409, $"{pr.RequestNumber} is already {pr.RequestStatus}.");
 
         pr.RequestStatus = status;
+        if (status == PurchaseRequestStatuses.Received) pr.ReceivedAt = DateTime.UtcNow;
         pr.Remarks = Text.Clean(request.Remarks) ?? pr.Remarks;
         pr.UpdatedBy = actor.UserName;
         pr.UpdatedAt = DateTime.UtcNow;

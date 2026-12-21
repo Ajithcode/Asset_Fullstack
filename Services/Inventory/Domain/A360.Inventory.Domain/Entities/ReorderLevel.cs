@@ -107,6 +107,10 @@ public class InventoryPurchaseRequest : BaseEntity
 
     [BsonElement("total_cost")]
     public double TotalCost { get; set; }
+
+    /// <summary>When it was set Received (on-time delivery is measured against RequiredBy).</summary>
+    [BsonElement("received_at")]
+    public DateTime? ReceivedAt { get; set; }
 }
 
 public class PurchaseRequestLine

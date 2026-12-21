@@ -51,6 +51,7 @@ public static class InventoryServiceCollectionExtensions
         AddRepository<IReorderLevelRepository, ReorderLevelRepository>(services);
         AddRepository<IReorderSettingsRepository, ReorderSettingsRepository>(services);
         AddRepository<IPurchaseRequestRepository, PurchaseRequestRepository>(services);
+        AddRepository<ISupplierRecordRepository, SupplierRecordRepository>(services);
         AddRepository<IInventoryItemRepository, InventoryItemRepository>(services);
         AddRepository<IStockBalanceRepository, StockBalanceRepository>(services);
         AddRepository<IStockTransactionRepository, StockTransactionRepository>(services);

@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+using MongoDB.Bson;
 using MongoDB.Bson.Serialization.Attributes;
 using A360.Domain.Entities;
 
@@ -33,4 +35,10 @@ public class Supplier : BaseEntity
 
     [BsonElement("phone")]
     public string? Phone { get; set; }
+
+    // Fields other services keep on the same record (Inventory: address, contract, contacts), carried through
+    // unchanged when this service rewrites the record.
+    [BsonExtraElements]
+    [JsonIgnore]
+    public BsonDocument? ExtraElements { get; set; }
 }
