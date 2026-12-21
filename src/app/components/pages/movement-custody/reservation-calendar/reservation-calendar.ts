@@ -3,7 +3,7 @@ import { FormsModule } from '@angular/forms';
 import { Router, RouterLink, RouterLinkActive } from '@angular/router';
 import { RES_ASSETS, RES_POLICY, RES_SCHEDULE, RES_UTILIZATION, ResScheduleEntry, initials } from '../reservation.data';
 import { PolicyLevel, RES_POLICY_CATEGORIES, RES_POLICY_CONFIG, RES_POLICY_SITE, RES_USAGE_HOURS, ResPolicyRule, resolvePolicy } from '../reservation.data';
-import { SiteScopeService, siteIdOf } from 'shared-ui';
+import { SiteScopeService, siteIdOf, mockOnly, shellDates, shellDateText, shellIso } from 'shared-ui';
 import { RowMenu } from '../row-menu/row-menu';
 
 type View = 'day' | 'week' | 'month';
@@ -34,11 +34,21 @@ export class ReservationCalendar {
 
   /** Asset info comes from the shared asset list (common Asset Master), not duplicated per screen. */
   readonly assets: CalAsset[] = RES_ASSETS.map((a) => ({ id: a.id, name: a.name, location: a.location, icon: a.icon, category: a.category, owner: a.owner, custodian: a.custodian }));
-  readonly kpis = [
-    { label: 'Reservable Assets', value: '356', tone: 'lilac' }, { label: 'Reserved', value: '128', tone: 'green' }, { label: 'Available', value: '186', tone: 'blue' },
-    { label: 'In Use (Checked-Out)', value: '28', tone: 'amber' }, { label: 'Overdue', value: '14', tone: 'red' }, { label: 'Maintenance Blocked', value: '9', tone: 'blue' },
-    { label: 'Reservation Utilization', value: RES_UTILIZATION.reservation + '%', tone: 'lilac' }, { label: 'Actual Utilization', value: RES_UTILIZATION.actual + '%', tone: 'green' }
-  ];
+  readonly kpis = computed(() => {
+    const l = this.siteAssets(), ids = new Set(l.map((x) => x.id));
+    const today = shellIso(0);
+    const ev = this.events().filter((e) => ids.has(e.assetId));
+    const set = (f: (e: CalEvent) => boolean) => new Set(ev.filter(f).map((e) => e.assetId)).size;
+    const reserved = set((e) => (e.kind === 'reserved' || e.kind === 'multi') && e.date >= today);
+    const inUse = set((e) => e.kind === 'inuse' && e.date === today), maint = set((e) => e.kind === 'maint' && e.date === today);
+    return [
+      { label: 'Reservable Assets', value: String(l.length), tone: 'lilac' }, { label: 'Reserved', value: String(reserved), tone: 'green' },
+      { label: 'Available', value: String(Math.max(0, l.length - inUse - maint - reserved)), tone: 'blue' },
+      { label: 'In Use (Checked-Out)', value: String(inUse), tone: 'amber' }, { label: 'Overdue', value: String(set((e) => e.kind === 'inuse' && e.date < today)), tone: 'red' },
+      { label: 'Maintenance Blocked', value: String(maint), tone: 'blue' },
+      { label: 'Reservation Utilization', value: RES_UTILIZATION.reservation + '%', tone: 'lilac' }, { label: 'Actual Utilization', value: RES_UTILIZATION.actual + '%', tone: 'green' }
+    ];
+  });
   readonly categories = [...new Set(this.assets.map((a) => a.category))];
   readonly locations = [...new Set(this.assets.map((a) => a.location))];
   readonly owners = [...new Set(this.assets.map((a) => a.owner))];
@@ -73,17 +83,17 @@ export class ReservationCalendar {
 
   /** Bookings, active check-outs and maintenance blocks from the shared schedule. */
   readonly events = signal<CalEvent[]>(RES_SCHEDULE.map((e) => ({ ...e })));
-  readonly reservations = signal<Reservation[]>([
-    { rv: 'RV-2026-0145', assetId: 'LT-00341', by: 'Neha K.', purpose: 'Project Presentation', date: '2026-11-19', from: '09:00 AM', to: '05:30 PM', status: 'Confirmed' },
-    { rv: 'RV-2026-0146', assetId: 'PR-00218', by: 'Vikram J.', purpose: 'Training Session', date: '2026-11-20', from: '09:00 AM', to: '05:00 PM', status: 'Confirmed' },
-    { rv: 'RV-2026-0147', assetId: 'AV-00056', by: 'Sanjay P.', purpose: 'Client Meeting', date: '2026-11-21', from: '10:00 AM', to: '04:00 PM', status: 'Pending' }
-  ]);
+  readonly reservations = signal<Reservation[]>(mockOnly(() => shellDates<Reservation[]>([
+    { rv: 'RV-2026-0145', assetId: 'AST-0049', by: 'Neha Kulkarni', purpose: 'Project Presentation', date: '2026-11-19', from: '09:00 AM', to: '05:30 PM', status: 'Confirmed' },
+    { rv: 'RV-2026-0146', assetId: 'AST-0017', by: 'Vikram Joshi', purpose: 'Training Session', date: '2026-11-20', from: '09:00 AM', to: '05:00 PM', status: 'Confirmed' },
+    { rv: 'RV-2026-0147', assetId: 'AST-0020', by: 'Sanjay Patil', purpose: 'Client Meeting', date: '2026-11-21', from: '10:00 AM', to: '04:00 PM', status: 'Pending' }
+  ], '2026-11-19'), []));
 
   mode = signal<'calendar' | 'list'>('calendar');
   view = signal<View>('week');
-  anchor = signal('2026-11-16');
+  anchor = signal(shellDateText('2026-11-16', '2026-11-19'));
   f = signal({ category: '', type: '', location: '', owner: '' });
-  selectedAsset = signal('LT-00341');
+  selectedAsset = signal('AST-0049');
   showPolicy = signal(true);
   toast = signal('');
 
@@ -119,12 +129,12 @@ export class ReservationCalendar {
   });
   readonly sel = computed(() => this.siteAssets().find((a) => a.id === this.selectedAsset()) ?? this.siteAssets()[0] ?? this.assets[0]);
   /** Availability considers active check-outs AND maintenance blocks (today = 19 Nov 2026). */
-  readonly selAvailable = computed(() => !this.events().some((e) => e.assetId === this.selectedAsset() && e.date === '2026-11-19' && (e.kind === 'inuse' || e.kind === 'maint')));
+  readonly selAvailable = computed(() => !this.events().some((e) => e.assetId === this.selectedAsset() && e.date === shellIso(0) && (e.kind === 'inuse' || e.kind === 'maint')));
   /** Separate status dimensions for the selected asset (not merged into one status). */
   readonly selDims = computed(() => {
     const id = this.selectedAsset();
-    const today = this.events().filter((e) => e.assetId === id && e.date === '2026-11-19');
-    const next = this.events().filter((e) => e.assetId === id && e.date >= '2026-11-19');
+    const today = this.events().filter((e) => e.assetId === id && e.date === shellIso(0));
+    const next = this.events().filter((e) => e.assetId === id && e.date >= shellIso(0));
     const booked = (e: CalEvent) => e.kind === 'reserved' || e.kind === 'multi';
     return {
       reservation: today.some(booked) ? 'Reserved Today' : next.some(booked) ? 'Upcoming Booking' : 'None',
@@ -144,7 +154,7 @@ export class ReservationCalendar {
   label(e: CalEvent): string { return e.kind === 'maint' ? 'Maintenance Block' : e.kind === 'inuse' ? 'Checked-Out' : 'Reserved'; }
   time(e: CalEvent): string { return e.kind === 'maint' && !e.start ? '(All Day)' : `${e.start} – ${e.end}`; }
   tip(e: CalEvent): string { return [e.assetId, this.label(e), this.time(e), e.rv ?? '', e.note ?? ''].filter(Boolean).join(' · '); }
-  dayHead(k: string): { wd: string; dm: string; today: boolean } { const d = parse(k); return { wd: d.toLocaleDateString('en-GB', { weekday: 'short' }), dm: d.toLocaleDateString('en-GB', { day: '2-digit', month: 'short' }), today: k === '2026-11-19' }; }
+  dayHead(k: string): { wd: string; dm: string; today: boolean } { const d = parse(k); return { wd: d.toLocaleDateString('en-GB', { weekday: 'short' }), dm: d.toLocaleDateString('en-GB', { day: '2-digit', month: 'short' }), today: k === shellIso(0) }; }
   fmtDate(k: string): string { return parse(k).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }); }
   setF(k: 'category' | 'type' | 'location' | 'owner', v: string): void { this.f.update((x) => ({ ...x, [k]: v })); }
   shift(n: number): void {

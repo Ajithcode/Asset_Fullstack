@@ -1,3 +1,4 @@
+import { sampleDMY } from 'shared-ui';
 export type Severity = 'Critical' | 'High' | 'Medium' | 'Low';
 export type EventStatus = 'Active' | 'Acknowledged' | 'In Progress' | 'Escalated' | 'Resolved';
 export type EventIcon = 'temp' | 'geofence' | 'offline' | 'battery' | 'movement' | 'vibration';
@@ -36,24 +37,24 @@ export const EVENT_TYPES: EventType[] = [
 
 /** The five live events in the design, newest first */
 const DESIGN_EVENTS: IotEvent[] = [
-  { id: 'EVT-109872', time: '20 Nov 2026 14:32', type: 'High Temperature', icon: 'temp', device: 'SEN-HT-001', asset: 'Compressor – C-01', location: 'Main Plant – Zone A', site: 'Main Plant', severity: 'Critical', status: 'Active' },
-  { id: 'EVT-109871', time: '20 Nov 2026 14:28', type: 'Geofence Breach', icon: 'geofence', device: 'TAG-VEH-104', asset: 'Forklift – FL-104', location: 'Yard – North Gate', site: 'Yard', severity: 'High', status: 'In Progress' },
-  { id: 'EVT-109870', time: '20 Nov 2026 14:21', type: 'Device Offline', icon: 'offline', device: 'GW-01', asset: 'BLE Gateway – GW-01', location: 'Warehouse', site: 'Warehouse', severity: 'High', status: 'Active' },
-  { id: 'EVT-109869', time: '20 Nov 2026 14:10', type: 'Low Battery', icon: 'battery', device: 'TAG-AT-778', asset: 'Asset Tag – AT-778', location: 'Site B – Floor 2', site: 'Site B', severity: 'Medium', status: 'Acknowledged' },
-  { id: 'EVT-109868', time: '20 Nov 2026 14:05', type: 'Asset Movement', icon: 'movement', device: 'ASSET-CR-021', asset: 'Crane – CR-021', location: 'Workshop', site: 'Workshop', severity: 'Medium', status: 'In Progress' }
+  { id: 'EVT-109872', time: `${sampleDMY(-7)} 14:32`, type: 'High Temperature', icon: 'temp', device: 'SEN-HT-001', asset: 'Compressor – C-01', location: 'Riverside Plant – Zone A', site: 'Riverside Plant', severity: 'Critical', status: 'Active' },
+  { id: 'EVT-109871', time: `${sampleDMY(-7)} 14:28`, type: 'Geofence Breach', icon: 'geofence', device: 'TAG-VEH-104', asset: 'Forklift – FL-104', location: 'Yard – North Gate', site: 'Yard', severity: 'High', status: 'In Progress' },
+  { id: 'EVT-109870', time: `${sampleDMY(-7)} 14:21`, type: 'Device Offline', icon: 'offline', device: 'GW-01', asset: 'BLE Gateway – GW-01', location: 'Central Warehouse', site: 'Central Warehouse', severity: 'High', status: 'Active' },
+  { id: 'EVT-109869', time: `${sampleDMY(-7)} 14:10`, type: 'Low Battery', icon: 'battery', device: 'TAG-AT-778', asset: 'Asset Tag – AT-778', location: 'Site B – Floor 2', site: 'Central Warehouse', severity: 'Medium', status: 'Acknowledged' },
+  { id: 'EVT-109868', time: `${sampleDMY(-7)} 14:05`, type: 'Asset Movement', icon: 'movement', device: 'ASSET-CR-021', asset: 'Crane – CR-021', location: 'Workshop', site: 'Workshop', severity: 'Medium', status: 'In Progress' }
 ];
 
 const OLDER: [string, EventIcon, string, string, string, string, Severity, EventStatus][] = [
-  ['Vibration Alarm', 'vibration', 'SEN-VB-014', 'Pump – P-14', 'Main Plant – Zone B', 'Main Plant', 'High', 'Resolved'],
-  ['High Temperature', 'temp', 'SEN-HT-007', 'Chiller – CH-02', 'Main Plant – Zone C', 'Main Plant', 'Critical', 'Resolved'],
-  ['Low Battery', 'battery', 'TAG-AT-512', 'Asset Tag – AT-512', 'Warehouse – Aisle 4', 'Warehouse', 'Low', 'Resolved'],
-  ['Device Offline', 'offline', 'GW-07', 'LoRa Gateway – GW-07', 'Site A – Roof', 'Site A', 'High', 'Escalated'],
+  ['Vibration Alarm', 'vibration', 'SEN-VB-014', 'Pump – P-14', 'Riverside Plant – Zone B', 'Riverside Plant', 'High', 'Resolved'],
+  ['High Temperature', 'temp', 'SEN-HT-007', 'Chiller – AST-0005', 'Riverside Plant – Zone C', 'Riverside Plant', 'Critical', 'Resolved'],
+  ['Low Battery', 'battery', 'TAG-AT-512', 'Asset Tag – AT-512', 'Warehouse – Aisle 4', 'Central Warehouse', 'Low', 'Resolved'],
+  ['Device Offline', 'offline', 'GW-07', 'LoRa Gateway – GW-07', 'Site A – Roof', 'Tech Park Office', 'High', 'Escalated'],
   ['Geofence Breach', 'geofence', 'TAG-VEH-118', 'Truck – TR-118', 'Yard – South Gate', 'Yard', 'High', 'Resolved'],
-  ['Asset Movement', 'movement', 'ASSET-GN-004', 'Generator – GN-004', 'Site B – Plant Room', 'Site B', 'Medium', 'Resolved'],
-  ['Low Battery', 'battery', 'TAG-AT-233', 'Asset Tag – AT-233', 'Site A – Floor 1', 'Site A', 'Low', 'Acknowledged'],
-  ['High Temperature', 'temp', 'SEN-HT-019', 'Transformer – TX-03', 'Main Plant – Substation', 'Main Plant', 'Critical', 'Resolved'],
+  ['Asset Movement', 'movement', 'ASSET-GN-004', 'Generator – GN-004', 'Site B – Plant Room', 'Central Warehouse', 'Medium', 'Resolved'],
+  ['Low Battery', 'battery', 'TAG-AT-233', 'Asset Tag – AT-233', 'Site A – Floor 1', 'Tech Park Office', 'Low', 'Acknowledged'],
+  ['High Temperature', 'temp', 'SEN-HT-019', 'Transformer – TX-03', 'Riverside Plant – Substation', 'Riverside Plant', 'Critical', 'Resolved'],
   ['Vibration Alarm', 'vibration', 'SEN-VB-021', 'Motor – M-21', 'Workshop', 'Workshop', 'Medium', 'Resolved'],
-  ['Device Offline', 'offline', 'CAM-045', 'Camera – Loading Bay', 'Main Plant – Dock', 'Main Plant', 'Medium', 'Resolved']
+  ['Device Offline', 'offline', 'AST-0028', 'Camera – Loading Bay', 'Riverside Plant – Dock', 'Riverside Plant', 'Medium', 'Resolved']
 ];
 
 export const EVENTS: IotEvent[] = [
@@ -65,7 +66,7 @@ export const EVENTS: IotEvent[] = [
   }))
 ];
 
-export const SITES = ['Main Plant', 'Warehouse', 'Site A', 'Site B', 'Yard', 'Workshop'];
+export const SITES = ['Riverside Plant', 'Central Warehouse', 'Tech Park Office'];
 
 /** Daily events by severity, oldest first (the design shows the last 7 days, 14–20 Nov) */
 export const TREND_LABELS = ['07 Nov', '08 Nov', '09 Nov', '10 Nov', '11 Nov', '12 Nov', '13 Nov', '14 Nov', '15 Nov', '16 Nov', '17 Nov', '18 Nov', '19 Nov', '20 Nov'];
@@ -100,10 +101,10 @@ export const ESCALATION: EscalationLevel[] = [
 
 /** Pool used by the Live feed to simulate incoming events */
 export const LIVE_POOL: Omit<IotEvent, 'id' | 'time' | 'status'>[] = [
-  { type: 'High Temperature', icon: 'temp', device: 'SEN-HT-004', asset: 'Compressor – C-04', location: 'Main Plant – Zone A', site: 'Main Plant', severity: 'Critical' },
+  { type: 'High Temperature', icon: 'temp', device: 'SEN-HT-004', asset: 'Compressor – C-04', location: 'Riverside Plant – Zone A', site: 'Riverside Plant', severity: 'Critical' },
   { type: 'Geofence Breach', icon: 'geofence', device: 'TAG-VEH-109', asset: 'Forklift – FL-109', location: 'Yard – East Gate', site: 'Yard', severity: 'High' },
-  { type: 'Device Offline', icon: 'offline', device: 'GW-12', asset: 'BLE Gateway – GW-12', location: 'Warehouse – Dock 3', site: 'Warehouse', severity: 'High' },
-  { type: 'Low Battery', icon: 'battery', device: 'TAG-AT-904', asset: 'Asset Tag – AT-904', location: 'Site A – Floor 3', site: 'Site A', severity: 'Low' },
+  { type: 'Device Offline', icon: 'offline', device: 'GW-12', asset: 'BLE Gateway – GW-12', location: 'Warehouse – Dock 3', site: 'Central Warehouse', severity: 'High' },
+  { type: 'Low Battery', icon: 'battery', device: 'TAG-AT-904', asset: 'Asset Tag – AT-904', location: 'Site A – Floor 3', site: 'Tech Park Office', severity: 'Low' },
   { type: 'Asset Movement', icon: 'movement', device: 'ASSET-PL-011', asset: 'Pallet Jack – PL-011', location: 'Workshop', site: 'Workshop', severity: 'Medium' },
-  { type: 'Vibration Alarm', icon: 'vibration', device: 'SEN-VB-030', asset: 'Fan – F-30', location: 'Site B – Plant Room', site: 'Site B', severity: 'Medium' }
+  { type: 'Vibration Alarm', icon: 'vibration', device: 'SEN-VB-030', asset: 'Fan – F-30', location: 'Site B – Plant Room', site: 'Central Warehouse', severity: 'Medium' }
 ];

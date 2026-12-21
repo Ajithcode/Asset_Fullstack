@@ -90,6 +90,8 @@ export interface InventoryFilters {
   period: string;
   organization: string;
   location: string;
+  /** Site chosen in the header (its id) */
+  siteScope?: string;
   warehouse: string;
   store: string;
   category: string;
@@ -136,7 +138,7 @@ function weighted(list: Warehouse[], pick: (w: Warehouse) => number): number {
 
 export function buildInventoryView(f: InventoryFilters): InventoryView {
   const w = periodWindow(f.period);
-  const whs = WAREHOUSES.filter((x) => siteInScope(x.site, f.organization, f.location) && (f.warehouse === ALL_WAREHOUSES || f.warehouse === x.name));
+  const whs = WAREHOUSES.filter((x) => siteInScope(x.site, f.organization, f.location, f.siteScope) && (f.warehouse === ALL_WAREHOUSES || f.warehouse === x.name));
   const store = STORES.find((s) => s.name === f.store) ?? null;
   const c = INV_CATEGORIES.indexOf(f.category);
 

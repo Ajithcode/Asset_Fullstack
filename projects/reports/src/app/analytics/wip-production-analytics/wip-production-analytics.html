@@ -67,8 +67,8 @@
       <ra-cartesian-chart [labels]="view.window.labels" [series]="outputSeries" kind="bar" [height]="230" yTitle="Units" ariaLabel="Production output trend" />
     </ra-c-widget>
 
-    <ra-c-widget class="span-2" title="WIP by Production Stage" info="Work-in-progress value at the end of each period by stage, in AED" (exportCsv)="exportStages()">
-      <ra-cartesian-chart [labels]="view.window.labels" [series]="stageSeries" kind="bar" [stacked]="true" [height]="230" yTitle="WIP Value (AED)" ariaLabel="WIP by production stage" />
+    <ra-c-widget class="span-2" title="WIP by Production Stage" info="Work-in-progress value at the end of each period by stage, in INR" (exportCsv)="exportStages()">
+      <ra-cartesian-chart [labels]="view.window.labels" [series]="stageSeries" kind="bar" [stacked]="true" [height]="230" yTitle="WIP Value (INR)" ariaLabel="WIP by production stage" />
     </ra-c-widget>
 
     <ra-c-widget class="span-2" title="Work Order Status" info="Work orders raised in the period by current status" (exportCsv)="exportStatus()">

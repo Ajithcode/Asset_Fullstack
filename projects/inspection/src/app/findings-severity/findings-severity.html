@@ -1,0 +1,184 @@
+<section class="ip-page">
+  <header class="page-head">
+    <span class="head-ic"><lucide-icon [img]="icons.TriangleAlert" [size]="26"></lucide-icon></span>
+    <div class="grow">
+      <nav class="breadcrumb">
+        <a routerLink="/inspection/overview">Inspection</a><span class="crumb-sep" aria-hidden="true">›</span><span class="current">Inspection Findings – Severity / Priority</span>
+      </nav>
+      <h1>Inspection Findings – Severity / Priority</h1>
+      <p class="subtitle">Classify and manage inspection findings based on severity, priority, and risk for timely resolution.</p>
+    </div>
+    <div class="head-actions">
+      <button type="button" class="btn btn-primary" (click)="drawerOpen.set(true)"><lucide-icon [img]="icons.Plus" [size]="16"></lucide-icon>Add Finding</button>
+      <button type="button" class="btn btn-accent-outline" (click)="bulkUpdate()"><lucide-icon [img]="icons.Layers" [size]="16"></lucide-icon>Bulk Update</button>
+      <button type="button" class="btn btn-accent-outline" (click)="export()"><lucide-icon [img]="icons.Download" [size]="16"></lucide-icon>Export</button>
+      <button type="button" class="btn btn-accent-outline" (click)="openSettings()"><lucide-icon [img]="icons.Settings" [size]="16"></lucide-icon>Settings</button>
+    </div>
+  </header>
+
+  @if (findings.error(); as err) { <div class="alert">{{ err }}</div> }
+
+  <div class="kpis fs-kpis">
+    <div class="kpi">
+      <span class="kpi-ic kpi-ic--blue"><lucide-icon [img]="icons.ClipboardList" [size]="24"></lucide-icon></span>
+      <span class="kpi-body"><span class="kpi-label">Total Findings</span><span class="kpi-value">{{ findings.items().length }}</span></span>
+    </div>
+    @for (c of counts(); track c.level) {
+      <div class="kpi" [class]="'kpi fs-tile fs-tile--' + c.level.toLowerCase()">
+        <span class="kpi-ic" [class]="'kpi-ic ' + (c.level === 'Critical' ? 'kpi-ic--red' : c.level === 'Trivial' ? 'kpi-ic--green' : 'kpi-ic--amber')">
+          <lucide-icon [img]="c.level === 'Trivial' ? icons.CircleCheck : c.level === 'Minor' ? icons.CircleAlert : icons.TriangleAlert" [size]="24"></lucide-icon>
+        </span>
+        <span class="kpi-body"><span class="kpi-label">{{ c.level }}</span><span class="kpi-value">{{ c.count }} <small>({{ c.pct }}%)</small></span></span>
+      </div>
+    }
+  </div>
+
+  <div class="fs-split" [class.fs-split--one]="!sidePanel()">
+    <section class="card fs-left">
+      <div class="fs-tabs">
+        <button type="button" [class.on]="tab() === 'findings'" (click)="tab.set('findings')"><lucide-icon [img]="icons.ListChecks" [size]="16"></lucide-icon>Findings</button>
+        <button type="button" [class.on]="tab() === 'matrix'" (click)="tab.set('matrix')"><lucide-icon [img]="icons.LayoutGrid" [size]="16"></lucide-icon>Severity Matrix</button>
+        <button type="button" [class.on]="tab() === 'rules'" (click)="tab.set('rules')"><lucide-icon [img]="icons.ClipboardList" [size]="16"></lucide-icon>Priority Rules</button>
+      </div>
+
+      @switch (tab()) {
+        @case ('findings') {
+          <div class="filters">
+            <label class="search">
+              <lucide-icon [img]="icons.Search" [size]="16"></lucide-icon>
+              <input type="search" placeholder="Search by finding, asset, location..." [ngModel]="search()" (ngModelChange)="setFilter('search', $event)" />
+            </label>
+            <button type="button" class="icon-btn fs-filter" aria-label="Clear filters" (click)="setFilter('search', ''); setFilter('severity', ''); setFilter('priority', '')"><lucide-icon [img]="icons.Funnel" [size]="16"></lucide-icon></button>
+            <select class="control sel" [ngModel]="severity()" (ngModelChange)="setFilter('severity', $event)" aria-label="Severity">
+              <option value="">All Severity</option>
+              @for (s of sevLevels; track s) { <option [value]="s">{{ s }}</option> }
+            </select>
+            <select class="control sel" [ngModel]="priority()" (ngModelChange)="setFilter('priority', $event)" aria-label="Priority">
+              <option value="">All Priority</option>
+              @for (p of priLevels; track p) { <option [value]="p">{{ p }}</option> }
+            </select>
+          </div>
+
+          <div class="table-wrap fs-grow">
+            <table class="table">
+              <thead>
+                <tr>
+                  <th class="th-check"><input type="checkbox" [checked]="allSelected()" (change)="toggleAll()" aria-label="Select all" /></th>
+                  <th>Finding ID</th><th>Inspection / Plan</th><th>Finding / Defect</th><th>Severity</th><th>Priority</th><th>Status</th><th>Due Date</th>
+                </tr>
+              </thead>
+              <tbody>
+                @for (f of rows(); track f.id) {
+                  <tr>
+                    <td class="th-check"><input type="checkbox" [checked]="selectedIds().has(f.id)" (change)="toggleRow(f.id)" aria-label="Select row" /></td>
+                    <td class="nowrap strong">{{ f.findingCode || '—' }}</td>
+                    <td><div>{{ f.inspectionCode }}</div><div class="muted">({{ f.assetName || f.assetCode }})</div></td>
+                    <td>{{ f.title }}</td>
+                    <td><span [class]="sevClass(sevLevel(f.severity))">{{ sevLevel(f.severity) }}</span></td>
+                    <td><span [class]="'pri pri--' + priorityOf(f).toLowerCase()">{{ priorityOf(f) }}</span></td>
+                    <td><span [class]="pillClass(f.status)">{{ f.status }}</span></td>
+                    <td class="nowrap">{{ fmtDate(f.dueDate) || '—' }}</td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+            @if (findings.loading()) {
+              <div class="empty">Loading findings...</div>
+            } @else if (!rows().length) {
+              <div class="empty">{{ findings.items().length ? 'No findings match the current filters.' : 'No findings recorded yet.' }}</div>
+            }
+          </div>
+
+          <div class="pager">
+            <span class="grow">{{ pager.label(filtered().length, 'records') }}</span>
+            <button type="button" aria-label="Previous page" [disabled]="page() <= 1" (click)="goPage(page() - 1)"><lucide-icon [img]="icons.ChevronLeft" [size]="16"></lucide-icon></button>
+            @for (p of pager.pageList(filtered().length); track p) {
+              <button type="button" [class.is-active]="p === pager.page" (click)="goPage(p)">{{ p }}</button>
+            }
+            <button type="button" aria-label="Next page" [disabled]="page() >= pageCount()" (click)="goPage(page() + 1)"><lucide-icon [img]="icons.ChevronRight" [size]="16"></lucide-icon></button>
+          </div>
+        }
+        @case ('matrix') {
+          <div class="fs-pane fs-grow">
+            <p class="muted">Number of findings per severity level and derived priority.</p>
+            <table class="table">
+              <thead><tr><th>Severity</th>@for (p of priLevels; track p) { <th>{{ p }}</th> }</tr></thead>
+              <tbody>
+                @for (r of grid(); track r.level) {
+                  <tr><td><span [class]="sevClass(r.level)">{{ r.level }}</span></td>@for (c of r.cells; track $index) { <td class="strong">{{ c }}</td> }</tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        }
+        @case ('rules') {
+          <div class="fs-pane fs-grow">
+            <p class="muted">Priority is derived automatically from the severity level.</p>
+            <table class="table">
+              <thead><tr><th>Severity</th><th>Priority</th><th>Default timeframe</th></tr></thead>
+              <tbody>
+                @for (s of sevLevels; track s) {
+                  <tr><td><span [class]="sevClass(s)">{{ s }}</span></td><td><span [class]="'pri pri--' + priorityOf2(s)">{{ priorityOf2(s) }}</span></td><td>{{ matrix[s][priorityIdx(s)] }}</td></tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        }
+      }
+    </section>
+
+    @if (sidePanel()) {
+      <aside class="card fs-right">
+        <div class="fs-rhead">
+          <h2><lucide-icon [img]="icons.Settings" [size]="18"></lucide-icon>Severity &amp; Priority</h2>
+          <button type="button" class="icon-btn" aria-label="Close panel" (click)="sidePanel.set(false)"><lucide-icon [img]="icons.X" [size]="17"></lucide-icon></button>
+        </div>
+        <div class="fs-tabs fs-tabs--sm">
+          <button type="button" [class.on]="sideTab() === 'sev'" (click)="sideTab.set('sev')"><lucide-icon [img]="icons.Layers" [size]="15"></lucide-icon>Severity Levels</button>
+          <button type="button" [class.on]="sideTab() === 'pri'" (click)="sideTab.set('pri')"><lucide-icon [img]="icons.Flag" [size]="15"></lucide-icon>Priority Levels</button>
+        </div>
+        <div class="fs-info">
+          @if (sideTab() === 'sev') {
+            <table class="table fs-small">
+              <thead><tr><th>Level</th><th>Description</th><th>Example</th></tr></thead>
+              <tbody>
+                @for (s of sevInfo; track s.level) {
+                  <tr><td><span [class]="sevClass(s.level)">{{ s.level }}</span></td><td>{{ s.desc }}</td><td>{{ s.example }}</td></tr>
+                }
+              </tbody>
+            </table>
+          } @else {
+            <table class="table fs-small">
+              <thead><tr><th>Level</th><th>Description</th><th>Timeframe</th></tr></thead>
+              <tbody>
+                @for (p of priInfo; track p.level) {
+                  <tr><td><span [class]="'pri pri--' + p.level.toLowerCase()">{{ p.level }}</span></td><td>{{ p.desc }}</td><td>{{ p.timeframe }}</td></tr>
+                }
+              </tbody>
+            </table>
+          }
+        </div>
+        <h3 class="fs-mh">Severity vs. Priority Matrix</h3>
+        <table class="fs-mx">
+          <thead>
+            <tr><th rowspan="2">Severity</th><th colspan="3">Priority (Action Timeframe)</th></tr>
+            <tr><th class="h-high">High<br /><small>(≤ 24 hrs)</small></th><th class="h-med">Medium<br /><small>(≤ 3 days)</small></th><th class="h-low">Low<br /><small>(≤ 7 days)</small></th></tr>
+          </thead>
+          <tbody>
+            @for (s of sevLevels; track s) {
+              <tr>
+                <td><span [class]="sevClass(s)">{{ s }}</span></td>
+                @for (c of matrix[s]; track $index) { <td [class]="'mx mx-' + s.toLowerCase() + $index">{{ c }}</td> }
+              </tr>
+            }
+          </tbody>
+        </table>
+      </aside>
+    }
+  </div>
+
+  @if (drawerOpen()) {
+    <app-insp-finding-form-drawer [finding]="null" [people]="people()" (saved)="onSaved($event)" (closed)="drawerOpen.set(false)"></app-insp-finding-form-drawer>
+  }
+  @if (toast(); as t) { <div class="toast">{{ t }}</div> }
+</section>

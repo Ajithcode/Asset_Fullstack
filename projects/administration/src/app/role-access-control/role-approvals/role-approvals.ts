@@ -4,14 +4,14 @@ import { FormsModule } from '@angular/forms';
 import { Info, LucideAngularModule, TriangleAlert } from 'lucide-angular';
 import { APPROVAL_LEVELS, ApprovalRule, RoleRecord } from '../role-access.data';
 
-/** "Approvals" tab: which approval requests the role can sign off, with per-type limits in AED. */
+/** "Approvals" tab: which approval requests the role can sign off, with per-type limits in INR. */
 @Component({
   selector: 'app-role-approvals',
   imports: [FormsModule, LucideAngularModule, DecimalPipe],
   template: `
     <p class="note ra-note">
       <lucide-icon [img]="icons.Info" [size]="15"></lucide-icon>
-      Role approval limit: <b>AED {{ role.approvalLimit | number }}</b>. Per-type limits can't go above it; requests over a limit escalate to the next level.
+      Role approval limit: <b>INR {{ role.approvalLimit | number }}</b>. Per-type limits can't go above it; requests over a limit escalate to the next level.
     </p>
     <div class="table-wrap ra-wrap">
       <table class="table">
@@ -20,7 +20,7 @@ import { APPROVAL_LEVELS, ApprovalRule, RoleRecord } from '../role-access.data';
             <th>Approval Type</th>
             <th>Module</th>
             <th class="center">Enabled</th>
-            <th>Limit (AED)</th>
+            <th>Limit (INR)</th>
             <th>Approval Level</th>
           </tr>
         </thead>

@@ -1,0 +1,223 @@
+<div class="mk">
+  <mk-page-head [crumbs]="crumbs" title="Approval / Closure" [icon]="icons.ClipboardCheck"
+    subtitle="Review audit results, approve variances, assign actions and close the audit campaign.">
+    <button type="button" class="btn btn-primary" (click)="closureAction.set('approve'); submit()"><lucide-icon [img]="icons.Check" [size]="18" />Close Audit Campaign</button>
+    <button type="button" class="btn btn-accent-outline" (click)="modal.set('summary')"><lucide-icon [img]="icons.ChartColumn" [size]="18" />Audit Summary</button>
+    <button type="button" class="btn btn-accent-outline" (click)="exportRows()"><lucide-icon [img]="icons.Download" [size]="18" />Export</button>
+    <button type="button" class="btn btn-accent-outline" (click)="modal.set('settings')"><lucide-icon [img]="icons.Settings" [size]="18" />Settings</button>
+  </mk-page-head>
+
+  <mk-kpis class="ac-kpis" [class.is-closed]="state() === 'Closed'" [class.is-rejected]="state() === 'Rejected'" [items]="kpis()" />
+
+  <nav class="steps" aria-label="Audit stages">
+    @for (s of steps; track s.label) {
+      <a class="step done" [routerLink]="s.link"><lucide-icon [img]="icons.CircleCheck" [size]="20" />{{ s.label }}</a>
+    }
+    <span class="step current" aria-current="step"><span class="step-no">4</span>Approval / Closure</span>
+  </nav>
+
+  <div class="main-grid">
+    <section class="list-col">
+      <nav class="ftabs" aria-label="Approval views">
+        @for (t of tabs(); track t.key) {
+          <button type="button" class="ftab" [class.active]="tab() === t.key" (click)="setTab(t.key)"><lucide-icon [img]="t.icon" [size]="18" />{{ t.label }}</button>
+        }
+      </nav>
+
+      <div class="card list-card">
+        @if (tab() === 'closed') {
+          <div class="table-scroll">
+            <table class="tbl">
+              <thead><tr><th>Campaign</th><th>Name</th><th>Audit Period</th><th class="num">Assets</th><th class="num">Matched</th><th class="num">Variances</th><th>Closed On</th><th>Closed By</th></tr></thead>
+              <tbody>
+                @for (c of closedRows(); track c.id) {
+                  <tr>
+                    <td class="strong nowrap">{{ c.id }}</td>
+                    <td>{{ c.name }}</td>
+                    <td class="nowrap">{{ c.period }}</td>
+                    <td class="num">{{ c.assets.toLocaleString('en-US') }}</td>
+                    <td class="num">{{ c.matched.toLocaleString('en-US') }}</td>
+                    <td class="num">{{ c.variances }}</td>
+                    <td class="nowrap">{{ isoDateLabel(c.closedOn) }}</td>
+                    <td><span class="status status--green"><lucide-icon [img]="icons.CircleCheck" [size]="14" />{{ c.closedBy }}</span></td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        } @else {
+          <div class="toolbar">
+            <div class="search search--right">
+              <input type="search" placeholder="Search by Asset ID, Name or Serial No..." [ngModel]="search()" (ngModelChange)="setFilter(search, $event)" aria-label="Search variances" />
+              <lucide-icon [img]="icons.Search" [size]="18" />
+            </div>
+            <select class="select-sm" [ngModel]="variance()" (ngModelChange)="setFilter(variance, $event)" aria-label="Variance type">
+              <option value="All">Variance Type: All</option>
+              @for (v of varianceTypes; track v) { <option [value]="v">{{ v }}</option> }
+            </select>
+            <select class="select-sm" [ngModel]="category()" (ngModelChange)="setFilter(category, $event)" aria-label="Category">
+              <option value="All">Category: All</option>
+              @for (c of categories; track c) { <option [value]="c">{{ c }}</option> }
+            </select>
+            <select class="select-sm" [ngModel]="location()" (ngModelChange)="setFilter(location, $event)" aria-label="Location">
+              <option value="All">Location: All</option>
+              @for (l of locations; track l) { <option [value]="l">{{ l }}</option> }
+            </select>
+          </div>
+
+          @if (checked().size) {
+            <div class="bulk">
+              <span><strong>{{ checked().size }}</strong> selected</span>
+              @if (tab() !== 'Approved') { <button type="button" class="btn btn-sm btn-primary" (click)="bulk('Approved')"><lucide-icon [img]="icons.Check" [size]="15" />Approve</button> }
+              @if (tab() !== 'Rework') { <button type="button" class="btn btn-sm btn-accent-outline" (click)="bulk('Rework')"><lucide-icon [img]="icons.RotateCcw" [size]="15" />Send for Rework</button> }
+              @if (tab() !== 'Pending') { <button type="button" class="btn btn-sm btn-outline" (click)="bulk('Pending')"><lucide-icon [img]="icons.Clock" [size]="15" />Move to Pending</button> }
+              <button type="button" class="btn btn-sm btn-ghost" (click)="clearChecked()">Clear</button>
+            </div>
+          }
+
+          <div class="table-scroll">
+            <table class="tbl var-tbl">
+              <thead>
+                <tr>
+                  <th><input type="checkbox" aria-label="Select all on page" [checked]="allChecked()" (change)="toggleAll($any($event.target).checked)" /></th>
+                  <th>#</th><th>Asset ID</th><th>Asset Name</th><th>Variance Type</th><th>Audit Remark</th><th>Proposed Action</th><th>Approval Status</th>
+                </tr>
+              </thead>
+              <tbody>
+                @for (r of paged(); track r.id; let i = $index) {
+                  <tr class="clickable" [class.selected]="r.id === selectedId()" (click)="select(r)">
+                    <td (click)="$event.stopPropagation()"><input type="checkbox" [attr.aria-label]="'Select ' + r.id" [checked]="checked().has(r.id)" (change)="toggleCheck(r.id, $any($event.target).checked)" /></td>
+                    <td>{{ offset() + i + 1 }}</td>
+                    <td class="nowrap">{{ r.id }}</td>
+                    <td><span class="asset"><lucide-icon class="asset-ic" [img]="kindIcons[r.kind]" [size]="24" [strokeWidth]="1.6" /><span>{{ r.name }}</span></span></td>
+                    <td>
+                      <span [class]="'tag tag--wrap var-tag tag--' + tone(r.variance)">
+                        @if (r.variance === 'Not Found') { <lucide-icon [img]="icons.CircleX" [size]="14" /> }{{ r.variance }}
+                      </span>
+                    </td>
+                    <td class="remark">{{ r.remark }}</td>
+                    <td (click)="$event.stopPropagation()">
+                      <select class="select-sm act-select" [ngModel]="r.action" (ngModelChange)="setAction(r, $event)" [attr.aria-label]="'Proposed action for ' + r.id"
+                        [disabled]="state() !== 'Pending Approval'">
+                        @for (a of actions[r.variance]; track a) { <option [value]="a">{{ a }}</option> }
+                      </select>
+                    </td>
+                    <td><span [class]="'status status--' + statusTone(r.status)"><lucide-icon [img]="r.status === 'Approved' ? icons.CircleCheck : r.status === 'Rework' ? icons.RotateCcw : r.status === 'Rejected' ? icons.CircleX : icons.Clock" [size]="14" />{{ r.status }}</span></td>
+                  </tr>
+                } @empty {
+                  <tr><td colspan="8" class="empty">No items match the filters.</td></tr>
+                }
+              </tbody>
+            </table>
+          </div>
+          <ac-aa2-pager [total]="filtered().length" [(page)]="page" [(size)]="size" [sizes]="[5, 10, 20, 50]" />
+        }
+      </div>
+    </section>
+
+    <aside class="side">
+      <section class="card">
+        <h2 class="card-title side-title"><lucide-icon [img]="icons.CircleCheck" [size]="22" />Approval Details</h2>
+        <div class="kvc mt">
+          <span class="k">Audit Campaign</span><span class="colon">:</span><span class="v">{{ campaign.id }} – {{ campaign.name }}</span>
+          <span class="k">Audit Type</span><span class="colon">:</span><span class="v">{{ campaign.type }}</span>
+          <span class="k">Audit Period</span><span class="colon">:</span><span class="v">{{ campaign.period }}</span>
+          <span class="k">Prepared By</span><span class="colon">:</span><span class="v">{{ campaign.preparedBy }}</span>
+          <span class="k">Approver(s)</span><span class="colon">:</span><span class="v">{{ campaign.approvers }}</span>
+          @if (selectedRow(); as s) {
+            <span class="k">Selected Item</span><span class="colon">:</span>
+            <span class="v">{{ s.id }} – {{ s.name }} <span [class]="'status status--' + statusTone(s.status)">{{ s.status }}</span><br />
+              <span class="muted">{{ s.variance }} · {{ s.category }} · {{ s.location }}</span></span>
+          }
+        </div>
+      </section>
+
+      <section class="card">
+        <h2 class="card-title side-title"><lucide-icon [img]="icons.ChartColumn" [size]="22" />Closure Summary</h2>
+        <div class="summary mt">
+          <ra-donut-chart [slices]="summarySlices()" [centerValue]="campaign.totalAssets.toLocaleString('en-US')" centerLabel="Assets" legend="none"
+            [showPercent]="false" [size]="150" [thickness]="26" ariaLabel="Closure summary" />
+          <ul class="sum-legend">
+            @for (s of summary(); track s.name) {
+              <li><i [style.background]="s.color"></i><span>{{ s.name }}</span><span class="colon">:</span><b>{{ s.text }}</b></li>
+            }
+          </ul>
+        </div>
+
+        <div class="closure">
+          <span class="field-label">Closure Action <span class="req">*</span></span>
+          <div class="radios" role="radiogroup" aria-label="Closure action">
+            @for (o of closureOptions; track o.key) {
+              <label class="radio" [class.on]="closureAction() === o.key">
+                <input type="radio" name="closureAction" [value]="o.key" [checked]="closureAction() === o.key" (change)="closureAction.set(o.key)" />
+                <span><strong>{{ o.label }}</strong><small>({{ o.hint }})</small></span>
+              </label>
+            }
+          </div>
+          <label class="field">
+            <span class="field-label">Remarks @if (!settings().requireRemarks) { <span class="opt">(Optional)</span> } @else { <span class="req">*</span> }</span>
+            <textarea class="control" rows="2" [ngModel]="remarks()" (ngModelChange)="remarks.set($event)"></textarea>
+          </label>
+          @if (state() !== 'Pending Approval') {
+            <p class="note" [class.note--good]="state() === 'Closed'" [class.note--bad]="state() === 'Rejected'">
+              <lucide-icon [img]="state() === 'Closed' ? icons.CircleCheck : icons.CircleX" [size]="16" />
+              Campaign {{ campaign.id }} is {{ state() === 'Closed' ? 'closed' : 'rejected' }}.
+            </p>
+          }
+          <div class="closure-actions">
+            <button type="button" class="btn btn-primary" [disabled]="state() !== 'Pending Approval'" (click)="submit()"><lucide-icon [img]="icons.Check" [size]="18" />{{ submitLabel() }}</button>
+            <button type="button" class="btn btn-accent-outline" (click)="cancel()">Cancel</button>
+          </div>
+        </div>
+      </section>
+    </aside>
+  </div>
+</div>
+
+@switch (modal()) {
+  @case ('confirm') {
+    <ac-aa2-modal title="Close Audit Campaign" (closed)="modal.set(null)">
+      <p>Approve all <strong>{{ counts().Pending }}</strong> pending variances and close <strong>{{ campaign.id }} – {{ campaign.name }}</strong>?</p>
+      <p class="muted">The asset register will be updated with the proposed actions and the campaign will move to Closed Campaigns.</p>
+      @if (remarks().trim()) { <p class="note">{{ remarks() }}</p> }
+      <div modal-foot>
+        <button type="button" class="btn btn-outline" (click)="modal.set(null)">Cancel</button>
+        <button type="button" class="btn btn-primary" (click)="closeCampaign()"><lucide-icon [img]="icons.Check" [size]="18" />Approve & Close</button>
+      </div>
+    </ac-aa2-modal>
+  }
+  @case ('summary') {
+    <ac-aa2-modal title="Audit Summary – {{ campaign.id }}" (closed)="modal.set(null)">
+      <div class="kvc">
+        <span class="k">Campaign</span><span class="colon">:</span><span class="v">{{ campaign.name }}</span>
+        <span class="k">Audit Period</span><span class="colon">:</span><span class="v">{{ campaign.period }}</span>
+        <span class="k">Closure Status</span><span class="colon">:</span><span class="v">{{ state() }}</span>
+      </div>
+      <table class="tbl">
+        <thead><tr><th>Result</th><th class="num">Assets</th></tr></thead>
+        <tbody>
+          @for (s of summary(); track s.name) { <tr><td><i class="dot" [style.background]="s.color"></i>{{ s.name }}</td><td class="num">{{ s.text }}</td></tr> }
+          <tr><td>Approved items</td><td class="num">{{ counts().Approved }}</td></tr>
+          <tr><td>Items in rework</td><td class="num">{{ counts().Rework }}</td></tr>
+        </tbody>
+      </table>
+      <div modal-foot>
+        <button type="button" class="btn btn-accent-outline" (click)="exportRows()"><lucide-icon [img]="icons.Download" [size]="18" />Export</button>
+        <button type="button" class="btn btn-primary" (click)="modal.set(null)">Done</button>
+      </div>
+    </ac-aa2-modal>
+  }
+  @case ('settings') {
+    <ac-aa2-modal title="Approval Settings" (closed)="modal.set(null)">
+      <label class="switch"><input type="checkbox" [checked]="settings().requireRemarks" (change)="patchSettings('requireRemarks', $any($event.target).checked)" /><span class="track"></span>Require remarks for every closure action</label>
+      <label class="switch"><input type="checkbox" [checked]="settings().notifyOwners" (change)="patchSettings('notifyOwners', $any($event.target).checked)" /><span class="track"></span>Notify asset owners when variances are approved</label>
+      <label class="switch"><input type="checkbox" [checked]="settings().autoAdjust" (change)="patchSettings('autoAdjust', $any($event.target).checked)" /><span class="track"></span>Update the asset register automatically on closure</label>
+      <div modal-foot>
+        <button type="button" class="btn btn-outline" (click)="modal.set(null)">Cancel</button>
+        <button type="button" class="btn btn-primary" (click)="saveSettings()">Save</button>
+      </div>
+    </ac-aa2-modal>
+  }
+}
+
+<mk-toast />

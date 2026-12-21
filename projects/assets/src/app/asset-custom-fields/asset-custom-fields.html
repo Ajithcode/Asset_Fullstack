@@ -21,6 +21,10 @@
       <p>{{ meta.subtitle }}</p>
     </div>
     <div class="header-actions">
+      <button type="button" class="btn btn-soft" (click)="historyOpen = true" title="Schema version history">
+        <lucide-icon [img]="icons.History" [size]="16"></lucide-icon>
+        Schema v{{ schemaVersion }}
+      </button>
       <label class="btn btn-soft" [title]="'Import ' + headerNoun.toLowerCase() + ' from a JSON file exported here'">
         <lucide-icon [img]="icons.Upload" [size]="16"></lucide-icon>
         Import {{ headerNoun }}
@@ -51,11 +55,6 @@
     </button>
   </div>
 
-  <div *ngIf="loadError" class="card load-error" role="alert">
-    <span class="grow">{{ loadError }}</span>
-    <button type="button" class="btn btn-soft btn-sm" (click)="reload()">Retry</button>
-  </div>
-
   <!-- ===== Field list tabs ===== -->
   <div *ngIf="isFieldTab" class="cf-body" [class.cf-body--with-panel]="panelOpen">
     <div class="card panel">
@@ -76,28 +75,28 @@
           <input type="search" [placeholder]="'Search ' + listNoun + ' fields...'" [(ngModel)]="search" (ngModelChange)="onFilterChange()" aria-label="Search fields" />
         </div>
         <select *ngIf="activeTab === 'component'" class="control" [(ngModel)]="appliesToFilter" (ngModelChange)="onFilterChange()" aria-label="Filter by component type">
-          <option value="">Select Component Type</option>
+          <option value="">All Component Types</option>
           <option *ngFor="let c of componentTypes" [value]="c">{{ c }}</option>
         </select>
         <select *ngIf="activeTab === 'compound'" class="control" [(ngModel)]="usedInFilter" (ngModelChange)="onFilterChange()" aria-label="Filter by where the field is used">
-          <option value="">Select Field Usage</option>
+          <option value="">Used In: All</option>
           <option *ngFor="let s of scopeOptions" [value]="s.value">{{ s.label }}</option>
         </select>
         <select *ngIf="activeTab === 'asset' || activeTab === 'category'" class="control" [(ngModel)]="typeFilter" (ngModelChange)="onFilterChange()" aria-label="Filter by field type">
-          <option value="">Select Field Type</option>
-          <option *ngFor="let t of fieldTypes" [value]="t">{{ t }}</option>
+          <option value="">All Field Types</option>
+          <option *ngFor="let t of fieldTypes" [value]="t">{{ typeLabel(t) }}</option>
         </select>
         <select class="control" [(ngModel)]="statusFilter" (ngModelChange)="onFilterChange()" aria-label="Filter by status">
-          <option value="">Select Status</option>
+          <option value="">All Status</option>
           <option value="Active">Active</option>
           <option value="Inactive">Inactive</option>
         </select>
         <select *ngIf="activeTab === 'asset' || activeTab === 'category'" class="control" [(ngModel)]="groupFilter" (ngModelChange)="onFilterChange()" aria-label="Filter by category">
-          <option value="">Select Category</option>
-          <option *ngFor="let g of sortedGroups" [value]="g.name">{{ g.name }}</option>
+          <option value="">All Categories</option>
+          <option *ngFor="let g of groupsFor('asset')" [value]="g.name">{{ g.name }}</option>
         </select>
         <select *ngIf="activeTab === 'category'" class="control" [(ngModel)]="appliesToFilter" (ngModelChange)="onFilterChange()" aria-label="Filter by asset category">
-          <option value="">Select Asset Category</option>
+          <option value="">All Asset Categories</option>
           <option *ngFor="let c of assetCategories" [value]="c">{{ c }}</option>
         </select>
       </div>
@@ -126,6 +125,7 @@
               <th *ngIf="activeTab !== 'compound'">Field Type</th>
               <th *ngIf="activeTab === 'category'">Applies To</th>
               <th *ngIf="activeTab === 'asset' || activeTab === 'category'">Category</th>
+              <th *ngIf="activeTab === 'component'">Field Group</th>
               <th>Required</th>
               <th>Status</th>
               <th class="col-actions">Actions</th>
@@ -143,13 +143,19 @@
               </td>
               <td class="col-num">{{ rangeStart + i }}</td>
               <td class="mono">{{ f.name }}</td>
-              <td>{{ f.label }}</td>
+              <td>{{ f.label }} <lucide-icon *ngIf="f.visibleWhenField" class="row-flag" [img]="icons.Eye" [size]="13" [attr.title]="'Visible when ' + f.visibleWhenField + ' = ' + f.visibleWhenValue"></lucide-icon></td>
               <td *ngIf="activeTab === 'component'" class="muted">{{ f.appliesTo }}</td>
               <td *ngIf="activeTab === 'compound'">{{ usedIn(f) }}</td>
               <td *ngIf="activeTab === 'compound'"><span class="part-chips"><span *ngFor="let p of f.parts" class="part-chip">{{ p }}</span></span></td>
-              <td *ngIf="activeTab !== 'compound'"><span class="type-pill" [ngClass]="typeClass(f.type)">{{ f.type }}</span></td>
-              <td *ngIf="activeTab === 'category'">{{ f.appliesTo }}</td>
-              <td *ngIf="activeTab === 'asset' || activeTab === 'category'" [class.muted]="!f.group">{{ f.group || 'Unassigned' }}</td>
+              <td *ngIf="activeTab !== 'compound'">
+                <span class="type-pill" [ngClass]="typeClass(f.type)">{{ typeLabel(f.type) }}</span>
+                <small *ngIf="f.unit" class="muted"> ({{ f.unit }})</small>
+              </td>
+              <td *ngIf="activeTab === 'category'">
+                {{ f.appliesTo }}
+                <span *ngIf="f.inherit" class="inherit-chip" title="Inherited by sub-categories and asset types">Inherited ↓</span>
+              </td>
+              <td *ngIf="activeTab === 'asset' || activeTab === 'category' || activeTab === 'component'" [class.muted]="!f.group">{{ f.group || 'Unassigned' }}</td>
               <td>{{ f.required ? 'Yes' : 'No' }}</td>
               <td><span class="pill" [class.pill--active]="f.status === 'Active'" [class.pill--inactive]="f.status === 'Inactive'"><span class="dot"></span>{{ f.status }}</span></td>
               <td class="col-actions" (click)="$event.stopPropagation()">
@@ -173,8 +179,8 @@
         </table>
         <div *ngIf="!pageRows.length" class="empty">
           <lucide-icon [img]="icons.Inbox" [size]="30"></lucide-icon>
-          <h4>{{ loading ? 'Loading fields…' : tabFields.length ? 'No fields match' : 'No ' + listNoun + ' fields yet' }}</h4>
-          <p *ngIf="!loading">{{ tabFields.length ? 'Try a different search or filter.' : 'Use "' + addLabel + '" to create one.' }}</p>
+          <h4>{{ tabFields.length ? 'No fields match' : 'No ' + listNoun + ' fields yet' }}</h4>
+          <p>{{ tabFields.length ? 'Try a different search or filter.' : 'Use "' + addLabel + '" to create one.' }}</p>
         </div>
       </div>
 
@@ -219,18 +225,15 @@
         <label *ngIf="activeTab === 'compound'" class="field">
           <span class="field-label">Used In <em>*</em></span>
           <select class="control" name="scope" [(ngModel)]="form.scope" (ngModelChange)="onScopeChange()" [disabled]="!!editing">
-            <option value="" disabled>Select Used In</option>
             <option *ngFor="let s of scopeOptions" [value]="s.value">{{ s.label }}</option>
           </select>
         </label>
 
         <label *ngIf="form.scope === 'category'" class="field">
           <span class="field-label">Applies To (Asset Category) <em>*</em></span>
-          <select class="control" name="appliesTo" [(ngModel)]="form.appliesTo" [class.is-invalid]="formSubmitted && !form.appliesTo">
-            <option value="" disabled>Select Applies To (Asset Category)</option>
+          <select class="control" name="appliesTo" [(ngModel)]="form.appliesTo">
             <option *ngFor="let c of assetCategories" [value]="c">{{ c }}</option>
           </select>
-          <span *ngIf="formSubmitted && !form.appliesTo" class="error">Asset category is required.</span>
         </label>
 
         <label class="field">
@@ -246,31 +249,44 @@
           <span *ngIf="formSubmitted && !form.label.trim()" class="error">Display label is required.</span>
         </label>
 
+        <div *ngIf="standardMatch as std" class="std-guard" role="alert">
+          <lucide-icon [img]="icons.TriangleAlert" [size]="16"></lucide-icon>
+          <span>
+            <strong>{{ std.label }}</strong> is a standard field — cannot be recreated as a custom field.
+            It is maintained by <strong>{{ std.owner }}</strong> and already available on every asset.
+          </span>
+        </div>
+
         <label *ngIf="form.scope === 'component'" class="field">
           <span class="field-label">Component Type <em>*</em></span>
-          <select class="control" name="componentType" [(ngModel)]="form.appliesTo" [class.is-invalid]="formSubmitted && !form.appliesTo">
-            <option value="" disabled>Select Component Type</option>
+          <select class="control" name="componentType" [(ngModel)]="form.appliesTo">
             <option [value]="allComponents">{{ allComponents }}</option>
             <option *ngFor="let c of componentTypes" [value]="c">{{ c }}</option>
           </select>
-          <span *ngIf="formSubmitted && !form.appliesTo" class="error">Component type is required.</span>
+        </label>
+
+        <label *ngIf="form.scope === 'component'" class="field">
+          <span class="field-label">Component Field Group</span>
+          <select class="control" name="componentGroup" [(ngModel)]="form.group">
+            <option value="">Unassigned</option>
+            <option *ngFor="let g of groupsFor('component')" [value]="g.name">{{ g.name }}</option>
+          </select>
+          <span class="hint">Component groups organise the component form; asset groups organise the asset form.</span>
         </label>
 
         <div [class.grid-2]="!isComponentForm">
           <label class="field">
             <span class="field-label">Field Type <em>*</em></span>
-            <select class="control" name="type" [(ngModel)]="form.type" (ngModelChange)="onTypeChange()" [disabled]="typeLocked" [class.is-invalid]="formSubmitted && !form.type">
-              <option value="" disabled>Select Field Type</option>
-              <option *ngFor="let t of fieldTypes" [value]="t">{{ t }}</option>
+            <select class="control" name="type" [(ngModel)]="form.type" (ngModelChange)="onTypeChange()" [disabled]="typeLocked">
+              <option *ngFor="let t of fieldTypes" [value]="t">{{ typeLabel(t) }}</option>
             </select>
-            <span *ngIf="formSubmitted && !form.type" class="error">Field type is required.</span>
             <span *ngIf="typeLocked && activeTab !== 'compound'" class="hint">Field type can't be changed once a field is created.</span>
           </label>
           <div *ngIf="!isComponentForm" class="field">
             <span class="field-label">Category</span>
             <select class="control" name="group" [(ngModel)]="form.group" aria-label="Category">
               <option value="">Unassigned</option>
-              <option *ngFor="let g of sortedGroups" [value]="g.name">{{ g.name }}</option>
+              <option *ngFor="let g of groupsFor('asset')" [value]="g.name">{{ g.name }}</option>
             </select>
             <button *ngIf="!addingGroup" type="button" class="link-btn add-cat" (click)="addingGroup = true">
               <lucide-icon [img]="icons.Plus" [size]="13"></lucide-icon> Add New Category
@@ -283,7 +299,7 @@
           </div>
         </div>
 
-        <label *ngIf="form.type === 'Dropdown'" class="field">
+        <label *ngIf="form.type === 'Dropdown' || form.type === 'Multi-select'" class="field">
           <span class="field-label">Options <em>*</em> <span class="muted">(one per line)</span></span>
           <textarea class="control" name="optionsText" rows="4" [(ngModel)]="form.optionsText" [class.is-invalid]="formSubmitted && !!optionsError"></textarea>
           <span *ngIf="formSubmitted && optionsError" class="error">{{ optionsError }}</span>
@@ -298,12 +314,45 @@
 
         <label *ngIf="form.type === 'Lookup'" class="field">
           <span class="field-label">Lookup Source <em>*</em></span>
-          <select class="control" name="lookupSource" [(ngModel)]="form.lookupSource" (ngModelChange)="form.defaultValue = ''" [class.is-invalid]="formSubmitted && !form.lookupSource">
-            <option value="" disabled>Select Lookup Source</option>
+          <select class="control" name="lookupSource" [(ngModel)]="form.lookupSource" (ngModelChange)="form.defaultValue = ''">
             <option *ngFor="let s of lookupSources" [value]="s">{{ s }}</option>
           </select>
-          <span *ngIf="formSubmitted && !form.lookupSource" class="error">Lookup source is required.</span>
           <span class="hint">Users pick a record from this list.</span>
+        </label>
+
+        <label *ngIf="form.type === 'Unit-based Numeric'" class="field">
+          <span class="field-label">Unit <em>*</em></span>
+          <select class="control" name="unit" [(ngModel)]="form.unit">
+            <option *ngFor="let u of units" [value]="u">{{ u }}</option>
+          </select>
+          <span class="hint">Values are stored with this unit (e.g. 250 kVA).</span>
+        </label>
+
+        <label *ngIf="form.type === 'Asset Reference'" class="field">
+          <span class="field-label">Reference</span>
+          <input class="control" disabled value="Asset Master (any asset)" aria-label="Reference source" />
+          <span class="hint">Users pick another asset, e.g. {{ sampleAssets[1] }}.</span>
+        </label>
+
+        <label *ngIf="form.type === 'Calculated'" class="field">
+          <span class="field-label">Formula <em>*</em></span>
+          <input class="control mono" name="formula" [(ngModel)]="form.formula" [class.is-invalid]="formSubmitted && !!formulaError" placeholder="{fuel_tank_capacity} / {fuel_burn_rate}" />
+          <span *ngIf="formSubmitted && formulaError; else formulaHint" class="error">{{ formulaError }}</span>
+          <ng-template #formulaHint><span class="hint">Calculated by the backend; read-only on the asset form. Reference other fields by name in braces, as in the example.</span></ng-template>
+        </label>
+
+        <label *ngIf="form.type === 'Read-only Integration'" class="field">
+          <span class="field-label">Source System <em>*</em></span>
+          <select class="control" name="integrationSource" [(ngModel)]="form.integrationSource">
+            <option *ngFor="let s of integrationSources" [value]="s">{{ s }}</option>
+          </select>
+          <span class="hint">Value is synced from {{ form.integrationSource || 'the source system' }} and is read-only in Assets.</span>
+        </label>
+
+        <label *ngIf="form.type === 'File'" class="field">
+          <span class="field-label">Storage</span>
+          <input class="control" disabled value="Common document repository" aria-label="Storage" />
+          <span class="hint">Files are kept in the shared repository and linked to the asset.</span>
         </label>
 
         <ng-container *ngIf="isComponentForm; else assetOptions">
@@ -371,29 +420,120 @@
               <input *ngSwitchCase="'Date'" class="control" type="date" name="defaultValue" [(ngModel)]="form.defaultValue" aria-label="Default value" />
               <input *ngSwitchCase="'Number'" class="control" type="number" name="defaultValue" [(ngModel)]="form.defaultValue" [class.is-invalid]="!!defaultError" aria-label="Default value" />
               <select *ngSwitchCase="'Dropdown'" class="control" name="defaultValue" [(ngModel)]="form.defaultValue" [class.is-invalid]="!!defaultError" aria-label="Default value">
-                <option value="">Select Default Value</option>
+                <option value="">None</option>
                 <option *ngFor="let o of formOptions" [value]="o">{{ o }}</option>
               </select>
               <select *ngSwitchCase="'Lookup'" class="control" name="defaultValue" [(ngModel)]="form.defaultValue" aria-label="Default value">
-                <option value="">Select Default Value</option>
+                <option value="">None</option>
                 <option *ngFor="let o of lookupValues(form.lookupSource)" [value]="o">{{ o }}</option>
               </select>
               <select *ngSwitchCase="'Checkbox'" class="control" name="defaultValue" [(ngModel)]="form.defaultValue" aria-label="Default value">
-                <option value="" disabled>Select Default Value</option>
                 <option value="false">Unchecked</option>
                 <option value="true">Checked</option>
               </select>
               <input *ngSwitchCase="'Compound'" class="control" disabled value="" placeholder="Not available for compound fields" aria-label="Default value" />
+              <input *ngSwitchCase="'Decimal'" class="control" type="number" step="any" name="defaultValue" [(ngModel)]="form.defaultValue" [class.is-invalid]="!!defaultError" aria-label="Default value" />
+              <span *ngSwitchCase="'Unit-based Numeric'" class="unit-input">
+                <input class="control" type="number" step="any" name="defaultValue" [(ngModel)]="form.defaultValue" [class.is-invalid]="!!defaultError" aria-label="Default value" />
+                <span class="unit-suffix">{{ form.unit }}</span>
+              </span>
+              <input *ngSwitchCase="'Date-Time'" class="control" type="datetime-local" name="defaultValue" [(ngModel)]="form.defaultValue" aria-label="Default value" />
+              <input *ngSwitchCase="'Multi-select'" class="control" name="defaultValue" [(ngModel)]="form.defaultValue" placeholder="Comma-separated options, or leave empty" aria-label="Default value" />
+              <select *ngSwitchCase="'Asset Reference'" class="control" name="defaultValue" [(ngModel)]="form.defaultValue" aria-label="Default value">
+                <option value="">None</option>
+                <option *ngFor="let a of sampleAssets" [value]="a">{{ a }}</option>
+              </select>
+              <input *ngSwitchCase="'File'" class="control" disabled value="" placeholder="Not available for file fields" aria-label="Default value" />
+              <input *ngSwitchCase="'Calculated'" class="control" disabled value="" placeholder="Value calculated automatically" aria-label="Default value" />
+              <input *ngSwitchCase="'Read-only Integration'" class="control" disabled value="" placeholder="Value synced from the source system" aria-label="Default value" />
               <input *ngSwitchDefault class="control" name="defaultValue" [(ngModel)]="form.defaultValue" maxlength="120" aria-label="Default value" />
             </ng-container>
             <span *ngIf="defaultError" class="error">{{ defaultError }}</span>
           </div>
         </ng-template>
+
+        <!-- Category mapping, validation, visibility, role-based editing, API mapping, schema (review 4.10) -->
+        <div class="adv">
+          <h4 class="adv-title">Category Mapping &amp; Inheritance</h4>
+          <p *ngIf="form.scope === 'asset'" class="hint">Applies to every asset category.</p>
+          <p *ngIf="form.scope === 'component'" class="hint">Applies to {{ form.appliesTo }} components on any asset.</p>
+          <label *ngIf="form.scope === 'category'" class="check-opt">
+            <input type="checkbox" name="inherit" [(ngModel)]="form.inherit" />
+            <span>
+              <strong>Inherit to sub-categories &amp; asset types</strong>
+              <small>e.g. {{ form.appliesTo }} → sub-categories → asset types (Generator, Transformer…)</small>
+            </span>
+          </label>
+
+          <h4 class="adv-title">Validation Rules</h4>
+          <div *ngIf="isNumericType(form.type)" class="grid-2">
+            <label class="field">
+              <span class="field-label">Minimum</span>
+              <input class="control" type="number" step="any" name="minValue" [(ngModel)]="form.minValue" />
+            </label>
+            <label class="field">
+              <span class="field-label">Maximum</span>
+              <input class="control" type="number" step="any" name="maxValue" [(ngModel)]="form.maxValue" />
+            </label>
+          </div>
+          <div *ngIf="isTextType(form.type)" class="grid-2">
+            <label class="field">
+              <span class="field-label">Max Length</span>
+              <input class="control" type="number" name="maxLength" [(ngModel)]="form.maxLength" min="1" />
+            </label>
+            <label class="field">
+              <span class="field-label">Pattern (regex)</span>
+              <input class="control mono" name="pattern" [(ngModel)]="form.pattern" placeholder="^[A-Z0-9-]+$" />
+            </label>
+          </div>
+          <p *ngIf="!isNumericType(form.type) && !isTextType(form.type)" class="hint">
+            {{ isSystemValueType(form.type) ? 'Value is produced by the system, so no input validation applies.' : 'Type-level validation only (' + typeLabel(form.type) + ').' }}
+          </p>
+          <span *ngIf="rulesError" class="error">{{ rulesError }}</span>
+
+          <h4 class="adv-title">Conditional Visibility</h4>
+          <div class="grid-2">
+            <label class="field">
+              <span class="field-label">Show only when</span>
+              <select class="control" name="visibleWhenField" [(ngModel)]="form.visibleWhenField" (ngModelChange)="onVisibilityFieldChange()">
+                <option value="">Always visible</option>
+                <option *ngFor="let v of visibilitySources" [value]="v.name">{{ v.label }}</option>
+              </select>
+            </label>
+            <label *ngIf="form.visibleWhenField" class="field">
+              <span class="field-label">equals</span>
+              <select class="control" name="visibleWhenValue" [(ngModel)]="form.visibleWhenValue">
+                <option *ngFor="let o of visibilityValues(form.visibleWhenField)" [value]="o">{{ o }}</option>
+              </select>
+            </label>
+          </div>
+
+          <h4 class="adv-title">Role-based Editing</h4>
+          <div *ngIf="!isSystemValueType(form.type) || form.type === 'File' || form.type === 'Compound'; else roRoles" class="role-chips">
+            <label *ngFor="let r of editRoleOptions" class="role-chip" [class.is-on]="form.editRoles.includes(r)">
+              <input type="checkbox" [checked]="form.editRoles.includes(r)" (change)="toggleEditRole(r)" />{{ r }}
+            </label>
+            <span class="hint">Other roles see the value read-only.</span>
+          </div>
+          <ng-template #roRoles><p class="hint"><lucide-icon [img]="icons.Lock" [size]="13"></lucide-icon> Read-only for all roles — value comes from {{ form.type === 'Calculated' ? 'the calculation engine' : form.integrationSource }}.</p></ng-template>
+
+          <h4 class="adv-title">API Mapping</h4>
+          <label class="field">
+            <span class="field-label">API Mapping Key</span>
+            <input class="control mono" name="apiKey" [(ngModel)]="form.apiKey" [placeholder]="formApiKey" maxlength="80" />
+            <span class="hint">Exposed to integrations as <code>{{ formApiKey }}</code>.</span>
+          </label>
+
+          <p class="schema-note">
+            <lucide-icon [img]="icons.History" [size]="13"></lucide-icon>
+            {{ editing ? 'Last changed in schema v' + editing.schemaVersion + '. ' : '' }}Saving publishes schema v{{ schemaVersion + 1 }}.
+          </p>
+        </div>
       </div>
 
       <div class="panel-foot">
         <button type="button" class="btn btn-outline" (click)="closePanel()">Cancel</button>
-        <button type="submit" class="btn btn-primary" [disabled]="saving">{{ saving ? 'Saving…' : 'Save Field' }}</button>
+        <button type="submit" class="btn btn-primary" [disabled]="!!standardMatch" [title]="standardMatch ? 'Standard fields cannot be recreated as custom fields' : ''">Save Field</button>
       </div>
     </form>
   </div>
@@ -416,7 +556,7 @@
           <input type="search" placeholder="Search field groups..." [(ngModel)]="search" (ngModelChange)="onFilterChange()" aria-label="Search field groups" />
         </div>
         <select class="control" [(ngModel)]="statusFilter" (ngModelChange)="onFilterChange()" aria-label="Filter by status">
-          <option value="">Select Status</option>
+          <option value="">All Status</option>
           <option value="Active">Active</option>
           <option value="Inactive">Inactive</option>
         </select>
@@ -440,6 +580,7 @@
               <th class="col-num">#</th>
               <th>Group Name</th>
               <th>Description</th>
+              <th>Group For</th>
               <th class="num">Field Count</th>
               <th>Status</th>
               <th class="col-actions">Actions</th>
@@ -458,6 +599,7 @@
               <td class="col-num">{{ rangeStart + i }}</td>
               <td>{{ g.name }}</td>
               <td class="muted">{{ g.description || '–' }}</td>
+              <td><span class="kind-chip" [class.kind-chip--comp]="g.kind === 'Component'">{{ g.kind === 'Component' ? 'Component fields' : 'Asset fields' }}</span></td>
               <td class="num">{{ groupFields(g.name).length }}</td>
               <td><span class="pill" [class.pill--active]="g.status === 'Active'" [class.pill--inactive]="g.status === 'Inactive'"><span class="dot"></span>{{ g.status }}</span></td>
               <td class="col-actions" (click)="$event.stopPropagation()">
@@ -480,8 +622,8 @@
         </table>
         <div *ngIf="!groupPageRows.length" class="empty">
           <lucide-icon [img]="icons.Inbox" [size]="30"></lucide-icon>
-          <h4>{{ loading ? 'Loading field groups…' : groups.length ? 'No groups match' : 'No field groups yet' }}</h4>
-          <p *ngIf="!loading">{{ groups.length ? 'Try a different search or filter.' : 'Use "Add Field Group" to create one.' }}</p>
+          <h4>{{ groups.length ? 'No groups match' : 'No field groups yet' }}</h4>
+          <p>{{ groups.length ? 'Try a different search or filter.' : 'Use "Add Field Group" to create one.' }}</p>
         </div>
       </div>
 
@@ -536,17 +678,24 @@
           <span class="counter">{{ groupForm.description.length }}/{{ groupDescriptionMax }}</span>
         </label>
 
+        <label class="field">
+          <span class="field-label">Group For</span>
+          <select class="control" name="groupKind" [(ngModel)]="groupForm.kind" [disabled]="!!groupForm.original && groupForm.fieldIds.length > 0">
+            <option value="Asset">Asset fields (asset &amp; category-specific)</option>
+            <option value="Component">Component fields</option>
+          </select>
+          <span class="hint">Asset and component forms use separate field groups.</span>
+        </label>
+
         <label class="field status-field">
           <span class="field-label">Status</span>
           <span class="status-select">
             <span class="dot" [class.dot--on]="groupForm.status === 'Active'" aria-hidden="true"></span>
-            <select class="control" name="groupStatus" [(ngModel)]="groupForm.status" [class.is-invalid]="groupSubmitted && !groupForm.status">
-              <option value="" disabled>Select Status</option>
+            <select class="control" name="groupStatus" [(ngModel)]="groupForm.status">
               <option value="Active">Active</option>
               <option value="Inactive">Inactive</option>
             </select>
           </span>
-          <span *ngIf="groupSubmitted && !groupForm.status" class="error">Status is required.</span>
         </label>
 
         <div class="assign">
@@ -598,7 +747,7 @@
                   <td class="col-num">{{ r.index + 1 }}</td>
                   <td>{{ r.field.name }}<small *ngIf="r.field.scope === 'category'" class="muted"> · {{ r.field.appliesTo }}</small></td>
                   <td>{{ r.field.label }}</td>
-                  <td>{{ r.field.type }}</td>
+                  <td>{{ typeLabel(r.field.type) }}</td>
                   <td class="col-actions">
                     <button type="button" class="icon-btn icon-btn--sm icon-btn--accent" (click)="unassign(r.index)" [attr.aria-label]="'Remove ' + r.field.label + ' from group'" title="Remove from group">
                       <lucide-icon [img]="icons.Trash2" [size]="15"></lucide-icon>
@@ -616,7 +765,7 @@
 
       <div class="panel-foot">
         <button type="button" class="btn btn-outline" (click)="closeGroupPanel()">Cancel</button>
-        <button type="submit" class="btn btn-primary" [disabled]="saving">{{ saving ? 'Saving…' : 'Save Group' }}</button>
+        <button type="submit" class="btn btn-primary">Save Group</button>
       </div>
     </form>
   </div>
@@ -627,8 +776,6 @@
     [layouts]="layouts"
     [fields]="fields"
     [groups]="groups"
-    [builtIns]="builtIns"
-    [loading]="loading"
     (notify)="showToast($event)"
   ></app-cf-field-layouts>
 
@@ -651,7 +798,7 @@
               <strong>{{ f.label }}</strong>
               <small class="muted">{{ f.name }}{{ f.scope === 'category' ? ' · ' + f.appliesTo : '' }}</small>
             </span>
-            <span class="type-pill" [ngClass]="typeClass(f.type)">{{ f.type }}</span>
+            <span class="type-pill" [ngClass]="typeClass(f.type)">{{ typeLabel(f.type) }}</span>
             <small class="picker-group" [class.muted]="!f.group">{{ f.group || 'Unassigned' }}</small>
           </label>
           <p *ngIf="!pickerRows.length" class="assign-empty">No other fields to add.</p>
@@ -676,7 +823,7 @@
       </div>
       <div class="modal-foot">
         <button type="button" class="btn btn-outline" (click)="deleteTargets = []">Cancel</button>
-        <button type="button" class="btn btn-danger" [disabled]="saving" (click)="confirmDelete()">Delete</button>
+        <button type="button" class="btn btn-danger" (click)="confirmDelete()">Delete</button>
       </div>
     </div>
   </div>
@@ -690,12 +837,38 @@
         <p>
           <ng-container *ngIf="groupDeleteFieldCount; else emptyGroup">{{ groupDeleteFieldCount }} field(s) will become unassigned. The fields and their data are kept.</ng-container>
           <ng-template #emptyGroup>{{ groupDeleteTargets.length === 1 ? 'The group has' : 'These groups have' }} no fields.</ng-template>
-          A group still used by a field layout can't be deleted until it is removed from the layout.
+          Matching sections are removed from field layouts.
         </p>
       </div>
       <div class="modal-foot">
         <button type="button" class="btn btn-outline" (click)="groupDeleteTargets = []">Cancel</button>
-        <button type="button" class="btn btn-danger" [disabled]="saving" (click)="confirmDeleteGroups()">Delete</button>
+        <button type="button" class="btn btn-danger" (click)="confirmDeleteGroups()">Delete</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===== Schema version history ===== -->
+  <div *ngIf="historyOpen" class="overlay" (click)="historyOpen = false">
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="schema-title" (click)="$event.stopPropagation()">
+      <div class="modal-head">
+        <h2 id="schema-title">Custom Field Schema — Version History</h2>
+        <button type="button" class="icon-btn" (click)="historyOpen = false" aria-label="Close"><lucide-icon [img]="icons.X" [size]="18"></lucide-icon></button>
+      </div>
+      <div class="modal-body">
+        <p class="hint">Every saved change publishes a new schema version in the shared Dynamic Field Configuration engine. Existing asset values keep the version they were captured with.</p>
+        <ol class="schema-list">
+          <li *ngFor="let v of schemaHistory; let first = first" [class.is-current]="first">
+            <span class="schema-ver">v{{ v.version }}</span>
+            <span class="grow">
+              <strong>{{ v.change }}</strong>
+              <small class="muted">{{ v.at }} · {{ v.by }}</small>
+            </span>
+            <span *ngIf="first" class="pill pill--active"><span class="dot"></span>Current</span>
+          </li>
+        </ol>
+      </div>
+      <div class="modal-foot">
+        <button type="button" class="btn btn-outline" (click)="historyOpen = false">Close</button>
       </div>
     </div>
   </div>

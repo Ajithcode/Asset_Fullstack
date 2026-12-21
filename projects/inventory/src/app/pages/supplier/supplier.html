@@ -1,0 +1,304 @@
+<div class="mk" (click)="rowMenu.set(null)">
+  <mk-page-head [crumbs]="crumbs" title="Supplier" subtitle="Manage supplier details, contracts, performance and their supplied items." [icon]="I.Users">
+    <button class="btn btn-primary" type="button" (click)="openAdd()"><lucide-icon [img]="I.Plus" [size]="18" /> Add Supplier</button>
+    <label class="btn btn-accent-outline file-btn">
+      <lucide-icon [img]="I.FileInput" [size]="18" /> Import
+      <input type="file" accept=".csv,text/csv" (change)="importCsv($event)" hidden />
+    </label>
+    <button class="btn btn-accent-outline" type="button" (click)="exportCsv()"><lucide-icon [img]="I.Download" [size]="18" /> Export</button>
+    <button class="btn btn-accent-outline" type="button" (click)="openSettings()"><lucide-icon [img]="I.Settings" [size]="18" /> Settings</button>
+  </mk-page-head>
+
+  <mk-kpis [items]="kpis()" />
+
+  <div class="row" style="grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr)">
+    <!-- Supplier list -->
+    <section class="card">
+      <div class="card-head"><h2 class="card-title"><lucide-icon [img]="I.Layers" [size]="22" /> Suppliers ({{ filtered().length }})</h2></div>
+      <div class="toolbar">
+        <div class="search">
+          <lucide-icon [img]="I.Search" [size]="16" />
+          <input type="search" placeholder="Search by supplier name, code, or contact..." [ngModel]="search()" (ngModelChange)="setFilter('search', $event)" aria-label="Search suppliers" />
+        </div>
+        <select class="select-sm" [ngModel]="category()" (ngModelChange)="setFilter('category', $event)" aria-label="Category">
+          <option value="All">All Categories</option>
+          @for (c of categories; track c) { <option [value]="c">{{ c }}</option> }
+        </select>
+        <select class="select-sm" [ngModel]="status()" (ngModelChange)="setFilter('status', $event)" aria-label="Status">
+          <option value="All">All Status</option>
+          @for (s of statuses; track s) { <option [value]="s">{{ s }}</option> }
+        </select>
+      </div>
+      <div class="table-scroll">
+        <table class="tbl">
+          <thead>
+            <tr>
+              <th><input type="checkbox" [checked]="allChecked()" (change)="toggleAll()" aria-label="Select all on page" /></th>
+              <th>#</th><th>Supplier Code</th><th>Supplier Name</th><th>Category</th><th>Contact Person</th><th>Status</th><th class="center">Action</th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (s of pageRows(); track s.code; let i = $index) {
+              <tr class="clickable" [class.selected]="s.code === sel().code" (click)="select(s)">
+                <td (click)="$event.stopPropagation()"><input type="checkbox" [checked]="checked().has(s.code)" (change)="toggleCheck(s.code)" [attr.aria-label]="'Select ' + s.name" /></td>
+                <td>{{ pageStart() + i + 1 }}</td>
+                <td>{{ s.code }}</td>
+                <td class="strong">{{ s.name }}</td>
+                <td class="cat">{{ s.category }}</td>
+                <td>{{ s.contact }}</td>
+                <td><span class="sstatus" [class]="'sstatus sstatus--' + statusTone(s.status)">{{ s.status }}</span></td>
+                <td class="menu-cell actions" (click)="$event.stopPropagation()">
+                  <button class="icon-btn acc" type="button" (click)="select(s)" [attr.aria-label]="'View ' + s.name"><lucide-icon [img]="I.Eye" [size]="18" /></button>
+                  <button class="icon-btn acc" type="button" (click)="openEdit(s)" [attr.aria-label]="'Edit ' + s.name"><lucide-icon [img]="I.Pencil" [size]="17" /></button>
+                  <button class="icon-btn" type="button" (click)="rowMenu.set(rowMenu() === s.code ? null : s.code)" [attr.aria-label]="'More actions for ' + s.name"><lucide-icon [img]="I.EllipsisVertical" [size]="18" /></button>
+                  @if (rowMenu() === s.code) {
+                    <div class="menu">
+                      <button type="button" (click)="select(s); tab.set('contracts'); rowMenu.set(null)">View Contracts</button>
+                      @if (s.status !== 'Active') { <button type="button" (click)="setStatus(s, 'Active')">Mark Active</button> }
+                      @if (s.status !== 'On Hold') { <button type="button" (click)="setStatus(s, 'On Hold')">Put On Hold</button> }
+                      @if (s.status !== 'Inactive') { <button type="button" (click)="setStatus(s, 'Inactive')">Deactivate</button> }
+                      <button type="button" class="danger" (click)="remove(s)">Delete</button>
+                    </div>
+                  }
+                </td>
+              </tr>
+            } @empty { <tr><td colspan="8" class="empty">No suppliers match the filters.</td></tr> }
+          </tbody>
+        </table>
+      </div>
+      <div class="pager">
+        <span class="muted">
+          @if (filtered().length) { Showing {{ pageStart() + 1 }}–{{ pageStart() + pageRows().length }} of {{ filtered().length }} } @else { 0 results }
+          @if (checked().size) { · {{ checked().size }} selected }
+        </span>
+        <div class="pages">
+          <button type="button" [disabled]="page() <= 1" (click)="goPage(page() - 1)" aria-label="Previous page">‹</button>
+          @for (p of pageNumbers(); track p) { <button type="button" [class.on]="p === page()" (click)="goPage(p)">{{ p }}</button> }
+          <button type="button" [disabled]="page() >= pageCount()" (click)="goPage(page() + 1)" aria-label="Next page">›</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Selected supplier -->
+    <div class="stack">
+      <section class="card">
+        <div class="card-head">
+          <h2 class="card-title sup-title"><lucide-icon [img]="I.Building2" [size]="26" /> {{ sel().name }} ({{ sel().code }})</h2>
+          <div class="inline rel">
+            <span class="sstatus" [class]="'sstatus sstatus--' + statusTone(sel().status)">{{ sel().status }}</span>
+            <button class="icon-btn" type="button" (click)="headMenu.set(!headMenu())" aria-label="Supplier actions"><lucide-icon [img]="I.EllipsisVertical" [size]="18" /></button>
+            @if (headMenu()) {
+              <div class="menu">
+                <button type="button" (click)="openEdit(sel())">Edit Supplier</button>
+                @if (sel().status !== 'Active') { <button type="button" (click)="setStatus(sel(), 'Active')">Mark Active</button> }
+                @if (sel().status !== 'On Hold') { <button type="button" (click)="setStatus(sel(), 'On Hold')">Put On Hold</button> }
+                <button type="button" class="danger" (click)="remove(sel())">Delete</button>
+              </div>
+            }
+          </div>
+        </div>
+        <div class="sup-info">
+          <dl class="kvs colon">
+            <dt>Category</dt><dd>{{ sel().category }}</dd>
+            <dt>Phone</dt><dd>{{ sel().phone || '—' }}</dd>
+            <dt>Email</dt><dd>{{ sel().email }}</dd>
+            <dt>Address</dt><dd>{{ sel().address || '—' }}</dd>
+          </dl>
+          <dl class="kvs colon">
+            <dt>Contract No.</dt><dd>{{ sel().contractNo || '—' }}</dd>
+            <dt>Contract Validity</dt><dd>{{ contractValidity(sel()) }}</dd>
+            <dt>Payment Terms</dt><dd>{{ sel().paymentTerms }}</dd>
+            <dt>Currency</dt><dd>{{ sel().currency }}</dd>
+          </dl>
+        </div>
+      </section>
+
+      <nav class="ptabs" aria-label="Supplier sections">
+        <button type="button" [class.active]="tab() === 'overview'" (click)="tab.set('overview')">Overview</button>
+        <button type="button" [class.active]="tab() === 'contacts'" (click)="tab.set('contacts')"><lucide-icon [img]="I.UserRound" [size]="17" /> Contacts</button>
+        <button type="button" [class.active]="tab() === 'contracts'" (click)="tab.set('contracts')"><lucide-icon [img]="I.FileText" [size]="17" /> Contracts</button>
+        <button type="button" [class.active]="tab() === 'items'" (click)="tab.set('items')"><lucide-icon [img]="I.Layers" [size]="17" /> Supplied Items</button>
+        <button type="button" [class.active]="tab() === 'performance'" (click)="tab.set('performance')"><lucide-icon [img]="I.ChartColumn" [size]="17" /> Performance</button>
+      </nav>
+
+      @switch (tab()) {
+        @case ('overview') {
+          <div class="row" style="grid-template-columns: minmax(0, 0.85fr) minmax(0, 1.2fr)">
+            <section class="card">
+              <div class="card-head"><h3 class="card-title"><lucide-icon [img]="I.Layers" [size]="20" /> Spend Summary</h3></div>
+              <div class="spend">
+                <div class="spend-box"><lucide-icon [img]="I.Coins" [size]="26" /><div><span>Spend (YTD)</span><strong>{{ inr(sel().spendYtd) }}</strong></div></div>
+                <div class="spend-box"><lucide-icon [img]="I.ShoppingCart" [size]="26" /><div><span>Total Orders</span><strong>{{ sel().totalOrders }}</strong></div></div>
+                <div class="spend-box good"><lucide-icon [img]="I.Truck" [size]="26" /><div><span>On-time Delivery</span><strong>{{ sel().onTime }}%</strong></div></div>
+              </div>
+            </section>
+            <ng-container *ngTemplateOutlet="perfCard" />
+          </div>
+          <section class="card">
+            <div class="card-head">
+              <h3 class="card-title"><lucide-icon [img]="I.FileText" [size]="20" /> Recent Purchase Orders ({{ visiblePos().length }})</h3>
+              <button class="link" type="button" (click)="showAllPos.set(!showAllPos())">{{ showAllPos() ? 'Show Less' : 'View All' }}</button>
+            </div>
+            <ng-container *ngTemplateOutlet="poTable" />
+          </section>
+        }
+        @case ('contacts') {
+          <section class="card">
+            <div class="card-head"><h3 class="card-title"><lucide-icon [img]="I.UserRound" [size]="20" /> Contacts ({{ contactList().length }})</h3></div>
+            <div class="contacts">
+              @for (c of contactList(); track c.email) {
+                <div class="contact">
+                  <span class="avatar">{{ contactInitials(c.name) }}</span>
+                  <div class="grow">
+                    <strong>{{ c.name }}</strong> @if (c.primary) { <span class="pill pill--purple">Primary</span> }
+                    <span class="cell-sub">{{ c.role }}</span>
+                  </div>
+                  <div class="right"><span>{{ c.phone }}</span><a class="cell-sub link" [href]="'mailto:' + c.email">{{ c.email }}</a></div>
+                </div>
+              }
+            </div>
+          </section>
+        }
+        @case ('contracts') {
+          <section class="card">
+            <div class="card-head"><h3 class="card-title"><lucide-icon [img]="I.FileText" [size]="20" /> Contracts</h3></div>
+            @if (sel().contractNo) {
+              <div class="table-scroll">
+                <table class="tbl">
+                  <thead><tr><th>Contract No.</th><th>Validity</th><th>Payment Terms</th><th>Currency</th><th class="num">Days Left</th><th>Status</th></tr></thead>
+                  <tbody>
+                    <tr>
+                      <td class="link">{{ sel().contractNo }}</td><td>{{ contractValidity(sel()) }}</td><td>{{ sel().paymentTerms }}</td><td>{{ sel().currency }}</td>
+                      <td class="num">{{ sel().contractEnd ? daysLeft(sel()) : '—' }}</td>
+                      <td><span class="sstatus" [class]="'sstatus sstatus--' + statusTone(contractState(sel()))">{{ contractState(sel()) }}</span></td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+              @if (contractState(sel()) === 'Expiring') { <p class="note note--warn">Contract ends within {{ expiryWindow() }} days — start the renewal.</p> }
+            } @else {
+              <p class="empty">No framework contract. Purchases are on PO terms ({{ sel().paymentTerms }}).</p>
+              <button class="btn btn-accent-outline btn-sm" type="button" (click)="openEdit(sel())"><lucide-icon [img]="I.Plus" [size]="16" /> Add Contract</button>
+            }
+          </section>
+        }
+        @case ('items') {
+          <section class="card">
+            <div class="card-head"><h3 class="card-title"><lucide-icon [img]="I.Package" [size]="20" /> Supplied Items ({{ suppliedItems().length }})</h3></div>
+            <div class="table-scroll">
+              <table class="tbl">
+                <thead><tr><th>Item</th><th>Category</th><th>UoM</th><th class="num">Unit Price (INR)</th><th class="num">Lead Time</th></tr></thead>
+                <tbody>
+                  @for (r of suppliedItems(); track r.item.code) {
+                    <tr>
+                      <td><div class="inline"><span class="thumb thumb--sm"><lucide-icon [img]="itemIcon(r.item.code)" [size]="18" /></span><div><strong>{{ r.item.name }}</strong><span class="cell-sub">{{ r.item.code }}</span></div></div></td>
+                      <td>{{ r.item.category }}</td><td>{{ r.item.uom }}</td><td class="num">{{ num(r.price, 2) }}</td><td class="num">{{ r.leadDays }} days</td>
+                    </tr>
+                  } @empty { <tr><td colspan="5" class="empty">No catalog items mapped to this category.</td></tr> }
+                </tbody>
+              </table>
+            </div>
+          </section>
+        }
+        @case ('performance') {
+          <div class="row" style="grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr)">
+            <section class="card">
+              <div class="card-head"><h3 class="card-title"><lucide-icon [img]="I.ChartColumn" [size]="20" /> Delivery &amp; Quality Trend</h3></div>
+              <ra-cartesian-chart [labels]="months" [series]="trendSeries()" [min]="50" [max]="100" [height]="220" [format]="pctFmt" />
+            </section>
+            <ng-container *ngTemplateOutlet="perfCard" />
+          </div>
+        }
+      }
+    </div>
+  </div>
+</div>
+
+<ng-template #perfCard>
+  <section class="card">
+    <div class="card-head"><h3 class="card-title"><lucide-icon [img]="I.ChartColumn" [size]="20" /> Performance (Last 12 Months)</h3></div>
+    @for (p of perf(); track p.label) {
+      <div class="hbar-row perf-row">
+        <span>{{ p.label }}</span>
+        <div class="bar" [class.rating]="p.rating"><span [style.width.%]="p.value"></span></div>
+        <strong>{{ p.text }}</strong>
+      </div>
+    }
+  </section>
+</ng-template>
+
+<ng-template #poTable>
+  <div class="table-scroll">
+    <table class="tbl tbl-compact">
+      <thead><tr><th>PO No.</th><th>Date</th><th class="center">Item Count</th><th class="num">Amount (INR)</th><th>Status</th></tr></thead>
+      <tbody>
+        @for (p of visiblePos(); track p.no) {
+          <tr><td class="link">{{ p.no }}</td><td>{{ p.date }}</td><td class="center">{{ p.items }}</td><td class="num">{{ num(p.amount, 2) }}</td>
+            <td><span class="sstatus" [class]="'sstatus sstatus--' + statusTone(p.status)">{{ p.status }}</span></td></tr>
+        } @empty { <tr><td colspan="5" class="empty">No purchase orders yet.</td></tr> }
+      </tbody>
+    </table>
+  </div>
+</ng-template>
+
+@if (drawer(); as d) {
+  <div class="backdrop" (click)="closeDrawer()"></div>
+  <aside class="drawer" role="dialog" aria-modal="true">
+    <div class="drawer-head">
+      <h2 class="grow">{{ d === 'settings' ? 'Supplier Settings' : editing ? 'Edit Supplier ' + editing : 'Add Supplier' }}</h2>
+      <button class="icon-btn" type="button" (click)="closeDrawer()" aria-label="Close"><lucide-icon [img]="I.X" [size]="20" /></button>
+    </div>
+    <div class="drawer-body">
+      @if (d === 'supplier') {
+        <div class="form-grid">
+          <label class="field span-2"><span class="field-label">Supplier Name <span class="req">*</span></span>
+            <input class="control" [class.invalid]="errors()['name']" [(ngModel)]="form.name" />
+            @if (errors()['name']; as e) { <span class="field-error">{{ e }}</span> }</label>
+          <label class="field"><span class="field-label">Category <span class="req">*</span></span>
+            <select class="control" [class.invalid]="errors()['category']" [(ngModel)]="form.category">
+              <option value="">Select category</option>
+              @for (c of categories; track c) { <option [value]="c">{{ c }}</option> }
+            </select>
+            @if (errors()['category']; as e) { <span class="field-error">{{ e }}</span> }</label>
+          <label class="field"><span class="field-label">Status</span>
+            <select class="control" [(ngModel)]="form.status">@for (s of statuses; track s) { <option [value]="s">{{ s }}</option> }</select></label>
+          <label class="field"><span class="field-label">Contact Person <span class="req">*</span></span>
+            <input class="control" [class.invalid]="errors()['contact']" [(ngModel)]="form.contact" />
+            @if (errors()['contact']; as e) { <span class="field-error">{{ e }}</span> }</label>
+          <label class="field"><span class="field-label">Phone</span><input class="control" type="tel" [(ngModel)]="form.phone" placeholder="+91 ..." /></label>
+          <label class="field span-2"><span class="field-label">Email <span class="req">*</span></span>
+            <input class="control" type="email" [class.invalid]="errors()['email']" [(ngModel)]="form.email" placeholder="sales@company.example" />
+            @if (errors()['email']; as e) { <span class="field-error">{{ e }}</span> }</label>
+          <label class="field span-2"><span class="field-label">Address</span><input class="control" [(ngModel)]="form.address" /></label>
+          <div class="form-section">Contract</div>
+          <label class="field"><span class="field-label">Contract No.</span><input class="control" [(ngModel)]="form.contractNo" placeholder="CONT-2026-..." /></label>
+          <label class="field"><span class="field-label">Payment Terms</span>
+            <select class="control" [(ngModel)]="form.paymentTerms">@for (t of paymentTerms; track t) { <option>{{ t }}</option> }</select></label>
+          <label class="field"><span class="field-label">Contract Start</span><input class="control" type="date" [(ngModel)]="form.contractStart" /></label>
+          <label class="field"><span class="field-label">Contract End</span>
+            <input class="control" type="date" [class.invalid]="errors()['contractEnd']" [(ngModel)]="form.contractEnd" />
+            @if (errors()['contractEnd']; as e) { <span class="field-error">{{ e }}</span> }</label>
+          <label class="field"><span class="field-label">Currency</span>
+            <select class="control" [(ngModel)]="form.currency">@for (c of currencies; track c) { <option>{{ c }}</option> }</select></label>
+        </div>
+      } @else {
+        <div class="form-grid">
+          <label class="field"><span class="field-label">Contract expiry alert window (days) <span class="req">*</span></span>
+            <input class="control" type="number" [class.invalid]="errors()['expiryWindow']" [(ngModel)]="settingsForm.expiryWindow" />
+            @if (errors()['expiryWindow']; as e) { <span class="field-error">{{ e }}</span> }</label>
+          <label class="field"><span class="field-label">Default payment terms</span>
+            <select class="control" [(ngModel)]="settingsForm.terms">@for (t of paymentTerms; track t) { <option>{{ t }}</option> }</select></label>
+          <label class="field"><span class="field-label">Default currency</span>
+            <select class="control" [(ngModel)]="settingsForm.currency">@for (c of currencies; track c) { <option>{{ c }}</option> }</select></label>
+        </div>
+      }
+    </div>
+    <div class="drawer-foot">
+      <button class="btn btn-outline" type="button" (click)="closeDrawer()">Cancel</button>
+      @if (d === 'supplier') { <button class="btn btn-primary" type="button" (click)="save()">{{ editing ? 'Save Changes' : 'Add Supplier' }}</button> }
+      @else { <button class="btn btn-primary" type="button" (click)="saveSettings()">Save Settings</button> }
+    </div>
+  </aside>
+}
+
+<mk-toast />

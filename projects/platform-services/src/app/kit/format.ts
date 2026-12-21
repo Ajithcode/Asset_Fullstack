@@ -2,8 +2,8 @@
 
 export type Tone = 'green' | 'amber' | 'red' | 'blue' | 'purple' | 'grey';
 
-/** 1248750 → "INR 1,248,750"; aed(480, 2) → "INR 480.00" */
-export function aed(value: number, decimals = 0): string {
+/** 1248750 → "INR 1,248,750"; inr(480, 2) → "INR 480.00" */
+export function inr(value: number, decimals = 0): string {
   return `INR ${num(value, decimals)}`;
 }
 

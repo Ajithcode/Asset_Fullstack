@@ -1,0 +1,211 @@
+<section class="ip-page">
+  <nav class="breadcrumb">
+    <a routerLink="/inspection/overview">Inspection</a><span class="crumb-sep" aria-hidden="true">›</span><span class="current">Inspection Findings – Verification</span>
+  </nav>
+  <header class="page-head">
+    <span class="head-ic"><lucide-icon [img]="icons.ClipboardCheck" [size]="26"></lucide-icon></span>
+    <div class="grow">
+      <h1>Inspection Findings – Verification</h1>
+      <p class="subtitle">Verify and validate corrective actions to confirm closure of inspection findings.</p>
+    </div>
+    <div class="head-actions">
+      <button type="button" class="btn btn-primary" (click)="startVerification()"><lucide-icon [img]="icons.Plus" [size]="17"></lucide-icon>Start Verification</button>
+      <button type="button" class="btn btn-accent-outline" (click)="bulkVerify()"><lucide-icon [img]="icons.Layers" [size]="17"></lucide-icon>Bulk Verify</button>
+      <button type="button" class="btn btn-accent-outline" (click)="export()"><lucide-icon [img]="icons.Download" [size]="17"></lucide-icon>Export</button>
+      <button type="button" class="btn btn-accent-outline" (click)="flash('Verification settings are managed by your administrator.')"><lucide-icon [img]="icons.Settings" [size]="17"></lucide-icon>Settings</button>
+    </div>
+  </header>
+
+  @if (findings.error(); as err) { <div class="alert">{{ err }}</div> }
+
+  <div class="kpis kpis6">
+    <div class="kpi"><span class="kpi-ic"><lucide-icon [img]="icons.ClipboardCheck" [size]="24"></lucide-icon></span><span class="kpi-body"><span class="kpi-label">Total Findings</span><span class="kpi-value">{{ kpis().total }}</span></span></div>
+    <div class="kpi"><span class="kpi-ic kpi-ic--green"><lucide-icon [img]="icons.Wrench" [size]="24"></lucide-icon></span><span class="kpi-body"><span class="kpi-label">Actions Completed</span><span class="kpi-value">{{ kpis().done }}</span></span></div>
+    <div class="kpi"><span class="kpi-ic kpi-ic--amber"><lucide-icon [img]="icons.ShieldCheck" [size]="24"></lucide-icon></span><span class="kpi-body"><span class="kpi-label">Pending Verification</span><span class="kpi-value">{{ kpis().pend }}</span></span></div>
+    <div class="kpi"><span class="kpi-ic kpi-ic--green"><lucide-icon [img]="icons.CircleCheck" [size]="24"></lucide-icon></span><span class="kpi-body"><span class="kpi-label">Verified &amp; Closed</span><span class="kpi-value">{{ kpis().closed }}</span></span></div>
+    <div class="kpi"><span class="kpi-ic kpi-ic--blue"><lucide-icon [img]="icons.Clock" [size]="24"></lucide-icon></span><span class="kpi-body"><span class="kpi-label">Verification Rate</span><span class="kpi-value">{{ kpis().rate }}%</span></span></div>
+    <div class="kpi"><span class="kpi-ic"><lucide-icon [img]="icons.CalendarDays" [size]="24"></lucide-icon></span><span class="kpi-body"><span class="kpi-label">Avg. Verification Time</span><span class="kpi-value">{{ kpis().avg }} Days</span></span></div>
+  </div>
+
+  <div class="fv-split">
+    <section class="card fv-left">
+      <div class="tabs">
+        <button type="button" [class.is-active]="tab() === 'pending'" (click)="setTab('pending')"><lucide-icon [img]="icons.ClipboardCheck" [size]="16"></lucide-icon>Pending Verification ({{ pending().length }})</button>
+        <button type="button" [class.is-active]="tab() === 'closed'" (click)="setTab('closed')"><lucide-icon [img]="icons.ShieldCheck" [size]="16"></lucide-icon>Verified &amp; Closed ({{ closedList().length }})</button>
+        <button type="button" [class.is-active]="tab() === 'history'" (click)="setTab('history')"><lucide-icon [img]="icons.CalendarDays" [size]="16"></lucide-icon>Verification History</button>
+      </div>
+
+      @if (tab() === 'history') {
+        <div class="table-wrap fv-grow">
+          <table class="table">
+            <thead><tr><th>Finding ID</th><th>When</th><th>By</th><th>Event</th></tr></thead>
+            <tbody>
+              @for (h of history(); track $index) {
+                <tr><td class="strong">{{ h.code }}</td><td class="nowrap">{{ fmtDateTime(h.at) }}</td><td>{{ h.by }}</td><td>{{ h.text }}</td></tr>
+              }
+            </tbody>
+          </table>
+          @if (!history().length) { <div class="empty">No verification history yet.</div> }
+        </div>
+      } @else {
+        <div class="filters">
+          <label class="search">
+            <lucide-icon [img]="icons.Search" [size]="16"></lucide-icon>
+            <input type="search" placeholder="Search by finding ID, asset, action..." [ngModel]="search()" (ngModelChange)="setFilter('search', $event)" />
+          </label>
+          <select class="control sel" [ngModel]="severity()" (ngModelChange)="setFilter('severity', $event)" aria-label="Severity">
+            <option value="">All Severity</option>
+            @for (s of severities; track s) { <option [value]="s">{{ s }}</option> }
+          </select>
+          <select class="control sel" [ngModel]="assignee()" (ngModelChange)="setFilter('assignee', $event)" aria-label="Assignee">
+            <option value="">All Assignees</option>
+            @for (a of assignees(); track a) { <option [value]="a">{{ a }}</option> }
+          </select>
+        </div>
+
+        <div class="table-wrap fv-grow">
+          <table class="table">
+            <thead>
+              <tr>
+                <th class="th-check"><input type="checkbox" [checked]="allChecked()" (change)="toggleAll()" aria-label="Select all" /></th>
+                <th>Finding ID</th><th>Inspection / Plan</th><th>Finding / Defect</th><th>Corrective Action</th><th>Status</th><th>Assigned To</th><th>Action</th>
+              </tr>
+            </thead>
+            <tbody>
+              @for (f of rows(); track f.id) {
+                <tr [class.is-selected]="f.id === selectedId()" (click)="select(f)">
+                  <td class="th-check" (click)="$event.stopPropagation()"><input type="checkbox" [checked]="isChecked(f.id)" (change)="toggle(f.id)" [attr.aria-label]="'Select ' + f.findingCode" /></td>
+                  <td class="strong nowrap">{{ f.findingCode }}</td>
+                  <td><div>{{ f.inspectionCode }}</div><div class="muted">{{ f.assetName }}</div></td>
+                  <td>{{ f.title }}</td>
+                  <td>{{ f.correctiveAction || '—' }}</td>
+                  <td>
+                    <span class="vpill" [class.vpill--done]="f.status === 'Closed'">{{ f.status === 'Closed' ? 'Closed' : 'Pending Verification' }}</span>
+                  </td>
+                  <td class="nowrap"><span class="avatar">{{ initials(assigneeOf(f)) }}</span>{{ shortName(assigneeOf(f)) }}</td>
+                  <td><button type="button" class="icon-btn eye" aria-label="View finding" (click)="view(f); $event.stopPropagation()"><lucide-icon [img]="icons.Eye" [size]="18"></lucide-icon></button></td>
+                </tr>
+              }
+            </tbody>
+          </table>
+          @if (!rows().length) { <div class="empty">No findings match the current filters.</div> }
+        </div>
+
+        <div class="pager">
+          <span class="grow">{{ pager.label(filtered().length, 'records') }}</span>
+          <button type="button" aria-label="Previous page" [disabled]="page() <= 1" (click)="goPage(page() - 1)"><lucide-icon [img]="icons.ChevronLeft" [size]="16"></lucide-icon></button>
+          @for (p of pager.pageList(filtered().length); track p) {
+            <button type="button" [class.is-active]="p === pager.page" (click)="goPage(p)">{{ p }}</button>
+          }
+          <button type="button" aria-label="Next page" [disabled]="page() >= pageCount()" (click)="goPage(page() + 1)"><lucide-icon [img]="icons.ChevronRight" [size]="16"></lucide-icon></button>
+          <select class="control size" [ngModel]="pageSize()" (ngModelChange)="setPageSize($event)" aria-label="Page size">
+            <option [ngValue]="5">5 per page</option><option [ngValue]="10">10 per page</option><option [ngValue]="20">20 per page</option>
+          </select>
+        </div>
+      }
+    </section>
+
+    <section class="card fv-right">
+      @if (selected(); as s) {
+        <div class="rp-head">
+          <span class="head-ic head-ic--sm"><lucide-icon [img]="icons.ClipboardCheck" [size]="20"></lucide-icon></span>
+          <h2 class="grow">Verification – {{ s.findingCode }}</h2>
+          <span class="pill pill--green code-chip">{{ s.findingCode }}</span>
+          <button type="button" class="icon-btn" aria-label="Close panel" (click)="selectedId.set(null)"><lucide-icon [img]="icons.X" [size]="18"></lucide-icon></button>
+        </div>
+        <div class="tabs tabs--sm">
+          @for (t of panelTabs; track t) {
+            <button type="button" [class.is-active]="panelTab() === t" (click)="panelTab.set(t)">{{ t }}</button>
+          }
+        </div>
+
+        <div class="rp-body fv-grow">
+          @switch (panelTab()) {
+            @case ('Details') {
+              <h3 class="section-title">Finding Details</h3>
+              <dl class="kv">
+                <dt>Finding</dt><dd>{{ s.title }}</dd>
+                <dt>Inspection</dt><dd>{{ s.inspectionCode }}</dd>
+                <dt>Asset</dt><dd>{{ s.assetCode }} {{ s.assetName }}</dd>
+                <dt>Severity</dt><dd>{{ s.severity }}</dd>
+                <dt>Status</dt><dd>{{ s.status }}</dd>
+                <dt>Due Date</dt><dd>{{ fmtDate(s.dueDate) || '—' }}</dd>
+                <dt>Observation</dt><dd>{{ s.observation || '—' }}</dd>
+              </dl>
+            }
+            @case ('Corrective Action') {
+              <h3 class="section-title">Corrective Action</h3>
+              <dl class="kv">
+                <dt>Action</dt><dd>{{ s.correctiveAction || '—' }}</dd>
+                <dt>Assigned To</dt><dd>{{ assigneeOf(s) || '—' }}</dd>
+                <dt>Work Order</dt><dd>{{ s.workOrder || '—' }} {{ s.workOrderStatus }}</dd>
+              </dl>
+            }
+            @case ('History') {
+              <h3 class="section-title">History</h3>
+              <ul class="hist">
+                @for (a of selectedActivity(); track $index) {
+                  <li><span class="strong">{{ a.text }}</span><span class="muted">{{ a.by }} · {{ fmtDateTime(a.at) }}</span></li>
+                }
+              </ul>
+              @if (!selectedActivity().length) { <div class="empty">No activity recorded.</div> }
+            }
+            @default {
+              <h3 class="section-title">Verification Details</h3>
+              @if (!canVerify()) {
+                <div class="note">This finding is {{ s.status }}.@if (s.verifierName) { Verified by {{ s.verifierName }} on {{ fmtDateTime(s.verifierSignedAt) }}. }</div>
+              }
+              <fieldset class="fv-form" [disabled]="!canVerify()">
+                <div class="vf-grid">
+                  <div class="field">
+                    <span class="field-label">Verification Result <span class="req">*</span></span>
+                    <label class="opt" [class.is-on]="outcome() === 'verified'"><input type="radio" name="vr" [checked]="outcome() === 'verified'" (change)="outcome.set('verified')" />Verified – Close Finding</label>
+                    <label class="opt" [class.is-on]="outcome() === 'not'"><input type="radio" name="vr" [checked]="outcome() === 'not'" (change)="outcome.set('not')" />Not Verified – Reopen</label>
+                    <label class="opt" [class.is-on]="outcome() === 'partial'"><input type="radio" name="vr" [checked]="outcome() === 'partial'" (change)="outcome.set('partial')" />Partially Verified – More Action</label>
+                  </div>
+                  <div class="vf-col">
+                    <label class="field"><span class="field-label">Verified By <span class="req">*</span></span>
+                      <select class="control" [(ngModel)]="verifiedBy" name="vb">
+                        @for (v of verifiers(); track v) { <option [value]="v">{{ v }}</option> }
+                      </select>
+                    </label>
+                    <label class="field"><span class="field-label">Verification Date &amp; Time <span class="req">*</span></span>
+                      <input class="control" type="datetime-local" [(ngModel)]="verifiedAt" name="vd" />
+                    </label>
+                  </div>
+                </div>
+                <label class="field"><span class="field-label">Verification Remarks</span>
+                  <textarea class="control" rows="3" [(ngModel)]="remarks" name="vm" placeholder="Describe what was verified..."></textarea>
+                </label>
+                <div class="field">
+                  <span class="field-label strong">Verification Evidence (After Action)</span>
+                  <div class="thumbs">
+                    @for (t of thumbs(s); track $index) {
+                      <div class="thumb" [title]="t.name">
+                        @if (t.url) { <img [src]="t.url" [alt]="t.name" /> } @else { <span class="thumb-ph">{{ t.video ? '▶' : t.name }}</span> }
+                      </div>
+                    }
+                    <label class="thumb thumb--add">
+                      <lucide-icon [img]="icons.Upload" [size]="22"></lucide-icon>
+                      <span>Add Photo / Video</span>
+                      <input type="file" accept="image/*,video/*" multiple hidden (change)="addEvidence($event)" />
+                    </label>
+                  </div>
+                </div>
+              </fieldset>
+            }
+          }
+        </div>
+
+        <div class="rp-foot">
+          <button type="button" class="btn btn-accent-outline" (click)="panelTab.set('History')"><lucide-icon [img]="icons.Clock" [size]="17"></lucide-icon>View Action History</button>
+          <button type="button" class="btn btn-primary" [disabled]="!canVerify() || saving()" (click)="panelTab.set('Verification'); submit()"><lucide-icon [img]="icons.CircleCheck" [size]="17"></lucide-icon>Verify &amp; Close</button>
+        </div>
+      } @else {
+        <div class="empty">Select a finding to verify.</div>
+      }
+    </section>
+  </div>
+
+  @if (toast(); as t) { <div class="toast">{{ t }}</div> }
+</section>

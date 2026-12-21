@@ -1,0 +1,513 @@
+<!-- One asset (?tag=): its lifecycle detail page -->
+<app-lifecycle-detail *ngIf="tag; else overview" [tag]="tag"></app-lifecycle-detail>
+
+<ng-template #overview>
+<section class="lo-page lc-page">
+  <nav class="breadcrumb" aria-label="Breadcrumb">
+    <a routerLink="/assets/list">Assets</a><span class="sep" aria-hidden="true">›</span><span class="crumb-current">Asset Lifecycle</span>
+  </nav>
+
+  <!-- ===== Header ===== -->
+  <div class="card page-head">
+    <span class="head-ic"><lucide-icon [img]="icons.RefreshCw" [size]="26"></lucide-icon></span>
+    <div class="grow">
+      <h1>Asset Lifecycle</h1>
+      <p>Monitor asset lifecycle stages, age, replacement planning and disposal.</p>
+    </div>
+    <div class="head-actions">
+      <a class="btn btn-outline" routerLink="/assets/disposal"><lucide-icon [img]="icons.Recycle" [size]="17"></lucide-icon>Asset Disposal</a>
+      <button type="button" class="btn btn-outline" (click)="export()"><lucide-icon [img]="icons.Download" [size]="17"></lucide-icon>Export</button>
+      <button type="button" class="btn btn-primary" (click)="openStage()"><lucide-icon [img]="icons.ArrowRightLeft" [size]="17"></lucide-icon>Update Stage</button>
+    </div>
+  </div>
+
+  <!-- ===== KPIs (click to filter the summary) ===== -->
+  <div class="kpis lc-kpis" *ngIf="kpis as k">
+    <button type="button" class="card kpi" [class.is-on]="kpi === ''" (click)="setKpi('')">
+      <span class="kpi-ic ic-purple"><lucide-icon [img]="icons.Boxes" [size]="24"></lucide-icon></span>
+      <div class="kpi-body"><span class="kpi-label">Total Registered Assets</span><strong>{{ k.total | number }}</strong></div>
+    </button>
+    <button type="button" class="card kpi" [class.is-on]="kpi === 'IN_SERVICE'" (click)="setKpi('IN_SERVICE')">
+      <span class="kpi-ic ic-green"><lucide-icon [img]="icons.CheckCircle2" [size]="24"></lucide-icon></span>
+      <div class="kpi-body"><span class="kpi-label">Assets In Service</span><strong>{{ k.inService | number }}</strong></div>
+    </button>
+    <button type="button" class="card kpi" [class.is-on]="kpi === 'COMMISSIONING'" (click)="setKpi('COMMISSIONING')">
+      <span class="kpi-ic ic-amber"><lucide-icon [img]="icons.Wrench" [size]="24"></lucide-icon></span>
+      <div class="kpi-body"><span class="kpi-label">Under Commissioning</span><strong>{{ k.commissioning | number }}</strong></div>
+    </button>
+    <button type="button" class="card kpi" [class.is-on]="kpi === 'nearing'" (click)="setKpi('nearing')">
+      <span class="kpi-ic ic-amber"><lucide-icon [img]="icons.Hourglass" [size]="24"></lucide-icon></span>
+      <div class="kpi-body"><span class="kpi-label">Nearing End of Life</span><strong>{{ k.nearing | number }}</strong><small class="kpi-note">≥ 80% of useful life</small></div>
+    </button>
+    <button type="button" class="card kpi" [class.is-on]="kpi === 'exceeded'" (click)="setKpi('exceeded')">
+      <span class="kpi-ic ic-red"><lucide-icon [img]="icons.AlertTriangle" [size]="24"></lucide-icon></span>
+      <div class="kpi-body"><span class="kpi-label">End of Life Exceeded</span><strong class="c-red">{{ k.exceeded | number }}</strong></div>
+    </button>
+    <button type="button" class="card kpi" [class.is-on]="kpi === 'RETIRED'" (click)="setKpi('RETIRED')">
+      <span class="kpi-ic ic-purple"><lucide-icon [img]="icons.Archive" [size]="24"></lucide-icon></span>
+      <div class="kpi-body"><span class="kpi-label">Retired Assets</span><strong>{{ k.retired | number }}</strong></div>
+    </button>
+    <button type="button" class="card kpi" [class.is-on]="kpi === 'pendingDisposal'" (click)="setKpi('pendingDisposal')">
+      <span class="kpi-ic ic-blue"><lucide-icon [img]="icons.Recycle" [size]="24"></lucide-icon></span>
+      <div class="kpi-body"><span class="kpi-label">Pending Disposal</span><strong>{{ k.pendingDisposal | number }}</strong></div>
+    </button>
+    <button type="button" class="card kpi" [class.is-on]="kpi === 'DISPOSED'" (click)="setKpi('DISPOSED')">
+      <span class="kpi-ic ic-red"><lucide-icon [img]="icons.Trash2" [size]="24"></lucide-icon></span>
+      <div class="kpi-body"><span class="kpi-label">Disposed Assets</span><strong>{{ k.disposed | number }}</strong></div>
+    </button>
+  </div>
+
+  <!-- ===== Stage mix: assets per lifecycle stage ===== -->
+  <div class="card lx-mix" aria-label="Assets by lifecycle stage">
+    <button *ngFor="let s of stageMix; let i = index" type="button" class="lx-mix-cell" [class.is-on]="stageFilter === s.code" [style.--c]="s.color" (click)="stageFilter = stageFilter === s.code ? '' : s.code; setView('summary'); onFilter()">
+      <small>{{ i + 1 }}</small><span>{{ s.name }}</span><strong>{{ s.n | number }}</strong>
+    </button>
+  </div>
+
+  <!-- ===== Filters ===== -->
+  <div class="card filters lc-filters">
+    <label class="f"><span>Lifecycle Stage</span>
+      <select class="control" [(ngModel)]="stageFilter" (ngModelChange)="onFilter()" name="stage"><option value="">All Stages</option><option *ngFor="let s of stages" [value]="s.code">{{ s.name }}</option></select></label>
+    <label class="f"><span>Category</span>
+      <select class="control" [(ngModel)]="categoryFilter" (ngModelChange)="typeFilter = ''; onFilter()" name="cat"><option value="">All Categories</option><option *ngFor="let c of categoryOptions" [value]="c">{{ c }}</option></select></label>
+    <label class="f"><span>Asset Type</span>
+      <select class="control" [(ngModel)]="typeFilter" (ngModelChange)="onFilter()" name="type"><option value="">All Types</option><option *ngFor="let t of typeOptions" [value]="t">{{ t }}</option></select></label>
+    <label class="f"><span>Operational Status</span>
+      <select class="control" [(ngModel)]="statusFilter" (ngModelChange)="onFilter()" name="status"><option value="">All Statuses</option><option *ngFor="let s of statusOptions" [value]="s">{{ s }}</option></select></label>
+    <label class="f"><span>Replacement Due</span>
+      <select class="control" [(ngModel)]="dueFilter" (ngModelChange)="onFilter()" name="due"><option *ngFor="let d of dueOptions" [value]="d.value">{{ d.label }}</option></select></label>
+    <label class="f"><span>Disposal Status</span>
+      <select class="control" [(ngModel)]="disposalFilter" (ngModelChange)="onFilter()" name="disp"><option value="">All</option><option *ngFor="let d of disposalOptions" [value]="d">{{ d }}</option></select></label>
+    <label class="search">
+      <lucide-icon [img]="icons.Search" [size]="17"></lucide-icon>
+      <input type="search" [(ngModel)]="search" (ngModelChange)="onFilter()" name="q" placeholder="Search by Asset ID, Name, Model" aria-label="Search assets" />
+    </label>
+    <button type="button" class="link-btn" (click)="moreFilters = !moreFilters"><lucide-icon [img]="icons.Settings2" [size]="15"></lucide-icon>{{ moreFilters ? 'Fewer' : 'More' }} Filters</button>
+    <button *ngIf="filtersActive" type="button" class="link-btn" (click)="resetFilters()"><lucide-icon [img]="icons.X" [size]="15"></lucide-icon>Reset</button>
+
+    <ng-container *ngIf="moreFilters">
+      <label class="f"><span>Site</span>
+        <select class="control" [(ngModel)]="siteFilter" (ngModelChange)="onFilter()" name="site"><option value="">All Sites</option><option *ngFor="let s of siteOptions" [value]="s">{{ s }}</option></select></label>
+      <label class="f"><span>Department</span>
+        <select class="control" [(ngModel)]="departmentFilter" (ngModelChange)="onFilter()" name="dept"><option value="">All Departments</option><option *ngFor="let d of departmentOptions" [value]="d">{{ d }}</option></select></label>
+      <label class="f"><span>Custodian</span>
+        <select class="control" [(ngModel)]="custodianFilter" (ngModelChange)="onFilter()" name="cust"><option value="">All Custodians</option><option *ngFor="let c of custodianOptions" [value]="c">{{ c }}</option></select></label>
+      <label class="f"><span>Condition</span>
+        <select class="control" [(ngModel)]="conditionFilter" (ngModelChange)="onFilter()" name="cond"><option value="">All Conditions</option><option *ngFor="let c of conditionOptions" [value]="c">{{ c }}</option></select></label>
+      <label class="f"><span>Criticality</span>
+        <select class="control" [(ngModel)]="criticalityFilter" (ngModelChange)="onFilter()" name="crit"><option value="">All</option><option *ngFor="let c of ['Critical','High','Medium','Low']" [value]="c">{{ c }}</option></select></label>
+      <label class="f"><span>Acquired From</span><input class="control" type="date" [(ngModel)]="acquiredFrom" (ngModelChange)="onFilter()" name="af" /></label>
+      <label class="f"><span>Acquired To</span><input class="control" type="date" [(ngModel)]="acquiredTo" (ngModelChange)="onFilter()" name="at" /></label>
+    </ng-container>
+  </div>
+
+  <!-- ===== Views ===== -->
+  <div class="tabs" role="tablist">
+    <button type="button" role="tab" class="tab" [class.is-on]="view === 'summary'" [attr.aria-selected]="view === 'summary'" (click)="setView('summary')">
+      <lucide-icon [img]="icons.Boxes" [size]="18"></lucide-icon>Asset Summary ({{ rows.length | number }})
+    </button>
+    <button type="button" role="tab" class="tab" [class.is-on]="view === 'events'" [attr.aria-selected]="view === 'events'" (click)="setView('events')">
+      <lucide-icon [img]="icons.List" [size]="18"></lucide-icon>Lifecycle Events ({{ events.length | number }})
+    </button>
+    <button type="button" role="tab" class="tab" [class.is-on]="view === 'analytics'" [attr.aria-selected]="view === 'analytics'" (click)="setView('analytics')">
+      <lucide-icon [img]="icons.ChartColumn" [size]="18"></lucide-icon>Lifecycle Analytics
+    </button>
+    <button type="button" role="tab" class="tab" [class.is-on]="view === 'replacement'" [attr.aria-selected]="view === 'replacement'" (click)="setView('replacement')">
+      <lucide-icon [img]="icons.CalendarClock" [size]="18"></lucide-icon>Replacement Planning
+    </button>
+    <button type="button" role="tab" class="tab" [class.is-on]="view === 'rules'" [attr.aria-selected]="view === 'rules'" (click)="setView('rules')">
+      <lucide-icon [img]="icons.ShieldCheck" [size]="18"></lucide-icon>Transition Rules &amp; Approvals<span *ngIf="pendingApprovals" class="lx-badge">{{ pendingApprovals }}</span>
+    </button>
+  </div>
+
+  <!-- ===== Asset Summary ===== -->
+  <div class="lo-grid lc-grid" *ngIf="view === 'summary'" [class.has-side]="selected">
+    <section class="card panel main-panel">
+      <div class="panel-head">
+        <div class="grow">
+          <h2>Lifecycle Asset Summary ({{ rows.length }})</h2>
+          <p>Current lifecycle position of every asset. Click a row for its summary; View opens the full lifecycle.</p>
+        </div>
+        <div class="menu-wrap" (click)="$event.stopPropagation()">
+          <button type="button" class="btn btn-outline btn-sm" (click)="columnsOpen = !columnsOpen" [attr.aria-expanded]="columnsOpen"><lucide-icon [img]="icons.Columns3" [size]="16"></lucide-icon>Columns</button>
+          <div class="menu lc-cols" *ngIf="columnsOpen" role="menu">
+            <label *ngFor="let c of columns"><input type="checkbox" [(ngModel)]="c.on" [disabled]="c.on && visibleCount <= 4" />{{ c.label }}</label>
+          </div>
+        </div>
+      </div>
+      <div class="table-wrap">
+        <table class="lo-table lc-table">
+          <thead>
+            <tr>
+              <th>Asset</th>
+              <th *ngIf="isOn('category')">Category / Type</th>
+              <th *ngIf="isOn('site')">Site / Location</th>
+              <th *ngIf="isOn('acquired')">Purchase Date</th>
+              <th *ngIf="isOn('installed')">Installed</th>
+              <th *ngIf="isOn('commissioned')">Commissioned</th>
+              <th *ngIf="isOn('stage')">Lifecycle Stage</th>
+              <th *ngIf="isOn('status')">Operational Status</th>
+              <th *ngIf="isOn('condition')">Condition</th>
+              <th *ngIf="isOn('age')" class="num">Asset Age</th>
+              <th *ngIf="isOn('life')" class="num">Useful Life</th>
+              <th *ngIf="isOn('used')">Life Used</th>
+              <th *ngIf="isOn('replacement')">Planned Replacement</th>
+              <th *ngIf="isOn('nbv')" class="num">Net Book Value</th>
+              <th *ngIf="isOn('disposal')">Disposal Status</th>
+              <th class="c-act">Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr *ngFor="let r of pageRows" class="row-link" [class.is-sel]="selectedTag === r.asset.tag" (click)="select(r)">
+              <td><span class="asset-id">{{ r.asset.tag }}</span><small class="muted block">{{ r.asset.name }}</small></td>
+              <td *ngIf="isOn('category')">{{ r.asset.category }}<small class="muted block">{{ r.asset.type }}</small></td>
+              <td *ngIf="isOn('site')">{{ r.asset.site }}<small class="muted block">{{ r.asset.area }}</small></td>
+              <td *ngIf="isOn('acquired')" class="nowrap">{{ fmtDate(r.rec.acquisitionDate) }}</td>
+              <td *ngIf="isOn('installed')" class="nowrap">{{ fmtDate(r.rec.installationDate) }}</td>
+              <td *ngIf="isOn('commissioned')" class="nowrap">{{ fmtDate(r.rec.commissioningDate) }}</td>
+              <td *ngIf="isOn('stage')"><span class="lc-stage" [style.--c]="stageColor(r.stage)">{{ stageName(r.stage) }}</span></td>
+              <td *ngIf="isOn('status')"><span class="status" [ngClass]="statusClass(r.asset.status)">{{ r.asset.status }}</span></td>
+              <td *ngIf="isOn('condition')"><span class="status" [ngClass]="conditionClass(r.condition)">{{ r.condition }}</span></td>
+              <td *ngIf="isOn('age')" class="num nowrap">{{ r.age }} yrs</td>
+              <td *ngIf="isOn('life')" class="num nowrap">{{ r.rec.usefulLifeYears }} yrs</td>
+              <td *ngIf="isOn('used')">
+                <span class="lc-used" [ngClass]="usedClass(r)"><span class="lc-bar"><i [style.width.%]="r.used"></i></span>{{ r.used }}%</span>
+                <small *ngIf="r.eol === 'exceeded'" class="c-red block">Exceeded</small>
+              </td>
+              <td *ngIf="isOn('replacement')" class="nowrap">{{ r.stage === 'DISPOSED' ? '—' : fmtDate(r.replacement) }}</td>
+              <td *ngIf="isOn('nbv')" class="num nowrap">{{ fmtAed(r.nbv) }}</td>
+              <td *ngIf="isOn('disposal')"><span class="status" [ngClass]="disposalClass(r.disposal)">{{ r.disposal }}</span></td>
+              <td class="c-act" (click)="$event.stopPropagation()">
+                <button type="button" class="link-btn" (click)="open(r.asset.tag)"><lucide-icon [img]="icons.Eye" [size]="15"></lucide-icon>View</button>
+                <span class="menu-wrap">
+                  <button type="button" class="icon-btn" (click)="toggleMenu(r.asset.tag, $event)" aria-label="More actions"><lucide-icon [img]="icons.MoreVertical" [size]="16"></lucide-icon></button>
+                  <div class="menu" *ngIf="menuTag === r.asset.tag" role="menu">
+                    <button type="button" (click)="open(r.asset.tag)"><lucide-icon [img]="icons.Eye" [size]="15"></lucide-icon>View Lifecycle</button>
+                    <button type="button" [disabled]="r.stage === 'DISPOSED'" (click)="openStage(r.asset.tag)"><lucide-icon [img]="icons.ArrowRightLeft" [size]="15"></lucide-icon>Update Stage</button>
+                    <button type="button" [disabled]="r.stage === 'DISPOSED'" (click)="openDisposal(r.asset.tag)"><lucide-icon [img]="icons.Recycle" [size]="15"></lucide-icon>Request Disposal</button>
+                  </div>
+                </span>
+              </td>
+            </tr>
+            <tr *ngIf="!pageRows.length"><td [attr.colspan]="visibleCount + 2" class="empty">No assets match these filters.</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="pager" *ngIf="rows.length > pageSize">
+        <span class="muted">Showing {{ page * pageSize + 1 }}–{{ Math.min((page + 1) * pageSize, rows.length) }} of {{ rows.length }}</span>
+        <div class="pages">
+          <button type="button" class="pg" [disabled]="page === 0" (click)="page = page - 1">‹</button>
+          <button type="button" class="pg" [disabled]="page >= pageCount - 1" (click)="page = page + 1">›</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Right-side detail panel -->
+    <aside class="card panel side lc-side" *ngIf="selected as s">
+      <div class="panel-head">
+        <div class="grow"><h2>{{ s.asset.tag }}</h2><p>{{ s.asset.name }}</p></div>
+        <button type="button" class="icon-btn" (click)="selectedTag = ''" aria-label="Close"><lucide-icon [img]="icons.X" [size]="16"></lucide-icon></button>
+      </div>
+      <div class="lc-journey">
+        <span *ngFor="let st of stages" class="lc-step" [class.is-done]="st.sequence < seqOf(s.stage)" [class.is-now]="st.code === s.stage" [style.--c]="st.color" [title]="st.name">{{ st.name }}</span>
+      </div>
+      <dl class="lc-dl">
+        <dt>Lifecycle Stage</dt><dd><span class="lc-stage" [style.--c]="stageColor(s.stage)">{{ stageName(s.stage) }}</span></dd>
+        <dt>Operational Status</dt><dd>{{ s.asset.status }} · {{ s.condition }}</dd>
+        <dt>Purchase Date</dt><dd>{{ fmtDate(s.rec.acquisitionDate) }}</dd>
+        <dt>Installation Date</dt><dd>{{ fmtDate(s.rec.installationDate) }}</dd>
+        <dt>Commissioning Date</dt><dd>{{ fmtDate(s.rec.commissioningDate) }}</dd>
+        <dt>Useful Life</dt><dd>{{ effectiveLife(s.rec) }} years<small *ngIf="extensionYears(s.rec)" class="muted"> ({{ s.rec.usefulLifeYears }} + {{ extensionYears(s.rec) }} extended)</small></dd>
+        <dt>Asset Age / Life Used</dt><dd>{{ s.age }} years ({{ s.used }}%)</dd>
+        <dt>Planned Replacement</dt><dd [class.c-red]="s.eol === 'exceeded'">{{ fmtDate(s.replacement) }}</dd>
+        <dt>Net Book Value</dt><dd>{{ fmtAed(s.nbv) }}</dd>
+        <dt>Disposal Status</dt><dd><span class="status" [ngClass]="disposalClass(s.disposal)">{{ s.disposal }}</span></dd>
+      </dl>
+      <h3 class="lc-sub">Recent lifecycle events</h3>
+      <ol class="lc-mini">
+        <li *ngFor="let e of selectedEvents()"><b>{{ e.title }}</b><small>{{ fmtDate(e.date) }} · {{ e.by }}</small></li>
+      </ol>
+      <div class="lc-side-actions">
+        <button type="button" class="btn btn-primary btn-sm" (click)="open(s.asset.tag)"><lucide-icon [img]="icons.Eye" [size]="15"></lucide-icon>View Lifecycle</button>
+        <button type="button" class="btn btn-outline btn-sm" [disabled]="s.stage === 'DISPOSED'" (click)="openStage(s.asset.tag)">Update Stage</button>
+        <button type="button" class="btn btn-outline btn-sm" [disabled]="s.stage === 'DISPOSED'" (click)="openDisposal(s.asset.tag)">Request Disposal</button>
+      </div>
+    </aside>
+  </div>
+
+  <!-- ===== Lifecycle Events ===== -->
+  <section class="card panel" *ngIf="view === 'events'">
+    <div class="panel-head">
+      <div class="grow">
+        <h2>Lifecycle Events</h2>
+        <p>Chronological stage transitions and milestones across assets: previous stage, new stage, effective date, reason and user.</p>
+      </div>
+    </div>
+    <div class="table-wrap">
+      <table class="lo-table">
+        <thead><tr><th>Effective Date</th><th>Asset</th><th>Event</th><th>Previous Stage</th><th>New Stage</th><th>Reason</th><th>User</th><th>Approval Ref.</th></tr></thead>
+        <tbody>
+          <tr *ngFor="let e of eventPageRows" class="row-link" (click)="open(e.tag)">
+            <td class="nowrap">{{ fmtDate(e.date) }}</td>
+            <td><span class="asset-id">{{ e.tag }}</span><small class="muted block">{{ assetName(e.tag) }}</small></td>
+            <td>{{ e.title }}<small *ngIf="e.kind === 'milestone'" class="muted block">Milestone · stage unchanged</small><small *ngIf="e.system" class="muted block">Recorded by the system</small></td>
+            <td><span *ngIf="e.from" class="lc-stage" [style.--c]="stageColor(e.from)">{{ stageName(e.from) }}</span><span *ngIf="!e.from" class="muted">—</span></td>
+            <td><span *ngIf="e.to" class="lc-stage" [style.--c]="stageColor(e.to)">{{ stageName(e.to) }}</span><span *ngIf="!e.to" class="muted">—</span></td>
+            <td class="lc-reason">{{ e.reason }}</td>
+            <td class="nowrap">{{ e.by }}</td>
+            <td class="nowrap">{{ e.approvalRef || '—' }}</td>
+          </tr>
+          <tr *ngIf="!eventPageRows.length"><td colspan="8" class="empty">No lifecycle events in this period.</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="pager" *ngIf="events.length > pageSize">
+      <span class="muted">Showing {{ page * pageSize + 1 }}–{{ Math.min((page + 1) * pageSize, events.length) }} of {{ events.length }}</span>
+      <div class="pages">
+        <button type="button" class="pg" [disabled]="page === 0" (click)="page = page - 1">‹</button>
+        <button type="button" class="pg" [disabled]="page >= eventPageCount - 1" (click)="page = page + 1">›</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===== Lifecycle Analytics ===== -->
+  <div class="lc-analytics" *ngIf="view === 'analytics'">
+    <section class="card panel">
+      <div class="panel-head"><div class="grow"><h2>Stage Distribution</h2><p>Assets in each lifecycle stage.</p></div></div>
+      <ul class="lc-bars">
+        <li *ngFor="let s of stageDistribution" (click)="stageFilter = s.code; setView('summary')"><span>{{ s.name }}</span><span class="lc-bar lc-bar--lg"><i [style.width.%]="s.w" [style.background]="s.color"></i></span><b>{{ s.n }}</b></li>
+      </ul>
+    </section>
+    <section class="card panel">
+      <div class="panel-head"><div class="grow"><h2>Age Profile</h2><p>Assets by age since commissioning (excluding disposed).</p></div></div>
+      <ul class="lc-bars">
+        <li *ngFor="let b of ageProfile"><span>{{ b.label }}</span><span class="lc-bar lc-bar--lg"><i [style.width.%]="b.w"></i></span><b>{{ b.n }}</b></li>
+      </ul>
+    </section>
+    <section class="card panel">
+      <div class="panel-head"><div class="grow"><h2>Replacement Forecast</h2><p>In-service assets reaching their planned replacement date, with estimated cost.</p></div></div>
+      <ul class="lc-bars">
+        <li *ngFor="let g of replacementForecast"><span [class.c-red]="g.label === 'Overdue'">{{ g.label }}</span><span class="lc-bar lc-bar--lg"><i [style.width.%]="g.w" [class.is-red]="g.label === 'Overdue'"></i></span><b>{{ g.n }}</b><small class="muted">{{ fmtAed(g.cost) }}</small></li>
+      </ul>
+    </section>
+    <section class="card panel">
+      <div class="panel-head"><div class="grow"><h2>Disposal Backlog</h2><p>Disposal requests by status (Asset Disposal module).</p></div></div>
+      <ul class="lc-backlog">
+        <li *ngFor="let d of disposalBacklog" (click)="disposalFilter = d.status; setView('summary')"><span class="status" [ngClass]="disposalClass(d.status)">{{ d.status }}</span><b>{{ d.n }}</b></li>
+      </ul>
+    </section>
+    <section class="card panel lc-span">
+      <div class="panel-head"><div class="grow"><h2>Assets Nearing / Past End of Life ({{ nearingList.length }})</h2><p>In-service assets at 80% or more of their planned service life.</p></div></div>
+      <div class="table-wrap">
+        <table class="lo-table">
+          <thead><tr><th>Asset</th><th>Site</th><th>Life Used</th><th>Planned Replacement</th><th class="num">Est. Replacement Cost</th><th class="c-act">Action</th></tr></thead>
+          <tbody>
+            <tr *ngFor="let r of nearingList">
+              <td><span class="asset-id">{{ r.asset.tag }}</span><small class="muted block">{{ r.asset.name }}</small></td>
+              <td>{{ r.asset.site }}</td>
+              <td><span class="lc-used" [ngClass]="usedClass(r)"><span class="lc-bar"><i [style.width.%]="r.used"></i></span>{{ r.used }}%</span></td>
+              <td class="nowrap" [class.c-red]="r.eol === 'exceeded'">{{ fmtDate(r.replacement) }}</td>
+              <td class="num nowrap">{{ fmtAed(r.rec.replacementEstimate) }}</td>
+              <td class="c-act"><button type="button" class="link-btn" (click)="open(r.asset.tag)">View</button></td>
+            </tr>
+            <tr *ngIf="!nearingList.length"><td colspan="6" class="empty">No assets are nearing end of life.</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </div>
+
+  <!-- ===== Replacement Planning ===== -->
+  <ng-container *ngIf="view === 'replacement'">
+  <div class="lx-sum" *ngIf="replacementTotals as t">
+    <div class="card"><span>Estimated Replacement Cost</span><b>{{ fmtAed(t.estimate) }}</b><small>{{ replacementRows.length }} in-service / commissioning assets</small></div>
+    <div class="card"><span>Replacement Budget</span><b>{{ fmtAed(t.budget) }}</b><small>{{ t.approved }} approved budget lines</small></div>
+    <div class="card"><span>Budget Gap</span><b [class.c-red]="t.gap > 0">{{ fmtAed(t.gap) }}</b><small>Estimate − budget</small></div>
+    <div class="card"><span>Useful-Life Extensions</span><b>{{ t.extended }}</b><small>assets with approved extensions</small></div>
+  </div>
+  <section class="card panel">
+    <div class="panel-head">
+      <div class="grow">
+        <h2>Replacement Planning</h2>
+        <p>Planned replacement dates for in-service and commissioning assets, soonest first, with estimated cost, replacement budget and justification. Planned dates include approved useful-life extensions.</p>
+      </div>
+    </div>
+    <div class="table-wrap">
+      <table class="lo-table">
+        <thead><tr><th>Asset</th><th>Lifecycle Stage</th><th>Life Used</th><th>Useful Life</th><th>Planned Replacement</th><th class="num">Remaining</th><th class="num">Est. Cost</th><th class="num">Replacement Budget</th><th>Budget Status</th><th>Justification</th><th class="c-act">Action</th></tr></thead>
+        <tbody>
+          <tr *ngFor="let r of replacementRows">
+            <td><span class="asset-id">{{ r.asset.tag }}</span><small class="muted block">{{ r.asset.name }} · {{ r.asset.site }}</small></td>
+            <td><span class="lc-stage" [style.--c]="stageColor(r.stage)">{{ stageName(r.stage) }}</span></td>
+            <td><span class="lc-used" [ngClass]="usedClass(r)"><span class="lc-bar"><i [style.width.%]="r.used"></i></span>{{ r.used }}%</span></td>
+            <td class="nowrap">{{ effectiveLife(r.rec) }} yrs<small *ngIf="extensionYears(r.rec)" class="muted block">+{{ extensionYears(r.rec) }} extended</small></td>
+            <td class="nowrap">{{ fmtDate(r.replacement) }}</td>
+            <td class="num nowrap" [class.c-red]="monthsLeft(r) < 0">{{ monthsLeft(r) < 0 ? 'Overdue ' + -monthsLeft(r) + ' mo' : monthsLeft(r) + ' mo' }}</td>
+            <td class="num nowrap">{{ fmtAed(r.rec.replacementEstimate) }}</td>
+            <td class="num nowrap">{{ r.rec.replacementPlan.budget ? fmtAed(r.rec.replacementPlan.budget) : '—' }}<small class="muted block">FY {{ r.rec.replacementPlan.budgetYear }}</small></td>
+            <td><span class="status" [ngClass]="budgetClass(r.rec.replacementPlan.budgetStatus)">{{ r.rec.replacementPlan.budgetStatus }}</span></td>
+            <td class="lc-reason">{{ r.rec.replacementJustification }}</td>
+            <td class="c-act"><button type="button" class="link-btn" (click)="open(r.asset.tag)">View</button></td>
+          </tr>
+          <tr *ngIf="!replacementRows.length"><td colspan="11" class="empty">No assets match these filters.</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+  <section class="card panel">
+    <div class="panel-head"><div class="grow"><h2>Planned vs Actual Replacement ({{ replacedRows.length }})</h2><p>Assets already replaced: planned date (from useful life) against the actual replacement date. Positive variance = replaced late.</p></div></div>
+    <div class="table-wrap">
+      <table class="lo-table">
+        <thead><tr><th>Asset</th><th>Lifecycle Stage</th><th>Planned Replacement</th><th>Actual Replacement</th><th class="num">Variance</th><th>Replaced By</th><th class="num">Budget</th></tr></thead>
+        <tbody>
+          <tr *ngFor="let r of replacedRows">
+            <td><span class="asset-id">{{ r.asset.tag }}</span><small class="muted block">{{ r.asset.name }}</small></td>
+            <td><span class="lc-stage" [style.--c]="stageColor(r.stage)">{{ stageName(r.stage) }}</span></td>
+            <td class="nowrap">{{ fmtDate(r.replacement) }}</td>
+            <td class="nowrap">{{ fmtDate(r.rec.replacementPlan.actualDate) }}</td>
+            <td class="num nowrap" *ngIf="variance(r) as v; else zero" [class.c-red]="v > 0">{{ v > 0 ? '+' : '' }}{{ v }} days</td>
+            <ng-template #zero><td class="num">0 days</td></ng-template>
+            <td>{{ r.rec.replacementPlan.replacedBy || '—' }}</td>
+            <td class="num nowrap">{{ fmtAed(r.rec.replacementPlan.budget) }}</td>
+          </tr>
+          <tr *ngIf="!replacedRows.length"><td colspan="7" class="empty">No replacements recorded for these filters.</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+  </ng-container>
+
+  <!-- ===== Lifecycle Transition Rules (P0) & transition approvals ===== -->
+  <ng-container *ngIf="view === 'rules'">
+  <section class="card panel">
+    <div class="panel-head"><div class="grow"><h2>Lifecycle Transition Rules</h2><p>Every allowed stage change: entry condition, approval, mandatory fields, required documents and automatic actions. Transitions not listed are not allowed. Approval workflows and documents come from Master Data → Asset Lifecycle Configuration.</p></div></div>
+    <div class="table-wrap">
+      <table class="lo-table">
+        <thead><tr><th>From</th><th>To</th><th>Entry Condition</th><th>Approval</th><th>Mandatory Fields</th><th>Required Documents</th><th>Automatic Actions</th></tr></thead>
+        <tbody>
+          <tr *ngFor="let x of rules">
+            <td><span class="lc-stage" [style.--c]="stageColor(x.from)">{{ stageName(x.from) }}</span></td>
+            <td><span class="lc-stage" [style.--c]="stageColor(x.to)">{{ stageName(x.to) }}</span><small *ngIf="x.system" class="muted block">System (Asset Disposal)</small></td>
+            <td class="lc-reason">{{ x.condition }}</td>
+            <td><ng-container *ngIf="x.approvalRequired; else noAppr"><span class="status st-amber">Required</span><small class="muted block">{{ x.approvalWorkflow }} · {{ x.approverRole }}</small></ng-container><ng-template #noAppr><span class="status st-gray">Not required</span></ng-template></td>
+            <td class="lc-reason">{{ x.mandatoryFields.join(', ') || '—' }}</td>
+            <td class="lc-reason">{{ x.requiredDocuments.join(', ') || '—' }}</td>
+            <td class="lc-reason">{{ x.automaticActions.join(', ') || '—' }}</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+  <section class="card panel">
+    <div class="panel-head"><div class="grow"><h2>Transition Approvals ({{ pendingApprovals }} pending)</h2><p>Stage changes waiting for approval. Approving records the transition with the approval id as its reference; rejecting leaves the stage unchanged.</p></div></div>
+    <div class="table-wrap">
+      <table class="lo-table">
+        <thead><tr><th>Approval</th><th>Asset</th><th>Transition</th><th>Reason</th><th>Approver</th><th>Requested</th><th>Status</th><th class="c-act">Action</th></tr></thead>
+        <tbody>
+          <tr *ngFor="let a of approvals">
+            <td class="nowrap asset-id">{{ a.id }}</td>
+            <td><span class="asset-id">{{ a.tag }}</span><small class="muted block">{{ assetName(a.tag) }}</small></td>
+            <td class="nowrap">{{ stageName(a.from) }} → {{ stageName(a.to) }}</td>
+            <td class="lc-reason">{{ a.reason }}<small *ngIf="a.fields['Retirement Reason']" class="muted block">Retirement reason: {{ a.fields['Retirement Reason'] }}</small><small *ngIf="a.decisionNote" class="muted block">{{ a.decisionNote }}</small></td>
+            <td>{{ a.approverRole }}<small class="muted block">{{ a.workflow }}</small></td>
+            <td class="nowrap">{{ fmtDate(a.requestedOn) }}<small class="muted block">{{ a.requestedBy }}</small></td>
+            <td><span class="status" [ngClass]="approvalClass(a.status)">{{ a.status }}</span><small *ngIf="a.decidedOn" class="muted block">{{ a.decidedBy }} · {{ fmtDate(a.decidedOn) }}</small></td>
+            <td class="c-act nowrap">
+              <ng-container *ngIf="a.status === 'Pending'; else doneAppr">
+                <button type="button" class="link-btn" (click)="decide(a, true)"><lucide-icon [img]="icons.Check" [size]="15"></lucide-icon>Approve</button>
+                <button type="button" class="link-btn" (click)="decide(a, false)"><lucide-icon [img]="icons.X" [size]="15"></lucide-icon>Reject</button>
+              </ng-container>
+              <ng-template #doneAppr><button type="button" class="link-btn" (click)="open(a.tag)">View</button></ng-template>
+            </td>
+          </tr>
+          <tr *ngIf="!approvals.length"><td colspan="8" class="empty">No transition approvals.</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+  </ng-container>
+</section>
+
+<!-- ===== Update Stage dialog ===== -->
+<div class="overlay" *ngIf="stageOpen" (click)="stageOpen = false">
+  <div class="modal lc-modal" role="dialog" aria-modal="true" aria-labelledby="lc-stage-title" (click)="$event.stopPropagation()">
+    <div class="modal-head">
+      <h2 id="lc-stage-title">Update Lifecycle Stage</h2>
+      <button type="button" class="icon-btn" (click)="stageOpen = false" aria-label="Close"><lucide-icon [img]="icons.X" [size]="16"></lucide-icon></button>
+    </div>
+    <div class="modal-body">
+      <p class="hint">The change is recorded as a lifecycle event (previous stage, new stage, reason, effective date, user and approval reference). Pending Disposal and Disposed are set by the Disposal module. Stages needing approval can be recorded with an approval reference or sent to the approvals queue (see Transition Rules &amp; Approvals).</p>
+      <div class="field"><label class="field-label" for="lc-asset">Asset <em>*</em></label>
+        <input id="lc-asset" class="control lc-combo-input" name="lc-asset" [ngModel]="stageQuery" (ngModelChange)="onStageQuery($event)"
+          placeholder="Search by asset ID or name…" autocomplete="off" role="combobox" aria-autocomplete="list" aria-controls="lc-asset-list"
+          [attr.aria-expanded]="stageMenu" (focus)="openStageMenu()" (click)="openStageMenu()" (blur)="stageMenu = false" (keydown)="onStageKey($event)" />
+        <ul *ngIf="stageMenu" id="lc-asset-list" class="lc-combo-list" role="listbox">
+          <li *ngFor="let a of stageMatches; let i = index" role="option" [class.is-active]="i === stageActive" [class.is-selected]="a.tag === stageAsset?.tag"
+            [attr.aria-selected]="a.tag === stageAsset?.tag" (mousedown)="$event.preventDefault(); chooseStageAsset(a.tag)" (mouseenter)="stageActive = i">
+            <span class="lc-combo-tag">{{ a.tag }}</span><span class="lc-combo-name">{{ a.name }}</span>
+          </li>
+          <li *ngIf="!stageMatches.length" class="lc-combo-empty">No asset matches “{{ stageQuery }}”.</li>
+        </ul>
+      </div>
+      <div class="lc-from" *ngIf="stageAsset">Current stage: <span class="lc-stage" [style.--c]="stageColor(currentStage)">{{ stageName(currentStage) }}</span></div>
+      <label class="field" *ngIf="stageAsset"><span class="field-label">New Stage <em>*</em></span>
+        <select class="control" [(ngModel)]="stageForm.to" name="lc-to">
+          <option value="">Select new stage</option>
+          <option *ngFor="let s of nextStages" [value]="s.code" [disabled]="isDisposalStage(s.code)">{{ s.name }}{{ isDisposalStage(s.code) ? ' (via Request Disposal)' : '' }}</option>
+        </select>
+        <small class="muted" *ngIf="!nextStages.length">No further stages are allowed from {{ stageName(currentStage) }}.</small>
+      </label>
+      <p class="lc-desc" *ngIf="targetStage">{{ targetStage.description }}</p>
+      <div class="lc-two" *ngIf="stageAsset">
+        <label class="field"><span class="field-label">Effective Date <em>*</em></span><input class="control" type="date" [(ngModel)]="stageForm.date" name="lc-date" /></label>
+        <label class="field"><span class="field-label">Approval Reference <em *ngIf="targetStage?.approvalRequired">*</em></span><input class="control" [(ngModel)]="stageForm.approvalRef" name="lc-appr" [placeholder]="targetStage?.approvalRequired ? targetStage?.approvalWorkflow || 'Approval reference' : 'Optional'" /></label>
+      </div>
+      <label class="field" *ngIf="stageAsset"><span class="field-label">Reason <em>*</em></span><textarea class="control" rows="2" [(ngModel)]="stageForm.reason" name="lc-reason" placeholder="Why the stage changes"></textarea></label>
+      <ng-container *ngFor="let f of extraFields">
+        <label class="field" *ngIf="f === 'Retirement Reason'; else plainField"><span class="field-label">Retirement Reason <em>*</em></span>
+          <select class="control" [(ngModel)]="stageForm.fields[f]" name="lc-ret-reason"><option value="">Select retirement reason</option><option *ngFor="let rr of retirementReasons" [value]="rr">{{ rr }}</option></select></label>
+        <ng-template #plainField><label class="field"><span class="field-label">{{ f }} <em>*</em></span><input class="control" [(ngModel)]="stageForm.fields[f]" [name]="'lc-f-' + f" /></label></ng-template>
+      </ng-container>
+      <p class="hint" *ngIf="targetStage?.requiredDocuments?.length">Required documents: {{ targetStage!.requiredDocuments.join(', ') }}</p>
+      <ul class="form-error" *ngIf="stageErrors.length"><li *ngFor="let e of stageErrors">{{ e }}</li></ul>
+    </div>
+    <div class="modal-foot">
+      <button type="button" class="btn btn-outline" (click)="stageOpen = false">Cancel</button>
+      <button *ngIf="targetStage?.approvalRequired" type="button" class="btn btn-outline" (click)="submitForApproval()">Submit for Approval</button>
+      <button type="button" class="btn btn-primary" (click)="saveStage()">Record Transition</button>
+    </div>
+  </div>
+</div>
+
+<!-- ===== Request Disposal dialog ===== -->
+<div class="overlay" *ngIf="disposalAsset" (click)="disposalAsset = null">
+  <div class="modal lc-modal" role="dialog" aria-modal="true" aria-labelledby="lc-disp-title" (click)="$event.stopPropagation()">
+    <div class="modal-head">
+      <h2 id="lc-disp-title">Request Disposal</h2>
+      <button type="button" class="icon-btn" (click)="disposalAsset = null" aria-label="Close"><lucide-icon [img]="icons.X" [size]="16"></lucide-icon></button>
+    </div>
+    <div class="modal-body">
+      <p class="hint">The Disposal module receives this asset's details, so nothing needs to be re-entered. Disposal approval and physical completion are separate events; the asset becomes Disposed only when the disposal is completed.</p>
+      <dl class="lc-dl lc-dl--wide"><ng-container *ngFor="let f of handoffFields"><dt>{{ f.label }}</dt><dd>{{ f.value }}</dd></ng-container></dl>
+      <div class="lc-check lc-check--red" *ngIf="disposalCheck.blockers.length">
+        <b><lucide-icon [img]="icons.AlertTriangle" [size]="15"></lucide-icon>Cannot request disposal</b>
+        <ul><li *ngFor="let b of disposalCheck.blockers">{{ b }}</li></ul>
+      </div>
+      <div class="lc-check" *ngIf="disposalCheck.warnings.length">
+        <b><lucide-icon [img]="icons.AlertTriangle" [size]="15"></lucide-icon>To resolve before the disposal is completed</b>
+        <ul><li *ngFor="let w of disposalCheck.warnings">{{ w }}</li></ul>
+      </div>
+      <h3 class="lc-sub">Pre-disposal checks (held at the Dependency Check step until all pass)</h3>
+      <ul class="lx-checks">
+        <li *ngFor="let c of preChecks" [class.is-blocked]="c.state === 'blocked'"><b>{{ c.label }}</b><span class="muted">{{ c.owner }}</span><span>{{ c.detail }}</span><em>{{ c.state === 'blocked' ? 'Blocked' : 'Pass' }}</em></li>
+      </ul>
+    </div>
+    <div class="modal-foot">
+      <button type="button" class="btn btn-outline" (click)="disposalAsset = null">Cancel</button>
+      <button type="button" class="btn btn-primary" [disabled]="disposalCheck.blockers.length" (click)="continueToDisposal()">Continue to Disposal</button>
+    </div>
+  </div>
+</div>
+
+<div class="toast" *ngIf="toast" role="status">{{ toast }}</div>
+</ng-template>

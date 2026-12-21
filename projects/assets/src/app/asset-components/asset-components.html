@@ -33,19 +33,10 @@
     <label class="asset-switch" [hidden]="!!tabMeta">
       <span>Asset</span>
       <select class="control" [(ngModel)]="assetTag" (ngModelChange)="onAssetChange()" aria-label="Choose asset">
-        <option value="" disabled>Select Asset</option>
         <option *ngFor="let a of assets" [value]="a.tag">{{ a.name }} ({{ a.tag }})</option>
       </select>
     </label>
   </div>
-
-  <!-- API load state -->
-  <div *ngIf="loadError" class="load-state load-state--error" role="alert">
-    <span>{{ loadError }}</span>
-    <button type="button" class="btn btn-outline" (click)="retryLoad()">Retry</button>
-  </div>
-  <p *ngIf="loading && !loadError" class="load-state" role="status">Loading components…</p>
-  <p *ngIf="!loading && !loadError && !assets.length" class="load-state" role="status">No registered assets found. Register an asset first to manage its components.</p>
 
   <!-- Asset summary -->
   <div class="card asset-card">
@@ -63,7 +54,6 @@
           <dt>Component</dt>
           <dd>
             <select class="control control--inline" [(ngModel)]="focusId" aria-label="Choose component">
-              <option [ngValue]="null" disabled>Select Component</option>
               <option *ngFor="let o of componentOptions" [ngValue]="o.id">{{ o.label }}</option>
             </select>
           </dd>
@@ -181,7 +171,7 @@
           <input type="search" placeholder="Search components..." [(ngModel)]="search" (ngModelChange)="onFilterChange()" aria-label="Search components" />
         </div>
         <select class="control" [(ngModel)]="statusFilter" (ngModelChange)="onFilterChange()" aria-label="Filter by status">
-          <option value="">Select Status</option>
+          <option value="">All Status</option>
           <option *ngFor="let s of statusOptions" [value]="s">{{ s }}</option>
         </select>
       </div>
@@ -202,6 +192,7 @@
               </th>
               <th class="col-num">#</th>
               <th>Component Name</th>
+              <th>Entity</th>
               <th>Component Tag</th>
               <th>Model</th>
               <th>Status</th>
@@ -228,7 +219,8 @@
                   </button>
                 </span>
               </td>
-              <td class="mono">{{ c.tag }}</td>
+              <td><span class="entity-chip" [attr.data-entity]="entityOf(c)">{{ entityOf(c) }}</span></td>
+              <td class="mono">{{ c.tag || '–' }}</td>
               <td>{{ c.model || '–' }}</td>
               <td><span class="pill" [ngClass]="statusClass(c.status)"><span class="dot"></span>{{ c.status }}</span></td>
               <td class="col-actions" (click)="$event.stopPropagation()">
@@ -240,6 +232,7 @@
                     <button type="button" role="menuitem" (click)="openMenu = null; detailId = c.id"><lucide-icon [img]="icons.Eye" [size]="15"></lucide-icon>View</button>
                     <button *ngIf="c.children.length" type="button" role="menuitem" (click)="selectNode(c)"><lucide-icon [img]="icons.ComponentIcon" [size]="15"></lucide-icon>Open Sub-Components</button>
                     <button type="button" role="menuitem" (click)="openEdit(c)"><lucide-icon [img]="icons.SquarePen" [size]="15"></lucide-icon>Edit</button>
+                    <button *ngIf="!c.structure" type="button" role="menuitem" (click)="openReplace(c)"><lucide-icon [img]="icons.Replace" [size]="15"></lucide-icon>Replace Component</button>
                     <button *ngIf="c.status !== 'Under Maintenance'" type="button" role="menuitem" (click)="setStatus(c, 'Under Maintenance')"><lucide-icon [img]="icons.Wrench" [size]="15"></lucide-icon>Mark Under Maintenance</button>
                     <button *ngIf="c.status !== 'Active'" type="button" role="menuitem" (click)="setStatus(c, 'Active')"><lucide-icon [img]="icons.CirclePlus" [size]="15"></lucide-icon>Mark Active</button>
                     <hr />
@@ -295,6 +288,10 @@
           <lucide-icon [img]="icons.SquarePen" [size]="15"></lucide-icon>
           Edit
         </button>
+        <button *ngIf="detail && !detail.structure" type="button" class="btn btn-primary btn-sm" (click)="openReplace()">
+          <lucide-icon [img]="icons.Replace" [size]="15"></lucide-icon>
+          Replace
+        </button>
       </div>
 
       <ng-container *ngIf="detail as d; else noDetail">
@@ -309,12 +306,25 @@
         </div>
 
         <dl class="detail-list">
+          <div><dt>Parent Asset</dt><dd>{{ asset.name }} <span class="mono muted">({{ asset.tag }})</span></dd></div>
+          <div><dt>Entity Type</dt><dd><span class="entity-chip" [attr.data-entity]="entityOf(d)">{{ entityOf(d) }}</span></dd></div>
           <div><dt>Component Tag</dt><dd class="mono">{{ d.tag }}</dd></div>
           <div><dt>Model</dt><dd>{{ d.model || '–' }}</dd></div>
           <div><dt>Manufacturer</dt><dd>{{ d.manufacturer || '–' }}</dd></div>
           <div><dt>Part Number</dt><dd class="mono">{{ d.partNumber || '–' }}</dd></div>
           <div><dt>Serial Number</dt><dd class="mono">{{ d.serialNumber || '–' }}</dd></div>
           <div><dt>Installed Date</dt><dd>{{ d.installedDate ? (d.installedDate | date: 'dd MMM yyyy') : '–' }}</dd></div>
+          <div><dt>Removal Date</dt><dd>{{ d.removalDate ? (d.removalDate | date: 'dd MMM yyyy') : '–' }}<span *ngIf="d.removalDate" class="muted"> (previous unit)</span></dd></div>
+          <div><dt>Status</dt><dd><span class="pill" [ngClass]="statusClass(d.status)"><span class="dot"></span>{{ d.status }}</span></dd></div>
+          <div><dt>Condition</dt><dd>{{ conditionOf(d) }}</dd></div>
+          <div>
+            <dt>Warranty Expiry</dt>
+            <dd [class.is-due]="isWarrantyExpired(d)">
+              {{ warrantyOf(d) ? (warrantyOf(d) | date: 'dd MMM yyyy') : '–' }}
+              <span *ngIf="isWarrantyExpired(d)" class="due-tag">Expired</span>
+            </dd>
+          </div>
+          <div><dt>Expected Life</dt><dd>{{ d.lifeTotal ? (d.lifeTotal | number) : '–' }} {{ d.lifeTotal ? d.lifeUnit : '' }}</dd></div>
           <div>
             <dt>Expected Replacement</dt>
             <dd [class.is-due]="isReplacementDue(d)">
@@ -333,7 +343,40 @@
             <ng-template #noLife><dd class="muted">Not tracked</dd></ng-template>
           </div>
           <div><dt>Parent Component</dt><dd>{{ parentOf(d.id)?.name ?? asset.name }}</dd></div>
+          <div>
+            <dt>Maintenance History</dt>
+            <dd><button type="button" class="link-btn" (click)="openTab('service', d)">{{ serviceCount(d) ? serviceCount(d) + ' records' : 'View' }} &middot; from Maintenance</button></dd>
+          </div>
+          <div>
+            <dt>Documents &amp; Attachments</dt>
+            <dd>
+              <button type="button" class="link-btn" (click)="openTab('documents', d)">Documents</button>
+              &middot;
+              <button type="button" class="link-btn" (click)="openTab('attachments', d)">Attachments</button>
+            </dd>
+          </div>
         </dl>
+
+        <div class="cmp-history">
+          <span class="field-label">Component History</span>
+          <ol *ngIf="d.replacements?.length; else noReplacements" class="cmp-history-list">
+            <li *ngFor="let r of d.replacements">
+              <div class="cmp-history-head">
+                <strong>{{ r.action }}</strong>
+                <span class="muted">{{ r.date | date: 'dd MMM yyyy' }} &middot; {{ r.by }}</span>
+              </div>
+              <div class="cmp-history-body">
+                <span><span class="muted">Serial</span> <span class="mono">{{ r.removedSerial }} &rarr; {{ r.newSerial }}</span></span>
+                <span><span class="muted">Reason</span> {{ r.reason }}</span>
+                <span *ngIf="r.sparePart !== '–'"><span class="muted">Spare part</span> {{ r.sparePart }} <span class="src-tag" data-src="LM">Inventory</span></span>
+                <span><span class="muted">Work order</span> <span class="mono">{{ r.workOrder }}</span> <span class="src-tag" data-src="LM">Maintenance</span></span>
+                <span><span class="muted">Cost</span> {{ money(r.partCost + r.labourCost) }} <span class="muted">(part {{ money(r.partCost) }} + labour {{ money(r.labourCost) }})</span></span>
+                <span><span class="muted">Warranty until</span> {{ r.warrantyExpiry | date: 'dd MMM yyyy' }}</span>
+              </div>
+            </li>
+          </ol>
+          <ng-template #noReplacements><p class="muted cmp-history-empty">No replacements recorded. Use Replace to swap this unit.</p></ng-template>
+        </div>
 
         <div class="detail-desc">
           <span class="field-label">Description</span>
@@ -348,6 +391,42 @@
         </div>
       </ng-template>
     </aside>
+  </div>
+
+  <!-- ===== Entity classification (review 4.6) ===== -->
+  <div *ngIf="activeTab === 'components'" class="card panel entity-card">
+    <div class="card-head">
+      <span class="icon-tile"><lucide-icon [img]="icons.ComponentIcon" [size]="18"></lucide-icon></span>
+      <div class="grow">
+        <h3>Asset vs Component vs Inventory Item</h3>
+        <p>How {{ asset.tag }}'s parts are classified and which module manages each</p>
+      </div>
+      <button type="button" class="btn btn-soft btn-sm" (click)="entityLegendOpen = !entityLegendOpen" [attr.aria-expanded]="entityLegendOpen">
+        {{ entityLegendOpen ? 'Hide' : 'Show' }}
+      </button>
+    </div>
+    <ng-container *ngIf="entityLegendOpen">
+      <div class="table-wrap">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>Entity</th>
+              <th>Example</th>
+              <th>Managed in</th>
+              <th>Tracked as</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr *ngFor="let e of entityTypes">
+              <td><span class="entity-chip" [attr.data-entity]="e.kind">{{ e.kind }}</span></td>
+              <td>{{ e.example }}</td>
+              <td><strong>{{ e.ownedBy }}</strong></td>
+              <td class="muted">{{ e.tracked }}</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </ng-container>
   </div>
 
   <!-- ===== Component-level tabs: Maintenance, Service History, Documents, Attachments ===== -->
@@ -401,8 +480,8 @@
           </label>
           <label class="field">
             <span class="field-label">Component Tag <em>*</em></span>
-            <input class="control mono" name="tag" [(ngModel)]="form.tag" [class.is-invalid]="formSubmitted && (!form.tag.trim() || isTagTaken(form.tag))" maxlength="20" />
-            <span *ngIf="formSubmitted && !form.tag.trim()" class="error">Tag is required.</span>
+            <input class="control mono" name="tag" [(ngModel)]="form.tag" [class.is-invalid]="formSubmitted && ((!form.tag.trim() && !editing?.structure) || isTagTaken(form.tag))" maxlength="20" />
+            <span *ngIf="formSubmitted && !form.tag.trim() && !editing?.structure" class="error">Tag is required.</span>
             <span *ngIf="isTagTaken(form.tag)" class="error">Already used on this asset.</span>
           </label>
           <label class="field">
@@ -414,11 +493,9 @@
           </label>
           <label class="field">
             <span class="field-label">Status</span>
-            <select class="control" name="status" [(ngModel)]="form.status" [class.is-invalid]="formSubmitted && !form.status">
-              <option value="" disabled>Select Status</option>
+            <select class="control" name="status" [(ngModel)]="form.status">
               <option *ngFor="let s of statusOptions" [value]="s">{{ s }}</option>
             </select>
-            <span *ngIf="formSubmitted && !form.status" class="error">Status is required.</span>
           </label>
           <label class="field">
             <span class="field-label">Model</span>
@@ -460,15 +537,13 @@
             </label>
             <label class="field">
               <span class="field-label">Unit</span>
-              <select class="control" name="lifeUnit" [(ngModel)]="form.lifeUnit" [class.is-invalid]="formSubmitted && lifeUnitMissing">
-                <option value="" disabled>Select Unit</option>
+              <select class="control" name="lifeUnit" [(ngModel)]="form.lifeUnit">
                 <option value="hrs">Running hours</option>
                 <option value="months">Months</option>
               </select>
             </label>
           </div>
           <span *ngIf="lifeInvalid" class="error">Used can't be negative or exceed the rated life.</span>
-          <span *ngIf="formSubmitted && lifeUnitMissing" class="error">Choose the unit for the rated life.</span>
         </fieldset>
 
         <label class="field">
@@ -477,9 +552,48 @@
         </label>
       </div>
       <div class="modal-foot">
-        <span *ngIf="formError" class="error form-error" role="alert">{{ formError }}</span>
         <button type="button" class="btn btn-outline" (click)="formOpen = false">Cancel</button>
-        <button type="submit" class="btn btn-primary" [disabled]="saving">{{ saving ? 'Saving…' : editing ? 'Save Changes' : 'Add Component' }}</button>
+        <button type="submit" class="btn btn-primary">{{ editing ? 'Save Changes' : 'Add Component' }}</button>
+      </div>
+    </form>
+  </div>
+
+  <!-- ===== Add structure modal ===== -->
+  <div *ngIf="structureOpen" class="overlay" (click)="structureOpen = false">
+    <form class="modal modal--sm" role="dialog" aria-modal="true" aria-labelledby="cmp-structure-title" (click)="$event.stopPropagation()" (ngSubmit)="saveStructure()" novalidate>
+      <div class="modal-head">
+        <h2 id="cmp-structure-title">Add Structure</h2>
+        <button type="button" class="icon-btn" (click)="structureOpen = false" aria-label="Close"><lucide-icon [img]="icons.X" [size]="18"></lucide-icon></button>
+      </div>
+      <div class="modal-body">
+        <label class="field">
+          <span class="field-label">Structure Name <em>*</em></span>
+          <input class="control" name="structureName" [(ngModel)]="structureForm.name" [class.is-invalid]="structureSubmitted && !structureForm.name.trim()" maxlength="80" />
+          <span *ngIf="structureSubmitted && !structureForm.name.trim()" class="error">Structure name is required.</span>
+        </label>
+        <label class="field">
+          <span class="field-label">Parent</span>
+          <select class="control" name="structureParent" [(ngModel)]="structureForm.parentId">
+            <option [ngValue]="null">{{ asset.name }} (top level)</option>
+            <option *ngFor="let o of parentOptions" [ngValue]="o.id">{{ o.label }}</option>
+          </select>
+        </label>
+        <label class="field">
+          <span class="field-label">Linked Component</span>
+          <select class="control" name="structureLinked" [(ngModel)]="structureForm.linkedId" [class.is-invalid]="structureLinkInvalid">
+            <option [ngValue]="null">None</option>
+            <option *ngFor="let o of linkOptions" [ngValue]="o.id">{{ o.label }}</option>
+          </select>
+          <span *ngIf="structureLinkInvalid" class="error">Can't link the parent or a component above it.</span>
+        </label>
+        <label class="field">
+          <span class="field-label">Description</span>
+          <textarea class="control" name="structureDescription" rows="2" [(ngModel)]="structureForm.description" maxlength="300"></textarea>
+        </label>
+      </div>
+      <div class="modal-foot">
+        <button type="button" class="btn btn-outline" (click)="structureOpen = false">Cancel</button>
+        <button type="submit" class="btn btn-primary">Add Structure</button>
       </div>
     </form>
   </div>
@@ -548,9 +662,142 @@
       </div>
       <div class="modal-foot">
         <button type="button" class="btn btn-outline" (click)="deleteTarget = null">Cancel</button>
-        <button type="button" class="btn btn-danger" [disabled]="saving" (click)="confirmDelete()">{{ saving ? 'Removing…' : 'Remove' }}</button>
+        <button type="button" class="btn btn-danger" (click)="confirmDelete()">Remove</button>
       </div>
     </div>
+  </div>
+
+  <!-- ===== Replace Component workflow (Maintenance + Inventory) ===== -->
+  <div *ngIf="replaceTarget as rt" class="overlay" (click)="replaceTarget = null">
+    <form class="modal modal--replace" role="dialog" aria-modal="true" aria-labelledby="cmp-replace-title" (click)="$event.stopPropagation()" (ngSubmit)="confirmReplace()">
+      <div class="modal-head">
+        <h2 id="cmp-replace-title">Replace Component &ndash; {{ rt.name }}</h2>
+        <button type="button" class="icon-btn" (click)="replaceTarget = null" aria-label="Close"><lucide-icon [img]="icons.X" [size]="18"></lucide-icon></button>
+      </div>
+      <div class="modal-body">
+        <div class="rp-section">
+          <span class="rp-step">1</span>
+          <div class="grow">
+            <h4>Removed component</h4>
+            <dl class="rp-facts">
+              <div><dt>Component</dt><dd>{{ rt.name }} <span class="mono muted">({{ rt.tag }})</span></dd></div>
+              <div><dt>Serial Number</dt><dd class="mono">{{ rt.serialNumber || '–' }}</dd></div>
+              <div><dt>Installed</dt><dd>{{ rt.installedDate ? (rt.installedDate | date: 'dd MMM yyyy') : '–' }}</dd></div>
+              <div><dt>Life Used</dt><dd>{{ rt.lifeTotal ? lifePercent(rt) + '%' : '–' }}</dd></div>
+            </dl>
+            <div class="field-pair">
+              <label class="field">
+                <span class="field-label">Removal Reason</span>
+                <select class="control" name="rpReason" [(ngModel)]="replaceForm.reason">
+                  <option *ngFor="let r of replaceReasons" [value]="r">{{ r }}</option>
+                </select>
+              </label>
+              <label class="field">
+                <span class="field-label">Removal / Install Date <em>*</em></span>
+                <input class="control" type="date" name="rpDate" [(ngModel)]="replaceForm.removalDate" [class.is-invalid]="replaceSubmitted && !replaceForm.removalDate" />
+              </label>
+            </div>
+          </div>
+        </div>
+
+        <div class="rp-section">
+          <span class="rp-step">2</span>
+          <div class="grow">
+            <h4>New component</h4>
+            <label class="field">
+              <span class="field-label">New Component Serial Number <em>*</em></span>
+              <input class="control mono" name="rpSerial" [(ngModel)]="replaceForm.newSerial" placeholder="e.g. SN-AF-2026-014" maxlength="40" [class.is-invalid]="replaceSubmitted && (!replaceForm.newSerial.trim() || isSerialTaken(replaceForm.newSerial))" />
+              <span *ngIf="replaceSubmitted && !replaceForm.newSerial.trim()" class="error">New serial number is required.</span>
+              <span *ngIf="isSerialTaken(replaceForm.newSerial)" class="error">This serial is already installed on {{ asset.tag }}.</span>
+            </label>
+          </div>
+        </div>
+
+        <div class="rp-section">
+          <span class="rp-step">3</span>
+          <div class="grow">
+            <h4>Spare part issued from Inventory</h4>
+            <label class="field">
+              <span class="field-label">Spare Part <em>*</em></span>
+              <select class="control" name="rpPart" [(ngModel)]="replaceForm.sparePartCode" [class.is-invalid]="replaceSubmitted && (!replacePart || replacePart.stock < 1)">
+                <option value="" disabled>Select spare part…</option>
+                <option *ngFor="let s of replaceParts" [value]="s.code" [disabled]="s.stock < 1">
+                  {{ s.code }} · {{ s.name }} ({{ s.partNumber }}) · {{ s.stock }} in stock{{ s.partNumber === rt.partNumber ? ' · matches part no.' : '' }}
+                </option>
+              </select>
+              <span *ngIf="replaceSubmitted && !replacePart" class="error">Select the spare part to issue.</span>
+            </label>
+            <div *ngIf="replacePart as sp" class="rp-stock">
+              <span><span class="muted">Store</span> {{ sp.store }}</span>
+              <span><span class="muted">Stock qty</span> <strong>{{ sp.stock }}</strong> &rarr; <strong>{{ sp.stock - 1 }}</strong> after issue</span>
+              <span><span class="muted">Unit cost</span> {{ money(sp.unitCost) }}</span>
+              <span *ngIf="sp.partNumber !== rt.partNumber" class="rp-warn">Part number differs from the installed {{ rt.partNumber || 'part' }}.</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="rp-section">
+          <span class="rp-step">4</span>
+          <div class="grow">
+            <h4>Work order &amp; cost</h4>
+            <div class="field-pair">
+              <label class="field">
+                <span class="field-label">Linked Work Order (Maintenance) <em>*</em></span>
+                <select class="control" name="rpWo" [(ngModel)]="replaceForm.workOrderId" [class.is-invalid]="replaceSubmitted && !replaceForm.workOrderId">
+                  <option value="" disabled>Select work order…</option>
+                  <option *ngFor="let w of workOrdersFor" [value]="w.id">{{ w.id }} · {{ w.title }} ({{ w.status }})</option>
+                </select>
+                <span *ngIf="!workOrdersFor.length" class="error">No open work orders for {{ asset.tag }} in Maintenance.</span>
+              </label>
+              <label class="field">
+                <span class="field-label">Labour Cost ($)</span>
+                <input class="control" type="number" min="0" name="rpLabour" [(ngModel)]="replaceForm.labourCost" />
+              </label>
+            </div>
+            <p class="rp-cost">
+              Total replacement cost:
+              <strong>{{ money(replaceTotalCost) }}</strong>
+              <span class="muted">(part {{ money(replacePart ? replacePart.unitCost : 0) }} + labour {{ money(replaceTotalCost - (replacePart ? replacePart.unitCost : 0)) }}) &middot; booked to the work order</span>
+            </p>
+          </div>
+        </div>
+
+        <div class="rp-section">
+          <span class="rp-step">5</span>
+          <div class="grow">
+            <h4>Warranty</h4>
+            <div class="field-pair">
+              <label class="check rp-check">
+                <input type="checkbox" name="rpReset" [(ngModel)]="replaceForm.resetWarranty" />
+                Reset component warranty from the install date
+              </label>
+              <label class="field">
+                <span class="field-label">Warranty Period (months)</span>
+                <input class="control" type="number" min="0" name="rpWarranty" [(ngModel)]="replaceForm.warrantyMonths" [disabled]="!replaceForm.resetWarranty" />
+              </label>
+            </div>
+            <p class="hint">New warranty expiry: <strong>{{ replaceWarrantyExpiry ? (replaceWarrantyExpiry | date: 'dd MMM yyyy') : '–' }}</strong></p>
+          </div>
+        </div>
+
+        <div class="rp-summary">
+          <strong>On confirm</strong>
+          <ul>
+            <li>Component history: replacement entry added; serial, install date and life counter reset</li>
+            <li>Inventory: 1 &times; {{ replacePart ? replacePart.code : 'spare part' }} issued (stock reduced)</li>
+            <li>Maintenance: corrective record + cost on {{ replaceForm.workOrderId || 'the work order' }}</li>
+            <li>Warranty: {{ replaceForm.resetWarranty ? 'reset' : 'unchanged' }}</li>
+          </ul>
+        </div>
+      </div>
+      <div class="modal-foot">
+        <button type="button" class="btn btn-outline" (click)="replaceTarget = null">Cancel</button>
+        <button type="submit" class="btn btn-primary">
+          <lucide-icon [img]="icons.Replace" [size]="15"></lucide-icon>
+          Confirm Replacement
+        </button>
+      </div>
+    </form>
   </div>
 
   <div *ngIf="toast" class="toast" role="status">{{ toast }}</div>

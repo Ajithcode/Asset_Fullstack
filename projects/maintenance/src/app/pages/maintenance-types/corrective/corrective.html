@@ -1,0 +1,271 @@
+<div class="mk">
+  <mk-page-head [crumbs]="crumbs" title="Corrective Maintenance" [icon]="Wrench"
+    subtitle="Planned, non-emergency repair to fix a reported issue and restore the asset to normal operation.">
+    <button type="button" class="btn btn-primary" (click)="save()"><lucide-icon [img]="Save" [size]="17" />Save</button>
+    <button type="button" class="btn btn-accent-outline" (click)="createWorkOrder()"><lucide-icon [img]="Plus" [size]="17" />Create Work Order</button>
+    <button type="button" class="btn btn-accent-outline" (click)="createWorkOrder(true)"><lucide-icon [img]="Settings" [size]="17" />Create from Issue</button>
+    <button type="button" class="btn btn-accent-outline" (click)="cancel()"><lucide-icon [img]="X" [size]="17" />Cancel</button>
+  </mk-page-head>
+
+  <nav class="utabs" aria-label="Corrective maintenance sections">
+    @for (t of tabs; track t) {
+      <button type="button" class="utab" [class.active]="tab() === t" (click)="tab.set(t)">{{ t }}</button>
+    }
+  </nav>
+
+  @switch (tab()) {
+    @case ('General') {
+      <div class="row" style="grid-template-columns: 1.45fr 1fr">
+        <!-- Basic Information -->
+        <section class="card mt-card">
+          <div class="card-head"><h2 class="card-title"><lucide-icon [img]="FileText" [size]="20" />Basic Information</h2></div>
+          <div class="mt-body mt-grid" style="grid-template-columns: 1fr 1fr 0.8fr">
+            <label class="field" style="grid-column: span 2">
+              <span class="field-label">Maintenance Type <span class="req">*</span></span>
+              <select class="control" [class.invalid]="submitted() && errors().type" [ngModel]="form().type" (ngModelChange)="patch('type', $event)">
+                @for (t of types; track t) { <option [value]="t">{{ t }}</option> }
+              </select>
+            </label>
+            <label class="field">
+              <span class="field-label">Code <span class="req">*</span></span>
+              <input class="control" [class.invalid]="submitted() && errors().code" [ngModel]="form().code" (ngModelChange)="patch('code', $event)" />
+              @if (submitted() && errors().code) { <span class="field-error">Code is required.</span> }
+            </label>
+            <label class="field span-all">
+              <span class="field-label">Name <span class="req">*</span></span>
+              <input class="control" [class.invalid]="submitted() && errors().name" [ngModel]="form().name" (ngModelChange)="patch('name', $event)" />
+              @if (submitted() && errors().name) { <span class="field-error">Name is required.</span> }
+            </label>
+            <label class="field span-all">
+              <span class="field-label">Description</span>
+              <textarea class="control" rows="2" [ngModel]="form().description" (ngModelChange)="patch('description', $event)"></textarea>
+            </label>
+            <label class="field">
+              <span class="field-label">Category</span>
+              <select class="control" [ngModel]="form().category" (ngModelChange)="patch('category', $event)">
+                @for (c of categories; track c) { <option [value]="c">{{ c }}</option> }
+              </select>
+            </label>
+            <label class="field">
+              <span class="field-label">Priority</span>
+              <span class="mt-iconsel">
+                <lucide-icon [img]="Flag" [size]="18" [class]="'prio prio--' + form().priority" />
+                <select class="control" [ngModel]="form().priority" (ngModelChange)="setPriority($event)">
+                  @for (p of priorities; track p) { <option [value]="p">{{ p }}</option> }
+                </select>
+              </span>
+            </label>
+            <div class="field">
+              <span class="field-label">Status</span>
+              <div class="mt-toggle">
+                <label class="switch"><input type="checkbox" [ngModel]="form().active" (ngModelChange)="patch('active', $event)" /><span class="track"></span>{{ form().active ? 'Active' : 'Inactive' }}</label>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- Linked Asset -->
+        <section class="card mt-card">
+          <div class="card-head"><h2 class="card-title"><lucide-icon [img]="Box" [size]="20" />Linked Asset</h2></div>
+          <div class="mt-body"><mt-asset-panel [asset]="asset" /></div>
+        </section>
+      </div>
+
+      <div class="row" style="grid-template-columns: 1.45fr 1fr">
+        <!-- Issue / Fault Details -->
+        <section class="card mt-card">
+          <div class="card-head"><h2 class="card-title"><lucide-icon [img]="TriangleAlert" [size]="20" />Issue / Fault Details</h2></div>
+          <div class="mt-body mt-grid" style="grid-template-columns: 1fr 1fr 1fr">
+            <label class="field">
+              <span class="field-label">Issue Source <span class="req">*</span></span>
+              <select class="control" [class.invalid]="submitted() && errors().issueSource" [ngModel]="form().issueSource" (ngModelChange)="patch('issueSource', $event)">
+                @for (s of sources; track s) { <option [value]="s">{{ s }}</option> }
+              </select>
+            </label>
+            <label class="field">
+              <span class="field-label">Reported By</span>
+              <span class="input-icon"><lucide-icon [img]="User" [size]="16" />
+                <select class="control" [ngModel]="form().reportedBy" (ngModelChange)="patch('reportedBy', $event)">
+                  @for (t of technicians; track t) { <option [value]="t">{{ t }}</option> }
+                </select>
+              </span>
+            </label>
+            <label class="field">
+              <span class="field-label">Reported Date &amp; Time</span>
+              <input class="control" type="datetime-local" [ngModel]="form().reportedAt" (ngModelChange)="patch('reportedAt', $event)" />
+            </label>
+            <label class="field span-all">
+              <span class="field-label">Issue Description <span class="req">*</span></span>
+              <textarea class="control" rows="2" [class.invalid]="submitted() && errors().issueDescription" [ngModel]="form().issueDescription" (ngModelChange)="patch('issueDescription', $event)"></textarea>
+              @if (submitted() && errors().issueDescription) { <span class="field-error">Describe the issue.</span> }
+            </label>
+          </div>
+        </section>
+
+        <!-- Work Order Actions -->
+        <section class="card mt-card">
+          <div class="card-head"><h2 class="card-title"><lucide-icon [img]="Workflow" [size]="20" />Work Order Actions</h2></div>
+          <div class="mt-body flow">
+            @for (s of stages; track s.label; let i = $index; let last = $last) {
+              <button type="button" class="flow-step" [class.done]="i < stage() || stage() === stages.length - 1" [class.active]="i === stage()" (click)="setStage(i)" [attr.aria-pressed]="i === stage()">
+                <span class="flow-icon"><lucide-icon [img]="s.icon" [size]="24" /></span>{{ s.label }}
+              </button>
+              @if (!last) { <lucide-icon class="flow-sep" [img]="ChevronRight" [size]="18" /> }
+            }
+          </div>
+        </section>
+      </div>
+
+      <div class="row" style="grid-template-columns: 1fr 1.2fr">
+        <!-- SLA & Priority -->
+        <section class="card mt-card">
+          <div class="card-head"><h2 class="card-title"><lucide-icon [img]="Target" [size]="20" />SLA &amp; Priority</h2></div>
+          <div class="mt-body tiles" style="--tiles: 4">
+            <label class="tile">
+              <span class="tile-label">Priority</span>
+              <span class="mt-iconsel">
+                <lucide-icon [img]="Flag" [size]="18" [class]="'prio prio--' + form().priority" />
+                <select class="control" [ngModel]="form().priority" (ngModelChange)="setPriority($event)">
+                  @for (p of priorities; track p) { <option [value]="p">{{ p }}</option> }
+                </select>
+              </span>
+            </label>
+            <div class="tile"><span class="tile-label">SLA Target</span><span class="tile-box plain">{{ slaHours() }} Hours</span></div>
+            <div class="tile">
+              <span class="tile-label">Remaining Time</span>
+              <span class="tile-box big" [class.good]="slaStatus() === 'On Track'" [class.warn]="slaStatus() === 'At Risk'" [class.bad]="slaStatus() === 'Breached'">{{ remainingLabel() }}</span>
+            </div>
+            <div class="tile">
+              <span class="tile-label">SLA Status</span>
+              <span class="tile-box" [class.good]="slaStatus() === 'On Track' || slaStatus() === 'Closed'" [class.warn]="slaStatus() === 'At Risk'" [class.bad]="slaStatus() === 'Breached'">
+                <lucide-icon [img]="slaStatus() === 'On Track' || slaStatus() === 'Closed' ? CircleCheck : CircleAlert" [size]="18" />{{ slaStatus() }}
+              </span>
+            </div>
+          </div>
+        </section>
+
+        <!-- Work Order Timeline -->
+        <section class="card mt-card">
+          <div class="card-head"><h2 class="card-title"><lucide-icon [img]="CalendarDays" [size]="20" />Work Order Timeline</h2></div>
+          <div class="mt-body"><mk-timeline [steps]="timeline()" /></div>
+        </section>
+      </div>
+    }
+
+    @case ('Work Details') {
+      <mk-card title="Work Tasks" [icon]="Wrench" [note]="'· ' + taskStats().done + ' of ' + taskStats().total + ' done'">
+        <div card-actions class="inline" style="min-width:200px">
+          <span class="muted">{{ taskStats().pct }}%</span>
+          <div class="bar bar--green grow" style="min-width:120px"><span [style.width.%]="taskStats().pct"></span></div>
+        </div>
+        <div class="table-scroll">
+          <table class="tbl">
+            <thead><tr><th style="width:40px">Done</th><th>Task</th><th>Assigned To</th><th class="num">Est. Hours</th><th></th></tr></thead>
+            <tbody>
+              @for (t of tasks(); track t.id) {
+                <tr>
+                  <td><input type="checkbox" [checked]="t.done" (change)="toggleTask(t)" [attr.aria-label]="'Mark ' + t.task + ' done'" /></td>
+                  <td [class.t-muted]="t.done">{{ t.task }}</td>
+                  <td>{{ t.assignee }}</td>
+                  <td class="num">{{ t.hours }}</td>
+                  <td class="right"><button type="button" class="icon-btn" aria-label="Remove task" (click)="removeTask(t)"><lucide-icon [img]="Trash2" [size]="15" /></button></td>
+                </tr>
+              }
+            </tbody>
+            <tfoot><tr><td></td><td colspan="2">Total planned effort</td><td class="num">{{ taskStats().hours }} h</td><td></td></tr></tfoot>
+          </table>
+        </div>
+        <div class="mt-add">
+          <input class="control grow" placeholder="New task *" [(ngModel)]="newTask.task" [class.invalid]="taskError()" />
+          <select class="control" style="max-width:180px" [(ngModel)]="newTask.assignee">
+            @for (t of technicians; track t) { <option [value]="t">{{ t }}</option> }
+          </select>
+          <input class="control" style="max-width:90px" type="number" min="0.5" step="0.5" [(ngModel)]="newTask.hours" aria-label="Hours" />
+          <button type="button" class="btn btn-primary btn-sm" (click)="addTask()"><lucide-icon [img]="Plus" [size]="15" />Add Task</button>
+        </div>
+        @if (taskError()) { <span class="field-error">Enter a task description and hours.</span> }
+      </mk-card>
+    }
+
+    @case ('Resources & Spares') {
+      <mk-card title="Resources & Spares" [icon]="Box">
+        <div class="table-scroll">
+          <table class="tbl">
+            <thead><tr><th>Type</th><th>Name / Part</th><th class="num">Qty</th><th class="num">Unit Cost</th><th class="num">Total</th><th>Status</th><th></th></tr></thead>
+            <tbody>
+              @for (r of resources(); track r.id) {
+                <tr>
+                  <td>{{ r.type }}</td><td>{{ r.name }}</td><td class="num">{{ r.qty }}</td>
+                  <td class="num">{{ inr(r.unitCost) }}</td><td class="num">{{ inr(r.qty * r.unitCost) }}</td>
+                  <td>
+                    <select class="select-sm" [class]="'select-sm res-' + resTone(r.status)" [ngModel]="r.status" (ngModelChange)="setResStatus(r, $event)" aria-label="Status">
+                      @for (s of resourceStatuses; track s) { <option [value]="s">{{ s }}</option> }
+                    </select>
+                  </td>
+                  <td class="right"><button type="button" class="icon-btn" aria-label="Remove" (click)="removeResource(r)"><lucide-icon [img]="Trash2" [size]="15" /></button></td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+        <div class="mt-add">
+          <select class="control" style="max-width:150px" [(ngModel)]="newRes.type" aria-label="Type">
+            @for (t of resourceTypes; track t) { <option [value]="t">{{ t }}</option> }
+          </select>
+          <input class="control grow" placeholder="Name / part *" [(ngModel)]="newRes.name" [class.invalid]="resError()" />
+          <input class="control" style="max-width:80px" type="number" min="1" [(ngModel)]="newRes.qty" aria-label="Quantity" />
+          <input class="control" style="max-width:110px" type="number" min="0" [(ngModel)]="newRes.unitCost" aria-label="Unit cost" />
+          <button type="button" class="btn btn-primary btn-sm" (click)="addResource()"><lucide-icon [img]="Plus" [size]="15" />Add</button>
+        </div>
+        @if (resError()) { <span class="field-error">Enter a name and a quantity of at least 1.</span> }
+      </mk-card>
+    }
+
+    @case ('Cost') {
+      <div class="row" style="grid-template-columns: 1.3fr 1fr">
+        <mk-card title="Cost Breakdown" [icon]="FileText">
+          <table class="tbl">
+            <thead><tr><th>Cost Element</th><th>Basis</th><th class="num">Amount</th></tr></thead>
+            <tbody>
+              <tr><td>Labour</td><td>{{ taskStats().hours }} h × {{ inr(laborRate) }}/h</td><td class="num">{{ inr(laborCost()) }}</td></tr>
+              <tr><td>Spare Parts</td><td>{{ resources().length }} resource line(s)</td><td class="num">{{ inr(partsCost()) }}</td></tr>
+              <tr><td>Tools / Equipment</td><td>Rental &amp; consumables</td><td class="num">{{ inr(toolCost()) }}</td></tr>
+            </tbody>
+            <tfoot><tr><td colspan="2">Total Estimated Cost</td><td class="num">{{ inr(totalCost()) }}</td></tr></tfoot>
+          </table>
+        </mk-card>
+        <mk-card title="Cost Share" [icon]="Target">
+          <div class="stack" style="gap:6px">
+            @for (c of [{ l: 'Labour', v: laborCost() }, { l: 'Spare Parts', v: partsCost() }, { l: 'Tools', v: toolCost() }]; track c.l) {
+              <div class="hbar-row">
+                <span>{{ c.l }}</span>
+                <div class="bar"><span [style.width.%]="totalCost() ? (c.v / totalCost()) * 100 : 0"></span></div>
+                <span class="num">{{ inr(c.v) }}</span>
+              </div>
+            }
+          </div>
+          <p class="muted">Updates as tasks and spares are added on the other tabs.</p>
+        </mk-card>
+      </div>
+    }
+
+    @case ('History') {
+      <mk-card title="History" [icon]="Clock" note="· newest first">
+        <mt-history [items]="history()" />
+      </mk-card>
+    }
+  }
+
+  <!-- Kept alive across tab switches so uploads and decisions are not lost -->
+  <div [hidden]="tab() !== 'Attachments'">
+    <mk-card title="Attachments" [icon]="FileText">
+      <mt-attachments [seed]="attachmentSeed" [now]="nowLabel" (changed)="logEvent($event)" />
+    </mk-card>
+  </div>
+  <div [hidden]="tab() !== 'Approval'">
+    <mk-card title="Approval Workflow" [icon]="CircleCheck">
+      <mt-approval [seed]="approvalSeed" [now]="nowLabel" (decided)="logEvent($event)" />
+    </mk-card>
+  </div>
+</div>
+<mk-toast />

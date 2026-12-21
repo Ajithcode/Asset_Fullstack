@@ -1,4 +1,5 @@
 import { RA_CATEGORIES, RA_PERIODS } from '../../shared/analytics-common';
+import { siteIdOf } from 'shared-ui';
 
 // The asset register and work order history behind Asset Performance, Maintenance Analytics and Predictive
 // Analytics come from the asset / maintenance APIs (not wired yet), so they start empty.
@@ -82,6 +83,8 @@ export interface RaScope {
   location: string;
   category: string;
   type: string;
+  /** Site chosen in the header (its id; '' or 'all' = All Sites) */
+  site?: string;
 }
 
 /** Deterministic noise in [0, 1). */
@@ -124,6 +127,7 @@ export function periodMonths(period: string): number[] {
 
 export function inScope(a: RaAsset, s: RaScope): boolean {
   if (s.organization && s.organization !== 'All organizations' && a.site.org !== s.organization) return false;
+  if (s.site && s.site !== 'all' && siteIdOf(a.site.name) !== s.site) return false;
   if (s.location && s.location !== 'All locations' && a.site.name !== s.location) return false;
   if (s.category && s.category !== ALL_CATEGORIES && a.category !== s.category) return false;
   if (s.type && s.type !== ALL_TYPES && a.type !== s.type) return false;

@@ -2,7 +2,7 @@ import { DEFAULT_TIME_ZONE, TimeZoneSelect } from 'shared-ui';
 import { Component, EventEmitter, Input, OnInit, Output } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import {
-  ReportFrequency, ReportModule, ReportPeriod, ReportStatus, SR_STATUSES, StandardReport
+  ReportFrequency, ReportModule, ReportPeriod, ReportStatus, SR_STATUSES, SR_TIME_ZONES, StandardReport
 } from './standard-reports.data';
 import { NewStandardReport } from './standard-reports.service';
 

@@ -7,7 +7,7 @@ import {
   ArrowDown, ArrowUp, ArrowUpDown, Bookmark, ChartColumn, Clock, Download, FileText, GitCompareArrows, GripVertical, House, Info,
   LucideAngularModule, Package, RefreshCw, Settings, ShieldCheck, TriangleAlert, Wrench
 } from 'lucide-angular';
-import { exportTable, money, percent, tablesRequest } from '../shared/analytics-common';
+import { downloadCsv, money, percent } from '../shared/analytics-common';
 import { AnalyticsGroup, AnalyticsQuery, apiMessage, filterValue, periodQuery } from '../shared/analytics-api.service';
 import { CartesianChart, DonutChart, GaugeChart, RA_COLORS, compactNumber } from '../shared/charts';
 import { RaInsight, RaInsightCard, RaKpiCard } from '../asset-performance/kit/ra-cards';
@@ -18,7 +18,6 @@ import {
   BacklogRow, MAINTENANCE_TYPES, MaBacklogDto, MaCompareDto, MaFiltersDto, MaInsightDto, MaOverviewDto, MaintenanceView, PRIORITY_RANK, TechnicianRow,
   emptyMaintenance, mapMaintenance, toBacklogRow
 } from './maintenance-analytics.data';
-import { ExportMenu } from 'shared-ui';
 
 type BacklogSortKey = 'priority' | 'id' | 'asset' | 'location' | 'age' | 'technician' | 'status';
 type TechSortKey = 'name' | 'completed' | 'firstTimeFix' | 'response' | 'sla';
@@ -60,7 +59,7 @@ export class MaintenanceAnalyticsPage extends ScopedAnalyticsPage {
   readonly maintenanceTypes = MAINTENANCE_TYPES;
   readonly colors = RA_COLORS;
   readonly rowMenu = ['View details', 'Escalate'];
-  readonly costFormat = (v: number) => `AED ${compactNumber(v)}`;
+  readonly costFormat = (v: number) => `INR ${compactNumber(v)}`;
   readonly percentFormat = (v: number) => `${v}%`;
   readonly pctFormat = (v: number) => percent(v);
   protected readonly fileStem = 'maintenance-analytics';
@@ -372,7 +371,7 @@ export class MaintenanceAnalyticsPage extends ScopedAnalyticsPage {
       title: 'Emergency maintenance cost',
       subtitle: target === null ? `Period total ${money(v.emergencyCost)}.` : `Period total ${money(v.emergencyCost)} against a target of ${money(target)}.`,
       columns: [
-        { key: 'month', label: 'Month' }, { key: 'emergency', label: 'Emergency (AED)', num: true }, { key: 'total', label: 'Total (AED)', num: true },
+        { key: 'month', label: 'Month' }, { key: 'emergency', label: 'Emergency (INR)', num: true }, { key: 'total', label: 'Total (INR)', num: true },
         { key: 'share', label: 'Share of spend %', num: true }
       ],
       rows: v.labels.map((l, i) => ({
@@ -391,12 +390,13 @@ export class MaintenanceAnalyticsPage extends ScopedAnalyticsPage {
     return targets[id] ?? 'ma-cost';
   }
 
-  /** Page Export (CSV / PDF): maintenance backlog + technician performance in one table (Section column). */
-  exportRequest = () =>
-    tablesRequest({ title: 'Maintenance Analytics', fileBase: 'maintenance-analytics', filters: this.exportFilters() }, () => {
-      this.exportWidget('backlog');
-      this.exportWidget('technicians');
+  /** Excel workbook of every section for the current filters (GET api/maintenance-analytics/export). */
+  exportPage(): void {
+    this.analyticsApi.export(GROUP, this.query).subscribe({
+      next: () => this.notify(`Exported ${this.view.total} work orders.`),
+      error: (err) => this.notify(apiMessage(err, 'Export failed.'))
     });
+  }
 
   exportWidget(id: string): void {
     const v = this.view;
@@ -423,7 +423,7 @@ export class MaintenanceAnalyticsPage extends ScopedAnalyticsPage {
         series('downtime-by-cause.csv', v.downtimeByCause);
         break;
       case 'backlog':
-        exportTable('maintenance-backlog.csv', ['Priority', 'Work Order', 'Asset', 'Location', 'Age (days)', 'Assigned To', 'Status'],
+        downloadCsv('maintenance-backlog.csv', ['Priority', 'Work Order', 'Asset', 'Location', 'Age (days)', 'Assigned To', 'Status'],
           v.backlog.map((o) => [o.priority, o.id, o.asset, o.location, o.ageDays, o.technician, o.status]));
         break;
       case 'technicians':

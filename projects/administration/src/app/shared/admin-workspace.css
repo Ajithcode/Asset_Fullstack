@@ -5,7 +5,7 @@
  */
 :host {
   display: block;
-  font-family: 'Red Hat Display', sans-serif;
+  font-family: var(--piq-font, 'Inter', sans-serif);
   font-size: 0.813rem;
   color: #0f172a;
   --adm-purple: #5b2aa8;
@@ -258,13 +258,13 @@
 }
 
 .btn--primary {
-  background: var(--adm-purple);
+  background: #4f2bd8;
   border-color: var(--adm-purple);
   color: #fff;
 }
 
 .btn--primary:hover {
-  background: #4a2190;
+  background: #4122b8;
   border-color: #4a2190;
 }
 

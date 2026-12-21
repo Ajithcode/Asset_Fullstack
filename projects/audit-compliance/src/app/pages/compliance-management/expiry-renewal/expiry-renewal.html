@@ -1,0 +1,380 @@
+<div class="mk">
+  <mk-page-head [crumbs]="crumbs" title="Expiry & Renewal" [icon]="icons.CalendarDays"
+    subtitle="Track time-bound compliance items, receive alerts, and manage renewal for certifications, permits, contracts and other asset documents.">
+    <button type="button" class="btn btn-primary" (click)="openCreate()"><lucide-icon [img]="icons.Plus" [size]="18" />Add Item</button>
+    <button type="button" class="btn btn-ol" (click)="bulkRenew()" [title]="checked().size ? 'Renew ' + checked().size + ' selected items' : 'Select items to renew'">
+      <lucide-icon [img]="icons.CloudUpload" [size]="18" />Bulk Renew@if (checked().size) { ({{ checked().size }}) }
+    </button>
+    <button type="button" class="btn btn-ol" (click)="exportCsv()"><lucide-icon [img]="icons.Download" [size]="18" />Export</button>
+    <button type="button" class="btn btn-ol" (click)="openSettings()"><lucide-icon [img]="icons.Settings" [size]="18" />Settings</button>
+  </mk-page-head>
+
+  <mk-kpis [items]="kpis()" />
+
+  <nav class="cm-tabs" aria-label="Expiry views">
+    @for (t of tabs(); track t.key) {
+      <button type="button" class="cm-tab" [class.active]="tab() === t.key" (click)="setTab(t.key)"><lucide-icon [img]="t.icon" [size]="19" />{{ t.label }}</button>
+    }
+  </nav>
+
+  @if (tab() === 'history') {
+    <section class="card">
+      <div class="cm-toolbar">
+        <div class="search">
+          <lucide-icon [img]="icons.Search" [size]="16" />
+          <input type="search" placeholder="Search renewals by asset or type..." [ngModel]="search()" (ngModelChange)="setFilter(search, $event)" aria-label="Search renewals" />
+        </div>
+        <select class="select-sm" [ngModel]="type()" (ngModelChange)="setFilter(type, $event)" aria-label="Type">
+          <option value="All">Type: All</option>
+          @for (t of types; track t) { <option [value]="t">{{ t }}</option> }
+        </select>
+      </div>
+      <div class="table-scroll">
+        <table class="tbl">
+          <thead><tr><th>Asset ID</th><th>Asset / Item</th><th>Expiry Type</th><th>Previous Expiry</th><th>New Expiry</th><th>Completed On</th><th>Team</th><th class="num">Cost</th></tr></thead>
+          <tbody>
+            @for (r of historyPaged(); track $index) {
+              <tr>
+                <td class="id-cell">{{ r.id }}</td>
+                <td>{{ r.name }}</td>
+                <td><span [class]="'tpill tpill--' + typeTones[r.expiryType]">{{ r.expiryType }}</span></td>
+                <td class="nowrap">{{ dLabel(r.oldExpiry) }}</td>
+                <td class="nowrap"><span class="st st--green"><lucide-icon [img]="icons.CircleCheck" [size]="14" />{{ dLabel(r.newExpiry) }}</span></td>
+                <td class="nowrap">{{ dLabel(r.completed) }}</td>
+                <td>{{ r.by }}</td>
+                <td class="num">{{ r.cost ? inr(r.cost) : '–' }}</td>
+              </tr>
+            } @empty {
+              <tr><td colspan="8" class="empty">No renewals recorded yet.</td></tr>
+            }
+          </tbody>
+        </table>
+      </div>
+      <ac-cm2-pager [total]="historyRows().length" [(page)]="historyPage" [(size)]="historySize" />
+    </section>
+  } @else {
+    <div class="cm-main">
+      <section class="card">
+        <div class="cm-toolbar">
+          <div class="search">
+            <lucide-icon [img]="icons.Search" [size]="16" />
+            <input type="search" placeholder="Search by asset, document, certification..." [ngModel]="search()" (ngModelChange)="setFilter(search, $event)" aria-label="Search items" />
+          </div>
+          <select class="select-sm" [ngModel]="type()" (ngModelChange)="setFilter(type, $event)" aria-label="Expiry type">
+            <option value="All">Type: All</option>
+            @for (t of types; track t) { <option [value]="t">{{ t }}</option> }
+          </select>
+          <select class="select-sm" [ngModel]="category()" (ngModelChange)="setFilter(category, $event)" aria-label="Category">
+            <option value="All">Category: All</option>
+            @for (c of categories; track c) { <option [value]="c">{{ c }}</option> }
+          </select>
+          <select class="select-sm" [ngModel]="location()" (ngModelChange)="setFilter(location, $event)" aria-label="Location">
+            <option value="All">Location: All</option>
+            @for (l of locations; track l) { <option [value]="l">{{ l }}</option> }
+          </select>
+        </div>
+
+        <div class="table-scroll">
+          <table class="tbl">
+            <thead>
+              <tr>
+                <th class="chk"><input type="checkbox" aria-label="Select all on page" [checked]="allChecked()" (change)="toggleAll($any($event.target).checked)" /></th>
+                <th>#</th><th>Asset / Item</th><th>Expiry Type</th><th>Current Expiry</th><th>Days Left</th><th>Status</th><th>Action</th>
+              </tr>
+            </thead>
+            <tbody>
+              @for (i of paged(); track i.id; let n = $index) {
+                <tr class="clickable" [class.selected]="i.id === selected()?.id" (click)="select(i)">
+                  <td class="chk" (click)="$event.stopPropagation()"><input type="checkbox" [attr.aria-label]="'Select ' + i.id" [checked]="checked().has(i.id)" (change)="toggleCheck(i.id, $any($event.target).checked)" /></td>
+                  <td class="idx">{{ offset() + n + 1 }}</td>
+                  <td>
+                    <span class="name-cell">
+                      <ac-cm2-thumb [icon]="kindIcons[i.kind]" [tone]="kindTones[i.kind]" />
+                      <span class="two">{{ i.id }}<span>{{ i.name }}</span></span>
+                    </span>
+                  </td>
+                  <td><span [class]="'tpill tpill--' + typeTones[i.expiryType]">{{ i.expiryType }}</span></td>
+                  <td class="nowrap">{{ dLabel(i.expiry) }}</td>
+                  <td><span [class]="'tpill tpill--' + daysTone(i)">{{ daysText(i) }}</span></td>
+                  <td><span [class]="'st st--' + look(i).tone"><lucide-icon [img]="look(i).icon" [size]="15" />{{ look(i).label }}</span></td>
+                  <td class="menu-cell" (click)="$event.stopPropagation()">
+                    <span class="actions">
+                      <button type="button" class="icon-btn" [attr.aria-label]="'Edit ' + i.id" (click)="openEdit(i)"><lucide-icon [img]="icons.Pencil" [size]="16" /></button>
+                      <button type="button" class="icon-btn" aria-label="More actions" (click)="menuId.set(menuId() === i.id ? null : i.id)"><lucide-icon [img]="icons.EllipsisVertical" [size]="16" /></button>
+                    </span>
+                    @if (menuId() === i.id) {
+                      <div class="menu">
+                        <button type="button" (click)="select(i, 'details')">View details</button>
+                        <button type="button" (click)="select(i, 'renewal')">Manage renewal</button>
+                        @if (!i.inRenewal) { <button type="button" (click)="markInRenewal(i, true)">Move to In Renewal</button> }
+                        @else { <button type="button" (click)="markInRenewal(i, false)">Remove from renewal</button> }
+                        <button type="button" (click)="renewNow(i)">Renew now (+1 year)</button>
+                        <button type="button" class="c-bad" (click)="remove(i)">Remove item</button>
+                      </div>
+                    }
+                  </td>
+                </tr>
+              } @empty {
+                <tr><td colspan="8" class="empty">No items match the filters.</td></tr>
+              }
+            </tbody>
+          </table>
+        </div>
+        <ac-cm2-pager [total]="filtered().length" [(page)]="page" [(size)]="size" />
+      </section>
+
+      <section class="card dp">
+        @if (selected(); as i) {
+          <div class="dp-head">
+            <ac-cm2-thumb [icon]="kindIcons[i.kind]" [tone]="kindTones[i.kind]" size="md" />
+            <div class="grow">
+              <h2>{{ i.id }} – {{ i.name }}</h2>
+              <p class="dp-meta"><span>{{ i.expiryType }}</span><span class="sep">•</span><span>Location: {{ i.location }}</span></p>
+            </div>
+            <span [class]="'st st--' + look(i).tone"><lucide-icon [img]="look(i).icon" [size]="15" />{{ look(i).label }}</span>
+            <div class="menu-wrap">
+              <button type="button" class="icon-btn" aria-label="Item actions" (click)="dpMenu.set(!dpMenu())"><lucide-icon [img]="icons.EllipsisVertical" [size]="18" /></button>
+              @if (dpMenu()) {
+                <div class="menu">
+                  <button type="button" (click)="openEdit(i)">Edit item</button>
+                  @if (!i.inRenewal) { <button type="button" (click)="markInRenewal(i, true)">Move to In Renewal</button> }
+                  <button type="button" (click)="renewNow(i)">Renew now (+1 year)</button>
+                  <button type="button" class="c-bad" (click)="remove(i)">Remove item</button>
+                </div>
+              }
+            </div>
+          </div>
+
+          <div class="dp-tabs">
+            <button type="button" class="dp-tab" [class.active]="detailTab() === 'details'" (click)="detailTab.set('details')"><lucide-icon [img]="icons.CircleCheck" [size]="15" />Details</button>
+            <button type="button" class="dp-tab" [class.active]="detailTab() === 'renewal'" (click)="detailTab.set('renewal')"><lucide-icon [img]="icons.RefreshCw" [size]="15" />Renewal</button>
+            <button type="button" class="dp-tab" [class.active]="detailTab() === 'documents'" (click)="detailTab.set('documents')"><lucide-icon [img]="icons.FileText" [size]="15" />Documents ({{ i.docs.length }})</button>
+            <button type="button" class="dp-tab" [class.active]="detailTab() === 'history'" (click)="detailTab.set('history')"><lucide-icon [img]="icons.History" [size]="15" />History</button>
+          </div>
+
+          @switch (detailTab()) {
+            @case ('details') {
+              <div class="dp-grid">
+                <div class="box">
+                  <dl class="kvc">
+                    <dt>Asset ID</dt><span class="colon">:</span><dd>{{ i.id }}</dd>
+                    <dt>Asset Name</dt><span class="colon">:</span><dd>{{ i.name }}</dd>
+                    <dt>Expiry Type</dt><span class="colon">:</span><dd>{{ i.expiryType }}</dd>
+                    <dt>Issuing Authority</dt><span class="colon">:</span><dd>{{ i.authority }}</dd>
+                    <dt>Certificate No.</dt><span class="colon">:</span><dd>{{ i.certNo }}</dd>
+                    <dt>Issue Date</dt><span class="colon">:</span><dd>{{ dLabel(i.issueDate) }}</dd>
+                    <dt>Expiry Date</dt><span class="colon">:</span><dd>{{ dLabel(i.expiry) }}</dd>
+                    <dt>Days Left</dt><span class="colon">:</span><dd><span [class]="'tpill tpill--' + daysTone(i)">{{ daysText(i) }}</span></dd>
+                  </dl>
+                </div>
+                <div class="stack-s">
+                  <div class="box">
+                    <h3 class="box-title">Renewal Progress</h3>
+                    <mk-timeline [steps]="timeline()" />
+                  </div>
+                  <div class="box">
+                    <h3 class="box-title small-title">Next Action</h3>
+                    <p class="next"><lucide-icon [img]="icons.CalendarDays" [size]="20" />{{ nextAction() }}</p>
+                    <div class="form-actions"><button type="button" class="btn btn-ol btn-sm" (click)="advance(i)">{{ nextLabel() }}</button></div>
+                  </div>
+                </div>
+              </div>
+              <div class="dp-grid">
+                <div class="box">
+                  <h3 class="box-title"><lucide-icon [img]="icons.Bell" [size]="19" />Alerts & Notifications</h3>
+                  <ul class="ticks">
+                    @for (a of alertLabels; track a; let k = $index) {
+                      <li>
+                        <button type="button" [attr.aria-pressed]="config().alerts[k]" (click)="toggleAlert(k)">
+                          <span class="tk" [class.on]="config().alerts[k]">@if (config().alerts[k]) { <lucide-icon [img]="icons.CircleCheck" [size]="14" /> }</span>
+                          <span [class.off]="!config().alerts[k]">{{ a }}</span>
+                        </button>
+                      </li>
+                    }
+                  </ul>
+                </div>
+                <div class="box">
+                  <h3 class="box-title"><lucide-icon [img]="icons.Settings" [size]="19" />Renewal Configuration</h3>
+                  <dl class="kvc">
+                    <dt>Renewal Lead Time</dt><span class="colon">:</span><dd>{{ config().leadTime }} Days</dd>
+                    <dt>Auto Renewal</dt><span class="colon">:</span>
+                    <dd><button type="button" [class]="'tpill tpill--' + (config().autoRenewal ? 'green' : 'grey') + ' pill-btn'" (click)="toggleAuto()" [attr.aria-pressed]="config().autoRenewal">{{ config().autoRenewal ? 'Enabled' : 'Disabled' }}</button></dd>
+                    <dt>Reminder Frequency</dt><span class="colon">:</span><dd>{{ config().frequency }}</dd>
+                    <dt>Responsible Team</dt><span class="colon">:</span><dd>{{ config().team }}</dd>
+                  </dl>
+                </div>
+              </div>
+            }
+            @case ('renewal') {
+              <div class="box">
+                <h3 class="box-title">Renewal Progress</h3>
+                <mk-timeline [steps]="timeline()" />
+              </div>
+              <div class="box">
+                <h3 class="box-title"><lucide-icon [img]="icons.RefreshCw" [size]="19" />Update Renewal</h3>
+                <div class="stack-s">
+                  <div class="radios" role="radiogroup" aria-label="Renewal stage">
+                    <label><input type="radio" name="exp-renew" [checked]="renewAction() === 'request'" (change)="renewAction.set('request')" />Request</label>
+                    <label><input type="radio" name="exp-renew" [checked]="renewAction() === 'progress'" (change)="renewAction.set('progress')" />In Progress</label>
+                    <label><input type="radio" name="exp-renew" [checked]="renewAction() === 'approved'" (change)="renewAction.set('approved')" />Approved</label>
+                    <label><input type="radio" name="exp-renew" [checked]="renewAction() === 'completed'" (change)="renewAction.set('completed')" />Completed</label>
+                  </div>
+                  @if (renewAction() === 'completed') {
+                    <div class="form-grid">
+                      <label class="field"><span class="field-label">New Expiry Date <span class="req">*</span></span>
+                        <input type="date" class="control" [class.invalid]="renewExpiryBad()" [(ngModel)]="renewExpiry" />
+                        @if (renewExpiryBad()) { <span class="field-error">Pick a date after {{ dLabel(today) }}</span> }
+                      </label>
+                      <label class="field"><span class="field-label">Renewal Cost (INR)</span>
+                        <input type="number" min="0" class="control" [(ngModel)]="renewCost" placeholder="0" />
+                      </label>
+                    </div>
+                  }
+                  <textarea class="control" rows="3" placeholder="Notes (optional)" [(ngModel)]="renewNote" aria-label="Renewal notes"></textarea>
+                </div>
+                <div class="form-actions"><button type="button" class="btn btn-primary btn-sm" (click)="submitRenewal()">Submit</button></div>
+              </div>
+            }
+            @case ('documents') {
+              <div class="box">
+                <div class="between">
+                  <h3 class="box-title">Documents <small class="muted">({{ i.docs.length }})</small></h3>
+                  <label class="btn btn-ol btn-sm upload"><lucide-icon [img]="icons.Upload" [size]="16" />Upload<input type="file" multiple (change)="upload($event)" aria-label="Upload documents" /></label>
+                </div>
+                <ul class="files">
+                  @for (d of i.docs; track $index) {
+                    <li>
+                      <lucide-icon [img]="icons.FileText" [size]="18" />
+                      <span><strong>{{ d.name }}</strong><span class="cell-sub">{{ d.size }} · {{ dLabel(d.date) }}</span></span>
+                      <button type="button" class="icon-btn" [attr.aria-label]="'Download ' + d.name" (click)="downloadDoc(d.name)"><lucide-icon [img]="icons.Download" [size]="16" /></button>
+                    </li>
+                  }
+                </ul>
+              </div>
+            }
+            @case ('history') {
+              <div class="box">
+                <h3 class="box-title"><lucide-icon [img]="icons.History" [size]="19" />History</h3>
+                <ul class="events">
+                  @for (e of i.history; track $index) {
+                    <li><span class="dot"></span><span><strong>{{ e.text }}</strong><span class="cell-sub">{{ dLabel(e.date) }} · {{ e.by }}</span></span></li>
+                  }
+                </ul>
+              </div>
+            }
+          }
+        } @else {
+          <p class="empty">Select an item to see its details.</p>
+        }
+      </section>
+    </div>
+  }
+</div>
+
+@if (settingsOpen()) {
+  <div class="backdrop" (click)="settingsOpen.set(false)"></div>
+  <div class="modal" role="dialog" aria-label="Renewal settings">
+    <div class="drawer-head">
+      <h2 class="grow">Renewal Settings</h2>
+      <button type="button" class="icon-btn" aria-label="Close" (click)="settingsOpen.set(false)"><lucide-icon [img]="icons.X" [size]="18" /></button>
+    </div>
+    <div class="drawer-body">
+      <div class="form-grid">
+        <label class="field"><span class="field-label">Renewal Lead Time (days)</span>
+          <input type="number" min="1" class="control" [(ngModel)]="settingsDraft.leadTime" />
+        </label>
+        <label class="field"><span class="field-label">Reminder Frequency</span>
+          <select class="control" [(ngModel)]="settingsDraft.frequency">
+            @for (f of frequencies; track f) { <option [value]="f">{{ f }}</option> }
+          </select>
+        </label>
+        <label class="field span-2"><span class="field-label">Responsible Team</span>
+          <select class="control" [(ngModel)]="settingsDraft.team">
+            @for (t of teams; track t) { <option [value]="t">{{ t }}</option> }
+          </select>
+        </label>
+        <label class="switch span-2"><input type="checkbox" [(ngModel)]="settingsDraft.autoRenewal" /><span class="track"></span>Auto renewal</label>
+        @for (a of alertLabels; track a; let k = $index) {
+          <label class="check span-2"><input type="checkbox" [(ngModel)]="settingsDraft.alerts[k]" />{{ a }}</label>
+        }
+      </div>
+    </div>
+    <div class="drawer-foot">
+      <button type="button" class="btn btn-outline" (click)="settingsOpen.set(false)">Cancel</button>
+      <button type="button" class="btn btn-primary" (click)="saveSettings()">Save Settings</button>
+    </div>
+  </div>
+}
+
+@if (formOpen()) {
+  <div class="backdrop" (click)="formOpen.set(false)"></div>
+  <aside class="drawer" role="dialog" [attr.aria-label]="editing() ? 'Edit item' : 'Add item'">
+    <div class="drawer-head">
+      <h2 class="grow">{{ editing() ? 'Edit Item – ' + editing() : 'Add Item' }}</h2>
+      <button type="button" class="icon-btn" aria-label="Close" (click)="formOpen.set(false)"><lucide-icon [img]="icons.X" [size]="18" /></button>
+    </div>
+    <div class="drawer-body">
+      <div class="form-grid">
+        <label class="field"><span class="field-label">Asset ID <span class="req">*</span></span>
+          <input class="control" [class.invalid]="invalid('id') || idTaken()" [readonly]="!!editing()" [(ngModel)]="form.id" placeholder="e.g. AST-0002" />
+          @if (invalid('id')) { <span class="field-error">Asset ID is required</span> }
+          @else if (idTaken()) { <span class="field-error">This asset ID is already tracked</span> }
+        </label>
+        <label class="field"><span class="field-label">Asset / Item Name <span class="req">*</span></span>
+          <input class="control" [class.invalid]="invalid('name')" [(ngModel)]="form.name" placeholder="e.g. Fire Extinguisher" />
+          @if (invalid('name')) { <span class="field-error">Name is required</span> }
+        </label>
+        <label class="field"><span class="field-label">Asset Kind</span>
+          <select class="control" [(ngModel)]="form.kind">
+            @for (k of kindOptions; track k.kind) { <option [value]="k.kind">{{ k.label }}</option> }
+          </select>
+        </label>
+        <label class="field"><span class="field-label">Expiry Type <span class="req">*</span></span>
+          <select class="control" [class.invalid]="invalid('expiryType')" [(ngModel)]="form.expiryType">
+            <option value="">Select type</option>
+            @for (t of types; track t) { <option [value]="t">{{ t }}</option> }
+          </select>
+          @if (invalid('expiryType')) { <span class="field-error">Expiry type is required</span> }
+        </label>
+        <label class="field"><span class="field-label">Category <span class="req">*</span></span>
+          <select class="control" [class.invalid]="invalid('category')" [(ngModel)]="form.category">
+            <option value="">Select category</option>
+            @for (c of categories; track c) { <option [value]="c">{{ c }}</option> }
+          </select>
+          @if (invalid('category')) { <span class="field-error">Category is required</span> }
+        </label>
+        <label class="field"><span class="field-label">Location <span class="req">*</span></span>
+          <select class="control" [class.invalid]="invalid('location')" [(ngModel)]="form.location">
+            <option value="">Select location</option>
+            @for (l of locations; track l) { <option [value]="l">{{ l }}</option> }
+          </select>
+          @if (invalid('location')) { <span class="field-error">Location is required</span> }
+        </label>
+        <label class="field"><span class="field-label">Issuing Authority <span class="req">*</span></span>
+          <select class="control" [class.invalid]="invalid('authority')" [(ngModel)]="form.authority">
+            <option value="">Select authority</option>
+            @for (a of authorities; track a) { <option [value]="a">{{ a }}</option> }
+          </select>
+          @if (invalid('authority')) { <span class="field-error">Authority is required</span> }
+        </label>
+        <label class="field"><span class="field-label">Certificate / Document No.</span>
+          <input class="control" [(ngModel)]="form.certNo" placeholder="e.g. CD-FT-882346" />
+        </label>
+        <label class="field"><span class="field-label">Issue Date <span class="req">*</span></span>
+          <input type="date" class="control" [class.invalid]="invalid('issueDate')" [(ngModel)]="form.issueDate" />
+          @if (invalid('issueDate')) { <span class="field-error">Issue date is required</span> }
+        </label>
+        <label class="field"><span class="field-label">Expiry Date <span class="req">*</span></span>
+          <input type="date" class="control" [class.invalid]="invalid('expiry') || (formTried() && form.expiry < form.issueDate)" [(ngModel)]="form.expiry" />
+          @if (invalid('expiry')) { <span class="field-error">Expiry date is required</span> }
+          @else if (formTried() && form.expiry < form.issueDate) { <span class="field-error">Expiry must be after the issue date</span> }
+        </label>
+      </div>
+    </div>
+    <div class="drawer-foot">
+      <button type="button" class="btn btn-outline" (click)="formOpen.set(false)">Cancel</button>
+      <button type="button" class="btn btn-primary" (click)="saveForm()">{{ editing() ? 'Save Changes' : 'Add Item' }}</button>
+    </div>
+  </aside>
+}
+<mk-toast />

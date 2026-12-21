@@ -155,7 +155,7 @@
   border: none;
   border-radius: 6px;
   box-shadow: 0 1px 4px rgba(15, 23, 42, 0.25);
-  font-family: 'Red Hat Display', sans-serif;
+  font-family: var(--piq-font, 'Inter', sans-serif);
   font-size: 0.688rem;
   font-weight: 700;
   color: #0f172a;

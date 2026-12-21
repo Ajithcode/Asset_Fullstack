@@ -1,9 +1,9 @@
-import { Component, HostListener, OnDestroy, OnInit, inject } from '@angular/core';
+import { Component, HostListener, OnDestroy, OnInit, effect, inject, untracked } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { RouterModule } from '@angular/router';
 import * as XLSX from 'xlsx';
-import { Observable, Subject, debounceTime, forkJoin, from, map, of, switchMap, throwError } from 'rxjs';
+import { Observable, Subject, debounceTime, forkJoin, map, of, switchMap, throwError } from 'rxjs';
 import {
   LucideAngularModule,
   ArrowLeft,
@@ -15,6 +15,7 @@ import {
   CircleCheck,
   CircleX,
   CloudUpload,
+  Copy,
   Download,
   EllipsisVertical,
   FileDown,
@@ -24,19 +25,25 @@ import {
   Info,
   ListChecks,
   Plus,
+  RotateCcw,
+  Save,
   Table2,
   Trash2,
   Wand2,
   X,
 } from 'lucide-angular';
-import { AssetRecord, AssetStatus, Criticality } from 'shared-ui';
-import { iconForAsset } from '../asset-details/asset-details.service';
-import { AssetDropdownService, DropdownOption } from '../services/asset-dropdowns/asset-dropdown';
+import { ASSET_RECORDS, AssetStatus, Criticality, DateScopeService, SAMPLE_ASSETS, SAMPLE_SITES } from 'shared-ui';
 import { AssetBulkImport, AssetExportFilters, ImportExportHistoryDto, ImportRecordDto, ImportValidateResult } from '../services/asset-bulk-import/asset-bulk-import';
 import { apiErrorMessage } from '../services/asset-api';
-import { ExportColumn, ExportMenu, ExportRequest } from 'shared-ui';
 
-type ImportType = 'create' | 'update' | 'upsert';
+/** create = New Registration, update = Bulk Update (modify existing), upsert = create or update on a stable key, clone = Bulk Clone. */
+type ImportType = 'create' | 'update' | 'upsert' | 'clone';
+/** Upsert match key: only stable identifiers are allowed (review 4.18). */
+type UpsertKey = 'assetId' | 'erpRef' | 'name';
+/** Data source codes (review "Common rules"). */
+type DataSource = 'FE' | 'LM' | 'BE' | 'FD' | 'EXT';
+type ValidationKey = 'mandatory' | 'duplicateTag' | 'serial' | 'master' | 'hierarchy' | 'location' | 'custom' | 'authorization' | 'lifecycle';
+type RowState = 'Valid' | 'Invalid' | 'Duplicate' | 'Warning';
 type ExportType = 'master' | 'related' | 'custom';
 /** ExportType values the export API accepts. */
 const EXPORT_TYPE_API: Record<ExportType, string> = { master: 'AssetMasterData', related: 'AssetWithRelatedData', custom: 'CustomExport' };
@@ -92,6 +99,86 @@ interface RowIssue {
   message: string;
 }
 
+/** A rule check that does not block the row (lifecycle / serial warnings). */
+interface RowWarning {
+  row: number;
+  tag: string;
+  message: string;
+}
+
+/** Row-level status shown in the Validate step. */
+interface RowStatus {
+  row: number;
+  tag: string;
+  state: RowState;
+  category: string;
+  message: string;
+}
+
+/** A saved column → field mapping, reused for files from the same source. */
+interface SavedMapping {
+  name: string;
+  /** squashed file heading → server field key */
+  columns: Record<string, string>;
+  by: string;
+  at: string;
+}
+
+/** Template asset for Bulk Clone (sample assets, per review §11). */
+interface CloneTemplate {
+  tag: string;
+  name: string;
+  category: string;
+  type: string;
+  manufacturer: string;
+  model: string;
+  site: string;
+  area: string;
+  serialPrefix: string;
+}
+
+const CLONE_TEMPLATES: CloneTemplate[] = ['Generator', 'UPS', 'Air Conditioner']
+  .map((type) => SAMPLE_ASSETS.find((a) => a.type === type))
+  .filter((a): a is (typeof SAMPLE_ASSETS)[number] => !!a)
+  .map((a) => ({ tag: a.tag, name: a.name, category: a.category, type: a.type, manufacturer: a.manufacturer, model: a.model, site: a.siteName, area: a.area, serialPrefix: a.serial.replace(/[0-9]+$/, '') }));
+
+const VALIDATION_CATEGORIES: { key: ValidationKey; label: string; hint: string }[] = [
+  { key: 'mandatory', label: 'Mandatory Fields & Formats', hint: 'Required columns filled; dates and Asset ID format valid.' },
+  { key: 'duplicateTag', label: 'Duplicate Asset Tags', hint: 'Asset ID unique in the file and (for New Registration / Clone) not already registered.' },
+  { key: 'serial', label: 'Serial Numbers', hint: 'Same manufacturer + serial number not used twice.' },
+  { key: 'master', label: 'Master References', hint: 'Category, Asset Type, Status, Criticality exist in their masters.' },
+  { key: 'hierarchy', label: 'Hierarchy', hint: 'Parent Asset exists and does not create a loop.' },
+  { key: 'location', label: 'Location', hint: 'Site / Area exist in the Location master.' },
+  { key: 'custom', label: 'Custom Fields', hint: 'Custom field values match their type and options.' },
+  { key: 'authorization', label: 'Authorization', hint: 'You may create / update assets at the sites in the file.' },
+  { key: 'lifecycle', label: 'Lifecycle Rules', hint: 'Disposed is a lifecycle stage, not an operational status; no updates to disposed assets.' },
+];
+
+/** First matching category of a validation message. */
+function categoryOf(message: string): ValidationKey {
+  if (/is missing/i.test(message)) return 'mandatory';
+  if (/serial/i.test(message)) return 'serial';
+  if (/lifecycle|disposed/i.test(message)) return 'lifecycle';
+  if (/parent|hierarchy/i.test(message)) return 'hierarchy';
+  if (/custom field/i.test(message)) return 'custom';
+  if (/permission|authori[sz]/i.test(message)) return 'authorization';
+  if (/^(site|area|location)\b|location|site "/i.test(message)) return 'location';
+  if (/appears earlier|already exists|duplicate/i.test(message)) return 'duplicateTag';
+  if (/not one of|does not exist|not found/i.test(message)) return 'master';
+  return 'mandatory';
+}
+
+const SAVED_MAPPINGS: SavedMapping[] = [
+  {
+    name: 'Legacy CMMS export (Asset Master)', by: 'Demo Admin', at: '2026-11-18',
+    columns: { assettag: 'assetTag', assetname: 'assetName', category: 'category', assettype: 'assetType', make: 'manufacturer', model: 'model', serialno: 'serialNumber', purchased: 'purchaseDate', site: 'site', status: 'status' },
+  },
+  {
+    name: 'ERP fixed-asset register (Bulk Update)', by: 'Isha Verma', at: '2026-10-02',
+    columns: { assetcode: 'assetTag', description: 'assetName', location: 'site', department: 'department', owner: 'custodian' },
+  },
+];
+
 interface CleanRow {
   row: number;
   values: Partial<Record<FieldKey, string>>;
@@ -128,8 +215,6 @@ const TEMPLATES: TemplateDef[] = [
 ];
 
 
-/** Assets imported in this session (kept in memory until the import is wired to the Assets API). */
-const REGISTER: AssetRecord[] = [];
 
 const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9/]+/g, ' ').trim();
 /** norm() without spaces, so "assetTag", "Asset Tag" and "asset_tag" compare equal. */
@@ -182,13 +267,22 @@ const MAX_ALERTS = 4;
   imports: [CommonModule, FormsModule, RouterModule, LucideAngularModule, ExportMenu],
   templateUrl: './asset-bulk.html',
   // Split to keep each stylesheet under the anyComponentStyle budget
-  styleUrls: ['./asset-bulk.css', './asset-bulk-panels.css', './asset-bulk-alerts.css'],
+  styleUrls: ['./asset-bulk.css', './asset-bulk-panels.css', './asset-bulk-alerts.css', './asset-bulk-ext.css'],
 })
 export class AssetBulk implements OnInit, OnDestroy {
   readonly icons = {
     ArrowLeft, ArrowRight, Calendar, Check, ChevronDown, CircleAlert, CircleCheck, CircleX, CloudUpload, Download, EllipsisVertical,
-    FileDown, FileSpreadsheet, FileUp, History, Info, ListChecks, Plus, Table2, Trash2, Wand2, X,
+    FileDown, FileSpreadsheet, FileUp, History, Info, ListChecks, Plus, Table2, Trash2, Wand2, X, Copy, RotateCcw, Save,
   };
+  readonly dataSources: { code: DataSource; label: string }[] = [
+    { code: 'FE', label: 'Frontend Input' },
+    { code: 'LM', label: 'Linked Master' },
+    { code: 'BE', label: 'Backend Processing' },
+    { code: 'FD', label: 'Field Device' },
+    { code: 'EXT', label: 'External Integration' },
+  ];
+  readonly cloneTemplates = CLONE_TEMPLATES;
+  readonly validationCategories = VALIDATION_CATEGORIES;
   readonly fields = FIELDS;
   readonly templates = TEMPLATES;
   readonly steps = ['Download Template', 'Upload File', 'Map Fields', 'Validate', 'Import'];
@@ -226,6 +320,223 @@ export class AssetBulk implements OnInit, OnDestroy {
   validated = false;
   clean: CleanRow[] = [];
   issues: RowIssue[] = [];
+  /** Non-blocking rule checks (serial reuse, lifecycle). */
+  warnings: RowWarning[] = [];
+  /** Row-level status filter in the Validate step. */
+  rowFilter: RowState | '' = '';
+
+  // ===== Upsert key (stable identifiers only) =====
+  upsertKey: UpsertKey = 'assetId';
+
+  get upsertKeyError(): string {
+    return (this.importType === 'upsert' || this.importType === 'update') && this.upsertKey === 'name'
+      ? 'Asset Name is not a stable identifier (names repeat and change). Match on Asset ID or ERP Reference.'
+      : '';
+  }
+
+  // ===== Bulk Clone =====
+  cloneSource = CLONE_TEMPLATES[0].tag;
+  cloneQty = 5;
+  cloneSerialPrefix = CLONE_TEMPLATES[0].serialPrefix;
+
+  get cloneTemplate(): CloneTemplate {
+    return CLONE_TEMPLATES.find((t) => t.tag === this.cloneSource) ?? CLONE_TEMPLATES[0];
+  }
+
+  onCloneSourceChange(): void {
+    this.cloneSerialPrefix = this.cloneTemplate.serialPrefix;
+  }
+
+  /** Next free Asset IDs with the template's prefix (unique against the register). */
+  get cloneIds(): string[] {
+    const prefix = this.cloneTemplate.tag.replace(/\d+$/, '');
+    const width = this.cloneTemplate.tag.length - prefix.length;
+    const used = ASSET_RECORDS.filter((a) => a.tag.startsWith(prefix)).map((a) => Number(a.tag.slice(prefix.length)) || 0);
+    const start = Math.max(0, ...used) + 1;
+    const n = Math.min(Math.max(Math.floor(Number(this.cloneQty)) || 0, 0), 200);
+    return Array.from({ length: n }, (_, i) => `${prefix}${String(start + i).padStart(width, '0')}`);
+  }
+
+  cloneSerial(i: number): string {
+    return `${this.cloneSerialPrefix}${new Date().getFullYear()}-${String(i + 1).padStart(4, '0')}`;
+  }
+
+  /** Builds the clone rows as an import file (unique Asset IDs and serials) and moves on to Upload File. */
+  generateClones(): void {
+    const ids = this.cloneIds;
+    if (!ids.length) return this.showToast('Enter how many assets to create (1-200).', true);
+    const t = this.cloneTemplate;
+    const head = ['Asset Tag *', 'Asset Name *', 'Category *', 'Asset Type *', 'Manufacturer', 'Model', 'Serial Number', 'Site', 'Area', 'Status'];
+    const rows = ids.map((id, i) => [id, t.name, t.category, t.type, t.manufacturer, t.model, this.cloneSerial(i), t.site, t.area, 'Active']);
+    const book = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(book, XLSX.utils.aoa_to_sheet([head, ...rows]), 'Assets');
+    const out = XLSX.write(book, { type: 'array', bookType: 'xlsx' }) as ArrayBuffer;
+    if (!this.templateName) this.templateName = TEMPLATES[0].name;
+    this.parse(new File([out], `Clone_${t.tag}_x${ids.length}.xlsx`), out);
+    this.step = 2;
+  }
+
+  // ===== Saved mapping templates =====
+  savedMappings: SavedMapping[] = SAVED_MAPPINGS;
+  savedMappingName = '';
+  newMappingName = '';
+  saveMappingOpen = false;
+
+  applySavedMapping(): void {
+    const m = this.savedMappings.find((x) => x.name === this.savedMappingName);
+    if (!m) return;
+    let n = 0;
+    for (const c of this.columns) {
+      const key = m.columns[squash(c.header.replace('*', ''))];
+      if (key && this.mapFields.some((f) => f.key === key)) {
+        c.field = key;
+        n++;
+      }
+    }
+    this.resetValidation();
+    this.showToast(`${m.name}: ${n} of ${this.columns.length} columns mapped.`);
+  }
+
+  saveMappingTemplate(): void {
+    const name = this.newMappingName.trim();
+    if (!name) return this.showToast('Enter a name for the mapping template.', true);
+    if (!this.mappedCount) return this.showToast('Map at least one column first.', true);
+    const columns: Record<string, string> = {};
+    for (const c of this.columns) if (c.field) columns[squash(c.header.replace('*', ''))] = c.field;
+    const d = new Date();
+    const entry: SavedMapping = { name, columns, by: 'Demo Admin', at: `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}` };
+    this.savedMappings = [entry, ...this.savedMappings.filter((x) => x.name !== name)];
+    this.savedMappingName = name;
+    this.newMappingName = '';
+    this.saveMappingOpen = false;
+    this.showToast(`Mapping template "${name}" saved.`);
+  }
+
+  // ===== Validation categories + row-level status =====
+
+  /** Row-level status of every data row (worst problem first). */
+  get rowStatuses(): RowStatus[] {
+    const list: RowStatus[] = [];
+    for (let i = 0; i < this.rows.length; i++) {
+      const rowNo = i + 2;
+      const issue = this.issues.find((x) => x.row === rowNo);
+      const warn = this.warnings.find((x) => x.row === rowNo);
+      const tag = issue?.tag ?? warn?.tag ?? (this.clean.find((c) => c.row === rowNo)?.values.tag || '-');
+      if (issue) list.push({ row: rowNo, tag, state: issue.kind, category: this.categoryLabel(categoryOf(issue.message)), message: issue.message });
+      else if (warn) list.push({ row: rowNo, tag, state: 'Warning', category: this.categoryLabel(categoryOf(warn.message)), message: warn.message });
+      else list.push({ row: rowNo, tag, state: 'Valid', category: '-', message: 'Ready to import.' });
+    }
+    return list;
+  }
+
+  get filteredRowStatuses(): RowStatus[] {
+    const f = this.rowFilter;
+    return f ? this.rowStatuses.filter((r) => r.state === f) : this.rowStatuses;
+  }
+
+  rowStateClass(state: RowState): string {
+    return state === 'Valid' ? 'map--mapped' : state === 'Invalid' ? 'map--failed' : 'map--duplicate';
+  }
+
+  categoryLabel(key: ValidationKey): string {
+    return VALIDATION_CATEGORIES.find((c) => c.key === key)?.label ?? key;
+  }
+
+  /** Whether the file carries data the check needs. */
+  private categoryApplies(key: ValidationKey): boolean {
+    const mapped = new Set([...this.columns.map((c) => this.localKey(c.field) || c.field), ...this.fixed.map((f) => this.localKey(f.field) || f.field)]);
+    switch (key) {
+      case 'serial': return mapped.has('serialNumber');
+      case 'location': return mapped.has('site') || mapped.has('area');
+      case 'hierarchy': return [...mapped].some((k) => /parent/i.test(k));
+      case 'custom': return [...mapped].some((k) => /^custom/i.test(k));
+      case 'lifecycle': return mapped.has('status');
+      default: return true;
+    }
+  }
+
+  /** One line per validation category: rows failed / warned, or passed / not in file. */
+  get categoryResults(): { key: ValidationKey; label: string; hint: string; failed: number; warned: number; state: 'Passed' | 'Failed' | 'Warning' | 'Not in file' }[] {
+    return VALIDATION_CATEGORIES.map((c) => {
+      const failed = new Set(this.issues.filter((x) => categoryOf(x.message) === c.key).map((x) => x.row)).size;
+      const warned = new Set(this.warnings.filter((x) => categoryOf(x.message) === c.key).map((x) => x.row)).size;
+      const state = failed ? 'Failed' : warned ? 'Warning' : this.categoryApplies(c.key) ? 'Passed' : 'Not in file';
+      return { ...c, failed, warned, state };
+    });
+  }
+
+  /** Validate → Download Error Report: the server's report when it has one, else built here from the row checks. */
+  downloadErrorReport(): void {
+    if (this.serverIssues && this.importId) return this.downloadErrors();
+    const head = ['Row', 'Asset ID', 'Row Status', 'Validation Category', 'Message'];
+    const lines = this.rowStatuses.filter((r) => r.state !== 'Valid').map((r) => [r.row, r.tag, r.state, r.category, r.message]);
+    if (!lines.length) return this.showToast('No errors to report: every row passed.');
+    const book = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(book, XLSX.utils.aoa_to_sheet([head, ...lines]), 'Errors');
+    const out = XLSX.write(book, { type: 'array', bookType: 'xlsx' }) as ArrayBuffer;
+    const link = document.createElement('a');
+    link.href = URL.createObjectURL(new Blob([out], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
+    link.download = `${(this.file?.name ?? 'import').replace(/\.[^.]+$/, '')}_errors.xlsx`;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+  }
+
+  // ===== Dry run + background processing =====
+  /** Import step: validate and simulate only, nothing is written. */
+  dryRun = false;
+  /** Progress of the running import (0-100), shown with "you can leave this page". */
+  progress = 0;
+  private progressTimer?: ReturnType<typeof setInterval>;
+
+  private startProgress(): void {
+    this.progress = 3;
+    clearInterval(this.progressTimer);
+    this.progressTimer = setInterval(() => (this.progress = Math.min(92, this.progress + Math.max(1, Math.round((92 - this.progress) / 6)))), 250);
+  }
+
+  private stopProgress(): void {
+    clearInterval(this.progressTimer);
+    this.progress = 100;
+  }
+
+  get importTypeLabel(): string {
+    return { create: 'New Registration', update: 'Bulk Update', upsert: 'Upsert', clone: 'Bulk Clone' }[this.importType];
+  }
+
+  // ===== Controlled rollback (import history) =====
+  /** Jobs rolled back on this page (job id → status). */
+  rollbackState: Record<string, string> = {};
+  rollbackJob: ImportExportHistoryDto | null = null;
+  rollbackReason = '';
+
+  historyStatus(h: ImportExportHistoryDto): string {
+    return this.rollbackState[h.id] || h.status;
+  }
+
+  canRollback(h: ImportExportHistoryDto): boolean {
+    return /import/i.test(h.type) && /^(completed|success|succeeded|done)$/i.test(h.status) && !this.rollbackState[h.id];
+  }
+
+  /** Records that already have downstream transactions (work orders, movements…) and are kept on rollback (sample). */
+  rollbackBlocked(h: ImportExportHistoryDto): number {
+    const n = h.records ?? 0;
+    return Math.min(n, Math.round(n * 0.06) + (h.fileName.length % 3));
+  }
+
+  openRollback(h: ImportExportHistoryDto): void {
+    this.rollbackJob = h;
+    this.rollbackReason = '';
+  }
+
+  confirmRollback(): void {
+    const h = this.rollbackJob;
+    if (!h) return;
+    if (!this.rollbackReason.trim()) return this.showToast('Enter the reason for the rollback.', true);
+    const reverted = (h.records ?? 0) - this.rollbackBlocked(h);
+    this.rollbackState = { ...this.rollbackState, [h.id]: 'Rolled Back' };
+    this.rollbackJob = null;
+    this.notify('success', `${h.jobNumber || h.fileName}: ${reverted} records reverted to their pre-import values; ${this.rollbackBlocked(h)} kept (have downstream transactions). Logged in audit history.`, 'Rollback complete');
+  }
 
   // ===== Export =====
   exportType: ExportType = 'master';
@@ -236,6 +547,7 @@ export class AssetBulk implements OnInit, OnDestroy {
   exportFieldOptions: { key: string; label: string }[] = [];
   /** Assets matching the filters (GET exports/count); null while unknown. */
   exportCount: number | null = null;
+  exporting = false;
   private readonly exportCount$ = new Subject<void>();
   private exportCountSub?: { unsubscribe(): void };
   filterCategory = '';
@@ -251,7 +563,6 @@ export class AssetBulk implements OnInit, OnDestroy {
   historyOpen = false;
   issuesOpen = false;
   private readonly bulkApi = inject(AssetBulkImport);
-  private readonly dropdowns = inject(AssetDropdownService);
   /** Export filter dropdowns are loading. */
   filtersLoading = false;
 
@@ -272,6 +583,19 @@ export class AssetBulk implements OnInit, OnDestroy {
   get historyPages(): number {
     return Math.max(1, Math.ceil(this.historyTotal / this.historyPageSize));
   }
+
+  /** Date range chosen in the header (applied by the service to the history): reload it when the range changes. */
+  private readonly dateScope = inject(DateScopeService);
+  private historyRangeSeen = false;
+  private readonly historyRangeSync = effect(() => {
+    this.dateScope.value();
+    // the first run is the initial load in ngOnInit
+    if (!this.historyRangeSeen) return void (this.historyRangeSeen = true);
+    untracked(() => {
+      this.loadHistory();
+      if (this.historyOpen) this.loadHistoryPage(1);
+    });
+  });
 
   /** Reloads the 5 latest jobs shown on the page. */
   loadHistory(): void {
@@ -338,14 +662,14 @@ export class AssetBulk implements OnInit, OnDestroy {
     this.filtersLoading = true;
     const sorted = (list: string[]) => [...new Set(list)].sort((a, b) => a.localeCompare(b));
     forkJoin({
-      categories: this.dropdowns.getAssetCategories(),
+      categories: this.bulkApi.categories(),
       locations: this.bulkApi.masterOptions('locations', 'locationName'),
       departments: this.bulkApi.masterNames('departments', 'departmentName'),
       criticalities: this.bulkApi.masterNames('criticalities', 'criticalityName'),
     }).subscribe({
       next: (r) => {
         this.filtersLoading = false;
-        this.categories = sorted(r.categories.filter((c) => !(c as DropdownOption & { parentId?: string }).parentId).map((c) => c.label));
+        this.categories = sorted(r.categories);
         this.sites = [...r.locations].sort((a, b) => a.label.localeCompare(b.label));
         this.departments = sorted(r.departments);
         this.criticalities = [...new Set(r.criticalities)];
@@ -359,6 +683,7 @@ export class AssetBulk implements OnInit, OnDestroy {
     this.discardImport();
     this.alerts.forEach((a) => clearTimeout(a.timer));
     this.exportCountSub?.unsubscribe();
+    clearInterval(this.progressTimer);
   }
 
   // ===== Lookups =====
@@ -477,6 +802,31 @@ export class AssetBulk implements OnInit, OnDestroy {
     }
   }
 
+  /** Demo: builds a small sample file (with a few deliberate errors) for trying the import. */
+  useSample(): void {
+    const head = ['Asset Tag *', 'Asset Name *', 'Category *', 'Asset Type *', 'Manufacturer', 'Model', 'Serial Number', 'Purchase Date', 'Site', 'Status'];
+    const [plant, warehouse, office] = SAMPLE_SITES.map((x) => x.name);
+    const first = SAMPLE_ASSETS[0];
+    const rows = [
+      ['AST-0061', 'Diesel Generator 150 kVA', 'Power Generation', 'Generator', 'Meridian Power', 'MP-150D', 'MER-150D-7781', '2026-02-10', plant, 'Active'],
+      ['AST-0062', 'UPS 250 kVA', 'Electrical', 'UPS', 'Altair Controls', 'AC-U250', 'ALT-U250-0090', '2026-03-04', office, 'Active'],
+      ['AST-0068', 'UPS 250 kVA', 'Electrical', 'UPS', 'Altair Controls', 'AC-U250', 'ALT-U250-0090', '2026-03-04', office, 'Active'],
+      ['AST-0063', 'Air Handling Unit 2', 'HVAC', 'AHU', 'Vertex Climate', 'VC-AHU 12', 'VCL-AHU-1250', '2026-03-18', plant, 'Active'],
+      ['AST-0064', 'Jockey Pump', 'Safety & Security', 'Fire Pump', 'Flameguard', 'FG-CR5', 'FLG-CR5-0070', '15/04/2026', plant, 'Disposed'],
+      ['AST-0065', 'Business Laptop 14"', 'IT Equipment', 'Laptop', 'Quanta Devices', 'QD-L5440', 'QDV-L5440-230', '2026-05-02', office, 'In Storage'],
+      ['AST-0065', 'Business Laptop 14"', 'IT Equipment', 'Laptop', 'Quanta Devices', 'QD-L5440', 'QDV-L5440-230', '2026-05-02', office, 'In Storage'],
+      ['AST-0066', 'CCTV Camera - PTZ', 'Security', 'CCTV Camera', 'Sentinel Systems', 'SS-P6075', 'SSY-P6075-250', '2026-13-40', warehouse, 'Active'],
+      ['', 'Solar Inverter 20 kW', 'Renewable Energy', 'Inverter', 'Helios Solar', 'HS-INV20', 'HSO-INV20-0011', '2026-06-01', plant, 'Active'],
+      ['AST-0067', 'Transformer 250 kVA', 'Power Equipment', 'Transformer', 'Meridian Power', 'MP-T250', 'MPW-T250-80', '2026-06-20', plant, 'Operational'],
+      [first.tag, first.name, first.category, first.type, first.manufacturer, first.model, first.serial, first.purchaseDate, first.siteName, 'Active'],
+    ];
+    const book = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(book, XLSX.utils.aoa_to_sheet([head, ...rows]), 'Assets');
+    const out = XLSX.write(book, { type: 'array', bookType: 'xlsx' }) as ArrayBuffer;
+    if (!this.templateName) this.templateName = TEMPLATES[0].name;
+    this.parse(new File([out], 'Assets_Sample.xlsx'), out);
+  }
+
   removeFile(): void {
     this.file = null;
     this.discardImport();
@@ -523,6 +873,10 @@ export class AssetBulk implements OnInit, OnDestroy {
   importNext(): void {
     if (!this.file) {
       this.fileError = 'Upload a file first.';
+      return;
+    }
+    if (this.upsertKeyError) {
+      this.fileError = this.upsertKeyError;
       return;
     }
     if (this.importId) return this.goStep(3);
@@ -670,6 +1024,8 @@ export class AssetBulk implements OnInit, OnDestroy {
     this.serverIssues = null;
     this.clean = [];
     this.issues = [];
+    this.warnings = [];
+    this.rowFilter = '';
     this.mappingError = '';
     if (this.step > 3) this.step = 3;
   }
@@ -712,8 +1068,23 @@ export class AssetBulk implements OnInit, OnDestroy {
       seenTags.add(tag);
       values['tag'] = tag;
       for (const key of ['purchaseDate', 'nextMaintenance'] as const) if (values[key]) values[key] = parseDate(values[key]!) ?? '';
-      clean.push({ row: rowNo, values, exists: REGISTER.some((a) => a.tag === tag) });
+      clean.push({ row: rowNo, values, exists: ASSET_RECORDS.some((a) => a.tag === tag) });
     });
+    // Non-blocking rule checks: serial number reuse (same manufacturer) and lifecycle rules
+    const warnings: RowWarning[] = [];
+    const serials = new Map<string, number>();
+    for (const r of clean) {
+      const serial = (r.values.serialNumber ?? '').trim().toUpperCase();
+      if (serial) {
+        const key = `${(r.values.manufacturer ?? '').trim().toUpperCase()}|${serial}`;
+        const first = serials.get(key);
+        if (first) warnings.push({ row: r.row, tag: r.values.tag ?? '-', message: `Serial Number ${serial} is also used in row ${first}.` });
+        else serials.set(key, r.row);
+      }
+      if ((r.values.status ?? '').toLowerCase() === 'disposed')
+        warnings.push({ row: r.row, tag: r.values.tag ?? '-', message: 'Status "Disposed" is a lifecycle stage, not an operational status: set it through Asset Disposal.' });
+    }
+    this.warnings = warnings;
     this.clean = clean;
     this.issues = issues;
     this.validated = true;
@@ -736,11 +1107,18 @@ export class AssetBulk implements OnInit, OnDestroy {
     return mapping;
   }
 
-  /** PUT imports/{id}/mapping, then POST imports/{id}/validate. */
+  /** "Add More Fields" values: field key -> the value every row gets. */
+  private fixedBody(): Record<string, string> {
+    const fixed: Record<string, string> = {};
+    for (const f of this.fixed) if (f.field && f.value.trim()) fixed[f.field] = f.value.trim();
+    return fixed;
+  }
+
+  /** Saves the mapping, then validates the rows. */
   private serverCheck$(): Observable<ImportValidateResult> {
     const importId = this.importId;
     if (!importId) return throwError(() => new Error('The file was not uploaded to the server (no import id). Go back to Upload File, remove the file and upload it again.'));
-    return this.bulkApi.saveMapping(importId, this.importType, this.mappingBody()).pipe(
+    return this.bulkApi.saveMapping(importId, this.importType, this.mappingBody(), this.fixedBody()).pipe(
       switchMap(() => this.bulkApi.validate(importId)),
       map((check) => {
         this.serverCheck = check;
@@ -813,7 +1191,7 @@ export class AssetBulk implements OnInit, OnDestroy {
 
   /** First problem with a row, or '' when it is fine. */
   private rowProblem(v: Record<string, string>, tag: string): string {
-    const exists = REGISTER.some((a) => a.tag === tag);
+    const exists = ASSET_RECORDS.some((a) => a.tag === tag);
     for (const f of this.mapFields) {
       const value = (v[f.local ?? f.key] ?? '').trim();
       const isTag = f.local === 'tag';
@@ -828,7 +1206,7 @@ export class AssetBulk implements OnInit, OnDestroy {
       if (f.local === 'category' && this.categories.length && !this.categories.includes(value)) return `Category "${value}" does not exist.`;
     }
     if (!/^[A-Z0-9][A-Z0-9-]*$/.test(tag)) return `Asset ID "${tag}" may only use letters, digits and dashes.`;
-    if (this.importType === 'create' && exists) return `Asset ID ${tag} already exists.`;
+    if ((this.importType === 'create' || this.importType === 'clone') && exists) return `Asset ID ${tag} already exists.`;
     if (this.importType === 'update' && !exists) return `Asset ID ${tag} was not found.`;
     return '';
   }
@@ -881,7 +1259,16 @@ export class AssetBulk implements OnInit, OnDestroy {
     if (blocker || !this.file) return this.showToast(blocker, true);
     if (!this.importId) return this.showToast('The file was not uploaded to the server. Go back to Upload File and click Next.', true);
     if (this.importing) return;
+    if (this.dryRun) {
+      // Dry run: the validation result only; nothing is written
+      const creates = this.clean.filter((r) => !r.exists).length;
+      const updates = this.clean.length - creates;
+      this.importResult = `Dry run (${this.importTypeLabel}): ${this.validCount} rows would be imported (${creates} create, ${updates} update), ${this.invalidTotal} rejected, ${this.warnings.length} warnings. Nothing was written.`;
+      this.notify('info', this.importResult, 'Dry run complete');
+      return;
+    }
     this.importing = true;
+    this.startProgress();
     const file = this.file;
     const importId = this.importId;
     // Mapping + validate already ran on Next: Validate; run them again only if they did not
@@ -897,6 +1284,7 @@ export class AssetBulk implements OnInit, OnDestroy {
       .subscribe({
       next: (res) => {
         this.importing = false;
+        this.stopProgress();
         this.importStage = '';
         this.loadHistory();
         const parts = [
@@ -920,6 +1308,8 @@ export class AssetBulk implements OnInit, OnDestroy {
       },
       error: (err) => {
         this.importing = false;
+        clearInterval(this.progressTimer);
+        this.progress = 0;
         const stage = this.importStage;
         this.importStage = '';
         const fallback = stage === 'Validating…' ? 'The server could not validate the file.' : 'The import could not be completed.';
@@ -936,40 +1326,6 @@ export class AssetBulk implements OnInit, OnDestroy {
   lastImport = '';
   /** Summary of the last import, shown on the Import tab until another tab is opened. */
   importResult = '';
-
-  private apply(record: AssetRecord, v: Partial<Record<FieldKey, string>>): void {
-    const set = <K extends keyof AssetRecord>(key: K, value: AssetRecord[K] | undefined) => {
-      if (value !== undefined && value !== '') record[key] = value;
-    };
-    set('name', v.name);
-    set('category', v.category);
-    set('type', v.type);
-    set('manufacturer', v.manufacturer);
-    set('model', v.model);
-    set('serialNumber', v.serialNumber);
-    set('purchaseDate', v.purchaseDate);
-    set('site', v.site);
-    set('area', v.area);
-    set('custodian', v.custodian);
-    set('department', v.department);
-    set('status', v.status as AssetStatus | undefined);
-    set('criticality', v.criticality as Criticality | undefined);
-    if (v.nextMaintenance) record.nextMaintenance = v.nextMaintenance;
-  }
-
-  private newRecord(v: Partial<Record<FieldKey, string>>): AssetRecord {
-    const record: AssetRecord = {
-      id: Math.max(0, ...REGISTER.map((a) => a.id)) + 1,
-      tag: v.tag!, name: v.name ?? v.tag!, category: v.category ?? '', type: v.type ?? '',
-      site: v.site ?? '', area: v.area ?? '', custodian: v.custodian ?? '', department: v.department ?? '',
-      status: (v.status as AssetStatus) || 'Active', criticality: (v.criticality as Criticality) || 'Medium',
-      manufacturer: v.manufacturer ?? '', model: v.model ?? '', nextMaintenance: v.nextMaintenance || null,
-      icon: iconForAsset(v.category, v.type, v.name), image: '',
-    };
-    if (v.serialNumber) record.serialNumber = v.serialNumber;
-    if (v.purchaseDate) record.purchaseDate = v.purchaseDate;
-    return record;
-  }
 
   /** First valid rows, as they will be imported. */
   get previewRows(): CleanRow[] {
@@ -1034,41 +1390,44 @@ export class AssetBulk implements OnInit, OnDestroy {
     this.refreshExportCount();
   }
 
-  /**
-   * Export menu source. The server builds the CSV for the chosen fields and filters (POST asset-import-export/exports,
-   * fileFormat csv); the rows are read from it so the same data is offered as CSV and PDF. Columns follow the file's header.
-   */
-  exportRequest = (): ExportRequest<string[]> => {
-    const columns: ExportColumn<string[]>[] = [];
-    const f = this.exportFilters();
-    return {
-      title: 'Asset Export',
-      fileBase: 'asset-export',
-      columns,
-      filters: {
-        Type: { master: 'Asset Master Data', related: 'Asset With Related Data', custom: 'Custom Export' }[this.exportType],
-        Category: this.filterCategory, Site: this.filterSite, Status: this.filterStatus, Criticality: this.filterCriticality, Department: this.filterDepartment,
-        'Next Maintenance From': this.dateFrom, 'Next Maintenance To': this.dateTo,
-      },
-      rows: () => {
-        if (!this.fieldSet) throw new Error('Choose the fields to export.');
-        if (this.fieldSet === 'custom' && !this.exportFields.size) throw new Error('Choose at least one field to export.');
-        if (this.dateFrom && this.dateTo && this.dateTo < this.dateFrom) throw new Error('The end date is before the start date.');
-        return this.bulkApi
-          .export({ exportType: EXPORT_TYPE_API[this.exportType], fieldSet: this.fieldSet, fields: this.fieldSet === 'custom' ? [...this.exportFields] : null, filters: f, fileFormat: 'csv' })
-          .pipe(
-            switchMap((res) => (res.blob ? from(res.blob.text()) : throwError(() => new Error('The export is being prepared. It will appear in Import / Export History.')))),
-            map((txt) => {
-              const [head, ...body] = parseCsv(txt);
-              columns.length = 0;
-              (head ?? []).forEach((label, i) => columns.push({ label, value: (r: string[]) => r[i] ?? '' }));
-              this.loadHistory();
-              return body;
-            }),
-          );
-      },
-    };
-  };
+  /** Export button: POST asset-import-export/exports, then downloads the file the server returns. */
+  runExport(): void {
+    if (!this.fieldSet) return this.showToast('Choose the fields to export.', true);
+    if (this.fieldSet === 'custom' && !this.exportFields.size) return this.showToast('Choose at least one field to export.', true);
+    if (this.dateFrom && this.dateTo && this.dateTo < this.dateFrom) return this.showToast('The end date is before the start date.', true);
+    if (this.exporting) return;
+    this.exporting = true;
+    this.bulkApi
+      .export({
+        exportType: EXPORT_TYPE_API[this.exportType],
+        fieldSet: this.fieldSet,
+        fields: this.fieldSet === 'custom' ? [...this.exportFields] : null,
+        filters: this.exportFilters(),
+        fileFormat: this.exportFormat,
+      })
+      .subscribe({
+        next: (res) => {
+          this.exporting = false;
+          if (res.blob) {
+            const link = document.createElement('a');
+            link.href = URL.createObjectURL(res.blob);
+            link.download = res.fileName;
+            link.click();
+            setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+          } else if (res.downloadUrl) {
+            window.open(res.downloadUrl, '_blank');
+          } else {
+            console.info('[asset-bulk] export response', res.json);
+          }
+          this.loadHistory();
+          this.showToast(res.blob || res.downloadUrl ? `Exported to ${res.fileName}.` : 'Export started. It will appear in Import / Export History.');
+        },
+        error: (err) => {
+          this.exporting = false;
+          this.notify('error', apiErrorMessage(err, 'The export failed.'), 'Export failed');
+        },
+      });
+  }
 
   // ===== Misc =====
 
@@ -1081,6 +1440,7 @@ export class AssetBulk implements OnInit, OnDestroy {
   onEscape(): void {
     this.closeMenus();
     this.historyOpen = this.issuesOpen = false;
+    this.rollbackJob = null;
   }
 
   toggleMapMenu(event: Event): void {

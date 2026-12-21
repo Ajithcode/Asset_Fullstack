@@ -1,8 +1,7 @@
-import { AfterViewInit, Component, ElementRef, HostListener, NgZone, OnDestroy, ViewChild, inject } from '@angular/core';
+import { AfterViewInit, Component, ElementRef, HostListener, NgZone, OnDestroy, ViewChild, effect, inject, untracked } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { Router, RouterModule } from '@angular/router';
-import { ExportFormat, ExportMenu, ExportRequest, ExportService, PDF_LIMIT_MESSAGE, pushToast } from 'shared-ui';
 import {
   LucideAngularModule,
   ArrowDown,
@@ -41,6 +40,7 @@ import {
   ACTIVITY, ActivityDay, CHANNELS, CURRENT_USER, FILE_TYPES, FileType, LIBRARY, LibraryReport, MODULES, OWNERS, PREVIEW_STATS, RECENT, SCHEDULES, SERIES, SITES,
   ScheduledReport, isoDate,
 } from './report-data';
+import { DateScopeService, SiteScopeService } from 'shared-ui';
 import { DrillDialog } from '../shared/drill-dialog/drill-dialog';
 import { Drill, DrillColumn, DrillRow, DrillValue, pct } from '../shared/drill-dialog/drill';
 
@@ -68,6 +68,8 @@ const DATA_COLORS: Record<string, string> = { Fresh: '#16a34a', Stale: '#dc2626'
   styleUrls: ['../iot-tracking-overview/iot-tracking-overview.css', '../iot-tracking-overview/iot-tracking-overview-panels.css', '../asset-overview/asset-overview.css', './report.css'],
 })
 export class Report implements AfterViewInit, OnDestroy {
+  /** Stable identity for *ngFor: rows are updated in place instead of being destroyed and recreated on every change-detection pass. */
+  readonly byIdx = (i: number) => i;
   readonly icons = {
     ArrowDown, ArrowUp, Box, CalendarClock, CalendarDays, ChartColumn, ChevronDown, ChevronLeft, ChevronRight, CircleCheck, Clock, Database, Download, Ellipsis, Eye, FilePlus,
     FileText, Heart, History, House, LayoutTemplate, Lightbulb, PieChart, Plus, Search, Settings, ShieldCheck, Star, TriangleAlert, Upload, Users,
@@ -76,7 +78,10 @@ export class Report implements AfterViewInit, OnDestroy {
   readonly previewIcons = { blue: Box, green: Heart, red: TriangleAlert };
   readonly modules = MODULES;
   readonly moduleColor: Record<string, string> = Object.fromEntries(MODULES.map((m) => [m.name, m.color]));
-  readonly sites = SITES;
+  /** "Site" dropdown: the sites within the header's site. */
+  get sites(): string[] {
+    return SITES.filter((s) => this.siteScope.matches(s));
+  }
   readonly owners = OWNERS;
   readonly fileTypes = FILE_TYPES;
   readonly series = SERIES;
@@ -124,9 +129,24 @@ export class Report implements AfterViewInit, OnDestroy {
   private readonly exporter = inject(ExportService);
   private readonly zone = inject(NgZone);
   private readonly today = new Date();
+  /** Site chosen in the header */
+  private readonly siteScope = inject(SiteScopeService);
+  /** Date range chosen in the header: limits the reporting activity and recent activity */
+  private readonly dateScope = inject(DateScopeService);
 
   constructor() {
     this.selectedId = [...this.library].sort((a, b) => b.views - a.views)[0]?.id ?? '';
+    // header site changed: drop a page site outside it and preview the site's most viewed report
+    effect(() => {
+      this.siteScope.selected();
+      this.dateScope.value(); // the activity chart's days change with the header's date range
+      untracked(() => {
+        this.hoverDay = null;
+        if (this.site && !this.siteScope.matches(this.site)) this.site = '';
+        this.page = 0;
+        if (!this.reports.some((r) => r.id === this.selectedId)) this.selectedId = this.topViewed[0]?.id ?? this.selectedId;
+      });
+    });
   }
 
   /** Redraws the activity chart at its card's width as the grid columns change (window, breakpoints, sidebar). */
@@ -159,10 +179,10 @@ export class Report implements AfterViewInit, OnDestroy {
     this.hoverDay = null;
   }
 
-  /** Reports that pass the page filters. */
+  /** Reports that pass the page filters and the site chosen in the header. */
   get reports(): LibraryReport[] {
     return this.library.filter((r) => (!this.module || r.module === this.module) && (!this.fileType || r.type === this.fileType)
-      && (!this.site || r.site === this.site) && (!this.owner || r.owner === this.owner));
+      && this.siteScope.matches(r.site) && (!this.site || r.site === this.site) && (!this.owner || r.owner === this.owner));
   }
 
   /** Share of the catalogue the filters keep; scales the activity and delivery figures. */
@@ -178,7 +198,9 @@ export class Report implements AfterViewInit, OnDestroy {
 
   private days(offset: number): ActivityDay[] {
     const n = Number(this.period);
-    return ACTIVITY.slice(Math.max(0, ACTIVITY.length - n * (offset + 1)), ACTIVITY.length - n * offset);
+    const list = ACTIVITY.slice(Math.max(0, ACTIVITY.length - n * (offset + 1)), ACTIVITY.length - n * offset);
+    // the current period keeps only the days in the header's date range (the previous one stays the comparison)
+    return offset ? list : this.dateScope.filter(list, (d) => d.date);
   }
 
   get kpis() {
@@ -222,7 +244,7 @@ export class Report implements AfterViewInit, OnDestroy {
     const step = max > 200 ? 50 : max > 80 ? 20 : max > 40 ? 10 : 5;
     const top = Math.ceil(max / step) * step;
     const plotH = CH - CP.t - CP.b;
-    const slot = (this.cw - CP.l - CP.r) / vals.length;
+    const slot = (this.cw - CP.l - CP.r) / Math.max(1, vals.length);
     const groupW = slot * 0.78;
     const barW = bars.length ? groupW / bars.length : 0;
     const x = (i: number) => CP.l + slot * i + slot / 2;
@@ -375,7 +397,7 @@ export class Report implements AfterViewInit, OnDestroy {
   }
 
   get recent() {
-    const list = [...RECENT].sort((a, b) => b.at.localeCompare(a.at));
+    const list = this.dateScope.filter(RECENT, (e) => e.at).sort((a, b) => b.at.localeCompare(a.at));
     return this.showAllRecent ? list : list.slice(0, 3);
   }
 
@@ -590,36 +612,34 @@ export class Report implements AfterViewInit, OnDestroy {
     this.router.navigate(['/report']);
   }
 
-  private reportSummary(r: LibraryReport): { field: string; value: string | number }[] {
-    return [
-      { field: 'Report ID', value: r.id }, { field: 'Report Name', value: r.name }, { field: 'Module', value: r.module }, { field: 'Site', value: r.site },
-      { field: 'Owner', value: r.owner }, { field: 'Last Updated', value: this.fmtDateTime(r.updated) }, { field: 'Views', value: r.views },
-      ...this.previewStats(r).map((s) => ({ field: s.label, value: s.value })),
+  /** Downloads the report's summary in its own format (PDF reports go out as a printable sheet). */
+  async download(r: LibraryReport): Promise<void> {
+    const XLSX = await import('xlsx');
+    this.menuOpen = '';
+    const rows = [
+      { Field: 'Report ID', Value: r.id }, { Field: 'Report Name', Value: r.name }, { Field: 'Module', Value: r.module }, { Field: 'Site', Value: r.site },
+      { Field: 'Owner', Value: r.owner }, { Field: 'Last Updated', Value: this.fmtDateTime(r.updated) }, { Field: 'Views', Value: r.views },
+      ...this.previewStats(r).map((s) => ({ Field: s.label, Value: s.value })),
     ];
   }
 
-  /** Summary of one report as CSV / PDF (the Download menu on the preview panel and the row menu). */
-  downloadRequest = (r: LibraryReport): ExportRequest => ({
-    title: r.name,
-    fileBase: r.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'report',
-    columns: [{ label: 'Field', key: 'field' }, { label: 'Value', key: 'value' }],
-    rows: () => this.reportSummary(r),
-  });
-
-  /** Download of the report selected in the preview panel. */
-  previewDownload = (): ExportRequest => this.downloadRequest(this.selected!);
-
-  /** Row-menu download in one format. */
-  download(r: LibraryReport, format: ExportFormat): void {
-    this.menuOpen = '';
-    this.exporter.run(format, this.downloadRequest(r)).then(
-      (res) => { if (res.truncated) this.showToast(PDF_LIMIT_MESSAGE); },
-      (e) => this.showToast(e?.message || 'Export failed'),
-    );
+  private printSummary(r: LibraryReport, rows: { Field: string; Value: string | number }[]): void {
+    const w = window.open('', '_blank', 'width=720,height=640');
+    if (!w) {
+      this.showToast('Allow pop-ups to save the PDF.');
+      return;
+    }
+    const esc = (v: string | number) => String(v).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c] as string);
+    w.document.write(`<html><head><title>${esc(r.name)}</title><style>body{font-family:sans-serif;padding:24px}h1{font-size:1.25rem;color:#1e1b6b}td{padding:6px 12px;border-bottom:1px solid #eee}td:first-child{font-weight:600}</style></head>
+      <body><h1>${esc(r.name)}</h1><table>${rows.map((x) => `<tr><td>${esc(x.Field)}</td><td>${esc(x.Value)}</td></tr>`).join('')}</table></body></html>`);
+    w.document.close();
+    w.focus();
+    w.print();
   }
 
-  /** Report page export: filtered library plus the summary KPIs and activity, as one table tagged by Section. */
-  exportRequest = (): ExportRequest => {
+  async exportAll(): Promise<void> {
+    const XLSX = await import('xlsx');
+    const book = XLSX.utils.book_new();
     const k = this.kpis;
     type Row = { section: string; item: string; value: string | number; detail: string };
     const kpi = (item: string, value: string | number): Row => ({ section: 'Summary', item, value, detail: '' });

@@ -1,7 +1,7 @@
 /* The canvas styles its own small buttons/menu so it does not depend on the page stylesheet */
 :host {
   display: block;
-  font-family: 'Red Hat Display', sans-serif;
+  font-family: var(--piq-font, 'Inter', sans-serif);
   --c-trigger: #7c3aed;
   --c-trigger-soft: #f4effe;
   --c-condition: #f59e0b;

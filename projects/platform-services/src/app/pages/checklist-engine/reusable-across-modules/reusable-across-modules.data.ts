@@ -1,3 +1,4 @@
+import { sampleDay } from 'shared-ui';
 import {
   BriefcaseBusiness, Boxes, ChartColumn, FileText, GitFork, Layers, LucideIconData, RadioTower, Search, Settings, Shield, ShieldCheck, Wrench
 } from 'lucide-angular';
@@ -78,12 +79,12 @@ type Seed = [name: string, category: string, modules: string[], status: Reusable
 
 // The six rows of the design
 const DESIGN: Seed[] = [
-  ['Equipment Maintenance Checklist', 'Maintenance', ['Maintenance', 'Inspection'], 'Active', '2026-11-27T10:24', 'v3.0', 1248],
-  ['Safety Inspection Checklist', 'Safety', ['Inspection', 'Compliance', 'Audit'], 'Active', '2026-11-26T16:10', 'v2.4', 864],
-  ['Inventory Receipt Checklist', 'Inventory', ['Inventory', 'Operations'], 'Active', '2026-11-26T14:32', 'v1.8', 642],
-  ['WIP Process Quality Checklist', 'Operations', ['Operations', 'WIP'], 'Active', '2026-11-25T11:08', 'v2.0', 518],
-  ['Regulatory Compliance Checklist', 'Compliance', ['Compliance', 'Audit', 'Inspection'], 'Active', '2026-11-24T15:27', 'v1.6', 433],
-  ['Asset Handover Checklist', 'Project', ['Project', 'Maintenance', 'Inventory'], 'Draft', '2026-11-24T09:40', 'v1.0', 0]
+  ['Equipment Maintenance Checklist', 'Maintenance', ['Maintenance', 'Inspection'], 'Active', `${sampleDay(31)}T10:24`, 'v3.0', 1248],
+  ['Safety Inspection Checklist', 'Safety', ['Inspection', 'Compliance', 'Audit'], 'Active', `${sampleDay(30)}T16:10`, 'v2.4', 864],
+  ['Inventory Receipt Checklist', 'Inventory', ['Inventory', 'Operations'], 'Active', `${sampleDay(30)}T14:32`, 'v1.8', 642],
+  ['WIP Process Quality Checklist', 'Operations', ['Operations', 'WIP'], 'Active', `${sampleDay(29)}T11:08`, 'v2.0', 518],
+  ['Regulatory Compliance Checklist', 'Compliance', ['Compliance', 'Audit', 'Inspection'], 'Active', `${sampleDay(28)}T15:27`, 'v1.6', 433],
+  ['Asset Handover Checklist', 'Project', ['Project', 'Maintenance', 'Inventory'], 'Draft', `${sampleDay(28)}T09:40`, 'v1.0', 0]
 ];
 
 // Remaining 30 rows reuse the Templates page catalogue (design shows "of 36")

@@ -1,0 +1,40 @@
+/* Click-catcher behind open dropdown menus */
+.veil { position: fixed; inset: 0; z-index: 20; }
+.dd { position: relative; }
+.dd .menu { top: 44px; right: 0; z-index: 30; }
+.menu button { display: flex; align-items: center; gap: 6px; }
+.menu button.current { font-weight: 700; color: var(--mp-accent); }
+.menu .danger { color: var(--mp-bad); }
+.menu-cell .menu { top: 36px; }
+.btn-square { width: 40px; padding: 0; }
+
+.big-title { font-size: 18px; }
+.w-check { width: 34px; }
+.tbl tfoot td { font-size: 13.5px; }
+
+/* Cost summary */
+.sum-line { display: flex; align-items: center; gap: 12px; padding: 9px 4px; font-size: 13.5px; border-bottom: 1px solid #f0eef6; }
+.sum-line lucide-icon { color: var(--mp-ink); }
+.sum-val { font-size: 15px; font-weight: 800; color: var(--mp-ink); white-space: nowrap; }
+.sum-val small { font-size: 12px; font-weight: 600; }
+.sum-band { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 10px; padding: 11px 14px; border-radius: 8px; font-size: 15px; font-weight: 800; }
+.sum-band.est { background: #3b1a9e; color: #fff; font-size: 16.5px; }
+.sum-band.act { background: #ece8fb; color: #2a1fa8; }
+.sum-band.var { background: #dcf5e4; color: #14532d; }
+.sum-band.var.over { background: #fde8e8; color: #b91c1c; }
+.sum-band small { font-weight: 700; }
+.var-note { margin: 6px 4px 0; text-align: right; }
+
+/* Cost vs estimate bars */
+.cmp-row { display: grid; grid-template-columns: 110px minmax(0, 1fr) auto; align-items: center; gap: 12px; padding: 9px 4px; font-size: 13.5px; }
+.cmp-bar { height: 18px; border-radius: 4px; background: transparent; }
+.cmp-bar span { display: block; height: 100%; border-radius: 4px; }
+.cmp-bar .est { background: #c4b5fd; }
+.cmp-bar .act { background: #7c3aed; }
+.cmp-bar .act.over { background: #ef4444; }
+
+.foot-actions { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; }
+.foot-actions .btn { min-width: 0; }
+.foot-actions .btn { height: 44px; font-size: 15px; }
+
+.preview { display: flex; align-items: center; height: 40px; padding: 0 12px; border-radius: 8px; background: var(--mp-bg-soft); font-weight: 700; }

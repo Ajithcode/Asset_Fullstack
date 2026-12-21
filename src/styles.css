@@ -1,10 +1,13 @@
 @import 'tailwindcss';
+@import './styles/piq-page-layout.css';
+@import './styles/p360.css';
+@import './styles/rtl.css';
 
 :root {
-  --piq-sidebar-width: 16.875rem; /* 270 px at the 16 px root; scales with the adaptive root so long menu names never wrap into each other on large screens */
-  --piq-sidebar-collapsed-width: 4.5rem; /* 72 px at the 16 px root */
-  --piq-font: 'Red Hat Display', sans-serif;
-  --piq-card-border: 1px solid #d4d6da;
+  --piq-sidebar-width: 280px; /* People360 reference: 280 px expanded, 84 px collapsed */
+  --piq-sidebar-collapsed-width: 84px;
+  --piq-font: 'Inter', 'Segoe UI', system-ui, sans-serif;
+  --piq-card-border: 1px solid #e6e7f0;
   /* Sidebar background (deep purple, top to bottom) */
   --kb-2b0f63: #2b0f63;
   --kb-22094f: #22094f;
@@ -18,14 +21,8 @@
   box-sizing: border-box;
 }
 
-/* Dark theme and accent colour for every page: app/components/services/dark-contrast.ts (ThemeService sets
-   data-theme and data-accent on <html>). The header bar and the sidebar have their own dark styles. */
-
-/* Dark page frame from the first paint (index.html sets data-theme before start-up), until dark-contrast takes over */
-html[data-theme='dark'] {
-  color-scheme: dark;
-  background-color: rgb(11, 11, 15);
-}
+/* Dark theme for every page: app/components/services/dark-contrast.ts (ThemeService sets data-theme on <html>).
+   The header bar and the sidebar have their own dark styles. */
 
 html,
 body {
@@ -39,7 +36,7 @@ body {
  * (14px body text -> 17.5px). Below 1366px (and when printing) it stays 16px.
  */
 html {
-  font-size: clamp(16px, calc(16px + 4 * (100vw - 1366px) / 554), 20px);
+  font-size: 16px; /* fixed root: the People360 reference is designed in fixed px (14 px body) at every width */
 }
 
 /* ===== Brand gradient (sidebar + header) ===== */
@@ -170,22 +167,22 @@ html {
  * `:not(#\9)` lifts these rules above the pages' own (component-scoped) tile styles. Tiles showing a status dot
  * instead of an icon keep their own style.
  */
-:is(.kpi-ic, .kpi__icon, .kpi-icon, .stat__icon, .tile-ic, .tile__icon, .stat-ic, .stat-card__icon, .stat-icon, .stat-card-icon, .io-kpi-ic, .ov-kpi-icon, .hs-kpi-icon, .sp-kpi-ic, .pm-kpi-ic, .bstat-ic, .sco-kpi-icon, .acl-kpi-icon, .aa-kpi-icon, .cm-kpi-icon, .mk-ic, .rp-pv-ic, .ao-st-ic, .plan-ic):not(#\9):not(:has(> [class*='dot'])) {
+:is(.kpi-ic, .kpi__icon, .kpi-icon, .stat__icon, .tile-ic, .tile__icon, .stat-ic, .stat-card__icon, .stat-icon, .stat-card-icon, .io-kpi-ic, .ov-kpi-icon, .hs-kpi-icon, .sp-kpi-ic, .pm-kpi-ic, .bstat-ic, .sco-kpi-icon, .acl-kpi-icon, .aa-kpi-icon, .cm-kpi-icon):not(#\9):not(:has(> [class*='dot'])) {
   background: currentColor !important;
   border: 0 !important;
   border-radius: 12px !important;
   box-shadow: 0 4px 10px -4px currentColor !important;
 }
 
-:is(.kpi-ic, .kpi__icon, .kpi-icon, .stat__icon, .tile-ic, .tile__icon, .stat-ic, .stat-card__icon, .stat-icon, .stat-card-icon, .io-kpi-ic, .ov-kpi-icon, .hs-kpi-icon, .sp-kpi-ic, .pm-kpi-ic, .bstat-ic, .sco-kpi-icon, .acl-kpi-icon, .aa-kpi-icon, .cm-kpi-icon, .mk-ic, .rp-pv-ic, .ao-st-ic, .plan-ic):not(#\9):not(:has(> [class*='dot'])) > * {
+:is(.kpi-ic, .kpi__icon, .kpi-icon, .stat__icon, .tile-ic, .tile__icon, .stat-ic, .stat-card__icon, .stat-icon, .stat-card-icon, .io-kpi-ic, .ov-kpi-icon, .hs-kpi-icon, .sp-kpi-ic, .pm-kpi-ic, .bstat-ic, .sco-kpi-icon, .acl-kpi-icon, .aa-kpi-icon, .cm-kpi-icon):not(#\9):not(:has(> [class*='dot'])) > * {
   color: #fff !important;
 }
 
-:is(.kpi-ic, .kpi__icon, .kpi-icon, .stat__icon, .tile-ic, .tile__icon, .stat-ic, .stat-card__icon, .stat-icon, .stat-card-icon, .io-kpi-ic, .ov-kpi-icon, .hs-kpi-icon, .sp-kpi-ic, .pm-kpi-ic, .bstat-ic, .sco-kpi-icon, .acl-kpi-icon, .aa-kpi-icon, .cm-kpi-icon, .mk-ic, .rp-pv-ic, .ao-st-ic, .plan-ic):not(#\9):not(:has(> [class*='dot'])) :is(svg, path, circle, rect, line, polyline, polygon, ellipse)[stroke]:not([stroke='none']) {
+:is(.kpi-ic, .kpi__icon, .kpi-icon, .stat__icon, .tile-ic, .tile__icon, .stat-ic, .stat-card__icon, .stat-icon, .stat-card-icon, .io-kpi-ic, .ov-kpi-icon, .hs-kpi-icon, .sp-kpi-ic, .pm-kpi-ic, .bstat-ic, .sco-kpi-icon, .acl-kpi-icon, .aa-kpi-icon, .cm-kpi-icon):not(#\9):not(:has(> [class*='dot'])) :is(svg, path, circle, rect, line, polyline, polygon, ellipse)[stroke]:not([stroke='none']) {
   stroke: #fff !important;
 }
 
-:is(.kpi-ic, .kpi__icon, .kpi-icon, .stat__icon, .tile-ic, .tile__icon, .stat-ic, .stat-card__icon, .stat-icon, .stat-card-icon, .io-kpi-ic, .ov-kpi-icon, .hs-kpi-icon, .sp-kpi-ic, .pm-kpi-ic, .bstat-ic, .sco-kpi-icon, .acl-kpi-icon, .aa-kpi-icon, .cm-kpi-icon, .mk-ic, .rp-pv-ic, .ao-st-ic, .plan-ic):not(#\9):not(:has(> [class*='dot'])) :is(path, circle, rect, polygon, ellipse)[fill]:not([fill='none']) {
+:is(.kpi-ic, .kpi__icon, .kpi-icon, .stat__icon, .tile-ic, .tile__icon, .stat-ic, .stat-card__icon, .stat-icon, .stat-card-icon, .io-kpi-ic, .ov-kpi-icon, .hs-kpi-icon, .sp-kpi-ic, .pm-kpi-ic, .bstat-ic, .sco-kpi-icon, .acl-kpi-icon, .aa-kpi-icon, .cm-kpi-icon):not(#\9):not(:has(> [class*='dot'])) :is(path, circle, rect, polygon, ellipse)[fill]:not([fill='none']) {
   fill: #fff !important;
 }
 
@@ -294,7 +291,7 @@ html {
 
 @supports (appearance: base-select) {
   /* Dropdowns whose arrow was a separate shape (filter boxes, Asset Registration, Locating, sign-up Role): the
-     dropdown's own chevron replaces it */
+     dropdown's own chevron replaces it, so there is one arrow that turns when the list opens */
   .lsel:not(#\9)::after,
   .select-wrap:not(#\9)::after,
   .select-pill:not(#\9)::after,
@@ -302,3 +299,7 @@ html {
     display: none;
   }
 }
+
+/* Asset 360 view panel stops short of the sidebar: width follows the collapsed state without a custom property on the layout host */
+app-layout.sidebar-collapsed app-asset-quick-panel.is-wide { --aqp-w: min(1400px, calc(100vw - var(--piq-sidebar-collapsed-width, 84px) - 72px)); }
+@media (max-width: 720px) { app-asset-quick-panel.is-wide { --aqp-w: min(1400px, calc(100vw - var(--piq-sidebar-collapsed-width, 84px) - 72px)); } }

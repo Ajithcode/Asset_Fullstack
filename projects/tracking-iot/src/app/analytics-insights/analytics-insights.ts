@@ -1,6 +1,4 @@
-import { Component, DestroyRef, HostListener, OnDestroy, inject } from '@angular/core';
-import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { Subscription } from 'rxjs';
+import { Component, HostListener, OnDestroy, effect, inject, untracked } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { RouterModule } from '@angular/router';
@@ -23,9 +21,8 @@ import {
   TriangleAlert,
   X,
 } from 'lucide-angular';
-import { apiErrorMessage } from '../shared/tracking-api';
-import { AnalyticsApi, AnalyticsInsightsDto, InsightsLowBattery } from './analytics-api';
-import { Analytics, Conn, Filters, HEALTHS, Health, LOW_BATTERY, TODAY, fromServer, isoOf } from './analytics-data';
+import { DateScopeService, SiteScopeService } from 'shared-ui';
+import { ASSET_TYPES, Analytics, Conn, Filters, HEALTHS, Health, IotDevice, Param, SITES, TECHS, TODAY, VIBRATION_BASELINE, analyze, isoOf } from './analytics-data';
 
 type RangePreset = '7' | '30' | 'month' | 'custom';
 
@@ -66,10 +63,13 @@ const LPAD = { l: 44, r: 10, t: 10, b: 26 };
   standalone: true,
   imports: [CommonModule, FormsModule, RouterModule, LucideAngularModule, ExportMenu],
   templateUrl: './analytics-insights.html',
-  styleUrls: ['./analytics-insights.css', './analytics-insights-charts.css', '../shared/iot-purple-theme.css'],
+  styleUrls: ['./analytics-insights.css', './analytics-insights-charts.css'],
 })
 export class AnalyticsInsights implements OnDestroy {
   readonly icons = { Activity, ArrowRight, Bookmark, CalendarDays, ChevronDown, Database, Download, Info, Lightbulb, MapPin, ShieldCheck, Trash2, TrendingUp, TriangleAlert, X };
+  readonly sites = SITES.map((s) => s.name);
+  readonly assetTypes = ASSET_TYPES;
+  readonly techs = TECHS;
   readonly healths = HEALTHS;
   readonly connColors = CONN_COLORS;
   readonly healthColors = HEALTH_COLORS;
@@ -105,29 +105,27 @@ export class AnalyticsInsights implements OnDestroy {
   hoverAlert: number | null = null;
   hoverHour: number | null = null;
 
-  /** True while the API data loads. */
-  loading = true;
-  /** Message of the last failed load ('' once a load succeeds). */
-  error = '';
+  private cacheKey = '';
+  private cache!: Analytics;
 
-  private readonly api = inject(AnalyticsApi);
-  private readonly destroyRef = inject(DestroyRef);
-  private src: AnalyticsInsightsDto | null = null;
-  private loadSub?: Subscription;
-  /** Filter choices seen so far (a filtered response only holds the selection, so the options are collected across loads). */
-  private siteOptions = new Set<string>();
-  private typeOptions = new Set<string>();
-  private techOptions = new Set<string>(['BLE']);
-  private cache: Analytics = fromServer(null);
-  private cacheSrc: AnalyticsInsightsDto | null | undefined;
+  /** Site chosen in the header: every KPI, chart, site table and export covers only its sites. */
+  private readonly siteScope = inject(SiteScopeService);
+  /** Date range chosen in the header: the analysed period is limited to it. */
+  private readonly dateScope = inject(DateScopeService);
 
   constructor() {
-    this.setPreset('7');
+    this.setPreset('30');
+    // Header site changed: drop the page's site filter when it is outside the header's site
+    effect(() => {
+      this.siteScope.selected();
+      untracked(() => {
+        if (this.site && !this.siteScope.matches(this.site)) this.site = '';
+      });
+    });
   }
 
   ngOnDestroy(): void {
     clearTimeout(this.toastTimer);
-    this.loadSub?.unsubscribe();
   }
 
   // ===== Filters =====
@@ -145,76 +143,11 @@ export class AnalyticsInsights implements OnDestroy {
     this.from = isoOf(start);
     this.to = TODAY;
     this.rangeOpen = false;
-    this.load(true);
   }
 
   onCustomRange(): void {
     this.preset = 'custom';
     if (this.from > this.to) [this.from, this.to] = [this.to, this.from];
-    if (this.to !== TODAY) {
-      this.to = TODAY;
-      this.showToast('Analytics always end today.');
-    }
-    this.load(true);
-  }
-
-  setSite(name: string): void {
-    this.site = name;
-    this.load(true);
-  }
-
-  // ===== Data =====
-
-  /** Number of local days (ending today) the selected range covers, 1 - 30. */
-  private get windowDays(): number {
-    const from = new Date(this.from + 'T00:00').getTime();
-    const today = new Date(TODAY + 'T00:00').getTime();
-    return Math.min(MAX_DAYS, Math.max(1, Math.round((today - from) / 86400000) + 1));
-  }
-
-  /** One batch call for the range and the site / asset type / technology filters. */
-  load(force = false): void {
-    if (!this.from) return;
-    const days = this.windowDays;
-    if (!force && this.src) return;
-    if (days < Math.round((new Date(TODAY + 'T00:00').getTime() - new Date(this.from + 'T00:00').getTime()) / 86400000) + 1) {
-      this.showToast(`Analytics cover the last ${MAX_DAYS} days at most.`);
-      const start = new Date(TODAY + 'T00:00');
-      start.setDate(start.getDate() - (MAX_DAYS - 1));
-      this.from = isoOf(start);
-    }
-    this.loading = true;
-    this.loadSub?.unsubscribe();
-    this.loadSub = this.api
-      .insights(days, this.site, this.assetType, this.tech)
-      .pipe(takeUntilDestroyed(this.destroyRef))
-      .subscribe({
-        next: (src) => {
-          this.src = src;
-          for (const s of src.sites) this.siteOptions.add(s.name);
-          for (const z of src.zones) if (z.siteName) this.siteOptions.add(z.siteName);
-          for (const u of [...src.utilisation, ...src.movesPerAsset]) if (u.assetType) this.typeOptions.add(u.assetType);
-          this.loading = false;
-          this.error = '';
-        },
-        error: (err) => {
-          this.loading = false;
-          this.error = apiErrorMessage(err, 'Could not load analytics data.');
-          this.showToast(this.error);
-        },
-      });
-  }
-
-  get sites(): string[] {
-    return [...this.siteOptions].sort();
-  }
-
-  get assetTypes(): string[] {
-    return [...this.typeOptions].sort();
-  }
-
-  get techs(): string[] {
-    return [...this.techOptions].sort();
   }
 
   get presetLabel(): string {
@@ -230,14 +163,23 @@ export class AnalyticsInsights implements OnDestroy {
   }
 
   get filters(): Filters {
-    return { site: this.site, from: this.from, to: this.to, assetType: this.assetType, tech: this.tech };
+    const f: Filters = { site: this.site, from: this.from, to: this.to, assetType: this.assetType, tech: this.tech };
+    if (!this.siteScope.isAll()) f.sites = this.sites.filter((s) => this.siteScope.matches(s));
+    // Header date range: the period covers only the days inside both ranges
+    const r = this.dateScope.range();
+    if (r) {
+      if (r[0] > new Date(f.from + 'T00:00').getTime()) f.from = isoOf(new Date(r[0]));
+      if (r[1] - 86_400_000 < new Date(f.to + 'T00:00').getTime()) f.to = isoOf(new Date(r[1] - 86_400_000));
+    }
+    return f;
   }
 
   /** View model of the loaded response (rebuilt only when a new response arrives). */
   get a(): Analytics {
-    if (this.cacheSrc !== this.src) {
-      this.cacheSrc = this.src;
-      this.cache = fromServer(this.src);
+    const key = JSON.stringify(this.filters);
+    if (key !== this.cacheKey) {
+      this.cacheKey = key;
+      this.cache = analyze(this.filters);
     }
     return this.cache;
   }
@@ -254,8 +196,8 @@ export class AnalyticsInsights implements OnDestroy {
     return String(Math.round(n));
   }
 
-  fmtDelta(n: number | null): string {
-    return n === null ? '' : `${n >= 0 ? '+' : '−'}${Math.abs(n).toFixed(1)}%`;
+  fmtDelta(n: number): string {
+    return `${n >= 0 ? '+' : '−'}${Math.abs(n).toFixed(1)}%`;
   }
 
   shortDate(iso: string): string {
@@ -285,11 +227,10 @@ export class AnalyticsInsights implements OnDestroy {
       .map(({ i, d }) => ({ x: this.xOf(i, n, w), label: this.shortDate(d) }));
   }
 
-  get conn(): { lines: { key: Conn; d: string; color: string }[]; area: string; ticks: { y: number; label: string }[]; xLabels: { x: number; label: string }[]; xs: number[] } | null {
+  get conn(): { lines: { key: Conn; d: string; color: string }[]; area: string; ticks: { y: number; label: string }[]; xLabels: { x: number; label: string }[]; xs: number[] } {
     const c = this.a.connectivity;
-    const n = c.days.length;
-    if (!n) return null;
-    const { max, step } = this.niceMax(Math.max(1, ...c.online, ...c.warning, ...c.offline));
+    const n = this.a.days.length;
+    const { max, step } = this.niceMax(Math.max(1, ...c.online));
     const yOf = (v: number) => LH - LPAD.b - (v / max) * (LH - LPAD.t - LPAD.b);
     const xs = c.days.map((_, i) => this.xOf(i, n, LW));
     const path = (vals: number[]) => vals.map((v, i) => `${i ? 'L' : 'M'}${xs[i].toFixed(1)},${yOf(v).toFixed(1)}`).join('');
@@ -329,6 +270,32 @@ export class AnalyticsInsights implements OnDestroy {
     return `${h(b * 2)} – ${h(b * 2 + 2)}`;
   }
 
+  // ===== Telemetry =====
+
+  get paramMeta() {
+    return PARAMS.find((p) => p.key === this.param)!;
+  }
+
+  get tel(): { d: string; area: string; ticks: { y: number; label: string }[]; xLabels: { x: number; label: string }[]; xs: number[]; ys: number[]; empty: boolean } {
+    const vals = this.a.telemetry[this.param];
+    const n = vals.length;
+    const empty = !vals.some((v) => v > 0);
+    const { max, step } = this.niceMax(Math.max(1, ...vals) * 1.15);
+    const yOf = (v: number) => LH - LPAD.b - (v / max) * (LH - LPAD.t - LPAD.b);
+    const xs = vals.map((_, i) => this.xOf(i, n, TW));
+    const ys = vals.map(yOf);
+    const d = vals.map((_, i) => `${i ? 'L' : 'M'}${xs[i].toFixed(1)},${ys[i].toFixed(1)}`).join('');
+    return {
+      d,
+      area: n ? `${d}L${xs[n - 1]},${LH - LPAD.b}L${xs[0]},${LH - LPAD.b}Z` : '',
+      ticks: Array.from({ length: 5 }, (_, i) => ({ y: yOf(step * i), label: String(Math.round(step * i * 10) / 10) })),
+      xLabels: this.xLabels(this.a.days, TW),
+      xs,
+      ys,
+      empty,
+    };
+  }
+
   // ===== Health donut, alerts =====
 
   get donut(): { total: number; rows: { key: Health; count: number; pct: number; color: string; dash: string; offset: number; lx: number; ly: number }[] } {
@@ -362,12 +329,12 @@ export class AnalyticsInsights implements OnDestroy {
     return { max, ticks: Array.from({ length: 5 }, (_, i) => ({ pct: (i / 4) * 100, label: String(step * i) })) };
   }
 
-  uptimeClass(v: number | null): string {
-    return v === null ? '' : v >= 97 ? 'good' : v >= 95 ? 'fair' : 'poor';
+  uptimeClass(v: number): string {
+    return v >= 97 ? 'good' : v >= 95 ? 'fair' : 'poor';
   }
 
-  coverageClass(v: number | null): string {
-    return v === null ? '' : v >= 90 ? 'good' : v >= 85 ? 'fair' : 'poor';
+  coverageClass(v: number): string {
+    return v >= 90 ? 'good' : v >= 85 ? 'fair' : 'poor';
   }
 
   // ===== Zone cards =====
@@ -390,7 +357,7 @@ export class AnalyticsInsights implements OnDestroy {
 
   openBatteryAlert(): void {
     const rows = this.a.lowBattery;
-    this.list = { title: 'Low battery tags', note: `${rows.length} tags are below ${LOW_BATTERY}% battery. Replace them before they stop reporting.`, rows };
+    this.list = { title: 'Low battery tags', note: `${rows.length} tags are below 20% battery. Replace them before they stop reporting.`, file: 'Low_Battery_Tags', rows, extra: 'battery' };
   }
 
   exportListRequest = (): ExportRequest<InsightsLowBattery> => {
@@ -438,7 +405,6 @@ export class AnalyticsInsights implements OnDestroy {
       this.preset = 'custom';
       this.from = v.from;
       this.to = v.to;
-      this.load(true);
     } else this.setPreset(v.preset);
     this.menuOpen = '';
     this.showToast(`View "${v.name}" applied.`);
@@ -452,8 +418,38 @@ export class AnalyticsInsights implements OnDestroy {
 
   // ===== Export =====
 
-  private scopeText(): string {
-    return [this.site || 'All sites', this.assetType || 'All asset types', this.tech || 'All technologies', this.rangeLabel].join(' · ');
+  export(kind: 'xlsx' | 'csv'): void {
+    this.menuOpen = '';
+    const a = this.a;
+    const scope = [this.site || 'All sites', this.assetType || 'All asset types', this.tech || 'All technologies', this.rangeLabel].join(' · ');
+    const sites = a.sites.map((s) => ({ Site: s.name, 'Uptime %': +s.uptime.toFixed(1), Devices: s.devices, Alerts: s.alerts, 'Location Coverage %': +s.coverage.toFixed(1) }));
+    if (kind === 'csv') {
+      const book = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(book, XLSX.utils.json_to_sheet(sites), 'Sites');
+      XLSX.writeFile(book, `IoT_Analytics_Sites_${TODAY}.csv`, { bookType: 'csv' });
+      return;
+    }
+    const book = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(book, XLSX.utils.json_to_sheet([
+      { Metric: 'Scope', Value: scope },
+      { Metric: 'Average Device Uptime %', Value: +a.kpi.uptime.toFixed(1) },
+      { Metric: 'Location Coverage %', Value: +a.kpi.coverage.toFixed(1) },
+      { Metric: 'Telemetry Events', Value: Math.round(a.kpi.events) },
+      { Metric: 'Alert Resolution %', Value: +a.kpi.resolution.toFixed(1) },
+    ]), 'Summary');
+    XLSX.utils.book_append_sheet(book, XLSX.utils.json_to_sheet(a.days.map((d, i) => ({
+      Date: d, Online: a.connectivity.online[i], Warning: a.connectivity.warning[i], Offline: a.connectivity.offline[i],
+      'Temperature °C': a.telemetry.temperature[i], 'Vibration mm/s': a.telemetry.vibration[i], 'Energy kWh': a.telemetry.energy[i],
+    }))), 'Daily');
+    XLSX.utils.book_append_sheet(book, XLSX.utils.json_to_sheet(HEALTHS.map((h) => ({ Health: h, Devices: a.health[h] }))), 'Device Health');
+    XLSX.utils.book_append_sheet(book, XLSX.utils.json_to_sheet(a.alerts.map((x) => ({ Category: x.category, Alerts: x.count }))), 'Alerts');
+    XLSX.utils.book_append_sheet(book, XLSX.utils.json_to_sheet(sites), 'Sites');
+    XLSX.utils.book_append_sheet(book, XLSX.utils.json_to_sheet(this.weekdays.map((day, d) => {
+      const row: Record<string, string | number> = { Day: day };
+      a.heat.forEach((r, b) => (row[this.bucketRange(b)] = r[d]));
+      return row;
+    })), 'Movement');
+    XLSX.writeFile(book, `IoT_Analytics_${TODAY}.xlsx`);
   }
 
   /** Exports the Sites summary table for the current filters. */

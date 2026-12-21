@@ -1,6 +1,7 @@
 import { Component, EventEmitter, Input, Output, inject } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { Building2, ChevronDown, ChevronRight, ChevronsDownUp, ChevronsUpDown, Grid3x3, Layers, LucideAngularModule, LucideIconData, MapPin, Search, X } from 'lucide-angular';
+import { SiteScopeService } from 'shared-ui';
 import { LocationType, OrgLocation } from '../organization.model';
 import { OrganizationService } from '../organization.service';
 
@@ -28,6 +29,8 @@ export class LocationTree {
   @Output() selectedChange = new EventEmitter<string | null>();
 
   private readonly service = inject(OrganizationService);
+  /** Site chosen in the header */
+  private readonly siteScope = inject(SiteScopeService);
   readonly icons = { Building2, ChevronDown, ChevronRight, ChevronsDownUp, ChevronsUpDown, MapPin, Search, X };
 
   rootOpen = true;
@@ -44,6 +47,8 @@ export class LocationTree {
     const walk = (parent: string | null, depth: number) => {
       for (const node of this.service.childrenOf(parent)) {
         if (keep && !keep.has(node.code)) continue;
+        // Top-level locations of other sites stay out of the tree
+        if (parent === null && !this.siteScope.matches(node.name)) continue;
         const hasChildren = this.service.childrenOf(node.code).length > 0;
         out.push({ node, depth, hasChildren });
         if (hasChildren && (keep || this.expanded.has(node.code))) walk(node.code, depth + 1);

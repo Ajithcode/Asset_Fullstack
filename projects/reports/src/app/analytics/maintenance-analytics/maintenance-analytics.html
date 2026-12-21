@@ -84,7 +84,7 @@
     <section class="widget span-2" id="ma-cost">
       <header class="widget__head">
         <lucide-icon class="widget__grip" [img]="icons.GripVertical" [size]="16" />
-        <h2>Maintenance Cost Trend <span class="widget__info" title="Monthly work order cost in AED: planned (preventive + inspection), corrective and emergency."><lucide-icon [img]="icons.Info" [size]="14" /></span></h2>
+        <h2>Maintenance Cost Trend <span class="widget__info" title="Monthly work order cost in INR: planned (preventive + inspection), corrective and emergency."><lucide-icon [img]="icons.Info" [size]="14" /></span></h2>
         <ra-menu label="Maintenance Cost Trend actions" (select)="widgetAction($event, 'cost', 'Maintenance Cost Trend', costTpl)" />
       </header>
       <div class="widget__body"><ng-container [ngTemplateOutlet]="costTpl" /></div>

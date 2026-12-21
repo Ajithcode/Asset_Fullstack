@@ -4,44 +4,57 @@
  */
 const HOST = 'http://localhost';
 
+/**
+ * Per-site runtime config (public/config.json, loaded before the app starts, see src/app/runtime-config): dataMode,
+ * apiBaseUrl and authMode come from it. Without apiBaseUrl every service keeps its default localhost port below.
+ */
+const rc = (globalThis as { __A360_CONFIG__?: { dataMode?: string; apiBaseUrl?: string; authMode?: string } }).__A360_CONFIG__ ?? {};
+const gateway = typeof rc.apiBaseUrl === 'string' && rc.apiBaseUrl.trim() ? rc.apiBaseUrl.trim().replace(/\/+$/, '') + '/' : '';
+/** Service URL: the configured gateway for every service, or the service's own local port. */
+const svc = (port: number) => gateway || `${HOST}:${port}/`;
+
 export const environment = {
   production: false,
-  apiUrl: `${HOST}:5039/`,
-  reportsApiUrl: `${HOST}:5480/`,
+  /** 'mock' = the shared sample dataset (sales demo); 'api' = backend data only, empty states, no mock fallback. */
+  dataMode: (rc.dataMode === 'api' ? 'api' : 'mock') as 'mock' | 'api',
+  /** 'backend' = the app's own sign-in; 'overlay' = a site-specific sign-in on top (config.json). */
+  authMode: (rc.authMode === 'overlay' ? 'overlay' : 'backend') as 'overlay' | 'backend',
+  apiUrl: svc(5039),
+  reportsApiUrl: svc(5480),
 
   // UserAccount service: sign-in through the gateway (5296); its own port 5018 is not published by docker-compose.local.yml
-  authApiUrl: `${HOST}:5296/`,
-  userAccountApiUrl: `${HOST}:5296/`,
-  usersApiUrl: `${HOST}:5296/`,
+  authApiUrl: svc(5296),
+  userAccountApiUrl: svc(5296),
+  usersApiUrl: svc(5296),
   // Media service (5300): file uploads
-  mediaApiUrl: `${HOST}:5300/`,
+  mediaApiUrl: svc(5300),
   // Asset service (5401)
-  assetApiUrl: `${HOST}:5401/`,
-  assetRegistrationApiUrl: `${HOST}:5401/`,
+  assetApiUrl: svc(5401),
+  assetRegistrationApiUrl: svc(5401),
   // Master-data dropdowns (api/master-data/...) are served by Master Data (5500), not the Asset service
-  assetMasterDataApiUrl: `${HOST}:5500/`,
-  assetDashboardApiUrl: `${HOST}:5401/`,
+  assetMasterDataApiUrl: svc(5500),
+  assetDashboardApiUrl: svc(5401),
   // Inspection service (5410)
-  inspectionApiUrl: `${HOST}:5410/`,
+  inspectionApiUrl: svc(5410),
   // EventLog service: only reached through the gateway (5296)
-  eventLogApiUrl: `${HOST}:5296/`,
+  eventLogApiUrl: svc(5296),
   // Maintenance service (5430)
-  maintenanceApiUrl: `${HOST}:5430/`,
+  maintenanceApiUrl: svc(5430),
   // WIP / Operations service (5440)
-  wipApiUrl: `${HOST}:5440/`,
+  wipApiUrl: svc(5440),
   // Workflows service (5450)
-  workflowsApiUrl: `${HOST}:5450/`,
+  workflowsApiUrl: svc(5450),
   // Administration (5460) / Master Data (5500)
-  administrationApiUrl: `${HOST}:5460/`,
-  masterDataApiUrl: `${HOST}:5500/`,
+  administrationApiUrl: svc(5460),
+  masterDataApiUrl: svc(5500),
   // Dashboard service (5470)
-  dashboardApiUrl: `${HOST}:5470/`,
+  dashboardApiUrl: svc(5470),
   // Report Analytics service (5480)
-  reportAnalyticsApiUrl: `${HOST}:5480/`,
+  reportAnalyticsApiUrl: svc(5480),
   // Tracking & IoT service (5490)
-  trackingApiUrl: `${HOST}:5490/`,
+  trackingApiUrl: svc(5490),
   // Project / site-hierarchy endpoints: gateway
-  projectApiUrl: `${HOST}:5296/`,
+  projectApiUrl: svc(5296),
 
   supportEmail: 'support@assets360.com',
   clientId: 'CLT-1001',

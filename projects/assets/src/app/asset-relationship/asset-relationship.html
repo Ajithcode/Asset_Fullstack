@@ -71,14 +71,13 @@
     <label class="field field--inline">
       <span class="field-label">Relationship View</span>
       <select class="control" [(ngModel)]="viewFilter">
-        <option value="">Select Relationship View</option>
+        <option value="all">All Relationships</option>
         <option *ngFor="let t of relTypes" [value]="t">{{ t }}</option>
       </select>
     </label>
     <label class="field field--inline">
       <span class="field-label">Layout</span>
       <select class="control" [(ngModel)]="layout">
-        <option value="" disabled>Select Layout</option>
         <option value="hierarchical">Hierarchical</option>
         <option value="horizontal">Horizontal</option>
       </select>
@@ -121,8 +120,8 @@
         </button>
       </div>
 
-      <p *ngIf="!dg || (active && loading)" class="empty-line">Loading relationships…</p>
-      <div class="diagram-scroll" *ngIf="dg && !(active && loading)">
+      <p *ngIf="!dg" class="empty-line">Loading relationships…</p>
+      <div class="diagram-scroll" *ngIf="dg">
         <div class="diagram" [style.width.px]="dg.width" [style.height.px]="dg.height">
           <svg class="edges" [attr.width]="dg.width" [attr.height]="dg.height" aria-hidden="true">
             <defs>
@@ -241,11 +240,11 @@
         <input type="search" [(ngModel)]="search" placeholder="Search related assets..." aria-label="Search related assets" />
       </label>
       <select class="control control--sm" [(ngModel)]="typeFilter" aria-label="Relationship type">
-        <option value="">Select Relationship Type</option>
+        <option value="all">All Relationship Types</option>
         <option *ngFor="let t of relTypes" [value]="t">{{ t }}</option>
       </select>
       <select class="control control--sm" [(ngModel)]="statusFilter" aria-label="Status">
-        <option value="">Select Status</option>
+        <option value="all">All Status</option>
         <option *ngFor="let s of statuses" [value]="s">{{ s }}</option>
       </select>
       <div class="view-toggle" role="group" aria-label="View">
@@ -347,7 +346,7 @@
       <label class="field">
         <span class="field-label">Related Asset <em>*</em></span>
         <select class="control" [(ngModel)]="form.tag" name="tag">
-          <option value="" disabled>Select Asset</option>
+          <option value="" disabled>Select an asset</option>
           <option *ngFor="let a of assetOptions" [value]="a.tag">{{ a.tag }} - {{ a.name }}</option>
         </select>
       </label>
@@ -355,49 +354,46 @@
         <label class="field">
           <span class="field-label">Relationship Type <em>*</em></span>
           <select class="control" [(ngModel)]="form.type" name="type">
-            <option value="" disabled>Select Relationship Type</option>
             <option *ngFor="let t of relTypes" [value]="t">{{ t }}</option>
           </select>
         </label>
-        <label *ngIf="!apiMode" class="field">
+        <label class="field">
           <span class="field-label">Direction <em>*</em></span>
           <select class="control" [(ngModel)]="form.direction" name="direction">
-            <option value="" disabled>Select Direction</option>
             <option *ngFor="let d of directions" [value]="d">{{ d }}</option>
           </select>
         </label>
-        <label *ngIf="!apiMode" class="field">
+        <label class="field">
           <span class="field-label">Since Date <em>*</em></span>
           <input type="date" class="control" [(ngModel)]="form.since" name="since" />
         </label>
-        <label *ngIf="!apiMode" class="field">
+        <label class="field">
           <span class="field-label">To Date</span>
           <input type="date" class="control" [(ngModel)]="form.to" name="to" />
         </label>
-        <label *ngIf="!apiMode" class="field">
+        <label class="field">
           <span class="field-label">Status</span>
           <select class="control" [(ngModel)]="form.status" name="status">
-            <option value="" disabled>Select Status</option>
             <option *ngFor="let s of statuses" [value]="s">{{ s }}</option>
           </select>
         </label>
-        <label *ngIf="!apiMode" class="field">
+        <label class="field">
           <span class="field-label">Reference</span>
           <input type="text" class="control" [(ngModel)]="form.reference" name="reference" placeholder="e.g. Installation Drawing" maxlength="100" />
         </label>
       </div>
-      <label *ngIf="!apiMode" class="field">
+      <label class="field">
         <span class="field-label">Description</span>
         <textarea class="control" rows="2" [(ngModel)]="form.description" name="description" maxlength="300"></textarea>
       </label>
-      <label *ngIf="!apiMode" class="field">
+      <label class="field">
         <span class="field-label">Remarks</span>
         <textarea class="control" rows="2" [(ngModel)]="form.remarks" name="remarks" maxlength="300"></textarea>
       </label>
       <p *ngIf="formError" class="form-error" role="alert">{{ formError }}</p>
       <div class="modal-foot">
         <button type="button" class="btn btn-outline" (click)="formOpen = false">Cancel</button>
-        <button type="submit" class="btn btn-primary" [disabled]="saving">{{ saving ? 'Saving…' : editingId !== null ? 'Save Changes' : 'Add Relationship' }}</button>
+        <button type="submit" class="btn btn-primary">{{ editingId !== null ? 'Save Changes' : 'Add Relationship' }}</button>
       </div>
     </form>
   </div>
@@ -415,7 +411,7 @@
     </div>
     <div class="modal-foot">
       <button type="button" class="btn btn-outline" (click)="removeIds = null">Cancel</button>
-      <button type="button" class="btn btn-danger" [disabled]="saving" (click)="confirmRemove()">Remove</button>
+      <button type="button" class="btn btn-danger" (click)="confirmRemove()">Remove</button>
     </div>
   </div>
 </div>

@@ -105,7 +105,7 @@
 
   <div class="field" [class.invalid]="errors.approvalLimit">
     <label for="rd-limit">
-      Approval Limit (AED)
+      Approval Limit (INR)
       <lucide-icon class="rd-info" [img]="icons.Info" [size]="13" title="Highest amount this role can approve. Larger requests escalate."></lucide-icon>
     </label>
     <input id="rd-limit" name="limit" type="number" min="0" step="1000" [(ngModel)]="role.approvalLimit" (ngModelChange)="changed.emit()" />

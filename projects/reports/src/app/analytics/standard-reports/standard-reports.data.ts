@@ -17,7 +17,7 @@ export function defaultReportPeriod(): ReportPeriod {
     end: localIsoDay(new Date(now.getFullYear(), now.getMonth() + 1, 0)),
     startTime: null,
     endTime: null,
-    timeZone: DEFAULT_TIME_ZONE
+    timeZone: 'Asia/Kolkata'
   };
 }
 
@@ -35,6 +35,14 @@ export type ReportFormat = 'PDF' | 'Excel' | 'CSV';
 export const SR_STATUSES: ReportStatus[] = ['Ready', 'Scheduled', 'Needs review', 'Draft'];
 export const SR_SCHEDULE_FREQUENCIES: ReportFrequency[] = ['Daily', 'Weekly', 'Monthly', 'Quarterly'];
 export const SR_FORMATS: ReportFormat[] = ['PDF', 'Excel', 'CSV'];
+
+export const SR_TIME_ZONES = [
+  { value: 'Asia/Kolkata', label: 'Asia/Kolkata (IST)' },
+  { value: 'Europe/London', label: 'Europe/London (GMT)' },
+  { value: 'Asia/Singapore', label: 'Asia/Singapore (SGT)' },
+  { value: 'America/New_York', label: 'America/New_York (ET)' },
+  { value: 'UTC', label: 'UTC' }
+];
 
 export interface ReportPeriod {
   start: string;

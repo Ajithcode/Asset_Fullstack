@@ -1,0 +1,236 @@
+<div class="page">
+  <div class="seg view-switch" role="tablist" aria-label="Work order">
+    <button type="button" role="tab" [class.on]="view() === 'closure'" [attr.aria-selected]="view() === 'closure'" (click)="view.set('closure')">WO-0004 · Closure</button>
+    <button type="button" role="tab" [class.on]="view() === 'review'" [attr.aria-selected]="view() === 'review'" (click)="view.set('review')">WO-0012 · Approval Review</button>
+  </div>
+
+  <!-- Both views stay alive so their unsaved state survives switching -->
+  <div [hidden]="view() !== 'closure'">
+    <div class="mk">
+      <mk-wo-header [active]="tab()" dateLabel="Actual Completion" [statusText]="statusText()" (tabChange)="tab.set($event)">
+        <button type="button" class="btn btn-accent-outline" (click)="print()"><lucide-icon [img]="icons.Printer" [size]="18" />Print Report</button>
+        <button type="button" class="btn btn-accent-outline" (click)="exportCsv()"><lucide-icon [img]="icons.Download" [size]="18" />Export</button>
+        <span class="menu-anchor">
+          <button type="button" class="btn btn-accent-outline kebab" aria-label="More actions" (click)="menuOpen.set(!menuOpen())"><lucide-icon [img]="icons.EllipsisVertical" [size]="18" /></button>
+          @if (menuOpen()) {
+            <div class="menu">
+              <button type="button" (click)="copyNumber()">Copy work order number</button>
+              <button type="button" (click)="menuOpen.set(false); tab.set('History')">View history</button>
+              <a class="menu-link" [routerLink]="checklistLink">Open Tasks / Checklist</a>
+            </div>
+          }
+        </span>
+      </mk-wo-header>
+
+      @switch (tab()) {
+        @case ('Overview') {
+          <div class="row" style="grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr)">
+            <mk-card title="Work Order Overview" [icon]="icons.ClipboardList">
+              <dl class="kvs">
+                <dt>Work Order</dt><dd>{{ wo.header.no }} – {{ wo.header.title }}</dd>
+                <dt>Asset</dt><dd>{{ wo.header.asset }} ({{ wo.header.assetName }})</dd>
+                <dt>Location</dt><dd>{{ wo.header.location }}</dd>
+                <dt>Type / Priority</dt><dd>{{ wo.header.type }} · {{ wo.header.priority }}</dd>
+                <dt>Technician</dt><dd>{{ wo.header.technician }} ({{ wo.header.assignedTo }})</dd>
+                <dt>Planned Start</dt><dd>{{ wo.header.plannedStart }}</dd>
+                <dt>Actual Completion</dt><dd>{{ wo.header.actualCompletion }}</dd>
+                <dt>Work Outcome</dt><dd>{{ form.outcome }}</dd>
+                <dt>Work Performed</dt><dd>{{ form.performed }}</dd>
+              </dl>
+            </mk-card>
+            <mk-card title="Progress &amp; Cost" [icon]="icons.Coins">
+              <div class="between"><span>Checklist completion</span><strong>{{ pct(tasks().completion, 0) }}</strong></div>
+              <div class="bar bar--green" style="margin: 8px 0 14px"><span [style.width.%]="tasks().completion"></span></div>
+              <dl class="kvs">
+                <dt>Estimated Cost</dt><dd>{{ inr(wo.estimatedCost(), 2) }}</dd>
+                <dt>Actual Cost</dt><dd><strong>{{ inr(wo.actualCost(), 2) }}</strong></dd>
+                <dt>Variance</dt><dd [class.t-good]="wo.actualCost() <= wo.estimatedCost()" [class.t-bad]="wo.actualCost() > wo.estimatedCost()">{{ inr(wo.actualCost() - wo.estimatedCost(), 2) }}</dd>
+                <dt>Status</dt><dd>{{ statusText() }}</dd>
+              </dl>
+            </mk-card>
+          </div>
+        }
+        @case ('History') {
+          <mk-card title="Work Order History" [icon]="icons.Clock" [note]="'(' + history().length + ' events)'">
+            <ul class="vtl">
+              @for (e of history(); track $index) {
+                <li class="done">
+                  <span class="vtl-dot"><lucide-icon [img]="icons.CircleCheck" [size]="14" /></span>
+                  <div><strong>{{ e.title }}</strong><span class="cell-sub">{{ e.at }} · {{ e.by }}</span>@if (e.note) { <span class="hist-note">{{ e.note }}</span> }</div>
+                </li>
+              }
+            </ul>
+          </mk-card>
+        }
+        @case ('Attachments') {
+          <mk-card title="Attachments" [icon]="icons.Paperclip" [note]="'(' + docs().length + ')'">
+            <div card-actions><button type="button" class="btn btn-primary btn-sm" (click)="docInput.click()"><lucide-icon [img]="icons.CloudUpload" [size]="16" />Add Attachment</button></div>
+            <div class="table-scroll">
+              <table class="tbl">
+                <thead><tr><th>File</th><th>Type</th><th class="num">Size</th><th></th></tr></thead>
+                <tbody>
+                  @for (d of docs(); track d.id) {
+                    <tr>
+                      <td><span class="inline"><lucide-icon [img]="isImage(d.name) ? icons.Image : icons.FileText" [size]="18" class="t-accent" />{{ d.name }}</span></td>
+                      <td>{{ isImage(d.name) ? 'Image' : 'Document' }}</td>
+                      <td class="num">{{ fileSize(d.size) }}</td>
+                      <td class="right"><button type="button" class="icon-btn" [attr.aria-label]="'Remove ' + d.name" (click)="removeDoc(d)"><lucide-icon [img]="icons.X" [size]="16" /></button></td>
+                    </tr>
+                  } @empty { <tr><td colspan="4" class="empty">No attachments yet.</td></tr> }
+                </tbody>
+              </table>
+            </div>
+          </mk-card>
+        }
+        @default {
+          <div class="row" style="grid-template-columns: minmax(0, 1.75fr) minmax(0, 1fr)">
+            <div class="stack">
+              <!-- Work completion form -->
+              <mk-card title="Work Completion &amp; Closure" [icon]="icons.ClipboardList">
+                <div card-actions><button type="button" class="link" (click)="resetForm()">Reset</button></div>
+                <div class="completion">
+                  <div class="stack gap-sm">
+                    <label class="field">
+                      <span class="field-label">Completion Date &amp; Time <span class="req">*</span></span>
+                      <input class="control" type="datetime-local" [class.invalid]="submitted && !form.completedAt" [(ngModel)]="form.completedAt" />
+                      @if (submitted && !form.completedAt) { <span class="field-error">Completion date and time is required.</span> }
+                    </label>
+                    <label class="field">
+                      <span class="field-label">Total Downtime</span>
+                      <div class="input-icon"><lucide-icon [img]="icons.Clock" [size]="16" /><input class="control" [(ngModel)]="form.downtime" /></div>
+                    </label>
+                    <label class="field">
+                      <span class="field-label">Work Outcome <span class="req">*</span></span>
+                      <div class="input-icon">
+                        <lucide-icon [img]="icons.CircleCheck" [size]="16" class="t-good" />
+                        <select class="control" [class.invalid]="submitted && !form.outcome" [(ngModel)]="form.outcome">
+                          <option value="">Select outcome</option>
+                          @for (o of outcomes; track o) { <option [value]="o">{{ o }}</option> }
+                        </select>
+                      </div>
+                      @if (submitted && !form.outcome) { <span class="field-error">Select the work outcome.</span> }
+                    </label>
+                  </div>
+                  <div class="stack gap-sm">
+                    <label class="field">
+                      <span class="field-label">Work Performed (Summary) <span class="req">*</span></span>
+                      <textarea class="control area" rows="4" [class.invalid]="submitted && !form.performed.trim()" [(ngModel)]="form.performed"></textarea>
+                      @if (submitted && !form.performed.trim()) { <span class="field-error">Describe the work performed.</span> }
+                    </label>
+                    <label class="field">
+                      <span class="field-label">Completion Remarks</span>
+                      <textarea class="control area" rows="2" [(ngModel)]="form.remarks"></textarea>
+                    </label>
+                  </div>
+                </div>
+              </mk-card>
+
+              <!-- Task summary from the shared checklist -->
+              <mk-card title="Task Completion Summary" [icon]="icons.ClipboardCheck">
+                <div card-actions><a class="link" [routerLink]="checklistLink">Open checklist</a></div>
+                <div class="task-tiles">
+                  <div class="task-tile"><lucide-icon class="t-good" [img]="icons.CircleCheck" [size]="34" /><div><strong>{{ tasks().total }}</strong><span>Total Tasks</span></div></div>
+                  <div class="task-tile"><lucide-icon class="t-good" [img]="icons.CircleCheck" [size]="34" /><div><strong>{{ tasks().completed }}</strong><span>Completed</span></div></div>
+                  <div class="task-tile"><lucide-icon class="t-warn" [img]="icons.CirclePause" [size]="34" /><div><strong>{{ tasks().inProgress }}</strong><span>Partially Completed</span></div></div>
+                  <div class="task-tile"><lucide-icon class="t-bad" [img]="icons.CircleX" [size]="34" /><div><strong>{{ tasks().pending }}</strong><span>Not Completed</span></div></div>
+                  <div class="task-tile completion-tile" [class.warn]="tasks().completion < 100"><div><strong>{{ pct(tasks().completion, 0) }}</strong><span>Completion</span></div></div>
+                </div>
+                @if (tasks().requiredOpen) {
+                  <p class="note note--warn small-note">{{ tasks().requiredOpen }} required checklist item(s) still open – the work order cannot be closed until they are completed.</p>
+                }
+              </mk-card>
+
+              <!-- Final cost from the shared work order store -->
+              <mk-card title="Cost Summary (Final)" [icon]="icons.Coins">
+                <div class="cost-tiles">
+                  <div class="cost-tile"><lucide-icon [img]="icons.Users" [size]="28" /><div><span>Labor Cost</span><strong>{{ inr(wo.laborTotal(), 2) }}</strong></div></div>
+                  <div class="cost-tile"><lucide-icon [img]="icons.Package" [size]="28" /><div><span>Spare Parts / Materials</span><strong>{{ inr(wo.materialsCost(), 2) }}</strong></div></div>
+                  <div class="cost-tile"><lucide-icon [img]="icons.Cog" [size]="28" /><div><span>Other Cost</span><strong>{{ inr(wo.otherTotal(), 2) }}</strong></div></div>
+                  <div class="cost-tile total"><lucide-icon [img]="icons.Coins" [size]="28" /><div><span>Total Actual Cost</span><strong>{{ inr(wo.actualCost(), 2) }}</strong></div></div>
+                </div>
+              </mk-card>
+
+              <!-- Closure documents -->
+              <mk-card title="Closure Documents" [icon]="icons.Paperclip">
+                <div class="docs">
+                  @for (d of docs(); track d.id) {
+                    <div class="doc">
+                      <span class="doc-icon" [class.img]="isImage(d.name)"><lucide-icon [img]="isImage(d.name) ? icons.Image : icons.FileText" [size]="22" /></span>
+                      <div class="doc-text"><span class="doc-name" [title]="d.name">{{ d.name }}</span><span class="cell-sub">({{ fileSize(d.size) }})</span></div>
+                      <button type="button" class="icon-btn doc-remove" [attr.aria-label]="'Remove ' + d.name" (click)="removeDoc(d)"><lucide-icon [img]="icons.X" [size]="14" /></button>
+                    </div>
+                  }
+                  <button type="button" class="doc doc-add" (click)="docInput.click()"><lucide-icon [img]="icons.CloudUpload" [size]="22" />Add Attachment</button>
+                </div>
+              </mk-card>
+            </div>
+
+            <div class="stack">
+              <!-- Approval workflow -->
+              <mk-card title="Approval Workflow" [icon]="icons.Network">
+                <ul class="vtl workflow">
+                  @for (s of workflow(); track s.step) {
+                    <li [class.done]="s.state === 'done'" [class.current]="s.state === 'current'">
+                      <span class="vtl-dot">@if (s.state === 'done') { <lucide-icon [img]="icons.CircleCheck" [size]="14" /> }</span>
+                      <div class="wf-step"><strong>{{ s.step }}</strong><span class="cell-sub">{{ s.at || (s.state === 'current' ? 'Awaiting action' : 'Not started') }}</span></div>
+                      <span class="avatar">{{ initials(s.name) }}</span>
+                      <div class="wf-person"><strong>{{ s.name }}</strong><span class="cell-sub">{{ s.role }}</span></div>
+                    </li>
+                  }
+                </ul>
+              </mk-card>
+
+              <!-- Closure details -->
+              <mk-card title="Closure Details" [icon]="icons.FileText">
+                <dl class="closure-kv">
+                  <dt>Closure Status</dt>
+                  <dd>
+                    @switch (state()) {
+                      @case ('closed') { <span class="pill pill--green">Closed</span> }
+                      @case ('reopened') { <span class="pill pill--red">Reopened</span> }
+                      @default { <span class="pill pill--amber">Pending Approval</span> }
+                    }
+                  </dd>
+                  <dt>Closed By</dt><dd><lucide-icon [img]="icons.User" [size]="16" />{{ state() === 'closed' ? 'Aarav Mehta (Maintenance Manager)' : '–' }}</dd>
+                  <dt>Closed On</dt><dd><lucide-icon [img]="icons.CalendarDays" [size]="16" />{{ closedAt() || '–' }}</dd>
+                  <dt>Closure Type</dt><dd><lucide-icon [img]="icons.BadgeCheck" [size]="16" />Completion</dd>
+                  <dt>Final Remarks</dt><dd><lucide-icon [img]="icons.MessageSquare" [size]="16" />{{ finalRemarks() || '–' }}</dd>
+                </dl>
+              </mk-card>
+
+              @if (reopenOpen()) {
+                <div class="card reopen">
+                  <label class="field">
+                    <span class="field-label">Reason for reopening <span class="req">*</span></span>
+                    <textarea class="control area" rows="2" [class.invalid]="reopenSubmitted && !reopenReason.trim()" [(ngModel)]="reopenReason"></textarea>
+                    @if (reopenSubmitted && !reopenReason.trim()) { <span class="field-error">Enter the reason for reopening.</span> }
+                  </label>
+                  <div class="inline" style="justify-content: flex-end">
+                    <button type="button" class="btn btn-outline btn-sm" (click)="reopenOpen.set(false)">Cancel</button>
+                    <button type="button" class="btn btn-primary btn-sm" (click)="confirmReopen()">Reopen</button>
+                  </div>
+                </div>
+              }
+
+              <div class="closure-actions">
+                @if (state() === 'reopened') {
+                  <button type="button" class="btn btn-accent-outline" (click)="markCompleted()"><lucide-icon [img]="icons.CircleCheck" [size]="18" />Submit Completion</button>
+                } @else {
+                  <button type="button" class="btn btn-accent-outline" [disabled]="reopenOpen()" (click)="openReopen()"><lucide-icon [img]="icons.RotateCcw" [size]="18" />Reopen Work Order</button>
+                }
+                <button type="button" class="btn btn-primary" [disabled]="state() !== 'pending'" (click)="closeAndArchive()"><lucide-icon [img]="icons.Archive" [size]="18" />Close &amp; Archive</button>
+              </div>
+            </div>
+          </div>
+        }
+      }
+      <input #docInput type="file" multiple hidden (change)="addDocs($event)" />
+    </div>
+  </div>
+
+  <div [hidden]="view() !== 'review'">
+    <mnt-approval-review />
+  </div>
+</div>
+
+<mk-toast />

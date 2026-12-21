@@ -6,7 +6,7 @@ import {
   ArrowUp, Bookmark, ChartColumn, CircleCheck, ClipboardList, FileText, GitCompareArrows, LucideAngularModule, LucideIconData,
   RefreshCw, Repeat, ShieldCheck, TriangleAlert, Upload, Wrench
 } from 'lucide-angular';
-import { AnalyticsPage, exportTable, isExportAction, percent, tablesRequest } from '../shared/analytics-common';
+import { AnalyticsPage, downloadCsv, percent } from '../shared/analytics-common';
 import {
   AnalyticsApiService, AnalyticsGroup, AnalyticsQuery, KpiDto, apiMessage, filterValue, optionLabels, periodQuery, previousQuery, viewDates
 } from '../shared/analytics-api.service';
@@ -149,6 +149,11 @@ export class InspectionAnalyticsPage extends AnalyticsPage {
     };
   }
 
+  /** The header's site changed: reload for it. */
+  protected override onSiteScopeChange(): void {
+    this.apply();
+  }
+
   /** Reloads every widget from GET api/inspection-analytics/overview (plus the previous period when comparing). */
   apply(): void {
     this.loadSub?.unsubscribe();
@@ -262,12 +267,13 @@ export class InspectionAnalyticsPage extends AnalyticsPage {
 
   // ===== Header actions =====
 
-  /** Page Export (CSV / PDF): open inspection findings + inspector performance in one table (Section column). */
-  exportRequest = () =>
-    tablesRequest({ title: 'Inspection Analytics', fileBase: 'inspection-analytics', filters: this.exportFilters() }, () => {
-      this.exportFindings();
-      this.exportInspectors();
+  /** Excel workbook of every section for the current filters (GET api/inspection-analytics/export). */
+  exportAll(): void {
+    this.api.export(GROUP, this.query).subscribe({
+      next: () => this.notify('Inspection analytics exported.'),
+      error: (err) => this.notify(apiMessage(err, 'Export failed.'))
     });
+  }
 
   /** Save View: POST api/inspection-analytics/views with the current filters. */
   saveNamedView(name: string): void {
@@ -339,7 +345,7 @@ export class InspectionAnalyticsPage extends AnalyticsPage {
 
   exportTrend(): void {
     const v = this.view;
-    exportTable('inspection-completion-trend.csv', ['Month', 'Planned', 'Completed', 'Overdue', 'Completed (previous period)'], this.monthRows(v.planned, v.completed, v.overdue, v.completedPrevious));
+    downloadCsv('inspection-completion-trend.csv', ['Month', 'Planned', 'Completed', 'Overdue', 'Completed (previous period)'], this.monthRows(v.planned, v.completed, v.overdue, v.completedPrevious));
   }
 
   exportSeverity(): void {
@@ -352,12 +358,12 @@ export class InspectionAnalyticsPage extends AnalyticsPage {
   }
 
   exportCategories(): void {
-    exportTable('findings-by-category.csv', ['Category', 'Findings'], this.view.findingTypes.map((t, i) => [t, this.view.byFindingType[i]]));
+    downloadCsv('findings-by-category.csv', ['Category', 'Findings'], this.view.findingTypes.map((t, i) => [t, this.view.byFindingType[i]]));
   }
 
   exportCompliance(): void {
     const v = this.view;
-    exportTable('inspection-compliance.csv', ['Month', 'Compliance %', 'Target %'], this.monthRows(v.rateSeries, v.rateSeries.map(() => v.complianceTarget)));
+    downloadCsv('inspection-compliance.csv', ['Month', 'Compliance %', 'Target %'], this.monthRows(v.rateSeries, v.rateSeries.map(() => v.complianceTarget)));
   }
 
   exportRepeat(): void {

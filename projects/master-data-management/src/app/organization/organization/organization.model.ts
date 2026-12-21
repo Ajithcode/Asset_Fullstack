@@ -1,4 +1,4 @@
-export const ORGANIZATION_TYPES = ['Head Office', 'Legal Entity', 'Subsidiary', 'Branch', 'Division'] as const;
+export const ORGANIZATION_TYPES = ['Parent Company', 'Legal Entity', 'Subsidiary', 'Branch', 'Division'] as const;
 export type OrganizationType = (typeof ORGANIZATION_TYPES)[number];
 export type OrganizationStatus = 'Active' | 'Inactive';
 

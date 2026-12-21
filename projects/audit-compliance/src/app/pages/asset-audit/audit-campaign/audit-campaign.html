@@ -1,0 +1,370 @@
+<div class="mk" (click)="menuCode.set(null)">
+  <mk-crumbs [crumbs]="crumbs" />
+
+  <header class="page-head">
+    <span class="head-icon"><lucide-icon [img]="icons.ClipboardCheck" [size]="30" /></span>
+    <div class="grow">
+      <h1>Audit Campaigns</h1>
+      <p class="subtitle">Plan, schedule and manage asset audit campaigns to verify asset availability, condition and ownership.</p>
+    </div>
+    <div class="head-actions">
+      <button type="button" class="btn btn-primary" (click)="openCreate()"><lucide-icon [img]="icons.Plus" [size]="18" />Create Campaign</button>
+      <button type="button" class="btn btn-line" (click)="templatesOpen.set(true)"><lucide-icon [img]="icons.Files" [size]="17" />Template Library</button>
+      <button type="button" class="btn btn-line" (click)="exportCsv()"><lucide-icon [img]="icons.Download" [size]="17" />Export</button>
+      <button type="button" class="btn btn-line" (click)="settingsOpen.set(true)"><lucide-icon [img]="icons.Settings" [size]="17" />Settings</button>
+    </div>
+  </header>
+
+  <ac-aa-kpis [items]="kpis()" />
+
+  <div>
+    <nav class="aa-tabs" aria-label="Audit campaign views">
+      @for (t of tabs; track t.key) {
+        <button type="button" class="aa-tab" [class.active]="tab() === t.key" (click)="tab.set(t.key)">
+          <lucide-icon [img]="t.icon" [size]="19" />{{ t.label }}
+        </button>
+      }
+    </nav>
+
+    <section class="card tab-card">
+      @switch (tab()) {
+        @case ('campaigns') {
+          <div class="aa-toolbar">
+            <label class="aa-search">
+              <input type="search" placeholder="Search by campaign name or code..." aria-label="Search campaigns" [ngModel]="search()" (ngModelChange)="search.set($event); page.set(1)" />
+              <lucide-icon [img]="icons.Search" [size]="18" />
+            </label>
+            <select class="aa-select" aria-label="Status" [ngModel]="status()" (ngModelChange)="status.set($event); page.set(1)">
+              <option value="All">All Status</option>
+              @for (s of statuses; track s) { <option [value]="s">{{ s }}</option> }
+            </select>
+            <select class="aa-select" aria-label="Location" [ngModel]="location()" (ngModelChange)="location.set($event); page.set(1)">
+              <option value="All">All Locations</option>
+              @for (l of locations; track l) { @if (l !== 'All Locations') { <option [value]="l">{{ l }}</option> } }
+            </select>
+            <select class="aa-select wide" aria-label="Asset category" [ngModel]="category()" (ngModelChange)="category.set($event); page.set(1)">
+              <option value="All">All Asset Categories</option>
+              @for (c of categories; track c) { @if (c !== 'All Assets') { <option [value]="c">{{ c }}</option> } }
+            </select>
+            <label class="period push">
+              <lucide-icon [img]="icons.Calendar" [size]="17" />
+              <select class="aa-select" aria-label="Period" [ngModel]="period()" (ngModelChange)="period.set($event); page.set(1)">
+                @for (p of periods; track p) { <option [value]="p">{{ p }}</option> }
+              </select>
+            </label>
+          </div>
+
+          @if (checked().size) {
+            <div class="bulk">
+              {{ checked().size }} selected
+              <button type="button" class="btn btn-sm btn-line" (click)="exportCsv()">Export selected</button>
+              <button type="button" class="btn btn-sm btn-ghost" (click)="clearChecked()">Clear</button>
+            </div>
+          }
+
+          <div class="table-scroll">
+            <table class="tbl aa-tbl">
+              <thead>
+                <tr>
+                  <th class="chk"><input type="checkbox" aria-label="Select all on page" [checked]="allChecked()" (change)="toggleAll()" /></th>
+                  <th>#</th>
+                  <th>Campaign Code</th>
+                  <th>Campaign Name</th>
+                  <th>Audit Type</th>
+                  <th>Asset Scope</th>
+                  <th>Locations</th>
+                  <th>Start Date</th>
+                  <th>End Date</th>
+                  <th>Progress</th>
+                  <th>Status</th>
+                  <th class="center">Action</th>
+                </tr>
+              </thead>
+              <tbody>
+                @for (c of paged(); track c.code; let i = $index) {
+                  <tr class="clickable" [class.selected]="checked().has(c.code)" (click)="viewCode.set(c.code)">
+                    <td class="chk" (click)="$event.stopPropagation()"><input type="checkbox" [attr.aria-label]="'Select ' + c.code" [checked]="checked().has(c.code)" (change)="toggleCheck(c.code)" /></td>
+                    <td class="idx">{{ pageStart() + i + 1 }}</td>
+                    <td class="code">{{ c.code }}</td>
+                    <td class="name-cell">{{ c.name }}</td>
+                    <td><span class="type-pill" [class]="'type-pill type-pill--' + typeTone(c.type)">{{ c.type }}</span></td>
+                    <td class="scope-cell">{{ c.scope }}</td>
+                    <td class="loc-cell">{{ c.locations }}</td>
+                    <td class="nowrap">{{ date(c.start) }}</td>
+                    <td class="nowrap">{{ date(c.end) }}</td>
+                    <td>
+                      <div class="prog">
+                        <div class="prog-bar"><span [style.width.%]="c.progress" [style.background]="progressColor(c)"></span></div>
+                        <b>{{ c.progress }}%</b>
+                      </div>
+                    </td>
+                    <td><ac-aa-status [value]="c.status" [showIcon]="false" /></td>
+                    <td class="menu-cell act-cell" (click)="$event.stopPropagation()">
+                      <div class="row-actions">
+                        <button type="button" class="icon-btn" [attr.aria-label]="'View ' + c.code" (click)="viewCode.set(c.code)"><lucide-icon [img]="icons.Eye" [size]="18" /></button>
+                        <button type="button" class="icon-btn" [attr.aria-label]="'Edit ' + c.code" (click)="openEdit(c)"><lucide-icon [img]="icons.Pencil" [size]="17" /></button>
+                        <button type="button" class="icon-btn kebab" aria-label="More actions" (click)="menuCode.set(menuCode() === c.code ? null : c.code)"><lucide-icon [img]="icons.EllipsisVertical" [size]="18" /></button>
+                      </div>
+                      @if (menuCode() === c.code) {
+                        <div class="menu">
+                          @if (c.status === 'Planned' || c.status === 'Draft') { <button type="button" (click)="setStatus(c, 'In Progress')">Start campaign</button> }
+                          @if (c.status === 'Draft') { <button type="button" (click)="setStatus(c, 'Planned')">Schedule (Planned)</button> }
+                          @if (c.status === 'In Progress' || c.status === 'Overdue') { <button type="button" (click)="setStatus(c, 'Completed')">Mark completed</button> }
+                          <button type="button" (click)="duplicate(c)">Duplicate</button>
+                          <button type="button" class="danger" (click)="remove(c)">Delete</button>
+                        </div>
+                      }
+                    </td>
+                  </tr>
+                } @empty {
+                  <tr><td colspan="12" class="empty">No campaigns match the filters. <button type="button" class="link" (click)="resetFilters()">Clear filters</button></td></tr>
+                }
+              </tbody>
+            </table>
+          </div>
+          <ac-aa-pager [total]="filtered().length" [sizes]="[5, 10, 25]" [(page)]="page" [(size)]="size" />
+        }
+
+        @case ('tasks') {
+          <div class="aa-toolbar">
+            <label class="aa-search">
+              <input type="search" placeholder="Search tasks, campaigns or auditors..." aria-label="Search tasks" [ngModel]="taskSearch()" (ngModelChange)="taskSearch.set($event)" />
+              <lucide-icon [img]="icons.Search" [size]="18" />
+            </label>
+            <span class="muted push">{{ tasks().length }} tasks across open campaigns</span>
+          </div>
+          <div class="table-scroll">
+            <table class="tbl aa-tbl">
+              <thead><tr><th>Task ID</th><th>Campaign</th><th>Task</th><th>Location</th><th>Auditor</th><th>Due Date</th><th>Progress</th><th>Status</th></tr></thead>
+              <tbody>
+                @for (t of tasks(); track t.id) {
+                  <tr>
+                    <td class="code">{{ t.id }}</td>
+                    <td><span class="code">{{ t.campaign.code }}</span><span class="cell-sub">{{ t.campaign.name }}</span></td>
+                    <td>{{ t.task }}</td>
+                    <td>{{ t.location }}</td>
+                    <td>{{ t.assignee }}</td>
+                    <td class="nowrap">{{ date(t.due) }}</td>
+                    <td><div class="prog"><div class="prog-bar"><span [style.width.%]="t.progress"></span></div><b>{{ t.progress }}%</b></div></td>
+                    <td><ac-aa-status [value]="t.status" [showIcon]="false" /></td>
+                  </tr>
+                } @empty { <tr><td colspan="8" class="empty">No tasks found.</td></tr> }
+              </tbody>
+            </table>
+          </div>
+        }
+
+        @case ('findings') {
+          <div class="table-scroll">
+            <table class="tbl aa-tbl">
+              <thead><tr><th>Finding ID</th><th>Campaign</th><th>Finding</th><th>Severity</th><th>Action</th><th>Owner</th><th>Due Date</th><th>Status</th><th class="center">Update</th></tr></thead>
+              <tbody>
+                @for (f of findings(); track f.id) {
+                  <tr>
+                    <td class="code">{{ f.id }}</td>
+                    <td class="code">{{ f.campaign }}</td>
+                    <td>{{ f.finding }}</td>
+                    <td><ac-aa-status [value]="f.severity" [showIcon]="false" /></td>
+                    <td>{{ f.action }}</td>
+                    <td class="nowrap">{{ f.owner }}</td>
+                    <td class="nowrap">{{ date(f.due) }}</td>
+                    <td><ac-aa-status [value]="f.status" [showIcon]="false" /></td>
+                    <td class="center nowrap">
+                      @if (f.status === 'Open') { <button type="button" class="btn btn-sm btn-line" (click)="setFinding(f, 'In Progress')">Start</button> }
+                      @if (f.status !== 'Resolved') { <button type="button" class="btn btn-sm btn-primary" (click)="setFinding(f, 'Resolved')">Resolve</button> }
+                      @else { <span class="muted">Closed</span> }
+                    </td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        }
+
+        @case ('reports') {
+          <div class="row cols-2">
+            <div>
+              <div class="between"><h3 class="sub-title">Audit Accuracy – Last {{ accuracyLabels().length }} Completed Campaigns</h3>
+                <button type="button" class="btn btn-sm btn-line" (click)="exportReport()"><lucide-icon [img]="icons.Download" [size]="15" />Export</button></div>
+              <ra-cartesian-chart [labels]="accuracyLabels()" [series]="accuracySeries()" kind="bar" [min]="95" [max]="100" [height]="240"
+                [format]="pctFormat" [showValues]="true" [legend]="false" yTitle="Accuracy" ariaLabel="Audit accuracy per campaign" />
+            </div>
+            <div>
+              <h3 class="sub-title">Completed Campaigns</h3>
+              <table class="tbl tbl-compact aa-tbl">
+                <thead><tr><th>Code</th><th>Campaign</th><th>Type</th><th class="num">Accuracy</th></tr></thead>
+                <tbody>
+                  @for (c of completed(); track c.code) {
+                    <tr><td class="code">{{ c.code }}</td><td>{{ c.name }}</td><td>{{ c.type }}</td><td class="num strong">{{ c.accuracy ?? '–' }}%</td></tr>
+                  }
+                </tbody>
+              </table>
+            </div>
+          </div>
+        }
+      }
+    </section>
+  </div>
+
+  <div class="row cols-3 bottom">
+    <section class="card">
+      <h2 class="card-title"><lucide-icon [img]="icons.ChartPie" [size]="22" />Campaign Progress</h2>
+      <div class="progress-wrap">
+        <ra-donut-chart [slices]="progressSlices()" [centerValue]="liveTotal() + ''" centerLabel="Campaigns" [size]="170" [thickness]="30"
+          legend="none" [showPercent]="false" ariaLabel="Campaign progress" />
+        <ul class="legend-list">
+          @for (s of progressSlices(); track s.name) {
+            <li><i [style.background]="s.color"></i><span>{{ s.name }}</span><b>{{ s.value }} ({{ share(s.value) }})</b></li>
+          }
+        </ul>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2 class="card-title"><lucide-icon [img]="icons.ChartNoAxesCombined" [size]="22" />Audit by Type</h2>
+      <ra-cartesian-chart [labels]="typeLabels()" [series]="typeSeries()" kind="bar" [stacked]="true" [showValues]="true" [legend]="false"
+        [height]="220" yTitle="No. of Campaigns" ariaLabel="Campaigns by audit type" />
+    </section>
+
+    <section class="card">
+      <div class="card-head">
+        <h2 class="card-title"><lucide-icon [img]="icons.CalendarDays" [size]="22" />Upcoming Campaigns</h2>
+        <button type="button" class="link view-all" (click)="showAllUpcoming.set(!showAllUpcoming())">{{ showAllUpcoming() ? 'Show Less' : 'View All' }}</button>
+      </div>
+      <ul class="upcoming">
+        @for (c of (showAllUpcoming() ? upcoming() : upcoming().slice(0, 3)); track c.code) {
+          <li>
+            <button type="button" class="link up-name" (click)="viewCode.set(c.code)">{{ c.code }} &nbsp;–&nbsp; {{ c.name }}</button>
+            <span class="date-chip"><lucide-icon [img]="icons.CalendarDays" [size]="16" />{{ date(c.start) }}</span>
+          </li>
+        } @empty { <li class="muted">No upcoming campaigns.</li> }
+      </ul>
+    </section>
+  </div>
+</div>
+
+<!-- Create / edit campaign -->
+@if (formOpen()) {
+  <div class="backdrop" (click)="formOpen.set(false)"></div>
+  <div class="modal" role="dialog" aria-modal="true" [attr.aria-label]="editCode() ? 'Edit campaign' : 'Create campaign'">
+    <div class="drawer-head">
+      <h2 class="grow">{{ editCode() ? 'Edit Campaign ' + editCode() : 'Create Campaign' }}</h2>
+      <button type="button" class="icon-btn" aria-label="Close" (click)="formOpen.set(false)"><lucide-icon [img]="icons.X" [size]="18" /></button>
+    </div>
+    <div class="drawer-body">
+      <div class="form-grid">
+        <label class="field span-2"><span class="field-label">Campaign Name <span class="req">*</span></span>
+          <input class="control" [class.invalid]="formSubmitted() && !form.name.trim()" [(ngModel)]="form.name" placeholder="e.g. Annual Asset Verification – HQ" />
+        </label>
+        <label class="field"><span class="field-label">Audit Type</span>
+          <select class="control" [(ngModel)]="form.type">@for (t of types; track t) { <option [value]="t">{{ t }}</option> }</select>
+        </label>
+        <label class="field"><span class="field-label">Owner</span>
+          <select class="control" [(ngModel)]="form.owner">@for (o of owners; track o) { <option [value]="o">{{ o }}</option> }</select>
+        </label>
+        <label class="field"><span class="field-label">Asset Scope <span class="req">*</span></span>
+          <input class="control" [class.invalid]="formSubmitted() && !form.scope.trim()" [(ngModel)]="form.scope" placeholder="e.g. IT, Office, AV" />
+        </label>
+        <label class="field"><span class="field-label">Locations <span class="req">*</span></span>
+          <input class="control" list="aa-locations" [class.invalid]="formSubmitted() && !form.locations.trim()" [(ngModel)]="form.locations" />
+          <datalist id="aa-locations">@for (l of locations; track l) { <option [value]="l"></option> }</datalist>
+        </label>
+        <label class="field"><span class="field-label">Start Date <span class="req">*</span></span>
+          <input type="date" class="control" [class.invalid]="formSubmitted() && !form.start" [(ngModel)]="form.start" />
+        </label>
+        <label class="field"><span class="field-label">End Date <span class="req">*</span></span>
+          <input type="date" class="control" [class.invalid]="formSubmitted() && (!form.end || form.end < form.start)" [(ngModel)]="form.end" />
+          @if (formSubmitted() && form.end && form.end < form.start) { <span class="field-error">End date must be on or after the start date</span> }
+        </label>
+        <label class="field"><span class="field-label">Status</span>
+          <select class="control" [(ngModel)]="form.status">@for (s of statuses; track s) { <option [value]="s">{{ s }}</option> }</select>
+        </label>
+        <label class="field span-2"><span class="field-label">Notes</span>
+          <textarea class="control" [(ngModel)]="form.notes" placeholder="Instructions for auditors"></textarea>
+        </label>
+      </div>
+    </div>
+    <div class="drawer-foot">
+      <button type="button" class="btn btn-outline" (click)="formOpen.set(false)">Cancel</button>
+      <button type="button" class="btn btn-primary" (click)="saveForm()">{{ editCode() ? 'Save Changes' : 'Create Campaign' }}</button>
+    </div>
+  </div>
+}
+
+<!-- View campaign -->
+@if (viewed(); as v) {
+  <div class="backdrop" (click)="viewCode.set(null)"></div>
+  <div class="modal" role="dialog" aria-modal="true" aria-label="Campaign details">
+    <div class="drawer-head">
+      <h2 class="grow">{{ v.code }} – {{ v.name }}</h2>
+      <button type="button" class="icon-btn" aria-label="Close" (click)="viewCode.set(null)"><lucide-icon [img]="icons.X" [size]="18" /></button>
+    </div>
+    <div class="drawer-body">
+      <dl class="kvs">
+        <dt>Audit Type</dt><dd><span class="type-pill" [class]="'type-pill type-pill--' + typeTone(v.type)">{{ v.type }}</span></dd>
+        <dt>Status</dt><dd><ac-aa-status [value]="v.status" [showIcon]="false" /></dd>
+        <dt>Asset Scope</dt><dd>{{ v.scope }}</dd>
+        <dt>Locations</dt><dd>{{ v.locations }}</dd>
+        <dt>Schedule</dt><dd>{{ date(v.start) }} – {{ date(v.end) }}</dd>
+        <dt>Owner</dt><dd>{{ v.owner }}</dd>
+        <dt>Progress</dt><dd><div class="prog"><div class="prog-bar"><span [style.width.%]="v.progress" [style.background]="progressColor(v)"></span></div><b>{{ v.progress }}%</b></div></dd>
+        @if (v.accuracy !== undefined) { <dt>Audit Accuracy</dt><dd class="strong">{{ v.accuracy }}%</dd> }
+        @if (v.notes) { <dt>Notes</dt><dd>{{ v.notes }}</dd> }
+      </dl>
+    </div>
+    <div class="drawer-foot">
+      <button type="button" class="btn btn-outline" (click)="viewCode.set(null)">Close</button>
+      <button type="button" class="btn btn-primary" (click)="viewCode.set(null); openEdit(v)"><lucide-icon [img]="icons.Pencil" [size]="16" />Edit</button>
+    </div>
+  </div>
+}
+
+<!-- Template library -->
+@if (templatesOpen()) {
+  <div class="backdrop" (click)="templatesOpen.set(false)"></div>
+  <div class="modal" role="dialog" aria-modal="true" aria-label="Template library">
+    <div class="drawer-head">
+      <h2 class="grow">Template Library</h2>
+      <button type="button" class="icon-btn" aria-label="Close" (click)="templatesOpen.set(false)"><lucide-icon [img]="icons.X" [size]="18" /></button>
+    </div>
+    <div class="drawer-body">
+      <ul class="tpl-list">
+        @for (t of templates; track t.name) {
+          <li>
+            <div class="grow">
+              <strong>{{ t.name }}</strong>
+              <span class="type-pill" [class]="'type-pill type-pill--' + typeTone(t.type)">{{ t.type }}</span>
+              <p class="muted">{{ t.description }} · {{ t.scope }} · {{ t.days }} days</p>
+            </div>
+            <button type="button" class="btn btn-sm btn-primary" (click)="openCreate(t)">Use Template</button>
+          </li>
+        }
+      </ul>
+    </div>
+  </div>
+}
+
+<!-- Settings -->
+@if (settingsOpen()) {
+  <div class="backdrop" (click)="settingsOpen.set(false)"></div>
+  <div class="modal modal--sm" role="dialog" aria-modal="true" aria-label="Audit campaign settings">
+    <div class="drawer-head">
+      <h2 class="grow">Campaign Settings</h2>
+      <button type="button" class="icon-btn" aria-label="Close" (click)="settingsOpen.set(false)"><lucide-icon [img]="icons.X" [size]="18" /></button>
+    </div>
+    <div class="drawer-body">
+      <label class="switch"><input type="checkbox" [(ngModel)]="settings.reminders" /><span class="track"></span>Email reminders to auditors</label>
+      <label class="switch"><input type="checkbox" [(ngModel)]="settings.photoEvidence" /><span class="track"></span>Require photo evidence for variances</label>
+      <label class="switch"><input type="checkbox" [(ngModel)]="settings.autoClose" /><span class="track"></span>Auto-close campaigns at 100% progress</label>
+      <label class="field"><span class="field-label">Accuracy tolerance (%)</span>
+        <input type="number" class="control" min="0" max="10" [(ngModel)]="settings.tolerance" />
+      </label>
+    </div>
+    <div class="drawer-foot">
+      <button type="button" class="btn btn-outline" (click)="settingsOpen.set(false)">Cancel</button>
+      <button type="button" class="btn btn-primary" (click)="saveSettings()">Save</button>
+    </div>
+  </div>
+}
+
+<mk-toast />

@@ -1,4 +1,4 @@
-import { Component, EventEmitter, Input, OnChanges, Output, SimpleChanges, inject } from '@angular/core';
+import { Component, EventEmitter, Input, OnChanges, Output, SimpleChanges } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import {
   LucideAngularModule,
@@ -19,8 +19,7 @@ import {
 } from 'lucide-angular';
 import type { AssetComponent } from '../asset-components';
 import { buildMockServiceHistory, type ServiceRecord } from '../component-service-history/component-service-history';
-import { toDocument, type ComponentDocument } from '../component-documents/component-documents';
-import { AssetComponentsService, componentFileTag } from '../asset-components.service';
+import { buildMockDocuments, type ComponentDocument } from '../component-documents/component-documents';
 import { formatSize, saveBlob } from '../file-preview/file-preview';
 import { pushToast } from 'shared-ui';
 
@@ -81,15 +80,11 @@ export class ComponentOverview implements OnChanges {
   @Input({ required: true }) assetTag = '';
   /** Icon lookup shared with the parent page, so the tree matches the Components tab. */
   @Input({ required: true }) iconFor!: (c: AssetComponent) => typeof Settings;
-  /** Figures from the components summary API (normalised keys); each one falls back to counting the tree. */
-  @Input() summary: Record<string, number> | null = null;
 
   /** Open a component on the Components tab. */
   @Output() openComponent = new EventEmitter<AssetComponent>();
   /** Open a component-level tab (service, documents, …) focused on a component. */
   @Output() openTab = new EventEmitter<{ tab: 'service' | 'documents'; component: AssetComponent | null }>();
-
-  private readonly api = inject(AssetComponentsService);
 
   expanded = new Set<number>();
   toast = '';
@@ -101,29 +96,11 @@ export class ComponentOverview implements OnChanges {
     this.expanded.clear();
     const first = this.components.find((c) => c.children.length);
     if (first) this.expanded.add(first.id);
-    // The activity feed reads the per-component service data, so make sure it exists.
+    // The activity feed and document list read the per-component sample data, so make sure it exists.
     for (const c of this.all) {
       c.serviceHistory ??= buildMockServiceHistory(c);
+      c.documents ??= buildMockDocuments(c);
     }
-    this.loadDocuments();
-  }
-
-  /** Loads the documents of components whose Documents tab has not been opened yet (one request per asset). */
-  private loadDocuments(): void {
-    const pending = this.all.filter((c) => !c.documents && c.apiId && c.assetRegistrationId);
-    if (!pending.length) return;
-    const assetId = pending[0].assetRegistrationId!;
-    this.api.listAssetComponentFiles('document', assetId).subscribe({
-      next: (dtos) => {
-        for (const c of pending) {
-          if (c.documents) continue;
-          const tag = componentFileTag('document', c.apiId!);
-          c.documents = dtos.filter((d) => d.tags.includes(tag)).map(toDocument);
-        }
-      },
-      // The document list simply stays empty; the Documents tab shows the error when opened.
-      error: () => undefined,
-    });
   }
 
   /** Every component in the tree, depth first. */
@@ -146,25 +123,8 @@ export class ComponentOverview implements OnChanges {
 
   // ===== KPIs & health =====
 
-  /** The summary API's figure under the first of its key spellings that it has; undefined when it has none. */
-  private fromSummary(...keys: string[]): number | undefined {
-    const s = this.summary;
-    return s ? keys.map((k) => s[k]).find((n) => n !== undefined) : undefined;
-  }
-
-  /** Total components: the summary API's figure, else the tree's. */
-  get total(): number {
-    return this.fromSummary('components', 'component', 'all') ?? this.all.length;
-  }
-
   countByStatus(status: string): number {
-    const keys: Record<string, string[]> = {
-      Active: ['operational', 'active'],
-      'Under Maintenance': ['undermaintenance', 'maintenance', 'inmaintenance'],
-      'Needs Replacement': ['needsreplacement', 'failedneedsreplacement', 'failed', 'replacementdue'],
-      Inactive: ['inactive'],
-    };
-    return this.fromSummary(...(keys[status] ?? [])) ?? this.all.filter((c) => c.status === status).length;
+    return this.all.filter((c) => c.status === status).length;
   }
 
   get slices(): HealthSlice[] {
@@ -179,7 +139,7 @@ export class ComponentOverview implements OnChanges {
   }
 
   percent(count: number): number {
-    return this.total ? Math.round((count / this.total) * 100) : 0;
+    return this.all.length ? Math.round((count / this.all.length) * 100) : 0;
   }
 
   /**
@@ -194,8 +154,6 @@ export class ComponentOverview implements OnChanges {
   }
 
   get averageHealth(): number {
-    const api = this.fromSummary('averagehealth', 'averagehealthscore', 'averagecomponenthealth', 'healthscore', 'health');
-    if (api !== undefined) return Math.round(api);
     const all = this.all;
     return all.length ? Math.round(all.reduce((sum, c) => sum + this.score(c), 0) / all.length) : 0;
   }
@@ -207,7 +165,7 @@ export class ComponentOverview implements OnChanges {
 
   /** SVG donut segments as stroke-dasharray arcs on a circle of circumference 100, with 1-unit gaps. */
   get arcs(): { key: HealthSlice['key']; label: string; count: number; dash: string; offset: number }[] {
-    const total = this.total;
+    const total = this.all.length;
     const visible = this.slices.filter((s) => s.count > 0);
     const gap = visible.length > 1 ? 1 : 0;
     let start = 0;
@@ -257,19 +215,11 @@ export class ComponentOverview implements OnChanges {
   }
 
   download(item: DocumentItem): void {
-    const { file, url, fileName } = item.doc;
-    if (file) {
-      saveBlob(file, fileName);
+    if (!item.doc.file) {
+      this.showToast('This is a sample document with no file attached. Upload a file on the Documents tab to download it.');
       return;
     }
-    if (!url) {
-      this.showToast('No file is stored for this document.');
-      return;
-    }
-    this.api.fetchFile(url).subscribe({
-      next: (blob) => saveBlob(blob, fileName),
-      error: () => window.open(url, '_blank', 'noopener'),
-    });
+    saveBlob(item.doc.file, item.doc.fileName);
   }
 
   private showToast(message: string): void {

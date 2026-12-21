@@ -95,6 +95,16 @@ app-rl-map { display: block; width: 100%; height: 100%; }
 .rl-ghost { display: flex; align-items: center; justify-content: center; width: 26px; height: 26px; border: 2px solid #fff; border-radius: 50%; background: #7c3aed; color: #fff; box-shadow: 0 2px 8px rgba(124, 58, 237, 0.5); }
 .rl-ghost svg { width: 14px; height: 14px; }
 
+/* LED blink / buzzer signal (Locate Asset) */
+.rl-buzz { position: absolute; left: 0; top: 0; pointer-events: none; }
+.rl-buzz i { position: absolute; left: -22px; top: -22px; width: 44px; height: 44px; box-sizing: border-box; border: 3px solid #f59e0b; border-radius: 50%; animation: rl-buzz-ring 1s ease-out infinite; }
+.rl-buzz i + i { animation-delay: 0.5s; }
+.rl-buzz b { position: absolute; left: 12px; top: -42px; display: flex; align-items: center; justify-content: center; width: 26px; height: 26px; border: 2px solid #fff; border-radius: 50%; background: #f59e0b; color: #fff; box-shadow: 0 2px 8px rgba(245, 158, 11, 0.55); animation: rl-buzz-led 0.5s steps(1) infinite; }
+.rl-buzz b svg { width: 15px; height: 15px; animation: rl-buzz-shake 0.25s ease-in-out infinite alternate; }
+@keyframes rl-buzz-ring { from { opacity: 1; transform: scale(0.6); } to { opacity: 0; transform: scale(1.9); } }
+@keyframes rl-buzz-led { 50% { background: #fde68a; color: #92400e; } }
+@keyframes rl-buzz-shake { from { transform: rotate(-14deg); } to { transform: rotate(14deg); } }
+
 /* background asset dots */
 .rl-map path.rl-dot { cursor: pointer; transition: stroke-width 0.15s ease; }
 .rl-map path.rl-dot.is-breach { stroke: #fecaca; }
@@ -111,9 +121,6 @@ app-rl-map { display: block; width: 100%; height: 100%; }
 .rl-map .leaflet-control-scale-line { border-color: #374151; background: rgba(255, 255, 255, 0.9); font-size: 0.656rem; color: #374151; }
 
 @media (prefers-reduced-motion: reduce) {
-  .rl-map path.rl-trail, .rl-map path.rl-replay, .rl-map path.rl-zone.is-restricted, .rl-mk.is-sel::after { animation: none; }
+  .rl-map path.rl-trail, .rl-map path.rl-replay, .rl-map path.rl-zone.is-restricted, .rl-mk.is-sel::after, .rl-buzz b, .rl-buzz b svg { animation: none; }
+  .rl-buzz i { animation-duration: 2s; }
 }
-
-/* Uploaded floor plan image (Master Data floor) */
-.rl-floor-img { background: #fff; box-shadow: 0 2px 14px rgba(15, 23, 42, 0.18); border-radius: 4px; image-rendering: auto; }
-

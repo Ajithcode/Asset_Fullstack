@@ -1,0 +1,194 @@
+<section class="ip-page">
+  <nav class="breadcrumb">
+    <a routerLink="/inspection/overview">Inspection</a><span class="crumb-sep" aria-hidden="true">›</span><span class="current">Inspection Findings – Evidence (Photo/Video)</span>
+  </nav>
+  <header class="page-head">
+    <span class="head-ic"><lucide-icon [img]="icons.SquareCheckBig" [size]="28"></lucide-icon></span>
+    <div class="grow">
+      <h1>Inspection Findings – Evidence (Photo/Video)</h1>
+      <p class="subtitle">Capture, view and manage photo and video evidence for inspection findings to support analysis, action and closure.</p>
+    </div>
+    <div class="head-actions">
+      <button type="button" class="btn btn-primary" (click)="fileInput.click()"><lucide-icon [img]="icons.Plus" [size]="17"></lucide-icon>Add Evidence</button>
+      <button type="button" class="btn btn-accent-outline" (click)="export()"><lucide-icon [img]="icons.Download" [size]="17"></lucide-icon>Download</button>
+      <button type="button" class="btn btn-accent-outline" (click)="share()"><lucide-icon [img]="icons.Share2" [size]="17"></lucide-icon>Share</button>
+      <button type="button" class="btn btn-accent-outline" (click)="flash('Evidence settings are not configurable in this demo.')"><lucide-icon [img]="icons.Settings" [size]="17"></lucide-icon>Settings</button>
+    </div>
+    <input #fileInput type="file" hidden multiple accept="image/jpeg,image/png,video/mp4,video/quicktime" (change)="addFiles(fileInput.files); fileInput.value = ''" />
+  </header>
+
+  <div class="kpis kpis-6">
+    <div class="kpi"><span class="kpi-ic"><lucide-icon [img]="icons.SquareCheckBig" [size]="22"></lucide-icon></span><span class="kpi-body"><span class="kpi-label">Total Findings</span><span class="kpi-value">{{ kpis().total }}</span></span></div>
+    <div class="kpi kpi--green"><span class="kpi-ic kpi-ic--green"><lucide-icon [img]="icons.Camera" [size]="22"></lucide-icon></span><span class="kpi-body"><span class="kpi-label">With Evidence</span><span class="kpi-value">{{ kpis().withEv }} <small>({{ kpis().pct }}%)</small></span></span></div>
+    <div class="kpi kpi--amber"><span class="kpi-ic kpi-ic--amber"><lucide-icon [img]="icons.Image" [size]="22"></lucide-icon></span><span class="kpi-body"><span class="kpi-label">Photos</span><span class="kpi-value">{{ kpis().photos }}</span></span></div>
+    <div class="kpi"><span class="kpi-ic"><lucide-icon [img]="icons.Play" [size]="22"></lucide-icon></span><span class="kpi-body"><span class="kpi-label">Videos</span><span class="kpi-value">{{ kpis().videos }}</span></span></div>
+    <div class="kpi kpi--blue"><span class="kpi-ic kpi-ic--blue"><lucide-icon [img]="icons.Video" [size]="22"></lucide-icon></span><span class="kpi-body"><span class="kpi-label">Avg. File Size</span><span class="kpi-value">{{ fmtSize(kpis().avg) }}</span></span></div>
+    <div class="kpi"><span class="kpi-ic"><lucide-icon [img]="icons.Database" [size]="22"></lucide-icon></span><span class="kpi-body"><span class="kpi-label">Total Storage</span><span class="kpi-value">{{ fmtSize(kpis().bytes) }}</span></span></div>
+  </div>
+
+  <div class="ev-split" [class.no-panel]="!panelOpen()">
+    <section class="card ev-left">
+      <div class="tabs">
+        <button type="button" [class.on]="tab() === 'list'" (click)="tab.set('list')"><lucide-icon [img]="icons.List" [size]="16"></lucide-icon>Findings with Evidence</button>
+        <button type="button" [class.on]="tab() === 'gallery'" (click)="tab.set('gallery')"><lucide-icon [img]="icons.LayoutGrid" [size]="16"></lucide-icon>Evidence Gallery</button>
+      </div>
+      <div class="filters">
+        <label class="search">
+          <lucide-icon [img]="icons.Search" [size]="16"></lucide-icon>
+          <input type="search" placeholder="Search by finding ID, asset, location..." [ngModel]="search()" (ngModelChange)="setFilter('search', $event)" />
+        </label>
+        <select class="control sel" [ngModel]="severity()" (ngModelChange)="setFilter('severity', $event)" aria-label="Severity">
+          <option value="">All Severity</option>
+          @for (s of severities; track s) { <option [value]="s">{{ s }}</option> }
+        </select>
+        <select class="control sel" [ngModel]="status()" (ngModelChange)="setFilter('status', $event)" aria-label="Status">
+          <option value="">All Status</option>
+          @for (s of statuses; track s) { <option [value]="s">{{ s }}</option> }
+        </select>
+      </div>
+
+      @if (tab() === 'list') {
+        <div class="table-wrap">
+          <table class="table">
+            <thead>
+              <tr>
+                <th class="th-check"><input type="checkbox" [checked]="allChecked()" (change)="toggleAll($any($event.target).checked)" aria-label="Select all" /></th>
+                <th>Finding ID</th><th>Inspection / Plan</th><th>Finding / Defect</th><th>Severity</th><th>Evidence</th><th>Status</th><th>Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              @for (r of rows(); track r.f.id) {
+                <tr [class.is-selected]="isSelected(r.f.id)" (click)="select(r.f.id)">
+                  <td class="th-check" (click)="$event.stopPropagation()"><input type="checkbox" [checked]="checked().has(r.f.id)" (change)="toggleCheck(r.f.id)" aria-label="Select row" /></td>
+                  <td class="code nowrap">{{ r.f.findingCode || '—' }}</td>
+                  <td><div class="strong">{{ r.f.inspectionCode }}</div><div class="muted">({{ r.f.assetName }})</div></td>
+                  <td>{{ r.f.title }}</td>
+                  <td><span [class]="pillClass(displaySeverity(r.f.severity))" [class.sev-minor]="displaySeverity(r.f.severity) === 'Minor'" [class.sev-trivial]="displaySeverity(r.f.severity) === 'Trivial'" [class.sev-major]="displaySeverity(r.f.severity) === 'Major'"><lucide-icon [img]="icons.CircleAlert" [size]="13"></lucide-icon>{{ displaySeverity(r.f.severity) }}</span></td>
+                  <td class="nowrap evc">
+                    <span class="evc-i"><lucide-icon [img]="icons.Image" [size]="15"></lucide-icon>{{ r.photos }}</span>
+                    @if (r.videos) { <span class="evc-i"><lucide-icon [img]="icons.Video" [size]="15"></lucide-icon>{{ r.videos }}</span> }
+                  </td>
+                  <td><span [class]="pillClass(r.f.status)">{{ r.f.status }}</span></td>
+                  <td class="nowrap">
+                    <button type="button" class="icon-btn act-edit" aria-label="View evidence" (click)="select(r.f.id); panelTab.set('evidence'); $event.stopPropagation()"><lucide-icon [img]="icons.Pencil" [size]="16"></lucide-icon></button>
+                    <button type="button" class="icon-btn" aria-label="More" (click)="select(r.f.id); panelTab.set('details'); $event.stopPropagation()"><lucide-icon [img]="icons.Ellipsis" [size]="16"></lucide-icon></button>
+                  </td>
+                </tr>
+              } @empty {
+                <tr><td colspan="8" class="empty">No findings with evidence match the filters.</td></tr>
+              }
+            </tbody>
+          </table>
+        </div>
+        <div class="pager">
+          <span>{{ pager.label(filtered().length, 'records') }}</span>
+          <span class="grow"></span>
+          <button type="button" [disabled]="page() <= 1" (click)="goPage(page() - 1)" aria-label="Previous"><lucide-icon [img]="icons.ChevronLeft" [size]="15"></lucide-icon></button>
+          @for (p of pageButtons(); track $index) {
+            @if (p === null) { <span>…</span> } @else { <button type="button" [class.is-active]="p === page()" (click)="goPage(p)">{{ p }}</button> }
+          }
+          <button type="button" [disabled]="page() >= pageCount()" (click)="goPage(page() + 1)" aria-label="Next"><lucide-icon [img]="icons.ChevronRight" [size]="15"></lucide-icon></button>
+          <select class="control size-sel" [ngModel]="size()" (ngModelChange)="setSize($event)" aria-label="Page size">
+            @for (n of pageSizes; track n) { <option [ngValue]="n">{{ n }} per page</option> }
+          </select>
+        </div>
+      } @else {
+        <div class="gallery">
+          @for (g of gallery(); track $index) {
+            <button type="button" class="g-tile" (click)="select(g.f.id); preview.set(g.item)">
+              @if (g.item.kind === 'photo') { <img [src]="g.item.src" [alt]="g.item.name" /> }
+              @else { <span class="vid"><lucide-icon [img]="icons.Play" [size]="28"></lucide-icon></span> }
+              <span class="g-cap"><span class="code">{{ g.f.findingCode }}</span><span>{{ g.item.name }} · {{ fmtSize(g.item.bytes) }}</span></span>
+            </button>
+          } @empty {
+            <div class="empty">No evidence matches the filters.</div>
+          }
+        </div>
+      }
+    </section>
+
+    @if (panelOpen()) {
+      <section class="card ev-right">
+        @if (selected() ?? entries()[0]; as s) {
+          <div class="rp-head">
+            <span class="head-ic head-ic--sm"><lucide-icon [img]="icons.SquareCheckBig" [size]="20"></lucide-icon></span>
+            <h2 class="grow">Finding Details – {{ s.f.findingCode }}</h2>
+            <span class="pill pill--green">{{ s.f.findingCode }}</span>
+            <button type="button" class="icon-btn" aria-label="Close" (click)="panelOpen.set(false)"><lucide-icon [img]="icons.X" [size]="18"></lucide-icon></button>
+          </div>
+          <div class="tabs tabs--sm">
+            <button type="button" [class.on]="panelTab() === 'details'" (click)="panelTab.set('details')">Details</button>
+            <button type="button" [class.on]="panelTab() === 'evidence'" (click)="panelTab.set('evidence')">Evidence ({{ s.items.length }})</button>
+            <button type="button" [class.on]="panelTab() === 'action'" (click)="panelTab.set('action')">Action &amp; Resolution</button>
+            <button type="button" [class.on]="panelTab() === 'history'" (click)="panelTab.set('history')">History</button>
+          </div>
+          <div class="rp-body">
+            @switch (panelTab()) {
+              @case ('details') {
+                <dl class="kv">
+                  <dt>Finding</dt><dd>{{ s.f.title }}</dd>
+                  <dt>Inspection</dt><dd>{{ s.f.inspectionCode }}</dd>
+                  <dt>Asset</dt><dd>{{ s.f.assetCode }} – {{ s.f.assetName }}</dd>
+                  <dt>Severity</dt><dd>{{ displaySeverity(s.f.severity) }}</dd>
+                  <dt>Status</dt><dd>{{ s.f.status }}</dd>
+                  <dt>Owner</dt><dd>{{ s.f.owner || '—' }}</dd>
+                  <dt>Due Date</dt><dd>{{ fmtDate(s.f.dueDate) || '—' }}</dd>
+                  <dt>Observation</dt><dd>{{ s.f.observation || '—' }}</dd>
+                </dl>
+              }
+              @case ('action') {
+                <dl class="kv">
+                  <dt>Corrective Action</dt><dd>{{ s.f.correctiveAction || '—' }}</dd>
+                  <dt>Assigned To</dt><dd>{{ s.f.assignedTo || '—' }}</dd>
+                  <dt>Work Order</dt><dd>{{ s.f.workOrder || '—' }} {{ s.f.workOrderStatus }}</dd>
+                  <dt>Workflow Step</dt><dd>{{ s.f.workflowStep }}</dd>
+                </dl>
+              }
+              @case ('history') {
+                @for (a of s.f.activity; track $index) {
+                  <div class="hist"><span class="muted">{{ fmtDateTime(a.at) }} · {{ a.by }}</span><div>{{ a.text }}</div></div>
+                } @empty { <div class="empty">No activity recorded.</div> }
+              }
+              @default {
+                <h3 class="section-title">Evidence (Photo / Video)</h3>
+                <div class="thumbs">
+                  @for (i of s.items; track $index) {
+                    <button type="button" class="thumb" (click)="preview.set(i)" [attr.aria-label]="i.name">
+                      @if (i.kind === 'photo') { <img [src]="i.src" [alt]="i.name" /> }
+                      @else { <span class="vid"><lucide-icon [img]="icons.Play" [size]="26"></lucide-icon></span><span class="dur">{{ duration(i) }}</span> }
+                    </button>
+                  } @empty { <span class="muted">No evidence attached.</span> }
+                </div>
+                <div class="drop" [class.over]="dragOver()" (dragover)="onDragOver($event)" (dragleave)="dragOver.set(false)" (drop)="onDrop($event)" (click)="fileInput.click()" role="button" tabindex="0" (keydown.enter)="fileInput.click()">
+                  <lucide-icon [img]="icons.Cloud" [size]="30"></lucide-icon>
+                  <div><div class="strong">Drag &amp; drop files here, or <span class="c-accent u">click to upload</span></div><div class="muted">Support: JPG, PNG, MP4, MOV (Max 100 MB per file)</div></div>
+                </div>
+                <h3 class="section-title info-title">Evidence Information</h3>
+                <div class="info">
+                  <div class="info-c"><lucide-icon [img]="icons.Clock" [size]="18"></lucide-icon><div><b>Captured On</b><span>{{ fmtDateTime(s.f.createdAt) || '—' }}</span></div></div>
+                  <div class="info-c"><lucide-icon [img]="icons.MapPin" [size]="18"></lucide-icon><div><b>Location</b><span>{{ s.f.assetName || '—' }}</span></div></div>
+                  <div class="info-c"><lucide-icon [img]="icons.User" [size]="18"></lucide-icon><div><b>Captured By</b><span>{{ s.f.createdBy || s.f.owner || '—' }}</span></div></div>
+                  <div class="info-c"><lucide-icon [img]="icons.Tag" [size]="18"></lucide-icon><div><b>Asset</b><span>{{ s.f.assetName }} – {{ s.f.assetCode }}</span></div></div>
+                  <div class="info-c"><lucide-icon [img]="icons.Camera" [size]="18"></lucide-icon><div><b>Capture Device</b><span>Mobile App</span></div></div>
+                  <div class="info-c"><lucide-icon [img]="icons.FileText" [size]="18"></lucide-icon><div><b>Files</b><span>{{ selectedInfo()?.photos }} Photos ({{ selectedInfo()?.photoSize }}) | {{ selectedInfo()?.videos }} Video ({{ selectedInfo()?.videoSize }})</span></div></div>
+                </div>
+              }
+            }
+          </div>
+        } @else {
+          <div class="empty">Select a finding to see its evidence.</div>
+        }
+      </section>
+    }
+  </div>
+
+  @if (preview(); as p) {
+    <div class="backdrop" (click)="preview.set(null)"></div>
+    <div class="lightbox" (click)="preview.set(null)">
+      @if (p.kind === 'photo') { <img [src]="p.src" [alt]="p.name" /> }
+      @else if (p.local) { <video [src]="p.src" controls autoplay></video> }
+      @else { <div class="vid vid--big"><lucide-icon [img]="icons.Play" [size]="48"></lucide-icon><span>{{ p.name }} (preview unavailable)</span></div> }
+    </div>
+  }
+  @if (toast(); as t) { <div class="toast" role="status">{{ t }}</div> }
+</section>

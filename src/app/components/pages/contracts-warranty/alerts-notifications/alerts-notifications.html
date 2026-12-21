@@ -1,0 +1,126 @@
+<section class="cw">
+  <nav class="crumbs" aria-label="Breadcrumb"><a routerLink="/contracts-warranty">Contracts &amp; Warranty</a><span>›</span><strong>Alerts &amp; Notifications</strong></nav>
+
+  <header class="head">
+    <div class="title">
+      <span class="badge"><lucide-icon [img]="I.Bell" [size]="26" /></span>
+      <div><h1>Alerts &amp; Notifications</h1><p>Configure, manage and monitor alerts and notifications for contracts, warranties, SLAs and renewals.</p></div>
+    </div>
+    <div class="actions">
+      <button class="btn primary" (click)="act('Create Rule')"><lucide-icon [img]="I.Plus" [size]="16" /> Create Rule</button>
+      <button class="btn" (click)="act('Settings')"><lucide-icon [img]="I.Settings" [size]="16" /> Settings</button>
+    </div>
+  </header>
+
+  <div class="kpis">
+    @for (k of kpis(); track k.label) {
+      <div [class]="'kpi ' + k.tone"><span class="ic"><lucide-icon [img]="k.icon" [size]="22" /></span><div><small>{{ k.label }}</small><strong>{{ k.value }} <em>{{ k.sub }}</em></strong></div></div>
+    }
+  </div>
+
+  <div class="tabs top">
+    @for (t of tabs; track t.key) { <button [class.on]="tab() === t.key" (click)="setTab(t.key)"><lucide-icon [img]="t.icon" [size]="15" /> {{ t.label }}</button> }
+  </div>
+
+  <div class="layout alerts-layout">
+    <div class="panel">
+      @switch (tab()) {
+        @case ('rules') {
+          <div class="table-wrap"><table><thead><tr><th>#</th><th>Rule Name</th><th>Trigger</th><th>Channel</th><th>Status</th></tr></thead>
+            <tbody>@for (r of rules(); track r.id; let i = $index) { <tr><td>{{ i + 1 }}</td><td>{{ r.name }}</td><td>{{ r.trigger }}</td>
+              <td><span class="chs"><lucide-icon [img]="I.Mail" [size]="16" />@if (r.sms) { <lucide-icon [img]="I.MessageSquare" [size]="16" /> }@if (r.teams) { <lucide-icon [img]="I.Users" [size]="16" /> }</span></td>
+              <td><button class="sw" [class.on]="r.active" (click)="toggleRule(r.id)" aria-label="Toggle rule"></button></td></tr> }</tbody></table></div>
+        }
+        @case ('templates') {
+          <div class="table-wrap"><table><thead><tr><th>#</th><th>Template</th><th>Actions</th></tr></thead>
+            <tbody>@for (t of templates; track t; let i = $index) { <tr><td>{{ i + 1 }}</td><td>{{ t }}</td><td class="nowrap"><button class="ib" (click)="act('Edit ' + t)" aria-label="Edit"><lucide-icon [img]="I.Pencil" [size]="16" /></button><button class="ib del" (click)="act('Delete ' + t)" aria-label="Delete"><lucide-icon [img]="I.Trash2" [size]="16" /></button></td></tr> }</tbody></table></div>
+        }
+        @case ('channels') {
+          <div class="table-wrap"><table><thead><tr><th>Channel</th><th>Enabled</th></tr></thead>
+            <tbody>@for (c of channels(); track c.key; let i = $index) { <tr><td><span class="chs"><lucide-icon [img]="chIcons[i]" [size]="16" /> {{ c.key }}</span></td><td><button class="sw" [class.on]="c.on" (click)="toggleChannel(c.key)" aria-label="Toggle channel"></button></td></tr> }</tbody></table></div>
+        }
+        @case ('logs') {
+          <div class="table-wrap"><table><thead><tr><th>Sent On</th><th>Alert / Message</th><th>Channel</th><th>Recipient</th><th>Status</th></tr></thead>
+            <tbody>@for (l of logs; track l.on) { <tr><td class="nowrap">{{ l.on }}</td><td>{{ l.msg }}</td><td>{{ l.channel }}</td><td>{{ l.to }}</td><td><span class="st ok"><lucide-icon [img]="I.CircleCheck" [size]="13" /> {{ l.status }}</span></td></tr> }</tbody></table></div>
+        }
+        @default {
+          <div class="toolbar">
+            <label class="search"><lucide-icon [img]="I.Search" [size]="16" /><input type="search" placeholder="Search by alert, contract, asset..." [ngModel]="search()" (ngModelChange)="filter(search, $event)" /></label>
+            <select [ngModel]="type()" (ngModelChange)="filter(type, $event)"><option value="">Alert Type: All</option>@for (c of types; track c) { <option>{{ c }}</option> }</select>
+            <select [ngModel]="severity()" (ngModelChange)="filter(severity, $event)"><option value="">Severity: All</option><option>Critical</option><option>High</option><option>Medium</option><option>Low</option></select>
+            <select [ngModel]="status()" (ngModelChange)="filter(status, $event)"><option value="">Status: All</option><option>Open</option><option>In Progress</option><option>Resolved</option><option>Overdue</option></select>
+            <div class="toggle">
+              <button [class.on]="view() === 'list'" (click)="view.set('list')" aria-label="List view"><lucide-icon [img]="I.List" [size]="16" /></button>
+              <button [class.on]="view() === 'grid'" (click)="view.set('grid')" aria-label="Grid view"><lucide-icon [img]="I.LayoutGrid" [size]="16" /></button>
+            </div>
+          </div>
+          @if (view() === 'list') {
+            <div class="table-wrap"><table>
+              <thead><tr><th><input type="checkbox" [checked]="allChecked()" (change)="toggleAll()" /></th><th>#</th><th>Alert Type</th><th>Reference</th><th>Message</th><th>Due Date</th><th>Severity</th><th>Status</th><th>Actions</th></tr></thead>
+              <tbody>
+                @for (x of visible(); track x.id; let i = $index) {
+                  <tr class="row" [class.sel]="x.id === selectedId()" (click)="selectedId.set(x.id)">
+                    <td (click)="$event.stopPropagation()"><input type="checkbox" [checked]="checked().has(x.id)" (change)="toggle(x.id)" /></td>
+                    <td>{{ from() + i }}</td>
+                    <td><div class="asset"><lucide-icon class="link2" [img]="icon(x.type)" [size]="18" />{{ x.type }}</div></td>
+                    <td>{{ x.ref }}</td><td class="msg">{{ x.message }}</td><td class="nowrap">{{ x.due }}</td>
+                    <td><span [class]="'sev ' + sevClass(x.severity)">{{ x.severity }}</span></td>
+                    <td><span [class]="'st ' + stClass(x.status)">{{ x.status }}</span></td>
+                    <td class="nowrap" (click)="$event.stopPropagation()"><button class="ib" (click)="act('View ' + x.ref)" aria-label="View"><lucide-icon [img]="I.Eye" [size]="16" /></button><button class="ib" (click)="act('More actions')" aria-label="More"><lucide-icon [img]="I.EllipsisVertical" [size]="16" /></button></td>
+                  </tr>
+                } @empty { <tr><td colspan="9" class="empty">No alerts match the filters.</td></tr> }
+              </tbody>
+            </table></div>
+          } @else {
+            <div class="grid">
+              @for (x of visible(); track x.id) {
+                <div class="gcard" [class.sel]="x.id === selectedId()" (click)="selectedId.set(x.id)">
+                  <strong>{{ x.type }}</strong><span class="muted">{{ x.ref }}</span><span>{{ x.message }}</span>
+                  <span [class]="'sev ' + sevClass(x.severity)">{{ x.severity }}</span>
+                </div>
+              } @empty { <div class="empty">No alerts match the filters.</div> }
+            </div>
+          }
+          <div class="pager">
+            <span>Showing {{ from() }} – {{ to() }} of {{ filtered().length }}</span>
+            <div class="pages">
+              <button (click)="goto(page() - 1)" [disabled]="page() === 1" aria-label="Previous"><lucide-icon [img]="I.ChevronLeft" [size]="16" /></button>
+              @for (p of pageList(); track p) { <button [class.on]="p === page()" (click)="goto(p)">{{ p }}</button> }
+              <button (click)="goto(page() + 1)" [disabled]="page() === pages()" aria-label="Next"><lucide-icon [img]="I.ChevronRight" [size]="16" /></button>
+            </div>
+            <label>Rows per page: <select [ngModel]="pageSize()" (ngModelChange)="setSize($event)"><option value="5">5</option><option value="10">10</option><option value="25">25</option></select></label>
+          </div>
+        }
+      }
+    </div>
+
+    <aside class="side multi">
+      <div class="panel">
+        <div class="phead"><h3><lucide-icon [img]="I.Settings" [size]="18" /> Notification Rules</h3><button class="link" (click)="setTab('rules')">View All</button></div>
+        <div class="table-wrap"><table class="mini"><thead><tr><th>#</th><th>Rule Name</th><th>Trigger</th><th>Channel</th><th>Status</th></tr></thead>
+          <tbody>@for (r of rules(); track r.id; let i = $index) { <tr><td>{{ i + 1 }}</td><td>{{ r.name }}</td><td>{{ r.trigger }}</td>
+            <td><span class="chs"><lucide-icon [img]="I.Mail" [size]="15" />@if (r.sms) { <lucide-icon [img]="I.MessageSquare" [size]="15" /> }@if (r.teams) { <lucide-icon [img]="I.Users" [size]="15" /> }</span></td>
+            <td><button class="sw" [class.on]="r.active" (click)="toggleRule(r.id)" aria-label="Toggle rule"></button></td></tr> }</tbody></table></div>
+      </div>
+
+      <div class="duo">
+        <div class="panel">
+          <div class="phead"><h3><lucide-icon [img]="I.Send" [size]="18" /> Notification Channels</h3></div>
+          <ul class="rowlist">@for (c of channels(); track c.key; let i = $index) { <li><span class="chs"><lucide-icon [img]="chIcons[i]" [size]="16" /> {{ c.key }}</span><button class="sw" [class.on]="c.on" (click)="toggleChannel(c.key)" aria-label="Toggle channel"></button></li> }</ul>
+        </div>
+        <div class="panel">
+          <div class="phead"><h3><lucide-icon [img]="I.FileText" [size]="18" /> Notification Templates</h3><button class="link" (click)="setTab('templates')">View All</button></div>
+          <ul class="rowlist">@for (t of templates; track t) { <li><span class="chs"><lucide-icon [img]="I.FileText" [size]="16" /> {{ t }}</span><span class="nowrap"><button class="ib" (click)="act('Edit ' + t)" aria-label="Edit"><lucide-icon [img]="I.Pencil" [size]="15" /></button><button class="ib del" (click)="act('Delete ' + t)" aria-label="Delete"><lucide-icon [img]="I.Trash2" [size]="15" /></button></span></li> }</ul>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="phead"><h3><lucide-icon [img]="I.Clock" [size]="18" /> Recent Notifications</h3><button class="link" (click)="setTab('logs')">View All</button></div>
+        <div class="table-wrap"><table class="mini"><thead><tr><th>Sent On</th><th>Alert / Message</th><th>Channel</th><th>Recipient</th><th>Status</th></tr></thead>
+          <tbody>@for (l of logs; track l.on) { <tr><td>{{ l.on }}</td><td>{{ l.msg }}</td><td>{{ l.channel }}</td><td>{{ l.to }}</td><td><span class="st ok"><lucide-icon [img]="I.CircleCheck" [size]="12" /> {{ l.status }}</span></td></tr> }</tbody></table></div>
+      </div>
+    </aside>
+  </div>
+
+  @if (toast()) { <div class="toast">{{ toast() }}</div> }
+</section>

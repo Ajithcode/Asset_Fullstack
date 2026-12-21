@@ -1,71 +1,93 @@
 <section class="ip-page">
-  <!-- ===== Header ===== -->
-  <div class="page-head">
+  <nav class="breadcrumb" aria-label="Breadcrumb">
+    <a routerLink="/inspection/overview">Inspection</a><span class="crumb-sep" aria-hidden="true">›</span>
+    <span class="current">Checklist (Central)</span>
+  </nav>
+
+  <header class="page-head head-top">
+    <span class="head-ic"><lucide-icon [img]="icons.ClipboardCheck" [size]="26"></lucide-icon></span>
     <div class="grow">
-      <nav class="breadcrumb" aria-label="Breadcrumb">
-        <a routerLink="/inspection/overview">Inspection</a><span class="crumb-sep" aria-hidden="true">›</span>
-        <span>Configuration</span><span class="crumb-sep" aria-hidden="true">›</span>
-        <span class="current">Central Checklists</span>
-      </nav>
-      <h1>Central Checklist Library <span class="shared-chip"><lucide-icon [img]="icons.Share2" [size]="15"></lucide-icon>Shared across modules</span></h1>
-      <p class="subtitle">Build once and reuse across Inspection, Maintenance, WIP and Audit.</p>
+      <h1>Checklist (Central)</h1>
+      <p class="subtitle">Create and manage standardized checklists to be reused across inspection plans and tasks.</p>
     </div>
     <div class="head-actions">
       <input #fileInput type="file" accept=".json,application/json" hidden (change)="importFile(fileInput)" />
+      <button type="button" class="btn btn-primary" (click)="openNew()"><lucide-icon [img]="icons.Plus" [size]="18"></lucide-icon>Create Checklist</button>
       <button type="button" class="btn btn-outline" title="Import a checklist from a JSON file" (click)="fileInput.click()"><lucide-icon [img]="icons.Upload" [size]="17"></lucide-icon>Import</button>
-      <button type="button" class="btn btn-accent-outline" [disabled]="!selected()" (click)="previewOpen = true"><lucide-icon [img]="icons.Eye" [size]="17"></lucide-icon>Preview</button>
-      <button type="button" class="btn btn-primary" (click)="openNew()"><lucide-icon [img]="icons.Plus" [size]="18"></lucide-icon>New Checklist</button>
+      <button type="button" class="btn btn-outline" (click)="exportCsv()"><lucide-icon [img]="icons.Download" [size]="17"></lucide-icon>Export</button>
+      <a class="btn btn-outline" routerLink="/inspection/task-library"><lucide-icon [img]="icons.Settings" [size]="17"></lucide-icon>Settings</a>
     </div>
-  </div>
+  </header>
 
   @if (store.error()) { <div class="alert" role="alert">{{ store.error() }}</div> }
 
+  <!-- ===== KPIs ===== -->
+  <div class="kpis kpis-6">
+    <div class="kpi kpi--purple"><span class="kpi-ic"><lucide-icon [img]="icons.ClipboardCheck" [size]="24"></lucide-icon></span>
+      <span class="kpi-body"><span class="kpi-label">Total Checklists</span><strong class="kpi-value">{{ kpis().total }}</strong></span></div>
+    <div class="kpi kpi--green"><span class="kpi-ic kpi-ic--green"><lucide-icon [img]="icons.CircleCheck" [size]="24"></lucide-icon></span>
+      <span class="kpi-body"><span class="kpi-label">Active</span><strong class="kpi-value">{{ kpis().active }}</strong></span></div>
+    <div class="kpi kpi--amber"><span class="kpi-ic kpi-ic--amber"><lucide-icon [img]="icons.CirclePause" [size]="24"></lucide-icon></span>
+      <span class="kpi-body"><span class="kpi-label">Draft</span><strong class="kpi-value">{{ kpis().draft }}</strong></span></div>
+    <div class="kpi kpi--purple"><span class="kpi-ic"><lucide-icon [img]="icons.Copy" [size]="24"></lucide-icon></span>
+      <span class="kpi-body"><span class="kpi-label">Templates</span><strong class="kpi-value">{{ kpis().templates }}</strong></span></div>
+    <div class="kpi kpi--blue"><span class="kpi-ic kpi-ic--blue"><lucide-icon [img]="icons.RefreshCw" [size]="24"></lucide-icon></span>
+      <span class="kpi-body"><span class="kpi-label">In Use (Plans)</span><strong class="kpi-value">{{ kpis().inUse }}</strong></span></div>
+    <div class="kpi kpi--blue"><span class="kpi-ic kpi-ic--blue"><lucide-icon [img]="icons.Clock" [size]="24"></lucide-icon></span>
+      <span class="kpi-body"><span class="kpi-label">Last Updated</span><strong class="kpi-value kpi-date">{{ kpis().lastUpdated || '—' }}</strong></span></div>
+  </div>
+
   <div class="layout">
-    <!-- ===== Checklist cards ===== -->
-    <div class="card">
-      <div class="card-head"><h2>Checklists</h2></div>
-      <div class="filters col">
+    <!-- ===== Checklist table ===== -->
+    <section class="card list-card">
+      <div class="filters">
         <label class="search">
           <lucide-icon [img]="icons.Search" [size]="16"></lucide-icon>
-          <input type="search" placeholder="Search checklists by name or code..." aria-label="Search checklists" [(ngModel)]="search" (ngModelChange)="resetPage()" />
+          <input type="search" placeholder="Search checklist by name, type, category..." aria-label="Search checklists" [(ngModel)]="search" (ngModelChange)="resetPage()" />
         </label>
-        <select class="control" aria-label="Module" [(ngModel)]="moduleFilter" (ngModelChange)="resetPage()">
-          <option value="">Select Module</option>
-          @for (m of modules; track m) { <option [value]="m">{{ m }}</option> }
+        <select class="control flt" aria-label="Category" [(ngModel)]="categoryFilter" (ngModelChange)="resetPage()">
+          <option value="">All Categories</option>
+          @for (c of categories(); track c) { <option [value]="c">{{ c }}</option> }
         </select>
       </div>
-      <div class="cards">
-        @for (c of pager.slice(filtered()); track c.id) {
-          <button type="button" class="cl-card" [class.is-selected]="selected()?.id === c.id" [attr.aria-pressed]="selected()?.id === c.id" (click)="select(c.id)">
-            <span class="cl-icon"><lucide-icon [img]="checklistIcon(c)" [size]="22"></lucide-icon></span>
-            <span class="cl-main">
-              <span class="cl-top"><strong class="cl-name">{{ c.templateName }} v{{ c.versionLabel }}</strong>
-                <span [class]="pillClass(c.status)"><span class="dot"></span>{{ c.status || 'Draft' }}</span></span>
-              <span class="muted">{{ c.checklistCode }}</span>
-              <span class="cl-bottom">
-                <span class="tags">@for (m of mods(c); track m) { <span class="tag" [attr.data-m]="m">{{ m }}</span> }</span>
-                <span class="muted">{{ taskCount(c) }} tasks</span>
-              </span>
-            </span>
-            <lucide-icon class="cl-chev" [img]="icons.ChevronRight" [size]="18"></lucide-icon>
-          </button>
-        } @empty {
-          <div class="empty">{{ store.loading() ? 'Loading checklists…' : 'No checklists found.' }}</div>
-        }
+
+      <div class="table-wrap">
+        <table class="table">
+          <thead><tr><th>Checklist Name</th><th>Inspection Type</th><th>Category</th><th class="num">Items</th><th>Status</th><th class="center">Actions</th></tr></thead>
+          <tbody>
+            @for (c of pager.slice(filtered()); track c.id) {
+              <tr [class.is-selected]="selected()?.id === c.id" (click)="select(c.id)">
+                <td class="strong">{{ c.templateName }}</td>
+                <td><span class="cat">{{ c.inspectionTypeName || '—' }}</span></td>
+                <td>{{ c.assetCategory || '—' }}</td>
+                <td class="num">{{ taskCount(c) }}</td>
+                <td class="nowrap"><span [class]="pillClass(c.status)"><span class="dot"></span>{{ c.status === 'Published' ? 'Active' : (c.status || 'Draft') }}</span></td>
+                <td class="row-actions" (click)="$event.stopPropagation()">
+                  <button type="button" class="icon-btn act-edit" aria-label="Edit" title="Edit" (click)="select(c.id)"><lucide-icon [img]="icons.Pencil" [size]="17"></lucide-icon></button>
+                  <button type="button" class="icon-btn act-del" aria-label="Delete" title="Delete" (click)="remove(c)"><lucide-icon [img]="icons.Trash2" [size]="17"></lucide-icon></button>
+                </td>
+              </tr>
+            } @empty {
+              <tr><td colspan="6" class="empty">{{ store.loading() ? 'Loading checklists…' : 'No checklists found.' }}</td></tr>
+            }
+          </tbody>
+        </table>
       </div>
+
       <div class="pager">
-        <span class="grow">Showing {{ pager.slice(filtered()).length }} of {{ filtered().length }} checklists</span>
+        <span>{{ pager.label(filtered().length, 'records') }}</span>
+        <span class="grow"></span>
         <button type="button" aria-label="Previous page" [disabled]="pager.page <= 1" (click)="pager.page = pager.page - 1"><lucide-icon [img]="icons.ChevronLeft" [size]="15"></lucide-icon></button>
-        @for (p of pager.pageList(filtered().length); track p) {
-          <button type="button" [class.is-active]="p === pager.page" (click)="pager.page = p">{{ p }}</button>
+        @for (p of pageButtons(filtered().length); track $index) {
+          @if (p === 0) { <span>…</span> } @else { <button type="button" [class.is-active]="p === pager.page" (click)="pager.page = p">{{ p }}</button> }
         }
         <button type="button" aria-label="Next page" [disabled]="pager.page >= pager.pages(filtered().length)" (click)="pager.page = pager.page + 1"><lucide-icon [img]="icons.ChevronRight" [size]="15"></lucide-icon></button>
       </div>
-    </div>
+    </section>
 
-    <!-- ===== Selected checklist ===== -->
+    <!-- ===== Checklist builder ===== -->
     @if (selected(); as c) {
-      <app-checklist-detail [checklist]="c" (selectId)="select($event)" (notify)="flash($event)" />
+      <app-checklist-detail [checklist]="c" (selectId)="select($event)" (notify)="flash($event)" (preview)="previewOpen = true" />
     } @else {
       <div class="card"><div class="empty">{{ store.loading() ? 'Loading…' : 'Create or import a checklist to get started.' }}</div></div>
     }

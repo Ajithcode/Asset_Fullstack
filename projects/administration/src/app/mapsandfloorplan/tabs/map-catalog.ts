@@ -256,7 +256,7 @@ export class MapCatalog {
     return `${this.day(iso)}, ${d.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' })}`;
   }
 
-  /** "Dubai HQ › Building A" */
+  /** "Tech Park Office › Building A" */
   location(p: FloorPlan): string {
     return this.store.planLocation(p).replace(/\s*>\s*/g, ' › ');
   }

@@ -150,7 +150,7 @@ export function blankAssetModel(): AssetModelRecord {
     criticality: 'Medium',
     calibrationRequired: false,
     costCenter: '',
-    currency: 'AED - UAE Dirham',
+    currency: 'INR - Indian Rupee',
     purchasePrice: null,
     includeInDepreciation: true,
     depreciationMethod: 'Straight Line',

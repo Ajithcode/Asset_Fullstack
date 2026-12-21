@@ -501,7 +501,7 @@
       <p>Saves the current period and filters so you can open this view again.</p>
       <div class="field" [class.invalid]="viewTried && !viewName.trim()">
         <label for="iot-view-name">View name <span class="req">*</span></label>
-        <input id="iot-view-name" name="viewName" [(ngModel)]="viewName" maxlength="80" placeholder="e.g. Dubai HQ telemetry" />
+        <input id="iot-view-name" name="viewName" [(ngModel)]="viewName" maxlength="80" placeholder="e.g. Tech Park Office telemetry" />
         @if (viewTried && !viewName.trim()) { <small>Enter a name for the view.</small> }
       </div>
       <div class="dialog__actions">

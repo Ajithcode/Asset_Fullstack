@@ -1,3 +1,4 @@
+import { sampleDay } from 'shared-ui';
 import { Component, Injectable, input, output, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import {
@@ -66,7 +67,7 @@ export function statusPill(status: string): string {
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
-/** "2026-11-27T10:24" → "27 Nov 2026 10:24"; a date only → "27 Nov 2026" */
+/** `${sampleDay(31)}T10:24` → "27 Nov 2026 10:24"; a date only → "27 Nov 2026" */
 export function stamp(iso: string): string {
   const [d, time] = iso.split(/[T ]/);
   const [y, m, day] = (d ?? '').split('-');

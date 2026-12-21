@@ -7,7 +7,11 @@ import {
   ChartColumn,
   ChevronDown,
   ChevronUp,
+  CalendarCheck,
   ClipboardCheck,
+  Clock,
+  Eye,
+  Layers,
   Copy,
   Download,
   Ellipsis,
@@ -38,7 +42,7 @@ import {
 import { ChecklistTaskPicker } from './checklist-task-picker';
 import { ChecklistUsage } from './checklist-usage';
 
-type Tab = 'items' | 'rules' | 'usage';
+type Tab = 'details' | 'items' | 'rules' | 'usage';
 
 /** Right-hand panel of the checklist library: edits a working copy of one checklist. */
 @Component({
@@ -51,7 +55,7 @@ type Tab = 'items' | 'rules' | 'usage';
 export class ChecklistDetail {
   readonly api = inject(InspectionApi);
   readonly icons = {
-    ArrowDown, ArrowUp, ChartColumn, ChevronDown, ChevronUp, ClipboardCheck, Copy, Download, Ellipsis, GripVertical, Info, Lock,
+    ArrowDown, ArrowUp, ChartColumn, ChevronDown, ChevronUp, CalendarCheck, ClipboardCheck, Clock, Eye, Layers, Copy, Download, Ellipsis, GripVertical, Info, Lock,
     Package, Pencil, Plus, Shield, Trash2, TriangleAlert, X
   };
   readonly pillClass = pillClass;
@@ -63,10 +67,11 @@ export class ChecklistDetail {
   /** Asks the page to select another checklist ('' = pick the first one). */
   readonly selectId = output<string>();
   readonly notify = output<string>();
+  readonly preview = output<void>();
 
   source!: Checklist;
   draft!: Checklist;
-  tab: Tab = 'items';
+  tab: Tab = 'details';
   collapsed = new Set<number>();
   editingRow = '';
   menuKey = '';
@@ -87,7 +92,7 @@ export class ChecklistDetail {
     this.sourceJson = JSON.stringify(this.draft);
     if (changedRecord) {
       this.collapsed.clear();
-      this.tab = 'items';
+      this.tab = 'details';
       this.picker = false;
       this.newSectionName = null;
       this.confirmDelete = false;
@@ -112,6 +117,19 @@ export class ChecklistDetail {
 
   get taskCount(): number {
     return this.draft.sections.reduce((n, s) => n + s.tasks.length, 0);
+  }
+
+  /** Estimated run time: sum of each task's estimated duration (default 2 min). */
+  get estMinutes(): number {
+    const lib = this.api.tasks.items();
+    return this.draft.sections.reduce(
+      (n, s) => n + s.tasks.reduce((m, t) => m + (lib.find((x) => x.id === t.taskId || x.taskCode === t.taskCode)?.estimatedDurationMinutes ?? 2), 0),
+      0
+    );
+  }
+
+  get plansUsing(): number {
+    return this.api.plans.items().filter((p) => p.checklistCode === this.draft.checklistCode).length;
   }
 
   get shownCount(): number {

@@ -1,0 +1,472 @@
+<div class="mk">
+  <mk-crumbs [crumbs]="crumbs" />
+
+  <!-- Title -->
+  <header class="rv-head">
+    <span class="rv-icon"><lucide-icon [img]="icons.Wrench" [size]="32" /></span>
+    <div class="grow">
+      <div class="inline">
+        <h1>{{ h.no }}</h1>
+        <span class="status" [class]="'status status--' + statusTone()">{{ status() }}</span>
+      </div>
+      <p class="rv-meta">
+        <span>{{ h.type }}</span>
+        <span>Asset: <strong>{{ h.asset }}</strong> ({{ h.assetName }})</span>
+        <span>Location: {{ h.location }}</span>
+      </p>
+    </div>
+    <div class="head-actions">
+      <button type="button" class="btn btn-outline btn-sm" (click)="print()"><lucide-icon [img]="icons.Printer" [size]="16" />Print</button>
+      <button type="button" class="btn btn-outline btn-sm" (click)="share()"><lucide-icon [img]="icons.Share2" [size]="16" />Share</button>
+      <button type="button" class="btn btn-outline btn-sm" (click)="duplicate()"><lucide-icon [img]="icons.Copy" [size]="16" />Duplicate</button>
+      <span class="menu-anchor">
+        <button type="button" class="btn btn-outline btn-sm kebab" aria-label="More actions" (click)="menuOpen.set(!menuOpen())"><lucide-icon [img]="icons.EllipsisVertical" [size]="16" /></button>
+        @if (menuOpen()) {
+          <div class="menu">
+            <button type="button" (click)="exportCosts()">Export costs (CSV)</button>
+            <button type="button" (click)="menuOpen.set(false); rightTab.set('audit')">View audit trail</button>
+          </div>
+        }
+      </span>
+    </div>
+  </header>
+
+  <!-- Facts + total -->
+  <div class="rv-facts">
+    <div class="rv-fact"><span>Priority</span><span class="pill pill--amber rv-pill">{{ h.priority }}</span></div>
+    <div class="rv-fact"><span>Work Type</span><strong>{{ h.workType }}</strong></div>
+    <div class="rv-fact"><span>Assigned Team</span><strong>{{ h.team }}</strong></div>
+    <div class="rv-fact"><span>Requested By</span><strong>{{ h.requestedBy }}</strong></div>
+    <div class="rv-fact"><span>Planned Date</span><strong>{{ h.plannedDate }}</strong></div>
+    <div class="rv-fact"><span>Completion Date</span><strong>{{ h.completionDate }}</strong></div>
+    <div class="rv-fact"><span>SLA Status</span><span class="status status--green"><lucide-icon [img]="icons.CircleCheck" [size]="14" />{{ h.sla }}</span></div>
+    <div class="rv-total"><span>Total Cost (INR)</span><strong>{{ num(total(), 2) }}</strong></div>
+  </div>
+
+  <div class="row" style="grid-template-columns: minmax(0, 1.75fr) minmax(0, 1fr)">
+    <!-- ===== Left: progress + costs ===== -->
+    <div class="stack">
+      <ol class="chevrons" aria-label="Work order progress">
+        @for (s of stepStates(); track s.label) {
+          <li [class.done]="s.state === 'done'" [class.current]="s.state === 'current'">
+            @if (s.state === 'done') { <lucide-icon [img]="icons.CircleCheck" [size]="18" /> } @else { <span class="chev-no">{{ s.no }}</span> }
+            {{ s.label }}
+          </li>
+        }
+      </ol>
+
+      <div class="subtabs">
+        <button type="button" [class.on]="leftTab() === 'cost'" (click)="leftTab.set('cost')"><lucide-icon [img]="icons.Coins" [size]="16" />Labor / Cost</button>
+        <button type="button" [class.on]="leftTab() === 'summary'" (click)="leftTab.set('summary')"><lucide-icon [img]="icons.ChartColumn" [size]="16" />Cost Summary</button>
+      </div>
+
+      @if (leftTab() === 'cost') {
+        <div class="row" style="grid-template-columns: minmax(0, 1.65fr) minmax(0, 1fr)">
+          <div class="stack">
+            <!-- Labor -->
+            <section class="card card--flush rv-card">
+              <div class="card-head">
+                <h2 class="card-title"><lucide-icon [img]="icons.Users" [size]="20" />Labor Entries</h2>
+                <div class="inline">
+                  @if (checked().labor.length) { <button type="button" class="btn btn-outline btn-sm t-bad" [disabled]="locked" (click)="deleteChecked('labor')"><lucide-icon [img]="icons.Trash2" [size]="14" />Delete ({{ checked().labor.length }})</button> }
+                  <button type="button" class="btn btn-primary btn-sm" [disabled]="locked" (click)="openLine('labor')"><lucide-icon [img]="icons.Plus" [size]="14" />Add Labor</button>
+                  <button type="button" class="btn btn-accent-outline btn-sm" [disabled]="locked" (click)="laborFile.click()"><lucide-icon [img]="icons.Upload" [size]="14" />Import</button>
+                  <input #laborFile type="file" accept=".csv,text/csv" hidden (change)="importLabor($event)" />
+                </div>
+              </div>
+              <div class="table-scroll">
+                <table class="tbl tbl-compact">
+                  <thead>
+                    <tr>
+                      <th class="chk"><input type="checkbox" aria-label="Select all labor" [checked]="allChecked('labor')" (change)="toggleAll('labor')" /></th>
+                      <th>#</th><th>Technician</th><th>Role</th><th class="num">Regular<br />Hours</th><th class="num">Overtime<br />(Hrs)</th>
+                      <th class="num">Hourly Rate<br />(INR)</th><th class="num">Labor Cost<br />(INR)</th><th class="center">Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    @for (l of labor(); track l.id; let i = $index) {
+                      <tr [class.selected]="isChecked('labor', l.id)">
+                        <td class="chk"><input type="checkbox" [attr.aria-label]="'Select ' + l.name" [checked]="isChecked('labor', l.id)" (change)="toggleRow('labor', l.id)" /></td>
+                        <td>{{ i + 1 }}</td>
+                        <td><span class="inline nowrap"><span class="avatar avatar--sm">{{ initials(l.name) }}</span><strong>{{ l.name }}</strong></span></td>
+                        <td>{{ l.role }}</td>
+                        <td class="num">{{ num(l.regular, 2) }}</td>
+                        <td class="num">{{ num(l.overtime, 2) }}</td>
+                        <td class="num">{{ num(l.rate, 2) }}</td>
+                        <td class="num">{{ num(laborLine(l), 2) }}</td>
+                        <td class="center nowrap">
+                          <button type="button" class="icon-btn t-accent" [disabled]="locked" [attr.aria-label]="'Edit ' + l.name" (click)="openLine('labor', l.id)"><lucide-icon [img]="icons.Pencil" [size]="15" /></button>
+                          <button type="button" class="icon-btn t-bad" [disabled]="locked" [attr.aria-label]="'Delete ' + l.name" (click)="remove('labor', l.id)"><lucide-icon [img]="icons.Trash2" [size]="15" /></button>
+                        </td>
+                      </tr>
+                    } @empty { <tr><td colspan="9" class="empty">No labor entries.</td></tr> }
+                  </tbody>
+                  <tfoot><tr><td colspan="7" class="right">Total Labor Cost</td><td colspan="2" class="num">{{ inr(laborTotal(), 2) }}</td></tr></tfoot>
+                </table>
+              </div>
+            </section>
+
+            <!-- Materials -->
+            <section class="card card--flush rv-card">
+              <div class="card-head">
+                <h2 class="card-title"><lucide-icon [img]="icons.Package" [size]="20" />Materials Used</h2>
+                <div class="inline">
+                  @if (checked().material.length) { <button type="button" class="btn btn-outline btn-sm t-bad" [disabled]="locked" (click)="deleteChecked('material')"><lucide-icon [img]="icons.Trash2" [size]="14" />Delete ({{ checked().material.length }})</button> }
+                  <button type="button" class="btn btn-primary btn-sm" [disabled]="locked" (click)="openLine('material')"><lucide-icon [img]="icons.Plus" [size]="14" />Add Material</button>
+                </div>
+              </div>
+              <div class="table-scroll">
+                <table class="tbl tbl-compact">
+                  <thead>
+                    <tr>
+                      <th class="chk"><input type="checkbox" aria-label="Select all materials" [checked]="allChecked('material')" (change)="toggleAll('material')" /></th>
+                      <th>#</th><th>Material / Part</th><th>Part Number</th><th class="num">Qty</th><th class="num">Unit Cost (INR)</th><th class="num">Line Cost (INR)</th><th class="center">Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    @for (m of materials(); track m.id; let i = $index) {
+                      <tr [class.selected]="isChecked('material', m.id)">
+                        <td class="chk"><input type="checkbox" [attr.aria-label]="'Select ' + m.name" [checked]="isChecked('material', m.id)" (change)="toggleRow('material', m.id)" /></td>
+                        <td>{{ i + 1 }}</td><td>{{ m.name }}</td><td>{{ m.part }}</td>
+                        <td class="num">{{ num(m.qty) }}</td><td class="num">{{ num(m.unitCost, 2) }}</td><td class="num">{{ num(materialLine(m), 2) }}</td>
+                        <td class="center nowrap">
+                          <button type="button" class="icon-btn t-accent" [disabled]="locked" [attr.aria-label]="'Edit ' + m.name" (click)="openLine('material', m.id)"><lucide-icon [img]="icons.Pencil" [size]="15" /></button>
+                          <button type="button" class="icon-btn t-bad" [disabled]="locked" [attr.aria-label]="'Delete ' + m.name" (click)="remove('material', m.id)"><lucide-icon [img]="icons.Trash2" [size]="15" /></button>
+                        </td>
+                      </tr>
+                    } @empty { <tr><td colspan="8" class="empty">No materials used.</td></tr> }
+                  </tbody>
+                  <tfoot><tr><td colspan="6" class="right">Total Material Cost</td><td colspan="2" class="num">{{ inr(materialTotal(), 2) }}</td></tr></tfoot>
+                </table>
+              </div>
+            </section>
+
+            <!-- Tools -->
+            <section class="card card--flush rv-card">
+              <div class="card-head">
+                <h2 class="card-title"><lucide-icon [img]="icons.Wrench" [size]="20" />Tools &amp; Equipment</h2>
+                <div class="inline">
+                  @if (checked().tool.length) { <button type="button" class="btn btn-outline btn-sm t-bad" [disabled]="locked" (click)="deleteChecked('tool')"><lucide-icon [img]="icons.Trash2" [size]="14" />Delete ({{ checked().tool.length }})</button> }
+                  <button type="button" class="btn btn-primary btn-sm" [disabled]="locked" (click)="openLine('tool')"><lucide-icon [img]="icons.Plus" [size]="14" />Add Tool</button>
+                </div>
+              </div>
+              <div class="table-scroll">
+                <table class="tbl tbl-compact">
+                  <thead>
+                    <tr>
+                      <th class="chk"><input type="checkbox" aria-label="Select all tools" [checked]="allChecked('tool')" (change)="toggleAll('tool')" /></th>
+                      <th>#</th><th>Tool / Equipment</th><th>Type</th><th class="num">Usage (Hrs)</th><th class="num">Rate (INR / Hr)</th><th class="num">Cost (INR)</th><th class="center">Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    @for (t of tools(); track t.id; let i = $index) {
+                      <tr [class.selected]="isChecked('tool', t.id)">
+                        <td class="chk"><input type="checkbox" [attr.aria-label]="'Select ' + t.name" [checked]="isChecked('tool', t.id)" (change)="toggleRow('tool', t.id)" /></td>
+                        <td>{{ i + 1 }}</td><td>{{ t.name }}</td><td>{{ t.type }}</td>
+                        <td class="num">{{ num(t.hours, 2) }}</td><td class="num">{{ num(t.rate, 2) }}</td><td class="num">{{ num(toolLine(t), 2) }}</td>
+                        <td class="center nowrap">
+                          <button type="button" class="icon-btn t-accent" [disabled]="locked" [attr.aria-label]="'Edit ' + t.name" (click)="openLine('tool', t.id)"><lucide-icon [img]="icons.Pencil" [size]="15" /></button>
+                          <button type="button" class="icon-btn t-bad" [disabled]="locked" [attr.aria-label]="'Delete ' + t.name" (click)="remove('tool', t.id)"><lucide-icon [img]="icons.Trash2" [size]="15" /></button>
+                        </td>
+                      </tr>
+                    } @empty { <tr><td colspan="8" class="empty">No tools or equipment.</td></tr> }
+                  </tbody>
+                  <tfoot><tr><td colspan="6" class="right">Total Tool Cost</td><td colspan="2" class="num">{{ inr(toolTotal(), 2) }}</td></tr></tfoot>
+                </table>
+              </div>
+            </section>
+          </div>
+
+          <div class="stack">
+            <!-- Cost summary -->
+            <section class="card card--flush rv-card">
+              <div class="card-head"><h2 class="card-title"><lucide-icon [img]="icons.Coins" [size]="20" />Cost Summary</h2></div>
+              <dl class="cost-list">
+                <dt>Labor Cost</dt><dd>{{ inr(laborTotal(), 2) }}</dd>
+                <dt>Material Cost</dt><dd>{{ inr(materialTotal(), 2) }}</dd>
+                <dt>Tool / Equipment Cost</dt><dd>{{ inr(toolTotal(), 2) }}</dd>
+                <dt>Other Cost <lucide-icon [img]="icons.Info" [size]="14" title="Contractor call-out and miscellaneous charges" /></dt>
+                <dd>
+                  <span class="other-input">INR <input type="number" min="0" aria-label="Other cost" [disabled]="locked" [ngModel]="otherCost()" (ngModelChange)="otherCost.set(+$event >= 0 ? +$event : 0)" /></span>
+                </dd>
+              </dl>
+              <div class="cost-total"><span>Total Work Order Cost</span><strong>{{ inr(total(), 2) }}</strong></div>
+            </section>
+
+            <!-- Cost allocation -->
+            <section class="card card--flush rv-card">
+              <div class="card-head"><h2 class="card-title"><lucide-icon [img]="icons.Layers" [size]="20" />Cost Allocation</h2></div>
+              <div class="stack gap-sm pad">
+                <label class="field">
+                  <span class="field-label">Cost Center</span>
+                  <select class="control" [disabled]="locked" [class.invalid]="submitted && !allocation.costCenter" [(ngModel)]="allocation.costCenter">
+                    <option value="">Select cost center</option>
+                    @for (c of costCenters; track c) { <option [value]="c">{{ c }}</option> }
+                  </select>
+                  @if (submitted && !allocation.costCenter) { <span class="field-error">Cost center is required.</span> }
+                </label>
+                <label class="field">
+                  <span class="field-label">GL Account</span>
+                  <select class="control" [disabled]="locked" [class.invalid]="submitted && !allocation.glAccount" [(ngModel)]="allocation.glAccount">
+                    <option value="">Select GL account</option>
+                    @for (g of glAccounts; track g) { <option [value]="g">{{ g }}</option> }
+                  </select>
+                  @if (submitted && !allocation.glAccount) { <span class="field-error">GL account is required.</span> }
+                </label>
+                <label class="field">
+                  <span class="field-label">Project (Optional)</span>
+                  <select class="control" [disabled]="locked" [(ngModel)]="allocation.project">
+                    <option value="">Select Project</option>
+                    @for (p of projects; track p) { <option [value]="p">{{ p }}</option> }
+                  </select>
+                </label>
+                <label class="check"><input type="checkbox" [disabled]="locked" [(ngModel)]="allocation.chargeToAsset" />Charge to Asset (Capitalize)
+                  <lucide-icon [img]="icons.Info" [size]="14" title="Adds the cost to the asset's book value instead of expensing it" /></label>
+              </div>
+            </section>
+          </div>
+        </div>
+      } @else {
+        <!-- Cost summary tab -->
+        <div class="row" style="grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr)">
+          <section class="card">
+            <div class="card-head"><h2 class="card-title"><lucide-icon [img]="icons.ChartColumn" [size]="20" />Cost Breakdown</h2></div>
+            <ra-donut-chart [slices]="costSlices()" [centerValue]="num(total())" centerLabel="INR Total" [size]="190" [showPercent]="true" />
+          </section>
+          <section class="card">
+            <div class="card-head"><h2 class="card-title"><lucide-icon [img]="icons.Coins" [size]="20" />Cost by Category</h2></div>
+            <table class="tbl">
+              <thead><tr><th>Category</th><th class="num">Lines</th><th class="num">Cost (INR)</th><th class="num">Share</th></tr></thead>
+              <tbody>
+                <tr><td>Labor</td><td class="num">{{ labor().length }}</td><td class="num">{{ num(laborTotal(), 2) }}</td><td class="num">{{ num(total() ? (laborTotal() / total()) * 100 : 0, 1) }}%</td></tr>
+                <tr><td>Materials</td><td class="num">{{ materials().length }}</td><td class="num">{{ num(materialTotal(), 2) }}</td><td class="num">{{ num(total() ? (materialTotal() / total()) * 100 : 0, 1) }}%</td></tr>
+                <tr><td>Tools &amp; Equipment</td><td class="num">{{ tools().length }}</td><td class="num">{{ num(toolTotal(), 2) }}</td><td class="num">{{ num(total() ? (toolTotal() / total()) * 100 : 0, 1) }}%</td></tr>
+                <tr><td>Other</td><td class="num">–</td><td class="num">{{ num(otherCost(), 2) }}</td><td class="num">{{ num(total() ? (otherCost() / total()) * 100 : 0, 1) }}%</td></tr>
+              </tbody>
+              <tfoot><tr><td>Total</td><td class="num">{{ labor().length + materials().length + tools().length }}</td><td class="num">{{ num(total(), 2) }}</td><td class="num">100%</td></tr></tfoot>
+            </table>
+            <p class="cell-sub alloc-note">Allocated to {{ allocation.costCenter || '–' }} · GL {{ allocation.glAccount || '–' }}{{ allocation.chargeToAsset ? ' · capitalized to ' + h.asset : '' }}</p>
+          </section>
+        </div>
+      }
+    </div>
+
+    <!-- ===== Right: closure / approval panel ===== -->
+    <section class="card card--flush rv-panel">
+      <div class="panel-tabs" role="tablist">
+        <button type="button" role="tab" [class.on]="rightTab() === 'closure'" (click)="rightTab.set('closure')"><lucide-icon [img]="icons.CircleCheck" [size]="17" />Closure / Approval</button>
+        <button type="button" role="tab" [class.on]="rightTab() === 'history'" (click)="rightTab.set('history')"><lucide-icon [img]="icons.FileText" [size]="17" />Approval History</button>
+        <button type="button" role="tab" [class.on]="rightTab() === 'audit'" (click)="rightTab.set('audit')"><lucide-icon [img]="icons.History" [size]="17" />Audit Trail</button>
+      </div>
+
+      @switch (rightTab()) {
+        @case ('history') {
+          <div class="pad">
+            <ul class="vtl">
+              @for (e of approvals(); track $index) {
+                <li class="done">
+                  <span class="vtl-dot"><lucide-icon [img]="icons.Check" [size]="13" /></span>
+                  <div><strong>{{ e.title }}</strong><span class="cell-sub">{{ e.at }} · {{ e.by }}</span>@if (e.note) { <span class="hist-note">{{ e.note }}</span> }</div>
+                </li>
+              }
+            </ul>
+          </div>
+        }
+        @case ('audit') {
+          <div class="table-scroll pad">
+            <table class="tbl tbl-compact">
+              <thead><tr><th>Date / Time</th><th>User</th><th>Action</th><th>Details</th></tr></thead>
+              <tbody>
+                @for (a of audit(); track $index) {
+                  <tr><td class="nowrap">{{ a.at }}</td><td>{{ a.user }}</td><td><strong>{{ a.action }}</strong></td><td>{{ a.details }}</td></tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        }
+        @default {
+          <!-- Closure details -->
+          <div class="panel-section"><lucide-icon [img]="icons.CircleCheck" [size]="18" />Work Order Closure Details</div>
+          <div class="form-grid pad">
+            <label class="field">
+              <span class="field-label">Completion Date <span class="req">*</span></span>
+              <input class="control" type="datetime-local" [disabled]="locked" [class.invalid]="submitted && closureErrors().completedAt" [(ngModel)]="closure.completedAt" />
+              @if (submitted && closureErrors().completedAt) { <span class="field-error">Required.</span> }
+            </label>
+            <label class="field">
+              <span class="field-label">Failure Code <span class="req">*</span></span>
+              <select class="control" [disabled]="locked" [class.invalid]="submitted && closureErrors().failureCode" [(ngModel)]="closure.failureCode">
+                <option value="">Select</option>
+                @for (c of failureCodes; track c) { <option [value]="c">{{ c }}</option> }
+              </select>
+              @if (submitted && closureErrors().failureCode) { <span class="field-error">Required.</span> }
+            </label>
+            <label class="field">
+              <span class="field-label">Cause Code <span class="req">*</span></span>
+              <select class="control" [disabled]="locked" [class.invalid]="submitted && closureErrors().causeCode" [(ngModel)]="closure.causeCode">
+                <option value="">Select</option>
+                @for (c of causeCodes; track c) { <option [value]="c">{{ c }}</option> }
+              </select>
+              @if (submitted && closureErrors().causeCode) { <span class="field-error">Required.</span> }
+            </label>
+            <label class="field">
+              <span class="field-label">Corrective Action <span class="req">*</span></span>
+              <select class="control" [disabled]="locked" [class.invalid]="submitted && closureErrors().correctiveAction" [(ngModel)]="closure.correctiveAction">
+                <option value="">Select</option>
+                @for (c of correctiveActions; track c) { <option [value]="c">{{ c }}</option> }
+              </select>
+              @if (submitted && closureErrors().correctiveAction) { <span class="field-error">Required.</span> }
+            </label>
+            <label class="field span-2">
+              <span class="field-label">Closure Notes <span class="req">*</span></span>
+              <textarea class="control area" rows="3" maxlength="500" [disabled]="locked" [class.invalid]="submitted && closureErrors().notes" [(ngModel)]="closure.notes"></textarea>
+              <span class="between">
+                <span>@if (submitted && closureErrors().notes) { <span class="field-error">Closure notes are required.</span> }</span>
+                <span class="field-hint">{{ closure.notes.length }} / 500</span>
+              </span>
+            </label>
+          </div>
+
+          <!-- Attachments -->
+          <div class="panel-section between">
+            <span class="inline"><lucide-icon [img]="icons.Paperclip" [size]="18" />Attachments ({{ docs().length }})</span>
+            <button type="button" class="btn btn-accent-outline btn-sm" [disabled]="locked" (click)="reviewDocInput.click()"><lucide-icon [img]="icons.Plus" [size]="14" />Add Attachment</button>
+            <input #reviewDocInput type="file" multiple hidden (change)="addDocs($event)" />
+          </div>
+          <ul class="att-list pad">
+            @for (d of docs(); track d.id) {
+              <li>
+                <lucide-icon [img]="isMedia(d.name) ? icons.Image : icons.FileText" [size]="18" [class]="isMedia(d.name) ? 't-accent' : 't-bad'" />
+                <span class="grow att-name" [title]="d.name">{{ d.name }}</span>
+                <span class="cell-sub">{{ fileSize(d.size) }}</span>
+                <button type="button" class="icon-btn t-accent" [attr.aria-label]="'Download ' + d.name" (click)="downloadDoc(d)"><lucide-icon [img]="icons.Download" [size]="15" /></button>
+                <button type="button" class="icon-btn t-bad" [disabled]="locked" [attr.aria-label]="'Delete ' + d.name" (click)="removeDoc(d)"><lucide-icon [img]="icons.Trash2" [size]="15" /></button>
+              </li>
+            } @empty { <li class="empty">No attachments.</li> }
+          </ul>
+
+          <!-- Sign-off -->
+          <div class="panel-section"><lucide-icon [img]="icons.PenLine" [size]="18" />Electronic Sign-off</div>
+          <div class="signoffs pad">
+            @for (s of signoffs(); track s.label; let i = $index) {
+              <div class="field">
+                <span class="field-label">{{ s.label }} <span class="req">*</span></span>
+                <button type="button" class="signoff" [class.signed]="s.at" [class.invalid]="submitted && !s.at" [disabled]="locked"
+                  [attr.aria-label]="(s.at ? 'Withdraw ' : 'Sign as ') + s.name" (click)="toggleSign(i)">
+                  @if (s.at) {
+                    <span class="signature">{{ s.name }}</span>
+                    <span class="sig-text"><strong>{{ s.name }}</strong><span>{{ s.role }}</span><span>{{ s.at }}</span></span>
+                    <lucide-icon class="sig-ok" [img]="icons.CircleCheck" [size]="18" />
+                  } @else {
+                    <span class="sig-empty"><lucide-icon [img]="icons.PenLine" [size]="16" />Click to sign as {{ s.name }}</span>
+                  }
+                </button>
+              </div>
+            }
+          </div>
+
+          <!-- Approval actions -->
+          <div class="panel-section"><lucide-icon [img]="icons.ShieldCheck" [size]="18" />Approval Action</div>
+          <div class="approval-actions pad">
+            @switch (status()) {
+              @case ('Approved - Closed') {
+                <p class="note note--good"><lucide-icon [img]="icons.CircleCheck" [size]="18" />Approved and closed. Cost posted to {{ allocation.costCenter }}.</p>
+              }
+              @case ('Rejected - Reopened') {
+                <p class="note note--bad"><lucide-icon [img]="icons.X" [size]="18" />Rejected and reopened. Resubmit once the work is redone.</p>
+                <button type="button" class="btn btn-primary" (click)="resubmit()">Resubmit for Approval</button>
+              }
+              @default {
+                <button type="button" class="btn btn-approve" (click)="approve()"><lucide-icon [img]="icons.Check" [size]="18" />Approve &amp; Close</button>
+                <button type="button" class="btn btn-reject" (click)="reject()"><lucide-icon [img]="icons.X" [size]="18" />Reject &amp; Reopen</button>
+                <button type="button" class="btn btn-accent-outline" (click)="saveDraft()">Save Draft</button>
+              }
+            }
+          </div>
+        }
+      }
+    </section>
+  </div>
+</div>
+
+@if (drawer(); as d) {
+  <div class="backdrop" (click)="drawer.set(null)"></div>
+  <aside class="drawer" role="dialog" [attr.aria-label]="(d.id ? 'Edit ' : 'Add ') + d.kind">
+    <div class="drawer-head">
+      <h2 class="grow">{{ d.id ? 'Edit' : 'Add' }} {{ d.kind === 'labor' ? 'Labor Entry' : d.kind === 'material' ? 'Material' : 'Tool / Equipment' }}</h2>
+      <button type="button" class="icon-btn" aria-label="Close" (click)="drawer.set(null)"><lucide-icon [img]="icons.X" [size]="20" /></button>
+    </div>
+    <form class="drawer-body" id="lineForm" (ngSubmit)="saveLine()">
+      <div class="form-grid">
+        <label class="field span-2">
+          <span class="field-label">{{ d.kind === 'labor' ? 'Technician' : d.kind === 'material' ? 'Material / Part' : 'Tool / Equipment' }} <span class="req">*</span></span>
+          <input class="control" name="name" [class.invalid]="lineSubmitted && lineErrors()['name']" [(ngModel)]="line.name" />
+          @if (lineSubmitted && lineErrors()['name']) { <span class="field-error">Required.</span> }
+        </label>
+        @switch (d.kind) {
+          @case ('labor') {
+            <label class="field">
+              <span class="field-label">Role</span>
+              <select class="control" name="role" [(ngModel)]="line.role">@for (r of roles; track r) { <option [value]="r">{{ r }}</option> }</select>
+            </label>
+            <label class="field">
+              <span class="field-label">Hourly Rate (INR) <span class="req">*</span></span>
+              <input class="control" type="number" min="0" name="rate" [class.invalid]="lineSubmitted && lineErrors()['rate']" [(ngModel)]="line.rate" />
+              @if (lineSubmitted && lineErrors()['rate']) { <span class="field-error">Enter a rate of 0 or more.</span> }
+            </label>
+            <label class="field">
+              <span class="field-label">Regular Hours <span class="req">*</span></span>
+              <input class="control" type="number" min="0" step="0.25" name="regular" [class.invalid]="lineSubmitted && lineErrors()['regular']" [(ngModel)]="line.regular" />
+              @if (lineSubmitted && lineErrors()['regular']) { <span class="field-error">Enter the hours worked.</span> }
+            </label>
+            <label class="field">
+              <span class="field-label">Overtime (Hrs)</span>
+              <input class="control" type="number" min="0" step="0.25" name="overtime" [class.invalid]="lineSubmitted && lineErrors()['overtime']" [(ngModel)]="line.overtime" />
+              @if (lineSubmitted && lineErrors()['overtime']) { <span class="field-error">Enter 0 or more.</span> }
+            </label>
+            <p class="span-2 cell-sub">Labor cost: {{ inr(((+(line.regular ?? 0)) + (+(line.overtime ?? 0))) * (+(line.rate ?? 0)), 2) }}</p>
+          }
+          @case ('material') {
+            <label class="field">
+              <span class="field-label">Part Number <span class="req">*</span></span>
+              <input class="control" name="part" [class.invalid]="lineSubmitted && lineErrors()['part']" [(ngModel)]="line.part" />
+              @if (lineSubmitted && lineErrors()['part']) { <span class="field-error">Required.</span> }
+            </label>
+            <label class="field">
+              <span class="field-label">Qty <span class="req">*</span></span>
+              <input class="control" type="number" min="1" name="qty" [class.invalid]="lineSubmitted && lineErrors()['qty']" [(ngModel)]="line.qty" />
+              @if (lineSubmitted && lineErrors()['qty']) { <span class="field-error">Enter a quantity above 0.</span> }
+            </label>
+            <label class="field">
+              <span class="field-label">Unit Cost (INR) <span class="req">*</span></span>
+              <input class="control" type="number" min="0" name="unitCost" [class.invalid]="lineSubmitted && lineErrors()['unitCost']" [(ngModel)]="line.unitCost" />
+              @if (lineSubmitted && lineErrors()['unitCost']) { <span class="field-error">Enter a cost of 0 or more.</span> }
+            </label>
+            <p class="span-2 cell-sub">Line cost: {{ inr((+(line.qty ?? 0)) * (+(line.unitCost ?? 0)), 2) }}</p>
+          }
+          @default {
+            <label class="field">
+              <span class="field-label">Type</span>
+              <select class="control" name="type" [(ngModel)]="line.type">@for (t of toolTypes; track t) { <option [value]="t">{{ t }}</option> }</select>
+            </label>
+            <label class="field">
+              <span class="field-label">Usage (Hrs) <span class="req">*</span></span>
+              <input class="control" type="number" min="0" step="0.25" name="hours" [class.invalid]="lineSubmitted && lineErrors()['hours']" [(ngModel)]="line.hours" />
+              @if (lineSubmitted && lineErrors()['hours']) { <span class="field-error">Enter the usage hours.</span> }
+            </label>
+            <label class="field">
+              <span class="field-label">Rate (INR / Hr) <span class="req">*</span></span>
+              <input class="control" type="number" min="0" name="rate" [class.invalid]="lineSubmitted && lineErrors()['rate']" [(ngModel)]="line.rate" />
+              @if (lineSubmitted && lineErrors()['rate']) { <span class="field-error">Enter a rate of 0 or more.</span> }
+            </label>
+            <p class="span-2 cell-sub">Cost: {{ inr((+(line.hours ?? 0)) * (+(line.rate ?? 0)), 2) }}</p>
+          }
+        }
+      </div>
+    </form>
+    <div class="drawer-foot">
+      <button type="button" class="btn btn-outline" (click)="drawer.set(null)">Cancel</button>
+      <button type="submit" form="lineForm" class="btn btn-primary">{{ d.id ? 'Save Changes' : 'Add' }}</button>
+    </div>
+  </aside>
+}

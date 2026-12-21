@@ -14,7 +14,7 @@ import { WEEKDAYS, isEmail } from './standard-reports.util';
     <div class="overlay" (click)="close.emit()">
       <form class="dialog" role="dialog" aria-modal="true" aria-labelledby="sr-schedule-title" (click)="stop($event)" (ngSubmit)="submit()">
         <h2 id="sr-schedule-title">Schedule report</h2>
-        <p>{{ report.name }} · times are in Asia/Dubai (GST).</p>
+        <p>{{ report.name }} · times are in Asia/Kolkata (IST).</p>
         <div class="sr-form-grid">
           <div class="field" [class.invalid]="submitted && !frequency">
             <label for="sr-freq">Frequency <span class="req">*</span></label>
@@ -89,7 +89,7 @@ import { WEEKDAYS, isEmail } from './standard-reports.util';
               id="sr-recipient"
               name="recipient"
               type="email"
-              placeholder="name@purpleiq.com, press Enter"
+              placeholder="name@example.com, press Enter"
               [(ngModel)]="draftEmail"
               (keydown)="recipientKey($event)"
               (blur)="addRecipient()"

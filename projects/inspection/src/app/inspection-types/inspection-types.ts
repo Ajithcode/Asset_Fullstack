@@ -5,6 +5,8 @@ import {
   LucideAngularModule,
   CircleCheck,
   CircleMinus,
+  ClipboardCheck,
+  Settings,
   ChevronLeft,
   ChevronRight,
   ChevronDown,
@@ -31,7 +33,18 @@ type SortKey = 'inspectionTypeCode' | 'inspectionTypeName' | 'category' | 'defau
 
 const CATEGORIES = ['Safety', 'Condition', 'Regulatory', 'Operational', 'Quality', 'Environmental'];
 const PRIORITIES = ['Critical', 'High', 'Medium', 'Low'];
-const FREQUENCIES = ['Daily', 'Weekly', 'Monthly', 'Quarterly', 'Semi-annually', 'Annually', 'On demand'];
+const FREQUENCIES = ['Daily', 'Weekly', 'Monthly', 'Quarterly', 'Semi-annually', 'Annually', 'Per lot', 'On demand'];
+const STANDARDS = ['ISO 55001 – Asset Management', 'ISO 9001 – Quality Management', 'ISO 14001 – Environmental', 'ISO 45001 – Health & Safety', 'OSHA', 'NFPA'];
+const CATEGORY_PILL: Record<string, string> = {
+  safety: 'cat--green-soft',
+  environmental: 'cat--green',
+  regulatory: 'cat--blue',
+  preventive: 'cat--yellow',
+  quality: 'cat--indigo',
+  facility: 'cat--pink',
+  condition: 'cat--sky',
+  operational: 'cat--orange'
+};
 /** Inspection statuses that still count as "active" work. */
 const OPEN_INSPECTION = ['Draft', 'Scheduled', 'In Progress', 'Overdue'];
 
@@ -51,6 +64,11 @@ function blankType(): Partial<InspectionType> {
     signatureRequired: true,
     correctiveActionOnFailure: true,
     permitRequired: false,
+    assetScope: 'all',
+    standards: [],
+    requireChecklist: true,
+    createWorkOrderOnFailure: true,
+    requireApproval: false,
     isActive: true,
     status: 'Active'
   };
@@ -73,10 +91,11 @@ function asNew(r: InspectionType): Partial<InspectionType> {
 export class InspectionTypesPage implements OnInit {
   readonly api = inject(InspectionApi);
   readonly store = this.api.types;
-  readonly icons = { CircleCheck, CircleMinus, ChevronLeft, ChevronRight, ChevronDown, ChevronUp, Copy, Download, Ellipsis, FileText, Info, Layers, Pencil, Plus, Power, Search, Trash2, X };
+  readonly icons = { ClipboardCheck, Settings, CircleCheck, CircleMinus, ChevronLeft, ChevronRight, ChevronDown, ChevronUp, Copy, Download, Ellipsis, FileText, Info, Layers, Pencil, Plus, Power, Search, Trash2, X };
   readonly pillClass = pillClass;
   readonly priorities = PRIORITIES;
   readonly frequencies = FREQUENCIES;
+  readonly standardOptions = STANDARDS;
 
   readonly search = signal('');
   readonly statusFilter = signal('');
@@ -87,9 +106,10 @@ export class InspectionTypesPage implements OnInit {
   readonly menuId = signal<string | null>(null);
   readonly confirmId = signal<string | null>(null);
   readonly toast = signal<string | null>(null);
-  readonly pager = new Pager(6);
+  readonly pager = new Pager(10);
+  readonly checked = signal<Set<string>>(new Set());
 
-  form: Partial<InspectionType> | null = null;
+  form: Partial<InspectionType> = blankType();
   formError = '';
   saving = false;
   private toastTimer?: ReturnType<typeof setTimeout>;
@@ -150,6 +170,43 @@ export class InspectionTypesPage implements OnInit {
         .filter((i) => i.inspectionTypeName === t.inspectionTypeName && OPEN_INSPECTION.includes(i.status ?? '')).length
     };
   });
+
+  catClass(c: string): string {
+    return 'cat ' + (CATEGORY_PILL[(c ?? '').toLowerCase()] ?? 'cat--grey');
+  }
+
+  isChecked(id: string): boolean {
+    return this.checked().has(id);
+  }
+
+  toggleCheck(id: string): void {
+    const s = new Set(this.checked());
+    if (!s.delete(id)) s.add(id);
+    this.checked.set(s);
+  }
+
+  allChecked(): boolean {
+    const rows = this.pager.slice(this.filtered());
+    return rows.length > 0 && rows.every((t) => this.checked().has(t.id));
+  }
+
+  toggleAll(): void {
+    const rows = this.pager.slice(this.filtered());
+    const all = this.allChecked();
+    const s = new Set(this.checked());
+    rows.forEach((t) => (all ? s.delete(t.id) : s.add(t.id)));
+    this.checked.set(s);
+  }
+
+  addStandard(name: string): void {
+    if (!name) return;
+    const list = this.form.standards ?? [];
+    if (!list.includes(name)) this.form.standards = [...list, name];
+  }
+
+  removeStandard(name: string): void {
+    this.form.standards = (this.form.standards ?? []).filter((x) => x !== name);
+  }
 
   ngOnInit(): void {
     this.store.load();
@@ -262,15 +319,16 @@ export class InspectionTypesPage implements OnInit {
     this.formError = '';
   }
 
+  /** Close = reset panel back to an empty "Add" form. */
+  closeForm(): void {
+    this.openNew();
+  }
+
   openEdit(t: InspectionType, ev?: Event): void {
     ev?.stopPropagation();
     this.menuId.set(null);
-    this.form = { ...t };
+    this.form = { ...t, standards: [...(t.standards ?? [])], assetScope: t.assetScope ?? 'all' };
     this.formError = '';
-  }
-
-  closeForm(): void {
-    this.form = null;
   }
 
   pickChecklist(code: string): void {
@@ -282,7 +340,6 @@ export class InspectionTypesPage implements OnInit {
 
   saveForm(): void {
     const f = this.form;
-    if (!f) return;
     const name = f.inspectionTypeName?.trim();
     if (!name) {
       this.formError = 'Inspection type name is required.';
@@ -297,7 +354,7 @@ export class InspectionTypesPage implements OnInit {
     this.store.save({ ...f, inspectionTypeName: name, status: f.isActive ? 'Active' : 'Inactive' }).subscribe({
       next: (saved) => {
         this.saving = false;
-        this.form = null;
+        this.openNew();
         this.selectedId.set(saved.id);
         this.flash(`${saved.inspectionTypeName} saved.`);
       },

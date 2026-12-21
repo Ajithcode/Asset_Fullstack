@@ -25,9 +25,15 @@
     <button type="button" role="tab" class="page-tab" [class.is-active]="tab === 'models'" [attr.aria-selected]="tab === 'models'" (click)="setTab('models')">
       <lucide-icon [img]="icons.Layers" [size]="17"></lucide-icon>Models<span class="tab-count">{{ modelCount }}</span>
     </button>
+    <button type="button" role="tab" class="page-tab" [class.is-active]="tab === 'manufacturers'" [attr.aria-selected]="tab === 'manufacturers'" (click)="setTab('manufacturers')">
+      <lucide-icon [img]="icons.Factory" [size]="17"></lucide-icon>Manufacturers<span class="tab-count">{{ manufacturers.length }}</span>
+    </button>
+    <button type="button" role="tab" class="page-tab" [class.is-active]="tab === 'templates'" [attr.aria-selected]="tab === 'templates'" (click)="setTab('templates')">
+      <lucide-icon [img]="icons.Puzzle" [size]="17"></lucide-icon>Component Templates<span class="tab-count">{{ componentTemplates.length }}</span>
+    </button>
   </nav>
 
-  <div *ngIf="tab === 'types'" role="tabpanel">
+  <div *ngIf="tab === 'types'" class="tm-body" role="tabpanel">
     <!-- ===== Left: asset types ===== -->
     <div class="card panel">
       <div class="card-head">
@@ -36,7 +42,7 @@
           <h2>Asset Types</h2>
           <p>Manage asset types and link to categories</p>
         </div>
-        <button type="button" class="btn btn-primary" [disabled]="!categories.length" [title]="categories.length ? '' : 'Add an asset category first'" (click)="openTypeModal()">
+        <button type="button" class="btn btn-primary" (click)="openTypeModal()">
           <lucide-icon [img]="icons.Plus" [size]="16"></lucide-icon>
           Add Type
         </button>
@@ -50,7 +56,10 @@
             <lucide-icon [img]="icons.X" [size]="14"></lucide-icon>
           </button>
         </div>
-        <app-filter-select [(ngModel)]="typeCategory" (ngModelChange)="onTypeFilterChange()" [options]="categoryOptions" allLabel="Select Category" ariaLabel="Filter by category"></app-filter-select>
+        <select class="control" [(ngModel)]="typeCategory" (ngModelChange)="onTypeFilterChange()" aria-label="Filter by category">
+          <option value="">All Categories</option>
+          <option *ngFor="let c of categoryOptions" [value]="c">{{ c }}</option>
+        </select>
       </div>
 
       <div *ngIf="checkedTypes.size" class="bulk">
@@ -59,11 +68,6 @@
         <button type="button" class="link-btn" (click)="setTypeStatusForChecked('Inactive')">Deactivate</button>
         <button type="button" class="link-btn link-btn--muted" (click)="checkedTypes.clear()">Clear</button>
       </div>
-
-      <p *ngIf="loadError" class="load-msg">
-        {{ loadError }}
-        <button type="button" class="link-btn" (click)="loadTypes()">Retry</button>
-      </p>
 
       <div class="table-wrap">
         <table class="data-table">
@@ -74,6 +78,7 @@
               </th>
               <th class="col-num">#</th>
               <th>Type Name</th>
+              <th>Code</th>
               <th>Category</th>
               <th>Description</th>
               <th class="col-count">Models</th>
@@ -101,10 +106,11 @@
                   <span class="name">{{ t.name }}</span>
                 </span>
               </td>
-              <td>{{ t.category }}</td>
+              <td class="mono">{{ t.code }}</td>
+              <td [title]="categoryPath(t.category)">{{ t.category }}</td>
               <td class="desc">{{ t.description || '–' }}</td>
               <td class="col-count" (click)="$event.stopPropagation()">
-                <button type="button" class="count-link" (click)="showModelsOf(t)" [attr.aria-label]="'Show the ' + t.modelCount + ' models of ' + t.name">{{ t.modelCount }}</button>
+                <button type="button" class="count-link" (click)="showModelsOf(t)" [attr.aria-label]="'Show the ' + t.models.length + ' models of ' + t.name">{{ t.models.length }}</button>
               </td>
               <td>
                 <span class="pill" [class.pill--active]="t.status === 'Active'" [class.pill--inactive]="t.status === 'Inactive'">
@@ -113,15 +119,29 @@
               </td>
               <td class="col-actions" (click)="$event.stopPropagation()">
                 <div class="menu-wrap">
-                  <button type="button" class="icon-btn" (click)="openTypeModal(t)" [title]="'Edit ' + t.name" [attr.aria-label]="'Edit ' + t.name">
-                    <lucide-icon [img]="icons.SquarePen" [size]="16"></lucide-icon>
+                  <button type="button" class="icon-btn" (click)="toggleMenu('t' + t.id, $event)" [attr.aria-expanded]="openMenu === 't' + t.id" aria-label="Actions">
+                    <lucide-icon [img]="icons.EllipsisVertical" [size]="18"></lucide-icon>
                   </button>
-                  <button type="button" class="icon-btn icon-btn--danger" (click)="askDeleteType(t)" [title]="'Delete ' + t.name" [attr.aria-label]="'Delete ' + t.name">
-                    <lucide-icon [img]="icons.Trash2" [size]="16"></lucide-icon>
-                  </button>
-                  <button type="button" class="icon-btn" (click)="showModelsOf(t)" [title]="'View models of ' + t.name" [attr.aria-label]="'View models of ' + t.name">
-                    <lucide-icon [img]="icons.Layers" [size]="16"></lucide-icon>
-                  </button>
+                  <div *ngIf="openMenu === 't' + t.id" class="menu" role="menu">
+                    <button type="button" role="menuitem" (click)="openMenu = null; selectType(t)">
+                      <lucide-icon [img]="icons.Eye" [size]="15"></lucide-icon>View
+                    </button>
+                    <button type="button" role="menuitem" (click)="startEdit(t)">
+                      <lucide-icon [img]="icons.SquarePen" [size]="15"></lucide-icon>Edit
+                    </button>
+                    <button type="button" role="menuitem" (click)="showModelsOf(t)">
+                      <lucide-icon [img]="icons.Layers" [size]="15"></lucide-icon>View Models
+                    </button>
+                    <button type="button" role="menuitem" (click)="toggleTypeStatus(t)">
+                      <lucide-icon [img]="t.status === 'Active' ? icons.PowerOff : icons.Power" [size]="15"></lucide-icon>
+                      {{ t.status === 'Active' ? 'Deactivate' : 'Activate' }}
+                    </button>
+                    <hr />
+                    <button type="button" role="menuitem" class="danger" [disabled]="!!typeDeleteBlock(t)" [title]="typeDeleteBlock(t) || 'Delete asset type'" (click)="askDeleteType(t)">
+                      <lucide-icon [img]="typeDeleteBlock(t) ? icons.Lock : icons.Trash2" [size]="15"></lucide-icon>Delete
+                    </button>
+                    <p *ngIf="typeDeleteBlock(t) as reason" class="menu-reason">{{ reason }}</p>
+                  </div>
                 </div>
               </td>
             </tr>
@@ -129,14 +149,127 @@
         </table>
         <div *ngIf="!pageTypes.length" class="empty">
           <lucide-icon [img]="icons.Inbox" [size]="32"></lucide-icon>
-          <h3>{{ loading ? 'Loading asset types…' : types.length ? 'No asset types found' : 'No asset types yet' }}</h3>
-          <p *ngIf="!loading">{{ types.length ? 'Try a different search or category.' : 'Use Add Type to create the first one.' }}</p>
+          <h3>No asset types found</h3>
+          <p>Try a different search or category.</p>
         </div>
       </div>
 
       <ng-container *ngTemplateOutlet="pagerTpl; context: { pager: typePager, count: filteredTypes.length, noun: 'types' }"></ng-container>
     </div>
 
+    <!-- ===== Right: details + models ===== -->
+    <div class="right-col">
+      <div class="card panel">
+        <ng-container *ngIf="selectedType as t; else noType">
+          <div class="card-head">
+            <span class="icon-tile"><lucide-icon [img]="icons.Hexagon" [size]="18"></lucide-icon></span>
+            <div class="card-head-text">
+              <h2>Asset Type Details</h2>
+              <p>{{ editing ? 'Editing' : 'View and edit' }} asset type information</p>
+            </div>
+            <div class="head-actions">
+              <ng-container *ngIf="!editing; else editActions">
+                <button type="button" class="btn btn-outline" (click)="showModelsOf(t)">
+                  <lucide-icon [img]="icons.Layers" [size]="15"></lucide-icon>
+                  Models ({{ t.models.length }})
+                </button>
+                <button type="button" class="btn btn-soft" (click)="startEdit()">
+                  <lucide-icon [img]="icons.SquarePen" [size]="15"></lucide-icon>
+                  Edit
+                </button>
+                <span [title]="typeDeleteBlock(t) || 'Delete asset type'">
+                  <button type="button" class="btn btn-danger-outline" [disabled]="!!typeDeleteBlock(t)" (click)="askDeleteType(t)">
+                    <lucide-icon [img]="typeDeleteBlock(t) ? icons.Lock : icons.Trash2" [size]="15"></lucide-icon>
+                    Delete
+                  </button>
+                </span>
+              </ng-container>
+              <ng-template #editActions>
+                <button type="button" class="btn btn-outline" (click)="cancelEdit()">Cancel</button>
+                <button type="button" class="btn btn-primary" (click)="saveDetails()">
+                  <lucide-icon [img]="icons.Check" [size]="15"></lucide-icon>
+                  Save
+                </button>
+              </ng-template>
+            </div>
+          </div>
+
+          <div class="details-grid">
+            <div class="image-block">
+              <div class="image-preview">
+                <img *ngIf="t.image; else bigIcon" [src]="t.image" [alt]="t.name" />
+                <ng-template #bigIcon><lucide-icon [img]="typeIcons[t.icon]" [size]="56" [strokeWidth]="1.4"></lucide-icon></ng-template>
+              </div>
+              <ng-container *ngIf="editing">
+                <label class="btn btn-soft btn-sm">
+                  <lucide-icon [img]="icons.ImageUp" [size]="14"></lucide-icon>
+                  Change Image
+                  <input type="file" accept="image/png,image/jpeg" hidden (change)="onImageSelected($event)" />
+                </label>
+                <span class="hint">JPG, PNG (Max 2 MB)</span>
+                <button *ngIf="t.image" type="button" class="link-btn" (click)="removeImage()">Remove image</button>
+              </ng-container>
+            </div>
+
+            <div class="details-fields">
+              <label class="field">
+                <span class="field-label">Type Name <em *ngIf="editing">*</em></span>
+                <input class="control" [(ngModel)]="detailForm.name" [readonly]="!editing" [class.is-invalid]="detailSubmitted && !detailForm.name.trim()" maxlength="80" />
+              </label>
+              <label class="field field--code">
+                <span class="field-label">Type Code <em *ngIf="editing">*</em></span>
+                <input
+                  class="control mono"
+                  [(ngModel)]="detailForm.code"
+                  [readonly]="!editing"
+                  [class.is-invalid]="detailSubmitted && (!detailForm.code.trim() || isTypeCodeTaken(detailForm.code, t.id))"
+                  maxlength="10"
+                />
+              </label>
+              <label class="field">
+                <span class="field-label">Category <em *ngIf="editing">*</em></span>
+                <input *ngIf="!editing; else categoryPicker" class="control" [value]="categoryPath(detailForm.category)" readonly [title]="'From Asset Categories: ' + categoryPath(detailForm.category)" />
+                <ng-template #categoryPicker>
+                  <select class="control" [(ngModel)]="detailForm.category" [class.is-invalid]="detailSubmitted && !detailForm.category">
+                    <option *ngFor="let c of categoryOptions" [value]="c">{{ c }}</option>
+                  </select>
+                </ng-template>
+              </label>
+              <label class="field field--code">
+                <span class="field-label">Status</span>
+                <input *ngIf="!editing; else typeStatusPicker" class="control" [value]="t.status" readonly />
+                <ng-template #typeStatusPicker>
+                  <select class="control" [(ngModel)]="detailForm.status">
+                    <option value="Active">Active</option>
+                    <option value="Inactive">Inactive</option>
+                  </select>
+                </ng-template>
+              </label>
+              <label class="field">
+                <span class="field-label">Asset Tag Numbering</span>
+                <input class="control mono" [value]="numberingFor(t) + '  (e.g. ' + (t.code === 'GEN' ? 'GEN-10045' : numberingFor(t).replace('#####', '00001').replace('####', '0001')) + ')'" readonly title="Inherited from the category numbering rule (Asset Categories › Defaults & Rules)" />
+              </label>
+              <label class="field field--code">
+                <span class="field-label">Model Count</span>
+                <input class="control" [value]="t.models.length + ' models · ' + typeAssetCount(t) + ' assets'" readonly />
+              </label>
+              <label class="field field--wide">
+                <span class="field-label">Description</span>
+                <textarea class="control" rows="2" [(ngModel)]="detailForm.description" [readonly]="!editing" maxlength="300"></textarea>
+              </label>
+            </div>
+          </div>
+        </ng-container>
+        <ng-template #noType>
+          <div class="empty">
+            <lucide-icon [img]="icons.Inbox" [size]="32"></lucide-icon>
+            <h3>No asset type selected</h3>
+            <p>Add an asset type to get started.</p>
+          </div>
+        </ng-template>
+      </div>
+
+    </div>
   </div>
 
   <!-- ===== Models tab: models of every asset type ===== -->
@@ -147,7 +280,7 @@
         <h2>Models ({{ filteredModels.length }})</h2>
         <p>{{ modelFilterType ? 'Models of ' + modelFilterType.name : 'Manage the models of every asset type' }}</p>
       </div>
-      <button type="button" class="btn btn-primary" [disabled]="!types.length || !manufacturers.length" [title]="!types.length ? 'Add an asset type first' : manufacturers.length ? '' : 'Manufacturers are still loading'" (click)="openModelModal()">
+      <button type="button" class="btn btn-primary" (click)="openModelModal()" [disabled]="!types.length">
         <lucide-icon [img]="icons.Plus" [size]="16"></lucide-icon>
         Add Model
       </button>
@@ -156,16 +289,20 @@
     <div class="table-tools table-tools--3">
       <div class="search-box">
         <lucide-icon [img]="icons.Search" [size]="16"></lucide-icon>
-        <input type="search" placeholder="Search models, codes, manufacturers..." [(ngModel)]="modelSearch" (ngModelChange)="onModelFilterChange()" aria-label="Search models" />
+        <input type="search" placeholder="Search models, numbers, manufacturers..." [(ngModel)]="modelSearch" (ngModelChange)="onModelFilterChange()" aria-label="Search models" />
         <button *ngIf="modelSearch" type="button" class="search-clear" (click)="modelSearch = ''; onModelFilterChange()" aria-label="Clear search">
           <lucide-icon [img]="icons.X" [size]="14"></lucide-icon>
         </button>
       </div>
       <select class="control" [(ngModel)]="modelType" (ngModelChange)="onModelFilterChange()" aria-label="Filter by asset type">
-        <option [ngValue]="''">Select Asset Type</option>
-        <option *ngFor="let t of types" [ngValue]="t.id">{{ t.name }} ({{ t.modelCount }})</option>
+        <option [ngValue]="''">All Asset Types</option>
+        <option *ngFor="let t of types" [ngValue]="t.id">{{ t.name }} ({{ t.models.length }})</option>
       </select>
-      <app-filter-select [(ngModel)]="modelStatus" (ngModelChange)="onModelFilterChange()" [options]="statusChoices" allLabel="Select Status" ariaLabel="Filter by status"></app-filter-select>
+      <select class="control" [(ngModel)]="modelStatus" (ngModelChange)="onModelFilterChange()" aria-label="Filter by status">
+        <option value="">All Status</option>
+        <option value="Active">Active</option>
+        <option value="Inactive">Inactive</option>
+      </select>
     </div>
 
     <div *ngIf="checkedModels.size" class="bulk">
@@ -184,21 +321,26 @@
             </th>
             <th class="col-num">#</th>
             <th>Model Name</th>
-            <th>Model Code</th>
+            <th>Model Number</th>
             <th>Asset Type</th>
             <th>Category</th>
             <th>Manufacturer</th>
+            <th>Template</th>
+            <th class="col-count">Asset Count</th>
             <th>Status</th>
             <th class="col-actions">Actions</th>
           </tr>
         </thead>
         <tbody>
-          <tr *ngFor="let r of pageModels; let i = index; trackBy: trackByModel" [class.is-checked]="checkedModels.has(r.m.id)">
+          <tr *ngFor="let r of pageModels; let i = index" [class.is-checked]="checkedModels.has(r.m.id)">
             <td class="col-check">
               <input type="checkbox" [checked]="checkedModels.has(r.m.id)" (change)="toggleChecked(checkedModels, r.m.id)" [attr.aria-label]="'Select ' + r.m.name" />
             </td>
             <td class="col-num">{{ modelPager.start(filteredModels.length) + i }}</td>
-            <td class="name">{{ r.m.name }}</td>
+            <td class="name">
+              <button type="button" class="model-link" (click)="openModelDetail(r.m)" [attr.aria-label]="'Open model master for ' + r.m.name">{{ r.m.name }}</button>
+              <span *ngIf="isEndOfSupport(r.m)" class="eos-badge" [title]="'End of support ' + (r.m.spec.endOfSupport | date: 'dd MMM yyyy')">EOS</span>
+            </td>
             <td class="mono">{{ r.m.code }}</td>
             <td>
               <span class="name-cell">
@@ -212,18 +354,42 @@
             <td>{{ r.t.category }}</td>
             <td>{{ r.m.manufacturer }}</td>
             <td>
+              <button type="button" class="ver-badge" (click)="openModelDetail(r.m, 'versions')" [title]="'Model template version ' + r.m.spec.version + ' — view history'">v{{ r.m.spec.version }}</button>
+            </td>
+            <td class="col-count">{{ r.m.assetCount }}</td>
+            <td>
               <span class="pill" [class.pill--active]="r.m.status === 'Active'" [class.pill--inactive]="r.m.status === 'Inactive'">
                 <span class="dot"></span>{{ r.m.status }}
               </span>
             </td>
             <td class="col-actions">
               <div class="menu-wrap">
-                <button type="button" class="icon-btn" (click)="openModelModal(r.m)" [title]="'Edit ' + r.m.name" [attr.aria-label]="'Edit ' + r.m.name">
-                  <lucide-icon [img]="icons.SquarePen" [size]="16"></lucide-icon>
+                <button type="button" class="icon-btn" (click)="toggleMenu('m' + r.m.id, $event)" [attr.aria-expanded]="openMenu === 'm' + r.m.id" aria-label="Actions">
+                  <lucide-icon [img]="icons.EllipsisVertical" [size]="18"></lucide-icon>
                 </button>
-                <button type="button" class="icon-btn icon-btn--danger" (click)="askDeleteModel(r.m)" [title]="'Delete ' + r.m.name" [attr.aria-label]="'Delete ' + r.m.name">
-                  <lucide-icon [img]="icons.Trash2" [size]="16"></lucide-icon>
-                </button>
+                <div *ngIf="openMenu === 'm' + r.m.id" class="menu" role="menu" (click)="$event.stopPropagation()">
+                  <button type="button" role="menuitem" (click)="openModelDetail(r.m)">
+                    <lucide-icon [img]="icons.Eye" [size]="15"></lucide-icon>View Model Master
+                  </button>
+                  <button type="button" role="menuitem" (click)="openModelModal(r.m)">
+                    <lucide-icon [img]="icons.SquarePen" [size]="15"></lucide-icon>Edit
+                  </button>
+                  <button type="button" role="menuitem" (click)="openModelDetail(r.m, 'versions')">
+                    <lucide-icon [img]="icons.History" [size]="15"></lucide-icon>Version History
+                  </button>
+                  <button type="button" role="menuitem" (click)="viewModelAssets(r.m)">
+                    <lucide-icon [img]="icons.ExternalLink" [size]="15"></lucide-icon>View Assets
+                  </button>
+                  <button type="button" role="menuitem" (click)="toggleModelStatus(r.m)">
+                    <lucide-icon [img]="r.m.status === 'Active' ? icons.PowerOff : icons.Power" [size]="15"></lucide-icon>
+                    {{ r.m.status === 'Active' ? 'Deactivate' : 'Activate' }}
+                  </button>
+                  <hr />
+                  <button type="button" role="menuitem" class="danger" [disabled]="!!modelDeleteBlock(r.m)" [title]="modelDeleteBlock(r.m) || 'Delete model'" (click)="askDeleteModel(r.m)">
+                    <lucide-icon [img]="modelDeleteBlock(r.m) ? icons.Lock : icons.Trash2" [size]="15"></lucide-icon>Delete
+                  </button>
+                  <p *ngIf="modelDeleteBlock(r.m) as reason" class="menu-reason">{{ reason }}</p>
+                </div>
               </div>
             </td>
           </tr>
@@ -231,24 +397,367 @@
       </table>
       <div *ngIf="!pageModels.length" class="empty">
         <lucide-icon [img]="icons.Inbox" [size]="32"></lucide-icon>
-        <h3>{{ modelsLoading ? 'Loading models…' : modelCount ? 'No models match' : 'No models yet' }}</h3>
-        <p *ngIf="!modelsLoading">{{ modelCount ? 'Try a different search, asset type or status.' : 'Use Add Model to create the first one.' }}</p>
+        <h3>{{ modelCount ? 'No models match' : 'No models yet' }}</h3>
+        <p>{{ modelCount ? 'Try a different search, asset type or status.' : 'Add the first model.' }}</p>
       </div>
     </div>
 
     <ng-container *ngTemplateOutlet="pagerTpl; context: { pager: modelPager, count: filteredModels.length, noun: 'models' }"></ng-container>
   </div>
 
+  <!-- ===== Manufacturers tab: Manufacturer Master ===== -->
+  <div *ngIf="tab === 'manufacturers'" class="card panel" role="tabpanel">
+    <div class="card-head">
+      <span class="icon-tile"><lucide-icon [img]="icons.Factory" [size]="18"></lucide-icon></span>
+      <div class="card-head-text">
+        <h2>Manufacturer Master ({{ filteredMfrs.length }})</h2>
+        <p>One list of manufacturers used by every model and by Asset Registration</p>
+      </div>
+      <button type="button" class="btn btn-primary" (click)="openMfrModal()">
+        <lucide-icon [img]="icons.Plus" [size]="16"></lucide-icon>
+        Add Manufacturer
+      </button>
+    </div>
+
+    <div class="table-tools">
+      <div class="search-box">
+        <lucide-icon [img]="icons.Search" [size]="16"></lucide-icon>
+        <input type="search" placeholder="Search manufacturers, codes, countries..." [(ngModel)]="mfrSearch" (ngModelChange)="onMfrFilterChange()" aria-label="Search manufacturers" />
+        <button *ngIf="mfrSearch" type="button" class="search-clear" (click)="mfrSearch = ''; onMfrFilterChange()" aria-label="Clear search">
+          <lucide-icon [img]="icons.X" [size]="14"></lucide-icon>
+        </button>
+      </div>
+      <select class="control" [(ngModel)]="mfrStatus" (ngModelChange)="onMfrFilterChange()" aria-label="Filter by status">
+        <option value="">All Status</option>
+        <option value="Active">Active</option>
+        <option value="Inactive">Inactive</option>
+      </select>
+    </div>
+
+    <div class="table-wrap">
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th class="col-num">#</th>
+            <th>Manufacturer</th>
+            <th>Code</th>
+            <th>Country</th>
+            <th>Website / Support Contact</th>
+            <th>Asset Types</th>
+            <th class="col-count">Models</th>
+            <th>Status</th>
+            <th class="col-actions">Actions</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr *ngFor="let x of pageMfrs; let i = index; trackBy: trackById">
+            <td class="col-num">{{ mfrPager.start(filteredMfrs.length) + i }}</td>
+            <td class="name">{{ x.name }}</td>
+            <td class="mono">{{ x.code }}</td>
+            <td>{{ x.country || '–' }}</td>
+            <td>
+              <span class="contact">
+                <span class="contact-web"><lucide-icon [img]="icons.Globe" [size]="13"></lucide-icon>{{ x.website || '–' }}</span>
+                <small class="muted">{{ x.support || '–' }}</small>
+              </span>
+            </td>
+            <td class="desc">{{ mfrTypeNames(x) || '–' }}</td>
+            <td class="col-count">
+              <button type="button" class="count-link" [disabled]="!mfrModelCount(x)" (click)="showModelsOfMfr(x)" [attr.aria-label]="'Show the models of ' + x.name">{{ mfrModelCount(x) }}</button>
+            </td>
+            <td>
+              <span class="pill" [class.pill--active]="x.status === 'Active'" [class.pill--inactive]="x.status === 'Inactive'">
+                <span class="dot"></span>{{ x.status }}
+              </span>
+            </td>
+            <td class="col-actions">
+              <div class="menu-wrap">
+                <button type="button" class="icon-btn" (click)="toggleMenu('x' + x.id, $event)" [attr.aria-expanded]="openMenu === 'x' + x.id" aria-label="Actions">
+                  <lucide-icon [img]="icons.EllipsisVertical" [size]="18"></lucide-icon>
+                </button>
+                <div *ngIf="openMenu === 'x' + x.id" class="menu" role="menu" (click)="$event.stopPropagation()">
+                  <button type="button" role="menuitem" (click)="openMfrModal(x)">
+                    <lucide-icon [img]="icons.SquarePen" [size]="15"></lucide-icon>Edit
+                  </button>
+                  <button type="button" role="menuitem" (click)="showModelsOfMfr(x)">
+                    <lucide-icon [img]="icons.Layers" [size]="15"></lucide-icon>View Models
+                  </button>
+                  <button type="button" role="menuitem" (click)="toggleMfrStatus(x)">
+                    <lucide-icon [img]="x.status === 'Active' ? icons.PowerOff : icons.Power" [size]="15"></lucide-icon>
+                    {{ x.status === 'Active' ? 'Deactivate' : 'Activate' }}
+                  </button>
+                  <hr />
+                  <button type="button" role="menuitem" class="danger" [disabled]="!!mfrDeleteBlock(x)" [title]="mfrDeleteBlock(x) || 'Delete manufacturer'" (click)="askDeleteMfr(x)">
+                    <lucide-icon [img]="mfrDeleteBlock(x) ? icons.Lock : icons.Trash2" [size]="15"></lucide-icon>Delete
+                  </button>
+                  <p *ngIf="mfrDeleteBlock(x) as reason" class="menu-reason">{{ reason }}</p>
+                </div>
+              </div>
+            </td>
+          </tr>
+        </tbody>
+      </table>
+      <div *ngIf="!pageMfrs.length" class="empty">
+        <lucide-icon [img]="icons.Inbox" [size]="32"></lucide-icon>
+        <h3>No manufacturers found</h3>
+        <p>Try a different search or status.</p>
+      </div>
+    </div>
+
+    <ng-container *ngTemplateOutlet="pagerTpl; context: { pager: mfrPager, count: filteredMfrs.length, noun: 'manufacturers' }"></ng-container>
+  </div>
+
+  <!-- ===== Component Templates tab: Model Component Templates ===== -->
+  <div *ngIf="tab === 'templates'" class="card panel" role="tabpanel">
+    <div class="card-head">
+      <span class="icon-tile"><lucide-icon [img]="icons.Puzzle" [size]="18"></lucide-icon></span>
+      <div class="card-head-text">
+        <h2>Model Component Templates ({{ filteredTemplates.length }})</h2>
+        <p>Standard components created automatically with each new asset of a model (owned by Asset Components once installed)</p>
+      </div>
+    </div>
+
+    <div class="table-tools">
+      <div class="search-box">
+        <lucide-icon [img]="icons.Search" [size]="16"></lucide-icon>
+        <input type="search" placeholder="Search templates..." [(ngModel)]="tplSearch" aria-label="Search component templates" />
+      </div>
+    </div>
+
+    <div class="table-wrap">
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th>Template</th>
+            <th>Code</th>
+            <th>Asset Type</th>
+            <th>Used by Models</th>
+            <th class="col-count">Components</th>
+            <th>Version</th>
+            <th>Last Updated</th>
+            <th>Status</th>
+          </tr>
+        </thead>
+        <tbody>
+          <ng-container *ngFor="let c of filteredTemplates">
+            <tr class="clickable" [class.is-current]="expandedTpl === c.code" (click)="toggleTemplate(c)">
+              <td class="name">
+                <span class="name-cell">
+                  <lucide-icon [img]="expandedTpl === c.code ? icons.ChevronDown : icons.ChevronRight" [size]="15"></lucide-icon>
+                  {{ c.name }}
+                </span>
+              </td>
+              <td class="mono">{{ c.code }}</td>
+              <td>{{ typeNameOf(c.typeCode) }}</td>
+              <td class="desc">{{ templateModels(c) || '–' }}</td>
+              <td class="col-count">{{ c.components.length }} ({{ componentCount(c) }} pcs)</td>
+              <td><span class="ver-badge ver-badge--static">v{{ c.version }}</span></td>
+              <td>{{ c.updated | date: 'dd MMM yyyy' }}</td>
+              <td>
+                <span class="pill" [class.pill--active]="c.status === 'Active'" [class.pill--inactive]="c.status === 'Inactive'">
+                  <span class="dot"></span>{{ c.status }}
+                </span>
+              </td>
+            </tr>
+            <tr *ngIf="expandedTpl === c.code" class="tpl-detail-row">
+              <td colspan="8">
+                <table class="mini-table">
+                  <thead>
+                    <tr><th>Component</th><th>Part No.</th><th>Qty</th><th>Replaceable</th></tr>
+                  </thead>
+                  <tbody>
+                    <tr *ngFor="let p of c.components">
+                      <td>{{ p.name }}</td>
+                      <td class="mono">{{ p.partNo }}</td>
+                      <td>{{ p.qty }}</td>
+                      <td>{{ p.replaceable ? 'Yes' : 'No' }}</td>
+                    </tr>
+                  </tbody>
+                </table>
+              </td>
+            </tr>
+          </ng-container>
+        </tbody>
+      </table>
+      <div *ngIf="!filteredTemplates.length" class="empty">
+        <lucide-icon [img]="icons.Inbox" [size]="32"></lucide-icon>
+        <h3>No component templates found</h3>
+        <p>Try a different search.</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===== Model Master drawer ===== -->
+  <div *ngIf="detailModel as m" class="overlay overlay--drawer" (click)="closeModelDetail()">
+    <aside class="drawer" role="dialog" aria-modal="true" aria-labelledby="model-master-title" (click)="$event.stopPropagation()">
+      <div class="drawer-head">
+        <span class="icon-tile"><lucide-icon [img]="icons.Layers" [size]="18"></lucide-icon></span>
+        <div class="card-head-text">
+          <h2 id="model-master-title">{{ m.name }} <span class="ver-badge ver-badge--static">Template v{{ m.spec.version }}</span></h2>
+          <p>{{ m.manufacturer }} &middot; {{ typeOf(m)?.name }} &middot; Model Master</p>
+        </div>
+        <button type="button" class="btn btn-soft btn-sm" (click)="openModelModal(m)">
+          <lucide-icon [img]="icons.SquarePen" [size]="14"></lucide-icon>Edit
+        </button>
+        <button type="button" class="icon-btn" (click)="closeModelDetail()" aria-label="Close">
+          <lucide-icon [img]="icons.X" [size]="18"></lucide-icon>
+        </button>
+      </div>
+
+      <div class="drawer-tabs" role="tablist">
+        <button type="button" role="tab" [class.is-active]="drawerTab === 'overview'" (click)="drawerTab = 'overview'">Overview</button>
+        <button type="button" role="tab" [class.is-active]="drawerTab === 'components'" (click)="drawerTab = 'components'">Components &amp; Parts</button>
+        <button type="button" role="tab" [class.is-active]="drawerTab === 'service'" (click)="drawerTab = 'service'">Templates &amp; Meters</button>
+        <button type="button" role="tab" [class.is-active]="drawerTab === 'versions'" (click)="drawerTab = 'versions'">Versions ({{ m.spec.versions.length }})</button>
+        <button type="button" role="tab" [class.is-active]="drawerTab === 'inherit'" (click)="drawerTab = 'inherit'">Registration Preview</button>
+      </div>
+
+      <div class="drawer-body">
+        <!-- Overview -->
+        <ng-container *ngIf="drawerTab === 'overview'">
+          <div class="kv-grid">
+            <div class="kv"><span>Model Name</span><strong>{{ m.name }}</strong></div>
+            <div class="kv"><span>Model Number</span><strong class="mono">{{ m.code }}</strong></div>
+            <div class="kv"><span>Manufacturer</span><strong>{{ m.manufacturer }}</strong></div>
+            <div class="kv"><span>Asset Type</span><strong>{{ typeOf(m)?.name }}</strong></div>
+            <div class="kv kv--wide"><span>Category</span><strong>{{ categoryPath(typeOf(m)?.category || '') }}</strong></div>
+            <div class="kv"><span>Standard Warranty</span><strong>{{ m.spec.warrantyMonths }} months</strong></div>
+            <div class="kv"><span>Expected Useful Life</span><strong>{{ m.spec.usefulLifeYears }} years</strong></div>
+            <div class="kv">
+              <span>End-of-Support Date</span>
+              <strong>
+                {{ m.spec.endOfSupport ? (m.spec.endOfSupport | date: 'dd MMM yyyy') : 'Not announced' }}
+                <span *ngIf="isEndOfSupport(m)" class="eos-badge">Reached</span>
+              </strong>
+            </div>
+            <div class="kv"><span>Asset Count</span><strong>{{ m.assetCount }}</strong></div>
+          </div>
+          <p *ngIf="m.code === 'C250D6E'" class="tab-note tab-note--ref">
+            <lucide-icon [img]="icons.Info" [size]="13"></lucide-icon>
+            Reference asset: <strong>AST-0001</strong> &middot; Diesel Generator 250 kVA (Meridian Power MP-250D), registered on template v1.
+          </p>
+
+          <h3 class="drawer-h">Technical Specifications</h3>
+          <table class="mini-table">
+            <tbody>
+              <tr *ngFor="let s of m.spec.specs"><td class="muted">{{ s.label }}</td><td>{{ s.value }}</td></tr>
+            </tbody>
+          </table>
+
+          <h3 class="drawer-h">Documents &amp; Images</h3>
+          <ul class="chip-list">
+            <li *ngFor="let d of m.spec.documents" class="chip">{{ d }}</li>
+            <li class="chip chip--muted">{{ m.spec.images }} image{{ m.spec.images === 1 ? '' : 's' }}</li>
+          </ul>
+        </ng-container>
+
+        <!-- Components & spare parts -->
+        <ng-container *ngIf="drawerTab === 'components'">
+          <h3 class="drawer-h">Standard Components</h3>
+          <ng-container *ngIf="template(m.spec.componentTemplate) as tpl; else noTpl">
+            <p class="drawer-sub">Model Component Template <strong class="mono">{{ tpl.code }}</strong> &middot; {{ tpl.name }} &middot; v{{ tpl.version }}</p>
+            <table class="mini-table">
+              <thead><tr><th>Component</th><th>Part No.</th><th>Qty</th><th>Replaceable</th></tr></thead>
+              <tbody>
+                <tr *ngFor="let p of tpl.components">
+                  <td>{{ p.name }}</td>
+                  <td class="mono">{{ p.partNo }}</td>
+                  <td>{{ p.qty }}</td>
+                  <td>{{ p.replaceable ? 'Yes' : 'No' }}</td>
+                </tr>
+              </tbody>
+            </table>
+          </ng-container>
+          <ng-template #noTpl><p class="drawer-sub">No component template linked to this model.</p></ng-template>
+
+          <h3 class="drawer-h">Compatible Spare Parts <small class="muted">from Inventory</small></h3>
+          <ul *ngIf="m.spec.spareParts.length; else noParts" class="chip-list">
+            <li *ngFor="let p of m.spec.spareParts" class="chip">{{ p }}</li>
+          </ul>
+          <ng-template #noParts><p class="drawer-sub">No compatible spare parts mapped.</p></ng-template>
+        </ng-container>
+
+        <!-- Maintenance / inspection templates, meters & sensors -->
+        <ng-container *ngIf="drawerTab === 'service'">
+          <div class="kv-grid">
+            <div class="kv kv--wide"><span>Maintenance Template <small>from Maintenance</small></span><strong>{{ m.spec.maintenanceTemplate }}</strong></div>
+            <div class="kv kv--wide"><span>Inspection Template <small>from Inspection</small></span><strong>{{ m.spec.inspectionTemplate }}</strong></div>
+          </div>
+          <h3 class="drawer-h">Meter Types <small class="muted">from Tracking &amp; IoT</small></h3>
+          <ul *ngIf="m.spec.meters.length; else noMeters" class="chip-list">
+            <li *ngFor="let x of m.spec.meters" class="chip">{{ x }}</li>
+          </ul>
+          <ng-template #noMeters><p class="drawer-sub">No meter types.</p></ng-template>
+          <h3 class="drawer-h">Compatible Sensors <small class="muted">from Tracking &amp; IoT</small></h3>
+          <ul *ngIf="m.spec.sensors.length; else noSensors" class="chip-list">
+            <li *ngFor="let x of m.spec.sensors" class="chip">{{ x }}</li>
+          </ul>
+          <ng-template #noSensors><p class="drawer-sub">No compatible sensors.</p></ng-template>
+        </ng-container>
+
+        <!-- Versions -->
+        <ng-container *ngIf="drawerTab === 'versions'">
+          <p class="version-note">
+            <lucide-icon [img]="icons.GitBranch" [size]="14"></lucide-icon>
+            Changes apply to new assets only; existing approved assets keep v{{ m.spec.version }}<ng-container *ngIf="m.spec.version > 1"> (or the earlier version they were approved on)</ng-container>.
+            Specs are never silently overwritten.
+          </p>
+          <table class="mini-table">
+            <thead><tr><th>Version</th><th>Published</th><th>By</th><th>Change</th><th>Approved Assets</th></tr></thead>
+            <tbody>
+              <tr *ngFor="let v of versionsDesc(m)">
+                <td>
+                  <span class="ver-badge ver-badge--static">v{{ v.v }}</span>
+                  <span *ngIf="v.v === m.spec.version" class="current-tag">Current</span>
+                </td>
+                <td>{{ v.date | date: 'dd MMM yyyy' }}</td>
+                <td>{{ v.by }}</td>
+                <td>{{ v.change }}</td>
+                <td>{{ v.assets }}</td>
+              </tr>
+            </tbody>
+          </table>
+          <div class="publish-row">
+            <input class="control" placeholder="Describe the change (e.g. new oil filter part number)" [(ngModel)]="versionNote" (keydown.enter)="publishVersion(m)" maxlength="120" aria-label="Version change note" />
+            <button type="button" class="btn btn-primary btn-sm" [disabled]="!versionNote.trim()" (click)="publishVersion(m)">
+              <lucide-icon [img]="icons.GitBranch" [size]="14"></lucide-icon>Publish v{{ m.spec.version + 1 }}
+            </button>
+          </div>
+        </ng-container>
+
+        <!-- Registration inheritance preview -->
+        <ng-container *ngIf="drawerTab === 'inherit'">
+          <p class="drawer-sub">When <strong>{{ m.name }}</strong> is selected in Asset Registration, these values are auto-filled from the masters (template v{{ m.spec.version }}).</p>
+          <table class="mini-table">
+            <thead><tr><th>Registration Field</th><th>Auto-filled Value</th><th>Source</th></tr></thead>
+            <tbody>
+              <tr *ngFor="let r of inheritance(m)">
+                <td>{{ r.field }}</td>
+                <td>{{ r.value }}</td>
+                <td class="nowrap"> <small class="muted">{{ r.owner }}</small></td>
+              </tr>
+            </tbody>
+          </table>
+        </ng-container>
+      </div>
+    </aside>
+  </div>
+
   <!-- Shared pagination footer -->
   <ng-template #pagerTpl let-pager="pager" let-count="count" let-noun="noun">
     <div class="pager">
-      <select class="control page-size-select" [(ngModel)]="pager.size" (ngModelChange)="pager.page = 1" aria-label="Rows per page">
-        <option *ngFor="let s of pageSizeOptions" [ngValue]="s">{{ s }}</option>
-      </select>
+      <label class="page-size">
+        Show
+        <select class="control" [(ngModel)]="pager.size" (ngModelChange)="pager.page = 1">
+          <option *ngFor="let s of pageSizeOptions" [ngValue]="s">{{ s }}</option>
+        </select>
+        per page
+      </label>
       <div class="pager-right">
+        <span class="range">Showing {{ pager.start(count) }} - {{ pager.end(count) }} of {{ count }} {{ noun }}</span>
         <nav class="pages" aria-label="Pagination">
           <button type="button" class="page-btn" [disabled]="pager.current(count) === 1" (click)="pager.go(pager.current(count) - 1, count)" aria-label="Previous page">
-            <lucide-icon [img]="icons.ChevronLeft" [size]="13"></lucide-icon>
+            <lucide-icon [img]="icons.ChevronLeft" [size]="16"></lucide-icon>
           </button>
           <button
             *ngFor="let p of pager.pages(count)"
@@ -259,7 +768,7 @@
             (click)="pager.go(p, count)"
           >{{ p }}</button>
           <button type="button" class="page-btn" [disabled]="pager.current(count) === pager.totalPages(count)" (click)="pager.go(pager.current(count) + 1, count)" aria-label="Next page">
-            <lucide-icon [img]="icons.ChevronRight" [size]="13"></lucide-icon>
+            <lucide-icon [img]="icons.ChevronRight" [size]="16"></lucide-icon>
           </button>
         </nav>
       </div>
@@ -267,11 +776,11 @@
   </ng-template>
 
   <!-- ===== Add type modal ===== -->
-  <div *ngIf="typeModalOpen" class="overlay" [class.is-closing]="typeModalClosing" (click)="closeTypeModal()">
+  <div *ngIf="typeModalOpen" class="overlay" (click)="typeModalOpen = false">
     <form class="modal" role="dialog" aria-modal="true" aria-labelledby="add-type-title" (click)="$event.stopPropagation()" (ngSubmit)="saveTypeModal()">
       <div class="modal-head">
-        <h2 id="add-type-title">{{ editingTypeId ? 'Edit Asset Type' : 'Add Asset Type' }}</h2>
-        <button type="button" class="icon-btn" (click)="closeTypeModal()" aria-label="Close">
+        <h2 id="add-type-title">Add Asset Type</h2>
+        <button type="button" class="icon-btn" (click)="typeModalOpen = false" aria-label="Close">
           <lucide-icon [img]="icons.X" [size]="18"></lucide-icon>
         </button>
       </div>
@@ -279,7 +788,7 @@
         <div class="field-pair">
           <label class="field">
             <span class="field-label">Type Name <em>*</em></span>
-            <input class="control" name="name" [(ngModel)]="typeModal.name" (ngModelChange)="onTypeNameChange()" [class.is-invalid]="typeModalSubmitted && !typeModal.name.trim()" maxlength="100" />
+            <input class="control" name="name" [(ngModel)]="typeModal.name" (ngModelChange)="onTypeNameChange()" [class.is-invalid]="typeModalSubmitted && !typeModal.name.trim()" maxlength="80" />
             <span *ngIf="typeModalSubmitted && !typeModal.name.trim()" class="error">Type name is required.</span>
           </label>
           <label class="field">
@@ -289,45 +798,46 @@
               name="code"
               [(ngModel)]="typeModal.code"
               (input)="markTypeCodeTouched()"
-              [class.is-invalid]="typeModalSubmitted && (!typeModal.code.trim() || isTypeCodeTaken(typeModal.code, editingTypeId))"
-              maxlength="50"
+              [class.is-invalid]="typeModalSubmitted && (!typeModal.code.trim() || isTypeCodeTaken(typeModal.code, null))"
+              maxlength="10"
             />
             <span *ngIf="typeModalSubmitted && !typeModal.code.trim()" class="error">Code is required.</span>
-            <span *ngIf="isTypeCodeTaken(typeModal.code, editingTypeId)" class="error">This code is already in use.</span>
+            <span *ngIf="isTypeCodeTaken(typeModal.code, null)" class="error">This code is already in use.</span>
           </label>
         </div>
-        <div class="field">
+        <label class="field">
           <span class="field-label">Category <em>*</em></span>
-          <app-filter-select name="categoryId" [(ngModel)]="typeModal.categoryId" [options]="categories" [includeAll]="false" placeholder="Select category" [invalid]="typeModalSubmitted && !typeModal.categoryId" ariaLabel="Category"></app-filter-select>
-          <span *ngIf="typeModalSubmitted && !typeModal.categoryId" class="error">Category is required.</span>
-        </div>
+          <select class="control" name="category" [(ngModel)]="typeModal.category" [class.is-invalid]="typeModalSubmitted && !typeModal.category">
+            <option value="" disabled>Select category</option>
+            <option *ngFor="let c of categoryOptions" [value]="c">{{ c }}</option>
+          </select>
+          <span *ngIf="typeModalSubmitted && !typeModal.category" class="error">Category is required.</span>
+        </label>
         <label class="field">
           <span class="field-label">Description</span>
-          <textarea class="control" name="description" rows="3" [(ngModel)]="typeModal.description" maxlength="500"></textarea>
+          <textarea class="control" name="description" rows="3" [(ngModel)]="typeModal.description" maxlength="300"></textarea>
         </label>
-        <div class="field">
-          <span class="field-label">Status <em>*</em></span>
-          <app-filter-select name="status" [(ngModel)]="typeModal.status" [options]="statusChoices" [includeAll]="false" placeholder="Select Status" [invalid]="typeModalSubmitted && !typeModal.status" ariaLabel="Status"></app-filter-select>
-          <span *ngIf="typeModalSubmitted && !typeModal.status" class="error">Status is required.</span>
-        </div>
+        <label class="field">
+          <span class="field-label">Status</span>
+          <select class="control" name="status" [(ngModel)]="typeModal.status">
+            <option value="Active">Active</option>
+            <option value="Inactive">Inactive</option>
+          </select>
+        </label>
       </div>
       <div class="modal-foot">
-        <button *ngIf="editingTypeId" type="button" class="btn btn-danger-outline modal-delete" [disabled]="saving" (click)="deleteTypeFromModal()">
-          <lucide-icon [img]="icons.Trash2" [size]="15"></lucide-icon>
-          Delete
-        </button>
-        <button type="button" class="btn btn-outline" (click)="closeTypeModal()">Cancel</button>
-        <button type="submit" class="btn btn-primary" [disabled]="saving">{{ saving ? 'Saving…' : editingTypeId ? 'Update' : 'Save' }}</button>
+        <button type="button" class="btn btn-outline" (click)="typeModalOpen = false">Cancel</button>
+        <button type="submit" class="btn btn-primary">Save</button>
       </div>
     </form>
   </div>
 
   <!-- ===== Add / edit model modal ===== -->
-  <div *ngIf="modelModalOpen" class="overlay" [class.is-closing]="modelModalClosing" (click)="closeModelModal()">
+  <div *ngIf="modelModalOpen" class="overlay" (click)="modelModalOpen = false">
     <form class="modal" role="dialog" aria-modal="true" aria-labelledby="model-title" (click)="$event.stopPropagation()" (ngSubmit)="saveModelModal()">
       <div class="modal-head">
         <h2 id="model-title">{{ editingModel ? 'Edit Model' : 'Add Model' }}<ng-container *ngIf="modalType"> &middot; <span class="muted">{{ modalType.name }}</span></ng-container></h2>
-        <button type="button" class="icon-btn" (click)="closeModelModal()" aria-label="Close">
+        <button type="button" class="icon-btn" (click)="modelModalOpen = false" aria-label="Close">
           <lucide-icon [img]="icons.X" [size]="18"></lucide-icon>
         </button>
       </div>
@@ -335,7 +845,7 @@
         <label class="field">
           <span class="field-label">Asset Type <em>*</em></span>
           <select class="control" name="typeId" [(ngModel)]="modelModalTypeId" [class.is-invalid]="modelModalSubmitted && !modalType">
-            <option [ngValue]="null" disabled>Select Asset Type</option>
+            <option [ngValue]="null" disabled>Select asset type</option>
             <option *ngFor="let t of types" [ngValue]="t.id">{{ t.name }} ({{ t.category }})</option>
           </select>
           <span *ngIf="modelModalSubmitted && !modalType" class="error">Asset type is required.</span>
@@ -343,7 +853,7 @@
         <div class="field-pair">
           <label class="field">
             <span class="field-label">Model Name <em>*</em></span>
-            <input class="control" name="name" [(ngModel)]="modelModal.name" [class.is-invalid]="modelModalSubmitted && !modelModal.name.trim()" maxlength="100" />
+            <input class="control" name="name" [(ngModel)]="modelModal.name" [class.is-invalid]="modelModalSubmitted && !modelModal.name.trim()" maxlength="60" />
             <span *ngIf="modelModalSubmitted && !modelModal.name.trim()" class="error">Model name is required.</span>
           </label>
           <label class="field">
@@ -353,48 +863,123 @@
               name="code"
               [(ngModel)]="modelModal.code"
               [class.is-invalid]="modelModalSubmitted && (!modelModal.code.trim() || isModelCodeTaken(modelModal.code))"
-              maxlength="50"
+              maxlength="20"
             />
             <span *ngIf="modelModalSubmitted && !modelModal.code.trim()" class="error">Code is required.</span>
             <span *ngIf="isModelCodeTaken(modelModal.code)" class="error">Already used by another model.</span>
           </label>
         </div>
-        <div class="field">
+        <label class="field">
           <span class="field-label">Manufacturer <em>*</em></span>
-          <app-filter-select name="manufacturerId" [(ngModel)]="modelModal.manufacturerId" [options]="manufacturers" [includeAll]="false" placeholder="Select manufacturer" [invalid]="modelModalSubmitted && !modelModal.manufacturerId" ariaLabel="Manufacturer"></app-filter-select>
-          <span *ngIf="modelModalSubmitted && !modelModal.manufacturerId" class="error">Manufacturer is required.</span>
+          <select class="control" name="manufacturer" [(ngModel)]="modelModal.manufacturer" [class.is-invalid]="modelModalSubmitted && !modelModal.manufacturer.trim()">
+            <option value="" disabled>Select from Manufacturer Master</option>
+            <option *ngFor="let name of modalManufacturerOptions" [value]="name">{{ name }}</option>
+          </select>
+          <span *ngIf="modelModalSubmitted && !modelModal.manufacturer.trim()" class="error">Manufacturer is required.</span>
+          <span class="hint">Not listed? Add it on the Manufacturers tab first.</span>
+        </label>
+        <div class="field-pair field-pair--3">
+          <label class="field">
+            <span class="field-label">Standard Warranty (months)</span>
+            <input class="control" type="number" min="0" name="warrantyMonths" [(ngModel)]="modelModal.warrantyMonths" />
+          </label>
+          <label class="field">
+            <span class="field-label">Expected Useful Life (years)</span>
+            <input class="control" type="number" min="0" name="usefulLifeYears" [(ngModel)]="modelModal.usefulLifeYears" />
+          </label>
+          <label class="field">
+            <span class="field-label">End-of-Support Date</span>
+            <input class="control" type="date" name="endOfSupport" [(ngModel)]="modelModal.endOfSupport" />
+          </label>
         </div>
-        <div class="field">
-          <span class="field-label">Status <em>*</em></span>
-          <app-filter-select name="status" [(ngModel)]="modelModal.status" [options]="statusChoices" [includeAll]="false" placeholder="Select Status" [invalid]="modelModalSubmitted && !modelModal.status" ariaLabel="Status"></app-filter-select>
-          <span *ngIf="modelModalSubmitted && !modelModal.status" class="error">Status is required.</span>
-        </div>
+        <p *ngIf="editingModel" class="version-note">
+          <lucide-icon [img]="icons.GitBranch" [size]="14"></lucide-icon>
+          Changing warranty, useful life or end-of-support publishes template v{{ editingModel.spec.version + 1 }}. Changes apply to new assets only; existing approved assets keep v{{ editingModel.spec.version }}.
+        </p>
+        <label class="field">
+          <span class="field-label">Status</span>
+          <select class="control" name="status" [(ngModel)]="modelModal.status">
+            <option value="Active">Active</option>
+            <option value="Inactive">Inactive</option>
+          </select>
+        </label>
       </div>
       <div class="modal-foot">
-        <button type="button" class="btn btn-outline" (click)="closeModelModal()">Cancel</button>
-        <button type="submit" class="btn btn-primary" [disabled]="saving">{{ saving ? 'Saving…' : editingModel ? 'Update' : 'Add Model' }}</button>
+        <button type="button" class="btn btn-outline" (click)="modelModalOpen = false">Cancel</button>
+        <button type="submit" class="btn btn-primary">{{ editingModel ? 'Save Changes' : 'Add Model' }}</button>
+      </div>
+    </form>
+  </div>
+
+  <!-- ===== Add / edit manufacturer modal ===== -->
+  <div *ngIf="mfrModalOpen" class="overlay" (click)="mfrModalOpen = false">
+    <form class="modal" role="dialog" aria-modal="true" aria-labelledby="mfr-title" (click)="$event.stopPropagation()" (ngSubmit)="saveMfrModal()">
+      <div class="modal-head">
+        <h2 id="mfr-title">{{ editingMfr ? 'Edit Manufacturer' : 'Add Manufacturer' }}</h2>
+        <button type="button" class="icon-btn" (click)="mfrModalOpen = false" aria-label="Close">
+          <lucide-icon [img]="icons.X" [size]="18"></lucide-icon>
+        </button>
+      </div>
+      <div class="modal-body">
+        <div class="field-pair">
+          <label class="field">
+            <span class="field-label">Manufacturer Name <em>*</em></span>
+            <input class="control" name="name" [(ngModel)]="mfrModal.name" [class.is-invalid]="mfrModalSubmitted && (!mfrModal.name.trim() || isMfrTaken('name', mfrModal.name))" maxlength="60" />
+            <span *ngIf="mfrModalSubmitted && !mfrModal.name.trim()" class="error">Name is required.</span>
+            <span *ngIf="isMfrTaken('name', mfrModal.name)" class="error">Already in the Manufacturer Master.</span>
+          </label>
+          <label class="field">
+            <span class="field-label">Manufacturer Code <em>*</em></span>
+            <input class="control mono" name="code" [(ngModel)]="mfrModal.code" [class.is-invalid]="mfrModalSubmitted && (!mfrModal.code.trim() || isMfrTaken('code', mfrModal.code))" maxlength="10" />
+            <span *ngIf="mfrModalSubmitted && !mfrModal.code.trim()" class="error">Code is required.</span>
+            <span *ngIf="isMfrTaken('code', mfrModal.code)" class="error">This code is already in use.</span>
+          </label>
+        </div>
+        <div class="field-pair">
+          <label class="field">
+            <span class="field-label">Country</span>
+            <input class="control" name="country" [(ngModel)]="mfrModal.country" maxlength="60" />
+          </label>
+          <label class="field">
+            <span class="field-label">Website</span>
+            <input class="control" name="website" [(ngModel)]="mfrModal.website" placeholder="www.example.com" maxlength="80" />
+          </label>
+        </div>
+        <label class="field">
+          <span class="field-label">Support Contact</span>
+          <input class="control" name="support" [(ngModel)]="mfrModal.support" placeholder="Service desk, phone or email" maxlength="120" />
+        </label>
+        <label class="field">
+          <span class="field-label">Status</span>
+          <select class="control" name="status" [(ngModel)]="mfrModal.status">
+            <option value="Active">Active</option>
+            <option value="Inactive">Inactive</option>
+          </select>
+        </label>
+      </div>
+      <div class="modal-foot">
+        <button type="button" class="btn btn-outline" (click)="mfrModalOpen = false">Cancel</button>
+        <button type="submit" class="btn btn-primary">{{ editingMfr ? 'Save Changes' : 'Add Manufacturer' }}</button>
       </div>
     </form>
   </div>
 
   <!-- ===== Delete confirmation ===== -->
-  <div *ngIf="deleteTarget" class="overlay" [class.is-closing]="deleteClosing" (click)="closeDelete()">
+  <div *ngIf="deleteTarget" class="overlay" (click)="deleteTarget = null">
     <div class="modal modal--sm" role="alertdialog" aria-modal="true" (click)="$event.stopPropagation()">
       <div class="modal-head">
         <h2>Delete {{ deleteTarget.item.name }}?</h2>
       </div>
       <div class="modal-body">
         <p *ngIf="deleteTarget.kind === 'type'">
-          <ng-container *ngIf="!deleteTarget.item.modelCount">This permanently removes the asset type.</ng-container>
-          <ng-container *ngIf="deleteTarget.item.modelCount">
-            {{ deleteTarget.item.name }} has {{ deleteTarget.item.modelCount }} model{{ deleteTarget.item.modelCount === 1 ? '' : 's' }}. Delete them first &mdash; the server will refuse this delete.
-          </ng-container>
+          This permanently removes the asset type<ng-container *ngIf="deleteTarget.item.models.length"> and its {{ deleteTarget.item.models.length }} model{{ deleteTarget.item.models.length === 1 ? '' : 's' }}</ng-container>.
         </p>
         <p *ngIf="deleteTarget.kind === 'model'">This permanently removes the model from {{ typeOf($any(deleteTarget.item))?.name }}.</p>
+        <p *ngIf="deleteTarget.kind === 'manufacturer'">This permanently removes the manufacturer from the Manufacturer Master.</p>
       </div>
       <div class="modal-foot">
-        <button type="button" class="btn btn-outline" (click)="closeDelete()">Cancel</button>
-        <button type="button" class="btn btn-danger" [disabled]="saving" (click)="confirmDelete()">{{ saving ? 'Deleting…' : 'Delete' }}</button>
+        <button type="button" class="btn btn-outline" (click)="deleteTarget = null">Cancel</button>
+        <button type="button" class="btn btn-danger" (click)="confirmDelete()">Delete</button>
       </div>
     </div>
   </div>

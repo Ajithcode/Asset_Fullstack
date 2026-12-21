@@ -4,7 +4,7 @@ import { ASSET360_MODULES } from '../shared/admin-common';
 import { RoleAccessService } from '../role-access-control/role-access.service';
 import { CellState, PermAction, ROLE_MODULES, RoleRecord } from '../role-access-control/role-access.data';
 import { UserAdminService } from '../user-management/user-management.service';
-import { MODULE_PERMS, ModuleGrant, ModulePerm, PolicyRecord, blankPolicy, standardFeatureIds } from './module-access.data';
+import { MODULE_PERMS, ModuleGrant, ModulePerm, PolicyRecord, blankPolicy, seedPolicies, standardFeatureIds } from './module-access.data';
 
 /**
  * Licensed modules of this installation. Mirrors LICENSED_MODULES in the shell (src/app/licence/licence.config.ts),
@@ -65,7 +65,8 @@ function toPolicy(role: RoleRecord, extras?: PolicyRecord): PolicyRecord {
     grants,
     // Asset Criticality is part of Assets, not a landing module of its own
     landingModule: base.landingModule === CRITICALITY_MODULE ? 'Assets' : base.landingModule,
-    features: extras ? base.features : grants.filter((g) => g.enabled).flatMap((g) => standardFeatureIds(g.module)),
+    // seeded extras (another id) only lend exceptions and session settings; features follow the role's grants
+    features: extras?.id === role.id ? base.features : grants.filter((g) => g.enabled).flatMap((g) => standardFeatureIds(g.module)),
     updatedAt: role.updatedOn,
     updatedBy: role.createdBy
   };
@@ -96,7 +97,15 @@ function applyGrants(role: RoleRecord, policy: PolicyRecord): RoleRecord {
   return next;
 }
 
-/** Module access per role, read from and saved to the roles API (GET / PUT api/roles). */
+/**
+ * Static demo: client-side policy settings (exceptions, data scope, landing module, session) seeded per role from
+ * module-access.data.ts, matched by the seeded policy's first role.
+ */
+function seedExtras(role: RoleRecord): PolicyRecord | undefined {
+  return seedPolicies().find((p) => p.roles[0] === role.name);
+}
+
+/** Module access per role, read from and saved to the roles (Role & Access Control, in memory in the static demo). */
 @Injectable({ providedIn: 'root' })
 export class ModuleAccessService {
   private readonly roles = inject(RoleAccessService);
@@ -130,13 +139,18 @@ export class ModuleAccessService {
       .map((u) => u.name);
   }
 
-  /** GET /api/roles: one policy per role. */
+  /** Alias of userNames (policy drawer avatars). */
+  members(policy: PolicyRecord): string[] {
+    return this.userNames(policy);
+  }
+
+  /** One policy per role. */
   load(): Observable<PolicyRecord[]> {
     this.loading.set(true);
     this.error.set(null);
     this.users.load();
     return this.roles.load().pipe(
-      map((roles) => roles.map((r) => toPolicy(r, this.policies().find((p) => p.id === r.id)))),
+      map((roles) => roles.map((r) => toPolicy(r, this.policies().find((p) => p.id === r.id) ?? seedExtras(r)))),
       tap({
         next: (policies) => {
           this.policies.set(policies);
@@ -164,7 +178,7 @@ export class ModuleAccessService {
     return this.policies().some((p) => p.id !== exceptId && p.name.toLowerCase() === n);
   }
 
-  /** PUT /api/roles/{roleId} with the policy's module grants as the role's permissions. */
+  /** Saves the role with the policy's module grants as the role's permissions. */
   save(policy: PolicyRecord): Observable<PolicyRecord> {
     const role = this.roles.byId(policy.id);
     if (!role) return throwError(() => new Error('Access is set per role. Create the role in Role & Access Control first.'));

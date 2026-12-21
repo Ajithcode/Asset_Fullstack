@@ -64,8 +64,8 @@
 
 <div class="ra-layout">
   <div class="widgets">
-    <ra-c-widget class="span-2" title="Inventory Value Trend" info="Month-end stock value with receipts and issues in AED" (exportCsv)="exportTrend()">
-      <ra-cartesian-chart [labels]="view.window.labels" [series]="trendSeries" kind="line" [height]="230" yTitle="Value (AED)" ariaLabel="Inventory value trend" />
+    <ra-c-widget class="span-2" title="Inventory Value Trend" info="Month-end stock value with receipts and issues in INR" (exportCsv)="exportTrend()">
+      <ra-cartesian-chart [labels]="view.window.labels" [series]="trendSeries" kind="line" [height]="230" yTitle="Value (INR)" ariaLabel="Inventory value trend" />
     </ra-c-widget>
 
     <ra-c-widget class="span-2" title="Stock by Category" info="Units on hand at the end of each period, by item category" (exportCsv)="exportCategories()">

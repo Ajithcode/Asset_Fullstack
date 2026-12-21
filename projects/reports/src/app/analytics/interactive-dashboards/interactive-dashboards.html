@@ -275,7 +275,7 @@
       <p>Saves “{{ current.name }}” with the current period and filters.</p>
       <div class="field" [class.invalid]="viewTried && !viewName.trim()">
         <label for="idb-view-name">View name <span class="req">*</span></label>
-        <input id="idb-view-name" name="viewName" [(ngModel)]="viewName" maxlength="80" placeholder="e.g. Executive – Dubai HQ" />
+        <input id="idb-view-name" name="viewName" [(ngModel)]="viewName" maxlength="80" placeholder="e.g. Executive – Tech Park Office" />
         @if (viewTried && !viewName.trim()) { <small>Enter a name for the view.</small> }
       </div>
       <div class="dialog__actions">

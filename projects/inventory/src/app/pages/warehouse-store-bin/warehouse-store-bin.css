@@ -1,0 +1,61 @@
+.add-wrap, .filter-wrap, .rel { position: relative; }
+.add-menu { top: 46px; right: auto; left: 0; }
+.filter-menu { top: 44px; right: 0; min-width: 160px; display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; }
+.file-btn { cursor: pointer; }
+.utabs .utab lucide-icon { color: var(--mp-accent); }
+
+/* Location tree */
+.tree-card { align-self: start; }
+.tree { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 2px; }
+.node { display: flex; align-items: center; gap: 6px; min-height: 38px; padding-right: 8px; border-radius: 8px; font-size: 14px; color: var(--mp-ink); cursor: pointer; }
+.node:hover { background: #faf8ff; }
+.node.sel { background: var(--mp-accent-soft); }
+.node--root, .node--warehouse { font-weight: 600; }
+.node--bin { font-size: 13.5px; }
+.node-icon { color: var(--mp-accent); flex: 0 0 auto; }
+.node--bin .node-icon { color: #8b5cf6; }
+.node-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.caret { display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; flex: 0 0 auto; padding: 0; border: 0; border-radius: 5px; background: none; color: var(--mp-ink); cursor: pointer; }
+.caret:hover { background: #ece7ff; }
+
+/* Details panel */
+.sub-tabs { margin: -4px 0 14px; }
+.sub-tabs .utab { padding: 9px 14px; font-size: 13px; }
+.sub-head { margin-bottom: 10px; }
+.details-grid { display: grid; grid-template-columns: 150px minmax(220px, 1fr) minmax(200px, 1.1fr); gap: 16px; align-items: stretch; }
+.img-col { display: flex; flex-direction: column; align-items: center; gap: 10px; }
+.wh-thumb { display: flex; align-items: center; justify-content: center; width: 150px; height: 130px; border-radius: 12px; overflow: hidden; background: linear-gradient(145deg, #f4f0ff, #e6ddff); color: var(--mp-accent); border: 1px solid var(--mp-border); }
+.wh-thumb img { width: 100%; height: 100%; object-fit: cover; }
+.wh-kvs { align-content: start; padding: 10px 14px; border-radius: 10px; background: var(--mp-bg-soft); }
+.wh-kvs dd { color: var(--mp-ink); font-weight: 600; }
+.wh-visual { position: relative; display: flex; align-items: flex-end; justify-content: space-around; gap: 10px; min-height: 170px; padding: 18px 16px; border-radius: 12px; overflow: hidden; background: linear-gradient(180deg, #dde6f5 0%, #b9c7de 55%, #8d9bb4 100%); }
+.rack { display: grid; grid-template-rows: repeat(5, 1fr); gap: 4px; width: 26%; height: 84%; padding: 4px; border: 3px solid #2f5fb3; border-radius: 3px; }
+.rack span { border-radius: 2px; background: linear-gradient(180deg, #e8c28f, #c99a5e); border-bottom: 2px solid #f59e0b; }
+.wh-visual-icon { position: absolute; right: 12px; bottom: 10px; color: #f59e0b; filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.25)); }
+.kpi-wrap { margin-top: 14px; }
+
+.bin-chips { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 10px; }
+.bin-chip { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; border: 1px solid var(--mp-border); border-radius: 10px; background: #fff; font: inherit; font-size: 13px; text-align: left; cursor: pointer; color: var(--mp-ink); }
+.bin-chip.sel { border-color: var(--mp-accent); background: var(--mp-accent-soft); }
+.bin-chip small { color: var(--mp-muted); }
+.util-grid { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 18px; align-items: center; }
+.util-list { gap: 0; }
+
+/* Utilization bars (colour by %) */
+.util-cell { display: grid; grid-template-columns: minmax(70px, 1fr) 40px; align-items: center; gap: 10px; }
+.util-cell > span { text-align: right; font-variant-numeric: tabular-nums; }
+.bar.u-good > span { background: #22c55e; }
+.bar.u-mid > span { background: #3b6cf6; }
+.bar.u-low > span { background: #60a5fa; }
+.bar.u-full > span { background: #f59e0b; }
+.sel-note { margin: 10px 0 0; }
+.legend-note { margin: 10px 0 0; }
+.tbl tr.lvl-wh td { background: #faf8ff; }
+
+@media (max-width: 1280px) {
+  .details-grid { grid-template-columns: 150px minmax(0, 1fr); }
+  .wh-visual { grid-column: 1 / -1; min-height: 120px; }
+}
+@media (max-width: 640px) {
+  .details-grid, .util-grid { grid-template-columns: minmax(0, 1fr); }
+}

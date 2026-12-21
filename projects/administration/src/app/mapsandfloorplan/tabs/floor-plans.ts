@@ -112,7 +112,7 @@ export class FloorPlansTab extends MapLibraryTab implements OnInit, DoCheck {
     return all ? Math.round((this.publishedTotal / all) * 100) : 0;
   }
 
-  /** "Dubai HQ › Building A" (the floor itself is its own row). */
+  /** "Tech Park Office › Building A" (the floor itself is its own row). */
   location(p: FloorPlan): string {
     const path = this.store.pathOf(p.locationId).map((n) => n.label.replace(/\s*\(.*\)$/, ''));
     if (!path.length) return p.locationPath?.replace(/\s*>\s*/g, ' › ') || '—';

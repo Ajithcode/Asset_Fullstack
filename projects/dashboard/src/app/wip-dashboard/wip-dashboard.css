@@ -1,7 +1,7 @@
 /* ===== WIP Dashboard ===== */
 :host {
   display: block;
-  font-family: 'Red Hat Display', sans-serif;
+  font-family: var(--piq-font, 'Inter', sans-serif);
 }
 
 .wip-page {
@@ -41,7 +41,7 @@
   font-weight: 700;
   cursor: pointer;
   border: none;
-  transition: all 0.15s ease;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease, box-shadow 0.15s ease, transform 0.15s ease, opacity 0.15s ease;
 }
 
 .wip-btn-primary {
@@ -638,3 +638,12 @@
   font-size: 0.813rem;
   list-style: none;
 }
+
+/* Stat card icons: rounded-square solid tile with a soft glow in its own colour (same as the module summary cards) */
+.wip-stat-icon-wrap { width: 46px; height: 46px; border-radius: 12px; }
+.wip-stat-icon-wrap svg { width: 22px; height: 22px; }
+.wip-stat-icon-wrap.icon-purple { box-shadow: 0 4px 10px -4px #7c3aed; }
+.wip-stat-icon-wrap.icon-blue   { box-shadow: 0 4px 10px -4px #2563eb; }
+.wip-stat-icon-wrap.icon-green  { box-shadow: 0 4px 10px -4px #22c55e; }
+.wip-stat-icon-wrap.icon-red    { box-shadow: 0 4px 10px -4px #ef4444; }
+.wip-stat-icon-wrap.icon-orange { box-shadow: 0 4px 10px -4px #f97316; }

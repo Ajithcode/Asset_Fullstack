@@ -165,13 +165,13 @@
       <section class="widget span-2" id="pa-cost">
         <header class="widget__head">
           <lucide-icon class="widget__grip" [img]="icons.GripVertical" [size]="16" />
-          <h2>Predicted Maintenance Cost <span class="widget__info" title="Preventive and corrective spend (AED) with the downtime cost avoided by acting on predictions."><lucide-icon [img]="icons.Info" [size]="14" /></span></h2>
+          <h2>Predicted Maintenance Cost <span class="widget__info" title="Preventive and corrective spend (INR) with the downtime cost avoided by acting on predictions."><lucide-icon [img]="icons.Info" [size]="14" /></span></h2>
           <ra-menu label="Predicted Maintenance Cost actions" (select)="widgetAction($event, 'cost', 'Predicted Maintenance Cost', costTpl)" />
         </header>
         <div class="widget__body"><ng-container [ngTemplateOutlet]="costTpl" /></div>
       </section>
       <ng-template #costTpl>
-        <ra-cartesian-chart kind="bar" [stacked]="true" [labels]="view.labels" [series]="view.costForecast" [format]="costFormat" [height]="230" yTitle="Cost (AED)" ariaLabel="Predicted maintenance cost" />
+        <ra-cartesian-chart kind="bar" [stacked]="true" [labels]="view.labels" [series]="view.costForecast" [format]="costFormat" [height]="230" yTitle="Cost (INR)" ariaLabel="Predicted maintenance cost" />
       </ng-template>
 
       <!-- High-Risk Assets Requiring Action -->

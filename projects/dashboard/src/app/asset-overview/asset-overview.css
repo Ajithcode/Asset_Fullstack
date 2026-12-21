@@ -156,3 +156,14 @@
 
 /* Low criticality pill in the critical-assets table */
 .ao-table .sev--low { background: #dcfce7; color: #15803d; }
+
+/*
+ * Asset Portfolio by Category scrolls inside its card: the list no longer sets the height of its row, so the cards
+ * beside it (Asset Health Distribution) are not stretched with empty space (`contain: size`: the row height comes
+ * from the other cards, never from this list). The column headings stay in view.
+ */
+.ao-cat-scroll { flex: 1 1 0; min-height: 17rem; overflow-y: auto; margin-right: -6px; padding-right: 6px; contain: size; }
+.ao-cat thead th { position: sticky; top: 0; z-index: 1; background: #fff; }
+
+/* Donut centre caption sized in the chart's own units, so "Total Assets" always fits inside the ring */
+.ao-health .io-donut-cap { font-size: 9.5px; }

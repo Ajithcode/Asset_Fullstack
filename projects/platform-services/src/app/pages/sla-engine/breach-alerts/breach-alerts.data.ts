@@ -1,3 +1,4 @@
+import { mockOnly, sampleDMY } from 'shared-ui';
 import { BUSINESS_SERVICES, OWNERS, SlaPriority, pick, seededRandom } from '../common/sla-common.data';
 
 export type AlertStatus = 'Open' | 'In Progress' | 'At Risk' | 'Acknowledged' | 'Resolved';
@@ -36,11 +37,11 @@ export const BREACH_TREND = {
   rate: [2.1, 2.4, 2.0, 2.6, 2.9, 3.1, 3.5]
 };
 
-export const RECENT_NOTICES: BreachNotice[] = [
-  { title: 'SLA Breach – INC-100478', time: '27 Nov 2026 11:40' },
-  { title: 'SLA Breach – MAINT-100276', time: '27 Nov 2026 10:12' },
-  { title: 'SLA At Risk – SR-100290', time: '27 Nov 2026 09:48' }
-];
+export const RECENT_NOTICES: BreachNotice[] = mockOnly<BreachNotice[]>(() => [
+  { title: 'SLA Breach – INC-100478', time: `${sampleDMY(0)} 11:40` },
+  { title: 'SLA Breach – MAINT-100276', time: `${sampleDMY(0)} 10:12` },
+  { title: 'SLA At Risk – SR-100290', time: `${sampleDMY(0)} 09:48` }
+], []);
 
 export type DetailTab = 'details' | 'timeline' | 'escalation' | 'related';
 export const DETAIL_TABS: { key: DetailTab; label: string }[] = [
@@ -51,11 +52,11 @@ export const DETAIL_TABS: { key: DetailTab; label: string }[] = [
 ];
 
 const DESIGN_ALERTS: BreachAlert[] = [
-  { id: 'BA-100478', service: 'Incident Management', title: 'SLA breached – Incident not resolved', record: 'INC-100478', overBy: 200, priority: 'High', status: 'Open', since: '27 Nov 2026 11:40', target: 'Resolution within 4 hrs', targetMin: 240, assignedTo: 'Demo Admin', description: 'Compressor stopped unexpectedly. Incident not resolved within the defined SLA.', escalationLevel: 2 },
-  { id: 'BA-100476', service: 'Maintenance', title: 'SLA breached – Preventive maintenance overdue', record: 'MAINT-100276', overBy: 135, priority: 'High', status: 'Open', since: '27 Nov 2026 10:12', target: 'Resolution within 3 days', targetMin: 4320, assignedTo: 'Syed Ali', description: 'Air filter replacement on AHU-0021 has passed its preventive maintenance window.', escalationLevel: 2 },
-  { id: 'BA-100472', service: 'Service Request', title: 'SLA breached – Service request pending', record: 'SR-100281', overBy: 100, priority: 'Medium', status: 'In Progress', since: '27 Nov 2026 09:20', target: 'Resolution within 1 day', targetMin: 1440, assignedTo: 'Gaurang', description: 'Meeting room AV support request still pending vendor visit.', escalationLevel: 2 },
-  { id: 'BA-100469', service: 'Defect Management', title: 'SLA breached – Defect not closed', record: 'DEF-100318', overBy: 310, priority: 'High', status: 'Open', since: '27 Nov 2026 06:30', target: 'Resolution within 6 hrs', targetMin: 360, assignedTo: 'Vijith', description: 'Loose handrail on stairs not rectified within the defect closure SLA.', escalationLevel: 3 },
-  { id: 'BA-100463', service: 'Incident Management', title: 'SLA at risk – Approaching breach threshold', record: 'INC-100265', overBy: -30, priority: 'Medium', status: 'At Risk', since: '27 Nov 2026 12:10', target: 'Resolution within 8 hrs', targetMin: 480, assignedTo: 'Mudassar', description: 'Face terminal camera blurred; technician on site, parts awaited.', escalationLevel: 1 }
+  { id: 'BA-100478', service: 'Incident Management', title: 'SLA breached – Incident not resolved', record: 'INC-100478', overBy: 200, priority: 'High', status: 'Open', since: `${sampleDMY(0)} 11:40`, target: 'Resolution within 4 hrs', targetMin: 240, assignedTo: 'Demo Admin', description: 'Compressor stopped unexpectedly. Incident not resolved within the defined SLA.', escalationLevel: 2 },
+  { id: 'BA-100476', service: 'Maintenance', title: 'SLA breached – Preventive maintenance overdue', record: 'MAINT-100276', overBy: 135, priority: 'High', status: 'Open', since: `${sampleDMY(0)} 10:12`, target: 'Resolution within 3 days', targetMin: 4320, assignedTo: 'Rohan Desai', description: 'Air filter replacement on AHU-0021 has passed its preventive maintenance window.', escalationLevel: 2 },
+  { id: 'BA-100472', service: 'Service Request', title: 'SLA breached – Service request pending', record: 'SR-100281', overBy: 100, priority: 'Medium', status: 'In Progress', since: `${sampleDMY(0)} 09:20`, target: 'Resolution within 1 day', targetMin: 1440, assignedTo: 'Neha Kulkarni', description: 'Meeting room AV support request still pending vendor visit.', escalationLevel: 2 },
+  { id: 'BA-100469', service: 'Defect Management', title: 'SLA breached – Defect not closed', record: 'DEF-100318', overBy: 310, priority: 'High', status: 'Open', since: `${sampleDMY(0)} 06:30`, target: 'Resolution within 6 hrs', targetMin: 360, assignedTo: 'Isha Verma', description: 'Loose handrail on stairs not rectified within the defect closure SLA.', escalationLevel: 3 },
+  { id: 'BA-100463', service: 'Incident Management', title: 'SLA at risk – Approaching breach threshold', record: 'INC-100265', overBy: -30, priority: 'Medium', status: 'At Risk', since: `${sampleDMY(0)} 12:10`, target: 'Resolution within 8 hrs', targetMin: 480, assignedTo: 'Kabir Shah', description: 'Face terminal camera blurred; technician on site, parts awaited.', escalationLevel: 1 }
 ];
 
 const TITLES: Record<string, string[]> = {
@@ -89,7 +90,7 @@ export function buildAlerts(): BreachAlert[] {
     ...pool.map((priority, i): BreachAlert => {
       const service = pick(rand, BUSINESS_SERVICES);
       const overBy = Math.round(15 + rand() * 480);
-      const day = 27 - Math.floor(i / 7);
+      const day = Math.floor(i / 7);
       const [target, targetMin] = TARGETS[priority];
       const record = `${PREFIX[service]}-${rec--}`;
       return {
@@ -100,7 +101,7 @@ export function buildAlerts(): BreachAlert[] {
         overBy,
         priority,
         status: pick(rand, statuses),
-        since: `${day} Nov 2026 ${String(7 + Math.floor(rand() * 11)).padStart(2, '0')}:${String(Math.floor(rand() * 60)).padStart(2, '0')}`,
+        since: `${sampleDMY(-day)} ${String(7 + Math.floor(rand() * 11)).padStart(2, '0')}:${String(Math.floor(rand() * 60)).padStart(2, '0')}`,
         target,
         targetMin,
         assignedTo: pick(rand, OWNERS),

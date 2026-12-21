@@ -39,8 +39,8 @@
 /* ===== Buttons & controls ===== */
 .btn { display: inline-flex; align-items: center; justify-content: center; gap: 7px; height: 38px; padding: 0 14px; border: 1px solid transparent; border-radius: 8px; background: #fff; font: inherit; font-size: 0.844rem; font-weight: 700; white-space: nowrap; cursor: pointer; }
 .btn:disabled { opacity: 0.55; cursor: not-allowed; }
-.btn-sm { height: 32px; padding: 0 12px; font-size: 0.781rem; }
-.btn-primary { background: var(--piq-brand-gradient, linear-gradient(90deg, #2e1065, #4c1d95 55%, #6d28d9)); color: #fff; }
+.btn-sm { height: 32px; padding: 0 12px; font-size: 12.5px; }
+.btn-primary { background: #4f2bd8; color: #fff; }
 .btn-primary:hover:not(:disabled) { filter: brightness(1.08); }
 .btn-outline { border-color: var(--ga-accent-border); color: var(--ga-accent); }
 .btn-outline:hover { background: var(--ga-accent-soft); }
@@ -112,8 +112,9 @@ select.control {
 .filters .search { flex: 1 1 220px; max-width: 320px; }
 
 /* ===== Tables ===== */
-.table-wrap { overflow-x: auto; }
-.dt { width: 100%; border-collapse: collapse; font-size: 0.781rem; }
+/* position: the screen-reader-only spans (.sr, absolute) inside the table must stay in this scroll box, not widen the page */
+.table-wrap { position: relative; overflow-x: auto; }
+.dt { width: 100%; border-collapse: collapse; font-size: 12.5px; }
 .dt th { padding: 8px 9px; border-bottom: 1px solid var(--ga-border); background: #f8f8fc; font-weight: 600; text-align: left; white-space: nowrap; }
 .dt td { padding: 7px 9px; border-bottom: 1px solid #f0f1f4; vertical-align: middle; }
 .dt tbody tr:hover td { background: #fbfaff; }

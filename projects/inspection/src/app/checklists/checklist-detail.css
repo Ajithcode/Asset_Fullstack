@@ -1,4 +1,12 @@
-.cd { display: flex; flex-direction: column; }
+.cd { display: flex; flex-direction: column; height: 100%; }
+.cd-body { flex: 1 1 auto; }
+.tabs button { display: inline-flex; align-items: center; gap: 6px; }
+.field.two { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.status-box { display: flex; align-items: center; height: 38px; }
+.summary { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; padding: 14px; border-radius: 10px; background: var(--ip-bg-soft); margin-top: 4px; }
+.summary > div { display: flex; align-items: center; gap: 10px; color: var(--ip-accent); }
+.summary > div > span { display: flex; flex-direction: column; color: var(--ip-text); }
+.summary .muted { font-size: 12px; }
 .cd-head { display: flex; align-items: flex-start; gap: 14px; padding: 16px 18px 6px; flex-wrap: wrap; }
 .cd-icon { display: inline-flex; align-items: center; justify-content: center; width: 52px; height: 52px; border-radius: 12px; background: var(--ip-accent-soft); color: var(--ip-accent); }
 .cd-title { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
@@ -50,5 +58,6 @@
 .menu-confirm-actions { display: flex; gap: 6px; justify-content: flex-end; }
 .btn-danger { background: var(--ip-bad); color: #fff; }
 @media (max-width: 700px) {
+  .summary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .tiles, .rules-grid { grid-template-columns: minmax(0, 1fr); }
 }

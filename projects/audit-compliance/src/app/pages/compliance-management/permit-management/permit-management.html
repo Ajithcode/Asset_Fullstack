@@ -1,0 +1,418 @@
+<div class="mk">
+  <mk-page-head [crumbs]="crumbs" title="Permit Management" [icon]="icons.ClipboardList"
+    subtitle="Manage work and operational permits, approvals, validity and compliance for assets, tasks and sites.">
+    <button type="button" class="btn btn-primary" (click)="openCreate()"><lucide-icon [img]="icons.Plus" [size]="18" />Create Permit</button>
+    <button type="button" class="btn btn-ol" (click)="bulkImport()"><lucide-icon [img]="icons.CloudUpload" [size]="18" />Bulk Import</button>
+    <button type="button" class="btn btn-ol" (click)="exportCsv()"><lucide-icon [img]="icons.Download" [size]="18" />Export</button>
+    <button type="button" class="btn btn-ol" (click)="settings()"><lucide-icon [img]="icons.Settings" [size]="18" />Settings</button>
+  </mk-page-head>
+
+  <mk-kpis [items]="kpis()" />
+
+  <nav class="cm-tabs" aria-label="Permit views">
+    @for (t of tabs(); track t.key) {
+      <button type="button" class="cm-tab" [class.active]="tab() === t.key" (click)="setTab(t.key)"><lucide-icon [img]="t.icon" [size]="19" />{{ t.label }}</button>
+    }
+  </nav>
+
+  @switch (tab()) {
+    @case ('types') {
+      <section class="card">
+        <div class="card-head"><h2 class="card-title"><lucide-icon [img]="icons.Layers" [size]="20" />Permit Types</h2></div>
+        <div class="tile-grid">
+          @for (t of typeStats(); track t.type) {
+            <button type="button" class="tile-card" (click)="showType(t.type)">
+              <ac-cm2-thumb [icon]="typeIcons[t.type]" [tone]="typeTones[t.type]" size="md" />
+              <span>
+                <strong>{{ t.type }}</strong>
+                <span class="muted">{{ t.active }} active · {{ t.total }} total</span>
+                <span class="muted">{{ t.conditions }} standard conditions</span>
+              </span>
+            </button>
+          }
+        </div>
+      </section>
+    }
+    @case ('reports') {
+      <div class="row cols-2">
+        <section class="card">
+          <div class="card-head">
+            <h2 class="card-title"><lucide-icon [img]="icons.ChartPie" [size]="20" />Permits by Status</h2>
+            <button type="button" class="btn btn-ol btn-sm" (click)="exportCsv()"><lucide-icon [img]="icons.Download" [size]="16" />Export</button>
+          </div>
+          <ra-donut-chart [slices]="statusSlices()" centerLabel="Permits" ariaLabel="Permits by status" />
+        </section>
+        <section class="card">
+          <div class="card-head"><h2 class="card-title"><lucide-icon [img]="icons.Layers" [size]="20" />Permits by Type</h2></div>
+          <ra-cartesian-chart kind="bar" [stacked]="true" [labels]="typeLabels" [series]="typeSeries()" [height]="240" ariaLabel="Permits by type" />
+        </section>
+      </div>
+    }
+    @default {
+      <div class="cm-main">
+        <section class="card">
+          <div class="cm-toolbar">
+            <div class="search">
+              <lucide-icon [img]="icons.Search" [size]="16" />
+              <input type="search" placeholder="Search by permit no., title, asset or contractor..." [ngModel]="search()" (ngModelChange)="setFilter(search, $event)" aria-label="Search permits" />
+            </div>
+            <select class="select-sm" [ngModel]="type()" (ngModelChange)="setFilter(type, $event)" aria-label="Type">
+              <option value="All">Type: All</option>
+              @for (t of types; track t) { <option [value]="t">{{ t }}</option> }
+            </select>
+            <select class="select-sm" [ngModel]="status()" (ngModelChange)="setFilter(status, $event)" aria-label="Status">
+              <option value="All">Status: All</option>
+              @for (s of statuses; track s) { <option [value]="s">{{ s }}</option> }
+            </select>
+            <select class="select-sm" [ngModel]="site()" (ngModelChange)="setFilter(site, $event)" aria-label="Site / location">
+              <option value="All">Site/Location: All</option>
+              @for (s of sites; track s) { <option [value]="s">{{ s }}</option> }
+            </select>
+          </div>
+
+          <div class="table-scroll">
+            <table class="tbl">
+              <thead>
+                <tr>
+                  <th class="chk"><input type="checkbox" aria-label="Select all on page" [checked]="allChecked()" (change)="toggleAll($any($event.target).checked)" /></th>
+                  <th>#</th><th>Permit No.</th><th>Permit Title</th><th>Permit Type</th><th>Asset / Location</th><th>Validity Period</th><th>Status</th><th>Action</th>
+                </tr>
+              </thead>
+              <tbody>
+                @for (p of paged(); track p.id; let i = $index) {
+                  <tr class="clickable" [class.selected]="p.id === selected()?.id" (click)="select(p)">
+                    <td class="chk" (click)="$event.stopPropagation()"><input type="checkbox" [attr.aria-label]="'Select ' + p.id" [checked]="checked().has(p.id)" (change)="toggleCheck(p.id, $any($event.target).checked)" /></td>
+                    <td class="idx">{{ offset() + i + 1 }}</td>
+                    <td class="id-cell">{{ p.id }}</td>
+                    <td>
+                      <span class="name-cell">
+                        <lucide-icon class="type-ic" [class]="'type-ic type-ic--' + typeIconTones[p.type]" [img]="typeIcons[p.type]" [size]="22" />
+                        <span class="two">{{ p.title }}</span>
+                      </span>
+                    </td>
+                    <td><span [class]="'tpill tpill--' + typeTones[p.type]">{{ p.type }}</span></td>
+                    <td class="two-line">{{ p.asset }}<br />({{ p.location }})</td>
+                    <td class="two-line nowrap">{{ dLabel(p.from) }} –<br />{{ dLabel(p.to) }}</td>
+                    <td>
+                      <span [class]="'st st--' + statusTones[p.status]">
+                        <lucide-icon [img]="statusIcons[p.status]" [size]="15" />
+                        @if (p.status === 'Pending Approval') { <span class="two-line">Pending<br />Approval</span> }
+                        @else if (p.status === 'Expiring') { <span class="two-line">Expiring<br />({{ daysLeft(p.to) }} Days)</span> }
+                        @else { {{ p.status }} }
+                      </span>
+                    </td>
+                    <td class="menu-cell" (click)="$event.stopPropagation()">
+                      <span class="actions">
+                        <button type="button" class="icon-btn" [attr.aria-label]="'Edit ' + p.id" (click)="openEdit(p)"><lucide-icon [img]="icons.Pencil" [size]="16" /></button>
+                        <button type="button" class="icon-btn" aria-label="More actions" (click)="menuId.set(menuId() === p.id ? null : p.id)"><lucide-icon [img]="icons.EllipsisVertical" [size]="16" /></button>
+                      </span>
+                      @if (menuId() === p.id) {
+                        <div class="menu">
+                          <button type="button" (click)="select(p, 'overview')">View details</button>
+                          @if (p.status === 'Pending Approval') { <button type="button" (click)="select(p, 'approvals')">Review approval</button> }
+                          <button type="button" (click)="renew(p)">Renew permit</button>
+                          @if (p.status !== 'On Hold') { <button type="button" (click)="setStatus(p, 'On Hold', 'Permit put on hold')">Put on hold</button> }
+                          @if (p.status === 'On Hold') { <button type="button" (click)="setStatus(p, 'Active', 'Permit resumed')">Resume permit</button> }
+                          @if (p.status !== 'Closed') { <button type="button" (click)="setStatus(p, 'Closed', 'Permit closed')">Close permit</button> }
+                          <button type="button" class="c-bad" (click)="remove(p)">Delete</button>
+                        </div>
+                      }
+                    </td>
+                  </tr>
+                } @empty {
+                  <tr><td colspan="9" class="empty">No permits match the filters.</td></tr>
+                }
+              </tbody>
+            </table>
+          </div>
+          <ac-cm2-pager [total]="filtered().length" [(page)]="page" [(size)]="size" />
+        </section>
+
+        <section class="card dp">
+          @if (selected(); as p) {
+            <div class="dp-head">
+              <ac-cm2-thumb [icon]="icons.ClipboardList" tone="purple" size="md" />
+              <h2 class="grow">{{ p.id }} – {{ p.title }}</h2>
+              <span [class]="'st st--' + statusTones[p.status]"><lucide-icon [img]="statusIcons[p.status]" [size]="15" />{{ statusText(p) }}</span>
+              <div class="menu-wrap">
+                <button type="button" class="icon-btn" aria-label="Permit actions" (click)="dpMenu.set(!dpMenu())"><lucide-icon [img]="icons.EllipsisVertical" [size]="18" /></button>
+                @if (dpMenu()) {
+                  <div class="menu">
+                    <button type="button" (click)="openEdit(p)">Edit permit</button>
+                    <button type="button" (click)="renew(p)">Renew permit</button>
+                    <button type="button" (click)="downloadPermit(p)">Download permit</button>
+                    @if (p.status !== 'Closed') { <button type="button" (click)="setStatus(p, 'Closed', 'Permit closed')">Close permit</button> }
+                    <button type="button" class="c-bad" (click)="remove(p)">Delete</button>
+                  </div>
+                }
+              </div>
+            </div>
+
+            <div class="dp-tabs">
+              @for (t of detailTabs; track t.key) {
+                <button type="button" class="dp-tab" [class.active]="detailTab() === t.key" (click)="detailTab.set(t.key)"><lucide-icon [img]="t.icon" [size]="15" />{{ t.label }}</button>
+              }
+            </div>
+
+            @switch (detailTab()) {
+              @case ('overview') {
+                <div class="dp-grid">
+                  <div class="box">
+                    <dl class="kvc">
+                      <dt>Permit No.</dt><span class="colon">:</span><dd>{{ p.id }}</dd>
+                      <dt>Permit Title</dt><span class="colon">:</span><dd>{{ p.title }}</dd>
+                      <dt>Permit Type</dt><span class="colon">:</span><dd>{{ p.type }}</dd>
+                      <dt>Asset / Location</dt><span class="colon">:</span><dd>{{ p.asset }} ({{ p.location }})</dd>
+                      <dt>Contractor</dt><span class="colon">:</span><dd>{{ p.contractor }}</dd>
+                      <dt>Valid From</dt><span class="colon">:</span><dd>{{ dtLabel(p.from) }}</dd>
+                      <dt>Valid To</dt><span class="colon">:</span><dd>{{ dtLabel(p.to) }}</dd>
+                      <dt>Issued By</dt><span class="colon">:</span><dd>{{ p.issuedBy }}</dd>
+                      <dt>Status</dt><span class="colon">:</span><dd><span [class]="'st st--' + statusTones[p.status]"><lucide-icon [img]="statusIcons[p.status]" [size]="14" />{{ statusText(p) }}</span></dd>
+                    </dl>
+                  </div>
+                  <div class="box">
+                    <h3 class="box-title">Permit Document</h3>
+                    <div class="doc-wrap">
+                      <button type="button" class="permit-doc" (click)="previewOpen.set(true)" aria-label="View permit document">
+                        <lucide-icon [img]="typeIcons[p.type]" [size]="26" />
+                        <strong>{{ p.type }}<br />Permit</strong>
+                        <span class="doc-lines"><i></i><i></i><i></i><i></i></span>
+                        <svg class="doc-sign" viewBox="0 0 60 18" aria-hidden="true"><path d="M2 14c6-10 9-10 9-3s4 4 8-4 5 6 9 3 6-6 10-2 8 2 12-1" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" /></svg>
+                      </button>
+                      <div class="doc-actions">
+                        <button type="button" class="btn btn-ol btn-sm" (click)="previewOpen.set(true)"><lucide-icon [img]="icons.Eye" [size]="16" />View</button>
+                        <button type="button" class="btn btn-ol btn-sm" (click)="downloadPermit(p)"><lucide-icon [img]="icons.Download" [size]="16" />Download</button>
+                        <button type="button" class="btn btn-ol btn-sm" (click)="print()"><lucide-icon [img]="icons.Printer" [size]="16" />Print</button>
+                        <button type="button" class="btn btn-ol btn-sm" (click)="renew(p)"><lucide-icon [img]="icons.RefreshCw" [size]="16" />Renew</button>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+                <div class="dp-grid">
+                  <div class="box">
+                    <h3 class="box-title"><lucide-icon [img]="icons.Wrench" [size]="19" />Work / Permit Details</h3>
+                    <dl class="kvc">
+                      <dt>Work Description</dt><span class="colon">:</span><dd>{{ p.description }}</dd>
+                      <dt>Risk Level</dt><span class="colon">:</span><dd><span [class]="'tpill tpill--' + (p.risk === 'High' ? 'red' : p.risk === 'Medium' ? 'amber' : 'green')">{{ p.risk }}</span></dd>
+                      <dt>Safety Measures</dt><span class="colon">:</span><dd>{{ p.safety }}</dd>
+                      <dt>Linked Work Order</dt><span class="colon">:</span>
+                      <dd><button type="button" class="ref-link" (click)="detailTab.set('workorder')">{{ p.workOrder }}<lucide-icon [img]="icons.ExternalLink" [size]="14" /></button></dd>
+                    </dl>
+                  </div>
+                  <div class="box">
+                    <h3 class="box-title"><lucide-icon [img]="icons.ShieldCheck" [size]="19" />Compliance & Validations</h3>
+                    <ul class="ticks">
+                      @for (c of complianceChecks; track c; let i = $index) {
+                        <li>
+                          <button type="button" [attr.aria-pressed]="p.checks[i]" (click)="toggleCompliance(i)">
+                            <span class="tk" [class.on]="p.checks[i]">@if (p.checks[i]) { <lucide-icon [img]="icons.CircleCheck" [size]="14" /> }</span>
+                            <span [class.off]="!p.checks[i]">{{ c }}</span>
+                          </button>
+                        </li>
+                      }
+                    </ul>
+                  </div>
+                </div>
+              }
+              @case ('approvals') {
+                <div class="box">
+                  <h3 class="box-title"><lucide-icon [img]="icons.RefreshCw" [size]="19" />Approval Workflow</h3>
+                  <ol class="appr">
+                    @for (a of p.approvals; track a.role) {
+                      <li>
+                        <span [class]="'appr-dot appr-dot--' + a.state.toLowerCase()">
+                          <lucide-icon [img]="a.state === 'Approved' ? icons.CircleCheck : a.state === 'Rejected' ? icons.CircleX : icons.Hourglass" [size]="16" />
+                        </span>
+                        <span class="grow"><strong>{{ a.role }}</strong><span class="cell-sub">{{ a.name }}</span></span>
+                        <span class="right">
+                          <span [class]="'st st--' + (a.state === 'Approved' ? 'green' : a.state === 'Rejected' ? 'red' : 'amber')">{{ a.state }}</span>
+                          <span class="cell-sub">{{ a.date ? dLabel(a.date) : 'Awaiting' }}</span>
+                        </span>
+                      </li>
+                    }
+                  </ol>
+                </div>
+                <div class="box">
+                  <h3 class="box-title"><lucide-icon [img]="icons.ClipboardCheck" [size]="19" />Approval Decision</h3>
+                  <div class="stack-s">
+                    <div class="radios" role="radiogroup" aria-label="Decision">
+                      <label><input type="radio" name="perm-decision" [checked]="decision() === 'approve'" (change)="decision.set('approve')" />Approve & issue</label>
+                      <label><input type="radio" name="perm-decision" [checked]="decision() === 'hold'" (change)="decision.set('hold')" />Put on hold</label>
+                      <label><input type="radio" name="perm-decision" [checked]="decision() === 'reject'" (change)="decision.set('reject')" />Reject</label>
+                    </div>
+                    <textarea class="control" rows="3" placeholder="Comments (optional)" [(ngModel)]="decisionNote" aria-label="Decision comments"></textarea>
+                  </div>
+                  <div class="form-actions">
+                    <button type="button" class="btn btn-primary btn-sm" (click)="submitDecision()">Submit Decision</button>
+                  </div>
+                </div>
+              }
+              @case ('conditions') {
+                <div class="box">
+                  <h3 class="box-title"><lucide-icon [img]="icons.Wrench" [size]="19" />Permit Conditions
+                    <small class="muted">{{ p.conditions.length }} conditions</small></h3>
+                  <ul class="ticks">
+                    @for (c of p.conditions; track $index; let i = $index) {
+                      <li>
+                        <button type="button" [attr.aria-pressed]="c.done" (click)="toggleCondition(i)">
+                          <span class="tk" [class.on]="c.done">@if (c.done) { <lucide-icon [img]="icons.CircleCheck" [size]="14" /> }</span>
+                          <span [class.off]="!c.done">{{ c.text }}</span>
+                        </button>
+                      </li>
+                    }
+                  </ul>
+                  <div class="inline mt-s">
+                    <input class="control grow add-input" placeholder="Add a condition…" [(ngModel)]="newCondition" (keydown.enter)="addCondition()" aria-label="New condition" />
+                    <button type="button" class="btn btn-primary btn-sm" (click)="addCondition()"><lucide-icon [img]="icons.Plus" [size]="16" />Add</button>
+                  </div>
+                </div>
+              }
+              @case ('documents') {
+                <div class="box">
+                  <div class="between">
+                    <h3 class="box-title">Documents <small class="muted">({{ p.documents.length }})</small></h3>
+                    <label class="btn btn-ol btn-sm upload"><lucide-icon [img]="icons.Upload" [size]="16" />Upload<input type="file" multiple (change)="upload($event)" aria-label="Upload documents" /></label>
+                  </div>
+                  <ul class="files">
+                    @for (d of p.documents; track $index) {
+                      <li>
+                        <lucide-icon [img]="icons.FileText" [size]="18" />
+                        <span><strong>{{ d.name }}</strong><span class="cell-sub">{{ d.size }} · {{ dLabel(d.date) }}</span></span>
+                        <button type="button" class="icon-btn" [attr.aria-label]="'Download ' + d.name" (click)="downloadDoc(d.name)"><lucide-icon [img]="icons.Download" [size]="16" /></button>
+                      </li>
+                    }
+                  </ul>
+                </div>
+              }
+              @case ('workorder') {
+                <div class="box">
+                  <h3 class="box-title"><lucide-icon [img]="icons.ListChecks" [size]="19" />Linked Work Order</h3>
+                  <dl class="kvc">
+                    <dt>Work Order</dt><span class="colon">:</span><dd>{{ p.workOrder }}</dd>
+                    <dt>Description</dt><span class="colon">:</span><dd>{{ p.description }}</dd>
+                    <dt>Asset</dt><span class="colon">:</span><dd>{{ p.asset }} ({{ p.location }})</dd>
+                    <dt>Assigned To</dt><span class="colon">:</span><dd>{{ p.contractor }}</dd>
+                    <dt>Planned Window</dt><span class="colon">:</span><dd>{{ dtLabel(p.from) }} – {{ dtLabel(p.to) }}</dd>
+                    <dt>Work Order Status</dt><span class="colon">:</span>
+                    <dd><span [class]="'st st--' + (p.status === 'Closed' ? 'green' : p.status === 'Pending Approval' || p.status === 'On Hold' ? 'amber' : 'blue')">{{ p.status === 'Closed' ? 'Completed' : p.status === 'Pending Approval' || p.status === 'On Hold' ? 'Awaiting Permit' : 'In Progress' }}</span></dd>
+                  </dl>
+                  <div class="form-actions">
+                    <button type="button" class="btn btn-ol btn-sm" (click)="openWorkOrder(p)"><lucide-icon [img]="icons.ExternalLink" [size]="16" />Open Work Order</button>
+                  </div>
+                </div>
+                <div class="box">
+                  <h3 class="box-title">History</h3>
+                  <ul class="events">
+                    @for (e of p.history; track $index) {
+                      <li><span class="dot"></span><span><strong>{{ e.text }}</strong><span class="cell-sub">{{ dLabel(e.date) }} · {{ e.by }}</span></span></li>
+                    }
+                  </ul>
+                </div>
+              }
+            }
+          } @else {
+            <p class="empty">Select a permit to see its details.</p>
+          }
+        </section>
+      </div>
+    }
+  }
+</div>
+
+@if (previewOpen() && selected(); as p) {
+  <div class="backdrop" (click)="previewOpen.set(false)"></div>
+  <div class="modal" role="dialog" aria-label="Permit document">
+    <div class="drawer-head">
+      <h2 class="grow">{{ p.id }} – Permit Document</h2>
+      <button type="button" class="icon-btn" aria-label="Close" (click)="previewOpen.set(false)"><lucide-icon [img]="icons.X" [size]="18" /></button>
+    </div>
+    <div class="drawer-body">
+      <div class="permit-sheet">
+        <lucide-icon [img]="typeIcons[p.type]" [size]="34" />
+        <h3>{{ p.type }} Permit</h3>
+        <dl class="kvc">
+          <dt>Permit No.</dt><span class="colon">:</span><dd>{{ p.id }}</dd>
+          <dt>Asset / Location</dt><span class="colon">:</span><dd>{{ p.asset }} ({{ p.location }})</dd>
+          <dt>Contractor</dt><span class="colon">:</span><dd>{{ p.contractor }}</dd>
+          <dt>Validity</dt><span class="colon">:</span><dd>{{ dtLabel(p.from) }} – {{ dtLabel(p.to) }}</dd>
+          <dt>Safety Measures</dt><span class="colon">:</span><dd>{{ p.safety }}</dd>
+          <dt>Issued By</dt><span class="colon">:</span><dd>{{ p.issuedBy }}</dd>
+        </dl>
+      </div>
+    </div>
+    <div class="drawer-foot">
+      <button type="button" class="btn btn-outline" (click)="print()"><lucide-icon [img]="icons.Printer" [size]="16" />Print</button>
+      <button type="button" class="btn btn-primary" (click)="downloadPermit(p)"><lucide-icon [img]="icons.Download" [size]="16" />Download</button>
+    </div>
+  </div>
+}
+
+@if (formOpen()) {
+  <div class="backdrop" (click)="formOpen.set(false)"></div>
+  <aside class="drawer" role="dialog" [attr.aria-label]="editing() ? 'Edit permit' : 'Create permit'">
+    <div class="drawer-head">
+      <h2 class="grow">{{ editing() ? 'Edit Permit – ' + editing() : 'Create Permit' }}</h2>
+      <button type="button" class="icon-btn" aria-label="Close" (click)="formOpen.set(false)"><lucide-icon [img]="icons.X" [size]="18" /></button>
+    </div>
+    <div class="drawer-body">
+      <div class="form-grid">
+        <label class="field"><span class="field-label">Permit Type <span class="req">*</span></span>
+          <select class="control" [class.invalid]="invalid('type')" [ngModel]="form.type" (ngModelChange)="onFormType($event)">
+            <option value="">Select type</option>
+            @for (t of types; track t) { <option [value]="t">{{ t }}</option> }
+          </select>
+          @if (invalid('type')) { <span class="field-error">Permit type is required</span> }
+        </label>
+        <label class="field"><span class="field-label">Risk Level <span class="req">*</span></span>
+          <select class="control" [class.invalid]="invalid('risk')" [(ngModel)]="form.risk">
+            <option value="">Select risk</option>
+            @for (r of risks; track r) { <option [value]="r">{{ r }}</option> }
+          </select>
+          @if (invalid('risk')) { <span class="field-error">Risk level is required</span> }
+        </label>
+        <label class="field span-2"><span class="field-label">Permit Title <span class="req">*</span></span>
+          <input class="control" [class.invalid]="invalid('title')" [(ngModel)]="form.title" placeholder="e.g. Hot Work Permit" />
+          @if (invalid('title')) { <span class="field-error">Title is required</span> }
+        </label>
+        <label class="field"><span class="field-label">Asset <span class="req">*</span></span>
+          <input class="control" [class.invalid]="invalid('asset')" [(ngModel)]="form.asset" placeholder="e.g. Boiler-01" />
+          @if (invalid('asset')) { <span class="field-error">Asset is required</span> }
+        </label>
+        <label class="field"><span class="field-label">Site / Location <span class="req">*</span></span>
+          <input class="control" list="cm2-permit-sites" [class.invalid]="invalid('location')" [(ngModel)]="form.location" placeholder="e.g. Plant A" />
+          <datalist id="cm2-permit-sites">@for (s of sites; track s) { <option [value]="s"></option> }</datalist>
+          @if (invalid('location')) { <span class="field-error">Location is required</span> }
+        </label>
+        <label class="field"><span class="field-label">Valid From <span class="req">*</span></span>
+          <input type="datetime-local" class="control" [class.invalid]="invalid('from')" [(ngModel)]="form.from" />
+          @if (invalid('from')) { <span class="field-error">Start is required</span> }
+        </label>
+        <label class="field"><span class="field-label">Valid To <span class="req">*</span></span>
+          <input type="datetime-local" class="control" [class.invalid]="invalid('to') || dateOrderBad()" [(ngModel)]="form.to" />
+          @if (invalid('to')) { <span class="field-error">End is required</span> }
+          @else if (dateOrderBad()) { <span class="field-error">End must be after start</span> }
+        </label>
+        <label class="field"><span class="field-label">Contractor</span>
+          <select class="control" [(ngModel)]="form.contractor">
+            <option value="">Select contractor</option>
+            @for (c of contractors; track c) { <option [value]="c">{{ c }}</option> }
+          </select>
+        </label>
+        <label class="field"><span class="field-label">Linked Work Order</span>
+          <input class="control" [(ngModel)]="form.workOrder" placeholder="e.g. WO-0012" />
+        </label>
+        <label class="field span-2"><span class="field-label">Work Description</span>
+          <textarea class="control" rows="3" [(ngModel)]="form.description"></textarea>
+        </label>
+        <label class="field span-2"><span class="field-label">Safety Measures</span>
+          <input class="control" [(ngModel)]="form.safety" placeholder="e.g. Fire watch, PPE, gas test" />
+        </label>
+      </div>
+    </div>
+    <div class="drawer-foot">
+      <button type="button" class="btn btn-outline" (click)="formOpen.set(false)">Cancel</button>
+      <button type="button" class="btn btn-primary" (click)="saveForm()">{{ editing() ? 'Save Changes' : 'Create Permit' }}</button>
+    </div>
+  </aside>
+}
+<mk-toast />

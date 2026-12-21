@@ -1,6 +1,6 @@
 import { Component, computed, effect, inject, signal, untracked } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { DateScopeService, SiteScopeService, siteIdOf } from 'shared-ui';
+import { DateScopeService, SiteScopeService, siteIdOf, mockOnly, shellDates, shellDateText, shellStamp, shellAssetFacts, shellMovableTags } from 'shared-ui';
 import { MovementNav } from '../movement-nav/movement-nav';
 import { RowMenu } from '../row-menu/row-menu';
 
@@ -24,6 +24,7 @@ interface Scan { id: string; name: string; method: ScanMethod; cond: Cond; note:
 interface Alert { id: string; asset: string; where: string; when: string; how: string; text: string; }
 interface GatePass { no: string; req: string; kind: 'Returnable' | 'Non-Returnable'; issued: string; validTo: string; vehicle: string; driver: string; from: string; to: string; by: string; assets: string[]; returnBy: string; }
 
+const MOVABLE = mockOnly(() => shellMovableTags(), [] as string[]);
 const TRANSIT: DStatus[] = ['Ready for Dispatch', 'Partially Dispatched', 'Dispatched', 'In Transit', 'Delayed'];
 
 @Component({
@@ -42,18 +43,24 @@ export class DispatchTransit {
   /** Date range chosen in the header: dispatches sent out in it. */
   private readonly dateScope = inject(DateScopeService);
 
-  readonly rows = signal<Dis[]>([
-    { req: 'MR-2026-0118', dis: 'DIS-000456', type: 'Transfer', qty: 5, from: 'Plant A › Store', to: 'Plant A › Line-02', out: '18 Nov 2026, 10:45 AM', carrier: 'DCS-VAN-01', eta: '18 Nov, 01:30 PM', status: 'In Transit', priority: 'Normal', driver: 'Ali Hassan | +971 50 123 4567', where: 'E311, Sample City', speed: 62, dist: 14.8, log: ['Request approved – Rohan Desai', 'Dispatched – Operations Head', 'In transit – E311, Sample City'], sent: 5, ping: '18 Nov 2026, 11:58 AM (2 min ago)', src: 'GPS (vehicle tracker)' },
-    { req: 'MR-2026-0117', dis: 'DIS-000455', type: 'Relocation', qty: 12, from: 'HQ › Floor 3', to: 'HQ › Floor 5', out: '18 Nov 2026, 09:20 AM', carrier: '3PL - Aramex', eta: '18 Nov, 02:00 PM', status: 'In Transit', priority: 'High', driver: 'Omar S. | +971 50 777 1212', where: 'HQ › Lift Lobby', speed: 12, dist: 0.2, log: ['Dispatched', 'In transit'], sent: 12, ping: '18 Nov 2026, 11:52 AM (8 min ago)', src: 'BLE gateway – Lift Lobby' },
-    { req: 'MR-2026-0116', dis: 'DIS-000454', type: 'Deployment', qty: 3, from: 'Central Store', to: 'Site B › Workshop', out: '17 Nov 2026, 04:30 PM', carrier: 'DCS-VAN-02', eta: '18 Nov, 11:00 AM', status: 'Dispatched', priority: 'Normal', driver: 'Faisal K. | +971 50 889 4400', where: 'Central Store', speed: 0, dist: 28.4, log: ['Dispatched'], sent: 3, ping: '17 Nov 2026, 04:31 PM', src: 'RFID gate reader – Store exit' },
-    { req: 'MR-2026-0115', dis: 'DIS-000453', type: 'Transfer', qty: 8, from: 'Plant B › Line-01', to: 'Plant B › Line-03', out: '17 Nov 2026, 02:10 PM', carrier: 'DCS-VAN-03', eta: '18 Nov, 10:30 AM', status: 'Delayed', priority: 'Normal', driver: 'Aarav M. | +971 50 667 0099', where: 'Plant B › Gate 2', speed: 0, dist: 1.1, log: ['Dispatched', 'Delayed – gate queue'], sent: 8, ping: '18 Nov 2026, 10:05 AM (1h 55m ago)', src: 'GPS (vehicle tracker)', flag: 'Vehicle stopped outside approved route for 45 min' },
-    { req: 'MR-2026-0114', dis: 'DIS-000452', type: 'Return', qty: 1, from: 'Project Site-01', to: 'Main Store', out: '16 Nov 2026, 11:15 AM', carrier: 'Courier - DHL', eta: '17 Nov, 04:00 PM', status: 'In Transit', priority: 'Low', driver: 'DHL Courier | +971 4 222 0000', where: 'Sheikh Zayed Rd', speed: 48, dist: 6.4, log: ['Dispatched', 'In transit'], sent: 1, ping: '18 Nov 2026, 11:40 AM (20 min ago)', src: 'Courier API' },
-    { req: 'MR-2026-0111', dis: 'DIS-000457', type: 'Relocation', qty: 4, from: 'HQ › Floor 2', to: 'HQ › Floor 4', out: '18 Nov 2026, 08:30 AM', carrier: 'DCS-VAN-04', eta: '18 Nov, 03:00 PM', status: 'Ready for Dispatch', priority: 'High', driver: 'Rohan D. | +971 50 410 2299', where: 'HQ › Floor 2', speed: 0, dist: 0.3, log: ['Request approved – Demo Admin', 'Ready for dispatch'], sent: 0, ping: '—', src: '—' }
-  ]);
-  readonly kpis = [
-    { label: 'Dispatched (Today)', value: '26', tone: 'purple' }, { label: 'In Transit', value: '18', tone: 'green' }, { label: 'Expected (This Week)', value: '42', tone: 'blue' },
-    { label: 'Delayed', value: '06', tone: 'amber' }, { label: 'Exception', value: '02', tone: 'red' }, { label: 'Completed (MTD)', value: '132', tone: 'lilac' }
-  ];
+  readonly rows = signal<Dis[]>(mockOnly(() => shellDates<Dis[]>([
+    { req: 'MR-2026-0118', dis: 'DIS-000456', type: 'Transfer', qty: 5, from: 'Riverside Plant › Store', to: 'Riverside Plant › Zone B', out: '18 Nov 2026, 10:45 AM', carrier: 'Fleet Van 01', eta: '18 Nov, 01:30 PM', status: 'In Transit', priority: 'Normal', driver: 'Vikram Joshi | +91 98200 10137', where: 'E311, Sample City', speed: 62, dist: 14.8, log: ['Request approved – Rohan Desai', 'Dispatched – Operations Head', 'In transit – E311, Sample City'], sent: 5, ping: '18 Nov 2026, 11:58 AM (2 min ago)', src: 'GPS (vehicle tracker)' },
+    { req: 'MR-2026-0117', dis: 'DIS-000455', type: 'Relocation', qty: 12, from: 'Tech Park Office › Floor 1', to: 'Tech Park Office › Floor 1', out: '18 Nov 2026, 09:20 AM', carrier: 'Northwind Equipment Co.', eta: '18 Nov, 02:00 PM', status: 'In Transit', priority: 'High', driver: 'Rohan Desai | +91 98200 10274', where: 'Tech Park Office › Lift Lobby', speed: 12, dist: 0.2, log: ['Dispatched', 'In transit'], sent: 12, ping: '18 Nov 2026, 11:52 AM (8 min ago)', src: 'BLE gateway – Lift Lobby' },
+    { req: 'MR-2026-0116', dis: 'DIS-000454', type: 'Deployment', qty: 3, from: 'Central Warehouse › Store', to: 'Central Warehouse › Store', out: '17 Nov 2026, 04:30 PM', carrier: 'Fleet Van 02', eta: '18 Nov, 11:00 AM', status: 'Dispatched', priority: 'Normal', driver: 'Vikram Joshi | +91 98200 10411', where: 'Central Warehouse › Store', speed: 0, dist: 28.4, log: ['Dispatched'], sent: 3, ping: '17 Nov 2026, 04:31 PM', src: 'RFID gate reader – Store exit' },
+    { req: 'MR-2026-0115', dis: 'DIS-000453', type: 'Transfer', qty: 8, from: 'Central Warehouse › Zone A', to: 'Central Warehouse › Zone C', out: '17 Nov 2026, 02:10 PM', carrier: 'Fleet Van 03', eta: '18 Nov, 10:30 AM', status: 'Delayed', priority: 'Normal', driver: 'Aarav Mehta | +91 98200 10548', where: 'Central Warehouse › Store', speed: 0, dist: 1.1, log: ['Dispatched', 'Delayed – gate queue'], sent: 8, ping: '18 Nov 2026, 10:05 AM (1h 55m ago)', src: 'GPS (vehicle tracker)', flag: 'Vehicle stopped outside approved route for 45 min' },
+    { req: 'MR-2026-0114', dis: 'DIS-000452', type: 'Return', qty: 1, from: 'Central Warehouse › Zone D', to: 'Riverside Plant › Store', out: '16 Nov 2026, 11:15 AM', carrier: 'Northwind Equipment Co.', eta: '17 Nov, 04:00 PM', status: 'In Transit', priority: 'Low', driver: 'Northwind Equipment Co. | +91 98200 10685', where: 'NH48', speed: 48, dist: 6.4, log: ['Dispatched', 'In transit'], sent: 1, ping: '18 Nov 2026, 11:40 AM (20 min ago)', src: 'Courier API' },
+    { req: 'MR-2026-0111', dis: 'DIS-000457', type: 'Relocation', qty: 4, from: 'Tech Park Office › Floor 2', to: 'Tech Park Office › Floor 1', out: '18 Nov 2026, 08:30 AM', carrier: 'Fleet Van 04', eta: '18 Nov, 03:00 PM', status: 'Ready for Dispatch', priority: 'High', driver: 'Rohan Desai | +91 98200 10822', where: 'Tech Park Office › Floor 2', speed: 0, dist: 0.3, log: ['Request approved – Demo Admin', 'Ready for dispatch'], sent: 0, ping: '—', src: '—' }
+  ], '2026-11-18'), []));
+  readonly kpis = computed(() => {
+    const l = this.siteRows();
+    const n = (st: DStatus) => l.filter((r) => r.status === st).length;
+    const todayTxt = shellStamp(0).slice(0, 11);
+    return [
+      { label: 'Dispatched (Today)', value: String(l.filter((r) => r.out.startsWith(todayTxt)).length), tone: 'purple' }, { label: 'In Transit', value: String(n('In Transit')), tone: 'green' },
+      { label: 'Expected (This Week)', value: String(l.filter((r) => TRANSIT.includes(r.status)).length), tone: 'blue' },
+      { label: 'Delayed', value: String(n('Delayed')), tone: 'amber' }, { label: 'Exception', value: String(n('Exception')), tone: 'red' }, { label: 'Completed', value: String(n('Received')), tone: 'lilac' }
+    ];
+  });
   readonly requests = this.rows().map((r) => r.req);
   readonly locs = [...new Set(this.rows().flatMap((r) => [r.from, r.to]))];
   readonly statuses: DStatus[] = ['Ready for Dispatch', 'Partially Dispatched', 'Dispatched', 'In Transit', 'Delayed', 'Received', 'Exception'];
@@ -69,9 +76,9 @@ export class DispatchTransit {
   scans = signal<Record<string, Scan[]>>({});
   checks = signal({ physical: false, accessories: false, photos: false });
   /** Unauthorized movement detections (RFID gate / geofence / scan of an asset not on an approved request). */
-  alerts = signal<Alert[]>([
-    { id: 'UA-0012', asset: 'FL-00056 · Forklift', where: 'Plant B › Gate 1 (exit)', when: '18 Nov 2026, 09:12 AM', how: 'RFID gate reader', text: 'Asset left site with no approved movement request.' }
-  ]);
+  alerts = signal<Alert[]>(mockOnly(() => shellDates<Alert[]>([
+    { id: 'UA-0012', asset: 'AST-0012 · Electric Forklift 2 Ton', where: 'Central Warehouse › Store (exit)', when: '18 Nov 2026, 09:12 AM', how: 'RFID gate reader', text: 'Asset left site with no approved movement request.' }
+  ], '2026-11-18'), []));
   gatePasses = signal<Record<string, GatePass>>({});
   gpOpen = signal<string | null>(null);
 
@@ -104,7 +111,7 @@ export class DispatchTransit {
   });
 
   /** Assets on the approved request (sample IDs). */
-  readonly expected = computed(() => Array.from({ length: this.sel().qty }, (_, i) => ({ id: 'CNC-' + String(121 + i).padStart(5, '0'), name: 'CNC Machine', sent: i < this.sel().sent })));
+  readonly expected = computed(() => Array.from({ length: this.sel().qty }, (_, i) => ({ id: MOVABLE[i % MOVABLE.length], name: shellAssetFacts(MOVABLE[i % MOVABLE.length]).name, sent: i < this.sel().sent })));
   readonly selScans = computed(() => this.scans()[this.sel().req] ?? []);
   /** Scanned, not damaged and not already dispatched: what "Confirm Dispatch" will send. */
   readonly dispatchable = computed(() => this.selScans().filter((s) => s.cond !== 'Damaged'));
@@ -204,7 +211,7 @@ export class DispatchTransit {
   }
   setGpKind(kind: 'Returnable' | 'Non-Returnable'): void {
     const k = this.gpOpen();
-    if (k) this.gatePasses.update((m) => ({ ...m, [k]: { ...m[k], kind, returnBy: kind === 'Returnable' ? (m[k].returnBy !== '—' ? m[k].returnBy : '28 Feb 2027') : '—' } }));
+    if (k) this.gatePasses.update((m) => ({ ...m, [k]: { ...m[k], kind, returnBy: kind === 'Returnable' ? (m[k].returnBy !== '—' ? m[k].returnBy : shellDateText('28 Feb 2027', '2026-11-18')) : '—' } }));
   }
   printGatePass(): void { const g = this.gp(); if (g) this.flash(`Sending ${g.no} to printer…`); }
 

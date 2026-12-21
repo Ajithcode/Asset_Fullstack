@@ -22,7 +22,7 @@ const SATELLITE_TILES = 'https://server.arcgisonline.com/ArcGIS/rest/services/Wo
       }
       :host ::ng-deep .site-map-label {
         background: #fff; border: none; border-radius: 8px; box-shadow: 0 2px 8px rgba(15, 23, 42, 0.25);
-        font-family: 'Red Hat Display', sans-serif; font-size: 0.781rem; font-weight: 700; color: #0f172a; padding: 6px 10px;
+        font-family: var(--piq-font, 'Inter', sans-serif); font-size: 0.781rem; font-weight: 700; color: #0f172a; padding: 6px 10px;
       }
       :host ::ng-deep .site-map-label::before { display: none; }
       :host ::ng-deep .site-map-pin { background: transparent; border: none; }

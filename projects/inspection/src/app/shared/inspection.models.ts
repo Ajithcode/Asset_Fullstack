@@ -33,6 +33,12 @@ export interface InspectionType extends InspectionAudit {
   correctiveActionOnFailure: boolean;
   permitRequired: boolean;
   isActive: boolean;
+  /** 'all' | 'selected' */
+  assetScope?: string;
+  standards?: string[];
+  requireChecklist?: boolean;
+  createWorkOrderOnFailure?: boolean;
+  requireApproval?: boolean;
 }
 
 /** /api/task-categories — code TC-001 */
@@ -86,6 +92,7 @@ export interface ChecklistSection {
 export interface Checklist extends InspectionAudit {
   checklistCode: string;
   templateName: string;
+  description?: string;
   inspectionTypeId: string;
   inspectionTypeName: string;
   assetCategory: string;
@@ -116,6 +123,8 @@ export interface InspectionPlan extends InspectionAudit {
   /** 'Daily' | 'Weekly' | 'Monthly' | 'Quarterly' | 'Annually' */
   frequency: string;
   assetCount: number;
+  /** Site the plan runs at (one of the sample sites) */
+  siteName?: string;
   nextDueDate: string | null;
   inspectorName: string;
   checklistCode: string;
@@ -123,6 +132,10 @@ export interface InspectionPlan extends InspectionAudit {
   leadTimeDays: number;
   autoGenerate: boolean;
   isActive: boolean;
+  startDate?: string | null;
+  endDate?: string | null;
+  /** 'asset' | 'location' | 'organization' | 'custom' */
+  assetScope?: string;
 }
 
 export interface InspectionResponse {
@@ -216,12 +229,24 @@ export interface InspectionFinding extends InspectionAudit {
   observation: string;
   evidence: string[];
   correctiveAction: string;
+  /** Corrective action type, e.g. Repair / Replace. */
+  actionType?: string;
   assignedTo: string;
   workOrder: string;
   workOrderStatus: string;
   /** 'Open' | 'Action' | 'Verify' | 'Closed' */
   workflowStep: string;
   activity: FindingActivity[];
+  /** Sign-off (Signature & Stamp page); empty until signed. */
+  inspectorName?: string;
+  inspectorRole?: string;
+  inspectorSignedAt?: string | null;
+  verifierName?: string;
+  verifierRole?: string;
+  verifierSignedAt?: string | null;
+  stampName?: string;
+  stampedAt?: string | null;
+  signRemarks?: string;
 }
 
 export interface CalibrationPoint {
@@ -245,6 +270,11 @@ export interface CalibrationHistoryEntry {
 export interface CalibrationInstrument extends InspectionAudit {
   instrumentCode: string;
   instrumentName: string;
+  category?: string;
+  manufacturer?: string;
+  model?: string;
+  department?: string;
+  linkedAsset?: string;
   serialNumber: string;
   location: string;
   range: string;
@@ -349,6 +379,7 @@ export interface SequenceAllocation {
 export interface NumberingSequence extends InspectionAudit {
   sequenceCode: string;
   sequenceName: string;
+  description?: string;
   /** Record type: 'Inspection' | 'Plan' | 'Finding' | 'Report' | 'Calibration' */
   numberType: string;
   prefix: string;
@@ -388,6 +419,8 @@ export interface CalendarException {
   duration: string;
   /** 'Site exception' | 'Working override' | 'Holiday' */
   type: string;
+  /** Holiday category: 'Public' | 'Religious' | 'National' */
+  category?: string;
 }
 
 /** /api/holiday-and-working-calendars — code CAL-001 */
@@ -411,5 +444,7 @@ export interface WorkingCalendar extends InspectionAudit {
   assignedPlans: number;
   assignedInspectors: number;
   assignedSites: number;
+  /** 'All Inspections' or an inspection type name */
+  appliesTo?: string;
   isActive: boolean;
 }

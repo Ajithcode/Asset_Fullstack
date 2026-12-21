@@ -1,0 +1,260 @@
+<div class="mk">
+  <mk-page-head [crumbs]="crumbs" title="Vendor / AMC Management" [icon]="pageIcon"
+    subtitle="Manage service vendors, AMC contracts, service performance, and renewals.">
+    <button type="button" class="btn btn-primary" (click)="open('vendor')"><lucide-icon [img]="icons.Plus" [size]="18" />Add Vendor</button>
+    <button type="button" class="btn btn-accent-outline" (click)="open('amc')"><lucide-icon [img]="icons.Plus" [size]="18" />Create AMC</button>
+    <button type="button" class="btn btn-accent-outline" (click)="fileInput.click()"><lucide-icon [img]="icons.Upload" [size]="18" />Import</button>
+    <input #fileInput type="file" accept=".csv,text/csv" hidden (change)="importCsv(fileInput)" />
+    <button type="button" class="btn btn-accent-outline" (click)="exportCsv()"><lucide-icon [img]="icons.Download" [size]="18" />Export</button>
+  </mk-page-head>
+
+  <mk-kpis [items]="kpis()" />
+
+  <div class="row" style="grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr)">
+    <!-- Vendor list -->
+    <section class="card">
+      <div class="card-head"><h2 class="card-title"><lucide-icon [img]="icons.Users" [size]="20" />Vendor List<small>{{ filteredVendors().length }} vendors</small></h2></div>
+      <div class="toolbar">
+        <label class="search">
+          <lucide-icon [img]="icons.Search" [size]="16" />
+          <input type="search" placeholder="Search by vendor name, category, contact..." aria-label="Search vendors"
+            [ngModel]="search()" (ngModelChange)="search.set($event); vendorPage.set(1)" />
+        </label>
+        <button type="button" class="filter-btn" [class.on]="showFilters()" (click)="showFilters.set(!showFilters())" aria-label="Filter">
+          <lucide-icon [img]="icons.Funnel" [size]="18" />
+        </button>
+      </div>
+      @if (showFilters()) {
+        <div class="toolbar">
+          <select class="select-sm" aria-label="Category" [ngModel]="categoryFilter()" (ngModelChange)="categoryFilter.set($event); vendorPage.set(1)">
+            <option value="">All categories</option>
+            @for (c of categories; track c) { <option [value]="c">{{ c }}</option> }
+          </select>
+          <select class="select-sm" aria-label="Status" [ngModel]="statusFilter()" (ngModelChange)="statusFilter.set($event); vendorPage.set(1)">
+            <option value="">All statuses</option>
+            <option value="Active">Active</option><option value="Expiring">Expiring</option><option value="Inactive">Inactive</option>
+          </select>
+          <button type="button" class="link" (click)="categoryFilter.set(''); statusFilter.set('')">Clear</button>
+        </div>
+      }
+      <div class="table-scroll">
+        <table class="tbl">
+          <thead><tr><th></th><th>Vendor Name</th><th>Category</th><th class="center">Active AMCs</th><th>Status</th></tr></thead>
+          <tbody>
+            @for (v of pagedVendors(); track v.id) {
+              <tr class="clickable" [class.selected]="v.id === selectedVendor().id" (click)="selectVendor(v.id)">
+                <td><input type="checkbox" [checked]="v.id === selectedVendor().id" (click)="$event.stopPropagation(); selectVendor(v.id)" [attr.aria-label]="'Select ' + v.name" /></td>
+                <td class="strong">{{ v.name }}</td>
+                <td>{{ v.category }}</td>
+                <td class="center">{{ activeAmcs(v.id) }}</td>
+                <td><span [class]="'status status--' + toneOf(v.status)"><lucide-icon [img]="icons.CircleCheck" [size]="14" />{{ v.status }}</span></td>
+              </tr>
+            } @empty {
+              <tr><td colspan="5" class="empty">No vendors match the search.</td></tr>
+            }
+          </tbody>
+        </table>
+      </div>
+      @if (vendorPages() > 1) {
+        <div class="pager">
+          <span class="muted">Page {{ vendorPage() }} of {{ vendorPages() }}</span>
+          <div class="pages">
+            <button type="button" [disabled]="vendorPage() === 1" (click)="setVendorPage(vendorPage() - 1)" aria-label="Previous page">‹</button>
+            @for (p of pageList(vendorPages()); track p) { <button type="button" [class.on]="p === vendorPage()" (click)="setVendorPage(p)">{{ p }}</button> }
+            <button type="button" [disabled]="vendorPage() === vendorPages()" (click)="setVendorPage(vendorPage() + 1)" aria-label="Next page">›</button>
+          </div>
+        </div>
+      }
+    </section>
+
+    <!-- Vendor details -->
+    <section class="card">
+      <div class="card-head">
+        <h2 class="card-title"><lucide-icon [img]="icons.Box" [size]="20" />Vendor Details – {{ selectedVendor().name }}</h2>
+        <span [class]="'status status--' + toneOf(selectedVendor().status)"><lucide-icon [img]="icons.CircleCheck" [size]="16" />{{ selectedVendor().status }}</span>
+      </div>
+      <div class="vendor">
+        <div class="logo">
+          <lucide-icon [img]="icons.Building2" [size]="54" />
+          <strong>{{ selectedVendor().name }}</strong>
+        </div>
+        <dl class="kvs">
+          <dt>Vendor Type</dt><dd>{{ selectedVendor().type }}</dd>
+          <dt>Category</dt><dd>{{ selectedVendor().category }}</dd>
+          <dt>Contact Person</dt><dd>{{ selectedVendor().contact }}</dd>
+          <dt>Phone</dt><dd>{{ selectedVendor().phone }}</dd>
+          <dt>Email</dt><dd>{{ selectedVendor().email }}</dd>
+          <dt>Location</dt><dd>{{ selectedVendor().location }}</dd>
+        </dl>
+        <ul class="stats">
+          <li><lucide-icon [img]="icons.FileText" [size]="22" />Active AMCs: {{ activeAmcs(selectedVendor().id) }}</li>
+          <li><lucide-icon [img]="icons.Wrench" [size]="22" />Open Work Orders: {{ selectedVendor().openWorkOrders }}</li>
+          <li><lucide-icon [img]="icons.Star" [size]="22" />SLA Compliance: {{ selectedVendor().sla }}%</li>
+          <li><lucide-icon [img]="icons.ChartColumn" [size]="22" />Avg. Response Time: {{ num(selectedVendor().avgResponse, 1) }} hrs</li>
+        </ul>
+      </div>
+    </section>
+  </div>
+
+  <div class="row" style="grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr) minmax(0, 0.95fr)">
+    <!-- AMC contracts -->
+    <section class="card">
+      <div class="card-head"><h2 class="card-title"><lucide-icon [img]="icons.FileText" [size]="20" />AMC Contracts<small>{{ contracts().length }} contracts</small></h2></div>
+      <div class="table-scroll">
+        <table class="tbl">
+          <thead><tr><th>AMC No.</th><th>Asset / Asset Group</th><th>Contract Period</th><th class="num">Value (INR)</th><th>Status</th></tr></thead>
+          <tbody>
+            @for (c of pagedContracts(); track c.id) {
+              <tr class="clickable" [class.selected]="c.id === selectedAmc().id" (click)="selectAmc(c)">
+                <td class="strong nowrap">{{ c.id }}</td>
+                <td>{{ c.assetGroup }}<span class="cell-sub">{{ vendorName()[c.vendorId] }}</span></td>
+                <td class="nowrap">{{ periodLabel(c) }}</td>
+                <td class="num">{{ num(c.value) }}</td>
+                <td><span [class]="'status status--' + toneOf(amcStatus(c))"><lucide-icon [img]="icons.CircleCheck" [size]="14" />{{ amcStatus(c) }}</span></td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+      <div class="pager">
+        <span class="muted">Page {{ amcPage() }} of {{ amcPages() }}</span>
+        <div class="pages">
+          <button type="button" [disabled]="amcPage() === 1" (click)="setAmcPage(amcPage() - 1)" aria-label="Previous page">‹</button>
+          @for (p of pageList(amcPages()); track p) { <button type="button" [class.on]="p === amcPage()" (click)="setAmcPage(p)">{{ p }}</button> }
+          <button type="button" [disabled]="amcPage() === amcPages()" (click)="setAmcPage(amcPage() + 1)" aria-label="Next page">›</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Contract timeline -->
+    <section class="card">
+      <div class="card-head">
+        <h2 class="card-title"><lucide-icon [img]="icons.FileText" [size]="20" />Contract Timeline – {{ selectedAmc().id }}</h2>
+        @if (amcStatus(selectedAmc()) !== 'Active') {
+          <button type="button" class="btn btn-sm btn-accent-outline" (click)="renew(selectedAmc())"><lucide-icon [img]="icons.RefreshCw" [size]="14" />Renew</button>
+        }
+      </div>
+      <p class="card-sub">{{ selectedAmc().assetGroup }} · {{ vendorName()[selectedAmc().vendorId] }} · {{ inr(selectedAmc().value) }} / year</p>
+      <mk-timeline [steps]="timeline()" />
+      <div class="elapsed">
+        <div class="bar"><span [style.width.%]="elapsedPct()"></span></div>
+        <span class="muted">{{ num(elapsedPct(), 0) }}% of contract term elapsed</span>
+      </div>
+      <div class="coverage">
+        <h3><lucide-icon [img]="icons.Settings" [size]="20" />Coverage</h3>
+        <ul class="checks">
+          @for (item of selectedAmc().coverage; track item) { <li><lucide-icon class="tick" [img]="icons.CircleCheck" [size]="18" />{{ item }}</li> }
+          @empty { <li class="muted">No coverage items recorded</li> }
+        </ul>
+      </div>
+    </section>
+
+    <!-- Renewals & alerts -->
+    <section class="card">
+      <div class="card-head">
+        <h2 class="card-title"><lucide-icon [img]="icons.Bell" [size]="20" />Renewals &amp; Alerts</h2>
+        @if (expiring().length > 3) {
+          <button type="button" class="link" (click)="showAllAlerts.set(!showAllAlerts())">{{ showAllAlerts() ? 'Show less' : 'View all (' + expiring().length + ')' }}</button>
+        }
+      </div>
+      <ul class="alerts">
+        @for (c of alerts(); track c.id) {
+          <li class="alert-row" [class.alert-row--red]="daysLeft(c) <= 30" (click)="selectAmc(c)">
+            <lucide-icon [img]="icons.TriangleAlert" [size]="26" />
+            <span class="grow">
+              <strong>{{ c.id }} – Expires in {{ daysLeft(c) }} Days</strong>
+              <small>({{ c.system }})</small>
+            </span>
+            <button type="button" class="btn btn-sm btn-outline" (click)="renew(c, $event)">Renew</button>
+            <lucide-icon class="chev" [img]="icons.ChevronRight" [size]="18" />
+          </li>
+        } @empty {
+          <li class="alert-row alert-row--none">No contracts expire in the next 90 days</li>
+        }
+        <li class="alert-row alert-row--good">
+          <lucide-icon [img]="icons.CircleCheck" [size]="26" />
+          <strong class="grow">{{ remindersSent() }} Renewal Reminders Sent</strong>
+          <button type="button" class="icon-btn" (click)="sendReminders()" title="Send renewal reminders" aria-label="Send renewal reminders"><lucide-icon [img]="icons.Mail" [size]="20" /></button>
+        </li>
+      </ul>
+    </section>
+  </div>
+</div>
+
+@if (drawer()) {
+  <div class="backdrop" (click)="close()"></div>
+  <aside class="drawer" role="dialog" aria-modal="true">
+    @if (drawer() === 'vendor') {
+      <div class="drawer-head"><h2 class="grow">Add Vendor</h2><button type="button" class="icon-btn" (click)="close()" aria-label="Close"><lucide-icon [img]="icons.X" [size]="18" /></button></div>
+      <div class="drawer-body">
+        <div class="form-grid">
+          <label class="field span-2"><span class="field-label">Vendor Name <span class="req">*</span></span>
+            <input class="control" [class.invalid]="submitted() && !vendorForm.name.trim()" [(ngModel)]="vendorForm.name" />
+            @if (submitted() && !vendorForm.name.trim()) { <span class="field-error">Vendor name is required</span> }
+          </label>
+          <label class="field"><span class="field-label">Category <span class="req">*</span></span>
+            <select class="control" [class.invalid]="submitted() && !vendorForm.category" [(ngModel)]="vendorForm.category">
+              <option value="">Select category</option>
+              @for (c of categories; track c) { <option [value]="c">{{ c }}</option> }
+            </select>
+            @if (submitted() && !vendorForm.category) { <span class="field-error">Category is required</span> }
+          </label>
+          <label class="field"><span class="field-label">Vendor Type</span>
+            <select class="control" [(ngModel)]="vendorForm.type">@for (t of types; track t) { <option [value]="t">{{ t }}</option> }</select>
+          </label>
+          <label class="field"><span class="field-label">Contact Person <span class="req">*</span></span>
+            <input class="control" [class.invalid]="submitted() && !vendorForm.contact.trim()" [(ngModel)]="vendorForm.contact" />
+            @if (submitted() && !vendorForm.contact.trim()) { <span class="field-error">Contact person is required</span> }
+          </label>
+          <label class="field"><span class="field-label">Phone</span><input class="control" [(ngModel)]="vendorForm.phone" placeholder="+91 90000 00000" /></label>
+          <label class="field"><span class="field-label">Email</span>
+            <input type="email" class="control" [class.invalid]="submitted() && emailInvalid" [(ngModel)]="vendorForm.email" />
+            @if (submitted() && emailInvalid) { <span class="field-error">Enter a valid email</span> }
+          </label>
+          <label class="field"><span class="field-label">Location</span><input class="control" [(ngModel)]="vendorForm.location" /></label>
+          <label class="field"><span class="field-label">Status</span>
+            <select class="control" [(ngModel)]="vendorForm.status"><option value="Active">Active</option><option value="Expiring">Expiring</option><option value="Inactive">Inactive</option></select>
+          </label>
+        </div>
+      </div>
+      <div class="drawer-foot"><button type="button" class="btn btn-outline" (click)="cancel()">Cancel</button><button type="button" class="btn btn-primary" (click)="saveVendor()">Save</button></div>
+    } @else {
+      <div class="drawer-head"><h2 class="grow">Create AMC</h2><button type="button" class="icon-btn" (click)="close()" aria-label="Close"><lucide-icon [img]="icons.X" [size]="18" /></button></div>
+      <div class="drawer-body">
+        <div class="form-grid">
+          <label class="field span-2"><span class="field-label">Vendor <span class="req">*</span></span>
+            <select class="control" [class.invalid]="submitted() && !amcForm.vendorId" [(ngModel)]="amcForm.vendorId">
+              <option value="">Select vendor</option>
+              @for (v of vendors(); track v.id) { <option [value]="v.id">{{ v.name }} ({{ v.category }})</option> }
+            </select>
+            @if (submitted() && !amcForm.vendorId) { <span class="field-error">Vendor is required</span> }
+          </label>
+          <label class="field span-2"><span class="field-label">Asset / Asset Group <span class="req">*</span></span>
+            <input class="control" [class.invalid]="submitted() && !amcForm.assetGroup.trim()" [(ngModel)]="amcForm.assetGroup" placeholder="e.g. Chillers (4 Units)" />
+            @if (submitted() && !amcForm.assetGroup.trim()) { <span class="field-error">Asset group is required</span> }
+          </label>
+          <label class="field"><span class="field-label">Start Date <span class="req">*</span></span>
+            <input type="date" class="control" [class.invalid]="submitted() && !amcForm.start" [(ngModel)]="amcForm.start" />
+            @if (submitted() && !amcForm.start) { <span class="field-error">Start date is required</span> }
+          </label>
+          <label class="field"><span class="field-label">End Date <span class="req">*</span></span>
+            <input type="date" class="control" [class.invalid]="submitted() && (!amcForm.end || endInvalid)" [(ngModel)]="amcForm.end" />
+            @if (submitted() && !amcForm.end) { <span class="field-error">End date is required</span> }
+            @else if (submitted() && endInvalid) { <span class="field-error">End date must be after the start date</span> }
+          </label>
+          <label class="field span-2"><span class="field-label">Annual Value (INR) <span class="req">*</span></span>
+            <input type="number" min="0" class="control" [class.invalid]="submitted() && !(amcForm.value && amcForm.value > 0)" [(ngModel)]="amcForm.value" />
+            @if (submitted() && !(amcForm.value && amcForm.value > 0)) { <span class="field-error">Enter a value greater than 0</span> }
+          </label>
+          <div class="field span-2"><span class="field-label">Coverage</span>
+            @for (item of coverageOptions; track item) {
+              <label class="check"><input type="checkbox" [checked]="amcForm.coverage.includes(item)" (change)="toggleCoverage(item)" />{{ item }}</label>
+            }
+          </div>
+        </div>
+      </div>
+      <div class="drawer-foot"><button type="button" class="btn btn-outline" (click)="cancel()">Cancel</button><button type="button" class="btn btn-primary" (click)="saveAmc()">Save</button></div>
+    }
+  </aside>
+}
+<mk-toast />

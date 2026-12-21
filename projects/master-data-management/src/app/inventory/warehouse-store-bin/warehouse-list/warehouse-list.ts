@@ -1,6 +1,7 @@
-import { Component, EventEmitter, Output, inject } from '@angular/core';
+import { Component, EventEmitter, Output, effect, inject, untracked } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight, Ellipsis, LucideAngularModule, Search } from 'lucide-angular';
+import { SiteScopeService } from 'shared-ui';
 import { EmployeeService } from '../../../people/employee/employee.service';
 import { Observable } from 'rxjs';
 import { ListPage } from '../../../shared/list-page';
@@ -29,12 +30,23 @@ export class WarehouseList extends ListPage<WarehouseRecord, Filters, SortKey> {
   private readonly stores = inject(StoreService);
   private readonly items = inject(ItemService);
   private readonly employees = inject(EmployeeService);
+  /** Site chosen in the header */
+  private readonly siteScope = inject(SiteScopeService);
   readonly icons = { Search, Ellipsis, ArrowUp, ArrowDown, ChevronLeft, ChevronRight };
   saving = false;
 
   constructor() {
     super({ search: '', status: '' });
     this.refresh();
+    // A new header site: back to the first page, and drop selected rows of other sites
+    effect(() => {
+      this.siteScope.selected();
+      untracked(() => {
+        const inScope = new Set(this.all().map((r) => this.keyOf(r)));
+        [...this.selected].filter((k) => !inScope.has(k)).forEach((k) => this.selected.delete(k));
+        this.page = 0;
+      });
+    });
   }
 
   /** Loads the list from the API, with the masters it points at. */
@@ -50,8 +62,9 @@ export class WarehouseList extends ListPage<WarehouseRecord, Filters, SortKey> {
     return r.name;
   }
 
+  // Warehouses of the header site; one without a location stays visible
   protected all(): WarehouseRecord[] {
-    return this.service.all();
+    return this.service.all().filter((r) => !r.location || this.siteScope.matches(r.location));
   }
 
   protected matches(r: WarehouseRecord, f: Filters): boolean {

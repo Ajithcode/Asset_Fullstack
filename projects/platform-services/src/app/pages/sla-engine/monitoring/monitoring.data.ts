@@ -1,3 +1,4 @@
+import { SAMPLE_ASSETS, sampleDMY } from 'shared-ui';
 import { OWNERS, RecordType, SERVICE_OF, SlaPriority, pick, seededRandom } from '../common/sla-common.data';
 
 export type LiveStatus = 'Within SLA' | 'At Risk' | 'Breached';
@@ -39,11 +40,11 @@ export const AGING = [
 ];
 
 const DESIGN_ROWS: LiveRecord[] = [
-  { ref: 'INC-100478', title: 'Compressor stopped unexpectedly', type: 'Incident', service: 'Incident Management', priority: 'High', minutesLeft: 12, status: 'At Risk', owner: 'Demo Admin', asset: 'CMP-0142 Air Compressor', opened: '27 Nov 2026 07:40', escalated: false },
-  { ref: 'DEF-100331', title: 'Vibration sensor reading out of range', type: 'Defect', service: 'Defect Management', priority: 'Medium', minutesLeft: 200, status: 'Within SLA', owner: 'Vijith', asset: 'PMP-0087 Chilled Water Pump', opened: '27 Nov 2026 06:55', escalated: false },
-  { ref: 'SR-100290', title: 'Access card not working', type: 'Service Request', service: 'Service Request', priority: 'Normal', minutesLeft: 370, status: 'Within SLA', owner: 'Gaurang', asset: 'ACR-0311 Card Reader L2', opened: '27 Nov 2026 09:48', escalated: false },
-  { ref: 'MAINT-100276', title: 'Air filter replacement (Preventive)', type: 'Maintenance', service: 'Maintenance', priority: 'Low', minutesLeft: 1560, status: 'Within SLA', owner: 'Syed Ali', asset: 'AHU-0021 Air Handling Unit', opened: '26 Nov 2026 14:10', escalated: false },
-  { ref: 'INC-100265', title: 'Face terminal camera blurred', type: 'Incident', service: 'Incident Management', priority: 'High', minutesLeft: 5, status: 'Breached', owner: 'Mudassar', asset: 'FRT-0019 Face Terminal Lobby', opened: '27 Nov 2026 05:20', escalated: true }
+  { ref: 'INC-100478', title: 'UPS switched to bypass unexpectedly', type: 'Incident', service: 'Incident Management', priority: 'High', minutesLeft: 12, status: 'At Risk', owner: 'Demo Admin', asset: 'AST-0011 UPS 100 kVA', opened: `${sampleDMY(0)} 07:40`, escalated: false },
+  { ref: 'DEF-100331', title: 'Temperature sensor reading out of range', type: 'Defect', service: 'Defect Management', priority: 'Medium', minutesLeft: 200, status: 'Within SLA', owner: 'Isha Verma', asset: 'PMP-0087 Chilled Water Pump', opened: `${sampleDMY(0)} 06:55`, escalated: false },
+  { ref: 'SR-100290', title: 'Access request for plant room', type: 'Service Request', service: 'Service Request', priority: 'Normal', minutesLeft: 370, status: 'Within SLA', owner: 'Neha Kulkarni', asset: 'AST-0028 CCTV Camera - Dome', opened: `${sampleDMY(0)} 09:48`, escalated: false },
+  { ref: 'MAINT-100276', title: 'Air filter replacement (Preventive)', type: 'Maintenance', service: 'Maintenance', priority: 'Low', minutesLeft: 1560, status: 'Within SLA', owner: 'Rohan Desai', asset: 'AHU-0021 Air Handling Unit', opened: `${sampleDMY(-1)} 14:10`, escalated: false },
+  { ref: 'INC-100265', title: 'Dome camera image blurred', type: 'Incident', service: 'Incident Management', priority: 'High', minutesLeft: 5, status: 'Breached', owner: 'Kabir Shah', asset: 'AST-0059 CCTV Camera - Dome', opened: `${sampleDMY(0)} 05:20`, escalated: true }
 ];
 
 /** Totals per record type for the period: [total, breached, at risk] (design: 520/15, 312/12, 268/12, 210/7) */
@@ -55,13 +56,13 @@ const MIX: [RecordType, number, number, number][] = [
 ];
 
 const TITLES: Record<RecordType, string[]> = {
-  Incident: ['Water leak in plant room', 'Lift stuck between floors', 'Power trip on DB-04', 'Fire alarm panel fault', 'CCTV camera offline', 'Chiller high pressure alarm', 'Door access controller down'],
+  Incident: ['Water leak in plant room', 'Lift stuck between floors', 'Power trip on transformer AST-0008', 'Fire alarm panel fault', 'CCTV camera offline', 'Chiller high pressure alarm', 'Door access controller down'],
   'Service Request': ['Desk relocation request', 'Meeting room AV support', 'New access card request', 'Office temperature too warm', 'Pest control request', 'Key cabinet access'],
   Maintenance: ['Quarterly AHU service', 'Generator load test', 'Fire pump weekly run', 'Lift monthly inspection', 'Cooling tower cleaning', 'UPS battery check'],
   Defect: ['Cracked floor tile in lobby', 'Loose handrail on stairs', 'Paint peeling in corridor', 'Door closer misaligned', 'Ceiling tile stained', 'Valve seepage at riser']
 };
 const PREFIX: Record<RecordType, string> = { Incident: 'INC', 'Service Request': 'SR', Maintenance: 'MAINT', Defect: 'DEF' };
-const ASSETS = ['AHU-0021', 'CH-0003', 'LFT-0007', 'GEN-0002', 'PMP-0087', 'FAP-0001', 'UPS-0012', 'CT-0004', 'DB-0004', 'CAM-0118'];
+const ASSETS = SAMPLE_ASSETS.filter((_, i) => i % 6 === 0).map((a) => a.tag);
 const PRIORITY_POOL: SlaPriority[] = ['High', 'Medium', 'Medium', 'Normal', 'Normal', 'Normal', 'Low', 'Low'];
 
 /** 1,310 SLA records: the five design rows first, then generated rows matching the design totals */
@@ -81,7 +82,7 @@ export function buildLiveRecords(): LiveRecord[] {
       const status: LiveStatus = i % 17 === 3 && need.Breached > 0 ? 'Breached' : i % 19 === 7 && need['At Risk'] > 0 ? 'At Risk' : 'Within SLA';
       if (status !== 'Within SLA') need[status]--;
       const minutesLeft = status === 'Breached' ? Math.round(5 + rand() * 300) : status === 'At Risk' ? Math.round(5 + rand() * 40) : Math.round(45 + rand() * 4000);
-      const day = 27 - Math.floor(rand() * 6);
+      const day = Math.floor(rand() * 6);
       rows.push({
         ref: `${PREFIX[type]}-${seq--}`,
         title: pick(rand, TITLES[type]),
@@ -92,7 +93,7 @@ export function buildLiveRecords(): LiveRecord[] {
         status,
         owner: pick(rand, OWNERS),
         asset: pick(rand, ASSETS),
-        opened: `${day} Nov 2026 ${String(6 + Math.floor(rand() * 12)).padStart(2, '0')}:${String(Math.floor(rand() * 60)).padStart(2, '0')}`,
+        opened: `${sampleDMY(-day)} ${String(6 + Math.floor(rand() * 12)).padStart(2, '0')}:${String(Math.floor(rand() * 60)).padStart(2, '0')}`,
         escalated: status === 'Breached'
       });
     }

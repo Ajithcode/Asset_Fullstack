@@ -1,0 +1,164 @@
+<section class="cw">
+  <nav class="crumbs" aria-label="Breadcrumb"><a routerLink="/contracts-warranty">Contracts &amp; Warranty</a><span>›</span><strong>Expiry &amp; Renewal</strong></nav>
+
+  <header class="head">
+    <div class="title">
+      <span class="badge"><lucide-icon [img]="I.CalendarDays" [size]="26" /></span>
+      <div><h1>Expiry &amp; Renewal</h1><p>Track contract and warranty expiry, receive alerts, and manage renewals proactively.</p></div>
+    </div>
+    <div class="actions">
+      <button class="btn primary" (click)="act('Create Renewal')"><lucide-icon [img]="I.Plus" [size]="16" /> Create Renewal</button>
+      <button class="btn" (click)="act('Reminders sent for ' + (checked().size || filtered().length) + ' contracts')"><lucide-icon [img]="I.Mail" [size]="16" /> Send Reminder</button>
+      <button class="btn" (click)="act('Export started')"><lucide-icon [img]="I.Download" [size]="16" /> Export</button>
+      <button class="btn" (click)="setTab('rules')"><lucide-icon [img]="I.Settings" [size]="16" /> Settings</button>
+    </div>
+  </header>
+
+  <div class="kpis">
+    @for (k of kpis(); track k.label) {
+      <div [class]="'kpi ' + k.tone"><span class="ic"><lucide-icon [img]="k.icon" [size]="22" /></span><div><small>{{ k.label }}</small><strong>{{ k.value }}</strong></div></div>
+    }
+  </div>
+
+  <div class="tabs top">
+    @for (t of tabs; track t.key) {
+      <button [class.on]="tab() === t.key" (click)="setTab(t.key)"><lucide-icon [img]="t.icon" [size]="15" /> {{ t.label }}</button>
+    }
+  </div>
+
+  <div class="layout">
+    <div class="panel">
+      @if (tab() === 'expiring') {
+        <div class="toolbar">
+          <label class="search"><lucide-icon [img]="I.Search" [size]="16" /><input type="search" placeholder="Search by contract no., asset, vendor..." [ngModel]="search()" (ngModelChange)="filter(search, $event)" /></label>
+          <select [ngModel]="type()" (ngModelChange)="filter(type, $event)"><option value="">Contract Type: All</option><option>AMC</option><option>Warranty</option><option>Service Contract</option></select>
+          <select [ngModel]="period()" (ngModelChange)="filter(period, $event)"><option value="">Expiry Period: All</option><option value="30">≤ 30 Days</option><option value="90">31 – 90 Days</option><option value="91">&gt; 90 Days</option></select>
+          <select [ngModel]="renewal()" (ngModelChange)="filter(renewal, $event)"><option value="">Status: All</option>@for (s of stages; track s) { <option>{{ s }}</option> }</select>
+          <div class="toggle">
+            <button [class.on]="view() === 'list'" (click)="view.set('list')" aria-label="List view"><lucide-icon [img]="I.List" [size]="16" /></button>
+            <button [class.on]="view() === 'grid'" (click)="view.set('grid')" aria-label="Grid view"><lucide-icon [img]="I.LayoutGrid" [size]="16" /></button>
+          </div>
+        </div>
+        @if (view() === 'list') {
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th><input type="checkbox" [checked]="allChecked()" (change)="toggleAll()" /></th><th>#</th><th>Contract No.</th><th>Contract Type</th><th>Asset / Service</th><th>Vendor</th><th>Start Date</th><th>End Date</th><th>Days to Expiry</th><th>Renewal Status</th><th>Actions</th></tr></thead>
+              <tbody>
+                @for (a of visible(); track a.id; let i = $index) {
+                  <tr class="row" [class.sel]="a.id === selectedId()" (click)="select(a.id)">
+                    <td (click)="$event.stopPropagation()"><input type="checkbox" [checked]="checked().has(a.id)" (change)="toggle(a.id)" /></td>
+                    <td>{{ from() + i }}</td>
+                    <td><a href="javascript:void(0)" (click)="select(a.id); $event.preventDefault()">{{ a.no }}</a></td>
+                    <td>{{ a.type }}</td>
+                    <td>{{ a.asset }}</td>
+                    <td>{{ a.vendor }}</td>
+                    <td>{{ a.start }}</td>
+                    <td>{{ a.end }}</td>
+                    <td><span [class]="'chip2 ' + daysCls(a.days)">{{ a.days }} Days</span></td>
+                    <td><span [class]="'st ' + renCls(a.renewal)">{{ a.renewal }}</span></td>
+                    <td class="nowrap" (click)="$event.stopPropagation()"><button class="ib" (click)="act('Edit ' + a.no)" aria-label="Edit"><lucide-icon [img]="I.Pencil" [size]="16" /></button><button class="ib" (click)="act('More actions')" aria-label="More"><lucide-icon [img]="I.EllipsisVertical" [size]="16" /></button></td>
+                  </tr>
+                } @empty { <tr><td colspan="11" class="empty">No contracts match the filters.</td></tr> }
+              </tbody>
+            </table>
+          </div>
+        } @else {
+          <div class="grid">
+            @for (a of visible(); track a.id) {
+              <div class="gcard" [class.sel]="a.id === selectedId()" (click)="select(a.id)">
+                <strong>{{ a.no }}</strong>
+                <span class="muted">{{ a.type }} · {{ a.asset }}</span>
+                <span class="muted">{{ a.vendor }} · ends {{ a.end }}</span>
+                <span [class]="'chip2 ' + daysCls(a.days)">{{ a.days }} Days</span>
+                <span [class]="'st ' + renCls(a.renewal)">{{ a.renewal }}</span>
+              </div>
+            } @empty { <div class="empty">No contracts match the filters.</div> }
+          </div>
+        }
+        <div class="pager">
+          <span>Showing {{ from() }} – {{ to() }} of {{ filtered().length }}</span>
+          <div class="pages">
+            <button (click)="goto(page() - 1)" [disabled]="page() === 1" aria-label="Previous"><lucide-icon [img]="I.ChevronLeft" [size]="16" /></button>
+            @for (p of pageList(); track p) { <button [class.on]="p === page()" (click)="goto(p)">{{ p }}</button> }
+            <button (click)="goto(page() + 1)" [disabled]="page() === pages()" aria-label="Next"><lucide-icon [img]="I.ChevronRight" [size]="16" /></button>
+          </div>
+          <label>Rows per page: <select [ngModel]="pageSize()" (ngModelChange)="setSize($event)"><option value="5">5</option><option value="10">10</option><option value="25">25</option></select></label>
+        </div>
+      } @else if (tab() === 'pipeline') {
+        <div class="grid">
+          @for (s of byStage(); track s.stage) {
+            <div class="gcard">
+              <strong><span [class]="'st ' + renCls(s.stage)">{{ s.stage }}</span> · {{ s.items.length }}</strong>
+              @for (r of s.items.slice(0, 6); track r.id) { <span class="muted" style="cursor:pointer" (click)="select(r.id)">{{ r.no }} · {{ r.asset }} · {{ r.days }}d</span> }
+              @if (s.items.length > 6) { <span class="muted">+{{ s.items.length - 6 }} more</span> }
+            </div>
+          }
+        </div>
+      } @else if (tab() === 'history') {
+        <div class="table-wrap"><table>
+          <thead><tr><th>Contract No.</th><th>Asset / Service</th><th>Vendor</th><th>Previous End</th><th>New End</th><th>Value (INR)</th><th>Renewed By</th><th>Date</th></tr></thead>
+          <tbody>@for (h of history; track h.no) { <tr><td>{{ h.no }}</td><td>{{ h.asset }}</td><td>{{ h.vendor }}</td><td>{{ h.oldEnd }}</td><td>{{ h.newEnd }}</td><td>{{ h.value.toLocaleString('en-US') }}</td><td>{{ h.by }}</td><td>{{ h.date }}</td></tr> }</tbody>
+        </table></div>
+      } @else if (tab() === 'rules') {
+        <div class="table-wrap"><table>
+          <thead><tr><th>Rule</th><th>Scope</th><th>Notice</th><th>Renewal Term</th><th>Price Cap</th><th>Active</th></tr></thead>
+          <tbody>@for (r of rules(); track r.id) { <tr><td>{{ r.name }}</td><td>{{ r.scope }}</td><td>{{ r.notice }}</td><td>{{ r.term }}</td><td>{{ r.cap }}</td>
+            <td><input type="checkbox" [checked]="r.active" (change)="toggleRule(r.id)" [attr.aria-label]="'Toggle ' + r.name" /></td></tr> }</tbody>
+        </table></div>
+      } @else {
+        <div class="table-wrap">
+          @for (m of calendar(); track m.month) {
+            <h3 style="margin:14px 14px 6px">{{ m.month }} <span class="muted">({{ m.items.length }})</span></h3>
+            <table>
+              <tbody>@for (r of m.items; track r.id) { <tr class="row" (click)="select(r.id)"><td>{{ r.end }}</td><td>{{ r.no }}</td><td>{{ r.asset }}</td><td>{{ r.vendor }}</td><td><span [class]="'chip2 ' + daysCls(r.days)">{{ r.days }} Days</span></td><td><span [class]="'st ' + renCls(r.renewal)">{{ r.renewal }}</span></td></tr> }</tbody>
+            </table>
+          }
+        </div>
+      }
+    </div>
+
+    <aside class="side">
+      <div class="panel card">
+        <div class="dhead">
+          <span class="thumb"><lucide-icon [img]="I.FileText" [size]="18" /></span>
+          <div><h2>Contract Details</h2></div>
+          <span class="st ok">Active</span>
+        </div>
+        <dl>
+          <dt>Contract No.</dt><dd>{{ sel().no }}</dd>
+          <dt>Contract Type</dt><dd>{{ sel().type }}</dd>
+          <dt>Asset / Service</dt><dd>{{ sel().asset }}</dd>
+          <dt>Vendor</dt><dd>{{ sel().vendor }}</dd>
+          <dt>End Date</dt><dd>{{ sel().end }}</dd>
+          <dt>Days to Expiry</dt><dd><span [class]="'chip2 ' + daysCls(sel().days)">{{ sel().days }} Days</span></dd>
+          <dt>Renewal Status</dt><dd><span [class]="'st ' + renCls(sel().renewal)">{{ sel().renewal }}</span></dd>
+        </dl>
+      </div>
+
+      <div class="panel card">
+        <h3><lucide-icon [img]="I.RefreshCw" [size]="18" /> Renewal Actions</h3>
+        <div style="display:flex;flex-direction:column;gap:8px">
+          <button class="btn primary" (click)="setRenewal(sel().id, 'In Renewal', 'Renewal started for ' + sel().no)"><lucide-icon [img]="I.RefreshCw" [size]="16" /> Start Renewal</button>
+          <div class="row2">
+            <button class="btn sm" (click)="act('Quote requested from ' + sel().vendor)"><lucide-icon [img]="I.FileText" [size]="15" /> Request Quote</button>
+            <button class="btn sm" (click)="act('Extension drafted for ' + sel().no)"><lucide-icon [img]="I.CalendarDays" [size]="15" /> Extend Contract</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="panel card">
+        <h3>Expiry Overview</h3>
+        <div class="dnrow">
+          <div class="dn" [style.background]="overview().gradient"><div><strong>{{ overview().a }}</strong><small>Expiring<br />(≤ 30 Days)</small></div></div>
+          <ul class="leg">
+            <li><i style="background:#ef4444"></i>≤ 30 Days <b>{{ overview().a }} ({{ overview().pa }}%)</b></li>
+            <li><i style="background:#f5b83c"></i>31 – 90 Days <b>{{ overview().b }} ({{ overview().pb }}%)</b></li>
+            <li><i style="background:#1e9a55"></i>&gt; 90 Days <b>{{ overview().c }} ({{ overview().pc }}%)</b></li>
+            <li><strong>Total</strong> <b>{{ overview().total }}</b></li>
+          </ul>
+        </div>
+      </div>
+    </aside>
+  </div>
+  @if (toast()) { <div class="toast">{{ toast() }}</div> }
+</section>

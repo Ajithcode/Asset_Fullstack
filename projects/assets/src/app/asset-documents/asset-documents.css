@@ -634,8 +634,7 @@ select.control {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(380px, 440px);
   gap: 14px;
-  /* Both cards fill the row, so the list card is as tall as the preview beside it. */
-  align-items: stretch;
+  align-items: start;
 }
 
 .doc-body--full {
@@ -745,7 +744,7 @@ select.control {
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  max-width: 260px;
+  max-width: 190px;
   padding: 0;
   border: 0;
   background: none;
@@ -753,13 +752,6 @@ select.control {
   color: var(--dc-text);
   text-align: left;
   cursor: pointer;
-}
-
-.name-text {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .name-btn:hover .name-text {

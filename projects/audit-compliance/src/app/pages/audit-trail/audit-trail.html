@@ -1,0 +1,205 @@
+<div class="mk">
+  <mk-page-head [crumbs]="crumbs" title="Audit Trail" [icon]="icons.ClipboardList"
+    subtitle="Complete, tamper-evident record of all user and system activities, changes and access events across Asset360.">
+    <button type="button" class="btn btn-accent-outline" (click)="exportAll()"><lucide-icon [img]="icons.Download" [size]="18" />Export</button>
+    <button type="button" class="btn btn-accent-outline" (click)="modal.set('schedule')"><lucide-icon [img]="icons.CalendarClock" [size]="18" />Schedule Report</button>
+    <button type="button" class="btn btn-accent-outline" (click)="modal.set('settings')"><lucide-icon [img]="icons.Settings" [size]="18" />Settings</button>
+  </mk-page-head>
+
+  <mk-kpis [items]="kpis()" />
+
+  <nav class="ftabs" aria-label="Audit trail views">
+    @for (t of tabs; track t.key) {
+      <button type="button" class="ftab" [class.active]="tab() === t.key" (click)="setTab(t.key)"><lucide-icon [img]="t.icon" [size]="18" />{{ t.label }}</button>
+    }
+  </nav>
+
+  @if (tab() === 'reports') {
+    <div class="card"><ng-container [ngTemplateOutlet]="toolbar" /></div>
+    <div class="row cols-2">
+      <mk-card title="Events by Module" [icon]="icons.ChartColumn" [note]="'(' + filtered().length.toLocaleString('en-US') + ' events)'">
+        <ra-cartesian-chart [labels]="moduleLabels" [series]="moduleSeries()" kind="bar" [height]="250" [legend]="false" [showValues]="true" ariaLabel="Events by module" />
+      </mk-card>
+      <mk-card title="Events by Type">
+        <ra-donut-chart [slices]="kindSlices()" centerLabel="Events" [size]="190" ariaLabel="Events by type" />
+      </mk-card>
+      <mk-card title="Daily Activity">
+        <ra-cartesian-chart [labels]="daily().labels" [series]="daily().series" [height]="240" ariaLabel="Daily activity" />
+      </mk-card>
+      <mk-card title="Most Active Users">
+        <div class="top-users">
+          @for (u of topUsers(); track u.name) {
+            <div class="hbar-row">
+              <span class="person"><span class="av" [class.av--sys]="u.name === 'System'" [style.background]="userColors[u.name]">{{ avatarOf(u.name) }}</span>{{ u.name }}</span>
+              <span class="bar"><span [style.width.%]="u.share"></span></span>
+              <b>{{ u.count.toLocaleString('en-US') }}</b>
+            </div>
+          } @empty {
+            <p class="empty">No events match the filters.</p>
+          }
+        </div>
+      </mk-card>
+    </div>
+  } @else {
+    <div class="main-grid">
+      <section class="card list-card">
+        <ng-container [ngTemplateOutlet]="toolbar" />
+        <div class="table-scroll">
+          <table class="tbl ev-tbl">
+            <thead>
+              <tr><th>#</th><th>Timestamp</th><th>User</th><th>Module</th><th>Action</th><th>Record / Asset</th><th>Details</th><th>IP Address</th><th><span class="sr-only">Actions</span></th></tr>
+            </thead>
+            <tbody>
+              @for (e of paged(); track e.id; let i = $index) {
+                <tr class="clickable" [class.selected]="e.id === selected()?.id" (click)="select(e)">
+                  <td>{{ offset() + i + 1 }}</td>
+                  <td class="nowrap">{{ tsLabel(e.ts) }}</td>
+                  <td><span class="person"><span class="av" [class.av--sys]="e.user === 'System'" [style.background]="userColors[e.user]">{{ avatarOf(e.user) }}</span>{{ e.user }}</span></td>
+                  <td><span [class]="'tag tag--' + moduleTone(e.module)">{{ e.module }}</span></td>
+                  <td><span [class]="'tag act-tag tag--' + actionTone(e.action)">{{ e.action }}</span></td>
+                  <td class="nowrap">{{ e.record }}</td>
+                  <td class="details">{{ e.details }}</td>
+                  <td class="nowrap">{{ e.ip }}</td>
+                  <td class="menu-cell" (click)="$event.stopPropagation()">
+                    <button type="button" class="icon-btn" [attr.aria-label]="'More actions for ' + e.id" (click)="menuId.set(menuId() === e.id ? null : e.id)"><lucide-icon [img]="icons.EllipsisVertical" [size]="18" /></button>
+                    @if (menuId() === e.id) {
+                      <div class="menu">
+                        <button type="button" (click)="select(e)">View details</button>
+                        <button type="button" (click)="copyId(e)">Copy event ID</button>
+                        <button type="button" (click)="exportOne(e)">Export event</button>
+                      </div>
+                    }
+                  </td>
+                </tr>
+              } @empty {
+                <tr><td colspan="9" class="empty">No events match the filters.</td></tr>
+              }
+            </tbody>
+          </table>
+        </div>
+        <ac-aa2-pager [total]="filtered().length" [(page)]="page" [(size)]="size" [sizes]="[8, 10, 20, 50]" />
+      </section>
+
+      <aside class="side">
+        @if (selected(); as s) {
+          <section class="card">
+            <h2 class="card-title side-title"><lucide-icon [img]="icons.ClipboardList" [size]="22" />Audit Details</h2>
+            <div class="kvc mt">
+              <span class="k">Event ID</span><span class="colon">:</span><span class="v">{{ s.id }}</span>
+              <span class="k">Timestamp</span><span class="colon">:</span><span class="v">{{ tsLabel(s.ts) }}</span>
+              <span class="k">User</span><span class="colon">:</span>
+              <span class="v"><span class="person"><span class="av" [class.av--sys]="s.user === 'System'" [style.background]="userColors[s.user]">{{ avatarOf(s.user) }}</span>{{ s.user }}</span></span>
+              <span class="k">Action</span><span class="colon">:</span><span class="v"><span [class]="'tag act-tag tag--' + actionTone(s.action)">{{ s.action }}</span></span>
+              <span class="k">Module</span><span class="colon">:</span><span class="v">{{ s.module }}</span>
+              <span class="k">Record ID</span><span class="colon">:</span><span class="v">{{ s.record }}</span>
+              <span class="k">IP Address</span><span class="colon">:</span><span class="v">{{ s.ip }}</span>
+              <span class="k">Device</span><span class="colon">:</span><span class="v">{{ s.device }}</span>
+            </div>
+          </section>
+
+          <section class="card">
+            <h2 class="card-title side-title"><lucide-icon [img]="icons.ArrowLeftRight" [size]="22" />Change Comparison</h2>
+            @if (s.changes.length) {
+              <table class="cmp mt">
+                <thead><tr><th>Field</th><th>Previous Value</th><th></th><th>New Value</th></tr></thead>
+                <tbody>
+                  @for (c of s.changes; track c.field) {
+                    <tr>
+                      <td class="strong">{{ c.field }}</td>
+                      <td>@if (c.prev) { <span class="val" [class.val--old]="$first">{{ c.prev }}</span> } @else { <span class="muted">—</span> }</td>
+                      <td class="arrow"><lucide-icon [img]="icons.ArrowRight" [size]="16" /></td>
+                      <td><span class="val val--new">{{ c.next }}</span></td>
+                    </tr>
+                  }
+                </tbody>
+              </table>
+            } @else {
+              <p class="empty">No field changes recorded for this event.</p>
+            }
+          </section>
+        } @else {
+          <section class="card"><p class="empty">Select an event to see its details.</p></section>
+        }
+      </aside>
+    </div>
+  }
+</div>
+
+<ng-template #toolbar>
+    <div class="toolbar">
+      <div class="search search--right">
+        <input type="search" placeholder="Search by user, action, module, record ID..." [ngModel]="search()" (ngModelChange)="setFilter(search, $event)" aria-label="Search events" />
+        <lucide-icon [img]="icons.Search" [size]="18" />
+      </div>
+      <select class="select-sm" [ngModel]="module()" (ngModelChange)="setFilter(module, $event)" aria-label="Module">
+        <option value="All">Module: All</option>
+        @for (m of modules; track m) { <option [value]="m">{{ m }}</option> }
+      </select>
+      <select class="select-sm" [ngModel]="action()" (ngModelChange)="setFilter(action, $event)" aria-label="Action">
+        <option value="All">Action: All</option>
+        @for (a of actions; track a) { <option [value]="a">{{ a }}</option> }
+      </select>
+      <select class="select-sm" [ngModel]="user()" (ngModelChange)="setFilter(user, $event)" aria-label="User">
+        <option value="All">User: All</option>
+        @for (u of users; track u) { <option [value]="u">{{ u }}</option> }
+      </select>
+      <div class="dates">
+        <button type="button" class="date-btn" [attr.aria-expanded]="datesOpen()" (click)="datesOpen.set(!datesOpen())">
+          <lucide-icon [img]="icons.Calendar" [size]="17" /><span>{{ from() || to() ? rangeLabel() : 'All dates' }}</span><lucide-icon [img]="icons.ChevronDown" [size]="16" />
+        </button>
+        @if (datesOpen()) {
+          <div class="date-pop">
+            <label class="field"><span class="field-label">From</span><input type="date" class="control" [ngModel]="from()" (ngModelChange)="setFilter(from, $event)" /></label>
+            <label class="field"><span class="field-label">To</span><input type="date" class="control" [ngModel]="to()" (ngModelChange)="setFilter(to, $event)" /></label>
+            <div class="between">
+              <button type="button" class="btn btn-sm btn-ghost" (click)="resetDates()">All dates</button>
+              <button type="button" class="btn btn-sm btn-primary" (click)="datesOpen.set(false)">Apply</button>
+            </div>
+          </div>
+        }
+      </div>
+    </div>
+</ng-template>
+
+@switch (modal()) {
+  @case ('schedule') {
+    <ac-aa2-modal title="Schedule Audit Trail Report" (closed)="modal.set(null)">
+      <label class="field"><span class="field-label">Report Name <span class="req">*</span></span>
+        <input class="control" [ngModel]="schedule().name" (ngModelChange)="patchSchedule('name', $event)" /></label>
+      <div class="form-grid">
+        <label class="field"><span class="field-label">Frequency</span>
+          <select class="control" [ngModel]="schedule().frequency" (ngModelChange)="patchSchedule('frequency', $event)">
+            @for (f of ['Daily', 'Weekly', 'Monthly', 'Quarterly']; track f) { <option [value]="f">{{ f }}</option> }
+          </select></label>
+        <label class="field"><span class="field-label">Format</span>
+          <select class="control" [ngModel]="schedule().format" (ngModelChange)="patchSchedule('format', $event)">
+            @for (f of ['PDF', 'Excel', 'CSV']; track f) { <option [value]="f">{{ f }}</option> }
+          </select></label>
+      </div>
+      <label class="field"><span class="field-label">Recipients <span class="req">*</span></span>
+        <input class="control" type="email" [ngModel]="schedule().recipients" (ngModelChange)="patchSchedule('recipients', $event)" /></label>
+      <p class="muted">The report uses the current filters ({{ filtered().length.toLocaleString('en-US') }} events).</p>
+      <div modal-foot>
+        <button type="button" class="btn btn-outline" (click)="modal.set(null)">Cancel</button>
+        <button type="button" class="btn btn-primary" (click)="saveSchedule()"><lucide-icon [img]="icons.CalendarClock" [size]="18" />Schedule</button>
+      </div>
+    </ac-aa2-modal>
+  }
+  @case ('settings') {
+    <ac-aa2-modal title="Audit Trail Settings" (closed)="modal.set(null)">
+      <label class="field"><span class="field-label">Log retention period</span>
+        <select class="control" [ngModel]="config().retention" (ngModelChange)="patchConfig('retention', $event)">
+          @for (r of ['1 year', '3 years', '5 years', '7 years', '10 years']; track r) { <option [value]="r">{{ r }}</option> }
+        </select></label>
+      <label class="switch"><input type="checkbox" [checked]="config().alertSecurity" (change)="patchConfig('alertSecurity', $any($event.target).checked)" /><span class="track"></span>Alert administrators on security events</label>
+      <label class="switch"><input type="checkbox" [checked]="config().alertFailedLogin" (change)="patchConfig('alertFailedLogin', $any($event.target).checked)" /><span class="track"></span>Alert after 3 failed sign-in attempts</label>
+      <label class="switch"><input type="checkbox" [checked]="config().maskIp" (change)="patchConfig('maskIp', $any($event.target).checked)" /><span class="track"></span>Mask IP addresses in exports</label>
+      <div modal-foot>
+        <button type="button" class="btn btn-outline" (click)="modal.set(null)">Cancel</button>
+        <button type="button" class="btn btn-primary" (click)="saveConfig()">Save</button>
+      </div>
+    </ac-aa2-modal>
+  }
+}
+
+<mk-toast />

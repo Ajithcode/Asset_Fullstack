@@ -17,11 +17,11 @@
         <input type="search" placeholder="Search service records..." [(ngModel)]="search" (ngModelChange)="onFilterChange()" aria-label="Search service records" />
       </div>
       <select class="control" [(ngModel)]="typeFilter" (ngModelChange)="onFilterChange()" aria-label="Filter by service type">
-        <option value="">Select Service Type</option>
+        <option value="">All Service Types</option>
         <option *ngFor="let t of serviceTypes" [value]="t">{{ t }}</option>
       </select>
       <select class="control" [(ngModel)]="statusFilter" (ngModelChange)="onFilterChange()" aria-label="Filter by status">
-        <option value="">Select Status</option>
+        <option value="">All Status</option>
         <option *ngFor="let s of statuses" [value]="s">{{ s }}</option>
       </select>
       <div class="date-range" [class.is-invalid]="dateRangeInvalid" [title]="dateRangeInvalid ? 'From date is after To date' : ''">
@@ -204,7 +204,7 @@
       <div *ngIf="detailTab === 'parts'" class="sub-body">
         <div class="table-wrap">
           <table class="data-table mini-table">
-            <thead><tr><th>Part</th><th>Part No.</th><th class="num">Qty</th><th class="num">Unit (AED)</th><th class="num">Total (AED)</th><th></th></tr></thead>
+            <thead><tr><th>Part</th><th>Part No.</th><th class="num">Qty</th><th class="num">Unit (INR)</th><th class="num">Total (INR)</th><th></th></tr></thead>
             <tbody>
               <tr *ngFor="let p of r.parts">
                 <td>{{ p.name }}</td>
@@ -231,10 +231,10 @@
       <!-- Cost -->
       <div *ngIf="detailTab === 'cost'" class="sub-body">
         <dl class="cost">
-          <div><dt>Parts ({{ r.parts.length }})</dt><dd>AED {{ partsTotal(r) | number: '1.2-2' }}</dd></div>
-          <div><dt>Labour</dt><dd>AED {{ r.labourCost | number: '1.2-2' }}</dd></div>
-          <div><dt>Other</dt><dd>AED {{ r.otherCost | number: '1.2-2' }}</dd></div>
-          <div class="cost-total"><dt>Total</dt><dd>AED {{ totalCost(r) | number: '1.2-2' }}</dd></div>
+          <div><dt>Parts ({{ r.parts.length }})</dt><dd>INR {{ partsTotal(r) | number: '1.2-2' }}</dd></div>
+          <div><dt>Labour</dt><dd>INR {{ r.labourCost | number: '1.2-2' }}</dd></div>
+          <div><dt>Other</dt><dd>INR {{ r.otherCost | number: '1.2-2' }}</dd></div>
+          <div class="cost-total"><dt>Total</dt><dd>INR {{ totalCost(r) | number: '1.2-2' }}</dd></div>
         </dl>
         <p class="hint">Edit the record to change labour or other costs; parts are managed on the Parts Used tab.</p>
       </div>
@@ -331,20 +331,16 @@
           <span *ngIf="completedInFuture" class="error">A completed service can't be in the future.</span>
         </label>
         <label class="field">
-          <span class="field-label">Service Type <em>*</em></span>
-          <select class="control" name="type" [(ngModel)]="form.type" [class.is-invalid]="formSubmitted && !form.type">
-            <option value="" disabled>Select Service Type</option>
+          <span class="field-label">Service Type</span>
+          <select class="control" name="type" [(ngModel)]="form.type">
             <option *ngFor="let t of serviceTypes" [value]="t">{{ t }}</option>
           </select>
-          <span *ngIf="formSubmitted && !form.type" class="error">Required.</span>
         </label>
         <label class="field">
-          <span class="field-label">Status <em>*</em></span>
-          <select class="control" name="status" [(ngModel)]="form.status" [class.is-invalid]="formSubmitted && !form.status">
-            <option value="" disabled>Select Status</option>
+          <span class="field-label">Status</span>
+          <select class="control" name="status" [(ngModel)]="form.status">
             <option *ngFor="let s of statuses" [value]="s">{{ s }}</option>
           </select>
-          <span *ngIf="formSubmitted && !form.status" class="error">Required.</span>
         </label>
       </div>
       <label class="field">
@@ -385,12 +381,10 @@
           <span *ngIf="nextDueInvalid" class="error">Must be after the service date.</span>
         </label>
         <label class="field">
-          <span class="field-label">Health After Service <em>*</em></span>
-          <select class="control" name="health" [(ngModel)]="form.health" [class.is-invalid]="formSubmitted && !form.health">
-            <option value="" disabled>Select Health After Service</option>
+          <span class="field-label">Health After Service</span>
+          <select class="control" name="health" [(ngModel)]="form.health">
             <option *ngFor="let h of healthRatings" [value]="h">{{ h }}</option>
           </select>
-          <span *ngIf="formSubmitted && !form.health" class="error">Required.</span>
         </label>
         <label class="field">
           <span class="field-label">Health Score (%)</span>
@@ -398,11 +392,11 @@
           <span *ngIf="scoreInvalid" class="error">0 to 100.</span>
         </label>
         <label class="field">
-          <span class="field-label">Labour Cost (AED)</span>
+          <span class="field-label">Labour Cost (INR)</span>
           <input class="control" type="number" min="0" step="0.01" name="labourCost" [(ngModel)]="form.labourCost" [class.is-invalid]="costsInvalid" />
         </label>
         <label class="field">
-          <span class="field-label">Other Cost (AED)</span>
+          <span class="field-label">Other Cost (INR)</span>
           <input class="control" type="number" min="0" step="0.01" name="otherCost" [(ngModel)]="form.otherCost" [class.is-invalid]="costsInvalid" />
           <span *ngIf="costsInvalid" class="error">Costs can't be negative.</span>
         </label>

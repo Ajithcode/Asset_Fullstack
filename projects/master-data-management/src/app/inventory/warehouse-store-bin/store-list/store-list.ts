@@ -1,6 +1,7 @@
-import { Component, EventEmitter, Input, OnInit, Output, inject } from '@angular/core';
+import { Component, EventEmitter, Input, OnInit, Output, effect, inject, untracked } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight, Ellipsis, LucideAngularModule, Search } from 'lucide-angular';
+import { SiteScopeService } from 'shared-ui';
 import { EmployeeService } from '../../../people/employee/employee.service';
 import { Observable } from 'rxjs';
 import { ListPage } from '../../../shared/list-page';
@@ -34,12 +35,23 @@ export class StoreList extends ListPage<StoreRecord, Filters, SortKey> implement
   private readonly bins = inject(BinService);
   private readonly items = inject(ItemService);
   private readonly employees = inject(EmployeeService);
+  /** Site chosen in the header */
+  private readonly siteScope = inject(SiteScopeService);
   readonly icons = { Search, Ellipsis, ArrowUp, ArrowDown, ChevronLeft, ChevronRight };
   saving = false;
 
   constructor() {
     super({ search: '', warehouse: '', status: '' });
     this.refresh();
+    // A new header site: back to the first page, and drop selected rows of other sites
+    effect(() => {
+      this.siteScope.selected();
+      untracked(() => {
+        const inScope = new Set(this.all().map((r) => this.keyOf(r)));
+        [...this.selected].filter((k) => !inScope.has(k)).forEach((k) => this.selected.delete(k));
+        this.page = 0;
+      });
+    });
   }
 
   ngOnInit(): void {
@@ -62,8 +74,12 @@ export class StoreList extends ListPage<StoreRecord, Filters, SortKey> implement
     return r.name;
   }
 
+  // Stores in warehouses of the header site (by the warehouse's location)
   protected all(): StoreRecord[] {
-    return this.service.all();
+    return this.service.all().filter((r) => {
+      const location = this.warehouses.find(r.warehouseCode)?.location;
+      return !location || this.siteScope.matches(location);
+    });
   }
 
   protected matches(r: StoreRecord, f: Filters): boolean {

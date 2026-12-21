@@ -1,0 +1,74 @@
+/* Asset Disposal: workflow steps, pre-disposal checks, post-disposal actions and data-source tags (review 4.17). */
+
+/* Data-source tags + legend */
+.ds { display: inline-block; font-style: normal; font-size: 9.5px; font-weight: 700; line-height: 1; padding: 2px 4px; border-radius: 4px; margin-left: 4px; vertical-align: middle; letter-spacing: .02em; }
+.ds--fe { background: #ede9fe; color: #4f2bd8; }
+.ds--lm { background: #e0f2fe; color: #0369a1; }
+.ds--be { background: #f1f5f9; color: #475569; }
+.ds--fd { background: #dcfce7; color: #15803d; }
+.ds--ext { background: #fef3c7; color: #b45309; }
+.ds-legend { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin: 10px 0 0; font-size: 12px; color: #64748b; }
+.ds-legend .ds { margin: 0 3px 0 0; }
+
+/* Workflow-step strip (sum = total) */
+.dx-stages { display: grid; grid-template-columns: repeat(9, minmax(0, 1fr)); gap: 8px; padding: 12px; margin-bottom: 14px; }
+.dx-stage { display: flex; flex-direction: column; gap: 2px; align-items: flex-start; text-align: left; padding: 8px 10px; border: 1px solid #e5e7eb; border-radius: 10px; background: #fff; cursor: pointer; font: inherit; color: #334155; min-width: 0; }
+.dx-stage small { font-size: 11px; color: #94a3b8; font-weight: 600; }
+.dx-stage span { font-size: 12px; line-height: 1.25; }
+.dx-stage strong { font-size: 20px; color: #0f172a; }
+.dx-stage:hover { border-color: #c4b5fd; }
+.dx-stage.is-on { border-color: #4f2bd8; background: #f5f3ff; box-shadow: 0 0 0 1px #4f2bd8 inset; }
+.dx-stage--closed { background: #f8fafc; }
+.dx-foot { grid-column: 1 / -1; margin: 2px 0 0; font-size: 12px; color: #64748b; }
+.dx-foot b { color: #0f172a; }
+@media (max-width: 1200px) { .dx-stages { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+
+.dx-note { margin: -6px 0 12px; font-size: 12px; color: #64748b; display: flex; gap: 6px; align-items: center; }
+.dx-note--info { margin: 10px 0; padding: 8px 10px; background: #f5f3ff; border: 1px solid #ddd6fe; border-radius: 8px; color: #4c1d95; }
+.dx-small { font-size: 12px; margin: 0 0 8px; }
+
+/* Table step + blocked */
+.dx-step { font-size: 12px; color: #334155; }
+.dx-step.is-blocked { color: #b91c1c; font-weight: 600; }
+.dx-blocked { display: block; color: #b91c1c; font-size: 11px; }
+.dx-neg { color: #b91c1c; }
+
+/* Compact stepper in the detail panel */
+.dx-mini { list-style: none; display: grid; grid-template-columns: repeat(8, 1fr); gap: 4px; margin: 12px 0 4px; padding: 0; }
+.dx-mini li { height: 22px; border-radius: 6px; background: #e5e7eb; color: #64748b; font-size: 11px; font-weight: 700; display: grid; place-items: center; }
+.dx-mini--done { background: #4f2bd8 !important; color: #fff !important; }
+.dx-mini--current { background: #fde68a !important; color: #92400e !important; }
+.dx-mini--blocked, .dx-mini--rejected { background: #fecaca !important; color: #b91c1c !important; }
+.dx-mini-cap { margin: 0 0 10px; font-size: 12px; color: #64748b; }
+.dx-kv .ds { margin-left: 2px; }
+.dx-flow-owner { display: block; font-size: 11.5px; color: #64748b; margin: 1px 0 3px; }
+.dx-sub { margin: 14px 0 8px; font-size: 13px; color: #0f172a; }
+
+/* Pre-disposal checks */
+.dx-checks, .dx-post { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.dx-checks li, .dx-post li { display: flex; gap: 8px; align-items: flex-start; padding: 8px 10px; border: 1px solid #e5e7eb; border-radius: 8px; font-size: 12.5px; }
+.dx-checks small, .dx-post small { display: block; color: #64748b; font-size: 11.5px; }
+.dx-checks .grow { flex: 1; min-width: 0; }
+.dx-owner { font-size: 11px; color: #64748b; white-space: nowrap; }
+.dx-state { font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 999px; white-space: nowrap; }
+.dx-check--pass { border-color: #bbf7d0; }
+.dx-check--pass > lucide-icon, .dx-check--pass .dx-state { color: #15803d; }
+.dx-check--pass .dx-state { background: #dcfce7; }
+.dx-check--blocked { border-color: #fecaca; background: #fef2f2; }
+.dx-check--blocked > lucide-icon, .dx-check--blocked .dx-state { color: #b91c1c; }
+.dx-check--blocked .dx-state { background: #fee2e2; }
+.dx-check--pending > lucide-icon, .dx-check--pending .dx-state { color: #64748b; }
+.dx-check--pending .dx-state { background: #f1f5f9; }
+.dx-post--done > lucide-icon { color: #15803d; }
+.dx-post--pending > lucide-icon { color: #b45309; }
+.dx-post--na { opacity: .7; }
+.dx-kept { color: #64748b; display: inline-flex; padding: 4px; }
+
+/* Workflow strip on New Disposal */
+.dx-flow { list-style: none; display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 6px; margin: 0 0 6px; padding: 0; counter-reset: dx; }
+.dx-flow li { padding: 8px; border: 1px solid #e5e7eb; border-radius: 8px; font-size: 12px; background: #fff; }
+.dx-flow li b { display: block; color: #0f172a; font-size: 12px; }
+.dx-flow li small { color: #64748b; font-size: 11px; }
+.dx-flow li.is-now { border-color: #4f2bd8; background: #f5f3ff; }
+.dx-flow li span { display: inline-grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; background: #ede9fe; color: #4f2bd8; font-size: 11px; font-weight: 700; margin-bottom: 4px; }
+@media (max-width: 1200px) { .dx-flow { grid-template-columns: repeat(4, minmax(0, 1fr)); } }

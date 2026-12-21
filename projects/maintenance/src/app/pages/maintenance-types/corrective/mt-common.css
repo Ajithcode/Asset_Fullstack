@@ -1,0 +1,49 @@
+/* Shared by the Corrective, Breakdown and Emergency maintenance screens */
+
+/* Section cards with the lavender title band of the designs */
+.mt-card { padding: 0; overflow: hidden; }
+.mt-card > .card-head { margin: 0; padding: 10px 16px; background: #f8f6ff; border-bottom: 1px solid var(--mp-border); }
+.mt-card > .mt-body { padding: 12px 16px 16px; }
+
+.mt-head-icon { display: inline-flex; color: var(--mp-accent); }
+.mt-head-icon--red { color: #dc2626; }
+
+/* Asset panel */
+.mt-asset { display: flex; align-items: center; gap: 22px; flex-wrap: wrap; }
+.mt-asset .thumb--lg { width: 180px; height: 130px; }
+.mt-asset-info { display: flex; flex-direction: column; gap: 6px; min-width: 0; flex: 1 1 200px; }
+.mt-asset-code { font-size: 17px; font-weight: 800; color: var(--mp-accent); margin-bottom: 6px; }
+.mt-asset .kvs { gap: 10px 26px; font-size: 13.5px; }
+
+/* Approval row */
+.mt-approve { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 8px; }
+.mt-approve .control { flex: 1 1 220px; height: 34px; }
+
+/* Selects / inputs carrying a leading icon (priority flag, status) */
+.mt-iconsel { position: relative; }
+.mt-iconsel > lucide-icon { position: absolute; left: 10px; top: 11px; pointer-events: none; }
+.mt-iconsel .control { padding-left: 36px; }
+
+textarea.control { height: auto; min-height: 58px; padding: 8px 10px; resize: vertical; line-height: 1.4; }
+
+/* Fields grid with explicit columns via inline style */
+.mt-grid { display: grid; gap: 10px 16px; align-items: end; }
+.mt-grid .span-all { grid-column: 1 / -1; }
+.mt-toggle { height: 40px; display: flex; align-items: center; }
+
+/* SLA tiles: a leading clock icon inside the value box */
+.tile-box lucide-icon { flex: 0 0 auto; }
+.tile-box.plain { background: #fff; }
+.tile-box.big { font-size: 19px; }
+
+/* Checklist with clickable rows */
+.mt-checks li { cursor: pointer; border-radius: 6px; padding: 2px 4px; }
+.mt-checks li:hover { background: #faf8ff; }
+.mt-checks li.open { color: var(--mp-ink); }
+.mt-add { display: flex; gap: 8px; margin-top: 12px; }
+.mt-add .control { height: 34px; }
+
+@media (max-width: 760px) {
+  .mt-grid { grid-template-columns: minmax(0, 1fr) !important; }
+  .mt-asset .thumb--lg { width: 100%; }
+}

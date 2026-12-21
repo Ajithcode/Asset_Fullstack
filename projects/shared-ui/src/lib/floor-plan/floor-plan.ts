@@ -62,7 +62,7 @@ const DEFAULT_ZONE_COLOR = '#5b3df5';
   styleUrls: ['./floor-plan.css'],
 })
 export class FloorPlanComponent implements OnChanges {
-  @Input() image = 'mapp.png';
+  @Input() image = 'mapp.webp';
   /** Identifies the floor being displayed; drawn zones are kept separate per floor,
    *  and changing this resets zoom/pan/draw state (mirrors switching floors). */
   @Input() floorId: string | null = null;

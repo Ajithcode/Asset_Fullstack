@@ -92,7 +92,7 @@ export class UserForm extends MasterForm<UserRecord, Tab> implements OnChanges {
 
   onUsernameChange(byHand = true): void {
     if (byHand) this.usernameTouched = true;
-    if (!this.emailTouched && this.form.username) this.form.email = `${this.form.username}@dcs.ae`;
+    if (!this.emailTouched && this.form.username) this.form.email = `${this.form.username}@dcs.example.com`;
   }
 
   onEmailInput(): void {

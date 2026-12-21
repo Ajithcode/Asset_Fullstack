@@ -1,4 +1,5 @@
-import { Component, DestroyRef, Input, OnInit, inject } from '@angular/core';
+import { Component, DestroyRef, Input, OnInit, effect, inject, untracked } from '@angular/core';
+import { DateScopeService } from 'shared-ui';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { Observable, catchError, forkJoin, of } from 'rxjs';
 import { CommonModule } from '@angular/common';
@@ -374,6 +375,21 @@ export class InspectionDashboard implements OnInit {
   // ===== Data (Inspection service; the signed-in user's assignee names from the Dashboard service) =====
   private readonly api = inject(ModuleWidgetsApi);
   private readonly destroyRef = inject(DestroyRef);
+  /** Date range chosen in the header */
+  private readonly dateScope = inject(DateScopeService);
+
+  constructor() {
+    // reload when the header's date range changes
+    let first = true;
+    effect(() => {
+      this.dateScope.value();
+      if (first) {
+        first = false;
+        return;
+      }
+      untracked(() => this.loadData());
+    });
+  }
 
   ngOnInit(): void {
     this.loadData();
@@ -404,7 +420,9 @@ export class InspectionDashboard implements OnInit {
         if (!inspections) return;
         const d = new Date();
         const today = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-        const list = inspections.filter((i) => !i.isDeleted && (i.status ?? '').toLowerCase() !== 'cancelled');
+        // inspections done (or, before they start, created) in the header's date range
+        const list = inspections.filter((i) => !i.isDeleted && (i.status ?? '').toLowerCase() !== 'cancelled'
+          && this.dateScope.matches(i.completedAt ?? i.startedAt ?? i.createdAt));
         const labels: Record<string, string> = {
           completed: 'Completed',
           pendingapproval: 'Pending Approval',

@@ -41,7 +41,7 @@ export class PredictiveAnalyticsPage extends ScopedAnalyticsPage {
   readonly accuracyTarget = ACCURACY_TARGET;
   readonly colors = RA_COLORS;
   readonly rowMenu = ['View details', 'Create work order'];
-  readonly costFormat = (v: number) => `AED ${compactNumber(v)}`;
+  readonly costFormat = (v: number) => `INR ${compactNumber(v)}`;
   readonly hoursFormat = (v: number) => compactNumber(v);
   protected readonly fileStem = 'predictive-analytics';
 
@@ -233,7 +233,7 @@ export class PredictiveAnalyticsPage extends ScopedAnalyticsPage {
         this.records = {
           title: 'Downtime cost avoided',
           subtitle: `Failures prevented by acting on predictions: ${money(v.avoided)} in the period.`,
-          columns: [{ key: 'month', label: 'Month' }, { key: 'avoided', label: 'Avoided cost (AED)', num: true }],
+          columns: [{ key: 'month', label: 'Month' }, { key: 'avoided', label: 'Avoided cost (INR)', num: true }],
           rows: v.labels.map((l, i) => ({ month: l.replace('\n', ' '), avoided: v.avoidedByMonth[i] })),
           file: 'downtime-cost-avoided.csv'
         };

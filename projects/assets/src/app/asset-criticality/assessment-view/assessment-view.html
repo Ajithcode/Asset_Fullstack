@@ -1,0 +1,164 @@
+<section class="sc-page">
+  <nav class="breadcrumb" aria-label="Breadcrumb">
+    <a routerLink="/assets/list">Assets</a>
+    <span class="breadcrumb-sep" aria-hidden="true">&rsaquo;</span>
+    <a routerLink="/assets/criticality">Asset Criticality</a>
+    <span class="breadcrumb-sep" aria-hidden="true">&rsaquo;</span>
+    <a routerLink="/assets/criticality" [queryParams]="{ view: 'history' }">Assessment History</a>
+    <span class="breadcrumb-sep" aria-hidden="true">&rsaquo;</span>
+    <span class="breadcrumb-current">{{ id }}</span>
+  </nav>
+
+  <div *ngIf="!a" class="card not-found">
+    <h2>Assessment not found</h2>
+    <p>No criticality assessment with the ID <strong>{{ id }}</strong> exists.</p>
+    <a class="btn btn-primary" routerLink="/assets/criticality">Back to Asset Criticality</a>
+  </div>
+
+  <ng-container *ngIf="a as x">
+    <header class="card panel cav-head">
+      <div class="grow">
+        <h1>{{ x.id }} <span class="acl-status" [ngClass]="statusTone(x.status)">{{ statusLabel(x.status) }}</span>
+          <span *ngIf="isCurrent" class="acl-current">Current criticality</span></h1>
+        <p class="muted">
+          <a [routerLink]="['/assets/criticality/asset', x.assetTag]">{{ x.assetTag }}</a> · {{ x.assetName }} · {{ x.assessmentType }}{{ x.trigger ? ' · ' + x.trigger : '' }}
+        </p>
+      </div>
+      <button *ngIf="canEdit" type="button" class="btn btn-outline" (click)="edit()"><lucide-icon [img]="icons.Pencil" [size]="15"></lucide-icon>Edit Draft</button>
+      <button *ngIf="canCancel" type="button" class="btn btn-outline" (click)="confirmCancel = true"><lucide-icon [img]="icons.Ban" [size]="15"></lucide-icon>Cancel Assessment</button>
+      <button *ngIf="x.status === 'Rejected'" type="button" class="btn btn-primary" (click)="reassess(true)"><lucide-icon [img]="icons.RefreshCw" [size]="15"></lucide-icon>Revise as New Assessment</button>
+      <button *ngIf="x.status === 'Approved' || x.status === 'Cancelled'" type="button" class="btn btn-outline" (click)="reassess(false)"><lucide-icon [img]="icons.RefreshCw" [size]="15"></lucide-icon>Reassess Asset</button>
+    </header>
+
+    <p *ngIf="x.status === 'Approved'" class="caf-note" role="status">Approved assessments are locked. A change in criticality needs a new reassessment, which becomes a new version.</p>
+    <p *ngIf="superseded" class="caf-warn" role="alert">
+      <lucide-icon [img]="icons.TriangleAlert" [size]="15"></lucide-icon>
+      A newer assessment ({{ current?.id }}) was approved for {{ x.assetTag }} after this one was started. It cannot be approved; reject it and start a reassessment.
+    </p>
+
+    <div class="cav-summary">
+      <section class="card panel cav-score" [style.--lvl]="levelColor(x.proposedLevel)">
+        <span class="field-label">Criticality Score</span>
+        <strong>{{ x.score != null ? (x.score | number: '1.0-1') : '—' }}<small>/100</small></strong>
+        <span class="acl-level acl-level--lg" [style.--lvl]="levelColor(x.proposedLevel)"><span class="dot"></span>{{ x.proposedLevel || '—' }}</span>
+        <span *ngIf="x.overrideLevel" class="muted">Overridden from {{ x.calculatedLevel }}</span>
+      </section>
+      <section class="card panel">
+        <dl class="details">
+          <dt>Change</dt>
+          <dd class="cav-change">
+            <ng-container *ngIf="x.previousLevel; else initial">
+              <span class="acl-level" [style.--lvl]="levelColor(x.previousLevel)"><span class="dot"></span>{{ x.previousLevel }}</span>
+              <lucide-icon [img]="icons.ArrowRight" [size]="13"></lucide-icon>
+              <span class="acl-level" [style.--lvl]="levelColor(x.proposedLevel)"><span class="dot"></span>{{ x.proposedLevel }}</span>
+            </ng-container>
+            <ng-template #initial>Initial assessment</ng-template>
+          </dd>
+          <dt>Assessment Date</dt><dd>{{ x.assessmentDate | date: 'dd MMM yyyy' }}</dd>
+          <dt>Assessed By</dt><dd>{{ x.assessedBy }}</dd>
+          <dt>Template</dt><dd>{{ x.templateName }} · v{{ x.templateVersion }}</dd>
+          <dt>Scoring Rules</dt><dd>Version {{ x.scoringVersion }} (Critical {{ bandText(x, 'Critical') }}, High {{ bandText(x, 'High') }}, Medium {{ bandText(x, 'Medium') }}, Low {{ bandText(x, 'Low') }})</dd>
+          <dt>Next Reassessment</dt><dd>{{ x.risk.nextReviewDate ? (x.risk.nextReviewDate | date: 'dd MMM yyyy') : '—' }}</dd>
+        </dl>
+      </section>
+    </div>
+
+    <p *ngIf="x.mandatoryOverride" class="caf-note caf-note--policy"><lucide-icon [img]="icons.ShieldAlert" [size]="15"></lucide-icon>Policy: {{ x.mandatoryOverride }}.</p>
+
+    <!-- Ratings -->
+    <section class="card panel caf-section">
+      <header class="caf-sec-head"><span class="caf-sec-no">B</span><h2 class="grow">Criticality Assessment</h2></header>
+      <p *ngIf="x.legacy" class="caf-note">
+        Recorded under the earlier scoring model (version {{ x.scoringVersion }}); the criterion ratings are on the asset's
+        <a [routerLink]="['/assets/criticality/asset', x.assetTag]">Criticality tab</a>.
+      </p>
+      <div *ngIf="!x.legacy" class="table-wrap">
+        <table class="data-table">
+          <thead><tr><th>Criterion</th><th class="num">Weight</th><th class="num">Rating (1–5)</th><th class="num">Contribution</th><th>Evidence / Note</th></tr></thead>
+          <tbody>
+            <tr *ngFor="let c of x.criteria">
+              <td>{{ c.name }}</td>
+              <td class="num">{{ c.weight }}%</td>
+              <td class="num"><strong>{{ c.rating ?? '—' }}</strong></td>
+              <td class="num">{{ contribution(c.weight, c.rating) != null ? (contribution(c.weight, c.rating) | number: '1.0-1') : '—' }}</td>
+              <td>{{ c.justification || '—' }}</td>
+            </tr>
+          </tbody>
+          <tfoot><tr><td>Total</td><td class="num">100%</td><td></td><td class="num"><strong>{{ x.score | number: '1.0-1' }}</strong></td><td></td></tr></tfoot>
+        </table>
+      </div>
+      <dl *ngIf="x.justification" class="details"><dt>Justification</dt><dd>{{ x.justification }}</dd></dl>
+    </section>
+
+    <!-- Risk -->
+    <section *ngIf="!x.legacy" class="card panel caf-section">
+      <header class="caf-sec-head"><span class="caf-sec-no">C</span><h2>Risk &amp; Supporting Information</h2></header>
+      <dl class="details">
+        <dt>Failure Consequences</dt><dd>{{ x.risk.failureConsequences || '—' }}</dd>
+        <dt>Safety / Environmental</dt><dd>{{ x.risk.safetyEnvConsequences || '—' }}</dd>
+        <dt>Alternative Available</dt><dd>{{ x.risk.alternativeAvailable || '—' }}</dd>
+        <dt>Downtime Impact</dt><dd>{{ x.risk.downtimeHours != null ? x.risk.downtimeHours + ' hours' : '—' }}</dd>
+        <dt>Financial Loss</dt><dd>{{ x.risk.financialLoss != null ? x.risk.currency + ' ' + (x.risk.financialLoss | number) : '—' }}</dd>
+        <dt>Related Risk Assessment</dt><dd>{{ x.risk.riskReference || '—' }}</dd>
+        <dt>Documents</dt><dd>{{ x.risk.documents.length ? x.risk.documents.join(', ') : '—' }}</dd>
+        <dt>Remarks</dt><dd>{{ x.risk.remarks || '—' }}</dd>
+      </dl>
+    </section>
+
+    <!-- Approval -->
+    <section class="card panel caf-section">
+      <header class="caf-sec-head"><span class="caf-sec-no">D</span><h2 class="grow">Approval</h2><span class="muted">{{ x.approvalLabel }}</span></header>
+      <p *ngIf="x.directPublished" class="caf-note">Published directly by {{ x.approvedBy }} (authorised role); no approval was required.</p>
+      <ol class="cav-steps">
+        <li *ngFor="let s of x.steps; let i = index" [attr.data-decision]="s.decision">
+          <lucide-icon [img]="stepIcon(s.decision)" [size]="18"></lucide-icon>
+          <div class="grow">
+            <strong>Step {{ i + 1 }} · {{ s.role }}</strong>
+            <span class="muted">Approver: {{ s.approver || '—' }}</span>
+            <span *ngIf="s.by" class="muted">{{ s.decision }} by {{ s.by }} on {{ s.date | date: 'dd MMM yyyy' }}</span>
+            <q *ngIf="s.comments">{{ s.comments }}</q>
+          </div>
+          <span class="acl-status" [ngClass]="statusTone(s.decision)">{{ s.decision }}</span>
+        </li>
+      </ol>
+
+      <div *ngIf="canDecide" class="cav-decide">
+        <ng-container *ngIf="!blocker; else blocked">
+          <label class="field"><span class="field-label">Approval Comments (required to reject)</span>
+            <textarea class="control" rows="2" [(ngModel)]="comments" [placeholder]="'Comments for step: ' + (pendingStep?.role ?? '')"></textarea>
+          </label>
+          <div class="cav-decide-actions">
+            <span class="muted grow">You are acting as {{ actor.name }} ({{ actor.role }}) for {{ pendingStep?.role }}.</span>
+            <button type="button" class="btn btn-outline cav-reject" (click)="reject()"><lucide-icon [img]="icons.CircleX" [size]="15"></lucide-icon>Reject</button>
+            <button type="button" class="btn btn-primary" (click)="approve()" [disabled]="superseded"><lucide-icon [img]="icons.CircleCheck" [size]="15"></lucide-icon>Approve</button>
+          </div>
+        </ng-container>
+        <ng-template #blocked><p class="caf-warn"><lucide-icon [img]="icons.TriangleAlert" [size]="15"></lucide-icon>{{ blocker }}</p></ng-template>
+      </div>
+      <dl *ngIf="x.status === 'Approved'" class="details">
+        <dt>Approved By</dt><dd>{{ x.approvedBy }}</dd>
+        <dt>Approval Date</dt><dd>{{ x.approvalDate | date: 'dd MMM yyyy' }}</dd>
+      </dl>
+    </section>
+
+    <div *ngIf="errors.length" class="card panel caf-errors" role="alert"><ul><li *ngFor="let e of errors">{{ e }}</li></ul></div>
+
+    <!-- Review 4.14: assessor, next review due, approval status, history; influence; overrides; weights -->
+    <section class="card panel" aria-label="Criticality model">
+      <app-criticality-review-panel [tag]="x.assetTag" [tab]="'influence'"></app-criticality-review-panel>
+    </section>
+  </ng-container>
+</section>
+
+<div *ngIf="confirmCancel" class="overlay" (click)="confirmCancel = false">
+  <div class="modal modal--sm" role="alertdialog" aria-modal="true" aria-labelledby="cav-cancel" (click)="$event.stopPropagation()">
+    <div class="modal-head"><h2 id="cav-cancel">Cancel {{ a?.id }}?</h2></div>
+    <div class="modal-body"><p>The assessment is withdrawn and kept in the history as Cancelled. The asset keeps its current criticality.</p></div>
+    <div class="modal-foot">
+      <button type="button" class="btn btn-outline" (click)="confirmCancel = false">Keep</button>
+      <button type="button" class="btn btn-primary" (click)="cancelAssessment()">Cancel Assessment</button>
+    </div>
+  </div>
+</div>
+
+<div *ngIf="toast" class="toast" role="status">{{ toast }}</div>

@@ -1,4 +1,6 @@
+import { SAMPLE_ASSETS, SAMPLE_INSPECTIONS, SAMPLE_WORK_ORDERS, finLedger, mockOnly, sampleNoise } from 'shared-ui';
 import { money } from '../shared/analytics-common';
+import { DEMO_ASSETS } from '../shared/analytics-demo';
 import { dateFromOffset, formatDate } from '../inspection-analytics/kit/scope';
 
 // KPI catalogue (definitions only) for the KPI Dashboard. Current values, owners and trends come from the
@@ -6,7 +8,7 @@ import { dateFromOffset, formatDate } from '../inspection-analytics/kit/scope';
 
 export const KPI_MODULES = ['Asset', 'Maintenance', 'Inspection', 'Inventory', 'Operations', 'Compliance', 'Financial'] as const;
 export type KpiModule = (typeof KPI_MODULES)[number];
-export const KPI_UNITS = ['%', 'count', 'AED', 'x', 'hrs'] as const;
+export const KPI_UNITS = ['%', 'count', 'INR', 'x', 'hrs'] as const;
 export type KpiUnit = (typeof KPI_UNITS)[number];
 export type KpiDirection = 'higher' | 'lower';
 export type KpiStatus = 'On Track' | 'Watch' | 'At Risk' | 'Over Budget' | 'No Data';
@@ -44,7 +46,7 @@ export const KPI_CATALOG: KpiDef[] = [
   { id: 'openWo', name: 'Open Work Orders', module: 'Maintenance', unit: 'count', value: null, target: 100, direction: 'lower', owner: '', change: 0, dueInDays: 0, info: 'Work orders not yet closed' },
   { id: 'overdueWo', name: 'Overdue Work Orders', module: 'Maintenance', unit: 'count', value: null, target: 15, direction: 'lower', owner: '', change: 0, dueInDays: 0, info: 'Open work orders past their due date' },
   { id: 'mttr', name: 'MTTR', module: 'Maintenance', unit: 'hrs', value: null, target: 8, direction: 'lower', owner: '', change: 0, dueInDays: 0, info: 'Mean time to repair' },
-  { id: 'cost', name: 'Maintenance Cost', module: 'Maintenance', unit: 'AED', value: null, target: 0, direction: 'lower', owner: '', change: 0, flow: true, dueInDays: 0, info: 'Maintenance spend against budget' },
+  { id: 'cost', name: 'Maintenance Cost', module: 'Maintenance', unit: 'INR', value: null, target: 0, direction: 'lower', owner: '', change: 0, flow: true, dueInDays: 0, info: 'Maintenance spend against budget' },
   // Inspection
   { id: 'inspection', name: 'Inspection Completion', module: 'Inspection', unit: '%', value: null, target: 95, direction: 'higher', owner: '', change: 0, dueInDays: 0, info: 'Completed ÷ due inspections' },
   { id: 'openFindings', name: 'Open Findings', module: 'Inspection', unit: 'count', value: null, target: 130, direction: 'lower', owner: '', change: 0, dueInDays: 0, info: 'Inspection findings not yet closed' },
@@ -64,11 +66,69 @@ export const KPI_CATALOG: KpiDef[] = [
   { id: 'overdueCapa', name: 'Overdue CAPA Actions', module: 'Compliance', unit: 'count', value: null, target: 5, direction: 'lower', owner: '', change: 0, dueInDays: 0, info: 'Corrective actions past due' },
   { id: 'expiring', name: 'Expiring Certifications', module: 'Compliance', unit: 'count', value: null, target: 20, direction: 'lower', owner: '', change: 0, dueInDays: 0, info: 'Permits and certificates expiring within 90 days' },
   // Financial
-  { id: 'capex', name: 'Capital Expenditure', module: 'Financial', unit: 'AED', value: null, target: 0, direction: 'lower', owner: '', change: 0, flow: true, dueInDays: 0, info: 'Capex spend against the approved budget' },
-  { id: 'opex', name: 'Operating Expenditure', module: 'Financial', unit: 'AED', value: null, target: 0, direction: 'lower', owner: '', change: 0, flow: true, dueInDays: 0, info: 'Asset operating spend against budget' },
-  { id: 'inventoryValue', name: 'Inventory Value', module: 'Financial', unit: 'AED', value: null, target: 0, direction: 'lower', owner: '', change: 0, dueInDays: 0, info: 'Stock on hand at cost vs. the holding ceiling' },
-  { id: 'wip', name: 'WIP Value', module: 'Financial', unit: 'AED', value: null, target: 0, direction: 'lower', owner: '', change: 0, dueInDays: 0, info: 'Work in progress at cost vs. the ceiling' }
+  { id: 'capex', name: 'Capital Expenditure', module: 'Financial', unit: 'INR', value: null, target: 0, direction: 'lower', owner: '', change: 0, flow: true, dueInDays: 0, info: 'Capex spend against the approved budget' },
+  { id: 'opex', name: 'Operating Expenditure', module: 'Financial', unit: 'INR', value: null, target: 0, direction: 'lower', owner: '', change: 0, flow: true, dueInDays: 0, info: 'Asset operating spend against budget' },
+  { id: 'inventoryValue', name: 'Inventory Value', module: 'Financial', unit: 'INR', value: null, target: 0, direction: 'lower', owner: '', change: 0, dueInDays: 0, info: 'Stock on hand at cost vs. the holding ceiling' },
+  { id: 'wip', name: 'WIP Value', module: 'Financial', unit: 'INR', value: null, target: 0, direction: 'lower', owner: '', change: 0, dueInDays: 0, info: 'Work in progress at cost vs. the ceiling' }
 ];
+
+/** Owner of each module's KPIs (shared sample staff). */
+const MODULE_OWNER: Record<KpiModule, string> = {
+  Asset: 'Aarav Mehta', Maintenance: 'Isha Verma', Inspection: 'Neha Kulkarni', Inventory: 'Vikram Joshi', Operations: 'Aarav Mehta', Compliance: 'Meera Iyer', Financial: 'Sanjay Patil'
+};
+
+/** Fills the catalogue from the shared sample dataset (mock mode only; in api mode every KPI reads 'No Data' until the API supplies it). */
+function applySampleKpis(): void {
+  const live = SAMPLE_ASSETS.filter((a) => a.status !== 'Disposed');
+  const avg = (v: number[]) => (v.length ? v.reduce((t, x) => t + x, 0) / v.length : 0);
+  const ledger = finLedger('all');
+  const t = ledger.totals;
+  const pm = SAMPLE_WORK_ORDERS.filter((w) => w.kind === 'Preventive' && (w.status === 'Completed' || w.overdue));
+  const pmOnTime = pm.filter((w) => w.status === 'Completed' && (w.completed ?? '') <= w.due).length;
+  const predictive = SAMPLE_WORK_ORDERS.filter((w) => w.kind === 'Predictive');
+  const doneInsp = SAMPLE_INSPECTIONS.filter((i) => i.status === 'Completed');
+  const dueInsp = SAMPLE_INSPECTIONS.filter((i) => i.status === 'Completed' || i.status === 'Overdue');
+  const failed = doneInsp.filter((i) => i.result === 'Fail').length;
+  const remarks = doneInsp.filter((i) => i.result === 'Pass with remarks').length;
+  const tracked = SAMPLE_ASSETS.filter((a) => a.device);
+  const consumed = t.parts;
+  const months = Math.max(1, ledger.monthly.maintenance.length);
+  const values: Record<string, { value: number; target?: number }> = {
+    health: { value: avg(live.map((a) => a.health)) },
+    utilization: { value: avg(DEMO_ASSETS.map((a) => a.utilization)) },
+    availability: { value: avg(DEMO_ASSETS.map((a) => a.availability)) },
+    mtbf: { value: avg(DEMO_ASSETS.map((a) => a.mtbfHours)) },
+    prediction: { value: predictive.length ? (predictive.filter((w) => w.status === 'Completed').length / predictive.length) * 100 : 0 },
+    missing: { value: tracked.filter((a) => a.device!.network === 'Offline').length },
+    pm: { value: pm.length ? (pmOnTime / pm.length) * 100 : 100 },
+    openWo: { value: SAMPLE_WORK_ORDERS.filter((w) => w.status !== 'Completed').length },
+    overdueWo: { value: SAMPLE_WORK_ORDERS.filter((w) => w.overdue).length },
+    mttr: { value: avg(DEMO_ASSETS.map((a) => a.mttrHours)) },
+    cost: { value: t.maintenance, target: Math.round(t.maintenance * 1.08) },
+    inspection: { value: dueInsp.length ? (doneInsp.length / dueInsp.length) * 100 : 100 },
+    openFindings: { value: failed * 3 + remarks },
+    criticalFindings: { value: failed },
+    turnover: { value: t.partsInStock ? ((consumed * 12) / months) / t.partsInStock : 0 },
+    reorder: { value: ledger.parts.filter((p) => p.status !== 'In Stock').length },
+    telemetry: { value: tracked.length ? (tracked.filter((a) => a.device!.network !== 'Offline').length / tracked.length) * 100 : 0 },
+    capex: { value: ledger.monthly.capex.reduce((a, v) => a + v, 0), target: Math.round(ledger.monthly.capex.reduce((a, v) => a + v, 0) * 1.1) },
+    opex: { value: t.opex, target: Math.round(t.opex * 1.06) },
+    inventoryValue: { value: t.partsInStock, target: Math.round(t.partsInStock * 1.25) }
+  };
+  // targets sized for the 60-asset sample register
+  const targets: Record<string, number> = { missing: 3, openWo: 30, overdueWo: 4, openFindings: 8, criticalFindings: 2, reorder: 3 };
+  KPI_CATALOG.forEach((k, i) => {
+    const v = values[k.id];
+    if (!v) return;
+    k.value = Math.round(v.value * 100) / 100;
+    k.owner = MODULE_OWNER[k.module];
+    k.change = Math.round((sampleNoise(i, 9) * 9 - 3.5) * 10) / 10;
+    k.dueInDays = 3 + ((i * 5) % 24);
+    if (targets[k.id] !== undefined) k.target = targets[k.id];
+    if (v.target !== undefined) k.target = v.target;
+  });
+}
+mockOnly(applySampleKpis, undefined);
 
 export interface KpiViewDef {
   key: string;
@@ -119,7 +179,7 @@ export interface KpiState {
 export function kpiStatus(value: number, target: number, direction: KpiDirection, unit: KpiUnit): KpiStatus {
   if (direction === 'higher') return value >= target ? 'On Track' : value >= target * 0.97 ? 'Watch' : 'At Risk';
   if (value <= target) return 'On Track';
-  if (unit === 'AED') return 'Over Budget';
+  if (unit === 'INR') return 'Over Budget';
   return value <= target * 1.05 ? 'Watch' : 'At Risk';
 }
 
@@ -129,7 +189,7 @@ export function formatKpi(value: number, unit: KpiUnit): string {
   switch (unit) {
     case '%':
       return `${Number(value.toFixed(1))}%`;
-    case 'AED':
+    case 'INR':
       return money(value);
     case 'x':
       return `${Number(value.toFixed(1))}x`;
@@ -148,7 +208,7 @@ export function attainment(value: number, target: number, direction: KpiDirectio
 
 /** Applies the filter scope to a KPI and works out its status and texts. */
 export function evaluateKpi(def: KpiDef, scope: KpiScope): KpiState {
-  const amount = def.unit === 'count' || def.unit === 'AED';
+  const amount = def.unit === 'count' || def.unit === 'INR';
   const factor = amount ? scope.share * (def.flow ? scope.periodShare : 1) : 1;
   const adjust = (v: number): number => {
     if (amount) return v * factor;
@@ -189,7 +249,7 @@ export function evaluateKpi(def: KpiDef, scope: KpiScope): KpiState {
 }
 
 function targetLabel(def: KpiDef, target: number): string {
-  if (def.unit === 'AED') return target ? `Budget ${money(target)}` : 'Budget —';
+  if (def.unit === 'INR') return target ? `Budget ${money(target)}` : 'Budget —';
   const t = formatKpi(target, def.unit);
   return def.direction === 'lower' && def.unit === 'count' ? `Target <${t}` : `Target ${t}`;
 }

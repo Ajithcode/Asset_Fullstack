@@ -106,6 +106,11 @@ export class ComplianceAnalyticsPage extends AnalyticsPage {
     this.apply();
   }
 
+  /** The header's site changed: recompute for it. */
+  protected override onSiteScopeChange(): void {
+    this.apply();
+  }
+
   /** Recomputes every widget from the filters. */
   apply(): void {
     const v = buildComplianceView({
@@ -116,6 +121,16 @@ export class ComplianceAnalyticsPage extends AnalyticsPage {
       regulation: this.regulation,
       risk: this.risk
     });
+    // only the site chosen in the header
+    const inSite = (r: { site: string }) => this.siteScope.matches(r.site);
+    v.findings = v.findings.filter(inSite);
+    v.capaOpen = v.capaOpen.filter((c) => inSite(c.finding));
+    v.capaOverdue = v.capaOverdue.filter((c) => inSite(c.finding));
+    v.expiring = v.expiring.filter(inSite);
+    v.expiringSoon = v.expiringSoon.filter(inSite);
+    v.risks = v.risks.filter(inSite);
+    v.locations = v.locations.filter(inSite);
+    v.environmental = v.environmental.filter(inSite);
     this.view = v;
     this.kpis = [
       { key: 'score', label: 'Overall Compliance Score', value: percent(v.score), delta: '', up: true, good: true, icon: ShieldCheck, tone: 'green' },

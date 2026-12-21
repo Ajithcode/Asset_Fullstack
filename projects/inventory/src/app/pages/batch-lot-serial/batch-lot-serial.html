@@ -1,0 +1,462 @@
+<div class="mk">
+  <mk-page-head [crumbs]="crumbs" title="Batch / Lot / Serial Number" [icon]="Barcode"
+    subtitle="Manage item inventory by Batch, Lot and Serial Number for complete traceability, expiry and warranty control.">
+    <button type="button" class="btn btn-primary" (click)="openAddBatch()"><lucide-icon [img]="Plus" [size]="18" />Create Batch/Lot</button>
+    <button type="button" class="btn btn-accent-outline" (click)="openRegisterSerial()"><lucide-icon [img]="Plus" [size]="18" />Register Serial</button>
+    <button type="button" class="btn btn-accent-outline" (click)="settingsMonths = nearMonths(); settingsDrawer.set(true)"><lucide-icon [img]="Settings" [size]="18" />Settings</button>
+  </mk-page-head>
+
+  <div class="row" style="grid-template-columns: minmax(0, 3fr) minmax(270px, 1fr)">
+    <div class="stack">
+      <!-- Item information -->
+      <section class="card">
+        <div class="card-head"><h2 class="card-title"><lucide-icon [img]="Package" [size]="22" />Item Information</h2></div>
+        <div class="info-grid">
+          <label class="field">
+            <span class="field-label">Item Code</span>
+            <input class="control" [value]="item().code" readonly />
+          </label>
+          <label class="field">
+            <span class="field-label">Item Name &amp; Specification</span>
+            <select class="control item-select" [ngModel]="itemCode()" (ngModelChange)="selectItem($event)" aria-label="Switch item">
+              @for (c of catalog; track c.code) { <option [value]="c.code">{{ c.name }} ({{ c.code }})</option> }
+            </select>
+            <span class="field-hint">{{ item().spec }}</span>
+          </label>
+          <label class="field">
+            <span class="field-label">Category</span>
+            <select class="control" [ngModel]="info().category" (ngModelChange)="setInfo('category', $event)">
+              @for (c of categories; track c) { <option [value]="c">{{ c }}</option> }
+              @if (!categories.includes(info().category)) { <option [value]="info().category">{{ info().category }}</option> }
+            </select>
+          </label>
+          <label class="field">
+            <span class="field-label">Tracking Method</span>
+            <select class="control" [ngModel]="info().tracking" (ngModelChange)="setInfo('tracking', $event)">
+              @for (t of trackingMethods; track t) { <option [value]="t">{{ t }}</option> }
+            </select>
+          </label>
+          <label class="field">
+            <span class="field-label">UoM</span>
+            <select class="control" [ngModel]="info().uom" (ngModelChange)="setInfo('uom', $event)">
+              @for (u of uoms; track u) { <option [value]="u">{{ u }}</option> }
+            </select>
+          </label>
+        </div>
+      </section>
+
+      <!-- Tabs -->
+      <section class="card">
+        <div class="utabs" role="tablist">
+          <button type="button" class="utab" role="tab" [class.active]="tab() === 'batch'" (click)="tab.set('batch')"><lucide-icon [img]="FileText" [size]="20" />Batch / Lot ({{ itemBatches().length }})</button>
+          <button type="button" class="utab" role="tab" [class.active]="tab() === 'serial'" (click)="tab.set('serial')"><lucide-icon [img]="Barcode" [size]="20" />Serial Numbers ({{ num(itemSerials().length) }})</button>
+          <button type="button" class="utab" role="tab" [class.active]="tab() === 'history'" (click)="tab.set('history')"><lucide-icon [img]="History" [size]="20" />History &amp; Traceability</button>
+        </div>
+
+        @switch (tab()) {
+          @case ('batch') {
+            <div class="toolbar tab-toolbar">
+              <label class="search">
+                <lucide-icon [img]="Search" [size]="16" />
+                <input type="search" placeholder="Search by Batch/Lot No., Supplier or PO..." aria-label="Search batches" [ngModel]="query()" (ngModelChange)="query.set($event)" />
+              </label>
+              <label class="sel-icon">
+                <lucide-icon [img]="Calendar" [size]="16" />
+                <select class="select-sm" aria-label="Expiry filter" [ngModel]="expiryFilter()" (ngModelChange)="expiryFilter.set($event)">
+                  <option value="">Expiry (All)</option>
+                  <option value="within">Expiring within {{ nearMonths() }} months</option>
+                  <option value="beyond">Expiring after {{ nearMonths() }} months</option>
+                  <option value="expired">Expired</option>
+                </select>
+              </label>
+              <label class="sel-icon">
+                <lucide-icon [img]="Funnel" [size]="16" />
+                <select class="select-sm" aria-label="Status filter" [ngModel]="statusFilter()" (ngModelChange)="statusFilter.set($event)">
+                  <option value="">Status (All)</option>
+                  <option value="Active">Active</option>
+                  <option value="Near Expiry">Near Expiry</option>
+                  <option value="Expired">Expired</option>
+                </select>
+              </label>
+              <span class="grow"></span>
+              <button type="button" class="btn btn-primary" (click)="openAddBatch()"><lucide-icon [img]="Plus" [size]="18" />Add Batch/Lot</button>
+            </div>
+
+            @if (pendingDelete(); as d) {
+              <div class="confirm">
+                Delete {{ d.id }} and its {{ d.received }} serial numbers?
+                <span class="grow"></span>
+                <button type="button" class="btn btn-sm btn-danger" (click)="confirmDelete()">Delete</button>
+                <button type="button" class="btn btn-sm btn-outline" (click)="pendingDelete.set(null)">Keep</button>
+              </div>
+            }
+
+            <div class="table-scroll">
+              <table class="tbl">
+                <thead>
+                  <tr>
+                    <th><input type="checkbox" aria-label="Select all batches" [checked]="allBatchesChecked()" (change)="toggleAllBatches()" /></th>
+                    <th>#</th><th>Batch / Lot No.</th><th>Manufacturing Date</th><th>Expiry Date</th><th class="num">Received Qty</th>
+                    <th class="num">Available Qty</th><th>Supplier</th><th>PO No.</th><th>Status</th><th class="center">Action</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  @for (b of filteredBatches(); track b.id; let i = $index) {
+                    <tr class="clickable" [class.selected]="b.id === selectedBatch()?.id" (click)="viewBatch(b)">
+                      <td (click)="$event.stopPropagation()"><input type="checkbox" [attr.aria-label]="'Select ' + b.id" [checked]="checkedBatches().has(b.id)" (change)="toggleBatch(b.id)" /></td>
+                      <td>{{ i + 1 }}</td>
+                      <td><strong>{{ b.id }}</strong></td>
+                      <td class="nowrap">{{ dateText(b.mfg) }}</td>
+                      <td class="nowrap">{{ dateText(b.exp) }}</td>
+                      <td class="num">{{ num(b.received) }}</td>
+                      <td class="num">{{ num(b.available) }}</td>
+                      <td>{{ b.supplier }}</td>
+                      <td>{{ b.po }}</td>
+                      <td><span [class]="'pill pill--' + batchTone(b)">{{ statusOf(b) }}</span></td>
+                      <td class="menu-cell actions" (click)="$event.stopPropagation()">
+                        <button type="button" class="icon-btn" [attr.aria-label]="'View serials of ' + b.id" (click)="viewBatch(b)"><lucide-icon [img]="Eye" [size]="18" /></button>
+                        <button type="button" class="icon-btn" [attr.aria-label]="'Edit ' + b.id" (click)="openEditBatch(b)"><lucide-icon [img]="Pencil" [size]="17" /></button>
+                        <button type="button" class="icon-btn" [attr.aria-label]="'More for ' + b.id" (click)="openMenu(b.id, $event)"><lucide-icon [img]="EllipsisVertical" [size]="18" /></button>
+                        @if (rowMenu() === b.id) {
+                          <div class="menu" role="menu">
+                            <button type="button" (click)="viewBatch(b); rowMenu.set(null)">View serial numbers</button>
+                            <button type="button" (click)="openEditBatch(b); rowMenu.set(null)">Edit batch</button>
+                            <button type="button" class="c-bad" (click)="pendingDelete.set(b); rowMenu.set(null)">Delete batch</button>
+                          </div>
+                        }
+                      </td>
+                    </tr>
+                  } @empty {
+                    <tr><td colspan="11" class="empty">
+                      @if (itemBatches().length) { No batches match the filters. <button type="button" class="link" (click)="clearFilters()">Clear filters</button> }
+                      @else { No batches recorded for this item yet. <button type="button" class="link" (click)="openAddBatch()">Create one</button> }
+                    </td></tr>
+                  }
+                </tbody>
+              </table>
+            </div>
+          }
+
+          @case ('serial') {
+            <div class="toolbar tab-toolbar">
+              <label class="search">
+                <lucide-icon [img]="Search" [size]="16" />
+                <input type="search" placeholder="Search serial, batch, location or linked document..." aria-label="Search serial numbers" [ngModel]="serialQuery()" (ngModelChange)="serialQuery.set($event); allSerialPage.set(1)" />
+              </label>
+              <select class="select-sm" aria-label="Serial status" [ngModel]="serialStatusFilter()" (ngModelChange)="serialStatusFilter.set($event); allSerialPage.set(1)">
+                <option value="">Status (All)</option>
+                @for (s of serialStatuses; track s) { <option [value]="s">{{ s }}</option> }
+              </select>
+              <button type="button" class="btn btn-accent-outline" (click)="openRegisterSerial()"><lucide-icon [img]="Plus" [size]="18" />Register Serial</button>
+            </div>
+            <div class="table-scroll">
+              <table class="tbl">
+                <thead><tr><th>#</th><th>Serial Number</th><th>Batch / Lot</th><th>Status</th><th>Location (Warehouse / Bin)</th><th>Linked To</th><th>Warranty Until</th></tr></thead>
+                <tbody>
+                  @for (r of pagedItemSerials(); track r.s.serial) {
+                    <tr>
+                      <td>{{ r.n }}</td>
+                      <td><strong>{{ r.s.serial }}</strong></td>
+                      <td><button type="button" class="link" (click)="selectedBatchId.set(r.s.batchId); serialPage.set(1); tab.set('batch')">{{ r.s.batchId }}</button></td>
+                      <td><span [class]="'pill pill--' + serialTone(r.s.status)">{{ r.s.status }}</span></td>
+                      <td>{{ r.s.location || '--' }}</td>
+                      <td>{{ r.s.linkedTo || '--' }}</td>
+                      <td class="nowrap">{{ dateText(r.s.warranty) }}</td>
+                    </tr>
+                  } @empty {
+                    <tr><td colspan="7" class="empty">No serial numbers match.</td></tr>
+                  }
+                </tbody>
+              </table>
+            </div>
+            <div class="pager">
+              <span class="muted">{{ num(filteredItemSerials().length) }} serial number(s)</span>
+              <div class="pages">
+                <button type="button" [disabled]="allSerialPage() <= 1" (click)="allSerialPage.set(allSerialPage() - 1)">‹</button>
+                <button type="button" class="on">{{ allSerialPage() }} / {{ allSerialPages() }}</button>
+                <button type="button" [disabled]="allSerialPage() >= allSerialPages()" (click)="allSerialPage.set(allSerialPage() + 1)">›</button>
+              </div>
+            </div>
+          }
+
+          @case ('history') {
+            <div class="table-scroll tab-body">
+              <table class="tbl">
+                <thead><tr><th>Date</th><th>Event</th><th>Reference</th><th>Batch / Lot</th><th class="num">Qty ({{ info().uom }})</th></tr></thead>
+                <tbody>
+                  @for (e of events(); track $index) {
+                    <tr>
+                      <td class="nowrap">{{ e.when }}</td>
+                      <td>{{ e.event }}</td>
+                      <td><strong>{{ e.reference }}</strong></td>
+                      <td>{{ e.batchId }}</td>
+                      <td class="num">{{ num(e.qty) }}</td>
+                    </tr>
+                  } @empty {
+                    <tr><td colspan="5" class="empty">No history for this item yet.</td></tr>
+                  }
+                </tbody>
+              </table>
+            </div>
+          }
+        }
+      </section>
+
+      <div class="row" style="grid-template-columns: minmax(0, 2.3fr) minmax(240px, 1fr)">
+        <!-- Serials of the selected batch -->
+        <section class="card">
+          <div class="card-head">
+            <h2 class="card-title"><lucide-icon [img]="Barcode" [size]="22" />Serial Numbers <small>(for selected Batch/Lot)</small></h2>
+            @if (selectedBatch(); as b) {
+              <span class="batch-badge">Batch / Lot: <strong>{{ b.id }}</strong><i></i>Total: <strong>{{ num(batchSerials().length) }}</strong></span>
+            }
+          </div>
+          @if (selectedBatch()) {
+            <div class="table-scroll">
+              <table class="tbl">
+                <thead>
+                  <tr>
+                    <th><input type="checkbox" aria-label="Select serials on this page" [checked]="allPageChecked()" (change)="togglePageSerials()" /></th>
+                    <th>#</th><th>Serial Number</th><th>Status</th><th>Location (Warehouse / Bin)</th><th>Linked To</th><th>Warranty Until</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  @for (r of pagedSerials(); track r.s.serial) {
+                    <tr [class.selected]="checkedSerials().has(r.s.serial)">
+                      <td><input type="checkbox" [attr.aria-label]="'Select ' + r.s.serial" [checked]="checkedSerials().has(r.s.serial)" (change)="toggleSerial(r.s.serial)" /></td>
+                      <td>{{ r.n }}</td>
+                      <td>{{ r.s.serial }}</td>
+                      <td><span [class]="'pill pill--' + serialTone(r.s.status)">{{ r.s.status }}</span></td>
+                      <td>{{ r.s.location || '--' }}</td>
+                      <td>{{ r.s.linkedTo || '--' }}</td>
+                      <td class="nowrap">{{ dateText(r.s.warranty) }}</td>
+                    </tr>
+                  } @empty {
+                    <tr><td colspan="7" class="empty">No serial numbers in this batch.</td></tr>
+                  }
+                </tbody>
+              </table>
+            </div>
+            <div class="pager">
+              <span class="muted">@if (checkedSerials().size) { {{ checkedSerials().size }} selected · }Page {{ serialPage() }} of {{ serialPages() }}</span>
+              <div class="pages">
+                <button type="button" [disabled]="serialPage() <= 1" (click)="serialPage.set(serialPage() - 1)">‹</button>
+                <button type="button" [disabled]="serialPage() >= serialPages()" (click)="serialPage.set(serialPage() + 1)">›</button>
+              </div>
+            </div>
+          } @else {
+            <p class="empty">Select a batch / lot to see its serial numbers.</p>
+          }
+        </section>
+
+        <!-- Quick actions -->
+        <section class="card">
+          <div class="card-head"><h2 class="card-title"><lucide-icon [img]="Zap" [size]="22" />Quick Actions</h2></div>
+          <div class="quick">
+            <button type="button" class="btn btn-accent-outline" (click)="printLabels()"><lucide-icon [img]="Printer" [size]="18" />Print Labels (Batch/Serial)</button>
+            <button type="button" class="btn btn-accent-outline" (click)="serialFile.click()"><lucide-icon [img]="Upload" [size]="18" />Import Serial Numbers</button>
+            <input #serialFile type="file" accept=".csv,text/csv" hidden (change)="importSerials($event)" />
+            <button type="button" class="btn btn-accent-outline" (click)="exportCsv()"><lucide-icon [img]="Download" [size]="18" />Export</button>
+            <button type="button" class="btn btn-accent-outline" (click)="openWarranty()"><lucide-icon [img]="ShieldCheck" [size]="18" />Update Warranty</button>
+          </div>
+        </section>
+      </div>
+    </div>
+
+    <!-- Right column -->
+    <div class="stack">
+      <section class="card">
+        <div class="card-head"><h2 class="card-title"><lucide-icon [img]="Layers" [size]="22" />Stock Summary ({{ item().code }})</h2></div>
+        <div class="sum">
+          <div class="sum-row"><span>Total Stock</span><strong>{{ num(summary().total) }} {{ info().uom }}</strong></div>
+          <div class="sum-row avail"><span>Available Stock</span><strong>{{ num(summary().available) }} {{ info().uom }}</strong></div>
+          <div class="sum-row res"><span>Reserved Stock</span><strong>{{ num(summary().reserved) }} {{ info().uom }}</strong></div>
+          <div class="sum-row"><span>Issued Stock</span><strong>{{ num(summary().issued) }} {{ info().uom }}</strong></div>
+        </div>
+      </section>
+
+      <section class="card">
+        <div class="card-head"><h2 class="card-title"><lucide-icon [img]="Network" [size]="22" />Traceability</h2></div>
+        <div class="trace">
+          @for (t of trace(); track t.label) {
+            <button type="button" class="trace-row" (click)="tab.set('history')">
+              <span class="grow">{{ t.label }}</span><strong>{{ t.value }}</strong><lucide-icon [img]="ChevronRight" [size]="16" />
+            </button>
+          }
+        </div>
+      </section>
+
+      <section class="card">
+        <div class="card-head"><h2 class="card-title"><lucide-icon [img]="Bell" [size]="22" />Alerts</h2></div>
+        <div class="alerts">
+          <button type="button" class="alert-row warn" (click)="showAlert('near')">
+            <lucide-icon [img]="TriangleAlert" [size]="22" />
+            <span class="grow"><strong>{{ alerts().near.length }} Batch{{ alerts().near.length === 1 ? '' : 'es' }} Near Expiry</strong><small>(within {{ nearMonths() }} months)</small></span>
+            <lucide-icon [img]="ChevronRight" [size]="18" />
+          </button>
+          <button type="button" class="alert-row bad" (click)="showAlert('expired')">
+            <lucide-icon [img]="CircleAlert" [size]="22" />
+            <span class="grow"><strong>{{ alerts().expired.length }} Batch{{ alerts().expired.length === 1 ? '' : 'es' }} Expired</strong></span>
+            <lucide-icon [img]="ChevronRight" [size]="18" />
+          </button>
+        </div>
+      </section>
+    </div>
+  </div>
+</div>
+
+<!-- Add / edit batch drawer -->
+@if (batchDrawer(); as d) {
+  <div class="backdrop" (click)="batchDrawer.set(null)"></div>
+  <aside class="drawer" role="dialog" [attr.aria-label]="d.mode === 'add' ? 'Add batch' : 'Edit batch'">
+    <div class="drawer-head"><h2 class="grow">{{ d.mode === 'add' ? 'Add Batch / Lot' : 'Edit ' + d.original }}</h2><button type="button" class="icon-btn" aria-label="Close" (click)="batchDrawer.set(null)"><lucide-icon [img]="X" [size]="18" /></button></div>
+    <div class="drawer-body">
+      <p class="muted">Item: <strong>{{ item().code }} – {{ item().name }}</strong></p>
+      <div class="form-grid">
+        <label class="field span-2">
+          <span class="field-label">Batch / Lot No. <span class="req">*</span></span>
+          <input class="control" [(ngModel)]="batchForm.id" [class.invalid]="batchErrors()['id']" />
+          @if (batchErrors()['id']; as e) { <span class="field-error">{{ e }}</span> }
+        </label>
+        <label class="field">
+          <span class="field-label">Manufacturing Date <span class="req">*</span></span>
+          <input class="control" type="date" [(ngModel)]="batchForm.mfg" [class.invalid]="batchErrors()['mfg']" />
+          @if (batchErrors()['mfg']; as e) { <span class="field-error">{{ e }}</span> }
+        </label>
+        <label class="field">
+          <span class="field-label">Expiry Date <span class="req">*</span></span>
+          <input class="control" type="date" [(ngModel)]="batchForm.exp" [min]="batchForm.mfg" [class.invalid]="batchErrors()['exp']" />
+          @if (batchErrors()['exp']; as e) { <span class="field-error">{{ e }}</span> }
+        </label>
+        <label class="field">
+          <span class="field-label">Received Qty <span class="req">*</span></span>
+          <input class="control" type="number" min="1" [(ngModel)]="batchForm.received" [class.invalid]="batchErrors()['received']" />
+          @if (batchErrors()['received']; as e) { <span class="field-error">{{ e }}</span> }
+        </label>
+        <label class="field">
+          <span class="field-label">Available Qty <span class="req">*</span></span>
+          <input class="control" type="number" min="0" [(ngModel)]="batchForm.available" [class.invalid]="batchErrors()['available']" />
+          @if (batchErrors()['available']; as e) { <span class="field-error">{{ e }}</span> }
+        </label>
+        <label class="field">
+          <span class="field-label">Supplier <span class="req">*</span></span>
+          <select class="control" [(ngModel)]="batchForm.supplier" [class.invalid]="batchErrors()['supplier']">
+            <option value="">Select supplier</option>
+            @for (s of suppliers; track s) { <option [value]="s">{{ s }}</option> }
+          </select>
+          @if (batchErrors()['supplier']; as e) { <span class="field-error">{{ e }}</span> }
+        </label>
+        <label class="field">
+          <span class="field-label">PO No. <span class="req">*</span></span>
+          <input class="control" [(ngModel)]="batchForm.po" placeholder="PO-00xxxx" [class.invalid]="batchErrors()['po']" />
+          @if (batchErrors()['po']; as e) { <span class="field-error">{{ e }}</span> }
+        </label>
+      </div>
+      <p class="field-hint">Serial numbers are generated for every received unit (prefix {{ info().serialPrefix }}).</p>
+    </div>
+    <div class="drawer-foot">
+      <button type="button" class="btn btn-outline" (click)="batchDrawer.set(null)">Cancel</button>
+      <button type="button" class="btn btn-primary" (click)="saveBatch()">{{ d.mode === 'add' ? 'Create Batch' : 'Save Changes' }}</button>
+    </div>
+  </aside>
+}
+
+<!-- Register serial drawer -->
+@if (serialDrawer()) {
+  <div class="backdrop" (click)="serialDrawer.set(false)"></div>
+  <aside class="drawer" role="dialog" aria-label="Register serial">
+    <div class="drawer-head"><h2 class="grow">Register Serial Number</h2><button type="button" class="icon-btn" aria-label="Close" (click)="serialDrawer.set(false)"><lucide-icon [img]="X" [size]="18" /></button></div>
+    <div class="drawer-body">
+      <p class="muted">Item: <strong>{{ item().code }} – {{ item().name }}</strong></p>
+      <div class="form-grid">
+        <label class="field">
+          <span class="field-label">Batch / Lot <span class="req">*</span></span>
+          <select class="control" [(ngModel)]="serialForm.batchId" [class.invalid]="serialErrors()['batchId']">
+            <option value="">Select batch / lot</option>
+            @for (b of itemBatches(); track b.id) { <option [value]="b.id">{{ b.id }}</option> }
+          </select>
+          @if (serialErrors()['batchId']; as e) { <span class="field-error">{{ e }}</span> }
+        </label>
+        <label class="field">
+          <span class="field-label">Serial Number <span class="req">*</span></span>
+          <input class="control" [(ngModel)]="serialForm.serial" [placeholder]="info().serialPrefix + '-001-0101'" [class.invalid]="serialErrors()['serial']" />
+          @if (serialErrors()['serial']; as e) { <span class="field-error">{{ e }}</span> }
+        </label>
+        <label class="field">
+          <span class="field-label">Status</span>
+          <select class="control" [(ngModel)]="serialForm.status">
+            @for (s of serialStatuses; track s) { <option [value]="s">{{ s }}</option> }
+          </select>
+        </label>
+        <label class="field">
+          <span class="field-label">Location (Warehouse / Bin)</span>
+          <select class="control" [(ngModel)]="serialForm.location" [disabled]="serialForm.status === 'Issued'">
+            @for (b of bins; track b) { <option [value]="b">{{ b }}</option> }
+          </select>
+        </label>
+        <label class="field">
+          <span class="field-label">Linked To @if (serialForm.status === 'Issued' || serialForm.status === 'Reserved') { <span class="req">*</span> }</span>
+          <input class="control" [(ngModel)]="serialForm.linkedTo" placeholder="WO-00xxxx / PR-00xxxx" [class.invalid]="serialErrors()['linkedTo']" />
+          @if (serialErrors()['linkedTo']; as e) { <span class="field-error">{{ e }}</span> }
+        </label>
+        <label class="field">
+          <span class="field-label">Warranty Until <span class="req">*</span></span>
+          <input class="control" type="date" [(ngModel)]="serialForm.warranty" [class.invalid]="serialErrors()['warranty']" />
+          @if (serialErrors()['warranty']; as e) { <span class="field-error">{{ e }}</span> }
+        </label>
+      </div>
+      @if (!itemBatches().length) { <p class="note note--warn">Create a batch / lot for this item first.</p> }
+    </div>
+    <div class="drawer-foot">
+      <button type="button" class="btn btn-outline" (click)="serialDrawer.set(false)">Cancel</button>
+      <button type="button" class="btn btn-primary" (click)="saveSerial()">Register</button>
+    </div>
+  </aside>
+}
+
+<!-- Update warranty drawer -->
+@if (warrantyDrawer()) {
+  <div class="backdrop" (click)="warrantyDrawer.set(false)"></div>
+  <aside class="drawer drawer--narrow" role="dialog" aria-label="Update warranty">
+    <div class="drawer-head"><lucide-icon [img]="ShieldCheck" [size]="20" /><h2 class="grow">Update Warranty</h2><button type="button" class="icon-btn" aria-label="Close" (click)="warrantyDrawer.set(false)"><lucide-icon [img]="X" [size]="18" /></button></div>
+    <div class="drawer-body">
+      <div class="field">
+        <span class="field-label">Apply to</span>
+        <label class="check"><input type="radio" name="scope" value="checked" [(ngModel)]="warrantyScope" [disabled]="!checkedSerials().size" />Selected serial numbers ({{ checkedSerials().size }})</label>
+        @if (selectedBatch(); as b) {
+          <label class="check"><input type="radio" name="scope" value="batch" [(ngModel)]="warrantyScope" />All serials in {{ b.id }} ({{ batchSerials().length }})</label>
+        }
+      </div>
+      <label class="field">
+        <span class="field-label">Warranty Until <span class="req">*</span></span>
+        <input class="control" type="date" [(ngModel)]="warrantyDate" [class.invalid]="warrantyError()" (ngModelChange)="warrantyError.set('')" />
+        @if (warrantyError(); as e) { <span class="field-error">{{ e }}</span> }
+      </label>
+    </div>
+    <div class="drawer-foot">
+      <button type="button" class="btn btn-outline" (click)="warrantyDrawer.set(false)">Cancel</button>
+      <button type="button" class="btn btn-primary" (click)="saveWarranty()">Update</button>
+    </div>
+  </aside>
+}
+
+<!-- Settings drawer -->
+@if (settingsDrawer()) {
+  <div class="backdrop" (click)="settingsDrawer.set(false)"></div>
+  <aside class="drawer drawer--narrow" role="dialog" aria-label="Batch settings">
+    <div class="drawer-head"><lucide-icon [img]="Settings" [size]="20" /><h2 class="grow">Batch / Serial Settings</h2><button type="button" class="icon-btn" aria-label="Close" (click)="settingsDrawer.set(false)"><lucide-icon [img]="X" [size]="18" /></button></div>
+    <div class="drawer-body">
+      <label class="field">
+        <span class="field-label">Near-expiry window (months)</span>
+        <input class="control" type="number" min="1" max="60" [(ngModel)]="settingsMonths" />
+        <span class="field-hint">Batches expiring within this window are flagged Near Expiry.</span>
+      </label>
+    </div>
+    <div class="drawer-foot">
+      <button type="button" class="btn btn-outline" (click)="settingsDrawer.set(false)">Cancel</button>
+      <button type="button" class="btn btn-primary" (click)="saveSettings()">Save</button>
+    </div>
+  </aside>
+}
+
+<mk-toast />

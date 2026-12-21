@@ -55,8 +55,8 @@ h3 { margin: 0 0 12px; font-size: 0.938rem; font-weight: 800; color: var(--mt-na
 
 .btn-sm { height: 32px; padding: 0 12px; font-size: 0.813rem; }
 .btn-xs { height: 28px; padding: 0 10px; font-size: 0.75rem; }
-.btn-primary { background: var(--mt-accent); color: #fff; }
-.btn-primary:hover { background: var(--mt-accent-hover); }
+.btn-primary { background: #4f2bd8; color: #fff; }
+.btn-primary:hover { background: #4122b8; }
 .btn-outline { border-color: var(--mt-accent-border); background: #fff; color: var(--mt-navy); }
 .btn-outline:hover { background: var(--mt-accent-soft); }
 .icon-btn { display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 28px; border: 0; border-radius: 6px; background: none; color: var(--mt-accent); cursor: pointer; }
@@ -238,7 +238,7 @@ select.control {
   .kv { grid-template-columns: minmax(0, 1fr); }
 }
 
-/* ============ API load state ============ */
-.load-note, .load-error { margin: 0 0 12px; padding: 10px 14px; border-radius: 8px; font-size: 0.844rem; display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
-.load-note { background: #f3f4f6; color: #4b5563; }
-.load-error { background: #fef2f2; color: #b91c1c; border: 1px solid #fecaca; }
+/* Figure + unit / percentage: the small part moves under the number when the card is narrow, instead of running
+   out of the card */
+.kpi-value { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 4px; white-space: normal; }
+.kpi-value small, .kpi-value span { white-space: nowrap; }

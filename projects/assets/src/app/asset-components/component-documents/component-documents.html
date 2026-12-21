@@ -11,23 +11,17 @@
       <app-export-menu [source]="exportRequest" [small]="true" />
     </div>
 
-    <div *ngIf="loadError" class="load-state load-state--error" role="alert">
-      <span>{{ loadError }}</span>
-      <button type="button" class="btn btn-outline btn-sm" (click)="load()">Retry</button>
-    </div>
-    <p *ngIf="loading" class="load-state" role="status">Loading documents…</p>
-
     <div class="filters">
       <div class="search-box">
         <lucide-icon [img]="icons.Search" [size]="16"></lucide-icon>
         <input type="search" placeholder="Search documents..." [(ngModel)]="search" (ngModelChange)="onFilterChange()" aria-label="Search documents" />
       </div>
       <select class="control" [(ngModel)]="typeFilter" (ngModelChange)="onFilterChange()" aria-label="Filter by document type">
-        <option value="">Select Document Type</option>
+        <option value="">All Document Types</option>
         <option *ngFor="let t of types" [value]="t">{{ t }}</option>
       </select>
       <select class="control" [(ngModel)]="statusFilter" (ngModelChange)="onFilterChange()" aria-label="Filter by status">
-        <option value="">Select Status</option>
+        <option value="">All Status</option>
         <option *ngFor="let s of statuses" [value]="s">{{ s }}</option>
       </select>
     </div>
@@ -143,7 +137,7 @@
         <span class="icon-tile"><lucide-icon [img]="icons.Eye" [size]="18"></lucide-icon></span>
         <h3 class="grow">Document Preview</h3>
         <ng-container *ngIf="selected as d">
-          <button type="button" class="btn btn-soft btn-sm" (click)="download(d)" [title]="d.url ? 'Download ' + d.fileName : 'No file stored'">
+          <button type="button" class="btn btn-soft btn-sm" (click)="download(d)" [title]="d.file ? 'Download ' + d.fileName : 'Sample document – no file attached'">
             <lucide-icon [img]="icons.Download" [size]="15"></lucide-icon>
             Download
           </button>
@@ -233,11 +227,9 @@
         </label>
         <label class="field">
           <span class="field-label">Document Type</span>
-          <select class="control" name="type" [(ngModel)]="form.type" [class.is-invalid]="formSubmitted && !form.type">
-            <option value="" disabled>Select Document Type</option>
+          <select class="control" name="type" [(ngModel)]="form.type">
             <option *ngFor="let t of types" [value]="t">{{ t }}</option>
           </select>
-          <span *ngIf="formSubmitted && !form.type" class="error">Document type is required.</span>
         </label>
         <label class="field">
           <span class="field-label">Version <em>*</em></span>
@@ -245,11 +237,9 @@
         </label>
         <label class="field">
           <span class="field-label">Status</span>
-          <select class="control" name="status" [(ngModel)]="form.status" [class.is-invalid]="formSubmitted && !form.status">
-            <option value="" disabled>Select Status</option>
+          <select class="control" name="status" [(ngModel)]="form.status">
             <option *ngFor="let s of statuses" [value]="s">{{ s }}</option>
           </select>
-          <span *ngIf="formSubmitted && !form.status" class="error">Status is required.</span>
         </label>
       </div>
       <label class="field">
@@ -258,9 +248,8 @@
       </label>
     </div>
     <div class="modal-foot">
-      <span *ngIf="formError" class="error form-error" role="alert">{{ formError }}</span>
       <button type="button" class="btn btn-outline" (click)="formOpen = false">Cancel</button>
-      <button type="submit" class="btn btn-primary" [disabled]="saving">{{ saving ? 'Saving…' : formMode === 'edit' ? 'Save Changes' : 'Upload' }}</button>
+      <button type="submit" class="btn btn-primary">{{ formMode === 'edit' ? 'Save Changes' : 'Upload' }}</button>
     </div>
   </form>
 </div>
@@ -274,7 +263,7 @@
     </div>
     <div class="modal-foot">
       <button type="button" class="btn btn-outline" (click)="deleteTarget = null">Cancel</button>
-      <button type="button" class="btn btn-danger" [disabled]="saving" (click)="confirmDelete()">{{ saving ? 'Deleting…' : 'Delete' }}</button>
+      <button type="button" class="btn btn-danger" (click)="confirmDelete()">Delete</button>
     </div>
   </div>
 </div>

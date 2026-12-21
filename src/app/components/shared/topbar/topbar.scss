@@ -1304,6 +1304,257 @@
   }
 }
 
+/* ===== Site for the whole app (next to the search box) ===== */
+.topbar-site {
+  position: relative;
+  flex: none;
+}
+
+.topbar-site__btn {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 38px;
+  max-width: 220px;
+  padding: 0 10px 0 11px;
+  border: 0;
+  border-radius: 10px;
+  background: #fff;
+  box-shadow: inset 0 0 0 1px #e5e7eb;
+  color: #1f1147;
+  font: inherit;
+  cursor: pointer;
+  transition: box-shadow 0.18s ease, background 0.18s ease;
+
+  &:hover {
+    background: #faf8ff;
+  }
+
+  &:focus-visible,
+  &[aria-expanded='true'] {
+    outline: 0;
+    box-shadow: inset 0 0 0 1px #a78bfa, 0 0 0 4px rgba(124, 58, 237, 0.12);
+  }
+
+  /* A site is chosen: purple outline so it is clear the app is filtered */
+  &.is-scoped {
+    background: #f5f3ff;
+    box-shadow: inset 0 0 0 1px #c4b5fd;
+
+    .topbar-site__pin {
+      color: #6d28d9;
+    }
+  }
+}
+
+.topbar-site__pin {
+  flex: none;
+  width: 17px;
+  height: 17px;
+  color: #7c3aed;
+}
+
+.topbar-site__text {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  min-width: 0;
+  line-height: 1.1;
+
+  small {
+    font-size: 0.656rem;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: #6b7280;
+  }
+
+  b {
+    max-width: 140px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 0.844rem;
+    font-weight: 700;
+  }
+}
+
+.topbar-site__caret {
+  flex: none;
+  width: 15px;
+  height: 15px;
+  color: #6b7280;
+}
+
+.topbar-site__menu {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  z-index: 1600;
+  min-width: 230px;
+  margin: 0;
+  padding: 6px;
+  list-style: none;
+  border-radius: 12px;
+  background: #fff;
+  box-shadow: 0 0 0 1px #ece9f5, 0 14px 32px rgba(31, 17, 71, 0.16);
+
+  button {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    width: 100%;
+    padding: 8px 10px;
+    border: 0;
+    border-radius: 8px;
+    background: transparent;
+    color: #1f1147;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+
+    &:hover {
+      background: #f5f3ff;
+    }
+
+    &.is-active {
+      background: linear-gradient(90deg, var(--kb-7c3aed, #7c3aed), var(--kb-6d28d9, #6d28d9));
+      color: #fff;
+
+      small {
+        color: rgba(255, 255, 255, 0.8);
+      }
+    }
+  }
+
+  .grow {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+  }
+
+  b {
+    font-size: 0.844rem;
+    font-weight: 600;
+  }
+
+  small {
+    font-size: 0.719rem;
+    color: #6b7280;
+  }
+}
+
+.topbar-site__tick {
+  font-weight: 700;
+}
+
+:host-context([data-theme='dark']) {
+  .topbar-site__btn {
+    background: rgba(255, 255, 255, 0.06);
+    color: #fff;
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.14);
+
+    &:hover {
+      background: rgba(255, 255, 255, 0.1);
+    }
+
+    &.is-scoped {
+      background: rgba(139, 92, 246, 0.18);
+      box-shadow: inset 0 0 0 1px rgba(196, 181, 253, 0.5);
+    }
+  }
+
+  .topbar-site__text small,
+  .topbar-site__caret {
+    color: rgba(237, 233, 254, 0.7);
+  }
+
+  .topbar-site__pin {
+    color: #c4b5fd;
+  }
+
+  .topbar-site__menu {
+    background: #1b1530;
+    box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.1), 0 14px 32px rgba(0, 0, 0, 0.5);
+
+    button {
+      color: #ede9fe;
+
+      &:hover {
+        background: rgba(255, 255, 255, 0.08);
+      }
+    }
+
+    small {
+      color: rgba(237, 233, 254, 0.6);
+    }
+  }
+}
+
+@media (max-width: 900px) {
+  .topbar-site__text small {
+    display: none;
+  }
+}
+
+/* ===== Icon-only Site button and its list (People360 style) ===== */
+.topbar-site__btn {
+  gap: 6px;
+  height: 38px;
+  padding: 0 10px 0 11px;
+  border-radius: 10px;
+}
+
+.topbar-site__icon {
+  flex: none;
+  width: 19px;
+  height: 19px;
+  color: #1f1147;
+}
+
+.topbar-site__caret {
+  width: 15px;
+  height: 15px;
+  color: #1f1147;
+}
+
+/* A site is chosen: purple icon and outline */
+.topbar-site__btn.is-scoped .topbar-site__icon {
+  color: #6d28d9;
+}
+
+.topbar-site__menu {
+  left: auto;
+  right: 0;
+  min-width: 190px;
+  padding: 5px;
+  border-radius: 10px;
+
+  button {
+    gap: 9px;
+    padding: 6px 10px;
+    font-size: 0.813rem;
+    font-weight: 500;
+
+    &:hover {
+      background: #f5f3ff;
+    }
+
+    &.is-active {
+      background: #ede9fe;
+      color: #6d28d9;
+      font-weight: 600;
+    }
+  }
+}
+
+.topbar-site__item-icon {
+  flex: none;
+  width: 15px;
+  height: 15px;
+}
+
 /* ===== Appearance (palette button) ===== */
 .topbar-appearance {
   position: relative;
@@ -1378,6 +1629,20 @@
 }
 
 :host-context([data-theme='dark']) {
+  .topbar-site__icon,
+  .topbar-site__caret {
+    color: #ede9fe;
+  }
+
+  .topbar-site__btn.is-scoped .topbar-site__icon {
+    color: #c4b5fd;
+  }
+
+  .topbar-site__menu button.is-active {
+    background: rgba(139, 92, 246, 0.22);
+    color: #ddd6fe;
+  }
+
   .topbar-appearance .email-btn.is-open {
     box-shadow: inset 0 0 0 2px #c4b5fd;
   }
@@ -1502,6 +1767,206 @@
 .notifications-empty { padding: 16px 12px; font-size: 0.75rem; }
 .notifications-desktop { padding: 7px 12px; font-size: 0.688rem; }
 
+/* ===== Date range (calendar button next to Site; same button and list style) ===== */
+.topbar-date__menu {
+  min-width: 210px;
+
+  ul {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+}
+
+.topbar-date__custom {
+  display: grid;
+  gap: 7px;
+  margin-top: 5px;
+  padding: 8px 6px 4px;
+  border-top: 1px solid #ece9f5;
+
+  label {
+    display: grid;
+    gap: 3px;
+    font-size: 0.719rem;
+    font-weight: 600;
+    color: #6b7280;
+  }
+
+  input {
+    height: 30px;
+    padding: 0 8px;
+    border: 1px solid #e5e7eb;
+    border-radius: 7px;
+    background: #fff;
+    color: #1f1147;
+    font: inherit;
+    font-size: 0.781rem;
+
+    &:focus {
+      outline: 0;
+      border-color: #a78bfa;
+      box-shadow: 0 0 0 3px rgba(124, 58, 237, 0.12);
+    }
+  }
+}
+
+.topbar-date__menu .topbar-date__apply {
+  justify-content: center;
+  padding: 0;
+  height: 30px;
+  border: 0;
+  border-radius: 7px;
+  background: linear-gradient(90deg, var(--kb-7c3aed, #7c3aed), var(--kb-6d28d9, #6d28d9));
+  color: #fff;
+  font: inherit;
+  font-size: 0.781rem;
+  font-weight: 600;
+  cursor: pointer;
+
+  &:disabled {
+    opacity: 0.5;
+    cursor: default;
+  }
+}
+
+:host-context([data-theme='dark']) {
+  .topbar-date__custom {
+    border-top-color: rgba(255, 255, 255, 0.1);
+
+    label {
+      color: rgba(237, 233, 254, 0.65);
+    }
+
+    input {
+      border-color: rgba(255, 255, 255, 0.14);
+      background: rgba(255, 255, 255, 0.06);
+      color: #fff;
+      color-scheme: dark;
+    }
+  }
+}
+
+/*
+ * Custom Range opens beside the list (on its right) instead of under it, so the dropdown stays short. The dropdown
+ * keeps its right edge under the calendar button, so it widens to the left and stays on screen.
+ */
+.topbar-date__menu.has-custom {
+  display: flex;
+  align-items: stretch;
+  min-width: 0;
+  width: max-content;
+
+  ul {
+    width: 170px;
+    flex: none;
+  }
+
+  .topbar-date__custom {
+    width: 200px;
+    flex: none;
+    align-content: start;
+    margin: 0 0 0 5px;
+    padding: 6px 4px 4px 11px;
+    border-top: 0;
+    border-left: 1px solid #ece9f5;
+  }
+}
+
+/* Apply keeps its purple on hover (the list's light hover background must not replace it) */
+.topbar-date__menu .topbar-date__apply:not(:disabled):hover {
+  background: linear-gradient(90deg, var(--kb-6d28d9, #6d28d9), #5b21b6);
+  color: #fff;
+}
+
+:host-context([data-theme='dark']) .topbar-date__menu.has-custom .topbar-date__custom {
+  border-left-color: rgba(255, 255, 255, 0.1);
+}
+
+/* ===== Live data pill (People360 style): pulsing dot while live, pause icon when paused ===== */
+.topbar-live {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 34px;
+  padding: 0 13px;
+  border: 0;
+  border-radius: 9px;
+  background: #ede9fe;
+  color: #6d28d9;
+  font: inherit;
+  font-size: 0.844rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.18s ease, color 0.18s ease;
+
+  &:hover {
+    background: #e4dcfd;
+  }
+
+  &:focus-visible {
+    outline: 0;
+    box-shadow: 0 0 0 3px rgba(124, 58, 237, 0.25);
+  }
+
+  &.is-paused {
+    background: #f3f4f6;
+    color: #6b7280;
+
+    &:hover {
+      background: #e5e7eb;
+    }
+  }
+}
+
+.topbar-live__dot {
+  position: relative;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: currentColor;
+
+  &::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: 50%;
+    background: currentColor;
+    animation: topbar-live-pulse 1.6s ease-out infinite;
+  }
+}
+
+.topbar-live__pause {
+  width: 12px;
+  height: 12px;
+}
+
+@keyframes topbar-live-pulse {
+  from { transform: scale(1); opacity: 0.6; }
+  to { transform: scale(2.6); opacity: 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .topbar-live__dot::after { animation: none; }
+}
+
+:host-context([data-theme='dark']) {
+  .topbar-live {
+    background: rgba(139, 92, 246, 0.2);
+    color: #ddd6fe;
+
+    &.is-paused {
+      background: rgba(255, 255, 255, 0.08);
+      color: rgba(237, 233, 254, 0.7);
+    }
+  }
+}
+
+@media (max-width: 900px) {
+  .topbar-live { padding: 0 10px; }
+}
+
 /*
  * Header controls keep their size when the header is short of room (icon buttons stay square, the account chip
  * keeps its width); only the search box gives up space.
@@ -1509,6 +1974,8 @@
 .email-btn,
 .notification-btn,
 .topbar-appearance,
+.topbar-site,
+.topbar-live,
 .admin-chip {
   flex-shrink: 0;
 }
@@ -1518,11 +1985,148 @@
   min-width: 140px;
 }
 
-/* Narrower windows: drop the extras before anything is squeezed (shortcut hint, account name) */
+/* Narrower windows: drop the extras before anything is squeezed (shortcut hint, Live text, account name) */
 @media (max-width: 1240px) {
   .topbar-search__kbd { display: none; }
 }
 
 @media (max-width: 1180px) {
+  .topbar-live { padding: 0 11px; }
+  .topbar-live__text { display: none; }
   .chip-text { display: none; }
+}
+
+/* Language dialog */
+.lang-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.lang-opt {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 10px 14px;
+  border: 1px solid #e5e7eb;
+  border-radius: 10px;
+  background: #fff;
+  font: inherit;
+  text-align: start;
+  color: #111827;
+  cursor: pointer;
+  strong {
+    display: block;
+    font-size: 0.9rem;
+    font-weight: 600;
+  }
+  small {
+    display: block;
+    margin-top: 2px;
+    font-size: 0.78rem;
+    color: #6b7280;
+  }
+  &:hover {
+    border-color: #c9c3f6;
+    background: #faf9ff;
+  }
+  &.is-on {
+    border-color: #4f2bd8;
+    background: #f3f0ff;
+    color: #4f2bd8;
+  }
+}
+
+/* People360 header: name + role beside the avatar (hidden on narrow screens), 62 px bar with the shared border colour */
+.user-meta {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  line-height: 1.2;
+  max-width: 150px;
+  text-align: start;
+
+  b {
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--p360-text, #12142b);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    max-width: 100%;
+  }
+
+  small {
+    font-size: 12px;
+    color: var(--p360-muted, #6b7090);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    max-width: 100%;
+  }
+}
+
+@media (max-width: 1350px) {
+  .user-meta {
+    display: none;
+  }
+}
+
+.topbar-shell {
+  border-bottom-color: #e6e7f0;
+}
+
+/* ---------- apps launcher (People360 .apps / .app-tile): 300px panel, 3 columns, gap 4 ---------- */
+.topbar-apps {
+  position: relative;
+  flex: none;
+}
+.topbar-apps .email-btn.is-open {
+  background: rgba(255, 255, 255, 0.2);
+}
+.topbar-apps__panel {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  z-index: 1600;
+  width: 300px;
+  max-height: min(70vh, 560px);
+  overflow-y: auto;
+  padding: 8px;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 4px;
+  border-radius: 14px;
+  background: #fff;
+  box-shadow: 0 0 0 1px #ece9f5, 0 14px 32px rgba(31, 17, 71, 0.16);
+}
+.topbar-apps__tile {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 6px;
+  padding: 12px 4px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: #6d28d9;
+  font: inherit;
+  font-size: 12px;
+  line-height: 1.25;
+  text-align: center;
+  cursor: pointer;
+}
+.topbar-apps__tile span {
+  color: #12142b;
+  overflow-wrap: anywhere;
+}
+.topbar-apps__tile:hover,
+.topbar-apps__tile:focus-visible {
+  background: #f5f3ff;
+  outline: none;
+}
+html[dir='rtl'] .topbar-apps__panel {
+  right: auto;
+  left: 0;
 }

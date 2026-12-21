@@ -1,0 +1,335 @@
+<div class="mk" (click)="menuFor.set(null)">
+  <mk-page-head [crumbs]="crumbs" title="Minimum / Reorder Level" [icon]="icons.Layers"
+    subtitle="Define and monitor minimum stock, reorder level (and max level) to ensure uninterrupted availability.">
+    <button class="btn btn-primary" type="button" (click)="openAdd()"><lucide-icon [img]="icons.Plus" [size]="18" />Set Reorder Level</button>
+    <button class="btn btn-accent-outline" type="button" (click)="fileInput.click()"><lucide-icon [img]="icons.Copy" [size]="18" />Import</button>
+    <button class="btn btn-accent-outline" type="button" (click)="exportCsv()"><lucide-icon [img]="icons.Download" [size]="18" />Export</button>
+    <button class="btn btn-accent-outline" type="button" (click)="openSettings()"><lucide-icon [img]="icons.Settings" [size]="18" />Settings</button>
+    <input #fileInput type="file" accept=".csv,text/csv" hidden (change)="importCsv(fileInput)" />
+  </mk-page-head>
+
+  <mk-kpis [items]="kpis()" />
+
+  <section class="card">
+    <div class="card-head">
+      <h2 class="card-title"><lucide-icon [img]="icons.Package" [size]="22" />Items with Reorder Level ({{ num(filtered().length) }})</h2>
+      <div class="toolbar filters">
+        <label class="search">
+          <lucide-icon [img]="icons.Search" [size]="16" />
+          <input type="search" placeholder="Search by item code, name or category..." aria-label="Search items"
+            [ngModel]="search()" (ngModelChange)="setFilter(search, $event)" />
+        </label>
+        <select class="select-sm" aria-label="Warehouse" [ngModel]="warehouseFilter()" (ngModelChange)="setFilter(warehouseFilter, $event)">
+          <option value="">All Warehouses</option>
+          @for (w of warehouses; track w) { <option [value]="w">{{ w }}</option> }
+        </select>
+        <select class="select-sm" aria-label="Category" [ngModel]="categoryFilter()" (ngModelChange)="setFilter(categoryFilter, $event)">
+          <option value="">All Categories</option>
+          @for (c of categories(); track c) { <option [value]="c">{{ c }}</option> }
+        </select>
+        <select class="select-sm" aria-label="Status" [ngModel]="statusFilter()" (ngModelChange)="setFilter(statusFilter, $event)">
+          <option value="">All Status</option>
+          @for (s of statuses; track s) { <option [value]="s">{{ s }}</option> }
+        </select>
+      </div>
+    </div>
+
+    <div class="table-scroll">
+      <table class="tbl">
+        <thead>
+          <tr>
+            <th><input type="checkbox" aria-label="Select all on page" [checked]="allOnPageChecked()" (change)="toggleAll()" /></th>
+            <th>#</th>
+            <th>Item Code</th>
+            <th>Item Name &amp; Specification</th>
+            <th>Category</th>
+            <th>Warehouse / Bin</th>
+            <th class="center">Current Stock</th>
+            <th class="center">Min. Level</th>
+            <th class="center">Reorder Level</th>
+            <th class="center">Max. Level</th>
+            <th>Status</th>
+            <th class="center">Action</th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (r of paged(); track r.id; let i = $index) {
+            <tr class="clickable" [class.selected]="r.id === selectedId()" (click)="select(r)">
+              <td><input type="checkbox" [attr.aria-label]="'Select ' + r.code" [checked]="checked().has(r.id)" (click)="$event.stopPropagation()" (change)="toggleCheck(r.id)" /></td>
+              <td>{{ (page() - 1) * pageSize() + i + 1 }}</td>
+              <td><span class="inline nowrap"><span class="thumb thumb--sm"><lucide-icon [img]="itemIcon(r.iconCode)" [size]="18" /></span>{{ r.code }}</span></td>
+              <td><strong>{{ r.name }}</strong><span class="cell-sub">{{ r.spec }}</span></td>
+              <td>{{ r.category }}</td>
+              <td class="nowrap">{{ r.warehouse }} / {{ r.bin }}</td>
+              <td class="center">{{ num(r.stock) }}</td>
+              <td class="center">{{ num(r.min) }}</td>
+              <td class="center">{{ num(r.reorder) }}</td>
+              <td class="center">{{ r.max === null ? '–' : num(r.max) }}</td>
+              <td><span [class]="statusClass(r) + ' st-wide'"><lucide-icon [img]="statusIcon(r)" [size]="15" />{{ statusOf(r) }}</span></td>
+              <td class="menu-cell actions" (click)="$event.stopPropagation()">
+                <button class="icon-btn" type="button" title="View" (click)="openView(r)"><lucide-icon [img]="icons.Eye" [size]="18" /></button>
+                <button class="icon-btn" type="button" title="Edit levels" (click)="edit(r)"><lucide-icon [img]="icons.Pencil" [size]="17" /></button>
+                <button class="icon-btn" type="button" title="More actions" [attr.aria-expanded]="menuFor() === r.id"
+                  (click)="menuFor.set(menuFor() === r.id ? null : r.id)"><lucide-icon [img]="icons.EllipsisVertical" [size]="18" /></button>
+                @if (menuFor() === r.id) {
+                  <div class="menu" role="menu">
+                    <button type="button" role="menuitem" (click)="openView(r)">View details</button>
+                    <button type="button" role="menuitem" (click)="edit(r)">Edit levels</button>
+                    <button type="button" role="menuitem" (click)="toggleBasket(r)">{{ basket().has(r.id) ? 'Remove from purchase request' : 'Add to purchase request' }}</button>
+                    <button type="button" role="menuitem" class="danger" (click)="remove(r)">Remove reorder level</button>
+                  </div>
+                }
+              </td>
+            </tr>
+          } @empty {
+            <tr><td colspan="12" class="empty">No items match the filters.</td></tr>
+          }
+        </tbody>
+      </table>
+    </div>
+
+    <div class="pager">
+      <span class="muted">
+        Showing {{ filtered().length ? (page() - 1) * pageSize() + 1 : 0 }}–{{ (page() - 1) * pageSize() + paged().length }} of {{ num(filtered().length) }}
+        @if (checked().size) { · {{ checked().size }} selected }
+      </span>
+      <div class="pages">
+        <button type="button" [disabled]="page() <= 1" (click)="goTo(page() - 1)" aria-label="Previous page">‹</button>
+        @for (p of pageNumbers(); track p) {
+          <button type="button" [class.on]="p === page()" (click)="goTo(p)">{{ p }}</button>
+        }
+        <button type="button" [disabled]="page() >= pageCount()" (click)="goTo(page() + 1)" aria-label="Next page">›</button>
+      </div>
+    </div>
+  </section>
+
+  <div class="row" style="grid-template-columns: 1fr 1fr 1.2fr">
+    <!-- Reorder settings for the selected row -->
+    <section class="card" #settingsCard>
+      <div class="card-head">
+        <h2 class="card-title"><lucide-icon [img]="icons.Settings" [size]="22" />Reorder Settings @if (selected(); as s) { ({{ s.code }}) }</h2>
+      </div>
+      @if (selected(); as s) {
+        <p class="card-sub">{{ s.name }} · {{ s.warehouse }} / {{ s.bin }} · Current stock {{ num(s.stock) }}</p>
+        <div class="level-grid">
+          <label class="field">
+            <span class="field-label">Minimum Level <span class="req">*</span></span>
+            <input class="control" type="number" min="0" [class.invalid]="levelErrors()['min']" [(ngModel)]="levelForm.min" />
+            @if (levelErrors()['min']; as m) { <span class="field-error">{{ m }}</span> }
+          </label>
+          <label class="field">
+            <span class="field-label">Reorder Level <span class="req">*</span></span>
+            <input class="control" type="number" min="0" [class.invalid]="levelErrors()['reorder']" [(ngModel)]="levelForm.reorder" />
+            @if (levelErrors()['reorder']; as m) { <span class="field-error">{{ m }}</span> }
+          </label>
+          <label class="field">
+            <span class="field-label">Maximum Level</span>
+            <input class="control" type="number" min="0" [class.invalid]="levelErrors()['max']" [(ngModel)]="levelForm.max" />
+            @if (levelErrors()['max']; as m) { <span class="field-error">{{ m }}</span> }
+          </label>
+          <label class="field">
+            <span class="field-label">Reorder Quantity <span class="req">*</span></span>
+            <input class="control" type="number" min="1" [class.invalid]="levelErrors()['reorderQty']" [(ngModel)]="levelForm.reorderQty" />
+            @if (levelErrors()['reorderQty']; as m) { <span class="field-error">{{ m }}</span> }
+          </label>
+          <label class="field">
+            <span class="field-label">Lead Time (Days)</span>
+            <input class="control" type="number" min="0" [class.invalid]="levelErrors()['leadTime']" [(ngModel)]="levelForm.leadTime" />
+            @if (levelErrors()['leadTime']; as m) { <span class="field-error">{{ m }}</span> }
+          </label>
+          <label class="field">
+            <span class="field-label">Reorder Method</span>
+            <select class="control" [(ngModel)]="levelForm.method">
+              @for (m of methods; track m) { <option [value]="m">{{ m }}</option> }
+            </select>
+          </label>
+        </div>
+        <div class="form-actions">
+          <button class="btn btn-outline" type="button" (click)="resetLevels()">Cancel</button>
+          <button class="btn btn-primary save" type="button" (click)="saveLevels()">Save</button>
+        </div>
+      } @else {
+        <p class="empty">Select an item in the table to edit its levels.</p>
+      }
+    </section>
+
+    <!-- Reorder suggestions -->
+    <section class="card suggest">
+      <div class="card-head">
+        <h2 class="card-title"><lucide-icon [img]="icons.ShoppingCart" [size]="22" />Reorder Suggestions ({{ suggestions().length }})</h2>
+      </div>
+      <div class="suggest-scroll">
+        <table class="tbl tbl-compact">
+          <thead><tr><th>#</th><th>Item Code</th><th class="center">Current</th><th class="center">Reorder Qty</th><th></th></tr></thead>
+          <tbody>
+            @for (r of suggestions(); track r.id; let i = $index) {
+              <tr class="clickable" [class.selected]="r.id === selectedId()" (click)="select(r)">
+                <td>{{ i + 1 }}</td>
+                <td><span [class]="'dot dot--' + (statusOf(r) === 'Below Minimum' ? 'red' : 'amber')"></span>{{ r.code }}</td>
+                <td class="center">{{ num(r.stock) }}</td>
+                <td class="center">{{ num(r.reorderQty) }}</td>
+                <td class="right">
+                  <button class="cart-btn" type="button" [class.on]="basket().has(r.id)" (click)="$event.stopPropagation(); toggleBasket(r)"
+                    [title]="basket().has(r.id) ? 'Remove from purchase request' : 'Add to purchase request'" [attr.aria-pressed]="basket().has(r.id)">
+                    <lucide-icon [img]="icons.ShoppingCart" [size]="16" />
+                  </button>
+                </td>
+              </tr>
+            } @empty {
+              <tr><td colspan="5" class="empty">All items are adequately stocked.</td></tr>
+            }
+          </tbody>
+        </table>
+      </div>
+      <button class="btn btn-accent-outline pr-btn" type="button" [disabled]="!prCount()" (click)="createPr()">
+        <lucide-icon [img]="icons.ShoppingCart" [size]="18" />Create Purchase Request ({{ prCount() }} Items)
+      </button>
+      @if (basket().size) { <p class="muted basket-note">{{ basket().size }} selected in basket · <button class="link" type="button" (click)="clearBasket()">Clear</button></p> }
+    </section>
+
+    <section class="card">
+      <div class="card-head"><h2 class="card-title"><lucide-icon [img]="icons.ChartColumn" [size]="22" />Stock vs Reorder Level</h2></div>
+      <ra-cartesian-chart [labels]="chartLabels()" [series]="chartSeries()" [showValues]="true" yTitle="Stock Quantity" [height]="250"
+        ariaLabel="Current stock against reorder and minimum levels" />
+    </section>
+  </div>
+
+  @if (drawer(); as d) {
+    <div class="backdrop" (click)="close()"></div>
+    <aside class="drawer" role="dialog" aria-modal="true" (click)="$event.stopPropagation()">
+      @switch (d) {
+        @case ('view') {
+          @if (viewing(); as r) {
+            <div class="drawer-head">
+              <span class="thumb thumb--sm"><lucide-icon [img]="itemIcon(r.iconCode)" [size]="18" /></span>
+              <h2 class="grow">{{ r.code }} · {{ r.name }}</h2>
+              <button class="icon-btn" type="button" aria-label="Close" (click)="close()"><lucide-icon [img]="icons.X" [size]="18" /></button>
+            </div>
+            <div class="drawer-body">
+              <span [class]="statusClass(r)" style="align-self:flex-start"><lucide-icon [img]="statusIcon(r)" [size]="15" />{{ statusOf(r) }}</span>
+              <dl class="kvs">
+                <dt>Specification</dt><dd>{{ r.spec }}</dd>
+                <dt>Category</dt><dd>{{ r.category }}</dd>
+                <dt>Warehouse / Bin</dt><dd>{{ r.warehouse }} / {{ r.bin }}</dd>
+                <dt>Current Stock</dt><dd>{{ num(r.stock) }}</dd>
+                <dt>Minimum Level</dt><dd>{{ num(r.min) }}</dd>
+                <dt>Reorder Level</dt><dd>{{ num(r.reorder) }}</dd>
+                <dt>Maximum Level</dt><dd>{{ r.max === null ? '–' : num(r.max) }}</dd>
+                <dt>Reorder Quantity</dt><dd>{{ num(r.reorderQty) }}</dd>
+                <dt>Lead Time</dt><dd>{{ r.leadTime === null ? '–' : r.leadTime + ' days' }}</dd>
+                <dt>Reorder Method</dt><dd>{{ r.method }}</dd>
+              </dl>
+            </div>
+            <div class="drawer-foot">
+              <button class="btn btn-outline" type="button" (click)="toggleBasket(r)">{{ basket().has(r.id) ? 'Remove from PR' : 'Add to PR' }}</button>
+              <button class="btn btn-primary" type="button" (click)="close(); edit(r)">Edit Levels</button>
+            </div>
+          }
+        }
+
+        @case ('settings') {
+          <div class="drawer-head">
+            <h2 class="grow">Reorder Settings</h2>
+            <button class="icon-btn" type="button" aria-label="Close" (click)="close()"><lucide-icon [img]="icons.X" [size]="18" /></button>
+          </div>
+          <div class="drawer-body">
+            <div class="form-grid">
+              <label class="field">
+                <span class="field-label">Default Lead Time (Days)</span>
+                <input class="control" type="number" min="0" [(ngModel)]="prefsForm.leadTime" />
+              </label>
+              <label class="field">
+                <span class="field-label">Default Reorder Method</span>
+                <select class="control" [(ngModel)]="prefsForm.method">
+                  @for (m of methods; track m) { <option [value]="m">{{ m }}</option> }
+                </select>
+              </label>
+              <label class="field">
+                <span class="field-label">Rows per page</span>
+                <select class="control" [(ngModel)]="prefsForm.pageSize">
+                  @for (n of [5, 10, 25, 50]; track n) { <option [ngValue]="n">{{ n }}</option> }
+                </select>
+              </label>
+            </div>
+          </div>
+          <div class="drawer-foot">
+            <button class="btn btn-outline" type="button" (click)="openSettings()">Cancel</button>
+            <button class="btn btn-primary" type="button" (click)="savePrefs()">Save</button>
+          </div>
+        }
+
+        @default {
+          <div class="drawer-head">
+            <h2 class="grow">Set Reorder Level</h2>
+            <button class="icon-btn" type="button" aria-label="Close" (click)="close()"><lucide-icon [img]="icons.X" [size]="18" /></button>
+          </div>
+          <div class="drawer-body">
+            <p class="note">If the item already has a level in the chosen warehouse, it is updated; otherwise a new row is added.</p>
+            <div class="form-grid">
+              <label class="field span-2">
+                <span class="field-label">Item <span class="req">*</span></span>
+                <select class="control" [class.invalid]="addErrors()['code']" [(ngModel)]="addForm.code">
+                  <option value="">Select item</option>
+                  @for (c of catalog; track c.code) { <option [value]="c.code">{{ c.code }} · {{ c.name }}</option> }
+                </select>
+                @if (addErrors()['code']; as m) { <span class="field-error">{{ m }}</span> }
+              </label>
+              <label class="field">
+                <span class="field-label">Warehouse <span class="req">*</span></span>
+                <select class="control" [(ngModel)]="addForm.warehouse">
+                  @for (w of warehouses; track w) { <option [value]="w">{{ w }}</option> }
+                </select>
+              </label>
+              <label class="field">
+                <span class="field-label">Bin <span class="req">*</span></span>
+                <input class="control" placeholder="A-01-01" [class.invalid]="addErrors()['bin']" [(ngModel)]="addForm.bin" />
+                @if (addErrors()['bin']; as m) { <span class="field-error">{{ m }}</span> }
+              </label>
+              <label class="field">
+                <span class="field-label">Current Stock <span class="req">*</span></span>
+                <input class="control" type="number" min="0" [class.invalid]="addErrors()['stock']" [(ngModel)]="addForm.stock" />
+                @if (addErrors()['stock']; as m) { <span class="field-error">{{ m }}</span> }
+              </label>
+              <label class="field">
+                <span class="field-label">Minimum Level <span class="req">*</span></span>
+                <input class="control" type="number" min="0" [class.invalid]="addErrors()['min']" [(ngModel)]="addForm.min" />
+                @if (addErrors()['min']; as m) { <span class="field-error">{{ m }}</span> }
+              </label>
+              <label class="field">
+                <span class="field-label">Reorder Level <span class="req">*</span></span>
+                <input class="control" type="number" min="0" [class.invalid]="addErrors()['reorder']" [(ngModel)]="addForm.reorder" />
+                @if (addErrors()['reorder']; as m) { <span class="field-error">{{ m }}</span> }
+              </label>
+              <label class="field">
+                <span class="field-label">Maximum Level</span>
+                <input class="control" type="number" min="0" [class.invalid]="addErrors()['max']" [(ngModel)]="addForm.max" />
+                @if (addErrors()['max']; as m) { <span class="field-error">{{ m }}</span> }
+              </label>
+              <label class="field">
+                <span class="field-label">Reorder Quantity <span class="req">*</span></span>
+                <input class="control" type="number" min="1" [class.invalid]="addErrors()['reorderQty']" [(ngModel)]="addForm.reorderQty" />
+                @if (addErrors()['reorderQty']; as m) { <span class="field-error">{{ m }}</span> }
+              </label>
+              <label class="field">
+                <span class="field-label">Lead Time (Days)</span>
+                <input class="control" type="number" min="0" [(ngModel)]="addForm.leadTime" />
+              </label>
+              <label class="field">
+                <span class="field-label">Reorder Method</span>
+                <select class="control" [(ngModel)]="addForm.method">
+                  @for (m of methods; track m) { <option [value]="m">{{ m }}</option> }
+                </select>
+              </label>
+            </div>
+          </div>
+          <div class="drawer-foot">
+            <button class="btn btn-outline" type="button" (click)="openAdd()">Cancel</button>
+            <button class="btn btn-primary" type="button" (click)="saveAdd()">Save Reorder Level</button>
+          </div>
+        }
+      }
+    </aside>
+  }
+
+  <mk-toast />
+</div>

@@ -76,7 +76,16 @@
 .loc-list button:hover { background: var(--rl-accent-soft); }
 .loc-list small { display: block; color: var(--rl-muted); }
 .loc-list lucide-icon { color: var(--rl-accent); }
-.toast { position: fixed; right: 24px; bottom: 24px; z-index: 10002; max-width: 440px; padding: 12px 18px; border-radius: 8px; background: #1f2937; color: #fff; font-size: 0.813rem; box-shadow: 0 12px 30px rgba(15, 23, 42, 0.25); }
+.loc-row { display: flex; align-items: center; gap: 4px; border-radius: 8px; }
+.loc-row:hover { background: var(--rl-accent-soft); }
+.loc-list .loc-row > button:first-child { flex: 1 1 auto; min-width: 0; }
+.loc-list .loc-row > button:first-child:hover { background: none; }
+.loc-list .loc-act { flex: none; justify-content: center; width: 34px; height: 34px; padding: 0; border: 1px solid transparent; }
+.loc-list .loc-act:hover { border-color: var(--rl-accent); background: #fff; }
+.loc-list .loc-act--signal lucide-icon { color: #d97706; }
+.loc-list .loc-act--signal:hover { border-color: #f59e0b; }
+.loc-list .loc-act:focus-visible { outline: 2px solid var(--rl-accent); outline-offset: 1px; }
+.toast { position: fixed; right: 24px; bottom: 24px; z-index: 10002; max-width: 440px; padding: 12px 18px; border-radius: 8px; background: #1f2937; color: #fff; font-size: 13px; box-shadow: 0 12px 30px rgba(15, 23, 42, 0.25); }
 
 @media (max-width: 1400px) {
   .list-wrap { max-height: 300px; }

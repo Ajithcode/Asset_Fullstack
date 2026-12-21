@@ -1,0 +1,314 @@
+<div class="mk">
+  <mk-page-head [crumbs]="crumbs" title="Reservation" [icon]="CalendarCheck" subtitle="Reserve inventory items for a specific period, project or work order.">
+    <button type="button" class="btn btn-primary" (click)="newReservation()"><lucide-icon [img]="Plus" [size]="18" />New Reservation</button>
+    <button type="button" class="btn btn-accent-outline" (click)="importFile.click()"><lucide-icon [img]="Upload" [size]="18" />Import</button>
+    <input #importFile type="file" accept=".csv,text/csv" hidden (change)="importCsv($event)" />
+    <button type="button" class="btn btn-accent-outline" (click)="exportCsv()"><lucide-icon [img]="Download" [size]="18" />Export</button>
+    <button type="button" class="btn btn-accent-outline" (click)="settingsOpen.set(true)"><lucide-icon [img]="Settings" [size]="18" />Settings</button>
+  </mk-page-head>
+
+  <div class="row" style="grid-template-columns: minmax(0, 2.9fr) minmax(280px, 1fr)">
+    <div class="stack">
+      <!-- Reservation details -->
+      <section class="card">
+        <div class="card-head">
+          <h2 class="card-title"><lucide-icon [img]="CalendarCheck" [size]="22" />Reservation Details</h2>
+          <div class="inline">
+            <span [class]="'status status--' + statusTone()"><lucide-icon [img]="statusIcon()" [size]="15" />{{ status() }}</span>
+            <div class="kebab">
+              <button type="button" class="icon-btn" aria-label="More actions" (click)="$event.stopPropagation(); menuOpen.set(!menuOpen())"><lucide-icon [img]="EllipsisVertical" [size]="18" /></button>
+              @if (menuOpen()) {
+                <div class="menu" role="menu">
+                  @if (status() === 'Pending Approval') { <button type="button" (click)="approve()">Approve reservation</button> }
+                  @if (status() === 'Approved') { <button type="button" (click)="issueMaterials()">Issue Materials</button> }
+                  @if (status() === 'Draft') { <button type="button" (click)="submit()">Submit for approval</button> }
+                  <button type="button" (click)="exportCsv()">Export items</button>
+                  <button type="button" (click)="newReservation()">New reservation</button>
+                </div>
+              }
+            </div>
+          </div>
+        </div>
+
+        <div class="rsv-form">
+          <label class="field">
+            <span class="field-label"><span class="req">*</span> Reservation No.</span>
+            <input class="control" [ngModel]="form.no" readonly />
+          </label>
+          <label class="field">
+            <span class="field-label"><span class="req">*</span> Reservation Date</span>
+            <input class="control" type="date" [(ngModel)]="form.date" [disabled]="locked()" [class.invalid]="errors().date" (ngModelChange)="clearError('date')" />
+            @if (errors().date; as e) { <span class="field-error">{{ e }}</span> }
+          </label>
+          <label class="field">
+            <span class="field-label"><span class="req">*</span> Reservation Type</span>
+            <select class="control" [(ngModel)]="form.type" [disabled]="locked()" [class.invalid]="errors().type" (ngModelChange)="clearError('type')">
+              <option value="">Select type</option>
+              @for (t of types; track t) { <option [value]="t">{{ t }}</option> }
+            </select>
+            @if (errors().type; as e) { <span class="field-error">{{ e }}</span> }
+          </label>
+          <label class="field">
+            <span class="field-label"><span class="req">*</span> Required From</span>
+            <input class="control" type="date" [(ngModel)]="form.from" [disabled]="locked()" [class.invalid]="errors().from" (ngModelChange)="rangeChanged('from')" />
+            @if (errors().from; as e) { <span class="field-error">{{ e }}</span> }
+          </label>
+          <label class="field">
+            <span class="field-label"><span class="req">*</span> Required To</span>
+            <input class="control" type="date" [(ngModel)]="form.to" [min]="form.from" [disabled]="locked()" [class.invalid]="errors().to" (ngModelChange)="rangeChanged('to')" />
+            @if (errors().to; as e) { <span class="field-error">{{ e }}</span> }
+          </label>
+        </div>
+        <div class="rsv-form rsv-form--2">
+          <label class="field">
+            <span class="field-label"><span class="req">*</span> Requested By</span>
+            <div class="input-icon">
+              <lucide-icon [img]="User" [size]="16" />
+              <input class="control" [(ngModel)]="form.requestedBy" [disabled]="locked()" [class.invalid]="errors().requestedBy" (ngModelChange)="clearError('requestedBy')" placeholder="Name" />
+            </div>
+            @if (errors().requestedBy; as e) { <span class="field-error">{{ e }}</span> }
+          </label>
+          <label class="field">
+            <span class="field-label">Department</span>
+            <select class="control" [(ngModel)]="form.department" [disabled]="locked()">
+              <option value="">Select department</option>
+              @for (d of departments; track d) { <option [value]="d">{{ d }}</option> }
+            </select>
+          </label>
+          <label class="field">
+            <span class="field-label">Project / Work Order</span>
+            <select class="control" [(ngModel)]="form.project" [disabled]="locked()">
+              <option value="">None</option>
+              @for (p of projects; track p) { <option [value]="p">{{ p }}</option> }
+            </select>
+          </label>
+          <label class="field">
+            <span class="field-label"><span class="req">*</span> Warehouse / Store</span>
+            <div class="input-icon">
+              <lucide-icon [img]="Warehouse" [size]="16" />
+              <select class="control" [(ngModel)]="form.warehouse" [disabled]="locked()" [class.invalid]="errors().warehouse" (ngModelChange)="clearError('warehouse')">
+                <option value="">Select warehouse</option>
+                @for (w of warehouses; track w) { <option [value]="w">{{ w }}</option> }
+              </select>
+            </div>
+            @if (errors().warehouse; as e) { <span class="field-error">{{ e }}</span> }
+          </label>
+        </div>
+        <label class="field purpose">
+          <span class="field-label">Purpose / Remarks</span>
+          <textarea class="control" rows="2" [(ngModel)]="form.purpose" [disabled]="locked()" placeholder="Why are these items being reserved?"></textarea>
+        </label>
+      </section>
+
+      <!-- Reserved items -->
+      <section class="card">
+        <div class="card-head">
+          <h2 class="card-title"><lucide-icon [img]="Package" [size]="22" />Reserved Items ({{ items().length }})</h2>
+          <div class="inline">
+            @if (checked().size && !locked()) {
+              <button type="button" class="btn btn-sm btn-outline" (click)="removeChecked()"><lucide-icon [img]="Trash2" [size]="15" />Remove ({{ checked().size }})</button>
+            }
+            <button type="button" class="btn btn-sm btn-accent-outline" [disabled]="locked()" (click)="openAdd()"><lucide-icon [img]="Plus" [size]="16" />Add Items</button>
+            <button type="button" class="btn btn-sm btn-accent-outline" [disabled]="locked()" (click)="scanOpen.set(!scanOpen())"><lucide-icon [img]="Barcode" [size]="16" />Scan Barcode</button>
+          </div>
+        </div>
+
+        @if (scanOpen() && !locked()) {
+          <div class="toolbar scan">
+            <label class="search">
+              <lucide-icon [img]="Barcode" [size]="16" />
+              <input type="text" placeholder="Scan or type item code, then press Enter" aria-label="Barcode" [(ngModel)]="scanCode" (keydown.enter)="scan()" />
+            </label>
+            <button type="button" class="btn btn-sm btn-primary" (click)="scan()">Add</button>
+            <button type="button" class="btn btn-sm btn-outline" (click)="scanOpen.set(false)">Close</button>
+          </div>
+        }
+
+        <div class="table-scroll">
+          <table class="tbl">
+            <thead>
+              <tr>
+                <th><input type="checkbox" aria-label="Select all items" [checked]="allChecked()" (change)="toggleAll()" /></th>
+                <th>#</th><th>Item Code</th><th>Item Name &amp; Specification</th><th>UoM</th><th class="num">Available Qty</th>
+                <th class="center">Reserve Qty</th><th>From</th><th>To</th><th>Status</th>
+                @if (!locked()) { <th></th> }
+              </tr>
+            </thead>
+            <tbody>
+              @for (l of items(); track l.code; let i = $index) {
+                <tr class="clickable" [class.selected]="l.code === selected()?.code" (click)="selectedCode.set(l.code)">
+                  <td (click)="$event.stopPropagation()"><input type="checkbox" [attr.aria-label]="'Select ' + l.code" [checked]="checked().has(l.code)" (change)="toggleRow(l.code)" /></td>
+                  <td>{{ i + 1 }}</td>
+                  <td><div class="inline nowrap"><span class="thumb thumb--sm"><lucide-icon [img]="itemIcon(l.code)" [size]="18" /></span>{{ l.code }}</div></td>
+                  <td><strong>{{ l.name }}</strong><span class="cell-sub">{{ l.spec }}</span></td>
+                  <td>{{ l.uom }}</td>
+                  <td class="num">{{ num(l.onHand - l.reserveQty) }}</td>
+                  <td class="center" (click)="$event.stopPropagation(); selectedCode.set(l.code)">
+                    <div class="stepper">
+                      <input type="number" min="1" [max]="l.onHand" [value]="l.reserveQty" [disabled]="locked()" [attr.aria-label]="'Reserve quantity for ' + l.code" (change)="typeQty(l, $event)" />
+                      <span class="stepper-btns">
+                        <button type="button" aria-label="Increase" [disabled]="locked()" (click)="stepQty(l, 1)"><lucide-icon [img]="ChevronUp" [size]="13" /></button>
+                        <button type="button" aria-label="Decrease" [disabled]="locked()" (click)="stepQty(l, -1)"><lucide-icon [img]="ChevronDown" [size]="13" /></button>
+                      </span>
+                    </div>
+                  </td>
+                  <td class="nowrap">{{ dateText(form.from) }}</td>
+                  <td class="nowrap">{{ dateText(form.to) }}</td>
+                  <td><span class="pill" [class.pill--purple]="lineStatus() === 'Reserved'" [class.pill--amber]="lineStatus() === 'Pending'" [class.pill--blue]="lineStatus() === 'Issued'">{{ lineStatus() }}</span></td>
+                  @if (!locked()) {
+                    <td><button type="button" class="icon-btn del" [attr.aria-label]="'Remove ' + l.code" (click)="$event.stopPropagation(); removeLine(l.code)"><lucide-icon [img]="Trash2" [size]="17" /></button></td>
+                  }
+                </tr>
+              } @empty {
+                <tr><td colspan="11" class="empty">No items yet. Use Add Items or Scan Barcode.</td></tr>
+              }
+            </tbody>
+          </table>
+        </div>
+        @if (errors().items; as e) { <p class="field-error items-error">{{ e }}</p> }
+      </section>
+
+      <div class="row" style="grid-template-columns: minmax(0, 1fr) minmax(0, 1fr)">
+        <section class="card">
+          <div class="card-head"><h2 class="card-title"><lucide-icon [img]="Workflow" [size]="22" />Approval Workflow</h2></div>
+          <mk-timeline [steps]="steps()" />
+        </section>
+
+        <section class="card">
+          <div class="card-head">
+            <h2 class="card-title"><lucide-icon [img]="Paperclip" [size]="22" />Attachments ({{ attachments().length }})</h2>
+            <button type="button" class="btn btn-sm btn-accent-outline" (click)="attachFile.click()"><lucide-icon [img]="Plus" [size]="16" />Add</button>
+            <input #attachFile type="file" multiple hidden (change)="attach($event)" />
+          </div>
+          <ul class="files">
+            @for (a of attachments(); track a.name) {
+              <li>
+                <lucide-icon class="file-ico" [img]="FileText" [size]="22" />
+                <span class="grow file-name">{{ a.name }}</span>
+                <span class="muted nowrap">{{ sizeText(a.sizeKb) }}</span>
+                <button type="button" class="icon-btn" [attr.aria-label]="'Download ' + a.name" (click)="downloadAttachment(a)"><lucide-icon [img]="Download" [size]="18" /></button>
+                <button type="button" class="icon-btn del" [attr.aria-label]="'Remove ' + a.name" (click)="removeAttachment(a)"><lucide-icon [img]="X" [size]="16" /></button>
+              </li>
+            } @empty {
+              <li class="muted">No attachments.</li>
+            }
+          </ul>
+        </section>
+      </div>
+
+      @if (status() === 'Draft') {
+        <div class="foot-actions">
+          <button type="button" class="btn btn-accent-outline btn-lg" (click)="saveDraft()"><lucide-icon [img]="Save" [size]="20" />Save Draft</button>
+          <button type="button" class="btn btn-primary btn-lg" (click)="submit()"><lucide-icon [img]="Send" [size]="20" />Submit Reservation</button>
+          <button type="button" class="btn btn-accent-outline btn-lg" (click)="cancel()"><lucide-icon [img]="X" [size]="20" />Cancel</button>
+        </div>
+      }
+    </div>
+
+    <!-- Right column -->
+    <div class="stack">
+      <section class="card">
+        <div class="card-head"><h2 class="card-title"><lucide-icon [img]="ChartNoAxesColumn" [size]="22" />Reservation Summary</h2></div>
+        <div class="sum">
+          <div class="sum-row"><span>Total Items</span><strong>{{ items().length }}</strong></div>
+          <div class="sum-row"><span>Total Reserve Qty</span><strong>{{ num(totalQty()) }}</strong></div>
+          <div class="sum-row"><span>Reservation Period</span><strong>{{ period() }}</strong></div>
+          <div class="sum-row sum-status"><span>Status</span><strong>{{ status() }}</strong></div>
+        </div>
+      </section>
+
+      <section class="card">
+        <div class="card-head"><h2 class="card-title"><lucide-icon [img]="PackageCheck" [size]="22" />Item Availability (Selected Item)</h2></div>
+        @if (selected(); as l) {
+          <div class="sel-item"><lucide-icon [img]="itemIcon(l.code)" [size]="20" /><strong>{{ l.code }} – {{ l.name }}</strong></div>
+          @if (availability(); as a) {
+            <div class="avail">
+              <div class="avail-box good"><span>Available</span><strong>{{ num(a.available) }} {{ l.uom }}</strong></div>
+              <div class="avail-box res"><span>Reserved</span><strong>{{ num(a.reserved) }} {{ l.uom }}</strong></div>
+              <div class="avail-box order"><span>On Order</span><strong>{{ num(a.onOrder) }} {{ l.uom }}</strong></div>
+            </div>
+          }
+        } @else {
+          <p class="muted">Select an item in Reserved Items.</p>
+        }
+      </section>
+
+      <section class="card">
+        <div class="card-head"><h2 class="card-title"><lucide-icon [img]="Calendar" [size]="22" />Availability Calendar</h2></div>
+        <div class="between cal-head">
+          <strong>{{ selected()?.code || '–' }}</strong>
+          <div class="inline">
+            <button type="button" class="icon-btn" aria-label="Previous month" (click)="shiftMonth(-1)"><lucide-icon [img]="ChevronLeft" [size]="18" /></button>
+            <strong class="cal-month">{{ calLabel() }}</strong>
+            <button type="button" class="icon-btn" aria-label="Next month" (click)="shiftMonth(1)"><lucide-icon [img]="ChevronRight" [size]="18" /></button>
+          </div>
+        </div>
+        <div class="cal">
+          @for (d of calendarDays(); track d.iso) {
+            <span class="cal-day" [class]="'cal-day cal-day--' + d.state" [attr.title]="d.iso + ' – ' + (d.state === 'na' ? 'Not available' : d.state)">
+              <strong>{{ d.day }}</strong><small>{{ d.weekday }}</small>
+            </span>
+          }
+        </div>
+        <div class="legend">
+          <span><i class="cal-day--reserved"></i>Reserved</span>
+          <span><i class="cal-day--available"></i>Available</span>
+          <span><i class="cal-day--na"></i>Not Available</span>
+        </div>
+      </section>
+    </div>
+  </div>
+</div>
+
+<!-- Add items drawer -->
+@if (addOpen()) {
+  <div class="backdrop" (click)="addOpen.set(false)"></div>
+  <aside class="drawer" role="dialog" aria-label="Add items">
+    <div class="drawer-head"><h2 class="grow">Add Items</h2><button type="button" class="icon-btn" aria-label="Close" (click)="addOpen.set(false)"><lucide-icon [img]="X" [size]="18" /></button></div>
+    <div class="drawer-body">
+      <label class="search">
+        <lucide-icon [img]="Search" [size]="16" />
+        <input type="search" placeholder="Search code, name or category" aria-label="Search catalog" [ngModel]="addQuery()" (ngModelChange)="addQuery.set($event)" />
+      </label>
+      <table class="tbl">
+        <thead><tr><th></th><th>Item</th><th>UoM</th><th class="num">Available</th></tr></thead>
+        <tbody>
+          @for (c of catalogChoices(); track c.code) {
+            <tr class="clickable" [class.selected]="addPicked().has(c.code)" (click)="togglePick(c.code)">
+              <td><input type="checkbox" [checked]="addPicked().has(c.code)" [attr.aria-label]="'Pick ' + c.code" (click)="$event.stopPropagation()" (change)="togglePick(c.code)" /></td>
+              <td><div class="inline"><span class="thumb thumb--sm"><lucide-icon [img]="c.icon" [size]="18" /></span><span><strong>{{ c.name }}</strong><span class="cell-sub">{{ c.code }} · {{ c.category }}</span></span></div></td>
+              <td>{{ c.uom }}</td>
+              <td class="num">{{ num(freeStock(c.code)) }}</td>
+            </tr>
+          } @empty {
+            <tr><td colspan="4" class="empty">No more catalog items match.</td></tr>
+          }
+        </tbody>
+      </table>
+    </div>
+    <div class="drawer-foot">
+      <button type="button" class="btn btn-outline" (click)="addOpen.set(false)">Cancel</button>
+      <button type="button" class="btn btn-primary" [disabled]="!addPicked().size" (click)="addSelected()">Add {{ addPicked().size || '' }} Item(s)</button>
+    </div>
+  </aside>
+}
+
+<!-- Settings drawer -->
+@if (settingsOpen()) {
+  <div class="backdrop" (click)="settingsOpen.set(false)"></div>
+  <aside class="drawer drawer--narrow" role="dialog" aria-label="Reservation settings">
+    <div class="drawer-head"><lucide-icon [img]="Settings" [size]="20" /><h2 class="grow">Reservation Settings</h2><button type="button" class="icon-btn" aria-label="Close" (click)="settingsOpen.set(false)"><lucide-icon [img]="X" [size]="18" /></button></div>
+    <div class="drawer-body">
+      <label class="switch"><input type="checkbox" [ngModel]="requireApproval()" (ngModelChange)="requireApproval.set($event)" /><span class="track"></span>Require approval</label>
+      <p class="muted">When off, submitted reservations are approved immediately.</p>
+      <label class="field">
+        <span class="field-label">Default reservation length (days)</span>
+        <input class="control" type="number" min="1" [(ngModel)]="defaultDays" />
+        <span class="field-hint">Used for Required To on a new reservation.</span>
+      </label>
+    </div>
+    <div class="drawer-foot"><button type="button" class="btn btn-primary" (click)="saveSettings()">Save</button></div>
+  </aside>
+}
+
+<mk-toast />

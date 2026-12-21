@@ -26,8 +26,8 @@
   <section *ngIf="submitted as s" class="card panel usc-done">
     <span class="usc-done-icon"><lucide-icon [img]="icons.CircleCheck" [size]="34"></lucide-icon></span>
     <h2>{{ s.state === 'Approved' ? 'Status & condition updated' : 'Submitted for approval' }}</h2>
-    <p *ngIf="s.state === 'Approved'">{{ s.changeNumber }}: {{ s.assetTag }} is now <strong>{{ s.newStatus }}</strong> with <strong>{{ s.newCondition }}</strong> condition. No approval was needed for a re-assessment.</p>
-    <p *ngIf="s.state !== 'Approved'">{{ s.changeNumber }} for {{ s.assetTag }} ({{ s.previousStatus || '-' }} → {{ s.newStatus }}, {{ s.previousCondition || '-' }} → {{ s.newCondition }}) is waiting for
+    <p *ngIf="s.state === 'Approved'">{{ s.changeNumber }}: {{ s.assetTag }} is now <strong>{{ s.newStatus || s.previousStatus }}</strong> with <strong>{{ s.newCondition || s.previousCondition }}</strong> condition. No approval was needed (not a high-impact change).</p>
+    <p *ngIf="s.state !== 'Approved'">{{ s.changeNumber }} for {{ s.assetTag }} ({{ s.previousStatus || '-' }} → {{ s.newStatus || 'no change' }}, {{ s.previousCondition || '-' }} → {{ s.newCondition || 'no change' }}) is waiting for
       <strong>Level 1 – {{ s.approvals[0]?.role }}</strong>. The asset keeps its current status until every level approves.</p>
     <div class="usc-done-actions">
       <button type="button" class="btn btn-outline" (click)="newUpdate()">Update Another Asset</button>
@@ -134,17 +134,18 @@
                   <input id="usc-cur-status" class="control" [value]="asset?.status || '-'" readonly tabindex="-1" />
                 </div>
                 <div class="usc-row">
-                  <label for="usc-new-status">New Status <em>*</em></label>
+                  <label for="usc-new-status">New Status</label>
                   <div>
                     <select id="usc-new-status" class="control" [class.is-invalid]="errors.newStatus" [(ngModel)]="form.newStatus" (ngModelChange)="onStatusChange()">
-                      <option value="" disabled>Select status</option>
-                      <option *ngFor="let s of statuses" [value]="s">{{ s }}</option>
+                      <option value="">No status change</option>
+                      <!-- Status Transition Rules: only the statuses the current one may change to -->
+                      <option *ngFor="let s of allowedStatuses" [value]="s">{{ s }}{{ s === asset?.status ? ' (current)' : '' }}</option>
                     </select>
                     <small *ngIf="errors.newStatus" class="form-error">{{ errors.newStatus }}</small>
                   </div>
                 </div>
                 <div class="usc-stack">
-                  <label for="usc-eff-date">Status Effective From <em>*</em></label>
+                  <label for="usc-eff-date">Status Effective From <em *ngIf="form.newStatus">*</em></label>
                   <div class="usc-datetime">
                     <input id="usc-eff-date" type="date" class="control" [class.is-invalid]="errors.effectiveDate" [(ngModel)]="form.effectiveDate" (ngModelChange)="clearError('effectiveDate')" />
                     <input type="time" class="control" aria-label="Status effective time" [class.is-invalid]="errors.effectiveTime" [(ngModel)]="form.effectiveTime" (ngModelChange)="clearError('effectiveTime')" />
@@ -160,17 +161,17 @@
                   <input id="usc-cur-cond" class="control" [value]="asset?.condition || '-'" readonly tabindex="-1" />
                 </div>
                 <div class="usc-row">
-                  <label for="usc-new-cond">New Condition <em>*</em></label>
+                  <label for="usc-new-cond">New Condition</label>
                   <div>
                     <select id="usc-new-cond" class="control" [class.is-invalid]="errors.newCondition" [(ngModel)]="form.newCondition" (ngModelChange)="clearError('newCondition')">
-                      <option value="" disabled>Select condition</option>
+                      <option value="">No condition reassessment</option>
                       <option *ngFor="let c of conditions" [value]="c">{{ c }}</option>
                     </select>
                     <small *ngIf="errors.newCondition" class="form-error">{{ errors.newCondition }}</small>
                   </div>
                 </div>
                 <div class="usc-stack">
-                  <label for="usc-ass-date">Condition Assessment Date <em>*</em></label>
+                  <label for="usc-ass-date">Condition Assessment Date <em *ngIf="form.newCondition">*</em></label>
                   <div class="usc-datetime">
                     <input id="usc-ass-date" type="date" class="control" [class.is-invalid]="errors.assessmentDate" [(ngModel)]="form.assessmentDate" (ngModelChange)="clearError('assessmentDate')" />
                     <input type="time" class="control" aria-label="Condition assessment time" [class.is-invalid]="errors.assessmentTime" [(ngModel)]="form.assessmentTime" (ngModelChange)="clearError('assessmentTime')" />
@@ -188,7 +189,7 @@
             </header>
             <div class="usc-grid-3">
               <div class="field">
-                <label class="field-label" for="usc-reason">Reason / Failure Code <em>*</em></label>
+                <label class="field-label" for="usc-reason">Reason / Failure Code <em *ngIf="form.newStatus">*</em></label>
                 <select id="usc-reason" class="control" [class.is-invalid]="errors.reasonCode" [(ngModel)]="form.reasonCode" (ngModelChange)="clearError('reasonCode')">
                   <option value="" disabled>{{ form.newStatus ? 'Select reason' : 'Select new status first, or any reason' }}</option>
                   <optgroup [label]="form.newStatus ? 'Reasons for ' + form.newStatus : 'Reasons'">
@@ -201,7 +202,7 @@
                 <small *ngIf="errors.reasonCode" class="form-error">{{ errors.reasonCode }}</small>
               </div>
               <div class="field">
-                <label class="field-label" for="usc-method">Assessment Method <em>*</em></label>
+                <label class="field-label" for="usc-method">Assessment Method <em *ngIf="form.newCondition">*</em></label>
                 <select id="usc-method" class="control" [class.is-invalid]="errors.assessmentMethod" [(ngModel)]="form.assessmentMethod" (ngModelChange)="clearError('assessmentMethod')">
                   <option value="" disabled>Select method</option>
                   <optgroup [label]="form.assessmentSource ? 'Methods for ' + form.assessmentSource : 'Methods'">
@@ -214,7 +215,7 @@
                 <small *ngIf="errors.assessmentMethod" class="form-error">{{ errors.assessmentMethod }}</small>
               </div>
               <div class="field">
-                <label class="field-label" for="usc-source">Assessment Source <em>*</em></label>
+                <label class="field-label" for="usc-source">Assessment Source <em *ngIf="form.newCondition">*</em></label>
                 <select id="usc-source" class="control" [class.is-invalid]="errors.assessmentSource" [(ngModel)]="form.assessmentSource" (ngModelChange)="onSourceChange()">
                   <option value="" disabled>Select source</option>
                   <option *ngFor="let s of options.assessmentSources" [value]="s">{{ s }}</option>
@@ -222,7 +223,7 @@
                 <small *ngIf="errors.assessmentSource" class="form-error">{{ errors.assessmentSource }}</small>
               </div>
               <div class="field">
-                <label class="field-label" for="usc-by">Assessed By <em>*</em></label>
+                <label class="field-label" for="usc-by">Assessed By <em *ngIf="form.newCondition && form.assessmentSource !== 'IoT'">*</em></label>
                 <div class="usc-input-icon">
                   <lucide-icon [img]="icons.User" [size]="16"></lucide-icon>
                   <input id="usc-by" class="control" maxlength="200" [class.is-invalid]="errors.assessedBy" [(ngModel)]="form.assessedBy" (ngModelChange)="clearError('assessedBy')" placeholder="Name of assessor" />
@@ -238,7 +239,7 @@
                 <small *ngIf="errors.nextAssessmentDue" class="form-error">{{ errors.nextAssessmentDue }}</small>
               </div>
               <div class="field usc-remarks">
-                <label class="field-label" for="usc-remarks">Remarks / Justification <em>*</em></label>
+                <label class="field-label" for="usc-remarks">Remarks / Justification <em *ngIf="needsApproval">*</em></label>
                 <textarea id="usc-remarks" class="control" rows="3" [maxlength]="remarksMax" [class.is-invalid]="errors.remarks" [(ngModel)]="form.remarks" (ngModelChange)="clearError('remarks')"
                   placeholder="What was observed and why the status / condition changes"></textarea>
                 <small class="usc-counter">{{ remarksLength }} / {{ remarksMax }}</small>
@@ -297,6 +298,11 @@
                 <small *ngIf="errors.downtimeEstimate" class="form-error">{{ errors.downtimeEstimate }}</small>
               </div>
             </div>
+          </section>
+
+          <!-- Status Transition Rules (P0) and the 8 state dimensions of this asset -->
+          <section class="card usc-card">
+            <app-status-model-panel [tag]="asset ? asset.assetTag : null" [tab]="'rules'"></app-status-model-panel>
           </section>
         </ng-container>
 
@@ -383,8 +389,8 @@
           </dl>
           <p class="usc-note">
             <lucide-icon [img]="icons.Info" [size]="15"></lucide-icon>
-            <span *ngIf="needsApproval">The asset keeps its current status and condition until all {{ levels.length }} approval levels approve this change.</span>
-            <span *ngIf="!needsApproval">Status and condition are unchanged, so this re-assessment is recorded at once without approval.</span>
+            <span *ngIf="needsApproval">High-impact change ({{ rules.approvalReasons.join("; ") }}): the asset keeps its current status and condition until all {{ levels.length }} approval levels approve it.</span>
+            <span *ngIf="!needsApproval">Not a high-impact change, so it is applied at once without approval.</span>
           </p>
         </section>
       </fieldset>
@@ -418,7 +424,7 @@
         <header class="usc-card-head">
           <lucide-icon [img]="icons.Network" [size]="20"></lucide-icon>
           <h2 class="grow">Approval Workflow</h2>
-          <span class="usc-req" [class.usc-req--off]="!needsApproval">{{ needsApproval ? 'Required (Status/Condition Change)' : 'Not required' }}</span>
+          <span class="usc-req" [class.usc-req--off]="!needsApproval">{{ needsApproval ? 'Required (High-Impact Change)' : 'Not required' }}</span>
         </header>
         <ol class="usc-flow" [class.is-muted]="!needsApproval">
           <li>

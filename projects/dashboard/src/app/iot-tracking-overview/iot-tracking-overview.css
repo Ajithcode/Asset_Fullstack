@@ -74,7 +74,6 @@
 .io-kpi-body { display: flex; flex-direction: column; min-width: 0; }
 .io-kpi-label { font-size: 0.813rem; font-weight: 600; color: var(--io-text-2); }
 .io-kpi-body strong { font-size: 1.625rem; font-weight: 800; color: var(--io-navy); }
-.io-kpi-body strong.io-stale { color: var(--io-bad); }
 .io-kpi-side { display: flex; flex-direction: column; gap: 2px; margin-left: auto; font-size: 0.719rem; color: var(--io-muted); text-align: right; }
 .io-kpi-side--rule { padding-left: 12px; border-left: 1px solid var(--io-border); text-align: left; }
 .io-kpi-side b { display: inline-flex; align-items: center; gap: 3px; font-size: 0.844rem; }
@@ -114,7 +113,7 @@
 .io-title { display: flex; align-items: center; gap: 8px; margin: 0 0 10px; font-size: 0.938rem; font-weight: 800; color: var(--io-navy); }
 .io-title lucide-icon { color: var(--io-accent); }
 .io-title--red lucide-icon { color: var(--io-bad); }
-.io-sub-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 10px; }
+.io-sub-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 10px; }
 .io-sub-head .io-title, .io-sub-head h3 { margin: 0; }
 h3 { display: flex; align-items: center; gap: 6px; margin: 0 0 10px; font-size: 0.844rem; font-weight: 800; color: var(--io-navy); }
 h3 lucide-icon { color: var(--io-accent); }

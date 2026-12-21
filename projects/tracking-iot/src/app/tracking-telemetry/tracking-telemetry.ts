@@ -1,27 +1,47 @@
-import { AfterViewInit, Component, DestroyRef, ElementRef, HostListener, NgZone, OnDestroy, OnInit, ViewChild, inject } from '@angular/core';
-import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { AfterViewInit, Component, ElementRef, HostListener, NgZone, OnDestroy, ViewChild, effect, inject, untracked } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
-import { RouterModule } from '@angular/router';
-import { Subscription, catchError, forkJoin, of } from 'rxjs';
-import { ExportMenu, ExportRequest, pushToast } from 'shared-ui';
-import { MapOpacity } from '../shared/map-view-prefs';
+import * as XLSX from 'xlsx';
 import {
   LucideAngularModule, Activity, Battery, BatteryLow, Bell, Box, Building2, Calendar, Clock, Cpu, Download, Filter, Heart,
   History, Layers, Link, MapPin, RadioTower, Search, Signal, TriangleAlert, Wifi, WifiOff, X,
 } from 'lucide-angular';
-import { apiErrorMessage } from '../shared/tracking-api';
-import { FloorPlanMap } from '../geofence-alerts/floor-plan-map';
-import { RtlApi } from '../real-time-location/rtl-api';
-import { ZONE_COUNTS_MS, zoneAssetLabels } from '../shared/zone-asset-counts';
-import { FloorMapApiService, FloorOption, FloorPlanRef, GatewayFeed, PlanPlot, PlanZone } from '../geofence-alerts/floor-map-api.service';
-import { AssetTrend, EventPage, MetricSeries, RangeKey, TelemetryEvent, TelemetryOverview, TelemetryOverviewApi, TrackedAsset } from './telemetry-overview-api';
+import { DateScopeService, SiteScopeService, isLiveData } from 'shared-ui';
+import type * as Leaflet from 'leaflet';
+import { MapDrawTools } from '../shared/map-draw-tools/map-draw-tools';
+import { MapLayers, MapPosition, TtMap } from './tt-map';
+import {
+  ASSETS, AlertItem, BUILDINGS, CAMPUS_GEO, CAMPUS_NAME, EVENTS, KPIS, MarkerIcon, Metric, RANGE_SPEC, Range, SITE_OPTIONS, Series, Severity, Status,
+  TelemetryEvent, TrackedAsset, buildingName, kpiSpark, seriesFor, sparkSeed, spikeMinsAgo,
+} from './telemetry-data';
 
 type Tab = 'live' | 'location' | 'device' | 'alerts' | 'history';
-type Agg = 'avg' | 'min' | 'max';
-type LiveState = 'connecting' | 'live' | 'stale' | 'error';
+type LiveKey = 'temp' | 'vib' | 'battery' | 'rssi';
+interface Tick { x: number; label: string }
+interface Band {
+  metric: Metric;
+  label: string;
+  unit: string;
+  color: string;
+  top: number;
+  h: number;
+  ticks: { y: number; label: string }[];
+  path: string;
+  dots: { x: number; y: number }[];
+  threshold: { y: number; label: string } | null;
+  alert: { x: number; y: number; value: string; time: string } | null;
+}
+interface ConfigForm { assetId: string; metric: Metric; value: number; email: boolean; sms: boolean; error: string }
 
-interface Band { key: string; label: string; unit: string; color: string; top: number; h: number; path: string; ticks: { y: number; label: string }[]; threshold: { y: number; label: string } | null }
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const METRIC_META: Record<Metric, { label: string; short: string; unit: string; color: string; thrLabel: string }> = {
+  temp: { label: 'Temperature (°C)', short: 'Temperature', unit: '°C', color: '#7c3aed', thrLabel: 'High temperature threshold' },
+  vib: { label: 'Vibration (mm/s)', short: 'Vibration', unit: 'mm/s', color: '#0891b2', thrLabel: 'High vibration threshold' },
+  battery: { label: 'Battery (%)', short: 'Battery', unit: '%', color: '#16a34a', thrLabel: 'Low battery threshold' },
+};
+const ICONS_BY_MARKER: Record<MarkerIcon, typeof Box> = { forklift: Forklift, pump: Droplets, cold: Snowflake, generator: Zap, sensor: Thermometer };
+const CHART_PAD = { l: 50, r: 18, t: 14, gap: 26, axis: 22 };
 
 /** Live data refresh (the readings arrive every few seconds). */
 const POLL_MS = 15000;
@@ -29,63 +49,70 @@ const RANGES: { key: RangeKey; label: string }[] = [{ key: '1h', label: 'Last 1 
 const METRIC_COLORS: Record<string, string> = { rssi: '#0d9488', battery: '#16a34a', temperature: '#7c3aed', vibration: '#0891b2' };
 const CHART = { l: 56, r: 18, band: 118, gap: 26, axis: 24 };
 
-/**
- * Tracking & Telemetry: operational monitoring of connected assets — where each asset is (estimated from the
- * gateway hearing its tag), what its devices report, and whether everything is normal. Data comes from
- * GET /api/tracking-telemetry (one row per asset; devices counted separately). Device configuration, full alert
- * management and location history stay in their own modules (IoT Device Management, Geofence & Alerts,
- * Real-Time Location).
- */
+/** Ray-casting point-in-polygon on [lng, lat] rings. */
+function inside(lng: number, lat: number, ring: [number, number][]): boolean {
+  let hit = false;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const [xi, yi] = ring[i];
+    const [xj, yj] = ring[j];
+    if (yi > lat !== yj > lat && lng < ((xj - xi) * (lat - yi)) / (yj - yi) + xi) hit = !hit;
+  }
+  return hit;
+}
+
+function metres(a: [number, number], b: [number, number]): number {
+  const R = 6371000;
+  const toRad = (d: number) => (d * Math.PI) / 180;
+  const dLat = toRad(b[1] - a[1]);
+  const dLng = toRad(b[0] - a[0]);
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(toRad(a[1])) * Math.cos(toRad(b[1])) * Math.sin(dLng / 2) ** 2;
+  return 2 * R * Math.asin(Math.sqrt(h));
+}
+
 @Component({
   selector: 'app-tracking-telemetry',
   standalone: true,
-  imports: [CommonModule, FormsModule, RouterModule, LucideAngularModule, MapOpacity, FloorPlanMap, ExportMenu],
+  imports: [CommonModule, FormsModule, LucideAngularModule, TtMap, MapDrawTools],
   templateUrl: './tracking-telemetry.html',
-  styleUrls: ['./tracking-telemetry.css', './tracking-telemetry-panels.css', './tracking-telemetry-v2.css', '../shared/iot-purple-theme.css'],
+  styleUrls: ['./tracking-telemetry.css', './tracking-telemetry-panels.css'],
 })
-export class TrackingTelemetry implements OnInit, AfterViewInit, OnDestroy {
-  /** Map legend: a strip under the map; in full screen a collapsed "Legend" button so it does not cover the plan. */
-  fullscreen = false;
-  legendOpen = false;
-  @HostListener('document:fullscreenchange')
-  onFullscreenChange(): void {
-    this.fullscreen = !!document.fullscreenElement;
-    if (!this.fullscreen) this.legendOpen = false;
+export class TrackingTelemetry implements AfterViewInit, OnDestroy {
+  readonly icons = { Activity, ArrowUp, Battery, BatteryLow, Bell, Box, Building2, Calendar, Check, Clock, Cpu, Download, Heart, History, Info, Link, Locate, MapPin, Minus, Plus, RadioTower, Signal, Thermometer, TriangleAlert, Wifi, X };
+  readonly assets = ASSETS;
+  readonly buildings = BUILDINGS;
+  readonly sites = SITE_OPTIONS;
+  readonly campus = CAMPUS_NAME;
+  /** Site chosen in the header: every tracked asset here is on the campus, so another site shows none of them. */
+  private readonly siteScope = inject(SiteScopeService);
+  /** Date range chosen in the header: the events table, its export and an asset's history list only events in it. */
+  private readonly dateScope = inject(DateScopeService);
+
+  get siteInScope(): boolean {
+    return this.siteScope.matches(CAMPUS_NAME);
   }
 
-  readonly icons = { Activity, Battery, BatteryLow, Bell, Box, Building2, Calendar, Clock, Cpu, Download, Filter, Heart, History, Layers, Link, MapPin, RadioTower, Search, Signal, TriangleAlert, Wifi, WifiOff, X };
-  readonly ranges = RANGES;
+  private readonly emptyKpis = KPIS.map((k) => ({ ...k, value: '0', note: '', delta: '0' }));
 
-  private readonly api = inject(TelemetryOverviewApi);
-  private readonly floorApi = inject(FloorMapApiService);
-  private readonly rtlApi = inject(RtlApi);
-  /** Zone "Total Assets" from the resolved location (same count as Real-Time Location). */
-  zoneCounts: Record<string, string[]> | null = null;
-  private zoneCountsKey = '';
-  private countsSub?: Subscription;
-  private readonly destroyRef = inject(DestroyRef);
-  private readonly zone = inject(NgZone);
+  /** Campus KPIs; zero when the campus is outside the header's site. */
+  get kpis(): readonly { key: string; label: string; value: string; note: string; delta: string; good: boolean; color: string }[] {
+    return this.siteInScope ? KPIS : this.emptyKpis;
+  }
+  readonly ranges = Object.entries(RANGE_SPEC).map(([key, v]) => ({ key: key as Range, label: v.label }));
+  readonly metricMeta = METRIC_META;
+  readonly metrics: Metric[] = ['temp', 'vib', 'battery'];
+
+  @ViewChild(TtMap) private mapCmp?: TtMap;
   @ViewChild('chartBox') private chartBox?: ElementRef<HTMLDivElement>;
+  private readonly zone = inject(NgZone);
 
-  // ---- filters
-  range: RangeKey = '24h';
   site = '';
-  typeFilter = '';
-  techFilter = '';
-  statusFilter = '';
-  query = '';
-
-  // ---- data
-  data: TelemetryOverview | null = null;
-  loading = true;
-  error = '';
-  liveState: LiveState = 'connecting';
-  lastUpdated: Date | null = null;
-  now = new Date();
-  sites: { id: string; name: string }[] = [];
-
-  // ---- selection
-  selectedId = '';
+  range: Range = '24h';
+  mapSite = CAMPUS_NAME;
+  building = '';
+  layers: MapLayers = { assets: true, devices: true, gateways: true, geofences: true };
+  satellite = true;
+  drawMap: Leaflet.Map | null = null;
+  selectedId = 'AST-0012';
   tab: Tab = 'live';
   trend: AssetTrend | null = null;
   trendLoading = false;
@@ -116,24 +143,58 @@ export class TrackingTelemetry implements OnInit, AfterViewInit, OnDestroy {
   private evSub?: Subscription;
 
   toast = '';
+
+  clock = '';
+  /** Page time origin for the events table and "x sec ago" labels. */
+  readonly t0 = new Date();
+  now = new Date();
+  /** Seconds since each asset last reported (reset on every live tick). */
+  ago: Record<string, number> = {};
+  /** Recent live values for the tile sparklines. */
+  spark: Record<string, Record<LiveKey, number[]>> = {};
+  positions: Record<string, [number, number]> = {};
+
+  readonly statuses: Record<string, Status> = Object.fromEntries(ASSETS.map((a) => [a.id, a.status]));
+  readonly kpiSparks = Object.fromEntries(KPIS.map((k) => [k.key, kpiSpark(k.key, k.up)]));
+
   private timers: ReturnType<typeof setInterval>[] = [];
   private loadSub?: Subscription;
   private trendSub?: Subscription;
   private planSub?: Subscription;
   private resize?: ResizeObserver;
-  private toastTimer?: ReturnType<typeof setTimeout>;
+  private trendCache: { key: string; bands: Band[]; mins: number[]; xTicks: Tick[]; height: number; series: Series[] } | null = null;
+  private version = 0;
 
-  ngOnInit(): void {
-    this.refresh();
-    this.loadFloors();
-    this.timers.push(setInterval(() => this.refresh(), POLL_MS));
-    this.timers.push(setInterval(() => this.loadZoneCounts(), ZONE_COUNTS_MS));
-    this.timers.push(setInterval(() => (this.now = new Date()), 1000));
-    this.floorApi.gatewaysLive().pipe(takeUntilDestroyed(this.destroyRef)).subscribe((m) => {
-      if (!m.data) return;
-      const next: Record<string, GatewayFeed> = {};
-      for (const g of m.data) next[g.gatewayId.toLowerCase()] = g;
-      this.feed = next;
+  constructor() {
+    // the forklift's temperature alert sits on the chart at the most recent 02:14; keep the alert and history in step
+    const spike = spikeMinsAgo(new Date());
+    const fl = ASSETS.find((a) => a.id === 'AST-0012');
+    if (fl) {
+      fl.alerts.forEach((x) => (x.minsAgo = spike));
+      fl.history.forEach((h) => h.text.startsWith('High temperature') && (h.minsAgo = spike));
+    }
+    for (const a of ASSETS) {
+      this.ago[a.id] = a.silentMins ? a.silentMins * 60 : a.id === 'AST-0012' ? 10 : 5 + (a.id.length * 7) % 40;
+      this.spark[a.id] = {
+        temp: a.live.temp === null ? [] : sparkSeed(a.id, 'temp', a.live.temp),
+        vib: a.live.vib === null ? [] : sparkSeed(a.id, 'vib', a.live.vib),
+        battery: a.live.battery === null ? [] : sparkSeed(a.id, 'battery', a.live.battery),
+        rssi: a.live.rssi === null ? [] : sparkSeed(a.id, 'rssi', a.live.rssi),
+      };
+      const f = CAMPUS_GEO.features.find((x) => x.properties.id === a.id);
+      if (f) this.positions[a.id] = f.geometry.coordinates as [number, number];
+    }
+    this.tickClock();
+    // readings and clocks update only while the header Live switch is on
+    this.timers.push(setInterval(() => isLiveData() && this.tickClock(), 1000));
+    this.timers.push(setInterval(() => isLiveData() && this.liveTick(), 3000));
+    // Header site changed: drop the chart hover and close the alert dialog when the campus is outside the site
+    effect(() => {
+      this.siteScope.selected();
+      untracked(() => {
+        this.hoverIdx = null;
+        if (!this.siteInScope) this.config = null;
+      });
     });
   }
 
@@ -151,86 +212,41 @@ export class TrackingTelemetry implements OnInit, AfterViewInit, OnDestroy {
     this.timers.forEach((t) => clearInterval(t));
     clearTimeout(this.toastTimer);
     this.resize?.disconnect();
-    this.loadSub?.unsubscribe();
-    this.trendSub?.unsubscribe();
-    this.planSub?.unsubscribe();
-    this.countsSub?.unsubscribe();
-    this.evSub?.unsubscribe();
   }
 
-  // ================================================================= loading
+  // ===== live =====
 
-  refresh(): void {
-    if (this.liveState !== 'connecting') this.liveState = this.liveState === 'error' ? 'error' : 'live';
-    this.loadSub?.unsubscribe();
-    this.loadSub = this.api.overview(this.range, this.site).subscribe({
-      next: (d) => {
-        this.data = d;
-        this.loading = false;
-        this.error = '';
-        this.liveState = 'live';
-        this.lastUpdated = new Date();
-        this.collectSites(d);
-        this.loadEvents();
-        if (!this.selectedId || !d.assets.some((a) => a.assetId === this.selectedId)) this.select(this.filtered[0]?.assetId ?? d.assets[0]?.assetId ?? '', false);
-        else this.loadTrend(false);
-      },
-      error: (err) => {
-        this.loading = false;
-        const msg = apiErrorMessage(err, 'Could not load tracking & telemetry data.');
-        if (msg !== this.error) this.showToast(msg);
-        this.error = msg;
-        this.liveState = 'error';
-      },
-    });
+  private tickClock(): void {
+    this.now = new Date();
+    // local time, like every other timestamp on the page, with the real UTC offset
+    const n = this.now;
+    const off = -n.getTimezoneOffset();
+    const zone = `UTC${off >= 0 ? '+' : '-'}${Math.floor(Math.abs(off) / 60)}${Math.abs(off) % 60 ? ':' + pad(Math.abs(off) % 60) : ''}`;
+    this.clock = `${pad(n.getHours())}:${pad(n.getMinutes())}:${pad(n.getSeconds())} (${zone})`;
+    for (const a of ASSETS) this.ago[a.id] = (this.ago[a.id] ?? 0) + 1;
   }
 
-  setRange(r: RangeKey): void {
-    this.range = r;
-    this.evPage = 1;
-    this.hoverIdx = null;
-    this.refresh();
-    this.loadTrend(true);
-  }
-
-  setSite(): void {
-    this.evPage = 1;
-    this.refresh();
-  }
-
-  /** An asset filter changed: the events table goes back to its first page. */
-  onFilters(): void {
-    this.evPage = 1;
-    this.loadEvents();
-  }
-
-  private collectSites(d: TelemetryOverview): void {
-    const seen = new Map(this.sites.map((s) => [s.id, s.name]));
-    for (const a of d.assets) {
-      const id = a.location?.siteId ?? a.siteId;
-      const name = a.location?.siteName ?? a.siteName;
-      if (id && name) seen.set(id, name);
+  /** New readings every few seconds for every reporting device (random walk around the current value). */
+  private liveTick(): void {
+    const step = (v: number, amp: number, lo: number, hi: number) => Math.round(Math.min(hi, Math.max(lo, v + (Math.random() - 0.5) * amp)) * 10) / 10;
+    for (const a of ASSETS) {
+      if (a.status === 'offline') continue;
+      // not every device reports on every tick
+      if (Math.random() < 0.35 && a.id !== this.selectedId) continue;
+      const l = a.live;
+      if (l.temp !== null) l.temp = step(l.temp, Math.max(0.3, Math.abs(l.temp) * 0.015), -30, 120);
+      if (l.vib !== null) l.vib = step(l.vib, Math.max(0.05, l.vib * 0.08), 0, 30);
+      if (l.battery !== null && Math.random() < 0.06) l.battery = Math.max(0, l.battery - 1);
+      if (l.rssi !== null) l.rssi = Math.round(step(l.rssi, 3, -110, -40));
+      const s = this.spark[a.id];
+      for (const k of ['temp', 'vib', 'battery', 'rssi'] as LiveKey[]) {
+        const v = l[k];
+        if (v === null) continue;
+        s[k] = [...s[k].slice(-23), v];
+      }
+      this.ago[a.id] = 0;
     }
-    this.sites = [...seen].map(([id, name]) => ({ id, name })).sort((x, y) => x.name.localeCompare(y.name));
-  }
-
-  /** Live indicator: live while refreshes succeed; stale when the last good update is over a minute old. */
-  get liveLabel(): { cls: string; text: string; detail: string } {
-    if (this.liveState === 'connecting') return { cls: 'is-wait', text: 'CONNECTING', detail: '' };
-    const ago = this.lastUpdated ? Math.round((this.now.getTime() - this.lastUpdated.getTime()) / 1000) : null;
-    if (this.liveState === 'error') return { cls: 'is-off', text: 'OFFLINE', detail: this.lastUpdated ? `last update ${this.time(this.lastUpdated)}` : 'no data yet' };
-    if (ago !== null && ago > 60) return { cls: 'is-warn', text: 'STALE', detail: `updated ${this.agoText(this.lastUpdated)}` };
-    return { cls: '', text: 'LIVE', detail: ago === null ? '' : `updated ${ago}s ago` };
-  }
-
-  // ================================================================= filters / list
-
-  get assets(): TrackedAsset[] {
-    return this.data?.assets ?? [];
-  }
-
-  get assetTypes(): string[] {
-    return [...new Set(this.assets.map((a) => a.assetType).filter((x): x is string => !!x))].sort();
+    this.version++;
   }
 
   get technologies(): string[] {
@@ -248,8 +264,8 @@ export class TrackingTelemetry implements OnInit, AfterViewInit, OnDestroy {
     );
   }
 
-  get selected(): TrackedAsset | null {
-    return this.assets.find((a) => a.assetId === this.selectedId) ?? null;
+  get selected(): TrackedAsset {
+    return ASSETS.find((a) => a.id === this.selectedId) ?? ASSETS[0];
   }
 
   select(id: string, resetTab = true): void {
@@ -260,14 +276,9 @@ export class TrackingTelemetry implements OnInit, AfterViewInit, OnDestroy {
     }
     const changed = id !== this.selectedId;
     this.selectedId = id;
-    if (resetTab && changed) this.tab = 'live';
-    // show the asset's floor on the map
-    const plan = this.selected?.location?.floorPlanId;
-    if (plan) {
-      const floorId = [...this.plans.values()].find((p) => p.id === plan)?.locationId;
-      if (floorId && floorId !== this.mapFloorId) this.setFloor(floorId);
-    }
-    this.loadTrend(changed);
+    if (tab) this.tab = tab;
+    else if (this.tab === 'alerts' && !this.openAlerts(this.selected).length) this.tab = 'live';
+    this.hoverIdx = null;
   }
 
   clearFilters(): void {
@@ -308,137 +319,163 @@ export class TrackingTelemetry implements OnInit, AfterViewInit, OnDestroy {
     ];
   }
 
-  // ================================================================= floor plan map
-
-  private loadFloors(): void {
-    forkJoin({
-      locations: this.floorApi.locations().pipe(catchError(() => of({ floors: [], zones: [] }))),
-      plans: this.floorApi.floorPlans().pipe(catchError(() => of(new Map<string, FloorPlanRef>()))),
-    })
-      .pipe(takeUntilDestroyed(this.destroyRef))
-      .subscribe(({ locations, plans }) => {
-        this.plans = plans;
-        this.floors = locations.floors.filter((f) => plans.has(f.id));
-        const fromAsset = this.selected?.location?.floorPlanId ? [...plans.values()].find((p) => p.id === this.selected!.location!.floorPlanId)?.locationId : undefined;
-        this.setFloor(fromAsset ?? this.floors[0]?.id ?? '');
-      });
+  agoLabel(id: string): string {
+    const s = this.ago[id] ?? 0;
+    if (s < 60) return `${s} sec ago`;
+    if (s < 3600) return `${Math.floor(s / 60)} min ago`;
+    return `${Math.floor(s / 3600)} h ago`;
   }
 
-  setFloor(id: string): void {
-    this.mapFloorId = id;
-    this.planZones = [];
-    this.planPlots = [];
-    this.planSub?.unsubscribe();
-    const plan = this.plans.get(id);
-    this.zoneCounts = null;
-    this.zoneCountsKey = '';
-    if (!plan) return;
-    this.loadZoneCounts();
-    this.planSub = forkJoin({ zones: this.floorApi.zones(plan.id), plots: this.floorApi.plots(plan.id) }).subscribe({
-      next: ({ zones, plots }) => {
-        if (id !== this.mapFloorId) return;
-        this.planZones = zones;
-        this.planPlots = plots;
-      },
-      error: () => undefined,
-    });
+  openAlerts(a: TrackedAsset): AlertItem[] {
+    return a.alerts.filter((x) => !x.acknowledged);
   }
 
-  private loadZoneCounts(): void {
-    const plan = this.plans.get(this.mapFloorId);
-    if (!plan) return;
-    this.countsSub?.unsubscribe();
-    this.countsSub = zoneAssetLabels(this.rtlApi, plan.id).subscribe((counts) => {
-      if (!counts || this.plans.get(this.mapFloorId)?.id !== plan.id) return;
-      const key = JSON.stringify(counts);
-      if (key === this.zoneCountsKey) return;
-      this.zoneCountsKey = key;
-      this.zoneCounts = counts;
-    });
+  // ===== map controls =====
+
+  zoomIn(): void {
+    this.mapCmp?.zoomIn();
   }
 
-  get mapImage(): string | null {
-    return this.plans.get(this.mapFloorId)?.fileUrl ?? this.floors.find((f) => f.id === this.mapFloorId)?.image ?? null;
+  zoomOut(): void {
+    this.mapCmp?.zoomOut();
   }
 
-  get mapFallback(): string | null {
-    return this.floors.find((f) => f.id === this.mapFloorId)?.image ?? null;
+  locate(): void {
+    this.mapCmp?.locate();
   }
 
-  /** Gateway hearing the selected asset, emphasised on the map. */
-  get highlight(): string[] {
-    const g = this.selected?.location?.gatewayId;
-    return g ? [g] : [];
+  onBuilding(): void {
+    this.mapCmp?.showBuilding(this.building);
   }
 
-  get mapNote(): string {
-    if (!this.floors.length) return 'No floor plans yet — upload one in Maps & Floor Plans.';
-    const s = this.selected;
-    if (s?.location && !s.location.floorPlanId) return `${s.name} is heard by gateway ${s.location.gatewayId}, which is not plotted on a floor plan.`;
-    return '';
+  toggleLayer(k: keyof MapLayers): void {
+    this.layers = { ...this.layers, [k]: !this.layers[k] };
   }
 
-  // ================================================================= trend
+  centerSelected(): void {
+    this.mapCmp?.locate();
+  }
 
-  loadTrend(reset: boolean): void {
-    const id = this.selectedId;
-    if (!id) return;
-    if (reset) {
-      this.trend = null;
-      this.hoverIdx = null;
+  // ===== live tiles =====
+
+  tileValue(a: TrackedAsset, k: LiveKey): string {
+    const v = a.live[k];
+    if (v === null) return '—';
+    return k === 'temp' ? v.toFixed(1) : k === 'vib' ? v.toFixed(1) : String(v);
+  }
+
+  sparkPath(values: number[], w = 120, h = 30): string {
+    if (values.length < 2) return '';
+    const lo = Math.min(...values);
+    const hi = Math.max(...values);
+    const span = hi - lo || 1;
+    return values.map((v, i) => `${i ? 'L' : 'M'}${((i / (values.length - 1)) * w).toFixed(1)},${(h - 2 - ((v - lo) / span) * (h - 4)).toFixed(1)}`).join('');
+  }
+
+  // ===== location tab =====
+
+  get position(): [number, number] | null {
+    return this.positions[this.selectedId] ?? null;
+  }
+
+  get geofencesHere(): string[] {
+    const p = this.position;
+    if (!p) return [];
+    return CAMPUS_GEO.features
+      .filter((f) => f.properties.kind === 'geofence' && inside(p[0], p[1], (f.geometry.coordinates as [number, number][][])[0]))
+      .map((f) => String(f.properties.name));
+  }
+
+  get nearestGateway(): { id: string; m: number } | null {
+    const p = this.position;
+    if (!p) return null;
+    let best: { id: string; m: number } | null = null;
+    for (const f of CAMPUS_GEO.features.filter((x) => x.properties.kind === 'gateway')) {
+      const m = Math.round(metres(p, f.geometry.coordinates as [number, number]));
+      if (!best || m < best.m) best = { id: f.properties.id, m };
     }
-    this.trendLoading = !this.trend;
-    this.trendSub?.unsubscribe();
-    this.trendSub = this.api.trend(id, this.range).subscribe({
-      next: (t) => {
-        if (id !== this.selectedId) return;
-        this.trend = t;
-        this.trendLoading = false;
-      },
-      error: () => {
-        this.trendLoading = false;
-        if (reset) this.trend = { assetId: id, range: this.data?.range ?? { key: this.range, label: '', from: '', to: '' }, metrics: [] };
-      },
-    });
+    return best;
   }
 
-  get metrics(): MetricSeries[] {
-    return this.trend?.metrics ?? [];
+  get enteredAt(): string {
+    const e = EVENTS.find((x) => x.assetId === this.selectedId && x.event === 'Entered geofence');
+    return e ? this.eventTime(e) : '';
   }
 
-  color(key: string): string {
-    return METRIC_COLORS[key] ?? '#6366f1';
+  buildingName(id: string): string {
+    return buildingName(id);
   }
 
-  private value(p: { avg: number; min: number; max: number }): number {
-    return this.agg === 'min' ? p.min : this.agg === 'max' ? p.max : p.avg;
+  fmtCoord(v: number): string {
+    return v.toFixed(6);
   }
 
-  /** One band per metric (each on its own axis: units differ). */
-  get chart(): { bands: Band[]; height: number; xTicks: { x: number; label: string }[]; times: number[] } | null {
-    const t = this.trend;
-    if (!t) return null;
-    const shown = t.metrics.filter((m) => this.show[m.key] !== false && m.points.length);
-    if (!shown.length) return null;
-    const from = Date.parse(t.range.from);
-    const to = Date.parse(t.range.to);
-    const w = Math.max(320, this.chartW);
-    const x = (ms: number) => CHART.l + ((ms - from) / Math.max(1, to - from)) * (w - CHART.l - CHART.r);
-    const bands: Band[] = shown.map((m, i) => {
-      const top = 12 + i * (CHART.band + CHART.gap);
-      const vals = m.points.map((p) => this.value(p));
-      const extra = m.threshold !== null ? [m.threshold] : [];
-      let lo = Math.min(...vals, ...extra);
-      let hi = Math.max(...vals, ...extra);
-      if (hi === lo) { hi += 1; lo -= 1; }
-      const pad = (hi - lo) * 0.12;
-      lo -= pad; hi += pad;
-      const y = (v: number) => top + CHART.band - ((v - lo) / (hi - lo)) * CHART.band;
-      const path = m.points.map((p, j) => `${j ? 'L' : 'M'}${x(Date.parse(p.at)).toFixed(1)},${y(this.value(p)).toFixed(1)}`).join('');
-      const ticks = [0, 0.5, 1].map((f) => { const v = lo + (hi - lo) * f; return { y: y(v), label: `${Math.round(v)}` }; });
+  /** History entries are stored as minutes before page load; new ones are negative (after load). */
+  private nowMins(): number {
+    return -(Date.now() - this.t0.getTime()) / 60000;
+  }
+
+  // ===== history tab =====
+
+  /** The asset's history entries in the header's date range. */
+  historyOf(a: TrackedAsset): TrackedAsset['history'] {
+    return a.history.filter((h) => this.dateScope.matches(this.t0.getTime() - h.minsAgo * 60000));
+  }
+
+  historyTime(minsAgo: number): string {
+    return this.fmtStamp(new Date(this.t0.getTime() - minsAgo * 60000), false);
+  }
+
+  // ===== trend chart =====
+
+  get trend() {
+    const a = this.selected;
+    const key = [a.id, this.range, this.chartW, this.show.temp, this.show.vib, this.show.battery, a.thresholds.temp, a.thresholds.vib, a.thresholds.battery, Math.floor(this.version / 10)].join('|');
+    if (this.trendCache?.key === key) return this.trendCache;
+    const on = this.metrics.filter((m) => this.show[m]);
+    const series = on.map((m) => seriesFor(a, m, this.range, this.now));
+    const spec = RANGE_SPEC[this.range];
+    const w = this.chartW;
+    const plotW = Math.max(200, w - CHART_PAD.l - CHART_PAD.r);
+    const x = (mins: number) => CHART_PAD.l + (1 - mins / spec.mins) * plotW;
+    const bandH = on.length <= 1 ? 160 : on.length === 2 ? 118 : 96;
+    const bands: Band[] = series.map((s, bi) => {
+      const meta = METRIC_META[s.metric];
+      const top = CHART_PAD.t + bi * (bandH + CHART_PAD.gap);
+      const vals = s.values.filter((v): v is number => v !== null);
+      const thr = a.thresholds[s.metric];
+      let max: number;
+      if (s.metric === 'battery') max = 100;
+      else {
+        // four equal, round steps: 0 / 10 / 20 / 30 / 40, 0 / 0.5 / 1 / 1.5 / 2, ...
+        const raw = Math.max(...vals, thr * 1.1, s.metric === 'temp' ? 10 : 1);
+        const step = [0.25, 0.5, 1, 2, 2.5, 5, 10, 20, 25, 50].find((x) => x * 4 >= raw) ?? 50;
+        max = step * 4;
+      }
+      const y = (v: number) => top + bandH - (v / max) * bandH;
+      const ticks = [0, 1, 2, 3, 4].map((i) => ({ y: y((max * i) / 4), label: String(Math.round((max * i) / 4 * 10) / 10) }));
+      let path = '';
+      let pen = false;
+      const dots: { x: number; y: number }[] = [];
+      s.values.forEach((v, i) => {
+        if (v === null) {
+          pen = false;
+          return;
+        }
+        path += `${pen ? 'L' : 'M'}${x(s.mins[i]).toFixed(1)},${y(v).toFixed(1)}`;
+        pen = true;
+      });
+      const breachIdx = s.values.findIndex((v) => v !== null && (s.metric === 'battery' ? v < thr : v > thr));
+      let alert: Band['alert'] = null;
+      if (breachIdx >= 0 && breachIdx < s.values.length - 1) {
+        const peak = s.values.reduce<number>((bi2, v, i) => (v !== null && (s.metric === 'battery' ? v < (s.values[bi2] ?? 999) : v > (s.values[bi2] ?? -999)) ? i : bi2), breachIdx);
+        const v = s.values[peak] as number;
+        alert = { x: x(s.mins[peak]), y: y(v), value: `${v} ${meta.unit}`, time: this.clockAt(s.mins[peak]) };
+      }
       return {
-        key: m.key, label: `${m.label} (${m.unit})`, unit: m.unit, color: this.color(m.key), top, h: CHART.band, path, ticks,
-        threshold: m.threshold !== null ? { y: y(m.threshold), label: m.thresholdLabel ?? `Threshold ${m.threshold} ${m.unit}` } : null,
+        metric: s.metric, label: meta.label, unit: meta.unit, color: meta.color, top, h: bandH, ticks, path, dots,
+        threshold: thr <= max ? { y: y(thr), label: `${meta.thrLabel} (${thr} ${meta.unit})` } : null,
+        alert,
       };
     });
     const height = 12 + shown.length * (CHART.band + CHART.gap) + CHART.axis - CHART.gap;
@@ -448,13 +485,14 @@ export class TrackingTelemetry implements OnInit, AfterViewInit, OnDestroy {
   }
 
   onChartMove(ev: MouseEvent): void {
-    const c = this.chart;
-    const el = this.chartBox?.nativeElement;
-    if (!c || !el || !this.trend) return;
-    const from = Date.parse(this.trend.range.from);
-    const to = Date.parse(this.trend.range.to);
-    const px = ev.clientX - el.getBoundingClientRect().left;
-    const ms = from + ((px - CHART.l) / Math.max(1, this.chartW - CHART.l - CHART.r)) * (to - from);
+    if (!this.siteInScope) return;
+    const tr = this.trend;
+    if (!tr.mins.length) return;
+    const box = (ev.currentTarget as HTMLElement).getBoundingClientRect();
+    const px = ev.clientX - box.left;
+    const spec = RANGE_SPEC[this.range];
+    const plotW = Math.max(200, this.chartW - CHART_PAD.l - CHART_PAD.r);
+    const mins = (1 - (px - CHART_PAD.l) / plotW) * spec.mins;
     let best = 0;
     c.times.forEach((t, i) => { if (Math.abs(t - ms) < Math.abs(c.times[best] - ms)) best = i; });
     this.hoverIdx = c.times.length ? best : null;
@@ -474,46 +512,25 @@ export class TrackingTelemetry implements OnInit, AfterViewInit, OnDestroy {
     return { x, time: this.range === '7d' ? `${this.day(at)} ${this.time(new Date(at))}` : this.time(new Date(at)), rows };
   }
 
-  spark(m: MetricSeries): string {
-    const pts = m.points.slice(-30);
-    if (pts.length < 2) return '';
-    const vals = pts.map((p) => p.avg);
-    const lo = Math.min(...vals);
-    const hi = Math.max(...vals);
-    return pts.map((p, i) => `${i ? 'L' : 'M'}${((i / (pts.length - 1)) * 120).toFixed(1)},${(28 - ((p.avg - lo) / (hi - lo || 1)) * 26).toFixed(1)}`).join('');
+  hoverX(): number {
+    const tr = this.trend;
+    if (this.hoverIdx === null) return 0;
+    const spec = RANGE_SPEC[this.range];
+    const plotW = Math.max(200, this.chartW - CHART_PAD.l - CHART_PAD.r);
+    return CHART_PAD.l + (1 - tr.mins[this.hoverIdx] / spec.mins) * plotW;
   }
 
-  // ================================================================= events
-
-  /** The current page of the events table. */
-  get events(): TelemetryEvent[] {
-    return this.evData?.items ?? [];
-  }
-
-  /** GET /api/tracking-telemetry/events for the current page, limited to the filtered assets when a filter is set. */
-  loadEvents(): void {
-    const filtering = !!(this.typeFilter || this.techFilter || this.statusFilter || this.query.trim());
-    const ids = filtering ? this.filtered.map((a) => a.assetId) : [];
-    // filters that match no asset: ask for an id no event has, so the table is empty
-    const assetIds = filtering && !ids.length ? ['-'] : ids;
-    this.evLoading = !this.evData;
-    this.evSub?.unsubscribe();
-    this.evSub = this.api.events(this.range, this.site, this.evPage, this.evPageSize, assetIds, this.evCategory).subscribe({
-      next: (p) => {
-        this.evData = p;
-        this.evPage = p.page;
-        this.evLoading = false;
-      },
-      error: () => (this.evLoading = false),
+  hoverRows(): { label: string; color: string; value: string }[] {
+    const i = this.hoverIdx;
+    if (i === null) return [];
+    return this.trend.series.map((s) => {
+      const v = s.values[i];
+      return { label: METRIC_META[s.metric].short, color: METRIC_META[s.metric].color, value: v === null ? 'No data' : `${v} ${METRIC_META[s.metric].unit}` };
     });
   }
 
-  goToPage(p: number): void {
-    const last = this.evData?.totalPages ?? 1;
-    const next = Math.min(Math.max(1, p), last);
-    if (next === this.evPage && this.evData) return;
-    this.evPage = next;
-    this.loadEvents();
+  hoverTime(): string {
+    return this.hoverIdx === null ? '' : this.clockAt(this.trend.mins[this.hoverIdx]);
   }
 
   setPageSize(size: number): void {
@@ -522,22 +539,107 @@ export class TrackingTelemetry implements OnInit, AfterViewInit, OnDestroy {
     this.loadEvents();
   }
 
-  setCategory(c: string): void {
-    this.evCategory = c;
-    this.evPage = 1;
-    this.loadEvents();
+  // ===== events table =====
+
+  get events(): TelemetryEvent[] {
+    if (!this.siteInScope) return [];
+    return this.dateScope.isAll() ? EVENTS : EVENTS.filter((e) => this.dateScope.matches(this.t0.getTime() - e.secsAgo * 1000)); // header date range
   }
 
-  /** Page numbers around the current one (1 … 4 5 6 … 12). */
-  get pageNumbers(): (number | '…')[] {
-    const total = this.evData?.totalPages ?? 1;
-    const cur = this.evPage;
-    const out: (number | '…')[] = [];
-    for (let i = 1; i <= total; i++) {
-      if (i === 1 || i === total || Math.abs(i - cur) <= 1) out.push(i);
-      else if (out[out.length - 1] !== '…') out.push('…');
-    }
-    return out;
+  eventTime(e: TelemetryEvent): string {
+    return this.fmtStamp(new Date(this.t0.getTime() - e.secsAgo * 1000), true);
+  }
+
+  fmtStamp(d: Date, seconds: boolean): string {
+    return `${pad(d.getDate())} ${MONTHS[d.getMonth()]} ${d.getFullYear()} ${pad(d.getHours())}:${pad(d.getMinutes())}${seconds ? ':' + pad(d.getSeconds()) : ''}`;
+  }
+
+  assetOf(e: TelemetryEvent): TrackedAsset {
+    return ASSETS.find((a) => a.id === e.assetId)!;
+  }
+
+  sevClass(s: Severity): string {
+    return 'sev--' + s.toLowerCase();
+  }
+
+  eventIcon(e: TelemetryEvent) {
+    return e.icon === 'pin' ? MapPin : e.icon === 'warn' ? TriangleAlert : e.icon === 'temp' ? Thermometer : BatteryLow;
+  }
+
+  viewAsset(id: string): void {
+    this.selectAsset(id, 'live');
+    this.mapCmp?.locate();
+    document.querySelector('.tt-grid')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+
+  viewHistory(id: string): void {
+    this.selectAsset(id, 'history');
+    document.querySelector('.tt-grid')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+
+  // ===== alerts =====
+
+  acknowledge(a: TrackedAsset, al: AlertItem): void {
+    al.acknowledged = true;
+    a.history.unshift({ minsAgo: this.nowMins(), text: `Alert acknowledged: ${al.title}`, by: 'Jordan Davis' });
+    this.showToast(`${al.title} on ${a.name} acknowledged.`);
+  }
+
+  openConfig(e: TelemetryEvent | null, a: TrackedAsset = this.selected): void {
+    const asset = e ? this.assetOf(e) : a;
+    const metric: Metric = e?.icon === 'battery' ? 'battery' : e?.icon === 'warn' ? 'vib' : 'temp';
+    this.config = { assetId: asset.id, metric, value: asset.thresholds[metric], email: true, sms: metric !== 'temp', error: '' };
+  }
+
+  configAsset(): TrackedAsset | undefined {
+    return ASSETS.find((a) => a.id === this.config?.assetId);
+  }
+
+  onConfigMetric(): void {
+    const c = this.config;
+    const a = this.configAsset();
+    if (c && a) c.value = a.thresholds[c.metric];
+  }
+
+  saveConfig(): void {
+    const c = this.config;
+    const a = this.configAsset();
+    if (!c || !a) return;
+    const v = Number(c.value);
+    if (!Number.isFinite(v) || v <= 0) return void (c.error = 'Enter a threshold above 0.');
+    if (c.metric === 'battery' && v > 100) return void (c.error = 'Battery threshold must be 100% or less.');
+    const meta = METRIC_META[c.metric];
+    a.thresholds[c.metric] = v;
+    a.history.unshift({ minsAgo: this.nowMins(), text: `${meta.thrLabel} set to ${v} ${meta.unit}${c.email || c.sms ? ' (notify ' + [c.email ? 'email' : '', c.sms ? 'SMS' : ''].filter(Boolean).join(' + ') + ')' : ''}`, by: 'Jordan Davis' });
+    this.config = null;
+    this.showToast(`${meta.short} alert for ${a.name} now triggers at ${v} ${meta.unit}.`);
+  }
+
+  // ===== export =====
+
+  exportData(): void {
+    if (!this.siteInScope) return this.showToast('Nothing to export: the campus is not in the site chosen in the header.');
+    const book = XLSX.utils.book_new();
+    const assets = ASSETS.map((a) => ({
+      Asset: a.name, 'Asset ID': a.id, Type: a.type, Status: this.statusLabel(a.status), Health: a.health, Building: buildingName(a.building),
+      Device: a.device.id, 'Device Type': a.device.type, 'Temperature (°C)': a.live.temp ?? '', 'Vibration (mm/s)': a.live.vib ?? '', 'Battery (%)': a.live.battery ?? '', 'RSSI (dBm)': a.live.rssi ?? '',
+    }));
+    XLSX.utils.book_append_sheet(book, XLSX.utils.json_to_sheet(assets), 'Assets');
+    const ev = this.events.map((e) => ({ Timestamp: this.eventTime(e), Asset: this.assetOf(e).name, Device: e.deviceId, Event: e.event, 'Reading / Location': e.reading, Severity: e.severity }));
+    XLSX.utils.book_append_sheet(book, XLSX.utils.json_to_sheet(ev), 'Events');
+    const a = this.selected;
+    const series = this.metrics.map((m) => seriesFor(a, m, this.range, this.now));
+    const rows = series[0].mins.map((m, i) => ({
+      Time: this.fmtStamp(new Date(this.now.getTime() - m * 60000), false),
+      'Temperature (°C)': series[0].values[i] ?? '', 'Vibration (mm/s)': series[1].values[i] ?? '', 'Battery (%)': series[2].values[i] ?? '',
+    }));
+    XLSX.utils.book_append_sheet(book, XLSX.utils.json_to_sheet(rows), `${a.id} ${this.range}`);
+    XLSX.writeFile(book, `Tracking_Telemetry_${this.range}.xlsx`);
+    this.showToast(`Exported ${ASSETS.length} assets, ${ev.length} events and ${a.id} telemetry (${RANGE_SPEC[this.range].label.toLowerCase()}).`);
+  }
+
+  get alertMinutes(): number {
+    return spikeMinsAgo(this.now);
   }
 
   get evRangeText(): string {

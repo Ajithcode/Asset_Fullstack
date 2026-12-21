@@ -1,0 +1,85 @@
+/* KPI strip extras */
+.kpi-icon { background: var(--mp-accent-soft); color: #6d28d9; }
+.kpi-icon--blue { background: #e9f0ff; color: #2563eb; }
+.kpi-icon--green { background: #e6f7ec; color: #16a34a; }
+.kpi-toggle { font: inherit; text-align: left; cursor: pointer; }
+.kpi-toggle .kpi-value { color: #16a34a; }
+.kpi-toggle.off .kpi-value { color: var(--mp-bad); }
+.kpi-toggle.off .kpi-icon { background: var(--mp-bad-soft); color: var(--mp-bad); }
+.kpi-toggle:hover { border-color: var(--mp-accent-border); }
+.kpi-toggle:focus-visible { outline: 2px solid var(--mp-accent); outline-offset: 2px; }
+
+/* ===== Flow diagram ===== */
+.flow-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) 80px minmax(200px, 0.75fr) 80px minmax(0, 1.25fr);
+  grid-template-areas:
+    'wo a1 hub a3 stock'
+    'wip a2 hub a4 ctrl';
+  gap: 18px 0;
+  align-items: center;
+}
+.fcard--wo { grid-area: wo; } .fcard--wip { grid-area: wip; } .fcard--stock { grid-area: stock; } .fcard--ctrl { grid-area: ctrl; }
+.a1 { grid-area: a1; } .a2 { grid-area: a2; } .a3 { grid-area: a3; } .a4 { grid-area: a4; }
+.hub { grid-area: hub; }
+.fd1 { grid-area: fd1; } .fd2 { grid-area: fd2; }
+
+.fcard { display: flex; align-items: center; gap: 14px; min-width: 0; padding: 12px 14px; border: 1px solid #e3ddf5; border-radius: 12px; background: #f8f6ff; }
+.fcard--stock, .fcard--ctrl { background: #f6f9ff; border-color: #dde6f8; }
+.fcard-icon { flex: 0 0 auto; color: #4318ff; }
+.fcard-title { display: flex; flex-direction: column; min-width: 120px; color: var(--mp-ink); }
+.fcard-title strong { font-size: 16px; font-weight: 800; }
+.fcard-title span { font-size: 13px; }
+.bullets, .ticks { margin: 0; padding: 0 0 0 16px; font-size: 12.5px; line-height: 1.6; color: var(--mp-ink); }
+.ticks { padding: 0; list-style: none; }
+.ticks li { display: flex; align-items: center; gap: 6px; }
+.ticks lucide-icon { color: #16a34a; flex: 0 0 auto; }
+
+.arrow { width: 80px; height: 70px; justify-self: center; overflow: visible; }
+.arrow path { fill: none; stroke: #6d28d9; stroke-width: 2.4; }
+.flow-down { display: none; justify-content: center; color: #6d28d9; }
+
+.hub { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 14px 16px; border-radius: 16px; background: linear-gradient(160deg, #efe6ff, #e2d4ff); color: var(--mp-ink); text-align: center; }
+.hub > lucide-icon { color: #4318ff; }
+.hub strong { font-size: 17px; font-weight: 800; }
+.hub > span { margin-top: -6px; margin-bottom: 4px; font-size: 13.5px; }
+.hub-pill { width: 100%; max-width: 190px; padding: 6px 10px; border: 1px solid #d5c8fb; border-radius: 6px; background: #f5f0ff; font: inherit; font-size: 13.5px; font-weight: 600; color: var(--mp-ink); cursor: pointer; }
+.hub-pill:hover { background: #fff; border-color: var(--mp-accent); }
+.hub-pill.on { background: var(--mp-accent); border-color: var(--mp-accent); color: #fff; }
+
+@media (max-width: 1280px) {
+  .fcard { flex-wrap: wrap; }
+}
+@media (max-width: 900px) {
+  .flow-grid {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: 'wo' 'wip' 'fd1' 'hub' 'fd2' 'stock' 'ctrl';
+    gap: 10px;
+  }
+  .arrow { display: none; }
+  .flow-down { display: flex; }
+}
+
+/* ===== Folder-style tabs ===== */
+.ftabs { display: flex; gap: 6px; overflow-x: auto; padding-left: 2px; }
+.ftab { display: inline-flex; align-items: center; gap: 8px; padding: 11px 26px; border: 1px solid var(--mp-border); border-bottom: 0; border-radius: 12px 12px 0 0; background: #fff; font: inherit; font-size: 14px; font-weight: 600; color: var(--mp-accent); cursor: pointer; white-space: nowrap; }
+.ftab.active { background: var(--mp-accent); border-color: var(--mp-accent); color: #fff; }
+.badge { display: inline-flex; align-items: center; justify-content: center; min-width: 20px; height: 20px; padding: 0 6px; border-radius: 10px; background: #f59e0b; color: #fff; font-size: 11.5px; font-weight: 800; }
+.tab-card { border-top-left-radius: 0; }
+.tab-card .toolbar .search { flex: 1 1 260px; }
+.tab-card .toolbar .select-sm { min-width: 150px; }
+.req-sub { margin: 0 0 12px; }
+
+.date-range { display: inline-flex; align-items: center; gap: 4px; height: 36px; padding: 0 10px; border: 1px solid var(--mp-control); border-radius: 8px; background: #fff; font-size: 12.5px; }
+.date-range input { border: 0; font: inherit; font-size: 12.5px; color: var(--mp-ink); background: transparent; min-width: 0; }
+.date-range lucide-icon { color: var(--mp-accent); }
+
+/* Table pills */
+.actions { width: 90px; white-space: nowrap; }
+.src { display: inline-block; min-width: 46px; padding: 3px 8px; border-radius: 6px; background: #ede7ff; color: #5b21b6; font-size: 12px; font-weight: 700; text-align: center; }
+.tt { display: inline-block; min-width: 96px; padding: 3px 10px; border-radius: 6px; font-size: 12.5px; font-weight: 600; text-align: center; white-space: nowrap; }
+.tt--issue { background: #dfefff; color: #1d4ed8; }
+.tt--res { background: #ece3ff; color: #5b21b6; }
+.tt--cons { background: #dcf5e4; color: #15803d; }
+.tt--ret { background: #fdf0bf; color: #92400e; }
+.st-pill { min-width: 90px; font-size: 12.5px; }

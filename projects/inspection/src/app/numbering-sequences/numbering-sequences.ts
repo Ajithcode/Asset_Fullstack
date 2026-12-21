@@ -5,14 +5,28 @@ import { RouterLink } from '@angular/router';
 import {
   LucideAngularModule,
   ArrowRight,
+  Calendar,
+  ChevronLeft,
+  ChevronRight,
   CircleAlert,
   CircleCheck,
+  ClipboardList,
   Download,
   Ellipsis,
+  Eye,
   FileText,
+  Funnel,
   Info,
+  List,
+  Pencil,
   Plus,
   Search,
+  Settings,
+  Tag,
+  TriangleAlert,
+  Wrench,
+  ChartColumn,
+  Check,
   X
 } from 'lucide-angular';
 import { InspectionApi, apiErrorMessage } from '../shared/inspection-api';
@@ -38,7 +52,23 @@ interface LogRow extends SequenceAllocation {
   styleUrls: ['../shared/insp-page.css', './numbering-sequences.css']
 })
 export class NumberingSequencesPage implements OnInit {
-  readonly icons = { ArrowRight, CircleAlert, CircleCheck, Download, Ellipsis, FileText, Info, Plus, Search, X };
+  readonly icons = {
+    ArrowRight, Calendar, ChevronLeft, ChevronRight, CircleAlert, CircleCheck, ClipboardList, Download, Ellipsis, Eye,
+    FileText, Funnel, Info, List, Pencil, Plus, Search, Settings, Tag, TriangleAlert, Wrench, ChartColumn, Check, X
+  };
+  readonly appliesIcons: Record<string, typeof FileText> = {
+    Inspection: ClipboardList,
+    Plan: Calendar,
+    Finding: TriangleAlert,
+    Report: ChartColumn,
+    Calibration: Wrench
+  };
+  readonly pageSizes = [5, 10, 20];
+  readonly resetLabels: Record<string, string> = {
+    Annually: 'Yearly (resets every year)',
+    Monthly: 'Monthly (resets every month)',
+    Never: 'Continuous (no reset)'
+  };
   readonly api = inject(InspectionApi);
   readonly store = this.api.sequences;
   readonly pillClass = pillClass;
@@ -58,15 +88,35 @@ export class NumberingSequencesPage implements OnInit {
   readonly digitOptions = [3, 4, 5, 6];
   readonly resetRules = ['Annually', 'Monthly', 'Never'];
   readonly scopes = ['Tenant-wide', 'Site-wide'];
+  readonly timezones = ['Asia/Kolkata', 'Asia/Singapore', 'Europe/London', 'UTC'];
 
   readonly search = signal('');
   readonly selectedId = signal<string | null>(null);
+  readonly statusFilter = signal<'All' | 'Active' | 'Inactive'>('All');
+  readonly tab = signal<'details' | 'rules' | 'preview'>('details');
+  readonly page = signal(1);
+  readonly pageSize = signal(10);
+  readonly checked = signal<ReadonlySet<string>>(new Set());
   readonly filtered = computed(() => {
     const q = this.search().trim().toLowerCase();
+    const st = this.statusFilter();
     return this.store
       .items()
+      .filter((s) => st === 'All' || (s.isActive ? 'Active' : 'Inactive') === st)
       .filter((s) => !q || `${s.sequenceName} ${s.format} ${s.numberType}`.toLowerCase().includes(q));
   });
+  readonly pageCount = computed(() => Math.max(1, Math.ceil(this.filtered().length / this.pageSize())));
+  readonly paged = computed(() => {
+    const start = (Math.min(this.page(), this.pageCount()) - 1) * this.pageSize();
+    return this.filtered().slice(start, start + this.pageSize());
+  });
+  readonly rangeLabel = computed(() => {
+    const n = this.filtered().length;
+    if (!n) return 'Showing 0 records';
+    const start = (Math.min(this.page(), this.pageCount()) - 1) * this.pageSize();
+    return `Showing ${start + 1} – ${Math.min(start + this.pageSize(), n)} of ${n} records`;
+  });
+  readonly allChecked = computed(() => this.paged().length > 0 && this.paged().every((s) => this.checked().has(s.id)));
 
   draft: NumberingSequence | null = null;
   dirty = false;
@@ -94,6 +144,7 @@ export class NumberingSequencesPage implements OnInit {
     this.draft = structuredClone(s);
     this.dirty = false;
     this.menuFor = null;
+    this.tab.set('details');
   }
 
   newSequence(): void {
@@ -131,6 +182,57 @@ export class NumberingSequencesPage implements OnInit {
     this.dirty = true;
   }
 
+  setSearch(v: string): void {
+    this.search.set(v);
+    this.page.set(1);
+  }
+
+  setStatus(v: string): void {
+    this.statusFilter.set(v as 'All' | 'Active' | 'Inactive');
+    this.page.set(1);
+  }
+
+  setPageSize(v: string): void {
+    this.pageSize.set(+v);
+    this.page.set(1);
+  }
+
+  goPage(n: number): void {
+    this.page.set(Math.min(Math.max(1, n), this.pageCount()));
+  }
+
+  toggleRow(id: string): void {
+    const next = new Set(this.checked());
+    if (!next.delete(id)) next.add(id);
+    this.checked.set(next);
+  }
+
+  toggleAll(): void {
+    const next = new Set(this.checked());
+    const all = this.allChecked();
+    for (const s of this.paged()) all ? next.delete(s.id) : next.add(s.id);
+    this.checked.set(next);
+  }
+
+  /** Last issued number (falls back to the next one when nothing allocated yet). */
+  currentNumber(s: NumberingSequence): string {
+    return s.lastAllocated || this.render(s, Math.max(s.startingNumber, s.runningNumber - 1));
+  }
+
+  exportSequences(): void {
+    const rows = this.checked().size ? this.store.items().filter((s) => this.checked().has(s.id)) : this.filtered();
+    downloadCsv(
+      'numbering-sequences.csv',
+      rows.map((s) => ({
+        Name: s.sequenceName,
+        'Applies To': s.numberType,
+        Format: s.format,
+        'Current Number': this.currentNumber(s),
+        Status: s.isActive ? 'Active' : 'Inactive'
+      }))
+    );
+  }
+
   touch(): void {
     this.dirty = true;
   }
@@ -165,6 +267,11 @@ export class NumberingSequencesPage implements OnInit {
       .replace(/\{MM\}/g, String(date.getMonth() + 1).padStart(2, '0'))
       .replace(/\{PREFIX\}/g, d.prefix)
       .replace(/\{SEQ\}/g, String(Math.max(0, n || 0)).padStart(d.sequenceDigits || 1, '0'));
+  }
+
+  yearText(d: NumberingSequence): string {
+    const y = String(new Date().getFullYear());
+    return d.yearFormat === 'YY' ? y.slice(2) : y;
   }
 
   counter(d: NumberingSequence): string {

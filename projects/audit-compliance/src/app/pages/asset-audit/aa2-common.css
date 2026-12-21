@@ -1,0 +1,61 @@
+/* Shared look of the Approval / Closure, Audit Trail and Reports pages (agent aa2) */
+
+/* Filled tab bar (active tab solid purple, others outlined), as in the designs */
+.ftabs { display: flex; gap: 6px; overflow-x: auto; padding: 0; margin: 0; border-bottom: 2px solid var(--mp-accent-border); }
+.ftab { display: inline-flex; align-items: center; justify-content: center; gap: 9px; padding: 11px 26px; border: 1px solid var(--mp-border); border-bottom: 0; border-radius: 10px 10px 0 0; background: #fff; font: inherit; font-size: 14px; font-weight: 700; color: var(--mp-accent); cursor: pointer; white-space: nowrap; text-decoration: none; }
+.ftab:hover { background: var(--mp-accent-soft); }
+.ftab.active { background: var(--mp-accent); border-color: var(--mp-accent); color: #fff; }
+
+/* List left, detail pane right */
+.main-grid { display: grid; gap: 14px; align-items: start; grid-template-columns: minmax(0, 1.85fr) minmax(330px, 1fr); }
+.main-grid > * { min-width: 0; }
+.side { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+
+/* Head buttons outlined in purple */
+.btn-accent-outline lucide-icon, .btn-primary lucide-icon { flex: 0 0 auto; }
+
+/* Pager tweaks */
+.pager .pages { align-items: center; }
+.pager .pages button { border-color: transparent; background: transparent; }
+.pager .pages button.on { background: var(--mp-accent); color: #fff; }
+.pager .pg-arrow { color: var(--mp-ink); }
+.pg-gap { padding: 0 6px; color: var(--mp-muted); }
+
+/* Small avatar + name */
+.av { display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto; width: 28px; height: 28px; border-radius: 50%; background: #6d28d9; color: #fff; font-size: 10.5px; font-weight: 800; }
+.av--sys { background: #6b7280; font-size: 9px; }
+.person { display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; }
+
+/* "Label : value" rows of the detail cards */
+.kvc { display: grid; grid-template-columns: max-content 14px minmax(0, 1fr); gap: 9px 8px; margin: 0; font-size: 13px; align-items: center; }
+.kvc .k { color: var(--mp-ink); font-weight: 500; }
+.kvc .v { color: var(--mp-ink); font-weight: 600; overflow-wrap: break-word; min-width: 0; }
+.kvc .colon { color: var(--mp-ink); }
+
+/* Soft tag pills (module / category / variance) */
+.tag { display: inline-flex; align-items: center; justify-content: center; gap: 4px; min-width: 70px; padding: 4px 10px; border-radius: 5px; font-size: 12px; font-weight: 600; line-height: 1.25; text-align: center; white-space: nowrap; }
+.tag--purple { background: #ede7ff; color: #4c1d95; }
+.tag--blue { background: #e0ecff; color: #1e3a8a; }
+.tag--green { background: #dcf5e4; color: #166534; }
+.tag--amber { background: #fdf0c8; color: #7c4a03; }
+.tag--red { background: #fde3e3; color: #b91c1c; }
+.tag--pink { background: #fde4ee; color: #9d174d; }
+.tag--teal { background: #d9f5f1; color: #115e59; }
+.tag--grey { background: #e9e9ee; color: #374151; }
+.tag--wrap { white-space: normal; }
+
+/* Modal */
+.backdrop { position: fixed; inset: 0; z-index: 3000; background: rgba(22, 20, 39, 0.35); }
+.modal { position: fixed; top: 50%; left: 50%; z-index: 3001; transform: translate(-50%, -50%); max-height: calc(100vh - 48px); display: flex; flex-direction: column; background: #fff; border-radius: 14px; box-shadow: 0 16px 48px rgba(0, 0, 0, 0.2); }
+.modal-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 16px 20px; border-bottom: 1px solid var(--mp-border); }
+.modal-head h2 { margin: 0; font-size: 17px; color: var(--mp-ink); }
+.modal-body { flex: 1; overflow-y: auto; padding: 16px 20px; display: flex; flex-direction: column; gap: 12px; }
+.modal-foot { display: flex; justify-content: flex-end; gap: 10px; padding: 12px 20px; border-top: 1px solid var(--mp-border); }
+.modal-foot:empty { display: none; }
+
+.lbl { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 600; }
+.mt { margin-top: 12px; }
+
+@media (max-width: 1180px) {
+  .main-grid { grid-template-columns: minmax(0, 1fr); }
+}

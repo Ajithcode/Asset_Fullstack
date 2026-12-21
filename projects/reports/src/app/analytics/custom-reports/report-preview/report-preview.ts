@@ -4,6 +4,7 @@ import { ChartColumn, ChartLine, ChartPie, LucideAngularModule, Table } from 'lu
 import { CartesianChart, ChartSeries, ChartSlice, DonutChart, RA_COLORS, RA_SERIES_COLORS, ValueFormat, compactNumber } from '../../shared/charts';
 import { formatCell, outputColumns } from '../custom-reports.engine';
 import { CustomReportsService, apiError, toApiDefinition } from '../custom-reports.service';
+import { SiteScopeService } from 'shared-ui';
 import { FieldKind, PreviewColumn, PreviewResult, ReportDefinition, ReportRow, VizType } from '../custom-reports.model';
 
 /**
@@ -64,6 +65,8 @@ import { FieldKind, PreviewColumn, PreviewResult, ReportDefinition, ReportRow, V
 })
 export class ReportPreview implements DoCheck, OnDestroy {
   private readonly service = inject(CustomReportsService);
+  /** Site chosen in the header (the preview reloads when it changes) */
+  private readonly siteScope = inject(SiteScopeService);
 
   @Input({ required: true }) definition!: ReportDefinition;
   @Input() reportName = '';
@@ -137,7 +140,7 @@ export class ReportPreview implements DoCheck, OnDestroy {
     // A new visualization chosen in the builder wins over the local toggle
     if (this.viz !== null && this.viz !== this.definition.viz) this.override = null;
     this.viz = this.definition.viz;
-    const sig = previewSignature(this.definition);
+    const sig = `${previewSignature(this.definition)}|${this.siteScope.selected()}`;
     if (sig === this.signature) return;
     this.signature = sig;
     this.grouped = !!this.definition.groupBy;
@@ -189,7 +192,7 @@ export class ReportPreview implements DoCheck, OnDestroy {
 }
 
 function moneyShort(v: number): string {
-  return `AED ${compactNumber(v)}`;
+  return `INR ${compactNumber(v)}`;
 }
 
 function pct(v: number): string {

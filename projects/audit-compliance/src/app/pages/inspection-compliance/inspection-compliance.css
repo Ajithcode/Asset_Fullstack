@@ -1,0 +1,26 @@
+/* Inspection Compliance page */
+.ins-head-ico { display: inline-flex; padding: 4px; border-radius: 10px; background: #fff8e1; }
+.ins-pic { position: relative; min-width: 0; }
+.ins-pic .cp-pic { min-height: 200px; }
+.ins-expand { position: absolute; right: 8px; bottom: 8px; display: inline-flex; padding: 6px; border: 0; border-radius: 6px; background: #1f1b2e; color: #fff; cursor: pointer; }
+.ins-summary { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
+.ins-legend { display: flex; flex-direction: column; gap: 10px; margin: 0; padding: 0; list-style: none; font-size: 13px; flex: 1 1 150px; }
+.ins-legend li { display: grid; grid-template-columns: 18px minmax(0, 1fr) auto; align-items: center; gap: 8px; }
+.ins-legend b { font-weight: 700; }
+.dot-na, .dot-pending { display: inline-block; width: 14px; height: 14px; border-radius: 50%; background: #94a3b8; margin-left: 2px; }
+.dot-pending { background: #e5e7eb; }
+.ins-checklist { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; counter-reset: ck; }
+.ins-checklist li { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 8px 2px; border-bottom: 1px solid #f0eef6; font-size: 13px; counter-increment: ck; }
+.ins-checklist li::before { content: counter(ck) '.'; width: 22px; color: var(--mp-muted); font-weight: 700; }
+.ins-checklist li:last-child { border-bottom: 0; }
+.ins-checklist .cp-radios { gap: 4px 12px; flex-wrap: nowrap; }
+.res { font-weight: 600; }
+.res--pass { color: #15803d; } .res--fail { color: #dc2626; } .res--na { color: var(--mp-muted); }
+.ins-templates { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 14px; align-items: start; }
+.ins-templates .muted { margin: 0 0 6px; }
+.tpl-items { margin: 8px 0 0; padding-left: 20px; font-size: 13px; display: flex; flex-direction: column; gap: 5px; }
+.finding { color: #b91c1c; }
+.cp-split--wide { grid-template-columns: minmax(0, 1.8fr) minmax(300px, 1fr); }
+@media (max-width: 1000px) {
+  .cp-split--wide { grid-template-columns: minmax(0, 1fr); }
+}

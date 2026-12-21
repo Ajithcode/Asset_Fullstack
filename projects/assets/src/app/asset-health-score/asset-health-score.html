@@ -71,10 +71,7 @@
   </nav>
 
   <div *ngIf="!health" class="card not-found">
-    <p *ngIf="loadError && !loading; else noHealth" class="form-error" role="alert">{{ loadError }}</p>
-    <ng-template #noHealth>
-      <p>{{ loading ? 'Loading health data…' : 'No health assessment has been recorded for ' + asset.tag + ' yet. Record a condition assessment on the Status & Condition tab.' }}</p>
-    </ng-template>
+    <p>{{ loading ? 'Loading health data…' : 'No health assessment has been recorded for ' + asset.tag + ' yet.' }}</p>
   </div>
 
   <ng-container *ngIf="health as h">
@@ -85,7 +82,7 @@
       <div class="hs-kpi-body">
         <h3>Asset Health Score</h3>
         <strong class="hs-kpi-value">{{ h.score }} / 100</strong>
-        <span class="tag" [ngClass]="'tag--' + conditionTone(h.grade)">{{ h.grade }}</span>
+        <span class="tag" [ngClass]="'tag--' + conditionTone(h.grade)" title="Grade = A–E score band">Grade {{ model?.grade }}</span>
       </div>
       <svg class="ring" viewBox="0 0 76 76" role="img" [attr.aria-label]="h.score + ' percent'">
         <circle class="ring-track" cx="38" cy="38" [attr.r]="ringR" />
@@ -116,9 +113,11 @@
     <div class="card hs-kpi">
       <span class="hs-kpi-icon"><lucide-icon [img]="icons.ShieldCheck" [size]="22"></lucide-icon></span>
       <div class="hs-kpi-body">
-        <h3>Health Status</h3>
-        <strong class="hs-kpi-value hs-status" [ngClass]="'text--' + healthTone(h.status)"><span class="dot-lg" [ngClass]="'bg--' + healthTone(h.status)"></span>{{ h.status }}</strong>
-        <small class="muted">{{ advice(h.status) }}</small>
+        <h3>Health Status <small class="muted">(action band)</small></h3>
+        <ng-container *ngIf="model as m">
+          <strong class="hs-kpi-value hs-status" [ngClass]="m.statusTone ? 'text--' + m.statusTone : ''"><span class="dot-lg" [ngClass]="m.statusTone ? 'bg--' + m.statusTone : ''"></span>{{ m.status }}</strong>
+          <small class="muted">{{ m.statusAction }}</small>
+        </ng-container>
       </div>
     </div>
 
@@ -150,7 +149,6 @@
         <lucide-icon class="head-icon" [img]="icons.TrendingUp" [size]="20"></lucide-icon>
         <h3 id="hs-trend" class="grow">Health Score Trend</h3>
         <select class="control control--range" [(ngModel)]="trendRange" aria-label="Trend period">
-          <option [ngValue]="null" disabled>Select Trend Period</option>
           <option [ngValue]="6">Last 6 Months</option>
           <option [ngValue]="12">Last 12 Months</option>
         </select>
@@ -219,11 +217,20 @@
       </header>
       <dl class="details">
         <dt>Health Score</dt><dd>{{ h.score }} / 100</dd>
-        <dt>Health Status</dt><dd><span class="pill pill--xs" [ngClass]="'pill--' + healthTone(h.status)"><span class="dot"></span>{{ h.status }}</span></dd>
-        <dt>Health Grade</dt><dd><span class="pill pill--xs" [ngClass]="'pill--' + conditionTone(h.grade)"><span class="dot"></span>{{ h.grade }}</span></dd>
-        <dt>Assessment Date</dt><dd>{{ h.assessmentDate | date: 'dd MMM yyyy' }}</dd>
+        <ng-container *ngIf="model as m">
+          <dt>Health Status</dt><dd><span class="pill pill--xs" [ngClass]="m.statusTone ? 'pill--' + m.statusTone : ''"><span class="dot"></span>{{ m.status }}</span> <small class="muted">action band</small></dd>
+          <dt>Health Grade</dt><dd><b>{{ m.grade }}</b> <small class="muted">A–E score band</small></dd>
+          <dt>Calculation Date</dt><dd>{{ m.calculationDate ? (m.calculationDate | date: 'dd MMM yyyy') : '-' }}</dd>
+          <dt>Assessment Date</dt><dd>{{ m.assessmentDate ? (m.assessmentDate | date: 'dd MMM yyyy') : '-' }}</dd>
+        </ng-container>
         <dt>Next Assessment</dt>
         <dd [class.text-danger]="isOverdue(h.nextAssessment)">{{ h.nextAssessment ? (h.nextAssessment | date: 'dd MMM yyyy') : '-' }}</dd>
+        <ng-container *ngIf="model as m">
+          <dt>Input Coverage</dt><dd>{{ m.coverage }}%</dd>
+          <dt>Score Confidence</dt><dd>{{ m.confidence }}</dd>
+          <dt>Health Trend</dt><dd>{{ m.trend }}</dd>
+          <dt>Calculation Method</dt><dd>{{ m.method }}</dd>
+        </ng-container>
         <dt>Assessed By</dt><dd>{{ h.assessedBy }}</dd>
         <dt>Assessment Method</dt><dd>{{ h.method }}</dd>
         <dt>Remarks</dt><dd>{{ h.remarks || '-' }}</dd>
@@ -238,7 +245,6 @@
         <lucide-icon class="head-icon" [img]="icons.ClipboardList" [size]="20"></lucide-icon>
         <h3 id="hs-history" class="grow">Asset Health History</h3>
         <select class="control control--range" [(ngModel)]="historyRange" aria-label="History period">
-          <option [ngValue]="null" disabled>Select History Period</option>
           <option [ngValue]="6">Last 6 Months</option>
           <option [ngValue]="12">Last 12 Months</option>
         </select>
@@ -275,11 +281,16 @@
         </li>
       </ul>
       <div class="insight-actions">
-        <button type="button" class="btn btn-soft btn-tall" [disabled]="saving" (click)="runHealthCheck()"><lucide-icon [img]="icons.Play" [size]="16"></lucide-icon>Run Health Check</button>
+        <button type="button" class="btn btn-soft btn-tall" (click)="runHealthCheck()"><lucide-icon [img]="icons.Play" [size]="16"></lucide-icon>Run Health Check</button>
         <button type="button" class="btn btn-soft btn-tall" (click)="openPlan()"><lucide-icon [img]="icons.CalendarDays" [size]="16"></lucide-icon>View Maintenance Plan</button>
       </div>
     </section>
   </div>
+
+  <!-- ===== Review 4.15: inputs & configuration (P1), Status vs Grade, sensor limits, counts, legend ===== -->
+  <section class="card panel" aria-label="Health score model">
+    <app-health-review-panel [tag]="asset.tag"></app-health-review-panel>
+  </section>
   </ng-container>
   </ng-container>
 </section>
@@ -301,7 +312,7 @@
       <p *ngIf="formError" class="form-error" role="alert">{{ formError }}</p>
       <div class="modal-foot">
         <button type="button" class="btn btn-outline" (click)="detailsForm = null">Cancel</button>
-        <button type="submit" class="btn btn-primary" [disabled]="saving">{{ saving ? 'Saving…' : 'Save' }}</button>
+        <button type="submit" class="btn btn-primary">Save</button>
       </div>
     </form>
   </div>
@@ -326,7 +337,6 @@
               <td class="nowrap" [class.text-danger]="isOverdue(t.nextDue)">{{ t.nextDue ? (t.nextDue | date: 'dd MMM yyyy') : 'Not scheduled' }}</td>
               <td class="nowrap">{{ t.owner }}</td>
             </tr>
-            <tr *ngIf="!health.maintenancePlan.length"><td colspan="5" class="empty-line">No maintenance plan has been recorded for {{ asset.tag }}.</td></tr>
           </tbody>
         </table>
       </div>

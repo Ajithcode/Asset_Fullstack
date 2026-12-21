@@ -1,0 +1,45 @@
+<div class="page">
+  <nav class="crumbs" aria-label="Breadcrumb">
+    <a routerLink="/dashboard" aria-label="Dashboard home"><lucide-icon [img]="House" [size]="16" /></a>
+    <a routerLink="/dashboard">Dashboard</a><lucide-icon [img]="ChevronRight" [size]="14" /><strong>Role-based Dashboard</strong>
+  </nav>
+
+  <header class="head">
+    <span class="head-ic"><lucide-icon [img]="headIcon()" [size]="40" /></span>
+    <div class="grow">
+      <h1>{{ board().heading ? 'Role-based Dashboard – ' + board().heading : 'Role-based Dashboard' }}</h1>
+      <p>{{ board().subtitle }}</p>
+    </div>
+    <label class="role-sel">
+      <span>Select Role</span>
+      <span class="ctl-ic"><lucide-icon [img]="UserRound" [size]="18" />
+        <select class="ctl" [value]="role()" (change)="select($any($event.target).value)" aria-label="Select role">
+          @for (r of roles; track r.key) { <option [value]="r.key" [selected]="r.key === role()">{{ r.label }}</option> }
+        </select></span>
+    </label>
+    <button type="button" class="manage"><lucide-icon [img]="Settings" [size]="18" />Manage Roles</button>
+  </header>
+
+  <div class="tabs tabs--filled" role="tablist" aria-label="Roles">
+    @for (r of roles; track r.key) {
+      <button type="button" role="tab" class="tab" [class.on]="r.key === role()" [attr.aria-selected]="r.key === role()" (click)="select(r.key)">
+        <lucide-icon [img]="r.icon" [size]="20" />{{ r.label }}
+      </button>
+    }
+  </div>
+
+  <section class="banner" [attr.aria-label]="board().boardTitle">
+    @if (board().boardImage) {
+      <span class="banner-img" aria-hidden="true"><lucide-icon [img]="Building2" [size]="34" /></span>
+    } @else {
+      <span class="banner-ic"><lucide-icon [img]="board().icon" [size]="38" /></span>
+    }
+    <div class="grow">
+      <h2>{{ board().boardTitle }}</h2>
+      <p>{{ board().boardSubtitle }}</p>
+    </div>
+    @for (b of [board()]; track b.key) { <ov-filters [f]="b.filters" /> }
+  </section>
+
+  @for (b of [board()]; track b.key) { <ov-content [kpis]="b.kpis" [panels]="b.panels" /> }
+</div>

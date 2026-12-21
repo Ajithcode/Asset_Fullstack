@@ -1,0 +1,214 @@
+<div class="mk">
+  <mk-page-head [crumbs]="crumbs" title="Compliance & Inspection"
+    subtitle="Manage regulatory compliance, inspections, checklists, and certification of assets and facilities." [icon]="icons.ClipboardCheck">
+    <div class="range-pill">
+      <button type="button" class="icon-btn" (click)="shiftPeriod(-1)" aria-label="Previous period"><lucide-icon [img]="icons.ChevronLeft" [size]="16" /></button>
+      <lucide-icon class="t-accent" [img]="icons.CalendarDays" [size]="18" />
+      <span class="range-label">
+        {{ rangeLabel() }}
+        <select [ngModel]="periodKey()" (ngModelChange)="periodKey.set($event)" aria-label="Period">
+          @for (p of periods; track p.key) { <option [value]="p.key">{{ p.label }}</option> }
+        </select>
+      </span>
+      <button type="button" class="icon-btn" (click)="shiftPeriod(1)" aria-label="Next period"><lucide-icon [img]="icons.ChevronRight" [size]="16" /></button>
+    </div>
+    <button type="button" class="btn btn-primary" (click)="openSchedule()"><lucide-icon [img]="icons.Plus" [size]="17" />Schedule Inspection</button>
+    <button type="button" class="btn btn-accent-outline" (click)="exportCsv()"><lucide-icon [img]="icons.Upload" [size]="17" />Export</button>
+    <button type="button" class="btn btn-accent-outline" (click)="openSettings()"><lucide-icon [img]="icons.Settings" [size]="17" />Settings</button>
+  </mk-page-head>
+
+  <mk-kpis [items]="kpis()" />
+
+  <div class="row" style="grid-template-columns: minmax(0, 1fr) minmax(0, 1fr)">
+    <mk-card title="Inspection Status Trend" [icon]="icons.ChartColumn">
+      <ra-cartesian-chart [labels]="trendLabels" [series]="trendSeries" [stacked]="true" [max]="60" [rightMin]="90" [rightMax]="100"
+        [rightFormat]="rateFormat" yTitle="No. of Inspections" [height]="240" />
+    </mk-card>
+
+    <mk-card title="Inspection by Category" [icon]="icons.ClipboardList">
+      <div class="donut-split">
+        <ra-donut-chart [slices]="slices()" [centerValue]="counts().total + ''" centerLabel="Inspections" legend="none" [size]="190" [thickness]="34" [showPercent]="false" />
+        <div class="table-scroll grow">
+          <table class="tbl tbl-compact">
+            <thead><tr><th>Category</th><th class="num">Inspections</th><th class="num">Compliance</th></tr></thead>
+            <tbody>
+              @for (c of categories(); track c.type) {
+                <tr>
+                  <td><span class="sw" [style.background]="c.color"></span>{{ c.name }}</td>
+                  <td class="num">{{ c.inspections }}</td>
+                  <td class="num">{{ c.compliance.toFixed(1) }}%</td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </mk-card>
+  </div>
+
+  <div class="row" style="grid-template-columns: minmax(0, 1fr) minmax(0, 1fr)">
+    <mk-card title="Upcoming Inspections" [icon]="icons.CalendarDays" [note]="'(' + upcoming().length + ')'">
+      <div class="table-scroll">
+        <table class="tbl tbl-compact">
+          <thead><tr><th>Inspection ID</th><th>Asset / Equipment</th><th>Type</th><th>Due Date</th><th class="center">Status</th></tr></thead>
+          <tbody>
+            @for (i of upcoming(); track i.id) {
+              <tr class="clickable" [class.selected]="i.id === selected().id" (click)="selectedId.set(i.id)" [title]="i.inspector ? 'Inspector: ' + i.inspector : 'No inspector assigned'">
+                <td class="nowrap">{{ i.id }}</td>
+                <td class="nowrap">{{ i.asset }}</td>
+                <td class="nowrap">{{ i.type }}</td>
+                <td class="nowrap">{{ dueLabel(i.due) }}</td>
+                <td class="center"><span [class]="'pill pill--' + toneOf(i.status)">{{ i.status }}</span></td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+      <p class="muted hint">Click an inspection to open its checklist below.</p>
+    </mk-card>
+
+    <mk-card title="Compliance by Standard / Regulation" [icon]="icons.Award">
+      <div class="table-scroll">
+        <table class="tbl tbl-compact">
+          <thead><tr><th>Standard / Regulation</th><th>Scope</th><th class="num">Compliance</th><th class="center">Status</th></tr></thead>
+          <tbody>
+            @for (s of standards(); track s.name) {
+              <tr>
+                <td class="nowrap">{{ s.name }}</td>
+                <td class="nowrap">{{ s.scope }}</td>
+                <td class="num">{{ s.compliance.toFixed(1) }}%</td>
+                <td class="center">
+                  <span [class]="'status status--' + (s.compliant ? 'green' : 'red')">
+                    <lucide-icon [img]="s.compliant ? icons.CircleCheck : icons.CircleX" [size]="14" />{{ s.compliant ? 'Compliant' : 'Non-Compliant' }}
+                  </span>
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    </mk-card>
+  </div>
+
+  <div class="row" style="grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr)">
+    <mk-card [title]="'Inspection Checklist – ' + selected().asset.split(' – ')[0] + ' (' + selected().code + ')'" [icon]="icons.ClipboardCheck">
+      <div card-actions class="inline">
+        <span class="muted">{{ passed() }}/{{ selected().checklist.length }} passed</span>
+        <button type="button" class="btn btn-accent-outline btn-sm" (click)="saveChecklist()">Save Checklist</button>
+      </div>
+      <div class="checklist">
+        <div [class]="'thumb thumb--lg' + (thumbTone[selected().thumb] ? ' thumb--' + thumbTone[selected().thumb] : '')">
+          <lucide-icon [img]="thumbIcons[selected().thumb]" [size]="54" />
+        </div>
+        <div class="table-scroll grow">
+          <table class="tbl tbl-compact">
+            <thead><tr><th>Checklist Item</th><th class="center">Result</th><th>Remarks</th></tr></thead>
+            <tbody>
+              @for (c of selected().checklist; track $index; let k = $index) {
+                <tr [class.fail]="c.result === 'Fail'">
+                  <td>
+                    <lucide-icon [class]="c.result === 'Pass' ? 't-good' : 't-bad'" [img]="c.result === 'Pass' ? icons.CircleCheck : icons.CircleX" [size]="17" />
+                    {{ c.item }}
+                  </td>
+                  <td class="center">
+                    <button type="button" [class]="'result pill pill--' + (c.result === 'Pass' ? 'green' : 'red')" (click)="toggleResult(k)"
+                      [attr.aria-label]="c.item + ': ' + c.result + '. Click to change'">{{ c.result }}</button>
+                  </td>
+                  <td><input class="remarks" [ngModel]="c.remarks" (ngModelChange)="setRemarks(k, $event)" placeholder="Add remarks" [attr.aria-label]="'Remarks for ' + c.item" /></td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </mk-card>
+
+    <mk-card title="Key Insights" [icon]="icons.ChartColumn">
+      <div class="insight-box"><mk-insights [items]="insights()" /></div>
+    </mk-card>
+  </div>
+</div>
+
+@if (scheduleOpen()) {
+  <div class="backdrop" (click)="scheduleOpen.set(false)"></div>
+  <aside class="drawer drawer--sm" role="dialog" aria-label="Schedule inspection">
+    <div class="drawer-head">
+      <lucide-icon class="t-accent" [img]="icons.CalendarDays" [size]="20" />
+      <h2 class="grow">Schedule Inspection</h2>
+      <button type="button" class="icon-btn" (click)="scheduleOpen.set(false)" aria-label="Close"><lucide-icon [img]="icons.X" [size]="18" /></button>
+    </div>
+    <div class="drawer-body">
+      <div class="form-grid">
+        <label class="field">
+          <span class="field-label">Asset / Equipment <span class="req">*</span></span>
+          <input class="control" [(ngModel)]="form.asset" placeholder="e.g. Cooling Tower – CT-01" [class.invalid]="!!formErrors.asset" />
+          @if (formErrors.asset) { <span class="field-error">{{ formErrors.asset }}</span> }
+        </label>
+        <label class="field">
+          <span class="field-label">Asset Code <span class="req">*</span></span>
+          <input class="control" [(ngModel)]="form.code" placeholder="e.g. CT-01" [class.invalid]="!!formErrors.code" />
+          @if (formErrors.code) { <span class="field-error">{{ formErrors.code }}</span> }
+        </label>
+        <label class="field">
+          <span class="field-label">Inspection Type <span class="req">*</span></span>
+          <select class="control" [(ngModel)]="form.type" [class.invalid]="!!formErrors.type">
+            <option value="">Select type</option>
+            @for (t of types; track t) { <option [value]="t">{{ t }}</option> }
+          </select>
+          @if (formErrors.type) { <span class="field-error">{{ formErrors.type }}</span> }
+        </label>
+        <label class="field">
+          <span class="field-label">Due Date <span class="req">*</span></span>
+          <input class="control" type="date" min="2026-11-27" [(ngModel)]="form.due" [class.invalid]="!!formErrors.due" />
+          @if (formErrors.due) { <span class="field-error">{{ formErrors.due }}</span> }
+        </label>
+        <label class="field span-2">
+          <span class="field-label">Inspector</span>
+          <input class="control" [(ngModel)]="form.inspector" placeholder="Leave empty if not yet assigned" />
+          <span class="field-hint">With an inspector the inspection shows as Scheduled; without one it shows Due Soon inside the due-soon window.</span>
+        </label>
+      </div>
+      @if (form.type) {
+        <div class="note">
+          <lucide-icon [img]="icons.ClipboardList" [size]="16" />
+          <span>A standard {{ form.type }} checklist will be attached; results and remarks can be edited after scheduling.</span>
+        </div>
+      }
+    </div>
+    <div class="drawer-foot">
+      <button type="button" class="btn btn-outline" (click)="scheduleOpen.set(false)">Cancel</button>
+      <button type="button" class="btn btn-primary" (click)="saveSchedule()">Schedule</button>
+    </div>
+  </aside>
+}
+
+@if (settingsOpen()) {
+  <div class="backdrop" (click)="settingsOpen.set(false)"></div>
+  <aside class="drawer drawer--sm" role="dialog" aria-label="Compliance settings">
+    <div class="drawer-head">
+      <lucide-icon class="t-accent" [img]="icons.Settings" [size]="20" />
+      <h2 class="grow">Settings</h2>
+      <button type="button" class="icon-btn" (click)="settingsOpen.set(false)" aria-label="Close"><lucide-icon [img]="icons.X" [size]="18" /></button>
+    </div>
+    <div class="drawer-body">
+      <label class="field">
+        <span class="field-label">Due-soon window (days) <span class="req">*</span></span>
+        <input class="control" type="number" min="1" max="60" [(ngModel)]="settingsDraft.dueSoonDays" [class.invalid]="!!settingsError" />
+        <span class="field-hint">Unassigned inspections due within this window show as Due Soon.</span>
+      </label>
+      <label class="field">
+        <span class="field-label">Compliance target (%) <span class="req">*</span></span>
+        <input class="control" type="number" step="0.1" [(ngModel)]="settingsDraft.complianceTarget" [class.invalid]="!!settingsError" />
+        <span class="field-hint">Standards below the target show as Non-Compliant.</span>
+      </label>
+      @if (settingsError) { <span class="field-error">{{ settingsError }}</span> }
+    </div>
+    <div class="drawer-foot">
+      <button type="button" class="btn btn-outline" (click)="resetSettings()">Reset</button>
+      <button type="button" class="btn btn-outline" (click)="settingsOpen.set(false)">Cancel</button>
+      <button type="button" class="btn btn-primary" (click)="saveSettings()">Save</button>
+    </div>
+  </aside>
+}
+
+<mk-toast />

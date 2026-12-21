@@ -171,7 +171,7 @@ function blankDraft(datasetId: string): ExportDraft {
                       }
                     </select>
                   }
-                  <input class="select" type="time" [(ngModel)]="clock" name="clk" aria-label="Time (Asia/Dubai)" />
+                  <input class="select" type="time" [(ngModel)]="clock" name="clk" aria-label="Time (Asia/Kolkata)" />
                   <small class="muted">GST</small>
                 </span>
               </div>
@@ -372,7 +372,7 @@ export class ExportBuilder {
   }
 
   get targetHint(): string {
-    return this.draft.delivery === 'S3' ? 's3://bucket/folder/' : this.draft.delivery === 'Email' ? 'name@purpleiq.com, …' : 'sftp.purpleiq.com/exports';
+    return this.draft.delivery === 'S3' ? 's3://bucket/folder/' : this.draft.delivery === 'Email' ? 'name@example.com, …' : 'sftp.purpleiq.com/exports';
   }
 
   setDelivery(d: DeliveryType): void {
@@ -418,7 +418,7 @@ export class ExportBuilder {
 
   get scheduleSummary(): string {
     if (!this.needsTime) return this.draft.frequency;
-    return this.draft.frequency === 'Weekly' ? `Weekly, ${this.weekday} ${this.clock} (GST)` : `${this.draft.frequency}, ${this.clock} (GST)`;
+    return this.draft.frequency === 'Weekly' ? `Weekly, ${this.weekday} ${this.clock} (IST)` : `${this.draft.frequency}, ${this.clock} (IST)`;
   }
 
   // ----- Navigation & save -----

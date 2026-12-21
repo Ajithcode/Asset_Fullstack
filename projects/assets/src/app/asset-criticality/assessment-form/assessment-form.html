@@ -1,178 +1,323 @@
 <section class="sc-page">
   <nav class="breadcrumb" aria-label="Breadcrumb">
-    <a routerLink="/assets/list">Assets</a><span class="breadcrumb-sep" aria-hidden="true">&rsaquo;</span>
-    <a routerLink="/assets/criticality">Asset Criticality</a><span class="breadcrumb-sep" aria-hidden="true">&rsaquo;</span>
-    <span class="breadcrumb-current">{{ editing ? 'Edit Assessment' : 'New Assessment' }}</span>
+    <a routerLink="/assets/list">Assets</a>
+    <span class="breadcrumb-sep" aria-hidden="true">&rsaquo;</span>
+    <a routerLink="/assets/criticality">Asset Criticality</a>
+    <span class="breadcrumb-sep" aria-hidden="true">&rsaquo;</span>
+    <span class="breadcrumb-current">{{ existingId ? 'Edit Draft ' + existingId : current ? 'Reassessment' : 'New Assessment' }}</span>
   </nav>
 
-  <p *ngIf="loadError" class="form-error" role="alert">{{ loadError }}</p>
+  <header class="card panel caf-head">
+    <div class="grow">
+      <h1>{{ existingId ? 'Edit Criticality Assessment' : current ? 'Criticality Reassessment' : 'New Criticality Assessment' }}</h1>
+      <p class="muted">Rate the consequences of this asset failing. The score and approval route update as you go; only an approved assessment changes the asset's official criticality.</p>
+    </div>
+    <span class="acl-status tone-info">{{ existingId ? existingId + ' · Draft' : 'New · Draft' }}</span>
+  </header>
 
-  <!-- No asset yet: pick one -->
-  <section *ngIf="!ctx && !loading && !loadError" class="card panel af-card">
-    <h1>New Assessment</h1>
-    <p class="muted">Search for the asset to assess (tag, name or ID).</p>
-    <label class="field">
-      <span class="field-label">Asset <em>*</em></span>
-      <input class="control" [(ngModel)]="assetQuery" (ngModelChange)="onAssetQuery()" name="assetQuery" placeholder="Type at least 2 characters" autocomplete="off" />
-    </label>
-    <ul class="af-hits" *ngIf="hits.length">
-      <li *ngFor="let h of hits">
-        <button type="button" (click)="pickAsset(h)">
-          <strong>{{ h.assetTag || h.assetRegistrationId }}</strong> {{ h.assetName }}
-          <span class="muted">{{ h.category }}<ng-container *ngIf="h.locationPath"> · {{ h.locationPath }}</ng-container></span>
-        </button>
-      </li>
-    </ul>
-    <p class="muted" *ngIf="searching">Searching…</p>
-  </section>
+  <p *ngIf="copiedFrom" class="caf-note" role="status">
+    <lucide-icon [img]="icons.FileText" [size]="15"></lucide-icon>
+    Started from rejected assessment {{ copiedFrom }}. It stays rejected; this is a new assessment version.
+  </p>
 
-  <p *ngIf="loading" class="muted">Loading…</p>
+  <!-- ===== Progress steps ===== -->
+  <ol class="card caf-stepper">
+    <li *ngFor="let st of steps; let i = index" [class.is-current]="step === i + 1" [class.is-done]="step > i + 1">
+      <button type="button" (click)="goStep(i + 1)" [attr.aria-current]="step === i + 1 ? 'step' : null">
+        <span class="caf-step-no"><lucide-icon *ngIf="step > i + 1; else stepLetter" [img]="icons.Check" [size]="20"></lucide-icon><ng-template #stepLetter>{{ st.letter }}</ng-template></span>
+        <span class="caf-step-text"><strong>{{ st.title }}</strong></span>
+      </button>
+    </li>
+  </ol>
 
-  <form *ngIf="ctx" (ngSubmit)="submit()" class="af-form">
-    <header class="af-head">
-      <div class="grow">
-        <h1>{{ ctx.assessmentType === 'Reassessment' ? 'Reassess' : 'Assess' }} {{ ctx.asset.tag || ctx.asset.assetRegistrationId }}</h1>
-        <p class="muted">{{ editing?.assessmentNumber ? editing?.assessmentNumber + ' · ' : '' }}Status: {{ editing?.status === 'Rejected' ? 'Rejected (edit and resubmit)' : 'Draft' }}</p>
-      </div>
-    </header>
-
-    <p *ngIf="editing?.status === 'Rejected' && editing?.rejectedReason" class="af-banner af-banner--bad" role="status">
-      <strong>Rejected:</strong> {{ editing?.rejectedReason }}
-    </p>
-
-    <!-- A. Asset -->
-    <section class="card panel af-card" aria-labelledby="af-a">
-      <h2 id="af-a">A. Asset</h2>
-      <dl class="af-grid">
-        <div><dt>Asset</dt><dd>{{ ctx.asset.name || '-' }} <span class="muted">({{ ctx.asset.tag || ctx.asset.assetRegistrationId }})</span></dd></div>
-        <div><dt>Category / Type</dt><dd>{{ ctx.asset.category || '-' }}<span *ngIf="ctx.asset.assetType"> / {{ ctx.asset.assetType }}</span></dd></div>
-        <div><dt>Site / Location</dt><dd>{{ ctx.asset.site || '-' }}<span class="muted" *ngIf="ctx.asset.location"> · {{ ctx.asset.location }}</span></dd></div>
-        <div><dt>Department / Owner</dt><dd>{{ ctx.asset.department || '-' }}<span class="muted" *ngIf="ctx.asset.owner"> · {{ ctx.asset.owner }}</span></dd></div>
-        <div><dt>Current criticality</dt>
-          <dd>
-            <ng-container *ngIf="ctx.current; else none"><strong>{{ ctx.current.level }}</strong> ({{ ctx.current.score | number: '1.0-1' }}/100)</ng-container>
-            <ng-template #none><span class="muted">Not assessed yet</span></ng-template>
-          </dd></div>
-        <div><dt>Assessment type</dt><dd>{{ ctx.assessmentType }} <span class="muted">(automatic)</span></dd></div>
-        <div><dt>Assessed by</dt><dd>{{ editing?.assessedBy || ctx.assessedBy }}</dd></div>
-        <label class="field af-date"><span class="field-label">Assessment date</span>
-          <input type="date" class="control" [(ngModel)]="assessmentDate" name="assessmentDate" [max]="ctx.assessmentDate.slice(0, 10)" (ngModelChange)="queuePreview()" /></label>
-      </dl>
-    </section>
-
-    <!-- B. Ratings -->
-    <section class="card panel af-card" aria-labelledby="af-b">
-      <div class="af-title">
-        <h2 id="af-b" class="grow">B. Criticality rating</h2>
-        <label class="field af-template"><span class="field-label">Template</span>
-          <select class="control" [(ngModel)]="templateId" (ngModelChange)="onTemplateChange()" name="template">
-            <option *ngFor="let t of ctx.templates" [value]="t.id">{{ t.name }} (v{{ t.version }}){{ t.isDefault ? ' - default' : '' }}</option>
-          </select>
-        </label>
-      </div>
-
-      <div class="af-split">
-        <div class="af-criteria">
-          <fieldset *ngFor="let c of template?.criteria" class="af-criterion" [attr.aria-label]="c.name">
-            <legend><strong>{{ c.name }}</strong> <span class="muted">weight {{ c.weight }}%</span></legend>
-            <p class="muted af-desc" *ngIf="c.description">{{ c.description }}</p>
-            <div class="af-rating" role="radiogroup" [attr.aria-label]="'Rating for ' + c.name">
-              <button *ngFor="let v of ratingValues" type="button" role="radio" [attr.aria-checked]="ratings[c.code] === v"
-                      [class.is-on]="ratings[c.code] === v" (click)="rate(c.code, v)" [attr.title]="ratingHelp[v]">{{ v }}</button>
+  <div class="caf-layout">
+    <form class="caf-main" (ngSubmit)="submit()" novalidate>
+      <!-- ===== A. Asset information ===== -->
+      <section *ngIf="step === 1" class="card panel caf-section" aria-labelledby="caf-a">
+        <header class="caf-sec-head"><span class="caf-sec-no">A</span><h2 id="caf-a">Asset Information</h2></header>
+        <div class="caf-grid">
+          <label class="field"><span class="field-label">Assessment ID</span>
+            <input class="control" [value]="existingId || 'Generated on save'" readonly />
+          </label>
+          <div class="field caf-span-2"><label class="field-label" for="caf-asset">Asset ID / Name <em>*</em></label>
+            <div class="caf-combo">
+              <input id="caf-asset" class="control caf-combo-input" name="asset" [ngModel]="assetQuery" (ngModelChange)="onAssetQuery($event); assetMenu = true; assetActive = 0"
+                placeholder="Search by asset ID or name…" [readonly]="!!existingId" autocomplete="off" role="combobox" aria-autocomplete="list"
+                aria-controls="caf-asset-list" [attr.aria-expanded]="assetMenu && !existingId"
+                (focus)="openAssetMenu()" (click)="openAssetMenu()" (blur)="assetMenu = false" (keydown)="onAssetKey($event)" />
+              <ul *ngIf="assetMenu && !existingId" id="caf-asset-list" class="caf-combo-list" role="listbox">
+                <li *ngFor="let a of assetMatches; let i = index" role="option" [class.is-active]="i === assetActive" [class.is-selected]="a.tag === asset?.tag"
+                  [attr.aria-selected]="a.tag === asset?.tag" (mousedown)="$event.preventDefault(); chooseAsset(a.tag)" (mouseenter)="assetActive = i">
+                  <span class="caf-combo-tag">{{ a.tag }}</span><span class="caf-combo-name">{{ a.name }}</span>
+                </li>
+                <li *ngIf="!assetMatches.length" class="caf-combo-empty">No asset matches “{{ assetQuery }}”.</li>
+              </ul>
             </div>
-            <p class="af-help" [class.af-help--empty]="!ratings[c.code]">{{ ratings[c.code] ? ratingHelp[ratings[c.code]!] : 'Choose 1 (negligible) to 5 (severe)' }}</p>
-            <input class="control af-comment" [(ngModel)]="comments[c.code]" [name]="'cm-' + c.code" maxlength="500" placeholder="Comment (optional)" />
-          </fieldset>
-          <p *ngIf="fieldErrors['ratings']" class="form-error" role="alert">{{ fieldErrors['ratings'] }}</p>
+          </div>
+          <label class="field"><span class="field-label">Category / Type</span>
+            <input class="control" [value]="asset ? asset.category + ' / ' + asset.type : ''" readonly />
+          </label>
+          <label class="field"><span class="field-label">Site / Location</span>
+            <input class="control" [value]="asset ? asset.site + ' · ' + location(asset) : ''" readonly />
+          </label>
+          <label class="field"><span class="field-label">Department / Owner</span>
+            <input class="control" [value]="asset ? asset.department + ' · ' + asset.custodian : ''" readonly />
+          </label>
+          <div class="field"><span class="field-label">Current Criticality</span>
+            <span class="caf-readonly">
+              <ng-container *ngIf="current; else noCurrent">
+                <span class="acl-level" [style.--lvl]="levelColor(current.proposedLevel)"><span class="dot"></span>{{ current.proposedLevel }}</span>
+                <span class="muted">{{ current.score | number: '1.0-1' }}/100 · {{ current.assessmentDate | date: 'dd MMM yyyy' }}</span>
+              </ng-container>
+              <ng-template #noCurrent><span class="muted">{{ asset ? 'Not assessed yet' : '—' }}</span></ng-template>
+            </span>
+          </div>
+          <label class="field"><span class="field-label">Assessment Type</span>
+            <input class="control" [value]="asset ? (current ? 'Reassessment' : 'Initial') : ''" readonly />
+          </label>
+          <label class="field caf-span-2"><span class="field-label">{{ current ? 'Reassessment Trigger' : 'Reason' }} <em>*</em></span>
+            <select class="control" name="trigger" [(ngModel)]="input.trigger">
+              <option value="" disabled>Select…</option>
+              <option *ngFor="let t of triggers" [value]="t">{{ t }}</option>
+            </select>
+          </label>
+          <label class="field"><span class="field-label">Assessment Date <em>*</em></span>
+            <input type="date" class="control" name="date" [max]="today" [(ngModel)]="input.assessmentDate" (ngModelChange)="recalc()" />
+          </label>
+          <label class="field"><span class="field-label">Assessed By <em>*</em></span>
+            <select class="control" name="assessedBy" [(ngModel)]="input.assessedBy" (ngModelChange)="recalc()">
+              <option *ngFor="let p of assessorOptions" [value]="p">{{ p }}{{ p === actor.name ? ' (you)' : '' }}</option>
+            </select>
+          </label>
         </div>
+        <p *ngIf="openOther as o" class="caf-warn" role="alert">
+          <lucide-icon [img]="icons.TriangleAlert" [size]="15"></lucide-icon>
+          {{ o.assetTag }} already has an open assessment {{ o.id }} ({{ statusText(o.status) }}) by {{ o.assessedBy }}.
+          Only one open assessment per asset is allowed.
+          <a [routerLink]="['/assets/criticality/assessment', o.id]">Open {{ o.id }}</a>
+        </p>
+      </section>
 
-        <aside class="af-score" aria-live="polite">
-          <h3>Score preview</h3>
-          <ng-container *ngIf="preview; else incomplete">
-            <div class="af-score-num">{{ preview.score | number: '1.0-1' }}<small>/100</small></div>
-            <span class="acl-level af-level" [style.--lvl]="levelColor(preview.finalLevel)"><span class="dot"></span>{{ preview.finalLevel?.name }}</span>
-            <p class="muted" *ngIf="preview.isOverride">Calculated: {{ preview.calculatedLevel?.name }} (overridden)</p>
-            <p class="muted" *ngIf="preview.previousLevel">Current: {{ preview.previousLevel }}<span *ngIf="preview.isLowered"> → lowered</span></p>
-            <ul class="af-bars">
-              <li *ngFor="let b of preview.breakdown">
-                <span>{{ b.name }}</span>
-                <span class="af-bar"><i [style.width.%]="b.weight ? (b.weighted / b.weight) * 100 : 0" [style.background]="levelColor(preview.finalLevel)"></i></span>
-                <span class="af-bar-val">{{ b.weighted | number: '1.0-1' }}/{{ b.weight }}</span>
-              </li>
-            </ul>
-            <div class="af-approval" *ngIf="preview.approval">
-              <strong>Approval needed</strong>
-              <span>{{ preview.approval.label || preview.approval.scenario }}</span>
-              <span class="muted" *ngIf="preview.approval.approverRoles.length">{{ preview.approval.approverRoles.join(preview.approval.approvalType === 'All' ? ' + ' : ' or ') }}</span>
-              <span class="muted af-note">Approvers need Approve permission in Assets; you cannot approve your own assessment.</span>
+      <!-- ===== B. Criticality assessment ===== -->
+      <section *ngIf="step === 2" class="card panel caf-section" aria-labelledby="caf-b">
+        <header class="caf-sec-head">
+          <span class="caf-sec-no">B</span><h2 id="caf-b" class="grow">Criticality Assessment</h2>
+          <span class="muted" *ngIf="template">{{ ratedCount }} of {{ template.criteria.length }} rated</span>
+        </header>
+        <div class="caf-grid">
+          <label class="field caf-span-2"><span class="field-label">Assessment Template <em>*</em></span>
+            <select class="control" name="template" [(ngModel)]="input.templateCode" (ngModelChange)="onTemplateChange()" [disabled]="!asset">
+              <option *ngFor="let t of templates" [value]="t.code">{{ t.name }} ({{ t.industry }}) · v{{ t.version }}{{ asset && t.categories.includes(asset.category) ? ' · recommended for ' + asset.category : '' }}</option>
+            </select>
+          </label>
+        </div>
+        <p *ngFor="let e of templateProblems" class="caf-warn" role="alert"><lucide-icon [img]="icons.TriangleAlert" [size]="15"></lucide-icon>{{ e }}</p>
+
+        <p *ngIf="!asset" class="empty-line">Select an asset to start the assessment.</p>
+        <ol *ngIf="asset && template" class="caf-criteria">
+          <li *ngFor="let c of template.criteria" class="caf-crit" [class.is-rated]="!!input.ratings[c.key]">
+            <div class="caf-crit-head">
+              <div class="grow">
+                <strong>{{ criterionName(c.key) }} <em *ngIf="c.mandatory" class="text-danger">*</em></strong>
+                <span class="muted caf-crit-desc">{{ criterionDescription(c.key) }}</span>
+              </div>
+              <span class="caf-weight">{{ c.weight }}%</span>
+              <span class="caf-contrib" [attr.title]="'Contribution to the score'">
+                {{ contribution(c.weight, input.ratings[c.key]) != null ? (contribution(c.weight, input.ratings[c.key]) | number: '1.0-1') : '–' }}
+              </span>
             </div>
-          </ng-container>
-          <ng-template #incomplete><div class="af-score-num af-score-num--none">Incomplete</div><p class="muted">{{ ratedCount }} of {{ template?.criteria?.length || 0 }} criteria rated. Rate them all to see the score and level. You can save the draft now and finish later.</p></ng-template>
-          <p *ngIf="previewError" class="form-error">{{ previewError }}</p>
-        </aside>
-      </div>
-
-      <div class="af-override">
-        <label class="af-check"><input type="checkbox" [(ngModel)]="overrideOn" (ngModelChange)="onOverrideToggle()" name="overrideOn" /> Override the proposed level</label>
-        <label class="field" *ngIf="overrideOn"><span class="field-label">Level to apply <em>*</em></span>
-          <select class="control" [(ngModel)]="overrideLevel" (ngModelChange)="queuePreview()" name="overrideLevel">
-            <option value="">Select level</option>
-            <option *ngFor="let l of overrideChoices" [value]="l.name">{{ l.name }} ({{ l.minScore }}-{{ l.maxScore }})</option>
-          </select>
-          <small class="form-error" *ngIf="fieldErrors['override']">{{ fieldErrors['override'] }}</small>
-        </label>
-        <label class="field" *ngIf="justificationRequired"><span class="field-label">Justification <em>*</em>
-            <span class="muted">({{ overrideOn ? 'required for an override' : 'required when lowering criticality' }})</span></span>
-          <textarea class="control" rows="3" maxlength="1000" [(ngModel)]="justification" name="justification"></textarea>
-          <small class="form-error" *ngIf="fieldErrors['justification']">{{ fieldErrors['justification'] }}</small>
-        </label>
-      </div>
-    </section>
-
-    <!-- C. Consequences -->
-    <section class="card panel af-card" aria-labelledby="af-c">
-      <h2 id="af-c">C. Consequences, documents and review</h2>
-      <div class="af-cols">
-        <label class="field"><span class="field-label">Failure consequences</span>
-          <textarea class="control" rows="3" maxlength="2000" [(ngModel)]="failureConsequences" name="failure"></textarea></label>
-        <label class="field"><span class="field-label">Safety / environmental consequences</span>
-          <textarea class="control" rows="3" maxlength="2000" [(ngModel)]="safetyEnvironmental" name="safety"></textarea></label>
-        <label class="field"><span class="field-label">Downtime impact</span>
-          <input class="control" maxlength="1000" [(ngModel)]="downtimeImpact" name="downtime" placeholder="e.g. 8 hours per failure" /></label>
-        <label class="field"><span class="field-label">Financial loss</span>
-          <input class="control" maxlength="1000" [(ngModel)]="financialLoss" name="loss" placeholder="e.g. 50,000 per day" /></label>
-        <div class="field"><span class="field-label">Alternative equipment available?</span>
-          <div class="af-yn">
-            <label><input type="radio" [(ngModel)]="alternativeEquipment" [value]="true" name="alt" /> Yes</label>
-            <label><input type="radio" [(ngModel)]="alternativeEquipment" [value]="false" name="alt" /> No</label>
-          </div></div>
-        <label class="field"><span class="field-label">Next review date</span>
-          <input type="date" class="control" [(ngModel)]="nextReviewDate" (ngModelChange)="nextReviewTouched = true" name="nextReview" />
-          <small class="muted" *ngIf="preview?.reviewIntervalMonths">Default: {{ preview?.reviewIntervalMonths }} months for {{ preview?.finalLevel?.name }}</small></label>
-      </div>
-      <div class="field">
-        <span class="field-label">Supporting documents</span>
-        <label class="btn btn-outline btn-sm af-upload"><lucide-icon [img]="icons.Upload" [size]="14"></lucide-icon>{{ uploading ? 'Uploading…' : 'Add files' }}
-          <input type="file" multiple hidden (change)="onFiles($event)" [disabled]="uploading" /></label>
-        <ul class="af-files" *ngIf="attachments.length">
-          <li *ngFor="let f of attachments; let i = index">
-            <a [href]="f.fileUrl" target="_blank" rel="noopener">{{ f.fileName }}</a> <span class="muted">{{ size(f.fileSize) }}</span>
-            <button type="button" class="icon-btn" (click)="removeAttachment(i)" [attr.aria-label]="'Remove ' + f.fileName"><lucide-icon [img]="icons.X" [size]="13"></lucide-icon></button>
+            <div class="caf-rating" role="radiogroup" [attr.aria-label]="criterionName(c.key) + ' rating'">
+              <button *ngFor="let r of ratings" type="button" role="radio" class="caf-rate" [class.is-on]="input.ratings[c.key] === r"
+                [attr.aria-checked]="input.ratings[c.key] === r" [attr.title]="r + ' – ' + guide(c.key, r)" (click)="rate(c.key, r)">{{ r }}</button>
+              <span class="caf-guide">{{ guide(c.key, input.ratings[c.key]) || 'Select a rating' }}</span>
+            </div>
+            <input class="control control--note" [name]="'note-' + c.key" [(ngModel)]="input.criterionNotes[c.key]" placeholder="Evidence / note (optional)" [attr.aria-label]="'Note for ' + criterionName(c.key)" />
           </li>
-        </ul>
-      </div>
-      <label class="field"><span class="field-label">Remarks</span>
-        <textarea class="control" rows="2" maxlength="2000" [(ngModel)]="remarks" name="remarks"></textarea></label>
-    </section>
+        </ol>
 
-    <p *ngIf="formError" class="form-error" role="alert">{{ formError }}</p>
-    <footer class="af-foot">
-      <button type="button" class="btn btn-outline" (click)="cancel()" [disabled]="saving">Cancel</button>
-      <span class="grow"></span>
-      <button type="button" class="btn btn-outline" (click)="saveDraft()" [disabled]="saving">
-        <lucide-icon [img]="icons.Save" [size]="15"></lucide-icon>Save Draft</button>
-      <button type="submit" class="btn btn-primary" [disabled]="saving">
-        <lucide-icon [img]="icons.Send" [size]="15"></lucide-icon>{{ saving ? 'Saving…' : 'Submit for approval' }}</button>
-    </footer>
-  </form>
+        <div *ngIf="asset" class="caf-grid caf-result">
+          <div class="field"><span class="field-label">Calculated Score</span>
+            <span class="caf-readonly"><strong>{{ preview?.score != null ? (preview?.score | number: '1.0-1') : '—' }}</strong> / 100</span>
+          </div>
+          <div class="field"><span class="field-label">Proposed Criticality</span>
+            <span class="caf-readonly">
+              <span *ngIf="preview?.proposedLevel; else dash" class="acl-level" [style.--lvl]="levelColor(preview?.proposedLevel)"><span class="dot"></span>{{ preview?.proposedLevel }}</span>
+              <span *ngIf="preview?.overrideLevel" class="muted">(overridden from {{ preview?.calculatedLevel }})</span>
+            </span>
+          </div>
+          <label class="field caf-span-2 caf-check">
+            <input type="checkbox" name="overrideOn" [ngModel]="overrideOn" (ngModelChange)="toggleOverride($event)" [disabled]="preview?.score == null" />
+            Override the calculated criticality (needs justification and Maintenance Manager authorisation)
+          </label>
+          <label *ngIf="overrideOn" class="field"><span class="field-label">Override Level <em>*</em></span>
+            <select class="control" name="overrideLevel" [(ngModel)]="input.overrideLevel" (ngModelChange)="recalc()">
+              <option *ngFor="let l of levels" [ngValue]="l">{{ l }}</option>
+            </select>
+          </label>
+        </div>
+        <p *ngIf="preview?.mandatoryOverride" class="caf-note caf-note--policy" role="status">
+          <lucide-icon [img]="icons.ShieldAlert" [size]="15"></lucide-icon>
+          Policy: {{ preview?.mandatoryOverride }}. The weighted score gives {{ preview?.calculatedLevel }}; the asset is classified {{ preview?.overrideLevel ? 'by override' : 'Critical' }}.
+        </p>
+        <label *ngIf="asset" class="field"><span class="field-label">Assessment Justification <em *ngIf="justificationNeeded">*</em></span>
+          <textarea class="control" rows="3" name="justification" [(ngModel)]="input.justification" (ngModelChange)="recalc()"
+            [placeholder]="justificationNeeded ? 'Required: ' + preview?.approvalLabel : 'Why this classification? (optional for this change)'"></textarea>
+        </label>
+      </section>
+
+      <!-- ===== C. Risk & supporting information ===== -->
+      <section *ngIf="step === 3" class="card panel caf-section" aria-labelledby="caf-c">
+        <header class="caf-sec-head"><span class="caf-sec-no">C</span><h2 id="caf-c">Risk &amp; Supporting Information</h2></header>
+        <div class="caf-grid">
+          <label class="field caf-span-2"><span class="field-label">Failure Consequences</span>
+            <textarea class="control" rows="2" name="failure" [(ngModel)]="input.risk.failureConsequences" placeholder="What happens if this asset fails?"></textarea>
+          </label>
+          <label class="field caf-span-2"><span class="field-label">Safety / Environmental Consequences</span>
+            <textarea class="control" rows="2" name="safetyEnv" [(ngModel)]="input.risk.safetyEnvConsequences"></textarea>
+          </label>
+        </div>
+        <div class="caf-grid caf-grid--end">
+          <div class="field"><span class="field-label">Alternative Equipment Available</span>
+            <span class="caf-radios">
+              <label><input type="radio" name="alt" value="Yes" [(ngModel)]="input.risk.alternativeAvailable" /> Yes</label>
+              <label><input type="radio" name="alt" value="No" [(ngModel)]="input.risk.alternativeAvailable" /> No</label>
+            </span>
+          </div>
+          <label class="field"><span class="field-label">Estimated Downtime Impact (hours)</span>
+            <input type="number" min="0" class="control" name="downtime" [(ngModel)]="input.risk.downtimeHours" />
+          </label>
+          <label class="field caf-span-2"><span class="field-label">Estimated Financial Loss</span>
+            <span class="caf-money">
+              <select class="control" name="currency" [(ngModel)]="input.risk.currency"><option>INR</option><option>USD</option><option>EUR</option></select>
+              <input type="number" min="0" class="control" name="loss" [(ngModel)]="input.risk.financialLoss" />
+            </span>
+          </label>
+        </div>
+        <div class="caf-grid caf-grid--end caf-grid--hints">
+          <label class="field"><span class="field-label">Related Risk Assessment</span>
+            <select class="control" name="riskRef" [(ngModel)]="input.risk.riskReference">
+              <option value="">None</option>
+              <option *ngFor="let r of riskReferences" [value]="r">{{ r }}</option>
+            </select>
+          </label>
+          <label class="field"><span class="field-label">Next Reassessment Date <em>*</em></span>
+            <input type="date" class="control" name="nextReview" [ngModel]="nextReviewShown" (ngModelChange)="setNextReview($event)" />
+            <span class="caf-field-hint">
+              <small class="muted" *ngIf="!nextReviewTouched && preview?.proposedLevel">Default for {{ preview?.proposedLevel }} assets</small>
+              <button *ngIf="nextReviewTouched" type="button" class="link-btn caf-small" (click)="resetNextReview()">Use the default for the level</button>
+            </span>
+          </label>
+          <div class="field caf-span-2"><span class="field-label">Supporting Documents</span>
+            <span class="caf-docs">
+              <label class="btn btn-outline btn-sm"><lucide-icon [img]="icons.Paperclip" [size]="14"></lucide-icon>Attach files
+                <input type="file" multiple hidden (change)="addDocuments($event)" />
+              </label>
+              <span *ngFor="let d of input.risk.documents" class="caf-doc">{{ d }}
+                <button type="button" class="icon-btn" (click)="removeDocument(d)" [attr.aria-label]="'Remove ' + d"><lucide-icon [img]="icons.X" [size]="12"></lucide-icon></button>
+              </span>
+            </span>
+          </div>
+          <label class="field caf-span-4"><span class="field-label">Remarks</span>
+            <textarea class="control" rows="2" name="remarks" [(ngModel)]="input.risk.remarks"></textarea>
+          </label>
+        </div>
+      </section>
+
+      <!-- ===== D. Approval ===== -->
+      <section *ngIf="step === 4" class="card panel caf-section" aria-labelledby="caf-d">
+        <header class="caf-sec-head"><span class="caf-sec-no">D</span><h2 id="caf-d">Approval</h2></header>
+        <ng-container *ngIf="preview?.proposedLevel; else noRoute">
+          <div class="caf-grid">
+            <div class="field caf-span-2"><span class="field-label">Approval Required</span>
+              <span class="caf-readonly">
+                <strong>{{ directPublish ? 'No: you may publish directly' : 'Yes' }}</strong>
+                <span class="muted">· Rule: {{ preview?.approvalLabel }}</span>
+              </span>
+            </div>
+            <div class="field"><span class="field-label">Approval Status</span><span class="caf-readonly"><span class="acl-status tone-info">Draft</span></span></div>
+            <div class="field"><span class="field-label">Approved By / Date</span><span class="caf-readonly muted">Filled in on approval</span></div>
+          </div>
+          <table *ngIf="!directPublish" class="data-table caf-steps">
+            <thead><tr><th>Step</th><th>Role</th><th>Approver <em class="text-danger">*</em></th><th>Approval Comments</th></tr></thead>
+            <tbody>
+              <tr *ngFor="let s of preview?.steps; let i = index">
+                <td>{{ i + 1 }}</td>
+                <td class="nowrap">{{ s.role }}</td>
+                <td>
+                  <select class="control control--xs" [name]="'approver' + i" [ngModel]="s.approver" (ngModelChange)="setApprover(i, s.role, $event)" [attr.aria-label]="'Approver for ' + s.role">
+                    <option value="" disabled>Select…</option>
+                    <option *ngFor="let p of approverOptions(s.role)" [value]="p" [disabled]="p === input.assessedBy">{{ p }}{{ p === input.assessedBy ? ' (assessor)' : '' }}</option>
+                  </select>
+                </td>
+                <td class="muted">Entered by the approver</td>
+              </tr>
+            </tbody>
+          </table>
+        </ng-container>
+        <ng-template #noRoute><p class="empty-line">Rate the criteria to see who must approve this assessment.</p></ng-template>
+      </section>
+
+      <div *ngIf="errors.length" class="card panel caf-errors" role="alert">
+        <strong>Fix the following before submitting:</strong>
+        <ul><li *ngFor="let e of errors">{{ e }}</li></ul>
+      </div>
+
+      <footer class="card panel caf-foot">
+        <button type="button" class="btn btn-outline" (click)="back()"><lucide-icon *ngIf="step > 1" [img]="icons.ArrowLeft" [size]="15"></lucide-icon>{{ step === 1 ? 'Cancel' : 'Back' }}</button>
+        <span class="grow"></span>
+        <button type="button" class="btn btn-outline" (click)="saveDraft()" [disabled]="!asset || !!openOther">Save Draft</button>
+        <button *ngIf="step < steps.length" type="button" class="btn btn-primary" (click)="next()" [disabled]="!asset">
+          Next: {{ steps[step].title }}<lucide-icon [img]="icons.ArrowRight" [size]="15"></lucide-icon>
+        </button>
+        <button *ngIf="step === steps.length" type="submit" class="btn btn-primary" [disabled]="!asset || busy">
+          <lucide-icon [img]="directPublish ? icons.ShieldCheck : icons.Send" [size]="15"></lucide-icon>{{ directPublish ? 'Publish Criticality' : 'Submit for Approval' }}
+        </button>
+      </footer>
+    </form>
+
+    <!-- ===== Live score panel ===== -->
+    <aside class="card panel caf-side" aria-label="Calculated criticality">
+      <header class="caf-side-head"><lucide-icon [img]="icons.Calculator" [size]="18"></lucide-icon><h2>Criticality Score</h2></header>
+      <div class="caf-score" [style.--lvl]="levelColor(preview?.proposedLevel)">
+        <strong>{{ preview?.score != null ? (preview?.score | number: '1.0-1') : '—' }}</strong><small>/ 100</small>
+        <span *ngIf="preview?.proposedLevel" class="acl-level acl-level--lg" [style.--lvl]="levelColor(preview?.proposedLevel)"><span class="dot"></span>{{ preview?.proposedLevel }}</span>
+      </div>
+      <div class="caf-meter"><span [style.width.%]="preview?.score ?? 0" [style.background]="levelColor(preview?.proposedLevel)"></span></div>
+
+      <ul class="caf-bands">
+        <li *ngFor="let b of bands" [class.is-on]="preview?.calculatedLevel === b.level">
+          <i [style.background]="levelColor(b.level)"></i><span class="grow">{{ b.level }}</span><span class="muted">{{ bandRange(b.level) }}</span>
+        </li>
+      </ul>
+
+      <div *ngIf="preview?.previousLevel" class="caf-change">
+        <span class="acl-level" [style.--lvl]="levelColor(preview?.previousLevel)"><span class="dot"></span>{{ preview?.previousLevel }}</span>
+        <lucide-icon [img]="icons.ArrowRight" [size]="14"></lucide-icon>
+        <span *ngIf="preview?.proposedLevel; else dash" class="acl-level" [style.--lvl]="levelColor(preview?.proposedLevel)"><span class="dot"></span>{{ preview?.proposedLevel }}</span>
+        <span class="caf-change-label" [class.text-danger]="change === -1">
+          <ng-container [ngSwitch]="change">
+            <ng-container *ngSwitchCase="1">Raised</ng-container>
+            <ng-container *ngSwitchCase="-1">Lowered · justification required</ng-container>
+            <ng-container *ngSwitchCase="0">No change</ng-container>
+          </ng-container>
+        </span>
+      </div>
+
+      <div *ngIf="preview?.steps?.length" class="caf-route">
+        <h3><lucide-icon [img]="icons.Users" [size]="14"></lucide-icon>Approval route</h3>
+        <ol>
+          <li *ngFor="let s of preview?.steps"><strong>{{ s.role }}</strong><span class="muted">{{ s.approver || 'Not selected' }}</span></li>
+        </ol>
+      </div>
+      <p class="muted caf-side-note">Criticality measures the consequence of failure, not condition or health. Weights and score ranges come from Master Data → Asset Criticality Configuration.</p>
+    </aside>
+  </div>
+
+  <!-- What the level drives, override rules and the configurable weights (review 4.14) -->
+  <section class="card panel" aria-label="Criticality model">
+    <app-criticality-review-panel [tag]="input.assetTag || null" [tab]="'influence'"></app-criticality-review-panel>
+  </section>
 </section>
+
+<ng-template #dash><span class="muted">—</span></ng-template>
+<div *ngIf="toast" class="toast" role="status">{{ toast }}</div>

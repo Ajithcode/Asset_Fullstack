@@ -1,3 +1,4 @@
+import { mockOnly, sampleDMY } from 'shared-ui';
 export type PolicyIcon = 'wrench' | 'alert' | 'box' | 'file' | 'users' | 'target' | 'trash';
 export type PolicyStatus = 'Active' | 'Inactive';
 
@@ -89,13 +90,13 @@ export function seedPolicies(): SlaPolicy[] {
   ];
 }
 
-export const SEED_VIOLATIONS: Violation[] = [
-  { instance: 'WI-001756', workflow: 'Maintenance WO', due: '27 Nov 2026 17:00', delayHrs: 6, level: 3, status: 'Escalated' },
-  { instance: 'WI-001752', workflow: 'Calibration Work', due: '29 Nov 2026 10:00', delayHrs: 4, level: 2, status: 'Escalated' },
-  { instance: 'WI-001749', workflow: 'Asset Registration', due: '26 Nov 2026 15:20', delayHrs: 2, level: 1, status: 'At Risk' },
-  { instance: 'WI-001747', workflow: 'Vendor Onboarding', due: '28 Nov 2026 11:00', delayHrs: 10, level: 4, status: 'Escalated' },
-  { instance: 'WI-001743', workflow: 'Inspection Closure', due: '27 Nov 2026 16:00', delayHrs: 1, level: 1, status: 'At Risk' }
-];
+export const SEED_VIOLATIONS: Violation[] = mockOnly<Violation[]>(() => [
+  { instance: 'WI-001756', workflow: 'Maintenance WO', due: `${sampleDMY(0)} 17:00`, delayHrs: 6, level: 3, status: 'Escalated' },
+  { instance: 'WI-001752', workflow: 'Calibration Work', due: `${sampleDMY(2)} 10:00`, delayHrs: 4, level: 2, status: 'Escalated' },
+  { instance: 'WI-001749', workflow: 'Asset Registration', due: `${sampleDMY(-1)} 15:20`, delayHrs: 2, level: 1, status: 'At Risk' },
+  { instance: 'WI-001747', workflow: 'Vendor Onboarding', due: `${sampleDMY(1)} 11:00`, delayHrs: 10, level: 4, status: 'Escalated' },
+  { instance: 'WI-001743', workflow: 'Inspection Closure', due: `${sampleDMY(0)} 16:00`, delayHrs: 1, level: 1, status: 'At Risk' }
+], []);
 
 /** Ready-made SLA targets offered by the SLA Library */
 export const SLA_LIBRARY = [

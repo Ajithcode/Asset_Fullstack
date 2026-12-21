@@ -1,0 +1,137 @@
+/* Shared look of the Asset Audit pages (Audit Campaigns, Physical Verification, Reconciliation) */
+
+/* Header buttons: outlined purple like the designs */
+.btn-line { background: #fff; border-color: var(--mp-accent); color: var(--mp-accent); font-weight: 700; }
+.btn-line:hover:not(:disabled) { background: var(--mp-accent-soft); }
+.btn-primary { font-weight: 700; }
+
+/* KPI strip: white cards with tinted icon boxes */
+.aa-kpis { display: grid; grid-template-columns: repeat(var(--n, 5), minmax(0, 1fr)); gap: 12px; }
+.aa-kpi { display: flex; align-items: center; gap: 14px; min-width: 0; padding: 14px 16px; background: #fff; border: 1px solid var(--mp-border); border-radius: 12px; box-shadow: 0 1px 2px rgba(28, 20, 66, 0.04); }
+.aa-kpi-icon { display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto; width: 54px; height: 54px; border-radius: 12px; }
+.aa-kpi-text { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.aa-kpi-label { font-size: 13px; font-weight: 600; color: var(--mp-ink); }
+.aa-kpi-value { font-size: 25px; font-weight: 800; color: var(--mp-ink); line-height: 1.1; letter-spacing: -0.01em; white-space: nowrap; }
+.aa-kpi-value small { font-size: 15px; font-weight: 700; }
+.ic-purple { background: #efe9ff; color: #6d28d9; }
+.ic-green { background: #e3f6e9; color: #16a34a; }
+.ic-amber { background: #fff3d6; color: #d97706; }
+.ic-red { background: #fde4e4; color: #dc2626; }
+.ic-grey { background: #eeedf2; color: #6b6880; }
+.ic-teal { background: #e0f4f4; color: #0f766e; }
+.ic-blue { background: #e3ebff; color: #1d4ed8; }
+
+/* Filled tab bar */
+.aa-tabs { display: flex; gap: 4px; overflow-x: auto; }
+.aa-tab { display: inline-flex; align-items: center; justify-content: center; gap: 9px; min-width: 150px; padding: 11px 22px; border: 1px solid var(--mp-border); border-bottom: 0; border-radius: 10px 10px 0 0; background: #fff; font: inherit; font-size: 14.5px; font-weight: 700; color: var(--mp-accent); cursor: pointer; white-space: nowrap; }
+.aa-tab:hover { background: var(--mp-accent-soft); }
+.aa-tab.active { background: var(--mp-accent); border-color: var(--mp-accent); color: #fff; }
+.aa-tabs + .card, .aa-tabs + .aa-body { border-top-left-radius: 0; }
+.aa-body { display: grid; gap: 14px; align-items: start; }
+
+/* Status pills */
+.aa-status { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-width: 96px; padding: 4px 10px; border-radius: 6px; border: 1px solid transparent; font-size: 12.5px; font-weight: 700; white-space: nowrap; box-sizing: border-box; }
+.aa-status--wide { min-width: 108px; }
+.aa-status--green { background: #e3f6e9; color: #15803d; }
+.aa-status--amber { background: #fff1cc; color: #a16207; }
+.aa-status--red { background: #fde4e4; color: #dc2626; }
+.aa-status--blue { background: #e3ebff; color: #1d4ed8; }
+.aa-status--purple { background: #ede7ff; color: #5b21b6; }
+.aa-status--grey { background: #efeef3; color: #4b4863; }
+.two-line { display: inline-flex; flex-direction: column; align-items: center; line-height: 1.2; }
+.two-line small { font-size: 11px; font-weight: 600; }
+
+/* Toolbar */
+.aa-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 12px; }
+.aa-search { position: relative; flex: 1 1 220px; max-width: 420px; }
+.aa-search input { width: 100%; height: 40px; box-sizing: border-box; padding: 0 38px 0 14px; border: 1px solid var(--mp-control); border-radius: 8px; font: inherit; font-size: 13px; background: #fff; }
+.aa-search input:focus { outline: 2px solid var(--mp-accent-border); border-color: var(--mp-accent); }
+.aa-search lucide-icon { position: absolute; right: 12px; top: 11px; color: var(--mp-accent); pointer-events: none; }
+.aa-select { height: 40px; min-width: 130px; padding: 0 10px; border: 1px solid var(--mp-control); border-radius: 8px; font: inherit; font-size: 13px; font-weight: 600; background: #fff; color: var(--mp-ink); }
+.aa-toolbar .push { margin-left: auto; }
+
+/* Table */
+.aa-tbl th { background: #f6f4fb; }
+.aa-tbl td { padding: 10px; }
+.aa-tbl .chk { width: 34px; }
+.aa-tbl .idx { width: 30px; font-weight: 700; }
+.aa-tbl .code { font-weight: 600; white-space: nowrap; }
+.asset-cell { display: inline-flex; align-items: center; gap: 10px; }
+.asset-cell lucide-icon { color: #3f3b57; flex: 0 0 auto; }
+.asset-cell .nm { font-weight: 600; color: var(--mp-ink); }
+.row-actions { display: inline-flex; align-items: center; gap: 2px; }
+.row-actions .icon-btn { color: var(--mp-accent); }
+.rec-line { display: block; font-size: 12.5px; line-height: 1.35; white-space: nowrap; }
+.bulk { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 10px; padding: 8px 12px; border-radius: 8px; background: var(--mp-accent-soft); font-size: 13px; font-weight: 600; color: var(--mp-ink); }
+
+/* Pager */
+.aa-pager .pages { align-items: center; }
+.aa-pager .pages button { border-color: transparent; background: transparent; }
+.aa-pager .pages button.on { background: var(--mp-accent); color: #fff; }
+.aa-pager .pages .nav { color: var(--mp-ink); }
+.aa-pager .gap { padding: 0 4px; color: var(--mp-muted); }
+
+/* Detail pane bits */
+.pane-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-bottom: 12px; }
+.pane-title { display: inline-flex; align-items: center; gap: 10px; margin: 0; font-size: 18px; font-weight: 800; color: var(--mp-ink); }
+.pane-title lucide-icon { color: var(--mp-accent); }
+.field-title { margin: 14px 0 8px; font-size: 13.5px; font-weight: 700; color: var(--mp-ink); }
+.field-title .req { color: var(--mp-bad); }
+.field-title span { font-weight: 500; }
+
+/* Radio cards (Verification / Reconciliation action) */
+.radio-cards { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+.radio-card { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border: 1px solid var(--mp-border); border-radius: 8px; background: #fff; cursor: pointer; font-size: 13px; font-weight: 700; color: var(--mp-ink); line-height: 1.2; }
+.radio-card small { display: block; font-size: 11px; font-weight: 500; color: var(--mp-text); }
+.radio-card input { width: 18px; height: 18px; flex: 0 0 auto; margin: 0; accent-color: var(--mp-accent); }
+.radio-card.on { border-color: var(--mp-accent); background: var(--mp-accent-soft); box-shadow: 0 0 0 1px var(--mp-accent) inset; }
+.pane-actions { display: flex; justify-content: center; gap: 12px; margin-top: 16px; flex-wrap: wrap; }
+.pane-actions .btn { min-width: 110px; }
+.empty-pane { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; min-height: 280px; color: var(--mp-muted); font-size: 13.5px; text-align: center; }
+.empty-pane lucide-icon { color: var(--mp-accent-border); }
+
+/* Modal */
+.modal { position: fixed; left: 50%; top: 50%; z-index: 3001; display: flex; flex-direction: column; width: min(640px, calc(100vw - 32px)); max-height: calc(100vh - 48px); transform: translate(-50%, -50%); background: #fff; border-radius: 14px; box-shadow: 0 20px 48px rgba(0, 0, 0, 0.2); }
+.modal--sm { width: min(460px, calc(100vw - 32px)); }
+.modal .drawer-body { overflow-y: auto; }
+
+.mt { margin-top: 12px; }
+
+@media (max-width: 1280px) {
+  .aa-kpis { grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); }
+  .radio-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+/*
+ * Summary cards: same size as the other modules' cards (46px icon tile, 22px figure) and all five on one row of
+ * equal cards; they wrap evenly only when there's no room.
+ */
+.aa-kpis { grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); }
+.aa-kpi { gap: 12px; padding: 12px 14px; }
+.aa-kpi-icon { width: 46px; height: 46px; }
+.aa-kpi-icon svg { width: 22px; height: 22px; }
+.aa-kpi-label { font-size: 12.5px; line-height: 1.3; }
+.aa-kpi-value { font-size: 22px; }
+.aa-kpi-value small { font-size: 13px; }
+
+/* Figure + percentage, e.g. "1,025 (82.0%)": the percentage moves under the number when the card is narrow,
+   instead of running out of the card */
+.aa-kpi-value { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 4px; white-space: normal; }
+.aa-kpi-value small { white-space: nowrap; }
+.aa-kpi-text { flex: 1 1 auto; }
+
+/* Narrow cards (sidebar open on a laptop screen): the icon sits above the text, so the label and the
+   "figure (percentage)" each stay on one line and every card's figure lines up, instead of the text
+   wrapping word by word beside the icon */
+.aa-kpis { container: aa-kpis / inline-size; }
+@container aa-kpis (max-width: 1120px) {
+  .aa-kpi { flex-direction: column; align-items: flex-start; gap: 10px; }
+  .aa-kpi-icon { width: 40px; height: 40px; }
+  .aa-kpi-icon svg { width: 20px; height: 20px; }
+  .aa-kpi-text { width: 100%; }
+  .aa-kpi-value { flex-wrap: nowrap; }
+}
+
+/* Keyboard focus on a tab: a purple ring drawn inside the tab, so it never runs over the neighbouring tabs */
+.aa-tab:focus { outline: none; }
+.aa-tab:focus-visible { outline: 2px solid var(--mp-accent); outline-offset: -3px; }

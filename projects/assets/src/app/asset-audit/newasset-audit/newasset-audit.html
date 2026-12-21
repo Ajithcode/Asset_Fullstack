@@ -8,7 +8,7 @@
   <div class="card page-head">
     <span class="head-ic"><lucide-icon [img]="icons.ClipboardList" [size]="24"></lucide-icon></span>
     <div class="grow">
-      <h1>{{ auditId ? 'Edit Asset Audit' : 'New Asset Audit' }}</h1>
+      <h1>New Asset Audit</h1>
       <p>Create a new asset audit to verify asset existence, condition, and compliance.</p>
     </div>
   </div>
@@ -34,9 +34,9 @@
               <div><h2>1. Basic Information</h2><p>Provide the key details for this audit.</p></div>
             </div>
             <div class="grid3">
-              <label class="field"><span class="field-label">Audit Name <em>*</em></span><input class="control" [(ngModel)]="d.name" placeholder="e.g. Q4 Asset Audit - Main Plant" /></label>
+              <label class="field"><span class="field-label">Audit Name <em>*</em></span><input class="control" [(ngModel)]="d.name" placeholder="e.g. Q4 Asset Audit - Riverside Plant" /></label>
               <label class="field"><span class="field-label">Audit Type <em>*</em></span>
-                <select class="control" [(ngModel)]="d.type"><option value="" disabled>Select Audit Type</option><option *ngFor="let t of types" [value]="t">{{ t }}</option></select>
+                <select class="control" [(ngModel)]="d.type"><option value="" disabled>Select audit type</option><option *ngFor="let t of types" [value]="t">{{ t }}</option></select>
               </label>
               <label class="field"><span class="field-label">Audit Reference <span class="opt">(Optional)</span></span><input class="control" [(ngModel)]="d.reference" [placeholder]="suggestedReference" /></label>
             </div>
@@ -54,13 +54,13 @@
             <div class="sec-head"><h3>Scope &amp; Assets</h3><p>Define the scope of this audit and select the assets.</p></div>
             <div class="grid3">
               <label class="field"><span class="field-label">Location / Site <em>*</em></span>
-                <select class="control" [(ngModel)]="d.location" (ngModelChange)="onScopeChange()"><option value="" disabled>Select Location</option><option *ngFor="let l of locations" [value]="l.id">{{ l.name }}</option></select>
+                <select class="control" [(ngModel)]="d.location" (ngModelChange)="onScopeChange()"><option value="" disabled>Select location</option><option *ngFor="let l of locations" [value]="l">{{ l }}</option></select>
               </label>
               <label class="field"><span class="field-label">Department <span class="opt">(Optional)</span></span>
-                <select class="control" [(ngModel)]="d.department" (ngModelChange)="onScopeChange()"><option value="">Select Department</option><option *ngFor="let x of departments" [value]="x">{{ x }}</option></select>
+                <select class="control" [(ngModel)]="d.department" (ngModelChange)="onScopeChange()"><option value="">All Departments</option><option *ngFor="let x of departments" [value]="x">{{ x }}</option></select>
               </label>
               <label class="field"><span class="field-label">Asset Category <span class="opt">(Optional)</span></span>
-                <select class="control" [(ngModel)]="d.category" (ngModelChange)="onScopeChange()"><option value="">Select Asset Category</option><option *ngFor="let c of categories" [value]="c">{{ c }}</option></select>
+                <select class="control" [(ngModel)]="d.category" (ngModelChange)="onScopeChange()"><option value="">All Categories</option><option *ngFor="let c of categories" [value]="c">{{ c }}</option></select>
               </label>
             </div>
 
@@ -76,19 +76,19 @@
               <span class="muted">{{ d.tags.length }} asset{{ d.tags.length === 1 ? '' : 's' }} picked</span>
             </div>
             <div *ngIf="d.selection === 'range'" class="sel-extra">
-              <label class="field"><span class="field-label">From Tag</span><input class="control" [(ngModel)]="d.rangeFrom" placeholder="e.g. GEN-00001" /></label>
-              <label class="field"><span class="field-label">To Tag</span><input class="control" [(ngModel)]="d.rangeTo" placeholder="e.g. GEN-00100" /></label>
+              <label class="field"><span class="field-label">From Tag</span><input class="control" [(ngModel)]="d.rangeFrom" placeholder="e.g. AST-0001" /></label>
+              <label class="field"><span class="field-label">To Tag</span><input class="control" [(ngModel)]="d.rangeTo" placeholder="e.g. AST-0060" /></label>
             </div>
             <div *ngIf="d.selection === 'filter'" class="sel-extra">
               <label class="field"><span class="field-label">Asset Status</span>
-                <select class="control" [(ngModel)]="d.filterStatus"><option value="">Select Asset Status</option><option *ngFor="let s of assetStatuses" [value]="s">{{ s }}</option></select>
+                <select class="control" [(ngModel)]="d.filterStatus"><option value="">Any Status</option><option *ngFor="let s of assetStatuses" [value]="s">{{ s }}</option></select>
               </label>
               <label class="field"><span class="field-label">Name / Tag Contains</span><input class="control" [(ngModel)]="d.filterText" placeholder="e.g. Generator" /></label>
             </div>
 
             <div class="count-box">
               <lucide-icon class="info-ic" [img]="icons.Info" [size]="22"></lucide-icon>
-              <div class="grow"><span class="muted">Assets to be audited</span><strong>{{ scopeLoading ? 'Loading...' : auditAssets.length + ' assets' }}</strong></div>
+              <div class="grow"><span class="muted">Assets to be audited</span><strong>{{ auditAssets.length }} assets</strong></div>
               <button type="button" class="btn btn-white" [disabled]="!auditAssets.length" (click)="openPreview()"><lucide-icon [img]="icons.Eye" [size]="16"></lucide-icon>Preview Assets</button>
             </div>
             <p *ngIf="error && errorAt === 'scope'" class="form-error" role="alert">{{ error }}</p>
@@ -116,18 +116,18 @@
             <div class="filters">
               <label class="search"><lucide-icon [img]="icons.Search" [size]="16"></lucide-icon><input type="search" [(ngModel)]="assetSearch" (ngModelChange)="onAssetFilter()" placeholder="Search assets by name, tag, serial number..." aria-label="Search assets" /></label>
               <label class="field"><span class="field-label">Location</span>
-                <select class="control" [(ngModel)]="assetLocation" (ngModelChange)="onAssetFilter()"><option value="">Select Location</option><option *ngFor="let l of assetLocations" [value]="l">{{ l }}</option></select>
+                <select class="control" [(ngModel)]="assetLocation" (ngModelChange)="onAssetFilter()"><option value="">All Locations</option><option *ngFor="let l of assetLocations" [value]="l">{{ l }}</option></select>
               </label>
               <label class="field"><span class="field-label">Category</span>
-                <select class="control" [(ngModel)]="assetCategory" (ngModelChange)="onAssetFilter()"><option value="">Select Category</option><option *ngFor="let c of assetCategories" [value]="c">{{ c }}</option></select>
+                <select class="control" [(ngModel)]="assetCategory" (ngModelChange)="onAssetFilter()"><option value="">All Categories</option><option *ngFor="let c of assetCategories" [value]="c">{{ c }}</option></select>
               </label>
               <label class="field"><span class="field-label">Status</span>
-                <select class="control" [(ngModel)]="assetStatus" (ngModelChange)="onAssetFilter()"><option value="">Select Status</option><option *ngFor="let s of assetStatuses" [value]="s">{{ s }}</option></select>
+                <select class="control" [(ngModel)]="assetStatus" (ngModelChange)="onAssetFilter()"><option value="">All Status</option><option *ngFor="let s of assetStatuses" [value]="s">{{ s }}</option></select>
               </label>
               <button type="button" class="btn btn-outline btn-sm filter-btn" [class.is-on]="moreFilters" (click)="moreFilters = !moreFilters" [attr.aria-expanded]="moreFilters"><lucide-icon [img]="icons.Funnel" [size]="15"></lucide-icon>More Filters</button>
               <div *ngIf="moreFilters" class="more">
                 <label class="field"><span class="field-label">Department</span>
-                  <select class="control" [(ngModel)]="assetDepartment" (ngModelChange)="onAssetFilter()"><option value="">Select Department</option><option *ngFor="let x of departments" [value]="x">{{ x }}</option></select>
+                  <select class="control" [(ngModel)]="assetDepartment" (ngModelChange)="onAssetFilter()"><option value="">All Departments</option><option *ngFor="let x of departments" [value]="x">{{ x }}</option></select>
                 </label>
                 <button type="button" class="link-btn" (click)="resetAssetFilters()">Reset filters</button>
               </div>
@@ -175,7 +175,7 @@
                       <td></td>
                       <td colspan="8">
                         <div class="sensor-grid">
-                          <label *ngFor="let s of a.sensors" class="check"><input type="checkbox" [checked]="isSensorPicked(a, s)" (change)="toggleSensor(a, s)" />{{ s.name }}<small class="muted">{{ s.code }} · {{ s.type }}</small></label>
+                          <label *ngFor="let s of a.sensors" class="check"><input type="checkbox" [checked]="isSensorPicked(a, s)" (change)="toggleSensor(a, s)" />{{ s.name }}<small class="muted">{{ s.id }} · {{ s.type }}</small></label>
                         </div>
                       </td>
                     </tr>
@@ -196,7 +196,7 @@
                     <td class="ck"><input type="checkbox" [checked]="isSensorPicked(r.asset, r.sensor)" (change)="toggleSensor(r.asset, r.sensor)" [attr.aria-label]="'Select ' + r.sensor.id" /></td>
                     <td>{{ rowNo(i) }}</td>
                     <td><span class="asset"><lucide-icon class="sensor-ic" [img]="icons.Cpu" [size]="16"></lucide-icon>{{ r.sensor.name }}</span></td>
-                    <td class="nowrap">{{ r.sensor.code }}</td>
+                    <td class="nowrap">{{ r.sensor.id }}</td>
                     <td>{{ r.sensor.type }}</td>
                     <td><button type="button" class="name-link" (click)="openDetail(r.asset)">{{ r.asset.name }}</button></td>
                     <td class="nowrap">{{ r.asset.tag }}</td>
@@ -308,18 +308,18 @@
             <div class="filters">
               <label class="search"><lucide-icon [img]="icons.Search" [size]="16"></lucide-icon><input type="search" [(ngModel)]="criteriaSearch" (ngModelChange)="onCriteriaFilter()" placeholder="Search criteria by name or description..." aria-label="Search criteria" /></label>
               <label class="field"><span class="field-label">Category</span>
-                <select class="control" [(ngModel)]="criteriaCategory" (ngModelChange)="onCriteriaFilter()"><option value="">Select Category</option><option *ngFor="let c of criterionCategories" [value]="c">{{ c }}</option></select>
+                <select class="control" [(ngModel)]="criteriaCategory" (ngModelChange)="onCriteriaFilter()"><option value="">All Categories</option><option *ngFor="let c of criterionCategories" [value]="c">{{ c }}</option></select>
               </label>
               <label class="field"><span class="field-label">Applies To</span>
-                <select class="control" [(ngModel)]="criteriaApplies" (ngModelChange)="onCriteriaFilter()"><option value="">Select Applies To</option><option *ngFor="let a of appliesOptions" [value]="a">{{ a }} only</option></select>
+                <select class="control" [(ngModel)]="criteriaApplies" (ngModelChange)="onCriteriaFilter()"><option value="">All Assets</option><option *ngFor="let a of appliesOptions" [value]="a">{{ a }} only</option></select>
               </label>
               <label class="field"><span class="field-label">Mandatory</span>
-                <select class="control" [(ngModel)]="criteriaMandatory" (ngModelChange)="onCriteriaFilter()"><option value="">Select Mandatory</option><option value="yes">Mandatory</option><option value="no">Optional</option></select>
+                <select class="control" [(ngModel)]="criteriaMandatory" (ngModelChange)="onCriteriaFilter()"><option value="">All Criteria</option><option value="yes">Mandatory</option><option value="no">Optional</option></select>
               </label>
               <button type="button" class="btn btn-outline btn-sm filter-btn" [class.is-on]="criteriaMoreFilters" (click)="criteriaMoreFilters = !criteriaMoreFilters" [attr.aria-expanded]="criteriaMoreFilters"><lucide-icon [img]="icons.Funnel" [size]="15"></lucide-icon>More Filters</button>
               <div *ngIf="criteriaMoreFilters" class="more">
                 <label class="field"><span class="field-label">Check Method</span>
-                  <select class="control" [(ngModel)]="criteriaMethod" (ngModelChange)="onCriteriaFilter()"><option value="">Select Check Method</option><option *ngFor="let m of checkMethods" [value]="m">{{ m }}</option></select>
+                  <select class="control" [(ngModel)]="criteriaMethod" (ngModelChange)="onCriteriaFilter()"><option value="">All Methods</option><option *ngFor="let m of checkMethods" [value]="m">{{ m }}</option></select>
                 </label>
                 <button type="button" class="link-btn" (click)="resetCriteriaFilters()">Reset filters</button>
               </div>
@@ -422,7 +422,7 @@
                         <span><strong>{{ m.user.name }}</strong><small>{{ m.user.email }}</small></span>
                       </span>
                     </td>
-                    <td><select class="control role-select" [ngModel]="m.role" (ngModelChange)="setRole(m, $event)" [attr.aria-label]="'Role of ' + m.user.name"><option value="" disabled>Select Role</option><option *ngFor="let r of roles" [value]="r">{{ r }}</option></select></td>
+                    <td><select class="control role-select" [ngModel]="m.role" (ngModelChange)="setRole(m, $event)" [attr.aria-label]="'Role of ' + m.user.name"><option *ngFor="let r of roles" [value]="r">{{ r }}</option></select></td>
                     <td>{{ m.user.department }}</td>
                     <td class="nowrap">{{ m.role === 'Observer' ? '-' : assignedCount(m.user.name) + ' assets' }}</td>
                     <td class="center"><button type="button" class="kebab" (click)="openMemberMenu(m, $event)" aria-haspopup="menu" [attr.aria-label]="'Actions for ' + m.user.name"><lucide-icon [img]="icons.EllipsisVertical" [size]="18"></lucide-icon></button></td>
@@ -441,7 +441,7 @@
               <label class="field"><span class="field-label">Start Date <em>*</em></span><input class="control" type="date" [(ngModel)]="schedule.start" (ngModelChange)="showStartMonth()" /></label>
               <label class="field"><span class="field-label">End Date <em>*</em></span><input class="control" type="date" [(ngModel)]="schedule.end" [min]="schedule.start" /></label>
               <label class="field"><span class="field-label">Working Days</span>
-                <select class="control" [(ngModel)]="schedule.workingDays"><option value="" disabled>Select Working Days</option><option *ngFor="let w of workingDayOptions" [value]="w">{{ w }}</option></select>
+                <select class="control" [(ngModel)]="schedule.workingDays"><option *ngFor="let w of workingDayOptions" [value]="w">{{ w }}</option></select>
               </label>
               <label class="field"><span class="field-label">Daily Start Time</span><input class="control" type="time" [(ngModel)]="schedule.startTime" /></label>
               <label class="field"><span class="field-label">Daily End Time</span><input class="control" type="time" [(ngModel)]="schedule.endTime" /></label>
@@ -460,14 +460,14 @@
           <section class="section section--split">
             <div class="sec-head sec-head--row">
               <div class="grow"><h3>Audit Plan</h3><p>Auto-generated plan based on selected assets and team assignments.</p></div>
-              <button type="button" class="btn btn-outline btn-sm" [disabled]="saving" (click)="regenerate()"><lucide-icon [img]="icons.RefreshCw" [size]="15"></lucide-icon>Regenerate Plan</button>
+              <button type="button" class="btn btn-outline btn-sm" (click)="regenerate()"><lucide-icon [img]="icons.RefreshCw" [size]="15"></lucide-icon>Regenerate Plan</button>
             </div>
 
             <p *ngIf="planStale && schedule.plan.length" class="warn" role="status"><lucide-icon [img]="icons.TriangleAlert" [size]="16"></lucide-icon>Assets, dates or sequence changed since this plan was made. Regenerate the plan to update it.</p>
 
             <div *ngIf="checkedPlanRows.size" class="bulk">
               <span>{{ checkedPlanRows.size }} selected · Assign to</span>
-              <select class="control bulk-select" [(ngModel)]="bulkAssignee" aria-label="Assign selected days to"><option value="" disabled>Select Auditor</option><option *ngFor="let a of auditorNames" [value]="a">{{ a }}</option></select>
+              <select class="control bulk-select" [(ngModel)]="bulkAssignee" aria-label="Assign selected days to"><option value="" disabled>Choose auditor</option><option *ngFor="let a of auditorNames" [value]="a">{{ a }}</option></select>
               <button type="button" class="btn btn-primary btn-sm" [disabled]="!bulkAssignee" (click)="assignChecked()">Apply</button>
               <button type="button" class="link-btn" (click)="checkedPlanRows.clear()">Clear</button>
             </div>
@@ -537,7 +537,7 @@
             <section class="review">
               <div class="review-head"><h3 class="grow">2. Scope &amp; Assets</h3><button type="button" class="link-btn" (click)="goStep(1, false)"><lucide-icon [img]="icons.Pencil" [size]="14"></lucide-icon>Edit</button></div>
               <dl class="kv kv--review">
-                <dt>Location / Site</dt><dd>{{ locationName || 'All Locations' }}</dd>
+                <dt>Location / Site</dt><dd>{{ d.location || 'All Locations' }}</dd>
                 <dt>Department</dt><dd>{{ d.department || 'All Departments' }}</dd>
                 <dt>Asset Category</dt><dd>{{ d.category || 'All Categories' }}</dd>
                 <dt>Total Assets in Scope</dt><dd>{{ scopeAssets.length }}</dd>
@@ -632,8 +632,8 @@
           <lucide-icon *ngIf="step > 0" [img]="icons.ArrowLeft" [size]="17"></lucide-icon>{{ step === 0 ? 'Cancel' : 'Back' }}
         </button>
         <span class="foot-actions">
-          <button type="button" class="btn btn-outline" [disabled]="saving || loading" (click)="saveDraft()"><lucide-icon [img]="icons.Save" [size]="16"></lucide-icon>Save as Draft</button>
-          <button type="button" class="btn btn-primary" [disabled]="saving || loading" (click)="next()">
+          <button type="button" class="btn btn-outline" (click)="saveDraft()"><lucide-icon [img]="icons.Save" [size]="16"></lucide-icon>Save as Draft</button>
+          <button type="button" class="btn btn-primary" (click)="next()">
             {{ step === steps.length - 1 ? 'Submit Audit' : 'Next' }}<lucide-icon [img]="step === steps.length - 1 ? icons.Check : icons.ArrowRight" [size]="17"></lucide-icon>
           </button>
  
@@ -648,7 +648,7 @@
         <div class="sum-asset">
           <span class="asset-img"><lucide-icon [img]="featured.category === 'Power Generation' ? icons.Zap : icons.Package" [size]="40"></lucide-icon></span>
           <div>
-            <span class="pill" [class.pill--warn]="featured.status !== 'In Service' && featured.status !== 'Active'">{{ featured.status }}</span>
+            <span class="pill" [class.pill--warn]="featured.status !== 'In Service'">{{ featured.status }}</span>
             <strong>{{ featured.tag }}</strong>
             <small>{{ featured.name }}</small>
           </div>
@@ -665,7 +665,7 @@
         <dl class="kv kv--side">
           <dt>Audit Name</dt><dd>{{ d.name || '-' }}</dd>
           <dt>Audit Type</dt><dd>{{ d.type || '-' }}</dd>
-          <dt>Location</dt><dd>{{ locationName || '-' }}</dd>
+          <dt>Location</dt><dd>{{ d.location || '-' }}</dd>
           <dt>Department</dt><dd>{{ d.department || 'All Departments' }}</dd>
           <dt>Asset Category</dt><dd>{{ d.category || 'All Categories' }}</dd>
           <dt>Total Assets</dt><dd>{{ step === 0 ? auditAssets.length : scopeAssets.length }}</dd>
@@ -763,10 +763,10 @@
       <label class="field"><span class="field-label">Criteria Name <em>*</em></span><input class="control" name="name" [(ngModel)]="f.name" placeholder="e.g. Fire Extinguisher Pressure" /></label>
       <label class="field"><span class="field-label">Description</span><textarea class="control textarea" rows="2" name="description" [(ngModel)]="f.description" placeholder="What the auditor should check"></textarea></label>
       <div class="two">
-        <label class="field"><span class="field-label">Type</span><select class="control" name="type" [(ngModel)]="f.type"><option value="" disabled>Select Type</option><option *ngFor="let t of criterionTypes" [value]="t">{{ t }}</option></select></label>
-        <label class="field"><span class="field-label">Category</span><select class="control" name="category" [(ngModel)]="f.category"><option value="" disabled>Select Category</option><option *ngFor="let c of criterionCategories" [value]="c">{{ c }}</option></select></label>
-        <label class="field"><span class="field-label">Check Method</span><select class="control" name="method" [(ngModel)]="f.method"><option value="" disabled>Select Check Method</option><option *ngFor="let m of checkMethods" [value]="m">{{ m }}</option></select></label>
-        <label class="field"><span class="field-label">Applies To</span><select class="control" name="appliesTo" [(ngModel)]="f.appliesTo"><option value="" disabled>Select Applies To</option><option *ngFor="let a of appliesOptions" [value]="a">{{ a }}</option></select></label>
+        <label class="field"><span class="field-label">Type</span><select class="control" name="type" [(ngModel)]="f.type"><option *ngFor="let t of criterionTypes" [value]="t">{{ t }}</option></select></label>
+        <label class="field"><span class="field-label">Category</span><select class="control" name="category" [(ngModel)]="f.category"><option *ngFor="let c of criterionCategories" [value]="c">{{ c }}</option></select></label>
+        <label class="field"><span class="field-label">Check Method</span><select class="control" name="method" [(ngModel)]="f.method"><option *ngFor="let m of checkMethods" [value]="m">{{ m }}</option></select></label>
+        <label class="field"><span class="field-label">Applies To</span><select class="control" name="appliesTo" [(ngModel)]="f.appliesTo"><option *ngFor="let a of appliesOptions" [value]="a">{{ a }}</option></select></label>
       </div>
       <label class="check"><input type="checkbox" name="mandatory" [(ngModel)]="f.mandatory" />Mandatory: the audit can't be closed until this is checked</label>
       <p *ngIf="criterionError" class="form-error" role="alert">{{ criterionError }}</p>
@@ -820,7 +820,7 @@
         <p *ngIf="!addChoices.length" class="empty">Everyone matching is already on the team.</p>
       </div>
       <label class="field role-field"><span class="field-label">Role</span>
-        <select class="control" name="role" [(ngModel)]="f.role"><option value="" disabled>Select Role</option><option *ngFor="let r of roles" [value]="r">{{ r }}</option></select>
+        <select class="control" name="role" [(ngModel)]="f.role"><option *ngFor="let r of roles" [value]="r">{{ r }}</option></select>
       </label>
       <p *ngIf="teamError" class="form-error" role="alert">{{ teamError }}</p>
       <div class="modal-foot">
@@ -842,7 +842,7 @@
     <form class="modal-body" (ngSubmit)="saveRowEdit()">
       <label class="field"><span class="field-label">Date <em>*</em></span><input class="control" type="date" name="date" [(ngModel)]="f.date" [min]="schedule.start" [max]="schedule.end" /></label>
       <label class="field"><span class="field-label">Assigned To <em>*</em></span>
-        <select class="control" name="assignee" [(ngModel)]="f.assignee"><option value="" disabled>Select Auditor</option><option *ngFor="let a of auditorNames" [value]="a">{{ a }}</option></select>
+        <select class="control" name="assignee" [(ngModel)]="f.assignee"><option value="" disabled>Choose auditor</option><option *ngFor="let a of auditorNames" [value]="a">{{ a }}</option></select>
       </label>
       <p *ngIf="!auditorNames.length" class="muted">Add an auditor to the team first.</p>
       <p *ngIf="teamError" class="form-error" role="alert">{{ teamError }}</p>
@@ -864,7 +864,7 @@
     </div>
     <div class="modal-body">
       <dl class="kv">
-        <dt>Serial Number</dt><dd>{{ a.serial || '-' }}</dd>
+        <dt>Serial Number</dt><dd>{{ a.serial }}</dd>
         <dt>Category</dt><dd>{{ a.category }}</dd>
         <dt>Location</dt><dd>{{ a.location }}</dd>
         <dt>Department</dt><dd>{{ a.department }}</dd>
@@ -872,7 +872,7 @@
       </dl>
       <h3>Sensors / Components ({{ a.sensors.length }})</h3>
       <div class="sensor-grid sensor-grid--modal">
-        <label *ngFor="let s of a.sensors" class="check"><input type="checkbox" [checked]="isSensorPicked(a, s)" (change)="toggleSensor(a, s)" />{{ s.name }}<small class="muted">{{ s.code }} · {{ s.type }}</small></label>
+        <label *ngFor="let s of a.sensors" class="check"><input type="checkbox" [checked]="isSensorPicked(a, s)" (change)="toggleSensor(a, s)" />{{ s.name }}<small class="muted">{{ s.id }} · {{ s.type }}</small></label>
         <span *ngIf="!a.sensors.length" class="muted">This asset has no sensors or components.</span>
       </div>
       <div class="modal-foot">

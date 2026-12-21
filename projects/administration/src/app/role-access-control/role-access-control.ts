@@ -1,5 +1,4 @@
 import { Component, effect, inject } from '@angular/core';
-import { ExportMenu, ExportRequest } from 'shared-ui';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { catchError, concatMap, defer, from, of, toArray } from 'rxjs';
@@ -79,12 +78,16 @@ export class RoleAccessControlPage extends AdminPage {
 
   constructor() {
     super();
-    this.service.load().subscribe({
-      next: (roles) => {
-        this.load(roles.find((r) => r.code === 'OPS_MANAGER') ?? roles[0]);
-        this.notify(roles.length ? `Loaded ${roles.length} role${roles.length === 1 ? '' : 's'} from the server.` : 'No roles yet. Create the first role.', 'success');
-      },
-      error: (err) => this.notify(`Couldn't load roles: ${adminApiError(err, 'roles')}`, 'error')
+    this.service.load().subscribe((roles) => this.load(roles.find((r) => r.code === 'OPS_MANAGER') ?? roles[0]));
+    this.userAdmin.load();
+    // Keep the drawer's "Assigned Users" in step with the user list without marking the role as edited
+    effect(() => {
+      const n = this.usersOf(this.service.all().find((r) => r.id === this.selectedId)?.name ?? '').length;
+      if (this.isNew || this.draft.users === n) return;
+      this.draft.users = n;
+      const snap = JSON.parse(this.snapshot);
+      snap.users = n;
+      this.snapshot = JSON.stringify(snap);
     });
     this.userAdmin.load();
     // Keep the drawer's "Assigned Users" in step with the user list without marking the role as edited

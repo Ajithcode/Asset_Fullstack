@@ -1,8 +1,7 @@
 import { Component, EventEmitter, Input, OnInit, Output } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { Check, Copy, LucideAngularModule, Users, X } from 'lucide-angular';
-import { RA_PEOPLE } from '../../shared/analytics-common';
-import { DASHBOARD_GROUPS, Dashboard, Sharing } from '../interactive-dashboards.data';
+import { DASHBOARD_GROUPS, DASHBOARD_PEOPLE, Dashboard, Sharing } from '../interactive-dashboards.data';
 
 export interface ShareResult {
   sharing: Sharing;
@@ -119,7 +118,7 @@ export class ShareDashboardDialog implements OnInit {
   }
 
   get availablePeople(): string[] {
-    return RA_PEOPLE.filter((p) => p !== this.dashboard.owner && !this.people.includes(p));
+    return DASHBOARD_PEOPLE.filter((p) => p !== this.dashboard.owner && !this.people.includes(p));
   }
 
   get availableGroups(): string[] {

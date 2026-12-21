@@ -1,8 +1,8 @@
-import { Component, ElementRef, HostListener, ViewChild, effect, inject } from '@angular/core';
-import { ExportMenu, ExportRequest } from 'shared-ui';
+import { Component, ElementRef, HostListener, ViewChild, effect, inject, untracked } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { EMPTY, catchError, concatMap, finalize, from, tap } from 'rxjs';
+import { SiteScopeService } from 'shared-ui';
 import {
   ArrowDown,
   ArrowUp,
@@ -55,6 +55,8 @@ export class UserManagementPage extends AdminPage {
   @ViewChild('importInput') importInput?: ElementRef<HTMLInputElement>;
 
   readonly service = inject(UserAdminService);
+  /** Site chosen in the header */
+  private readonly siteScope = inject(SiteScopeService);
   private readonly roleService = inject(RoleAccessService);
   readonly icons = { ArrowDown, ArrowUp, Ban, ChevronLeft, ChevronRight, Clock, Download, Ellipsis, Mail, Pencil, Plus, Search, Trash2, Upload, User, UserCog, Users };
   /** Departments of the selected organization (Master Data: Organization > Business Unit > Department). */
@@ -85,33 +87,35 @@ export class UserManagementPage extends AdminPage {
 
   constructor() {
     super();
-    // Primary / secondary role options come from the Role & Access Control API, fetched fresh on each visit
+    // Primary / secondary role options follow the roles of Role & Access Control
     this.roleService.load().subscribe({
       next: (roles) => setUserRoles(roles),
       error: (err) => this.notify(`Couldn't load roles: ${adminApiError(err, 'roles')}`, 'error')
     });
-    // Load results from the Administration API show up as a toast
-    let announced = false;
+    // A new header site: back to the first page, and untick users of other sites
     effect(() => {
-      const error = this.service.error();
-      const loading = this.service.loading();
-      if (error) this.notify(error, 'error');
-      else if (!loading && !announced) {
-        announced = true;
-        const n = this.service.count();
-        this.notify(n ? `Loaded ${n} user${n === 1 ? '' : 's'} from the server.` : 'No users yet. Add the first user.', 'success');
-      }
+      this.siteScope.selected();
+      untracked(() => {
+        const inScope = new Set(this.siteUsers.map((u) => u.id));
+        [...this.checked].filter((id) => !inScope.has(id)).forEach((id) => this.checked.delete(id));
+        this.page = 0;
+      });
     });
+  }
+
+  /** Users at the header site; users without a location stay visible. */
+  private get siteUsers(): AdminUser[] {
+    return this.service.all().filter((u) => !u.location || this.siteScope.matches(u.location));
   }
 
   /* ===== Stats ===== */
 
   get total(): number {
-    return this.service.count();
+    return this.siteScope.isAll() ? this.service.count() : this.siteUsers.length;
   }
 
   countOf(status: UserStatus): number {
-    return this.service.count(status);
+    return this.siteScope.isAll() ? this.service.count(status) : this.siteUsers.filter((u) => u.status === status).length;
   }
 
   /** Change against last month's count, in whole percent. */
@@ -129,8 +133,7 @@ export class UserManagementPage extends AdminPage {
 
   get rows(): AdminUser[] {
     const term = this.search.trim().toLowerCase();
-    return this.service
-      .all()
+    return this.siteUsers
       .filter(
         (u) =>
           (!this.department || u.department === this.department) &&
@@ -396,6 +399,62 @@ export class UserManagementPage extends AdminPage {
           },
           error: (err) => this.notify(apiErrorMessage(err, `The invitation for ${u.email} could not be sent.`), 'error')
         })
+    });
+  }
+
+  /* ===== Password reset (no email service: the admin sets a password or gets a temporary one to hand over) ===== */
+
+  resetFor: AdminUser | null = null;
+  reset = { mode: 'generate' as 'generate' | 'set', password: '', confirm: '', error: '', saving: false, temporary: '' };
+
+  resetPassword(u: AdminUser): void {
+    this.menuFor = null;
+    if (!u.loginAccountId) {
+      this.notify(`${u.name} has no sign-in account yet. Set a password with Edit user.`, 'error');
+      return;
+    }
+    this.resetFor = u;
+    this.reset = { mode: 'generate', password: '', confirm: '', error: '', saving: false, temporary: '' };
+  }
+
+  closeReset(): void {
+    if (!this.reset.saving) this.resetFor = null;
+  }
+
+  confirmReset(): void {
+    const u = this.resetFor;
+    if (!u || this.reset.saving) return;
+    const r = this.reset;
+    if (r.mode === 'set') {
+      if (r.password.length < 8 || !/\p{L}/u.test(r.password) || !/\d/.test(r.password)) {
+        r.error = 'Use at least 8 characters with letters and numbers.';
+        return;
+      }
+      if (r.password !== r.confirm) {
+        r.error = 'The passwords do not match.';
+        return;
+      }
+    }
+    r.error = '';
+    r.saving = true;
+    this.service.resetPassword(u, r.mode === 'set' ? r.password : undefined).subscribe({
+      next: (res) => {
+        r.saving = false;
+        r.password = r.confirm = '';
+        const signedOut = res.sessionsEnded ? ` ${res.sessionsEnded} session${res.sessionsEnded === 1 ? '' : 's'} signed out.` : '';
+        if (res.temporaryPassword) {
+          // Shown once in the dialog; closing it forgets the password
+          r.temporary = res.temporaryPassword;
+          this.notify(`Temporary password generated for ${u.name}.${signedOut}`, 'success');
+        } else {
+          this.resetFor = null;
+          this.notify(`New password set for ${u.name}.${signedOut}`, 'success');
+        }
+      },
+      error: (err: unknown) => {
+        r.saving = false;
+        r.error = apiErrorMessage(err, 'The password could not be reset.');
+      }
     });
   }
 

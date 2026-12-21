@@ -24,7 +24,7 @@ import {
 } from 'lucide-angular';
 
 // Types, option lists and display lookups for Maps & Floor Plans.
-// Records come from the maps API (maps-api.service.ts) and Master Data Management (location tree).
+// Records are static demo data (maps.seed.ts) served in memory by maps-api.service.ts.
 
 export type Tone = 'purple' | 'blue' | 'pink' | 'green' | 'orange' | 'red' | 'grey';
 export type MapStatus = 'Published' | 'Draft' | 'Archived';
@@ -81,7 +81,7 @@ export interface FloorPlan {
   id: string;
   locationId: string;
   locationType: LocationKind;
-  /** Display text, e.g. "Head Office > Building A > Floor 1" */
+  /** Display text, e.g. "Tech Park Office > Building A > Floor 1" */
   locationPath: string;
   name: string;
   /** The plan's description */

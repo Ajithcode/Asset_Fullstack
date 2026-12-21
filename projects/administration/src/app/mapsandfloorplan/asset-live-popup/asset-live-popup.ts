@@ -18,7 +18,7 @@ export interface ZonePopupInfo {
 
 /**
  * Live popup for a plotted asset: its name and id, and for each tag the latest NetworkTimeSeries reading
- * (online status, battery, RSSI, gateway, time), kept current over the Dashboard service's WebSocket.
+ * (online status, battery, RSSI, gateway, time), kept current by the live telemetry feed (simulated in the static demo).
  */
 @Component({
   standalone: true,
@@ -221,7 +221,7 @@ export class AssetLivePopup implements OnChanges, OnDestroy {
   @Input() anchor: { x: number; y: number; inView: boolean } | null = null;
   /** For a device: what the live gateways feed says about it (assets it hears, last reading); null until it arrives. */
   @Input() gateway: GatewayAssets | null = null;
-  /** For a device: state of the page's gateways WebSocket (the popup opens no socket of its own). */
+  /** For a device: state of the page's gateways live feed (the popup opens no feed of its own). */
   @Input() gatewayState: LiveState = 'connecting';
   @Output() close = new EventEmitter<void>();
 

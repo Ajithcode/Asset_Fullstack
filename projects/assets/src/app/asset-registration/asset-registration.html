@@ -40,6 +40,46 @@
         </span>
       </li>
     </ol>
+
+    <!-- Registration Template (P0), drafts (save & resume), bulk / ERP registration -->
+    <div class="reg-tools">
+      <label class="reg-tool">
+        <lucide-icon [img]="icons.LayoutTemplate" [size]="16"></lucide-icon>
+        <span class="reg-tool-label">Registration Template</span>
+        <span class="select-wrap">
+          <select class="control control--sm" aria-label="Registration template" [ngModel]="templateCode"
+            (ngModelChange)="applyTemplate($event)">
+            <option value="">No template</option>
+            <option *ngFor="let t of registrationTemplates" [value]="t.code">{{ t.code }} - {{ t.name }} ({{ t.version }})</option>
+          </select>
+        </span>
+      </label>
+      <span class="reg-tool-hint" *ngIf="activeTemplate as t">{{ t.description }}</span>
+      <span class="reg-tools-right">
+        <span class="drafts-wrap">
+          <button type="button" class="btn btn-outline btn-sm" [attr.aria-expanded]="draftsOpen" (click)="draftsOpen = !draftsOpen">
+            <lucide-icon [img]="icons.FileClock" [size]="16"></lucide-icon>
+            Resume Draft ({{ drafts.length }})
+          </button>
+          <div class="drafts-menu" *ngIf="draftsOpen" role="menu">
+            <p class="drafts-menu-empty" *ngIf="!drafts.length">No saved drafts yet. Use Save as Draft to keep your progress.</p>
+            <button type="button" role="menuitem" class="drafts-item" *ngFor="let d of drafts"
+              [class.is-current]="d.assetRegistrationId === currentDraftId" (click)="resumeDraft(d.assetRegistrationId)">
+              <span class="drafts-item-main">
+                <strong>{{ d.basicInformation?.assetName || 'Untitled asset' }}</strong>
+                <small>{{ d.assetRegistrationId }} · {{ d.basicInformation?.assetTag || 'No tag' }} · Step {{ d.step + 1 }} of {{ steps.length }}</small>
+              </span>
+              <small class="drafts-item-date">{{ (d.updatedAt || d.createdAt) | date: 'dd MMM, HH:mm' }}</small>
+            </button>
+          </div>
+        </span>
+        <a class="btn btn-outline btn-sm" routerLink="/assets/bulk-import-export" title="Bulk import or ERP-based registration">
+          <lucide-icon [img]="icons.Upload" [size]="16"></lucide-icon>
+          Bulk / ERP Registration
+        </a>
+      </span>
+    </div>
+
   </div>
 
   <div class="reg-body" [class.reg-body--wide-side]="currentStep >= 2">
@@ -55,6 +95,28 @@
           </div>
         </div>
 
+        <!-- Duplicate validation: tag, serial number and identifiers against the Asset Master -->
+        <div class="dup-alert" *ngIf="duplicateGroups.length" role="alert">
+          <lucide-icon class="dup-icon" [img]="icons.TriangleAlert" [size]="18"></lucide-icon>
+          <div class="dup-body">
+            <strong>Possible duplicate asset</strong>
+            <p *ngFor="let g of duplicateGroups">
+              <a href="" (click)="$event.preventDefault(); openExistingAsset(g.tag)">{{ g.tag }} · {{ g.name }}</a>
+              already uses the same {{ g.fields.join(', ') }}.
+            </p>
+            <div class="dup-actions">
+              <button type="button" class="btn btn-outline btn-sm" *ngIf="nextFreeTag" (click)="useNextTag()">
+                Use next tag {{ nextFreeTag }}
+              </button>
+              <label class="check">
+                <input type="checkbox" [(ngModel)]="duplicateAcknowledged" />
+                <span class="check-box"><lucide-icon [img]="icons.Check" [size]="13" [strokeWidth]="3.5"></lucide-icon></span>
+                I checked: this is a different physical asset
+              </label>
+            </div>
+          </div>
+        </div>
+
         <div class="form-grid">
           <label class="field">
             <span class="field-label">Asset Name <em>*</em></span>
@@ -63,39 +125,84 @@
 
           <label class="field">
             <span class="field-label">Asset Tag / Asset ID <em>*</em></span>
-            <input class="control" [class.is-invalid]="isInvalid('assetTag')" [(ngModel)]="form.assetTag" placeholder="e.g. GEN-00045" />
+            <input class="control" [class.is-invalid]="isInvalid('assetTag')" [(ngModel)]="form.assetTag" placeholder="e.g. AST-0001" />
           </label>
 
-          <label class="field">
-            <span class="field-label">Barcode / QR Code</span>
-            <input class="control" [(ngModel)]="form.barcode" placeholder="Enter barcode / QR code" />
-          </label>
-
-          <label class="field">
-            <span class="field-label">RFID Tag ID</span>
-            <input class="control" [(ngModel)]="form.rfidTag" placeholder="Enter RFID tag" />
-          </label>
-
-          <label class="field">
-            <span class="field-label">Model</span>
-            <span class="select-wrap">
-              <select class="control control--clearable" [(ngModel)]="form.model" (ngModelChange)="onModelChange()">
-                <option value="" disabled>Select Model</option>
-                <option *ngFor="let m of modelOptions" [value]="m">{{ m }}</option>
-              </select>
-              <button type="button" class="clear-btn" *ngIf="form.model" title="Clear"
-                (click)="$event.preventDefault(); form.model = ''">
-                <lucide-icon [img]="icons.X" [size]="10" [strokeWidth]="3"></lucide-icon>
+          <div class="field">
+            <span class="field-label">Internal Asset ID (UUID)</span>
+            <span class="control-group">
+              <input class="control control--readonly mono" readonly tabindex="-1" [value]="form.internalAssetId"
+                aria-label="Internal Asset ID (UUID)" />
+              <button type="button" class="control-addon" title="Copy internal ID" (click)="copyInternalId()">
+                <lucide-icon [img]="icons.Copy" [size]="15"></lucide-icon>
               </button>
             </span>
+            <small class="field-hint">
+              <lucide-icon [img]="icons.Lock" [size]="11"></lucide-icon>
+              Permanent, generated by the backend; separate from the visible Asset Tag
+            </small>
+          </div>
+
+          <div class="field">
+            <label class="field-label" for="id-barcode">Barcode</label>
+            <span class="control-group">
+              <input id="id-barcode" class="control" [(ngModel)]="form.barcode" placeholder="Enter or scan barcode" />
+              <button type="button" class="control-addon" title="Scan barcode" (click)="scanBarcode()">
+                <lucide-icon [img]="icons.ScanBarcode" [size]="16"></lucide-icon>
+              </button>
+            </span>
+          </div>
+
+          <div class="field">
+            <label class="field-label" for="id-qr">QR Code</label>
+            <span class="control-group">
+              <input id="id-qr" class="control" [(ngModel)]="form.qrCode" placeholder="Enter or scan QR code" />
+              <button type="button" class="control-addon" title="Scan QR code" (click)="scanQr()">
+                <lucide-icon [img]="icons.QrCode" [size]="16"></lucide-icon>
+              </button>
+            </span>
+          </div>
+
+          <div class="field">
+            <label class="field-label" for="id-rfid">RFID Tag ID</label>
+            <span class="control-group">
+              <input id="id-rfid" class="control" [(ngModel)]="form.rfidTag" placeholder="Enter or read RFID tag" />
+              <button type="button" class="control-addon" title="Read RFID tag" (click)="readRfid()">
+                <lucide-icon [img]="icons.Radio" [size]="16"></lucide-icon>
+              </button>
+            </span>
+          </div>
+
+          <label class="field">
+            <span class="field-label">Model <em *ngIf="isCategoryRequired('model')">*</em></span>
+            <span class="opt-row">
+              <span class="select-wrap">
+                <select class="control control--clearable" [class.is-invalid]="isInvalid('model')" [(ngModel)]="form.model"
+                  (ngModelChange)="onModelChange()">
+                  <option value="" disabled>Select model</option>
+                  <option *ngFor="let o of models" [value]="o.value">{{ o.label }}</option>
+                </select>
+                <button type="button" class="clear-btn" *ngIf="form.model" title="Clear"
+                  (click)="$event.preventDefault(); form.model = ''">
+                  <lucide-icon [img]="icons.X" [size]="10" [strokeWidth]="3"></lucide-icon>
+                </button>
+              </span>
+              <app-option-menu [options]="models" label="Model" [value]="form.model" (valueChange)="form.model = $event; onModelChange()"></app-option-menu>
+            </span>
+            <small class="field-hint" *ngIf="modelMaster">
+              Model Master {{ inheritedFrom }}: specifications and templates are inherited
+            </small>
           </label>
 
           <label class="field">
-            <span class="field-label">Manufacturer</span>
+            <span class="field-label">
+              Manufacturer <em *ngIf="isCategoryRequired('manufacturer')">*</em>
+              <span class="inh-badge" *ngIf="isInherited('manufacturer')"><lucide-icon [img]="icons.Link" [size]="11"></lucide-icon>from model {{ inheritedFrom }}</span>
+            </span>
             <span class="opt-row">
               <span class="select-wrap">
-                <select class="control control--clearable" [(ngModel)]="form.manufacturer">
-                  <option value="" disabled>Select Manufacturer</option>
+                <select class="control control--clearable" [class.is-invalid]="isInvalid('manufacturer')" [(ngModel)]="form.manufacturer">
+                  <option value="" disabled>Select manufacturer</option>
                   <option *ngFor="let o of manufacturers" [value]="o.value">{{ o.label }}</option>
                 </select>
                 <button type="button" class="clear-btn" *ngIf="form.manufacturer" title="Clear"
@@ -108,8 +215,8 @@
           </label>
 
           <label class="field">
-            <span class="field-label">Serial Number</span>
-            <input class="control" [(ngModel)]="form.serialNumber" placeholder="Enter serial number" />
+            <span class="field-label">Serial Number <em *ngIf="isCategoryRequired('serialNumber')">*</em></span>
+            <input class="control" [class.is-invalid]="isInvalid('serialNumber')" [(ngModel)]="form.serialNumber" placeholder="Enter serial number" />
           </label>
 
           <div class="form-row-3">
@@ -119,7 +226,6 @@
                 <span class="select-wrap select-wrap--dot">
                   <span class="status-dot" [style.background]="colorOf(statuses, form.status)"></span>
                   <select class="control" [class.is-invalid]="isInvalid('status')" [(ngModel)]="form.status">
-                    <option value="" disabled>Select Status</option>
                     <option *ngFor="let o of statuses" [value]="o.value">{{ o.label }}</option>
                   </select>
                 </span>
@@ -133,7 +239,6 @@
                 <span class="select-wrap select-wrap--dot">
                   <span class="status-dot" [style.background]="colorOf(conditions, form.condition)"></span>
                   <select class="control" [(ngModel)]="form.condition">
-                    <option value="" disabled>Select Condition</option>
                     <option *ngFor="let o of conditions" [value]="o.value">{{ o.label }}</option>
                   </select>
                 </span>
@@ -147,7 +252,6 @@
                 <span class="select-wrap select-wrap--dot">
                   <span class="status-dot" [style.background]="colorOf(criticalities, form.criticality)"></span>
                   <select class="control" [(ngModel)]="form.criticality">
-                    <option value="" disabled>Select Criticality</option>
                     <option *ngFor="let o of criticalities" [value]="o.value">{{ o.label }}</option>
                   </select>
                 </span>
@@ -164,6 +268,58 @@
               <span class="char-count">{{ form.description.length }}/{{ descriptionMax }}</span>
             </span>
           </label>
+        </div>
+
+        <!-- More identifiers and devices per asset; all resolve to the same Internal Asset ID (owned by Tag Management) -->
+        <div class="sub-head sub-head--desc sub-head--spaced">
+          <span class="icon-tile icon-tile--sm"><lucide-icon [img]="icons.Tag" [size]="16"></lucide-icon></span>
+          <div>
+            <h3>Additional Identifiers</h3>
+            <p>Every barcode, QR and RFID tag below is linked to the same asset ({{ form.internalAssetId | slice: 0 : 8 }}…)</p>
+          </div>
+          <button type="button" class="btn btn-outline btn-sm" (click)="scanWithMobile()">
+            <lucide-icon [img]="icons.Smartphone" [size]="15"></lucide-icon>
+            Scan with Mobile
+          </button>
+          <button type="button" class="btn btn-outline btn-sm" (click)="addIdentifier()">
+            <lucide-icon [img]="icons.Plus" [size]="15"></lucide-icon>
+            Add Identifier
+          </button>
+        </div>
+
+        <div class="xt-table" role="table" aria-label="Additional identifiers">
+          <div class="xt-row xt-row--ids xt-row--head" role="row">
+            <span role="columnheader">Type</span>
+            <span role="columnheader">Value</span>
+            <span role="columnheader">Label / Position</span>
+            <span role="columnheader">Status</span>
+            <span role="columnheader" class="sr-only">Actions</span>
+          </div>
+          <div class="xt-row xt-row--ids" role="row" *ngFor="let id of identifiers; let i = index">
+            <span class="select-wrap" role="cell">
+              <select class="control control--sm" aria-label="Identifier type" [(ngModel)]="id.type">
+                <option *ngFor="let t of identifierTypes" [value]="t">{{ t }}</option>
+              </select>
+            </span>
+            <input class="control control--sm mono" role="cell" aria-label="Identifier value" [class.is-invalid]="identifierClash(i)"
+              [title]="identifierClash(i) ? 'This value is already used by another identifier' : ''" [(ngModel)]="id.value"
+              placeholder="Scan or enter" />
+            <input class="control control--sm" role="cell" aria-label="Label or position" [(ngModel)]="id.label" placeholder="e.g. Canopy rear" />
+            <span role="cell" class="xt-status" [class.xt-status--ok]="id.status === 'Active'"
+              [class.xt-status--warn]="id.status === 'Pending print'">{{ id.status }}</span>
+            <span role="cell" class="xt-actions">
+              <button type="button" class="icon-btn" title="Scan / read" (click)="scanIdentifier(i)">
+                <lucide-icon [img]="icons.ScanLine" [size]="15"></lucide-icon>
+              </button>
+              <button type="button" class="icon-btn" title="Print label" (click)="printIdentifier(i)">
+                <lucide-icon [img]="icons.Printer" [size]="15"></lucide-icon>
+              </button>
+              <button type="button" class="icon-btn" title="Remove" (click)="removeIdentifier(i)">
+                <lucide-icon [img]="icons.Trash2" [size]="15"></lucide-icon>
+              </button>
+            </span>
+          </div>
+          <p class="xt-empty" *ngIf="!identifiers.length">No additional identifiers. The primary barcode, QR code and RFID above are linked to this asset.</p>
         </div>
       </ng-container>
 
@@ -184,7 +340,7 @@
               <span class="select-wrap">
                 <select id="cls-category" class="control" [class.is-invalid]="isInvalid('category')"
                   [(ngModel)]="form.category" (ngModelChange)="onCategoryChange()">
-                  <option value="" disabled>Select Category</option>
+                  <option value="" disabled>Select category</option>
                   <option *ngFor="let o of categories" [value]="o.value">{{ o.label }}</option>
                 </select>
               </span>
@@ -198,7 +354,7 @@
               <span class="select-wrap">
                 <select id="cls-subcategory" class="control" [class.is-invalid]="isInvalid('subCategory')"
                   [(ngModel)]="form.subCategory" (ngModelChange)="onSubCategoryChange()">
-                  <option value="" disabled>Select Sub Category</option>
+                  <option value="" disabled>Select sub category</option>
                   <option *ngFor="let o of subCategories" [value]="o.value">{{ o.label }}</option>
                 </select>
               </span>
@@ -212,7 +368,7 @@
               <span class="select-wrap">
                 <select class="control" [class.is-invalid]="isInvalid('assetType')" [(ngModel)]="form.assetType"
                   (ngModelChange)="onAssetTypeChange()">
-                  <option value="" disabled>Select Asset Type</option>
+                  <option value="" disabled>Select asset type</option>
                   <option *ngFor="let o of assetTypes" [value]="o.value">{{ o.label }}</option>
                 </select>
               </span>
@@ -225,7 +381,7 @@
             <span class="opt-row">
               <span class="select-wrap">
                 <select class="control" [(ngModel)]="form.assetSubType" [disabled]="!assetSubTypes.length">
-                  <option value="" disabled>{{ assetSubTypes.length ? 'Select Asset Sub Type' : 'No sub types' }}</option>
+                  <option value="" disabled>{{ assetSubTypes.length ? 'Select asset sub type' : 'No sub types' }}</option>
                   <option *ngFor="let o of assetSubTypes" [value]="o.value">{{ o.label }}</option>
                 </select>
               </span>
@@ -234,11 +390,65 @@
           </label>
 
           <label class="field">
+            <span class="field-label">Model <em *ngIf="isCategoryRequired('model')">*</em></span>
+            <span class="select-wrap">
+              <select class="control" [class.is-invalid]="isInvalid('model')" [(ngModel)]="form.model" (ngModelChange)="onModelChange()">
+                <option value="" disabled>Select model</option>
+                <option *ngFor="let o of models" [value]="o.value">{{ o.label }}</option>
+              </select>
+            </span>
+          </label>
+
+          <label class="field">
+            <span class="field-label">Parent Asset</span>
+            <span class="select-wrap">
+              <select class="control" [(ngModel)]="form.parentAsset">
+                <option value="">None (top-level asset)</option>
+                <option *ngFor="let o of parentAssets" [value]="o.value">{{ o.label }}</option>
+              </select>
+            </span>
+          </label>
+
+          <label class="field">
+            <span class="field-label">Asset Class</span>
+            <span class="select-wrap">
+              <select class="control" [(ngModel)]="form.assetClass">
+                <option value="" disabled>Select asset class</option>
+                <option *ngFor="let o of assetClasses" [value]="o.value">{{ o.label }}</option>
+              </select>
+            </span>
+          </label>
+
+          <div class="field">
+            <label class="field-label" for="cls-life">
+              Useful Life <em *ngIf="isCategoryRequired('usefulLife')">*</em>
+              <span class="inh-badge" *ngIf="isInherited('usefulLife')"><lucide-icon [img]="icons.Link" [size]="11"></lucide-icon>from model {{ inheritedFrom }}</span>
+            </label>
+            <span class="control-group" [class.is-invalid]="isInvalid('usefulLife')">
+              <input id="cls-life" class="control" type="number" min="1" [(ngModel)]="form.usefulLife" />
+              <span class="control-suffix">Years</span>
+            </span>
+          </div>
+
+          <div class="field field--full">
+            <span class="field-label">Technical Specifications</span>
+            <div class="spec-summary">
+              <span class="spec-chip">{{ form.specs.powerRating }} {{ form.specs.powerUnit }}</span>
+              <span class="spec-chip">{{ form.specs.voltage }} {{ form.specs.voltageUnit }}</span>
+              <span class="spec-chip">{{ form.specs.frequency }} {{ form.specs.frequencyUnit }}</span>
+              <span class="spec-chip">{{ form.specs.fuelType | titlecase }}</span>
+              <span class="spec-chip">{{ form.specs.ipRating }}</span>
+              <span class="inh-badge" *ngIf="modelMaster"><lucide-icon [img]="icons.Link" [size]="11"></lucide-icon>{{ inheritedSpecCount }} of {{ specFields.length }} from model {{ inheritedFrom }}</span>
+              <button type="button" class="link-btn" (click)="activeInfoTab = 'technical'; goToStep(4)">Edit in Additional Information</button>
+            </div>
+          </div>
+
+          <label class="field">
             <span class="field-label">Function / Purpose</span>
             <span class="opt-row">
               <span class="select-wrap">
                 <select class="control" [(ngModel)]="form.functionPurpose">
-                  <option value="" disabled>Select Function</option>
+                  <option value="" disabled>Select function</option>
                   <option *ngFor="let o of functionPurposes" [value]="o.value">{{ o.label }}</option>
                 </select>
               </span>
@@ -252,7 +462,6 @@
               <span class="select-wrap select-wrap--dot">
                 <span class="status-dot" [style.background]="colorOf(criticalities, form.criticality)"></span>
                 <select class="control" [class.is-invalid]="isInvalid('criticality')" [(ngModel)]="form.criticality">
-                  <option value="" disabled>Select Criticality</option>
                   <option *ngFor="let o of criticalities" [value]="o.value">{{ o.label }}</option>
                 </select>
               </span>
@@ -264,12 +473,12 @@
             <span class="field-label">Department <em>*</em></span>
             <span class="opt-row">
               <span class="select-wrap">
-                <select class="control" [class.is-invalid]="isInvalid('department')" [(ngModel)]="form.department" (ngModelChange)="onDepartmentChange()">
-                  <option value="" disabled>Select Department</option>
+                <select class="control" [class.is-invalid]="isInvalid('department')" [(ngModel)]="form.department">
+                  <option value="" disabled>Select department</option>
                   <option *ngFor="let o of departments" [value]="o.value">{{ o.label }}</option>
                 </select>
               </span>
-              <app-option-menu [options]="departments" label="Department" [value]="form.department" (valueChange)="form.department = $event; onDepartmentChange()"></app-option-menu>
+              <app-option-menu [options]="departments" label="Department" [value]="form.department" (valueChange)="form.department = $event"></app-option-menu>
             </span>
           </label>
 
@@ -278,7 +487,7 @@
             <span class="opt-row">
               <span class="select-wrap">
                 <select class="control" [(ngModel)]="form.costCenter">
-                  <option value="" disabled>Select Cost Center</option>
+                  <option value="" disabled>Select cost center</option>
                   <option *ngFor="let o of costCenters" [value]="o.value">{{ o.label }}</option>
                 </select>
               </span>
@@ -291,7 +500,7 @@
             <span class="opt-row">
               <span class="select-wrap">
                 <select class="control" [(ngModel)]="form.businessUnit">
-                  <option value="" disabled>Select Business Unit</option>
+                  <option value="" disabled>Select business unit</option>
                   <option *ngFor="let o of businessUnits" [value]="o.value">{{ o.label }}</option>
                 </select>
               </span>
@@ -315,7 +524,7 @@
             <span class="opt-row">
               <span class="select-wrap">
                 <select class="control" [(ngModel)]="form.complianceCategory">
-                  <option value="" disabled>Select Compliance Category</option>
+                  <option value="" disabled>Select compliance category</option>
                   <option *ngFor="let o of complianceCategories" [value]="o.value">{{ o.label }}</option>
                 </select>
               </span>
@@ -328,7 +537,7 @@
             <span class="opt-row">
               <span class="select-wrap">
                 <select class="control" [class.is-invalid]="isInvalid('lifecycleStage')" [(ngModel)]="form.lifecycleStage">
-                  <option value="" disabled>Select Lifecycle Stage</option>
+                  <option value="" disabled>Select lifecycle stage</option>
                   <option *ngFor="let o of lifecycleStages" [value]="o.value">{{ o.label }}</option>
                 </select>
               </span>
@@ -370,6 +579,16 @@
         </div>
 
         <div class="form-grid form-grid--3">
+          <label class="field">
+            <span class="field-label">Organization</span>
+            <span class="select-wrap">
+              <select class="control" [(ngModel)]="form.organization">
+                <option value="" disabled>Select organization</option>
+                <option *ngFor="let o of organizations" [value]="o.value">{{ o.label }}</option>
+              </select>
+            </span>
+          </label>
+
           <label class="field" *ngFor="let level of locationLevels; let i = index">
             <span class="field-label">{{ level.label }} <em *ngIf="isLevelRequired(level)">*</em></span>
             <span class="select-wrap">
@@ -381,8 +600,19 @@
             </span>
           </label>
 
+          <div class="field">
+            <label class="field-label" for="loc-coords">Coordinates</label>
+            <span class="control-group">
+              <input id="loc-coords" class="control control--readonly mono" readonly tabindex="-1" [value]="coordinatesText"
+                placeholder="Select a location" />
+              <button type="button" class="control-addon" title="Capture GPS (mobile app)" (click)="captureGps()">
+                <lucide-icon [img]="icons.Crosshair" [size]="15"></lucide-icon>
+              </button>
+            </span>
+          </div>
+
           <div class="field field--full">
-            <span class="field-label">Location Path</span>
+            <span class="field-label">Assigned Location (Location Path)</span>
             <div class="location-path">
               <lucide-icon [img]="icons.House" [size]="16"></lucide-icon>
               <ng-container *ngFor="let n of locationPath; let last = last">
@@ -391,6 +621,9 @@
               </ng-container>
               <span class="muted" *ngIf="!locationPath.length">Select a location</span>
             </div>
+            <small class="field-hint">
+              Assigned location is owned by Assignment. The observed physical location comes later from the Location Engine (RFID / BLE / GPS reads).
+            </small>
           </div>
         </div>
 
@@ -401,26 +634,26 @@
 
         <div class="form-grid">
           <label class="field">
-            <span class="field-label">Custodian / Department <em>*</em></span>
+            <span class="field-label">Department <em>*</em></span>
             <span class="opt-row">
               <span class="select-wrap">
-                <select class="control" [class.is-invalid]="isInvalid('department')" [(ngModel)]="form.department" (ngModelChange)="onDepartmentChange()">
-                  <option value="" disabled>Select Department</option>
+                <select class="control" [class.is-invalid]="isInvalid('department')" [(ngModel)]="form.department">
+                  <option value="" disabled>Select department</option>
                   <option *ngFor="let o of departments" [value]="o.value">{{ o.label }}</option>
                 </select>
               </span>
-              <app-option-menu [options]="departments" label="Department" [value]="form.department" (valueChange)="form.department = $event; onDepartmentChange()"></app-option-menu>
+              <app-option-menu [options]="departments" label="Department" [value]="form.department" (valueChange)="form.department = $event"></app-option-menu>
             </span>
           </label>
 
           <label class="field">
-            <span class="field-label">Assigned To (Person)</span>
+            <span class="field-label">Custodian (Assigned To)</span>
             <span class="opt-row">
               <span class="select-wrap select-wrap--person" [class.has-avatar]="assignedPerson">
                 <lucide-icon class="person-icon" [img]="icons.User" [size]="17"></lucide-icon>
                 <span class="avatar avatar--sm person-avatar" *ngIf="assignedPerson">{{ assignedPerson.initials }}</span>
                 <select id="loc-assigned" class="control control--clearable" [(ngModel)]="form.assignedTo">
-                  <option value="" disabled>Select Person</option>
+                  <option value="" disabled>Select person</option>
                   <option *ngFor="let p of people" [value]="p.value">{{ p.label }}</option>
                 </select>
                 <button type="button" class="clear-btn" *ngIf="form.assignedTo" title="Clear"
@@ -433,11 +666,21 @@
           </label>
 
           <label class="field">
+            <span class="field-label">Owner</span>
+            <span class="select-wrap">
+              <select class="control" [(ngModel)]="form.owner">
+                <option value="" disabled>Select owner</option>
+                <option *ngFor="let p of people" [value]="p.value">{{ p.label }}</option>
+              </select>
+            </span>
+          </label>
+
+          <label class="field">
             <span class="field-label">Ownership Type</span>
             <span class="opt-row">
               <span class="select-wrap">
                 <select class="control" [(ngModel)]="form.ownershipType">
-                  <option value="" disabled>Select Ownership Type</option>
+                  <option value="" disabled>Select ownership type</option>
                   <option *ngFor="let o of ownershipTypes" [value]="o.value">{{ o.label }}</option>
                 </select>
               </span>
@@ -450,7 +693,7 @@
             <span class="opt-row">
               <span class="select-wrap">
                 <select class="control" [(ngModel)]="form.costCenter">
-                  <option value="" disabled>Select Cost Center</option>
+                  <option value="" disabled>Select cost center</option>
                   <option *ngFor="let o of costCenters" [value]="o.value">{{ o.label }}</option>
                 </select>
               </span>
@@ -470,7 +713,7 @@
               <span class="opt-row">
                 <span class="select-wrap">
                   <select id="loc-team" class="control" [(ngModel)]="form.responsibleTeam">
-                    <option value="" disabled>Select Responsible Team</option>
+                    <option value="" disabled>Select team</option>
                     <option *ngFor="let o of teams" [value]="o.value">{{ o.label }}</option>
                   </select>
                 </span>
@@ -514,16 +757,29 @@
             Set as current location and assignment
           </label>
         </div>
+
+        <div class="info-note">
+          <span class="info-icon"><lucide-icon [img]="icons.Info" [size]="14" [strokeWidth]="2.5"></lucide-icon></span>
+          <p>
+            On Submit, the assignment transaction (assigned location, department, custodian, owner and dates) is created through the
+            common <strong>Assignment Service</strong>. Registration does not keep its own copy; later changes and temporary custody
+            are made in Movement &amp; Custody.
+          </p>
+        </div>
       </ng-container>
 
       <!-- Step 4: Purchase & Warranty -->
       <ng-container *ngIf="currentStep === 3">
-        <div class="card-head">
+        <div class="card-head card-head--action">
           <span class="icon-tile"><lucide-icon [img]="icons.ShoppingCart" [size]="18"></lucide-icon></span>
           <div>
             <h2>Purchase Information</h2>
             <p>Enter the procurement and cost details of the asset</p>
           </div>
+          <button type="button" class="btn btn-outline btn-sm" title="Pull PO, invoice, supplier and cost from ERP" (click)="fetchFromErp()">
+            <lucide-icon [img]="icons.Download" [size]="16"></lucide-icon>
+            Fetch from ERP
+          </button>
         </div>
 
         <div class="form-grid">
@@ -543,7 +799,7 @@
             <span class="opt-row">
               <span class="select-wrap">
                 <select class="control control--clearable" [class.is-invalid]="isInvalid('vendor')" [(ngModel)]="form.vendor">
-                  <option value="" disabled>Select Supplier</option>
+                  <option value="" disabled>Select supplier</option>
                   <option *ngFor="let o of vendors" [value]="o.value">{{ o.label }}</option>
                 </select>
                 <button type="button" class="clear-btn" *ngIf="form.vendor" title="Clear"
@@ -556,11 +812,14 @@
           </label>
 
           <label class="field">
-            <span class="field-label">Manufacturer <em>*</em></span>
+            <span class="field-label">
+              Manufacturer <em>*</em>
+              <span class="inh-badge" *ngIf="isInherited('manufacturer')"><lucide-icon [img]="icons.Link" [size]="11"></lucide-icon>from model {{ inheritedFrom }}</span>
+            </span>
             <span class="opt-row">
               <span class="select-wrap">
                 <select class="control control--clearable" [class.is-invalid]="isInvalid('manufacturer')" [(ngModel)]="form.manufacturer">
-                  <option value="" disabled>Select Manufacturer</option>
+                  <option value="" disabled>Select manufacturer</option>
                   <option *ngFor="let o of manufacturers" [value]="o.value">{{ o.label }}</option>
                 </select>
                 <button type="button" class="clear-btn" *ngIf="form.manufacturer" title="Clear"
@@ -596,6 +855,31 @@
             </span>
           </div>
 
+          <div class="field">
+            <label class="field-label" for="pur-install">
+              Installation Date <em *ngIf="isCategoryRequired('installationDate')">*</em>
+            </label>
+            <span class="date-control" [class.is-invalid]="isInvalid('installationDate')" (click)="openDatePicker(installInput)">
+              <lucide-icon [img]="icons.Calendar" [size]="17"></lucide-icon>
+              <span [class.muted]="!form.installationDate">
+                {{ form.installationDate ? (form.installationDate | date: 'dd MMM yyyy') : 'Select date' }}
+              </span>
+              <input #installInput id="pur-install" type="date" class="date-native" [(ngModel)]="form.installationDate"
+                [attr.min]="form.deliveryDate || null" />
+            </span>
+          </div>
+
+          <div class="field">
+            <span class="field-label">Useful Life</span>
+            <span class="control-group">
+              <input class="control control--readonly" readonly tabindex="-1" [value]="form.usefulLife || '—'" aria-label="Useful life" />
+              <span class="control-suffix">Years</span>
+            </span>
+            <small class="field-hint">
+              From Classification<ng-container *ngIf="isInherited('usefulLife')"> (inherited from model {{ inheritedFrom }})</ng-container>
+            </small>
+          </div>
+
           <label class="field">
             <span class="field-label">Purchase Cost ({{ form.currency }}) <em>*</em></span>
             <span class="control-group" [class.is-invalid]="isInvalid('purchaseCost')">
@@ -613,7 +897,6 @@
                 [(ngModel)]="form.quantity" />
               <span class="select-wrap">
                 <select class="control" [(ngModel)]="form.unit" aria-label="Unit">
-                  <option value="" disabled>Select Unit</option>
                   <option *ngFor="let o of units" [value]="o.value">{{ o.label }}</option>
                 </select>
               </span>
@@ -625,7 +908,6 @@
             <span class="opt-row">
               <span class="select-wrap">
                 <select class="control" [(ngModel)]="form.currency">
-                  <option value="" disabled>Select Currency</option>
                   <option *ngFor="let o of currencies" [value]="o.value">{{ o.label }}</option>
                 </select>
               </span>
@@ -653,12 +935,26 @@
               title="Purchase cost × quantity, plus VAT" />
           </label>
 
+          <div class="field">
+            <span class="field-label">Book Value (INR)</span>
+            <span class="control-group">
+              <input class="control control--readonly" readonly tabindex="-1" [value]="formatAmount(financial.bookValue)"
+                aria-label="Book value from Financial" />
+              <span class="control-suffix">INR</span>
+            </span>
+            <small class="field-hint">
+              <lucide-icon [img]="icons.Lock" [size]="11"></lucide-icon>
+              From {{ financial.source }}, {{ financial.method }}, as of {{ financial.asOf | date: 'dd MMM yyyy' }}
+              (accumulated depreciation {{ formatAmount(financial.accumulatedDepreciation) }}); read-only
+            </small>
+          </div>
+
           <label class="field">
             <span class="field-label">Payment Terms</span>
             <span class="opt-row">
               <span class="select-wrap">
                 <select class="control" [(ngModel)]="form.paymentTerms">
-                  <option value="" disabled>Select Payment Terms</option>
+                  <option value="" disabled>Select payment terms</option>
                   <option *ngFor="let o of paymentTermsOptions" [value]="o.value">{{ o.label }}</option>
                 </select>
               </span>
@@ -671,7 +967,7 @@
             <span class="opt-row">
               <span class="select-wrap">
                 <select class="control" [(ngModel)]="form.procurementMethod">
-                  <option value="" disabled>Select Procurement Method</option>
+                  <option value="" disabled>Select procurement method</option>
                   <option *ngFor="let o of procurementMethods" [value]="o.value">{{ o.label }}</option>
                 </select>
               </span>
@@ -722,17 +1018,24 @@
                 <h3>Technical Specifications</h3>
                 <p>Enter the technical and operational specifications of the asset</p>
               </div>
+              <span class="inh-badge" *ngIf="modelMaster">
+                <lucide-icon [img]="icons.Link" [size]="11"></lucide-icon>{{ inheritedSpecCount }} of {{ specFields.length }} inherited from model {{ inheritedFrom }}
+              </span>
             </div>
 
             <div class="form-grid spec-grid">
               <div class="field" *ngFor="let f of specFields" [ngSwitch]="f.kind">
-                <label class="field-label" [attr.for]="'spec-' + f.key">{{ f.label }}</label>
+                <label class="field-label" [attr.for]="'spec-' + f.key">
+                  {{ f.label }}
+                  <span class="inh-dot" *ngIf="specInherited(f.key)" [title]="'Inherited from model ' + inheritedFrom">
+                    <lucide-icon [img]="icons.Link" [size]="11"></lucide-icon>
+                  </span>
+                </label>
 
                 <span class="split-row split-row--joined split-row--unit" *ngSwitchCase="'unit'">
                   <input [id]="'spec-' + f.key" class="control" [type]="f.inputType ?? 'number'" [(ngModel)]="form.specs[f.key]" />
                   <span class="select-wrap">
                     <select class="control" [attr.aria-label]="f.label + ' unit'" [(ngModel)]="form.specs[f.unitKey!]">
-                      <option value="" disabled>Select Unit</option>
                       <option *ngFor="let u of f.units" [value]="u.value">{{ u.label }}</option>
                     </select>
                   </span>
@@ -741,7 +1044,6 @@
                 <span class="opt-row" *ngSwitchCase="'select'">
                   <span class="select-wrap">
                     <select [id]="'spec-' + f.key" class="control" [(ngModel)]="form.specs[f.key]">
-                      <option value="" disabled>Select Key</option>
                       <option *ngFor="let o of f.options" [value]="o.value">{{ o.label }}</option>
                     </select>
                   </span>
@@ -756,7 +1058,6 @@
                   <input class="control" type="number" min="0" aria-label="Height" [(ngModel)]="form.specs.height" />
                   <span class="select-wrap">
                     <select class="control" aria-label="Dimension unit" [(ngModel)]="form.specs.dimensionUnit">
-                      <option value="" disabled>Select Dimension Unit</option>
                       <option *ngFor="let u of f.units" [value]="u.value">{{ u.label }}</option>
                     </select>
                   </span>
@@ -804,7 +1105,7 @@
             <div class="sub-head sub-head--desc">
               <span class="icon-tile icon-tile--sm"><lucide-icon [img]="icons.Paperclip" [size]="16"></lucide-icon></span>
               <div>
-                <h3>Attachments</h3>
+                <h3>Documents / Attachments</h3>
                 <p>Manuals, certificates, photos and other supporting files</p>
               </div>
               <button type="button" class="btn btn-outline btn-sm" (click)="openDocumentPicker('attachments')">
@@ -813,6 +1114,139 @@
               </button>
             </div>
             <ng-container *ngTemplateOutlet="docPanel; context: { list: 'attachments' }"></ng-container>
+          </ng-container>
+
+          <ng-container *ngSwitchCase="'templates'">
+            <div class="sub-head sub-head--desc">
+              <span class="icon-tile icon-tile--sm"><lucide-icon [img]="icons.Wrench" [size]="16"></lucide-icon></span>
+              <div>
+                <h3>Templates</h3>
+                <p>Component, maintenance and inspection templates; inherited from the model, can be changed</p>
+              </div>
+            </div>
+
+            <div class="form-grid">
+              <label class="field">
+                <span class="field-label">
+                  Maintenance Template <em *ngIf="isCategoryRequired('maintenanceTemplate')">*</em>
+                  <span class="inh-badge" *ngIf="isInherited('maintenanceTemplate')"><lucide-icon [img]="icons.Link" [size]="11"></lucide-icon>from model {{ inheritedFrom }}</span>
+                </span>
+                <span class="select-wrap">
+                  <select class="control" [class.is-invalid]="isInvalid('maintenanceTemplate')" [(ngModel)]="form.maintenanceTemplate">
+                    <option value="">No maintenance template</option>
+                    <option *ngFor="let o of maintenanceTemplates" [value]="o.value">{{ o.label }}</option>
+                  </select>
+                </span>
+              </label>
+
+              <label class="field">
+                <span class="field-label">
+                  Inspection Template <em *ngIf="isCategoryRequired('inspectionTemplate')">*</em>
+                  <span class="inh-badge" *ngIf="isInherited('inspectionTemplate')"><lucide-icon [img]="icons.Link" [size]="11"></lucide-icon>from model {{ inheritedFrom }}</span>
+                </span>
+                <span class="select-wrap">
+                  <select class="control" [class.is-invalid]="isInvalid('inspectionTemplate')" [(ngModel)]="form.inspectionTemplate">
+                    <option value="">No inspection template</option>
+                    <option *ngFor="let o of inspectionTemplates" [value]="o.value">{{ o.label }}</option>
+                  </select>
+                </span>
+              </label>
+
+              <div class="field field--full">
+                <label class="field-label" for="tpl-component">
+                  Component Template
+                  <span class="inh-badge" *ngIf="isInherited('componentTemplate')"><lucide-icon [img]="icons.Link" [size]="11"></lucide-icon>from model {{ inheritedFrom }}</span>
+                </label>
+                <span class="select-wrap">
+                  <select id="tpl-component" class="control" [(ngModel)]="form.componentTemplate">
+                    <option value="">No component template</option>
+                    <option *ngFor="let o of componentTemplates" [value]="o.value">{{ o.label }}</option>
+                  </select>
+                </span>
+                <div class="spec-summary" *ngIf="componentTemplateInfo as ct">
+                  <span class="spec-chip" *ngFor="let c of ct.components">{{ c }}</span>
+                </div>
+                <small class="field-hint">Installed components are created in Asset Components from this template after Submit.</small>
+              </div>
+            </div>
+
+            <div class="sub-head sub-head--desc sub-head--spaced">
+              <span class="icon-tile icon-tile--sm"><lucide-icon [img]="icons.Layers" [size]="16"></lucide-icon></span>
+              <div>
+                <h3>Meter Configuration</h3>
+                <p>Meters used for usage-based maintenance; device meters are read by Tracking &amp; IoT</p>
+              </div>
+              <button type="button" class="btn btn-outline btn-sm" (click)="addMeter()">
+                <lucide-icon [img]="icons.Plus" [size]="15"></lucide-icon>
+                Add Meter
+              </button>
+            </div>
+
+            <div class="xt-table" role="table" aria-label="Meters">
+              <div class="xt-row xt-row--meters xt-row--head" role="row">
+                <span role="columnheader">Meter</span>
+                <span role="columnheader">Unit</span>
+                <span role="columnheader">Source</span>
+                <span role="columnheader">Opening Reading</span>
+                <span role="columnheader" class="sr-only">Actions</span>
+              </div>
+              <div class="xt-row xt-row--meters" role="row" *ngFor="let m of meters; let i = index">
+                <input class="control control--sm" role="cell" aria-label="Meter name" [(ngModel)]="m.name" placeholder="e.g. Run Hours" />
+                <input class="control control--sm" role="cell" aria-label="Unit" [(ngModel)]="m.unit" placeholder="Unit" />
+                <span class="select-wrap" role="cell">
+                  <select class="control control--sm" aria-label="Meter source" [(ngModel)]="m.source">
+                    <option value="FD">Field Device</option>
+                    <option value="FE">Manual</option>
+                  </select>
+                </span>
+                <input class="control control--sm" role="cell" type="number" min="0" aria-label="Opening reading" [(ngModel)]="m.reading" />
+                <span role="cell" class="xt-actions">
+                  <button type="button" class="icon-btn" title="Remove meter" (click)="removeMeter(i)">
+                    <lucide-icon [img]="icons.Trash2" [size]="15"></lucide-icon>
+                  </button>
+                </span>
+              </div>
+              <p class="xt-empty" *ngIf="!meters.length">No meters configured.</p>
+            </div>
+
+            <div class="sub-head sub-head--desc sub-head--spaced">
+              <span class="icon-tile icon-tile--sm"><lucide-icon [img]="icons.Wifi" [size]="16"></lucide-icon></span>
+              <div>
+                <h3>IoT Device Mapping</h3>
+                <p>Devices from Tracking &amp; IoT linked to this asset; telemetry stays in Tracking &amp; IoT</p>
+              </div>
+              <span class="select-wrap xt-add-select" *ngIf="unmappedDevices.length">
+                <select class="control control--sm" aria-label="Map a device" (change)="mapDevice($event)">
+                  <option value="">+ Map device</option>
+                  <option *ngFor="let d of unmappedDevices" [value]="d.deviceId">{{ d.deviceId }} - {{ d.type }}</option>
+                </select>
+              </span>
+            </div>
+
+            <div class="xt-table" role="table" aria-label="Mapped IoT devices">
+              <div class="xt-row xt-row--iot xt-row--head" role="row">
+                <span role="columnheader">Device</span>
+                <span role="columnheader">Type</span>
+                <span role="columnheader">Protocol</span>
+                <span role="columnheader">Signals</span>
+                <span role="columnheader">Status</span>
+                <span role="columnheader" class="sr-only">Actions</span>
+              </div>
+              <div class="xt-row xt-row--iot" role="row" *ngFor="let d of mappedDeviceList">
+                <span role="cell" class="mono">{{ d.deviceId }}</span>
+                <span role="cell">{{ d.type }}</span>
+                <span role="cell">{{ d.protocol }}</span>
+                <span role="cell" class="muted">{{ d.signals }}</span>
+                <span role="cell" class="xt-status" [class.xt-status--ok]="d.status === 'Online'"
+                  [class.xt-status--warn]="d.status === 'Pending'">{{ d.status }}</span>
+                <span role="cell" class="xt-actions">
+                  <button type="button" class="icon-btn" title="Unmap device" (click)="unmapDevice(d.deviceId)">
+                    <lucide-icon [img]="icons.X" [size]="15"></lucide-icon>
+                  </button>
+                </span>
+              </div>
+              <p class="xt-empty" *ngIf="!mappedDeviceList.length">No devices mapped.</p>
+            </div>
           </ng-container>
         </ng-container>
       </ng-container>
@@ -875,6 +1309,24 @@
           <span class="info-icon"><lucide-icon [img]="icons.Info" [size]="14" [strokeWidth]="2.5"></lucide-icon></span>
           <p>Classification helps in reporting, maintenance planning, compliance and lifecycle management.</p>
         </div>
+      </div>
+
+      <!-- Category-specific mandatory fields (from Asset Categories / Asset Types) -->
+      <div class="card side-card">
+        <div class="card-head card-head--row">
+          <span class="icon-tile"><lucide-icon [img]="icons.ClipboardCheck" [size]="18"></lucide-icon></span>
+          <h2>Mandatory for this Category</h2>
+          <span class="count-pill" *ngIf="categoryRules.length">{{ rulesMet }}/{{ categoryRules.length }}</span>
+        </div>
+        <p class="quick-note" *ngIf="!categoryRules.length">No extra mandatory fields for this category and asset type.</p>
+        <ul class="rule-list" *ngIf="categoryRules.length">
+          <li *ngFor="let r of categoryRules" [class.is-met]="ruleMet(r)">
+            <lucide-icon [img]="ruleMet(r) ? icons.CircleCheck : icons.TriangleAlert" [size]="15"></lucide-icon>
+            <span>{{ r.label }}</span>
+            <button type="button" class="link-btn" (click)="goToStep(r.step)">{{ steps[r.step].title }}</button>
+          </li>
+        </ul>
+        <p class="sub-note">Set by {{ labelOf(categories, form.category) }} &rsaquo; {{ labelOf(assetTypes, form.assetType) }}; checked on Next and Submit.</p>
       </div>
     </aside>
 
@@ -1007,7 +1459,6 @@
             <span class="opt-row">
               <span class="select-wrap">
                 <select class="control" [(ngModel)]="form.warrantyType">
-                  <option value="" disabled>Select Warranty Type</option>
                   <option *ngFor="let o of warrantyTypes" [value]="o.value">{{ o.label }}</option>
                 </select>
               </span>
@@ -1040,7 +1491,6 @@
               <input id="war-period" class="control" type="number" min="1" step="1" [(ngModel)]="form.warrantyPeriod" />
               <span class="select-wrap">
                 <select class="control" [(ngModel)]="form.warrantyPeriodUnit" aria-label="Warranty period unit">
-                  <option value="" disabled>Select Warranty Period Unit</option>
                   <option *ngFor="let o of warrantyPeriodUnits" [value]="o.value">{{ o.label }}</option>
                 </select>
               </span>
@@ -1060,7 +1510,6 @@
             <span class="opt-row">
               <span class="select-wrap">
                 <select class="control" [(ngModel)]="form.supportCoverage">
-                  <option value="" disabled>Select Support Coverage</option>
                   <option *ngFor="let o of supportCoverages" [value]="o.value">{{ o.label }}</option>
                 </select>
               </span>
@@ -1075,7 +1524,7 @@
             <span class="opt-row">
               <span class="select-wrap">
                 <select class="control" [(ngModel)]="form.serviceProvider">
-                  <option value="" disabled>Select Service Provider</option>
+                  <option value="" disabled>Select service provider</option>
                   <option *ngFor="let o of serviceProviders" [value]="o.value">{{ o.label }}</option>
                 </select>
               </span>
@@ -1087,6 +1536,24 @@
             <span class="field-label">Warranty Reference</span>
             <input class="control" [(ngModel)]="form.warrantyReference" placeholder="e.g. WARR-2026-CAT-001" />
           </label>
+
+          <ng-container *ngIf="form.amcIncluded">
+            <label class="field">
+              <span class="field-label">AMC Contract</span>
+              <input class="control" [(ngModel)]="form.amcContract" placeholder="e.g. AMC-2026-CAT-014" />
+            </label>
+
+            <div class="field">
+              <label class="field-label" for="war-amc-exp">AMC Expiry</label>
+              <span class="date-control" (click)="openDatePicker(amcExpiryInput)">
+                <lucide-icon [img]="icons.Calendar" [size]="17"></lucide-icon>
+                <span [class.muted]="!form.amcExpiry">
+                  {{ form.amcExpiry ? (form.amcExpiry | date: 'dd MMM yyyy') : 'Select date' }}
+                </span>
+                <input #amcExpiryInput id="war-amc-exp" type="date" class="date-native" [(ngModel)]="form.amcExpiry" />
+              </span>
+            </div>
+          </ng-container>
         </div>
 
         <div class="info-note">
@@ -1142,8 +1609,7 @@
 
         <div class="gallery">
           <div class="gallery-main">
-            <img *ngIf="activeImage; else noImages" [src]="activeImage.src" [alt]="activeImage.alt" />
-            <ng-template #noImages><p class="docs-empty">No images added yet.</p></ng-template>
+            <img *ngIf="activeImage" [src]="activeImage.src" [alt]="activeImage.alt" />
           </div>
           <div class="gallery-thumbs">
             <button type="button" class="gallery-thumb" *ngFor="let t of thumbnails" (click)="activeImageIndex = t.index"
@@ -1176,11 +1642,57 @@
           </svg>
           <dl class="id-details">
             <dt>Asset Tag</dt><dd>{{ form.assetTag || '—' }}</dd>
+            <dt>Internal ID</dt><dd class="mono" [title]="form.internalAssetId">{{ form.internalAssetId | slice: 0 : 13 }}…</dd>
             <dt>Barcode</dt><dd>{{ form.barcode || '—' }}</dd>
+            <dt>QR Code</dt><dd>{{ form.qrCode || '—' }}</dd>
             <dt>RFID Tag</dt><dd>{{ form.rfidTag || '—' }}</dd>
+            <dt>More IDs</dt><dd>{{ identifiers.length }} linked</dd>
             <dt>Asset Name</dt><dd>{{ form.assetName || '—' }}</dd>
           </dl>
         </div>
+        <div class="id-actions">
+          <button type="button" class="btn btn-outline btn-sm" (click)="printLabel()">
+            <lucide-icon [img]="icons.Printer" [size]="15"></lucide-icon>
+            Print Label
+          </button>
+          <button type="button" class="btn btn-outline btn-sm" (click)="scanWithMobile()">
+            <lucide-icon [img]="icons.Smartphone" [size]="15"></lucide-icon>
+            Mobile Scan
+          </button>
+        </div>
+      </div>
+
+      <!-- Nameplate OCR (P2): suggestions are applied only after each one is verified -->
+      <div class="card side-card">
+        <div class="card-head card-head--row">
+          <span class="icon-tile"><lucide-icon [img]="icons.ScanText" [size]="18"></lucide-icon></span>
+          <h2>Nameplate OCR <span class="p-badge">P2</span></h2>
+          <button type="button" class="btn btn-outline btn-sm" (click)="runOcr()">
+            <lucide-icon [img]="icons.Sparkles" [size]="15"></lucide-icon>
+            {{ ocrSuggestions.length ? 'Read Again' : 'Read Nameplate' }}
+          </button>
+        </div>
+        <p class="quick-note" *ngIf="!ocrSuggestions.length">
+          Read the manufacturer nameplate photo to suggest Manufacturer, Model, Serial Number and ratings.
+          Nothing is applied until you verify it.
+        </p>
+        <ng-container *ngIf="ocrSuggestions.length">
+          <div class="ocr-list">
+            <label class="ocr-item" *ngFor="let s of ocrSuggestions" [class.is-low]="s.confidence < 80">
+              <input type="checkbox" [(ngModel)]="s.verified" [attr.aria-label]="'Verified ' + s.label" />
+              <span class="ocr-text">
+                <span class="ocr-label">{{ s.label }}</span>
+                <strong class="mono">{{ s.read }}</strong>
+                <small>Form: {{ ocrCurrent(s) }}<ng-container *ngIf="ocrSame(s)"> · matches</ng-container></small>
+              </span>
+              <span class="ocr-conf">{{ s.confidence }}%</span>
+            </label>
+          </div>
+          <p class="sub-note">Values below 80% confidence are highlighted; compare them with the plate before verifying.</p>
+          <button type="button" class="btn btn-primary btn-sm ocr-apply" [disabled]="!verifiedOcrCount" (click)="applyOcr()">
+            Apply {{ verifiedOcrCount }} Verified Value{{ verifiedOcrCount === 1 ? '' : 's' }}
+          </button>
+        </ng-container>
       </div>
 
       <div class="card side-card">
@@ -1204,8 +1716,8 @@
   <footer class="reg-footer">
     <button type="button" class="btn btn-outline btn-lg" (click)="backToList()">Cancel</button>
     <div class="reg-footer-right">
-      <button type="button" class="btn btn-outline btn-lg" [disabled]="registering" (click)="saveDraft()">Save as Draft</button>
-      <button type="button" class="btn btn-primary btn-lg" [disabled]="registering" (click)="next()">
+      <button type="button" class="btn btn-outline btn-lg" (click)="saveDraft()">Save as Draft</button>
+      <button type="button" class="btn btn-primary btn-lg" (click)="next()">
         {{ isLastStep ? 'Submit' : 'Next' }}
         <lucide-icon [img]="icons.ArrowRight" [size]="18"></lucide-icon>
       </button>
@@ -1299,7 +1811,6 @@
           <input id="op-hours" class="control" type="number" min="0" max="24" [(ngModel)]="form.operations.operatingHours" />
           <span class="select-wrap">
             <select class="control" aria-label="Operating hours unit" [(ngModel)]="form.operations.operatingHoursUnit">
-              <option value="" disabled>Select Operating Hours Unit</option>
               <option *ngFor="let u of hourUnits" [value]="u.value">{{ u.label }}</option>
             </select>
           </span>
@@ -1311,7 +1822,6 @@
         <span class="opt-row">
           <span class="select-wrap">
             <select class="control" [(ngModel)]="form.operations.operatingShift">
-              <option value="" disabled>Select Operating Shift</option>
               <option *ngFor="let o of operatingShifts" [value]="o.value">{{ o.label }}</option>
             </select>
           </span>
@@ -1324,7 +1834,6 @@
         <span class="opt-row">
           <span class="select-wrap">
             <select class="control" [(ngModel)]="form.operations.utilization">
-              <option value="" disabled>Select Utilization</option>
               <option *ngFor="let o of utilizations" [value]="o.value">{{ o.label }}</option>
             </select>
           </span>
@@ -1338,7 +1847,6 @@
           <input id="op-maint-freq" class="control" type="number" min="0" [(ngModel)]="form.operations.maintenanceFrequency" />
           <span class="select-wrap">
             <select class="control" aria-label="Maintenance frequency unit" [(ngModel)]="form.operations.maintenanceFrequencyUnit">
-              <option value="" disabled>Select Maintenance Frequency Unit</option>
               <option *ngFor="let u of maintenanceUnits" [value]="u.value">{{ u.label }}</option>
             </select>
           </span>
@@ -1346,27 +1854,25 @@
       </div>
 
       <div class="field">
-        <label class="field-label" for="op-last">Last Maintenance Date</label>
-        <span class="date-control" (click)="openDatePicker(lastMaintInput)">
+        <span class="field-label">Last Maintenance Date</span>
+        <span class="date-control date-control--readonly" title="Owned by Maintenance (read-only)">
           <lucide-icon [img]="icons.Calendar" [size]="17"></lucide-icon>
           <span [class.muted]="!form.operations.lastMaintenance">
-            {{ form.operations.lastMaintenance ? (form.operations.lastMaintenance | date: 'dd MMM yyyy') : 'Select date' }}
+            {{ form.operations.lastMaintenance ? (form.operations.lastMaintenance | date: 'dd MMM yyyy') : '—' }}
           </span>
-          <input #lastMaintInput id="op-last" type="date" class="date-native" [(ngModel)]="form.operations.lastMaintenance"
-            [attr.max]="form.operations.nextMaintenance || null" />
         </span>
+        <small class="field-hint"><lucide-icon [img]="icons.Lock" [size]="11"></lucide-icon> from Maintenance</small>
       </div>
 
       <div class="field">
-        <label class="field-label" for="op-next">Next Maintenance Date</label>
-        <span class="date-control" (click)="openDatePicker(nextMaintInput)">
+        <span class="field-label">Next Maintenance Date</span>
+        <span class="date-control date-control--readonly" title="Owned by Maintenance (read-only)">
           <lucide-icon [img]="icons.Calendar" [size]="17"></lucide-icon>
           <span [class.muted]="!form.operations.nextMaintenance">
-            {{ form.operations.nextMaintenance ? (form.operations.nextMaintenance | date: 'dd MMM yyyy') : 'Select date' }}
+            {{ form.operations.nextMaintenance ? (form.operations.nextMaintenance | date: 'dd MMM yyyy') : '—' }}
           </span>
-          <input #nextMaintInput id="op-next" type="date" class="date-native" [(ngModel)]="form.operations.nextMaintenance"
-            [attr.min]="form.operations.lastMaintenance || null" />
         </span>
+        <small class="field-hint"><lucide-icon [img]="icons.Lock" [size]="11"></lucide-icon> from Maintenance (scheduled from the maintenance template)</small>
       </div>
 
       <div class="field field--full">
@@ -1381,7 +1887,7 @@
           </span>
           <span class="select-wrap chip-select" *ngIf="availableCompliance.length">
             <select class="chip-select-control" aria-label="Add compliance standard" (change)="addCompliance($event)">
-              <option value="">{{ form.operations.complianceStandards.length ? '' : 'Select Standards' }}</option>
+              <option value="">{{ form.operations.complianceStandards.length ? '' : 'Select standards' }}</option>
               <option *ngFor="let o of availableCompliance" [value]="o.value">{{ o.label }}</option>
             </select>
           </span>
@@ -1412,7 +1918,6 @@
           <span class="opt-row" *ngSwitchCase="'select'">
             <span class="select-wrap">
               <select class="control control--sm" [attr.aria-label]="f.label" [(ngModel)]="f.value">
-                <option value="" disabled>Select Value</option>
                 <option *ngFor="let o of f.options" [value]="o.value">{{ o.label }}</option>
               </select>
             </span>

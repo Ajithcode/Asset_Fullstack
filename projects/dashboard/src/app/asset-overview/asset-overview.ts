@@ -1,11 +1,10 @@
-import { AfterViewInit, Component, DestroyRef, ElementRef, HostListener, NgZone, OnDestroy, ViewChild, inject } from '@angular/core';
+import { AfterViewInit, Component, DestroyRef, ElementRef, HostListener, NgZone, OnDestroy, ViewChild, effect, inject, untracked } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { Subscription, catchError, forkJoin, map, of, switchMap } from 'rxjs';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { Router, RouterModule } from '@angular/router';
 import L from 'leaflet';
-import { ExportMenu, ExportRequest } from 'shared-ui';
 import {
   LucideAngularModule,
   ArrowDown,
@@ -57,6 +56,7 @@ import {
   AssetAging, AssetDashboardCategories, AssetDashboardKpis, AssetPerformanceSummary, AssetStatusCounts, AssetTypeOption, ConnectedAssetDetail, Dashboard,
   HealthScores, InsightAsset, InsightAssetList, InsightEndpoint, LocationUpdateTag, LocationUpdates, MaintenanceDue, MaintenanceDueAsset, SiteOption, TopSite,
 } from '../services/dashboard/dashboard';
+import { DateScopeService, SiteScopeService, drift } from 'shared-ui';
 
 /** KPI window: "Last 30 days" for api/asset-performance/summary (vs. previous 30 days) and days=30 for api/asset-dashboard/kpis. */
 const KPI_DAYS = 30;
@@ -133,6 +133,8 @@ const CRIT_PILLS: Record<string, string> = { Critical: '#dc2626', High: '#f59e0b
   styleUrls: ['../iot-tracking-overview/iot-tracking-overview.css', '../iot-tracking-overview/iot-tracking-overview-panels.css', './asset-overview.css'],
 })
 export class AssetOverview implements AfterViewInit, OnDestroy {
+  /** Stable identity for *ngFor: rows are updated in place instead of being destroyed and recreated on every change-detection pass. */
+  readonly byIdx = (i: number) => i;
   readonly icons = {
     ArrowDown, ArrowUp, Archive, Bell, Box, Building2, CalendarDays, ChevronDown, ChevronLeft, ChevronRight, CircleDollarSign, CirclePause, CirclePlay, ClipboardList, Cog, Database,
     ExternalLink, Factory, FileText, FileUp, HardHat, Heart, HeartPulse, House, Lightbulb, MapPin, Monitor, PieChart, Plus, Power, Radio, Settings, Trash2, TriangleAlert, Truck, Upload,
@@ -235,7 +237,36 @@ export class AssetOverview implements AfterViewInit, OnDestroy {
     this.loadMaintenanceDue();
     this.qv.load();
     this.apply();
+    // the Dashboard service answers for the header's site and date range: refetch every widget when they change
+    let first = true;
+    effect(() => {
+      this.siteScope.selected();
+      this.dateScope.value();
+      if (first) {
+        first = false;
+        return;
+      }
+      untracked(() => {
+        if (this.site && !this.siteScope.matches(this.site)) this.site = '';
+        // force the site map and health donut to refetch on the next apply()
+        this.siteMapType = null;
+        this.healthKey = null;
+        this.loadConnected();
+        this.loadCategories();
+        this.loadInsights();
+        this.loadAging();
+        this.loadMaintenanceDue();
+        this.loadKpiSources();
+        this.apply();
+        this.qv.load(this.qv.asset?.registrationId);
+      });
+    });
   }
+
+  /** Site chosen in the header */
+  private readonly siteScope = inject(SiteScopeService);
+  /** Date range chosen in the header (limits the site map's location updates) */
+  private readonly dateScope = inject(DateScopeService);
 
   ngAfterViewInit(): void {
     this.initMap();
@@ -253,9 +284,9 @@ export class AssetOverview implements AfterViewInit, OnDestroy {
   /** Only "today" exists: no API keeps the portfolio's history, so the earlier dates are disabled in the menu. */
   readonly asOfLabel = 'As of Today';
 
-  /** Site dropdown: master-data sites plus any site the registered assets are mapped to. */
+  /** Site dropdown: master-data sites plus any site the registered assets are mapped to, within the header's site. */
   get siteOptions(): string[] {
-    const names = [...this.sites, ...this.portfolio.map((a) => a.siteName ?? '')].filter(Boolean);
+    const names = [...this.sites, ...this.portfolio.map((a) => a.siteName ?? '')].filter((n) => !!n && this.siteScope.matches(n));
     return [...new Set(names)].sort((a, b) => a.localeCompare(b));
   }
 
@@ -455,7 +486,7 @@ export class AssetOverview implements AfterViewInit, OnDestroy {
   /**
    * The KPI cards' figures from the existing APIs. A figure is null while its source loads or when it failed;
    * the matching *State says which ('loading' shows …, 'error' shows – with "Could not load").
-   * Lifecycle Value has no API in any service yet, so it is not here.
+   * Lifecycle Value = book value from the same summary.
    */
   get kpis() {
     const st = this.ok(this.statusData);
@@ -477,9 +508,17 @@ export class AssetOverview implements AfterViewInit, OnDestroy {
       maintenance, maintenancePct: st && maintenance !== null ? pct(maintenance, st.totalAssets) : 0, maintenanceState: statusState,
       critical: crit?.count ?? null, criticalPct: crit ? pct(crit.count, crit.totalAssets) : 0, criticalState: state(crit, this.insightFailed.has('critical')),
       // null value with the summary loaded = no asset has a condition assessment yet
-      health: round(health?.value), healthState: perfState,
+      // live reading: moves a little while the header is Live (asset counts are a register and stay as they are)
+      health: health?.value === null || health?.value === undefined ? null : drift('ao.health', round(health.value) ?? 0, { step: 0.3, spread: 0.9, min: 0, max: 100 }), healthState: perfState,
       healthChange: round(health?.change), healthUnit: health?.changeUnit === 'points' ? ' pts' : '%',
+      // book value of the register (Report Analytics summary), shown compact: ₹21.4L
+      lifecycle: perf?.lifecycleValue?.value ?? null, lifecycleChange: round(perf?.lifecycleValue?.change), lifecycleState: perfState,
     };
+  }
+
+  /** Compact rupee amount for the Lifecycle Value tile (₹21.4L, ₹1.2Cr); follows the page language's digits. */
+  money(v: number): string {
+    return new Intl.NumberFormat(document.documentElement.lang || 'en', { style: 'currency', currency: 'INR', notation: 'compact', maximumFractionDigits: 1 }).format(v);
   }
 
   /** Placeholder for a figure that is not there: … while loading, – when it could not be loaded or has no data. */
@@ -1055,32 +1094,29 @@ export class AssetOverview implements AfterViewInit, OnDestroy {
     this.router.navigate(['/assets/overview'], { queryParams: { id: a.registrationId, tag: a.tag } });
   }
 
-  /** One flat table: every summary block and the current drill table, tagged by Section. */
-  exportRequest = (): ExportRequest => {
+  async exportReport(): Promise<void> {
+    const XLSX = await import('xlsx');
     const k = this.kpis;
-    type Row = { section: string; item: string; value: string | number; pct?: string | number };
-    const kpi = (item: string, value: string | number | null | undefined): Row => ({ section: 'Summary', item, value: value ?? '' });
-    const rows: Row[] = [
-      kpi('Total Assets', k.total), kpi('Active Assets', k.active), kpi('Assets Under Maintenance', k.maintenance), kpi('Critical Assets', k.critical), kpi('Avg Asset Health Score %', k.health),
-      ...this.byCategory.map((c) => ({ section: 'By Category', item: c.name, value: c.count, pct: c.pct })),
-      ...this.byStatus.map((s) => ({ section: 'By Status', item: s.status, value: s.count, pct: s.pct })),
-      ...(this.health?.rows ?? []).map((r) => ({ section: 'By Health', item: r.band, value: r.count, pct: r.pct })),
-      ...(this.aging?.bars ?? []).map((b) => ({ section: 'By Age', item: `${b.band} (${b.label})`, value: b.count, pct: b.pct })),
-      ...this.siteRows.map((s) => ({ section: 'By Site', item: s.name, value: s.totalAssets, pct: s.onlinePercent })),
-    ];
-    return {
-      title: 'Asset Overview',
-      fileBase: 'asset-overview',
-      columns: [
-        { label: 'Section', key: 'section' }, { label: 'Item', key: 'item' }, { label: 'Value', key: 'value', align: 'right' }, { label: 'Share % / Online % / Detail', key: 'pct', align: 'right' },
-      ],
-      filters: { 'As of': isoDate(this.today), Site: this.site || 'All', Category: this.category || 'All', Type: this.type || 'All', Status: this.status || 'All', 'KPI window': `Last ${KPI_DAYS} days` },
-      rows: () => [
-        ...rows,
-        ...this.tableRows.map((r) => ({ section: this.tableTitle, item: `${r.tag} - ${r.name}`, value: r.status ?? '', pct: [r.category, r.site, r.criticality, r.due ? 'Due ' + r.due.slice(0, 10) : ''].filter(Boolean).join(' / ') })),
-      ],
-    };
-  };
+    const book = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(book, XLSX.utils.json_to_sheet([
+      { Metric: 'As of', Value: isoDate(this.today) },
+      { Metric: 'Filters', Value: `Site: ${this.site || 'All'}; Category: ${this.category || 'All'}; Type: ${this.type || 'All'}; Status: ${this.status || 'All'}` },
+      { Metric: `KPI window`, Value: `Last ${KPI_DAYS} days` },
+      { Metric: 'Total Assets', Value: k.total ?? '' }, { Metric: 'Active Assets', Value: k.active ?? '' },
+      { Metric: 'Assets Under Maintenance', Value: k.maintenance ?? '' }, { Metric: 'Critical Assets', Value: k.critical ?? '' },
+      { Metric: 'Avg Asset Health Score %', Value: k.health ?? '' },
+    ]), 'Summary');
+    XLSX.utils.book_append_sheet(book, XLSX.utils.json_to_sheet(this.byCategory.map((c) => ({ Category: c.name, Assets: c.count, '%': c.pct }))), 'By Category');
+    XLSX.utils.book_append_sheet(book, XLSX.utils.json_to_sheet(this.byStatus.map((s) => ({ Status: s.status, Assets: s.count, '%': s.pct }))), 'By Status');
+    XLSX.utils.book_append_sheet(book, XLSX.utils.json_to_sheet((this.health?.rows ?? []).map((r) => ({ Health: r.band, Assets: r.count, '%': r.pct }))), 'By Health');
+    XLSX.utils.book_append_sheet(book, XLSX.utils.json_to_sheet((this.aging?.bars ?? []).map((b) => ({ Age: `${b.band} (${b.label})`, Assets: b.count, '%': b.pct }))), 'By Age');
+    XLSX.utils.book_append_sheet(book, XLSX.utils.json_to_sheet(this.siteRows.map((s) => ({ Site: s.name, Assets: s.totalAssets, 'Online %': s.onlinePercent, [`Location Updates (${KPI_DAYS}d)`]: s.updates }))), 'By Site');
+    XLSX.utils.book_append_sheet(book, XLSX.utils.json_to_sheet(this.tableRows.map((r) => ({
+      'Asset Tag': r.tag, 'Asset Name': r.name, Category: r.category ?? '', Site: r.site ?? '', Criticality: r.criticality ?? '', Status: r.status ?? '',
+      ...(r.due ? { Due: r.due.slice(0, 10) } : {}),
+    }))), this.tableTitle.slice(0, 31));
+    XLSX.writeFile(book, `Asset_Overview_${isoDate(this.today)}.xlsx`);
+  }
 
   // ===== Formatting =====
 

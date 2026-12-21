@@ -1,0 +1,214 @@
+<div class="mk">
+  <mk-crumbs [crumbs]="crumbs" />
+
+  <header class="page-head">
+    <span class="head-icon"><lucide-icon [img]="icons.Barcode" [size]="32" /></span>
+    <div class="grow">
+      <h1>Physical Verification</h1>
+      <p class="subtitle">Execute the asset audit by physically checking assets, scanning tags and updating their verification status.</p>
+    </div>
+    <div class="head-actions">
+      <button type="button" class="btn btn-primary" (click)="toggleCheckout()"><lucide-icon [img]="icons.RotateCcw" [size]="17" />{{ checkedOut() ? 'Check-in Audit' : 'Check-out Audit' }}</button>
+      <button type="button" class="btn btn-line" (click)="mobileApp()"><lucide-icon [img]="icons.Smartphone" [size]="17" />Mobile App</button>
+      <button type="button" class="btn btn-line" (click)="exportCsv()"><lucide-icon [img]="icons.Download" [size]="17" />Export</button>
+      <button type="button" class="btn btn-line" (click)="settings()"><lucide-icon [img]="icons.Settings" [size]="17" />Settings</button>
+    </div>
+  </header>
+
+  <ac-aa-kpis [items]="kpis()" />
+
+  <div>
+    <nav class="aa-tabs" aria-label="Verification views">
+      <button type="button" class="aa-tab" [class.active]="tab() === 'verification'" (click)="tab.set('verification'); page.set(1)"><lucide-icon [img]="icons.CircleCheck" [size]="19" />Verification</button>
+      <button type="button" class="aa-tab" [class.active]="tab() === 'exceptions'" (click)="tab.set('exceptions'); page.set(1)"><lucide-icon [img]="icons.TriangleAlert" [size]="19" />Exceptions ({{ varianceCount() }})</button>
+      <button type="button" class="aa-tab" [class.active]="tab() === 'notfound'" (click)="tab.set('notfound'); page.set(1)"><lucide-icon [img]="icons.CircleX" [size]="19" />Not Found ({{ notFoundCount() }})</button>
+      <button type="button" class="aa-tab" [class.active]="tab() === 'summary'" (click)="tab.set('summary')"><lucide-icon [img]="icons.ChartColumn" [size]="19" />Summary</button>
+    </nav>
+
+    @if (tab() === 'summary') {
+      <section class="card summary-card">
+        <div class="row summary-grid">
+          <div>
+            <h3 class="sub-title">Verification Status</h3>
+            <ra-donut-chart [slices]="statusSlices()" [centerValue]="pct(progressPct())" centerLabel="Checked" [size]="190" ariaLabel="Verification status" />
+          </div>
+          <div>
+            <h3 class="sub-title">Results by Location – {{ site }}</h3>
+            <ra-cartesian-chart [labels]="locLabels()" [series]="locSeries()" kind="bar" [stacked]="true" [showValues]="true" [height]="260"
+              yTitle="Assets" ariaLabel="Verification results by location" />
+          </div>
+        </div>
+        <div class="summary-foot">
+          <div class="prog-line"><span>Audit progress</span><div class="bar"><span [style.width.%]="progressPct()"></span></div><b>{{ pct(progressPct()) }}</b></div>
+          <button type="button" class="btn btn-line btn-sm" (click)="exportCsv()"><lucide-icon [img]="icons.Download" [size]="15" />Export results</button>
+        </div>
+      </section>
+    } @else {
+      <div class="aa-body pv-grid">
+        <!-- Asset list -->
+        <section class="card list-card">
+          <div class="aa-toolbar">
+            <label class="aa-search">
+              <input type="search" placeholder="Search by Asset ID, Name or Serial No..." aria-label="Search assets" [ngModel]="search()" (ngModelChange)="search.set($event); page.set(1)" />
+              <lucide-icon [img]="icons.Search" [size]="18" />
+            </label>
+            <select class="aa-select" aria-label="Location" [ngModel]="location()" (ngModelChange)="location.set($event); page.set(1)">
+              <option value="All">Location: {{ site }}</option>
+              @for (l of locations; track l) { <option [value]="l">Location: {{ l }}</option> }
+            </select>
+            @if (tab() === 'verification') {
+              <select class="aa-select" aria-label="Status" [ngModel]="status()" (ngModelChange)="status.set($event); page.set(1)">
+                <option value="All">Status: All</option>
+                @for (s of statuses; track s) { <option [value]="s">Status: {{ s }}</option> }
+              </select>
+            }
+          </div>
+
+          @if (checked().size) {
+            <div class="bulk">
+              {{ checked().size }} selected
+              <button type="button" class="btn btn-sm btn-primary" (click)="bulkVerify()"><lucide-icon [img]="icons.Check" [size]="15" />Mark Verified</button>
+              <button type="button" class="btn btn-sm btn-line" (click)="exportCsv()">Export</button>
+              <button type="button" class="btn btn-sm btn-ghost" (click)="clearChecked()">Clear</button>
+            </div>
+          }
+
+          <div class="table-scroll">
+            <table class="tbl aa-tbl">
+              <thead>
+                <tr>
+                  <th class="chk"><input type="checkbox" aria-label="Select all on page" [checked]="allChecked()" (change)="toggleAll()" /></th>
+                  <th>#</th>
+                  <th>Asset ID</th>
+                  <th>Asset Name</th>
+                  <th>Location</th>
+                  <th>Audit Status</th>
+                </tr>
+              </thead>
+              <tbody>
+                @for (r of paged(); track r.id; let i = $index) {
+                  <tr class="clickable" [class.selected]="r.id === selectedId()" (click)="select(r)">
+                    <td class="chk" (click)="$event.stopPropagation()"><input type="checkbox" [attr.aria-label]="'Select ' + r.id" [checked]="checked().has(r.id)" (change)="toggleCheck(r.id)" /></td>
+                    <td class="idx">{{ pageStart() + i + 1 }}</td>
+                    <td class="code">{{ r.id }}</td>
+                    <td><span class="asset-cell"><lucide-icon [img]="iconOf(r)" [size]="24" [strokeWidth]="1.6" /><span class="nm">{{ r.name }}</span></span></td>
+                    <td class="nowrap">{{ r.location }}</td>
+                    <td><ac-aa-status [value]="r.status" [wide]="true" /></td>
+                  </tr>
+                } @empty {
+                  <tr><td colspan="6" class="empty">No assets match the filters.</td></tr>
+                }
+              </tbody>
+            </table>
+          </div>
+          <ac-aa-pager [total]="filtered().length" [(page)]="page" [(size)]="size" />
+        </section>
+
+        <!-- Verify asset -->
+        <section class="card verify-card">
+          <div class="pane-head">
+            <h2 class="pane-title"><lucide-icon [img]="icons.Barcode" [size]="26" />Verify Asset</h2>
+            <label class="campaign-pick">Audit Campaign
+              <select class="aa-select" aria-label="Audit campaign" [ngModel]="campaign()" (ngModelChange)="campaign.set($event)">
+                @for (c of campaigns; track c) { <option [value]="c">{{ c }}</option> }
+              </select>
+            </label>
+          </div>
+
+          <div class="scan-row">
+            <button type="button" class="scan-box" (click)="scanTag()">
+              <lucide-icon [img]="icons.ScanBarcode" [size]="38" />
+              <strong>Scan Asset Tag</strong>
+              <span>Scan barcode / QR code using<br />scanner or mobile app</span>
+            </button>
+            <span class="or">OR</span>
+            <div class="lookup">
+              <label class="field-label" for="pv-lookup">Enter Asset ID / Serial No.</label>
+              <div class="lookup-row">
+                <input id="pv-lookup" class="control" [(ngModel)]="lookup" (keydown.enter)="findAsset()" placeholder="e.g. AST-0028" />
+                <button type="button" class="btn btn-primary lookup-btn" aria-label="Find asset" (click)="findAsset()"><lucide-icon [img]="icons.Search" [size]="20" /></button>
+              </div>
+            </div>
+          </div>
+
+          @if (selected(); as s) {
+            <div class="asset-row">
+              <div class="asset-card">
+                <span class="thumb thumb--md thumb--blue"><lucide-icon [img]="iconOf(s)" [size]="46" [strokeWidth]="1.5" /></span>
+                <div class="grow">
+                  <h3 class="asset-id">{{ s.id }}</h3>
+                  <p class="asset-name">{{ s.name }}</p>
+                  <dl class="facts">
+                    <dt>Category</dt><dd>{{ s.category }}</dd>
+                    <dt>Location</dt><dd>{{ s.location }}</dd>
+                    <dt>Serial No.</dt><dd>{{ s.serial }}</dd>
+                    <dt>Assigned To</dt><dd>{{ s.assignedTo }}</dd>
+                  </dl>
+                </div>
+              </div>
+              <div class="status-card">
+                <h4>Audit Status</h4>
+                <div class="big-status" [class]="'big-status big-status--' + s.status.replace(' ', '-').toLowerCase()">
+                  @switch (s.status) {
+                    @case ('Verified') { <lucide-icon [img]="icons.CircleCheckBig" [size]="28" /> }
+                    @case ('Variance') { <lucide-icon [img]="icons.TriangleAlert" [size]="28" /> }
+                    @case ('Not Found') { <lucide-icon [img]="icons.CircleX" [size]="28" /> }
+                    @default { <lucide-icon [img]="icons.ScanLine" [size]="28" /> }
+                  }
+                  {{ s.status }}
+                </div>
+                <dl class="facts">
+                  <dt>Verified On</dt><dd>{{ s.verifiedOn ? dateTime(s.verifiedOn) : '–' }}</dd>
+                  <dt>Verified By</dt><dd>{{ s.verifiedBy || '–' }}</dd>
+                </dl>
+              </div>
+            </div>
+
+            <p class="field-title">Verification Action <span class="req">*</span></p>
+            <div class="radio-cards" role="radiogroup" aria-label="Verification action">
+              @for (a of actions; track a.value) {
+                <label class="radio-card" [class.on]="action === a.value">
+                  <input type="radio" name="pv-action" [value]="a.value" [(ngModel)]="action" />
+                  <span>{{ a.label }}<small>{{ a.hint }}</small></span>
+                </label>
+              }
+            </div>
+
+            <div class="remarks-row">
+              <div class="remarks">
+                <p class="field-title">Remarks <span>(Optional)</span></p>
+                <textarea class="control" [(ngModel)]="remarks" placeholder="Add remarks, condition or observations..." aria-label="Remarks"></textarea>
+              </div>
+              <div class="evidence">
+                <p class="field-title">Evidence <span>(Optional)</span></p>
+                <div class="ev-list">
+                  @for (e of evidence(); track $index; let i = $index) {
+                    <div class="ev-tile" [title]="e.name">
+                      <lucide-icon [img]="evidenceIcon(e)" [size]="30" [strokeWidth]="1.5" />
+                      <span class="ev-name">{{ e.name }}</span>
+                      <button type="button" class="ev-x" [attr.aria-label]="'Remove ' + e.name" (click)="removeEvidence(i)"><lucide-icon [img]="icons.X" [size]="12" [strokeWidth]="3" /></button>
+                    </div>
+                  }
+                  <label class="ev-add">
+                    <input type="file" accept="image/*" multiple (change)="addPhotos($any($event.target))" />
+                    <lucide-icon [img]="icons.Plus" [size]="22" />Add Photo
+                  </label>
+                </div>
+              </div>
+            </div>
+
+            <div class="pane-actions">
+              <button type="button" class="btn btn-primary" (click)="save(true)"><lucide-icon [img]="icons.Check" [size]="17" />Save &amp; Next</button>
+              <button type="button" class="btn btn-line" (click)="save()">Save</button>
+              <button type="button" class="btn btn-line" (click)="cancel()">Cancel</button>
+            </div>
+          } @else {
+            <div class="empty-pane"><lucide-icon [img]="icons.ScanBarcode" [size]="48" />Scan a tag or pick an asset from the list to verify it.</div>
+          }
+        </section>
+      </div>
+    }
+  </div>
+</div>
+
+<mk-toast />

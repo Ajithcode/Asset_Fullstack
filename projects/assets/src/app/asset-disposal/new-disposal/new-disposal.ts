@@ -1,9 +1,8 @@
-import { Component, HostListener, OnDestroy, OnInit, inject } from '@angular/core';
+import { Component, HostListener, OnDestroy, inject } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router, RouterModule } from '@angular/router';
-import { Observable, concatMap, defer, from, last, map, of, tap } from 'rxjs';
-import { AuthService, pushToast } from 'shared-ui';
+import * as XLSX from 'xlsx';
 import {
   LucideAngularModule,
   ArrowLeft,
@@ -39,57 +38,112 @@ import {
   Trash2,
   Upload,
   X,
+  Ban,
+  CircleCheck,
+  Clock,
+  Gavel,
+  ListChecks,
+  Lock,
 } from 'lucide-angular';
-import { DISPOSAL_IMAGES, DISPOSAL_METHODS, DisposalItem, DisposalMethod, REASONS, nowStamp } from '../asset-disposal/asset-disposal';
-import { isoDate } from '../../asset-assignment/asset-assignment-data';
 import {
-  AssetDisposalService,
-  AssetRegistrationListItemDto,
-  DisposalAddAssetsResult,
-  DisposalApprovalBody,
-  DisposalDetailsBody,
-  DisposalMethodBody,
-  DisposalRequestDto,
-  dateOnly,
-} from '../asset-disposal.service';
-import { apiErrorMessage } from '../../services/asset-api';
+  CATEGORIES,
+  DISPOSALS,
+  DISPOSAL_IMAGES,
+  DISPOSAL_METHODS,
+  DISPOSAL_STAGES,
+  METHOD_EVIDENCE,
+  PRE_CHECKS,
+  PreCheck,
+  PreCheckKey,
+  defaultCost,
+  DisposalItem,
+  DisposalMethod,
+  DisposalRequest,
+  DisposalStatus,
+  REASONS,
+  nextDisposalReference,
+  nowStamp,
+} from '../asset-disposal/asset-disposal';
+import { CURRENT_USER, EMPLOYEES, isoDate } from '../../asset-assignment/asset-assignment-data';
+// Imported after asset-disposal: lifecycle.data reads DISPOSALS when it loads
+import {
+  activeDisposal,
+  conditionOf,
+  disposalChecks,
+  lifecycleOf,
+  lifeUsed,
+  netBookValue,
+  plannedReplacement,
+  preDisposalChecklist,
+  stageName,
+  stageOf,
+  syncWithDisposal,
+} from '../../asset-lifecycle/lifecycle.data';
+import { SAMPLE_ASSETS, SAMPLE_SITES, findAsset, mockOnly } from 'shared-ui';
 
-/** A registered asset offered in the Select Assets step (GET /api/asset-registrations). */
+/** DEMO MODE: asset register shown in the Select Assets step until the Asset API serves it. */
 interface CandidateAsset extends DisposalItem {
-  /** Asset registration id sent to the Asset API. */
-  id: string;
   locationDetail: string;
   manufacturer: string;
+  status: AssetStatus;
+}
+
+/** Read-only Asset Lifecycle information for a registered asset (shown on Request Details and Review). */
+interface LifecycleContext {
+  tag: string;
+  name: string;
+  category: string;
+  type: string;
+  stage: string;
   status: string;
+  condition: string;
+  acquisitionDate: string | null;
+  commissioningDate: string | null;
+  usefulLifeYears: number | null;
+  plannedReplacement: string | null;
+  lifeUsed: number | null;
+  location: string;
+  custodian: string;
+  bookValue: number;
+  /** Open work orders, contracts, dependencies and linked IoT tags to resolve before closure. */
+  warnings: string[];
+  /** Reasons the request can't be raised. */
+  blockers: string[];
 }
 
-/** Condition filter values; the asset list endpoint filters on condition server-side. */
-const CONDITIONS = ['New', 'Good', 'Fair', 'Poor', 'Damaged', 'End of Life', 'Obsolete', 'Under Repair'];
+type AssetStatus = 'Active' | 'Inactive' | 'In Store';
+type Candidate = [string, string, string, string, string, string, string, string, string, number];
 
-/** Candidate row from an asset list item. */
-function fromAssetItem(a: AssetRegistrationListItemDto, condition = ''): CandidateAsset {
-  const location = a.siteName || a.buildingName || a.locationPath || '';
-  const detail = a.locationPath || [a.siteName, a.buildingName, a.floorName, a.zoneName, a.roomName].filter(Boolean).join(' - ');
-  return {
-    id: a.assetRegistrationId,
-    assetName: a.assetName ?? a.assetRegistrationId,
-    tag: a.assetTag || a.assetRegistrationId,
-    category: a.category ?? '',
-    model: a.assetType ?? '',
-    serial: '',
-    location,
-    locationDetail: detail || location,
-    manufacturer: a.manufacturer ?? '',
-    condition,
-    status: a.status ?? '',
-    value: 0,
-  };
-}
+// Candidates: every live (not yet disposed) asset of the shared sample dataset, with its estimated recovery value (INR)
+const LOCATION_DETAIL: Record<string, string> = Object.fromEntries(SAMPLE_SITES.map((x) => [x.name, `${x.name} - ${x.building}`]));
+const GEN_LOCATIONS = Object.keys(LOCATION_DETAIL);
+
+const POOL: CandidateAsset[] = mockOnly(
+  () =>
+    SAMPLE_ASSETS.filter((x) => x.status !== 'Disposed').map((x) => ({
+      assetName: x.name,
+      tag: x.tag,
+      category: x.category,
+      model: x.model,
+      serial: x.serial,
+      location: x.siteName,
+      locationDetail: `${x.siteName} - ${x.area}`,
+      manufacturer: x.manufacturer,
+      condition: x.condition,
+      status: (x.status === 'In Storage' ? 'In Store' : x.status === 'Active' || x.status === 'Checked Out' ? 'Active' : 'Inactive') as AssetStatus,
+      value: Math.round((x.cost * 0.06) / 100) * 100,
+    })),
+  [] as CandidateAsset[],
+);
+
+const CONDITIONS = [...new Set(POOL.map((a) => a.condition))];
+const ASSET_STATUSES: AssetStatus[] = ['Active', 'Inactive', 'In Store'];
+const MANUFACTURERS = [...new Set(POOL.map((a) => a.manufacturer))].sort();
 
 type SortKey = 'assetName' | 'tag' | 'category' | 'serial';
 
-const PRIORITIES = ['Low', 'Normal', 'High', 'Urgent'];
-type Priority = string;
+const PRIORITIES = ['Low', 'Normal', 'High', 'Urgent'] as const;
+type Priority = (typeof PRIORITIES)[number];
 
 interface Vendor {
   name: string;
@@ -101,24 +155,34 @@ interface Vendor {
   phone: string;
 }
 
-/** Vendor register; empty until the Vendor API serves it (vendors saved on a loaded request are added). */
-const VENDORS: Vendor[] = [];
+// DEMO MODE: vendor register until the Vendor API serves it
+const VENDORS: Vendor[] = [
+  { name: 'GreenCycle Recyclers', methods: ['Recycle'], address: '12 Industrial Estate, Sample City', license: 'LIC-100001', contact: 'Priya Menon', phone: '+91 90000 00001' },
+  { name: 'EcoTech Disposal', methods: ['Recycle', 'Scrap'], address: '30 Green Park, Sample City', license: 'LIC-100006', contact: 'Isha Verma', phone: '+91 90000 00006' },
+  { name: 'Metro Scrap Traders', methods: ['Scrap', 'Sale', 'Auction'], address: '48 Trade Park, Sample City', license: 'LIC-100002', contact: 'Rakesh Bhatia', phone: '+91 90000 00002' },
+  { name: 'Apex Industrial Supplies', methods: ['Return to Vendor'], address: '5 Business Avenue, Sample City', license: 'LIC-100003', contact: 'Sarah Thompson', phone: '+91 90000 00003' },
+  { name: 'Hope Charity Foundation', methods: ['Donation'], address: '21 Community Road, Sample City', license: 'LIC-100004', contact: 'Fatima Khan', phone: '+91 90000 00004' },
+  { name: 'City Auction House', methods: ['Sale', 'Auction'], address: '9 Market Street, Sample City', license: 'LIC-100005', contact: 'Pranav Kulkarni', phone: '+91 90000 00005' },
+];
 
-/** Method cards on the Disposal Method step; Sell / Auction stays in the dropdown. */
+/** Method cards on the Disposal Method step (Sale, Auction, Recycle, Scrap, Donation, Return to Vendor). */
 const METHOD_CARDS: { method: DisposalMethod; text: string; tone: string }[] = [
   { method: 'Recycle', text: 'Send to certified recycler for environmentally responsible disposal.', tone: 'green' },
   { method: 'Scrap', text: 'Dispose as scrap (material recovery).', tone: 'red' },
   { method: 'Return to Vendor', text: 'Return to original vendor or supplier.', tone: 'blue' },
-  { method: 'Donate', text: 'Donate to approved organization.', tone: 'pink' },
+  { method: 'Donation', text: 'Donate to an approved organization.', tone: 'pink' },
+  { method: 'Sale', text: 'Sell to a buyer at or above the valuation.', tone: 'violet' },
+  { method: 'Auction', text: 'List with an auction house; highest bid wins.', tone: 'violet' },
 ];
 
 /** Supporting information shown beside the Disposal Method step. */
-const METHOD_NOTES: Record<string, string> = {
+const METHOD_NOTES: Record<DisposalMethod, string> = {
   Recycle: 'Assets will be processed as per company e-waste policy. A certificate of recycling will be obtained from the vendor.',
   Scrap: 'Assets will be stripped of reusable parts and data before scrapping. A scrap receipt will be obtained from the vendor.',
   'Return to Vendor': 'Assets will be returned under the purchase or lease agreement. A return acknowledgement will be obtained from the vendor.',
-  Donate: 'Assets will be wiped and handed over to the approved organization. A donation receipt will be obtained.',
-  'Sell / Auction': 'Assets will be sold or listed with the auction house at or above the estimated value. A sale invoice will be obtained from the buyer.',
+  Donation: 'Assets will be wiped and handed over to the approved organization. A donation receipt will be obtained.',
+  Sale: 'Assets will be sold at or above the estimated value. A sale invoice will be obtained from the buyer.',
+  Auction: 'Assets will be listed with the auction house. The final bid and settlement will be recorded against this request.',
 };
 
 type ApprovalType = 'Mandatory' | 'Optional';
@@ -136,15 +200,23 @@ interface ApprovalStep {
   type: ApprovalType;
 }
 
-/** Approver directory; empty until the Users API serves it (approvers on a loaded request are added). */
-const APPROVERS: Approver[] = [];
+// DEMO MODE: approver directory until the Users API serves it
+const APPROVERS: Approver[] = [
+  { name: 'Ananya Rao', role: 'IT Manager', color: '#6b7cc9' },
+  { name: 'Nisha Patel', role: 'Head - IT Department', color: '#7c6ee6' },
+  { name: 'Sanjay Patil', role: 'Finance Department', color: '#6d28d9' },
+  { name: 'Mohammed Al Hassan', role: 'Operations Director', color: '#0e7490' },
+  { name: 'Fatima Hassan', role: 'Finance Manager', color: '#be185d' },
+  { name: 'Arjun Mehta', role: 'Asset Manager', color: '#15803d' },
+  { name: 'Meera Iyer', role: 'Procurement Lead', color: '#c2410c' },
+];
 
 /** Default approval chain for a new request. */
 const DEFAULT_CHAIN: ApprovalStep[] = [
-  { level: 'Line Manager', approver: '', type: '' as ApprovalType },
-  { level: 'Department Head', approver: '', type: '' as ApprovalType },
-  { level: 'Finance Approval', approver: '', type: '' as ApprovalType },
-  { level: 'Final Approval', approver: '', type: '' as ApprovalType },
+  { level: 'Line Manager', approver: 'Ananya Rao', type: 'Mandatory' },
+  { level: 'Department Head', approver: 'Nisha Patel', type: 'Mandatory' },
+  { level: 'Finance Approval', approver: 'Sanjay Patil', type: 'Mandatory' },
+  { level: 'Final Approval', approver: 'Mohammed Al Hassan', type: 'Mandatory' },
 ];
 
 const STEPS = [
@@ -161,8 +233,6 @@ interface PendingFile {
   added: string;
   by: string;
   description: string;
-  /** Media URL once the file is stored on the request; files without one are not sent to the API. */
-  url?: string;
 }
 
 @Component({
@@ -174,63 +244,71 @@ interface PendingFile {
     '../../asset-assignment/asset-assignment-table.css',
     '../../asset-assignment/assign-asset/assign-asset.css',
     './new-disposal.css',
+    '../disposal-ext.css',
   ],
 })
-export class NewDisposal implements OnInit, OnDestroy {
+export class NewDisposal implements OnDestroy {
+  /** Stable identity for *ngFor (see docs/PERF-RULES.md). */
+  readonly byIdx = (i: number) => i;
   readonly icons = {
     ArrowLeft, ArrowRight, ArrowUpDown, Building2, CalendarDays, Check, ChevronLeft, ChevronRight, CloudUpload, EllipsisVertical, FileSpreadsheet,
     FileText, Funnel, GripVertical, HandHeart, Hexagon, Image, Info, MapPin, Package, Paperclip, Pencil, Plus, Recycle, RefreshCw, Save, Search, Send, ShieldCheck, Tag, Trash2, Upload, X,
+    Ban, CircleCheck, Clock, Gavel, ListChecks, Lock,
   };
   readonly steps = STEPS;
-  reasons: string[] = REASONS;
-  priorities: string[] = [...PRIORITIES];
-  methods: DisposalMethod[] = DISPOSAL_METHODS;
+  readonly reasons = REASONS;
+
+  /** Categories, plus a registered asset's own category when it isn't in the list. */
+  get categories(): string[] {
+    return !this.category || CATEGORIES.includes(this.category) ? CATEGORIES : [...CATEGORIES, this.category];
+  }
+  readonly priorities = PRIORITIES;
+  readonly methods = DISPOSAL_METHODS;
   readonly methodCards = METHOD_CARDS;
-  readonly methodIcons: Record<string, typeof Recycle> = {
-    Recycle, Scrap: Trash2, 'Return to Vendor': RefreshCw, Donate: HandHeart, 'Sell / Auction': Tag, Sell: Tag, Auction: Tag,
+  readonly methodIcons: Record<DisposalMethod, typeof Recycle> = {
+    Recycle, Scrap: Trash2, 'Return to Vendor': RefreshCw, Donation: HandHeart, Sale: Tag, Auction: Gavel,
   };
-  /** Approver directory (anyone already on a loaded request). */
-  approverChoices: Approver[] = [...APPROVERS];
+  readonly approverChoices = APPROVERS;
   readonly approvalTypes: ApprovalType[] = ['Mandatory', 'Optional'];
-  people: string[] = [];
+  readonly people = EMPLOYEES.map((e) => e.name).concat(EMPLOYEES.some((e) => e.name === CURRENT_USER) ? [] : [CURRENT_USER]);
   readonly pageSizes = [10, 25, 50];
 
   private readonly router = inject(Router);
-  private readonly route = inject(ActivatedRoute);
-  private readonly api = inject(AssetDisposalService);
-  private readonly auth = inject(AuthService);
+
+  /** Opened from Asset Lifecycle (?asset=TAG&from=lifecycle). */
+  readonly fromLifecycle: boolean;
+  /** Asset handed over in the query string. */
+  handoffTag = '';
+  /** Candidate list: the demo register plus any registered assets picked by tag. */
+  private readonly pool: CandidateAsset[] = [...POOL];
+  /** Lifecycle information of the registered assets in the pool, by tag. */
+  private readonly lifecycle = new Map<string, LifecycleContext>();
+
+  constructor() {
+    const q = inject(ActivatedRoute).snapshot.queryParamMap;
+    this.fromLifecycle = q.get('from') === 'lifecycle';
+    const tag = q.get('asset')?.trim().toUpperCase();
+    if (tag) this.preselect(tag);
+  }
 
   step = 1;
-
-  /** Asset API id of the request; set when step 1 is first saved, or from ?id= when editing. */
-  requestId: string | null = null;
-  requestNumber = '';
-  saving = false;
-  loadingRequest = false;
 
   // 1. Request details
   title = '';
   requestDate = isoDate(new Date());
-  requestedBy = '';
-  reason = '';
+  requestedBy = CURRENT_USER;
+  reason = REASONS[0];
   category = '';
-  priority: Priority = '';
+  priority: Priority = 'Normal';
   justification = '';
 
   // 2. Assets: the register, filtered and sorted, and the tags picked for disposal
-  /** Registered assets from GET /api/asset-registrations. */
-  pool: CandidateAsset[] = [];
-  loadingAssets = false;
-  assetsError = '';
-  private loadedCondition = '';
   included = new Set<string>();
-  /** Picked assets by tag, kept even when they drop out of the loaded list. */
-  private picked = new Map<string, CandidateAsset>();
   assetSearch = '';
   categoryFilter = '';
   locationFilter = '';
   conditionFilter = '';
-  statusFilter = '';
+  statusFilter: AssetStatus | '' = 'Active';
   manufacturerFilter = '';
   minValue: number | null = null;
   maxValue: number | null = null;
@@ -246,14 +324,14 @@ export class NewDisposal implements OnInit, OnDestroy {
   tagText = '';
 
   // 3. Method
-  method: DisposalMethod = '' as DisposalMethod;
-  /** Vendor register plus vendors already saved on a loaded request. */
-  vendorList: Vendor[] = [...VENDORS];
-  vendor = '';
-  contactPerson = '';
-  contactNumber = '';
+  method: DisposalMethod = 'Recycle';
+  vendor = VENDORS[0].name;
+  contactPerson = VENDORS[0].contact;
+  contactNumber = VENDORS[0].phone;
   expectedDate = '';
   instructions = '';
+  /** Disposal cost (INR); null = the method's typical cost. */
+  disposalCost: number | null = null;
 
   // 4. Approval & attachments
   approvals: ApprovalStep[] = DEFAULT_CHAIN.map((a) => ({ ...a }));
@@ -268,140 +346,8 @@ export class NewDisposal implements OnInit, OnDestroy {
   toast = '';
   private toastTimer?: ReturnType<typeof setTimeout>;
 
-  ngOnInit(): void {
-    const user = this.auth.getUser()?.userName;
-    if (user) {
-      this.requestedBy = user;
-      if (!this.people.includes(user)) this.people = [...this.people, user];
-    }
-    this.api.options().subscribe({
-      next: (o) => {
-        if (o?.reasons?.length) this.reasons = o.reasons;
-        if (o?.priorities?.length) this.priorities = o.priorities;
-        if (o?.methods?.length) this.methods = o.methods.map((m) => m.method);
-      },
-      error: () => undefined,
-    });
-    this.loadAssets();
-    const id = this.route.snapshot.queryParamMap.get('id');
-    if (id) this.loadRequest(id);
-  }
-
   ngOnDestroy(): void {
     clearTimeout(this.toastTimer);
-  }
-
-  // ===== Load =====
-
-  /** Edit mode: fills every step from GET /api/asset-disposals/{id}. */
-  private loadRequest(id: string): void {
-    this.loadingRequest = true;
-    this.api.get(id).subscribe({
-      next: (d) => {
-        this.loadingRequest = false;
-        this.fill(d);
-      },
-      error: (err) => {
-        this.loadingRequest = false;
-        this.error = apiErrorMessage(err, 'Could not load the disposal request.');
-      },
-    });
-  }
-
-  private fill(d: DisposalRequestDto): void {
-    this.requestId = d.id;
-    this.requestNumber = d.requestNumber;
-    this.title = d.requestTitle ?? '';
-    this.requestDate = dateOnly(d.requestDate) || this.requestDate;
-    if (d.requestedBy?.name) {
-      this.requestedBy = d.requestedBy.name;
-      if (!this.people.includes(d.requestedBy.name)) this.people = [...this.people, d.requestedBy.name];
-    }
-    this.reason = d.reason ?? '';
-    this.category = d.disposalCategory ?? '';
-    this.priority = d.priority || 'Normal';
-    this.justification = d.justification ?? '';
-    this.syncAssets(d);
-
-    const m = d.method ?? {};
-    if (m.method) this.method = m.method;
-    this.expectedDate = dateOnly(m.expectedDisposalDate);
-    if (m.vendor?.name) {
-      const name = m.vendor.name;
-      const known = this.vendorList.find((v) => v.name === name);
-      if (known) {
-        if (!known.methods.includes(this.method)) known.methods = [...known.methods, this.method];
-      } else {
-        this.vendorList = [...this.vendorList, {
-          name, methods: [this.method], address: m.vendor.address ?? '', license: m.vendor.tradeLicense ?? '', contact: m.contactPerson ?? '', phone: m.contactNumber ?? '',
-        }];
-      }
-      this.vendor = name;
-    } else {
-      this.vendor = '';
-    }
-    this.contactPerson = m.contactPerson ?? '';
-    this.contactNumber = m.contactNumber ?? '';
-    this.instructions = m.instructions ?? '';
-
-    if (d.approvers?.length) {
-      this.approvals = [...d.approvers].sort((a, b) => a.level - b.level).map((a) => {
-        if (a.approver?.name && !this.approverChoices.some((p) => p.name === a.approver.name)) {
-          this.approverChoices = [...this.approverChoices, { name: a.approver.name, role: a.approver.roleDepartment ?? '', color: '#6b7cc9' }];
-        }
-        return { level: a.approvalLevel, approver: a.approver?.name ?? '', type: a.approvalType === 'Optional' ? 'Optional' : 'Mandatory' };
-      });
-    }
-    this.notifyApprovers = d.notifyApprovers ?? true;
-    this.files = (d.attachments ?? []).map((f) => ({
-      name: f.fileName, size: f.fileSize ?? 0, added: f.uploadedAt ?? '', by: f.uploadedBy ?? '', description: f.description ?? '', url: f.fileUrl,
-    }));
-    this.remarks = d.remarks ?? '';
-  }
-
-  /** Replaces the picked assets with the ones saved on the request (the API fills model, serial and condition). */
-  private syncAssets(d: DisposalRequestDto): void {
-    this.picked.clear();
-    this.included.clear();
-    for (const x of d.assets ?? []) {
-      const tag = x.assetTag || x.assetRegistrationId;
-      const known = this.pool.find((a) => a.id === x.assetRegistrationId);
-      this.picked.set(tag, {
-        id: x.assetRegistrationId,
-        assetName: x.assetName ?? known?.assetName ?? tag,
-        tag,
-        category: x.category ?? known?.category ?? '',
-        model: x.model ?? known?.model ?? '',
-        serial: x.serialNumber ?? '',
-        location: x.location ?? known?.location ?? '',
-        locationDetail: [x.location, x.department].filter(Boolean).join(' - ') || known?.locationDetail || '',
-        manufacturer: x.manufacturer ?? known?.manufacturer ?? '',
-        condition: x.condition ?? '',
-        status: x.status ?? known?.status ?? '',
-        value: x.estimatedValue ?? 0,
-      });
-      this.included.add(tag);
-    }
-    if (!this.category) this.category = this.chosen[0]?.category ?? '';
-  }
-
-  /** Registered assets for the picker; the condition filter is applied by the API. */
-  loadAssets(): void {
-    this.loadingAssets = true;
-    this.assetsError = '';
-    const condition = this.conditionFilter;
-    this.api.listAssets({ condition: condition || undefined, pageSize: 200 }).subscribe({
-      next: (items) => {
-        this.loadingAssets = false;
-        this.loadedCondition = condition;
-        this.pool = items.map((a) => fromAssetItem(a, condition));
-      },
-      error: (err) => {
-        this.loadingAssets = false;
-        this.assetsError = apiErrorMessage(err, 'Could not load the asset list.');
-        this.showToast(this.assetsError);
-      },
-    });
   }
 
   // ===== Steps =====
@@ -416,19 +362,20 @@ export class NewDisposal implements OnInit, OnDestroy {
         if (!this.justification.trim()) return 'Enter the justification / remarks.';
         return '';
       case 2:
-        return this.chosen.length ? '' : 'Select at least one asset.';
+        if (!this.chosen.length) return 'Select at least one asset.';
+        return this.activeRequestError() || this.blockerError();
       case 3:
         if (!this.method) return 'Choose the disposal method.';
         if (!this.vendor) return 'Choose the vendor.';
         if (!this.expectedDate) return 'Choose the expected disposal date.';
         if (this.expectedDate && this.expectedDate < this.requestDate) return 'Expected disposal date can\'t be before the request date.';
+        if (this.disposalCost != null && this.disposalCost < 0) return 'Disposal cost can\'t be negative.';
         return '';
       case 4:
         if (!this.approvals.length) return 'Add at least one approver.';
         if (this.approvals.some((a) => !a.approver)) return 'Choose an approver for every approval level.';
         if (this.approvals.some((a) => !a.level.trim())) return 'Name every approval level.';
-        if (this.approvals.some((a) => !a.type)) return 'Choose the approval type for every approval level.';
-        if (!this.approvals.some((a) => a.type === 'Mandatory')) return 'At least one approval level must be Mandatory.';
+        if (!this.files.length) return 'Attach at least one supporting document.';
         return '';
       default:
         return '';
@@ -461,24 +408,43 @@ export class NewDisposal implements OnInit, OnDestroy {
     this.step = step;
   }
 
-  /** Stepper click: open any step directly; Next and Submit still validate and save. */
+  /** Stepper click: open any step directly; Next and Submit still validate. */
   openStep(step: number): void {
     this.error = '';
     this.step = step;
   }
 
-  /** Validates and saves the current step (creating the draft on step 1), then moves on. */
   next(): void {
-    if (this.step >= STEPS.length || this.saving) return;
-    const err = this.stepError(this.step);
-    if (err) return void (this.error = err);
-    this.error = '';
-    const from = this.step;
-    this.run(this.saveStep(from, false), () => (this.step = from + 1));
+    if (this.step < STEPS.length) this.goStep(this.step + 1);
+  }
+
+  /** An asset that already has an open request (Draft / Pending / Approved) can't get another one. */
+  private activeRequestError(): string {
+    for (const a of this.chosen) {
+      // Matches DISPOSALS by request tag and multi-asset items, for registered and demo assets alike
+      const open = activeDisposal(a.tag);
+      if (open) return `${a.assetName} (${a.tag}) already has an active disposal request ${open.reference} (${open.status}).`;
+    }
+    return '';
+  }
+
+  /** Lifecycle blockers of registered assets (e.g. not retired yet, already disposed). */
+  private blockerError(): string {
+    for (const a of this.chosen) {
+      const asset = findAsset(a.tag);
+      const blocker = asset && disposalChecks(asset).blockers[0];
+      if (blocker) return `${a.tag}: ${blocker}`;
+    }
+    return '';
+  }
+
+  /** Open request reference shown beside an asset in the list. */
+  activeRef(tag: string): string {
+    return activeDisposal(tag)?.reference ?? '';
   }
 
   back(): void {
-    if (this.step === 1) return void this.router.navigate(['/assets/disposal']);
+    if (this.step === 1) return void this.leave();
     this.error = '';
     this.step--;
   }
@@ -487,11 +453,11 @@ export class NewDisposal implements OnInit, OnDestroy {
 
   /** Vendors that handle the chosen method. */
   get vendors(): Vendor[] {
-    return this.vendorList.filter((v) => v.methods.includes(this.method));
+    return VENDORS.filter((v) => v.methods.includes(this.method));
   }
 
   get vendorDetails(): Vendor | null {
-    return this.vendorList.find((v) => v.name === this.vendor) ?? null;
+    return VENDORS.find((v) => v.name === this.vendor) ?? null;
   }
 
   methodTone(m: DisposalMethod): string {
@@ -500,17 +466,17 @@ export class NewDisposal implements OnInit, OnDestroy {
 
   /** One-line description of a method, from its card or its supporting note. */
   methodText(m: DisposalMethod): string {
-    return METHOD_CARDS.find((c) => c.method === m)?.text ?? METHOD_NOTES[m] ?? '';
+    return METHOD_CARDS.find((c) => c.method === m)?.text ?? METHOD_NOTES[m];
   }
 
   get methodNote(): string {
-    return METHOD_NOTES[this.method] ?? '';
+    return METHOD_NOTES[this.method];
   }
 
   setMethod(m: DisposalMethod): void {
     this.method = m;
     // Keep the vendor only when it handles the new method
-    if (!this.vendors.some((v) => v.name === this.vendor)) this.setVendor('');
+    if (!this.vendors.some((v) => v.name === this.vendor)) this.setVendor(this.vendors[0]?.name ?? '');
   }
 
   setVendor(name: string): void {
@@ -522,37 +488,22 @@ export class NewDisposal implements OnInit, OnDestroy {
 
   // ===== Assets =====
 
+  readonly locations = GEN_LOCATIONS;
   readonly conditions = CONDITIONS;
-
-  get locations(): string[] {
-    return [...new Set(this.pool.map((a) => a.location).filter(Boolean))].sort();
-  }
-
-  get categories(): string[] {
-    return [...new Set(this.pool.map((a) => a.category).filter(Boolean))];
-  }
-
-  get assetStatuses(): string[] {
-    return [...new Set(['Active', ...this.pool.map((a) => a.status).filter(Boolean)])];
-  }
-
-  get manufacturers(): string[] {
-    return [...new Set(this.pool.map((a) => a.manufacturer).filter(Boolean))].sort();
-  }
+  readonly assetStatuses = ASSET_STATUSES;
+  readonly manufacturers = MANUFACTURERS;
 
   get chosen(): CandidateAsset[] {
-    return [...this.picked.values()];
+    return this.pool.filter((a) => this.included.has(a.tag));
   }
 
   get filteredAssets(): CandidateAsset[] {
     const q = this.assetSearch.trim().toLowerCase();
-    const condition = this.conditionFilter;
     const rows = (this.listTab === 'selected' ? this.chosen : this.pool).filter(
       (a) =>
         (!this.categoryFilter || a.category === this.categoryFilter) &&
         (!this.locationFilter || a.location === this.locationFilter) &&
-        // The loaded list is already filtered by condition; picked assets know their own
-        (!condition || this.listTab === 'all' || a.condition === condition) &&
+        (!this.conditionFilter || a.condition === this.conditionFilter) &&
         (!this.statusFilter || a.status === this.statusFilter) &&
         (!this.manufacturerFilter || a.manufacturer === this.manufacturerFilter) &&
         (this.minValue == null || a.value >= this.minValue) &&
@@ -585,8 +536,6 @@ export class NewDisposal implements OnInit, OnDestroy {
   }
 
   get showingLabel(): string {
-    if (this.loadingAssets && this.listTab === 'all') return 'Loading assets...';
-    if (this.assetsError && this.listTab === 'all') return this.assetsError;
     const n = this.filteredAssets.length;
     if (!n) return 'No records';
     return `Showing ${this.page * this.pageSize + 1} to ${Math.min(n, (this.page + 1) * this.pageSize)} of ${n} records`;
@@ -599,37 +548,83 @@ export class NewDisposal implements OnInit, OnDestroy {
   togglePage(on: boolean): void {
     for (const a of this.pageRows) {
       if (on) this.select(a.tag);
-      else this.unselect(a.tag);
+      else this.included.delete(a.tag);
     }
   }
 
   toggleIncluded(tag: string): void {
-    if (this.included.has(tag)) this.unselect(tag);
-    else this.select(tag);
+    if (!this.included.delete(tag)) this.select(tag);
   }
 
   private select(tag: string): void {
-    const asset = this.picked.get(tag) ?? this.pool.find((a) => a.tag === tag);
-    if (!asset) return;
     this.included.add(tag);
-    this.picked.set(tag, asset);
     // The first asset picked sets the category when none was chosen
-    if (!this.category) this.category = asset.category;
+    if (!this.category) this.category = this.pool.find((a) => a.tag === tag)?.category ?? '';
   }
 
-  private unselect(tag: string): void {
-    this.included.delete(tag);
-    this.picked.delete(tag);
+  // ===== Registered assets & Asset Lifecycle hand-off =====
+
+  /** Adds a registered asset (asset master + lifecycle record) to the candidate list; null when the tag isn't registered. */
+  private addRegistered(tag: string): CandidateAsset | null {
+    const a = findAsset(tag);
+    if (!a) return null;
+    const rec = lifecycleOf(a.tag);
+    const stage = stageOf(a.tag);
+    const bookValue = rec ? netBookValue(rec, stage) : 0;
+    const checks = disposalChecks(a);
+    this.lifecycle.set(a.tag, {
+      tag: a.tag, name: a.name, category: a.category, type: a.type, stage: stageName(stage), status: a.status, condition: conditionOf(a),
+      acquisitionDate: rec?.acquisitionDate ?? a.purchaseDate ?? null, commissioningDate: rec?.commissioningDate ?? null,
+      usefulLifeYears: rec?.usefulLifeYears ?? null, plannedReplacement: rec ? plannedReplacement(rec) : null, lifeUsed: rec ? lifeUsed(rec) : null,
+      location: `${a.site} - ${a.area}`, custodian: a.custodian, bookValue, warnings: checks.warnings, blockers: checks.blockers,
+    });
+    const existing = this.pool.find((c) => c.tag === a.tag);
+    if (existing) return existing;
+    const candidate: CandidateAsset = {
+      assetName: a.name, tag: a.tag, category: a.category, model: a.model, serial: a.serialNumber ?? '', location: a.site,
+      locationDetail: `${a.site} - ${a.area}`, manufacturer: a.manufacturer, condition: conditionOf(a),
+      status: a.status === 'In Storage' ? 'In Store' : a.status === 'Disposed' ? 'Inactive' : 'Active',
+      // Net book value is the request's book value for the financial assessment
+      value: bookValue,
+    };
+    this.pool.unshift(candidate);
+    return candidate;
+  }
+
+  /** Pre-selects the handed-over asset and fills the request from its lifecycle record. */
+  private preselect(tag: string): void {
+    const c = this.addRegistered(tag) ?? this.pool.find((a) => a.tag === tag);
+    if (!c) return this.showToast(`Asset ${tag} was not found in the register.`);
+    this.handoffTag = c.tag;
+    this.select(c.tag);
+    this.category = c.category;
+    this.title = `Disposal – ${c.assetName}`;
+    this.reason = 'End of Life';
+    const ctx = this.lifecycle.get(c.tag);
+    if (ctx?.lifeUsed != null) {
+      this.justification = `${c.assetName} (${c.tag}) is ${ctx.stage} with ${ctx.lifeUsed}% of its ${ctx.usefulLifeYears}-year service life used `
+        + `(planned replacement ${ctx.plannedReplacement}). Net book value INR ${ctx.bookValue.toLocaleString('en-US')}.`;
+    }
+  }
+
+  /** Lifecycle information of the selected registered assets. */
+  get lifecycleContexts(): LifecycleContext[] {
+    return this.chosen.map((a) => this.lifecycle.get(a.tag)).filter((c): c is LifecycleContext => !!c);
+  }
+
+  /** Cancel / Back: return to Asset Lifecycle when the request came from there. */
+  private leave(): void {
+    if (this.fromLifecycle) this.router.navigate(['/assets/lifecycle'], { queryParams: { tag: this.handoffTag || null } });
+    else this.router.navigate(['/assets/disposal']);
   }
 
   onFilter(): void {
     this.page = 0;
-    if (this.conditionFilter !== this.loadedCondition && !this.loadingAssets) this.loadAssets();
   }
 
   resetFilters(): void {
     this.assetSearch = this.categoryFilter = this.locationFilter = this.conditionFilter = this.manufacturerFilter = '';
-    this.statusFilter = '';
+    this.statusFilter = 'Active';
     this.minValue = this.maxValue = null;
     this.onFilter();
   }
@@ -649,46 +644,23 @@ export class NewDisposal implements OnInit, OnDestroy {
 
   clearAssets(): void {
     this.included.clear();
-    this.picked.clear();
     this.onFilter();
   }
 
   removeAsset(a: CandidateAsset): void {
-    this.unselect(a.tag);
+    this.included.delete(a.tag);
     this.page = Math.min(this.page, this.pageCount - 1);
   }
 
-  /**
-   * Add by Tag / Import from Excel go through the API, which needs a saved request: the draft is created (or
-   * updated) with the current selection first, then the API adds the matching assets and reports the rest.
-   */
-  private addThroughApi(call: (id: string) => Observable<DisposalAddAssetsResult>): void {
-    if (!this.title.trim()) {
-      this.showToast('Enter the request title on step 1 first; the request is saved as a draft before assets are added.');
-      return;
-    }
-    if (this.saving) return;
-    const work = this.ensureRequest().pipe(
-      concatMap((id) => this.api.updateAssets(id, this.assetsBody(), true).pipe(map(() => id))),
-      concatMap((id) => call(id)),
-    );
-    this.saving = true;
-    work.subscribe({
-      next: (res) => {
-        this.saving = false;
-        this.syncAssets(res.request);
-        const notFound = res.notFound?.length ?? 0;
-        const rejected = Object.entries(res.rejected ?? {});
-        const parts = [`${res.addedCount} asset${res.addedCount === 1 ? '' : 's'} added`];
-        if (notFound) parts.push(`${notFound} tag${notFound === 1 ? '' : 's'} not found`);
-        if (rejected.length) parts.push(`${rejected.length} not available (${rejected.map(([t, why]) => `${t}: ${why}`).join('; ')})`);
-        this.showToast(parts.join(', ') + '.');
-      },
-      error: (err) => {
-        this.saving = false;
-        this.showToast(apiErrorMessage(err));
-      },
-    });
+  /** Selects the register assets whose tags are listed and reports any that weren't found. */
+  private selectTags(tags: string[]): void {
+    const wanted = new Set(tags.map((t) => t.trim().toUpperCase()).filter(Boolean));
+    // Registered assets (asset master) join the list when their tag is entered
+    wanted.forEach((t) => this.pool.some((a) => a.tag === t) || this.addRegistered(t));
+    const found = this.pool.filter((a) => wanted.has(a.tag));
+    found.forEach((a) => this.select(a.tag));
+    const missing = wanted.size - found.length;
+    this.showToast(`${found.length} asset${found.length === 1 ? '' : 's'} selected${missing ? `, ${missing} tag${missing === 1 ? '' : 's'} not found` : ''}.`);
   }
 
   // Add by Tag dialog
@@ -699,23 +671,26 @@ export class NewDisposal implements OnInit, OnDestroy {
   }
 
   confirmTags(): void {
-    const tags = [...new Set(this.tagText.split(/[\s,;]+/).map((t) => t.trim()).filter(Boolean))];
+    this.selectTags(this.tagText.split(/[\s,;]+/));
     this.tagDialog = false;
-    if (tags.length) this.addThroughApi((id) => this.api.addAssetsByTag(id, tags));
   }
 
-  /** Sends the sheet to the API, which reads the "Asset Tag" column (or the first column). */
+  /** Reads asset tags from the column named "Asset Tag" (or the first column) of the sheet. */
   importExcel(input: HTMLInputElement): void {
     const file = input.files?.[0];
     input.value = '';
     if (!file) return;
-    this.addThroughApi((id) => this.api.importAssets(id, file));
+    file.arrayBuffer().then((buf) => {
+      const book = XLSX.read(buf);
+      const rows = XLSX.utils.sheet_to_json<Record<string, unknown>>(book.Sheets[book.SheetNames[0]]);
+      this.selectTags(rows.map((r) => String(r['Asset Tag'] ?? r['Tag'] ?? Object.values(r)[0] ?? '')));
+    });
   }
 
   // ===== Approvers =====
 
   approverOf(name: string): Approver | null {
-    return this.approverChoices.find((a) => a.name === name) ?? null;
+    return APPROVERS.find((a) => a.name === name) ?? null;
   }
 
   initials(name: string): string {
@@ -724,11 +699,12 @@ export class NewDisposal implements OnInit, OnDestroy {
 
   /** Approvers not already used on another level, plus the row's own. */
   approverOptions(row: ApprovalStep): Approver[] {
-    return this.approverChoices.filter((a) => a.name === row.approver || !this.approvals.some((r) => r.approver === a.name));
+    return APPROVERS.filter((a) => a.name === row.approver || !this.approvals.some((r) => r.approver === a.name));
   }
 
   addApprover(): void {
-    this.approvals.push({ level: `Approval Level ${this.approvals.length + 1}`, approver: '', type: '' as ApprovalType });
+    const free = APPROVERS.find((a) => !this.approvals.some((r) => r.approver === a.name));
+    this.approvals.push({ level: `Approval Level ${this.approvals.length + 1}`, approver: free?.name ?? '', type: 'Mandatory' });
   }
 
   removeApprover(i: number): void {
@@ -748,14 +724,11 @@ export class NewDisposal implements OnInit, OnDestroy {
   }
 
   // ===== Attachments =====
-  // The API stores attachments already uploaded to the Media service (file URL). There is no upload here yet,
-  // so new files are listed for this session only and are not sent; files loaded from the request are kept.
 
   addFiles(list: FileList | null | undefined): void {
     const tooBig = Array.from(list ?? []).filter((f) => f.size > 10 * 1024 * 1024);
-    const by = this.auth.getUser()?.userName || this.api.currentUser() || '';
     for (const f of Array.from(list ?? [])) {
-      if (f.size <= 10 * 1024 * 1024) this.files.push({ name: f.name, size: f.size, added: nowStamp(), by, description: '' });
+      if (f.size <= 10 * 1024 * 1024) this.files.push({ name: f.name, size: f.size, added: nowStamp(), by: CURRENT_USER, description: '' });
     }
     if (tooBig.length) this.showToast(`${tooBig.map((f) => f.name).join(', ')} is over 10 MB and was skipped.`);
   }
@@ -786,6 +759,84 @@ export class NewDisposal implements OnInit, OnDestroy {
     return Image;
   }
 
+  // ===== Valuation, pre-disposal checks and post-disposal actions (review 4.17) =====
+
+  /** Current book value of an asset (Financial / ERP): net book value for registered assets, otherwise the register's figure. */
+  bookValueOf(a: CandidateAsset): number {
+    return this.lifecycle.get(a.tag)?.bookValue ?? Math.round(a.value * 1.25);
+  }
+
+  get totalBookValue(): number {
+    return this.chosen.reduce((n, a) => n + this.bookValueOf(a), 0);
+  }
+
+  /** Disposal cost: entered, or the method's typical cost. */
+  get effectiveCost(): number {
+    return this.disposalCost ?? defaultCost(this.method, this.totalValue);
+  }
+
+  /** Disposal value − disposal cost − book value (positive = gain). */
+  get gainLoss(): number {
+    return this.totalValue - this.effectiveCost - this.totalBookValue;
+  }
+
+  /** Final approver of the chain (the request's Approver). */
+  get finalApprover(): string {
+    return this.approvals[this.approvals.length - 1]?.approver ?? '';
+  }
+
+  get evidenceDoc(): string {
+    return METHOD_EVIDENCE[this.method].replace(/_/g, ' ');
+  }
+
+  /** The 7 pre-disposal checks of one selected asset (registered assets read their owner modules; demo assets use the register). */
+  checksFor(a: CandidateAsset): PreCheck[] {
+    const registered = findAsset(a.tag);
+    if (registered && this.lifecycle.has(a.tag)) return preDisposalChecklist(registered);
+    const it = a.category === 'IT Equipment' || a.category === 'Networking';
+    const blocked: Partial<Record<PreCheckKey, string>> = {};
+    if (/under repair/i.test(a.condition)) blocked.wo = 'Open repair work order in Maintenance';
+    if (a.status === 'Active') blocked.custody = `In use at ${a.locationDetail}; return to store (Movement & Custody)`;
+    if (/^(SR|SW)-/.test(a.tag)) blocked.deps = 'Critical dependency: downstream assets connected (Relationships)';
+    if (/^(SR|PC)-/.test(a.tag)) blocked.components = 'Installed drives / memory to detach or dispose with the parent';
+    if (it) blocked.compliance = 'Data wipe certificate (NIST 800-88) required before execution';
+    const pass: Record<PreCheckKey, string> = {
+      wo: 'No open work orders', custody: 'In store; no assignment or custody', deps: 'No critical dependencies', components: 'No installed components',
+      compliance: 'No regulatory hold', financial: `Book value INR ${this.bookValueOf(a).toLocaleString('en-IN')} confirmed in ERP`, tags: 'RFID tag to be released at closure',
+    };
+    return PRE_CHECKS.map((c) => (blocked[c.key] ? { ...c, state: 'blocked' as const, detail: blocked[c.key]! } : { ...c, state: 'pass' as const, detail: pass[c.key] }));
+  }
+
+  /** Checks of every selected asset, grouped per asset. */
+  get checkGroups(): { asset: CandidateAsset; checks: PreCheck[]; blocked: number }[] {
+    return this.chosen.map((asset) => {
+      const checks = this.checksFor(asset);
+      return { asset, checks, blocked: checks.filter((c) => c.state === 'blocked').length };
+    });
+  }
+
+  get blockedChecks(): number {
+    return this.checkGroups.reduce((n, g) => n + g.blocked, 0);
+  }
+
+  /** What closure triggers in other modules. */
+  readonly postDisposal = [
+    { label: 'Lifecycle marked Disposed', owner: 'Asset Lifecycle', text: 'Pending Disposal → Disposed; the asset record is locked and kept in history' },
+    { label: 'Financial write-off posted', owner: 'Financial / ERP', text: 'Book value written off; disposal value and cost posted (gain / loss)' },
+    { label: 'Trackers & tags released', owner: 'Tracking & IoT', text: 'RFID / BLE / GPS allocations released for reuse' },
+    { label: 'Evidence preserved', owner: 'Audit & Compliance', text: 'Certificates & evidence archived read-only' },
+  ];
+
+  readonly dataSources = [
+    { code: 'FE', label: 'Frontend Input' },
+    { code: 'LM', label: 'Linked Master' },
+    { code: 'BE', label: 'Backend Processing' },
+    { code: 'FD', label: 'Field Device' },
+    { code: 'EXT', label: 'External Integration' },
+  ];
+
+  readonly workflowStages = DISPOSAL_STAGES;
+
   // ===== Summary =====
 
   /** Asset shown in the side card: the first one included. */
@@ -798,139 +849,33 @@ export class NewDisposal implements OnInit, OnDestroy {
   }
 
   get totalValue(): number {
-    return this.chosen.reduce((n, a) => n + (a.value || 0), 0);
+    return this.chosen.reduce((n, a) => n + a.value, 0);
   }
 
   conditionClass(c: string): string {
-    if (/end of life|damaged|under repair/i.test(c)) return 'cond cond--bad';
-    return /good|new/i.test(c) ? 'cond cond--good' : 'cond cond--warn';
-  }
-
-  // ===== API bodies =====
-
-  private detailsBody(): DisposalDetailsBody {
-    return {
-      requestTitle: this.title.trim(),
-      requestDate: this.requestDate || null,
-      requestedBy: this.requestedBy ? { userId: null, name: this.requestedBy, roleDepartment: null } : null,
-      reason: this.reason || null,
-      disposalCategory: this.category || null,
-      priority: this.priority || null,
-      justification: this.justification.trim() || null,
-      currency: 'AED',
-    };
-  }
-
-  private assetsBody() {
-    return this.chosen.map((a) => ({ assetRegistrationId: a.id, estimatedValue: a.value || 0 }));
-  }
-
-  private methodBody(): DisposalMethodBody {
-    const v = this.vendorDetails;
-    return {
-      method: this.method || null,
-      expectedDisposalDate: this.expectedDate || null,
-      vendor: this.vendor ? { name: this.vendor, address: v?.address || null, tradeLicense: v?.license || null } : null,
-      contactPerson: this.contactPerson.trim() || null,
-      contactNumber: this.contactNumber.trim() || null,
-      instructions: this.instructions.trim() || null,
-    };
-  }
-
-  private approvalBody(): DisposalApprovalBody {
-    return {
-      approvers: this.approvals
-        .filter((a) => a.approver)
-        .map((a) => ({
-          approvalLevel: a.level.trim(),
-          approver: { name: a.approver, roleDepartment: this.approverOf(a.approver)?.role || null },
-          approvalType: a.type,
-        })),
-      notifyApprovers: this.notifyApprovers,
-      attachments: this.files
-        .filter((f) => f.url)
-        .map((f) => ({
-          fileName: f.name, fileUrl: f.url!, fileType: this.ext(f.name).toUpperCase() || null, fileSize: f.size || null,
-          description: f.description.trim() || null, uploadedBy: f.by || null, uploadedAt: f.added || null,
-        })),
-      remarks: this.remarks.trim() || null,
-    };
+    if (/end of life|damaged|under repair|poor/i.test(c)) return 'cond cond--bad';
+    return /good/i.test(c) ? 'cond cond--good' : 'cond cond--warn';
   }
 
   // ===== Save =====
 
-  /** The request id, creating the draft from step 1 when there is none yet. */
-  private ensureRequest(): Observable<string> {
-    return defer(() =>
-      this.requestId
-        ? of(this.requestId)
-        : this.api.create(this.detailsBody(), true).pipe(
-            tap((d) => {
-              this.requestId = d.id;
-              this.requestNumber = d.requestNumber;
-            }),
-            map((d) => d.id),
-          ),
-    );
-  }
-
-  /** Saves one wizard step: POST on the first save of step 1, otherwise PUT /{id}/{step}. */
-  private saveStep(step: number, draft: boolean): Observable<DisposalRequestDto | null> {
-    return defer(() => {
-      if (step === 1) {
-        if (!this.requestId) {
-          return this.api.create(this.detailsBody(), draft).pipe(
-            tap((d) => {
-              this.requestId = d.id;
-              this.requestNumber = d.requestNumber;
-            }),
-          );
-        }
-        return this.api.updateDetails(this.requestId, this.detailsBody(), draft);
-      }
-      if (step > 4) return of(null);
-      return this.ensureRequest().pipe(
-        concatMap((id) => {
-          if (step === 2) return this.api.updateAssets(id, this.assetsBody(), draft).pipe(tap((d) => this.syncAssets(d)));
-          if (step === 3) return this.api.updateMethod(id, this.methodBody(), draft);
-          return this.api.updateApproval(id, this.approvalBody(), draft);
-        }),
-      );
-    });
-  }
-
-  /** Saves steps 1 to 4 in order. */
-  private saveAll(draft: boolean): Observable<DisposalRequestDto | null> {
-    return from([1, 2, 3, 4]).pipe(concatMap((s) => this.saveStep(s, draft)), last());
-  }
-
-  private run<T>(work: Observable<T>, done: (result: T) => void): void {
-    this.saving = true;
-    work.subscribe({
-      next: (result) => {
-        this.saving = false;
-        done(result);
-      },
-      error: (err) => {
-        this.saving = false;
-        this.error = apiErrorMessage(err);
-      },
-    });
-  }
-
   saveDraft(): void {
-    if (this.saving) return;
     if (!this.title.trim()) {
       this.step = 1;
       this.error = 'Enter the request title before saving a draft.';
       return;
     }
-    this.error = '';
-    this.run(this.saveAll(true), () => this.router.navigate(['/assets/disposal']));
+    // A draft is an active request too
+    const active = this.activeRequestError();
+    if (active) {
+      this.step = 2;
+      this.error = active;
+      return;
+    }
+    this.save('Draft');
   }
 
   submit(): void {
-    if (this.saving) return;
     for (let s = 1; s < STEPS.length; s++) {
       const err = this.stepError(s);
       if (err) {
@@ -939,11 +884,57 @@ export class NewDisposal implements OnInit, OnDestroy {
         return;
       }
     }
-    this.error = '';
-    this.run(
-      this.saveAll(false).pipe(concatMap(() => this.api.submit(this.requestId!))),
-      () => this.router.navigate(['/assets/disposal']),
-    );
+    this.save('Pending');
+  }
+
+  /** Blocked checks across the selected assets, carried to the request's Dependency Check step. */
+  private blockedMap(): Partial<Record<PreCheckKey, string>> {
+    const out: Partial<Record<PreCheckKey, string>> = {};
+    for (const g of this.checkGroups) {
+      for (const c of g.checks) if (c.state === 'blocked') out[c.key] = (out[c.key] ? out[c.key] + '; ' : '') + `${g.asset.tag}: ${c.detail}`;
+    }
+    return out;
+  }
+
+  private save(status: DisposalStatus): void {
+    const first = this.chosen[0];
+    const items: DisposalItem[] = this.chosen.map(({ assetName, tag, category, model, serial, location, condition, value }) => ({
+      assetName, tag, category, model, serial, location, condition, value,
+    }));
+    const created: DisposalRequest = {
+      id: DISPOSALS.reduce((n, r) => Math.max(n, r.id), 0) + 1,
+      reference: nextDisposalReference(DISPOSALS),
+      assetName: this.title.trim(),
+      tag: first ? first.tag + (items.length > 1 ? ` +${items.length - 1}` : '') : '-',
+      category: this.category || first?.category || '-',
+      location: first?.location ?? '-',
+      locationDetail: first?.locationDetail ?? '-',
+      method: this.method,
+      status,
+      stage: status === 'Draft' ? 'Disposal Request' : 'Technical Assessment',
+      requested: `${this.requestDate}T${nowStamp().slice(11)}`,
+      requestedBy: this.requestedBy,
+      reason: this.reason,
+      serial: first?.serial ?? '',
+      model: first?.model ?? '',
+      manufacturer: first?.manufacturer ?? '',
+      value: this.totalValue,
+      cost: this.effectiveCost,
+      bookValue: this.totalBookValue,
+      approver: this.finalApprover,
+      vendor: this.vendor,
+      disposalDate: this.expectedDate,
+      blocked: this.blockedMap(),
+      attachments: this.files.map(({ name, size, added }) => ({ name, size, added })),
+      notes: [this.justification, this.instructions, this.remarks]
+        .map((t) => t.trim())
+        .filter(Boolean)
+        .map((text) => ({ text, by: this.requestedBy, at: nowStamp() })),
+      items,
+    };
+    DISPOSALS.unshift(created);
+    syncWithDisposal();
+    this.router.navigate(['/assets/disposal']);
   }
 
   // ===== Keys =====

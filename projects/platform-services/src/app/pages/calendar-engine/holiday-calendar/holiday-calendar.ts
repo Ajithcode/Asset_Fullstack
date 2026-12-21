@@ -1,3 +1,4 @@
+import { sampleDay } from 'shared-ui';
 import { Component, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import {
@@ -123,7 +124,7 @@ export class HolidayCalendarPage {
   });
 
   // ---- mini calendar ----
-  readonly mini = signal(this.monthOf(this.selected()?.date ?? '2026-03-19'));
+  readonly mini = signal(this.monthOf(this.selected()?.date ?? sampleDay(-222)));
   readonly miniLabel = computed(() => `${MONTH_NAMES[this.mini().month0]!.slice(0, 3)} ${this.mini().year}`);
   readonly miniCells = computed(() => {
     const byDate = new Map(this.yearHolidays().filter((h) => h.status === 'Active').map((h) => [h.date, h]));

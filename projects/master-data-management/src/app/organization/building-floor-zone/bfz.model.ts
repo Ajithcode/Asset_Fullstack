@@ -7,7 +7,7 @@ export const ZONE_CATEGORIES = ['Production', 'Maintenance', 'Utility', 'Storage
 export interface BfzSite {
   id: string;
   name: string;
-  // Prefix used in building codes, e.g. DXB
+  // Prefix used in building codes, e.g. S03
   prefix: string;
   city: string;
   state: string;

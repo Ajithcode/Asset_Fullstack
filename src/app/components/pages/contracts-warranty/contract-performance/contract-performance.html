@@ -1,0 +1,116 @@
+<section class="cw">
+  <nav class="crumbs" aria-label="Breadcrumb"><a routerLink="/contracts-warranty">Contracts &amp; Warranty</a><span>›</span><strong>Contract Performance</strong></nav>
+
+  <header class="head">
+    <div class="title">
+      <span class="badge"><lucide-icon [img]="I.ChartColumn" [size]="26" /></span>
+      <div><h1>Contract Performance</h1><p>Evaluate contract and warranty performance against SLAs, service quality, and cost-effectiveness.</p></div>
+    </div>
+    <div class="actions">
+      <label class="range"><lucide-icon [img]="I.CalendarDays" [size]="16" /><select [ngModel]="range()" (ngModelChange)="range.set($event)"><option value="2026">01 Jan 2026 – 31 Dec 2026</option><option value="2025">01 Jan 2025 – 31 Dec 2025</option></select></label>
+      <button class="btn" (click)="act('Export started')"><lucide-icon [img]="I.Download" [size]="16" /> Export</button>
+      <button class="btn" (click)="act('Settings')"><lucide-icon [img]="I.Settings" [size]="16" /> Settings</button>
+    </div>
+  </header>
+
+  <div class="kpis">
+    @for (k of kpis(); track k.label; let i = $index) {
+      <div [class]="'kpi ' + k.tone"><span class="ic"><lucide-icon [img]="kpiIcons[i]" [size]="22" /></span><div><small>{{ k.label }}</small><strong>{{ k.value }} @if (k.delta) { <span class="d">{{ k.delta }}</span> }</strong></div></div>
+    }
+  </div>
+
+  <div class="tabs top">
+    @for (t of tabs; track t.key) { <button [class.on]="tab() === t.key" (click)="tab.set(t.key)"><lucide-icon [img]="t.icon" [size]="15" /> {{ t.label }}</button> }
+  </div>
+
+  <div class="pgrid">
+    @if (has('sla')) {
+      <div class="panel chart" [style.--s]="span('sla')">
+        <h3>SLA Compliance</h3>
+        <div class="dnrow">
+          <div class="dn" [style.background]="slaBg"><div><strong>96.2%</strong><small>SLA Met</small></div></div>
+          <ul class="leg">@for (l of slaLegend; track l.l) { <li><i [style.background]="l.c"></i>{{ l.l }}<b>{{ l.v }}</b></li> }</ul>
+        </div>
+      </div>
+    }
+    @if (has('trend')) {
+      <div class="panel chart" [style.--s]="span('trend')">
+        <h3>Service Performance Trend</h3>
+        <div class="lgd"><span><i style="border-color:#7c3aed"></i>SLA Compliance</span><span><i style="border-color:#1d7ee8"></i>Service Resolution</span></div>
+        <svg class="svgc" viewBox="0 0 300 170" role="img" aria-label="Service performance trend">
+          @for (t of tTicks; track t.v) { <text x="34" [attr.y]="t.y + 3" text-anchor="end">{{ t.v }}</text> }
+          <polygon [attr.points]="slaArea" fill="#ece4fb" opacity=".7" />
+          <polyline [attr.points]="slaLine" fill="none" stroke="#7c3aed" stroke-width="2" />
+          <polyline [attr.points]="resLine" fill="none" stroke="#1d7ee8" stroke-width="2" />
+          @for (p of slaPts; track p.x) { <circle [attr.cx]="p.x" [attr.cy]="p.y" r="2.4" fill="#fff" stroke="#7c3aed" stroke-width="1.4" /> }
+          @for (p of resPts; track p.x) { <circle [attr.cx]="p.x" [attr.cy]="p.y" r="2.4" fill="#fff" stroke="#1d7ee8" stroke-width="1.4" /> }
+          @for (m of months; track m; let i = $index) { <text [attr.x]="slaPts[i].x" y="154" text-anchor="middle">{{ m }}</text> }
+        </svg>
+      </div>
+    }
+    @if (has('wo')) {
+      <div class="panel chart" [style.--s]="span('wo')">
+        <h3>Work Order Performance</h3>
+        <div class="dnrow">
+          <div class="dn" [style.background]="woBg"><div><strong>3,240</strong><small>Work Orders</small></div></div>
+          <ul class="leg">@for (l of woLegend; track l.l) { <li><i [style.background]="l.c"></i>{{ l.l }}<b>{{ l.v }}</b></li> }</ul>
+        </div>
+      </div>
+    }
+    @if (has('health')) {
+      <div class="panel chart" [style.--s]="span('health')">
+        <h3><lucide-icon [img]="I.FileText" [size]="18" style="color:#6d28d9;vertical-align:-3px" /> Contract Health</h3>
+        <div class="chdl">
+          <span>Total Contracts</span><span></span><b>412</b>
+          <span>Active Contracts</span><span></span><b>398</b>
+          <span>Healthy (≥ 95%)</span><span></span><b class="chip2">352</b>
+          <span>At Risk (90 – 95%)</span><span></span><b class="chip2 warn">34</b>
+          <span>Underperforming (&lt; 90%)</span><span></span><b class="chip2 bad">12</b>
+        </div>
+      </div>
+    }
+
+    @if (has('svc')) {
+      <div class="panel chart" [style.--s]="span('svc')">
+        <h3>SLA Performance by Service</h3>
+        <div class="svc">@for (s of byService; track s.label; let i = $index) { <div><lucide-icon [img]="svcIcons[i]" [size]="20" /><span>{{ s.label }}</span><div class="hbar"><i [class]="s.pct < 93 ? 'warn' : ''" [style.width.%]="s.pct"></i></div><b>{{ s.pct }}%</b></div> }</div>
+      </div>
+    }
+    @if (has('vendor')) {
+      <div class="panel chart" [style.--s]="span('vendor')">
+        <h3>Vendor Performance (Top 5)</h3>
+        <div class="table-wrap"><table><thead><tr><th>#</th><th>Vendor</th><th>SLA %</th><th>MTTR (hrs)</th><th>WO Closed</th><th>Rating</th></tr></thead>
+          <tbody>@for (v of vendors(); track v.n) { <tr><td>{{ v.n }}</td><td>{{ v.name }}</td><td><span [class]="'chip2 ' + chip(v.sla)">{{ v.sla }}%</span></td><td>{{ v.mttr }}</td><td>{{ v.wo }}</td><td class="stars">★ {{ v.rating }}</td></tr> }</tbody></table></div>
+      </div>
+    }
+    @if (has('cost')) {
+      <div class="panel chart" [style.--s]="span('cost')">
+        <h3>Cost vs. Utilization</h3>
+        <div class="lgd"><span><i style="border-color:#7c3aed;border-top-width:8px"></i>Contract Cost (INR '000)</span><span><i style="border-color:#1d7ee8"></i>Utilization (%)</span></div>
+        <svg class="svgc" viewBox="0 0 300 170" role="img" aria-label="Cost versus utilization">
+          @for (t of cTicks; track t.v) { <text x="34" [attr.y]="t.y + 3" text-anchor="end">{{ t.v }}</text> }
+          @for (t of cRight; track t.v) { <text x="296" [attr.y]="t.y + 3" text-anchor="end">{{ t.v }}</text> }
+          @for (b of bars; track b.q) {
+            <rect [attr.x]="b.x" [attr.y]="b.y" width="36" [attr.height]="b.h" rx="2" fill="#a78bda" />
+            <text [attr.x]="b.cx" [attr.y]="b.y + 16" text-anchor="middle" style="fill:#fff;font-weight:700">{{ b.cost }}</text>
+            <text [attr.x]="b.cx" y="154" text-anchor="middle">{{ b.q }}</text>
+          }
+          <polyline [attr.points]="costLine" fill="none" stroke="#1d7ee8" stroke-width="2" />
+          @for (b of bars; track b.q) { <circle [attr.cx]="b.cx" [attr.cy]="b.cy" r="3" fill="#fff" stroke="#1d7ee8" stroke-width="1.5" /> }
+        </svg>
+      </div>
+    }
+  </div>
+
+  @if (tab() === 'overview' || tab() === 'trends') {
+    <div class="ins">
+      <lucide-icon [img]="I.Lightbulb" [size]="30" /><strong>Key Insights</strong>
+      <div class="g"><lucide-icon [img]="I.CircleCheck" [size]="26" /><span>SLA compliance at 96.2%<br />(↑ +2.8% vs. previous period)</span></div>
+      <div><lucide-icon [img]="I.Wrench" [size]="26" /><span>MTTR improved to 4.6 hrs<br />(↓ -18%)</span></div>
+      <div><lucide-icon [img]="I.TrendingUp" [size]="26" /><span>On-time preventive maintenance<br />at 98.7%</span></div>
+      <div class="r"><lucide-icon [img]="I.TriangleAlert" [size]="26" /><span>3 contract breaches<br />(↓ -62% vs. previous period)</span></div>
+    </div>
+  }
+
+  @if (toast()) { <div class="toast">{{ toast() }}</div> }
+</section>

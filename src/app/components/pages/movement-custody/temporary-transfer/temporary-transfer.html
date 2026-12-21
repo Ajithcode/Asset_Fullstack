@@ -208,7 +208,7 @@
         </label>
         <label>From <span class="tag lm">LM</span><input type="text" [value]="nf().from || 'Current location of asset'" disabled /></label>
         <label class="full">To (site / department / project / external party) <span class="tag fe">FE</span>
-          <input type="text" [class.invalid]="bad('to')" [ngModel]="nf().to" (ngModelChange)="setNf('to', $event)" placeholder="e.g. Plant B › Warehouse, Project Orion, Al Naboodah Contracting (Contractor)" />
+          <input type="text" [class.invalid]="bad('to')" [ngModel]="nf().to" (ngModelChange)="setNf('to', $event)" placeholder="e.g. Central Warehouse › Zone A, Project Orion, Al Naboodah Contracting (Contractor)" />
         </label>
         <label>Borrower / Custodian <span class="tag fe">FE</span>
           <input type="text" [class.invalid]="bad('borrower')" [ngModel]="nf().borrower" (ngModelChange)="setNf('borrower', $event)" placeholder="Name" />

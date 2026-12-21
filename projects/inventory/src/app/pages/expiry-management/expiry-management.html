@@ -1,0 +1,309 @@
+<div class="mk" (click)="menuFor.set(null)">
+  <mk-page-head [crumbs]="crumbs" title="Expiry Management" [icon]="icons.CalendarDays"
+    subtitle="Monitor and manage inventory items with expiry dates to prevent stock loss and ensure timely utilization.">
+    <button class="btn btn-primary" type="button" (click)="openRecord()"><lucide-icon [img]="icons.Plus" [size]="18" />Record Expiry</button>
+    <button class="btn btn-accent-outline" type="button" (click)="openAlerts()"><lucide-icon [img]="icons.Bell" [size]="18" />Set Alerts</button>
+    <button class="btn btn-accent-outline" type="button" (click)="exportCsv()"><lucide-icon [img]="icons.Download" [size]="18" />Export</button>
+    <button class="btn btn-accent-outline" type="button" (click)="openSettings()"><lucide-icon [img]="icons.Settings" [size]="18" />Settings</button>
+  </mk-page-head>
+
+  <mk-kpis [items]="kpis()" />
+
+  <!-- Expiry items table -->
+  <section class="card" #tableCard>
+    <div class="card-head">
+      <h2 class="card-title"><lucide-icon [img]="icons.Layers" [size]="22" />Expiry Items ({{ num(filtered().length) }})</h2>
+      <div class="toolbar filters">
+        <label class="search">
+          <lucide-icon [img]="icons.Search" [size]="16" />
+          <input type="search" placeholder="Search by item, batch/lot or serial..." aria-label="Search expiry items"
+            [ngModel]="search()" (ngModelChange)="setFilter(search, $event)" />
+        </label>
+        <select class="select-sm" aria-label="Warehouse" [ngModel]="warehouseFilter()" (ngModelChange)="setFilter(warehouseFilter, $event)">
+          <option value="">All Warehouses</option>
+          @for (w of warehouses; track w) { <option [value]="w">{{ w }}</option> }
+        </select>
+        <select class="select-sm" aria-label="Category" [ngModel]="categoryFilter()" (ngModelChange)="setFilter(categoryFilter, $event)">
+          <option value="">All Categories</option>
+          @for (c of categories; track c) { <option [value]="c">{{ c }}</option> }
+        </select>
+        <select class="select-sm" aria-label="Expiry period" [ngModel]="periodFilter()" (ngModelChange)="setFilter(periodFilter, $event)">
+          <option value="">Expiry Period</option>
+          <option value="expired">Expired</option>
+          <option value="soon">{{ periodLabels().soon }}</option>
+          <option value="mid">{{ periodLabels().mid }}</option>
+          <option value="valid">{{ periodLabels().valid }}</option>
+        </select>
+        <select class="select-sm" aria-label="Status" [ngModel]="statusFilter()" (ngModelChange)="setFilter(statusFilter, $event)">
+          <option value="">All Status</option>
+          <option value="Expired">Expired</option>
+          <option value="Expiring">Expiring</option>
+          <option value="Valid">Valid</option>
+          <option value="Disposed">Disposed</option>
+          <option value="Returned">Returned to Supplier</option>
+        </select>
+      </div>
+    </div>
+
+    @if (selected().size) {
+      <div class="note bulk">
+        <strong>{{ selected().size }} selected</strong>
+        <span class="grow"></span>
+        <button class="btn btn-sm btn-outline" type="button" (click)="bulk('Disposed')"><lucide-icon [img]="icons.Trash2" [size]="15" />Dispose</button>
+        <button class="btn btn-sm btn-outline" type="button" (click)="bulk('Returned')"><lucide-icon [img]="icons.Undo2" [size]="15" />Return to Supplier</button>
+        <button class="btn btn-sm btn-ghost" type="button" (click)="clearSelection()">Clear</button>
+      </div>
+    }
+
+    <div class="table-scroll">
+      <table class="tbl">
+        <thead>
+          <tr>
+            <th><input type="checkbox" aria-label="Select all on page" [checked]="allOnPageSelected()" (change)="toggleAll()" /></th>
+            <th>#</th>
+            <th>Item Code</th>
+            <th>Item Name &amp; Specification</th>
+            <th>Batch / Lot No.</th>
+            <th>Expiry Date</th>
+            <th class="center">Available Qty</th>
+            <th>Warehouse / Bin</th>
+            <th class="center">Status</th>
+            <th class="center">Action</th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (r of paged(); track r.id; let i = $index) {
+            <tr class="clickable" [class.selected]="selected().has(r.id)" (click)="toggle(r.id)">
+              <td><input type="checkbox" [attr.aria-label]="'Select ' + r.batch" [checked]="selected().has(r.id)" (click)="$event.stopPropagation()" (change)="toggle(r.id)" /></td>
+              <td>{{ (page() - 1) * pageSize() + i + 1 }}</td>
+              <td>
+                <span class="inline nowrap"><span class="thumb thumb--sm"><lucide-icon [img]="itemIcon(r.code)" [size]="18" /></span>{{ r.code }}</span>
+              </td>
+              <td><strong>{{ r.name }}</strong><span class="cell-sub">{{ r.spec }}</span></td>
+              <td class="nowrap">{{ r.batch }}</td>
+              <td>
+                <span [class]="'date-chip dc--' + (r.state === 'Active' ? bucketOf(r) : 'closed')" [title]="daysText(r)">
+                  <lucide-icon [img]="icons.CalendarDays" [size]="15" />{{ dateText(r.expiry) }}
+                </span>
+              </td>
+              <td class="center">{{ num(r.qty) }}</td>
+              <td class="nowrap">{{ r.warehouse }} / {{ r.bin }}</td>
+              <td class="center"><span [class]="statusClass(r)">{{ statusLabel(r) }}</span></td>
+              <td class="menu-cell actions" (click)="$event.stopPropagation()">
+                <button class="icon-btn" type="button" title="View" (click)="openView(r)"><lucide-icon [img]="icons.Eye" [size]="18" /></button>
+                <button class="icon-btn" type="button" title="Edit" (click)="openEdit(r)"><lucide-icon [img]="icons.Pencil" [size]="17" /></button>
+                <button class="icon-btn" type="button" title="More actions" [attr.aria-expanded]="menuFor() === r.id"
+                  (click)="menuFor.set(menuFor() === r.id ? null : r.id)"><lucide-icon [img]="icons.EllipsisVertical" [size]="18" /></button>
+                @if (menuFor() === r.id) {
+                  <div class="menu" role="menu">
+                    <button type="button" role="menuitem" (click)="openView(r)">View details</button>
+                    <button type="button" role="menuitem" (click)="openEdit(r)">Edit</button>
+                    @if (r.state === 'Active') {
+                      <button type="button" role="menuitem" (click)="setState([r], 'Disposed')">Dispose</button>
+                      <button type="button" role="menuitem" (click)="setState([r], 'Returned')">Return to Supplier</button>
+                    } @else {
+                      <button type="button" role="menuitem" (click)="restore(r)">Restore to Active</button>
+                    }
+                  </div>
+                }
+              </td>
+            </tr>
+          } @empty {
+            <tr><td colspan="10" class="empty">No expiry items match the filters.</td></tr>
+          }
+        </tbody>
+      </table>
+    </div>
+
+    <div class="pager">
+      <span class="muted">
+        Showing {{ filtered().length ? (page() - 1) * pageSize() + 1 : 0 }}–{{ (page() - 1) * pageSize() + paged().length }} of {{ num(filtered().length) }}
+      </span>
+      <div class="pages">
+        <button type="button" [disabled]="page() <= 1" (click)="goTo(page() - 1)" aria-label="Previous page">‹</button>
+        @for (p of pageNumbers(); track p) {
+          <button type="button" [class.on]="p === page()" (click)="goTo(p)">{{ p }}</button>
+        }
+        <button type="button" [disabled]="page() >= pageCount()" (click)="goTo(page() + 1)" aria-label="Next page">›</button>
+      </div>
+    </div>
+  </section>
+
+  <div class="row" style="grid-template-columns: 1fr 1.08fr 1fr">
+    <section class="card">
+      <div class="card-head"><h2 class="card-title"><lucide-icon [img]="icons.ChartColumn" [size]="22" />Expiry Trend</h2></div>
+      <ra-cartesian-chart [labels]="trendLabels()" [series]="trendSeries()" [stacked]="true" [showValues]="true" [legend]="false"
+        yTitle="No. of Items" [height]="230" ariaLabel="Expiry items by period" />
+    </section>
+
+    <section class="card">
+      <div class="card-head"><h2 class="card-title"><lucide-icon [img]="icons.Layers" [size]="22" />Expiry by Category</h2></div>
+      <ra-donut-chart [slices]="categorySlices()" [centerValue]="num(active().length)" centerLabel="Items" [showPercent]="false" [size]="180" />
+    </section>
+
+    <section class="card">
+      <div class="card-head"><h2 class="card-title"><lucide-icon [img]="icons.Bell" [size]="22" />Expiry Alerts</h2></div>
+      <ul class="alerts">
+        @for (a of alerts(); track a.bucket) {
+          <li [class]="'alert alert--' + a.tone">
+            <lucide-icon [img]="a.icon" [size]="22" />
+            <span class="grow">{{ a.text }}</span>
+            <button class="btn btn-sm btn-accent-outline" type="button" (click)="showBucket(a.bucket)">View</button>
+          </li>
+        } @empty {
+          <li class="alert alert--green">No expiry alerts right now.</li>
+        }
+      </ul>
+      <p class="muted thresholds">
+        Alerts at {{ thresholds().critical }} / {{ thresholds().warning }} / {{ thresholds().notice }} days ·
+        <button class="link" type="button" (click)="openAlerts()">Change</button>
+      </p>
+    </section>
+  </div>
+
+  <!-- Drawers -->
+  @if (drawer(); as d) {
+    <div class="backdrop" (click)="close()"></div>
+    <aside class="drawer" role="dialog" aria-modal="true" (click)="$event.stopPropagation()">
+      @switch (d) {
+        @case ('view') {
+          @if (current(); as r) {
+            <div class="drawer-head">
+              <span class="thumb thumb--sm"><lucide-icon [img]="itemIcon(r.code)" [size]="18" /></span>
+              <h2 class="grow">{{ r.name }}</h2>
+              <button class="icon-btn" type="button" aria-label="Close" (click)="close()"><lucide-icon [img]="icons.X" [size]="18" /></button>
+            </div>
+            <div class="drawer-body">
+              <span [class]="statusClass(r)" style="align-self:flex-start">{{ statusLabel(r) }}</span>
+              <dl class="kvs">
+                <dt>Item Code</dt><dd>{{ r.code }}</dd>
+                <dt>Specification</dt><dd>{{ r.spec }}</dd>
+                <dt>Category</dt><dd>{{ r.category }}</dd>
+                <dt>Batch / Lot No.</dt><dd>{{ r.batch }}</dd>
+                <dt>Expiry Date</dt><dd>{{ dateText(r.expiry) }} ({{ daysText(r) }})</dd>
+                <dt>Available Qty</dt><dd>{{ num(r.qty) }}</dd>
+                <dt>Warehouse / Bin</dt><dd>{{ r.warehouse }} / {{ r.bin }}</dd>
+                <dt>Record State</dt><dd>{{ r.state }}</dd>
+              </dl>
+            </div>
+            <div class="drawer-foot">
+              @if (r.state === 'Active') {
+                <button class="btn btn-outline" type="button" (click)="setState([r], 'Disposed'); close()">Dispose</button>
+                <button class="btn btn-outline" type="button" (click)="setState([r], 'Returned'); close()">Return to Supplier</button>
+              }
+              <button class="btn btn-primary" type="button" (click)="openEdit(r)">Edit</button>
+            </div>
+          }
+        }
+
+        @case ('alerts') {
+          <div class="drawer-head">
+            <h2 class="grow">Set Expiry Alerts</h2>
+            <button class="icon-btn" type="button" aria-label="Close" (click)="close()"><lucide-icon [img]="icons.X" [size]="18" /></button>
+          </div>
+          <div class="drawer-body">
+            <p class="note"><lucide-icon [img]="icons.Info" [size]="18" />Thresholds define the expiry periods used by the KPIs, the status pills, the trend chart and the alerts.</p>
+            <div class="form-grid">
+              <label class="field">
+                <span class="field-label">Critical (days) <span class="req">*</span></span>
+                <input class="control" type="number" min="1" [class.invalid]="errors()['critical']" [(ngModel)]="alertForm.critical" />
+                @if (errors()['critical']; as m) { <span class="field-error">{{ m }}</span> }
+              </label>
+              <label class="field">
+                <span class="field-label">Warning (days) <span class="req">*</span></span>
+                <input class="control" type="number" min="1" [class.invalid]="errors()['warning']" [(ngModel)]="alertForm.warning" />
+                @if (errors()['warning']; as m) { <span class="field-error">{{ m }}</span> }
+              </label>
+              <label class="field">
+                <span class="field-label">Notice (days) <span class="req">*</span></span>
+                <input class="control" type="number" min="1" [class.invalid]="errors()['notice']" [(ngModel)]="alertForm.notice" />
+                @if (errors()['notice']; as m) { <span class="field-error">{{ m }}</span> }
+              </label>
+              <label class="field">
+                <span class="field-label">Notification</span>
+                <label class="switch"><input type="checkbox" [(ngModel)]="alertForm.email" /><span class="track"></span>Email store keepers</label>
+              </label>
+            </div>
+          </div>
+          <div class="drawer-foot">
+            <button class="btn btn-outline" type="button" (click)="resetForm()">Cancel</button>
+            <button class="btn btn-primary" type="button" (click)="saveAlerts()">Save Alerts</button>
+          </div>
+        }
+
+        @case ('settings') {
+          <div class="drawer-head">
+            <h2 class="grow">Expiry Settings</h2>
+            <button class="icon-btn" type="button" aria-label="Close" (click)="close()"><lucide-icon [img]="icons.X" [size]="18" /></button>
+          </div>
+          <div class="drawer-body">
+            <label class="field">
+              <span class="field-label">Rows per page</span>
+              <select class="control" [(ngModel)]="settingsForm.pageSize">
+                @for (n of [5, 10, 25, 50]; track n) { <option [ngValue]="n">{{ n }}</option> }
+              </select>
+            </label>
+            <label class="switch"><input type="checkbox" [(ngModel)]="settingsForm.hideClosed" /><span class="track"></span>Hide disposed and returned items</label>
+          </div>
+          <div class="drawer-foot">
+            <button class="btn btn-outline" type="button" (click)="resetForm()">Cancel</button>
+            <button class="btn btn-primary" type="button" (click)="saveSettings()">Save</button>
+          </div>
+        }
+
+        @default {
+          <!-- Record / edit expiry -->
+          <div class="drawer-head">
+            <h2 class="grow">{{ d === 'edit' ? 'Edit Expiry Record' : 'Record Expiry' }}</h2>
+            <button class="icon-btn" type="button" aria-label="Close" (click)="close()"><lucide-icon [img]="icons.X" [size]="18" /></button>
+          </div>
+          <div class="drawer-body">
+            <div class="form-grid">
+              <label class="field span-2">
+                <span class="field-label">Item <span class="req">*</span></span>
+                <select class="control" [class.invalid]="errors()['code']" [(ngModel)]="form.code">
+                  <option value="">Select item</option>
+                  @for (c of catalog; track c.code) { <option [value]="c.code">{{ c.code }} · {{ c.name }}</option> }
+                </select>
+                @if (errors()['code']; as m) { <span class="field-error">{{ m }}</span> }
+              </label>
+              <label class="field">
+                <span class="field-label">Batch / Lot No. <span class="req">*</span></span>
+                <input class="control" placeholder="LOT-2026-000" [class.invalid]="errors()['batch']" [(ngModel)]="form.batch" />
+                @if (errors()['batch']; as m) { <span class="field-error">{{ m }}</span> }
+              </label>
+              <label class="field">
+                <span class="field-label">Expiry Date <span class="req">*</span></span>
+                <input class="control" type="date" [class.invalid]="errors()['expiry']" [(ngModel)]="form.expiry" />
+                @if (errors()['expiry']; as m) { <span class="field-error">{{ m }}</span> }
+              </label>
+              <label class="field">
+                <span class="field-label">Available Qty <span class="req">*</span></span>
+                <input class="control" type="number" min="1" [class.invalid]="errors()['qty']" [(ngModel)]="form.qty" />
+                @if (errors()['qty']; as m) { <span class="field-error">{{ m }}</span> }
+              </label>
+              <label class="field">
+                <span class="field-label">Warehouse <span class="req">*</span></span>
+                <select class="control" [class.invalid]="errors()['warehouse']" [(ngModel)]="form.warehouse">
+                  @for (w of warehouses; track w) { <option [value]="w">{{ w }}</option> }
+                </select>
+                @if (errors()['warehouse']; as m) { <span class="field-error">{{ m }}</span> }
+              </label>
+              <label class="field">
+                <span class="field-label">Bin <span class="req">*</span></span>
+                <input class="control" placeholder="A-01-01" [class.invalid]="errors()['bin']" [(ngModel)]="form.bin" />
+                @if (errors()['bin']; as m) { <span class="field-error">{{ m }}</span> }
+              </label>
+            </div>
+          </div>
+          <div class="drawer-foot">
+            <button class="btn btn-outline" type="button" (click)="resetForm()">Cancel</button>
+            <button class="btn btn-primary" type="button" (click)="saveItem()">{{ d === 'edit' ? 'Save Changes' : 'Record Expiry' }}</button>
+          </div>
+        }
+      }
+    </aside>
+  }
+
+  <mk-toast />
+</div>

@@ -27,28 +27,101 @@
     </ul>
   </div>
 
+  <!-- Site for the whole app: every module shows only this site's data (icon button; the site name is in its tooltip) -->
+  <div class="topbar-site" (focusout)="$any($event).relatedTarget?.closest?.('.topbar-site') || (siteOpen = false)">
+    <button type="button" class="topbar-site__btn" [class.is-scoped]="!siteScope.isAll()" (click)="toggleTopMenu('site')"
+      aria-haspopup="listbox" [attr.aria-expanded]="siteOpen" [attr.aria-label]="'Site: ' + siteScope.label()" [title]="'Site: ' + siteScope.label()">
+      <svg class="topbar-site__icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <rect x="5" y="3" width="14" height="18" rx="2" /><path d="M9 7h1M14 7h1M9 11h1M14 11h1M9 15h1M14 15h1M10.5 21v-3h3v3" />
+      </svg>
+      <svg class="topbar-site__caret" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
+    </button>
+    <ul class="topbar-site__menu" *ngIf="siteOpen" role="listbox" aria-label="Site">
+      <li>
+        <button type="button" role="option" [attr.aria-selected]="siteScope.isAll()" [class.is-active]="siteScope.isAll()" (click)="chooseSite('all')">
+          <svg class="topbar-site__item-icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+            <circle cx="5" cy="5" r="2" /><circle cx="12" cy="5" r="2" /><circle cx="19" cy="5" r="2" /><circle cx="5" cy="12" r="2" /><circle cx="12" cy="12" r="2" /><circle cx="19" cy="12" r="2" /><circle cx="5" cy="19" r="2" /><circle cx="12" cy="19" r="2" /><circle cx="19" cy="19" r="2" />
+          </svg>
+          <span class="grow">All Sites</span>
+        </button>
+      </li>
+      <li *ngFor="let s of siteScope.sites">
+        <button type="button" role="option" [attr.aria-selected]="siteScope.selected() === s.id" [class.is-active]="siteScope.selected() === s.id" (click)="chooseSite(s.id)" [title]="s.city">
+          <svg class="topbar-site__item-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="5" y="3" width="14" height="18" rx="2" /><path d="M9 7h1M14 7h1M9 11h1M14 11h1M9 15h1M14 15h1M10.5 21v-3h3v3" />
+          </svg>
+          <span class="grow">{{ s.name }}</span>
+        </button>
+      </li>
+    </ul>
+  </div>
+
+  <!-- Date range for the whole app: every module shows only the activity in this range (icon button; range in its tooltip) -->
+  <div class="topbar-site topbar-date" (focusout)="$any($event).relatedTarget?.closest?.('.topbar-date') || (dateOpen = false)">
+    <button type="button" class="topbar-site__btn" [class.is-scoped]="!dateScope.isAll()" (click)="toggleDateMenu()"
+      aria-haspopup="dialog" [attr.aria-expanded]="dateOpen" [attr.aria-label]="'Date range: ' + dateScope.label()" [title]="'Date range: ' + dateScope.label()">
+      <svg class="topbar-site__icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <rect x="3" y="4" width="18" height="17" rx="2" /><path d="M16 2v4M8 2v4M3 10h18M8 14h.01M12 14h.01M16 14h.01M8 18h.01M12 18h.01" />
+      </svg>
+      <svg class="topbar-site__caret" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
+    </button>
+    <div class="topbar-site__menu topbar-date__menu" [class.has-custom]="customOpen" *ngIf="dateOpen" role="dialog" aria-label="Date range">
+      <ul role="listbox" aria-label="Date range">
+        <li *ngFor="let p of dateScope.presets">
+          <button type="button" role="option" [attr.aria-selected]="dateScope.value().preset === p.id" [class.is-active]="dateScope.value().preset === p.id" (click)="chooseDate(p.id)" [title]="presetDates(p.id)">
+            <span class="grow">{{ p.label }}</span>
+          </button>
+        </li>
+        <li>
+          <button type="button" role="option" [attr.aria-selected]="dateScope.value().preset === 'custom'" [class.is-active]="dateScope.value().preset === 'custom' || customOpen" (click)="customOpen = !customOpen">
+            <span class="grow">Custom Range</span>
+          </button>
+        </li>
+      </ul>
+      <form class="topbar-date__custom" *ngIf="customOpen" (submit)="applyCustomDate(); $event.preventDefault()">
+        <label>From<input type="date" name="from" [(ngModel)]="customFrom" [max]="customTo || null" /></label>
+        <label>To<input type="date" name="to" [(ngModel)]="customTo" [min]="customFrom || null" /></label>
+        <button type="submit" class="topbar-date__apply" [disabled]="!customFrom && !customTo">Apply</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- Live data: real-time pages keep updating while Live; Paused holds what is on screen -->
+  <button type="button" class="topbar-live" [class.is-paused]="!liveData.live()" (click)="liveData.toggle()" [attr.aria-pressed]="liveData.live()"
+    [title]="liveData.live() ? 'Live data on: click to pause live updates' : 'Live updates paused: click to resume'">
+    <span class="topbar-live__dot" *ngIf="liveData.live()" aria-hidden="true"></span>
+    <svg *ngIf="!liveData.live()" class="topbar-live__pause" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6" y="5" width="4" height="14" rx="1" /><rect x="14" y="5" width="4" height="14" rx="1" /></svg>
+    <span class="topbar-live__text">{{ liveData.label() }}</span>
+  </button>
+
   <div class="topbar-spacer"></div>
+
+  <!-- Apps launcher: every module the user can open, as a tile grid -->
+  <div class="topbar-apps" *ngIf="modules().length" (focusout)="$any($event).relatedTarget?.closest?.('.topbar-apps') || (appsOpen = false)">
+    <button class="email-btn" type="button" (click)="toggleTopMenu('apps')" [class.is-open]="appsOpen"
+      aria-haspopup="menu" [attr.aria-expanded]="appsOpen" aria-label="Modules" title="Modules">
+      <lucide-icon [img]="ico.apps" [size]="20" [strokeWidth]="2"></lucide-icon>
+    </button>
+    <div class="topbar-apps__panel" *ngIf="appsOpen" role="menu" aria-label="Modules">
+      <button type="button" class="topbar-apps__tile" role="menuitem" *ngFor="let m of modules()" (click)="openModule(m.path)">
+        <lucide-icon *ngIf="m.icon" [img]="m.icon" [size]="22" [strokeWidth]="2"></lucide-icon>
+        <span>{{ m.label }}</span>
+      </button>
+    </div>
+  </div>
 
   <!-- Light / dark theme for the whole app (follows the browser theme until clicked) -->
   <button class="email-btn theme-btn" type="button" (click)="toggleTheme()"
     [attr.aria-label]="isDark ? 'Switch to light theme' : 'Switch to dark theme'" [title]="isDark ? 'Light theme' : 'Dark theme'">
-    <svg *ngIf="!isDark" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-      <path d="M20.5 14.5A8.5 8.5 0 0 1 9.5 3.5a8.5 8.5 0 1 0 11 11z" />
-    </svg>
-    <svg *ngIf="isDark" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-      <circle cx="12" cy="12" r="4" />
-      <path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" />
-    </svg>
+    <lucide-icon *ngIf="!isDark" [img]="ico.moon" [size]="20" [strokeWidth]="2"></lucide-icon>
+    <lucide-icon *ngIf="isDark" [img]="ico.sun" [size]="20" [strokeWidth]="2"></lucide-icon>
   </button>
 
   <!-- Appearance: Light / Dark / System (follow the browser theme) -->
   <div class="topbar-appearance" (focusout)="$any($event).relatedTarget?.closest?.('.topbar-appearance') || (appearanceOpen = false)">
-    <button class="email-btn" type="button" (click)="appearanceOpen = !appearanceOpen" [class.is-open]="appearanceOpen"
+    <button class="email-btn" type="button" (click)="toggleTopMenu('appearance')" [class.is-open]="appearanceOpen"
       aria-haspopup="dialog" [attr.aria-expanded]="appearanceOpen" aria-label="Appearance" title="Appearance">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-        <path d="M12 22a10 10 0 1 1 10-10c0 2.8-2.2 4-4 4h-1.8a2 2 0 0 0-1.5 3.3c.6.7.3 2.7-2.7 2.7Z" />
-        <circle cx="7.5" cy="11" r="1.2" fill="currentColor" /><circle cx="10.5" cy="7" r="1.2" fill="currentColor" /><circle cx="15.5" cy="7.5" r="1.2" fill="currentColor" />
-      </svg>
+      <lucide-icon [img]="ico.palette" [size]="20" [strokeWidth]="2"></lucide-icon>
     </button>
     <div class="topbar-appearance__panel" *ngIf="appearanceOpen" role="dialog" aria-label="Appearance">
       <div class="topbar-appearance__title">Appearance</div>
@@ -80,22 +153,20 @@
 
 
   <button class="notification-btn" type="button" aria-label="Notifications" (click)="toggleNotifications($event.currentTarget)">
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-      <path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 7h18s-3 0-3-7" />
-      <path d="M13.73 21a2 2 0 0 1-3.46 0" />
-    </svg>
+    <lucide-icon [img]="ico.bell" [size]="20" [strokeWidth]="2"></lucide-icon>
     <span *ngIf="unreadNotificationCount > 0">{{ unreadNotificationCount }}</span>
   </button>
 
   <button type="button" class="admin-chip" [class.is-open]="isDropdownOpen" (click)="toggleAdminDropdown($event.currentTarget)"
     aria-haspopup="menu" [attr.aria-expanded]="isDropdownOpen" [attr.aria-label]="'Account menu: ' + displayName + ', ' + roleName" [title]="displayName + ' · ' + roleName">
     <span class="avatar">{{ initials }}</span>
+    <span class="user-meta" data-no-i18n><b>{{ displayName }}</b><small>{{ roleName }}</small></span>
     <svg class="chip-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9" /></svg>
   </button>
 </div>
 
 <!-- Account menu -->
-<div class="admin-flyout" *ngIf="isDropdownOpen && flyoutPosition" [style.top.px]="flyoutPosition!.top" [style.left.px]="flyoutPosition!.left"
+<div class="admin-flyout" *ngIf="isDropdownOpen && flyoutPosition" [style.top.px]="flyoutPosition!.top" [style.right.px]="flyoutPosition!.right"
   (click)="$event.stopPropagation()" role="menu" aria-label="Account">
   <div class="flyout-user-info">
     <div class="flyout-avatar"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="12" cy="8.2" r="4.2" /><path d="M3.8 21c.7-4.3 4.1-7 8.2-7s7.5 2.7 8.2 7z" /></svg></div>
@@ -110,12 +181,8 @@
     <button type="button" role="menuitem" class="flyout-row" (click)="open('profile')"><lucide-icon [img]="icons.User" [size]="17"></lucide-icon><span class="grow">My Profile</span></button>
     <button type="button" role="menuitem" class="flyout-row" (click)="open('preferences')"><lucide-icon [img]="icons.Settings" [size]="17"></lucide-icon><span class="grow">Preferences</span></button>
 
-    <button type="button" role="menuitem" class="flyout-row" [class.is-open]="section === 'language'" [attr.aria-expanded]="section === 'language'" (click)="toggleSection('language')">
-      <lucide-icon [img]="icons.Globe" [size]="17"></lucide-icon><span class="grow">Language</span><span class="row-value">English</span><lucide-icon class="row-arrow" [img]="icons.ChevronRight" [size]="16"></lucide-icon></button>
-    <div *ngIf="section === 'language'" class="flyout-sub">
-      <button *ngFor="let l of languages" type="button" class="sub-row" [disabled]="!l.ready" (click)="setLanguage(l.code)">
-        <span class="grow">{{ l.label }}</span><small *ngIf="!l.ready">Coming soon</small><lucide-icon *ngIf="l.code === 'en'" [img]="icons.Check" [size]="16"></lucide-icon></button>
-    </div>
+    <button type="button" role="menuitem" class="flyout-row" (click)="open('language')">
+      <lucide-icon [img]="icons.Globe" [size]="17"></lucide-icon><span class="grow">Language</span><span class="row-value" data-no-i18n>{{ currentLanguage.native }}</span><lucide-icon class="row-arrow" [img]="icons.ChevronRight" [size]="16"></lucide-icon></button>
 
     <button type="button" role="menuitem" class="flyout-row" [class.is-open]="section === 'site'" [attr.aria-expanded]="section === 'site'" (click)="toggleSection('site')">
       <lucide-icon [img]="icons.Users" [size]="17"></lucide-icon><span class="grow">Switch Tenant / Site</span><span class="row-value">{{ site }}</span><lucide-icon class="row-arrow" [img]="icons.ChevronRight" [size]="16"></lucide-icon></button>
@@ -149,7 +216,7 @@
 <div *ngIf="dialog" class="acct-overlay" (click)="closeDialog()">
   <div class="acct-modal" role="dialog" aria-modal="true" aria-labelledby="acct-title" (click)="$event.stopPropagation()">
     <div class="acct-head">
-      <h2 id="acct-title">{{ dialog === 'profile' ? 'My Profile' : dialog === 'preferences' ? 'Preferences' : dialog === 'whatsNew' ? "What's New" : dialog === 'docs' ? 'Documentation' : 'Change Password' }}</h2>
+      <h2 id="acct-title">{{ dialog === 'profile' ? 'My Profile' : dialog === 'preferences' ? 'Preferences' : dialog === 'whatsNew' ? "What's New" : dialog === 'docs' ? 'Documentation' : dialog === 'language' ? 'Language' : 'Change Password' }}</h2>
       <button type="button" class="acct-close" (click)="closeDialog()" aria-label="Close"><lucide-icon [img]="icons.X" [size]="18"></lucide-icon></button>
     </div>
 
@@ -158,7 +225,7 @@
       <label class="acct-field"><span>Display name</span><input [(ngModel)]="profileForm.displayName" name="dn" [placeholder]="displayName" maxlength="60" /></label>
       <label class="acct-field"><span>Email</span><input [value]="displayEmail" disabled /></label>
       <label class="acct-field"><span>Role</span><input [value]="roleName" disabled /></label>
-      <label class="acct-field"><span>Phone</span><input [(ngModel)]="profileForm.phone" name="ph" placeholder="+971 50 000 0000" inputmode="tel" /></label>
+      <label class="acct-field"><span>Phone</span><input [(ngModel)]="profileForm.phone" name="ph" placeholder="+91 98200 00000" inputmode="tel" /></label>
       <div class="acct-foot"><button type="button" class="acct-btn" (click)="closeDialog()">Cancel</button><button type="submit" class="acct-btn acct-btn--primary">Save</button></div>
     </form>
 
@@ -169,6 +236,17 @@
         <label><input type="radio" name="tf" value="12h" [(ngModel)]="prefsForm.timeFormat" />12-hour (2:30 PM)</label>
         <label><input type="radio" name="tf" value="24h" [(ngModel)]="prefsForm.timeFormat" />24-hour (14:30)</label></fieldset>
       <label class="acct-check"><input type="checkbox" [(ngModel)]="prefsForm.notifySound" name="snd" />Play a sound for new notifications</label>
+      <div class="acct-foot"><button type="button" class="acct-btn" (click)="closeDialog()">Cancel</button><button type="submit" class="acct-btn acct-btn--primary">Save</button></div>
+    </form>
+
+    <form *ngIf="dialog === 'language'" class="acct-body" (ngSubmit)="saveLanguage()">
+      <p class="acct-muted">Choose the language for the menus, pages and labels. It is remembered on this browser.</p>
+      <div class="lang-list" role="radiogroup" aria-label="Language">
+        <button *ngFor="let l of languages" type="button" role="radio" class="lang-opt" [class.is-on]="langForm === l.code" [attr.aria-checked]="langForm === l.code" (click)="langForm = l.code">
+          <span class="grow"><strong>{{ l.name }}</strong><small data-no-i18n>{{ l.native }}</small></span>
+          <lucide-icon *ngIf="langForm === l.code" [img]="icons.Check" [size]="16"></lucide-icon></button>
+      </div>
+      <p *ngIf="langForm !== 'en'" class="acct-muted">Translations are machine-generated and still need native review. Unknown text stays in English.</p>
       <div class="acct-foot"><button type="button" class="acct-btn" (click)="closeDialog()">Cancel</button><button type="submit" class="acct-btn acct-btn--primary">Save</button></div>
     </form>
 
@@ -200,7 +278,7 @@
   class="notifications-flyout"
   *ngIf="isNotificationsOpen && notificationsFlyoutPosition"
   [style.top.px]="notificationsFlyoutPosition!.top"
-  [style.left.px]="notificationsFlyoutPosition!.left"
+  [style.right.px]="notificationsFlyoutPosition!.right"
   (click)="$event.stopPropagation()"
 >
   <div class="notifications-header">

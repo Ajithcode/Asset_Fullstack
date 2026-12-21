@@ -1,4 +1,4 @@
-import { Component, HostListener, OnDestroy, OnInit, inject } from '@angular/core';
+import { Component, HostListener, OnDestroy, OnInit, effect, inject, untracked } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
@@ -46,14 +46,14 @@ import {
   Battery,
   X,
 } from 'lucide-angular';
-import { apiErrorMessage } from '../shared/tracking-api';
+import { DateScopeService, SiteScopeService } from 'shared-ui';
+import { apiErrorMessage, demo } from '../shared/tracking-api';
 import { IoTDeviceDto, IoTDeviceLookupService, sameModel } from '../device-configuration/iot-device-lookup.service';
 import { FirmwareVersionApiService, FirmwareVersionDto } from '../firmware-connectivity/firmware-version-api.service';
-import { API_CONNECTIVITY, API_HEALTH, API_POWER, ApiConnectivity, ApiHealth, ApiPowerSource, DeviceHealthApiService, DeviceHealthDto, DeviceHealthFields, DeviceHealthLiveItem, DeviceNotInUseDto } from './device-health-api.service';
+import { API_CONNECTIVITY, API_HEALTH, API_POWER, ApiConnectivity, ApiHealth, ApiPowerSource, DeviceHealthApiService, DeviceHealthDto, DeviceHealthFields } from './device-health-api.service';
 import { Assignee, MaintenanceApiService, toTechnician } from '../device-maintenance/maintenance-api.service';
-import { TelemetryReadApi, paramKind } from '../tracking-telemetry/telemetry-api';
+import { generateReadings, paramKind } from '../shared/telemetry-readings.data';
 import { ASSIGNEES, DevEvent, Device, Level, PRIORITIES, Status, Telemetry, baseEvents, healthScore, hourlyTelemetry, isStale, signalQuality } from './health-data';
-import { pushToast } from 'shared-ui';
 
 type Range = '1h' | '24h' | '7d';
 type Tab = 'overview' | 'diagnostics' | 'events' | 'configuration';
@@ -168,9 +168,30 @@ export class DeviceHealth implements OnInit, OnDestroy {
   private readonly lookup = inject(IoTDeviceLookupService);
   private readonly firmwareApi = inject(FirmwareVersionApiService);
   private readonly maintenanceApi = inject(MaintenanceApiService);
-  private readonly readingsApi = inject(TelemetryReadApi);
   /** Technicians (Master Data) by name, for the issue's assignee id. */
   private technicians: Assignee[] = [];
+  /** Site chosen in the header: every count, chart and row comes from `scoped`, which keeps only its devices. */
+  private readonly siteScope = inject(SiteScopeService);
+  /** Date range chosen in the header: a device's health events are limited to it (devices are current state, not filtered). */
+  private readonly dateScope = inject(DateScopeService);
+
+  /** Devices with no site stay visible; the site code names the common site better than the master-data name. */
+  private inSiteScope(d: Device): boolean {
+    const site = d.api.siteId || d.api.siteName;
+    return !site || this.siteScope.matches(site);
+  }
+
+  constructor() {
+    // Header site changed: back to page 1, close a device outside the site
+    effect(() => {
+      this.siteScope.selected();
+      untracked(() => {
+        this.page = 1;
+        const d = this.selected;
+        if (d && !this.inSiteScope(d)) this.selectedId = null;
+      });
+    });
+  }
 
   ngOnInit(): void {
     this.load();
@@ -261,10 +282,10 @@ export class DeviceHealth implements OnInit, OnDestroy {
 
   /** Devices at the selected site that reported inside the selected window, plus any not currently online. */
   get scoped(): Device[] {
-    const key = `${this.site}|${this.range}`;
+    const key = `${this.site}|${this.range}|${this.siteScope.selected()}`;
     if (this.scopeCache?.key !== key || this.scopeCache.src !== this.devices) {
       const r = this.range ? RANGE_MIN[this.range] : Infinity;
-      this.scopeCache = { key, src: this.devices, rows: this.devices.filter((d) => (!this.site || d.site === this.site) && (d.lastSeenMin === null || d.lastSeenMin <= r || d.conn !== 'Online')) };
+      this.scopeCache = { key, src: this.devices, rows: this.devices.filter((d) => this.inSiteScope(d) && (!this.site || d.site === this.site) && (d.lastSeenMin === null || d.lastSeenMin <= r || d.conn !== 'Online')) };
     }
     return this.scopeCache.rows;
   }
@@ -641,13 +662,13 @@ export class DeviceHealth implements OnInit, OnDestroy {
     return q === 'Poor' ? { label: 'Weak', level: 'red' } : q === 'Fair' ? { label: 'Fair', level: 'amber' } : { label: q, level: 'green' };
   }
 
-  // panel mini charts: battery / RSSI readings of the last 24 h (GET /api/telemetry-readings)
+  // panel mini charts: battery / RSSI readings of the last 24 h (static demo readings)
   private teleCache: { id: string; v: ReturnType<DeviceHealth['buildTele']> | null } | null = null;
   private teleData: Record<string, Telemetry> = {};
 
-  /** GET /api/telemetry-readings?deviceId&days=2 (whole UTC days), cut to the last 24 h and averaged per hour. */
+  /** The device's demo readings of the last 2 days (shared/telemetry-readings.data.ts), cut to the last 24 h and averaged per hour. */
   private loadTele(d: Device): void {
-    this.readingsApi.readings({ deviceId: d.id, days: 2, limit: 5000 }).pipe(catchError(() => of([]))).subscribe((rows) => {
+    demo(generateReadings({ deviceId: d.id, days: 2, limit: 5000 })).subscribe((rows) => {
       const readings = rows
         .map((r) => ({ at: Date.parse(r.recordedAt), kind: paramKind(r.parameter), value: Number(r.value) }))
         .filter((r): r is { at: number; kind: 'battery' | 'rssi'; value: number } => (r.kind === 'battery' || r.kind === 'rssi') && Number.isFinite(r.at) && Number.isFinite(r.value));
@@ -708,7 +729,8 @@ export class DeviceHealth implements OnInit, OnDestroy {
 
   get selEvents(): DevEvent[] {
     const d = this.selected;
-    return d ? this.events(d) : [];
+    // Header date range: only events that happened in it
+    return d ? this.events(d).filter((e) => this.dateScope.matches(this.now - e.min * 60000)) : [];
   }
 
   private addEvent(d: Device, e: DevEvent): void {

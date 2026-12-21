@@ -8,7 +8,7 @@ export type TagType = 'Label' | 'Hard Tag' | 'Beacon';
 export type TagStatus = 'Assigned' | 'Available' | 'Inactive';
 
 export interface LinkedAsset {
-  /** Asset code, e.g. GEN-00045 or FL-008. */
+  /** Asset code, e.g. AST-0012. */
   tag: string;
   /** Asset name (or "Asset" when the API has none), shown before the code. */
   kind: string;
@@ -86,21 +86,12 @@ export function ensureSite(name: string, code: string | null | undefined, locati
   if (location && !site.locations.includes(location)) site.locations.push(location);
 }
 
-/** Master-data locations that belong to no site: offered under every site. */
-export const UNSCOPED_LOCATIONS: string[] = [];
-
-/** Locations to offer for a site: its own (master data plus those used on tags) and the unscoped ones. */
-export function locationsForSite(site: string): string[] {
-  const own = SITES.find((s) => s.name === site)?.locations ?? [];
-  return site ? [...new Set([...own, ...UNSCOPED_LOCATIONS])].sort((a, b) => a.localeCompare(b)) : [];
-}
-
 /** Same rule as the Tracking API (TagNumber): letters, digits, ':', '-' and '_', at most 50 characters. */
 const TAG_ID_PATTERN = /^[A-Za-z0-9:_-]{1,50}$/;
 
 /**
  * Tag ID from the "Tag ID" field (Register and Import). The user types the real tag id (e.g. a BLE MAC
- * "c300006eb011"); it is kept exactly as entered (trimmed), because readings are matched to registered tags by
+ * "00005E005301"); it is kept exactly as entered (trimmed), because readings are matched to registered tags by
  * this id (NetworkTimeSeries meta.tagid = TrackingTag tag_id). Nothing is generated. Null when empty or not allowed.
  */
 export function tagIdFromNumber(_tech: Tech, input: string | number | null | undefined): string | null {
@@ -141,7 +132,7 @@ export function formatError(tech: Tech, code: string): string {
     case 'Passive RFID':
       return /^[0-9A-F]{24}$/i.test(c.replace(/ /g, '')) ? '' : 'EPC must be 24 hex characters (96-bit)';
     case 'BLE':
-      return /^([0-9A-F]{2}:){5}[0-9A-F]{2}$/i.test(c) ? '' : 'MAC must look like AC:23:3F:12:AB:01';
+      return /^([0-9A-F]{2}:){5}[0-9A-F]{2}$/i.test(c) ? '' : 'MAC must look like 00:00:5E:00:53:01';
     default:
       return '';
   }

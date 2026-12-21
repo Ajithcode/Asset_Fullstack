@@ -1,0 +1,37 @@
+/* Permit Management page */
+.type-ic { flex: 0 0 auto; }
+.type-ic--red { color: #ef4444; }
+.type-ic--amber { color: #d97706; }
+.type-ic--grey { color: #4b4760; }
+.mt-s { margin-top: 12px; }
+.add-input { height: 34px; flex: 1 1 200px; width: auto; }
+
+/* Permit document thumbnail (stands in for the scanned permit) */
+.doc-wrap { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px; align-items: start; }
+.permit-doc { position: relative; display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 12px 10px 10px; min-height: 160px; border: 3px solid #f3b562; outline: 1px solid #f8d9a7; outline-offset: -7px; border-radius: 4px; background: #fffdf8; color: #dc2626; font: inherit; cursor: zoom-in; }
+.permit-doc strong { font-size: 13px; font-weight: 900; line-height: 1.1; color: #1f1d2e; text-transform: uppercase; text-align: center; }
+.doc-lines { display: flex; flex-direction: column; gap: 5px; width: 75%; margin-top: 4px; }
+.doc-lines i { height: 3px; border-radius: 2px; background: #d6d3e0; }
+.doc-lines i:nth-child(2n) { width: 80%; }
+.doc-sign { width: 52px; align-self: flex-start; margin-left: 12px; color: #1f1d2e; }
+.doc-actions { display: flex; flex-direction: column; gap: 8px; }
+.doc-actions .btn { justify-content: flex-start; }
+
+/* Approval workflow list */
+.appr { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; }
+.appr li { display: flex; align-items: center; gap: 12px; padding: 10px 2px; border-bottom: 1px solid #f0eef6; font-size: 13px; }
+.appr li:last-child { border-bottom: 0; }
+.appr-dot { display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 30px; border-radius: 50%; flex: 0 0 auto; }
+.appr-dot--approved { background: #e6f7ec; color: #16a34a; }
+.appr-dot--pending { background: #fff4dc; color: #d97706; }
+.appr-dot--rejected { background: #fde8e8; color: #dc2626; }
+
+/* Permit preview sheet */
+.permit-sheet { display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 20px; border: 3px solid #f3b562; border-radius: 6px; background: #fffdf8; color: #dc2626; }
+.permit-sheet h3 { margin: 0; font-size: 18px; font-weight: 900; color: #1f1d2e; text-transform: uppercase; }
+.permit-sheet .kvc { width: 100%; }
+
+@media (max-width: 520px) {
+  .doc-wrap { grid-template-columns: minmax(0, 1fr); }
+  .doc-actions { flex-direction: row; flex-wrap: wrap; }
+}

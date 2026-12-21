@@ -1,5 +1,4 @@
 import { Component, DestroyRef, HostListener, OnDestroy, ViewChild, inject } from '@angular/core';
-import { Subscription } from 'rxjs';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
@@ -35,8 +34,8 @@ import {
   Wrench,
   X,
 } from 'lucide-angular';
-import { ASSET_TYPE_ICONS, AssetRecord, ExportMenu, ExportRequest, TODAY, assetLocation, toIsoDate, pushToast } from 'shared-ui';
-import { blankAssetRecord } from '../shared/blank-asset';
+import DATA from './maintenance.json';
+import { SAMPLE_TECHNICIANS, SAMPLE_WORK_ORDERS, ASSET_RECORDS, ASSET_TYPE_ICONS, AssetRecord, SAMPLE_VENDORS, TODAY, assetLocation, findAsset, mockOnly, toIsoDate } from 'shared-ui';
 import { MaintenanceTask, loadAssetDetail } from '../asset-details/asset-details';
 import { WoDetail, buildWoDetail } from './maintenance-history';
 import { PmSchedule, schedulesFromPlan } from './maintenance-pm';
@@ -45,9 +44,6 @@ import { ServiceRequest, SrKpis, srKpis } from './maintenance-sr';
 import { ServiceRequests, SrWorkOrderRequest } from './service-requests/service-requests';
 import { PartReservation, PartUsage, SparePart, isStocked } from './maintenance-parts';
 import { SpareParts } from './spare-parts/spare-parts';
-import { MaintenanceApiService, buildMaintenanceData, emptyMaintenanceData } from './maintenance-api.service';
-import { AssetLookupService, toAssetRecord } from './asset-lookup.service';
-import { apiErrorMessage } from '../services/asset-api';
 
 type Tab = 'overview' | 'workOrders' | 'pm' | 'predictive' | 'requests' | 'history' | 'costs' | 'parts' | 'documents';
 type WoType = 'Preventive' | 'Corrective' | 'Inspection' | 'Service';
@@ -55,8 +51,6 @@ type WoStatus = 'Completed' | 'In Progress' | 'Scheduled' | 'Open';
 
 export interface WorkOrder {
   id: string;
-  /** Record id in the Maintenance service (set once saved there). */
-  apiId?: string;
   date: string;
   type: WoType;
   description: string;
@@ -141,18 +135,128 @@ const TYPE_COLORS: Record<WoType, string> = { Preventive: '#16a34a', Corrective:
 const REASON_COLORS: Record<string, string> = { Overheating: '#dc2626', 'Scheduled Maintenance': '#2563eb', 'Electrical Fault': '#eaa200', Inspection: '#7c3aed', Others: '#9ca3af' };
 export const STATE_COLORS: Record<WoState, string> = { Completed: '#16a34a', 'In Progress': '#2563eb', Overdue: '#dc2626', Scheduled: '#8b5cf6' };
 const STATES: WoState[] = ['Completed', 'In Progress', 'Overdue', 'Scheduled'];
+const AMC_VENDORS: Record<string, string> = { 'Power Generation': SAMPLE_VENDORS[2], HVAC: SAMPLE_VENDORS[2], Electrical: SAMPLE_VENDORS[3], 'IT Equipment': SAMPLE_VENDORS[0], 'Safety & Security': SAMPLE_VENDORS[2], 'Material Handling': SAMPLE_VENDORS[1] };
 const REASON_ORDER = ['Overheating', 'Scheduled Maintenance', 'Electrical Fault', 'Inspection', 'Others'];
-const YEAR = TODAY.getFullYear();
+/** The JSON was written on this day; every date in it is shifted so the demo history is relative to today. */
+const DATA_ANCHOR = Date.UTC(2026, 9, 15);
+function shiftDates(value: unknown): unknown {
+  const t = new Date();
+  const days = Math.round((Date.UTC(t.getFullYear(), t.getMonth(), t.getDate()) - DATA_ANCHOR) / 86_400_000);
+  const text = JSON.stringify(value).replace(/"(\d{4})-(\d{2})-(\d{2})((?:T[\d:.]+Z?)?)"/g, (_m, y, mo, d, rest) => {
+    const x = new Date(Date.UTC(+y, +mo - 1, +d) + days * 86_400_000);
+    return `"${x.getUTCFullYear()}-${String(x.getUTCMonth() + 1).padStart(2, '0')}-${String(x.getUTCDate()).padStart(2, '0')}${rest}"`;
+  });
+  return JSON.parse(text);
+}
+const SOURCE = mockOnly(() => shiftDates(DATA), { ...(DATA as object), workOrders: [], serviceRequests: [], spareParts: [], sensors: [], pm: [], partsReserved: [], partsUsage: [] }) as unknown as MaintenanceData;
 const NO_SCHEDULES: PmSchedule[] = [];
+const CURRENT_USER = 'Demo Admin';
 
 // Chart geometry (SVG user units)
 const CW = 440;
 const CH = 150;
 const PAD = { l: 34, r: 8, t: 8, b: 22 };
 
-/** Empty maintenance data for an asset (kept for the asset detail tab); the real records come from the Maintenance API. */
+/**
+ * DEMO MODE: AST-0001 has its recorded maintenance; other assets get the same pattern scaled from their tag,
+ * so every asset opens with consistent figures. Kept in memory per asset.
+ */
+const STORE = new Map<string, MaintenanceData>();
 export function dataFor(a: AssetRecord): MaintenanceData {
-  return emptyMaintenanceData(a);
+  let d = STORE.get(a.tag);
+  if (d) return d;
+  d = structuredClone(SOURCE);
+  d.activity = [];
+  const base = d.workOrders;
+  if (a.tag !== 'AST-0001') {
+    let seed = 0;
+    for (const ch of a.tag) seed = (seed * 31 + ch.charCodeAt(0)) >>> 0;
+    const f = 0.45 + (seed % 100) / 90;
+    const r10 = (n: number) => Math.round((n * f) / 10) * 10;
+    const prefix = a.tag.split('-')[0];
+    const ids = new Map<string, string>();
+    d.workOrders = d.workOrders.map((w, i) => ({
+      ...w, id: `WO-2026-${String(100 + ((seed + i * 7) % 800)).padStart(3, '0')}-${prefix}`, labor: r10(w.labor), parts: r10(w.parts), service: r10(w.service),
+      downtimeMin: Math.round((w.downtimeMin * f) / 15) * 15,
+    }));
+    SOURCE.workOrders.forEach((w, i) => ids.set(w.id, d!.workOrders[i].id));
+    // keep service requests pointing at this asset's work orders
+    d.serviceRequests = d.serviceRequests.map((sr) => ({ ...sr, workOrder: ids.get(sr.workOrder) ?? '' }));
+    d.lastYear = { cost: r10(d.lastYear.cost), downtimeMin: Math.round(d.lastYear.downtimeMin * f) };
+    d.sensors = [];
+    // other assets build their PM list from their own maintenance plan
+    delete d.pm;
+    d.pmLastYear = 0;
+    d.overview = { serialNumber: a.serialNumber ?? `SN-${2020 + (seed % 5)}-${String(seed % 100000).padStart(5, '0')}`, warrantyYears: 5, amcVendor: AMC_VENDORS[a.category] ?? SAMPLE_VENDORS[2] };
+    // parts lines follow this asset's work orders and their scaled parts cost
+    const partsOf = new Map(d.workOrders.map((w) => [w.id, w.parts]));
+    d.partsUsage = d.partsUsage.map((u) => ({ ...u, wo: ids.get(u.wo) ?? u.wo, unitCost: Math.max(1, Math.round(u.unitCost * f)) }));
+    for (const [wo, target] of partsOf) {
+      const lines = d.partsUsage.filter((u) => u.wo === wo);
+      if (!lines.length) continue;
+      const diff = target - lines.reduce((t, u) => t + u.qty * u.unitCost, 0);
+      const sundries = lines.find((u) => u.partNo === 'SP-00001');
+      if (sundries && sundries.unitCost + diff >= 0) sundries.unitCost += diff;
+      else if (diff > 0) d.partsUsage.push({ wo, date: lines[0].date, partNo: 'SP-00001', qty: 1, unitCost: diff });
+    }
+  }
+  applyDatasetWorkOrders(a, d, base);
+  STORE.set(a.tag, d);
+  return d;
+}
+
+/**
+ * The asset's work-order history = its work orders in the shared dataset (same codes, dates, assignees and priorities as the Maintenance
+ * module). The recorded history above only supplies the detail fields (root cause, downtime, parts lines) of a matching type and status.
+ */
+function applyDatasetWorkOrders(a: AssetRecord, d: MaintenanceData, templates: WorkOrder[]): void {
+  const own = SAMPLE_WORK_ORDERS.filter((w) => w.assetTag === a.tag);
+  if (!templates.length) return;
+  if (!own.length) {
+    // no work orders in the dataset for this asset: no recorded history either
+    d.workOrders = [];
+    d.serviceRequests = [];
+    d.partsUsage = [];
+    d.lastYear = { cost: 0, downtimeMin: 0 };
+    d.lastMonthOpen = 0;
+    return;
+  }
+  const ids = new Map<string, string>();
+  const used = new Set<number>();
+  const mapped: WorkOrder[] = own.map((w) => {
+    const type: WoType = w.kind === 'Predictive' ? 'Inspection' : w.kind;
+    const status: WoStatus = w.status === 'Completed' ? 'Completed' : w.status === 'In Progress' ? 'In Progress' : 'Scheduled';
+    let ti = templates.findIndex((t, i) => !used.has(i) && t.type === type && t.status === status);
+    if (ti < 0) ti = templates.findIndex((t) => t.type === type && t.status === status);
+    if (ti < 0) ti = 0;
+    used.add(ti);
+    const t = templates[ti];
+    const done = status === 'Completed';
+    const labor = done ? Math.round((w.cost * 0.4) / 100) * 100 : 0;
+    const parts = done ? Math.round((w.cost * 0.45) / 100) * 100 : 0;
+    const out: WorkOrder = {
+      ...t, id: w.code, date: done ? (w.completed ?? w.due) : w.due, type, description: w.title, status, technician: w.assignee,
+      labor, parts, service: done ? w.cost - labor - parts : 0,
+      priority: status === 'Completed' ? undefined : w.priority === 'Critical' ? 'High' : (w.priority as 'High' | 'Medium' | 'Low'),
+    };
+    if (!done) { out.downtimeMin = 0; out.reason = ''; delete out.rootCause; delete out.resolution; delete out.nextAction; }
+    return out;
+  });
+  templates.forEach((t, i) => ids.set(t.id, mapped[used.has(i) ? [...used].indexOf(i) : -1]?.id ?? ''));
+  d.workOrders = mapped;
+  d.serviceRequests = d.serviceRequests.map((sr) => ({ ...sr, workOrder: ids.get(sr.workOrder) || '' }));
+  d.partsUsage = d.partsUsage.filter((u) => ids.get(u.wo)).map((u) => ({ ...u, wo: ids.get(u.wo) as string }));
+  // each completed work order's parts lines must add up to its parts cost
+  for (const w of mapped) {
+    const lines = d.partsUsage.filter((u) => u.wo === w.id);
+    const diff = w.parts - lines.reduce((t, u) => t + u.qty * u.unitCost, 0);
+    if (!lines.length && w.parts > 0) d.partsUsage.push({ wo: w.id, date: w.date, partNo: 'SP-00001', qty: 1, unitCost: w.parts });
+    else if (lines.length && diff !== 0) {
+      const l = lines.find((u) => u.partNo === 'SP-00001' && u.unitCost + diff >= 0);
+      if (l) l.unitCost += diff;
+      else d.partsUsage.push({ wo: w.id, date: lines[0].date, partNo: 'SP-00001', qty: 1, unitCost: diff });
+    }
+  }
 }
 
 @Component({
@@ -190,21 +294,8 @@ export class AssetMaintenance implements OnDestroy {
   readonly pageSizes = [10, 25, 50];
   readonly Math = Math;
 
-  asset: AssetRecord = blankAssetRecord();
-  /** The asset's records from the Maintenance service and the Asset API (empty until loaded). */
-  data: MaintenanceData = emptyMaintenanceData(this.asset);
-  loading = false;
-  /** Sources that could not be loaded; the rest of the page still shows. */
-  loadError = '';
-  /** Asset registration id in the Asset API (service requests are kept against it). */
-  registrationId = '';
-  private loadSub?: Subscription;
-  /** Tag whose records are loaded (or loading). */
-  private loadedTag = '';
-  /** ?wo= work order to open once the records are in. */
-  private pendingWo = '';
-  private readonly api = inject(MaintenanceApiService);
-  private readonly lookup = inject(AssetLookupService);
+  asset: AssetRecord = findAsset('AST-0001') ?? ASSET_RECORDS[0];
+  data: MaintenanceData = dataFor(this.asset);
   health: number | null = null;
   plan: MaintenanceTask[] = [];
   tab: Tab = 'overview';
@@ -220,8 +311,8 @@ export class AssetMaintenance implements OnDestroy {
 
   // Period: whole year by default; the date range narrows everything on the Costs tab
   period: 'year' | 'quarter' | 'h1' | 'custom' = 'year';
-  fromDate = `${YEAR}-01-01`;
-  toDate = `${YEAR}-12-31`;
+  fromDate = `${SOURCE.year}-01-01`;
+  toDate = `${SOURCE.year}-12-31`;
   rangeOpen = false;
   costChartRange: 'year' | 'h2' = 'year';
   downChartRange: 'year' | 'h2' = 'year';
@@ -250,73 +341,27 @@ export class AssetMaintenance implements OnDestroy {
   private readonly router = inject(Router);
 
   constructor() {
-    // ?tag=<asset tag> opens an asset (the asset detail tabs pass it)
+    // ?tag=AST-0001 opens an asset (the asset detail tabs pass it)
     inject(ActivatedRoute)
       .queryParamMap.pipe(takeUntilDestroyed(inject(DestroyRef)))
       .subscribe((p) => {
-        const tag = p.get('tag');
-        if (tag) this.openRegistered(tag);
+        this.setAsset(findAsset(p.get('tag')) ?? this.asset);
         // ?tab=costs opens a section directly
         const tab = p.get('tab') as Tab | null;
         if (tab && this.tabs.some((t) => t.key === tab)) this.tab = tab;
         // ?wo=WO-2026-081 opens that work order (from a service request)
         const wo = p.get('wo');
-        if (wo) {
-          if (this.loading || !this.data.workOrders.length) this.pendingWo = wo;
-          else this.showWorkOrder(wo);
-        }
+        if (wo) this.showWorkOrder(wo);
       });
   }
 
   ngOnDestroy(): void {
     clearTimeout(this.toastTimer);
-    this.loadSub?.unsubscribe();
-  }
-
-  /** Opens an asset from the Asset API by its tag. */
-  private openRegistered(tag: string): void {
-    this.lookup.byTag(tag).subscribe({
-      next: (item) => (item ? this.setAsset(toAssetRecord(item)) : this.showToast(`Asset ${tag} was not found.`)),
-      error: (err) => this.showToast(apiErrorMessage(err)),
-    });
-  }
-
-  /** (Re)loads the asset's maintenance records. */
-  reload(): void {
-    const a = this.asset;
-    this.loadedTag = a.tag;
-    this.loadSub?.unsubscribe();
-    this.loading = true;
-    this.loadError = '';
-    this.loadSub = this.api.load(a).subscribe({
-      next: (load) => {
-        if (this.asset.tag !== a.tag) return;
-        this.loading = false;
-        if (load.registration) {
-          this.registrationId = load.registration.assetRegistrationId;
-          this.asset = toAssetRecord(load.registration);
-        }
-        this.data = buildMaintenanceData(this.asset, load);
-        this.loadError = load.errors.length ? `Some records could not be loaded. ${load.errors.join(' · ')}` : '';
-        if (this.pendingWo) this.showWorkOrder(this.pendingWo);
-        this.pendingWo = '';
-      },
-      error: (err) => {
-        this.loading = false;
-        this.pendingWo = '';
-        this.loadError = apiErrorMessage(err);
-      },
-    });
   }
 
   private setAsset(a: AssetRecord): void {
-    // switching tabs (?tab=) keeps the loaded records
-    if (a.tag === this.loadedTag) return;
-    this.loadedTag = a.tag;
     this.asset = a;
-    this.data = emptyMaintenanceData(a);
-    this.registrationId = '';
-    this.reload();
+    this.data = dataFor(a);
     this.health = null;
     this.plan = [];
     this.commissioned = '';
@@ -821,8 +866,8 @@ export class AssetMaintenance implements OnDestroy {
   histStatus = '';
   histTech = '';
   histDowntimeOnly = false;
-  histFrom = `${YEAR - 1}-01-01`;
-  histTo = `${YEAR}-12-31`;
+  histFrom = `${SOURCE.year - 1}-01-01`;
+  histTo = `${SOURCE.year}-12-31`;
   histRangeOpen = false;
   histAdvOpen = false;
   histPageSize = 10;
@@ -832,8 +877,8 @@ export class AssetMaintenance implements OnDestroy {
   selectedWoId: string | null = null;
   panelOpen = true;
   detailTab: 'details' | 'tasks' | 'parts' | 'costs' | 'documents' = 'details';
-  histCostYear = YEAR;
-  histDownYear = YEAR;
+  histCostYear = SOURCE.year;
+  histDownYear = SOURCE.year;
   hoverDot: { w: WorkOrder; x: number } | null = null;
   hoverHistCost: number | null = null;
   hoverHistDown: number | null = null;
@@ -1003,18 +1048,18 @@ export class AssetMaintenance implements OnDestroy {
     return { points, path, area, ticks };
   }
 
-  /** Maintenance history: ticked rows, else every row matching the history filters. */
-  historyExportRequest = (): ExportRequest<WorkOrder> => ({
-    title: `Maintenance History - ${this.asset.tag}`,
-    fileBase: 'maintenance-history',
-    columns: [
-      { label: 'Date', key: 'date' }, { label: 'Work Order #', key: 'id' }, { label: 'Type', key: 'type' }, { label: 'Description', key: 'description' },
-      { label: 'Performed By', key: 'technician' }, { label: 'Downtime (min)', key: 'downtimeMin', align: 'right' },
-      { label: 'Cost (AED)', value: (w) => this.cost(w), align: 'right' }, { label: 'Status', key: 'status' },
-    ],
-    filters: { Asset: this.asset.tag, Search: this.histSearch.trim(), Type: this.histType, Status: this.histStatus, Technician: this.histTech, Selected: this.histChecked.size ? `${this.histChecked.size} rows` : '' },
-    rows: () => this.histRows.filter((w) => !this.histChecked.size || this.histChecked.has(w.id)),
-  });
+  exportHistory(): void {
+    this.menuOpen = '';
+    const rows = this.histRows
+      .filter((w) => !this.histChecked.size || this.histChecked.has(w.id))
+      .map((w, i) => ({
+        '#': i + 1, Date: w.date, 'Work Order #': w.id, Type: w.type, Description: w.description, 'Performed By': w.technician,
+        'Downtime (min)': w.downtimeMin, 'Cost (INR)': this.cost(w), Status: w.status,
+      }));
+    const book = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(book, XLSX.utils.json_to_sheet(rows), 'Maintenance History');
+    XLSX.writeFile(book, `${this.asset.tag}_Maintenance_History.xlsx`);
+  }
 
   // ===== Other tabs =====
 
@@ -1045,71 +1090,51 @@ export class AssetMaintenance implements OnDestroy {
     this.histRangeOpen = false;
   }
 
-  openWorkOrder(type: WoType | '' = ''): void {
+  openWorkOrder(type: WoType = 'Corrective'): void {
     this.menuOpen = '';
     this.woError = '';
-    this.woForm = { type: type as WoType, description: '', date: toIsoDate(TODAY), technician: '' };
+    this.woForm = { type, description: '', date: toIsoDate(TODAY), technician: SAMPLE_TECHNICIANS[0] ?? '' };
     this.pendingRequest = null;
   }
 
   saveWorkOrder(): void {
     const f = this.woForm;
     if (!f) return;
-    if (!f.type) return void (this.woError = 'Select the work order type.');
     if (!f.description.trim() || !f.date) return void (this.woError = 'Enter the description and the date.');
-    const head = `WO-${this.data.year}-`;
-    const n = Math.max(0, ...this.data.workOrders.filter((w) => w.id.startsWith(head)).map((w) => Number(w.id.split('-')[2]) || 0)) + 1;
-    const id = `${head}${String(n).padStart(3, '0')}`;
-    const technician = f.technician.trim() || this.api.user || '';
-    const pending = this.pendingRequest;
-    this.woSaving = true;
-    this.api.createWorkOrder(this.asset, { id, type: f.type, description: f.description.trim(), date: f.date, technician, priority: pending ? 'High' : 'Medium' }).subscribe({
-      next: (wo) => {
-        this.woSaving = false;
-        this.data.workOrders = [wo, ...this.data.workOrders];
-        this.woForm = null;
-        if (pending) {
-          this.srTab?.linkWorkOrder(pending, wo.id, technician);
-          this.pendingRequest = null;
-        }
-        this.logActivity(`${wo.id} created (${f.type})`, 'created');
-        this.showToast(`${wo.id} created for ${this.asset.tag}.`);
-      },
-      error: (err) => {
-        this.woSaving = false;
-        this.woError = apiErrorMessage(err, 'The work order could not be created.');
-      },
-    });
+    const n = Math.max(0, ...this.data.workOrders.map((w) => Number(w.id.split('-')[2]) || 0)) + 1;
+    const id = `WO-${this.data.year}-${String(n).padStart(3, '0')}`;
+    this.data.workOrders = [
+      { id, date: f.date, type: f.type, description: f.description.trim(), labor: 0, parts: 0, service: 0, downtimeMin: 0, reason: '', status: 'Open', technician: f.technician.trim() || CURRENT_USER },
+      ...this.data.workOrders,
+    ];
+    this.woForm = null;
+    if (this.pendingRequest) {
+      this.srTab?.linkWorkOrder(this.pendingRequest, id, f.technician.trim() || CURRENT_USER);
+      this.pendingRequest = null;
+    }
+    this.logActivity(`${id} created (${f.type})`, 'created');
+    this.showToast(`${id} created for ${this.asset.tag}.`);
   }
-
-  /** True while a new work order is being saved. */
-  woSaving = false;
 
   complete(w: WorkOrder): void {
+    w.status = 'Completed';
     this.menuOpen = '';
-    this.api.setWorkOrderStatus(w, 'Completed').subscribe({
-      next: () => {
-        w.status = 'Completed';
-        this.logActivity(`${w.id} marked as Completed`, 'done');
-        this.showToast(`${w.id} marked completed. Add its costs from the work order.`);
-      },
-      error: (err) => this.showToast(apiErrorMessage(err, `${w.id} could not be updated.`)),
-    });
+    this.logActivity(`${w.id} marked as Completed`, 'done');
+    this.showToast(`${w.id} marked completed. Add its costs from the work order.`);
   }
 
-  /** Costs & downtime table: ticked rows, else every row in the selected period. */
-  costsExportRequest = (): ExportRequest<WorkOrder> => ({
-    title: `Maintenance Costs - ${this.asset.tag}`,
-    fileBase: 'maintenance-costs',
-    columns: [
-      { label: 'Date', key: 'date' }, { label: 'Work Order #', key: 'id' }, { label: 'Type', key: 'type' }, { label: 'Description', key: 'description' },
-      { label: 'Cost (AED)', value: (w) => this.cost(w), align: 'right' }, { label: 'Labor Cost', key: 'labor', align: 'right' }, { label: 'Parts Cost', key: 'parts', align: 'right' },
-      { label: 'Service Cost', key: 'service', align: 'right' }, { label: 'Downtime (min)', key: 'downtimeMin', align: 'right' }, { label: 'Downtime Reason', key: 'reason' },
-      { label: 'Status', key: 'status' }, { label: 'Technician', key: 'technician' },
-    ],
-    filters: { Asset: this.asset.tag, From: this.fromDate, To: this.toDate, Search: this.search.trim(), Selected: this.checked.size ? `${this.checked.size} rows` : '' },
-    rows: () => this.detailRows.filter((w) => !this.checked.size || this.checked.has(w.id)),
-  });
+  export(kind: 'xlsx' | 'csv' = 'xlsx'): void {
+    this.menuOpen = '';
+    const rows = this.detailRows
+      .filter((w) => !this.checked.size || this.checked.has(w.id))
+      .map((w, i) => ({
+        '#': i + 1, Date: w.date, 'Work Order #': w.id, Type: w.type, Description: w.description, 'Cost (INR)': this.cost(w), 'Labor Cost': w.labor, 'Parts Cost': w.parts,
+        'Service Cost': w.service, 'Downtime (min)': w.downtimeMin, 'Downtime Reason': w.reason, Status: w.status, Technician: w.technician,
+      }));
+    const book = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(book, XLSX.utils.json_to_sheet(rows), 'Costs & Downtime');
+    XLSX.writeFile(book, `${this.asset.tag}_Maintenance_Costs.${kind}`, { bookType: kind });
+  }
 
   print(): void {
     this.menuOpen = '';

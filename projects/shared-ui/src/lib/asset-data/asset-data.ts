@@ -1,8 +1,11 @@
 /**
- * Shared asset types and helpers used by the Asset List and the asset detail tabs.
- * Asset records come from the Assets API.
+ * Shared asset sample data (DEMO MODE, derived from the shared sample dataset) used by the Asset List and the asset detail tabs
+ * (Relationships, Documents, Images, Status & Condition) until the Assets API is wired up.
+ * Per-asset detail data lives in asset-details/ (one JSON file per asset).
+ * Detail pages are opened with the asset tag in the query string, e.g. /assets/relationships?tag=AST-0001.
  */
 
+import { mockOnly, SAMPLE_ASSETS } from '../sample-data/sample-data';
 import { AirVent, BatteryCharging, Cctv, Cog, Fan, Flame, Forklift, Laptop, SolarPanel, Zap } from 'lucide-angular';
 
 export type AssetStatus = 'Active' | 'Under Maintenance' | 'In Repair' | 'Disposed' | 'In Storage' | 'Checked Out';
@@ -80,8 +83,34 @@ export const ASSET_TYPE_ICONS = {
   solar: SolarPanel,
 };
 
-/** Asset register; empty until loaded from the Assets API. */
-export const ASSET_RECORDS: AssetRecord[] = [];
+/**
+ * Every asset in the register. Shared, so pages see the same records.
+ * Each one has its detail data (documents, images, status & condition, relationships) in asset-details/<tag>.json.
+ */
+export const ASSET_RECORDS: AssetRecord[] = mockOnly(
+  () =>
+    SAMPLE_ASSETS.map((a) => ({
+      id: a.id,
+      name: a.name,
+      tag: a.tag,
+      category: a.category,
+      type: a.type,
+      site: a.siteName,
+      area: a.area,
+      custodian: a.custodian,
+      department: a.department,
+      status: a.status as AssetStatus,
+      criticality: a.criticality,
+      manufacturer: a.manufacturer,
+      model: a.model,
+      nextMaintenance: a.nextService || null,
+      icon: a.icon,
+      image: a.image,
+      serialNumber: a.serial,
+      purchaseDate: a.purchaseDate,
+    })),
+  [] as AssetRecord[],
+);
 
 export function findAsset(tag: string | null | undefined): AssetRecord | undefined {
   return tag ? ASSET_RECORDS.find((a) => a.tag === tag) : undefined;

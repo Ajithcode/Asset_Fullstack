@@ -1,0 +1,304 @@
+<div class="mk">
+  <mk-page-head [crumbs]="crumbs" [title]="text.title" [subtitle]="text.subtitle" [icon]="icons.Layers">
+    <button type="button" class="btn btn-primary" (click)="addCategory()"><lucide-icon [img]="icons.Plus" [size]="18" />Add Category</button>
+    <button type="button" class="btn btn-accent-outline" (click)="importInput.click()"><lucide-icon [img]="icons.Copy" [size]="17" />Import</button>
+    <input #importInput type="file" accept=".csv,text/csv" hidden (change)="importCsv($event)" />
+    <button type="button" class="btn btn-accent-outline" (click)="exportCsv()"><lucide-icon [img]="icons.Upload" [size]="17" />Export</button>
+    <button type="button" class="btn btn-accent-outline" (click)="openSettings()"><lucide-icon [img]="icons.Settings" [size]="17" />Settings</button>
+  </mk-page-head>
+
+  <div class="row" style="grid-template-columns: minmax(0, 1fr) minmax(0, 1fr)">
+    <!-- ===== Left: category table ===== -->
+    <section class="card list-card">
+      <h2 class="panel-title"><lucide-icon [img]="icons.List" [size]="24" />Item Categories ({{ categories().length }})</h2>
+
+      <div class="toolbar">
+        <label class="search">
+          <lucide-icon [img]="icons.Search" [size]="16" />
+          <input type="search" placeholder="Search category by name or code..." [ngModel]="search()" (ngModelChange)="setFilter('search', $event)" aria-label="Search categories" />
+        </label>
+        <button type="button" class="filter-btn" [class.on]="showMoreFilters()" (click)="showMoreFilters.set(!showMoreFilters())" aria-label="More filters" title="More filters"><lucide-icon [img]="icons.Funnel" [size]="18" /></button>
+        <select class="select-sm" [ngModel]="statusFilter()" (ngModelChange)="setFilter('status', $event)" aria-label="Status">
+          <option value="">All Status</option>
+          <option value="Active">Active</option>
+          <option value="Inactive">Inactive</option>
+        </select>
+      </div>
+      @if (showMoreFilters()) {
+        <div class="toolbar more-filters">
+          <div class="seg">
+            <button type="button" [class.on]="levelFilter() === ''" (click)="setLevel('')">All levels</button>
+            <button type="button" [class.on]="levelFilter() === 'top'" (click)="setLevel('top')">Top level</button>
+            <button type="button" [class.on]="levelFilter() === 'sub'" (click)="setLevel('sub')">Sub-categories</button>
+          </div>
+        </div>
+      }
+      @if (checked().size) {
+        <div class="bulk-bar">
+          <span><strong>{{ checked().size }}</strong> selected</span>
+          <button type="button" class="btn btn-sm btn-outline" (click)="setActiveForChecked(true)">Activate</button>
+          <button type="button" class="btn btn-sm btn-outline" (click)="setActiveForChecked(false)">Deactivate</button>
+          <button type="button" class="link" (click)="clearChecked()">Clear</button>
+        </div>
+      }
+
+      <div class="table-scroll">
+        <table class="tbl cat-tbl">
+          <thead>
+            <tr>
+              <th><input type="checkbox" [checked]="allPageChecked()" (change)="toggleAllOnPage()" aria-label="Select all on page" /></th>
+              <th></th>
+              <th>Category Code</th>
+              <th>Category Name</th>
+              <th>Description</th>
+              <th class="center">Items</th>
+              <th class="center">Status</th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (c of pageRows(); track c.code) {
+              <tr class="clickable" [class.selected]="c.code === selectedCode()" (click)="select(c)">
+                <td (click)="$event.stopPropagation()"><input type="checkbox" [checked]="checked().has(c.code)" (change)="toggleCheck(c.code)" [attr.aria-label]="'Select ' + c.code" /></td>
+                <td><lucide-icon [img]="iconOf(c.icon)" [size]="24" [style.color]="colorOf(c.icon)" /></td>
+                <td class="strong nowrap">{{ c.code }}</td>
+                <td class="strong">{{ c.name }}@if (c.parent) { <span class="cell-sub">in {{ parentName(c.parent) }}</span> }</td>
+                <td class="desc-cell">{{ c.description }}</td>
+                <td class="center strong">{{ num(c.items) }}</td>
+                <td class="center">
+                  <span class="status" [class]="'status status--' + (c.active ? 'green' : 'grey')">
+                    <lucide-icon [img]="c.active ? icons.CircleCheck : icons.Circle" [size]="14" />{{ c.active ? 'Active' : 'Inactive' }}
+                  </span>
+                </td>
+              </tr>
+            } @empty {
+              <tr><td colspan="7" class="empty">No categories match the current filters.</td></tr>
+            }
+          </tbody>
+        </table>
+      </div>
+
+      <div class="pager">
+        <span>{{ rangeLabel() }}</span>
+        <div class="pages">
+          <button type="button" [disabled]="currentPage() <= 1" (click)="goTo(currentPage() - 1)" aria-label="Previous page"><lucide-icon [img]="icons.ChevronLeft" [size]="15" /></button>
+          @for (n of pages(); track $index) {
+            @if (isNum(n)) { <button type="button" [class.on]="n === currentPage()" (click)="goTo(n)">{{ n }}</button> }
+            @else { <button type="button" disabled>…</button> }
+          }
+          <button type="button" [disabled]="currentPage() >= pageCount()" (click)="goTo(currentPage() + 1)" aria-label="Next page"><lucide-icon [img]="icons.ChevronRight" [size]="15" /></button>
+        </div>
+        <select class="select-sm" [ngModel]="pageSize()" (ngModelChange)="setPageSize($event)" aria-label="Rows per page">
+          @for (s of pageSizes; track s) { <option [ngValue]="s">{{ s }} per page</option> }
+        </select>
+      </div>
+    </section>
+
+    <!-- ===== Right: category details ===== -->
+    <section class="card detail-card">
+      <div class="between">
+        <h2 class="panel-title"><lucide-icon [img]="icons.Pencil" [size]="22" />{{ isNew() ? 'New Category' : 'Category Details – ' + (saved()?.name ?? '') }}</h2>
+        @if (saved(); as s) {
+          <div class="inline menu-anchor">
+            <span class="status" [class]="'status status--' + (s.active ? 'green' : 'grey')"><lucide-icon [img]="s.active ? icons.CircleCheck : icons.Circle" [size]="14" />{{ s.active ? 'Active' : 'Inactive' }}</span>
+            <button type="button" class="icon-btn" (click)="menuOpen.set(!menuOpen()); confirmDelete.set(false)" aria-label="Category actions"><lucide-icon [img]="icons.EllipsisVertical" [size]="20" /></button>
+            @if (menuOpen()) {
+              <div class="menu">
+                <button type="button" (click)="toggleActive()">{{ s.active ? 'Deactivate' : 'Activate' }}</button>
+                <button type="button" class="c-bad" (click)="confirmDelete.set(true); menuOpen.set(false)">Delete</button>
+              </div>
+            }
+          </div>
+        }
+      </div>
+      @if (confirmDelete() && saved(); as s) {
+        <div class="confirm">
+          Delete {{ s.name }}?@if (s.items) { {{ num(s.items) }} items will be left without a category. }
+          <button type="button" class="btn btn-sm btn-danger" (click)="deleteSelected()">Delete</button>
+          <button type="button" class="btn btn-sm btn-outline" (click)="confirmDelete.set(false)">Cancel</button>
+        </div>
+      }
+
+      <nav class="utabs" aria-label="Category detail sections">
+        @for (t of detailTabs; track t.key) {
+          <button type="button" class="utab" [class.active]="detailTab() === t.key" (click)="detailTab.set(t.key)"><lucide-icon [img]="t.icon" [size]="18" />{{ t.label }}</button>
+        }
+      </nav>
+
+      @switch (detailTab()) {
+        @case ('details') {
+          <div class="form-top">
+            <div class="icon-col">
+              <div class="icon-box"><lucide-icon [img]="iconOf(draft.icon)" [size]="72" [style.color]="colorOf(draft.icon)" /></div>
+              <button type="button" class="btn btn-sm btn-accent-outline" (click)="iconPickerOpen.set(!iconPickerOpen())">Change Icon</button>
+              @if (iconPickerOpen()) {
+                <div class="icon-picker" role="listbox" aria-label="Choose icon">
+                  @for (o of iconChoices; track o.key) {
+                    <button type="button" [class.on]="draft.icon === o.key" (click)="pickIcon(o.key)" [attr.aria-label]="o.key"><lucide-icon [img]="o.icon" [size]="20" [style.color]="o.color" /></button>
+                  }
+                </div>
+              }
+            </div>
+            <div class="form-grid cat-form">
+              <div class="field">
+                <label class="field-label"><span class="req">*</span>Category Code</label>
+                <input class="control" [(ngModel)]="draft.code" [class.invalid]="submitted() && errors().code" />
+                @if (submitted() && errors().code) { <span class="field-error">{{ errors().code }}</span> }
+              </div>
+              <div class="field">
+                <label class="field-label"><span class="req">*</span>Category Name</label>
+                <input class="control" [(ngModel)]="draft.name" [class.invalid]="submitted() && errors().name" />
+                @if (submitted() && errors().name) { <span class="field-error">{{ errors().name }}</span> }
+              </div>
+              <div class="field">
+                <label class="field-label">Parent Category</label>
+                <select class="control" [(ngModel)]="draft.parent">
+                  <option value="">-- None (Top Level) --</option>
+                  @for (p of parentOptions(); track p.code) { <option [value]="p.code">{{ p.name }} ({{ p.code }})</option> }
+                </select>
+              </div>
+              <div class="field">
+                <label class="field-label">Status</label>
+                <label class="switch toggle-row"><input type="checkbox" [(ngModel)]="draft.active" /><span class="track"></span>{{ draft.active ? 'Active' : 'Inactive' }}</label>
+              </div>
+              <div class="field span-2">
+                <label class="field-label">Description @if (requireDescription()) { <span class="req">*</span> }</label>
+                <textarea class="control" rows="3" [(ngModel)]="draft.description" [class.invalid]="submitted() && errors().description"></textarea>
+                @if (submitted() && errors().description) { <span class="field-error">{{ errors().description }}</span> }
+              </div>
+            </div>
+          </div>
+
+          <div class="info-cards">
+            <div class="sub-card">
+              <h3 class="mini-title"><lucide-icon [img]="icons.ChartLine" [size]="18" />Category Summary</h3>
+              <dl class="sum-list">
+                <dt>Total Items</dt><dd>{{ num(draft.items) }}</dd>
+                <dt>Active Items</dt><dd>{{ num(draft.items - draft.inactiveItems) }}</dd>
+                <dt>Inactive Items</dt><dd>{{ num(draft.inactiveItems) }}</dd>
+                <dt class="row-bad">Min Stock Alerts</dt><dd class="row-bad">{{ num(draft.minStockAlerts) }}</dd>
+                <dt class="row-warn">Reorder Items</dt><dd class="row-warn">{{ num(draft.reorderItems) }}</dd>
+              </dl>
+            </div>
+            <div class="sub-card">
+              <h3 class="mini-title"><lucide-icon [img]="icons.Link" [size]="18" />Linked Information</h3>
+              <div class="linked">
+                <button type="button" (click)="groupsOpen.set(!groupsOpen())"><span>Item Groups</span><strong>{{ draft.itemGroups.length }}</strong><lucide-icon [img]="groupsOpen() ? icons.ChevronDown : icons.ChevronRight" [size]="16" /></button>
+                @if (groupsOpen()) {
+                  <div class="chips group-chips">@for (g of draft.itemGroups; track g) { <span class="chip">{{ g }}</span> } @empty { <span class="muted">No groups</span> }</div>
+                }
+                <button type="button" (click)="detailTab.set('attributes')"><span>Attributes</span><strong>{{ draft.attributes.length }}</strong><lucide-icon [img]="icons.ChevronRight" [size]="16" /></button>
+                <button type="button" (click)="detailTab.set('settings')"><span>Default UoM</span><strong>{{ draft.defaultUom }}</strong><lucide-icon [img]="icons.ChevronRight" [size]="16" /></button>
+                <button type="button" (click)="detailTab.set('settings')"><span class="muted">GL Account (Optional)</span><strong class="small">{{ draft.glAccount || '–' }}</strong><lucide-icon [img]="icons.ChevronRight" [size]="16" /></button>
+              </div>
+            </div>
+          </div>
+        }
+        @case ('items') {
+          @if (saved(); as s) {
+            <div class="toolbar">
+              <label class="search">
+                <lucide-icon [img]="icons.Search" [size]="16" />
+                <input type="search" placeholder="Search assigned items..." [ngModel]="itemSearch()" (ngModelChange)="itemSearch.set($event); itemPage.set(1)" aria-label="Search assigned items" />
+              </label>
+              <span class="muted">{{ num(assignedFiltered().length) }} of {{ num(s.items) }} items</span>
+            </div>
+            <div class="table-scroll">
+              <table class="tbl tbl-compact">
+                <thead><tr><th>Item Code</th><th>Item Name</th><th>UoM</th><th class="num">Stock</th><th class="num">Reorder Lvl</th><th>Status</th></tr></thead>
+                <tbody>
+                  @for (i of itemRows(); track i.code) {
+                    <tr>
+                      <td class="strong">{{ i.code }}</td><td>{{ i.name }}</td><td>{{ i.uom }}</td>
+                      <td class="num" [class.c-bad]="i.stock < i.reorderLevel">{{ num(i.stock) }}</td><td class="num">{{ num(i.reorderLevel) }}</td>
+                      <td>
+                        @if (!i.active) { <span class="status status--grey">Inactive</span> }
+                        @else if (i.stock < i.reorderLevel) { <span class="status status--amber"><lucide-icon [img]="icons.TriangleAlert" [size]="13" />Reorder</span> }
+                        @else { <span class="status status--green">Active</span> }
+                      </td>
+                    </tr>
+                  } @empty { <tr><td colspan="6" class="empty">No items assigned to this category.</td></tr> }
+                </tbody>
+              </table>
+            </div>
+            <div class="pager">
+              <span>Page {{ itemPage() > itemPageCount() ? itemPageCount() : itemPage() }} of {{ itemPageCount() }}</span>
+              <div class="pages">
+                <button type="button" [disabled]="itemPage() <= 1" (click)="itemPage.set(itemPage() - 1)" aria-label="Previous page"><lucide-icon [img]="icons.ChevronLeft" [size]="15" /></button>
+                <button type="button" [disabled]="itemPage() >= itemPageCount()" (click)="itemPage.set(itemPage() + 1)" aria-label="Next page"><lucide-icon [img]="icons.ChevronRight" [size]="15" /></button>
+              </div>
+            </div>
+          } @else {
+            <p class="empty">Save the new category first – items can then be assigned to it.</p>
+          }
+        }
+        @case ('attributes') {
+          <p class="muted">Attributes are captured on every item in this category.</p>
+          <form class="inline" (ngSubmit)="addAttribute()">
+            <input class="control attr-input" name="attr" [(ngModel)]="newAttribute" placeholder="New attribute, e.g. Load Rating" />
+            <button type="submit" class="btn btn-sm btn-primary"><lucide-icon [img]="icons.Plus" [size]="15" />Add</button>
+          </form>
+          <div class="chips">
+            @for (a of draft.attributes; track a) {
+              <span class="chip">{{ a }}<button type="button" (click)="removeAttribute(a)" [attr.aria-label]="'Remove ' + a"><lucide-icon [img]="icons.X" [size]="13" /></button></span>
+            } @empty { <span class="muted">No attributes yet.</span> }
+          </div>
+        }
+        @case ('settings') {
+          <div class="form-grid">
+            <div class="field">
+              <label class="field-label">Default UoM</label>
+              <select class="control" [(ngModel)]="draft.defaultUom">@for (u of uoms; track u) { <option [value]="u">{{ u }}</option> }</select>
+            </div>
+            <div class="field">
+              <label class="field-label">GL Account (Optional)</label>
+              <select class="control" [(ngModel)]="draft.glAccount">
+                <option value="">None</option>
+                @for (g of glAccounts; track g) { <option [value]="g">{{ g }}</option> }
+              </select>
+            </div>
+            <label class="switch span-2"><input type="checkbox" [(ngModel)]="draft.trackBatch" /><span class="track"></span>Track batch / lot numbers</label>
+            <label class="switch span-2"><input type="checkbox" [(ngModel)]="draft.trackSerial" /><span class="track"></span>Track serial numbers</label>
+            <label class="switch span-2"><input type="checkbox" [(ngModel)]="draft.lowStockAlerts" /><span class="track"></span>Send low stock alerts for items in this category</label>
+          </div>
+        }
+      }
+
+      @if (detailTab() !== 'items') {
+        <div class="panel-foot">
+          @if (isDirty() && !isNew()) { <span class="muted grow">Unsaved changes</span> } @else { <span class="grow"></span> }
+          <button type="button" class="btn btn-outline" (click)="cancel()">Cancel</button>
+          <button type="button" class="btn btn-primary" (click)="save()">{{ isNew() ? 'Create Category' : 'Save' }}</button>
+        </div>
+      }
+    </section>
+  </div>
+</div>
+
+<!-- ===== Settings drawer ===== -->
+@if (settingsOpen()) {
+  <div class="backdrop" (click)="settingsOpen.set(false)"></div>
+  <aside class="drawer" role="dialog" aria-label="Category settings">
+    <div class="drawer-head">
+      <h2 class="grow">Item Category Settings</h2>
+      <button type="button" class="icon-btn" (click)="settingsOpen.set(false)" aria-label="Close"><lucide-icon [img]="icons.X" [size]="20" /></button>
+    </div>
+    <div class="drawer-body">
+      <div class="field">
+        <label class="field-label">Default rows per page</label>
+        <select class="control" [(ngModel)]="settingsDraft.pageSize">@for (s of pageSizes; track s) { <option [ngValue]="s">{{ s }} per page</option> }</select>
+      </div>
+      <div class="field">
+        <label class="field-label">Category code prefix</label>
+        <input class="control" [(ngModel)]="settingsDraft.codePrefix" />
+        <span class="field-hint">Pre-filled in the code field when you add a category.</span>
+      </div>
+      <label class="switch"><input type="checkbox" [(ngModel)]="settingsDraft.requireDescription" /><span class="track"></span>Description is mandatory</label>
+    </div>
+    <div class="drawer-foot">
+      <button type="button" class="btn btn-outline" (click)="settingsOpen.set(false)">Cancel</button>
+      <button type="button" class="btn btn-primary" (click)="saveSettings()">Save Settings</button>
+    </div>
+  </aside>
+}
+
+<mk-toast />

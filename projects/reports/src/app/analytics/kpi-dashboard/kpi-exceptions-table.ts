@@ -84,7 +84,7 @@ export class KpiExceptionsTable implements OnChanges {
     return STATUS_TONE[r.status];
   }
 
-  /** "Budget AED 1.72M" → "AED 1.72M" for the table column */
+  /** "Budget INR 1.72M" → "INR 1.72M" for the table column */
   targetValue(r: KpiState): string {
     return r.targetText.replace(/^(Budget|Target) /, '');
   }

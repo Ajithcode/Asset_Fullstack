@@ -15,44 +15,39 @@
     <button type="button" class="btn btn-outline" (click)="openRules()"><lucide-icon [img]="icons.Settings" [size]="17"></lucide-icon>Deduplication Rules</button>
   </div>
 
-  <!-- ===== Loading / load error ===== -->
-  <div *ngIf="loading" class="card panel load-state" role="status">Loading duplicate assets…</div>
-  <div *ngIf="loadError" class="card panel load-state load-state--error" role="alert">
-    <span class="grow">Could not load duplicate assets: {{ loadError }}</span>
-    <button type="button" class="btn btn-outline" (click)="load()"><lucide-icon [img]="icons.RefreshCw" [size]="15"></lucide-icon>Retry</button>
-  </div>
 
   <!-- ===== KPIs and settings ===== -->
   <div class="kpi-row">
     <div class="card kpi">
       <div class="kpi-top">
         <span class="kpi-icon kpi-icon--violet"><lucide-icon [img]="icons.Database" [size]="24"></lucide-icon></span>
-        <div><span class="kpi-label">Potential Duplicates</span><strong class="kpi-value">{{ allMembers.length }}</strong></div>
+        <div><span class="kpi-label">Potential Duplicates</span><strong class="kpi-value">{{ allMembers.length }}</strong>
+          <small class="muted" title="Duplicate records = duplicate pairs: each is compared with its group's primary">records in {{ groupTotal }} group{{ groupTotal === 1 ? '' : 's' }}</small></div>
       </div>
       <button type="button" class="btn btn-primary btn-block" [disabled]="scanning" (click)="scan()">
         <lucide-icon [img]="icons.RefreshCw" [size]="15" [class.spin]="scanning"></lucide-icon>{{ scanning ? 'Scanning…' : 'Scan for Duplicates' }}
       </button>
-      <small class="muted">Last scan {{ lastScan ? (lastScan | date: 'dd MMM yyyy, HH:mm') : 'never' }}</small>
+      <small class="muted">Last scan {{ lastScan | date: 'dd MMM yyyy, HH:mm' }}</small>
     </div>
     <div class="card kpi">
       <div class="kpi-top">
         <span class="kpi-icon kpi-icon--red"><lucide-icon [img]="icons.TriangleAlert" [size]="24"></lucide-icon></span>
         <div><span class="kpi-label">High Confidence</span><strong class="kpi-value c-high">{{ memberCount('High') }}</strong>
-          <small class="muted">Match score &ge; {{ rules.high }}%</small></div>
+          <small class="muted">pairs · Match score &ge; {{ rules.high }}%</small></div>
       </div>
     </div>
     <div class="card kpi">
       <div class="kpi-top">
         <span class="kpi-icon kpi-icon--amber"><lucide-icon [img]="icons.CircleDot" [size]="24"></lucide-icon></span>
         <div><span class="kpi-label">Medium Confidence</span><strong class="kpi-value c-medium">{{ memberCount('Medium') }}</strong>
-          <small class="muted">Match score {{ rules.medium }}% - {{ rules.high - 1 }}%</small></div>
+          <small class="muted">pairs · Match score {{ rules.medium }}% - {{ rules.high - 1 }}%</small></div>
       </div>
     </div>
     <div class="card kpi">
       <div class="kpi-top">
         <span class="kpi-icon kpi-icon--blue"><lucide-icon [img]="icons.Info" [size]="24"></lucide-icon></span>
         <div><span class="kpi-label">Low Confidence</span><strong class="kpi-value c-low">{{ memberCount('Low') }}</strong>
-          <small class="muted">Match score {{ rules.low }}% - {{ rules.medium - 1 }}%</small></div>
+          <small class="muted">pairs · Match score {{ rules.low }}% - {{ rules.medium - 1 }}%</small></div>
       </div>
     </div>
     <div class="card settings">
@@ -62,13 +57,32 @@
         <button type="button" class="link-btn link-btn--u" (click)="openRules()"><lucide-icon [img]="icons.Pencil" [size]="13"></lucide-icon>Edit</button>
       </div>
       <dl class="settings-list">
-        <dt>Matching Fields</dt><dd>{{ matchFieldLabels }}</dd>
+        <dt>Matching Criteria</dt>
+        <dd>
+          <ul class="crit-list">
+            <li *ngFor="let c of criteria" [title]="c.identifier ? 'Stable identifier (exact match)' : 'Similarity'">
+              <span class="grow">{{ c.label }}<span *ngIf="c.identifier" class="id-mark">ID</span></span>
+              <span class="crit-bar"><span [style.width.%]="c.share"></span></span><strong>{{ c.weight }}</strong>
+            </li>
+          </ul>
+        </dd>
         <dt>Match Threshold (High)</dt><dd>{{ rules.high }}% and above</dd>
         <dt>Match Threshold (Medium)</dt><dd>{{ rules.medium }}% - {{ rules.high - 1 }}%</dd>
         <dt>Match Threshold (Low)</dt><dd>{{ rules.low }}% - {{ rules.medium - 1 }}%</dd>
         <dt>Include Inactive Assets</dt><dd>{{ rules.includeInactive ? 'Yes' : 'No' }}</dd>
+        <dt>Auto-merge</dt><dd>{{ rules.autoMerge ? 'On: High confidence, non-production only' : 'Off (all merges reviewed)' }}</dd>
+        <dt>Production Assets</dt><dd class="prod-rule"><lucide-icon [img]="icons.Lock" [size]="13"></lucide-icon>Never auto-merged, even at 100% similarity</dd>
+        <dt>AI-assisted Detection</dt><dd><span class="p2-badge"><lucide-icon [img]="icons.Sparkles" [size]="12"></lucide-icon>P2</span> {{ rules.aiAssist ? 'Preview on' : 'Off' }}</dd>
       </dl>
     </div>
+  </div>
+
+  <!-- ===== Duplicate counts ===== -->
+  <div class="card count-defs" aria-label="Duplicate counts">
+    <div class="count-item"><strong>{{ groupTotal }}</strong><span>Duplicate Groups</span></div>
+    <div class="count-item"><strong>{{ pairTotal }}</strong><span>Duplicate Pairs</span></div>
+    <div class="count-item"><strong>{{ recordTotal }}</strong><span>Records Involved</span></div>
+    <div class="count-item"><strong>{{ afterMergeTotal }}</strong><span>Records After Merge</span></div>
   </div>
 
   <!-- ===== Duplicate assets ===== -->
@@ -77,7 +91,7 @@
       <lucide-icon class="head-icon" [img]="icons.Filter" [size]="22"></lucide-icon>
       <h2 id="mg-dup-title">Duplicate Assets</h2>
       <div class="chips" role="group" aria-label="Confidence">
-        <button type="button" class="chip chip--all" [class.is-on]="level === ''" (click)="setLevel('')"><span class="dot"></span>All ({{ groupCount('') }})</button>
+        <button type="button" class="chip chip--all" [class.is-on]="level === ''" (click)="setLevel('')" title="Counts are duplicate groups"><span class="dot"></span>All Groups ({{ groupCount('') }})</button>
         <button type="button" class="chip chip--high" [class.is-on]="level === 'High'" (click)="setLevel('High')"><span class="dot"></span>High ({{ groupCount('High') }})</button>
         <button type="button" class="chip chip--medium" [class.is-on]="level === 'Medium'" (click)="setLevel('Medium')"><span class="dot"></span>Medium ({{ groupCount('Medium') }})</button>
         <button type="button" class="chip chip--low" [class.is-on]="level === 'Low'" (click)="setLevel('Low')"><span class="dot"></span>Low ({{ groupCount('Low') }})</button>
@@ -88,13 +102,13 @@
         <input type="search" [(ngModel)]="search" (ngModelChange)="onFilterChange()" placeholder="Search assets..." aria-label="Search assets" />
       </label>
       <select class="control control--sm" [(ngModel)]="categoryFilter" (ngModelChange)="onFilterChange()" aria-label="Category">
-        <option value="">Select Category</option><option *ngFor="let c of categories" [value]="c">{{ c }}</option>
+        <option value="">All Categories</option><option *ngFor="let c of categories" [value]="c">{{ c }}</option>
       </select>
       <select class="control control--sm" [(ngModel)]="siteFilter" (ngModelChange)="onFilterChange()" aria-label="Location">
-        <option value="">Select Location</option><option *ngFor="let s of sites" [value]="s">{{ s }}</option>
+        <option value="">All Locations</option><option *ngFor="let s of sites" [value]="s">{{ s }}</option>
       </select>
       <select class="control control--sm" [(ngModel)]="statusFilter" (ngModelChange)="onFilterChange()" aria-label="Status">
-        <option value="">Select Status</option><option *ngFor="let s of statuses" [value]="s">{{ s }}</option>
+        <option value="">All Status</option><option *ngFor="let s of statuses" [value]="s">{{ s }}</option>
       </select>
       <app-export-menu [source]="exportRequest" [small]="true" />
 <div class="menu-wrap">
@@ -113,24 +127,29 @@
         <thead>
           <tr>
             <th><input type="checkbox" [checked]="allPageChecked" (change)="toggleAll($any($event.target).checked)" aria-label="Select all on this page" /></th>
-            <th>#</th><th>Asset Name</th><th>Asset Type</th><th>Model</th><th>Serial Number</th><th>Category</th><th>Location</th><th>Status</th>
-            <th class="center">Match Score</th><th class="center">Potential Duplicates</th><th>Last Modified</th><th class="center">Actions</th>
+            <th>#</th><th>Duplicate Group</th><th>Asset Name <small class="th-sub">(Primary Asset)</small></th><th>Asset Type</th><th>Model</th><th>Serial Number</th><th>Category</th><th>Location</th><th>Status</th>
+            <th class="center">Match Score</th><th>Matching Fields</th><th class="center">Potential Duplicates <small class="th-sub">(Duplicate Assets)</small></th><th>Last Modified</th><th>Merge Status</th><th class="center">Actions</th>
           </tr>
         </thead>
         <tbody>
           <tr *ngFor="let g of pageRows; let i = index" [class.is-current]="g.primary.tag === reviewKey">
             <td><input type="checkbox" [checked]="checked.has(g.primary.tag)" (change)="toggleRow(g.primary.tag, $any($event.target).checked)" [attr.aria-label]="'Select ' + g.primary.tag" /></td>
             <td>{{ rowNumber(i) }}</td>
-            <td><strong class="asset-name">{{ g.primary.name }}</strong><small class="muted block">{{ g.primary.tag }}</small></td>
+            <td class="nowrap"><strong>{{ groupId(g) }}</strong><small class="muted block">{{ g.members.length + 1 }} records</small></td>
+            <td><strong class="asset-name">{{ g.primary.name }}</strong><small class="muted block">{{ g.primary.tag }}
+              <span *ngIf="groupIsProduction(g)" class="prod-chip" title="Production asset: never auto-merged"><lucide-icon [img]="icons.Lock" [size]="10"></lucide-icon>Production</span></small></td>
             <td>{{ g.primary.type }}</td>
             <td>{{ g.primary.model || '-' }}</td>
             <td class="nowrap">{{ g.primary.serialNumber || '-' }}</td>
             <td>{{ g.primary.category }}</td>
             <td>{{ g.primary.location }}</td>
             <td><span class="status" [ngClass]="'status--' + (g.primary.status === 'Active' ? 'good' : g.primary.status === 'Disposed' ? 'bad' : 'warn')"><span class="dot"></span>{{ g.primary.status }}</span></td>
-            <td class="center"><span class="score" [ngClass]="'score--' + scoreTone(g.maxScore)">{{ g.maxScore }}%</span></td>
-            <td class="center">{{ g.members.length }}</td>
+            <td class="center"><span class="score" [ngClass]="'score--' + scoreTone(g.maxScore)">{{ g.maxScore }}%</span><small class="muted block">{{ confidenceOf(g.maxScore) }}</small></td>
+            <td><span class="mf-list"><span *ngFor="let m of matchingFields(g)" class="mf-chip">{{ m }}</span><span *ngIf="!matchingFields(g).length" class="muted">-</span>
+              <span *ngIf="aiAssisted(g)" class="p2-badge" title="Found by AI-assisted fuzzy matching (P2 preview)"><lucide-icon [img]="icons.Sparkles" [size]="11"></lucide-icon>AI</span></span></td>
+            <td class="center">{{ g.members.length }}<small class="muted block dup-tags">{{ g.members.length > 2 ? g.members[0].rec.tag + ' +' + (g.members.length - 1) : g.members.length === 2 ? g.members[0].rec.tag + ', ' + g.members[1].rec.tag : g.members[0].rec.tag }}</small></td>
             <td class="nowrap">{{ g.primary.lastModified ? (g.primary.lastModified | date: 'dd MMM yyyy') : '-' }}</td>
+            <td class="nowrap"><span class="status" [ngClass]="'status--' + mergeStatusTone(mergeStatus(g))"><span class="dot"></span>{{ mergeStatus(g) }}</span></td>
             <td class="nowrap center">
               <button type="button" class="btn btn-outline btn-xs" (click)="openReview(g)">Review</button>
               <span class="menu-wrap">
@@ -144,7 +163,7 @@
               </span>
             </td>
           </tr>
-          <tr *ngIf="!pageRows.length"><td colspan="13" class="empty">{{ groups.length ? 'No duplicates match the filters.' : 'No duplicates found. Run a scan after importing assets.' }}</td></tr>
+          <tr *ngIf="!pageRows.length"><td colspan="16" class="empty">{{ groups.length ? 'No duplicates match the filters.' : 'No duplicates found. Run a scan after importing assets.' }}</td></tr>
         </tbody>
       </table>
     </div>
@@ -168,9 +187,32 @@
   <section id="merge-panel" class="card panel" aria-labelledby="mg-merge-title">
     <h2 id="mg-merge-title" class="with-icon"><lucide-icon class="head-icon" [img]="icons.GitMerge" [size]="22"></lucide-icon>Merge Assets</h2>
 
+    <!-- Workflow: Detection → Comparison → Conflict Resolution → Impact Preview → Approval → Merge → History Preservation -->
+    <ol class="wf-steps" aria-label="Merge workflow">
+      <li *ngFor="let s of workflow; let i = index" [ngClass]="'wf--' + (stepState(i) || 'todo')">
+        <button type="button" class="wf-btn" [disabled]="!reviewGroup || i < 1 || i > wfReach || i > 4" (click)="goWf(i)" [attr.aria-current]="stepState(i) === 'current' ? 'step' : null">
+          <span class="wf-dot"><lucide-icon *ngIf="stepState(i) === 'done'; else wfNum" [img]="icons.CircleCheck" [size]="14"></lucide-icon><ng-template #wfNum>{{ i + 1 }}</ng-template></span>
+          <span class="wf-label">{{ s }}</span>
+        </button>
+      </li>
+    </ol>
+
+    <div *ngIf="lastMerge" class="hist-banner" role="status">
+      <lucide-icon [img]="icons.History" [size]="18"></lucide-icon>
+      <div class="grow">
+        <strong>History preserved:</strong> {{ lastMerge.merged.join(', ') }} merged into {{ lastMerge.primary }} (approved by {{ lastMerge.approvedBy }}).
+        <span class="muted block">Re-linked: <ng-container *ngFor="let p of lastMerge.preserved; let last = last">{{ p.label }} {{ p.count }}{{ last ? '' : ' · ' }}</ng-container>. Retired IDs stay searchable as aliases of {{ lastMerge.primary }}; nothing is deleted.</span>
+      </div>
+      <button type="button" class="icon-btn icon-btn--sm" (click)="lastMerge = null" aria-label="Close"><lucide-icon [img]="icons.X" [size]="15"></lucide-icon></button>
+    </div>
+
     <p *ngIf="!reviewGroup" class="empty">Choose Review on a duplicate to compare and merge it.</p>
 
     <ng-container *ngIf="reviewGroup">
+      <div *ngIf="reviewIsProduction" class="prod-note">
+        <lucide-icon [img]="icons.Lock" [size]="16"></lucide-icon>
+        <span><strong>Production asset in this group.</strong> Auto-merge is disabled for production assets, even at high similarity: the merge needs field review, an impact preview and an authorized approval.</span>
+      </div>
       <div class="merge-grid">
         <article *ngFor="let r of cards; let n = index" class="merge-card" [class.merge-card--keep]="n === 0" [class.merge-card--dup]="n > 0">
           <header class="mc-head">
@@ -216,6 +258,7 @@
             <div><strong>{{ cards[0]?.tag }}</strong><span>{{ merged('name') }}</span></div>
           </div>
           <dl class="mc-fields mc-fields--result">
+            <dt>Internal Asset ID (UUID)</dt><dd><span class="val uuid">{{ internalId(cards[0]?.tag || '') }}</span></dd>
             <ng-container *ngFor="let f of mergeFields">
               <dt>{{ f.label }}</dt>
               <dd>
@@ -224,11 +267,68 @@
               </dd>
             </ng-container>
             <dt>Related Duplicates</dt><dd><span class="val">{{ mergeCount }} asset{{ mergeCount === 1 ? '' : 's' }} will be merged</span></dd>
+            <dt>Retired Asset IDs</dt><dd><span class="val">{{ mergeTags.length > 1 ? 'Kept as aliases' : '-' }}</span></dd>
             <dt>Merge Reason</dt><dd><span class="val">Duplicate records</span></dd>
-            <dt>Merged By</dt><dd><span class="val">{{ currentUser || '—' }}</span></dd>
+            <dt>Merged By</dt><dd><span class="val">Demo Admin</span></dd>
             <dt>Merge Date</dt><dd><span class="val">{{ nowLabel }}</span></dd>
           </dl>
         </article>
+      </div>
+
+      <!-- Step 3: Field Conflict Resolution -->
+      <div *ngIf="wf === 2" class="wf-panel">
+        <h3>Field Conflict Resolution <span class="muted">· {{ conflicts.length - unresolvedCount }} of {{ conflicts.length }} resolved</span></h3>
+        <p *ngIf="!conflicts.length" class="muted">No conflicting values: the records agree on every compared field.</p>
+        <table *ngIf="conflicts.length" class="grid-table grid-table--sm">
+          <thead><tr><th>Field</th><th *ngFor="let r of cards">{{ r.tag }}{{ r.tag === primaryTag ? ' (Primary)' : '' }}</th><th>Value Kept</th><th>Status</th></tr></thead>
+          <tbody>
+            <tr *ngFor="let f of conflicts">
+              <td class="nowrap">{{ f.label }}</td>
+              <td *ngFor="let r of cards"><button type="button" class="pick-btn" [class.is-on]="isChosen(r, f.key)" [disabled]="!value(r, f.key)" (click)="use(r, f.key)">{{ display(r, f.key) }}</button></td>
+              <td>{{ merged(f.key) }} <small class="muted block">from {{ chosenSource(f.key) }}</small></td>
+              <td><span class="status" [ngClass]="resolved.has(f.key) ? 'status--good' : 'status--warn'"><span class="dot"></span>{{ resolved.has(f.key) ? 'Resolved' : 'Open' }}</span></td>
+            </tr>
+          </tbody>
+        </table>
+        <div class="wf-actions">
+          <button *ngIf="unresolvedCount" type="button" class="btn btn-outline" (click)="acceptConflicts()">Accept Current Values ({{ unresolvedCount }})</button>
+          <button type="button" class="btn btn-primary" [disabled]="unresolvedCount > 0" (click)="toImpact()">Next: Impact Preview<lucide-icon [img]="icons.ArrowRight" [size]="15"></lucide-icon></button>
+        </div>
+      </div>
+
+      <!-- Step 4: Impact Preview -->
+      <div *ngIf="wf === 3" class="wf-panel">
+        <h3>Impact Preview <span class="muted">· {{ impactTotal }} linked records re-linked to {{ cards[0]?.tag }}</span></h3>
+        <p class="muted">Nothing is deleted: history owned by other modules is re-pointed from the merged records to the kept asset and stays read-only in its owner module.</p>
+        <table class="grid-table grid-table--sm">
+          <thead><tr><th>Linked Data</th><th>Owner Module</th><th class="center">On Merged Records</th><th class="center">Already on {{ cards[0]?.tag }}</th><th class="center">After Merge</th><th>Action</th></tr></thead>
+          <tbody>
+            <tr *ngFor="let row of impactRows">
+              <td>{{ row.label }}</td><td class="muted">{{ row.owner }}</td>
+              <td class="center"><strong>{{ row.onDuplicates }}</strong></td><td class="center">{{ row.onPrimary }}</td><td class="center">{{ row.onDuplicates + row.onPrimary }}</td>
+              <td><span class="status" [ngClass]="row.onDuplicates ? 'status--good' : 'status--muted'"><span class="dot"></span>{{ row.onDuplicates ? 'Re-link & preserve' : 'Nothing to move' }}</span></td>
+            </tr>
+          </tbody>
+        </table>
+        <div class="wf-actions"><button type="button" class="btn btn-primary" (click)="toApproval()">Next: Request Approval<lucide-icon [img]="icons.ArrowRight" [size]="15"></lucide-icon></button></div>
+      </div>
+
+      <!-- Step 5: Authorized Approval -->
+      <div *ngIf="wf >= 4" class="wf-panel">
+        <h3>Authorized Approval</h3>
+        <div *ngIf="!approved; else approvedLine" class="approve-row">
+          <label class="field"><span class="field-label">Approver</span>
+            <select class="control" [(ngModel)]="approver" aria-label="Approver"><option value="">Select approver</option><option *ngFor="let a of approvers" [value]="a">{{ a }}</option></select>
+          </label>
+          <label class="field grow"><span class="field-label">Approval Comment</span>
+            <input class="control" [(ngModel)]="approvalNote" maxlength="200" placeholder="Optional" />
+          </label>
+          <button type="button" class="btn btn-primary" (click)="approve()"><lucide-icon [img]="icons.ShieldCheck" [size]="15"></lucide-icon>Approve Merge</button>
+        </div>
+        <ng-template #approvedLine>
+          <p class="approved-line"><lucide-icon [img]="icons.ShieldCheck" [size]="16"></lucide-icon>Approved by {{ approver }}{{ approvalNote ? ' · ' + approvalNote : '' }}. You can now merge.</p>
+        </ng-template>
+        <small class="muted">Only asset data stewards / asset managers can approve. Requested by Demo Admin.</small>
       </div>
 
       <div class="merge-foot">
@@ -238,7 +338,8 @@
           <small class="counter">{{ notes.length }}/500</small>
         </label>
         <button type="button" class="btn btn-outline btn-lg" (click)="cancelMerge()">Cancel</button>
-        <button type="button" class="btn btn-primary btn-lg" [disabled]="mergeCount < 1 || saving" (click)="askMerge()"><lucide-icon [img]="icons.GitMerge" [size]="17"></lucide-icon>{{ saving ? 'Merging…' : 'Merge Assets' }}</button>
+        <button *ngIf="wf === 1" type="button" class="btn btn-outline btn-lg" [disabled]="mergeCount < 1" (click)="toConflicts()">Next: Resolve Conflicts<lucide-icon [img]="icons.ArrowRight" [size]="16"></lucide-icon></button>
+        <button type="button" class="btn btn-primary btn-lg" [disabled]="mergeCount < 1 || !approved" [title]="approved ? 'Merge the records' : 'Needs an authorized approval (step 5)'" (click)="askMerge()"><lucide-icon [img]="icons.GitMerge" [size]="17"></lucide-icon>Merge Assets</button>
       </div>
     </ng-container>
 
@@ -247,7 +348,8 @@
       <ul>
         <li *ngFor="let m of mergeLog.slice(0, 5)">
           <strong>{{ m.merged.join(', ') }}</strong> merged into <strong>{{ m.primary }}</strong>
-          <span class="muted">· {{ m.at | date: 'dd MMM yyyy, HH:mm' }} by {{ m.by }}{{ m.notes ? ' · ' + m.notes : '' }}</span>
+          <span class="muted">· {{ m.at | date: 'dd MMM yyyy, HH:mm' }} by {{ m.by }}, approved by {{ m.approvedBy }}{{ m.notes ? ' · ' + m.notes : '' }}</span>
+          <span class="muted block">History preserved: {{ m.preserved.length }} data types re-linked; retired IDs kept as aliases.</span>
         </li>
       </ul>
     </div>
@@ -262,10 +364,11 @@
     <div class="modal-body">
       <p><strong>{{ cards[0]?.tag }}</strong> is kept with the values shown in the merged result. These records are removed:</p>
       <ul><li *ngFor="let r of cards.slice(1)">{{ r.tag }} · {{ r.name }} <span class="muted">({{ r.source }})</span></li></ul>
+      <p class="muted">Approved by {{ approver }}. {{ impactTotal }} linked records (work orders, inspections, location / assignment history, documents, financial and ERP references…) are re-linked to {{ cards[0]?.tag }}; the removed IDs are kept as aliases in the audit history.</p>
     </div>
     <div class="modal-foot">
       <button type="button" class="btn btn-outline" (click)="confirmOpen = false">Cancel</button>
-      <button type="button" class="btn btn-primary" [disabled]="saving" (click)="merge()">Merge Assets</button>
+      <button type="button" class="btn btn-primary" (click)="merge()">Merge Assets</button>
     </div>
   </div>
 </div>
@@ -276,13 +379,15 @@
     <div class="modal-head"><h2 id="mg-rules-title">Deduplication Rules</h2>
       <button type="button" class="icon-btn" (click)="rulesForm = null" aria-label="Close"><lucide-icon [img]="icons.X" [size]="18"></lucide-icon></button></div>
     <form class="modal-body" (ngSubmit)="saveRules()">
-      <div class="field"><span class="field-label">Matching Fields</span>
-        <div class="checks">
-          <label *ngFor="let m of matchFields" class="chip-check">
-            <input type="checkbox" [checked]="f.fields.includes(m.key)" (change)="toggleRuleField(m.key, $any($event.target).checked)" />{{ m.label }}
+      <div class="field"><span class="field-label">Matching Criteria &amp; Weights</span>
+        <div class="crit-edit">
+          <label *ngFor="let m of matchFields" class="crit-row" [title]="m.hint">
+            <input type="checkbox" [checked]="f.fields.includes(m.key)" (change)="toggleRuleField(m.key, $any($event.target).checked)" />
+            <span class="grow">{{ m.label }}<span *ngIf="m.identifier" class="id-mark">ID</span></span>
+            <input type="number" class="control control--xs" [(ngModel)]="f.weights[m.key]" [name]="'w-' + m.key" min="0" max="100" [disabled]="!f.fields.includes(m.key)" [attr.aria-label]="'Weight of ' + m.label" />
           </label>
         </div>
-        <small class="muted">Serial numbers must match exactly; a missing serial number counts as half a match.</small>
+        <small class="muted">Identifiers (ID) must match exactly. A value missing on either record is left out, not counted as a mismatch. Without a matching identifier a pair is never High confidence.</small>
       </div>
       <div class="grid-3">
         <label class="field"><span class="field-label">High (%)</span><input type="number" class="control" [(ngModel)]="f.high" name="high" min="2" max="100" /></label>
@@ -290,6 +395,9 @@
         <label class="field"><span class="field-label">Low (%)</span><input type="number" class="control" [(ngModel)]="f.low" name="low" min="1" max="98" /></label>
       </div>
       <label class="check-row"><input type="checkbox" [(ngModel)]="f.includeInactive" name="includeInactive" />Include inactive (disposed) assets</label>
+      <label class="check-row"><input type="checkbox" [(ngModel)]="f.autoMerge" name="autoMerge" />Allow auto-merge of High confidence groups</label>
+      <small class="muted prod-rule"><lucide-icon [img]="icons.Lock" [size]="12"></lucide-icon>Production assets are never auto-merged, even at high similarity; they always need review and approval.</small>
+      <label class="check-row"><input type="checkbox" [(ngModel)]="f.aiAssist" name="aiAssist" />AI-assisted detection <span class="p2-badge"><lucide-icon [img]="icons.Sparkles" [size]="11"></lucide-icon>P2</span></label>
       <p *ngIf="rulesError" class="form-error" role="alert">{{ rulesError }}</p>
       <div class="modal-foot modal-foot--form">
         <button type="button" class="btn btn-outline" (click)="rulesForm = null">Cancel</button>

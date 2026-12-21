@@ -87,12 +87,6 @@
   line-height: 1.1;
 }
 
-.acl-kpi-range {
-  font-size: 11px;
-  color: var(--sc-text-muted);
-  opacity: 0.8;
-}
-
 .acl-kpi-label {
   font-size: 0.75rem;
   color: var(--sc-text-muted);

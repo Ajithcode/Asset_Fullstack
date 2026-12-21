@@ -1,7 +1,7 @@
 import { Component, computed, effect, inject, signal, untracked } from '@angular/core';
 import { McBreadcrumb } from '../mc-breadcrumb/mc-breadcrumb';
 import { FormsModule } from '@angular/forms';
-import { SiteScopeService, siteIdOf } from 'shared-ui';
+import { SiteScopeService, siteIdOf, mockOnly, shellDates, shellDateText, shellAlign } from 'shared-ui';
 import { RowMenu } from '../row-menu/row-menu';
 
 type CStatus = 'In Custody' | 'Pending Handover' | 'Overdue';
@@ -41,35 +41,35 @@ const ce = (txn: string, from: string, to: string, custodyType: CType, date: str
   ({ txn, from, to, custodyType, date, location, reason, condition, evidence, receivedBy, acceptance: 'Accepted', acceptedAt });
 /** Non-person custodians (stores, teams, vendors, carriers); anyone not listed is a Person. */
 const CUSTODIAN_TYPES: Record<string, CustodianType> = {
-  'IT Store': 'Department', 'Maintenance Store': 'Department', 'Utilities Store': 'Department', 'Facilities Store': 'Department', 'Plant A Warehouse Store': 'Department',
-  'Line-02 Shift Team': 'Team', 'Power Systems Team': 'Team',
-  'Northwind Logistics (Transit)': 'Vendor', 'Precision Calibration LLC': 'Vendor', 'Lenovo Gulf (Supplier)': 'Vendor'
+  'Store': 'Department', 'Utilities Store': 'Department', 'Riverside Plant Warehouse Store': 'Department',
+  'Zone B Shift Team': 'Team', 'Power Systems Team': 'Team',
+  'Northwind Logistics (Transit)': 'Vendor', 'Summit Service Partners': 'Vendor', 'Northwind Equipment Co.': 'Vendor'
 };
 /** Completed handovers per asset, oldest first (sample ledger; the open handover is appended live). */
-const CHAIN_SEED: Record<string, ChainEntry[]> = {
-  'LT-00341': [
-    ce('CT-2026-00912', 'Lenovo Gulf (Supplier)', 'IT Store', 'Permanent', '02 Mar 2026, 10:00 AM', 'HQ › Receiving Bay', 'Goods receipt (GRN-2026-0311)', 'New', 'Delivery note + GRN', 'Faisal A. (Store Keeper)'),
-    ce('CT-2026-01452', 'IT Store', 'Rohan Desai', 'Temporary', '10 Oct 2026, 09:30 AM', 'HQ › IT Store', 'Project deployment', 'Good', 'Signatures (both) + 2 photos', 'Rohan Desai')],
-  'FL-00056': [
-    ce('CT-2026-00140', 'Plant A Warehouse Store', 'Sanjay P.', 'Permanent', '15 Jan 2026, 08:00 AM', 'Plant A › Warehouse', 'Operator allocation', 'Good', 'Signatures (both) + 3 photos', 'Sanjay P.'),
-    ce('CT-2026-01431', 'Sanjay P.', 'Neha K.', 'Permanent', '08 Oct 2026, 10:15 AM', 'Plant A › Warehouse', 'Team reassignment', 'Good', 'Signatures (both) + 4 photos', 'Neha K.')],
-  'PR-00218': [
-    ce('CT-2026-01390', 'Facilities Store', 'Meera I.', 'Temporary', '02 Oct 2026, 09:10 AM', 'HQ › Facilities Store', 'Office set-up', 'Good', 'Signatures (both)', 'Meera I.'),
-    ce('CT-2026-01418', 'Meera I.', 'Vikram J.', 'Temporary', '05 Oct 2026, 02:30 PM', 'HQ › Admin Area', 'Cover during leave', 'Fair', 'Signatures (both) + 1 photo', 'Vikram J.')],
-  'MM-00567': [ce('CT-2026-01377', 'Maintenance Store', 'Meera I.', 'Permanent', '01 Oct 2026, 11:00 AM', 'Plant B › Maintenance', 'Calibration duty', 'Good', 'Signatures (both)', 'Meera I.')],
-  'TL-00127': [
-    ce('CT-2026-00877', 'Maintenance Store', 'Line-02 Shift Team', 'Temporary', '04 Aug 2026, 07:00 AM', 'Plant A › Line-02', 'Line shutdown works', 'Good', 'Signatures (both)', 'Kabir S. (Team Lead)'),
-    ce('CT-2026-01112', 'Line-02 Shift Team', 'Kabir S.', 'Temporary', '30 Aug 2026, 06:00 PM', 'Plant A › Line-02', 'Team handover to lead', 'Good', 'Signatures (both)', 'Kabir S.'),
-    ce('CT-2026-01299', 'Kabir S.', 'Sanjay P.', 'Temporary', '28 Sep 2026, 09:15 AM', 'Plant A › Line-02', 'Repairs', 'Good', 'Signatures (both) + 1 photo', 'Sanjay P.')],
-  'CAM-00088': [ce('CT-2026-01204', 'Maintenance Store', 'Meera I.', 'Permanent', '14 Sep 2026, 10:00 AM', 'Plant B › Maintenance', 'Inspections', 'Good', 'Signatures (both)', 'Meera I.')],
+const CHAIN_SEED: Record<string, ChainEntry[]> = mockOnly(() => ({
+  'AST-0049': [
+    ce('CT-2026-00912', 'Northwind Equipment Co.', 'Store', 'Permanent', '02 Mar 2026, 10:00 AM', 'Tech Park Office › Receiving Bay', 'Goods receipt (GRN-2026-0311)', 'New', 'Delivery note + GRN', 'Aarav Mehta (Store Keeper)'),
+    ce('CT-2026-01452', 'Store', 'Rohan Desai', 'Temporary', shellDateText('10 Oct 2026, 09:30 AM', '2026-11-20'), 'Tech Park Office › Floor 1', 'Project deployment', 'Good', 'Signatures (both) + 2 photos', 'Rohan Desai')],
+  'AST-0012': [
+    ce('CT-2026-00140', 'Riverside Plant Warehouse Store', 'Sanjay Patil', 'Permanent', shellDateText('15 Jan 2026, 08:00 AM', '2026-11-20'), 'Riverside Plant › Zone C', 'Operator allocation', 'Good', 'Signatures (both) + 3 photos', 'Sanjay Patil'),
+    ce('CT-2026-01431', 'Sanjay Patil', 'Neha Kulkarni', 'Permanent', shellDateText('08 Oct 2026, 10:15 AM', '2026-11-20'), 'Riverside Plant › Zone C', 'Team reassignment', 'Good', 'Signatures (both) + 4 photos', 'Neha Kulkarni')],
+  'AST-0017': [
+    ce('CT-2026-01390', 'Store', 'Meera Iyer', 'Temporary', shellDateText('02 Oct 2026, 09:10 AM', '2026-11-20'), 'Tech Park Office › Store', 'Office set-up', 'Good', 'Signatures (both)', 'Meera Iyer'),
+    ce('CT-2026-01418', 'Meera Iyer', 'Vikram Joshi', 'Temporary', shellDateText('05 Oct 2026, 02:30 PM', '2026-11-20'), 'Tech Park Office › Floor 1', 'Cover during leave', 'Fair', 'Signatures (both) + 1 photo', 'Vikram Joshi')],
+  'AST-0055': [ce('CT-2026-01377', 'Store', 'Meera Iyer', 'Permanent', '01 Oct 2026, 11:00 AM', 'Central Warehouse › Store', 'Calibration duty', 'Good', 'Signatures (both)', 'Meera Iyer')],
+  'AST-0037': [
+    ce('CT-2026-00877', 'Store', 'Zone B Shift Team', 'Temporary', shellDateText('04 Aug 2026, 07:00 AM', '2026-11-20'), 'Riverside Plant › Zone B', 'Line shutdown works', 'Good', 'Signatures (both)', 'Kabir Shah (Team Lead)'),
+    ce('CT-2026-01112', 'Zone B Shift Team', 'Kabir Shah', 'Temporary', shellDateText('30 Aug 2026, 06:00 PM', '2026-11-20'), 'Riverside Plant › Zone B', 'Team handover to lead', 'Good', 'Signatures (both)', 'Kabir Shah'),
+    ce('CT-2026-01299', 'Kabir Shah', 'Sanjay Patil', 'Temporary', shellDateText('28 Sep 2026, 09:15 AM', '2026-11-20'), 'Riverside Plant › Zone B', 'Repairs', 'Good', 'Signatures (both) + 1 photo', 'Sanjay Patil')],
+  'AST-0044': [ce('CT-2026-01204', 'Store', 'Meera Iyer', 'Permanent', '14 Sep 2026, 10:00 AM', 'Central Warehouse › Store', 'Inspections', 'Good', 'Signatures (both)', 'Meera Iyer')],
   'AST-0001': [
-    ce('CT-2026-00431', 'Power Systems Team', 'Neha K.', 'Permanent', '12 Apr 2026, 09:00 AM', 'Plant A › Power House', 'Standby duty', 'Good', 'Signatures (both) + 2 photos', 'Neha K.'),
-    ce('CT-2026-01497', 'Neha K.', 'Northwind Logistics (Transit)', 'Transit', '19 Nov 2026, 07:30 AM', 'Plant A › Dispatch Bay', 'Movement to Plant B (MV-2026-0412)', 'Good', 'Signatures (both) + seal photo', 'Imran S. (Driver)')],
-  'DR-00412': [ce('CT-2026-01340', 'Utilities Store', 'Kabir S.', 'Temporary', '12 Sep 2026, 08:00 AM', 'Plant B › Utility Store', 'Installation job', 'Good', 'Signatures (both)', 'Kabir S.')],
-  'CAL-00019': [
-    ce('CT-2026-00655', 'Maintenance Store', 'Meera I.', 'Permanent', '20 Jun 2026, 09:00 AM', 'Plant B › Maintenance', 'Calibration duty', 'Good', 'Signatures (both)', 'Meera I.'),
-    ce('CT-2026-01488', 'Meera I.', 'Precision Calibration LLC', 'External', '11 Nov 2026, 10:00 AM', 'Plant B › Maintenance', 'Annual calibration (PO-2026-0772)', 'Good', 'Signatures (both) + delivery note', 'Joseph T. (Vendor Rep.)')]
-};
+    ce('CT-2026-00431', 'Power Systems Team', 'Neha Kulkarni', 'Permanent', '12 Apr 2026, 09:00 AM', 'Riverside Plant › Zone D', 'Standby duty', 'Good', 'Signatures (both) + 2 photos', 'Neha Kulkarni'),
+    ce('CT-2026-01497', 'Neha Kulkarni', 'Northwind Logistics (Transit)', 'Transit', shellDateText('19 Nov 2026, 07:30 AM', '2026-11-20'), 'Riverside Plant › Zone D', 'Movement to Central Warehouse (MV-2026-0412)', 'Good', 'Signatures (both) + seal photo', 'Aarav Mehta (Driver)')],
+  'AST-0041': [ce('CT-2026-01340', 'Utilities Store', 'Kabir Shah', 'Temporary', '12 Sep 2026, 08:00 AM', 'Central Warehouse › Store', 'Installation job', 'Good', 'Signatures (both)', 'Kabir Shah')],
+  'AST-0027': [
+    ce('CT-2026-00655', 'Store', 'Meera Iyer', 'Permanent', '20 Jun 2026, 09:00 AM', 'Central Warehouse › Store', 'Calibration duty', 'Good', 'Signatures (both)', 'Meera Iyer'),
+    ce('CT-2026-01488', 'Meera Iyer', 'Summit Service Partners', 'External', shellDateText('11 Nov 2026, 10:00 AM', '2026-11-20'), 'Central Warehouse › Store', 'Annual calibration (PO-0772)', 'Good', 'Signatures (both) + delivery note', 'Joseph T. (Vendor Rep.)')]
+}), {} as Record<string, ChainEntry[]>);
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 /** Parses '20 Nov 2026, 06:00 PM' or '20 Nov 2026' to a Date (null when '—' / unparseable). */
@@ -98,35 +98,35 @@ export class CustodyManagement {
   /** Site chosen in the header; records whose location names no known site stay visible. */
   private readonly siteScope = inject(SiteScopeService);
 
-  readonly rows = signal<Row[]>([
-    { id: 'LT-00341', name: 'Laptop', category: 'IT Equipment', model: 'ThinkPad T14', serial: 'PF35784522', custodian: 'Rohan Desai', role: 'IT Specialist', empId: 'EMP-01456', dept: 'IT Department', unit: 'Operations', contact: '+971 50 123 4567', email: 'ahmed.khan@dcs.ae', from: '10 Oct 2026, 09:30 AM', until: '20 Nov 2026, 06:00 PM', location: 'HQ › IT Department', purpose: 'Project Deployment', remarks: 'Assigned for project work at HQ.', status: 'In Custody', transfers: 0,
-      txn: 'CT-2026-01452', custodyType: 'Temporary', prevCustodian: 'IT Store', newCustodian: '—', handoverDate: '10 Oct 2026, 09:30 AM', handoverLocation: 'HQ › IT Store', handoverReason: 'Project deployment', condition: 'Good', evidence: 'Signatures (both) + 2 photos', acceptance: 'Accepted', movementRef: '—', approvalRequired: false, wf: 5,
-      history: [ev('Custody accepted by Rohan Desai', '10 Oct 2026, 09:30 AM', 'CT-2026-01452 | Temporary'), ev('Issued from IT Store', '10 Oct 2026, 09:10 AM', 'Condition: Good')] },
-    { id: 'FL-00056', name: 'Forklift', category: 'Material Handling', model: 'H25D', serial: 'FK88120', custodian: 'Neha K.', role: 'Warehouse Lead', empId: 'EMP-01102', dept: 'Warehouse', unit: 'Operations', contact: '+971 50 222 1100', email: 'naveen.r@dcs.ae', from: '08 Oct 2026, 10:15 AM', until: '—', location: 'Plant A › Warehouse', purpose: 'Loading', remarks: 'Daily use.', status: 'In Custody', transfers: 1,
-      txn: 'CT-2026-01431', custodyType: 'Permanent', prevCustodian: 'Sanjay P.', newCustodian: '—', handoverDate: '08 Oct 2026, 10:15 AM', handoverLocation: 'Plant A › Warehouse', handoverReason: 'Team reassignment', condition: 'Good', evidence: 'Signatures (both) + 4 photos', acceptance: 'Accepted', movementRef: 'MV-2026-0388', approvalRequired: true, wf: 5,
-      history: [ev('Custody switched to Neha K.', '08 Oct 2026, 10:15 AM', 'CT-2026-01431 | Previous: Sanjay P.'), ev('Handover approved', '08 Oct 2026, 09:40 AM', 'Approver: Operations Manager'), ev('Handover initiated by Sanjay P.', '07 Oct 2026, 04:00 PM', 'Reason: Team reassignment')] },
-    { id: 'PR-00218', name: 'Printer', category: 'Office Equipment', model: 'HP M506', serial: 'PR55012', custodian: 'Vikram J.', role: 'Office Admin', empId: 'EMP-00877', dept: 'Admin', unit: 'Corporate', contact: '+971 50 333 2200', email: 'sami.m@dcs.ae', from: '05 Oct 2026, 02:30 PM', until: '19 Nov 2026, 06:00 PM', location: 'HQ › Admin Area', purpose: 'Office Use', remarks: '—', status: 'In Custody', transfers: 2,
-      txn: 'CT-2026-01418', custodyType: 'Temporary', prevCustodian: 'Meera I.', newCustodian: '—', handoverDate: '05 Oct 2026, 02:30 PM', handoverLocation: 'HQ › Admin Area', handoverReason: 'Cover during leave', condition: 'Fair', evidence: 'Signatures (both) + 1 photo', acceptance: 'Accepted', movementRef: '—', approvalRequired: false, wf: 5,
-      history: [ev('Custody switched to Vikram J.', '05 Oct 2026, 02:30 PM', 'CT-2026-01418 | Previous: Meera I.'), ev('Custody switched to Meera I.', '02 Oct 2026, 09:10 AM', 'CT-2026-01390 | Previous: Facilities Store')] },
-    { id: 'MM-00567', name: 'Measurement Meter', category: 'Test & Measurement', model: 'Fluke 87V', serial: 'FL87V991', custodian: 'Meera I.', role: 'Technician', empId: 'EMP-00555', dept: 'Maintenance', unit: 'Operations', contact: '+971 50 444 3300', email: 'mohamed.k@dcs.ae', from: '01 Oct 2026, 11:00 AM', until: '—', location: 'Plant B › Maintenance', purpose: 'Calibration', remarks: '—', status: 'In Custody', transfers: 0,
-      txn: 'CT-2026-01377', custodyType: 'Permanent', prevCustodian: 'Maintenance Store', newCustodian: '—', handoverDate: '01 Oct 2026, 11:00 AM', handoverLocation: 'Plant B › Maintenance', handoverReason: 'Calibration duty', condition: 'Good', evidence: 'Signatures (both)', acceptance: 'Accepted', movementRef: '—', approvalRequired: false, wf: 5,
-      history: [ev('Custody accepted by Meera I.', '01 Oct 2026, 11:00 AM', 'CT-2026-01377 | Permanent')] },
-    { id: 'TL-00127', name: 'Tool Kit (Heavy Duty)', category: 'Tools', model: '–', serial: 'TK00127', custodian: 'Sanjay P.', role: 'Supervisor', empId: 'EMP-00321', dept: 'Maintenance', unit: 'Operations', contact: '+971 50 555 4400', email: 'rakesh.p@dcs.ae', from: '28 Sep 2026, 09:15 AM', until: '18 Nov 2026, 06:00 PM', location: 'Plant A › Line-02', purpose: 'Repairs', remarks: '—', status: 'Pending Handover', transfers: 1,
-      txn: 'CT-2026-01503', custodyType: 'Temporary', prevCustodian: 'Kabir S.', newCustodian: 'Neha K.', handoverDate: '19 Nov 2026, 03:20 PM', handoverLocation: 'Plant A › Line-02', handoverReason: 'Shift change', condition: 'Good', evidence: 'Sender signature + 1 photo', acceptance: 'Pending', movementRef: '—', approvalRequired: false, wf: 3,
-      history: [ev('Asset scanned & condition verified', '19 Nov 2026, 03:25 PM', 'Condition: Good'), ev('Handover initiated by Sanjay P.', '19 Nov 2026, 03:20 PM', 'CT-2026-01503 | To: Neha K.'), ev('Custody switched to Sanjay P.', '28 Sep 2026, 09:15 AM', 'Previous: Kabir S.')] },
-    { id: 'CAM-00088', name: 'Thermal Camera', category: 'Test & Measurement', model: 'FLIR E8', serial: 'FE8-77120', custodian: 'Meera I.', role: 'Technician', empId: 'EMP-00555', dept: 'Maintenance', unit: 'Operations', contact: '+971 50 444 3300', email: 'mohamed.k@dcs.ae', from: '14 Sep 2026, 10:00 AM', until: '—', location: 'Plant B › Maintenance', purpose: 'Inspections', remarks: '—', status: 'Pending Handover', transfers: 0,
-      txn: 'CT-2026-01509', custodyType: 'Permanent', prevCustodian: 'Maintenance Store', newCustodian: 'Kabir S.', handoverDate: '20 Nov 2026, 08:45 AM', handoverLocation: 'Plant B › Maintenance', handoverReason: 'Role change', condition: 'Good', evidence: 'Sender signature + 2 photos', acceptance: 'Pending', movementRef: '—', approvalRequired: true, wf: 2,
-      history: [ev('Asset scanned & condition verified', '20 Nov 2026, 08:50 AM', 'Condition: Good'), ev('Handover initiated by Meera I.', '20 Nov 2026, 08:45 AM', 'CT-2026-01509 | To: Kabir S.'), ev('Custody accepted by Meera I.', '14 Sep 2026, 10:00 AM', 'Issued from Maintenance Store')] },
-    { id: 'AST-0001', name: 'Generator', category: 'Power Equipment', model: 'CAT DE110', serial: 'GN110-4521', custodian: 'Northwind Logistics (Transit)', role: 'Transit Carrier', empId: '—', dept: 'External Carrier', unit: 'Logistics', contact: '+971 4 800 2000', email: 'dispatch@aflogistics.ae', from: '19 Nov 2026, 07:30 AM', until: '21 Nov 2026, 06:00 PM', location: 'Plant A › Dispatch Bay', purpose: 'Inter-site transfer', remarks: 'In transit to Plant B.', status: 'In Custody', transfers: 1,
-      txn: 'CT-2026-01497', custodyType: 'Transit', prevCustodian: 'Neha K.', newCustodian: '—', handoverDate: '19 Nov 2026, 07:30 AM', handoverLocation: 'Plant A › Dispatch Bay', handoverReason: 'Movement to Plant B', condition: 'Good', evidence: 'Signatures (both) + seal photo', acceptance: 'Accepted', movementRef: 'MV-2026-0412', approvalRequired: true, wf: 5,
-      history: [ev('Transit custody accepted by carrier', '19 Nov 2026, 07:30 AM', 'CT-2026-01497 | MV-2026-0412'), ev('Handover approved', '18 Nov 2026, 05:00 PM', 'Approver: Logistics Manager'), ev('Handover initiated by Neha K.', '18 Nov 2026, 02:00 PM', 'Reason: Movement to Plant B')] },
-    { id: 'DR-00412', name: 'Drill', category: 'Tools', model: 'DCD996', serial: 'DR44120', custodian: 'Kabir S.', role: 'Technician', empId: 'EMP-00990', dept: 'Utilities', unit: 'Operations', contact: '+971 50 666 5500', email: 'hassan.b@dcs.ae', from: '12 Sep 2026, 08:00 AM', until: '15 Nov 2026, 05:00 PM', location: 'Plant B › Utility Room', purpose: 'Installation', remarks: '—', status: 'In Custody', transfers: 0, closed: false,
-      txn: 'CT-2026-01340', custodyType: 'Temporary', prevCustodian: 'Utilities Store', newCustodian: '—', handoverDate: '12 Sep 2026, 08:00 AM', handoverLocation: 'Plant B › Utility Store', handoverReason: 'Installation job', condition: 'Good', evidence: 'Signatures (both)', acceptance: 'Accepted', movementRef: '—', approvalRequired: false, wf: 5,
-      history: [ev('Custody accepted by Kabir S.', '12 Sep 2026, 08:00 AM', 'CT-2026-01340 | Temporary')] },
-    { id: 'CAL-00019', name: 'Pressure Calibrator', category: 'Test & Measurement', model: 'Fluke 729', serial: 'FC729-3310', custodian: 'Precision Calibration LLC', role: 'Calibration Vendor', empId: '—', dept: 'External Vendor', unit: 'Procurement', contact: '+971 4 330 1200', email: 'service@precisioncal.ae', from: '11 Nov 2026, 10:00 AM', until: '25 Nov 2026, 05:00 PM', location: 'Vendor › Precision Calibration Lab', purpose: 'Annual calibration', remarks: 'Sent under PO-2026-0772.', status: 'In Custody', transfers: 1,
-      txn: 'CT-2026-01488', custodyType: 'External', prevCustodian: 'Meera I.', newCustodian: '—', handoverDate: '11 Nov 2026, 10:00 AM', handoverLocation: 'Plant B › Maintenance', handoverReason: 'Annual calibration', condition: 'Good', evidence: 'Signatures (both) + delivery note', acceptance: 'Accepted', movementRef: 'MV-2026-0405', approvalRequired: true, wf: 5,
-      history: [ev('External custody accepted by Precision Calibration LLC', '11 Nov 2026, 10:00 AM', 'CT-2026-01488 | External'), ev('Handover approved', '10 Nov 2026, 04:00 PM', 'Approver: Maintenance Manager')] }
-  ]);
+  readonly rows = signal<Row[]>(mockOnly(() => shellAlign(shellDates<Row[]>([
+    { id: 'AST-0049', name: 'Business Laptop', category: 'IT Equipment', model: 'ThinkPad T14', serial: 'PF35784522', custodian: 'Rohan Desai', role: 'IT Specialist', empId: 'EMP-01456', dept: 'IT Department', unit: 'Operations', contact: '+91 98200 10959', email: 'ahmed.khan@demo-manufacturing.example', from: '10 Oct 2026, 09:30 AM', until: '20 Nov 2026, 06:00 PM', location: 'Tech Park Office › IT Department', purpose: 'Project Deployment', remarks: 'Assigned for project work at Tech Park Office.', status: 'In Custody', transfers: 0,
+      txn: 'CT-2026-01452', custodyType: 'Temporary', prevCustodian: 'Store', newCustodian: '—', handoverDate: '10 Oct 2026, 09:30 AM', handoverLocation: 'Tech Park Office › Floor 1', handoverReason: 'Project deployment', condition: 'Good', evidence: 'Signatures (both) + 2 photos', acceptance: 'Accepted', movementRef: '—', approvalRequired: false, wf: 5,
+      history: [ev('Custody accepted by Rohan Desai', '10 Oct 2026, 09:30 AM', 'CT-2026-01452 | Temporary'), ev('Issued from Store', '10 Oct 2026, 09:10 AM', 'Condition: Good')] },
+    { id: 'AST-0012', name: 'Electric Forklift 2 Ton', category: 'Material Handling', model: 'H25D', serial: 'FK88120', custodian: 'Neha Kulkarni', role: 'Warehouse Lead', empId: 'EMP-01102', dept: 'Warehouse', unit: 'Operations', contact: '+91 98200 11096', email: 'naveen.r@demo-manufacturing.example', from: '08 Oct 2026, 10:15 AM', until: '—', location: 'Riverside Plant › Zone C', purpose: 'Loading', remarks: 'Daily use.', status: 'In Custody', transfers: 1,
+      txn: 'CT-2026-01431', custodyType: 'Permanent', prevCustodian: 'Sanjay Patil', newCustodian: '—', handoverDate: '08 Oct 2026, 10:15 AM', handoverLocation: 'Riverside Plant › Zone C', handoverReason: 'Team reassignment', condition: 'Good', evidence: 'Signatures (both) + 4 photos', acceptance: 'Accepted', movementRef: 'MV-2026-0388', approvalRequired: true, wf: 5,
+      history: [ev('Custody switched to Neha Kulkarni', '08 Oct 2026, 10:15 AM', 'CT-2026-01431 | Previous: Sanjay Patil'), ev('Handover approved', '08 Oct 2026, 09:40 AM', 'Approver: Operations Manager'), ev('Handover initiated by Sanjay Patil', '07 Oct 2026, 04:00 PM', 'Reason: Team reassignment')] },
+    { id: 'AST-0020', name: 'Cage Trolley', category: 'Office Equipment', model: 'HP M506', serial: 'PR55012', custodian: 'Vikram Joshi', role: 'Office Admin', empId: 'EMP-00877', dept: 'Admin', unit: 'Corporate', contact: '+91 98200 11233', email: 'sami.m@demo-manufacturing.example', from: '05 Oct 2026, 02:30 PM', until: '19 Nov 2026, 06:00 PM', location: 'Tech Park Office › Floor 1', purpose: 'Office Use', remarks: '—', status: 'In Custody', transfers: 2,
+      txn: 'CT-2026-01418', custodyType: 'Temporary', prevCustodian: 'Meera Iyer', newCustodian: '—', handoverDate: '05 Oct 2026, 02:30 PM', handoverLocation: 'Tech Park Office › Floor 1', handoverReason: 'Cover during leave', condition: 'Fair', evidence: 'Signatures (both) + 1 photo', acceptance: 'Accepted', movementRef: '—', approvalRequired: false, wf: 5,
+      history: [ev('Custody switched to Vikram Joshi', '05 Oct 2026, 02:30 PM', 'CT-2026-01418 | Previous: Meera Iyer'), ev('Custody switched to Meera Iyer', '02 Oct 2026, 09:10 AM', 'CT-2026-01390 | Previous: Store')] },
+    { id: 'AST-0027', name: 'Fire Alarm Panel', category: 'Test & Measurement', model: 'Fluke 87V', serial: 'FL87V991', custodian: 'Meera Iyer', role: 'Technician', empId: 'EMP-00555', dept: 'Maintenance', unit: 'Operations', contact: '+91 98200 11370', email: 'mohamed.k@demo-manufacturing.example', from: '01 Oct 2026, 11:00 AM', until: '—', location: 'Central Warehouse › Store', purpose: 'Calibration', remarks: '—', status: 'In Custody', transfers: 0,
+      txn: 'CT-2026-01377', custodyType: 'Permanent', prevCustodian: 'Store', newCustodian: '—', handoverDate: '01 Oct 2026, 11:00 AM', handoverLocation: 'Central Warehouse › Store', handoverReason: 'Calibration duty', condition: 'Good', evidence: 'Signatures (both)', acceptance: 'Accepted', movementRef: '—', approvalRequired: false, wf: 5,
+      history: [ev('Custody accepted by Meera Iyer', '01 Oct 2026, 11:00 AM', 'CT-2026-01377 | Permanent')] },
+    { id: 'AST-0022', name: 'Tugger Trolley', category: 'Tools', model: '–', serial: 'TK00127', custodian: 'Sanjay Patil', role: 'Supervisor', empId: 'EMP-00321', dept: 'Maintenance', unit: 'Operations', contact: '+91 98200 11507', email: 'rakesh.p@demo-manufacturing.example', from: '28 Sep 2026, 09:15 AM', until: '18 Nov 2026, 06:00 PM', location: 'Riverside Plant › Zone B', purpose: 'Repairs', remarks: '—', status: 'Pending Handover', transfers: 1,
+      txn: 'CT-2026-01503', custodyType: 'Temporary', prevCustodian: 'Kabir Shah', newCustodian: 'Neha Kulkarni', handoverDate: '19 Nov 2026, 03:20 PM', handoverLocation: 'Riverside Plant › Zone B', handoverReason: 'Shift change', condition: 'Good', evidence: 'Sender signature + 1 photo', acceptance: 'Pending', movementRef: '—', approvalRequired: false, wf: 3,
+      history: [ev('Asset scanned & condition verified', '19 Nov 2026, 03:25 PM', 'Condition: Good'), ev('Handover initiated by Sanjay Patil', '19 Nov 2026, 03:20 PM', 'CT-2026-01503 | To: Neha Kulkarni'), ev('Custody switched to Sanjay Patil', '28 Sep 2026, 09:15 AM', 'Previous: Kabir Shah')] },
+    { id: 'AST-0044', name: 'CCTV Camera - Bullet', category: 'Test & Measurement', model: 'FLIR E8', serial: 'FE8-77120', custodian: 'Meera Iyer', role: 'Technician', empId: 'EMP-00555', dept: 'Maintenance', unit: 'Operations', contact: '+91 98200 11644', email: 'mohamed.k@demo-manufacturing.example', from: '14 Sep 2026, 10:00 AM', until: '—', location: 'Central Warehouse › Store', purpose: 'Inspections', remarks: '—', status: 'Pending Handover', transfers: 0,
+      txn: 'CT-2026-01509', custodyType: 'Permanent', prevCustodian: 'Store', newCustodian: 'Kabir Shah', handoverDate: '20 Nov 2026, 08:45 AM', handoverLocation: 'Central Warehouse › Store', handoverReason: 'Role change', condition: 'Good', evidence: 'Sender signature + 2 photos', acceptance: 'Pending', movementRef: '—', approvalRequired: true, wf: 2,
+      history: [ev('Asset scanned & condition verified', '20 Nov 2026, 08:50 AM', 'Condition: Good'), ev('Handover initiated by Meera Iyer', '20 Nov 2026, 08:45 AM', 'CT-2026-01509 | To: Kabir Shah'), ev('Custody accepted by Meera Iyer', '14 Sep 2026, 10:00 AM', 'Issued from Store')] },
+    { id: 'AST-0001', name: 'Diesel Generator 250 kVA', category: 'Power Equipment', model: 'CAT DE110', serial: 'GN110-4521', custodian: 'Northwind Logistics (Transit)', role: 'Transit Carrier', empId: '—', dept: 'External Carrier', unit: 'Logistics', contact: '+91 98200 11781', email: 'dispatch@demo-manufacturing.example', from: '19 Nov 2026, 07:30 AM', until: '21 Nov 2026, 06:00 PM', location: 'Riverside Plant › Zone D', purpose: 'Inter-site transfer', remarks: 'In transit to Central Warehouse.', status: 'In Custody', transfers: 1,
+      txn: 'CT-2026-01497', custodyType: 'Transit', prevCustodian: 'Neha Kulkarni', newCustodian: '—', handoverDate: '19 Nov 2026, 07:30 AM', handoverLocation: 'Riverside Plant › Zone D', handoverReason: 'Movement to Central Warehouse', condition: 'Good', evidence: 'Signatures (both) + seal photo', acceptance: 'Accepted', movementRef: 'MV-2026-0412', approvalRequired: true, wf: 5,
+      history: [ev('Transit custody accepted by carrier', '19 Nov 2026, 07:30 AM', 'CT-2026-01497 | MV-2026-0412'), ev('Handover approved', '18 Nov 2026, 05:00 PM', 'Approver: Logistics Manager'), ev('Handover initiated by Neha Kulkarni', '18 Nov 2026, 02:00 PM', 'Reason: Movement to Central Warehouse')] },
+    { id: 'AST-0015', name: 'Electric Pallet Jack', category: 'Tools', model: 'DCD996', serial: 'DR44120', custodian: 'Kabir Shah', role: 'Technician', empId: 'EMP-00990', dept: 'Utilities', unit: 'Operations', contact: '+91 98200 11918', email: 'hassan.b@demo-manufacturing.example', from: '12 Sep 2026, 08:00 AM', until: '15 Nov 2026, 05:00 PM', location: 'Central Warehouse › Store', purpose: 'Installation', remarks: '—', status: 'In Custody', transfers: 0, closed: false,
+      txn: 'CT-2026-01340', custodyType: 'Temporary', prevCustodian: 'Utilities Store', newCustodian: '—', handoverDate: '12 Sep 2026, 08:00 AM', handoverLocation: 'Central Warehouse › Store', handoverReason: 'Installation job', condition: 'Good', evidence: 'Signatures (both)', acceptance: 'Accepted', movementRef: '—', approvalRequired: false, wf: 5,
+      history: [ev('Custody accepted by Kabir Shah', '12 Sep 2026, 08:00 AM', 'CT-2026-01340 | Temporary')] },
+    { id: 'AST-0047', name: 'Fire Alarm Panel', category: 'Test & Measurement', model: 'Fluke 729', serial: 'FC729-3310', custodian: 'Summit Service Partners', role: 'Calibration Vendor', empId: '—', dept: 'External Vendor', unit: 'Procurement', contact: '+91 98200 12055', email: 'service@demo-manufacturing.example', from: '11 Nov 2026, 10:00 AM', until: '25 Nov 2026, 05:00 PM', location: 'Vendor › Precision Service Partners', purpose: 'Annual calibration', remarks: 'Sent under PO-0772.', status: 'In Custody', transfers: 1,
+      txn: 'CT-2026-01488', custodyType: 'External', prevCustodian: 'Meera Iyer', newCustodian: '—', handoverDate: '11 Nov 2026, 10:00 AM', handoverLocation: 'Central Warehouse › Store', handoverReason: 'Annual calibration', condition: 'Good', evidence: 'Signatures (both) + delivery note', acceptance: 'Accepted', movementRef: 'MV-2026-0405', approvalRequired: true, wf: 5,
+      history: [ev('External custody accepted by Summit Service Partners', '11 Nov 2026, 10:00 AM', 'CT-2026-01488 | External'), ev('Handover approved', '10 Nov 2026, 04:00 PM', 'Approver: Maintenance Manager')] }
+  ], '2026-11-20'), 'id', { name: 'name', category: 'category', model: 'model', serial: 'serial' }), []));
 
   /** Completed handovers per asset (chain of custody); acceptances made on this screen are appended. */
   readonly chain = signal<Record<string, ChainEntry[]>>(CHAIN_SEED);
@@ -139,15 +139,19 @@ export class CustodyManagement {
   );
 
   /** Reporting date: overdue status and overdue days are computed against this date. */
-  asOf = signal('2026-11-20');
-  readonly asOfEnd = computed(() => new Date(`${this.asOf() || '2026-11-20'}T23:59:59`));
+  asOf = signal(shellDateText('2026-11-20', '2026-11-20'));
+  readonly asOfEnd = computed(() => new Date(`${this.asOf() || shellDateText('2026-11-20', '2026-11-20')}T23:59:59`));
   readonly asOfLabel = computed(() => fmtDate(this.asOfEnd()));
 
-  readonly kpis = computed(() => [
-    { label: 'Assets Under Custody', value: '18,450', tone: 'purple' }, { label: 'Active Custodians', value: '1,245', tone: 'green' },
-    { label: 'Custody Transfers (MTD)', value: '326', tone: 'blue' }, { label: `Overdue Returns (as of ${this.asOfLabel()})`, value: '24', tone: 'amber' },
-    { label: 'Custody Exceptions', value: '8', tone: 'red' }, { label: 'Custody Compliance', value: '98.5%', tone: 'lilac' }
-  ]);
+  readonly kpis = computed(() => {
+    const l = this.siteRows();
+    const bad = l.filter((r) => this.statusOf(r) === 'Overdue').length;
+    return [
+      { label: 'Assets Under Custody', value: String(l.length), tone: 'purple' }, { label: 'Active Custodians', value: String(new Set(l.map((r) => r.custodian)).size), tone: 'green' },
+      { label: 'Custody Transfers', value: String(l.reduce((n, r) => n + r.transfers, 0)), tone: 'blue' }, { label: `Overdue Returns (as of ${this.asOfLabel()})`, value: String(bad), tone: 'amber' },
+      { label: 'Custody Exceptions', value: String(l.filter((r) => r.condition !== 'Good' || r.acceptance === 'Pending').length), tone: 'red' }, { label: 'Custody Compliance', value: this.compliance().pct.toFixed(1) + '%', tone: 'lilac' }
+    ];
+  });
   readonly actions = [['⇄', 'Transfer Custody'], ['🤝', 'Handover'], ['↦', 'Check-Out'], ['↤', 'Check-In'], ['📅', 'Extend Custody'], ['👤', 'Release Custody'], ['🕘', 'View History'], ['⬇', 'Download Report']];
   readonly categories = [...new Set(this.rows().map((r) => r.category))];
   readonly types = [...new Set(this.rows().map((r) => r.name))];
@@ -155,9 +159,9 @@ export class CustodyManagement {
   readonly locations = [...new Set(this.rows().map((r) => r.location))];
   readonly stepTitles = ['Initiate Handover', 'Scan & Condition', 'Approval (if required)', 'Receiver Accepts', 'Custody Switched'];
 
-  d = signal({ category: '', type: '', custodian: '', status: '', location: '', range: '2026-11-01' });
+  d = signal({ category: '', type: '', custodian: '', status: '', location: '', range: shellDateText('2026-11-01', '2026-11-20') });
   applied = signal({ category: '', type: '', custodian: '', status: '', location: '', range: '' });
-  search = signal(''); tab = signal<Tab>('register'); pageSize = signal(5); page = signal(1); selectedId = signal('LT-00341'); toast = signal('');
+  search = signal(''); tab = signal<Tab>('register'); pageSize = signal(5); page = signal(1); selectedId = signal('AST-0049'); toast = signal('');
 
   readonly siteRows = computed(() => this.rows().filter((r) => !siteIdOf(r.location) || this.siteScope.matches(r.location)));
 
@@ -252,7 +256,7 @@ export class CustodyManagement {
 
   upd(k: 'category' | 'type' | 'custodian' | 'status' | 'location' | 'range', v: string): void { this.d.update((x) => ({ ...x, [k]: v })); }
   apply(): void { this.applied.set(this.d()); this.page.set(1); }
-  reset(): void { const e = { category: '', type: '', custodian: '', status: '', location: '', range: '' }; this.d.set({ ...e, range: '2026-11-01' }); this.applied.set(e); this.search.set(''); this.page.set(1); }
+  reset(): void { const e = { category: '', type: '', custodian: '', status: '', location: '', range: '' }; this.d.set({ ...e, range: shellDateText('2026-11-01', '2026-11-20') }); this.applied.set(e); this.search.set(''); this.page.set(1); }
   setTab(t: Tab): void { this.tab.set(t); this.page.set(1); }
   go(p: number): void { this.page.set(Math.min(this.pages(), Math.max(1, p))); }
   pageNumbers(): number[] { return Array.from({ length: this.pages() }, (_, i) => i + 1); }

@@ -2,7 +2,7 @@
   display: flex;
   gap: 0;
   
-  font-family: 'Red Hat Display', sans-serif;
+  font-family: var(--piq-font, 'Inter', sans-serif);
 }
 
 /* ===== Sidebar ===== */
@@ -444,7 +444,7 @@
 }
 
 .pa-btn-primary:hover {
-  background: #632792;
+  background: #4122b8;
 }
 
 .pa-btn-secondary {

@@ -24,6 +24,14 @@ export const ADMINISTRATION_BASE_PATH = '/administration';
 // Sub modules of Administration, in sidebar order. Each opens /administration/<slug>.
 export const ADMINISTRATION_MENU: AdminModule[] = [
   { label: 'Organization', slug: 'organization', description: 'Company profile, branding and regional settings.' },
+  {
+    label: 'Maps & Floor Plans',
+    slug: 'maps-floor-plans',
+    description: 'Site maps, floor plans, zones and device plotting.',
+    // DEMO-HIDDEN: the sidebar sub-menus are hidden because the Maps & Floor Plans page shows the same items as tabs
+    // (see MAPS_FLOOR_PLANS_TABS above, which the page and its routes use). Restore `children: MAPS_FLOOR_PLANS_TABS` to show them again.
+    // children: MAPS_FLOOR_PLANS_TABS
+  },
   { label: 'User Management', slug: 'user-management', description: 'Users, sign-in and account settings.' },
   { label: 'Role & Access Control', slug: 'role-access-control', description: 'Roles and the permissions each role grants.' },
   { label: 'Module Access', slug: 'module-access', description: 'Turn modules on or off for roles and sites.' },
@@ -34,13 +42,5 @@ export const ADMINISTRATION_MENU: AdminModule[] = [
   { label: 'System Configuration', slug: 'system-configuration', description: 'General system settings and defaults.' },
   { label: 'Integration & API', slug: 'integration-api', description: 'Connected systems, API keys and webhooks.' },
   { label: 'Data Import / Export', slug: 'data-import-export', description: 'Bulk import and export of system data.' },
-  { label: 'System Audit Log', slug: 'system-audit-log', description: 'Who changed what, and when.' },
-  {
-    label: 'Maps & Floor Plans',
-    slug: 'maps-floor-plans',
-    description: 'Site maps, floor plans, zones and device plotting.',
-    // DEMO-HIDDEN: the sidebar sub-menus are hidden because the Maps & Floor Plans page shows the same items as tabs
-    // (see MAPS_FLOOR_PLANS_TABS below, which the page and its routes use). Restore `children: MAPS_FLOOR_PLANS_TABS` to show them again.
-    // children: MAPS_FLOOR_PLANS_TABS
-  }
+  { label: 'System Audit Log', slug: 'system-audit-log', description: 'Who changed what, and when.' }
 ];

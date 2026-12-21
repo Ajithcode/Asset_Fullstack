@@ -1,58 +1,62 @@
 <section class="ip-page" (click)="menuId.set(null)">
-  <header class="page-head">
+  <nav class="breadcrumb" aria-label="Breadcrumb">
+    <a routerLink="/inspection/overview">Inspection</a><span class="crumb-sep" aria-hidden="true">›</span><span class="current">Calibration Management</span>
+  </nav>
+
+  <header class="page-head head-top">
+    <span class="head-ic"><lucide-icon [img]="icons.Gauge" [size]="26"></lucide-icon></span>
     <div class="grow">
-      <nav class="breadcrumb">
-        <a routerLink="/inspection/overview">Inspection</a><span class="crumb-sep" aria-hidden="true">›</span><span class="current">Calibration</span>
-      </nav>
-      <h1>Calibration Management</h1>
-      <p class="subtitle">Plan calibrations, record measurement results and maintain traceable certificates.</p>
+      <h1>Inspection – Calibration Management</h1>
+      <p class="subtitle">Manage calibration of inspection and test instruments to ensure accuracy, compliance, and traceability.</p>
     </div>
     <div class="head-actions">
-      <button type="button" class="btn btn-outline" (click)="export()" [title]="checked().size ? 'Export selected instruments' : 'Export filtered instruments'">
-        <lucide-icon [img]="icons.Upload" [size]="17"></lucide-icon>Export{{ checked().size ? ' (' + checked().size + ')' : '' }}
-      </button>
-      <button type="button" class="btn btn-outline" (click)="openSchedule(activeId())"><lucide-icon [img]="icons.CalendarDays" [size]="17"></lucide-icon>Schedule Calibration</button>
-      <button type="button" class="btn btn-primary" (click)="openDrawer('instrument')"><lucide-icon [img]="icons.Plus" [size]="17"></lucide-icon>New Calibration</button>
+      <input #fileInput type="file" accept=".csv,.xlsx,.xls" hidden (change)="importFile(fileInput)" />
+      <button type="button" class="btn btn-primary" (click)="openDrawer('instrument')"><lucide-icon [img]="icons.Plus" [size]="18"></lucide-icon>Add Instrument</button>
+      <button type="button" class="btn btn-outline" title="Import instruments from CSV / XLSX" (click)="fileInput.click()"><lucide-icon [img]="icons.Upload" [size]="17"></lucide-icon>Import</button>
+      <button type="button" class="btn btn-outline" (click)="export()" [title]="checked().size ? 'Export selected instruments' : 'Export filtered instruments'"><lucide-icon [img]="icons.Download" [size]="17"></lucide-icon>Export{{ checked().size ? ' (' + checked().size + ')' : '' }}</button>
+      <a class="btn btn-outline" routerLink="/inspection/working-calendar"><lucide-icon [img]="icons.Settings" [size]="17"></lucide-icon>Settings</a>
     </div>
   </header>
 
   @if (instruments.error(); as err) { <div class="alert">{{ err }}</div> }
 
-  <div class="split">
-    <div class="cal-main">
-      <div class="kpis">
-        <button type="button" class="kpi" (click)="setFilter('statusFilter', '')">
-          <span class="kpi-ic kpi-ic--blue"><lucide-icon [img]="icons.Gauge" [size]="24"></lucide-icon></span>
-          <span class="kpi-body"><span class="kpi-label">Instruments</span><span class="kpi-value">{{ kpis().total }}</span></span>
-        </button>
-        <button type="button" class="kpi kpi--warn" (click)="setFilter('statusFilter', 'Due Soon')">
-          <span class="kpi-ic kpi-ic--amber"><lucide-icon [img]="icons.Clock" [size]="24"></lucide-icon></span>
-          <span class="kpi-body"><span class="kpi-label">Due in 30 Days</span><span class="kpi-value c-warn">{{ kpis().dueSoon }}</span></span>
-        </button>
-        <button type="button" class="kpi kpi--bad" (click)="setFilter('statusFilter', 'Overdue')">
-          <span class="kpi-ic kpi-ic--red"><lucide-icon [img]="icons.TriangleAlert" [size]="24"></lucide-icon></span>
-          <span class="kpi-body"><span class="kpi-label">Overdue</span><span class="kpi-value c-bad">{{ kpis().overdue }}</span></span>
-        </button>
-        <button type="button" class="kpi kpi--bad" (click)="setFilter('statusFilter', 'Out of Tolerance')">
-          <span class="kpi-ic kpi-ic--red"><lucide-icon [img]="icons.ChartColumn" [size]="24"></lucide-icon></span>
-          <span class="kpi-body"><span class="kpi-label">Out of Tolerance</span><span class="kpi-value c-bad">{{ kpis().oot }}</span></span>
-        </button>
+  <!-- ===== KPIs ===== -->
+  <div class="kpis kpis-6">
+    <button type="button" class="kpi kpi--blue" (click)="setFilter('statusFilter', '')"><span class="kpi-ic kpi-ic--blue"><lucide-icon [img]="icons.Gauge" [size]="24"></lucide-icon></span>
+      <span class="kpi-body"><span class="kpi-label">Total Instruments</span><span class="kpi-value">{{ kpis().total }}</span></span></button>
+    <button type="button" class="kpi kpi--green" (click)="setFilter('statusFilter', 'Valid')"><span class="kpi-ic kpi-ic--green"><lucide-icon [img]="icons.CircleCheck" [size]="24"></lucide-icon></span>
+      <span class="kpi-body"><span class="kpi-label">In Calibration</span><span class="kpi-value">{{ kpis().inCal }}</span></span></button>
+    <button type="button" class="kpi kpi--amber" (click)="setFilter('statusFilter', 'Due Soon')"><span class="kpi-ic kpi-ic--amber"><lucide-icon [img]="icons.CalendarDays" [size]="24"></lucide-icon></span>
+      <span class="kpi-body"><span class="kpi-label">Due in 30 Days</span><span class="kpi-value">{{ kpis().dueSoon }}</span></span></button>
+    <button type="button" class="kpi kpi--red" (click)="setFilter('statusFilter', 'Overdue')"><span class="kpi-ic kpi-ic--red"><lucide-icon [img]="icons.TriangleAlert" [size]="24"></lucide-icon></span>
+      <span class="kpi-body"><span class="kpi-label">Overdue</span><span class="kpi-value">{{ kpis().overdue }}</span></span></button>
+    <button type="button" class="kpi kpi--blue" (click)="setFilter('statusFilter', 'Under Calibration')"><span class="kpi-ic kpi-ic--blue"><lucide-icon [img]="icons.RefreshCw" [size]="24"></lucide-icon></span>
+      <span class="kpi-body"><span class="kpi-label">Under Calibration</span><span class="kpi-value">{{ kpis().under }}</span></span></button>
+    <div class="kpi kpi--purple"><span class="kpi-ic"><lucide-icon [img]="icons.CalendarDays" [size]="24"></lucide-icon></span>
+      <span class="kpi-body"><span class="kpi-label">Calibration Compliance</span><span class="kpi-value">{{ kpis().compliance }}</span></span></div>
+  </div>
+
+  <div class="cal-layout">
+    <!-- ===== Instruments / schedule ===== -->
+    <section class="card list-card">
+      <div class="tabs" role="tablist">
+        <button type="button" role="tab" class="tab" [class.on]="tab() === 'instruments'" (click)="tab.set('instruments')"><lucide-icon [img]="icons.Gauge" [size]="18"></lucide-icon>Instruments ({{ instruments.items().length }})</button>
+        <button type="button" role="tab" class="tab" [class.on]="tab() === 'schedule'" (click)="tab.set('schedule')"><lucide-icon [img]="icons.CalendarDays" [size]="18"></lucide-icon>Calibration Schedule</button>
       </div>
 
-      <section class="card">
-        <div class="card-head"><h2>Instrument Register</h2></div>
+      @if (tab() === 'instruments') {
         <div class="filters">
           <label class="search">
             <lucide-icon [img]="icons.Search" [size]="16"></lucide-icon>
-            <input type="search" placeholder="Search instrument or serial number" [ngModel]="search()" (ngModelChange)="setFilter('search', $event)" />
+            <input type="search" placeholder="Search by instrument, asset, serial no..." [ngModel]="search()" (ngModelChange)="setFilter('search', $event)" />
           </label>
           <select class="control sel" [ngModel]="statusFilter()" (ngModelChange)="setFilter('statusFilter', $event)" aria-label="Status">
-            <option value="">Select Status</option>
-            @for (s of statuses; track s) { <option [value]="s">{{ s }}</option> }
+            <option value="">All Status</option>
+            @for (s of statuses; track s) { <option [value]="s">{{ statusLabel(s) }}</option> }
           </select>
-          <select class="control sel" [ngModel]="locationFilter()" (ngModelChange)="setFilter('locationFilter', $event)" aria-label="Location">
-            <option value="">Select Location</option>
-            @for (l of locations(); track l) { <option [value]="l">{{ l }}</option> }
+          <select class="control sel" [ngModel]="categoryFilter()" (ngModelChange)="setFilter('categoryFilter', $event)" aria-label="Category">
+            <option value="">All Categories</option>
+            @for (c of categories(); track c) { <option [value]="c">{{ c }}</option> }
           </select>
         </div>
 
@@ -69,7 +73,6 @@
                     </button>
                   </th>
                 }
-                <th></th>
               </tr>
             </thead>
             <tbody>
@@ -77,33 +80,15 @@
                 @let st = status(i);
                 <tr [class.is-selected]="i.id === activeId()" (click)="activeId.set(i.id)">
                   <td class="ck" (click)="$event.stopPropagation()"><input type="checkbox" [attr.aria-label]="'Select ' + i.instrumentCode" [checked]="checked().has(i.id)" (change)="toggleCheck(i.id)" /></td>
-                  <td><div class="strong">{{ i.instrumentName }}</div><div class="muted">{{ i.instrumentCode }}</div></td>
-                  <td class="nowrap">{{ i.range }}</td>
-                  <td class="nowrap">{{ fmtDate(i.lastCalibration) || '—' }}</td>
+                  <td><span class="dev"><span class="dev-ic"><lucide-icon [img]="icons.Gauge" [size]="20"></lucide-icon></span><span><span class="strong">{{ i.instrumentName }}</span><span class="muted block">{{ i.instrumentCode }}</span></span></span></td>
+                  <td><span class="cat">{{ i.category || '—' }}</span></td>
+                  <td class="nowrap">{{ i.serialNumber || '—' }}</td>
                   <td class="nowrap" [class.c-bad]="st === 'Overdue'">{{ st === 'Out of Tolerance' ? 'Review Required' : fmtDate(i.nextDue) || '—' }}</td>
-                  <td><span [class]="pillClass(st)">{{ st }}</span></td>
-                  <td (click)="$event.stopPropagation()">
-                    @if (certHref(i.certificate); as href) {
-                      <a class="link u" [href]="href" target="_blank" rel="noopener">{{ certLabel(i.certificate) }}</a>
-                    } @else if (i.certificate) {
-                      <span class="u">{{ i.certificate }}</span>
-                    } @else { <span class="muted">Pending</span> }
-                  </td>
-                  <td class="menu-cell">
-                    <button type="button" class="icon-btn" aria-label="Instrument actions" (click)="toggleMenu(i.id, $event)"><lucide-icon [img]="icons.Ellipsis" [size]="18"></lucide-icon></button>
-                    @if (menuId() === i.id) {
-                      <div class="menu" (click)="$event.stopPropagation()">
-                        <button type="button" (click)="openDrawer('result', i)">Record result</button>
-                        <button type="button" (click)="openSchedule(i.id)">Schedule calibration</button>
-                        <button type="button" (click)="openDrawer('instrument', i)">Edit instrument</button>
-                        <button type="button" class="c-bad" (click)="askDelete(i)">Delete</button>
-                      </div>
-                    }
-                  </td>
+                  <td class="nowrap"><span [class]="statusPill(st)"><span class="dot"></span>{{ statusLabel(st) }}</span></td>
                 </tr>
                 @if (confirmDeleteId() === i.id) {
                   <tr class="confirm-row" (click)="$event.stopPropagation()">
-                    <td colspan="8">
+                    <td colspan="6">
                       <div class="confirm">
                         <span class="grow">Delete {{ i.instrumentCode }} – {{ i.instrumentName }}? This cannot be undone.</span>
                         <button type="button" class="btn btn-sm btn-outline" (click)="confirmDeleteId.set(null)">Cancel</button>
@@ -118,20 +103,39 @@
           @if (instruments.loading()) {
             <div class="empty">Loading instruments...</div>
           } @else if (!rows().length) {
-            <div class="empty">{{ instruments.items().length ? 'No instruments match the current filters.' : 'No instruments registered yet. Add one with New Calibration.' }}</div>
+            <div class="empty">{{ instruments.items().length ? 'No instruments match the current filters.' : 'No instruments registered yet. Add one with Add Instrument.' }}</div>
           }
         </div>
 
         <div class="pager">
-          <span class="grow">{{ pager.label(filtered().length, 'instruments') }}</span>
+          <span class="grow">{{ pager.label(filtered().length, 'records') }}</span>
           <button type="button" aria-label="Previous page" [disabled]="page() <= 1" (click)="goPage(page() - 1)"><lucide-icon [img]="icons.ChevronLeft" [size]="16"></lucide-icon></button>
           @for (p of pager.pageList(filtered().length); track p) {
             <button type="button" [class.is-active]="p === pager.page" (click)="goPage(p)">{{ p }}</button>
           }
           <button type="button" aria-label="Next page" [disabled]="page() >= pageCount()" (click)="goPage(page() + 1)"><lucide-icon [img]="icons.ChevronRight" [size]="16"></lucide-icon></button>
         </div>
-      </section>
-    </div>
+      } @else {
+        <div class="table-wrap sched">
+          <table class="table">
+            <thead><tr><th>Due Date</th><th>Instrument</th><th>Assigned To</th><th>Interval</th><th>Status</th></tr></thead>
+            <tbody>
+              @for (u of schedule(); track u.i.id) {
+                @let st = status(u.i);
+                <tr [class.is-selected]="u.i.id === activeId()" (click)="activeId.set(u.i.id)">
+                  <td class="nowrap">{{ fmtDate(u.i.nextDue) }}<span class="muted block">{{ u.days === null ? '' : u.days >= 0 ? 'in ' + u.days + ' days' : -u.days + ' days overdue' }}</span></td>
+                  <td><span class="strong">{{ u.i.instrumentName }}</span><span class="muted block">{{ u.i.instrumentCode }}</span></td>
+                  <td>{{ u.i.assignedTo || u.i.provider || '—' }}</td>
+                  <td class="nowrap">{{ u.i.intervalMonths }} months</td>
+                  <td class="nowrap"><span [class]="statusPill(st)"><span class="dot"></span>{{ statusLabel(st) }}</span></td>
+                </tr>
+              } @empty { <tr><td colspan="5" class="empty">No scheduled calibrations.</td></tr> }
+            </tbody>
+          </table>
+        </div>
+        <div class="pager"><span class="grow"></span><button type="button" class="btn btn-accent-outline btn-sm" (click)="openSchedule(activeId())"><lucide-icon [img]="icons.CalendarDays" [size]="15"></lucide-icon>Schedule Calibration</button></div>
+      }
+    </section>
 
     @if (active(); as a) {
       <app-insp-instrument-detail
@@ -140,26 +144,12 @@
         (schedule)="openSchedule(a.id)"
         (record)="openDrawer('result', a)"
         (edit)="openDrawer('instrument', a)"
+        (remove)="askDelete(a)"
       ></app-insp-instrument-detail>
     } @else {
       <section class="card"><div class="empty">Select an instrument to see its calibration details.</div></section>
     }
   </div>
-
-  <footer class="footer-bar upcoming">
-    <span class="up-title"><lucide-icon [img]="icons.CalendarDays" [size]="20" class="c-accent"></lucide-icon>Upcoming Calibrations
-      <lucide-icon [img]="icons.Info" [size]="15" title="Next three instruments by due date"></lucide-icon></span>
-    @for (u of upcoming(); track u.i.id) {
-      <button type="button" class="up-item" (click)="activeId.set(u.i.id)">
-        <span class="up-date"><b>{{ u.day }}</b>{{ u.month }}</span>
-        <span><b class="txt">{{ u.i.instrumentCode }}</b><br />{{ u.i.instrumentName }}</span>
-        <span class="up-who"><lucide-icon [img]="icons.User" [size]="15"></lucide-icon><span><span class="txt">{{ u.i.assignedTo || u.i.provider || '—' }}</span><br />{{ u.i.providerType }}</span></span>
-      </button>
-    } @empty {
-      <span>No upcoming calibrations.</span>
-    }
-    <button type="button" class="link up-all" (click)="viewAllCalibrations()">View all calibrations <lucide-icon [img]="icons.ArrowRight" [size]="16"></lucide-icon></button>
-  </footer>
 
   @if (drawer(); as d) {
     <app-insp-calibration-drawer

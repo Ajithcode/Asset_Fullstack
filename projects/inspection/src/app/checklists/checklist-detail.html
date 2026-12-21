@@ -39,13 +39,37 @@
   </div>
 
   <nav class="tabs" role="tablist" aria-label="Checklist sections">
-    <button type="button" role="tab" [class.is-active]="tab === 'items'" [attr.aria-selected]="tab === 'items'" (click)="tab = 'items'">Checklist Items</button>
-    <button type="button" role="tab" [class.is-active]="tab === 'rules'" [attr.aria-selected]="tab === 'rules'" (click)="tab = 'rules'">Rules &amp; Scoring</button>
-    <button type="button" role="tab" [class.is-active]="tab === 'usage'" [attr.aria-selected]="tab === 'usage'" (click)="tab = 'usage'">Usage &amp; Versions</button>
+    <button type="button" role="tab" [class.is-active]="tab === 'details'" [attr.aria-selected]="tab === 'details'" (click)="tab = 'details'"><lucide-icon [img]="icons.Info" [size]="16"></lucide-icon>Details</button>
+    <button type="button" role="tab" [class.is-active]="tab === 'items'" [attr.aria-selected]="tab === 'items'" (click)="tab = 'items'"><lucide-icon [img]="icons.ClipboardCheck" [size]="16"></lucide-icon>Checklist Items ({{ taskCount }})</button>
+    <button type="button" role="tab" [class.is-active]="tab === 'rules'" [attr.aria-selected]="tab === 'rules'" (click)="tab = 'rules'"><lucide-icon [img]="icons.ChartColumn" [size]="16"></lucide-icon>Settings</button>
+    <button type="button" role="tab" [class.is-active]="tab === 'usage'" [attr.aria-selected]="tab === 'usage'" (click)="tab = 'usage'"><lucide-icon [img]="icons.Layers" [size]="16"></lucide-icon>Usage</button>
   </nav>
 
   <div class="cd-body">
     @switch (tab) {
+      @case ('details') {
+        <div class="form-grid">
+          <label class="field"><span class="field-label"><span class="req">*</span> Checklist Name</span><input class="control" [(ngModel)]="draft.templateName" [disabled]="locked" /></label>
+          <label class="field"><span class="field-label"><span class="req">*</span> Inspection Type</span>
+            <select class="control" [ngModel]="draft.inspectionTypeId" (ngModelChange)="pickType($event)" [disabled]="locked">
+              <option value="">Select Inspection Type</option>
+              @for (t of api.types.items(); track t.id) { <option [value]="t.id">{{ t.inspectionTypeName }}</option> }
+            </select></label>
+          <label class="field"><span class="field-label">Category</span><input class="control" [(ngModel)]="draft.assetCategory" [disabled]="locked" /></label>
+          <div class="field two">
+            <label class="field"><span class="field-label">Version</span><input class="control" [value]="'v' + draft.versionLabel" disabled /></label>
+            <div class="field"><span class="field-label">Status</span><span class="status-box"><span [class]="pillClass(draft.status)"><span class="dot"></span>{{ draft.status === 'Published' ? 'Active' : (draft.status || 'Draft') }}</span></span></div>
+          </div>
+          <label class="field span-2"><span class="field-label">Description</span><textarea class="control" rows="3" [(ngModel)]="draft.description" [disabled]="locked"></textarea></label>
+        </div>
+        <div class="summary">
+          <div><lucide-icon [img]="icons.ClipboardCheck" [size]="26"></lucide-icon><span><strong>{{ taskCount }}</strong><span class="muted">Checklist Items</span></span></div>
+          <div><lucide-icon [img]="icons.Clock" [size]="26"></lucide-icon><span><strong>~ {{ estMinutes }} min</strong><span class="muted">Est. Duration</span></span></div>
+          <div><lucide-icon [img]="icons.CalendarCheck" [size]="26"></lucide-icon><span><strong>{{ plansUsing }}</strong><span class="muted">Plans Using</span></span></div>
+          <div><lucide-icon [img]="icons.Layers" [size]="26"></lucide-icon><span><strong>{{ versions().length }}</strong><span class="muted">Total Versions</span></span></div>
+        </div>
+      }
+
       @case ('items') {
         <div class="tiles">
           <div class="tile"><lucide-icon [img]="icons.Shield" [size]="22"></lucide-icon><span><span class="muted">Inspection Type</span><strong>{{ draft.inspectionTypeName || '—' }}</strong></span></div>
@@ -218,6 +242,7 @@
 
   <!-- ===== Footer ===== -->
   <div class="cd-foot">
+    <button type="button" class="btn btn-accent-outline btn-sm" (click)="preview.emit()"><lucide-icon [img]="icons.Eye" [size]="16"></lucide-icon>Preview Checklist</button>
     @if (locked) {
       <span class="note grow"><lucide-icon [img]="icons.Lock" [size]="15"></lucide-icon>Published versions are locked. Create a new version to edit.</span>
       <button type="button" class="btn btn-accent-outline btn-sm" (click)="tab = 'usage'">View Version History</button>

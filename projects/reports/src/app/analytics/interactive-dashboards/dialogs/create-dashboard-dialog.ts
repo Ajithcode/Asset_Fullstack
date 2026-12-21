@@ -20,7 +20,7 @@ export interface NewDashboard {
         <h2>Create dashboard</h2>
         <div class="field" [class.invalid]="tried && nameError">
           <label for="cd-name">Name <span class="req">*</span></label>
-          <input id="cd-name" name="name" [(ngModel)]="name" maxlength="60" placeholder="e.g. Dubai HQ Operations" />
+          <input id="cd-name" name="name" [(ngModel)]="name" maxlength="60" placeholder="e.g. Tech Park Office Operations" />
           @if (tried && nameError) { <small>{{ nameError }}</small> }
         </div>
         <div class="field">

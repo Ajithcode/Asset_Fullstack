@@ -1,7 +1,34 @@
 import { CalibrationInstrument } from '../shared/inspection.models';
 import { isoDay } from '../shared/insp-utils';
 
-export const CAL_STATUSES = ['Valid', 'Due Soon', 'Overdue', 'Out of Tolerance'];
+export const CAL_STATUSES = ['Valid', 'Due Soon', 'Overdue', 'Out of Tolerance', 'Under Calibration'];
+
+/** Display label: 'Valid' is shown as 'In Calibration'. */
+export function statusLabel(s: string): string {
+  return s === 'Valid' ? 'In Calibration' : s;
+}
+
+export function statusPill(s: string): string {
+  switch (s) {
+    case 'Valid':
+      return 'pill pill--green';
+    case 'Due Soon':
+      return 'pill pill--amber';
+    case 'Overdue':
+    case 'Out of Tolerance':
+      return 'pill pill--red';
+    case 'Under Calibration':
+      return 'pill pill--blue';
+    default:
+      return 'pill';
+  }
+}
+
+/** Days from `today` to `day` (negative when past). */
+export function daysUntil(day: string | null | undefined, today = isoDay(new Date())): number | null {
+  if (!day) return null;
+  return Math.round((new Date(`${day.slice(0, 10)}T00:00:00`).getTime() - new Date(`${today}T00:00:00`).getTime()) / 86400000);
+}
 export const DUE_SOON_DAYS = 30;
 
 export function addDays(day: string, n: number): string {
@@ -24,6 +51,7 @@ export function addMonths(day: string, n: number): string {
  * changes the instrument anyway.
  */
 export function calibrationStatus(i: Pick<CalibrationInstrument, 'status' | 'lastResult' | 'nextDue'>, today = isoDay(new Date())): string {
+  if (i.status === 'Under Calibration') return 'Under Calibration';
   if (i.status === 'Out of Tolerance' || (i.lastResult ?? '').toLowerCase() === 'fail') return 'Out of Tolerance';
   if (!i.nextDue) return i.status || 'Valid';
   const due = i.nextDue.slice(0, 10);

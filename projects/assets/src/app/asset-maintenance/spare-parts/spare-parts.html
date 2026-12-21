@@ -19,7 +19,7 @@
     </div>
     <div class="sp-kpi">
       <span class="sp-kpi-ic sp-kpi-ic--blue"><lucide-icon [img]="icons.Coins" [size]="24"></lucide-icon></span>
-      <span class="grow"><span class="sp-kpi-label">Total Parts Cost (YTD)</span><strong>AED {{ k.cost | number }}</strong></span>
+      <span class="grow"><span class="sp-kpi-label">Total Parts Cost (YTD)</span><strong>INR {{ k.cost | number }}</strong></span>
       <span *ngIf="k.costChange" class="kpi-trend" [class.down-good]="k.costChange < 0" [class.up-bad]="k.costChange > 0">
         <span><lucide-icon [img]="k.costChange < 0 ? icons.ArrowDown : icons.ArrowUp" [size]="13"></lucide-icon>{{ Math.abs(k.costChange) }}%</span><small>vs last year</small></span>
     </div>
@@ -49,8 +49,8 @@
 
     <div *ngIf="sub === 'usage' || sub === 'stock'" class="sp-filters" [class.sp-filters--stock]="sub === 'stock'">
       <label class="search"><lucide-icon [img]="icons.Search" [size]="15"></lucide-icon><input type="search" [(ngModel)]="search" (ngModelChange)="onFilter()" placeholder="Search by part name, part number..." aria-label="Search parts" /></label>
-      <select class="control" [(ngModel)]="categoryFilter" (ngModelChange)="onFilter()" aria-label="Category"><option value="">Select Category</option><option *ngFor="let c of categories" [value]="c">{{ c }}</option></select>
-      <select class="control" [(ngModel)]="statusFilter" (ngModelChange)="onFilter()" aria-label="Stock status"><option value="">Select Stock Status</option><option value="In Stock">In Stock</option><option value="Low Stock">Low Stock</option><option value="Out of Stock">Out of Stock</option></select>
+      <select class="control" [(ngModel)]="categoryFilter" (ngModelChange)="onFilter()" aria-label="Category"><option value="">All Categories</option><option *ngFor="let c of categories" [value]="c">{{ c }}</option></select>
+      <select class="control" [(ngModel)]="statusFilter" (ngModelChange)="onFilter()" aria-label="Stock status"><option value="">All Status</option><option value="In Stock">In Stock</option><option value="Low Stock">Low Stock</option><option value="Out of Stock">Out of Stock</option></select>
       <ng-container *ngIf="sub === 'usage'">
         <span class="menu-wrap">
           <button type="button" class="control range-btn" (click)="$event.stopPropagation(); rangeOpen = !rangeOpen" [attr.aria-expanded]="rangeOpen"><lucide-icon [img]="icons.CalendarDays" [size]="15"></lucide-icon>{{ rangeLabel }}</button>
@@ -72,7 +72,7 @@
             <th class="col-check"><input type="checkbox" [checked]="allChecked" (change)="toggleAll($any($event.target).checked)" aria-label="Select all on this page" /></th>
             <th>#</th><th>Part Number</th><th>Part Name</th><th>Category</th>
             <th class="num"><button type="button" class="sp-sort" (click)="sortByQty = !sortByQty" [attr.aria-pressed]="sortByQty" title="Sort by quantity">Used Qty{{ sortByQty ? ' ↓' : '' }}</button></th>
-            <th class="num">Unit Cost (AED)</th><th class="num">Total Cost (AED)</th><th>Last Used Date</th><th>Related WO</th><th class="col-act">Actions</th>
+            <th class="num">Unit Cost (INR)</th><th class="num">Total Cost (INR)</th><th>Last Used Date</th><th>Related WO</th><th class="col-act">Actions</th>
           </tr></thead>
           <tbody>
             <tr *ngFor="let r of pageRows; let i = index" [class.is-selected]="selected?.partNo === r.part.partNo" (click)="select(r.part)" (keydown.enter)="select(r.part)" tabindex="0">
@@ -204,7 +204,7 @@
         <dl class="sp-kv">
           <dt>Category</dt><dd>{{ p.category }}</dd>
           <dt>Manufacturer</dt><dd>{{ p.manufacturer }}</dd>
-          <dt>Unit Cost</dt><dd>AED {{ p.unitCost | number }}</dd>
+          <dt>Unit Cost</dt><dd>INR {{ p.unitCost | number }}</dd>
           <dt>Current Stock</dt><dd>{{ p.onHand }}{{ p.onOrder ? ' (+' + p.onOrder + ' on order)' : '' }}</dd>
           <dt>Reorder Level</dt><dd>{{ p.reorderLevel }}</dd>
           <dt>Lead Time</dt><dd>{{ p.leadTimeDays }} days</dd>
@@ -223,13 +223,13 @@
     <div class="modal-head"><h2 id="sp-issue-title">Issue Parts · {{ asset.tag }}</h2><button type="button" class="icon-btn" (click)="issueForm = null" aria-label="Close"><lucide-icon [img]="icons.X" [size]="18"></lucide-icon></button></div>
     <form class="modal-body" (ngSubmit)="saveIssue()">
       <label class="field"><span class="field-label">Part <em>*</em></span>
-        <select class="control" [(ngModel)]="f.partNo" name="part"><option value="" disabled>Select Part</option><option *ngFor="let p of stocked" [value]="p.partNo" [disabled]="!p.onHand">{{ p.partNo }} · {{ p.name }} ({{ p.onHand }} in stock)</option></select></label>
+        <select class="control" [(ngModel)]="f.partNo" name="part"><option *ngFor="let p of stocked" [value]="p.partNo" [disabled]="!p.onHand">{{ p.partNo }} · {{ p.name }} ({{ p.onHand }} in stock)</option></select></label>
       <div class="two">
         <label class="field"><span class="field-label">Quantity <em>*</em></span><input class="control" type="number" min="1" step="1" [(ngModel)]="f.qty" name="qty" /></label>
         <label class="field"><span class="field-label">Work Order <em>*</em></span>
-          <select class="control" [(ngModel)]="f.wo" name="wo"><option value="" disabled>Select Work Order</option><option *ngFor="let o of openOrders" [value]="o.id">{{ o.id }} · {{ o.description }}</option></select></label>
+          <select class="control" [(ngModel)]="f.wo" name="wo"><option value="" disabled>Choose…</option><option *ngFor="let o of openOrders" [value]="o.id">{{ o.id }} · {{ o.description }}</option></select></label>
       </div>
-      <p *ngIf="part(f.partNo) as p" class="muted sp-hint">AED {{ p.unitCost | number }} each · AED {{ (p.unitCost * (f.qty || 0)) | number }} will be added to the work order's parts cost.</p>
+      <p *ngIf="part(f.partNo) as p" class="muted sp-hint">INR {{ p.unitCost | number }} each · INR {{ (p.unitCost * (f.qty || 0)) | number }} will be added to the work order's parts cost.</p>
       <p *ngIf="!openOrders.length" class="muted sp-hint">There are no open work orders on this asset. Create one first.</p>
       <p *ngIf="formError" class="form-error" role="alert">{{ formError }}</p>
       <div class="modal-foot"><button type="button" class="btn btn-outline" (click)="issueForm = null">Cancel</button><button type="submit" class="btn btn-primary" [disabled]="!openOrders.length">Issue</button></div>
@@ -243,7 +243,7 @@
     <div class="modal-head"><h2 id="sp-req-title">Request Parts</h2><button type="button" class="icon-btn" (click)="requestForm = null" aria-label="Close"><lucide-icon [img]="icons.X" [size]="18"></lucide-icon></button></div>
     <form class="modal-body" (ngSubmit)="saveRequest()">
       <label class="field"><span class="field-label">Part <em>*</em></span>
-        <select class="control" [(ngModel)]="f.partNo" name="part"><option value="" disabled>Select Part</option><option *ngFor="let p of stocked" [value]="p.partNo">{{ p.partNo }} · {{ p.name }} ({{ status(p) }})</option></select></label>
+        <select class="control" [(ngModel)]="f.partNo" name="part"><option *ngFor="let p of stocked" [value]="p.partNo">{{ p.partNo }} · {{ p.name }} ({{ status(p) }})</option></select></label>
       <div class="two">
         <label class="field"><span class="field-label">Quantity <em>*</em></span><input class="control" type="number" min="1" step="1" [(ngModel)]="f.qty" name="qty" /></label>
         <label class="field"><span class="field-label">Needed By <em>*</em></span><input class="control" type="date" [(ngModel)]="f.neededBy" name="needed" /></label>
@@ -261,7 +261,7 @@
   <div class="modal" role="dialog" aria-modal="true" aria-labelledby="sp-lines-title" (click)="$event.stopPropagation()">
     <div class="modal-head"><h2 id="sp-lines-title">{{ l.part.name }} · usage</h2><button type="button" class="icon-btn" (click)="linesOf = null" aria-label="Close"><lucide-icon [img]="icons.X" [size]="18"></lucide-icon></button></div>
     <div class="modal-body">
-      <table class="dt dt--compact"><thead><tr><th>Date</th><th>Work Order</th><th class="num">Qty</th><th class="num">Unit (AED)</th><th class="num">Total (AED)</th></tr></thead>
+      <table class="dt dt--compact"><thead><tr><th>Date</th><th>Work Order</th><th class="num">Qty</th><th class="num">Unit (INR)</th><th class="num">Total (INR)</th></tr></thead>
         <tbody><tr *ngFor="let u of l.lines"><td class="nowrap">{{ fmtDate(u.date) }}</td><td>{{ u.wo }}</td><td class="num">{{ u.qty }}</td><td class="num">{{ u.unitCost | number }}</td><td class="num">{{ u.qty * u.unitCost | number }}</td></tr>
           <tr class="total-row"><td colspan="2">Total</td><td class="num">{{ l.qty }}</td><td></td><td class="num">{{ l.total | number }}</td></tr></tbody></table>
     </div>

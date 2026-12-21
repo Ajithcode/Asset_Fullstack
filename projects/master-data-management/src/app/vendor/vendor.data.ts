@@ -7,12 +7,6 @@ export type { VendorBase, VendorStatus } from './vendor.model';
 /* Option lists and helpers shared by the Vendor masters. */
 
 export const VENDOR_COUNTRIES = [
-  { name: 'UAE', flag: '🇦🇪', dial: '+971' },
-  { name: 'Saudi Arabia', flag: '🇸🇦', dial: '+966' },
-  { name: 'Qatar', flag: '🇶🇦', dial: '+974' },
-  { name: 'Oman', flag: '🇴🇲', dial: '+968' },
-  { name: 'Kuwait', flag: '🇰🇼', dial: '+965' },
-  { name: 'Bahrain', flag: '🇧🇭', dial: '+973' },
   { name: 'India', flag: '🇮🇳', dial: '+91' },
   { name: 'USA', flag: '🇺🇸', dial: '+1' },
   { name: 'China', flag: '🇨🇳', dial: '+86' },
@@ -27,7 +21,7 @@ export const VENDOR_COUNTRIES = [
   { name: 'Ireland', flag: '🇮🇪', dial: '+353' }
 ];
 
-export const DOCUMENT_TYPES = ['Trade Licence', 'VAT Certificate', 'Insurance', 'ISO Certificate', 'Contract', 'Bank Letter', 'Other'];
+export const DOCUMENT_TYPES = ['Business Registration', 'GST Certificate', 'Insurance', 'ISO Certificate', 'Contract', 'Bank Letter', 'Other'];
 export const VENDOR_PALETTE = ['#2563eb', '#0f766e', '#b45309', '#7c3aed', '#be123c', '#0369a1', '#4d7c0f', '#c2410c', '#334155', '#9333ea'];
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -43,7 +37,7 @@ export function countryFlag(name: string): string {
 }
 
 export function countryDial(name: string): string {
-  return VENDOR_COUNTRIES.find((c) => c.name === name)?.dial ?? '+971';
+  return VENDOR_COUNTRIES.find((c) => c.name === name)?.dial ?? '+91';
 }
 
 export function blankAddress(country = ''): VendorAddress {

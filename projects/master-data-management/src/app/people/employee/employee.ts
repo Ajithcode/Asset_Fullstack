@@ -1,8 +1,8 @@
-import { Component, inject } from '@angular/core';
+import { Component, effect, inject, untracked } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight, Ellipsis, LucideAngularModule, Plus, Search, Users } from 'lucide-angular';
-import { MASTER_DATA_BASE_PATH } from 'shared-ui';
+import { MASTER_DATA_BASE_PATH, SiteScopeService } from 'shared-ui';
 import { Observable, finalize } from 'rxjs';
 import { ListPage } from '../../shared/list-page';
 import { apiErrorMessage } from '../../shared/mdm-api';
@@ -30,6 +30,8 @@ export class EmployeePage extends ListPage<EmployeeRecord, EmployeeFilters, Sort
   private readonly skills = inject(SkillService);
   readonly basePath = MASTER_DATA_BASE_PATH;
   private readonly lookups = inject(MasterLookups);
+  /** Site chosen in the header */
+  private readonly siteScope = inject(SiteScopeService);
 
   // Department names from the departments API
   get departments(): string[] {
@@ -49,6 +51,15 @@ export class EmployeePage extends ListPage<EmployeeRecord, EmployeeFilters, Sort
     this.service.refresh().subscribe({ error: (err) => this.notify(`Couldn't load employees: ${apiErrorMessage(err)}`) });
     this.teams.ensureLoaded();
     this.skills.ensureLoaded();
+    // A new header site: back to the first page, and drop selected rows of other sites
+    effect(() => {
+      this.siteScope.selected();
+      untracked(() => {
+        const inScope = new Set(this.all().map((r) => this.keyOf(r)));
+        [...this.selected].filter((k) => !inScope.has(k)).forEach((k) => this.selected.delete(k));
+        this.page = 0;
+      });
+    });
   }
 
   keyOf(r: EmployeeRecord): string {
@@ -59,8 +70,9 @@ export class EmployeePage extends ListPage<EmployeeRecord, EmployeeFilters, Sort
     return r.name;
   }
 
+  // Employees of the header site; one without a site stays visible
   protected all(): EmployeeRecord[] {
-    return this.service.all();
+    return this.service.all().filter((r) => !r.site || this.siteScope.matches(r.site));
   }
 
   protected matches(r: EmployeeRecord, f: EmployeeFilters): boolean {

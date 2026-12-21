@@ -1,9 +1,9 @@
-import { Component, inject } from '@angular/core';
+import { Component, effect, inject, untracked } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight, Ellipsis, LucideAngularModule, Plus, Search, UserRound } from 'lucide-angular';
 import { Observable } from 'rxjs';
-import { MASTER_DATA_BASE_PATH } from 'shared-ui';
+import { MASTER_DATA_BASE_PATH, SiteScopeService } from 'shared-ui';
 import { avatarColor, initials } from '../../people/people.data';
 import { ListPage } from '../../shared/list-page';
 import { apiErrorMessage } from '../../shared/mdm-api';
@@ -29,6 +29,8 @@ interface Filters {
 export class UserManagementPage extends ListPage<UserRecord, Filters, SortKey> {
   readonly service = inject(UserService);
   readonly roles = inject(RoleService);
+  /** Site chosen in the header */
+  private readonly siteScope = inject(SiteScopeService);
   readonly basePath = MASTER_DATA_BASE_PATH;
   readonly initials = initials;
   readonly avatarColor = avatarColor;
@@ -38,6 +40,15 @@ export class UserManagementPage extends ListPage<UserRecord, Filters, SortKey> {
   constructor() {
     super({ search: '', role: '', status: '' });
     inject(SecurityLoader).load().subscribe({ error: (err) => this.notify(`Couldn't load users: ${apiErrorMessage(err)}`) });
+    // A new header site: back to the first page, and drop selected rows of other sites
+    effect(() => {
+      this.siteScope.selected();
+      untracked(() => {
+        const inScope = new Set(this.all().map((r) => this.keyOf(r)));
+        [...this.selected].filter((k) => !inScope.has(k)).forEach((k) => this.selected.delete(k));
+        this.page = 0;
+      });
+    });
   }
 
   keyOf(r: UserRecord): string {
@@ -48,8 +59,9 @@ export class UserManagementPage extends ListPage<UserRecord, Filters, SortKey> {
     return r.name;
   }
 
+  // Users with access to the header site; one without site access listed stays visible
   protected all(): UserRecord[] {
-    return this.service.all();
+    return this.service.all().filter((r) => !r.sites.length || r.sites.some((s) => this.siteScope.matches(s)));
   }
 
   protected matches(r: UserRecord, f: Filters): boolean {

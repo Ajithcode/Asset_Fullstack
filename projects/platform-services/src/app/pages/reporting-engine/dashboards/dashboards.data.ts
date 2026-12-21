@@ -1,3 +1,4 @@
+import { SAMPLE_ASSETS, SAMPLE_COUNTS, SAMPLE_SITES, SAMPLE_STAFF, SAMPLE_WORK_ORDER_COUNTS, sampleDMY } from 'shared-ui';
 import { RA_COLORS } from '../../../kit';
 
 export type WidgetKey = 'utilization' | 'workOrders' | 'attendance' | 'alerts' | 'kpis' | 'locations';
@@ -49,9 +50,9 @@ export interface SiteInfo {
 }
 
 export const HEADLINE = {
-  totalAssets: 48720,
+  totalAssets: SAMPLE_COUNTS.assets,
   totalAssetsDelta: '+5.2%',
-  people: 12840,
+  people: SAMPLE_STAFF.length,
   peopleDelta: '+3.1%',
   workOrdersDelta: '+12.4%',
   inspections: 96,
@@ -61,18 +62,20 @@ export const HEADLINE = {
 
 export const MODULES = ['Assets', 'Maintenance', 'Inspection', 'People360', 'Access Control', 'Environment'];
 
+const pctOf = (n: number): number => Math.round((n / SAMPLE_COUNTS.assets) * 100);
+const STATUS_N = SAMPLE_COUNTS.byStatus as Record<string, number>;
 export const UTILIZATION = [
-  { name: 'In Use', value: 78, color: '#16a34a' },
-  { name: 'Idle', value: 12, color: RA_COLORS.sky },
-  { name: 'Under Maintenance', value: 6, color: '#facc15' },
-  { name: 'Not Available', value: 4, color: '#d1d5db' }
+  { name: 'In Use', value: pctOf(STATUS_N['Active'] ?? 0), color: '#16a34a' },
+  { name: 'Idle', value: pctOf((STATUS_N['In Storage'] ?? 0) + (STATUS_N['Checked Out'] ?? 0)), color: RA_COLORS.sky },
+  { name: 'Under Maintenance', value: pctOf((STATUS_N['Under Maintenance'] ?? 0) + (STATUS_N['In Repair'] ?? 0)), color: '#facc15' },
+  { name: 'Not Available', value: pctOf(STATUS_N['Disposed'] ?? 0), color: '#d1d5db' }
 ];
 
 export const WORK_ORDER_STATUS = [
-  { name: 'Open', value: 158, color: '#22c55e' },
-  { name: 'In Progress', value: 86, color: RA_COLORS.sky },
-  { name: 'On Hold', value: 42, color: '#c084fc' },
-  { name: 'Completed', value: 124, color: RA_COLORS.orange }
+  { name: 'Open', value: SAMPLE_WORK_ORDER_COUNTS.open, color: '#22c55e' },
+  { name: 'In Progress', value: SAMPLE_WORK_ORDER_COUNTS.inProgress, color: RA_COLORS.sky },
+  { name: 'On Hold', value: SAMPLE_WORK_ORDER_COUNTS.onHold, color: '#c084fc' },
+  { name: 'Completed', value: SAMPLE_WORK_ORDER_COUNTS.completed, color: RA_COLORS.orange }
 ];
 
 export const ATTENDANCE = [
@@ -96,7 +99,7 @@ const ALERT_TITLES: Record<string, string[]> = {
   'Access Control': ['Door forced open', 'Tailgating detected', 'Invalid badge attempts'],
   Environment: ['CO₂ level high']
 };
-const SITES = ['Main Plant', 'Warehouse', 'Site A', 'Site B'];
+const SITES = SAMPLE_SITES.map((x) => x.name);
 
 /** 24 open alerts from the last 7 days (10 / 6 / 4 / 3 / 1 by category, as in the design) */
 export const ALERTS: AlertItem[] = Object.entries(ALERT_TITLES).flatMap(([category, titles], c) =>
@@ -105,7 +108,7 @@ export const ALERTS: AlertItem[] = Object.entries(ALERT_TITLES).flatMap(([catego
     category,
     title,
     site: SITES[(c + i) % SITES.length],
-    raised: `${String(20 + ((c + i) % 7)).padStart(2, '0')} Nov 2026, ${String(8 + ((c * 3 + i) % 10)).padStart(2, '0')}:${String((i * 13) % 60).padStart(2, '0')}`
+    raised: `${sampleDMY(-((c + i) % 7))}, ${String(8 + ((c * 3 + i) % 10)).padStart(2, '0')}:${String((i * 13) % 60).padStart(2, '0')}`
   }))
 );
 
@@ -120,12 +123,13 @@ export const KPI_DEFS: KpiDef[] = [
   { name: 'Energy Intensity', module: 'Environment', current: 182, target: 175, unit: ' kWh/m²', higherIsBetter: false }
 ];
 
-export const SITES_INFO: SiteInfo[] = [
-  { name: 'Main Plant', assets: 14320, x: 26, y: 78 },
-  { name: 'Warehouse', assets: 8650, x: 48, y: 59 },
-  { name: 'Site A', assets: 5420, x: 66, y: 41 },
-  { name: 'Site B', assets: 4980, x: 86, y: 20 }
-];
+const SITE_PINS: [number, number][] = [[40, 70], [62, 52], [78, 28]];
+export const SITES_INFO: SiteInfo[] = SAMPLE_SITES.map((site, i) => ({
+  name: site.name,
+  assets: SAMPLE_ASSETS.filter((a) => a.siteId === site.id).length,
+  x: SITE_PINS[i % SITE_PINS.length][0],
+  y: SITE_PINS[i % SITE_PINS.length][1]
+}));
 
 export const WIDGETS: WidgetDef[] = [
   { key: 'utilization', title: 'Asset Utilization', type: 'Donut', module: 'Assets', description: 'In use, idle, under maintenance and unavailable assets' },
@@ -137,11 +141,11 @@ export const WIDGETS: WidgetDef[] = [
 ];
 
 export const DASHBOARDS: Dashboard[] = [
-  { id: 'DSH-001', name: 'Operations Overview', module: 'All Modules', widgets: ['utilization', 'workOrders', 'attendance', 'alerts', 'kpis', 'locations'], owner: 'Demo Admin', visibility: 'Public', updated: '27 Nov 2026' },
-  { id: 'DSH-002', name: 'Maintenance Control Room', module: 'Maintenance', widgets: ['workOrders', 'kpis', 'alerts'], owner: 'Meera Iyer', visibility: 'Team', updated: '26 Nov 2026' },
-  { id: 'DSH-003', name: 'Asset Health', module: 'Assets', widgets: ['utilization', 'locations', 'kpis'], owner: 'Demo Admin', visibility: 'Team', updated: '24 Nov 2026' },
-  { id: 'DSH-004', name: 'Workforce Today', module: 'People360', widgets: ['attendance', 'kpis'], owner: 'Isha Verma', visibility: 'Private', updated: '22 Nov 2026' },
-  { id: 'DSH-005', name: 'HSE Alerts Watch', module: 'Environment', widgets: ['alerts', 'locations'], owner: 'Isha Verma', visibility: 'Public', updated: '19 Nov 2026' }
+  { id: 'DSH-001', name: 'Operations Overview', module: 'All Modules', widgets: ['utilization', 'workOrders', 'attendance', 'alerts', 'kpis', 'locations'], owner: 'Demo Admin', visibility: 'Public', updated: `${sampleDMY(0)}` },
+  { id: 'DSH-002', name: 'Maintenance Control Room', module: 'Maintenance', widgets: ['workOrders', 'kpis', 'alerts'], owner: 'Meera Iyer', visibility: 'Team', updated: `${sampleDMY(-1)}` },
+  { id: 'DSH-003', name: 'Asset Health', module: 'Assets', widgets: ['utilization', 'locations', 'kpis'], owner: 'Demo Admin', visibility: 'Team', updated: `${sampleDMY(-3)}` },
+  { id: 'DSH-004', name: 'Workforce Today', module: 'People360', widgets: ['attendance', 'kpis'], owner: 'Isha Verma', visibility: 'Private', updated: `${sampleDMY(-5)}` },
+  { id: 'DSH-005', name: 'HSE Alerts Watch', module: 'Environment', widgets: ['alerts', 'locations'], owner: 'Isha Verma', visibility: 'Public', updated: `${sampleDMY(-8)}` }
 ];
 
 export const ROLES = ['Administrator', 'Operations Manager', 'Maintenance Supervisor', 'Technician', 'HR Manager', 'Viewer'];

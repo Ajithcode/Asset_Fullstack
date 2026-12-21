@@ -1,5 +1,4 @@
-import { Component, HostListener, inject } from '@angular/core';
-import { Observable, concat, forkJoin, last, map, of, switchMap } from 'rxjs';
+import { Component, HostListener } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router, RouterModule } from '@angular/router';
@@ -24,6 +23,7 @@ import {
   Eye,
   Fan,
   FileText,
+  FolderTree,
   Fuel,
   Gauge,
   History,
@@ -31,6 +31,7 @@ import {
   Paperclip,
   Plus,
   Puzzle,
+  Replace,
   Search,
   Settings,
   Snowflake,
@@ -43,46 +44,15 @@ import {
   X,
   Zap,
 } from 'lucide-angular';
+import { SAMPLE_ASSETS, mockOnly } from 'shared-ui';
 import { ComponentMaintenance, type MaintenanceData } from './component-maintenance/component-maintenance';
-import { ComponentServiceHistory, type ServiceRecord } from './component-service-history/component-service-history';
+import { ComponentServiceHistory, buildMockServiceHistory, type ServiceRecord } from './component-service-history/component-service-history';
+import {
+  ComponentReplacement, DATA_SOURCES, ENTITY_TYPES, EntityKind, REPLACEMENT_REASONS, SPARE_PARTS, SparePart, WORK_ORDERS, WorkOrderRef,
+} from './component-replace.data';
 import { ComponentDocuments, type ComponentDocument } from './component-documents/component-documents';
 import { ComponentAttachments, type ComponentAttachment } from './component-attachments/component-attachments';
 import { ComponentOverview } from './component-overview/component-overview';
-import {
-  AssetComponentsService,
-  isoDate,
-  type AssetComponentDto,
-  type AssetListItemDto,
-  type ComponentStructureNodeDto,
-  type SaveAssetComponentRequest,
-} from './asset-components.service';
-
-/** A Component Structure node with its child nodes. */
-export interface StructureNode {
-  dto: ComponentStructureNodeDto;
-  children: StructureNode[];
-}
-
-interface StructureForm {
-  name: string;
-  parentId: string | null;
-  linkedComponentId: string | null;
-  description: string;
-}
-
-const EMPTY_STRUCTURE_FORM: StructureForm = { name: '', parentId: null, linkedComponentId: null, description: '' };
-
-function buildStructure(dtos: ComponentStructureNodeDto[]): StructureNode[] {
-  const nodes = new Map(dtos.map((d) => [d.id, { dto: d, children: [] as StructureNode[] }]));
-  const roots: StructureNode[] = [];
-  nodes.forEach((n) => {
-    const parent = n.dto.parentNodeId ? nodes.get(n.dto.parentNodeId) : undefined;
-    (parent ? parent.children : roots).push(n);
-  });
-  return roots;
-}
-import { apiErrorMessage } from '../services/asset-api';
-import { pushToast } from 'shared-ui';
 
 type ComponentStatus = 'Active' | 'Under Maintenance' | 'Needs Replacement' | 'Inactive';
 type LifeUnit = 'hrs' | 'months';
@@ -95,14 +65,7 @@ interface TabMeta {
 }
 
 export interface AssetComponent {
-  /** Client-side id (stable per API component for the session). */
   id: number;
-  /** AssetComponent id in the Asset API. */
-  apiId?: string;
-  /** Registration id (e.g. AR000001) of the asset the component belongs to. */
-  assetRegistrationId?: string;
-  /** API id of the parent component; null for top-level components. */
-  parentApiId?: string | null;
   name: string;
   tag: string;
   model: string;
@@ -120,6 +83,16 @@ export interface AssetComponent {
   description: string;
   icon: keyof AssetComponents['componentIcons'];
   children: AssetComponent[];
+  /** Structure node (a grouping added with "Add Structure"), not a physical part. */
+  structure?: boolean;
+  /** Entity classification (review 4.6); default Installed Component. */
+  entity?: EntityKind;
+  /** ISO date the previous unit was removed (last replacement); empty when never removed. */
+  removalDate?: string;
+  /** Component warranty expiry (from Warranty & Contracts); defaults to installed date + 2 years. */
+  warrantyExpiry?: string;
+  /** Replacement / installation history, newest first. */
+  replacements?: ComponentReplacement[];
   /** Maintenance plan and history, created on first visit to the Maintenance tab. */
   maintenance?: MaintenanceData;
   /** Service log, created on first visit to the Service History tab. */
@@ -131,8 +104,6 @@ export interface AssetComponent {
 }
 
 interface AssetRecord {
-  /** Registration id (e.g. AR000001) used by the components API. */
-  assetRegistrationId: string;
   name: string;
   tag: string;
   type: string;
@@ -141,176 +112,230 @@ interface AssetRecord {
   location: string;
   area: string;
   custodian: string;
-  status: string;
+  status: 'Active' | 'Under Maintenance' | 'In Repair';
   icon: keyof AssetComponents['componentIcons'];
   components: AssetComponent[];
 }
 
-type ComponentForm = Omit<AssetComponent, 'id' | 'children' | 'icon' | 'lifeUnit' | 'status'> & {
-  parentId: number | null;
-  lifeUnit: LifeUnit | '';
-  status: ComponentStatus | '';
-};
+type ComponentForm = Omit<AssetComponent, 'id' | 'children' | 'icon'> & { parentId: number | null };
 
-/** Stable numeric ids for API components, so the selection survives reloads. */
-const NUMERIC_IDS = new Map<string, number>();
 let nextId = 1;
 
-function numericIdOf(apiId: string): number {
-  let id = NUMERIC_IDS.get(apiId);
-  if (id === undefined) {
-    id = nextId++;
-    NUMERIC_IDS.set(apiId, id);
-  }
-  return id;
-}
-
-/** Best guess at an icon from a component's name. */
-export function guessComponentIcon(name: string): AssetComponent['icon'] {
-  const n = name.toLowerCase();
-  if (n.includes('fuel')) return 'fuel';
-  if (n.includes('oil') || n.includes('pump')) return 'oil';
-  if (n.includes('filter')) return 'filter';
-  if (n.includes('battery')) return 'battery';
-  if (n.includes('turbo')) return 'turbo';
-  if (n.includes('fan')) return 'fan';
-  if (n.includes('radiator')) return 'radiator';
-  if (n.includes('cooling') || n.includes('chiller')) return 'cooling';
-  if (n.includes('engine') || n.includes('compressor') || n.includes('motor')) return 'engine';
-  if (n.includes('alternator')) return 'alternator';
-  if (n.includes('panel')) return 'panel';
-  if (n.includes('module') || n.includes('controller')) return 'cpu';
-  if (n.includes('control')) return 'control';
-  if (n.includes('avr') || n.includes('board') || n.includes('regulator')) return 'board';
-  if (n.includes('enclosure') || n.includes('housing') || n.includes('canopy')) return 'enclosure';
-  if (n.includes('cable') || n.includes('wiring')) return 'cable';
-  if (n.includes('generator')) return 'generator';
-  return 'generic';
-}
-
-const STATUSES: ComponentStatus[] = ['Active', 'Under Maintenance', 'Needs Replacement', 'Inactive'];
-
-function toStatus(value: string | null): ComponentStatus {
-  return STATUSES.find((s) => s.toLowerCase() === (value ?? '').trim().toLowerCase()) ?? 'Active';
-}
-
-function toLifeUnit(value: string | null): LifeUnit {
-  return (value ?? '').toLowerCase().includes('month') ? 'months' : 'hrs';
-}
-
-const LIFE_UNIT_API: Record<LifeUnit, string> = { hrs: 'Running hours', months: 'Months' };
-
-/** Builds the component tree of an asset from the API's flat list. */
-function buildTree(dtos: AssetComponentDto[], previous: AssetComponent[]): AssetComponent[] {
-  // Keep the in-session maintenance / service data of components that are still there.
-  const old = new Map<string, AssetComponent>();
-  const visit = (list: AssetComponent[]) => list.forEach((c) => (c.apiId && old.set(c.apiId, c), visit(c.children)));
-  visit(previous);
-
-  const nodes = new Map<string, AssetComponent>();
-  for (const d of dtos) {
-    const before = old.get(d.id);
-    nodes.set(d.id, {
-      id: numericIdOf(d.id),
-      apiId: d.id,
-      assetRegistrationId: d.assetRegistrationId,
-      parentApiId: d.parentComponentId,
-      name: d.componentName,
-      tag: d.componentTag,
-      model: d.model ?? '',
-      manufacturer: d.manufacturer ?? '',
-      partNumber: d.partNumber ?? '',
-      serialNumber: d.serialNumber ?? '',
-      installedDate: isoDate(d.installedDate),
-      expectedReplacement: isoDate(d.expectedReplacementDate),
-      lifeUsed: Number(d.lifecycleUsed) || 0,
-      lifeTotal: Number(d.lifecycleRatedLife) || 0,
-      lifeUnit: toLifeUnit(d.lifecycleUnit),
-      status: toStatus(d.status),
-      description: d.description ?? '',
-      icon: guessComponentIcon(d.componentName),
-      children: [],
-      maintenance: before?.maintenance,
-      serviceHistory: before?.serviceHistory,
-    });
-  }
-  const roots: AssetComponent[] = [];
-  for (const node of nodes.values()) {
-    const parent = node.parentApiId ? nodes.get(node.parentApiId) : undefined;
-    if (parent && parent !== node) parent.children.push(node);
-    else roots.push(node);
-  }
-  const byName = (a: AssetComponent, b: AssetComponent) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' });
-  const sortAll = (list: AssetComponent[]) => (list.sort(byName), list.forEach((c) => sortAll(c.children)));
-  sortAll(roots);
-  return roots;
-}
-
-function toAssetRecord(dto: AssetListItemDto): AssetRecord {
-  const location = dto.locationPath || [dto.siteName, dto.buildingName].filter(Boolean).join(' - ');
-  const area = [dto.floorName, dto.zoneName, dto.roomName].filter(Boolean).join(' / ');
+function part(
+  name: string,
+  tag: string,
+  icon: AssetComponent['icon'],
+  details: Partial<Omit<AssetComponent, 'id' | 'name' | 'tag' | 'icon'>> = {},
+): AssetComponent {
   return {
-    assetRegistrationId: dto.assetRegistrationId,
-    name: dto.assetName || dto.assetTag || dto.assetRegistrationId,
-    tag: dto.assetTag || dto.assetRegistrationId,
-    type: dto.assetType || dto.category || '',
-    model: '',
-    manufacturer: dto.manufacturer ?? '',
-    location,
-    area,
-    custodian: dto.custodianName ?? '',
-    status: dto.status || 'Active',
-    icon: guessComponentIcon(`${dto.assetType ?? ''} ${dto.category ?? ''} ${dto.assetName ?? ''}`),
-    components: [],
+    id: nextId++,
+    name,
+    tag,
+    icon,
+    model: details.model ?? '',
+    manufacturer: details.manufacturer ?? '',
+    partNumber: details.partNumber ?? '',
+    serialNumber: details.serialNumber ?? '',
+    installedDate: details.installedDate ?? '',
+    expectedReplacement: details.expectedReplacement ?? '',
+    lifeUsed: details.lifeUsed ?? 0,
+    lifeTotal: details.lifeTotal ?? 0,
+    lifeUnit: details.lifeUnit ?? 'hrs',
+    status: details.status ?? 'Active',
+    description: details.description ?? '',
+    children: details.children ?? [],
+    ...(details.entity ? { entity: details.entity } : {}),
+    ...(details.removalDate ? { removalDate: details.removalDate } : {}),
+    ...(details.warrantyExpiry ? { warrantyExpiry: details.warrantyExpiry } : {}),
+    ...(details.replacements ? { replacements: details.replacements } : {}),
   };
 }
 
-const EMPTY_ASSET: AssetRecord = {
-  assetRegistrationId: '',
-  name: '',
-  tag: '',
-  type: '',
-  model: '',
-  manufacturer: '',
-  location: '',
-  area: '',
-  custodian: '',
-  status: 'Active',
-  icon: 'generic',
-  components: [],
-};
-
-/**
- * Component trees loaded from the API, by asset tag, shared with the asset detail / maintenance tabs
- * (componentTreeOf / componentsOf). Filled whenever an asset's components are loaded.
- */
-const TREE_CACHE = new Map<string, AssetComponent[]>();
-
-/** The asset's top-level components (assemblies hold their parts in `children`); empty until loaded from the API. */
-export function componentTreeOf(tag: string): AssetComponent[] {
-  return TREE_CACHE.get(tag) ?? [];
+const REL_ANCHOR = Date.UTC(2026, 9, 15);
+/** Shifts a template date so the demo data is relative to today (the template was written on REL_ANCHOR). */
+function rel(iso: string): string {
+  const t = new Date();
+  const shift = Math.round((Date.UTC(t.getFullYear(), t.getMonth(), t.getDate()) - REL_ANCHOR) / 86_400_000);
+  return new Date(Date.parse(iso) + shift * 86_400_000).toISOString().slice(0, 10);
 }
 
-/** The asset's components, assemblies followed by their parts; empty until loaded from the API. */
+function buildRawAssets(): AssetRecord[] {
+  return [
+    {
+      name: 'Generator 250 kVA',
+      tag: 'AST-0001',
+      type: 'Generator',
+      model: 'G250',
+      manufacturer: 'Meridian Power',
+      location: 'Riverside Plant - Production Block 1',
+      area: 'Plant Room',
+      custodian: 'Rohan Desai',
+      status: 'Active',
+      icon: 'generator',
+      components: [
+        part('Engine Assembly', 'ENG-001', 'engine', {
+          model: 'MP-250D-E', manufacturer: 'Meridian Power', partNumber: '490-1022', serialNumber: 'SN-ENG-2026-001',
+          installedDate: rel('2026-01-15'), lifeUsed: 4000, lifeTotal: 30000, entity: 'Sub-asset',
+          description: 'Diesel engine assembly including the intake and lubrication filters. Independently managed sub-asset.',
+          children: [
+            part('Air Filter', 'AF-001', 'filter', {
+              model: 'MP-AF250', manufacturer: 'Meridian Power', partNumber: '1R-1808', serialNumber: 'SN-AF-2026-001',
+              installedDate: rel('2026-01-15'), expectedReplacement: rel('2027-01-15'), lifeUsed: 4000, lifeTotal: 10000,
+              description: 'Primary air filter for engine air intake system.',
+            }),
+            part('Fuel Filter', 'FF-001', 'fuel', {
+              model: 'MP-FF250', manufacturer: 'Meridian Power', partNumber: '1R-0751', serialNumber: 'SN-FF-2026-001',
+              installedDate: rel('2026-01-15'), expectedReplacement: rel('2026-11-15'), lifeUsed: 4000, lifeTotal: 5000,
+              description: 'Secondary fuel filter protecting the injection system.',
+            }),
+            part('Oil Filter', 'OF-001', 'oil', {
+              model: 'MP-OF250', manufacturer: 'Meridian Power', partNumber: '1R-0739', serialNumber: 'SN-OF-2026-001',
+              installedDate: rel('2026-01-15'), expectedReplacement: rel('2026-09-30'), lifeUsed: 4000, lifeTotal: 4000,
+              status: 'Under Maintenance', description: 'Full-flow engine oil filter.',
+              removalDate: '2026-01-15', warrantyExpiry: '2027-01-15',
+              replacements: [
+                {
+                  date: '2026-01-15', action: 'Replaced', removedSerial: 'SN-OF-2025-014', newSerial: 'SN-OF-2026-001',
+                  reason: 'Preventive replacement', sparePart: 'SP-OF-1R0739 Engine Oil Filter', workOrder: 'WO-2026-0102',
+                  partCost: 38, labourCost: 45, warrantyExpiry: '2027-01-15', by: 'Kabir Shah',
+                },
+                {
+                  date: '2025-07-02', action: 'Installed', removedSerial: '–', newSerial: 'SN-OF-2025-014',
+                  reason: 'Commissioning', sparePart: '–', workOrder: 'WO-2025-0688', partCost: 0, labourCost: 0,
+                  warrantyExpiry: '2026-07-02', by: 'Meridian Power Service',
+                },
+              ],
+            }),
+            part('Turbo Charger', 'TC-001', 'turbo', {
+              model: 'MP-TC250', manufacturer: 'Meridian Power', partNumber: '358-1471', serialNumber: 'SN-TC-2026-001',
+              installedDate: rel('2026-01-15'), expectedReplacement: rel('2030-01-15'), lifeUsed: 4000, lifeTotal: 25000,
+              description: 'Exhaust-driven turbocharger for the engine air supply.',
+            }),
+          ],
+        }),
+        part('Alternator', 'ALT-001', 'alternator', {
+          model: 'LC6114', manufacturer: 'Leroy-Somer', partNumber: 'LS-6114-250', serialNumber: 'SN-ALT-2026-001',
+          installedDate: rel('2026-01-15'), lifeUsed: 4000, lifeTotal: 40000, description: 'Brushless synchronous alternator.',
+          children: [
+            part('AVR', 'AVR-001', 'board', {
+              model: 'R450', manufacturer: 'Leroy-Somer', partNumber: 'R450-A', serialNumber: 'SN-AVR-2026-001',
+              installedDate: rel('2026-01-15'), description: 'Automatic voltage regulator.',
+            }),
+          ],
+        }),
+        part('Cooling System', 'CLS-001', 'cooling', {
+          manufacturer: 'Meridian Power', installedDate: rel('2026-01-15'), description: 'Engine cooling circuit.',
+          children: [
+            part('Radiator', 'RAD-001', 'radiator', {
+              model: 'MP-RD250', manufacturer: 'Meridian Power', partNumber: '245-7590', serialNumber: 'SN-RAD-2026-001',
+              installedDate: rel('2026-01-15'), lifeUsed: 4000, lifeTotal: 20000, description: 'Engine-mounted radiator core.',
+            }),
+            part('Cooling Fan', 'FAN-001', 'fan', {
+              model: 'MP-FN250', manufacturer: 'Meridian Power', partNumber: '361-4511', serialNumber: 'SN-FAN-2026-001',
+              installedDate: rel('2026-01-15'), lifeUsed: 4000, lifeTotal: 15000, description: 'Pusher fan for the radiator.',
+            }),
+          ],
+        }),
+        part('Control System', 'CTL-001', 'control', {
+          installedDate: rel('2026-01-15'), description: 'Generator control and protection.',
+          children: [
+            part('Control Panel', 'CP-001', 'panel', {
+              model: 'EMCP 4.2B', manufacturer: 'Meridian Power', partNumber: '533-0371', serialNumber: 'SN-CP-2026-001',
+              installedDate: rel('2026-01-15'), description: 'Operator control panel.',
+            }),
+            part('Controller Module', 'CM-001', 'cpu', {
+              model: 'ECM-A4', manufacturer: 'Meridian Power', partNumber: '548-4207', serialNumber: 'SN-CM-2026-001',
+              installedDate: rel('2026-01-15'), description: 'Engine control module.',
+            }),
+            part('Battery', 'BAT-001', 'battery', {
+              model: '12V 100Ah', manufacturer: 'Varta', partNumber: '600-123', serialNumber: 'SN-BAT-2026-001',
+              installedDate: rel('2026-01-15'), expectedReplacement: rel('2028-01-15'), lifeUsed: 9, lifeTotal: 24, lifeUnit: 'months',
+              status: 'Needs Replacement', description: 'Lead-acid starter battery.',
+            }),
+          ],
+        }),
+        part('Enclosure', 'ENC-001', 'enclosure', {
+          model: 'SA-250', manufacturer: 'Meridian Power', installedDate: rel('2026-01-15'), description: 'Sound-attenuated weatherproof enclosure.',
+        }),
+      ],
+    },
+    {
+      name: 'HVAC Chiller 120 TR',
+      tag: 'AST-0004',
+      type: 'Chiller',
+      model: 'VC-120X',
+      manufacturer: 'Vertex Climate',
+      location: 'Riverside Plant - Production Block 1',
+      area: 'Roof',
+      custodian: 'Isha Verma',
+      status: 'Active',
+      icon: 'cooling',
+      components: [
+        part('Compressor', 'CMP-112', 'engine', {
+          model: 'CVHF-350', manufacturer: 'Vertex Climate', partNumber: 'CMP-350', serialNumber: 'SN-CMP-2025-112',
+          installedDate: rel('2025-06-01'), lifeUsed: 9800, lifeTotal: 60000, description: 'Centrifugal compressor.',
+        }),
+        part('Condenser Fan', 'CFN-112', 'fan', {
+          model: 'CF-900', manufacturer: 'Ziehl-Abegg', installedDate: rel('2025-06-01'), lifeUsed: 9800, lifeTotal: 30000,
+          description: 'Air-cooled condenser fan.',
+        }),
+        part('Chilled Water Pump', 'CWP-112', 'oil', {
+          model: 'NBG-125', manufacturer: 'Grundfos', installedDate: rel('2025-06-01'), status: 'Under Maintenance',
+          description: 'Primary chilled water circulation pump.',
+        }),
+      ],
+    },
+    {
+      name: 'UPS 100 kVA',
+      tag: 'AST-0011',
+      type: 'UPS',
+      model: 'Galaxy VS',
+      manufacturer: 'Altair Controls',
+      location: 'Riverside Plant - Production Block 1',
+      area: 'DC Room',
+      custodian: 'Sanjay Patil',
+      status: 'Active',
+      icon: 'battery',
+      components: [
+        part('Battery String A', 'BSA-078', 'battery', {
+          model: 'VRLA 12V 9Ah', manufacturer: 'CSB', installedDate: rel('2024-03-10'), expectedReplacement: rel('2028-03-10'),
+          lifeUsed: 31, lifeTotal: 48, lifeUnit: 'months', description: '40-block VRLA battery string.',
+        }),
+        part('Power Module', 'PM-078', 'board', {
+          model: 'GVSPM50KB', manufacturer: 'Altair Controls', installedDate: rel('2024-03-10'), description: '50 kW power module.',
+        }),
+      ],
+    },
+  ];
+}
+
+/** The three sample assets that have recorded components: the first generator, chiller and UPS of the shared register. */
+function buildMockAssets(): AssetRecord[] {
+  return mockOnly(
+    () =>
+      buildRawAssets().flatMap((raw, i) => {
+        const a = SAMPLE_ASSETS.find((x) => x.typeKey === ['gen', 'chl', 'ups'][i] && x.status === 'Active');
+        return a ? [{ ...raw, name: a.name, tag: a.tag, model: a.model, manufacturer: a.manufacturer, location: `${a.siteName} - ${a.building}`, area: a.zone, custodian: a.custodian }] : [];
+      }),
+    [] as AssetRecord[],
+  );
+}
+
+/**
+ * Components of every asset, shared by the Components page and the asset Maintenance / Service History tabs so
+ * both show the same parts and records. DEMO MODE: kept in memory for the session.
+ */
+const SHARED_ASSETS = buildMockAssets();
+
+/** The asset's top-level components (assemblies hold their parts in `children`); empty when none are recorded. */
+export function componentTreeOf(tag: string): AssetComponent[] {
+  return SHARED_ASSETS.find((a) => a.tag === tag)?.components ?? [];
+}
+
+/** The asset's components, assemblies followed by their parts; empty when none are recorded. */
 export function componentsOf(tag: string): AssetComponent[] {
   const flat = (list: AssetComponent[]): AssetComponent[] => list.flatMap((c) => [c, ...flat(c.children)]);
   return flat(componentTreeOf(tag));
-}
-
-/**
- * Loads an asset's components from the API by asset tag and fills the shared cache read by
- * componentTreeOf / componentsOf. Emits the top-level components (empty when the asset is not found).
- */
-export function loadComponentTree(api: AssetComponentsService, tag: string): Observable<AssetComponent[]> {
-  return api.listAssets(tag).pipe(
-    map((assets) => assets.find((a) => a.assetTag === tag) ?? assets.find((a) => a.assetRegistrationId === tag) ?? null),
-    switchMap((asset) => (asset ? api.listComponents(asset.assetRegistrationId) : of<AssetComponentDto[]>([]))),
-    map((dtos) => {
-      const tree = buildTree(dtos, componentTreeOf(tag));
-      TREE_CACHE.set(tag, tree);
-      return tree;
-    }),
-  );
 }
 
 /** Icon of each component kind (AssetComponent['icon']). */
@@ -333,6 +358,7 @@ export const COMPONENT_ICONS = {
   enclosure: Box,
   cable: Cable,
   generic: Cog,
+  structure: FolderTree,
 };
 
 const EMPTY_FORM: ComponentForm = {
@@ -346,8 +372,8 @@ const EMPTY_FORM: ComponentForm = {
   expectedReplacement: '',
   lifeUsed: 0,
   lifeTotal: 0,
-  lifeUnit: '',
-  status: '',
+  lifeUnit: 'hrs',
+  status: 'Active',
   description: '',
   parentId: null,
 };
@@ -360,13 +386,26 @@ const TODAY_ISO = `${NOW.getFullYear()}-${String(NOW.getMonth() + 1).padStart(2,
   standalone: true,
   imports: [CommonModule, FormsModule, RouterModule, LucideAngularModule, ComponentMaintenance, ComponentServiceHistory, ComponentDocuments, ComponentAttachments, ComponentOverview],
   templateUrl: './asset-components.html',
-  styleUrl: './asset-components.css',
+  styleUrls: ['./asset-components.css', './asset-components-ext.css'],
 })
 export class AssetComponents {
   readonly icons = {
     ArrowLeft, ChevronDown, ChevronLeft, ChevronRight, CirclePlus, EllipsisVertical, Eye, FileText, History, Inbox, Paperclip,
-    Plus, Puzzle, Search, SquarePen, Trash2, Wrench, X, ComponentIcon,
+    Plus, Puzzle, Replace, Search, SquarePen, Trash2, Wrench, X, ComponentIcon,
   };
+
+  // ===== Entity classification + data sources (review 4.6) =====
+  readonly entityTypes = ENTITY_TYPES;
+  readonly dataSources = DATA_SOURCES;
+  entityLegendOpen = true;
+
+  // ===== Replace Component workflow (Maintenance + Inventory) =====
+  readonly spareParts: SparePart[] = SPARE_PARTS;
+  readonly workOrders: WorkOrderRef[] = WORK_ORDERS;
+  readonly replaceReasons = REPLACEMENT_REASONS;
+  replaceTarget: AssetComponent | null = null;
+  replaceForm = { reason: REPLACEMENT_REASONS[0], removalDate: '', newSerial: '', sparePartCode: '', workOrderId: '', labourCost: 0, resetWarranty: true, warrantyMonths: 12 };
+  replaceSubmitted = false;
 
   readonly componentIcons = COMPONENT_ICONS;
 
@@ -382,10 +421,8 @@ export class AssetComponents {
   readonly statusOptions: ComponentStatus[] = ['Active', 'Under Maintenance', 'Needs Replacement', 'Inactive'];
   readonly pageSizeOptions = [10, 25, 50];
 
-  private readonly api = inject(AssetComponentsService);
-
-  assets: AssetRecord[] = [];
-  assetTag = '';
+  assets: AssetRecord[] = SHARED_ASSETS;
+  assetTag: string;
   activeTab: AssetTab = 'components';
 
   expanded = new Set<number>();
@@ -408,25 +445,12 @@ export class AssetComponents {
   form: ComponentForm = { ...EMPTY_FORM };
   formSubmitted = false;
 
-  deleteTarget: AssetComponent | null = null;
-
-  /** Component Structure nodes of the selected asset (tree). */
-  structure: StructureNode[] = [];
-  structureFormOpen = false;
-  structureEditing: ComponentStructureNodeDto | null = null;
-  structureForm: StructureForm = { ...EMPTY_STRUCTURE_FORM };
+  /** "Add Structure" popup */
+  structureOpen = false;
+  structureForm: { name: string; parentId: number | null; linkedId: number | null; description: string } = { name: '', parentId: null, linkedId: null, description: '' };
   structureSubmitted = false;
-  structureError = '';
-  structureDeleteTarget: StructureNode | null = null;
 
-  /** Loading the asset list or the selected asset's components. */
-  loading = false;
-  /** Error from loading; shown inline above the page content. */
-  loadError = '';
-  /** A create / update / delete / status change is in flight. */
-  saving = false;
-  /** Error from the last save, shown in the add / edit form. */
-  formError = '';
+  deleteTarget: AssetComponent | null = null;
 
   toast = '';
   private toastTimer?: ReturnType<typeof setTimeout>;
@@ -435,98 +459,20 @@ export class AssetComponents {
     private readonly router: Router,
     route: ActivatedRoute,
   ) {
-    this.loadAssets(route.snapshot.queryParamMap.get('tag'));
+    const requested = route.snapshot.queryParamMap.get('tag');
+    this.assetTag = this.assets.some((a) => a.tag === requested) ? requested! : this.assets[0].tag;
+    this.resetSelection();
   }
 
   // ===== Asset =====
 
   get asset(): AssetRecord {
-    return this.assets.find((a) => a.tag === this.assetTag) ?? this.assets[0] ?? EMPTY_ASSET;
+    return this.assets.find((a) => a.tag === this.assetTag) ?? this.assets[0];
   }
 
   onAssetChange(): void {
     this.router.navigate([], { queryParams: { tag: this.assetTag }, replaceUrl: true });
-    this.loadComponents(true);
-  }
-
-  /** Loads the asset picker, then the requested asset's components (the first asset when none is requested). */
-  loadAssets(requested: string | null = this.assetTag || null): void {
-    this.loading = true;
-    this.loadError = '';
-    this.api
-      .listAssets()
-      .pipe(
-        switchMap((list) =>
-          // The requested asset may be outside the first page of the picker; look it up by tag.
-          requested && !list.some((a) => a.assetTag === requested || a.assetRegistrationId === requested)
-            ? this.api.listAssets(requested).pipe(map((found) => [...found.filter((a) => a.assetTag === requested || a.assetRegistrationId === requested), ...list]))
-            : of(list),
-        ),
-      )
-      .subscribe({
-        next: (list: AssetListItemDto[]) => {
-          this.assets = list.map(toAssetRecord);
-          const match = this.assets.find((a) => a.tag === requested || a.assetRegistrationId === requested);
-          this.assetTag = match?.tag ?? this.assets[0]?.tag ?? '';
-          if (!this.assets.length) {
-            this.loading = false;
-            this.resetSelection();
-            return;
-          }
-          this.loadComponents(true);
-        },
-        error: (err) => {
-          this.loading = false;
-          this.loadError = apiErrorMessage(err, 'Could not load assets.');
-        },
-      });
-  }
-
-  /**
-   * Loads the selected asset's components from the API.
-   * @param reset true when switching assets: opens the first assembly instead of keeping the current selection.
-   */
-  loadComponents(reset = false, done?: () => void): void {
-    const asset = this.asset;
-    if (!asset.assetRegistrationId) return;
-    this.loading = true;
-    this.loadError = '';
-    if (!asset.model) {
-      this.api.getAssetBasics(asset.assetRegistrationId).subscribe({
-        next: (b) => {
-          asset.model = b.model;
-          asset.manufacturer ||= b.manufacturer;
-        },
-        error: () => undefined,
-      });
-    }
-    this.loadStructure();
-    this.api.listComponents(asset.assetRegistrationId).subscribe({
-      next: (dtos) => {
-        asset.components = buildTree(dtos, asset.components);
-        TREE_CACHE.set(asset.tag, asset.components);
-        this.loading = false;
-        if (reset) {
-          this.resetSelection();
-        } else {
-          // Drop selections that no longer exist.
-          if (this.find(this.groupId) === null) this.groupId = null;
-          if (this.find(this.detailId) === null) this.detailId = null;
-          if (this.find(this.focusId) === null) this.focusId = this.detailId ?? this.asset.components[0]?.id ?? null;
-          [...this.checked].forEach((id) => this.find(id) === null && this.checked.delete(id));
-        }
-        done?.();
-      },
-      error: (err) => {
-        this.loading = false;
-        this.loadError = apiErrorMessage(err, `Could not load the components of ${asset.tag}.`);
-      },
-    });
-  }
-
-  retryLoad(): void {
-    if (this.assets.length) this.loadComponents(true);
-    else this.loadAssets();
+    this.resetSelection();
   }
 
   /** Opens the first assembly and shows its first part, as in the design. */
@@ -759,63 +705,16 @@ export class AssetComponents {
   }
 
   setStatusForChecked(status: ComponentStatus): void {
-    const rows = this.groupChildren.filter((c) => this.checked.has(c.id) && c.apiId);
-    if (!rows.length || this.saving) return;
-    this.saving = true;
-    forkJoin(rows.map((c) => this.api.updateComponent(this.asset.assetRegistrationId, c.apiId!, this.requestOf(c, { status })))).subscribe({
-      next: () => {
-        this.saving = false;
-        this.checked.clear();
-        this.loadComponents();
-        this.showToast(`${rows.length} component${rows.length === 1 ? '' : 's'} marked ${status.toLowerCase()}.`);
-      },
-      error: (err) => {
-        this.saving = false;
-        this.loadComponents();
-        this.showToast(apiErrorMessage(err, 'Could not change the status.'));
-      },
-    });
+    const rows = this.groupChildren.filter((c) => this.checked.has(c.id));
+    rows.forEach((c) => (c.status = status));
+    this.checked.clear();
+    this.showToast(`${rows.length} component${rows.length === 1 ? '' : 's'} marked ${status.toLowerCase()}.`);
   }
 
   setStatus(c: AssetComponent, status: ComponentStatus): void {
     this.openMenu = null;
-    if (!c.apiId || this.saving) return;
-    this.saving = true;
-    this.api.updateComponent(this.asset.assetRegistrationId, c.apiId, this.requestOf(c, { status })).subscribe({
-      next: () => {
-        this.saving = false;
-        c.status = status;
-        this.showToast(`${c.name} marked ${status.toLowerCase()}.`);
-      },
-      error: (err) => {
-        this.saving = false;
-        this.showToast(apiErrorMessage(err, `Could not change the status of ${c.name}.`));
-      },
-    });
-  }
-
-  /** Save request for an existing component, with optional changes. */
-  private requestOf(c: AssetComponent, changes: Partial<AssetComponent> = {}): SaveAssetComponentRequest {
-    const v = { ...c, ...changes };
-    return {
-      parentComponentId: this.parentOf(c.id)?.apiId ?? null,
-      componentName: v.name,
-      componentTag: v.tag,
-      status: v.status,
-      model: v.model || null,
-      manufacturer: v.manufacturer || null,
-      partNumber: v.partNumber || null,
-      serialNumber: v.serialNumber || null,
-      installedDate: v.installedDate || null,
-      expectedReplacementDate: v.expectedReplacement || null,
-      lifecycleUsed: v.lifeUsed,
-      lifecycleRatedLife: v.lifeTotal,
-      lifecycleUnit: LIFE_UNIT_API[v.lifeUnit],
-      description: v.description || null,
-      createdBy: null,
-      clientId: '',
-      tenantId: '',
-    };
+    c.status = status;
+    this.showToast(`${c.name} marked ${status.toLowerCase()}.`);
   }
 
   // ===== Display helpers =====
@@ -857,7 +756,174 @@ export class AssetComponents {
   onEscape(): void {
     this.openMenu = null;
     this.formOpen = false;
+    this.structureOpen = false;
     this.deleteTarget = null;
+    this.replaceTarget = null;
+  }
+
+  // ===== 4.6 fields =====
+
+  entityOf(c: AssetComponent): EntityKind | 'Structure' {
+    return c.structure ? 'Structure' : c.entity ?? 'Installed Component';
+  }
+
+  warrantyOf(c: AssetComponent): string {
+    if (c.warrantyExpiry) return c.warrantyExpiry;
+    if (!c.installedDate) return '';
+    const d = new Date(c.installedDate + 'T00:00:00');
+    d.setFullYear(d.getFullYear() + 2);
+    return this.iso(d);
+  }
+
+  isWarrantyExpired(c: AssetComponent): boolean {
+    const w = this.warrantyOf(c);
+    return !!w && w < TODAY_ISO;
+  }
+
+  /** Physical condition from life used (Good / Fair / Poor). */
+  conditionOf(c: AssetComponent): 'Good' | 'Fair' | 'Poor' | '–' {
+    if (!c.lifeTotal) return '–';
+    const p = this.lifePercent(c);
+    return p >= 90 ? 'Poor' : p >= 70 ? 'Fair' : 'Good';
+  }
+
+  serviceCount(c: AssetComponent): number {
+    return c.serviceHistory?.length ?? 0;
+  }
+
+  private iso(d: Date): string {
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  }
+
+  // ===== Replace Component =====
+
+  openReplace(c: AssetComponent | null = this.detail): void {
+    this.openMenu = null;
+    if (!c || c.structure) return;
+    this.replaceTarget = c;
+    const match = this.spareParts.find((s) => s.partNumber === c.partNumber && s.stock > 0);
+    const wo = this.workOrdersFor[0];
+    this.replaceForm = {
+      reason: this.isReplacementDue(c) || this.lifePercent(c) >= 90 ? REPLACEMENT_REASONS[0] : REPLACEMENT_REASONS[2],
+      removalDate: TODAY_ISO,
+      newSerial: '',
+      sparePartCode: match?.code ?? '',
+      workOrderId: wo?.id ?? '',
+      labourCost: 45,
+      resetWarranty: true,
+      warrantyMonths: 12,
+    };
+    this.replaceSubmitted = false;
+  }
+
+  /** Spare parts for the component: matching part number first. */
+  get replaceParts(): SparePart[] {
+    const pn = this.replaceTarget?.partNumber ?? '';
+    return [...this.spareParts].sort((a, b) => Number(b.partNumber === pn) - Number(a.partNumber === pn));
+  }
+
+  get workOrdersFor(): WorkOrderRef[] {
+    return this.workOrders.filter((w) => w.assetTag === this.asset.tag);
+  }
+
+  get replacePart(): SparePart | null {
+    return this.spareParts.find((s) => s.code === this.replaceForm.sparePartCode) ?? null;
+  }
+
+  get replaceTotalCost(): number {
+    return (this.replacePart?.unitCost ?? 0) + (Number(this.replaceForm.labourCost) || 0);
+  }
+
+  get replaceWarrantyExpiry(): string {
+    const f = this.replaceForm;
+    if (!f.resetWarranty || !f.removalDate) return this.replaceTarget ? this.warrantyOf(this.replaceTarget) : '';
+    const d = new Date(f.removalDate + 'T00:00:00');
+    d.setMonth(d.getMonth() + (Number(f.warrantyMonths) || 0));
+    return this.iso(d);
+  }
+
+  isSerialTaken(serial: string): boolean {
+    const s = serial.trim().toUpperCase();
+    if (!s) return false;
+    let taken = false;
+    this.walk(this.asset.components, (n) => {
+      if (n.serialNumber.toUpperCase() === s) taken = true;
+    });
+    return taken;
+  }
+
+  get replaceValid(): boolean {
+    const f = this.replaceForm;
+    const part = this.replacePart;
+    return !!f.newSerial.trim() && !this.isSerialTaken(f.newSerial) && !!part && part.stock > 0 && !!f.workOrderId && !!f.removalDate;
+  }
+
+  confirmReplace(): void {
+    this.replaceSubmitted = true;
+    const c = this.replaceTarget;
+    const part = this.replacePart;
+    if (!c || !part || !this.replaceValid) return;
+    const f = this.replaceForm;
+    const newSerial = f.newSerial.trim().toUpperCase();
+    const warranty = this.replaceWarrantyExpiry;
+    const labour = Number(f.labourCost) || 0;
+    const entry: ComponentReplacement = {
+      date: f.removalDate,
+      action: 'Replaced',
+      removedSerial: c.serialNumber || '–',
+      newSerial,
+      reason: f.reason,
+      sparePart: `${part.code} ${part.name}`,
+      workOrder: f.workOrderId,
+      partCost: part.unitCost,
+      labourCost: labour,
+      warrantyExpiry: warranty,
+      by: 'You',
+    };
+    c.replacements = [entry, ...(c.replacements ?? [])];
+    // Inventory: one unit issued against the work order
+    part.stock -= 1;
+    // Maintenance: corrective record (cost on the work order) in the component's service history
+    c.serviceHistory ??= buildMockServiceHistory(c);
+    c.serviceHistory.unshift({
+      id: Date.now(),
+      reference: f.workOrderId,
+      date: f.removalDate,
+      nextDue: '',
+      type: 'Corrective',
+      description: `Component replaced (${f.reason.toLowerCase()}): ${entry.removedSerial} → ${newSerial}`,
+      performedBy: 'In-house Maintenance',
+      technician: 'You',
+      location: '',
+      startTime: '',
+      endTime: '',
+      runningHours: null,
+      status: 'Completed',
+      remarks: `Spare part ${part.code} issued from Inventory (${part.store}).`,
+      workPerformed: [`Removed ${c.name} serial ${entry.removedSerial}`, `Installed new unit serial ${newSerial}`],
+      parts: [{ id: Date.now() + 1, name: part.name, partNumber: part.partNumber, quantity: 1, unitCost: part.unitCost }],
+      labourCost: labour,
+      otherCost: 0,
+      documents: [],
+      health: 'Good',
+      healthScore: 100,
+      reminder: '',
+    });
+    // The component itself: new unit, life and warranty reset
+    c.removalDate = f.removalDate;
+    c.serialNumber = newSerial;
+    c.installedDate = f.removalDate;
+    c.lifeUsed = 0;
+    c.status = 'Active';
+    if (f.resetWarranty) c.warrantyExpiry = warranty;
+    if (c.expectedReplacement && c.expectedReplacement <= f.removalDate) c.expectedReplacement = '';
+    this.detailId = c.id;
+    this.replaceTarget = null;
+    this.showToast(`${c.name} replaced. ${part.code} stock now ${part.stock}; cost ${this.money(part.unitCost + labour)} booked to ${f.workOrderId}.`);
+  }
+
+  money(v: number): string {
+    return '$' + v.toLocaleString('en-US');
   }
 
   // ===== Add / edit =====
@@ -881,7 +947,6 @@ export class AssetComponents {
     this.editing = null;
     this.form = { ...EMPTY_FORM, parentId: this.groupId, manufacturer: this.asset.manufacturer, installedDate: TODAY_ISO };
     this.formSubmitted = false;
-    this.formError = '';
     this.formOpen = true;
   }
 
@@ -906,7 +971,6 @@ export class AssetComponents {
       parentId: this.parentOf(c.id)?.id ?? null,
     };
     this.formSubmitted = false;
-    this.formError = '';
     this.formOpen = true;
   }
 
@@ -924,63 +988,126 @@ export class AssetComponents {
     return this.form.lifeUsed < 0 || this.form.lifeTotal < 0 || (this.form.lifeTotal > 0 && this.form.lifeUsed > this.form.lifeTotal);
   }
 
-  /** A unit is needed once a rated life is entered. */
-  get lifeUnitMissing(): boolean {
-    return Number(this.form.lifeTotal) > 0 && !this.form.lifeUnit;
-  }
-
   get datesInvalid(): boolean {
     return !!this.form.installedDate && !!this.form.expectedReplacement && this.form.expectedReplacement < this.form.installedDate;
   }
 
   saveForm(): void {
     this.formSubmitted = true;
-    this.formError = '';
     const f = this.form;
-    if (this.saving || !f.name.trim() || !f.tag.trim() || this.isTagTaken(f.tag) || !f.status || this.lifeUnitMissing || this.lifeInvalid || this.datesInvalid) return;
+    if (!f.name.trim() || (!f.tag.trim() && !this.editing?.structure) || this.isTagTaken(f.tag) || this.lifeInvalid || this.datesInvalid) return;
+
+    const { parentId, ...rest } = f;
+    const values = {
+      ...rest,
+      name: f.name.trim(),
+      tag: f.tag.trim().toUpperCase(),
+      model: f.model.trim(),
+      manufacturer: f.manufacturer.trim(),
+      partNumber: f.partNumber.trim(),
+      serialNumber: f.serialNumber.trim(),
+      description: f.description.trim(),
+      lifeUsed: Number(f.lifeUsed) || 0,
+      lifeTotal: Number(f.lifeTotal) || 0,
+    };
+    const parent = this.find(parentId);
+    const siblings = parent ? parent.children : this.asset.components;
+
+    if (this.editing) {
+      const c = this.editing;
+      Object.assign(c, values);
+      const currentParent = this.parentOf(c.id);
+      if ((currentParent?.id ?? null) !== (parent?.id ?? null)) {
+        const from = currentParent ? currentParent.children : this.asset.components;
+        from.splice(from.indexOf(c), 1);
+        siblings.push(c);
+      }
+      this.showToast(`${c.name} updated.`);
+    } else {
+      const created: AssetComponent = { id: nextId++, ...values, icon: this.guessIcon(values.name), children: [] };
+      siblings.push(created);
+      this.detailId = created.id;
+      this.showToast(`${created.name} added${parent ? ` to ${parent.name}` : ''}.`);
+    }
+    if (parent) this.expanded.add(parent.id);
+    this.groupId = parent?.id ?? null;
+    this.formOpen = false;
+  }
+
+  private guessIcon(name: string): AssetComponent['icon'] {
+    const n = name.toLowerCase();
+    if (n.includes('fuel')) return 'fuel';
+    if (n.includes('oil') || n.includes('pump')) return 'oil';
+    if (n.includes('filter')) return 'filter';
+    if (n.includes('battery')) return 'battery';
+    if (n.includes('fan')) return 'fan';
+    if (n.includes('radiator')) return 'radiator';
+    if (n.includes('panel')) return 'panel';
+    if (n.includes('module') || n.includes('controller')) return 'cpu';
+    if (n.includes('cable') || n.includes('wiring')) return 'cable';
+    return 'generic';
+  }
+
+  // ===== Add structure =====
+
+  openAddStructure(): void {
+    this.openMenu = null;
+    this.editing = null;
+    this.structureForm = { name: '', parentId: this.groupId, linkedId: null, description: '' };
+    this.structureSubmitted = false;
+    this.structureOpen = true;
+  }
+
+  /** Components (not structure nodes) that can be placed under the new structure. */
+  get linkOptions(): { id: number; label: string }[] {
+    const out: { id: number; label: string }[] = [];
+    this.walk(this.asset.components, (c) => {
+      if (!c.structure) out.push({ id: c.id, label: c.tag ? `${c.name} (${c.tag})` : c.name });
+    });
+    return out;
+  }
+
+  /** The linked component can't be the chosen parent or sit above it (it moves under the new structure). */
+  get structureLinkInvalid(): boolean {
+    const linked = this.find(this.structureForm.linkedId);
+    const parent = this.find(this.structureForm.parentId);
+    return !!linked && !!parent && this.isInSubtree(parent, linked);
+  }
+
+  saveStructure(): void {
+    this.structureSubmitted = true;
+    const f = this.structureForm;
+    const name = f.name.trim();
+    if (!name || this.structureLinkInvalid) return;
 
     const parent = this.find(f.parentId);
-    const body: SaveAssetComponentRequest = {
-      parentComponentId: parent?.apiId ?? null,
-      componentName: f.name.trim(),
-      componentTag: f.tag.trim().toUpperCase(),
-      status: f.status as ComponentStatus,
-      model: f.model.trim() || null,
-      manufacturer: f.manufacturer.trim() || null,
-      partNumber: f.partNumber.trim() || null,
-      serialNumber: f.serialNumber.trim() || null,
-      installedDate: f.installedDate || null,
-      expectedReplacementDate: f.expectedReplacement || null,
-      lifecycleUsed: Number(f.lifeUsed) || 0,
-      lifecycleRatedLife: Number(f.lifeTotal) || 0,
-      lifecycleUnit: LIFE_UNIT_API[f.lifeUnit || 'hrs'],
-      description: f.description.trim() || null,
-      createdBy: null,
-      clientId: '',
-      tenantId: '',
+    const siblings = parent ? parent.children : this.asset.components;
+    const created: AssetComponent = {
+      ...EMPTY_FORM,
+      id: nextId++,
+      name,
+      description: f.description.trim(),
+      icon: 'structure',
+      structure: true,
+      children: [],
     };
-    const editing = this.editing;
-    const assetId = this.asset.assetRegistrationId;
-    const request$ = editing?.apiId ? this.api.updateComponent(assetId, editing.apiId, body) : this.api.createComponent(assetId, body);
+    delete (created as Partial<ComponentForm>).parentId;
+    siblings.push(created);
 
-    this.saving = true;
-    request$.subscribe({
-      next: (saved) => {
-        this.saving = false;
-        this.formOpen = false;
-        const savedId = numericIdOf(saved.id);
-        this.loadComponents(false, () => {
-          if (parent) this.expanded.add(parent.id);
-          this.groupId = parent?.id ?? null;
-          if (!editing) this.detailId = savedId;
-        });
-        this.showToast(editing ? `${body.componentName} updated.` : `${body.componentName} added${parent ? ` to ${parent.name}` : ''}.`);
-      },
-      error: (err) => {
-        this.saving = false;
-        this.formError = apiErrorMessage(err, editing ? 'Could not save the component.' : 'Could not add the component.');
-      },
-    });
+    // The linked component moves under the new structure node.
+    const linked = this.find(f.linkedId);
+    if (linked) {
+      const from = this.parentOf(linked.id)?.children ?? this.asset.components;
+      from.splice(from.indexOf(linked), 1);
+      created.children.push(linked);
+      this.expanded.add(created.id);
+    }
+
+    if (parent) this.expanded.add(parent.id);
+    this.groupId = created.id;
+    this.detailId = null;
+    this.structureOpen = false;
+    this.showToast(`${name} added${parent ? ` to ${parent.name}` : ''}.`);
   }
 
   // ===== Remove =====
@@ -990,39 +1117,18 @@ export class AssetComponents {
     this.deleteTarget = c;
   }
 
-  /** Removes the component and its sub-components (the API only deletes leaves, so children go first). */
   confirmDelete(): void {
     const c = this.deleteTarget;
-    if (!c || this.saving) return;
-    const order: AssetComponent[] = [];
-    const visit = (n: AssetComponent) => {
-      n.children.forEach(visit);
-      order.push(n);
-    };
-    visit(c);
-    const assetId = this.asset.assetRegistrationId;
+    if (!c) return;
     const parent = this.parentOf(c.id);
-    this.saving = true;
-    concat(...order.filter((n) => n.apiId).map((n) => this.api.deleteComponent(assetId, n.apiId!)))
-      .pipe(last(undefined, undefined))
-      .subscribe({
-        next: () => {
-          this.saving = false;
-          this.deleteTarget = null;
-          this.checked.delete(c.id);
-          // Fall back to the parent if the removed branch held the current selection.
-          this.loadComponents(false, () => {
-            if (this.groupId === null && parent && this.find(parent.id)) this.groupId = parent.id;
-          });
-          this.showToast(`${c.name} removed.`);
-        },
-        error: (err) => {
-          this.saving = false;
-          this.deleteTarget = null;
-          this.loadComponents();
-          this.showToast(apiErrorMessage(err, `Could not remove ${c.name}.`));
-        },
-      });
+    const siblings = parent ? parent.children : this.asset.components;
+    siblings.splice(siblings.indexOf(c), 1);
+    this.checked.delete(c.id);
+    // Fall back to the parent if the removed branch held the current selection.
+    if (this.find(this.groupId) === null) this.groupId = parent?.id ?? null;
+    if (this.find(this.detailId) === null) this.detailId = null;
+    this.deleteTarget = null;
+    this.showToast(`${c.name} removed.`);
   }
 
   // ===== Component Structure =====

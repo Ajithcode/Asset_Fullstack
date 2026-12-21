@@ -1,0 +1,4 @@
+{
+  "locations": ["Tech Park Office", "Tech Park Office", "Central Warehouse", "Tech Park Office", "London Office", "Singapore Office"],
+  "departments": ["Administration", "Operations", "Maintenance", "Finance", "IT", "Compliance", "Inventory", "HR", "Procurement"]
+}

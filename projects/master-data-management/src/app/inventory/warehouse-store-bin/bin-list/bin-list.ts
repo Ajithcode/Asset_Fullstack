@@ -1,6 +1,7 @@
-import { Component, Input, OnInit, inject } from '@angular/core';
+import { Component, Input, OnInit, effect, inject, untracked } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight, Ellipsis, LucideAngularModule, Search } from 'lucide-angular';
+import { SiteScopeService } from 'shared-ui';
 import { Observable } from 'rxjs';
 import { ListPage } from '../../../shared/list-page';
 import { apiErrorMessage } from '../../../shared/mdm-api';
@@ -32,6 +33,8 @@ export class BinList extends ListPage<BinRecord, Filters, SortKey> implements On
   readonly stores = inject(StoreService);
   private readonly warehouses = inject(WarehouseService);
   private readonly items = inject(ItemService);
+  /** Site chosen in the header */
+  private readonly siteScope = inject(SiteScopeService);
   readonly binTypes = BIN_TYPES;
   readonly icons = { Search, Ellipsis, ArrowUp, ArrowDown, ChevronLeft, ChevronRight };
   saving = false;
@@ -39,6 +42,15 @@ export class BinList extends ListPage<BinRecord, Filters, SortKey> implements On
   constructor() {
     super({ search: '', store: '', binType: '', status: '' });
     this.refresh();
+    // A new header site: back to the first page, and drop selected rows of other sites
+    effect(() => {
+      this.siteScope.selected();
+      untracked(() => {
+        const inScope = new Set(this.all().map((r) => this.keyOf(r)));
+        [...this.selected].filter((k) => !inScope.has(k)).forEach((k) => this.selected.delete(k));
+        this.page = 0;
+      });
+    });
   }
 
   ngOnInit(): void {
@@ -61,8 +73,12 @@ export class BinList extends ListPage<BinRecord, Filters, SortKey> implements On
     return `Bin ${r.code}`;
   }
 
+  // Bins in warehouses of the header site (by the store's warehouse location)
   protected all(): BinRecord[] {
-    return this.service.all();
+    return this.service.all().filter((r) => {
+      const location = this.warehouses.find(this.stores.find(r.storeCode)?.warehouseCode ?? '')?.location;
+      return !location || this.siteScope.matches(location);
+    });
   }
 
   protected matches(r: BinRecord, f: Filters): boolean {

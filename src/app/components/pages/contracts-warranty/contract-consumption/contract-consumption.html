@@ -1,0 +1,147 @@
+<section class="cw">
+  <nav class="crumbs" aria-label="Breadcrumb"><a routerLink="/contracts-warranty">Contracts &amp; Warranty</a><span>›</span><strong>Contract Consumption</strong></nav>
+
+  <header class="head">
+    <div class="title">
+      <span class="badge"><lucide-icon [img]="I.ChartColumn" [size]="26" /></span>
+      <div><h1>Contract Consumption</h1><p>Track contract service utilization, consumption against entitlement, and remaining balance.</p></div>
+    </div>
+    <div class="actions">
+      <label class="range"><lucide-icon [img]="I.CalendarDays" [size]="16" /><select [ngModel]="range()" (ngModelChange)="range.set($event)"><option value="2026">01 Jan 2026 – 31 Dec 2026</option><option value="2025">01 Jan 2025 – 31 Dec 2025</option></select></label>
+      <button class="btn" (click)="act('Export started')"><lucide-icon [img]="I.Download" [size]="16" /> Export</button>
+      <button class="btn" (click)="act('Settings')"><lucide-icon [img]="I.Settings" [size]="16" /> Settings</button>
+    </div>
+  </header>
+
+  <div class="kpis k5">
+    @for (k of kpis(); track k.label) {
+      <div [class]="'kpi ' + k.tone"><span class="ic"><lucide-icon [img]="k.icon" [size]="22" /></span><div><small>{{ k.label }}</small><strong>{{ k.value }} <em>{{ k.sub }}</em></strong></div></div>
+    }
+  </div>
+
+  <div class="tabs top">
+    @for (t of tabs; track t.key) { <button [class.on]="tab() === t.key" (click)="setTab(t.key)"><lucide-icon [img]="t.icon" [size]="15" /> {{ t.label }}</button> }
+  </div>
+
+  <div class="layout cons-layout auto">
+    <div class="lcol">
+      @if (tab() === 'overview' || tab() === 'trends') {
+        <div class="charts">
+          @if (tab() === 'overview') {
+            <div class="panel chart">
+              <h3>Overall Contract Consumption</h3>
+              <div class="dnrow">
+                <div class="dn" [style.background]="overallBg"><div><strong>67.5%</strong><small>Consumed</small></div></div>
+                <ul class="leg"><li><i style="background:#5b21b6"></i>Consumed<b>1,620 Units (67.5%)</b></li><li><i style="background:#d9d6e0"></i>Remaining<b>780 Units (32.5%)</b></li></ul>
+              </div>
+              <span class="pill">Entitlement : 2,400 Units</span>
+            </div>
+          }
+          <div class="panel chart" [style.grid-column]="tab() === 'trends' ? '1 / -1' : null">
+            <h3>Consumption Trend</h3>
+            <div class="lgd"><span><i style="border-color:#7c3aed"></i>Consumed (Cumulative)</span><span><i class="dash" style="border-color:#6b6478"></i>Entitlement (Limit)</span></div>
+            <svg class="svgc" viewBox="0 0 300 170" role="img" aria-label="Consumption trend">
+              @for (t of yTicks; track t.v) { <text [attr.x]="36" [attr.y]="t.y + 3" text-anchor="end">{{ t.v }}</text> }
+              <line x1="42" x2="292" [attr.y1]="limitY" [attr.y2]="limitY" stroke="#6b6478" stroke-dasharray="4 3" />
+              <polygon [attr.points]="area" fill="#ece4fb" opacity=".8" />
+              <polyline [attr.points]="line" fill="none" stroke="#7c3aed" stroke-width="2" />
+              @for (p of pts; track p.x) { <circle [attr.cx]="p.x" [attr.cy]="p.y" r="2.6" fill="#fff" stroke="#7c3aed" stroke-width="1.5" /> }
+              @for (m of months; track m; let i = $index) { <text [attr.x]="pts[i].x" y="154" text-anchor="middle">{{ m }}</text> }
+            </svg>
+          </div>
+          @if (tab() === 'overview') {
+            <div class="panel chart">
+              <h3>Consumption by Service</h3>
+              <div class="dnrow">
+                <div class="dn" [style.background]="serviceBg"><div><strong>1,620</strong><small>Units</small></div></div>
+                <ul class="leg">@for (s of services; track s.label) { <li><i [style.background]="s.color"></i>{{ s.label }}<b>{{ s.pct.toFixed(1) }}%</b></li> }</ul>
+              </div>
+            </div>
+          }
+        </div>
+      }
+
+      <div class="panel grow">
+        @switch (tab()) {
+          @case ('asset') {
+            <div class="table-wrap"><table><thead><tr><th>Asset Type</th><th>Entitlement</th><th>Consumed</th><th>Utilization</th></tr></thead>
+              <tbody>@for (b of byAsset(); track b.a) { <tr><td>{{ b.a }}</td><td>{{ b.e }}</td><td>{{ b.c }}</td><td><div class="ubar" [style.--w]="b.u + '%'"><span>{{ b.u }}%</span></div></td></tr> }</tbody></table></div>
+          }
+          @case ('service') {
+            <div class="svc">@for (s of services; track s.label) { <div><i [style.background]="s.color" style="width:12px;height:12px;border-radius:3px"></i><span>{{ s.label }}</span><div class="hbar"><i [style.width.%]="s.pct * 2" [style.background]="s.color"></i></div><b>{{ s.pct.toFixed(1) }}%</b></div> }</div>
+          }
+          @case ('trends') {
+            <div class="table-wrap"><table><thead><tr><th>Month</th><th>Consumed</th><th>Cumulative</th></tr></thead>
+              <tbody>@for (m of monthly; track m.m) { <tr><td>{{ m.m }}</td><td>{{ m.used }}</td><td>{{ m.cum }}</td></tr> }</tbody></table></div>
+          }
+          @default {
+            <div class="toolbar">
+              <label class="search"><lucide-icon [img]="I.Search" [size]="16" /><input type="search" placeholder="Search by contract no., service, asset..." [ngModel]="search()" (ngModelChange)="filter(search, $event)" /></label>
+              <select [ngModel]="contract()" (ngModelChange)="filter(contract, $event)"><option value="">Contract: All</option>@for (c of contracts; track c) { <option>{{ c }}</option> }</select>
+              <select [ngModel]="serviceType()" (ngModelChange)="filter(serviceType, $event)"><option value="">Service Type: All</option>@for (c of serviceTypes; track c) { <option>{{ c }}</option> }</select>
+              <select [ngModel]="assetType()" (ngModelChange)="filter(assetType, $event)"><option value="">Asset Type: All</option>@for (c of assetTypes; track c) { <option>{{ c }}</option> }</select>
+              <select [ngModel]="status()" (ngModelChange)="filter(status, $event)"><option value="">Status: All</option><option>On Track</option><option>At Risk</option></select>
+              <div class="toggle">
+                <button [class.on]="view() === 'list'" (click)="view.set('list')" aria-label="List view"><lucide-icon [img]="I.List" [size]="16" /></button>
+                <button [class.on]="view() === 'grid'" (click)="view.set('grid')" aria-label="Grid view"><lucide-icon [img]="I.LayoutGrid" [size]="16" /></button>
+              </div>
+            </div>
+            @if (view() === 'list') {
+              <div class="table-wrap"><table>
+                <thead><tr><th><input type="checkbox" [checked]="allChecked()" (change)="toggleAll()" /></th><th>#</th><th>Contract No.</th><th>Contract Name</th><th>Service Type</th><th>Entitlement</th><th>Consumed</th><th>Remaining</th><th>Utilization</th><th>Status</th><th>Actions</th></tr></thead>
+                <tbody>
+                  @for (x of visible(); track x.id; let i = $index) {
+                    <tr class="row" [class.sel]="x.id === selectedId()" (click)="selectedId.set(x.id)">
+                      <td (click)="$event.stopPropagation()"><input type="checkbox" [checked]="checked().has(x.id)" (change)="toggle(x.id)" /></td>
+                      <td>{{ from() + i }}</td><td><span class="clink">{{ x.no }}</span></td><td>{{ x.name }}</td><td>{{ x.service }}</td>
+                      <td>{{ x.entitlement.toLocaleString('en-US') }}</td><td>{{ x.consumed }}</td><td>{{ x.entitlement - x.consumed }}</td>
+                      <td><div [class]="'ubar ' + uClass(x)" [style.--w]="util(x) + '%'"><span>{{ util(x).toFixed(1) }}%</span></div></td>
+                      <td><span [class]="'st ' + (x.status === 'On Track' ? 'ok' : 'warn')"><lucide-icon [img]="x.status === 'On Track' ? I.CircleCheck : I.Clock" [size]="13" /> {{ x.status }}</span></td>
+                      <td class="nowrap" (click)="$event.stopPropagation()"><button class="ib" (click)="act('View ' + x.no)" aria-label="View"><lucide-icon [img]="I.Eye" [size]="16" /></button><button class="ib" (click)="act('More actions')" aria-label="More"><lucide-icon [img]="I.EllipsisVertical" [size]="16" /></button></td>
+                    </tr>
+                  } @empty { <tr><td colspan="11" class="empty">No contracts match the filters.</td></tr> }
+                </tbody>
+              </table></div>
+            } @else {
+              <div class="grid">
+                @for (x of visible(); track x.id) {
+                  <div class="gcard" [class.sel]="x.id === selectedId()" (click)="selectedId.set(x.id)">
+                    <strong>{{ x.name }}</strong><span class="muted">{{ x.no }} · {{ x.service }}</span>
+                    <div [class]="'ubar ' + uClass(x)" [style.--w]="util(x) + '%'"><span>{{ util(x).toFixed(1) }}%</span></div>
+                  </div>
+                } @empty { <div class="empty">No contracts match the filters.</div> }
+              </div>
+            }
+            <div class="pager">
+              <span>Showing {{ from() }} – {{ to() }} of {{ filtered().length }}</span>
+              <div class="pages">
+                <button (click)="goto(page() - 1)" [disabled]="page() === 1" aria-label="Previous"><lucide-icon [img]="I.ChevronLeft" [size]="16" /></button>
+                @for (p of pageList(); track p) { <button [class.on]="p === page()" (click)="goto(p)">{{ p }}</button> }
+                <button (click)="goto(page() + 1)" [disabled]="page() === pages()" aria-label="Next"><lucide-icon [img]="I.ChevronRight" [size]="16" /></button>
+              </div>
+              <label>Rows per page: <select [ngModel]="pageSize()" (ngModelChange)="setSize($event)"><option value="5">5</option><option value="10">10</option><option value="25">25</option></select></label>
+            </div>
+          }
+        }
+      </div>
+    </div>
+
+    <aside class="side multi">
+      <div class="panel">
+        <div class="phead"><h3><lucide-icon [img]="I.FileText" [size]="18" /> Contract Summary</h3></div>
+        <dl class="sumdl2">
+          <dt>Contract No.</dt><dd>{{ sel().no }}</dd><dt>Contract Name</dt><dd>{{ sel().name }}</dd><dt>Vendor</dt><dd>{{ sel().vendor }}</dd>
+          <dt>Period</dt><dd>01 Jan 2026 – 31 Dec 2026</dd><dt>Service Scope</dt><dd>{{ sel().scope }}</dd>
+          <dt>Entitlement</dt><dd>{{ sel().entitlement.toLocaleString('en-US') }} Units</dd><dt>Consumed</dt><dd>{{ sel().consumed }} Units</dd><dt>Remaining</dt><dd>{{ sel().entitlement - sel().consumed }} Units</dd>
+          <dt>Utilization</dt><dd class="p"><div class="prog"><div class="bar"><i [style.width.%]="util(sel())"></i></div><b>{{ util(sel()).toFixed(1) }}%</b></div></dd>
+        </dl>
+      </div>
+      <div class="panel">
+        <div class="phead"><h3><lucide-icon [img]="I.Bell" [size]="18" /> Consumption Alerts</h3><button class="link" (click)="act('All alerts')">View All</button></div>
+        <ul class="alr">@for (a of alerts; track a.text) { <li [class]="a.tone" (click)="act(a.text)"><lucide-icon [img]="alertIcon(a.tone)" [size]="18" /><span>{{ a.text }}</span><lucide-icon [img]="I.ChevronRight" [size]="16" /></li> }</ul>
+      </div>
+    </aside>
+  </div>
+
+  @if (toast()) { <div class="toast">{{ toast() }}</div> }
+</section>

@@ -1,0 +1,308 @@
+<div class="mk" (click)="menuFor.set(null)">
+  <mk-page-head [crumbs]="crumbs" title="Integration with Work Orders (WO) & Work-in-Progress (WIP)" [icon]="icons.Link"
+    subtitle="Seamless inventory integration to automate material reservation, issue, consumption and stock updates for Maintenance (WO) and Operations (WIP).">
+    <button class="btn btn-primary" type="button" (click)="syncNow()"><lucide-icon [img]="icons.RefreshCw" [size]="18" />Sync now</button>
+    <button class="btn btn-accent-outline" type="button" (click)="exportCsv()"><lucide-icon [img]="icons.Download" [size]="18" />Export</button>
+  </mk-page-head>
+
+  <!-- KPI strip (built here so the auto-update card can be a toggle) -->
+  <section class="kpis" style="--kpi-count: 5" aria-label="Key figures">
+    <div class="kpi kpi--white">
+      <span class="kpi-icon"><lucide-icon [img]="icons.Wrench" [size]="28" /></span>
+      <div class="kpi-text"><span class="kpi-label">WO Linked</span><span class="kpi-value">{{ num(kpis().wo) }}</span></div>
+    </div>
+    <div class="kpi kpi--white">
+      <span class="kpi-icon kpi-icon--blue"><lucide-icon [img]="icons.ChartLine" [size]="28" /></span>
+      <div class="kpi-text"><span class="kpi-label">WIP Linked</span><span class="kpi-value">{{ num(kpis().wip) }}</span></div>
+    </div>
+    <div class="kpi kpi--white">
+      <span class="kpi-icon"><lucide-icon [img]="icons.Box" [size]="28" /></span>
+      <div class="kpi-text"><span class="kpi-label">Reserved for WO/WIP</span><span class="kpi-value">{{ inr(kpis().reserved) }}</span></div>
+    </div>
+    <div class="kpi kpi--white">
+      <span class="kpi-icon kpi-icon--blue"><lucide-icon [img]="icons.ArrowLeftRight" [size]="28" /></span>
+      <div class="kpi-text"><span class="kpi-label">Issued to WO/WIP</span><span class="kpi-value">{{ inr(kpis().issued) }}</span></div>
+    </div>
+    <button class="kpi kpi--white kpi-toggle" type="button" [class.off]="!autoUpdates()" [attr.aria-pressed]="autoUpdates()" (click)="toggleAuto()"
+      title="Click to enable or disable automatic stock updates">
+      <span class="kpi-icon kpi-icon--green"><lucide-icon [img]="icons.Box" [size]="28" /></span>
+      <span class="kpi-text">
+        <span class="kpi-label">Auto Stock Updates</span>
+        <span class="kpi-value">{{ autoUpdates() ? 'Enabled' : 'Disabled' }}</span>
+      </span>
+    </button>
+  </section>
+
+  <!-- Integration flow -->
+  <section class="card flow-card">
+    <div class="flow-grid">
+      <div class="fcard fcard--wo">
+        <lucide-icon class="fcard-icon" [img]="icons.Wrench" [size]="40" />
+        <div class="fcard-title"><strong>{{ flow.wo.title }}</strong><span>{{ flow.wo.sub }}</span></div>
+        <ul class="bullets">@for (p of flow.wo.points; track p) { <li>{{ p }}</li> }</ul>
+      </div>
+      <div class="fcard fcard--wip">
+        <lucide-icon class="fcard-icon" [img]="icons.ChartLine" [size]="40" />
+        <div class="fcard-title"><strong>{{ flow.wip.title }}</strong><span>{{ flow.wip.sub }}</span></div>
+        <ul class="bullets">@for (p of flow.wip.points; track p) { <li>{{ p }}</li> }</ul>
+      </div>
+
+      <svg class="arrow a1" viewBox="0 0 80 70" aria-hidden="true"><path d="M0 22 H34 Q40 22 40 28 V50 Q40 56 46 56 H72" marker-end="url(#wo-wip-head)" /></svg>
+      <svg class="arrow a2" viewBox="0 0 80 70" aria-hidden="true"><path d="M0 48 H34 Q40 48 40 42 V20 Q40 14 46 14 H72" marker-end="url(#wo-wip-head)" /></svg>
+      <svg class="arrow a3" viewBox="0 0 80 70" aria-hidden="true"><path d="M0 56 H34 Q40 56 40 50 V28 Q40 22 46 22 H72" marker-end="url(#wo-wip-head)" /></svg>
+      <svg class="arrow a4" viewBox="0 0 80 70" aria-hidden="true">
+        <defs>
+          <marker id="wo-wip-head" viewBox="0 0 10 10" refX="5" refY="5" markerWidth="5" markerHeight="5" orient="auto">
+            <path d="M0 0 L10 5 L0 10 z" fill="#6d28d9" />
+          </marker>
+        </defs>
+        <path d="M0 14 H34 Q40 14 40 20 V42 Q40 48 46 48 H72" marker-end="url(#wo-wip-head)" />
+      </svg>
+      <span class="flow-down fd1" aria-hidden="true"><lucide-icon [img]="icons.ArrowDown" [size]="22" /></span>
+      <span class="flow-down fd2" aria-hidden="true"><lucide-icon [img]="icons.ArrowDown" [size]="22" /></span>
+
+      <div class="hub">
+        <lucide-icon [img]="icons.Box" [size]="46" />
+        <strong>Inventory</strong>
+        <span>(Stock Management)</span>
+        @for (p of flowPills; track p.type) {
+          <button class="hub-pill" type="button" [class.on]="typeFilter() === p.type" [attr.aria-pressed]="typeFilter() === p.type"
+            [title]="'Show ' + p.label + ' transactions'" (click)="filterByFlow(p.type)">{{ p.label }}</button>
+        }
+      </div>
+
+      <div class="fcard fcard--stock">
+        <lucide-icon class="fcard-icon t-good" [img]="icons.Boxes" [size]="40" />
+        <div class="fcard-title"><strong>{{ flow.stock.title }}</strong></div>
+        <ul class="ticks">@for (p of flow.stock.points; track p) { <li><lucide-icon [img]="icons.Check" [size]="14" />{{ p }}</li> }</ul>
+      </div>
+      <div class="fcard fcard--ctrl">
+        <lucide-icon class="fcard-icon" [img]="icons.ChartColumn" [size]="40" />
+        <div class="fcard-title"><strong>{{ flow.control.title }}</strong></div>
+        <ul class="ticks">@for (p of flow.control.points; track p) { <li><lucide-icon [img]="icons.Check" [size]="14" />{{ p }}</li> }</ul>
+      </div>
+    </div>
+  </section>
+
+  <!-- Tabs -->
+  <section>
+    <div class="ftabs" role="tablist">
+      @for (t of tabs; track t.id) {
+        <button class="ftab" type="button" role="tab" [class.active]="tab() === t.id" [attr.aria-selected]="tab() === t.id" (click)="tab.set(t.id)">
+          {{ t.label }}
+          @if (t.id === 'wo' && pendingCount().wo) { <span class="badge">{{ pendingCount().wo }}</span> }
+          @if (t.id === 'wip' && pendingCount().wip) { <span class="badge">{{ pendingCount().wip }}</span> }
+        </button>
+      }
+    </div>
+
+    <div class="card tab-card">
+      @switch (tab()) {
+        @case ('txn') {
+          <div class="toolbar">
+            <label class="search">
+              <lucide-icon [img]="icons.Search" [size]="16" />
+              <input type="search" placeholder="Search by WO/WIP No., Item or Description..." aria-label="Search transactions"
+                [ngModel]="search()" (ngModelChange)="setFilter(search, $event)" />
+            </label>
+            <select class="select-sm" aria-label="Transaction type" [ngModel]="typeFilter()" (ngModelChange)="setFilter(typeFilter, $event)">
+              <option value="">All Transactions</option>
+              @for (t of types; track t) { <option [value]="t">{{ t }}</option> }
+            </select>
+            <select class="select-sm" aria-label="Source" [ngModel]="sourceFilter()" (ngModelChange)="setFilter(sourceFilter, $event)">
+              <option value="">All Sources (WO / WIP)</option>
+              <option value="WO">WO</option>
+              <option value="WIP">WIP</option>
+            </select>
+            <select class="select-sm" aria-label="Status" [ngModel]="statusFilter()" (ngModelChange)="setFilter(statusFilter, $event)">
+              <option value="">All Status</option>
+              @for (s of statuses; track s) { <option [value]="s">{{ s }}</option> }
+            </select>
+            <div class="date-range" [title]="rangeLabel()">
+              <input type="date" aria-label="From date" [ngModel]="from()" (ngModelChange)="setRange('from', $event)" />
+              <span>–</span>
+              <input type="date" aria-label="To date" [ngModel]="to()" (ngModelChange)="setRange('to', $event)" />
+              <lucide-icon [img]="icons.CalendarDays" [size]="18" />
+            </div>
+          </div>
+
+          <div class="table-scroll">
+            <table class="tbl">
+              <thead>
+                <tr>
+                  <th><input type="checkbox" aria-label="Select all on page" [checked]="allOnPageChecked()" (change)="toggleAll()" /></th>
+                  <th>#</th><th>Date</th><th class="center">Source</th><th>Ref. No.</th><th class="center">Transaction Type</th><th>Item Code</th>
+                  <th>Item Name</th><th class="num">Quantity</th><th class="num">Unit Cost (INR)</th><th class="num">Total (INR)</th>
+                  <th class="center">Status</th><th class="center">Action</th>
+                </tr>
+              </thead>
+              <tbody>
+                @for (t of paged(); track t.id; let i = $index) {
+                  <tr class="clickable" [class.selected]="checked().has(t.id)" (click)="toggleCheck(t.id)">
+                    <td><input type="checkbox" [attr.aria-label]="'Select ' + t.ref" [checked]="checked().has(t.id)" (click)="$event.stopPropagation()" (change)="toggleCheck(t.id)" /></td>
+                    <td>{{ (page() - 1) * pageSize + i + 1 }}</td>
+                    <td class="nowrap">{{ dateText(t.date) }}</td>
+                    <td class="center"><span class="src">{{ t.source }}</span></td>
+                    <td class="nowrap">{{ t.ref }}</td>
+                    <td class="center"><span [class]="typeClass(t.type)">{{ t.type }}</span></td>
+                    <td>{{ t.code }}</td>
+                    <td>{{ t.name }}</td>
+                    <td class="num">{{ num(t.qty) }} {{ t.uom }}</td>
+                    <td class="num">{{ num(t.unitCost, 2) }}</td>
+                    <td class="num">{{ num(t.qty * t.unitCost, 2) }}</td>
+                    <td class="center"><span [class]="statusClass(t.status)">{{ t.status }}</span></td>
+                    <td class="menu-cell actions" (click)="$event.stopPropagation()">
+                      <button class="icon-btn" type="button" title="View" (click)="openView(t)"><lucide-icon [img]="icons.Eye" [size]="18" /></button>
+                      <button class="icon-btn" type="button" title="More actions" [attr.aria-expanded]="menuFor() === t.id"
+                        (click)="menuFor.set(menuFor() === t.id ? null : t.id)"><lucide-icon [img]="icons.EllipsisVertical" [size]="18" /></button>
+                      @if (menuFor() === t.id) {
+                        <div class="menu" role="menu">
+                          <button type="button" role="menuitem" (click)="openView(t)">View details</button>
+                          @if (t.status === 'Pending' || t.status === 'Reserved') {
+                            <button type="button" role="menuitem" (click)="complete(t)">Mark completed</button>
+                          }
+                          @if (t.status !== 'Returned' && t.type !== 'Return (Unused)') {
+                            <button type="button" role="menuitem" (click)="returnTxn(t)">Return to stock</button>
+                          }
+                        </div>
+                      }
+                    </td>
+                  </tr>
+                } @empty {
+                  <tr><td colspan="13" class="empty">No transactions match the filters for {{ rangeLabel() }}.</td></tr>
+                }
+              </tbody>
+              @if (filtered().length) {
+                <tfoot>
+                  <tr>
+                    <td colspan="10">Total · {{ filtered().length }} transactions ({{ rangeLabel() }})</td>
+                    <td class="num">{{ num(filteredTotal(), 2) }}</td>
+                    <td colspan="2"></td>
+                  </tr>
+                </tfoot>
+              }
+            </table>
+          </div>
+          <div class="pager">
+            <span class="muted">Showing {{ filtered().length ? (page() - 1) * pageSize + 1 : 0 }}–{{ (page() - 1) * pageSize + paged().length }} of {{ filtered().length }}</span>
+            <div class="pages">
+              <button type="button" [disabled]="page() <= 1" (click)="goTo(page() - 1)" aria-label="Previous page">‹</button>
+              @for (p of pageNumbers(); track p) { <button type="button" [class.on]="p === page()" (click)="goTo(p)">{{ p }}</button> }
+              <button type="button" [disabled]="page() >= pageCount()" (click)="goTo(page() + 1)" aria-label="Next page">›</button>
+            </div>
+          </div>
+        }
+
+        @case ('consumption') {
+          <div class="tiles" style="--tiles: 3; margin-bottom: 14px">
+            <div class="tile"><span class="tile-label">Total Consumption</span><span class="tile-box">{{ inr(consumptionTotal(), 2) }}</span></div>
+            <div class="tile"><span class="tile-label">Against Work Orders</span><span class="tile-box">{{ inr(consumptionBySource().wo, 2) }}</span></div>
+            <div class="tile"><span class="tile-label">Against WIP</span><span class="tile-box">{{ inr(consumptionBySource().wip, 2) }}</span></div>
+          </div>
+          <div class="table-scroll">
+            <table class="tbl">
+              <thead>
+                <tr><th>Date</th><th class="center">Source</th><th>Ref. No.</th><th>Item Code</th><th>Item Name</th><th>Posted By</th><th class="num">Quantity</th><th class="num">Total (INR)</th><th class="center">Status</th></tr>
+              </thead>
+              <tbody>
+                @for (t of consumption(); track t.id) {
+                  <tr class="clickable" (click)="openView(t)">
+                    <td class="nowrap">{{ dateText(t.date) }}</td>
+                    <td class="center"><span class="src">{{ t.source }}</span></td>
+                    <td>{{ t.ref }}</td>
+                    <td>{{ t.code }}</td>
+                    <td>{{ t.name }}</td>
+                    <td>{{ t.by }}</td>
+                    <td class="num">{{ num(t.qty) }} {{ t.uom }}</td>
+                    <td class="num">{{ num(t.qty * t.unitCost, 2) }}</td>
+                    <td class="center"><span [class]="statusClass(t.status)">{{ t.status }}</span></td>
+                  </tr>
+                } @empty {
+                  <tr><td colspan="9" class="empty">No consumption recorded yet.</td></tr>
+                }
+              </tbody>
+              <tfoot><tr><td colspan="7">Total</td><td class="num">{{ num(consumptionTotal(), 2) }}</td><td></td></tr></tfoot>
+            </table>
+          </div>
+        }
+
+        @default {
+          <!-- WO / WIP material requests -->
+          @let list = tab() === 'wo' ? woRequests() : wipRequests();
+          <p class="card-sub req-sub">
+            Approving a request posts a {{ autoUpdates() ? 'live' : 'pending' }} Reservation or Issue transaction against the {{ tab() === 'wo' ? 'work order' : 'WIP job' }}.
+          </p>
+          <div class="table-scroll">
+            <table class="tbl">
+              <thead>
+                <tr>
+                  <th>Request No.</th><th>{{ tab() === 'wo' ? 'WO No.' : 'WIP No.' }}</th><th>{{ tab() === 'wo' ? 'Asset / Job' : 'Stage / Work Cell' }}</th>
+                  <th>Item</th><th class="num">Qty</th><th class="num">Value (INR)</th><th>Requested By</th><th>Date</th><th class="center">Posts</th>
+                  <th class="center">Status</th><th class="center">Action</th>
+                </tr>
+              </thead>
+              <tbody>
+                @for (r of list; track r.id) {
+                  <tr>
+                    <td class="nowrap strong">{{ r.id }}</td>
+                    <td class="nowrap">{{ r.ref }}</td>
+                    <td>{{ r.context }}</td>
+                    <td>{{ r.name }}<span class="cell-sub">{{ r.code }}</span></td>
+                    <td class="num">{{ num(r.qty) }} {{ r.uom }}</td>
+                    <td class="num">{{ num(r.qty * r.unitCost, 2) }}</td>
+                    <td>{{ r.requestedBy }}</td>
+                    <td class="nowrap">{{ dateText(r.date) }}</td>
+                    <td class="center"><span [class]="typeClass(r.action)">{{ r.action }}</span></td>
+                    <td class="center"><span [class]="statusClass(r.status)">{{ r.status }}</span></td>
+                    <td class="center nowrap">
+                      @if (r.status === 'Pending') {
+                        <button class="btn btn-sm btn-primary" type="button" (click)="approve(r)">Approve</button>
+                        <button class="btn btn-sm btn-ghost" type="button" (click)="reject(r)">Reject</button>
+                      } @else { <span class="muted">–</span> }
+                    </td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        }
+      }
+    </div>
+  </section>
+
+  @if (viewing(); as t) {
+    <div class="backdrop" (click)="viewing.set(null)"></div>
+    <aside class="drawer" role="dialog" aria-modal="true" (click)="$event.stopPropagation()">
+      <div class="drawer-head">
+        <h2 class="grow">{{ t.ref }} · {{ t.type }}</h2>
+        <button class="icon-btn" type="button" aria-label="Close" (click)="viewing.set(null)"><lucide-icon [img]="icons.X" [size]="18" /></button>
+      </div>
+      <div class="drawer-body">
+        <span [class]="statusClass(t.status)" style="align-self:flex-start">{{ t.status }}</span>
+        <dl class="kvs">
+          <dt>Date</dt><dd>{{ dateText(t.date) }}</dd>
+          <dt>Source</dt><dd>{{ t.source === 'WO' ? 'Work Order (Maintenance360)' : 'Work-in-Progress (Operations)' }}</dd>
+          <dt>Reference</dt><dd>{{ t.ref }}</dd>
+          <dt>Transaction Type</dt><dd>{{ t.type }}</dd>
+          <dt>Item</dt><dd>{{ t.code }} · {{ t.name }}</dd>
+          <dt>Quantity</dt><dd>{{ num(t.qty) }} {{ t.uom }}</dd>
+          <dt>Unit Cost</dt><dd>{{ inr(t.unitCost, 2) }}</dd>
+          <dt>Total</dt><dd>{{ inr(t.qty * t.unitCost, 2) }}</dd>
+          <dt>Posted By</dt><dd>{{ t.by }}</dd>
+        </dl>
+      </div>
+      <div class="drawer-foot">
+        @if (t.status !== 'Returned' && t.type !== 'Return (Unused)') {
+          <button class="btn btn-outline" type="button" (click)="returnTxn(t)">Return to Stock</button>
+        }
+        @if (t.status === 'Pending' || t.status === 'Reserved') {
+          <button class="btn btn-primary" type="button" (click)="complete(t)">Mark Completed</button>
+        } @else {
+          <button class="btn btn-primary" type="button" (click)="viewing.set(null)">Close</button>
+        }
+      </div>
+    </aside>
+  }
+
+  <mk-toast />
+</div>

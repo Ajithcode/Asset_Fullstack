@@ -1,0 +1,35 @@
+.team-name { display: inline-flex; align-items: center; gap: 8px; }
+.team-name lucide-icon { color: #6d28d9; }
+
+/* Profile */
+.profile { display: flex; align-items: center; gap: 14px; padding-bottom: 12px; border-bottom: 1px solid #f0eef6; }
+.profile-id { display: flex; flex-direction: column; gap: 3px; font-size: 13px; min-width: 0; }
+.profile-id strong { font-size: 17px; color: #5b21b6; }
+.profile-block { display: flex; flex-direction: column; gap: 7px; padding-top: 12px; font-size: 13px; }
+.profile-block h3 { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 14px; font-weight: 800; color: var(--mp-ink); }
+.profile-block h3 lucide-icon { color: #6d28d9; }
+
+/* Schedule */
+.sched-bar { flex-wrap: wrap; margin-bottom: 10px; }
+.week { display: inline-flex; align-items: center; gap: 6px; padding: 3px 6px; border: 1px solid var(--mp-border); border-radius: 8px; font-size: 13px; font-weight: 600; white-space: nowrap; }
+.sched { table-layout: fixed; min-width: 760px; }
+.sched th:first-child { width: 140px; }
+.sched th span { display: block; font-weight: 600; font-size: 12px; }
+.sched th.today { color: var(--mp-accent); }
+.sched td { padding: 4px; }
+.slot { display: flex; flex-direction: column; align-items: center; justify-content: center; width: 100%; min-height: 44px; padding: 4px; border-radius: 6px; border: 0; box-sizing: border-box; font: inherit; font-size: 12.5px; text-align: center; }
+.slot strong { font-size: 12.5px; color: var(--mp-ink); }
+.slot small { font-size: 11px; color: var(--mp-text); }
+.slot--wo { background: #ede7ff; }
+.slot--free { background: #e8f8ee; color: #15803d; font-weight: 700; cursor: pointer; }
+.slot--free:hover, .slot--free.picked { outline: 2px solid #22c55e; }
+.slot--leave { background: #fff4dc; color: #b45309; font-weight: 600; }
+.assign { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px; margin-top: 10px; padding: 10px 12px; border-radius: 10px; background: var(--mp-bg-soft); }
+.assign > strong { flex: 1 0 100%; font-size: 13px; color: var(--mp-ink); }
+.assign .field { min-width: 120px; }
+.hint { margin: 8px 0 0; }
+
+/* Workload */
+.insights { margin-top: 14px; padding: 12px 14px; border-radius: 10px; background: var(--mp-bg-soft); }
+.insights h3 { display: flex; align-items: center; gap: 8px; margin: 0 0 10px; font-size: 14.5px; font-weight: 800; color: var(--mp-ink); }
+.insights h3 lucide-icon { color: #6d28d9; }

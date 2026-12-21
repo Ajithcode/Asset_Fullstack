@@ -38,7 +38,7 @@ export class FinancialAnalyticsPage extends RaDashboardPage implements OnInit {
   readonly budgetTarget = BUDGET_TARGET;
   category = '';
   costCenter = '';
-  currency: Currency = 'AED';
+  currency: Currency = 'INR';
   /** CAPEX requests decided from the approvals dialog this session */
   private decided = new Set<string>();
 
@@ -81,8 +81,8 @@ export class FinancialAnalyticsPage extends RaDashboardPage implements OnInit {
     return sumOf(this.view.capexRequests.map((r) => r.amount));
   }
 
-  fmt(aed: number): string {
-    return moneyIn(aed, this.currency);
+  fmt(amount: number): string {
+    return moneyIn(amount, this.currency);
   }
 
   setCompare(on: boolean): void {
@@ -90,9 +90,14 @@ export class FinancialAnalyticsPage extends RaDashboardPage implements OnInit {
     this.apply();
   }
 
+  /** The header's site changed: recompute for it. */
+  protected override onSiteScopeChange(): void {
+    this.apply();
+  }
+
   /** Recomputes the view whenever a filter changes. */
   apply(): void {
-    const v = buildFinancialView({ period: this.period, organization: this.organization, location: this.location, category: this.category, costCenter: this.costCenter || ALL_COST_CENTERS });
+    const v = buildFinancialView({ period: this.period, organization: this.organization, location: this.location, siteScope: this.siteScope.selected(), category: this.category, costCenter: this.costCenter || ALL_COST_CENTERS });
     v.capexRequests = v.capexRequests.filter((r) => !this.decided.has(r.ref));
     this.view = v;
     this.buildKpis(v);
@@ -102,8 +107,8 @@ export class FinancialAnalyticsPage extends RaDashboardPage implements OnInit {
 
   private buildKpis(v: FinancialView): void {
     const d = KPI_DELTAS;
-    const kpi = (id: string, label: string, aed: number, delta: number, goodWhenUp: boolean, tone: KpiCardData['tone'], icon: KpiCardData['icon']): KpiCardData => ({
-      id, label, value: this.fmt(aed), delta, goodWhenUp, previous: this.fmt(aed / (1 + delta / 100)), tone, icon
+    const kpi = (id: string, label: string, amount: number, delta: number, goodWhenUp: boolean, tone: KpiCardData['tone'], icon: KpiCardData['icon']): KpiCardData => ({
+      id, label, value: this.fmt(amount), delta, goodWhenUp, previous: this.fmt(amount / (1 + delta / 100)), tone, icon
     });
     this.kpis = [
       kpi('total-asset-value', 'Total Asset Value', v.totalAssetValue, d.assetValue, true, 'purple', Coins),
@@ -141,7 +146,7 @@ export class FinancialAnalyticsPage extends RaDashboardPage implements OnInit {
       this.depreciationSeries.push({ name: 'Monthly Depreciation (previous period)', values: cur(previousSeries(v.depreciation, KPI_DELTAS.nbv)), color: RA_COLORS.grey, type: 'line', dashed: true });
     }
 
-    // Wrap the last word of the site name onto a second line ("Jebel Ali\nWarehouse")
+    // Wrap the last word of the site name onto a second line ("Bhiwandi\nWarehouse")
     this.siteLabels = v.siteMaintenance.map((s) => {
       const at = s.site.lastIndexOf(' ');
       return at > 0 ? `${s.site.slice(0, at)}\n${s.site.slice(at + 1)}` : s.site;
@@ -339,8 +344,8 @@ export class FinancialAnalyticsPage extends RaDashboardPage implements OnInit {
       this.view.costCenters.map((r) => [`${r.code} ${r.name}`, this.raw(r.budget), this.raw(r.actual), this.raw(r.variance), r.utilization.toFixed(1), r.status]));
   }
 
-  private raw(aed: number): number {
-    return Math.round(toCurrency(aed, this.currency));
+  private raw(amount: number): number {
+    return Math.round(toCurrency(amount, this.currency));
   }
 
   private exportSeries(file: string, labels: string[], series: ChartSeries[]): void {

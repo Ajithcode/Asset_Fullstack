@@ -1,7 +1,8 @@
+import { mockOnly, sampleDay } from 'shared-ui';
 import { ADMIN_PEOPLE } from '../shared/admin-common';
-import { NodeConfig, NodeType, WfEdge, WfGraph, WfNode } from './workflow-builder.model';
+import { NodeConfig, NodeType, Tone, WfEdge, WfGraph, WfNode, Workflow, WorkflowIcon, WorkflowStatus } from './workflow-builder.model';
 
-// Option lists, default node settings and starting templates for the Workflow Builder; workflows come from the workflow engine API
+// DEMO MODE: option lists, default node settings, starting templates and the seeded sample workflows
 
 export const WORKFLOW_CATEGORIES = [
   'Asset Management', 'Maintenance', 'Inventory', 'Compliance', 'Administration', 'Procurement',
@@ -14,7 +15,7 @@ export const TRIGGER_EVENTS = [
   'Scheduled (Daily)', 'Scheduled (Monthly)', 'Field Value Changed', 'Device Alert Raised'
 ];
 
-export const CONDITION_FIELDS = ['Asset Criticality', 'Asset Value (AED)', 'Work Order Priority', 'Request Amount (AED)', 'Department', 'Location', 'Asset Category', 'Days to Expiry'];
+export const CONDITION_FIELDS = ['Asset Criticality', 'Asset Value (INR)', 'Work Order Priority', 'Request Amount (INR)', 'Department', 'Location', 'Asset Category', 'Days to Expiry'];
 export const OPERATORS = ['=', '!=', '>', '>=', '<', '<=', 'contains'];
 export const APPROVAL_TYPES = ['Single Approval', 'Sequential Approval', 'Parallel - All Must Approve', 'Parallel - Any One Approves'];
 export const APPROVER_SOURCES = ['Role Based', 'Specific User', 'Reporting Manager', 'Dynamic (Field Value)'];
@@ -107,7 +108,7 @@ function assetMovementGraph(): WfGraph {
       n('n1', 'trigger', 'Movement Request Created', 20, { triggerEvent: 'Movement Request Created', triggerModule: 'Movement & Custody' }),
       n('n2', 'condition', 'Asset Criticality = High?', 130, { conditionField: 'Asset Criticality', operator: '=', conditionValue: 'High' }),
       n('n3', 'approval', 'Line Manager Approval', 260, { approverRole: 'Line Manager' }),
-      n('n4', 'condition', 'Value > AED 50,000?', 370, { conditionField: 'Asset Value (AED)', operator: '>', conditionValue: '50000' }),
+      n('n4', 'condition', 'Value > INR 50,000?', 370, { conditionField: 'Asset Value (INR)', operator: '>', conditionValue: '50000' }),
       n('n5', 'approval', 'Finance Approval', 500, { approverRole: 'Finance Manager', slaHours: 48, escalationHours: 72 }),
       n('n6', 'action', 'Update Asset Custody', 610, { actionType: 'Update Field', actionTarget: 'Asset Custody', actionValue: 'New custodian' }),
       n('n7', 'notification', 'Send Confirmation', 720, { template: 'Send Confirmation', channel: 'Email + In-App', recipient: 'Requestor' }),
@@ -136,7 +137,7 @@ function purchaseGraph(): WfGraph {
     nodes: [
       n('n1', 'trigger', 'Requisition Submitted', 20, { triggerEvent: 'Purchase Requisition Submitted', triggerModule: 'Inventory' }),
       n('n2', 'approval', 'Department Head Approval', 140, { approverRole: 'Department Head' }),
-      n('n3', 'condition', 'Amount > AED 10,000?', 260, { conditionField: 'Request Amount (AED)', operator: '>', conditionValue: '10000' }),
+      n('n3', 'condition', 'Amount > INR 10,000?', 260, { conditionField: 'Request Amount (INR)', operator: '>', conditionValue: '10000' }),
       n('n4', 'approval', 'Procurement Approval', 400, { approverRole: 'Procurement Officer', approvalType: 'Parallel - All Must Approve', requiredApprovals: 2 }),
       n('n5', 'action', 'Create Purchase Order', 520, { actionType: 'Create Record', actionTarget: 'Purchase Order' }),
       n('n6', 'notification', 'Notify Requestor', 640, { template: 'Send Confirmation', recipient: 'Requestor' }),
@@ -174,6 +175,83 @@ function linearGraph(name: string, category: string, index: number): WfGraph {
     ],
     edges: [e('n1', 'n2'), e('n2', 'n3'), e('n3', 'n4')]
   };
+}
+
+// name, category, owner, updated, status, running instances, pending approvals, icon, tone
+type Row = [string, string, string, string, WorkflowStatus, number, number, WorkflowIcon, Tone];
+const ROWS: Row[] = [
+  ['Asset Movement Approval', 'Asset Management', 'Demo Admin', sampleDay(-229), 'Active', 18, 3, 'zap', 'purple'],
+  ['Work Order Approval', 'Maintenance', 'James Wilson', sampleDay(-231), 'Draft', 0, 0, 'circle', 'blue'],
+  ['Purchase Requisition', 'Inventory', 'Meera Iyer', sampleDay(-233), 'Active', 14, 2, 'cart', 'green'],
+  ['Compliance Renewal', 'Compliance', 'Rohan Desai', sampleDay(-236), 'Active', 9, 1, 'shield', 'pink'],
+  ['Inventory Reorder', 'Inventory', 'Isha Verma', sampleDay(-241), 'Inactive', 0, 0, 'package', 'orange'],
+  ['User Access Request', 'Administration', 'Rohan Desai', sampleDay(-244), 'Active', 11, 2, 'user', 'blue'],
+  ['Asset Disposal Approval', 'Asset Management', 'Michael Chen', sampleDay(-247), 'Active', 4, 1, 'file', 'red'],
+  ['Preventive Maintenance Schedule', 'Maintenance', 'Aarav Mehta', sampleDay(-249), 'Active', 12, 0, 'wrench', 'blue'],
+  ['Asset Check-out Request', 'Asset Management', 'Lisa Wong', sampleDay(-251), 'Active', 8, 1, 'truck', 'purple'],
+  ['Vendor Onboarding', 'Procurement', 'Rahul Mehta', sampleDay(-254), 'Draft', 0, 0, 'clipboard', 'orange'],
+  ['Warranty Claim', 'Contracts & Warranty', 'Rohan Desai', sampleDay(-256), 'Active', 3, 1, 'shield', 'green'],
+  ['Inspection Failure Escalation', 'Inspection', 'Isha Verma', sampleDay(-258), 'Active', 5, 0, 'clipboard', 'red'],
+  ['Stock Transfer Approval', 'Inventory', 'Isha Verma', sampleDay(-260), 'Active', 7, 1, 'package', 'green'],
+  ['Contract Renewal', 'Contracts & Warranty', 'Neha Kulkarni', sampleDay(-263), 'Active', 2, 1, 'file', 'purple'],
+  ['Audit Finding Remediation', 'Compliance', 'Rohan Desai', sampleDay(-265), 'Active', 6, 1, 'shield', 'pink'],
+  ['Asset Transfer Between Sites', 'Asset Management', 'Vikram Joshi', sampleDay(-268), 'Draft', 0, 0, 'truck', 'blue'],
+  ['Spare Parts Request', 'Inventory', 'Sanjay Patil', sampleDay(-271), 'Active', 9, 1, 'cart', 'orange'],
+  ['Breakdown Work Order', 'Maintenance', 'James Tan', sampleDay(-273), 'Active', 7, 0, 'wrench', 'red'],
+  ['Capex Request', 'Financial', 'Sanjay Patil', sampleDay(-276), 'Active', 3, 1, 'file', 'green'],
+  ['Asset Registration', 'Asset Management', 'Ananya Rao', sampleDay(-279), 'Active', 5, 0, 'zap', 'purple'],
+  ['Calibration Due Reminder', 'Maintenance', 'Isha Verma', sampleDay(-282), 'Active', 4, 0, 'wrench', 'orange'],
+  ['Role Change Approval', 'Administration', 'Demo Admin', sampleDay(-285), 'Draft', 0, 0, 'user', 'purple'],
+  ['Lost Asset Report', 'Asset Management', 'Neha Kulkarni', sampleDay(-288), 'Active', 2, 1, 'circle', 'red'],
+  ['Insurance Claim', 'Financial', 'Rohan Desai', sampleDay(-291), 'Active', 1, 0, 'shield', 'blue'],
+  ['Safety Permit to Work', 'Compliance', 'Rohan Desai', sampleDay(-294), 'Active', 3, 1, 'clipboard', 'pink'],
+  ['Asset Revaluation', 'Financial', 'Michael Chen', sampleDay(-297), 'Draft', 0, 0, 'file', 'orange'],
+  ['Goods Receipt Inspection', 'Inventory', 'Lisa Wong', sampleDay(-301), 'Active', 2, 0, 'package', 'green'],
+  ['Tracking Device Alert', 'Tracking & IoT', 'Rahul Mehta', sampleDay(-304), 'Active', 1, 0, 'zap', 'blue'],
+  ['Lease Termination', 'Contracts & Warranty', 'Aarav Mehta', sampleDay(-309), 'Active', 1, 0, 'file', 'pink'],
+  ['Data Import Approval', 'Administration', 'Rohan Desai', sampleDay(-313), 'Active', 0, 0, 'user', 'green']
+];
+
+const SEEDED_GRAPHS: Record<number, () => WfGraph> = { 0: assetMovementGraph, 1: workOrderGraph, 2: purchaseGraph, 3: complianceGraph };
+
+function codeFor(name: string, index: number): string {
+  const letters = name.split(/\s+/).map((w) => w[0]).join('').toUpperCase().slice(0, 3);
+  return `WF-${letters}-${String(index + 1).padStart(3, '0')}`;
+}
+
+export function seedWorkflows(): Workflow[] {
+  return mockOnly<Workflow[]>(() => seedWorkflowsRaw(), []);
+}
+
+function seedWorkflowsRaw(): Workflow[] {
+  return ROWS.map(([name, category, owner, updated, status, running, pending, icon, tone], i) => {
+    const graph = SEEDED_GRAPHS[i] ? SEEDED_GRAPHS[i]() : linearGraph(name, category, i);
+    const major = i === 0 ? 3 : 1 + (i % 3);
+    const minor = i === 0 ? 2 : i % 4;
+    const version = status === 'Draft' && i !== 1 ? 'v0.1' : `v${major}.${minor}`;
+    const versions = [];
+    // Older published versions keep a copy of the same graph so the selector has something to show
+    for (let m = minor; m >= 0 && versions.length < 3; m--) {
+      versions.push({ version: `v${major}.${m}`, publishedOn: updated, graph: structuredClone(graph) });
+    }
+    return {
+      id: `WF-${String(i + 1).padStart(4, '0')}`,
+      code: codeFor(name, i),
+      name,
+      category,
+      owner,
+      description: `${name} workflow for ${category.toLowerCase()} requests.`,
+      status,
+      updated,
+      version,
+      versions: version === 'v0.1' ? [] : versions,
+      graph,
+      runningInstances: running,
+      pendingApprovals: pending,
+      icon,
+      tone
+    };
+  });
 }
 
 /** Starting graphs offered by the "Templates" button. */

@@ -342,3 +342,49 @@
 .search:focus-within {
   border-color: var(--sc-accent);
 }
+
+/* ===== Filters (document: date range, site, category, type, status, condition, criticality, source, due) ===== */
+.sco-filters--grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(165px, 1fr)); gap: 10px 12px; align-items: end; }
+.sco-f { display: flex; flex-direction: column; gap: 4px; min-width: 0; font-size: 0.75rem; font-weight: 600; color: #4b5563; }
+.sco-f .control { width: 100%; }
+.sco-reset { align-self: center; justify-self: start; display: inline-flex; align-items: center; gap: 4px; }
+
+/* ===== Views + column picker ===== */
+.sco-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 14px 0 10px; }
+.sco-toolbar .sco-toggle { margin: 0; }
+.sco-chip { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px; background: #f3f0ff; color: #4f2bd8; font-size: 0.75rem; font-weight: 600; }
+.sco-chip button { display: grid; place-items: center; border: 0; background: none; color: inherit; cursor: pointer; }
+.sco-cols-wrap { position: relative; }
+.sco-cols { position: absolute; right: 0; top: calc(100% + 4px); z-index: 30; display: flex; flex-direction: column; gap: 2px; min-width: 210px; padding: 6px; border: 1px solid #e5e7eb; border-radius: 8px; background: #fff; box-shadow: 0 10px 24px rgba(15, 23, 42, 0.12); }
+.sco-cols label { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 6px; font-size: 0.813rem; cursor: pointer; }
+.sco-cols label:hover { background: #f3f0ff; }
+.sco-cols input { accent-color: #4f2bd8; }
+
+/* ===== Table + details panel ===== */
+.sco-layout { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; align-items: start; }
+.sco-layout.has-panel { grid-template-columns: minmax(0, 1fr) 320px; }
+.sco-row { cursor: pointer; }
+.sco-row:hover td { background: #faf8ff; }
+.sco-row.is-sel td { background: #f3f0ff; }
+.sco-due { margin-left: 6px; }
+.sco-side { display: flex; flex-direction: column; gap: 10px; padding: 14px; border: 1px solid #e5e7eb; border-radius: 12px; background: #fff; position: sticky; top: 76px; }
+.sco-side-head { display: flex; align-items: flex-start; gap: 8px; }
+.sco-side-head h3 { margin: 0; font-size: 1.063rem; font-weight: 800; }
+.sco-side-head p { margin: 2px 0 0; font-size: 0.813rem; }
+.sco-side h4 { margin: 4px 0 0; font-size: 0.844rem; font-weight: 800; }
+.sco-dl--side { grid-template-columns: 130px minmax(0, 1fr); font-size: 0.813rem; }
+.sco-side-list { display: flex; flex-direction: column; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.sco-side-list button { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; width: 100%; padding: 8px 10px; border: 1px solid #ece9f5; border-radius: 8px; background: #fff; font: inherit; font-size: 0.813rem; text-align: left; cursor: pointer; }
+.sco-side-list button:hover { border-color: #c9bdf7; }
+.sco-side-list small { flex-basis: 100%; color: #6b7280; font-size: 0.75rem; }
+.sco-side-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.sco-side-actions .btn:first-child { grid-column: 1 / -1; }
+.sco-swatch { display: inline-block; width: 10px; height: 10px; margin-right: 6px; border-radius: 3px; vertical-align: -1px; }
+
+@media (max-width: 1280px) {
+  .sco-layout.has-panel { grid-template-columns: minmax(0, 1fr); }
+  .sco-side { position: static; }
+}
+/* Three views on one row */
+.sco-toolbar .sco-toggle { display: inline-flex; flex-wrap: wrap; grid-template-columns: none; width: auto; max-width: 100%; }
+.sco-toolbar .sco-toggle button { flex: none; white-space: nowrap; padding-left: 16px; padding-right: 16px; }

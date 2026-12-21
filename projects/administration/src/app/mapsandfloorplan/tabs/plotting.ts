@@ -1,4 +1,3 @@
-import { MapOpacity } from '../map-view-prefs';
 import { Component, DestroyRef, HostListener, inject } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';

@@ -67,7 +67,7 @@ export class CostAssetTable implements OnChanges {
   private readonly host = inject(ElementRef<HTMLElement>);
 
   @Input({ required: true }) rows: CostAsset[] = [];
-  @Input() currency: Currency = 'AED';
+  @Input() currency: Currency = 'INR';
   @Input() limit = 5;
   @Output() view = new EventEmitter<CostAsset>();
   @Output() plan = new EventEmitter<CostAsset>();
@@ -96,8 +96,8 @@ export class CostAssetTable implements OnChanges {
     this.update();
   }
 
-  fmt(aed: number): string {
-    return moneyIn(aed, this.currency);
+  fmt(amount: number): string {
+    return moneyIn(amount, this.currency);
   }
 
   perHour(a: CostAsset): string {
@@ -167,7 +167,7 @@ export class CostAssetTable implements OnChanges {
 })
 export class CostCenterTable implements OnChanges {
   @Input({ required: true }) rows: CostCenterRow[] = [];
-  @Input() currency: Currency = 'AED';
+  @Input() currency: Currency = 'INR';
   @Output() view = new EventEmitter<CostCenterRow>();
 
   readonly icons = { ArrowUpDown };
@@ -190,8 +190,8 @@ export class CostCenterTable implements OnChanges {
     this.visible = sortBy(this.rows, this.sort);
   }
 
-  fmt(aed: number): string {
-    return moneyIn(aed, this.currency);
+  fmt(amount: number): string {
+    return moneyIn(amount, this.currency);
   }
 
   variance(r: CostCenterRow): string {

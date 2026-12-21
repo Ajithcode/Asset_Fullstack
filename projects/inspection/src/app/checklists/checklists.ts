@@ -1,10 +1,13 @@
 import { Component, OnInit, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
-import { LucideAngularModule, ChevronLeft, ChevronRight, Eye, Plus, Search, Share2, Upload, X } from 'lucide-angular';
+import {
+  LucideAngularModule, ChevronLeft, ChevronRight, CircleCheck, CirclePause, ClipboardCheck, Clock, Copy, Download, Eye, Pencil, Plus,
+  RefreshCw, Search, Settings, Share2, Trash2, Upload, X
+} from 'lucide-angular';
 import { InspectionApi, apiErrorMessage } from '../shared/inspection-api';
 import { Checklist } from '../shared/inspection.models';
-import { Pager, pillClass } from '../shared/insp-utils';
+import { Pager, downloadCsv, fmtDate, pillClass } from '../shared/insp-utils';
 import { ChecklistDetail } from './checklist-detail';
 import { ChecklistPreview } from './checklist-preview';
 import { MODULES, SCORING_METHODS, checklistIcon } from './checklist-utils';
@@ -46,17 +49,20 @@ function blankChecklist(): Partial<Checklist> {
 export class ChecklistsPage implements OnInit {
   readonly api = inject(InspectionApi);
   readonly store = this.api.checklists;
-  readonly icons = { ChevronLeft, ChevronRight, Eye, Plus, Search, Share2, Upload, X };
+  readonly icons = {
+    ChevronLeft, ChevronRight, CircleCheck, CirclePause, ClipboardCheck, Clock, Copy, Download, Eye, Pencil, Plus, RefreshCw, Search,
+    Settings, Share2, Trash2, Upload, X
+  };
   readonly pillClass = pillClass;
   readonly checklistIcon = checklistIcon;
   readonly modules = MODULES;
   readonly scoringMethods = SCORING_METHODS;
 
   readonly search = signal('');
-  readonly moduleFilter = signal('');
+  readonly categoryFilter = signal('');
   readonly selectedId = signal<string | null>(null);
   readonly toast = signal<string | null>(null);
-  readonly pager = new Pager(5);
+  readonly pager = new Pager(8);
   previewOpen = false;
 
   form: Partial<Checklist> | null = null;
@@ -66,14 +72,31 @@ export class ChecklistsPage implements OnInit {
 
   readonly filtered = computed(() => {
     const q = this.search().trim().toLowerCase();
-    const m = this.moduleFilter();
+    const m = this.categoryFilter();
     return this.store
       .items()
       .filter(
         (c) =>
-          (!q || `${c.checklistCode} ${c.templateName}`.toLowerCase().includes(q)) && (!m || (c.modules ?? []).includes(m))
+          (!q || `${c.checklistCode} ${c.templateName} ${c.inspectionTypeName} ${c.assetCategory}`.toLowerCase().includes(q)) &&
+          (!m || c.assetCategory === m)
       )
       .sort((a, b) => a.templateName.localeCompare(b.templateName) || (b.version ?? 0) - (a.version ?? 0));
+  });
+
+  readonly categories = computed(() => [...new Set(this.store.items().map((c) => c.assetCategory).filter(Boolean))].sort());
+
+  readonly kpis = computed(() => {
+    const rows = this.store.items();
+    const used = new Set(this.api.plans.items().map((p) => p.checklistCode).filter(Boolean));
+    const latest = rows.map((c) => c.updatedAt || c.createdAt || '').sort().at(-1);
+    return {
+      total: rows.length,
+      active: rows.filter((c) => c.status === 'Published').length,
+      draft: rows.filter((c) => c.status !== 'Published').length,
+      templates: new Set(rows.map((c) => c.templateName)).size,
+      inUse: rows.filter((c) => used.has(c.checklistCode)).length,
+      lastUpdated: latest ? fmtDate(latest) : ''
+    };
   });
 
   readonly selected = computed(
@@ -94,6 +117,43 @@ export class ChecklistsPage implements OnInit {
 
   taskCount(c: Checklist): number {
     return (c.sections ?? []).reduce((n, s) => n + (s.tasks?.length ?? 0), 0);
+  }
+
+  pageButtons(total: number): number[] {
+    const last = this.pager.pages(total);
+    if (last <= 7) return this.pager.pageList(total);
+    const cur = this.pager.page;
+    const start = Math.max(1, Math.min(cur - 2, last - 5));
+    const end = Math.min(last - 1, start + 4);
+    const out: number[] = [];
+    for (let p = start; p <= end; p++) out.push(p);
+    if (start > 1) out.unshift(...(start > 2 ? [1, 0] : [1]));
+    if (end < last - 1) out.push(0);
+    out.push(last);
+    return out;
+  }
+
+  remove(c: Checklist): void {
+    if (!confirm(`Delete ${c.templateName} v${c.versionLabel}?`)) return;
+    this.store.remove(c.id).subscribe({
+      next: () => this.flash(`${c.templateName} deleted.`),
+      error: (e) => this.flash(apiErrorMessage(e))
+    });
+  }
+
+  exportCsv(): void {
+    downloadCsv(
+      'checklists.csv',
+      this.filtered().map((c) => ({
+        Code: c.checklistCode,
+        Name: c.templateName,
+        Version: c.versionLabel,
+        'Inspection Type': c.inspectionTypeName,
+        Category: c.assetCategory,
+        Items: this.taskCount(c),
+        Status: c.status
+      }))
+    );
   }
 
   resetPage(): void {
@@ -191,7 +251,7 @@ export class ChecklistsPage implements OnInit {
         this.saving = false;
         this.form = null;
         this.search.set('');
-        this.moduleFilter.set('');
+        this.categoryFilter.set('');
         this.select(saved.id);
         this.flash(`${saved.templateName} created as a draft.`);
       },

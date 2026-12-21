@@ -5,23 +5,26 @@
   <title>Asset360</title>
   <base href="/">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <!-- Map tile servers (OpenStreetMap) require a Referer: never send "no-referrer"/"same-origin" -->
+  <meta name="referrer" content="strict-origin-when-cross-origin">
   <link rel="icon" type="image/png" href="PurpleIQLOGOPurpleBright.png">
   <script>
-    // Theme and accent before the app starts (no white flash): the user's choice, else the browser / OS setting.
-    // Same storage keys as ThemeService (src/app/components/services/theme.service.ts).
-    (function () {
-      var t = null, a = null;
-      try { t = localStorage.getItem('a360.theme.choice'); a = localStorage.getItem('a360.theme.accent'); } catch (e) {}
-      if (t !== 'light' && t !== 'dark') t = window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
-      if (!/^(indigo|ocean|teal|emerald|magenta|graphite)$/.test(a || '')) a = 'violet';
-      document.documentElement.setAttribute('data-theme', t);
-      document.documentElement.setAttribute('data-accent', a);
-    })();
+    // Language (src/app/i18n/i18n.ts): set lang/dir and start the dictionary download before the app loads, and hide the
+    // app until the first translation pass is done (4 s safety timeout) so there is no flash of English / left-to-right.
+    try {
+      var l = localStorage.getItem('a360.lang'), h = document.documentElement;
+      if (/^(ar|hi|ta|fr|es|de)$/.test(l)) {
+        h.lang = l; if (l === 'ar') h.dir = 'rtl'; h.classList.add('i18n-pending');
+        setTimeout(function () { h.classList.remove('i18n-pending'); }, 4000);
+        window.__a360i18n = { lang: l, p: fetch('/i18n/' + l + '.json?v=20261208b', { cache: 'force-cache' }) };
+      }
+    } catch (e) {}
   </script>
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Red+Hat+Display:wght@300;400;500;600;700;800;900&display=swap" rel="stylesheet">
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <style>html.i18n-pending app-root { visibility: hidden; }</style>
+  <!-- fonts are self-hosted (public/fonts): no external request -->
+  <link rel="preload" href="fonts/inter-latin.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="fonts/redhat-display-latin.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="fonts/fonts.css">
 </head>
 <body>
   <app-root></app-root>

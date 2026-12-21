@@ -53,7 +53,7 @@
 .btn:disabled { opacity: 0.6; cursor: default; }
 .btn-sm { height: 32px; padding: 0 12px; font-size: 0.781rem; }
 .btn-block { width: 100%; }
-.btn-primary { background: var(--piq-brand-gradient, linear-gradient(90deg, #2e1065, #4c1d95 55%, #6d28d9)); color: #fff; }
+.btn-primary { background: #4f2bd8; color: #fff; }
 .btn-primary:hover:not(:disabled) { filter: brightness(1.08); }
 .btn-outline { border-color: var(--dh-accent-border); background: #fff; color: var(--dh-accent); }
 .btn-outline:hover:not(:disabled) { background: var(--dh-accent-soft); }

@@ -1,0 +1,66 @@
+/*
+ * Shared page layout (all modules). The shell's stylesheet is global, so it also covers the federated remotes.
+ * One set of tokens instead of per-page values; the WIP / Operations header is the reference:
+ *   row 1: title (+ info icon) left, action buttons right, vertically centred
+ *   row 2: KPI cards of one height, equal width, wrapping into equal rows
+ * Page-level scope (main.layout-content) keeps dialogs / drawers outside of it untouched.
+ */
+:root {
+  --piq-title-size: 1.375rem;       /* 22 px at the 16 px root, scales with the adaptive root size */
+  --piq-title-weight: 800;
+  --piq-kpi-min-h: 96px;
+  --piq-kpi-basis: 150px;
+  --piq-kpi-gap: 12px;
+  --piq-th-bg: #f8fafc;
+}
+
+/* Page title: same size and weight on every page (pages used 16-28 px, weight 400-800) */
+main.layout-content h1 {
+  font-size: var(--piq-title-size) !important;
+  font-weight: var(--piq-title-weight) !important;
+  line-height: 1.25;
+}
+/* Title block of Contracts & Warranty / Movement & Custody uses a div / light h1: bring it to the same weight */
+main.layout-content header.head > .title,
+main.layout-content header.head .title { font-size: var(--piq-title-size); font-weight: var(--piq-title-weight); }
+
+/* KPI cards: one minimum height; a container that holds only KPI cards becomes an auto-fit grid, so every card has the
+   same width and an orphan on the last row keeps that width instead of stretching */
+main.layout-content :is(.kpi, .stat-card, .kpi-card) {
+  box-sizing: border-box;
+  min-height: var(--piq-kpi-min-h);
+  align-self: stretch;
+  min-width: 0;
+}
+main.layout-content :has(> :is(.kpi, .stat-card, .kpi-card)):not(:has(> :not(.kpi, .stat-card, .kpi-card))) {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(var(--piq-kpi-basis), 1fr));
+  gap: var(--piq-kpi-gap);
+}
+
+/* Balanced rows: 7 cards stay on one row, 6 become 3 + 3 below 1500 px (long values such as 'INR 126,850,000' need the width), 8 and 10 split into two equal rows; below 1100 px the auto-fit grid takes over */
+@media (min-width: 1100px) {
+  main.layout-content :has(> :nth-child(6):last-child:is(.kpi, .stat-card, .kpi-card)):not(:has(> :not(.kpi, .stat-card, .kpi-card))) { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  main.layout-content :has(> :nth-child(7):last-child:is(.kpi, .stat-card, .kpi-card)):not(:has(> :not(.kpi, .stat-card, .kpi-card))) { grid-template-columns: repeat(7, minmax(0, 1fr)); }
+  main.layout-content :has(> :nth-child(8):last-child:is(.kpi, .stat-card, .kpi-card)):not(:has(> :not(.kpi, .stat-card, .kpi-card))) { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  main.layout-content :has(> :nth-child(10):last-child:is(.kpi, .stat-card, .kpi-card)):not(:has(> :not(.kpi, .stat-card, .kpi-card))) { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+}
+@media (min-width: 1500px) {
+  main.layout-content :has(> :nth-child(6):last-child:is(.kpi, .stat-card, .kpi-card)):not(:has(> :not(.kpi, .stat-card, .kpi-card))) { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+}
+
+/* Wide tables scroll inside their own container, never the page */
+main.layout-content :is(.table-wrap, .table-scroll, .io-table-wrap) { max-width: 100%; overflow-x: auto; }
+/* ... and keep the header row visible when the container scrolls vertically */
+main.layout-content :is(.table-wrap, .table-scroll):is(.scroll-y, .grow-area, .fv-grow, .grow, .jobs-scroll) thead th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background-color: var(--piq-th-bg);
+}
+
+/* Key / value lists (dl.kvs): the value column may shrink, long values and chips wrap instead of pushing the page wider */
+main.layout-content dl.kvs > dd { min-width: 0; overflow-wrap: anywhere; }
+
+/* Screen-reader-only text keeps its static position, so inside a wide scrolling table it sat beyond the viewport and made the whole page scroll sideways */
+main.layout-content .sr-only { left: 0; }

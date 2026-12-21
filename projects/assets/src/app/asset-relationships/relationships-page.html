@@ -1,0 +1,322 @@
+<section class="lo-page">
+  <nav class="breadcrumb" aria-label="Breadcrumb">
+    <a routerLink="/assets/list">Assets</a><span class="sep" aria-hidden="true">›</span><span class="crumb-current">Asset Relationships</span>
+  </nav>
+
+  <!-- ===== Header ===== -->
+  <div class="card page-head">
+    <span class="head-ic"><lucide-icon [img]="icons.GitFork" [size]="26"></lucide-icon></span>
+    <div class="grow">
+      <h1>Asset Relationships</h1>
+      <p>Manage asset dependencies, connections and operational relationships across all registered assets.</p>
+    </div>
+    <div class="head-actions">
+      <span class="menu-wrap">
+        <button type="button" class="btn btn-outline" (click)="toggleMenu('import', $event)" aria-haspopup="menu" [attr.aria-expanded]="menuOpen === 'import'"><lucide-icon [img]="icons.Upload" [size]="17"></lucide-icon>Import</button>
+        <span *ngIf="menuOpen === 'import'" class="menu" role="menu" (click)="$event.stopPropagation()">
+          <label class="menu-file" role="menuitem">Import from Excel / CSV…<input type="file" accept=".xlsx,.xls,.csv" (change)="importFile($event)" hidden /></label>
+          <button type="button" role="menuitem" (click)="downloadTemplate()">Download import template</button>
+        </span>
+      </span>
+      <button type="button" class="btn btn-outline" (click)="export()"><lucide-icon [img]="icons.Download" [size]="17"></lucide-icon>Export</button>
+      <button type="button" class="btn btn-primary" (click)="add()"><lucide-icon [img]="icons.Plus" [size]="17"></lucide-icon>Add Relationship</button>
+    </div>
+  </div>
+
+  <!-- ===== KPIs ===== -->
+  <div class="kpis rl-kpis" *ngIf="kpis as k">
+    <button type="button" class="card kpi" [class.is-on]="!kpi && !statusFilter" (click)="setKpi('')"><span class="kpi-ic ic-purple"><lucide-icon [img]="icons.GitFork" [size]="24"></lucide-icon></span>
+      <span class="kpi-body"><span class="kpi-label">Total Relationships</span><strong>{{ k.total }}</strong><small class="kpi-note">{{ k.pending }} pending</small></span></button>
+    <button type="button" class="card kpi" (click)="setTab('diagram')"><span class="kpi-ic ic-blue"><lucide-icon [img]="icons.Boxes" [size]="24"></lucide-icon></span>
+      <span class="kpi-body"><span class="kpi-label">Connected Assets</span><strong>{{ k.connected }}</strong><small class="kpi-note">in active relationships</small></span></button>
+    <button type="button" class="card kpi" [class.is-on]="kpi === 'critical'" (click)="setKpi('critical')"><span class="kpi-ic ic-red"><lucide-icon [img]="icons.ShieldAlert" [size]="24"></lucide-icon></span>
+      <span class="kpi-body"><span class="kpi-label">Critical Dependencies</span><strong class="c-red">{{ k.critical }}</strong><small class="kpi-note">active, critical</small></span></button>
+    <button type="button" class="card kpi" [class.is-on]="kpi === 'inactive'" (click)="setKpi('inactive')"><span class="kpi-ic ic-amber"><lucide-icon [img]="icons.Unplug" [size]="24"></lucide-icon></span>
+      <span class="kpi-body"><span class="kpi-label">Inactive Relationships</span><strong>{{ k.inactive }}</strong><small class="kpi-note">kept for history</small></span></button>
+  </div>
+
+  <!-- ===== Filters ===== -->
+  <div class="card filters">
+    <label class="f f--wide"><span>Asset</span>
+      <select class="control" [(ngModel)]="assetFilter" (ngModelChange)="focusTag = $event; onFilter()" name="asset"><option value="">All Assets</option><option *ngFor="let a of assets" [value]="a.tag">{{ a.tag }} · {{ a.name }}</option></select></label>
+    <label class="f"><span>Relationship Type</span>
+      <select class="control" [(ngModel)]="typeFilter" (ngModelChange)="onFilter()" name="type"><option value="">All Relationships</option><option *ngFor="let t of types" [value]="t.code">{{ t.name }}</option></select></label>
+    <label class="f"><span>Site</span>
+      <select class="control" [(ngModel)]="siteFilter" (ngModelChange)="onFilter()" name="site"><option value="">All Sites</option><option *ngFor="let s of siteOptions" [value]="s">{{ s }}</option></select></label>
+    <label class="f"><span>Criticality</span>
+      <select class="control" [(ngModel)]="criticalityFilter" (ngModelChange)="onFilter()" name="crit"><option value="">All</option><option *ngFor="let c of criticalities" [value]="c">{{ c }}</option></select></label>
+    <label class="f"><span>Dependency</span>
+      <select class="control" [(ngModel)]="dependencyFilter" (ngModelChange)="onFilter()" name="dep"><option value="">All</option><option *ngFor="let d of dependencies" [value]="d">{{ d }}</option></select></label>
+    <label class="f"><span>Status</span>
+      <select class="control" [(ngModel)]="statusFilter" (ngModelChange)="onFilter()" name="status"><option value="">All Statuses</option><option *ngFor="let s of statuses" [value]="s">{{ s }}</option></select></label>
+    <label class="search">
+      <lucide-icon [img]="icons.Search" [size]="17"></lucide-icon>
+      <input type="search" [(ngModel)]="search" (ngModelChange)="onFilter()" name="q" placeholder="Search by relationship ID, asset or type" aria-label="Search relationships" />
+    </label>
+    <button *ngIf="filtersActive" type="button" class="link-btn" (click)="resetFilters()"><lucide-icon [img]="icons.X" [size]="15"></lucide-icon>Reset</button>
+  </div>
+
+  <!-- ===== Tabs ===== -->
+  <div class="tabs" role="tablist">
+    <button type="button" role="tab" class="tab" [class.is-on]="tab === 'list'" [attr.aria-selected]="tab === 'list'" (click)="setTab('list')"><lucide-icon [img]="icons.List" [size]="18"></lucide-icon>All Relationships ({{ rows.length }})</button>
+    <button type="button" role="tab" class="tab" [class.is-on]="tab === 'diagram'" [attr.aria-selected]="tab === 'diagram'" (click)="setTab('diagram')"><lucide-icon [img]="icons.Network" [size]="18"></lucide-icon>Relationship Diagram</button>
+    <button type="button" role="tab" class="tab" [class.is-on]="tab === 'impact'" [attr.aria-selected]="tab === 'impact'" (click)="setTab('impact')"><lucide-icon [img]="icons.Zap" [size]="18"></lucide-icon>Impact Analysis</button>
+    <button type="button" role="tab" class="tab" [class.is-on]="tab === 'redundancy'" [attr.aria-selected]="tab === 'redundancy'" (click)="setTab('redundancy')"><lucide-icon [img]="icons.Layers" [size]="18"></lucide-icon>Redundancy Groups ({{ groups.length }})</button>
+    <button type="button" role="tab" class="tab" [class.is-on]="tab === 'history'" [attr.aria-selected]="tab === 'history'" (click)="setTab('history')"><lucide-icon [img]="icons.History" [size]="18"></lucide-icon>Relationship History</button>
+  </div>
+
+
+  <div class="rl-layout" [class.has-panel]="selected && (tab === 'list' || tab === 'diagram')">
+    <!-- ===== List ===== -->
+    <section *ngIf="tab === 'list'" class="card panel main-panel">
+      <div class="panel-head">
+        <div class="grow"><h2>Relationship Records</h2><p>Each record is read in both directions; click a row for its details and actions.</p></div>
+        <span class="menu-wrap">
+          <button type="button" class="btn btn-outline btn-sm" (click)="toggleMenu('cols', $event)" aria-haspopup="menu" [attr.aria-expanded]="menuOpen === 'cols'"><lucide-icon [img]="icons.Columns3" [size]="16"></lucide-icon>Columns</button>
+          <span *ngIf="menuOpen === 'cols'" class="menu menu--cols" (click)="$event.stopPropagation()">
+            <label *ngFor="let c of columns"><input type="checkbox" [(ngModel)]="c.on" [name]="'col-' + c.key" />{{ c.label }}</label>
+          </span>
+        </span>
+      </div>
+      <div class="table-wrap">
+        <table class="lo-table">
+          <thead>
+            <tr>
+              <th>Relationship ID</th><th>Source Asset</th><th>Relationship Type</th><th>Target Asset</th>
+              <th *ngIf="col('site')">Site</th><th *ngIf="col('criticality')">Criticality</th><th *ngIf="col('dependency')">Dependency</th>
+              <th *ngIf="col('status')">Status</th><th *ngIf="col('from')">Effective From</th><th *ngIf="col('to')">Effective To</th>
+              <th *ngIf="col('department')">Department</th><th *ngIf="col('owner')">Owner</th><th *ngIf="col('createdBy')">Created By</th><th *ngIf="col('updated')">Last Updated</th>
+              <th class="c-act">Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr *ngFor="let r of pageRows; trackBy: byId" class="row-link" [class.is-sel]="selectedId === r.id" (click)="select(r)" tabindex="0" (keydown.enter)="select(r)">
+              <td class="nowrap"><strong>{{ r.code }}</strong></td>
+              <td><strong>{{ r.source }}</strong><small class="block">{{ assetName(r.source) }}</small></td>
+              <td><span class="rl-type"><lucide-icon [img]="relType(r.type).directional ? icons.ArrowRight : icons.ArrowLeftRight" [size]="14"></lucide-icon>{{ relType(r.type).name }}</span></td>
+              <td><strong>{{ r.target }}</strong><small class="block">{{ assetName(r.target) }}</small></td>
+              <td *ngIf="col('site')">{{ siteOfRow(r) }}</td>
+              <td *ngIf="col('criticality')"><span *ngIf="r.criticality; else dash" class="status" [ngClass]="critClass(r.criticality)">{{ r.criticality }}</span></td>
+              <td *ngIf="col('dependency')">{{ r.dependency || '—' }}</td>
+              <td *ngIf="col('status')"><span class="status" [ngClass]="statusClass(r.status)"><i></i>{{ r.status }}</span></td>
+              <td *ngIf="col('from')" class="nowrap">{{ fmtDate(r.effectiveFrom) }}</td>
+              <td *ngIf="col('to')" class="nowrap">{{ fmtDate(r.effectiveTo) }}</td>
+              <td *ngIf="col('department')">{{ r.department || '—' }}</td>
+              <td *ngIf="col('owner')">{{ r.owner || '—' }}</td>
+              <td *ngIf="col('createdBy')">{{ r.createdBy }}</td>
+              <td *ngIf="col('updated')" class="nowrap">{{ stamp(r.modifiedAt) }}</td>
+              <td class="c-act" (click)="$event.stopPropagation()">
+                <span class="menu-wrap">
+                  <button type="button" class="icon-btn" (click)="toggleMenu('row-' + r.id, $event)" aria-haspopup="menu" [attr.aria-expanded]="menuOpen === 'row-' + r.id" [attr.aria-label]="'Actions for ' + r.code"><lucide-icon [img]="icons.EllipsisVertical" [size]="18"></lucide-icon></button>
+                  <span *ngIf="menuOpen === 'row-' + r.id" class="menu" role="menu" (click)="$event.stopPropagation()">
+                    <button type="button" role="menuitem" (click)="selectedId = r.id; menuOpen = ''">View</button>
+                    <button type="button" role="menuitem" (click)="edit(r)">Edit</button>
+                    <button type="button" role="menuitem" (click)="toggleActive(r)">{{ r.status === 'Active' ? 'Deactivate' : 'Activate' }}</button>
+                    <button type="button" role="menuitem" (click)="viewDiagram(r)">View Diagram</button>
+                    <button type="button" role="menuitem" (click)="analyse(r.source)">Impact Analysis</button>
+                  </span>
+                </span>
+              </td>
+            </tr>
+            <tr *ngIf="!pageRows.length"><td [attr.colspan]="colCount" class="empty">No relationships match the filters.</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <ng-template #dash>—</ng-template>
+      <ng-container *ngTemplateOutlet="pager"></ng-container>
+    </section>
+
+    <!-- ===== Diagram ===== -->
+    <section *ngIf="tab === 'diagram'" class="card panel main-panel">
+      <div class="panel-head">
+        <div class="grow"><h2>Relationship Diagram</h2><p>Filtered relationships as a network, suppliers on the left. Drag to pan, scroll to zoom; click an asset to highlight its connections, or an arrow for its details.</p></div>
+      </div>
+      <app-relationship-diagram [relationships]="rows" [focusTag]="focusTag" [selectedId]="selectedId" (nodeSelect)="onNode($event)" (edgeSelect)="onEdge($event)"></app-relationship-diagram>
+      <div *ngIf="focusTag" class="rl-focus">
+        <div class="rl-focus__head"><b>{{ assetLabel(focusTag) }}</b><span class="muted">{{ focusRelationships.length }} relationship{{ focusRelationships.length === 1 ? '' : 's' }}</span>
+          <span class="grow"></span>
+          <button type="button" class="btn btn-outline btn-sm" (click)="analyse(focusTag)"><lucide-icon [img]="icons.Zap" [size]="15"></lucide-icon>Impact Analysis</button>
+          <button type="button" class="btn btn-outline btn-sm" (click)="add(focusTag)"><lucide-icon [img]="icons.Plus" [size]="15"></lucide-icon>Add Relationship</button>
+        </div>
+        <p *ngIf="focusOutgoing.length" class="rl-dir-label">Forward ({{ focusOutgoing.length }}) &middot; recorded with {{ focusTag }} as source</p>
+        <ul *ngIf="focusOutgoing.length" class="rl-chips">
+          <li *ngFor="let r of focusOutgoing"><button type="button" [class.is-on]="selectedId === r.id" (click)="selectedId = r.id">{{ fromFocus(r) }}<small>{{ r.status }}</small></button></li>
+        </ul>
+        <p *ngIf="focusIncoming.length" class="rl-dir-label">Reverse ({{ focusIncoming.length }}) &middot; read from {{ focusTag }}'s side</p>
+        <ul *ngIf="focusIncoming.length" class="rl-chips">
+          <li *ngFor="let r of focusIncoming"><button type="button" class="is-reverse" [class.is-on]="selectedId === r.id" (click)="selectedId = r.id">{{ fromFocus(r) }}<small>{{ r.status }}</small></button></li>
+        </ul>
+      </div>
+    </section>
+
+    <!-- ===== Details panel ===== -->
+    <aside *ngIf="selected as s" class="card panel rl-side" [hidden]="tab !== 'list' && tab !== 'diagram'" aria-label="Relationship details">
+      <div class="rl-side__head">
+        <div class="grow"><h3>{{ s.code }}</h3><span class="status" [ngClass]="statusClass(s.status)"><i></i>{{ s.status }}</span>
+          <span *ngIf="s.criticality" class="status" [ngClass]="critClass(s.criticality)">{{ s.criticality }}</span></div>
+        <button type="button" class="icon-btn" (click)="selectedId = null" aria-label="Close details"><lucide-icon [img]="icons.X" [size]="18"></lucide-icon></button>
+      </div>
+      <div class="rl-read">
+        <p><span class="rl-dir">Forward</span><b>{{ s.source }}</b> {{ relType(s.type).name }} <b>{{ s.target }}</b></p>
+        <p class="muted"><span class="rl-dir rl-dir--rev">Reverse</span><b>{{ s.target }}</b> {{ relType(s.type).inverse }} <b>{{ s.source }}</b></p>
+        <small>{{ relType(s.type).directional ? 'Directional' : 'Bidirectional' }} · one record, read from both assets</small>
+      </div>
+      <dl class="rl-kv">
+        <div><dt>Source Asset</dt><dd>{{ assetLabel(s.source) }}</dd></div>
+        <div><dt>Target Asset</dt><dd>{{ assetLabel(s.target) }}</dd></div>
+        <div><dt>Relationship Type</dt><dd>{{ relType(s.type).name }}</dd></div>
+        <div><dt>Site</dt><dd>{{ siteOfRow(s) || '—' }}</dd></div>
+        <div><dt>Dependency</dt><dd>{{ s.dependency || '—' }}</dd></div>
+        <div><dt>Criticality</dt><dd>{{ s.criticality || '—' }}</dd></div>
+        <div><dt>Effective Dates</dt><dd>{{ fmtDate(s.effectiveFrom) }} – {{ s.effectiveTo ? fmtDate(s.effectiveTo) : 'open' }}</dd></div>
+        <div><dt>Relationship Status</dt><dd>{{ s.status }}</dd></div>
+        <div class="rl-kv__wide" *ngIf="groupOf(s.target) as g"><dt>Redundancy Group</dt><dd>{{ g.name }} ({{ g.configuration }}) · {{ g.state }}</dd></div>
+        <div><dt>Department / Owner</dt><dd>{{ s.department || '—' }} · {{ s.owner || '—' }}</dd></div>
+        <div class="rl-kv__wide"><dt>Description</dt><dd>{{ s.description || '—' }}</dd></div>
+        <div class="rl-kv__wide" *ngIf="s.impactNote"><dt>Operational impact</dt><dd>{{ s.impactNote }}</dd></div>
+        <div class="rl-kv__wide" *ngIf="s.documents.length || s.drawing"><dt>Documents</dt><dd><span *ngFor="let d of s.documents" class="rl-doc"><lucide-icon [img]="icons.FileText" [size]="13"></lucide-icon>{{ d }}</span><span *ngIf="s.drawing" class="rl-doc">{{ s.drawing }}</span></dd></div>
+      </dl>
+      <h4>Audit trail</h4>
+      <ul class="rl-audit">
+        <li *ngFor="let h of s.history.slice().reverse().slice(0, 5)"><b>{{ h.action }}</b> · {{ h.by }}<small>{{ stamp(h.at) }} · {{ h.details }}</small></li>
+      </ul>
+      <div class="rl-side__actions">
+        <button type="button" class="btn btn-primary" (click)="edit(s)">Edit</button>
+        <button type="button" class="btn btn-outline" (click)="toggleActive(s)">{{ s.status === 'Active' ? 'Deactivate' : 'Activate' }}</button>
+        <button type="button" class="btn btn-outline" (click)="viewDiagram(s)">View Diagram</button>
+        <button type="button" class="btn btn-outline" (click)="analyse(s.source)">Impact Analysis</button>
+        <button type="button" class="btn btn-outline" (click)="openAsset(s.source)">{{ s.source }} relationships tab</button>
+      </div>
+    </aside>
+  </div>
+
+  <!-- ===== Impact analysis ===== -->
+  <section *ngIf="tab === 'impact'" class="card panel">
+    <div class="panel-head">
+      <div class="grow"><h2>Impact Analysis</h2><p>Assets affected through active dependency relationships (supplies power, supplies material, controls, cools, depends on).</p></div>
+      <div class="rl-mode" role="group" aria-label="Impact scenario">
+        <button type="button" [class.is-on]="impactMode === 'potential'" (click)="setImpactMode('potential')">Potential operational impact</button>
+        <button type="button" [class.is-on]="impactMode === 'confirmed'" (click)="setImpactMode('confirmed')">Confirmed failure</button>
+      </div>
+      <label *ngIf="impactMode === 'potential'" class="f rl-impact-pick"><span>Asset shut down (what-if)</span>
+        <select class="control" [(ngModel)]="impactTag" name="impact"><option *ngFor="let a of assets" [value]="a.tag">{{ a.tag }} · {{ a.name }}</option></select></label>
+      <label *ngIf="impactMode === 'confirmed'" class="f rl-impact-pick"><span>Confirmed failure event</span>
+        <select class="control" [(ngModel)]="impactTag" name="impactFail"><option *ngFor="let f of failures" [value]="f.tag">{{ f.id }} · {{ f.tag }} · {{ assetName(f.tag) }}</option></select></label>
+    </div>
+    <div class="rl-impact-legend">
+      <span><span class="status st-amber">Potential operational impact</span> what-if: the asset could lose supply / control if the upstream asset stops. Nothing has failed.</span>
+      <span><span class="status st-red">Confirmed equipment failure</span> a failure confirmed by Maintenance (work order) or Tracking &amp; IoT (alarm). Read-only here.</span>
+    </div>
+    <div *ngIf="impactFailure as fe" class="rl-failure">
+      <lucide-icon [img]="icons.ShieldAlert" [size]="18"></lucide-icon>
+      <div>
+        <b>Confirmed failure {{ fe.id }} &middot; {{ assetLabel(fe.tag) }}</b>
+        <small>{{ stamp(fe.reportedAt) }} &middot; from {{ fe.ownerModule }} &middot; ref {{ fe.reference }}</small>
+        <small>{{ fe.description }} Downstream assets below are a <b>potential operational impact</b> until their own failure is confirmed.</small>
+      </div>
+    </div>
+    <p class="rl-impact-sum"><lucide-icon [img]="icons.TriangleAlert" [size]="17"></lucide-icon><b>{{ impact.length }}</b> asset{{ impact.length === 1 ? '' : 's' }} {{ impactMode === 'confirmed' ? 'downstream of the confirmed failure' : 'potentially affected' }}<span *ngIf="impactCritical"> · <b class="c-red">{{ impactCritical }}</b> critical</span></p>
+    <div class="table-wrap">
+      <table class="lo-table">
+        <thead><tr><th>Affected Asset</th><th>Impact Classification</th><th>How it is affected</th><th>Level</th><th>Through</th><th>Dependency</th><th>Asset Criticality</th><th>Backup available</th></tr></thead>
+        <tbody>
+          <tr *ngFor="let i of impact">
+            <td><strong>{{ i.tag }}</strong><small class="block">{{ assetName(i.tag) }}</small></td>
+            <td>
+              <span class="status" [ngClass]="impactClass(i.tag, i.backups).cls">{{ impactClass(i.tag, i.backups).label }}</span>
+              <small *ngIf="failureRef(i.tag) as fr" class="block">{{ fr.id }} · {{ fr.ownerModule }}</small>
+            </td>
+            <td>{{ i.via }}</td>
+            <td>{{ i.depth === 1 ? 'Direct' : 'Level ' + i.depth }}</td>
+            <td class="nowrap">{{ i.through.code }}</td>
+            <td>{{ i.through.dependency || '—' }}</td>
+            <td><span class="status" [ngClass]="critClass(assetCriticality(i.tag))">{{ assetCriticality(i.tag) }}</span></td>
+            <td>{{ i.backups.length ? i.backups.join(', ') : 'None' }}</td>
+          </tr>
+          <tr *ngIf="!impact.length"><td colspan="8" class="empty">No dependent assets: nothing else relies on {{ impactTag }} through active relationships.</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="muted rl-note">Illustrative impact: the actual effect depends on configured relationships, redundancy and current operating conditions. Review before approving a shutdown work order.</p>
+  </section>
+
+  <!-- ===== Redundancy groups ===== -->
+  <section *ngIf="tab === 'redundancy'" class="card panel">
+    <div class="panel-head">
+      <div class="grow"><h2>Redundancy Groups</h2><p>A protected asset and the assets recorded as <b>Backup For</b> it. Derived from active and pending Backup For relationships; availability uses each member's operational status.</p></div>
+    </div>
+    <div class="rl-groups">
+      <article *ngFor="let g of groups" class="rl-group">
+        <div class="rl-group__head">
+          <div class="grow"><h3>{{ g.name }}</h3><small class="muted">{{ g.configuration }} &middot; protects {{ g.primary }}</small></div>
+          <span class="status" [ngClass]="groupStateClass(g.state)">{{ g.state }}</span>
+        </div>
+        <ul class="rl-group__members">
+          <li *ngFor="let m of g.members">
+            <span class="rl-role" [class.rl-role--backup]="m.role === 'Backup'">{{ m.role }}</span>
+            <span class="grow"><b>{{ m.tag }}</b> <span class="muted">{{ assetName(m.tag) }}</span></span>
+            <span class="status" [ngClass]="assetStatus(m.tag) === 'Active' ? 'st-green' : 'st-amber'">{{ assetStatus(m.tag) }}</span>
+            <button *ngIf="m.via as v" type="button" class="link-btn" (click)="selectedId = v.id; setTab('list')">{{ v.code }} ({{ v.status }})</button>
+          </li>
+        </ul>
+        <p class="muted rl-note">{{ g.note }}</p>
+      </article>
+      <p *ngIf="!groups.length" class="empty">No Backup For relationships recorded yet.</p>
+    </div>
+  </section>
+
+  <!-- ===== History ===== -->
+  <section *ngIf="tab === 'history'" class="card panel">
+    <div class="panel-head">
+      <div class="grow"><h2>Relationship History</h2><p>Audit trail of creation, changes, activation and deactivation. Relationships are never deleted, so the history of retired or disposed assets is kept.</p></div>
+      <select class="control" [(ngModel)]="historyAction" (ngModelChange)="onFilter()" name="act" aria-label="Action"><option value="">All actions</option><option>Created</option><option>Imported</option><option>Modified</option><option>Activated</option><option>Deactivated</option></select>
+    </div>
+    <div class="table-wrap">
+      <table class="lo-table">
+        <thead><tr><th>Date &amp; Time</th><th>Relationship</th><th>Action</th><th>Details</th><th>User</th></tr></thead>
+        <tbody>
+          <tr *ngFor="let x of pageHistory" class="row-link" (click)="selectedId = x.r.id; setTab('list')">
+            <td class="nowrap">{{ stamp(x.h.at) }}</td>
+            <td><strong>{{ x.r.code }}</strong><small class="block">{{ sentence(x.r) }}</small></td>
+            <td><span class="status" [ngClass]="x.h.action === 'Deactivated' ? 'st-gray' : x.h.action === 'Modified' ? 'st-blue' : 'st-green'">{{ x.h.action }}</span></td>
+            <td class="rl-details">{{ x.h.details }}</td>
+            <td>{{ x.h.by }}</td>
+          </tr>
+          <tr *ngIf="!pageHistory.length"><td colspan="5" class="empty">No changes match the filters.</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <ng-container *ngTemplateOutlet="pager"></ng-container>
+  </section>
+
+  <ng-template #pager>
+    <div class="pager">
+      <label class="per-page">Show
+        <select class="control control--sm" [(ngModel)]="pageSize" (ngModelChange)="page = 0" name="size"><option *ngFor="let s of pageSizes" [ngValue]="s">{{ s }}</option></select>
+        per page</label>
+      <span class="grow"></span>
+      <span class="muted">{{ showingLabel }}</span>
+      <nav class="pages" aria-label="Pages">
+        <button type="button" class="pg" (click)="goPage(page - 1)" [disabled]="page === 0" aria-label="Previous page">‹</button>
+        <button *ngFor="let p of pageList" type="button" class="pg" [class.is-on]="p === page" [attr.aria-current]="p === page ? 'page' : null" (click)="goPage(p)">{{ p + 1 }}</button>
+        <button type="button" class="pg" (click)="goPage(page + 1)" [disabled]="page >= pageCount - 1" aria-label="Next page">›</button>
+      </nav>
+    </div>
+  </ng-template>
+</section>
+
+<app-relationship-form [open]="formOpen" [record]="editing" [sourceTag]="formSource" (closed)="formOpen = false" (saved)="onSaved($event)"></app-relationship-form>
+
+<!-- Import result -->
+<div *ngIf="importResult as res" class="overlay" (click)="importResult = null">
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="rl-imp" (click)="$event.stopPropagation()">
+    <div class="modal-head"><h2 id="rl-imp">Import Result</h2><button type="button" class="icon-btn" (click)="importResult = null" aria-label="Close"><lucide-icon [img]="icons.X" [size]="18"></lucide-icon></button></div>
+    <div class="modal-body">
+      <p><b>{{ res.added }}</b> relationship{{ res.added === 1 ? '' : 's' }} added<span *ngIf="res.errors.length">, <b>{{ res.errors.length }}</b> row{{ res.errors.length === 1 ? '' : 's' }} skipped</span>.</p>
+      <ul *ngIf="res.errors.length" class="rl-errors"><li *ngFor="let e of res.errors">{{ e }}</li></ul>
+    </div>
+    <div class="modal-foot"><button type="button" class="btn btn-primary" (click)="importResult = null">Close</button></div>
+  </div>
+</div>
+
+<div *ngIf="toast" class="toast" role="status">{{ toast }}</div>

@@ -1,3 +1,4 @@
+import { SAMPLE_TECHNICIANS } from 'shared-ui';
 import { Component, HostListener, Input } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
@@ -105,14 +106,88 @@ function addMonths(d: Date, months: number): Date {
   return out;
 }
 
-/** Empty maintenance data for a component until a component maintenance API exists. */
-export function buildMockMaintenance(c: AssetComponent): MaintenanceData {
-  const runningHours = c.lifeUnit === 'hrs' && c.lifeUsed ? c.lifeUsed : 0;
-  return { hoursPerDay: 4, runningHours, schedules: [], history: [] };
+type Template = [task: string, kind: MaintenanceKind, value: number, unit: IntervalUnit];
+
+/** Schedule templates per component icon, so each kind of part gets plausible tasks. */
+function templatesFor(c: AssetComponent): Template[] {
+  switch (c.icon) {
+    case 'engine':
+      return [
+        ['500 Hours Service', 'Preventive', 500, 'Hours'],
+        ['Oil Filter Replacement', 'Replacement', 500, 'Hours'],
+        ['Air Filter Replacement', 'Replacement', 1000, 'Hours'],
+        ['Fuel Filter Replacement', 'Replacement', 1000, 'Hours'],
+        ['Turbo Charger Inspection', 'Inspection', 2000, 'Hours'],
+      ];
+    case 'filter':
+    case 'fuel':
+    case 'oil':
+      return [
+        [`${c.name} Replacement`, 'Replacement', 500, 'Hours'],
+        ['Visual Inspection', 'Inspection', 1, 'Months'],
+        ['Differential Pressure Check', 'Inspection', 14, 'Days'],
+        ['Housing Cleaning', 'Preventive', 250, 'Hours'],
+        ['Seal & Gasket Check', 'Inspection', 3, 'Months'],
+      ];
+    case 'battery':
+      return [
+        ['Voltage & Terminal Check', 'Inspection', 1, 'Months'],
+        ['Load Test', 'Preventive', 6, 'Months'],
+        ['Terminal Cleaning', 'Preventive', 3, 'Months'],
+        ['Capacity Test', 'Inspection', 6, 'Months'],
+        ['Charger Output Calibration', 'Calibration', 12, 'Months'],
+      ];
+    case 'panel':
+    case 'cpu':
+    case 'board':
+    case 'control':
+      return [
+        ['Firmware & Fault Log Review', 'Inspection', 3, 'Months'],
+        ['Sensor Calibration', 'Calibration', 12, 'Months'],
+        ['Connection Tightness Check', 'Inspection', 6, 'Months'],
+        ['Dust Cleaning', 'Preventive', 3, 'Months'],
+        ['Configuration Backup', 'Preventive', 1, 'Months'],
+      ];
+    default:
+      return [
+        ['General Inspection', 'Inspection', 3, 'Months'],
+        ['Cleaning & Lubrication', 'Preventive', 500, 'Hours'],
+        ['Vibration Analysis', 'Inspection', 6, 'Months'],
+        ['Bearing Lubrication', 'Preventive', 1000, 'Hours'],
+        ['Alignment Check', 'Calibration', 12, 'Months'],
+      ];
+  }
 }
 
-type ScheduleForm = Omit<MaintenanceSchedule, 'id' | 'kind' | 'intervalUnit'> & { kind: MaintenanceKind | ''; intervalUnit: IntervalUnit | '' };
-type RecordForm = Omit<MaintenanceRecord, 'id' | 'status'> & { status: RecordStatus | '' };
+const TECHNICIANS = SAMPLE_TECHNICIANS;
+
+/** Deterministic sample data for a component, laid out relative to today. */
+export function buildMockMaintenance(c: AssetComponent): MaintenanceData {
+  const now = today();
+  const runningHours = c.lifeUnit === 'hrs' && c.lifeUsed ? c.lifeUsed : 1250;
+  const schedules: MaintenanceSchedule[] = templatesFor(c).map(([task, kind, value, unit], i) => ({
+    id: nextId++,
+    task,
+    kind,
+    intervalValue: value,
+    intervalUnit: unit,
+    // Spread due dates from a couple of weeks overdue to ~8 months out.
+    nextDue: toIso(addDays(now, ((i * 53 + c.id * 17) % 250) - 15)),
+  }));
+  const history: MaintenanceRecord[] = Array.from({ length: 6 }, (_, k) => ({
+    id: nextId++,
+    date: toIso(addDays(now, -(12 + k * 38 + (c.id % 7) * 3))),
+    task: schedules[k % schedules.length].task,
+    runningHours: Math.max(0, runningHours - (k + 1) * 150),
+    status: k === 3 ? 'Cancelled' : 'Completed',
+    technician: TECHNICIANS[(k + c.id) % TECHNICIANS.length],
+    notes: '',
+  }));
+  return { hoursPerDay: 4, runningHours, schedules, history };
+}
+
+type ScheduleForm = Omit<MaintenanceSchedule, 'id'>;
+type RecordForm = Omit<MaintenanceRecord, 'id'>;
 
 @Component({
   selector: 'app-component-maintenance',
@@ -130,11 +205,11 @@ export class ComponentMaintenance {
 
   readonly kinds: MaintenanceKind[] = ['Preventive', 'Inspection', 'Replacement', 'Calibration'];
   readonly units: IntervalUnit[] = ['Hours', 'Days', 'Months'];
-  readonly technicians: string[] = [];
+  readonly technicians = TECHNICIANS;
 
   private comp!: AssetComponent;
 
-  /** Maintenance data is created (empty) on first view and kept on the component, so it survives tab switches. */
+  /** Sample data is created on first view and kept on the component, so it survives tab switches. */
   @Input({ required: true })
   set component(c: AssetComponent) {
     c.maintenance ??= buildMockMaintenance(c);
@@ -394,7 +469,7 @@ export class ComponentMaintenance {
   // ===== Schedule actions =====
 
   private emptySchedule(): ScheduleForm {
-    return { task: '', kind: '', intervalValue: 500, intervalUnit: '', nextDue: '' };
+    return { task: '', kind: 'Preventive', intervalValue: 500, intervalUnit: 'Hours', nextDue: '' };
   }
 
   openScheduleForm(s?: MaintenanceSchedule): void {
@@ -404,6 +479,7 @@ export class ComponentMaintenance {
       this.scheduleForm = { task: s.task, kind: s.kind, intervalValue: s.intervalValue, intervalUnit: s.intervalUnit, nextDue: s.nextDue };
     } else {
       this.scheduleForm = this.emptySchedule();
+      this.scheduleForm.nextDue = toIso(this.advance(today(), this.scheduleForm));
     }
     this.scheduleSubmitted = false;
     this.scheduleFormOpen = true;
@@ -411,21 +487,19 @@ export class ComponentMaintenance {
 
   /** Re-suggest the due date when the interval changes on a new schedule. */
   onIntervalChange(): void {
-    const f = this.scheduleForm;
-    if (this.editingSchedule || !(f.intervalValue > 0) || !f.intervalUnit) return;
-    f.nextDue = toIso(this.advance(today(), { intervalValue: f.intervalValue, intervalUnit: f.intervalUnit }));
+    if (this.editingSchedule || !(this.scheduleForm.intervalValue > 0)) return;
+    this.scheduleForm.nextDue = toIso(this.advance(today(), this.scheduleForm));
   }
 
   get scheduleFormValid(): boolean {
     const f = this.scheduleForm;
-    return !!f.task.trim() && !!f.kind && f.intervalValue > 0 && Number.isFinite(f.intervalValue) && !!f.intervalUnit && !!f.nextDue;
+    return !!f.task.trim() && f.intervalValue > 0 && Number.isFinite(f.intervalValue) && !!f.nextDue;
   }
 
   saveSchedule(): void {
     this.scheduleSubmitted = true;
     if (!this.scheduleFormValid) return;
-    const f = this.scheduleForm;
-    const values = { ...f, task: f.task.trim(), kind: f.kind as MaintenanceKind, intervalValue: Number(f.intervalValue), intervalUnit: f.intervalUnit as IntervalUnit };
+    const values = { ...this.scheduleForm, task: this.scheduleForm.task.trim(), intervalValue: Number(this.scheduleForm.intervalValue) };
     if (this.editingSchedule) {
       Object.assign(this.editingSchedule, values);
       this.showToast(`${values.task} updated.`);
@@ -462,7 +536,7 @@ export class ComponentMaintenance {
   // ===== History actions =====
 
   private emptyRecord(): RecordForm {
-    return { date: toIso(today()), task: '', runningHours: null, status: '', technician: '', notes: '' };
+    return { date: toIso(today()), task: '', runningHours: null, status: 'Completed', technician: '', notes: '' };
   }
 
   openRecordForm(r?: MaintenanceRecord): void {
@@ -489,9 +563,9 @@ export class ComponentMaintenance {
   saveRecord(): void {
     this.recordSubmitted = true;
     const f = this.recordForm;
-    if (!f.task.trim() || !f.date || !f.status || this.recordDateInFuture || this.recordHoursInvalid) return;
+    if (!f.task.trim() || !f.date || this.recordDateInFuture || this.recordHoursInvalid) return;
     const runningHours = f.runningHours === null || (f.runningHours as unknown) === '' ? null : Number(f.runningHours);
-    const values = { ...f, status: f.status as RecordStatus, task: f.task.trim(), technician: f.technician.trim(), notes: f.notes.trim(), runningHours };
+    const values = { ...f, task: f.task.trim(), technician: f.technician.trim(), notes: f.notes.trim(), runningHours };
     if (this.editingRecord) {
       Object.assign(this.editingRecord, values);
       this.showToast('Maintenance record updated.');

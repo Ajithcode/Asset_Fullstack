@@ -1,4 +1,5 @@
 import { LucideIconData } from 'lucide-angular';
+import { siteIdOf } from 'shared-ui';
 import { RA_PERIODS } from '../../shared/analytics-common';
 
 // Building blocks shared by Inventory, Financial and WIP / Production Analytics:
@@ -7,12 +8,13 @@ import { RA_PERIODS } from '../../shared/analytics-common';
 /** Which organization each site reports into; comes from the Administration API (not wired yet). */
 export const SITE_ORG: Record<string, string> = {};
 
-/** True when a site is inside the organization + location filters. Sites with no known organization are kept. */
-export function siteInScope(site: string, organization: string, location: string): boolean {
+/** True when a site is inside the organization + location filters and the header's site (headerSite: its id; '' / 'all' = All Sites). Sites with no known organization are kept. */
+export function siteInScope(site: string, organization: string, location: string, headerSite = ''): boolean {
   const org = SITE_ORG[site];
   const orgOk = !organization || organization === 'All organizations' || !org || org === organization;
   const locOk = !location || location === 'All locations' || location === site;
-  return orgOk && locOk;
+  const headerOk = !headerSite || headerSite === 'all' || siteIdOf(site) === headerSite;
+  return orgOk && locOk && headerOk;
 }
 
 // ===== Period window =====

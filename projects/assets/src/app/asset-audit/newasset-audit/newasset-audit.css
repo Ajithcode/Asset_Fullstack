@@ -15,7 +15,7 @@
 }
 
 /* Same structure as the Assign Asset page: header card, step card, then the wizard card beside the summary panels */
-.na-page { display: flex; flex-direction: column; gap: 14px; min-height: calc(100vh - 122px); padding-bottom: 14px; }
+.na-page { display: flex; flex-direction: column; gap: 14px; min-height: calc((100vh / var(--app-zoom, 1)) - 122px); padding-bottom: 14px; }
 .grow { flex: 1 1 auto; min-width: 0; }
 .muted { font-size: 0.781rem; color: var(--na-muted); }
 .nowrap { white-space: nowrap; }
@@ -191,7 +191,7 @@ select.control {
 
 /* ============ Dialog ============ */
 .overlay { position: fixed; inset: 0; z-index: 10001; display: flex; align-items: center; justify-content: center; padding: 16px; background: rgba(17, 24, 39, 0.45); }
-.modal { width: 100%; max-width: 820px; max-height: calc(100vh - 32px); display: flex; flex-direction: column; border-radius: 12px; background: #fff; box-shadow: 0 24px 60px rgba(15, 23, 42, 0.25); }
+.modal { width: 100%; max-width: 820px; max-height: calc((100vh / var(--app-zoom, 1)) - 32px); display: flex; flex-direction: column; border-radius: 12px; background: #fff; box-shadow: 0 24px 60px rgba(15, 23, 42, 0.25); }
 .modal-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 14px 20px; border-bottom: 1px solid var(--na-border); }
 .modal-head h2 { margin: 0; font-size: 1.063rem; font-weight: 800; }
 .modal-body { display: flex; flex-direction: column; gap: 12px; min-height: 0; padding: 16px 20px 20px; }

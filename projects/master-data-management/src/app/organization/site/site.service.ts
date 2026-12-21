@@ -208,7 +208,7 @@ export class SiteService {
       name: c?.name ?? '',
       designation: c?.designation ?? '',
       email: c?.email ?? '',
-      phoneCountry: c?.phoneCountry ?? 'United Arab Emirates',
+      phoneCountry: c?.phoneCountry ?? 'India',
       phone: c?.phone ?? ''
     });
     const address = fromApiAddress(dto.address);

@@ -1,13 +1,13 @@
 import { ChartSeries, ChartSlice, HBarRow } from '../shared/charts';
 import { MapPoint } from '../iot-utilization-analytics/iot-site-map/iot-site-map';
 
-// Dashboard definitions and widget data. Dashboards, metrics and widget figures come from /api/interactive-dashboards
-// (see DashboardStore, which maps the API shapes to these view models).
+// Dashboard definitions and widget data. STATIC DEMO: dashboards, metrics and widget figures are held in memory by
+// DashboardStore (seeded from interactive-dashboards.static.ts) and mapped onto these view models.
 
 export type WidgetType = 'kpi' | 'line' | 'bar' | 'donut' | 'table' | 'map' | 'heatmap';
 export type WidgetSpan = 3 | 4 | 5 | 6 | 7 | 8 | 12;
 
-/** API metric key (GET /api/interactive-dashboards/options metrics), e.g. total_assets */
+/** Metric key from the catalog (interactive-dashboards.static.ts), e.g. total_assets */
 export type MetricKey = string;
 
 export interface WidgetConfig {
@@ -84,7 +84,7 @@ export const WIDGET_SIZES: { span: WidgetSpan; label: string }[] = [
   { span: 12, label: 'Full width' }
 ];
 
-/** Metrics a widget can show, with the widget types that suit each one: GET /api/interactive-dashboards/options (filled in place). */
+/** Metrics a widget can show, with the widget types that suit each one (filled in place by DashboardStore). */
 export const METRICS: MetricDef[] = [];
 
 export function metricDef(key: MetricKey): MetricDef | undefined {
@@ -93,8 +93,13 @@ export function metricDef(key: MetricKey): MetricDef | undefined {
 
 // ===== Saved dashboards =====
 
-/** Groups a dashboard can be shared with (populated from the API). */
-export const DASHBOARD_GROUPS: string[] = [];
+/** Groups a dashboard can be shared with (no group directory in the demo). */
+export const DASHBOARD_GROUPS: string[] = ['Executive Team', 'Maintenance Team', 'Finance Team', 'Operations Managers', 'Site Supervisors', 'Stores & Inventory'];
+
+/** People a dashboard can be shared with (no people directory in the demo). */
+export const DASHBOARD_PEOPLE: string[] = [
+  'Isha Verma', 'Rohan Desai', 'Neha Kulkarni', 'Sanjay Patil', 'Rahul Mehta', 'Sara Haddad', 'Ahmed Khan', 'Michael Chen', 'Isha Verma', 'Rohan Desai'
+];
 
 // ===== Widget data =====
 
@@ -119,7 +124,7 @@ export interface AttentionAsset {
 
 export interface WidgetData {
   empty: boolean;
-  /** Why the widget is empty (API error); default text otherwise */
+  /** Why the widget is empty (e.g. no data for the filters); default text otherwise */
   message?: string;
   kpi?: KpiData;
   labels?: string[];

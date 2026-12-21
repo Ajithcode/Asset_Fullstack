@@ -1,4 +1,4 @@
-import { Component, ElementRef, HostListener, ViewChild, inject } from '@angular/core';
+import { Component, ElementRef, HostListener, ViewChild, effect, inject, untracked } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import {
@@ -15,7 +15,7 @@ import {
   Plus,
   Search
 } from 'lucide-angular';
-import { MASTER_DATA_BASE_PATH, pushToast } from 'shared-ui';
+import { MASTER_DATA_BASE_PATH, SiteScopeService } from 'shared-ui';
 import { apiErrorMessage } from '../../shared/mdm-api';
 import { DecimalPipe } from '@angular/common';
 import { BfzDetail } from './bfz-detail/bfz-detail';
@@ -41,6 +41,8 @@ const EMPTY_FILTERS: BfzFilters = { search: '', siteId: '', type: '', status: ''
 })
 export class BuildingFloorZonePage {
   readonly service = inject(BfzService);
+  /** Site chosen in the header */
+  private readonly siteScope = inject(SiteScopeService);
   readonly basePath = MASTER_DATA_BASE_PATH;
   readonly types: BfzType[] = ['Building', 'Floor', 'Zone'];
   readonly icons = { Building2, Layers, Hexagon, Search, Plus, Ellipsis, ArrowUp, ArrowDown, ChevronLeft, ChevronRight, ChevronDown };
@@ -76,17 +78,41 @@ export class BuildingFloorZonePage {
     this.service.load().subscribe({
       next: () => {
         if (!this.service.find(this.selectedCode)) {
-          const first = this.service.buildings()[0];
+          const first = this.scopedBuildings()[0];
           this.selectedCode = first?.code ?? null;
           if (first) this.expanded.add(first.code);
         }
       },
       error: (err) => this.notify(`Could not load buildings, floors and zones: ${apiErrorMessage(err)}`)
     });
+    // A new header site: back to the first page; a selected record of another site gives way to the first building in scope
+    effect(() => {
+      this.siteScope.selected();
+      untracked(() => {
+        this.page = 0;
+        const current = this.service.find(this.selectedCode);
+        if (current && !this.inScope(current)) this.selectedCode = this.scopedBuildings()[0]?.code ?? null;
+      });
+    });
+  }
+
+  /** In the header site; records without a site stay visible. */
+  private inScope(r: BfzRecord): boolean {
+    return !r.siteId || this.siteScope.matches(this.service.siteName(r.siteId));
+  }
+
+  private scopedBuildings(siteId = ''): BfzRecord[] {
+    return this.service.buildings(siteId).filter((b) => this.inScope(b));
   }
 
   get stats() {
-    return this.service.stats();
+    if (this.siteScope.isAll()) return this.service.stats();
+    const records = this.service.all().filter((r) => this.inScope(r));
+    return {
+      buildings: records.filter((r) => r.type === 'Building').length,
+      floors: records.filter((r) => r.type === 'Floor').length,
+      zones: records.filter((r) => r.type === 'Zone').length
+    };
   }
 
   // The tree is shown unless a search, type or status filter flattens the list
@@ -97,7 +123,7 @@ export class BuildingFloorZonePage {
   get rows(): Row[] {
     const byName = (a: BfzRecord, b: BfzRecord) => (this.sortName ? this.sortName * a.name.localeCompare(b.name, undefined, { numeric: true }) : 0);
     if (!this.treeMode) {
-      const flat = this.service.filter(this.applied);
+      const flat = this.service.filter(this.applied).filter((r) => this.inScope(r));
       return (this.sortName ? [...flat].sort(byName) : flat).map((record) => ({ record, depth: 0, hasChildren: false }));
     }
     const rows: Row[] = [];
@@ -108,7 +134,7 @@ export class BuildingFloorZonePage {
         (this.sortName ? [...children].sort(byName) : children).forEach((c) => add(c, depth + 1));
       }
     };
-    const buildings = this.service.buildings(this.applied.siteId);
+    const buildings = this.scopedBuildings(this.applied.siteId);
     (this.sortName ? [...buildings].sort(byName) : buildings).forEach((b) => add(b, 0));
     return rows;
   }
@@ -326,7 +352,7 @@ export class BuildingFloorZonePage {
         this.expanded.delete(c);
       });
       if (this.selectedCode && !remaining.has(this.selectedCode)) {
-        this.selectedCode = fallback && remaining.has(fallback) ? fallback : (this.service.buildings()[0]?.code ?? null);
+        this.selectedCode = fallback && remaining.has(fallback) ? fallback : (this.scopedBuildings()[0]?.code ?? null);
       }
       if (this.formMode === 'edit' && this.formRecord && !remaining.has(this.formRecord.code)) this.closeForm();
       this.notify(message);

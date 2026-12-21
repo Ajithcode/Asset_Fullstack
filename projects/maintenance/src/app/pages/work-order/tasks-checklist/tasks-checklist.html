@@ -1,0 +1,673 @@
+<div class="mk">
+  @if (anyMenuOpen()) { <div class="veil" (click)="closeMenus()"></div> }
+
+  @if (view() === 'library') {
+    <!-- ===================== Task library ===================== -->
+    <mk-page-head [crumbs]="libraryCrumbs" title="Maintenance Tasks" [icon]="I.ClipboardList"
+      subtitle="Define, manage and track maintenance task templates and checklist items used in work orders and schedules.">
+      <div class="dd">
+        <div class="split">
+          <button type="button" class="btn btn-primary" (click)="openCreate()"><lucide-icon [img]="I.Plus" [size]="18" />Create Task</button>
+          <button type="button" class="btn btn-primary caret" aria-label="More create options" (click)="toggleHeadMenu('create')"><lucide-icon [img]="I.ChevronDown" [size]="16" /></button>
+        </div>
+        @if (headMenu() === 'create') {
+          <div class="menu">
+            <button type="button" (click)="openCreate()">Blank task</button>
+            @if (selected(); as s) { <button type="button" (click)="duplicate(s)">Duplicate {{ s.id }}</button> }
+          </div>
+        }
+      </div>
+      <button type="button" class="btn btn-accent-outline" (click)="importInput.click()"><lucide-icon [img]="I.Upload" [size]="18" />Import</button>
+      <input #importInput type="file" accept=".csv,text/csv" hidden (change)="importTasks(importInput)" />
+      <div class="dd">
+        <button type="button" class="btn btn-accent-outline" (click)="toggleHeadMenu('export')">
+          <lucide-icon [img]="I.Download" [size]="18" />Export<lucide-icon [img]="I.ChevronDown" [size]="15" />
+        </button>
+        @if (headMenu() === 'export') {
+          <div class="menu">
+            <button type="button" (click)="exportTasks()">Export filtered tasks ({{ filtered().length }})</button>
+            <button type="button" (click)="exportTasks(true)" [disabled]="!checked().size">Export selected ({{ checked().size }})</button>
+          </div>
+        }
+      </div>
+      <div class="dd">
+        <button type="button" class="btn btn-outline btn-square" aria-label="More actions" (click)="toggleHeadMenu('more')"><lucide-icon [img]="I.EllipsisVertical" [size]="18" /></button>
+        @if (headMenu() === 'more') {
+          <div class="menu">
+            <button type="button" (click)="headMenu.set(null); openWorkOrder()">Open Work Order Checklist</button>
+            <button type="button" (click)="headMenu.set(null); clearFilters()">Clear all filters</button>
+            <button type="button" (click)="headMenu.set(null); clearSelection()">Clear selection</button>
+          </div>
+        }
+      </div>
+    </mk-page-head>
+  } @else {
+    <!-- ===================== Work order header ===================== -->
+    <mk-crumbs [crumbs]="woCrumbs" />
+    <header class="card wo-head">
+      <span class="head-icon"><lucide-icon [img]="I.ClipboardList" [size]="26" /></span>
+      <h1>Work Order <span>{{ wo.header.no }}</span></h1>
+      <span class="pill pill--purple">{{ wo.header.type }}</span>
+      <div class="grow"></div>
+      <div class="stepper">
+        <button type="button" class="icon-btn" aria-label="Previous work order" [disabled]="woIndex() === 1" (click)="stepWo(-1)"><lucide-icon [img]="I.ChevronLeft" [size]="18" /></button>
+        <span>{{ woIndex() }} of {{ woCount }}</span>
+        <button type="button" class="icon-btn" aria-label="Next work order" [disabled]="woIndex() === woCount" (click)="stepWo(1)"><lucide-icon [img]="I.ChevronRight" [size]="18" /></button>
+      </div>
+      <div class="dd">
+        <button type="button" class="btn btn-accent-outline" (click)="toggleWoMenu('actions')">Actions<lucide-icon [img]="I.ChevronDown" [size]="15" /></button>
+        @if (woMenu() === 'actions') {
+          <div class="menu">
+            <button type="button" (click)="exportChecklist()">Export checklist (CSV)</button>
+            <button type="button" (click)="print()">Print checklist</button>
+            <a class="menu-link" routerLink="/maintenance/work-order/closure-approval">Go to Closure / Approval</a>
+            <a class="menu-link" routerLink="/maintenance/work-order/labor-cost">Go to Labor / Cost</a>
+          </div>
+        }
+      </div>
+      <button type="button" class="btn btn-primary" (click)="saveChecklist()"><lucide-icon [img]="I.Save" [size]="17" />Save</button>
+    </header>
+  }
+
+  <div class="seg view-seg" role="tablist" aria-label="View">
+    <button type="button" [class.on]="view() === 'library'" (click)="view.set('library')">Task Library</button>
+    <button type="button" [class.on]="view() === 'wo'" (click)="openWorkOrder()">Work Order Checklist</button>
+  </div>
+
+  @if (view() === 'library') {
+    <div class="lib" [class.wide]="panelWide()" [class.nopanel]="!panelOpen() || !selected()">
+      <div class="stack">
+        <mk-kpis [items]="kpis()" />
+
+        <section class="card">
+          <div class="toolbar">
+            <div class="dd">
+              <button type="button" class="btn btn-outline btn-sm filters" [class.on]="activeFilterCount" (click)="showFilterMenu.set(!showFilterMenu())">
+                <lucide-icon [img]="I.Funnel" [size]="15" />Filters@if (activeFilterCount) { <b>({{ activeFilterCount }})</b> }<lucide-icon [img]="I.ChevronDown" [size]="14" />
+              </button>
+              @if (showFilterMenu()) {
+                <div class="menu filter-menu">
+                  <label class="field"><span class="field-label">Priority</span>
+                    <select class="select-sm" [ngModel]="fPriority()" (ngModelChange)="setFilter('priority', $event)">
+                      <option value="">All</option>
+                      @for (p of priorities; track p) { <option [value]="p">{{ p }}</option> }
+                    </select>
+                  </label>
+                  <button type="button" (click)="clearFilters()">Clear all filters</button>
+                </div>
+              }
+            </div>
+            <select class="select-sm" aria-label="Asset type" [ngModel]="fAssetType()" (ngModelChange)="setFilter('assetType', $event)">
+              <option value="">Asset Type: All</option>
+              @for (a of assetTypes; track a) { <option [value]="a">{{ a }}</option> }
+            </select>
+            <select class="select-sm" aria-label="Asset" [ngModel]="fAsset()" (ngModelChange)="setFilter('asset', $event)">
+              <option value="">Asset: All</option>
+              @for (a of assetOptions(); track a) { <option [value]="a">{{ a }}</option> }
+            </select>
+            <select class="select-sm" aria-label="Maintenance type" [ngModel]="fType()" (ngModelChange)="setFilter('type', $event)">
+              <option value="">Maintenance Type: All</option>
+              @for (t of maintTypes; track t) { <option [value]="t">{{ t }}</option> }
+            </select>
+            <select class="select-sm" aria-label="Status" [ngModel]="fStatus()" (ngModelChange)="setFilter('status', $event)">
+              <option value="">Status: All</option>
+              @for (s of statuses; track s) { <option [value]="s">{{ s }}</option> }
+            </select>
+            <label class="search">
+              <lucide-icon [img]="I.Search" [size]="16" />
+              <input type="search" placeholder="Search tasks..." aria-label="Search tasks" [ngModel]="search()" (ngModelChange)="search.set($event); page.set(1)" />
+            </label>
+            <div class="view-toggle" role="group" aria-label="Layout">
+              <button type="button" [class.on]="layout() === 'list'" aria-label="List view" (click)="layout.set('list')"><lucide-icon [img]="I.List" [size]="18" /></button>
+              <button type="button" [class.on]="layout() === 'grid'" aria-label="Grid view" (click)="layout.set('grid')"><lucide-icon [img]="I.LayoutGrid" [size]="18" /></button>
+            </div>
+          </div>
+
+          @if (layout() === 'list') {
+            <div class="table-scroll">
+              <table class="tbl tasks-tbl">
+                <thead>
+                  <tr>
+                    <th class="w-check"><input type="checkbox" aria-label="Select all on page" [checked]="allOnPageChecked()" (change)="toggleAllOnPage()" /></th>
+                    <th>Task ID</th>
+                    <th>Task Name / Description</th>
+                    <th class="center">Maintenance Type</th>
+                    <th>Asset Type</th>
+                    <th class="center">Estimated Time</th>
+                    <th class="center">Status</th>
+                    <th class="menu-cell"></th>
+                  </tr>
+                </thead>
+                <tbody>
+                  @for (t of pageRows(); track t.id) {
+                    <tr class="clickable" [class.selected]="t.id === selectedId()" (click)="select(t)">
+                      <td class="w-check" (click)="$event.stopPropagation()"><input type="checkbox" [attr.aria-label]="'Select ' + t.id" [checked]="checked().has(t.id)" (change)="toggleCheck(t.id)" /></td>
+                      <td><button type="button" class="link task-id" (click)="select(t)">{{ t.id }}</button></td>
+                      <td><span class="strong">{{ t.name }}</span><span class="cell-sub">{{ t.description }}</span></td>
+                      <td class="center"><span class="pill" [class]="'pill pill--' + typePill(t.type)">{{ t.type }}</span></td>
+                      <td>
+                        <span class="inline nowrap">
+                          <span class="thumb thumb--sm" [class]="'thumb thumb--sm' + (assetTone(t.assetType) ? ' thumb--' + assetTone(t.assetType) : '')"><lucide-icon [img]="assetIcon(t.assetType)" [size]="18" /></span>
+                          {{ t.assetType }}
+                        </span>
+                      </td>
+                      <td class="center nowrap">{{ t.minutes }} min</td>
+                      <td class="center"><span [class]="'status status--' + statusTone(t.status)"><lucide-icon [img]="statusIcon(t.status)" [size]="15" />{{ t.status }}</span></td>
+                      <td class="menu-cell" (click)="$event.stopPropagation()">
+                        <button type="button" class="icon-btn" [attr.aria-label]="'Actions for ' + t.id" (click)="rowMenu.set(rowMenu() === t.id ? null : t.id)"><lucide-icon [img]="I.EllipsisVertical" [size]="18" /></button>
+                        @if (rowMenu() === t.id) {
+                          <div class="menu">
+                            <button type="button" (click)="select(t); rowMenu.set(null)">View details</button>
+                            <button type="button" (click)="openEdit(t)">Edit</button>
+                            <button type="button" (click)="duplicate(t)">Duplicate</button>
+                            @if (t.status !== 'Completed') { <button type="button" (click)="setTaskStatus(t, 'Completed')">Mark completed</button> }
+                            @if (t.status !== 'On Hold' && t.status !== 'Completed') { <button type="button" (click)="setTaskStatus(t, 'On Hold')">Put on hold</button> }
+                            <button type="button" class="danger" (click)="deleteTask(t)">Delete</button>
+                          </div>
+                        }
+                      </td>
+                    </tr>
+                  } @empty {
+                    <tr><td colspan="8" class="empty">No tasks match the filters.</td></tr>
+                  }
+                </tbody>
+              </table>
+            </div>
+          } @else {
+            <div class="task-grid">
+              @for (t of pageRows(); track t.id) {
+                <article class="task-card" [class.selected]="t.id === selectedId()" (click)="select(t)">
+                  <div class="between">
+                    <span class="inline"><input type="checkbox" [attr.aria-label]="'Select ' + t.id" [checked]="checked().has(t.id)" (click)="$event.stopPropagation()" (change)="toggleCheck(t.id)" /><span class="link strong">{{ t.id }}</span></span>
+                    <span [class]="'status status--' + statusTone(t.status)"><lucide-icon [img]="statusIcon(t.status)" [size]="14" />{{ t.status }}</span>
+                  </div>
+                  <div class="inline">
+                    <span [class]="'thumb thumb--sm' + (assetTone(t.assetType) ? ' thumb--' + assetTone(t.assetType) : '')"><lucide-icon [img]="assetIcon(t.assetType)" [size]="18" /></span>
+                    <div><div class="strong">{{ t.name }}</div><span class="cell-sub">{{ t.description }}</span></div>
+                  </div>
+                  <div class="between">
+                    <span [class]="'pill pill--' + typePill(t.type)">{{ t.type }}</span>
+                    <span class="muted">{{ t.assetType }} · {{ t.minutes }} min</span>
+                  </div>
+                </article>
+              } @empty {
+                <p class="empty">No tasks match the filters.</p>
+              }
+            </div>
+          }
+
+          <div class="pager">
+            <div class="inline">
+              <label class="inline">Show
+                <select class="select-sm" aria-label="Rows per page" [ngModel]="pageSize()" (ngModelChange)="setPageSize($event)">
+                  <option [ngValue]="10">10</option><option [ngValue]="25">25</option><option [ngValue]="50">50</option>
+                </select>
+              </label>
+              <span class="muted range">{{ rangeLabel() }}</span>
+            </div>
+            <div class="pages">
+              <button type="button" aria-label="First page" [disabled]="page() === 1" (click)="goPage(1)"><lucide-icon [img]="I.ChevronsLeft" [size]="15" /></button>
+              <button type="button" aria-label="Previous page" [disabled]="page() === 1" (click)="goPage(page() - 1)"><lucide-icon [img]="I.ChevronLeft" [size]="15" /></button>
+              @for (p of pageButtons(); track $index) {
+                @if (p) { <button type="button" [class.on]="p === page()" (click)="goPage(p)">{{ p }}</button> } @else { <span class="gap">…</span> }
+              }
+              <button type="button" aria-label="Next page" [disabled]="page() >= pageCount()" (click)="goPage(page() + 1)"><lucide-icon [img]="I.ChevronRight" [size]="15" /></button>
+            </div>
+          </div>
+        </section>
+      </div>
+
+      @if (panelOpen() && selected(); as s) {
+        <aside class="card panel" aria-label="Task details">
+          <div class="between panel-head">
+            <h2 class="card-title">Task Details</h2>
+            <span class="inline">
+              <button type="button" class="icon-btn" [attr.aria-label]="panelWide() ? 'Collapse panel' : 'Expand panel'" (click)="panelWide.set(!panelWide())"><lucide-icon [img]="panelWide() ? I.Minimize2 : I.Maximize2" [size]="18" /></button>
+              <span class="vsep"></span>
+              <button type="button" class="icon-btn" aria-label="Close details" (click)="panelOpen.set(false)"><lucide-icon [img]="I.X" [size]="19" /></button>
+            </span>
+          </div>
+
+          <div class="task-hero">
+            <span [class]="'thumb thumb--md' + (assetTone(s.assetType) ? ' thumb--' + assetTone(s.assetType) : '')"><lucide-icon [img]="assetIcon(s.assetType)" [size]="40" /></span>
+            <div class="grow">
+              <div class="between"><span class="hero-id">{{ s.id }}</span><span [class]="'status status--' + statusTone(s.status)"><lucide-icon [img]="statusIcon(s.status)" [size]="15" />{{ s.status }}</span></div>
+              <div class="strong">{{ s.name }}</div>
+              <div class="hero-line"><b>Asset:</b> {{ s.asset }}</div>
+              <div class="hero-line"><b>Maintenance Type:</b> {{ s.type }}</div>
+            </div>
+          </div>
+
+          <nav class="utabs" aria-label="Task detail sections">
+            @for (tab of detailTabs; track tab) {
+              <button type="button" class="utab" [class.active]="detailTab() === tab" (click)="detailTab.set(tab)">{{ tab }}@if (tab === 'Checklist') { ({{ s.checklist.length }}) }</button>
+            }
+          </nav>
+
+          @switch (detailTab()) {
+            @case ('Details') {
+              <div class="box facts-grid">
+                <div class="dfact"><lucide-icon [img]="I.CalendarDays" [size]="22" /><div><b>Frequency</b><span>{{ s.frequency }}</span></div></div>
+                <div class="dfact"><lucide-icon [img]="I.CalendarDays" [size]="22" /><div><b>Next Due Date</b><span>{{ s.nextDue }}</span></div></div>
+                <div class="dfact"><lucide-icon [img]="I.Hourglass" [size]="22" /><div><b>Estimated Time</b><span>{{ s.minutes }} Minutes</span></div></div>
+                <div class="dfact"><lucide-icon [img]="I.UserRound" [size]="22" /><div><b>Assigned To</b><span>{{ s.assignee }}</span></div></div>
+                <div class="dfact"><lucide-icon [img]="I.Wrench" [size]="22" /><div><b>Tools Required</b><span>{{ s.tools }}</span></div></div>
+                <div class="dfact"><lucide-icon [img]="I.CircleCheck" [size]="22" /><div><b>Priority</b><span [class]="'pill prio pill--' + (s.priority === 'High' ? 'red' : s.priority === 'Medium' ? 'amber' : 'green')">{{ s.priority }}</span></div></div>
+              </div>
+              <div class="box">
+                <h3 class="box-title"><lucide-icon [img]="I.FileText" [size]="20" />Description</h3>
+                <p class="desc">{{ s.details }}</p>
+              </div>
+              <div class="box">
+                <h3 class="box-title"><lucide-icon [img]="I.Link2" [size]="20" />Linked To</h3>
+                <div class="linked">
+                  <div class="dfact"><lucide-icon [img]="I.ClipboardList" [size]="24" /><div><b>Work Order</b>
+                    @if (s.workOrder === wo.header.no) { <button type="button" class="link" (click)="openWorkOrder()">{{ s.workOrder }}</button> } @else { <span>{{ s.workOrder }}</span> }
+                  </div></div>
+                  <div class="dfact"><lucide-icon [img]="I.Package" [size]="24" /><div><b>Asset</b><span>{{ s.asset }}</span></div></div>
+                </div>
+              </div>
+            }
+            @case ('Checklist') {
+              <div class="box">
+                <div class="between"><span class="strong">{{ doneSteps(s) }} of {{ s.checklist.length }} steps done</span><span class="muted">Click a step to toggle</span></div>
+                <div class="bar bar--green"><span [style.width.%]="s.checklist.length ? (doneSteps(s) / s.checklist.length) * 100 : 0"></span></div>
+                <ul class="checks checks--box steps">
+                  @for (c of s.checklist; track $index; let i = $index) {
+                    <li (click)="toggleStep(s, i)"><lucide-icon [class]="c.done ? 'tick' : 'tick-off'" [img]="c.done ? I.CircleCheck : I.Circle" [size]="18" /><span [class.done-step]="c.done">{{ c.text }}</span></li>
+                  }
+                </ul>
+              </div>
+            }
+            @case ('Assignment') {
+              <div class="box form-grid">
+                <label class="field"><span class="field-label">Assigned To</span>
+                  <select class="control" [ngModel]="s.assignee" (ngModelChange)="reassign(s, $event)">
+                    @for (t of technicians; track t) { <option [value]="t">{{ t }}</option> }
+                    @if (!technicians.includes(s.assignee)) { <option [value]="s.assignee">{{ s.assignee }}</option> }
+                  </select>
+                </label>
+                <label class="field"><span class="field-label">Priority</span>
+                  <select class="control" [ngModel]="s.priority" (ngModelChange)="setPriority(s, $event)">
+                    @for (p of priorities; track p) { <option [value]="p">{{ p }}</option> }
+                  </select>
+                </label>
+                <label class="field"><span class="field-label">Status</span>
+                  <select class="control" [ngModel]="s.status" (ngModelChange)="setTaskStatus(s, $event)">
+                    @for (st of statuses; track st) { <option [value]="st">{{ st }}</option> }
+                  </select>
+                </label>
+                <div class="field"><span class="field-label">Next Due Date</span><input class="control" [value]="s.nextDue" readonly /></div>
+              </div>
+              <div class="box inline"><span class="avatar">{{ initials(s.assignee) }}</span><div><div class="strong">{{ s.assignee }}</div><span class="muted">HVAC Maintenance team</span></div></div>
+            }
+            @case ('Resources') {
+              <div class="box">
+                <dl class="kvs">
+                  <dt>Tools Required</dt><dd>{{ s.tools }}</dd>
+                  <dt>Spare Parts</dt><dd>{{ s.spares }}</dd>
+                  <dt>Estimated Time</dt><dd>{{ s.minutes }} min</dd>
+                  <dt>Skill</dt><dd>{{ s.assetType }} technician</dd>
+                </dl>
+              </div>
+              <div class="box"><div class="chips">@for (tool of s.tools.split(', '); track tool) { <span class="chip"><lucide-icon [img]="I.Wrench" [size]="13" />{{ tool }}</span> }</div></div>
+            }
+            @case ('History') {
+              <div class="box">
+                <ol class="vtl">
+                  @for (h of s.history.slice().reverse(); track $index; let first = $first) {
+                    <li [class.done]="!first" [class.current]="first"><span class="vtl-dot"></span><div><div class="strong">{{ h.label }}</div><span class="muted">{{ h.time }}</span></div></li>
+                  }
+                </ol>
+              </div>
+            }
+          }
+        </aside>
+      }
+    </div>
+  } @else {
+    <!-- ===================== Work order checklist ===================== -->
+    <section class="card wo-strip">
+      <div class="ws ws-asset">
+        <span class="thumb thumb--md"><lucide-icon [img]="I.Snowflake" [size]="36" /></span>
+        <div>
+          <div class="ws-label">Asset</div>
+          <a class="link asset-link" routerLink="/maintenance/work-order/labor-cost">{{ wo.header.asset }} – {{ wo.header.assetName }}</a>
+          <div class="ws-sub">Type: {{ meta.type }} | Model: {{ meta.model }} | Serial: {{ meta.serial }}</div>
+        </div>
+      </div>
+      <div class="ws"><div class="ws-label"><lucide-icon [img]="I.MapPin" [size]="17" />Location</div><div class="ws-val">{{ wo.header.location }}</div></div>
+      <div class="ws"><div class="ws-label"><lucide-icon class="flag" [img]="I.Flag" [size]="17" />Priority</div><span class="pill pill--amber">{{ wo.header.priority }}</span></div>
+      <div class="ws"><div class="ws-label"><lucide-icon [img]="I.Activity" [size]="17" />Status</div><span class="pill pill--green">{{ wo.status() }}</span></div>
+      <div class="ws"><div class="ws-label"><lucide-icon [img]="I.UserRound" [size]="17" />Assigned Technician</div>
+        <div class="inline"><span class="avatar">{{ initials(wo.header.technician) }}</span><div><div class="strong">{{ wo.header.technician }}</div><span class="muted">{{ meta.techRole }}</span></div></div>
+      </div>
+      <div class="ws"><div class="ws-label"><lucide-icon [img]="I.CalendarDays" [size]="17" />Due Date</div><div class="ws-val">{{ wo.header.dueDate }}</div><div class="t-bad due-note">{{ meta.dueNote }}</div></div>
+    </section>
+
+    <section class="card progress-card">
+      <div class="prog">
+        <div><div class="strong big">Tasks Progress</div><span class="muted">{{ counts().completed }} of {{ counts().total }} Completed</span></div>
+        <div class="bar bar--green thick"><span [style.width.%]="progress()"></span></div>
+        <span class="strong big">{{ progress() }}%</span>
+      </div>
+      <div class="valid">
+        <lucide-icon [class]="exceptions().length ? 't-warn' : 'tick'" [img]="exceptions().length ? I.TriangleAlertIcon : I.CircleCheck" [size]="26" />
+        <div><div class="strong u">Checklist Validation</div>
+          <span [class]="exceptions().length ? 't-warn' : 't-good'">{{ exceptions().length ? exceptions().length + ' Issue(s)' : 'No Issues' }}</span>
+        </div>
+      </div>
+      <button type="button" class="btn btn-accent-outline mark" [class.soft-disabled]="!canComplete()" [attr.aria-disabled]="!canComplete()" (click)="markComplete()">
+        <lucide-icon [img]="I.CircleCheck" [size]="18" />{{ checklistClosed() ? 'Checklist Completed' : 'Mark Checklist Complete' }}
+      </button>
+    </section>
+
+    <nav class="utabs" aria-label="Work order sections">
+      @for (t of woTabs; track t.label) {
+        @if (t.route) {
+          <a class="utab" [routerLink]="t.route"><lucide-icon [img]="t.icon" [size]="18" />{{ t.label }}</a>
+        } @else {
+          <button type="button" class="utab" [class.active]="woTab() === t.label" (click)="selectWoTab(t.label)"><lucide-icon [img]="t.icon" [size]="18" />{{ t.label }}</button>
+        }
+      }
+    </nav>
+
+    @switch (woTab()) {
+      @case ('Tasks / Checklist') {
+        <section class="card">
+          <div class="card-head">
+            <h2 class="card-title list-title"><span class="head-icon sm"><lucide-icon [img]="I.ClipboardList" [size]="22" /></span>Tasks / Checklist</h2>
+            <div class="inline">
+              <div class="dd">
+                <button type="button" class="btn btn-primary btn-sm" (click)="toggleWoMenu('add')"><lucide-icon [img]="I.Plus" [size]="16" />Add Task<lucide-icon [img]="I.ChevronDown" [size]="14" /></button>
+                @if (woMenu() === 'add') {
+                  <div class="menu">
+                    <button type="button" (click)="openAddItem()">New checklist item</button>
+                    @for (tpl of templates; track tpl.name; let i = $index) { <button type="button" (click)="applyTemplate(i)">From "{{ tpl.name }}"</button> }
+                  </div>
+                }
+              </div>
+              <button type="button" class="btn btn-outline btn-sm" (click)="checklistInput.click()"><lucide-icon [img]="I.Upload" [size]="16" />Import Checklist</button>
+              <input #checklistInput type="file" accept=".csv,text/csv" hidden (change)="importChecklist(checklistInput)" />
+              <button type="button" class="btn btn-outline btn-sm" [class.on]="reorderMode()" (click)="toggleReorder()"><lucide-icon [img]="I.ArrowUpDown" [size]="16" />{{ reorderMode() ? 'Done' : 'Reorder' }}</button>
+              <div class="dd">
+                <button type="button" class="btn btn-outline btn-sm" (click)="toggleWoMenu('templates')"><lucide-icon [img]="I.Layers" [size]="16" />Templates</button>
+                @if (woMenu() === 'templates') {
+                  <div class="menu">
+                    @for (tpl of templates; track tpl.name; let i = $index) { <button type="button" (click)="applyTemplate(i)">{{ tpl.name }} ({{ tpl.items.length }})</button> }
+                  </div>
+                }
+              </div>
+            </div>
+          </div>
+          <input #attachInput type="file" multiple hidden (change)="onAttachment(attachInput)" />
+          <div class="table-scroll">
+            <table class="tbl cl-tbl">
+              <thead>
+                <tr>
+                  <th class="w-check"><input type="checkbox" aria-label="Complete all items" [checked]="allItemsChecked()" (change)="toggleAllItems()" /></th>
+                  <th class="center">#</th>
+                  <th>Task / Checklist Item</th>
+                  <th>Description / Instruction</th>
+                  <th class="center">Required</th>
+                  <th>Status</th>
+                  <th>Notes / Observations</th>
+                  <th class="center">Attachments (0-1)</th>
+                  <th>Sign-Off</th>
+                  <th></th>
+                </tr>
+              </thead>
+              <tbody>
+                @for (item of wo.checklist(); track item.no + item.title; let i = $index; let first = $first; let last = $last) {
+                  <tr>
+                    <td class="w-check"><input type="checkbox" [attr.aria-label]="'Complete ' + item.title" [checked]="item.status === 'Completed'" (change)="toggleItem(item)" /></td>
+                    <td class="center">
+                      @if (reorderMode()) {
+                        <span class="reorder">
+                          <button type="button" class="icon-btn" aria-label="Move up" [disabled]="first" (click)="move(i, -1)"><lucide-icon [img]="I.ArrowUp" [size]="15" /></button>
+                          {{ item.no }}
+                          <button type="button" class="icon-btn" aria-label="Move down" [disabled]="last" (click)="move(i, 1)"><lucide-icon [img]="I.ArrowDown" [size]="15" /></button>
+                        </span>
+                      } @else { {{ item.no }} }
+                    </td>
+                    <td class="strong">{{ item.title }}</td>
+                    <td class="instr">{{ item.instruction }}</td>
+                    <td class="center"><span class="req-pill" [class.yes]="item.required">{{ item.required ? 'Yes' : 'No' }}</span></td>
+                    <td class="status-cell">
+                      <button type="button" [class]="'status status-btn status--' + itemTone(item.status)" (click)="statusMenu.set(statusMenu() === item.no ? null : item.no)">
+                        <lucide-icon [img]="item.status === 'Completed' ? I.CircleCheck : item.status === 'In Progress' ? I.LoaderCircle : I.Circle" [size]="15" />{{ item.status }}
+                      </button>
+                      @if (statusMenu() === item.no) {
+                        <div class="menu left">
+                          @for (st of itemStatuses; track st) { <button type="button" (click)="setItemStatus(item, st)">{{ st }}</button> }
+                        </div>
+                      }
+                    </td>
+                    <td><input class="control note-input" placeholder="Enter notes..." [attr.aria-label]="'Notes for ' + item.title" [ngModel]="item.notes" (ngModelChange)="setNotes(item, $event)" /></td>
+                    <td class="center nowrap">
+                      @if (item.attachments) { <span class="att"><lucide-icon [img]="I.Paperclip" [size]="15" />{{ item.attachments }}</span> } @else { <span class="muted">–</span> }
+                      <button type="button" class="icon-btn add-att" [attr.aria-label]="'Attach file to ' + item.title" (click)="addAttachment(item.no, attachInput)"><lucide-icon [img]="I.Plus" [size]="14" /></button>
+                    </td>
+                    <td>
+                      @if (item.signedBy) {
+                        <span class="sign"><lucide-icon class="tick" [img]="I.CircleCheck" [size]="17" /><span><b>{{ item.signedBy }}</b><small>{{ item.signedAt }}</small></span></span>
+                      } @else { <span class="muted sign-none">–</span> }
+                    </td>
+                    <td><button type="button" class="icon-btn" [attr.aria-label]="'Edit ' + item.title" (click)="openEditItem(item)"><lucide-icon [img]="I.Pencil" [size]="16" /></button></td>
+                  </tr>
+                } @empty {
+                  <tr><td colspan="10" class="empty">No checklist items. Use Add Task to create one.</td></tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <section class="card summary-foot">
+          <div class="sum-tile good"><span class="sum-icon"><lucide-icon [img]="I.CircleCheck" [size]="22" /></span><div><b>Completed</b><span>{{ counts().completed }} Tasks</span></div></div>
+          <div class="sum-tile blue"><span class="sum-icon"><lucide-icon [img]="I.LoaderCircle" [size]="22" /></span><div><b>In Progress</b><span>{{ counts().inProgress }} Task{{ counts().inProgress === 1 ? '' : 's' }}</span></div></div>
+          <div class="sum-tile grey"><span class="sum-icon"><lucide-icon [img]="I.LoaderCircle" [size]="22" /></span><div><b>Pending</b><span>{{ counts().pending }} Tasks</span></div></div>
+          <div class="sum-valid">
+            <div>
+              <div class="strong u">Validation</div>
+              <ul class="checks">
+                <li><lucide-icon [class]="counts().requiredOpen ? 't-warn' : 'tick'" [img]="counts().requiredOpen ? I.TriangleAlertIcon : I.CircleCheck" [size]="17" />
+                  {{ counts().requiredOpen ? 'Required tasks completed (' + (requiredTotal() - counts().requiredOpen) + '/' + requiredTotal() + ')' : 'All required tasks (' + requiredTotal() + '/' + requiredTotal() + ') completed' }}</li>
+                <li><lucide-icon [class]="exceptions().length ? 't-warn' : 'tick'" [img]="exceptions().length ? I.TriangleAlertIcon : I.CircleCheck" [size]="17" />
+                  {{ exceptions().length ? exceptions().length + ' open exception(s)' : 'No open exceptions' }}</li>
+              </ul>
+            </div>
+            <div class="completion">
+              <div class="strong">Completion&nbsp; {{ progress() }}%</div>
+              <div class="bar bar--green thick"><span [style.width.%]="progress()"></span></div>
+            </div>
+          </div>
+          <button type="button" class="btn btn-accent-outline" (click)="saveChecklist()"><lucide-icon [img]="I.Save" [size]="18" />Save Changes</button>
+        </section>
+      }
+      @case ('Overview') {
+        <div class="row" style="grid-template-columns: 1.3fr 1fr">
+          <section class="card">
+            <div class="card-head"><h2 class="card-title">Work Order Details</h2></div>
+            <dl class="kvs">
+              <dt>Title</dt><dd>{{ wo.header.title }}</dd>
+              <dt>Type</dt><dd>{{ wo.header.type }}</dd>
+              <dt>Asset</dt><dd>{{ wo.header.asset }} – {{ wo.header.assetName }}</dd>
+              <dt>Location</dt><dd>{{ wo.header.location }}</dd>
+              <dt>Planned Start</dt><dd>{{ wo.header.plannedStart }}</dd>
+              <dt>Due Date</dt><dd>{{ wo.header.dueDate }}</dd>
+              <dt>Assigned To</dt><dd>{{ wo.header.assignedTo }} ({{ wo.header.technician }})</dd>
+              <dt>SLA</dt><dd>{{ wo.header.sla }}</dd>
+              <dt>Status</dt><dd>{{ wo.status() }}</dd>
+            </dl>
+          </section>
+          <section class="card">
+            <div class="card-head"><h2 class="card-title">Checklist at a Glance</h2></div>
+            <div class="tiles" style="--tiles: 2">
+              <div class="tile"><span class="tile-label">Items</span><span class="tile-box">{{ counts().total }}</span></div>
+              <div class="tile"><span class="tile-label">Completed</span><span class="tile-box good">{{ counts().completed }}</span></div>
+              <div class="tile"><span class="tile-label">Required open</span><span class="tile-box" [class.warn]="counts().requiredOpen">{{ counts().requiredOpen }}</span></div>
+              <div class="tile"><span class="tile-label">Attachments</span><span class="tile-box">{{ attachmentsTotal() }}</span></div>
+            </div>
+            <div class="bar bar--green thick top-gap"><span [style.width.%]="progress()"></span></div>
+          </section>
+        </div>
+      }
+      @case ('Costs') {
+        <section class="card">
+          <div class="card-head"><h2 class="card-title">Cost Summary</h2><a class="btn btn-outline btn-sm" routerLink="/maintenance/work-order/labor-cost">Open Labor / Cost</a></div>
+          <table class="tbl">
+            <tbody>
+              <tr><td>Labor Cost ({{ wo.laborHoursTotal() }} h)</td><td class="num">{{ inr(wo.laborTotal(), 2) }}</td></tr>
+              <tr><td>Spare Parts / Materials</td><td class="num">{{ inr(wo.materialsCost(), 2) }}</td></tr>
+              <tr><td>Other Costs</td><td class="num">{{ inr(wo.otherTotal(), 2) }}</td></tr>
+              <tr><td>Total Estimated Cost</td><td class="num">{{ inr(wo.estimatedCost(), 2) }}</td></tr>
+            </tbody>
+            <tfoot><tr><td>Actual Cost</td><td class="num">{{ inr(wo.actualCost(), 2) }}</td></tr></tfoot>
+          </table>
+        </section>
+      }
+      @case ('Attachments') {
+        <section class="card">
+          <div class="card-head"><h2 class="card-title">Attachments <small>({{ attachmentsTotal() }} files)</small></h2></div>
+          <input #attachInput2 type="file" multiple hidden (change)="onAttachment(attachInput2)" />
+          <table class="tbl">
+            <thead><tr><th>#</th><th>Checklist Item</th><th class="center">Files</th><th></th></tr></thead>
+            <tbody>
+              @for (item of wo.checklist(); track item.no) {
+                <tr><td>{{ item.no }}</td><td>{{ item.title }}</td><td class="center">{{ item.attachments }}</td>
+                  <td class="right"><button type="button" class="btn btn-outline btn-sm" (click)="addAttachment(item.no, attachInput2)"><lucide-icon [img]="I.Paperclip" [size]="14" />Attach</button></td></tr>
+              }
+            </tbody>
+          </table>
+        </section>
+      }
+      @case ('Activity & Comments') {
+        <section class="card">
+          <div class="card-head"><h2 class="card-title">Activity & Comments</h2></div>
+          <ul class="comments">
+            @for (c of comments(); track $index) {
+              <li><span class="avatar">{{ initials(c.who) }}</span><div><div class="inline"><b>{{ c.who }}</b><span class="muted">{{ c.time }}</span></div><p>{{ c.text }}</p></div></li>
+            }
+          </ul>
+          <div class="inline comment-box">
+            <input class="control grow" placeholder="Add a comment..." aria-label="Add a comment" [(ngModel)]="newComment" (keydown.enter)="addComment()" />
+            <button type="button" class="btn btn-primary" (click)="addComment()">Post</button>
+          </div>
+        </section>
+      }
+      @case ('History') {
+        <section class="card">
+          <div class="card-head"><h2 class="card-title">History</h2></div>
+          <ol class="vtl">
+            @for (h of woHistory(); track $index; let first = $first) {
+              <li [class.done]="!first" [class.current]="first"><span class="vtl-dot"></span><div><div class="strong">{{ h.label }}</div><span class="muted">{{ h.time }}</span></div></li>
+            }
+          </ol>
+        </section>
+      }
+    }
+  }
+</div>
+
+<!-- ===== Create / edit task drawer ===== -->
+@if (taskDrawer()) {
+  <div class="backdrop" (click)="taskDrawer.set(null)"></div>
+  <aside class="drawer" role="dialog" aria-label="Task form">
+    <div class="drawer-head">
+      <h2 class="grow">{{ taskDrawer() === 'edit' ? 'Edit Task ' + editingTaskId : 'Create Task' }}</h2>
+      <button type="button" class="icon-btn" aria-label="Close" (click)="taskDrawer.set(null)"><lucide-icon [img]="I.X" [size]="20" /></button>
+    </div>
+    <div class="drawer-body">
+      <div class="form-grid">
+        <label class="field span-2"><span class="field-label">Task Name <span class="req">*</span></span>
+          <input class="control" [class.invalid]="taskSubmitted && !taskForm.name.trim()" [(ngModel)]="taskForm.name" />
+          @if (taskSubmitted && !taskForm.name.trim()) { <span class="field-error">Task name is required</span> }
+        </label>
+        <label class="field span-2"><span class="field-label">Description</span>
+          <textarea class="control" rows="3" [(ngModel)]="taskForm.description"></textarea>
+        </label>
+        <label class="field"><span class="field-label">Maintenance Type <span class="req">*</span></span>
+          <select class="control" [class.invalid]="taskSubmitted && !taskForm.type" [(ngModel)]="taskForm.type">
+            <option value="">Select</option>
+            @for (t of maintTypes; track t) { <option [value]="t">{{ t }}</option> }
+          </select>
+          @if (taskSubmitted && !taskForm.type) { <span class="field-error">Select a maintenance type</span> }
+        </label>
+        <label class="field"><span class="field-label">Asset Type <span class="req">*</span></span>
+          <select class="control" [class.invalid]="taskSubmitted && !taskForm.assetType" [(ngModel)]="taskForm.assetType" (ngModelChange)="taskForm.asset = ''">
+            <option value="">Select</option>
+            @for (a of assetTypes; track a) { <option [value]="a">{{ a }}</option> }
+          </select>
+          @if (taskSubmitted && !taskForm.assetType) { <span class="field-error">Select an asset type</span> }
+        </label>
+        <label class="field"><span class="field-label">Asset <span class="req">*</span></span>
+          <select class="control" [class.invalid]="taskSubmitted && !taskForm.asset" [(ngModel)]="taskForm.asset" [disabled]="!taskForm.assetType">
+            <option value="">Select</option>
+            @for (a of formAssets(); track a) { <option [value]="a">{{ a }}</option> }
+          </select>
+          @if (taskSubmitted && !taskForm.asset) { <span class="field-error">Select an asset</span> }
+        </label>
+        <label class="field"><span class="field-label">Estimated Time <span class="req">*</span></span>
+          <span class="input-suffix"><input class="control" type="number" min="1" [class.invalid]="taskSubmitted && (!taskForm.minutes || taskForm.minutes <= 0)" [(ngModel)]="taskForm.minutes" /><span>min</span></span>
+          @if (taskSubmitted && (!taskForm.minutes || taskForm.minutes <= 0)) { <span class="field-error">Enter the time in minutes</span> }
+        </label>
+        <label class="field"><span class="field-label">Frequency</span>
+          <select class="control" [(ngModel)]="taskForm.frequency">@for (f of frequencies; track f) { <option [value]="f">{{ f }}</option> }</select>
+        </label>
+        <label class="field"><span class="field-label">Priority</span>
+          <select class="control" [(ngModel)]="taskForm.priority">@for (p of priorities; track p) { <option [value]="p">{{ p }}</option> }</select>
+        </label>
+        <label class="field"><span class="field-label">Assigned To</span>
+          <select class="control" [(ngModel)]="taskForm.assignee">@for (t of technicians; track t) { <option [value]="t">{{ t }}</option> }</select>
+        </label>
+        <label class="field"><span class="field-label">Status</span>
+          <select class="control" [(ngModel)]="taskForm.status">@for (s of statuses; track s) { <option [value]="s">{{ s }}</option> }</select>
+        </label>
+      </div>
+    </div>
+    <div class="drawer-foot">
+      <button type="button" class="btn btn-outline" (click)="resetTaskForm()">Cancel</button>
+      <button type="button" class="btn btn-primary" (click)="saveTask()">{{ taskDrawer() === 'edit' ? 'Save Task' : 'Create Task' }}</button>
+    </div>
+  </aside>
+}
+
+<!-- ===== Add / edit checklist item drawer ===== -->
+@if (itemDrawer()) {
+  <div class="backdrop" (click)="itemDrawer.set(null)"></div>
+  <aside class="drawer" role="dialog" aria-label="Checklist item form">
+    <div class="drawer-head">
+      <h2 class="grow">{{ itemDrawer() === 'edit' ? 'Edit Checklist Item ' + editingNo : 'Add Checklist Item' }}</h2>
+      <button type="button" class="icon-btn" aria-label="Close" (click)="itemDrawer.set(null)"><lucide-icon [img]="I.X" [size]="20" /></button>
+    </div>
+    <div class="drawer-body">
+      <div class="form-grid">
+        <label class="field span-2"><span class="field-label">Task / Checklist Item <span class="req">*</span></span>
+          <input class="control" [class.invalid]="itemSubmitted && !itemForm.title.trim()" [(ngModel)]="itemForm.title" />
+          @if (itemSubmitted && !itemForm.title.trim()) { <span class="field-error">Title is required</span> }
+        </label>
+        <label class="field span-2"><span class="field-label">Description / Instruction <span class="req">*</span></span>
+          <textarea class="control" rows="3" [class.invalid]="itemSubmitted && !itemForm.instruction.trim()" [(ngModel)]="itemForm.instruction"></textarea>
+          @if (itemSubmitted && !itemForm.instruction.trim()) { <span class="field-error">Instruction is required</span> }
+        </label>
+        <label class="field"><span class="field-label">Status</span>
+          <select class="control" [(ngModel)]="itemForm.status">@for (s of itemStatuses; track s) { <option [value]="s">{{ s }}</option> }</select>
+        </label>
+        <div class="field"><span class="field-label">Required</span>
+          <label class="switch"><input type="checkbox" [(ngModel)]="itemForm.required" /><span class="track"></span>{{ itemForm.required ? 'Yes' : 'No' }}</label>
+        </div>
+        <label class="field span-2"><span class="field-label">Notes / Observations</span>
+          <input class="control" [(ngModel)]="itemForm.notes" />
+        </label>
+      </div>
+    </div>
+    <div class="drawer-foot">
+      @if (itemDrawer() === 'edit') { <button type="button" class="btn btn-danger" style="margin-right:auto" (click)="deleteItem()">Delete</button> }
+      <button type="button" class="btn btn-outline" (click)="resetItemForm()">Cancel</button>
+      <button type="button" class="btn btn-primary" (click)="saveItem()">{{ itemDrawer() === 'edit' ? 'Save Item' : 'Add Item' }}</button>
+    </div>
+  </aside>
+}
+
+<mk-toast />

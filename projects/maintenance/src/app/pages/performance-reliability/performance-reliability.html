@@ -1,0 +1,185 @@
+<div class="mk">
+  <mk-page-head [crumbs]="crumbs" title="Maintenance Performance & Reliability"
+    subtitle="Measure maintenance effectiveness, asset reliability, and operational performance (MTBF, MTTR, availability, and compliance)." [icon]="icons.ChartColumn">
+    <div class="range-pill">
+      <button type="button" class="icon-btn" (click)="shiftPeriod(-1)" aria-label="Previous period"><lucide-icon [img]="icons.ChevronLeft" [size]="16" /></button>
+      <lucide-icon class="t-accent" [img]="icons.CalendarDays" [size]="18" />
+      <span class="range-label">
+        {{ rangeLabel() }}
+        <select [ngModel]="periodKey()" (ngModelChange)="periodKey.set($event)" aria-label="Period">
+          @for (p of periods; track p.key) { <option [value]="p.key">{{ p.label }}</option> }
+        </select>
+      </span>
+      <button type="button" class="icon-btn" (click)="shiftPeriod(1)" aria-label="Next period"><lucide-icon [img]="icons.ChevronRight" [size]="16" /></button>
+    </div>
+    <button type="button" class="btn btn-accent-outline" (click)="exportCsv()"><lucide-icon [img]="icons.Upload" [size]="17" />Export</button>
+    <button type="button" class="btn btn-accent-outline" (click)="openSettings()"><lucide-icon [img]="icons.Settings" [size]="17" />Settings</button>
+  </mk-page-head>
+
+  <mk-kpis [items]="kpis" />
+
+  <div class="row" style="grid-template-columns: minmax(0, 1.1fr) minmax(0, 0.9fr) minmax(0, 0.9fr)">
+    <mk-card title="Reliability & Availability Trend" [icon]="icons.ChartLine">
+      <ra-cartesian-chart [labels]="trendLabels" [series]="trendSeries" [min]="90" [max]="100" [format]="pctFormat" [height]="230" />
+    </mk-card>
+
+    <mk-card title="MTBF & MTTR" [icon]="icons.Gauge">
+      <div class="gauges">
+        <div class="gauge-box">
+          <ra-gauge-chart [value]="head.mtbf.value" [max]="200" [text]="head.mtbf.value + ' h'" label="MTBF" color="#16a34a" track="#dcfce7" [size]="160" />
+          <span class="delta-chip good"><lucide-icon [img]="icons.ArrowUp" [size]="14" />{{ head.mtbf.delta }}</span>
+        </div>
+        <div class="gauge-box">
+          <ra-gauge-chart [value]="head.mttr.value" [max]="8" [text]="head.mttr.value + ' h'" label="MTTR" color="#7c3aed" track="#ede9fe" [size]="160" />
+          <span class="delta-chip good"><lucide-icon [img]="icons.ArrowDown" [size]="14" />{{ head.mttr.delta }}</span>
+        </div>
+      </div>
+    </mk-card>
+
+    <mk-card title="Asset Reliability (Top / Bottom)" [icon]="icons.Trophy">
+      <div class="seg seg--full" role="tablist">
+        <button type="button" role="tab" [class.on]="rankMode() === 'top'" (click)="rankMode.set('top')">Top Performing</button>
+        <button type="button" role="tab" [class.on]="rankMode() === 'bottom'" (click)="rankMode.set('bottom')">Needs Attention</button>
+      </div>
+      <table class="tbl tbl-compact rank">
+        <thead><tr><th>Asset / Equipment</th><th class="num">Reliability</th><th class="num">MTBF (h)</th></tr></thead>
+        <tbody>
+          @for (a of ranked(); track a.id) {
+            <tr>
+              <td>
+                <lucide-icon [class]="rankMode() === 'top' ? 't-good' : 't-bad'" [img]="rankMode() === 'top' ? icons.ArrowUp : icons.ArrowDown" [size]="16" />
+                {{ a.name }}
+              </td>
+              <td class="num">{{ a.reliability.toFixed(1) }}%</td>
+              <td class="num">{{ a.mtbf.toFixed(1) }}</td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </mk-card>
+  </div>
+
+  <div class="row" style="grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr) minmax(0, 1fr)">
+    <mk-card title="Work Order Performance" [icon]="icons.ClipboardList">
+      <div class="wo">
+        <ra-donut-chart [slices]="woSlices" [centerValue]="woTotal + ''" centerLabel="Work Orders" legend="none" [size]="140" [thickness]="26" [showPercent]="false" />
+        <ul class="wo-legend">
+          @for (s of woSlices; track s.name) {
+            <li><span class="sw" [style.background]="s.color"></span>{{ s.name }}<b>{{ (s.value / woTotal * 100).toFixed(1) }}%</b></li>
+          }
+        </ul>
+      </div>
+    </mk-card>
+
+    <mk-card title="Maintenance Compliance" [icon]="icons.Settings" [note]="'Target ' + settings().complianceTarget + '%'">
+      <div class="comp">
+        @for (c of compliance(); track c.name) {
+          <div class="comp-row">
+            <span>{{ c.name }}</span>
+            <!-- Bar spans 85–100% so the differences are visible; the tick marks the target -->
+            <div class="comp-track">
+              <span [class.below]="!c.onTarget" [style.width.%]="(c.value - 85) / 15 * 100"></span>
+              <i [style.left.%]="(settings().complianceTarget - 85) / 15 * 100"></i>
+            </div>
+            <b [class.t-warn]="!c.onTarget">{{ c.value.toFixed(1) }}%</b>
+          </div>
+        }
+      </div>
+    </mk-card>
+
+    <mk-card title="Key Insights" [icon]="icons.Lightbulb">
+      <div class="insight-box"><mk-insights [items]="insights()" /></div>
+    </mk-card>
+  </div>
+
+  <mk-card title="Asset Performance Details" [icon]="icons.ClipboardCheck" [note]="'(' + filtered().length + ' of ' + assets().length + ')'">
+    <div card-actions class="inline">
+      <div class="search search--sm">
+        <lucide-icon [img]="icons.Search" [size]="15" />
+        <input type="search" placeholder="Search asset, location, category…" [ngModel]="search()" (ngModelChange)="search.set($event)" aria-label="Search assets" />
+      </div>
+      <button type="button" class="filter-btn" [class.on]="filtersOpen() || !!categoryFilter() || !!statusFilter()" (click)="filtersOpen.set(!filtersOpen())" aria-label="Filters">
+        <lucide-icon [img]="icons.Funnel" [size]="17" />
+      </button>
+    </div>
+    @if (filtersOpen()) {
+      <div class="toolbar">
+        <select class="select-sm" [ngModel]="categoryFilter()" (ngModelChange)="categoryFilter.set($event)" aria-label="Category">
+          <option value="">All categories</option>
+          @for (c of categories; track c) { <option [value]="c">{{ c }}</option> }
+        </select>
+        <select class="select-sm" [ngModel]="statusFilter()" (ngModelChange)="statusFilter.set($event)" aria-label="Status">
+          <option value="">All statuses</option>
+          @for (s of statuses; track s) { <option [value]="s">{{ s }}</option> }
+        </select>
+        <button type="button" class="btn btn-ghost btn-sm" (click)="clearFilters()">Clear</button>
+      </div>
+    }
+    <div class="table-scroll">
+      <table class="tbl tbl-compact">
+        <thead>
+          <tr>
+            <th>Asset ID</th><th>Asset / Equipment</th><th>Category</th><th>Location</th><th class="num">Availability</th><th class="num">Reliability</th>
+            <th class="num">MTBF (h)</th><th class="num">MTTR (h)</th><th class="num">PM Compliance</th><th class="num">Work Orders</th><th class="center">Status</th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (a of filtered(); track a.id) {
+            <tr class="clickable" [class.selected]="selectedId() === a.id" (click)="selectedId.set(selectedId() === a.id ? null : a.id)">
+              <td>{{ a.id }}</td>
+              <td class="nowrap">{{ a.name }}</td>
+              <td>{{ a.category }}</td>
+              <td class="nowrap">{{ a.location }}</td>
+              <td class="num">{{ a.availability.toFixed(1) }}%</td>
+              <td class="num">{{ a.reliability.toFixed(1) }}%</td>
+              <td class="num">{{ a.mtbf.toFixed(1) }}</td>
+              <td class="num">{{ a.mttr.toFixed(1) }}</td>
+              <td class="num">{{ a.pmCompliance.toFixed(1) }}%</td>
+              <td class="num">{{ a.workOrders }}</td>
+              <td class="center"><span [class]="'pill pill--' + toneOf(a.status)">{{ a.status }}</span></td>
+            </tr>
+          } @empty {
+            <tr><td colspan="11" class="empty">No assets match the search or filters.</td></tr>
+          }
+        </tbody>
+      </table>
+    </div>
+  </mk-card>
+</div>
+
+@if (settingsOpen()) {
+  <div class="backdrop" (click)="settingsOpen.set(false)"></div>
+  <aside class="drawer drawer--sm" role="dialog" aria-label="Reliability settings">
+    <div class="drawer-head">
+      <lucide-icon class="t-accent" [img]="icons.Settings" [size]="20" />
+      <h2 class="grow">Settings</h2>
+      <button type="button" class="icon-btn" (click)="settingsOpen.set(false)" aria-label="Close"><lucide-icon [img]="icons.X" [size]="18" /></button>
+    </div>
+    <div class="drawer-body">
+      <p class="muted">Asset status is derived from reliability using these thresholds.</p>
+      <div class="form-grid">
+        <label class="field">
+          <span class="field-label">Healthy at or above (%) <span class="req">*</span></span>
+          <input class="control" type="number" step="0.1" [(ngModel)]="draft.healthyAt" [class.invalid]="!!draftError" />
+        </label>
+        <label class="field">
+          <span class="field-label">Monitor at or above (%) <span class="req">*</span></span>
+          <input class="control" type="number" step="0.1" [(ngModel)]="draft.monitorAt" [class.invalid]="!!draftError" />
+        </label>
+      </div>
+      <label class="field">
+        <span class="field-label">Compliance target (%) <span class="req">*</span></span>
+        <input class="control" type="number" step="0.1" [(ngModel)]="draft.complianceTarget" [class.invalid]="!!draftError" />
+        <span class="field-hint">Used for the compliance bars and the PM compliance insight.</span>
+      </label>
+      @if (draftError) { <span class="field-error">{{ draftError }}</span> }
+    </div>
+    <div class="drawer-foot">
+      <button type="button" class="btn btn-outline" (click)="resetSettings()">Reset</button>
+      <button type="button" class="btn btn-outline" (click)="settingsOpen.set(false)">Cancel</button>
+      <button type="button" class="btn btn-primary" (click)="saveSettings()">Save</button>
+    </div>
+  </aside>
+}
+
+<mk-toast />

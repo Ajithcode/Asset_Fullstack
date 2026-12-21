@@ -1,7 +1,7 @@
 :host {
   display: block;
   width: 100%;
-  font-family: 'Red Hat Display', sans-serif;
+  font-family: var(--piq-font, 'Inter', sans-serif);
 }
 
 /* Soft glass card that frames the whole page, matching the new UI shell */
@@ -41,7 +41,7 @@
   align-items: stretch;
   gap: 12px;
   min-width: 0;
-  height: calc(100vh - 160px);
+  height: calc((100vh / var(--app-zoom, 1)) - 160px);
   min-height: 360px;
 }
 

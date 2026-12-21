@@ -1,7 +1,7 @@
 import { Component, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
-import { SiteScopeService, siteIdOf } from 'shared-ui';
+import { SiteScopeService, siteIdOf, shellDateText, mockOnly } from 'shared-ui';
 import { McBreadcrumb } from '../mc-breadcrumb/mc-breadcrumb';
 
 /** Field classification: FD field device, BE backend computed, FE user entered, LM linked module. */
@@ -40,7 +40,7 @@ interface Bar { label: string; pct: number; n: number; }
 /** Number of days of sample usage history (13 full weeks). */
 const DAYS = 91;
 /** Reporting moment (sample data "now"). */
-const AS_OF = new Date('2026-12-10T17:00');
+const AS_OF = new Date(shellDateText('2026-12-10T17:00', '2026-12-10'));
 const DAY = 86_400_000;
 const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const pad = (n: number): string => String(n).padStart(2, '0');
@@ -57,28 +57,28 @@ const fmtDT = (d: Date): string => {
 /** Deterministic pseudo-random 0..1 so the sample data is stable between reloads. */
 const rnd = (a: number, b: number): number => { const x = Math.sin(a * 127.1 + b * 311.7) * 43758.5453; return x - Math.floor(x); };
 
-const SEED: Seed[] = [
-  { id: 'AST-000123', name: 'Forklift 3T (Toyota 8FBE)', cat: 'Vehicles & MHE', site: 'Plant A', dept: 'Logistics', cust: 'Neha K.', u: 0.99, idle: 0, avail: 16, rf: 1.05, state: 'In Use', co: 6, pend: 2, reqSite: 'Plant B', mv: 'Moved Warehouse A → Dock 2 (GPS geofence)' },
-  { id: 'AST-000124', name: 'Laptop Dell Latitude 7440', cat: 'IT Equipment', site: 'HQ', dept: 'IT', cust: 'Rohan Desai', u: 0.62, idle: 0, avail: 9, rf: 0, state: 'In Use', co: 1, pend: 0, reqSite: '', mv: '' },
-  { id: 'AST-000131', name: 'Thermal Camera FLIR E8', cat: 'Test & Measurement', site: 'Plant B', dept: 'Maintenance', cust: '—', u: 0.12, idle: 41, avail: 9, rf: 1.6, state: 'Available', co: 0, pend: 3, reqSite: 'Plant A', mv: 'Returned to Plant B › Utility Store (RFID portal)' },
-  { id: 'AST-000138', name: 'Projector Epson EB-L1100', cat: 'AV Equipment', site: 'HQ', dept: 'Facilities', cust: '—', u: 0.18, idle: 12, avail: 10, rf: 1.5, state: 'Reserved', co: 3, pend: 0, reqSite: '', mv: '' },
-  { id: 'AST-000142', name: 'Generator 60 kVA', cat: 'Tools & Equipment', site: 'Plant B', dept: 'Operations', cust: 'Meera I.', u: 0.78, idle: 0, avail: 24, rf: 0, state: 'In Use', co: 2, pend: 1, reqSite: 'Airport', mv: 'Dispatched DIS-000454 Plant A → Plant B' },
-  { id: 'AST-000155', name: 'Torque Wrench Set', cat: 'Tools & Equipment', site: 'Plant A', dept: 'Maintenance', cust: '—', u: 0.08, idle: 67, avail: 9, rf: 0, state: 'Available', co: 0, pend: 0, reqSite: '', mv: '' },
-  { id: 'AST-000160', name: 'Baggage Tug (GSE)', cat: 'Vehicles & MHE', site: 'Airport', dept: 'Operations', cust: 'Kabir S.', u: 1, idle: 0, avail: 20, rf: 1.1, state: 'In Use', co: 9, pend: 0, reqSite: '', mv: 'Moved GSE Yard Zone-A → Apron Stand 14 (GPS)' },
-  { id: 'AST-000167', name: 'Infusion Pump B. Braun', cat: 'Medical Devices', site: 'Hospital', dept: 'Biomedical', cust: 'Dr. Reem', u: 0.9, idle: 0, avail: 24, rf: 1, state: 'In Use', co: 14, pend: 0, reqSite: '', mv: 'Moved OT Block OT-03 → Ward 4B (BLE)' },
-  { id: 'AST-000172', name: 'Portable Ultrasound', cat: 'Medical Devices', site: 'Hospital', dept: 'Biomedical', cust: '—', u: 0.25, idle: 3, avail: 12, rf: 1.4, state: 'Available', co: 5, pend: 0, reqSite: '', mv: '' },
-  { id: 'AST-000178', name: 'Multimeter Fluke 87V', cat: 'Test & Measurement', site: 'Plant A', dept: 'Maintenance', cust: 'Sanjay P.', u: 0.55, idle: 1, avail: 9, rf: 1.2, state: 'Available', co: 8, pend: 0, reqSite: '', mv: '' },
-  { id: 'AST-000183', name: 'Scissor Lift 8 m', cat: 'Vehicles & MHE', site: 'Plant B', dept: 'Facilities', cust: '—', u: 0.1, idle: 34, avail: 10, rf: 0, state: 'Available', co: 0, pend: 3, reqSite: 'Plant A', mv: 'Moved Plant B Yard → Bay 4' },
-  { id: 'AST-000190', name: 'Laptop HP EliteBook 840', cat: 'IT Equipment', site: 'HQ', dept: 'IT', cust: '—', u: 0.1, idle: 75, avail: 9, rf: 0, state: 'Available', co: 0, pend: 0, reqSite: '', mv: 'Returned to HQ › IT Store (RFID)' },
-  { id: 'AST-000196', name: 'Drone DJI Matrice 30T', cat: 'AV Equipment', site: 'Plant A', dept: 'Operations', cust: 'Vikram J.', u: 0.42, idle: 2, avail: 8, rf: 1.3, state: 'Reserved', co: 4, pend: 0, reqSite: '', mv: '' },
-  { id: 'AST-000204', name: 'Welding Machine Lincoln 350', cat: 'Tools & Equipment', site: 'Plant A', dept: 'Maintenance', cust: 'Faisal A.', u: 0.97, idle: 0, avail: 10, rf: 1.05, state: 'In Use', co: 7, pend: 1, reqSite: 'Plant B', mv: '' },
-  { id: 'AST-000211', name: 'Electric Pallet Jack', cat: 'Vehicles & MHE', site: 'Airport', dept: 'Logistics', cust: 'Shift Lead – Cargo', u: 0.66, idle: 0, avail: 16, rf: 0, state: 'In Use', co: 11, pend: 0, reqSite: '', mv: 'Moved Cargo Shed 2 → Cargo Shed 1' },
-  { id: 'AST-000219', name: 'Video Conference Kit', cat: 'AV Equipment', site: 'HQ', dept: 'Facilities', cust: '—', u: 0.35, idle: 4, avail: 10, rf: 1.8, state: 'Available', co: 6, pend: 0, reqSite: '', mv: '' },
-  { id: 'AST-000225', name: 'Patient Monitor Philips MX450', cat: 'Medical Devices', site: 'Hospital', dept: 'Biomedical', cust: '—', u: 0.15, idle: 38, avail: 24, rf: 0, state: 'Available', co: 0, pend: 2, reqSite: 'HQ Clinic', mv: '' },
-  { id: 'AST-000230', name: 'Gas Detector MSA Altair 5X', cat: 'Test & Measurement', site: 'Plant B', dept: 'Operations', cust: 'Omar S.', u: 0.71, idle: 0, avail: 12, rf: 1.1, state: 'In Use', co: 5, pend: 0, reqSite: '', mv: '' },
-  { id: 'AST-000236', name: 'Rugged Field Tablet', cat: 'IT Equipment', site: 'Airport', dept: 'Operations', cust: '—', u: 0.22, idle: 9, avail: 9, rf: 1.2, state: 'In Transit', co: 2, pend: 0, reqSite: '', mv: 'In transit Airport → HQ (DIS-000461)' },
-  { id: 'AST-000241', name: 'Laser Level Bosch GLL', cat: 'Tools & Equipment', site: 'HQ', dept: 'Facilities', cust: '—', u: 0.48, idle: 5, avail: 9, rf: 1.25, state: 'Available', co: 3, pend: 1, reqSite: 'Plant A', mv: '' }
-];
+const SEED: Seed[] = mockOnly(() => [
+  { id: 'AST-0001', name: 'Diesel Generator 250 kVA', cat: 'Vehicles & MHE', site: 'Riverside Plant', dept: 'Logistics', cust: 'Neha Kulkarni', u: 0.99, idle: 0, avail: 16, rf: 1.05, state: 'In Use', co: 6, pend: 2, reqSite: 'Central Warehouse', mv: 'Moved Central Warehouse → Dock 2 (GPS geofence)' },
+  { id: 'AST-0049', name: 'Business Laptop', cat: 'IT Equipment', site: 'Tech Park Office', dept: 'IT', cust: 'Rohan Desai', u: 0.62, idle: 0, avail: 9, rf: 0, state: 'In Use', co: 1, pend: 0, reqSite: '', mv: '' },
+  { id: 'AST-0035', name: 'Electric Pallet Jack', cat: 'Test & Measurement', site: 'Central Warehouse', dept: 'Maintenance', cust: '—', u: 0.12, idle: 41, avail: 9, rf: 1.6, state: 'Available', co: 0, pend: 3, reqSite: 'Riverside Plant', mv: 'Returned to Central Warehouse › Store (RFID portal)' },
+  { id: 'AST-0042', name: 'Tugger Trolley', cat: 'AV Equipment', site: 'Tech Park Office', dept: 'Facilities', cust: '—', u: 0.18, idle: 12, avail: 10, rf: 1.5, state: 'Reserved', co: 3, pend: 0, reqSite: '', mv: '' },
+  { id: 'AST-0001', name: 'Diesel Generator 250 kVA', cat: 'Tools & Equipment', site: 'Central Warehouse', dept: 'Operations', cust: 'Meera Iyer', u: 0.78, idle: 0, avail: 24, rf: 0, state: 'In Use', co: 2, pend: 1, reqSite: 'Central Warehouse', mv: 'Dispatched DIS-000454 Riverside Plant → Central Warehouse' },
+  { id: 'AST-0017', name: 'Platform Trolley', cat: 'Tools & Equipment', site: 'Riverside Plant', dept: 'Maintenance', cust: '—', u: 0.08, idle: 67, avail: 9, rf: 0, state: 'Available', co: 0, pend: 0, reqSite: '', mv: '' },
+  { id: 'AST-0022', name: 'Tugger Trolley', cat: 'Vehicles & MHE', site: 'Central Warehouse', dept: 'Operations', cust: 'Kabir Shah', u: 1, idle: 0, avail: 20, rf: 1.1, state: 'In Use', co: 9, pend: 0, reqSite: '', mv: 'Moved Zone A → Apron Stand 14 (GPS)' },
+  { id: 'AST-0025', name: 'Fire Pump', cat: 'Equipment Devices', site: 'Tech Park Office', dept: 'Maintenance', cust: 'Ananya Rao', u: 0.9, idle: 0, avail: 24, rf: 1, state: 'In Use', co: 14, pend: 0, reqSite: '', mv: 'Moved Floor 2 → Floor 2 (BLE)' },
+  { id: 'AST-0018', name: 'Platform Trolley', cat: 'Equipment Devices', site: 'Tech Park Office', dept: 'Maintenance', cust: '—', u: 0.25, idle: 3, avail: 12, rf: 1.4, state: 'Available', co: 5, pend: 0, reqSite: '', mv: '' },
+  { id: 'AST-0024', name: 'Platform Trolley', cat: 'Test & Measurement', site: 'Riverside Plant', dept: 'Maintenance', cust: 'Sanjay Patil', u: 0.55, idle: 1, avail: 9, rf: 1.2, state: 'Available', co: 8, pend: 0, reqSite: '', mv: '' },
+  { id: 'AST-0012', name: 'Electric Forklift 2 Ton', cat: 'Vehicles & MHE', site: 'Central Warehouse', dept: 'Facilities', cust: '—', u: 0.1, idle: 34, avail: 10, rf: 0, state: 'Available', co: 0, pend: 3, reqSite: 'Riverside Plant', mv: 'Moved Central Warehouse Loading Bay → Bay 4' },
+  { id: 'AST-0038', name: 'Platform Trolley', cat: 'IT Equipment', site: 'Tech Park Office', dept: 'IT', cust: '—', u: 0.1, idle: 75, avail: 9, rf: 0, state: 'Available', co: 0, pend: 0, reqSite: '', mv: 'Returned to Tech Park Office › Floor 1 (RFID)' },
+  { id: 'AST-0045', name: 'CCTV Camera - Bullet', cat: 'AV Equipment', site: 'Riverside Plant', dept: 'Operations', cust: 'Vikram Joshi', u: 0.42, idle: 2, avail: 8, rf: 1.3, state: 'Reserved', co: 4, pend: 0, reqSite: '', mv: '' },
+  { id: 'AST-0003', name: 'Diesel Generator 250 kVA', cat: 'Tools & Equipment', site: 'Riverside Plant', dept: 'Maintenance', cust: 'Aarav Mehta', u: 0.97, idle: 0, avail: 10, rf: 1.05, state: 'In Use', co: 7, pend: 1, reqSite: 'Central Warehouse', mv: '' },
+  { id: 'AST-0015', name: 'Electric Pallet Jack', cat: 'Vehicles & MHE', site: 'Central Warehouse', dept: 'Logistics', cust: 'Shift Lead – Cargo', u: 0.66, idle: 0, avail: 16, rf: 0, state: 'In Use', co: 11, pend: 0, reqSite: '', mv: 'Moved Cargo Shed 2 → Cargo Shed 1' },
+  { id: 'AST-0056', name: 'Split AC 2 Ton', cat: 'AV Equipment', site: 'Tech Park Office', dept: 'Facilities', cust: '—', u: 0.35, idle: 4, avail: 10, rf: 1.8, state: 'Available', co: 6, pend: 0, reqSite: '', mv: '' },
+  { id: 'AST-0053', name: 'UPS 60 kVA', cat: 'Equipment Devices', site: 'Tech Park Office', dept: 'Maintenance', cust: '—', u: 0.15, idle: 38, avail: 24, rf: 0, state: 'Available', co: 0, pend: 2, reqSite: 'Tech Park Office Clinic', mv: '' },
+  { id: 'AST-0020', name: 'Cage Trolley', cat: 'Test & Measurement', site: 'Central Warehouse', dept: 'Operations', cust: 'Rohan Desai', u: 0.71, idle: 0, avail: 12, rf: 1.1, state: 'In Use', co: 5, pend: 0, reqSite: '', mv: '' },
+  { id: 'AST-0050', name: 'Business Laptop', cat: 'IT Equipment', site: 'Central Warehouse', dept: 'Operations', cust: '—', u: 0.22, idle: 9, avail: 9, rf: 1.2, state: 'In Transit', co: 2, pend: 0, reqSite: '', mv: 'In transit Central Warehouse → Tech Park Office (DIS-000461)' },
+  { id: 'AST-0034', name: 'Electric Pallet Jack', cat: 'Tools & Equipment', site: 'Tech Park Office', dept: 'Facilities', cust: '—', u: 0.48, idle: 5, avail: 9, rf: 1.25, state: 'Available', co: 3, pend: 1, reqSite: 'Riverside Plant', mv: '' }
+], []);
 
 /** Generates DAYS of daily used hours (oldest first); the last `idle` days are zero. */
 function daily(s: Seed, idx: number): number[] {

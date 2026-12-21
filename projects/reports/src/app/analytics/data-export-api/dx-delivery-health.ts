@@ -15,7 +15,7 @@ import { DataExportService } from './data-export-api.service';
       <div class="widget__head">
         <h2>
           Data Delivery &amp; Integration Health
-          <lucide-icon class="widget__info" [img]="icons.Info" [size]="14" title="Export runs and reporting API calls per day (Asia/Dubai)"></lucide-icon>
+          <lucide-icon class="widget__info" [img]="icons.Info" [size]="14" title="Export runs and reporting API calls per day (Asia/Kolkata)"></lucide-icon>
         </h2>
         <select class="select dx-select-sm" [(ngModel)]="range" (ngModelChange)="build()" aria-label="Range">
           <option value="" disabled>Select Range</option>

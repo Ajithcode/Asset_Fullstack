@@ -1,0 +1,152 @@
+<section class="cw">
+  <nav class="crumbs" aria-label="Breadcrumb"><a routerLink="/contracts-warranty">Contracts &amp; Warranty</a><span>›</span><strong>Vendor Management</strong></nav>
+
+  <header class="head">
+    <div class="title">
+      <span class="badge"><lucide-icon [img]="I.Users" [size]="26" /></span>
+      <div><h1>Vendor Management</h1><p>Maintain vendor / supplier information, performance, contracts and service relationships.</p></div>
+    </div>
+    <div class="actions">
+      <button class="btn primary" (click)="act('Add Vendor')"><lucide-icon [img]="I.Plus" [size]="16" /> Add Vendor</button>
+      <button class="btn" (click)="act('Import started')"><lucide-icon [img]="I.Upload" [size]="16" /> Import</button>
+      <button class="btn" (click)="act('Export started')"><lucide-icon [img]="I.Download" [size]="16" /> Export</button>
+      <button class="btn" (click)="act('Settings')"><lucide-icon [img]="I.Settings" [size]="16" /> Settings</button>
+    </div>
+  </header>
+
+  <div class="kpis">
+    @for (k of kpis(); track k.label) {
+      <div [class]="'kpi ' + k.tone"><span class="ic"><lucide-icon [img]="k.icon" [size]="22" /></span><div><small>{{ k.label }}</small><strong>{{ k.value }} <em>{{ k.sub }}</em></strong></div></div>
+    }
+  </div>
+
+  <div class="tabs top">
+    @for (t of tabs; track t.key) { <button [class.on]="tab() === t.key" (click)="setTab(t.key)"><lucide-icon [img]="t.icon" [size]="15" /> {{ t.label }}</button> }
+  </div>
+
+  <div class="layout wide-side">
+    <div class="panel">
+      <div class="toolbar">
+        <label class="search"><lucide-icon [img]="I.Search" [size]="16" /><input type="search" placeholder="Search by vendor name, code, category..." [ngModel]="search()" (ngModelChange)="filter(search, $event)" /></label>
+        <select [ngModel]="category()" (ngModelChange)="filter(category, $event)"><option value="">Category: All</option>@for (c of categories; track c) { <option>{{ c }}</option> }</select>
+        <select [ngModel]="status()" (ngModelChange)="filter(status, $event)"><option value="">Status: All</option><option>Active</option><option>Under Evaluation</option><option>Non-Compliant</option></select>
+        <div class="toggle">
+          <button [class.on]="view() === 'list'" (click)="view.set('list')" aria-label="List view"><lucide-icon [img]="I.List" [size]="16" /></button>
+          <button [class.on]="view() === 'grid'" (click)="view.set('grid')" aria-label="Grid view"><lucide-icon [img]="I.LayoutGrid" [size]="16" /></button>
+        </div>
+      </div>
+
+      @switch (tab()) {
+        @case ('categories') {
+          <div class="table-wrap"><table><thead><tr><th>Category</th><th>Vendors</th><th>Avg. Performance</th></tr></thead>
+            <tbody>@for (b of byCategory(); track b.c) { <tr><td>{{ b.c }}</td><td>{{ b.n }}</td><td><span [class]="'perf-badge ' + perfClass(b.avg)">{{ b.avg }}%</span></td></tr> }</tbody></table></div>
+        }
+        @case ('scorecard') {
+          <div class="table-wrap"><table><thead><tr><th>Vendor</th><th>Service Quality</th><th>On-Time Response</th><th>On-Time Resolution</th><th>SLA Compliance</th><th>Score</th></tr></thead>
+            <tbody>@for (x of filtered(); track x.id) { <tr class="row" [class.sel]="x.id === selectedId()" (click)="selectedId.set(x.id)"><td>{{ x.name }}</td><td>{{ x.quality }}%</td><td>{{ x.onTimeResp }}%</td><td>{{ x.onTimeRes }}%</td><td>{{ x.sla }}%</td><td><span [class]="'perf-badge ' + perfClass(x.perf)">{{ x.perf }}%</span></td></tr> }</tbody></table></div>
+        }
+        @case ('approvals') {
+          <div class="table-wrap"><table><thead><tr><th>Vendor</th><th>Registration No.</th><th>VAT No.</th><th>Documents</th><th>Compliance</th></tr></thead>
+            <tbody>@for (x of filtered(); track x.id) { <tr class="row" [class.sel]="x.id === selectedId()" (click)="selectedId.set(x.id)"><td>{{ x.name }}</td><td>{{ x.regNo }}</td><td>{{ x.vat }}</td><td>{{ x.documents }}</td><td><span [class]="'st ' + stClass(x.status)">{{ x.status === 'Active' ? 'Compliant' : x.status }}</span></td></tr> }</tbody></table></div>
+        }
+        @case ('reports') {
+          <div class="cards3"><div class="panel"><small class="muted">Vendors listed</small><strong>{{ rows().length }}</strong></div><div class="panel"><small class="muted">Active contracts</small><strong>{{ 38 }}</strong></div><div class="panel"><small class="muted">Avg. performance</small><strong>91%</strong></div></div>
+        }
+        @default {
+          @if (view() === 'list') {
+            <div class="table-wrap"><table>
+              <thead><tr><th><input type="checkbox" [checked]="allChecked()" (change)="toggleAll()" /></th><th>#</th><th>Vendor Code</th><th>Vendor Name</th><th>Category</th><th>Active Contracts</th><th>Performance</th><th>Status</th><th>Actions</th></tr></thead>
+              <tbody>
+                @for (x of visible(); track x.id; let i = $index) {
+                  <tr class="row" [class.sel]="x.id === selectedId()" (click)="selectedId.set(x.id)">
+                    <td (click)="$event.stopPropagation()"><input type="checkbox" [checked]="checked().has(x.id)" (change)="toggle(x.id)" /></td>
+                    <td>{{ from() + i }}</td><td>{{ x.code }}</td><td>{{ x.name }}</td><td>{{ x.category }}</td><td>{{ x.contracts }}</td>
+                    <td><span [class]="'perf-badge ' + perfClass(x.perf)">{{ x.perf }}%</span></td>
+                    <td><span [class]="'st ' + stClass(x.status)">{{ x.status }}</span></td>
+                    <td class="nowrap" (click)="$event.stopPropagation()"><button class="ib" (click)="act('Edit ' + x.name)" aria-label="Edit"><lucide-icon [img]="I.Pencil" [size]="16" /></button><button class="ib" (click)="act('More actions')" aria-label="More"><lucide-icon [img]="I.EllipsisVertical" [size]="16" /></button></td>
+                  </tr>
+                } @empty { <tr><td colspan="9" class="empty">No vendors match the filters.</td></tr> }
+              </tbody>
+            </table></div>
+          } @else {
+            <div class="grid">
+              @for (x of visible(); track x.id) {
+                <div class="gcard" [class.sel]="x.id === selectedId()" (click)="selectedId.set(x.id)">
+                  <strong>{{ x.name }}</strong><span class="muted">{{ x.code }} · {{ x.category }}</span>
+                  <span>{{ x.contracts }} active contracts</span>
+                  <span [class]="'perf-badge ' + perfClass(x.perf)">{{ x.perf }}%</span>
+                </div>
+              } @empty { <div class="empty">No vendors match the filters.</div> }
+            </div>
+          }
+        }
+      }
+
+      <div class="pager">
+        <span>Showing {{ from() }} – {{ to() }} of {{ filtered().length }}</span>
+        <div class="pages">
+          <button (click)="goto(page() - 1)" [disabled]="page() === 1" aria-label="Previous"><lucide-icon [img]="I.ChevronLeft" [size]="16" /></button>
+          @for (p of pageList(); track p) { <button [class.on]="p === page()" (click)="goto(p)">{{ p }}</button> }
+          <button (click)="goto(page() + 1)" [disabled]="page() === pages()" aria-label="Next"><lucide-icon [img]="I.ChevronRight" [size]="16" /></button>
+        </div>
+        <label>Rows per page: <select [ngModel]="pageSize()" (ngModelChange)="setSize($event)"><option value="5">5</option><option value="10">10</option><option value="25">25</option></select></label>
+      </div>
+    </div>
+
+    <aside class="side">
+      <div class="panel">
+        <div class="dhead">
+          <span class="badge" style="width:40px;height:40px;border-radius:8px;background:#f3edff;color:#6d28d9;display:flex;align-items:center;justify-content:center"><lucide-icon [img]="I.Building2" [size]="24" /></span>
+          <div><h2>{{ sel().name }} <span class="muted" style="background:#f3edff;border-radius:6px;padding:3px 10px;margin-left:6px">{{ sel().code }}</span></h2></div>
+          <span [class]="'st ' + stClass(sel().status)">{{ sel().status }}</span>
+        </div>
+        <div class="tabs sub">
+          <button [class.on]="sub() === 'profile'" (click)="sub.set('profile')">Profile</button>
+          <button [class.on]="sub() === 'contracts'" (click)="sub.set('contracts')">Contracts ({{ sel().contracts }})</button>
+          <button [class.on]="sub() === 'assets'" (click)="sub.set('assets')">Assets ({{ sel().assets }})</button>
+          <button [class.on]="sub() === 'performance'" (click)="sub.set('performance')">Performance</button>
+          <button [class.on]="sub() === 'documents'" (click)="sub.set('documents')">Documents ({{ sel().documents }})</button>
+          <button [class.on]="sub() === 'contacts'" (click)="sub.set('contacts')">Contacts ({{ sel().contacts }})</button>
+        </div>
+
+        @if (sub() === 'profile') {
+          <div class="two">
+            <div>
+              <div class="box"><h3><lucide-icon [img]="I.FileText" [size]="16" /> Vendor Information</h3>
+                <dl><dt>Vendor Code</dt><dd>{{ sel().code }}</dd><dt>Vendor Name</dt><dd>{{ sel().name }}</dd><dt>Category</dt><dd>{{ sel().category }}</dd>
+                  <dt>Business Type</dt><dd>{{ sel().businessType }}</dd><dt>Registration No.</dt><dd>{{ sel().regNo }}</dd><dt>VAT No.</dt><dd>{{ sel().vat }}</dd>
+                  <dt>Address</dt><dd>{{ sel().address }}</dd><dt>Website</dt><dd><a class="link2" href="#" (click)="$event.preventDefault()">{{ sel().website }}</a> <lucide-icon [img]="I.ExternalLink" [size]="13" /></dd></dl></div>
+            </div>
+            <div>
+              <div class="box"><h3><lucide-icon [img]="I.User" [size]="16" /> Contacts</h3>
+                <dl><dt>Primary Contact</dt><dd>{{ sel().contact }}</dd><dt>Designation</dt><dd>{{ sel().designation }}</dd><dt><lucide-icon [img]="I.Phone" [size]="14" /></dt><dd>{{ sel().phone }}</dd><dt><lucide-icon [img]="I.Mail" [size]="14" /></dt><dd>{{ sel().email }}</dd></dl></div>
+              <div class="box"><h3><lucide-icon [img]="I.CircleCheck" [size]="16" /> Vendor Rating</h3>
+                <div class="perf">
+                  <div class="donut" [style.--p]="sel().perf"><div><strong>{{ sel().perf }}%</strong><small>Performance Score</small></div></div>
+                  <ul>
+                    <li class="good"><span><lucide-icon [img]="I.CircleCheck" [size]="14" />Service Quality</span><b>{{ sel().quality }}%</b></li>
+                    <li class="good"><span><lucide-icon [img]="I.CircleCheck" [size]="14" />On-Time Response</span><b>{{ sel().onTimeResp }}%</b></li>
+                    <li class="good"><span><lucide-icon [img]="I.CircleCheck" [size]="14" />On-Time Resolution</span><b>{{ sel().onTimeRes }}%</b></li>
+                    <li class="good"><span><lucide-icon [img]="I.CircleCheck" [size]="14" />SLA Compliance</span><b>{{ sel().sla }}%</b></li>
+                  </ul>
+                </div></div>
+            </div>
+          </div>
+          <div class="cap"><div class="box"><h3><lucide-icon [img]="I.Box" [size]="16" /> Categories / Capabilities</h3>
+            <div class="tags">@for (t of sel().capabilities; track t) { <span class="tag">{{ t }}</span> }</div></div></div>
+        } @else {
+          <div class="card"><p class="muted">
+            @switch (sub()) {
+              @case ('contracts') { {{ sel().contracts }} active contract(s) with {{ sel().name }}. }
+              @case ('assets') { {{ sel().assets }} assets are serviced by {{ sel().name }}. }
+              @case ('performance') { Overall performance score is {{ sel().perf }}% with {{ sel().sla }}% SLA compliance. }
+              @case ('documents') { {{ sel().documents }} documents (licence, insurance, certificates) are on file. }
+              @default { {{ sel().contacts }} contacts registered. Primary: {{ sel().contact }}, {{ sel().designation }}. }
+            }
+          </p></div>
+        }
+      </div>
+    </aside>
+  </div>
+  @if (toast()) { <div class="toast">{{ toast() }}</div> }
+</section>

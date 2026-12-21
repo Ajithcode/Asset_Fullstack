@@ -87,7 +87,7 @@ export class KpiFormDialog implements OnInit {
   readonly units: { value: KpiUnit; label: string }[] = [
     { value: '%', label: 'Percent (%)' },
     { value: 'count', label: 'Count' },
-    { value: 'AED', label: 'Amount (AED)' },
+    { value: 'INR', label: 'Amount (INR)' },
     { value: 'x', label: 'Ratio (x)' },
     { value: 'hrs', label: 'Hours' }
   ];

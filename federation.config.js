@@ -17,6 +17,8 @@ module.exports = withNativeFederation({
     'rxjs/fetch',
     'rxjs/testing',
     'rxjs/webSocket',
+    // lucide-angular is NOT shared: shared externals are not tree-shaken (whole 600 KB icon set per page); bundled per app it only contains the icons used
+    'lucide-angular',
     // Add further packages you don't need at runtime
   ],
 

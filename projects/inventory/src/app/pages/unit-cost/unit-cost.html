@@ -1,0 +1,200 @@
+<div class="mk" (click)="rowMenu.set(null)">
+  <mk-page-head [crumbs]="crumbs" title="Unit Cost" subtitle="Maintain and track item unit costs, cost history and valuation (FIFO, LIFO or Weighted Average)." [icon]="I.Coins">
+    <button class="btn btn-primary" type="button" (click)="openAdd()"><lucide-icon [img]="I.Plus" [size]="18" /> Add Unit Cost</button>
+    <button class="btn btn-accent-outline" type="button" (click)="focusForm()"><lucide-icon [img]="I.Pencil" [size]="17" /> Update Cost</button>
+    <label class="btn btn-accent-outline file-btn">
+      <lucide-icon [img]="I.FileInput" [size]="18" /> Import
+      <input type="file" accept=".csv,text/csv" (change)="importCsv($event)" hidden />
+    </label>
+    <button class="btn btn-accent-outline" type="button" (click)="exportCsv()"><lucide-icon [img]="I.Download" [size]="18" /> Export</button>
+    <button class="btn btn-accent-outline" type="button" (click)="openSettings()"><lucide-icon [img]="I.Settings" [size]="18" /> Settings</button>
+  </mk-page-head>
+
+  <mk-kpis [items]="kpis()" />
+
+  <!-- Item unit cost table -->
+  <section class="card">
+    <div class="card-head">
+      <h2 class="card-title"><lucide-icon [img]="I.Box" [size]="22" /> Item Unit Cost ({{ num(withCost()) }})</h2>
+      <div class="toolbar head-tools">
+        <div class="search">
+          <lucide-icon [img]="I.Search" [size]="16" />
+          <input type="search" placeholder="Search by item code, name or category..." [ngModel]="search()" (ngModelChange)="setFilter('search', $event)" aria-label="Search items" />
+        </div>
+        <select class="select-sm" [ngModel]="category()" (ngModelChange)="setFilter('category', $event)" aria-label="Category">
+          <option value="All">All Categories</option>
+          @for (c of categories(); track c) { <option [value]="c">{{ c }}</option> }
+        </select>
+        <select class="select-sm" [ngModel]="warehouse()" (ngModelChange)="setFilter('warehouse', $event)" aria-label="Warehouse">
+          <option value="All">All Warehouses</option>
+          @for (w of warehouses; track w) { <option [value]="w">{{ w }}</option> }
+        </select>
+      </div>
+    </div>
+    <div class="table-scroll">
+      <table class="tbl">
+        <thead>
+          <tr>
+            <th><input type="checkbox" [checked]="allChecked()" (change)="toggleAll()" aria-label="Select all on page" /></th>
+            <th>#</th><th>Item Code</th><th>Item Name &amp; Specification</th><th>Category</th><th class="center">Valuation Method</th>
+            <th class="num">Unit Cost (INR)</th><th class="num">Current Stock</th><th class="num">Inventory Value (INR)</th><th>Last Cost Update</th><th class="center">Action</th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (r of pageRows(); track r.code; let i = $index) {
+            <tr class="clickable" [class.selected]="r.code === sel()?.code" (click)="select(r.code)">
+              <td (click)="$event.stopPropagation()"><input type="checkbox" [checked]="checked().has(r.code)" (change)="toggleCheck(r.code)" [attr.aria-label]="'Select ' + r.code" /></td>
+              <td>{{ pageStart() + i + 1 }}</td>
+              <td><div class="inline nowrap"><span class="thumb thumb--sm"><lucide-icon [img]="itemIcon(r.code)" [size]="18" /></span>{{ r.code }}</div></td>
+              <td><span class="strong">{{ r.name }}</span><span class="cell-sub">{{ r.spec }}</span></td>
+              <td>{{ r.category }}</td>
+              <td class="center"><span class="method" [class]="'method method--' + methodTone(r.method)">{{ methodShort[r.method] }}</span></td>
+              <td class="num">{{ num(r.unitCost, 2) }}</td>
+              <td class="num">{{ num(r.stock) }}</td>
+              <td class="num">{{ num(r.value, 2) }}</td>
+              <td class="nowrap">{{ lastUpdate(r) }}</td>
+              <td class="menu-cell actions" (click)="$event.stopPropagation()">
+                <button class="icon-btn acc" type="button" (click)="select(r.code, true)" [attr.aria-label]="'Edit cost of ' + r.code"><lucide-icon [img]="I.Pencil" [size]="17" /></button>
+                <button class="icon-btn" type="button" (click)="rowMenu.set(rowMenu() === r.code ? null : r.code)" [attr.aria-label]="'More actions for ' + r.code"><lucide-icon [img]="I.EllipsisVertical" [size]="18" /></button>
+                @if (rowMenu() === r.code) {
+                  <div class="menu">
+                    <button type="button" (click)="select(r.code)">View Cost History</button>
+                    <button type="button" (click)="select(r.code, true)">Update Cost</button>
+                    <button type="button" class="danger" (click)="removeCost(r)">Remove Unit Cost</button>
+                  </div>
+                }
+              </td>
+            </tr>
+          } @empty { <tr><td colspan="11" class="empty">No items match the filters.</td></tr> }
+        </tbody>
+      </table>
+    </div>
+    <div class="pager">
+      <span class="muted">
+        @if (filtered().length) { Showing {{ pageStart() + 1 }}–{{ pageStart() + pageRows().length }} of {{ filtered().length }} listed items } @else { 0 results }
+        @if (checked().size) { · {{ checked().size }} selected }
+      </span>
+      <div class="pages">
+        <button type="button" [disabled]="page() <= 1" (click)="page.set(page() - 1)" aria-label="Previous page">‹</button>
+        @for (p of pages(); track p) { <button type="button" [class.on]="p === page()" (click)="page.set(p)">{{ p }}</button> }
+        <button type="button" [disabled]="page() >= pageCount()" (click)="page.set(page() + 1)" aria-label="Next page">›</button>
+      </div>
+    </div>
+  </section>
+
+  @if (sel(); as r) {
+    <div class="row" style="grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr) minmax(0, 0.85fr)">
+      <!-- Details form -->
+      <section class="card" #detailsCard>
+        <div class="card-head"><h2 class="card-title"><lucide-icon [img]="I.Coins" [size]="22" /> Unit Cost Details ({{ r.code }})</h2></div>
+        <div class="form-grid">
+          <label class="field"><span class="field-label">Item Code</span><input class="control" [value]="r.code" readonly /></label>
+          <label class="field"><span class="field-label">Previous Unit Cost (INR)</span><input class="control" [value]="previousCost(r) === null ? '—' : num(previousCost(r)!, 2)" readonly /></label>
+          <label class="field"><span class="field-label">Item Name</span><input class="control" [value]="r.name" readonly /></label>
+          <label class="field"><span class="field-label">Effective Date <span class="req">*</span></span>
+            <input class="control" type="date" [class.invalid]="errors()['date']" [(ngModel)]="form.date" [max]="todayIso" />
+            @if (errors()['date']; as e) { <span class="field-error">{{ e }}</span> }</label>
+          <label class="field"><span class="field-label">Valuation Method <span class="req">*</span></span>
+            <select class="control" [class.invalid]="errors()['method']" [(ngModel)]="form.method">
+              <option value="">Select method</option>
+              @for (m of methods; track m) { <option [value]="m">{{ m }}</option> }
+            </select>
+            @if (errors()['method']; as e) { <span class="field-error">{{ e }}</span> }</label>
+          <label class="field span-rows"><span class="field-label">Remarks</span><textarea class="control area" rows="3" [(ngModel)]="form.remarks"></textarea></label>
+          <label class="field"><span class="field-label">Current Unit Cost (INR)</span>
+            <input #costInput class="control" type="number" min="0" step="0.01" [class.invalid]="errors()['cost']" [(ngModel)]="form.cost" />
+            @if (errors()['cost']; as e) { <span class="field-error">{{ e }}</span> }</label>
+          <div class="inline form-actions">
+            <button class="btn btn-primary" type="button" (click)="updateCost()">Update Cost</button>
+            <button class="btn btn-accent-outline" type="button" (click)="resetForm()">Cancel</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- History -->
+      <section class="card">
+        <div class="card-head"><h2 class="card-title"><lucide-icon [img]="I.Clock" [size]="22" /> Unit Cost History</h2></div>
+        <div class="table-scroll">
+          <table class="tbl tbl-compact">
+            <thead><tr><th>#</th><th class="num">Unit Cost (INR)</th><th>Effective Date</th><th>Source</th></tr></thead>
+            <tbody>
+              @for (h of r.history; track $index; let i = $index) {
+                <tr [class.selected]="i === 0"><td>{{ i + 1 }}</td><td class="num">{{ num(h.cost, 2) }}</td><td>{{ dateOf(h.date) }}</td><td>{{ h.source }}</td></tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- Valuation -->
+      <section class="card">
+        <div class="card-head"><h2 class="card-title"><lucide-icon [img]="I.ChartColumn" [size]="22" /> Inventory Valuation</h2></div>
+        <div class="val">
+          <dl class="kvs colon">
+            <dt>Total Stock</dt><dd>{{ num(r.stock) }} {{ r.uom }}</dd>
+            <dt>Unit Cost (INR)</dt><dd>{{ num(r.unitCost, 2) }}</dd>
+            <dt>Method</dt><dd>{{ r.method }}</dd>
+          </dl>
+          <span class="thumb thumb--md"><lucide-icon [img]="itemIcon(r.code)" [size]="40" /></span>
+        </div>
+        <div class="val-total"><span>Inventory Value</span><span>:</span><strong>{{ inr(r.value, 2) }}</strong></div>
+        <div class="by-method">
+          <span class="field-label">Listed value by method</span>
+          @for (m of valueByMethod(); track m.method) {
+            <div class="hbar-row"><span>{{ methodShort[m.method] }}</span><div class="bar" [class]="'bar bar-' + methodTone(m.method)"><span [style.width.%]="m.share"></span></div><span class="num">{{ m.share }}%</span></div>
+          }
+        </div>
+      </section>
+    </div>
+  }
+</div>
+
+@if (drawer(); as d) {
+  <div class="backdrop" (click)="closeDrawer()"></div>
+  <aside class="drawer" role="dialog" aria-modal="true">
+    <div class="drawer-head">
+      <h2 class="grow">{{ d === 'add' ? 'Add Unit Cost' : 'Unit Cost Settings' }}</h2>
+      <button class="icon-btn" type="button" (click)="closeDrawer()" aria-label="Close"><lucide-icon [img]="I.X" [size]="20" /></button>
+    </div>
+    <div class="drawer-body">
+      @if (d === 'add') {
+        @if (uncosted().length) {
+          <div class="form-grid">
+            <label class="field span-2"><span class="field-label">Item <span class="req">*</span></span>
+              <select class="control" [class.invalid]="errors()['code']" [ngModel]="addForm.code" (ngModelChange)="onAddItem($event)">
+                @for (i of uncosted(); track i.code) { <option [value]="i.code">{{ i.code }} – {{ i.name }} ({{ i.category }})</option> }
+              </select>
+              @if (errors()['code']; as e) { <span class="field-error">{{ e }}</span> }</label>
+            <label class="field"><span class="field-label">Valuation Method <span class="req">*</span></span>
+              <select class="control" [(ngModel)]="addForm.method">@for (m of methods; track m) { <option [value]="m">{{ m }}</option> }</select></label>
+            <label class="field"><span class="field-label">Unit Cost (INR) <span class="req">*</span></span>
+              <input class="control" type="number" min="0" step="0.01" [class.invalid]="errors()['addCost']" [(ngModel)]="addForm.cost" />
+              @if (errors()['addCost']; as e) { <span class="field-error">{{ e }}</span> }</label>
+            <label class="field"><span class="field-label">Current Stock</span>
+              <input class="control" type="number" min="0" [class.invalid]="errors()['stock']" [(ngModel)]="addForm.stock" />
+              @if (errors()['stock']; as e) { <span class="field-error">{{ e }}</span> }</label>
+            <label class="field"><span class="field-label">Warehouse</span>
+              <select class="control" [(ngModel)]="addForm.warehouse">@for (w of warehouses; track w) { <option [value]="w">{{ w }}</option> }</select></label>
+            <label class="field"><span class="field-label">Effective Date <span class="req">*</span></span>
+              <input class="control" type="date" [class.invalid]="errors()['addDate']" [(ngModel)]="addForm.date" />
+              @if (errors()['addDate']; as e) { <span class="field-error">{{ e }}</span> }</label>
+            <p class="muted span-2">Inventory value: {{ inr((addForm.cost || 0) * (addForm.stock || 0), 2) }}</p>
+          </div>
+        } @else {
+          <p class="empty">Every catalog item already has a unit cost.</p>
+        }
+      } @else {
+        <label class="field"><span class="field-label">Default valuation method</span>
+          <select class="control" [(ngModel)]="settingsForm.method">@for (m of methods; track m) { <option [value]="m">{{ m }}</option> }</select>
+          <span class="field-hint">Used when adding a unit cost or importing rows without a method.</span></label>
+      }
+    </div>
+    <div class="drawer-foot">
+      <button class="btn btn-outline" type="button" (click)="closeDrawer()">Cancel</button>
+      @if (d === 'add') { <button class="btn btn-primary" type="button" [disabled]="!uncosted().length" (click)="saveAdd()">Add Unit Cost</button> }
+      @else { <button class="btn btn-primary" type="button" (click)="saveSettings()">Save Settings</button> }
+    </div>
+  </aside>
+}
+
+<mk-toast />

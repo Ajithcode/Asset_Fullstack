@@ -11,6 +11,7 @@ import { AnalyticsPage, RA_CATEGORIES, exportTable, percent, tablesRequest, with
 import { CartesianChart, ChartSeries, ChartSlice, DonutChart, GaugeChart, RA_COLORS, Sparkline } from '../shared/charts';
 import { IotActionPlanDialog, ActionPlan } from './iot-action-plan/iot-action-plan';
 import { IotSiteMap, MapPoint } from './iot-site-map/iot-site-map';
+import { isLiveData } from 'shared-ui';
 import {
   CONNECTIVITY, Connectivity, DEVICE_TYPES, IOT_ALERTS, IOT_ASSETS, IOT_SITES, IotAlert, IotAsset, agoText, telemetryTime
 } from './iot-utilization.data';
@@ -198,7 +199,14 @@ export class IotUtilizationAnalyticsPage extends AnalyticsPage implements OnInit
 
   // Re-aggregates the view model (live telemetry will come from the IoT API once wired)
   private liveTick(): void {
+    // auto refresh is held while the header Live switch is paused
+    if (!isLiveData()) return;
     this.updatedSeconds = 0;
+    this.recompute();
+  }
+
+  /** The header's site changed: recompute for it. */
+  protected override onSiteScopeChange(): void {
     this.recompute();
   }
 
@@ -221,9 +229,10 @@ export class IotUtilizationAnalyticsPage extends AnalyticsPage implements OnInit
     this.recompute();
   }
 
-  // Asset matches every active filter
+  // Asset matches every active filter and the site chosen in the header
   private matches(a: IotAsset): boolean {
-    return (!this.organization || this.organization === this.organizations[0] || a.org === this.organization)
+    return this.siteScope.matches(a.site)
+      && (!this.organization || this.organization === this.organizations[0] || a.org === this.organization)
       && (!this.location || this.location === this.locations[0] || a.site === this.location)
       && (!this.category || this.category === this.categories[0] || a.category === this.category)
       && (!this.deviceType || this.deviceType === this.deviceTypes[0] || a.deviceType === this.deviceType)
@@ -233,7 +242,9 @@ export class IotUtilizationAnalyticsPage extends AnalyticsPage implements OnInit
   private recompute(): void {
     this.assets = IOT_ASSETS.filter((a) => this.matches(a));
     const inScope = new Set(this.assets);
-    this.alerts = IOT_ALERTS.filter((al) => inScope.has(al.asset));
+    // alerts raised in the header's date range
+    const now = Date.now();
+    this.alerts = IOT_ALERTS.filter((al) => inScope.has(al.asset) && this.dateScope.matches(now - al.raisedMin * 60_000));
     this.utilRows = this.assets
       .filter((a) => a.utilization !== null)
       .map((a) => {

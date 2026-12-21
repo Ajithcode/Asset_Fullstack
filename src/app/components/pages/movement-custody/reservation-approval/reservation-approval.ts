@@ -1,6 +1,6 @@
 import { Component, computed, effect, inject, signal, untracked } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { SiteScopeService, siteIdOf } from 'shared-ui';
+import { SiteScopeService, siteIdOf, mockOnly, shellDates, shellDateText, shellDayText, shellMonthPeriod } from 'shared-ui';
 import { Router, RouterLink, RouterLinkActive } from '@angular/router';
 import { RES_ASSETS, RES_DEPARTMENTS, RES_PEOPLE, RES_SCHEDULE, initials, resAsset } from '../reservation.data';
 import { RES_WAITLIST, ResWaitEntry, anyResAsset, recommendAlternatives, waitPosition } from '../reservation.data';
@@ -31,6 +31,9 @@ const mk = (rv: string, assetId: string, requestor: string, dept: string, purpos
   host: { '(document:click)': 'rowMenu.close()', '(window:resize)': 'rowMenu.close()', '(window:scroll)': 'rowMenu.close()' }
 })
 export class ReservationApproval {
+  readonly period = shellMonthPeriod();
+  /** '2026-12-12' → '12 Dec 2026'. */
+  dmy(k: string): string { return shellDayText(k); }
   /** Row actions (⋯) menu */
   readonly rowMenu = new RowMenu();
   /** Site chosen in the header; records whose location names no known site stay visible. */
@@ -40,17 +43,22 @@ export class ReservationApproval {
     effect(() => { this.siteScope.selected(); untracked(() => this.page.set(1)); });
   }
 
-  readonly rows = signal<Reservation[]>([
-    mk('RV-2026-0146', 'PR-00218', 'Vikram J.', 'IT Department', 'Training Session', '2026-11-20', '09:00 AM', '05:00 PM', '8 Hours', 'Pending Approval', 'HQ › Meeting Rm-1', 'CC-IT-002', 'TRN-2026-019', 'Vikram J. (Asset Manager)'),
-    mk('RV-2026-0145', 'LT-00341', 'Neha K.', 'Operations', 'Client Presentation', '2026-11-19', '09:00 AM', '05:30 PM', '8.5 Hours', 'Approved', 'HQ › Floor 5', 'CC-OP-001', 'PRJ-2026-014', 'Vikram J. (Asset Manager)'),
-    mk('RV-2026-0144', 'CM-00125', 'Rohan Desai', 'Marketing', 'Event Coverage', '2026-11-18', '08:30 AM', '06:00 PM', '9.5 Hours', 'Booked', 'HQ › Marketing', 'CC-MK-003', 'EVT-2026-007', 'Vikram J. (Asset Manager)'),
-    mk('RV-2026-0143', 'TK-00127', 'Sanjay P.', 'Maintenance', 'Plant Maintenance', '2026-11-17', '09:00 AM', '04:00 PM', '7 Hours', 'Approved', 'Plant A › Store', 'CC-MN-004', 'MNT-2026-031', 'Vikram J. (Asset Manager)'),
-    mk('RV-2026-0142', 'AV-00056', 'Meera I.', 'IT Department', 'Townhall Meeting', '2026-11-16', '10:00 AM', '04:00 PM', '6 Hours', 'Rejected', 'HQ › Auditorium', 'CC-IT-002', 'TWN-2026-002', 'Vikram J. (Asset Manager)')
-  ]);
-  readonly kpis = [
-    { label: 'Total Requests', value: '356', tone: 'lilac' }, { label: 'Approved', value: '248', tone: 'green' }, { label: 'Pending Approval', value: '36', tone: 'blue' },
-    { label: 'Booked', value: '52', tone: 'amber' }, { label: 'Rejected', value: '14', tone: 'red' }, { label: 'On-time Booking', value: '98.2%', tone: 'lilac' }
-  ];
+  readonly rows = signal<Reservation[]>(mockOnly(() => shellDates<Reservation[]>([
+    mk('RV-2026-0146', 'AST-0017', 'Isha Verma', 'IT Department', 'Training Session', '2026-11-20', '09:00 AM', '05:00 PM', '8 Hours', 'Pending Approval', 'Tech Park Office › Floor 1', 'CC-IT-002', 'TRN-2026-019', 'Vikram Joshi (Asset Manager)'),
+    mk('RV-2026-0145', 'AST-0049', 'Rohan Desai', 'Operations', 'Tech Park Office', '2026-11-19', '09:00 AM', '05:30 PM', '8.5 Hours', 'Approved', 'Tech Park Office › Floor 1', 'CC-OP-001', 'PRJ-2026-014', 'Vikram Joshi (Asset Manager)'),
+    mk('RV-2026-0144', 'AST-0028', 'Neha Kulkarni', 'Marketing', 'Event Coverage', '2026-11-18', '08:30 AM', '06:00 PM', '9.5 Hours', 'Booked', 'Tech Park Office › Marketing', 'CC-MK-003', 'EVT-2026-007', 'Vikram Joshi (Asset Manager)'),
+    mk('RV-2026-0143', 'AST-0037', 'Vikram Joshi', 'Maintenance', 'Plant Maintenance', '2026-11-17', '09:00 AM', '04:00 PM', '7 Hours', 'Approved', 'Riverside Plant › Store', 'CC-MN-004', 'MNT-2026-031', 'Vikram Joshi (Asset Manager)'),
+    mk('RV-2026-0142', 'AST-0020', 'Ananya Rao', 'IT Department', 'Townhall Meeting', '2026-11-16', '10:00 AM', '04:00 PM', '6 Hours', 'Rejected', 'Tech Park Office › Floor 2', 'CC-IT-002', 'TWN-2026-002', 'Vikram Joshi (Asset Manager)')
+  ], '2026-11-19'), []));
+  readonly kpis = computed(() => {
+    const l = this.siteRows();
+    const n = (st: ResStatus) => l.filter((r) => r.status === st).length;
+    const ok = l.filter((r) => r.status === 'Approved' || r.status === 'Booked' || r.status === 'Checked-Out').length;
+    return [
+      { label: 'Total Requests', value: String(l.length), tone: 'lilac' }, { label: 'Approved', value: String(n('Approved')), tone: 'green' }, { label: 'Pending Approval', value: String(n('Pending Approval')), tone: 'blue' },
+      { label: 'Booked', value: String(n('Booked')), tone: 'amber' }, { label: 'Rejected', value: String(n('Rejected')), tone: 'red' }, { label: 'Approval Rate', value: l.length ? ((ok / l.length) * 100).toFixed(1) + '%' : '—', tone: 'lilac' }
+    ];
+  });
   readonly categories = [...new Set(RES_ASSETS.map((a) => a.category))];
   readonly names = RES_ASSETS.map((a) => a.name);
   readonly requestors = ['All', ...RES_PEOPLE.map((p) => p.name), ...RES_DEPARTMENTS];
@@ -66,7 +74,7 @@ export class ReservationApproval {
   page = signal(1);
   selectedRv = signal('RV-2026-0146');
   month = signal({ y: 2026, m: 10 });
-  selectedDate = signal('2026-11-20');
+  selectedDate = signal(shellDateText('2026-11-20', '2026-11-19'));
   picked = signal<number[]>([]);
   toast = signal('');
 
@@ -92,9 +100,9 @@ export class ReservationApproval {
     const s = this.selected().status;
     const l1 = 'Approved', l2 = s === 'Pending Approval' ? 'Pending' : s === 'Rejected' ? 'Rejected' : 'Approved';
     return [
-      { title: 'Level 1 – Department Head', who: 'Neha K. (IT Head)', when: '19 Nov 2026, 11:30 AM', state: l1 },
-      { title: 'Level 2 – Asset Manager', who: 'Vikram J. (Asset Manager)', when: '', state: l2 },
-      { title: 'Level 3 – Operations (Optional)', who: 'Sanjay P. (Operations)', when: '', state: 'Not Required' }
+      { title: 'Level 1 – Department Head', who: 'Neha Kulkarni (IT Head)', when: shellDateText('19 Nov 2026, 11:30 AM', '2026-11-19'), state: l1 },
+      { title: 'Level 2 – Asset Manager', who: 'Vikram Joshi (Asset Manager)', when: '', state: l2 },
+      { title: 'Level 3 – Operations (Optional)', who: 'Sanjay Patil (Operations)', when: '', state: 'Not Required' }
     ];
   });
   readonly monthLabel = computed(() => new Date(this.month().y, this.month().m, 1).toLocaleDateString('en-GB', { month: 'long', year: 'numeric' }));
@@ -150,7 +158,7 @@ export class ReservationApproval {
     if (waitPosition(w, all) !== 1) { this.flash(`${w.id}: only position #1 can be promoted first.`); return; }
     const rv = `RV-2026-${String(148 + all.filter((x) => x.status === 'Promoted').length).padStart(4, '0')}`;
     const hrs = (+w.end.slice(0, 2) * 60 + +w.end.slice(3) - (+w.start.slice(0, 2) * 60 + +w.start.slice(3))) / 60;
-    this.rows.update((l) => [mk(rv, w.assetId, w.requestor, w.dept, w.purpose, w.date, to12(w.start), to12(w.end), `${hrs} Hours`, 'Pending Approval', anyResAsset(w.assetId).location, '—', '—', 'Vikram J. (Asset Manager)'), ...l]);
+    this.rows.update((l) => [mk(rv, w.assetId, w.requestor, w.dept, w.purpose, w.date, to12(w.start), to12(w.end), `${hrs} Hours`, 'Pending Approval', anyResAsset(w.assetId).location, '—', '—', 'Vikram Joshi (Asset Manager)'), ...l]);
     this.waitlist.update((l) => l.map((x) => (x.id === w.id ? { ...x, status: 'Promoted' as const, promotedRv: rv } : x)));
     this.flash(`${w.id} promoted to ${rv} (Pending Approval) – ${w.requestor} notified; remaining waitlist positions moved up.`);
   }

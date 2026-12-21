@@ -146,7 +146,7 @@
             <input id="tech-join" name="joiningDate" type="date" [(ngModel)]="form.joiningDate" />
           </div>
           <div class="field" [class.invalid]="errors.hourlyRate">
-            <label for="tech-rate">Hourly Rate (AED)</label>
+            <label for="tech-rate">Hourly Rate (INR)</label>
             <input id="tech-rate" name="hourlyRate" type="number" min="0" placeholder="Only for contractors / overtime" [(ngModel)]="form.hourlyRate" />
             @if (errors.hourlyRate) { <small>{{ errors.hourlyRate }}</small> }
           </div>

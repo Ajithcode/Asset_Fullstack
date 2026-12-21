@@ -1,4 +1,4 @@
-import { Component, HostListener, OnDestroy, OnInit, inject } from '@angular/core';
+import { Component, HostListener, OnDestroy, OnInit, effect, inject, untracked } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
@@ -42,6 +42,7 @@ import {
   X,
   Zap,
 } from 'lucide-angular';
+import { DateScopeService, SiteScopeService } from 'shared-ui';
 import { apiErrorMessage } from '../shared/tracking-api';
 import {
   CAL_WINDOW_DAYS, INTERVALS, NOW, PARAMETERS, POINTS_BY_TYPE, Parameter, SENSORS, STATUSES, Sensor, SensorEvent, SensorStatus, SensorType,
@@ -164,6 +165,33 @@ export class SensorManagement implements OnInit, OnDestroy {
 
   private toastTimer?: ReturnType<typeof setTimeout>;
   private version = 0;
+  /** Site chosen in the header: lists, KPIs, calibration and parameter counts and export show only its sensors. */
+  private readonly siteScope = inject(SiteScopeService);
+  /** Date range chosen in the header: a sensor's readings and history are limited to it (sensors and calibration due dates are not). */
+  private readonly dateScope = inject(DateScopeService);
+
+  /** Sensors with no site stay visible; the site code names the common site better than the master-data name. */
+  private inScope(s: Sensor): boolean {
+    const site = s.siteId || s.site;
+    return !site || this.siteScope.matches(site);
+  }
+
+  private get siteSensors(): Sensor[] {
+    return this.siteScope.isAll() ? SENSORS : SENSORS.filter((s) => this.inScope(s));
+  }
+
+  constructor() {
+    // Header site changed: back to page 1, drop ticks and a sensor outside the site
+    effect(() => {
+      this.siteScope.selected();
+      untracked(() => {
+        this.page = 0;
+        this.checked.clear();
+        const s = this.selected;
+        if (s && !this.inScope(s)) this.selectedId = null;
+      });
+    });
+  }
 
   ngOnInit(): void {
     this.loadOptions();
@@ -285,12 +313,13 @@ export class SensorManagement implements OnInit, OnDestroy {
 
   get kpi() {
     let active = 0, due = 0, fault = 0;
-    for (const s of SENSORS) {
+    const sensors = this.siteSensors;
+    for (const s of sensors) {
       if (s.status === 'Active') active++;
       if (s.status === 'Offline') fault++;
       if (isCalDue(s)) due++;
     }
-    const total = SENSORS.length;
+    const total = sensors.length;
     return { total, active, due, fault, activePct: this.pct(active, total), duePct: this.pct(due, total), faultPct: this.pct(fault, total) };
   }
 
@@ -317,10 +346,10 @@ export class SensorManagement implements OnInit, OnDestroy {
 
   /** Sensors matching the filters (newest first, as the API lists them). */
   get filtered(): Sensor[] {
-    const key = JSON.stringify([this.search, this.typeFilter, this.kindFilter, this.siteFilter, this.statusFilter, this.version]);
+    const key = JSON.stringify([this.search, this.typeFilter, this.kindFilter, this.siteFilter, this.statusFilter, this.version, this.siteScope.selected()]);
     if (key === this.cacheKey) return this.cacheRows;
     const q = this.search.trim().toLowerCase();
-    this.cacheRows = SENSORS.filter((s) =>
+    this.cacheRows = this.siteSensors.filter((s) =>
       (!this.typeFilter || s.type === this.typeFilter) && (!this.kindFilter || s.assetName === this.kindFilter) &&
       (!this.siteFilter || s.site === this.siteFilter) && (!this.statusFilter || s.status === this.statusFilter) &&
       (!q || `${s.id} ${s.name} ${s.type} ${s.param.label} ${s.deviceId} ${s.assetName} ${s.point} ${s.serial}`.toLowerCase().includes(q)));
@@ -404,7 +433,7 @@ export class SensorManagement implements OnInit, OnDestroy {
 
   get paramRows() {
     return PARAMETERS.map((p) => {
-      const list = SENSORS.filter((s) => s.type === p.type);
+      const list = this.siteSensors.filter((s) => s.type === p.type);
       return {
         p, total: list.length, active: list.filter((s) => s.status === 'Active').length,
         alerts: list.filter((s) => s.status === 'Attention').length, offline: list.filter((s) => s.status === 'Offline').length,
@@ -592,7 +621,12 @@ export class SensorManagement implements OnInit, OnDestroy {
   }
 
   history(s: Sensor): SensorEvent[] {
-    return historyOf(s);
+    return historyOf(s).filter((e) => this.dateScope.matches(e.at)); // header date range
+  }
+
+  /** The sensor's loaded readings in the header's date range (the "last reading" text uses them all). */
+  private readings(s: Sensor): { at: number; v: number | null }[] {
+    return this.dateScope.isAll() ? series(s) : series(s).filter((p) => this.dateScope.matches(p.at));
   }
 
   calCountdown(s: Sensor): string {
@@ -606,13 +640,13 @@ export class SensorManagement implements OnInit, OnDestroy {
   get chart() {
     const s = this.selected;
     if (!s) return null;
-    const key = `${s.id}|${s.reading}|${s.status}|${this.version}`;
-    if (this.chartCache?.key !== key) this.chartCache = { key, v: series(s).length >= 2 ? this.buildChart(s) : null };
+    const key = `${s.id}|${s.reading}|${s.status}|${this.version}|${JSON.stringify(this.dateScope.value())}`;
+    if (this.chartCache?.key !== key) this.chartCache = { key, v: this.readings(s).length >= 2 ? this.buildChart(s) : null };
     return this.chartCache.v;
   }
 
   private buildChart(s: Sensor) {
-    const pts = series(s);
+    const pts = this.readings(s);
     const vals = pts.map((p) => p.v).filter((v): v is number => v !== null);
     const max = Math.max(...vals, s.reading ?? 0, 1);
     const step = niceStep(max / 3);
@@ -658,7 +692,7 @@ export class SensorManagement implements OnInit, OnDestroy {
   get readingRows(): { at: number; v: number | null }[] {
     const s = this.selected;
     if (!s) return [];
-    const pts = series(s);
+    const pts = this.readings(s);
     const stepN = Math.max(1, Math.ceil(pts.length / 12));
     return pts.filter((_, i) => (pts.length - 1 - i) % stepN === 0).reverse().slice(0, 12);
   }
@@ -666,7 +700,7 @@ export class SensorManagement implements OnInit, OnDestroy {
   get readingStats(): { min: string; max: string; avg: string } | null {
     const s = this.selected;
     if (!s) return null;
-    const vals = series(s).map((p) => p.v).filter((v): v is number => v !== null);
+    const vals = this.readings(s).map((p) => p.v).filter((v): v is number => v !== null);
     if (!vals.length) return null;
     const avg = vals.reduce((a, b) => a + b, 0) / vals.length;
     return { min: this.fmtValue(s, Math.min(...vals)), max: this.fmtValue(s, Math.max(...vals)), avg: this.fmtValue(s, avg) };

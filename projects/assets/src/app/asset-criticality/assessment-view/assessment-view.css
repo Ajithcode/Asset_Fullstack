@@ -1,0 +1,123 @@
+.cav-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.cav-head h1 {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  font-size: 1.25rem;
+  font-weight: 800;
+}
+
+.cav-head .muted {
+  margin: 4px 0 0;
+  font-size: 0.844rem;
+}
+
+.cav-head a {
+  color: var(--sc-accent);
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.cav-summary {
+  display: grid;
+  grid-template-columns: 240px minmax(0, 1fr);
+  gap: 14px;
+}
+
+.cav-score {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  border-top: 4px solid var(--lvl);
+}
+
+.cav-score strong {
+  font-size: 2.5rem;
+  font-weight: 800;
+  line-height: 1;
+}
+
+.cav-score small {
+  font-size: 0.875rem;
+  color: var(--sc-text-muted);
+}
+
+.cav-change {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.cav-steps {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.cav-steps li {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--sc-border);
+  border-radius: 10px;
+  font-size: 0.844rem;
+}
+
+.cav-steps li span.muted,
+.cav-steps q {
+  display: block;
+  margin-top: 2px;
+  font-size: 0.781rem;
+}
+
+.cav-steps q {
+  font-style: italic;
+  color: #374151;
+}
+
+.cav-steps li[data-decision='Approved'] lucide-icon { color: #16a34a; }
+.cav-steps li[data-decision='Rejected'] lucide-icon { color: #dc2626; }
+.cav-steps li[data-decision='Pending'] { border-color: #fcd34d; background: #fffbeb; }
+.cav-steps li[data-decision='Pending'] lucide-icon { color: #b45309; }
+.cav-steps li[data-decision='Waiting'],
+.cav-steps li[data-decision='Skipped'] { color: var(--sc-text-muted); }
+
+.cav-decide {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-top: 12px;
+  border-top: 1px dashed var(--sc-border);
+}
+
+.cav-decide-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  font-size: 0.813rem;
+}
+
+.cav-reject {
+  color: #b42318;
+  border-color: #fecaca;
+}
+
+@media (max-width: 760px) {
+  .cav-summary {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

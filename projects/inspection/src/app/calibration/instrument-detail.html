@@ -1,117 +1,156 @@
 @let i = instrument();
 <section class="card panel">
   <div class="top">
-    <div class="grow">
-      <h2>{{ i.instrumentName }} <span [class]="pillClass(status())">{{ status() }}</span></h2>
-      <div class="muted code">{{ i.instrumentCode }}</div>
-      <div class="tabs">
-        @for (t of tabs; track t) { <button type="button" [class.on]="tab() === t" (click)="tab.set(t)">{{ t }}</button> }
-      </div>
-    </div>
-    <div class="pic" aria-hidden="true"><lucide-icon [img]="icons.Gauge" [size]="54" [strokeWidth]="1.4"></lucide-icon></div>
+    <span class="head-ic head-ic--sm"><lucide-icon [img]="icons.Gauge" [size]="20"></lucide-icon></span>
+    <h2 class="grow">{{ i.instrumentName }} <span class="muted">({{ i.instrumentCode }})</span></h2>
+    <span [class]="statusPill(status())"><span class="dot"></span>{{ statusLabel(status()) }}</span>
+    <span class="menu-wrap">
+      <button type="button" class="icon-btn" aria-label="Instrument actions" (click)="$event.stopPropagation(); menu.set(!menu())"><lucide-icon [img]="icons.Ellipsis" [size]="18"></lucide-icon></button>
+      @if (menu()) {
+        <div class="menu" role="menu" (click)="menu.set(false)">
+          <button type="button" (click)="edit.emit()">Edit instrument</button>
+          <button type="button" (click)="record.emit()">Record result</button>
+          <button type="button" class="danger" (click)="remove.emit()">Delete</button>
+        </div>
+      }
+    </span>
   </div>
+
+  <nav class="tabs" role="tablist">
+    @for (t of tabs; track t) { <button type="button" role="tab" [class.on]="tab() === t" (click)="tab.set(t)">{{ t }}</button> }
+  </nav>
 
   <div class="body">
     @switch (tab()) {
-      @case ('Overview') {
-        <dl class="kv">
-          <dt>Serial number</dt><dd>{{ i.serialNumber || '—' }}</dd>
-          <dt>Location</dt><dd>{{ i.location || '—' }}</dd>
-          <dt>Interval</dt><dd>{{ i.intervalMonths }} months</dd>
-          <dt>Provider</dt><dd>{{ i.provider || '—' }}@if (i.providerType) { <span class="muted"> ({{ i.providerType }})</span> }</dd>
-        </dl>
-
-        <div class="block">
-          <h3 class="section-title">Calibration Summary</h3>
-          <div class="summary">
-            <dl class="kv"><dt>Range</dt><dd>{{ i.range || '—' }}</dd><dt>Tolerance</dt><dd>{{ i.tolerance || '—' }}</dd></dl>
-            <dl class="kv">
-              <dt>Last result</dt><dd>@if (i.lastResult) { <span [class]="pillClass(i.lastResult)">{{ i.lastResult }}</span> } @else { — }</dd>
-              <dt>Next due</dt><dd [class.c-bad]="status() === 'Overdue'">{{ fmtDate(i.nextDue) || '—' }}</dd>
-            </dl>
-          </div>
-        </div>
-
-        <div class="block">
-          <h3 class="section-title">Last Calibration Results @if (i.unit) { <span class="muted">(units: {{ i.unit }})</span> }</h3>
-          <ng-container *ngTemplateOutlet="results"></ng-container>
-        </div>
-
-        <div class="trace">
-          <div class="grow">
-            <h3 class="section-title">Traceability</h3>
-            <dl class="kv small">
-              <dt>Reference standard</dt><dd>{{ i.referenceStandard || '—' }}</dd>
-              <dt>Reference certificate</dt><dd>{{ i.referenceCertificate || '—' }}</dd>
-              <dt>Valid at calibration</dt>
-              <dd class="yn">
-                @if (i.validAtCalibration) { <lucide-icon [img]="icons.CircleCheck" [size]="16" class="c-good"></lucide-icon> Yes }
-                @else { <lucide-icon [img]="icons.CircleX" [size]="16" class="c-bad"></lucide-icon> No }
-              </dd>
-            </dl>
-          </div>
-          <div class="cert">
-            <div class="strong">Certificate</div>
-            @if (i.certificate) {
-              <div class="cert-file"><lucide-icon [img]="icons.FileText" [size]="20"></lucide-icon><span class="grow">{{ certLabel(i.certificate) }}</span>
-                @if (certHref(i.certificate); as href) { <a class="icon-btn" [href]="href" download aria-label="Download certificate"><lucide-icon [img]="icons.Download" [size]="16"></lucide-icon></a> }
+      @case ('Details') {
+        <div id="cal-sheet" class="sheet">
+          <div class="d-grid">
+            <div class="d-main">
+              <div class="pic" aria-hidden="true"><lucide-icon [img]="icons.Gauge" [size]="64" [strokeWidth]="1.2"></lucide-icon></div>
+              <dl class="kv2">
+                <dt>Instrument Name</dt><dd>{{ i.instrumentName }}</dd>
+                <dt>Category</dt><dd>{{ i.category || '—' }}</dd>
+                <dt>Serial No.</dt><dd>{{ i.serialNumber || '—' }}</dd>
+                <dt>Asset (Linked)</dt><dd>@if (i.linkedAsset) { <span class="link u">{{ i.linkedAsset }}</span> } @else { — }</dd>
+                <dt>Location</dt><dd>{{ i.location || '—' }}</dd>
+                <dt>Owner / Department</dt><dd>{{ i.department || i.assignedTo || '—' }}</dd>
+                <dt>Manufacturer</dt><dd>{{ i.manufacturer || '—' }}</dd>
+                <dt>Model</dt><dd>{{ i.model || '—' }}</dd>
+                <dt>Calibration Interval</dt><dd>{{ i.intervalMonths }} Months</dd>
+                <dt class="hl">Next Due Date</dt><dd class="hl">{{ fmtDate(i.nextDue) || '—' }}</dd>
+              </dl>
+            </div>
+            <div class="d-side">
+              <div class="box">
+                <h3><lucide-icon [img]="icons.CalendarCheck" [size]="18"></lucide-icon>Calibration Schedule</h3>
+                <dl class="kv3">
+                  <dt>Last Calibration</dt><dd>{{ fmtDate(i.lastCalibration) || '—' }}</dd>
+                  <dt>Next Due</dt><dd>{{ fmtDate(i.nextDue) || '—' }}</dd>
+                  <dt>Status</dt><dd><span [class]="statusPill(status())"><span class="dot"></span>{{ statusLabel(status()) }}</span></dd>
+                </dl>
               </div>
-              @if (certHref(i.certificate); as href) {
-                <a class="link small-link" [href]="href" target="_blank" rel="noopener">View Certificate <lucide-icon [img]="icons.ExternalLink" [size]="13"></lucide-icon></a>
-              }
-            } @else {
-              <span class="muted">Pending</span>
-            }
+              <div class="box">
+                <h3><lucide-icon [img]="icons.ShieldCheck" [size]="18"></lucide-icon>Compliance</h3>
+                <div class="valid" [class.bad]="!validity().ok">
+                  <span class="muted small">Calibration Validity</span>
+                  <span [class]="validity().ok ? 'pill pill--green' : 'pill pill--red'"><lucide-icon [img]="validity().ok ? icons.CircleCheck : icons.CircleX" [size]="15"></lucide-icon>{{ validity().text }}</span>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="box hist">
+            <h3><lucide-icon [img]="icons.Clock" [size]="18"></lucide-icon>Recent Calibration History</h3>
+            <ng-container *ngTemplateOutlet="histTable; context: { rows: history(i).slice(0, 3) }"></ng-container>
           </div>
         </div>
       }
 
-      @case ('Results') {
-        <ng-container *ngTemplateOutlet="results"></ng-container>
-        <div class="muted">Calibrated {{ fmtDate(i.lastCalibration) || '—' }} • Tolerance {{ i.tolerance || '—' }}</div>
-        <button type="button" class="btn btn-accent-outline" (click)="record.emit()"><lucide-icon [img]="icons.Plus" [size]="16"></lucide-icon>Record Result</button>
+      @case ('Calibration History') {
+        <div class="box">
+          <h3><lucide-icon [img]="icons.Clock" [size]="18"></lucide-icon>Calibration History</h3>
+          <ng-container *ngTemplateOutlet="histTable; context: { rows: history(i) }"></ng-container>
+        </div>
+        <div class="box">
+          <h3><lucide-icon [img]="icons.Gauge" [size]="18"></lucide-icon>Last Calibration Results @if (i.unit) { <span class="muted small">(units: {{ i.unit }})</span> }</h3>
+          <div class="tbl">
+            <table class="table">
+              <thead><tr><th>Reference</th><th>As-found</th><th>As-left</th><th>Result</th></tr></thead>
+              <tbody>
+                @for (r of i.results; track $index) {
+                  <tr><td>{{ fixed(r.reference) }}</td><td>{{ fixed(r.asFound) }}</td><td>{{ fixed(r.asLeft) }}</td>
+                    <td><span [class]="r.result === 'Pass' ? 'pill pill--green' : 'pill pill--red'">{{ r.result || '—' }}</span></td></tr>
+                }
+              </tbody>
+            </table>
+            @if (!i.results.length) { <div class="empty">No results recorded.</div> }
+          </div>
+          <div class="muted small">Tolerance {{ i.tolerance || '—' }} • Range {{ i.range || '—' }}</div>
+        </div>
       }
 
-      @case ('History') {
-        <div class="tbl">
-          <table class="table">
-            <thead><tr><th>Date</th><th>Result</th><th>Certificate</th><th>Performed by</th></tr></thead>
-            <tbody>
-              @for (h of history(i); track $index) {
-                <tr>
-                  <td class="nowrap">{{ fmtDate(h.date) }}</td>
-                  <td><span [class]="pillClass(h.result)">{{ h.result }}</span></td>
-                  <td>@if (certHref(h.certificate); as href) { <a class="link" [href]="href" target="_blank" rel="noopener">{{ certLabel(h.certificate) }}</a> } @else { {{ h.certificate || '—' }} }</td>
-                  <td>{{ h.performedBy || '—' }}</td>
-                </tr>
-              }
-            </tbody>
-          </table>
-          @if (!i.history.length) { <div class="empty">No calibration history yet.</div> }
+      @case ('Schedule & Reminder') {
+        <div class="box">
+          <h3><lucide-icon [img]="icons.CalendarClock" [size]="18"></lucide-icon>Schedule</h3>
+          <dl class="kv3">
+            <dt>Last calibration</dt><dd>{{ fmtDate(i.lastCalibration) || '—' }}</dd>
+            <dt>Next due</dt><dd>{{ fmtDate(i.nextDue) || '—' }} @if (days() !== null) { <span class="muted small">({{ days()! >= 0 ? 'in ' + days() + ' days' : -days()! + ' days overdue' }})</span> }</dd>
+            <dt>Interval</dt><dd>{{ i.intervalMonths }} months</dd>
+            <dt>Provider</dt><dd>{{ i.provider || '—' }}@if (i.providerType) { <span class="muted"> ({{ i.providerType }})</span> }</dd>
+            <dt>Assigned to</dt><dd>{{ i.assignedTo || '—' }}</dd>
+          </dl>
         </div>
-        <button type="button" class="btn btn-outline btn-sm" (click)="edit.emit()"><lucide-icon [img]="icons.Pencil" [size]="14"></lucide-icon>Edit Instrument</button>
+        <div class="box">
+          <h3><lucide-icon [img]="icons.Info" [size]="18"></lucide-icon>Reminder</h3>
+          <p class="muted">A reminder is sent to {{ i.assignedTo || 'the assignee' }} 30 days before the next due date and again on the due date.</p>
+        </div>
+      }
+
+      @case ('Documents') {
+        <div class="box">
+          <h3><lucide-icon [img]="icons.FileText" [size]="18"></lucide-icon>Calibration Certificate</h3>
+          @if (i.certificate) {
+            <div class="cert-file"><lucide-icon [img]="icons.FileText" [size]="20"></lucide-icon><span class="grow">{{ certLabel(i.certificate) }}</span>
+              @if (certHref(i.certificate); as href) { <a class="icon-btn" [href]="href" download aria-label="Download certificate"><lucide-icon [img]="icons.Download" [size]="16"></lucide-icon></a> }
+            </div>
+            @if (certHref(i.certificate); as href) { <a class="link small-link" [href]="href" target="_blank" rel="noopener">View Certificate <lucide-icon [img]="icons.ExternalLink" [size]="13"></lucide-icon></a> }
+          } @else { <span class="muted">Pending</span> }
+        </div>
+        <div class="box">
+          <h3><lucide-icon [img]="icons.ShieldCheck" [size]="18"></lucide-icon>Traceability</h3>
+          <dl class="kv3">
+            <dt>Reference standard</dt><dd>{{ i.referenceStandard || '—' }}</dd>
+            <dt>Reference certificate</dt><dd>{{ i.referenceCertificate || '—' }}</dd>
+            <dt>Valid at calibration</dt><dd>{{ i.validAtCalibration ? 'Yes' : 'No' }}</dd>
+          </dl>
+        </div>
       }
     }
+  </div>
 
-    <button type="button" class="btn btn-primary full" (click)="schedule.emit()"><lucide-icon [img]="icons.CalendarDays" [size]="17"></lucide-icon>Schedule Calibration</button>
+  <div class="foot">
+    <button type="button" class="btn btn-accent-outline" (click)="printCertificate()"><lucide-icon [img]="icons.Printer" [size]="17"></lucide-icon>Print Certificate</button>
+    <button type="button" class="btn btn-accent-outline" (click)="schedule.emit()"><lucide-icon [img]="icons.CalendarPlus" [size]="17"></lucide-icon>Create Calibration Task</button>
+    <button type="button" class="btn btn-accent-outline" (click)="record.emit()"><lucide-icon [img]="icons.Pencil" [size]="17"></lucide-icon>Update Calibration</button>
   </div>
 </section>
 
-<ng-template #results>
+<ng-template #histTable let-rows="rows">
   <div class="tbl">
     <table class="table">
-      <thead><tr><th>Reference</th><th>As-found</th><th>As-left</th><th>Result</th></tr></thead>
+      <thead><tr><th>Calibration Date</th><th>Result</th><th>Certificate No.</th><th>Calibrated By</th><th>Remarks</th></tr></thead>
       <tbody>
-        @for (r of instrument().results; track $index) {
+        @for (h of rows; track $index) {
           <tr>
-            <td>{{ fixed(r.reference) }}</td>
-            <td>{{ fixed(r.asFound) }}</td>
-            <td>{{ fixed(r.asLeft) }}</td>
-            <td><span [class]="pillClass(r.result)">{{ r.result || '—' }}</span></td>
+            <td class="nowrap">{{ fmtDate(h.date) }}</td>
+            <td><span [class]="h.result === 'Pass' ? 'pill pill--green' : 'pill pill--red'"><lucide-icon [img]="h.result === 'Pass' ? icons.CircleCheck : icons.CircleX" [size]="14"></lucide-icon>{{ h.result }}</span></td>
+            <td>@if (certHref(h.certificate); as href) { <a class="link" [href]="href" target="_blank" rel="noopener">{{ certLabel(h.certificate) }}</a> } @else { {{ h.certificate || '—' }} }</td>
+            <td>{{ h.performedBy || '—' }}</td>
+            <td class="muted">{{ remark(h.result) }}</td>
           </tr>
         }
       </tbody>
     </table>
-    @if (!instrument().results.length) { <div class="empty">No results recorded.</div> }
+    @if (!rows.length) { <div class="empty">No calibration history yet.</div> }
   </div>
 </ng-template>

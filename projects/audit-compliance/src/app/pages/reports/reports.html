@@ -1,0 +1,255 @@
+<div class="mk">
+  <mk-page-head [crumbs]="crumbs" title="Reports" [icon]="icons.ChartColumn"
+    subtitle="Comprehensive reports and analytics for audits, compliance, CAPA and inspections.">
+    <button type="button" class="btn btn-primary" (click)="openGenerate()"><lucide-icon [img]="icons.Plus" [size]="18" />Generate Report</button>
+    <button type="button" class="btn btn-accent-outline" (click)="openSchedule()"><lucide-icon [img]="icons.CalendarClock" [size]="18" />Schedule Report</button>
+    <button type="button" class="btn btn-accent-outline" (click)="modal.set('settings')"><lucide-icon [img]="icons.Settings" [size]="18" />Settings</button>
+  </mk-page-head>
+
+  <mk-kpis [items]="kpis()" />
+
+  <nav class="ftabs" aria-label="Report views">
+    @for (t of tabs; track t.key) {
+      <button type="button" class="ftab" [class.active]="tab() === t.key" (click)="setTab(t.key)"><lucide-icon [img]="t.icon" [size]="18" />{{ t.label }}</button>
+    }
+  </nav>
+
+  <div class="rp-grid" [class.no-cats]="tab() === 'templates'">
+    @if (tab() !== 'templates') {
+      <section class="card cats">
+        <h2 class="col-title">Report Categories</h2>
+        <ul class="cat-list">
+          <li>
+            <button type="button" class="cat" [class.on]="group() === 'all'" (click)="setGroup('all')">
+              <lucide-icon [img]="icons.LayoutGrid" [size]="18" /><span class="grow">All Reports</span><span>({{ tabRows().length }})</span>
+            </button>
+          </li>
+          @for (g of groups; track g.key) {
+            <li>
+              <button type="button" class="cat" [class.on]="group() === g.key" (click)="setGroup(g.key)">
+                <lucide-icon [img]="groupIcons[g.key]" [size]="18" /><span class="grow">{{ g.label }}</span><span>({{ groupCounts().get(g.key) ?? 0 }})</span>
+              </button>
+            </li>
+          }
+        </ul>
+      </section>
+
+      <section class="card list">
+        <div class="between list-head">
+          <h2 class="col-title">{{ listTitle() }}</h2>
+          <button type="button" class="btn btn-sm btn-ghost" (click)="exportList()"><lucide-icon [img]="icons.Download" [size]="16" />Export list</button>
+        </div>
+        <div class="toolbar">
+          <div class="search">
+            <lucide-icon [img]="icons.Search" [size]="18" />
+            <input type="search" placeholder="Search report by name or keyword..." [ngModel]="search()" (ngModelChange)="setFilter(search, $event)" aria-label="Search reports" />
+          </div>
+          <select class="select-sm" [ngModel]="status()" (ngModelChange)="setFilter(status, $event)" aria-label="Status">
+            <option value="All">All Status</option>
+            @for (s of statuses; track s) { <option [value]="s">{{ s }}</option> }
+          </select>
+        </div>
+
+        <div class="table-scroll">
+          <table class="tbl rp-tbl">
+            <thead>
+              <tr>
+                <th>#</th><th>Report Name</th><th>Category</th>
+                @if (tab() === 'scheduled') { <th>Frequency</th><th>Next Due</th> } @else { <th>Type</th><th>Last Generated</th> }
+                <th>Status</th><th class="center">Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              @for (r of paged(); track r.id; let i = $index) {
+                <tr class="clickable" [class.selected]="r.id === selected()?.id" (click)="select(r)">
+                  <td>{{ offset() + i + 1 }}</td>
+                  <td><span class="rname"><lucide-icon class="rname-ic" [class.c-bad]="r.group === 'nc'" [img]="groupIcons[r.group]" [size]="20" />{{ r.name }}</span></td>
+                  <td><span [class]="'tag tag--' + groupOf(r.group).tone">{{ groupOf(r.group).tag }}</span></td>
+                  @if (tab() === 'scheduled') {
+                    <td>{{ r.schedule }}</td>
+                    <td class="nowrap">{{ r.nextDue ? isoDateLabel(r.nextDue) : '–' }}</td>
+                  } @else {
+                    <td>{{ r.type }}</td>
+                    <td class="nowrap">{{ isoDateLabel(r.lastGenerated) }}</td>
+                  }
+                  <td>
+                    <span [class]="'status status--' + statusTone(r.status)">
+                      <lucide-icon [img]="r.status === 'Generated' ? icons.CircleCheck : r.status === 'Scheduled' ? icons.RefreshCw : r.status === 'Failed' ? icons.CircleX : icons.LoaderCircle" [size]="14" />{{ r.status }}
+                    </span>
+                  </td>
+                  <td class="menu-cell acts" (click)="$event.stopPropagation()">
+                    <button type="button" class="icon-btn" [attr.aria-label]="'Download ' + r.name" (click)="download(r)"><lucide-icon [img]="icons.Download" [size]="18" /></button>
+                    <button type="button" class="icon-btn" [attr.aria-label]="'More actions for ' + r.name" (click)="menuId.set(menuId() === r.id ? null : r.id)"><lucide-icon [img]="icons.EllipsisVertical" [size]="18" /></button>
+                    @if (menuId() === r.id) {
+                      <div class="menu">
+                        <button type="button" (click)="select(r)">Preview</button>
+                        <button type="button" (click)="generateNow(r)">Generate now</button>
+                        <button type="button" (click)="openSchedule(r)">{{ r.schedule ? 'Edit schedule' : 'Schedule' }}</button>
+                        @if (r.schedule) { <button type="button" (click)="unschedule(r)">Remove schedule</button> }
+                        <button type="button" class="c-bad" (click)="askDelete(r)">Delete</button>
+                      </div>
+                    }
+                  </td>
+                </tr>
+              } @empty {
+                <tr><td colspan="7" class="empty">No reports match the filters.</td></tr>
+              }
+            </tbody>
+          </table>
+        </div>
+        <ac-aa2-pager [total]="filtered().length" [(page)]="page" [(size)]="size" [sizes]="[8, 10, 20, 50]" />
+      </section>
+    } @else {
+      <section class="card list">
+        <h2 class="col-title">Report Templates ({{ templates.length }})</h2>
+        <div class="tpl-grid mt">
+          @for (t of templates; track t.name) {
+            <article class="tpl">
+              <span class="tpl-ic"><lucide-icon [img]="groupIcons[t.group]" [size]="22" /></span>
+              <div class="grow">
+                <h3>{{ t.name }}</h3>
+                <p class="muted">{{ t.description }}</p>
+                <span class="inline"><span [class]="'tag tag--' + groupOf(t.group).tone">{{ groupOf(t.group).tag }}</span><span class="muted">{{ t.type }}</span></span>
+              </div>
+              <button type="button" class="btn btn-sm btn-accent-outline" (click)="openGenerate(t)">Use template</button>
+            </article>
+          }
+        </div>
+      </section>
+    }
+
+    <aside class="card preview">
+      <h2 class="card-title pv-title"><lucide-icon [img]="icons.FileText" [size]="22" />Report Preview</h2>
+      @if (selected(); as r) {
+        <div class="pv-box">
+          <h3>{{ r.name }}</h3>
+          <p class="pv-period">Period: {{ r.period }}</p>
+          <div class="pv-donut">
+            <ra-donut-chart [slices]="previewSlices()" [centerValue]="previewPct() + '%'" centerLabel="Compliant" legend="none" [showPercent]="false"
+              [size]="130" [thickness]="24" ariaLabel="Compliance breakdown" />
+            <ul class="pv-legend">
+              @for (s of previewSlices(); track s.name) {
+                <li><i [style.background]="s.color"></i><span class="grow">{{ s.name }}</span><b>{{ s.value }}</b></li>
+              }
+            </ul>
+          </div>
+        </div>
+        <div class="pv-box">
+          <h3 class="pv-sub">Compliance Trend (Last 6 Months)</h3>
+          <div class="trend">
+            <span class="trend-badge">{{ previewPct() }}%</span>
+            <ra-cartesian-chart [labels]="trendLabels" [series]="trendSeries()" [min]="trendMin()" [max]="100" [format]="pctFormat" [height]="190" [legend]="false"
+              ariaLabel="Compliance trend" />
+          </div>
+        </div>
+        <div class="pv-actions">
+          <button type="button" class="btn btn-primary" (click)="modal.set('full')"><lucide-icon [img]="icons.Eye" [size]="18" />View Full Report</button>
+          <button type="button" class="btn btn-accent-outline" (click)="exportPreview()"><lucide-icon [img]="icons.Download" [size]="18" />Export (PDF)</button>
+        </div>
+      } @else {
+        <p class="empty">Select a report to preview it.</p>
+      }
+    </aside>
+  </div>
+</div>
+
+@switch (modal()) {
+  @case ('generate') {
+    <ac-aa2-modal title="Generate Report" (closed)="modal.set(null)">
+      <label class="field"><span class="field-label">Report Name <span class="req">*</span></span>
+        <input class="control" [ngModel]="genForm().name" (ngModelChange)="patchGen('name', $event)" placeholder="e.g. Compliance Summary – Q4 2026" /></label>
+      <div class="form-grid">
+        <label class="field"><span class="field-label">Category</span>
+          <select class="control" [ngModel]="genForm().group" (ngModelChange)="patchGen('group', $event)">
+            @for (g of groups; track g.key) { <option [value]="g.key">{{ g.tag }}</option> }
+          </select></label>
+        <label class="field"><span class="field-label">Type</span>
+          <select class="control" [ngModel]="genForm().type" (ngModelChange)="patchGen('type', $event)">
+            @for (t of types; track t) { <option [value]="t">{{ t }}</option> }
+          </select></label>
+        <label class="field"><span class="field-label">Period From</span>
+          <input type="date" class="control" [ngModel]="genForm().from" (ngModelChange)="patchGen('from', $event)" /></label>
+        <label class="field"><span class="field-label">Period To</span>
+          <input type="date" class="control" [ngModel]="genForm().to" (ngModelChange)="patchGen('to', $event)" /></label>
+      </div>
+      <div modal-foot>
+        <button type="button" class="btn btn-outline" (click)="modal.set(null)">Cancel</button>
+        <button type="button" class="btn btn-primary" (click)="saveGenerate()"><lucide-icon [img]="icons.Plus" [size]="18" />Generate</button>
+      </div>
+    </ac-aa2-modal>
+  }
+  @case ('schedule') {
+    <ac-aa2-modal title="Schedule Report" (closed)="modal.set(null)">
+      <label class="field"><span class="field-label">Report</span>
+        <select class="control" [ngModel]="schedForm().id" (ngModelChange)="patchSched('id', $event)">
+          @for (r of reports(); track r.id) { <option [value]="r.id">{{ r.name }}</option> }
+        </select></label>
+      <div class="form-grid">
+        <label class="field"><span class="field-label">Frequency</span>
+          <select class="control" [ngModel]="schedForm().frequency" (ngModelChange)="patchSched('frequency', $event)">
+            @for (f of frequencies; track f) { <option [value]="f">{{ f }}</option> }
+          </select></label>
+        <label class="field"><span class="field-label">Next Run <span class="req">*</span></span>
+          <input type="date" class="control" [ngModel]="schedForm().nextDue" (ngModelChange)="patchSched('nextDue', $event)" /></label>
+      </div>
+      <label class="field"><span class="field-label">Recipients <span class="req">*</span></span>
+        <input class="control" [ngModel]="schedForm().recipients" (ngModelChange)="patchSched('recipients', $event)" /></label>
+      <div modal-foot>
+        <button type="button" class="btn btn-outline" (click)="modal.set(null)">Cancel</button>
+        <button type="button" class="btn btn-primary" (click)="saveSchedule()"><lucide-icon [img]="icons.CalendarClock" [size]="18" />Save Schedule</button>
+      </div>
+    </ac-aa2-modal>
+  }
+  @case ('settings') {
+    <ac-aa2-modal title="Report Settings" (closed)="modal.set(null)">
+      <div class="form-grid">
+        <label class="field"><span class="field-label">Default export format</span>
+          <select class="control" [ngModel]="config().format" (ngModelChange)="patchConfig('format', $event)">
+            @for (f of ['PDF', 'Excel', 'CSV']; track f) { <option [value]="f">{{ f }}</option> }
+          </select></label>
+        <label class="field"><span class="field-label">Keep generated files for</span>
+          <select class="control" [ngModel]="config().keep" (ngModelChange)="patchConfig('keep', $event)">
+            @for (k of ['3 months', '6 months', '12 months', '24 months']; track k) { <option [value]="k">{{ k }}</option> }
+          </select></label>
+      </div>
+      <label class="switch"><input type="checkbox" [checked]="config().logo" (change)="patchConfig('logo', $any($event.target).checked)" /><span class="track"></span>Include company logo in reports</label>
+      <label class="switch"><input type="checkbox" [checked]="config().emailOnGenerate" (change)="patchConfig('emailOnGenerate', $any($event.target).checked)" /><span class="track"></span>Email the owner when a report is generated</label>
+      <div modal-foot>
+        <button type="button" class="btn btn-outline" (click)="modal.set(null)">Cancel</button>
+        <button type="button" class="btn btn-primary" (click)="saveConfig()">Save</button>
+      </div>
+    </ac-aa2-modal>
+  }
+  @case ('full') {
+    @if (selected(); as r) {
+      <ac-aa2-modal [title]="r.name" width="min(760px, calc(100vw - 32px))" (closed)="modal.set(null)">
+        <div class="kvc">
+          <span class="k">Report ID</span><span class="colon">:</span><span class="v">{{ r.id }}</span>
+          <span class="k">Category</span><span class="colon">:</span><span class="v">{{ groupOf(r.group).tag }} · {{ r.type }}</span>
+          <span class="k">Period</span><span class="colon">:</span><span class="v">{{ r.period }}</span>
+          <span class="k">Last Generated</span><span class="colon">:</span><span class="v">{{ isoDateLabel(r.lastGenerated) }} by {{ r.owner }}</span>
+          <span class="k">Schedule</span><span class="colon">:</span><span class="v">{{ r.schedule ? r.schedule + ' (next ' + isoDateLabel(r.nextDue ?? '') + ')' : 'Not scheduled' }}</span>
+        </div>
+        <div class="full-grid">
+          <ra-donut-chart [slices]="previewSlices()" [centerValue]="previewPct() + '%'" centerLabel="Compliant" [size]="170" ariaLabel="Compliance breakdown" />
+          <ra-cartesian-chart [labels]="trendLabels" [series]="trendSeries()" [min]="trendMin()" [max]="100" [format]="pctFormat" [height]="200" [showValues]="true" ariaLabel="Compliance trend" />
+        </div>
+        <div modal-foot>
+          <button type="button" class="btn btn-accent-outline" (click)="exportPreview()"><lucide-icon [img]="icons.Download" [size]="18" />Export (PDF)</button>
+          <button type="button" class="btn btn-primary" (click)="modal.set(null)">Close</button>
+        </div>
+      </ac-aa2-modal>
+    }
+  }
+  @case ('delete') {
+    <ac-aa2-modal title="Delete Report" (closed)="modal.set(null)">
+      <p>Delete <strong>{{ deleteName() }}</strong>? Generated files and its schedule are removed.</p>
+      <div modal-foot>
+        <button type="button" class="btn btn-outline" (click)="modal.set(null)">Cancel</button>
+        <button type="button" class="btn btn-danger" (click)="confirmDelete()">Delete</button>
+      </div>
+    </ac-aa2-modal>
+  }
+}
+
+<mk-toast />

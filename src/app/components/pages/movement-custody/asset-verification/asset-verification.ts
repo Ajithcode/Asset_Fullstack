@@ -1,7 +1,7 @@
 import { Component, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
-import { SiteScopeService, siteIdOf } from 'shared-ui';
+import { SAMPLE_ASSETS, SAMPLE_SITES, SiteScopeService, siteIdOf, mockOnly, shellDates, shellDateText } from 'shared-ui';
 import { McBreadcrumb } from '../mc-breadcrumb/mc-breadcrumb';
 
 /** Field classification: FD field device, BE backend generated, FE user entered, LM linked module. */
@@ -30,7 +30,7 @@ const METHODS: Method[] = ['Barcode', 'RFID', 'BLE', 'Manual'];
 const RESULTS: Result[] = ['Found', 'Missing', 'Misplaced', 'Unexpected', 'Pending'];
 const SCOPES: Scope[] = ['Full Audit', 'Cycle Count', 'Spot Check'];
 /** Sample data "now". */
-const AS_OF = new Date('2026-12-10T10:30');
+const AS_OF = new Date(shellDateText('2026-12-10T10:30', '2026-12-10'));
 const ME = 'You (Asset Controller)';
 
 const RESULT_DEFS: ResultDef[] = [
@@ -42,68 +42,67 @@ const RESULT_DEFS: ResultDef[] = [
 ];
 
 /** Zones per site with the expected asset count pulled from the asset register (LM). */
-const ZONE_CATALOG: Record<string, { name: string; expected: number }[]> = {
-  'Plant A': [{ name: 'Warehouse A', expected: 420 }, { name: 'Warehouse B', expected: 310 }, { name: 'Shop Floor › Line-01', expected: 150 }, { name: 'Assembly Station', expected: 95 }, { name: 'Tool Crib', expected: 120 }],
-  'Plant B': [{ name: 'Utility Store', expected: 140 }, { name: 'Maintenance Workshop', expected: 88 }, { name: 'Receiving Bay', expected: 52 }, { name: 'Tool Crib', expected: 130 }],
-  HQ: [{ name: 'Floor 14 › Meeting Rooms', expected: 62 }, { name: 'Floor 14 › Open Office', expected: 110 }, { name: 'Floor 16 › Workspaces', expected: 240 }, { name: 'Floor 16 › IT Store', expected: 85 }],
-  Hospital: [{ name: 'OT Block', expected: 64 }, { name: 'Ward 4B', expected: 48 }, { name: 'Biomed Store', expected: 36 }],
-  'DC-01': [{ name: 'Row-A', expected: 180 }, { name: 'Row-B', expected: 176 }, { name: 'Row-C', expected: 160 }],
-  Airport: [{ name: 'GSE Yard Zone-A', expected: 74 }, { name: 'Apron Stands', expected: 36 }, { name: 'Hangar 2', expected: 22 }]
-};
+const ZONE_CATALOG: Record<string, { name: string; expected: number }[]> = Object.fromEntries(
+  SAMPLE_SITES.map((site) => {
+    const mine = SAMPLE_ASSETS.filter((a) => a.siteName === site.name && a.status !== 'Disposed');
+    const zones = [...new Set(mine.map((a) => a.zone))];
+    return [site.name, zones.map((zone) => ({ name: `${site.name} › ${zone}`, expected: mine.filter((a) => a.zone === zone).length }))];
+  })
+);
 
 const z = (name: string, expected: number, found = 0, missing = 0, misplaced = 0, unexpected = 0): Zone =>
   ({ name, expected, found, missing, misplaced, unexpected, pending: expected - found - missing - misplaced });
 
-const CAMPAIGNS: Campaign[] = [
-  { id: 'PV-2026-0034', name: 'Plant A – Q4 Full Physical Audit', site: 'Plant A', scope: 'Full Audit', methods: ['RFID', 'Barcode'], status: 'In Progress', start: '2026-12-08', end: '2026-12-12', completedOn: '', owner: 'Faisal A.', team: 'Audit Team A (4 auditors, 3 handhelds)', notes: 'Year-end statutory audit; RFID sweep followed by barcode for untagged assets.',
-    zones: [z('Warehouse A', 420, 398, 2, 6, 3), z('Warehouse B', 310, 180, 0, 4, 2), z('Shop Floor › Line-01', 150, 141, 3, 6, 1), z('Assembly Station', 95)] },
-  { id: 'PV-2026-0035', name: 'HQ Floor 16 – IT Cycle Count', site: 'HQ', scope: 'Cycle Count', methods: ['Barcode'], status: 'In Progress', start: '2026-12-09', end: '2026-12-10', completedOn: '', owner: 'IT Asset Desk', team: 'Priya S., Rohan Desai', notes: 'Monthly IT cycle count – laptops, monitors, docking stations.',
-    zones: [z('Floor 16 › Workspaces', 240, 212, 1, 5, 2), z('Floor 16 › IT Store', 85, 82, 1, 2, 1)] },
-  { id: 'PV-2026-0036', name: 'Hospital – Biomedical Equipment Spot Check', site: 'Hospital', scope: 'Spot Check', methods: ['BLE'], status: 'In Progress', start: '2026-12-10', end: '2026-12-10', completedOn: '', owner: 'Biomedical Engineering', team: 'BLE gateways + Dr. Reem (walk-through)', notes: 'Triggered by unauthorized movement EXC-2026-0216.',
-    zones: [z('OT Block', 64, 58, 1, 2, 0), z('Ward 4B', 48, 30, 0, 1, 2), z('Biomed Store', 36)] },
-  { id: 'PV-2026-0033', name: 'DC-01 – Annual Rack & Server Audit', site: 'DC-01', scope: 'Full Audit', methods: ['RFID'], status: 'Completed', start: '2026-11-24', end: '2026-11-27', completedOn: '2026-11-27', owner: 'DC Operations', team: 'DC Ops shift B', notes: 'Fixed RFID readers per row plus handheld sweep.',
-    zones: [z('Row-A', 180, 178, 1, 1, 0), z('Row-B', 176, 172, 2, 2, 1), z('Row-C', 160, 159, 0, 1, 0)] },
-  { id: 'PV-2026-0032', name: 'HQ Floor 14 – AV & Meeting Room Verification', site: 'HQ', scope: 'Spot Check', methods: ['BLE', 'Manual'], status: 'Completed', start: '2026-11-14', end: '2026-11-16', completedOn: '2026-11-16', owner: 'Facilities Helpdesk', team: 'Faisal A.', notes: 'Missing projector raised as EXC-2026-0222.',
-    zones: [z('Floor 14 › Meeting Rooms', 62, 58, 2, 2, 1), z('Floor 14 › Open Office', 110, 108, 1, 1, 0)] },
-  { id: 'PV-2026-0037', name: 'Plant B – Annual Full Physical Audit', site: 'Plant B', scope: 'Full Audit', methods: ['RFID', 'Barcode'], status: 'Planned', start: '2026-12-15', end: '2026-12-19', completedOn: '', owner: 'Store Keeper – Plant B', team: 'Audit Team B (3 auditors)', notes: 'Supersedes cancelled tool-crib count PV-2026-0031.',
-    zones: [z('Utility Store', 140), z('Maintenance Workshop', 88), z('Receiving Bay', 52), z('Tool Crib', 130)] },
-  { id: 'PV-2026-0038', name: 'Airport – GSE Fleet Verification', site: 'Airport', scope: 'Cycle Count', methods: ['BLE', 'Manual'], status: 'Planned', start: '2026-12-18', end: '2026-12-18', completedOn: '', owner: 'Kabir S.', team: 'GSE Control', notes: 'Night shift – vehicles parked at yard.',
-    zones: [z('GSE Yard Zone-A', 74), z('Apron Stands', 36), z('Hangar 2', 22)] },
-  { id: 'PV-2026-0031', name: 'Plant B – Tool Crib Cycle Count', site: 'Plant B', scope: 'Cycle Count', methods: ['Barcode'], status: 'Cancelled', start: '2026-11-20', end: '2026-11-21', completedOn: '', owner: 'Store Keeper – Plant B', team: 'Meera I.', notes: 'Cancelled – superseded by annual audit PV-2026-0037.',
+const CAMPAIGNS: Campaign[] = mockOnly(() => shellDates<Campaign[]>([
+  { id: 'PV-2026-0034', name: 'Riverside Plant – Q4 Full Physical Audit', site: 'Riverside Plant', scope: 'Full Audit', methods: ['RFID', 'Barcode'], status: 'In Progress', start: '2026-12-08', end: '2026-12-12', completedOn: '', owner: 'Aarav Mehta', team: 'Audit Team A (4 auditors, 3 handhelds)', notes: 'Year-end statutory audit; RFID sweep followed by barcode for untagged assets.',
+    zones: [z('Central Warehouse', 420, 398, 2, 6, 3), z('Central Warehouse', 310, 180, 0, 4, 2), z('Zone A', 150, 141, 3, 6, 1), z('Assembly Station', 95)] },
+  { id: 'PV-2026-0035', name: 'Tech Park Office Floor 1 – IT Cycle Count', site: 'Tech Park Office', scope: 'Cycle Count', methods: ['Barcode'], status: 'In Progress', start: '2026-12-09', end: '2026-12-10', completedOn: '', owner: 'IT Asset Desk', team: 'Priya S., Rohan Desai', notes: 'Monthly IT cycle count – laptops, monitors, docking stations.',
+    zones: [z('Floor 1 › Workspaces', 240, 212, 1, 5, 2), z('Floor 1 › Store', 85, 82, 1, 2, 1)] },
+  { id: 'PV-2026-0036', name: 'Tech Park Office – Maintenance Equipment Spot Check', site: 'Tech Park Office', scope: 'Spot Check', methods: ['BLE'], status: 'In Progress', start: '2026-12-10', end: '2026-12-10', completedOn: '', owner: 'Maintenance', team: 'BLE gateways + Ananya Rao (walk-through)', notes: 'Triggered by unauthorized movement EXC-0216.',
+    zones: [z('Floor 2', 64, 58, 1, 2, 0), z('Floor 2', 48, 30, 0, 1, 2), z('Store', 36)] },
+  { id: 'PV-2026-0033', name: 'Tech Park Office – Annual Rack & Server Audit', site: 'Tech Park Office', scope: 'Full Audit', methods: ['RFID'], status: 'Completed', start: '2026-11-24', end: '2026-11-27', completedOn: '2026-11-27', owner: 'DC Operations', team: 'DC Ops shift B', notes: 'Fixed RFID readers per row plus handheld sweep.',
+    zones: [z('Floor 1', 180, 178, 1, 1, 0), z('Floor 1', 176, 172, 2, 2, 1), z('Row-C', 160, 159, 0, 1, 0)] },
+  { id: 'PV-2026-0032', name: 'Tech Park Office Floor 1 – AV & Meeting Room Verification', site: 'Tech Park Office', scope: 'Spot Check', methods: ['BLE', 'Manual'], status: 'Completed', start: '2026-11-14', end: '2026-11-16', completedOn: '2026-11-16', owner: 'Facilities Helpdesk', team: 'Aarav Mehta', notes: 'Missing projector raised as EXC-0222.',
+    zones: [z('Floor 1 › Meeting Rooms', 62, 58, 2, 2, 1), z('Floor 1 › Open Office', 110, 108, 1, 1, 0)] },
+  { id: 'PV-2026-0037', name: 'Central Warehouse – Annual Full Physical Audit', site: 'Central Warehouse', scope: 'Full Audit', methods: ['RFID', 'Barcode'], status: 'Planned', start: '2026-12-15', end: '2026-12-19', completedOn: '', owner: 'Store Keeper – Central Warehouse', team: 'Audit Team B (3 auditors)', notes: 'Supersedes cancelled tool-crib count PV-2026-0031.',
+    zones: [z('Utility Store', 140), z('Store', 88), z('Receiving Bay', 52), z('Tool Crib', 130)] },
+  { id: 'PV-2026-0038', name: 'Central Warehouse – MHE Fleet Verification', site: 'Central Warehouse', scope: 'Cycle Count', methods: ['BLE', 'Manual'], status: 'Planned', start: '2026-12-18', end: '2026-12-18', completedOn: '', owner: 'Kabir Shah', team: 'MHE Control', notes: 'Night shift – vehicles parked at yard.',
+    zones: [z('Zone A', 74), z('Zone C', 36), z('Zone D', 22)] },
+  { id: 'PV-2026-0031', name: 'Central Warehouse – Tool Crib Cycle Count', site: 'Central Warehouse', scope: 'Cycle Count', methods: ['Barcode'], status: 'Cancelled', start: '2026-11-20', end: '2026-11-21', completedOn: '', owner: 'Store Keeper – Central Warehouse', team: 'Meera Iyer', notes: 'Cancelled – superseded by annual audit PV-2026-0037.',
     zones: [z('Tool Crib', 130, 44)] }
-];
+], '2026-12-10'), []);
 
 const S = (key: string, campaignId: string, zone: string, assetId: string, assetName: string, expected: string, scanned: string, method: Method, by: string, at: string, result: Result, exc = ''): Scan =>
   ({ key, campaignId, zone, assetId, assetName, expected, scanned, method, by, at, result, exc });
 
-const SCANS: Scan[] = [
-  S('s01', 'PV-2026-0034', 'Warehouse A', 'AST-000123', 'CNC Spindle Motor', 'Plant A › Warehouse A › Bay 03', 'Plant A › Warehouse A › Bay 03', 'RFID', 'Sanjay P.', '2026-12-10T09:12', 'Found'),
-  S('s02', 'PV-2026-0034', 'Warehouse A', 'AST-000187', 'Pallet Jack', 'Plant A › Warehouse A › Bay 01', 'Plant A › Warehouse B › Zone 03', 'RFID', 'Sanjay P.', '2026-12-10T09:20', 'Misplaced'),
-  S('s03', 'PV-2026-0034', 'Warehouse A', 'AST-000245', 'Forklift Battery Charger', 'Plant A › Warehouse A › Charging Bay', '—', 'RFID', '—', '', 'Missing'),
-  S('s04', 'PV-2026-0034', 'Warehouse A', 'AST-000311', 'Barcode Printer (Zebra ZT411)', 'Registered: Plant A › Shop Floor › Line-02', 'Plant A › Warehouse A › Bay 05', 'RFID', 'Vikram J.', '2026-12-10T09:34', 'Unexpected'),
-  S('s05', 'PV-2026-0034', 'Warehouse B', 'AST-000402', 'Hydraulic Press Die Set', 'Plant A › Warehouse B › Zone 01', 'Plant A › Warehouse B › Zone 01', 'Barcode', 'Neha K.', '2026-12-10T10:02', 'Found'),
-  S('s06', 'PV-2026-0034', 'Warehouse B', 'AST-000418', 'Welding Machine (MIG)', 'Plant A › Warehouse B › Zone 02', '—', 'Barcode', '—', '', 'Pending'),
-  S('s07', 'PV-2026-0034', 'Warehouse B', 'AST-000420', 'Tool Trolley', 'Plant A › Warehouse B › Zone 04', 'Plant A › Assembly Station-S3', 'RFID', 'Neha K.', '2026-12-10T10:11', 'Misplaced'),
-  S('s08', 'PV-2026-0034', 'Shop Floor › Line-01', 'AST-000512', 'Torque Wrench Set', 'Plant A › Shop Floor › Line-01 › Cell 2', '—', 'RFID', '—', '', 'Missing'),
-  S('s09', 'PV-2026-0034', 'Shop Floor › Line-01', 'AST-000530', 'PLC Controller', 'Plant A › Shop Floor › Line-01 › Cell 3', 'Plant A › Shop Floor › Line-01 › Cell 3', 'Barcode', 'Vikram J.', '2026-12-09T15:40', 'Found'),
-  S('s10', 'PV-2026-0034', 'Shop Floor › Line-01', 'AST-000548', 'Safety Light Curtain', 'Registered: Plant A › Maintenance Store', 'Plant A › Shop Floor › Line-01 › Cell 4', 'Manual', 'Vikram J.', '2026-12-09T16:05', 'Unexpected'),
-  S('s11', 'PV-2026-0034', 'Assembly Station', 'AST-000601', 'Assembly Fixture A-12', 'Plant A › Assembly Station-S1', '—', 'RFID', '—', '', 'Pending'),
-  S('s12', 'PV-2026-0035', 'Floor 16 › Workspaces', 'AST-001024', 'Laptop (Dell Latitude 7440)', 'HQ › Floor 16 › Workspace-1624', 'HQ › Floor 16 › Workspace-1624', 'Barcode', 'Priya S.', '2026-12-10T08:45', 'Found'),
-  S('s13', 'PV-2026-0035', 'Floor 16 › Workspaces', 'AST-001031', 'Monitor 27" (Dell P2723)', 'HQ › Floor 16 › Workspace-1608', 'HQ › Floor 16 › Workspace-1612', 'Barcode', 'Priya S.', '2026-12-10T08:58', 'Misplaced'),
-  S('s14', 'PV-2026-0035', 'Floor 16 › Workspaces', 'AST-001045', 'Docking Station (WD19)', 'HQ › Floor 16 › Workspace-1617', '—', 'Barcode', '—', '', 'Pending'),
-  S('s15', 'PV-2026-0035', 'Floor 16 › Workspaces', 'AST-001052', 'Laptop (MacBook Pro 14)', 'HQ › Floor 16 › Workspace-1631', '—', 'Barcode', '—', '', 'Missing'),
-  S('s16', 'PV-2026-0035', 'Floor 16 › IT Store', 'AST-001102', 'Network Switch (Cisco C9200)', 'HQ › Floor 16 › IT Store › Shelf B', 'HQ › Floor 16 › IT Store › Shelf B', 'Barcode', 'Rohan Desai', '2026-12-09T16:10', 'Found'),
-  S('s17', 'PV-2026-0035', 'Floor 16 › IT Store', 'AST-001117', 'Monitor 24" (HP E24)', 'Registered: HQ › Floor 14 › Open Office', 'HQ › Floor 16 › IT Store › Shelf D', 'Barcode', 'Rohan Desai', '2026-12-09T16:22', 'Unexpected'),
-  S('s18', 'PV-2026-0036', 'OT Block', 'AST-002210', 'Anaesthesia Workstation', 'Hospital › OT Block › OT-03', 'Hospital › OT Block › OT-03', 'BLE', 'Auto – GW-HS-03', '2026-12-10T07:55', 'Found'),
-  S('s19', 'PV-2026-0036', 'OT Block', 'AST-002233', 'Infusion Pump', 'Hospital › OT Block › OT-02', 'Hospital › Ward 4B › Bed 12', 'BLE', 'Auto – GW-HS-05', '2026-12-10T08:02', 'Misplaced'),
-  S('s20', 'PV-2026-0036', 'OT Block', 'AST-002241', 'Patient Monitor', 'Hospital › OT Block › Recovery', '—', 'BLE', '—', '', 'Missing'),
-  S('s21', 'PV-2026-0036', 'Ward 4B', 'AST-002305', 'Defibrillator', 'Registered: Hospital › Emergency Dept', 'Hospital › Ward 4B › Nurse Station', 'BLE', 'Dr. Reem', '2026-12-10T09:15', 'Unexpected'),
-  S('s22', 'PV-2026-0036', 'Ward 4B', 'AST-002318', 'Wheelchair (Transport)', 'Hospital › Ward 4B › Corridor', '—', 'BLE', '—', '', 'Pending'),
-  S('s23', 'PV-2026-0033', 'Row-B', 'AST-003088', 'Server Rack R-12', 'DC-01 › Row-B › Rack-12', 'DC-01 › Row-B › Rack-12', 'RFID', 'DC Operations', '2026-11-25T11:20', 'Found'),
-  S('s24', 'PV-2026-0033', 'Row-B', 'AST-003141', 'Blade Server (HPE BL460c)', 'DC-01 › Row-B › Rack-14 › U22', '—', 'RFID', '—', '', 'Missing', 'EXC-2026-0209'),
-  S('s25', 'PV-2026-0032', 'Floor 14 › Meeting Rooms', 'AST-000310', 'Projector (Epson EB-L630)', 'HQ › Floor 14 › Meeting Room 1402', '—', 'BLE', '—', '', 'Missing', 'EXC-2026-0222'),
-  S('s26', 'PV-2026-0032', 'Floor 14 › Meeting Rooms', 'AST-000356', 'Video Conference Bar', 'HQ › Floor 14 › Meeting Room 1405', 'HQ › Floor 14 › Meeting Room 1405', 'Manual', 'Faisal A.', '2026-11-15T10:40', 'Found')
-];
+const SCANS: Scan[] = mockOnly(() => shellDates<Scan[]>([
+  S('s01', 'PV-2026-0034', 'Central Warehouse', 'AST-0001', 'Diesel Generator 250 kVA', 'Riverside Plant › Zone C', 'Riverside Plant › Zone C', 'RFID', 'Sanjay Patil', '2026-12-10T09:12', 'Found'),
+  S('s02', 'PV-2026-0034', 'Central Warehouse', 'AST-0015', 'Electric Pallet Jack', 'Riverside Plant › Zone C › Bay 01', 'Riverside Plant › Zone C', 'RFID', 'Sanjay Patil', '2026-12-10T09:20', 'Misplaced'),
+  S('s03', 'PV-2026-0034', 'Central Warehouse', 'AST-0008', 'Transformer 1 MVA', 'Riverside Plant › Zone C › Charging Bay', '—', 'RFID', '—', '', 'Missing'),
+  S('s04', 'PV-2026-0034', 'Central Warehouse', 'AST-0020', 'Cage Trolley', 'Registered: Riverside Plant › Zone A', 'Riverside Plant › Zone C › Bay 05', 'RFID', 'Vikram Joshi', '2026-12-10T09:34', 'Unexpected'),
+  S('s05', 'PV-2026-0034', 'Central Warehouse', 'AST-0009', 'Transformer 500 kVA', 'Riverside Plant › Zone C', 'Riverside Plant › Zone C', 'Barcode', 'Neha Kulkarni', '2026-12-10T10:02', 'Found'),
+  S('s06', 'PV-2026-0034', 'Central Warehouse', 'AST-0003', 'Diesel Generator 250 kVA', 'Riverside Plant › Zone C', '—', 'Barcode', '—', '', 'Pending'),
+  S('s07', 'PV-2026-0034', 'Central Warehouse', 'AST-0017', 'Platform Trolley', 'Riverside Plant › Zone C', 'Riverside Plant › Zone B', 'RFID', 'Neha Kulkarni', '2026-12-10T10:11', 'Misplaced'),
+  S('s08', 'PV-2026-0034', 'Zone A', 'AST-0018', 'Platform Trolley', 'Riverside Plant › Zone A', '—', 'RFID', '—', '', 'Missing'),
+  S('s09', 'PV-2026-0034', 'Zone A', 'AST-0027', 'Fire Alarm Panel', 'Riverside Plant › Zone B', 'Riverside Plant › Zone B', 'Barcode', 'Vikram Joshi', '2026-12-09T15:40', 'Found'),
+  S('s10', 'PV-2026-0034', 'Zone A', 'AST-0028', 'CCTV Camera - Dome', 'Registered: Riverside Plant › Store', 'Riverside Plant › Zone A', 'Manual', 'Vikram Joshi', '2026-12-09T16:05', 'Unexpected'),
+  S('s11', 'PV-2026-0034', 'Assembly Station', 'AST-0030', 'Solar Array 550 W', 'Riverside Plant › Zone B', '—', 'RFID', '—', '', 'Pending'),
+  S('s12', 'PV-2026-0035', 'Floor 1 › Workspaces', 'AST-0049', 'Business Laptop', 'Tech Park Office › Floor 1', 'Tech Park Office › Floor 1', 'Barcode', 'Priya S.', '2026-12-10T08:45', 'Found'),
+  S('s13', 'PV-2026-0035', 'Floor 1 › Workspaces', 'AST-0053', 'UPS 60 kVA', 'Tech Park Office › Floor 1-1608', 'Tech Park Office › Floor 1-1612', 'Barcode', 'Priya S.', '2026-12-10T08:58', 'Misplaced'),
+  S('s14', 'PV-2026-0035', 'Floor 1 › Workspaces', 'AST-0051', 'Business Laptop', 'Tech Park Office › Floor 1-1617', '—', 'Barcode', '—', '', 'Pending'),
+  S('s15', 'PV-2026-0035', 'Floor 1 › Workspaces', 'AST-0058', 'Air Handling Unit', 'Tech Park Office › Floor 1-1631', '—', 'Barcode', '—', '', 'Missing'),
+  S('s16', 'PV-2026-0035', 'Floor 1 › Store', 'AST-0054', 'UPS 60 kVA', 'Tech Park Office › Floor 1 › Shelf B', 'Tech Park Office › Floor 1 › Shelf B', 'Barcode', 'Rohan Desai', '2026-12-09T16:10', 'Found'),
+  S('s17', 'PV-2026-0035', 'Floor 1 › Store', 'AST-0053', 'UPS 60 kVA', 'Registered: Tech Park Office › Floor 2', 'Tech Park Office › Floor 1 › Shelf D', 'Barcode', 'Rohan Desai', '2026-12-09T16:22', 'Unexpected'),
+  S('s18', 'PV-2026-0036', 'Floor 2', 'AST-0012', 'Electric Forklift 2 Ton', 'Tech Park Office › Floor 2', 'Tech Park Office › Floor 2', 'BLE', 'Auto – GW-HS-03', '2026-12-10T07:55', 'Found'),
+  S('s19', 'PV-2026-0036', 'Floor 2', 'AST-0025', 'Fire Pump', 'Tech Park Office › OT-02', 'Tech Park Office › Floor 2 › Bed 12', 'BLE', 'Auto – GW-HS-05', '2026-12-10T08:02', 'Misplaced'),
+  S('s20', 'PV-2026-0036', 'Floor 2', 'AST-0054', 'UPS 60 kVA', 'Tech Park Office › Recovery', '—', 'BLE', '—', '', 'Missing'),
+  S('s21', 'PV-2026-0036', 'Floor 2', 'AST-0047', 'Fire Alarm Panel', 'Registered: Tech Park Office › Emergency Dept', 'Tech Park Office › Floor 2 › Nurse Station', 'BLE', 'Ananya Rao', '2026-12-10T09:15', 'Unexpected'),
+  S('s22', 'PV-2026-0036', 'Floor 2', 'AST-0040', 'Cage Trolley', 'Tech Park Office › Floor 2 › Corridor', '—', 'BLE', '—', '', 'Pending'),
+  S('s23', 'PV-2026-0033', 'Floor 1', 'AST-0011', 'UPS 100 kVA', 'Tech Park Office › Floor 1 › Rack-12', 'Tech Park Office › Floor 1 › Rack-12', 'RFID', 'DC Operations', '2026-11-25T11:20', 'Found'),
+  S('s24', 'PV-2026-0033', 'Floor 1', 'AST-0054', 'UPS 60 kVA', 'Tech Park Office › Floor 1 › Rack-14 › U22', '—', 'RFID', '—', '', 'Missing', 'EXC-0209'),
+  S('s25', 'PV-2026-0032', 'Floor 1 › Meeting Rooms', 'AST-0019', 'Platform Trolley', 'Tech Park Office › Floor 2', '—', 'BLE', '—', '', 'Missing', 'EXC-0222'),
+  S('s26', 'PV-2026-0032', 'Floor 1 › Meeting Rooms', 'AST-0008', 'Transformer 1 MVA', 'Tech Park Office › Floor 2', 'Tech Park Office › Floor 2', 'Manual', 'Aarav Mehta', '2026-11-15T10:40', 'Found')
+], '2026-12-10'), []);
 
 const pad = (n: number): string => String(n).padStart(2, '0');
 const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -139,9 +138,9 @@ export class AssetVerification {
   readonly scopes = SCOPES;
   readonly resultDefs = RESULT_DEFS;
   readonly sites = Object.keys(ZONE_CATALOG);
-  readonly owners = ['Faisal A.', 'IT Asset Desk', 'Biomedical Engineering', 'DC Operations', 'Facilities Helpdesk', 'Store Keeper – Plant B', 'Kabir S.'];
+  readonly owners = ['Aarav Mehta', 'IT Asset Desk', 'Maintenance', 'DC Operations', 'Facilities Helpdesk', 'Store Keeper – Central Warehouse', 'Kabir Shah'];
   readonly asOfLabel = fmt(AS_OF);
-  /** Next exception number (sample data continues after EXC-2026-0231). */
+  /** Next exception number (sample data continues after EXC-0231). */
   private excSeq = 232;
 
   readonly camps = signal<Campaign[]>(CAMPAIGNS.map((c) => ({ ...c, zones: c.zones.map((x) => ({ ...x })) })));
@@ -154,8 +153,8 @@ export class AssetVerification {
 
   // ---- schedule / start dialog ----
   dlg = signal<'' | 'schedule' | 'start'>('');
-  fName = signal(''); fSite = signal('Plant A'); fZones = signal<string[]>([]); fScope = signal<Scope>('Cycle Count');
-  fMethods = signal<Method[]>(['Barcode']); fStart = signal(TODAY); fEnd = signal(TODAY); fOwner = signal('Faisal A.'); fNotes = signal('');
+  fName = signal(''); fSite = signal('Riverside Plant'); fZones = signal<string[]>([]); fScope = signal<Scope>('Cycle Count');
+  fMethods = signal<Method[]>(['Barcode']); fStart = signal(TODAY); fEnd = signal(TODAY); fOwner = signal('Aarav Mehta'); fNotes = signal('');
   fTried = signal(false);
   readonly fSiteZones = computed(() => ZONE_CATALOG[this.fSite()] ?? []);
   readonly fExpected = computed(() => this.fSiteZones().filter((x) => this.fZones().includes(x.name)).reduce((s, x) => s + x.expected, 0));
@@ -255,7 +254,7 @@ export class AssetVerification {
   /** Records a manual scan: matches the asset against the campaign's expected list. */
   recordScan(c: Campaign): void {
     const id = this.mAsset().trim().toUpperCase(), zone = this.mZone();
-    if (!/^AST-\d{6}$/.test(id)) { this.flash('Enter an asset ID like AST-000123.'); return; }
+    if (!/^AST-\d{6}$/.test(id)) { this.flash('Enter an asset ID like AST-0001.'); return; }
     if (!zone) { this.flash('Choose the zone being scanned.'); return; }
     const loc = `${c.site} › ${zone}`, at = isoMin(new Date());
     const hit = this.selScans().find((s) => s.assetId === id);
@@ -277,8 +276,8 @@ export class AssetVerification {
 
   // ---- dialog ----
   openDialog(mode: 'schedule' | 'start'): void {
-    this.dlg.set(mode); this.fTried.set(false); this.fName.set(''); this.fSite.set('Plant A'); this.fZones.set([]);
-    this.fScope.set('Cycle Count'); this.fMethods.set(['Barcode']); this.fStart.set(TODAY); this.fEnd.set(TODAY); this.fOwner.set('Faisal A.'); this.fNotes.set('');
+    this.dlg.set(mode); this.fTried.set(false); this.fName.set(''); this.fSite.set('Riverside Plant'); this.fZones.set([]);
+    this.fScope.set('Cycle Count'); this.fMethods.set(['Barcode']); this.fStart.set(TODAY); this.fEnd.set(TODAY); this.fOwner.set('Aarav Mehta'); this.fNotes.set('');
   }
   setSite(s: string): void { this.fSite.set(s); this.fZones.set([]); }
   toggleZone(n: string): void { this.fZones.update((l) => (l.includes(n) ? l.filter((x) => x !== n) : [...l, n])); }

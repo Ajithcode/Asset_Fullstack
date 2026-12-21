@@ -1,0 +1,391 @@
+<div class="mk">
+  <mk-page-head [crumbs]="crumbs" title="Inspection Compliance" [icon]="icons.ClipboardCheck"
+    subtitle="Plan, schedule and manage asset inspections to ensure regulatory, safety and operational compliance.">
+    <button type="button" class="btn btn-primary" (click)="openCreate()"><lucide-icon [img]="icons.Plus" [size]="18" />Create Inspection</button>
+    <label class="btn head-btn" tabindex="0"><lucide-icon [img]="icons.Upload" [size]="18" />Import
+      <input type="file" accept=".csv,.xlsx" hidden (change)="importFile($event)" />
+    </label>
+    <button type="button" class="btn head-btn" (click)="exportCsv()"><lucide-icon [img]="icons.Download" [size]="18" />Export</button>
+    <button type="button" class="btn head-btn" (click)="settings()"><lucide-icon [img]="icons.Settings" [size]="18" />Settings</button>
+  </mk-page-head>
+
+  <mk-kpis [items]="kpis()" />
+
+  <nav class="cp-tabs" aria-label="Inspection views">
+    <button type="button" class="cp-tab" [class.active]="view() === 'main'" (click)="view.set('main')"><lucide-icon [img]="icons.ClipboardList" [size]="20" />Inspection Records</button>
+    <button type="button" class="cp-tab" [class.active]="view() === 'plans'" (click)="view.set('plans')"><lucide-icon [img]="icons.CalendarDays" [size]="20" />Inspection Plans</button>
+    <button type="button" class="cp-tab" [class.active]="view() === 'checklists'" (click)="view.set('checklists')"><lucide-icon [img]="icons.ShieldCheck" [size]="20" />Checklists (Central)</button>
+    <button type="button" class="cp-tab" [class.active]="view() === 'findings'" (click)="view.set('findings')"><lucide-icon [img]="icons.CircleAlert" [size]="20" />Findings &amp; Actions</button>
+    <button type="button" class="cp-tab" [class.active]="view() === 'status'" (click)="view.set('status')"><lucide-icon [img]="icons.ChartPie" [size]="20" />Compliance Status</button>
+    <button type="button" class="cp-tab" [class.active]="view() === 'reports'" (click)="view.set('reports')"><lucide-icon [img]="icons.FileText" [size]="20" />Reports &amp; Analytics</button>
+  </nav>
+
+  @switch (view()) {
+    @case ('main') {
+      <div class="cp-main">
+        <section class="card">
+          <div class="cp-toolbar">
+            <div class="search">
+              <input type="search" placeholder="Search by inspection no., asset, location..." [ngModel]="search()" (ngModelChange)="setFilter(search, $event)" aria-label="Search inspections" />
+              <lucide-icon [img]="icons.Search" [size]="18" />
+            </div>
+            <select class="cp-filter" aria-label="Type" [ngModel]="type()" (ngModelChange)="setFilter(type, $event)">
+              <option value="All">Type: All</option>
+              @for (t of types; track t) { <option [value]="t">{{ t }}</option> }
+            </select>
+            <select class="cp-filter" aria-label="Status" [ngModel]="status()" (ngModelChange)="setFilter(status, $event)">
+              <option value="All">Status: All</option>
+              @for (s of statuses; track s) { <option [value]="s">{{ s }}</option> }
+            </select>
+            <select class="cp-filter" aria-label="Location" [ngModel]="location()" (ngModelChange)="setFilter(location, $event)">
+              <option value="All">Location: All</option>
+              @for (l of locations; track l) { <option [value]="l">{{ l }}</option> }
+            </select>
+            <select class="cp-filter" aria-label="Inspector" [ngModel]="inspector()" (ngModelChange)="setFilter(inspector, $event)">
+              <option value="All">Inspector: All</option>
+              @for (p of inspectors; track p) { <option [value]="p">{{ p }}</option> }
+            </select>
+          </div>
+
+          <div class="table-scroll">
+            <table class="tbl cp-tbl">
+              <thead>
+                <tr>
+                  <th><input type="checkbox" aria-label="Select all on page" [checked]="allChecked()" (change)="toggleAll($any($event.target).checked)" /></th>
+                  <th>#</th><th>Inspection No.</th><th>Asset / Location</th><th>Inspection Type</th><th>Date</th><th>Compliance</th><th>Status</th><th><span class="sr-only">Actions</span></th>
+                </tr>
+              </thead>
+              <tbody>
+                @for (r of paged(); track r.id; let i = $index) {
+                  <tr class="clickable" [class.selected]="r.id === selectedId()" (click)="select(r)">
+                    <td (click)="$event.stopPropagation()"><input type="checkbox" [attr.aria-label]="'Select ' + r.id" [checked]="checked().has(r.id)" (change)="toggleCheck(r.id, $any($event.target).checked)" /></td>
+                    <td class="idx">{{ offset() + i + 1 }}</td>
+                    <td class="ref">{{ r.id }}</td>
+                    <td><span class="cp-desc"><cp-thumb [kind]="r.asset.kind" /><span class="cp-asset"><strong>{{ r.asset.code }}</strong>{{ r.asset.name }}</span></span></td>
+                    <td><span [class]="'pill pill--' + typeTone(r.type)">{{ r.type }}</span></td>
+                    <td class="nowrap">{{ isoLabel(r.actual ?? r.planned) }}</td>
+                    <td><cp-status [value]="r.compliance" /></td>
+                    <td><span [class]="'pill pill--' + statusTone(r.status)">{{ r.status }}</span></td>
+                    <td class="menu-cell" (click)="$event.stopPropagation()">
+                      <span class="cp-row-actions">
+                        <button type="button" class="icon-btn" [attr.aria-label]="'Edit ' + r.id" (click)="openEdit(r)"><lucide-icon [img]="icons.Pencil" [size]="17" /></button>
+                        <button type="button" class="icon-btn" [attr.aria-label]="'More actions for ' + r.id" (click)="menuId.set(menuId() === r.id ? null : r.id)"><lucide-icon [img]="icons.EllipsisVertical" [size]="18" /></button>
+                      </span>
+                      @if (menuId() === r.id) {
+                        <div class="menu">
+                          <button type="button" (click)="select(r, 'details')">View details</button>
+                          <button type="button" (click)="select(r, 'checklist')">Fill checklist</button>
+                          @if (r.compliance === 'Non-Compliant') { <button type="button" (click)="raiseCapa(r)">Raise corrective action</button> }
+                          @if (r.status !== 'Closed') { <button type="button" (click)="setStatus(r, 'Closed')">Close inspection</button> }
+                          <button type="button" class="c-bad" (click)="remove(r)">Delete</button>
+                        </div>
+                      }
+                    </td>
+                  </tr>
+                } @empty {
+                  <tr><td colspan="9" class="cp-empty">No inspections match the filters.</td></tr>
+                }
+              </tbody>
+            </table>
+          </div>
+          <cp-pager [total]="filtered().length" [(page)]="page" [(size)]="size" />
+        </section>
+
+        <section class="card cp-panel" aria-label="Inspection details">
+          @if (selected(); as r) {
+            <div class="cp-dhead">
+              <span class="ins-head-ico"><cp-thumb [kind]="r.asset.kind" /></span>
+              <div class="grow">
+                <h2>{{ r.id }} – {{ r.asset.name }} Inspection</h2>
+                <div class="cp-dmeta">
+                  <span>Asset: {{ r.asset.code }}</span><span class="sep">|</span><span>Type: {{ r.type }}</span><span class="sep">|</span><span>Location: {{ r.location }}</span>
+                </div>
+              </div>
+              <div class="cp-dhead-right">
+                <cp-status [value]="r.status" />
+                <button type="button" class="icon-btn" aria-label="Inspection menu" (click)="headMenu.set(!headMenu())"><lucide-icon [img]="icons.EllipsisVertical" [size]="20" /></button>
+                @if (headMenu()) {
+                  <div class="menu">
+                    <button type="button" (click)="openEdit(r)">Edit</button>
+                    @if (r.status !== 'Closed') { <button type="button" (click)="setStatus(r, 'Closed')">Close inspection</button> }
+                    @else { <button type="button" (click)="setStatus(r, 'In Progress')">Reopen</button> }
+                    <button type="button" class="c-bad" (click)="remove(r)">Delete</button>
+                  </div>
+                }
+              </div>
+            </div>
+
+            <div class="cp-dtabs" role="tablist">
+              @for (t of detailTabs; track t.key) {
+                <button type="button" role="tab" class="cp-dtab" [class.active]="detailTab() === t.key" [attr.aria-selected]="detailTab() === t.key" (click)="detailTab.set(t.key)">
+                  <lucide-icon [img]="t.icon" [size]="17" />{{ t.label }}
+                  @switch (t.key) {
+                    @case ('checklist') { ({{ counts().total }}) }
+                    @case ('findings') { ({{ counts().fail }}) }
+                    @case ('capa') { ({{ r.capas.length }}) }
+                  }
+                </button>
+              }
+            </div>
+
+            @switch (detailTab()) {
+              @case ('details') {
+                <div class="cp-detail-grid cp-box">
+                  <dl class="cp-kv">
+                    <dt>Inspection No.</dt><span class="colon">:</span><dd>{{ r.id }}</dd>
+                    <dt>Inspection Type</dt><span class="colon">:</span><dd>{{ r.type }} Inspection</dd>
+                    <dt>Asset</dt><span class="colon">:</span><dd>{{ r.asset.code }} ({{ r.asset.name }})</dd>
+                    <dt>Location</dt><span class="colon">:</span><dd>{{ r.location }}</dd>
+                    <dt>Planned Date</dt><span class="colon">:</span><dd>{{ isoLabel(r.planned) }}</dd>
+                    <dt>Actual Date</dt><span class="colon">:</span><dd>{{ isoLabel(r.actual) }}</dd>
+                    <dt>Inspector</dt><span class="colon">:</span><dd>{{ r.inspector }}</dd>
+                    <dt>Overall Result</dt><span class="colon">:</span><dd><cp-status [value]="r.compliance" /></dd>
+                  </dl>
+                  <div class="ins-pic">
+                    <cp-thumb [kind]="r.asset.kind" size="lg" />
+                    <button type="button" class="ins-expand" aria-label="Expand photo" (click)="expandPhoto(r)"><lucide-icon [img]="icons.Maximize2" [size]="16" /></button>
+                  </div>
+                </div>
+                <div class="cp-two">
+                  <div class="cp-box">
+                    <h3 class="cp-box-title">Compliance Summary</h3>
+                    <div class="ins-summary">
+                      <ra-donut-chart [slices]="summarySlices()" [centerValue]="compliancePct()" centerLabel="Compliant" [size]="130" [thickness]="22"
+                        legend="none" [showPercent]="false" ariaLabel="Checklist compliance" />
+                      <ul class="ins-legend">
+                        <li><lucide-icon class="t-good" [img]="icons.CircleCheck" [size]="17" /><span>Compliant</span><b>: {{ counts().pass }}</b></li>
+                        <li><lucide-icon class="t-bad" [img]="icons.CircleX" [size]="17" /><span>Non-Compliant</span><b>: {{ counts().fail }}</b></li>
+                        <li><i class="dot-na"></i><span>Not Applicable</span><b>: {{ counts().na }}</b></li>
+                        @if (counts().pending) { <li><i class="dot-pending"></i><span>Pending</span><b>: {{ counts().pending }}</b></li> }
+                      </ul>
+                    </div>
+                  </div>
+                  <div class="cp-box">
+                    <h3 class="cp-box-title">Next Actions</h3>
+                    <ul class="cp-checks">
+                      @for (a of nextActions(); track a.label) {
+                        <li><lucide-icon [class]="a.done ? 'tick' : 'tick-off'" [img]="icons.CircleCheck" [size]="18" />{{ a.label }}</li>
+                      }
+                    </ul>
+                  </div>
+                </div>
+              }
+              @case ('checklist') {
+                <div class="cp-box">
+                  <div class="between">
+                    <h3 class="cp-box-title">{{ r.type }} Inspection Checklist ({{ counts().total }})</h3>
+                    <span class="inline">
+                      <button type="button" class="btn btn-ghost btn-sm" (click)="markAll('Pass')">All Pass</button>
+                    </span>
+                  </div>
+                  <ol class="ins-checklist">
+                    @for (c of r.checklist; track c.item; let i = $index) {
+                      <li>
+                        <span class="grow">{{ c.item }}</span>
+                        <span class="cp-radios" role="radiogroup" [attr.aria-label]="c.item">
+                          @for (o of results; track o) {
+                            <label [class]="'res res--' + o.toLowerCase().replace('/', '')"><input type="radio" [name]="r.id + '-' + i" [checked]="draft[i] === o" (change)="draft[i] = o" />{{ o }}</label>
+                          }
+                        </span>
+                      </li>
+                    }
+                  </ol>
+                  <div class="cp-actions">
+                    <span class="muted grow">Result is worked out from the answers: any Fail → Non-Compliant; unanswered items → Partial.</span>
+                    <button type="button" class="btn btn-primary btn-sm" (click)="submitChecklist()">Submit Checklist</button>
+                  </div>
+                </div>
+              }
+              @case ('findings') {
+                <div class="cp-box">
+                  <h3 class="cp-box-title">Findings ({{ findings().length }})</h3>
+                  <ul class="cp-list">
+                    @for (f of findings(); track f.item) {
+                      <li><lucide-icon class="t-bad" [img]="icons.TriangleAlert" [size]="16" /><span class="grow">{{ f.item }}<span class="cell-sub">Failed during inspection {{ isoLabel(r.actual) }}</span></span></li>
+                    } @empty { <li class="muted">No findings – all assessed items passed.</li> }
+                  </ul>
+                  @if (findings().length) {
+                    <div class="cp-actions"><button type="button" class="btn btn-primary btn-sm" (click)="raiseCapa(r)">Raise Corrective Action</button></div>
+                  }
+                </div>
+              }
+              @case ('capa') {
+                <div class="cp-box">
+                  <h3 class="cp-box-title">Corrective Actions ({{ r.capas.length }})</h3>
+                  <ul class="cp-list">
+                    @for (c of r.capas; track c) {
+                      <li><lucide-icon [img]="icons.FilePen" [size]="16" /><span class="grow"><strong>{{ c }}</strong><span class="cell-sub">Raised from {{ r.id }} findings</span></span><cp-status value="In Progress" /></li>
+                    } @empty { <li class="muted">No corrective action required.</li> }
+                  </ul>
+                  <div class="cp-actions"><button type="button" class="btn btn-outline btn-sm" (click)="raiseCapa(r)"><lucide-icon [img]="icons.Plus" [size]="16" />Raise Corrective Action</button></div>
+                </div>
+              }
+              @case ('history') {
+                <div class="cp-box">
+                  <ul class="cp-list">
+                    @for (h of r.history; track $index) {
+                      <li><lucide-icon [img]="icons.History" [size]="16" /><span class="grow">{{ h.text }}<span class="cell-sub">{{ h.by }}</span></span><span class="muted nowrap">{{ h.at }}</span></li>
+                    }
+                  </ul>
+                </div>
+              }
+            }
+          } @else {
+            <p class="cp-empty">Select an inspection to see its details.</p>
+          }
+        </section>
+      </div>
+    }
+
+    @case ('plans') {
+      <mk-card title="Inspection Plans" [icon]="icons.CalendarDays" [note]="dueNote">
+        <div class="table-scroll">
+          <table class="tbl cp-tbl">
+            <thead><tr><th>Plan</th><th>Asset</th><th>Type</th><th>Frequency</th><th>Location</th><th>Inspector</th><th>Next Due</th><th>State</th><th></th></tr></thead>
+            <tbody>
+              @for (p of plans(); track p.id) {
+                <tr>
+                  <td class="ref">{{ p.id }}</td>
+                  <td><span class="cp-desc"><cp-thumb [kind]="p.asset.kind" /><span class="cp-asset"><strong>{{ p.asset.code }}</strong>{{ p.asset.name }}</span></span></td>
+                  <td><span [class]="'pill pill--' + typeTone(p.type)">{{ p.type }}</span></td>
+                  <td>{{ p.frequency }}</td><td class="nowrap">{{ p.location }}</td><td class="nowrap">{{ p.inspector }}</td>
+                  <td class="nowrap">{{ isoLabel(p.nextDue) }}</td>
+                  <td><span [class]="'pill pill--' + (p.state === 'Overdue' ? 'red' : p.state === 'Due Soon' ? 'amber' : 'purple')">{{ p.state }}</span></td>
+                  <td><button type="button" class="btn btn-ghost btn-sm" (click)="openCreate(p)">Schedule</button></td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      </mk-card>
+    }
+
+    @case ('checklists') {
+      <div class="ins-templates">
+        @for (t of templates(); track t.type) {
+          <section class="card">
+            <div class="between">
+              <h3 class="cp-box-title"><lucide-icon [img]="icons.ShieldCheck" [size]="18" />{{ t.name }}</h3>
+              <span [class]="'pill pill--' + typeTone(t.type)">{{ t.type }}</span>
+            </div>
+            <p class="muted">{{ t.items.length }} items · used in {{ t.used }} inspections</p>
+            <button type="button" class="btn btn-ghost btn-sm" [attr.aria-expanded]="openTemplate() === t.type" (click)="openTemplate.set(openTemplate() === t.type ? null : t.type)">
+              {{ openTemplate() === t.type ? 'Hide items' : 'View items' }}
+            </button>
+            @if (openTemplate() === t.type) {
+              <ol class="tpl-items">@for (i of t.items; track i) { <li>{{ i }}</li> }</ol>
+            }
+          </section>
+        }
+      </div>
+    }
+
+    @case ('findings') {
+      <mk-card title="Findings & Actions" [icon]="icons.CircleAlert" note="Inspections with failed checklist items">
+        <button card-actions type="button" class="btn btn-outline btn-sm" (click)="exportFindings()"><lucide-icon [img]="icons.Download" [size]="16" />Export</button>
+        <div class="table-scroll">
+          <table class="tbl cp-tbl">
+            <thead><tr><th>Inspection No.</th><th>Asset</th><th>Date</th><th>Findings</th><th>Corrective Action</th><th>Status</th><th></th></tr></thead>
+            <tbody>
+              @for (r of fPaged(); track r.id) {
+                <tr>
+                  <td class="ref">{{ r.id }}</td>
+                  <td><span class="cp-asset"><strong>{{ r.asset.code }}</strong>{{ r.asset.name }}</span></td>
+                  <td class="nowrap">{{ isoLabel(r.actual ?? r.planned) }}</td>
+                  <td>
+                    @for (c of r.checklist; track c.item) { @if (c.result === 'Fail') { <span class="cell-sub finding">{{ c.item }}</span> } }
+                  </td>
+                  <td>@if (r.capas.length) { <strong>{{ r.capas.join(', ') }}</strong> } @else {
+                    <button type="button" class="btn btn-ghost btn-sm" (click)="raiseCapa(r)">Raise CAPA</button> }</td>
+                  <td><span [class]="'pill pill--' + statusTone(r.status)">{{ r.status }}</span></td>
+                  <td><button type="button" class="btn btn-ghost btn-sm" (click)="openFromView(r, 'findings')">Open</button></td>
+                </tr>
+              } @empty { <tr><td colspan="7" class="cp-empty">No open findings.</td></tr> }
+            </tbody>
+          </table>
+        </div>
+        <cp-pager [total]="findingRows().length" [(page)]="fPage" [(size)]="fSize" />
+      </mk-card>
+    }
+
+    @case ('status') {
+      <div class="cp-split">
+        <mk-card title="Overall Compliance" [icon]="icons.ChartPie">
+          <ra-donut-chart [slices]="complianceSlices()" [centerValue]="overallRate()" centerLabel="Compliant" ariaLabel="Inspection compliance" />
+        </mk-card>
+        <div class="stack">
+          <mk-card title="Compliance by Inspection Type" [icon]="icons.ShieldCheck">
+            <div class="cp-bd cp-bd--head"><span>Type</span><span></span><span class="num">Total</span><span class="num">Compliant</span><span class="num">Rate</span></div>
+            @for (b of byType(); track b.name) {
+              <div class="cp-bd">
+                <button type="button" (click)="setFilter(type, b.name); view.set('main')">{{ b.name }}</button>
+                <div class="bar bar--green"><span [style.width.%]="b.rate"></span></div>
+                <span class="num">{{ b.total }}</span><span class="num">{{ b.closed }}</span><span class="num">{{ b.rate }}%</span>
+              </div>
+            }
+          </mk-card>
+          <mk-card title="Compliance by Location" [icon]="icons.ClipboardList">
+            <div class="cp-bd cp-bd--head"><span>Location</span><span></span><span class="num">Total</span><span class="num">Compliant</span><span class="num">Rate</span></div>
+            @for (b of byLocation(); track b.name) {
+              <div class="cp-bd">
+                <button type="button" (click)="setFilter(location, b.name); view.set('main')">{{ b.name }}</button>
+                <div class="bar bar--green"><span [style.width.%]="b.rate"></span></div>
+                <span class="num">{{ b.total }}</span><span class="num">{{ b.closed }}</span><span class="num">{{ b.rate }}%</span>
+              </div>
+            }
+          </mk-card>
+        </div>
+      </div>
+    }
+
+    @case ('reports') {
+      <div class="cp-split cp-split--wide">
+        <mk-card title="Inspections per Month" [icon]="icons.ChartColumn" note="Last 6 months, by result">
+          <ra-cartesian-chart [labels]="monthly().labels" [series]="monthly().series" kind="bar" [stacked]="true" [height]="260" ariaLabel="Inspections per month" />
+        </mk-card>
+        <mk-card title="Reports" [icon]="icons.FileText">
+          <ul class="cp-list">
+            <li><lucide-icon [img]="icons.FileText" [size]="16" /><span class="grow">Inspection register<span class="cell-sub">Records matching the list filters</span></span>
+              <button type="button" class="btn btn-outline btn-sm" (click)="exportCsv()"><lucide-icon [img]="icons.Download" [size]="16" />CSV</button></li>
+            <li><lucide-icon [img]="icons.FileText" [size]="16" /><span class="grow">Findings register<span class="cell-sub">Failed items and linked CAPA</span></span>
+              <button type="button" class="btn btn-outline btn-sm" (click)="exportFindings()"><lucide-icon [img]="icons.Download" [size]="16" />CSV</button></li>
+            <li><lucide-icon [img]="icons.FileText" [size]="16" /><span class="grow">Compliance by type<span class="cell-sub">Compliance rate per inspection type</span></span>
+              <button type="button" class="btn btn-outline btn-sm" (click)="exportByType()"><lucide-icon [img]="icons.Download" [size]="16" />CSV</button></li>
+          </ul>
+        </mk-card>
+      </div>
+    }
+  }
+</div>
+
+@if (drawerOpen()) {
+  <div class="backdrop" (click)="drawerOpen.set(false)"></div>
+  <aside class="drawer" role="dialog" aria-modal="true" [attr.aria-label]="editingId() ? 'Edit inspection' : 'Create inspection'">
+    <div class="drawer-head">
+      <h2 class="grow">{{ editingId() ? 'Edit ' + editingId() : 'Create Inspection' }}</h2>
+      <button type="button" class="icon-btn" aria-label="Close" (click)="drawerOpen.set(false)"><lucide-icon [img]="icons.X" [size]="20" /></button>
+    </div>
+    <div class="drawer-body">
+      <div class="form-grid">
+        <label class="field span-2"><span class="field-label">Asset <span class="req">*</span></span>
+          <select class="control" [(ngModel)]="form.assetCode">@for (a of assets; track a.code) { <option [value]="a.code">{{ a.code }} – {{ a.name }}</option> }</select></label>
+        <label class="field"><span class="field-label">Inspection Type</span>
+          <select class="control" [(ngModel)]="form.type">@for (t of types; track t) { <option [value]="t">{{ t }}</option> }</select></label>
+        <label class="field"><span class="field-label">Planned Date <span class="req">*</span></span>
+          <input type="date" class="control" [class.invalid]="submitted() && !form.planned" [(ngModel)]="form.planned" /></label>
+        <label class="field"><span class="field-label">Location</span>
+          <select class="control" [(ngModel)]="form.location">@for (l of locations; track l) { <option [value]="l">{{ l }}</option> }</select></label>
+        <label class="field"><span class="field-label">Inspector</span>
+          <select class="control" [(ngModel)]="form.inspector">@for (p of inspectors; track p) { <option [value]="p">{{ p }}</option> }</select></label>
+      </div>
+      <p class="muted">The {{ form.type }} inspection checklist is attached from the central checklist library.</p>
+      @if (submitted() && !form.planned) { <p class="alert">Choose a planned date.</p> }
+    </div>
+    <div class="drawer-foot">
+      <button type="button" class="btn btn-outline" (click)="drawerOpen.set(false)">Cancel</button>
+      <button type="button" class="btn btn-primary" (click)="save()">{{ editingId() ? 'Save Changes' : 'Create' }}</button>
+    </div>
+  </aside>
+}
+
+<mk-toast />

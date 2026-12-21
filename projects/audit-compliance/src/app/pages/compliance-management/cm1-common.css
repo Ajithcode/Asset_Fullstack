@@ -1,0 +1,199 @@
+/* Shared look of the cm1 Compliance Management pages (Regulatory Authority, Regulation / Standard, Certification) */
+
+/* KPI strip */
+.cm-kpis { display: grid; grid-template-columns: repeat(var(--n, 6), minmax(0, 1fr)); gap: 12px; }
+.cm-kpi { display: flex; align-items: center; gap: 14px; min-width: 0; padding: 12px 14px; background: #fff; border: 1px solid var(--mp-border); border-radius: 12px; box-shadow: 0 1px 2px rgba(28, 20, 66, 0.04); }
+.cm-kpi-icon { display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto; width: 54px; height: 54px; border-radius: 12px; }
+.cm-kpi-icon--purple { background: #efeaff; color: #5b3fd6; }
+.cm-kpi-icon--blue { background: #e7eeff; color: #3b5bdb; }
+.cm-kpi-icon--green { background: #e3f7ea; color: #16a34a; }
+.cm-kpi-icon--amber { background: #fff4d6; color: #e6a100; }
+.cm-kpi-icon--red { background: #fde6e6; color: #e02424; }
+.cm-kpi-text { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.cm-kpi-label { font-size: 13px; font-weight: 600; color: var(--mp-ink); }
+.cm-kpi-value { font-size: 25px; font-weight: 800; color: var(--mp-ink); line-height: 1.1; white-space: nowrap; }
+.cm-kpi-value small { margin-left: 6px; font-size: 15px; font-weight: 700; }
+
+/* Tab bars: filled purple active tab */
+.cm-tabs { display: flex; gap: 6px; overflow-x: auto; }
+.cm-tab { display: inline-flex; align-items: center; justify-content: center; gap: 8px; flex: 0 0 auto; padding: 11px 20px; border: 1px solid var(--mp-border); border-bottom: 0; border-radius: 10px 10px 0 0; background: #fff; font: inherit; font-size: 14px; font-weight: 600; color: #3f2bd1; cursor: pointer; white-space: nowrap; }
+.cm-tab:hover { background: var(--mp-accent-soft); }
+.cm-tab.active { background: var(--mp-accent); border-color: var(--mp-accent); color: #fff; }
+.cm-tabs--inner { border-bottom: 1px solid var(--mp-border); }
+.cm-tabs--inner .cm-tab { flex: 1 1 auto; padding: 9px 12px; font-size: 13px; border-radius: 8px 8px 0 0; }
+
+/* Status pill (with icon) */
+.cm-status { display: inline-flex; align-items: center; justify-content: center; gap: 5px; min-width: 74px; padding: 4px 10px; border-radius: 6px; border: 1px solid transparent; font-size: 12px; font-weight: 700; white-space: nowrap; }
+.cm-status--lg { padding: 6px 14px; font-size: 14.5px; border-radius: 7px; }
+.cm-status--green { background: #e3f6e8; color: #15803d; border-color: #c4ebd2; }
+.cm-status--amber { background: #fff1d0; color: #9a5b00; border-color: #f6dca2; }
+.cm-status--amber lucide-icon { color: #b45309; }
+.cm-status--red { background: #fde8e8; color: #dc2626; border-color: #f7c1c1; }
+.cm-status--blue { background: #e3ebff; color: #1d4ed8; border-color: #bccdfa; }
+.cm-status--purple { background: #ede7ff; color: #5b21b6; border-color: #d5c8fb; }
+.cm-status--grey { background: #f0eff4; color: #4b4862; border-color: #e2e0ea; }
+
+/* Category / type pills */
+.cat { display: inline-flex; align-items: center; padding: 4px 9px; border-radius: 5px; font-size: 12px; font-weight: 600; white-space: nowrap; }
+.cat--purple { background: #ece6ff; color: #5b21b6; }
+.cat--green { background: #e1f5e7; color: #166534; }
+.cat--amber { background: #ffefc7; color: #7c4a03; }
+.cat--red { background: #fde3e3; color: #c81e1e; }
+.cat--blue { background: #e3ebff; color: #1d4ed8; }
+.cat--teal { background: #dff5f2; color: #0f766e; }
+.cat--grey { background: #eeedf3; color: #4b4862; }
+
+/* Logo stand-ins */
+.cm-logo { display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto; width: var(--s, 38px); height: var(--s, 38px); border-radius: 10px; }
+.cm-logo b { font-weight: 900; letter-spacing: -0.02em; line-height: 1; }
+.cm-logo--round { border-radius: 50%; border: 2px solid currentColor; background: #fff !important; }
+.cm-logo--red { background: linear-gradient(160deg, #fff4e5, #fde2e2); color: #b42318; }
+.cm-logo--gold { background: linear-gradient(160deg, #fff8e1, #fde9b0); color: #a16207; }
+.cm-logo--blue { background: #eaf0ff; color: #1d4ed8; }
+.cm-logo--navy { background: #e8ecf8; color: #1e3a8a; }
+.cm-logo--green { background: #e6f7ea; color: #16a34a; }
+.cm-logo--teal { background: #e0f5f3; color: #0f766e; }
+.cm-logo--purple { background: #efeaff; color: #5b21b6; }
+.cm-logo--grey { background: #f0eff4; color: #4b4862; }
+
+/* Main grid: list (with tabs on top) + detail pane */
+.cm-grid { display: grid; grid-template-columns: minmax(0, 1.08fr) minmax(0, 1fr); gap: 16px; align-items: start; }
+.cm-list > .card { border-top-left-radius: 0; }
+.cm-list .toolbar { gap: 12px; }
+.cm-list .search input { padding: 0 36px 0 12px; height: 40px; }
+.cm-list .search lucide-icon { left: auto; right: 12px; top: 11px; color: #3f2bd1; }
+.cm-list .select-sm { height: 40px; min-width: 130px; padding: 0 10px; }
+.cm-select { position: relative; display: inline-flex; align-items: center; }
+.tbl td { padding: 10px 8px; }
+.tbl th { padding: 10px 8px; }
+.tbl .chk { width: 30px; }
+.tbl .idx { width: 22px; color: var(--mp-ink); }
+.code { font-weight: 600; color: var(--mp-ink); white-space: nowrap; }
+.name-cell { display: flex; align-items: center; gap: 10px; min-width: 170px; }
+.name-cell span { line-height: 1.3; color: var(--mp-ink); }
+.wrap-2 { min-width: 120px; max-width: 190px; line-height: 1.3; }
+.actions { display: inline-flex; align-items: center; gap: 2px; }
+.actions .icon-btn { color: #4a33e0; }
+.menu-cell { position: relative; width: auto; white-space: nowrap; }
+.menu { min-width: 180px; text-align: left; }
+
+/* Pager */
+.cm-pager { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding-top: 14px; font-size: 13.5px; color: var(--mp-ink); }
+.cm-pages { display: inline-flex; align-items: center; gap: 4px; }
+.cm-pg, .cm-pg-arrow { min-width: 30px; height: 30px; padding: 0 6px; border: 0; border-radius: 6px; background: transparent; font: inherit; font-size: 14px; color: var(--mp-ink); cursor: pointer; display: inline-flex; align-items: center; justify-content: center; }
+.cm-pg:hover, .cm-pg-arrow:hover:not(:disabled) { background: var(--mp-accent-soft); }
+.cm-pg.on { background: var(--mp-accent); color: #fff; font-weight: 700; }
+.cm-pg-arrow:disabled { opacity: 0.4; cursor: default; }
+.cm-pg-gap { padding: 0 4px; color: var(--mp-muted); }
+.cm-rpp { display: inline-flex; align-items: center; gap: 10px; }
+.cm-rpp .select-sm { height: 34px; min-width: 64px; }
+
+/* Detail pane */
+.dp { display: flex; flex-direction: column; gap: 14px; }
+.dp-head { display: flex; align-items: center; gap: 14px; }
+.dp-head h2 { margin: 0; font-size: 19px; font-weight: 800; color: var(--mp-ink); line-height: 1.25; }
+.dp-head p { margin: 4px 0 0; font-size: 13.5px; color: var(--mp-ink); line-height: 1.35; }
+.dp-head .menu-cell { align-self: flex-start; }
+.dp-head .menu { top: 36px; right: 0; }
+.dp-body { display: flex; flex-direction: column; gap: 14px; }
+.box { padding: 12px 14px; border: 1px solid var(--mp-border); border-radius: 10px; background: #fff; min-width: 0; }
+.box--soft { background: #faf9fd; }
+.box-title { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 0 0 10px; font-size: 15px; font-weight: 800; color: var(--mp-ink); }
+.box-title > span { display: inline-flex; align-items: center; gap: 8px; }
+.box-title lucide-icon { color: var(--mp-accent); }
+.box p { margin: 0; font-size: 13px; line-height: 1.45; color: var(--mp-ink); }
+.dp-2 { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 12px; }
+.dp-2--even { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+
+/* Key : value rows */
+.kvc { display: grid; grid-template-columns: max-content 10px minmax(0, 1fr); gap: 8px 10px; margin: 0; font-size: 13px; align-items: baseline; }
+.kvc dt { color: var(--mp-ink); font-weight: 500; }
+.kvc .sep { color: var(--mp-ink); }
+.kvc dd { margin: 0; color: var(--mp-ink); font-weight: 500; min-width: 0; overflow-wrap: break-word; }
+.ext { display: inline-flex; align-items: center; gap: 6px; color: var(--mp-accent); font-weight: 600; text-decoration: underline; }
+
+.hl { display: inline-block; padding: 3px 10px; border-radius: 5px; font-weight: 700; }
+.hl--green { background: #dcf5e4; color: #15803d; }
+.hl--amber { background: #fff1d0; color: #9a5b00; }
+.hl--red { background: #fde3e3; color: #b91c1c; }
+.hl--grey { background: #eeedf3; color: #3f3c55; }
+
+.mini-tbl { width: 100%; border-collapse: collapse; font-size: 13px; }
+.mini-tbl th { padding: 7px 8px; text-align: left; font-weight: 700; color: var(--mp-ink); background: #f6f4fc; }
+.mini-tbl td { padding: 7px 8px; border-bottom: 1px solid #f0eef6; color: var(--mp-ink); }
+.mini-tbl tr:last-child td { border-bottom: 0; }
+
+.contacts { display: flex; flex-direction: column; gap: 12px; margin: 0; padding: 0; list-style: none; font-size: 13px; }
+.contacts li { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 10px; align-items: center; }
+.contacts .av { display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 30px; border-radius: 50%; background: var(--mp-accent-soft); color: var(--mp-accent); }
+.contacts strong { display: block; color: var(--mp-ink); }
+
+/* Simple secondary views */
+.sec-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-bottom: 12px; }
+.sec-head h3 { margin: 0; font-size: 15px; font-weight: 800; color: var(--mp-ink); }
+.cal { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
+.cal-month { padding: 10px; border: 1px solid var(--mp-border); border-radius: 10px; background: #fff; }
+.cal-month h4 { margin: 0 0 8px; font-size: 13px; color: #3f2bd1; }
+.cal-month ul { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 6px; font-size: 12px; }
+.cal-month li { padding: 5px 7px; border-radius: 6px; background: #f6f4fc; color: var(--mp-ink); cursor: pointer; }
+.cal-month li:hover { background: var(--mp-accent-soft); }
+.cal-month .empty-m { color: var(--mp-muted); background: none; cursor: default; }
+
+.grp-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 12px; }
+.grp { display: flex; flex-direction: column; gap: 6px; padding: 12px; border: 1px solid var(--mp-border); border-radius: 10px; background: #fff; text-align: left; font: inherit; cursor: pointer; }
+.grp:hover { border-color: var(--mp-accent-border); }
+.grp strong { font-size: 14px; color: var(--mp-ink); }
+.grp .big { font-size: 22px; font-weight: 800; color: #3f2bd1; }
+
+/* Modal */
+.cm-modal { position: fixed; top: 50%; left: 50%; z-index: 3001; display: flex; flex-direction: column; max-height: calc(100vh - 48px); transform: translate(-50%, -50%); background: #fff; border-radius: 14px; box-shadow: 0 16px 48px rgba(0, 0, 0, 0.2); }
+.cm-modal-body { flex: 1; overflow-y: auto; padding: 18px 20px; display: flex; flex-direction: column; gap: 14px; }
+.settings-list { display: flex; flex-direction: column; gap: 12px; }
+
+@media (max-width: 1440px) {
+  .cm-kpi-value { font-size: 22px; }
+  .cm-kpi-icon { width: 46px; height: 46px; }
+}
+@media (max-width: 1360px) {
+  .cm-kpis { grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); }
+  .cm-grid { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 700px) {
+  .dp-2, .dp-2--even { grid-template-columns: minmax(0, 1fr); }
+  .dp-head { flex-wrap: wrap; }
+}
+
+/* Figure + unit / percentage: the small part moves under the number when the card is narrow, instead of running
+   out of the card */
+.cm-kpi-value { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 4px; white-space: normal; }
+.cm-kpi-value small, .cm-kpi-value span { white-space: nowrap; }
+
+/*
+ * Summary cards: same as every Audit & Compliance card (solid icon tile via the app-wide rule, 46px tile with a
+ * 22px icon, 22px figure) and one row of equal cards that wraps evenly only when there's no room.
+ */
+.cm-kpis { grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); }
+.cm-kpi { gap: 12px; padding: 12px 14px; }
+.cm-kpi-icon { width: 46px; height: 46px; }
+.cm-kpi-icon svg { width: 22px; height: 22px; }
+.cm-kpi-label { font-size: 12.5px; line-height: 1.3; }
+.cm-kpi-value { font-size: 22px; }
+.cm-kpi-value small { margin-left: 0; font-size: 13px; }
+.cm-kpi-text { flex: 1 1 auto; }
+
+/*
+ * Detail panel: its inner boxes (details + Description, Key Contacts + …) go one under the other, full width,
+ * whenever the panel itself is narrow — side by side squeezed their text into one-word columns.
+ */
+.dp { container: cm-dp / inline-size; }
+@container cm-dp (max-width: 760px) {
+  .dp-2, .dp-2--even { grid-template-columns: minmax(0, 1fr); }
+}
+/* Contact rows: name + e-mail on one line block, phone underneath when there isn't room beside it */
+.contacts li { grid-template-columns: auto minmax(0, 1fr); }
+.contacts li > .nowrap { grid-column: 2; }
+@container cm-dp (min-width: 520px) {
+  .contacts li { grid-template-columns: auto minmax(0, 1fr) auto; }
+  .contacts li > .nowrap { grid-column: auto; }
+}
+.kvc dd { overflow-wrap: break-word; }

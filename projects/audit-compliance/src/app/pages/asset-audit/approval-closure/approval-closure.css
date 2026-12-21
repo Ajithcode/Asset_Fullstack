@@ -1,0 +1,67 @@
+/* Approval / Closure page */
+
+/* Closure Status KPI: value in green like the design (red when rejected) */
+:host ::ng-deep .ac-kpis .kpi:last-child .kpi-value { color: #16a34a; font-size: 19px; }
+:host ::ng-deep .ac-kpis.is-rejected .kpi:last-child .kpi-value { color: #dc2626; }
+:host ::ng-deep .ac-kpis .kpi:first-child .kpi-value { font-size: 19px; }
+
+/* Stage bar with chevron-shaped steps */
+.steps { display: flex; gap: 0; overflow-x: auto; max-width: 1060px; }
+.step { flex: 1 1 0; display: inline-flex; align-items: center; justify-content: center; gap: 9px; min-width: 190px; height: 44px; padding: 0 28px; margin-right: -6px;
+  background: #ece7fd; color: var(--mp-accent); font-size: 14.5px; font-weight: 700; text-decoration: none; white-space: nowrap;
+  clip-path: polygon(0 0, calc(100% - 16px) 0, 100% 50%, calc(100% - 16px) 100%, 0 100%, 16px 50%); }
+.step:first-child { clip-path: polygon(0 0, calc(100% - 16px) 0, 100% 50%, calc(100% - 16px) 100%, 0 100%); border-radius: 8px 0 0 8px; }
+.step.done:hover { background: #ddd3fb; }
+.step.done lucide-icon { color: var(--mp-accent); }
+.step.current { background: var(--mp-accent); color: #fff; }
+.step-no { display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; border-radius: 50%; background: #fff; color: var(--mp-accent); font-size: 12.5px; font-weight: 800; }
+
+.list-col { display: flex; flex-direction: column; min-width: 0; }
+.list-card { border-top-left-radius: 0; border-top-right-radius: 0; border-top: 0; }
+
+/* Search with the icon on the right */
+.search--right input { padding: 0 36px 0 12px; height: 40px; }
+.search--right lucide-icon { left: auto; right: 12px; top: 11px; color: var(--mp-accent); }
+.toolbar .select-sm { height: 40px; min-width: 150px; }
+
+.bulk { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; padding: 8px 12px; border-radius: 8px; background: var(--mp-accent-soft); font-size: 13px; }
+
+.var-tbl th { background: #fff; border-bottom: 1px solid var(--mp-border); }
+.var-tbl td { padding: 10px 8px; }
+.asset { display: inline-flex; align-items: center; gap: 12px; min-width: 170px; }
+.asset-ic { color: #374151; flex: 0 0 auto; }
+.var-tag { min-width: 96px; max-width: 110px; }
+.remark { min-width: 150px; max-width: 200px; white-space: pre-line; }
+.act-select { height: 34px; min-width: 140px; font-weight: 600; }
+.status lucide-icon { flex: 0 0 auto; }
+
+.side-title { font-size: 17px; }
+.side-title lucide-icon { color: var(--mp-accent); }
+
+/* Closure summary: donut + legend */
+.summary { display: flex; align-items: center; gap: 22px; flex-wrap: wrap; padding-bottom: 14px; border-bottom: 1px solid var(--mp-border); }
+.sum-legend { flex: 1 1 210px; display: flex; flex-direction: column; gap: 10px; margin: 0; padding: 0; list-style: none; font-size: 13px; }
+.sum-legend li { display: grid; grid-template-columns: 14px minmax(0, 1fr) 10px auto; align-items: center; gap: 8px; }
+.sum-legend i, .dot { display: inline-block; width: 12px; height: 12px; border-radius: 50%; }
+.dot { margin-right: 8px; vertical-align: -1px; }
+.sum-legend b { text-align: right; white-space: nowrap; }
+
+.closure { display: flex; flex-direction: column; gap: 10px; padding-top: 14px; }
+.radios { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.radio { display: flex; align-items: flex-start; gap: 8px; padding: 8px 10px; border: 1px solid var(--mp-control); border-radius: 8px; cursor: pointer; font-size: 12.5px; }
+.radio input { margin: 2px 0 0; accent-color: var(--mp-accent); }
+.radio span { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.radio small { font-size: 10.5px; color: var(--mp-muted); }
+.radio.on { border-color: var(--mp-accent); background: var(--mp-accent-soft); }
+.opt { font-weight: 500; color: var(--mp-muted); }
+.closure-actions { display: flex; justify-content: center; gap: 12px; margin-top: 4px; flex-wrap: wrap; }
+.closure-actions .btn-primary { min-width: 220px; }
+.closure-actions .btn-accent-outline { min-width: 100px; }
+.note { margin: 0; }
+
+@media (max-width: 1400px) {
+  .radios { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 1180px) {
+  .radios { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}

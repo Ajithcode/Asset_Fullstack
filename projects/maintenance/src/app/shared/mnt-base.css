@@ -51,8 +51,8 @@
 /* ===== Buttons ===== */
 .btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; height: 40px; padding: 0 18px; border-radius: 8px; border: 1px solid transparent; font: inherit; font-size: 0.844rem; font-weight: 600; cursor: pointer; white-space: nowrap; text-decoration: none; }
 .btn:disabled { opacity: 0.55; cursor: not-allowed; }
-.btn-primary { background: var(--mp-accent); color: #fff; }
-.btn-primary:hover:not(:disabled) { background: var(--mp-accent-hover); }
+.btn-primary { background: #4f2bd8; color: #fff; }
+.btn-primary:hover:not(:disabled) { background: #4122b8; }
 .btn-outline { background: #fff; border-color: var(--mp-control); color: var(--mp-ink); }
 .btn-outline:hover:not(:disabled) { border-color: var(--mp-accent-border); }
 .btn-accent-outline { background: #fff; border-color: var(--mp-accent); color: var(--mp-accent); }

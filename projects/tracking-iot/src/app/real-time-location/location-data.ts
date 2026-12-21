@@ -1,8 +1,11 @@
 /**
- * Indoor real-time location: floor plan geometry (walls, zones, racks, gateways) as geo-referenced GeoJSON (WGS84),
- * tracked assets and location events. Empty until loaded from the API. Zone membership is always computed with
+ * DEMO MODE: indoor real-time location for Riverside Plant, Level 1. The floor plan, zones, gateways, featured assets
+ * and the forklift's route come from facility-level1.geo.json (geo-referenced, WGS84). The other tracked assets of the
+ * site come from the shared sample register and are placed inside the zone of their sample zone. Zone membership is always computed with
  * point-in-polygon against the GeoJSON, so zone names, events and boundary distances agree with the map.
  */
+import { SAMPLE_ASSETS, mockOnly } from 'shared-ui';
+import FACILITY from './facility-level1.geo.json';
 
 export type LngLat = [number, number];
 export type AssetState = 'moving' | 'stationary' | 'stale' | 'offline' | 'breach';
@@ -46,27 +49,21 @@ export interface TrackedAsset {
   path: LngLat[] | null;
 }
 
-/** Event types the Location Events API accepts. */
-export type LocEventType = 'Entered Zone' | 'Departed Zone' | 'Geofence Alert' | 'Dwell Exceeded';
-
 export interface LocEvent {
-  /** Event id, e.g. LE000001. */
-  id: string;
   at: number;
   assetId: string;
   assetName: string;
-  /** One of LocEventType (older records may hold other text). */
-  event: string;
+  event: 'Entered Zone' | 'Departed Zone' | 'Geofence Alert' | 'Signal Lost' | 'Stale Location';
   zone: string;
   details: string;
 }
 
-/** Floor plan of the current level as GeoJSON (empty until loaded). */
-export const FACILITY_GEO: { type: 'FeatureCollection'; name: string; features: FacilityFeature[] } = { type: 'FeatureCollection', name: '', features: [] };
-/** Site whose floor plan is shown (empty until loaded). */
-export const SITE = '';
-/** Levels of the site; `mapped` = has a floor plan for location tracking (empty until loaded). */
-export const LEVELS: { id: string; name: string; mapped: boolean }[] = [];
+export const FACILITY_GEO = FACILITY as unknown as { type: 'FeatureCollection'; name: string; features: FacilityFeature[] };
+export const SITE = 'Riverside Plant';
+export const LEVELS = [
+  { id: 'L1', name: 'Level 1 – Production & Warehouse', mapped: true },
+  { id: 'L2', name: 'Level 2 – Offices & Mezzanine', mapped: false },
+];
 
 // ===== geometry =====
 
@@ -102,6 +99,11 @@ export function distanceM(a: { lng: number; lat: number }, b: { lng: number; lat
   return Math.hypot((a.lng - b.lng) * mLng(a.lat), (a.lat - b.lat) * M_LAT);
 }
 
+/** Offsets a point by metres east / north. */
+function offset(lng: number, lat: number, eastM: number, northM: number): LngLat {
+  return [lng + eastM / mLng(lat), lat + northM / M_LAT];
+}
+
 const ringOf = (f: FacilityFeature) => (f.geometry.coordinates as LngLat[][])[0];
 
 export const ZONES: Zone[] = FACILITY_GEO.features
@@ -112,26 +114,7 @@ export const ZONES: Zone[] = FACILITY_GEO.features
   }));
 
 const AISLES = FACILITY_GEO.features.filter((f) => f.properties.kind === 'aisle').map((f) => ({ name: String(f.properties.name), ring: ringOf(f) }));
-export const RESTRICTED: Zone | null = ZONES.find((z) => z.restricted) ?? null;
-
-/** Ids of zones that came from the Geofences API (prefixed so they never clash with floor-plan ids). */
-export const GEOFENCE_PREFIX = 'gf:';
-
-/** Replaces the geofence zones in ZONES (floor-plan zones are kept), so zone look-ups include them. */
-export function setGeofenceZones(zones: Zone[]): void {
-  for (let i = ZONES.length - 1; i >= 0; i--) if (ZONES[i].id.startsWith(GEOFENCE_PREFIX)) ZONES.splice(i, 1);
-  ZONES.push(...zones);
-}
-
-/** Ring approximating a circle of `radiusM` metres around a centre (for circular geofences). */
-export function circleRing(lng: number, lat: number, radiusM: number, steps = 48): LngLat[] {
-  const ring: LngLat[] = [];
-  for (let i = 0; i <= steps; i++) {
-    const a = (i / steps) * 2 * Math.PI;
-    ring.push([lng + (radiusM * Math.cos(a)) / mLng(lat), lat + (radiusM * Math.sin(a)) / M_LAT]);
-  }
-  return ring;
-}
+export const RESTRICTED = ZONES.find((z) => z.restricted)!;
 
 export function zoneAt(lng: number, lat: number): Zone | null {
   return ZONES.find((z) => inRing(lng, lat, z.ring)) ?? null;
@@ -167,10 +150,81 @@ export function pathLength(path: LngLat[]): number {
   return total;
 }
 
+export const ROUTE_FL008 = FACILITY_GEO.features.find((f) => f.properties.kind === 'route')!.geometry.coordinates as LngLat[];
+export const HISTORY_FL008 = FACILITY_GEO.features.find((f) => f.properties.kind === 'history')!.geometry.coordinates as LngLat[];
+
 // ===== assets =====
 
-/** Tracked assets on this level (empty until loaded). */
-export const ASSETS: TrackedAsset[] = [];
+function mulberry32(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+/** Random point inside a zone, kept 1 m from its edges. */
+function pointIn(zone: Zone, rng: () => number): LngLat {
+  const xs = zone.ring.map((p) => p[0]);
+  const ys = zone.ring.map((p) => p[1]);
+  const lat = (Math.min(...ys) + Math.max(...ys)) / 2;
+  const padX = 1 / mLng(lat), padY = 1 / M_LAT;
+  const x1 = Math.min(...xs) + padX, x2 = Math.max(...xs) - padX, y1 = Math.min(...ys) + padY, y2 = Math.max(...ys) - padY;
+  return [x1 + rng() * (x2 - x1), y1 + rng() * (y2 - y1)];
+}
+
+/** Zone of the Level 1 plan that each sample zone maps to. */
+const ZONE_OF: Record<string, string> = { 'Zone A': 'warehouse-a', 'Zone B': 'loading-bay', 'Zone C': 'maintenance', 'Zone D': 'production' };
+
+function build(): TrackedAsset[] {
+  const rng = mulberry32(238_421);
+  const zoneById = (id: string) => ZONES.find((z) => z.id === id)!;
+  const list: TrackedAsset[] = [];
+
+  // featured assets come straight from the GeoJSON (ids are AST tags of the shared sample register)
+  const SEEN: Record<string, number> = { 'AST-0012': 8, 'AST-0025': 12, 'AST-0001': 18, 'AST-0018': 25, 'AST-0020': 10 };
+  for (const f of FACILITY_GEO.features.filter((x) => x.properties.kind === 'asset')) {
+    const [lng, lat] = f.geometry.coordinates as LngLat;
+    const p = f.properties;
+    list.push({
+      id: p.id, name: String(p.name), type: String(p['type']), state: p['state'] as AssetState, lng, lat, device: String(p['device']), source: String(p['source']),
+      accuracy: Number(p['accuracy']), seenSec: SEEN[p.id] ?? 10, speed: p.id === 'AST-0012' ? 1.4 : 0, featured: true, path: null,
+    });
+  }
+
+  // the other tracked assets of Riverside Plant (shared sample register, assets with an IoT tag): moving, idle or offline as their tag reports
+  const used = new Set(list.map((a) => a.id));
+  let serial = 0;
+  for (const asset of SAMPLE_ASSETS.filter((x) => x.device && x.siteId === 'site-01' && !used.has(x.tag))) {
+    const net = asset.device!.network;
+    const state: AssetState = net === 'Offline' ? 'offline' : net === 'Idle' ? 'stale' : serial % 2 === 0 ? 'moving' : 'stationary';
+    const zone = zoneById(ZONE_OF[asset.zone] ?? 'warehouse-a');
+    let [lng, lat] = pointIn(zone, rng);
+    let path: LngLat[] | null = null;
+    if (state === 'moving') {
+      const len = 6 + rng() * 14;
+      const vertical = zone.id === 'warehouse-a';
+      const end = vertical ? offset(lng, lat, 0, rng() < 0.5 ? len : -len) : offset(lng, lat, rng() < 0.5 ? len : -len, 0);
+      const endZone = zoneAt(end[0], end[1]);
+      path = endZone?.id === zone.id ? [[lng, lat], end] : [[lng, lat], offset(lng, lat, 0, 0.5)];
+    }
+    serial++;
+    list.push({
+      id: asset.tag, name: asset.name, type: asset.type === 'Pallet Jack' ? 'Pallet Jack' : asset.type, state, lng, lat,
+      device: asset.device!.tagId, source: 'BLE',
+      accuracy: Math.round((1.6 + rng() * 3.8) * 10) / 10,
+      seenSec: state === 'moving' ? 1 + Math.floor(rng() * 9) : state === 'stationary' ? 5 + Math.floor(rng() * 55) : state === 'stale' ? 180 + Math.floor(rng() * 2200) : 3600 * (2 + Math.floor(rng() * 20)),
+      speed: state === 'moving' ? Math.round((0.5 + rng() * 1.2) * 10) / 10 : 0,
+      featured: false, path,
+    });
+  }
+  return list;
+}
+
+export const ASSETS: TrackedAsset[] = mockOnly(build, []);
 
 /** Assets whose location raises an alert: inside / near the restricted zone, stale fixes or lost signal. */
 export function isAlert(a: TrackedAsset): boolean {
@@ -179,4 +233,43 @@ export function isAlert(a: TrackedAsset): boolean {
 
 export function isLowConfidence(a: TrackedAsset): boolean {
   return a.accuracy >= 8;
+}
+
+// ===== events =====
+
+export function buildEvents(now: number): LocEvent[] {
+  const rng = mulberry32(51_204);
+  const tc = ASSETS.find((a) => a.id === 'AST-0018');
+  if (!tc) return [];
+  const dTc = distToRingM(tc.lng, tc.lat, RESTRICTED.ring);
+  const ev: LocEvent[] = [
+    { at: now - 66_000, assetId: 'AST-0012', assetName: 'Electric Forklift 2 Ton', event: 'Entered Zone', zone: 'Warehouse A', details: 'Entered Warehouse A from Main Corridor' },
+    { at: now - 255_000, assetId: 'AST-0012', assetName: 'Electric Forklift 2 Ton', event: 'Departed Zone', zone: 'Charging Zone', details: 'Departed Charging Zone (dwell time 18 min)' },
+    { at: now - 457_000, assetId: 'AST-0018', assetName: 'Platform Trolley', event: 'Geofence Alert', zone: 'Restricted Zone', details: `Asset within ${Math.max(1, Math.round(dTc))} m of Restricted Zone boundary` },
+  ];
+  let t = now - 520_000;
+  for (const a of ASSETS.filter((x) => !x.featured && x.state !== 'stationary')) {
+    t -= 40_000 + Math.floor(rng() * 160_000);
+    const z = zoneAt(a.lng, a.lat)?.name ?? 'Outside zones';
+    if (a.state === 'breach') ev.push({ at: t, assetId: a.id, assetName: a.name, event: 'Geofence Alert', zone: z, details: `Entered Restricted Zone (${Math.round(distToRingM(a.lng, a.lat, RESTRICTED.ring) * 10) / 10} m inside boundary)` });
+    else if (a.state === 'offline') ev.push({ at: now - a.seenSec * 1000, assetId: a.id, assetName: a.name, event: 'Signal Lost', zone: z, details: `No location fix from ${a.device}` });
+    else if (a.state === 'stale') ev.push({ at: now - a.seenSec * 1000, assetId: a.id, assetName: a.name, event: 'Stale Location', zone: z, details: 'Last fix older than 2 min' });
+    else if (rng() < 0.45) ev.push({ at: t, assetId: a.id, assetName: a.name, event: rng() < 0.6 ? 'Entered Zone' : 'Departed Zone', zone: z, details: `${a.source} fix, accuracy ${a.accuracy} m` });
+  }
+  return ev.sort((a, b) => b.at - a.at);
+}
+
+/** AST-0012 positions over the last 30 minutes (5 min apart), from its recorded run (charging → corridor → Aisle 04). */
+export function trailFL008(now: number): { at: number; lng: number; lat: number; place: string }[] {
+  const total = pathLength(HISTORY_FL008);
+  // charged until 4 min 15 s ago, then drove the recorded path at 1.4 m/s
+  const departed = now - 255_000;
+  const out: { at: number; lng: number; lat: number; place: string }[] = [];
+  for (let k = 6; k >= 0; k--) {
+    const at = now - k * 300_000;
+    const along = at <= departed ? 0 : Math.min(total, ((at - departed) / 1000) * 1.4);
+    const [lng, lat] = pointAlong(HISTORY_FL008, along);
+    out.push({ at, lng, lat, place: placeOf(lng, lat) });
+  }
+  return out;
 }

@@ -1,4 +1,4 @@
-import { Component, HostListener, OnDestroy, OnInit, inject } from '@angular/core';
+import { Component, HostListener, OnDestroy, OnInit, effect, inject, untracked } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
@@ -43,6 +43,7 @@ import {
   Wrench,
   X,
 } from 'lucide-angular';
+import { DateScopeService, SiteScopeService } from 'shared-ui';
 import { apiErrorMessage } from '../shared/tracking-api';
 import {
   DEVICES, Device, DeviceKind, HISTORY, HistoryEntry, KIND_LABELS, MAINT_TYPES, MaintType, PLANS, PRIORITIES, Plan, Priority, REQUESTS, ReqStatus,
@@ -152,6 +153,31 @@ export class DeviceMaintenance implements OnInit, OnDestroy {
   private assignees: Assignee[] = [];
   private defaultType = '';
   private defaultPriority = '';
+  /** Site chosen in the header: jobs, requests, history, calendar and KPIs show only its devices' work. */
+  private readonly siteScope = inject(SiteScopeService);
+  /** Date range chosen in the header: service requests (by created date) and service history (by completion date) are limited to it. */
+  private readonly dateScope = inject(DateScopeService);
+
+  /** Device at the header's site; one with no site stays visible. The site code names the common site best. */
+  private inScope(deviceId: string): boolean {
+    if (this.siteScope.isAll()) return true;
+    const d = this.device(deviceId);
+    const site = d.siteId || d.site;
+    return !site || this.siteScope.matches(site);
+  }
+
+  constructor() {
+    // Header site changed: first pages, close a device outside the site
+    effect(() => {
+      this.siteScope.selected();
+      this.dateScope.value();
+      untracked(() => {
+        this.page = this.rPage = this.hPage = 0;
+        if (this.hDevice && !this.inScope(this.hDevice)) this.hDevice = '';
+        if (this.selectedId && !this.inScope(this.selectedId)) this.selectedId = null;
+      });
+    });
+  }
 
   ngOnInit(): void {
     this.loadOptions();
@@ -387,7 +413,7 @@ export class DeviceMaintenance implements OnInit, OnDestroy {
   }
 
   private get openTasks(): Task[] {
-    return TASKS.filter((t) => t.stage !== 'completed');
+    return TASKS.filter((t) => t.stage !== 'completed' && this.inScope(t.deviceId));
   }
 
   /** Text of the overview table's empty row while loading or after a failed load. */
@@ -403,10 +429,10 @@ export class DeviceMaintenance implements OnInit, OnDestroy {
   get kpis() {
     const open = this.openTasks;
     const due = new Set(open.filter((t) => daysFromToday(t.due) <= 30).map((t) => t.deviceId)).size;
-    const openReq = REQUESTS.filter((r) => this.isOpenReq(r)).length;
+    const openReq = REQUESTS.filter((r) => this.isOpenReq(r) && this.inScope(r.deviceId) && this.dateScope.matches(r.created)).length;
     const overdue = open.filter((t) => this.status(t) === 'Overdue').length;
     const month = todayIso().slice(0, 7);
-    const completed = HISTORY.filter((h) => h.date.startsWith(month)).length;
+    const completed = HISTORY.filter((h) => h.date.startsWith(month) && this.inScope(h.deviceId) && this.dateScope.matches(h.date)).length;
     return { due, open: openReq, overdue, completed };
   }
 
@@ -428,6 +454,7 @@ export class DeviceMaintenance implements OnInit, OnDestroy {
   get rows(): Task[] {
     const q = this.search.trim().toLowerCase();
     const rows = TASKS.filter((t) => {
+      if (!this.inScope(t.deviceId)) return false;
       const d = this.device(t.deviceId);
       if (q && !`${t.id} ${d.id} ${d.name} ${d.model} ${d.asset?.id ?? ''} ${d.asset?.name ?? ''} ${t.assignee}`.toLowerCase().includes(q)) return false;
       if (this.fSite && d.site !== this.fSite) return false;
@@ -695,6 +722,8 @@ export class DeviceMaintenance implements OnInit, OnDestroy {
   get requestRows(): ServiceRequest[] {
     const q = this.rSearch.trim().toLowerCase();
     return REQUESTS.filter((r) => {
+      if (!this.inScope(r.deviceId)) return false;
+      if (!this.dateScope.matches(r.created)) return false; // header date range
       if (this.rStatus === 'active' && !this.isOpenReq(r)) return false;
       if (this.rStatus && this.rStatus !== 'active' && this.rStatus !== 'all' && r.status !== this.rStatus) return false;
       if (this.rPriority && r.priority !== this.rPriority) return false;
@@ -745,7 +774,7 @@ export class DeviceMaintenance implements OnInit, OnDestroy {
   // ===== Plans tab =====
 
   devicesCovered(p: Plan): number {
-    return DEVICES.filter((d) => d.kind === p.kind).length;
+    return DEVICES.filter((d) => d.kind === p.kind && this.inScope(d.id)).length;
   }
 
   nextDueOf(p: Plan): string {
@@ -770,6 +799,8 @@ export class DeviceMaintenance implements OnInit, OnDestroy {
     const month = todayIso().slice(0, 7);
     const span = this.hRange === '90' ? 90 : this.hRange === '365' ? 365 : 0;
     return HISTORY.filter((h) => {
+      if (!this.inScope(h.deviceId)) return false;
+      if (!this.dateScope.matches(h.date)) return false; // header date range
       if (this.hDevice && h.deviceId !== this.hDevice) return false;
       if (this.hType && h.title !== this.hType) return false;
       if (this.hRange === 'month' && !h.date.startsWith(month)) return false;

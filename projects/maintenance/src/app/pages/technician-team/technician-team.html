@@ -1,0 +1,286 @@
+<div class="mk">
+  <mk-page-head [crumbs]="crumbs" title="Technician & Team Management" [icon]="pageIcon"
+    subtitle="Manage technicians, teams, skills, certifications, availability, and work assignment.">
+    <button type="button" class="btn btn-primary" (click)="open('tech')"><lucide-icon [img]="icons.Plus" [size]="18" />Add Technician</button>
+    <button type="button" class="btn btn-accent-outline" (click)="open('team')"><lucide-icon [img]="icons.Plus" [size]="18" />Create Team</button>
+    <button type="button" class="btn btn-accent-outline" (click)="fileInput.click()"><lucide-icon [img]="icons.Upload" [size]="18" />Import</button>
+    <input #fileInput type="file" accept=".csv,text/csv" hidden (change)="importCsv(fileInput)" />
+    <button type="button" class="btn btn-accent-outline" (click)="exportCsv()"><lucide-icon [img]="icons.Download" [size]="18" />Export</button>
+  </mk-page-head>
+
+  <mk-kpis [items]="kpis()" />
+
+  <div class="row" style="grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) minmax(0, 0.85fr)">
+    <!-- Technician list -->
+    <section class="card">
+      <div class="card-head"><h2 class="card-title"><lucide-icon [img]="icons.User" [size]="20" />Technician List<small>{{ filtered().length }} technicians</small></h2></div>
+      <div class="toolbar">
+        <label class="search">
+          <lucide-icon [img]="icons.Search" [size]="16" />
+          <input type="search" placeholder="Search by name, ID, skill, team..." aria-label="Search technicians"
+            [ngModel]="search()" (ngModelChange)="search.set($event); page.set(1)" />
+        </label>
+        <button type="button" class="filter-btn" [class.on]="showFilters()" (click)="showFilters.set(!showFilters())" aria-label="Filter">
+          <lucide-icon [img]="icons.Funnel" [size]="18" />
+        </button>
+      </div>
+      @if (showFilters()) {
+        <div class="toolbar">
+          <select class="select-sm" aria-label="Team" [ngModel]="teamFilter()" (ngModelChange)="teamFilter.set($event); page.set(1)">
+            <option value="">All teams</option>
+            @for (t of teams(); track t.key) { <option [value]="t.key">{{ t.name }}</option> }
+          </select>
+          <select class="select-sm" aria-label="Availability" [ngModel]="availabilityFilter()" (ngModelChange)="availabilityFilter.set($event); page.set(1)">
+            <option value="">All availability</option>
+            @for (a of availabilities; track a) { <option [value]="a">{{ a }}</option> }
+          </select>
+          <button type="button" class="link" (click)="teamFilter.set(''); availabilityFilter.set(''); page.set(1)">Clear</button>
+        </div>
+      }
+      <div class="table-scroll">
+        <table class="tbl">
+          <thead><tr><th></th><th>ID</th><th>Technician Name</th><th>Team</th><th>Skills</th><th>Status</th></tr></thead>
+          <tbody>
+            @for (t of paged(); track t.id) {
+              <tr class="clickable" [class.selected]="t.id === selected().id" (click)="select(t.id)">
+                <td><input type="checkbox" [checked]="t.id === selected().id" (click)="$event.stopPropagation(); select(t.id)" [attr.aria-label]="'Select ' + t.name" /></td>
+                <td class="nowrap">{{ t.id }}</td>
+                <td class="nowrap">{{ t.name }}</td>
+                <td>{{ t.team }}</td>
+                <td><span class="chip nowrap">{{ t.skillCodes }}</span></td>
+                <td><span [class]="'status status--' + (statusOf(t) === 'Active' ? 'green' : 'amber')"><lucide-icon [img]="icons.CircleCheck" [size]="14" />{{ statusOf(t) }}</span></td>
+              </tr>
+            } @empty {
+              <tr><td colspan="6" class="empty">No technicians match the search.</td></tr>
+            }
+          </tbody>
+        </table>
+      </div>
+      @if (pages() > 1) {
+        <div class="pager">
+          <span class="muted">Page {{ page() }} of {{ pages() }}</span>
+          <div class="pages">
+            <button type="button" [disabled]="page() === 1" (click)="setPage(page() - 1)" aria-label="Previous page">‹</button>
+            @for (p of pageNumbers(); track p) { <button type="button" [class.on]="p === page()" (click)="setPage(p)">{{ p }}</button> }
+            <button type="button" [disabled]="page() === pages()" (click)="setPage(page() + 1)" aria-label="Next page">›</button>
+          </div>
+        </div>
+      }
+    </section>
+
+    <!-- Teams -->
+    <section class="card">
+      <div class="card-head"><h2 class="card-title"><lucide-icon [img]="icons.Users" [size]="20" />Team Management</h2></div>
+      <div class="table-scroll">
+        <table class="tbl">
+          <thead><tr><th>Team Name</th><th>Members</th><th>Specialization</th></tr></thead>
+          <tbody>
+            @for (t of teams(); track t.key) {
+              <tr class="clickable" [class.selected]="teamFilter() === t.key" (click)="pickTeam(t)" [attr.title]="'Lead: ' + (t.lead || '—')">
+                <td class="nowrap"><span class="team-name"><lucide-icon [img]="icons.UserRound" [size]="17" />{{ t.name }}</span></td>
+                <td class="nowrap"><span class="team-name"><lucide-icon [img]="icons.User" [size]="16" />{{ members(t) }}</span></td>
+                <td>{{ t.specialization }}</td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- Profile -->
+    <section class="card">
+      <div class="card-head"><h2 class="card-title"><lucide-icon [img]="icons.User" [size]="20" />Technician Profile</h2></div>
+      <div class="profile">
+        <span class="avatar avatar--lg">{{ initials(selected().name) }}</span>
+        <div class="profile-id">
+          <strong>{{ selected().name }}</strong>
+          <span>ID: {{ selected().id }}</span>
+          <span>Team: {{ selected().team }}</span>
+          <span class="inline">Status:
+            <span [class]="'status status--' + (statusOf(selected()) === 'Active' ? 'green' : 'amber')"><lucide-icon [img]="icons.CircleCheck" [size]="14" />{{ statusOf(selected()) }}</span>
+          </span>
+        </div>
+      </div>
+      <div class="profile-block">
+        <h3><lucide-icon [img]="icons.Wrench" [size]="18" />Skills</h3>
+        <div class="chips">@for (s of selected().skills; track s) { <span class="chip">{{ s }}</span> } @empty { <span class="muted">No skills recorded</span> }</div>
+      </div>
+      <div class="profile-block">
+        <h3><lucide-icon [img]="icons.Award" [size]="18" />Certifications</h3>
+        <div class="chips">@for (c of selected().certifications; track c) { <span class="chip">{{ c }}</span> } @empty { <span class="muted">No certifications recorded</span> }</div>
+      </div>
+      <div class="profile-block">
+        <h3><lucide-icon [img]="icons.CalendarDays" [size]="18" />Availability</h3>
+        <span>{{ selected().availability === 'On Leave' ? 'On leave · Back: ' : 'Next Available: ' }}{{ selected().nextAvailable }}</span>
+      </div>
+    </section>
+  </div>
+
+  <div class="row" style="grid-template-columns: minmax(0, 2.1fr) minmax(0, 1fr)">
+    <!-- Assignment & schedule -->
+    <section class="card">
+      <div class="card-head"><h2 class="card-title"><lucide-icon [img]="icons.CalendarDays" [size]="20" />Assignment &amp; Schedule</h2></div>
+      <div class="between sched-bar">
+        <div class="utabs" role="tablist">
+          <button type="button" class="utab" role="tab" [class.active]="tab() === 'my'" (click)="tab.set('my'); pending.set(null)">My Schedule</button>
+          <button type="button" class="utab" role="tab" [class.active]="tab() === 'team'" (click)="tab.set('team'); pending.set(null)">Team Schedule</button>
+          <button type="button" class="utab" role="tab" [class.active]="tab() === 'list'" (click)="tab.set('list'); pending.set(null)">Assignment List</button>
+        </div>
+        <div class="inline">
+          @if (tab() === 'team') {
+            <select class="select-sm" aria-label="Team" [ngModel]="scheduleTeam()" (ngModelChange)="scheduleTeam.set($event); pending.set(null)">
+              @for (t of teams(); track t.key) { <option [value]="t.key">{{ t.name }}</option> }
+            </select>
+          }
+          <div class="week">
+            <button type="button" class="icon-btn" (click)="shiftWeek(-1)" aria-label="Previous week"><lucide-icon [img]="icons.ChevronLeft" [size]="18" /></button>
+            <span>{{ weekLabel() }}</span>
+            <button type="button" class="icon-btn" (click)="shiftWeek(1)" aria-label="Next week"><lucide-icon [img]="icons.ChevronRight" [size]="18" /></button>
+          </div>
+        </div>
+      </div>
+
+      @if (tab() === 'list') {
+        <div class="table-scroll">
+          <table class="tbl">
+            <thead><tr><th>Date</th><th>Work Order</th><th>Task</th><th>Technician</th><th>Team</th><th></th></tr></thead>
+            <tbody>
+              @for (a of weekAssignments(); track a.wo) {
+                <tr>
+                  <td class="nowrap">{{ a.dateLabel }}</td>
+                  <td class="strong">{{ a.wo }}</td>
+                  <td>{{ a.task }}</td>
+                  <td class="nowrap">{{ a.tech?.name ?? a.techId }}</td>
+                  <td>{{ a.tech?.team ?? '—' }}</td>
+                  <td class="menu-cell"><button type="button" class="icon-btn" (click)="removeAssignment(a)" [attr.aria-label]="'Unassign ' + a.wo"><lucide-icon [img]="icons.Trash2" [size]="16" /></button></td>
+                </tr>
+              } @empty {
+                <tr><td colspan="6" class="empty">No work orders assigned this week.</td></tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      } @else {
+        <div class="table-scroll">
+          <table class="tbl sched">
+            <thead>
+              <tr>
+                <th>Technician</th>
+                @for (d of days(); track d.iso) { <th class="center" [class.today]="d.iso === todayIso">{{ d.weekday }}<span>{{ d.label }}</span></th> }
+              </tr>
+            </thead>
+            <tbody>
+              @for (t of scheduleRows(); track t.id) {
+                <tr>
+                  <td class="nowrap"><span class="team-name"><lucide-icon [img]="icons.UserRound" [size]="17" />{{ t.name }}</span></td>
+                  @for (d of days(); track d.iso) {
+                    <td>
+                      @if (cell(t.id, d.iso); as a) {
+                        <div class="slot slot--wo"><strong>{{ a.wo }}</strong><small>{{ a.task }}</small></div>
+                      } @else if (t.availability === 'On Leave') {
+                        <div class="slot slot--leave">On Leave</div>
+                      } @else {
+                        <button type="button" class="slot slot--free" [class.picked]="pending()?.tech?.id === t.id && pending()?.day?.iso === d.iso"
+                          (click)="openAssign(t, d)" [attr.aria-label]="'Assign work order to ' + t.name + ' on ' + d.label">Available</button>
+                      }
+                    </td>
+                  }
+                </tr>
+              } @empty {
+                <tr><td [attr.colspan]="8" class="empty">No technicians in this team.</td></tr>
+              }
+            </tbody>
+          </table>
+        </div>
+        @if (pending(); as p) {
+          <div class="assign">
+            <strong>Assign to {{ p.tech.name }} · {{ p.day.weekday }} {{ p.day.label }}</strong>
+            <label class="field"><span class="field-label">Work Order <span class="req">*</span></span>
+              <input class="control" [class.invalid]="assignSubmitted() && !assignForm.wo.trim()" [(ngModel)]="assignForm.wo" />
+              @if (assignSubmitted() && !assignForm.wo.trim()) { <span class="field-error">Required</span> }
+            </label>
+            <label class="field grow"><span class="field-label">Task <span class="req">*</span></span>
+              <input class="control" [class.invalid]="assignSubmitted() && !assignForm.task.trim()" [(ngModel)]="assignForm.task" placeholder="e.g. PM Service" (keydown.enter)="saveAssign()" />
+              @if (assignSubmitted() && !assignForm.task.trim()) { <span class="field-error">Required</span> }
+            </label>
+            <div class="inline">
+              <button type="button" class="btn btn-sm btn-outline" (click)="pending.set(null)">Cancel</button>
+              <button type="button" class="btn btn-sm btn-primary" (click)="saveAssign()">Assign</button>
+            </div>
+          </div>
+        } @else {
+          <p class="muted hint">Click an "Available" slot to assign a work order.</p>
+        }
+      }
+    </section>
+
+    <!-- Workload -->
+    <section class="card">
+      <div class="card-head"><h2 class="card-title"><lucide-icon [img]="icons.ChartColumn" [size]="20" />Team Workload</h2></div>
+      <ra-donut-chart [slices]="workload()" [centerValue]="'' + technicians().length" centerLabel="Technicians" [legendValues]="false" [showPercent]="false" [size]="160" [thickness]="26" />
+      <div class="insights">
+        <h3><lucide-icon [img]="icons.Lightbulb" [size]="18" />Key Insights</h3>
+        <mk-insights [items]="insights" />
+      </div>
+    </section>
+  </div>
+</div>
+
+@if (drawer()) {
+  <div class="backdrop" (click)="close()"></div>
+  <aside class="drawer" role="dialog" aria-modal="true">
+    @if (drawer() === 'tech') {
+      <div class="drawer-head"><h2 class="grow">Add Technician</h2><button type="button" class="icon-btn" (click)="close()" aria-label="Close"><lucide-icon [img]="icons.X" [size]="18" /></button></div>
+      <div class="drawer-body">
+        <div class="form-grid">
+          <label class="field"><span class="field-label">Technician ID</span><input class="control" [(ngModel)]="techForm.id" /></label>
+          <label class="field"><span class="field-label">Availability</span>
+            <select class="control" [(ngModel)]="techForm.availability">@for (a of availabilities; track a) { <option [value]="a">{{ a }}</option> }</select>
+          </label>
+          <label class="field span-2"><span class="field-label">Technician Name <span class="req">*</span></span>
+            <input class="control" [class.invalid]="submitted() && !techForm.name.trim()" [(ngModel)]="techForm.name" />
+            @if (submitted() && !techForm.name.trim()) { <span class="field-error">Name is required</span> }
+          </label>
+          <label class="field span-2"><span class="field-label">Team <span class="req">*</span></span>
+            <select class="control" [class.invalid]="submitted() && !techForm.team" [ngModel]="techForm.team" (ngModelChange)="onTeamChange($event)">
+              <option value="">Select team</option>
+              @for (t of teams(); track t.key) { <option [value]="t.key">{{ t.name }}</option> }
+            </select>
+            @if (submitted() && !techForm.team) { <span class="field-error">Team is required</span> }
+          </label>
+          <label class="field span-2"><span class="field-label">Skills <span class="req">*</span></span>
+            <input class="control" [class.invalid]="submitted() && !techForm.skills.trim()" [(ngModel)]="techForm.skills" placeholder="Comma separated, e.g. HVAC, Chiller" />
+            @if (submitted() && !techForm.skills.trim()) { <span class="field-error">Add at least one skill</span> }
+          </label>
+          <label class="field span-2"><span class="field-label">Certifications</span>
+            <input class="control" [(ngModel)]="techForm.certifications" placeholder="Comma separated" />
+          </label>
+        </div>
+      </div>
+      <div class="drawer-foot"><button type="button" class="btn btn-outline" (click)="cancel()">Cancel</button><button type="button" class="btn btn-primary" (click)="saveTech()">Save</button></div>
+    } @else {
+      <div class="drawer-head"><h2 class="grow">Create Team</h2><button type="button" class="icon-btn" (click)="close()" aria-label="Close"><lucide-icon [img]="icons.X" [size]="18" /></button></div>
+      <div class="drawer-body">
+        <div class="form-grid">
+          <label class="field span-2"><span class="field-label">Team Name <span class="req">*</span></span>
+            <input class="control" [class.invalid]="submitted() && !teamForm.name.trim()" [(ngModel)]="teamForm.name" placeholder="e.g. Plumbing Team" />
+            @if (submitted() && !teamForm.name.trim()) { <span class="field-error">Team name is required</span> }
+          </label>
+          <label class="field span-2"><span class="field-label">Specialization <span class="req">*</span></span>
+            <input class="control" [class.invalid]="submitted() && !teamForm.specialization.trim()" [(ngModel)]="teamForm.specialization" />
+            @if (submitted() && !teamForm.specialization.trim()) { <span class="field-error">Specialization is required</span> }
+          </label>
+          <label class="field span-2"><span class="field-label">Team Lead</span>
+            <select class="control" [(ngModel)]="teamForm.lead">
+              <option value="">No lead yet</option>
+              @for (t of technicians(); track t.id) { <option [value]="t.name">{{ t.name }} ({{ t.team }})</option> }
+            </select>
+            <span class="field-hint">The lead moves into the new team.</span>
+          </label>
+        </div>
+      </div>
+      <div class="drawer-foot"><button type="button" class="btn btn-outline" (click)="cancel()">Cancel</button><button type="button" class="btn btn-primary" (click)="saveTeam()">Save</button></div>
+    }
+  </aside>
+}
+<mk-toast />

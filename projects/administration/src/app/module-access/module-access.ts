@@ -1,5 +1,4 @@
 import { Component, effect, inject } from '@angular/core';
-import { ExportMenu, ExportRequest } from 'shared-ui';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { catchError, concatMap, defer, from, of, toArray } from 'rxjs';
@@ -8,12 +7,13 @@ import {
   Pencil, Plus, Search, Server, Shield, Trash2, Upload, User, Users, Wrench, X
 } from 'lucide-angular';
 import { ASSET360_MODULES, AdminPage } from '../shared/admin-common';
-import { RoleAccessService, adminApiError } from '../role-access-control/role-access.service';
+import { adminApiError } from '../role-access-control/role-access.service';
 import { UsersDialog } from '../role-access-control/users-dialog/users-dialog';
 import { ExceptionList } from './exception-list/exception-list';
 import { FeatureList } from './feature-list/feature-list';
 import { FEATURES, PolicyIcon, PolicyRecord, PolicyStatus, PolicyType, blankPolicy } from './module-access.data';
 import { ModuleAccessService } from './module-access.service';
+import { RoleAccessService } from '../role-access-control/role-access.service';
 import { ModuleTable } from './module-table/module-table';
 import { PolicyDrawer, policyErrors } from './policy-drawer/policy-drawer';
 
@@ -78,13 +78,7 @@ export class ModuleAccessPage extends AdminPage {
   constructor() {
     super();
     this.service.load().subscribe({
-      next: (all) => {
-        this.load(all.find((p) => p.code === 'OPS-MGR-001') ?? all[0]);
-        this.notify(
-          all.length ? `Loaded module access for ${all.length} role${all.length === 1 ? '' : 's'} from the server.` : 'No roles yet. Create a role in Role & Access Control.',
-          'success'
-        );
-      },
+      next: (all) => this.load(all.find((p) => p.code === 'OPS_MANAGER') ?? all[0]),
       error: (err) => this.notify(`Couldn't load access policies: ${adminApiError(err, 'access policy')}`, 'error')
     });
     // Keep the drawer's "Assigned Users" in step with the user list without marking the policy as edited
@@ -97,7 +91,7 @@ export class ModuleAccessPage extends AdminPage {
       this.snapshot = JSON.stringify(snap);
     });
     // Role options for the policy drawer
-    this.roles.ensureLoaded().subscribe({ error: (err) => this.notify(`Couldn't load roles: ${adminApiError(err, 'roles')}`, 'error') });
+    this.roles.ensureLoaded().subscribe({ error: (err: unknown) => this.notify(`Couldn't load roles: ${adminApiError(err, 'roles')}`, 'error') });
   }
 
   get loading(): boolean {
