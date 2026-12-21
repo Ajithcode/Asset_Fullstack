@@ -5,7 +5,8 @@
  * zones / real-time positions come from the dashboard's demo register, so every screen of the demo agrees.
  */
 import { PREVENTIVE_SEED, WORK_ORDER_SEED } from '../../../../../maintenance/src/app/shared/maintenance-seed.data';
-import { INSPECTIONS } from '../../../../../inspection/src/app/shared/inspection-seed.data';
+// Inspection is F's own remote here (no seed file): the sample list is empty.
+const INSPECTIONS: any[] = [];
 import { DEMO_ALERTS, DEMO_ASSETS, DEMO_SITES, DemoAsset, demoLastSeenIso, locationPath, networkOf, siteOf } from './dashboard.data';
 import { SAMPLE_PEOPLE, SAMPLE_ASSETS, mockOnly } from 'shared-ui';
 import type { ReportKpi } from './dashboard';
@@ -283,7 +284,7 @@ export function demoProductionOrders(pageSize: number, schedule?: string): Produ
 // ===== Inspection =====
 
 export function demoInspections(): InspectionRecord[] {
-  return mockOnly(() => INSPECTIONS, []).map((i) => ({
+  return mockOnly(() => INSPECTIONS, []).map((i: any) => ({
     id: i.id,
     inspectionCode: i.inspectionCode,
     title: i.title,
@@ -294,8 +295,8 @@ export function demoInspections(): InspectionRecord[] {
     startedAt: i.startedAt,
     completedAt: i.completedAt,
     findingsCount: i.findingsCount,
-    responses: i.responses.map((r) => ({ result: r.result || null })),
-    signOff: i.signOff.map((s) => ({ role: s.role, name: s.name || null, state: s.state, signedAt: s.signedAt })),
+    responses: i.responses.map((r: any) => ({ result: r.result || null })),
+    signOff: i.signOff.map((s: any) => ({ role: s.role, name: s.name || null, state: s.state, signedAt: s.signedAt })),
     status: i.status ?? 'Scheduled',
     createdAt: i.createdAt,
     updatedAt: i.updatedAt,
