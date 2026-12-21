@@ -105,3 +105,4 @@ projects/tracking-iot/src/app/tag-management/tag-id-api.service.ts merge=fullsta
 projects/tracking-iot/src/app/tracking-telemetry/telemetry-api.ts merge=fullstack-owned
 projects/tracking-iot/src/app/tracking-telemetry/telemetry-overview-api.ts merge=fullstack-owned
 src/app/components/pages/accept-invite/accept-invite.ts merge=fullstack-owned
+package-lock.json merge=fullstack-owned

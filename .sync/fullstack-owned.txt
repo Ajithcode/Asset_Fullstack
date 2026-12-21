@@ -111,3 +111,4 @@ projects/tracking-iot/src/app/tag-management/tag-id-api.service.ts
 projects/tracking-iot/src/app/tracking-telemetry/telemetry-api.ts
 projects/tracking-iot/src/app/tracking-telemetry/telemetry-overview-api.ts
 src/app/components/pages/accept-invite/accept-invite.ts
+package-lock.json
