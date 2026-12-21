@@ -19,7 +19,10 @@ import {
 import { isPlatformBrowser } from '@angular/common';
 import type { LucideIconData } from 'lucide-angular';
 import { FloorPlan, MapZone, PlotItem, SiteNode, TONE_HEX, ZoneGeometry, ZoneShape, isImageFormat, zoneIcon } from '../maps.data';
+import { MapControls } from 'shared-ui';
+import { MapViewPrefsService } from '../map-view-prefs';
 import { MapsStore } from '../maps.store';
+import { MapViewer } from '../map-viewer/map-viewer';
 
 /** Plan size used when the floor plan has no width / height in metres (same 600 × 320 shape as before). */
 const DEFAULT_WIDTH_M = 60;
@@ -40,6 +43,14 @@ interface Frame {
   widthM: number;
 }
 
+/** The zone colour ~30% darker for its border; anything that is not a hex colour is returned unchanged. */
+const darkenHex = (c: string, f = 0.7): string => {
+  const m = /^#?([0-9a-f]{3}|[0-9a-f]{6})$/i.exec((c ?? '').trim());
+  if (!m) return c;
+  const h = m[1].length === 3 ? m[1].split('').map((x) => x + x).join('') : m[1];
+  return '#' + [0, 2, 4].map((k) => Math.round(parseInt(h.slice(k, k + 2), 16) * f).toString(16).padStart(2, '0')).join('');
+};
+
 /**
  * The map tab canvas, two views:
  * - A floor with a layout picture (uploaded floor plan, else the floor image from Master Data): the picture alone,
@@ -53,6 +64,7 @@ interface Frame {
 @Component({
   standalone: true,
   selector: 'app-map-canvas',
+  imports: [MapControls],
   encapsulation: ViewEncapsulation.None,
   template: `
     <div class="mfp-viewport" [class.mfp-viewport--preview]="preview" [class.mfp-placing]="placing || !!drawShape" [class.mfp-viewport--image]="imageMode">
@@ -67,6 +79,9 @@ interface Frame {
         </div>
       } @else if (!preview && geoNote; as note) {
         <div class="mfp-note" role="status">{{ note }}</div>
+      }
+      @if (!preview && viewer; as v) {
+        <app-map-controls [zoom]="true" [canZoomIn]="v.zoom < 200" [canZoomOut]="v.zoom > 50" [fullscreenHost]="v.panel" (zoomIn)="v.step(25)" (zoomOut)="v.step(-25)" (fit)="v.zoom = 100"></app-map-controls>
       }
     </div>
   `,
@@ -138,16 +153,16 @@ interface Frame {
     }
     .mfp-draw-btn--primary { border-color: transparent; background: linear-gradient(90deg, #4c1d95, #6d28d9); color: #fff; }
     .mfp-marker, .mfp-pin { background: none; border: 0; }
-    .mfp-marker__wrap { display: flex; flex-direction: column; align-items: center; gap: 2px; transform: translate(-50%, -12px); width: max-content; margin-left: 12px; }
+    .mfp-marker__wrap { display: flex; flex-direction: column; align-items: center; gap: 2px; transform: translate(-50%, -15px); width: max-content; margin-left: 15px; }
     .mfp-marker__dot {
       display: grid;
       place-items: center;
-      width: 24px;
-      height: 24px;
+      width: 30px;
+      height: 30px;
       border-radius: 50%;
       background: var(--tone);
       color: #fff;
-      box-shadow: 0 0 0 2px #fff, 0 2px 6px rgba(15, 23, 42, 0.3);
+      box-shadow: 0 0 0 2px #fff, 0 0 0 3px rgba(15, 23, 42, 0.35), 0 3px 8px rgba(15, 23, 42, 0.4);
     }
     .mfp-marker--asset .mfp-marker__dot { border-radius: 6px; }
     /* "Total Assets N" at the centre of a zone with a gateway: linked assets heard by the zone's gateway(s) */
@@ -208,7 +223,14 @@ interface Frame {
 })
 export class MapCanvas implements AfterViewInit, OnChanges, DoCheck, OnDestroy {
   readonly store = inject(MapsStore);
+  /** The viewer panel around this canvas (null for thumbnails / minimap): it owns the zoom %, and its Full screen. */
+  readonly viewer = inject(MapViewer, { optional: true });
   private readonly ngZone = inject(NgZone);
+  /** Floor plan / zone fill opacity (shared sliders): a change redraws the overlay (the preview thumbnails follow too). */
+  private readonly viewPrefs = inject(MapViewPrefsService);
+  private viewSub = this.viewPrefs.prefs$.subscribe(() => {
+    if (this.frame && this.overlay && !this.destroyed) this.ngZone.runOutsideAngular(() => this.draw());
+  });
   private readonly hostEl = inject<ElementRef<HTMLElement>>(ElementRef);
   private readonly isBrowser = isPlatformBrowser(inject(PLATFORM_ID));
 
@@ -236,6 +258,8 @@ export class MapCanvas implements AfterViewInit, OnChanges, DoCheck, OnDestroy {
 
   /** While set, clicks on the map draw a zone of this shape (outline reported through `zoneDrawn`). */
   @Input() drawShape: ZoneShape | null = null;
+  /** Colour of the zone being drawn (outline preview). */
+  @Input() drawColor = '#5B2AA8';
 
   @Output() zoneSelect = new EventEmitter<MapZone>();
   @Output() itemSelect = new EventEmitter<PlotItem>();
@@ -467,6 +491,7 @@ export class MapCanvas implements AfterViewInit, OnChanges, DoCheck, OnDestroy {
 
   ngOnDestroy(): void {
     this.destroyed = true;
+    this.viewSub.unsubscribe();
     this.teardown();
   }
 
@@ -680,7 +705,7 @@ export class MapCanvas implements AfterViewInit, OnChanges, DoCheck, OnDestroy {
 
     const src = this.imageSrc;
     if (src) {
-      L.imageOverlay(src, area, { interactive: false, className: 'mfp-floor-image' }).addTo(this.overlay);
+      L.imageOverlay(src, area, { interactive: false, className: 'mfp-floor-image', opacity: this.viewPrefs.value.plan / 100 }).addTo(this.overlay);
     } else if (this.showFrame) {
       L.rectangle(area, { color: '#5b2aa8', weight: this.preview ? 1 : 2, dashArray: '6 4', fill: false, interactive: false }).addTo(this.overlay);
     }
@@ -720,11 +745,10 @@ export class MapCanvas implements AfterViewInit, OnChanges, DoCheck, OnDestroy {
     const hex = this.store.zoneHex(z);
     const active = z.id === this.selectedZoneId;
     const style = {
-      color: hex,
-      weight: active ? 3 : 1.5,
-      dashArray: active ? undefined : '5 4',
+      color: darkenHex(hex),
+      weight: active ? 3 : 2.5,
       fillColor: hex,
-      fillOpacity: active ? 0.32 : 0.22,
+      fillOpacity: active ? Math.min(0.9, this.viewPrefs.value.zone / 100 + 0.04) : this.viewPrefs.value.zone / 100,
       interactive: !this.preview
     };
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -840,7 +864,7 @@ export class MapCanvas implements AfterViewInit, OnChanges, DoCheck, OnDestroy {
     const gw = this.isGateway(i) ? this.gatewayCount(i) : null;
     const title = gw ? `${i.name} ${i.code} · ${gw.count} linked asset${gw.count === 1 ? '' : 's'}${gw.count ? ': ' + gw.names.join(', ') : ''}` : `${i.name} ${i.code}`;
     const marker = L.marker(this.toLatLng(i.x ?? 0, i.y ?? 0), {
-      icon: L.divIcon({ className: 'mfp-marker', html, iconSize: [24, 24], iconAnchor: [12, 12] }),
+      icon: L.divIcon({ className: 'mfp-marker', html, iconSize: [30, 30], iconAnchor: [15, 15] }),
       title,
       keyboard: true,
       zIndexOffset: i.id === this.selectedItemId ? 1000 : 0
@@ -978,7 +1002,7 @@ export class MapCanvas implements AfterViewInit, OnChanges, DoCheck, OnDestroy {
     this.drawLayer.clearLayers();
     const pts = this.drawPoints;
     if (!pts.length) return;
-    const style = { color: '#6d28d9', weight: 2, dashArray: '6 4', fillColor: '#7c3aed', fillOpacity: 0.15, interactive: false };
+    const style = { color: this.drawColor, weight: 2, dashArray: '6 4', fillColor: this.drawColor, fillOpacity: 0.12, interactive: false };
     const hover = this.hover ?? pts[pts.length - 1];
     if (this.drawShape === 'Rectangle') {
       L.rectangle([pts[0], hover], style).addTo(this.drawLayer);
@@ -989,7 +1013,7 @@ export class MapCanvas implements AfterViewInit, OnChanges, DoCheck, OnDestroy {
       if (pts.length >= 3) L.polygon(pts, { ...style, dashArray: undefined, weight: 0 }).addTo(this.drawLayer);
     }
     pts.forEach((p, i) =>
-      L.circleMarker(p, { radius: i === 0 ? 6 : 4, color: '#fff', weight: 2, fillColor: '#6d28d9', fillOpacity: 1, interactive: false }).addTo(this.drawLayer)
+      L.circleMarker(p, { radius: i === 0 ? 6 : 4, color: '#fff', weight: 2, fillColor: this.drawColor, fillOpacity: 1, interactive: false }).addTo(this.drawLayer)
     );
   }
 

@@ -28,7 +28,7 @@
           routerLinkActive="active"
           [routerLinkActiveOptions]="{ exact: false }"
           class="nav-item"
-          [attr.title]="collapsed ? item.label : null"
+          [attr.data-tip]="item.label"
         >
           <span class="nav-num" *ngIf="!collapsed" aria-hidden="true">{{ numberOf(item) }}</span>
           <span class="nav-icon">
@@ -43,9 +43,9 @@
           <div
             class="nav-item nav-item-dropdown nav-item-dropdown--inline"
             (click)="toggleInline(item, $event.currentTarget)"
+            [attr.data-tip]="item.label"
             [class.open]="isInlineOpen(item.label) || isDropdownOpen(item.label)"
             [class.section-active]="isSectionActive(item)"
-            [attr.title]="collapsed ? item.label : null"
           >
             <span class="nav-num" *ngIf="!collapsed" aria-hidden="true">{{ numberOf(item) }}</span>
             <span class="nav-icon">
@@ -117,6 +117,7 @@
           *ngIf="item.children && !isInline(item)"
           class="nav-item nav-item-dropdown"
           (click)="toggleDropdown(item.label, $event.currentTarget)"
+          [attr.data-tip]="item.label"
           [class.open]="isDropdownOpen(item.label)"
         >
           <span class="nav-num" *ngIf="!collapsed" aria-hidden="true">{{ numberOf(item) }}</span>

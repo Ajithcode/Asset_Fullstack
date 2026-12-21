@@ -132,3 +132,13 @@
   .donut { align-self: center; }
   .ins { flex-wrap: wrap; }
 }
+
+.row--2 { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; margin-bottom: 16px; }
+.hours { display: grid; grid-template-columns: repeat(24, minmax(0, 1fr)); gap: 3px; align-items: end; height: 150px; padding-top: 8px; }
+.hour { display: flex; flex-direction: column; justify-content: flex-end; height: 100%; align-items: stretch; text-align: center; font-size: 0.7rem; color: var(--ai-text-2); }
+.hour i { display: block; background: var(--ai-accent); border-radius: 3px 3px 0 0; min-height: 0; opacity: 0.8; }
+.hour i.is-hover { opacity: 1; }
+.hour b { font-weight: 400; height: 14px; }
+.spark { display: inline-flex; align-items: flex-end; gap: 2px; height: 26px; }
+.spark i { display: block; width: 5px; background: var(--ai-accent); border-radius: 2px 2px 0 0; min-height: 1px; opacity: 0.85; }
+@media (max-width: 900px) { .row--2 { grid-template-columns: minmax(0, 1fr); } }

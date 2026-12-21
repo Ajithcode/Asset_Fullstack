@@ -63,12 +63,13 @@ import {
   X,
   Zap,
 } from 'lucide-angular';
-import { Observable, finalize, forkJoin } from 'rxjs';
+import { Observable, finalize } from 'rxjs';
 import {
   AssetCategory, AssetCategoryAttribute, AssetCategoryCustomField, AssetCategoryService, CATEGORY_FIELD_TYPES, CategoryFieldType,
   CategoryStatus,
 } from '../services/asset-category/asset-category';
 import { FilterSelect, FilterSelectOption } from '../shared/filter-select/filter-select';
+import { pushToast } from 'shared-ui';
 
 type DetailTab = 'subcategories' | 'fields' | 'attributes' | 'assets';
 
@@ -199,11 +200,9 @@ export class AssetCategories {
 
   // Subcategories table
   subSearch = '';
-  subStatus: '' | CategoryStatus = '';
   subSortDir: 'asc' | 'desc' | null = null;
   page = 1;
   pageSize = 10;
-  selectedRows = new Set<string>();
   openMenuId: string | null = null;
 
   // Add-category modal
@@ -254,7 +253,6 @@ export class AssetCategories {
           }
           if (this.selectedId) this.lineage(this.selectedId).slice(0, -1).forEach((a) => this.expanded.add(a.id));
           [...this.expanded].forEach((id) => !this.find(id) && this.expanded.delete(id));
-          [...this.selectedRows].forEach((id) => !this.find(id) && this.selectedRows.delete(id));
         },
         error: (err) => (this.loadError = this.api.errorMessage(err, 'Could not load asset categories.')),
       });
@@ -372,9 +370,7 @@ export class AssetCategories {
     this.lineage(n.id).slice(0, -1).forEach((a) => this.expanded.add(a.id));
     this.activeTab = 'subcategories';
     this.subSearch = '';
-    this.subStatus = '';
     this.page = 1;
-    this.selectedRows.clear();
   }
 
   /** Nodes to render while searching: matches plus the ancestors needed to reach them. */
@@ -412,7 +408,6 @@ export class AssetCategories {
     if (!form.name.trim()) return 'Category name is required.';
     if (!form.code.trim()) return 'Category code is required.';
     if (this.isCodeTaken(form.code, exceptId)) return `Code "${form.code.trim().toUpperCase()}" is already used by another category.`;
-    if (!form.status) return 'Status is required.';
     return null;
   }
 
@@ -438,7 +433,6 @@ export class AssetCategories {
       wasSelected ? parent?.id : undefined,
       () => {
         this.closeDelete();
-        this.selectedRows.delete(target.id);
         if (wasSelected) this.selectedId = parent?.id ?? null;
       },
     );
@@ -533,7 +527,7 @@ export class AssetCategories {
       name: f.name.trim(),
       code: f.code.trim().toUpperCase(),
       description: f.description.trim() || null,
-      status: f.status as CategoryStatus,
+      // No status field: new categories get the backend default (Active), edits keep the stored status.
     };
 
     const editing = this.modalEditNode;
@@ -570,8 +564,7 @@ export class AssetCategories {
     const q = this.subSearch.trim().toLowerCase();
     let rows = (this.selected?.children ?? []).filter(
       (c) =>
-        (!q || [c.name, c.code, c.description].some((v) => v.toLowerCase().includes(q))) &&
-        (!this.subStatus || c.status === this.subStatus),
+        !q || [c.name, c.code, c.description].some((v) => v.toLowerCase().includes(q)),
     );
     if (this.subSortDir) {
       const dir = this.subSortDir === 'asc' ? 1 : -1;
@@ -616,42 +609,6 @@ export class AssetCategories {
   get subSortIcon() {
     if (!this.subSortDir) return this.icons.ChevronsUpDown;
     return this.subSortDir === 'asc' ? this.icons.ChevronUp : this.icons.ChevronDown;
-  }
-
-  get allOnPageSelected(): boolean {
-    return this.pageSubs.length > 0 && this.pageSubs.every((r) => this.selectedRows.has(r.id));
-  }
-
-  get someOnPageSelected(): boolean {
-    return !this.allOnPageSelected && this.pageSubs.some((r) => this.selectedRows.has(r.id));
-  }
-
-  toggleAllOnPage(): void {
-    const selectAll = !this.allOnPageSelected;
-    for (const r of this.pageSubs) {
-      if (selectAll) this.selectedRows.add(r.id);
-      else this.selectedRows.delete(r.id);
-    }
-  }
-
-  toggleRow(id: string): void {
-    if (this.selectedRows.has(id)) this.selectedRows.delete(id);
-    else this.selectedRows.add(id);
-  }
-
-  /** PUT each checked subcategory with the new status. */
-  setStatusForSelected(status: CategoryStatus): void {
-    const rows = (this.selected?.children ?? []).filter((c) => this.selectedRows.has(c.id) && c.status !== status);
-    if (!rows.length || this.saving) {
-      this.selectedRows.clear();
-      return;
-    }
-    this.write(
-      forkJoin(rows.map((c) => this.api.update(c.id, { ...this.api.toUpdateRequest(c.record), status }))),
-      (saved) => `${saved.length} subcategor${saved.length === 1 ? 'y' : 'ies'} marked ${status.toLowerCase()}.`,
-      undefined,
-      () => this.selectedRows.clear(),
-    );
   }
 
   toggleStatus(n: CategoryNode): void {
@@ -758,8 +715,7 @@ export class AssetCategories {
   }
 
   private showToast(message: string): void {
-    this.toast = message;
-    clearTimeout(this.toastTimer);
-    this.toastTimer = setTimeout(() => (this.toast = ''), 2800);
+    // shared toast: durations, hover-pause and close button live in shared-ui (toast.ts)
+    pushToast(message);
   }
 }

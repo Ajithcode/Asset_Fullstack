@@ -34,6 +34,50 @@ export interface DeviceHealthDto {
   createdAt: string | null;
 }
 
+/** One monitored gateway / repeater of GET /api/device-health/live (real data: status, uptime, RSSI, messages). */
+export interface DeviceHealthLiveItem {
+  deviceId: string;
+  name: string;
+  type: 'Gateway' | 'Repeater';
+  model: string | null;
+  manufacturer: string | null;
+  siteId: string | null;
+  siteName: string | null;
+  zoneId: string;
+  zoneName: string | null;
+  floorName: string | null;
+  /** Shared rule: Online <= 2 min, Idle <= 10 min, Offline older. */
+  status: 'Online' | 'Idle' | 'Offline';
+  lastSeenAt: string | null;
+  tagsHeard: number;
+  messagesPerMinute: number;
+  avgRssi: number | null;
+  minRssi: number | null;
+  uptimePercent24h: number;
+  openOfflineAlerts: number;
+  lastOfflineAlertAt: string | null;
+}
+
+/** A registered device that is not plotted on a floor plan (or deactivated): never counted as Offline. */
+export interface DeviceNotInUseDto {
+  deviceId: string;
+  name: string;
+  type: string;
+  model: string | null;
+  siteName: string | null;
+  lastSeenAt: string | null;
+  reason: string;
+}
+
+export interface DeviceHealthLiveDto {
+  generatedAt: string;
+  windowHours: number;
+  bucketMinutes: number;
+  summary: { total: number; online: number; idle: number; offline: number; notInUse: number; openOfflineAlerts: number; avgUptimePercent24h: number | null };
+  items: DeviceHealthLiveItem[];
+  notInUse: DeviceNotInUseDto[];
+}
+
 /** What the add / edit form collects (POST and PUT take the same body). */
 export interface DeviceHealthFields {
   deviceId: string;
@@ -62,6 +106,11 @@ export class DeviceHealthApiService {
 
   list(): Observable<DeviceHealthDto[]> {
     return this.http.get<DeviceHealthDto[]>(this.url, { params: tenantParams() }).pipe(catchError((e) => apiError(e, 'Could not load device health.')));
+  }
+
+  /** Real gateway / repeater status in one call (no N+1): shared by Device Health & Status and Firmware & Connectivity. */
+  live(): Observable<DeviceHealthLiveDto> {
+    return this.http.get<DeviceHealthLiveDto>(`${this.url}/live`, { params: tenantParams() }).pipe(catchError((e) => apiError(e, 'Could not load device health.')));
   }
 
   get(id: string): Observable<DeviceHealthDto> {

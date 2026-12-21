@@ -26,7 +26,7 @@ import {
   X,
 } from 'lucide-angular';
 import { Subscription, catchError, combineLatest, forkJoin, from, of } from 'rxjs';
-import { ASSET_TYPE_ICONS, AssetHeader, AssetTabLink, AuthService, assetTabs } from 'shared-ui';
+import { ASSET_TYPE_ICONS, AssetHeader, AssetTabLink, AuthService, assetTabs, pushToast } from 'shared-ui';
 import { CriticalityCriterion, CriticalityImpact, CriticalityLevel, cloneDetail, loadAssetDetail } from '../asset-details/asset-details';
 import { apiErrorMessage } from '../services/asset-api';
 import { AssetLookupService, EMPTY_HEADER } from '../asset-status-condition/asset-lookup.service';
@@ -40,6 +40,7 @@ import {
   RISK_SCALE,
   RelatedAssetLink,
 } from './asset-criticality.service';
+import { ExportMenu, ExportRequest } from 'shared-ui';
 
 type SubTab = 'details' | 'impact' | 'mitigation' | 'history' | 'related';
 type ViewMode = 'list' | 'grid';
@@ -119,7 +120,7 @@ function addMonths(iso: string, months: number): string {
 @Component({
   selector: 'app-asset-criticality',
   standalone: true,
-  imports: [CommonModule, FormsModule, RouterModule, LucideAngularModule],
+  imports: [CommonModule, FormsModule, RouterModule, LucideAngularModule, ExportMenu],
   templateUrl: './asset-criticality.html',
   // Shares the Status & Condition page's header, tab, table and modal styles
   styleUrls: [
@@ -479,136 +480,13 @@ export class AssetCriticality implements OnDestroy {
     });
   }
 
-  // ===== Re-assessment =====
+  // ===== Assessment =====
 
+  /** Assess / Re-assess opens the assessment form (Draft -> Submit -> Approve); nothing is saved on this page. */
   openAssessment(): void {
     this.closeMenus();
     if (!this.assetId || this.notFound) return;
-    this.formError = '';
-    const c = this.crit;
-    // The first assessment of an asset starts from the standard criteria
-    const criteria: CriticalityCriterion[] = c
-      ? c.criteria.map((x) => ({ ...x }))
-      : (this.options?.criteria ?? DEFAULT_CRITERIA).map((x) => ({
-          key: x.name.toLowerCase().replace(/[^a-z0-9]+/g, '-'),
-          name: x.name,
-          weight: Number(x.weight),
-          score: null as unknown as number,
-          justification: '',
-        }));
-    this.assessForm = {
-      date: this.today,
-      assessedBy: this.currentUser,
-      approvedBy: c?.approvedBy ?? '',
-      likelihood: c?.likelihood ?? null,
-      consequence: c?.consequence ?? null,
-      criteria,
-      remarks: '',
-    };
-  }
-
-  get formScore(): number {
-    return Math.round((this.assessForm?.criteria.reduce((s, c) => s + weighted(c), 0) ?? 0) * 10) / 10;
-  }
-
-  get formLevel(): CriticalityLevel {
-    return criticalityLevel(this.formScore);
-  }
-
-  saveAssessment(): void {
-    const f = this.assessForm;
-    if (!f || this.saving) return;
-    if (!f.date || !f.assessedBy.trim() || !f.approvedBy.trim()) {
-      this.formError = 'Enter the assessment date, assessed by and approved by.';
-      return;
-    }
-    if (f.criteria.some((c) => c.score == null)) {
-      this.formError = 'Select a score for every criterion.';
-      return;
-    }
-    if (f.criteria.some((c) => !c.justification.trim())) {
-      this.formError = 'Give a justification for every criterion.';
-      return;
-    }
-    const old = this.crit;
-    const months = old?.reviewFrequency === 'Every 3 Months' ? 3 : old?.reviewFrequency === 'Every 12 Months' ? 12 : 6;
-    this.saving = true;
-    this.formError = '';
-    this.api
-      .create(this.assetId, {
-        ...f,
-        likelihood: f.likelihood as number,
-        consequence: f.consequence as number,
-        validUntil: addMonths(f.date, 12),
-        nextReview: addMonths(f.date, months),
-      })
-      .subscribe({
-        next: (saved) => {
-          this.saving = false;
-          // Saved for approval: the asset keeps its current criticality until it is approved.
-          if (saved.approvalStatus === 'PendingApproval') {
-            this.assessForm = null;
-            this.showToast(`Assessment submitted for approval: ${saved.score} / 100 (${saved.level}). The current criticality stays until it is approved.`);
-            return;
-          }
-          // The previous assessment moves into the review history
-          const { impact = null, mitigations = [], history = [], ...previous } = old ?? {};
-          this.crit = {
-            ...saved,
-            impact,
-            mitigations,
-            history: old ? [{ ...(previous as CriticalityAssessment), isCurrent: false }, ...history] : [],
-          };
-          this.setRows([...this.rows.filter((r) => r.assetRegistrationId !== saved.assetRegistrationId), saved].sort((a, b) =>
-            a.assetRegistrationId.localeCompare(b.assetRegistrationId),
-          ));
-          this.assessForm = null;
-          this.showToast(
-            !old ? `Assessment saved: ${saved.score} / 100 (${saved.level}).`
-              : old.level === saved.level ? `Assessment saved: ${saved.score} / 100 (${saved.level}).`
-              : `Criticality changed from ${old.level} to ${saved.level}.`,
-          );
-        },
-        error: (err) => {
-          this.saving = false;
-          this.formError = apiErrorMessage(err, 'The assessment could not be saved.');
-        },
-      });
-  }
-
-  // ===== Additional information =====
-
-  openInfoEdit(): void {
-    this.closeMenus();
-    if (!this.crit) return;
-    this.formError = '';
-    const { method, reviewFrequency, validUntil, nextReview, assessedBy, approvedBy, department, assetGroup, remarks } = this.crit;
-    this.infoForm = { method, reviewFrequency, validUntil, nextReview, assessedBy, approvedBy, department, assetGroup, remarks };
-  }
-
-  saveInfo(): void {
-    const f = this.infoForm;
-    const crit = this.crit;
-    if (!f || !crit || this.saving) return;
-    if (!f.validUntil || !f.assessedBy.trim() || !f.approvedBy.trim()) {
-      this.formError = 'Enter valid until, assessed by and approved by.';
-      return;
-    }
-    this.saving = true;
-    this.formError = '';
-    this.api.updateDetails(crit.id, f).subscribe({
-      next: (saved) => {
-        this.saving = false;
-        Object.assign(crit, saved);
-        this.setRows(this.rows.map((r) => (r.id === saved.id ? saved : r)));
-        this.infoForm = null;
-        this.showToast('Additional information saved.');
-      },
-      error: (err) => {
-        this.saving = false;
-        this.formError = apiErrorMessage(err, 'The additional information could not be saved.');
-      },
-    });
+    this.router.navigate(['/assets/criticality/assess', this.assetId]);
   }
 
   // ===== Asset Criticality List =====
@@ -681,37 +559,41 @@ export class AssetCriticality implements OnDestroy {
 
   // ===== Export / print =====
 
-  exportAssessment(): void {
-    this.closeMenus();
-    const c = this.crit;
-    if (!c) return;
-    const lines = [
-      ['Criteria', 'Weight (%)', 'Score (1-5)', 'Weighted Score', 'Justification'],
-      ...c.criteria.map((x) => [x.name, x.weight, x.score, weighted(x).toFixed(1), x.justification]),
-      ['Total', this.totalWeight, '', c.score.toFixed(1), c.level],
-    ];
-    this.download(lines, `${this.asset.tag}_criticality.csv`);
-  }
+  /** The criticality list: selected rows if any, else every row matching the filters. */
+  exportListRequest = (): ExportRequest<ListRow> => ({
+    title: 'Asset Criticality List',
+    fileBase: 'asset-criticality-list',
+    columns: [
+      { label: 'Asset ID', key: 'tag' }, { label: 'Asset Name', key: 'name', width: 2 }, { label: 'Category', key: 'category' }, { label: 'Location', key: 'location' },
+      { label: 'Criticality Level', key: 'level' }, { label: 'Criticality Score', key: 'score', align: 'right' }, { label: 'Assessment Date', key: 'assessmentDate' },
+      { label: 'Next Review', key: 'nextReview' }, { label: 'Status', key: 'assetStatus' },
+    ],
+    filters: this.checked.size
+      ? { Selection: `${this.checked.size} selected` }
+      : { Search: this.search, Category: this.categoryFilter, Location: this.siteFilter, Level: this.levelFilter },
+    rows: () => (this.checked.size ? this.filtered.filter((r) => this.checked.has(r.tag)) : this.filtered),
+  });
 
-  exportList(): void {
-    this.closeMenus();
-    const rows = this.checked.size ? this.filtered.filter((r) => this.checked.has(r.tag)) : this.filtered;
-    const lines = [
-      ['Asset ID', 'Asset Name', 'Category', 'Location', 'Criticality Level', 'Criticality Score', 'Assessment Date', 'Next Review', 'Status'],
-      ...rows.map((r) => [r.tag, r.name, r.category, r.location, r.level, r.score, r.assessmentDate, r.nextReview, r.assetStatus]),
-    ];
-    this.download(lines, 'asset_criticality_list.csv');
-  }
-
-  private download(lines: (string | number)[][], name: string): void {
-    const csv = lines.map((l) => l.map((v) => `"${String(v).replace(/"/g, '""')}"`).join(',')).join('\r\n');
-    const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }));
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = name;
-    a.click();
-    URL.revokeObjectURL(url);
-  }
+  /** The selected asset's assessment (criteria table). */
+  exportRequest = (): ExportRequest => {
+    return {
+      title: `Criticality Assessment - ${this.asset.tag}`,
+      fileBase: `${this.asset.tag}-criticality`,
+      columns: [
+        { label: 'Criteria', key: 'name', width: 2 }, { label: 'Weight (%)', key: 'weight', align: 'right' }, { label: 'Score (1-5)', key: 'score', align: 'right' },
+        { label: 'Weighted Score', key: 'weighted', align: 'right' }, { label: 'Justification', key: 'justification', width: 3 },
+      ],
+      filters: { Asset: `${this.asset.name} (${this.asset.tag})` },
+      rows: () => {
+        const c = this.crit;
+        if (!c) return [];
+        return [
+          ...c.criteria.map((x) => ({ name: x.name, weight: x.weight, score: x.score, weighted: weighted(x).toFixed(1), justification: x.justification })),
+          { name: 'Total', weight: this.totalWeight, score: '', weighted: c.score.toFixed(1), justification: c.level },
+        ];
+      },
+    };
+  };
 
   print(): void {
     this.closeMenus();
@@ -743,8 +625,7 @@ export class AssetCriticality implements OnDestroy {
   }
 
   private showToast(message: string): void {
-    this.toast = message;
-    clearTimeout(this.toastTimer);
-    this.toastTimer = setTimeout(() => (this.toast = ''), 3000);
+    // shared toast: durations, hover-pause and close button live in shared-ui (toast.ts)
+    pushToast(message);
   }
 }

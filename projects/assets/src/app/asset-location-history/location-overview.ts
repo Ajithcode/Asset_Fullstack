@@ -3,7 +3,6 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router, RouterModule } from '@angular/router';
-import * as XLSX from 'xlsx';
 import {
   LucideAngularModule,
   ArrowDown,
@@ -27,12 +26,13 @@ import {
   X,
   Box,
 } from 'lucide-angular';
-import { ASSET_TYPE_ICONS } from 'shared-ui';
+import { ASSET_TYPE_ICONS, pushToast } from 'shared-ui';
 import { LocationHistory } from './location-history';
 import { LocationEventDto, LocationHistoryService, MovementType } from './location-history.service';
 import { SITE_POINTS, ZONE_POINTS } from './location-overview.data';
 import { LocationOverviewMap, MapZone } from './location-overview-map';
 import { AssetListItemDto, toAssetRecord } from '../asset-maintenance/asset-lookup.service';
+import { ExportMenu, ExportRequest } from 'shared-ui';
 
 export type LocSource = 'BLE' | 'Manual' | 'QR Scan' | 'GPS' | 'RFID';
 const SOURCES: LocSource[] = ['BLE', 'Manual', 'QR Scan', 'GPS', 'RFID'];
@@ -118,7 +118,7 @@ function fmtDwell(ms: number): string {
 @Component({
   selector: 'app-location-overview',
   standalone: true,
-  imports: [CommonModule, FormsModule, RouterModule, LucideAngularModule, LocationHistory, LocationOverviewMap],
+  imports: [CommonModule, FormsModule, RouterModule, LucideAngularModule, LocationHistory, LocationOverviewMap, ExportMenu],
   templateUrl: './location-overview.html',
   styleUrls: ['./location-history.css', './location-history-table.css', './location-overview.css'],
 })
@@ -132,11 +132,10 @@ export class LocationOverview implements OnInit, OnDestroy {
   readonly sourceColors = SOURCE_COLORS;
   readonly pageSizes = [10, 25, 50];
   readonly ranges = [
+    { value: 1, label: 'Last 24 Hours' },
     { value: 7, label: 'Last 7 Days' },
     { value: 30, label: 'Last 30 Days' },
-    { value: 90, label: 'Last 90 Days' },
-    { value: 365, label: 'Last 12 Months' },
-    { value: 0, label: 'All Time' },
+    { value: -1, label: 'Custom range' },
   ];
 
   private readonly router = inject(Router);
@@ -154,7 +153,11 @@ export class LocationOverview implements OnInit, OnDestroy {
   private assets: AssetListItemDto[] = [];
 
   // Filters
-  range: number | null = null;
+  /** Days; the default is the last 24 hours (the movement API allows at most 31 days). */
+  range = 1;
+  /** Custom range (range = -1): yyyy-mm-dd, at most 31 days. */
+  fromDate = this.dateInput(new Date(Date.now() - 6 * DAY));
+  toDate = this.dateInput(new Date());
   site = '';
   category = '';
   type = '';
@@ -224,9 +227,48 @@ export class LocationOverview implements OnInit, OnDestroy {
     clearTimeout(this.toastTimer);
   }
 
+  onRange(): void {
+    this.onCustom();
+  }
+
+  /** Reloads for the preset, or for the custom dates when they are valid (to >= from, at most 31 days). */
+  onCustom(): void {
+    if (this.range === -1) {
+      const c = this.customPeriod();
+      if (!c) {
+        this.showToast('Pick a From and To date, at most 31 days apart.');
+        return;
+      }
+    }
+    this.reload();
+  }
+
+  private dateInput(d: Date): string {
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  }
+
+  /** The chosen custom period in ms (From 00:00 to To 24:00, local time, not in the future), or null when invalid. */
+  private customPeriod(): { from: number; until: number } | null {
+    const parse = (v: string) => (/^\d{4}-\d{2}-\d{2}$/.test(v) ? new Date(+v.slice(0, 4), +v.slice(5, 7) - 1, +v.slice(8, 10)).getTime() : NaN);
+    const from = parse(this.fromDate);
+    const to = parse(this.toDate);
+    if (Number.isNaN(from) || Number.isNaN(to) || to < from || to - from >= 31 * DAY) return null;
+    return { from, until: Math.min(to + DAY, Date.now()) };
+  }
+
+  /** What to load: the period and, before it, an equally long one for the +/- % deltas (the API allows 31 days in all). */
+  private loadWindow(): { from: Date; to: Date } {
+    const now = Date.now();
+    const c = this.range === -1 ? this.customPeriod() : null;
+    const to = c ? c.until : now;
+    const span = c ? Math.max(DAY, c.until - c.from) : Math.max(this.range, 1) * DAY;
+    const from = Math.max(to - 2 * span, to - 31 * DAY) + 60_000;
+    return { from: new Date(c ? Math.max(from, to - 31 * DAY + 60_000) : from), to: new Date(to) };
+  }
+
   reload(): void {
     this.loading = true;
-    this.api.overview().subscribe({
+    this.api.overview(this.loadWindow()).subscribe({
       next: ({ assets, events }) => {
         this.assets = assets;
         this.raw = events;
@@ -303,14 +345,16 @@ export class LocationOverview implements OnInit, OnDestroy {
   }
 
   get filtersActive(): boolean {
-    return !!(this.site || this.category || this.type || this.zone || this.source || this.status || this.search || this.range !== null);
+    return !!(this.site || this.category || this.type || this.zone || this.source || this.status || this.search || this.range !== 1);
   }
 
   resetFilters(): void {
     this.site = this.category = this.type = this.zone = this.status = this.search = '';
     this.source = '';
-    this.range = null;
-    this.refresh();
+    const reload = this.range !== 1;
+    this.range = 1;
+    if (reload) this.reload();
+    else this.refresh();
   }
 
   // ===== Derived data =====
@@ -334,11 +378,13 @@ export class LocationOverview implements OnInit, OnDestroy {
     this.selected.clear();
     const now = Date.now();
     const q = this.search.trim().toLowerCase();
-    const days = this.range ?? 0;
-    const from = days ? startOfDay(new Date(now - (days - 1) * DAY)).getTime() : 0;
+    const custom = this.range === -1 ? this.customPeriod() : null;
+    const days = custom ? Math.max(1, Math.round((custom.until - custom.from) / DAY)) : this.range === -1 ? 1 : this.range;
+    const from = custom ? custom.from : days === 1 ? now - DAY : startOfDay(new Date(now - (days - 1) * DAY)).getTime();
+    const until = custom ? custom.until : Infinity;
     const prevFrom = days ? from - days * DAY : 0;
     const scoped = this.events.filter((e) => this.matches(e, q));
-    this.filteredEvents = scoped.filter((e) => e.at.getTime() >= from);
+    this.filteredEvents = scoped.filter((e) => e.at.getTime() >= from && e.at.getTime() < until);
     const previous = days ? scoped.filter((e) => e.at.getTime() >= prevFrom && e.at.getTime() < from) : [];
 
     // Asset summary: latest event per asset in range (events are newest first)
@@ -385,7 +431,7 @@ export class LocationOverview implements OnInit, OnDestroy {
     }
     const avgDwell = gaps.length ? gaps.reduce((a, b) => a + b, 0) / gaps.length : 0;
     const unverified = this.summary.filter((s) => this.isUnverified(s)).length;
-    const vs = days ? `vs. previous ${days} days` : 'all recorded events';
+    const vs = days ? (days === 1 ? 'vs. previous 24 hours' : `vs. previous ${days} days`) : 'all recorded events';
     this.kpis = [
       { value: assetsNow.toLocaleString(), delta: days ? pct(assetsNow, assetsPrev) : null, note: vs },
       { value: this.filteredEvents.length.toLocaleString(), delta: days ? pct(this.filteredEvents.length, previous.length) : null, note: vs },
@@ -395,7 +441,7 @@ export class LocationOverview implements OnInit, OnDestroy {
     ];
 
     this.buildMapZones();
-    this.buildTrend(days, from, now);
+    this.buildTrend(days, from, custom ? Math.min(until, now) : now);
     this.buildDonut();
   }
 
@@ -621,21 +667,21 @@ export class LocationOverview implements OnInit, OnDestroy {
 
   // ===== Export =====
 
-  export(): void {
-    const book = XLSX.utils.book_new();
-    const pick = this.selected.size ? this.summary.filter((s) => this.selected.has(s.tag)) : this.summary;
-    const summary = pick.map((s) => ({
-      'Asset ID': s.tag, 'Asset Name': s.name, 'Asset Type': s.type, Category: s.category, Site: s.site, 'Current Location': s.current, 'Previous Location': s.previous,
-      'Last Movement': stamp(s.last).replace('T', ' '), Source: s.source, Status: s.status, 'Location Changes': s.changes,
-    }));
-    const tags = new Set(pick.map((s) => s.tag));
-    const events = this.filteredEvents.filter((e) => tags.has(e.tag)).map((e) => ({
-      'Date & Time': stamp(e.at).replace('T', ' '), 'Asset ID': e.tag, 'Asset Name': e.name, From: e.prevZone, To: e.zone, Event: e.eventType, Source: e.source, Details: e.details, 'Recorded By': e.by,
-    }));
-    XLSX.utils.book_append_sheet(book, XLSX.utils.json_to_sheet(summary), 'Asset Summary');
-    XLSX.utils.book_append_sheet(book, XLSX.utils.json_to_sheet(events), 'Location Changes');
-    XLSX.writeFile(book, `Location_History_${stamp(new Date()).slice(0, 10)}.xlsx`);
-  }
+  /** Selected assets, or else every asset in the summary table. */
+  exportRequest = (): ExportRequest<SummaryRow> => ({
+    title: 'Location History Overview',
+    fileBase: 'location-history',
+    columns: [
+      { label: 'Asset ID', key: 'tag' }, { label: 'Asset Name', key: 'name', width: 2 }, { label: 'Asset Type', key: 'type' }, { label: 'Category', key: 'category' },
+      { label: 'Site', key: 'site' }, { label: 'Current Location', key: 'current', width: 2 }, { label: 'Previous Location', key: 'previous', width: 2 },
+      { label: 'Last Movement', value: (s) => stamp(s.last).replace('T', ' ') }, { label: 'Source', key: 'source' }, { label: 'Status', key: 'status' },
+      { label: 'Location Changes', key: 'changes', align: 'right' },
+    ],
+    filters: this.selected.size
+      ? { Selection: `${this.selected.size} selected` }
+      : { Site: this.site, Category: this.category, 'Asset Type': this.type, Zone: this.zone, Source: this.source, Status: this.status, Search: this.search },
+    rows: () => (this.selected.size ? this.summary.filter((s) => this.selected.has(s.tag)) : this.summary),
+  });
 
   // ===== Menus =====
 
@@ -656,8 +702,7 @@ export class LocationOverview implements OnInit, OnDestroy {
   }
 
   private showToast(message: string): void {
-    this.toast = message;
-    clearTimeout(this.toastTimer);
-    this.toastTimer = setTimeout(() => (this.toast = ''), 4000);
+    // shared toast: durations, hover-pause and close button live in shared-ui (toast.ts)
+    pushToast(message);
   }
 }

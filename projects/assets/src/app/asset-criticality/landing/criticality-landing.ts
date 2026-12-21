@@ -21,7 +21,8 @@ import {
   TriangleAlert,
   X,
 } from 'lucide-angular';
-import { Subject, Subscription, debounceTime, forkJoin } from 'rxjs';
+import { AccessService, ExportColumn, ExportMenu, ExportRequest, ExportService, pushToast } from 'shared-ui';
+import { Subject, Subscription, debounceTime, forkJoin, map } from 'rxjs';
 import { apiErrorMessage } from '../../services/asset-api';
 import { FilterSelect, FilterSelectOption } from '../../shared/filter-select/filter-select';
 import {
@@ -50,12 +51,14 @@ interface Kpi {
   label: string;
   value: number;
   color?: string | null;
+  /** Score range of a level card, e.g. "85-100". */
+  range?: string;
   icon: typeof Layers;
   /** Filters this card sets when clicked (the other card filters are cleared). */
   apply: Partial<Pick<CriticalityFilters, 'level' | 'approvalStatus' | 'overdue'>>;
 }
 
-/** Table columns in display order; keys match the export columns of the API. */
+/** Table columns in display order; keys identify the column. */
 const COLUMNS: Column[] = [
   { key: 'assetId', label: 'Asset ID', sort: 'assetId' },
   { key: 'assetName', label: 'Asset Name', sort: 'assetName' },
@@ -71,13 +74,6 @@ const COLUMNS: Column[] = [
   { key: 'nextReviewDate', label: 'Next Review Date', sort: 'nextReviewDate' },
   { key: 'approvalStatus', label: 'Approval Status', sort: 'approvalStatus' },
 ];
-
-/** Table column → export columns (a combined table column exports as two spreadsheet columns). */
-const EXPORT_KEYS: Record<string, string[]> = {
-  category: ['category', 'assetType'],
-  site: ['site', 'location'],
-  department: ['department', 'owner'],
-};
 
 const DEFAULT_HIDDEN = ['condition', 'assessedBy'];
 const COLUMNS_STORAGE_KEY = 'a360.assetCriticality.columns';
@@ -98,13 +94,13 @@ const LEVEL_COLORS: Record<string, string> = { critical: '#C62828', high: '#EF6C
 
 /**
  * Assets › Asset Criticality (menu page): every registered asset with its approved criticality, KPI cards, filters,
- * the Assessment History tab, the level distribution and an Excel export. One asset's details open at
+ * the Assessment History tab, the level distribution and a CSV/PDF export. One asset's details open at
  * /assets/criticality/asset/:tag.
  */
 @Component({
   selector: 'app-criticality-landing',
   standalone: true,
-  imports: [CommonModule, FormsModule, RouterModule, LucideAngularModule, FilterSelect],
+  imports: [CommonModule, FormsModule, RouterModule, LucideAngularModule, FilterSelect, ExportMenu],
   templateUrl: './criticality-landing.html',
   styleUrls: [
     '../../asset-status-condition/asset-status-condition.css',
@@ -121,7 +117,9 @@ export class CriticalityLanding implements OnInit, OnDestroy {
   readonly pageSize = PAGE_SIZE;
 
   private readonly api = inject(CriticalityApiService);
+  private readonly exporter = inject(ExportService);
   private readonly router = inject(Router);
+  private readonly access = inject(AccessService);
   private readonly route = inject(ActivatedRoute);
   private readonly search$ = new Subject<void>();
   private subs: Subscription[] = [];
@@ -146,7 +144,6 @@ export class CriticalityLanding implements OnInit, OnDestroy {
   total = 0;
   loading = false;
   loadError = '';
-  exporting = false;
   showAnalytics = true;
   showColumnMenu = false;
   hidden = new Set<string>(DEFAULT_HIDDEN);
@@ -318,7 +315,12 @@ export class CriticalityLanding implements OnInit, OnDestroy {
 
   openAsset(row: CriticalityAssetRow, assess = false): void {
     const tag = row.assetTag || row.assetRegistrationId;
-    this.router.navigate(['/assets/criticality/asset', tag], assess ? { queryParams: { assess: 1 } } : {});
+    if (assess) {
+      // Assess / Reassess: the assessment form (it opens the asset's draft or rejected assessment when there is one)
+      this.router.navigate(['/assets/criticality/assess', row.assetRegistrationId]);
+      return;
+    }
+    this.router.navigate(['/assets/criticality/asset', tag]);
   }
 
   showHistory(row: CriticalityAssetRow): void {
@@ -335,39 +337,92 @@ export class CriticalityLanding implements OnInit, OnDestroy {
     this.reload();
   }
 
+  // ----- Phase 3: permissions, pending approvals -----
+
+  get canAssess(): boolean { return this.access.can('AssetCriticality', 'assess'); }
+  get canApprove(): boolean { return this.access.can('AssetCriticality', 'approve'); }
+
+  isPending(row: CriticalityAssetRow): boolean {
+    return !!row.openAssessmentId && (row.approvalStatus === 'PendingApproval' || row.approvalStatus === 'Submitted');
+  }
+
+  /** The open (draft, rejected or pending) assessment of the row, else the approved one. */
+  openDetail(row: CriticalityAssetRow): void {
+    const id = row.openAssessmentId || row.currentAssessmentId;
+    if (id) this.router.navigate(['/assets/criticality/assessments', id]);
+  }
+
+  actingId: string | null = null;
+  rejectRow: CriticalityAssetRow | null = null;
+  rejectComment = '';
+  rejectError = '';
+
+  approveRow(row: CriticalityAssetRow): void {
+    if (!row.openAssessmentId || this.actingId) return;
+    this.actingId = row.openAssessmentId;
+    this.api.approve(row.openAssessmentId, null).subscribe({
+      next: () => { this.actingId = null; pushToast(`Approved: ${row.assetTag || row.assetRegistrationId} is now ${row.openLevel ?? 'updated'}.`); this.refresh(); },
+      error: (e) => { this.actingId = null; pushToast(apiErrorMessage(e, 'Could not approve.')); },
+    });
+  }
+
+  startReject(row: CriticalityAssetRow): void {
+    this.rejectRow = row;
+    this.rejectComment = '';
+    this.rejectError = '';
+  }
+
+  confirmReject(): void {
+    const row = this.rejectRow;
+    if (!row?.openAssessmentId || this.actingId) return;
+    if (!this.rejectComment.trim()) { this.rejectError = 'A comment is required to reject.'; return; }
+    this.actingId = row.openAssessmentId;
+    this.api.reject(row.openAssessmentId, this.rejectComment.trim()).subscribe({
+      next: () => { this.actingId = null; this.rejectRow = null; pushToast('Assessment rejected.'); this.refresh(); },
+      error: (e) => { this.actingId = null; this.rejectError = apiErrorMessage(e, 'Could not reject.'); },
+    });
+  }
+
   openAssessment(a: CriticalityAssessmentRow): void {
-    this.router.navigate(['/assets/criticality/asset', a.assetTag || a.assetRegistrationId]);
+    this.router.navigate(['/assets/criticality/assessments', a.id]);
   }
 
   select(row: CriticalityAssetRow): void {
     this.selected = this.selected?.assetRegistrationId === row.assetRegistrationId ? null : row;
   }
 
-  exportExcel(): void {
-    if (this.exporting) return;
-    this.exporting = true;
-    const keys = this.visibleColumns.flatMap((c) => EXPORT_KEYS[c.key] ?? [c.key]);
-    this.api.exportXlsx(this.filters, keys, this.sortBy, this.sortDir).subscribe({
-      next: (blob) => {
-        this.exporting = false;
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement('a');
-        a.href = url;
-        a.download = `asset-criticality-${new Date().toISOString().slice(0, 10)}.xlsx`;
-        a.click();
-        setTimeout(() => URL.revokeObjectURL(url), 1000);
-      },
-      error: () => {
-        this.exporting = false;
-        this.showToast('Export failed. Please try again.');
-      },
-    });
-  }
+  /** The filtered, sorted list (all pages) with the columns currently shown in the table. */
+  exportRequest = (): ExportRequest<CriticalityAssetRow> => {
+    const num = (v: number | null) => (v != null ? `${Math.round(v * 10) / 10}/100` : '-');
+    const defs: Record<string, ExportColumn<CriticalityAssetRow>[]> = {
+      assetId: [{ label: 'Asset ID', value: (r) => r.assetTag || r.assetRegistrationId }],
+      assetName: [{ label: 'Asset Name', value: (r) => r.assetName || '-', width: 2 }],
+      category: [{ label: 'Category', value: (r) => r.category || '-' }, { label: 'Asset Type', value: (r) => r.assetType || '' }],
+      site: [{ label: 'Site', value: (r) => r.siteName || '-' }, { label: 'Location', value: (r) => r.locationPath || '', width: 2 }],
+      department: [{ label: 'Department', value: (r) => r.department || '-' }, { label: 'Owner', value: (r) => r.owner || '' }],
+      operationalStatus: [{ label: 'Operational Status', value: (r) => r.operationalStatus || '-' }],
+      condition: [{ label: 'Current Condition', value: (r) => r.condition || '-' }],
+      level: [{ label: 'Criticality Level', value: (r) => r.level || 'Unassessed' }],
+      score: [{ label: 'Score', value: (r) => num(r.score), align: 'right' }],
+      assessmentDate: [{ label: 'Assessment Date', value: (r) => this.formatDate(r.assessmentDate) }],
+      assessedBy: [{ label: 'Assessed By', value: (r) => r.assessedBy || '-' }],
+      nextReviewDate: [{ label: 'Next Review Date', value: (r) => this.formatDate(r.nextReviewDate) }],
+      approvalStatus: [{ label: 'Approval Status', value: (r) => this.statusLabel(r.approvalStatus) }],
+    };
+    const f = this.filters;
+    const { sortBy, sortDir } = this;
+    return {
+      title: 'Asset Criticality',
+      fileBase: 'asset-criticality',
+      columns: this.visibleColumns.flatMap((c) => defs[c.key] ?? []),
+      filters: Object.fromEntries(Object.entries(f).filter(([, v]) => v === true || (typeof v === 'string' && v.trim())).map(([k, v]) => [k, v === true ? 'Yes' : String(v)])),
+      rows: () => this.exporter.allPages<CriticalityAssetRow>((page, size) => this.api.assets(f, page, size, sortBy, sortDir).pipe(map((r) => ({ items: r.items, total: r.totalCount }))), 100),
+    };
+  };
 
   private showToast(message: string): void {
-    this.toast = message;
-    clearTimeout(this.toastTimer);
-    this.toastTimer = setTimeout(() => (this.toast = ''), 3500);
+    // shared toast: durations, hover-pause and close button live in shared-ui (toast.ts)
+    pushToast(message);
   }
 
   // ===== Display helpers =====
@@ -435,6 +490,7 @@ function buildKpis(k: CriticalityKpis): Kpi[] {
       label: l.name,
       value: l.count,
       color: l.color || LEVEL_COLORS[l.name.toLowerCase()],
+      range: l.minScore != null && l.maxScore != null ? `${l.minScore}-${l.maxScore}` : undefined,
       icon: ShieldAlert,
       apply: { level: l.name },
     })),

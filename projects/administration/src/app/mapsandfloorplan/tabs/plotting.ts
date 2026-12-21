@@ -1,3 +1,4 @@
+import { MapOpacity } from '../map-view-prefs';
 import { Component, DestroyRef, HostListener, inject } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
@@ -40,7 +41,7 @@ interface TypeGroup {
 @Component({
   standalone: true,
   selector: 'app-maps-plotting',
-  imports: [FormsModule, LucideAngularModule, MapViewer, MapCanvas, AssetLivePopup],
+  imports: [MapOpacity, FormsModule, LucideAngularModule, MapViewer, MapCanvas, AssetLivePopup],
   templateUrl: './plotting.html',
   styleUrls: ['../../shared/admin-workspace.css', '../maps.css', './plotting.css']
 })

@@ -59,6 +59,7 @@ import {
   HierarchyTypeOption,
   toInput,
 } from './asset-hierarchy.service';
+import { ExportMenu, ExportRequest, pushToast } from 'shared-ui';
 
 /** Grouping levels plus the assets themselves. Assets can also parent other assets (sub-components). */
 type NodeKind = 'root' | 'site' | 'building' | 'area' | 'floor' | 'system' | 'asset';
@@ -125,12 +126,11 @@ const KIND_LABELS: Record<NodeKind, string> = {
 };
 
 /** Children shown per row in the diagram before collapsing into "+N more". */
-const DIAGRAM_ROW_LIMIT = 6;
 
 @Component({
   selector: 'app-asset-hierarchy',
   standalone: true,
-  imports: [CommonModule, FormsModule, RouterModule, LucideAngularModule],
+  imports: [CommonModule, FormsModule, RouterModule, LucideAngularModule, ExportMenu],
   templateUrl: './asset-hierarchy.html',
   styleUrl: './asset-hierarchy.css',
 })
@@ -172,7 +172,6 @@ export class AssetHierarchy implements OnInit {
   readonly kindLabels = KIND_LABELS;
   readonly groupKinds: NodeForm['kind'][] = ['site', 'building', 'area', 'floor', 'system'];
   readonly statusOptions: AssetStatus[] = ['Active', 'Inactive'];
-  readonly diagramRowLimit = DIAGRAM_ROW_LIMIT;
 
   root: HierarchyNode = rootNode();
   expanded = new Set<string>([ROOT_ID]);
@@ -464,34 +463,16 @@ export class AssetHierarchy implements OnInit {
 
   // ===== Diagram =====
 
-  /** Top node of the diagram: the selection's site (the "All Assets" root is skipped unless selected). */
+  /** Top node of the diagram: the tree root, so the full chain down to the selection is drawn. */
   get diagramRoot(): HierarchyNode {
-    const path = this.selectedPath;
-    return path.length > 1 ? path[1] : path[0];
+    return this.selectedPath[0];
   }
 
-  /**
-   * Which children to draw under a node in the diagram. Levels well above the selection show only the
-   * branch leading to it; from the grandparent down, all children are shown so siblings are visible.
-   */
+  /** The diagram draws only the selected node's lineage: each ancestor's child on the way to the selection. */
   diagramChildren(n: HierarchyNode): HierarchyNode[] {
     const path = this.selectedPath;
     const index = path.findIndex((p) => p.id === n.id);
-    if (index === -1) return [];
-    if (index < path.length - 3) return [path[index + 1]];
-
-    const children = n.children;
-    if (children.length <= DIAGRAM_ROW_LIMIT) return children;
-    // Keep the on-path child visible when trimming.
-    const onPath = children.find((c) => path.some((p) => p.id === c.id));
-    const head = children.slice(0, DIAGRAM_ROW_LIMIT - 1);
-    return onPath && !head.includes(onPath) ? [...head.slice(0, -1), onPath] : head;
-  }
-
-  hiddenDiagramChildren(n: HierarchyNode): number {
-    const shown = this.diagramChildren(n).length;
-    const index = this.selectedPath.findIndex((p) => p.id === n.id);
-    return index >= this.selectedPath.length - 3 ? Math.max(0, n.children.length - shown) : 0;
+    return index === -1 || index === path.length - 1 ? [] : [path[index + 1]];
   }
 
   isOnPath(n: HierarchyNode): boolean {
@@ -1087,31 +1068,30 @@ export class AssetHierarchy implements OnInit {
 
   // ===== Export =====
 
-  exportCsv(): void {
-    this.openMenu = null;
-    const rows: string[][] = [['Path', 'Level', 'Name', 'Tag / Code', 'Type', 'Model', 'Manufacturer', 'Status']];
-    this.walk(this.root, (n) => {
-      if (n.kind === 'root') return;
-      const path = this.lineage(n.id).slice(1, -1).map((a) => a.name).join(' > ');
-      rows.push([path, KIND_LABELS[n.kind], n.name, n.tag, n.type, n.model, n.manufacturer, n.kind === 'asset' ? n.status : '']);
-    });
-    const escape = (v: string) => (/[",\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v);
-    const blob = new Blob([rows.map((r) => r.map(escape).join(',')).join('\n')], { type: 'text/csv;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = 'asset-hierarchy.csv';
-    link.click();
-    URL.revokeObjectURL(url);
-  }
+  exportRequest = (): ExportRequest => ({
+    title: 'Asset Hierarchy',
+    fileBase: 'asset-hierarchy',
+    columns: [
+      { label: 'Path', key: 'path', width: 3 }, { label: 'Level', key: 'level' }, { label: 'Name', key: 'name', width: 2 }, { label: 'Tag / Code', key: 'tag' },
+      { label: 'Type', key: 'type' }, { label: 'Model', key: 'model' }, { label: 'Manufacturer', key: 'manufacturer' }, { label: 'Status', key: 'status' },
+    ],
+    rows: () => {
+      const rows: Record<string, string>[] = [];
+      this.walk(this.root, (n) => {
+        if (n.kind === 'root') return;
+        const path = this.lineage(n.id).slice(1, -1).map((a) => a.name).join(' > ');
+        rows.push({ path, level: KIND_LABELS[n.kind], name: n.name, tag: n.tag, type: n.type, model: n.model, manufacturer: n.manufacturer, status: n.kind === 'asset' ? n.status : '' });
+      });
+      return rows;
+    },
+  });
 
   trackById(_: number, n: HierarchyNode): string {
     return n.id;
   }
 
   private showToast(message: string): void {
-    this.toast = message;
-    clearTimeout(this.toastTimer);
-    this.toastTimer = setTimeout(() => (this.toast = ''), 2800);
+    // shared toast: durations, hover-pause and close button live in shared-ui (toast.ts)
+    pushToast(message);
   }
 }

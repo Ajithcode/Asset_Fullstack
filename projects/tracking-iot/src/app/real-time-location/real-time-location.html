@@ -11,7 +11,7 @@
       <select class="control" [(ngModel)]="site" (ngModelChange)="refresh()" aria-label="Site"><option value="">All Sites</option><option *ngFor="let s of sites" [value]="s.id">{{ s.name }}</option></select></label>
     <button type="button" class="btn btn-primary" (click)="openLocate()"><lucide-icon [img]="icons.Crosshair" [size]="16"></lucide-icon>Locate Asset</button>
     <a class="btn btn-outline" routerLink="/tracking-iot/geofence-alerts"><lucide-icon [img]="icons.Settings" [size]="16"></lucide-icon>Configure Geofences</a>
-    <button type="button" class="btn btn-outline" (click)="exportData()" [disabled]="!data" title="Export"><lucide-icon [img]="icons.Download" [size]="16"></lucide-icon></button>
+    <app-export-menu [source]="exportRequest" [disabled]="!data" />
   </header>
 
   <p *ngIf="error" class="note note--bad" role="alert"><lucide-icon [img]="icons.TriangleAlert" [size]="15"></lucide-icon>{{ error }} Retrying every 10 seconds.</p>
@@ -30,8 +30,8 @@
       <app-floor-plan-map *ngIf="mapFloorId" [imageUrl]="mapImage" [fallbackUrl]="mapFallback" [zones]="planZones" [plots]="planPlots" [feed]="feed" [zoneId]="mapZone"
         [showLabels]="layers.labels" [showDevices]="layers.gateways" [showAssets]="layers.assets" [highlight]="highlight" [note]="followId ? '' : mapNote"
         [live]="livePoint" [liveTrail]="liveTrail" [focus]="mapFocus"
-        [assetMarkers]="mapAssets" [assetFocus]="assetFocus" [showTotals]="false" (assetSelect)="select($event)"
-        (liveHover)="onLiveHover($event, mapCard)"></app-floor-plan-map>
+        [assetMarkers]="mapAssets" [assetFocus]="assetFocus" [showTotals]="false" (assetSelect)="select($event)" (assetLocate)="mapAssetLocate($event)" (assetSignal)="mapAssetSignal($event)"
+        (liveHover)="onLiveHover($event, mapCard)" (locateClear)="clearHighlight()"></app-floor-plan-map>
       <p *ngIf="!mapFloorId" class="map-empty muted">{{ mapNote || 'Loading floor plans…' }}</p>
       <div class="mo mo-top">
         <select class="control control-sm" [ngModel]="mapFloorId" (ngModelChange)="setFloor($event)" aria-label="Floor"><option value="">All floors</option><option *ngFor="let f of floors; trackBy: byFloor" [value]="f.id">{{ f.label }}</option></select>
@@ -65,16 +65,20 @@
         <p *ngIf="!live && !followError" class="live-note">Opening the live connection…</p>
       </div>
 
-      <div class="mo mo-layers" role="group" aria-label="Map layers">
-        <label><input type="checkbox" [(ngModel)]="layers.gateways" />Gateways</label>
-        <label><input type="checkbox" [(ngModel)]="layers.assets" />Plotted assets</label>
-        <label><input type="checkbox" [(ngModel)]="layers.labels" />Labels</label>
-      </div>
-      <div class="mo mo-legend" aria-label="Legend">
-        <span><i class="lg lg--gw"></i>Gateway</span>
-        <span><i class="lg lg--sel"></i>Hearing selected asset</span>
-        <span><i class="lg lg--count">N</i>Assets heard (live)</span>
-        <small *ngIf="pickedSegment" class="muted">Showing {{ pickedSegment.zoneName || pickedSegment.gatewayId }} at {{ hm(pickedSegment.from) }}</small>
+      <div class="mo mo-legend" data-theme-keep [class.mo-legend--fs]="fullscreen" aria-label="Legend">
+        <button *ngIf="fullscreen" type="button" class="lg-toggle" (click)="legendOpen = !legendOpen" [attr.aria-expanded]="legendOpen">Legend</button>
+        <ng-container *ngIf="!fullscreen || legendOpen">
+          <span class="lg-layers" role="group" aria-label="Map layers">
+            <label><input type="checkbox" [(ngModel)]="layers.gateways" />Gateways</label>
+            <label><input type="checkbox" [(ngModel)]="layers.assets" />Plotted assets</label>
+            <label><input type="checkbox" [(ngModel)]="layers.labels" />Labels</label>
+          </span>
+          <app-map-opacity></app-map-opacity>
+          <span><i class="lg lg--gw"></i>Gateway</span>
+          <span><i class="lg lg--sel"></i>Hearing selected asset</span>
+          <span><i class="lg lg--count">N</i>Assets heard (live)</span>
+          <small *ngIf="pickedSegment" class="muted">Showing {{ pickedSegment.zoneName || pickedSegment.gatewayId }} at {{ hm(pickedSegment.from) }}</small>
+        </ng-container>
       </div>
     </section>
 
@@ -91,7 +95,7 @@
         <table class="rtl-table">
           <thead><tr><th>Asset</th><th>Zone</th><th>Status</th><th>Last seen</th><th>Accuracy</th></tr></thead>
           <tbody>
-            <tr *ngFor="let a of filtered; trackBy: byAsset" [class.is-sel]="a.assetId === selectedId" (click)="select(a.assetId)">
+            <tr *ngFor="let a of filtered; trackBy: byAsset" [class.is-sel]="a.assetId === selectedId" (click)="select(a.assetId); focusAsset(a.assetId)">
               <td><b>{{ a.name }}</b><small>{{ a.assetTag || a.assetId }}<ng-container *ngIf="a.locationSource !== 'Unknown'"> · {{ a.locationSource }}</ng-container></small></td>
               <td>{{ a.location?.zoneName || (a.location ? 'Gateway ' + a.location.gatewayId : '—') }}</td>
               <td><span class="mv" [ngClass]="moveClass(a.movement)">{{ a.movement }}</span><small class="fr" [ngClass]="freshClass(a.freshness)">{{ a.freshness }}</small>
@@ -230,8 +234,8 @@
 </section>
 
 <!-- Locate asset: asset list, and the LED / buzzer form of one asset -->
-<div *ngIf="locateOpen" class="overlay" (click)="closeLocate()">
-  <div class="modal loc-modal" role="dialog" aria-modal="true" aria-labelledby="rtl-loc" (click)="$event.stopPropagation()">
+<div *ngIf="locateOpen" class="overlay" [class.overlay--dock]="!!ctl && !!assetFocus?.locate" (click)="closeLocate()">
+  <div class="modal loc-modal" [class.loc-modal--sig]="!!ctl" [attr.data-theme-keep]="ctl ? '' : null" role="dialog" aria-modal="true" aria-labelledby="rtl-loc" (click)="$event.stopPropagation()">
     <div class="modal-head">
       <button *ngIf="ctl" type="button" class="icon-btn loc-back" (click)="backToLocateList()" aria-label="Back to the asset list"><lucide-icon [img]="icons.ArrowLeft" [size]="17"></lucide-icon></button>
       <h2 id="rtl-loc" class="grow">Locate asset</h2>
@@ -247,15 +251,26 @@
       </div>
       <ul class="locate-list">
         <li *ngFor="let a of locateRows; trackBy: byAsset" (click)="locate(a)">
-          <input type="checkbox" class="loc-chk" [checked]="locateSel.has(a.assetId)" (click)="$event.stopPropagation()" (change)="toggleLocateSel(a.assetId)" [attr.aria-label]="'Select ' + a.name" />
+          <input type="checkbox" class="loc-chk" [checked]="locateSel.has(a.assetId)" [disabled]="!hasLocation(a)" (click)="$event.stopPropagation()" (change)="toggleLocateSel(a.assetId)" [attr.aria-label]="'Select ' + a.name" [attr.title]="hasLocation(a) ? null : 'No current location: ' + noLocationReason(a)" />
           <span class="dot" [ngClass]="freshClass(a.freshness)"></span>
-          <span class="grow min0"><b>{{ a.name }}</b><small>{{ a.assetId }}<ng-container *ngIf="a.assetTag"> · {{ a.assetTag }}</ng-container> · {{ a.tags.join(', ') }}</small></span>
-          <small class="muted">{{ a.location?.zoneName || 'No location' }}</small>
+          <span class="grow min0"><b>{{ a.name }}</b><small>{{ a.assetId }}<ng-container *ngIf="a.assetTag"> · {{ a.assetTag }}</ng-container> · {{ a.tags.join(', ') }}</small>
+            <button *ngIf="subsOf(a).length" type="button" class="loc-subchip" [attr.aria-expanded]="isSubOpen(a)" (click)="$event.stopPropagation(); toggleSubs(a)">{{ subsOf(a).length }} sub asset{{ subsOf(a).length === 1 ? '' : 's' }} {{ isSubOpen(a) ? '▴' : '▾' }}</button></span>
+          <small *ngIf="hasLocation(a); else noLoc" class="muted">{{ a.location?.zoneName }}</small>
+          <ng-template #noLoc><span class="loc-badge" [title]="noLocationReason(a)">No location<small>{{ noLocationReason(a) }}</small></span></ng-template>
           <button type="button" class="icon-btn loc-live loc-signal" [class.is-on]="signalling?.assetId === a.assetId" (click)="$event.stopPropagation(); openSignal(a)"
             [title]="'Blink LED / buzzer on ' + a.name" [attr.aria-label]="'Blink LED or buzzer on ' + a.name">
             <lucide-icon [img]="icons.Lightbulb" [size]="17"></lucide-icon></button>
           <button type="button" class="icon-btn loc-live" (click)="$event.stopPropagation(); startLive(a)" [title]="'Show ' + a.name + ' live on the map'" [attr.aria-label]="'Show ' + a.name + ' live on the map'">
             <lucide-icon [img]="icons.LocateFixed" [size]="17"></lucide-icon></button>
+          <div *ngIf="subsOf(a).length && isSubOpen(a)" class="loc-subs" (click)="$event.stopPropagation()">
+            <label class="tt-search"><lucide-icon [img]="icons.Search" [size]="14"></lucide-icon><input type="search" [(ngModel)]="subSearch[a.assetId]" placeholder="Search sub assets…" [attr.aria-label]="'Search sub assets of ' + a.name" /></label>
+            <div *ngFor="let s of filteredSubs(a); trackBy: trackSub" class="loc-sub" [class.is-hit]="subHit(s)">
+              <span class="grow min0"><b>{{ s.name }}</b><small>{{ s.code }}<ng-container *ngIf="s.type"> · {{ s.type }}</ng-container></small></span>
+              <button type="button" class="icon-btn loc-signal" (click)="signalSub(a)" [title]="'Blink LED / buzzer on ' + a.name + ' (' + s.name + ' is on it)'" [attr.aria-label]="'Blink LED or buzzer for ' + s.name"><lucide-icon [img]="icons.Lightbulb" [size]="16"></lucide-icon></button>
+              <button type="button" class="icon-btn" (click)="locateFromSub(a, s)" [title]="'Locate ' + s.name + ' (on ' + a.name + ')'" [attr.aria-label]="'Locate ' + s.name"><lucide-icon [img]="icons.LocateFixed" [size]="16"></lucide-icon></button>
+            </div>
+            <small *ngIf="!filteredSubs(a).length" class="muted">No sub asset matches.</small>
+          </div>
         </li>
         <li *ngIf="!locateRows.length" class="muted small">No asset matches “{{ locateQuery }}”.</li>
       </ul>
@@ -273,7 +288,7 @@
         <button type="button" role="radio" [attr.aria-checked]="c.mode === 'both'" [class.on]="c.mode === 'both'" (click)="setSignalMode('both')">Both</button>
       </div>
 
-      <div *ngIf="c.mode !== 'buzzer'">
+      <div>
         <h3 class="sig-h">Quick patterns</h3>
         <div class="sig-chips"><button *ngFor="let p of patterns" type="button" class="btn btn-outline btn-sm" (click)="applyPattern(p)">{{ p.label }}</button></div>
       </div>

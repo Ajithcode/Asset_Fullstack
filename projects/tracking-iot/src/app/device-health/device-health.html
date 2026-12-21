@@ -4,7 +4,7 @@
     <header class="dh-head">
       <div class="grow">
         <h1>Device Health &amp; Status</h1>
-        <p>Monitor connectivity, battery, signal quality and device faults across your connected asset fleet.</p>
+        <p>Live status, uptime and signal quality of your gateways and repeaters, from the data they send.</p>
       </div>
       <div class="head-filters">
         <label class="ic-select"><lucide-icon [img]="icons.Building" [size]="16"></lucide-icon>
@@ -14,7 +14,6 @@
           <select class="control" [ngModel]="range" (ngModelChange)="setRange($event)" aria-label="Time range">
             <option value="">Select Time Range</option>
             @for (r of ranges; track r.key) { <option [value]="r.key">{{ r.label }}</option> }</select></label>
-        <button type="button" class="btn btn-primary" (click)="openAdd()" [disabled]="loading || busy"><lucide-icon [img]="icons.Plus" [size]="16"></lucide-icon>Add Device Health</button>
       </div>
     </header>
     @if (loading) { <p class="muted small">Loading device health…</p> }
@@ -29,17 +28,29 @@
       </button>
       <button type="button" class="card kpi" [class.is-on]="statusFilter === 'Healthy'" (click)="kpi('Healthy')">
         <span class="kpi-ic kpi-ic--green"><lucide-icon [img]="icons.Check" [size]="22" [strokeWidth]="3"></lucide-icon></span>
-        <span class="kpi-txt"><span class="kpi-label">Healthy</span><strong class="c-green">{{ c.Healthy | number }}</strong><small>{{ pct(c.Healthy, c.total) }}% of total devices</small></span>
+        <span class="kpi-txt"><span class="kpi-label">Online</span><strong class="c-green">{{ c.Healthy | number }}</strong><small>{{ pct(c.Healthy, c.total) }}% of total devices</small></span>
       </button>
       <button type="button" class="card kpi" [class.is-on]="statusFilter === 'attention'" (click)="kpi('attention')">
         <span class="kpi-ic kpi-ic--amber"><lucide-icon [img]="icons.TriangleAlert" [size]="21" [strokeWidth]="2.5"></lucide-icon></span>
-        <span class="kpi-txt"><span class="kpi-label">Attention Required</span><strong class="c-amber">{{ c.attention | number }}</strong><small>{{ pct(c.attention, c.total) }}% of total devices</small></span>
+        <span class="kpi-txt"><span class="kpi-label">Idle (no data 2–10 min)</span><strong class="c-amber">{{ c.attention | number }}</strong><small>{{ pct(c.attention, c.total) }}% of total devices</small></span>
       </button>
       <button type="button" class="card kpi" [class.is-on]="statusFilter === 'Offline'" (click)="kpi('Offline')">
         <span class="kpi-ic kpi-ic--red"><lucide-icon [img]="icons.X" [size]="22" [strokeWidth]="3"></lucide-icon></span>
         <span class="kpi-txt"><span class="kpi-label">Offline</span><strong class="c-red">{{ c.Offline | number }}</strong><small>{{ pct(c.Offline, c.total) }}% of total devices</small></span>
       </button>
     </div>
+
+    @if (notInUse.length) {
+      <section class="card table-card" aria-label="Not in use">
+        <div class="card-head"><h2 class="grow">Not in use (unplotted)</h2></div>
+        <p class="muted small">Registered devices that are not plotted on a floor-plan zone. They are not monitored, so they are not counted as Offline and are left out of the totals above.</p>
+        <ul class="timeline">
+          @for (n of notInUse; track n.deviceId) {
+            <li><span class="min0 grow"><strong>{{ n.name }}</strong><small>{{ n.deviceId }} · {{ n.type }}{{ n.siteName ? ' · ' + n.siteName : '' }} · {{ n.reason }}</small></span><time>{{ n.lastSeenAt ? 'last data ' + (n.lastSeenAt | date: 'MMM d, HH:mm') : 'never heard' }}</time></li>
+          }
+        </ul>
+      </section>
+    }
 
     <!-- Charts -->
     <div class="chart-row">
@@ -87,7 +98,7 @@
       <div class="filters">
         <label class="search"><lucide-icon [img]="icons.Search" [size]="16"></lucide-icon><input type="search" [(ngModel)]="search" (ngModelChange)="onFilter()" placeholder="Search by Device ID, model, asset or site..." aria-label="Search devices" /></label>
         <select class="control" [(ngModel)]="statusFilter" (ngModelChange)="onFilter()" aria-label="Health status">
-          <option value="">Select Health Status</option><option value="Healthy">Healthy</option><option value="attention">Attention Required</option><option value="Warning">Warning</option><option value="Critical">Critical</option><option value="Offline">Offline</option><option value="Maintenance">Maintenance</option>
+          <option value="">Select Status</option><option value="Healthy">Online</option><option value="Warning">Idle</option><option value="Offline">Offline</option>
         </select>
         <select class="control" [(ngModel)]="typeFilter" (ngModelChange)="onFilter()" aria-label="Device type"><option value="">Select Device Type</option>
           @for (t of types; track t) { <option [value]="t">{{ t }}</option> }</select>
@@ -110,22 +121,21 @@
       <div class="table-wrap">
         <table class="dt">
           <thead><tr>
-            <th>Device ID / Model</th><th class="col-asset">Linked Asset</th><th class="col-site">Site / Gateway</th><th>Connectivity</th><th>Signal</th><th>Battery / Power</th><th class="col-seen">Last Seen</th><th>Health</th><th class="col-act">Actions</th>
+            <th>Device ID / Model</th><th class="col-asset">Type</th><th class="col-site">Site / Zone</th><th>Connectivity</th><th>Signal</th><th>Tags heard · msgs/min</th><th class="col-seen">Last Seen</th><th>Uptime (24 h)</th><th class="col-act">Actions</th>
           </tr></thead>
           <tbody>
             @for (d of pageRows; track d.id; let i = $index, n = $count) {
               <tr [class.is-selected]="selectedId === d.id" (click)="select(d)" (keydown.enter)="select(d)" tabindex="0">
                 <td><div class="cell-dev"><span class="dev-ic"><lucide-icon [img]="typeIcon(d)" [size]="16"></lucide-icon></span>
                   <span class="min0"><button type="button" class="dev-id" (click)="$event.stopPropagation(); select(d)">{{ d.id }}</button><small class="sub">{{ d.model }}</small></span></div></td>
-                <td class="col-asset">@if (d.asset; as a) { <div class="cell-ic"><lucide-icon [img]="assetIcon(d)" [size]="15"></lucide-icon><span class="min0 nm-wrap" [title]="a.code">{{ a.name }}</span></div> } @else { <span class="muted">—</span> }</td>
+                <td class="col-asset">{{ d.type }}</td>
                 <td class="col-site"><div class="cell-ic"><lucide-icon [img]="icons.MapPin" [size]="15"></lucide-icon><span class="nm">{{ d.site }}</span></div>
                   <div class="cell-ic sub"><lucide-icon [img]="icons.Wifi" [size]="13"></lucide-icon>{{ d.gateway }}</div></td>
                 <td><span class="pill" [ngClass]="connClass(d)"><i></i>{{ d.conn }}</span><small class="sub seen-inline">{{ ago(d.lastSeenMin) }}</small></td>
                 <td>@if (d.rssi !== null) { <div class="cell-ic" [ngClass]="qualityClass(d)"><lucide-icon [img]="signalIcon(d)" [size]="16"></lucide-icon><span class="ink nowrap">{{ d.rssi }} dBm</span></div> } @else { <span class="muted">—</span> }<small class="sub q" [ngClass]="qualityClass(d)">{{ quality(d) }}</small></td>
-                <td>@if (d.battery !== null) { <div class="cell-ic" [ngClass]="batteryClass(d)"><lucide-icon [img]="batteryIcon(d)" [size]="17"></lucide-icon><span [class.ink]="d.battery >= 20">{{ d.battery }}%</span></div> }
-                  @else { <div class="cell-ic"><lucide-icon [img]="icons.Plug" [size]="15"></lucide-icon><span class="nowrap">{{ d.power === 'PoE' ? 'PoE' : 'External power' }}</span></div> }</td>
+                <td><span class="nowrap">{{ d.live.tagsHeard | number }} tags · {{ d.live.messagesPerMinute | number: '1.0-1' }}/min</span></td>
                 <td class="col-seen nowrap">{{ ago(d.lastSeenMin) }}</td>
-                <td><span class="pill" [ngClass]="healthClass(d)"><i></i>{{ healthLabel(d) }}</span></td>
+                <td><span class="pill" [ngClass]="d.live.uptimePercent24h >= 95 ? 'pill--green' : d.live.uptimePercent24h >= 50 ? 'pill--amber' : 'pill--grey'"><i></i>{{ d.live.uptimePercent24h | number: '1.1-1' }}%</span>@if (d.live.openOfflineAlerts) { <small class="sub">{{ d.live.openOfflineAlerts }} open offline alert</small> }</td>
                 <td class="col-act" (click)="$event.stopPropagation()"><span class="menu-wrap">
                   <button type="button" class="icon-btn" (click)="toggleMenu(d.id, $event)" [attr.aria-label]="'Actions for ' + d.id" [attr.aria-expanded]="menuId === d.id"><lucide-icon [img]="icons.Ellipsis" [size]="18"></lucide-icon></button>
                   @if (menuId === d.id) {
@@ -134,13 +144,11 @@
                       <button type="button" (click)="runDiagnostics(d)">Run diagnostics</button>
                       <button type="button" (click)="openConfig(d)">Open configuration</button>
                       <button type="button" (click)="openIssue(d)">Create issue</button>
-                      <button type="button" (click)="openEdit(d)">Edit health record</button>
-                      <button type="button" class="danger" (click)="deleteHealth(d)">Delete health record</button>
                     </div>
                   }
                 </span></td>
               </tr>
-            } @empty { <tr><td colspan="9" class="empty">{{ devices.length ? 'No devices match the current filters.' : 'No device health records yet.' }}</td></tr> }
+            } @empty { <tr><td colspan="9" class="empty">{{ devices.length ? 'No devices match the current filters.' : 'No plotted gateway or repeater yet.' }}</td></tr> }
           </tbody>
         </table>
       </div>
@@ -156,7 +164,7 @@
       </div>
     </section>
 
-    <p class="note"><lucide-icon [img]="icons.Info" [size]="15"></lucide-icon>Health rules are configurable by device type and communication protocol.</p>
+    <p class="note"><lucide-icon [img]="icons.Info" [size]="15"></lucide-icon>Status: Online ≤ 2 min, Idle ≤ 10 min since the last data, Offline older. Uptime = share of 2-minute slots in the last 24 h with data (a repeater also counts when a gateway hears its beacon). Battery, SNR and firmware are not reported by gateways.</p>
   </section>
 
   @if (selected; as d) {
@@ -179,33 +187,24 @@
           @case ('overview') {
             @let co = callout;
             <div class="score-row">
-              <div class="gauge">
-                <svg viewBox="0 0 84 84"><circle cx="42" cy="42" r="35" class="gauge-bg"></circle>
-                  <circle cx="42" cy="42" r="35" class="gauge-arc" [attr.stroke]="scoreColor" [attr.stroke-dasharray]="scoreDash"></circle></svg>
-                <span class="gauge-val"><strong [style.color]="scoreColor">{{ score }}</strong><small>/100</small></span>
-              </div>
-              <div class="min0 grow"><span class="p-label">Health Score</span>
-                <div class="callout" [ngClass]="'callout--' + co.level"><lucide-icon [img]="co.level === 'green' ? icons.CircleCheck : icons.CircleAlert" [size]="18"></lucide-icon><span><b>{{ co.title }}</b>{{ co.text }}</span></div></div>
+              <div class="min0 grow"><span class="p-label">Uptime (last 24 h)</span>
+                <div class="callout" [ngClass]="'callout--' + co.level"><lucide-icon [img]="co.level === 'green' ? icons.CircleCheck : icons.CircleAlert" [size]="18"></lucide-icon><span><b>{{ d.live.uptimePercent24h | number: '1.1-1' }}% · {{ co.title }}</b> {{ co.text }}</span></div></div>
             </div>
-
-            <div class="tiles">
+<div class="tiles">
               <div class="tile"><span class="tile-ic" [ngClass]="d.conn === 'Offline' ? 'c-red' : d.conn === 'Warning' ? 'c-amber' : 'c-green'"><lucide-icon [img]="d.conn === 'Offline' ? icons.WifiOff : icons.Wifi" [size]="22"></lucide-icon></span>
                 <div class="tile-txt"><span class="p-label">Connectivity</span>
                 @if (d.conn === 'Offline') { <small>Last seen</small><strong class="c-red">{{ timeAt(d.lastSeenMin) }}</strong><small>({{ ago(d.lastSeenMin) }})</small> }
                 @else { <strong [class.c-green]="d.conn === 'Online'" [class.c-amber]="d.conn === 'Warning'">{{ d.conn }}</strong><small>Heartbeat {{ ago(d.lastSeenMin) }}</small> }</div></div>
-              <div class="tile"><span class="tile-ic" [ngClass]="d.battery === null ? 'c-violet' : batteryClass(d)"><lucide-icon [img]="d.battery === null ? icons.Plug : batteryIcon(d)" [size]="22"></lucide-icon></span>
-                <div class="tile-txt"><span class="p-label">Battery Level</span>
-                @if (d.battery !== null) { @let bw = batteryWord(d); <strong [ngClass]="batteryClass(d)">{{ d.battery }}%</strong><span class="pill pill--sm" [ngClass]="'pill--' + bw.level">{{ bw.label }}</span> }
-                @else { <strong>{{ d.power === 'PoE' ? 'PoE' : 'External' }}</strong><small>No battery</small> }</div></div>
+              <div class="tile"><span class="tile-ic c-violet"><lucide-icon [img]="icons.RadioTower" [size]="22"></lucide-icon></span>
+                <div class="tile-txt"><span class="p-label">Tags heard (2 min)</span><strong>{{ d.live.tagsHeard | number }}</strong><small>{{ d.live.messagesPerMinute | number: '1.0-1' }} messages/min</small></div></div>
               <div class="tile">@let sw = signalWord(d); <span class="tile-ic" [ngClass]="qualityClass(d)"><lucide-icon [img]="icons.Signal" [size]="22"></lucide-icon></span>
-                <div class="tile-txt"><span class="p-label">Signal Strength</span><strong>{{ d.rssi !== null ? d.rssi + ' dBm' : '—' }}</strong><span class="pill pill--sm" [ngClass]="'pill--' + sw.level">{{ sw.label }}</span></div></div>
+                <div class="tile-txt"><span class="p-label">Avg RSSI (24 h)</span><strong>{{ d.rssi !== null ? d.rssi + ' dBm' : '—' }}</strong><small>min {{ d.live.minRssi !== null ? d.live.minRssi + ' dBm' : '—' }}</small><span class="pill pill--sm" [ngClass]="'pill--' + sw.level">{{ sw.label }}</span></div></div>
               <div class="tile"><span class="tile-ic c-violet"><lucide-icon [img]="icons.FileText" [size]="22"></lucide-icon></span>
                 <div class="tile-txt"><span class="p-label">Last Payload</span><strong>{{ timeAt(d.lastSeenMin) }}</strong><small>({{ ago(d.lastSeenMin) }})</small></div></div>
               <div class="tile"><span class="tile-ic c-violet"><lucide-icon [img]="icons.RadioTower" [size]="22"></lucide-icon></span>
-                <div class="tile-txt"><span class="p-label">Gateway</span><strong>{{ d.gateway }}</strong><small>{{ d.site }}</small></div></div>
+                <div class="tile-txt"><span class="p-label">Zone</span><strong>{{ d.gateway }}</strong><small>{{ d.site }}</small></div></div>
               <div class="tile"><span class="tile-ic c-violet"><lucide-icon [img]="icons.Cpu" [size]="22"></lucide-icon></span>
-                <div class="tile-txt"><span class="p-label">Firmware Version</span><strong>{{ d.firmware }}</strong>
-                @if (d.latestFirmware && d.firmware !== '—') { @if (d.firmware.replace('v', '') === d.latestFirmware.replace('v', '')) { <span class="pill pill--sm pill--green">Up to date</span> } @else { <span class="pill pill--sm pill--purple">{{ d.latestFirmware }} available</span> } }</div></div>
+                <div class="tile-txt"><span class="p-label">Firmware Version</span><strong>{{ d.firmware === '—' ? 'Not reported by device' : d.firmware }}</strong></div></div>
             </div>
 
             @if (tele; as t) {

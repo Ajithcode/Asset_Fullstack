@@ -1,7 +1,7 @@
 import { Injectable, inject } from '@angular/core';
 import { HttpClient, HttpParams } from '@angular/common/http';
 import { Observable, catchError, map, of, tap } from 'rxjs';
-import { AuthService, environment } from 'shared-ui';
+import { AuthService, ExportService, environment } from 'shared-ui';
 import { CURRENT_USER, money, percent } from '../shared/analytics-common';
 import {
   ReportFrequency, ReportModule, ReportPeriod, ReportSchedule, ReportStatus, SR_FORMATS, SR_STATUSES, SR_TODAY, StandardReport,
@@ -101,24 +101,37 @@ export interface CalendarMarks {
   review: number;
 }
 
-/** One reading of an Asset Movement report (details data.dates[].records[]). */
+/** One zone visit of an Asset Movement report (details data.dates[].records[]). zoneName is the Master Data name of the visit's zone id. */
 export interface MovementRecord {
-  timestamp: string;
-  localTime: string;
-  tagId: string;
-  assetId: string | null;
-  assetRegistrationId: string | null;
+  assetId: string;
   assetName: string | null;
   category: string | null;
   subCategory: string | null;
-  deviceId: string | null;
+  tagId: string;
   zoneName: string | null;
-  zoneCode: string | null;
+  /** Device that decided the zone */
+  deviceId: string;
+  deviceName: string | null;
+  /** Gateway | Repeater */
+  deviceType: string;
+  zoneIn: string;
+  /** null while the asset is still in the zone */
+  zoneOut: string | null;
+  /** Zone in / out in the report's time zone (yyyy-MM-dd HH:mm:ss) */
+  zoneInLocal: string;
+  /** 'Current' for an open visit */
+  zoneOutLocal: string;
+  timeSpentSeconds: number;
+  /** HH:mm:ss */
+  timeSpent: string;
+  isCurrent: boolean;
+  fromZone: string | null;
 }
 
 interface MovementData {
   totalRecords: number;
   truncated: boolean;
+  note?: string | null;
   dates: { date: string; recordCount: number; records: MovementRecord[] }[];
 }
 
@@ -127,10 +140,12 @@ export interface StandardReportDetails {
   report: StandardReport;
   /** False for a report type without data behind it */
   hasData: boolean;
-  /** Readings per date */
+  /** Visits per date */
   rows: PreviewRow[];
   records: MovementRecord[];
   truncated: boolean;
+  /** e.g. no zone visits before the fast-mode cut-over */
+  note: string | null;
 }
 
 const FREQUENCIES: ReportFrequency[] = ['Daily', 'Weekly', 'Monthly', 'Quarterly', 'On demand'];
@@ -152,6 +167,7 @@ export const SR_SORT_FIELDS: Record<string, string> = {
 export class StandardReportsService {
   private readonly http = inject(HttpClient);
   private readonly auth = inject(AuthService);
+  private readonly exporter = inject(ExportService);
   private readonly apiUrl = `${environment.reportAnalyticsApiUrl}api/standard-reports`;
 
   /** Reports on the current page. */
@@ -255,12 +271,12 @@ export class StandardReportsService {
           display: d.recordCount.toLocaleString('en-US'),
           share: total ? `${((d.recordCount / total) * 100).toFixed(1)}%` : '0%'
         }));
-        const records = (data?.dates ?? []).flatMap((d) => d.records ?? []);
+        const records = (data?.dates ?? []).flatMap((d) => d.records ?? []).sort((x, y) => x.zoneIn.localeCompare(y.zoneIn));
         const withPreview: StandardReport = {
           ...fresh,
-          preview: { dimension: 'date', measure: data ? 'Readings' : fresh.preview.measure, unit: 'count', total }
+          preview: { dimension: 'date', measure: data ? 'Visits' : fresh.preview.measure, unit: 'count', total }
         };
-        return { report: withPreview, hasData: !!data, rows, records, truncated: !!data?.truncated };
+        return { report: withPreview, hasData: !!data, rows, records, truncated: !!data?.truncated, note: data?.note ?? null };
       })
     );
   }
@@ -287,14 +303,21 @@ export class StandardReportsService {
     return this.http.delete<void>(`${this.apiUrl}/${encodeURIComponent(report.id)}`);
   }
 
-  /** GET /api/standard-reports/export: the whole filtered table (every page) as xlsx or csv. */
-  exportList(query: StandardReportQuery, format: 'xlsx' | 'csv'): Observable<Blob> {
-    let params = this.scope().set('format', format);
-    for (const [key, value] of Object.entries(query)) {
-      if (key === 'page' || key === 'pageSize' || value === undefined || value === null || value === '') continue;
-      params = params.set(key, String(value));
-    }
-    return this.http.get(`${this.apiUrl}/export`, { params, responseType: 'blob' });
+  /** Every report matching the query (all pages, same filters and sort as the table) for CSV / PDF export. */
+  loadAll(query: StandardReportQuery): Observable<StandardReport[]> {
+    return this.exporter.allPages<StandardReport>((page, size) => {
+      let params = new HttpParams().set('tenantId', environment.tenantId).set('clientId', environment.clientId);
+      for (const [key, value] of Object.entries({ ...query, page, pageSize: size })) {
+        if (value === undefined || value === null || value === '') continue;
+        params = params.set(key, String(value));
+      }
+      return this.http.get<unknown>(this.apiUrl, { params }).pipe(
+        map((body) => {
+          const { items, total } = unwrapList(body);
+          return { items: items.map((dto) => this.toReport(dto)), total: total ?? undefined };
+        })
+      );
+    }, 100);
   }
 
   private scope(): HttpParams {

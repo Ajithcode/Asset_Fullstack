@@ -34,7 +34,7 @@
           </button>
         </nav>
         <button *ngIf="issueCount" type="button" class="issues" (click)="showIssues()"><lucide-icon [img]="icons.CircleAlert" [size]="15"></lucide-icon>{{ issueCount }} ID{{ issueCount === 1 ? '' : 's' }} failing validation</button>
-        <button type="button" class="link-btn vtabs-export" (click)="exportRows()"><lucide-icon [img]="icons.Download" [size]="14"></lucide-icon>Export</button>
+        <app-export-menu class="vtabs-export" [small]="true" [source]="exportRequest" />
       </div>
       <p class="vhint">{{ viewHint }}</p>
       <p *ngIf="loading" class="vhint" role="status">Loading tags…</p>
@@ -62,7 +62,7 @@
       <div *ngIf="checked.size && view !== 'audit'" class="bulk" role="status">
         <strong>{{ checked.size }} selected</strong>
         <button *ngIf="view === 'ids'" type="button" class="link-btn" (click)="validateChecked()"><lucide-icon [img]="icons.ShieldCheck" [size]="14"></lucide-icon>Validate selected</button>
-        <button type="button" class="link-btn" (click)="exportRows()"><lucide-icon [img]="icons.Download" [size]="14"></lucide-icon>Export selected</button>
+        <app-export-menu [small]="true" label="Export selected" [source]="exportRequest" />
         <span class="grow"></span>
         <button type="button" class="link-btn" (click)="clearChecked()">Clear selection</button>
       </div>
@@ -133,7 +133,7 @@
         <table *ngIf="view === 'audit'" class="dt dt--tm dt--audit">
           <thead><tr><th>When</th><th>Tag ID</th><th>Event</th><th>Details</th><th>Performed By</th></tr></thead>
           <tbody>
-            <tr *ngFor="let r of pageAudit" [class.is-selected]="selected?.id === r.tag.id" (click)="select(r.tag)" (keydown.enter)="select(r.tag)" tabindex="0">
+            <tr *ngFor="let r of pageAudit" [class.is-selected]="selected?.id === r.tag.id" (click)="r.known !== false && select(r.tag)" (keydown.enter)="r.known !== false && select(r.tag)" tabindex="0">
               <td class="nowrap">{{ fmtWhen(r.at) }}</td>
               <td><span class="tag-id">{{ r.tag.id }}</span></td>
               <td><span class="ev" [ngClass]="eventClass(r.kind)">{{ r.kind }}</span></td>
@@ -178,8 +178,8 @@
   <!-- ===== Side panel ===== -->
   <aside *ngIf="selected as t" class="panel" aria-labelledby="tm-sel">
     <div class="panel-body">
-    <button type="button" class="icon-btn panel-close" (click)="selectedId = null" aria-label="Close details"><lucide-icon [img]="icons.X" [size]="20"></lucide-icon></button>
-    <div class="panel-title"><h2 id="tm-sel">{{ t.id }}</h2><span class="st" [ngClass]="'st--' + t.status.toLowerCase()"><lucide-icon [img]="t.status === 'Inactive' ? icons.Ban : icons.CircleCheck" [size]="14"></lucide-icon>{{ t.status }}</span></div>
+    <div class="panel-title"><h2 id="tm-sel">{{ t.id }}</h2><span class="st" [ngClass]="'st--' + t.status.toLowerCase()"><lucide-icon [img]="t.status === 'Inactive' ? icons.Ban : icons.CircleCheck" [size]="14"></lucide-icon>{{ t.status }}</span>
+      <button type="button" class="icon-btn panel-close" (click)="selectedId = null" aria-label="Close details"><lucide-icon [img]="icons.X" [size]="20"></lucide-icon></button></div>
     <p class="panel-sub">{{ typeLabel(t) }}<span class="sep">|</span>{{ t.tech }}</p>
     <nav class="panel-tabs" role="tablist" aria-label="Tag sections">
       <button type="button" role="tab" [class.is-active]="panelTab === 'details'" [attr.aria-selected]="panelTab === 'details'" (click)="panelTab = 'details'">Details</button>
@@ -302,7 +302,7 @@
         <label class="field"><span class="field-label">Technology</span><select class="control" [(ngModel)]="d.tech" name="tech" (ngModelChange)="onRegisterTech()"><option value="" disabled>Select Technology</option><option *ngFor="let t of techs" [value]="t">{{ t }}</option></select></label>
         <label class="field"><span class="field-label">Tag type</span><select class="control" [(ngModel)]="d.type" name="type"><option value="" disabled>Select Tag Type</option><option *ngFor="let t of typesFor(d.tech)" [value]="t">{{ typeName(d.tech, t) }}</option></select></label>
         <label class="field"><span class="field-label">Tag ID <em>*</em></span><input class="control" [(ngModel)]="d.number" name="num" required autocomplete="off" spellcheck="false" placeholder="e.g. c300006eb011" /><small class="muted">Type the tag's real ID (e.g. the BLE MAC); it is saved as entered.</small></label>
-        <label class="field"><span class="field-label">{{ codeLabel(d) }} <em>*</em></span><input class="control mono" [(ngModel)]="d.code" name="code" autocomplete="off" spellcheck="false" [placeholder]="valuePlaceholder(d.tech)" /></label>
+        <label class="field"><span class="field-label">{{ codeLabel(d) }}</span><input class="control mono" [(ngModel)]="d.code" name="code" autocomplete="off" spellcheck="false" [placeholder]="valuePlaceholder(d.tech)" /></label>
         <label class="field"><span class="field-label">Site</span><select class="control" [(ngModel)]="d.site" name="site" (ngModelChange)="d.location = ''"><option value="">Select Site</option><option *ngFor="let s of sites" [value]="s.name">{{ s.name }}</option></select></label>
         <label class="field"><span class="field-label">Location</span><select class="control" [(ngModel)]="d.location" name="loc" [disabled]="!locationsOf(d.site).length"><option value="">Select Location</option><option *ngFor="let l of locationsOf(d.site)" [value]="l">{{ l }}</option></select></label>
       </div>
@@ -320,7 +320,7 @@
     <form *ngIf="tagById(d.tagId) as t" class="modal-body" (ngSubmit)="saveEdit()">
       <p class="muted">Correct the tag type or its {{ codeLabel(t) }}. The Tag ID and technology stay the same.</p>
       <label class="field"><span class="field-label">Tag type</span><select class="control" [(ngModel)]="d.type" name="type"><option value="" disabled>Select Tag Type</option><option *ngFor="let x of typesFor(t.tech)" [value]="x">{{ typeName(t.tech, x) }}</option></select></label>
-      <label class="field"><span class="field-label">{{ codeLabel(t) }} <em>*</em></span><input class="control mono" [(ngModel)]="d.code" name="code" autocomplete="off" spellcheck="false" [placeholder]="valuePlaceholder(t.tech)" />
+      <label class="field"><span class="field-label">{{ codeLabel(t) }}</span><input class="control mono" [(ngModel)]="d.code" name="code" autocomplete="off" spellcheck="false" [placeholder]="valuePlaceholder(t.tech)" />
         <small *ngIf="editError" class="form-error">{{ editError }}</small></label>
       <p *ngIf="formError" class="form-error" role="alert">{{ formError }}</p>
       <div class="modal-foot"><button type="button" class="btn btn-outline" (click)="dialog = null">Cancel</button><button type="submit" class="btn btn-primary" [disabled]="saving">Save</button></div>

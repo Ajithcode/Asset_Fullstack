@@ -4,7 +4,8 @@ import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router, RouterModule } from '@angular/router';
 import { Observable, Subscription, catchError, forkJoin, map, of } from 'rxjs';
-import * as XLSX from 'xlsx';
+import { ExportMenu, ExportRequest, pushToast } from 'shared-ui';
+import { MapOpacity } from '../shared/map-view-prefs';
 import {
   LucideAngularModule, ArrowLeft, Bell, Box, Building2, Clock, Crosshair, Download, Eye, History, Lightbulb, LocateFixed, MapPin, Pause, Play, Power,
   Radio, Route, Search, Send, Settings, ShieldAlert, Square, TriangleAlert, Volume2, Wifi, X, HelpCircle,
@@ -12,7 +13,10 @@ import {
 import { apiErrorMessage } from '../shared/tracking-api';
 import { AssetFocus, FloorPlanMap, LivePoint, MapFocus, PlanAsset } from '../geofence-alerts/floor-plan-map';
 import { FloorMapApiService, FloorOption, FloorPlanRef, GatewayFeed, PlanPlot, PlanZone } from '../geofence-alerts/floor-map-api.service';
-import { LiveMessage, LiveSnapshot, LiveTag, LiveTagsMessage, LocateMessage, LocateReply, LocateSocket, RtlApi, RtlAsset, RtlEventPage, RtlOverview, RtlTrail, TrailRange, TrailSegment } from './rtl-api';
+import { HierarchyItemDto, LiveMessage, LiveSnapshot, LiveTag, LiveTagsMessage, LocateMessage, LocateReply, LocateSocket, RtlApi, RtlAsset, RtlEventPage, RtlOverview, RtlTrail, TrailRange, TrailSegment } from './rtl-api';
+
+/** A sub asset of an asset (Asset Hierarchy child). */
+interface SubAsset { id: string; name: string; code: string; type: string }
 
 type MoveFilter = '' | 'Moving' | 'Stationary' | 'Unknown' | 'alerts';
 type LiveState = 'connecting' | 'live' | 'error';
@@ -33,7 +37,7 @@ const MOVING_MS = 60000;
 @Component({
   selector: 'app-real-time-location',
   standalone: true,
-  imports: [CommonModule, FormsModule, RouterModule, LucideAngularModule, FloorPlanMap],
+  imports: [CommonModule, FormsModule, RouterModule, LucideAngularModule, MapOpacity, FloorPlanMap, ExportMenu],
   templateUrl: './real-time-location.html',
   styleUrls: [
     '../tracking-telemetry/tracking-telemetry.css', '../tracking-telemetry/tracking-telemetry-panels.css', '../tracking-telemetry/tracking-telemetry-v2.css',
@@ -41,6 +45,15 @@ const MOVING_MS = 60000;
   ],
 })
 export class RealTimeLocation implements OnInit, OnDestroy {
+  /** Map legend: a strip under the map; in full screen a collapsed "Legend" button so it does not cover the plan. */
+  fullscreen = false;
+  legendOpen = false;
+  @HostListener('document:fullscreenchange')
+  onFullscreenChange(): void {
+    this.fullscreen = !!document.fullscreenElement;
+    if (!this.fullscreen) this.legendOpen = false;
+  }
+
   readonly icons = { ArrowLeft, Bell, Box, Building2, Clock, Crosshair, Download, Eye, History, Lightbulb, LocateFixed, MapPin, Pause, Play, Power, Radio, Route, Search, Send, Settings, ShieldAlert, Square, TriangleAlert, Volume2, Wifi, X, HelpCircle };
   /** LED colours the tags support (MBT02 has a red LED only: colour 3). */
   readonly ledColours = [{ value: 3, label: 'Red' }];
@@ -130,6 +143,7 @@ export class RealTimeLocation implements OnInit, OnDestroy {
   signalling: { assetId: string; name: string; tagId: string; command: string; state: 'sent' | 'on'; until: number; gatewayId: string } | null = null;
   signalPoint: LivePoint | null = null;
   signalMsg = '';
+  private signalFocused: unknown = null;
   private ctlSock?: LocateSocket;
   private ctlSub?: Subscription;
   private signalTimer?: ReturnType<typeof setTimeout>;
@@ -142,6 +156,7 @@ export class RealTimeLocation implements OnInit, OnDestroy {
   followError = '';
   live: LiveSnapshot | null = null;
   livePoint: LivePoint | null = null;
+  private liveFocusKey = '';
   /**
    * Live details next to the live marker: shown while the marker or the panel itself is hovered. Position of the
    * marker inside the map card (px) and whether the panel sits above it (or below, near the top edge).
@@ -332,9 +347,9 @@ export class RealTimeLocation implements OnInit, OnDestroy {
       const moving = until > now;
       if (moving) nextExpiry = Math.min(nextExpiry, until);
       const state = a.freshness === 'Offline' || a.freshness === 'Unknown' ? 'Unknown' : moving ? 'Moving' : 'Stationary';
-      list.push({ id: a.assetId, name: a.name, code: a.assetTag || a.assetId, zoneId, zoneName: a.location?.zoneName ?? '', state });
+      list.push({ id: a.assetId, name: a.name, code: a.assetTag || a.assetId, zoneId, zoneName: a.location?.zoneName ?? '', state, tag: a.tags[0] ?? a.tracker ?? '', lastSeenAt: a.lastValidLocationAt });
     }
-    const key = list.map((x) => `${x.id}|${x.zoneId}|${x.state}`).join(',');
+    const key = list.map((x) => `${x.id}|${x.zoneId}|${x.state}|${x.lastSeenAt ?? ''}`).join(',');
     if (key !== this.mapAssetsKey) {
       this.mapAssetsKey = key;
       this.mapAssets = list;
@@ -377,15 +392,23 @@ export class RealTimeLocation implements OnInit, OnDestroy {
         this.locateAll = d.assets;
         const a = d.assets.find((x) => x.assetId === assetId || (!!tag && x.tags.some((t) => t.toLowerCase() === tag.toLowerCase())));
         if (!a) {
-          this.showToast(`${assetId} is not on the location map yet: its tag${tag ? ' ' + tag : ''} has not been heard by a gateway.`);
+          this.showToast(`No location yet: ${assetId}${tag ? ' (tag ' + tag + ')' : ''} has not been heard by a gateway.`);
           return;
+        }
+        if (!this.hasLocation(a)) {
+          this.showFullPlan();
+          this.showToast(`No location yet for ${a.name}: ${this.noLocationReason(a)}.`);
         }
         // the linked tag first, so the bulb / live follow use it
         const asset = tag && !a.tags.includes(tag) ? { ...a, tags: [tag, ...a.tags] } : a;
+        this.keepMapInView();
         if (action === 'signal') {
           this.locateOpen = true;
           this.locateQuery = '';
           this.locateSel = new Set();
+          // pin it (individual icon + ring, zoom to its zone) so it is not hidden inside a cluster
+          this.clearFilters();
+          if (this.hasLocation(a)) this.focusAsset(a.assetId);
           this.openSignal(asset);
         } else {
           this.startLive(asset);
@@ -521,6 +544,8 @@ export class RealTimeLocation implements OnInit, OnDestroy {
 
   select(id: string): void {
     const changed = id !== this.selectedId;
+    // selecting another asset ends the blinking locate of the previous one
+    if (this.assetFocus?.locate && !(this.assetFocus.ids.length === 1 && this.assetFocus.ids[0] === id)) this.assetFocus = null;
     this.selectedId = id;
     this.pickedSegment = null;
     const floor = this.floorOfPlan(this.selected?.location?.floorPlanId);
@@ -543,6 +568,9 @@ export class RealTimeLocation implements OnInit, OnDestroy {
   openLocate(): void {
     this.locateOpen = true;
     this.locateQuery = '';
+    this.subOpen = new Set();
+    this.subSearch = {};
+    this.loadSubAssets();
     this.locateSel = new Set();
     // the list covers all floors, so "Locate selected" can switch to the floor the assets are on
     this.locateSub?.unsubscribe();
@@ -553,7 +581,85 @@ export class RealTimeLocation implements OnInit, OnDestroy {
   get locateRows(): RtlAsset[] {
     const q = this.locateQuery.trim().toLowerCase();
     const all = this.locateAll ?? this.assets;
-    return (q ? all.filter((a) => this.searchText(a).includes(q)) : all).slice(0, 50);
+    return (q ? all.filter((a) => this.searchText(a).includes(q) || this.subsOf(a).some((s) => this.subMatches(s, q))) : all).slice(0, 50);
+  }
+
+  // ---- sub assets in Locate asset (Asset Hierarchy children, loaded once for all rows; copied from the Asset List panel)
+  /** Children per parent asset: key = registration id (lower case), or "tag:" + asset tag (upper case). */
+  private subsByParent = new Map<string, SubAsset[]>();
+  /** Rows whose sub-asset list the user opened (closed by default). */
+  subOpen = new Set<string>();
+  /** Search text per row's sub-asset list. */
+  subSearch: Record<string, string> = {};
+  private subSub?: Subscription;
+
+  private loadSubAssets(): void {
+    this.subSub?.unsubscribe();
+    this.subSub = this.api.hierarchy().subscribe({
+      next: (items: HierarchyItemDto[]) => {
+        const byId = new Map(items.map((i) => [i.id, i]));
+        const isAsset = (i: HierarchyItemDto) => (i.itemKind ?? '').toLowerCase() === 'asset';
+        const map = new Map<string, SubAsset[]>();
+        for (const child of items) {
+          const parent = child.parentId ? byId.get(child.parentId) : undefined;
+          if (!parent || !isAsset(parent)) continue;
+          const key = parent.assetRegistrationId ? parent.assetRegistrationId.toLowerCase() : parent.assetTag?.trim() ? 'tag:' + parent.assetTag.trim().toUpperCase() : '';
+          if (!key) continue;
+          map.set(key, [...(map.get(key) ?? []), { id: child.id, name: child.name, code: child.assetTag ?? '', type: child.assetTypeName ?? '' }]);
+        }
+        map.forEach((l) => l.sort((x, y) => x.name.localeCompare(y.name)));
+        this.subsByParent = map;
+      },
+      // the list works without sub assets
+      error: () => (this.subsByParent = new Map()),
+    });
+  }
+
+  subsOf(a: RtlAsset): SubAsset[] {
+    return this.subsByParent.get(a.assetId.toLowerCase()) ?? (a.assetTag ? this.subsByParent.get('tag:' + a.assetTag.trim().toUpperCase()) : undefined) ?? [];
+  }
+
+  private subMatches(s: SubAsset, q: string): boolean {
+    return !!q && [s.name, s.code, s.type].some((v) => v.toLowerCase().includes(q));
+  }
+
+  /** The main search matches this sub asset (it is highlighted). */
+  subHit(s: SubAsset): boolean {
+    return this.subMatches(s, this.locateQuery.trim().toLowerCase());
+  }
+
+  /** Open when the user opened it, or the main search matches one of its sub assets. */
+  isSubOpen(a: RtlAsset): boolean {
+    const q = this.locateQuery.trim().toLowerCase();
+    return this.subOpen.has(a.assetId) || (!!q && this.subsOf(a).some((s) => this.subMatches(s, q)));
+  }
+
+  toggleSubs(a: RtlAsset): void {
+    const next = new Set(this.subOpen);
+    if (this.isSubOpen(a) && !next.has(a.assetId)) next.add(a.assetId); // opened by the search: a click keeps it open
+    else if (!next.delete(a.assetId)) next.add(a.assetId);
+    this.subOpen = next;
+  }
+
+  filteredSubs(a: RtlAsset): SubAsset[] {
+    const subs = this.subsOf(a);
+    const q = (this.subSearch[a.assetId] ?? '').trim().toLowerCase();
+    return q ? subs.filter((s) => this.subMatches(s, q)) : subs;
+  }
+
+  /** Sub asset Locate: locate the PARENT exactly like the parent's own Locate icon. */
+  locateFromSub(a: RtlAsset, s: SubAsset): void {
+    this.locate(a);
+    if (this.hasLocation(a)) this.showToast(`${s.name} is on ${a.name}`);
+  }
+
+  /** Sub asset LED / buzzer: the panel of the PARENT's tag (no tag → the usual "no tag linked" toast). */
+  signalSub(a: RtlAsset): void {
+    this.openSignal(a);
+  }
+
+  trackSub(_: number, s: SubAsset): string {
+    return s.id;
   }
 
   toggleLocateSel(id: string): void {
@@ -562,12 +668,31 @@ export class RealTimeLocation implements OnInit, OnDestroy {
     this.locateSel = next;
   }
 
+  /** The asset has a zone on a floor plan, so it can be shown on the map. */
+  hasLocation(a: RtlAsset): boolean {
+    return !!a.location?.zoneId && !!this.floorOfPlan(a.location.floorPlanId);
+  }
+
+  /** Why an asset has no marker (shown as the "No location" badge). */
+  noLocationReason(a: RtlAsset): string {
+    if (!a.tags.length && !a.tracker) return 'no tag linked';
+    const l = a.location;
+    if (!l) return a.freshness === 'Offline' ? 'tag offline, not heard by any gateway' : 'tag not heard by any gateway yet';
+    if (!l.floorPlanId || !l.zoneId) return `gateway ${l.gatewayId} is not plotted in a zone on a floor plan`;
+    return 'its floor plan is not available';
+  }
+
+  private get locatableRows(): RtlAsset[] {
+    return this.locateRows.filter((a) => this.hasLocation(a));
+  }
+
   get allLocateSelected(): boolean {
-    return this.locateRows.length > 0 && this.locateRows.every((a) => this.locateSel.has(a.assetId));
+    const r = this.locatableRows;
+    return r.length > 0 && r.every((a) => this.locateSel.has(a.assetId));
   }
 
   toggleAllLocate(): void {
-    this.locateSel = this.allLocateSelected ? new Set() : new Set(this.locateRows.map((a) => a.assetId));
+    this.locateSel = this.allLocateSelected ? new Set() : new Set(this.locatableRows.map((a) => a.assetId));
   }
 
   /** Locate selected: switch to the first asset's floor plan, zoom to the zones and highlight every asset found there. */
@@ -580,24 +705,40 @@ export class RealTimeLocation implements OnInit, OnDestroy {
   private locateMany(picked: RtlAsset[]): void {
     this.locateOpen = false;
     this.clearFilters();
-    const placed = picked.filter((a) => a.location?.zoneId && this.floorOfPlan(a.location.floorPlanId));
-    const missing = picked.length - placed.length;
+    const placed = picked.filter((a) => this.hasLocation(a));
+    const missingMsg = picked.filter((a) => !this.hasLocation(a)).map((a) => `${a.name} – no current location (${this.noLocationReason(a)})`).join('; ');
     if (!placed.length) {
-      this.showToast(picked.length === 1 ? `${picked[0].name} has no location on a floor plan yet.` : 'None of the selected assets has a location on a floor plan yet.');
+      if (picked.length) this.showFullPlan();
+      this.showToast(missingMsg || 'Nothing to locate.');
       return;
     }
     const floor = this.floorOfPlan(placed[0].location!.floorPlanId);
     const here = placed.filter((a) => this.floorOfPlan(a.location!.floorPlanId) === floor);
     if (floor !== this.mapFloorId) this.setFloor(floor);
     if (here.length === 1) this.select(here[0].assetId);
-    // a new key restarts the animation even for the same assets
-    this.assetFocus = { key: `${Date.now()}`, ids: here.map((a) => a.assetId) };
+    this.focusAssets(here.map((a) => a.assetId));
+    this.keepMapInView();
     const other = placed.length - here.length;
-    if (other || missing) this.showToast(`Showing ${here.length} on ${this.floors.find((f) => f.id === floor)?.label ?? 'this floor'}.${other ? ` ${other} on other floors.` : ''}${missing ? ` ${missing} without a location.` : ''}`);
+    if (other || missingMsg) this.showToast([missingMsg, other ? `${other} on other floors (showing ${this.floors.find((f) => f.id === floor)?.label ?? 'this floor'}).` : ''].filter(Boolean).join(' '));
+  }
+
+  /**
+   * Locate / live follow / deep link: keep the map card at the top of the viewport. The floor switch, the zoom animation and the
+   * docked Locate panel re-layout the page after the click, so the scroll is repeated until the map has settled (~1s).
+   */
+  private keepMapInView(): void {
+    const go = () => document.querySelector('.rtl-map')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    for (const ms of [0, 350, 1100]) this.timers.push(setTimeout(go, ms) as unknown as ReturnType<typeof setInterval>);
   }
 
   clearHighlight(): void {
     this.assetFocus = null;
+  }
+
+  /** An asset with no location yet: the whole plan, nothing blinks or dims (the "No location yet" message is shown by the caller). */
+  private showFullPlan(): void {
+    this.mapFocus = null;
+    this.assetFocus = { key: `${Date.now()}`, ids: [], locate: true };
   }
 
   @HostListener('document:keydown.escape')
@@ -605,14 +746,55 @@ export class RealTimeLocation implements OnInit, OnDestroy {
     if (this.assetFocus && !this.locateOpen) this.assetFocus = null;
   }
 
-  /** Locate: go to the asset's floor (all floors first, so it is in view), highlight it, open its details. */
-  locate(a: RtlAsset): void {
-    if (!a.location) {
-      this.locateOpen = false;
-      this.select(a.assetId);
-      this.showToast(`${a.name} has no location yet: none of its tags has been heard.`);
+  /**
+   * The one way the map goes to an asset: switch to its floor plan, then zoom and centre on the asset's own marker (its spot in
+   * the zone grid, the same spot as the red locate marker) with the zone filling ~2/3 of the view, ripple + steady highlight.
+   * Used by the Locate icon, Locate selected, Send to tag / Turn off, live follow and a click on an asset row.
+   * The gateway position is only the fallback for an asset that is not drawn in a zone.
+   */
+  focusAsset(assetId: string): void {
+    this.focusAssets([assetId]);
+  }
+
+  focusAssets(ids: string[]): void {
+    const all = [...(this.locateAll ?? []), ...this.assets];
+    const picked = ids.map((id) => all.find((a) => a.assetId === id)).filter((a): a is RtlAsset => !!a);
+    if (!picked.length) return;
+    const withZone = picked.filter((a) => !!a.location?.zoneId && !!a.location?.floorPlanId);
+    const first = (withZone[0] ?? picked[0]).location;
+    const floor = this.floorOfPlan(first?.floorPlanId);
+    if (floor && floor !== this.mapFloorId) this.setFloor(floor);
+    if (withZone.length) {
+      const onFloor = withZone.filter((a) => this.floorOfPlan(a.location!.floorPlanId) === (floor ?? ''));
+      this.mapFocus = null;
+      // a new key restarts the zoom + highlight even for the same assets; the map retries until the markers are drawn
+      const shown = (onFloor.length ? onFloor : withZone).map((a) => a.assetId);
+      // one asset (Locate icon, asset name, popup, deep link): whole plan + blinking asset; several: zoom to their zones
+      this.assetFocus = { key: `${Date.now()}`, ids: shown, locate: shown.length === 1 };
       return;
     }
+    // not in a zone: the gateway that hears it
+    const gw = first?.gatewayId?.toLowerCase();
+    const plot = gw ? this.planPlots.find((p) => p.kind === 'device' && p.itemId?.toLowerCase() === gw) : undefined;
+    if (plot) this.mapFocus = { key: `${picked[0].assetId}:gw:${Date.now()}`, x: plot.x, y: plot.y };
+  }
+
+  /** Map popup buttons: Locate / LED & Buzzer for the asset marker that was clicked. */
+  mapAssetLocate(id: string): void {
+    const a = this.assets.find((x) => x.assetId === id);
+    if (a) this.locate(a);
+  }
+
+  mapAssetSignal(id: string): void {
+    const a = this.assets.find((x) => x.assetId === id);
+    if (!a) return;
+    // the LED / buzzer form lives in the Locate asset dialog
+    this.locateOpen = true;
+    this.openSignal(a);
+  }
+
+  /** Locate: go to the asset's floor (all floors first, so it is in view), highlight it, open its details. */
+  locate(a: RtlAsset): void {
     this.locateMany([a]);
   }
 
@@ -717,6 +899,7 @@ export class RealTimeLocation implements OnInit, OnDestroy {
     const buzzer = { beepMs: Number(c.buzzer.beepMs), pauseMs: Number(c.buzzer.pauseMs), cycles: Number(c.buzzer.cycles), level: 0 };
     this.ensureCtlSocket();
     this.ctlSock!.send({ type: c.mode, tagid: c.tagId, ...(c.mode !== 'buzzer' ? { led } : {}), ...(c.mode !== 'led' ? { buzzer } : {}) });
+    this.focusAsset(c.asset.assetId);
     c.busy = true;
     c.status = 'Sending to the gateway…';
     c.statusKind = 'wait';
@@ -728,6 +911,8 @@ export class RealTimeLocation implements OnInit, OnDestroy {
   turnOffSignal(): void {
     const tag = this.ctl?.tagId ?? this.signalling?.tagId;
     if (!tag) return;
+    const offAsset = this.ctl?.asset.assetId ?? this.signalling?.assetId;
+    if (offAsset) this.focusAsset(offAsset);
     this.ensureCtlSocket();
     this.ctlSock!.send({ type: 'off', tagid: tag });
     if (this.ctl) {
@@ -758,8 +943,11 @@ export class RealTimeLocation implements OnInit, OnDestroy {
       const floor = this.floorOfPlan(spot.floorPlanId);
       if (floor && floor !== this.mapFloorId) this.setFloor(floor);
       const what = s.command === 'buzzer' ? 'beeping' : s.command === 'both' ? 'blinking + beeping' : 'blinking';
-      this.signalPoint = { x: spot.x, y: spot.y, label: s.state === 'on' ? `${s.name} · ${what}` : `${s.name} · sending…`, state: s.state === 'on' ? 'Live' : 'Waiting' };
-      if (!this.followId) this.mapFocus = { key: `signal:${s.tagId}:${spot.floorPlanId}`, x: spot.x, y: spot.y };
+      this.signalPoint = { x: spot.x, y: spot.y, label: s.state === 'on' ? `${s.name} · ${what}` : `${s.name} · sending…`, state: s.state === 'on' ? 'Live' : 'Waiting', assetId: s.assetId };
+      if (!this.followId && this.signalFocused !== s) {
+        this.signalFocused = s;
+        this.focusAsset(s.assetId);
+      }
     });
   }
 
@@ -769,7 +957,7 @@ export class RealTimeLocation implements OnInit, OnDestroy {
     this.signalPoint = null;
     this.signalMsg = '';
     if (message) this.showToast(message);
-    if (!this.followId && this.mapFocus?.key.startsWith('signal:')) this.mapFocus = null;
+    this.signalFocused = null;
     if (!this.ctl) this.closeCtlSocket();
   }
 
@@ -802,13 +990,13 @@ export class RealTimeLocation implements OnInit, OnDestroy {
         if (this.signalling && m.gatewayid) this.signalling.gatewayId = m.gatewayid;
         break;
       case 'commandSent':
-        // The backend answers within Locating:CommandTimeoutSeconds (60 s) with completed / failed / timeout;
+        // The backend answers within Locating:CommandTimeoutSeconds (90 s) with completed / failed / timeout;
         // if even that never arrives (connection dropped), stop waiting here so Send works again
         clearTimeout(this.ctlWaitTimer);
-        this.ctlWaitTimer = setTimeout(() => this.onCtlMessage({ type: 'commandStatus', command: m.command, status: 'timeout', message: 'No answer from the gateway in time. Check that the tag is near the gateway and try again.' }), 70_000);
+        this.ctlWaitTimer = setTimeout(() => this.onCtlMessage({ type: 'commandStatus', command: m.command, status: 'timeout', message: 'No answer from the gateway in time. Check that the tag is near the gateway and try again.' }), 100_000);
         if (m.command === 'off') break;
         if (c) {
-          c.status = `Sent to gateway ${m.gatewayid}. Waiting for the tag (up to 60 s)…`;
+          c.status = `Sent to gateway ${m.gatewayid}. Waiting for the tag`;
           c.statusKind = 'wait';
         }
         if (this.signalling) {
@@ -821,7 +1009,9 @@ export class RealTimeLocation implements OnInit, OnDestroy {
         if (done) clearTimeout(this.ctlWaitTimer);
         if (c) {
           if (done) c.busy = false;
-          c.status = m.message ?? m.status ?? '';
+          const txt = m.message ?? m.status ?? '';
+          // sent -> acknowledged -> failed, spelled out
+          c.status = m.status === 'accepted' ? `Acknowledged by the gateway. ${txt}`.trim() : m.status === 'completed' ? `Acknowledged by the tag. ${txt}`.trim() : `Failed: ${txt}`;
           c.statusKind = m.status === 'completed' ? 'ok' : m.status === 'accepted' ? 'wait' : 'bad';
         }
         if (m.command === 'off') {
@@ -880,9 +1070,9 @@ export class RealTimeLocation implements OnInit, OnDestroy {
     this.followName = a.name;
     this.followState = 'connecting';
     this.followError = '';
-    // Zoom in straight away on the gateway hearing it (when it is plotted on this floor); live replies then move it
-    const plot = this.planPlots.find((p) => p.kind === 'device' && p.itemId?.toLowerCase() === a.location?.gatewayId?.toLowerCase());
-    if (plot) this.mapFocus = { key: `${a.assetId}:start`, x: plot.x, y: plot.y };
+    // Zoom in straight away on the asset's own marker; live replies then move it
+    this.liveFocusKey = '';
+    this.focusAsset(a.assetId);
     const tag = (a.tags[0] ?? a.tracker ?? '').trim();
     if (!tag) {
       this.followState = 'error';
@@ -964,12 +1154,16 @@ export class RealTimeLocation implements OnInit, OnDestroy {
       if (this.livePoint) this.livePoint = { ...this.livePoint, state: 'Last known' };
       return;
     }
-    this.livePoint = { x: d.x, y: d.y, label: d.name, state: d.state };
+    this.livePoint = { x: d.x, y: d.y, label: d.name, state: d.state, assetId: a.assetId };
     const last = this.liveTrail[this.liveTrail.length - 1];
     if (!last || Math.hypot(last.x - d.x, last.y - d.y) > 0.3) this.liveTrail = [...this.liveTrail, { x: d.x, y: d.y }].slice(-60);
-    // Zoom in once per asset and floor
-    const key = `${d.assetId}:${d.floorPlanId ?? ''}`;
-    if (this.mapFocus?.key !== key) this.mapFocus = { key, x: d.x, y: d.y };
+    // Zoom to the asset's marker once per asset, floor and zone (it glides to the new zone when it moves)
+    const key = `${d.assetId}:${d.floorPlanId ?? ''}:${d.zoneName ?? ''}`;
+    if (this.liveFocusKey !== key) {
+      const first = !this.liveFocusKey;
+      this.liveFocusKey = key;
+      if (!first) setTimeout(() => this.focusAsset(d.assetId), 400);
+    }
   }
 
   /** Stop: closes the socket (the server stops streaming) and removes the live marker. */
@@ -1014,6 +1208,7 @@ export class RealTimeLocation implements OnInit, OnDestroy {
     this.livePoint = null;
     this.liveTrail = [];
     this.mapFocus = null;
+    this.liveFocusKey = '';
   }
 
   get liveAgo(): string {
@@ -1110,24 +1305,19 @@ export class RealTimeLocation implements OnInit, OnDestroy {
     return `${(p.page - 1) * p.pageSize + 1}–${Math.min(p.total, p.page * p.pageSize)} of ${p.total.toLocaleString()} events`;
   }
 
-  exportData(): void {
-    const book = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(book, XLSX.utils.json_to_sheet(this.filtered.map((a) => ({
-      'Asset ID': a.assetId, Asset: a.name, Type: a.assetType ?? '', Zone: a.location?.zoneName ?? '', Floor: a.location?.floorName ?? '', Gateway: a.location?.gatewayId ?? '',
-      Movement: a.movement, Freshness: a.freshness, 'Last valid location': this.stamp(a.lastValidLocationAt), Source: a.locationSource, Accuracy: a.accuracy,
-      Confidence: a.confidence, Tracker: a.tags.join(', '), 'Registered location': a.expected?.zoneName ?? a.expected?.floorName ?? '', Comparison: a.comparisonStatus,
-    }))), 'Assets');
-    XLSX.utils.book_append_sheet(book, XLSX.utils.json_to_sheet((this.ev?.items ?? []).map((e) => ({
-      Time: this.stamp(e.at), 'Event ID': e.eventId, 'Asset ID': e.assetId ?? '', Asset: e.assetName ?? '', Event: e.eventType, Zone: e.zone ?? '', Details: e.details ?? '',
-      Severity: e.severity, Source: e.source ?? '', Status: e.status,
-    }))), 'Events');
-    if (this.trail) {
-      XLSX.utils.book_append_sheet(book, XLSX.utils.json_to_sheet(this.trail.segments.map((s) => ({
-        Asset: this.trail!.name, Zone: s.zoneName ?? '', Floor: s.floorName ?? '', Gateway: s.gatewayId, From: this.stamp(s.from), To: this.stamp(s.to), Minutes: s.minutes,
-      }))), 'Trail');
-    }
-    XLSX.writeFile(book, `real-time-location-${new Date().toISOString().slice(0, 10)}.xlsx`);
-  }
+  /** Exports the Assets table of the page (current site / filters). */
+  exportRequest = (): ExportRequest => ({
+    title: 'Real-Time Location', fileBase: 'real-time-location',
+    columns: [
+      { label: 'Asset ID', key: 'assetId' }, { label: 'Asset', key: 'name' }, { label: 'Type', value: (a: any) => a.assetType ?? '' },
+      { label: 'Zone', value: (a: any) => a.location?.zoneName ?? '' }, { label: 'Floor', value: (a: any) => a.location?.floorName ?? '' }, { label: 'Gateway', value: (a: any) => a.location?.gatewayId ?? '' },
+      { label: 'Movement', key: 'movement' }, { label: 'Freshness', key: 'freshness' }, { label: 'Last valid location', value: (a: any) => this.stamp(a.lastValidLocationAt) },
+      { label: 'Source', key: 'locationSource' }, { label: 'Accuracy', key: 'accuracy' }, { label: 'Confidence', key: 'confidence' }, { label: 'Tracker', value: (a: any) => a.tags.join(', ') },
+      { label: 'Registered location', value: (a: any) => a.expected?.zoneName ?? a.expected?.floorName ?? '' }, { label: 'Comparison', key: 'comparisonStatus' },
+    ],
+    filters: { Site: this.sites?.find((s: any) => s.id === this.site)?.name || this.site },
+    rows: () => this.filtered,
+  });
 
   // ================================================================= formatting
 
@@ -1168,9 +1358,8 @@ export class RealTimeLocation implements OnInit, OnDestroy {
   }
 
   showToast(msg: string): void {
-    this.toast = msg;
-    clearTimeout(this.toastTimer);
-    this.toastTimer = setTimeout(() => (this.toast = ''), 3500);
+    // shared toast: durations, hover-pause and close button live in shared-ui (toast.ts)
+    pushToast(msg);
   }
 }
 
