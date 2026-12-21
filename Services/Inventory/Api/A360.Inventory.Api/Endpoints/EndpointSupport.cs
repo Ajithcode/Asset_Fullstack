@@ -59,4 +59,22 @@ internal static class EndpointSupport
             item.ReorderLevel, item.MinimumStock, item.MaximumStock, Math.Ceiling(suggested), Math.Round(Math.Ceiling(suggested) * item.UnitCost, 2),
             item.PreferredSupplier, item.LeadTimeDays, level);
     }
+
+    /// <summary>The warehouse, and the bin by id or by code within it.</summary>
+    public static async Task<(Warehouse?, StorageBin?, IResult?)> WarehouseBinAsync(string warehouseId, string binId, string? clientId, IWarehouseRepository warehouses,
+        IStorageBinRepository bins, CancellationToken ct)
+    {
+        var warehouse = await warehouses.GetByIdAsync(warehouseId.Trim(), ct);
+        if (warehouse is null || warehouse.ClientId != clientId) return (null, null, Problem(400, "Warehouse not found."));
+
+        var key = binId.Trim();
+        var bin = MongoDB.Bson.ObjectId.TryParse(key, out _) ? await bins.GetByIdAsync(key, ct) : null;
+        if (bin is null || bin.WarehouseId != warehouse.Id)
+        {
+            bin = await bins.FindOneAsync(Builders<StorageBin>.Filter.Eq(x => x.WarehouseId, warehouse.Id)
+                & Builders<StorageBin>.Filter.Regex(x => x.Code, new MongoDB.Bson.BsonRegularExpression($"^{System.Text.RegularExpressions.Regex.Escape(key)}$", "i")), ct);
+        }
+
+        return bin is null ? (null, null, Problem(400, $"Bin {key} not found in {warehouse.Code}.")) : (warehouse, bin, null);
+    }
 }

@@ -68,6 +68,10 @@ public sealed class InventoryNumbers(INumberingService numbering)
         return peek.NextNumber ?? $"{prefix}-{peek.CounterValue + 1:D6}";
     }
 
+    /// <summary>A purchase request number raised from Reorder Suggestions (PR-000001).</summary>
+    public Task<string> PurchaseRequestAsync(string? clientId, CancellationToken cancellationToken) =>
+        numbering.NextAsync(Module, "Purchase Request", new NumberingDefault("inventory_purchase_request", n => $"PR-{n:D6}"), clientId, cancellationToken);
+
     private Task<string> NextAsync(string recordType, string prefix, string? clientId, CancellationToken cancellationToken)
     {
         var year = DateTime.UtcNow.Year;

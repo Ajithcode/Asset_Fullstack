@@ -121,3 +121,109 @@ public sealed class StockDocumentRepository(IMongoDatabase database)
             Index("ix_inventory_stock_document_item", Builders<StockDocument>.IndexKeys.Ascending("lines.item_id")),
         ], cancellationToken);
 }
+
+public interface IItemBatchRepository : IInventoryRepository<ItemBatch>;
+
+public sealed class ItemBatchRepository(IMongoDatabase database)
+    : InventoryRepository<ItemBatch>(database.GetCollection<ItemBatch>(CollectionName)), IItemBatchRepository, IMongoIndexConfigurator
+{
+    public const string CollectionName = "inventory_batches";
+
+    public Task CreateIndexesAsync(CancellationToken cancellationToken = default) =>
+        Collection.Indexes.CreateManyAsync(
+        [
+            Index("ux_inventory_batch_no", Builders<ItemBatch>.IndexKeys.Ascending(x => x.ClientId).Ascending(x => x.ItemId).Ascending(x => x.BatchNo), unique: true),
+            Index("ix_inventory_batch_expiry", Builders<ItemBatch>.IndexKeys.Ascending(x => x.ClientId).Ascending(x => x.ExpiryDate)),
+        ], cancellationToken);
+}
+
+public interface IItemSerialRepository : IInventoryRepository<ItemSerial>
+{
+    Task InsertManyAsync(IEnumerable<ItemSerial> serials, CancellationToken cancellationToken = default);
+    Task<long> DeleteByBatchAsync(string batchId, CancellationToken cancellationToken = default);
+}
+
+public sealed class ItemSerialRepository(IMongoDatabase database)
+    : InventoryRepository<ItemSerial>(database.GetCollection<ItemSerial>(CollectionName)), IItemSerialRepository, IMongoIndexConfigurator
+{
+    public const string CollectionName = "inventory_serials";
+
+    public Task CreateIndexesAsync(CancellationToken cancellationToken = default) =>
+        Collection.Indexes.CreateManyAsync(
+        [
+            Index("ux_inventory_serial_no", Builders<ItemSerial>.IndexKeys.Ascending(x => x.ClientId).Ascending(x => x.ItemId).Ascending(x => x.SerialNumber), unique: true),
+            Index("ix_inventory_serial_batch", Builders<ItemSerial>.IndexKeys.Ascending(x => x.BatchId)),
+        ], cancellationToken);
+
+    public Task InsertManyAsync(IEnumerable<ItemSerial> serials, CancellationToken cancellationToken = default) =>
+        Session is null ? Collection.InsertManyAsync(serials, cancellationToken: cancellationToken)
+            : Collection.InsertManyAsync(Session, serials, cancellationToken: cancellationToken);
+
+    public async Task<long> DeleteByBatchAsync(string batchId, CancellationToken cancellationToken = default) =>
+        (await Collection.DeleteManyAsync(Builders<ItemSerial>.Filter.Eq(x => x.BatchId, batchId), cancellationToken)).DeletedCount;
+}
+
+public interface IExpiryRecordRepository : IInventoryRepository<ExpiryRecord>;
+
+public sealed class ExpiryRecordRepository(IMongoDatabase database)
+    : InventoryRepository<ExpiryRecord>(database.GetCollection<ExpiryRecord>(CollectionName)), IExpiryRecordRepository, IMongoIndexConfigurator
+{
+    public const string CollectionName = "inventory_expiry_records";
+
+    public Task CreateIndexesAsync(CancellationToken cancellationToken = default) =>
+        Collection.Indexes.CreateManyAsync(
+        [
+            Index("ux_inventory_expiry_place", Builders<ExpiryRecord>.IndexKeys.Ascending(x => x.ClientId).Ascending(x => x.ItemId).Ascending(x => x.BatchNo)
+                .Ascending(x => x.WarehouseId).Ascending(x => x.BinId), unique: true),
+            Index("ix_inventory_expiry_date", Builders<ExpiryRecord>.IndexKeys.Ascending(x => x.ClientId).Ascending(x => x.ExpiryDate)),
+        ], cancellationToken);
+}
+
+public interface IExpirySettingsRepository : IInventoryRepository<ExpirySettings>;
+
+public sealed class ExpirySettingsRepository(IMongoDatabase database)
+    : InventoryRepository<ExpirySettings>(database.GetCollection<ExpirySettings>(CollectionName)), IExpirySettingsRepository, IMongoIndexConfigurator
+{
+    public const string CollectionName = "inventory_expiry_settings";
+
+    public Task CreateIndexesAsync(CancellationToken cancellationToken = default) =>
+        Collection.Indexes.CreateOneAsync(Index("ux_inventory_expiry_settings_client", Builders<ExpirySettings>.IndexKeys.Ascending(x => x.ClientId), unique: true),
+            cancellationToken: cancellationToken);
+}
+
+public interface IReorderLevelRepository : IInventoryRepository<ReorderLevel>;
+
+public sealed class ReorderLevelRepository(IMongoDatabase database)
+    : InventoryRepository<ReorderLevel>(database.GetCollection<ReorderLevel>(CollectionName)), IReorderLevelRepository, IMongoIndexConfigurator
+{
+    public const string CollectionName = "inventory_reorder_levels";
+
+    public Task CreateIndexesAsync(CancellationToken cancellationToken = default) =>
+        Collection.Indexes.CreateOneAsync(Index("ux_inventory_reorder_level", Builders<ReorderLevel>.IndexKeys.Ascending(x => x.ClientId).Ascending(x => x.ItemId)
+            .Ascending(x => x.WarehouseId), unique: true), cancellationToken: cancellationToken);
+}
+
+public interface IReorderSettingsRepository : IInventoryRepository<ReorderSettings>;
+
+public sealed class ReorderSettingsRepository(IMongoDatabase database)
+    : InventoryRepository<ReorderSettings>(database.GetCollection<ReorderSettings>(CollectionName)), IReorderSettingsRepository, IMongoIndexConfigurator
+{
+    public const string CollectionName = "inventory_reorder_settings";
+
+    public Task CreateIndexesAsync(CancellationToken cancellationToken = default) =>
+        Collection.Indexes.CreateOneAsync(Index("ux_inventory_reorder_settings_client", Builders<ReorderSettings>.IndexKeys.Ascending(x => x.ClientId), unique: true),
+            cancellationToken: cancellationToken);
+}
+
+public interface IPurchaseRequestRepository : IInventoryRepository<InventoryPurchaseRequest>;
+
+public sealed class PurchaseRequestRepository(IMongoDatabase database)
+    : InventoryRepository<InventoryPurchaseRequest>(database.GetCollection<InventoryPurchaseRequest>(CollectionName)), IPurchaseRequestRepository,
+        IMongoIndexConfigurator
+{
+    public const string CollectionName = "inventory_purchase_requests";
+
+    public Task CreateIndexesAsync(CancellationToken cancellationToken = default) =>
+        Collection.Indexes.CreateOneAsync(Index("ux_inventory_pr_number", Builders<InventoryPurchaseRequest>.IndexKeys.Ascending(x => x.ClientId)
+            .Ascending(x => x.RequestNumber), unique: true), cancellationToken: cancellationToken);
+}

@@ -30,6 +30,9 @@ public static class InventoryApplicationBuilderExtensions
         app.MapSparePartEndpoints();
         app.MapItemCategoryEndpoints();
         app.MapStockManagementEndpoints();
+        app.MapBatchSerialEndpoints();
+        app.MapExpiryManagementEndpoints();
+        app.MapReorderLevelEndpoints();
         app.MapStockEndpoints();
         app.MapTransactionEndpoints();
         app.MapReservationEndpoints();

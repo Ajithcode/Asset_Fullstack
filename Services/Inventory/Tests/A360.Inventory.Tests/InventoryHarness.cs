@@ -61,6 +61,15 @@ public sealed class InventoryHarness
     public required InventoryStoreRepository Stores { get; init; }
     public Places Places => new(Warehouses, Stores, Bins, Balances, Items);
     public required StockDocumentRepository Documents { get; init; }
+    public required ItemBatchRepository Batches { get; init; }
+    public required ItemSerialRepository Serials { get; init; }
+    public required ExpiryRecordRepository Expiries { get; init; }
+    public required ExpirySettingsRepository ExpirySettings { get; init; }
+    public required ReorderLevelRepository ReorderLevels { get; init; }
+    public required ReorderSettingsRepository ReorderSettings { get; init; }
+    public required PurchaseRequestRepository PurchaseRequests { get; init; }
+    public ReorderLevels Reorder => new(ReorderLevels, ReorderSettings, PurchaseRequests, Items, Warehouses, Bins, Balances, Transactions, Numbers, Log);
+
     public StockDocuments StockDocuments => new(Documents, Warehouses, Stores, Bins, Balances, Reservations, Items, Ledger, Numbers);
     public required InventoryItemRepository Items { get; init; }
     public required StockBalanceRepository Balances { get; init; }
@@ -79,6 +88,13 @@ public sealed class InventoryHarness
         var bins = new StorageBinRepository(database);
         var stores = new InventoryStoreRepository(database);
         var documents = new StockDocumentRepository(database);
+        var batchRepository = new ItemBatchRepository(database);
+        var serialRepository = new ItemSerialRepository(database);
+        var expiryRepository = new ExpiryRecordRepository(database);
+        var expirySettings = new ExpirySettingsRepository(database);
+        var reorderLevels = new ReorderLevelRepository(database);
+        var reorderSettings = new ReorderSettingsRepository(database);
+        var purchaseRequests = new PurchaseRequestRepository(database);
         var items = new InventoryItemRepository(database);
         var balances = new StockBalanceRepository(database);
         var transactions = new StockTransactionRepository(database);
@@ -89,7 +105,7 @@ public sealed class InventoryHarness
         var attributes = new ItemAttributeDefinitionRepository(database);
         var groups = new ItemGroupRepository(database);
 
-        IMongoIndexConfigurator[] indexed = [warehouses, stores, documents, bins, items, balances, transactions, reservations, categories, units, attributes, groups];
+        IMongoIndexConfigurator[] indexed = [warehouses, stores, documents, batchRepository, serialRepository, expiryRepository, expirySettings, reorderLevels, reorderSettings, purchaseRequests, bins, items, balances, transactions, reservations, categories, units, attributes, groups];
         foreach (var repository in indexed) await repository.CreateIndexesAsync();
 
         // Collections must exist before a transaction writes to them on older servers.
@@ -105,6 +121,13 @@ public sealed class InventoryHarness
             Bins = bins,
             Stores = stores,
             Documents = documents,
+            Batches = batchRepository,
+            Serials = serialRepository,
+            Expiries = expiryRepository,
+            ExpirySettings = expirySettings,
+            ReorderLevels = reorderLevels,
+            ReorderSettings = reorderSettings,
+            PurchaseRequests = purchaseRequests,
             Items = items,
             Balances = balances,
             Transactions = transactions,

@@ -83,6 +83,14 @@ public class InventoryItem : BaseEntity
     [BsonElement("batch_tracked")]
     public bool BatchTracked { get; set; }
 
+    /// <summary>Every unit has its own serial number (implies <see cref="BatchTracked"/>).</summary>
+    [BsonElement("serial_tracked")]
+    public bool SerialTracked { get; set; }
+
+    /// <summary>Prefix of generated serial numbers, e.g. "BB6205" → BB6205-001-0101.</summary>
+    [BsonElement("serial_prefix")]
+    public string? SerialPrefix { get; set; }
+
     [BsonElement("default_warehouse_id")]
     public string? DefaultWarehouseId { get; set; }
 

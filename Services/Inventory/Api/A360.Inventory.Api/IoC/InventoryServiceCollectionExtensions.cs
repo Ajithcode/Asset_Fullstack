@@ -44,6 +44,13 @@ public static class InventoryServiceCollectionExtensions
         AddRepository<IStorageBinRepository, StorageBinRepository>(services);
         AddRepository<IInventoryStoreRepository, InventoryStoreRepository>(services);
         AddRepository<IStockDocumentRepository, StockDocumentRepository>(services);
+        AddRepository<IItemBatchRepository, ItemBatchRepository>(services);
+        AddRepository<IItemSerialRepository, ItemSerialRepository>(services);
+        AddRepository<IExpiryRecordRepository, ExpiryRecordRepository>(services);
+        AddRepository<IExpirySettingsRepository, ExpirySettingsRepository>(services);
+        AddRepository<IReorderLevelRepository, ReorderLevelRepository>(services);
+        AddRepository<IReorderSettingsRepository, ReorderSettingsRepository>(services);
+        AddRepository<IPurchaseRequestRepository, PurchaseRequestRepository>(services);
         AddRepository<IInventoryItemRepository, InventoryItemRepository>(services);
         AddRepository<IStockBalanceRepository, StockBalanceRepository>(services);
         AddRepository<IStockTransactionRepository, StockTransactionRepository>(services);
@@ -58,6 +65,7 @@ public static class InventoryServiceCollectionExtensions
         services.AddScoped<ItemCatalog>();
         services.AddScoped<Places>();
         services.AddScoped<StockDocuments>();
+        services.AddScoped<ReorderLevels>();
 
         // Document numbers: Numbering Engine format → Administration sequence → GRN-yyyy-nnnnn
         services.AddScoped<ISequenceGenerator, MongoSequenceGenerator>();
