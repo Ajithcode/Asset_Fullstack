@@ -56,7 +56,7 @@ import {
   AssetAging, AssetDashboardCategories, AssetDashboardKpis, AssetPerformanceSummary, AssetStatusCounts, AssetTypeOption, ConnectedAssetDetail, Dashboard,
   HealthScores, InsightAsset, InsightAssetList, InsightEndpoint, LocationUpdateTag, LocationUpdates, MaintenanceDue, MaintenanceDueAsset, SiteOption, TopSite,
 } from '../services/dashboard/dashboard';
-import { DateScopeService, ExportMenu, SiteScopeService, drift } from 'shared-ui';
+import { DateScopeService, SiteScopeService, drift } from 'shared-ui';
 
 /** KPI window: "Last 30 days" for api/asset-performance/summary (vs. previous 30 days) and days=30 for api/asset-dashboard/kpis. */
 const KPI_DAYS = 30;
@@ -127,7 +127,7 @@ const CRIT_PILLS: Record<string, string> = { Critical: '#dc2626', High: '#f59e0b
 @Component({
   selector: 'app-asset-overview',
   standalone: true,
-  imports: [CommonModule, FormsModule, RouterModule, LucideAngularModule, DrillDialog, ExportMenu],
+  imports: [CommonModule, FormsModule, RouterModule, LucideAngularModule, DrillDialog],
   templateUrl: './asset-overview.html',
   // header, filters, KPI cards, menus, tables and quick view come from the IoT overview
   styleUrls: ['../iot-tracking-overview/iot-tracking-overview.css', '../iot-tracking-overview/iot-tracking-overview-panels.css', './asset-overview.css'],

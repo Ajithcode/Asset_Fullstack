@@ -5,9 +5,7 @@
  * zones / real-time positions come from the dashboard's demo register, so every screen of the demo agrees.
  */
 import { PREVENTIVE_SEED, WORK_ORDER_SEED } from '../../../../../maintenance/src/app/shared/maintenance-seed.data';
-// Inspection stays on Asset_Fullstack's own inspection remote in this repo (no seed data file): the sample list is empty here.
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-const INSPECTIONS: any[] = [];
+import { INSPECTIONS } from '../../../../../inspection/src/app/shared/inspection-seed.data';
 import { DEMO_ALERTS, DEMO_ASSETS, DEMO_SITES, DemoAsset, demoLastSeenIso, locationPath, networkOf, siteOf } from './dashboard.data';
 import { SAMPLE_PEOPLE, SAMPLE_ASSETS, mockOnly } from 'shared-ui';
 import type { ReportKpi } from './dashboard';
@@ -296,8 +294,8 @@ export function demoInspections(): InspectionRecord[] {
     startedAt: i.startedAt,
     completedAt: i.completedAt,
     findingsCount: i.findingsCount,
-    responses: i.responses.map((r: { result?: string }) => ({ result: r.result || null })),
-    signOff: i.signOff.map((s: { role: string; name?: string; state: string; signedAt?: string }) => ({ role: s.role, name: s.name || null, state: s.state, signedAt: s.signedAt })),
+    responses: i.responses.map((r) => ({ result: r.result || null })),
+    signOff: i.signOff.map((s) => ({ role: s.role, name: s.name || null, state: s.state, signedAt: s.signedAt })),
     status: i.status ?? 'Scheduled',
     createdAt: i.createdAt,
     updatedAt: i.updatedAt,
