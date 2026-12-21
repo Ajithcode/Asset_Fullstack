@@ -80,6 +80,14 @@ public sealed class NotificationDelivery : BaseEntity
     /// <summary>How many times it was queued again by hand.</summary>
     [BsonElement("retries")]
     public int Retries { get; set; }
+
+    /// <summary>The rule's retry policy: wait before each retry. None: retried by the outbox.</summary>
+    [BsonElement("retry_delays_minutes")]
+    public List<int>? RetryDelaysMinutes { get; set; }
+
+    /// <summary>When the next retry under the rule's retry policy is due.</summary>
+    [BsonElement("next_attempt_at")]
+    public DateTime? NextAttemptAt { get; set; }
 }
 
 public static class NotificationDeliveryStatus

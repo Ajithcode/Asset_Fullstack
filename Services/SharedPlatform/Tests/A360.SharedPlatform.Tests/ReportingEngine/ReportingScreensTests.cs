@@ -165,7 +165,8 @@ public sealed class ReportingScreensTests(MongoFixture mongo)
         Assert.Equal(3, total);
         var (again, content) = await h.Exports.DownloadAsync(export.Number, Ada, default);
         Assert.Equal(file.Content, content);
-        Assert.Equal(403, await StatusOf(() => h.Exports.DownloadAsync(export.Number, Ian, default)));
+        Assert.Equal(file.Content, (await h.Exports.DownloadAsync(export.Number, Ian, default)).Content);   // assets: Ian may see them
+        Assert.Equal(403, await StatusOf(() => h.Exports.DownloadAsync(docx.Export.Number!, Ian, default))); // maintenance: he may not
         Assert.Contains(recent, e => e.Number == again.Number);
     }
 

@@ -15,6 +15,8 @@ namespace A360.SharedPlatform.Api.NotificationEngine;
 /// <item>Escalation — policies and alerts that escalate until acknowledged: /api/notification-engine/escalation-policies,
 /// /api/notification-engine/alerts</item>
 /// </list>
+/// The screens have their own resources shaped like their forms and lists: /notification-rules (Email / SMS / In-App),
+/// /templates (with /board, /summary, /form-options), /event-rules (Event-Based) and /escalation-rules (Escalation).
 /// In-app notifications go to the Notifications module's inbox; Shared holds settings, numbering, placeholders and contacts.
 /// </summary>
 public static class NotificationEngineModule
@@ -69,6 +71,11 @@ public static class NotificationEngineModule
         app.MapNotificationMessageEndpoints();      // Email / SMS
         app.MapNotificationEventEndpoints();        // Event-based
         app.MapNotificationEscalationEndpoints();   // Escalation
+
+        // The screens: Email / SMS / In-App rules, Event-Based rules, Escalation rules (templates are on /templates).
+        app.MapNotificationRuleScreenEndpoints();
+        app.MapEventRuleScreenEndpoints();
+        app.MapEscalationRuleScreenEndpoints();
         return app;
     }
 }

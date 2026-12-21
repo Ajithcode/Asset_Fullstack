@@ -94,6 +94,11 @@ public sealed class ExportService(
         var mine = export.ExportedByKeys.Intersect(caller.Actor.Keys, StringComparer.OrdinalIgnoreCase).Any()
                    || export.SharedWith.Intersect(caller.Actor.AssigneeKeys.Concat(caller.Actor.Keys), StringComparer.OrdinalIgnoreCase).Any();
         if (!mine && !(caller.Actor.FullAccess || caller.Allows(A360Actions.View))) throw PlatformException.NotFound($"Export {idOrNumber} not found");
+        if (!mine && ReportSources.Find(export.Source) is { } source && !(source.CanView(caller) && source.CanExport(caller, settings.RequireExportPermission)))
+        {
+            throw PlatformException.Forbidden($"You may not download {source.Name} data; ask for access to {export.Module ?? source.Library}");
+        }
+
         if (!export.FileStored || files is null) throw PlatformException.Conflict($"{export.Number ?? export.Id}'s file wasn't kept; export the report again");
         var file = await files.ForExportAsync(export.Id, cancellationToken)
                    ?? throw PlatformException.Conflict($"{export.Number}'s file has expired (kept {settings.KeepExportFilesDays} days); export the report again");

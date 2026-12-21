@@ -38,6 +38,15 @@ public sealed class NotificationRuleRepository(IMongoDatabase database)
                    & (F.Size(x => x.EventTypes, 0) | F.Regex("event_types", MongoText.Exactly(eventType))))
             .SortBy(x => x.Name).ToListAsync(cancellationToken);
 
+    /// <summary>Notes that the rule fired (inside the event's transaction).</summary>
+    public Task MarkExecutedAsync(string id, DateTime at, CancellationToken cancellationToken = default)
+    {
+        var update = Builders<NotificationRule>.Update.Max(x => x.LastExecutedAt, at).Inc(x => x.ExecutionCount, 1);
+        return Session is { } session
+            ? Collection.UpdateOneAsync(session, F.Eq(x => x.Id, id), update, cancellationToken: cancellationToken)
+            : Collection.UpdateOneAsync(F.Eq(x => x.Id, id), update, cancellationToken: cancellationToken);
+    }
+
     public async Task<IReadOnlyList<string>> NamesUsingTemplateAsync(string code, CancellationToken cancellationToken = default) =>
         await Find(F.Eq(x => x.IsDeleted, false) & F.Regex(x => x.TemplateCode, MongoText.Exactly(code))).Project(x => x.Name).ToListAsync(cancellationToken);
 
@@ -96,6 +105,11 @@ public sealed class NotificationEventRepository(IMongoDatabase database)
 
         return await Find(query).SortByDescending(x => x.ReceivedAt).Limit(Math.Clamp(limit, 1, 1000)).ToListAsync(cancellationToken);
     }
+
+    /// <summary>The latest events a rule (or an escalation policy's own trigger) fired for.</summary>
+    public async Task<IReadOnlyList<NotificationEventRecord>> ForRuleAsync(string? clientId, string ruleId, int limit, CancellationToken cancellationToken = default) =>
+        await Find(Visible(clientId) & F.ElemMatch(x => x.Matches, Builders<NotificationRuleMatch>.Filter.Eq(m => m.RuleId, ruleId)))
+            .SortByDescending(x => x.ReceivedAt).Limit(Math.Clamp(limit, 1, 500)).ToListAsync(cancellationToken);
 
     public Task CreateIndexesAsync(CancellationToken cancellationToken = default) =>
         Collection.Indexes.CreateManyAsync(

@@ -40,6 +40,11 @@ public sealed class EscalationPolicyRepository(IMongoDatabase database)
         return await Find(query).AnyAsync(cancellationToken);
     }
 
+    /// <summary>Active policies that raise their own alert for an event of this type.</summary>
+    public async Task<IReadOnlyList<EscalationPolicy>> TriggeredByAsync(string? clientId, string eventType, CancellationToken cancellationToken = default) =>
+        await Find(Visible(clientId) & F.Eq(x => x.Status, EscalationPolicyStatus.Active) & F.Regex(x => x.TriggeringEvent, MongoText.Exactly(eventType)))
+            .SortBy(x => x.Code).ToListAsync(cancellationToken);
+
     public async Task<IReadOnlyList<string>> CodesUsingTemplateAsync(string templateCode, CancellationToken cancellationToken = default) =>
         await Find(F.Eq(x => x.IsDeleted, false) & F.ElemMatch(x => x.Levels, Builders<EscalationLevel>.Filter.Regex(l => l.TemplateCode, MongoText.Exactly(templateCode))))
             .Project(x => x.Code).ToListAsync(cancellationToken);
@@ -114,6 +119,16 @@ public sealed class NotificationAlertRepository(IMongoDatabase database)
 
     public async Task<long> CountOpenForPolicyAsync(string policyCode, CancellationToken cancellationToken = default) =>
         await Collection.CountDocumentsAsync(F.Eq(x => x.PolicyCode, policyCode) & F.Eq(x => x.Status, NotificationAlertStatus.Open), cancellationToken: cancellationToken);
+
+    /// <summary>
+    /// Alerts raised since <paramref name="since"/> that were not acknowledged in time: they went past their first level
+    /// (or reached a first level that waits), so people further up were told.
+    /// </summary>
+    public async Task<long> CountBreachedAsync(string? clientId, DateTime since, CancellationToken cancellationToken = default) =>
+        await Collection.CountDocumentsAsync(
+            Visible(clientId) & F.Gte(x => x.RaisedAt, since)
+            & (F.Gte(x => x.Level, 2) | (F.Gte(x => x.Level, 1) & F.Gt("levels.0.after_minutes", 0))),
+            cancellationToken: cancellationToken);
 
     /// <summary>Saves the alert only if nobody saved it since it was read.</summary>
     public async Task<bool> ReplaceIfRevisionAsync(NotificationAlert alert, long expectedRevision, CancellationToken cancellationToken = default)

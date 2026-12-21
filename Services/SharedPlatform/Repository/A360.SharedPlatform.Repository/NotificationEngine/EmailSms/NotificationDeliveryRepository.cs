@@ -78,13 +78,33 @@ public sealed class NotificationDeliveryRepository(IMongoDatabase database)
         await Collection.UpdateOneAsync(F.Eq(x => x.Id, id) & F.Ne(x => x.Status, NotificationDeliveryStatus.Sent), update, cancellationToken: cancellationToken);
     }
 
+    /// <summary>A failed attempt under the rule's retry policy: the next one is due at <paramref name="nextAttemptAt"/> (none: it has failed).</summary>
+    public async Task ScheduleRetryAsync(string id, int attempts, string error, DateTime? nextAttemptAt, string? provider, CancellationToken cancellationToken = default)
+    {
+        var update = Builders<NotificationDelivery>.Update
+            .Set(x => x.Status, nextAttemptAt is null ? NotificationDeliveryStatus.Failed : NotificationDeliveryStatus.Retrying)
+            .Set(x => x.Attempts, attempts).Set(x => x.LastError, error).Set(x => x.NextAttemptAt, nextAttemptAt).Set(x => x.UpdatedAt, DateTime.UtcNow);
+        if (provider is not null) update = update.Set(x => x.Provider, provider);
+        await Collection.UpdateOneAsync(F.Eq(x => x.Id, id) & F.Ne(x => x.Status, NotificationDeliveryStatus.Sent), update, cancellationToken: cancellationToken);
+    }
+
+    /// <summary>Deliveries whose next retry (under their rule's retry policy) is due.</summary>
+    public async Task<IReadOnlyList<NotificationDelivery>> DueRetriesAsync(DateTime now, int limit, CancellationToken cancellationToken = default) =>
+        await Find(F.Eq(x => x.IsDeleted, false) & F.Eq(x => x.Status, NotificationDeliveryStatus.Retrying) & F.Lte(x => x.NextAttemptAt, now))
+            .SortBy(x => x.NextAttemptAt).Limit(limit).ToListAsync(cancellationToken);
+
+    /// <summary>The retry was handed to the outbox: it is no longer waiting.</summary>
+    public Task ClearNextAttemptAsync(string id, DateTime dueAt, CancellationToken cancellationToken = default) =>
+        Collection.UpdateOneAsync(F.Eq(x => x.Id, id) & F.Eq(x => x.NextAttemptAt, dueAt),
+            Builders<NotificationDelivery>.Update.Set(x => x.NextAttemptAt, null), cancellationToken: cancellationToken);
+
     /// <summary>Queues a failed or skipped delivery again; false when it was sent or queued meanwhile.</summary>
     public async Task<bool> RequeueAsync(string id, CancellationToken cancellationToken = default)
     {
         var result = await Collection.UpdateOneAsync(
             F.Eq(x => x.Id, id) & F.In(x => x.Status, new[] { NotificationDeliveryStatus.Failed, NotificationDeliveryStatus.Skipped }),
             Builders<NotificationDelivery>.Update.Set(x => x.Status, NotificationDeliveryStatus.Queued).Set(x => x.Attempts, 0)
-                .Set(x => x.LastError, null).Inc(x => x.Retries, 1).Set(x => x.UpdatedAt, DateTime.UtcNow),
+                .Set(x => x.LastError, null).Set(x => x.NextAttemptAt, null).Inc(x => x.Retries, 1).Set(x => x.UpdatedAt, DateTime.UtcNow),
             cancellationToken: cancellationToken);
         return result.ModifiedCount == 1;
     }
@@ -103,6 +123,9 @@ public sealed class NotificationDeliveryRepository(IMongoDatabase database)
                 new CreateIndexOptions { Name = "ix_platform_notification_delivery_event" }),
             new CreateIndexModel<NotificationDelivery>(
                 Builders<NotificationDelivery>.IndexKeys.Ascending(x => x.AlertId),
-                new CreateIndexOptions { Name = "ix_platform_notification_delivery_alert" })
+                new CreateIndexOptions { Name = "ix_platform_notification_delivery_alert" }),
+            new CreateIndexModel<NotificationDelivery>(
+                Builders<NotificationDelivery>.IndexKeys.Ascending(x => x.Status).Ascending(x => x.NextAttemptAt),
+                new CreateIndexOptions { Name = "ix_platform_notification_delivery_retry_due" })
         ], cancellationToken);
 }

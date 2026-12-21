@@ -6,12 +6,43 @@ namespace A360.SharedPlatform.Domain.NotificationEngine.EventBased;
 /// <summary>
 /// When an event of these types (from these modules, at or above this severity, meeting every condition) happens, tell
 /// these people on these channels with this template, and, with an escalation policy, keep escalating until someone
-/// acknowledges it. Status (BaseEntity) Active / Inactive.
+/// acknowledges it. Status (BaseEntity) Active, Paused or Inactive; only Active rules fire.
+/// Rules are made on two screens: Email / SMS / In-App (<see cref="NotificationRuleKinds.Notification"/>: one template,
+/// recipient groups, retry policy) and Event-Based (<see cref="NotificationRuleKinds.Event"/>: conditions and recipients per channel).
 /// </summary>
 public sealed class NotificationRule : BaseEntity
 {
     [BsonElement("name")]
     public string Name { get; set; } = null!;
+
+    /// <summary>Which screen the rule belongs to (<see cref="NotificationRuleKinds"/>); none: made through the general rules API.</summary>
+    [BsonElement("kind")]
+    public string? Kind { get; set; }
+
+    /// <summary>The module the rule is filed under on the screens (e.g. "Maintenance", "IoT &amp; Tracking"); a label, not a match on the event.</summary>
+    [BsonElement("module")]
+    public string? Module { get; set; }
+
+    /// <summary>Low, Medium, High or Critical (<see cref="NotificationPriorities"/>).</summary>
+    [BsonElement("priority")]
+    public string? Priority { get; set; }
+
+    [BsonElement("execution")]
+    public NotificationRuleExecution Execution { get; set; } = new();
+
+    /// <summary>How failed emails / SMS are retried; none: the outbox's own retries.</summary>
+    [BsonElement("retry_policy")]
+    public NotificationRetryPolicy? RetryPolicy { get; set; }
+
+    /// <summary>Recipients per channel (Event-Based screen). When set, each channel goes to its own people instead of <see cref="Recipients"/>.</summary>
+    [BsonElement("actions")]
+    public List<NotificationRuleAction> Actions { get; set; } = [];
+
+    [BsonElement("last_executed_at")]
+    public DateTime? LastExecutedAt { get; set; }
+
+    [BsonElement("execution_count")]
+    public long ExecutionCount { get; set; }
 
     [BsonElement("description")]
     public string? Description { get; set; }
@@ -67,9 +98,64 @@ public sealed class NotificationRecipients
     /// <summary>Data fields holding user names, e.g. "assignedTo", "custodian".</summary>
     [BsonElement("data_fields")]
     public List<string> DataFields { get; set; } = [];
+
+    /// <summary>Recipient groups from the screens (Requestor, Assignee, Supervisor, Head of Maintenance …), resolved when an event comes.</summary>
+    [BsonElement("groups")]
+    public List<string> Groups { get; set; } = [];
 }
 
-/// <summary>A test on an event field (eventType, sourceModule, severity, reference, assetId) or a data field.</summary>
+/// <summary>One channel of an event rule and who it goes to.</summary>
+public sealed class NotificationRuleAction
+{
+    /// <summary>InApp, Email or Sms.</summary>
+    [BsonElement("channel")]
+    public string Channel { get; set; } = null!;
+
+    /// <summary>As typed on the screen: user names, roles, recipient groups, email addresses or phone numbers.</summary>
+    [BsonElement("recipients")]
+    public List<string> Recipients { get; set; } = [];
+
+    [BsonElement("users")]
+    public List<string> Users { get; set; } = [];
+
+    [BsonElement("roles")]
+    public List<string> Roles { get; set; } = [];
+
+    [BsonElement("addresses")]
+    public List<string> Addresses { get; set; } = [];
+
+    [BsonElement("groups")]
+    public List<string> Groups { get; set; } = [];
+}
+
+/// <summary>When a rule's notifications go out.</summary>
+public sealed class NotificationRuleExecution
+{
+    /// <summary>See <see cref="NotificationExecutionModes"/>.</summary>
+    [BsonElement("mode")]
+    public string Mode { get; set; } = NotificationExecutionModes.Realtime;
+}
+
+public static class NotificationExecutionModes
+{
+    /// <summary>Sent as soon as the event comes.</summary>
+    public const string Realtime = "Realtime";
+
+    public static readonly string[] All = [Realtime];
+}
+
+/// <summary>Retries of a failed email / SMS: attempt N+1 waits <see cref="DelaysMinutes"/>[N-1] after attempt N failed.</summary>
+public sealed class NotificationRetryPolicy
+{
+    /// <summary>E.g. [5, 15, 30]: three retries, 5, 15 and 30 minutes after each failure. Empty: no retry.</summary>
+    [BsonElement("delays_minutes")]
+    public List<int> DelaysMinutes { get; set; } = [];
+}
+
+/// <summary>
+/// A test on an event field (eventType, sourceModule, severity, reference, assetId) or a data field. The value may be
+/// another field as {{field}}, or "Today" / "Now"; numbers may carry a unit ("30 °C", "80%").
+/// </summary>
 public sealed class NotificationRuleCondition
 {
     [BsonElement("field")]
@@ -81,6 +167,16 @@ public sealed class NotificationRuleCondition
 
     [BsonElement("value")]
     public string? Value { get; set; }
+
+    /// <summary>
+    /// The time window the screen shows with the condition, as typed ("5 min", "1 hr"): how long the value must have held,
+    /// or the period a count is taken over. The publishing module measures it; the engine tests the value it sends.
+    /// </summary>
+    [BsonElement("window")]
+    public string? Window { get; set; }
+
+    [BsonElement("window_minutes")]
+    public int? WindowMinutes { get; set; }
 }
 
 public static class NotificationConditionOperators
@@ -93,15 +189,62 @@ public static class NotificationConditionOperators
     public const string Exists = "Exists";
     public const string NotExists = "NotExists";
     public const string GreaterThan = "GreaterThan";
+    public const string GreaterOrEqual = "GreaterOrEqual";
     public const string LessThan = "LessThan";
+    public const string LessOrEqual = "LessOrEqual";
 
-    public static readonly string[] All = [Equals, NotEquals, Contains, In, Exists, NotExists, GreaterThan, LessThan];
+    public static readonly string[] All = [Equals, NotEquals, Contains, In, Exists, NotExists, GreaterThan, GreaterOrEqual, LessThan, LessOrEqual];
+
+    /// <summary>The symbols the screens use, and each operator's symbol.</summary>
+    public static readonly IReadOnlyDictionary<string, string> Symbols = new Dictionary<string, string>
+    {
+        [Equals] = "=", [NotEquals] = "!=", [GreaterThan] = ">", [GreaterOrEqual] = ">=", [LessThan] = "<", [LessOrEqual] = "<=",
+        [Contains] = "contains", [In] = "in", [Exists] = "exists", [NotExists] = "not exists"
+    };
+
+    /// <summary>An operator by name or symbol ("=", "==", "!=", "&lt;&gt;", "&gt;=" …); null when unknown.</summary>
+    public static string? Canonical(string? value)
+    {
+        var text = value?.Trim();
+        if (string.IsNullOrEmpty(text)) return null;
+        if (All.FirstOrDefault(o => o.Equals(text, StringComparison.OrdinalIgnoreCase)) is { } named) return named;
+        return text switch
+        {
+            "==" => Equals,
+            "<>" or "≠" => NotEquals,
+            "≥" => GreaterOrEqual,
+            "≤" => LessOrEqual,
+            _ => Symbols.FirstOrDefault(s => s.Value.Equals(text, StringComparison.OrdinalIgnoreCase)).Key
+        };
+    }
+}
+
+public static class NotificationRuleKinds
+{
+    /// <summary>Email / SMS / In-App screen.</summary>
+    public const string Notification = "Notification";
+
+    /// <summary>Event-Based screen.</summary>
+    public const string Event = "Event";
+}
+
+public static class NotificationPriorities
+{
+    public const string Low = "Low";
+    public const string Medium = "Medium";
+    public const string High = "High";
+    public const string Critical = "Critical";
+
+    public static readonly string[] All = [Low, Medium, High, Critical];
+
+    public static string? Canonical(string? value) => All.FirstOrDefault(p => p.Equals(value?.Trim(), StringComparison.OrdinalIgnoreCase));
 }
 
 public static class NotificationRuleStatus
 {
     public const string Active = "Active";
+    public const string Paused = "Paused";
     public const string Inactive = "Inactive";
 
-    public static readonly string[] All = [Active, Inactive];
+    public static readonly string[] All = [Active, Paused, Inactive];
 }

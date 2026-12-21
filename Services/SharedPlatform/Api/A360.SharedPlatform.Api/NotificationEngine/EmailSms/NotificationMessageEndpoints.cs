@@ -97,7 +97,7 @@ public static class NotificationMessageEndpoints
             if (!string.IsNullOrWhiteSpace(request.TemplateCode))
             {
                 template = await templates.GetByCodeAsync(request.TemplateCode, caller.ClientId, cancellationToken);
-                if (template is null || template.Status == NotificationTemplateStatus.Inactive) errors["TemplateCode"] = [$"There is no active template {request.TemplateCode.Trim()}"];
+                if (template is null || !NotificationTemplateStatus.Usable(template.Status)) errors["TemplateCode"] = [$"There is no active template {request.TemplateCode.Trim()}"];
             }
             else if (string.IsNullOrWhiteSpace(request.Subject) || request.Subject.Length > 300)
             {

@@ -114,8 +114,9 @@ public sealed class NotificationDeliveryHandler(IServiceScopeFactory scopes, IEn
     /// <param name="attempt">1 for the first try.</param>
     public static async Task DeliverAsync(
         string deliveryId, int attempt, NotificationDeliveryRepository deliveries, IEnumerable<INotificationChannelSender> senders, int maxAttempts,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken, TimeProvider? clock = null)
     {
+        var now = (clock ?? TimeProvider.System).GetUtcNow().UtcDateTime;
         var delivery = await deliveries.GetByIdAsync(deliveryId, cancellationToken);
         if (delivery is null || delivery.Status is NotificationDeliveryStatus.Sent or NotificationDeliveryStatus.Skipped)
         {
@@ -129,10 +130,22 @@ public sealed class NotificationDeliveryHandler(IServiceScopeFactory scopes, IEn
             return;
         }
 
+        // Under a rule's retry policy the delivery counts its own attempts and waits as the policy says (see NotificationSender.RetryDueAsync).
+        var policy = delivery.RetryDelaysMinutes;
+        if (policy is not null)
+        {
+            attempt = delivery.Attempts + 1;
+        }
+
         try
         {
             await sender.SendAsync(delivery, cancellationToken);
-            await deliveries.MarkAsync(delivery.Id, NotificationDeliveryStatus.Sent, attempt, null, DateTime.UtcNow, sender.Provider, cancellationToken);
+            await deliveries.MarkAsync(delivery.Id, NotificationDeliveryStatus.Sent, attempt, null, now, sender.Provider, cancellationToken);
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException && policy is not null)
+        {
+            DateTime? next = attempt <= policy.Count ? now.AddMinutes(Math.Max(0, policy[attempt - 1])) : null;
+            await deliveries.ScheduleRetryAsync(delivery.Id, attempt, exception.Message, next, sender.Provider, CancellationToken.None);
         }
         catch (Exception exception) when (exception is not OperationCanceledException)
         {

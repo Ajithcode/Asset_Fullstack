@@ -5,9 +5,14 @@ using A360.Security;
 
 namespace A360.SharedPlatform.Api.NotificationEngine.Templates;
 
+/// <summary>
+/// A template. The Templates screen sends one Channel (Email, SMS or In-App) with a Subject and a Message; the wording
+/// per channel (Email / Sms / InApp) may be given instead, for templates that cover several channels.
+/// </summary>
 public sealed record SaveNotificationTemplateRequest(
     string? Code, string? Name, string? Description, string? EventType, string? Category, string? Status, NotificationEmailContent? Email,
-    NotificationSmsContent? Sms, NotificationInAppContent? InApp, Dictionary<string, string>? SampleData);
+    NotificationSmsContent? Sms, NotificationInAppContent? InApp, Dictionary<string, string>? SampleData,
+    string? Channel = null, string? Subject = null, string? Message = null);
 
 /// <summary>Preview a saved template (<see cref="TemplateId"/>) or unsaved wording, with data (or the template's sample data).</summary>
 public sealed record PreviewNotificationTemplateRequest(
@@ -16,14 +21,37 @@ public sealed record PreviewNotificationTemplateRequest(
 public sealed record NotificationTemplatePreview(
     string? InAppTitle, string? InAppMessage, string? EmailSubject, string? EmailBody, string? SmsText, int? SmsSegments, IReadOnlyList<string> MissingPlaceholders);
 
+/// <summary>A template; Channel, Subject and Message are the Templates screen's fields (its first channel's wording).</summary>
 public sealed record NotificationTemplateResponse(
     string Id, string Code, string Name, string? Description, string? EventType, string? Category, string Status, IReadOnlyList<string> Channels,
     NotificationEmailContent? Email, NotificationSmsContent? Sms, NotificationInAppContent? InApp, Dictionary<string, string> SampleData,
-    IReadOnlyList<string> Placeholders, int Revision, IReadOnlyList<string>? UsedBy, DateTime? UpdatedAt, string? UpdatedBy)
+    IReadOnlyList<string> Placeholders, int Revision, IReadOnlyList<string>? UsedBy, DateTime? UpdatedAt, string? UpdatedBy,
+    string? Channel, string? ChannelLabel, string? Subject, string? Message, DateTime? CreatedAt, string? CreatedBy)
 {
-    public static NotificationTemplateResponse From(NotificationTemplate t, IReadOnlyList<string>? usedBy = null) => new(
-        t.Id, t.Code, t.Name, t.Description, t.EventType, t.Category, t.Status ?? NotificationTemplateStatus.Active, t.Channels(), t.Email, t.Sms, t.InApp,
-        t.SampleData, NotificationTemplates.PlaceholdersOf(t.Email, t.Sms, t.InApp), t.Revision, usedBy, t.UpdatedAt, t.UpdatedBy);
+    public static NotificationTemplateResponse From(NotificationTemplate t, IReadOnlyList<string>? usedBy = null)
+    {
+        var (channel, subject, message) = NotificationTemplates.ScreenFields(t);
+        return new NotificationTemplateResponse(
+            t.Id, t.Code, t.Name, t.Description, t.EventType, t.Category, t.Status ?? NotificationTemplateStatus.Active, t.Channels(), t.Email, t.Sms, t.InApp,
+            t.SampleData, NotificationTemplates.PlaceholdersOf(t.Email, t.Sms, t.InApp), t.Revision, usedBy, t.UpdatedAt, t.UpdatedBy,
+            channel, channel is null ? null : NotificationCatalog.ChannelLabel(channel), subject, message, t.CreatedAt, t.CreatedBy);
+    }
+}
+
+/// <summary>A row of the Templates list: code, name, channel, category, subject / message preview, status.</summary>
+public sealed record NotificationTemplateRow(
+    string Id, string Code, string Name, string? Channel, string? ChannelLabel, IReadOnlyList<string> Channels, string? Category, string? Subject, string? Message,
+    string Preview, string Status, DateTime? UpdatedAt, string? UpdatedBy)
+{
+    public static NotificationTemplateRow From(NotificationTemplate t)
+    {
+        var (channel, subject, message) = NotificationTemplates.ScreenFields(t);
+        var preview = channel == NotificationChannelNames.Email || string.IsNullOrWhiteSpace(message) ? subject ?? "" : message;
+        preview = System.Text.RegularExpressions.Regex.Replace(preview, "<[^>]+>", " ").Trim();
+        return new NotificationTemplateRow(
+            t.Id, t.Code, t.Name, channel, channel is null ? null : NotificationCatalog.ChannelLabel(channel), t.Channels(), t.Category, subject, message,
+            preview.Length > 200 ? preview[..197] + "..." : preview, t.Status ?? NotificationTemplateStatus.Active, t.UpdatedAt, t.UpdatedBy);
+    }
 }
 
 /// <summary>
@@ -44,6 +72,18 @@ public static class NotificationTemplates
     {
         var group = routes.MapGroup("/api/notification-engine/templates").WithTags("Notification Engine · Templates");
         group.MapGet("", SearchAsync).WithName("GetNotificationTemplates");
+        group.MapGet("/board", BoardAsync).WithName("GetNotificationTemplateBoard");
+        group.MapGet("/summary", SummaryAsync).WithName("GetNotificationTemplateSummary");
+        group.MapGet("/form-options", () => Results.Ok(new
+        {
+            Channels = NotificationChannelNames.All.Select(c => new { Value = c, Label = NotificationCatalog.ChannelLabel(c) }),
+            Categories = NotificationCatalog.TemplateCategories,
+            Statuses = NotificationTemplateStatus.All,
+            DefaultStatus = NotificationTemplateStatus.Draft,
+            Placeholders = BuiltInPlaceholders,
+            Events = NotificationCatalog.Events,
+            SmsSegmentLength = NotificationText.SmsSegmentLength
+        })).WithName("GetNotificationTemplateFormOptions");
         group.MapGet("/options", () => Results.Ok(new
         {
             Channels = NotificationChannelNames.All,
@@ -59,6 +99,52 @@ public static class NotificationTemplates
         group.MapDelete("/{id}", DeleteAsync).WithName("DeleteNotificationTemplate");
         group.MapPost("/{id}/clone", CloneAsync).WithName("CloneNotificationTemplate");
     }
+
+    /// <summary>The Templates screen's Channel, Subject and Message of a template: its first channel (Email, SMS, In-App) and that wording.</summary>
+    public static (string? Channel, string? Subject, string? Message) ScreenFields(NotificationTemplate t) =>
+        t.Email is { } email ? (NotificationChannelNames.Email, email.Subject, email.Body)
+        : t.Sms is { } sms ? (NotificationChannelNames.Sms, sms.Subject, sms.Text)
+        : t.InApp is { } inApp ? (NotificationChannelNames.InApp, inApp.Title, inApp.Message)
+        : (null, null, null);
+
+    /// <summary>
+    /// Templates list: search (name, code, subject, message), channel (Email, SMS, In-App), category and status, paged.
+    /// </summary>
+    private static Task<IResult> BoardAsync(
+        string? search, string? channel, string? category, string? status, int? page, int? pageSize, HttpContext context, NotificationTemplateRepository templates,
+        ICurrentUserAccessor currentUser, ICallerAccessProvider access, CancellationToken cancellationToken) =>
+        PlatformAccess.RunAsync(context, currentUser, access, cancellationToken, async caller =>
+        {
+            var wanted = string.IsNullOrWhiteSpace(channel) || channel.Trim().Equals("all", StringComparison.OrdinalIgnoreCase) ? null : NotificationCatalog.Channel(channel);
+            if (wanted is null && !string.IsNullOrWhiteSpace(channel) && !channel.Trim().Equals("all", StringComparison.OrdinalIgnoreCase))
+            {
+                return Results.ValidationProblem(new Dictionary<string, string[]> { ["Channel"] = ["Channel is Email, SMS or In-App"] });
+            }
+
+            static bool All(string? value) => string.IsNullOrWhiteSpace(value) || value.Trim().Equals("all", StringComparison.OrdinalIgnoreCase);
+            var rows = (await templates.SearchAsync(caller.ClientId, null, wanted, All(status) ? null : status, null, cancellationToken))
+                .Where(t => All(category) || string.Equals(t.Category, category!.Trim(), StringComparison.OrdinalIgnoreCase))
+                .Select(NotificationTemplateRow.From)
+                .Where(r => string.IsNullOrWhiteSpace(search) || new[] { r.Name, r.Code, r.Subject, r.Message, r.Category }
+                    .Any(v => v?.Contains(search.Trim(), StringComparison.OrdinalIgnoreCase) == true))
+                .ToList();
+            return Results.Ok(NotificationPage<NotificationTemplateRow>.Slice(rows, page, pageSize));
+        }, A360Actions.View);
+
+    /// <summary>Tiles: Total, Active, Draft and Inactive templates, and templates per channel.</summary>
+    private static Task<IResult> SummaryAsync(
+        HttpContext context, NotificationTemplateRepository templates, ICurrentUserAccessor currentUser, ICallerAccessProvider access, CancellationToken cancellationToken) =>
+        PlatformAccess.RunAsync(context, currentUser, access, cancellationToken, async caller =>
+        {
+            var all = await templates.SearchAsync(caller.ClientId, null, null, null, null, cancellationToken);
+            int Count(string status) => all.Count(t => (t.Status ?? NotificationTemplateStatus.Active) == status);
+            return Results.Ok(new
+            {
+                TotalTemplates = all.Count, ActiveTemplates = Count(NotificationTemplateStatus.Active), DraftTemplates = Count(NotificationTemplateStatus.Draft),
+                InactiveTemplates = Count(NotificationTemplateStatus.Inactive), EmailTemplates = all.Count(t => t.Email is not null),
+                SmsTemplates = all.Count(t => t.Sms is not null), InAppTemplates = all.Count(t => t.InApp is not null)
+            });
+        }, A360Actions.View);
 
     public static IReadOnlyList<string> PlaceholdersOf(NotificationEmailContent? email, NotificationSmsContent? sms, NotificationInAppContent? inApp) =>
         new[] { email?.Subject, email?.Body, sms?.Text, inApp?.Title, inApp?.Message }.SelectMany(NotificationText.Placeholders)
@@ -130,7 +216,7 @@ public static class NotificationTemplates
                 return Results.ValidationProblem(errors);
             }
 
-            template.Code ??= await numbers.TemplateAsync(caller.ClientId, cancellationToken);
+            template.Code ??= await numbers.TemplateAsync(caller.ClientId, ScreenFields(template).Channel, cancellationToken);
             template = await templates.CreateAsync(template, cancellationToken);
             await eventLogger.LogAsync(EntityName, template.Id, $"{template.Code} {template.Name}", EventAction.Created, cancellationToken);
             return Results.Created($"/api/notification-engine/templates/{template.Id}", NotificationTemplateResponse.From(template));
@@ -196,9 +282,9 @@ public static class NotificationTemplates
             var now = DateTime.UtcNow;
             var copy = new NotificationTemplate
             {
-                Code = await numbers.TemplateAsync(caller.ClientId, cancellationToken), Name = $"{source.Name} (copy)", Description = source.Description,
-                EventType = source.EventType, Category = source.Category, Email = source.Email, Sms = source.Sms, InApp = source.InApp,
-                SampleData = new Dictionary<string, string>(source.SampleData), Status = NotificationTemplateStatus.Active,
+                Code = await numbers.TemplateAsync(caller.ClientId, ScreenFields(source).Channel, cancellationToken), Name = $"{source.Name} (copy)",
+                Description = source.Description, EventType = source.EventType, Category = source.Category, Email = source.Email, Sms = source.Sms, InApp = source.InApp,
+                SampleData = new Dictionary<string, string>(source.SampleData), Status = NotificationTemplateStatus.Draft,
                 ClientId = caller.ClientId, TenantId = caller.TenantId, CreatedAt = now, CreatedBy = caller.Actor.Name, UpdatedAt = now, UpdatedBy = caller.Actor.Name
             };
             copy = await templates.CreateAsync(copy, cancellationToken);
@@ -216,7 +302,8 @@ public static class NotificationTemplates
             ? template
             : null;
 
-    private static async Task<Dictionary<string, string[]>> ApplyAsync(
+    /// <summary>Checks a template as saved through any screen and copies it onto <paramref name="template"/>; the errors by field (none: applied).</summary>
+    public static async Task<Dictionary<string, string[]>> ApplyAsync(
         NotificationTemplate template, SaveNotificationTemplateRequest request, NotificationTemplateRepository templates, NotificationRuleRepository rules,
         EscalationPolicyRepository policies, PlatformCaller caller, CancellationToken cancellationToken)
     {
@@ -235,12 +322,27 @@ public static class NotificationTemplates
             Add("Code", $"Code {code} is already used");
         var status = request.Status is null ? template.Status ?? NotificationTemplateStatus.Active
             : NotificationTemplateStatus.All.FirstOrDefault(s => s.Equals(request.Status.Trim(), StringComparison.OrdinalIgnoreCase));
-        if (status is null) Add("Status", "Status is Active or Inactive");
+        if (status is null) Add("Status", $"Status is one of {string.Join(", ", NotificationTemplateStatus.All)}");
 
         var email = request.Email is { } e && (!string.IsNullOrWhiteSpace(e.Subject) || !string.IsNullOrWhiteSpace(e.Body)) ? e : null;
         var sms = request.Sms is { } s && !string.IsNullOrWhiteSpace(s.Text) ? s : null;
         var inApp = request.InApp is { } i && (!string.IsNullOrWhiteSpace(i.Title) || !string.IsNullOrWhiteSpace(i.Message)) ? i : null;
-        if (email is null && sms is null && inApp is null) Add("Channels", "Write the wording for at least one channel (in-app, email or SMS)");
+        if (request.Channel is not null)
+        {
+            // The Templates screen: one channel, category, subject and message (all required).
+            var channel = NotificationCatalog.Channel(request.Channel);
+            if (channel is null) Add("Channel", "Channel is Email, SMS or In-App");
+            if (string.IsNullOrWhiteSpace(request.Category)) Add("Category", "Category is required");
+            if (string.IsNullOrWhiteSpace(request.Subject) || request.Subject.Trim().Length > 300) Add("Subject", "Subject is required (at most 300 characters)");
+            if (string.IsNullOrWhiteSpace(request.Message)) Add("Message", "Message is required");
+            var subject = request.Subject?.Trim() ?? "";
+            var message = request.Message ?? "";
+            email = channel == NotificationChannelNames.Email ? new NotificationEmailContent { Subject = subject, Body = message } : null;
+            sms = channel == NotificationChannelNames.Sms ? new NotificationSmsContent { Subject = subject, Text = message } : null;
+            inApp = channel == NotificationChannelNames.InApp ? new NotificationInAppContent { Title = subject, Message = message } : null;
+        }
+        else if (email is null && sms is null && inApp is null) Add("Channels", "Write the wording for at least one channel (in-app, email or SMS)");
+        if (request.Category?.Trim().Length > 100) Add("Category", "Category is at most 100 characters");
         if (email is not null)
         {
             if (string.IsNullOrWhiteSpace(email.Subject) || email.Subject.Length > 300) Add("Email", "The email needs a subject (at most 300 characters)");
@@ -268,7 +370,7 @@ public static class NotificationTemplates
         template.Category = string.IsNullOrWhiteSpace(request.Category) ? null : request.Category.Trim();
         template.Status = status;
         template.Email = email is null ? null : new NotificationEmailContent { Subject = email.Subject.Trim(), Body = email.Body };
-        template.Sms = sms is null ? null : new NotificationSmsContent { Text = sms.Text.Trim() };
+        template.Sms = sms is null ? null : new NotificationSmsContent { Subject = string.IsNullOrWhiteSpace(sms.Subject) ? null : sms.Subject.Trim(), Text = sms.Text.Trim() };
         template.InApp = inApp is null ? null : new NotificationInAppContent { Title = inApp.Title.Trim(), Message = string.IsNullOrWhiteSpace(inApp.Message) ? null : inApp.Message.Trim() };
         template.SampleData = request.SampleData ?? template.SampleData;
         return errors;

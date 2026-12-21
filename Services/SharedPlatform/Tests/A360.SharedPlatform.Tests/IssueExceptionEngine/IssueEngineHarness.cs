@@ -70,7 +70,7 @@ public sealed class IssueEngineHarness
         return harness;
     }
 
-    private static HttpContext Http => new DefaultHttpContext();
+    public static HttpContext Http => new DefaultHttpContext();
 
     // Incident / Defect / Issue
     public Task<IResult> ReportAsync(IssueActor a, SaveIssueRecordRequest r) => IssueRecordEndpoints.CreateAsync(r, Http, Records, Numbers, People, Settings, a, a, Log, default);

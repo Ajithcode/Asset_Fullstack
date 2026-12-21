@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text.RegularExpressions;
 using A360.Domain.Notifications;
 using A360.Repository.Repositories;
 using A360.Repository.Transactions;
@@ -26,14 +27,23 @@ public sealed record PublishNotificationEventCommand(
 
 public sealed record PublishNotificationEventResult(NotificationEventRecord Record, bool Duplicate);
 
-/// <summary>A rule that matches an event, and who it would tell.</summary>
+/// <summary>One send of a rule: these channels to these people (a rule with per-channel recipients has one per channel).</summary>
+public sealed record NotificationPlanSend(IReadOnlyList<string> Channels, IReadOnlyList<string> Users, IReadOnlyList<string> Roles, IReadOnlyList<string> Addresses)
+{
+    public bool HasRecipients => Users.Count + Roles.Count + Addresses.Count > 0;
+}
+
+/// <summary>A rule that matches an event, and who it would tell (<see cref="Users"/> etc. are everyone across its sends).</summary>
 public sealed record NotificationRulePlan(
     NotificationRule Rule, NotificationTemplate? Template, EscalationPolicy? Policy, IReadOnlyList<string> Users, IReadOnlyList<string> Roles,
-    IReadOnlyList<string> Addresses, IReadOnlyList<string> Warnings);
+    IReadOnlyList<string> Addresses, IReadOnlyList<string> Warnings, IReadOnlyList<NotificationPlanSend> Sends);
 
 /// <summary>Which rules match an event: type, source module, severity and every condition.</summary>
-public static class NotificationRuleMatcher
+public static partial class NotificationRuleMatcher
 {
+    [GeneratedRegex(@"^\s*([-+]?\d+(?:[.,]\d+)?)")]
+    private static partial Regex LeadingNumber();
+
     public static bool Matches(NotificationRule rule, NotificationEventRecord e, IReadOnlyDictionary<string, string> values) =>
         rule.Status == NotificationRuleStatus.Active
         && (rule.EventTypes.Count == 0 || rule.EventTypes.Contains(e.EventType, StringComparer.OrdinalIgnoreCase))
@@ -47,6 +57,19 @@ public static class NotificationRuleMatcher
         if (field.StartsWith("data.", StringComparison.OrdinalIgnoreCase)) field = field[5..];
         var actual = values.TryGetValue(field, out var found) && !string.IsNullOrWhiteSpace(found) ? found.Trim() : null;
         var expected = condition.Value?.Trim() ?? "";
+        if (expected.StartsWith("{{") && expected.EndsWith("}}"))
+        {
+            // Compared with another field of the event: "Current Qty <= {{reorderLevel}}".
+            var other = expected[2..^2].Trim();
+            if (other.StartsWith("data.", StringComparison.OrdinalIgnoreCase)) other = other[5..];
+            if (!values.TryGetValue(other, out var otherValue) || string.IsNullOrWhiteSpace(otherValue))
+            {
+                return condition.Operator is NotificationConditionOperators.NotEquals or NotificationConditionOperators.NotExists && actual is null;
+            }
+
+            expected = otherValue.Trim();
+        }
+
         return condition.Operator switch
         {
             NotificationConditionOperators.Exists => actual is not null,
@@ -58,21 +81,39 @@ public static class NotificationRuleMatcher
                                                  && expected.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
                                                      .Contains(actual, StringComparer.OrdinalIgnoreCase),
             NotificationConditionOperators.GreaterThan => actual is not null && Compare(actual, expected) > 0,
+            NotificationConditionOperators.GreaterOrEqual => actual is not null && Compare(actual, expected) >= 0,
             NotificationConditionOperators.LessThan => actual is not null && Compare(actual, expected) < 0,
+            NotificationConditionOperators.LessOrEqual => actual is not null && Compare(actual, expected) <= 0,
             _ => false
         };
     }
 
-    /// <summary>As numbers, else as dates, else as text.</summary>
+    /// <summary>As numbers (a unit after the number is ignored: "30 °C", "80%"), else as dates ("Today" / "Now" allowed), else as text.</summary>
     private static int Compare(string left, string right)
     {
-        if (decimal.TryParse(left, NumberStyles.Number, CultureInfo.InvariantCulture, out var a) && decimal.TryParse(right, NumberStyles.Number, CultureInfo.InvariantCulture, out var b))
+        if (Number(left) is { } a && Number(right) is { } b)
             return a.CompareTo(b);
-        if (DateTime.TryParse(left, CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal, out var x)
-            && DateTime.TryParse(right, CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal, out var y))
+        if (Date(left) is { } x && Date(right) is { } y)
             return x.CompareTo(y);
         return string.Compare(left, right, StringComparison.OrdinalIgnoreCase);
     }
+
+    private static decimal? Number(string text)
+    {
+        if (decimal.TryParse(text, NumberStyles.Number, CultureInfo.InvariantCulture, out var whole)) return whole;
+        // A number with a unit; not a date such as 2026-12-01.
+        return LeadingNumber().Match(text) is { Success: true } match && !DateTime.TryParse(text, CultureInfo.InvariantCulture, DateTimeStyles.None, out _)
+               && decimal.TryParse(match.Groups[1].Value.Replace(',', '.'), NumberStyles.Number, CultureInfo.InvariantCulture, out var leading)
+            ? leading
+            : null;
+    }
+
+    private static DateTime? Date(string text) => text.Trim().ToLowerInvariant() switch
+    {
+        "today" => DateTime.UtcNow.Date,
+        "now" => DateTime.UtcNow,
+        _ => DateTime.TryParse(text, CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal, out var date) ? date : null
+    };
 }
 
 /// <summary>
@@ -152,9 +193,9 @@ public sealed class NotificationEventProcessor(
             if (rule.TemplateCode is { } templateCode)
             {
                 template = await templates.GetByCodeAsync(templateCode, record.ClientId, cancellationToken);
-                if (template is null || template.Status == NotificationTemplateStatus.Inactive)
+                if (template is null || !NotificationTemplateStatus.Usable(template.Status))
                 {
-                    warnings.Add($"Template {templateCode} is missing or inactive; the event's own wording is used.");
+                    warnings.Add($"Template {templateCode} is missing, a draft or inactive; the event's own wording is used.");
                     template = null;
                 }
             }
@@ -163,30 +204,55 @@ public sealed class NotificationEventProcessor(
             if (rule.EscalationPolicyCode is { } policyCode)
             {
                 policy = await policies.GetByCodeAsync(policyCode, record.ClientId, cancellationToken);
-                if (policy is null || policy.Status == EscalationPolicyStatus.Inactive || policy.Levels.Count == 0)
+                if (policy is null || !EscalationPolicyStatus.Usable(policy.Status) || policy.Levels.Count == 0)
                 {
-                    warnings.Add($"Escalation policy {policyCode} is missing or inactive; no alert is raised.");
+                    warnings.Add($"Escalation policy {policyCode} is missing, paused or inactive; no alert is raised.");
                     policy = null;
                 }
             }
 
-            var r = rule.Recipients;
-            var users = r.Users.Concat(r.IncludeEventRecipients ? record.RecipientUsers : [])
-                .Concat(r.DataFields.SelectMany(field => values.TryGetValue(field, out var held)
-                    ? held.Split([',', ';'], StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
-                    : []))
-                .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
-            var roles = r.Roles.Concat(r.IncludeEventRecipients ? record.RecipientRoles : []).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
-            if (users.Count + roles.Count + r.Addresses.Count == 0)
+            var sends = new List<NotificationPlanSend>();
+            if (rule.Actions.Count > 0)
+            {
+                // Event-Based screen: each channel to its own people; a channel left blank goes to the people the event names.
+                foreach (var action in rule.Actions)
+                {
+                    var (groupUsers, groupRoles) = NotificationRecipientGroups.Expand(action.Groups, values);
+                    var blank = action.Users.Count + action.Roles.Count + action.Addresses.Count + action.Groups.Count == 0;
+                    sends.Add(new NotificationPlanSend(
+                        [action.Channel],
+                        Distinct(action.Users.Concat(groupUsers).Concat(blank ? record.RecipientUsers : [])),
+                        Distinct(action.Roles.Concat(groupRoles).Concat(blank ? record.RecipientRoles : [])),
+                        Distinct(action.Addresses)));
+                }
+            }
+            else
+            {
+                var r = rule.Recipients;
+                var (groupUsers, groupRoles) = NotificationRecipientGroups.Expand(r.Groups, values);
+                var users = r.Users.Concat(r.IncludeEventRecipients ? record.RecipientUsers : [])
+                    .Concat(r.DataFields.SelectMany(field => values.TryGetValue(field, out var held)
+                        ? held.Split([',', ';'], StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
+                        : []))
+                    .Concat(groupUsers);
+                var roles = r.Roles.Concat(r.IncludeEventRecipients ? record.RecipientRoles : []).Concat(groupRoles);
+                sends.Add(new NotificationPlanSend(rule.Channels, Distinct(users), Distinct(roles), Distinct(r.Addresses)));
+            }
+
+            if (!sends.Any(s => s.HasRecipients))
             {
                 warnings.Add("Nobody to tell for this event.");
             }
 
-            plans.Add(new NotificationRulePlan(rule, template, policy, users, roles, r.Addresses, warnings));
+            plans.Add(new NotificationRulePlan(
+                rule, template, policy, Distinct(sends.SelectMany(s => s.Users)), Distinct(sends.SelectMany(s => s.Roles)), Distinct(sends.SelectMany(s => s.Addresses)),
+                warnings, sends));
         }
 
         return plans;
     }
+
+    private static List<string> Distinct(IEnumerable<string> values) => values.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
 
     public async Task<PublishNotificationEventResult> PublishAsync(PublishNotificationEventCommand command, CancellationToken cancellationToken)
     {
@@ -197,30 +263,54 @@ public sealed class NotificationEventProcessor(
         }
 
         var plans = await PlanAsync(record, cancellationToken);
+        var escalationRules = await policies.TriggeredByAsync(record.ClientId, record.EventType, cancellationToken);
+        var raised = new List<NotificationAlert>();
         try
         {
             await MongoTransactions.RunAsync(client, async token =>
             {
                 record.Matches = [];
+                raised.Clear();
                 await events.CreateAsync(record, token);
-                foreach (var plan in plans.Where(p => p.Users.Count + p.Roles.Count + p.Addresses.Count > 0))
+                foreach (var plan in plans.Where(p => p.Sends.Any(s => s.HasRecipients)))
                 {
                     var values = NotificationText.Values(record, settings.AppBaseUrl);
                     var alert = plan.Policy is null ? null : await alerts.RaiseAsync(record, plan, token);
                     if (alert is not null)
                     {
                         values["alert.number"] = alert.Number;
+                        raised.Add(alert);
                     }
 
-                    var sent = await sender.SendAsync(new NotificationSendRequest(
-                        $"nev:{record.Id}:{plan.Rule.Id}", NotificationDeliveryOrigins.Event, plan.Rule.Channels, plan.Template, values, plan.Users, plan.Roles,
-                        plan.Addresses, record.EventType, record.SourceModule, record.Severity, record.Reference, record.AssetId, record.Link, record.EventId,
-                        record.ClientId, record.TenantId, plan.Rule.Id, plan.Rule.Name), token);
+                    int inApp = 0, emails = 0, sms = 0;
+                    var sends = plan.Sends.Where(s => s.HasRecipients).ToList();
+                    for (var i = 0; i < sends.Count; i++)
+                    {
+                        var send = sends[i];
+                        var sent = await sender.SendAsync(new NotificationSendRequest(
+                            sends.Count == 1 ? $"nev:{record.Id}:{plan.Rule.Id}" : $"nev:{record.Id}:{plan.Rule.Id}:{i + 1}", NotificationDeliveryOrigins.Event,
+                            send.Channels, plan.Template, values, send.Users, send.Roles, send.Addresses, record.EventType, record.SourceModule, record.Severity,
+                            record.Reference, record.AssetId, record.Link, record.EventId, record.ClientId, record.TenantId, plan.Rule.Id, plan.Rule.Name,
+                            RetryDelaysMinutes: plan.Rule.RetryPolicy?.DelaysMinutes), token);
+                        inApp += sent.InAppRecipients;
+                        emails += sent.Emails;
+                        sms += sent.Sms;
+                    }
+
+                    await rules.MarkExecutedAsync(plan.Rule.Id, record.ReceivedAt, token);
                     record.Matches.Add(new NotificationRuleMatch
                     {
-                        RuleId = plan.Rule.Id, RuleName = plan.Rule.Name, Channels = [.. plan.Rule.Channels], InAppRecipients = sent.InAppRecipients,
-                        Emails = sent.Emails, Sms = sent.Sms, AlertId = alert?.Id
+                        RuleId = plan.Rule.Id, RuleName = plan.Rule.Name, Channels = sends.SelectMany(s => s.Channels).Distinct().ToList(), InAppRecipients = inApp,
+                        Emails = emails, Sms = sms, AlertId = alert?.Id
                     });
+                }
+
+                // Escalation rules with this triggering event raise their own alert; their levels tell people from then on.
+                foreach (var policy in escalationRules.Where(p => p.Levels.Count > 0))
+                {
+                    var alert = await alerts.RaiseForPolicyAsync(record, policy, token);
+                    raised.Add(alert);
+                    record.Matches.Add(new NotificationRuleMatch { RuleId = policy.Id, RuleName = $"Escalation: {policy.Name}", AlertId = alert.Id });
                 }
 
                 record.Status = record.Matches.Count > 0 ? NotificationEventStatus.Processed : NotificationEventStatus.NoMatch;
@@ -234,6 +324,8 @@ public sealed class NotificationEventProcessor(
                 await events.GetByEventIdAsync(record.EventId, record.ClientId, cancellationToken) ?? throw exception, true);
         }
 
+        // A first level due at once ("0 – 4 hours") is told now rather than at the next escalation scan.
+        await alerts.EscalateDueAsync(raised.Where(a => a.NextEscalationAt <= a.RaisedAt).Select(a => a.Id), cancellationToken);
         return new PublishNotificationEventResult(record, false);
     }
 

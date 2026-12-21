@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Http;
 using A360.SharedPlatform.Tests.Infrastructure;
 using static A360.SharedPlatform.Tests.IssueExceptionEngine.IssueEngineHarness;
 
@@ -35,6 +36,32 @@ public sealed class IssueRuleTests
 [Collection(MongoCollection.Name)]
 public sealed class IssueExceptionEngineTests(MongoFixture mongo)
 {
+    private static string Csv(IResult result) =>
+        System.Text.Encoding.UTF8.GetString(Assert.IsType<Microsoft.AspNetCore.Http.HttpResults.FileContentHttpResult>(result).FileContents.ToArray()).TrimStart('\uFEFF');
+
+    [Fact]
+    public async Task Lists_export_with_their_filters_or_only_the_ticked_rows()
+    {
+        var engine = await CreateAsync(mongo);
+        var incident = Value<IssueRecordSummary>(await engine.ReportAsync(Stranger, Incident()));
+        var defect = Value<IssueRecordSummary>(await engine.ReportAsync(Stranger, Incident("Vibration sensor, out of range", "Defect", "Medium")));
+        Value<IssueRecordSummary>(await engine.ReportAsync(Stranger, Incident("Incorrect asset location on map", "Issue", "Low")));
+
+        IResult Records(string? ids = null, string? type = null) => IssueExportEndpoints.RecordsAsync(
+            "csv", ids, type, null, null, null, null, null, null, IssueEngineHarness.Http, engine.Records, engine.Settings, Admin, Admin, default).Result;
+        var all = Csv(Records()).Split("\r\n", StringSplitOptions.RemoveEmptyEntries);
+        Assert.Equal(4, all.Length);
+        Assert.StartsWith("\"Ref. No.\",\"Title / Summary\",\"Type\",\"Category\",\"Priority\",\"Status\"", all[0]);
+        Assert.Equal(["\"DEF-100002\""], Csv(Records(type: "Defect")).Split("\r\n").Skip(1).Where(l => l.Length > 0).Select(l => l.Split(',')[0]));
+        var ticked = Csv(Records($"{incident.Id}, {defect.Number}")).Split("\r\n", StringSplitOptions.RemoveEmptyEntries);
+        Assert.Equal(3, ticked.Length);
+        Assert.Contains("\"Vibration sensor, out of range\"", ticked[2] + ticked[1]);
+
+        var xlsx = await IssueExportEndpoints.ClosuresAsync("xlsx", null, null, null, null, null, IssueEngineHarness.Http, engine.Records, engine.Capas, engine.Settings, Admin, Admin, default);
+        Assert.Equal("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", Assert.IsType<Microsoft.AspNetCore.Http.HttpResults.FileContentHttpResult>(xlsx).ContentType);
+        Assert.StartsWith("\"CAPA Ref.\",\"Title / Summary\"", Csv(await IssueExportEndpoints.CapasAsync("csv", null, null, null, null, null, null, null, null, IssueEngineHarness.Http, engine.Capas, Admin, Admin, default)));
+    }
+
     [Fact]
     public async Task A_record_goes_from_incident_to_closure()
     {

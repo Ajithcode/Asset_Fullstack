@@ -5,7 +5,9 @@ namespace A360.SharedPlatform.Domain.NotificationEngine.Escalation;
 
 /// <summary>
 /// Who is told next while an alert stays unacknowledged: level 1 after N minutes, level 2 after M minutes (counted from
-/// when the alert was raised), and so on. Status (BaseEntity) Active / Inactive.
+/// when the alert was raised), and so on. Status (BaseEntity) Active, Paused or Inactive.
+/// The Escalation screen calls it an escalation rule: with a <see cref="TriggeringEvent"/> it raises its own alert when
+/// that event comes; without one, notification rules use it by code.
 /// </summary>
 public sealed class EscalationPolicy : BaseEntity
 {
@@ -17,6 +19,26 @@ public sealed class EscalationPolicy : BaseEntity
 
     [BsonElement("description")]
     public string? Description { get; set; }
+
+    /// <summary>The module it is filed under on the screen (e.g. "Maintenance").</summary>
+    [BsonElement("module")]
+    public string? Module { get; set; }
+
+    /// <summary>Low, Medium, High or Critical.</summary>
+    [BsonElement("priority")]
+    public string? Priority { get; set; }
+
+    /// <summary>What it is about, in words: "Approval not actioned within 4 hours".</summary>
+    [BsonElement("trigger_condition")]
+    public string? TriggerCondition { get; set; }
+
+    /// <summary>The event type that raises an alert with this policy (e.g. "maintenance.work-order-approval-pending"); none: only rules use it.</summary>
+    [BsonElement("triggering_event")]
+    public string? TriggeringEvent { get; set; }
+
+    /// <summary>Minutes, Hours or Days: the unit the screen shows level times in.</summary>
+    [BsonElement("wait_time_unit")]
+    public string WaitTimeUnit { get; set; } = EscalationWaitUnits.Minutes;
 
     [BsonElement("levels")]
     public List<EscalationLevel> Levels { get; set; } = [];
@@ -36,9 +58,21 @@ public sealed class EscalationLevel
     [BsonElement("level")]
     public int Level { get; set; }
 
-    /// <summary>Minutes after the alert was raised.</summary>
+    /// <summary>Minutes after the alert was raised (0: as soon as it is raised).</summary>
     [BsonElement("after_minutes")]
     public int AfterMinutes { get; set; }
+
+    /// <summary>End of the level's window as the screen shows it ("0 – 4 hours"); none: open-ended ("&gt; 4 hours").</summary>
+    [BsonElement("until_minutes")]
+    public int? UntilMinutes { get; set; }
+
+    /// <summary>As typed on the screen ("Escalate to…"): user names, roles, recipient groups, email addresses or phone numbers.</summary>
+    [BsonElement("escalate_to")]
+    public List<string> EscalateTo { get; set; } = [];
+
+    /// <summary>Recipient groups (Requestor, Assignee, Supervisor …), resolved from the event when the level comes.</summary>
+    [BsonElement("groups")]
+    public List<string> Groups { get; set; } = [];
 
     [BsonElement("users")]
     public List<string> Users { get; set; } = [];
@@ -213,7 +247,24 @@ public static class NotificationAlertActions
 public static class EscalationPolicyStatus
 {
     public const string Active = "Active";
+    public const string Paused = "Paused";
     public const string Inactive = "Inactive";
 
-    public static readonly string[] All = [Active, Inactive];
+    public static readonly string[] All = [Active, Paused, Inactive];
+
+    /// <summary>Raises new alerts (open alerts keep escalating whatever the policy's status).</summary>
+    public static bool Usable(string? status) => status is null or Active;
+}
+
+public static class EscalationWaitUnits
+{
+    public const string Minutes = "Minutes";
+    public const string Hours = "Hours";
+    public const string Days = "Days";
+
+    public static readonly string[] All = [Minutes, Hours, Days];
+
+    public static string? Canonical(string? value) => All.FirstOrDefault(u => u.Equals(value?.Trim(), StringComparison.OrdinalIgnoreCase));
+
+    public static int MinutesPer(string unit) => unit switch { Hours => 60, Days => 1440, _ => 1 };
 }

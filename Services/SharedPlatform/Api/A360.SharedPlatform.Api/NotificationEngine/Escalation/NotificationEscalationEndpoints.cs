@@ -2,11 +2,18 @@ using System.Text.RegularExpressions;
 using A360.Domain.Entities;
 using A360.Repository.Activity;
 using A360.Security;
+using A360.SharedPlatform.Api.Common;
 
 namespace A360.SharedPlatform.Api.NotificationEngine.Escalation;
 
+/// <summary>
+/// An escalation policy (the Escalation screen's escalation rule). Module, Priority, TriggerCondition, TriggeringEvent and
+/// WaitTimeUnit are kept as they are when left out. A level's EscalateTo (users, roles, recipient groups, addresses as typed)
+/// is sorted into its Users / Roles / Groups / Addresses.
+/// </summary>
 public sealed record SaveEscalationPolicyRequest(
-    string? Code, string? Name, string? Description, string? Status, List<EscalationLevel>? Levels, int? RepeatEveryMinutes, int? MaxRepeats);
+    string? Code, string? Name, string? Description, string? Status, List<EscalationLevel>? Levels, int? RepeatEveryMinutes, int? MaxRepeats,
+    string? Module = null, string? Priority = null, string? TriggerCondition = null, string? TriggeringEvent = null, string? WaitTimeUnit = null);
 
 public sealed record AlertActionRequest(string? Remarks);
 
@@ -70,7 +77,7 @@ public static class NotificationEscalationEndpoints
 
     private static Task<IResult> CreatePolicyAsync(
         SaveEscalationPolicyRequest request, HttpContext context, EscalationPolicyRepository policies, NotificationRuleRepository rules,
-        NotificationTemplateRepository templates, NotificationNumbers numbers, ICurrentUserAccessor currentUser, ICallerAccessProvider access,
+        NotificationTemplateRepository templates, NotificationNumbers numbers, PlatformUsers users, ICurrentUserAccessor currentUser, ICallerAccessProvider access,
         IEventLogger eventLogger, CancellationToken cancellationToken) =>
         PlatformAccess.RunAsync(context, currentUser, access, cancellationToken, async caller =>
         {
@@ -80,7 +87,7 @@ public static class NotificationEscalationEndpoints
                 Status = EscalationPolicyStatus.Active, ClientId = caller.ClientId, TenantId = caller.TenantId, CreatedAt = now, CreatedBy = caller.Actor.Name,
                 UpdatedAt = now, UpdatedBy = caller.Actor.Name
             };
-            if (await ApplyAsync(policy, request, policies, rules, templates, caller, cancellationToken) is { Count: > 0 } errors)
+            if (await ApplyAsync(policy, request, policies, rules, templates, users, caller, cancellationToken) is { Count: > 0 } errors)
             {
                 return Results.ValidationProblem(errors);
             }
@@ -93,7 +100,7 @@ public static class NotificationEscalationEndpoints
 
     private static Task<IResult> UpdatePolicyAsync(
         string id, SaveEscalationPolicyRequest request, HttpContext context, EscalationPolicyRepository policies, NotificationRuleRepository rules,
-        NotificationTemplateRepository templates, ICurrentUserAccessor currentUser, ICallerAccessProvider access, IEventLogger eventLogger,
+        NotificationTemplateRepository templates, PlatformUsers users, ICurrentUserAccessor currentUser, ICallerAccessProvider access, IEventLogger eventLogger,
         CancellationToken cancellationToken) =>
         PlatformAccess.RunAsync(context, currentUser, access, cancellationToken, async caller =>
         {
@@ -102,7 +109,7 @@ public static class NotificationEscalationEndpoints
                 return Results.NotFound();
             }
 
-            if (await ApplyAsync(policy, request, policies, rules, templates, caller, cancellationToken) is { Count: > 0 } errors)
+            if (await ApplyAsync(policy, request, policies, rules, templates, users, caller, cancellationToken) is { Count: > 0 } errors)
             {
                 return Results.ValidationProblem(errors);
             }
@@ -142,9 +149,10 @@ public static class NotificationEscalationEndpoints
             return Results.NoContent();
         }, A360Actions.Delete);
 
-    private static async Task<Dictionary<string, string[]>> ApplyAsync(
+    /// <summary>Checks a policy as saved through any screen and copies it onto <paramref name="policy"/>; the errors by field (none: applied).</summary>
+    public static async Task<Dictionary<string, string[]>> ApplyAsync(
         EscalationPolicy policy, SaveEscalationPolicyRequest request, EscalationPolicyRepository policies, NotificationRuleRepository rules,
-        NotificationTemplateRepository templates, PlatformCaller caller, CancellationToken cancellationToken)
+        NotificationTemplateRepository templates, PlatformUsers users, PlatformCaller caller, CancellationToken cancellationToken)
     {
         var errors = new Dictionary<string, string[]>();
         void Add(string field, string message) => errors[field] = errors.TryGetValue(field, out var list) ? [.. list, message] : [message];
@@ -161,7 +169,18 @@ public static class NotificationEscalationEndpoints
             Add("Code", $"Code {code} is already used");
         var status = request.Status is null ? policy.Status ?? EscalationPolicyStatus.Active
             : EscalationPolicyStatus.All.FirstOrDefault(s => s.Equals(request.Status.Trim(), StringComparison.OrdinalIgnoreCase));
-        if (status is null) Add("Status", "Status is Active or Inactive");
+        if (status is null) Add("Status", $"Status is one of {string.Join(", ", EscalationPolicyStatus.All)}");
+        var module = request.Module is null ? policy.Module : string.IsNullOrWhiteSpace(request.Module) ? null : request.Module.Trim();
+        if (module?.Length > 100) Add("Module", "Module is at most 100 characters");
+        var priority = request.Priority is null ? policy.Priority : NotificationPriorities.Canonical(request.Priority);
+        if (request.Priority is not null && priority is null) Add("Priority", $"Priority is one of {string.Join(", ", NotificationPriorities.All)}");
+        var trigger = request.TriggerCondition is null ? policy.TriggerCondition : string.IsNullOrWhiteSpace(request.TriggerCondition) ? null : request.TriggerCondition.Trim();
+        if (trigger?.Length > 300) Add("TriggerCondition", "Trigger / condition is at most 300 characters");
+        var triggeringEvent = request.TriggeringEvent is null ? policy.TriggeringEvent
+            : string.IsNullOrWhiteSpace(request.TriggeringEvent) ? null : NotificationCatalog.EventCode(request.TriggeringEvent);
+        if (triggeringEvent?.Length > 150) Add("TriggeringEvent", "Triggering event is at most 150 characters");
+        var unit = request.WaitTimeUnit is null ? policy.WaitTimeUnit : EscalationWaitUnits.Canonical(request.WaitTimeUnit);
+        if (unit is null) Add("WaitTimeUnit", $"Wait time unit is one of {string.Join(", ", EscalationWaitUnits.All)}");
         if (request.RepeatEveryMinutes is < 1 or > 10080) Add("RepeatEveryMinutes", "Repeat every 1 to 10080 minutes (a week), or not at all");
         if (request.MaxRepeats is < 0 or > 50) Add("MaxRepeats", "At most 50 repeats");
 
@@ -172,13 +191,25 @@ public static class NotificationEscalationEndpoints
             var level = levels[i];
             var label = $"Level {i + 1}";
             level.Level = i + 1;
-            level.Users = List(level.Users);
-            level.Roles = List(level.Roles);
-            level.Addresses = List(level.Addresses);
-            var channels = (level.Channels ?? []).Select(NotificationChannelNames.Canonical).ToList();
-            if (level.AfterMinutes is < 1 or > 43200) Add("Levels", $"{label}: after 1 to 43200 minutes (30 days)");
+            level.EscalateTo = NotificationRecipientParser.Split(level.EscalateTo);
+            var sorted = await NotificationRecipientParser.ClassifyAsync(level.EscalateTo, users, cancellationToken);
+            level.Users = List([.. level.Users ?? [], .. sorted.Users]);
+            level.Roles = List([.. level.Roles ?? [], .. sorted.Roles]);
+            level.Addresses = List([.. level.Addresses ?? [], .. sorted.Addresses]);
+            var groups = List(level.Groups);
+            if (groups.FirstOrDefault(g => NotificationRecipientGroups.Canonical(g) is null) is { } unknownGroup)
+                Add("Levels", $"{label}: \"{unknownGroup}\" isn't a recipient group");
+            level.Groups = List([.. groups.Select(NotificationRecipientGroups.Canonical).OfType<string>(), .. sorted.Groups]);
+            var channels = (level.Channels ?? []).Select(NotificationCatalog.Channel).ToList();
+            if (level.AfterMinutes is < 0 or > 43200) Add("Levels", $"{label}: starts 0 to 43200 minutes (30 days) after the alert is raised");
             if (i > 0 && level.AfterMinutes == levels[i - 1].AfterMinutes) Add("Levels", $"{label}: comes at the same time as level {i}");
-            if (level.Users.Count + level.Roles.Count + level.Addresses.Count == 0 && !level.NotifyPrevious) Add("Levels", $"{label}: name who is told");
+            var next = i + 1 < levels.Count ? levels[i + 1].AfterMinutes : (int?)null;
+            if (level.UntilMinutes is { } until && until <= level.AfterMinutes) Add("Levels", $"{label}: ends before it starts");
+            else if (level.UntilMinutes is { } end && next is { } start && end != start)
+                Add("Levels", $"{label}: ends at {NotificationWindows.Label(end)} but level {i + 2} starts at {NotificationWindows.Label(start)}");
+            level.UntilMinutes ??= next;
+            if (level.Users.Count + level.Roles.Count + level.Addresses.Count + level.Groups.Count == 0 && !level.NotifyPrevious)
+                Add("Levels", $"{label}: name who it escalates to");
             if (level.Addresses.Any(a => !NotificationDirectory.IsEmail(a) && !NotificationDirectory.IsPhone(a))) Add("Levels", $"{label}: addresses are email addresses or phone numbers");
             if (channels.Count == 0 || channels.Any(c => c is null)) Add("Levels", $"{label}: channels are one or more of {string.Join(", ", NotificationChannelNames.All)}");
             level.Channels = channels.OfType<string>().Distinct().ToList();
@@ -202,6 +233,11 @@ public static class NotificationEscalationEndpoints
         policy.Levels = levels;
         policy.RepeatEveryMinutes = request.RepeatEveryMinutes;
         policy.MaxRepeats = request.MaxRepeats ?? policy.MaxRepeats;
+        policy.Module = module;
+        policy.Priority = priority;
+        policy.TriggerCondition = trigger;
+        policy.TriggeringEvent = triggeringEvent;
+        policy.WaitTimeUnit = unit!;
         return errors;
     }
 

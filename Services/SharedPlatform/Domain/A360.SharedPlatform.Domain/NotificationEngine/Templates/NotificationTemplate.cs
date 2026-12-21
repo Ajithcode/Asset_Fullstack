@@ -5,7 +5,7 @@ namespace A360.SharedPlatform.Domain.NotificationEngine.Templates;
 
 /// <summary>
 /// The wording of a notification for each channel, with {{placeholders}} filled from the event, e.g.
-/// "Asset {{assetCode}} is overdue since {{dueAt}}". Status (BaseEntity) Active / Inactive.
+/// "Asset {{assetCode}} is overdue since {{dueAt}}". Status (BaseEntity) Active, Draft or Inactive; only Active ones are sent.
 /// </summary>
 public sealed class NotificationTemplate : BaseEntity
 {
@@ -59,6 +59,10 @@ public sealed class NotificationEmailContent
 
 public sealed class NotificationSmsContent
 {
+    /// <summary>A label for the template list (the Templates screen asks for a subject on every channel); SMS carry no subject.</summary>
+    [BsonElement("subject")]
+    public string? Subject { get; set; }
+
     [BsonElement("text")]
     public string Text { get; set; } = null!;
 }
@@ -87,7 +91,12 @@ public static class NotificationChannelNames
 public static class NotificationTemplateStatus
 {
     public const string Active = "Active";
+    /// <summary>Being written: listed and previewed, never sent (rules using it fall back to the event's own wording).</summary>
+    public const string Draft = "Draft";
     public const string Inactive = "Inactive";
 
-    public static readonly string[] All = [Active, Inactive];
+    public static readonly string[] All = [Active, Draft, Inactive];
+
+    /// <summary>Only active templates (or older ones saved without a status) are used to send.</summary>
+    public static bool Usable(string? status) => status is null or Active;
 }

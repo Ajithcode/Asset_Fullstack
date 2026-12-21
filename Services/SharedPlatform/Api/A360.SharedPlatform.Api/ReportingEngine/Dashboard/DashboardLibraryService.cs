@@ -212,7 +212,9 @@ public sealed class DashboardLibraryService(
 
     public static string Display(ReportKpi kpi, double value)
     {
-        var number = value.ToString("#,0." + new string('#', Math.Max(kpi.Decimals, kpi.Format == KpiFormats.Percent ? 1 : 0)), CultureInfo.InvariantCulture);
+        // Decimals is fixed (98 at one decimal reads 98.0%); a percent with none set may still show one if it has it.
+        var optional = Math.Max(0, (kpi.Format == KpiFormats.Percent ? 1 : 0) - kpi.Decimals);
+        var number = value.ToString("#,0." + new string('0', kpi.Decimals) + new string('#', optional), CultureInfo.InvariantCulture);
         return kpi.Format switch
         {
             KpiFormats.Percent => number + "%",

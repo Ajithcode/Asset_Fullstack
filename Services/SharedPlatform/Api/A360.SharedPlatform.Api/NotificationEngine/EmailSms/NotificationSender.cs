@@ -29,7 +29,8 @@ public sealed record NotificationSendRequest(
     string? RuleName = null,
     string? AlertId = null,
     int? EscalationLevel = null,
-    string? Prefix = null);
+    string? Prefix = null,
+    IReadOnlyList<int>? RetryDelaysMinutes = null);
 
 /// <param name="Unreachable">People with no address for a chosen channel.</param>
 public sealed record NotificationSendResult(int InAppRecipients, int Emails, int Sms, int Skipped, IReadOnlyList<string> Unreachable);
@@ -108,6 +109,7 @@ public sealed class NotificationSender(
                     Origin = request.Origin, EventId = request.EventId, EventType = request.EventType, SourceModule = request.SourceModule, Reference = request.Reference,
                     RuleId = request.RuleId, RuleName = request.RuleName, AlertId = request.AlertId, EscalationLevel = request.EscalationLevel,
                     TemplateCode = wording.TemplateCode, QueuedAt = now, Provider = sender?.Provider,
+                    RetryDelaysMinutes = request.RetryDelaysMinutes is null ? null : [.. request.RetryDelaysMinutes],
                     Status = configured ? NotificationDeliveryStatus.Queued : NotificationDeliveryStatus.Skipped,
                     LastError = configured ? null : $"{channel} isn't set up.",
                     ClientId = request.ClientId, TenantId = request.TenantId, CreatedAt = now, CreatedBy = request.SourceModule
@@ -129,6 +131,24 @@ public sealed class NotificationSender(
 
     public Task QueueAsync(NotificationDelivery delivery, CancellationToken cancellationToken) =>
         outbox.EnqueueAsync(NotificationDeliveryHandler.MessageType, $"ned:{delivery.Id}:{delivery.Retries}", new NotificationDeliveryMessage(delivery.Id), cancellationToken);
+
+    /// <summary>
+    /// Hands the retries due under their rule's retry policy to the outbox (one message per attempt, so a scan that runs
+    /// twice queues it once). Returns how many were queued.
+    /// </summary>
+    public async Task<int> RetryDueAsync(CancellationToken cancellationToken)
+    {
+        var now = (clock ?? TimeProvider.System).GetUtcNow().UtcDateTime;
+        var due = await deliveries.DueRetriesAsync(now, 500, cancellationToken);
+        foreach (var delivery in due)
+        {
+            await outbox.EnqueueAsync(NotificationDeliveryHandler.MessageType, $"ned:{delivery.Id}:{delivery.Retries}:a{delivery.Attempts + 1}",
+                new NotificationDeliveryMessage(delivery.Id), cancellationToken);
+            await deliveries.ClearNextAttemptAsync(delivery.Id, delivery.NextAttemptAt!.Value, cancellationToken);
+        }
+
+        return due.Count;
+    }
 
     private static string Digits(string phone) => new(phone.Where(c => char.IsDigit(c) || c == '+').ToArray());
 }

@@ -43,17 +43,21 @@ public sealed class NotificationSmsSettings
     public string? From { get; set; }
 }
 
-/// <summary>Record numbers from Administration › Numbering Sequences, falling back to NTT- / ESC- / NTA- counters.</summary>
+/// <summary>Record numbers from Administration › Numbering Sequences, falling back to TPL-{channel}- / ESC- / NTA- counters.</summary>
 public sealed class NotificationNumbers(INumberingService numbering)
 {
     public const string Module = "Shared Platform Services";
 
-    private static readonly NumberingDefault Template = new("platform_notification_template", n => $"NTT-{n:D4}");
+    private const string TemplateCounter = "platform_notification_template";
     private static readonly NumberingDefault Policy = new("platform_notification_escalation_policy", n => $"ESC-{n:D3}");
     private static readonly NumberingDefault Alert = new("platform_notification_alert", n => $"NTA-{n:D6}");
 
-    public Task<string> TemplateAsync(string? clientId, CancellationToken cancellationToken) =>
-        numbering.NextAsync(Module, "Notification Template", Template, clientId, cancellationToken);
+    /// <summary>TPL-EMAIL-001, TPL-SMS-002, TPL-APP-003 …: one counter, the template's (first) channel in the code.</summary>
+    public Task<string> TemplateAsync(string? clientId, string? channel, CancellationToken cancellationToken)
+    {
+        var tag = channel switch { NotificationChannelNames.Sms => "SMS", NotificationChannelNames.InApp => "APP", _ => "EMAIL" };
+        return numbering.NextAsync(Module, "Notification Template", new NumberingDefault(TemplateCounter, n => $"TPL-{tag}-{n:D3}"), clientId, cancellationToken);
+    }
 
     public Task<string> PolicyAsync(string? clientId, CancellationToken cancellationToken) =>
         numbering.NextAsync(Module, "Escalation Policy", Policy, clientId, cancellationToken);
@@ -205,18 +209,31 @@ public sealed partial class NotificationDirectory(IMongoDatabase database)
 /// <summary>The wording of one message for each channel, from a template or the event itself.</summary>
 public sealed record NotificationWording(string Title, string? Message, string EmailSubject, string EmailBody, string SmsText, string? TemplateCode)
 {
-    /// <summary>Fills a template (or the default wording) for these values; <paramref name="prefix"/> goes before titles and subjects.</summary>
+    /// <summary>
+    /// Fills a template (or the default wording) for these values; <paramref name="prefix"/> goes before titles and subjects.
+    /// A channel the template has no wording for borrows it from the template's other channels (a single-channel template
+    /// from the Templates screen works on every channel of a rule), and only without a template is the event's own wording used.
+    /// </summary>
     public static NotificationWording For(NotificationTemplate? template, IReadOnlyDictionary<string, string> values, string? prefix = null)
     {
         string Plain(string? text) => NotificationText.Fill(text, values, false).Text.Trim();
         string? Value(string key) => values.TryGetValue(key, out var value) && !string.IsNullOrWhiteSpace(value) ? value : null;
+        string? First(params string?[] texts) => texts.FirstOrDefault(t => !string.IsNullOrWhiteSpace(t));
 
-        var title = template?.InApp is { } inApp ? Plain(inApp.Title) : Value("title") ?? "";
-        var message = template?.InApp is { } inAppMessage ? Plain(inAppMessage.Message) : Value("message");
-        var subject = template?.Email is { } email ? Plain(email.Subject) : $"[{Value("severity") ?? "Info"}] {Value("title")}";
-        var body = template?.Email is { } emailBody ? NotificationText.Fill(emailBody.Body, values, true).Text : DefaultBody(Value);
-        var sms = template?.Sms is { } smsText
-            ? Plain(smsText.Text)
+        var email = template?.Email;
+        var inApp = template?.InApp;
+        var smsContent = template?.Sms;
+        var templateTitle = First(inApp?.Title, email?.Subject, smsContent?.Subject);
+        var templateText = First(inApp?.Message, smsContent?.Text);
+
+        var title = templateTitle is not null ? Plain(templateTitle) : Value("title") ?? "";
+        var message = template is not null && (inApp is not null || templateText is not null) ? Plain(templateText) : Value("message");
+        var subject = First(email?.Subject, templateTitle) is { } templateSubject ? Plain(templateSubject) : $"[{Value("severity") ?? "Info"}] {Value("title")}";
+        var body = email is not null ? NotificationText.Fill(email.Body, values, true).Text
+            : templateText is not null ? $"<p>{NotificationText.Fill(templateText, values, true).Text}</p>"
+            : DefaultBody(Value);
+        var sms = smsContent is not null ? Plain(smsContent.Text)
+            : template is not null && (templateTitle ?? templateText) is not null ? Plain(First(inApp?.Message is null ? null : $"{inApp.Title} {inApp.Message}", templateTitle, templateText))
             : string.Join(" ", new[] { Value("title"), Value("message"), Value("reference") }.OfType<string>());
         sms = (prefix + sms).Trim();
         if (sms.Length > 1000) sms = sms[..997] + "...";

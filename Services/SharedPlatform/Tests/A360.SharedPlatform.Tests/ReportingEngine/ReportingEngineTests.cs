@@ -113,7 +113,7 @@ public sealed class ReportingEngineTests(MongoFixture mongo)
     {
         var h = await HarnessAsync();
         var list = await h.Reports.SearchAsync(ReportKinds.Standard, null, null, null, Ben, default);
-        Assert.Equal(17, list.Count);
+        Assert.Equal(35, list.Count);
         Assert.True(list.Single(r => r.Report.Code == "STD-001").CanRun);
         Assert.False(list.Single(r => r.Report.Code == "STD-015").CanRun); // documents: Shared Platform view needed
         Assert.False(list.Single(r => r.Report.Code == "STD-001").CanExport);

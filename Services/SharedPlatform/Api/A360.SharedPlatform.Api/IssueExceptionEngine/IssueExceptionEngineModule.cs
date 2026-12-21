@@ -35,6 +35,7 @@ public static class IssueExceptionEngineModule
         app.MapIssueRootCauseEndpoints();      // Root Cause (RCA)
         app.MapIssueCapaEndpoints();           // Corrective & Preventive Action
         app.MapIssueClosureEndpoints();        // Closure
+        app.MapIssueExportEndpoints();         // Export (csv / xlsx) of each list
         return app;
     }
 }
