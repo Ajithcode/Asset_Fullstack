@@ -9,12 +9,12 @@ export interface MapPoint {
 }
 
 const OSM_TILES = 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png';
-/** India view used when nothing narrower is selected */
-const GULF_CENTER: [number, number] = [16.5, 76.0];
+/** UAE + KSA view used when nothing narrower is selected */
+const GULF_CENTER: [number, number] = [24.6, 52.2];
 
 /**
- * OpenStreetMap with coloured pins (Leaflet). Fits the pins around the sample sites; sites far away
- * (overseas) stay on the map and are reachable by zooming out.
+ * OpenStreetMap with coloured pins (Leaflet). Fits the pins in the Gulf region; sites far away
+ * (London, Singapore) stay on the map and are reachable by zooming out.
  */
 @Component({
   selector: 'app-ra-site-map',
@@ -26,7 +26,7 @@ const GULF_CENTER: [number, number] = [16.5, 76.0];
       .ra-site-map { width: 100%; border-radius: 10px; overflow: hidden; background: #e8eef3; z-index: 0; }
       :host ::ng-deep .ra-site-map-pin { background: transparent; border: none; }
       :host ::ng-deep .ra-site-map-tip {
-        font-family: var(--piq-font, 'Inter', sans-serif); font-size: 0.75rem; font-weight: 600; color: #0f172a;
+        font-family: 'Red Hat Display', sans-serif; font-size: 0.75rem; font-weight: 600; color: #0f172a;
         border: none; border-radius: 8px; box-shadow: 0 2px 8px rgba(15, 23, 42, 0.2);
       }
     `

@@ -1,4 +1,4 @@
-import { Component, computed, effect, inject, signal, untracked } from '@angular/core';
+import { Component, computed, effect, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { toSignal } from '@angular/core/rxjs-interop';
@@ -15,7 +15,6 @@ import {
   Search,
   SquareCheckBig
 } from 'lucide-angular';
-import { DateScopeService, SiteScopeService } from 'shared-ui';
 import { InspectionApi, apiErrorMessage } from '../shared/inspection-api';
 import { InspectionFinding } from '../shared/inspection.models';
 import { Pager, downloadCsv, fmtDate, isoDay, pillClass } from '../shared/insp-utils';
@@ -35,11 +34,6 @@ export const SEVERITIES = ['Critical', 'High', 'Medium', 'Low'];
 })
 export class FindingsPage {
   private readonly api = inject(InspectionApi);
-  /** Site chosen in the header */
-  private readonly siteScope = inject(SiteScopeService);
-
-  /** Date range chosen in the header: findings raised in it. */
-  private readonly dateScope = inject(DateScopeService);
   private readonly queryCode = toSignal(inject(ActivatedRoute).queryParamMap, { requireSync: true });
   private handledCode: string | null = null;
   readonly icons = { ChevronLeft, ChevronRight, CircleAlert, Clock, Download, Ellipsis, FileText, Plus, Search, SquareCheckBig };
@@ -50,8 +44,6 @@ export class FindingsPage {
   readonly today = isoDay(new Date());
 
   readonly findings = this.api.findings;
-  /** Findings at the site chosen in the header */
-  readonly scoped = this.api.scopedFindings;
   readonly pager = new Pager(6);
 
   readonly search = signal('');
@@ -73,7 +65,7 @@ export class FindingsPage {
     const sev = this.severity();
     const st = this.status();
     const overdue = this.overdueOnly();
-    return this.scoped().filter((f) => {
+    return this.findings.items().filter((f) => {
       if (sev === 'Critical/High' ? !['Critical', 'High'].includes(f.severity) : sev && f.severity !== sev) return false;
       if (st === 'Open' ? f.status === 'Closed' : st && f.status !== st) return false;
       if (overdue && !this.isOverdue(f)) return false;
@@ -102,7 +94,7 @@ export class FindingsPage {
   });
 
   readonly kpis = computed(() => {
-    const open = this.scoped().filter((f) => f.status !== 'Closed');
+    const open = this.findings.items().filter((f) => f.status !== 'Closed');
     return {
       open: open.length,
       critical: open.filter((f) => ['Critical', 'High'].includes(f.severity)).length,
@@ -115,12 +107,6 @@ export class FindingsPage {
     this.api.findings.load();
     this.api.inspections.load();
     this.api.plans.load();
-    // a new header site starts the list on page 1
-    effect(() => {
-      this.siteScope.selected();
-      this.dateScope.value();
-      untracked(() => this.page.set(1));
-    });
     // Deep link: /inspection/findings?code=FND-2026-0087 selects that finding and clears filters hiding it.
     effect(() => {
       const code = this.queryCode().get('code');
@@ -141,9 +127,7 @@ export class FindingsPage {
     effect(() => {
       const rows = this.filtered();
       const id = this.selectedId();
-      const inScope = !!id && this.scoped().some((f) => f.id === id);
-      // a finding outside the header's site is deselected
-      if (!inScope && (rows.length > 0 || !!id)) this.selectedId.set(rows[0]?.id ?? null);
+      if (rows.length && (!id || !this.findings.items().some((f) => f.id === id))) this.selectedId.set(rows[0]!.id);
     });
   }
 

@@ -5,7 +5,9 @@
  * zones / real-time positions come from the dashboard's demo register, so every screen of the demo agrees.
  */
 import { PREVENTIVE_SEED, WORK_ORDER_SEED } from '../../../../../maintenance/src/app/shared/maintenance-seed.data';
-import { INSPECTIONS } from '../../../../../inspection/src/app/shared/inspection-seed.data';
+// Inspection stays on Asset_Fullstack's own inspection remote in this repo (no seed data file): the sample list is empty here.
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+const INSPECTIONS: any[] = [];
 import { DEMO_ALERTS, DEMO_ASSETS, DEMO_SITES, DemoAsset, demoLastSeenIso, locationPath, networkOf, siteOf } from './dashboard.data';
 import { SAMPLE_PEOPLE, SAMPLE_ASSETS, mockOnly } from 'shared-ui';
 import type { ReportKpi } from './dashboard';

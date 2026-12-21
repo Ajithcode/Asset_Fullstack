@@ -7,14 +7,6 @@ import {
   Bold,
   Braces,
   CalendarClock,
-  ChevronLeft,
-  ChevronRight,
-  Copy,
-  Download,
-  Pencil,
-  Settings,
-  Trash2,
-  Eye,
   CircleCheck,
   Clock,
   Ellipsis,
@@ -40,7 +32,8 @@ import {
 import { AuthService, pushToast } from 'shared-ui';
 import { InspectionApi, apiErrorMessage } from '../shared/inspection-api';
 import { NotificationTemplate } from '../shared/inspection.models';
-import { Pager, downloadCsv, fmtDate, pillClass } from '../shared/insp-utils';
+import { fmtDate, pillClass } from '../shared/insp-utils';
+import { NotificationPreview } from './notification-preview';
 
 type Tab = 'templates' | 'rules' | 'history';
 type Field = 'subject' | 'body';
@@ -67,13 +60,13 @@ const EVENTS = [
 @Component({
   selector: 'app-insp-notification-templates',
   standalone: true,
-  imports: [FormsModule, RouterLink, LucideAngularModule],
+  imports: [FormsModule, RouterLink, LucideAngularModule, NotificationPreview],
   templateUrl: './notification-templates.html',
   styleUrls: ['../shared/insp-page.css', './notification-templates.css']
 })
 export class NotificationTemplatesPage implements OnInit {
   readonly icons = {
-    Bell, Bold, Braces, CalendarClock, ChevronLeft, ChevronRight, Copy, Download, Pencil, Settings, Trash2, Eye, CircleCheck, Clock, Ellipsis, FilePen, Inbox, Info, Italic, Link, List,
+    Bell, Bold, Braces, CalendarClock, CircleCheck, Clock, Ellipsis, FilePen, Inbox, Info, Italic, Link, List,
     ListOrdered, Mail, Monitor, Plus, Search, Send, SlidersHorizontal, TriangleAlert, Underline, UserPlus, Wrench, X
   };
   readonly api = inject(InspectionApi);
@@ -102,15 +95,6 @@ export class NotificationTemplatesPage implements OnInit {
   readonly subjectRef = viewChild<ElementRef<HTMLInputElement>>('subject');
 
   tab: Tab = 'templates';
-  /** Editor tab. */
-  etab: 'details' | 'message' | 'recipients' | 'rules' = 'message';
-  readonly fieldSearch = signal('');
-  readonly eventFilter = signal('');
-  readonly pager = new Pager(8);
-  readonly shownVariables = computed(() => {
-    const q = this.fieldSearch().trim().toLowerCase();
-    return this.variables.filter((v) => !q || v.toLowerCase().includes(q));
-  });
   readonly search = signal('');
   readonly statusFilter = signal<'All' | 'Active' | 'Draft'>('All');
   showFilter = false;
@@ -121,7 +105,6 @@ export class NotificationTemplatesPage implements OnInit {
     return this.store
       .items()
       .filter((t) => st === 'All' || this.statusOf(t) === st)
-      .filter((t) => !this.eventFilter() || t.event === this.eventFilter())
       .filter((t) => !q || `${t.templateName} ${t.event}`.toLowerCase().includes(q));
   });
   readonly events = computed(() => [...new Set([...EVENTS, ...this.store.items().map((t) => t.event).filter(Boolean)])]);
@@ -376,33 +359,6 @@ export class NotificationTemplatesPage implements OnInit {
         this.flash(apiErrorMessage(err));
       }
     });
-  }
-
-  resetPage(): void {
-    this.pager.page = 1;
-  }
-
-  channelOn(t: NotificationTemplate, c: string): boolean {
-    return (t.channels ?? []).includes(c);
-  }
-
-  exportCsv(): void {
-    downloadCsv(
-      'notification-templates.csv',
-      this.filtered().map((t) => ({
-        Code: t.templateCode,
-        Name: t.templateName,
-        Event: t.event,
-        Channels: (t.channels ?? []).join(' / '),
-        Status: this.statusOf(t),
-        'Last Updated': fmtDate(t.updatedAt || t.createdAt)
-      }))
-    );
-  }
-
-  cloneSelected(): void {
-    const t = this.store.byId(this.selectedId());
-    if (t) this.duplicate(t);
   }
 
   sendTest(): void {

@@ -1,4 +1,4 @@
-import { Component, HostListener, OnDestroy, OnInit, effect, inject, untracked } from '@angular/core';
+import { Component, HostListener, OnDestroy, OnInit, inject } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { Subscription, catchError, concatMap, from, map, of, switchMap, toArray } from 'rxjs';
 import { FormsModule } from '@angular/forms';
@@ -54,8 +54,7 @@ import {
   X,
   Zap,
 } from 'lucide-angular';
-import { DateScopeService, SiteScopeService } from 'shared-ui';
-import { DEFAULT_TYPE, LinkedAsset, lastActivity, PREFIX, SITES, STATUSES, TAGS, TECHS, TYPES, TagEvent, TagId, TagRead, TagStatus, TagType, Tech, Validation, ensureSite, formatError, knownAssets, tagIdFromNumber } from './tag-data';
+import { DEFAULT_TYPE, LinkedAsset, lastActivity, PREFIX, SITES, STATUSES, TAGS, TECHS, TYPES, TagEvent, TagId, TagRead, TagStatus, TagType, Tech, Validation, ensureSite, formatError, knownAssets, locationsForSite, UNSCOPED_LOCATIONS, tagIdFromNumber } from './tag-data';
 import { TagAuditOptionsDto, TagEventDto, TagIdApiService, TagSummary, apiType, pageType } from './tag-id-api.service';
 
 /** Tag IDs = the identifier registry; Assignments = lifecycle of each tag on assets; Audit = every change. */
@@ -129,22 +128,6 @@ const TOAST_MS = 4000;
 })
 export class TagManagement implements OnInit, OnDestroy {
   private readonly api = inject(TagIdApiService);
-  /** Site chosen in the header: lists, KPI counts and export show only its tags (tags with no site stay visible). */
-  private readonly siteScope = inject(SiteScopeService);
-  /** Date range chosen in the header: the audit trail and a tag's history list only events in it (tags are a register, not filtered). */
-  private readonly dateScope = inject(DateScopeService);
-
-  private inScope(t: TagId): boolean {
-    // the site code (site-01) names the common site; the master-data name may not
-    const site = t.siteId || t.site;
-    return !site || this.siteScope.matches(site);
-  }
-
-  /** The loaded tags in the header's site scope. */
-  private get siteTags(): TagId[] {
-    return this.siteScope.isAll() ? TAGS : TAGS.filter((t) => this.inScope(t));
-  }
-
   readonly icons = { ArrowDown, ArrowLeftRight, ArrowRight, ArrowUp, Ban, Box, ChevronLeft, ChevronRight, CircleAlert, CircleCheck, CircleSlash, Download, Ellipsis, ExternalLink, FileText, History, House, Info, Link2, MapPin, Pencil, Plus, Replace, Search, ShieldCheck, Tag, Unlink, Upload, X };
   techs: Tech[] = TECHS;
   readonly types = TYPES;
@@ -164,7 +147,7 @@ export class TagManagement implements OnInit, OnDestroy {
     { key: 'audit', label: 'Audit Trail', hint: 'Every registration, assignment, replacement and status change across all tags, with who made it.' },
   ];
 
-  view: View = 'ids';
+  view: View = 'assignments';
   search = '';
   techFilter: Tech | '' = '';
   statusFilter: TagStatus | '' = '';
@@ -214,24 +197,6 @@ export class TagManagement implements OnInit, OnDestroy {
     // ?view=ids|assignments|audit wins; the old /tag-ids route opens on the Tag IDs tab
     const v = route.snapshot.queryParamMap.get('view') ?? route.snapshot.data['view'];
     if (this.views.some((x) => x.key === v)) this.view = v as View;
-    // Header site changed: back to page 1, drop ticks and a selected tag outside the site
-    let lastSite = this.siteScope.selected();
-    effect(() => {
-      const site = this.siteScope.selected();
-      if (site === lastSite) return;
-      lastSite = site;
-      untracked(() => {
-        this.page = 0;
-        this.checked.clear();
-        const sel = this.selected;
-        if (sel && !this.inScope(sel)) this.selectedId = null;
-      });
-    });
-    // Header date range changed: back to page 1
-    effect(() => {
-      this.dateScope.value();
-      untracked(() => (this.page = 0));
-    });
   }
 
   private changedSub?: Subscription;
@@ -362,26 +327,23 @@ export class TagManagement implements OnInit, OnDestroy {
   }
 
   viewCount(v: View): number {
-    if (v === 'ids') return this.siteTags.length;
+    if (v === 'ids') return TAGS.length;
     if (v === 'assignments') return this.counts.Assigned;
-    return this.siteScope.isAll() && this.dateScope.isAll() ? this.audit.length : this.audit.filter((r) => this.inScope(r.tag) && this.dateScope.matches(r.at)).length;
+    return this.audit.length;
   }
 
   // ===== KPIs =====
 
   /** KPI counts from GET /api/tag-ids/summary; counted from the loaded list until it answers (or when it fails). */
   get counts(): Record<TagStatus | 'Total', number> {
-    // the summary covers every site: with a site chosen in the header, count its tags
-    if (this.summary && this.siteScope.isAll()) return this.summary.counts;
-    const tags = this.siteTags;
-    const c = { Total: tags.length, Assigned: 0, Available: 0, Inactive: 0 };
-    for (const t of tags) c[t.status]++;
+    if (this.summary) return this.summary.counts;
+    const c = { Total: TAGS.length, Assigned: 0, Available: 0, Inactive: 0 };
+    for (const t of TAGS) c[t.status]++;
     return c;
   }
 
   /** Change vs last month in % for a KPI card (null: not shown). */
   kpiChange(key: TagStatus | 'Total'): number | null {
-    if (!this.siteScope.isAll()) return null;
     return this.summary?.change[key] ?? null;
   }
 
@@ -417,11 +379,10 @@ export class TagManagement implements OnInit, OnDestroy {
     return `${this.codeLabel(t)} format and uniqueness OK`;
   }
 
-  private issues = { version: -1, site: '', count: 0 };
+  private issues = { version: -1, count: 0 };
 
   get issueCount(): number {
-    const site = this.siteScope.selected();
-    if (this.issues.version !== this.version || this.issues.site !== site) this.issues = { version: this.version, site, count: this.siteTags.filter((t) => ['Invalid', 'Invalid format', 'Duplicate'].includes(this.validation(t))).length };
+    if (this.issues.version !== this.version) this.issues = { version: this.version, count: TAGS.filter((t) => ['Invalid', 'Invalid format', 'Duplicate'].includes(this.validation(t))).length };
     return this.issues.count;
   }
 
@@ -452,10 +413,10 @@ export class TagManagement implements OnInit, OnDestroy {
   // ===== Tag tables =====
 
   get rows(): TagId[] {
-    const key = JSON.stringify([this.view, this.search, this.techFilter, this.statusFilter, this.siteFilter, this.typeFilter, this.validFilter, this.sortKey, this.sortDesc, this.version, this.siteScope.selected()]);
+    const key = JSON.stringify([this.view, this.search, this.techFilter, this.statusFilter, this.siteFilter, this.typeFilter, this.validFilter, this.sortKey, this.sortDesc, this.version]);
     if (key === this.cacheKey) return this.cacheRows;
     const q = this.search.trim().toLowerCase();
-    const rows = this.siteTags.filter((t) =>
+    const rows = TAGS.filter((t) =>
       (!this.techFilter || t.tech === this.techFilter) && (!this.statusFilter || t.status === this.statusFilter) &&
       (!this.typeFilter || this.typeLabel(t) === this.typeFilter) &&
       (this.view !== 'assignments' || !this.siteFilter || t.site === this.siteFilter) &&
@@ -508,12 +469,13 @@ export class TagManagement implements OnInit, OnDestroy {
           const at = Date.parse(e.when) || 0;
           // a deleted tag is no longer in the list: show the event against a stand-in with what the event records
           let tag = byId.get(e.tagId.toLowerCase());
+          const known = !!tag;
           if (!tag) {
             const tech = (e.technology in DEFAULT_TYPE ? e.technology : 'Barcode') as Tech;
             tag = { id: e.tagId, tech, type: DEFAULT_TYPE[tech], code: '', asset: null, site: '', location: '', status: 'Inactive', assignedOn: null, lastSeen: null, reader: '', registeredOn: at, history: [] };
             byId.set(e.tagId.toLowerCase(), tag);
           }
-          list.push({ at, tag, text: e.details?.trim() || e.event, by: e.performedBy || '—', kind: apiEventKind(e.event) });
+          list.push({ at, tag, text: e.details?.trim() || e.event, by: e.performedBy || '—', kind: apiEventKind(e.event), known });
         }
       } else {
         for (const t of TAGS) for (const e of t.history) list.push({ at: e.at, tag: t, text: e.text, by: e.by, kind: eventKind(e.text) });
@@ -528,13 +490,13 @@ export class TagManagement implements OnInit, OnDestroy {
   private auditRows: AuditRow[] = [];
 
   get filteredAudit(): AuditRow[] {
-    const key = JSON.stringify([this.search, this.techFilter, this.eventFilter, this.userFilter, this.periodFilter, this.version, this.siteScope.selected(), this.dateScope.value()]);
+    const key = JSON.stringify([this.search, this.techFilter, this.eventFilter, this.userFilter, this.periodFilter, this.version]);
     if (key === this.auditKey) return this.auditRows;
     const q = this.search.trim().toLowerCase();
     const since = this.periodFilter ? Date.now() - Number(this.periodFilter) * DAY : 0;
-    this.auditRows = this.audit.filter((r) => this.inScope(r.tag) &&
+    this.auditRows = this.audit.filter((r) =>
       (!this.techFilter || r.tag.tech === this.techFilter) && (!this.eventFilter || r.kind === this.eventFilter) &&
-      (!this.userFilter || r.by === this.userFilter) && r.at >= since && this.dateScope.matches(r.at) &&
+      (!this.userFilter || r.by === this.userFilter) && r.at >= since &&
       (!q || `${r.tag.id} ${r.text} ${r.by}`.toLowerCase().includes(q)));
     this.auditKey = key;
     return this.auditRows;
@@ -729,7 +691,7 @@ export class TagManagement implements OnInit, OnDestroy {
     switch (tech) {
       case 'Barcode': return '12 or 13 digits, e.g. 4006381333931';
       case 'QR Code': return 'Text or URL';
-      case 'BLE': return 'e.g. 00:00:5E:00:53:01';
+      case 'BLE': return 'e.g. AC:23:3F:12:AB:01';
       case 'NFC': return 'e.g. 04A224B2C35E80';
       default: return '24 hex characters, e.g. E28011606000020D6A7B1C2F';
     }
@@ -774,12 +736,7 @@ export class TagManagement implements OnInit, OnDestroy {
 
   /** Assign / reassign / replace / unassign entries, newest first. */
   assignHistory(t: TagId): TagEvent[] {
-    return t.history.filter((e) => /^(Assigned|Unassigned|Reassigned|Replaced)/.test(e.text) && this.dateScope.matches(e.at)).slice(0, 4);
-  }
-
-  /** The tag's History tab: events in the header's date range. */
-  tagHistory(t: TagId): TagEvent[] {
-    return t.history.filter((e) => this.dateScope.matches(e.at));
+    return t.history.filter((e) => /^(Assigned|Unassigned|Reassigned|Replaced)/.test(e.text)).slice(0, 4);
   }
 
   /** Splits "Assigned to Forklift FL-008" so the asset name can be shown as a link. */
@@ -1115,6 +1072,7 @@ export class TagManagement implements OnInit, OnDestroy {
     const id = tagIdFromNumber(d.tech, d.number);
     if (!id) return void (this.formError = "Tag ID can only contain letters, digits, ':', '-' and '_' (up to 50 characters).");
     if (TAGS.some((t) => t.id.toLowerCase() === id.toLowerCase())) return void (this.formError = `Tag ID ${id} already exists.`);
+    // EPC / MAC / barcode / QR value is optional: only a value that was typed is checked
     const code = d.code.trim();
     const bad = code ? formatError(d.tech, code) : '';
     if (bad) return void (this.formError = bad);

@@ -261,7 +261,7 @@ const LOG_PAGE = 15;
       <div class="table-wrap">
         <table class="table">
           <thead>
-            <tr><th>Time (IST)</th><th>Actor</th><th>Action</th><th>Resource</th><th>Client / destination</th><th>IP address</th><th>Result</th></tr>
+            <tr><th>Time (GST)</th><th>Actor</th><th>Action</th><th>Resource</th><th>Client / destination</th><th>IP address</th><th>Result</th></tr>
           </thead>
           <tbody>
             @for (l of pageRows; track l.id) {
@@ -334,11 +334,12 @@ export class AccessLogsTab {
     this.resourceCleared.emit();
   }
 
-  exportCsv(): void {
-    downloadCsv(
-      'reporting-access-logs.csv',
-      ['Time (IST)', 'Actor', 'Action', 'Resource', 'Client', 'IP address', 'Result'],
-      this.filtered.map((l) => [l.at.replace('T', ' '), l.actor, l.action, l.resource, l.client, l.ip, l.result])
-    );
-  }
+  /** Export menu (CSV / PDF): every access log entry matching the filters. */
+  exportSource = (): ExportRequest =>
+    tableSource(
+      'reporting-access-logs',
+      ['Time (GST)', 'Actor', 'Action', 'Resource', 'Client', 'IP address', 'Result'],
+      () => this.filtered.map((l) => [l.at.replace('T', ' '), l.actor, l.action, l.resource, l.client, l.ip, l.result]),
+      { Result: this.result, Resource: this.resource, Search: this.search }
+    )();
 }

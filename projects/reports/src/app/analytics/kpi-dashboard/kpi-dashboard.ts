@@ -392,7 +392,7 @@ export class KpiDashboardPage extends AnalyticsPage {
       kpi: s,
       fields: [
         { label: 'Current value', value: s.valueText },
-        { label: s.def.unit === 'INR' ? 'Budget' : 'Target', value: s.targetText.replace(/^(Budget|Target) /, '') },
+        { label: s.def.unit === 'AED' ? 'Budget' : 'Target', value: s.targetText.replace(/^(Budget|Target) /, '') },
         { label: 'Variance vs target', value: s.varianceText },
         { label: 'Direction', value: s.def.direction === 'higher' ? 'Higher is better' : 'Lower is better' },
         { label: 'Status', value: s.status },

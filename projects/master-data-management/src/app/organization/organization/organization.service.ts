@@ -105,7 +105,7 @@ export class OrganizationService extends StructureStore<OrganizationRecord, Orga
         person: c?.name ?? '',
         designation: c?.designation ?? '',
         email: c?.email ?? '',
-        phoneCountry: c?.phoneCountry ?? 'India',
+        phoneCountry: c?.phoneCountry ?? 'United Arab Emirates',
         phone: c?.phone ?? ''
       },
       settings: {

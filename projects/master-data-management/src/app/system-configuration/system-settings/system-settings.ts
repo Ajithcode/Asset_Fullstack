@@ -207,7 +207,7 @@ export class SystemSettingsPage {
     return n.pattern
       .replace(/\{PREFIX\}/g, n.prefix || 'AST')
       .replace(/\{YY\}/g, String(new Date().getFullYear()).slice(-2))
-      .replace(/\{SITE\}/g, n.includeSite ? 'S03' : '')
+      .replace(/\{SITE\}/g, n.includeSite ? 'DXB' : '')
       .replace(/\{0+\}/g, number)
       .replace(/--+/g, '-');
   }

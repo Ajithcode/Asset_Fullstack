@@ -1,5 +1,4 @@
-import { Component, computed, effect, inject, input, signal, untracked } from '@angular/core';
-import { DateScopeService } from 'shared-ui';
+import { Component, computed, input, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { LucideAngularModule, Download, Search } from 'lucide-angular';
@@ -61,16 +60,7 @@ export class SigningHistory {
   readonly loading = input(false);
   readonly q = signal('');
   readonly pager = new Pager(10);
-  /** Date range chosen in the header: signatures made in it. */
-  private readonly dateScope = inject(DateScopeService);
   readonly pillClass = pillClass;
-
-  constructor() {
-    effect(() => {
-      this.dateScope.value();
-      untracked(() => (this.pager.page = 1));
-    });
-  }
   readonly fmtDateTime = fmtDateTime;
 
   readonly rows = computed<HistoryRow[]>(() => {
@@ -81,7 +71,7 @@ export class SigningHistory {
           .filter((s) => s.state === 'Signed' && s.signedAt)
           .map((s) => ({ code: i.inspectionCode, title: i.title, role: s.role, name: s.name, state: s.state, signedAt: s.signedAt! }))
       )
-      .filter((r) => this.dateScope.matches(r.signedAt) && (!q || `${r.code} ${r.title} ${r.role} ${r.name}`.toLowerCase().includes(q)))
+      .filter((r) => !q || `${r.code} ${r.title} ${r.role} ${r.name}`.toLowerCase().includes(q))
       .sort((a, b) => b.signedAt.localeCompare(a.signedAt));
   });
 

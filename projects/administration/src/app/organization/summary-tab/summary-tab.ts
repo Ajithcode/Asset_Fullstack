@@ -1,4 +1,5 @@
-import { Component, EventEmitter, Input, OnChanges, Output, effect, inject, untracked } from '@angular/core';
+import { Component, EventEmitter, Input, OnChanges, Output, inject } from '@angular/core';
+import { ExportMenu, ExportRequest } from 'shared-ui';
 import { FormsModule } from '@angular/forms';
 import {
   Activity,
@@ -20,7 +21,6 @@ import {
   Wrench,
   X
 } from 'lucide-angular';
-import { SiteScopeService } from 'shared-ui';
 import { OrganizationService } from '../organization.service';
 import { SummaryColumn, SummaryRow, SummaryStat, SummaryTab } from '../organization.model';
 
@@ -42,8 +42,6 @@ export class SummaryTabView implements OnChanges {
   @Output() notify = new EventEmitter<string>();
 
   private readonly service = inject(OrganizationService);
-  /** Site chosen in the header */
-  private readonly siteScope = inject(SiteScopeService);
   readonly icons = { Search, Download, ChevronLeft, ChevronRight, X };
   readonly pageSizes = [10, 20, 50];
 
@@ -53,17 +51,6 @@ export class SummaryTabView implements OnChanges {
   page = 0;
   pageSize = 10;
   selected: SummaryRow | null = null;
-
-  constructor() {
-    // A new header site: back to the first page, and close a row of another site
-    effect(() => {
-      this.siteScope.selected();
-      untracked(() => {
-        this.page = 0;
-        if (this.selected && !this.siteRows.includes(this.selected)) this.selected = null;
-      });
-    });
-  }
 
   ngOnChanges(): void {
     this.search = '';
@@ -78,12 +65,7 @@ export class SummaryTabView implements OnChanges {
   }
 
   statValue(s: SummaryStat): number {
-    return this.service.statValue({ ...this.tab, rows: this.siteRows }, s);
-  }
-
-  /** Rows at the header site; rows without a location (e.g. other tabs) stay visible. */
-  private get siteRows(): SummaryRow[] {
-    return this.tab.rows.filter((r) => !r['location'] || this.siteScope.matches(r['location']));
+    return this.service.statValue(this.tab, s);
   }
 
   get filterLabel(): string {
@@ -96,7 +78,7 @@ export class SummaryTabView implements OnChanges {
 
   get rows(): SummaryRow[] {
     const term = this.search.trim().toLowerCase();
-    return this.siteRows.filter(
+    return this.tab.rows.filter(
       (r) =>
         (!this.filter || r[this.tab.filterKey] === this.filter) &&
         (!this.status || r[this.tab.statusKey] === this.status) &&

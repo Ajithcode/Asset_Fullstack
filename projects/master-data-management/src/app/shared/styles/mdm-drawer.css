@@ -1,6 +1,6 @@
 :host {
   display: block;
-  font-family: var(--piq-font, 'Inter', sans-serif);
+  font-family: 'Red Hat Display', sans-serif;
 }
 
 .drawer {

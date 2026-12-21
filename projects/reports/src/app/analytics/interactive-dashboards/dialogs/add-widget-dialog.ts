@@ -71,7 +71,7 @@ export interface NewWidget {
 })
 export class AddWidgetDialog implements OnInit, OnDestroy {
   private readonly store = inject(DashboardStore);
-  /** Page filters, for the preview (DashboardStore.preview) */
+  /** Page filters, for the preview (POST /api/interactive-dashboards/widgets/preview) */
   @Input({ required: true }) filters!: DashFilters;
   @Input() initialType: WidgetType | '' = '';
   @Output() added = new EventEmitter<NewWidget>();
@@ -120,7 +120,7 @@ export class AddWidgetDialog implements OnInit, OnDestroy {
     this.previewSub?.unsubscribe();
   }
 
-  /** Data for the chosen type and metric (DashboardStore.preview). */
+  /** Data for the chosen type and metric: POST /widgets/preview. */
   private loadPreview(): void {
     this.previewSub?.unsubscribe();
     const type = this.type;

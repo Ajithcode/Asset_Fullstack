@@ -12,7 +12,7 @@
         <input type="search" placeholder="Search field layouts..." [(ngModel)]="search" (ngModelChange)="page = 1" aria-label="Search field layouts" />
       </div>
       <select class="control" [(ngModel)]="typeFilter" (ngModelChange)="page = 1" aria-label="Filter by asset type">
-        <option value="">All Asset Types</option>
+        <option value="">Select Asset Type</option>
         <option *ngFor="let t of assetTypes" [value]="t">{{ t }}</option>
       </select>
     </div>
@@ -71,8 +71,8 @@
       </table>
       <div *ngIf="!pageRows.length" class="empty">
         <lucide-icon [img]="icons.Inbox" [size]="30"></lucide-icon>
-        <h4>{{ layouts.length ? 'No layouts match' : 'No field layouts yet' }}</h4>
-        <p>{{ layouts.length ? 'Try a different search or filter.' : 'Use "Add Field Layout" to create one.' }}</p>
+        <h4>{{ loading ? 'Loading field layouts…' : layouts.length ? 'No layouts match' : 'No field layouts yet' }}</h4>
+        <p *ngIf="!loading">{{ layouts.length ? 'Try a different search or filter.' : 'Use "Add Field Layout" to create one.' }}</p>
       </div>
     </div>
 
@@ -261,7 +261,7 @@
         <div class="structure-foot">
           <span *ngIf="saveError" class="error grow">{{ saveError }}</span>
           <button type="button" class="btn btn-outline" (click)="cancelChanges()" [disabled]="!dirty">Cancel</button>
-          <button type="button" class="btn btn-primary" (click)="saveLayout()" [disabled]="!dirty">Save Layout</button>
+          <button type="button" class="btn btn-primary" (click)="saveLayout()" [disabled]="!dirty || saving">{{ saving ? 'Saving…' : 'Save Layout' }}</button>
         </div>
       </section>
     </div>
@@ -316,16 +316,20 @@
       <div class="grid-2">
         <label class="field">
           <span class="field-label">Asset Type <em>*</em></span>
-          <select class="control" name="assetType" [(ngModel)]="layoutForm.assetType">
+          <select class="control" name="assetType" [(ngModel)]="layoutForm.assetType" [class.is-invalid]="layoutSubmitted && !layoutForm.assetType">
+            <option value="" disabled>Select Asset Type</option>
             <option *ngFor="let t of assetTypes" [value]="t">{{ t }}</option>
           </select>
+          <span *ngIf="layoutSubmitted && !layoutForm.assetType" class="error">Asset type is required.</span>
         </label>
         <label class="field">
-          <span class="field-label">Status</span>
-          <select class="control" name="layoutStatus" [(ngModel)]="layoutForm.status">
+          <span class="field-label">Status <em>*</em></span>
+          <select class="control" name="layoutStatus" [(ngModel)]="layoutForm.status" [class.is-invalid]="layoutSubmitted && !layoutForm.status">
+            <option value="" disabled>Select Status</option>
             <option value="Active">Active</option>
             <option value="Inactive">Inactive</option>
           </select>
+          <span *ngIf="layoutSubmitted && !layoutForm.status" class="error">Status is required.</span>
         </label>
       </div>
       <span *ngIf="layoutForm.original && layoutForm.assetType !== layoutForm.original.assetType" class="hint">
@@ -339,14 +343,15 @@
       <label *ngIf="!layoutForm.original" class="field">
         <span class="field-label">Start From</span>
         <select class="control" name="copyFrom" [(ngModel)]="layoutForm.copyFrom">
-          <option [ngValue]="0">Blank layout (Asset Name and Asset Tag only)</option>
+          <option [ngValue]="null" disabled>Select Start From</option>
+          <option [ngValue]="''">Blank layout (Asset Name and Asset Tag only)</option>
           <option *ngFor="let l of layouts" [ngValue]="l.id">Copy of {{ l.name }}</option>
         </select>
       </label>
     </div>
     <div class="modal-foot">
       <button type="button" class="btn btn-outline" (click)="layoutForm = null">Cancel</button>
-      <button type="submit" class="btn btn-primary">{{ layoutForm.original ? 'Save' : 'Create Layout' }}</button>
+      <button type="submit" class="btn btn-primary" [disabled]="saving">{{ layoutForm.original ? 'Save' : 'Create Layout' }}</button>
     </div>
   </form>
 </div>
@@ -372,7 +377,7 @@
     <div class="modal-body"><p>Only the layout is deleted; its fields and field groups are not affected.</p></div>
     <div class="modal-foot">
       <button type="button" class="btn btn-outline" (click)="deleteTargets = []">Cancel</button>
-      <button type="button" class="btn btn-danger" (click)="confirmDelete()">Delete</button>
+      <button type="button" class="btn btn-danger" [disabled]="saving" (click)="confirmDelete()">Delete</button>
     </div>
   </div>
 </div>

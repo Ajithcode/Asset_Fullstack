@@ -62,7 +62,7 @@ const DATA_COLORS: Record<string, string> = { Fresh: '#16a34a', Stale: '#dc2626'
 @Component({
   selector: 'app-report',
   standalone: true,
-  imports: [CommonModule, FormsModule, RouterModule, LucideAngularModule, DrillDialog, ExportMenu],
+  imports: [CommonModule, FormsModule, RouterModule, LucideAngularModule, DrillDialog],
   templateUrl: './report.html',
   // header, filters, KPI cards, menus, tables and charts come from the IoT and Asset overviews
   styleUrls: ['../iot-tracking-overview/iot-tracking-overview.css', '../iot-tracking-overview/iot-tracking-overview-panels.css', '../asset-overview/asset-overview.css', './report.css'],
@@ -126,7 +126,6 @@ export class Report implements AfterViewInit, OnDestroy {
   @ViewChild('chartEl') private chartEl?: ElementRef<HTMLDivElement>;
   private chartResize?: ResizeObserver;
   private readonly router = inject(Router);
-  private readonly exporter = inject(ExportService);
   private readonly zone = inject(NgZone);
   private readonly today = new Date();
   /** Site chosen in the header */
@@ -438,8 +437,7 @@ export class Report implements AfterViewInit, OnDestroy {
         { label: 'Favorite', value: r.favorite ? 'Yes' : 'No' }, { label: 'Shared with me', value: r.sharedWithMe ? 'Yes' : 'No' },
       ],
       actions: [
-        { label: 'Download CSV', run: () => this.download(r, 'csv') },
-        { label: 'Download PDF', run: () => this.download(r, 'pdf') },
+        { label: `Download ${r.type}`, run: () => this.download(r) },
         { label: 'Show in Preview', run: () => this.select(r) },
         { label: 'View Report', run: () => this.viewReport(r) },
       ],
@@ -621,6 +619,12 @@ export class Report implements AfterViewInit, OnDestroy {
       { Field: 'Owner', Value: r.owner }, { Field: 'Last Updated', Value: this.fmtDateTime(r.updated) }, { Field: 'Views', Value: r.views },
       ...this.previewStats(r).map((s) => ({ Field: s.label, Value: s.value })),
     ];
+    const book = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(book, XLSX.utils.json_to_sheet(rows), 'Report');
+    const file = r.name.replace(/[^\w]+/g, '_');
+    if (r.type === 'CSV') XLSX.writeFile(book, `${file}.csv`, { bookType: 'csv' });
+    else if (r.type === 'XLS') XLSX.writeFile(book, `${file}.xlsx`);
+    else this.printSummary(r, rows);
   }
 
   private printSummary(r: LibraryReport, rows: { Field: string; Value: string | number }[]): void {
@@ -641,24 +645,21 @@ export class Report implements AfterViewInit, OnDestroy {
     const XLSX = await import('xlsx');
     const book = XLSX.utils.book_new();
     const k = this.kpis;
-    type Row = { section: string; item: string; value: string | number; detail: string };
-    const kpi = (item: string, value: string | number): Row => ({ section: 'Summary', item, value, detail: '' });
-    return {
-      title: 'Reports',
-      fileBase: 'reports',
-      columns: [{ label: 'Section', key: 'section' }, { label: 'Item', key: 'item' }, { label: 'Value', key: 'value', align: 'right' }, { label: 'Detail', key: 'detail' }],
-      filters: { Period: this.periodLabel, Module: this.module || 'All', Type: this.fileType || 'All', Site: this.site || 'All', Owner: this.owner || 'All' },
-      rows: () => [
-        kpi('Total Reports', k.total), kpi('Scheduled Reports', k.scheduled), kpi('Reports Generated', k.generated), kpi('Most Viewed Report', k.top?.name ?? '-'),
-        kpi('Data Freshness %', k.freshness), kpi('Pending Approvals', k.pending),
-        ...this.reports.map((r) => ({
-          section: 'Report Library', item: `${r.id} - ${r.name}`, value: r.views,
-          detail: [r.module, r.site, r.owner, r.type, this.fmtDateTime(r.updated), r.scheduled ? 'Scheduled' : '', r.pendingApproval ? 'Pending approval' : ''].filter(Boolean).join(' | '),
-        })),
-        ...this.activity.vals.map((v) => ({ section: 'Activity', item: v.date, value: v.generated, detail: `Viewed ${v.viewed}, Exported ${v.exported}, Scheduled ${v.scheduled}` })),
-      ],
-    };
-  };
+    XLSX.utils.book_append_sheet(book, XLSX.utils.json_to_sheet([
+      { Metric: 'Period', Value: this.periodLabel },
+      { Metric: 'Filters', Value: `Module: ${this.module || 'All'}; Type: ${this.fileType || 'All'}; Site: ${this.site || 'All'}; Owner: ${this.owner || 'All'}` },
+      { Metric: 'Total Reports', Value: k.total }, { Metric: 'Scheduled Reports', Value: k.scheduled }, { Metric: 'Reports Generated', Value: k.generated },
+      { Metric: 'Most Viewed Report', Value: k.top?.name ?? '-' }, { Metric: 'Data Freshness %', Value: k.freshness }, { Metric: 'Pending Approvals', Value: k.pending },
+    ]), 'Summary');
+    XLSX.utils.book_append_sheet(book, XLSX.utils.json_to_sheet(this.reports.map((r) => ({
+      'Report ID': r.id, 'Report Name': r.name, Module: r.module, Site: r.site, Owner: r.owner, Type: r.type, Views: r.views, 'Last Updated': this.fmtDateTime(r.updated),
+      Scheduled: r.scheduled ? 'Yes' : 'No', 'Pending Approval': r.pendingApproval ? 'Yes' : 'No',
+    }))), 'Report Library');
+    XLSX.utils.book_append_sheet(book, XLSX.utils.json_to_sheet(this.activity.vals.map((v) => ({
+      Date: v.date, Generated: v.generated, Viewed: v.viewed, Exported: v.exported, Scheduled: v.scheduled,
+    }))), 'Activity');
+    XLSX.writeFile(book, `Reports_${isoDate(this.today)}.xlsx`);
+  }
 
   // ===== Formatting =====
 
@@ -705,7 +706,8 @@ export class Report implements AfterViewInit, OnDestroy {
   }
 
   private showToast(message: string): void {
-    // shared toast: durations, hover-pause and close button live in shared-ui (toast.ts)
-    pushToast(message);
+    this.toast = message;
+    clearTimeout(this.toastTimer);
+    this.toastTimer = setTimeout(() => (this.toast = ''), 4000);
   }
 }

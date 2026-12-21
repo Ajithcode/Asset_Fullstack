@@ -1,4 +1,5 @@
-import { Component, HostListener } from '@angular/core';
+import { Component, DestroyRef, HostListener, inject } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { Router, RouterModule } from '@angular/router';
@@ -38,12 +39,9 @@ import {
   Hammer,
   ImageUp,
   Inbox,
-  Info,
   KeyRound,
   Laptop,
-  Link2,
   ListTree,
-  Lock,
   Monitor,
   Network,
   Package,
@@ -61,305 +59,81 @@ import {
   Trash2,
   Truck,
   Wind,
-  Workflow,
   Wrench,
   X,
   Zap,
 } from 'lucide-angular';
+import { Observable, finalize } from 'rxjs';
+import {
+  AssetCategory, AssetCategoryAttribute, AssetCategoryCustomField, AssetCategoryService, CATEGORY_FIELD_TYPES, CategoryFieldType,
+  CategoryStatus,
+} from '../services/asset-category/asset-category';
+import { FilterSelect, FilterSelectOption } from '../shared/filter-select/filter-select';
+import { pushToast } from 'shared-ui';
 
-type CategoryStatus = 'Active' | 'Inactive';
-type DetailTab = 'subcategories' | 'types' | 'fields' | 'attributes' | 'defaults' | 'assets';
-type TemplateKey = 'registration' | 'maintenance' | 'inspection';
-/** Data-source codes from the owner review: FE frontend input, LM linked master, BE backend-calculated. */
-type DataSource = 'FE' | 'LM' | 'BE';
-type FieldType = 'Text' | 'Number' | 'Date' | 'Dropdown' | 'Yes / No';
-
-interface CustomField {
-  name: string;
-  type: FieldType;
-  required: boolean;
-}
-
-interface Attribute {
-  name: string;
-  unit: string;
-  example: string;
-}
-
-/**
- * An asset type mapped to a (sub)category. Asset types are owned by Asset Types & Models (LM here);
- * Generator / Transformer etc. are asset TYPES, never categories.
- */
-interface LinkedType {
-  name: string;
-  code: string;
-  icon: keyof AssetCategories['categoryIcons'];
-  assets: number;
-  models: number;
-  manufacturers: string[];
-}
+type DetailTab = 'subcategories' | 'fields' | 'attributes' | 'assets';
 
 interface CategoryNode {
-  id: number;
+  id: string;
   name: string;
   code: string;
   description: string;
   status: CategoryStatus;
   icon: keyof AssetCategories['categoryIcons'];
-  /** Uploaded image as a data URL; the icon is shown when absent. */
+  /** Image URL (or data URL) saved on the category; the icon is shown when absent. */
   image?: string;
-  /** Assets registered directly against this category (leaf categories only, in practice). */
-  ownAssets: number;
-  customFields: CustomField[];
-  attributes: Attribute[];
+  /** Own and inherited custom fields / attributes, as the API returns them. */
+  customFields: AssetCategoryCustomField[];
+  attributes: AssetCategoryAttribute[];
   children: CategoryNode[];
-  /** Asset types classified directly under this (sub)category. */
-  types: LinkedType[];
-  /** Asset tag numbering rule, e.g. "{TYPE}-#####"; inherited from the nearest ancestor when absent. */
-  numberingRule?: string;
-  /** Default templates; inherited from the nearest ancestor when a key is absent. */
-  templates: Partial<Record<TemplateKey, string>>;
-}
-
-/** A field or attribute row, tagged with the category it was defined on. */
-interface Inherited<T> {
-  item: T;
-  from: string;
-  inherited: boolean;
+  /** The record as last loaded, for PUTs that change one thing. */
+  record: AssetCategory;
 }
 
 interface CategoryForm {
   name: string;
   code: string;
-  parentId: number | null;
+  parentId: string | null;
   description: string;
-  status: CategoryStatus;
+  status: CategoryStatus | '';
 }
 
-let nextId = 1;
+/** Matches the popup-out animation length in the stylesheet. */
+const POPUP_CLOSE_MS = 180;
 
-function node(
-  name: string,
-  code: string,
-  icon: CategoryNode['icon'],
-  description: string,
-  opts: Partial<Pick<CategoryNode, 'ownAssets' | 'status' | 'customFields' | 'attributes' | 'children' | 'types' | 'numberingRule' | 'templates'>> = {},
-): CategoryNode {
-  return {
-    id: nextId++,
-    name,
-    code,
-    icon,
-    description,
-    status: opts.status ?? 'Active',
-    ownAssets: opts.ownAssets ?? 0,
-    customFields: opts.customFields ?? [],
-    attributes: opts.attributes ?? [],
-    children: opts.children ?? [],
-    types: opts.types ?? [],
-    numberingRule: opts.numberingRule,
-    templates: opts.templates ?? {},
-  };
+const EMPTY_FORM: CategoryForm = { name: '', code: '', parentId: null, description: '', status: '' };
+
+/** Keyword → icon, so categories from the API get a fitting icon. First match wins. */
+const ICON_KEYWORDS: [RegExp, string][] = [
+  [/generat|power/i, 'generator'], [/transformer/i, 'transformer'], [/\bups\b/i, 'ups'], [/switchgear/i, 'switchgear'],
+  [/panel/i, 'panel'], [/chiller|hvac|cooling/i, 'chiller'], [/ahu|air handling/i, 'ahu'], [/split|\bac\b|air con/i, 'ac'],
+  [/vrf/i, 'vrf'], [/forklift|material handling/i, 'forklift'], [/conveyor/i, 'conveyor'], [/crane/i, 'crane'],
+  [/pallet/i, 'pallet'], [/motor/i, 'motor'], [/compressor/i, 'compressor'], [/pump/i, 'pump'], [/laptop|notebook/i, 'laptop'],
+  [/desktop|monitor|workstation/i, 'desktop'], [/server/i, 'server'], [/network|switch|router/i, 'network'],
+  [/printer|scanner/i, 'printer'], [/\bit\b|computer|cpu/i, 'it'], [/cctv|camera/i, 'cctv'], [/alarm/i, 'alarm'],
+  [/access/i, 'access'], [/fire/i, 'fire'], [/security|safety/i, 'security'], [/cabinet|storage/i, 'cabinet'],
+  [/furniture|chair|desk/i, 'furniture'], [/truck|van/i, 'truck'], [/vehicle|car|fleet/i, 'vehicle'], [/drill|power tool/i, 'drill'],
+  [/measur|instrument|gauge|meter/i, 'gauge'], [/tool/i, 'tools'], [/machin|equipment/i, 'machinery'],
+];
+
+function toStatus(status: string | null | undefined): CategoryStatus {
+  return status?.trim().toLowerCase() === 'inactive' ? 'Inactive' : 'Active';
 }
 
-function linked(name: string, code: string, icon: LinkedType['icon'], assets: number, models: number, manufacturers: string[]): LinkedType {
-  return { name, code, icon, assets, models, manufacturers };
-}
-
-function buildMockTree(): CategoryNode[] {
-  return [
-    node('Machinery & Equipment', 'ME', 'machinery', 'All types of machinery, plant and equipment used for operations and support functions.', {
-      numberingRule: '{TYPE}-#####',
-      templates: {
-        registration: 'Machinery Registration Form v2',
-        maintenance: 'PM – Rotating Equipment (Quarterly)',
-        inspection: 'General Equipment Safety Checklist',
-      },
-      customFields: [
-        { name: 'Operating Hours', type: 'Number', required: false },
-        { name: 'Commissioning Date', type: 'Date', required: true },
-        { name: 'Service Contract', type: 'Yes / No', required: false },
-      ],
-      attributes: [
-        { name: 'Rated Power', unit: 'kW', example: '250' },
-        { name: 'Voltage', unit: 'V', example: '415' },
-        { name: 'Weight', unit: 'kg', example: '1,850' },
-        { name: 'Noise Level', unit: 'dB', example: '72' },
-        { name: 'Efficiency', unit: '%', example: '94' },
-      ],
-      children: [
-        // Generator / UPS are asset TYPES under Power Generation (not categories).
-        node('Power Generation', 'PG', 'generator', 'Equipment that generates or backs up electrical power (Generator, UPS asset types).', {
-          customFields: [{ name: 'Fuel Type', type: 'Dropdown', required: true }],
-          attributes: [
-            { name: 'Rated Output', unit: 'kVA', example: '250' },
-            { name: 'Fuel Tank Capacity', unit: 'L', example: '500' },
-            { name: 'Backup Time', unit: 'min', example: '30' },
-          ],
-          templates: {
-            maintenance: 'PM – Diesel Generator (250 h / Quarterly)',
-            inspection: 'Generator Load Bank Test',
-          },
-          types: [
-            linked('Generator', 'GEN', 'generator', 56, 6, ['Caterpillar', 'Cummins', 'Perkins', 'Kohler']),
-            linked('UPS', 'UPS', 'ups', 32, 5, ['APC', 'Eaton', 'Vertiv']),
-          ],
-        }),
-        // Transformer / Switchgear / Control Panel are asset TYPES under Power Distribution.
-        node('Power Distribution', 'PD', 'transformer', 'Equipment that transforms, switches and distributes electrical power (Transformer, Switchgear, Control Panel asset types).', {
-          attributes: [{ name: 'Primary Voltage', unit: 'kV', example: '11' }],
-          templates: { inspection: 'Electrical Thermography Inspection' },
-          types: [
-            linked('Transformer', 'TRF', 'transformer', 35, 6, ['ABB', 'Siemens', 'Schneider', 'Eaton', 'GE', 'Hitachi']),
-            linked('Switchgear', 'SWG', 'switchgear', 18, 7, ['ABB', 'Schneider', 'Siemens']),
-            linked('Control Panel', 'CP', 'panel', 40, 5, ['Rittal', 'Schneider', 'ABB']),
-          ],
-        }),
-        node('HVAC', 'HVAC', 'chiller', 'Heating, ventilation and air conditioning equipment.', {
-          attributes: [{ name: 'Cooling Capacity', unit: 'TR', example: '5' }],
-          children: [
-            node('Chiller', 'CHL', 'chiller', 'Air / Water Cooled Chillers', { ownAssets: 12 }),
-            node('AHU', 'AHU', 'ahu', 'Air Handling Units', { ownAssets: 20 }),
-            node('Split AC', 'SAC', 'ac', 'Wall / Ceiling Split Air Conditioners', { ownAssets: 64 }),
-            node('VRF System', 'VRF', 'vrf', 'Variable Refrigerant Flow Systems', { ownAssets: 8, status: 'Inactive' }),
-          ],
-        }),
-        node('Material Handling', 'MH', 'forklift', 'Equipment used to move, store and control materials.', {
-          customFields: [{ name: 'Load Test Certificate', type: 'Text', required: true }],
-          children: [
-            node('Forklift', 'FLT', 'forklift', 'Electric / Diesel Forklifts', { ownAssets: 14 }),
-            node('Conveyor', 'CNV', 'conveyor', 'Belt and Roller Conveyors', { ownAssets: 6 }),
-            node('Crane', 'CRN', 'crane', 'Overhead and Gantry Cranes', { ownAssets: 3 }),
-            node('Pallet Jack', 'PJK', 'pallet', 'Manual / Electric Pallet Jacks', { ownAssets: 22 }),
-          ],
-        }),
-        node('Motor', 'MTR', 'motor', 'Electric Motors', { ownAssets: 28, status: 'Inactive' }),
-        node('Compressor', 'CMP', 'compressor', 'Air Compressors', { ownAssets: 14 }),
-        node('Pump', 'PMP', 'pump', 'Water / Fuel / Process Pumps', { ownAssets: 36 }),
-      ],
-    }),
-    node('IT Equipment', 'IT', 'it', 'Computing, networking and peripheral hardware.', {
-      numberingRule: 'IT-{CAT}-####',
-      templates: { registration: 'IT Asset Registration Form v3', maintenance: 'IT Hardware Health Check (Semi-annual)' },
-      customFields: [
-        { name: 'Asset Owner Email', type: 'Text', required: true },
-        { name: 'OS Version', type: 'Text', required: false },
-      ],
-      attributes: [{ name: 'RAM', unit: 'GB', example: '16' }, { name: 'Storage', unit: 'GB', example: '512' }],
-      children: [
-        node('Laptop', 'LAP', 'laptop', 'Business Laptops and Notebooks', { ownAssets: 210 }),
-        node('Desktop', 'DSK', 'desktop', 'Desktop Computers and Workstations', { ownAssets: 96 }),
-        node('Server', 'SRV', 'server', 'Rack and Tower Servers', { ownAssets: 18 }),
-        node('Network Switch', 'NSW', 'network', 'Managed / Unmanaged Switches', { ownAssets: 34 }),
-        node('Printer', 'PRN', 'printer', 'Printers, Scanners and MFPs', { ownAssets: 27 }),
-      ],
-    }),
-    node('Security & Safety', 'SS', 'security', 'Surveillance, access control and fire safety systems.', {
-      children: [
-        node('CCTV', 'CCTV', 'cctv', 'Dome / Bullet / PTZ Cameras', { ownAssets: 142 }),
-        node('Fire Alarm', 'FAL', 'alarm', 'Fire Alarm Panels and Detectors', { ownAssets: 58 }),
-        node('Access Control', 'ACC', 'access', 'Card Readers and Door Controllers', { ownAssets: 44 }),
-        node('Fire Pump', 'FP', 'fire', 'Fire Fighting Pumps', { ownAssets: 6 }),
-      ],
-    }),
-    node('Furniture & Fixtures', 'FF', 'furniture', 'Office furniture, fittings and fixtures.', {
-      children: [
-        node('Desk', 'DSK-F', 'furniture', 'Office Desks and Workstations', { ownAssets: 320 }),
-        node('Chair', 'CHR', 'furniture', 'Office and Visitor Chairs', { ownAssets: 410 }),
-        node('Cabinet', 'CAB', 'cabinet', 'Filing and Storage Cabinets', { ownAssets: 85 }),
-      ],
-    }),
-    node('Vehicles & Fleet', 'VF', 'vehicle', 'Company-owned and leased vehicles.', {
-      numberingRule: 'VEH-#####',
-      templates: { registration: 'Fleet Vehicle Registration Form', maintenance: 'Vehicle Service (10,000 km)', inspection: 'Pre-trip Vehicle Inspection' },
-      customFields: [
-        { name: 'Registration Number', type: 'Text', required: true },
-        { name: 'Insurance Expiry', type: 'Date', required: true },
-      ],
-      children: [
-        node('Car', 'CAR', 'vehicle', 'Passenger Cars and SUVs', { ownAssets: 22 }),
-        node('Truck', 'TRK', 'truck', 'Light and Heavy Trucks', { ownAssets: 9 }),
-        node('Van', 'VAN', 'truck', 'Delivery and Utility Vans', { ownAssets: 7 }),
-      ],
-    }),
-    node('Tools & Instruments', 'TI', 'tools', 'Hand tools, power tools and measuring instruments.', {
-      children: [
-        node('Power Tools', 'PWT', 'drill', 'Drills, Grinders and Saws', { ownAssets: 48 }),
-        node('Measuring Instruments', 'MSI', 'gauge', 'Multimeters, Gauges and Meters', { ownAssets: 31, attributes: [{ name: 'Calibration Interval', unit: 'months', example: '12' }] }),
-      ],
-    }),
-    node('Others', 'OTH', 'other', 'Assets that do not fit any other category.', { ownAssets: 15 }),
-  ];
-}
-
-/** Numbering rule / templates used when no category in the lineage defines one. */
-const DEFAULT_NUMBERING_RULE = '{CAT}-#####';
-const DEFAULT_TEMPLATES: Record<TemplateKey, string> = {
-  registration: 'Standard Asset Registration Form',
-  maintenance: '— None —',
-  inspection: '— None —',
-};
-
-const TEMPLATE_OPTIONS: Record<TemplateKey, string[]> = {
-  registration: ['Standard Asset Registration Form', 'Machinery Registration Form v2', 'IT Asset Registration Form v3', 'Fleet Vehicle Registration Form'],
-  maintenance: [
-    'PM – Rotating Equipment (Quarterly)',
-    'PM – Diesel Generator (250 h / Quarterly)',
-    'IT Hardware Health Check (Semi-annual)',
-    'Vehicle Service (10,000 km)',
-    'HVAC Filter & Coil Service (Monthly)',
-  ],
-  inspection: [
-    'General Equipment Safety Checklist',
-    'Generator Load Bank Test',
-    'Electrical Thermography Inspection',
-    'Pre-trip Vehicle Inspection',
-    'Fire Safety Equipment Inspection',
-  ],
-};
-
-const EMPTY_FORM: CategoryForm = { name: '', code: '', parentId: null, description: '', status: 'Active' };
-const MAX_IMAGE_BYTES = 2 * 1024 * 1024;
 
 @Component({
   selector: 'app-asset-categories',
   standalone: true,
-  imports: [CommonModule, FormsModule, RouterModule, LucideAngularModule],
+  imports: [CommonModule, FormsModule, RouterModule, LucideAngularModule, FilterSelect],
   templateUrl: './asset-categories.html',
   styleUrl: './asset-categories.css',
 })
 export class AssetCategories {
   readonly icons = {
     Boxes, Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, ChevronsUpDown, EllipsisVertical, ExternalLink,
-    Eye, FileStack, FileText, Folder, FolderOpen, ImageUp, Inbox, Info, Link2, ListTree, Lock, Plus, Power, PowerOff,
-    Search, SquarePen, Trash2, Workflow, X,
+    Eye, FileStack, FileText, Folder, FolderOpen, ImageUp, Inbox, ListTree, Plus, Power, PowerOff, Search,
+    SquarePen, Trash2, X,
   };
-
-  /** Legend for the data-source tags shown on fields and columns. */
-  readonly dataSources: { code: DataSource; label: string; hint: string }[] = [
-    { code: 'FE', label: 'Frontend Input', hint: 'Entered or configured on this screen' },
-    { code: 'LM', label: 'Linked Master', hint: "Selected from another module's master" },
-    { code: 'BE', label: 'Backend Processing', hint: 'Generated, calculated or aggregated' },
-  ];
-
-  /** Classification structure, with the AST-0001 reference example. */
-  readonly classificationChain: { level: string; example: string; owner: string; here: boolean }[] = [
-    { level: 'Category', example: 'Machinery & Equipment', owner: 'Asset Categories', here: true },
-    { level: 'Subcategory', example: 'Power Generation', owner: 'Asset Categories', here: true },
-    { level: 'Asset Type', example: 'Generator', owner: 'Asset Types & Models', here: false },
-    { level: 'Manufacturer', example: 'Caterpillar', owner: 'Manufacturer Master', here: false },
-    { level: 'Model', example: 'C250D6E', owner: 'Model Master', here: false },
-    { level: 'Asset', example: 'AST-0001 · Diesel Generator 250 kVA', owner: 'Asset Registration', here: false },
-  ];
-
-  readonly templateKeys: { key: TemplateKey; label: string; source: DataSource; owner: string }[] = [
-    { key: 'registration', label: 'Default Registration Template', source: 'FE', owner: 'Asset Registration' },
-    { key: 'maintenance', label: 'Default Maintenance Template', source: 'LM', owner: 'from Maintenance' },
-    { key: 'inspection', label: 'Default Inspection Template', source: 'LM', owner: 'from Inspection' },
-  ];
-  readonly templateOptions = TEMPLATE_OPTIONS;
-  readonly tokenType = '{TYPE}';
-  readonly tokenCat = '{CAT}';
 
   readonly categoryIcons = {
     machinery: Wrench,
@@ -400,18 +174,27 @@ export class AssetCategories {
     other: Box,
   };
 
-  readonly fieldTypes: FieldType[] = ['Text', 'Number', 'Date', 'Dropdown', 'Yes / No'];
-  readonly pageSizeOptions = [10, 25, 50];
+  readonly fieldTypes: CategoryFieldType[] = CATEGORY_FIELD_TYPES;
+  /** How the API's field types are shown. */
+  readonly fieldTypeLabels: Record<CategoryFieldType, string> = {
+    Text: 'Text', Number: 'Number', Date: 'Date', Dropdown: 'Dropdown', Checkbox: 'Yes / No',
+  };
+  readonly fieldTypeChoices: FilterSelectOption[] = CATEGORY_FIELD_TYPES.map((t) => ({ value: t, label: this.fieldTypeLabels[t] }));
+  readonly statusChoices: CategoryStatus[] = ['Active', 'Inactive'];
+  readonly pageSizeOptions = [5, 10, 20];
 
-  tree: CategoryNode[] = buildMockTree();
-  expanded = new Set<number>();
-  selectedId: number;
+  private readonly api = inject(AssetCategoryService);
+  private readonly destroyRef = inject(DestroyRef);
+
+  tree: CategoryNode[] = [];
+  loading = false;
+  loadError = '';
+  saving = false;
+  expanded = new Set<string>();
+  selectedId: string | null = null;
   treeSearch = '';
 
   // Details form (read-only until "Edit")
-  editing = false;
-  detailForm: CategoryForm = { ...EMPTY_FORM };
-  submitted = false;
 
   activeTab: DetailTab = 'subcategories';
 
@@ -420,17 +203,21 @@ export class AssetCategories {
   subSortDir: 'asc' | 'desc' | null = null;
   page = 1;
   pageSize = 10;
-  selectedRows = new Set<number>();
-  openMenuId: number | null = null;
+  openMenuId: string | null = null;
 
   // Add-category modal
   modalOpen = false;
+  /** True while a popup plays its close animation. */
+  modalClosing = false;
+  deleteClosing = false;
+  private modalCloseTimer?: ReturnType<typeof setTimeout>;
+  private deleteCloseTimer?: ReturnType<typeof setTimeout>;
   modalForm: CategoryForm = { ...EMPTY_FORM };
   modalSubmitted = false;
 
   // Add custom field / attribute inline rows
-  newField: CustomField = { name: '', type: 'Text', required: false };
-  newAttribute: Attribute = { name: '', unit: '', example: '' };
+  newField: { name: string; type: CategoryFieldType | ''; required: boolean } = { name: '', type: '', required: false };
+  newAttribute = { name: '', unit: '', example: '' };
 
   deleteTarget: CategoryNode | null = null;
 
@@ -438,12 +225,85 @@ export class AssetCategories {
   private toastTimer?: ReturnType<typeof setTimeout>;
 
   constructor(private readonly router: Router) {
-    const first = this.tree[0];
-    this.selectedId = first.id;
-    // Open the first branch fully, as in the design.
-    this.expanded.add(first.id);
-    first.children.filter((c) => c.children.length).forEach((c) => this.expanded.add(c.id));
-    this.loadDetailForm();
+    this.loadCategories();
+  }
+
+  // ===== Loading =====
+
+  /**
+   * GET /api/asset-categories and build the tree from parentCategoryId.
+   * Keeps the selection and open branches where they still exist; `selectId` picks a category after a save.
+   */
+  loadCategories(selectId?: string): void {
+    this.loading = true;
+    this.loadError = '';
+    this.api
+      .getAll()
+      .pipe(finalize(() => (this.loading = false)), takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (rows) => {
+          const firstLoad = !this.tree.length;
+          this.tree = this.buildTree(rows ?? []);
+          if (selectId) this.selectedId = selectId;
+          if (!this.find(this.selectedId)) this.selectedId = this.tree[0]?.id ?? null;
+          if (firstLoad && this.tree[0]) {
+            // Open the first branch, as in the design.
+            this.expanded.add(this.tree[0].id);
+            this.tree[0].children.filter((c) => c.children.length).forEach((c) => this.expanded.add(c.id));
+          }
+          if (this.selectedId) this.lineage(this.selectedId).slice(0, -1).forEach((a) => this.expanded.add(a.id));
+          [...this.expanded].forEach((id) => !this.find(id) && this.expanded.delete(id));
+        },
+        error: (err) => (this.loadError = this.api.errorMessage(err, 'Could not load asset categories.')),
+      });
+  }
+
+  private buildTree(rows: AssetCategory[]): CategoryNode[] {
+    const nodes = new Map<string, CategoryNode>();
+    for (const r of rows) nodes.set(r.id, this.toNode(r));
+    const roots: CategoryNode[] = [];
+    for (const r of rows) {
+      const n = nodes.get(r.id)!;
+      const parent = r.parentCategoryId ? nodes.get(r.parentCategoryId) : undefined;
+      // A missing parent (e.g. deleted) leaves the category at the top level rather than hiding it.
+      (parent ? parent.children : roots).push(n);
+    }
+    const byName = (list: CategoryNode[]) => {
+      list.sort((a, b) => a.name.localeCompare(b.name));
+      list.forEach((n) => byName(n.children));
+    };
+    byName(roots);
+    return roots;
+  }
+
+  private toNode(r: AssetCategory): CategoryNode {
+    const iconFor = (text: string) => ICON_KEYWORDS.find(([re]) => re.test(text))?.[1] as CategoryNode['icon'] | undefined;
+    return {
+      id: r.id,
+      name: r.name,
+      code: r.code,
+      description: r.description ?? '',
+      status: toStatus(r.status),
+      icon: iconFor(r.name) ?? iconFor(r.parentCategoryName ?? '') ?? 'other',
+      image: r.imageUrl || undefined,
+      customFields: r.customFields ?? [],
+      attributes: r.attributes ?? [],
+      children: [],
+      record: r,
+    };
+  }
+
+  /** Runs a write, then reloads; shows the API's message on failure. */
+  private write<T>(call: Observable<T>, success: (result: T) => string, selectId?: string, after?: (result: T) => void): void {
+    this.saving = true;
+    call.pipe(finalize(() => (this.saving = false)), takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (result) => {
+        after?.(result);
+        this.showToast(success(result));
+        this.loadCategories(selectId);
+      },
+      error: (err) => this.showToast(this.api.errorMessage(err, 'Something went wrong. Please try again.')),
+    });
   }
 
   // ===== Tree helpers =====
@@ -455,7 +315,7 @@ export class AssetCategories {
     }
   }
 
-  private find(id: number | null): CategoryNode | null {
+  private find(id: string | null): CategoryNode | null {
     let found: CategoryNode | null = null;
     if (id === null) return null;
     this.walk(this.tree, (n) => {
@@ -464,7 +324,7 @@ export class AssetCategories {
     return found;
   }
 
-  private parentOf(id: number): CategoryNode | null {
+  private parentOf(id: string): CategoryNode | null {
     let parent: CategoryNode | null = null;
     this.walk(this.tree, (n, p) => {
       if (n.id === id) parent = p;
@@ -473,7 +333,7 @@ export class AssetCategories {
   }
 
   /** Root-first chain of ancestors, including the node itself. */
-  private lineage(id: number): CategoryNode[] {
+  private lineage(id: string | null): CategoryNode[] {
     const chain: CategoryNode[] = [];
     let current = this.find(id);
     while (current) {
@@ -483,44 +343,14 @@ export class AssetCategories {
     return chain;
   }
 
-  assetCount(n: CategoryNode): number {
-    return (
-      n.ownAssets +
-      n.types.reduce((sum, t) => sum + t.assets, 0) +
-      n.children.reduce((sum, c) => sum + this.assetCount(c), 0)
-    );
+  /** The selected category; null only while nothing is loaded. */
+  get selected(): CategoryNode | null {
+    return this.find(this.selectedId) ?? this.tree[0] ?? null;
   }
 
-  get selected(): CategoryNode {
-    return this.find(this.selectedId) ?? this.tree[0];
-  }
-
-  get selectedPath(): string {
-    return this.lineage(this.selectedId).map((n) => n.name).join(' › ');
-  }
-
-  get selectedParentName(): string {
-    return this.parentOf(this.selectedId)?.name ?? '— None (top-level) —';
-  }
-
-  /** Parent picker for the details form: every category except the selection and its descendants. */
-  get moveParentOptions(): { id: number; label: string }[] {
-    const blocked = new Set<number>();
-    this.walk([this.selected], (n) => blocked.add(n.id));
-    return this.parentOptions.filter((o) => !blocked.has(o.id));
-  }
-
-  /** Every category as a flat, indented list for the "Parent Category" picker. */
-  get parentOptions(): { id: number; label: string }[] {
-    const out: { id: number; label: string }[] = [];
-    const visit = (nodes: CategoryNode[], depth: number) => {
-      for (const n of nodes) {
-        out.push({ id: n.id, label: `${'   '.repeat(depth)}${n.name}` });
-        visit(n.children, depth + 1);
-      }
-    };
-    visit(this.tree, 0);
-    return out;
+  /** Top-level (parent) categories only, for the subcategory popup's "Parent Category" picker. */
+  get parentOptions(): FilterSelectOption[] {
+    return this.tree.filter((n) => n.id !== this.modalEditId).map((n) => ({ value: n.id, label: n.name }));
   }
 
   // ===== Tree interaction =====
@@ -536,16 +366,11 @@ export class AssetCategories {
   }
 
   selectCategory(n: CategoryNode): void {
-    if (this.editing && n.id !== this.selectedId && !confirm('Discard unsaved changes to this category?')) return;
     this.selectedId = n.id;
     this.lineage(n.id).slice(0, -1).forEach((a) => this.expanded.add(a.id));
-    this.editing = false;
     this.activeTab = 'subcategories';
     this.subSearch = '';
     this.page = 1;
-    this.selectedRows.clear();
-    this.numberingDraft = '';
-    this.loadDetailForm();
   }
 
   /** Nodes to render while searching: matches plus the ancestors needed to reach them. */
@@ -568,64 +393,9 @@ export class AssetCategories {
     return this.visibleChildren(this.tree).length > 0;
   }
 
-  // ===== Category details =====
+  // ===== Validation =====
 
-  private loadDetailForm(): void {
-    const n = this.selected;
-    this.detailForm = {
-      name: n.name,
-      code: n.code,
-      parentId: this.parentOf(n.id)?.id ?? null,
-      description: n.description,
-      status: n.status,
-    };
-    this.submitted = false;
-  }
-
-  startEdit(): void {
-    this.editing = true;
-  }
-
-  cancelEdit(): void {
-    this.editing = false;
-    this.loadDetailForm();
-  }
-
-  saveDetails(): void {
-    this.submitted = true;
-    const error = this.validate(this.detailForm, this.selectedId);
-    if (error) {
-      this.showToast(error);
-      return;
-    }
-    const n = this.selected;
-    n.name = this.detailForm.name.trim();
-    n.code = this.detailForm.code.trim().toUpperCase();
-    n.description = this.detailForm.description.trim();
-    n.status = this.detailForm.status;
-    this.moveTo(n, this.detailForm.parentId);
-    this.editing = false;
-    this.loadDetailForm();
-    this.showToast(`${n.name} updated.`);
-  }
-
-  /** Re-parents a category (Parent Category edit); ignores moves into its own subtree. */
-  private moveTo(n: CategoryNode, parentId: number | null): void {
-    const current = this.parentOf(n.id);
-    if ((current?.id ?? null) === parentId) return;
-    const target = this.find(parentId);
-    if (parentId !== null && (!target || this.lineage(target.id).includes(n))) return;
-    const from = current ? current.children : this.tree;
-    from.splice(from.indexOf(n), 1);
-    if (target) {
-      target.children.push(n);
-      this.expanded.add(target.id);
-    } else {
-      this.tree.push(n);
-    }
-  }
-
-  isCodeTaken(code: string, exceptId: number | null): boolean {
+  isCodeTaken(code: string, exceptId: string | null): boolean {
     const c = code.trim().toUpperCase();
     let taken = false;
     this.walk(this.tree, (n) => {
@@ -634,89 +404,104 @@ export class AssetCategories {
     return !!c && taken;
   }
 
-  private validate(form: CategoryForm, exceptId: number | null): string | null {
+  private validate(form: CategoryForm, exceptId: string | null): string | null {
     if (!form.name.trim()) return 'Category name is required.';
     if (!form.code.trim()) return 'Category code is required.';
     if (this.isCodeTaken(form.code, exceptId)) return `Code "${form.code.trim().toUpperCase()}" is already used by another category.`;
     return null;
   }
 
-  onImageSelected(event: Event): void {
-    const input = event.target as HTMLInputElement;
-    const file = input.files?.[0];
-    input.value = '';
-    if (!file) return;
-    if (!['image/jpeg', 'image/png'].includes(file.type)) {
-      this.showToast('Please choose a JPG or PNG image.');
-      return;
-    }
-    if (file.size > MAX_IMAGE_BYTES) {
-      this.showToast('Image must be 2 MB or smaller.');
-      return;
-    }
-    const target = this.selected;
-    const reader = new FileReader();
-    reader.onload = () => {
-      target.image = reader.result as string;
-      this.showToast('Category image updated.');
-    };
-    reader.readAsDataURL(file);
-  }
-
-  removeImage(): void {
-    this.selected.image = undefined;
-  }
-
   // ===== Delete =====
 
-  /** Why a category cannot be deleted (it is in use), or null when deletion is allowed. */
-  deleteBlockReason(n: CategoryNode): string | null {
-    const assets = this.assetCount(n);
-    if (assets > 0) return `In use by ${assets.toLocaleString()} asset${assets === 1 ? '' : 's'}. Reassign them before deleting.`;
-    const types = this.typesUnder(n).length;
-    if (types > 0) return `${types} asset type${types === 1 ? ' is' : 's are'} mapped here. Re-map ${types === 1 ? 'it' : 'them'} in Asset Types & Models first.`;
-    return null;
-  }
-
-  askDelete(n: CategoryNode): void {
+  askDelete(n: CategoryNode | null): void {
     this.openMenuId = null;
-    const reason = this.deleteBlockReason(n);
-    if (reason) {
-      this.showToast(`${n.name} cannot be deleted. ${reason}`);
-      return;
-    }
+    if (!n) return;
+    clearTimeout(this.deleteCloseTimer);
+    this.deleteClosing = false;
     this.deleteTarget = n;
   }
 
+  /** DELETE /api/asset-categories/{id}; the API refuses while sub-categories, asset types or custom fields remain. */
   confirmDelete(): void {
     const target = this.deleteTarget;
-    if (!target) return;
+    if (!target || this.saving) return;
     const parent = this.parentOf(target.id);
-    const siblings = parent ? parent.children : this.tree;
-    siblings.splice(siblings.indexOf(target), 1);
-    this.selectedRows.delete(target.id);
-
-    if (this.lineage(this.selectedId).length === 0) {
-      // The selected category (or one of its ancestors) was removed.
-      this.selectedId = (parent ?? this.tree[0]).id;
-      this.editing = false;
-      this.loadDetailForm();
-    }
-    this.deleteTarget = null;
-    this.showToast(`${target.name} deleted.`);
+    const wasSelected = this.lineage(this.selectedId).some((a) => a.id === target.id);
+    this.write(
+      this.api.delete(target.id),
+      () => `${target.name} deleted.`,
+      wasSelected ? parent?.id : undefined,
+      () => {
+        this.closeDelete();
+        if (wasSelected) this.selectedId = parent?.id ?? null;
+      },
+    );
   }
 
   // ===== Add category modal =====
 
-  openAddModal(parentId: number | null): void {
-    this.modalForm = { ...EMPTY_FORM, parentId };
+  openAddModal(parentId: string | null): void {
+    // The picker lists top-level categories only, so start on the top-level ancestor of the chosen one.
+    const topLevel = parentId !== null ? this.lineage(parentId)[0]?.id ?? null : null;
+    this.modalForm = { ...EMPTY_FORM, parentId: topLevel };
+    // Opened as "Add Subcategory": shows the parent picker. Top-level "Add Category" has none.
+    this.modalIsSub = parentId !== null;
+    this.modalEditId = null;
     this.modalSubmitted = false;
     this.modalCodeTouched = false;
+    this.cancelModalClose();
     this.modalOpen = true;
   }
 
+  /** Pencil icon / "Edit" menu item: same popup, filled with the category, saved with PUT. */
+  openEditModal(n: CategoryNode, event?: Event): void {
+    event?.stopPropagation();
+    this.openMenuId = null;
+    const parentId = this.parentOf(n.id)?.id ?? null;
+    this.modalForm = { name: n.name, code: n.code, parentId, description: n.description, status: n.status };
+    this.modalIsSub = parentId !== null;
+    this.modalEditId = n.id;
+    this.modalSubmitted = false;
+    this.modalCodeTouched = true; // keep the saved code; don't re-suggest it from the name
+    this.cancelModalClose();
+    this.modalOpen = true;
+  }
+
+  get modalEditNode(): CategoryNode | null {
+    return this.find(this.modalEditId);
+  }
+
+  /** Delete button in the edit popup. */
+  deleteFromModal(): void {
+    const n = this.modalEditNode;
+    if (!n) return;
+    this.closeModal();
+    this.askDelete(n);
+  }
+
+  /** Plays the close animation, then removes the popup. */
   closeModal(): void {
-    this.modalOpen = false;
+    if (!this.modalOpen || this.modalClosing) return;
+    this.modalClosing = true;
+    this.modalCloseTimer = setTimeout(() => {
+      this.modalOpen = false;
+      this.modalClosing = false;
+    }, POPUP_CLOSE_MS);
+  }
+
+  private cancelModalClose(): void {
+    clearTimeout(this.modalCloseTimer);
+    this.modalClosing = false;
+  }
+
+  /** Same for the delete confirmation. */
+  closeDelete(): void {
+    if (!this.deleteTarget || this.deleteClosing) return;
+    this.deleteClosing = true;
+    this.deleteCloseTimer = setTimeout(() => {
+      this.deleteTarget = null;
+      this.deleteClosing = false;
+    }, POPUP_CLOSE_MS);
   }
 
   /** Suggests a code from the name until the user types their own. */
@@ -727,32 +512,57 @@ export class AssetCategories {
   }
 
   modalCodeTouched = false;
+  modalIsSub = false;
+  /** Category being edited in the popup; null when adding. */
+  modalEditId: string | null = null;
 
+  /** POST /api/asset-categories (add) or PUT /api/asset-categories/{id} (edit). */
   saveModal(): void {
     this.modalSubmitted = true;
-    const error = this.validate(this.modalForm, null);
-    if (error) return;
+    if (this.validate(this.modalForm, this.modalEditId) || this.saving) return;
+    const f = this.modalForm;
+    const parent = this.find(f.parentId);
+    const values = {
+      parentCategoryId: f.parentId,
+      name: f.name.trim(),
+      code: f.code.trim().toUpperCase(),
+      description: f.description.trim() || null,
+      // No status field: new categories get the backend default (Active), edits keep the stored status.
+    };
 
-    const parent = this.find(this.modalForm.parentId);
-    const created = node(this.modalForm.name.trim(), this.modalForm.code.trim().toUpperCase(), parent?.icon ?? 'other', this.modalForm.description.trim(), {
-      status: this.modalForm.status,
-    });
-    if (parent) {
-      parent.children.push(created);
-      this.expanded.add(parent.id);
-    } else {
-      this.tree.push(created);
+    const editing = this.modalEditNode;
+    if (editing) {
+      this.write(
+        this.api.update(editing.id, { ...this.api.toUpdateRequest(editing.record), ...values }),
+        (saved) => `${saved.name} updated.`,
+        undefined,
+        () => {
+          this.closeModal();
+          if (parent) this.expanded.add(parent.id);
+        },
+      );
+      return;
     }
-    this.modalOpen = false;
-    this.modalCodeTouched = false;
-    this.showToast(`${created.name} added${parent ? ` under ${parent.name}` : ''}.`);
+
+    this.write(
+      this.api.create(values),
+      (created) => `${created.name} added${parent ? ` under ${parent.name}` : ''}.`,
+      undefined,
+      (created) => {
+        this.closeModal();
+        this.modalCodeTouched = false;
+        if (parent) this.expanded.add(parent.id);
+        // Stay on the parent so the new subcategory shows in its table; a new top-level category gets selected.
+        if (!parent) this.selectedId = created.id;
+      },
+    );
   }
 
   // ===== Subcategories tab =====
 
   get filteredSubs(): CategoryNode[] {
     const q = this.subSearch.trim().toLowerCase();
-    let rows = this.selected.children.filter(
+    let rows = (this.selected?.children ?? []).filter(
       (c) =>
         !q || [c.name, c.code, c.description].some((v) => v.toLowerCase().includes(q)),
     );
@@ -801,47 +611,20 @@ export class AssetCategories {
     return this.subSortDir === 'asc' ? this.icons.ChevronUp : this.icons.ChevronDown;
   }
 
-  get allOnPageSelected(): boolean {
-    return this.pageSubs.length > 0 && this.pageSubs.every((r) => this.selectedRows.has(r.id));
-  }
-
-  get someOnPageSelected(): boolean {
-    return !this.allOnPageSelected && this.pageSubs.some((r) => this.selectedRows.has(r.id));
-  }
-
-  toggleAllOnPage(): void {
-    const selectAll = !this.allOnPageSelected;
-    for (const r of this.pageSubs) {
-      if (selectAll) this.selectedRows.add(r.id);
-      else this.selectedRows.delete(r.id);
-    }
-  }
-
-  toggleRow(id: number): void {
-    if (this.selectedRows.has(id)) this.selectedRows.delete(id);
-    else this.selectedRows.add(id);
-  }
-
-  setStatusForSelected(status: CategoryStatus): void {
-    const rows = this.selected.children.filter((c) => this.selectedRows.has(c.id));
-    rows.forEach((c) => (c.status = status));
-    this.selectedRows.clear();
-    this.showToast(`${rows.length} subcategor${rows.length === 1 ? 'y' : 'ies'} marked ${status.toLowerCase()}.`);
-  }
-
   toggleStatus(n: CategoryNode): void {
     this.openMenuId = null;
-    n.status = n.status === 'Active' ? 'Inactive' : 'Active';
-    this.showToast(`${n.name} is now ${n.status.toLowerCase()}.`);
+    const status: CategoryStatus = n.status === 'Active' ? 'Inactive' : 'Active';
+    this.write(
+      this.api.update(n.id, { ...this.api.toUpdateRequest(n.record), status }),
+      (saved) => `${saved.name} is now ${status.toLowerCase()}.`,
+    );
   }
 
   editSub(n: CategoryNode): void {
-    this.openMenuId = null;
-    this.selectCategory(n);
-    this.editing = true;
+    this.openEditModal(n);
   }
 
-  toggleMenu(id: number, event: MouseEvent): void {
+  toggleMenu(id: string, event: MouseEvent): void {
     event.stopPropagation();
     this.openMenuId = this.openMenuId === id ? null : id;
   }
@@ -854,166 +637,80 @@ export class AssetCategories {
   @HostListener('document:keydown.escape')
   onEscape(): void {
     this.openMenuId = null;
-    this.modalOpen = false;
-    this.deleteTarget = null;
+    this.closeModal();
+    this.closeDelete();
   }
 
-  // ===== Custom fields & attributes (own + inherited from parents) =====
+  // ===== Custom fields & attributes (the API lists inherited ones first) =====
 
-  private collect<T>(pick: (n: CategoryNode) => T[]): Inherited<T>[] {
-    return this.lineage(this.selectedId).flatMap((n) =>
-      pick(n).map((item) => ({ item, from: n.name, inherited: n.id !== this.selectedId })),
-    );
+  get fieldRows(): AssetCategoryCustomField[] {
+    return this.selected?.customFields ?? [];
   }
 
-  get fieldRows(): Inherited<CustomField>[] {
-    return this.collect((n) => n.customFields);
+  get attributeRows(): AssetCategoryAttribute[] {
+    return this.selected?.attributes ?? [];
   }
 
-  get attributeRows(): Inherited<Attribute>[] {
-    return this.collect((n) => n.attributes);
-  }
-
+  /** POST /api/asset-categories/{id}/custom-fields */
   addField(): void {
+    const n = this.selected;
     const name = this.newField.name.trim();
-    if (!name) return;
-    if (this.fieldRows.some((r) => r.item.name.toLowerCase() === name.toLowerCase())) {
+    const type = this.newField.type;
+    if (!n || !name || !type || this.saving) return;
+    if (this.fieldRows.some((r) => r.fieldName.toLowerCase() === name.toLowerCase())) {
       this.showToast(`A field named "${name}" already exists.`);
       return;
     }
-    this.selected.customFields.push({ ...this.newField, name });
-    this.newField = { name: '', type: 'Text', required: false };
+    this.write(
+      this.api.addCustomField(n.id, { fieldName: name, type, required: this.newField.required }),
+      (f) => `Field "${f.fieldName}" added.`,
+      n.id,
+      () => (this.newField = { name: '', type: '', required: false }),
+    );
   }
 
-  removeField(f: CustomField): void {
-    const list = this.selected.customFields;
-    list.splice(list.indexOf(f), 1);
+  /** DELETE /api/asset-categories/{id}/custom-fields/{fieldId} */
+  removeField(f: AssetCategoryCustomField): void {
+    if (this.saving) return;
+    this.write(this.api.deleteCustomField(f.definedOnCategoryId, f.id), () => `Field "${f.fieldName}" removed.`);
   }
 
+  /** POST /api/asset-categories/{id}/attributes */
   addAttribute(): void {
+    const n = this.selected;
     const name = this.newAttribute.name.trim();
-    if (!name) return;
-    if (this.attributeRows.some((r) => r.item.name.toLowerCase() === name.toLowerCase())) {
+    if (!n || !name || this.saving) return;
+    if (this.attributeRows.some((r) => r.attribute.toLowerCase() === name.toLowerCase())) {
       this.showToast(`An attribute named "${name}" already exists.`);
       return;
     }
-    this.selected.attributes.push({ name, unit: this.newAttribute.unit.trim(), example: this.newAttribute.example.trim() });
-    this.newAttribute = { name: '', unit: '', example: '' };
+    this.write(
+      this.api.addAttribute(n.id, {
+        attribute: name,
+        unit: this.newAttribute.unit.trim() || null,
+        exampleValue: this.newAttribute.example.trim() || null,
+      }),
+      (a) => `Attribute "${a.attribute}" added.`,
+      n.id,
+      () => (this.newAttribute = { name: '', unit: '', example: '' }),
+    );
   }
 
-  removeAttribute(a: Attribute): void {
-    const list = this.selected.attributes;
-    list.splice(list.indexOf(a), 1);
-  }
-
-  // ===== Asset types (linked master, owned by Asset Types & Models) =====
-
-  /** Asset types mapped to a category or any of its subcategories, with the subcategory path. */
-  typesUnder(root: CategoryNode): { type: LinkedType; path: string }[] {
-    const rows: { type: LinkedType; path: string }[] = [];
-    const visit = (n: CategoryNode, path: string[]) => {
-      n.types.forEach((type) => rows.push({ type, path: path.join(' › ') }));
-      n.children.forEach((c) => visit(c, [...path, c.name]));
-    };
-    visit(root, [root.name]);
-    return rows;
-  }
-
-  get typeRows(): { type: LinkedType; path: string }[] {
-    return this.typesUnder(this.selected);
-  }
-
-  openTypesModels(): void {
-    this.router.navigate(['/assets/types-models']);
-  }
-
-  // ===== Defaults, numbering & inheritance =====
-
-  /** Nearest value in the lineage (selection first), with where it was defined. */
-  private resolve(pick: (n: CategoryNode) => string | undefined, fallback: string): { value: string; from: string; inherited: boolean } {
-    const chain = this.lineage(this.selectedId).reverse();
-    for (const n of chain) {
-      const v = pick(n);
-      if (v) return { value: v, from: n.name, inherited: n.id !== this.selectedId };
-    }
-    return { value: fallback, from: 'System default', inherited: true };
-  }
-
-  get numbering(): { value: string; from: string; inherited: boolean } {
-    return this.resolve((n) => n.numberingRule, DEFAULT_NUMBERING_RULE);
-  }
-
-  template(key: TemplateKey): { value: string; from: string; inherited: boolean } {
-    return this.resolve((n) => n.templates[key], DEFAULT_TEMPLATES[key]);
-  }
-
-  /** Own (non-inherited) template value for the override picker; '' means "inherit". */
-  ownTemplate(key: TemplateKey): string {
-    return this.selected.templates[key] ?? '';
-  }
-
-  /** Sample tag produced by the effective numbering rule (first mapped asset type, else the category code). */
-  get numberingExample(): string {
-    const typeCode = this.typeRows[0]?.type.code ?? this.selected.code;
-    return this.numbering.value
-      .replace('{TYPE}', typeCode)
-      .replace('{CAT}', this.selected.code)
-      .replace(/#+/, (m) => '45'.padStart(m.length, '0'));
-  }
-
-  numberingDraft = '';
-
-  setNumbering(): void {
-    const rule = this.numberingDraft.trim().toUpperCase();
-    if (!rule) return;
-    if (!rule.includes('#')) {
-      this.showToast('A numbering rule needs a running number, e.g. {TYPE}-#####.');
-      return;
-    }
-    this.selected.numberingRule = rule;
-    this.numberingDraft = '';
-    this.showToast(`Numbering rule for ${this.selected.name} set to ${rule}. Applies to newly registered assets only.`);
-  }
-
-  clearNumbering(): void {
-    this.selected.numberingRule = undefined;
-    this.showToast(`${this.selected.name} now inherits its numbering rule.`);
-  }
-
-  setTemplate(key: TemplateKey, value: string): void {
-    if (value) this.selected.templates[key] = value;
-    else delete this.selected.templates[key];
-  }
-
-  get inheritedFieldCount(): number {
-    return this.fieldRows.filter((r) => r.inherited).length;
-  }
-
-  get inheritedAttributeCount(): number {
-    return this.attributeRows.filter((r) => r.inherited).length;
+  /** DELETE /api/asset-categories/{id}/attributes/{attributeId} */
+  removeAttribute(a: AssetCategoryAttribute): void {
+    if (this.saving) return;
+    this.write(this.api.deleteAttribute(a.definedOnCategoryId, a.id), () => `Attribute "${a.attribute}" removed.`);
   }
 
   // ===== Related assets =====
 
-  /** Asset counts broken down by the asset types / leaf categories under the selection. */
-  get assetBreakdown(): { icon: CategoryNode['icon']; name: string; path: string; count: number }[] {
-    const rows: { icon: CategoryNode['icon']; name: string; path: string; count: number }[] = [];
-    const visit = (n: CategoryNode, path: string[]) => {
-      if (n.ownAssets) rows.push({ icon: n.icon, name: n.name, path: path.join(' › '), count: n.ownAssets });
-      n.types.forEach((t) => rows.push({ icon: t.icon, name: t.name, path: path.concat('Asset Type').join(' › '), count: t.assets }));
-      n.children.forEach((c) => visit(c, [...path, c.name]));
-    };
-    visit(this.selected, []);
-    return rows.filter((r) => r.count > 0).sort((a, b) => b.count - a.count);
-  }
-
   openAssetList(): void {
-    this.router.navigate(['/assets/list'], { queryParams: { category: this.selected.code } });
+    if (this.selected) this.router.navigate(['/assets/list'], { queryParams: { category: this.selected.code } });
   }
 
   // ===== Misc =====
 
-  trackById(_: number, n: CategoryNode): number {
+  trackById(_: number, n: CategoryNode): string {
     return n.id;
   }
 

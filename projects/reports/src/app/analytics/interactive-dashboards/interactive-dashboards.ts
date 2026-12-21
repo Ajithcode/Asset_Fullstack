@@ -2,12 +2,14 @@ import { Component, HostListener, OnInit, inject } from '@angular/core';
 import { NgTemplateOutlet } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, RouterLink } from '@angular/router';
+import { HttpErrorResponse } from '@angular/common/http';
 import { Subscription } from 'rxjs';
 import {
   Calendar, ChartColumn, Check, ChevronDown, CirclePlus, Clock, Download, Ellipsis, FileText, GitCompareArrows, GripVertical, Info,
   LucideAngularModule, Pencil, RefreshCw, Share2, Star, User, Users, X
 } from 'lucide-angular';
-import { AnalyticsPage, downloadCsv } from '../shared/analytics-common';
+import { ExportMenu, ExportRequest } from 'shared-ui';
+import { AnalyticsPage, CURRENT_USER, exportTable } from '../shared/analytics-common';
 import { DashboardStore } from './dashboard-store.service';
 import { DashboardWidget } from './dashboard-widget/dashboard-widget';
 import { AddWidgetDialog, NewWidget } from './dialogs/add-widget-dialog';
@@ -16,7 +18,6 @@ import { ShareDashboardDialog, ShareResult } from './dialogs/share-dashboard-dia
 import {
   AttentionAsset, DashFilters, Dashboard, WidgetConfig, WidgetData, WidgetSpan, WidgetType, widgetCsv
 } from './interactive-dashboards.data';
-import { DEMO_USER } from './interactive-dashboards.static';
 import { LIBRARY_DRAG_TYPE, WidgetLibrary } from './widget-library/widget-library';
 
 type MenuKey = 'picker' | 'mine' | 'shared' | 'favorites' | 'more' | 'info';
@@ -28,17 +29,20 @@ const LOADING: WidgetData = { empty: true, message: 'Loading…' };
 /** Placeholder shown while the user has no dashboards (never saved). */
 function noDashboard(): Dashboard {
   return {
-    id: '', name: 'No dashboards', description: '', owner: DEMO_USER, sharing: 'private', sharedWith: [], groups: [],
+    id: '', name: 'No dashboards', description: '', owner: CURRENT_USER.name, sharing: 'private', sharedWith: [], groups: [],
     role: 'Owner', favorite: false, updatedAt: '—', widgets: [], widgetCount: 0, canShare: false, defaultFilters: null
   };
 }
 
-/** The store's reason (an Error message) or the fallback text. */
-function apiMessage(err: unknown, fallback: string): string {
-  return err instanceof Error && err.message ? err.message : fallback;
+function apiMessage(err: HttpErrorResponse, fallback: string): string {
+  if (err.status === 0) return `${fallback} The Report Analytics service is not reachable.`;
+  if (err.status === 403) return 'You do not have permission for this dashboard.';
+  const body = err.error as { title?: string; errors?: Record<string, string[]> } | null;
+  const first = body && typeof body === 'object' && body.errors ? Object.values(body.errors).flat()[0] : '';
+  return first || (body && typeof body === 'object' && body.title) || fallback;
 }
 
-/** Reports & Analytics > Interactive Dashboards (static demo: DashboardStore keeps dashboards and data in memory) */
+/** Reports & Analytics > Interactive Dashboards (Report Analytics API: /api/interactive-dashboards) */
 @Component({
   selector: 'app-ra-interactive-dashboards',
   standalone: true,
@@ -55,17 +59,10 @@ export class InteractiveDashboardsPage extends AnalyticsPage implements OnInit {
     Pencil, RefreshCw, Share2, Star, User, Users, X
   };
 
-  /** Filter bar values (DashboardStore.loadOptions) */
+  /** Filter bar values: GET /options date presets and GET /filters */
   datePresets: string[] = [];
   orgOptions: { value: string; label: string }[] = [];
-  private allLocationOptions: { value: string; label: string }[] = [];
-  /** "Location" dropdown: the locations within the header's site. */
-  get locationOptions(): { value: string; label: string }[] {
-    return this.allLocationOptions.filter((o) => this.siteScope.matches(o.value));
-  }
-  set locationOptions(list: { value: string; label: string }[]) {
-    this.allLocationOptions = list;
-  }
+  locationOptions: { value: string; label: string }[] = [];
   categoryOptions: { value: string; label: string }[] = [];
   private defaultPreset = '';
 
@@ -73,12 +70,12 @@ export class InteractiveDashboardsPage extends AnalyticsPage implements OnInit {
   compare = false;
   filters: DashFilters = this.buildFilters();
   current: Dashboard = noDashboard();
-  /** Widget figures by widget id (DashboardStore.data) */
+  /** Widget figures by widget id (GET /{id}/data) */
   widgetData: Record<string, WidgetData> = {};
   loadingData = false;
 
-  // Edit mode: drag to reorder and resize (saved with saveLayout); adds and removes are saved straight away.
-  // "Discard changes" puts the snapshot back with replace().
+  // Edit mode: drag to reorder and resize (saved with PUT /layout); adds and removes are saved straight away.
+  // "Discard changes" puts the snapshot back with PUT /{id}.
   editMode = false;
   private snapshot: WidgetConfig[] | null = null;
   dragId: string | null = null;
@@ -105,7 +102,7 @@ export class InteractiveDashboardsPage extends AnalyticsPage implements OnInit {
         this.locationOptions = o.locations;
         this.categoryOptions = o.categories;
       },
-      error: (err: unknown) => this.notify(apiMessage(err, 'Could not load the dashboard options.'))
+      error: (err: HttpErrorResponse) => this.notify(apiMessage(err, 'Could not load the dashboard options.'))
     });
     this.store.loadList().subscribe({
       next: (list) => {
@@ -113,7 +110,7 @@ export class InteractiveDashboardsPage extends AnalyticsPage implements OnInit {
         const pick = (requested && list.find((d) => d.id === requested)) || list[0];
         if (pick) this.openById(pick.id);
       },
-      error: (err: unknown) => this.notify(apiMessage(err, 'Could not load dashboards.'))
+      error: (err: HttpErrorResponse) => this.notify(apiMessage(err, 'Could not load dashboards.'))
     });
   }
 
@@ -187,7 +184,7 @@ export class InteractiveDashboardsPage extends AnalyticsPage implements OnInit {
     return { period: this.period, organization: this.organization, location: this.location, category: this.category, compare: this.compare };
   }
 
-  /** Widget figures for the filter bar. */
+  /** GET /{id}/data for the filter bar. */
   private loadData(): void {
     this.dataSub?.unsubscribe();
     if (!this.hasDashboard || !this.current.widgets.length) {
@@ -201,18 +198,12 @@ export class InteractiveDashboardsPage extends AnalyticsPage implements OnInit {
         this.widgetData = data;
         this.updatedMinutes = 0;
       },
-      error: (err: unknown) => {
+      error: (err: HttpErrorResponse) => {
         this.loadingData = false;
         this.widgetData = {};
         this.notify(apiMessage(err, 'Could not load the dashboard data.'));
       }
     });
-  }
-
-  /** The header's site changed: reload the widgets for it. */
-  protected override onSiteScopeChange(): void {
-    this.filters = this.buildFilters();
-    this.loadData();
   }
 
   onFilterChange(): void {
@@ -261,7 +252,7 @@ export class InteractiveDashboardsPage extends AnalyticsPage implements OnInit {
     this.openById(d.id);
   }
 
-  /** Loads the dashboard, then its data. */
+  /** GET /{id}, then its data. */
   private openById(id: string, then?: (d: Dashboard) => void): void {
     this.store.load(id).subscribe({
       next: (d) => {
@@ -270,11 +261,11 @@ export class InteractiveDashboardsPage extends AnalyticsPage implements OnInit {
         this.loadData();
         then?.(d);
       },
-      error: (err: unknown) => this.notify(apiMessage(err, 'Could not open the dashboard.'))
+      error: (err: HttpErrorResponse) => this.notify(apiMessage(err, 'Could not open the dashboard.'))
     });
   }
 
-  /** Adds or removes a favorite. */
+  /** PUT /{id}/favorite. */
   toggleFavorite(d: Dashboard, event: Event): void {
     event.stopPropagation();
     const next = !d.favorite;
@@ -282,11 +273,11 @@ export class InteractiveDashboardsPage extends AnalyticsPage implements OnInit {
       next: () => {
         if (this.current.id === d.id) this.current.favorite = next;
       },
-      error: (err: unknown) => this.notify(apiMessage(err, 'Could not update favorites.'))
+      error: (err: HttpErrorResponse) => this.notify(apiMessage(err, 'Could not update favorites.'))
     });
   }
 
-  /** Creates a dashboard (optionally with the current widgets). */
+  /** POST /api/interactive-dashboards (optionally with the current widgets). */
   onCreated(n: NewDashboard): void {
     this.createOpen = false;
     this.store.create(n.name, n.description, n.sharing, n.copyCurrent ? this.current.widgets : []).subscribe({
@@ -297,11 +288,11 @@ export class InteractiveDashboardsPage extends AnalyticsPage implements OnInit {
         this.startEditing();
         this.notify(`Dashboard “${d.name}” created. Add widgets from the Widget Library.`);
       },
-      error: (err: unknown) => this.notify(apiMessage(err, 'Could not create the dashboard.'))
+      error: (err: HttpErrorResponse) => this.notify(apiMessage(err, 'Could not create the dashboard.'))
     });
   }
 
-  /** Copies the dashboard. */
+  /** POST /{id}/duplicate. */
   duplicateDashboard(): void {
     this.menu = null;
     if (!this.hasDashboard) return;
@@ -311,11 +302,11 @@ export class InteractiveDashboardsPage extends AnalyticsPage implements OnInit {
         this.loadData();
         this.notify(`Copied as “${d.name}”.`);
       },
-      error: (err: unknown) => this.notify(apiMessage(err, 'Could not copy the dashboard.'))
+      error: (err: HttpErrorResponse) => this.notify(apiMessage(err, 'Could not copy the dashboard.'))
     });
   }
 
-  /** Deletes the dashboard (owner only). */
+  /** DELETE /{id} (owner only). */
   deleteDashboard(): void {
     this.menu = null;
     const d = this.current;
@@ -331,7 +322,7 @@ export class InteractiveDashboardsPage extends AnalyticsPage implements OnInit {
         }
         this.notify(`Dashboard “${d.name}” deleted.`);
       },
-      error: (err: unknown) => this.notify(apiMessage(err, 'Could not delete the dashboard.'))
+      error: (err: HttpErrorResponse) => this.notify(apiMessage(err, 'Could not delete the dashboard.'))
     });
   }
 
@@ -347,7 +338,7 @@ export class InteractiveDashboardsPage extends AnalyticsPage implements OnInit {
     this.shareOpen = true;
   }
 
-  /** Saves sharing. */
+  /** PUT /{id}/share. */
   onShared(r: ShareResult): void {
     this.shareOpen = false;
     this.store.share(this.current, r.sharing, r.sharedWith, r.groups).subscribe({
@@ -357,7 +348,7 @@ export class InteractiveDashboardsPage extends AnalyticsPage implements OnInit {
         this.current.groups = r.sharing === 'people' ? r.groups : [];
         this.notify(`Sharing updated: ${this.sharedText}.`);
       },
-      error: (err: unknown) => this.notify(apiMessage(err, 'Could not update sharing.'))
+      error: (err: HttpErrorResponse) => this.notify(apiMessage(err, 'Could not update sharing.'))
     });
   }
 
@@ -384,7 +375,7 @@ export class InteractiveDashboardsPage extends AnalyticsPage implements OnInit {
     this.snapshot = null;
   }
 
-  /** Restores the widgets as they were when editing started. */
+  /** PUT /{id} with the widgets as they were when editing started. */
   discardChanges(): void {
     const snapshot = this.snapshot;
     this.finishEditing();
@@ -395,29 +386,29 @@ export class InteractiveDashboardsPage extends AnalyticsPage implements OnInit {
         this.loadData();
         this.notify('Layout changes discarded.');
       },
-      error: (err: unknown) => this.notify(apiMessage(err, 'Could not discard the changes.'))
+      error: (err: HttpErrorResponse) => this.notify(apiMessage(err, 'Could not discard the changes.'))
     });
   }
 
-  /** Saves the order and sizes on screen. */
+  /** PUT /{id}/layout with the order and sizes on screen. */
   saveLayout(): void {
     this.store.saveLayout(this.current, this.current.widgets).subscribe({
       next: () => {
         this.finishEditing();
         this.notify(`Layout of “${this.current.name}” saved.`);
       },
-      error: (err: unknown) => this.notify(apiMessage(err, 'Could not save the layout.'))
+      error: (err: HttpErrorResponse) => this.notify(apiMessage(err, 'Could not save the layout.'))
     });
   }
 
-  /** Removes one widget. */
+  /** DELETE /{id}/widgets/{widgetId}. */
   removeWidget(w: WidgetConfig): void {
     this.store.removeWidget(this.current, w).subscribe({
       next: () => {
         this.current.widgets = this.current.widgets.filter((x) => x.id !== w.id);
         this.notify(`“${w.title}” removed.`);
       },
-      error: (err: unknown) => this.notify(apiMessage(err, 'Could not remove the widget.'))
+      error: (err: HttpErrorResponse) => this.notify(apiMessage(err, 'Could not remove the widget.'))
     });
   }
 
@@ -489,7 +480,7 @@ export class InteractiveDashboardsPage extends AnalyticsPage implements OnInit {
     this.addDialog = { type: type ?? '', index };
   }
 
-  /** Adds the widget, then (outside edit mode) saves the layout for its slot and size, then its data. */
+  /** POST /{id}/widgets, then (outside edit mode) PUT /layout for its slot and size, then its data. */
   onWidgetAdded(n: NewWidget): void {
     const at = this.addDialog?.index ?? this.current.widgets.length;
     this.addDialog = null;
@@ -499,14 +490,14 @@ export class InteractiveDashboardsPage extends AnalyticsPage implements OnInit {
         const list = [...d.widgets];
         list.splice(at, 0, w);
         d.widgets = list;
-        if (!this.editMode) this.store.saveLayout(d, list).subscribe({ error: (err: unknown) => console.warn('[dashboards] layout', err) });
+        if (!this.editMode) this.store.saveLayout(d, list).subscribe({ error: (err: HttpErrorResponse) => console.warn('[dashboards] layout', err) });
         this.store.widgetData(d, w, this.filters).subscribe({
           next: (data) => (this.widgetData = { ...this.widgetData, ...data }),
-          error: (err: unknown) => console.warn('[dashboards] widget data', err)
+          error: (err: HttpErrorResponse) => console.warn('[dashboards] widget data', err)
         });
         this.notify(`“${n.title}” added to ${d.name}.`);
       },
-      error: (err: unknown) => this.notify(apiMessage(err, 'Could not add the widget.'))
+      error: (err: HttpErrorResponse) => this.notify(apiMessage(err, 'Could not add the widget.'))
     });
   }
 
@@ -514,28 +505,46 @@ export class InteractiveDashboardsPage extends AnalyticsPage implements OnInit {
 
   exportWidget(w: WidgetConfig): void {
     const csv = widgetCsv(w, this.dataFor(w));
-    downloadCsv(`${w.title.toLowerCase().replace(/[^a-z0-9]+/g, '-')}.csv`, csv.header, csv.rows);
+    exportTable(`${w.title.toLowerCase().replace(/[^a-z0-9]+/g, '-')}.csv`, csv.header, csv.rows);
   }
 
-  /** Every widget as an xlsx workbook. */
-  exportDashboard(): void {
-    if (!this.hasDashboard) {
-      this.notify('Create a dashboard first.');
-      return;
-    }
+  /** Dashboard Export (CSV / PDF): every widget's rows in one table (Widget, Row type = Header | Data, then the values). */
+  exportDashboard = (): ExportRequest<(string | number)[]> => {
     const d = this.current;
-    this.store.export(d, this.filters).subscribe({
-      next: (blob) => {
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement('a');
-        a.href = url;
-        a.download = `${d.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || d.id}.xlsx`;
-        a.click();
-        setTimeout(() => URL.revokeObjectURL(url), 1000);
-        this.notify(`Exported ${d.widgets.length} widgets from “${d.name}”.`);
-      },
-      error: (err: unknown) => this.notify(apiMessage(err, 'Could not export the dashboard.'))
-    });
+    const parts = d.widgets.map((w) => ({ w, csv: widgetCsv(w, this.dataFor(w)) }));
+    const width = Math.max(1, ...parts.map((p) => p.csv.header.length));
+    return {
+      title: d.name,
+      fileBase: d.id.toLowerCase(),
+      columns: [
+        { label: 'Widget', value: (r) => r[0] },
+        { label: 'Row type', value: (r) => r[1] },
+        ...Array.from({ length: width }, (_, i) => ({ label: `Value ${i + 1}`, value: (r: (string | number)[]) => r[i + 2] }))
+      ],
+      filters: { Period: this.periodLabel, Organization: this.organizationLabel, Location: this.locationLabel, Category: this.categoryLabel },
+      rows: () => parts.flatMap(({ w, csv }) => [[w.title, 'Header', ...csv.header], ...csv.rows.map((r) => [w.title, 'Data', ...r])])
+    };
+  };
+
+  private readonly widgetExports = new Map<string, () => ExportRequest>();
+
+  /** Export (CSV / PDF) of one widget's rows; cached per widget id. */
+  widgetExport(w: WidgetConfig): () => ExportRequest {
+    let fn = this.widgetExports.get(w.id);
+    if (!fn) {
+      fn = () => {
+        const csv = widgetCsv(w, this.dataFor(w));
+        return {
+          title: w.title,
+          fileBase: w.title.toLowerCase().replace(/[^a-z0-9]+/g, '-') || 'widget',
+          columns: csv.header.map((label, i) => ({ label, value: (r: (string | number)[]) => r[i] })),
+          filters: { Period: this.periodLabel, Organization: this.organizationLabel, Location: this.locationLabel, Category: this.categoryLabel },
+          rows: () => csv.rows
+        };
+      };
+      this.widgetExports.set(w.id, fn);
+    }
+    return fn;
   }
 
   openSaveView(): void {

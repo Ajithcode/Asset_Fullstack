@@ -60,7 +60,7 @@ export abstract class RaDashboardPage extends AnalyticsPage {
         title: 'Save View',
         intro: `Saves the current filters (${this.scopeText}) as a named view.`,
         submitLabel: 'Save View',
-        fields: [{ key: 'name', label: 'View name', type: 'text', value: '', required: true, hint: 'e.g. Pune sites – this quarter' }]
+        fields: [{ key: 'name', label: 'View name', type: 'text', value: '', required: true, hint: 'e.g. UAE sites – this quarter' }]
       },
       (v) => {
         this.saveView(String(v['name']));

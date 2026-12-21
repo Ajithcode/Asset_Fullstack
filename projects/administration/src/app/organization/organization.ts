@@ -1,4 +1,5 @@
-import { Component, ElementRef, HostListener, ViewChild, effect, inject, untracked } from '@angular/core';
+import { Component, HostListener, ViewChild, effect, inject } from '@angular/core';
+import { ExportMenu, ExportRequest } from 'shared-ui';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import {
@@ -25,7 +26,6 @@ import {
   Users,
   Wrench
 } from 'lucide-angular';
-import { SiteScopeService } from 'shared-ui';
 import { AdminPage } from '../shared/admin-common';
 import { LOCATION_TYPES, TYPE_TONES } from './organization.data';
 import { LocationType, OrgLocation, OrgTabId, RecordStatus } from './organization.model';
@@ -95,29 +95,24 @@ export class OrganizationPage extends AdminPage {
       const error = this.service.error();
       if (error) this.notify(error, 'error');
     });
-    // A new header site: back to the first page; a selected node of another site gives way to the organization
-    effect(() => {
-      this.siteScope.selected();
-      untracked(() => {
-        if (this.selectedNode && !this.inSite(this.selectedNode)) this.selectedNode = null;
-        this.checked.clear();
-        this.page = 0;
-      });
+    // Organizations come from the Master Data API; the first one is selected and its data loaded into every tab
+    this.service.loadOrganizations().subscribe({
+      next: (list) => {
+        if (list.length) this.selectOrganization(list[0].id);
+      },
+      error: () => {}
     });
   }
 
-  /** Site chosen in the header */
-  private readonly siteScope = inject(SiteScopeService);
-
-  /** Codes of the header site's branch (its top-level locations and everything below them); null for All Sites. */
-  private siteCodes(): Set<string> | null {
-    if (this.siteScope.isAll()) return null;
-    const tops = this.service.childrenOf(null).filter((l) => this.siteScope.matches(l.name));
-    return new Set(tops.flatMap((l) => [l.code, ...this.service.descendantsOf(l.code)]));
-  }
-
-  private inSite(code: string): boolean {
-    return this.siteCodes()?.has(code) ?? true;
+  /** Organization picker: load the chosen organization's data into all tabs. */
+  selectOrganization(id: string): void {
+    const org = this.service.organizations().find((o) => o.id === id);
+    if (!org) return;
+    this.orgId = org.id;
+    this.organization = org.name;
+    this.selectedNode = null;
+    this.page = 0;
+    this.service.loadFor(org);
   }
 
   /* ===== Tabs ===== */
@@ -134,8 +129,7 @@ export class OrganizationPage extends AdminPage {
   /* ===== Stats ===== */
 
   countOf(type: LocationType): number {
-    const codes = this.siteCodes();
-    return this.service.ofType(type).filter((l) => !codes || codes.has(l.code)).length;
+    return this.service.ofType(type).length;
   }
 
   // A stat card narrows the table to its type across the whole organization
@@ -160,12 +154,10 @@ export class OrganizationPage extends AdminPage {
 
   /** The selected node with the branch above it and everything below it. */
   private scope(): OrgLocation[] {
-    const site = this.siteCodes();
-    const all = site ? this.service.all().filter((l) => site.has(l.code)) : this.service.all();
     const node = this.selectedLocation;
-    if (!node) return all;
+    if (!node) return this.service.all();
     const codes = new Set([...this.service.ancestorsOf(node.code).map((a) => a.code), node.code, ...this.service.descendantsOf(node.code)]);
-    return all.filter((l) => codes.has(l.code));
+    return this.service.all().filter((l) => codes.has(l.code));
   }
 
   /* ===== Table ===== */
@@ -275,153 +267,6 @@ export class OrganizationPage extends AdminPage {
   @HostListener('document:keydown.escape')
   onEscape(): void {
     this.menuFor = null;
-    this.pendingDelete = [];
-  }
-
-  /* ===== Drawer ===== */
-
-  edit(l: OrgLocation): void {
-    this.menuFor = null;
-    this.formMode = 'edit';
-    this.formRecord = l;
-  }
-
-  /** New location under the selected node (or a top-level location when the organization is selected). */
-  addLocation(): void {
-    const node = this.selectedLocation;
-    // A zone can't hold children, so a new sibling goes under the zone's floor
-    const parent = node && node.type === 'Zone' ? this.service.find(node.parent) : node;
-    this.openAdd(parent ? CHILD_TYPE[parent.type] ?? 'Zone' : 'Location', parent);
-  }
-
-  addChild(l: OrgLocation): void {
-    this.menuFor = null;
-    const type = CHILD_TYPE[l.type];
-    if (type) this.openAdd(type, l);
-  }
-
-  private openAdd(type: LocationType, parent: OrgLocation | undefined): void {
-    this.formMode = 'add';
-    this.formRecord = {
-      code: this.service.nextCode(),
-      name: '',
-      type,
-      parent: parent && PARENT_TYPE[type] === parent.type ? parent.code : null,
-      address: parent ? parent.address : '',
-      // Children inherit the parent's country / city / time zone; otherwise the dropdowns start unselected
-      country: parent?.country ?? '',
-      city: parent?.city ?? '',
-      timeZone: parent?.timeZone ?? '',
-      contact: '',
-      status: '' as OrgLocation['status']
-    };
-  }
-
-  duplicate(l: OrgLocation): void {
-    this.menuFor = null;
-    this.formMode = 'add';
-    this.formRecord = { ...l, code: this.service.nextCode(), name: `${l.name} (Copy)` };
-  }
-
-  closeForm(): void {
-    this.formRecord = null;
-  }
-
-  onSaved(event: { record: OrgLocation; originalCode: string | null }): void {
-    const { record, originalCode } = event;
-    if (originalCode === null) {
-      this.service.create(record).subscribe({
-        next: (saved) => this.afterSave(saved, `${saved.name} (${saved.code}) added.`),
-        error: (err) => this.notify(apiErrorMessage(err, `${record.name} could not be added.`))
-      });
-      return;
-    }
-    this.service.update(record, originalCode).subscribe({
-      next: (saved) => {
-        if (this.selectedNode === originalCode) this.selectedNode = saved.code;
-        if (this.checked.delete(originalCode)) this.checked.add(saved.code);
-        this.afterSave(saved, `${saved.name} updated.`);
-      },
-      error: (err) => this.notify(apiErrorMessage(err, `${record.name} could not be updated.`))
-    });
-  }
-
-  private afterSave(record: OrgLocation, message: string): void {
-    this.tree?.reveal(record.code);
-    this.notify(message);
-    this.formMode = 'edit';
-    this.formRecord = this.service.find(record.code) ?? null;
-  }
-
-  toggleStatus(l: OrgLocation): void {
-    this.menuFor = null;
-    const status: RecordStatus = l.status === 'Active' ? 'Inactive' : 'Active';
-    this.service.update({ ...l, status }, l.code).subscribe({
-      next: (saved) => {
-        if (this.formRecord?.code === l.code && this.formMode === 'edit') this.formRecord = this.service.find(saved.code) ?? null;
-        this.notify(`${saved.name} is now ${status.toLowerCase()}.`);
-      },
-      error: (err) => this.notify(apiErrorMessage(err, `${l.name} could not be updated.`))
-    });
-  }
-
-  /* ===== Delete ===== */
-
-  askDelete(l: OrgLocation): void {
-    this.menuFor = null;
-    this.confirmDelete([l]);
-  }
-
-  deleteChecked(): void {
-    this.confirmDelete(this.service.all().filter((l) => this.checked.has(l.code)));
-  }
-
-  /** Nodes that still have children outside the selection can't go. */
-  private confirmDelete(list: OrgLocation[]): void {
-    const codes = new Set(list.map((l) => l.code));
-    const blocked = list.find((l) => this.service.childrenOf(l.code).some((c) => !codes.has(c.code)));
-    if (blocked) {
-      this.notify(`${blocked.name} still has child locations. Move or delete them first.`);
-      return;
-    }
-    this.pendingDelete = list;
-  }
-
-  get deleteMessage(): string {
-    const list = this.pendingDelete;
-    return list.length === 1
-      ? `${list[0].name} (${list[0].code}) will be removed from the hierarchy. This can't be undone.`
-      : `${list.length} locations will be removed from the hierarchy. This can't be undone.`;
-  }
-
-  cancelDelete(): void {
-    this.pendingDelete = [];
-  }
-
-  doDelete(): void {
-    const codes = this.pendingDelete.map((l) => l.code);
-    const label = codes.length === 1 ? this.pendingDelete[0].name : `${codes.length} locations`;
-    this.pendingDelete = [];
-    // Clears whatever the server already removed, also when a later delete in the batch fails
-    const tidy = () => {
-      for (const c of codes) {
-        if (this.service.find(c)) continue;
-        this.checked.delete(c);
-        if (this.selectedNode === c) this.selectedNode = null;
-        if (this.formRecord && this.formMode === 'edit' && this.formRecord.code === c) this.formRecord = null;
-      }
-      this.goTo(this.page);
-    };
-    this.service.remove(codes).subscribe({
-      next: () => {
-        tidy();
-        this.notify(`${label} deleted.`);
-      },
-      error: (err) => {
-        tidy();
-        this.notify(apiErrorMessage(err, `${label} could not be deleted.`));
-      }
-    });
   }
 
   /* ===== Import / Export ===== */

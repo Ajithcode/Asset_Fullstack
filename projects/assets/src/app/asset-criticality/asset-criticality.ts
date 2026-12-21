@@ -25,49 +25,54 @@ import {
   TriangleAlert,
   X,
 } from 'lucide-angular';
-import { combineLatest } from 'rxjs';
-import { SiteScopeService } from 'shared-ui';
-import { CriticalityApiService, CriticalityAssessment, statusText } from './criticality-api.service';
-import { CriticalityReviewPanel } from './criticality-review-panel/criticality-review-panel';
+import { Subscription, catchError, combineLatest, forkJoin, from, of } from 'rxjs';
+import { ASSET_TYPE_ICONS, AssetHeader, AssetTabLink, AuthService, assetTabs, pushToast } from 'shared-ui';
+import { CriticalityCriterion, CriticalityImpact, CriticalityLevel, cloneDetail, loadAssetDetail } from '../asset-details/asset-details';
+import { apiErrorMessage } from '../services/asset-api';
+import { AssetLookupService, EMPTY_HEADER } from '../asset-status-condition/asset-lookup.service';
 import {
-  ASSET_RECORDS,
-  ASSET_TYPE_ICONS,
-  AssetHeader,
-  AssetRecord,
-  AssetTabLink,
-  assetCondition,
-  assetHeader,
-  assetLocation,
-  assetTabs,
-  findAsset,
-} from 'shared-ui';
-import {
-  CriticalityCriterion,
-  CriticalityData,
-  CriticalityLevel,
-  Mitigation,
+  AssetCriticalityService,
+  CriticalityAssessment,
+  CriticalityOptions,
+  MITIGATION_STATUSES,
+  MitigationAction,
   MitigationStatus,
-  cloneDetail,
-  loadAssetDetail,
-} from '../asset-details/asset-details';
+  RISK_SCALE,
+  RelatedAssetLink,
+} from './asset-criticality.service';
+import { ExportMenu, ExportRequest } from 'shared-ui';
 
 type SubTab = 'details' | 'impact' | 'mitigation' | 'history' | 'related';
 type ViewMode = 'list' | 'grid';
 
-/** A register asset with its criticality, for the list at the bottom of the page. */
-interface ListRow {
-  asset: AssetRecord;
-  crit: CriticalityData;
+/** The asset's current assessment with its mitigation actions and earlier assessments. */
+interface CriticalityView extends CriticalityAssessment {
+  /** Failure impact has no Asset API yet; empty until one serves it. */
+  impact: CriticalityImpact | null;
+  mitigations: MitigationAction[];
+  /** Earlier assessments, newest first. */
+  history: CriticalityAssessment[];
 }
 
-interface RelatedRow {
-  asset: AssetRecord;
-  relation: string;
-  crit: CriticalityData | null;
+/** One row of the Asset Criticality List: an asset's current assessment. */
+type ListRow = CriticalityAssessment;
+
+interface RelatedRow extends RelatedAssetLink {
+  crit: CriticalityAssessment | null;
+}
+
+interface AssessmentForm {
+  date: string;
+  assessedBy: string;
+  approvedBy: string;
+  likelihood: number | null;
+  consequence: number | null;
+  criteria: CriticalityCriterion[];
+  remarks: string;
 }
 
 type InfoForm = Pick<
-  CriticalityData,
+  CriticalityAssessment,
   'method' | 'reviewFrequency' | 'validUntil' | 'nextReview' | 'assessedBy' | 'approvedBy' | 'department' | 'assetGroup' | 'remarks'
 >;
 
@@ -75,20 +80,29 @@ interface MitigationForm {
   action: string;
   owner: string;
   dueDate: string;
-  status: MitigationStatus;
-  reducesTo: CriticalityLevel;
+  status: MitigationStatus | null;
+  reducesTo: CriticalityLevel | null;
 }
 
-const CURRENT_USER = 'Demo Admin';
 const LEVELS: CriticalityLevel[] = ['Critical', 'High', 'Medium', 'Low'];
 /** Matrix axis labels, index 0 = 1 (very low). */
-const SCALE = ['Very Low', 'Low', 'Medium', 'High', 'Very High'];
+const SCALE = RISK_SCALE;
+/** Criteria the first assessment of an asset starts with, until GET /api/asset-criticality/options answers. */
+const DEFAULT_CRITERIA = [
+  { name: 'Operational Impact', weight: 25 },
+  { name: 'Safety Impact', weight: 20 },
+  { name: 'Financial Impact', weight: 20 },
+  { name: 'Compliance / Regulatory', weight: 15 },
+  { name: 'Environmental Impact', weight: 10 },
+  { name: 'Reputation Impact', weight: 10 },
+];
 
 /** Radar geometry in SVG user units. */
 const RADAR = { cx: 210, cy: 120, r: 78, labelR: 104 };
 
-/** Criticality of each asset, kept in memory so edits survive moving between tabs (DEMO MODE). */
-const CRITICALITY = new Map<string, CriticalityData>();
+export function criticalityLevel(score: number): CriticalityLevel {
+  return score >= 80 ? 'Critical' : score >= 60 ? 'High' : score >= 40 ? 'Medium' : 'Low';
+}
 
 function weighted(c: CriticalityCriterion): number {
   return (c.weight * c.score) / 5;
@@ -106,7 +120,7 @@ function addMonths(iso: string, months: number): string {
 @Component({
   selector: 'app-asset-criticality',
   standalone: true,
-  imports: [CommonModule, FormsModule, RouterModule, LucideAngularModule, CriticalityReviewPanel],
+  imports: [CommonModule, FormsModule, RouterModule, LucideAngularModule, ExportMenu],
   templateUrl: './asset-criticality.html',
   // Shares the Status & Condition page's header, tab, table and modal styles
   styleUrls: [
@@ -124,24 +138,34 @@ export class AssetCriticality implements OnDestroy {
   readonly levels = LEVELS;
   readonly scale = SCALE;
   readonly radar = RADAR;
-  readonly mitigationStatuses: MitigationStatus[] = ['Open', 'In Progress', 'Completed'];
+  readonly scoreSteps = [1, 1.5, 2, 2.5, 3, 3.5, 4, 4.5, 5];
+  readonly mitigationStatuses: MitigationStatus[] = MITIGATION_STATUSES;
   readonly assessmentMethods = ['Risk Matrix (Weighted)', 'Risk Matrix (Simple)', 'FMECA', 'Expert Judgement'];
   readonly reviewFrequencies = ['Every 3 Months', 'Every 6 Months', 'Every 12 Months'];
 
   @ViewChild('subtabsEl') private subtabsEl?: ElementRef<HTMLElement>;
 
   private readonly router = inject(Router);
-  private readonly critApi = inject(CriticalityApiService);
+  private readonly lookup = inject(AssetLookupService);
+  private readonly api = inject(AssetCriticalityService);
+  private readonly auth = inject(AuthService);
+  private loadSub?: Subscription;
+  private options: CriticalityOptions | null = null;
 
   /** The asset named by ?tag=; when it is missing or unknown the page shows a "not found" message. */
-  asset: AssetHeader = assetHeader(ASSET_RECORDS[0]);
-  record: AssetRecord = ASSET_RECORDS[0];
+  asset: AssetHeader = EMPTY_HEADER;
+  /** assetRegistrationId of the asset, the key of the Asset API. */
+  assetId = '';
   notFound = false;
+  /** Set when the asset's criticality could not be read from the Asset API. */
+  loadError = '';
+  /** True while a dialog is being saved. */
+  saving = false;
   requestedTag = '';
   readonly tabs: AssetTabLink[] = assetTabs('Criticality');
 
   loading = false;
-  crit: CriticalityData | null = null;
+  crit: CriticalityView | null = null;
   related: RelatedRow[] = [];
   subTab: SubTab = 'details';
   readonly subTabs: { key: SubTab; label: string }[] = [
@@ -154,6 +178,7 @@ export class AssetCriticality implements OnDestroy {
 
   // ===== Asset Criticality List =====
   listLoading = true;
+  listError = '';
   rows: ListRow[] = [];
   search = '';
   categoryFilter = '';
@@ -164,136 +189,134 @@ export class AssetCriticality implements OnDestroy {
   pageSize = 10;
   page = 1;
   readonly checked = new Set<string>();
-  readonly categories = [...new Set(ASSET_RECORDS.map((a) => a.category))].sort();
-  readonly sites = [...new Set(ASSET_RECORDS.map((a) => a.site))].sort();
+  categories: string[] = [];
+  sites: string[] = [];
 
   // ===== Menus & modals =====
   actionsOpen = false;
   rowMenuTag: string | null = null;
+  assessForm: AssessmentForm | null = null;
   infoForm: InfoForm | null = null;
   mitigationForm: MitigationForm | null = null;
   formError = '';
+  /** Asset whose re-assessment dialog opens once its page has loaded. */
+  private assessOnLoad: string | null = null;
 
   toast = '';
   private toastTimer?: ReturnType<typeof setTimeout>;
 
   readonly today = toIsoDate(new Date());
 
-  /** Site chosen in the header */
-  private readonly siteScope = inject(SiteScopeService);
-
   constructor() {
-    // /assets/criticality/asset/:tag (old ?tag= links are redirected here); ?assess=1 opens the assessment form.
+    // /assets/criticality/asset/:tag (old ?tag= links are redirected here); ?assess=1 opens the Re-assess dialog.
     const route = inject(ActivatedRoute);
-    const destroyRef = inject(DestroyRef);
     combineLatest([route.paramMap, route.queryParamMap])
-      .pipe(takeUntilDestroyed(destroyRef))
+      .pipe(takeUntilDestroyed(inject(DestroyRef)))
       .subscribe(([params, query]) => {
         const tag = params.get('tag') ?? query.get('tag');
-        if (query.get('assess') === '1' && tag) {
-          this.router.navigate(['/assets/criticality/new'], { queryParams: { asset: tag }, replaceUrl: true });
-          return;
-        }
+        if (query.get('assess') === '1' && tag) this.assessOnLoad = tag;
         this.load(tag);
       });
-    // An assessment approved elsewhere in this session shows here at once
-    this.critApi.changes$.pipe(takeUntilDestroyed(destroyRef)).subscribe((a) => {
-      const state = CRITICALITY.get(a.assetTag);
-      if (state) this.applyPublished(a.assetTag, state);
-      this.open = this.critApi.openFor(this.record.tag);
-    });
     this.loadList();
+    this.api.getOptions().subscribe({ next: (o) => (this.options = o), error: () => (this.options = null) });
   }
 
   ngOnDestroy(): void {
+    this.loadSub?.unsubscribe();
     clearTimeout(this.toastTimer);
   }
 
   // ===== Loading =====
 
   private load(tag: string | null): void {
-    tag ??= ASSET_RECORDS[0].tag; // opened from the menu without an asset: show the first one
-    const record = findAsset(tag);
     this.requestedTag = tag ?? '';
-    this.notFound = !record;
-    if (!record) return;
-    this.record = record;
-    this.asset = assetHeader(record);
-    this.crit = CRITICALITY.get(record.tag) ?? null;
+    this.notFound = false;
+    this.loadError = '';
+    this.crit = null;
     this.related = [];
     this.subTab = 'details';
     this.closeMenus();
-    this.infoForm = this.mitigationForm = null;
-    this.open = this.critApi.openFor(record.tag);
+    this.assessForm = this.infoForm = this.mitigationForm = null;
     this.loading = true;
-    loadAssetDetail(record.tag).then((detail) => {
-      if (this.requestedTag !== record.tag) return; // the user moved on to another asset
-      this.loading = false;
-      if (detail) {
-        this.crit = this.stateFor(record.tag, detail.criticality);
-        this.related = detail.relationships.links
-          .filter((l) => findAsset(l.tag))
-          .map((l) => ({ asset: findAsset(l.tag)!, relation: `${l.type} (${l.direction})`, crit: CRITICALITY.get(l.tag) ?? null }));
-      }
+    this.loadSub?.unsubscribe();
+    this.loadSub = this.lookup.resolve(tag).subscribe({
+      next: (found) => {
+        if (!found) {
+          this.loading = false;
+          this.notFound = true;
+          return;
+        }
+        this.asset = found.header;
+        this.assetId = found.id;
+        this.loadSub = forkJoin({
+          history: this.api.getHistory(found.id),
+          mitigations: this.api.getMitigations(found.id),
+          related: this.api.getRelated(found.id).pipe(catchError(() => of([] as RelatedAssetLink[]))),
+          detail: from(loadAssetDetail(found.header.tag)),
+        }).subscribe({
+          next: ({ history, mitigations, related, detail }) => {
+            this.loading = false;
+            const current = history.find((h) => h.isCurrent) ?? history[0];
+            this.crit = current
+              ? {
+                  ...current,
+                  impact: detail ? cloneDetail(detail.criticality.impact) : null,
+                  mitigations,
+                  history: history.filter((h) => h.id !== current.id),
+                }
+              : null;
+            this.related = related.map((r) => ({ ...r, crit: this.rowFor(r.assetRegistrationId) }));
+            if (this.assessOnLoad === this.asset.tag) {
+              this.assessOnLoad = null;
+              this.openAssessment();
+            }
+          },
+          error: (err) => this.failLoad(err),
+        });
+      },
+      error: (err) => this.failLoad(err),
     });
   }
 
-  /** The in-memory criticality of an asset, created from its data file the first time. */
-  private stateFor(tag: string, fromFile: CriticalityData): CriticalityData {
-    let state = CRITICALITY.get(tag);
-    if (!state) {
-      state = cloneDetail(fromFile);
-      CRITICALITY.set(tag, state);
-    }
-    this.applyPublished(tag, state);
-    return state;
+  private failLoad(err: unknown): void {
+    this.loading = false;
+    this.loadError = apiErrorMessage(err, 'Could not load the criticality assessment.');
+    this.showToast(this.loadError);
   }
 
-  /** Merges assessments approved in Asset Criticality (newer than the data file) into the asset's criticality. */
-  private applyPublished(tag: string, crit: CriticalityData): void {
-    for (const a of this.critApi.takeUnappliedPublished(tag)) {
-      if (!a.proposedLevel || a.score == null) continue;
-      crit.history = [
-        {
-          date: crit.assessmentDate, score: crit.score, level: crit.level, likelihood: crit.likelihood, consequence: crit.consequence,
-          assessedBy: crit.assessedBy, approvedBy: crit.approvedBy, remarks: crit.remarks,
-        },
-        ...crit.history,
-      ];
-      Object.assign(crit, {
-        score: a.score,
-        level: a.proposedLevel as CriticalityLevel,
-        assessmentDate: a.assessmentDate,
-        validUntil: a.risk.nextReviewDate || crit.validUntil,
-        nextReview: a.risk.nextReviewDate,
-        assessedBy: a.assessedBy,
-        approvedBy: a.approvedBy ?? crit.approvedBy,
-        method: a.templateName + ' v' + a.templateVersion,
-        criteria: a.criteria.map((c) => ({ key: c.key, name: c.name, weight: c.weight, score: c.rating ?? 0, justification: c.justification || a.justification })),
-        remarks: a.risk.remarks || a.justification || crit.remarks,
-      });
-    }
+  /** Current assessment of an asset from the list, if it has one. */
+  private rowFor(assetRegistrationId: string | null): CriticalityAssessment | null {
+    return assetRegistrationId ? this.rows.find((r) => r.assetRegistrationId === assetRegistrationId) ?? null : null;
   }
 
-  /** Loads every asset's criticality for the list (each file is fetched once and cached). */
+  /** Loads the current assessment of every asset for the list. */
   private loadList(): void {
-    Promise.all(
-      ASSET_RECORDS.map((asset) =>
-        loadAssetDetail(asset.tag).then((d) => (d ? { asset, crit: this.stateFor(asset.tag, d.criticality) } : null)),
-      ),
-    ).then((rows) => {
-      this.rows = rows.filter((r): r is ListRow => !!r);
-      this.listLoading = false;
-      for (const r of this.related) r.crit = CRITICALITY.get(r.asset.tag) ?? null;
+    this.listLoading = true;
+    this.listError = '';
+    this.api.getList().subscribe({
+      next: (rows) => {
+        this.setRows(rows);
+        this.listLoading = false;
+      },
+      error: (err) => {
+        this.listLoading = false;
+        this.listError = apiErrorMessage(err, 'Could not load the asset criticality list.');
+      },
     });
+  }
+
+  private setRows(rows: ListRow[]): void {
+    this.rows = rows;
+    this.categories = [...new Set(rows.map((r) => r.category).filter(Boolean))].sort();
+    this.sites = [...new Set(rows.map((r) => r.location).filter(Boolean))].sort();
+    for (const r of this.related) r.crit = this.rowFor(r.assetRegistrationId);
+  }
+
+  private get currentUser(): string {
+    return this.auth.getUserEmail() ?? '';
   }
 
   // ===== Header helpers =====
-
-  /** Open assessment of this asset (draft or waiting for approval); the current criticality stays until it is approved. */
-  open: CriticalityAssessment | null = null;
-
-  readonly statusText = statusText;
 
   get headerLevel(): CriticalityLevel {
     return this.crit?.level ?? this.asset.criticality;
@@ -389,52 +412,72 @@ export class AssetCriticality implements OnDestroy {
   // ===== Mitigation / history / related =====
 
   get openMitigations(): number {
-    return this.crit?.mitigations.filter((m) => m.status !== 'Completed').length ?? 0;
+    return this.crit?.mitigations.filter((m) => m.status !== 'Completed' && m.status !== 'Cancelled').length ?? 0;
   }
 
   mitigationTone(status: MitigationStatus): string {
-    return status === 'Completed' ? 'good' : status === 'In Progress' ? 'warn' : 'serious';
+    return status === 'Completed' ? 'good' : status === 'Cancelled' ? 'muted' : status === 'In Progress' ? 'warn' : 'serious';
   }
 
-  setMitigationStatus(m: Mitigation, status: MitigationStatus): void {
+  setMitigationStatus(m: MitigationAction, status: MitigationStatus): void {
+    const previous = m.status;
     m.status = status;
-    this.showToast(`"${m.action}" marked ${status}.`);
+    this.api.setMitigationStatus(m.id, status).subscribe({
+      next: (saved) => {
+        Object.assign(m, saved);
+        this.showToast(`"${m.action}" marked ${status}.`);
+      },
+      error: (err) => {
+        m.status = previous;
+        this.showToast(apiErrorMessage(err, 'The status could not be changed.'));
+      },
+    });
   }
 
   openMitigation(): void {
     this.closeMenus();
     this.formError = '';
-    const next = this.crit ? LEVELS[Math.min(LEVELS.length - 1, LEVELS.indexOf(this.crit.level) + 1)] : 'Low';
-    this.mitigationForm = { action: '', owner: CURRENT_USER, dueDate: addMonths(this.today, 1), status: 'Open', reducesTo: next };
+    this.mitigationForm = { action: '', owner: this.currentUser, dueDate: addMonths(this.today, 1), status: null, reducesTo: null };
   }
 
   saveMitigation(): void {
     const f = this.mitigationForm;
-    if (!f || !this.crit) return;
+    const crit = this.crit;
+    if (!f || !crit || this.saving) return;
     if (!f.action.trim() || !f.owner.trim() || !f.dueDate) {
       this.formError = 'Enter the action, owner and due date.';
       return;
     }
-    const id = Math.max(0, ...this.crit.mitigations.map((m) => m.id)) + 1;
-    this.crit.mitigations = [...this.crit.mitigations, { ...f, id, action: f.action.trim(), owner: f.owner.trim() }];
-    this.mitigationForm = null;
-    this.showToast('Mitigation action added.');
+    if (!f.status || !f.reducesTo) {
+      this.formError = 'Select the status and expected criticality.';
+      return;
+    }
+    this.saving = true;
+    this.formError = '';
+    this.api.createMitigation(this.assetId, { ...f, status: f.status, reducesTo: f.reducesTo }).subscribe({
+      next: (action) => {
+        this.saving = false;
+        crit.mitigations = [...crit.mitigations, action];
+        this.mitigationForm = null;
+        this.showToast('Mitigation action added.');
+      },
+      error: (err) => {
+        this.saving = false;
+        this.formError = apiErrorMessage(err, 'The mitigation action could not be added.');
+      },
+    });
   }
 
   viewAsset(tag: string, assess = false): void {
     this.closeMenus();
-    if (assess) {
-      this.reassess(tag);
-      return;
-    }
-    this.router.navigate(['/assets/criticality/asset', tag]).then(() => window.scrollTo({ top: 0, behavior: 'smooth' }));
-  }
-
-  /** New Assessment form for the asset, or its open assessment when there is one (one open assessment per asset). */
-  reassess(tag: string): void {
-    const open = this.critApi.openFor(tag);
-    if (open) this.router.navigate(['/assets/criticality/assessment', open.id]);
-    else this.router.navigate(['/assets/criticality/new'], { queryParams: { asset: tag } });
+    if (assess) this.assessOnLoad = tag;
+    this.router.navigate(['/assets/criticality/asset', tag]).then(() => {
+      if (tag === this.asset.tag && assess && !this.loading) {
+        this.assessOnLoad = null;
+        this.openAssessment();
+      }
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    });
   }
 
   // ===== Assessment =====
@@ -442,41 +485,20 @@ export class AssetCriticality implements OnDestroy {
   /** Assess / Re-assess opens the assessment form (Draft -> Submit -> Approve); nothing is saved on this page. */
   openAssessment(): void {
     this.closeMenus();
-    this.reassess(this.record.tag);
-  }
-
-  // ===== Additional information =====
-
-  openInfoEdit(): void {
-    this.closeMenus();
-    if (!this.crit) return;
-    this.formError = '';
-    const { method, reviewFrequency, validUntil, nextReview, assessedBy, approvedBy, department, assetGroup, remarks } = this.crit;
-    this.infoForm = { method, reviewFrequency, validUntil, nextReview, assessedBy, approvedBy, department, assetGroup, remarks };
-  }
-
-  saveInfo(): void {
-    const f = this.infoForm;
-    if (!f || !this.crit) return;
-    if (!f.validUntil || !f.assessedBy.trim() || !f.approvedBy.trim()) {
-      this.formError = 'Enter valid until, assessed by and approved by.';
-      return;
-    }
-    Object.assign(this.crit, { ...f, assessedBy: f.assessedBy.trim(), approvedBy: f.approvedBy.trim(), remarks: f.remarks.trim() });
-    this.infoForm = null;
-    this.showToast('Additional information saved.');
+    if (!this.assetId || this.notFound) return;
+    this.router.navigate(['/assets/criticality/assess', this.assetId]);
   }
 
   // ===== Asset Criticality List =====
 
   get filtered(): ListRow[] {
     const q = this.search.trim().toLowerCase();
-    return this.siteScope.filter(this.rows, (r) => r.asset.site).filter(
+    return this.rows.filter(
       (r) =>
-        (!this.categoryFilter || r.asset.category === this.categoryFilter) &&
-        (!this.siteFilter || r.asset.site === this.siteFilter) &&
-        (!this.levelFilter || r.crit.level === this.levelFilter) &&
-        (!q || [r.asset.tag, r.asset.name, r.asset.category, assetLocation(r.asset)].some((v) => v.toLowerCase().includes(q))),
+        (!this.categoryFilter || r.category === this.categoryFilter) &&
+        (!this.siteFilter || r.location === this.siteFilter) &&
+        (!this.levelFilter || r.level === this.levelFilter) &&
+        (!q || [r.tag, r.name, r.category, r.location].some((v) => v.toLowerCase().includes(q))),
     );
   }
 
@@ -512,20 +534,12 @@ export class AssetCriticality implements OnDestroy {
     this.page = Math.min(Math.max(1, page), this.pageCount);
   }
 
-  location(a: AssetRecord): string {
-    return assetLocation(a);
-  }
-
-  condition(a: AssetRecord): string {
-    return assetCondition(a);
-  }
-
   get allChecked(): boolean {
-    return this.pageRows.length > 0 && this.pageRows.every((r) => this.checked.has(r.asset.tag));
+    return this.pageRows.length > 0 && this.pageRows.every((r) => this.checked.has(r.tag));
   }
 
   toggleAll(on: boolean): void {
-    this.pageRows.forEach((r) => (on ? this.checked.add(r.asset.tag) : this.checked.delete(r.asset.tag)));
+    this.pageRows.forEach((r) => (on ? this.checked.add(r.tag) : this.checked.delete(r.tag)));
   }
 
   toggleRow(tag: string, on: boolean): void {
@@ -560,25 +574,26 @@ export class AssetCriticality implements OnDestroy {
     rows: () => (this.checked.size ? this.filtered.filter((r) => this.checked.has(r.tag)) : this.filtered),
   });
 
-  exportList(): void {
-    this.closeMenus();
-    const rows = this.checked.size ? this.filtered.filter((r) => this.checked.has(r.asset.tag)) : this.filtered;
-    const lines = [
-      ['Asset ID', 'Asset Name', 'Category', 'Location', 'Criticality Level', 'Criticality Score', 'Assessment Date', 'Next Review', 'Status'],
-      ...rows.map((r) => [r.asset.tag, r.asset.name, r.asset.category, assetLocation(r.asset), r.crit.level, r.crit.score, r.crit.assessmentDate, r.crit.nextReview, r.asset.status]),
-    ];
-    this.download(lines, 'asset_criticality_list.csv');
-  }
-
-  private download(lines: (string | number)[][], name: string): void {
-    const csv = lines.map((l) => l.map((v) => `"${String(v).replace(/"/g, '""')}"`).join(',')).join('\r\n');
-    const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }));
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = name;
-    a.click();
-    URL.revokeObjectURL(url);
-  }
+  /** The selected asset's assessment (criteria table). */
+  exportRequest = (): ExportRequest => {
+    return {
+      title: `Criticality Assessment - ${this.asset.tag}`,
+      fileBase: `${this.asset.tag}-criticality`,
+      columns: [
+        { label: 'Criteria', key: 'name', width: 2 }, { label: 'Weight (%)', key: 'weight', align: 'right' }, { label: 'Score (1-5)', key: 'score', align: 'right' },
+        { label: 'Weighted Score', key: 'weighted', align: 'right' }, { label: 'Justification', key: 'justification', width: 3 },
+      ],
+      filters: { Asset: `${this.asset.name} (${this.asset.tag})` },
+      rows: () => {
+        const c = this.crit;
+        if (!c) return [];
+        return [
+          ...c.criteria.map((x) => ({ name: x.name, weight: x.weight, score: x.score, weighted: weighted(x).toFixed(1), justification: x.justification })),
+          { name: 'Total', weight: this.totalWeight, score: '', weighted: c.score.toFixed(1), justification: c.level },
+        ];
+      },
+    };
+  };
 
   print(): void {
     this.closeMenus();
@@ -602,7 +617,7 @@ export class AssetCriticality implements OnDestroy {
   @HostListener('document:keydown.escape')
   onEscape(): void {
     this.closeMenus();
-    this.infoForm = this.mitigationForm = null;
+    this.assessForm = this.infoForm = this.mitigationForm = null;
   }
 
   tabClick(tab: AssetTabLink): void {

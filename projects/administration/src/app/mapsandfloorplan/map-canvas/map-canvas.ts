@@ -151,7 +151,7 @@ const darkenHex = (c: string, f = 0.7): string => {
       font-weight: 600;
       cursor: pointer;
     }
-    .mfp-draw-btn--primary { border-color: transparent; background: #4f2bd8; color: #fff; }
+    .mfp-draw-btn--primary { border-color: transparent; background: linear-gradient(90deg, #4c1d95, #6d28d9); color: #fff; }
     .mfp-marker, .mfp-pin { background: none; border: 0; }
     .mfp-marker__wrap { display: flex; flex-direction: column; align-items: center; gap: 2px; transform: translate(-50%, -15px); width: max-content; margin-left: 15px; }
     .mfp-marker__dot {

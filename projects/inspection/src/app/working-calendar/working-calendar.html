@@ -1,207 +1,176 @@
 <section class="ip-page">
-  <nav class="breadcrumb" aria-label="Breadcrumb">
-    <a routerLink="/inspection/overview">Inspection</a><span class="crumb-sep" aria-hidden="true">›</span><span class="current">Holiday &amp; Working Calendar</span>
-  </nav>
-
-  <header class="page-head head-top">
-    <span class="head-ic"><lucide-icon [img]="icons.CalendarDays" [size]="26"></lucide-icon></span>
+  <div class="page-head">
     <div class="grow">
-      <h1>Inspection – Holiday &amp; Working Calendar</h1>
-      <p class="subtitle">Configure working days, holidays, and inspection scheduling calendar.</p>
+      <nav class="breadcrumb" aria-label="Breadcrumb">
+        <a routerLink="/inspection/overview">Inspection</a><span class="crumb-sep" aria-hidden="true">›</span><span>Configuration</span><span class="crumb-sep" aria-hidden="true">›</span>
+        <span class="current">Holiday &amp; Working Calendar</span>
+      </nav>
+      <h1>Holiday &amp; Working Calendar</h1>
+      <p class="subtitle">Define working days, shifts and exceptions for inspection scheduling.</p>
     </div>
     <div class="head-actions">
-      <input #csv type="file" accept=".csv,text/csv" hidden (change)="importHolidays(csv)" />
-      <button type="button" class="btn btn-primary" [disabled]="!cal()" (click)="openHoliday()"><lucide-icon [img]="icons.Plus" [size]="18"></lucide-icon>Add Holiday</button>
-      <button type="button" class="btn btn-accent-outline" [disabled]="!cal()" (click)="setSchedule()"><lucide-icon [img]="icons.Plus" [size]="18"></lucide-icon>Set Working Schedule</button>
-      <button type="button" class="btn btn-outline" [disabled]="!cal()" (click)="openSettings()"><lucide-icon [img]="icons.Settings" [size]="17"></lucide-icon>Settings</button>
+      <input #csv type="file" accept=".csv,text/csv" hidden (change)="importHolidays($event)" />
+      <button type="button" class="btn btn-accent-outline" [disabled]="!draft" (click)="csv.click()" title="CSV with columns: date, description">
+        <lucide-icon [img]="icons.Upload" [size]="17"></lucide-icon>Import Holidays
+      </button>
+      <button type="button" class="btn btn-primary" [disabled]="!draft" (click)="openException()">
+        <lucide-icon [img]="icons.Plus" [size]="18"></lucide-icon>Add Exception
+      </button>
     </div>
-  </header>
+  </div>
 
-  @if (store.error(); as err) { <div class="alert">{{ err }}</div> }
+  @if (store.error(); as err) {
+    <div class="alert">{{ err }}</div>
+  }
   @if (store.loading()) {
     <div class="card empty">Loading calendars…</div>
-  } @else if (!cal()) {
-    <div class="card empty">No working schedules configured yet. <button type="button" class="link" (click)="newSchedule()">Create one</button></div>
+  } @else if (!draft) {
+    <div class="card empty">No working calendars configured yet.</div>
   }
 
-  @if (cal(); as c) {
-    <div class="card tabs-card">
-      <div class="tabs" role="tablist">
-        <button type="button" role="tab" class="tab" [class.on]="tab() === 'calendar'" (click)="tab.set('calendar')"><lucide-icon [img]="icons.CalendarDays" [size]="18"></lucide-icon>Calendar</button>
-        <button type="button" role="tab" class="tab" [class.on]="tab() === 'holidays'" (click)="tab.set('holidays')"><lucide-icon [img]="icons.TreePalm" [size]="18"></lucide-icon>Holidays ({{ holidays().length }})</button>
-        <button type="button" role="tab" class="tab" [class.on]="tab() === 'schedule'" (click)="tab.set('schedule')"><lucide-icon [img]="icons.Clock" [size]="18"></lucide-icon>Working Schedule</button>
+  @if (draft; as d) {
+    @let aff = affected(d);
+    <div class="split-3">
+      <!-- ===== Settings ===== -->
+      <div class="card">
+        <div class="card-head"><h2>Calendar Settings</h2></div>
+        <div class="card-body stack">
+          @if (store.items().length > 1) {
+            <label class="field"><span class="field-label">Calendar</span>
+              <select class="control" [ngModel]="d.id" (ngModelChange)="switchTo($event)">
+                <option value="" disabled>Select Calendar</option>
+                @for (c of store.items(); track c.id) { <option [value]="c.id">{{ c.calendarName }}</option> }
+              </select></label>
+          }
+          <label class="field"><span class="field-label">Calendar name</span>
+            <input class="control" [(ngModel)]="d.calendarName" (ngModelChange)="touch()" /></label>
+          <label class="field"><span class="field-label">Site</span>
+            <select class="control" [(ngModel)]="d.siteName" (ngModelChange)="touch()">
+              <option value="" disabled>Select Site</option>
+              @for (s of sites(); track s) { <option [value]="s">{{ s }}</option> }
+            </select></label>
+          <label class="field"><span class="field-label">Timezone</span>
+            <app-time-zone-select [(ngModel)]="d.timezone" name="timezone" (ngModelChange)="touch()" /></label>
+          <label class="field"><span class="field-label">Effective from</span>
+            <input class="control" type="date" [(ngModel)]="d.effectiveFrom" (ngModelChange)="touch()" /></label>
+
+          <h3 class="section-title week-title">Working Week</h3>
+          <div class="week">
+            @for (w of d.workingWeek; track w.day) {
+              <div class="wd" [class.off]="!w.working">
+                <label class="check"><input type="checkbox" [(ngModel)]="w.working" (ngModelChange)="touch()" [disabled]="!editHours" />{{ w.day }}</label>
+                @if (!w.working) {
+                  <span class="muted">Non-working</span>
+                } @else if (editHours) {
+                  <span class="times">
+                    <input class="control t" type="time" [(ngModel)]="w.start" (ngModelChange)="touch()" [attr.aria-label]="w.day + ' start'" />
+                    <input class="control t" type="time" [(ngModel)]="w.end" (ngModelChange)="touch()" [attr.aria-label]="w.day + ' end'" />
+                  </span>
+                } @else {
+                  <span>{{ w.start }} – {{ w.end }}</span>
+                }
+              </div>
+            }
+          </div>
+          <span class="field-hint">Organization-specific schedule.</span>
+          <label class="field brk"><span class="field-label">Break period</span>
+            <input class="control" [(ngModel)]="d.breakPeriod" (ngModelChange)="touch()" [readonly]="!editHours" placeholder="12:00 – 13:00" /></label>
+          <button type="button" class="btn btn-accent-outline" (click)="editHours = !editHours">
+            <lucide-icon [img]="icons.Pencil" [size]="15"></lucide-icon>{{ editHours ? 'Done Editing Hours' : 'Edit Working Hours' }}
+          </button>
+        </div>
       </div>
-    </div>
 
-    <div class="wc-grid" [attr.data-tab]="tab()">
-      <!-- ===== Calendar ===== -->
-      @if (tab() === 'calendar') {
-        <div class="card cal-card">
-          <div class="cal-nav">
-            <button type="button" class="nav-btn" aria-label="Previous month" (click)="move(-1)"><lucide-icon [img]="icons.ChevronLeft" [size]="18"></lucide-icon></button>
-            <select class="control month-sel" [ngModel]="monthKey()" (ngModelChange)="pickMonth($event)" aria-label="Month">
-              @for (o of monthOptions(); track o.value) { <option [value]="o.value">{{ o.label }}</option> }
-            </select>
-            <button type="button" class="nav-btn" aria-label="Next month" (click)="move(1)"><lucide-icon [img]="icons.ChevronRight" [size]="18"></lucide-icon></button>
-            <button type="button" class="btn btn-accent-outline today-btn" (click)="goToday()">Today</button>
-          </div>
-          <div class="grid" role="grid">
-            @for (d of dows; track d) { <div class="dow">{{ d }}</div> }
-            @for (x of cells(); track x.key) {
-              <button type="button" class="cell" [class.out]="!x.inMonth" [class.wk]="x.weekend" [class.hol]="x.holiday" [class.oth]="x.other"
-                [class.today]="x.today" [class.sel]="x.key === picked()" [attr.title]="x.label || null" (click)="pick(x)">
-                {{ x.date }}
-                @if (x.holiday) { <lucide-icon class="cell-ic" [img]="icons.TreePalm" [size]="12"></lucide-icon> }
-              </button>
-            }
-          </div>
-          <div class="picked">{{ pickedInfo() }}</div>
-          <div class="legend">
-            <span><i class="sw sw-today"></i>Today</span>
-            <span><i class="sw sw-sel"></i>Selected Date</span>
-            <span><i class="sw sw-work"></i>Working Day</span>
-            <span><i class="sw sw-wk"></i>Weekend (Non-working)</span>
-            <span><i class="sw sw-hol"></i>Holiday</span>
-          </div>
+      <!-- ===== Preview + exceptions ===== -->
+      <div class="card">
+        <div class="card-head"><h2>Calendar Preview</h2></div>
+        <div class="card-body">
+          <app-insp-calendar-month [calendar]="d" />
         </div>
-      }
-
-      <!-- ===== Holidays ===== -->
-      @if (tab() !== 'schedule') {
-        <div class="card hol-card">
-          <div class="card-head">
-            <h2 class="hd"><lucide-icon [img]="icons.TreePalm" [size]="22"></lucide-icon>Holidays ({{ holidays().length }}) – {{ year() }}</h2>
-            <span class="grow"></span>
-            <button type="button" class="btn btn-outline btn-sm" title="CSV with columns: date, description" (click)="csv.click()"><lucide-icon [img]="icons.Upload" [size]="14"></lucide-icon>Import</button>
-            <button type="button" class="btn btn-accent-outline btn-sm" (click)="openHoliday()"><lucide-icon [img]="icons.Plus" [size]="14"></lucide-icon>Add Holiday</button>
-          </div>
-          <div class="table-wrap">
-            <table class="table">
-              <thead><tr><th>Date</th><th>Holiday Name</th><th>Type</th><th class="th-act"></th></tr></thead>
-              <tbody>
-                @for (r of holidays(); track r.index) {
-                  <tr>
-                    <td class="nowrap">{{ fmtDate(r.ex.date) }}</td>
-                    <td>{{ r.ex.description }}@if (r.ex.duration !== 'Full day') { <span class="muted block">{{ r.ex.duration }}</span> }</td>
-                    <td>
-                      <span [class]="typePill(r.ex)">
-                        @if (isReligious(r.ex)) { <lucide-icon [img]="icons.MoonStar" [size]="14"></lucide-icon> }
-                        @else if (isNational(r.ex)) { <lucide-icon [img]="icons.Flag" [size]="14"></lucide-icon> }
-                        @else { <lucide-icon [img]="icons.CalendarDays" [size]="14"></lucide-icon> }
-                        {{ typeLabel(r.ex) }}
-                      </span>
-                    </td>
-                    <td class="row-act nowrap">
-                      @if (confirmDelete === r.index) {
-                        <button type="button" class="link c-bad" (click)="deleteHoliday(r.index)">Delete</button> ·
-                        <button type="button" class="link" (click)="confirmDelete = null">Keep</button>
-                      } @else {
-                        <button type="button" class="icon-btn" aria-label="Edit holiday" (click)="openHoliday(r.index)"><lucide-icon [img]="icons.Pencil" [size]="14"></lucide-icon></button>
-                        <button type="button" class="icon-btn" aria-label="Delete holiday" (click)="confirmDelete = r.index"><lucide-icon [img]="icons.Trash2" [size]="14"></lucide-icon></button>
-                      }
-                    </td>
-                  </tr>
-                } @empty {
-                  <tr><td colspan="4" class="empty">No holidays in {{ year() }}. Add one or import a CSV.</td></tr>
-                }
-              </tbody>
-            </table>
-          </div>
+        <div class="card-head ex-head">
+          <h3 class="section-title">Calendar Exceptions</h3>
+          <span class="muted grow">Site-specific exceptions and holidays.</span>
+          <button type="button" class="btn btn-outline btn-sm" (click)="openException()"><lucide-icon [img]="icons.Plus" [size]="14"></lucide-icon>Add</button>
         </div>
-      }
+        <div class="table-wrap">
+          <table class="table">
+            <thead><tr><th>Date</th><th>Description</th><th>Time / Duration</th><th>Type</th><th>Actions</th></tr></thead>
+            <tbody>
+              @for (row of sortedExceptions(d); track row.index) {
+                <tr>
+                  <td class="nowrap">{{ fmtDate(row.ex.date) }}</td>
+                  <td>{{ row.ex.description }}</td>
+                  <td class="nowrap">{{ row.ex.duration }}</td>
+                  <td><span [class]="typePill(row.ex.type)">{{ row.ex.type }}</span></td>
+                  <td class="nowrap">
+                    @if (confirmDelete === row.index) {
+                      <button type="button" class="link c-bad" (click)="deleteException(row.index)">Delete</button> ·
+                      <button type="button" class="link" (click)="confirmDelete = null">Keep</button>
+                    } @else {
+                      <button type="button" class="icon-btn" aria-label="Edit exception" (click)="openException(row.index)"><lucide-icon [img]="icons.Pencil" [size]="15"></lucide-icon></button>
+                      <button type="button" class="icon-btn" aria-label="Delete exception" (click)="confirmDelete = row.index"><lucide-icon [img]="icons.Trash2" [size]="15"></lucide-icon></button>
+                    }
+                  </td>
+                </tr>
+              } @empty {
+                <tr><td colspan="5" class="empty">No exceptions. Add one or import holidays.</td></tr>
+              }
+            </tbody>
+          </table>
+        </div>
+        <div class="pad"></div>
+      </div>
 
-      <!-- ===== Working schedule ===== -->
-      @if (tab() !== 'holidays') {
-        <div class="card sch-card">
-          <div class="card-head">
-            <h2 class="hd"><lucide-icon [img]="icons.Clock" [size]="22"></lucide-icon>Working Schedule</h2>
-            <span class="grow"></span>
-            @if (schedule) {
-              <button type="button" class="btn btn-outline btn-sm" (click)="schedule = null">Cancel</button>
-              <button type="button" class="btn btn-primary btn-sm" [disabled]="saving" (click)="saveSchedule()">Save</button>
-            } @else {
-              <button type="button" class="btn btn-accent-outline btn-sm" (click)="startSchedule()"><lucide-icon [img]="icons.Pencil" [size]="14"></lucide-icon>Edit</button>
-            }
-          </div>
+      <!-- ===== Rules + impact ===== -->
+      <div class="col">
+        <div class="card">
+          <div class="card-head"><h2>Scheduling Rules</h2></div>
           <div class="card-body stack">
-            <div class="field"><span class="field-label">Schedule Name</span>
-              @if (schedule; as s) {
-                <input class="control" [(ngModel)]="s.name" aria-label="Schedule name" />
-              } @else {
-                <span class="name-row">
-                  <select class="control" [ngModel]="c.id" (ngModelChange)="switchTo($event)" aria-label="Schedule">
-                    @for (x of store.items(); track x.id) { <option [value]="x.id">{{ x.calendarName }}</option> }
-                  </select>
-                  <button type="button" class="icon-btn" title="New working schedule" aria-label="New working schedule" (click)="newSchedule()"><lucide-icon [img]="icons.Plus" [size]="16"></lucide-icon></button>
-                </span>
-              }
-            </div>
-
-            <div class="field"><span class="field-label">Working Days</span>
-              <div class="days">
-                @for (d of weekDays; track d; let i = $index) {
-                  @if (schedule) {
-                    <label class="check"><input type="checkbox" [checked]="isDay(d)" (change)="toggleDay(d, $any($event.target).checked)" />{{ shortDays[i] }}</label>
-                  } @else {
-                    <label class="check"><input type="checkbox" [checked]="c.workingWeek[i]?.working" disabled />{{ shortDays[i] }}</label>
-                  }
-                }
-              </div>
-            </div>
-
-            <div class="field"><span class="field-label">Working Hours</span>
-              <div class="pair">
-                <label class="tm"><span class="muted">From</span>
-                  @if (schedule; as s) { <input class="control" type="time" [(ngModel)]="s.start" /> }
-                  @else { <input class="control" type="time" [value]="c.workingWeek[0]?.start || '08:00'" disabled /> }</label>
-                <label class="tm"><span class="muted">To</span>
-                  @if (schedule; as s) { <input class="control" type="time" [(ngModel)]="s.end" /> }
-                  @else { <input class="control" type="time" [value]="c.workingWeek[0]?.end || '17:00'" disabled /> }</label>
-              </div>
-            </div>
-
-            <div class="field"><span class="field-label">Break Time</span>
-              <div class="pair">
-                <label class="tm"><span class="muted">From</span>
-                  @if (schedule; as s) { <input class="control" type="time" [(ngModel)]="s.breakStart" /> }
-                  @else { <input class="control" type="time" [value]="breakOf(c)[0]" disabled /> }</label>
-                <label class="tm"><span class="muted">To</span>
-                  @if (schedule; as s) { <input class="control" type="time" [(ngModel)]="s.breakEnd" /> }
-                  @else { <input class="control" type="time" [value]="breakOf(c)[1]" disabled /> }</label>
-              </div>
-            </div>
-
-            <label class="field"><span class="field-label">Applies To</span>
-              @if (schedule; as s) {
-                <select class="control" [(ngModel)]="s.appliesTo">
-                  @for (o of appliesOptions(); track o) { <option [value]="o">{{ o }}</option> }
-                </select>
-              } @else {
-                <select class="control" disabled><option>{{ c.appliesTo || 'All Inspections' }}</option></select>
-              }
-            </label>
+            <label class="field"><span class="field-label">If inspection falls on non-working day</span>
+              <select class="control" [(ngModel)]="d.nonWorkingDayRule" (ngModelChange)="touch()">
+                <option value="" disabled>Select Non Working Day Rule</option>
+                @for (r of rules; track r) { <option [value]="r">{{ r }}</option> }
+              </select></label>
+            <label class="field"><span class="field-label">Due-date calculation</span>
+              <select class="control" [(ngModel)]="d.dueDateCalculation" (ngModelChange)="touch()">
+                <option value="" disabled>Select Due-date Calculation</option>
+                @for (r of dueCalcs; track r) { <option [value]="r">{{ r }}</option> }
+              </select></label>
+            <label class="field"><span class="field-label">SLA calendar</span>
+              <select class="control" [(ngModel)]="d.slaCalendar" (ngModelChange)="touch()">
+                <option value="" disabled>Select SLA Calendar</option>
+                @for (r of slaOptions(d); track r) { <option [value]="r">{{ r }}</option> }
+              </select></label>
+            <div class="tg"><span>Skip holidays</span><label class="toggle"><input type="checkbox" [(ngModel)]="d.skipHolidays" (ngModelChange)="touch()" /><span></span></label></div>
+            <div class="tg"><span>Respect inspector shift</span><label class="toggle"><input type="checkbox" [(ngModel)]="d.respectInspectorShift" (ngModelChange)="touch()" /><span></span></label></div>
+            <div class="tg"><span>Allow manual override</span><label class="toggle"><input type="checkbox" [(ngModel)]="d.allowManualOverride" (ngModelChange)="touch()" /><span></span></label></div>
           </div>
         </div>
-      }
 
-      @if (tab() === 'schedule') {
-        <div class="card imp-card">
+        <div class="card">
           <div class="card-head"><h2>Impact Preview</h2></div>
           <div class="card-body stack">
-            @if (affected()[0]; as first) {
+            @if (aff[0]; as first) {
               <div class="impact">
                 <div><span class="muted">Inspection due</span><b>{{ first.due }}</b></div>
                 <lucide-icon [img]="icons.ArrowRight" [size]="20"></lucide-icon>
                 <div><span class="muted">Rescheduled to</span><b class="c-accent">{{ first.moved }}</b></div>
               </div>
               <div class="note"><lucide-icon [img]="icons.Info" [size]="16"></lucide-icon>
-                <span>{{ first.inspection.inspectionCode }} · Reason: {{ first.reason }}.<br />{{ affected().length }} upcoming inspection{{ affected().length === 1 ? '' : 's' }} affected.</span></div>
-              <button type="button" class="link" (click)="showAffected.set(!showAffected())">{{ showAffected() ? 'Hide' : 'Review' }} affected inspections</button>
-              @if (showAffected()) {
+                <span>{{ first.inspection.inspectionCode }} · Reason: {{ first.reason }}.<br />
+                  {{ aff.length }} upcoming inspection{{ aff.length === 1 ? '' : 's' }} affected.</span></div>
+              <button type="button" class="link" (click)="showAffected = !showAffected">
+                {{ showAffected ? 'Hide affected inspections' : 'Review affected inspections' }}
+                <lucide-icon [img]="showAffected ? icons.ChevronUp : icons.ChevronDown" [size]="15"></lucide-icon>
+              </button>
+              @if (showAffected) {
                 <ul class="aff">
-                  @for (a of affected(); track a.inspection.id) {
-                    <li><a class="link" routerLink="/inspection/execution" [queryParams]="{ code: a.inspection.inspectionCode }">{{ a.inspection.inspectionCode }}</a>
-                      <span class="grow">{{ a.inspection.title }}</span><span class="muted nowrap">{{ a.due }} → {{ a.moved }}</span></li>
+                  @for (a of aff; track a.inspection.id) {
+                    <li>
+                      <a class="link" routerLink="/inspection/execution" [queryParams]="{ code: a.inspection.inspectionCode }">{{ a.inspection.inspectionCode }}</a>
+                      <span class="grow">{{ a.inspection.title }}</span>
+                      <span class="muted nowrap">{{ a.due }} → {{ a.moved }}</span>
+                    </li>
                   }
                 </ul>
               }
@@ -209,41 +178,45 @@
               <div class="note"><lucide-icon [img]="icons.Info" [size]="16"></lucide-icon>
                 <span>{{ api.inspections.loading() ? 'Checking upcoming inspections…' : 'No upcoming inspections are affected.' }}</span></div>
             }
-            <div class="assigned">
-              <span><b>{{ c.assignedPlans }}</b> <span class="muted">Inspection plans</span></span>
-              <span><b>{{ c.assignedInspectors }}</b> <span class="muted">Inspectors</span></span>
-              <span><b>{{ c.assignedSites }}</b> <span class="muted">Sites</span></span>
-            </div>
           </div>
         </div>
-      }
+      </div>
     </div>
 
-    <div class="card how">
-      <span class="how-t"><lucide-icon [img]="icons.Info" [size]="22"></lucide-icon>How It Works</span>
-      <span class="how-i"><lucide-icon [img]="icons.CircleCheck" [size]="16"></lucide-icon>Holidays are excluded from inspection scheduling.</span>
-      <span class="how-i"><lucide-icon [img]="icons.CircleCheck" [size]="16"></lucide-icon>Working days and hours are used to plan and assign inspections.</span>
-      <span class="how-i"><lucide-icon [img]="icons.CircleCheck" [size]="16"></lucide-icon>Multiple working schedules can be created (e.g., Admin, Plant, Shift).</span>
+    <div class="card assigned">
+      <h2>Assigned To <lucide-icon [img]="icons.Info" [size]="15" title="Plans, inspectors and sites scheduled with this calendar"></lucide-icon></h2>
+      <div class="as"><span class="as-ic"><lucide-icon [img]="icons.FileText" [size]="20"></lucide-icon></span><span><span class="muted">Inspection Plans</span><b>{{ d.assignedPlans }}</b></span></div>
+      <div class="as"><span class="as-ic"><lucide-icon [img]="icons.User" [size]="20"></lucide-icon></span><span><span class="muted">Inspectors</span><b>{{ d.assignedInspectors }}</b></span></div>
+      <div class="as"><span class="as-ic"><lucide-icon [img]="icons.MapPin" [size]="20"></lucide-icon></span><span><span class="muted">Sites</span><b>{{ d.assignedSites }}</b></span></div>
+      <a class="link" routerLink="/inspection/plans-schedules">Manage assignments <lucide-icon [img]="icons.ArrowRight" [size]="15"></lucide-icon></a>
+    </div>
+
+    <div class="footer-bar">
+      <lucide-icon [img]="icons.Info" [size]="16"></lucide-icon>
+      <span class="grow">Changes apply to future scheduling. Existing bookings require review.
+        @if (dirty) { <b class="c-warn"> · Unsaved changes</b> }</span>
+      <button type="button" class="btn btn-outline" (click)="cancel()" [disabled]="!dirty">Cancel</button>
+      <button type="button" class="btn btn-primary" (click)="save()" [disabled]="saving || !dirty">{{ saving ? 'Saving…' : 'Save Calendar' }}</button>
     </div>
   }
 
-  <!-- ===== Holiday drawer ===== -->
   @if (form; as f) {
     <div class="backdrop" (click)="form = null"></div>
-    <aside class="drawer" role="dialog" aria-modal="true" aria-label="Holiday">
+    <aside class="drawer" role="dialog" aria-modal="true" aria-label="Calendar exception">
       <div class="drawer-head">
-        <h2 class="grow">{{ f.index === null ? 'Add Holiday' : 'Edit Holiday' }}</h2>
+        <h2 class="grow">{{ f.index === null ? 'Add Exception' : 'Edit Exception' }}</h2>
         <button type="button" class="icon-btn" aria-label="Close" (click)="form = null"><lucide-icon [img]="icons.X" [size]="18"></lucide-icon></button>
       </div>
       <div class="drawer-body">
-        <label class="field"><span class="field-label">Date <span class="req">*</span></span><input class="control" type="date" [(ngModel)]="f.date" /></label>
-        <label class="field"><span class="field-label">Holiday Name <span class="req">*</span></span><input class="control" [(ngModel)]="f.description" placeholder="e.g. Republic Day" /></label>
-        <label class="field"><span class="field-label">Entry Type</span>
-          <select class="control" [(ngModel)]="f.type">@for (t of exceptionTypes; track t) { <option [value]="t">{{ t }}</option> }</select></label>
-        @if (f.type === 'Holiday') {
-          <label class="field"><span class="field-label">Category</span>
-            <select class="control" [(ngModel)]="f.category">@for (t of categories; track t) { <option [value]="t">{{ t }}</option> }</select></label>
-        }
+        <label class="field"><span class="field-label">Date <span class="req">*</span></span>
+          <input class="control" type="date" [(ngModel)]="f.date" /></label>
+        <label class="field"><span class="field-label">Description <span class="req">*</span></span>
+          <input class="control" [(ngModel)]="f.description" placeholder="e.g. National Day" /></label>
+        <label class="field"><span class="field-label">Type</span>
+          <select class="control" [(ngModel)]="f.type">
+            <option value="" disabled>Select Type</option>
+            @for (t of exceptionTypes; track t) { <option [value]="t">{{ t }}</option> }
+          </select></label>
         <label class="check"><input type="checkbox" [(ngModel)]="f.fullDay" />Full day</label>
         @if (!f.fullDay) {
           <div class="form-grid">
@@ -252,45 +225,17 @@
           </div>
         }
         <div class="note"><lucide-icon [img]="icons.Info" [size]="16"></lucide-icon>
-          <span>Holidays and site exceptions close the day; a working override opens a normally non-working day.</span></div>
+          <span>Holidays and site exceptions close the day; working overrides open a normally non-working day.</span></div>
       </div>
       <div class="drawer-foot">
         <button type="button" class="btn btn-outline" (click)="form = null">Cancel</button>
-        <button type="button" class="btn btn-primary" [disabled]="!f.date || !f.description.trim() || saving" (click)="saveHoliday()">{{ f.index === null ? 'Add Holiday' : 'Update Holiday' }}</button>
+        <button type="button" class="btn btn-primary" [disabled]="!f.date || !f.description.trim() || !f.type" (click)="saveException()">
+          {{ f.index === null ? 'Add Exception' : 'Update Exception' }}</button>
       </div>
     </aside>
   }
 
-  <!-- ===== Settings drawer ===== -->
-  @if (rulesForm; as r) {
-    <div class="backdrop" (click)="rulesForm = null"></div>
-    <aside class="drawer" role="dialog" aria-modal="true" aria-label="Scheduling settings">
-      <div class="drawer-head">
-        <h2 class="grow">Scheduling Settings</h2>
-        <button type="button" class="icon-btn" aria-label="Close" (click)="rulesForm = null"><lucide-icon [img]="icons.X" [size]="18"></lucide-icon></button>
-      </div>
-      <div class="drawer-body">
-        <label class="field"><span class="field-label">Site</span>
-          <select class="control" [(ngModel)]="r.siteName"><option value="">All sites</option>@for (s of sites(); track s) { <option [value]="s">{{ s }}</option> }</select></label>
-        <label class="field"><span class="field-label">Timezone</span>
-          <select class="control" [(ngModel)]="r.timezone">@for (t of timezones; track t) { <option [value]="t">{{ t }}</option> }</select></label>
-        <label class="field"><span class="field-label">Effective from</span><input class="control" type="date" [(ngModel)]="r.effectiveFrom" /></label>
-        <label class="field"><span class="field-label">If inspection falls on non-working day</span>
-          <select class="control" [(ngModel)]="r.nonWorkingDayRule">@for (x of rules; track x) { <option [value]="x">{{ x }}</option> }</select></label>
-        <label class="field"><span class="field-label">Due-date calculation</span>
-          <select class="control" [(ngModel)]="r.dueDateCalculation">@for (x of dueCalcs; track x) { <option [value]="x">{{ x }}</option> }</select></label>
-        <label class="field"><span class="field-label">SLA calendar</span>
-          <select class="control" [(ngModel)]="r.slaCalendar">@for (x of slaOptions(); track x) { <option [value]="x">{{ x }}</option> }</select></label>
-        <div class="tg"><span>Skip holidays</span><label class="toggle"><input type="checkbox" [(ngModel)]="r.skipHolidays" /><span></span></label></div>
-        <div class="tg"><span>Respect inspector shift</span><label class="toggle"><input type="checkbox" [(ngModel)]="r.respectInspectorShift" /><span></span></label></div>
-        <div class="tg"><span>Allow manual override</span><label class="toggle"><input type="checkbox" [(ngModel)]="r.allowManualOverride" /><span></span></label></div>
-      </div>
-      <div class="drawer-foot">
-        <button type="button" class="btn btn-outline" (click)="rulesForm = null">Cancel</button>
-        <button type="button" class="btn btn-primary" [disabled]="saving" (click)="saveSettings()">Save Settings</button>
-      </div>
-    </aside>
+  @if (toast(); as t) {
+    <div class="toast" role="status">{{ t }}</div>
   }
-
-  @if (toast(); as t) { <div class="toast" role="status">{{ t }}</div> }
 </section>

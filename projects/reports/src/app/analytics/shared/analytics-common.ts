@@ -1,5 +1,5 @@
-import { Directive, OnDestroy, effect, inject, untracked } from '@angular/core';
-import { DateScopeService, SAMPLE_ASSETS, SiteScopeService, mockOnly } from 'shared-ui';
+import { Directive, OnDestroy, inject } from '@angular/core';
+import { ExportFormat, ExportRequest, ExportService, PDF_LIMIT_MESSAGE, pushToast } from 'shared-ui';
 import { ADMIN_LOCATIONS, ADMIN_PEOPLE, CURRENT_USER, ORGANIZATIONS } from './admin-common';
 
 // Entity lists (organizations, locations, categories, people) and figures come from the APIs (not wired yet).
@@ -13,8 +13,8 @@ export const RA_ORGANIZATIONS = ['All organizations', ...ORGANIZATIONS];
 /** Sites used across Asset360 (same as Administration > Organization). */
 export const RA_LOCATIONS = ['All locations', ...ADMIN_LOCATIONS];
 
-/** Asset categories of the shared sample register (Master Data Management supplies them in api mode). */
-export const RA_CATEGORIES: string[] = mockOnly(() => [...new Set(SAMPLE_ASSETS.map((a) => a.category))].sort(), [] as string[]);
+/** Asset categories from Master Data Management. */
+export const RA_CATEGORIES: string[] = [];
 
 /** Reporting months for trend charts come with the API data. */
 export const RA_MONTHS: string[] = [];
@@ -22,10 +22,10 @@ export const RA_MONTH_LABELS: string[] = [];
 
 export const RA_PERIODS = ['Year to date', 'This month', 'Last quarter', 'Last 30 days', 'Last 12 months'];
 
-/** Amounts are reported in Indian Rupee (the group's base currency). */
-export const RA_CURRENCY = 'INR';
+/** Amounts are reported in UAE Dirham (the group's base currency). */
+export const RA_CURRENCY = 'AED';
 
-/** 1860000 → "INR 1.86M" */
+/** 1860000 → "AED 1.86M" */
 export function money(value: number, digits = 2): string {
   const abs = Math.abs(value);
   const sign = value < 0 ? '-' : '';
@@ -152,43 +152,12 @@ export abstract class AnalyticsPage implements OnDestroy {
   protected readonly exporter = bindExporter(inject(ExportService));
   readonly basePath = RA_BASE_PATH;
   organizations: string[] = RA_ORGANIZATIONS;
-  /** Site chosen in the header */
-  protected readonly siteScope = inject(SiteScopeService);
-  /** Date range chosen in the header (AnalyticsApiService limits the period to it; other pages filter their dated rows) */
-  protected readonly dateScope = inject(DateScopeService);
-  private allLocations: string[] = RA_LOCATIONS;
-  /** "Location" dropdown: its "All …" entry plus the locations within the header's site. */
-  get locations(): string[] {
-    return this.allLocations.filter((l) => /^all /i.test(l) || this.siteScope.matches(l));
-  }
-  set locations(list: string[]) {
-    this.allLocations = list;
-  }
+  locations: string[] = RA_LOCATIONS;
   readonly periods = RA_PERIODS;
   /** Filter values start empty ('' = no filter; an empty period reads as the default, Year to date). */
   period = '';
   organization = '';
   location = '';
-
-  constructor() {
-    // header site or date range changed: drop a location outside the site, then let the page reload / rebuild what it shows
-    let first = true;
-    effect(() => {
-      this.siteScope.selected();
-      this.dateScope.value();
-      if (first) {
-        first = false;
-        return;
-      }
-      untracked(() => {
-        if (this.location && !/^all /i.test(this.location) && !this.siteScope.matches(this.location)) this.location = '';
-        this.onSiteScopeChange();
-      });
-    });
-  }
-
-  /** Called when the header's site or date range changes. Pages that cache what they show rebuild it here; getter-based pages need nothing. */
-  protected onSiteScopeChange(): void {}
 
   /** Period used for captions and exports: the selected one, or the default when none is picked. */
   get periodLabel(): string {

@@ -85,7 +85,7 @@ export interface CustomReport extends ReportDefinition {
   module: string;
   status: ReportStatus;
   favourite: boolean;
-  /** ISO local date-time, Asia/Kolkata */
+  /** ISO local date-time, Asia/Dubai */
   updatedAt: string;
   visibility: ReportVisibility;
   schedule: string;

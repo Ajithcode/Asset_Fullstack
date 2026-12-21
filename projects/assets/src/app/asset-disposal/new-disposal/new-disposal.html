@@ -1,15 +1,14 @@
 <nav class="breadcrumb" aria-label="Breadcrumb">
-  <a routerLink="/assets/list">Assets</a><span class="sep" aria-hidden="true">›</span><a routerLink="/assets/disposal">Disposal</a><span class="sep" aria-hidden="true">›</span><span class="crumb-current">New Disposal Request</span>
+  <a routerLink="/assets/list">Assets</a><span class="sep" aria-hidden="true">›</span><a routerLink="/assets/disposal">Disposal</a><span class="sep" aria-hidden="true">›</span><span class="crumb-current">{{ requestId ? 'Edit Disposal Request' : 'New Disposal Request' }}</span>
 </nav>
 
 <section class="aa-page">
   <div class="card page-head">
     <span class="head-ic"><lucide-icon [img]="icons.Recycle" [size]="24"></lucide-icon></span>
     <div class="grow">
-      <h1>New Disposal Request</h1>
+      <h1>{{ requestNumber ? 'Edit Disposal Request · ' + requestNumber : 'New Disposal Request' }}</h1>
       <p>{{ step === 5 ? 'Review the details below and submit the disposal request.' : 'Create a disposal request for end-of-life or unwanted assets.' }}</p>
     </div>
-    <a *ngIf="fromLifecycle" class="btn btn-outline" routerLink="/assets/lifecycle" [queryParams]="handoffTag ? { tag: handoffTag } : {}"><lucide-icon [img]="icons.ArrowLeft" [size]="17"></lucide-icon>Back to Asset Lifecycle</a>
   </div>
 
   <ol class="card stepper stepper--5">
@@ -35,39 +34,15 @@
             <div class="form-grid">
               <label class="field"><span class="field-label">Request Title <em>*</em></span><input class="control" name="title" [(ngModel)]="title" placeholder="e.g. Disposal of Old Laptops - IT Dept" /></label>
               <label class="field"><span class="field-label">Request Date <em>*</em></span><input class="control" type="date" name="reqDate" [(ngModel)]="requestDate" /></label>
-              <label class="field"><span class="field-label">Requested By</span><select class="control" name="by" [(ngModel)]="requestedBy"><option *ngFor="let p of people" [value]="p">{{ p }}</option></select></label>
-              <label class="field"><span class="field-label">Reason for Disposal <em>*</em></span><select class="control" name="reason" [(ngModel)]="reason"><option *ngFor="let r of reasons" [value]="r">{{ r }}</option></select></label>
-              <label class="field"><span class="field-label">Disposal Category</span><select class="control" name="cat" [(ngModel)]="category"><option value="">Select category</option><option *ngFor="let c of categories" [value]="c">{{ c }}</option></select></label>
+              <label class="field"><span class="field-label">Requested By</span><select class="control" name="by" [(ngModel)]="requestedBy"><option value="" disabled>Select Requested By</option><option *ngFor="let p of people" [value]="p">{{ p }}</option></select></label>
+              <label class="field"><span class="field-label">Reason for Disposal <em>*</em></span><select class="control" name="reason" [(ngModel)]="reason"><option value="" disabled>Select Reason for Disposal</option><option *ngFor="let r of reasons" [value]="r">{{ r }}</option></select></label>
+              <label class="field"><span class="field-label">Disposal Category</span><select class="control" name="cat" [(ngModel)]="category"><option value="">Select Category</option><option *ngFor="let c of categories" [value]="c">{{ c }}</option></select></label>
               <label class="field"><span class="field-label">Priority</span>
                 <span class="nd-priority" [ngClass]="'nd-priority--' + priority.toLowerCase()">
-                  <select class="control" name="priority" [(ngModel)]="priority"><option *ngFor="let p of priorities" [value]="p">{{ p }}</option></select>
+                  <select class="control" name="priority" [(ngModel)]="priority"><option value="" disabled>Select Priority</option><option *ngFor="let p of priorities" [value]="p">{{ p }}</option></select>
                 </span>
               </label>
             </div>
-          </fieldset>
-          <!-- Read-only Asset Lifecycle information of the selected registered assets -->
-          <fieldset *ngFor="let c of lifecycleContexts" class="group">
-            <legend><lucide-icon [img]="icons.ShieldCheck" [size]="18"></lucide-icon>Lifecycle Context · {{ c.tag }}</legend>
-            <dl class="kv nd-kv">
-              <dt>Asset</dt><dd>{{ c.name }} ({{ c.tag }})</dd>
-              <dt>Category / Type</dt><dd>{{ c.category }} / {{ c.type }}</dd>
-              <dt>Lifecycle Stage</dt><dd>{{ c.stage }}</dd>
-              <dt>Operational Status / Condition</dt><dd>{{ c.status }} / {{ c.condition }}</dd>
-              <dt>Acquisition Date</dt><dd>{{ c.acquisitionDate ? (c.acquisitionDate | date: 'dd MMM yyyy') : '—' }}</dd>
-              <dt>Commissioning Date</dt><dd>{{ c.commissioningDate ? (c.commissioningDate | date: 'dd MMM yyyy') : '—' }}</dd>
-              <dt>Expected Useful Life</dt><dd><ng-container *ngIf="c.usefulLifeYears; else noLife">{{ c.usefulLifeYears }} years · {{ c.lifeUsed }}% used · planned replacement {{ c.plannedReplacement | date: 'dd MMM yyyy' }}</ng-container><ng-template #noLife>—</ng-template></dd>
-              <dt>Current Location</dt><dd>{{ c.location }}</dd>
-              <dt>Custodian</dt><dd>{{ c.custodian }}</dd>
-              <dt>Net Book Value (INR)</dt><dd>{{ c.bookValue | number: '1.2-2' }}</dd>
-              <dt>Before Closure</dt>
-              <dd>
-                <ul *ngIf="c.warnings.length; else noOpen">
-                  <li *ngFor="let w of c.warnings">{{ w }}</li>
-                </ul>
-                <ng-template #noOpen>No open work orders, contracts, dependencies or linked IoT tags.</ng-template>
-              </dd>
-            </dl>
-            <p *ngFor="let b of c.blockers" class="form-error" role="alert">{{ b }}</p>
           </fieldset>
           <fieldset class="group">
             <legend><lucide-icon [img]="icons.Pencil" [size]="18"></lucide-icon>Justification</legend>
@@ -87,15 +62,15 @@
 
           <div class="nd-filters">
             <label class="search nd-search"><lucide-icon [img]="icons.Search" [size]="16"></lucide-icon><input type="search" name="assetSearch" [(ngModel)]="assetSearch" (ngModelChange)="onFilter()" placeholder="Search assets by name, tag, serial number..." aria-label="Search assets" /></label>
-            <label class="field"><span class="field-label">Category</span><select class="control" name="fCat" [(ngModel)]="categoryFilter" (ngModelChange)="onFilter()"><option value="">All Categories</option><option *ngFor="let c of categories" [value]="c">{{ c }}</option></select></label>
-            <label class="field"><span class="field-label">Location</span><select class="control" name="fLoc" [(ngModel)]="locationFilter" (ngModelChange)="onFilter()"><option value="">All Locations</option><option *ngFor="let l of locations" [value]="l">{{ l }}</option></select></label>
-            <label class="field"><span class="field-label">Condition</span><select class="control" name="fCond" [(ngModel)]="conditionFilter" (ngModelChange)="onFilter()"><option value="">All Conditions</option><option *ngFor="let c of conditions" [value]="c">{{ c }}</option></select></label>
-            <label class="field"><span class="field-label">Status</span><select class="control" name="fStatus" [(ngModel)]="statusFilter" (ngModelChange)="onFilter()"><option value="">All Status</option><option *ngFor="let st of assetStatuses" [value]="st">{{ st }}</option></select></label>
+            <label class="field"><span class="field-label">Category</span><select class="control" name="fCat" [(ngModel)]="categoryFilter" (ngModelChange)="onFilter()"><option value="">Select Category</option><option *ngFor="let c of categories" [value]="c">{{ c }}</option></select></label>
+            <label class="field"><span class="field-label">Location</span><select class="control" name="fLoc" [(ngModel)]="locationFilter" (ngModelChange)="onFilter()"><option value="">Select Location</option><option *ngFor="let l of locations" [value]="l">{{ l }}</option></select></label>
+            <label class="field"><span class="field-label">Condition</span><select class="control" name="fCond" [(ngModel)]="conditionFilter" (ngModelChange)="onFilter()"><option value="">Select Condition</option><option *ngFor="let c of conditions" [value]="c">{{ c }}</option></select></label>
+            <label class="field"><span class="field-label">Status</span><select class="control" name="fStatus" [(ngModel)]="statusFilter" (ngModelChange)="onFilter()"><option value="">Select Status</option><option *ngFor="let st of assetStatuses" [value]="st">{{ st }}</option></select></label>
             <button type="button" class="btn btn-outline" [class.is-on]="moreFilters" (click)="moreFilters = !moreFilters" [attr.aria-expanded]="moreFilters"><lucide-icon [img]="icons.Funnel" [size]="16"></lucide-icon>More Filters</button>
             <div *ngIf="moreFilters" class="nd-more">
-              <label class="field"><span class="field-label">Manufacturer</span><select class="control" name="fMaker" [(ngModel)]="manufacturerFilter" (ngModelChange)="onFilter()"><option value="">All Manufacturers</option><option *ngFor="let m of manufacturers" [value]="m">{{ m }}</option></select></label>
-              <label class="field"><span class="field-label">Min. Value (INR)</span><input class="control" type="number" min="0" name="fMin" [(ngModel)]="minValue" (ngModelChange)="onFilter()" /></label>
-              <label class="field"><span class="field-label">Max. Value (INR)</span><input class="control" type="number" min="0" name="fMax" [(ngModel)]="maxValue" (ngModelChange)="onFilter()" /></label>
+              <label class="field"><span class="field-label">Manufacturer</span><select class="control" name="fMaker" [(ngModel)]="manufacturerFilter" (ngModelChange)="onFilter()"><option value="">Select Manufacturer</option><option *ngFor="let m of manufacturers" [value]="m">{{ m }}</option></select></label>
+              <label class="field"><span class="field-label">Min. Value (AED)</span><input class="control" type="number" min="0" name="fMin" [(ngModel)]="minValue" (ngModelChange)="onFilter()" /></label>
+              <label class="field"><span class="field-label">Max. Value (AED)</span><input class="control" type="number" min="0" name="fMax" [(ngModel)]="maxValue" (ngModelChange)="onFilter()" /></label>
               <button type="button" class="link-btn" (click)="resetFilters()">Reset filters</button>
             </div>
           </div>
@@ -124,12 +99,12 @@
                   <td class="ck" (click)="$event.stopPropagation()"><input type="checkbox" [checked]="included.has(a.tag)" (change)="toggleIncluded(a.tag)" [attr.aria-label]="'Select ' + a.tag" /></td>
                   <td>{{ page * pageSize + i + 1 }}</td>
                   <td>{{ a.assetName }}</td>
-                  <td class="nowrap">{{ a.tag }}<small *ngIf="activeRef(a.tag) as ref" class="muted" [title]="'Already in active request ' + ref"> · {{ ref }}</small></td>
+                  <td class="nowrap">{{ a.tag }}</td>
                   <td class="nowrap">{{ a.category }}</td>
                   <td class="nowrap">{{ a.model }}</td>
                   <td class="nowrap">{{ a.serial }}</td>
                   <td class="nowrap">{{ a.location }}</td>
-                  <td><span [ngClass]="conditionClass(a.condition)">{{ a.condition }}</span></td>
+                  <td><span [ngClass]="conditionClass(a.condition)">{{ a.condition || '—' }}</span></td>
                   <td><span class="cond" [ngClass]="a.status === 'Active' ? 'cond--good' : 'cond--muted'">{{ a.status }}</span></td>
                 </tr>
                 <tr *ngIf="!pageRows.length"><td colspan="10" class="empty">{{ listTab === 'selected' && !chosen.length ? 'No assets selected yet.' : 'No assets match the filters.' }}</td></tr>
@@ -149,23 +124,6 @@
             </ng-container>
             <button type="button" class="pg-btn" [disabled]="page >= pageCount - 1" (click)="page = page + 1" aria-label="Next page"><lucide-icon [img]="icons.ChevronRight" [size]="16"></lucide-icon></button>
           </div>
-
-          <!-- Pre-disposal checks of the selected assets (review 4.17) -->
-          <section *ngIf="chosen.length" class="nd-section">
-            <h3 class="nd-sub"><lucide-icon [img]="icons.ListChecks" [size]="17"></lucide-icon> Pre-Disposal Checks ({{ blockedChecks }} blocked)</h3>
-            <p class="muted dx-small">Each check is read from its owner module. Blocked checks don't stop the request, but it is held at step 4 (Dependency Check) until every check passes.</p>
-            <div *ngFor="let g of checkGroups" class="nd-check-group">
-              <p class="dx-small"><b>{{ g.asset.tag }}</b> · {{ g.asset.assetName }} <span [class.dx-blocked]="g.blocked">{{ g.blocked ? '– ' + g.blocked + ' blocked' : '– all checks pass' }}</span></p>
-              <ul class="dx-checks">
-                <li *ngFor="let c of g.checks" [ngClass]="'dx-check--' + c.state">
-                  <lucide-icon [img]="c.state === 'pass' ? icons.CircleCheck : c.state === 'blocked' ? icons.Ban : icons.Clock" [size]="16"></lucide-icon>
-                  <span class="grow"><b>{{ c.label }}</b><small>{{ c.detail }}</small></span>
-                  <span class="dx-owner">{{ c.owner }}</span>
-                  <span class="dx-state">{{ c.state === 'pass' ? 'Pass' : c.state === 'blocked' ? 'Blocked' : 'Pending' }}</span>
-                </li>
-              </ul>
-            </div>
-          </section>
         </ng-container>
 
         <!-- ===== Step 3: method ===== -->
@@ -183,11 +141,11 @@
           <fieldset class="group">
             <legend>Method Details</legend>
             <div class="form-grid form-grid--2">
-              <label class="field"><span class="field-label">Disposal Method <em>*</em></span><select class="control" name="method" [ngModel]="method" (ngModelChange)="setMethod($event)"><option *ngFor="let m of methods; trackBy: byIdx" [value]="m">{{ m }}</option></select></label>
+              <label class="field"><span class="field-label">Disposal Method <em>*</em></span><select class="control" name="method" [ngModel]="method" (ngModelChange)="setMethod($event)"><option value="" disabled>Select Disposal Method</option><option *ngFor="let m of methods" [value]="m">{{ m }}</option></select></label>
               <label class="field"><span class="field-label">Expected Disposal Date <em>*</em></span><input class="control" type="date" name="expDate" [(ngModel)]="expectedDate" [min]="requestDate" /></label>
             </div>
             <div class="form-grid nd-vendor-grid">
-              <label class="field"><span class="field-label">Disposal Vendor <em>*</em></span><select class="control" name="vendor" [ngModel]="vendor" (ngModelChange)="setVendor($event)"><option value="">Select vendor</option><option *ngFor="let v of vendors; trackBy: byIdx" [value]="v.name">{{ v.name }}</option></select></label>
+              <label class="field"><span class="field-label">Vendor <em>*</em></span><select class="control" name="vendor" [ngModel]="vendor" (ngModelChange)="setVendor($event)"><option value="">Select Vendor</option><option *ngFor="let v of vendors" [value]="v.name">{{ v.name }}</option></select></label>
               <label class="field"><span class="field-label">Contact Person</span><input class="control" name="contact" [(ngModel)]="contactPerson" /></label>
               <label class="field"><span class="field-label">Contact Number</span><input class="control" type="tel" name="phone" [(ngModel)]="contactNumber" /></label>
             </div>
@@ -197,21 +155,11 @@
             </div>
             <label class="field"><span class="field-label nd-label-strong">Disposal Instructions</span><textarea class="control remarks" rows="3" name="instr" [(ngModel)]="instructions" maxlength="500" placeholder="Handling, data wiping, pickup or certificate requirements for the vendor"></textarea><small class="counter">{{ instructions.length }}/500</small></label>
           </fieldset>
-          <fieldset class="group">
-            <legend>Valuation &amp; Evidence</legend>
-            <div class="form-grid">
-              <label class="field"><span class="field-label">Disposal Value (INR)</span><input class="control" [value]="totalValue | number: '1.2-2'" readonly /></label>
-              <label class="field"><span class="field-label">Disposal Cost (INR)</span><input class="control" type="number" min="0" name="dispCost" [(ngModel)]="disposalCost" [placeholder]="'Typical: ' + (effectiveCost | number)" /></label>
-              <label class="field"><span class="field-label">Current Book Value (INR)</span><input class="control" [value]="totalBookValue | number: '1.2-2'" readonly /></label>
-              <label class="field"><span class="field-label">Gain / (Loss) (INR)</span><input class="control" [class.dx-neg]="gainLoss < 0" [value]="gainLoss | number: '1.2-2'" readonly /></label>
-              <label class="field"><span class="field-label">Certificates &amp; Evidence</span><input class="control" [value]="evidenceDoc + ', handover photos'" readonly /></label>
-            </div>
-          </fieldset>
           <section>
             <h3 class="nd-sub">Selected Assets ({{ chosen.length }})</h3>
             <div class="table-wrap">
               <table class="aa-table nd-static">
-                <thead><tr><th>#</th><th><span class="sr-only">Image</span></th><th>Asset Name</th><th>Asset Tag</th><th>Category</th><th>Model</th><th>Serial Number</th><th>Location</th><th>Condition</th><th>Est. Value (INR)</th></tr></thead>
+                <thead><tr><th>#</th><th><span class="sr-only">Image</span></th><th>Asset Name</th><th>Asset Tag</th><th>Category</th><th>Model</th><th>Serial Number</th><th>Location</th><th>Condition</th><th>Est. Value (AED)</th></tr></thead>
                 <tbody>
                   <tr *ngFor="let a of chosen; let i = index">
                     <td>{{ i + 1 }}</td>
@@ -232,11 +180,6 @@
             <div class="wz-head">
               <div><h2>4. Approval Workflow</h2><p>Select the required approvers and define the approval sequence for this disposal request.</p></div>
             </div>
-            <h3 class="nd-sub">Disposal Workflow (8 steps)</h3>
-            <ol class="dx-flow">
-              <li *ngFor="let w of workflowStages; let i = index" [class.is-now]="i === 0"><span>{{ i + 1 }}</span><b>{{ w.stage }}</b><small>{{ w.owner }}</small></li>
-            </ol>
-            <p class="muted dx-small">This request starts at step 1; on submit it moves to Technical Assessment. The approval chain below runs at step 5 (Approval); the final approver is recorded as the request's Approver.</p>
             <div class="table-wrap">
               <table class="aa-table nd-static nd-approvals">
                 <thead><tr><th class="nd-grip-col"><span class="sr-only">Reorder</span></th><th>#</th><th>Approval Level</th><th>Approver</th><th>Role / Department</th><th>Approval Type</th><th>Status</th><th><span class="sr-only">Actions</span></th></tr></thead>
@@ -248,11 +191,11 @@
                     <td>
                       <span class="nd-person">
                         <span class="avatar" [style.background]="approverOf(a.approver)?.color ?? '#9ca3af'">{{ a.approver ? initials(a.approver) : '?' }}</span>
-                        <select class="nd-plain" [name]="'appr' + i" [(ngModel)]="a.approver" [attr.aria-label]="'Approver for ' + a.level"><option value="">Select approver</option><option *ngFor="let p of approverOptions(a)" [value]="p.name">{{ p.name }}</option></select>
+                        <select class="nd-plain" [name]="'appr' + i" [(ngModel)]="a.approver" [attr.aria-label]="'Approver for ' + a.level"><option value="">Select Approver</option><option *ngFor="let p of approverOptions(a)" [value]="p.name">{{ p.name }}</option></select>
                       </span>
                     </td>
                     <td class="nowrap">{{ approverOf(a.approver)?.role ?? '—' }}</td>
-                    <td><select class="control nd-type" [name]="'type' + i" [(ngModel)]="a.type" [attr.aria-label]="'Approval type for ' + a.level"><option *ngFor="let t of approvalTypes" [value]="t">{{ t }}</option></select></td>
+                    <td><select class="control nd-type" [name]="'type' + i" [(ngModel)]="a.type" [attr.aria-label]="'Approval type for ' + a.level"><option value="" disabled>Select Type</option><option *ngFor="let t of approvalTypes" [value]="t">{{ t }}</option></select></td>
                     <td><span class="status nd-pending">Pending</span></td>
                     <td><button type="button" class="icon-btn nd-del" (click)="removeApprover(i)" [attr.aria-label]="'Remove ' + a.level"><lucide-icon [img]="icons.Trash2" [size]="16"></lucide-icon></button></td>
                   </tr>
@@ -322,7 +265,7 @@
             <h3>2. Selected Assets ({{ chosen.length }})<button type="button" class="link-btn" (click)="openStep(2)"><lucide-icon [img]="icons.Pencil" [size]="14"></lucide-icon>Edit</button></h3>
             <div class="table-wrap">
               <table class="aa-table nd-static">
-                <thead><tr><th>#</th><th><span class="sr-only">Image</span></th><th>Asset Name</th><th>Asset Tag</th><th>Category</th><th>Model</th><th>Condition</th><th>Est. Value (INR)</th></tr></thead>
+                <thead><tr><th>#</th><th><span class="sr-only">Image</span></th><th>Asset Name</th><th>Asset Tag</th><th>Category</th><th>Model</th><th>Condition</th><th>Est. Value (AED)</th></tr></thead>
                 <tbody>
                   <tr *ngFor="let a of chosen; let i = index">
                     <td>{{ i + 1 }}</td>
@@ -334,43 +277,13 @@
                 </tbody>
               </table>
             </div>
-            <p class="nd-total"><span>Total Estimated Value (INR)</span><strong>{{ totalValue | number: '1.2-2' }}</strong></p>
-          </section>
-
-          <section *ngFor="let c of lifecycleContexts">
-            <h3>Lifecycle Context · {{ c.tag }}</h3>
-            <dl class="kv nd-kv">
-              <dt>Lifecycle Stage</dt><dd>{{ c.stage }}</dd>
-              <dt>Operational Status / Condition</dt><dd>{{ c.status }} / {{ c.condition }}</dd>
-              <dt>Net Book Value (INR)</dt><dd>{{ c.bookValue | number: '1.2-2' }}</dd>
-              <dt>Before Closure</dt><dd class="nd-pre">{{ c.warnings.length ? c.warnings.join('\n') : 'Nothing open.' }}</dd>
-            </dl>
-            <p *ngFor="let b of c.blockers" class="form-error" role="alert">{{ b }}</p>
-          </section>
-
-          <section>
-            <h3>Disposal Workflow &amp; Checks</h3>
-            <ol class="dx-flow">
-              <li *ngFor="let w of workflowStages; let i = index" [class.is-now]="i === 0"><span>{{ i + 1 }}</span><b>{{ w.stage }}</b><small>{{ w.owner }}</small></li>
-            </ol>
-            <dl class="kv nd-kv">
-              <dt>Disposal Value</dt><dd>INR {{ totalValue | number: '1.2-2' }}</dd>
-              <dt>Disposal Cost</dt><dd>INR {{ effectiveCost | number: '1.2-2' }}</dd>
-              <dt>Current Book Value (ERP)</dt><dd>INR {{ totalBookValue | number: '1.2-2' }}</dd>
-              <dt>Gain / (Loss)</dt><dd [class.dx-neg]="gainLoss < 0">INR {{ gainLoss | number: '1.2-2' }}</dd>
-              <dt>Approver</dt><dd>{{ finalApprover || '—' }}</dd>
-              <dt>Pre-Disposal Checks</dt><dd>{{ blockedChecks ? blockedChecks + ' blocked: held at Dependency Check until resolved' : 'All checks pass' }}</dd>
-            </dl>
-            <h4 class="dx-sub">After disposal (on Closure)</h4>
-            <ul class="dx-post">
-              <li *ngFor="let p of postDisposal" class="dx-post--pending"><lucide-icon [img]="icons.Clock" [size]="15"></lucide-icon><span><b>{{ p.label }}</b> <small class="muted">({{ p.owner }})</small><small>{{ p.text }}</small></span></li>
-            </ul>
+            <p class="nd-total"><span>Total Estimated Value (AED)</span><strong>{{ totalValue | number: '1.2-2' }}</strong></p>
           </section>
 
           <section>
             <h3>3. Disposal Method<button type="button" class="link-btn" (click)="openStep(3)"><lucide-icon [img]="icons.Pencil" [size]="14"></lucide-icon>Edit</button></h3>
             <div class="nd-chosen nd-chosen--box">
-              <span class="nd-method-ic" [ngClass]="'nd-method--' + methodTone(method)"><lucide-icon [img]="methodIcons[method]" [size]="22"></lucide-icon></span>
+              <span class="nd-method-ic" [ngClass]="'nd-method--' + methodTone(method)"><lucide-icon *ngIf="method" [img]="methodIcons[method]" [size]="22"></lucide-icon></span>
               <span><strong>{{ method }}</strong><small>{{ methodText(method) }}</small></span>
             </div>
             <dl class="kv nd-kv">
@@ -425,9 +338,9 @@
       <div class="wz-foot">
         <button type="button" class="btn btn-outline" (click)="back()"><lucide-icon *ngIf="step > 1" [img]="icons.ArrowLeft" [size]="17"></lucide-icon>{{ step === 1 ? 'Cancel' : 'Back' }}</button>
         <span class="foot-actions">
-          <button type="button" class="btn btn-outline" (click)="saveDraft()"><lucide-icon [img]="icons.Save" [size]="17"></lucide-icon>Save as Draft</button>
-          <button *ngIf="step < steps.length" type="button" class="btn btn-primary" (click)="next()">Next: {{ steps[step].title }}<lucide-icon [img]="icons.ArrowRight" [size]="17"></lucide-icon></button>
-          <button *ngIf="step === steps.length" type="button" class="btn btn-primary" (click)="submit()"><lucide-icon [img]="icons.Check" [size]="17"></lucide-icon>Submit Request</button>
+          <button type="button" class="btn btn-outline" [disabled]="saving || loadingRequest" (click)="saveDraft()"><lucide-icon [img]="icons.Save" [size]="17"></lucide-icon>Save as Draft</button>
+          <button *ngIf="step < steps.length" type="button" class="btn btn-primary" [disabled]="saving || loadingRequest" (click)="next()">Next: {{ steps[step].title }}<lucide-icon [img]="icons.ArrowRight" [size]="17"></lucide-icon></button>
+          <button *ngIf="step === steps.length" type="button" class="btn btn-primary" [disabled]="saving || loadingRequest" (click)="submit()"><lucide-icon [img]="icons.Check" [size]="17"></lucide-icon>Submit Request</button>
         </span>
       </div>
     </div>
@@ -458,7 +371,7 @@
         <div class="panel-head"><h3 class="grow">Selection Summary</h3></div>
         <dl class="kv kv--tight">
           <dt>Total Assets</dt><dd>{{ chosen.length }}</dd>
-          <dt>Estimated Value (INR)</dt><dd class="nd-value">{{ totalValue | number: '1.2-2' }}<lucide-icon class="info-ic" [img]="icons.Info" [size]="15" title="Sum of the estimated recovery value of the selected assets"></lucide-icon></dd>
+          <dt>Estimated Value (AED)</dt><dd class="nd-value">{{ totalValue | number: '1.2-2' }}<lucide-icon class="info-ic" [img]="icons.Info" [size]="15" title="Sum of the estimated recovery value of the selected assets"></lucide-icon></dd>
         </dl>
         <p class="nd-note"><lucide-icon [img]="icons.Info" [size]="18"></lucide-icon>These assets will be included in the disposal request.</p>
       </section>
@@ -492,13 +405,13 @@
             <dt>Reason</dt><dd>{{ reason }}</dd>
             <dt>Category</dt><dd>{{ category || '—' }}</dd>
             <dt>Total Assets</dt><dd>{{ chosen.length }}</dd>
-            <dt>Estimated Value (INR)</dt><dd>{{ totalValue | number: '1.2-2' }}</dd>
+            <dt>Estimated Value (AED)</dt><dd>{{ totalValue | number: '1.2-2' }}</dd>
           </dl>
         </section>
         <section class="card panel">
           <div class="panel-head"><h3 class="grow">Selected Disposal Method</h3></div>
           <div class="nd-chosen">
-            <span class="nd-method-ic nd-method-ic--lg" [ngClass]="'nd-method--' + (methodTone(method))"><lucide-icon [img]="methodIcons[method]" [size]="22"></lucide-icon></span>
+            <span class="nd-method-ic nd-method-ic--lg" [ngClass]="'nd-method--' + (methodTone(method))"><lucide-icon *ngIf="method" [img]="methodIcons[method]" [size]="22"></lucide-icon></span>
             <span><strong>{{ method }}</strong><small>{{ vendor || 'No vendor selected' }}</small></span>
           </div>
           <dl class="kv kv--tight">
@@ -524,7 +437,7 @@
             <dt>Disposal Method</dt><dd>{{ method }}</dd>
             <dt>Vendor</dt><dd>{{ vendor || '—' }}</dd>
             <dt>Total Assets</dt><dd>{{ chosen.length }}</dd>
-            <dt>Estimated Value (INR)</dt><dd>{{ totalValue | number: '1.2-2' }}</dd>
+            <dt>Estimated Value (AED)</dt><dd>{{ totalValue | number: '1.2-2' }}</dd>
           </dl>
         </section>
         <section class="card panel">
@@ -551,7 +464,7 @@
           <dt>Reason</dt><dd>{{ reason }}</dd>
           <dt>Category</dt><dd>{{ category || '—' }}</dd>
           <dt>Total Assets</dt><dd>{{ chosen.length }}</dd>
-          <dt>Estimated Value</dt><dd>INR {{ totalValue | number: '1.2-2' }}</dd>
+          <dt>Estimated Value</dt><dd>AED {{ totalValue | number: '1.2-2' }}</dd>
           <dt>Disposal Method</dt><dd>{{ method }}</dd>
           <dt>Vendor</dt><dd>{{ vendor || '—' }}</dd>
           <dt>Expected Date</dt><dd>{{ expectedDate ? (expectedDate | date: 'dd MMM yyyy') : '—' }}</dd>
@@ -571,7 +484,7 @@
       <button type="button" class="icon-btn" (click)="tagDialog = false" aria-label="Close"><lucide-icon [img]="icons.X" [size]="18"></lucide-icon></button>
     </div>
     <form class="modal-body" (ngSubmit)="confirmTags()">
-      <label class="field"><span class="field-label">Asset Tags</span><textarea class="control remarks" rows="5" name="tags" [(ngModel)]="tagText" placeholder="One per line, or separated by commas&#10;e.g. AST-0001, PR-000089"></textarea></label>
+      <label class="field"><span class="field-label">Asset Tags</span><textarea class="control remarks" rows="5" name="tags" [(ngModel)]="tagText" placeholder="One per line, or separated by commas&#10;e.g. LT-000125, PR-000089"></textarea></label>
       <div class="modal-foot">
         <button type="button" class="btn btn-outline" (click)="tagDialog = false">Cancel</button>
         <button type="submit" class="btn btn-primary" [disabled]="!tagText.trim()"><lucide-icon [img]="icons.Tag" [size]="16"></lucide-icon>Select Assets</button>

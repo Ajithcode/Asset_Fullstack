@@ -57,7 +57,7 @@ export class RoleDrawer implements OnChanges {
   avatars: string[] = [];
 
   ngOnChanges(): void {
-    this.avatars = this.service.members(this.role.name).slice(0, 4);
+    this.avatars = []; // member names come from the users API once wired
   }
 
   get errors(): RoleErrors {

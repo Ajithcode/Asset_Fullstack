@@ -38,6 +38,10 @@ import { ZoneColorPicker, ZONE_PALETTE } from '../zone-color/zone-color-picker';
           </select>
         </div>
         <div class="field">
+          <label>Zone Colour</label>
+          <app-zone-color-picker [palette]="palette" [(value)]="draft.color" [disabled]="!store.editing"></app-zone-color-picker>
+        </div>
+        <div class="field">
           <label for="zf-parent">Location</label>
           <input id="zf-parent" name="parent" [value]="store.locationLabel()" readonly />
         </div>

@@ -26,77 +26,25 @@ import {
   Trash2,
   Upload,
   X,
-  Columns2,
-  MapPin,
-  ScanText,
-  ShieldCheck,
-  Clock,
 } from 'lucide-angular';
 import {
-  ASSET_RECORDS,
   ASSET_TYPE_ICONS,
   AssetHeader,
   AssetTabLink,
-  SiteScopeService,
-  assetHeader,
-  assetLocation,
   assetTabs,
   conditionPill,
   criticalityPill,
-  findAsset,
-  statusPill,
-} from 'shared-ui';
-import { AssetDetail, AssetImage, ImageEvent, cloneDetail, loadAssetDetail } from '../asset-details/asset-details';
+  statusPill, pushToast } from 'shared-ui';
+import { Observable, Subscription, finalize, of, switchMap } from 'rxjs';
+import { ImageEvent } from '../asset-details/asset-details';
+import { apiErrorMessage } from '../services/asset-api';
+import { AssetLookupService, AssetOption } from '../asset-documents/asset-lookup.service';
+import { ApiImage, AssetImagesService } from './asset-images.service';
+import { ExportMenu, ExportRequest } from 'shared-ui';
+
+type AssetImage = ApiImage;
 
 type ViewMode = 'grid' | 'list';
-
-/** Where an image was captured (review 4.12). */
-type ImageSource = 'Registration' | 'Mobile' | 'Inspection' | 'Maintenance' | 'IoT' | 'Audit';
-type DataSource = 'FE' | 'LM' | 'BE' | 'FD' | 'EXT';
-
-/** A pin with a label placed over the image; x / y are percentages of the image size. */
-interface Annotation {
-  x: number;
-  y: number;
-  label: string;
-}
-
-/** Capture metadata kept alongside each image (DEMO MODE, in memory). */
-interface ImageMeta {
-  source: ImageSource;
-  /** Original capture timestamp (EXIF / device), yyyy-MM-ddTHH:mm; differs from the upload date. */
-  capturedAt: string;
-  /** Component the image shows; '' for asset-level images. */
-  component: string;
-  /** Linked work order or inspection, e.g. WO-2026-0412. */
-  linkedRef: string;
-  annotations: Annotation[];
-}
-
-/** Values read from a nameplate photo; never written to the asset master until a user verifies them. */
-interface OcrResult {
-  manufacturer: string;
-  model: string;
-  serial: string;
-  rating: string;
-  confidence: number;
-  applied: boolean;
-  appliedBy: string;
-  appliedAt: string;
-}
-
-interface MasterValues {
-  manufacturer: string;
-  model: string;
-  serial: string;
-}
-
-const IMAGE_SOURCES: ImageSource[] = ['Registration', 'Mobile', 'Inspection', 'Maintenance', 'IoT', 'Audit'];
-const COMPONENTS = ['Engine', 'Alternator', 'Control Panel', 'Cooling System', 'Fuel System', 'Battery', 'Exhaust System'];
-const IMG_META = new Map<number, ImageMeta>();
-const OCR_RESULTS = new Map<number, OcrResult>();
-/** Asset-master identity values confirmed from a nameplate (per asset tag). */
-const APPLIED_MASTER = new Map<string, MasterValues>();
 
 /** Images of one asset uploaded together: one row in the all-assets list. */
 interface ImageGroup {
@@ -127,9 +75,6 @@ interface UploadForm {
   location: string;
   description: string;
   remarks: string;
-  source: ImageSource;
-  component: string;
-  linkedRef: string;
 }
 
 interface EditForm {
@@ -140,50 +85,16 @@ interface EditForm {
   tags: string;
   location: string;
   remarks: string;
-  source: ImageSource;
-  component: string;
-  linkedRef: string;
 }
 
-const CURRENT_USER = 'Demo Admin';
-const MAX_FILE_BYTES = 20 * 1024 * 1024;
+const MAX_FILE_BYTES = 50 * 1024 * 1024;
 const MB = 1024 * 1024;
 
-/** One asset's images, kept in memory so its Images tab and the all-assets page show the same list (DEMO MODE). */
-interface ImageStore {
-  images: AssetImage[];
-  headerImageId: number;
-}
-
-const IMG_STORE = new Map<string, ImageStore>();
-/** Image ids are unique across assets so images of several assets can be listed together. */
-let nextImageId = 1;
-
-/** The stored images of an asset, created from its data file the first time. */
-function storeFor(tag: string, detail: AssetDetail | null): ImageStore {
-  let store = IMG_STORE.get(tag);
-  if (!store) {
-    const images = detail ? cloneDetail(detail.images) : [];
-    let headerImageId = 0;
-    for (const img of images) {
-      const id = nextImageId++;
-      if (img.id === detail?.headerImageId) headerImageId = id;
-      img.id = id;
-      img.assetTag = tag;
-    }
-    store = { images, headerImageId };
-    // A failed download is not stored, so a later visit tries again
-    if (detail) IMG_STORE.set(tag, store);
-  }
-  return store;
-}
-
-/** Frees an uploaded image's file URL once no stored image uses it (copies on several assets share one). */
-function releaseSrc(src: string): void {
-  if (!src.startsWith('blob:')) return;
-  const used = [...IMG_STORE.values()].some((s) => s.images.some((i) => i.src === src));
-  if (!used) URL.revokeObjectURL(src);
-}
+/**
+ * Image chosen as each asset's photo in the page header, by asset key. The API has no field for it,
+ * so the choice lasts for the browser session only.
+ */
+const ASSET_PHOTO = new Map<string, string>();
 
 @Component({
   selector: 'app-asset-images',
@@ -197,38 +108,19 @@ export class AssetImages implements OnDestroy {
   readonly icons = {
     ChevronDown, ChevronLeft, ChevronRight, CloudUpload, Download, EllipsisVertical, Eye, History, ImageIcon,
     LayoutGrid, List, Maximize2, Pencil, Plus, Printer, RefreshCw, Search, Star, Trash2, Upload, X,
-    Columns2, MapPin, ScanText, ShieldCheck, Clock,
   };
 
-  readonly imageSources = IMAGE_SOURCES;
-  readonly components = COMPONENTS;
-  readonly sourceLegend: { code: DataSource; label: string }[] = [
-    { code: 'FE', label: 'Frontend Input (registration / mobile / audit upload)' },
-    { code: 'LM', label: 'Linked Module (Inspection / Maintenance)' },
-    { code: 'BE', label: 'Backend Processing (OCR)' },
-    { code: 'FD', label: 'Field Device (IoT camera)' },
-    { code: 'EXT', label: 'External Integration' },
-  ];
-  sourceFilter = '';
-  /** '' all, 'asset' asset-level only, or a component name. */
-  componentFilter = '';
-
-  // Annotations on the preview
-  annotating = false;
-  pinLabel = '';
-
-  // Before / after comparison
-  compare: { before: number; after: number } | null = null;
-  compareSplit = 50;
-
-  // Nameplate OCR: image whose values wait for confirmation
-  ocrConfirmId: number | null = null;
-  ocrVerified = false;
-
   /** The asset named by ?tag=; when it is missing or unknown the page shows a "not found" message. */
-  asset: AssetHeader = assetHeader(ASSET_RECORDS[0]);
+  asset: AssetHeader = EMPTY_HEADER;
+  /** The registered asset behind `asset` (per-asset page). */
+  private currentAsset: AssetOption | null = null;
+  private loadSub?: Subscription;
   /** True while the asset's images are being fetched. */
   loading = false;
+  /** Shown in the list when the images could not be loaded. */
+  loadError = '';
+  /** True while an upload, edit, replace or delete is being saved. */
+  saving = false;
   notFound = false;
   requestedTag = '';
   readonly tabs: AssetTabLink[] = assetTabs('Images');
@@ -243,7 +135,8 @@ export class AssetImages implements OnDestroy {
   images: AssetImage[] = [];
   /** Asset Images menu page: images of every asset, with their asset name and ID. */
   allAssets = false;
-  readonly assetOptions = ASSET_RECORDS;
+  /** Registered assets for the asset filter and the upload dialog's asset picker. */
+  assetOptions: AssetOption[] = [];
   assetFilter = '';
   /** Asset dropdown in the upload dialog. */
   assetPickerOpen = false;
@@ -289,8 +182,10 @@ export class AssetImages implements OnDestroy {
 
   toast = '';
   private toastTimer?: ReturnType<typeof setTimeout>;
-  /** Site chosen in the header */
-  private readonly siteScope = inject(SiteScopeService);
+
+  private readonly api = inject(AssetImagesService);
+  private readonly lookup = inject(AssetLookupService);
+  private readonly destroyRef = inject(DestroyRef);
 
   constructor() {
     const route = inject(ActivatedRoute);
@@ -301,57 +196,75 @@ export class AssetImages implements OnDestroy {
       this.loadAll();
       return;
     }
-    route.queryParamMap.pipe(takeUntilDestroyed(inject(DestroyRef))).subscribe((params) => this.load(params.get('tag')));
+    route.queryParamMap.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((params) => this.load(params.get('tag')));
   }
 
-  /** Lists the images of every asset in the register. */
+  /** Lists the images of every asset, and the registered assets for the picker and filter. */
   private loadAll(): void {
     this.loading = true;
-    Promise.all(ASSET_RECORDS.map((a) => loadAssetDetail(a.tag).then((d) => storeFor(a.tag, d)))).then((stores) => {
-      this.loading = false;
-      this.images = stores.flatMap((s) => s.images);
-      this.previewId = this.images[0]?.id ?? null;
+    this.loadError = '';
+    this.lookup.listAssets().pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (assets) => (this.assetOptions = assets),
+      error: (err) => this.showToast(apiErrorMessage(err, 'Could not load the asset list.')),
+    });
+    this.api.list().pipe(takeUntilDestroyed(this.destroyRef), finalize(() => (this.loading = false))).subscribe({
+      next: (images) => {
+        this.images = images;
+        this.previewId = images[0]?.id ?? null;
+      },
+      error: (err) => (this.loadError = apiErrorMessage(err, 'Could not load the images.')),
     });
   }
 
-  /** Writes uploads and deletes back to each asset's stored images. */
-  private persist(): void {
-    for (const tag of this.allAssets ? ASSET_RECORDS.map((a) => a.tag) : [this.asset.tag]) {
-      const store = IMG_STORE.get(tag);
-      if (store) store.images = this.images.filter((i) => i.assetTag === tag);
-    }
-  }
-
   assetName(img: AssetImage): string {
-    return findAsset(img.assetTag)?.name ?? '-';
+    return img.assetName || this.assetOptions.find((a) => a.id === img.assetRegistrationId)?.name || '-';
   }
 
   /** True for the image used as its asset's photo. */
   isAssetPhoto(img: AssetImage): boolean {
-    return (img.assetTag ? IMG_STORE.get(img.assetTag)?.headerImageId : this.headerImageId) === img.id;
+    return !!img.assetTag && ASSET_PHOTO.get(img.assetTag) === img.apiId;
   }
 
-  /** Shows the asset named in the URL, with the images from its data file. */
+  /** Shows the asset named in the URL (asset tag or registration id), with its images. */
   private load(tag: string | null): void {
-    tag ??= ASSET_RECORDS[0].tag; // opened from the menu without an asset: show the first one
-    const record = findAsset(tag);
+    this.loadSub?.unsubscribe(); // the user moved on to another asset
     this.requestedTag = tag ?? '';
-    this.notFound = !record;
-    if (!record) return;
-    this.asset = assetHeader(record);
+    this.notFound = false;
+    this.currentAsset = null;
     this.images = [];
     this.headerImageId = 0;
     this.previewOpen = true;
     this.previewId = null;
     this.loading = true;
-    loadAssetDetail(record.tag).then((detail) => {
-      if (this.requestedTag !== record.tag) return; // the user moved on to another asset
-      this.loading = false;
-      const store = storeFor(record.tag, detail);
-      this.images = store.images;
-      this.headerImageId = store.headerImageId;
-      this.previewId = this.images[0]?.id ?? null;
-    });
+    this.loadError = '';
+    this.loadSub = this.lookup
+      .findAsset(tag)
+      .pipe(
+        switchMap((asset) => {
+          if (!asset) {
+            this.notFound = true;
+            return of(null);
+          }
+          this.currentAsset = asset;
+          this.asset = asset.header;
+          this.assetOptions = [asset];
+          return this.api.list(asset.id);
+        }),
+        finalize(() => (this.loading = false)),
+      )
+      .subscribe({
+        next: (images) => {
+          if (!images) return;
+          this.images = images;
+          const photo = ASSET_PHOTO.get(this.asset.tag);
+          this.headerImageId = images.find((i) => i.apiId === photo)?.id ?? 0;
+          this.previewId = images[0]?.id ?? null;
+        },
+        error: (err) => {
+          this.loadError = apiErrorMessage(err, 'Could not load the images.');
+          this.showToast(this.loadError);
+        },
+      });
     this.lightboxOpen = false;
     this.checked.clear();
     this.clearFilters();
@@ -359,21 +272,12 @@ export class AssetImages implements OnDestroy {
   }
 
   ngOnDestroy(): void {
-    // Uploaded images stay in the shared store, so their file URLs are kept
+    this.loadSub?.unsubscribe();
     this.upload?.items.forEach((p) => URL.revokeObjectURL(p.previewUrl));
     clearTimeout(this.toastTimer);
   }
 
   // ===== Lookups =====
-
-  /** The all-assets page lists the images of the header site's assets; one asset's tab shows all of its images. */
-  get siteImages(): AssetImage[] {
-    if (!this.allAssets) return this.images;
-    return this.images.filter((i) => {
-      const site = i.assetTag ? findAsset(i.assetTag)?.site : undefined;
-      return !site || this.siteScope.matches(site);
-    });
-  }
 
   /** The chosen asset photo, else the asset's default picture, else null (the header shows the type icon). */
   get headerImage(): string | null {
@@ -396,160 +300,6 @@ export class AssetImages implements OnDestroy {
     return bytes >= MB ? `${(bytes / MB).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`;
   }
 
-  // ===== Capture metadata, components, linked records (review 4.12) =====
-
-  /** Capture metadata, seeded from the image type the first time it is asked for. */
-  meta(img: AssetImage): ImageMeta {
-    let m = IMG_META.get(img.id);
-    if (!m) {
-      const t = img.type;
-      const source: ImageSource =
-        t === 'Inspection' ? 'Inspection'
-        : t === 'Maintenance' || t === 'Damage / Defect' ? 'Maintenance'
-        : t === 'Component' ? 'Mobile'
-        : t === 'Other' ? 'Audit'
-        : img.id % 9 === 0 ? 'IoT'
-        : 'Registration';
-      const year = img.uploadedAt.slice(0, 4);
-      const seq = String(400 + (img.id % 90)).padStart(4, '0');
-      const annotations: Annotation[] =
-        t === 'Damage / Defect' ? [{ x: 42, y: 38, label: 'Oil seepage' }, { x: 66, y: 62, label: 'Corroded bracket' }]
-        : t === 'Nameplate' ? [{ x: 50, y: 30, label: 'Serial no. area' }]
-        : t === 'Inspection' ? [{ x: 35, y: 55, label: 'Checked OK' }]
-        : [];
-      m = {
-        source,
-        // Original capture time from the device, a few hours to days before upload
-        capturedAt: shiftHours(img.uploadedAt, -((img.id % 5) * 7 + 2)),
-        component: t === 'Component' ? COMPONENTS[img.id % COMPONENTS.length] : t === 'Maintenance' && img.id % 2 === 0 ? 'Engine' : '',
-        linkedRef: source === 'Inspection' ? `INS-${year}-${seq}` : source === 'Maintenance' ? `WO-${year}-${seq}` : '',
-        annotations,
-      };
-      IMG_META.set(img.id, m);
-    }
-    return m;
-  }
-
-  sourceTag(img: AssetImage): DataSource {
-    const s = this.meta(img).source;
-    return s === 'IoT' ? 'FD' : s === 'Inspection' || s === 'Maintenance' ? 'LM' : 'FE';
-  }
-
-  /** The asset's primary image (shown in the header and on the Asset 360° profile). */
-  isPrimary(img: AssetImage): boolean {
-    return this.isAssetPhoto(img);
-  }
-
-  // ===== Annotations =====
-
-  toggleAnnotate(): void {
-    this.annotating = !this.annotating;
-    this.pinLabel = '';
-  }
-
-  addPin(event: MouseEvent, img: AssetImage): void {
-    if (!this.annotating) return;
-    const box = (event.currentTarget as HTMLElement).getBoundingClientRect();
-    const x = Math.round(((event.clientX - box.left) / box.width) * 100);
-    const y = Math.round(((event.clientY - box.top) / box.height) * 100);
-    const m = this.meta(img);
-    const label = this.pinLabel.trim() || `Note ${m.annotations.length + 1}`;
-    m.annotations = [...m.annotations, { x, y, label }];
-    this.pinLabel = '';
-    this.logEvent(img, `Annotation added: ${label}`);
-  }
-
-  removePin(img: AssetImage, index: number): void {
-    const m = this.meta(img);
-    const [pin] = m.annotations.splice(index, 1);
-    m.annotations = [...m.annotations];
-    if (pin) this.logEvent(img, `Annotation removed: ${pin.label}`);
-  }
-
-  // ===== Before / after comparison =====
-
-  /** Images of the same asset, oldest capture first, for the comparison pickers. */
-  compareOptions(img: AssetImage | undefined): AssetImage[] {
-    if (!img) return [];
-    return this.images
-      .filter((i) => i.assetTag === img.assetTag)
-      .sort((a, b) => this.meta(a).capturedAt.localeCompare(this.meta(b).capturedAt));
-  }
-
-  openCompare(img: AssetImage): void {
-    this.closeMenus();
-    const options = this.compareOptions(img);
-    // Prefer an earlier image of the same component / type as the "before"
-    const earlier = options.filter((o) => o.id !== img.id && this.meta(o).capturedAt <= this.meta(img).capturedAt);
-    const sameKind = earlier.filter((o) => o.type === img.type || (this.meta(o).component && this.meta(o).component === this.meta(img).component));
-    const before = sameKind[0] ?? earlier[0] ?? options.find((o) => o.id !== img.id) ?? img;
-    this.compare = { before: before.id, after: img.id };
-    this.compareSplit = 50;
-  }
-
-  imageById(id: number): AssetImage | undefined {
-    return this.images.find((i) => i.id === id);
-  }
-
-  // ===== Nameplate OCR =====
-
-  /** OCR result for a nameplate image (BE); other image types have none. */
-  ocr(img: AssetImage): OcrResult | null {
-    if (img.type !== 'Nameplate') return null;
-    let r = OCR_RESULTS.get(img.id);
-    if (!r) {
-      const rec = findAsset(img.assetTag);
-      const gen = img.assetTag === 'AST-0001';
-      r = {
-        manufacturer: gen ? 'Caterpillar' : rec?.manufacturer ?? '',
-        model: gen ? 'C250D6E' : rec?.model ?? '',
-        serial: gen ? 'CAT00C25PG4471029' : rec?.serialNumber || `SN-${(img.assetTag ?? 'X').replace(/\W/g, '')}-${1000 + img.id}`,
-        rating: gen ? '250 kVA / 200 kW · 415 V · 50 Hz' : '',
-        confidence: gen ? 96 : 88 + (img.id % 9),
-        applied: false,
-        appliedBy: '',
-        appliedAt: '',
-      };
-      OCR_RESULTS.set(img.id, r);
-    }
-    return r;
-  }
-
-  /** Identity values currently in the asset master for the image's asset. */
-  masterFor(img: AssetImage): MasterValues {
-    const tag = img.assetTag ?? '';
-    const applied = APPLIED_MASTER.get(tag);
-    if (applied) return applied;
-    const rec = findAsset(tag);
-    return { manufacturer: rec?.manufacturer ?? '', model: rec?.model ?? '', serial: rec?.serialNumber ?? '' };
-  }
-
-  ocrDiffers(img: AssetImage, field: keyof MasterValues): boolean {
-    const r = this.ocr(img);
-    return !!r && r[field].trim().toLowerCase() !== this.masterFor(img)[field].trim().toLowerCase();
-  }
-
-  askApplyOcr(img: AssetImage): void {
-    this.ocrConfirmId = img.id;
-    this.ocrVerified = false;
-  }
-
-  get ocrConfirmImage(): AssetImage | undefined {
-    return this.ocrConfirmId === null ? undefined : this.imageById(this.ocrConfirmId);
-  }
-
-  /** Writes the verified nameplate values to the asset master — only after explicit confirmation. */
-  confirmApplyOcr(): void {
-    const img = this.ocrConfirmImage;
-    const r = img ? this.ocr(img) : null;
-    if (!img || !r || !this.ocrVerified) return;
-    APPLIED_MASTER.set(img.assetTag ?? '', { manufacturer: r.manufacturer, model: r.model, serial: r.serial });
-    Object.assign(r, { applied: true, appliedBy: CURRENT_USER, appliedAt: toIsoDateTime(new Date()) });
-    this.logEvent(img, `Nameplate OCR verified and applied to asset master (serial ${r.serial}, model ${r.model})`);
-    this.ocrConfirmId = null;
-    this.showToast(`Asset master updated for ${img.assetTag} from verified nameplate.`);
-  }
-
   private matchesDate(image: AssetImage): boolean {
     if (!this.dateFilter) return true;
     if (/^\d{4}$/.test(this.dateFilter)) return image.uploadedAt.startsWith(this.dateFilter);
@@ -560,19 +310,15 @@ export class AssetImages implements OnDestroy {
 
   get filtered(): AssetImage[] {
     const q = this.search.trim().toLowerCase();
-    return this.siteImages.filter(
+    return this.images.filter(
       (i) =>
         (!this.assetFilter || i.assetTag === this.assetFilter) &&
         (!this.typeFilter || i.type === this.typeFilter) &&
         (!this.tagFilter || i.tags.includes(this.tagFilter)) &&
         (!this.uploaderFilter || i.uploadedBy === this.uploaderFilter) &&
-        (!this.sourceFilter || this.meta(i).source === this.sourceFilter) &&
-        (!this.componentFilter ||
-          (this.componentFilter === 'asset' ? !this.meta(i).component : this.meta(i).component === this.componentFilter)) &&
         this.matchesDate(i) &&
         (!q ||
-          [i.title, i.description, i.type, i.fileName, i.remarks, i.assetTag ?? '', this.allAssets ? this.assetName(i) : '',
-            this.meta(i).component, this.meta(i).linkedRef, ...i.tags]
+          [i.title, i.description, i.type, i.fileName, i.remarks, i.assetTag ?? '', this.allAssets ? this.assetName(i) : '', ...i.tags]
             .some((v) => v.toLowerCase().includes(q))),
     );
   }
@@ -639,12 +385,11 @@ export class AssetImages implements OnDestroy {
   }
 
   get hasFilters(): boolean {
-    return !!(this.search || this.assetFilter || this.typeFilter || this.tagFilter || this.uploaderFilter || this.dateFilter || this.sourceFilter || this.componentFilter);
+    return !!(this.search || this.assetFilter || this.typeFilter || this.tagFilter || this.uploaderFilter || this.dateFilter);
   }
 
   clearFilters(): void {
     this.search = this.assetFilter = this.typeFilter = this.tagFilter = this.uploaderFilter = this.dateFilter = '';
-    this.sourceFilter = this.componentFilter = '';
     this.page = 1;
   }
 
@@ -772,11 +517,6 @@ export class AssetImages implements OnDestroy {
         this.lightboxOpen = false;
         return;
       }
-      if (this.ocrConfirmId !== null || this.compare) {
-        this.ocrConfirmId = null;
-        this.compare = null;
-        return;
-      }
       this.upload = this.edit = null;
       this.historyId = null;
       this.deleteIds = null;
@@ -790,7 +530,7 @@ export class AssetImages implements OnDestroy {
       if (event.key === 'ArrowRight') this.galleryStep(1);
       return;
     }
-    const dialogOpen = !!(this.upload || this.edit || this.historyId !== null || this.deleteIds || this.compare || this.ocrConfirmId !== null);
+    const dialogOpen = !!(this.upload || this.edit || this.historyId !== null || this.deleteIds);
     if (typing || dialogOpen || !(this.previewOpen || this.lightboxOpen)) return;
     if (event.key === 'ArrowLeft') this.step(-1);
     if (event.key === 'ArrowRight') this.step(1);
@@ -803,7 +543,7 @@ export class AssetImages implements OnDestroy {
   // ===== Preview =====
 
   get previewImage(): AssetImage | undefined {
-    return this.siteImages.find((i) => i.id === this.previewId);
+    return this.images.find((i) => i.id === this.previewId);
   }
 
   /** Position of the previewed image within the filtered list, e.g. "1 / 24". */
@@ -840,26 +580,19 @@ export class AssetImages implements OnDestroy {
     this.lightboxOpen = true;
   }
 
+  /** Session-only: the API has no asset photo field for images. */
   setAsAssetPhoto(image: AssetImage): void {
     this.closeMenus();
-    const store = image.assetTag ? IMG_STORE.get(image.assetTag) : undefined;
-    if (store) store.headerImageId = image.id;
+    if (image.assetTag) ASSET_PHOTO.set(image.assetTag, image.apiId);
     if (!this.allAssets) this.headerImageId = image.id;
-    this.logEvent(image, 'Set as primary image');
-    this.showToast(`${image.title} is now the primary image.`);
+    this.showToast(`${image.title} is now the asset photo.`);
   }
 
   // ===== Download / export =====
 
   download(image: AssetImage): void {
     this.closeMenus();
-    if (image.file) {
-      saveUrl(image.src, image.fileName);
-      return;
-    }
-    // Sample images are SVG illustrations: save them under the image's name with their real extension
-    const ext = image.src.split('.').pop() ?? 'svg';
-    saveUrl(image.src, image.fileName.replace(/\.[^.]+$/, '') + '.' + ext);
+    this.lookup.download(image.src, image.fileName);
   }
 
   downloadSelected(): void {
@@ -873,19 +606,20 @@ export class AssetImages implements OnDestroy {
     this.showToast(`Downloading ${items.length} image(s).`);
   }
 
-  exportCsv(): void {
-    this.closeMenus();
-    const head = ['#', ...(this.allAssets ? ['Asset Name', 'Asset ID'] : []), 'Image Name', 'Image Type', 'Primary', 'Component', 'Source', 'Linked WO / Inspection', 'Tags', 'Uploaded By', 'Capture Date', 'Upload Date', 'Location', 'File Name', 'File Size', 'Resolution', 'Description', 'Remarks'];
-    const rows = this.filtered.map((i, n) => [
-      n + 1, ...(this.allAssets ? [this.assetName(i), i.assetTag ?? ''] : []), i.title, i.type, this.isPrimary(i) ? 'Yes' : 'No', this.meta(i).component || 'Asset',
-      this.meta(i).source, this.meta(i).linkedRef || '-', i.tags.join('; '), i.uploadedBy, this.meta(i).capturedAt.replace('T', ' '), i.uploadedAt.replace('T', ' '), i.location, i.fileName,
-      this.formatSize(i.size), i.width ? `${i.width} x ${i.height}` : '-', i.description, i.remarks,
-    ]);
-    const csv = [head, ...rows].map((row) => row.map((v) => `"${String(v).replace(/"/g, '""')}"`).join(',')).join('\r\n');
-    const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }));
-    saveUrl(url, this.allAssets ? 'asset-images.csv' : `${this.asset.tag}-images.csv`);
-    setTimeout(() => URL.revokeObjectURL(url));
-  }
+  exportRequest = (): ExportRequest<AssetImage> => ({
+    title: this.allAssets ? 'Asset Images' : `Asset Images - ${this.asset.tag}`,
+    fileBase: this.allAssets ? 'asset-images' : `${this.asset.tag}-images`,
+    columns: [
+      ...(this.allAssets ? [{ label: 'Asset Name', value: (i: AssetImage) => this.assetName(i) }, { label: 'Asset ID', value: (i: AssetImage) => i.assetTag ?? '' }] : []),
+      { label: 'Image Name', key: 'title', width: 2 }, { label: 'Image Type', key: 'type' }, { label: 'Tags', value: (i) => i.tags.join('; ') },
+      { label: 'Uploaded By', key: 'uploadedBy' }, { label: 'Upload Date', value: (i) => i.uploadedAt.replace('T', ' ') }, { label: 'Location', key: 'location' },
+      { label: 'File Name', key: 'fileName' }, { label: 'File Size', value: (i) => this.formatSize(i.size) },
+      { label: 'Resolution', value: (i) => (i.width ? `${i.width} x ${i.height}` : '-') },
+      { label: 'Description', key: 'description', width: 2 }, { label: 'Remarks', key: 'remarks' },
+    ],
+    filters: this.allAssets ? { Search: this.search } : { Asset: `${this.asset.name} (${this.asset.tag})`, Search: this.search },
+    rows: () => this.filtered,
+  });
 
   print(): void {
     this.closeMenus();
@@ -898,10 +632,9 @@ export class AssetImages implements OnDestroy {
     this.closeMenus();
     this.uploadError = '';
     this.upload = {
-      items: [], assets: this.allAssets ? [] : [this.asset.tag], type: '', tags: '',
+      items: [], assets: this.allAssets || !this.currentAsset ? [] : [this.currentAsset.tag], type: '', tags: '',
       // On the all-assets page an empty location means "each asset's own location"
       location: this.allAssets ? '' : this.asset.location, description: '', remarks: '',
-      source: 'Registration', component: '', linkedRef: '',
     };
   }
 
@@ -913,9 +646,9 @@ export class AssetImages implements OnDestroy {
     this.assetPickerSearch = '';
   }
 
-  get pickerAssets(): typeof ASSET_RECORDS {
+  get pickerAssets(): AssetOption[] {
     const q = this.assetPickerSearch.trim().toLowerCase();
-    return q ? ASSET_RECORDS.filter((a) => a.name.toLowerCase().includes(q) || a.tag.toLowerCase().includes(q)) : ASSET_RECORDS;
+    return q ? this.assetOptions.filter((a) => a.name.toLowerCase().includes(q) || a.tag.toLowerCase().includes(q)) : this.assetOptions;
   }
 
   toggleUploadAsset(tag: string): void {
@@ -940,7 +673,7 @@ export class AssetImages implements OnDestroy {
   get uploadAssetsLabel(): string {
     const tags = this.upload?.assets ?? [];
     if (!tags.length) return 'Select assets';
-    if (tags.length === 1) return `${findAsset(tags[0])?.name} (${tags[0]})`;
+    if (tags.length === 1) return `${this.assetOptions.find((a) => a.tag === tags[0])?.name ?? tags[0]} (${tags[0]})`;
     return `${tags.length} assets selected`;
   }
 
@@ -1011,53 +744,57 @@ export class AssetImages implements OnDestroy {
       this.uploadError = 'Give every image a name.';
       return;
     }
-    const at = toIsoDateTime(new Date());
+    if (this.saving) return;
     // Every image goes to every selected asset; the copies share the uploaded file
-    const batchStamp = Date.now();
-    const added: AssetImage[] = u.assets.flatMap((assetTag) => u.items.map((p) => ({
-      id: nextImageId++,
-      assetTag,
-      batch: `upload-${batchStamp}-${assetTag}`,
-      title: p.title.trim(),
-      description: u.description.trim(),
-      type: u.type,
-      tags: splitTags(u.tags),
-      uploadedBy: CURRENT_USER,
-      uploadedAt: at,
-      location: u.location.trim() || assetLocation(findAsset(assetTag)!),
-      fileName: p.file.name,
-      size: p.file.size,
-      width: p.width,
-      height: p.height,
-      remarks: u.remarks.trim(),
-      // The dialog's preview URL becomes the image's own URL
-      src: p.previewUrl,
-      file: p.file,
-      history: [{ action: 'Image uploaded', by: CURRENT_USER, at }],
-    })));
-    // Original capture time comes from the file (device / EXIF), not from the upload
-    added.forEach((img) => {
-      const lastModified = img.file?.lastModified;
-      IMG_META.set(img.id, {
-        source: u.source,
-        capturedAt: lastModified ? toIsoDateTime(new Date(lastModified)) : at,
-        component: u.component,
-        linkedRef: u.linkedRef.trim(),
-        annotations: [],
-      });
-    });
-    this.images = [...this.images, ...added];
-    this.persist();
-    this.upload = null;
-    this.clearFilters();
-    this.page = this.pageCount;
-    this.openPreview(added[0]);
-    const perAsset = u.items.length;
-    this.showToast(
-      u.assets.length > 1
-        ? `${perAsset} image${perAsset > 1 ? 's' : ''} uploaded to ${u.assets.length} assets.`
-        : added.length === 1 ? `${added[0].title} uploaded.` : `${added.length} images uploaded.`,
+    const ids = u.assets.map((tag) => this.assetOptions.find((a) => a.tag === tag)?.id ?? tag);
+    const items = u.items.map((p) => ({ file: p.file, title: p.title, width: p.width, height: p.height }));
+    const value = { type: u.type, tags: splitTags(u.tags), location: u.location, description: u.description, remarks: u.remarks };
+    this.runSave(
+      this.api.uploadToAssets(ids, items, value),
+      (added) => {
+        this.closeUpload();
+        if (!added.length) {
+          // The API saved the images but returned no records: reload the list to show them
+          this.showToast(`${u.items.length} image${u.items.length > 1 ? 's' : ''} uploaded.`);
+          if (this.allAssets) this.loadAll();
+          else this.load(this.requestedTag || null);
+          return;
+        }
+        this.images = [...added, ...this.images];
+        this.clearFilters();
+        this.page = 1;
+        this.openPreview(added[0]);
+        const perAsset = u.items.length;
+        this.showToast(
+          u.assets.length > 1
+            ? `${perAsset} image${perAsset > 1 ? 's' : ''} uploaded to ${u.assets.length} assets.`
+            : added.length === 1 ? `${added[0].title} uploaded.` : `${added.length} images uploaded.`,
+        );
+      },
+      (message) => (this.uploadError = message),
     );
+  }
+
+  /** Runs a save request with the saving flag set, reporting errors through `onError`. */
+  private runSave<T>(request: Observable<T>, onDone: (result: T) => void, onError: (message: string) => void): void {
+    this.saving = true;
+    request.pipe(takeUntilDestroyed(this.destroyRef), finalize(() => (this.saving = false))).subscribe({
+      next: onDone,
+      error: (err) => onError(apiErrorMessage(err)),
+    });
+  }
+
+  /** Puts an updated image in place of the one with the same local id. */
+  private replaceImage(updated: AssetImage): void {
+    this.images = this.images.map((i) => (i.id === updated.id ? updated : i));
+    if (this.gallery) this.gallery = this.gallery.map((i) => (i.id === updated.id ? updated : i));
+  }
+
+  /** Values of the edit form for an image as it is now. */
+  private editValue(image: AssetImage) {
+    return {
+      title: image.title, type: image.type, tags: image.tags, location: image.location, description: image.description, remarks: image.remarks,
+    };
   }
 
   // ===== Replace file =====
@@ -1079,20 +816,21 @@ export class AssetImages implements OnDestroy {
       this.showToast('Choose an image file up to 50 MB.');
       return;
     }
-    const oldSrc = image.src;
-    image.file = file;
-    image.src = URL.createObjectURL(file);
-    releaseSrc(oldSrc);
-    image.fileName = file.name;
-    image.size = file.size;
-    image.width = image.height = 0;
-    readDimensions(image.src).then(([w, h]) => {
-      image.width = w;
-      image.height = h;
+    if (this.saving) return;
+    const localUrl = URL.createObjectURL(file);
+    this.saving = true;
+    readDimensions(localUrl).then(([width, height]) => {
+      URL.revokeObjectURL(localUrl);
+      this.runSave(
+        this.api.update(image, this.editValue(image), { file, title: image.title, width, height }),
+        (updated) => {
+          this.replaceImage(updated);
+          this.openPreview(updated);
+          this.showToast(`${updated.title} replaced.`);
+        },
+        (message) => this.showToast(message),
+      );
     });
-    this.logEvent(image, `Image replaced with ${file.name}`);
-    this.openPreview(image);
-    this.showToast(`${image.title} replaced.`);
   }
 
   // ===== Edit details =====
@@ -1100,11 +838,9 @@ export class AssetImages implements OnDestroy {
   openEdit(image: AssetImage): void {
     this.closeMenus();
     this.editError = '';
-    const m = this.meta(image);
     this.edit = {
       id: image.id, title: image.title, description: image.description, type: image.type,
       tags: image.tags.join(', '), location: image.location, remarks: image.remarks,
-      source: m.source, component: m.component, linkedRef: m.linkedRef,
     };
   }
 
@@ -1116,15 +852,17 @@ export class AssetImages implements OnDestroy {
       return;
     }
     const image = this.images.find((i) => i.id === e.id);
-    if (!image) return;
-    Object.assign(image, {
-      title: e.title.trim(), description: e.description.trim(), type: e.type, tags: splitTags(e.tags),
-      location: e.location.trim(), remarks: e.remarks.trim(),
-    });
-    Object.assign(this.meta(image), { source: e.source, component: e.component, linkedRef: e.linkedRef.trim() });
-    this.logEvent(image, 'Details edited');
-    this.edit = null;
-    this.showToast('Image details saved.');
+    if (!image || this.saving) return;
+    const value = { title: e.title, type: e.type, tags: splitTags(e.tags), location: e.location, description: e.description, remarks: e.remarks };
+    this.runSave(
+      this.api.update(image, value),
+      (updated) => {
+        this.replaceImage(updated);
+        this.edit = null;
+        this.showToast('Image details saved.');
+      },
+      (message) => (this.editError = message),
+    );
   }
 
   // ===== History =====
@@ -1132,6 +870,13 @@ export class AssetImages implements OnDestroy {
   openHistory(image: AssetImage): void {
     this.closeMenus();
     this.historyId = image.id;
+    // The event log holds the full history; keep the summary from the record if it has none
+    this.api.history(image).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (events) => {
+        if (events.length) image.history = events;
+      },
+      error: () => undefined,
+    });
   }
 
   get historyImage(): AssetImage | undefined {
@@ -1140,10 +885,6 @@ export class AssetImages implements OnDestroy {
 
   get historyEvents(): ImageEvent[] {
     return [...(this.historyImage?.history ?? [])].reverse();
-  }
-
-  private logEvent(image: AssetImage, action: string): void {
-    image.history = [...image.history, { action, by: CURRENT_USER, at: toIsoDateTime(new Date()) }];
   }
 
   // ===== Delete =====
@@ -1163,26 +904,39 @@ export class AssetImages implements OnDestroy {
   }
 
   confirmDelete(): void {
+    if (this.saving) return;
     const ids = new Set(this.deleteIds ?? []);
-    const removed = this.images.filter((i) => ids.has(i.id));
-    if (this.gallery) {
-      this.gallery = this.gallery.filter((i) => !ids.has(i.id));
-      if (!this.gallery.length) this.gallery = null;
-      else this.galleryIndex = Math.min(this.galleryIndex, this.gallery.length - 1);
+    const apiIds = this.images.filter((i) => ids.has(i.id)).map((i) => i.apiId);
+    if (!apiIds.length) {
+      this.deleteIds = null;
+      return;
     }
-    this.images = this.images.filter((i) => !ids.has(i.id));
-    this.persist();
-    removed.forEach((i) => releaseSrc(i.src));
-    // An asset whose photo was deleted falls back to its first image
-    for (const store of IMG_STORE.values()) if (ids.has(store.headerImageId)) store.headerImageId = store.images[0]?.id ?? 0;
-    ids.forEach((id) => this.checked.delete(id));
-    if (ids.has(this.headerImageId)) this.headerImageId = this.images[0]?.id ?? 0;
-    if (this.previewId !== null && ids.has(this.previewId)) {
-      this.previewId = this.filtered[0]?.id ?? null;
-      this.lightboxOpen = false;
-    }
-    this.showToast(ids.size === 1 ? 'Image deleted.' : `${ids.size} images deleted.`);
-    this.deleteIds = null;
+    const request: Observable<unknown> = apiIds.length === 1 ? this.api.delete(apiIds[0]) : this.api.deleteMany(apiIds);
+    this.runSave(
+      request,
+      () => {
+        if (this.gallery) {
+          this.gallery = this.gallery.filter((i) => !ids.has(i.id));
+          if (!this.gallery.length) this.gallery = null;
+          else this.galleryIndex = Math.min(this.galleryIndex, this.gallery.length - 1);
+        }
+        this.images = this.images.filter((i) => !ids.has(i.id));
+        // An asset whose photo was deleted falls back to its default picture
+        for (const [tag, apiId] of ASSET_PHOTO) if (apiIds.includes(apiId)) ASSET_PHOTO.delete(tag);
+        ids.forEach((id) => this.checked.delete(id));
+        if (ids.has(this.headerImageId)) this.headerImageId = 0;
+        if (this.previewId !== null && ids.has(this.previewId)) {
+          this.previewId = this.filtered[0]?.id ?? null;
+          this.lightboxOpen = false;
+        }
+        this.showToast(ids.size === 1 ? 'Image deleted.' : `${ids.size} images deleted.`);
+        this.deleteIds = null;
+      },
+      (message) => {
+        this.deleteIds = null;
+        this.showToast(message);
+      },
+    );
   }
 
   private showToast(message: string): void {
@@ -1201,17 +955,11 @@ function toIsoDate(d: Date): string {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 }
 
-function toIsoDateTime(d: Date): string {
-  return `${toIsoDate(d)}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
-}
-
-/** Moves a local yyyy-MM-ddTHH:mm time by a number of hours. */
-function shiftHours(at: string, hours: number): string {
-  const d = new Date(at);
-  if (Number.isNaN(d.getTime())) return at;
-  d.setHours(d.getHours() + hours);
-  return toIsoDateTime(d);
-}
+/** Header shown until the asset is loaded. */
+const EMPTY_HEADER: AssetHeader = {
+  tag: '', name: '', category: '-', model: '-', location: '-', status: 'Active', condition: 'Good', criticality: 'Medium',
+  image: null, icon: 'transformer',
+};
 
 function splitTags(text: string): string[] {
   return [...new Set(text.split(',').map((t) => t.trim()).filter(Boolean))];

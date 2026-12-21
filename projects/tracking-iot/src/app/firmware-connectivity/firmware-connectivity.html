@@ -222,8 +222,8 @@
   <section class="card panel diag" aria-labelledby="fc-diag">
     <div class="sec-head sec-head--wrap">
       <span class="sec-ic"><lucide-icon [img]="icons.Wifi" [size]="18"></lucide-icon></span>
-      <div class="grow"><h2 id="fc-diag">Connectivity Diagnostics</h2><small class="muted">Real-time network status for gateways and cellular connections.</small></div>
-      <label class="inline-field">Site <select class="control control-sm" [(ngModel)]="dSite"><option value="">Select Site</option><option *ngFor="let s of scopedSites" [value]="s.code">{{ s.name }}</option></select></label>
+      <div class="grow"><h2 id="fc-diag">Connectivity Diagnostics</h2><small class="muted">Live status of the plotted gateways and repeaters, from the data they send.</small></div>
+      <label class="inline-field">Site <select class="control control-sm" [(ngModel)]="dSite"><option value="">Select Site</option><option *ngFor="let s of sites" [value]="s.code">{{ s.name }}</option></select></label>
       <label class="inline-field">Protocol <select class="control control-sm" [(ngModel)]="dProtocol"><option value="">Select Protocol</option><option *ngFor="let p of protocols" [value]="p">{{ p }}</option></select></label>
       <label class="inline-field">Status <select class="control control-sm" [(ngModel)]="dStatus"><option value="">Select Status</option><option value="Online">Online</option><option value="Stable">Stable</option><option value="Idle">Idle</option><option value="Offline">Offline</option></select></label>
       <label class="inline-field">Device Model <select class="control control-sm" [(ngModel)]="dModel"><option value="">Select Device Model</option><option *ngFor="let m of gatewayModels" [value]="m">{{ m }}</option></select></label>
@@ -265,7 +265,7 @@
       </div>
       <div class="sub-card">
         <div class="sub-head"><h3 class="grow">Signal Quality (Last 24 Hours)</h3>
-          <select class="control control-xs" [(ngModel)]="signalGateway" aria-label="Gateway"><option value="">Select Gateway</option><option *ngFor="let g of scopedGateways" [value]="g.id">{{ g.id }}</option></select></div>
+          <select class="control control-xs" [(ngModel)]="signalGateway" aria-label="Gateway"><option value="">Select Gateway</option><option *ngFor="let g of gateways" [value]="g.id">{{ g.id }}</option></select></div>
         <div class="chart-wrap" (mouseleave)="hoverSignal = null" *ngIf="signal as sg; else noSignal">
           <svg [attr.viewBox]="'0 0 ' + sw + ' ' + sh" class="chart" role="img" aria-label="Signal quality over the last 24 hours, Wi-Fi/Ethernet and cellular">
             <g class="grid"><line *ngFor="let t of signalTicks" [attr.x1]="spad.l" [attr.x2]="sw - spad.r" [attr.y1]="t.y" [attr.y2]="t.y"></line></g>

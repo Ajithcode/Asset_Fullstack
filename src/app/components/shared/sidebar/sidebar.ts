@@ -20,7 +20,6 @@ import {
   ShieldCheck,
   FilePen,
   CircleDollarSign,
-  Layers,
   ChartColumn,
   Settings,
   Database,
@@ -60,7 +59,7 @@ export interface NavItem {
     '[class.collapsed]': 'collapsed'
   }
 })
-export class Sidebar implements OnDestroy {
+export class Sidebar {
   @Output() collapsedChange = new EventEmitter<boolean>();
   /** Set by the layout (topbar menu button); toggleCollapse() still reports changes made here. */
   @Input()

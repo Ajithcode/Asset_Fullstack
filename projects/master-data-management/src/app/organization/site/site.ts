@@ -1,4 +1,4 @@
-import { Component, ElementRef, HostListener, ViewChild, effect, inject, untracked } from '@angular/core';
+import { Component, ElementRef, HostListener, ViewChild, inject } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import {
@@ -15,7 +15,7 @@ import {
   Search,
   Warehouse
 } from 'lucide-angular';
-import { MASTER_DATA_BASE_PATH, SiteScopeService } from 'shared-ui';
+import { MASTER_DATA_BASE_PATH, pushToast } from 'shared-ui';
 import { apiErrorMessage, inParallel } from '../../shared/mdm-api';
 import { BfzService } from '../building-floor-zone/bfz.service';
 import { DepartmentService } from '../department/department.service';
@@ -29,7 +29,8 @@ type SortKey = 'name' | 'code';
 
 const EMPTY_FILTERS: SiteFilters = { search: '', status: '', siteType: '', businessUnit: '' };
 const COUNTRY_SHORT: Record<string, string> = {
-  India: 'India',
+  'United Arab Emirates': 'UAE',
+  'Saudi Arabia': 'KSA',
   'United Kingdom': 'UK',
   'United States': 'USA'
 };
@@ -46,8 +47,6 @@ export class SitePage {
   readonly basePath = MASTER_DATA_BASE_PATH;
   readonly siteTypes = SITE_TYPES;
   readonly businessUnits = inject(BusinessUnitService);
-  /** Site chosen in the header */
-  private readonly siteScope = inject(SiteScopeService);
   readonly icons = { MapPin, Building2, Factory, Warehouse, Search, Plus, Ellipsis, ArrowUp, ArrowDown, ChevronLeft, ChevronRight };
   readonly pageSizes = [10, 20, 50];
 
@@ -82,50 +81,18 @@ export class SitePage {
     const departments = inject(DepartmentService);
     inParallel<unknown>([this.service.load(), departments.ensureLoaded(), bfz.ensureLoaded()]).subscribe({
       next: () => {
-        if (!this.scopedSite(this.selectedId)) this.selectedId = this.scopedSites[0]?.id ?? null;
+        if (!this.service.find(this.selectedId)) this.selectedId = this.service.all()[0]?.id ?? null;
       },
       error: (err) => this.notify(`Could not load sites: ${apiErrorMessage(err)}`)
     });
-    // A new header site: back to the first page, and show a site of that branch
-    effect(() => {
-      this.siteScope.selected();
-      untracked(() => {
-        this.page = 0;
-        if (!this.scopedSite(this.selectedId)) this.selectedId = this.scopedSites[0]?.id ?? null;
-      });
-    });
-  }
-
-  /** The header site's branch: sites named for it and every site under them ("All Sites" keeps every site). */
-  private get scopedSites(): SiteRecord[] {
-    const all = this.service.all();
-    if (this.siteScope.isAll()) return all;
-    const ids = new Set<string>();
-    all.filter((s) => this.siteScope.matches(s.name)).forEach((s) => this.service.descendantIds(s.id).forEach((id) => ids.add(id)));
-    return all.filter((s) => ids.has(s.id));
-  }
-
-  private scopedSite(id: string | null): SiteRecord | undefined {
-    return this.scopedSites.find((s) => s.id === id);
   }
 
   get stats() {
-    if (this.siteScope.isAll()) return this.service.stats();
-    const sites = this.scopedSites;
-    const active = sites.filter((r) => r.status === 'Active').length;
-    return {
-      total: sites.length,
-      active,
-      inactive: sites.length - active,
-      buildings: sites.reduce((n, s) => n + this.service.buildingsOf(s.id).length, 0),
-      plants: sites.filter((r) => r.siteType === 'Plant').length,
-      warehouses: sites.filter((r) => r.siteType === 'Warehouse').length
-    };
+    return this.service.stats();
   }
 
   get rows(): SiteRecord[] {
-    const inScope = new Set(this.scopedSites.map((s) => s.id));
-    const rows = this.service.filter(this.applied).filter((r) => inScope.has(r.id));
+    const rows = this.service.filter(this.applied);
     if (!this.sortKey) return rows;
     const key = this.sortKey;
     return [...rows].sort((a, b) => this.sortDir * a[key].localeCompare(b[key], undefined, { numeric: true }));
@@ -304,7 +271,7 @@ export class SitePage {
     const done = (message: string) => {
       const remaining = new Set(this.service.all().map((r) => r.id));
       ids.filter((id) => !remaining.has(id)).forEach((id) => this.selected.delete(id));
-      if (this.selectedId && !remaining.has(this.selectedId)) this.selectedId = this.scopedSites[0]?.id ?? null;
+      if (this.selectedId && !remaining.has(this.selectedId)) this.selectedId = this.service.all()[0]?.id ?? null;
       if (this.formMode === 'edit' && this.formRecord && !remaining.has(this.formRecord.id)) this.closeForm();
       this.notify(message);
       this.pendingDelete = [];

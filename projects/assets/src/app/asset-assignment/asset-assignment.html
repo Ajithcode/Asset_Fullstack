@@ -1,13 +1,13 @@
 <section class="aa-page">
   <nav class="breadcrumb" aria-label="Breadcrumb">
-    <a routerLink="/movement-custody">Movement &amp; Custody</a><span class="sep" aria-hidden="true">›</span><span class="crumb-current">Assignment / Ownership</span>
+    <a routerLink="/assets/list">Assets</a><span class="sep" aria-hidden="true">›</span><span class="crumb-current">Assignment</span>
   </nav>
 
   <!-- ===== Page header ===== -->
   <div class="card page-head">
     <span class="head-ic"><lucide-icon [img]="icons.UserRound" [size]="24"></lucide-icon></span>
     <div class="grow">
-      <h1>Assignment / Ownership</h1>
+      <h1>Asset Assignment</h1>
       <p>View and manage asset assignments to employees, departments, locations or other entities.</p>
     </div>
     <span class="split menu-wrap">
@@ -17,91 +17,37 @@
         <button *ngFor="let t of assignmentTypes" type="button" role="menuitem" (click)="goAssign(t)">Assign to {{ targetLabels[t] }}</button>
       </span>
     </span>
-    <button type="button" class="btn btn-outline" routerLink="/movement-custody/assignment-ownership/bulk-assignment"><lucide-icon [img]="icons.Layers" [size]="17"></lucide-icon>Bulk Assignment</button>
+    <button type="button" class="btn btn-outline" routerLink="/assets/assignment/bulk-assignment"><lucide-icon [img]="icons.Layers" [size]="17"></lucide-icon>Bulk Assignment</button>
   </div>
 
   <!-- ===== Summary ===== -->
   <div class="stats">
     <div class="card stat">
       <span class="stat-ic"><lucide-icon [img]="icons.Layers" [size]="26"></lucide-icon></span>
-      <div><span class="stat-label" title="Distinct assets with at least one active (not returned) assignment record. An asset with several roles is counted once.">Total Assigned Assets</span><span class="stat-row"><strong>{{ activeAssets | number }}</strong><span class="trend"><lucide-icon [img]="icons.ArrowUp" [size]="13"></lucide-icon>{{ trends.total }}%</span></span><span class="stat-sub">{{ active.length | number }} active assignment records across {{ activeAssets | number }} assets</span></div>
+      <div><span class="stat-label">Total Assigned Assets</span><span class="stat-row"><strong>{{ active.length | number }}</strong><span class="trend"><lucide-icon [img]="icons.ArrowUp" [size]="13"></lucide-icon>{{ trends.total }}%</span></span><span class="stat-sub">Currently assigned</span></div>
     </div>
     <div class="card stat">
       <span class="stat-ic stat-ic--blue"><lucide-icon [img]="icons.UserRound" [size]="26"></lucide-icon></span>
-      <div><span class="stat-label" title="Active assignment records whose assignee is an employee (custodian, user or temporary holder). Counted per record, not per asset.">Assigned to Employees</span><span class="stat-row"><strong>{{ countOf('Employee') | number }}</strong><span class="trend"><lucide-icon [img]="icons.ArrowUp" [size]="13"></lucide-icon>{{ trends.Employee }}%</span></span><span class="stat-sub">records</span></div>
+      <div><span class="stat-label">Assigned to Employees</span><span class="stat-row"><strong>{{ countOf('Employee') | number }}</strong><span class="trend"><lucide-icon [img]="icons.ArrowUp" [size]="13"></lucide-icon>{{ trends.Employee }}%</span></span></div>
     </div>
     <div class="card stat">
       <span class="stat-ic"><lucide-icon [img]="icons.Building2" [size]="26"></lucide-icon></span>
-      <div><span class="stat-label" title="Active assignment records whose assignee is a department (usually Ownership). Counted per record.">Assigned to Departments</span><span class="stat-row"><strong>{{ countOf('Department') | number }}</strong><span class="trend"><lucide-icon [img]="icons.ArrowUp" [size]="13"></lucide-icon>{{ trends.Department }}%</span></span><span class="stat-sub">records</span></div>
+      <div><span class="stat-label">Assigned to Departments</span><span class="stat-row"><strong>{{ countOf('Department') | number }}</strong><span class="trend"><lucide-icon [img]="icons.ArrowUp" [size]="13"></lucide-icon>{{ trends.Department }}%</span></span></div>
     </div>
     <div class="card stat">
       <span class="stat-ic"><lucide-icon [img]="icons.MapPin" [size]="26"></lucide-icon></span>
-      <div><span class="stat-label" title="Active assignment records whose assignee is a location or site (where the asset should normally be). Counted per record.">Assigned to Locations/Sites</span><span class="stat-row"><strong>{{ countOf('Location') | number }}</strong><span class="trend"><lucide-icon [img]="icons.ArrowUp" [size]="13"></lucide-icon>{{ trends.Location }}%</span></span><span class="stat-sub">records · {{ countOf('Other') | number }} more with other entities</span></div>
+      <div><span class="stat-label">Assigned to Locations/Sites</span><span class="stat-row"><strong>{{ countOf('Location') | number }}</strong><span class="trend"><lucide-icon [img]="icons.ArrowUp" [size]="13"></lucide-icon>{{ trends.Location }}%</span></span></div>
     </div>
   </div>
-
-  <!-- ===== Active records per assignment role ===== -->
-  <div class="card aa-rules">
-    <div class="aa-role-chips">
-      <span *ngFor="let r of roles" class="role-chip" [ngClass]="'role-' + r.role.toLowerCase()" [title]="r.desc">{{ r.role }} <b>{{ roleCount(r.role) }}</b></span>
-    </div>
-  </div>
-
-  <!-- ===== Attention: overdue, HRMS exits, acceptance / approval ===== -->
-  <section class="card panel aa-alerts" aria-labelledby="aa-alerts-h">
-    <div class="panel-head">
-      <lucide-icon class="head-icon" [img]="icons.BellRing" [size]="20"></lucide-icon>
-      <h3 id="aa-alerts-h" class="grow">Needs Attention</h3>
-      <div class="alert-tabs" role="tablist">
-        <button type="button" role="tab" [class.is-on]="alertTab === 'overdue'" [attr.aria-selected]="alertTab === 'overdue'" (click)="alertTab = 'overdue'"><lucide-icon [img]="icons.TriangleAlert" [size]="15"></lucide-icon>Overdue <b>{{ overdue.length }}</b></button>
-        <button type="button" role="tab" [class.is-on]="alertTab === 'hrms'" [attr.aria-selected]="alertTab === 'hrms'" (click)="alertTab = 'hrms'"><lucide-icon [img]="icons.UserMinus" [size]="15"></lucide-icon>HRMS Employee Exits <b>{{ exitAssets }}</b></button>
-        <button type="button" role="tab" [class.is-on]="alertTab === 'pending'" [attr.aria-selected]="alertTab === 'pending'" (click)="alertTab = 'pending'"><lucide-icon [img]="icons.Signature" [size]="15"></lucide-icon>Acceptance / Approval <b>{{ pending.length }}</b></button>
-      </div>
-    </div>
-
-    <ul *ngIf="alertTab === 'overdue'" class="alert-list">
-      <li *ngFor="let a of overdue.slice(0, 6)">
-        <span class="al-main"><strong>{{ a.tag }} · {{ a.assetName }}</strong><small>{{ roleOf(a) }} · {{ a.assignee }} · due {{ a.to | date: 'dd MMM yyyy' }} · <b class="c-overdue">{{ daysOverdue(a) }} days overdue</b></small></span>
-        <button type="button" class="btn btn-outline btn-sm" (click)="remind(a)">Send reminder</button>
-        <button type="button" class="btn btn-outline btn-sm" (click)="openExtend(a)">Extend</button>
-        <button type="button" class="btn btn-outline btn-sm" (click)="select(a)">View</button>
-      </li>
-      <li *ngIf="overdue.length > 6" class="muted">+{{ overdue.length - 6 }} more: filter Status = Overdue.</li>
-      <li *ngIf="!overdue.length" class="muted">No overdue assignments.</li>
-    </ul>
-
-    <ul *ngIf="alertTab === 'hrms'" class="alert-list">
-      <li *ngFor="let e of exits">
-        <span class="al-main">
-          <strong>{{ e.exit.name }} ({{ e.exit.id }})</strong>
-          <small>{{ e.exit.department }} · {{ e.exit.reason }} · last working day {{ e.exit.lastDay | date: 'dd MMM yyyy' }} · holds {{ e.rows.length }} active assignment{{ e.rows.length === 1 ? '' : 's' }}<ng-container *ngIf="e.rows.length">: {{ e.rows.map(tagOf).join(', ') }}</ng-container></small>
-        </span>
-        <button type="button" class="btn btn-primary btn-sm" [disabled]="!e.rows.length" (click)="reassignExit(e)"><lucide-icon [img]="icons.Repeat" [size]="15"></lucide-icon>Reassign {{ e.rows.length }}</button>
-      </li>
-      <li class="muted">Leavers are pushed by the HRMS integration; their assets must be reassigned (or returned through Movement &amp; Custody) before the last working day.</li>
-    </ul>
-
-    <ul *ngIf="alertTab === 'pending'" class="alert-list">
-      <li *ngFor="let a of pending.slice(0, 6)">
-        <span class="al-main"><strong>{{ a.tag }} · {{ a.assetName }}</strong><small>{{ roleOf(a) }} · {{ a.assignee }} · acceptance {{ acceptanceOf(a) }} · approval {{ a.approval || '—' }}</small></span>
-        <button *ngIf="a.approval === 'Pending'" type="button" class="btn btn-outline btn-sm" (click)="approve(a, true)"><lucide-icon [img]="icons.ShieldCheck" [size]="15"></lucide-icon>Approve</button>
-        <button *ngIf="acceptanceOf(a) !== 'Accepted' && acceptanceOf(a) !== 'Not Required'" type="button" class="btn btn-outline btn-sm" (click)="remind(a)">Remind to sign</button>
-        <button type="button" class="btn btn-outline btn-sm" (click)="select(a)">View</button>
-      </li>
-      <li *ngIf="pending.length > 6" class="muted">+{{ pending.length - 6 }} more.</li>
-      <li *ngIf="!pending.length" class="muted">Nothing awaiting acceptance or approval.</li>
-    </ul>
-  </section>
 
   <!-- ===== Filters ===== -->
   <form class="card filters" (ngSubmit)="onFilter()">
     <label class="search"><lucide-icon [img]="icons.Search" [size]="16"></lucide-icon><input type="search" name="q" [(ngModel)]="search" (ngModelChange)="onFilter()" placeholder="Search by asset name, tag, serial number, assignee..." aria-label="Search assignments" /></label>
-    <label class="field"><span class="field-label">Assignment Type</span><select class="control" name="role" [(ngModel)]="roleFilter" (ngModelChange)="onFilter()"><option value="">All Types</option><option *ngFor="let r of roleNames" [value]="r">{{ r }}</option></select></label>
-    <label class="field"><span class="field-label">Assignee Type</span><select class="control" name="type" [(ngModel)]="typeFilter" (ngModelChange)="onTypeFilter()"><option value="">All</option><option *ngFor="let t of assignmentTypes" [value]="t">{{ targetLabels[t] }}</option></select></label>
-    <label class="field"><span class="field-label">Job Title / Group</span><select class="control" name="assignee" [(ngModel)]="assigneeFilter" (ngModelChange)="onFilter()"><option value="">All</option><option *ngFor="let a of assigneeOptions" [value]="a">{{ a }}</option></select></label>
-    <label class="field"><span class="field-label">Department</span><select class="control" name="dept" [(ngModel)]="departmentFilter" (ngModelChange)="onFilter()"><option value="">All Departments</option><option *ngFor="let d of departments" [value]="d">{{ d }}</option></select></label>
-    <label class="field"><span class="field-label">Location</span><select class="control" name="loc" [(ngModel)]="locationFilter" (ngModelChange)="onFilter()"><option value="">All Locations</option><option *ngFor="let l of locations" [value]="l">{{ l }}</option></select></label>
-    <label class="field"><span class="field-label">Status</span><select class="control" name="status" [(ngModel)]="statusFilter" (ngModelChange)="onFilter()"><option value="">All Status</option><option *ngFor="let s of statuses" [value]="s">{{ s }}</option></select></label>
+    <label class="field"><span class="field-label">Assignment Type</span><select class="control" name="type" [(ngModel)]="typeFilter" (ngModelChange)="onTypeFilter()"><option value="">Select Assignment Type</option><option *ngFor="let t of assignmentTypes" [value]="t">{{ targetLabels[t] }}</option></select></label>
+    <label class="field"><span class="field-label">Assignee Type</span><select class="control" name="assignee" [(ngModel)]="assigneeFilter" (ngModelChange)="onFilter()"><option value="">Select Assignee Type</option><option *ngFor="let a of assigneeOptions" [value]="a">{{ a }}</option></select></label>
+    <label class="field"><span class="field-label">Department</span><select class="control" name="dept" [(ngModel)]="departmentFilter" (ngModelChange)="onFilter()"><option value="">Select Department</option><option *ngFor="let d of departments" [value]="d">{{ d }}</option></select></label>
+    <label class="field"><span class="field-label">Location</span><select class="control" name="loc" [(ngModel)]="locationFilter" (ngModelChange)="onFilter()"><option value="">Select Location</option><option *ngFor="let l of locations" [value]="l">{{ l }}</option></select></label>
+    <label class="field"><span class="field-label">Status</span><select class="control" name="status" [(ngModel)]="statusFilter" (ngModelChange)="onFilter()"><option value="">Select Status</option><option *ngFor="let s of statuses" [value]="s">{{ s }}</option></select></label>
     <div class="filter-actions">
       <button type="button" class="btn btn-outline" [class.is-on]="moreFilters" (click)="moreFilters = !moreFilters" [attr.aria-expanded]="moreFilters"><lucide-icon [img]="icons.SlidersHorizontal" [size]="16"></lucide-icon>More Filters</button>
       <button type="button" class="link-btn" (click)="resetFilters()">Reset</button>
@@ -119,8 +65,7 @@
       <div class="panel-head">
         <lucide-icon class="head-icon" [img]="icons.UserRound" [size]="20"></lucide-icon>
         <h3 id="aa-list" class="grow">Asset Assignments</h3>
-        <button *ngIf="checked.size" type="button" class="btn btn-primary btn-sm" (click)="openBulk()"><lucide-icon [img]="icons.Repeat" [size]="16"></lucide-icon>Bulk Reassign ({{ checked.size }})</button>
-        <button type="button" class="btn btn-outline btn-sm" (click)="export()"><lucide-icon [img]="icons.Download" [size]="16"></lucide-icon>Export</button>
+        <app-export-menu [source]="exportRequest" [small]="true" />
         <span class="menu-wrap">
           <button type="button" class="btn btn-outline btn-sm" (click)="toggleMenu('columns', $event)" aria-haspopup="menu" [attr.aria-expanded]="menuOpen === 'columns'"><lucide-icon [img]="icons.Columns3" [size]="16"></lucide-icon>Columns</button>
           <span *ngIf="menuOpen === 'columns'" class="menu" (click)="$event.stopPropagation()">
@@ -145,13 +90,11 @@
               <th>#</th>
               <th>Asset</th>
               <th *ngIf="show('tag')">Asset Tag / Serial</th>
-              <th *ngIf="show('role')">Assignment Type</th>
-              <th *ngIf="show('type')">Assignee Type</th>
+              <th *ngIf="show('type')">Assignment Type</th>
               <th *ngIf="show('assignee')">Assigned To</th>
               <th *ngIf="show('from')">From Date</th>
               <th *ngIf="show('to')">To Date</th>
               <th *ngIf="show('status')">Status</th>
-              <th *ngIf="show('acceptance')">Acceptance</th>
               <th class="center">Actions</th>
             </tr>
           </thead>
@@ -162,13 +105,10 @@
               <td>
                 <span class="asset">
                   <span class="asset-ic"><lucide-icon [img]="kindIcons[a.kind]" [size]="20"></lucide-icon></span>
-                  <span><strong>{{ a.assetName }}</strong><small>{{ a.assetType }}</small>
-                    <span *ngIf="rolesOfTag(a.tag).length > 1" class="multi-roles" [title]="'This asset holds ' + rolesOfTag(a.tag).length + ' roles at once'">{{ rolesOfTag(a.tag).join(' · ') }}</span>
-                  </span>
+                  <span><strong>{{ a.assetName }}</strong><small>{{ a.assetType }}</small></span>
                 </span>
               </td>
               <td *ngIf="show('tag')" class="nowrap">{{ a.tag }}<small>SN: {{ a.serial }}</small></td>
-              <td *ngIf="show('role')"><span class="role-chip" [ngClass]="'role-' + roleOf(a).toLowerCase()">{{ roleOf(a) }}</span></td>
               <td *ngIf="show('type')"><span class="type-pill" [ngClass]="'type-pill--' + a.type.toLowerCase()">{{ a.type }}</span></td>
               <td *ngIf="show('assignee')">
                 <span class="who">
@@ -180,12 +120,11 @@
               <td *ngIf="show('from')" class="nowrap">{{ a.from | date: 'dd MMM yyyy' }}</td>
               <td *ngIf="show('to')" class="nowrap">{{ a.to ? (a.to | date: 'dd MMM yyyy') : '—' }}</td>
               <td *ngIf="show('status')"><span class="status" [ngClass]="'status--' + a.status.toLowerCase()">{{ a.status }}</span></td>
-              <td *ngIf="show('acceptance')"><span class="acc" [ngClass]="'acc--' + acceptanceOf(a).toLowerCase().replace(' ', '-')">{{ acceptanceOf(a) }}</span><small *ngIf="a.approval === 'Pending'" class="acc-appr">Approval pending</small></td>
               <td class="center" (click)="$event.stopPropagation()">
                 <button type="button" class="btn btn-outline btn-icon btn-sm" (click)="openRowMenu(a, $event)" aria-haspopup="menu" [attr.aria-expanded]="rowMenu?.row === a" [attr.aria-label]="'Actions for ' + a.tag"><lucide-icon [img]="icons.EllipsisVertical" [size]="16"></lucide-icon></button>
               </td>
             </tr>
-            <tr *ngIf="!pageRows.length"><td [attr.colspan]="visibleColumnCount" class="empty">No assignments match the filters.</td></tr>
+            <tr *ngIf="!pageRows.length"><td [attr.colspan]="visibleColumnCount" class="empty">{{ loading ? 'Loading assignments...' : loadError ? loadError : 'No assignments match the filters.' }}<button *ngIf="loadError && !loading" type="button" class="link-btn" (click)="load()">Retry</button></td></tr>
           </tbody>
         </table>
       </div>
@@ -194,7 +133,6 @@
         <button type="button" role="menuitem" (click)="select(m.row); closeMenus()">View details</button>
         <button type="button" role="menuitem" [disabled]="m.row.status === 'Returned'" (click)="openReassign(m.row)">Reassign</button>
         <button type="button" role="menuitem" [disabled]="m.row.status === 'Returned'" (click)="openExtend(m.row)">Extend</button>
-        <button type="button" role="menuitem" [disabled]="m.row.status === 'Returned'" (click)="remind(m.row)">Send reminder</button>
         <button type="button" role="menuitem" class="danger" [disabled]="m.row.status === 'Returned'" (click)="openEnd(m.row)">End assignment</button>
       </span>
 
@@ -229,13 +167,12 @@
 
       <div class="tabs" role="tablist">
         <button type="button" role="tab" [class.is-on]="tab === 'assignment'" [attr.aria-selected]="tab === 'assignment'" (click)="tab = 'assignment'">Assignment</button>
-        <button type="button" role="tab" [class.is-on]="tab === 'history'" [attr.aria-selected]="tab === 'history'" (click)="tab = 'history'">History</button>
+        <button type="button" role="tab" [class.is-on]="tab === 'history'" [attr.aria-selected]="tab === 'history'" (click)="openHistory(s)">History</button>
         <button type="button" role="tab" [class.is-on]="tab === 'related'" [attr.aria-selected]="tab === 'related'" (click)="tab = 'related'">Related</button>
       </div>
 
       <dl *ngIf="tab === 'assignment'" class="kv">
-        <dt>Assignment Type</dt><dd><span class="role-chip" [ngClass]="'role-' + roleOf(s).toLowerCase()">{{ roleOf(s) }}</span><small class="kv-sub">{{ roleDesc(roleOf(s)) }}</small></dd>
-        <dt>Assignee Type</dt><dd>{{ s.type }}</dd>
+        <dt>Assignment Type</dt><dd>{{ s.type }}</dd>
         <dt>Assigned To</dt>
         <dd>
           <span class="who">
@@ -245,42 +182,20 @@
           </span>
         </dd>
         <dt>Department</dt><dd>{{ s.department || '—' }}</dd>
-        <dt>Assigned Location</dt><dd>{{ s.location || '—' }}</dd>
+        <dt>Location</dt><dd>{{ s.location || '—' }}</dd>
         <dt>From Date</dt><dd><input class="control" type="date" [(ngModel)]="s.from" (change)="onDatesChange(s)" [disabled]="s.status === 'Returned'" aria-label="From date" /></dd>
         <dt>To Date</dt><dd><input class="control" type="date" [(ngModel)]="s.to" (change)="onDatesChange(s)" [disabled]="s.status === 'Returned'" aria-label="To date" /></dd>
-        <dt>Status</dt><dd><span class="status" [ngClass]="'status--' + s.status.toLowerCase()">{{ s.status }}</span><small *ngIf="s.status === 'Overdue'" class="kv-sub c-overdue">{{ daysOverdue(s) }} days past the To Date</small></dd>
-        <dt>Acceptance</dt>
-        <dd>
-          <span class="acc" [ngClass]="'acc--' + acceptanceOf(s).toLowerCase().replace(' ', '-')">{{ acceptanceOf(s) }}</span>
-          <span *ngIf="s.signedOn" class="sig"><lucide-icon [img]="icons.Signature" [size]="15"></lucide-icon>Signed by {{ s.signedBy }} · {{ s.signedOn | date: 'dd MMM yyyy HH:mm' }}</span>
-          <span *ngIf="s.status !== 'Returned' && acceptanceOf(s) !== 'Accepted' && acceptanceOf(s) !== 'Not Required'" class="kv-acts">
-            <button type="button" class="link-btn" (click)="recordAcceptance(s)"><lucide-icon [img]="icons.Signature" [size]="14"></lucide-icon>Capture signature</button>
-            <button type="button" class="link-btn" (click)="remind(s)">Send reminder</button>
-          </span>
-        </dd>
-        <dt>Approval</dt>
-        <dd>
-          <span class="acc" [ngClass]="'acc--' + (s.approval || 'pending').toLowerCase()">{{ s.approval || 'Pending' }}</span><small *ngIf="s.approvedBy" class="kv-sub">by {{ s.approvedBy }}</small>
-          <span *ngIf="s.approval === 'Pending' && s.status !== 'Returned'" class="kv-acts">
-            <button type="button" class="link-btn" (click)="approve(s, true)"><lucide-icon [img]="icons.ShieldCheck" [size]="14"></lucide-icon>Approve</button>
-            <button type="button" class="link-btn danger-link" (click)="approve(s, false)">Reject</button>
-          </span>
-        </dd>
-        <dt>Roles of this Asset</dt>
-        <dd>
-          <ul class="roles-list">
-            <li *ngFor="let r of assetRoles" [class.is-me]="r.id === s.id"><button type="button" (click)="select(r)"><span class="role-chip" [ngClass]="'role-' + roleOf(r).toLowerCase()">{{ roleOf(r) }}</span>{{ r.assignee }}</button></li>
-            <li *ngIf="!assetRoles.length" class="muted">No active roles.</li>
-          </ul>
-        </dd>
+        <dt>Status</dt><dd><span class="status" [ngClass]="'status--' + s.status.toLowerCase()">{{ s.status }}</span></dd>
         <dt>Assigned By</dt>
         <dd><span class="who"><span class="avatar avatar--me">{{ initials(s.assignedBy) }}</span><span><strong>{{ s.assignedBy }}</strong><small>{{ s.assignedByRole }}</small></span></span></dd>
         <dt>Assigned On</dt><dd>{{ s.assignedOn | date: 'dd MMM yyyy HH:mm' }}</dd>
         <ng-container *ngFor="let x of s.extra"><dt>{{ x.label }}</dt><dd>{{ x.value }}</dd></ng-container>
-        <dt>Remarks</dt><dd><textarea class="control remarks" rows="3" [(ngModel)]="s.remarks" placeholder="Add remarks" aria-label="Remarks"></textarea></dd>
+        <dt>Remarks</dt><dd><textarea class="control remarks" rows="3" [(ngModel)]="s.remarks" (change)="saveRemarks(s)" [disabled]="s.status === 'Returned'" placeholder="Add remarks" aria-label="Remarks"></textarea></dd>
       </dl>
 
       <ol *ngIf="tab === 'history'" class="timeline">
+        <li *ngIf="historyLoading" class="muted">Loading history...</li>
+        <li *ngIf="!historyLoading && !s.history.length" class="muted">No history recorded yet.</li>
         <li *ngFor="let h of s.history.slice().reverse()">
           <span class="tl-dot"></span>
           <div><strong>{{ h.action }}</strong><span class="muted">{{ h.note }}</span><span class="muted">{{ h.at | date: 'dd MMM yyyy HH:mm' }} · {{ h.by }}</span></div>
@@ -297,7 +212,6 @@
         </li>
         <li *ngIf="!related.length" class="muted">No other assignments for this asset or assignee.</li>
       </ul>
-
 
       <div class="d-actions">
         <button type="button" class="btn btn-outline btn-sm" [disabled]="s.status === 'Returned'" (click)="openReassign(s)"><lucide-icon [img]="icons.Repeat" [size]="16"></lucide-icon>Reassign</button>
@@ -318,20 +232,17 @@
     </div>
     <form class="modal-body" (ngSubmit)="saveAssign()">
       <p *ngIf="f.mode === 'reassign'" class="muted">{{ f.assetName }} · SN {{ f.serial }}</p>
-      <p *ngIf="f.exitOf" class="aa-custody-note aa-custody-note--box"><lucide-icon [img]="icons.UserMinus" [size]="14"></lucide-icon><span>HRMS exit: reassigning everything held by <strong>{{ f.exitOf }}</strong>.</span></p>
-      <label class="field"><span class="field-label">Assignment Type</span><select class="control" [(ngModel)]="f.role" name="role"><option *ngIf="f.mode === 'bulk'" value="">Keep each record's type</option><option *ngFor="let r of roleNames" [value]="r">{{ r }}</option></select></label>
       <div class="two">
-        <label class="field"><span class="field-label">Assignee Type</span><select class="control" [(ngModel)]="f.type" name="type" (ngModelChange)="onFormType()"><option *ngFor="let t of assignmentTypes" [value]="t">{{ targetLabels[t] }}</option></select></label>
-        <label class="field"><span class="field-label">Assign To <em>*</em></span><select class="control" [(ngModel)]="f.assignee" name="assignee"><option value="" disabled>Select {{ targetLabels[f.type].toLowerCase() }}</option><option *ngFor="let c of assigneeChoices(f.type)" [value]="c">{{ c }}</option></select></label>
+        <label class="field"><span class="field-label">Assignment Type</span><select class="control" [(ngModel)]="f.type" name="type" (ngModelChange)="onFormType()"><option value="" disabled>Select Assignment Type</option><option *ngFor="let t of assignmentTypes" [value]="t">{{ targetLabels[t] }}</option></select></label>
+        <label class="field"><span class="field-label">Assign To <em>*</em></span><select class="control" [(ngModel)]="f.assignee" name="assignee"><option value="" disabled>Select {{ f.type ? targetLabels[f.type] : 'Assignee' }}</option><option *ngFor="let c of (f.type ? assigneeChoices(f.type) : [])" [value]="c">{{ c }}</option></select></label>
       </div>
       <div class="two">
         <label class="field"><span class="field-label">From Date <em>*</em></span><input class="control" type="date" [(ngModel)]="f.from" name="from" /></label>
         <label class="field"><span class="field-label">To Date</span><input class="control" type="date" [(ngModel)]="f.to" name="to" /></label>
       </div>
       <label class="field"><span class="field-label">Remarks</span><input class="control" [(ngModel)]="f.remarks" name="remarks" /></label>
-      <p class="muted">The new assignee must accept the assignment (digital signature) before it is complete.</p>
       <p *ngIf="formError" class="form-error" role="alert">{{ formError }}</p>
-      <div class="modal-foot"><button type="button" class="btn btn-outline" (click)="assignForm = null">Cancel</button><button type="submit" class="btn btn-primary">Reassign</button></div>
+      <div class="modal-foot"><button type="button" class="btn btn-outline" (click)="assignForm = null">Cancel</button><button type="submit" class="btn btn-primary" [disabled]="saving">{{ saving ? 'Saving...' : 'Reassign' }}</button></div>
     </form>
   </div>
 </div>
@@ -343,7 +254,7 @@
     <form class="modal-body" (ngSubmit)="saveExtend()">
       <label class="field"><span class="field-label">New To Date <em>*</em></span><input class="control" type="date" [(ngModel)]="t.to" name="to" /></label>
       <p *ngIf="formError" class="form-error" role="alert">{{ formError }}</p>
-      <div class="modal-foot"><button type="button" class="btn btn-outline" (click)="extendTarget = null">Cancel</button><button type="submit" class="btn btn-primary">Extend</button></div>
+      <div class="modal-foot"><button type="button" class="btn btn-outline" (click)="extendTarget = null">Cancel</button><button type="submit" class="btn btn-primary" [disabled]="saving">{{ saving ? 'Saving...' : 'Extend' }}</button></div>
     </form>
   </div>
 </div>
@@ -354,7 +265,7 @@
     <div class="modal-head"><h2 id="aa-end-title">End Assignment</h2><button type="button" class="icon-btn" (click)="endTarget = null" aria-label="Close"><lucide-icon [img]="icons.X" [size]="18"></lucide-icon></button></div>
     <div class="modal-body">
       <p>End the assignment of <strong>{{ e.assetName }} ({{ e.tag }})</strong> to <strong>{{ e.assignee }}</strong>? The asset will be marked as returned today.</p>
-      <div class="modal-foot"><button type="button" class="btn btn-outline" (click)="endTarget = null">Cancel</button><button type="button" class="btn btn-danger-solid" (click)="confirmEnd()">End Assignment</button></div>
+      <div class="modal-foot"><button type="button" class="btn btn-outline" (click)="endTarget = null">Cancel</button><button type="button" class="btn btn-danger-solid" [disabled]="saving" (click)="confirmEnd()">{{ saving ? 'Ending...' : 'End Assignment' }}</button></div>
     </div>
   </div>
 </div>

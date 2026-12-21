@@ -73,7 +73,7 @@
       <div class="gallery-head">
         <span class="icon-tile"><lucide-icon [img]="icons.ImageIcon" [size]="20"></lucide-icon></span>
         <div class="grow">
-          <h2>Asset Images ({{ siteImages.length }})</h2>
+          <h2>Asset Images ({{ images.length }})</h2>
           <p>{{ allAssets ? 'Manage and view images for all assets.' : 'Manage and view all images related to this asset.' }}</p>
         </div>
         <button type="button" class="btn btn-primary btn-tall" (click)="openUpload()">
@@ -97,39 +97,29 @@
         </div>
       </div>
 
-
       <div class="toolbar">
         <label class="search">
           <lucide-icon [img]="icons.Search" [size]="16"></lucide-icon>
           <input type="search" placeholder="Search images..." aria-label="Search images" [(ngModel)]="search" (ngModelChange)="onFilterChange()" />
         </label>
-        <select class="control control--xs" aria-label="Image source" [(ngModel)]="sourceFilter" (ngModelChange)="onFilterChange()">
-          <option value="">All Sources</option>
-          <option *ngFor="let s of imageSources" [value]="s">{{ s }}</option>
-        </select>
-        <select class="control control--xs" aria-label="Component" [(ngModel)]="componentFilter" (ngModelChange)="onFilterChange()">
-          <option value="">Asset &amp; Components</option>
-          <option value="asset">Asset-level only</option>
-          <option *ngFor="let c of components" [value]="c">{{ c }}</option>
-        </select>
         <select *ngIf="allAssets" class="control control--sm" aria-label="Asset" [(ngModel)]="assetFilter" (ngModelChange)="onFilterChange()">
-          <option value="">All Assets</option>
+          <option value="">Select Asset</option>
           <option *ngFor="let a of assetOptions" [value]="a.tag">{{ a.name }} ({{ a.tag }})</option>
         </select>
         <select class="control control--sm" aria-label="Image type" [(ngModel)]="typeFilter" (ngModelChange)="onFilterChange()">
-          <option value="">All Image Types</option>
+          <option value="">Select Image Type</option>
           <option *ngFor="let t of imageTypes" [value]="t">{{ t }}</option>
         </select>
         <select class="control control--xs" aria-label="Tag" [(ngModel)]="tagFilter" (ngModelChange)="onFilterChange()">
-          <option value="">All Tags</option>
+          <option value="">Select Tag</option>
           <option *ngFor="let t of tagOptions" [value]="t">{{ t }}</option>
         </select>
         <select class="control control--xs" aria-label="Uploaded by" [(ngModel)]="uploaderFilter" (ngModelChange)="onFilterChange()">
-          <option value="">All Uploaders</option>
+          <option value="">Select Uploaded by</option>
           <option *ngFor="let u of uploaderOptions" [value]="u">{{ u }}</option>
         </select>
         <select class="control control--xs" aria-label="Upload date" [(ngModel)]="dateFilter" (ngModelChange)="onFilterChange()">
-          <option value="">All Dates</option>
+          <option value="">Select Upload Date</option>
           <option value="last30">Last 30 days</option>
           <option value="last365">Last 12 months</option>
           <option *ngFor="let y of yearOptions" [value]="y">{{ y }}</option>
@@ -150,18 +140,14 @@
         <article *ngFor="let img of pageItems" class="img-card" [class.is-selected]="previewOpen && img.id === previewId">
           <button type="button" class="img-thumb" [attr.aria-label]="'Preview ' + img.title" (click)="openPreview(img)" (dblclick)="openLightbox(img)">
             <img [src]="img.src" [alt]="img.title" loading="lazy" />
-            <span *ngIf="isAssetPhoto(img)" class="photo-badge" title="Primary image">
+            <span *ngIf="isAssetPhoto(img)" class="photo-badge" title="Asset photo">
               <lucide-icon [img]="icons.Star" [size]="12"></lucide-icon>
-            </span>
-            <span class="card-flags">
-              <span *ngIf="meta(img).component" class="comp-chip">{{ meta(img).component }}</span>
-              <span *ngIf="ocr(img)" class="comp-chip comp-chip--ocr">OCR</span>
             </span>
           </button>
           <div class="img-card-foot">
             <button type="button" class="img-card-text" (click)="openPreview(img)">
               <strong [title]="img.title">{{ img.title }}</strong>
-              <span>{{ img.uploadedAt | date: 'dd MMM yyyy' }}<ng-container *ngIf="isPrimary(img)"> · Primary</ng-container></span>
+              <span>{{ img.uploadedAt | date: 'dd MMM yyyy' }}</span>
             </button>
             <div class="menu-wrap">
               <button type="button" class="icon-btn" [attr.aria-label]="'Actions for ' + img.title" aria-haspopup="menu"
@@ -173,7 +159,7 @@
           </div>
           <a *ngIf="allAssets" class="tile-asset asset-link card-asset" routerLink="/assets/images" [queryParams]="{ tag: img.assetTag }">{{ assetName(img) }} · {{ img.assetTag }}</a>
         </article>
-        <p *ngIf="!pageItems.length" class="empty-line">{{ loading ? 'Loading images…' : 'No images match the current filters.' }}</p>
+        <p *ngIf="!pageItems.length" class="empty-line">{{ loading ? 'Loading images…' : loadError || 'No images match the current filters.' }}</p>
       </div>
 
       <!-- List view -->
@@ -189,11 +175,8 @@
               <ng-container *ngIf="allAssets"><th>Asset Name</th><th>Asset ID</th></ng-container>
               <th>Image</th>
               <th>Image Type</th>
-              <th>Component</th>
-              <th>Source</th>
               <th>Tags</th>
               <th>Uploaded By</th>
-              <th>Capture Date</th>
               <th>Upload Date</th>
               <th>File Size</th>
               <th class="col-actions">Actions</th>
@@ -226,8 +209,6 @@
                 </span>
               </td>
               <td><span class="tag-list"><span class="type-tag" *ngFor="let t of distinct(g, typeOf)">{{ t }}</span></span></td>
-              <td>{{ meta(g.images[0]).component || 'Asset' }}</td>
-              <td class="nowrap"> {{ meta(g.images[0]).source }}</td>
               <td>
                 <span class="tag-list">
                   <span class="tag" *ngFor="let t of distinct(g, tagsOf).slice(0, 4)">{{ t }}</span>
@@ -235,7 +216,6 @@
                 </span>
               </td>
               <td>{{ g.images[0].uploadedBy }}</td>
-              <td class="nowrap">{{ meta(g.images[0]).capturedAt | date: 'dd MMM yyyy' }}</td>
               <td class="nowrap">{{ g.images[0].uploadedAt | date: 'dd MMM yyyy' }}</td>
               <td class="nowrap">{{ formatSize(groupSize(g)) }}</td>
               <td class="col-actions" (click)="$event.stopPropagation()">
@@ -273,15 +253,12 @@
               <td>
                 <span class="row-image">
                   <img [src]="img.src" alt="" loading="lazy" />
-                  <span>{{ img.title }}<small *ngIf="isPrimary(img)" class="primary-flag"> ★ Primary</small></span>
+                  <span>{{ img.title }}</span>
                 </span>
               </td>
               <td><span class="type-tag">{{ img.type }}</span></td>
-              <td>{{ meta(img).component || 'Asset' }}</td>
-              <td class="nowrap"> {{ meta(img).source }}</td>
               <td><span class="tag-list"><span class="tag" *ngFor="let t of img.tags">{{ t }}</span></span></td>
               <td>{{ img.uploadedBy }}</td>
-              <td class="nowrap">{{ meta(img).capturedAt | date: 'dd MMM yyyy' }}</td>
               <td class="nowrap">{{ img.uploadedAt | date: 'dd MMM yyyy' }}</td>
               <td class="nowrap">{{ formatSize(img.size) }}</td>
               <td class="col-actions" (click)="$event.stopPropagation()">
@@ -296,7 +273,7 @@
             </tr>
             </ng-container>
             <tr *ngIf="!pageItems.length" class="empty-row">
-              <td [attr.colspan]="allAssets ? 14 : 12">{{ loading ? 'Loading images…' : 'No images match the current filters.' }}</td>
+              <td [attr.colspan]="allAssets ? 11 : 9">{{ loading ? 'Loading images…' : loadError || 'No images match the current filters.' }}</td>
             </tr>
           </tbody>
         </table>
@@ -335,14 +312,7 @@
       </div>
 
       <div class="stage">
-        <span class="anno-layer" [class.is-annotating]="annotating" (click)="addPin($event, img)">
-          <img [src]="img.src" [alt]="img.title" />
-          <span *ngFor="let p of meta(img).annotations; let n = index" class="anno-pin" [style.left.%]="p.x" [style.top.%]="p.y"
-            [attr.title]="p.label" (click)="$event.stopPropagation()">
-            <span class="anno-num">{{ n + 1 }}</span><span class="anno-label">{{ p.label }}</span>
-          </span>
-        </span>
-        <span *ngIf="isPrimary(img)" class="stage-primary"><lucide-icon [img]="icons.Star" [size]="12"></lucide-icon> Primary Image</span>
+        <img [src]="img.src" [alt]="img.title" />
         <button type="button" class="stage-btn stage-btn--full" title="View full screen" (click)="openLightbox()">
           <lucide-icon [img]="icons.Maximize2" [size]="16"></lucide-icon>
         </button>
@@ -353,51 +323,6 @@
           <lucide-icon [img]="icons.ChevronRight" [size]="20"></lucide-icon>
         </button>
         <span class="stage-count">{{ previewCounter }}</span>
-      </div>
-
-      <!-- Annotations + before/after (review 4.12) -->
-      <div class="anno-bar">
-        <button type="button" class="btn btn-soft btn-sm" [class.is-on]="annotating" (click)="toggleAnnotate()">
-          <lucide-icon [img]="icons.MapPin" [size]="14"></lucide-icon>{{ annotating ? 'Done' : 'Annotate' }}
-        </button>
-        <input *ngIf="annotating" class="control control--compact" [(ngModel)]="pinLabel" placeholder="Label, then click the image" maxlength="40" aria-label="Annotation label" />
-        <button type="button" class="btn btn-soft btn-sm" (click)="openCompare(img)">
-          <lucide-icon [img]="icons.Columns2" [size]="14"></lucide-icon>Before / After
-        </button>
-      </div>
-      <ol *ngIf="meta(img).annotations.length" class="anno-list">
-        <li *ngFor="let p of meta(img).annotations; let n = index">
-          <span class="anno-num">{{ n + 1 }}</span>{{ p.label }}
-          <button type="button" class="icon-btn icon-btn--xs" [attr.aria-label]="'Remove ' + p.label" (click)="removePin(img, n)"><lucide-icon [img]="icons.X" [size]="12"></lucide-icon></button>
-        </li>
-      </ol>
-
-      <!-- Nameplate OCR: verify before it reaches the asset master -->
-      <div *ngIf="ocr(img) as o" class="ocr-panel">
-        <div class="ocr-head">
-          <lucide-icon [img]="icons.ScanText" [size]="16"></lucide-icon>
-          <strong class="grow">Nameplate OCR</strong>
-          <span class="ocr-conf" [class.ocr-conf--low]="o.confidence < 90">{{ o.confidence }}% confidence</span>
-        </div>
-        <table class="ocr-table">
-          <thead><tr><th></th><th>Extracted</th><th>Asset master</th></tr></thead>
-          <tbody>
-            <tr [class.is-diff]="ocrDiffers(img, 'manufacturer')"><th>Manufacturer</th><td>{{ o.manufacturer }}</td><td>{{ masterFor(img).manufacturer || '—' }}</td></tr>
-            <tr [class.is-diff]="ocrDiffers(img, 'model')"><th>Model</th><td>{{ o.model }}</td><td>{{ masterFor(img).model || '—' }}</td></tr>
-            <tr [class.is-diff]="ocrDiffers(img, 'serial')"><th>Serial No.</th><td class="mono">{{ o.serial }}</td><td class="mono">{{ masterFor(img).serial || '—' }}</td></tr>
-            <tr *ngIf="o.rating"><th>Rating</th><td colspan="2">{{ o.rating }}</td></tr>
-          </tbody>
-        </table>
-        <p *ngIf="o.applied; else ocrPending" class="ocr-ok">
-          <lucide-icon [img]="icons.ShieldCheck" [size]="14"></lucide-icon>
-          Verified &amp; applied by {{ o.appliedBy }} · {{ o.appliedAt | date: 'dd MMM yyyy, HH:mm' }}
-        </p>
-        <ng-template #ocrPending>
-          <p class="ocr-note">Extracted values are <strong>not</strong> written automatically. Check them against the physical nameplate first.</p>
-          <button type="button" class="btn btn-primary btn-sm" (click)="askApplyOcr(img)">
-            <lucide-icon [img]="icons.ShieldCheck" [size]="14"></lucide-icon>Verify &amp; apply to asset master
-          </button>
-        </ng-template>
       </div>
 
       <div class="details-head">
@@ -419,21 +344,7 @@
           <span class="tag-list" *ngIf="img.tags.length; else noTags"><span class="tag" *ngFor="let t of img.tags">{{ t }}</span></span>
           <ng-template #noTags>-</ng-template>
         </dd>
-        <dt>Primary Image</dt><dd>{{ isPrimary(img) ? 'Yes' : 'No' }}</dd>
-        <dt>Component</dt><dd>{{ meta(img).component || 'Asset-level image' }}</dd>
-        <dt>Source</dt>
-        <dd> {{ meta(img).source }}</dd>
-        <dt>Linked WO / Inspection</dt>
-        <dd>
-          <ng-container *ngIf="meta(img).linkedRef; else noLink">
-            <span class="link-ref">{{ meta(img).linkedRef }}</span>
-            <small class="muted-sm"> from {{ meta(img).linkedRef.startsWith('INS') ? 'Inspection' : 'Maintenance' }} (read-only)</small>
-          </ng-container>
-          <ng-template #noLink>-</ng-template>
-        </dd>
         <dt>Uploaded By</dt><dd>{{ img.uploadedBy }}</dd>
-        <dt>Capture Date</dt>
-        <dd><lucide-icon [img]="icons.Clock" [size]="12"></lucide-icon> {{ meta(img).capturedAt | date: 'dd MMM yyyy, HH:mm' }} <small class="muted-sm">original (device)</small></dd>
         <dt>Upload Date</dt><dd>{{ img.uploadedAt | date: 'dd MMM yyyy, HH:mm' }}</dd>
         <dt>Location</dt><dd>{{ img.location || '-' }}</dd>
         <dt>File Name</dt><dd>{{ img.fileName }}</dd>
@@ -465,9 +376,8 @@
       <button type="button" role="menuitem" (click)="openEdit(img)"><lucide-icon [img]="icons.Pencil" [size]="15"></lucide-icon>Edit Details</button>
       <button type="button" role="menuitem" (click)="startReplace(img, replaceInput)"><lucide-icon [img]="icons.RefreshCw" [size]="15"></lucide-icon>Replace Image</button>
       <button type="button" role="menuitem" [disabled]="isAssetPhoto(img)" (click)="setAsAssetPhoto(img)">
-        <lucide-icon [img]="icons.Star" [size]="15"></lucide-icon>{{ isAssetPhoto(img) ? 'Current Primary Image' : 'Set as Primary Image' }}
+        <lucide-icon [img]="icons.Star" [size]="15"></lucide-icon>{{ isAssetPhoto(img) ? 'Current Asset Photo' : 'Set as Asset Photo' }}
       </button>
-      <button type="button" role="menuitem" (click)="openCompare(img)"><lucide-icon [img]="icons.Columns2" [size]="15"></lucide-icon>Compare Before / After</button>
       <button type="button" role="menuitem" (click)="openHistory(img)"><lucide-icon [img]="icons.History" [size]="15"></lucide-icon>View History</button>
       <hr />
       <button type="button" role="menuitem" class="danger" (click)="askDelete([img.id])"><lucide-icon [img]="icons.Trash2" [size]="15"></lucide-icon>Delete</button>
@@ -596,7 +506,7 @@
         <label class="field">
           <span class="field-label">Image Type <em>*</em></span>
           <select class="control" [(ngModel)]="u.type" name="type">
-            <option value="" disabled>Select type</option>
+            <option value="" disabled>Select Type</option>
             <option *ngFor="let t of imageTypes" [value]="t">{{ t }}</option>
           </select>
         </label>
@@ -612,25 +522,7 @@
           <span class="field-label">Remarks</span>
           <input type="text" class="control" [(ngModel)]="u.remarks" name="remarks" maxlength="200" />
         </label>
-        <label class="field">
-          <span class="field-label">Source</span>
-          <select class="control" [(ngModel)]="u.source" name="source">
-            <option *ngFor="let s of imageSources" [value]="s">{{ s }}</option>
-          </select>
-        </label>
-        <label class="field">
-          <span class="field-label">Component</span>
-          <select class="control" [(ngModel)]="u.component" name="component">
-            <option value="">Asset-level (no component)</option>
-            <option *ngFor="let c of components" [value]="c">{{ c }}</option>
-          </select>
-        </label>
-        <label class="field">
-          <span class="field-label">Linked Work Order / Inspection</span>
-          <input type="text" class="control" [(ngModel)]="u.linkedRef" name="linkedRef" maxlength="30" placeholder="e.g. WO-2026-0412 or INS-2026-0418" />
-        </label>
       </div>
-      <p class="field-hint">Capture date is read from each file (original timestamp) and kept separate from the upload date.</p>
       <label class="field">
         <span class="field-label">Description</span>
         <textarea class="control" rows="2" [(ngModel)]="u.description" name="description" maxlength="300"
@@ -640,7 +532,7 @@
       <p *ngIf="uploadError" class="form-error" role="alert">{{ uploadError }}</p>
       <div class="modal-foot">
         <button type="button" class="btn btn-outline" (click)="closeUpload()">Cancel</button>
-        <button type="submit" class="btn btn-primary">Upload {{ u.items.length > 1 ? u.items.length + ' Images' : 'Image' }}</button>
+        <button type="submit" class="btn btn-primary" [disabled]="saving">{{ saving ? 'Uploading…' : 'Upload ' + (u.items.length > 1 ? u.items.length + ' Images' : 'Image') }}</button>
       </div>
     </form>
   </div>
@@ -662,6 +554,7 @@
         <label class="field">
           <span class="field-label">Image Type <em>*</em></span>
           <select class="control" [(ngModel)]="e.type" name="type">
+            <option value="" disabled>Select Image Type</option>
             <option *ngFor="let t of imageTypes" [value]="t">{{ t }}</option>
           </select>
         </label>
@@ -672,23 +565,6 @@
         <label class="field">
           <span class="field-label">Location</span>
           <input type="text" class="control" [(ngModel)]="e.location" name="location" maxlength="80" />
-        </label>
-        <label class="field">
-          <span class="field-label">Source</span>
-          <select class="control" [(ngModel)]="e.source" name="source">
-            <option *ngFor="let s of imageSources" [value]="s">{{ s }}</option>
-          </select>
-        </label>
-        <label class="field">
-          <span class="field-label">Component</span>
-          <select class="control" [(ngModel)]="e.component" name="component">
-            <option value="">Asset-level (no component)</option>
-            <option *ngFor="let c of components" [value]="c">{{ c }}</option>
-          </select>
-        </label>
-        <label class="field">
-          <span class="field-label">Linked Work Order / Inspection</span>
-          <input type="text" class="control" [(ngModel)]="e.linkedRef" name="linkedRef" maxlength="30" />
         </label>
       </div>
       <label class="field">
@@ -702,7 +578,7 @@
       <p *ngIf="editError" class="form-error" role="alert">{{ editError }}</p>
       <div class="modal-foot">
         <button type="button" class="btn btn-outline" (click)="edit = null">Cancel</button>
-        <button type="submit" class="btn btn-primary">Save Changes</button>
+        <button type="submit" class="btn btn-primary" [disabled]="saving">{{ saving ? 'Saving…' : 'Save Changes' }}</button>
       </div>
     </form>
   </div>
@@ -744,76 +620,7 @@
     </div>
     <div class="modal-foot">
       <button type="button" class="btn btn-outline" (click)="deleteIds = null">Cancel</button>
-      <button type="button" class="btn btn-danger" (click)="confirmDelete()">Delete</button>
-    </div>
-  </div>
-</div>
-
-<!-- Before / after comparison (review 4.12) -->
-<div *ngIf="compare as c" class="overlay" (click)="compare = null">
-  <div class="modal modal--lg" role="dialog" aria-modal="true" aria-labelledby="img-compare-title" (click)="$event.stopPropagation()">
-    <div class="modal-head">
-      <h2 id="img-compare-title">Before / After Comparison</h2>
-      <button type="button" class="icon-btn" (click)="compare = null" aria-label="Close"><lucide-icon [img]="icons.X" [size]="18"></lucide-icon></button>
-    </div>
-    <div class="modal-body">
-      <div class="grid-2">
-        <label class="field">
-          <span class="field-label">Before</span>
-          <select class="control" [(ngModel)]="c.before" name="before">
-            <option *ngFor="let o of compareOptions(imageById(c.after))" [ngValue]="o.id">{{ o.title }} · {{ meta(o).capturedAt | date: 'dd MMM yyyy' }}</option>
-          </select>
-        </label>
-        <label class="field">
-          <span class="field-label">After</span>
-          <select class="control" [(ngModel)]="c.after" name="after">
-            <option *ngFor="let o of compareOptions(imageById(c.after))" [ngValue]="o.id">{{ o.title }} · {{ meta(o).capturedAt | date: 'dd MMM yyyy' }}</option>
-          </select>
-        </label>
-      </div>
-      <div class="compare-stage" *ngIf="imageById(c.before) as b">
-        <ng-container *ngIf="imageById(c.after) as a">
-          <img class="compare-img" [src]="b.src" [alt]="'Before: ' + b.title" />
-          <img class="compare-img compare-img--after" [src]="a.src" [alt]="'After: ' + a.title" [style.clip-path]="'inset(0 0 0 ' + compareSplit + '%)'" />
-          <span class="compare-line" [style.left.%]="compareSplit"></span>
-          <span class="compare-tag compare-tag--before">Before · {{ meta(b).capturedAt | date: 'dd MMM yyyy' }}</span>
-          <span class="compare-tag compare-tag--after">After · {{ meta(a).capturedAt | date: 'dd MMM yyyy' }}</span>
-        </ng-container>
-      </div>
-      <input type="range" class="compare-range" min="0" max="100" [(ngModel)]="compareSplit" aria-label="Comparison slider" />
-      <p class="field-hint">Dates shown are original capture timestamps. Typical use: damage before repair vs after the linked work order.</p>
-    </div>
-    <div class="modal-foot">
-      <button type="button" class="btn btn-outline" (click)="compare = null">Close</button>
-    </div>
-  </div>
-</div>
-
-<!-- Nameplate OCR confirmation: values reach the asset master only after this -->
-<div *ngIf="ocrConfirmImage as oi" class="overlay" (click)="ocrConfirmId = null">
-  <div class="modal" role="alertdialog" aria-modal="true" aria-labelledby="img-ocr-title" (click)="$event.stopPropagation()">
-    <div class="modal-head">
-      <h2 id="img-ocr-title">Apply Nameplate Values to Asset Master</h2>
-      <button type="button" class="icon-btn" (click)="ocrConfirmId = null" aria-label="Close"><lucide-icon [img]="icons.X" [size]="18"></lucide-icon></button>
-    </div>
-    <div class="modal-body" *ngIf="ocr(oi) as o">
-      <p>The following values for <strong>{{ oi.assetTag }}</strong> will replace the asset-master identity fields (Registration / Model Master):</p>
-      <table class="ocr-table">
-        <thead><tr><th></th><th>Current</th><th>New (OCR)</th></tr></thead>
-        <tbody>
-          <tr [class.is-diff]="ocrDiffers(oi, 'manufacturer')"><th>Manufacturer</th><td>{{ masterFor(oi).manufacturer || '—' }}</td><td>{{ o.manufacturer }}</td></tr>
-          <tr [class.is-diff]="ocrDiffers(oi, 'model')"><th>Model</th><td>{{ masterFor(oi).model || '—' }}</td><td>{{ o.model }}</td></tr>
-          <tr [class.is-diff]="ocrDiffers(oi, 'serial')"><th>Serial No.</th><td class="mono">{{ masterFor(oi).serial || '—' }}</td><td class="mono">{{ o.serial }}</td></tr>
-        </tbody>
-      </table>
-      <label class="field--check ocr-check">
-        <input type="checkbox" [(ngModel)]="ocrVerified" name="ocrVerified" />
-        <span>I have checked these values against the physical nameplate.</span>
-      </label>
-    </div>
-    <div class="modal-foot">
-      <button type="button" class="btn btn-outline" (click)="ocrConfirmId = null">Cancel</button>
-      <button type="button" class="btn btn-primary" [disabled]="!ocrVerified" (click)="confirmApplyOcr()">Verify &amp; Apply</button>
+      <button type="button" class="btn btn-danger" [disabled]="saving" (click)="confirmDelete()">{{ saving ? 'Deleting…' : 'Delete' }}</button>
     </div>
   </div>
 </div>

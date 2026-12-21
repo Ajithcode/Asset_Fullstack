@@ -1,7 +1,6 @@
 import { Component, inject } from '@angular/core';
 import { ExportMenu, ExportRequest } from 'shared-ui';
 import { FormsModule } from '@angular/forms';
-import { Observable, concatMap, from, toArray } from 'rxjs';
 import { RouterLink } from '@angular/router';
 import {
   ArrowDown, ArrowUp, ChevronDown, Circle, Clock, ClipboardCheck, Download, Ellipsis, EllipsisVertical, FileText, Funnel,
@@ -80,43 +79,32 @@ export class WorkflowBuilderPage extends AdminPage {
   templatesOpen = false;
   confirm: { kind: ConfirmKind; title: string; message: string; payload: string } | null = null;
 
-  /** True while a request to the Workflows API is in flight; blocks a second save / publish. */
+  /** True while a save / publish / delete is on its way to the Workflows service. */
   busy = false;
-  readonly loading = this.service.loading;
-  loadError = '';
 
   constructor() {
     super();
-    this.reload();
-  }
-
-  /** Fetches the workflows from the API and opens the first one. */
-  reload(): void {
-    this.loadError = '';
     this.service.load().subscribe({
-      next: (list) => {
-        if (list[0]) this.load(list[0].id);
-        else this.wf = null;
+      next: () => {
+        const first = this.service.all()[0];
+        if (first) this.load(first.id);
       },
-      error: (err: Error) => {
-        this.loadError = err.message;
-        this.notify(err.message);
-      }
+      error: (err) => this.notify(workflowApiError(err), 'error')
     });
   }
 
-  /** Runs one API call at a time; failures are shown as a toast. */
-  private run<T>(request: Observable<T>, done: (value: T) => void): void {
+  /** Persists a workflow; on success the working copy takes the stored id (new workflows get one from the server). */
+  private persist(wf: Workflow, done: (saved: Workflow) => void): void {
     if (this.busy) return;
     this.busy = true;
-    request.subscribe({
-      next: (value) => {
+    this.service.save(wf).subscribe({
+      next: (saved) => {
         this.busy = false;
-        done(value);
+        done(saved);
       },
-      error: (err: Error) => {
+      error: (err) => {
         this.busy = false;
-        this.notify(err.message);
+        this.notify(workflowApiError(err), 'error');
       }
     });
   }
@@ -365,10 +353,12 @@ export class WorkflowBuilderPage extends AdminPage {
       this.notify(problems[0]);
       return;
     }
-    this.run(this.service.update(this.wf), (saved) => {
-      this.wf = structuredClone(saved);
+    this.wf.updated = todayIso();
+    const wf = this.wf;
+    this.persist(wf, (saved) => {
+      wf.id = saved.id;
       this.dirty = false;
-      this.notify(`${saved.name} saved (${saved.status}, ${saved.version}).`);
+      this.notify(`${saved.name} saved (${saved.status}, ${saved.version}).`, 'success');
     });
   }
 
@@ -403,18 +393,16 @@ export class WorkflowBuilderPage extends AdminPage {
       return;
     }
     const version = this.nextVersion(this.wf.version);
-    const next: Workflow = {
-      ...this.wf,
-      version,
-      status: 'Active',
-      versions: [{ version, publishedOn: todayIso(), graph: structuredClone(this.wf.graph) }, ...this.wf.versions].slice(0, 6)
-    };
-    this.run(this.service.update(next), (saved) => {
+    const next: Workflow = structuredClone(this.wf);
+    next.version = version;
+    next.status = 'Active';
+    next.updated = todayIso();
+    next.versions = [{ version, publishedOn: todayIso(), graph: structuredClone(next.graph) }, ...next.versions].slice(0, 6);
+    this.persist(next, (saved) => {
       this.wf = structuredClone(saved);
       this.viewVersion = version;
-      this.selectedNodeId = null;
       this.dirty = false;
-      this.notify(`${saved.name} published as ${version} and is now Active.`);
+      this.notify(`${saved.name} published as ${version} and is now Active.`, 'success');
     });
   }
 
@@ -430,12 +418,12 @@ export class WorkflowBuilderPage extends AdminPage {
       return;
     }
     const status: WorkflowStatus = this.wf.status === 'Active' ? 'Inactive' : 'Active';
-    // Sends the stored workflow so unsaved canvas edits are not saved along with the status
-    this.run(this.service.update({ ...saved, status }), (updated) => {
-      if (!this.wf || this.wf.id !== updated.id) return;
-      this.wf.status = updated.status;
-      this.wf.updated = updated.updated;
-      this.notify(`${updated.name} is now ${updated.status}.`);
+    // Only the stored record's status changes; unsaved canvas edits stay in the working copy
+    this.persist({ ...structuredClone(saved), status, updated: todayIso() }, (stored) => {
+      if (!this.wf) return;
+      this.wf.status = stored.status;
+      this.wf.updated = stored.updated;
+      this.notify(`${stored.name} is now ${stored.status}.`, 'success');
     });
   }
 
@@ -443,7 +431,7 @@ export class WorkflowBuilderPage extends AdminPage {
     if (!this.wf) return;
     this.headMenuOpen = false;
     const copy: Workflow = structuredClone(this.wf);
-    copy.id = '';
+    copy.id = this.service.newId();
     copy.name = `${this.wf.name} (Copy)`;
     copy.code = this.uniqueCode(`${this.wf.code}-C`);
     copy.status = 'Draft';
@@ -453,9 +441,9 @@ export class WorkflowBuilderPage extends AdminPage {
     copy.updated = todayIso();
     copy.runningInstances = 0;
     copy.pendingApprovals = 0;
-    this.run(this.service.create(copy), (saved) => {
+    this.persist(copy, (saved) => {
       this.load(saved.id);
-      this.notify(`Created ${saved.name} as a draft.`);
+      this.notify(`Created ${saved.name} as a draft.`, 'success');
     });
   }
 
@@ -483,11 +471,14 @@ export class WorkflowBuilderPage extends AdminPage {
       this.load(c.payload);
     } else {
       const name = this.wf?.name ?? 'Workflow';
-      this.run(this.service.remove(c.payload), () => {
-        const first = this.visible()[0] ?? this.service.all()[0];
-        if (first) this.load(first.id);
-        else this.wf = null;
-        this.notify(`${name} deleted.`);
+      this.service.remove(c.payload).subscribe({
+        next: () => {
+          const first = this.visible()[0] ?? this.service.all()[0];
+          if (first) this.load(first.id);
+          else this.wf = null;
+          this.notify(`${name} deleted.`, 'success');
+        },
+        error: (err) => this.notify(workflowApiError(err), 'error')
       });
     }
   }
@@ -553,14 +544,13 @@ export class WorkflowBuilderPage extends AdminPage {
     if (Object.keys(this.detailErrors()).length) return;
 
     if (d.id && this.wf && this.wf.id === d.id) {
-      // Edit: save the new details on the stored record (unsaved canvas edits stay in the working copy only)
-      const stored = this.service.get(d.id);
-      if (!stored) return;
-      const changes = { name: d.name.trim(), code: d.code.trim(), category: d.category, owner: d.owner, description: d.description.trim() };
-      this.run(this.service.update({ ...stored, ...changes }), (saved) => {
-        if (this.wf && this.wf.id === saved.id) Object.assign(this.wf, changes, { updated: saved.updated });
+      // Edit: save the stored record's details, then copy them onto the working copy (canvas edits stay unsaved)
+      const fields = { name: d.name.trim(), code: d.code.trim(), category: d.category, owner: d.owner, description: d.description.trim(), updated: todayIso() };
+      const stored = this.service.get(d.id) ?? this.wf;
+      this.persist({ ...structuredClone(stored), ...fields }, () => {
+        if (this.wf?.id === d.id) Object.assign(this.wf, fields);
         this.details = null;
-        this.notify('Workflow details updated.');
+        this.notify('Workflow details updated.', 'success');
       });
       return;
     }
@@ -570,7 +560,7 @@ export class WorkflowBuilderPage extends AdminPage {
       ? tpl.build()
       : { nodes: [{ id: 'n1', type: 'trigger', name: 'New Trigger', x: 20, y: 110, config: blankConfig() }], edges: [] };
     const wf: Workflow = {
-      id: '',
+      id: this.service.newId(),
       code: d.code.trim(),
       name: d.name.trim(),
       category: d.category,
@@ -586,12 +576,12 @@ export class WorkflowBuilderPage extends AdminPage {
       icon: 'zap',
       tone: 'purple'
     };
-    this.run(this.service.create(wf, !!tpl), (saved) => {
+    this.persist(wf, (saved) => {
       this.details = null;
       this.clearFilters();
       this.search = '';
       this.load(saved.id);
-      this.notify(`${saved.name} created as a draft.`);
+      this.notify(`${saved.name} created as a draft.`, 'success');
     });
   }
 
@@ -641,20 +631,14 @@ export class WorkflowBuilderPage extends AdminPage {
         this.notify('Import failed: the file is not valid JSON.');
         return;
       }
-      const items = ((Array.isArray(parsed) ? parsed : [parsed]) as Partial<Workflow>[]).filter(
-        (item) => item && typeof item.name === 'string' && item.graph && Array.isArray(item.graph.nodes) && Array.isArray(item.graph.edges)
-      );
-      if (!items.length) {
-        this.notify('Import failed: no workflows with a name and graph were found.');
-        return;
-      }
-      // One at a time, so each code is checked against the workflows created before it
-      const build = (item: Partial<Workflow>): Workflow => {
-        const graph = item.graph as WfGraph;
-        return {
-          id: '',
+      const items = (Array.isArray(parsed) ? parsed : [parsed]) as Partial<Workflow>[];
+      const drafts: Workflow[] = [];
+      for (const item of items) {
+        if (!item || typeof item.name !== 'string' || !item.graph || !Array.isArray(item.graph.nodes) || !Array.isArray(item.graph.edges)) continue;
+        const wf: Workflow = {
+          id: this.service.newId(),
           code: this.uniqueCode(typeof item.code === 'string' && item.code ? item.code : 'WF-IMP'),
-          name: item.name as string,
+          name: item.name,
           category: typeof item.category === 'string' ? item.category : this.categories[0],
           owner: CURRENT_USER.name,
           description: typeof item.description === 'string' ? item.description : '',
@@ -662,20 +646,25 @@ export class WorkflowBuilderPage extends AdminPage {
           updated: todayIso(),
           version: 'v0.1',
           versions: [],
-          graph: { nodes: graph.nodes.map((n) => ({ ...n, config: { ...defaultConfig(), ...n.config } })), edges: graph.edges },
+          graph: { nodes: item.graph.nodes.map((n) => ({ ...n, config: { ...defaultConfig(), ...n.config } })), edges: item.graph.edges },
           runningInstances: 0,
           pendingApprovals: 0,
           icon: 'file',
           tone: 'blue'
         };
-      };
-      const created = from(items).pipe(
-        concatMap((item) => this.service.create(build(item))),
-        toArray()
-      );
-      this.run(created, (saved) => {
-        this.load(saved[saved.length - 1].id);
-        this.notify(`Imported ${saved.length} workflow${saved.length === 1 ? '' : 's'} as draft.`);
+        drafts.push(wf);
+      }
+      if (!drafts.length) {
+        this.notify('Import failed: no workflows with a name and graph were found.');
+        return;
+      }
+      this.service.saveMany(drafts).subscribe({
+        next: (stored) => {
+          const added = stored.length;
+          this.load(stored[added - 1].id);
+          this.notify(`Imported ${added} workflow${added === 1 ? '' : 's'} as draft.`, 'success');
+        },
+        error: (err) => this.notify(`Import stopped: ${workflowApiError(err)}`, 'error')
       });
     });
   }

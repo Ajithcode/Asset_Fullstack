@@ -26,8 +26,42 @@ import {
   Users,
   X,
 } from 'lucide-angular';
-import { ASSET_RECORDS, ASSET_TYPE_ICONS, AssetRecord, findAsset } from 'shared-ui';
-import { AssetHistory, GEOFENCE, LOCATION_SOURCES, Movement, MovementType, PLACES, Place, findPlace, historyOf, parseLocal, recordMovement, stamp } from './location-history.data';
+import { ASSET_TYPE_ICONS, AssetRecord, pushToast } from 'shared-ui';
+import { blankAssetRecord } from '../shared/blank-asset';
+import { Subscription } from 'rxjs';
+import { LocationHistoryService } from './location-history.service';
+import { AssetLookupService, toAssetRecord } from '../asset-maintenance/asset-lookup.service';
+import { apiErrorMessage } from '../services/asset-api';
+import { ExportMenu, ExportRequest } from 'shared-ui';
+
+type MovementType = 'In' | 'Out' | 'Move';
+
+interface Place {
+  name: string;
+  site: string;
+  zone: string;
+  type: string;
+  lat: number;
+  lng: number;
+}
+
+interface Movement {
+  id: number;
+  /** Local time, "YYYY-MM-DDTHH:mm". */
+  at: string;
+  location: string;
+  movement: MovementType;
+  source: string;
+  remarks: string;
+  by: string;
+}
+
+interface AssetHistory {
+  serialNumber: string;
+  assignedTo: string;
+  custodian: string;
+  movements: Movement[];
+}
 
 /** A movement with its place and how long the asset stayed there. */
 interface Row extends Movement {
@@ -67,8 +101,9 @@ interface RecordForm {
   remarks: string;
 }
 
-const DEFAULT_TAG = 'AST-0001';
-const CURRENT_USER = 'Demo Admin';
+/** Places with map coordinates and the site geofence; empty until a locations API serves them (zones from events are listed without a pin). */
+const PLACES: Place[] = [];
+const GEOFENCE: [number, number][] = [];
 
 const TILE = 256;
 const MIN_ZOOM = 13;
@@ -89,6 +124,19 @@ function unproject(x: number, y: number, z: number): { lat: number; lng: number 
 }
 
 const pad = (n: number) => String(n).padStart(2, '0');
+const stamp = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+
+function parseLocal(s: string): Date {
+  const [date, time = '00:00'] = s.split('T');
+  const [y, m, d] = date.split('-').map(Number);
+  const [hh, mm] = time.split(':').map(Number);
+  return new Date(y, m - 1, d, hh, mm);
+}
+
+/** Empty history shown until the asset's location events are loaded. */
+function emptyHistory(asset: AssetRecord): AssetHistory {
+  return { serialNumber: asset.serialNumber ?? '—', assignedTo: asset.department ? `${asset.department} Dept.` : '—', custodian: asset.custodian || '—', movements: [] };
+}
 
 @Component({
   selector: 'app-location-history',
@@ -103,15 +151,21 @@ export class LocationHistory implements AfterViewInit, OnDestroy {
     Shapes, User, Users, X,
   };
   readonly typeIcons = ASSET_TYPE_ICONS;
-  readonly places = PLACES;
-  readonly assets = ASSET_RECORDS;
+  /** Assets for the picker; empty until an asset list is loaded (open the page with ?tag= to view an asset). */
+  readonly assets: AssetRecord[] = [];
   readonly pageSizes = [10, 25, 50];
-  readonly sources = LOCATION_SOURCES;
 
   @ViewChild('mapEl') mapEl?: ElementRef<HTMLDivElement>;
 
-  asset: AssetRecord = findAsset(DEFAULT_TAG) ?? ASSET_RECORDS[0];
-  history: AssetHistory = historyOf(this.asset);
+  asset: AssetRecord = blankAssetRecord();
+  /** Movements from the Tracking service's location events; serial number and custodian from the Asset API. */
+  history: AssetHistory = emptyHistory(this.asset);
+  loading = false;
+  loadError = '';
+  saving = false;
+  private loadSub?: Subscription;
+  private readonly api = inject(LocationHistoryService);
+  private readonly lookup = inject(AssetLookupService);
   view: 'map' | 'list' = 'map';
 
   // Filters
@@ -144,7 +198,7 @@ export class LocationHistory implements AfterViewInit, OnDestroy {
   private resizeObserver?: ResizeObserver;
   /** Map state: zoom level, centre and the map box size in pixels. */
   mapZoom = 17;
-  private center = { lat: PLACES[0]?.lat ?? 0, lng: PLACES[0]?.lng ?? 0 };
+  private center = { lat: 0, lng: 0 };
   mapW = 800;
   mapH = 290;
   private fitted = false;
@@ -154,12 +208,18 @@ export class LocationHistory implements AfterViewInit, OnDestroy {
   private destroyed = false;
 
   constructor() {
-    // ?tag=AST-0001 opens an asset's history
+    // ?tag=GEN-00045 opens an asset's history
     inject(ActivatedRoute)
       .queryParamMap.pipe(takeUntilDestroyed(inject(DestroyRef)))
       .subscribe((p) => {
-        const a = findAsset(p.get('tag'));
-        if (a && a.tag !== this.asset.tag) this.setAsset(a, false);
+        const tag = p.get('tag');
+        if (tag) {
+          // look the tag up in the Asset API
+          this.lookup.byTag(tag).subscribe({
+            next: (item) => (item ? this.setAsset(toAssetRecord(item), false) : this.showToast(`Asset ${tag} was not found.`)),
+            error: (err) => this.showToast(apiErrorMessage(err)),
+          });
+        }
       });
   }
 
@@ -181,6 +241,7 @@ export class LocationHistory implements AfterViewInit, OnDestroy {
   ngOnDestroy(): void {
     this.destroyed = true;
     clearTimeout(this.toastTimer);
+    this.loadSub?.unsubscribe();
     this.resizeObserver?.disconnect();
   }
 
@@ -188,12 +249,34 @@ export class LocationHistory implements AfterViewInit, OnDestroy {
 
   setAsset(a: AssetRecord, updateUrl = true): void {
     this.asset = a;
-    this.history = historyOf(a);
+    this.history = emptyHistory(a);
     this.selectedId = null;
     this.page = 0;
     this.pickerOpen = false;
-    this.fit();
+    this.reload();
     if (updateUrl) this.router.navigate([], { queryParams: { tag: a.tag }, replaceUrl: true });
+  }
+
+  /** (Re)loads the asset's location events. */
+  reload(): void {
+    const a = this.asset;
+    this.loadSub?.unsubscribe();
+    this.loading = true;
+    this.loadError = '';
+    this.loadSub = this.api.load(a).subscribe({
+      next: (h) => {
+        if (this.asset !== a) return;
+        this.loading = false;
+        if (h.registration) this.asset = { ...toAssetRecord(h.registration), image: a.image || h.registration.imageUrl || '' };
+        this.history = { serialNumber: h.serialNumber, assignedTo: h.assignedTo, custodian: h.custodian, movements: h.movements };
+        this.viewCache = null;
+        this.fit();
+      },
+      error: (err) => {
+        this.loading = false;
+        this.loadError = apiErrorMessage(err, 'Location history could not be loaded.');
+      },
+    });
   }
 
   get pickerAssets(): AssetRecord[] {
@@ -201,8 +284,15 @@ export class LocationHistory implements AfterViewInit, OnDestroy {
     return this.assets.filter((a) => !q || `${a.tag} ${a.name}`.toLowerCase().includes(q));
   }
 
+  /** Known places carry map coordinates; zones only in the Tracking service are listed without a map pin. */
   place(name: string): Place {
-    return findPlace(name);
+    return PLACES.find((p) => p.name.toLowerCase() === name.toLowerCase()) ?? { name, site: this.asset.site || '—', zone: name, type: 'Zone', lat: 0, lng: 0 };
+  }
+
+  /** Places for the Record Movement list: the known places plus zones seen in this asset's events. */
+  get places(): Place[] {
+    const extra = [...new Set(this.history.movements.map((m) => m.location))].filter((n) => !PLACES.some((p) => p.name.toLowerCase() === n.toLowerCase()));
+    return [...PLACES, ...extra.map((n) => this.place(n))];
   }
 
   // ===== History rows =====
@@ -238,15 +328,15 @@ export class LocationHistory implements AfterViewInit, OnDestroy {
   }
 
   get siteOptions(): string[] {
-    return [...new Set(PLACES.map((p) => p.site))];
+    return [...new Set(this.places.map((p) => p.site))];
   }
 
   get zoneOptions(): string[] {
-    return [...new Set(PLACES.filter((p) => !this.siteFilter || p.site === this.siteFilter).map((p) => p.zone))];
+    return [...new Set(this.places.filter((p) => !this.siteFilter || p.site === this.siteFilter).map((p) => p.zone))];
   }
 
   get typeOptions(): string[] {
-    return [...new Set(PLACES.map((p) => p.type))];
+    return [...new Set(this.places.map((p) => p.type))];
   }
 
   get filtered(): Row[] {
@@ -466,18 +556,36 @@ export class LocationHistory implements AfterViewInit, OnDestroy {
     this.menuOpen = '';
     const now = new Date();
     this.recordError = '';
-    this.recordForm = { location: '', movement: 'In', at: stamp(now), source: 'Manual Update', remarks: '' };
+    this.recordForm = { location: '', movement: '' as MovementType, at: stamp(now), source: '', remarks: '' };
   }
 
   saveRecord(): void {
     const f = this.recordForm;
     if (!f) return;
-    const error = recordMovement(this.asset, { at: f.at, location: f.location, movement: f.movement, source: f.source, remarks: f.remarks.trim() || 'Location updated', by: CURRENT_USER });
-    if (error) return void (this.recordError = error);
-    this.recordForm = null;
-    this.page = 0;
-    this.fit();
-    this.showToast(`${this.asset.tag} moved to ${f.location}.`);
+    if (!f.location || !f.at) return void (this.recordError = 'Choose the location and the date and time.');
+    const cur = this.current;
+    if (cur && f.at <= cur.at) return void (this.recordError = `The movement must be after the current location's arrival (${cur.at.replace('T', ' ')}).`);
+    if (cur && f.location === cur.location) return void (this.recordError = `${this.asset.tag} is already at ${f.location}.`);
+    const remarks = f.remarks.trim() || 'Location updated';
+    // Movement type and source are optional; fall back to the usual values when left unselected.
+    const movement: MovementType = f.movement || 'In';
+    const source = f.source || 'Manual Update';
+    this.saving = true;
+    this.api.record(this.asset, { at: f.at, location: f.location, movement, source, remarks }).subscribe({
+      next: (e) => {
+        this.saving = false;
+        const id = Math.max(0, ...this.history.movements.map((m) => m.id)) + 1;
+        this.history.movements = [...this.history.movements, { id, at: f.at, location: f.location, movement, source, remarks, by: e.createdBy || '—' }];
+        this.recordForm = null;
+        this.page = 0;
+        this.fit();
+        this.showToast(`${this.asset.tag} moved to ${f.location}.`);
+      },
+      error: (err) => {
+        this.saving = false;
+        this.recordError = apiErrorMessage(err, 'The movement could not be recorded.');
+      },
+    });
   }
 
   // ===== Export =====

@@ -17,23 +17,6 @@
     </div>
   </div>
 
-  <!-- Classification structure (one structure: Generator / Transformer are asset types, not categories) -->
-  <div class="card chain-card">
-    <div class="chain-head">
-      <lucide-icon [img]="icons.Workflow" [size]="16"></lucide-icon>
-      <strong>Classification Structure</strong>
-      <span class="chain-sub">Category &rarr; Subcategory &rarr; Asset Type &rarr; Manufacturer &rarr; Model &rarr; Asset &middot; example</span>
-    </div>
-    <ol class="chain">
-      <li *ngFor="let step of classificationChain; let last = last" class="chain-step" [class.chain-step--here]="step.here">
-        <span class="chain-level">{{ step.level }}</span>
-        <span class="chain-value">{{ step.example }}</span>
-        <span class="chain-owner">{{ step.here ? 'Managed here' : step.owner }}</span>
-        <lucide-icon *ngIf="!last" class="chain-arrow" [img]="icons.ChevronRight" [size]="16"></lucide-icon>
-      </li>
-    </ol>
-  </div>
-
   <div class="cat-body">
     <!-- ===== Left: category hierarchy ===== -->
     <aside class="card tree-card">
@@ -53,10 +36,16 @@
         </button>
       </div>
 
+      <p *ngIf="loading && !tree.length" class="tree-empty">Loading categories…</p>
+      <p *ngIf="loadError" class="tree-empty">
+        {{ loadError }}
+        <button type="button" class="link-btn" (click)="loadCategories()">Retry</button>
+      </p>
+      <p *ngIf="!loading && !loadError && !tree.length" class="tree-empty">No categories yet. Use + to add one.</p>
       <ul class="tree" role="tree">
         <ng-container *ngTemplateOutlet="treeLevel; context: { $implicit: tree, depth: 0 }"></ng-container>
       </ul>
-      <p *ngIf="!treeHasResults" class="tree-empty">No categories match "{{ treeSearch }}".</p>
+      <p *ngIf="tree.length && !treeHasResults" class="tree-empty">No categories match "{{ treeSearch }}".</p>
     </aside>
 
     <ng-template #treeLevel let-nodes let-depth="depth">
@@ -81,11 +70,41 @@
           <ng-template #leafSpacer><span class="caret caret--spacer"></span></ng-template>
           <lucide-icon
             class="node-icon"
-            [class.node-icon--folder]="n.children.length"
-            [img]="n.children.length ? (isExpanded(n) ? icons.FolderOpen : icons.Folder) : icons.FileText"
+            [class.node-icon--folder]="n.children.length || depth === 0"
+            [img]="n.children.length || depth === 0 ? (n.children.length && isExpanded(n) ? icons.FolderOpen : icons.Folder) : icons.FileText"
             [size]="17"
           ></lucide-icon>
           <span class="node-name">{{ n.name }}</span>
+          <button
+            *ngIf="depth === 0"
+            type="button"
+            class="row-edit row-edit--first"
+            (click)="$event.stopPropagation(); openAddModal(n.id)"
+            [title]="'Add subcategory under ' + n.name"
+            [attr.aria-label]="'Add subcategory under ' + n.name"
+          >
+            <lucide-icon [img]="icons.Plus" [size]="15"></lucide-icon>
+          </button>
+          <button
+            *ngIf="depth === 0"
+            type="button"
+            class="row-edit"
+            (click)="openEditModal(n, $event)"
+            [title]="'Edit ' + n.name"
+            [attr.aria-label]="'Edit ' + n.name"
+          >
+            <lucide-icon [img]="icons.SquarePen" [size]="15"></lucide-icon>
+          </button>
+          <button
+            *ngIf="depth === 0"
+            type="button"
+            class="row-edit row-edit--danger"
+            (click)="$event.stopPropagation(); askDelete(n)"
+            [title]="'Delete ' + n.name"
+            [attr.aria-label]="'Delete ' + n.name"
+          >
+            <lucide-icon [img]="icons.Trash2" [size]="15"></lucide-icon>
+          </button>
         </div>
         <ul *ngIf="n.children.length && isExpanded(n)" class="tree-children" role="group">
           <ng-container *ngTemplateOutlet="treeLevel; context: { $implicit: n.children, depth: depth + 1 }"></ng-container>
@@ -94,129 +113,12 @@
     </ng-template>
 
     <!-- ===== Right: details + tabs ===== -->
-    <div class="detail-col">
-      <div class="card details-card">
-        <div class="card-head">
-          <span class="icon-tile"><lucide-icon [img]="icons.FileText" [size]="18"></lucide-icon></span>
-          <div class="card-head-text">
-            <h2>Category Details</h2>
-            <p>{{ editing ? 'Editing' : 'View and edit' }} selected category information &middot; <span class="path">{{ selectedPath }}</span></p>
-          </div>
-          <div class="head-actions">
-            <ng-container *ngIf="!editing; else editActions">
-              <button type="button" class="btn btn-soft" (click)="startEdit()">
-                <lucide-icon [img]="icons.SquarePen" [size]="15"></lucide-icon>
-                Edit
-              </button>
-              <span [title]="deleteBlockReason(selected) || 'Delete category'">
-                <button type="button" class="btn btn-danger-outline" [disabled]="!!deleteBlockReason(selected)" (click)="askDelete(selected)">
-                  <lucide-icon [img]="deleteBlockReason(selected) ? icons.Lock : icons.Trash2" [size]="15"></lucide-icon>
-                  Delete
-                </button>
-              </span>
-            </ng-container>
-            <ng-template #editActions>
-              <button type="button" class="btn btn-outline" (click)="cancelEdit()">Cancel</button>
-              <button type="button" class="btn btn-primary" (click)="saveDetails()">
-                <lucide-icon [img]="icons.Check" [size]="15"></lucide-icon>
-                Save
-              </button>
-            </ng-template>
-          </div>
-        </div>
-
-        <p *ngIf="!editing && deleteBlockReason(selected) as reason" class="block-note">
-          <lucide-icon [img]="icons.Lock" [size]="13"></lucide-icon>
-          Deletion restricted &mdash; category in use. {{ reason }}
-        </p>
-
-        <div class="details-grid">
-          <div class="details-fields">
-            <label class="field">
-              <span class="field-label">Category Name <em>*</em></span>
-              <input
-                class="control"
-                [(ngModel)]="detailForm.name"
-                [readonly]="!editing"
-                [class.is-invalid]="submitted && !detailForm.name.trim()"
-                maxlength="80"
-              />
-            </label>
-            <label class="field">
-              <span class="field-label">Category Code <em>*</em></span>
-              <input
-                class="control mono"
-                [(ngModel)]="detailForm.code"
-                [readonly]="!editing"
-                [class.is-invalid]="submitted && (!detailForm.code.trim() || isCodeTaken(detailForm.code, selectedId))"
-                maxlength="10"
-              />
-            </label>
-            <label class="field">
-              <span class="field-label">Parent Category</span>
-              <input *ngIf="!editing; else parentPicker" class="control" [value]="selectedParentName" readonly />
-              <ng-template #parentPicker>
-                <select class="control" [(ngModel)]="detailForm.parentId">
-                  <option [ngValue]="null">— None (top-level) —</option>
-                  <option *ngFor="let o of moveParentOptions" [ngValue]="o.id">{{ o.label }}</option>
-                </select>
-              </ng-template>
-            </label>
-            <label class="field">
-              <span class="field-label">Status</span>
-              <input *ngIf="!editing; else statusPicker" class="control" [value]="selected.status" readonly />
-              <ng-template #statusPicker>
-                <select class="control" [(ngModel)]="detailForm.status">
-                  <option value="Active">Active</option>
-                  <option value="Inactive">Inactive</option>
-                </select>
-              </ng-template>
-            </label>
-            <label class="field">
-              <span class="field-label">Subcategories</span>
-              <input class="control" [value]="selected.children.length + ' subcategories · ' + typeRows.length + ' asset types'" readonly />
-            </label>
-            <label class="field">
-              <span class="field-label">Asset Count</span>
-              <input class="control" [value]="(assetCount(selected) | number) + ' assets (incl. subcategories)'" readonly title="Assets registered under this category and all of its subcategories / asset types" />
-            </label>
-            <label class="field field--wide">
-              <span class="field-label">Description</span>
-              <textarea class="control" rows="2" [(ngModel)]="detailForm.description" [readonly]="!editing" maxlength="300"></textarea>
-            </label>
-          </div>
-
-          <div class="image-block">
-            <span class="field-label">Category Image</span>
-            <div class="image-row">
-              <div class="image-preview">
-                <img *ngIf="selected.image; else iconPreview" [src]="selected.image" [alt]="selected.name" />
-                <ng-template #iconPreview>
-                  <lucide-icon [img]="categoryIcons[selected.icon]" [size]="54" [strokeWidth]="1.5"></lucide-icon>
-                </ng-template>
-              </div>
-              <div class="image-actions">
-                <label class="btn btn-soft">
-                  <lucide-icon [img]="icons.ImageUp" [size]="15"></lucide-icon>
-                  Change Image
-                  <input type="file" accept="image/png,image/jpeg" hidden (change)="onImageSelected($event)" />
-                </label>
-                <span class="hint">JPG, PNG (Max 2 MB)</span>
-                <button *ngIf="selected.image" type="button" class="link-btn" (click)="removeImage()">Remove image</button>
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
-
+    <div class="detail-col" *ngIf="selected">
       <div class="card tabs-card">
         <div class="tabs-row">
           <div class="tabs" role="tablist">
             <button type="button" role="tab" [class.is-active]="activeTab === 'subcategories'" (click)="activeTab = 'subcategories'">
               Subcategories ({{ selected.children.length }})
-            </button>
-            <button type="button" role="tab" [class.is-active]="activeTab === 'types'" (click)="activeTab = 'types'">
-              Asset Types ({{ typeRows.length }})
             </button>
             <button type="button" role="tab" [class.is-active]="activeTab === 'fields'" (click)="activeTab = 'fields'">
               Custom Fields ({{ fieldRows.length }})
@@ -224,38 +126,18 @@
             <button type="button" role="tab" [class.is-active]="activeTab === 'attributes'" (click)="activeTab = 'attributes'">
               Attributes ({{ attributeRows.length }})
             </button>
-            <button type="button" role="tab" [class.is-active]="activeTab === 'defaults'" (click)="activeTab = 'defaults'">
-              Defaults &amp; Rules
-            </button>
             <button type="button" role="tab" [class.is-active]="activeTab === 'assets'" (click)="activeTab = 'assets'">
-              Related Assets ({{ assetCount(selected) | number }})
+              Related Assets
             </button>
           </div>
-          <button *ngIf="activeTab === 'subcategories'" type="button" class="btn btn-primary" (click)="openAddModal(selectedId)">
-            <lucide-icon [img]="icons.Plus" [size]="16"></lucide-icon>
-            Add Subcategory
-          </button>
+          <div *ngIf="activeTab === 'subcategories'" class="search-box search-box--table">
+            <lucide-icon [img]="icons.Search" [size]="16"></lucide-icon>
+            <input type="search" placeholder="Search subcategories..." [(ngModel)]="subSearch" (ngModelChange)="onSubFilterChange()" aria-label="Search subcategories" />
+          </div>
         </div>
 
         <!-- ===== Subcategories ===== -->
         <ng-container *ngIf="activeTab === 'subcategories'">
-          <div class="table-tools">
-            <div class="search-box search-box--table">
-              <lucide-icon [img]="icons.Search" [size]="16"></lucide-icon>
-              <input type="search" placeholder="Search subcategories..." [(ngModel)]="subSearch" (ngModelChange)="onSubFilterChange()" aria-label="Search subcategories" />
-            </div>
-            <div *ngIf="selectedRows.size" class="bulk">
-              <span><strong>{{ selectedRows.size }}</strong> selected</span>
-              <button type="button" class="link-btn" (click)="setStatusForSelected('Active')">Activate</button>
-              <button type="button" class="link-btn" (click)="setStatusForSelected('Inactive')">Deactivate</button>
-            </div>
-            <select class="control status-select" [(ngModel)]="subStatus" (ngModelChange)="onSubFilterChange()" aria-label="Filter by status">
-              <option value="">All Status</option>
-              <option value="Active">Active</option>
-              <option value="Inactive">Inactive</option>
-            </select>
-          </div>
-
           <div class="table-wrap">
             <table class="data-table">
               <thead>
@@ -268,8 +150,6 @@
                   </th>
                   <th>Code</th>
                   <th>Description</th>
-                  <th>Asset Count</th>
-                  <th>Status</th>
                   <th class="col-actions">Actions</th>
                 </tr>
               </thead>
@@ -288,44 +168,14 @@
                   </td>
                   <td class="mono">{{ c.code }}</td>
                   <td class="desc">{{ c.description || '–' }}</td>
-                  <td>{{ assetCount(c) | number }}</td>
-                  <td>
-                    <span class="pill" [class.pill--active]="c.status === 'Active'" [class.pill--inactive]="c.status === 'Inactive'">
-                      <span class="dot"></span>{{ c.status }}
-                    </span>
-                  </td>
                   <td class="col-actions">
-                    <div class="menu-wrap">
-                      <button type="button" class="icon-btn" (click)="toggleMenu(c.id, $event)" [attr.aria-expanded]="openMenuId === c.id" aria-label="Actions">
-                        <lucide-icon [img]="icons.EllipsisVertical" [size]="18"></lucide-icon>
+                    <div class="row-actions">
+                      <button type="button" class="icon-btn" (click)="editSub(c)" [title]="'Edit ' + c.name" [attr.aria-label]="'Edit ' + c.name">
+                        <lucide-icon [img]="icons.SquarePen" [size]="16"></lucide-icon>
                       </button>
-                      <div *ngIf="openMenuId === c.id" class="menu" role="menu" (click)="$event.stopPropagation()">
-                        <button type="button" role="menuitem" (click)="openMenuId = null; selectCategory(c)">
-                          <lucide-icon [img]="icons.Eye" [size]="15"></lucide-icon>View
-                        </button>
-                        <button type="button" role="menuitem" (click)="editSub(c)">
-                          <lucide-icon [img]="icons.SquarePen" [size]="15"></lucide-icon>Edit
-                        </button>
-                        <button type="button" role="menuitem" (click)="openMenuId = null; openAddModal(c.id)">
-                          <lucide-icon [img]="icons.Plus" [size]="15"></lucide-icon>Add Child Category
-                        </button>
-                        <button type="button" role="menuitem" (click)="toggleStatus(c)">
-                          <lucide-icon [img]="c.status === 'Active' ? icons.PowerOff : icons.Power" [size]="15"></lucide-icon>
-                          {{ c.status === 'Active' ? 'Deactivate' : 'Activate' }}
-                        </button>
-                        <hr />
-                        <button
-                          type="button"
-                          role="menuitem"
-                          class="danger"
-                          [disabled]="!!deleteBlockReason(c)"
-                          [title]="deleteBlockReason(c) || 'Delete category'"
-                          (click)="askDelete(c)"
-                        >
-                          <lucide-icon [img]="deleteBlockReason(c) ? icons.Lock : icons.Trash2" [size]="15"></lucide-icon>Delete
-                        </button>
-                        <p *ngIf="deleteBlockReason(c) as reason" class="menu-reason">{{ reason }}</p>
-                      </div>
+                      <button type="button" class="icon-btn icon-btn--danger" (click)="askDelete(c)" [title]="'Delete ' + c.name" [attr.aria-label]="'Delete ' + c.name">
+                        <lucide-icon [img]="icons.Trash2" [size]="16"></lucide-icon>
+                      </button>
                     </div>
                   </td>
                 </tr>
@@ -340,18 +190,13 @@
           </div>
 
           <div class="pager">
-            <label class="page-size">
-              Show
-              <select class="control" [(ngModel)]="pageSize" (ngModelChange)="onSubFilterChange()">
-                <option *ngFor="let s of pageSizeOptions" [ngValue]="s">{{ s }}</option>
-              </select>
-              per page
-            </label>
+            <select class="control page-size-select" [(ngModel)]="pageSize" (ngModelChange)="onSubFilterChange()" aria-label="Rows per page">
+              <option *ngFor="let s of pageSizeOptions" [ngValue]="s">{{ s }}</option>
+            </select>
             <div class="pager-right">
-              <span class="range">Showing {{ rangeStart }} - {{ rangeEnd }} of {{ filteredSubs.length }} subcategories</span>
               <nav class="pages" aria-label="Pagination">
                 <button type="button" class="page-btn" [disabled]="page === 1" (click)="goToPage(page - 1)" aria-label="Previous page">
-                  <lucide-icon [img]="icons.ChevronLeft" [size]="16"></lucide-icon>
+                  <lucide-icon [img]="icons.ChevronLeft" [size]="13"></lucide-icon>
                 </button>
                 <button
                   *ngFor="let p of pageList"
@@ -362,57 +207,9 @@
                   (click)="goToPage(p)"
                 >{{ p }}</button>
                 <button type="button" class="page-btn" [disabled]="page === totalPages" (click)="goToPage(page + 1)" aria-label="Next page">
-                  <lucide-icon [img]="icons.ChevronRight" [size]="16"></lucide-icon>
+                  <lucide-icon [img]="icons.ChevronRight" [size]="13"></lucide-icon>
                 </button>
               </nav>
-            </div>
-          </div>
-        </ng-container>
-
-        <!-- ===== Asset types (linked master) ===== -->
-        <ng-container *ngIf="activeTab === 'types'">
-          <div class="assets-head">
-            <p class="tab-intro">
-              Asset types classified under <strong>{{ selected.name }}</strong> and its subcategories.
-              Types, manufacturers and models are owned by <strong>Asset Types &amp; Models</strong>.
-            </p>
-            <button type="button" class="btn btn-outline" (click)="openTypesModels()">
-              <lucide-icon [img]="icons.ExternalLink" [size]="15"></lucide-icon>
-              Manage in Asset Types &amp; Models
-            </button>
-          </div>
-          <div class="table-wrap">
-            <table class="data-table">
-              <thead>
-                <tr>
-                  <th>Asset Type</th>
-                  <th>Type Code</th>
-                  <th>Subcategory</th>
-                  <th>Manufacturers</th>
-                  <th>Models</th>
-                  <th>Asset Count</th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr *ngFor="let r of typeRows">
-                  <td>
-                    <span class="sub-name sub-name--static">
-                      <span class="thumb"><lucide-icon [img]="categoryIcons[r.type.icon]" [size]="18"></lucide-icon></span>
-                      {{ r.type.name }}
-                    </span>
-                  </td>
-                  <td class="mono">{{ r.type.code }}</td>
-                  <td class="muted">{{ r.path }}</td>
-                  <td class="desc">{{ r.type.manufacturers.join(', ') || '–' }}</td>
-                  <td>{{ r.type.models }}</td>
-                  <td>{{ r.type.assets | number }}</td>
-                </tr>
-              </tbody>
-            </table>
-            <div *ngIf="!typeRows.length" class="empty">
-              <lucide-icon [img]="icons.Inbox" [size]="32"></lucide-icon>
-              <h3>No asset types mapped</h3>
-              <p>Map asset types to {{ selected.name }} from Asset Types &amp; Models.</p>
             </div>
           </div>
         </ng-container>
@@ -427,30 +224,25 @@
               </thead>
               <tbody>
                 <tr *ngFor="let r of fieldRows">
-                  <td>{{ r.item.name }}</td>
-                  <td><span class="tag">{{ r.item.type }}</span></td>
-                  <td>{{ r.item.required ? 'Yes' : 'No' }}</td>
-                  <td [class.muted]="r.inherited">
-                    <span *ngIf="r.inherited" class="inherit-tag">Inherited</span>
-                    {{ r.inherited ? 'from ' + r.from : 'This category' }}
-                  </td>
+                  <td>{{ r.fieldName }}</td>
+                  <td><span class="tag">{{ fieldTypeLabels[r.type] || r.type }}</span></td>
+                  <td>{{ r.required ? 'Yes' : 'No' }}</td>
+                  <td [class.muted]="r.inherited">{{ r.inherited ? 'Inherited from ' + r.definedOnCategoryName : 'This category' }}</td>
                   <td class="col-actions">
-                    <button *ngIf="!r.inherited" type="button" class="icon-btn icon-btn--danger" (click)="removeField(r.item)" [attr.aria-label]="'Remove ' + r.item.name">
+                    <button *ngIf="!r.inherited" type="button" class="icon-btn icon-btn--danger" [disabled]="saving" (click)="removeField(r)" [attr.aria-label]="'Remove ' + r.fieldName">
                       <lucide-icon [img]="icons.Trash2" [size]="16"></lucide-icon>
                     </button>
                   </td>
                 </tr>
                 <tr class="add-row">
-                  <td><input class="control" placeholder="New field name" [(ngModel)]="newField.name" (keydown.enter)="addField()" /></td>
+                  <td><input class="control" placeholder="New field name" [(ngModel)]="newField.name" (keydown.enter)="addField()" maxlength="100" /></td>
                   <td>
-                    <select class="control" [(ngModel)]="newField.type">
-                      <option *ngFor="let t of fieldTypes" [value]="t">{{ t }}</option>
-                    </select>
+                    <app-filter-select [(ngModel)]="newField.type" [options]="fieldTypeChoices" [includeAll]="false" placeholder="Select Field Type" ariaLabel="Field type"></app-filter-select>
                   </td>
                   <td><label class="check"><input type="checkbox" [(ngModel)]="newField.required" /> Required</label></td>
                   <td class="muted">This category</td>
                   <td class="col-actions">
-                    <button type="button" class="btn btn-primary btn-sm" [disabled]="!newField.name.trim()" (click)="addField()">Add</button>
+                    <button type="button" class="btn btn-primary btn-sm" [disabled]="!newField.name.trim() || !newField.type || saving" (click)="addField()">Add</button>
                   </td>
                 </tr>
               </tbody>
@@ -468,159 +260,58 @@
               </thead>
               <tbody>
                 <tr *ngFor="let r of attributeRows">
-                  <td>{{ r.item.name }}</td>
-                  <td>{{ r.item.unit || '–' }}</td>
-                  <td>{{ r.item.example ? r.item.example + (r.item.unit ? ' ' + r.item.unit : '') : '–' }}</td>
-                  <td [class.muted]="r.inherited">
-                    <span *ngIf="r.inherited" class="inherit-tag">Inherited</span>
-                    {{ r.inherited ? 'from ' + r.from : 'This category' }}
-                  </td>
+                  <td>{{ r.attribute }}</td>
+                  <td>{{ r.unit || '–' }}</td>
+                  <td>{{ r.exampleValue ? r.exampleValue + (r.unit ? ' ' + r.unit : '') : '–' }}</td>
+                  <td [class.muted]="r.inherited">{{ r.inherited ? 'Inherited from ' + r.definedOnCategoryName : 'This category' }}</td>
                   <td class="col-actions">
-                    <button *ngIf="!r.inherited" type="button" class="icon-btn icon-btn--danger" (click)="removeAttribute(r.item)" [attr.aria-label]="'Remove ' + r.item.name">
+                    <button *ngIf="!r.inherited" type="button" class="icon-btn icon-btn--danger" [disabled]="saving" (click)="removeAttribute(r)" [attr.aria-label]="'Remove ' + r.attribute">
                       <lucide-icon [img]="icons.Trash2" [size]="16"></lucide-icon>
                     </button>
                   </td>
                 </tr>
                 <tr class="add-row">
-                  <td><input class="control" placeholder="New attribute" [(ngModel)]="newAttribute.name" (keydown.enter)="addAttribute()" /></td>
-                  <td><input class="control" placeholder="e.g. kW" [(ngModel)]="newAttribute.unit" /></td>
+                  <td><input class="control" placeholder="New attribute" [(ngModel)]="newAttribute.name" (keydown.enter)="addAttribute()" maxlength="100" /></td>
+                  <td><input class="control" placeholder="e.g. kW" [(ngModel)]="newAttribute.unit" maxlength="50" /></td>
                   <td><input class="control" placeholder="e.g. 250" [(ngModel)]="newAttribute.example" (keydown.enter)="addAttribute()" /></td>
                   <td class="muted">This category</td>
                   <td class="col-actions">
-                    <button type="button" class="btn btn-primary btn-sm" [disabled]="!newAttribute.name.trim()" (click)="addAttribute()">Add</button>
+                    <button type="button" class="btn btn-primary btn-sm" [disabled]="!newAttribute.name.trim() || saving" (click)="addAttribute()">Add</button>
                   </td>
                 </tr>
               </tbody>
             </table>
           </div>
-        </ng-container>
-
-        <!-- ===== Defaults, numbering rule & inheritance ===== -->
-        <ng-container *ngIf="activeTab === 'defaults'">
-          <p class="tab-intro">
-            Defaults applied when an asset in <strong>{{ selected.name }}</strong> is registered. Settings not defined here are
-            <strong>inherited</strong> from the nearest parent category. Changes apply to newly registered assets only.
-          </p>
-
-          <div class="inherit-summary">
-            <div class="inherit-stat">
-              <strong>{{ inheritedFieldCount }}</strong>
-              <span>custom field{{ inheritedFieldCount === 1 ? '' : 's' }} inherited</span>
-            </div>
-            <div class="inherit-stat">
-              <strong>{{ inheritedAttributeCount }}</strong>
-              <span>attribute{{ inheritedAttributeCount === 1 ? '' : 's' }} inherited</span>
-            </div>
-            <div class="inherit-stat">
-              <strong>{{ selected.customFields.length + selected.attributes.length }}</strong>
-              <span>defined on this category</span>
-            </div>
-            <div class="inherit-stat inherit-stat--path">
-              <span>Inheritance path</span>
-              <strong>{{ selectedPath }}</strong>
-            </div>
-          </div>
-
-          <div class="table-wrap">
-            <table class="data-table">
-              <thead>
-                <tr><th>Setting</th><th>Effective Value</th><th>Defined On</th><th>Override on this category</th></tr>
-              </thead>
-              <tbody>
-                <tr>
-                  <td>Asset Tag Numbering Rule</td>
-                  <td>
-                    <span class="mono rule">{{ numbering.value }}</span>
-                    <small class="muted rule-eg">e.g. {{ numberingExample }}</small>
-                  </td>
-                  <td [class.muted]="numbering.inherited">
-                    <span *ngIf="numbering.inherited" class="inherit-tag">Inherited</span>
-                    {{ numbering.inherited ? 'from ' + numbering.from : 'This category' }}
-                  </td>
-                  <td>
-                    <div class="rule-edit">
-                      <input class="control mono" [placeholder]="tokenType + '-#####'" [(ngModel)]="numberingDraft" (keydown.enter)="setNumbering()" maxlength="24" aria-label="Numbering rule override" />
-                      <button type="button" class="btn btn-primary btn-sm" [disabled]="!numberingDraft.trim()" (click)="setNumbering()">Set</button>
-                      <button *ngIf="selected.numberingRule" type="button" class="link-btn" (click)="clearNumbering()">Inherit</button>
-                    </div>
-                  </td>
-                </tr>
-                <tr *ngFor="let t of templateKeys">
-                  <td>{{ t.label }}</td>
-                  <td>
-                    {{ template(t.key).value }}
-                    <small *ngIf="t.source === 'LM'" class="muted rule-eg">{{ t.owner }}</small>
-                  </td>
-                  <td [class.muted]="template(t.key).inherited">
-                    <span *ngIf="template(t.key).inherited" class="inherit-tag">Inherited</span>
-                    {{ template(t.key).inherited ? 'from ' + template(t.key).from : 'This category' }}
-                  </td>
-                  <td>
-                    <select class="control" [ngModel]="ownTemplate(t.key)" (ngModelChange)="setTemplate(t.key, $event)" [attr.aria-label]="t.label + ' override'">
-                      <option value="">Inherit from parent</option>
-                      <option *ngFor="let o of templateOptions[t.key]" [value]="o">{{ o }}</option>
-                    </select>
-                  </td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
-          <p class="tab-note">
-            <lucide-icon [img]="icons.Info" [size]="13"></lucide-icon>
-            Numbering tokens: <span class="mono">{{ tokenType }}</span> asset type code, <span class="mono">{{ tokenCat }}</span> category code,
-            <span class="mono">#####</span> running number (generated by the backend at registration).
-          </p>
         </ng-container>
 
         <!-- ===== Related assets ===== -->
         <ng-container *ngIf="activeTab === 'assets'">
           <div class="assets-head">
-            <p class="tab-intro">{{ assetCount(selected) | number }} assets are classified under <strong>{{ selected.name }}</strong>.</p>
+            <p class="tab-intro">See the assets classified under <strong>{{ selected.name }}</strong> in the Asset List.</p>
             <button type="button" class="btn btn-outline" (click)="openAssetList()">
               <lucide-icon [img]="icons.ExternalLink" [size]="15"></lucide-icon>
               Open in Asset List
             </button>
           </div>
-          <div *ngIf="assetBreakdown.length; else noAssets" class="breakdown">
-            <div *ngFor="let row of assetBreakdown" class="breakdown-row">
-              <span class="thumb"><lucide-icon [img]="categoryIcons[row.icon]" [size]="18"></lucide-icon></span>
-              <div class="breakdown-label">
-                <strong>{{ row.name }}</strong>
-                <small>{{ row.path || 'Assigned directly' }}</small>
-              </div>
-              <div class="bar"><span [style.width.%]="(row.count / assetCount(selected)) * 100"></span></div>
-              <span class="breakdown-count">{{ row.count | number }}</span>
-            </div>
-          </div>
-          <ng-template #noAssets>
-            <div class="empty">
-              <lucide-icon [img]="icons.Inbox" [size]="32"></lucide-icon>
-              <h3>No assets yet</h3>
-              <p>Assets registered under this category will appear here.</p>
-            </div>
-          </ng-template>
         </ng-container>
       </div>
     </div>
   </div>
 
   <!-- ===== Add category modal ===== -->
-  <div *ngIf="modalOpen" class="overlay" (click)="closeModal()">
+  <div *ngIf="modalOpen" class="overlay" [class.is-closing]="modalClosing" (click)="closeModal()">
     <form class="modal" role="dialog" aria-modal="true" aria-labelledby="add-cat-title" (click)="$event.stopPropagation()" (ngSubmit)="saveModal()">
       <div class="modal-head">
-        <h2 id="add-cat-title">{{ modalForm.parentId ? 'Add Subcategory' : 'Add Category' }}</h2>
+        <h2 id="add-cat-title">{{ modalEditId ? (modalIsSub ? 'Edit Subcategory' : 'Edit Category') : modalIsSub ? 'Add Subcategory' : 'Add Category' }}</h2>
         <button type="button" class="icon-btn" (click)="closeModal()" aria-label="Close">
           <lucide-icon [img]="icons.X" [size]="18"></lucide-icon>
         </button>
       </div>
       <div class="modal-body">
-        <label class="field">
-          <span class="field-label">Parent Category</span>
-          <select class="control" name="parentId" [(ngModel)]="modalForm.parentId">
-            <option [ngValue]="null">— None (top-level) —</option>
-            <option *ngFor="let o of parentOptions" [ngValue]="o.id">{{ o.label }}</option>
-          </select>
-        </label>
+        <div *ngIf="modalIsSub" class="field">
+          <span class="field-label">Parent Category <em>*</em></span>
+          <app-filter-select name="parentId" [(ngModel)]="modalForm.parentId" [options]="parentOptions" [includeAll]="false" placeholder="Select parent category" ariaLabel="Parent Category"></app-filter-select>
+        </div>
         <div class="field-pair">
           <label class="field">
             <span class="field-label">Name <em>*</em></span>
@@ -630,7 +321,7 @@
               [(ngModel)]="modalForm.name"
               (ngModelChange)="onModalNameChange()"
               [class.is-invalid]="modalSubmitted && !modalForm.name.trim()"
-              maxlength="80"
+              maxlength="100"
               autofocus
             />
             <span *ngIf="modalSubmitted && !modalForm.name.trim()" class="error">Name is required.</span>
@@ -642,47 +333,45 @@
               name="code"
               [(ngModel)]="modalForm.code"
               (input)="modalCodeTouched = true"
-              [class.is-invalid]="modalSubmitted && (!modalForm.code.trim() || isCodeTaken(modalForm.code, null))"
-              maxlength="10"
+              [class.is-invalid]="modalSubmitted && (!modalForm.code.trim() || isCodeTaken(modalForm.code, modalEditId))"
+              maxlength="50"
             />
             <span *ngIf="modalSubmitted && !modalForm.code.trim()" class="error">Code is required.</span>
-            <span *ngIf="isCodeTaken(modalForm.code, null)" class="error">This code is already in use.</span>
+            <span *ngIf="isCodeTaken(modalForm.code, modalEditId)" class="error">This code is already in use.</span>
           </label>
         </div>
         <label class="field">
           <span class="field-label">Description</span>
-          <textarea class="control" name="description" rows="3" [(ngModel)]="modalForm.description" maxlength="300"></textarea>
-        </label>
-        <label class="field">
-          <span class="field-label">Status</span>
-          <select class="control" name="status" [(ngModel)]="modalForm.status">
-            <option value="Active">Active</option>
-            <option value="Inactive">Inactive</option>
-          </select>
+          <textarea class="control" name="description" rows="3" [(ngModel)]="modalForm.description" maxlength="500"></textarea>
         </label>
       </div>
       <div class="modal-foot">
+        <button *ngIf="modalEditId" type="button" class="btn btn-danger-outline modal-delete" [disabled]="saving" (click)="deleteFromModal()">
+          <lucide-icon [img]="icons.Trash2" [size]="15"></lucide-icon>
+          Delete
+        </button>
         <button type="button" class="btn btn-outline" (click)="closeModal()">Cancel</button>
-        <button type="submit" class="btn btn-primary">Save</button>
+        <button type="submit" class="btn btn-primary" [disabled]="saving">{{ saving ? 'Saving…' : modalEditId ? 'Update' : 'Save' }}</button>
       </div>
     </form>
   </div>
 
   <!-- ===== Delete confirmation ===== -->
-  <div *ngIf="deleteTarget" class="overlay" (click)="deleteTarget = null">
+  <div *ngIf="deleteTarget" class="overlay" [class.is-closing]="deleteClosing" (click)="closeDelete()">
     <div class="modal modal--sm" role="alertdialog" aria-modal="true" (click)="$event.stopPropagation()">
       <div class="modal-head">
         <h2>Delete {{ deleteTarget.name }}?</h2>
       </div>
       <div class="modal-body">
-        <p>
-          This permanently removes the category
-          <ng-container *ngIf="deleteTarget.children.length"> and its {{ deleteTarget.children.length }} subcategor{{ deleteTarget.children.length === 1 ? 'y' : 'ies' }}</ng-container>.
+        <p *ngIf="!deleteTarget.children.length">This permanently removes the category.</p>
+        <p *ngIf="deleteTarget.children.length">
+          {{ deleteTarget.name }} has {{ deleteTarget.children.length }} subcategor{{ deleteTarget.children.length === 1 ? 'y' : 'ies' }}.
+          Move or delete them first &mdash; the server will refuse this delete.
         </p>
       </div>
       <div class="modal-foot">
-        <button type="button" class="btn btn-outline" (click)="deleteTarget = null">Cancel</button>
-        <button type="button" class="btn btn-danger" (click)="confirmDelete()">Delete</button>
+        <button type="button" class="btn btn-outline" (click)="closeDelete()">Cancel</button>
+        <button type="button" class="btn btn-danger" [disabled]="saving" (click)="confirmDelete()">{{ saving ? 'Deleting…' : 'Delete' }}</button>
       </div>
     </div>
   </div>

@@ -53,7 +53,7 @@ export class PolicyDrawer implements OnChanges {
   avatars: string[] = [];
 
   ngOnChanges(): void {
-    this.avatars = this.service.members(this.policy).slice(0, 3);
+    this.avatars = []; // member names come from the users API once wired
   }
 
   get roleOptions(): string[] {

@@ -135,7 +135,7 @@ export class BfzService {
     return r.type === 'Zone' ? this.find(r.floorCode) : r.type === 'Floor' ? this.find(r.buildingCode) : undefined;
   }
 
-  /** 'Riverside Plant (B01)', 'Ground Floor (GF)'; zones keep their plain name. */
+  /** 'Dubai Factory (B01)', 'Ground Floor (GF)'; zones keep their plain name. */
   label(r: BfzRecord): string {
     if (r.type === 'Zone') return r.name;
     return `${r.name} (${r.code.split('-').pop()})`;

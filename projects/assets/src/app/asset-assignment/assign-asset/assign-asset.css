@@ -244,7 +244,7 @@
 
 /* Same layout background as the Assignment page; the wizard card fills the screen so Cancel / Next sit at the bottom */
 .breadcrumb { margin-bottom: 14px; }
-.aa-page { min-height: calc((100vh / var(--app-zoom, 1)) - 122px); }
+.aa-page { min-height: calc(100vh - 122px); }
 .wz-grid { flex: 1 1 auto; align-items: stretch; }
 .wz-body { flex: 1 1 auto; }
 .wz-side { align-self: stretch; }
@@ -258,15 +258,12 @@
 
 /* Assignment Details: person pickers, period, location tree */
 .form-grid--2 { grid-template-columns: repeat(2, minmax(0, 1fr)); margin-bottom: 12px; }
-/* To Date: the Open Ended tick sits on the label row so the date box keeps the full column width */
-.period-to-label { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.check.check--inline { min-height: 0; gap: 6px; font-size: 0.781rem; }
-.check--inline input { width: 15px; height: 15px; }
+.period-to { display: flex; align-items: flex-end; gap: 12px; }
+.period-to .field { flex: 1 1 auto; }
+.period-to .check { flex: 0 0 auto; }
 .emp-row { display: flex; align-items: flex-end; gap: 12px; margin-bottom: 12px; }
 .emp-row > .btn { height: 46px; }
-/* Same height for every box in Assignment Details: inputs, selects, person cards and the View Profile button */
-.group .control:not(textarea), .group .form-grid .control:not(textarea) { height: 46px; }
-.person-box { display: flex; align-items: center; justify-content: space-between; gap: 10px; height: 46px; box-sizing: border-box; padding: 4px 8px 4px 10px; border: 1px solid var(--aa-control); border-radius: 8px; background: #fff; font-size: 0.813rem; }
+.person-box { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 46px; padding: 4px 8px 4px 10px; border: 1px solid var(--aa-control); border-radius: 8px; background: #fff; font-size: 0.813rem; }
 .person-box.is-empty { background: #f9fafb; }
 .person-box .person small { font-size: 0.75rem; }
 .avatar--fill { width: 34px; height: 34px; background: var(--aa-accent); }
@@ -280,7 +277,7 @@
 .loc-card-head { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; }
 .loc-card-head h3 { margin: 0; font-size: 0.875rem; font-weight: 700; color: #1e1b4b; }
 .loc-card .form-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-.loc-card .period-to { grid-column: span 1; }
+.loc-card .period-to { grid-column: span 1; flex-wrap: wrap; }
 .site-info { display: flex; gap: 14px; }
 .site-img { display: inline-flex; flex: 0 0 auto; align-items: center; justify-content: center; width: 72px; height: 72px; border-radius: 8px; background: var(--aa-accent-soft); color: var(--aa-accent); }
 .site-info .pick-sel-title { margin: 0; }
@@ -310,27 +307,4 @@ button.tree-row { gap: 6px; padding: 6px 4px; }
 @media (max-width: 640px) {
   .form-grid--2, .loc-card .form-grid, .site-kv { grid-template-columns: minmax(0, 1fr); }
   .emp-row { flex-wrap: wrap; }
-}
-
-/*
- * Wizards (Assign Asset, Bulk Assignment, New Disposal): layout follows the space the page really has (the sidebar
- * takes ~270px), not the browser width, so zoomed-in or laptop screens don't squeeze the form next to the side panel.
- */
-.aa-page { container: wz / inline-size; }
-.wz-head { flex-wrap: wrap; }
-.wz-head > .grow { flex: 1 1 260px; min-width: 0; }
-
-@container wz (max-width: 1180px) {
-  .wz-grid { grid-template-columns: minmax(0, 1fr); }
-  .wz-side { contain: none; overflow: visible; }
-  .form-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .form-grid--4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-}
-
-@container wz (max-width: 860px) {
-  .stepper { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-}
-
-@container wz (max-width: 560px) {
-  .stepper, .form-grid, .form-grid--2, .form-grid--4 { grid-template-columns: minmax(0, 1fr); }
 }

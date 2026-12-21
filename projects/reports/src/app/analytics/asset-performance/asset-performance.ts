@@ -7,7 +7,7 @@ import {
   ArrowDown, ArrowUp, ArrowUpDown, Bookmark, Box, Calendar, ChartColumn, Clock, Download, GitCompareArrows, GripVertical, Heart, House, Info,
   LucideAngularModule, RefreshCw, Settings, ShieldCheck, TriangleAlert, Wrench
 } from 'lucide-angular';
-import { downloadCsv, percent } from '../shared/analytics-common';
+import { exportTable, percent, tablesRequest } from '../shared/analytics-common';
 import { AnalyticsGroup, AnalyticsQuery, apiMessage, filterValue, periodQuery, previousQuery } from '../shared/analytics-api.service';
 import { CartesianChart, HBarChart } from '../shared/charts';
 import { RaAsset } from './kit/asset-universe';
@@ -19,6 +19,7 @@ import {
   ApAssetDto, ApAssetRow, ApFiltersDto, ApInsightDto, ApLocationRow, ApOverviewDto, AssetPerformanceView, emptyAssetPerformance, insightAsset,
   mapAssetPerformance, toRaAsset
 } from './asset-performance.data';
+import { ExportMenu } from 'shared-ui';
 
 type AssetSortKey = 'id' | 'name' | 'location' | 'health' | 'utilization' | 'availability';
 type LocationSortKey = 'name' | 'health' | 'utilization' | 'availability';
@@ -358,13 +359,12 @@ export class AssetPerformancePage extends ScopedAnalyticsPage {
     return targets[id] ?? 'ap-trend';
   }
 
-  /** Excel workbook of every section for the current filters (GET api/asset-performance/export). */
-  exportPage(): void {
-    this.analyticsApi.export(GROUP, this.query).subscribe({
-      next: () => this.notify(`Exported ${this.view.total.toLocaleString('en-US')} assets.`),
-      error: (err) => this.notify(apiMessage(err, 'Export failed.'))
+  /** Page Export (CSV / PDF): top/bottom assets + performance by location in one table (Section column). */
+  exportRequest = () =>
+    tablesRequest({ title: 'Asset Performance', fileBase: 'asset-performance', filters: this.exportFilters() }, () => {
+      this.exportWidget('assets');
+      this.exportWidget('locations');
     });
-  }
 
   exportWidget(id: string): void {
     const v = this.view;
@@ -384,10 +384,10 @@ export class AssetPerformancePage extends ScopedAnalyticsPage {
         exportTable('reliability-availability.csv', ['Month', ...v.reliability.map((s) => s.name)], months.map((m, i) => [m, ...v.reliability.map((s) => s.values[i])]));
         break;
       case 'downtime':
-        downloadCsv('downtime-analysis.csv', ['Month', 'Planned (hrs)', 'Unplanned (hrs)'], months.map((m, i) => [m, v.downtime[0]?.values[i] ?? 0, v.downtime[1]?.values[i] ?? 0]));
+        exportTable('downtime-analysis.csv', ['Month', 'Planned (hrs)', 'Unplanned (hrs)'], months.map((m, i) => [m, v.downtime[0]?.values[i] ?? 0, v.downtime[1]?.values[i] ?? 0]));
         break;
       case 'assets':
-        downloadCsv('top-bottom-assets.csv', ['Asset ID', 'Asset Name', 'Location', 'Health Score', 'Utilization %', 'Availability %', 'Status'],
+        exportTable('top-bottom-assets.csv', ['Asset ID', 'Asset Name', 'Location', 'Health Score', 'Utilization %', 'Availability %', 'Status'],
           this.assetRows.map((r) => [r.id, r.name, r.location, r.health, r.utilization, r.availability, r.status]));
         break;
       case 'locations':

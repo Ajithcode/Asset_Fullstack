@@ -49,6 +49,10 @@
     </div>
   </div>
 
+  <!-- ===== Load state ===== -->
+  <p *ngIf="loading" class="load-note" role="status">Loading maintenance records for {{ asset.tag }}…</p>
+  <p *ngIf="loadError && !loading" class="load-error" role="alert">{{ loadError }} <button type="button" class="btn btn-outline btn-sm" (click)="reload()">Retry</button></p>
+
   <!-- ===== KPIs ===== -->
   <div *ngIf="tab === 'requests'" class="kpis">
     <ng-container *ngIf="srKpis as k">
@@ -99,7 +103,7 @@
     </button>
     <button type="button" class="card kpi" (click)="tab = 'costs'">
       <span class="kpi-ic kpi-ic--blue"><lucide-icon [img]="icons.Coins" [size]="26"></lucide-icon></span>
-      <span class="kpi-body"><span class="kpi-label">Maintenance Cost (YTD)</span><strong class="kpi-value">INR {{ totals.total | number }}</strong></span>
+      <span class="kpi-body"><span class="kpi-label">Maintenance Cost (YTD)</span><strong class="kpi-value">AED {{ totals.total | number }}</strong></span>
       <span class="kpi-trend" [class.down-good]="costChange < 0" [class.up-bad]="costChange > 0">
         <span><lucide-icon [img]="costChange <= 0 ? icons.ArrowDown : icons.ArrowUp" [size]="14"></lucide-icon>{{ Math.abs(costChange) }}%</span><small>vs last year</small></span>
     </button>
@@ -114,6 +118,7 @@
     <div class="sec-head">
       <h2 class="grow">Maintenance Costs &amp; Downtime ({{ asset.tag }})</h2>
       <select class="control w-period" [ngModel]="period" (ngModelChange)="setPeriod($event)" aria-label="Period">
+        <option value="" disabled>Select Period</option>
         <option value="year">This Year</option><option value="quarter">Last Quarter (Q3)</option><option value="h1">First Half</option><option value="custom">Custom Range</option>
       </select>
       <span class="menu-wrap">
@@ -129,11 +134,11 @@
     </div>
 
     <div class="mini-kpis">
-      <div class="card mk"><span class="mk-ic"><lucide-icon [img]="icons.Coins" [size]="22"></lucide-icon></span><span class="grow"><span class="mk-label">Total Maintenance Cost</span><strong>INR {{ totals.total | number }}</strong></span>
+      <div class="card mk"><span class="mk-ic"><lucide-icon [img]="icons.Coins" [size]="22"></lucide-icon></span><span class="grow"><span class="mk-label">Total Maintenance Cost</span><strong>AED {{ totals.total | number }}</strong></span>
         <span class="kpi-trend" [class.down-good]="costChange < 0" [class.up-bad]="costChange > 0"><span><lucide-icon [img]="costChange <= 0 ? icons.ArrowDown : icons.ArrowUp" [size]="13"></lucide-icon>{{ Math.abs(costChange) }}%</span><small>vs last year</small></span></div>
-      <div class="card mk"><span class="mk-ic mk-ic--purple"><lucide-icon [img]="icons.Wrench" [size]="22"></lucide-icon></span><span class="grow"><span class="mk-label">Labor Cost</span><strong>INR {{ totals.labor | number }}</strong></span><span class="mk-pct">{{ share(totals.labor) }}%</span></div>
-      <div class="card mk"><span class="mk-ic mk-ic--red"><lucide-icon [img]="icons.Settings" [size]="22"></lucide-icon></span><span class="grow"><span class="mk-label">Parts Cost</span><strong>INR {{ totals.parts | number }}</strong></span><span class="mk-pct">{{ share(totals.parts) }}%</span></div>
-      <div class="card mk"><span class="mk-ic mk-ic--violet"><lucide-icon [img]="icons.FileText" [size]="22"></lucide-icon></span><span class="grow"><span class="mk-label">External Service Cost</span><strong>INR {{ totals.service | number }}</strong></span><span class="mk-pct">{{ share(totals.service) }}%</span></div>
+      <div class="card mk"><span class="mk-ic mk-ic--purple"><lucide-icon [img]="icons.Wrench" [size]="22"></lucide-icon></span><span class="grow"><span class="mk-label">Labor Cost</span><strong>AED {{ totals.labor | number }}</strong></span><span class="mk-pct">{{ share(totals.labor) }}%</span></div>
+      <div class="card mk"><span class="mk-ic mk-ic--red"><lucide-icon [img]="icons.Settings" [size]="22"></lucide-icon></span><span class="grow"><span class="mk-label">Parts Cost</span><strong>AED {{ totals.parts | number }}</strong></span><span class="mk-pct">{{ share(totals.parts) }}%</span></div>
+      <div class="card mk"><span class="mk-ic mk-ic--violet"><lucide-icon [img]="icons.FileText" [size]="22"></lucide-icon></span><span class="grow"><span class="mk-label">External Service Cost</span><strong>AED {{ totals.service | number }}</strong></span><span class="mk-pct">{{ share(totals.service) }}%</span></div>
       <div class="card mk"><span class="mk-ic mk-ic--amber"><lucide-icon [img]="icons.Clock" [size]="22"></lucide-icon></span><span class="grow"><span class="mk-label">Total Downtime</span><strong>{{ fmtHours(totals.downtime) }}</strong></span>
         <span class="kpi-trend" [class.down-good]="downtimeChange < 0" [class.up-bad]="downtimeChange > 0"><span><lucide-icon [img]="downtimeChange <= 0 ? icons.ArrowDown : icons.ArrowUp" [size]="13"></lucide-icon>{{ Math.abs(downtimeChange) }}%</span><small>vs last year</small></span></div>
     </div>
@@ -142,23 +147,23 @@
       <!-- Cost trend -->
       <section class="card chart-card" aria-labelledby="mt-ct">
         <div class="chart-head"><h3 id="mt-ct" class="grow">Maintenance Cost Trend</h3>
-          <select class="control control-xs" [(ngModel)]="costChartRange" aria-label="Cost trend range"><option value="year">This Year</option><option value="h2">Jul – Dec</option></select></div>
+          <select class="control control-xs" [(ngModel)]="costChartRange" aria-label="Cost trend range"><option value="" disabled>Select Cost Trend Range</option><option value="year">This Year</option><option value="h2">Jul – Dec</option></select></div>
         <div class="chart-wrap" (mouseleave)="hoverBar = null">
           <svg *ngIf="costBars as cb" [attr.viewBox]="'0 0 ' + cw + ' ' + ch" class="chart" role="img" aria-label="Stacked monthly maintenance cost by labor, parts and external service">
             <g class="grid"><line *ngFor="let t of cb.ticks" [attr.x1]="pad.l" [attr.x2]="cw - pad.r" [attr.y1]="t.y" [attr.y2]="t.y"></line></g>
             <g class="axis"><text *ngFor="let t of cb.ticks" [attr.x]="pad.l - 6" [attr.y]="t.y + 3" text-anchor="end">{{ t.label }}</text></g>
-            <text class="axis-title" x="8" [attr.y]="ch / 2" [attr.transform]="'rotate(-90 8 ' + ch / 2 + ')'" text-anchor="middle">Cost (INR)</text>
+            <text class="axis-title" x="8" [attr.y]="ch / 2" [attr.transform]="'rotate(-90 8 ' + ch / 2 + ')'" text-anchor="middle">Cost (AED)</text>
             <g *ngFor="let b of cb.bars">
               <path *ngFor="let r of b.rects" [attr.d]="r.d" [attr.fill]="r.color"></path>
               <!-- hit target wider than the bar -->
-              <rect class="hit" [attr.x]="b.x - 6" [attr.y]="pad.t" [attr.width]="cb.barW + 12" [attr.height]="ch - pad.t - pad.b" (mouseenter)="hoverBar = b" (focus)="hoverBar = b" tabindex="0" [attr.aria-label]="b.month + ': INR ' + b.total"></rect>
+              <rect class="hit" [attr.x]="b.x - 6" [attr.y]="pad.t" [attr.width]="cb.barW + 12" [attr.height]="ch - pad.t - pad.b" (mouseenter)="hoverBar = b" (focus)="hoverBar = b" tabindex="0" [attr.aria-label]="b.month + ': AED ' + b.total"></rect>
               <text class="axis" [attr.x]="b.x + cb.barW / 2" [attr.y]="ch - 6" text-anchor="middle">{{ b.month }}</text>
             </g>
           </svg>
           <div *ngIf="hoverBar as h" class="tip" [style.left.%]="((h.x + 8) / cw) * 100">
             <strong>{{ h.month }} {{ data.year }}</strong>
-            <span *ngFor="let p of h.parts" [hidden]="!p.value"><i [style.background]="p.color"></i>{{ p.label }}<b>INR {{ p.value | number }}</b></span>
-            <span class="tip-total">Total<b>INR {{ h.total | number }}</b></span>
+            <span *ngFor="let p of h.parts" [hidden]="!p.value"><i [style.background]="p.color"></i>{{ p.label }}<b>AED {{ p.value | number }}</b></span>
+            <span class="tip-total">Total<b>AED {{ h.total | number }}</b></span>
           </div>
         </div>
         <div class="legend"><span *ngFor="let s of segments"><i [style.background]="s.color"></i>{{ s.label }}</span></div>
@@ -167,7 +172,7 @@
       <!-- Downtime trend -->
       <section class="card chart-card" aria-labelledby="mt-dt">
         <div class="chart-head"><h3 id="mt-dt" class="grow">Downtime Trend</h3>
-          <select class="control control-xs" [(ngModel)]="downChartRange" aria-label="Downtime trend range"><option value="year">This Year</option><option value="h2">Jul – Dec</option></select></div>
+          <select class="control control-xs" [(ngModel)]="downChartRange" aria-label="Downtime trend range"><option value="" disabled>Select Downtime Trend Range</option><option value="year">This Year</option><option value="h2">Jul – Dec</option></select></div>
         <div class="chart-wrap" (mouseleave)="hoverMonth = null">
           <svg *ngIf="downLine as dl" [attr.viewBox]="'0 0 ' + cw + ' ' + ch" class="chart" role="img" aria-label="Monthly downtime in hours">
             <g class="grid"><line *ngFor="let t of dl.ticks" [attr.x1]="pad.l" [attr.x2]="cw - pad.r" [attr.y1]="t.y" [attr.y2]="t.y"></line></g>
@@ -195,12 +200,12 @@
           <svg class="donut" viewBox="0 0 140 140" role="img" aria-label="Maintenance cost split by type" (mouseleave)="hoverType = null">
             <circle *ngFor="let s of byType" cx="70" cy="70" r="56" fill="none" [attr.stroke]="s.color" [attr.stroke-width]="hoverType === s.type ? 20 : 16"
               [attr.stroke-dasharray]="s.dash" [attr.stroke-dashoffset]="s.offset" transform="rotate(-90 70 70)" (mouseenter)="hoverType = s.type" class="donut-seg"></circle>
-            <text x="70" y="68" class="donut-num">INR {{ totals.total | number }}</text>
+            <text x="70" y="68" class="donut-num">AED {{ totals.total | number }}</text>
             <text x="70" y="84" class="donut-cap">{{ hoverType ? hoverType : 'Total Cost' }}</text>
           </svg>
           <ul class="donut-legend">
             <li *ngFor="let s of byType" [class.is-hover]="hoverType === s.type" (mouseenter)="hoverType = s.type" (mouseleave)="hoverType = null">
-              <i [style.background]="s.color"></i><span class="grow">{{ s.type }}</span><span class="dl-val"><strong>{{ s.pct }}%</strong><small>INR {{ s.value | number }}</small></span>
+              <i [style.background]="s.color"></i><span class="grow">{{ s.type }}</span><span class="dl-val"><strong>{{ s.pct }}%</strong><small>AED {{ s.value | number }}</small></span>
             </li>
           </ul>
         </div>
@@ -211,16 +216,16 @@
     <section class="card panel" aria-labelledby="mt-det">
       <div class="det-head">
         <h3 id="mt-det" class="grow">Cost &amp; Downtime Details</h3>
-        <select class="control w-sel" [(ngModel)]="typeFilter" (ngModelChange)="onFilter()" aria-label="Type"><option value="">All Types</option><option *ngFor="let t of types" [value]="t">{{ t }}</option></select>
-        <select class="control w-sel" [(ngModel)]="statusFilter" (ngModelChange)="onFilter()" aria-label="Status"><option value="">All Status</option><option *ngFor="let s of statuses" [value]="s">{{ s }}</option></select>
-        <select class="control w-sel" [(ngModel)]="timeFilter" (ngModelChange)="onFilter()" aria-label="Time period"><option value="">All Time Period</option><option value="30">Last 30 days</option><option value="90">Last 90 days</option></select>
+        <select class="control w-sel" [(ngModel)]="typeFilter" (ngModelChange)="onFilter()" aria-label="Type"><option value="">Select Type</option><option *ngFor="let t of types" [value]="t">{{ t }}</option></select>
+        <select class="control w-sel" [(ngModel)]="statusFilter" (ngModelChange)="onFilter()" aria-label="Status"><option value="">Select Status</option><option *ngFor="let s of statuses" [value]="s">{{ s }}</option></select>
+        <select class="control w-sel" [(ngModel)]="timeFilter" (ngModelChange)="onFilter()" aria-label="Time period"><option value="">Select Time Period</option><option value="30">Last 30 days</option><option value="90">Last 90 days</option></select>
         <label class="search"><lucide-icon [img]="icons.Search" [size]="15"></lucide-icon><input type="search" [(ngModel)]="search" (ngModelChange)="onFilter()" placeholder="Search by work order, description..." aria-label="Search work orders" /></label>
       </div>
       <div class="table-wrap">
         <table class="dt">
           <thead><tr>
             <th class="col-check"><input type="checkbox" [checked]="allChecked" (change)="toggleAll($any($event.target).checked)" aria-label="Select all on this page" /></th>
-            <th>#</th><th>Date</th><th>Work Order #</th><th>Type</th><th>Description</th><th class="num">Cost (INR) <lucide-icon [img]="icons.Info" [size]="12" title="Labor + parts + service"></lucide-icon></th>
+            <th>#</th><th>Date</th><th>Work Order #</th><th>Type</th><th>Description</th><th class="num">Cost (AED) <lucide-icon [img]="icons.Info" [size]="12" title="Labor + parts + service"></lucide-icon></th>
             <th class="num">Labor Cost</th><th class="num">Parts Cost</th><th class="num">Service Cost</th><th class="num">Downtime</th><th>Status</th><th class="col-act">Actions</th>
           </tr></thead>
           <tbody>
@@ -268,7 +273,7 @@
       <section class="card panel" aria-labelledby="mt-cb">
         <h3 id="mt-cb">Cost Breakdown by Category</h3>
         <table class="dt dt--compact">
-          <thead><tr><th>Category</th><th class="num">Cost (INR)</th><th class="num">Percentage</th><th class="num">No. of Jobs</th></tr></thead>
+          <thead><tr><th>Category</th><th class="num">Cost (AED)</th><th class="num">Percentage</th><th class="num">No. of Jobs</th></tr></thead>
           <tbody>
             <tr *ngFor="let b of breakdown"><td>{{ b.label }}</td><td class="num">{{ b.value | number }}</td><td class="num">{{ b.pct }}%</td><td class="num">{{ b.jobs }}</td></tr>
             <tr class="total-row"><td>Total</td><td class="num">{{ totals.total | number }}</td><td class="num">100%</td><td class="num">{{ totals.jobs }}</td></tr>
@@ -405,20 +410,20 @@
 
       <!-- Cost bars -->
       <section class="card panel" aria-labelledby="ov-cost">
-        <div class="ov-head"><h3 id="ov-cost" class="grow">Maintenance Cost (INR)</h3>
-          <select class="control control-xs" [(ngModel)]="costYearRange" aria-label="Cost period"><option value="year">This Year</option><option value="h2">Last 6 Months</option></select></div>
+        <div class="ov-head"><h3 id="ov-cost" class="grow">Maintenance Cost (AED)</h3>
+          <select class="control control-xs" [(ngModel)]="costYearRange" aria-label="Cost period"><option value="" disabled>Select Cost Period</option><option value="year">This Year</option><option value="h2">Last 6 Months</option></select></div>
         <div class="chart-wrap" *ngIf="costMonths as cm" (mouseleave)="hoverCost = null">
-          <svg [attr.viewBox]="'0 0 ' + cw2 + ' ' + ch" class="chart" role="img" aria-label="Monthly maintenance cost in INR">
+          <svg [attr.viewBox]="'0 0 ' + cw2 + ' ' + ch" class="chart" role="img" aria-label="Monthly maintenance cost in AED">
             <g class="grid"><line *ngFor="let t of cm.ticks" [attr.x1]="pad.l" [attr.x2]="cw2 - pad.r" [attr.y1]="t.y" [attr.y2]="t.y"></line></g>
             <g class="axis"><text *ngFor="let t of cm.ticks" [attr.x]="pad.l - 6" [attr.y]="t.y + 3" text-anchor="end">{{ t.label }}</text></g>
             <g *ngFor="let b of cm.bars; let i = index">
               <path *ngIf="b.d" [attr.d]="b.d" class="cost-bar" [class.is-dim]="hoverCost !== null && hoverCost !== i"></path>
-              <rect class="hit" [attr.x]="b.x - 6" [attr.y]="pad.t" [attr.width]="cm.barW + 12" [attr.height]="ch - pad.t - pad.b" (mouseenter)="hoverCost = i" (focus)="hoverCost = i" tabindex="0" [attr.aria-label]="b.month + ': INR ' + b.value"></rect>
+              <rect class="hit" [attr.x]="b.x - 6" [attr.y]="pad.t" [attr.width]="cm.barW + 12" [attr.height]="ch - pad.t - pad.b" (mouseenter)="hoverCost = i" (focus)="hoverCost = i" tabindex="0" [attr.aria-label]="b.month + ': AED ' + b.value"></rect>
               <text class="axis" [attr.x]="b.x + cm.barW / 2" [attr.y]="ch - 6" text-anchor="middle">{{ b.month }}</text>
             </g>
           </svg>
           <div *ngIf="hoverCost !== null && cm.bars[hoverCost] as h" class="tip" [style.left.%]="((h.x + 8) / cw2) * 100">
-            <strong>{{ h.month }} {{ data.year }}</strong><span>Cost<b>INR {{ h.value | number }}</b></span>
+            <strong>{{ h.month }} {{ data.year }}</strong><span>Cost<b>AED {{ h.value | number }}</b></span>
           </div>
         </div>
       </section>
@@ -428,7 +433,7 @@
   <!-- =================== Work orders =================== -->
   <section *ngIf="tab === 'workOrders'" class="card panel">
     <div class="det-head"><h3 class="grow">Work Orders <span class="muted inline">{{ openOrders.length }} open · {{ history.length }} completed</span></h3><button type="button" class="btn btn-primary btn-sm" (click)="openWorkOrder()"><lucide-icon [img]="icons.Plus" [size]="15"></lucide-icon>Create Work Order</button></div>
-    <div class="table-wrap"><table class="dt"><thead><tr><th>Date</th><th>Work Order #</th><th>Type</th><th>Description</th><th>Technician</th><th class="num">Cost (INR)</th><th>Status</th><th></th></tr></thead>
+    <div class="table-wrap"><table class="dt"><thead><tr><th>Date</th><th>Work Order #</th><th>Type</th><th>Description</th><th>Technician</th><th class="num">Cost (AED)</th><th>Status</th><th></th></tr></thead>
       <tbody><tr *ngFor="let w of allOrders"><td class="nowrap">{{ w.date | date: 'dd MMM yyyy' }}</td><td>{{ w.id }}</td><td><span class="tp" [ngClass]="typeClass(w.type)">{{ w.type }}</span></td><td>{{ w.description }}</td><td>{{ w.technician }}</td><td class="num">{{ cost(w) | number }}</td><td><span class="st" [ngClass]="statusClass(w.status)">{{ w.status }}</span></td>
         <td><button *ngIf="w.status !== 'Completed'" type="button" class="btn btn-outline btn-xs" (click)="complete(w)">Complete</button></td></tr></tbody></table></div>
   </section>
@@ -451,7 +456,7 @@
   </section>
 
   <!-- =================== Service requests =================== -->
-  <app-service-requests *ngIf="tab === 'requests'" [asset]="asset" [location]="location" [requests]="data.serviceRequests"
+  <app-service-requests *ngIf="tab === 'requests'" [asset]="asset" [location]="location" [requests]="data.serviceRequests" [registrationId]="registrationId"
     (convert)="openSrWorkOrder($event)" (openWorkOrder)="showWorkOrder($event)" (activity)="logActivity($event, 'request')" (notify)="showToast($event)"></app-service-requests>
 
   <!-- =================== History =================== -->
@@ -464,8 +469,8 @@
 
         <div class="mh-filters">
           <label class="search mh-search"><lucide-icon [img]="icons.Search" [size]="15"></lucide-icon><input type="search" [(ngModel)]="histSearch" (ngModelChange)="onHistFilter()" placeholder="Search by description, work order, technician..." aria-label="Search history" /></label>
-          <select class="control" [(ngModel)]="histType" (ngModelChange)="onHistFilter()" aria-label="Type"><option value="">All Types</option><option *ngFor="let t of types" [value]="t">{{ t }}</option></select>
-          <select class="control" [(ngModel)]="histStatus" (ngModelChange)="onHistFilter()" aria-label="Status"><option value="">All Status</option><option *ngFor="let s of histStatuses" [value]="s">{{ s }}</option></select>
+          <select class="control" [(ngModel)]="histType" (ngModelChange)="onHistFilter()" aria-label="Type"><option value="">Select Type</option><option *ngFor="let t of types" [value]="t">{{ t }}</option></select>
+          <select class="control" [(ngModel)]="histStatus" (ngModelChange)="onHistFilter()" aria-label="Status"><option value="">Select Status</option><option *ngFor="let s of histStatuses" [value]="s">{{ s }}</option></select>
           <span class="menu-wrap mh-range">
             <button type="button" class="control range-btn" (click)="$event.stopPropagation(); histRangeOpen = !histRangeOpen" [attr.aria-expanded]="histRangeOpen"><lucide-icon [img]="icons.CalendarDays" [size]="15"></lucide-icon>{{ histRangeLabel }}</button>
             <span *ngIf="histRangeOpen" class="menu range-pop" (click)="$event.stopPropagation()">
@@ -478,7 +483,7 @@
         </div>
         <div *ngIf="histAdvOpen" class="mh-adv-panel">
           <label class="field"><span class="field-label">Performed By</span>
-            <select class="control" [(ngModel)]="histTech" (ngModelChange)="onHistFilter()"><option value="">Anyone</option><option *ngFor="let t of histTechs" [value]="t">{{ t }}</option></select></label>
+            <select class="control" [(ngModel)]="histTech" (ngModelChange)="onHistFilter()"><option value="">Select Performed By</option><option *ngFor="let t of histTechs" [value]="t">{{ t }}</option></select></label>
           <label class="mh-check"><input type="checkbox" [(ngModel)]="histDowntimeOnly" (ngModelChange)="onHistFilter()" />Only jobs that caused downtime</label>
           <button type="button" class="btn btn-outline btn-xs" (click)="clearHistAdvanced()" [disabled]="!histAdvCount">Clear</button>
         </div>
@@ -487,7 +492,7 @@
           <table class="dt mh-table">
             <thead><tr>
               <th class="col-check"><input type="checkbox" [checked]="histAllChecked" (change)="toggleHistAll($any($event.target).checked)" aria-label="Select all on this page" /></th>
-              <th>#</th><th>Date</th><th>Work Order #</th><th>Type</th><th>Description</th><th>Performed By</th><th class="num">Downtime</th><th class="num">Cost (INR)</th><th>Status</th><th class="col-act">Actions</th>
+              <th>#</th><th>Date</th><th>Work Order #</th><th>Type</th><th>Description</th><th>Performed By</th><th class="num">Downtime</th><th class="num">Cost (AED)</th><th>Status</th><th class="col-act">Actions</th>
             </tr></thead>
             <tbody>
               <tr *ngFor="let w of histPageRows; let i = index" [class.is-selected]="selectedWo?.id === w.id" (click)="selectWo(w)" tabindex="0" (keydown.enter)="selectWo(w)">
@@ -535,7 +540,7 @@
                 (mouseenter)="hoverDot = { w: d.w, x: d.x }" (focus)="hoverDot = { w: d.w, x: d.x }" (click)="selectWo(d.w)" (keydown.enter)="selectWo(d.w)" tabindex="0" [attr.aria-label]="d.w.id + ', ' + d.w.type + ', ' + fmtDate(d.w.date)"></circle>
             </svg>
             <div *ngIf="hoverDot as h" class="tip" [style.left.%]="(h.x / cw) * 100">
-              <strong>{{ h.w.id }}</strong><span>{{ fmtDate(h.w.date) }}</span><span><i [style.background]="typeColors[h.w.type]"></i>{{ h.w.type }}<b>INR {{ cost(h.w) | number }}</b></span><span>{{ h.w.description }}</span>
+              <strong>{{ h.w.id }}</strong><span>{{ fmtDate(h.w.date) }}</span><span><i [style.background]="typeColors[h.w.type]"></i>{{ h.w.type }}<b>AED {{ cost(h.w) | number }}</b></span><span>{{ h.w.description }}</span>
             </div>
           </div>
         </section>
@@ -543,18 +548,18 @@
         <!-- Cost history -->
         <section class="card panel" aria-labelledby="mh-ch">
           <div class="ov-head"><h3 id="mh-ch" class="grow">Maintenance Cost History</h3>
-            <select class="control control-xs" [(ngModel)]="histCostYear" aria-label="Cost history year"><option *ngFor="let y of histYears; let i = index" [ngValue]="y">{{ i ? 'Last Year' : 'This Year' }}</option></select></div>
+            <select class="control control-xs" [(ngModel)]="histCostYear" aria-label="Cost history year"><option [ngValue]="null" disabled>Select Cost History Year</option><option *ngFor="let y of histYears; let i = index" [ngValue]="y">{{ i ? 'Last Year' : 'This Year' }}</option></select></div>
           <div class="chart-wrap" *ngIf="histCostBars as cb" (mouseleave)="hoverHistCost = null">
             <svg [attr.viewBox]="'0 0 ' + cw + ' ' + ch" class="chart" role="img" [attr.aria-label]="'Monthly maintenance cost in ' + histCostYear">
               <g class="grid"><line *ngFor="let t of cb.ticks" [attr.x1]="pad.l" [attr.x2]="cw - pad.r" [attr.y1]="t.y" [attr.y2]="t.y"></line></g>
               <g class="axis"><text *ngFor="let t of cb.ticks" [attr.x]="pad.l - 6" [attr.y]="t.y + 3" text-anchor="end">{{ t.label }}</text></g>
               <g *ngFor="let b of cb.bars; let i = index">
                 <path *ngIf="b.d" [attr.d]="b.d" class="cost-bar" [class.is-dim]="hoverHistCost !== null && hoverHistCost !== i"></path>
-                <rect class="hit" [attr.x]="b.x - 6" [attr.y]="pad.t" [attr.width]="cb.barW + 12" [attr.height]="ch - pad.t - pad.b" (mouseenter)="hoverHistCost = i" (focus)="hoverHistCost = i" tabindex="0" [attr.aria-label]="b.month + ': INR ' + b.value"></rect>
+                <rect class="hit" [attr.x]="b.x - 6" [attr.y]="pad.t" [attr.width]="cb.barW + 12" [attr.height]="ch - pad.t - pad.b" (mouseenter)="hoverHistCost = i" (focus)="hoverHistCost = i" tabindex="0" [attr.aria-label]="b.month + ': AED ' + b.value"></rect>
                 <text class="axis" [attr.x]="b.x + cb.barW / 2" [attr.y]="ch - 6" text-anchor="middle">{{ b.month }}</text>
               </g>
             </svg>
-            <div *ngIf="hoverHistCost !== null && cb.bars[hoverHistCost] as h" class="tip" [style.left.%]="((h.x + 8) / cw) * 100"><strong>{{ h.month }} {{ histCostYear }}</strong><span>Cost<b>INR {{ h.value | number }}</b></span></div>
+            <div *ngIf="hoverHistCost !== null && cb.bars[hoverHistCost] as h" class="tip" [style.left.%]="((h.x + 8) / cw) * 100"><strong>{{ h.month }} {{ histCostYear }}</strong><span>Cost<b>AED {{ h.value | number }}</b></span></div>
           </div>
         </section>
       </div>
@@ -579,29 +584,31 @@
             <dt>Type</dt><dd>{{ w.type }}</dd>
             <dt>Description</dt><dd>{{ w.description }}</dd>
             <dt>Start Date</dt><dd>{{ fmtDateTime(d.start) }}</dd>
-            <dt>End Date</dt><dd>{{ fmtDateTime(d.end) }}</dd>
+            <dt>End Date</dt><dd>{{ d.end ? fmtDateTime(d.end) : '—' }}</dd>
             <dt>Downtime</dt><dd>{{ fmtDuration(w.downtimeMin) }}</dd>
             <dt>Status</dt><dd><span class="st" [ngClass]="statusClass(w.status)">{{ w.status }}</span></dd>
             <dt>Performed By</dt><dd>{{ w.technician }}{{ w.technician.startsWith('External') ? '' : ' (Technician)' }}</dd>
-            <dt>Supervisor</dt><dd>{{ d.supervisor }}</dd>
-            <dt>Root Cause</dt><dd>{{ d.rootCause }}</dd>
-            <dt>Resolution</dt><dd>{{ d.resolution }}</dd>
-            <dt>Next Action</dt><dd>{{ d.nextAction }}</dd>
+            <dt>Supervisor</dt><dd>{{ d.supervisor || '—' }}</dd>
+            <dt>Root Cause</dt><dd>{{ d.rootCause || '—' }}</dd>
+            <dt>Resolution</dt><dd>{{ d.resolution || '—' }}</dd>
+            <dt>Next Action</dt><dd>{{ d.nextAction || '—' }}</dd>
           </dl>
           <ul *ngIf="detailTab === 'tasks'" class="mh-list">
             <li *ngFor="let t of d.tasks"><lucide-icon class="ok" [img]="icons.CircleCheck" [size]="16"></lucide-icon><span class="grow">{{ t.task }}</span><span class="muted">{{ t.by }}</span></li>
           </ul>
+          <p *ngIf="detailTab === 'tasks' && !d.tasks.length" class="muted mh-empty">No records found.</p>
           <ng-container *ngIf="detailTab === 'parts'">
-            <table *ngIf="d.parts.length; else noParts" class="dt dt--compact"><thead><tr><th>Part</th><th class="num">Qty</th><th class="num">INR</th></tr></thead>
+            <table *ngIf="d.parts.length; else noParts" class="dt dt--compact"><thead><tr><th>Part</th><th class="num">Qty</th><th class="num">AED</th></tr></thead>
               <tbody><tr *ngFor="let p of d.parts"><td>{{ p.part }}<small class="muted mh-sub">{{ p.partNo }}</small></td><td class="num">{{ p.qty }}</td><td class="num">{{ p.amount | number }}</td></tr></tbody></table>
             <ng-template #noParts><p class="muted mh-empty">No spare parts were used.</p></ng-template>
           </ng-container>
-          <table *ngIf="detailTab === 'costs'" class="dt dt--compact"><thead><tr><th>Cost</th><th class="num">INR</th></tr></thead>
+          <table *ngIf="detailTab === 'costs'" class="dt dt--compact"><thead><tr><th>Cost</th><th class="num">AED</th></tr></thead>
             <tbody><tr *ngFor="let c of d.costs"><td>{{ c.label }}</td><td class="num">{{ c.amount | number }}</td></tr>
               <tr class="total-row"><td>Total</td><td class="num">{{ cost(w) | number }}</td></tr></tbody></table>
           <ul *ngIf="detailTab === 'documents'" class="mh-list">
             <li *ngFor="let doc of d.documents"><lucide-icon [img]="icons.FileText" [size]="16"></lucide-icon><span class="grow">{{ doc.name }}<small class="muted mh-sub">{{ doc.kind }} · {{ doc.size }}</small></span></li>
           </ul>
+          <p *ngIf="detailTab === 'documents' && !d.documents.length" class="muted mh-empty">No records found.</p>
 
           <h4 class="mh-rel-title">Related Information</h4>
           <dl class="mh-rel">
@@ -617,7 +624,7 @@
       <!-- Downtime history -->
       <section class="card panel" aria-labelledby="mh-dh">
         <div class="ov-head"><h3 id="mh-dh" class="grow">Downtime History</h3>
-          <select class="control control-xs" [(ngModel)]="histDownYear" aria-label="Downtime history year"><option *ngFor="let y of histYears; let i = index" [ngValue]="y">{{ i ? 'Last Year' : 'This Year' }}</option></select></div>
+          <select class="control control-xs" [(ngModel)]="histDownYear" aria-label="Downtime history year"><option [ngValue]="null" disabled>Select Downtime History Year</option><option *ngFor="let y of histYears; let i = index" [ngValue]="y">{{ i ? 'Last Year' : 'This Year' }}</option></select></div>
         <div class="chart-wrap" *ngIf="histDownLine as dl" (mouseleave)="hoverHistDown = null">
           <svg [attr.viewBox]="'0 0 ' + cw2 + ' ' + ch" class="chart" role="img" [attr.aria-label]="'Monthly downtime hours in ' + histDownYear">
             <g class="grid"><line *ngFor="let t of dl.ticks" [attr.x1]="pad.l" [attr.x2]="cw2 - pad.r" [attr.y1]="t.y" [attr.y2]="t.y"></line></g>
@@ -654,13 +661,13 @@
     <div class="modal-head"><h2 id="mt-wo-title">Create Work Order · {{ asset.tag }}</h2><button type="button" class="icon-btn" (click)="woForm = null" aria-label="Close"><lucide-icon [img]="icons.X" [size]="18"></lucide-icon></button></div>
     <form class="modal-body" (ngSubmit)="saveWorkOrder()">
       <div class="two">
-        <label class="field"><span class="field-label">Type</span><select class="control" [(ngModel)]="f.type" name="type"><option *ngFor="let t of types" [value]="t">{{ t }}</option></select></label>
+        <label class="field"><span class="field-label">Type <em>*</em></span><select class="control" [(ngModel)]="f.type" name="type" [class.is-invalid]="!!woError && !f.type"><option value="" disabled>Select Type</option><option *ngFor="let t of types" [value]="t">{{ t }}</option></select></label>
         <label class="field"><span class="field-label">Date <em>*</em></span><input class="control" type="date" [(ngModel)]="f.date" name="date" /></label>
       </div>
       <label class="field"><span class="field-label">Description <em>*</em></span><input class="control" [(ngModel)]="f.description" name="desc" /></label>
       <label class="field"><span class="field-label">Technician</span><input class="control" [(ngModel)]="f.technician" name="tech" /></label>
       <p *ngIf="woError" class="form-error" role="alert">{{ woError }}</p>
-      <div class="modal-foot"><button type="button" class="btn btn-outline" (click)="woForm = null">Cancel</button><button type="submit" class="btn btn-primary">Create</button></div>
+      <div class="modal-foot"><button type="button" class="btn btn-outline" (click)="woForm = null">Cancel</button><button type="submit" class="btn btn-primary" [disabled]="woSaving">{{ woSaving ? 'Creating…' : 'Create' }}</button></div>
     </form>
   </div>
 </div>
@@ -672,7 +679,7 @@
     <div class="modal-body">
       <dl class="kv">
         <dt>Description</dt><dd>{{ w.description }}</dd><dt>Type</dt><dd>{{ w.type }}</dd><dt>Date</dt><dd>{{ w.date | date: 'dd MMM yyyy' }}</dd><dt>Technician</dt><dd>{{ w.technician }}</dd>
-        <dt>Labor / Parts / Service</dt><dd>INR {{ w.labor | number }} / {{ w.parts | number }} / {{ w.service | number }}</dd><dt>Total Cost</dt><dd>INR {{ cost(w) | number }}</dd>
+        <dt>Labor / Parts / Service</dt><dd>AED {{ w.labor | number }} / {{ w.parts | number }} / {{ w.service | number }}</dd><dt>Total Cost</dt><dd>AED {{ cost(w) | number }}</dd>
         <dt>Downtime</dt><dd>{{ fmtDuration(w.downtimeMin) }}{{ w.reason ? ' · ' + w.reason : '' }}</dd><dt>Status</dt><dd>{{ w.status }}</dd>
       </dl>
     </div>

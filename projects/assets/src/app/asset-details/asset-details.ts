@@ -1,10 +1,7 @@
 /**
- * Detail data for each register asset (DEMO MODE): one JSON template per asset TYPE (templates/), filled with the asset's
- * own values from the shared sample dataset. A template is loaded on demand, so only the asset being viewed is downloaded.
- * The pages copy what they load, so edits stay in the page and never change these files.
+ * Detail data types for an asset (documents, images, status, relationships, criticality, health).
+ * The static per-asset JSON files were removed; loadAssetDetail resolves to null until an API serves this data.
  */
-
-import { SAMPLE_ASSETS, SampleAsset, isMockMode, sampleAssetByTag } from 'shared-ui';
 
 // ===== Documents =====
 
@@ -371,85 +368,20 @@ export interface AssetDetail {
 
 type Loader = () => Promise<{ default: unknown }>;
 
-/** One detail template per asset type (see SAMPLE_TYPES); a template is filled with the asset's own tag, name, site and dates. */
-const TEMPLATES: Record<string, Loader> = {
-  gen: () => import('./templates/gen.json'),
-  chl: () => import('./templates/chl.json'),
-  ahu: () => import('./templates/ahu.json'),
-  ac: () => import('./templates/ac.json'),
-  ups: () => import('./templates/ups.json'),
-  trf: () => import('./templates/trf.json'),
-  sol: () => import('./templates/sol.json'),
-  flt: () => import('./templates/flt.json'),
-  pjk: () => import('./templates/pjk.json'),
-  trl: () => import('./templates/pjk.json'),
-  fpm: () => import('./templates/fpm.json'),
-  fap: () => import('./templates/fap.json'),
-  cdm: () => import('./templates/cdm.json'),
-  cbl: () => import('./templates/cbl.json'),
-  lap: () => import('./templates/lap.json'),
-};
-
-/** The day the templates were written; every date in a template is shifted by (today - this) so it looks current. */
-const TEMPLATE_ANCHOR = Date.UTC(2026, 9, 15);
-const DAY_MS = 86_400_000;
-
-const esc = (v: string) => JSON.stringify(v).slice(1, -1);
-
-/** A same-site asset of the given type other than `self` (else any other of that type, else self): the target of relationship links. */
-function relatedAsset(typeKey: string, self: SampleAsset): SampleAsset {
-  const same = SAMPLE_ASSETS.filter((a) => a.typeKey === typeKey && a.id !== self.id && a.status !== 'Disposed');
-  return same.find((a) => a.siteId === self.siteId) ?? same[0] ?? self;
-}
-
-function shiftDates(text: string, days: number): string {
-  return text.replace(/"(\d{4})-(\d{2})-(\d{2})((?:T[\d:.]+Z?)?)"/g, (_m, y, mo, d, rest) => {
-    const t = new Date(Date.UTC(+y, +mo - 1, +d) + days * DAY_MS);
-    return `"${t.getUTCFullYear()}-${String(t.getUTCMonth() + 1).padStart(2, '0')}-${String(t.getUTCDate()).padStart(2, '0')}${rest}"`;
-  });
-}
-
-function healthStatus(score: number): HealthStatus {
-  return score >= 85 ? 'Healthy' : score >= 70 ? 'Good' : score >= 55 ? 'Fair' : score >= 40 ? 'Poor' : 'Critical';
-}
-
-function fill(template: unknown, a: SampleAsset): AssetDetail {
-  const today = new Date();
-  const shift = Math.round((Date.UTC(today.getFullYear(), today.getMonth(), today.getDate()) - TEMPLATE_ANCHOR) / DAY_MS);
-  let text = JSON.stringify(template);
-  text = text.replace(/\{\{rel:(\w+):(tag|name)\}\}/g, (_m, key: string, field: string) => esc(field === 'tag' ? relatedAsset(key, a).tag : relatedAsset(key, a).name));
-  const values: Record<string, string> = {
-    tag: a.tag, name: a.name, mf: a.manufacturer, model: a.model, serial: a.serial, vendor: a.vendor, site: a.siteName, building: a.building,
-    location: `${a.siteName} - ${a.area}`, num: String(a.id).padStart(4, '0'), loc: a.siteName.replace(/[^A-Za-z]/g, '').toUpperCase().slice(0, 12),
-  };
-  text = text.replace(/\{\{(\w+)\}\}/g, (m, k: string) => (k in values ? esc(values[k]) : m));
-  const d = JSON.parse(shiftDates(text, shift)) as AssetDetail;
-  // the asset's own register values win over the template's
-  d.tag = a.tag;
-  d.status.lastMaintenance = a.lastService;
-  d.status.operational.status = a.status;
-  d.status.lifecycle.commissionedOn = a.purchaseDate;
-  d.status.lifecycle.nextMaintenance = a.nextService;
-  d.criticality.level = a.criticality;
-  d.criticality.department = a.department;
-  d.health.score = a.health;
-  d.health.status = healthStatus(a.health);
-  if (!a.nextService) d.health.nextAssessment = '';
-  return d;
-}
+/** The static per-asset JSON files were removed; every asset resolves to null until an API serves this data. */
+const LOADERS: Record<string, Loader> = {};
 
 const cache = new Map<string, Promise<AssetDetail | null>>();
 
-/** Loads an asset's detail data; resolves to null when the asset is unknown (or in api mode, which has no mock data). */
+/** Loads an asset's detail data; resolves to null when the asset has no data file. */
 export function loadAssetDetail(tag: string): Promise<AssetDetail | null> {
   let pending = cache.get(tag);
   if (!pending) {
-    const asset = isMockMode() ? sampleAssetByTag(tag) : undefined;
-    const loader = asset ? TEMPLATES[asset.typeKey] : undefined;
+    const loader = LOADERS[tag];
     // Wrapped in the global Promise so the result is seen by Angular's change detection
     pending = loader
       ? Promise.resolve(loader()).then(
-          (m) => fill(m.default, asset!),
+          (m) => m.default as AssetDetail,
           () => {
             cache.delete(tag); // let a later visit retry a failed download
             return null;

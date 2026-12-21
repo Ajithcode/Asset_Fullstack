@@ -8,17 +8,9 @@ import {
   ChevronLeft,
   ChevronRight,
   Copy,
-  CircleCheck,
-  Database,
   Download,
   Ellipsis,
-  Eye,
   FileText,
-  Image,
-  LayoutGrid,
-  List,
-  Pencil,
-  Settings,
   GripVertical,
   History,
   Info,
@@ -32,7 +24,7 @@ import {
 } from 'lucide-angular';
 import { InspectionApi, apiErrorMessage } from '../shared/inspection-api';
 import { ReportSection, ReportTemplate } from '../shared/inspection.models';
-import { Pager, downloadCsv, fmtDate, pillClass } from '../shared/insp-utils';
+import { pillClass } from '../shared/insp-utils';
 import { nextVersionLabel, withoutAudit } from '../checklists/checklist-utils';
 import { ReportPreview, reportPageCount } from './report-preview';
 import { ReportVersionHistory } from './report-version-history';
@@ -84,15 +76,10 @@ export class ReportTemplatesPage implements OnInit {
   readonly api = inject(InspectionApi);
   readonly store = this.api.reportTemplates;
   readonly icons = {
-    ArrowDown, ArrowUp, ChevronLeft, ChevronRight, CircleCheck, Copy, Database, Download, Ellipsis, Eye, FileText, Image, LayoutGrid, List, Pencil, Settings, GripVertical, History, Info, Maximize2,
+    ArrowDown, ArrowUp, ChevronLeft, ChevronRight, Copy, Download, Ellipsis, FileText, GripVertical, History, Info, Maximize2,
     Plus, Search, Trash2, X, ZoomIn, ZoomOut
   };
   readonly pillClass = pillClass;
-  readonly fmtDate = fmtDate;
-  readonly pager = new Pager(8);
-  etab: 'details' | 'layout' | 'data' | 'branding' = 'layout';
-  readonly typeFilter = signal('');
-  readonly types = computed(() => [...new Set(this.store.items().map((t) => t.inspectionTypeName).filter(Boolean))].sort());
   readonly formats = ['PDF', 'DOCX', 'HTML'];
   readonly pageSizes = ['A4', 'Letter', 'Legal', 'A3'];
   readonly orientations = ['Portrait', 'Landscape'];
@@ -124,7 +111,6 @@ export class ReportTemplatesPage implements OnInit {
     const q = this.search().trim().toLowerCase();
     return this.store
       .items()
-      .filter((t) => !this.typeFilter() || t.inspectionTypeName === this.typeFilter())
       .filter((t) => !q || `${t.reportTemplateCode} ${t.reportTitle} ${t.inspectionTypeName}`.toLowerCase().includes(q))
       .sort((a, b) => a.reportTitle.localeCompare(b.reportTitle) || b.versionLabel.localeCompare(a.versionLabel, undefined, { numeric: true }));
   });
@@ -336,21 +322,6 @@ export class ReportTemplatesPage implements OnInit {
       },
       error: (e) => this.flash(apiErrorMessage(e))
     });
-  }
-
-  exportCsv(): void {
-    downloadCsv(
-      'report-templates.csv',
-      this.filtered().map((t) => ({
-        Code: t.reportTemplateCode,
-        Name: t.reportTitle,
-        Version: t.versionLabel,
-        Type: t.inspectionTypeName,
-        Format: t.format,
-        Status: t.status,
-        'Last Updated': fmtDate(t.updatedAt || t.createdAt)
-      }))
-    );
   }
 
   previewPdf(): void {

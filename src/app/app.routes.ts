@@ -7,6 +7,7 @@ import { AcceptInvite } from './components/pages/accept-invite/accept-invite';
 import { SectionUnavailable } from './section-unavailable/section-unavailable';
 import { Events } from './components/pages/events/events/events';
 import { Layout } from './components/shared/layout/layout';
+import { rootRedirectGuard } from './components/shared/landing-page';
 
 import { authGuard } from './components/guard/auth-guard';
 import { moduleGuard } from './components/guard/module-guard';

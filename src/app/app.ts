@@ -2,7 +2,7 @@ import { Component, NgZone, PLATFORM_ID, inject, signal } from '@angular/core';
 import { isPlatformBrowser } from '@angular/common';
 import { RouterOutlet } from '@angular/router';
 import { I18n } from './i18n/i18n';
-import { installMenuViewportGuard } from 'shared-ui';
+import { ToastHost, installMenuViewportGuard } from 'shared-ui';
 import { ThemeService } from './components/services/theme.service';
 
 @Component({

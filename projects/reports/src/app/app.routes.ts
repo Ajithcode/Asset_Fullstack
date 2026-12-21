@@ -1,4 +1,7 @@
 import { Routes } from '@angular/router';
+import { Reports } from './reports/reports';
+import { CreateReport } from './create-report/create-report';
+import { ReportView } from './report-view/report-view';
 // import { ReportsAnalytics } from './analytics/reports-analytics/reports-analytics';
 
 // Mounted by the shell at /reports-analytics (the old /report links redirect there)
@@ -6,15 +9,9 @@ export const routes: Routes = [
   // The Reports & Analytics overview page is not shown: the section opens on Standard Reports
   // { path: '', component: ReportsAnalytics },
   { path: '', redirectTo: 'standard-reports', pathMatch: 'full' },
-  // Generated Reports was removed; old links open Standard Reports
-  { path: 'generated-reports', redirectTo: 'standard-reports', pathMatch: 'full' },
-  { path: 'create', redirectTo: 'standard-reports', pathMatch: 'full' },
-  { path: 'view/:id', redirectTo: 'standard-reports', pathMatch: 'full' },
-  // Overview cards of every sub module (not in the sidebar)
-  {
-    path: 'overview',
-    loadComponent: () => import('./analytics/reports-analytics/reports-analytics').then((m) => m.ReportsAnalytics)
-  },
+  { path: 'generated-reports', component: Reports },
+  { path: 'create', component: CreateReport },
+  { path: 'view/:id', component: ReportView },
   {
     path: 'standard-reports',
     loadComponent: () => import('./analytics/standard-reports/standard-reports').then((m) => m.StandardReportsPage)

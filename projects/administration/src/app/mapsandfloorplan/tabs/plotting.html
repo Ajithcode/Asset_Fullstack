@@ -112,6 +112,7 @@
         <label><input type="checkbox" [checked]="groupState('asset')" (change)="toggleGroup('asset')" /><lucide-icon [img]="icons.Package" [size]="15" style="color: #f59e0b"></lucide-icon> Asset</label>
         <label><input type="checkbox" [(ngModel)]="show.zones" /> Zones</label>
         <label><input type="checkbox" [(ngModel)]="show.labels" /> Labels</label>
+        <app-map-opacity [zoneNames]="false"></app-map-opacity>
       </div>
     </app-map-viewer>
 

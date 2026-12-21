@@ -4,7 +4,7 @@ export interface SparePart {
   partNo: string;
   name: string;
   category: string;
-  /** Current catalogue price (INR). */
+  /** Current catalogue price (AED). */
   unitCost: number;
   onHand: number;
   reorderLevel: number;

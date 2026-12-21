@@ -40,8 +40,6 @@ import {
   Radio,
   ScanLine,
 } from 'lucide-angular';
-import { DateScopeService, SiteScopeService } from 'shared-ui';
-import { siteByName } from '../shared/master-data.data';
 import { apiErrorMessage } from '../shared/tracking-api';
 import { Candidate, CheckResult, Compat, DeviceKind, ExistingDevice, HistoryEvent, QUEUE, REASONS, SESSION, STOCK, blankDevice, checksFor, compatOf } from './replacement-data';
 import { IoTDeviceDto, ReplacementDeviceApiService, requestOf, toCandidate, toExisting } from './replacement-device-api.service';
@@ -148,7 +146,7 @@ export class DeviceReplacement implements OnInit, OnDestroy {
 
   /** A device asked for in the URL joins the queue even when its health is not Critical. */
   private open(wanted: string | null): void {
-    if (!wanted || this.allQueue.some((d) => d.id.toLowerCase() === wanted.toLowerCase())) return this.init(wanted);
+    if (!wanted || this.queue.some((d) => d.id.toLowerCase() === wanted.toLowerCase())) return this.init(wanted);
     this.sub.add(this.api.iotDevice(wanted).subscribe({
       next: (d) => {
         QUEUE.unshift(toExisting(d));
@@ -159,12 +157,12 @@ export class DeviceReplacement implements OnInit, OnDestroy {
   }
 
   private init(wanted: string | null): void {
-    const fromQuery = wanted ? this.allQueue.find((d) => d.id.toLowerCase() === wanted.toLowerCase()) : undefined;
+    const fromQuery = wanted ? this.queue.find((d) => d.id.toLowerCase() === wanted.toLowerCase()) : undefined;
     const draft = SESSION.draft;
     if (fromQuery) {
       this.pickDevice(fromQuery);
       if (draft && draft.deviceId === fromQuery.id) this.applyDraft();
-    } else if (draft && this.allQueue.some((d) => d.id === draft.deviceId)) {
+    } else if (draft && this.queue.some((d) => d.id === draft.deviceId)) {
       this.applyDraft();
     } else {
       const first = this.queue[0];
@@ -175,7 +173,7 @@ export class DeviceReplacement implements OnInit, OnDestroy {
 
   private applyDraft(): void {
     const d = SESSION.draft;
-    const dev = d ? this.allQueue.find((x) => x.id === d.deviceId) : undefined;
+    const dev = d ? this.queue.find((x) => x.id === d.deviceId) : undefined;
     if (!d || !dev) return;
     this.pickDevice(dev);
     this.reason = d.reason;
@@ -188,24 +186,8 @@ export class DeviceReplacement implements OnInit, OnDestroy {
 
   // ===== Data views =====
 
-  /** The whole queue, whatever the header's site (a device asked for in the link or a saved draft is found here). */
-  private get allQueue(): ExistingDevice[] {
-    return QUEUE.filter((d) => d.status !== 'Retired' || (this.done && d.id === this.device.id));
-  }
-
   get queue(): ExistingDevice[] {
-    return this.allQueue.filter((d) => d.id === this.device.id || this.inScope(d));
-  }
-
-  /** Site chosen in the header: the queue lists only its devices (the device being replaced, e.g. from a link, always stays). */
-  private readonly siteScope = inject(SiteScopeService);
-  /** Date range chosen in the header: the device history lists only events in it. */
-  private readonly dateScope = inject(DateScopeService);
-
-  private inScope(d: ExistingDevice): boolean {
-    if (!d.site) return true;
-    // the site code (site-01) names the common site; the master-data name may not
-    return this.siteScope.matches(siteByName(d.site)?.id ?? d.site);
+    return QUEUE.filter((d) => d.status !== 'Retired' || (this.done && d.id === this.device.id));
   }
 
   get replacedCount(): number {
@@ -294,7 +276,7 @@ export class DeviceReplacement implements OnInit, OnDestroy {
   }
 
   get historyEvents(): HistoryEvent[] {
-    return this.device.history.filter((e) => this.dateScope.matches(e.at)); // header date range
+    return this.device.history;
   }
 
   get historyPill(): { cls: string; text: string } {

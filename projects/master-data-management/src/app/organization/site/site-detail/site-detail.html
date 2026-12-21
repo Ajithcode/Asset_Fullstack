@@ -20,7 +20,7 @@
       @if (site.address.line1 || site.address.city) {
         <div class="detail__path">
           <lucide-icon [img]="icons.MapPin" [size]="14"></lucide-icon>
-          {{ site.address.line1 }}{{ site.address.city ? ', ' + site.address.city : '' }}{{ site.address.country ? ', ' + site.address.country : '' }}
+          {{ site.address.line1 }}{{ site.address.city ? ', ' + site.address.city : '' }}{{ site.address.country ? ', ' + (site.address.country === 'United Arab Emirates' ? 'UAE' : site.address.country) : '' }}
         </div>
       }
     </div>

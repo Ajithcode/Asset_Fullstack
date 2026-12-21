@@ -1,207 +1,140 @@
-<section class="ip-page">
-  <nav class="breadcrumb" aria-label="Breadcrumb">
-    <a routerLink="/inspection/overview">Inspection</a><span class="crumb-sep" aria-hidden="true">›</span>
-    <span class="current">Inspection Plan &amp; Schedule</span>
-  </nav>
-  <header class="page-head head-top">
-    <span class="head-ic"><lucide-icon [img]="icons.CalendarCheck" [size]="26"></lucide-icon></span>
+<section class="ip-page" (click)="closeMenus()">
+  <header class="page-head">
     <div class="grow">
+      <nav class="breadcrumb">
+        <a routerLink="/inspection/overview">Inspection</a><span class="crumb-sep" aria-hidden="true">›</span><span class="current">Plans &amp; Schedule</span>
+      </nav>
       <h1>Inspection Plan &amp; Schedule</h1>
-      <p class="subtitle">Create inspection plans, set frequency, assign assets/locations, and schedule automated inspections.</p>
+      <p class="subtitle">Manage recurring inspection plans, upcoming inspections and inspector availability.</p>
     </div>
     <div class="head-actions">
-      <button type="button" class="btn btn-primary" (click)="openNew()"><lucide-icon [img]="icons.Plus" [size]="18"></lucide-icon>Create Plan</button>
-      <a class="btn btn-outline" routerLink="/inspection/new"><lucide-icon [img]="icons.CalendarPlus" [size]="17"></lucide-icon>Generate Schedule</a>
       <button type="button" class="btn btn-outline" (click)="export()"><lucide-icon [img]="icons.Download" [size]="17"></lucide-icon>Export</button>
-      <a class="btn btn-outline" routerLink="/inspection/numbering-sequences"><lucide-icon [img]="icons.Settings" [size]="17"></lucide-icon>Settings</a>
+      <a class="btn btn-accent-outline" routerLink="/inspection/new"><lucide-icon [img]="icons.CalendarPlus" [size]="17"></lucide-icon>Schedule Inspection</a>
+      <button type="button" class="btn btn-primary" (click)="openNew()"><lucide-icon [img]="icons.Plus" [size]="17"></lucide-icon>New Plan</button>
     </div>
   </header>
 
   @if (plans.error(); as err) { <div class="alert">Plans: {{ err }}</div> }
   @if (inspections.error(); as err) { <div class="alert">Inspections: {{ err }}</div> }
 
-  <!-- ===== KPIs ===== -->
-  <div class="kpis kpis-6">
-    <div class="kpi kpi--purple">
-      <span class="kpi-ic"><lucide-icon [img]="icons.ClipboardList" [size]="28"></lucide-icon></span>
-      <span class="kpi-body"><span class="kpi-label">Total Plans</span><span class="kpi-value">{{ kpis().total }}</span></span>
-    </div>
-    <button type="button" class="kpi kpi--green" (click)="statusFilter.set('Active'); resetPage()">
-      <span class="kpi-ic kpi-ic--green"><lucide-icon [img]="icons.CalendarCheck" [size]="28"></lucide-icon></span>
+  <div class="kpis">
+    <button type="button" class="kpi" (click)="statusFilter.set('Active')">
+      <span class="kpi-ic"><lucide-icon [img]="icons.FileText" [size]="24"></lucide-icon></span>
       <span class="kpi-body"><span class="kpi-label">Active Plans</span><span class="kpi-value">{{ kpis().active }}</span></span>
     </button>
-    <div class="kpi kpi--blue">
-      <span class="kpi-ic kpi-ic--blue"><lucide-icon [img]="icons.CalendarDays" [size]="28"></lucide-icon></span>
-      <span class="kpi-body"><span class="kpi-label">Scheduled (This Month)</span><span class="kpi-value">{{ kpis().scheduledMonth }}</span></span>
-    </div>
-    <div class="kpi kpi--amber">
-      <span class="kpi-ic kpi-ic--amber"><lucide-icon [img]="icons.CalendarClock" [size]="28"></lucide-icon></span>
+    <div class="kpi">
+      <span class="kpi-ic kpi-ic--blue"><lucide-icon [img]="icons.CalendarDays" [size]="24"></lucide-icon></span>
       <span class="kpi-body"><span class="kpi-label">Due This Week</span><span class="kpi-value">{{ kpis().dueWeek }}</span></span>
     </div>
-    <div class="kpi kpi--red">
-      <span class="kpi-ic kpi-ic--red"><lucide-icon [img]="icons.CircleAlert" [size]="28"></lucide-icon></span>
-      <span class="kpi-body"><span class="kpi-label">Overdue</span><span class="kpi-value">{{ kpis().overdue }}</span></span>
+    <div class="kpi">
+      <span class="kpi-ic kpi-ic--red"><lucide-icon [img]="icons.CircleAlert" [size]="24"></lucide-icon></span>
+      <span class="kpi-body"><span class="kpi-label">Overdue</span><span class="kpi-value c-bad">{{ kpis().overdue }}</span></span>
     </div>
-    <div class="kpi kpi--purple">
-      <span class="kpi-ic"><lucide-icon [img]="icons.CircleCheck" [size]="28"></lucide-icon></span>
-      <span class="kpi-body"><span class="kpi-label">Completion Rate</span><span class="kpi-value">{{ kpis().rate }}%</span></span>
+    <div class="kpi">
+      <span class="kpi-ic kpi-ic--amber"><lucide-icon [img]="icons.Users" [size]="24"></lucide-icon></span>
+      <span class="kpi-body"><span class="kpi-label">Unassigned</span><span class="kpi-value">{{ kpis().unassigned }}</span></span>
     </div>
   </div>
 
   <div class="ps-grid">
-    <!-- ===== Plan list / schedule calendar ===== -->
-    <section class="card list-card">
-      <div class="tabs" role="tablist">
-        <button type="button" role="tab" class="tab" [class.on]="tab() === 'list'" (click)="tab.set('list')"><lucide-icon [img]="icons.ClipboardList" [size]="18"></lucide-icon>Plan List</button>
-        <button type="button" role="tab" class="tab" [class.on]="tab() === 'calendar'" (click)="tab.set('calendar')"><lucide-icon [img]="icons.CalendarDays" [size]="18"></lucide-icon>Schedule Calendar</button>
+    <!-- Plans list -->
+    <section class="card">
+      <div class="card-head"><h2>Inspection Plans</h2></div>
+      <div class="filters">
+        <label class="search">
+          <lucide-icon [img]="icons.Search" [size]="16"></lucide-icon>
+          <input type="search" placeholder="Search plans by name, code or category..." [ngModel]="search()" (ngModelChange)="search.set($event)" />
+        </label>
+        <select class="control status-sel" [ngModel]="statusFilter()" (ngModelChange)="statusFilter.set($event)" aria-label="Status">
+          <option value="">Select Status</option>
+          <option value="Active">Active</option>
+          <option value="Inactive">Inactive</option>
+        </select>
       </div>
 
-      @if (tab() === 'list') {
-        <div class="filters">
-          <label class="search">
-            <lucide-icon [img]="icons.Search" [size]="16"></lucide-icon>
-            <input type="search" placeholder="Search plan name, asset, location..." aria-label="Search plans" [ngModel]="search()" (ngModelChange)="search.set($event); resetPage()" />
-          </label>
-          <label class="field flt">
-            <select class="control" aria-label="Filter by status" [ngModel]="statusFilter()" (ngModelChange)="statusFilter.set($event); resetPage()">
-              <option value="">All Status</option><option value="Active">Active</option><option value="Inactive">Inactive</option>
-            </select>
-          </label>
-        </div>
-
-        <div class="table-wrap">
-          <table class="table">
-            <thead>
-              <tr>
-                <th class="th-check"><input type="checkbox" aria-label="Select all" [checked]="allChecked()" (change)="toggleAll()" /></th>
-                <th>Plan Name</th><th>Inspection Type</th><th>Frequency</th><th>Assets / Scope</th><th>Next Due</th><th>Status</th><th class="th-actions">Actions</th>
-              </tr>
-            </thead>
-            <tbody>
-              @for (p of pager.slice(filtered()); track p.id) {
-                <tr [class.is-selected]="form.id === p.id" (click)="edit(p)">
-                  <td class="th-check" (click)="$event.stopPropagation()"><input type="checkbox" [attr.aria-label]="'Select ' + p.planName" [checked]="isChecked(p.id)" (change)="toggleCheck(p.id)" /></td>
-                  <td class="strong plan-name">{{ p.planName }}</td>
-                  <td><span [class]="typeClass(p.inspectionTypeName)">{{ p.inspectionTypeName }}</span></td>
-                  <td class="nowrap">{{ p.frequency }}</td>
-                  <td class="nowrap">{{ p.assetCount }} {{ p.assetCount === 1 ? 'asset' : 'assets' }}</td>
-                  <td class="nowrap">{{ fmtDate(p.nextDueDate) || '—' }}</td>
-                  <td class="nowrap"><span class="status-pill" [class.status-pill--off]="!isActive(p)"><lucide-icon [img]="isActive(p) ? icons.CircleCheck : icons.CircleMinus" [size]="14"></lucide-icon>{{ planStatus(p) }}</span></td>
-                  <td class="row-actions" (click)="$event.stopPropagation()">
-                    <button type="button" class="icon-btn act-edit" aria-label="Edit" title="Edit" (click)="edit(p)"><lucide-icon [img]="icons.Pencil" [size]="17"></lucide-icon></button>
-                    <button type="button" class="icon-btn act-del" aria-label="Delete" title="Delete" (click)="askDeleteRow(p, $event)"><lucide-icon [img]="icons.Trash2" [size]="17"></lucide-icon></button>
-                    <span class="menu-wrap">
-                      <button type="button" class="icon-btn" aria-label="More actions" [attr.aria-expanded]="menuId() === p.id" (click)="toggleMenu(p.id, $event)"><lucide-icon [img]="icons.Ellipsis" [size]="18"></lucide-icon></button>
-                      @if (menuId() === p.id) {
-                        <div class="menu" role="menu" (click)="$event.stopPropagation()">
-                          @if (confirmDeleteId() === p.id) {
-                            <p class="menu-confirm">Delete {{ p.planName }}?</p>
-                            <div class="menu-confirm-actions">
-                              <button type="button" class="btn btn-sm btn-outline" (click)="confirmDeleteId.set(null)">Cancel</button>
-                              <button type="button" class="btn btn-sm btn-danger" (click)="remove(p)">Delete</button>
-                            </div>
-                          } @else {
-                            <button type="button" role="menuitem" (click)="toggleActive(p)">{{ isActive(p) ? 'Deactivate' : 'Activate' }}</button>
-                            <button type="button" role="menuitem" class="danger" (click)="askDelete(p)"><lucide-icon [img]="icons.Trash2" [size]="15"></lucide-icon>Delete</button>
-                          }
-                        </div>
-                      }
-                    </span>
-                  </td>
-                </tr>
-              } @empty {
-                <tr><td colspan="8" class="empty">{{ plans.loading() ? 'Loading plans…' : plans.items().length ? 'No plans match the current filters.' : 'No inspection plans yet. Create one with Create Plan.' }}</td></tr>
+      <div class="plan-list">
+        @if (plans.loading()) {
+          <div class="empty">Loading plans...</div>
+        } @else {
+          @for (p of visible(); track p.id; let i = $index) {
+            <article class="plan" [class.is-selected]="p.id === selectedId()" (click)="selectedId.set(p.id)">
+              <div class="plan-top">
+                <span class="plan-ic" [class]="'plan-ic plan-ic--' + (i % 4)"><lucide-icon [img]="icons.FileText" [size]="20"></lucide-icon></span>
+                <div class="grow">
+                  <div class="plan-name">{{ p.planName }}</div>
+                  <div class="muted">{{ p.planCode }} • {{ p.category || p.inspectionTypeName }} • {{ p.frequency }}</div>
+                </div>
+                <span [class]="pillClass(planStatus(p))"><span class="dot"></span>{{ planStatus(p) }}</span>
+                <div class="menu-wrap">
+                  <button type="button" class="icon-btn" aria-label="Plan actions" (click)="toggleMenu(p.id, $event)"><lucide-icon [img]="icons.Ellipsis" [size]="18"></lucide-icon></button>
+                  @if (menuId() === p.id) {
+                    <div class="menu" (click)="$event.stopPropagation()">
+                      <button type="button" (click)="edit(p)">Edit</button>
+                      <button type="button" (click)="toggleActive(p)">{{ isActive(p) ? 'Deactivate' : 'Activate' }}</button>
+                      <button type="button" class="c-bad" (click)="askDelete(p)">Delete</button>
+                    </div>
+                  }
+                </div>
+              </div>
+              <div class="plan-meta">
+                <span class="meta"><lucide-icon [img]="icons.Layers" [size]="16"></lucide-icon>{{ p.assetCount }} assets</span>
+                <span class="meta"><lucide-icon [img]="icons.CalendarDays" [size]="16"></lucide-icon><span><small>Next due</small>{{ fmtDate(p.nextDueDate) || '—' }}</span></span>
+                <span class="meta"><lucide-icon [img]="icons.User" [size]="16"></lucide-icon><span><small>Inspector</small>{{ p.inspectorName || 'Unassigned' }}</span></span>
+              </div>
+              @if (confirmDeleteId() === p.id) {
+                <div class="confirm" (click)="$event.stopPropagation()">
+                  <span class="grow">Delete {{ p.planCode || p.planName }}? This cannot be undone.</span>
+                  <button type="button" class="btn btn-sm btn-outline" (click)="confirmDeleteId.set(null)">Cancel</button>
+                  <button type="button" class="btn btn-sm btn-danger" (click)="remove(p)">Delete</button>
+                </div>
               }
-            </tbody>
-          </table>
-        </div>
-
-        <div class="pager">
-          <span class="grow">{{ pager.label(filtered().length, 'records') }}</span>
-          <button type="button" aria-label="Previous page" [disabled]="pager.page <= 1" (click)="pager.page = pager.page - 1"><lucide-icon [img]="icons.ChevronLeft" [size]="15"></lucide-icon></button>
-          @for (n of pager.pageList(filtered().length); track n) {
-            <button type="button" [class.is-active]="n === pager.page" (click)="pager.page = n">{{ n }}</button>
+            </article>
+          } @empty {
+            <div class="empty">{{ plans.items().length ? 'No plans match the current filters.' : 'No inspection plans yet. Create one with New Plan.' }}</div>
           }
-          <button type="button" aria-label="Next page" [disabled]="pager.page >= pager.pages(filtered().length)" (click)="pager.page = pager.page + 1"><lucide-icon [img]="icons.ChevronRight" [size]="15"></lucide-icon></button>
-        </div>
-      } @else {
-        <app-insp-schedule-calendar [inspections]="scopedInspections()" [loading]="inspections.loading()"></app-insp-schedule-calendar>
+        }
+      </div>
+      @if (filtered().length > 4) {
+        <button type="button" class="link view-all" (click)="showAll.set(!showAll())">
+          {{ showAll() ? 'Show fewer plans' : 'View all ' + filtered().length + ' plans' }} ›
+        </button>
       }
     </section>
 
-    <!-- ===== Mini calendar ===== -->
-    <section class="card mini-card">
-      <div class="mini-title"><lucide-icon [img]="icons.CalendarDays" [size]="20"></lucide-icon><h2>Inspection Schedule</h2></div>
-      <div class="mini-nav">
-        <button type="button" class="nav-btn" aria-label="Previous month" (click)="moveMonth(-1)"><lucide-icon [img]="icons.ChevronLeft" [size]="18"></lucide-icon></button>
-        <strong>{{ miniTitle() }}</strong>
-        <button type="button" class="nav-btn" aria-label="Next month" (click)="moveMonth(1)"><lucide-icon [img]="icons.ChevronRight" [size]="18"></lucide-icon></button>
-      </div>
-      <div class="mini-grid">
-        @for (h of weekHeads; track h) { <span class="mh">{{ h }}</span> }
-        @for (c of miniCells(); track c.day) {
-          <span class="md" [class.out]="!c.inMonth">
-            <span class="mn" [class.today]="c.day === todayIso">{{ c.date }}</span>
-            <span class="mdots">@for (d of c.dots; track d) { <i [class]="d"></i> }</span>
-          </span>
-        }
-      </div>
-      <div class="mini-legend">
-        <span><i class="d-sched"></i>Scheduled ({{ kpis().scheduled }})</span>
-        <span><i class="d-done"></i>Completed ({{ kpis().completed }})</span>
-        <span><i class="d-over"></i>Overdue ({{ kpis().overdueInsp }})</span>
-      </div>
-    </section>
-
-    <!-- ===== Create / edit plan ===== -->
-    <aside class="card form-panel" aria-labelledby="pl-form-title">
-      <div class="fp-head">
-        <span class="head-ic head-ic--sm"><lucide-icon [img]="icons.ClipboardCheck" [size]="22"></lucide-icon></span>
-        <h2 id="pl-form-title" class="grow">{{ form.id ? 'Edit Inspection Plan' : 'Create Inspection Plan' }}</h2>
-        <button type="button" class="icon-btn" aria-label="Reset form" (click)="openNew()"><lucide-icon [img]="icons.X" [size]="18"></lucide-icon></button>
-      </div>
-      <div class="fp-body">
-        @if (formError) { <div class="alert" role="alert">{{ formError }}</div> }
-        <label class="field"><span class="field-label"><span class="req">*</span> Plan Name</span>
-          <input class="control" [(ngModel)]="form.planName" placeholder="e.g. HVAC System Inspection" /></label>
-        <label class="field"><span class="field-label"><span class="req">*</span> Inspection Type</span>
-          <select class="control" [ngModel]="form.inspectionTypeName" (ngModelChange)="pickType($event)">
-            <option value="">Select Type</option>
-            @for (t of typeList(); track t.id) { <option [value]="t.inspectionTypeName">{{ t.inspectionTypeName }}</option> }
-            @if (form.inspectionTypeName && !hasType(form.inspectionTypeName)) { <option [value]="form.inspectionTypeName">{{ form.inspectionTypeName }}</option> }
-          </select></label>
-        <label class="field"><span class="field-label"><span class="req">*</span> Frequency</span>
-          <select class="control" [(ngModel)]="form.frequency">
-            <option value="" disabled>Select Frequency</option>
-            @for (f of frequencies; track f) { <option [value]="f">{{ f }}</option> }
-          </select></label>
-        <div class="form-grid">
-          <label class="field"><span class="field-label"><span class="req">*</span> Start Date</span>
-            <input class="control" type="date" [(ngModel)]="form.startDate" /></label>
-          <label class="field"><span class="field-label">End Date <span class="muted">(Optional)</span></span>
-            <input class="control" type="date" [(ngModel)]="form.endDate" /></label>
-        </div>
-        <div class="field">
-          <span class="field-label"><span class="req">*</span> Applicable Assets</span>
-          <div class="radios radios--col">
-            <label class="radio"><input type="radio" name="planScope" value="asset" [(ngModel)]="form.assetScope" />By Asset / Asset Group</label>
-            <label class="radio"><input type="radio" name="planScope" value="location" [(ngModel)]="form.assetScope" />By Location / Facility</label>
-            <label class="radio"><input type="radio" name="planScope" value="organization" [(ngModel)]="form.assetScope" />By Organization / Department</label>
-            <label class="radio"><input type="radio" name="planScope" value="custom" [(ngModel)]="form.assetScope" />Custom Selection</label>
-          </div>
-        </div>
-        <label class="field"><span class="field-label">Assign To</span>
-          <select class="control" [(ngModel)]="form.inspectorName">
-            <option value="">Unassigned</option>
-            @for (n of peopleList(); track n) { <option [value]="n">{{ n }}</option> }
-          </select></label>
-      </div>
-      <div class="fp-foot">
-        <button type="button" class="btn btn-outline" (click)="openNew()">Cancel</button>
-        <button type="button" class="btn btn-primary" [disabled]="saving" (click)="savePlan()">{{ saving ? 'Saving…' : form.id ? 'Save Plan' : 'Create Plan' }}</button>
-      </div>
-    </aside>
+    <!-- Calendar -->
+    <app-insp-schedule-calendar [inspections]="inspections.items()" [loading]="inspections.loading()"></app-insp-schedule-calendar>
   </div>
 
-  @if (toast(); as t) { <div class="toast" role="status">{{ t }}</div> }
+  @if (selected(); as s) {
+    <footer class="footer-bar summary">
+      <span class="plan-ic plan-ic--0"><lucide-icon [img]="icons.FileText" [size]="20"></lucide-icon></span>
+      <div class="sum-name">
+        <div class="plan-name">{{ s.planName }}</div>
+        <div class="muted">{{ s.planCode }} • {{ s.category || s.inspectionTypeName }}</div>
+      </div>
+      <div class="sum-item"><small>Frequency</small><span>{{ s.frequency || '—' }}</span></div>
+      <div class="sum-item"><small>Scope</small><span>{{ s.assetCount }} assets</span></div>
+      <div class="sum-item"><small>Checklist</small><span>{{ s.checklistName || s.checklistCode || '—' }}</span></div>
+      <div class="sum-item"><small>Lead time</small><span>{{ s.leadTimeDays }} days</span></div>
+      <div class="sum-item">
+        <small>Auto-generate inspections</small>
+        <span class="row">
+          <label class="toggle"><input type="checkbox" [checked]="s.autoGenerate" (change)="setAutoGenerate(s, $any($event.target).checked)" /><span></span></label>
+          {{ s.autoGenerate ? 'On' : 'Off' }}
+        </span>
+      </div>
+      <button type="button" class="link edit-plan" (click)="edit(s)"><lucide-icon [img]="icons.Pencil" [size]="16"></lucide-icon>Edit Plan</button>
+    </footer>
+  }
+
+  @if (drawerOpen()) {
+    <app-insp-plan-form-drawer
+      [plan]="editing()"
+      [people]="people()"
+      (saved)="onSaved($event)"
+      (closed)="drawerOpen.set(false)"
+    ></app-insp-plan-form-drawer>
+  }
+
+  @if (toast(); as t) { <div class="toast">{{ t }}</div> }
 </section>

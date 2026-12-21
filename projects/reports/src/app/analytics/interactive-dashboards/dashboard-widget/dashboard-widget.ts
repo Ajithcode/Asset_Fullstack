@@ -7,6 +7,7 @@ import {
 import { CartesianChart, DonutChart, HBarChart, compactNumber } from '../../shared/charts';
 import { IotSiteMap } from '../../iot-utilization-analytics/iot-site-map/iot-site-map';
 import { AttentionAsset, DashFilters, MetricKey, WidgetConfig, WidgetData } from '../interactive-dashboards.data';
+import { withExportFormat } from '../../shared/analytics-common';
 
 const KPI_ICONS: Partial<Record<MetricKey, typeof Box>> = {
   total_assets: Box,
@@ -28,7 +29,7 @@ export class DashboardWidget {
   private readonly router = inject(Router);
   @Input({ required: true }) config!: WidgetConfig;
   @Input({ required: true }) filters!: DashFilters;
-  /** Figures from DashboardStore.data (empty while loading) */
+  /** Figures from GET /api/interactive-dashboards/{id}/data (empty while loading) */
   @Input() data: WidgetData = { empty: true };
   @Input() editMode = false;
   /** Chart height; the Expand dialog renders the same widget larger */

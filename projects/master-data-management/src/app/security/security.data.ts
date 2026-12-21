@@ -9,7 +9,7 @@ export const MODULE_CATEGORIES = [
 export const PERMISSION_TYPES: PermissionType[] = ['Read', 'Create', 'Update', 'Delete', 'Approve', 'Manage', 'Execute'];
 export const ROLE_TYPES: RoleType[] = ['System', 'Business', 'Operational', 'Read Only'];
 export const LANGUAGES = ['English', 'Arabic', 'Hindi'];
-export const TIME_ZONES = ['(GMT+05:30) Kolkata', '(GMT+00:00) London'];
+export const TIME_ZONES = ['(GMT+04:00) Dubai', '(GMT+03:00) Riyadh', '(GMT+05:30) Kolkata', '(GMT+00:00) London'];
 export const DATE_FORMATS = ['DD-MMM-YYYY', 'DD/MM/YYYY', 'MM/DD/YYYY', 'YYYY-MM-DD'];
 export function blankModule(): ModuleRecord {
   return { code: '', name: '', category: '', description: '', icon: 'box', status: '' as SecurityStatus, createdOn: '', updatedOn: '' };

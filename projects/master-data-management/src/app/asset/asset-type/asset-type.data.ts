@@ -39,7 +39,7 @@ export function blankAssetType(): AssetTypeRecord {
     usefulLifeMonths: 60,
     residualPercent: 5,
     costCenter: '',
-    currency: 'INR - Indian Rupee',
+    currency: 'AED - UAE Dirham',
     capitalizationThreshold: 5000,
     procurementType: 'CAPEX',
     defaultCondition: 'New',

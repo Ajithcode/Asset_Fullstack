@@ -66,7 +66,7 @@ export class ReportingPeriodPanel implements OnChanges {
   startTime = '00:00';
   endTime = '23:59';
   includeTime = false;
-  timeZone = 'Asia/Kolkata';
+  timeZone = DEFAULT_TIME_ZONE;
   preset = '';
   error = '';
 

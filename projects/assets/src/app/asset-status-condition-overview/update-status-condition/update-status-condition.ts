@@ -35,7 +35,7 @@ import {
   Zap,
 } from 'lucide-angular';
 import { Subject, Subscription, catchError, debounceTime, forkJoin, of, switchMap } from 'rxjs';
-import { AuthService } from 'shared-ui';
+import { AuthService, pushToast } from 'shared-ui';
 import { apiErrorMessage } from '../../services/asset-api';
 import {
   Approval,
@@ -48,15 +48,12 @@ import {
   StatusConditionLookups,
   StatusConditionOptions,
   StatusConditionService,
-  STATUS_TRANSITIONS,
-  changeRules,
   conditionTone,
   formatDate,
   formatDateTime,
   stateTone,
   statusTone,
 } from '../status-condition.service';
-import { StatusModelPanel } from '../review/status-model-panel';
 
 type Step = 1 | 2 | 3;
 type CheckState = 'ok' | 'warn' | 'error';
@@ -88,20 +85,19 @@ interface ValidationCheck {
   text: string;
 }
 
-/**
- * Fields checked in step 1, with the label used in error messages. Status and condition are updated independently,
- * so each group is required only when that part is changed.
- */
-const STATUS_REQUIRED: [keyof ChangeForm, string][] = [
+/** Fields checked in step 1, in display order, with the label used in error messages. */
+const REQUIRED: [keyof ChangeForm, string][] = [
+  ['newStatus', 'New status'],
   ['effectiveDate', 'Status effective date'],
   ['effectiveTime', 'Status effective time'],
-  ['reasonCode', 'Reason / failure code'],
-];
-const CONDITION_REQUIRED: [keyof ChangeForm, string][] = [
+  ['newCondition', 'New condition'],
   ['assessmentDate', 'Condition assessment date'],
   ['assessmentTime', 'Condition assessment time'],
+  ['reasonCode', 'Reason / failure code'],
   ['assessmentMethod', 'Assessment method'],
   ['assessmentSource', 'Assessment source'],
+  ['assessedBy', 'Assessed by'],
+  ['remarks', 'Remarks / justification'],
 ];
 
 const REMARKS_MAX = 500;
@@ -120,7 +116,7 @@ const DEFAULT_OPTIONS: StatusConditionOptions = {
     'Visual Inspection', 'Functional Test', 'Performance Test', 'Vibration Analysis', 'Thermography', 'Oil Analysis',
     'Ultrasonic Test', 'Sensor Reading', 'Other',
   ],
-  assessmentSources: ['Maintenance', 'Inspection', 'Manual', 'IoT'],
+  assessmentSources: ['Inspection', 'Maintenance', 'Manual', 'IoT Alert', 'Audit', 'Operator Report'],
   operationalImpacts: ['No Impact', 'Reduced Capacity', 'Partial Shutdown', 'Full Shutdown', 'Safety Risk'],
   downtimeUnits: ['Hours', 'Days'],
   approvalLevels: [
@@ -141,7 +137,9 @@ const DEFAULT_OPTIONS: StatusConditionOptions = {
     Inspection: ['Visual Inspection', 'Functional Test', 'Thermography', 'Ultrasonic Test', 'Vibration Analysis', 'Oil Analysis', 'Other'],
     Maintenance: ['Functional Test', 'Performance Test', 'Vibration Analysis', 'Oil Analysis', 'Thermography', 'Visual Inspection', 'Other'],
     Manual: ['Visual Inspection', 'Functional Test', 'Other'],
-    IoT: ['Sensor Reading', 'Vibration Analysis', 'Performance Test', 'Other'],
+    'IoT Alert': ['Sensor Reading', 'Vibration Analysis', 'Performance Test', 'Other'],
+    Audit: ['Visual Inspection', 'Functional Test', 'Other'],
+    'Operator Report': ['Visual Inspection', 'Functional Test', 'Performance Test', 'Other'],
   },
 };
 
@@ -210,7 +208,7 @@ function emptyForm(user: string): ChangeForm {
 @Component({
   selector: 'app-update-status-condition',
   standalone: true,
-  imports: [CommonModule, FormsModule, RouterModule, LucideAngularModule, StatusModelPanel],
+  imports: [CommonModule, FormsModule, RouterModule, LucideAngularModule],
   templateUrl: './update-status-condition.html',
   styleUrls: [
     '../../asset-status-condition/asset-status-condition.css',
@@ -519,32 +517,8 @@ export class UpdateStatusCondition implements OnDestroy {
     return !!this.form.newCondition && this.form.newCondition !== (this.asset?.condition ?? '');
   }
 
-  /** The status / condition rules for what is filled in now (errors and why approval is needed). */
-  get rules(): { errors: string[]; approvalReasons: string[] } {
-    if (!this.asset) return { errors: [], approvalReasons: [] };
-    const f = this.form;
-    const text = (v: string) => (v.trim() ? v.trim() : null);
-    return changeRules(this.asset, {
-      newStatus: text(f.newStatus), newCondition: text(f.newCondition), reasonCode: text(f.reasonCode), remarks: text(f.remarks),
-      assessmentMethod: text(f.assessmentMethod), assessmentSource: text(f.assessmentSource), assessedBy: text(f.assessedBy),
-      conditionAssessmentDate: joinLocal(f.assessmentDate, f.assessmentTime), evidenceCount: f.evidence.length,
-    });
-  }
-
-  /** Only high-impact changes (configured rules) need approval; other updates apply directly. */
   get needsApproval(): boolean {
-    return this.rules.approvalReasons.length > 0;
-  }
-
-  /** Statuses the current status may change to (Status Transition Rules); the current one means "no change". */
-  get allowedStatuses(): string[] {
-    const cur = this.asset?.status ?? '';
-    return this.statuses.filter((s) => s === cur || (STATUS_TRANSITIONS[cur] ?? this.statuses).includes(s));
-  }
-
-  /** Required fields for what is being changed. */
-  private get requiredFields(): [keyof ChangeForm, string][] {
-    return [...(this.form.newStatus ? STATUS_REQUIRED : []), ...(this.form.newCondition ? CONDITION_REQUIRED : [])];
+    return this.statusChanged || this.conditionChanged;
   }
 
   /** Another change of this asset is waiting for approval. */
@@ -580,7 +554,7 @@ export class UpdateStatusCondition implements OnDestroy {
   }
 
   get missingFields(): string[] {
-    return this.requiredFields.filter(([key]) => !`${this.form[key] ?? ''}`.trim()).map(([, label]) => label);
+    return REQUIRED.filter(([key]) => !`${this.form[key] ?? ''}`.trim()).map(([, label]) => label);
   }
 
   get checks(): ValidationCheck[] {
@@ -588,7 +562,7 @@ export class UpdateStatusCondition implements OnDestroy {
     if (!a) return [{ state: 'warn', text: 'Select an asset to update.' }];
     const list: ValidationCheck[] = [];
 
-    if (a.lifecycleState !== 'In Service' && this.statusChanged) list.push({ state: 'error', text: `Asset is ${a.lifecycleState.toLowerCase()} (lifecycle); only a condition assessment can be recorded.` });
+    if (a.status === 'Disposed') list.push({ state: 'error', text: 'Asset is disposed and cannot be updated.' });
     else if (this.blockedByPending) list.push({ state: 'error', text: `Change ${a.pendingChangeNumber} is already waiting for approval.` });
     else list.push({ state: 'ok', text: `Asset is ${a.status ? a.status.toLowerCase() : 'registered'} and eligible for update.` });
 
@@ -597,23 +571,19 @@ export class UpdateStatusCondition implements OnDestroy {
       ? { state: 'warn', text: `${missing.length} mandatory field${missing.length === 1 ? '' : 's'} still empty.` }
       : { state: 'ok', text: 'All mandatory fields are completed.' });
 
-    if (!this.form.newStatus && !this.form.newCondition) list.push({ state: 'warn', text: 'Choose a new status, a new condition, or both (they are updated independently).' });
-    else if (!this.form.newStatus) list.push({ state: 'ok', text: `Condition reassessment only: status stays ${a.status}.` });
-    else if (!this.form.newCondition) list.push({ state: 'ok', text: `Status change only: condition stays ${a.condition}.` });
-
-    // Business rules (transitions, lifecycle, assessment fields, outdated IoT readings, evidence)
-    for (const e of this.rules.errors) list.push({ state: 'error', text: e });
-    if (this.statusChanged && !this.rules.errors.some((e) => e.includes("can't change to"))) {
-      list.push({ state: 'ok', text: `Status transition allowed (${a.status || 'None'} → ${this.form.newStatus}).` });
-    }
+    if (!this.form.newStatus) list.push({ state: 'warn', text: 'Choose the new operational status.' });
+    else if (this.statusChanged) list.push({ state: 'ok', text: `New status transition is allowed (${a.status || 'None'} → ${this.form.newStatus}).` });
+    else list.push({ state: 'ok', text: `Operational status stays ${this.form.newStatus}.` });
 
     if (this.form.newCondition && this.form.newCondition !== a.condition && ['Poor', 'Critical'].includes(this.form.newCondition) && this.form.newStatus === 'Active') {
       list.push({ state: 'warn', text: `Asset stays Active with ${this.form.newCondition} condition. Consider Under Maintenance.` });
     }
 
-    list.push(this.needsApproval
-      ? { state: 'ok', text: `Requires approval (${this.levels.length} levels): ${this.rules.approvalReasons.join('; ')}.` }
-      : { state: 'ok', text: 'Not a high-impact change: applied directly without approval.' });
+    list.push(!this.needsApproval && (!this.form.newStatus || !this.form.newCondition)
+      ? { state: 'warn', text: 'Approval is needed when the status or condition changes.' }
+      : this.needsApproval
+      ? { state: 'ok', text: `Status / condition change requires approval (${this.levels.length} levels).` }
+      : { state: 'ok', text: 'Re-assessment only: applied without approval.' });
 
     if (this.form.newStatus === 'Under Maintenance' || this.form.newStatus === 'Out of Service') {
       list.push(this.form.relatedWorkOrder.trim()
@@ -669,15 +639,9 @@ export class UpdateStatusCondition implements OnDestroy {
   private validateDetails(): boolean {
     const errors: typeof this.errors = {};
     if (!this.asset) errors.asset = 'Select an asset.';
-    if (!this.form.newStatus && !this.form.newCondition) {
-      errors.newStatus = 'Choose a new status, a new condition, or both.';
-      errors.newCondition = errors.newStatus;
-    }
-    for (const [key, label] of this.requiredFields) {
+    for (const [key, label] of REQUIRED) {
       if (!`${this.form[key] ?? ''}`.trim()) errors[key] = `${label} is required.`;
     }
-    if (this.form.newCondition && !this.form.assessedBy.trim() && this.form.assessmentSource !== 'IoT') errors.assessedBy = 'Assessed by is required for a manual assessment.';
-    if (this.needsApproval && !this.form.remarks.trim()) errors.remarks = 'Justification is required for this high-impact change.';
     if (this.form.remarks.length > REMARKS_MAX) errors.remarks = `Remarks cannot be longer than ${REMARKS_MAX} characters.`;
     const assessed = joinLocal(this.form.assessmentDate, this.form.assessmentTime);
     if (assessed && new Date(assessed).getTime() > Date.now() + 60_000) errors.assessmentDate = 'Assessment date cannot be in the future.';
@@ -833,8 +797,7 @@ export class UpdateStatusCondition implements OnDestroy {
   trackCheck = (_: number, c: ValidationCheck) => c.text;
 
   showToast(message: string): void {
-    this.toast = message;
-    clearTimeout(this.toastTimer);
-    this.toastTimer = setTimeout(() => (this.toast = ''), 4000);
+    // shared toast: durations, hover-pause and close button live in shared-ui (toast.ts)
+    pushToast(message);
   }
 }

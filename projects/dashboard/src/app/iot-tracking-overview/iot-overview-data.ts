@@ -38,7 +38,7 @@ export interface EventDay {
 }
 
 export const STATUSES: DeviceStatus[] = ['Online', 'Idle', 'Offline', 'Unknown'];
-export const STATUS_COLORS: Record<DeviceStatus, string> = { Online: '#16a34a', Idle: '#2563eb', Offline: '#dc2626', Unknown: '#cbd5e1' };
+export const STATUS_COLORS: Record<DeviceStatus, string> = { Online: '#16a34a', Idle: '#2563eb', Offline: '#dc2626', Unknown: '#cbd5e1', 'Not tracked': '#e2e8f0' };
 export const HEALTH_COLORS: Record<HealthBand, string> = { Healthy: '#16a34a', Warning: '#f5b324', Critical: '#dc2626', Unknown: '#cbd5e1' };
 export const SERIES: { key: EventSeries; label: string; color: string }[] = [
   { key: 'telemetry', label: 'Telemetry Data', color: '#2563eb' },

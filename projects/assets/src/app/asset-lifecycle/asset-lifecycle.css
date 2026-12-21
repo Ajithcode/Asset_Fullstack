@@ -1202,9 +1202,20 @@ select.control {
   color: var(--lc-accent);
 }
 
-/* The app styles .tabs bars as a segmented control (white box + primary border on the active tab): no underline here */
 .tabs button.is-active {
-  color: var(--lc-accent);
+  color: #111827;
+  font-weight: 700;
+}
+
+.tabs button.is-active::after {
+  content: "";
+  position: absolute;
+  right: 6px;
+  bottom: -1px;
+  left: 6px;
+  height: 3px;
+  border-radius: 3px 3px 0 0;
+  background: var(--lc-accent);
 }
 
 /* ============ Overview ============ */
@@ -1644,3 +1655,8 @@ dd.total {
     display: none !important;
   }
 }
+
+/* API load state */
+.load-note, .load-error { margin: 0 0 12px; padding: 10px 14px; border-radius: 8px; font-size: 0.844rem; display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.load-note { background: #f3f4f6; color: #4b5563; }
+.load-error { background: #fef2f2; color: #b91c1c; border: 1px solid #fecaca; }

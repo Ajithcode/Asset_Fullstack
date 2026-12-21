@@ -1371,3 +1371,71 @@ button.caret:hover {
   max-width: 280px;
   font-weight: 500;
 }
+
+/* ===== API load state ===== */
+.load-state {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 0 0 12px;
+  padding: 10px 14px;
+  border-radius: 8px;
+  background: #f4f6fb;
+  color: #4b5565;
+  font-size: 0.813rem;
+}
+
+.load-state--error {
+  justify-content: space-between;
+  background: #fdecec;
+  color: #b42318;
+}
+
+.form-error {
+  margin-right: auto;
+  align-self: center;
+}
+
+/* Component Structure nodes (Add Structure) */
+.tree-row--structure .node-icon {
+  color: var(--cm-accent);
+}
+
+.struct-link {
+  border: 0;
+  cursor: pointer;
+  max-width: 55%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  flex: 0 0 auto;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: #ece8fd;
+  color: var(--cm-accent);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.struct-actions {
+  display: inline-flex;
+  gap: 2px;
+  margin-left: auto;
+  opacity: 0;
+}
+
+.tree-row--structure:hover .struct-actions,
+.tree-row--structure:focus-within .struct-actions {
+  opacity: 1;
+}
+
+.icon-btn--xs {
+  width: 24px;
+  height: 24px;
+}
+
+.struct-link:hover,
+.struct-link:focus-visible {
+  background: var(--cm-accent);
+  color: #fff;
+}

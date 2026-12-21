@@ -5,7 +5,7 @@ import { Subscription, catchError, map, of, switchMap } from 'rxjs';
 import {
   ChartColumn, ChartColumnIncreasing, CircleCheck, CircleDollarSign, Factory, LucideAngularModule, Settings, TriangleAlert
 } from 'lucide-angular';
-import { downloadCsv, money } from '../shared/analytics-common';
+import { exportTable, money, tablesRequest } from '../shared/analytics-common';
 import {
   AnalyticsApiService, AnalyticsGroup, AnalyticsQuery, apiMessage, filterValue, optionLabels, periodQuery, previousQuery, seriesValues, viewDates
 } from '../shared/analytics-api.service';
@@ -40,14 +40,7 @@ export class WipProductionAnalyticsPage extends RaDashboardPage implements OnIni
   private readonly api = inject(AnalyticsApiService);
   protected readonly slug = 'wip-production-analytics';
 
-  private allPlants = [ALL_PLANTS];
-  /** "Plant" dropdown: "All plants" plus the plants within the header's site. */
-  get plants(): string[] {
-    return this.allPlants.filter((p) => p === ALL_PLANTS || this.siteScope.matches(p));
-  }
-  set plants(list: string[]) {
-    this.allPlants = list;
-  }
+  plants = [ALL_PLANTS];
   workCenters = [ALL_WORK_CENTERS];
   products = [ALL_PRODUCTS];
   plant = '';
@@ -108,12 +101,6 @@ export class WipProductionAnalyticsPage extends RaDashboardPage implements OnIni
       workCenter: filterValue(this.workCenter),
       product: filterValue(this.product)
     };
-  }
-
-  /** The header's site changed: drop a plant outside it and reload for the site. */
-  protected override onSiteScopeChange(): void {
-    if (this.plant && this.plant !== ALL_PLANTS && !this.siteScope.matches(this.plant)) this.plant = '';
-    this.apply();
   }
 
   /** Reloads every widget from GET api/production-analytics/overview (plus the previous period when comparing). */
@@ -325,16 +312,6 @@ export class WipProductionAnalyticsPage extends RaDashboardPage implements OnIni
 
   // ===== Exports =====
 
-  /** Excel workbook of every section for the current filters (GET api/production-analytics/export). */
-  exportPage(): void {
-    this.api.export(GROUP, this.query).subscribe({
-      next: () => this.notify('Production analytics exported.'),
-      error: (err) => this.notify(apiMessage(err, 'Export failed.'))
-    });
-  }
-
-  // ===== Exports =====
-
   /** Page Export (CSV / PDF): active production orders + bottleneck work centers in one table (Section column). */
   exportRequest = () =>
     tablesRequest({ title: 'WIP & Production Analytics', fileBase: 'wip-production-analytics', filters: this.exportFilters() }, () => {
@@ -343,12 +320,12 @@ export class WipProductionAnalyticsPage extends RaDashboardPage implements OnIni
     });
 
   exportOrders(): void {
-    downloadCsv('active-production-orders.csv', ['Order No', 'Product', 'Line', 'Plant', 'Work Center', 'Planned Qty', 'Completed Qty', 'WIP Qty', 'WIP Value (INR)', 'Due Date', 'Status'],
+    exportTable('active-production-orders.csv', ['Order No', 'Product', 'Line', 'Plant', 'Work Center', 'Planned Qty', 'Completed Qty', 'WIP Qty', 'WIP Value (AED)', 'Due Date', 'Status'],
       this.view.orders.map((o) => [o.code, o.product, o.line, o.site, o.workCenter, o.planned, o.completed, o.wip, Math.round(o.wipValue), o.due, o.status]));
   }
 
   exportWorkCenters(): void {
-    downloadCsv('bottleneck-work-centers.csv', ['Work Center', 'Line', 'Queue (Orders)', 'Avg. Wait (hrs)', 'Capacity %', 'Risk'],
+    exportTable('bottleneck-work-centers.csv', ['Work Center', 'Line', 'Queue (Orders)', 'Avg. Wait (hrs)', 'Capacity %', 'Risk'],
       this.view.workCenters.map((c) => [c.code, c.name, c.queue, c.avgWait, c.capacity, c.risk]));
   }
 
@@ -369,7 +346,7 @@ export class WipProductionAnalyticsPage extends RaDashboardPage implements OnIni
   }
 
   exportLines(): void {
-    downloadCsv('equipment-utilization-by-line.csv', ['Line', 'Work Centers', 'Utilization %', 'Target %'], this.view.lines.map((l) => [l.name, l.workCenters, l.utilization, l.target]));
+    exportTable('equipment-utilization-by-line.csv', ['Line', 'Work Centers', 'Utilization %', 'Target %'], this.view.lines.map((l) => [l.name, l.workCenters, l.utilization, l.target]));
   }
 
   exportDowntime(): void {

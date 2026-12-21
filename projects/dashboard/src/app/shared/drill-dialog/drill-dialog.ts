@@ -11,7 +11,7 @@ import { Drill, DrillColumn, DrillRow } from './drill';
 @Component({
   selector: 'app-drill-dialog',
   standalone: true,
-  imports: [CommonModule, FormsModule, LucideAngularModule, ExportMenu],
+  imports: [CommonModule, FormsModule, LucideAngularModule],
   templateUrl: './drill-dialog.html',
   styleUrls: ['./drill-dialog.css'],
 })

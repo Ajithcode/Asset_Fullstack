@@ -1,4 +1,6 @@
-import { Component, EventEmitter, HostListener, Input, Output } from '@angular/core';
+import { Component, EventEmitter, HostListener, Input, Output, inject } from '@angular/core';
+import { MaintenanceApiService } from '../maintenance-api.service';
+import { apiErrorMessage } from '../../services/asset-api';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import {
@@ -143,6 +145,26 @@ export class PmSchedules {
   form: PmForm | null = null;
   formError = '';
   linkForm: { scheduleId: string; template: string } | null = null;
+  /** True while a schedule is being saved to the Maintenance service. */
+  saving = false;
+  private readonly api = inject(MaintenanceApiService);
+
+  /** Saves the schedule with `changes` to the Maintenance service, then applies them here. */
+  private persist(s: PmSchedule, changes: Partial<PmSchedule>, done: (saved: PmSchedule) => void): void {
+    this.saving = true;
+    this.api.savePm(this.asset, { ...s, ...changes }).subscribe({
+      next: (saved) => {
+        this.saving = false;
+        done(saved);
+      },
+      error: (err) => {
+        this.saving = false;
+        const msg = apiErrorMessage(err, `${s.name || 'The schedule'} could not be saved.`);
+        if (this.form) this.formError = msg;
+        else this.notify.emit(msg);
+      },
+    });
+  }
 
   // ===== Status & KPIs =====
 
@@ -283,16 +305,24 @@ export class PmSchedules {
 
   markPerformed(s: PmSchedule): void {
     this.menuOpen = '';
-    s.lastPerformed = this.today;
-    s.nextDue = addMonths(this.today, frequencyMonths(s.frequency));
-    s.actionsDone = [];
-    this.activity.emit(`PM performed (${s.name})`);
-    this.notify.emit(`${s.name} recorded as performed today. Next due ${this.fmtDate(s.nextDue)}.`);
+    const changes = { lastPerformed: this.today, nextDue: addMonths(this.today, frequencyMonths(s.frequency)) };
+    this.persist(s, changes, (saved) => {
+      Object.assign(s, changes, { apiId: saved.apiId, actionsDone: [] });
+      this.activity.emit(`PM performed (${s.name})`);
+      this.notify.emit(`${s.name} recorded as performed today. Next due ${this.fmtDate(s.nextDue)}.`);
+    });
   }
 
   remove(s: PmSchedule): void {
     this.menuOpen = '';
     if (!confirm(`Delete the PM schedule "${s.name}"?`)) return;
+    this.api.deletePm(s).subscribe({
+      next: () => this.dropSchedule(s),
+      error: (err) => this.notify.emit(apiErrorMessage(err, `${s.name} could not be deleted.`)),
+    });
+  }
+
+  private dropSchedule(s: PmSchedule): void {
     const i = this.schedules.indexOf(s);
     if (i >= 0) this.schedules.splice(i, 1);
     this.checked.delete(s.id);
@@ -307,19 +337,20 @@ export class PmSchedules {
     this.formError = '';
     this.form = s
       ? { id: s.id, name: s.name, description: s.description, component: s.component, category: s.category, frequency: s.frequency, lastPerformed: s.lastPerformed, nextDue: s.nextDue, assignedTo: s.assignedTo, durationHours: s.durationHours, estCost: s.estCost, template: s.template }
-      : { id: null, name: '', description: '', component: '', category: 'Routine', frequency: 'Monthly', lastPerformed: '', nextDue: '', assignedTo: this.assignees[0] ?? '', durationHours: 1, estCost: 0, template: '' };
+      : { id: null, name: '', description: '', component: '', category: '' as PmCategory, frequency: '', lastPerformed: '', nextDue: '', assignedTo: this.assignees[0] ?? '', durationHours: 1, estCost: 0, template: '' };
   }
 
   /** Changing the last date or the frequency proposes the next due date. */
   onFormDates(): void {
     const f = this.form;
-    if (f?.lastPerformed) f.nextDue = addMonths(f.lastPerformed, frequencyMonths(f.frequency));
+    if (f?.lastPerformed && f.frequency) f.nextDue = addMonths(f.lastPerformed, frequencyMonths(f.frequency));
   }
 
   saveForm(): void {
     const f = this.form;
     if (!f) return;
     if (!f.name.trim()) return void (this.formError = 'Enter the PM name.');
+    if (!f.category || !f.frequency) return void (this.formError = 'Select the category and the frequency.');
     if (!f.nextDue) return void (this.formError = 'Enter the next due date (or the last performed date).');
     if (f.lastPerformed && f.nextDue <= f.lastPerformed) return void (this.formError = 'Next due date must be after the last performed date.');
     const fields = {
@@ -329,31 +360,38 @@ export class PmSchedules {
     };
     const existing = f.id ? this.schedules.find((s) => s.id === f.id) : undefined;
     if (existing) {
-      if (existing.nextDue !== fields.nextDue) existing.actionsDone = [];
-      Object.assign(existing, fields);
-      this.notify.emit(`${existing.name} updated.`);
+      this.persist(existing, fields, (saved) => {
+        if (existing.nextDue !== fields.nextDue) existing.actionsDone = [];
+        Object.assign(existing, fields, { apiId: saved.apiId });
+        this.notify.emit(`${existing.name} updated.`);
+        this.form = null;
+      });
     } else {
-      const n = Math.max(0, ...this.schedules.map((s) => Number(s.id.split('-')[1]) || 0)) + 1;
+      // PM-<asset tag>-01, PM-<asset tag>-02 … (schedule ids are unique across assets in the Maintenance service)
+      const head = `PM-${this.asset.tag}-`;
+      const n = Math.max(0, ...this.schedules.map((s) => Number(s.id.split('-').pop()) || 0)) + 1;
       const s: PmSchedule = {
-        id: `PM-${String(n).padStart(2, '0')}`, ...fields, parts: 'as per checklist', match: [fields.name.split(/[ ,]/)[0].toLowerCase()],
+        id: `${head}${String(n).padStart(2, '0')}`, ...fields, parts: 'as per checklist', match: [fields.name.split(/[ ,]/)[0].toLowerCase()],
         tasks: ['Isolate the unit', fields.name, 'Test run', 'Record readings'], checklist: ['Permit / lock-out in place', 'Work done as per procedure', 'PM record signed'], documents: [],
       };
-      this.schedules.push(s);
-      this.selectedId = s.id;
-      this.panelOpen = true;
-      this.activity.emit(`PM schedule added (${s.name})`);
-      this.notify.emit(`${s.name} added. Next due ${this.fmtDate(s.nextDue)}.`);
+      this.persist(s, {}, (saved) => {
+        this.schedules.push(saved);
+        this.selectedId = saved.id;
+        this.panelOpen = true;
+        this.activity.emit(`PM schedule added (${saved.name})`);
+        this.notify.emit(`${saved.name} added. Next due ${this.fmtDate(saved.nextDue)}.`);
+        this.form = null;
+      });
     }
-    this.form = null;
   }
 
   // ===== Link template =====
 
   openLink(): void {
     this.menuOpen = '';
-    const s = this.selected ?? this.schedules[0];
-    if (!s) return;
-    this.linkForm = { scheduleId: s.id, template: s.template || this.templates[0]?.code || '' };
+    if (!this.schedules.length) return;
+    const s = this.selected;
+    this.linkForm = { scheduleId: s?.id ?? '', template: s?.template || this.templates[0]?.code || '' };
   }
 
   saveLink(): void {
@@ -444,18 +482,22 @@ export class PmSchedules {
 
   // ===== Export & menus =====
 
-  export(): void {
-    this.menuOpen = '';
-    const rows = this.rows
-      .filter((s) => !this.checked.size || this.checked.has(s.id))
-      .map((s, i) => ({
-        '#': i + 1, 'PM Name': s.name, 'Asset Component': s.component, Category: s.category, Frequency: s.frequency, 'Next Due Date': s.nextDue,
-        'Last Performed': s.lastPerformed, Status: this.status(s), 'Assigned To': s.assignedTo, 'Est. Duration (h)': s.durationHours, 'Est. Cost (INR)': s.estCost, Template: s.template,
-      }));
-    const book = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(book, XLSX.utils.json_to_sheet(rows), 'PM Schedules');
-    XLSX.writeFile(book, `${this.asset.tag}_PM_Schedules.xlsx`);
-  }
+  /** PM schedules: ticked rows, else every schedule matching the filters. */
+  exportRequest = (): ExportRequest<PmSchedule> => ({
+    title: `PM Schedules - ${this.asset.tag}`,
+    fileBase: 'pm-schedules',
+    columns: [
+      { label: 'PM Name', key: 'name' }, { label: 'Asset Component', key: 'component' }, { label: 'Category', key: 'category' }, { label: 'Frequency', key: 'frequency' },
+      { label: 'Next Due Date', key: 'nextDue' }, { label: 'Last Performed', key: 'lastPerformed' }, { label: 'Status', value: (s) => this.status(s) },
+      { label: 'Assigned To', key: 'assignedTo' }, { label: 'Est. Duration (h)', key: 'durationHours', align: 'right' }, { label: 'Est. Cost (AED)', key: 'estCost', align: 'right' },
+      { label: 'Template', key: 'template' },
+    ],
+    filters: {
+      Asset: this.asset.tag, Search: this.search.trim(), Status: this.statusFilter, Category: this.categoryFilter, Frequency: this.frequencyFilter,
+      'Assigned To': this.assigneeFilter, Selected: this.checked.size ? `${this.checked.size} rows` : '',
+    },
+    rows: () => this.rows.filter((s) => !this.checked.size || this.checked.has(s.id)),
+  });
 
   print(): void {
     this.menuOpen = '';

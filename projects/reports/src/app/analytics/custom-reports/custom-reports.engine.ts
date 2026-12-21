@@ -1,10 +1,10 @@
 import { DATA_SOURCES, FIELD_GROUPS } from './custom-reports.data';
 import {
-  Aggregate, CalcField, CalcOperator, DataSource, FieldDef, FieldGroup, FieldKind, FilterOperator, PreviewColumn,
-  ReportDefinition, ReportFilter, ReportRow
+  CalcField, DataSource, FieldDef, FieldGroup, FieldKind, FilterOperator, PreviewColumn,
+  ReportDefinition, ReportFilter
 } from './custom-reports.model';
 
-// Report definition helpers for the builder, and the in-browser report runner (static demo: no reporting API)
+// Report definition helpers for the builder; report rows come from POST /api/custom-reports/preview
 
 export const COUNT_KEY = '__count';
 
@@ -74,7 +74,7 @@ export function outputColumns(def: ReportDefinition): PreviewColumn[] {
 /** Formats a cell for display. */
 export function formatCell(kind: FieldKind, value: string | number | undefined): string {
   if (value === undefined || value === '') return '—';
-  if (kind === 'money') return `INR ${Number(value).toLocaleString('en-US', { maximumFractionDigits: 0 })}`;
+  if (kind === 'money') return `AED ${Number(value).toLocaleString('en-US', { maximumFractionDigits: 0 })}`;
   if (kind === 'percent') return `${Number(value).toLocaleString('en-US', { maximumFractionDigits: 1 })}%`;
   if (kind === 'number') return Number(value).toLocaleString('en-US', { maximumFractionDigits: 2 });
   if (kind === 'date') {
@@ -105,128 +105,4 @@ export function removeField(def: ReportDefinition, key: string): void {
   if (def.groupBy === key) def.groupBy = '';
   if (def.sortBy === key) def.sortBy = '';
   if (def.chartValue === key) def.chartValue = '';
-}
-
-// ----- Report runner (filters, calculated fields, grouping, aggregation, sort, row limit) -----
-
-/** Report output before any preview limit. */
-export interface ReportRun {
-  columns: PreviewColumn[];
-  /** Output rows up to the report's row limit */
-  rows: ReportRow[];
-  /** Rows (or groups) matching the filters before the row limit */
-  matched: number;
-  /** Chart axes: label (text) column and value (numeric) column, '' when the report cannot be charted */
-  labelKey: string;
-  valueKey: string;
-  title: string;
-  /** True when the visualization is a chart with both axes */
-  chart: boolean;
-}
-
-export function calcValue(c: CalcField, row: ReportRow): number {
-  const a = Number(row[c.left]) || 0;
-  const b = Number(row[c.right]) || 0;
-  const ops: Record<CalcOperator, number> = { '+': a + b, '-': a - b, '×': a * b, '÷': b === 0 ? 0 : a / b };
-  const v = ops[c.op] ?? 0;
-  return Math.round(v * 100) / 100;
-}
-
-function matches(field: FieldDef, f: ReportFilter, raw: string | number | undefined): boolean {
-  const value = f.value.trim();
-  if (isNumeric(field.kind)) {
-    const a = Number(raw);
-    const b = Number(value);
-    switch (f.op) {
-      case '=': return a === b;
-      case '≠': return a !== b;
-      case '>': return a > b;
-      case '<': return a < b;
-      case '≥': return a >= b;
-      case '≤': return a <= b;
-      default: return a === b;
-    }
-  }
-  if (field.kind === 'date') {
-    const a = String(raw ?? '').slice(0, 10);
-    const b = value.slice(0, 10);
-    return f.op === 'before' ? a < b : f.op === 'after' ? a > b : a === b;
-  }
-  const a = String(raw ?? '').toLowerCase();
-  const b = value.toLowerCase();
-  return f.op === 'contains' ? a.includes(b) : f.op === 'not equals' ? a !== b : a === b;
-}
-
-function aggregateValues(values: number[], how: Aggregate): number {
-  if (!values.length) return 0;
-  const total = values.reduce((a, b) => a + b, 0);
-  const v = how === 'Average' ? total / values.length : how === 'Min' ? Math.min(...values) : how === 'Max' ? Math.max(...values) : total;
-  return Math.round(v * 100) / 100;
-}
-
-function compareCells(x: string | number | undefined, y: string | number | undefined): number {
-  if (typeof x === 'number' && typeof y === 'number') return x - y;
-  return String(x ?? '').localeCompare(String(y ?? ''), 'en', { numeric: true });
-}
-
-/** Chart axes the way the report definition sends them (see toApiDefinition): group / first text column against the chart value. */
-export function chartAxes(def: ReportDefinition, columns: PreviewColumn[]): { label: PreviewColumn | undefined; value: PreviewColumn | undefined } {
-  const label = def.groupBy ? columns[0] : columns.find((c) => !isNumeric(c.kind));
-  const value = columns.find((c) => c.key === def.chartValue && isNumeric(c.kind)) ?? columns.find((c) => isNumeric(c.kind));
-  return { label, value };
-}
-
-/** Runs the definition against the source rows (every row carries every field of every data source). */
-export function runReport(def: ReportDefinition, source: ReportRow[], defaultRowLimit = 1000): ReportRun {
-  const columns = outputColumns(def);
-  const baseKeys = new Set(groupsOf(def.sourceKey).flatMap((g) => g.fields).map((f) => f.key));
-
-  // Calculated fields first: filters, grouping and sorting may use them
-  let rows: ReportRow[] = source.map((r) => {
-    const row: ReportRow = { ...r };
-    for (const c of def.calcFields) row[c.key] = calcValue(c, row);
-    return row;
-  });
-
-  for (const f of def.filters) {
-    const field = fieldOf(def, f.field);
-    if (!field || filterError(def, f)) continue;
-    if (field.group !== 'calculated' && !baseKeys.has(field.key)) continue;
-    rows = rows.filter((r) => matches(field, f, r[f.field]));
-  }
-
-  const group = def.groupBy ? fieldOf(def, def.groupBy) : undefined;
-  if (group) {
-    const buckets = new Map<string, ReportRow[]>();
-    for (const r of rows) {
-      const k = String(r[group.key] ?? '');
-      const list = buckets.get(k);
-      if (list) list.push(r);
-      else buckets.set(k, [r]);
-    }
-    const how: Aggregate = def.aggregate || 'Sum';
-    rows = [...buckets.values()].map((list) => {
-      const out: ReportRow = { [group.key]: list[0][group.key] ?? '', [COUNT_KEY]: list.length };
-      for (const c of columns.slice(2)) out[c.key] = aggregateValues(list.map((r) => Number(r[c.key]) || 0), how);
-      return out;
-    });
-  }
-
-  if (def.sortBy && (group ? columns.some((c) => c.key === def.sortBy) : def.sortBy !== COUNT_KEY)) {
-    const dir = def.sortDir === 'asc' ? 1 : -1;
-    const key = def.sortBy;
-    rows = [...rows].sort((a, b) => compareCells(a[key], b[key]) * dir);
-  }
-
-  const matched = rows.length;
-  rows = rows.slice(0, def.rowLimit ?? defaultRowLimit).map((r) => {
-    const out: ReportRow = {};
-    for (const c of columns) out[c.key] = r[c.key] ?? '';
-    return out;
-  });
-
-  const { label, value } = chartAxes(def, columns);
-  const chart = def.viz !== 'Table' && !!label && !!value;
-  const title = label && value ? `${value.label.replace(/ \((sum|average|min|max)\)$/, '')} by ${label.label}` : 'Report preview';
-  return { columns, rows, matched, labelKey: label?.key ?? '', valueKey: value?.key ?? '', title, chart };
 }

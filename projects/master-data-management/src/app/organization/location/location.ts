@@ -1,4 +1,4 @@
-import { Component, ElementRef, HostListener, ViewChild, effect, inject, untracked } from '@angular/core';
+import { Component, ElementRef, HostListener, ViewChild, inject } from '@angular/core';
 import { DecimalPipe } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
@@ -16,12 +16,12 @@ import {
   Search,
   TreePine
 } from 'lucide-angular';
-import { MASTER_DATA_BASE_PATH, SiteScopeService } from 'shared-ui';
+import { MASTER_DATA_BASE_PATH, pushToast } from 'shared-ui';
 import { apiErrorMessage } from '../../shared/mdm-api';
 import { LocationDetail } from './location-detail/location-detail';
 import { LocationForm } from './location-form/location-form';
 import { iconForType } from './location.icons';
-import { LocationFilters, LocationRecord, LocationStats } from './location.model';
+import { LocationFilters, LocationRecord } from './location.model';
 import { LocationService } from './location.service';
 
 type SortKey = 'name' | 'code';
@@ -37,8 +37,6 @@ const EMPTY_FILTERS: LocationFilters = { search: '', siteId: '', buildingCode: '
 })
 export class LocationPage {
   readonly service = inject(LocationService);
-  /** Site chosen in the header */
-  private readonly siteScope = inject(SiteScopeService);
   readonly basePath = MASTER_DATA_BASE_PATH;
   readonly iconForType = iconForType;
   readonly icons = { MapPin, Building2, TreePine, Search, Plus, Ellipsis, ArrowUp, ArrowDown, ChevronLeft, ChevronRight, ChevronDown };
@@ -73,40 +71,18 @@ export class LocationPage {
   constructor() {
     this.service.load().subscribe({
       next: () => {
-        if (!this.service.find(this.selectedCode)) this.selectedCode = this.scopedLocations[0]?.code ?? null;
+        if (!this.service.find(this.selectedCode)) this.selectedCode = this.service.all()[0]?.code ?? null;
       },
       error: (err) => this.notify(`Could not load locations: ${apiErrorMessage(err)}`)
     });
-    // A new header site: back to the first page; a selected location of another site gives way to the first in scope
-    effect(() => {
-      this.siteScope.selected();
-      untracked(() => {
-        this.page = 0;
-        const current = this.service.find(this.selectedCode);
-        if (current && !this.inScope(current)) this.selectedCode = this.scopedLocations[0]?.code ?? null;
-      });
-    });
   }
 
-  /** In the header site; locations without a site stay visible. */
-  private inScope(r: LocationRecord): boolean {
-    return !r.siteId || this.siteScope.matches(this.service.siteName(r.siteId));
-  }
-
-  private get scopedLocations(): LocationRecord[] {
-    return this.service.all().filter((r) => this.inScope(r));
-  }
-
-  get stats(): LocationStats {
-    if (this.siteScope.isAll()) return this.service.stats();
-    const records = this.scopedLocations;
-    const active = records.filter((r) => r.status === 'Active').length;
-    const outdoor = records.filter((r) => r.environment === 'Outdoor').length;
-    return { total: records.length, active, inactive: records.length - active, indoor: records.length - outdoor, outdoor };
+  get stats() {
+    return this.service.stats();
   }
 
   get rows(): LocationRecord[] {
-    const rows = this.service.filter(this.applied).filter((r) => this.inScope(r));
+    const rows = this.service.filter(this.applied);
     if (!this.sortKey) return rows;
     const key = this.sortKey;
     return [...rows].sort((a, b) => this.sortDir * a[key].localeCompare(b[key], undefined, { numeric: true }));

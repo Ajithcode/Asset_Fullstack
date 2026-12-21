@@ -7,9 +7,6 @@ button.stat.is-on { border-color: var(--aa-accent); box-shadow: inset 0 -3px 0 v
 .stat-ic--amber { background: #fff1d6; color: #d97706; }
 .stat-ic--green { background: #dcf5e4; color: #15803d; }
 .stat-ic--red { background: #fde2e2; color: var(--aa-red); }
-:root[data-theme='dark'] .stat.card .stat-ic.stat-ic--amber { background: rgba(245, 158, 11, 0.2) !important; color: #fbbf24 !important; }
-:root[data-theme='dark'] .stat.card .stat-ic.stat-ic--green { background: rgba(34, 197, 94, 0.2) !important; color: #4ade80 !important; }
-:root[data-theme='dark'] .stat.card .stat-ic.stat-ic--red { background: rgba(239, 68, 68, 0.2) !important; color: #f87171 !important; }
 
 /* ============ Status ============ */
 .status--pending { border: 1px solid #fcd9a5; background: #fff6e6; color: #d97706; }
@@ -23,7 +20,7 @@ button.stat.is-on { border-color: var(--aa-accent); box-shadow: inset 0 -3px 0 v
 .d-img { overflow: hidden; }
 .d-img img { max-width: 100%; max-height: 100%; object-fit: contain; }
 /* Five tabs in the 320px panel */
-.detail .tabs button { padding: 8px 2px; font-size: 0.75rem; white-space: nowrap; }
+.detail .tabs button { padding: 10px 2px; font-size: 0.781rem; }
 .dp-item { display: flex; align-items: center; gap: 10px; padding: 8px; font-size: 0.813rem; }
 .dp-item strong { display: block; font-weight: 700; color: #1e1b4b; }
 .dp-item small { display: block; color: var(--aa-muted); }
@@ -59,43 +56,3 @@ button.stat.is-on { border-color: var(--aa-accent); box-shadow: inset 0 -3px 0 v
 @media (max-width: 760px) {
   .three { grid-template-columns: minmax(0, 1fr); }
 }
-
-/* ============ Layout: compact like the restyled pages (header, KPI tiles, filters) ============ */
-.page-head { padding: 12px 16px; }
-.head-ic { width: 44px; height: 44px; }
-.page-head h1 { font-size: 1.5rem; line-height: 1.2; }
-.stats { gap: 12px; }
-.stat { gap: 14px; padding: 12px 16px; min-height: 0; }
-.stat-ic { width: 44px; height: 44px; }
-.stat-ic svg, .stat-ic lucide-icon { width: 22px; height: 22px; }
-.stat-label { font-size: 0.813rem; }
-.stat-row { margin-top: 2px; }
-.stat-row strong { font-size: 1.375rem; line-height: 1.15; }
-.stat-sub { margin-top: 0; }
-
-/* Filters: search + four selects share one row (grid), the buttons sit at the right end of the row (or under the fields when narrow) */
-.filters { display: grid; grid-template-columns: minmax(200px, 1.5fr) repeat(4, minmax(110px, 1fr)); align-items: end; gap: 10px 12px; padding: 12px 16px; }
-.filters .search { flex: none; width: auto; min-width: 0; }
-.filters .field { width: auto; min-width: 0; }
-.filters .control { width: 100%; }
-.filter-actions { grid-column: 1 / -1; justify-content: flex-end; margin-left: 0; padding-left: 0; border-left: 0; }
-.filters .more { grid-column: 1 / -1; }
-@media (min-width: 1500px) {
-  .filters { grid-template-columns: minmax(220px, 1.6fr) repeat(4, minmax(120px, 1fr)) auto; }
-  .filter-actions { grid-column: auto; }
-}
-@media (max-width: 900px) {
-  .filters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .filters .search { grid-column: 1 / -1; }
-}
-
-/* ============ View tabs (Requests / Approvals / Execution / History): segmented control like the other restyled pages.
-   Colours come from the shared tokens, so the label stays readable in every state and in light and dark mode:
-   idle = muted text, hover = soft surface, active = card surface + primary border and text (never primary on primary). */
-.dp-tabs { display: flex; width: fit-content; max-width: 100%; gap: 2px; padding: 3px; overflow-x: auto; border: 1px solid var(--p360-border, #e5e7eb); background: var(--p360-tabs-track, #f3f3f8); }
-.dp-tabs button { display: inline-flex; align-items: center; gap: 8px; padding: 6px 14px; border: 1px solid transparent; border-radius: 6px; background: none; font: inherit; font-size: 0.813rem; font-weight: 500; color: var(--p360-text-3, #4b5563); white-space: nowrap; cursor: pointer; }
-.dp-tabs button:hover { background: var(--p360-hover, #ebeaf5); color: var(--p360-text, #1e1b4b); }
-.dp-tabs button:focus-visible { outline: 2px solid var(--p360-primary, #7c3aed); outline-offset: 1px; }
-.dp-tabs button.is-on, .dp-tabs button.is-on:hover, .dp-tabs button.is-on:focus { border-color: var(--p360-primary, #7c3aed); background: var(--p360-card, #fff); color: var(--p360-primary, #6d28d9); font-weight: 600; }
-.dp-tab-count { min-width: 22px; padding: 1px 7px; border-radius: 999px; background: var(--p360-hover, rgba(0, 0, 0, 0.08)); color: var(--p360-text-2, #374151); font-size: 0.719rem; font-weight: 600; text-align: center; }
-.dp-tabs button.is-on .dp-tab-count { background: var(--p360-primary-soft, #f1edfd); color: var(--p360-primary, #6d28d9); }
