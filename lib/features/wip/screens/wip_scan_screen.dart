@@ -7,6 +7,7 @@ import 'package:asset360_mobile/app/theme/app_colors.dart';
 import 'package:asset360_mobile/app/theme/app_text.dart';
 import 'package:asset360_mobile/core/scanning/scan_dispatch.dart';
 import 'package:asset360_mobile/core/widgets/widgets.dart';
+import 'package:asset360_mobile/data/api/api_config.dart';
 import 'package:asset360_mobile/features/wip/data/wip_state.dart';
 import 'package:asset360_mobile/features/wip/models/wip_models.dart';
 import 'package:asset360_mobile/features/wip/widgets/wip_scan.dart';
@@ -30,13 +31,20 @@ class _WipScanScreenState extends ConsumerState<WipScanScreen> {
     onScan: (r) => _lookup(r.event.value),
   );
 
-  void _lookup(String code) {
+  Future<void> _lookup(String code) async {
     if (!mounted) return;
-    final job = ref.read(wipProvider.notifier).jobForCode(code);
+    // Demo: the loaded jobs. API mode: also GET /api/wip-items/resolve, then POST .../scan places the item.
+    final notifier = ref.read(wipProvider.notifier);
+    final job = await notifier.resolve(code);
+    if (!mounted) return;
     setState(() {
       _code = code.trim();
       _job = job;
     });
+    if (job != null && wipApiMode) {
+      final warnings = await notifier.scanItem(job.id, code);
+      if (mounted && warnings.isNotEmpty) context.showSnack(warnings.join('\n'));
+    }
   }
 
   Future<void> _camera() async {

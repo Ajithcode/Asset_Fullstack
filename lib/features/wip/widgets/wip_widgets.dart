@@ -8,6 +8,7 @@ import 'package:asset360_mobile/app/theme/app_colors.dart';
 import 'package:asset360_mobile/app/theme/app_text.dart';
 import 'package:asset360_mobile/app/theme/app_theme.dart';
 import 'package:asset360_mobile/core/widgets/widgets.dart';
+import 'package:asset360_mobile/data/api/api_config.dart';
 import 'package:asset360_mobile/features/wip/data/wip_state.dart';
 import 'package:asset360_mobile/features/wip/models/wip_models.dart';
 
@@ -17,7 +18,7 @@ const demoNote = 'Demo – not saved to server';
 
 extension WipSnack on BuildContext {
   /// Snackbar for an action that only changed the in-memory demo state.
-  void demoSnack(String message) => showSnack('$message · $demoNote');
+  void demoSnack(String message) => showSnack(wipApiMode ? message : '$message · $demoNote');
 }
 
 /// Tone colours used for issue severity.
@@ -49,7 +50,7 @@ String wipResumeRoute(WipJob job) {
 }
 
 /// Page frame of every WIP screen: shell header (back arrow), title, children, optional sticky button area.
-class WipPage extends StatelessWidget {
+class WipPage extends ConsumerWidget {
   const WipPage({super.key, required this.title, this.subtitle, required this.children, this.bottom, this.trailing});
 
   final String title;
@@ -59,7 +60,10 @@ class WipPage extends StatelessWidget {
   final Widget? trailing;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    _watchActionError(context, ref);
+    final data = ref.watch(wipProvider);
+    if (data.status != WipLoadStatus.ready) return AppScaffold(body: WipStatusView(data));
     return AppScaffold(
       bottomActions: bottom,
       body: ListView(
@@ -69,9 +73,44 @@ class WipPage extends StatelessWidget {
           const SizedBox(height: 14),
           ...children,
           const SizedBox(height: 14),
-          Text(demoNote, textAlign: TextAlign.center, style: AppText.caption),
+          if (!wipApiMode) Text(demoNote, textAlign: TextAlign.center, style: AppText.caption),
         ],
       ),
+    );
+  }
+}
+
+/// A refused API action (409 permit missing, 400 validation …) is shown once as a SnackBar.
+void _watchActionError(BuildContext context, WidgetRef ref) {
+  ref.listen(wipProvider.select((d) => d.actionError), (_, e) {
+    if (e == null) return;
+    context.showSnack(e);
+    ref.read(wipProvider.notifier).clearActionError();
+  });
+}
+
+/// What every WIP screen shows instead of its content while the service answers nothing useful (API mode only):
+/// loading, "WIP service not available" (404 / 403) or a retryable error. Never demo data.
+class WipStatusView extends ConsumerWidget {
+  const WipStatusView(this.data, {super.key});
+
+  final WipData data;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    if (data.status == WipLoadStatus.loading) {
+      return const Center(child: CircularProgressIndicator(key: ValueKey('wip-loading')));
+    }
+    final unavailable = data.status == WipLoadStatus.unavailable;
+    return EmptyState(
+      key: ValueKey(unavailable ? 'wip-unavailable' : 'wip-error'),
+      icon: unavailable ? Icons.cloud_off_rounded : Icons.error_outline_rounded,
+      title: unavailable ? 'WIP service not available' : 'Could not load WIP data',
+      message:
+          data.message ??
+          (unavailable ? 'The WIP service is not available on this server yet.' : 'Check the connection and retry.'),
+      actionLabel: 'Retry',
+      onAction: () => ref.read(wipProvider.notifier).refresh(),
     );
   }
 }
@@ -85,7 +124,10 @@ class WipJobScope extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    _watchActionError(context, ref);
     final job = ref.watch(wipJobProvider(jobId));
+    final data = ref.watch(wipProvider);
+    if (data.status != WipLoadStatus.ready) return AppScaffold(body: WipStatusView(data));
     if (job == null) {
       return AppScaffold(
         body: EmptyState(

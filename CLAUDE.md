@@ -498,6 +498,15 @@
   The Work hub tile opens this module too; the older production-order screens (`features/work/wip/`) are kept but unreachable:
   `/work/wip…` redirects to `/more/wip-ops` (tests: `debugLegacyWipRoutes = true` in app_router.dart).
   Tests: `test/wip_ops_test.dart`.
+  API layer (switchable): env key `WIP_DATA_MODE` = `demo` (default in EVERY env file) | `api` (`wipApiMode`, tests:
+  `debugWipApiMode`), `WIP_BASE_URL` (office port 5440, `wipDioProvider` / `wipClientProvider` = same auth + clientId / tenantId
+  as Tracking). `wipRepositoryProvider` picks `DemoWipRepository` or `ApiWipRepository` (`data/api_wip_repository.dart`: reads,
+  commands, JSON → the SAME `WipJob` / `WipData` models; `WipJob.id` = job order no., `serverId` = Mongo id). `WipNotifier`
+  in api mode: `refresh` (stations + station jobs + job-orders + alert feed), `selectStation` (saved `wip.station`), `loadDetail`
+  (job opened → tasks / permits / events), actions = optimistic local change + POST, then the job is read again; a refused action
+  → `actionError` SnackBar; 404 / 403 anywhere → `WipLoadStatus.unavailable` = every `WipPage` / `WipJobScope` shows
+  `WipStatusView` "WIP service not available" (NEVER demo data). Map + gaps: `docs/api/wip_api_map.md`; routes:
+  `docs/api_routes_used.md` §11. Tests: `test/wip_api_test.dart` (mocked dio).
 - Licence gating: `lib/app/licence/` (`AppModule` + `moduleForLocation` route → module (null = always open),
   `licenceProvider` / `LicenceNotifier` (backend `LicenceApi` = TODO(licence-api) → `LICENSED_MODULES` dart-define →
   `defaultLicensedModules` = dashboard, assets, scan, movement, tracking, reports, administration (key alias `admin`), issues,

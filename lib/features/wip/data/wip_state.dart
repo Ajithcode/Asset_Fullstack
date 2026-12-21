@@ -1,7 +1,12 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:asset360_mobile/core/demo_clock.dart';
+import 'package:asset360_mobile/data/api/api_exception.dart';
 import 'package:asset360_mobile/data/repositories/session_repository.dart';
+import 'package:asset360_mobile/features/wip/data/api_wip_repository.dart';
 import 'package:asset360_mobile/features/wip/data/wip_repository.dart';
 import 'package:asset360_mobile/features/wip/models/wip_models.dart';
 
@@ -13,17 +18,176 @@ final wipOperatorProvider = Provider<String>((ref) {
 
 final wipProvider = NotifierProvider<WipNotifier, WipData>(WipNotifier.new);
 
-final wipJobProvider = Provider.family<WipJob?, String>((ref, id) => ref.watch(wipProvider).job(id));
+/// One job. In API mode a job that came from a list has no tasks / checks yet: reading it loads its detail once.
+final wipJobProvider = Provider.family<WipJob?, String>((ref, id) {
+  final job = ref.watch(wipProvider).job(id);
+  if (job != null && !job.detailLoaded) Future.microtask(() => ref.read(wipProvider.notifier).loadDetail(id));
+  return job;
+});
 
-/// Demo state machine of the module: every action changes in-memory data only (nothing is sent anywhere).
+/// State machine of the module. Demo mode: every action changes in-memory data only (nothing is sent anywhere).
+/// API mode (`WIP_DATA_MODE=api`): the same actions change the screen at once and are sent to the WIP service;
+/// the job is then read again so the server's answer wins, and a refused action shows its message once.
 class WipNotifier extends Notifier<WipData> {
+  static const stationKey = 'wip.station';
+
   @override
-  WipData build() => ref.read(wipRepositoryProvider).load();
+  WipData build() {
+    final repo = ref.read(wipRepositoryProvider);
+    if (repo is ApiWipRepository) Future.microtask(refresh);
+    return repo.load();
+  }
 
   WipRepository get _repo => ref.read(wipRepositoryProvider);
 
+  ApiWipRepository? get _api => _repo is ApiWipRepository ? _repo as ApiWipRepository : null;
+
+  final _detailBusy = <String>{};
+  final _detailAgain = <String>{};
+
   WipJob? jobForCode(String code) => _repo.jobForCode(state, code);
   WipJob? search(String query) => _repo.search(state, query);
+
+  /// A scanned / typed code → job. Looks at the loaded jobs first; in API mode then asks the service
+  /// (GET /api/wip-items/resolve) and adds the job when it was not in the lists yet.
+  Future<WipJob?> resolve(String code, {bool fuzzy = false}) async {
+    final local = fuzzy ? search(code) : jobForCode(code);
+    final api = _api;
+    if (local != null || api == null || code.trim().isEmpty) return local;
+    try {
+      final hit = await api.resolveItem(code);
+      if (hit == null || !ref.mounted) return null;
+      final known = state.jobs.where((j) => j.serverId == hit.jobOrderId || j.id == hit.jobOrderNo);
+      if (known.isNotEmpty) return known.first;
+      if (hit.jobOrderId == null) return null;
+      final row = WipJob(
+        id: hit.jobOrderNo ?? hit.jobOrderId!,
+        serverId: hit.jobOrderId,
+        assetName: hit.jobOrderNo ?? 'Job',
+        assetCode: hit.jobOrderNo ?? '',
+        tag: code.trim(),
+        operation: '',
+        status: WipJobStatus.ready,
+        zone: '',
+        stages: const [],
+        tasks: const [],
+        checks: const [],
+        subAssets: const [],
+        detailLoaded: false,
+      );
+      state = state.copyWith(jobs: [...state.jobs, row]);
+      return row;
+    } on ApiException catch (e) {
+      _fail(e);
+      return null;
+    }
+  }
+
+  // ---- API mode: load / refresh -------------------------------------------------------------------------
+
+  /// Stations + the chosen station's jobs + the job-orders list + the alert feed. A 404 / 403 anywhere = "WIP service
+  /// not available" (never demo data); any other error = a retryable error state.
+  Future<void> refresh() async {
+    final api = _api;
+    if (api == null) return;
+    if (state.jobs.isEmpty) state = state.copyWith(status: WipLoadStatus.loading);
+    try {
+      final stations = await api.stations();
+      var code = state.stationCode ?? (await SharedPreferences.getInstance()).getString(stationKey);
+      if (code != null && !stations.any((s) => s.code == code)) code = null;
+      final fresh = [if (code != null) ...await api.stationJobs(code), ...await api.jobOrders()];
+      List<WipFeedAlert>? feed;
+      try {
+        feed = await api.alertFeed();
+      } on ApiException catch (e) {
+        if (isServiceUnavailable(e)) rethrow;
+      }
+      if (!ref.mounted) return;
+      final seen = <String>{};
+      final jobs = <WipJob>[];
+      for (final j in fresh) {
+        if (!seen.add(j.id)) continue;
+        final old = state.job(j.id);
+        // A job whose detail was loaded keeps it (the list row has no tasks); its badge follows the list.
+        jobs.add(old != null && old.detailLoaded ? old.copyWith(status: j.status) : j);
+      }
+      state = state.copyWith(
+        status: WipLoadStatus.ready,
+        message: null,
+        jobs: jobs,
+        stations: stations,
+        stationCode: code,
+        feed: feed,
+        lastSynced: DateTime.now(),
+      );
+    } catch (e) {
+      _fail(e, whole: true);
+    }
+  }
+
+  /// Station picker on My Workplace: remembered on the device, then the lists are read again.
+  Future<void> selectStation(String code) async {
+    state = state.copyWith(stationCode: code);
+    unawaited(SharedPreferences.getInstance().then((p) => p.setString(stationKey, code)));
+    await refresh();
+  }
+
+  /// Reads one job's tasks / checks / activity (GET /api/operator-console/jobs/{id} …).
+  Future<void> loadDetail(String id, {bool force = false}) async {
+    final api = _api;
+    final job = state.job(id);
+    if (api == null || job == null || job.serverId == null) return;
+    if (job.detailLoaded && !force) return;
+    if (!_detailBusy.add(id)) {
+      // A read is in flight and may predate this change: read once more when it ends.
+      if (force) _detailAgain.add(id);
+      return;
+    }
+    try {
+      final full = await api.jobDetail(job, stationCode: state.stationCode);
+      if (!ref.mounted) return;
+      _update(id, (cur) => full.copyWith(issueIds: cur.issueIds, progressNote: cur.progressNote));
+    } catch (e) {
+      _fail(e, whole: e is ApiException && isServiceUnavailable(e));
+      if (ref.mounted) _update(id, (cur) => cur.copyWith(detailLoaded: true));
+    } finally {
+      _detailBusy.remove(id);
+      if (_detailAgain.remove(id) && ref.mounted) unawaited(loadDetail(id, force: true));
+    }
+  }
+
+  /// Sends [call] for [jobId], then reads the job again. Failure: the refused message is shown once and the job
+  /// is read again too, which undoes the optimistic change.
+  void _send(String jobId, Future<void> Function(ApiWipRepository api, WipJob job) call) {
+    final api = _api;
+    final job = state.job(jobId);
+    if (api == null || job == null || job.serverId == null) return;
+    unawaited(() async {
+      try {
+        await call(api, job);
+      } catch (e) {
+        _fail(e);
+      }
+      if (ref.mounted) await loadDetail(jobId, force: true);
+    }());
+  }
+
+  void _fail(Object error, {bool whole = false}) {
+    if (!ref.mounted) return;
+    final e = ApiException.from(error);
+    if (isServiceUnavailable(e)) {
+      state = state.copyWith(
+        status: WipLoadStatus.unavailable,
+        message: 'The WIP service is not available on this server yet.',
+      );
+    } else if (whole) {
+      state = state.copyWith(status: WipLoadStatus.error, message: e.message);
+    } else {
+      state = state.copyWith(actionError: e.message);
+    }
+  }
+
+  void clearActionError() => state = state.copyWith(clearActionError: true);
 
   void _update(String id, WipJob Function(WipJob) f) {
     state = state.copyWith(jobs: [for (final j in state.jobs) j.id == id ? f(j) : j]);
@@ -47,7 +211,16 @@ class WipNotifier extends Notifier<WipData> {
   }
 
   /// Demo: flips a readiness check between ready and not ready (not-required checks stay).
-  void toggleCheck(String jobId, String key) => _update(jobId, (j) {
+  void toggleCheck(String jobId, String key) {
+    if (_api != null) {
+      // API mode: the checks are the server's (permits, item at the station): "toggling" = check again.
+      unawaited(loadDetail(jobId, force: true));
+      return;
+    }
+    _toggleLocal(jobId, key);
+  }
+
+  void _toggleLocal(String jobId, String key) => _update(jobId, (j) {
     return j.copyWith(
       checks: [
         for (final c in j.checks)
@@ -77,12 +250,16 @@ class WipNotifier extends Notifier<WipData> {
         'Carrier & tag verified',
       );
     });
+    _send(jobId, (a, j) async {
+      if (j.serverStageNo != null) await a.startStage(j.serverId!, j.serverStageNo!);
+    });
     return true;
   }
 
   void resumeJob(String jobId) {
     state = state.copyWith(issues: [for (final i in state.issues) i.jobId == jobId && i.open ? i.closed() : i]);
     _update(jobId, (j) => j.copyWith(status: WipJobStatus.inProgress, activity: _log(j, 'Job resumed after hold')));
+    _send(jobId, (a, j) => a.resume(j.serverId!));
   }
 
   void setToolOnline(String jobId, bool online) => _update(jobId, (j) => j.copyWith(toolOnline: online));
@@ -98,6 +275,7 @@ class WipNotifier extends Notifier<WipData> {
     final j = state.job(jobId);
     if (j == null || !j.allPointsPassed) return false;
     _update(jobId, (j) => _completeTask(j, WipTaskKind.execute, 'Tool results received (${j.toolId})'));
+    _completeServerTask(jobId, WipTaskKind.execute);
     return true;
   }
 
@@ -117,8 +295,28 @@ class WipNotifier extends Notifier<WipData> {
       ),
     );
     state = state.copyWith(usedSerials: {...state.usedSerials, serial.toUpperCase()});
+    _send(jobId, (a, j) async {
+      await a.consume(
+        j.serverId!,
+        itemCode: code,
+        itemName: name,
+        quantity: qty,
+        serial: serial,
+        stageNo: j.serverStageNo,
+      );
+      final after = state.job(jobId);
+      final t = after?.taskOf(WipTaskKind.material);
+      if (t != null && t.done) await a.completeTask(j.serverId!, t.id, remarks: 'All required sub assets installed');
+    });
     return true;
   }
+
+  /// API mode: completes the server task behind the local [kind] task.
+  void _completeServerTask(String jobId, WipTaskKind kind, {String? result, String? remarks}) =>
+      _send(jobId, (a, j) async {
+        final t = j.taskOf(kind);
+        if (t != null) await a.completeTask(j.serverId!, t.id, result: result, remarks: remarks);
+      });
 
   WipJob _completeInstallIfDone(WipJob j) =>
       j.requiredPartsInstalled ? _completeTask(j, WipTaskKind.material, 'All required sub assets installed') : j;
@@ -133,6 +331,8 @@ class WipNotifier extends Notifier<WipData> {
       final j2 = j.copyWith(qcAnswers: answers, qcNotes: notes, qcPhotos: photos, qcSubmitted: true);
       return _completeTask(j2, WipTaskKind.quality, 'Quality check submitted (${j.inspectionId})');
     });
+    final passed = answers.values.every((v) => v);
+    _completeServerTask(jobId, WipTaskKind.quality, result: passed ? 'Pass' : 'Fail', remarks: notes.trim());
   }
 
   /// Logs the issue; a blocking issue puts the job on hold. Returns the issue id.
@@ -162,6 +362,17 @@ class WipNotifier extends Notifier<WipData> {
         status: blocksTask ? WipJobStatus.onHold : null,
         issueIds: [...j.issueIds, id],
         activity: _log(j, 'Issue $id reported: $type'),
+      ),
+    );
+    _send(
+      jobId,
+      (a, j) => a.reportIssue(
+        j.serverId!,
+        type: type,
+        severity: '${severity.name[0].toUpperCase()}${severity.name.substring(1)}',
+        description: description,
+        stopsWork: blocksTask,
+        stageNo: j.serverStageNo,
       ),
     );
     return id;
@@ -203,10 +414,43 @@ class WipNotifier extends Notifier<WipData> {
         activity: _log(j, 'Handed over to ${j.destination}'),
       );
     });
+    _send(jobId, (a, j) async {
+      if (j.serverStageNo != null) {
+        await a.completeStage(j.serverId!, j.serverStageNo!, remarks: 'Handed over to ${j.destination}');
+      }
+    });
     return null;
   }
 
-  void syncNow() => state = state.copyWith(lastSynced: DemoClock.now);
+  void syncNow() {
+    if (_api != null) {
+      unawaited(refresh());
+      return;
+    }
+    state = state.copyWith(lastSynced: DemoClock.now);
+  }
+
+  /// API mode: the operator scanned [code] for [jobId]; POST .../scan places the item at the station / stage.
+  /// Returns the server's warnings (e.g. "scanned at the wrong station"); a refusal is shown as an action error.
+  Future<List<String>> scanItem(String jobId, String code) async {
+    final api = _api;
+    final job = state.job(jobId);
+    if (api == null || job == null || job.serverId == null) return const [];
+    try {
+      final w = await api.scan(
+        job.serverId!,
+        code,
+        stationCode: state.stationCode,
+        stageNo: job.serverStageNo,
+        carrierId: job.carrierId,
+      );
+      unawaited(loadDetail(jobId, force: true));
+      return w;
+    } catch (e) {
+      _fail(e);
+      return const [];
+    }
+  }
 }
 
 enum SerialMatch { empty, matched, mismatch, alreadyInstalled }

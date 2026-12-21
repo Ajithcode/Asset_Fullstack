@@ -39,8 +39,9 @@ class _WipTraceScreenState extends ConsumerState<WipTraceScreen> {
     super.dispose();
   }
 
-  void _search(String text) {
-    final j = ref.read(wipProvider.notifier).search(text);
+  Future<void> _search(String text) async {
+    final j = await ref.read(wipProvider.notifier).resolve(text, fuzzy: true);
+    if (!mounted) return;
     setState(() {
       _miss = j == null && text.trim().isNotEmpty ? text.trim() : null;
       if (j != null) _jobId = j.id;

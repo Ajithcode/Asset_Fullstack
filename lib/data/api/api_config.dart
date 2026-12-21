@@ -46,6 +46,19 @@ const String kAdminBaseUrl = String.fromEnvironment('ADMIN_BASE_URL', defaultVal
 /// Default: [kDemoCloudUrl] (DEV/demo defaults — live builds use env/api_live.json).
 const String kTrackingBaseUrl = String.fromEnvironment('TRACKING_BASE_URL', defaultValue: kDemoCloudUrl);
 
+/// WIP service root (operator console, job orders, work centers, WIP items, traceability, permits; the WIP /
+/// Operations module reads it only when [wipApiMode] is on). Default: [kDemoCloudUrl]; office port 5440.
+const String kWipBaseUrl = String.fromEnvironment('WIP_BASE_URL', defaultValue: kDemoCloudUrl);
+
+/// Where the WIP / Operations module gets its data: `demo` (in-memory, the default in EVERY env file) or `api`
+/// (the WIP service at [wipBaseUrl]). Never switches by itself: no silent fallback either way.
+const String kWipDataMode = String.fromEnvironment('WIP_DATA_MODE', defaultValue: 'demo');
+
+/// Tests only: overrides [kWipDataMode] (true = api).
+bool? debugWipApiMode;
+
+bool get wipApiMode => debugWipApiMode ?? (kWipDataMode.trim().toLowerCase() == 'api');
+
 /// Optional debug override: a Bearer token for the Asset / Media services, used only while nobody is signed in.
 const String kDevToken = String.fromEnvironment('DEV_TOKEN');
 
@@ -171,6 +184,7 @@ String get masterDataBaseUrl => _withServer(kMasterDataBaseUrl, '5500');
 String get dashboardBaseUrl => _withServer(kDashboardBaseUrl, '5470');
 String get adminBaseUrl => _withServer(kAdminBaseUrl, '5460');
 String get trackingBaseUrl => _withServer(kTrackingBaseUrl, '5490');
+String get wipBaseUrl => _withServer(kWipBaseUrl, '5440');
 
 /// What is wrong with the service URL [value] of the define [name] (office [port] in the hint), or null.
 /// Only reachable with an empty / bad --dart-define: every URL defaults to [kDemoCloudUrl].
@@ -200,6 +214,10 @@ String? get adminConfigProblem => serviceUrlProblem('ADMIN_BASE_URL', adminBaseU
 
 /// What is missing to call the Tracking service, or null when TRACKING_BASE_URL is usable.
 String? get trackingConfigProblem => serviceUrlProblem('TRACKING_BASE_URL', trackingBaseUrl, '5490');
+
+/// What is missing to call the WIP service, or null when WIP_BASE_URL is usable. (Not a [BackendService] yet: the WIP
+/// service is not in Test connection / the server diagnostics until it is deployed on the cloud gateway.)
+String? get wipConfigProblem => serviceUrlProblem('WIP_BASE_URL', wipBaseUrl, '5440');
 
 /// The backend services the app calls directly.
 enum BackendService {

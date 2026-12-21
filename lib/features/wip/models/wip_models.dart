@@ -206,6 +206,11 @@ class WipJob {
     this.startedAt,
     this.issueIds = const [],
     this.hasStation = true,
+    this.detailLoaded = true,
+    this.serverId,
+    this.serverStageNo,
+    this.carrierId,
+    this.nextStation,
   });
 
   final String id;
@@ -246,6 +251,21 @@ class WipJob {
   final DateTime? startedAt;
   final List<String> issueIds;
   final bool hasStation;
+
+  /// API mode: false for a row of a list (no tasks / checks yet) until the job was opened.
+  final bool detailLoaded;
+
+  /// API mode: the server's job order id ([id] is the job order number the screens show).
+  final String? serverId;
+
+  /// API mode: the server's stage number of the current stage (stages are started / completed by number).
+  final int? serverStageNo;
+
+  /// API mode: the carrier (tray / trolley) tracker of the job's item, for "Locate tray".
+  final String? carrierId;
+
+  /// API mode: station of the next stage (the handover destination).
+  final String? nextStation;
 
   /// "ZONE_3" station label.
   String get station => zone;
@@ -308,6 +328,7 @@ class WipJob {
     bool? receiptReceived,
     DateTime? startedAt,
     List<String>? issueIds,
+    bool? detailLoaded,
   }) => WipJob(
     id: id,
     assetName: assetName,
@@ -343,8 +364,41 @@ class WipJob {
     startedAt: startedAt ?? this.startedAt,
     issueIds: issueIds ?? this.issueIds,
     hasStation: hasStation,
+    detailLoaded: detailLoaded ?? this.detailLoaded,
+    serverId: serverId,
+    serverStageNo: serverStageNo,
+    carrierId: carrierId,
+    nextStation: nextStation,
   );
 }
+
+/// A work-center station the operator works at (API mode: GET /api/work-centers/stations).
+class WipStation {
+  const WipStation({required this.code, required this.name, this.workCenter, this.line, this.zoneId});
+
+  final String code;
+  final String name;
+  final String? workCenter;
+  final String? line;
+  final String? zoneId;
+
+  String get label => name.isEmpty ? code : name;
+}
+
+/// An entry of the WIP alert feed (API mode: GET /api/wip-alerts/feed).
+class WipFeedAlert {
+  const WipFeedAlert({required this.kind, required this.title, this.severity, this.reference, this.at});
+
+  final String kind;
+  final String title;
+  final String? severity;
+  final String? reference;
+  final DateTime? at;
+}
+
+/// Where the module's data stands. Demo data is always [ready]; in API mode a missing service shows
+/// [unavailable] (never demo data).
+enum WipLoadStatus { ready, loading, unavailable, error }
 
 /// Everything the module shows; the repository seeds it, the notifier changes it.
 class WipData {
@@ -357,6 +411,12 @@ class WipData {
     this.shiftStart = '08:00',
     this.shiftEnd = '17:00',
     this.line = 'Line 01',
+    this.status = WipLoadStatus.ready,
+    this.message,
+    this.stations = const [],
+    this.stationCode,
+    this.feed,
+    this.actionError,
   });
 
   final List<WipJob> jobs;
@@ -369,6 +429,20 @@ class WipData {
   final String shiftStart;
   final String shiftEnd;
   final String line;
+  final WipLoadStatus status;
+
+  /// Text for [WipLoadStatus.unavailable] / [WipLoadStatus.error].
+  final String? message;
+
+  /// API mode: the stations to pick from and the one chosen ([stationCode]).
+  final List<WipStation> stations;
+  final String? stationCode;
+
+  /// API mode: the alert feed; null = not loaded (then [alerts] counts issues + awaiting jobs as in demo).
+  final List<WipFeedAlert>? feed;
+
+  /// API mode: the last action the server refused (shown once as a SnackBar).
+  final String? actionError;
 
   WipJob? job(String id) {
     for (final j in jobs) {
@@ -390,7 +464,7 @@ class WipData {
   int get openIssues => issues.where((i) => i.open).length;
 
   /// Open issues plus jobs still waiting for their asset.
-  int get alerts => openIssues + jobs.where((j) => j.status == WipJobStatus.awaiting).length;
+  int get alerts => feed?.length ?? openIssues + jobs.where((j) => j.status == WipJobStatus.awaiting).length;
 
   /// The job the operator is working on now: in progress first, else on hold, else the first assigned.
   WipJob? get currentAssignment {
@@ -402,15 +476,32 @@ class WipData {
     return null;
   }
 
-  WipData copyWith({List<WipJob>? jobs, List<WipIssue>? issues, Set<String>? usedSerials, DateTime? lastSynced}) =>
-      WipData(
-        jobs: jobs ?? this.jobs,
-        stock: stock,
-        issues: issues ?? this.issues,
-        usedSerials: usedSerials ?? this.usedSerials,
-        lastSynced: lastSynced ?? this.lastSynced,
-        shiftStart: shiftStart,
-        shiftEnd: shiftEnd,
-        line: line,
-      );
+  WipData copyWith({
+    List<WipJob>? jobs,
+    List<WipIssue>? issues,
+    Set<String>? usedSerials,
+    DateTime? lastSynced,
+    WipLoadStatus? status,
+    String? message,
+    List<WipStation>? stations,
+    String? stationCode,
+    List<WipFeedAlert>? feed,
+    String? actionError,
+    bool clearActionError = false,
+  }) => WipData(
+    jobs: jobs ?? this.jobs,
+    stock: stock,
+    issues: issues ?? this.issues,
+    usedSerials: usedSerials ?? this.usedSerials,
+    lastSynced: lastSynced ?? this.lastSynced,
+    shiftStart: shiftStart,
+    shiftEnd: shiftEnd,
+    line: line,
+    status: status ?? this.status,
+    message: status == null ? message ?? this.message : message,
+    stations: stations ?? this.stations,
+    stationCode: stationCode ?? this.stationCode,
+    feed: feed ?? this.feed,
+    actionError: clearActionError ? null : actionError ?? this.actionError,
+  );
 }

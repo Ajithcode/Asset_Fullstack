@@ -31,20 +31,31 @@ final adminDioProvider = Provider<Dio>((ref) => _serviceDio(ref, () => adminBase
 /// location events, geofences, IoT alerts).
 final trackingDioProvider = Provider<Dio>((ref) => _serviceDio(ref, () => trackingBaseUrl));
 
+/// The Dio instance for the WIP service (WIP_BASE_URL: operator console, job orders, WIP items, traceability).
+final wipDioProvider = Provider<Dio>((ref) => _serviceDio(ref, () => wipBaseUrl));
+
+/// The WIP service wrapper (every call adds [tenantQuery]). Its URL problem is checked by the WIP repository
+/// ([wipConfigProblem]), so the shared service check is off.
+final wipClientProvider = Provider<ApiClient>(
+  (ref) => ApiClient(ref.watch(wipDioProvider), checkConfig: false, tenantQuery: () => tenantQuery(ref)),
+);
+
 /// Every service reads the Bearer token (for CreatedBy) but a missing token never blocks a call.
 /// [baseUrl] is read after watching [serverProvider]: switching servers builds a new Dio.
 Dio _serviceDio(Ref ref, String Function() baseUrl) {
   ref.watch(serverProvider);
-  final dio = guardedDio(Dio(
-    BaseOptions(
-      baseUrl: baseUrl(),
-      connectTimeout: const Duration(seconds: 10),
-      sendTimeout: const Duration(seconds: 30),
-      receiveTimeout: const Duration(seconds: 30),
-      headers: {'Accept': 'application/json'},
-      responseType: ResponseType.json,
+  final dio = guardedDio(
+    Dio(
+      BaseOptions(
+        baseUrl: baseUrl(),
+        connectTimeout: const Duration(seconds: 10),
+        sendTimeout: const Duration(seconds: 30),
+        receiveTimeout: const Duration(seconds: 30),
+        headers: {'Accept': 'application/json'},
+        responseType: ResponseType.json,
+      ),
     ),
-  ));
+  );
   // The server's `Date` header gives the phone the server's clock until an overview says it precisely (doc 4).
   dio.interceptors.add(
     InterceptorsWrapper(

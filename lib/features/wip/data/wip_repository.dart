@@ -1,6 +1,8 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:asset360_mobile/core/demo_clock.dart';
+import 'package:asset360_mobile/data/api/api_config.dart';
+import 'package:asset360_mobile/features/wip/data/api_wip_repository.dart';
 import 'package:asset360_mobile/features/wip/models/wip_models.dart';
 
 /// Where the WIP / Operations module gets its data. The screens only know this interface and
@@ -198,4 +200,7 @@ class DemoWipRepository implements WipRepository {
   }
 }
 
-final wipRepositoryProvider = Provider<WipRepository>((_) => const DemoWipRepository());
+/// Which repository the module uses: the WIP service when `WIP_DATA_MODE=api`, else the in-memory demo.
+final wipRepositoryProvider = Provider<WipRepository>(
+  (ref) => wipApiMode ? ref.watch(apiWipRepositoryProvider) : const DemoWipRepository(),
+);

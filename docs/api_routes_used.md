@@ -241,3 +241,26 @@ Compared against `ReverseProxy.Routes` (`Match.Path` → `ClusterId`) in
 no gateway route overlaps another for these paths. Look-alikes that are separate routes (not clashes):
 `/api/asset-models` and `/api/asset-categories` (asset-cluster, not called by the app) vs
 `/api/master-data/asset-models` and `/api/master-data/asset-categories` (master-data cluster, called by the app).
+
+## 11. WIP service (wip-cluster) — only when `WIP_DATA_MODE=api` (default `demo` in every env file)
+
+Base URL `WIP_BASE_URL` (office port 5440), same Bearer token + `clientId` / `tenantId` as Tracking. Full field map and
+gaps: `docs/api/wip_api_map.md`. A 404 / 403 on any of these = "WIP service not available" (no demo fallback).
+
+| Method + path | Screen / action |
+|---|---|
+| GET `/api/work-centers/stations` | My Workplace station picker |
+| GET `/api/operator-console/stations/{stationCode}/jobs` | My Workplace / My Jobs |
+| GET `/api/job-orders` (`search`, `status`, `page`, `pageSize`) | My Jobs |
+| GET `/api/operator-console/jobs/{id}` (`stationId`) | every job screen |
+| GET `/api/wip-permits/jobs/{id}/check` | Stage Readiness |
+| GET `/api/job-orders/{id}/events` (`limit`) | Progress timeline |
+| GET `/api/wip-items/resolve` (`identifier`) | Scan Asset, Traceability search |
+| GET `/api/wip-alerts/feed` (`hours`) | Alerts |
+| POST `/api/operator-console/jobs/{id}/scan` | Scan Asset |
+| POST `/api/operator-console/jobs/{id}/stages/{n}/start` · `/complete` | Start Stage · Handover |
+| POST `/api/operator-console/jobs/{id}/tasks/{taskId}/complete` | Execute, Material, Quality |
+| POST `/api/operator-console/jobs/{id}/consume` | Material verification |
+| POST `/api/operator-console/jobs/{id}/issues` · `/resume` | Report issue (blocks → On Hold) · Resume |
+| GET `/api/traceability/jobs/{id}` · `/items/{identifier}`, POST `/api/live-wip/carriers/{carrierId}/blink` | repository only (no UI yet) |
+

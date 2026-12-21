@@ -7,6 +7,7 @@ import 'package:asset360_mobile/app/theme/app_colors.dart';
 import 'package:asset360_mobile/app/theme/app_text.dart';
 import 'package:asset360_mobile/core/demo_clock.dart';
 import 'package:asset360_mobile/core/widgets/widgets.dart';
+import 'package:asset360_mobile/data/api/api_config.dart';
 import 'package:asset360_mobile/features/wip/data/wip_state.dart';
 import 'package:asset360_mobile/features/wip/models/wip_models.dart';
 import 'package:asset360_mobile/features/wip/widgets/wip_widgets.dart';
@@ -33,7 +34,18 @@ class WipWorkplaceScreen extends ConsumerWidget {
       title: 'Alerts',
       subtitle: '${data.alerts} open',
       children: [
-        for (final i in data.issues.where((i) => i.open))
+        for (final f in data.feed ?? const <WipFeedAlert>[])
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            leading: Icon(f.kind == 'SLA' ? Icons.timer_outlined : Icons.warning_amber_rounded, color: AppColors.amber),
+            title: Text(f.title, maxLines: 2, overflow: TextOverflow.ellipsis),
+            subtitle: Text(
+              [f.kind, ?f.severity, ?f.reference].join(' • '),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+        for (final i in data.feed != null ? const <WipIssue>[] : data.issues.where((i) => i.open))
           ListTile(
             contentPadding: EdgeInsets.zero,
             leading: Icon(Icons.warning_amber_rounded, color: i.severity.tone.foreground),
@@ -44,7 +56,8 @@ class WipWorkplaceScreen extends ConsumerWidget {
               overflow: TextOverflow.ellipsis,
             ),
           ),
-        for (final j in data.jobs.where((j) => j.status == WipJobStatus.awaiting))
+        for (final j
+            in data.feed != null ? const <WipJob>[] : data.jobs.where((j) => j.status == WipJobStatus.awaiting))
           ListTile(
             contentPadding: EdgeInsets.zero,
             leading: const Icon(Icons.schedule_rounded, color: AppColors.amber),
@@ -105,6 +118,7 @@ class WipWorkplaceScreen extends ConsumerWidget {
             ],
           ),
         ),
+        if (wipApiMode) ...[const SizedBox(height: 12), _StationCard(data)],
         const SizedBox(height: 12),
         Row(
           children: [
@@ -223,6 +237,66 @@ class WipWorkplaceScreen extends ConsumerWidget {
           ],
         ),
       ],
+    );
+  }
+}
+
+/// API mode: the station whose jobs are listed (the backend has no "my jobs"). Picked from
+/// GET /api/work-centers/stations and remembered on the device.
+class _StationCard extends ConsumerWidget {
+  const _StationCard(this.data);
+
+  final WipData data;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final current = data.stations.where((s) => s.code == data.stationCode).firstOrNull;
+    return AppCard(
+      child: InkWell(
+        key: const ValueKey('wip-station-picker'),
+        onTap: () => showWipSheet(
+          context,
+          title: 'Select station',
+          subtitle: data.stations.isEmpty ? 'No stations set up' : '${data.stations.length} stations',
+          children: [
+            if (data.stations.isEmpty) Text('Ask your administrator to set up work centers.', style: AppText.secondary),
+            for (final s in data.stations)
+              ListTile(
+                key: ValueKey('wip-station-${s.code}'),
+                contentPadding: EdgeInsets.zero,
+                leading: Icon(Icons.precision_manufacturing_rounded, color: AppColors.primary),
+                title: Text(s.label, maxLines: 1, overflow: TextOverflow.ellipsis),
+                subtitle: Text([s.code, ?s.workCenter].join(' • '), maxLines: 1, overflow: TextOverflow.ellipsis),
+                trailing: s.code == data.stationCode ? const Icon(Icons.check_rounded, color: AppColors.green) : null,
+                onTap: () {
+                  Navigator.pop(context);
+                  ref.read(wipProvider.notifier).selectStation(s.code);
+                },
+              ),
+          ],
+        ),
+        child: Row(
+          children: [
+            Icon(Icons.precision_manufacturing_rounded, color: AppColors.primary),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('Station', style: AppText.caption),
+                  Text(
+                    current?.label ?? (data.stationCode ?? 'Choose a station'),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: AppText.sectionTitle.copyWith(fontSize: 15),
+                  ),
+                ],
+              ),
+            ),
+            Icon(Icons.expand_more_rounded, color: AppColors.textSecondary),
+          ],
+        ),
+      ),
     );
   }
 }
