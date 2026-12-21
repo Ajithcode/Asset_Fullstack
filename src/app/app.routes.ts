@@ -11,6 +11,7 @@ import { authGuard } from './components/guard/auth-guard';
 import { moduleGuard } from './components/guard/module-guard';
 import { NoAccess } from './section-unavailable/no-access';
 import { licensed, lockedModuleRoutes } from './licence/licence.guard';
+import { ModuleLocked } from './licence/module-locked';
 
 /** Pages moved from the Assets remote into Movement & Custody (exported as movementCustodyRoutes by the assets remote). */
 function movedAssetRoutes(key: 'locationHistory' | 'assignmentOwnership') {
@@ -48,7 +49,7 @@ export const routes: Routes = [
     component: Layout,
     // Every page needs a signed-in user (see authGuard)
     canActivate: [authGuard],
-    // Licence (licence/licence.config.ts): unlicensed modules' routes don't match, the locked fallbacks below show the lock page
+    // Licence (site config.json, licence/licence.config.ts): switched-off modules' routes don't match, the locked fallbacks below show the lock page
     children: withLicenceLock([
       // Each main sidebar menu is its own micro-frontend (projects/<name>); its pages are routed inside it
       licensed('Dashboard', { path: 'dashboard', loadChildren: remoteRoutes('dashboard'), canActivate: [moduleGuard('Dashboard')], canActivateChild: [moduleGuard('Dashboard')] }),
@@ -131,6 +132,8 @@ export const routes: Routes = [
       { path: 'report/view/:id', redirectTo: 'reports-analytics/standard-reports', pathMatch: 'full' },
       // Role-based access: sections the user's roles don't allow redirect here when nothing else is open to them
       { path: 'no-access', component: NoAccess },
+      // A single page (sub-module) this site has switched off in its config.json lands here (licence.guard.ts)
+      { path: 'module-locked', component: ModuleLocked },
       licensed('Events', { path: 'events', component: Events }),
       licensed('Process Automation', { path: 'process-automation', loadComponent: () => import('./components/pages/process-automation/process-automation/process-automation').then((m) => m.ProcessAutomation) }),
       licensed('Process Automation', { path: 'process-automation/add', loadComponent: () => import('./components/pages/process-automation/process-automation-add/process-automation-add').then((m) => m.ProcessAutomationAdd) })
