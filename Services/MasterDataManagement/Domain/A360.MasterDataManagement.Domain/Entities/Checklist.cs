@@ -25,5 +25,5 @@ public class Checklist : BaseEntity
 
     // The items to check, in order.
     [BsonElement("items")]
-    public List<MasterDataStep> Items { get; set; } = [];
+    public List<ChecklistItem> Items { get; set; } = [];
 }

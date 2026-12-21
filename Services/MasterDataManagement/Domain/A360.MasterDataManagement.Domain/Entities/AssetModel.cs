@@ -29,6 +29,23 @@ public class AssetModel : BaseEntity
     [BsonElement("description")]
     public string? Description { get; set; }
 
+    // Useful life in years, as text (the Lifecycle (Years) column).
     [BsonElement("lifecycle")]
     public string? Lifecycle { get; set; }
+
+    // Picture uploaded through /api/media/upload (PNG / JPG).
+    [BsonElement("image_url")]
+    public string? ImageUrl { get; set; }
+
+    [BsonElement("specifications")]
+    public List<AssetSpecification> Specifications { get; set; } = [];
+
+    [BsonElement("lifecycle_settings")]
+    public AssetLifecycleSettings? LifecycleSettings { get; set; }
+
+    [BsonElement("financial")]
+    public AssetFinancialSettings? Financial { get; set; }
+
+    [BsonElement("defaults")]
+    public AssetDefaultSettings? Defaults { get; set; }
 }

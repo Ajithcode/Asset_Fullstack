@@ -2,6 +2,7 @@ using System.Text.Json.Serialization;
 using MongoDB.Bson;
 using MongoDB.Bson.Serialization.Attributes;
 using A360.Domain.Entities;
+using A360.MasterDataManagement.Domain.ValueObjects;
 
 namespace A360.MasterDataManagement.Domain.Entities;
 
@@ -35,6 +36,42 @@ public class Supplier : BaseEntity
 
     [BsonElement("phone")]
     public string? Phone { get; set; }
+
+    // Hex colour of the initials badge shown when there is no logo, e.g. "#1E88E5".
+    [BsonElement("badge_color")]
+    public string? BadgeColor { get; set; }
+
+    // 0 to 5, one decimal (the list's Rating column).
+    [BsonElement("rating")]
+    public double? Rating { get; set; }
+
+    // Not "address": Inventory keeps its own plain-text address there on the same record.
+    [BsonElement("address_details")]
+    public VendorAddress? Address { get; set; }
+
+    // Shared with Inventory's supplier screen (same field, same list).
+    [BsonElement("contacts")]
+    public List<VendorContact> Contacts { get; set; } = [];
+
+    // Further categories beyond the main Category, e.g. "Consumables".
+    [BsonElement("additional_categories")]
+    public List<string> AdditionalCategories { get; set; } = [];
+
+    // Points at item categories in this service.
+    [BsonElement("item_categories")]
+    public List<MasterDataReference> ItemCategories { get; set; } = [];
+
+    [BsonElement("products")]
+    public List<SupplierProduct> Products { get; set; } = [];
+
+    [BsonElement("financial")]
+    public SupplierFinancial? Financial { get; set; }
+
+    [BsonElement("documents")]
+    public List<VendorDocument> Documents { get; set; } = [];
+
+    [BsonElement("settings")]
+    public SupplierSettings? Settings { get; set; }
 
     // Fields other services keep on the same record (Inventory: address, contract, contacts), carried through
     // unchanged when this service rewrites the record.

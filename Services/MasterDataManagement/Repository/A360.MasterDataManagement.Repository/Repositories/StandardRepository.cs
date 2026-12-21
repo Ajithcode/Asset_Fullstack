@@ -29,7 +29,9 @@ public sealed class StandardRepository : MongoRepository<StandardEntity>,
             var pattern = new BsonRegularExpression(Regex.Escape(filter.Search.Trim()), "i");
             filters.Add(builder.Or(
                 builder.Regex(x => x.StandardName, pattern),
-                builder.Regex(x => x.Code, pattern)));
+                builder.Regex(x => x.Code, pattern),
+                builder.Regex(x => x.Category, pattern),
+                builder.Regex(x => x.Organization, pattern)));
         }
 
         if (!string.IsNullOrWhiteSpace(filter.Status))

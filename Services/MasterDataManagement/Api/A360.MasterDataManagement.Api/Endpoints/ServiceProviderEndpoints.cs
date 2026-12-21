@@ -4,6 +4,7 @@ using A360.MasterDataManagement.Repository.Repositories;
 using A360.Domain.Entities;
 using A360.Repository.Activity;
 using A360.Repository.Repositories;
+using ServiceProviderEntity = A360.MasterDataManagement.Domain.Entities.ServiceProvider;
 
 namespace A360.MasterDataManagement.Api.Endpoints;
 
@@ -17,6 +18,13 @@ public static class ServiceProviderEndpoints
 
         group.MapGet("", GetServiceProvidersAsync)
             .WithName("GetServiceProviders");
+
+        // Registered before "/{id}" so these words are not read as record ids.
+        group.MapGet("/next-code", GetNextServiceProviderCodeAsync)
+            .WithName("GetNextServiceProviderCode");
+
+        group.MapGet("/options", GetServiceProviderOptionsAsync)
+            .WithName("GetServiceProviderOptions");
 
         group.MapGet("/{id}", GetServiceProviderByIdAsync)
             .WithName("GetServiceProviderById");
@@ -53,6 +61,38 @@ public static class ServiceProviderEndpoints
             serviceProviders.Select(ServiceProviderResponse.FromEntity));
     }
 
+    // The code to pre-fill on a new service provider, e.g. SRV-008 -> SRV-009.
+    private static async Task<IResult> GetNextServiceProviderCodeAsync(
+        string? clientId,
+        IServiceProviderRepository repository,
+        CancellationToken cancellationToken)
+    {
+        var codes = await repository.GetCodesAsync(clientId, cancellationToken);
+
+        return Results.Ok(new NextServiceProviderCodeResponse(PeopleReferences.NextNumber(codes, "SRV-001")));
+    }
+
+    // Choices for the service provider form, and the countries / service types in use for the list filters.
+    private static async Task<IResult> GetServiceProviderOptionsAsync(
+        string? clientId,
+        IServiceProviderRepository repository,
+        CancellationToken cancellationToken)
+    {
+        var mainTypes = await repository.GetDistinctInUseAsync("service_type", clientId, cancellationToken);
+        var extraTypes = await repository.GetDistinctInUseAsync("capabilities.additional_service_types", clientId, cancellationToken);
+
+        return Results.Ok(new ServiceProviderOptionsResponse(
+            ServiceProviderChoices.ServiceTypes,
+            ServiceProviderChoices.Availability,
+            VendorOptions.PaymentTerms,
+            VendorOptions.DocumentTypes,
+            VendorOptions.ApprovalStatuses,
+            VendorOptions.BadgeColors,
+            [MasterDataStatuses.Active, MasterDataStatuses.Inactive],
+            await repository.GetDistinctInUseAsync("country", clientId, cancellationToken),
+            mainTypes.Concat(extraTypes).Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(x => x, StringComparer.OrdinalIgnoreCase).ToList()));
+    }
+
     private static async Task<IResult> GetServiceProviderByIdAsync(
         string id,
         IServiceProviderRepository repository,
@@ -87,6 +127,7 @@ public static class ServiceProviderEndpoints
     private static async Task<IResult> CreateServiceProviderAsync(
         CreateServiceProviderRequest request,
         IServiceProviderRepository repository,
+        [AsParameters] ServiceProviderLookups lookups,
         IEventLogger eventLogger,
         CancellationToken cancellationToken)
     {
@@ -110,6 +151,13 @@ public static class ServiceProviderEndpoints
                 new { message = $"A service provider with code '{serviceProvider.Code}' already exists." });
         }
 
+        var referenceError = await ResolveReferencesAsync(serviceProvider, lookups, cancellationToken);
+
+        if (referenceError is not null)
+        {
+            return referenceError;
+        }
+
         serviceProvider = await repository.CreateAsync(
             serviceProvider,
             cancellationToken);
@@ -130,6 +178,7 @@ public static class ServiceProviderEndpoints
         string id,
         UpdateServiceProviderRequest request,
         IServiceProviderRepository repository,
+        [AsParameters] ServiceProviderLookups lookups,
         IEventLogger eventLogger,
         CancellationToken cancellationToken)
     {
@@ -166,6 +215,13 @@ public static class ServiceProviderEndpoints
         {
             return Results.Conflict(
                 new { message = $"A service provider with code '{serviceProvider.Code}' already exists." });
+        }
+
+        var referenceError = await ResolveReferencesAsync(serviceProvider, lookups, cancellationToken);
+
+        if (referenceError is not null)
+        {
+            return referenceError;
         }
 
         var updated = await repository.UpdateAsync(
@@ -217,7 +273,7 @@ public static class ServiceProviderEndpoints
             return Results.NotFound();
         }
 
-        serviceProvider.Status = request.Status;
+        serviceProvider.Status = PeopleContractText.ActiveInactive(request.Status!);
         serviceProvider.UpdatedBy = request.UpdatedBy;
         serviceProvider.UpdatedAt = DateTime.UtcNow;
 
@@ -280,4 +336,34 @@ public static class ServiceProviderEndpoints
 
         return Results.NoContent();
     }
+
+    /// <summary>Picked skills, asset types, sites and certification types must exist; their names are copied on.</summary>
+    private static async Task<IResult?> ResolveReferencesAsync(
+        ServiceProviderEntity provider,
+        ServiceProviderLookups lookups,
+        CancellationToken cancellationToken)
+    {
+        if (provider.Capabilities is { } capabilities)
+        {
+            var error = await PeopleReferences.ResolveAllAsync(capabilities.Skills, "Skill", lookups.Skills.GetByIdAsync, skill => skill.SkillName, cancellationToken)
+                ?? await PeopleReferences.ResolveAllAsync(capabilities.AssetTypes, "Asset type", lookups.AssetTypes.GetByIdAsync, type => type.AssetTypeName, cancellationToken)
+                ?? await MasterDataReferenceResolver.ResolveSitesAsync(capabilities.ServiceSites, lookups.Sites, cancellationToken);
+
+            if (error is not null)
+            {
+                return error;
+            }
+        }
+
+        return provider.Compliance is { } compliance
+            ? await PeopleReferences.ResolveCertificationsAsync(compliance.Certifications, lookups.CertificationTypes, cancellationToken)
+            : null;
+    }
 }
+
+/// <summary>The masters the service provider form picks from.</summary>
+public sealed record ServiceProviderLookups(
+    ISkillRepository Skills,
+    IAssetTypeRepository AssetTypes,
+    ISiteRepository Sites,
+    ICertificationTypeRepository CertificationTypes);

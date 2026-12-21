@@ -1,5 +1,6 @@
 using MongoDB.Bson.Serialization.Attributes;
 using A360.Domain.Entities;
+using A360.MasterDataManagement.Domain.ValueObjects;
 
 namespace A360.MasterDataManagement.Domain.Entities;
 
@@ -15,12 +16,17 @@ public class Shift : BaseEntity
     [BsonElement("shift_time")]
     public string? ShiftTime { get; set; }
 
+    // Regular, Flexible, On Call, Rotational. Older records have none and count as Regular.
+    [BsonElement("shift_type")]
+    public string? ShiftType { get; set; }
+
     // 24-hour "HH:mm". An end time before the start time means the shift runs past midnight.
+    // Empty for Flexible and On Call shifts, which have no fixed hours.
     [BsonElement("start_time")]
-    public string StartTime { get; set; } = null!;
+    public string? StartTime { get; set; }
 
     [BsonElement("end_time")]
-    public string EndTime { get; set; } = null!;
+    public string? EndTime { get; set; }
 
     // Minutes from start to end, worked out from the times.
     [BsonElement("duration")]
@@ -36,4 +42,26 @@ public class Shift : BaseEntity
 
     [BsonElement("description")]
     public string? Description { get; set; }
+
+    [BsonElement("effective_from")]
+    public DateTime? EffectiveFrom { get; set; }
+
+    [BsonElement("effective_to")]
+    public DateTime? EffectiveTo { get; set; }
+
+    // Rotational shifts: days on, then days off, repeating.
+    [BsonElement("rotation_days_on")]
+    public int? RotationDaysOn { get; set; }
+
+    [BsonElement("rotation_days_off")]
+    public int? RotationDaysOff { get; set; }
+
+    [BsonElement("breaks")]
+    public List<ShiftBreak> Breaks { get; set; } = [];
+
+    [BsonElement("assignments")]
+    public ShiftAssignments? Assignments { get; set; }
+
+    [BsonElement("settings")]
+    public ShiftSettings? Settings { get; set; }
 }

@@ -31,7 +31,9 @@ public sealed class EmployeeRepository : MongoRepository<EmployeeEntity>,
             filters.Add(builder.Or(
                 builder.Regex(x => x.EmployeeName, pattern),
                 builder.Regex(x => x.EmployeeId, pattern),
-                builder.Regex(x => x.Email, pattern)));
+                builder.Regex(x => x.Email, pattern),
+                builder.Regex(x => x.Designation, pattern),
+                builder.Regex(x => x.Department!.Name, pattern)));
         }
 
         if (!string.IsNullOrWhiteSpace(filter.Status))
@@ -158,6 +160,36 @@ public sealed class EmployeeRepository : MongoRepository<EmployeeEntity>,
                     new MasterDataReference { Id = departmentId, Name = departmentName }),
                 cancellationToken: cancellationToken);
         }
+    }
+
+    public async Task<IReadOnlyCollection<string>> GetEmployeeIdsAsync(
+        string? clientId,
+        CancellationToken cancellationToken = default)
+    {
+        return await Collection
+            .Find(Builders<EmployeeEntity>.Filter.Eq(x => x.ClientId, clientId))
+            .Project(x => x.EmployeeId)
+            .ToListAsync(cancellationToken);
+    }
+
+    public async Task<bool> AnyWithReportingManagerAsync(
+        string employeeId,
+        CancellationToken cancellationToken = default)
+    {
+        return await Collection
+            .Find(x => x.Employment!.ReportingManager!.Id == employeeId && x.Id != employeeId)
+            .AnyAsync(cancellationToken);
+    }
+
+    public async Task UpdateReportingManagerNameAsync(
+        string employeeId,
+        string employeeName,
+        CancellationToken cancellationToken = default)
+    {
+        await Collection.UpdateManyAsync(
+            x => x.Employment!.ReportingManager!.Id == employeeId,
+            Builders<EmployeeEntity>.Update.Set(x => x.Employment!.ReportingManager!.Name, employeeName),
+            cancellationToken: cancellationToken);
     }
 
     public async Task CreateIndexesAsync(

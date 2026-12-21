@@ -29,7 +29,9 @@ public sealed class CertificationTypeRepository : MongoRepository<CertificationT
             var pattern = new BsonRegularExpression(Regex.Escape(filter.Search.Trim()), "i");
             filters.Add(builder.Or(
                 builder.Regex(x => x.CertificationTypeName, pattern),
-                builder.Regex(x => x.Code, pattern)));
+                builder.Regex(x => x.Code, pattern),
+                builder.Regex(x => x.Category, pattern),
+                builder.Regex("requirements.issuing_authority", pattern)));
         }
 
         if (!string.IsNullOrWhiteSpace(filter.Status))

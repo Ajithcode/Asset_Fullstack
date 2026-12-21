@@ -34,6 +34,10 @@ public sealed record RoleModulePermissionDto(
     }
 }
 
+/// <summary>
+/// Type is one of RoleTypes.All (matched in any case) or typed; Business when left out. Status is Active or Inactive
+/// (Active when left out on create; kept as it is when left out on update).
+/// </summary>
 // CopyFromRoleId fills Permissions, ModuleAccess and ModulePermissions from an existing role when those lists are left out.
 public sealed record CreateRoleRequest(
     string? RoleName,
@@ -62,7 +66,7 @@ public sealed record CreateRoleRequest(
             RoleName = RoleName!.Trim(),
             Code = Code!.Trim(),
             Type = RoleContractDefaults.Type(Type),
-            Description = string.IsNullOrWhiteSpace(Description) ? null : Description.Trim(),
+            Description = AssetMasterText.TrimOrNull(Description),
             Permissions = Permissions?.Select(x => x.ToReference()).ToList() ?? [],
             ModuleAccess = ModuleAccess?.Select(x => x.ToReference()).ToList() ?? [],
             ModulePermissions = ModulePermissions?.Select(x => x.ToValue()).ToList() ?? [],
@@ -76,7 +80,7 @@ public sealed record CreateRoleRequest(
             CreatedBy = CreatedBy,
             ClientId = ClientId,
             TenantId = TenantId,
-            Status = string.IsNullOrWhiteSpace(Status) ? MasterDataStatuses.Active : Status,
+            Status = string.IsNullOrWhiteSpace(Status) ? MasterDataStatuses.Active : PeopleContractText.ActiveInactive(Status),
 
             CreatedAt = DateTime.UtcNow,
             IsDeleted = false
@@ -106,7 +110,7 @@ public sealed record UpdateRoleRequest(
         role.RoleName = RoleName!.Trim();
         role.Code = Code!.Trim();
         role.Type = RoleContractDefaults.Type(Type);
-        role.Description = string.IsNullOrWhiteSpace(Description) ? null : Description.Trim();
+        role.Description = AssetMasterText.TrimOrNull(Description);
         role.Permissions = Permissions?.Select(x => x.ToReference()).ToList() ?? [];
 
         // A request with ModulePermissions drives ModuleAccess; otherwise ModuleAccess is taken as sent.
@@ -135,7 +139,7 @@ public sealed record UpdateRoleRequest(
 
         if (!string.IsNullOrWhiteSpace(Status))
         {
-            role.Status = Status;
+            role.Status = PeopleContractText.ActiveInactive(Status);
         }
     }
 }
@@ -210,6 +214,8 @@ public sealed record RoleOptionsResponse(
     IReadOnlyList<string> DataScopes,
     IReadOnlyList<string> Actions,
     IReadOnlyList<string> AccessLevels);
+
+public sealed record NextRoleCodeResponse(string Code);
 
 public sealed record RoleUserResponse(
     string Id,
@@ -292,13 +298,15 @@ public static class RoleContractDefaults
 {
     public const string DefaultCurrency = "AED";
 
+    public const string FirstCode = "ROLE-001";
+
     public const string FullAccess = "Full";
     public const string PartialAccess = "Partial";
     public const string NoAccess = "None";
 
     public static string Type(string? type)
     {
-        return string.IsNullOrWhiteSpace(type) ? RoleTypes.CustomRole : type.Trim();
+        return string.IsNullOrWhiteSpace(type) ? RoleTypes.Business : MaintenanceChoices.MatchOrText(RoleTypes.All, type)!;
     }
 
     /// <summary>Returns the canonical spelling of a known data scope, the default when blank, or the value as typed.</summary>

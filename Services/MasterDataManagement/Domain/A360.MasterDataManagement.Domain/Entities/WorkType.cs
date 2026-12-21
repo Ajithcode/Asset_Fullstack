@@ -22,4 +22,7 @@ public class WorkType : BaseEntity
     // In hours, e.g. 1.5.
     [BsonElement("estimated_duration")]
     public double? EstimatedDuration { get; set; }
+
+    [BsonElement("details")]
+    public WorkTypeDetails? Details { get; set; }
 }

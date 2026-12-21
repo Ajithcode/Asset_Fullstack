@@ -4,15 +4,22 @@ namespace A360.MasterDataManagement.Api.Contracts;
 
 public static class PrioritySeverityTypes
 {
-    public static readonly string[] All = ["Priority", "Severity"];
+    public const string Priority = "Priority";
+    public const string Severity = "Severity";
+
+    public static readonly string[] All = [Priority, Severity];
 
     /// <summary>Returns the matching value in its standard spelling, or null when it is not one of <see cref="All"/>.</summary>
     public static string? Normalize(string? value)
     {
         return All.FirstOrDefault(x => x.Equals(value?.Trim(), StringComparison.OrdinalIgnoreCase));
     }
+
+    /// <summary>Code prefix for new levels: PR-001 for priorities, SV-001 for severities.</summary>
+    public static string FirstCode(string type) => type == Severity ? "SV-001" : "PR-001";
 }
 
+/// <summary>ResponseTime is text such as "4 hours" or "1 day". On update, Rules left out (null) are kept.</summary>
 public sealed record CreatePrioritySeverityRequest(
     string? Name,
     string? Code,
@@ -21,6 +28,7 @@ public sealed record CreatePrioritySeverityRequest(
     string? ResponseTime,
     string? Description,
     string? Status,
+    PrioritySeverityRulesDto? Rules,
     string? CreatedBy,
     string? ClientId,
     string? TenantId)
@@ -32,14 +40,15 @@ public sealed record CreatePrioritySeverityRequest(
             Name = Name!.Trim(),
             Code = Code!.Trim(),
             Type = PrioritySeverityTypes.Normalize(Type)!,
-            Color = string.IsNullOrWhiteSpace(Color) ? null : Color.Trim().ToUpperInvariant(),
-            ResponseTime = string.IsNullOrWhiteSpace(ResponseTime) ? null : ResponseTime.Trim(),
-            Description = string.IsNullOrWhiteSpace(Description) ? null : Description.Trim(),
+            Color = AssetMasterText.TrimOrNull(Color)?.ToUpperInvariant(),
+            ResponseTime = AssetMasterText.TrimOrNull(ResponseTime),
+            Description = AssetMasterText.TrimOrNull(Description),
+            Rules = Rules?.ToEntity(),
 
             CreatedBy = CreatedBy,
             ClientId = ClientId,
             TenantId = TenantId,
-            Status = string.IsNullOrWhiteSpace(Status) ? MasterDataStatuses.Active : Status,
+            Status = string.IsNullOrWhiteSpace(Status) ? MasterDataStatuses.Active : PeopleContractText.ActiveInactive(Status),
 
             CreatedAt = DateTime.UtcNow,
             IsDeleted = false
@@ -55,6 +64,7 @@ public sealed record UpdatePrioritySeverityRequest(
     string? ResponseTime,
     string? Description,
     string? Status,
+    PrioritySeverityRulesDto? Rules,
     string? UpdatedBy)
 {
     public void ApplyTo(PrioritySeverityEntity prioritySeverity)
@@ -62,16 +72,21 @@ public sealed record UpdatePrioritySeverityRequest(
         prioritySeverity.Name = Name!.Trim();
         prioritySeverity.Code = Code!.Trim();
         prioritySeverity.Type = PrioritySeverityTypes.Normalize(Type)!;
-        prioritySeverity.Color = string.IsNullOrWhiteSpace(Color) ? null : Color.Trim().ToUpperInvariant();
-        prioritySeverity.ResponseTime = string.IsNullOrWhiteSpace(ResponseTime) ? null : ResponseTime.Trim();
-        prioritySeverity.Description = string.IsNullOrWhiteSpace(Description) ? null : Description.Trim();
+        prioritySeverity.Color = AssetMasterText.TrimOrNull(Color)?.ToUpperInvariant();
+        prioritySeverity.ResponseTime = AssetMasterText.TrimOrNull(ResponseTime);
+        prioritySeverity.Description = AssetMasterText.TrimOrNull(Description);
+
+        if (Rules is not null)
+        {
+            prioritySeverity.Rules = Rules.ToEntity();
+        }
 
         prioritySeverity.UpdatedBy = UpdatedBy;
         prioritySeverity.UpdatedAt = DateTime.UtcNow;
 
         if (!string.IsNullOrWhiteSpace(Status))
         {
-            prioritySeverity.Status = Status;
+            prioritySeverity.Status = PeopleContractText.ActiveInactive(Status);
         }
     }
 }
@@ -80,6 +95,16 @@ public sealed record UpdatePrioritySeverityStatusRequest(
     string? Status,
     string? UpdatedBy);
 
+public sealed record NextPrioritySeverityCodeResponse(string Code);
+
+public sealed record PrioritySeverityOptionsResponse(
+    string[] Types,
+    string[] Colors,
+    string[] UsageAreas,
+    string[] EscalationTargets,
+    string[] Statuses);
+
+/// <summary>ResponseTimeMinutes / ResolutionTimeMinutes are read from the text ("4 hours" = 240); null when unreadable.</summary>
 public sealed record PrioritySeverityResponse(
     string Id,
     string Name,
@@ -87,7 +112,10 @@ public sealed record PrioritySeverityResponse(
     string Type,
     string? Color,
     string? ResponseTime,
+    int? ResponseTimeMinutes,
     string? Description,
+    PrioritySeverityRulesDto? Rules,
+    int? ResolutionTimeMinutes,
     string? CreatedBy,
     DateTime? CreatedAt,
     string? UpdatedBy,
@@ -106,7 +134,10 @@ public sealed record PrioritySeverityResponse(
             prioritySeverity.Type ?? string.Empty,
             prioritySeverity.Color,
             prioritySeverity.ResponseTime,
+            MaintenanceChoices.ToMinutes(prioritySeverity.ResponseTime),
             prioritySeverity.Description,
+            PrioritySeverityRulesDto.FromEntity(prioritySeverity.Rules),
+            MaintenanceChoices.ToMinutes(prioritySeverity.Rules?.ResolutionTime),
             prioritySeverity.CreatedBy,
             prioritySeverity.CreatedAt,
             prioritySeverity.UpdatedBy,

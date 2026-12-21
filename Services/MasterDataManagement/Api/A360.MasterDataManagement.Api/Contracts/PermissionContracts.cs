@@ -2,6 +2,18 @@ using PermissionEntity = A360.MasterDataManagement.Domain.Entities.Permission;
 
 namespace A360.MasterDataManagement.Api.Contracts;
 
+// Choices of the Permission form (Master Data > Security > Permission Master).
+public static class PermissionChoices
+{
+    public const string FirstCode = "PERM-001";
+
+    public static readonly string[] Types = ["Read", "Create", "Update", "Delete", "Approve", "Manage", "Execute"];
+}
+
+/// <summary>
+/// Module is picked by id from Module Access Master. Type is one of PermissionChoices.Types (matched in any case) or
+/// typed. Status is Active or Inactive (Active when left out on create; kept as it is when left out on update).
+/// </summary>
 public sealed record CreatePermissionRequest(
     string? PermissionName,
     string? Code,
@@ -20,13 +32,13 @@ public sealed record CreatePermissionRequest(
             PermissionName = PermissionName!.Trim(),
             Code = Code!.Trim(),
             Module = Module?.ToReference(),
-            Type = Type!.Trim(),
-            Description = string.IsNullOrWhiteSpace(Description) ? null : Description.Trim(),
+            Type = MaintenanceChoices.MatchOrText(PermissionChoices.Types, Type)!,
+            Description = AssetMasterText.TrimOrNull(Description),
 
             CreatedBy = CreatedBy,
             ClientId = ClientId,
             TenantId = TenantId,
-            Status = string.IsNullOrWhiteSpace(Status) ? MasterDataStatuses.Active : Status,
+            Status = string.IsNullOrWhiteSpace(Status) ? MasterDataStatuses.Active : PeopleContractText.ActiveInactive(Status),
 
             CreatedAt = DateTime.UtcNow,
             IsDeleted = false
@@ -48,15 +60,15 @@ public sealed record UpdatePermissionRequest(
         permission.PermissionName = PermissionName!.Trim();
         permission.Code = Code!.Trim();
         permission.Module = Module?.ToReference();
-        permission.Type = Type!.Trim();
-        permission.Description = string.IsNullOrWhiteSpace(Description) ? null : Description.Trim();
+        permission.Type = MaintenanceChoices.MatchOrText(PermissionChoices.Types, Type)!;
+        permission.Description = AssetMasterText.TrimOrNull(Description);
 
         permission.UpdatedBy = UpdatedBy;
         permission.UpdatedAt = DateTime.UtcNow;
 
         if (!string.IsNullOrWhiteSpace(Status))
         {
-            permission.Status = Status;
+            permission.Status = PeopleContractText.ActiveInactive(Status);
         }
     }
 }
@@ -64,6 +76,13 @@ public sealed record UpdatePermissionRequest(
 public sealed record UpdatePermissionStatusRequest(
     string? Status,
     string? UpdatedBy);
+
+public sealed record NextPermissionCodeResponse(string Code);
+
+public sealed record PermissionOptionsResponse(
+    List<MasterDataReferenceDto> Modules,
+    List<string> Types,
+    string[] Statuses);
 
 public sealed record PermissionResponse(
     string Id,

@@ -91,6 +91,18 @@ public static class MasterDataManagementServiceCollectionExtensions
         services.AddScoped<IAssetTypeRepository>(serviceProvider => serviceProvider.GetRequiredService<AssetTypeRepository>());
         services.AddScoped<IMongoIndexConfigurator>(serviceProvider => serviceProvider.GetRequiredService<AssetTypeRepository>());
 
+        services.AddScoped<AssetSubTypeRepository>();
+        services.AddScoped<IAssetSubTypeRepository>(serviceProvider => serviceProvider.GetRequiredService<AssetSubTypeRepository>());
+        services.AddScoped<IMongoIndexConfigurator>(serviceProvider => serviceProvider.GetRequiredService<AssetSubTypeRepository>());
+
+        services.AddScoped<AssetCriticalityConfigurationRepository>();
+        services.AddScoped<IAssetCriticalityConfigurationRepository>(serviceProvider => serviceProvider.GetRequiredService<AssetCriticalityConfigurationRepository>());
+        services.AddScoped<IMongoIndexConfigurator>(serviceProvider => serviceProvider.GetRequiredService<AssetCriticalityConfigurationRepository>());
+
+        services.AddScoped<AssetLifecycleStageRepository>();
+        services.AddScoped<IAssetLifecycleStageRepository>(serviceProvider => serviceProvider.GetRequiredService<AssetLifecycleStageRepository>());
+        services.AddScoped<IMongoIndexConfigurator>(serviceProvider => serviceProvider.GetRequiredService<AssetLifecycleStageRepository>());
+
         services.AddScoped<AssetModelRepository>();
         services.AddScoped<IAssetModelRepository>(serviceProvider => serviceProvider.GetRequiredService<AssetModelRepository>());
         services.AddScoped<IMongoIndexConfigurator>(serviceProvider => serviceProvider.GetRequiredService<AssetModelRepository>());

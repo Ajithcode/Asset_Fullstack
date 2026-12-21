@@ -4,6 +4,7 @@ using A360.MasterDataManagement.Repository.Repositories;
 using A360.Domain.Entities;
 using A360.Repository.Activity;
 using A360.Repository.Repositories;
+using MongoDB.Driver;
 
 namespace A360.MasterDataManagement.Api.Endpoints;
 
@@ -17,6 +18,11 @@ public static class MaintenanceTypeEndpoints
 
         group.MapGet("", GetMaintenanceTypesAsync)
             .WithName("GetMaintenanceTypes");
+
+        // Registered before "/{id}" so these words are not read as record ids.
+        group.MapGet("/options", () => Results.Ok(new MaintenanceTypeOptionsResponse(
+                MaintenanceChoices.TypeColors, MaintenanceChoices.Planning, [MasterDataStatuses.Active, MasterDataStatuses.Inactive])))
+            .WithName("GetMaintenanceTypeOptions");
 
         group.MapGet("/{id}", GetMaintenanceTypeByIdAsync)
             .WithName("GetMaintenanceTypeById");
@@ -85,6 +91,7 @@ public static class MaintenanceTypeEndpoints
     private static async Task<IResult> CreateMaintenanceTypeAsync(
         CreateMaintenanceTypeRequest request,
         IMaintenanceTypeRepository repository,
+        [AsParameters] MaintenanceLookups lookups,
         IEventLogger eventLogger,
         CancellationToken cancellationToken)
     {
@@ -108,6 +115,13 @@ public static class MaintenanceTypeEndpoints
                 new { message = $"A maintenance type with code '{maintenanceType.Code}' already exists." });
         }
 
+        var referenceError = await MaintenanceReferences.ResolvePriorityAsync(maintenanceType.Settings?.DefaultPriority, "Default priority", lookups.Priorities, cancellationToken);
+
+        if (referenceError is not null)
+        {
+            return referenceError;
+        }
+
         maintenanceType = await repository.CreateAsync(
             maintenanceType,
             cancellationToken);
@@ -119,6 +133,11 @@ public static class MaintenanceTypeEndpoints
             EventAction.Created,
             cancellationToken);
 
+        if (maintenanceType.Settings?.IsDefault == true)
+        {
+            await MaintenanceReferences.ClearOtherDefaultsAsync(lookups.Database, MaintenanceTypeRepository.CollectionName, "settings.is_default", maintenanceType.Id, maintenanceType.ClientId, null, cancellationToken);
+        }
+
         return Results.Created(
             $"/api/master-data/maintenance-types/{maintenanceType.Id}",
             MaintenanceTypeResponse.FromEntity(maintenanceType));
@@ -128,6 +147,7 @@ public static class MaintenanceTypeEndpoints
         string id,
         UpdateMaintenanceTypeRequest request,
         IMaintenanceTypeRepository repository,
+        [AsParameters] MaintenanceLookups lookups,
         IWorkTypeRepository workTypes,
         ITaskTemplateRepository taskTemplates,
         IEventLogger eventLogger,
@@ -170,6 +190,13 @@ public static class MaintenanceTypeEndpoints
                 new { message = $"A maintenance type with code '{maintenanceType.Code}' already exists." });
         }
 
+        var referenceError = await MaintenanceReferences.ResolvePriorityAsync(maintenanceType.Settings?.DefaultPriority, "Default priority", lookups.Priorities, cancellationToken);
+
+        if (referenceError is not null)
+        {
+            return referenceError;
+        }
+
         var updated = await repository.UpdateAsync(
             id,
             maintenanceType,
@@ -178,6 +205,11 @@ public static class MaintenanceTypeEndpoints
         if (!updated)
         {
             return Results.NotFound();
+        }
+
+        if (maintenanceType.Settings?.IsDefault == true)
+        {
+            await MaintenanceReferences.ClearOtherDefaultsAsync(lookups.Database, MaintenanceTypeRepository.CollectionName, "settings.is_default", maintenanceType.Id, maintenanceType.ClientId, null, cancellationToken);
         }
 
         if (previousName != maintenanceType.MaintenanceTypeName)
@@ -232,7 +264,7 @@ public static class MaintenanceTypeEndpoints
             return Results.NotFound();
         }
 
-        maintenanceType.Status = request.Status;
+        maintenanceType.Status = PeopleContractText.ActiveInactive(request.Status!);
         maintenanceType.UpdatedBy = request.UpdatedBy;
         maintenanceType.UpdatedAt = DateTime.UtcNow;
 

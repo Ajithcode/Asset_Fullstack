@@ -22,4 +22,13 @@ public class Warehouse : BaseEntity
 
     [BsonElement("description")]
     public string? Description { get; set; }
+
+    [BsonElement("address")]
+    public VendorAddress? Address { get; set; }
+
+    [BsonElement("contacts")]
+    public List<VendorContact> Contacts { get; set; } = [];
+
+    [BsonElement("settings")]
+    public WarehouseSettings? Settings { get; set; }
 }

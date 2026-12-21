@@ -29,7 +29,9 @@ public sealed class TeamRepository : MongoRepository<TeamEntity>,
             var pattern = new BsonRegularExpression(Regex.Escape(filter.Search.Trim()), "i");
             filters.Add(builder.Or(
                 builder.Regex(x => x.TeamName, pattern),
-                builder.Regex(x => x.Code, pattern)));
+                builder.Regex(x => x.Code, pattern),
+                builder.Regex(x => x.Department!.Name, pattern),
+                builder.Regex(x => x.TeamLeader!.Name, pattern)));
         }
 
         if (!string.IsNullOrWhiteSpace(filter.Status))

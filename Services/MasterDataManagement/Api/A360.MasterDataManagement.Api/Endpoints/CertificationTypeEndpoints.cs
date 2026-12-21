@@ -4,6 +4,7 @@ using A360.MasterDataManagement.Repository.Repositories;
 using A360.Domain.Entities;
 using A360.Repository.Activity;
 using A360.Repository.Repositories;
+using MongoDB.Driver;
 
 namespace A360.MasterDataManagement.Api.Endpoints;
 
@@ -17,6 +18,27 @@ public static class CertificationTypeEndpoints
 
         group.MapGet("", GetCertificationTypesAsync)
             .WithName("GetCertificationTypes");
+
+        // Registered before "/{id}" so these words are not read as record ids.
+        group.MapGet("/next-code", async (string? clientId, IMongoDatabase database, CancellationToken cancellationToken) =>
+                Results.Ok(new NextCertificationTypeCodeResponse(ComplianceReferences.NextInSeries(
+                    await InventoryReferences.CodesAsync(database, CertificationTypeRepository.CollectionName, "code", clientId, cancellationToken), "CERT-001"))))
+            .WithName("GetNextCertificationTypeCode");
+
+        // Categories: the standard list plus any typed ones already in use.
+        group.MapGet("/options", async (string? clientId, IMongoDatabase database, CancellationToken cancellationToken) =>
+            {
+                var inUse = await MaintenanceReferences.InUseValuesAsync(database, CertificationTypeRepository.CollectionName, "category", clientId, cancellationToken);
+                var categories = CertificationTypeChoices.Categories
+                    .Concat(inUse.Where(value => PeopleOptions.Match(CertificationTypeChoices.Categories, value) is null))
+                    .ToList();
+
+                return Results.Ok(new CertificationTypeOptionsResponse(
+                    categories, CertificationApplicability.All, CertificationTypeChoices.VerificationMethods, CertificationTypeChoices.NotifyRoles,
+                    [MasterDataStatuses.Active, MasterDataStatuses.Inactive],
+                    CertificationTypeChoices.DefaultValidityMonths, CertificationTypeChoices.DefaultRenewalReminderDays));
+            })
+            .WithName("GetCertificationTypeOptions");
 
         group.MapGet("/{id}", GetCertificationTypeByIdAsync)
             .WithName("GetCertificationTypeById");
@@ -50,12 +72,13 @@ public static class CertificationTypeEndpoints
             cancellationToken);
 
         return Results.Ok(
-            certificationTypes.Select(CertificationTypeResponse.FromEntity));
+            certificationTypes.Select(certificationType => CertificationTypeResponse.FromEntity(certificationType)));
     }
 
     private static async Task<IResult> GetCertificationTypeByIdAsync(
         string id,
         ICertificationTypeRepository repository,
+        IMongoDatabase database,
         IEventLogger eventLogger,
         CancellationToken cancellationToken)
     {
@@ -81,12 +104,13 @@ public static class CertificationTypeEndpoints
             EventAction.Viewed,
             cancellationToken);
 
-        return Results.Ok(CertificationTypeResponse.FromEntity(certificationType));
+        return Results.Ok(CertificationTypeResponse.FromEntity(certificationType, await CertificationTypeReferences.HolderCountAsync(database, id, cancellationToken)));
     }
 
     private static async Task<IResult> CreateCertificationTypeAsync(
         CreateCertificationTypeRequest request,
         ICertificationTypeRepository repository,
+        IMongoDatabase database,
         IEventLogger eventLogger,
         CancellationToken cancellationToken)
     {
@@ -110,6 +134,13 @@ public static class CertificationTypeEndpoints
                 new { message = $"A certification type with code '{certificationType.Code}' already exists." });
         }
 
+        var checkError = await CertificationTypeReferences.CheckAsync(certificationType, null, repository, database, cancellationToken);
+
+        if (checkError is not null)
+        {
+            return checkError;
+        }
+
         certificationType = await repository.CreateAsync(
             certificationType,
             cancellationToken);
@@ -130,6 +161,7 @@ public static class CertificationTypeEndpoints
         string id,
         UpdateCertificationTypeRequest request,
         ICertificationTypeRepository repository,
+        IMongoDatabase database,
         IEventLogger eventLogger,
         CancellationToken cancellationToken)
     {
@@ -155,7 +187,17 @@ public static class CertificationTypeEndpoints
             return Results.NotFound();
         }
 
+        var previousName = certificationType.CertificationTypeName;
+        var previousApplicableTo = certificationType.ApplicableTo.ToList();
+
         request.ApplyTo(certificationType);
+
+        var checkError = await CertificationTypeReferences.CheckAsync(certificationType, previousApplicableTo, repository, database, cancellationToken);
+
+        if (checkError is not null)
+        {
+            return checkError;
+        }
 
         var existing = await repository.GetByCodeAsync(
             certificationType.Code,
@@ -178,6 +220,13 @@ public static class CertificationTypeEndpoints
             return Results.NotFound();
         }
 
+        if (previousName != certificationType.CertificationTypeName)
+        {
+            await InventoryReferences.RenameAsync(database,
+                [.. CertificationTypeReferences.AllHolders, .. CertificationTypeReferences.SkillUses, CertificationTypeReferences.PrerequisiteUse, .. ComplianceReferences.CertificationTypeUses],
+                id, certificationType.CertificationTypeName, cancellationToken);
+        }
+
         await eventLogger.LogAsync(
             "CertificationType",
             certificationType.Id,
@@ -192,6 +241,7 @@ public static class CertificationTypeEndpoints
         string id,
         UpdateCertificationTypeStatusRequest request,
         ICertificationTypeRepository repository,
+        IMongoDatabase database,
         IEventLogger eventLogger,
         CancellationToken cancellationToken)
     {
@@ -217,7 +267,7 @@ public static class CertificationTypeEndpoints
             return Results.NotFound();
         }
 
-        certificationType.Status = request.Status;
+        certificationType.Status = PeopleContractText.ActiveInactive(request.Status!);
         certificationType.UpdatedBy = request.UpdatedBy;
         certificationType.UpdatedAt = DateTime.UtcNow;
 
@@ -244,6 +294,7 @@ public static class CertificationTypeEndpoints
     private static async Task<IResult> DeleteCertificationTypeAsync(
         string id,
         ICertificationTypeRepository repository,
+        IMongoDatabase database,
         IEventLogger eventLogger,
         CancellationToken cancellationToken)
     {
@@ -261,6 +312,22 @@ public static class CertificationTypeEndpoints
         {
             return Results.NotFound();
         }
+
+        if (await InventoryReferences.InUseAsync(database, CertificationTypeReferences.AllHolders, id, cancellationToken))
+        {
+            return Results.Conflict(
+                new { message = "Employees, technicians or service providers hold certificates of this type. Remove them first, or set the type to Inactive." });
+        }
+
+        if (await InventoryReferences.InUseAsync(database, CertificationTypeReferences.SkillUses, id, cancellationToken))
+        {
+            return Results.Conflict(
+                new { message = "Skills require this certification. Change them first, or set the type to Inactive." });
+        }
+
+        // Other types only list it as a prerequisite, so it is taken off them.
+        await InventoryReferences.RemoveFromListAsync(database, CertificationTypeReferences.PrerequisiteUse, id, cancellationToken);
+        await ComplianceReferences.RemoveAsync(database, ComplianceReferences.CertificationTypeUses, id, cancellationToken);
 
         var deleted = await repository.DeleteAsync(
             id,

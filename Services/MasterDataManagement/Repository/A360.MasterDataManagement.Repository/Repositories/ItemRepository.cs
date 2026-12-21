@@ -30,7 +30,9 @@ public sealed class ItemRepository : MongoRepository<ItemEntity>,
             filters.Add(builder.Or(
                 builder.Regex(x => x.ItemName, pattern),
                 builder.Regex(x => x.ItemCode, pattern),
-                builder.Regex(x => x.PartNumber, pattern)));
+                builder.Regex(x => x.PartNumber, pattern),
+                builder.Regex(x => x.Category!.Name, pattern),
+                builder.Regex("additional.barcode", pattern)));
         }
 
         if (!string.IsNullOrWhiteSpace(filter.Status))

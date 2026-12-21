@@ -30,7 +30,9 @@ public sealed class AmcVendorRepository : MongoRepository<AmcVendorEntity>,
             filters.Add(builder.Or(
                 builder.Regex(x => x.AmcVendorName, pattern),
                 builder.Regex(x => x.Code, pattern),
-                builder.Regex(x => x.PrimaryContact, pattern)));
+                builder.Regex(x => x.PrimaryContact, pattern),
+                builder.Regex(x => x.AssetType!.Name, pattern),
+                builder.Regex(x => x.ContractType, pattern)));
         }
 
         if (!string.IsNullOrWhiteSpace(filter.Status))
@@ -45,7 +47,10 @@ public sealed class AmcVendorRepository : MongoRepository<AmcVendorEntity>,
 
         if (!string.IsNullOrWhiteSpace(filter.AssetTypeId))
         {
-            filters.Add(builder.Eq(x => x.AssetType!.Id, filter.AssetTypeId));
+            // The main asset type or one of the additional ones under Asset Coverage.
+            filters.Add(builder.Or(
+                builder.Eq(x => x.AssetType!.Id, filter.AssetTypeId),
+                builder.Eq("asset_coverage.additional_asset_types.id", filter.AssetTypeId)));
         }
 
         if (filter.ActiveOn is not null)
@@ -74,6 +79,16 @@ public sealed class AmcVendorRepository : MongoRepository<AmcVendorEntity>,
             .ToListAsync(cancellationToken);
     }
 
+    public async Task<IReadOnlyCollection<string>> GetCodesAsync(
+        string? clientId,
+        CancellationToken cancellationToken = default)
+    {
+        return await Collection
+            .Find(Builders<AmcVendorEntity>.Filter.Eq(x => x.ClientId, clientId))
+            .Project(x => x.Code)
+            .ToListAsync(cancellationToken);
+    }
+
     public async Task<AmcVendorEntity?> GetByCodeAsync(
         string code,
         string? clientId,
@@ -92,9 +107,11 @@ public sealed class AmcVendorRepository : MongoRepository<AmcVendorEntity>,
         string assetTypeId,
         CancellationToken cancellationToken = default)
     {
+        // The main asset type or one of the additional ones under Asset Coverage.
         return await Collection
             .Find(x => x.AssetType!.Id == assetTypeId)
-            .AnyAsync(cancellationToken);
+            .AnyAsync(cancellationToken)
+            || await PeopleReferenceUsage.AnyAsync(Collection.Database, CollectionName, "asset_coverage.additional_asset_types", assetTypeId, cancellationToken);
     }
 
     public async Task UpdateAssetTypeNameAsync(
@@ -106,6 +123,9 @@ public sealed class AmcVendorRepository : MongoRepository<AmcVendorEntity>,
             x => x.AssetType!.Id == assetTypeId,
             Builders<AmcVendorEntity>.Update.Set(x => x.AssetType!.Name, assetTypeName),
             cancellationToken: cancellationToken);
+
+        await PeopleReferenceUsage.RenameInListAsync(
+            Collection.Database, CollectionName, "asset_coverage.additional_asset_types", null, assetTypeId, assetTypeName, cancellationToken);
     }
 
     public async Task CreateIndexesAsync(

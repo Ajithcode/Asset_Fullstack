@@ -6,6 +6,7 @@ using A360.MasterDataManagement.Repository.Repositories;
 using A360.Domain.Entities;
 using A360.Repository.Activity;
 using A360.Repository.Repositories;
+using MongoDB.Driver;
 
 namespace A360.MasterDataManagement.Api.Endpoints;
 
@@ -22,6 +23,26 @@ public static class ModuleAccessEndpoints
 
         group.MapPost("/seed-defaults", SeedDefaultModulesAsync)
             .WithName("SeedDefaultModules");
+
+        // Registered before "/{id}" so these words are not read as record ids.
+        group.MapGet("/next-code", async (string? clientId, IMongoDatabase database, CancellationToken cancellationToken) =>
+                Results.Ok(new NextModuleAccessCodeResponse(ComplianceReferences.NextInSeries(
+                    await InventoryReferences.CodesAsync(database, ModuleAccessRepository.CollectionName, "code", clientId, cancellationToken),
+                    ModuleAccessChoices.FirstCode))))
+            .WithName("GetNextModuleAccessCode");
+
+        // Categories: the standard list plus any typed ones already in use.
+        group.MapGet("/options", async (string? clientId, IMongoDatabase database, CancellationToken cancellationToken) =>
+            {
+                var inUse = await MaintenanceReferences.InUseValuesAsync(database, ModuleAccessRepository.CollectionName, "category", clientId, cancellationToken);
+                var categories = ModuleAccessChoices.Categories
+                    .Concat(inUse.Where(value => PeopleOptions.Match(ModuleAccessChoices.Categories, value) is null))
+                    .ToList();
+
+                return Results.Ok(new ModuleAccessOptionsResponse(
+                    categories, ModuleActions.All, [MasterDataStatuses.Active, MasterDataStatuses.Inactive]));
+            })
+            .WithName("GetModuleAccessOptions");
 
         group.MapGet("/{id}", GetModuleAccessByIdAsync)
             .WithName("GetModuleAccessById");
@@ -312,7 +333,7 @@ public static class ModuleAccessEndpoints
             return Results.NotFound();
         }
 
-        moduleAccess.Status = request.Status;
+        moduleAccess.Status = PeopleContractText.ActiveInactive(request.Status!);
         moduleAccess.UpdatedBy = request.UpdatedBy;
         moduleAccess.UpdatedAt = DateTime.UtcNow;
 

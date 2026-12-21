@@ -29,7 +29,8 @@ public sealed class ConditionRepository : MongoRepository<ConditionEntity>,
             var pattern = new BsonRegularExpression(Regex.Escape(filter.Search.Trim()), "i");
             filters.Add(builder.Or(
                 builder.Regex(x => x.ConditionName, pattern),
-                builder.Regex(x => x.Code, pattern)));
+                builder.Regex(x => x.Code, pattern),
+                builder.Regex(x => x.Description, pattern)));
         }
 
         if (!string.IsNullOrWhiteSpace(filter.Status))
@@ -60,6 +61,31 @@ public sealed class ConditionRepository : MongoRepository<ConditionEntity>,
             .SortByDescending(x => x.HealthScore)
             .ThenBy(x => x.ConditionName)
             .ToListAsync(cancellationToken);
+    }
+
+    public async Task<(int Total, int Active, int Defaults)> CountAsync(
+        string? clientId,
+        CancellationToken cancellationToken = default)
+    {
+        var filter = string.IsNullOrWhiteSpace(clientId)
+            ? Builders<ConditionEntity>.Filter.Empty
+            : Builders<ConditionEntity>.Filter.Eq(x => x.ClientId, clientId);
+
+        var rows = await Collection
+            .Find(filter)
+            .Project(x => new { x.Status, x.DefaultCondition })
+            .ToListAsync(cancellationToken);
+
+        return (
+            rows.Count,
+            rows.Count(row => string.Equals(row.Status?.Trim(), "Active", StringComparison.OrdinalIgnoreCase)),
+            rows.Count(row => row.DefaultCondition));
+    }
+
+    public Task<IReadOnlyDictionary<string, long>> CountRegisteredAssetsAsync(
+        CancellationToken cancellationToken = default)
+    {
+        return RegisteredAssetUsage.CountByAsync(Collection.Database, cancellationToken, RegisteredAssetUsage.ConditionField);
     }
 
     public async Task<ConditionEntity?> GetByCodeAsync(

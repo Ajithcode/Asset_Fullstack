@@ -103,3 +103,88 @@ public sealed record SystemSettingsResponse(
             settings.UpdatedAt);
     }
 }
+
+/// <summary>A dropdown entry: Value is what is saved, Label is what the form shows.</summary>
+public sealed record SystemSettingOption(string Value, string Label);
+
+public sealed record SystemSettingsOptionsResponse(
+    IReadOnlyList<SystemSettingOption> TimeZones,
+    IReadOnlyList<SystemSettingOption> DateFormats,
+    IReadOnlyList<SystemSettingOption> TimeFormats,
+    IReadOnlyList<SystemSettingOption> Languages,
+    IReadOnlyList<SystemSettingOption> Currencies,
+    IReadOnlyList<int> RecordsPerPage);
+
+// Dropdown choices of the General tab (Master Data > System Configuration > System Settings).
+public static class SystemSettingsChoices
+{
+    // IANA id and the places shown after the UTC offset.
+    private static readonly (string Id, string Places)[] TimeZonePlaces =
+    [
+        ("UTC", "Coordinated Universal Time"),
+        ("Europe/London", "London, Dublin, Lisbon"),
+        ("Europe/Berlin", "Berlin, Paris, Rome, Madrid"),
+        ("Africa/Cairo", "Cairo"),
+        ("Asia/Riyadh", "Riyadh, Kuwait"),
+        ("Asia/Qatar", "Doha"),
+        ("Asia/Bahrain", "Manama"),
+        ("Asia/Dubai", "Abu Dhabi, Dubai, Muscat"),
+        ("Asia/Karachi", "Karachi, Islamabad"),
+        ("Asia/Kolkata", "Mumbai, Pune, Chennai, Kolkata, New Delhi"),
+        ("Asia/Dhaka", "Dhaka"),
+        ("Asia/Singapore", "Singapore, Kuala Lumpur"),
+        ("Asia/Shanghai", "Beijing, Shanghai, Hong Kong"),
+        ("Asia/Tokyo", "Tokyo, Osaka"),
+        ("Australia/Sydney", "Sydney, Melbourne"),
+        ("America/New_York", "Eastern Time (US & Canada)"),
+        ("America/Chicago", "Central Time (US & Canada)"),
+        ("America/Los_Angeles", "Pacific Time (US & Canada)")
+    ];
+
+    private static readonly string[] DatePatterns = ["dd-MMM-yyyy", "dd/MM/yyyy", "MM/dd/yyyy", "yyyy-MM-dd", "dd.MM.yyyy", "dd MMM yyyy"];
+
+    public static readonly SystemSettingOption[] TimeFormatOptions =
+    [
+        new("24Hour", "24 Hour (14:30)"),
+        new("12Hour", "12 Hour (02:30 PM)")
+    ];
+
+    public static readonly SystemSettingOption[] Languages =
+    [
+        new("en", "English"), new("ar", "Arabic"), new("hi", "Hindi"), new("ta", "Tamil"), new("fr", "French")
+    ];
+
+    public static readonly SystemSettingOption[] Currencies =
+    [
+        new("INR", "INR - Indian Rupee"), new("AED", "AED - UAE Dirham"), new("SAR", "SAR - Saudi Riyal"),
+        new("QAR", "QAR - Qatari Riyal"), new("OMR", "OMR - Omani Rial"), new("KWD", "KWD - Kuwaiti Dinar"),
+        new("BHD", "BHD - Bahraini Dinar"), new("USD", "USD - US Dollar"), new("EUR", "EUR - Euro"),
+        new("GBP", "GBP - British Pound"), new("SGD", "SGD - Singapore Dollar")
+    ];
+
+    public static readonly int[] RecordsPerPage = [10, 20, 25, 50, 100];
+
+    /// <summary>"(UTC+05:30) Mumbai, Pune, ...", with the offset this server has for the zone (zones it lacks are left out).</summary>
+    public static IReadOnlyList<SystemSettingOption> TimeZones()
+    {
+        return TimeZonePlaces
+            .Select(zone => TimeZoneInfo.TryFindSystemTimeZoneById(zone.Id, out var info) ? (zone, info) : (zone, null))
+            .Where(pair => pair.info is not null)
+            .Select(pair =>
+            {
+                var offset = pair.info!.BaseUtcOffset;
+                var sign = offset < TimeSpan.Zero ? "-" : "+";
+                return new SystemSettingOption(pair.zone.Id, $"(UTC{sign}{offset:hh\\:mm}) {pair.zone.Places}");
+            })
+            .ToList();
+    }
+
+    /// <summary>Each date pattern with today's example, e.g. "dd-MMM-yyyy (26-Oct-2026)".</summary>
+    public static IReadOnlyList<SystemSettingOption> DateFormats()
+    {
+        var today = DateTime.UtcNow;
+        return DatePatterns
+            .Select(pattern => new SystemSettingOption(pattern, $"{pattern} ({today.ToString(pattern, System.Globalization.CultureInfo.InvariantCulture)})"))
+            .ToList();
+    }
+}

@@ -266,7 +266,7 @@ public static class SystemUserEndpoints
             return Results.NotFound();
         }
 
-        user.Status = request.Status;
+        user.Status = PeopleContractText.ActiveInactive(request.Status!);
         user.UpdatedBy = request.UpdatedBy;
         user.UpdatedAt = DateTime.UtcNow;
 
@@ -357,6 +357,16 @@ public static class SystemUserEndpoints
         if (primaryRoleError is not null)
         {
             return primaryRoleError;
+        }
+
+        foreach (var role in user.AdditionalRoles)
+        {
+            var roleError = await MasterDataReferenceResolver.ResolveRoleAsync(role, roles, cancellationToken);
+
+            if (roleError is not null)
+            {
+                return roleError;
+            }
         }
 
         return null;

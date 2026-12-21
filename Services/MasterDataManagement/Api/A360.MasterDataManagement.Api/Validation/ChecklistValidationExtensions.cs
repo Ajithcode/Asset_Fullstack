@@ -7,66 +7,82 @@ public static class ChecklistValidationExtensions
     public static Dictionary<string, string[]> Validate(
         this CreateChecklistRequest request)
     {
-        return ValidateFields(request.ChecklistName, request.Code, request.ChecklistType, request.Category, request.Items);
+        return ValidateFields(request.ChecklistName, request.Code, request.ChecklistType, request.Category, request.Description, request.Status, request.Items);
     }
 
     public static Dictionary<string, string[]> Validate(
         this UpdateChecklistRequest request)
     {
-        return ValidateFields(request.ChecklistName, request.Code, request.ChecklistType, request.Category, request.Items);
+        return ValidateFields(request.ChecklistName, request.Code, request.ChecklistType, request.Category, request.Description, request.Status, request.Items);
     }
 
     public static Dictionary<string, string[]> Validate(
         this UpdateChecklistStatusRequest request)
     {
         var errors = new Dictionary<string, string[]>();
-
-        if (string.IsNullOrWhiteSpace(request.Status))
-        {
-            errors["Status"] =
-                ["Status is required"];
-        }
-
+        AssetMasterSectionValidation.Status(errors, request.Status, required: true);
         return errors;
     }
 
     private static Dictionary<string, string[]> ValidateFields(
-        string? checklistName,
+        string? name,
         string? code,
         string? checklistType,
         string? category,
-        List<MasterDataStepDto>? items)
+        string? description,
+        string? status,
+        List<ChecklistItemDto>? items)
     {
         var errors = new Dictionary<string, string[]>();
 
-        if (string.IsNullOrWhiteSpace(checklistName))
-        {
-            errors["ChecklistName"] =
-                ["ChecklistName is required"];
-        }
+        AssetMasterSectionValidation.Required(errors, "ChecklistName", name, "Checklist name", AssetMasterSectionValidation.NameMaxLength);
+        AssetMasterSectionValidation.Required(errors, "Code", code, "Code", AssetMasterSectionValidation.CodeMaxLength);
+        AssetMasterSectionValidation.Required(errors, "ChecklistType", checklistType, "Checklist type", 100);
+        AssetMasterSectionValidation.Required(errors, "Category", category, "Category", 100);
+        AssetMasterSectionValidation.Description(errors, description);
+        AssetMasterSectionValidation.Status(errors, status);
 
-        if (string.IsNullOrWhiteSpace(code))
+        // Checklist Items
+        if (items is not null)
         {
-            errors["Code"] =
-                ["Code is required"];
-        }
+            if (items.Count > MaintenanceValidation.MaxSteps)
+            {
+                errors["Items"] = [$"A checklist can have at most {MaintenanceValidation.MaxSteps} items"];
+            }
 
-        if (string.IsNullOrWhiteSpace(checklistType))
-        {
-            errors["ChecklistType"] =
-                ["ChecklistType is required"];
-        }
+            for (var i = 0; i < items.Count && i < MaintenanceValidation.MaxSteps; i++)
+            {
+                var item = items[i];
+                var prefix = $"Items[{i}]";
 
-        if (string.IsNullOrWhiteSpace(category))
-        {
-            errors["Category"] =
-                ["Category is required"];
-        }
+                if (item is null || string.IsNullOrWhiteSpace(item.Name))
+                {
+                    errors[$"{prefix}.Name"] = ["Every item needs a name"];
+                    continue;
+                }
 
-        if (items?.Any(x => x is null || string.IsNullOrWhiteSpace(x.Name)) == true)
-        {
-            errors["Items"] =
-                ["Every entry in Items needs a name"];
+                PeopleValidation.MaxLength(errors, $"{prefix}.Name", item.Name, "Item", 300);
+                PeopleValidation.MaxLength(errors, $"{prefix}.Description", item.Description, "Description", 1000);
+                PeopleValidation.MaxLength(errors, $"{prefix}.Section", item.Section, "Section", 100);
+                PeopleValidation.MaxLength(errors, $"{prefix}.Unit", item.Unit, "Unit", 30);
+
+                var responseType = string.IsNullOrWhiteSpace(item.ResponseType)
+                    ? "Pass/Fail"
+                    : PeopleOptions.Match(MaintenanceChoices.ResponseTypes, item.ResponseType);
+
+                if (responseType is null)
+                {
+                    errors[$"{prefix}.ResponseType"] = [$"Response type must be one of: {string.Join(", ", MaintenanceChoices.ResponseTypes)}"];
+                }
+                else if (responseType == "Multiple Choice" && AssetMasterText.CleanOptions(item.Options).Count < 2)
+                {
+                    errors[$"{prefix}.Options"] = ["A multiple choice item needs at least two options"];
+                }
+                else if (responseType == "Reading" && item.MinValue is { } min && item.MaxValue is { } max && max < min)
+                {
+                    errors[$"{prefix}.MaxValue"] = ["The maximum cannot be below the minimum"];
+                }
+            }
         }
 
         return errors;

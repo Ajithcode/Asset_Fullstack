@@ -8,6 +8,7 @@ using A360.MasterDataManagement.Repository.Repositories;
 using A360.Domain.Entities;
 using A360.Repository.Activity;
 using A360.Repository.Repositories;
+using MongoDB.Driver;
 
 namespace A360.MasterDataManagement.Api.Endpoints;
 
@@ -27,8 +28,14 @@ public static class RoleEndpoints
             .WithName("GetRoleSummary");
 
         // Dropdown values for role type, data scope and the matrix columns.
-        group.MapGet("/options", GetRoleOptions)
+        group.MapGet("/options", GetRoleOptionsAsync)
             .WithName("GetRoleOptions");
+
+        group.MapGet("/next-code", async (string? clientId, IMongoDatabase database, CancellationToken cancellationToken) =>
+                Results.Ok(new NextRoleCodeResponse(ComplianceReferences.NextInSeries(
+                    await InventoryReferences.CodesAsync(database, RoleRepository.CollectionName, "code", clientId, cancellationToken),
+                    RoleContractDefaults.FirstCode))))
+            .WithName("GetNextRoleCode");
 
         // Empty permission matrix (every active module, nothing granted) for the "Create Role" screen.
         group.MapGet("/permission-matrix", GetPermissionMatrixTemplateAsync)
@@ -144,10 +151,16 @@ public static class RoleEndpoints
             change));
     }
 
-    private static IResult GetRoleOptions()
+    // Role types: the standard list plus any other types already saved on roles.
+    private static async Task<IResult> GetRoleOptionsAsync(
+        string? clientId,
+        IMongoDatabase database,
+        CancellationToken cancellationToken)
     {
+        var inUse = await MaintenanceReferences.InUseValuesAsync(database, RoleRepository.CollectionName, "type", clientId, cancellationToken);
+
         return Results.Ok(new RoleOptionsResponse(
-            [RoleTypes.CustomRole, RoleTypes.SystemRole],
+            RoleTypes.All.Concat(inUse.Where(value => PeopleOptions.Match(RoleTypes.All, value) is null)).ToList(),
             RoleDataScopes.All,
             ModuleActions.All,
             [RoleContractDefaults.FullAccess, RoleContractDefaults.PartialAccess, RoleContractDefaults.NoAccess]));
@@ -399,7 +412,7 @@ public static class RoleEndpoints
             RoleName = string.IsNullOrWhiteSpace(request?.RoleName) ? $"{source.RoleName} (Copy)" : request.RoleName.Trim(),
             Code = code,
             // A copy is always editable, even when it was made from a system role.
-            Type = RoleTypes.CustomRole,
+            Type = RoleTypes.Business,
             Description = source.Description,
             Permissions = source.Permissions.Select(CopyReference).ToList(),
             ModuleAccess = source.ModuleAccess.Select(CopyReference).ToList(),
@@ -537,7 +550,7 @@ public static class RoleEndpoints
             return Results.NotFound();
         }
 
-        role.Status = request.Status;
+        role.Status = PeopleContractText.ActiveInactive(request.Status!);
         role.UpdatedBy = request.UpdatedBy;
         role.UpdatedAt = DateTime.UtcNow;
 
@@ -592,7 +605,7 @@ public static class RoleEndpoints
         if (await users.AnyWithPrimaryRoleAsync(id, cancellationToken))
         {
             return Results.Conflict(
-                new { message = "Users still have this as their primary role. Change their role first." });
+                new { message = "Users still hold this role (as primary or additional role). Take it off those users first." });
         }
 
         var deleted = await repository.DeleteAsync(

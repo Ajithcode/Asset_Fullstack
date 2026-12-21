@@ -4,6 +4,7 @@ using A360.MasterDataManagement.Repository.Repositories;
 using A360.Domain.Entities;
 using A360.Repository.Activity;
 using A360.Repository.Repositories;
+using MongoDB.Driver;
 
 namespace A360.MasterDataManagement.Api.Endpoints;
 
@@ -17,6 +18,21 @@ public static class FailureCodeEndpoints
 
         group.MapGet("", GetFailureCodesAsync)
             .WithName("GetFailureCodes");
+
+        // Registered before "/{id}" so these words are not read as record ids.
+        group.MapGet("/next-code", async (string? clientId, IMongoDatabase database, CancellationToken cancellationToken) =>
+                Results.Ok(new NextFailureCodeResponse(PeopleReferences.NextNumber(
+                    await MaintenanceReferences.CodesAsync(database, FailureCodeRepository.CollectionName, clientId, null, cancellationToken), "FC-001"))))
+            .WithName("GetNextFailureCode");
+
+        group.MapGet("/options", async (string? clientId, IMongoDatabase database, CancellationToken cancellationToken) =>
+                Results.Ok(new FailureCodeOptionsResponse(
+                    MaintenanceChoices.FailureCategories,
+                    FailureCodeSeverities.All,
+                    MaintenanceChoices.DetectionMethods,
+                    [MasterDataStatuses.Active, MasterDataStatuses.Inactive],
+                    await MaintenanceReferences.InUseValuesAsync(database, FailureCodeRepository.CollectionName, "category", clientId, cancellationToken))))
+            .WithName("GetFailureCodeOptions");
 
         group.MapGet("/{id}", GetFailureCodeByIdAsync)
             .WithName("GetFailureCodeById");
@@ -87,6 +103,7 @@ public static class FailureCodeEndpoints
     private static async Task<IResult> CreateFailureCodeAsync(
         CreateFailureCodeRequest request,
         IFailureCodeRepository repository,
+        [AsParameters] MaintenanceLookups lookups,
         IEventLogger eventLogger,
         CancellationToken cancellationToken)
     {
@@ -110,6 +127,13 @@ public static class FailureCodeEndpoints
                 new { message = $"A failure code with code '{failureCode.Code}' already exists." });
         }
 
+        var referenceError = await MaintenanceLookups.ResolveClassificationAsync(failureCode, lookups, cancellationToken);
+
+        if (referenceError is not null)
+        {
+            return referenceError;
+        }
+
         failureCode = await repository.CreateAsync(
             failureCode,
             cancellationToken);
@@ -130,6 +154,7 @@ public static class FailureCodeEndpoints
         string id,
         UpdateFailureCodeRequest request,
         IFailureCodeRepository repository,
+        [AsParameters] MaintenanceLookups lookups,
         IEventLogger eventLogger,
         CancellationToken cancellationToken)
     {
@@ -155,6 +180,8 @@ public static class FailureCodeEndpoints
             return Results.NotFound();
         }
 
+        var previousName = failureCode.FailureCodeName;
+
         request.ApplyTo(failureCode);
 
         var existing = await repository.GetByCodeAsync(
@@ -166,6 +193,13 @@ public static class FailureCodeEndpoints
         {
             return Results.Conflict(
                 new { message = $"A failure code with code '{failureCode.Code}' already exists." });
+        }
+
+        var referenceError = await MaintenanceLookups.ResolveClassificationAsync(failureCode, lookups, cancellationToken);
+
+        if (referenceError is not null)
+        {
+            return referenceError;
         }
 
         var updated = await repository.UpdateAsync(
@@ -217,7 +251,7 @@ public static class FailureCodeEndpoints
             return Results.NotFound();
         }
 
-        failureCode.Status = request.Status;
+        failureCode.Status = PeopleContractText.ActiveInactive(request.Status!);
         failureCode.UpdatedBy = request.UpdatedBy;
         failureCode.UpdatedAt = DateTime.UtcNow;
 

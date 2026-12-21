@@ -7,53 +7,41 @@ public static class ChartTypeValidationExtensions
     public static Dictionary<string, string[]> Validate(
         this CreateChartTypeRequest request)
     {
-        return ValidateFields(request.ChartTypeName, request.Code, request.Category);
+        return ValidateFields(request.ChartTypeName, request.Code, request.Category, request.Description, request.IconUrl, request.PreviewIcon, request.Status);
     }
 
     public static Dictionary<string, string[]> Validate(
         this UpdateChartTypeRequest request)
     {
-        return ValidateFields(request.ChartTypeName, request.Code, request.Category);
+        return ValidateFields(request.ChartTypeName, request.Code, request.Category, request.Description, request.IconUrl, request.PreviewIcon, request.Status);
     }
 
     public static Dictionary<string, string[]> Validate(
         this UpdateChartTypeStatusRequest request)
     {
         var errors = new Dictionary<string, string[]>();
-
-        if (string.IsNullOrWhiteSpace(request.Status))
-        {
-            errors["Status"] =
-                ["Status is required"];
-        }
-
+        AssetMasterSectionValidation.Status(errors, request.Status, required: true);
         return errors;
     }
 
     private static Dictionary<string, string[]> ValidateFields(
-        string? chartTypeName,
+        string? name,
         string? code,
-        string? category)
+        string? category,
+        string? description,
+        string? iconUrl,
+        string? previewIcon,
+        string? status)
     {
         var errors = new Dictionary<string, string[]>();
 
-        if (string.IsNullOrWhiteSpace(chartTypeName))
-        {
-            errors["ChartTypeName"] =
-                ["ChartTypeName is required"];
-        }
-
-        if (string.IsNullOrWhiteSpace(code))
-        {
-            errors["Code"] =
-                ["Code is required"];
-        }
-
-        if (string.IsNullOrWhiteSpace(category))
-        {
-            errors["Category"] =
-                ["Category is required"];
-        }
+        AssetMasterSectionValidation.Required(errors, "ChartTypeName", name, "Chart type name", AssetMasterSectionValidation.NameMaxLength);
+        AssetMasterSectionValidation.Required(errors, "Code", code, "Code", AssetMasterSectionValidation.CodeMaxLength);
+        AssetMasterSectionValidation.Required(errors, "Category", category, "Category", 50);
+        AssetMasterSectionValidation.Description(errors, description);
+        AssetMasterSectionValidation.Image(errors, "IconUrl", iconUrl);
+        InventoryValidation.Choice(errors, "PreviewIcon", previewIcon, ChartTypeChoices.PreviewIcons, "Built-in preview");
+        AssetMasterSectionValidation.Status(errors, status);
 
         return errors;
     }

@@ -1,5 +1,6 @@
 using MongoDB.Bson.Serialization.Attributes;
 using A360.Domain.Entities;
+using A360.MasterDataManagement.Domain.ValueObjects;
 
 namespace A360.MasterDataManagement.Domain.Entities;
 
@@ -26,4 +27,10 @@ public class Uom : BaseEntity
 
     [BsonElement("description")]
     public string? Description { get; set; }
+
+    [BsonElement("conversion")]
+    public UomConversionSettings? Conversion { get; set; }
+
+    [BsonElement("settings")]
+    public UomSettings? Settings { get; set; }
 }

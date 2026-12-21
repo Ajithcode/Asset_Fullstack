@@ -7,15 +7,87 @@ public static class ManufacturerValidationExtensions
     public static Dictionary<string, string[]> Validate(
         this CreateManufacturerRequest request)
     {
-        return ValidateFields(
+        var errors = ValidateFields(
             request.ManufacturerName, request.Code, request.Website, request.Email, request.PhoneNumber, request.Models);
+        ValidateTabs(errors, request.Country, request.Status, request.LogoUrl, request.BadgeColor, request.Address, request.Support, request.DefaultSettings);
+        return errors;
     }
 
     public static Dictionary<string, string[]> Validate(
         this UpdateManufacturerRequest request)
     {
-        return ValidateFields(
+        var errors = ValidateFields(
             request.ManufacturerName, request.Code, request.Website, request.Email, request.PhoneNumber, request.Models);
+        ValidateTabs(errors, request.Country, request.Status, request.LogoUrl, request.BadgeColor, request.Address, request.Support, request.DefaultSettings);
+        return errors;
+    }
+
+    public static Dictionary<string, string[]> Validate(
+        this DuplicateManufacturerRequest request)
+    {
+        var errors = new Dictionary<string, string[]>();
+
+        if (request.ManufacturerName?.Trim().Length > AssetMasterSectionValidation.NameMaxLength)
+        {
+            errors["ManufacturerName"] = [$"Manufacturer name cannot be longer than {AssetMasterSectionValidation.NameMaxLength} characters"];
+        }
+
+        if (request.Code?.Trim().Length > AssetMasterSectionValidation.CodeMaxLength)
+        {
+            errors["Code"] = [$"Code cannot be longer than {AssetMasterSectionValidation.CodeMaxLength} characters"];
+        }
+
+        return errors;
+    }
+
+    private static void ValidateTabs(
+        Dictionary<string, string[]> errors,
+        string? country,
+        string? status,
+        string? logoUrl,
+        string? badgeColor,
+        ManufacturerAddressDto? address,
+        ManufacturerSupportDto? support,
+        ManufacturerDefaultSettingsDto? defaults)
+    {
+        // The form marks Country as required.
+        if (string.IsNullOrWhiteSpace(country))
+        {
+            errors["Country"] = ["Country is required"];
+        }
+
+        AssetMasterSectionValidation.Status(errors, status);
+        AssetMasterSectionValidation.Image(errors, "LogoUrl", logoUrl);
+        AssetMasterSectionValidation.HexColor(errors, "BadgeColor", badgeColor, "Badge colour");
+
+        if (address is not null)
+        {
+            AssetMasterSectionValidation.Phone(errors, "Address.AlternatePhone", address.AlternatePhone);
+        }
+
+        if (support is not null)
+        {
+            AssetMasterSectionValidation.Email(errors, "Support.SupportEmail", support.SupportEmail, "Support email");
+            AssetMasterSectionValidation.Phone(errors, "Support.SupportPhone", support.SupportPhone);
+            AssetMasterSectionValidation.Url(errors, "Support.SupportPortalUrl", support.SupportPortalUrl, "Support portal");
+            AssetMasterSectionValidation.Range(errors, "Support.DefaultWarrantyMonths", support.DefaultWarrantyMonths, 0, 600, "Default warranty (months)");
+            AssetMasterSectionValidation.Range(errors, "Support.ServiceResponseHours", support.ServiceResponseHours, 0, 8760, "Service response time (hours)");
+        }
+
+        if (defaults is not null)
+        {
+            if ((defaults.AssetTypes ?? []).Any(type => type is null || string.IsNullOrWhiteSpace(type.Id)))
+            {
+                errors["DefaultSettings.AssetTypes"] = ["Every asset type needs an asset type id"];
+            }
+
+            if (!string.IsNullOrWhiteSpace(defaults.DefaultCurrency) && defaults.DefaultCurrency.Trim().Length != 3)
+            {
+                errors["DefaultSettings.DefaultCurrency"] = ["Currency must be a 3-letter code such as USD or INR"];
+            }
+
+            AssetMasterSectionValidation.Range(errors, "DefaultSettings.DefaultLeadTimeDays", defaults.DefaultLeadTimeDays, 0, 3650, "Lead time (days)");
+        }
     }
 
     public static Dictionary<string, string[]> Validate(
@@ -23,11 +95,7 @@ public static class ManufacturerValidationExtensions
     {
         var errors = new Dictionary<string, string[]>();
 
-        if (string.IsNullOrWhiteSpace(request.Status))
-        {
-            errors["Status"] =
-                ["Status is required"];
-        }
+        AssetMasterSectionValidation.Status(errors, request.Status, required: true);
 
         return errors;
     }

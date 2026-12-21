@@ -4,6 +4,7 @@ using A360.MasterDataManagement.Repository.Repositories;
 using A360.Domain.Entities;
 using A360.Repository.Activity;
 using A360.Repository.Repositories;
+using MongoDB.Driver;
 
 namespace A360.MasterDataManagement.Api.Endpoints;
 
@@ -17,6 +18,24 @@ public static class PrioritySeverityEndpoints
 
         group.MapGet("", GetPrioritySeveritiesAsync)
             .WithName("GetPrioritySeverities");
+
+        // Registered before "/{id}" so these words are not read as record ids.
+        // ?type=Priority gives PR-001 style codes, ?type=Severity SV-001.
+        group.MapGet("/next-code", async (string? type, string? clientId, IMongoDatabase database, CancellationToken cancellationToken) =>
+            {
+                var kind = PrioritySeverityTypes.Normalize(type) ?? PrioritySeverityTypes.Priority;
+                var codes = await MaintenanceReferences.CodesAsync(database, PrioritySeverityRepository.CollectionName, clientId, kind, cancellationToken);
+                return Results.Ok(new NextPrioritySeverityCodeResponse(PeopleReferences.NextNumber(codes, PrioritySeverityTypes.FirstCode(kind))));
+            })
+            .WithName("GetNextPrioritySeverityCode");
+
+        group.MapGet("/options", () => Results.Ok(new PrioritySeverityOptionsResponse(
+                PrioritySeverityTypes.All,
+                MaintenanceChoices.LevelColors,
+                MaintenanceChoices.UsageAreas,
+                MaintenanceChoices.EscalationTargets,
+                [MasterDataStatuses.Active, MasterDataStatuses.Inactive])))
+            .WithName("GetPrioritySeverityOptions");
 
         group.MapGet("/{id}", GetPrioritySeverityByIdAsync)
             .WithName("GetPrioritySeverityById");
@@ -86,6 +105,7 @@ public static class PrioritySeverityEndpoints
     private static async Task<IResult> CreatePrioritySeverityAsync(
         CreatePrioritySeverityRequest request,
         IPrioritySeverityRepository repository,
+        [AsParameters] MaintenanceLookups lookups,
         IEventLogger eventLogger,
         CancellationToken cancellationToken)
     {
@@ -109,6 +129,13 @@ public static class PrioritySeverityEndpoints
                 new { message = $"A priority/severity with code '{prioritySeverity.Code}' already exists." });
         }
 
+        var referenceError = await MaintenanceLookups.CheckTypeChangeAsync(prioritySeverity, lookups, cancellationToken);
+
+        if (referenceError is not null)
+        {
+            return referenceError;
+        }
+
         prioritySeverity = await repository.CreateAsync(
             prioritySeverity,
             cancellationToken);
@@ -120,6 +147,11 @@ public static class PrioritySeverityEndpoints
             EventAction.Created,
             cancellationToken);
 
+        if (prioritySeverity.Rules?.IsDefault == true)
+        {
+            await MaintenanceReferences.ClearOtherDefaultsAsync(lookups.Database, PrioritySeverityRepository.CollectionName, "rules.is_default", prioritySeverity.Id, prioritySeverity.ClientId, prioritySeverity.Type, cancellationToken);
+        }
+
         return Results.Created(
             $"/api/master-data/priority-severities/{prioritySeverity.Id}",
             PrioritySeverityResponse.FromEntity(prioritySeverity));
@@ -129,6 +161,7 @@ public static class PrioritySeverityEndpoints
         string id,
         UpdatePrioritySeverityRequest request,
         IPrioritySeverityRepository repository,
+        [AsParameters] MaintenanceLookups lookups,
         IEventLogger eventLogger,
         CancellationToken cancellationToken)
     {
@@ -154,6 +187,8 @@ public static class PrioritySeverityEndpoints
             return Results.NotFound();
         }
 
+        var previousName = prioritySeverity.Name;
+
         request.ApplyTo(prioritySeverity);
 
         var existing = await repository.GetByCodeAsync(
@@ -167,6 +202,13 @@ public static class PrioritySeverityEndpoints
                 new { message = $"A priority/severity with code '{prioritySeverity.Code}' already exists." });
         }
 
+        var referenceError = await MaintenanceLookups.CheckTypeChangeAsync(prioritySeverity, lookups, cancellationToken);
+
+        if (referenceError is not null)
+        {
+            return referenceError;
+        }
+
         var updated = await repository.UpdateAsync(
             id,
             prioritySeverity,
@@ -175,6 +217,16 @@ public static class PrioritySeverityEndpoints
         if (!updated)
         {
             return Results.NotFound();
+        }
+
+        if (prioritySeverity.Rules?.IsDefault == true)
+        {
+            await MaintenanceReferences.ClearOtherDefaultsAsync(lookups.Database, PrioritySeverityRepository.CollectionName, "rules.is_default", prioritySeverity.Id, prioritySeverity.ClientId, prioritySeverity.Type, cancellationToken);
+        }
+
+        if (previousName != prioritySeverity.Name)
+        {
+            await MaintenanceReferences.RenameAsync(lookups.Database, MaintenanceReferences.PriorityUses, id, prioritySeverity.Name, cancellationToken);
         }
 
         await eventLogger.LogAsync(
@@ -216,7 +268,7 @@ public static class PrioritySeverityEndpoints
             return Results.NotFound();
         }
 
-        prioritySeverity.Status = request.Status;
+        prioritySeverity.Status = PeopleContractText.ActiveInactive(request.Status!);
         prioritySeverity.UpdatedBy = request.UpdatedBy;
         prioritySeverity.UpdatedAt = DateTime.UtcNow;
 
@@ -243,6 +295,7 @@ public static class PrioritySeverityEndpoints
     private static async Task<IResult> DeletePrioritySeverityAsync(
         string id,
         IPrioritySeverityRepository repository,
+        [AsParameters] MaintenanceLookups lookups,
         IEventLogger eventLogger,
         CancellationToken cancellationToken)
     {
@@ -259,6 +312,12 @@ public static class PrioritySeverityEndpoints
         if (prioritySeverity is null)
         {
             return Results.NotFound();
+        }
+
+        if (await MaintenanceReferences.InUseAsync(lookups.Database, MaintenanceReferences.PriorityUses, id, cancellationToken))
+        {
+            return Results.Conflict(
+                new { message = "This level is the default priority of maintenance types, work types or failure codes. Change them first, or set it to Inactive." });
         }
 
         var deleted = await repository.DeleteAsync(

@@ -1,13 +1,20 @@
+using A360.MasterDataManagement.Domain.ValueObjects;
 using SystemUserEntity = A360.MasterDataManagement.Domain.Entities.SystemUser;
 
 namespace A360.MasterDataManagement.Api.Contracts;
 
+/// <summary>
+/// Department and PrimaryRole are picked by id. AdditionalRoles are more roles picked by id; the primary role and
+/// repeats are dropped from it. On update, AdditionalRoles left out (null) keeps the saved list. Status is Active or
+/// Inactive (Active when left out on create; kept as it is when left out on update).
+/// </summary>
 public sealed record CreateSystemUserRequest(
     string? FullName,
     string? Username,
     string? Email,
     MasterDataReferenceDto? Department,
     MasterDataReferenceDto? PrimaryRole,
+    List<MasterDataReferenceDto>? AdditionalRoles,
     string? Phone,
     string? PhotoUrl,
     string? Status,
@@ -24,13 +31,14 @@ public sealed record CreateSystemUserRequest(
             Email = Email!.Trim(),
             Department = Department?.ToReference(),
             PrimaryRole = PrimaryRole?.ToReference(),
-            Phone = string.IsNullOrWhiteSpace(Phone) ? null : Phone.Trim(),
-            PhotoUrl = string.IsNullOrWhiteSpace(PhotoUrl) ? null : PhotoUrl.Trim(),
+            AdditionalRoles = SystemUserRoles.Additional(AdditionalRoles, PrimaryRole?.Id),
+            Phone = AssetMasterText.TrimOrNull(Phone),
+            PhotoUrl = AssetMasterText.TrimOrNull(PhotoUrl),
 
             CreatedBy = CreatedBy,
             ClientId = ClientId,
             TenantId = TenantId,
-            Status = string.IsNullOrWhiteSpace(Status) ? MasterDataStatuses.Active : Status,
+            Status = string.IsNullOrWhiteSpace(Status) ? MasterDataStatuses.Active : PeopleContractText.ActiveInactive(Status),
 
             CreatedAt = DateTime.UtcNow,
             IsDeleted = false
@@ -44,6 +52,7 @@ public sealed record UpdateSystemUserRequest(
     string? Email,
     MasterDataReferenceDto? Department,
     MasterDataReferenceDto? PrimaryRole,
+    List<MasterDataReferenceDto>? AdditionalRoles,
     string? Phone,
     string? PhotoUrl,
     string? Status,
@@ -56,15 +65,17 @@ public sealed record UpdateSystemUserRequest(
         user.Email = Email!.Trim();
         user.Department = Department?.ToReference();
         user.PrimaryRole = PrimaryRole?.ToReference();
-        user.Phone = string.IsNullOrWhiteSpace(Phone) ? null : Phone.Trim();
-        user.PhotoUrl = string.IsNullOrWhiteSpace(PhotoUrl) ? null : PhotoUrl.Trim();
+        user.AdditionalRoles = SystemUserRoles.Additional(
+            AdditionalRoles ?? user.AdditionalRoles.Select(MasterDataReferenceDto.FromReference).ToList(), PrimaryRole?.Id);
+        user.Phone = AssetMasterText.TrimOrNull(Phone);
+        user.PhotoUrl = AssetMasterText.TrimOrNull(PhotoUrl);
 
         user.UpdatedBy = UpdatedBy;
         user.UpdatedAt = DateTime.UtcNow;
 
         if (!string.IsNullOrWhiteSpace(Status))
         {
-            user.Status = Status;
+            user.Status = PeopleContractText.ActiveInactive(Status);
         }
     }
 }
@@ -80,6 +91,7 @@ public sealed record SystemUserResponse(
     string Email,
     MasterDataReferenceDto? Department,
     MasterDataReferenceDto? PrimaryRole,
+    List<MasterDataReferenceDto> AdditionalRoles,
     string? Phone,
     string? PhotoUrl,
     string? CreatedBy,
@@ -104,6 +116,7 @@ public sealed record SystemUserResponse(
             user.PrimaryRole is null
                 ? null
                 : MasterDataReferenceDto.FromReference(user.PrimaryRole),
+            (user.AdditionalRoles ?? []).Select(MasterDataReferenceDto.FromReference).ToList(),
             user.Phone,
             user.PhotoUrl,
             user.CreatedBy,
@@ -115,5 +128,18 @@ public sealed record SystemUserResponse(
             user.Status,
             user.IsDeleted
         );
+    }
+}
+
+public static class SystemUserRoles
+{
+    /// <summary>The additional roles as references, without the primary role, repeats or entries with no id.</summary>
+    public static List<MasterDataReference> Additional(IEnumerable<MasterDataReferenceDto>? roles, string? primaryRoleId)
+    {
+        return (roles ?? [])
+            .Where(role => role is not null && !string.IsNullOrWhiteSpace(role.Id) && role.Id.Trim() != primaryRoleId?.Trim())
+            .DistinctBy(role => role.Id!.Trim())
+            .Select(role => role.ToReference())
+            .ToList();
     }
 }

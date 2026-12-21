@@ -5,6 +5,7 @@ using A360.MasterDataManagement.Repository.Repositories;
 using A360.Domain.Entities;
 using A360.Repository.Activity;
 using A360.Repository.Repositories;
+using MongoDB.Driver;
 
 namespace A360.MasterDataManagement.Api.Endpoints;
 
@@ -21,6 +22,16 @@ public static class ItemCategoryEndpoints
 
         group.MapGet("", GetItemCategoriesAsync)
             .WithName("GetItemCategories");
+
+        // Registered before "/{id}" so these words are not read as record ids.
+        group.MapGet("/next-code", async (string? clientId, IMongoDatabase database, CancellationToken cancellationToken) =>
+                Results.Ok(new NextItemCategoryCodeResponse(PeopleReferences.NextNumber(
+                    await InventoryReferences.CodesAsync(database, ItemCategoryRepository.CollectionName, "code", clientId, cancellationToken), "CAT-001"))))
+            .WithName("GetNextItemCategoryCode");
+
+        group.MapGet("/options", () => Results.Ok(new ItemOptionsResponse(
+                InventoryChoices.Tracking, InventoryChoices.ValuationMethods, InventoryChoices.StockStates, [MasterDataStatuses.Active, MasterDataStatuses.Inactive])))
+            .WithName("GetItemCategoryOptions");
 
         group.MapGet("/{id}", GetItemCategoryByIdAsync)
             .WithName("GetItemCategoryById");
@@ -49,6 +60,7 @@ public static class ItemCategoryEndpoints
         string? parentCategoryId,
         string? clientId,
         IItemCategoryRepository repository,
+        [AsParameters] InventoryLookups lookups,
         CancellationToken cancellationToken)
     {
         var itemCategories = await repository.SearchAsync(
@@ -56,12 +68,13 @@ public static class ItemCategoryEndpoints
             cancellationToken);
 
         return Results.Ok(
-            itemCategories.Select(ItemCategoryResponse.FromEntity));
+            await InventoryReferences.CategoryResponsesAsync(itemCategories, lookups, cancellationToken));
     }
 
     private static async Task<IResult> GetItemCategoryByIdAsync(
         string id,
         IItemCategoryRepository repository,
+        [AsParameters] InventoryLookups lookups,
         IEventLogger eventLogger,
         CancellationToken cancellationToken)
     {
@@ -87,12 +100,13 @@ public static class ItemCategoryEndpoints
             EventAction.Viewed,
             cancellationToken);
 
-        return Results.Ok(ItemCategoryResponse.FromEntity(itemCategory));
+        return Results.Ok((await InventoryReferences.CategoryResponsesAsync([itemCategory], lookups, cancellationToken))[0]);
     }
 
     private static async Task<IResult> GetChildItemCategoriesAsync(
         string id,
         IItemCategoryRepository repository,
+        [AsParameters] InventoryLookups lookups,
         CancellationToken cancellationToken)
     {
         if (!MongoObjectId.IsValid(id))
@@ -106,12 +120,13 @@ public static class ItemCategoryEndpoints
             cancellationToken);
 
         return Results.Ok(
-            children.Select(ItemCategoryResponse.FromEntity));
+            await InventoryReferences.CategoryResponsesAsync(children, lookups, cancellationToken));
     }
 
     private static async Task<IResult> CreateItemCategoryAsync(
         CreateItemCategoryRequest request,
         IItemCategoryRepository repository,
+        [AsParameters] InventoryLookups lookups,
         IEventLogger eventLogger,
         CancellationToken cancellationToken)
     {
@@ -145,6 +160,13 @@ public static class ItemCategoryEndpoints
             return referenceError;
         }
 
+        var inventoryError = await InventoryReferences.ResolveCategoryAsync(itemCategory, lookups, cancellationToken);
+
+        if (inventoryError is not null)
+        {
+            return inventoryError;
+        }
+
         itemCategory = await repository.CreateAsync(
             itemCategory,
             cancellationToken);
@@ -158,13 +180,14 @@ public static class ItemCategoryEndpoints
 
         return Results.Created(
             $"/api/master-data/item-categories/{itemCategory.Id}",
-            ItemCategoryResponse.FromEntity(itemCategory));
+            (await InventoryReferences.CategoryResponsesAsync([itemCategory], lookups, cancellationToken))[0]);
     }
 
     private static async Task<IResult> UpdateItemCategoryAsync(
         string id,
         UpdateItemCategoryRequest request,
         IItemCategoryRepository repository,
+        [AsParameters] InventoryLookups lookups,
         IItemRepository items,
         IEventLogger eventLogger,
         CancellationToken cancellationToken)
@@ -216,6 +239,13 @@ public static class ItemCategoryEndpoints
             return referenceError;
         }
 
+        var inventoryError = await InventoryReferences.ResolveCategoryAsync(itemCategory, lookups, cancellationToken);
+
+        if (inventoryError is not null)
+        {
+            return inventoryError;
+        }
+
         var updated = await repository.UpdateAsync(
             id,
             itemCategory,
@@ -228,6 +258,8 @@ public static class ItemCategoryEndpoints
 
         if (previousName != itemCategory.CategoryName)
         {
+            await InventoryReferences.RenameAsync(lookups.Database, [InventoryReferences.SupplierCategoryUse], id, itemCategory.CategoryName, cancellationToken);
+
             await repository.UpdateParentCategoryNameAsync(
                 id,
                 itemCategory.CategoryName,
@@ -246,13 +278,14 @@ public static class ItemCategoryEndpoints
             EventAction.Updated,
             cancellationToken);
 
-        return Results.Ok(ItemCategoryResponse.FromEntity(itemCategory));
+        return Results.Ok((await InventoryReferences.CategoryResponsesAsync([itemCategory], lookups, cancellationToken))[0]);
     }
 
     private static async Task<IResult> UpdateItemCategoryStatusAsync(
         string id,
         UpdateItemCategoryStatusRequest request,
         IItemCategoryRepository repository,
+        [AsParameters] InventoryLookups lookups,
         IEventLogger eventLogger,
         CancellationToken cancellationToken)
     {
@@ -278,7 +311,7 @@ public static class ItemCategoryEndpoints
             return Results.NotFound();
         }
 
-        itemCategory.Status = request.Status;
+        itemCategory.Status = PeopleContractText.ActiveInactive(request.Status!);
         itemCategory.UpdatedBy = request.UpdatedBy;
         itemCategory.UpdatedAt = DateTime.UtcNow;
 
@@ -299,12 +332,13 @@ public static class ItemCategoryEndpoints
             EventAction.Updated,
             cancellationToken);
 
-        return Results.Ok(ItemCategoryResponse.FromEntity(itemCategory));
+        return Results.Ok((await InventoryReferences.CategoryResponsesAsync([itemCategory], lookups, cancellationToken))[0]);
     }
 
     private static async Task<IResult> DeleteItemCategoryAsync(
         string id,
         IItemCategoryRepository repository,
+        [AsParameters] InventoryLookups lookups,
         IItemRepository items,
         IEventLogger eventLogger,
         CancellationToken cancellationToken)
@@ -335,6 +369,9 @@ public static class ItemCategoryEndpoints
             return Results.Conflict(
                 new { message = "Items still use this category. Change or delete them first." });
         }
+
+        // Suppliers only list it as a category they supply, so it is taken off them.
+        await InventoryReferences.RemoveFromListAsync(lookups.Database, InventoryReferences.SupplierCategoryUse, id, cancellationToken);
 
         var deleted = await repository.DeleteAsync(
             id,

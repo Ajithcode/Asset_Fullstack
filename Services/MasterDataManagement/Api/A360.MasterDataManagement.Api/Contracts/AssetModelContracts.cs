@@ -14,7 +14,12 @@ public sealed record CreateAssetModelRequest(
     string? CreatedBy,
     string? ClientId,
     string? TenantId,
-    MasterDataReferenceDto? SubCategory = null)
+    MasterDataReferenceDto? SubCategory = null,
+    string? ImageUrl = null,
+    List<AssetSpecificationDto>? Specifications = null,
+    AssetLifecycleSettingsDto? LifecycleSettings = null,
+    AssetFinancialSettingsDto? Financial = null,
+    AssetDefaultSettingsDto? Defaults = null)
 {
     public AssetModelEntity ToEntity()
     {
@@ -27,7 +32,12 @@ public sealed record CreateAssetModelRequest(
             Category = Category?.ToReference(),
             SubCategory = SubCategory?.ToReference(),
             Description = string.IsNullOrWhiteSpace(Description) ? null : Description.Trim(),
-            Lifecycle = string.IsNullOrWhiteSpace(Lifecycle) ? null : Lifecycle.Trim(),
+            Lifecycle = AssetModelLifecycle.Text(Lifecycle, LifecycleSettings),
+            ImageUrl = AssetMasterText.TrimOrNull(ImageUrl),
+            Specifications = AssetSpecificationDto.ToEntities(Specifications),
+            LifecycleSettings = LifecycleSettings?.ToEntity(),
+            Financial = Financial?.ToEntity(),
+            Defaults = Defaults?.ToEntity(),
 
             CreatedBy = CreatedBy,
             ClientId = ClientId,
@@ -50,8 +60,14 @@ public sealed record UpdateAssetModelRequest(
     string? Lifecycle,
     string? Status,
     string? UpdatedBy,
-    MasterDataReferenceDto? SubCategory = null)
+    MasterDataReferenceDto? SubCategory = null,
+    string? ImageUrl = null,
+    List<AssetSpecificationDto>? Specifications = null,
+    AssetLifecycleSettingsDto? LifecycleSettings = null,
+    AssetFinancialSettingsDto? Financial = null,
+    AssetDefaultSettingsDto? Defaults = null)
 {
+    // The image, specifications and tabs are replaced only when sent (null keeps what is stored).
     public void ApplyTo(AssetModelEntity model)
     {
         model.ModelName = ModelName!.Trim();
@@ -61,7 +77,32 @@ public sealed record UpdateAssetModelRequest(
         model.Category = Category?.ToReference();
         model.SubCategory = SubCategory?.ToReference();
         model.Description = string.IsNullOrWhiteSpace(Description) ? null : Description.Trim();
-        model.Lifecycle = string.IsNullOrWhiteSpace(Lifecycle) ? null : Lifecycle.Trim();
+        model.Lifecycle = AssetModelLifecycle.Text(Lifecycle, LifecycleSettings);
+
+        if (ImageUrl is not null)
+        {
+            model.ImageUrl = AssetMasterText.TrimOrNull(ImageUrl);
+        }
+
+        if (Specifications is not null)
+        {
+            model.Specifications = AssetSpecificationDto.ToEntities(Specifications, model.Specifications);
+        }
+
+        if (LifecycleSettings is not null)
+        {
+            model.LifecycleSettings = LifecycleSettings.ToEntity();
+        }
+
+        if (Financial is not null)
+        {
+            model.Financial = Financial.ToEntity();
+        }
+
+        if (Defaults is not null)
+        {
+            model.Defaults = Defaults.ToEntity();
+        }
 
         model.UpdatedBy = UpdatedBy;
         model.UpdatedAt = DateTime.UtcNow;
@@ -94,7 +135,12 @@ public sealed record AssetModelResponse(
     string? TenantId,
     string? Status,
     bool IsDeleted,
-    MasterDataReferenceDto? SubCategory)
+    MasterDataReferenceDto? SubCategory,
+    string? ImageUrl,
+    IReadOnlyList<AssetSpecificationDto> Specifications,
+    AssetLifecycleSettingsDto? LifecycleSettings,
+    AssetFinancialSettingsDto? Financial,
+    AssetDefaultSettingsDto? Defaults)
 {
     public static AssetModelResponse FromEntity(AssetModelEntity model)
     {
@@ -123,7 +169,36 @@ public sealed record AssetModelResponse(
             model.IsDeleted,
             model.SubCategory is null
                 ? null
-                : MasterDataReferenceDto.FromReference(model.SubCategory)
+                : MasterDataReferenceDto.FromReference(model.SubCategory),
+            model.ImageUrl,
+            AssetSpecificationDto.FromEntities(model.Specifications),
+            AssetLifecycleSettingsDto.FromEntity(model.LifecycleSettings),
+            AssetFinancialSettingsDto.FromEntity(model.Financial),
+            AssetDefaultSettingsDto.FromEntity(model.Defaults)
         );
     }
+}
+
+/// <summary>Duplicate: the copy's name and code; when left out they become "Copy of …" and "…-COPY" (numbered if taken).</summary>
+public sealed record DuplicateAssetModelRequest(
+    string? ModelName,
+    string? ModelCode,
+    string? CreatedBy);
+
+/// <summary>The cards above the Asset Model list.</summary>
+public sealed record AssetModelSummaryResponse(
+    int TotalModels,
+    int Active,
+    int Inactive,
+    int Manufacturers,
+    int AssetTypes);
+
+internal static class AssetModelLifecycle
+{
+    /// <summary>
+    /// The Lifecycle (Years) column text: the useful life on the Lifecycle &amp; Maintenance tab when given,
+    /// otherwise the lifecycle sent on Basic Information.
+    /// </summary>
+    public static string? Text(string? lifecycle, AssetLifecycleSettingsDto? settings) =>
+        settings?.UsefulLifeYears is { } years ? years.ToString() : AssetMasterText.TrimOrNull(lifecycle);
 }

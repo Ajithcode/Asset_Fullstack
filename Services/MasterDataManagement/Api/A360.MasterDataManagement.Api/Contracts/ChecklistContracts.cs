@@ -2,13 +2,17 @@ using ChecklistEntity = A360.MasterDataManagement.Domain.Entities.Checklist;
 
 namespace A360.MasterDataManagement.Api.Contracts;
 
+/// <summary>
+/// ChecklistType and Category are picked from MaintenanceChoices or typed. On update, Items left out (null) are
+/// kept; send [] to clear.
+/// </summary>
 public sealed record CreateChecklistRequest(
     string? ChecklistName,
     string? Code,
     string? ChecklistType,
     string? Category,
     string? Description,
-    List<MasterDataStepDto>? Items,
+    List<ChecklistItemDto>? Items,
     string? Status,
     string? CreatedBy,
     string? ClientId,
@@ -20,15 +24,15 @@ public sealed record CreateChecklistRequest(
         {
             ChecklistName = ChecklistName!.Trim(),
             Code = Code!.Trim(),
-            ChecklistType = ChecklistType!.Trim(),
-            Category = Category!.Trim(),
-            Description = string.IsNullOrWhiteSpace(Description) ? null : Description.Trim(),
-            Items = Items?.Select(x => x.ToStep()).ToList() ?? [],
+            ChecklistType = MaintenanceChoices.MatchOrText(MaintenanceChoices.ChecklistTypes, ChecklistType)!,
+            Category = MaintenanceChoices.MatchOrText(MaintenanceChoices.ChecklistCategories, Category)!,
+            Description = AssetMasterText.TrimOrNull(Description),
+            Items = ChecklistItemDto.ToEntities(Items),
 
             CreatedBy = CreatedBy,
             ClientId = ClientId,
             TenantId = TenantId,
-            Status = string.IsNullOrWhiteSpace(Status) ? MasterDataStatuses.Active : Status,
+            Status = string.IsNullOrWhiteSpace(Status) ? MasterDataStatuses.Active : PeopleContractText.ActiveInactive(Status),
 
             CreatedAt = DateTime.UtcNow,
             IsDeleted = false
@@ -42,7 +46,7 @@ public sealed record UpdateChecklistRequest(
     string? ChecklistType,
     string? Category,
     string? Description,
-    List<MasterDataStepDto>? Items,
+    List<ChecklistItemDto>? Items,
     string? Status,
     string? UpdatedBy)
 {
@@ -50,17 +54,21 @@ public sealed record UpdateChecklistRequest(
     {
         checklist.ChecklistName = ChecklistName!.Trim();
         checklist.Code = Code!.Trim();
-        checklist.ChecklistType = ChecklistType!.Trim();
-        checklist.Category = Category!.Trim();
-        checklist.Description = string.IsNullOrWhiteSpace(Description) ? null : Description.Trim();
-        checklist.Items = Items?.Select(x => x.ToStep()).ToList() ?? [];
+        checklist.ChecklistType = MaintenanceChoices.MatchOrText(MaintenanceChoices.ChecklistTypes, ChecklistType)!;
+        checklist.Category = MaintenanceChoices.MatchOrText(MaintenanceChoices.ChecklistCategories, Category)!;
+        checklist.Description = AssetMasterText.TrimOrNull(Description);
+
+        if (Items is not null)
+        {
+            checklist.Items = ChecklistItemDto.ToEntities(Items, checklist.Items);
+        }
 
         checklist.UpdatedBy = UpdatedBy;
         checklist.UpdatedAt = DateTime.UtcNow;
 
         if (!string.IsNullOrWhiteSpace(Status))
         {
-            checklist.Status = Status;
+            checklist.Status = PeopleContractText.ActiveInactive(Status);
         }
     }
 }
@@ -69,6 +77,16 @@ public sealed record UpdateChecklistStatusRequest(
     string? Status,
     string? UpdatedBy);
 
+/// <summary>TypesInUse / CategoriesInUse feed the list filters.</summary>
+public sealed record ChecklistOptionsResponse(
+    string[] ChecklistTypes,
+    string[] Categories,
+    string[] ResponseTypes,
+    string[] Statuses,
+    IReadOnlyCollection<string> TypesInUse,
+    IReadOnlyCollection<string> CategoriesInUse);
+
+/// <summary>ItemCount is the list's Items column; Sections lists the item headings in order.</summary>
 public sealed record ChecklistResponse(
     string Id,
     string ChecklistName,
@@ -76,8 +94,10 @@ public sealed record ChecklistResponse(
     string ChecklistType,
     string Category,
     string? Description,
-    IReadOnlyList<MasterDataStepDto> Items,
+    IReadOnlyList<ChecklistItemDto> Items,
     int ItemCount,
+    int MandatoryItemCount,
+    IReadOnlyList<string> Sections,
     string? CreatedBy,
     DateTime? CreatedAt,
     string? UpdatedBy,
@@ -89,7 +109,7 @@ public sealed record ChecklistResponse(
 {
     public static ChecklistResponse FromEntity(ChecklistEntity checklist)
     {
-        var items = (checklist.Items ?? []).Select(MasterDataStepDto.FromStep).ToList();
+        var items = ChecklistItemDto.FromEntities(checklist.Items);
 
         return new ChecklistResponse(
             checklist.Id ?? string.Empty,
@@ -100,6 +120,8 @@ public sealed record ChecklistResponse(
             checklist.Description,
             items,
             items.Count,
+            items.Count(item => item.IsMandatory != false),
+            items.Select(item => item.Section).OfType<string>().Distinct(StringComparer.OrdinalIgnoreCase).ToList(),
             checklist.CreatedBy,
             checklist.CreatedAt,
             checklist.UpdatedBy,

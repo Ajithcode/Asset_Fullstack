@@ -1,3 +1,4 @@
+using A360.MasterDataManagement.Domain.Entities;
 using ManufacturerEntity = A360.MasterDataManagement.Domain.Entities.Manufacturer;
 
 namespace A360.MasterDataManagement.Api.Contracts;
@@ -17,7 +18,12 @@ public sealed record CreateManufacturerRequest(
     string? Status,
     string? CreatedBy,
     string? ClientId,
-    string? TenantId)
+    string? TenantId,
+    string? LogoUrl = null,
+    string? BadgeColor = null,
+    ManufacturerAddressDto? Address = null,
+    ManufacturerSupportDto? Support = null,
+    ManufacturerDefaultSettingsDto? DefaultSettings = null)
 {
     public ManufacturerEntity ToEntity()
     {
@@ -31,6 +37,11 @@ public sealed record CreateManufacturerRequest(
             ContactPerson = string.IsNullOrWhiteSpace(ContactPerson) ? null : ContactPerson.Trim(),
             Email = string.IsNullOrWhiteSpace(Email) ? null : Email.Trim(),
             PhoneNumber = string.IsNullOrWhiteSpace(PhoneNumber) ? null : PhoneNumber.Trim(),
+            LogoUrl = AssetMasterText.TrimOrNull(LogoUrl),
+            BadgeColor = AssetMasterText.TrimOrNull(BadgeColor)?.ToUpperInvariant(),
+            Address = Address?.ToEntity(),
+            Support = Support?.ToEntity(),
+            DefaultSettings = DefaultSettings?.ToEntity(),
 
             CreatedBy = CreatedBy,
             ClientId = ClientId,
@@ -54,8 +65,14 @@ public sealed record UpdateManufacturerRequest(
     string? PhoneNumber,
     List<MasterDataReferenceDto>? Models,
     string? Status,
-    string? UpdatedBy)
+    string? UpdatedBy,
+    string? LogoUrl = null,
+    string? BadgeColor = null,
+    ManufacturerAddressDto? Address = null,
+    ManufacturerSupportDto? Support = null,
+    ManufacturerDefaultSettingsDto? DefaultSettings = null)
 {
+    // The logo, badge colour and tabs are replaced only when sent (null keeps what is stored; "" clears the logo).
     public void ApplyTo(ManufacturerEntity manufacturer)
     {
         manufacturer.ManufacturerName = ManufacturerName!.Trim();
@@ -66,6 +83,31 @@ public sealed record UpdateManufacturerRequest(
         manufacturer.ContactPerson = string.IsNullOrWhiteSpace(ContactPerson) ? null : ContactPerson.Trim();
         manufacturer.Email = string.IsNullOrWhiteSpace(Email) ? null : Email.Trim();
         manufacturer.PhoneNumber = string.IsNullOrWhiteSpace(PhoneNumber) ? null : PhoneNumber.Trim();
+
+        if (LogoUrl is not null)
+        {
+            manufacturer.LogoUrl = AssetMasterText.TrimOrNull(LogoUrl);
+        }
+
+        if (BadgeColor is not null)
+        {
+            manufacturer.BadgeColor = AssetMasterText.TrimOrNull(BadgeColor)?.ToUpperInvariant();
+        }
+
+        if (Address is not null)
+        {
+            manufacturer.Address = Address.ToEntity();
+        }
+
+        if (Support is not null)
+        {
+            manufacturer.Support = Support.ToEntity();
+        }
+
+        if (DefaultSettings is not null)
+        {
+            manufacturer.DefaultSettings = DefaultSettings.ToEntity();
+        }
 
         manufacturer.UpdatedBy = UpdatedBy;
         manufacturer.UpdatedAt = DateTime.UtcNow;
@@ -100,11 +142,20 @@ public sealed record ManufacturerResponse(
     string? ClientId,
     string? TenantId,
     string? Status,
-    bool IsDeleted)
+    bool IsDeleted,
+    string? LogoUrl,
+    string? BadgeColor,
+    string Initials,
+    long AssetCount,
+    ManufacturerAddressDto? Address,
+    ManufacturerSupportDto? Support,
+    ManufacturerDefaultSettingsDto? DefaultSettings)
 {
+    /// <param name="assetCounts">Registered assets per manufacturer name; null leaves AssetCount at 0.</param>
     public static ManufacturerResponse FromEntity(
         ManufacturerEntity manufacturer,
-        IReadOnlyList<MasterDataReferenceDto> models)
+        IReadOnlyList<MasterDataReferenceDto> models,
+        IReadOnlyDictionary<string, long>? assetCounts = null)
     {
         return new ManufacturerResponse(
             manufacturer.Id ?? string.Empty,
@@ -125,7 +176,124 @@ public sealed record ManufacturerResponse(
             manufacturer.ClientId,
             manufacturer.TenantId,
             manufacturer.Status,
-            manufacturer.IsDeleted
+            manufacturer.IsDeleted,
+            manufacturer.LogoUrl,
+            manufacturer.BadgeColor,
+            InitialsOf(manufacturer.ManufacturerName),
+            assetCounts?.GetValueOrDefault(manufacturer.ManufacturerName ?? string.Empty) ?? 0,
+            ManufacturerAddressDto.FromEntity(manufacturer.Address),
+            ManufacturerSupportDto.FromEntity(manufacturer.Support),
+            ManufacturerDefaultSettingsDto.FromEntity(manufacturer.DefaultSettings)
         );
     }
+
+    /// <summary>The badge text: first letters of the first two words ("Altair Controls" -> "AC"), or the first letter.</summary>
+    public static string InitialsOf(string? name)
+    {
+        var words = (name ?? string.Empty).Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Where(word => char.IsLetterOrDigit(word[0]))
+            .ToList();
+
+        return words.Count switch
+        {
+            0 => "?",
+            1 => char.ToUpperInvariant(words[0][0]).ToString(),
+            _ => string.Concat(char.ToUpperInvariant(words[0][0]), char.ToUpperInvariant(words[1][0]))
+        };
+    }
 }
+
+public sealed record ManufacturerAddressDto(
+    string? ContactDesignation,
+    string? AlternatePhone,
+    string? AddressLine1,
+    string? AddressLine2,
+    string? City,
+    string? State,
+    string? PostalCode)
+{
+    public ManufacturerAddress ToEntity() => new()
+    {
+        ContactDesignation = AssetMasterText.TrimOrNull(ContactDesignation),
+        AlternatePhone = AssetMasterText.TrimOrNull(AlternatePhone),
+        AddressLine1 = AssetMasterText.TrimOrNull(AddressLine1),
+        AddressLine2 = AssetMasterText.TrimOrNull(AddressLine2),
+        City = AssetMasterText.TrimOrNull(City),
+        State = AssetMasterText.TrimOrNull(State),
+        PostalCode = AssetMasterText.TrimOrNull(PostalCode)
+    };
+
+    public static ManufacturerAddressDto? FromEntity(ManufacturerAddress? entity) =>
+        entity is null
+            ? null
+            : new(entity.ContactDesignation, entity.AlternatePhone, entity.AddressLine1, entity.AddressLine2, entity.City, entity.State, entity.PostalCode);
+}
+
+public sealed record ManufacturerSupportDto(
+    string? SupportEmail,
+    string? SupportPhone,
+    string? SupportHours,
+    string? SupportPortalUrl,
+    int? DefaultWarrantyMonths,
+    string? WarrantyTerms,
+    int? ServiceResponseHours,
+    string? AuthorizedServiceCenters)
+{
+    public ManufacturerSupport ToEntity() => new()
+    {
+        SupportEmail = AssetMasterText.TrimOrNull(SupportEmail),
+        SupportPhone = AssetMasterText.TrimOrNull(SupportPhone),
+        SupportHours = AssetMasterText.TrimOrNull(SupportHours),
+        SupportPortalUrl = AssetMasterText.TrimOrNull(SupportPortalUrl),
+        DefaultWarrantyMonths = DefaultWarrantyMonths,
+        WarrantyTerms = AssetMasterText.TrimOrNull(WarrantyTerms),
+        ServiceResponseHours = ServiceResponseHours,
+        AuthorizedServiceCenters = AssetMasterText.TrimOrNull(AuthorizedServiceCenters)
+    };
+
+    public static ManufacturerSupportDto? FromEntity(ManufacturerSupport? entity) =>
+        entity is null
+            ? null
+            : new(entity.SupportEmail, entity.SupportPhone, entity.SupportHours, entity.SupportPortalUrl,
+                entity.DefaultWarrantyMonths, entity.WarrantyTerms, entity.ServiceResponseHours, entity.AuthorizedServiceCenters);
+}
+
+public sealed record ManufacturerDefaultSettingsDto(
+    List<MasterDataReferenceDto>? AssetTypes,
+    string? DefaultCurrency,
+    int? DefaultLeadTimeDays,
+    bool Preferred,
+    bool ShowInMobile)
+{
+    public ManufacturerDefaultSettings ToEntity() => new()
+    {
+        AssetTypes = (AssetTypes ?? [])
+            .Where(type => !string.IsNullOrWhiteSpace(type?.Id))
+            .GroupBy(type => type.Id!.Trim())
+            .Select(group => group.First().ToReference())
+            .ToList(),
+        DefaultCurrency = AssetMasterText.TrimOrNull(DefaultCurrency)?.ToUpperInvariant(),
+        DefaultLeadTimeDays = DefaultLeadTimeDays,
+        Preferred = Preferred,
+        ShowInMobile = ShowInMobile
+    };
+
+    public static ManufacturerDefaultSettingsDto? FromEntity(ManufacturerDefaultSettings? entity) =>
+        entity is null
+            ? null
+            : new(entity.AssetTypes.Select(MasterDataReferenceDto.FromReference).ToList(),
+                entity.DefaultCurrency, entity.DefaultLeadTimeDays, entity.Preferred, entity.ShowInMobile);
+}
+
+/// <summary>Duplicate: the copy's name and code; when left out they become "Copy of …" and "…-COPY" (numbered if taken). Models are not copied.</summary>
+public sealed record DuplicateManufacturerRequest(
+    string? ManufacturerName,
+    string? Code,
+    string? CreatedBy);
+
+/// <summary>The cards above the Manufacturer list.</summary>
+public sealed record ManufacturerSummaryResponse(
+    int TotalManufacturers,
+    int Active,
+    int Inactive,
+    int AssetModels);

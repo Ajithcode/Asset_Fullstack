@@ -30,7 +30,10 @@ public sealed class AssetTypeRepository : MongoRepository<AssetTypeEntity>,
             var pattern = new BsonRegularExpression(Regex.Escape(filter.Search.Trim()), "i");
             filters.Add(builder.Or(
                 builder.Regex(x => x.AssetTypeName, pattern),
-                builder.Regex(x => x.Code, pattern)));
+                builder.Regex(x => x.Code, pattern),
+                builder.Regex(x => x.Category!.Name, pattern),
+                builder.Regex(x => x.AssetClass, pattern),
+                builder.Regex(x => x.Description, pattern)));
         }
 
         AddEqualsIgnoreCase(filters, x => x.Status, filter.Status);
@@ -53,6 +56,29 @@ public sealed class AssetTypeRepository : MongoRepository<AssetTypeEntity>,
             .Find(combined)
             .SortBy(x => x.AssetTypeName)
             .ToListAsync(cancellationToken);
+    }
+
+    public async Task<AssetTypeSummary> GetSummaryAsync(
+        string? clientId,
+        CancellationToken cancellationToken = default)
+    {
+        var filter = string.IsNullOrWhiteSpace(clientId)
+            ? Builders<AssetTypeEntity>.Filter.Empty
+            : Builders<AssetTypeEntity>.Filter.Eq(x => x.ClientId, clientId);
+
+        var rows = await Collection
+            .Find(filter)
+            .Project(x => new { x.Status, x.AssetClass })
+            .ToListAsync(cancellationToken);
+
+        var active = rows.Count(row => string.Equals(row.Status?.Trim(), "Active", StringComparison.OrdinalIgnoreCase));
+        var assetClasses = rows
+            .Select(row => row.AssetClass?.Trim())
+            .Where(assetClass => !string.IsNullOrEmpty(assetClass))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .Count();
+
+        return new AssetTypeSummary(rows.Count, active, rows.Count - active, assetClasses);
     }
 
     public async Task<AssetTypeEntity?> GetByCodeAsync(

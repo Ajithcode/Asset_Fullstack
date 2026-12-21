@@ -7,6 +7,9 @@ public interface IAmcVendorRepository : IMongoRepository<AmcVendorEntity>
 {
     Task<IReadOnlyCollection<AmcVendorEntity>> SearchAsync(AmcVendorFilter filter, CancellationToken cancellationToken = default);
 
+    // Every AMC vendor code in use for the client, to work out the next one.
+    Task<IReadOnlyCollection<string>> GetCodesAsync(string? clientId, CancellationToken cancellationToken = default);
+
     Task<AmcVendorEntity?> GetByCodeAsync(string code, string? clientId, CancellationToken cancellationToken = default);
 
     Task<bool> AnyWithAssetTypeAsync(string assetTypeId, CancellationToken cancellationToken = default);

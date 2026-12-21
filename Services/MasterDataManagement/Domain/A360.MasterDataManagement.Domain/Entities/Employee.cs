@@ -6,6 +6,10 @@ namespace A360.MasterDataManagement.Domain.Entities;
 
 public class Employee : BaseEntity
 {
+    // Profile photo: a link from /api/media/upload.
+    [BsonElement("photo_url")]
+    public string? PhotoUrl { get; set; }
+
     [BsonElement("employee_name")]
     public string EmployeeName { get; set; } = null!;
 
@@ -25,4 +29,19 @@ public class Employee : BaseEntity
 
     [BsonElement("phone_number")]
     public string? PhoneNumber { get; set; }
+
+    [BsonElement("employment")]
+    public EmployeeEmployment? Employment { get; set; }
+
+    [BsonElement("contact")]
+    public PersonContact? Contact { get; set; }
+
+    [BsonElement("skills")]
+    public List<PersonSkill> Skills { get; set; } = [];
+
+    [BsonElement("certifications")]
+    public List<PersonCertification> Certifications { get; set; } = [];
+
+    [BsonElement("access_settings")]
+    public EmployeeAccessSettings? AccessSettings { get; set; }
 }

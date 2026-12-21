@@ -47,6 +47,14 @@ public sealed class ShiftRepository : MongoRepository<ShiftEntity>,
             filters.Add(builder.AnyEq(x => x.WorkingDays, filter.WorkingDay));
         }
 
+        if (!string.IsNullOrWhiteSpace(filter.ShiftType))
+        {
+            var byType = builder.Regex(x => x.ShiftType, ExactIgnoreCase(filter.ShiftType));
+            filters.Add(string.Equals(filter.ShiftType.Trim(), "Regular", StringComparison.OrdinalIgnoreCase)
+                ? builder.Or(byType, builder.Eq(x => x.ShiftType, null))
+                : byType);
+        }
+
         if (!string.IsNullOrWhiteSpace(filter.ClientId))
         {
             filters.Add(builder.Eq(x => x.ClientId, filter.ClientId));
@@ -60,6 +68,21 @@ public sealed class ShiftRepository : MongoRepository<ShiftEntity>,
             .SortBy(x => x.StartTime)
             .ThenBy(x => x.ShiftName)
             .ToListAsync(cancellationToken);
+    }
+
+    public async Task ClearDefaultAsync(
+        string? clientId,
+        string exceptShiftId,
+        CancellationToken cancellationToken = default)
+    {
+        var builder = Builders<ShiftEntity>.Filter;
+
+        await Collection.UpdateManyAsync(
+            builder.Eq(x => x.ClientId, clientId)
+                & builder.Ne(x => x.Id, exceptShiftId)
+                & builder.Eq(x => x.Settings!.IsDefault, true),
+            Builders<ShiftEntity>.Update.Set(x => x.Settings!.IsDefault, false),
+            cancellationToken: cancellationToken);
     }
 
     public async Task<ShiftEntity?> GetByCodeAsync(

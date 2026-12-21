@@ -7,60 +7,39 @@ public static class PermissionValidationExtensions
     public static Dictionary<string, string[]> Validate(
         this CreatePermissionRequest request)
     {
-        return ValidateFields(request.PermissionName, request.Code, request.Module, request.Type);
+        return ValidateFields(request.PermissionName, request.Code, request.Module, request.Type, request.Description, request.Status);
     }
 
     public static Dictionary<string, string[]> Validate(
         this UpdatePermissionRequest request)
     {
-        return ValidateFields(request.PermissionName, request.Code, request.Module, request.Type);
+        return ValidateFields(request.PermissionName, request.Code, request.Module, request.Type, request.Description, request.Status);
     }
 
     public static Dictionary<string, string[]> Validate(
         this UpdatePermissionStatusRequest request)
     {
         var errors = new Dictionary<string, string[]>();
-
-        if (string.IsNullOrWhiteSpace(request.Status))
-        {
-            errors["Status"] =
-                ["Status is required"];
-        }
-
+        AssetMasterSectionValidation.Status(errors, request.Status, required: true);
         return errors;
     }
 
     private static Dictionary<string, string[]> ValidateFields(
-        string? permissionName,
+        string? name,
         string? code,
         MasterDataReferenceDto? module,
-        string? type)
+        string? type,
+        string? description,
+        string? status)
     {
         var errors = new Dictionary<string, string[]>();
 
-        if (string.IsNullOrWhiteSpace(permissionName))
-        {
-            errors["PermissionName"] =
-                ["PermissionName is required"];
-        }
-
-        if (string.IsNullOrWhiteSpace(code))
-        {
-            errors["Code"] =
-                ["Code is required"];
-        }
-
-        if (string.IsNullOrWhiteSpace(module?.Id))
-        {
-            errors["Module"] =
-                ["Module is required: pick a module by id"];
-        }
-
-        if (string.IsNullOrWhiteSpace(type))
-        {
-            errors["Type"] =
-                ["Type is required"];
-        }
+        AssetMasterSectionValidation.Required(errors, "PermissionName", name, "Permission name", AssetMasterSectionValidation.NameMaxLength);
+        AssetMasterSectionValidation.Required(errors, "Code", code, "Code", AssetMasterSectionValidation.CodeMaxLength);
+        AssetMasterSectionValidation.Reference(errors, "Module", module, "Module", required: true);
+        AssetMasterSectionValidation.Required(errors, "Type", type, "Type", 50);
+        AssetMasterSectionValidation.Description(errors, description);
+        AssetMasterSectionValidation.Status(errors, status);
 
         return errors;
     }

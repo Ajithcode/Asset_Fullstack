@@ -27,4 +27,27 @@ public class Technician : BaseEntity
 
     [BsonElement("phone_number")]
     public string? PhoneNumber { get; set; }
+
+    // Profile photo: a link from /api/media/upload.
+    [BsonElement("photo_url")]
+    public string? PhotoUrl { get; set; }
+
+    // Points at a skill in this service; PrimarySkill holds its name. Older records have the name only.
+    [BsonElement("primary_skill_id")]
+    public string? PrimarySkillId { get; set; }
+
+    [BsonElement("skills")]
+    public List<PersonSkill> Skills { get; set; } = [];
+
+    [BsonElement("certifications")]
+    public List<PersonCertification> Certifications { get; set; } = [];
+
+    [BsonElement("employment")]
+    public TechnicianEmployment? Employment { get; set; }
+
+    [BsonElement("contact")]
+    public PersonContact? Contact { get; set; }
+
+    [BsonElement("settings")]
+    public TechnicianSettings? Settings { get; set; }
 }

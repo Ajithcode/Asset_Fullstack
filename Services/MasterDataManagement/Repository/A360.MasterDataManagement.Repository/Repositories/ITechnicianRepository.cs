@@ -7,6 +7,9 @@ public interface ITechnicianRepository : IMongoRepository<TechnicianEntity>
 {
     Task<IReadOnlyCollection<TechnicianEntity>> SearchAsync(TechnicianFilter filter, CancellationToken cancellationToken = default);
 
+    // Every technician number in use for the client, to work out the next one.
+    Task<IReadOnlyCollection<string>> GetTechnicianIdsAsync(string? clientId, CancellationToken cancellationToken = default);
+
     Task<TechnicianEntity?> GetByTechnicianIdAsync(string technicianId, string? clientId, CancellationToken cancellationToken = default);
 
     Task<IReadOnlyCollection<TechnicianEntity>> GetByIdsAsync(IEnumerable<string> ids, CancellationToken cancellationToken = default);
@@ -29,4 +32,6 @@ public sealed record TechnicianFilter(
     string? Status,
     string? PrimarySkill,
     string? AssignedTeamId,
-    string? ClientId);
+    string? ClientId,
+    // A skill record id: technicians with it as primary skill or in their skills list.
+    string? SkillId = null);

@@ -5,6 +5,7 @@ using A360.MasterDataManagement.Repository.Repositories;
 using A360.Domain.Entities;
 using A360.Repository.Activity;
 using A360.Repository.Repositories;
+using MongoDB.Driver;
 
 namespace A360.MasterDataManagement.Api.Endpoints;
 
@@ -18,6 +19,10 @@ public static class TeamEndpoints
 
         group.MapGet("", GetTeamsAsync)
             .WithName("GetTeams");
+
+        // Registered before "/{id}" so the word is not read as a record id.
+        group.MapGet("/options", GetTeamOptions)
+            .WithName("GetTeamOptions");
 
         group.MapGet("/{id}", GetTeamByIdAsync)
             .WithName("GetTeamById");
@@ -74,6 +79,14 @@ public static class TeamEndpoints
             teams.Select(x => TeamResponse.FromEntity(x, ToMemberList(members[x.Id]))));
     }
 
+    // Choices for the dropdowns of the team form.
+    private static IResult GetTeamOptions()
+    {
+        return Results.Ok(new TeamOptionsResponse(
+            TeamOptions.AssignmentMethods,
+            [MasterDataStatuses.Active, MasterDataStatuses.Inactive]));
+    }
+
     private static async Task<IResult> GetTeamByIdAsync(
         string id,
         ITeamRepository repository,
@@ -111,6 +124,7 @@ public static class TeamEndpoints
         ITeamRepository repository,
         IDepartmentRepository departments,
         ITechnicianRepository technicians,
+        [AsParameters] TeamSettingLookups settingLookups,
         IEventLogger eventLogger,
         CancellationToken cancellationToken)
     {
@@ -148,6 +162,13 @@ public static class TeamEndpoints
             return referenceError;
         }
 
+        (memberIds, referenceError) = await ResolveMembersAndRolesAsync(team, memberIds, isNew: true, technicians, settingLookups, cancellationToken);
+
+        if (referenceError is not null)
+        {
+            return referenceError;
+        }
+
         team = await repository.CreateAsync(
             team,
             cancellationToken);
@@ -179,6 +200,8 @@ public static class TeamEndpoints
         ITeamRepository repository,
         IDepartmentRepository departments,
         ITechnicianRepository technicians,
+        [AsParameters] TeamSettingLookups settingLookups,
+        IMongoDatabase database,
         IEventLogger eventLogger,
         CancellationToken cancellationToken)
     {
@@ -233,6 +256,13 @@ public static class TeamEndpoints
             return referenceError;
         }
 
+        (memberIds, referenceError) = await ResolveMembersAndRolesAsync(team, memberIds, isNew: false, technicians, settingLookups, cancellationToken);
+
+        if (referenceError is not null)
+        {
+            return referenceError;
+        }
+
         var updated = await repository.UpdateAsync(
             id,
             team,
@@ -258,6 +288,9 @@ public static class TeamEndpoints
                 id,
                 team.TeamName,
                 cancellationToken);
+
+            await PeopleReferenceUsage.RenameInListAsync(database, ShiftRepository.CollectionName, "assignments.teams", null, id, team.TeamName, cancellationToken);
+            await PeopleReferenceUsage.RenameAsync(database, EmployeeRepository.CollectionName, "employment.team", id, team.TeamName, cancellationToken);
         }
 
         await eventLogger.LogAsync(
@@ -300,7 +333,7 @@ public static class TeamEndpoints
             return Results.NotFound();
         }
 
-        team.Status = request.Status;
+        team.Status = PeopleContractText.ActiveInactive(request.Status!);
         team.UpdatedBy = request.UpdatedBy;
         team.UpdatedAt = DateTime.UtcNow;
 
@@ -328,6 +361,7 @@ public static class TeamEndpoints
         string id,
         ITeamRepository repository,
         ITechnicianRepository technicians,
+        IMongoDatabase database,
         IEventLogger eventLogger,
         CancellationToken cancellationToken)
     {
@@ -346,6 +380,12 @@ public static class TeamEndpoints
             return Results.NotFound();
         }
 
+        if (await PeopleReferenceUsage.AnyAsync(database, EmployeeRepository.CollectionName, "employment.team", id, cancellationToken))
+        {
+            return Results.Conflict(
+                new { message = "Employees are still in this team. Move them to another team first." });
+        }
+
         if (await technicians.AnyWithTeamAsync(id, cancellationToken))
         {
             return Results.Conflict(
@@ -360,6 +400,8 @@ public static class TeamEndpoints
         {
             return Results.NotFound();
         }
+
+        await PeopleReferenceUsage.RemoveFromListAsync(database, ShiftRepository.CollectionName, "assignments.teams", null, id, cancellationToken);
 
         await eventLogger.LogAsync(
             "Team",
@@ -427,6 +469,78 @@ public static class TeamEndpoints
                 new { message = $"Technician '{invalid}' was not found." });
     }
 
+    /// <summary>
+    /// Makes the leader a member, checks everyone named in a role is a member, and resolves the settings'
+    /// shift, site and location. Returns the member list to save (null = keep the current members).
+    /// </summary>
+    private static async Task<(List<string>? MemberIds, IResult? Error)> ResolveMembersAndRolesAsync(
+        TeamEntity team,
+        List<string>? memberIds,
+        bool isNew,
+        ITechnicianRepository technicians,
+        TeamSettingLookups lookups,
+        CancellationToken cancellationToken)
+    {
+        // Current members are only needed when the request leaves Members out.
+        List<string>? currentIds = null;
+
+        async Task<List<string>> CurrentAsync() =>
+            currentIds ??= isNew
+                ? []
+                : (await technicians.GetByTeamsAsync([team.Id], cancellationToken)).Select(x => x.Id).ToList();
+
+        if (team.TeamLeader?.Id is { } leaderId)
+        {
+            if (memberIds is not null)
+            {
+                if (!memberIds.Contains(leaderId))
+                {
+                    memberIds.Add(leaderId);
+                }
+            }
+            else if (!(await CurrentAsync()).Contains(leaderId))
+            {
+                memberIds = [.. await CurrentAsync(), leaderId];
+            }
+        }
+
+        var finalIds = memberIds ?? await CurrentAsync();
+
+        if (team.Roles.Count > 0)
+        {
+            var names = (await technicians.GetByIdsAsync(finalIds, cancellationToken))
+                .ToDictionary(x => x.Id, x => x.TechnicianName);
+
+            foreach (var role in team.Roles)
+            {
+                foreach (var member in role.Members)
+                {
+                    if (member.Id is null || !names.TryGetValue(member.Id, out var name))
+                    {
+                        return (memberIds, Results.BadRequest(
+                            new { message = $"Technician '{(string.IsNullOrWhiteSpace(member.Name) ? member.Id : member.Name)}' in role '{role.RoleName}' is not a member of this team." }));
+                    }
+
+                    member.Name = name;
+                }
+            }
+        }
+
+        if (team.Settings is { } settings)
+        {
+            var error = await PeopleReferences.ResolveAsync(settings.Shift, "Shift", lookups.Shifts.GetByIdAsync, shift => shift.ShiftName, cancellationToken)
+                ?? await MasterDataReferenceResolver.ResolveSiteAsync(settings.Site, lookups.Sites, cancellationToken)
+                ?? await PeopleReferences.ResolveAsync(settings.Location, "Location", lookups.Locations.GetByIdAsync, location => location.LocationName, cancellationToken);
+
+            if (error is not null)
+            {
+                return (memberIds, error);
+            }
+        }
+
+        return (memberIds, null);
+    }
+
     private static async Task<TeamResponse> ToResponseAsync(
         TeamEntity team,
         ITechnicianRepository technicians,
@@ -447,3 +561,9 @@ public static class TeamEndpoints
             .ToList();
     }
 }
+
+/// <summary>The masters the team form's Settings tab picks from.</summary>
+public sealed record TeamSettingLookups(
+    IShiftRepository Shifts,
+    ISiteRepository Sites,
+    ILocationRepository Locations);

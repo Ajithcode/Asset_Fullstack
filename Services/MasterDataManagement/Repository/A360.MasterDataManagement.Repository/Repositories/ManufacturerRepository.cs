@@ -30,7 +30,10 @@ public sealed class ManufacturerRepository : MongoRepository<ManufacturerEntity>
             filters.Add(builder.Or(
                 builder.Regex(x => x.ManufacturerName, pattern),
                 builder.Regex(x => x.Code, pattern),
-                builder.Regex(x => x.ContactPerson, pattern)));
+                builder.Regex(x => x.ContactPerson, pattern),
+                builder.Regex(x => x.Country, pattern),
+                builder.Regex(x => x.Email, pattern),
+                builder.Regex(x => x.Description, pattern)));
         }
 
         if (!string.IsNullOrWhiteSpace(filter.Status))
@@ -54,6 +57,40 @@ public sealed class ManufacturerRepository : MongoRepository<ManufacturerEntity>
             .Find(combined)
             .SortBy(x => x.ManufacturerName)
             .ToListAsync(cancellationToken);
+    }
+
+    public async Task<(int Total, int Active)> CountAsync(
+        string? clientId,
+        CancellationToken cancellationToken = default)
+    {
+        var filter = string.IsNullOrWhiteSpace(clientId)
+            ? Builders<ManufacturerEntity>.Filter.Empty
+            : Builders<ManufacturerEntity>.Filter.Eq(x => x.ClientId, clientId);
+
+        var statuses = await Collection
+            .Find(filter)
+            .Project(x => x.Status)
+            .ToListAsync(cancellationToken);
+
+        return (statuses.Count, statuses.Count(status => string.Equals(status?.Trim(), "Active", StringComparison.OrdinalIgnoreCase)));
+    }
+
+    public async Task<IReadOnlyCollection<string>> IdsSupplyingAssetTypeAsync(
+        string assetTypeId,
+        CancellationToken cancellationToken = default)
+    {
+        return await Collection
+            .Find(Builders<ManufacturerEntity>.Filter.ElemMatch(
+                x => x.DefaultSettings!.AssetTypes,
+                type => type.Id == assetTypeId))
+            .Project(x => x.Id)
+            .ToListAsync(cancellationToken);
+    }
+
+    public Task<IReadOnlyDictionary<string, long>> CountRegisteredAssetsAsync(
+        CancellationToken cancellationToken = default)
+    {
+        return RegisteredAssetUsage.CountByAsync(Collection.Database, cancellationToken, RegisteredAssetUsage.ManufacturerField);
     }
 
     public async Task<ManufacturerEntity?> GetByCodeAsync(

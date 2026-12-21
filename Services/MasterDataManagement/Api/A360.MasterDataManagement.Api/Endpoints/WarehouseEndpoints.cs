@@ -5,6 +5,7 @@ using A360.MasterDataManagement.Repository.Repositories;
 using A360.Domain.Entities;
 using A360.Repository.Activity;
 using A360.Repository.Repositories;
+using MongoDB.Driver;
 
 namespace A360.MasterDataManagement.Api.Endpoints;
 
@@ -18,6 +19,15 @@ public static class WarehouseEndpoints
 
         group.MapGet("", GetWarehousesAsync)
             .WithName("GetWarehouses");
+
+        // Registered before "/{id}" so these words are not read as record ids.
+        group.MapGet("/next-code", async (string? clientId, IMongoDatabase database, CancellationToken cancellationToken) =>
+                Results.Ok(new NextWarehouseCodeResponse(PeopleReferences.NextNumber(
+                    await InventoryReferences.CodesAsync(database, WarehouseRepository.CollectionName, "code", clientId, cancellationToken), "WH-001"))))
+            .WithName("GetNextWarehouseCode");
+
+        group.MapGet("/options", () => Results.Ok(new WarehouseOptionsResponse(InventoryChoices.WarehouseTypes, [MasterDataStatuses.Active, MasterDataStatuses.Inactive])))
+            .WithName("GetWarehouseOptions");
 
         group.MapGet("/{id}", GetWarehouseByIdAsync)
             .WithName("GetWarehouseById");
@@ -95,6 +105,7 @@ public static class WarehouseEndpoints
     private static async Task<IResult> CreateWarehouseAsync(
         CreateWarehouseRequest request,
         IWarehouseRepository repository,
+        [AsParameters] InventoryLookups lookups,
         IEmployeeRepository employees,
         IStoreRepository stores,
         IEventLogger eventLogger,
@@ -130,9 +141,21 @@ public static class WarehouseEndpoints
             return referenceError;
         }
 
+        var inventoryError = await InventoryReferences.ResolveWarehouseAsync(warehouse, lookups, cancellationToken);
+
+        if (inventoryError is not null)
+        {
+            return inventoryError;
+        }
+
         warehouse = await repository.CreateAsync(
             warehouse,
             cancellationToken);
+
+        if (warehouse.Settings?.IsDefault == true)
+        {
+            await MaintenanceReferences.ClearOtherDefaultsAsync(lookups.Database, WarehouseRepository.CollectionName, "settings.is_default", warehouse.Id, warehouse.ClientId, null, cancellationToken);
+        }
 
         await eventLogger.LogAsync(
             "Warehouse",
@@ -150,6 +173,7 @@ public static class WarehouseEndpoints
         string id,
         UpdateWarehouseRequest request,
         IWarehouseRepository repository,
+        [AsParameters] InventoryLookups lookups,
         IEmployeeRepository employees,
         IStoreRepository stores,
         IBinRepository bins,
@@ -203,6 +227,13 @@ public static class WarehouseEndpoints
             return referenceError;
         }
 
+        var inventoryError = await InventoryReferences.ResolveWarehouseAsync(warehouse, lookups, cancellationToken);
+
+        if (inventoryError is not null)
+        {
+            return inventoryError;
+        }
+
         var updated = await repository.UpdateAsync(
             id,
             warehouse,
@@ -213,8 +244,15 @@ public static class WarehouseEndpoints
             return Results.NotFound();
         }
 
+        if (warehouse.Settings?.IsDefault == true)
+        {
+            await MaintenanceReferences.ClearOtherDefaultsAsync(lookups.Database, WarehouseRepository.CollectionName, "settings.is_default", warehouse.Id, warehouse.ClientId, null, cancellationToken);
+        }
+
         if (previousName != warehouse.WarehouseName)
         {
+            await InventoryReferences.RenameAsync(lookups.Database, InventoryReferences.WarehouseUses, id, warehouse.WarehouseName, cancellationToken);
+
             await stores.UpdateWarehouseNameAsync(
                 id,
                 warehouse.WarehouseName,
@@ -266,7 +304,7 @@ public static class WarehouseEndpoints
             return Results.NotFound();
         }
 
-        warehouse.Status = request.Status;
+        warehouse.Status = PeopleContractText.ActiveInactive(request.Status!);
         warehouse.UpdatedBy = request.UpdatedBy;
         warehouse.UpdatedAt = DateTime.UtcNow;
 
@@ -293,6 +331,7 @@ public static class WarehouseEndpoints
     private static async Task<IResult> DeleteWarehouseAsync(
         string id,
         IWarehouseRepository repository,
+        [AsParameters] InventoryLookups lookups,
         IStoreRepository stores,
         IBinRepository bins,
         IEventLogger eventLogger,
@@ -323,6 +362,12 @@ public static class WarehouseEndpoints
         {
             return Results.Conflict(
                 new { message = "Bins still belong to this warehouse. Delete or move them first." });
+        }
+
+        if (await InventoryReferences.InUseAsync(lookups.Database, InventoryReferences.WarehouseUses, id, cancellationToken))
+        {
+            return Results.Conflict(
+                new { message = "Items still use this warehouse as their default location. Change them first, or set the warehouse to Inactive." });
         }
 
         var deleted = await repository.DeleteAsync(

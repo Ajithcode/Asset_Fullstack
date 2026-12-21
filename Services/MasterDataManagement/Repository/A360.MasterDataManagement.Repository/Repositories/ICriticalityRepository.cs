@@ -5,6 +5,12 @@ namespace A360.MasterDataManagement.Repository.Repositories;
 
 public interface ICriticalityRepository : IMongoRepository<CriticalityEntity>
 {
+    /// <summary>All, active and default records, for the cards above the list.</summary>
+    Task<(int Total, int Active, int Defaults)> CountAsync(string? clientId, CancellationToken cancellationToken = default);
+
+    /// <summary>Registered assets (Asset service) per criticality name, case ignored.</summary>
+    Task<IReadOnlyDictionary<string, long>> CountRegisteredAssetsAsync(CancellationToken cancellationToken = default);
+
     Task<IReadOnlyCollection<CriticalityEntity>> SearchAsync(CriticalityFilter filter, CancellationToken cancellationToken = default);
 
     Task<CriticalityEntity?> GetByCodeAsync(string code, string? clientId, CancellationToken cancellationToken = default);

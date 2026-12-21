@@ -4,6 +4,7 @@ using A360.MasterDataManagement.Repository.Repositories;
 using A360.Domain.Entities;
 using A360.Repository.Activity;
 using A360.Repository.Repositories;
+using MongoDB.Driver;
 
 namespace A360.MasterDataManagement.Api.Endpoints;
 
@@ -17,6 +18,19 @@ public static class PermitTypeEndpoints
 
         group.MapGet("", GetPermitTypesAsync)
             .WithName("GetPermitTypes");
+
+        // Registered before "/{id}" so these words are not read as record ids.
+        group.MapGet("/next-code", async (string? clientId, IMongoDatabase database, CancellationToken cancellationToken) =>
+                Results.Ok(new NextComplianceCodeResponse(ComplianceReferences.NextInSeries(
+                    await InventoryReferences.CodesAsync(database, PermitTypeRepository.CollectionName, "code", clientId, cancellationToken), "PER-001"))))
+            .WithName("GetNextPermitTypeCode");
+
+        // Typed values already in use are offered after the standard ones.
+        group.MapGet("/options", async (string? clientId, IMongoDatabase database, CancellationToken cancellationToken) =>
+                Results.Ok(new PermitTypeOptionsResponse(
+                    ComplianceChoices.WithInUse(ComplianceChoices.PermitCategories, await MaintenanceReferences.InUseValuesAsync(database, PermitTypeRepository.CollectionName, "category", clientId, cancellationToken)),
+                    ComplianceChoices.ApproverRoles, ComplianceChoices.Ppe, [MasterDataStatuses.Active, MasterDataStatuses.Inactive], ComplianceChoices.DefaultPermitValidDays)))
+            .WithName("GetPermitTypeOptions");
 
         group.MapGet("/{id}", GetPermitTypeByIdAsync)
             .WithName("GetPermitTypeById");
@@ -86,6 +100,7 @@ public static class PermitTypeEndpoints
     private static async Task<IResult> CreatePermitTypeAsync(
         CreatePermitTypeRequest request,
         IPermitTypeRepository repository,
+        [AsParameters] ComplianceLookups lookups,
         IEventLogger eventLogger,
         CancellationToken cancellationToken)
     {
@@ -109,6 +124,13 @@ public static class PermitTypeEndpoints
                 new { message = $"A permit type with code '{permitType.Code}' already exists." });
         }
 
+        var complianceError = await ComplianceReferences.ResolvePermitTypeAsync(permitType, lookups, cancellationToken);
+
+        if (complianceError is not null)
+        {
+            return complianceError;
+        }
+
         permitType = await repository.CreateAsync(
             permitType,
             cancellationToken);
@@ -129,6 +151,7 @@ public static class PermitTypeEndpoints
         string id,
         UpdatePermitTypeRequest request,
         IPermitTypeRepository repository,
+        [AsParameters] ComplianceLookups lookups,
         IEventLogger eventLogger,
         CancellationToken cancellationToken)
     {
@@ -154,6 +177,8 @@ public static class PermitTypeEndpoints
             return Results.NotFound();
         }
 
+        var previousName = permitType.PermitTypeName;
+
         request.ApplyTo(permitType);
 
         var existing = await repository.GetByCodeAsync(
@@ -167,6 +192,13 @@ public static class PermitTypeEndpoints
                 new { message = $"A permit type with code '{permitType.Code}' already exists." });
         }
 
+        var complianceError = await ComplianceReferences.ResolvePermitTypeAsync(permitType, lookups, cancellationToken);
+
+        if (complianceError is not null)
+        {
+            return complianceError;
+        }
+
         var updated = await repository.UpdateAsync(
             id,
             permitType,
@@ -175,6 +207,11 @@ public static class PermitTypeEndpoints
         if (!updated)
         {
             return Results.NotFound();
+        }
+
+        if (previousName != permitType.PermitTypeName)
+        {
+            await InventoryReferences.RenameAsync(lookups.Database, [.. ComplianceReferences.PermitTypeUses], id, permitType.PermitTypeName, cancellationToken);
         }
 
         await eventLogger.LogAsync(
@@ -216,7 +253,7 @@ public static class PermitTypeEndpoints
             return Results.NotFound();
         }
 
-        permitType.Status = request.Status;
+        permitType.Status = PeopleContractText.ActiveInactive(request.Status!);
         permitType.UpdatedBy = request.UpdatedBy;
         permitType.UpdatedAt = DateTime.UtcNow;
 
@@ -243,6 +280,7 @@ public static class PermitTypeEndpoints
     private static async Task<IResult> DeletePermitTypeAsync(
         string id,
         IPermitTypeRepository repository,
+        [AsParameters] ComplianceLookups lookups,
         IEventLogger eventLogger,
         CancellationToken cancellationToken)
     {
@@ -260,6 +298,9 @@ public static class PermitTypeEndpoints
         {
             return Results.NotFound();
         }
+
+        // Other compliance records only list it, so it is taken off them.
+        await ComplianceReferences.RemoveAsync(lookups.Database, [.. ComplianceReferences.PermitTypeUses], id, cancellationToken);
 
         var deleted = await repository.DeleteAsync(
             id,

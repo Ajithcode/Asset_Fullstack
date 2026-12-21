@@ -25,5 +25,5 @@ public class TaskTemplate : BaseEntity
 
     // The tasks to carry out, in order.
     [BsonElement("tasks")]
-    public List<MasterDataStep> Tasks { get; set; } = [];
+    public List<TaskTemplateTask> Tasks { get; set; } = [];
 }

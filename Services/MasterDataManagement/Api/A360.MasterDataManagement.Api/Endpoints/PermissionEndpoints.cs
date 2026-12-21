@@ -5,6 +5,7 @@ using A360.MasterDataManagement.Repository.Repositories;
 using A360.Domain.Entities;
 using A360.Repository.Activity;
 using A360.Repository.Repositories;
+using MongoDB.Driver;
 
 namespace A360.MasterDataManagement.Api.Endpoints;
 
@@ -18,6 +19,31 @@ public static class PermissionEndpoints
 
         group.MapGet("", GetPermissionsAsync)
             .WithName("GetPermissions");
+
+        // Registered before "/{id}" so these words are not read as record ids.
+        group.MapGet("/next-code", async (string? clientId, IMongoDatabase database, CancellationToken cancellationToken) =>
+                Results.Ok(new NextPermissionCodeResponse(ComplianceReferences.NextInSeries(
+                    await InventoryReferences.CodesAsync(database, PermissionRepository.CollectionName, "code", clientId, cancellationToken),
+                    PermissionChoices.FirstCode))))
+            .WithName("GetNextPermissionCode");
+
+        // Modules: the active ones in Module Access Master, in matrix order. Types: the standard list plus typed ones in use.
+        group.MapGet("/options", async (string? clientId, IModuleAccessRepository modules, IMongoDatabase database, CancellationToken cancellationToken) =>
+            {
+                var activeModules = await modules.SearchAsync(
+                    new ModuleAccessFilter(null, MasterDataStatuses.Active, null, clientId), cancellationToken);
+                var inUse = await MaintenanceReferences.InUseValuesAsync(database, PermissionRepository.CollectionName, "type", clientId, cancellationToken);
+                var types = PermissionChoices.Types
+                    .Concat(inUse.Where(value => PeopleOptions.Match(PermissionChoices.Types, value) is null))
+                    .ToList();
+
+                return Results.Ok(new PermissionOptionsResponse(
+                    activeModules.OrderBy(module => module.SortOrder).ThenBy(module => module.ModuleName)
+                        .Select(module => new MasterDataReferenceDto(module.Id, module.ModuleName)).ToList(),
+                    types,
+                    [MasterDataStatuses.Active, MasterDataStatuses.Inactive]));
+            })
+            .WithName("GetPermissionOptions");
 
         group.MapGet("/{id}", GetPermissionByIdAsync)
             .WithName("GetPermissionById");
@@ -251,7 +277,7 @@ public static class PermissionEndpoints
             return Results.NotFound();
         }
 
-        permission.Status = request.Status;
+        permission.Status = PeopleContractText.ActiveInactive(request.Status!);
         permission.UpdatedBy = request.UpdatedBy;
         permission.UpdatedAt = DateTime.UtcNow;
 

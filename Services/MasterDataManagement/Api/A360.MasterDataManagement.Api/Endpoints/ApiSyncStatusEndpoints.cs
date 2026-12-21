@@ -4,6 +4,7 @@ using A360.MasterDataManagement.Repository.Repositories;
 using A360.Domain.Entities;
 using A360.Repository.Activity;
 using A360.Repository.Repositories;
+using MongoDB.Driver;
 
 namespace A360.MasterDataManagement.Api.Endpoints;
 
@@ -17,6 +18,17 @@ public static class ApiSyncStatusEndpoints
 
         group.MapGet("", GetApiSyncStatusesAsync)
             .WithName("GetApiSyncStatuses");
+
+        // Registered before "/{id}" so these words are not read as record ids.
+        group.MapGet("/next-code", async (string? clientId, IMongoDatabase database, CancellationToken cancellationToken) =>
+                Results.Ok(new NextApiSyncStatusCodeResponse(ComplianceReferences.NextInSeries(
+                    await InventoryReferences.CodesAsync(database, ApiSyncStatusRepository.CollectionName, "code", clientId, cancellationToken),
+                    ApiSyncStatusChoices.FirstCode))))
+            .WithName("GetNextApiSyncStatusCode");
+
+        group.MapGet("/options", () => Results.Ok(new ApiSyncStatusOptionsResponse(
+                ApiSyncStatusChoices.Colors, [MasterDataStatuses.Active, MasterDataStatuses.Inactive])))
+            .WithName("GetApiSyncStatusOptions");
 
         group.MapGet("/{id}", GetApiSyncStatusByIdAsync)
             .WithName("GetApiSyncStatusById");
@@ -49,7 +61,7 @@ public static class ApiSyncStatusEndpoints
             cancellationToken);
 
         return Results.Ok(
-            apiSyncStatuses.Select(ApiSyncStatusResponse.FromEntity));
+            apiSyncStatuses.Select(apiSyncStatus => ApiSyncStatusResponse.FromEntity(apiSyncStatus)));
     }
 
     private static async Task<IResult> GetApiSyncStatusByIdAsync(
@@ -216,7 +228,7 @@ public static class ApiSyncStatusEndpoints
             return Results.NotFound();
         }
 
-        apiSyncStatus.Status = request.Status;
+        apiSyncStatus.Status = PeopleContractText.ActiveInactive(request.Status!);
         apiSyncStatus.UpdatedBy = request.UpdatedBy;
         apiSyncStatus.UpdatedAt = DateTime.UtcNow;
 

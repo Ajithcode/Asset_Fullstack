@@ -4,6 +4,7 @@ using A360.MasterDataManagement.Repository.Repositories;
 using A360.Domain.Entities;
 using A360.Repository.Activity;
 using A360.Repository.Repositories;
+using MongoDB.Driver;
 
 namespace A360.MasterDataManagement.Api.Endpoints;
 
@@ -86,6 +87,7 @@ public static class TaskTemplateEndpoints
     private static async Task<IResult> CreateTaskTemplateAsync(
         CreateTaskTemplateRequest request,
         ITaskTemplateRepository repository,
+        [AsParameters] MaintenanceLookups lookups,
         IMaintenanceTypeRepository maintenanceTypes,
         IEventLogger eventLogger,
         CancellationToken cancellationToken)
@@ -108,6 +110,13 @@ public static class TaskTemplateEndpoints
         {
             return Results.Conflict(
                 new { message = $"A task template with code '{taskTemplate.Code}' already exists." });
+        }
+
+        var referenceError = await MaintenanceLookups.ResolveTasksAsync(taskTemplate, lookups, cancellationToken);
+
+        if (referenceError is not null)
+        {
+            return referenceError;
         }
 
         var maintenanceTypeError = await MasterDataReferenceResolver.ResolveMaintenanceTypeAsync(
@@ -140,6 +149,7 @@ public static class TaskTemplateEndpoints
         string id,
         UpdateTaskTemplateRequest request,
         ITaskTemplateRepository repository,
+        [AsParameters] MaintenanceLookups lookups,
         IMaintenanceTypeRepository maintenanceTypes,
         IEventLogger eventLogger,
         CancellationToken cancellationToken)
@@ -166,6 +176,8 @@ public static class TaskTemplateEndpoints
             return Results.NotFound();
         }
 
+        var previousName = taskTemplate.TemplateName;
+
         request.ApplyTo(taskTemplate);
 
         var existing = await repository.GetByCodeAsync(
@@ -177,6 +189,13 @@ public static class TaskTemplateEndpoints
         {
             return Results.Conflict(
                 new { message = $"A task template with code '{taskTemplate.Code}' already exists." });
+        }
+
+        var referenceError = await MaintenanceLookups.ResolveTasksAsync(taskTemplate, lookups, cancellationToken);
+
+        if (referenceError is not null)
+        {
+            return referenceError;
         }
 
         var maintenanceTypeError = await MasterDataReferenceResolver.ResolveMaintenanceTypeAsync(
@@ -197,6 +216,11 @@ public static class TaskTemplateEndpoints
         if (!updated)
         {
             return Results.NotFound();
+        }
+
+        if (previousName != taskTemplate.TemplateName)
+        {
+            await MaintenanceReferences.RenameAsync(lookups.Database, MaintenanceReferences.TaskTemplateUses, id, taskTemplate.TemplateName, cancellationToken);
         }
 
         await eventLogger.LogAsync(
@@ -238,7 +262,7 @@ public static class TaskTemplateEndpoints
             return Results.NotFound();
         }
 
-        taskTemplate.Status = request.Status;
+        taskTemplate.Status = PeopleContractText.ActiveInactive(request.Status!);
         taskTemplate.UpdatedBy = request.UpdatedBy;
         taskTemplate.UpdatedAt = DateTime.UtcNow;
 
@@ -265,6 +289,7 @@ public static class TaskTemplateEndpoints
     private static async Task<IResult> DeleteTaskTemplateAsync(
         string id,
         ITaskTemplateRepository repository,
+        [AsParameters] MaintenanceLookups lookups,
         IEventLogger eventLogger,
         CancellationToken cancellationToken)
     {
@@ -281,6 +306,12 @@ public static class TaskTemplateEndpoints
         if (taskTemplate is null)
         {
             return Results.NotFound();
+        }
+
+        if (await MaintenanceReferences.InUseAsync(lookups.Database, MaintenanceReferences.TaskTemplateUses, id, cancellationToken))
+        {
+            return Results.Conflict(
+                new { message = "Work types still use this task template as their default. Change them first, or set the template to Inactive." });
         }
 
         var deleted = await repository.DeleteAsync(

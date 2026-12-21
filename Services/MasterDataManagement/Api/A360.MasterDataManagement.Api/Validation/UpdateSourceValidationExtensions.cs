@@ -7,53 +7,37 @@ public static class UpdateSourceValidationExtensions
     public static Dictionary<string, string[]> Validate(
         this CreateUpdateSourceRequest request)
     {
-        return ValidateFields(request.SourceName, request.Code, request.Type);
+        return ValidateFields(request.SourceName, request.Code, request.Type, request.Description, request.Status);
     }
 
     public static Dictionary<string, string[]> Validate(
         this UpdateUpdateSourceRequest request)
     {
-        return ValidateFields(request.SourceName, request.Code, request.Type);
+        return ValidateFields(request.SourceName, request.Code, request.Type, request.Description, request.Status);
     }
 
     public static Dictionary<string, string[]> Validate(
         this UpdateUpdateSourceStatusRequest request)
     {
         var errors = new Dictionary<string, string[]>();
-
-        if (string.IsNullOrWhiteSpace(request.Status))
-        {
-            errors["Status"] =
-                ["Status is required"];
-        }
-
+        AssetMasterSectionValidation.Status(errors, request.Status, required: true);
         return errors;
     }
 
     private static Dictionary<string, string[]> ValidateFields(
-        string? sourceName,
+        string? name,
         string? code,
-        string? type)
+        string? type,
+        string? description,
+        string? status)
     {
         var errors = new Dictionary<string, string[]>();
 
-        if (string.IsNullOrWhiteSpace(sourceName))
-        {
-            errors["SourceName"] =
-                ["SourceName is required"];
-        }
-
-        if (string.IsNullOrWhiteSpace(code))
-        {
-            errors["Code"] =
-                ["Code is required"];
-        }
-
-        if (string.IsNullOrWhiteSpace(type))
-        {
-            errors["Type"] =
-                ["Type is required"];
-        }
+        AssetMasterSectionValidation.Required(errors, "SourceName", name, "Source name", AssetMasterSectionValidation.NameMaxLength);
+        AssetMasterSectionValidation.Required(errors, "Code", code, "Code", AssetMasterSectionValidation.CodeMaxLength);
+        AssetMasterSectionValidation.Required(errors, "Type", type, "Type", 50);
+        AssetMasterSectionValidation.Description(errors, description);
+        AssetMasterSectionValidation.Status(errors, status);
 
         return errors;
     }

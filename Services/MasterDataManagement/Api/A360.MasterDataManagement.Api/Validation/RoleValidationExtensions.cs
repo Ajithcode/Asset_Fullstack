@@ -10,6 +10,7 @@ public static class RoleValidationExtensions
     {
         var errors = ValidateFields(request.RoleName, request.Code, request.Permissions, request.ModuleAccess);
         ValidateAccess(errors, request.ModulePermissions, request.DataScope, request.Locations, request.Departments, request.ApprovalLimit);
+        ValidateText(errors, request.Type, request.Description, request.Status);
         return errors;
     }
 
@@ -18,6 +19,7 @@ public static class RoleValidationExtensions
     {
         var errors = ValidateFields(request.RoleName, request.Code, request.Permissions, request.ModuleAccess);
         ValidateAccess(errors, request.ModulePermissions, request.DataScope, request.Locations, request.Departments, request.ApprovalLimit);
+        ValidateText(errors, request.Type, request.Description, request.Status);
         return errors;
     }
 
@@ -41,12 +43,7 @@ public static class RoleValidationExtensions
         this UpdateRoleStatusRequest request)
     {
         var errors = new Dictionary<string, string[]>();
-
-        if (string.IsNullOrWhiteSpace(request.Status))
-        {
-            errors["Status"] =
-                ["Status is required"];
-        }
+        AssetMasterSectionValidation.Status(errors, request.Status, required: true);
 
         return errors;
     }
@@ -59,17 +56,8 @@ public static class RoleValidationExtensions
     {
         var errors = new Dictionary<string, string[]>();
 
-        if (string.IsNullOrWhiteSpace(roleName))
-        {
-            errors["RoleName"] =
-                ["RoleName is required"];
-        }
-
-        if (string.IsNullOrWhiteSpace(code))
-        {
-            errors["Code"] =
-                ["Code is required"];
-        }
+        AssetMasterSectionValidation.Required(errors, "RoleName", roleName, "Role name", AssetMasterSectionValidation.NameMaxLength);
+        AssetMasterSectionValidation.Required(errors, "Code", code, "Code", AssetMasterSectionValidation.CodeMaxLength);
 
         if (permissions is not null)
         {
@@ -102,7 +90,14 @@ public static class RoleValidationExtensions
         return errors;
     }
 
-    // Type is optional and defaults to "Custom Role".
+    private static void ValidateText(Dictionary<string, string[]> errors, string? type, string? description, string? status)
+    {
+        PeopleValidation.MaxLength(errors, "Type", type, "Type", 50);
+        AssetMasterSectionValidation.Description(errors, description);
+        AssetMasterSectionValidation.Status(errors, status);
+    }
+
+    // Type is optional and defaults to "Business".
     private static void ValidateAccess(
         Dictionary<string, string[]> errors,
         List<RoleModulePermissionDto>? modulePermissions,

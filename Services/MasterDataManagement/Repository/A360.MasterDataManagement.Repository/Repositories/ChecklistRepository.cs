@@ -29,7 +29,8 @@ public sealed class ChecklistRepository : MongoRepository<ChecklistEntity>,
             var pattern = new BsonRegularExpression(Regex.Escape(filter.Search.Trim()), "i");
             filters.Add(builder.Or(
                 builder.Regex(x => x.ChecklistName, pattern),
-                builder.Regex(x => x.Code, pattern)));
+                builder.Regex(x => x.Code, pattern),
+                builder.Regex(x => x.Category, pattern)));
         }
 
         if (!string.IsNullOrWhiteSpace(filter.Status))

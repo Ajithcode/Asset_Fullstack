@@ -18,4 +18,10 @@ public class ItemCategory : BaseEntity
 
     [BsonElement("description")]
     public string? Description { get; set; }
+
+    [BsonElement("hierarchy")]
+    public ItemCategoryHierarchy? Hierarchy { get; set; }
+
+    [BsonElement("settings")]
+    public ItemCategorySettings? Settings { get; set; }
 }

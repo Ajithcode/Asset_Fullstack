@@ -7,66 +7,71 @@ public static class TaskTemplateValidationExtensions
     public static Dictionary<string, string[]> Validate(
         this CreateTaskTemplateRequest request)
     {
-        return ValidateFields(request.TemplateName, request.Code, request.MaintenanceType, request.EstimatedDuration, request.Tasks);
+        return ValidateFields(request.TemplateName, request.Code, request.MaintenanceType, request.EstimatedDuration, request.Description, request.Status, request.Tasks);
     }
 
     public static Dictionary<string, string[]> Validate(
         this UpdateTaskTemplateRequest request)
     {
-        return ValidateFields(request.TemplateName, request.Code, request.MaintenanceType, request.EstimatedDuration, request.Tasks);
+        return ValidateFields(request.TemplateName, request.Code, request.MaintenanceType, request.EstimatedDuration, request.Description, request.Status, request.Tasks);
     }
 
     public static Dictionary<string, string[]> Validate(
         this UpdateTaskTemplateStatusRequest request)
     {
         var errors = new Dictionary<string, string[]>();
-
-        if (string.IsNullOrWhiteSpace(request.Status))
-        {
-            errors["Status"] =
-                ["Status is required"];
-        }
-
+        AssetMasterSectionValidation.Status(errors, request.Status, required: true);
         return errors;
     }
 
     private static Dictionary<string, string[]> ValidateFields(
-        string? templateName,
+        string? name,
         string? code,
         MasterDataReferenceDto? maintenanceType,
         double? estimatedDuration,
-        List<MasterDataStepDto>? tasks)
+        string? description,
+        string? status,
+        List<TaskTemplateTaskDto>? tasks)
     {
         var errors = new Dictionary<string, string[]>();
 
-        if (string.IsNullOrWhiteSpace(templateName))
-        {
-            errors["TemplateName"] =
-                ["TemplateName is required"];
-        }
+        AssetMasterSectionValidation.Required(errors, "TemplateName", name, "Template name", AssetMasterSectionValidation.NameMaxLength);
+        AssetMasterSectionValidation.Required(errors, "Code", code, "Code", AssetMasterSectionValidation.CodeMaxLength);
+        AssetMasterSectionValidation.Reference(errors, "MaintenanceType", maintenanceType, "Maintenance type", required: true);
+        AssetMasterSectionValidation.Range(errors, "EstimatedDuration", estimatedDuration, 0, 1000, "Estimated duration (hours)");
+        AssetMasterSectionValidation.Description(errors, description);
+        AssetMasterSectionValidation.Status(errors, status);
 
-        if (string.IsNullOrWhiteSpace(code))
+        // Tasks
+        if (tasks is not null)
         {
-            errors["Code"] =
-                ["Code is required"];
-        }
+            if (tasks.Count > MaintenanceValidation.MaxSteps)
+            {
+                errors["Tasks"] = [$"A template can have at most {MaintenanceValidation.MaxSteps} tasks"];
+            }
 
-        if (string.IsNullOrWhiteSpace(maintenanceType?.Id))
-        {
-            errors["MaintenanceType"] =
-                ["MaintenanceType is required: pick a maintenance type by id"];
-        }
+            for (var i = 0; i < tasks.Count && i < MaintenanceValidation.MaxSteps; i++)
+            {
+                var task = tasks[i];
+                var prefix = $"Tasks[{i}]";
 
-        if (estimatedDuration < 0)
-        {
-            errors["EstimatedDuration"] =
-                ["EstimatedDuration cannot be negative"];
-        }
+                if (task is null || string.IsNullOrWhiteSpace(task.Name))
+                {
+                    errors[$"{prefix}.Name"] = ["Every task needs a name"];
+                    continue;
+                }
 
-        if (tasks?.Any(x => x is null || string.IsNullOrWhiteSpace(x.Name)) == true)
-        {
-            errors["Tasks"] =
-                ["Every entry in Tasks needs a name"];
+                PeopleValidation.MaxLength(errors, $"{prefix}.Name", task.Name, "Task name", 200);
+                PeopleValidation.MaxLength(errors, $"{prefix}.Description", task.Description, "Description", 1000);
+                PeopleValidation.MaxLength(errors, $"{prefix}.SafetyNote", task.SafetyNote, "Safety note", 1000);
+                AssetMasterSectionValidation.Reference(errors, $"{prefix}.RequiredSkill", task.RequiredSkill, "Skill", required: false);
+                AssetMasterSectionValidation.Reference(errors, $"{prefix}.Checklist", task.Checklist, "Checklist", required: false);
+
+                if (task.EstimatedMinutes is < 0 or > 10080)
+                {
+                    errors[$"{prefix}.EstimatedMinutes"] = ["Estimated minutes must be between 0 and 10080 (one week)"];
+                }
+            }
         }
 
         return errors;

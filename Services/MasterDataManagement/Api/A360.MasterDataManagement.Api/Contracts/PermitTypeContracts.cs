@@ -9,6 +9,7 @@ public sealed record CreatePermitTypeRequest(
     int? ValidTillDays,
     string? Description,
     string? Status,
+    PermitTypeWorkflowDto? Workflow,
     string? CreatedBy,
     string? ClientId,
     string? TenantId)
@@ -19,14 +20,15 @@ public sealed record CreatePermitTypeRequest(
         {
             PermitTypeName = PermitTypeName!.Trim(),
             Code = Code!.Trim(),
-            Category = Category!.Trim(),
-            ValidTillDays = ValidTillDays,
+            Category = MaintenanceChoices.MatchOrText(ComplianceChoices.PermitCategories, Category)!,
+            ValidTillDays = ValidTillDays ?? ComplianceChoices.DefaultPermitValidDays,
             Description = string.IsNullOrWhiteSpace(Description) ? null : Description.Trim(),
+            Workflow = Workflow?.ToEntity(),
 
             CreatedBy = CreatedBy,
             ClientId = ClientId,
             TenantId = TenantId,
-            Status = string.IsNullOrWhiteSpace(Status) ? MasterDataStatuses.Active : Status,
+            Status = string.IsNullOrWhiteSpace(Status) ? MasterDataStatuses.Active : PeopleContractText.ActiveInactive(Status),
 
             CreatedAt = DateTime.UtcNow,
             IsDeleted = false
@@ -41,22 +43,28 @@ public sealed record UpdatePermitTypeRequest(
     int? ValidTillDays,
     string? Description,
     string? Status,
+    PermitTypeWorkflowDto? Workflow,
     string? UpdatedBy)
 {
     public void ApplyTo(PermitTypeEntity permitType)
     {
         permitType.PermitTypeName = PermitTypeName!.Trim();
         permitType.Code = Code!.Trim();
-        permitType.Category = Category!.Trim();
+        permitType.Category = MaintenanceChoices.MatchOrText(ComplianceChoices.PermitCategories, Category)!;
         permitType.ValidTillDays = ValidTillDays;
         permitType.Description = string.IsNullOrWhiteSpace(Description) ? null : Description.Trim();
+
+        if (Workflow is not null)
+        {
+            permitType.Workflow = Workflow.ToEntity();
+        }
 
         permitType.UpdatedBy = UpdatedBy;
         permitType.UpdatedAt = DateTime.UtcNow;
 
         if (!string.IsNullOrWhiteSpace(Status))
         {
-            permitType.Status = Status;
+            permitType.Status = PeopleContractText.ActiveInactive(Status);
         }
     }
 }
@@ -72,6 +80,7 @@ public sealed record PermitTypeResponse(
     string Category,
     int? ValidTillDays,
     string? Description,
+    PermitTypeWorkflowDto? Workflow,
     string? CreatedBy,
     DateTime? CreatedAt,
     string? UpdatedBy,
@@ -90,6 +99,7 @@ public sealed record PermitTypeResponse(
             permitType.Category ?? string.Empty,
             permitType.ValidTillDays,
             permitType.Description,
+            PermitTypeWorkflowDto.FromEntity(permitType.Workflow),
             permitType.CreatedBy,
             permitType.CreatedAt,
             permitType.UpdatedBy,

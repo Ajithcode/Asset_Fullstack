@@ -24,6 +24,10 @@ public class SystemUser : BaseEntity
     [BsonElement("primary_role")]
     public MasterDataReference? PrimaryRole { get; set; }
 
+    // Other roles in this service the user also holds (Roles & Access tab); never repeats the primary role.
+    [BsonElement("additional_roles")]
+    public List<MasterDataReference> AdditionalRoles { get; set; } = [];
+
     [BsonElement("phone")]
     public string? Phone { get; set; }
 

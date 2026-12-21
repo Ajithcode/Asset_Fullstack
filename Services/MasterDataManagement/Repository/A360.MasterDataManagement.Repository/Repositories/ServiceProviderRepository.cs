@@ -30,7 +30,9 @@ public sealed class ServiceProviderRepository : MongoRepository<ServiceProviderE
             filters.Add(builder.Or(
                 builder.Regex(x => x.ServiceProviderName, pattern),
                 builder.Regex(x => x.Code, pattern),
-                builder.Regex(x => x.PrimaryContact, pattern)));
+                builder.Regex(x => x.PrimaryContact, pattern),
+                builder.Regex(x => x.ServiceType, pattern),
+                builder.Regex(x => x.Email, pattern)));
         }
 
         if (!string.IsNullOrWhiteSpace(filter.Status))
@@ -45,7 +47,11 @@ public sealed class ServiceProviderRepository : MongoRepository<ServiceProviderE
 
         if (!string.IsNullOrWhiteSpace(filter.ServiceType))
         {
-            filters.Add(builder.Regex(x => x.ServiceType, ExactIgnoreCase(filter.ServiceType)));
+            // The main service type or one of the additional ones.
+            var serviceType = ExactIgnoreCase(filter.ServiceType);
+            filters.Add(builder.Or(
+                builder.Regex(x => x.ServiceType, serviceType),
+                builder.Regex("capabilities.additional_service_types", serviceType)));
         }
 
         if (!string.IsNullOrWhiteSpace(filter.ClientId))
@@ -59,6 +65,35 @@ public sealed class ServiceProviderRepository : MongoRepository<ServiceProviderE
             .Find(combined)
             .SortBy(x => x.ServiceProviderName)
             .ToListAsync(cancellationToken);
+    }
+
+    public async Task<IReadOnlyCollection<string>> GetCodesAsync(
+        string? clientId,
+        CancellationToken cancellationToken = default)
+    {
+        return await Collection
+            .Find(Builders<ServiceProviderEntity>.Filter.Eq(x => x.ClientId, clientId))
+            .Project(x => x.Code)
+            .ToListAsync(cancellationToken);
+    }
+
+    public async Task<IReadOnlyCollection<string>> GetDistinctInUseAsync(
+        string fieldPath,
+        string? clientId,
+        CancellationToken cancellationToken = default)
+    {
+        var values = await (await Collection.DistinctAsync<string>(
+                fieldPath,
+                Builders<ServiceProviderEntity>.Filter.Eq(x => x.ClientId, clientId),
+                cancellationToken: cancellationToken))
+            .ToListAsync(cancellationToken);
+
+        return values
+            .Where(value => !string.IsNullOrWhiteSpace(value))
+            .Select(value => value.Trim())
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .OrderBy(value => value, StringComparer.OrdinalIgnoreCase)
+            .ToList();
     }
 
     public async Task<ServiceProviderEntity?> GetByCodeAsync(

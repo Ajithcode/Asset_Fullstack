@@ -1,5 +1,6 @@
 using System.Text.RegularExpressions;
 using SystemUserEntity = A360.MasterDataManagement.Domain.Entities.SystemUser;
+using A360.MasterDataManagement.Domain.ValueObjects;
 using MongoDB.Bson;
 using MongoDB.Driver;
 using A360.Repository.Repositories;
@@ -38,9 +39,12 @@ public sealed class SystemUserRepository : MongoRepository<SystemUserEntity>,
             filters.Add(builder.Regex(x => x.Status, ExactIgnoreCase(filter.Status)));
         }
 
+        // The Role filter matches the primary role or any additional role.
         if (!string.IsNullOrWhiteSpace(filter.PrimaryRoleId))
         {
-            filters.Add(builder.Eq(x => x.PrimaryRole!.Id, filter.PrimaryRoleId));
+            filters.Add(builder.Or(
+                builder.Eq(x => x.PrimaryRole!.Id, filter.PrimaryRoleId),
+                builder.ElemMatch(x => x.AdditionalRoles, role => role.Id == filter.PrimaryRoleId)));
         }
 
         if (!string.IsNullOrWhiteSpace(filter.DepartmentId))
@@ -113,8 +117,12 @@ public sealed class SystemUserRepository : MongoRepository<SystemUserEntity>,
         string primaryRoleId,
         CancellationToken cancellationToken = default)
     {
+        var builder = Builders<SystemUserEntity>.Filter;
+
         return await Collection
-            .Find(x => x.PrimaryRole!.Id == primaryRoleId)
+            .Find(builder.Or(
+                builder.Eq(x => x.PrimaryRole!.Id, primaryRoleId),
+                builder.ElemMatch(x => x.AdditionalRoles, role => role.Id == primaryRoleId)))
             .AnyAsync(cancellationToken);
     }
 
@@ -127,19 +135,38 @@ public sealed class SystemUserRepository : MongoRepository<SystemUserEntity>,
             x => x.PrimaryRole!.Id == primaryRoleId,
             Builders<SystemUserEntity>.Update.Set(x => x.PrimaryRole!.Name, primaryRoleName),
             cancellationToken: cancellationToken);
+
+        await Collection.UpdateManyAsync(
+            Builders<SystemUserEntity>.Filter.ElemMatch(x => x.AdditionalRoles, role => role.Id == primaryRoleId),
+            Builders<SystemUserEntity>.Update.Set("additional_roles.$[role].name", primaryRoleName),
+            new UpdateOptions
+            {
+                ArrayFilters = [new BsonDocumentArrayFilterDefinition<BsonDocument>(new BsonDocument("role.id", primaryRoleId))]
+            },
+            cancellationToken);
     }
 
     public async Task<IReadOnlyDictionary<string, int>> CountByPrimaryRoleAsync(
         IEnumerable<string> primaryRoleIds,
         CancellationToken cancellationToken = default)
     {
-        var counts = await Collection
-            .Aggregate()
-            .Match(Builders<SystemUserEntity>.Filter.In(x => x.PrimaryRole!.Id, primaryRoleIds))
-            .Group(x => x.PrimaryRole!.Id, g => new { Id = g.Key, Count = g.Count() })
+        // A user counts once for each role they hold, whether as primary or additional role.
+        var ids = primaryRoleIds.ToHashSet();
+        var builder = Builders<SystemUserEntity>.Filter;
+        var users = await Collection
+            .Find(builder.Or(
+                builder.In(x => x.PrimaryRole!.Id, ids),
+                builder.ElemMatch(x => x.AdditionalRoles, Builders<MasterDataReference>.Filter.In(role => role.Id, ids))))
+            .Project(x => new { PrimaryRoleId = x.PrimaryRole!.Id, x.AdditionalRoles })
             .ToListAsync(cancellationToken);
 
-        return counts.ToDictionary(x => x.Id!, x => x.Count);
+        return users
+            .SelectMany(user => new[] { user.PrimaryRoleId }
+                .Concat((user.AdditionalRoles ?? []).Select(role => role.Id))
+                .Where(id => id is not null && ids.Contains(id))
+                .Distinct())
+            .GroupBy(id => id!)
+            .ToDictionary(group => group.Key, group => group.Count());
     }
 
     public async Task CreateIndexesAsync(

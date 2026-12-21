@@ -7,11 +7,18 @@ public interface IAssetModelRepository : IMongoRepository<AssetModelEntity>
 {
     Task<IReadOnlyCollection<AssetModelEntity>> SearchAsync(AssetModelFilter filter, CancellationToken cancellationToken = default);
 
+    /// <summary>Counts for the cards above the list: total, active, the rest (inactive), distinct manufacturers and asset types.</summary>
+    Task<AssetModelSummary> GetSummaryAsync(string? clientId, CancellationToken cancellationToken = default);
+
     Task<AssetModelEntity?> GetByModelCodeAsync(string modelCode, string? clientId, CancellationToken cancellationToken = default);
 
     Task<bool> AnyWithAssetTypeAsync(string assetTypeId, CancellationToken cancellationToken = default);
 
     Task<bool> AnyWithCategoryAsync(string categoryId, CancellationToken cancellationToken = default);
+
+    Task<long> CountWithManufacturerAsync(string? clientId, CancellationToken cancellationToken = default);
+
+    Task<IReadOnlyCollection<string>> ManufacturerIdsForAssetTypeAsync(string assetTypeId, CancellationToken cancellationToken = default);
 
     Task<bool> AnyWithManufacturerAsync(string manufacturerId, CancellationToken cancellationToken = default);
 
@@ -37,3 +44,10 @@ public sealed record AssetModelFilter(
     string? CategoryId,
     string? Lifecycle,
     string? ClientId);
+
+public sealed record AssetModelSummary(
+    int Total,
+    int Active,
+    int Inactive,
+    int Manufacturers,
+    int AssetTypes);

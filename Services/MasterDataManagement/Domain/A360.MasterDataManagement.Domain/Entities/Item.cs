@@ -37,4 +37,16 @@ public class Item : BaseEntity
     // Stock level at which the item should be reordered.
     [BsonElement("reorder_level")]
     public double? ReorderLevel { get; set; }
+
+    [BsonElement("inventory")]
+    public ItemInventory? Inventory { get; set; }
+
+    [BsonElement("financial")]
+    public ItemFinancial? Financial { get; set; }
+
+    [BsonElement("additional")]
+    public ItemAdditional? Additional { get; set; }
+
+    [BsonElement("settings")]
+    public ItemSettings? Settings { get; set; }
 }

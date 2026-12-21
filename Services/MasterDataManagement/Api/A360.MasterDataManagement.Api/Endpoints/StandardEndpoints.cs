@@ -4,6 +4,7 @@ using A360.MasterDataManagement.Repository.Repositories;
 using A360.Domain.Entities;
 using A360.Repository.Activity;
 using A360.Repository.Repositories;
+using MongoDB.Driver;
 
 namespace A360.MasterDataManagement.Api.Endpoints;
 
@@ -17,6 +18,20 @@ public static class StandardEndpoints
 
         group.MapGet("", GetStandardsAsync)
             .WithName("GetStandards");
+
+        // Registered before "/{id}" so these words are not read as record ids.
+        group.MapGet("/next-code", async (string? clientId, IMongoDatabase database, CancellationToken cancellationToken) =>
+                Results.Ok(new NextComplianceCodeResponse(ComplianceReferences.NextInSeries(
+                    await InventoryReferences.CodesAsync(database, StandardRepository.CollectionName, "code", clientId, cancellationToken), "STD-001"))))
+            .WithName("GetNextStandardCode");
+
+        // Typed values already in use are offered after the standard ones.
+        group.MapGet("/options", async (string? clientId, IMongoDatabase database, CancellationToken cancellationToken) =>
+                Results.Ok(new StandardOptionsResponse(
+                    ComplianceChoices.WithInUse(ComplianceChoices.StandardOrganizations, await MaintenanceReferences.InUseValuesAsync(database, StandardRepository.CollectionName, "organization", clientId, cancellationToken)),
+                    ComplianceChoices.WithInUse(ComplianceChoices.StandardCategories, await MaintenanceReferences.InUseValuesAsync(database, StandardRepository.CollectionName, "category", clientId, cancellationToken)),
+                    [MasterDataStatuses.Active, MasterDataStatuses.Inactive])))
+            .WithName("GetStandardOptions");
 
         group.MapGet("/{id}", GetStandardByIdAsync)
             .WithName("GetStandardById");
@@ -87,6 +102,7 @@ public static class StandardEndpoints
     private static async Task<IResult> CreateStandardAsync(
         CreateStandardRequest request,
         IStandardRepository repository,
+        [AsParameters] ComplianceLookups lookups,
         IEventLogger eventLogger,
         CancellationToken cancellationToken)
     {
@@ -110,6 +126,13 @@ public static class StandardEndpoints
                 new { message = $"A standard with code '{standard.Code}' already exists." });
         }
 
+        var complianceError = await ComplianceReferences.ResolveStandardAsync(standard, lookups, cancellationToken);
+
+        if (complianceError is not null)
+        {
+            return complianceError;
+        }
+
         standard = await repository.CreateAsync(
             standard,
             cancellationToken);
@@ -130,6 +153,7 @@ public static class StandardEndpoints
         string id,
         UpdateStandardRequest request,
         IStandardRepository repository,
+        [AsParameters] ComplianceLookups lookups,
         IEventLogger eventLogger,
         CancellationToken cancellationToken)
     {
@@ -155,6 +179,8 @@ public static class StandardEndpoints
             return Results.NotFound();
         }
 
+        var previousName = standard.StandardName;
+
         request.ApplyTo(standard);
 
         var existing = await repository.GetByCodeAsync(
@@ -168,6 +194,13 @@ public static class StandardEndpoints
                 new { message = $"A standard with code '{standard.Code}' already exists." });
         }
 
+        var complianceError = await ComplianceReferences.ResolveStandardAsync(standard, lookups, cancellationToken);
+
+        if (complianceError is not null)
+        {
+            return complianceError;
+        }
+
         var updated = await repository.UpdateAsync(
             id,
             standard,
@@ -176,6 +209,11 @@ public static class StandardEndpoints
         if (!updated)
         {
             return Results.NotFound();
+        }
+
+        if (previousName != standard.StandardName)
+        {
+            await InventoryReferences.RenameAsync(lookups.Database, [.. ComplianceReferences.StandardUses, ComplianceReferences.SupersedesUse], id, standard.StandardName, cancellationToken);
         }
 
         await eventLogger.LogAsync(
@@ -217,7 +255,7 @@ public static class StandardEndpoints
             return Results.NotFound();
         }
 
-        standard.Status = request.Status;
+        standard.Status = PeopleContractText.ActiveInactive(request.Status!);
         standard.UpdatedBy = request.UpdatedBy;
         standard.UpdatedAt = DateTime.UtcNow;
 
@@ -244,6 +282,7 @@ public static class StandardEndpoints
     private static async Task<IResult> DeleteStandardAsync(
         string id,
         IStandardRepository repository,
+        [AsParameters] ComplianceLookups lookups,
         IEventLogger eventLogger,
         CancellationToken cancellationToken)
     {
@@ -261,6 +300,9 @@ public static class StandardEndpoints
         {
             return Results.NotFound();
         }
+
+        // Other compliance records only list it, so it is taken off them.
+        await ComplianceReferences.RemoveAsync(lookups.Database, [.. ComplianceReferences.StandardUses, ComplianceReferences.SupersedesUse], id, cancellationToken);
 
         var deleted = await repository.DeleteAsync(
             id,

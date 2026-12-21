@@ -5,6 +5,7 @@ namespace A360.MasterDataManagement.Api.Contracts;
 public static class MasterDataStatuses
 {
     public const string Active = "Active";
+    public const string Inactive = "Inactive";
 }
 
 public sealed record MasterDataReferenceDto(

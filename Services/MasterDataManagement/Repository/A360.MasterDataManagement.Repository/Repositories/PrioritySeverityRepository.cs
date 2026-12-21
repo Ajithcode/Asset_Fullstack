@@ -50,7 +50,9 @@ public sealed class PrioritySeverityRepository : MongoRepository<PrioritySeverit
 
         return await Collection
             .Find(combined)
+            // Priorities first, then by level (1 = most urgent), then name.
             .SortBy(x => x.Type)
+            .ThenBy(x => x.Rules!.Level)
             .ThenBy(x => x.Name)
             .ToListAsync(cancellationToken);
     }

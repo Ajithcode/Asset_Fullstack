@@ -1,5 +1,6 @@
 using MongoDB.Bson.Serialization.Attributes;
 using A360.Domain.Entities;
+using A360.MasterDataManagement.Domain.ValueObjects;
 
 namespace A360.MasterDataManagement.Domain.Entities;
 
@@ -29,4 +30,10 @@ public class CertificationType : BaseEntity
 
     [BsonElement("description")]
     public string? Description { get; set; }
+
+    [BsonElement("requirements")]
+    public CertificationTypeRequirements? Requirements { get; set; }
+
+    [BsonElement("settings")]
+    public CertificationTypeSettings? Settings { get; set; }
 }

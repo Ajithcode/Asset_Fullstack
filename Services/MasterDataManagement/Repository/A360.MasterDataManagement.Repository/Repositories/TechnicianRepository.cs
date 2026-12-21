@@ -31,7 +31,9 @@ public sealed class TechnicianRepository : MongoRepository<TechnicianEntity>,
             filters.Add(builder.Or(
                 builder.Regex(x => x.TechnicianName, pattern),
                 builder.Regex(x => x.TechnicianId, pattern),
-                builder.Regex(x => x.Email, pattern)));
+                builder.Regex(x => x.Email, pattern),
+                builder.Regex(x => x.PrimarySkill, pattern),
+                builder.Regex(x => x.AssignedTeam!.Name, pattern)));
         }
 
         if (!string.IsNullOrWhiteSpace(filter.Status))
@@ -42,6 +44,14 @@ public sealed class TechnicianRepository : MongoRepository<TechnicianEntity>,
         if (!string.IsNullOrWhiteSpace(filter.PrimarySkill))
         {
             filters.Add(builder.Regex(x => x.PrimarySkill, ExactIgnoreCase(filter.PrimarySkill)));
+        }
+
+        // The primary skill or any listed skill.
+        if (!string.IsNullOrWhiteSpace(filter.SkillId))
+        {
+            filters.Add(builder.Or(
+                builder.Eq(x => x.PrimarySkillId, filter.SkillId),
+                builder.ElemMatch(x => x.Skills, skill => skill.Skill.Id == filter.SkillId)));
         }
 
         if (!string.IsNullOrWhiteSpace(filter.AssignedTeamId))
@@ -59,6 +69,16 @@ public sealed class TechnicianRepository : MongoRepository<TechnicianEntity>,
         return await Collection
             .Find(combined)
             .SortBy(x => x.TechnicianName)
+            .ToListAsync(cancellationToken);
+    }
+
+    public async Task<IReadOnlyCollection<string>> GetTechnicianIdsAsync(
+        string? clientId,
+        CancellationToken cancellationToken = default)
+    {
+        return await Collection
+            .Find(Builders<TechnicianEntity>.Filter.Eq(x => x.ClientId, clientId))
+            .Project(x => x.TechnicianId)
             .ToListAsync(cancellationToken);
     }
 

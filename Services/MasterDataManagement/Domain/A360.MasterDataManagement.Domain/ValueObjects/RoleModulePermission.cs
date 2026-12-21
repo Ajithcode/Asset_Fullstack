@@ -58,6 +58,15 @@ public static class RoleDataScopes
 /// <summary>Values for Role.Type.</summary>
 public static class RoleTypes
 {
+    public const string System = "System";
+    public const string Business = "Business";
+    public const string Operational = "Operational";
+    public const string ReadOnly = "Read Only";
+
+    // The Role Master form's choices. A System role cannot be deleted.
+    public static readonly string[] All = [System, Business, Operational, ReadOnly];
+
+    // Older values still found on saved roles.
     public const string SystemRole = "System Role";
     public const string CustomRole = "Custom Role";
 }

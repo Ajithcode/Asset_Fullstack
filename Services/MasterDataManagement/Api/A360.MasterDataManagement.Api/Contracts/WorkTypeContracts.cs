@@ -2,6 +2,7 @@ using WorkTypeEntity = A360.MasterDataManagement.Domain.Entities.WorkType;
 
 namespace A360.MasterDataManagement.Api.Contracts;
 
+/// <summary>EstimatedDuration is in hours (e.g. 1.5). On update, Details left out (null) is kept as it is.</summary>
 public sealed record CreateWorkTypeRequest(
     string? WorkTypeName,
     string? Code,
@@ -9,6 +10,7 @@ public sealed record CreateWorkTypeRequest(
     string? Description,
     double? EstimatedDuration,
     string? Status,
+    WorkTypeDetailsDto? Details,
     string? CreatedBy,
     string? ClientId,
     string? TenantId)
@@ -19,14 +21,15 @@ public sealed record CreateWorkTypeRequest(
         {
             WorkTypeName = WorkTypeName!.Trim(),
             Code = Code!.Trim(),
-            MaintenanceType = MaintenanceType?.ToReference(),
-            Description = string.IsNullOrWhiteSpace(Description) ? null : Description.Trim(),
+            MaintenanceType = AssetMasterText.ReferenceOrNull(MaintenanceType),
+            Description = AssetMasterText.TrimOrNull(Description),
             EstimatedDuration = EstimatedDuration,
+            Details = Details?.ToEntity(),
 
             CreatedBy = CreatedBy,
             ClientId = ClientId,
             TenantId = TenantId,
-            Status = string.IsNullOrWhiteSpace(Status) ? MasterDataStatuses.Active : Status,
+            Status = string.IsNullOrWhiteSpace(Status) ? MasterDataStatuses.Active : PeopleContractText.ActiveInactive(Status),
 
             CreatedAt = DateTime.UtcNow,
             IsDeleted = false
@@ -41,22 +44,28 @@ public sealed record UpdateWorkTypeRequest(
     string? Description,
     double? EstimatedDuration,
     string? Status,
+    WorkTypeDetailsDto? Details,
     string? UpdatedBy)
 {
     public void ApplyTo(WorkTypeEntity workType)
     {
         workType.WorkTypeName = WorkTypeName!.Trim();
         workType.Code = Code!.Trim();
-        workType.MaintenanceType = MaintenanceType?.ToReference();
-        workType.Description = string.IsNullOrWhiteSpace(Description) ? null : Description.Trim();
+        workType.MaintenanceType = AssetMasterText.ReferenceOrNull(MaintenanceType);
+        workType.Description = AssetMasterText.TrimOrNull(Description);
         workType.EstimatedDuration = EstimatedDuration;
+
+        if (Details is not null)
+        {
+            workType.Details = Details.ToEntity();
+        }
 
         workType.UpdatedBy = UpdatedBy;
         workType.UpdatedAt = DateTime.UtcNow;
 
         if (!string.IsNullOrWhiteSpace(Status))
         {
-            workType.Status = Status;
+            workType.Status = PeopleContractText.ActiveInactive(Status);
         }
     }
 }
@@ -72,6 +81,7 @@ public sealed record WorkTypeResponse(
     MasterDataReferenceDto? MaintenanceType,
     string? Description,
     double? EstimatedDuration,
+    WorkTypeDetailsDto? Details,
     string? CreatedBy,
     DateTime? CreatedAt,
     string? UpdatedBy,
@@ -87,11 +97,10 @@ public sealed record WorkTypeResponse(
             workType.Id ?? string.Empty,
             workType.WorkTypeName ?? string.Empty,
             workType.Code ?? string.Empty,
-            workType.MaintenanceType is null
-                ? null
-                : MasterDataReferenceDto.FromReference(workType.MaintenanceType),
+            AssetMasterText.ReferenceDtoOrNull(workType.MaintenanceType),
             workType.Description,
             workType.EstimatedDuration,
+            WorkTypeDetailsDto.FromEntity(workType.Details),
             workType.CreatedBy,
             workType.CreatedAt,
             workType.UpdatedBy,

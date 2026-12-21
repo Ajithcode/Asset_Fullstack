@@ -5,6 +5,7 @@ using A360.MasterDataManagement.Repository.Repositories;
 using A360.Domain.Entities;
 using A360.Repository.Activity;
 using A360.Repository.Repositories;
+using MongoDB.Driver;
 
 namespace A360.MasterDataManagement.Api.Endpoints;
 
@@ -18,6 +19,16 @@ public static class ItemEndpoints
 
         group.MapGet("", GetItemsAsync)
             .WithName("GetItems");
+
+        // Registered before "/{id}" so these words are not read as record ids.
+        group.MapGet("/next-code", async (string? clientId, IMongoDatabase database, CancellationToken cancellationToken) =>
+                Results.Ok(new NextItemCodeResponse(PeopleReferences.NextNumber(
+                    await InventoryReferences.CodesAsync(database, ItemRepository.CollectionName, "item_code", clientId, cancellationToken), "ITM-0001"))))
+            .WithName("GetNextItemCode");
+
+        group.MapGet("/options", () => Results.Ok(new ItemOptionsResponse(
+                InventoryChoices.Tracking, InventoryChoices.ValuationMethods, InventoryChoices.StockStates, [MasterDataStatuses.Active, MasterDataStatuses.Inactive])))
+            .WithName("GetItemOptions");
 
         group.MapGet("/{id}", GetItemByIdAsync)
             .WithName("GetItemById");
@@ -42,6 +53,7 @@ public static class ItemEndpoints
         string? status,
         string? categoryId,
         string? uomId,
+        string? stockState,
         string? clientId,
         IItemRepository repository,
         CancellationToken cancellationToken)
@@ -50,8 +62,13 @@ public static class ItemEndpoints
             new ItemFilter(search, status, categoryId, uomId, clientId),
             cancellationToken);
 
-        return Results.Ok(
-            items.Select(ItemResponse.FromEntity));
+        // Stock state is worked out from the numbers, so it is filtered here: In Stock, Low Stock, Reorder, Out of Stock.
+        var responses = items.Select(ItemResponse.FromEntity);
+        var wantedState = PeopleOptions.Match(InventoryChoices.StockStates, stockState);
+
+        return Results.Ok(wantedState is null
+            ? responses
+            : responses.Where(item => item.StockState == wantedState));
     }
 
     private static async Task<IResult> GetItemByIdAsync(
@@ -88,6 +105,7 @@ public static class ItemEndpoints
     private static async Task<IResult> CreateItemAsync(
         CreateItemRequest request,
         IItemRepository repository,
+        [AsParameters] InventoryLookups lookups,
         IItemCategoryRepository itemCategories,
         IUomRepository uoms,
         IEventLogger eventLogger,
@@ -124,6 +142,13 @@ public static class ItemEndpoints
             return referenceError;
         }
 
+        var inventoryError = await InventoryReferences.ResolveItemAsync(item, lookups, cancellationToken);
+
+        if (inventoryError is not null)
+        {
+            return inventoryError;
+        }
+
         item = await repository.CreateAsync(
             item,
             cancellationToken);
@@ -144,6 +169,7 @@ public static class ItemEndpoints
         string id,
         UpdateItemRequest request,
         IItemRepository repository,
+        [AsParameters] InventoryLookups lookups,
         IItemCategoryRepository itemCategories,
         IUomRepository uoms,
         IEventLogger eventLogger,
@@ -171,6 +197,8 @@ public static class ItemEndpoints
             return Results.NotFound();
         }
 
+        var previousName = item.ItemName;
+
         request.ApplyTo(item);
 
         var existing = await repository.GetByItemCodeAsync(
@@ -195,6 +223,13 @@ public static class ItemEndpoints
             return referenceError;
         }
 
+        var inventoryError = await InventoryReferences.ResolveItemAsync(item, lookups, cancellationToken);
+
+        if (inventoryError is not null)
+        {
+            return inventoryError;
+        }
+
         var updated = await repository.UpdateAsync(
             id,
             item,
@@ -203,6 +238,11 @@ public static class ItemEndpoints
         if (!updated)
         {
             return Results.NotFound();
+        }
+
+        if (previousName != item.ItemName)
+        {
+            await InventoryReferences.RenameAsync(lookups.Database, [InventoryReferences.AlternateItemUse, InventoryReferences.SupplierProductUse], id, item.ItemName, cancellationToken);
         }
 
         await eventLogger.LogAsync(
@@ -244,7 +284,7 @@ public static class ItemEndpoints
             return Results.NotFound();
         }
 
-        item.Status = request.Status;
+        item.Status = PeopleContractText.ActiveInactive(request.Status!);
         item.UpdatedBy = request.UpdatedBy;
         item.UpdatedAt = DateTime.UtcNow;
 
@@ -271,6 +311,7 @@ public static class ItemEndpoints
     private static async Task<IResult> DeleteItemAsync(
         string id,
         IItemRepository repository,
+        [AsParameters] InventoryLookups lookups,
         IEventLogger eventLogger,
         CancellationToken cancellationToken)
     {
@@ -288,6 +329,15 @@ public static class ItemEndpoints
         {
             return Results.NotFound();
         }
+
+        if (await InventoryReferences.InUseAsync(lookups.Database, [InventoryReferences.SupplierProductUse], id, cancellationToken))
+        {
+            return Results.Conflict(
+                new { message = "Suppliers still list this item among their products. Remove it there first, or set the item to Inactive." });
+        }
+
+        // Other items only list it as an alternate, so it is taken off them.
+        await InventoryReferences.RemoveFromListAsync(lookups.Database, InventoryReferences.AlternateItemUse, id, cancellationToken);
 
         var deleted = await repository.DeleteAsync(
             id,

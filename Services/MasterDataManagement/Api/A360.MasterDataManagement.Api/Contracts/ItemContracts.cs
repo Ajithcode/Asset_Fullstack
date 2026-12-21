@@ -2,6 +2,10 @@ using ItemEntity = A360.MasterDataManagement.Domain.Entities.Item;
 
 namespace A360.MasterDataManagement.Api.Contracts;
 
+/// <summary>
+/// CurrentStock and ReorderLevel sit on the Inventory tab of the form but stay top-level here.
+/// On update, a tab left out (null) is kept as it is.
+/// </summary>
 public sealed record CreateItemRequest(
     string? ItemName,
     string? ItemCode,
@@ -13,6 +17,10 @@ public sealed record CreateItemRequest(
     double? CurrentStock,
     double? ReorderLevel,
     string? Status,
+    ItemInventoryDto? Inventory,
+    ItemFinancialDto? Financial,
+    ItemAdditionalDto? Additional,
+    ItemSettingsDto? Settings,
     string? CreatedBy,
     string? ClientId,
     string? TenantId)
@@ -23,18 +31,22 @@ public sealed record CreateItemRequest(
         {
             ItemName = ItemName!.Trim(),
             ItemCode = ItemCode!.Trim(),
-            PartNumber = string.IsNullOrWhiteSpace(PartNumber) ? null : PartNumber.Trim(),
-            Category = Category?.ToReference(),
-            Uom = Uom?.ToReference(),
-            Description = string.IsNullOrWhiteSpace(Description) ? null : Description.Trim(),
-            ImageUrl = string.IsNullOrWhiteSpace(ImageUrl) ? null : ImageUrl.Trim(),
+            PartNumber = AssetMasterText.TrimOrNull(PartNumber),
+            Category = AssetMasterText.ReferenceOrNull(Category),
+            Uom = AssetMasterText.ReferenceOrNull(Uom),
+            Description = AssetMasterText.TrimOrNull(Description),
+            ImageUrl = AssetMasterText.TrimOrNull(ImageUrl),
             CurrentStock = CurrentStock,
             ReorderLevel = ReorderLevel,
+            Inventory = Inventory?.ToEntity(),
+            Financial = Financial?.ToEntity(),
+            Additional = Additional?.ToEntity(),
+            Settings = (Settings ?? new ItemSettingsDto(true, true, true, false, false, false, false, false, null)).ToEntity(),
 
             CreatedBy = CreatedBy,
             ClientId = ClientId,
             TenantId = TenantId,
-            Status = string.IsNullOrWhiteSpace(Status) ? MasterDataStatuses.Active : Status,
+            Status = string.IsNullOrWhiteSpace(Status) ? MasterDataStatuses.Active : PeopleContractText.ActiveInactive(Status),
 
             CreatedAt = DateTime.UtcNow,
             IsDeleted = false
@@ -53,26 +65,50 @@ public sealed record UpdateItemRequest(
     double? CurrentStock,
     double? ReorderLevel,
     string? Status,
+    ItemInventoryDto? Inventory,
+    ItemFinancialDto? Financial,
+    ItemAdditionalDto? Additional,
+    ItemSettingsDto? Settings,
     string? UpdatedBy)
 {
     public void ApplyTo(ItemEntity item)
     {
         item.ItemName = ItemName!.Trim();
         item.ItemCode = ItemCode!.Trim();
-        item.PartNumber = string.IsNullOrWhiteSpace(PartNumber) ? null : PartNumber.Trim();
-        item.Category = Category?.ToReference();
-        item.Uom = Uom?.ToReference();
-        item.Description = string.IsNullOrWhiteSpace(Description) ? null : Description.Trim();
-        item.ImageUrl = string.IsNullOrWhiteSpace(ImageUrl) ? null : ImageUrl.Trim();
+        item.PartNumber = AssetMasterText.TrimOrNull(PartNumber);
+        item.Category = AssetMasterText.ReferenceOrNull(Category);
+        item.Uom = AssetMasterText.ReferenceOrNull(Uom);
+        item.Description = AssetMasterText.TrimOrNull(Description);
+        item.ImageUrl = AssetMasterText.TrimOrNull(ImageUrl);
         item.CurrentStock = CurrentStock;
         item.ReorderLevel = ReorderLevel;
+
+        if (Inventory is not null)
+        {
+            item.Inventory = Inventory.ToEntity();
+        }
+
+        if (Financial is not null)
+        {
+            item.Financial = Financial.ToEntity();
+        }
+
+        if (Additional is not null)
+        {
+            item.Additional = Additional.ToEntity();
+        }
+
+        if (Settings is not null)
+        {
+            item.Settings = Settings.ToEntity();
+        }
 
         item.UpdatedBy = UpdatedBy;
         item.UpdatedAt = DateTime.UtcNow;
 
         if (!string.IsNullOrWhiteSpace(Status))
         {
-            item.Status = Status;
+            item.Status = PeopleContractText.ActiveInactive(Status);
         }
     }
 }
@@ -81,6 +117,18 @@ public sealed record UpdateItemStatusRequest(
     string? Status,
     string? UpdatedBy);
 
+public sealed record NextItemCodeResponse(string ItemCode);
+
+public sealed record ItemOptionsResponse(
+    string[] Tracking,
+    string[] ValuationMethods,
+    string[] StockStates,
+    string[] Statuses);
+
+/// <summary>
+/// StockState is In Stock / Low Stock / Reorder / Out of Stock (null when CurrentStock is not set);
+/// StockValue = CurrentStock x Financial.UnitCost.
+/// </summary>
 public sealed record ItemResponse(
     string Id,
     string ItemName,
@@ -92,6 +140,12 @@ public sealed record ItemResponse(
     string? ImageUrl,
     double? CurrentStock,
     double? ReorderLevel,
+    string? StockState,
+    decimal? StockValue,
+    ItemInventoryDto? Inventory,
+    ItemFinancialDto? Financial,
+    ItemAdditionalDto? Additional,
+    ItemSettingsDto? Settings,
     string? CreatedBy,
     DateTime? CreatedAt,
     string? UpdatedBy,
@@ -108,16 +162,18 @@ public sealed record ItemResponse(
             item.ItemName ?? string.Empty,
             item.ItemCode ?? string.Empty,
             item.PartNumber,
-            item.Category is null
-                ? null
-                : MasterDataReferenceDto.FromReference(item.Category),
-            item.Uom is null
-                ? null
-                : MasterDataReferenceDto.FromReference(item.Uom),
+            AssetMasterText.ReferenceDtoOrNull(item.Category),
+            AssetMasterText.ReferenceDtoOrNull(item.Uom),
             item.Description,
             item.ImageUrl,
             item.CurrentStock,
             item.ReorderLevel,
+            InventoryChoices.StockState(item.CurrentStock, item.ReorderLevel, item.Inventory?.MinimumStock),
+            item.CurrentStock is { } stock && item.Financial?.UnitCost is { } cost ? Math.Round((decimal)stock * cost, 2) : null,
+            ItemInventoryDto.FromEntity(item.Inventory),
+            ItemFinancialDto.FromEntity(item.Financial),
+            ItemAdditionalDto.FromEntity(item.Additional),
+            ItemSettingsDto.FromEntity(item.Settings),
             item.CreatedBy,
             item.CreatedAt,
             item.UpdatedBy,

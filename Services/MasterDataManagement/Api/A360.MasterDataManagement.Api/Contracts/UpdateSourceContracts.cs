@@ -2,6 +2,18 @@ using UpdateSourceEntity = A360.MasterDataManagement.Domain.Entities.UpdateSourc
 
 namespace A360.MasterDataManagement.Api.Contracts;
 
+// Choices of the Update Source form (Master Data > System Configuration > Update Source).
+public static class UpdateSourceChoices
+{
+    public const string FirstCode = "SRC-001";
+
+    public static readonly string[] Types = ["Manual", "Device", "External", "File", "API", "System"];
+}
+
+/// <summary>
+/// Type is one of UpdateSourceChoices.Types (matched in any case) or typed. Status is Active or Inactive
+/// (Active when left out on create; kept as it is when left out on update).
+/// </summary>
 public sealed record CreateUpdateSourceRequest(
     string? SourceName,
     string? Code,
@@ -18,13 +30,13 @@ public sealed record CreateUpdateSourceRequest(
         {
             SourceName = SourceName!.Trim(),
             Code = Code!.Trim(),
-            Type = Type!.Trim(),
-            Description = string.IsNullOrWhiteSpace(Description) ? null : Description.Trim(),
+            Type = MaintenanceChoices.MatchOrText(UpdateSourceChoices.Types, Type)!,
+            Description = AssetMasterText.TrimOrNull(Description),
 
             CreatedBy = CreatedBy,
             ClientId = ClientId,
             TenantId = TenantId,
-            Status = string.IsNullOrWhiteSpace(Status) ? MasterDataStatuses.Active : Status,
+            Status = string.IsNullOrWhiteSpace(Status) ? MasterDataStatuses.Active : PeopleContractText.ActiveInactive(Status),
 
             CreatedAt = DateTime.UtcNow,
             IsDeleted = false
@@ -44,15 +56,15 @@ public sealed record UpdateUpdateSourceRequest(
     {
         updateSource.SourceName = SourceName!.Trim();
         updateSource.Code = Code!.Trim();
-        updateSource.Type = Type!.Trim();
-        updateSource.Description = string.IsNullOrWhiteSpace(Description) ? null : Description.Trim();
+        updateSource.Type = MaintenanceChoices.MatchOrText(UpdateSourceChoices.Types, Type)!;
+        updateSource.Description = AssetMasterText.TrimOrNull(Description);
 
         updateSource.UpdatedBy = UpdatedBy;
         updateSource.UpdatedAt = DateTime.UtcNow;
 
         if (!string.IsNullOrWhiteSpace(Status))
         {
-            updateSource.Status = Status;
+            updateSource.Status = PeopleContractText.ActiveInactive(Status);
         }
     }
 }
@@ -60,6 +72,12 @@ public sealed record UpdateUpdateSourceRequest(
 public sealed record UpdateUpdateSourceStatusRequest(
     string? Status,
     string? UpdatedBy);
+
+public sealed record NextUpdateSourceCodeResponse(string Code);
+
+public sealed record UpdateSourceOptionsResponse(
+    List<string> Types,
+    string[] Statuses);
 
 public sealed record UpdateSourceResponse(
     string Id,

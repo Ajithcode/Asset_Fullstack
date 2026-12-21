@@ -23,4 +23,10 @@ public class Team : BaseEntity
 
     [BsonElement("description")]
     public string? Description { get; set; }
+
+    [BsonElement("roles")]
+    public List<TeamRole> Roles { get; set; } = [];
+
+    [BsonElement("settings")]
+    public TeamSettings? Settings { get; set; }
 }

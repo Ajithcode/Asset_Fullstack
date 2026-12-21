@@ -71,6 +71,8 @@ public class SupplierRecord : BaseEntity
     public BsonDocument? ExtraElements { get; set; }
 }
 
+// Master Data Management writes the same contacts list with an "id" on each contact: skip fields this side does not use.
+[BsonIgnoreExtraElements]
 public class SupplierContact
 {
     [BsonElement("name")]

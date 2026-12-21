@@ -4,6 +4,7 @@ using A360.MasterDataManagement.Repository.Repositories;
 using A360.Domain.Entities;
 using A360.Repository.Activity;
 using A360.Repository.Repositories;
+using MongoDB.Driver;
 
 namespace A360.MasterDataManagement.Api.Endpoints;
 
@@ -17,6 +18,17 @@ public static class ChecklistEndpoints
 
         group.MapGet("", GetChecklistsAsync)
             .WithName("GetChecklists");
+
+        // Registered before "/{id}" so these words are not read as record ids.
+        group.MapGet("/options", async (string? clientId, IMongoDatabase database, CancellationToken cancellationToken) =>
+                Results.Ok(new ChecklistOptionsResponse(
+                    MaintenanceChoices.ChecklistTypes,
+                    MaintenanceChoices.ChecklistCategories,
+                    MaintenanceChoices.ResponseTypes,
+                    [MasterDataStatuses.Active, MasterDataStatuses.Inactive],
+                    await MaintenanceReferences.InUseValuesAsync(database, ChecklistRepository.CollectionName, "checklist_type", clientId, cancellationToken),
+                    await MaintenanceReferences.InUseValuesAsync(database, ChecklistRepository.CollectionName, "category", clientId, cancellationToken))))
+            .WithName("GetChecklistOptions");
 
         group.MapGet("/{id}", GetChecklistByIdAsync)
             .WithName("GetChecklistById");
@@ -87,6 +99,7 @@ public static class ChecklistEndpoints
     private static async Task<IResult> CreateChecklistAsync(
         CreateChecklistRequest request,
         IChecklistRepository repository,
+        [AsParameters] MaintenanceLookups lookups,
         IEventLogger eventLogger,
         CancellationToken cancellationToken)
     {
@@ -130,6 +143,7 @@ public static class ChecklistEndpoints
         string id,
         UpdateChecklistRequest request,
         IChecklistRepository repository,
+        [AsParameters] MaintenanceLookups lookups,
         IEventLogger eventLogger,
         CancellationToken cancellationToken)
     {
@@ -155,6 +169,8 @@ public static class ChecklistEndpoints
             return Results.NotFound();
         }
 
+        var previousName = checklist.ChecklistName;
+
         request.ApplyTo(checklist);
 
         var existing = await repository.GetByCodeAsync(
@@ -176,6 +192,11 @@ public static class ChecklistEndpoints
         if (!updated)
         {
             return Results.NotFound();
+        }
+
+        if (previousName != checklist.ChecklistName)
+        {
+            await MaintenanceReferences.RenameAsync(lookups.Database, MaintenanceReferences.ChecklistUses, id, checklist.ChecklistName, cancellationToken);
         }
 
         await eventLogger.LogAsync(
@@ -217,7 +238,7 @@ public static class ChecklistEndpoints
             return Results.NotFound();
         }
 
-        checklist.Status = request.Status;
+        checklist.Status = PeopleContractText.ActiveInactive(request.Status!);
         checklist.UpdatedBy = request.UpdatedBy;
         checklist.UpdatedAt = DateTime.UtcNow;
 
@@ -244,6 +265,7 @@ public static class ChecklistEndpoints
     private static async Task<IResult> DeleteChecklistAsync(
         string id,
         IChecklistRepository repository,
+        [AsParameters] MaintenanceLookups lookups,
         IEventLogger eventLogger,
         CancellationToken cancellationToken)
     {
@@ -260,6 +282,12 @@ public static class ChecklistEndpoints
         if (checklist is null)
         {
             return Results.NotFound();
+        }
+
+        if (await MaintenanceReferences.InUseAsync(lookups.Database, MaintenanceReferences.ChecklistUses, id, cancellationToken))
+        {
+            return Results.Conflict(
+                new { message = "Work types or task templates still use this checklist. Change them first, or set the checklist to Inactive." });
         }
 
         var deleted = await repository.DeleteAsync(

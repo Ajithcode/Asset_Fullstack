@@ -33,4 +33,39 @@ public class AmcVendor : BaseEntity
 
     [BsonElement("contract_type")]
     public string? ContractType { get; set; }
+
+    // URL of an image uploaded through /api/media/upload.
+    [BsonElement("logo")]
+    public string? Logo { get; set; }
+
+    // Hex colour of the initials badge shown when there is no logo, e.g. "#1E88E5".
+    [BsonElement("badge_color")]
+    public string? BadgeColor { get; set; }
+
+    [BsonElement("website")]
+    public string? Website { get; set; }
+
+    [BsonElement("phone")]
+    public string? Phone { get; set; }
+
+    [BsonElement("contract_details")]
+    public AmcContractDetails? ContractDetails { get; set; }
+
+    [BsonElement("asset_coverage")]
+    public AmcAssetCoverage? AssetCoverage { get; set; }
+
+    [BsonElement("service_level")]
+    public AmcServiceLevel? ServiceLevel { get; set; }
+
+    [BsonElement("address")]
+    public VendorAddress? Address { get; set; }
+
+    [BsonElement("contacts")]
+    public List<VendorContact> Contacts { get; set; } = [];
+
+    [BsonElement("documents")]
+    public List<VendorDocument> Documents { get; set; } = [];
+
+    [BsonElement("settings")]
+    public AmcVendorSettings? Settings { get; set; }
 }

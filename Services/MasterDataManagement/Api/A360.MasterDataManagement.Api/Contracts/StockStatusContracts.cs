@@ -2,6 +2,10 @@ using StockStatusEntity = A360.MasterDataManagement.Domain.Entities.StockStatus;
 
 namespace A360.MasterDataManagement.Api.Contracts;
 
+/// <summary>
+/// Type is one of InventoryChoices.StockStatusTypes or typed. SystemDefault: new stock gets this status; only one
+/// status per client can be the default. On update, a tab left out (null) is kept as it is.
+/// </summary>
 public sealed record CreateStockStatusRequest(
     string? StatusName,
     string? Code,
@@ -11,6 +15,8 @@ public sealed record CreateStockStatusRequest(
     string? Usage,
     bool? SystemDefault,
     string? Status,
+    StockStatusRulesDto? Rules,
+    StockStatusSettingsDto? Settings,
     string? CreatedBy,
     string? ClientId,
     string? TenantId)
@@ -21,16 +27,18 @@ public sealed record CreateStockStatusRequest(
         {
             StatusName = StatusName!.Trim(),
             Code = Code!.Trim(),
-            Type = Type!.Trim(),
-            Color = string.IsNullOrWhiteSpace(Color) ? null : Color.Trim().ToUpperInvariant(),
-            Description = string.IsNullOrWhiteSpace(Description) ? null : Description.Trim(),
-            Usage = string.IsNullOrWhiteSpace(Usage) ? null : Usage.Trim(),
+            Type = MaintenanceChoices.MatchOrText(InventoryChoices.StockStatusTypes, Type)!,
+            Color = AssetMasterText.TrimOrNull(Color)?.ToUpperInvariant(),
+            Description = AssetMasterText.TrimOrNull(Description),
+            Usage = AssetMasterText.TrimOrNull(Usage),
             SystemDefault = SystemDefault ?? false,
+            Rules = Rules?.ToEntity(),
+            Settings = Settings?.ToEntity(),
 
             CreatedBy = CreatedBy,
             ClientId = ClientId,
             TenantId = TenantId,
-            Status = string.IsNullOrWhiteSpace(Status) ? MasterDataStatuses.Active : Status,
+            Status = string.IsNullOrWhiteSpace(Status) ? MasterDataStatuses.Active : PeopleContractText.ActiveInactive(Status),
 
             CreatedAt = DateTime.UtcNow,
             IsDeleted = false
@@ -47,24 +55,40 @@ public sealed record UpdateStockStatusRequest(
     string? Usage,
     bool? SystemDefault,
     string? Status,
+    StockStatusRulesDto? Rules,
+    StockStatusSettingsDto? Settings,
     string? UpdatedBy)
 {
     public void ApplyTo(StockStatusEntity stockStatus)
     {
         stockStatus.StatusName = StatusName!.Trim();
         stockStatus.Code = Code!.Trim();
-        stockStatus.Type = Type!.Trim();
-        stockStatus.Color = string.IsNullOrWhiteSpace(Color) ? null : Color.Trim().ToUpperInvariant();
-        stockStatus.Description = string.IsNullOrWhiteSpace(Description) ? null : Description.Trim();
-        stockStatus.Usage = string.IsNullOrWhiteSpace(Usage) ? null : Usage.Trim();
-        stockStatus.SystemDefault = SystemDefault ?? false;
+        stockStatus.Type = MaintenanceChoices.MatchOrText(InventoryChoices.StockStatusTypes, Type)!;
+        stockStatus.Color = AssetMasterText.TrimOrNull(Color)?.ToUpperInvariant();
+        stockStatus.Description = AssetMasterText.TrimOrNull(Description);
+        stockStatus.Usage = AssetMasterText.TrimOrNull(Usage);
+
+        if (SystemDefault is not null)
+        {
+            stockStatus.SystemDefault = SystemDefault.Value;
+        }
+
+        if (Rules is not null)
+        {
+            stockStatus.Rules = Rules.ToEntity();
+        }
+
+        if (Settings is not null)
+        {
+            stockStatus.Settings = Settings.ToEntity();
+        }
 
         stockStatus.UpdatedBy = UpdatedBy;
         stockStatus.UpdatedAt = DateTime.UtcNow;
 
         if (!string.IsNullOrWhiteSpace(Status))
         {
-            stockStatus.Status = Status;
+            stockStatus.Status = PeopleContractText.ActiveInactive(Status);
         }
     }
 }
@@ -72,6 +96,14 @@ public sealed record UpdateStockStatusRequest(
 public sealed record UpdateStockStatusStatusRequest(
     string? Status,
     string? UpdatedBy);
+
+public sealed record NextStockStatusCodeResponse(string Code);
+
+public sealed record StockStatusOptionsResponse(
+    string[] Types,
+    string[] Colors,
+    string[] AutoApplyRules,
+    string[] Statuses);
 
 public sealed record StockStatusResponse(
     string Id,
@@ -82,6 +114,8 @@ public sealed record StockStatusResponse(
     string? Description,
     string? Usage,
     bool SystemDefault,
+    StockStatusRulesDto? Rules,
+    StockStatusSettingsDto? Settings,
     string? CreatedBy,
     DateTime? CreatedAt,
     string? UpdatedBy,
@@ -102,6 +136,8 @@ public sealed record StockStatusResponse(
             stockStatus.Description,
             stockStatus.Usage,
             stockStatus.SystemDefault,
+            StockStatusRulesDto.FromEntity(stockStatus.Rules),
+            StockStatusSettingsDto.FromEntity(stockStatus.Settings),
             stockStatus.CreatedBy,
             stockStatus.CreatedAt,
             stockStatus.UpdatedBy,

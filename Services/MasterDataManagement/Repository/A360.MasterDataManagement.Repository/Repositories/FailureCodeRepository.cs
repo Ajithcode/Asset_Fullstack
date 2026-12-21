@@ -29,7 +29,9 @@ public sealed class FailureCodeRepository : MongoRepository<FailureCodeEntity>,
             var pattern = new BsonRegularExpression(Regex.Escape(filter.Search.Trim()), "i");
             filters.Add(builder.Or(
                 builder.Regex(x => x.FailureCodeName, pattern),
-                builder.Regex(x => x.Code, pattern)));
+                builder.Regex(x => x.Code, pattern),
+                builder.Regex(x => x.Category, pattern),
+                builder.Regex("classification.failure_mode", pattern)));
         }
 
         if (!string.IsNullOrWhiteSpace(filter.Status))

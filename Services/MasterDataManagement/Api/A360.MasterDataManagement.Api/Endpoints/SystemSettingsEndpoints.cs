@@ -18,6 +18,15 @@ public static class SystemSettingsEndpoints
         group.MapGet("", GetSystemSettingsAsync)
             .WithName("GetSystemSettings");
 
+        group.MapGet("/options", () => Results.Ok(new SystemSettingsOptionsResponse(
+                SystemSettingsChoices.TimeZones(),
+                SystemSettingsChoices.DateFormats(),
+                SystemSettingsChoices.TimeFormatOptions,
+                SystemSettingsChoices.Languages,
+                SystemSettingsChoices.Currencies,
+                SystemSettingsChoices.RecordsPerPage)))
+            .WithName("GetSystemSettingsOptions");
+
         group.MapPut("", UpdateSystemSettingsAsync)
             .WithName("UpdateSystemSettings");
 

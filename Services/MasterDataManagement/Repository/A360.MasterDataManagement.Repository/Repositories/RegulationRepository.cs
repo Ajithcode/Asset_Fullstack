@@ -29,7 +29,9 @@ public sealed class RegulationRepository : MongoRepository<RegulationEntity>,
             var pattern = new BsonRegularExpression(Regex.Escape(filter.Search.Trim()), "i");
             filters.Add(builder.Or(
                 builder.Regex(x => x.RegulationName, pattern),
-                builder.Regex(x => x.Code, pattern)));
+                builder.Regex(x => x.Code, pattern),
+                builder.Regex(x => x.Category, pattern),
+                builder.Regex(x => x.IssuingAuthority, pattern)));
         }
 
         if (!string.IsNullOrWhiteSpace(filter.Status))

@@ -16,6 +16,14 @@ public interface IEmployeeRepository : IMongoRepository<EmployeeEntity>
     // Employees whose record id, employee id or name matches the value (case-insensitive).
     Task<IReadOnlyCollection<EmployeeEntity>> FindByReferenceAsync(string value, CancellationToken cancellationToken = default);
 
+    // Every employee number in use for the client, to work out the next one.
+    Task<IReadOnlyCollection<string>> GetEmployeeIdsAsync(string? clientId, CancellationToken cancellationToken = default);
+
+    // Whether any other employee reports to this one (record id).
+    Task<bool> AnyWithReportingManagerAsync(string employeeId, CancellationToken cancellationToken = default);
+
+    Task UpdateReportingManagerNameAsync(string employeeId, string employeeName, CancellationToken cancellationToken = default);
+
     Task<bool> AnyWithDepartmentAsync(string departmentId, CancellationToken cancellationToken = default);
 
     Task UpdateDepartmentNameAsync(string departmentId, string departmentName, CancellationToken cancellationToken = default);

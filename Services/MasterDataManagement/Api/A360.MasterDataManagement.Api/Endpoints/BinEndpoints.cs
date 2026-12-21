@@ -144,6 +144,7 @@ public static class BinEndpoints
         string id,
         UpdateBinRequest request,
         IBinRepository repository,
+        [AsParameters] InventoryLookups lookups,
         IStoreRepository stores,
         IEventLogger eventLogger,
         CancellationToken cancellationToken)
@@ -169,6 +170,8 @@ public static class BinEndpoints
         {
             return Results.NotFound();
         }
+
+        var previousName = bin.BinName;
 
         request.ApplyTo(bin);
 
@@ -202,6 +205,11 @@ public static class BinEndpoints
         if (!updated)
         {
             return Results.NotFound();
+        }
+
+        if (previousName != bin.BinName)
+        {
+            await InventoryReferences.RenameAsync(lookups.Database, InventoryReferences.BinUses, id, bin.BinName, cancellationToken);
         }
 
         await eventLogger.LogAsync(
@@ -270,6 +278,7 @@ public static class BinEndpoints
     private static async Task<IResult> DeleteBinAsync(
         string id,
         IBinRepository repository,
+        [AsParameters] InventoryLookups lookups,
         IEventLogger eventLogger,
         CancellationToken cancellationToken)
     {
@@ -286,6 +295,12 @@ public static class BinEndpoints
         if (bin is null)
         {
             return Results.NotFound();
+        }
+
+        if (await InventoryReferences.InUseAsync(lookups.Database, InventoryReferences.BinUses, id, cancellationToken))
+        {
+            return Results.Conflict(
+                new { message = "Items still use this bin as their default location. Change them first, or set the bin to Inactive." });
         }
 
         var deleted = await repository.DeleteAsync(

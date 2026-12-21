@@ -1,3 +1,4 @@
+using MongoDB.Driver;
 using ManufacturerEntity = A360.MasterDataManagement.Domain.Entities.Manufacturer;
 using A360.MasterDataManagement.Api.Contracts;
 using A360.MasterDataManagement.Api.Validation;
@@ -19,6 +20,9 @@ public static class ManufacturerEndpoints
         group.MapGet("", GetManufacturersAsync)
             .WithName("GetManufacturers");
 
+        group.MapGet("/summary", GetManufacturerSummaryAsync)
+            .WithName("GetManufacturerSummary");
+
         group.MapGet("/{id}", GetManufacturerByIdAsync)
             .WithName("GetManufacturerById");
 
@@ -31,6 +35,9 @@ public static class ManufacturerEndpoints
         group.MapPatch("/{id}/status", UpdateManufacturerStatusAsync)
             .WithName("UpdateManufacturerStatus");
 
+        group.MapPost("/{id}/duplicate", DuplicateManufacturerAsync)
+            .WithName("DuplicateManufacturer");
+
         group.MapDelete("/{id}", DeleteManufacturerAsync)
             .WithName("DeleteManufacturer");
 
@@ -41,29 +48,55 @@ public static class ManufacturerEndpoints
         string? search,
         string? status,
         string? country,
+        string? assetTypeId,
         string? clientId,
         IManufacturerRepository repository,
         IAssetModelRepository assetModels,
         CancellationToken cancellationToken)
     {
-        var manufacturers = await repository.SearchAsync(
+        IEnumerable<ManufacturerEntity> manufacturers = await repository.SearchAsync(
             new ManufacturerFilter(search, status, country, clientId),
             cancellationToken);
 
+        // Asset Type filter: manufacturers with a model of that type, or listing it on their Default Settings tab.
+        if (!string.IsNullOrWhiteSpace(assetTypeId))
+        {
+            var supplying = (await assetModels.ManufacturerIdsForAssetTypeAsync(assetTypeId, cancellationToken))
+                .Concat(await repository.IdsSupplyingAssetTypeAsync(assetTypeId, cancellationToken))
+                .ToHashSet();
+            manufacturers = manufacturers.Where(x => supplying.Contains(x.Id)).ToList();
+        }
+
+        var assetCounts = await repository.CountRegisteredAssetsAsync(cancellationToken);
+
         // One query for the models of every manufacturer in the page.
         var models = (await assetModels.GetByManufacturersAsync(
-                manufacturers.Select(x => x.Id),
+                manufacturers.Select(x => x.Id).ToList(),
                 cancellationToken))
             .ToLookup(x => x.Manufacturer!.Id);
 
         return Results.Ok(
-            manufacturers.Select(x => ManufacturerResponse.FromEntity(x, ToModelList(models[x.Id]))));
+            manufacturers.Select(x => ManufacturerResponse.FromEntity(x, ToModelList(models[x.Id]), assetCounts)));
+    }
+
+    // The cards above the list: Total Manufacturers, Active, Inactive and Asset Models.
+    private static async Task<IResult> GetManufacturerSummaryAsync(
+        string? clientId,
+        IManufacturerRepository repository,
+        IAssetModelRepository assetModels,
+        CancellationToken cancellationToken)
+    {
+        var (total, active) = await repository.CountAsync(clientId, cancellationToken);
+        var models = await assetModels.CountWithManufacturerAsync(clientId, cancellationToken);
+
+        return Results.Ok(new ManufacturerSummaryResponse(total, active, total - active, (int)models));
     }
 
     private static async Task<IResult> GetManufacturerByIdAsync(
         string id,
         IManufacturerRepository repository,
         IAssetModelRepository assetModels,
+        IMongoDatabase database,
         IEventLogger eventLogger,
         CancellationToken cancellationToken)
     {
@@ -89,13 +122,15 @@ public static class ManufacturerEndpoints
             EventAction.Viewed,
             cancellationToken);
 
-        return Results.Ok(await ToResponseAsync(manufacturer, assetModels, cancellationToken));
+        return Results.Ok(await ToResponseAsync(manufacturer, assetModels, database, cancellationToken));
     }
 
     private static async Task<IResult> CreateManufacturerAsync(
         CreateManufacturerRequest request,
         IManufacturerRepository repository,
         IAssetModelRepository assetModels,
+        IMongoDatabase database,
+        IAssetTypeRepository assetTypes,
         IEventLogger eventLogger,
         CancellationToken cancellationToken)
     {
@@ -107,6 +142,7 @@ public static class ManufacturerEndpoints
         }
 
         var manufacturer = request.ToEntity();
+        manufacturer.Status = AssetMasterSectionValidation.NormalizeStatus(manufacturer.Status ?? MasterDataStatuses.Active);
 
         var existing = await repository.GetByCodeAsync(
             manufacturer.Code,
@@ -131,6 +167,13 @@ public static class ManufacturerEndpoints
             return modelsError;
         }
 
+        var assetTypesError = await ResolveAssetTypesAsync(manufacturer, assetTypes, cancellationToken);
+
+        if (assetTypesError is not null)
+        {
+            return assetTypesError;
+        }
+
         manufacturer = await repository.CreateAsync(
             manufacturer,
             cancellationToken);
@@ -153,14 +196,17 @@ public static class ManufacturerEndpoints
 
         return Results.Created(
             $"/api/master-data/manufacturers/{manufacturer.Id}",
-            await ToResponseAsync(manufacturer, assetModels, cancellationToken));
+            await ToResponseAsync(manufacturer, assetModels, database, cancellationToken));
     }
 
     private static async Task<IResult> UpdateManufacturerAsync(
         string id,
         UpdateManufacturerRequest request,
         IManufacturerRepository repository,
+        [AsParameters] InventoryLookups lookups,
         IAssetModelRepository assetModels,
+        IMongoDatabase database,
+        IAssetTypeRepository assetTypes,
         IEventLogger eventLogger,
         CancellationToken cancellationToken)
     {
@@ -189,6 +235,7 @@ public static class ManufacturerEndpoints
         var previousName = manufacturer.ManufacturerName;
 
         request.ApplyTo(manufacturer);
+        manufacturer.Status = AssetMasterSectionValidation.NormalizeStatus(manufacturer.Status ?? MasterDataStatuses.Active);
 
         var existing = await repository.GetByCodeAsync(
             manufacturer.Code,
@@ -213,6 +260,13 @@ public static class ManufacturerEndpoints
             return modelsError;
         }
 
+        var assetTypesError = await ResolveAssetTypesAsync(manufacturer, assetTypes, cancellationToken);
+
+        if (assetTypesError is not null)
+        {
+            return assetTypesError;
+        }
+
         var updated = await repository.UpdateAsync(
             id,
             manufacturer,
@@ -221,6 +275,11 @@ public static class ManufacturerEndpoints
         if (!updated)
         {
             return Results.NotFound();
+        }
+
+        if (previousName != manufacturer.ManufacturerName)
+        {
+            await InventoryReferences.RenameAsync(lookups.Database, InventoryReferences.ManufacturerUses, id, manufacturer.ManufacturerName, cancellationToken);
         }
 
         if (modelIds is not null)
@@ -246,7 +305,7 @@ public static class ManufacturerEndpoints
             EventAction.Updated,
             cancellationToken);
 
-        return Results.Ok(await ToResponseAsync(manufacturer, assetModels, cancellationToken));
+        return Results.Ok(await ToResponseAsync(manufacturer, assetModels, database, cancellationToken));
     }
 
     private static async Task<IResult> UpdateManufacturerStatusAsync(
@@ -254,6 +313,7 @@ public static class ManufacturerEndpoints
         UpdateManufacturerStatusRequest request,
         IManufacturerRepository repository,
         IAssetModelRepository assetModels,
+        IMongoDatabase database,
         IEventLogger eventLogger,
         CancellationToken cancellationToken)
     {
@@ -279,7 +339,7 @@ public static class ManufacturerEndpoints
             return Results.NotFound();
         }
 
-        manufacturer.Status = request.Status;
+        manufacturer.Status = AssetMasterSectionValidation.NormalizeStatus(request.Status!);
         manufacturer.UpdatedBy = request.UpdatedBy;
         manufacturer.UpdatedAt = DateTime.UtcNow;
 
@@ -300,12 +360,13 @@ public static class ManufacturerEndpoints
             EventAction.Updated,
             cancellationToken);
 
-        return Results.Ok(await ToResponseAsync(manufacturer, assetModels, cancellationToken));
+        return Results.Ok(await ToResponseAsync(manufacturer, assetModels, database, cancellationToken));
     }
 
     private static async Task<IResult> DeleteManufacturerAsync(
         string id,
         IManufacturerRepository repository,
+        [AsParameters] InventoryLookups lookups,
         IAssetModelRepository assetModels,
         IEventLogger eventLogger,
         CancellationToken cancellationToken)
@@ -331,6 +392,19 @@ public static class ManufacturerEndpoints
                 new { message = "Asset models still belong to this manufacturer. Delete or move them first." });
         }
 
+        var assets = (await repository.CountRegisteredAssetsAsync(cancellationToken)).GetValueOrDefault(manufacturer.ManufacturerName);
+        if (assets > 0)
+        {
+            return Results.Conflict(
+                new { message = $"{assets} registered asset(s) name this manufacturer. Change them or set the manufacturer Inactive instead." });
+        }
+
+        if (await InventoryReferences.InUseAsync(lookups.Database, InventoryReferences.ManufacturerUses, id, cancellationToken))
+        {
+            return Results.Conflict(
+                new { message = "Items still name this manufacturer. Change them first, or set the manufacturer to Inactive." });
+        }
+
         var deleted = await repository.DeleteAsync(
             id,
             cancellationToken);
@@ -348,6 +422,113 @@ public static class ManufacturerEndpoints
             cancellationToken);
 
         return Results.NoContent();
+    }
+
+    // Copies the manufacturer with its contact, support and default settings; its models are not moved.
+    private static async Task<IResult> DuplicateManufacturerAsync(
+        string id,
+        DuplicateManufacturerRequest? request,
+        IManufacturerRepository repository,
+        IAssetModelRepository assetModels,
+        IMongoDatabase database,
+        IEventLogger eventLogger,
+        CancellationToken cancellationToken)
+    {
+        if (!MongoObjectId.IsValid(id))
+        {
+            return Results.BadRequest(
+                new { message = "Invalid manufacturer id." });
+        }
+
+        request ??= new DuplicateManufacturerRequest(null, null, null);
+        var validationErrors = request.Validate();
+
+        if (validationErrors.Count > 0)
+        {
+            return Results.ValidationProblem(validationErrors);
+        }
+
+        var source = await repository.GetByIdAsync(id, cancellationToken);
+
+        if (source is null)
+        {
+            return Results.NotFound();
+        }
+
+        var code = request.Code?.Trim();
+        if (string.IsNullOrEmpty(code))
+        {
+            code = $"{source.Code}-COPY";
+            for (var n = 2; await repository.GetByCodeAsync(code, source.ClientId, cancellationToken) is not null; n++)
+            {
+                code = $"{source.Code}-COPY{n}";
+            }
+        }
+        else if (await repository.GetByCodeAsync(code, source.ClientId, cancellationToken) is not null)
+        {
+            return Results.Conflict(
+                new { message = $"A manufacturer with code '{code}' already exists." });
+        }
+
+        var copy = new ManufacturerEntity
+        {
+            ManufacturerName = string.IsNullOrWhiteSpace(request.ManufacturerName) ? $"Copy of {source.ManufacturerName}" : request.ManufacturerName.Trim(),
+            Code = code,
+            Country = source.Country,
+            Website = source.Website,
+            Description = source.Description,
+            ContactPerson = source.ContactPerson,
+            Email = source.Email,
+            PhoneNumber = source.PhoneNumber,
+            LogoUrl = source.LogoUrl,
+            BadgeColor = source.BadgeColor,
+            Address = ManufacturerAddressDto.FromEntity(source.Address)?.ToEntity(),
+            Support = ManufacturerSupportDto.FromEntity(source.Support)?.ToEntity(),
+            DefaultSettings = ManufacturerDefaultSettingsDto.FromEntity(source.DefaultSettings)?.ToEntity(),
+            Status = source.Status,
+            CreatedBy = request.CreatedBy,
+            ClientId = source.ClientId,
+            TenantId = source.TenantId,
+            CreatedAt = DateTime.UtcNow,
+            IsDeleted = false
+        };
+
+        copy = await repository.CreateAsync(copy, cancellationToken);
+
+        await eventLogger.LogAsync(
+            "Manufacturer",
+            copy.Id,
+            copy.ManufacturerName,
+            EventAction.Created,
+            cancellationToken);
+
+        return Results.Created(
+            $"/api/master-data/manufacturers/{copy.Id}",
+            await ToResponseAsync(copy, assetModels, database, cancellationToken));
+    }
+
+    /// <summary>The asset types on the Default Settings tab exist (this service's asset types); copies their names.</summary>
+    private static async Task<IResult?> ResolveAssetTypesAsync(
+        ManufacturerEntity manufacturer,
+        IAssetTypeRepository assetTypes,
+        CancellationToken cancellationToken)
+    {
+        foreach (var reference in manufacturer.DefaultSettings?.AssetTypes ?? [])
+        {
+            var assetType = MongoObjectId.IsValid(reference.Id)
+                ? await assetTypes.GetByIdAsync(reference.Id!, cancellationToken)
+                : null;
+
+            if (assetType is null)
+            {
+                return Results.BadRequest(
+                    new { message = $"Asset type '{reference.Id}' was not found." });
+            }
+
+            reference.Name = assetType.AssetTypeName;
+        }
+
+        return null;
     }
 
     private static async Task<IResult?> CheckModelsExistAsync(
@@ -380,13 +561,16 @@ public static class ManufacturerEndpoints
     private static async Task<ManufacturerResponse> ToResponseAsync(
         ManufacturerEntity manufacturer,
         IAssetModelRepository assetModels,
+        IMongoDatabase database,
         CancellationToken cancellationToken)
     {
         var models = await assetModels.GetByManufacturersAsync(
             [manufacturer.Id],
             cancellationToken);
 
-        return ManufacturerResponse.FromEntity(manufacturer, ToModelList(models));
+        var assetCounts = await RegisteredAssetUsage.CountByAsync(database, cancellationToken, RegisteredAssetUsage.ManufacturerField);
+
+        return ManufacturerResponse.FromEntity(manufacturer, ToModelList(models), assetCounts);
     }
 
     private static IReadOnlyList<MasterDataReferenceDto> ToModelList(

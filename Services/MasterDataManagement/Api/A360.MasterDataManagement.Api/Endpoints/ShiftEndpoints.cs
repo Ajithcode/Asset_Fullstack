@@ -4,6 +4,8 @@ using A360.MasterDataManagement.Repository.Repositories;
 using A360.Domain.Entities;
 using A360.Repository.Activity;
 using A360.Repository.Repositories;
+using MongoDB.Driver;
+using ShiftEntity = A360.MasterDataManagement.Domain.Entities.Shift;
 
 namespace A360.MasterDataManagement.Api.Endpoints;
 
@@ -17,6 +19,10 @@ public static class ShiftEndpoints
 
         group.MapGet("", GetShiftsAsync)
             .WithName("GetShifts");
+
+        // Registered before "/{id}" so the word is not read as a record id.
+        group.MapGet("/options", GetShiftOptions)
+            .WithName("GetShiftOptions");
 
         group.MapGet("/{id}", GetShiftByIdAsync)
             .WithName("GetShiftById");
@@ -41,6 +47,7 @@ public static class ShiftEndpoints
         string? status,
         string? shiftTime,
         string? workingDay,
+        string? shiftType,
         string? clientId,
         IShiftRepository repository,
         CancellationToken cancellationToken)
@@ -60,11 +67,21 @@ public static class ShiftEndpoints
         }
 
         var shifts = await repository.SearchAsync(
-            new ShiftFilter(search, status, shiftTime, day, clientId),
+            new ShiftFilter(search, status, shiftTime, day, clientId, PeopleOptions.Match(ShiftOptions.ShiftTypes, shiftType) ?? shiftType),
             cancellationToken);
 
         return Results.Ok(
             shifts.Select(ShiftResponse.FromEntity));
+    }
+
+    // Choices for the shift form: types, the colour swatches and the week.
+    private static IResult GetShiftOptions()
+    {
+        return Results.Ok(new ShiftOptionsResponse(
+            ShiftOptions.ShiftTypes,
+            ShiftOptions.Colors,
+            ShiftTimes.NormalizeDays(Enum.GetNames<DayOfWeek>()).ToArray(),
+            [MasterDataStatuses.Active, MasterDataStatuses.Inactive]));
     }
 
     private static async Task<IResult> GetShiftByIdAsync(
@@ -101,6 +118,7 @@ public static class ShiftEndpoints
     private static async Task<IResult> CreateShiftAsync(
         CreateShiftRequest request,
         IShiftRepository repository,
+        [AsParameters] ShiftAssignmentLookups lookups,
         IEventLogger eventLogger,
         CancellationToken cancellationToken)
     {
@@ -124,9 +142,21 @@ public static class ShiftEndpoints
                 new { message = $"A shift with code '{shift.Code}' already exists." });
         }
 
+        var referenceError = await ResolveAssignmentsAsync(shift, lookups, cancellationToken);
+
+        if (referenceError is not null)
+        {
+            return referenceError;
+        }
+
         shift = await repository.CreateAsync(
             shift,
             cancellationToken);
+
+        if (shift.Settings?.IsDefault == true)
+        {
+            await repository.ClearDefaultAsync(shift.ClientId, shift.Id, cancellationToken);
+        }
 
         await eventLogger.LogAsync(
             "Shift",
@@ -144,6 +174,8 @@ public static class ShiftEndpoints
         string id,
         UpdateShiftRequest request,
         IShiftRepository repository,
+        [AsParameters] ShiftAssignmentLookups lookups,
+        IMongoDatabase database,
         IEventLogger eventLogger,
         CancellationToken cancellationToken)
     {
@@ -169,6 +201,8 @@ public static class ShiftEndpoints
             return Results.NotFound();
         }
 
+        var previousName = shift.ShiftName;
+
         request.ApplyTo(shift);
 
         var existing = await repository.GetByCodeAsync(
@@ -182,6 +216,13 @@ public static class ShiftEndpoints
                 new { message = $"A shift with code '{shift.Code}' already exists." });
         }
 
+        var referenceError = await ResolveAssignmentsAsync(shift, lookups, cancellationToken);
+
+        if (referenceError is not null)
+        {
+            return referenceError;
+        }
+
         var updated = await repository.UpdateAsync(
             id,
             shift,
@@ -190,6 +231,19 @@ public static class ShiftEndpoints
         if (!updated)
         {
             return Results.NotFound();
+        }
+
+        if (shift.Settings?.IsDefault == true)
+        {
+            await repository.ClearDefaultAsync(shift.ClientId, id, cancellationToken);
+        }
+
+        if (previousName != shift.ShiftName)
+        {
+            foreach (var (collection, path) in ShiftReferencePaths)
+            {
+                await PeopleReferenceUsage.RenameAsync(database, collection, path, id, shift.ShiftName, cancellationToken);
+            }
         }
 
         await eventLogger.LogAsync(
@@ -231,7 +285,7 @@ public static class ShiftEndpoints
             return Results.NotFound();
         }
 
-        shift.Status = request.Status;
+        shift.Status = PeopleContractText.ActiveInactive(request.Status!);
         shift.UpdatedBy = request.UpdatedBy;
         shift.UpdatedAt = DateTime.UtcNow;
 
@@ -258,6 +312,7 @@ public static class ShiftEndpoints
     private static async Task<IResult> DeleteShiftAsync(
         string id,
         IShiftRepository repository,
+        IMongoDatabase database,
         IEventLogger eventLogger,
         CancellationToken cancellationToken)
     {
@@ -274,6 +329,19 @@ public static class ShiftEndpoints
         if (shift is null)
         {
             return Results.NotFound();
+        }
+
+        foreach (var (collection, path) in ShiftReferencePaths)
+        {
+            if (await PeopleReferenceUsage.AnyAsync(database, collection, path, id, cancellationToken))
+            {
+                var who = collection == EmployeeRepository.CollectionName ? "Employees"
+                    : collection == TechnicianRepository.CollectionName ? "Technicians"
+                    : "Teams";
+
+                return Results.Conflict(
+                    new { message = $"{who} still work this shift. Move them to another shift first, or set the shift to Inactive." });
+            }
         }
 
         var deleted = await repository.DeleteAsync(
@@ -294,4 +362,36 @@ public static class ShiftEndpoints
 
         return Results.NoContent();
     }
+
+    // Where people and teams point at their shift.
+    private static readonly (string Collection, string Path)[] ShiftReferencePaths =
+    [
+        (EmployeeRepository.CollectionName, "employment.shift"),
+        (TechnicianRepository.CollectionName, "employment.shift"),
+        (TeamRepository.CollectionName, "settings.shift")
+    ];
+
+    /// <summary>Every assigned site, team, technician and employee must exist; their current names are copied on.</summary>
+    private static async Task<IResult?> ResolveAssignmentsAsync(
+        ShiftEntity shift,
+        ShiftAssignmentLookups lookups,
+        CancellationToken cancellationToken)
+    {
+        if (shift.Assignments is not { } assignments)
+        {
+            return null;
+        }
+
+        return await MasterDataReferenceResolver.ResolveSitesAsync(assignments.Sites, lookups.Sites, cancellationToken)
+            ?? await PeopleReferences.ResolveAllAsync(assignments.Teams, "Team", lookups.Teams.GetByIdAsync, team => team.TeamName, cancellationToken)
+            ?? await PeopleReferences.ResolveAllAsync(assignments.Technicians, "Technician", lookups.Technicians.GetByIdAsync, technician => technician.TechnicianName, cancellationToken)
+            ?? await PeopleReferences.ResolveAllAsync(assignments.Employees, "Employee", lookups.Employees.GetByIdAsync, employee => employee.EmployeeName, cancellationToken);
+    }
 }
+
+/// <summary>The masters the shift form's Assignments tab picks from.</summary>
+public sealed record ShiftAssignmentLookups(
+    ISiteRepository Sites,
+    ITeamRepository Teams,
+    ITechnicianRepository Technicians,
+    IEmployeeRepository Employees);

@@ -1,71 +1,59 @@
-using System.Text.RegularExpressions;
 using A360.MasterDataManagement.Api.Contracts;
 
 namespace A360.MasterDataManagement.Api.Validation;
 
 public static class MaintenanceTypeValidationExtensions
 {
-    // "#RGB" or "#RRGGBB".
-    private static readonly Regex ColorPattern = new(
-        "^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$",
-        RegexOptions.Compiled);
-
     public static Dictionary<string, string[]> Validate(
         this CreateMaintenanceTypeRequest request)
     {
-        return ValidateFields(request.MaintenanceTypeName, request.Code, request.Description, request.Color);
+        return ValidateFields(request.MaintenanceTypeName, request.Code, request.Description, request.Color, request.Status, request.Settings);
     }
 
     public static Dictionary<string, string[]> Validate(
         this UpdateMaintenanceTypeRequest request)
     {
-        return ValidateFields(request.MaintenanceTypeName, request.Code, request.Description, request.Color);
+        return ValidateFields(request.MaintenanceTypeName, request.Code, request.Description, request.Color, request.Status, request.Settings);
     }
 
     public static Dictionary<string, string[]> Validate(
         this UpdateMaintenanceTypeStatusRequest request)
     {
         var errors = new Dictionary<string, string[]>();
-
-        if (string.IsNullOrWhiteSpace(request.Status))
-        {
-            errors["Status"] =
-                ["Status is required"];
-        }
-
+        AssetMasterSectionValidation.Status(errors, request.Status, required: true);
         return errors;
     }
 
     private static Dictionary<string, string[]> ValidateFields(
-        string? maintenanceTypeName,
+        string? name,
         string? code,
         string? description,
-        string? color)
+        string? color,
+        string? status,
+        MaintenanceTypeSettingsDto? settings)
     {
         var errors = new Dictionary<string, string[]>();
 
-        if (string.IsNullOrWhiteSpace(maintenanceTypeName))
-        {
-            errors["MaintenanceTypeName"] =
-                ["MaintenanceTypeName is required"];
-        }
+        AssetMasterSectionValidation.Required(errors, "MaintenanceTypeName", name, "Maintenance type name", AssetMasterSectionValidation.NameMaxLength);
+        AssetMasterSectionValidation.Required(errors, "Code", code, "Code", AssetMasterSectionValidation.CodeMaxLength);
+        AssetMasterSectionValidation.Required(errors, "Description", description, "Description", AssetMasterSectionValidation.DescriptionMaxLength);
+        AssetMasterSectionValidation.HexColor(errors, "Color", color, "Colour");
+        AssetMasterSectionValidation.Status(errors, status);
 
-        if (string.IsNullOrWhiteSpace(code))
+        // Settings
+        if (settings is not null)
         {
-            errors["Code"] =
-                ["Code is required"];
-        }
+            if (!string.IsNullOrWhiteSpace(settings.Planning) && PeopleOptions.Match(MaintenanceChoices.Planning, settings.Planning) is null)
+            {
+                errors["Settings.Planning"] = [$"Planning must be one of: {string.Join(", ", MaintenanceChoices.Planning)}"];
+            }
 
-        if (string.IsNullOrWhiteSpace(description))
-        {
-            errors["Description"] =
-                ["Description is required"];
-        }
+            AssetMasterSectionValidation.Reference(errors, "Settings.DefaultPriority", settings.DefaultPriority, "Default priority", required: false);
 
-        if (!string.IsNullOrWhiteSpace(color) && !ColorPattern.IsMatch(color.Trim()))
-        {
-            errors["Color"] =
-                ["Color must be a hex colour such as #1565C0"];
+            if (settings.DisplayOrder is < 0 or > 9999)
+            {
+                errors["Settings.DisplayOrder"] = ["Display order must be between 0 and 9999"];
+            }
         }
 
         return errors;

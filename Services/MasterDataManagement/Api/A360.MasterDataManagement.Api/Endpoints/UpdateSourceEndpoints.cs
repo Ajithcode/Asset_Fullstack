@@ -4,6 +4,7 @@ using A360.MasterDataManagement.Repository.Repositories;
 using A360.Domain.Entities;
 using A360.Repository.Activity;
 using A360.Repository.Repositories;
+using MongoDB.Driver;
 
 namespace A360.MasterDataManagement.Api.Endpoints;
 
@@ -17,6 +18,25 @@ public static class UpdateSourceEndpoints
 
         group.MapGet("", GetUpdateSourcesAsync)
             .WithName("GetUpdateSources");
+
+        // Registered before "/{id}" so these words are not read as record ids.
+        group.MapGet("/next-code", async (string? clientId, IMongoDatabase database, CancellationToken cancellationToken) =>
+                Results.Ok(new NextUpdateSourceCodeResponse(ComplianceReferences.NextInSeries(
+                    await InventoryReferences.CodesAsync(database, UpdateSourceRepository.CollectionName, "code", clientId, cancellationToken),
+                    UpdateSourceChoices.FirstCode))))
+            .WithName("GetNextUpdateSourceCode");
+
+        // Types: the standard list plus any typed ones already in use.
+        group.MapGet("/options", async (string? clientId, IMongoDatabase database, CancellationToken cancellationToken) =>
+            {
+                var inUse = await MaintenanceReferences.InUseValuesAsync(database, UpdateSourceRepository.CollectionName, "type", clientId, cancellationToken);
+                var types = UpdateSourceChoices.Types
+                    .Concat(inUse.Where(value => PeopleOptions.Match(UpdateSourceChoices.Types, value) is null))
+                    .ToList();
+
+                return Results.Ok(new UpdateSourceOptionsResponse(types, [MasterDataStatuses.Active, MasterDataStatuses.Inactive]));
+            })
+            .WithName("GetUpdateSourceOptions");
 
         group.MapGet("/{id}", GetUpdateSourceByIdAsync)
             .WithName("GetUpdateSourceById");
@@ -49,7 +69,7 @@ public static class UpdateSourceEndpoints
             cancellationToken);
 
         return Results.Ok(
-            updateSources.Select(UpdateSourceResponse.FromEntity));
+            updateSources.Select(updateSource => UpdateSourceResponse.FromEntity(updateSource)));
     }
 
     private static async Task<IResult> GetUpdateSourceByIdAsync(
@@ -216,7 +236,7 @@ public static class UpdateSourceEndpoints
             return Results.NotFound();
         }
 
-        updateSource.Status = request.Status;
+        updateSource.Status = PeopleContractText.ActiveInactive(request.Status!);
         updateSource.UpdatedBy = request.UpdatedBy;
         updateSource.UpdatedAt = DateTime.UtcNow;
 

@@ -7,13 +7,13 @@ public static class ModuleAccessValidationExtensions
     public static Dictionary<string, string[]> Validate(
         this CreateModuleAccessRequest request)
     {
-        return ValidateFields(request.ModuleName, request.Code, request.Category, request.AvailableActions);
+        return ValidateFields(request.ModuleName, request.Code, request.Category, request.AvailableActions, request.Description, request.Icon, request.SortOrder, request.Status);
     }
 
     public static Dictionary<string, string[]> Validate(
         this UpdateModuleAccessRequest request)
     {
-        return ValidateFields(request.ModuleName, request.Code, request.Category, request.AvailableActions);
+        return ValidateFields(request.ModuleName, request.Code, request.Category, request.AvailableActions, request.Description, request.Icon, request.SortOrder, request.Status);
     }
 
     public static Dictionary<string, string[]> Validate(
@@ -21,11 +21,7 @@ public static class ModuleAccessValidationExtensions
     {
         var errors = new Dictionary<string, string[]>();
 
-        if (string.IsNullOrWhiteSpace(request.Status))
-        {
-            errors["Status"] =
-                ["Status is required"];
-        }
+        AssetMasterSectionValidation.Status(errors, request.Status, required: true);
 
         return errors;
     }
@@ -34,26 +30,24 @@ public static class ModuleAccessValidationExtensions
         string? moduleName,
         string? code,
         string? category,
-        List<string>? availableActions)
+        List<string>? availableActions,
+        string? description,
+        string? icon,
+        int? sortOrder,
+        string? status)
     {
         var errors = new Dictionary<string, string[]>();
 
-        if (string.IsNullOrWhiteSpace(moduleName))
-        {
-            errors["ModuleName"] =
-                ["ModuleName is required"];
-        }
+        AssetMasterSectionValidation.Required(errors, "ModuleName", moduleName, "Module name", AssetMasterSectionValidation.NameMaxLength);
+        AssetMasterSectionValidation.Required(errors, "Code", code, "Code", AssetMasterSectionValidation.CodeMaxLength);
+        AssetMasterSectionValidation.Required(errors, "Category", category, "Category", 50);
+        AssetMasterSectionValidation.Description(errors, description);
+        AssetMasterSectionValidation.Icon(errors, icon);
+        AssetMasterSectionValidation.Status(errors, status);
 
-        if (string.IsNullOrWhiteSpace(code))
+        if (sortOrder is < 0)
         {
-            errors["Code"] =
-                ["Code is required"];
-        }
-
-        if (string.IsNullOrWhiteSpace(category))
-        {
-            errors["Category"] =
-                ["Category is required"];
+            errors["SortOrder"] = ["Sort order cannot be negative"];
         }
 
         var unknownActions = ModuleActionList.Unknown(availableActions);

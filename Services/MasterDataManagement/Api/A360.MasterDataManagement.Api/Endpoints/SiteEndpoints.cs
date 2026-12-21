@@ -5,6 +5,7 @@ using A360.MasterDataManagement.Repository.Repositories;
 using A360.Domain.Entities;
 using A360.Repository.Activity;
 using A360.Repository.Repositories;
+using MongoDB.Driver;
 
 namespace A360.MasterDataManagement.Api.Endpoints;
 
@@ -170,6 +171,7 @@ public static class SiteEndpoints
 
     private static async Task<IResult> UpdateSiteAsync(
         string id,
+        IMongoDatabase database,
         UpdateSiteRequest request,
         ISiteRepository repository,
         IBusinessUnitRepository businessUnits,
@@ -241,6 +243,8 @@ public static class SiteEndpoints
 
         if (previousName != site.SiteName)
         {
+            await InventoryReferences.RenameAsync(database, ComplianceReferences.SiteUses, id, site.SiteName, cancellationToken);
+
             await businessUnits.UpdateSiteNameAsync(
                 id,
                 site.SiteName,
@@ -332,6 +336,7 @@ public static class SiteEndpoints
 
     private static async Task<IResult> DeleteSiteAsync(
         string id,
+        IMongoDatabase database,
         ISiteRepository repository,
         IBusinessUnitRepository businessUnits,
         IOrganizationRepository organizations,
@@ -363,6 +368,8 @@ public static class SiteEndpoints
             return Results.Conflict(
                 new { message = "Buildings, floors or zones are still on this site. Delete or move them first." });
         }
+
+        await ComplianceReferences.RemoveAsync(database, ComplianceReferences.SiteUses, id, cancellationToken);
 
         var deleted = await repository.DeleteAsync(
             id,

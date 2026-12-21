@@ -4,6 +4,7 @@ using A360.MasterDataManagement.Repository.Repositories;
 using A360.Domain.Entities;
 using A360.Repository.Activity;
 using A360.Repository.Repositories;
+using MongoDB.Driver;
 
 namespace A360.MasterDataManagement.Api.Endpoints;
 
@@ -17,6 +18,13 @@ public static class UomEndpoints
 
         group.MapGet("", GetUomsAsync)
             .WithName("GetUoms");
+
+        // Registered before "/{id}" so these words are not read as record ids.
+        group.MapGet("/options", async (string? clientId, IMongoDatabase database, CancellationToken cancellationToken) =>
+                Results.Ok(new UomOptionsResponse(
+                    InventoryChoices.UomTypes, InventoryChoices.Rounding, [MasterDataStatuses.Active, MasterDataStatuses.Inactive],
+                    await MaintenanceReferences.InUseValuesAsync(database, UomRepository.CollectionName, "type", clientId, cancellationToken))))
+            .WithName("GetUomOptions");
 
         group.MapGet("/{id}", GetUomByIdAsync)
             .WithName("GetUomById");
@@ -86,6 +94,7 @@ public static class UomEndpoints
     private static async Task<IResult> CreateUomAsync(
         CreateUomRequest request,
         IUomRepository repository,
+        [AsParameters] InventoryLookups lookups,
         IEventLogger eventLogger,
         CancellationToken cancellationToken)
     {
@@ -109,6 +118,13 @@ public static class UomEndpoints
                 new { message = $"A unit of measure with code '{uom.Code}' already exists." });
         }
 
+        var inventoryError = await InventoryReferences.ResolveUomAsync(uom, lookups, cancellationToken);
+
+        if (inventoryError is not null)
+        {
+            return inventoryError;
+        }
+
         uom = await repository.CreateAsync(
             uom,
             cancellationToken);
@@ -129,6 +145,7 @@ public static class UomEndpoints
         string id,
         UpdateUomRequest request,
         IUomRepository repository,
+        [AsParameters] InventoryLookups lookups,
         IItemRepository items,
         IEventLogger eventLogger,
         CancellationToken cancellationToken)
@@ -170,6 +187,13 @@ public static class UomEndpoints
                 new { message = $"A unit of measure with code '{uom.Code}' already exists." });
         }
 
+        var inventoryError = await InventoryReferences.ResolveUomAsync(uom, lookups, cancellationToken);
+
+        if (inventoryError is not null)
+        {
+            return inventoryError;
+        }
+
         var updated = await repository.UpdateAsync(
             id,
             uom,
@@ -182,6 +206,8 @@ public static class UomEndpoints
 
         if (previousName != uom.UomName)
         {
+            await InventoryReferences.RenameAsync(lookups.Database, InventoryReferences.UomUses, id, uom.UomName, cancellationToken);
+
             await items.UpdateUomNameAsync(
                 id,
                 uom.UomName,
@@ -227,7 +253,7 @@ public static class UomEndpoints
             return Results.NotFound();
         }
 
-        uom.Status = request.Status;
+        uom.Status = PeopleContractText.ActiveInactive(request.Status!);
         uom.UpdatedBy = request.UpdatedBy;
         uom.UpdatedAt = DateTime.UtcNow;
 
@@ -254,6 +280,7 @@ public static class UomEndpoints
     private static async Task<IResult> DeleteUomAsync(
         string id,
         IUomRepository repository,
+        [AsParameters] InventoryLookups lookups,
         IItemRepository items,
         IEventLogger eventLogger,
         CancellationToken cancellationToken)
@@ -277,6 +304,12 @@ public static class UomEndpoints
         {
             return Results.Conflict(
                 new { message = "Items still use this unit of measure. Change or delete them first." });
+        }
+
+        if (await InventoryReferences.InUseAsync(lookups.Database, InventoryReferences.UomUses, id, cancellationToken))
+        {
+            return Results.Conflict(
+                new { message = "Other UOMs convert to this UOM, or item categories use it as their default. Change them first, or set the UOM to Inactive." });
         }
 
         var deleted = await repository.DeleteAsync(

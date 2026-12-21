@@ -142,6 +142,7 @@ public static class StoreEndpoints
         string id,
         UpdateStoreRequest request,
         IStoreRepository repository,
+        [AsParameters] InventoryLookups lookups,
         IWarehouseRepository warehouses,
         IBinRepository bins,
         IEventLogger eventLogger,
@@ -204,6 +205,11 @@ public static class StoreEndpoints
         if (!updated)
         {
             return Results.NotFound();
+        }
+
+        if (previousName != store.StoreName)
+        {
+            await InventoryReferences.RenameAsync(lookups.Database, InventoryReferences.StoreUses, id, store.StoreName, cancellationToken);
         }
 
         if (previousName != store.StoreName)
@@ -289,6 +295,7 @@ public static class StoreEndpoints
     private static async Task<IResult> DeleteStoreAsync(
         string id,
         IStoreRepository repository,
+        [AsParameters] InventoryLookups lookups,
         IBinRepository bins,
         IEventLogger eventLogger,
         CancellationToken cancellationToken)
@@ -312,6 +319,12 @@ public static class StoreEndpoints
         {
             return Results.Conflict(
                 new { message = "Bins still belong to this store. Delete or move them first." });
+        }
+
+        if (await InventoryReferences.InUseAsync(lookups.Database, InventoryReferences.StoreUses, id, cancellationToken))
+        {
+            return Results.Conflict(
+                new { message = "Items still use this store as their default location. Change them first, or set the store to Inactive." });
         }
 
         var deleted = await repository.DeleteAsync(

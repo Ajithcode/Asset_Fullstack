@@ -2,12 +2,14 @@ using MaintenanceTypeEntity = A360.MasterDataManagement.Domain.Entities.Maintena
 
 namespace A360.MasterDataManagement.Api.Contracts;
 
+/// <summary>On update, Settings left out (null) is kept as it is.</summary>
 public sealed record CreateMaintenanceTypeRequest(
     string? MaintenanceTypeName,
     string? Code,
     string? Description,
     string? Color,
     string? Status,
+    MaintenanceTypeSettingsDto? Settings,
     string? CreatedBy,
     string? ClientId,
     string? TenantId)
@@ -19,12 +21,13 @@ public sealed record CreateMaintenanceTypeRequest(
             MaintenanceTypeName = MaintenanceTypeName!.Trim(),
             Code = Code!.Trim(),
             Description = Description!.Trim(),
-            Color = string.IsNullOrWhiteSpace(Color) ? null : Color.Trim().ToUpperInvariant(),
+            Color = AssetMasterText.TrimOrNull(Color)?.ToUpperInvariant(),
+            Settings = Settings?.ToEntity() ?? new(),
 
             CreatedBy = CreatedBy,
             ClientId = ClientId,
             TenantId = TenantId,
-            Status = string.IsNullOrWhiteSpace(Status) ? MasterDataStatuses.Active : Status,
+            Status = string.IsNullOrWhiteSpace(Status) ? MasterDataStatuses.Active : PeopleContractText.ActiveInactive(Status),
 
             CreatedAt = DateTime.UtcNow,
             IsDeleted = false
@@ -38,6 +41,7 @@ public sealed record UpdateMaintenanceTypeRequest(
     string? Description,
     string? Color,
     string? Status,
+    MaintenanceTypeSettingsDto? Settings,
     string? UpdatedBy)
 {
     public void ApplyTo(MaintenanceTypeEntity maintenanceType)
@@ -45,14 +49,19 @@ public sealed record UpdateMaintenanceTypeRequest(
         maintenanceType.MaintenanceTypeName = MaintenanceTypeName!.Trim();
         maintenanceType.Code = Code!.Trim();
         maintenanceType.Description = Description!.Trim();
-        maintenanceType.Color = string.IsNullOrWhiteSpace(Color) ? null : Color.Trim().ToUpperInvariant();
+        maintenanceType.Color = AssetMasterText.TrimOrNull(Color)?.ToUpperInvariant();
+
+        if (Settings is not null)
+        {
+            maintenanceType.Settings = Settings.ToEntity();
+        }
 
         maintenanceType.UpdatedBy = UpdatedBy;
         maintenanceType.UpdatedAt = DateTime.UtcNow;
 
         if (!string.IsNullOrWhiteSpace(Status))
         {
-            maintenanceType.Status = Status;
+            maintenanceType.Status = PeopleContractText.ActiveInactive(Status);
         }
     }
 }
@@ -61,12 +70,15 @@ public sealed record UpdateMaintenanceTypeStatusRequest(
     string? Status,
     string? UpdatedBy);
 
+public sealed record MaintenanceTypeOptionsResponse(string[] Colors, string[] Planning, string[] Statuses);
+
 public sealed record MaintenanceTypeResponse(
     string Id,
     string MaintenanceTypeName,
     string Code,
     string Description,
     string? Color,
+    MaintenanceTypeSettingsDto? Settings,
     string? CreatedBy,
     DateTime? CreatedAt,
     string? UpdatedBy,
@@ -84,6 +96,7 @@ public sealed record MaintenanceTypeResponse(
             maintenanceType.Code ?? string.Empty,
             maintenanceType.Description ?? string.Empty,
             maintenanceType.Color,
+            MaintenanceTypeSettingsDto.FromEntity(maintenanceType.Settings),
             maintenanceType.CreatedBy,
             maintenanceType.CreatedAt,
             maintenanceType.UpdatedBy,

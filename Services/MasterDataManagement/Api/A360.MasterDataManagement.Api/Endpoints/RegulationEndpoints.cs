@@ -4,6 +4,7 @@ using A360.MasterDataManagement.Repository.Repositories;
 using A360.Domain.Entities;
 using A360.Repository.Activity;
 using A360.Repository.Repositories;
+using MongoDB.Driver;
 
 namespace A360.MasterDataManagement.Api.Endpoints;
 
@@ -17,6 +18,20 @@ public static class RegulationEndpoints
 
         group.MapGet("", GetRegulationsAsync)
             .WithName("GetRegulations");
+
+        // Registered before "/{id}" so these words are not read as record ids.
+        group.MapGet("/next-code", async (string? clientId, IMongoDatabase database, CancellationToken cancellationToken) =>
+                Results.Ok(new NextComplianceCodeResponse(ComplianceReferences.NextInSeries(
+                    await InventoryReferences.CodesAsync(database, RegulationRepository.CollectionName, "code", clientId, cancellationToken), "REG-001"))))
+            .WithName("GetNextRegulationCode");
+
+        // Typed values already in use are offered after the standard ones.
+        group.MapGet("/options", async (string? clientId, IMongoDatabase database, CancellationToken cancellationToken) =>
+                Results.Ok(new RegulationOptionsResponse(
+                    ComplianceChoices.WithInUse(ComplianceChoices.Countries, await MaintenanceReferences.InUseValuesAsync(database, RegulationRepository.CollectionName, "country", clientId, cancellationToken)),
+                    ComplianceChoices.WithInUse(ComplianceChoices.RegulationCategories, await MaintenanceReferences.InUseValuesAsync(database, RegulationRepository.CollectionName, "category", clientId, cancellationToken)),
+                    ComplianceChoices.AppliesTo, ComplianceChoices.Frequencies, [MasterDataStatuses.Active, MasterDataStatuses.Inactive])))
+            .WithName("GetRegulationOptions");
 
         group.MapGet("/{id}", GetRegulationByIdAsync)
             .WithName("GetRegulationById");
@@ -87,6 +102,7 @@ public static class RegulationEndpoints
     private static async Task<IResult> CreateRegulationAsync(
         CreateRegulationRequest request,
         IRegulationRepository repository,
+        [AsParameters] ComplianceLookups lookups,
         IEventLogger eventLogger,
         CancellationToken cancellationToken)
     {
@@ -110,6 +126,13 @@ public static class RegulationEndpoints
                 new { message = $"A regulation with code '{regulation.Code}' already exists." });
         }
 
+        var complianceError = await ComplianceReferences.ResolveRegulationAsync(regulation, lookups, cancellationToken);
+
+        if (complianceError is not null)
+        {
+            return complianceError;
+        }
+
         regulation = await repository.CreateAsync(
             regulation,
             cancellationToken);
@@ -130,6 +153,7 @@ public static class RegulationEndpoints
         string id,
         UpdateRegulationRequest request,
         IRegulationRepository repository,
+        [AsParameters] ComplianceLookups lookups,
         IEventLogger eventLogger,
         CancellationToken cancellationToken)
     {
@@ -155,6 +179,8 @@ public static class RegulationEndpoints
             return Results.NotFound();
         }
 
+        var previousName = regulation.RegulationName;
+
         request.ApplyTo(regulation);
 
         var existing = await repository.GetByCodeAsync(
@@ -168,6 +194,13 @@ public static class RegulationEndpoints
                 new { message = $"A regulation with code '{regulation.Code}' already exists." });
         }
 
+        var complianceError = await ComplianceReferences.ResolveRegulationAsync(regulation, lookups, cancellationToken);
+
+        if (complianceError is not null)
+        {
+            return complianceError;
+        }
+
         var updated = await repository.UpdateAsync(
             id,
             regulation,
@@ -176,6 +209,11 @@ public static class RegulationEndpoints
         if (!updated)
         {
             return Results.NotFound();
+        }
+
+        if (previousName != regulation.RegulationName)
+        {
+            await InventoryReferences.RenameAsync(lookups.Database, [.. ComplianceReferences.RegulationUses], id, regulation.RegulationName, cancellationToken);
         }
 
         await eventLogger.LogAsync(
@@ -217,7 +255,7 @@ public static class RegulationEndpoints
             return Results.NotFound();
         }
 
-        regulation.Status = request.Status;
+        regulation.Status = PeopleContractText.ActiveInactive(request.Status!);
         regulation.UpdatedBy = request.UpdatedBy;
         regulation.UpdatedAt = DateTime.UtcNow;
 
@@ -244,6 +282,7 @@ public static class RegulationEndpoints
     private static async Task<IResult> DeleteRegulationAsync(
         string id,
         IRegulationRepository repository,
+        [AsParameters] ComplianceLookups lookups,
         IEventLogger eventLogger,
         CancellationToken cancellationToken)
     {
@@ -261,6 +300,9 @@ public static class RegulationEndpoints
         {
             return Results.NotFound();
         }
+
+        // Other compliance records only list it, so it is taken off them.
+        await ComplianceReferences.RemoveAsync(lookups.Database, [.. ComplianceReferences.RegulationUses], id, cancellationToken);
 
         var deleted = await repository.DeleteAsync(
             id,

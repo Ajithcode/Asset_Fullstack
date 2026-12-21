@@ -10,6 +10,7 @@ public sealed record CreateRegulationRequest(
     string? IssuingAuthority,
     string? Description,
     string? Status,
+    RegulationScopeDto? Scope,
     string? CreatedBy,
     string? ClientId,
     string? TenantId)
@@ -20,15 +21,16 @@ public sealed record CreateRegulationRequest(
         {
             RegulationName = RegulationName!.Trim(),
             Code = Code!.Trim(),
-            Country = Country!.Trim(),
-            Category = Category!.Trim(),
+            Country = MaintenanceChoices.MatchOrText(ComplianceChoices.Countries, Country)!,
+            Category = MaintenanceChoices.MatchOrText(ComplianceChoices.RegulationCategories, Category)!,
             IssuingAuthority = string.IsNullOrWhiteSpace(IssuingAuthority) ? null : IssuingAuthority.Trim(),
             Description = string.IsNullOrWhiteSpace(Description) ? null : Description.Trim(),
+            Scope = Scope?.ToEntity(),
 
             CreatedBy = CreatedBy,
             ClientId = ClientId,
             TenantId = TenantId,
-            Status = string.IsNullOrWhiteSpace(Status) ? MasterDataStatuses.Active : Status,
+            Status = string.IsNullOrWhiteSpace(Status) ? MasterDataStatuses.Active : PeopleContractText.ActiveInactive(Status),
 
             CreatedAt = DateTime.UtcNow,
             IsDeleted = false
@@ -44,23 +46,29 @@ public sealed record UpdateRegulationRequest(
     string? IssuingAuthority,
     string? Description,
     string? Status,
+    RegulationScopeDto? Scope,
     string? UpdatedBy)
 {
     public void ApplyTo(RegulationEntity regulation)
     {
         regulation.RegulationName = RegulationName!.Trim();
         regulation.Code = Code!.Trim();
-        regulation.Country = Country!.Trim();
-        regulation.Category = Category!.Trim();
+        regulation.Country = MaintenanceChoices.MatchOrText(ComplianceChoices.Countries, Country)!;
+        regulation.Category = MaintenanceChoices.MatchOrText(ComplianceChoices.RegulationCategories, Category)!;
         regulation.IssuingAuthority = string.IsNullOrWhiteSpace(IssuingAuthority) ? null : IssuingAuthority.Trim();
         regulation.Description = string.IsNullOrWhiteSpace(Description) ? null : Description.Trim();
+
+        if (Scope is not null)
+        {
+            regulation.Scope = Scope.ToEntity();
+        }
 
         regulation.UpdatedBy = UpdatedBy;
         regulation.UpdatedAt = DateTime.UtcNow;
 
         if (!string.IsNullOrWhiteSpace(Status))
         {
-            regulation.Status = Status;
+            regulation.Status = PeopleContractText.ActiveInactive(Status);
         }
     }
 }
@@ -77,6 +85,7 @@ public sealed record RegulationResponse(
     string Category,
     string? IssuingAuthority,
     string? Description,
+    RegulationScopeDto? Scope,
     string? CreatedBy,
     DateTime? CreatedAt,
     string? UpdatedBy,
@@ -96,6 +105,7 @@ public sealed record RegulationResponse(
             regulation.Category ?? string.Empty,
             regulation.IssuingAuthority,
             regulation.Description,
+            RegulationScopeDto.FromEntity(regulation.Scope),
             regulation.CreatedBy,
             regulation.CreatedAt,
             regulation.UpdatedBy,

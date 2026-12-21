@@ -4,6 +4,8 @@ using A360.MasterDataManagement.Repository.Repositories;
 using A360.Domain.Entities;
 using A360.Repository.Activity;
 using A360.Repository.Repositories;
+using AssetTypeEntity = A360.MasterDataManagement.Domain.Entities.AssetType;
+using MongoDB.Driver;
 
 namespace A360.MasterDataManagement.Api.Endpoints;
 
@@ -17,6 +19,9 @@ public static class AssetTypeEndpoints
 
         group.MapGet("", GetAssetTypesAsync)
             .WithName("GetAssetTypes");
+
+        group.MapGet("/summary", GetAssetTypeSummaryAsync)
+            .WithName("GetAssetTypeSummary");
 
         group.MapGet("/{id}", GetAssetTypeByIdAsync)
             .WithName("GetAssetTypeById");
@@ -54,6 +59,21 @@ public static class AssetTypeEndpoints
             assetTypes.Select(AssetTypeResponse.FromEntity));
     }
 
+    // The cards above the list: Total Asset Types, Active, Inactive and Asset Classes.
+    private static async Task<IResult> GetAssetTypeSummaryAsync(
+        string? clientId,
+        IAssetTypeRepository repository,
+        CancellationToken cancellationToken)
+    {
+        var summary = await repository.GetSummaryAsync(clientId, cancellationToken);
+
+        return Results.Ok(new AssetTypeSummaryResponse(
+            summary.Total,
+            summary.Active,
+            summary.Inactive,
+            summary.AssetClasses));
+    }
+
     private static async Task<IResult> GetAssetTypeByIdAsync(
         string id,
         IAssetTypeRepository repository,
@@ -89,6 +109,10 @@ public static class AssetTypeEndpoints
         CreateAssetTypeRequest request,
         IAssetTypeRepository repository,
         IAssetCategoryRepository categories,
+        IAssetSubCategoryRepository subCategories,
+        IMongoDatabase database,
+        IMaintenanceTypeRepository maintenanceTypes,
+        IManufacturerRepository manufacturers,
         IEventLogger eventLogger,
         CancellationToken cancellationToken)
     {
@@ -112,14 +136,18 @@ public static class AssetTypeEndpoints
                 new { message = $"An asset type with code '{assetType.Code}' already exists." });
         }
 
-        var categoryError = await MasterDataReferenceResolver.ResolveAssetCategoryAsync(
-            assetType.Category,
+        var referenceError = await ResolveReferencesAsync(
+            assetType,
+            database,
             categories,
+            subCategories,
+            maintenanceTypes,
+            manufacturers,
             cancellationToken);
 
-        if (categoryError is not null)
+        if (referenceError is not null)
         {
-            return categoryError;
+            return referenceError;
         }
 
         assetType = await repository.CreateAsync(
@@ -143,8 +171,13 @@ public static class AssetTypeEndpoints
         UpdateAssetTypeRequest request,
         IAssetTypeRepository repository,
         IAssetCategoryRepository categories,
+        IAssetSubCategoryRepository subCategories,
+        IMongoDatabase database,
+        IMaintenanceTypeRepository maintenanceTypes,
+        IManufacturerRepository manufacturers,
         IAssetModelRepository assetModels,
         IAmcVendorRepository amcVendors,
+        IAssetSubTypeRepository subTypes,
         IEventLogger eventLogger,
         CancellationToken cancellationToken)
     {
@@ -171,6 +204,8 @@ public static class AssetTypeEndpoints
         }
 
         var previousName = assetType.AssetTypeName;
+        var previousCategoryId = assetType.Category?.Id;
+        var previousCategoryName = assetType.Category?.Name;
 
         request.ApplyTo(assetType);
 
@@ -185,14 +220,18 @@ public static class AssetTypeEndpoints
                 new { message = $"An asset type with code '{assetType.Code}' already exists." });
         }
 
-        var categoryError = await MasterDataReferenceResolver.ResolveAssetCategoryAsync(
-            assetType.Category,
+        var referenceError = await ResolveReferencesAsync(
+            assetType,
+            database,
             categories,
+            subCategories,
+            maintenanceTypes,
+            manufacturers,
             cancellationToken);
 
-        if (categoryError is not null)
+        if (referenceError is not null)
         {
-            return categoryError;
+            return referenceError;
         }
 
         var updated = await repository.UpdateAsync(
@@ -215,6 +254,26 @@ public static class AssetTypeEndpoints
             await amcVendors.UpdateAssetTypeNameAsync(
                 id,
                 assetType.AssetTypeName,
+                cancellationToken);
+
+            await PeopleReferenceUsage.RenameInListAsync(database, ServiceProviderRepository.CollectionName,
+                "capabilities.asset_types", null, id, assetType.AssetTypeName, cancellationToken);
+
+            await PeopleReferenceUsage.RenameInListAsync(database, FailureCodeRepository.CollectionName,
+                "classification.asset_types", null, id, assetType.AssetTypeName, cancellationToken);
+
+            await InventoryReferences.RenameAsync(database, [InventoryReferences.CompatibleAssetTypeUse, .. ComplianceReferences.AssetTypeUses], id, assetType.AssetTypeName, cancellationToken);
+        }
+
+        // Sub types copy the asset type's name and follow its category.
+        if (previousName != assetType.AssetTypeName
+            || previousCategoryId != assetType.Category?.Id
+            || previousCategoryName != assetType.Category?.Name)
+        {
+            await subTypes.UpdateAssetTypeAsync(
+                id,
+                assetType.AssetTypeName,
+                assetType.Category,
                 cancellationToken);
         }
 
@@ -257,7 +316,7 @@ public static class AssetTypeEndpoints
             return Results.NotFound();
         }
 
-        assetType.Status = request.Status;
+        assetType.Status = AssetMasterSectionValidation.NormalizeStatus(request.Status!);
         assetType.UpdatedBy = request.UpdatedBy;
         assetType.UpdatedAt = DateTime.UtcNow;
 
@@ -286,6 +345,8 @@ public static class AssetTypeEndpoints
         IAssetTypeRepository repository,
         IAssetModelRepository assetModels,
         IAmcVendorRepository amcVendors,
+        IAssetSubTypeRepository subTypes,
+        IMongoDatabase database,
         IEventLogger eventLogger,
         CancellationToken cancellationToken)
     {
@@ -310,11 +371,29 @@ public static class AssetTypeEndpoints
                 new { message = "Asset models still use this asset type. Delete or move them first." });
         }
 
+        if (await subTypes.AnyWithAssetTypeAsync(id, cancellationToken))
+        {
+            return Results.Conflict(
+                new { message = "Asset sub types still belong to this asset type. Delete or move them first." });
+        }
+
         if (await amcVendors.AnyWithAssetTypeAsync(id, cancellationToken))
         {
             return Results.Conflict(
                 new { message = "AMC vendors still cover this asset type. Change or delete them first." });
         }
+
+        // Service providers only list it as something they can service, so it is taken off them.
+        await PeopleReferenceUsage.RemoveFromListAsync(database, ServiceProviderRepository.CollectionName,
+            "capabilities.asset_types", null, id, cancellationToken);
+
+        // Failure codes then apply to the remaining asset types (or all, when none is left).
+        await PeopleReferenceUsage.RemoveFromListAsync(database, FailureCodeRepository.CollectionName,
+            "classification.asset_types", null, id, cancellationToken);
+
+        await InventoryReferences.RemoveFromListAsync(database, InventoryReferences.CompatibleAssetTypeUse, id, cancellationToken);
+
+        await ComplianceReferences.RemoveAsync(database, ComplianceReferences.AssetTypeUses, id, cancellationToken);
 
         var deleted = await repository.DeleteAsync(
             id,
@@ -333,5 +412,23 @@ public static class AssetTypeEndpoints
             cancellationToken);
 
         return Results.NoContent();
+    }
+
+    /// <summary>
+    /// The category (from the Asset service's categories, like Asset Model), its sub-category, and the maintenance type
+    /// and manufacturer picked on the tabs. Returns an error result, or null when valid.
+    /// </summary>
+    private static async Task<IResult?> ResolveReferencesAsync(
+        AssetTypeEntity assetType,
+        IMongoDatabase database,
+        IAssetCategoryRepository categories,
+        IAssetSubCategoryRepository subCategories,
+        IMaintenanceTypeRepository maintenanceTypes,
+        IManufacturerRepository manufacturers,
+        CancellationToken cancellationToken)
+    {
+        return await AssetMasterReferences.ResolveCategoryAsync(assetType.Category, database, categories, cancellationToken)
+            ?? await AssetMasterReferences.ResolveSubCategoryAsync(assetType.Classification?.SubCategory, assetType.Category, database, subCategories, cancellationToken)
+            ?? await AssetMasterReferences.ResolveSectionsAsync(assetType.Lifecycle, assetType.Defaults, maintenanceTypes, manufacturers, cancellationToken);
     }
 }

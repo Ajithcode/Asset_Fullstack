@@ -1,5 +1,6 @@
 using MongoDB.Bson.Serialization.Attributes;
 using A360.Domain.Entities;
+using A360.MasterDataManagement.Domain.ValueObjects;
 
 namespace A360.MasterDataManagement.Domain.Entities;
 
@@ -30,4 +31,10 @@ public class StockStatus : BaseEntity
     // At most one stock status per client is the default.
     [BsonElement("system_default")]
     public bool SystemDefault { get; set; }
+
+    [BsonElement("rules")]
+    public StockStatusRules? Rules { get; set; }
+
+    [BsonElement("settings")]
+    public StockStatusSettings? Settings { get; set; }
 }

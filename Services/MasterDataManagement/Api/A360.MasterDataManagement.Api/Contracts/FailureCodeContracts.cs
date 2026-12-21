@@ -13,6 +13,7 @@ public static class FailureCodeSeverities
     }
 }
 
+/// <summary>Category is one of MaintenanceChoices.FailureCategories or typed. On update, Classification left out (null) is kept.</summary>
 public sealed record CreateFailureCodeRequest(
     string? FailureCodeName,
     string? Code,
@@ -20,6 +21,7 @@ public sealed record CreateFailureCodeRequest(
     string? Severity,
     string? Description,
     string? Status,
+    FailureCodeClassificationDto? Classification,
     string? CreatedBy,
     string? ClientId,
     string? TenantId)
@@ -30,14 +32,15 @@ public sealed record CreateFailureCodeRequest(
         {
             FailureCodeName = FailureCodeName!.Trim(),
             Code = Code!.Trim(),
-            Category = Category!.Trim(),
+            Category = MaintenanceChoices.MatchOrText(MaintenanceChoices.FailureCategories, Category)!,
             Severity = FailureCodeSeverities.Normalize(Severity)!,
-            Description = string.IsNullOrWhiteSpace(Description) ? null : Description.Trim(),
+            Description = AssetMasterText.TrimOrNull(Description),
+            Classification = Classification?.ToEntity(),
 
             CreatedBy = CreatedBy,
             ClientId = ClientId,
             TenantId = TenantId,
-            Status = string.IsNullOrWhiteSpace(Status) ? MasterDataStatuses.Active : Status,
+            Status = string.IsNullOrWhiteSpace(Status) ? MasterDataStatuses.Active : PeopleContractText.ActiveInactive(Status),
 
             CreatedAt = DateTime.UtcNow,
             IsDeleted = false
@@ -52,22 +55,28 @@ public sealed record UpdateFailureCodeRequest(
     string? Severity,
     string? Description,
     string? Status,
+    FailureCodeClassificationDto? Classification,
     string? UpdatedBy)
 {
     public void ApplyTo(FailureCodeEntity failureCode)
     {
         failureCode.FailureCodeName = FailureCodeName!.Trim();
         failureCode.Code = Code!.Trim();
-        failureCode.Category = Category!.Trim();
+        failureCode.Category = MaintenanceChoices.MatchOrText(MaintenanceChoices.FailureCategories, Category)!;
         failureCode.Severity = FailureCodeSeverities.Normalize(Severity)!;
-        failureCode.Description = string.IsNullOrWhiteSpace(Description) ? null : Description.Trim();
+        failureCode.Description = AssetMasterText.TrimOrNull(Description);
+
+        if (Classification is not null)
+        {
+            failureCode.Classification = Classification.ToEntity();
+        }
 
         failureCode.UpdatedBy = UpdatedBy;
         failureCode.UpdatedAt = DateTime.UtcNow;
 
         if (!string.IsNullOrWhiteSpace(Status))
         {
-            failureCode.Status = Status;
+            failureCode.Status = PeopleContractText.ActiveInactive(Status);
         }
     }
 }
@@ -76,6 +85,16 @@ public sealed record UpdateFailureCodeStatusRequest(
     string? Status,
     string? UpdatedBy);
 
+public sealed record NextFailureCodeResponse(string Code);
+
+/// <summary>CategoriesInUse feeds the list's Category filter.</summary>
+public sealed record FailureCodeOptionsResponse(
+    string[] Categories,
+    string[] Severities,
+    string[] DetectionMethods,
+    string[] Statuses,
+    IReadOnlyCollection<string> CategoriesInUse);
+
 public sealed record FailureCodeResponse(
     string Id,
     string FailureCodeName,
@@ -83,6 +102,7 @@ public sealed record FailureCodeResponse(
     string Category,
     string Severity,
     string? Description,
+    FailureCodeClassificationDto? Classification,
     string? CreatedBy,
     DateTime? CreatedAt,
     string? UpdatedBy,
@@ -101,6 +121,7 @@ public sealed record FailureCodeResponse(
             failureCode.Category ?? string.Empty,
             failureCode.Severity ?? string.Empty,
             failureCode.Description,
+            FailureCodeClassificationDto.FromEntity(failureCode.Classification),
             failureCode.CreatedBy,
             failureCode.CreatedAt,
             failureCode.UpdatedBy,

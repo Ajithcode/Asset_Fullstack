@@ -22,4 +22,8 @@ public class ChartType : BaseEntity
     // URL of a preview image uploaded through /api/media/upload.
     [BsonElement("icon_url")]
     public string? IconUrl { get; set; }
+
+    // Built-in preview picked on the form (e.g. "column", "pie"); shown when no image is uploaded.
+    [BsonElement("preview_icon")]
+    public string? PreviewIcon { get; set; }
 }

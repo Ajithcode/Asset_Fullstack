@@ -21,6 +21,9 @@ public static class AssetModelEndpoints
         group.MapGet("", GetAssetModelsAsync)
             .WithName("GetAssetModels");
 
+        group.MapGet("/summary", GetAssetModelSummaryAsync)
+            .WithName("GetAssetModelSummary");
+
         group.MapGet("/{id}", GetAssetModelByIdAsync)
             .WithName("GetAssetModelById");
 
@@ -32,6 +35,9 @@ public static class AssetModelEndpoints
 
         group.MapPatch("/{id}/status", UpdateAssetModelStatusAsync)
             .WithName("UpdateAssetModelStatus");
+
+        group.MapPost("/{id}/duplicate", DuplicateAssetModelAsync)
+            .WithName("DuplicateAssetModel");
 
         group.MapDelete("/{id}", DeleteAssetModelAsync)
             .WithName("DeleteAssetModel");
@@ -56,6 +62,22 @@ public static class AssetModelEndpoints
 
         return Results.Ok(
             models.Select(AssetModelResponse.FromEntity));
+    }
+
+    // The cards above the list: Total Models, Active, Inactive, Manufacturers and Asset Types.
+    private static async Task<IResult> GetAssetModelSummaryAsync(
+        string? clientId,
+        IAssetModelRepository repository,
+        CancellationToken cancellationToken)
+    {
+        var summary = await repository.GetSummaryAsync(clientId, cancellationToken);
+
+        return Results.Ok(new AssetModelSummaryResponse(
+            summary.Total,
+            summary.Active,
+            summary.Inactive,
+            summary.Manufacturers,
+            summary.AssetTypes));
     }
 
     private static async Task<IResult> GetAssetModelByIdAsync(
@@ -93,6 +115,9 @@ public static class AssetModelEndpoints
         CreateAssetModelRequest request,
         IAssetModelRepository repository,
         IManufacturerRepository manufacturers,
+        IAssetTypeRepository mdmAssetTypes,
+        IAssetCategoryRepository mdmCategories,
+        IMaintenanceTypeRepository maintenanceTypes,
         IMongoDatabase database,
         IEventLogger eventLogger,
         CancellationToken cancellationToken)
@@ -105,6 +130,7 @@ public static class AssetModelEndpoints
         }
 
         var model = request.ToEntity();
+        model.Status = AssetMasterSectionValidation.NormalizeStatus(model.Status ?? MasterDataStatuses.Active);
 
         var existing = await repository.GetByModelCodeAsync(
             model.ModelCode,
@@ -118,10 +144,18 @@ public static class AssetModelEndpoints
         }
 
         var referenceError = await ResolveReferencesAsync(
-            model,
-            manufacturers,
-            database,
-            cancellationToken);
+                model,
+                manufacturers,
+                mdmAssetTypes,
+                mdmCategories,
+                database,
+                cancellationToken)
+            ?? await AssetMasterReferences.ResolveSectionsAsync(
+                model.LifecycleSettings,
+                model.Defaults,
+                maintenanceTypes,
+                manufacturers,
+                cancellationToken);
 
         if (referenceError is not null)
         {
@@ -149,6 +183,9 @@ public static class AssetModelEndpoints
         UpdateAssetModelRequest request,
         IAssetModelRepository repository,
         IManufacturerRepository manufacturers,
+        IAssetTypeRepository mdmAssetTypes,
+        IAssetCategoryRepository mdmCategories,
+        IMaintenanceTypeRepository maintenanceTypes,
         IMongoDatabase database,
         IEventLogger eventLogger,
         CancellationToken cancellationToken)
@@ -176,6 +213,7 @@ public static class AssetModelEndpoints
         }
 
         request.ApplyTo(model);
+        model.Status = AssetMasterSectionValidation.NormalizeStatus(model.Status ?? MasterDataStatuses.Active);
 
         var existing = await repository.GetByModelCodeAsync(
             model.ModelCode,
@@ -189,10 +227,18 @@ public static class AssetModelEndpoints
         }
 
         var referenceError = await ResolveReferencesAsync(
-            model,
-            manufacturers,
-            database,
-            cancellationToken);
+                model,
+                manufacturers,
+                mdmAssetTypes,
+                mdmCategories,
+                database,
+                cancellationToken)
+            ?? await AssetMasterReferences.ResolveSectionsAsync(
+                model.LifecycleSettings,
+                model.Defaults,
+                maintenanceTypes,
+                manufacturers,
+                cancellationToken);
 
         if (referenceError is not null)
         {
@@ -248,7 +294,7 @@ public static class AssetModelEndpoints
             return Results.NotFound();
         }
 
-        model.Status = request.Status;
+        model.Status = AssetMasterSectionValidation.NormalizeStatus(request.Status!);
         model.UpdatedBy = request.UpdatedBy;
         model.UpdatedAt = DateTime.UtcNow;
 
@@ -271,6 +317,97 @@ public static class AssetModelEndpoints
 
         return Results.Ok(AssetModelResponse.FromEntity(model));
     }
+
+    // Copies the model with its specifications and tabs (new ids); manufacturer, category and type stay the same.
+    private static async Task<IResult> DuplicateAssetModelAsync(
+        string id,
+        DuplicateAssetModelRequest? request,
+        IAssetModelRepository repository,
+        IEventLogger eventLogger,
+        CancellationToken cancellationToken)
+    {
+        if (!MongoObjectId.IsValid(id))
+        {
+            return Results.BadRequest(
+                new { message = "Invalid asset model id." });
+        }
+
+        request ??= new DuplicateAssetModelRequest(null, null, null);
+        var validationErrors = request.Validate();
+
+        if (validationErrors.Count > 0)
+        {
+            return Results.ValidationProblem(validationErrors);
+        }
+
+        var source = await repository.GetByIdAsync(id, cancellationToken);
+
+        if (source is null)
+        {
+            return Results.NotFound();
+        }
+
+        var code = string.IsNullOrWhiteSpace(request.ModelCode)
+            ? await FreeCopyCodeAsync(source, repository, cancellationToken)
+            : request.ModelCode.Trim();
+
+        if (await repository.GetByModelCodeAsync(code, source.ClientId, cancellationToken) is not null)
+        {
+            return Results.Conflict(
+                new { message = $"An asset model with code '{code}' already exists." });
+        }
+
+        var copy = new AssetModelEntity
+        {
+            ModelName = string.IsNullOrWhiteSpace(request.ModelName) ? $"Copy of {source.ModelName}" : request.ModelName.Trim(),
+            ModelCode = code,
+            Manufacturer = Copy(source.Manufacturer),
+            AssetType = Copy(source.AssetType),
+            Category = Copy(source.Category),
+            SubCategory = Copy(source.SubCategory),
+            Description = source.Description,
+            Lifecycle = source.Lifecycle,
+            ImageUrl = source.ImageUrl,
+            Specifications = AssetSpecificationDto.ToEntities(AssetSpecificationDto.FromEntities(source.Specifications)),
+            LifecycleSettings = AssetLifecycleSettingsDto.FromEntity(source.LifecycleSettings)?.ToEntity(),
+            Financial = AssetFinancialSettingsDto.FromEntity(source.Financial)?.ToEntity(),
+            Defaults = AssetDefaultSettingsDto.FromEntity(source.Defaults)?.ToEntity(),
+            Status = source.Status,
+            CreatedBy = request.CreatedBy,
+            ClientId = source.ClientId,
+            TenantId = source.TenantId,
+            CreatedAt = DateTime.UtcNow,
+            IsDeleted = false
+        };
+
+        copy = await repository.CreateAsync(copy, cancellationToken);
+
+        await eventLogger.LogAsync(
+            "AssetModel",
+            copy.Id,
+            copy.ModelName,
+            EventAction.Created,
+            cancellationToken);
+
+        return Results.Created(
+            $"/api/master-data/asset-models/{copy.Id}",
+            AssetModelResponse.FromEntity(copy));
+    }
+
+    private static async Task<string> FreeCopyCodeAsync(AssetModelEntity source, IAssetModelRepository repository, CancellationToken cancellationToken)
+    {
+        var baseCode = $"{source.ModelCode}-COPY";
+        var candidate = baseCode;
+        for (var n = 2; await repository.GetByModelCodeAsync(candidate, source.ClientId, cancellationToken) is not null; n++)
+        {
+            candidate = $"{baseCode}{n}";
+        }
+
+        return candidate;
+    }
+
+    private static MasterDataReference? Copy(MasterDataReference? reference) =>
+        reference is null ? null : new MasterDataReference { Id = reference.Id, Name = reference.Name };
 
     private static async Task<IResult> DeleteAssetModelAsync(
         string id,
@@ -321,6 +458,8 @@ public static class AssetModelEndpoints
     private static async Task<IResult?> ResolveReferencesAsync(
         AssetModelEntity model,
         IManufacturerRepository manufacturers,
+        IAssetTypeRepository mdmAssetTypes,
+        IAssetCategoryRepository mdmCategories,
         IMongoDatabase database,
         CancellationToken cancellationToken)
     {
@@ -348,8 +487,19 @@ public static class AssetModelEndpoints
 
             if (assetType is null)
             {
-                return Results.BadRequest(
-                    new { message = $"Asset type '{model.AssetType.Id}' was not found." });
+                // Older models point at this service's asset types (Master Data > Asset Type) instead.
+                var mdmAssetType = MongoObjectId.IsValid(model.AssetType.Id)
+                    ? await mdmAssetTypes.GetByIdAsync(model.AssetType.Id!, cancellationToken)
+                    : null;
+
+                if (mdmAssetType is null)
+                {
+                    return Results.BadRequest(
+                        new { message = $"Asset type '{model.AssetType.Id}' was not found." });
+                }
+
+                model.AssetType.Name = mdmAssetType.AssetTypeName;
+                return await ResolveMdmCategoryAsync(model, mdmAssetType.Category, database, mdmCategories, cancellationToken);
             }
 
             model.AssetType.Name = assetType.Name;
@@ -384,8 +534,9 @@ public static class AssetModelEndpoints
 
         if (category is null)
         {
-            return Results.BadRequest(
-                new { message = $"Asset category '{model.Category.Id}' was not found." });
+            return typeCategory is null
+                ? await ResolveMdmCategoryAsync(model, null, database, mdmCategories, cancellationToken)
+                : Results.BadRequest(new { message = $"Asset category '{model.Category.Id}' was not found." });
         }
 
         model.Category.Name = category.Name;
@@ -415,6 +566,52 @@ public static class AssetModelEndpoints
             }
         }
 
+        return null;
+    }
+
+    /// <summary>
+    /// For a model whose asset type is one of this service's asset types: the category is the Asset service's or this
+    /// service's, and must be the asset type's own category when it has one (taken from it when none is given).
+    /// </summary>
+    private static async Task<IResult?> ResolveMdmCategoryAsync(
+        AssetModelEntity model,
+        MasterDataReference? assetTypeCategory,
+        IMongoDatabase database,
+        IAssetCategoryRepository mdmCategories,
+        CancellationToken cancellationToken)
+    {
+        if (model.Category is null && assetTypeCategory?.Id is not null)
+        {
+            model.Category = Copy(assetTypeCategory);
+        }
+
+        if (assetTypeCategory?.Id is not null && model.Category?.Id is not null && model.Category.Id != assetTypeCategory.Id)
+        {
+            return Results.BadRequest(
+                new { message = $"Asset type '{model.AssetType?.Name}' belongs to category '{assetTypeCategory.Name}', not '{model.Category.Name}'." });
+        }
+
+        var categoryError = await AssetMasterReferences.ResolveCategoryAsync(model.Category, database, mdmCategories, cancellationToken);
+
+        if (categoryError is not null || model.SubCategory?.Id is null)
+        {
+            return categoryError;
+        }
+
+        if (model.Category?.Id is null)
+        {
+            return Results.BadRequest(new { message = "Select a category for the sub category." });
+        }
+
+        var subCategory = await AssetCatalogLookup.FindCategoryAsync(database, model.SubCategory.Id, cancellationToken);
+
+        if (subCategory is null || subCategory.ParentId != model.Category.Id)
+        {
+            return Results.BadRequest(
+                new { message = $"Sub category '{model.SubCategory.Id}' was not found under category '{model.Category.Name}'." });
+        }
+
+        model.SubCategory.Name = subCategory.Name;
         return null;
     }
 }

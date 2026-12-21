@@ -7,13 +7,13 @@ public static class SystemUserValidationExtensions
     public static Dictionary<string, string[]> Validate(
         this CreateSystemUserRequest request)
     {
-        return ValidateFields(request.FullName, request.Username, request.Email, request.Department, request.PrimaryRole, request.Phone);
+        return ValidateFields(request.FullName, request.Username, request.Email, request.Department, request.PrimaryRole, request.Phone, request.AdditionalRoles, request.PhotoUrl, request.Status);
     }
 
     public static Dictionary<string, string[]> Validate(
         this UpdateSystemUserRequest request)
     {
-        return ValidateFields(request.FullName, request.Username, request.Email, request.Department, request.PrimaryRole, request.Phone);
+        return ValidateFields(request.FullName, request.Username, request.Email, request.Department, request.PrimaryRole, request.Phone, request.AdditionalRoles, request.PhotoUrl, request.Status);
     }
 
     public static Dictionary<string, string[]> Validate(
@@ -21,11 +21,7 @@ public static class SystemUserValidationExtensions
     {
         var errors = new Dictionary<string, string[]>();
 
-        if (string.IsNullOrWhiteSpace(request.Status))
-        {
-            errors["Status"] =
-                ["Status is required"];
-        }
+        AssetMasterSectionValidation.Status(errors, request.Status, required: true);
 
         return errors;
     }
@@ -36,27 +32,22 @@ public static class SystemUserValidationExtensions
         string? email,
         MasterDataReferenceDto? department,
         MasterDataReferenceDto? primaryRole,
-        string? phone)
+        string? phone,
+        List<MasterDataReferenceDto>? additionalRoles,
+        string? photoUrl,
+        string? status)
     {
         var errors = new Dictionary<string, string[]>();
 
-        if (string.IsNullOrWhiteSpace(fullName))
+        AssetMasterSectionValidation.Required(errors, "FullName", fullName, "Full name", AssetMasterSectionValidation.NameMaxLength);
+        AssetMasterSectionValidation.Required(errors, "Username", username, "Username", 100);
+
+        if (!string.IsNullOrWhiteSpace(username) && username.Trim().Any(char.IsWhiteSpace))
         {
-            errors["FullName"] =
-                ["FullName is required"];
+            errors["Username"] = ["Username cannot contain spaces"];
         }
 
-        if (string.IsNullOrWhiteSpace(username))
-        {
-            errors["Username"] =
-                ["Username is required"];
-        }
-
-        if (string.IsNullOrWhiteSpace(email))
-        {
-            errors["Email"] =
-                ["Email is required"];
-        }
+        AssetMasterSectionValidation.Required(errors, "Email", email, "Email", 254);
 
         ContactValidation.ValidateEmailAndPhone(errors, email, null);
 
@@ -73,6 +64,14 @@ public static class SystemUserValidationExtensions
         }
 
         ContactValidation.ValidateEmailAndPhone(errors, null, phone, "Phone");
+
+        if (additionalRoles is not null && additionalRoles.Any(role => role is null || string.IsNullOrWhiteSpace(role.Id)))
+        {
+            errors["AdditionalRoles"] = ["Every additional role must be picked from the list (it needs an id)"];
+        }
+
+        AssetMasterSectionValidation.Image(errors, "PhotoUrl", photoUrl);
+        AssetMasterSectionValidation.Status(errors, status);
 
         return errors;
     }

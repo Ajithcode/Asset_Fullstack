@@ -4,6 +4,7 @@ using A360.MasterDataManagement.Repository.Repositories;
 using A360.Domain.Entities;
 using A360.Repository.Activity;
 using A360.Repository.Repositories;
+using AmcVendorEntity = A360.MasterDataManagement.Domain.Entities.AmcVendor;
 
 namespace A360.MasterDataManagement.Api.Endpoints;
 
@@ -17,6 +18,13 @@ public static class AmcVendorEndpoints
 
         group.MapGet("", GetAmcVendorsAsync)
             .WithName("GetAmcVendors");
+
+        // Registered before "/{id}" so these words are not read as record ids.
+        group.MapGet("/next-code", GetNextAmcVendorCodeAsync)
+            .WithName("GetNextAmcVendorCode");
+
+        group.MapGet("/options", GetAmcVendorOptions)
+            .WithName("GetAmcVendorOptions");
 
         group.MapGet("/{id}", GetAmcVendorByIdAsync)
             .WithName("GetAmcVendorById");
@@ -55,6 +63,31 @@ public static class AmcVendorEndpoints
             amcVendors.Select(AmcVendorResponse.FromEntity));
     }
 
+    // The code to pre-fill on a new AMC vendor, e.g. AMC-008 -> AMC-009.
+    private static async Task<IResult> GetNextAmcVendorCodeAsync(
+        string? clientId,
+        IAmcVendorRepository repository,
+        CancellationToken cancellationToken)
+    {
+        var codes = await repository.GetCodesAsync(clientId, cancellationToken);
+
+        return Results.Ok(new NextAmcVendorCodeResponse(PeopleReferences.NextNumber(codes, "AMC-001")));
+    }
+
+    // Choices for the AMC vendor form. Asset types come from /api/master-data/asset-types.
+    private static IResult GetAmcVendorOptions()
+    {
+        return Results.Ok(new AmcVendorOptionsResponse(
+            AmcVendorChoices.ContractTypes,
+            AmcVendorChoices.BillingFrequencies,
+            AmcVendorChoices.SupportHours,
+            VendorOptions.PaymentTerms,
+            VendorOptions.DocumentTypes,
+            VendorOptions.BadgeColors,
+            [MasterDataStatuses.Active, MasterDataStatuses.Inactive],
+            [AmcVendorChoices.Upcoming, AmcVendorChoices.Active, AmcVendorChoices.ExpiringSoon, AmcVendorChoices.Ended]));
+    }
+
     private static async Task<IResult> GetAmcVendorByIdAsync(
         string id,
         IAmcVendorRepository repository,
@@ -90,6 +123,7 @@ public static class AmcVendorEndpoints
         CreateAmcVendorRequest request,
         IAmcVendorRepository repository,
         IAssetTypeRepository assetTypes,
+        ISiteRepository sites,
         IEventLogger eventLogger,
         CancellationToken cancellationToken)
     {
@@ -116,7 +150,8 @@ public static class AmcVendorEndpoints
         var assetTypeError = await MasterDataReferenceResolver.ResolveAssetTypeAsync(
             amcVendor.AssetType,
             assetTypes,
-            cancellationToken);
+            cancellationToken)
+            ?? await ResolveCoverageAsync(amcVendor, assetTypes, sites, cancellationToken);
 
         if (assetTypeError is not null)
         {
@@ -144,6 +179,7 @@ public static class AmcVendorEndpoints
         UpdateAmcVendorRequest request,
         IAmcVendorRepository repository,
         IAssetTypeRepository assetTypes,
+        ISiteRepository sites,
         IEventLogger eventLogger,
         CancellationToken cancellationToken)
     {
@@ -185,7 +221,8 @@ public static class AmcVendorEndpoints
         var assetTypeError = await MasterDataReferenceResolver.ResolveAssetTypeAsync(
             amcVendor.AssetType,
             assetTypes,
-            cancellationToken);
+            cancellationToken)
+            ?? await ResolveCoverageAsync(amcVendor, assetTypes, sites, cancellationToken);
 
         if (assetTypeError is not null)
         {
@@ -241,7 +278,7 @@ public static class AmcVendorEndpoints
             return Results.NotFound();
         }
 
-        amcVendor.Status = request.Status;
+        amcVendor.Status = PeopleContractText.ActiveInactive(request.Status!);
         amcVendor.UpdatedBy = request.UpdatedBy;
         amcVendor.UpdatedAt = DateTime.UtcNow;
 
@@ -303,5 +340,24 @@ public static class AmcVendorEndpoints
             cancellationToken);
 
         return Results.NoContent();
+    }
+
+    /// <summary>Asset Coverage: extra asset types and sites must exist; their names are copied on.</summary>
+    private static async Task<IResult?> ResolveCoverageAsync(
+        AmcVendorEntity vendor,
+        IAssetTypeRepository assetTypes,
+        ISiteRepository sites,
+        CancellationToken cancellationToken)
+    {
+        if (vendor.AssetCoverage is not { } coverage)
+        {
+            return null;
+        }
+
+        // The main asset type is not repeated in the additional list.
+        coverage.AdditionalAssetTypes.RemoveAll(type => type.Id == vendor.AssetType?.Id);
+
+        return await PeopleReferences.ResolveAllAsync(coverage.AdditionalAssetTypes, "Asset type", assetTypes.GetByIdAsync, type => type.AssetTypeName, cancellationToken)
+            ?? await MasterDataReferenceResolver.ResolveSitesAsync(coverage.Sites, sites, cancellationToken);
     }
 }

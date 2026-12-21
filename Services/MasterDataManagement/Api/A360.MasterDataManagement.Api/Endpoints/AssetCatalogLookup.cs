@@ -28,6 +28,22 @@ public static class AssetCatalogLookup
         return doc is null ? null : new CatalogType(doc["_id"].ToString()!, Text(doc, "type_name") ?? string.Empty, Text(doc, "category_id") ?? string.Empty);
     }
 
+    /// <summary>The sub-categories (child categories) of a category, by name.</summary>
+    public static async Task<IReadOnlyList<CatalogCategory>> FindChildCategoriesAsync(IMongoDatabase database, string? parentId, CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(parentId))
+        {
+            return [];
+        }
+
+        var filter = Builders<BsonDocument>.Filter.Eq("parent_category_id", parentId) & Builders<BsonDocument>.Filter.Ne("is_deleted", true);
+        var docs = await database.GetCollection<BsonDocument>(Categories).Find(filter).ToListAsync(cancellationToken);
+        return docs
+            .Select(doc => new CatalogCategory(doc["_id"].ToString()!, Text(doc, "name") ?? string.Empty, parentId))
+            .OrderBy(category => category.Name, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+    }
+
     private static async Task<BsonDocument?> FindAsync(IMongoDatabase database, string collection, string? id, CancellationToken cancellationToken)
     {
         if (string.IsNullOrWhiteSpace(id) || !ObjectId.TryParse(id, out var objectId))

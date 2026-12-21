@@ -4,6 +4,7 @@ using A360.MasterDataManagement.Repository.Repositories;
 using A360.Domain.Entities;
 using A360.Repository.Activity;
 using A360.Repository.Repositories;
+using MongoDB.Driver;
 
 namespace A360.MasterDataManagement.Api.Endpoints;
 
@@ -86,6 +87,7 @@ public static class WorkTypeEndpoints
     private static async Task<IResult> CreateWorkTypeAsync(
         CreateWorkTypeRequest request,
         IWorkTypeRepository repository,
+        [AsParameters] MaintenanceLookups lookups,
         IMaintenanceTypeRepository maintenanceTypes,
         IEventLogger eventLogger,
         CancellationToken cancellationToken)
@@ -108,6 +110,13 @@ public static class WorkTypeEndpoints
         {
             return Results.Conflict(
                 new { message = $"A work type with code '{workType.Code}' already exists." });
+        }
+
+        var referenceError = await MaintenanceLookups.ResolveWorkTypeDetailsAsync(workType, lookups, cancellationToken);
+
+        if (referenceError is not null)
+        {
+            return referenceError;
         }
 
         var maintenanceTypeError = await MasterDataReferenceResolver.ResolveMaintenanceTypeAsync(
@@ -140,6 +149,7 @@ public static class WorkTypeEndpoints
         string id,
         UpdateWorkTypeRequest request,
         IWorkTypeRepository repository,
+        [AsParameters] MaintenanceLookups lookups,
         IMaintenanceTypeRepository maintenanceTypes,
         IEventLogger eventLogger,
         CancellationToken cancellationToken)
@@ -166,6 +176,8 @@ public static class WorkTypeEndpoints
             return Results.NotFound();
         }
 
+        var previousName = workType.WorkTypeName;
+
         request.ApplyTo(workType);
 
         var existing = await repository.GetByCodeAsync(
@@ -177,6 +189,13 @@ public static class WorkTypeEndpoints
         {
             return Results.Conflict(
                 new { message = $"A work type with code '{workType.Code}' already exists." });
+        }
+
+        var referenceError = await MaintenanceLookups.ResolveWorkTypeDetailsAsync(workType, lookups, cancellationToken);
+
+        if (referenceError is not null)
+        {
+            return referenceError;
         }
 
         var maintenanceTypeError = await MasterDataReferenceResolver.ResolveMaintenanceTypeAsync(
@@ -197,6 +216,11 @@ public static class WorkTypeEndpoints
         if (!updated)
         {
             return Results.NotFound();
+        }
+
+        if (previousName != workType.WorkTypeName)
+        {
+            await MaintenanceReferences.RenameAsync(lookups.Database, MaintenanceReferences.WorkTypeUses, id, workType.WorkTypeName, cancellationToken);
         }
 
         await eventLogger.LogAsync(
@@ -238,7 +262,7 @@ public static class WorkTypeEndpoints
             return Results.NotFound();
         }
 
-        workType.Status = request.Status;
+        workType.Status = PeopleContractText.ActiveInactive(request.Status!);
         workType.UpdatedBy = request.UpdatedBy;
         workType.UpdatedAt = DateTime.UtcNow;
 
@@ -265,6 +289,7 @@ public static class WorkTypeEndpoints
     private static async Task<IResult> DeleteWorkTypeAsync(
         string id,
         IWorkTypeRepository repository,
+        [AsParameters] MaintenanceLookups lookups,
         IEventLogger eventLogger,
         CancellationToken cancellationToken)
     {
@@ -281,6 +306,12 @@ public static class WorkTypeEndpoints
         if (workType is null)
         {
             return Results.NotFound();
+        }
+
+        if (await MaintenanceReferences.InUseAsync(lookups.Database, MaintenanceReferences.WorkTypeUses, id, cancellationToken))
+        {
+            return Results.Conflict(
+                new { message = "Failure codes still use this work type as their default. Change them first, or set the work type to Inactive." });
         }
 
         var deleted = await repository.DeleteAsync(

@@ -7,59 +7,55 @@ public static class FailureCodeValidationExtensions
     public static Dictionary<string, string[]> Validate(
         this CreateFailureCodeRequest request)
     {
-        return ValidateFields(request.FailureCodeName, request.Code, request.Category, request.Severity);
+        return ValidateFields(request.FailureCodeName, request.Code, request.Category, request.Severity, request.Description, request.Status, request.Classification);
     }
 
     public static Dictionary<string, string[]> Validate(
         this UpdateFailureCodeRequest request)
     {
-        return ValidateFields(request.FailureCodeName, request.Code, request.Category, request.Severity);
+        return ValidateFields(request.FailureCodeName, request.Code, request.Category, request.Severity, request.Description, request.Status, request.Classification);
     }
 
     public static Dictionary<string, string[]> Validate(
         this UpdateFailureCodeStatusRequest request)
     {
         var errors = new Dictionary<string, string[]>();
-
-        if (string.IsNullOrWhiteSpace(request.Status))
-        {
-            errors["Status"] =
-                ["Status is required"];
-        }
-
+        AssetMasterSectionValidation.Status(errors, request.Status, required: true);
         return errors;
     }
 
     private static Dictionary<string, string[]> ValidateFields(
-        string? failureCodeName,
+        string? name,
         string? code,
         string? category,
-        string? severity)
+        string? severity,
+        string? description,
+        string? status,
+        FailureCodeClassificationDto? classification)
     {
         var errors = new Dictionary<string, string[]>();
 
-        if (string.IsNullOrWhiteSpace(failureCodeName))
-        {
-            errors["FailureCodeName"] =
-                ["FailureCodeName is required"];
-        }
-
-        if (string.IsNullOrWhiteSpace(code))
-        {
-            errors["Code"] =
-                ["Code is required"];
-        }
-
-        if (string.IsNullOrWhiteSpace(category))
-        {
-            errors["Category"] =
-                ["Category is required"];
-        }
+        AssetMasterSectionValidation.Required(errors, "FailureCodeName", name, "Failure code name", AssetMasterSectionValidation.NameMaxLength);
+        AssetMasterSectionValidation.Required(errors, "Code", code, "Code", AssetMasterSectionValidation.CodeMaxLength);
+        AssetMasterSectionValidation.Required(errors, "Category", category, "Category", 100);
+        AssetMasterSectionValidation.Description(errors, description);
+        AssetMasterSectionValidation.Status(errors, status);
 
         if (FailureCodeSeverities.Normalize(severity) is null)
         {
-            errors["Severity"] =
-                [$"Severity must be one of: {string.Join(", ", FailureCodeSeverities.All)}"];
+            errors["Severity"] = [$"Severity is required: one of {string.Join(", ", FailureCodeSeverities.All)}"];
+        }
+
+        // Classification
+        if (classification is not null)
+        {
+            MaintenanceValidation.PickedList(errors, "Classification.AssetTypes", classification.AssetTypes, "asset type");
+            AssetMasterSectionValidation.Reference(errors, "Classification.DefaultPriority", classification.DefaultPriority, "Default priority", required: false);
+            AssetMasterSectionValidation.Reference(errors, "Classification.DefaultWorkType", classification.DefaultWorkType, "Default work type", required: false);
+            PeopleValidation.MaxLength(errors, "Classification.FailureMode", classification.FailureMode, "Failure mode", 200);
+            PeopleValidation.MaxLength(errors, "Classification.DetectionMethod", classification.DetectionMethod, "Detection method", 100);
+            MaintenanceValidation.TextList(errors, "Classification.PossibleCauses", classification.PossibleCauses, "causes");
+            MaintenanceValidation.TextList(errors, "Classification.RecommendedActions", classification.RecommendedActions, "actions");
         }
 
         return errors;

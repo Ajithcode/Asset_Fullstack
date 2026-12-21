@@ -5,6 +5,8 @@ using A360.MasterDataManagement.Repository.Repositories;
 using A360.Domain.Entities;
 using A360.Repository.Activity;
 using A360.Repository.Repositories;
+using MongoDB.Driver;
+using A360.MasterDataManagement.Domain.ValueObjects;
 
 namespace A360.MasterDataManagement.Api.Endpoints;
 
@@ -18,6 +20,13 @@ public static class EmployeeEndpoints
 
         group.MapGet("", GetEmployeesAsync)
             .WithName("GetEmployees");
+
+        // Registered before "/{id}" so these words are not read as record ids.
+        group.MapGet("/next-id", GetNextEmployeeIdAsync)
+            .WithName("GetNextEmployeeId");
+
+        group.MapGet("/options", GetEmployeeOptions)
+            .WithName("GetEmployeeOptions");
 
         group.MapGet("/{id}", GetEmployeeByIdAsync)
             .WithName("GetEmployeeById");
@@ -54,6 +63,27 @@ public static class EmployeeEndpoints
             employees.Select(EmployeeResponse.FromEntity));
     }
 
+    // The employee number to pre-fill on a new employee: the highest number in use plus one, in the
+    // same style (e.g. EMP024 -> EMP025, EMP-0015 -> EMP-0016). EMP-0001 when there are none yet.
+    private static async Task<IResult> GetNextEmployeeIdAsync(
+        string? clientId,
+        IEmployeeRepository repository,
+        CancellationToken cancellationToken)
+    {
+        var employeeIds = await repository.GetEmployeeIdsAsync(clientId, cancellationToken);
+
+        return Results.Ok(new NextEmployeeIdResponse(PeopleReferences.NextNumber(employeeIds, "EMP-0001")));
+    }
+
+    // Choices for the dropdowns of the employee form.
+    private static IResult GetEmployeeOptions()
+    {
+        return Results.Ok(new EmployeeOptionsResponse(
+            EmployeeStatuses.All,
+            EmployeeOptions.EmploymentTypes,
+            PeopleOptions.ProficiencyLevels));
+    }
+
     private static async Task<IResult> GetEmployeeByIdAsync(
         string id,
         IEmployeeRepository repository,
@@ -88,7 +118,7 @@ public static class EmployeeEndpoints
     private static async Task<IResult> CreateEmployeeAsync(
         CreateEmployeeRequest request,
         IEmployeeRepository repository,
-        IDepartmentRepository departments,
+        [AsParameters] EmployeeLookups lookups,
         IEventLogger eventLogger,
         CancellationToken cancellationToken)
     {
@@ -112,14 +142,14 @@ public static class EmployeeEndpoints
                 new { message = $"An employee with employee id '{employee.EmployeeId}' already exists." });
         }
 
-        var departmentError = await ResolveDepartmentAsync(
+        var referenceError = await ResolveReferencesAsync(
             employee,
-            departments,
+            lookups,
             cancellationToken);
 
-        if (departmentError is not null)
+        if (referenceError is not null)
         {
-            return departmentError;
+            return referenceError;
         }
 
         employee = await repository.CreateAsync(
@@ -142,8 +172,9 @@ public static class EmployeeEndpoints
         string id,
         UpdateEmployeeRequest request,
         IEmployeeRepository repository,
-        IDepartmentRepository departments,
+        [AsParameters] EmployeeLookups lookups,
         IWarehouseRepository warehouses,
+        IMongoDatabase database,
         IEventLogger eventLogger,
         CancellationToken cancellationToken)
     {
@@ -184,14 +215,14 @@ public static class EmployeeEndpoints
                 new { message = $"An employee with employee id '{employee.EmployeeId}' already exists." });
         }
 
-        var departmentError = await ResolveDepartmentAsync(
+        var referenceError = await ResolveReferencesAsync(
             employee,
-            departments,
+            lookups,
             cancellationToken);
 
-        if (departmentError is not null)
+        if (referenceError is not null)
         {
-            return departmentError;
+            return referenceError;
         }
 
         var updated = await repository.UpdateAsync(
@@ -206,10 +237,19 @@ public static class EmployeeEndpoints
 
         if (previousName != employee.EmployeeName)
         {
-            await departments.UpdateDepartmentHeadNameAsync(
+            await lookups.Departments.UpdateDepartmentHeadNameAsync(
                 id,
                 employee.EmployeeName,
                 cancellationToken);
+
+            await repository.UpdateReportingManagerNameAsync(
+                id,
+                employee.EmployeeName,
+                cancellationToken);
+
+            await PeopleReferenceUsage.RenameAsync(database, TechnicianRepository.CollectionName, "employment.employee", id, employee.EmployeeName, cancellationToken);
+            await PeopleReferenceUsage.RenameAsync(database, TechnicianRepository.CollectionName, "employment.supervisor", id, employee.EmployeeName, cancellationToken);
+            await PeopleReferenceUsage.RenameInListAsync(database, ShiftRepository.CollectionName, "assignments.employees", null, id, employee.EmployeeName, cancellationToken);
 
             await warehouses.UpdateManagerNameAsync(
                 id,
@@ -256,7 +296,7 @@ public static class EmployeeEndpoints
             return Results.NotFound();
         }
 
-        employee.Status = request.Status;
+        employee.Status = EmployeeStatuses.Normalize(request.Status)!;
         employee.UpdatedBy = request.UpdatedBy;
         employee.UpdatedAt = DateTime.UtcNow;
 
@@ -285,6 +325,7 @@ public static class EmployeeEndpoints
         IEmployeeRepository repository,
         IDepartmentRepository departments,
         IWarehouseRepository warehouses,
+        IMongoDatabase database,
         IEventLogger eventLogger,
         CancellationToken cancellationToken)
     {
@@ -315,6 +356,24 @@ public static class EmployeeEndpoints
                 new { message = "This employee manages a warehouse. Choose another manager for that warehouse first." });
         }
 
+        if (await repository.AnyWithReportingManagerAsync(id, cancellationToken))
+        {
+            return Results.Conflict(
+                new { message = "Other employees report to this employee. Choose another reporting manager for them first." });
+        }
+
+        if (await PeopleReferenceUsage.AnyAsync(database, TechnicianRepository.CollectionName, "employment.supervisor", id, cancellationToken))
+        {
+            return Results.Conflict(
+                new { message = "This employee supervises technicians. Choose another supervisor for them first." });
+        }
+
+        if (await PeopleReferenceUsage.AnyAsync(database, TechnicianRepository.CollectionName, "employment.employee", id, cancellationToken))
+        {
+            return Results.Conflict(
+                new { message = "A technician record is linked to this employee. Unlink it first." });
+        }
+
         var deleted = await repository.DeleteAsync(
             id,
             cancellationToken);
@@ -323,6 +382,8 @@ public static class EmployeeEndpoints
         {
             return Results.NotFound();
         }
+
+        await PeopleReferenceUsage.RemoveFromListAsync(database, ShiftRepository.CollectionName, "assignments.employees", null, id, cancellationToken);
 
         await eventLogger.LogAsync(
             "Employee",
@@ -334,16 +395,78 @@ public static class EmployeeEndpoints
         return Results.NoContent();
     }
 
-    private static async Task<IResult?> ResolveDepartmentAsync(
+    /// <summary>
+    /// Checks every picked record exists and copies its current name onto the employee. A certificate
+    /// with an issue date but no expiry date gets one from its certification type's validity.
+    /// </summary>
+    private static async Task<IResult?> ResolveReferencesAsync(
         EmployeeEntity employee,
-        IDepartmentRepository departments,
+        EmployeeLookups lookups,
         CancellationToken cancellationToken)
     {
-        return employee.Department is null
-            ? null
-            : await MasterDataReferenceResolver.ResolveDepartmentsAsync(
-                [employee.Department],
-                departments,
-                cancellationToken);
+        if (employee.Department is not null)
+        {
+            var error = await MasterDataReferenceResolver.ResolveDepartmentsAsync(
+                [employee.Department], lookups.Departments, cancellationToken);
+
+            if (error is not null)
+            {
+                return error;
+            }
+        }
+
+        if (employee.Employment is { } employment)
+        {
+            if (employment.ReportingManager?.Id is { } managerId
+                && employee.Id is not null
+                && managerId == employee.Id)
+            {
+                return Results.BadRequest(
+                    new { message = "An employee cannot be their own reporting manager." });
+            }
+
+            var error = await MasterDataReferenceResolver.ResolveEmployeeAsync(employment.ReportingManager, lookups.Employees, cancellationToken)
+                ?? await MasterDataReferenceResolver.ResolveSiteAsync(employment.Site, lookups.Sites, cancellationToken)
+                ?? await PeopleReferences.ResolveAsync(employment.Location, "Location", lookups.Locations.GetByIdAsync, location => location.LocationName, cancellationToken)
+                ?? await PeopleReferences.ResolveAsync(employment.Shift, "Shift", lookups.Shifts.GetByIdAsync, shift => shift.ShiftName, cancellationToken)
+                ?? await MasterDataReferenceResolver.ResolveTeamAsync(employment.Team, lookups.Teams, cancellationToken);
+
+            if (error is not null)
+            {
+                return error;
+            }
+        }
+
+        var listError = await PeopleReferences.ResolveSkillsAsync(employee.Skills, lookups.Skills, cancellationToken)
+            ?? await PeopleReferences.ResolveCertificationsAsync(employee.Certifications, lookups.CertificationTypes, cancellationToken);
+
+        if (listError is not null)
+        {
+            return listError;
+        }
+
+        if (employee.AccessSettings is { } access)
+        {
+            var error = await MasterDataReferenceResolver.ResolveRoleAsync(access.Role, lookups.Roles, cancellationToken);
+
+            if (error is not null)
+            {
+                return error;
+            }
+        }
+
+        return null;
     }
 }
+
+/// <summary>The masters an employee's form picks from.</summary>
+public sealed record EmployeeLookups(
+    IEmployeeRepository Employees,
+    IDepartmentRepository Departments,
+    ISiteRepository Sites,
+    ILocationRepository Locations,
+    IShiftRepository Shifts,
+    ITeamRepository Teams,
+    ISkillRepository Skills,
+    ICertificationTypeRepository CertificationTypes,
+    IRoleRepository Roles);

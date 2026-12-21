@@ -4,6 +4,7 @@ using A360.MasterDataManagement.Repository.Repositories;
 using A360.Domain.Entities;
 using A360.Repository.Activity;
 using A360.Repository.Repositories;
+using MongoDB.Driver;
 
 namespace A360.MasterDataManagement.Api.Endpoints;
 
@@ -17,6 +18,26 @@ public static class ChartTypeEndpoints
 
         group.MapGet("", GetChartTypesAsync)
             .WithName("GetChartTypes");
+
+        // Registered before "/{id}" so these words are not read as record ids.
+        group.MapGet("/next-code", async (string? clientId, IMongoDatabase database, CancellationToken cancellationToken) =>
+                Results.Ok(new NextChartTypeCodeResponse(ComplianceReferences.NextInSeries(
+                    await InventoryReferences.CodesAsync(database, ChartTypeRepository.CollectionName, "code", clientId, cancellationToken),
+                    ChartTypeChoices.FirstCode))))
+            .WithName("GetNextChartTypeCode");
+
+        // Categories: the standard list plus any typed ones already in use.
+        group.MapGet("/options", async (string? clientId, IMongoDatabase database, CancellationToken cancellationToken) =>
+            {
+                var inUse = await MaintenanceReferences.InUseValuesAsync(database, ChartTypeRepository.CollectionName, "category", clientId, cancellationToken);
+                var categories = ChartTypeChoices.Categories
+                    .Concat(inUse.Where(value => PeopleOptions.Match(ChartTypeChoices.Categories, value) is null))
+                    .ToList();
+
+                return Results.Ok(new ChartTypeOptionsResponse(
+                    categories, ChartTypeChoices.PreviewIcons, [MasterDataStatuses.Active, MasterDataStatuses.Inactive]));
+            })
+            .WithName("GetChartTypeOptions");
 
         group.MapGet("/{id}", GetChartTypeByIdAsync)
             .WithName("GetChartTypeById");
@@ -49,7 +70,7 @@ public static class ChartTypeEndpoints
             cancellationToken);
 
         return Results.Ok(
-            chartTypes.Select(ChartTypeResponse.FromEntity));
+            chartTypes.Select(chartType => ChartTypeResponse.FromEntity(chartType)));
     }
 
     private static async Task<IResult> GetChartTypeByIdAsync(
@@ -216,7 +237,7 @@ public static class ChartTypeEndpoints
             return Results.NotFound();
         }
 
-        chartType.Status = request.Status;
+        chartType.Status = PeopleContractText.ActiveInactive(request.Status!);
         chartType.UpdatedBy = request.UpdatedBy;
         chartType.UpdatedAt = DateTime.UtcNow;
 

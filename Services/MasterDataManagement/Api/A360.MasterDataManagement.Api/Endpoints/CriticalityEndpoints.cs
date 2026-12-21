@@ -1,3 +1,4 @@
+using CriticalityEntity = A360.MasterDataManagement.Domain.Entities.Criticality;
 using A360.MasterDataManagement.Api.Contracts;
 using A360.MasterDataManagement.Api.Validation;
 using A360.MasterDataManagement.Repository.Repositories;
@@ -18,6 +19,9 @@ public static class CriticalityEndpoints
         group.MapGet("", GetCriticalitiesAsync)
             .WithName("GetCriticalities");
 
+        group.MapGet("/summary", GetCriticalitySummaryAsync)
+            .WithName("GetCriticalitySummary");
+
         group.MapGet("/{id}", GetCriticalityByIdAsync)
             .WithName("GetCriticalityById");
 
@@ -29,6 +33,9 @@ public static class CriticalityEndpoints
 
         group.MapPatch("/{id}/status", UpdateCriticalityStatusAsync)
             .WithName("UpdateCriticalityStatus");
+
+        group.MapPost("/{id}/duplicate", DuplicateCriticalityAsync)
+            .WithName("DuplicateCriticality");
 
         group.MapDelete("/{id}", DeleteCriticalityAsync)
             .WithName("DeleteCriticality");
@@ -50,8 +57,10 @@ public static class CriticalityEndpoints
             new CriticalityFilter(search, status, riskLevel, maintenancePriority, defaultCriticality, clientId),
             cancellationToken);
 
+        var assetCounts = await repository.CountRegisteredAssetsAsync(cancellationToken);
+
         return Results.Ok(
-            criticalities.Select(CriticalityResponse.FromEntity));
+            criticalities.Select(x => CriticalityResponse.FromEntity(x, assetCounts)));
     }
 
     private static async Task<IResult> GetCriticalityByIdAsync(
@@ -82,7 +91,7 @@ public static class CriticalityEndpoints
             EventAction.Viewed,
             cancellationToken);
 
-        return Results.Ok(CriticalityResponse.FromEntity(criticality));
+        return Results.Ok(CriticalityResponse.FromEntity(criticality, await repository.CountRegisteredAssetsAsync(cancellationToken)));
     }
 
     private static async Task<IResult> CreateCriticalityAsync(
@@ -99,6 +108,7 @@ public static class CriticalityEndpoints
         }
 
         var criticality = request.ToEntity();
+        criticality.Status = AssetMasterSectionValidation.NormalizeStatus(criticality.Status ?? MasterDataStatuses.Active);
 
         var existing = await repository.GetByCodeAsync(
             criticality.Code,
@@ -109,6 +119,13 @@ public static class CriticalityEndpoints
         {
             return Results.Conflict(
                 new { message = $"A criticality with code '{criticality.Code}' already exists." });
+        }
+
+        var bandError = await CheckScoreBandAsync(criticality, repository, cancellationToken);
+
+        if (bandError is not null)
+        {
+            return bandError;
         }
 
         criticality = await repository.CreateAsync(
@@ -132,7 +149,7 @@ public static class CriticalityEndpoints
 
         return Results.Created(
             $"/api/master-data/criticalities/{criticality.Id}",
-            CriticalityResponse.FromEntity(criticality));
+            CriticalityResponse.FromEntity(criticality, await repository.CountRegisteredAssetsAsync(cancellationToken)));
     }
 
     private static async Task<IResult> UpdateCriticalityAsync(
@@ -165,6 +182,7 @@ public static class CriticalityEndpoints
         }
 
         request.ApplyTo(criticality);
+        criticality.Status = AssetMasterSectionValidation.NormalizeStatus(criticality.Status ?? MasterDataStatuses.Active);
 
         var existing = await repository.GetByCodeAsync(
             criticality.Code,
@@ -175,6 +193,13 @@ public static class CriticalityEndpoints
         {
             return Results.Conflict(
                 new { message = $"A criticality with code '{criticality.Code}' already exists." });
+        }
+
+        var bandError = await CheckScoreBandAsync(criticality, repository, cancellationToken);
+
+        if (bandError is not null)
+        {
+            return bandError;
         }
 
         var updated = await repository.UpdateAsync(
@@ -202,7 +227,7 @@ public static class CriticalityEndpoints
             EventAction.Updated,
             cancellationToken);
 
-        return Results.Ok(CriticalityResponse.FromEntity(criticality));
+        return Results.Ok(CriticalityResponse.FromEntity(criticality, await repository.CountRegisteredAssetsAsync(cancellationToken)));
     }
 
     private static async Task<IResult> UpdateCriticalityStatusAsync(
@@ -234,7 +259,7 @@ public static class CriticalityEndpoints
             return Results.NotFound();
         }
 
-        criticality.Status = request.Status;
+        criticality.Status = AssetMasterSectionValidation.NormalizeStatus(request.Status!);
         criticality.UpdatedBy = request.UpdatedBy;
         criticality.UpdatedAt = DateTime.UtcNow;
 
@@ -255,7 +280,7 @@ public static class CriticalityEndpoints
             EventAction.Updated,
             cancellationToken);
 
-        return Results.Ok(CriticalityResponse.FromEntity(criticality));
+        return Results.Ok(CriticalityResponse.FromEntity(criticality, await repository.CountRegisteredAssetsAsync(cancellationToken)));
     }
 
     private static async Task<IResult> DeleteCriticalityAsync(
@@ -279,6 +304,13 @@ public static class CriticalityEndpoints
             return Results.NotFound();
         }
 
+        var assets = (await repository.CountRegisteredAssetsAsync(cancellationToken)).GetValueOrDefault(criticality.CriticalityName);
+        if (assets > 0)
+        {
+            return Results.Conflict(
+                new { message = $"{assets} registered asset(s) use this criticality. Change them or set it Inactive instead." });
+        }
+
         var deleted = await repository.DeleteAsync(
             id,
             cancellationToken);
@@ -296,5 +328,129 @@ public static class CriticalityEndpoints
             cancellationToken);
 
         return Results.NoContent();
+    }
+
+    // The cards above the list.
+    private static async Task<IResult> GetCriticalitySummaryAsync(
+        string? clientId,
+        ICriticalityRepository repository,
+        CancellationToken cancellationToken)
+    {
+        var (total, active, defaults) = await repository.CountAsync(clientId, cancellationToken);
+
+        return Results.Ok(new CriticalitySummaryResponse(total, active, total - active, defaults));
+    }
+
+    // Copies the criticality with its tabs; the copy is never the default.
+    private static async Task<IResult> DuplicateCriticalityAsync(
+        string id,
+        DuplicateCriticalityRequest? request,
+        ICriticalityRepository repository,
+        IEventLogger eventLogger,
+        CancellationToken cancellationToken)
+    {
+        if (!MongoObjectId.IsValid(id))
+        {
+            return Results.BadRequest(
+                new { message = "Invalid criticality id." });
+        }
+
+        request ??= new DuplicateCriticalityRequest(null, null, null);
+        var validationErrors = request.Validate();
+
+        if (validationErrors.Count > 0)
+        {
+            return Results.ValidationProblem(validationErrors);
+        }
+
+        var source = await repository.GetByIdAsync(id, cancellationToken);
+
+        if (source is null)
+        {
+            return Results.NotFound();
+        }
+
+        var code = request.Code?.Trim();
+        if (string.IsNullOrEmpty(code))
+        {
+            code = $"{source.Code}-COPY";
+            for (var n = 2; await repository.GetByCodeAsync(code, source.ClientId, cancellationToken) is not null; n++)
+            {
+                code = $"{source.Code}-COPY{n}";
+            }
+        }
+        else if (await repository.GetByCodeAsync(code, source.ClientId, cancellationToken) is not null)
+        {
+            return Results.Conflict(
+                new { message = $"A criticality with code '{code}' already exists." });
+        }
+
+        var copy = new CriticalityEntity
+        {
+            CriticalityName = string.IsNullOrWhiteSpace(request.CriticalityName) ? $"Copy of {source.CriticalityName}" : request.CriticalityName.Trim(),
+            Code = code,
+            Description = source.Description,
+            Color = source.Color,
+            RiskLevel = source.RiskLevel,
+            MaintenancePriority = source.MaintenancePriority,
+            RiskImpact = CriticalityRiskImpactDto.FromEntity(source.RiskImpact)?.ToEntity(),
+            Maintenance = CriticalityMaintenanceDto.FromEntity(source.Maintenance)?.ToEntity(),
+            Settings = CriticalitySettingsDto.FromEntity(source.Settings)?.ToEntity(),
+            DefaultCriticality = false,
+            ImageUrl = source.ImageUrl,
+            Icon = source.Icon,
+            Status = source.Status,
+            CreatedBy = request.CreatedBy,
+            ClientId = source.ClientId,
+            TenantId = source.TenantId,
+            CreatedAt = DateTime.UtcNow,
+            IsDeleted = false
+        };
+
+        copy = await repository.CreateAsync(copy, cancellationToken);
+
+        await eventLogger.LogAsync(
+            "Criticality",
+            copy.Id,
+            copy.CriticalityName,
+            EventAction.Created,
+            cancellationToken);
+
+        return Results.Created(
+            $"/api/master-data/criticalities/{copy.Id}",
+            CriticalityResponse.FromEntity(copy));
+    }
+
+    /// <summary>
+    /// A level's score band (Risk &amp; Impact tab) must not overlap another active level's, so every assessment score
+    /// maps to one level. Bands are inclusive at both ends; touching ends (e.g. 0-40 and 40-60) count as overlapping.
+    /// </summary>
+    private static async Task<IResult?> CheckScoreBandAsync(
+        CriticalityEntity criticality,
+        ICriticalityRepository repository,
+        CancellationToken cancellationToken)
+    {
+        if (criticality.RiskImpact?.MinScore is not { } min || criticality.RiskImpact.MaxScore is not { } max
+            || !string.Equals(criticality.Status, MasterDataStatuses.Active, StringComparison.OrdinalIgnoreCase))
+        {
+            return null;
+        }
+
+        var others = await repository.SearchAsync(
+            new CriticalityFilter(null, MasterDataStatuses.Active, null, null, null, criticality.ClientId),
+            cancellationToken);
+
+        var clash = others.FirstOrDefault(other =>
+            other.Id != criticality.Id
+            && other.RiskImpact?.MinScore is { } otherMin
+            && other.RiskImpact.MaxScore is { } otherMax
+            && min <= otherMax && otherMin <= max);
+
+        return clash is null
+            ? null
+            : Results.Conflict(new
+            {
+                message = $"Score band {min}-{max} overlaps '{clash.CriticalityName}' ({clash.RiskImpact!.MinScore}-{clash.RiskImpact.MaxScore})."
+            });
     }
 }

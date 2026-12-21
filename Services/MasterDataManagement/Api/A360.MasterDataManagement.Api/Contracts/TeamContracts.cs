@@ -1,9 +1,87 @@
+using A360.MasterDataManagement.Domain.ValueObjects;
 using TeamEntity = A360.MasterDataManagement.Domain.Entities.Team;
 
 namespace A360.MasterDataManagement.Api.Contracts;
 
-// Members are technicians picked by id; each one's assigned team is set to this team.
-// On update, leaving Members out keeps the current members, while an empty list removes them all.
+public static class TeamOptions
+{
+    public static readonly string[] AssignmentMethods = ["Manual", "Round Robin", "Least Workload", "Skill Based"];
+}
+
+/// <summary>A role inside the team. Send its Id to keep an existing one; leave it out for a new one.</summary>
+public sealed record TeamRoleDto(
+    string? Id,
+    string? RoleName,
+    string? Responsibilities,
+    List<MasterDataReferenceDto>? Members)
+{
+    public static List<TeamRole> ToEntities(IEnumerable<TeamRoleDto>? roles, IEnumerable<TeamRole>? existing = null)
+    {
+        var existingIds = existing?.Select(role => role.Id).ToHashSet() ?? [];
+
+        return (roles ?? [])
+            .Select(role => new TeamRole
+            {
+                Id = AssetMasterText.KeepOrNewId(role.Id, existingIds),
+                RoleName = role.RoleName!.Trim(),
+                Responsibilities = AssetMasterText.TrimOrNull(role.Responsibilities),
+                Members = PeopleContractText.References(role.Members)
+            })
+            .ToList();
+    }
+
+    public static List<TeamRoleDto> FromEntities(IEnumerable<TeamRole>? roles)
+    {
+        return (roles ?? [])
+            .Select(role => new TeamRoleDto(role.Id, role.RoleName, role.Responsibilities, PeopleContractText.ReferenceDtos(role.Members)))
+            .ToList();
+    }
+}
+
+public sealed record TeamSettingsDto(
+    MasterDataReferenceDto? Shift,
+    MasterDataReferenceDto? Site,
+    MasterDataReferenceDto? Location,
+    bool AutoAssignWorkOrders,
+    string? AssignmentMethod,
+    int? MaxOpenWorkOrders,
+    string? TeamEmail,
+    bool? NotifyMembersOnAssignment)
+{
+    public TeamSettings ToEntity()
+    {
+        return new TeamSettings
+        {
+            Shift = AssetMasterText.ReferenceOrNull(Shift),
+            Site = AssetMasterText.ReferenceOrNull(Site),
+            Location = AssetMasterText.ReferenceOrNull(Location),
+            AutoAssignWorkOrders = AutoAssignWorkOrders,
+            AssignmentMethod = PeopleOptions.Match(TeamOptions.AssignmentMethods, AssignmentMethod) ?? (AutoAssignWorkOrders ? "Round Robin" : "Manual"),
+            MaxOpenWorkOrders = MaxOpenWorkOrders,
+            TeamEmail = AssetMasterText.TrimOrNull(TeamEmail),
+            NotifyMembersOnAssignment = NotifyMembersOnAssignment ?? true
+        };
+    }
+
+    public static TeamSettingsDto? FromEntity(TeamSettings? entity)
+    {
+        return entity is null
+            ? null
+            : new TeamSettingsDto(
+                AssetMasterText.ReferenceDtoOrNull(entity.Shift),
+                AssetMasterText.ReferenceDtoOrNull(entity.Site),
+                AssetMasterText.ReferenceDtoOrNull(entity.Location),
+                entity.AutoAssignWorkOrders,
+                entity.AssignmentMethod,
+                entity.MaxOpenWorkOrders,
+                entity.TeamEmail,
+                entity.NotifyMembersOnAssignment);
+    }
+}
+
+// Members are technicians picked by id; each one's assigned team is set to this team. The team leader is
+// always made a member. On update, leaving Members out keeps the current members, while an empty list
+// removes them all (except the leader). Roles and Settings left out on update are kept as they are.
 public sealed record CreateTeamRequest(
     string? TeamName,
     string? Code,
@@ -11,6 +89,8 @@ public sealed record CreateTeamRequest(
     MasterDataReferenceDto? TeamLeader,
     string? Description,
     List<MasterDataReferenceDto>? Members,
+    List<TeamRoleDto>? Roles,
+    TeamSettingsDto? Settings,
     string? Status,
     string? CreatedBy,
     string? ClientId,
@@ -25,11 +105,13 @@ public sealed record CreateTeamRequest(
             Department = Department?.ToReference(),
             TeamLeader = TeamLeader?.ToReference(),
             Description = string.IsNullOrWhiteSpace(Description) ? null : Description.Trim(),
+            Roles = TeamRoleDto.ToEntities(Roles),
+            Settings = (Settings ?? new TeamSettingsDto(null, null, null, false, null, null, null, true)).ToEntity(),
 
             CreatedBy = CreatedBy,
             ClientId = ClientId,
             TenantId = TenantId,
-            Status = string.IsNullOrWhiteSpace(Status) ? MasterDataStatuses.Active : Status,
+            Status = string.IsNullOrWhiteSpace(Status) ? MasterDataStatuses.Active : PeopleContractText.ActiveInactive(Status),
 
             CreatedAt = DateTime.UtcNow,
             IsDeleted = false
@@ -44,6 +126,8 @@ public sealed record UpdateTeamRequest(
     MasterDataReferenceDto? TeamLeader,
     string? Description,
     List<MasterDataReferenceDto>? Members,
+    List<TeamRoleDto>? Roles,
+    TeamSettingsDto? Settings,
     string? Status,
     string? UpdatedBy)
 {
@@ -55,12 +139,22 @@ public sealed record UpdateTeamRequest(
         team.TeamLeader = TeamLeader?.ToReference();
         team.Description = string.IsNullOrWhiteSpace(Description) ? null : Description.Trim();
 
+        if (Roles is not null)
+        {
+            team.Roles = TeamRoleDto.ToEntities(Roles, team.Roles);
+        }
+
+        if (Settings is not null)
+        {
+            team.Settings = Settings.ToEntity();
+        }
+
         team.UpdatedBy = UpdatedBy;
         team.UpdatedAt = DateTime.UtcNow;
 
         if (!string.IsNullOrWhiteSpace(Status))
         {
-            team.Status = Status;
+            team.Status = PeopleContractText.ActiveInactive(Status);
         }
     }
 }
@@ -78,6 +172,8 @@ public sealed record TeamResponse(
     string? Description,
     IReadOnlyList<MasterDataReferenceDto> Members,
     int MemberCount,
+    List<TeamRoleDto> Roles,
+    TeamSettingsDto? Settings,
     string? CreatedBy,
     DateTime? CreatedAt,
     string? UpdatedBy,
@@ -104,6 +200,8 @@ public sealed record TeamResponse(
             team.Description,
             members,
             members.Count,
+            TeamRoleDto.FromEntities(team.Roles),
+            TeamSettingsDto.FromEntity(team.Settings),
             team.CreatedBy,
             team.CreatedAt,
             team.UpdatedBy,
@@ -115,3 +213,7 @@ public sealed record TeamResponse(
         );
     }
 }
+
+public sealed record TeamOptionsResponse(
+    string[] AssignmentMethods,
+    string[] Statuses);

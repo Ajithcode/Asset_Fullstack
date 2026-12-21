@@ -30,7 +30,9 @@ public sealed class SupplierRepository : MongoRepository<SupplierEntity>,
             filters.Add(builder.Or(
                 builder.Regex(x => x.SupplierName, pattern),
                 builder.Regex(x => x.Code, pattern),
-                builder.Regex(x => x.PrimaryContact, pattern)));
+                builder.Regex(x => x.PrimaryContact, pattern),
+                builder.Regex(x => x.Category, pattern),
+                builder.Regex(x => x.Email, pattern)));
         }
 
         if (!string.IsNullOrWhiteSpace(filter.Status))
@@ -45,7 +47,11 @@ public sealed class SupplierRepository : MongoRepository<SupplierEntity>,
 
         if (!string.IsNullOrWhiteSpace(filter.Category))
         {
-            filters.Add(builder.Regex(x => x.Category, ExactIgnoreCase(filter.Category)));
+            // The main category or one of the additional ones.
+            var category = ExactIgnoreCase(filter.Category);
+            filters.Add(builder.Or(
+                builder.Regex(x => x.Category, category),
+                builder.Regex("additional_categories", category)));
         }
 
         if (!string.IsNullOrWhiteSpace(filter.ClientId))
@@ -60,6 +66,47 @@ public sealed class SupplierRepository : MongoRepository<SupplierEntity>,
             .SortBy(x => x.SupplierName)
             .ToListAsync(cancellationToken);
     }
+
+    public async Task<IReadOnlyCollection<string>> GetCodesAsync(
+        string? clientId,
+        CancellationToken cancellationToken = default)
+    {
+        return await Collection
+            .Find(Builders<SupplierEntity>.Filter.Eq(x => x.ClientId, clientId))
+            .Project(x => x.Code)
+            .ToListAsync(cancellationToken);
+    }
+
+    public async Task<IReadOnlyCollection<string>> GetCountriesInUseAsync(
+        string? clientId,
+        CancellationToken cancellationToken = default)
+    {
+        var values = await Collection.DistinctAsync(
+            x => x.Country,
+            Builders<SupplierEntity>.Filter.Eq(x => x.ClientId, clientId),
+            cancellationToken: cancellationToken);
+
+        return CleanSorted(await values.ToListAsync(cancellationToken));
+    }
+
+    public async Task<IReadOnlyCollection<string>> GetCategoriesInUseAsync(
+        string? clientId,
+        CancellationToken cancellationToken = default)
+    {
+        var filter = Builders<SupplierEntity>.Filter.Eq(x => x.ClientId, clientId);
+        var main = await (await Collection.DistinctAsync(x => x.Category, filter, cancellationToken: cancellationToken)).ToListAsync(cancellationToken);
+        var extra = await (await Collection.DistinctAsync<string>("additional_categories", filter, cancellationToken: cancellationToken)).ToListAsync(cancellationToken);
+
+        return CleanSorted(main.Concat(extra));
+    }
+
+    private static List<string> CleanSorted(IEnumerable<string?> values) =>
+        values
+            .Where(value => !string.IsNullOrWhiteSpace(value))
+            .Select(value => value!.Trim())
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .OrderBy(value => value, StringComparer.OrdinalIgnoreCase)
+            .ToList();
 
     public async Task<SupplierEntity?> GetByCodeAsync(
         string code,

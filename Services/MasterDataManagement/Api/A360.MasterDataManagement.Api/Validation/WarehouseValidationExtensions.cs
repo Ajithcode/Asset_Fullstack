@@ -7,52 +7,57 @@ public static class WarehouseValidationExtensions
     public static Dictionary<string, string[]> Validate(
         this CreateWarehouseRequest request)
     {
-        return ValidateFields(request.WarehouseName, request.Code, request.Manager);
+        return ValidateFields(request.WarehouseName, request.Code, request.Location, request.Manager, request.Description, request.Status, request.Address, request.Contacts, request.Settings);
     }
 
     public static Dictionary<string, string[]> Validate(
         this UpdateWarehouseRequest request)
     {
-        return ValidateFields(request.WarehouseName, request.Code, request.Manager);
+        return ValidateFields(request.WarehouseName, request.Code, request.Location, request.Manager, request.Description, request.Status, request.Address, request.Contacts, request.Settings);
     }
 
     public static Dictionary<string, string[]> Validate(
         this UpdateWarehouseStatusRequest request)
     {
         var errors = new Dictionary<string, string[]>();
-
-        if (string.IsNullOrWhiteSpace(request.Status))
-        {
-            errors["Status"] =
-                ["Status is required"];
-        }
-
+        AssetMasterSectionValidation.Status(errors, request.Status, required: true);
         return errors;
     }
 
     private static Dictionary<string, string[]> ValidateFields(
-        string? warehouseName,
+        string? name,
         string? code,
-        MasterDataReferenceDto? manager)
+        string? location,
+        MasterDataReferenceDto? manager,
+        string? description,
+        string? status,
+        VendorAddressDto? address,
+        List<VendorContactDto>? contacts,
+        WarehouseSettingsDto? settings)
     {
         var errors = new Dictionary<string, string[]>();
 
-        if (string.IsNullOrWhiteSpace(warehouseName))
-        {
-            errors["WarehouseName"] =
-                ["WarehouseName is required"];
-        }
+        AssetMasterSectionValidation.Required(errors, "WarehouseName", name, "Warehouse name", AssetMasterSectionValidation.NameMaxLength);
+        AssetMasterSectionValidation.Required(errors, "Code", code, "Code", AssetMasterSectionValidation.CodeMaxLength);
+        PeopleValidation.MaxLength(errors, "Location", location, "Location", 200);
+        AssetMasterSectionValidation.Reference(errors, "Manager", manager, "Manager", required: false);
+        AssetMasterSectionValidation.Description(errors, description);
+        AssetMasterSectionValidation.Status(errors, status);
 
-        if (string.IsNullOrWhiteSpace(code))
-        {
-            errors["Code"] =
-                ["Code is required"];
-        }
+        // Address, Contact
+        VendorValidation.Address(errors, address);
+        VendorValidation.Contacts(errors, contacts);
 
-        if (manager is not null && string.IsNullOrWhiteSpace(manager.Id))
+        // Settings
+        if (settings is not null)
         {
-            errors["Manager"] =
-                ["Manager must have an employee id"];
+            PeopleValidation.MaxLength(errors, "Settings.WarehouseType", settings.WarehouseType, "Warehouse type", 50);
+            AssetMasterSectionValidation.Reference(errors, "Settings.Site", settings.Site, "Site", required: false);
+            AssetMasterSectionValidation.Reference(errors, "Settings.DefaultStockStatus", settings.DefaultStockStatus, "Default stock status", required: false);
+            InventoryValidation.NotNegative(errors, "Settings.Capacity", settings.Capacity, "Capacity");
+            PeopleValidation.MaxLength(errors, "Settings.CapacityUnit", settings.CapacityUnit, "Capacity unit", 30);
+            PeopleValidation.MaxLength(errors, "Settings.OperatingHours", settings.OperatingHours, "Operating hours", 100);
+            PeopleValidation.MaxLength(errors, "Settings.Notes", settings.Notes, "Notes", 2000);
         }
 
         return errors;

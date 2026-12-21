@@ -4,6 +4,7 @@ using A360.MasterDataManagement.Repository.Repositories;
 using A360.Domain.Entities;
 using A360.Repository.Activity;
 using A360.Repository.Repositories;
+using MongoDB.Driver;
 
 namespace A360.MasterDataManagement.Api.Endpoints;
 
@@ -17,6 +18,16 @@ public static class StockStatusEndpoints
 
         group.MapGet("", GetStockStatusesAsync)
             .WithName("GetStockStatuses");
+
+        // Registered before "/{id}" so these words are not read as record ids.
+        group.MapGet("/next-code", async (string? clientId, IMongoDatabase database, CancellationToken cancellationToken) =>
+                Results.Ok(new NextStockStatusCodeResponse(PeopleReferences.NextNumber(
+                    await InventoryReferences.CodesAsync(database, StockStatusRepository.CollectionName, "code", clientId, cancellationToken), "STK-01"))))
+            .WithName("GetNextStockStatusCode");
+
+        group.MapGet("/options", () => Results.Ok(new StockStatusOptionsResponse(
+                InventoryChoices.StockStatusTypes, InventoryChoices.StockStatusColors, InventoryChoices.AutoApplyRules, [MasterDataStatuses.Active, MasterDataStatuses.Inactive])))
+            .WithName("GetStockStatusOptions");
 
         group.MapGet("/{id}", GetStockStatusByIdAsync)
             .WithName("GetStockStatusById");
@@ -138,6 +149,7 @@ public static class StockStatusEndpoints
         string id,
         UpdateStockStatusRequest request,
         IStockStatusRepository repository,
+        [AsParameters] InventoryLookups lookups,
         IEventLogger eventLogger,
         CancellationToken cancellationToken)
     {
@@ -163,6 +175,8 @@ public static class StockStatusEndpoints
             return Results.NotFound();
         }
 
+        var previousName = stockStatus.StatusName;
+
         request.ApplyTo(stockStatus);
 
         var existing = await repository.GetByCodeAsync(
@@ -184,6 +198,11 @@ public static class StockStatusEndpoints
         if (!updated)
         {
             return Results.NotFound();
+        }
+
+        if (previousName != stockStatus.StatusName)
+        {
+            await InventoryReferences.RenameAsync(lookups.Database, InventoryReferences.StockStatusUses, id, stockStatus.StatusName, cancellationToken);
         }
 
         if (stockStatus.SystemDefault)
@@ -233,7 +252,7 @@ public static class StockStatusEndpoints
             return Results.NotFound();
         }
 
-        stockStatus.Status = request.Status;
+        stockStatus.Status = PeopleContractText.ActiveInactive(request.Status!);
         stockStatus.UpdatedBy = request.UpdatedBy;
         stockStatus.UpdatedAt = DateTime.UtcNow;
 
@@ -260,6 +279,7 @@ public static class StockStatusEndpoints
     private static async Task<IResult> DeleteStockStatusAsync(
         string id,
         IStockStatusRepository repository,
+        [AsParameters] InventoryLookups lookups,
         IEventLogger eventLogger,
         CancellationToken cancellationToken)
     {
@@ -276,6 +296,18 @@ public static class StockStatusEndpoints
         if (stockStatus is null)
         {
             return Results.NotFound();
+        }
+
+        if (stockStatus.Settings?.IsLocked == true)
+        {
+            return Results.Conflict(
+                new { message = "This is a built-in stock status and cannot be deleted. Set it to Inactive instead." });
+        }
+
+        if (await InventoryReferences.InUseAsync(lookups.Database, InventoryReferences.StockStatusUses, id, cancellationToken))
+        {
+            return Results.Conflict(
+                new { message = "Warehouses still use this as their default stock status. Change them first, or set it to Inactive." });
         }
 
         var deleted = await repository.DeleteAsync(

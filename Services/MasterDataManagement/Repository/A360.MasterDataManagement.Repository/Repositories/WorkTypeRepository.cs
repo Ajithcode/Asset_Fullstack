@@ -29,7 +29,8 @@ public sealed class WorkTypeRepository : MongoRepository<WorkTypeEntity>,
             var pattern = new BsonRegularExpression(Regex.Escape(filter.Search.Trim()), "i");
             filters.Add(builder.Or(
                 builder.Regex(x => x.WorkTypeName, pattern),
-                builder.Regex(x => x.Code, pattern)));
+                builder.Regex(x => x.Code, pattern),
+                builder.Regex(x => x.MaintenanceType!.Name, pattern)));
         }
 
         if (!string.IsNullOrWhiteSpace(filter.Status))

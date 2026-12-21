@@ -29,7 +29,8 @@ public sealed class CriticalityRepository : MongoRepository<CriticalityEntity>,
             var pattern = new BsonRegularExpression(Regex.Escape(filter.Search.Trim()), "i");
             filters.Add(builder.Or(
                 builder.Regex(x => x.CriticalityName, pattern),
-                builder.Regex(x => x.Code, pattern)));
+                builder.Regex(x => x.Code, pattern),
+                builder.Regex(x => x.Description, pattern)));
         }
 
         if (!string.IsNullOrWhiteSpace(filter.Status))
@@ -63,6 +64,31 @@ public sealed class CriticalityRepository : MongoRepository<CriticalityEntity>,
             .Find(combined)
             .SortBy(x => x.CriticalityName)
             .ToListAsync(cancellationToken);
+    }
+
+    public async Task<(int Total, int Active, int Defaults)> CountAsync(
+        string? clientId,
+        CancellationToken cancellationToken = default)
+    {
+        var filter = string.IsNullOrWhiteSpace(clientId)
+            ? Builders<CriticalityEntity>.Filter.Empty
+            : Builders<CriticalityEntity>.Filter.Eq(x => x.ClientId, clientId);
+
+        var rows = await Collection
+            .Find(filter)
+            .Project(x => new { x.Status, x.DefaultCriticality })
+            .ToListAsync(cancellationToken);
+
+        return (
+            rows.Count,
+            rows.Count(row => string.Equals(row.Status?.Trim(), "Active", StringComparison.OrdinalIgnoreCase)),
+            rows.Count(row => row.DefaultCriticality));
+    }
+
+    public Task<IReadOnlyDictionary<string, long>> CountRegisteredAssetsAsync(
+        CancellationToken cancellationToken = default)
+    {
+        return RegisteredAssetUsage.CountByAsync(Collection.Database, cancellationToken, RegisteredAssetUsage.CriticalityField, RegisteredAssetUsage.ClassificationCriticalityField);
     }
 
     public async Task<CriticalityEntity?> GetByCodeAsync(

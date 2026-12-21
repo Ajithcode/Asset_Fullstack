@@ -32,7 +32,10 @@ public sealed class AssetModelRepository : MongoRepository<AssetModelEntity>,
             filters.Add(builder.Or(
                 builder.Regex(x => x.ModelName, pattern),
                 builder.Regex(x => x.ModelCode, pattern),
-                builder.Regex(x => x.Manufacturer!.Name, pattern)));
+                builder.Regex(x => x.Manufacturer!.Name, pattern),
+                builder.Regex(x => x.AssetType!.Name, pattern),
+                builder.Regex(x => x.Category!.Name, pattern),
+                builder.Regex(x => x.Description, pattern)));
         }
 
         AddEqualsIgnoreCase(filters, x => x.Status, filter.Status);
@@ -66,6 +69,29 @@ public sealed class AssetModelRepository : MongoRepository<AssetModelEntity>,
             .ToListAsync(cancellationToken);
     }
 
+    public async Task<AssetModelSummary> GetSummaryAsync(
+        string? clientId,
+        CancellationToken cancellationToken = default)
+    {
+        var filter = string.IsNullOrWhiteSpace(clientId)
+            ? Builders<AssetModelEntity>.Filter.Empty
+            : Builders<AssetModelEntity>.Filter.Eq(x => x.ClientId, clientId);
+
+        var rows = await Collection
+            .Find(filter)
+            .Project(x => new { x.Status, ManufacturerId = x.Manufacturer!.Id, AssetTypeId = x.AssetType!.Id })
+            .ToListAsync(cancellationToken);
+
+        var active = rows.Count(row => string.Equals(row.Status?.Trim(), "Active", StringComparison.OrdinalIgnoreCase));
+
+        return new AssetModelSummary(
+            rows.Count,
+            active,
+            rows.Count - active,
+            rows.Select(row => row.ManufacturerId).Where(id => !string.IsNullOrEmpty(id)).Distinct().Count(),
+            rows.Select(row => row.AssetTypeId).Where(id => !string.IsNullOrEmpty(id)).Distinct().Count());
+    }
+
     public async Task<AssetModelEntity?> GetByModelCodeAsync(
         string modelCode,
         string? clientId,
@@ -96,6 +122,32 @@ public sealed class AssetModelRepository : MongoRepository<AssetModelEntity>,
         return await Collection
             .Find(x => x.Category!.Id == categoryId)
             .AnyAsync(cancellationToken);
+    }
+
+    public async Task<long> CountWithManufacturerAsync(
+        string? clientId,
+        CancellationToken cancellationToken = default)
+    {
+        var builder = Builders<AssetModelEntity>.Filter;
+        var filter = builder.Ne(x => x.Manufacturer, null);
+        if (!string.IsNullOrWhiteSpace(clientId))
+        {
+            filter &= builder.Eq(x => x.ClientId, clientId);
+        }
+
+        return await Collection.CountDocumentsAsync(filter, cancellationToken: cancellationToken);
+    }
+
+    public async Task<IReadOnlyCollection<string>> ManufacturerIdsForAssetTypeAsync(
+        string assetTypeId,
+        CancellationToken cancellationToken = default)
+    {
+        var ids = await Collection
+            .Find(x => x.AssetType!.Id == assetTypeId && x.Manufacturer != null)
+            .Project(x => x.Manufacturer!.Id)
+            .ToListAsync(cancellationToken);
+
+        return ids.Where(id => !string.IsNullOrEmpty(id)).Select(id => id!).Distinct().ToList();
     }
 
     public async Task<bool> AnyWithManufacturerAsync(
