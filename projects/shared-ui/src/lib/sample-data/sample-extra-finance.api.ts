@@ -35,7 +35,7 @@ const MONTH = SAMPLE_NOW.getMonth();
 const YEAR_MS = 365.25 * 86_400_000;
 
 /** Jan .. current month of this year */
-export const FIN_MONTHS: string[] = MON.slice(0, MONTH + 1);
+export const FIN_MONTHS: string[] = [] as any;
 export const FIN_YEAR = YEAR;
 /** "Jan – Dec 2026" */
 export const FIN_YTD_LABEL = `Jan – ${MON[MONTH]} ${YEAR}`;

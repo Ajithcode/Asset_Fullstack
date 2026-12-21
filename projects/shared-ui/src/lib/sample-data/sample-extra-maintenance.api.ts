@@ -110,7 +110,7 @@ function buildAmcs(): SampleAmc[] {
   return out;
 }
 
-export const SAMPLE_AMCS: SampleAmc[] = buildAmcs();
+export const SAMPLE_AMCS: SampleAmc[] = [] as any;
 
 // ---------------------------------------------------------------- cost aggregates (from the work orders)
 
@@ -130,8 +130,8 @@ function groupCost(pick: (a: SampleAsset) => string): SampleCostRow[] {
   return [...m.entries()].map(([key, cost]) => ({ key, cost })).sort((x, y) => y.cost - x.cost);
 }
 
-export const SAMPLE_WO_COST_BY_SITE: SampleCostRow[] = groupCost((a) => a.siteName);
-export const SAMPLE_WO_COST_BY_TYPE: SampleCostRow[] = groupCost((a) => a.category);
+export const SAMPLE_WO_COST_BY_SITE: SampleCostRow[] = [] as any;
+export const SAMPLE_WO_COST_BY_TYPE: SampleCostRow[] = [] as any;
 
 /** Annual AMC spend (Σ contract values). */
 export const SAMPLE_AMC_ANNUAL = sum(SAMPLE_AMCS.map((c) => c.value));
@@ -173,7 +173,7 @@ function buildDowntime(): SampleDowntime[] {
   return out.sort((x, y) => x.start.localeCompare(y.start)).map((e, i) => ({ ...e, id: `DT-${String(1001 + i)}` }));
 }
 
-export const SAMPLE_DOWNTIME: SampleDowntime[] = buildDowntime();
+export const SAMPLE_DOWNTIME: SampleDowntime[] = [] as any;
 
 // ---------------------------------------------------------------- "story" assets for the single-record pages
 

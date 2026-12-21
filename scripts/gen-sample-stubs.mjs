@@ -14,8 +14,12 @@ for (const f of readdirSync(dir).filter((n) => /^sample.*\.ts$/.test(n) && !n.en
   for (const st of sf.statements) {
     if (!ts.isVariableStatement(st)) continue;
     for (const d of st.declarationList.declarations) {
-      if (!d.initializer || d.initializer.getText().length < 40) continue;
+      if (!d.initializer) continue;
       const k = unwrap(d.initializer).kind;
+      // Data consts annotated as arrays / records are emptied whatever their length (SAMPLE_X: T[] = buildX() runs generators and
+      // lookups at module load, which crashes on empty data). Other consts are emptied only when they are large literals/calls.
+      const typed = d.type && /\[\]$|^Record<|^Map<|^Set</.test(d.type.getText());
+      if (!typed && d.initializer.getText().length < 40) continue;
       if (k === ts.SyntaxKind.ArrowFunction || k === ts.SyntaxKind.FunctionExpression) continue; // code, not data
       const empty = k === ts.SyntaxKind.ObjectLiteralExpression ? '{} as any'
         : (k === ts.SyntaxKind.ArrayLiteralExpression || k === ts.SyntaxKind.CallExpression) ? '[] as any' : null;

@@ -297,7 +297,7 @@ function build(spec: Spec, i: number): SampleAsset {
   };
 }
 
-export const SAMPLE_ASSETS: SampleAsset[] = SPECS.map(build);
+export const SAMPLE_ASSETS: SampleAsset[] = [] as any;
 
 export const sampleAssetByTag = (tag: string | null | undefined): SampleAsset | undefined => (tag ? SAMPLE_ASSETS.find((a) => a.tag === tag) : undefined);
 
@@ -373,7 +373,7 @@ function buildWorkOrders(): SampleWorkOrder[] {
     .map((w, i) => ({ ...w, code: `WO-${String(i + 1).padStart(4, '0')}`, overdue: w.status !== 'Completed' && w.due < sampleDay(0) }));
 }
 
-export const SAMPLE_WORK_ORDERS: SampleWorkOrder[] = buildWorkOrders();
+export const SAMPLE_WORK_ORDERS: SampleWorkOrder[] = [] as any;
 
 export const SAMPLE_WORK_ORDER_COUNTS = {} as any;
 
@@ -419,7 +419,7 @@ function disposalPlan(): SampleDisposal[] {
   });
 }
 
-export const SAMPLE_DISPOSALS: SampleDisposal[] = disposalPlan();
+export const SAMPLE_DISPOSALS: SampleDisposal[] = [] as any;
 
 // ---------------------------------------------------------------- inspections (Inspection module + dashboards)
 
@@ -451,6 +451,6 @@ function buildInspections(): SampleInspection[] {
   return out.map((x, i) => ({ ...x, code: `INS-${String(i + 1).padStart(4, '0')}` }));
 }
 
-export const SAMPLE_INSPECTIONS: SampleInspection[] = buildInspections();
+export const SAMPLE_INSPECTIONS: SampleInspection[] = [] as any;
 
 export const SAMPLE_INSPECTION_COUNTS = {} as any;
