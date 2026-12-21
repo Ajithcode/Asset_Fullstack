@@ -49,7 +49,7 @@ const allModules = [
   ModuleDef('Maintenance', Icons.build_rounded, AppColors.iconOrange, Routes.maintenance),
   ModuleDef('Inspection', Icons.fact_check_rounded, AppColors.iconGreen, Routes.inspection),
   ModuleDef('Inventory', Icons.category_rounded, AppColors.iconBlue, Routes.inventory),
-  ModuleDef('WIP / Operations', Icons.precision_manufacturing_rounded, AppColors.iconViolet, Routes.wip),
+  ModuleDef('WIP / Operations', Icons.precision_manufacturing_rounded, AppColors.iconViolet, Routes.wipOps),
   ModuleDef('Audit & Compliance', Icons.verified_user_rounded, AppColors.iconTeal, Routes.audit),
   ModuleDef('Contracts & Warranty', Icons.handshake_rounded, AppColors.iconOrange, Routes.contracts),
   ModuleDef('Financial', Icons.account_balance_wallet_rounded, AppColors.iconGreen, Routes.financial),

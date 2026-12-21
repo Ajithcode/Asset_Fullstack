@@ -90,6 +90,18 @@ import 'package:asset360_mobile/features/assets/scan/scan_history_screen.dart';
 import 'package:asset360_mobile/features/assets/scan/scan_result_screen.dart';
 import 'package:asset360_mobile/features/assets/scan/scan_screen.dart';
 import 'package:asset360_mobile/features/work/wip/production_order_screen.dart';
+import 'package:asset360_mobile/features/wip/screens/wip_execute_screen.dart';
+import 'package:asset360_mobile/features/wip/screens/wip_handover_screen.dart';
+import 'package:asset360_mobile/features/wip/screens/wip_issue_screen.dart';
+import 'package:asset360_mobile/features/wip/screens/wip_job_screen.dart';
+import 'package:asset360_mobile/features/wip/screens/wip_jobs_screen.dart';
+import 'package:asset360_mobile/features/wip/screens/wip_material_screen.dart';
+import 'package:asset360_mobile/features/wip/screens/wip_progress_screen.dart';
+import 'package:asset360_mobile/features/wip/screens/wip_quality_screen.dart';
+import 'package:asset360_mobile/features/wip/screens/wip_readiness_screen.dart';
+import 'package:asset360_mobile/features/wip/screens/wip_scan_screen.dart';
+import 'package:asset360_mobile/features/wip/screens/wip_trace_screen.dart';
+import 'package:asset360_mobile/features/wip/screens/wip_workplace_screen.dart';
 import 'package:asset360_mobile/features/work/wip/wip_hub_screen.dart';
 import 'package:asset360_mobile/features/work/wip/wip_unit_screen.dart';
 import 'package:asset360_mobile/features/work/work_hub_screen.dart';
@@ -482,6 +494,33 @@ GoRoute _moreRoute() => GoRoute(
   path: Routes.more,
   builder: (_, _) => const AllModulesScreen(),
   routes: [
+    GoRoute(
+      path: 'wip-ops',
+      builder: (_, _) => const WipWorkplaceScreen(),
+      routes: [
+        GoRoute(path: 'jobs', builder: (_, state) => WipJobsScreen(initialTab: state.uri.queryParameters['tab'])),
+        GoRoute(path: 'scan', builder: (_, _) => const WipScanScreen()),
+        GoRoute(
+          path: 'trace',
+          builder: (_, state) =>
+              WipTraceScreen(jobId: state.uri.queryParameters['job'], query: state.uri.queryParameters['q']),
+        ),
+        GoRoute(
+          path: 'job/:id',
+          builder: (_, state) =>
+              WipJobScreen(jobId: state.pathParameters['id']!, initialTab: state.uri.queryParameters['tab']),
+          routes: [
+            GoRoute(path: 'readiness', builder: (_, state) => WipReadinessScreen(jobId: state.pathParameters['id']!)),
+            GoRoute(path: 'execute', builder: (_, state) => WipExecuteScreen(jobId: state.pathParameters['id']!)),
+            GoRoute(path: 'material', builder: (_, state) => WipMaterialScreen(jobId: state.pathParameters['id']!)),
+            GoRoute(path: 'quality', builder: (_, state) => WipQualityScreen(jobId: state.pathParameters['id']!)),
+            GoRoute(path: 'issue', builder: (_, state) => WipIssueScreen(jobId: state.pathParameters['id']!)),
+            GoRoute(path: 'progress', builder: (_, state) => WipProgressScreen(jobId: state.pathParameters['id']!)),
+            GoRoute(path: 'handover', builder: (_, state) => WipHandoverScreen(jobId: state.pathParameters['id']!)),
+          ],
+        ),
+      ],
+    ),
     GoRoute(path: 'local-data', builder: (_, _) => const LocalDataScreen()),
     GoRoute(path: 'scanner', builder: (_, _) => const ScannerSettingsScreen()),
     GoRoute(path: 'contracts', builder: (_, _) => const ContractsWarrantyScreen()),

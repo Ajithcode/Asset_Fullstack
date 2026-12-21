@@ -87,7 +87,7 @@ void main() {
       'Maintenance': 'Manage work orders, preventive maintenance and asset service',
       'Inspection': 'Conduct inspections, checklists and compliance',
       'Inventory': 'Manage spare parts, stock levels and procurement',
-      'WIP / Operations': 'Track production flow, WIP assets and operations in real-time',
+      'WIP / Operations': 'My Workplace', // the operator journey (the Work hub tile still opens the production orders)
       'Audit & Compliance': 'Physical verification and reconciliation of assets',
       'Contracts & Warranty': 'Warranties and maintenance contracts',
       'Financial': 'Costs, asset value and depreciation',

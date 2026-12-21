@@ -121,6 +121,23 @@ abstract final class Routes {
   static String issueDetail(String id, {String? tab}) =>
       tab == null ? '/work/issues/detail/$id' : '/work/issues/detail/$id?tab=$tab';
   static String issuesTab(String tab) => '$issues?tab=$tab';
+  // WIP / Operations operator journey (More → WIP / Operations), UI-only demo module (lib/features/wip/).
+  static const wipOps = '/more/wip-ops';
+  static String wipOpsJobs({String? tab}) => tab == null ? '$wipOps/jobs' : '$wipOps/jobs?tab=$tab';
+  static const wipOpsScan = '$wipOps/scan';
+  static String wipOpsJob(String id, {String? tab}) => tab == null ? '$wipOps/job/$id' : '$wipOps/job/$id?tab=$tab';
+  static String wipOpsReadiness(String id) => '$wipOps/job/$id/readiness';
+  static String wipOpsExecute(String id) => '$wipOps/job/$id/execute';
+  static String wipOpsMaterial(String id) => '$wipOps/job/$id/material';
+  static String wipOpsQuality(String id) => '$wipOps/job/$id/quality';
+  static String wipOpsIssue(String id) => '$wipOps/job/$id/issue';
+  static String wipOpsProgress(String id) => '$wipOps/job/$id/progress';
+  static String wipOpsHandover(String id) => '$wipOps/job/$id/handover';
+  static String wipOpsTrace({String? job, String? query}) {
+    final q = [if (job != null) 'job=${Uri.encodeQueryComponent(job)}', if (query != null) 'q=${Uri.encodeQueryComponent(query)}'];
+    return q.isEmpty ? '$wipOps/trace' : '$wipOps/trace?${q.join('&')}';
+  }
+
   static const wip = '/work/wip';
   static String wipUnit(String unitId) => '/work/wip/unit/$unitId';
   static String productionOrder(String moId) => '/work/wip/order/$moId';

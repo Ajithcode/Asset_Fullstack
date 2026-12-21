@@ -52,7 +52,7 @@ const _modules = {
   'Maintenance': Routes.maintenance,
   'Inspection': Routes.inspection,
   'Inventory': Routes.inventory,
-  'WIP / Operations': Routes.wip,
+  'WIP / Operations': Routes.wipOps,
   'Audit & Compliance': Routes.audit,
   'Contracts & Warranty': Routes.contracts,
   'Financial': Routes.financial,

@@ -58,7 +58,6 @@ List<String> _allPaths(List<RouteBase> routes, [String parent = '']) {
 const _lockedByDefault = {
   AppModule.maintenance,
   AppModule.inspection,
-  AppModule.wip,
   AppModule.audit,
   AppModule.inventory,
   AppModule.contracts,
@@ -66,7 +65,7 @@ const _lockedByDefault = {
 };
 
 /// Badged tiles in the More sheet with the default licence (the locked modules listed there).
-const _moreSheetLocked = 7;
+const _moreSheetLocked = 6;
 
 /// Screens that never get locked, whatever the licence.
 const _alwaysOpen = [
@@ -144,6 +143,7 @@ void main() {
         'alerts',
         'documents',
         'account',
+        'wip',
       });
       expect(defaultLicensedModules.union(_lockedByDefault), AppModule.values.toSet());
       expect(defaultLicensedModules.intersection(_lockedByDefault), isEmpty);
@@ -300,7 +300,7 @@ void main() {
         reason: open,
       );
     }
-    expect(badges, findsNWidgets(_moreSheetLocked), reason: 'Inventory, Contracts & Warranty, Financial, Maintenance, Inspection, WIP, Audit');
+    expect(badges, findsNWidgets(_moreSheetLocked), reason: 'Inventory, Contracts & Warranty, Financial, Maintenance, Inspection, Audit (WIP / Operations is licensed)');
     await tester.tap(find.text('Inventory'));
     await tester.pumpAndSettle();
     expect(loc(router), Routes.inventory);
@@ -310,8 +310,8 @@ void main() {
     await tester.pumpAndSettle();
     expect(
       find.byKey(const ValueKey('licence-lock-badge')),
-      findsNWidgets(4),
-      reason: 'Maintenance, Inspection, WIP, Audit (Issues and Movement are open)',
+      findsNWidgets(3),
+      reason: 'Maintenance, Inspection, Audit (WIP, Issues and Movement are open)',
     );
     await tester.tap(find.text('Movement & Custody'));
     await tester.pumpAndSettle();

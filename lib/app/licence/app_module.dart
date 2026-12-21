@@ -62,6 +62,7 @@ const defaultLicensedModules = {
   AppModule.alerts,
   AppModule.documents,
   AppModule.account,
+  AppModule.wip, // WIP / Operations (More → WIP / Operations)
 };
 
 /// Home drill-downs that belong to another module than the Dashboard.
@@ -90,6 +91,7 @@ const _moreChildren = {
   'financial': AppModule.financial,
   'reports': AppModule.reports,
   'admin': AppModule.administration,
+  'wip-ops': AppModule.wip,
   'sync': AppModule.account,
   'local-data': AppModule.account,
 };
