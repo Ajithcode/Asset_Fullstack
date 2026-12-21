@@ -1,0 +1,265 @@
+<section class="jm-page">
+  <div class="jm-head wip-head">
+    <span class="jm-head-icon"><lucide-icon [img]="icons.Layers" [size]="26"></lucide-icon></span>
+    <div class="grow">
+      <h1>Material Requirements / BOM</h1>
+      <p class="subtitle">Bill of materials and material requirement planning per job: what is needed, what is reserved, issued and short.</p>
+    </div>
+    <button type="button" class="btn btn-primary" (click)="openMir()" [disabled]="!job()"><lucide-icon [img]="icons.Send" [size]="18"></lucide-icon>Material Issue Request</button>
+    <div class="wip-kpis">
+      <div class="kpi"><span class="kpi-ic kpi-ic--blue"><lucide-icon [img]="icons.Boxes" [size]="22"></lucide-icon></span><div><strong>{{ kpi().jobs }}</strong><span>Jobs with BOM</span></div></div>
+      <div class="kpi"><span class="kpi-ic kpi-ic--blue"><lucide-icon [img]="icons.ListTree" [size]="22"></lucide-icon></span><div><strong>{{ kpi().lines }}</strong><span>Material Lines</span></div></div>
+      <div class="kpi"><span class="kpi-ic kpi-ic--red"><lucide-icon [img]="icons.PackageX" [size]="22"></lucide-icon></span><div><strong>{{ kpi().shortages }}</strong><span>Lines with Shortage</span></div></div>
+      <div class="kpi"><span class="kpi-ic kpi-ic--amber"><lucide-icon [img]="icons.Lock" [size]="22"></lucide-icon></span><div><strong>{{ kpi().reservedPct }}%</strong><span>Reserved (incl. issued)</span></div></div>
+      <div class="kpi"><span class="kpi-ic kpi-ic--green"><lucide-icon [img]="icons.PackageCheck" [size]="22"></lucide-icon></span><div><strong>{{ kpi().issuedPct }}%</strong><span>Issued</span></div></div>
+      <div class="kpi"><span class="kpi-ic kpi-ic--amber"><lucide-icon [img]="icons.Truck" [size]="22"></lucide-icon></span><div><strong>{{ kpi().awaiting }}</strong><span>Items Awaiting Issue</span></div></div>
+    </div>
+  </div>
+
+  <!-- Filters -->
+  <div class="card filters">
+    <label class="filter"><span>Job Order</span><select [ngModel]="job()?.code" (ngModelChange)="pickJob($event)" name="job">@for (j of jobs(); track j.code) {<option [value]="j.code">{{ j.code }} – {{ j.name }}</option>}</select></label>
+    <label class="filter"><span>Work Center</span><select [ngModel]="wc()" (ngModelChange)="pickWc($event)" name="wc"><option value="">All Work Centers</option>@for (w of workCenters; track w.code) {<option [value]="w.code">{{ w.code }} – {{ w.name }}</option>}</select></label>
+    <label class="filter"><span>Status</span><select [ngModel]="fStatus()" (ngModelChange)="fStatus.set($event)" name="st"><option value="">All Statuses</option>@for (s of statuses; track s) {<option [value]="s">{{ s }}</option>}</select></label>
+    <label class="filter"><span>Material Category</span><select [ngModel]="fCategory()" (ngModelChange)="fCategory.set($event)" name="cat"><option value="">All Categories</option>@for (c of categories; track c) {<option [value]="c">{{ c }}</option>}</select></label>
+    <label class="search"><input class="control" [ngModel]="search()" (ngModelChange)="search.set($event)" name="q" placeholder="Search material / bin / stage..." /><lucide-icon [img]="icons.Search" [size]="18"></lucide-icon></label>
+    <button type="button" class="link-btn" (click)="resetFilters()"><lucide-icon [img]="icons.RotateCcw" [size]="16"></lucide-icon>Reset</button>
+    <span class="grow"></span>
+    <span class="mr-legend">
+      @for (g of legend; track g.tag) {<span class="mr-leg"><span class="src" [ngClass]="srcClass(g.tag)">{{ g.tag }}</span>{{ g.label }}</span>}
+    </span>
+  </div>
+
+  <div class="mr-grid">
+    <!-- Job list -->
+    <div class="card mr-card mr-jobs">
+      <div class="mr-head">
+        <h3><lucide-icon [img]="icons.ClipboardList" [size]="18"></lucide-icon>Jobs</h3>
+        <span class="grow"></span>
+        <span class="muted-inline">{{ jobs().length }} with BOM</span>
+      </div>
+      <div class="job-list">
+        @for (j of jobs(); track j.code) {
+          <button type="button" class="job-card" [class.is-on]="job()?.code === j.code" (click)="pickJob(j.code)">
+            <span class="job-top"><strong>{{ j.code }}</strong>@if (j.externalRef) {<span class="src src--ext" [title]="j.externalRef">EXT</span>}<span class="grow"></span><span class="job-st">{{ j.status }}</span></span>
+            <span class="job-name">{{ j.name }}</span>
+            <small class="muted-inline">{{ j.workCenter }} · {{ j.plannedQty }} {{ j.uom }}</small>
+            <span class="job-meta">
+              <span>{{ stat(j.code).lines }} lines</span>
+              <span [class.c-bad]="stat(j.code).short > 0">{{ stat(j.code).short }} short</span>
+              <span>{{ stat(j.code).issuedPct }}% issued</span>
+            </span>
+          </button>
+        } @empty {
+          <p class="empty">No job with a BOM in this work center.</p>
+        }
+      </div>
+    </div>
+
+    <!-- BOM -->
+    <div class="card mr-card">
+      @if (job(); as j) {
+        <div class="mr-head">
+          <h3><lucide-icon [img]="icons.ListTree" [size]="18"></lucide-icon>BOM – {{ j.code }}</h3>
+          <span class="src src--ext" title="BOM from ERP">EXT</span>
+          <span class="grow"></span>
+          <button type="button" class="btn btn-outline btn-sm" (click)="reserveAll()"><lucide-icon [img]="icons.Lock" [size]="16"></lucide-icon>Reserve Stock</button>
+          <button type="button" class="btn btn-primary btn-sm" (click)="openMir()"><lucide-icon [img]="icons.Send" [size]="16"></lucide-icon>Create Issue Request</button>
+          <a class="btn btn-outline btn-sm" [routerLink]="consumptionLink"><lucide-icon [img]="icons.ExternalLink" [size]="16"></lucide-icon>View Consumption</a>
+        </div>
+        <dl class="job-kv">
+          <div><dt>Job</dt><dd>{{ j.name }}</dd></div>
+          <div><dt>Product / Batch</dt><dd>{{ j.product }} · {{ j.batch }}</dd></div>
+          <div><dt>Job Qty</dt><dd>{{ num(j.plannedQty) }} {{ j.uom }}</dd></div>
+          <div><dt>Template</dt><dd>{{ templateName(j.templateCode) }} <span class="muted-inline">{{ j.templateVersion }}</span></dd></div>
+          <div><dt>Work Center</dt><dd>{{ j.workCenter }} · {{ wcName(j.workCenter) }}</dd></div>
+          @if (plan(); as p) {
+            <div><dt>BOM Revision</dt><dd>{{ p.bomRev }}</dd></div>
+            <div><dt>Scheduled Start</dt><dd>{{ dt(p.scheduledStart) }}</dd></div>
+          }
+        </dl>
+        <p class="muted mr-hint">Required = qty per unit × parent qty × (1 + scrap %), rounded up for count units. Shortage = required − issued − reserved − on-hand. As of {{ nowLabel }}.</p>
+        <div class="table-card">
+          <table class="jm-table bom-table">
+            <thead>
+              <tr>
+                <th>Lvl</th><th>Material</th><th>UoM</th>
+                <th class="num">Qty/Unit <span class="src" [ngClass]="srcClass(col('qtyPerUnit'))">{{ col('qtyPerUnit') }}</span></th>
+                <th class="num">Scrap <span class="src" [ngClass]="srcClass(col('scrapPct'))">{{ col('scrapPct') }}</span></th>
+                <th class="num">Required <span class="src" [ngClass]="srcClass(col('required'))">{{ col('required') }}</span></th>
+                <th class="num">On-hand <span class="src" [ngClass]="srcClass(col('onHand'))">{{ col('onHand') }}</span></th>
+                <th class="num">Reserved <span class="src" [ngClass]="srcClass(col('reserved'))">{{ col('reserved') }}</span></th>
+                <th class="num">Issued <span class="src" [ngClass]="srcClass(col('issued'))">{{ col('issued') }}</span></th>
+                <th class="num">Consumed <span class="src" [ngClass]="srcClass(col('consumed'))">{{ col('consumed') }}</span></th>
+                <th class="num">Shortage <span class="src" [ngClass]="srcClass(col('shortage'))">{{ col('shortage') }}</span></th>
+                <th>Source WH / Bin <span class="src" [ngClass]="srcClass(col('location'))">{{ col('location') }}</span></th>
+                <th>Stage</th><th>Alternate</th><th>Status</th><th class="actions-h">Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              @for (r of rows(); track r.l.id) {
+                <tr [class.is-short]="r.shortage > 0">
+                  <td><span class="lvl">{{ r.l.level }}</span></td>
+                  <td>
+                    <div class="mat" [style.padding-left.px]="filtering() ? 0 : (r.l.level - 1) * 20">
+                      @if (r.hasChildren && !filtering()) {
+                        <button type="button" class="tree-btn" (click)="toggle(r.l.id)" [attr.aria-expanded]="!isCollapsed(r.l.id)" [attr.aria-label]="'Toggle ' + r.l.code"><lucide-icon [img]="isCollapsed(r.l.id) ? icons.ChevronRight : icons.ChevronDown" [size]="14"></lucide-icon></button>
+                      } @else if (r.l.level > 1 && !filtering()) {<span class="tree-pipe"></span>}
+                      <span><strong>{{ r.l.code }}</strong><small class="block muted-inline">{{ r.l.description }} · {{ r.l.category }}</small></span>
+                    </div>
+                  </td>
+                  <td>{{ r.l.uom }}</td>
+                  <td class="num">{{ num(r.l.qtyPerUnit) }}</td>
+                  <td class="num">{{ r.l.scrapPct }}%</td>
+                  <td class="num"><strong>{{ num(r.required) }}</strong></td>
+                  <td class="num">{{ num(r.l.onHand) }}</td>
+                  <td class="num">{{ num(r.l.reserved) }}</td>
+                  <td class="num">
+                    {{ num(r.l.issued) }}
+                    <span class="cov" [title]="r.coverPct + '% reserved or issued'"><span [style.width.%]="r.coverPct"></span></span>
+                  </td>
+                  <td class="num">{{ num(r.l.consumed) }}</td>
+                  <td class="num">@if (r.shortage > 0) {<b class="c-bad">{{ num(r.shortage) }}</b>} @else {<span class="muted-inline">–</span>}</td>
+                  <td>{{ r.l.warehouse }}<small class="block muted-inline">{{ r.l.bin }}</small></td>
+                  <td>{{ r.l.stage }}</td>
+                  <td>
+                    @if (r.l.substitutedFrom) {<span class="tag-sub" [title]="'Substituted for ' + r.l.substitutedFrom"><lucide-icon [img]="icons.ArrowLeftRight" [size]="11"></lucide-icon>for {{ r.l.substitutedFrom }}</span>}
+                    @else if (r.l.alternate) {<span class="alt" [title]="altInfo(r.l.alternate)">{{ r.l.alternate }}</span>}
+                    @else {<span class="muted-inline">–</span>}
+                  </td>
+                  <td>
+                    <span class="ms" [ngClass]="statusClass(r.status)">{{ r.status }}</span>
+                    @if (r.l.mir) {<small class="block ref">{{ r.l.mir }} <span class="src src--fe">FE</span></small>}
+                    @if (r.l.pr) {<small class="block ref">{{ r.l.pr }} <span class="src src--fe">FE</span></small>}
+                  </td>
+                  <td class="actions">
+                    <button type="button" class="icon-btn" (click)="reserve(r)" [disabled]="!canReserve(r)" aria-label="Reserve stock" title="Reserve available stock"><lucide-icon [img]="icons.Lock" [size]="16"></lucide-icon></button>
+                    <button type="button" class="icon-btn" (click)="openMir(r)" [disabled]="r.status === 'Issued'" aria-label="Issue request" title="Create material issue request"><lucide-icon [img]="icons.Send" [size]="16"></lucide-icon></button>
+                    @if (r.l.alternate && !r.l.substitutedFrom) {<button type="button" class="icon-btn icon-btn--amber" (click)="substitute(r)" aria-label="Substitute" [title]="'Substitute with ' + r.l.alternate"><lucide-icon [img]="icons.ArrowLeftRight" [size]="16"></lucide-icon></button>}
+                    @if (r.shortage > 0) {<button type="button" class="icon-btn icon-btn--danger" (click)="raisePr(r)" [disabled]="!!r.l.pr" aria-label="Raise purchase requisition" title="Raise purchase requisition"><lucide-icon [img]="icons.ShoppingCart" [size]="16"></lucide-icon></button>}
+                  </td>
+                </tr>
+              } @empty {
+                <tr><td colspan="16" class="empty">No material lines match the filters.</td></tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      } @else {
+        <p class="empty">Select a job to see its bill of materials.</p>
+      }
+    </div>
+  </div>
+
+  <div class="mr-grid2">
+    <!-- Per-stage need -->
+    <div class="card mr-card">
+      <div class="mr-head">
+        <h3><lucide-icon [img]="icons.CalendarClock" [size]="18"></lucide-icon>Material Need per Process Stage</h3>
+        <span class="src src--cm" title="Stages from Process / Stage Routing">CM</span>
+        <span class="grow"></span>
+        <span class="muted-inline">Need-by = stage scheduled start</span>
+      </div>
+      <div class="stage-flow">
+        @for (s of stageNeeds(); track s.stage) {
+          <div class="stage-card" [class.is-short]="s.short > 0">
+            <div class="stage-top"><strong>{{ s.stage }}</strong><span class="muted-inline">{{ s.station }}</span></div>
+            <small class="muted-inline">Starts {{ dt(s.start) }}</small>
+            <span class="st-bar"><span [style.width.%]="s.readyPct"></span></span>
+            <small><b>{{ s.ready }}/{{ s.rows.length }}</b> ready @if (s.short) {· <b class="c-bad">{{ s.short }} short</b>}</small>
+            <ul>
+              @for (r of s.rows; track r.l.id) {
+                <li><span>{{ r.l.code }}</span><span class="dot-st" [ngClass]="statusClass(r.status)" [title]="r.status"></span></li>
+              } @empty {
+                <li class="muted-inline">No material at this stage</li>
+              }
+            </ul>
+          </div>
+        }
+      </div>
+    </div>
+
+    <!-- Shortage panel -->
+    <div class="card mr-card">
+      <div class="mr-head">
+        <h3><lucide-icon [img]="icons.TriangleAlert" [size]="18"></lucide-icon>Shortages &amp; Expected Receipts</h3>
+        <span class="src src--ext" title="PO / ETA from ERP">EXT</span>
+        <span class="grow"></span>
+        <span class="muted-inline">{{ shortages().length }} line(s){{ wc() ? ' in ' + wc() : ' · all work centers' }}</span>
+      </div>
+      <ul class="short-list">
+        @for (s of shortages(); track s.r.l.id) {
+          <li [class.is-cur]="s.job === job()?.code">
+            <div class="sh-main">
+              <strong>{{ s.r.l.code }}</strong> <span class="muted-inline">{{ s.r.l.description }}</span>
+              <small class="block"><button type="button" class="link-btn sh-job" (click)="pickJob(s.job)">{{ s.job }}</button> · {{ s.r.l.stage }} · need by {{ dt(s.needBy) }}</small>
+              <small class="block">
+                @if (s.r.l.po) {<lucide-icon [img]="icons.Truck" [size]="12"></lucide-icon> {{ s.r.l.po }} · {{ s.r.l.supplier }} · ETA {{ dt(s.r.l.poEta) }} }
+                @else if (s.r.l.pr) {<lucide-icon [img]="icons.ShoppingCart" [size]="12"></lucide-icon> {{ s.r.l.pr }} raised – awaiting PO}
+                @else {<span class="c-bad">No open PO</span>}
+              </small>
+            </div>
+            <div class="sh-side">
+              <b class="c-bad">−{{ num(s.r.shortage) }} {{ s.r.l.uom }}</b>
+              @if (s.impactMin < 0) {<span class="imp imp--bad">Blocks start</span>}
+              @else if (s.impactMin > 0) {<span class="imp imp--warn">Start +{{ dur(s.impactMin) }}</span>}
+              @else {<span class="imp imp--ok">No impact</span>}
+              <span class="sh-act">
+                @if (s.r.l.alternate && !s.r.l.substitutedFrom) {<button type="button" class="icon-btn icon-btn--amber" (click)="substitute(s.r)" [title]="'Substitute with ' + s.r.l.alternate" aria-label="Substitute"><lucide-icon [img]="icons.ArrowLeftRight" [size]="15"></lucide-icon></button>}
+                <button type="button" class="icon-btn icon-btn--danger" (click)="raisePr(s.r)" [disabled]="!!s.r.l.pr" title="Raise purchase requisition" aria-label="Raise purchase requisition"><lucide-icon [img]="icons.ShoppingCart" [size]="15"></lucide-icon></button>
+              </span>
+            </div>
+          </li>
+        } @empty {
+          <li class="ok-line"><lucide-icon [img]="icons.CircleCheck" [size]="14"></lucide-icon> No material shortages.</li>
+        }
+      </ul>
+    </div>
+  </div>
+
+  <p class="mr-note"><lucide-icon [img]="icons.Info" [size]="14"></lucide-icon>
+    BOM quantities, on-hand stock, bins and purchase orders come from ERP / WMS <span class="src src--ext">EXT</span>; scrap allowance and stages from Job Master / Process Routing <span class="src src--cm">CM</span>; consumption from scans and scales <span class="src src--fd">FD</span>; requests, reservations and substitutions are entered here <span class="src src--fe">FE</span>; required qty, shortage and readiness are calculated <span class="src src--be">BE</span>.
+  </p>
+
+  @if (mirOpen()) {
+    <div class="overlay" (click)="mirOpen.set(false)">
+      <div class="dialog card mir-dialog" role="dialog" aria-modal="true" aria-labelledby="mir-title" (click)="$event.stopPropagation()">
+        <div class="form-head"><lucide-icon [img]="icons.Send" [size]="20"></lucide-icon><h2 id="mir-title" class="grow">Create Material Issue Request</h2><button type="button" class="icon-btn" (click)="mirOpen.set(false)" aria-label="Close"><lucide-icon [img]="icons.X" [size]="20"></lucide-icon></button></div>
+        <div class="pair">
+          <label class="field"><span class="lbl">Job Order</span><input class="control" [value]="mir.jobCode" readonly /></label>
+          <label class="field"><span class="lbl">Process Stage</span>
+            <select class="control" [ngModel]="mir.stage" (ngModelChange)="mirStageChange($event)" name="mStage"><option value="">All stages</option>@for (s of stageNeeds(); track s.stage) {<option [value]="s.stage">{{ s.stage }}</option>}</select>
+          </label>
+        </div>
+        <div class="pair">
+          <label class="field"><span class="lbl"><em>*</em> Deliver To</span><input class="control" [(ngModel)]="mir.deliverTo" name="mTo" [class.is-invalid]="mirErrors && !mir.deliverTo" /></label>
+          <label class="field"><span class="lbl"><em>*</em> Needed By</span><input class="control" type="datetime-local" [(ngModel)]="mir.neededBy" name="mBy" [class.is-invalid]="mirErrors && !mir.neededBy" /></label>
+        </div>
+        <div class="pair">
+          <label class="field"><span class="lbl">Priority</span><select class="control" [(ngModel)]="mir.priority" name="mPrio"><option value="Normal">Normal</option><option value="Urgent">Urgent</option></select></label>
+          <label class="field"><span class="lbl">Remarks</span><input class="control" [(ngModel)]="mir.remarks" name="mRem" placeholder="Optional" /></label>
+        </div>
+        <div class="lbl mir-lbl">Materials ({{ pickedCount() }} selected)</div>
+        <div class="mir-lines" [class.is-invalid]="mirErrors && !pickedCount()">
+          @for (m of mir.lines; track m.id) {
+            <div class="mir-line">
+              <label class="mir-pick"><input type="checkbox" [(ngModel)]="m.pick" [name]="'p' + m.id" /><span><strong>{{ m.code }}</strong><small class="block muted-inline">{{ m.description }} · open {{ num(m.open) }} {{ m.uom }}</small></span></label>
+              <input class="control mir-qty" type="number" min="0" [attr.max]="m.open" step="any" [(ngModel)]="m.qty" [name]="'q' + m.id" [disabled]="!m.pick" [class.is-invalid]="mirErrors && lineInvalid(m)" [attr.aria-label]="'Quantity ' + m.code" />
+              <span class="muted-inline mir-uom">{{ m.uom }}</span>
+            </div>
+          } @empty {
+            <p class="empty">Every material of this job is already issued.</p>
+          }
+        </div>
+        @if (mirErrors) {<p class="mir-err">Select at least one material with a quantity between 0 and the open requirement, and fill the required fields.</p>}
+        <div class="form-foot">
+          <span class="grow"></span>
+          <button type="button" class="btn btn-outline" (click)="mirOpen.set(false)">Cancel</button>
+          <button type="button" class="btn btn-primary" (click)="submitMir()" [disabled]="!mir.lines.length"><lucide-icon [img]="icons.Send" [size]="16"></lucide-icon>Send Request</button>
+        </div>
+      </div>
+    </div>
+  }
+
+  @if (toast) {<div class="toast" [class.toast--error]="toastError" role="status">{{ toast }}</div>}
+</section>

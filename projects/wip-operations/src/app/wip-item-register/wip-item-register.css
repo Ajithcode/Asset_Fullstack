@@ -1,0 +1,70 @@
+/* WIP Item / Unit Register extras; base look comes from job-master.css and job-order-page.css */
+.subtitle { white-space: normal; }
+.jm-head.wip-head > .btn-outline { order: 2; flex: none; margin-left: auto; }
+.r { text-align: right; }
+.sub { display: block; margin-top: 2px; font-size: 12px; color: var(--jm-muted); white-space: nowrap; }
+.wr-table td { vertical-align: top; }
+.wr-table .code { font-weight: 700; }
+
+/* Pills (status / quality / dwell) */
+.pill { display: inline-block; padding: 3px 10px; border-radius: 6px; font-size: 12.5px; font-weight: 700; white-space: nowrap; }
+.pill--green { background: #d1fae5; color: #047857; }
+.pill--amber { background: #fef3c7; color: #b45309; }
+.pill--red { background: #fee2e2; color: #b91c1c; }
+.pill--blue { background: #dbeafe; color: #1d4ed8; }
+.pill--purple { background: #ede9fe; color: #5b21b6; }
+.pill--grey { background: #e5e7eb; color: #4b5563; }
+.prio-t { font-weight: 700; white-space: nowrap; }
+.prio-t--red { color: #dc2626; }
+.prio-t--amber { color: #ea580c; }
+.prio-t--blue { color: #2563eb; }
+.tone-red { color: #b91c1c; }
+.tone-amber { color: #b45309; }
+.tone-green { color: #047857; }
+
+/* Data-source badges */
+.ds { display: inline-block; margin: 0 1px; padding: 0 5px; border-radius: 4px; font-size: 10px; font-weight: 800; line-height: 16px; letter-spacing: 0.02em; vertical-align: 1px; background: #f3f4f6; color: #374151; }
+.ds[data-ds='FE'] { background: #e0e7ff; color: #3730a3; }
+.ds[data-ds='BE'] { background: #ede9fe; color: #5b21b6; }
+.ds[data-ds='FD'] { background: #d1fae5; color: #047857; }
+.ds[data-ds='CM'] { background: #fef3c7; color: #92400e; }
+.ds[data-ds='EXT'] { background: #fce7f3; color: #9d174d; }
+.src { display: inline-block; margin-left: 4px; font-size: 11.5px; font-style: normal; font-weight: 600; color: #6d28d9; }
+.wr-legend { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0; font-size: 12.5px; color: #4b5563; }
+.wr-legend .ds { margin-left: 8px; }
+
+/* Ownership panel */
+.wr-info { padding: 14px 16px; background: #faf8ff; border-color: var(--jm-accent-border); }
+.wr-info-head { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; color: var(--jm-accent); }
+.wr-info-head strong { font-size: 15px; color: var(--jm-text); }
+.wr-own-wrap { border: 1px solid var(--jm-border); border-radius: 10px; background: #fff; }
+.wr-own { font-size: 13px; }
+.wr-own th { background: #f5f3ff; }
+.wr-own td { padding: 8px 12px; }
+.wr-own .src { margin: 0; }
+.wr-own tr.is-wip td { background: #f8f5ff; }
+.wr-own tr.is-wip td:first-child { box-shadow: inset 4px 0 0 #4f2bd8; }
+.wr-rule { display: flex; align-items: flex-start; gap: 8px; margin: 12px 0 0; padding: 10px 12px; border-radius: 8px; background: #fff; border: 1px dashed var(--jm-accent-border); font-size: 13px; color: #374151; }
+.wr-rule lucide-icon { flex: none; margin-top: 1px; color: #4f2bd8; }
+
+/* Drawer */
+.wr-overlay { position: fixed; inset: 0; z-index: 10000; background: rgb(17 24 39 / 35%); }
+.wr-drawer { position: fixed; top: 0; right: 0; bottom: 0; z-index: 10001; display: flex; flex-direction: column; width: min(580px, 100%); background: #fff; box-shadow: -12px 0 32px rgb(0 0 0 / 18%); }
+.wr-drawer-head { display: flex; align-items: center; gap: 12px; padding: 16px 18px 8px; }
+.wr-drawer-head h2 { margin: 0; font-size: 19px; }
+.wr-drawer-ic { width: 42px; height: 42px; }
+.wr-tags { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 18px 12px; border-bottom: 1px solid var(--jm-border); }
+.wr-drawer-body { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; padding: 14px 18px 20px; }
+.wr-drawer-body .panel h3 { display: flex; align-items: center; gap: 8px; }
+.wr-kv { display: grid; grid-template-columns: minmax(170px, 0.95fr) minmax(0, 1.2fr); gap: 8px 12px; margin: 0; font-size: 13px; }
+.wr-kv dt { color: #374151; font-weight: 600; }
+.wr-kv dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.wr-note { display: flex; align-items: flex-start; gap: 8px; margin: 12px 0 10px; padding: 9px 12px; border: 1px solid #f6d58b; border-radius: 8px; background: #fff8e6; font-size: 12.5px; color: #7c4a03; }
+.wr-note--blue { border-color: #c7dafc; background: #eef4ff; color: #1e3a8a; }
+.wr-note lucide-icon { flex: none; margin-top: 1px; }
+
+@media (max-width: 640px) {
+  .wr-kv { grid-template-columns: minmax(0, 1fr); gap: 2px 0; }
+  .wr-kv dd { margin-bottom: 8px; }
+  .jm-head.wip-head > .btn-outline { margin-left: 0; }
+}

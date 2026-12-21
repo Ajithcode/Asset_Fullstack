@@ -1,0 +1,61 @@
+/* Process Master extras; base look comes from ../job-templates/job-master.css */
+.btn-sm { height: 36px; padding: 0 14px; font-size: 13.5px; }
+.form-head { flex-wrap: wrap; }
+.overlay { position: fixed; inset: 0; z-index: 10001; display: grid; place-items: center; background: rgb(17 24 39 / 45%); padding: 16px; }
+.dialog { width: min(520px, 100%); max-height: 90vh; overflow: auto; padding: 16px 18px; }
+.filters .search { flex: 1 1 280px; max-width: 420px; }
+.th-sort { all: unset; cursor: pointer; font-weight: 700; }
+.panel { min-width: 0; }
+.panel h3 { display: flex; align-items: center; gap: 8px; }
+.jm-table .num, .jm-table th.num { text-align: center; }
+.st--active { background: #d1fae5; color: #047857; }
+.st--draft { background: #fde68a; color: #92400e; }
+.st--inactive { background: #fecaca; color: #b91c1c; }
+
+.pm-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 0.9fr) minmax(0, 1.2fr); gap: 14px; align-items: start; margin: 0 0 14px; padding: 0; border: 0; min-width: 0; }
+.pm-right { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.pm-pair { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 14px; }
+.toggles { display: flex; flex-direction: column; gap: 10px; margin-top: 12px; }
+.checks { display: flex; flex-direction: column; gap: 10px; }
+.checks label { display: flex; align-items: center; gap: 8px; font-size: 13.5px; }
+.checks input { width: 16px; height: 16px; accent-color: #7c3aed; }
+.kv { display: grid; grid-template-columns: 1fr auto; gap: 10px 12px; margin: 0; font-size: 13.5px; }
+.kv dd { margin: 0; font-weight: 600; text-align: right; }
+.cell-ic { display: inline-flex; align-items: center; gap: 8px; }
+.cell-ic lucide-icon { color: #7c3aed; }
+.link-a { color: #1d4ed8; text-decoration: underline; cursor: pointer; background: none; border: 0; font: inherit; padding: 0; }
+
+.flow { display: flex; align-items: center; gap: 6px; overflow-x: auto; padding: 4px 0 8px; }
+.flow-node { flex: 0 0 auto; display: flex; flex-direction: column; align-items: center; gap: 4px; width: 84px; padding: 10px 6px; border: 1px solid #a7f3d0; border-radius: 10px; background: #ecfdf5; font-size: 12.5px; text-align: center; color: #1f2937; }
+.flow-node lucide-icon { color: #7c3aed; }
+.flow-node--blue { border-color: #bfdbfe; background: #eff6ff; }
+.flow-arrow { flex: 0 0 auto; color: #7c3aed; font-weight: 700; }
+.tab-pad { padding: 4px 0 0; overflow-x: auto; }
+
+@media (max-width: 1400px) { .pm-grid { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } .pm-right { grid-column: 1 / -1; } }
+@media (max-width: 800px) { .pm-grid, .pm-pair { grid-template-columns: 1fr; } }
+
+.sr-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr) minmax(0, 1fr); gap: 14px; align-items: stretch; margin: 0 0 14px; padding: 0; border: 0; min-width: 0; }
+.sr-mid, .sr-right { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.sr-grid .panel { overflow-x: auto; }
+.sr-mid > .panel:last-child, .sr-right > .panel:last-child { flex: 1; }
+.sr-grid > .panel { height: 100%; box-sizing: border-box; }
+.filters .field-proc { flex: 1 1 280px; }
+.crit { list-style: none; margin: 4px 0 12px; padding: 0; display: flex; flex-direction: column; gap: 6px; font-size: 13.5px; }
+.crit li { display: flex; align-items: center; gap: 8px; }
+.crit lucide-icon { color: #16a34a; }
+.crit-h { margin: 0; font-size: 13.5px; font-weight: 700; }
+.flow-node--current { border: 2px solid #7c3aed; background: #f5f3ff; }
+.radio { display: grid; grid-template-columns: 22px minmax(0, 1fr) minmax(0, 190px); align-items: center; gap: 8px; margin-bottom: 12px; font-size: 13.5px; }
+.radio input { accent-color: #7c3aed; width: 16px; height: 16px; }
+.escal { display: grid; grid-template-columns: 1fr auto; gap: 10px 12px; margin: 0; font-size: 13.5px; }
+.escal dd { margin: 0; font-weight: 600; }
+.back-row { display: inline-flex; gap: 8px; }
+@media (max-width: 1400px) { .sr-grid { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } .sr-right { grid-column: 1 / -1; } }
+@media (max-width: 800px) { .sr-grid { grid-template-columns: 1fr; } .radio { grid-template-columns: 22px 1fr; } .radio select, .radio button { grid-column: 2; } }
+
+.tags .tag-input { flex: 1 1 70px; }
+.toggles .switch { font-weight: 600; font-size: 13.5px; }
+.panel .row { margin-bottom: 12px; }
+.form-head .inline-sel { display: inline-flex; align-items: center; gap: 8px; font-size: 13.5px; }
+.form-head .inline-sel .control { height: 36px; }

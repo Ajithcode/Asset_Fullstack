@@ -1,0 +1,253 @@
+<section class="jm-page oc">
+  <div class="jm-head wip-head">
+    <span class="jm-head-icon"><lucide-icon [img]="icons.Factory" [size]="26"></lucide-icon></span>
+    <div class="grow">
+      <h1>Job Execution / Operator Console</h1>
+      <p class="subtitle">Run one job at one station from a single screen – works on industrial tablets, handheld scanners, touch screens and desktop.</p>
+    </div>
+    <div class="wip-kpis">
+      <div class="kpi"><span class="kpi-ic kpi-ic--blue"><lucide-icon [img]="icons.ClipboardList" [size]="22"></lucide-icon></span><div><strong>{{ current().planned }}</strong><span>Planned Qty</span></div></div>
+      <div class="kpi"><span class="kpi-ic kpi-ic--green"><lucide-icon [img]="icons.CircleCheck" [size]="22"></lucide-icon></span><div><strong>{{ current().good }}</strong><span>Completed (Good)</span></div></div>
+      <div class="kpi"><span class="kpi-ic kpi-ic--red"><lucide-icon [img]="icons.CircleX" [size]="22"></lucide-icon></span><div><strong>{{ current().reject }}</strong><span>Rejected</span></div></div>
+      <div class="kpi"><span class="kpi-ic kpi-ic--amber"><lucide-icon [img]="icons.RotateCcw" [size]="22"></lucide-icon></span><div><strong>{{ current().rework }}</strong><span>Rework</span></div></div>
+      <div class="kpi"><span class="kpi-ic kpi-ic--blue"><lucide-icon [img]="icons.Package" [size]="22"></lucide-icon></span><div><strong>{{ remaining() }}</strong><span>Remaining</span></div></div>
+    </div>
+  </div>
+
+  <!-- Station selector -->
+  <div class="card oc-stations">
+    <div class="oc-stations-head">
+      <strong>Station</strong>
+      <span class="muted">{{ workCenter?.code }} · {{ workCenter?.name }} · {{ workCenter?.line }}</span>
+      <span class="grow"></span>
+      <span class="oc-operator"><lucide-icon [img]="icons.User" [size]="16"></lucide-icon>{{ operator }} · Shift A</span>
+    </div>
+    <div class="oc-station-row" role="tablist">
+      @for (s of stations; track s) {
+        <button type="button" role="tab" class="oc-station" [class.is-on]="station() === s" [attr.aria-selected]="station() === s" (click)="selectStation(s)">
+          <b>{{ stationNo(s) }}</b><span>{{ stationName(s) }}</span>
+        </button>
+      }
+    </div>
+  </div>
+
+  <div class="oc-grid">
+    <!-- Left: job, progress, tasks, materials -->
+    <div class="oc-col">
+      <div class="card oc-job">
+        <div class="oc-job-top">
+          <div class="grow">
+            <span class="oc-code">{{ current().jobCode }} <span class="ds" data-ds="FE">FE</span></span>
+            <h2>{{ jobName() }}</h2>
+            <p class="muted">Current stage: <b>{{ current().stage }}</b> · {{ station() }}</p>
+          </div>
+          <span [class]="'pill pill--lg pill--' + statusTone(current().status)">{{ current().status }}</span>
+        </div>
+        @if (onHold()) {
+          <div class="oc-hold"><lucide-icon [img]="icons.Pause" [size]="18"></lucide-icon><span>On hold: <b>{{ current().holdReason }}</b></span></div>
+        }
+        <div class="oc-progress">
+          <div class="oc-progress-label"><span>Stage progress <span class="ds" data-ds="BE">BE</span></span><strong>{{ progress() }}%</strong></div>
+          <div class="oc-bar"><span [style.width.%]="progress()"></span></div>
+          <div class="oc-counts">
+            <span>Planned <b>{{ current().planned }}</b></span>
+            <span>Completed <b class="tone-green">{{ current().good }}</b></span>
+            <span>Rejected <b class="tone-red">{{ current().reject }}</b></span>
+            <span>Rework <b class="tone-amber">{{ current().rework }}</b></span>
+          </div>
+        </div>
+        <dl class="oc-kv">
+          <dt>Product <span class="ds" data-ds="CM">CM</span></dt><dd>{{ job()?.product }} <em class="src">Source: Inventory</em></dd>
+          <dt>Batch / Lot <span class="ds" data-ds="EXT">EXT</span></dt><dd>{{ job()?.batch }}</dd>
+          <dt>MES Order <span class="ds" data-ds="EXT">EXT</span></dt><dd>{{ job()?.externalRef || '—' }} <em class="src">Source: MES</em></dd>
+          <dt>Carrier at station <span class="ds" data-ds="FD">FD</span></dt>
+          <dd>
+            @for (c of carriers(); track c.assetId) {
+              <span class="oc-chip"><lucide-icon [img]="icons.Truck" [size]="14"></lucide-icon>{{ c.assetId }} · {{ c.trackerId }}</span>
+            } @empty { <span class="muted">No carrier detected</span> }
+            <em class="src">Source: Assets · IoT &amp; Tracking</em>
+          </dd>
+        </dl>
+      </div>
+
+      <div class="card oc-panel">
+        <h3><lucide-icon [img]="icons.ListChecks" [size]="18"></lucide-icon>Tasks <span class="muted">{{ tasksDone() }} / 5 done</span></h3>
+        <ul class="oc-tasks">
+          @for (t of taskLabels(); track $index) {
+            <li>
+              <button type="button" class="oc-task" [class.is-done]="current().tasks[$index]" [disabled]="!running()" (click)="toggleTask($index)">
+                <lucide-icon [img]="current().tasks[$index] ? icons.SquareCheck : icons.Square" [size]="26"></lucide-icon>
+                <span class="oc-task-no">{{ $index + 1 }}</span>
+                <span>{{ t }}</span>
+              </button>
+            </li>
+          }
+        </ul>
+        @if (current().status === 'Not Started') { <p class="muted">Start the job to work through the tasks.</p> }
+        @if (onHold()) { <p class="muted">Resume the job to continue the tasks.</p> }
+      </div>
+
+      <div class="card oc-panel">
+        <h3><lucide-icon [img]="icons.Package" [size]="18"></lucide-icon>Input materials <em class="src">Source: Inventory</em></h3>
+        <ul class="oc-mats">
+          @for (m of materials(); track m.code) {
+            <li [class.is-short]="m.issued > 0 && m.issued < current().planned && m.uom === 'pcs'">
+              <lucide-icon [img]="m.issued > 0 && m.issued < current().planned && m.uom === 'pcs' ? icons.TriangleAlert : icons.CircleCheck" [size]="18"></lucide-icon>
+              <span class="grow"><b>{{ m.code }}</b> {{ m.name }}<small>Batch {{ m.batch }}</small></span>
+              <span class="oc-mat-qty">
+                @if (m.issued) { {{ m.consumed }} / {{ m.issued }} {{ m.uom }}<small>consumed / issued</small> }
+                @else { {{ m.consumed }} {{ m.uom }}<small>line-side stock</small> }
+              </span>
+            </li>
+          }
+        </ul>
+      </div>
+    </div>
+
+    <!-- Right: actions and the active form -->
+    <div class="oc-col">
+      <div class="oc-actions">
+        @if (current().status === 'Not Started') {
+          <button type="button" class="oc-act oc-act--primary" (click)="startJob()"><lucide-icon [img]="icons.Play" [size]="30"></lucide-icon>Start Job</button>
+        }
+        <button type="button" class="oc-act" (click)="scan()"><lucide-icon [img]="icons.ScanBarcode" [size]="30"></lucide-icon>Scan Item</button>
+        <button type="button" class="oc-act" [class.is-on]="sheet() === 'output'" [disabled]="!running()" (click)="openSheet('output')"><lucide-icon [img]="icons.ClipboardList" [size]="30"></lucide-icon>Record Output</button>
+        <button type="button" class="oc-act" [class.is-on]="sheet() === 'material'" [disabled]="!running()" (click)="openSheet('material')"><lucide-icon [img]="icons.Package" [size]="30"></lucide-icon>Consume Material</button>
+        <button type="button" class="oc-act oc-act--amber" [class.is-on]="sheet() === 'issue'" (click)="openSheet('issue')"><lucide-icon [img]="icons.Flag" [size]="30"></lucide-icon>Report Issue</button>
+        @if (onHold()) {
+          <button type="button" class="oc-act oc-act--primary" (click)="resumeJob()"><lucide-icon [img]="icons.Play" [size]="30"></lucide-icon>Resume Job</button>
+        } @else {
+          <button type="button" class="oc-act oc-act--amber" [class.is-on]="sheet() === 'hold'" [disabled]="!running()" (click)="openSheet('hold')"><lucide-icon [img]="icons.Pause" [size]="30"></lucide-icon>Hold Job</button>
+        }
+        <button type="button" class="oc-act oc-act--green" [disabled]="!running()" (click)="completeStage()"><lucide-icon [img]="icons.CircleCheck" [size]="30"></lucide-icon>Complete Stage</button>
+      </div>
+
+      <!-- Scan -->
+      <div class="card oc-panel">
+        <h3><lucide-icon [img]="icons.ScanBarcode" [size]="18"></lucide-icon>Scan <span class="ds" data-ds="FD">FD</span></h3>
+        <form class="oc-scan" (ngSubmit)="scan()">
+          <input class="control oc-input" [ngModel]="scanCode()" (ngModelChange)="scanCode.set($event)" name="scanCode" placeholder="Scan or type serial / barcode / trolley" autocomplete="off" />
+          <button type="submit" class="btn btn-primary oc-big">Scan</button>
+        </form>
+        @if (lastScan(); as s) {
+          <div class="oc-scan-res" [class.is-bad]="!s.ok">
+            <lucide-icon [img]="s.ok ? icons.CircleCheck : icons.TriangleAlert" [size]="22"></lucide-icon>
+            <div>
+              <strong>{{ s.code }}</strong>
+              <span>{{ s.message }}</span>
+              @if (s.item; as it) { <span class="muted">{{ it.id }} · {{ it.stage }} · carrier {{ it.carrier || 'none' }}</span> }
+            </div>
+          </div>
+        }
+      </div>
+
+      @switch (sheet()) {
+        @case ('output') {
+          <div class="card oc-panel oc-sheet">
+            <h3><lucide-icon [img]="icons.ClipboardList" [size]="18"></lucide-icon>Record Output <span class="ds" data-ds="FE">FE</span></h3>
+            <div class="oc-out">
+              <div class="oc-out-col oc-out--good">
+                <span class="lbl">Good</span>
+                <div class="oc-stepper">
+                  <button type="button" (click)="step('good', -1)" [disabled]="!running()" aria-label="Less good"><lucide-icon [img]="icons.Minus" [size]="22"></lucide-icon></button>
+                  <output>{{ draftGood() }}</output>
+                  <button type="button" (click)="step('good', 1)" [disabled]="!running()" aria-label="More good"><lucide-icon [img]="icons.Plus" [size]="22"></lucide-icon></button>
+                </div>
+                <button type="button" class="oc-plus10" (click)="step('good', 10)" [disabled]="!running()">+10</button>
+              </div>
+              <div class="oc-out-col oc-out--reject">
+                <span class="lbl">Reject</span>
+                <div class="oc-stepper">
+                  <button type="button" (click)="step('reject', -1)" [disabled]="!running()" aria-label="Less reject"><lucide-icon [img]="icons.Minus" [size]="22"></lucide-icon></button>
+                  <output>{{ draftReject() }}</output>
+                  <button type="button" (click)="step('reject', 1)" [disabled]="!running()" aria-label="More reject"><lucide-icon [img]="icons.Plus" [size]="22"></lucide-icon></button>
+                </div>
+              </div>
+              <div class="oc-out-col oc-out--rework">
+                <span class="lbl">Rework</span>
+                <div class="oc-stepper">
+                  <button type="button" (click)="step('rework', -1)" [disabled]="!running()" aria-label="Less rework"><lucide-icon [img]="icons.Minus" [size]="22"></lucide-icon></button>
+                  <output>{{ draftRework() }}</output>
+                  <button type="button" (click)="step('rework', 1)" [disabled]="!running()" aria-label="More rework"><lucide-icon [img]="icons.Plus" [size]="22"></lucide-icon></button>
+                </div>
+              </div>
+            </div>
+            @if (draftReject()) {
+              <div>
+                <span class="lbl">Reject / defect reason</span>
+                <div class="oc-opts">
+                  @for (d of rejectReasons; track d) { <button type="button" class="oc-opt" [class.is-on]="rejectReason() === d" (click)="rejectReason.set(d)">{{ d }}</button> }
+                </div>
+              </div>
+            }
+            <div class="oc-foot">
+              <button type="button" class="btn btn-outline oc-big" [disabled]="!draftTotal()" (click)="resetDraft()">Clear</button>
+              <button type="button" class="btn btn-primary oc-big" [disabled]="!running() || !draftTotal()" (click)="recordOutput()">Save Output ({{ draftTotal() }})</button>
+            </div>
+          </div>
+        }
+        @case ('material') {
+          <div class="card oc-panel oc-sheet">
+            <div class="oc-sheet-head"><h3><lucide-icon [img]="icons.Package" [size]="18"></lucide-icon>Consume Material <em class="src">Source: Inventory</em></h3><button type="button" class="icon-btn" (click)="sheet.set('output')" aria-label="Close"><lucide-icon [img]="icons.X" [size]="18"></lucide-icon></button></div>
+            <div class="oc-opts">
+              @for (m of materials(); track m.code) { <button type="button" class="oc-opt" [class.is-on]="matCode() === m.code" (click)="pickMaterial(m)">{{ m.code }}</button> }
+            </div>
+            <div class="oc-form-row">
+              <label class="field"><span class="lbl">Material batch (scan label) <span class="ds" data-ds="FD">FD</span></span><input class="control oc-input" [ngModel]="matBatch()" (ngModelChange)="matBatch.set($event)" name="matBatch" placeholder="Scan batch label" autocomplete="off" /></label>
+              <div class="field"><span class="lbl">Qty ({{ selectedMaterial()?.uom }})</span>
+                <div class="oc-stepper">
+                  <button type="button" (click)="stepMat(-1)" aria-label="Less"><lucide-icon [img]="icons.Minus" [size]="22"></lucide-icon></button>
+                  <output>{{ matQty() }}</output>
+                  <button type="button" (click)="stepMat(1)" aria-label="More"><lucide-icon [img]="icons.Plus" [size]="22"></lucide-icon></button>
+                </div>
+                <button type="button" class="oc-plus10" (click)="stepMat(10)">+10</button>
+              </div>
+            </div>
+            <p class="oc-note">
+              <lucide-icon [img]="icons.TriangleAlert" [size]="16"></lucide-icon>
+              <span>Stock already issued to this job by Inventory is <b>not deducted again</b> – consumption is recorded against the issued quantity. Only line-side stock that was not pre-issued posts a stock movement to Inventory.</span>
+            </p>
+            <button type="button" class="btn btn-primary oc-big" [disabled]="!running()" (click)="consume()">Record Consumption</button>
+          </div>
+        }
+        @case ('issue') {
+          <div class="card oc-panel oc-sheet">
+            <div class="oc-sheet-head"><h3><lucide-icon [img]="icons.Flag" [size]="18"></lucide-icon>Report Issue <em class="src">Goes to: Issues &amp; Delays</em></h3><button type="button" class="icon-btn" (click)="sheet.set('output')" aria-label="Close"><lucide-icon [img]="icons.X" [size]="18"></lucide-icon></button></div>
+            <div class="oc-opts">
+              @for (t of issueTypes; track t) { <button type="button" class="oc-opt" [class.is-on]="issueType() === t" (click)="issueType.set(t)">{{ t }}</button> }
+            </div>
+            <label class="field"><span class="lbl">What happened?</span><textarea class="control" rows="3" [ngModel]="issueText()" (ngModelChange)="issueText.set($event)" name="issueText" placeholder="Short description for the supervisor"></textarea></label>
+            <button type="button" class="btn btn-primary oc-big" (click)="saveIssue()">Send Issue</button>
+          </div>
+        }
+        @case ('hold') {
+          <div class="card oc-panel oc-sheet">
+            <div class="oc-sheet-head"><h3><lucide-icon [img]="icons.Pause" [size]="18"></lucide-icon>Hold Job</h3><button type="button" class="icon-btn" (click)="sheet.set('output')" aria-label="Close"><lucide-icon [img]="icons.X" [size]="18"></lucide-icon></button></div>
+            <span class="lbl">Reason</span>
+            <div class="oc-opts">
+              @for (h of holdReasons; track h) { <button type="button" class="oc-opt" [class.is-on]="holdReason() === h" (click)="holdReason.set(h)">{{ h }}</button> }
+            </div>
+            <button type="button" class="btn btn-primary oc-big" [disabled]="!running()" (click)="holdJob()">Put Job on Hold</button>
+          </div>
+        }
+      }
+
+      <!-- Recent events -->
+      <div class="card oc-panel">
+        <h3>Recent scans &amp; events</h3>
+        <ul class="oc-events">
+          @for (e of stationEvents(); track e.id) {
+            <li>
+              <span [class]="'oc-ev-dot oc-ev-dot--' + e.tone"></span>
+              <time>{{ e.time }}</time>
+              <span class="grow">{{ e.text }}</span>
+              <span class="oc-ev-src"><span class="ds" [attr.data-ds]="e.ds">{{ e.ds }}</span> {{ e.source }}</span>
+            </li>
+          }
+        </ul>
+      </div>
+    </div>
+  </div>
+
+  @if (toast()) { <div class="toast" [class.toast--error]="toastError()" role="status">{{ toast() }}</div> }
+</section>

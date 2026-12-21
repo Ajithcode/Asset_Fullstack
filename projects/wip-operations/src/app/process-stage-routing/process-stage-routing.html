@@ -1,0 +1,161 @@
+<section class="jm-page">
+  <div class="jm-head wip-head">
+    <span class="jm-head-icon"><lucide-icon [img]="icons.Waypoints" [size]="26"></lucide-icon></span>
+    <div class="grow">
+      <h1>Process Stage / Routing <lucide-icon [img]="icons.Info" [size]="16"></lucide-icon></h1>
+    </div>
+    <div class="wip-kpis">
+      <div class="kpi"><span class="kpi-ic kpi-ic--blue"><lucide-icon [img]="icons.Settings" [size]="22"></lucide-icon></span><div><strong>{{ processes.length }}</strong><span>Processes</span></div></div>
+      <div class="kpi"><span class="kpi-ic kpi-ic--blue"><lucide-icon [img]="icons.Database" [size]="22"></lucide-icon></span><div><strong>{{ totalStages }}</strong><span>Stages</span></div></div>
+      <div class="kpi"><span class="kpi-ic kpi-ic--blue"><lucide-icon [img]="icons.Route" [size]="22"></lucide-icon></span><div><strong>{{ routingRules }}</strong><span>Routing Rules</span></div></div>
+      <div class="kpi"><span class="kpi-ic kpi-ic--green"><lucide-icon [img]="icons.CircleCheck" [size]="22"></lucide-icon></span><div><strong>{{ activeCount }}</strong><span>Active</span></div></div>
+      <div class="kpi"><span class="kpi-ic kpi-ic--red"><lucide-icon [img]="icons.CircleX" [size]="22"></lucide-icon></span><div><strong>{{ inactiveCount }}</strong><span>Inactive</span></div></div>
+    </div>
+    <button type="button" class="btn btn-primary" (click)="openAdd()"><lucide-icon [img]="icons.Plus" [size]="18"></lucide-icon>Add Stage / Routing</button>
+  </div>
+
+  <div class="card filters">
+    <label class="filter field-proc"><span>Process</span><select [(ngModel)]="processCode" name="proc" (ngModelChange)="onProcessChange()"><option *ngFor="let p of processes" [value]="p.code">{{ p.code }} – {{ p.name }}</option></select></label>
+    <label class="filter"><span>Stage Type</span><select [(ngModel)]="fType" name="fType"><option value="">All Types</option><option *ngFor="let x of stageTypes" [value]="x">{{ x }}</option></select></label>
+    <label class="filter"><span>Status</span><select [(ngModel)]="fStatus" name="fStatus"><option value="">All Status</option><option value="Active">Active</option><option value="Inactive">Inactive</option></select></label>
+    <button type="button" class="link-btn" (click)="resetFilters()"><lucide-icon [img]="icons.RotateCcw" [size]="16"></lucide-icon>Reset</button>
+    <span class="grow"></span>
+    <button type="button" class="icon-btn" [class.is-on]="view === 'list'" (click)="view = 'list'" aria-label="List view"><lucide-icon [img]="icons.List" [size]="18"></lucide-icon></button>
+    <button type="button" class="icon-btn" [class.is-on]="view === 'grid'" (click)="view = 'grid'" aria-label="Grid view"><lucide-icon [img]="icons.LayoutGrid" [size]="18"></lucide-icon></button>
+    <button type="button" class="icon-btn" (click)="exportCsv()" aria-label="Export CSV" title="Export CSV"><lucide-icon [img]="icons.Download" [size]="18"></lucide-icon></button>
+  </div>
+
+  <div *ngIf="view === 'list'" class="card table-card">
+    <table class="jm-table">
+      <thead>
+        <tr>
+          <th class="chk"><input type="checkbox" [checked]="allSelected" (change)="toggleAll($any($event.target).checked)" aria-label="Select all" /></th>
+          <th><button type="button" class="th-sort" (click)="sortAsc = !sortAsc">Stage No. {{ sortAsc ? '↑' : '↓' }}</button></th>
+          <th>Stage Name</th><th>Stage Type</th><th class="num">Sequence</th><th class="num">Planned Duration</th><th>Entry Criteria</th><th>Exit Criteria</th><th>Next Stage (Routing)</th><th>Status</th><th class="actions-h">Actions</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr *ngFor="let s of filtered" [class.is-editing]="openNo === s.no">
+          <td class="chk"><input type="checkbox" [checked]="selected.has(s.no)" (change)="toggleRow(s.no, $any($event.target).checked)" [attr.aria-label]="'Select ' + s.no" /></td>
+          <td class="code">{{ s.no }}</td>
+          <td class="name">{{ s.name }}</td>
+          <td><span class="cell-ic"><lucide-icon [img]="stageIcon(s.type)" [size]="16"></lucide-icon>{{ s.type }}</span></td>
+          <td class="num">{{ s.sequence }}</td>
+          <td class="num">{{ s.duration }} h</td>
+          <td>{{ s.entry }}</td>
+          <td>{{ s.exit }}</td>
+          <td>{{ nextLabel(s) }}</td>
+          <td><span class="status" [ngClass]="statusClass(s.status)">{{ s.status }}</span></td>
+          <td class="actions">
+            <button type="button" class="icon-btn" (click)="view_(s)" aria-label="Edit" title="Edit"><lucide-icon [img]="icons.Pencil" [size]="17"></lucide-icon></button>
+            <button type="button" class="icon-btn" (click)="clone(s)" aria-label="Clone" title="Clone"><lucide-icon [img]="icons.Copy" [size]="17"></lucide-icon></button>
+            <button type="button" class="icon-btn icon-btn--danger" (click)="remove(s)" aria-label="Delete" title="Delete"><lucide-icon [img]="icons.Trash2" [size]="17"></lucide-icon></button>
+          </td>
+        </tr>
+        <tr *ngIf="!filtered.length"><td colspan="11" class="empty">No stages match the filters.</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div *ngIf="view === 'grid'" class="grid-cards">
+    <article *ngFor="let s of filtered" class="card tpl-card">
+      <div class="tpl-card-top"><span class="code">{{ s.no }}</span><span class="status" [ngClass]="statusClass(s.status)">{{ s.status }}</span></div>
+      <h3>{{ s.name }}</h3>
+      <p class="muted">{{ s.type }} · Seq {{ s.sequence }} · {{ s.duration }} h</p>
+      <p class="muted">Next: {{ nextLabel(s) }}</p>
+      <div class="tpl-card-actions"><button type="button" class="icon-btn" (click)="view_(s)" aria-label="Edit"><lucide-icon [img]="icons.Pencil" [size]="17"></lucide-icon></button></div>
+    </article>
+    <p *ngIf="!filtered.length" class="empty">No stages match the filters.</p>
+  </div>
+
+  <section *ngIf="open as o" id="sr-detail" class="card form-card" aria-labelledby="sr-title">
+    <ng-container *ngIf="draft as d">
+      <div class="form-head">
+        <lucide-icon [img]="icons.Waypoints" [size]="22"></lucide-icon>
+        <h2 id="sr-title">Stage: {{ o.no }} – {{ o.name }}</h2>
+        <span class="status" [ngClass]="statusClass(o.status)">{{ o.status }}</span>
+        <span class="grow"></span>
+        <button type="button" class="btn btn-outline btn-sm" (click)="backToProcess()"><lucide-icon [img]="icons.ArrowLeft" [size]="16"></lucide-icon>Back to Process</button>
+        <button type="button" class="btn btn-outline btn-sm" (click)="clone(o)"><lucide-icon [img]="icons.Copy" [size]="16"></lucide-icon>Clone Stage</button>
+        <button type="button" class="btn btn-outline btn-sm" (click)="toggleActive()"><lucide-icon [img]="icons.Power" [size]="16"></lucide-icon>{{ o.status === 'Active' ? 'Deactivate' : 'Activate' }}</button>
+        <button type="button" class="btn btn-primary btn-sm" (click)="save()"><lucide-icon [img]="icons.Check" [size]="16"></lucide-icon>Save</button>
+        <button type="button" class="icon-btn" (click)="closeDetail()" aria-label="Close"><lucide-icon [img]="icons.X" [size]="20"></lucide-icon></button>
+      </div>
+
+      <div class="form-tabs">
+        <nav class="tabs" role="tablist" aria-label="Stage sections">
+          <button type="button" role="tab" *ngFor="let x of detailTabs" class="tab" [class.is-active]="tab === x.key" [attr.aria-selected]="tab === x.key" (click)="tab = x.key">{{ x.label }}</button>
+        </nav>
+      </div>
+
+      <div *ngIf="tab === 'details'" class="sr-grid">
+        <div class="panel">
+          <h3><lucide-icon [img]="icons.ClipboardList" [size]="18"></lucide-icon>Stage Details</h3>
+          <label class="row"><span class="lbl"><em>*</em> Stage No.</span><input class="control" [ngModel]="d.no" readonly name="no" /></label>
+          <label class="row"><span class="lbl"><em>*</em> Stage Name</span><input class="control" [(ngModel)]="d.name" name="name" [class.is-invalid]="!d.name.trim()" /></label>
+          <label class="row"><span class="lbl"><em>*</em> Stage Type</span><select class="control" [(ngModel)]="d.type" name="type"><option *ngFor="let x of stageTypes" [value]="x">{{ x }}</option></select></label>
+          <label class="row"><span class="lbl"><em>*</em> Sequence</span><input type="number" min="1" class="control" [(ngModel)]="d.sequence" name="seq" /></label>
+          <label class="row"><span class="lbl"><em>*</em> Planned Duration</span><span class="suffix-wrap"><input class="control" [(ngModel)]="d.duration" name="dur" placeholder="HH:MM" /><span class="suffix">hrs</span></span></label>
+          <label class="row"><span class="lbl">Owner Role</span><select class="control" [(ngModel)]="d.ownerRole" name="role"><option *ngFor="let x of roles" [value]="x">{{ x }}</option></select></label>
+          <label class="row row--top"><span class="lbl">Description</span><span class="ta-wrap"><textarea class="control" rows="3" maxlength="500" [(ngModel)]="d.description" name="desc"></textarea><small>{{ descLength }} / 500</small></span></label>
+          <div class="row"><span class="lbl">Tags</span>
+            <span class="tags"><span class="tag" *ngFor="let t of d.tags">{{ t }}<button type="button" (click)="removeTag(t)" [attr.aria-label]="'Remove ' + t"><lucide-icon [img]="icons.X" [size]="12"></lucide-icon></button></span>
+              <input class="tag-input" [(ngModel)]="tagText" name="tag" placeholder="Add Tag..." (keydown.enter)="addTag(); $event.preventDefault()" /></span></div>
+        </div>
+
+        <div class="sr-mid">
+          <div class="panel">
+            <h3><lucide-icon [img]="icons.Waypoints" [size]="18"></lucide-icon>Process Flow &amp; Routing</h3>
+            <div class="flow">
+              <ng-container *ngFor="let s of processStages; let last = last">
+                <span class="flow-node" [class.flow-node--current]="s.no === o.no"><lucide-icon [img]="stageIcon(s.type)" [size]="22"></lucide-icon><strong>{{ s.no }}</strong>{{ s.name }}</span>
+                <span *ngIf="!last" class="flow-arrow">→</span>
+              </ng-container>
+            </div>
+          </div>
+          <div class="panel">
+            <h3><lucide-icon [img]="icons.Route" [size]="18"></lucide-icon>Routing Logic (Next Stage)</h3>
+            <label class="radio"><input type="radio" name="mode" [checked]="d.routingMode === 'Automatic'" (change)="setMode('Automatic')" /><span>Automatic – Always route to</span>
+              <select class="control" [(ngModel)]="d.nextStage" name="next" [disabled]="d.routingMode !== 'Automatic' && d.routingMode !== 'Conditional'"><option value="">– (End of process)</option><option *ngFor="let s of nextOptions" [value]="s.no">{{ s.no }} – {{ s.name }}</option></select></label>
+            <label class="radio"><input type="radio" name="mode" [checked]="d.routingMode === 'Conditional'" (change)="setMode('Conditional')" /><span>Conditional – Based on result/criteria</span>
+              <button type="button" class="btn btn-outline btn-sm" [disabled]="d.routingMode !== 'Conditional'" (click)="stub('Condition builder')"><lucide-icon [img]="icons.Settings" [size]="15"></lucide-icon>Configure</button></label>
+            <label class="radio"><input type="radio" name="mode" [checked]="d.routingMode === 'Approval Based'" (change)="setMode('Approval Based')" /><span>Approval Based – Route after approval</span>
+              <select class="control" [disabled]="d.routingMode !== 'Approval Based'" name="appr"><option value="">Select Approval Flow</option><option>Single-level approval</option><option>Two-level approval</option></select></label>
+          </div>
+        </div>
+
+        <div class="sr-right">
+          <div class="panel">
+            <h3><lucide-icon [img]="icons.ClipboardList" [size]="18"></lucide-icon>Entry &amp; Exit Criteria</h3>
+            <p class="crit-h">Entry Criteria (To start this stage)</p>
+            <ul class="crit"><li *ngFor="let c of d.entryCriteria"><lucide-icon [img]="icons.CircleCheck" [size]="16"></lucide-icon>{{ c }}</li><li *ngIf="!d.entryCriteria.length" class="muted">None defined.</li></ul>
+            <p class="crit-h">Exit Criteria (To move to next stage)</p>
+            <ul class="crit"><li *ngFor="let c of d.exitCriteria"><lucide-icon [img]="icons.CircleCheck" [size]="16"></lucide-icon>{{ c }}</li><li *ngIf="!d.exitCriteria.length" class="muted">None defined.</li></ul>
+          </div>
+          <div class="panel">
+            <h3><lucide-icon [img]="icons.Timer" [size]="18"></lucide-icon>SLA &amp; Escalation</h3>
+            <dl class="escal"><dt>SLA Target</dt><dd>{{ d.slaTarget }}</dd><dt>Escalation (Level 1)</dt><dd>{{ d.escalation1 || '–' }}</dd><dt>Escalation (Level 2)</dt><dd>{{ d.escalation2 || '–' }}</dd></dl>
+          </div>
+        </div>
+      </div>
+
+      <div *ngIf="tab !== 'details'" class="tab-soon"><p>The <strong>{{ tab }}</strong> section for {{ o.no }} will appear here once it is wired up.</p></div>
+    </ng-container>
+  </section>
+
+  <div *ngIf="createOpen" class="overlay" (click)="createOpen = false">
+    <div class="dialog card" role="dialog" aria-modal="true" aria-labelledby="sr-new" (click)="$event.stopPropagation()">
+      <div class="form-head"><h2 id="sr-new" class="grow">Add Stage / Routing</h2><button type="button" class="icon-btn" (click)="createOpen = false" aria-label="Close"><lucide-icon [img]="icons.X" [size]="20"></lucide-icon></button></div>
+      <p class="muted">Process: {{ processCode }} – {{ processName(processCode) }}</p>
+      <label class="row"><span class="lbl"><em>*</em> Stage Name</span><input class="control" [(ngModel)]="addDraft.name" name="aName" [class.is-invalid]="showErrors && !addDraft.name.trim()" /></label>
+      <label class="row"><span class="lbl">Stage Type</span><select class="control" [(ngModel)]="addDraft.type" name="aType"><option *ngFor="let x of stageTypes" [value]="x">{{ x }}</option></select></label>
+      <label class="row"><span class="lbl">Sequence</span><input type="number" min="1" class="control" [(ngModel)]="addDraft.sequence" name="aSeq" /></label>
+      <label class="row"><span class="lbl">Planned Duration</span><input class="control" [(ngModel)]="addDraft.duration" name="aDur" placeholder="HH:MM" /></label>
+      <label class="row"><span class="lbl">Entry Criteria</span><input class="control" [(ngModel)]="addDraft.entry" name="aEntry" /></label>
+      <label class="row"><span class="lbl">Exit Criteria</span><input class="control" [(ngModel)]="addDraft.exit" name="aExit" /></label>
+      <div class="form-foot"><span class="grow"></span><button type="button" class="btn btn-outline" (click)="createOpen = false">Cancel</button><button type="button" class="btn btn-primary" (click)="createStage()">Add Stage</button></div>
+    </div>
+  </div>
+
+  <div *ngIf="toast" class="toast" [class.toast--error]="toastError" role="status">{{ toast }}</div>
+</section>

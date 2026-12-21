@@ -1,0 +1,172 @@
+<section class="jm-page">
+  <div class="jm-head wip-head">
+    <span class="jm-head-icon"><lucide-icon [img]="icons.Hourglass" [size]="26"></lucide-icon></span>
+    <div class="grow">
+      <h1>WIP Queue &amp; Aging</h1>
+      <p class="subtitle">Who is waiting where, for how long, and which station is holding up the flow.</p>
+    </div>
+    <div class="wip-kpis">
+      <div class="kpi"><span class="kpi-ic kpi-ic--blue"><lucide-icon [img]="icons.ListOrdered" [size]="22"></lucide-icon></span><div><strong>{{ kpi().inQueue }}</strong><span>Items in Queue</span></div></div>
+      <div class="kpi"><span class="kpi-ic kpi-ic--blue"><lucide-icon [img]="icons.Timer" [size]="22"></lucide-icon></span><div><strong>{{ dur(kpi().avg) }}</strong><span>Avg Wait</span></div></div>
+      <div class="kpi"><span class="kpi-ic kpi-ic--amber"><lucide-icon [img]="icons.Clock" [size]="22"></lucide-icon></span><div><strong>{{ dur(kpi().oldestWait) }}</strong><span>Oldest Item ({{ kpi().oldestId }})</span></div></div>
+      <div class="kpi"><span class="kpi-ic kpi-ic--red"><lucide-icon [img]="icons.TriangleAlert" [size]="22"></lucide-icon></span><div><strong>{{ kpi().overSla }}</strong><span>Items over SLA (start &gt; 15 min)</span></div></div>
+      <div class="kpi"><span class="kpi-ic kpi-ic--red"><lucide-icon [img]="icons.Target" [size]="22"></lucide-icon></span>@if (bottleneck(); as bn) {<div><strong>{{ stationShort(bn.station) }}</strong><span>Bottleneck Station · {{ bn.count }} waiting</span></div>} @else {<div><strong>–</strong><span>Bottleneck Station</span></div>}</div>
+    </div>
+  </div>
+
+  <!-- Filters -->
+  <div class="card filters">
+    <label class="filter"><span>Work Center</span><select [ngModel]="wc()" (ngModelChange)="pickWc($event)" name="wc">@for (w of workCenters; track w.code) {<option [value]="w.code">{{ w.code }} – {{ w.name }}</option>}</select></label>
+    <label class="filter"><span>Station</span><select [ngModel]="station()" (ngModelChange)="station.set($event)" name="st"><option value="">All Stations</option>@for (s of stations(); track s) {<option [value]="s">{{ s }}</option>}</select></label>
+    <label class="filter"><span>Priority</span><select [ngModel]="fPriority()" (ngModelChange)="fPriority.set($event)" name="pr"><option value="">All Priorities</option>@for (p of priorities; track p) {<option [value]="p">{{ p }}</option>}</select></label>
+    <label class="search"><input class="control" [ngModel]="search()" (ngModelChange)="search.set($event)" name="q" placeholder="Search item / job / carrier..." /><lucide-icon [img]="icons.Search" [size]="18"></lucide-icon></label>
+    <label class="check qa-check"><input type="checkbox" [ngModel]="overOnly()" (ngModelChange)="overOnly.set($event)" name="over" />Over SLA only</label>
+    <button type="button" class="link-btn" (click)="resetFilters()"><lucide-icon [img]="icons.RotateCcw" [size]="16"></lucide-icon>Reset</button>
+    <span class="grow"></span>
+    <span class="qa-live"><lucide-icon [img]="icons.RadioTower" [size]="16"></lucide-icon>IoT &amp; Tracking <span class="src src--fd">FD</span> · as of {{ nowLabel() }}</span>
+    <button type="button" class="btn btn-outline btn-sm" (click)="tick()" title="Advance the sample clock to see items age">+5 min</button>
+    @if (offset()) {<button type="button" class="link-btn" (click)="resetClock()">Live</button>}
+  </div>
+
+  <!-- Station queues -->
+  <div class="card qa-card">
+    <div class="qa-head">
+      <h3><lucide-icon [img]="icons.MapPin" [size]="18"></lucide-icon>Station Queues – {{ wc() }}</h3>
+      <span class="src src--fd" title="Arrival and location from IoT &amp; Tracking">FD</span>
+      <span class="src src--be" title="Wait / bottleneck calculated by WIP">BE</span>
+      <span class="grow"></span>
+      <span class="muted">Click a station to filter the queue. Bottleneck = longest queue (ties: oldest wait).</span>
+    </div>
+    <div class="st-flow">
+      @for (s of stationStats(); track s.station) {
+        <button type="button" class="st-card" [class.is-on]="station() === s.station" [class.is-bn]="s.bottleneck" [class.is-empty]="!s.count" (click)="pickStation(s.station)">
+          <span class="st-top">
+            <strong>{{ s.station }}</strong>
+            @if (s.bottleneck) {<span class="tag-bn"><lucide-icon [img]="icons.Target" [size]="12"></lucide-icon>Bottleneck</span>}
+            @else if (s.oldestFlag) {<span class="tag-old"><lucide-icon [img]="icons.Clock" [size]="12"></lucide-icon>Oldest wait</span>}
+          </span>
+          <span class="st-count">{{ s.count }}<small> waiting</small></span>
+          <span class="st-bar"><span [style.width.%]="pct(s.count, maxCount())"></span></span>
+          <span class="st-meta">
+            <span>Avg <b>{{ s.count ? dur(s.avg) : '–' }}</b></span>
+            <span [class.c-bad]="s.oldest > s.maxDwell">Oldest <b>{{ s.count ? dur(s.oldest) : '–' }}</b></span>
+          </span>
+          <span class="st-meta">
+            <span>Max dwell {{ s.maxDwell }} min</span>
+            <span [class.c-bad]="s.overSla > 0">Over SLA <b>{{ s.overSla }}</b></span>
+          </span>
+        </button>
+      } @empty {
+        <p class="empty">This work center has no stations configured.</p>
+      }
+    </div>
+  </div>
+
+  <div class="qa-grid">
+    <!-- Aging buckets -->
+    <div class="card qa-card">
+      <div class="qa-head">
+        <h3><lucide-icon [img]="icons.ChartColumn" [size]="18"></lucide-icon>Queue Aging{{ station() ? ' – ' + station() : '' }}</h3>
+        <span class="src src--be">BE</span>
+      </div>
+      <div class="ag-chart" role="img" [attr.aria-label]="'Items by wait time'">
+        @for (b of buckets(); track b.key) {
+          <div class="ag-col" [title]="b.label + ': ' + b.count + ' item(s)'">
+            <span class="ag-val">{{ b.count }}</span>
+            <span class="ag-bar-wrap"><span class="ag-bar" [ngClass]="b.tone" [style.height.%]="pct(b.count, bucketMax())"></span></span>
+            <span class="ag-lbl">{{ b.label }}</span>
+          </div>
+        }
+      </div>
+      <table class="jm-table ag-table">
+        <thead><tr><th>Wait</th>@for (b of buckets(); track b.key) {<th class="num">{{ b.label }}</th>}</tr></thead>
+        <tbody><tr><td>Items</td>@for (b of buckets(); track b.key) {<td class="num">{{ b.count }}</td>}</tr></tbody>
+      </table>
+    </div>
+
+    <!-- SLA -->
+    <div class="card qa-card">
+      <div class="qa-head">
+        <h3><lucide-icon [img]="icons.Target" [size]="18"></lucide-icon>Queue SLA &amp; Dwell</h3>
+        <span class="grow"></span>
+        <span class="muted-inline">Source: Shared SLA engine</span><span class="src src--cm">CM</span>
+      </div>
+      <ul class="sla-rules">
+        @for (s of slas; track s.code) {
+          <li>
+            <div><strong>{{ s.rule }}</strong><small>{{ s.code }} · {{ s.name }}</small></div>
+            <span class="rs" [class.rs--bad]="(s.limitMin === 15 ? kpi().overSla : kpi().buffer) > 0">{{ s.limitMin === 15 ? kpi().overSla : kpi().buffer }} breach(es)</span>
+          </li>
+        }
+        <li>
+          <div><strong>Station max dwell</strong><small>Per station (Process / Stage routing) · dwell from IoT &amp; Tracking <span class="src src--fd">FD</span></small></div>
+          <span class="rs" [class.rs--bad]="kpi().dwell > 0">{{ kpi().dwell }} exceeded</span>
+        </li>
+      </ul>
+      <h4 class="qa-sub">Excessive dwell</h4>
+      <ul class="dw-list">
+        @for (r of excessive(); track r.e.itemId) {
+          <li>
+            <span><strong>{{ r.e.itemId }}</strong><small>{{ r.e.station }}</small></span>
+            <span class="dw-num"><b class="c-bad">{{ dur(r.wait) }}</b><small>max {{ r.maxDwell }} min · +{{ r.wait - r.maxDwell }} min</small></span>
+          </li>
+        } @empty {
+          <li class="ok-line">No item is over its station max dwell.</li>
+        }
+      </ul>
+    </div>
+  </div>
+
+  <!-- Queue table -->
+  <div class="card qa-card">
+    <div class="qa-head">
+      <h3><lucide-icon [img]="icons.ListOrdered" [size]="18"></lucide-icon>Queue Sequence{{ station() ? ' – ' + station() : ' – all stations' }}</h3>
+      <span class="grow"></span>
+      <span class="muted">{{ rows().length }} item(s) · order = start sequence at the station</span>
+    </div>
+    <div class="table-card">
+      <table class="jm-table qa-table">
+        <thead>
+          <tr><th>#</th><th>Station</th><th>WIP Item</th><th>Job Order</th><th>Carrier</th><th>Arrival <span class="src src--fd">FD</span></th><th>Wait <span class="src src--be">BE</span></th><th>Priority</th><th>SLA</th><th class="actions-h">Actions</th></tr>
+        </thead>
+        <tbody>
+          @for (r of rows(); track r.e.itemId) {
+            <tr [class.is-late]="r.sla === 'Buffer breached' || r.sla === 'Dwell exceeded'">
+              <td><span class="seq">{{ r.pos }}</span></td>
+              <td>{{ r.e.station }}</td>
+              <td>
+                <strong>{{ r.e.itemId }}</strong>
+                @if (r.e.expedited) {<span class="tag-exp"><lucide-icon [img]="icons.Zap" [size]="11"></lucide-icon>Expedited</span>}
+                <small class="block muted-inline">{{ r.e.productCode }}</small>
+              </td>
+              <td><a class="link">{{ r.e.jobCode }}</a>@if (isExtJob(r.e.jobCode)) { <span class="src src--ext" title="Job from ERP / MES">EXT</span>}<small class="block muted-inline">{{ jobName(r.e.jobCode) }}</small></td>
+              <td>@if (r.e.carrier) {<strong>{{ r.e.carrier }}</strong><small class="block muted-inline">{{ carrierType(r.e.carrier) }}</small>} @else {<span class="muted-inline">Not on carrier</span>}</td>
+              <td>{{ hhmm(r.e.arrival) }}<small class="block muted-inline">{{ r.e.locSource }}</small></td>
+              <td>
+                <span class="wait"><b [class.c-bad]="r.wait > r.maxDwell">{{ dur(r.wait) }}</b>
+                  <span class="wait-track" [title]="'15 min start SLA · ' + r.maxDwell + ' min max dwell · 2 h buffer'"><span class="wait-fill" [ngClass]="slaClass(r.sla)" [style.width.%]="waitPct(r)"></span></span>
+                </span>
+              </td>
+              <td><span class="prio" [ngClass]="'prio--' + r.e.priority.toLowerCase()">{{ r.e.priority }}</span></td>
+              <td><span class="sla" [ngClass]="slaClass(r.sla)">{{ r.sla }}</span>@if (r.e.issue) {<small class="block issue-ref"><lucide-icon [img]="icons.Flag" [size]="11"></lucide-icon>{{ r.e.issue }}</small>}</td>
+              <td class="actions">
+                <button type="button" class="icon-btn" (click)="move(r, -1)" [disabled]="r.pos === 1" aria-label="Move up" title="Move up"><lucide-icon [img]="icons.ArrowUp" [size]="16"></lucide-icon></button>
+                <button type="button" class="icon-btn" (click)="move(r, 1)" [disabled]="r.pos === r.count" aria-label="Move down" title="Move down"><lucide-icon [img]="icons.ArrowDown" [size]="16"></lucide-icon></button>
+                <button type="button" class="icon-btn icon-btn--amber" (click)="expedite(r)" [disabled]="r.pos === 1 && r.e.expedited" aria-label="Expedite" title="Expedite (move to front)"><lucide-icon [img]="icons.Zap" [size]="16"></lucide-icon></button>
+                <button type="button" class="icon-btn icon-btn--danger" (click)="raiseIssue(r)" [disabled]="!!r.e.issue" aria-label="Raise issue" title="Raise issue in Issues &amp; Delays"><lucide-icon [img]="icons.Flag" [size]="16"></lucide-icon></button>
+              </td>
+            </tr>
+          } @empty {
+            <tr><td colspan="10" class="empty">No items waiting match the filters.</td></tr>
+          }
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <p class="qa-note"><lucide-icon [img]="icons.Info" [size]="14"></lucide-icon>
+    Arrival, location and dwell come from IoT &amp; Tracking <span class="src src--fd">FD</span> (BLE AoA via carrier, RFID, barcode scans); carriers are Assets <span class="src src--cm">CM</span>; jobs may come from ERP / MES <span class="src src--ext">EXT</span>; queue order and priority changes are entered here <span class="src src--fe">FE</span>; waits, buckets and bottlenecks are calculated <span class="src src--be">BE</span>.
+  </p>
+
+  @if (toast) {<div class="toast" [class.toast--error]="toastError" role="status">{{ toast }}</div>}
+</section>

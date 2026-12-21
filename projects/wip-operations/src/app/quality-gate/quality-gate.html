@@ -1,0 +1,292 @@
+<section class="jm-page">
+  <div class="jm-head wip-head">
+    <span class="jm-head-icon"><lucide-icon [img]="icons.ShieldCheck" [size]="26"></lucide-icon></span>
+    <div class="grow">
+      <h1>Quality Gate &amp; Rework</h1>
+      <p class="subtitle">Inspection checkpoints on process stages – checklist results, gate decisions, NCRs and rework loops.</p>
+    </div>
+    <div class="wip-kpis">
+      <div class="kpi"><span class="kpi-ic kpi-ic--blue"><lucide-icon [img]="icons.ClipboardCheck" [size]="22"></lucide-icon></span><div><strong>{{ kpi().pending }}</strong><span>Gates Pending Inspection</span></div></div>
+      <div class="kpi"><span class="kpi-ic kpi-ic--green"><lucide-icon [img]="icons.Gauge" [size]="22"></lucide-icon></span><div><strong [class.c-bad]="kpi().fpy < fpyTarget">{{ kpi().fpy }}%</strong><span>First-Pass Yield (target {{ fpyTarget }}%)</span></div></div>
+      <div class="kpi"><span class="kpi-ic kpi-ic--red"><lucide-icon [img]="icons.CircleX" [size]="22"></lucide-icon></span><div><strong>{{ kpi().failRate }}%</strong><span>Fail Rate</span></div></div>
+      <div class="kpi"><span class="kpi-ic kpi-ic--amber"><lucide-icon [img]="icons.CirclePause" [size]="22"></lucide-icon></span><div><strong>{{ kpi().hold }}</strong><span>On Hold / Quarantine</span></div></div>
+      <div class="kpi"><span class="kpi-ic kpi-ic--red"><lucide-icon [img]="icons.FileWarning" [size]="22"></lucide-icon></span><div><strong>{{ kpi().ncrs }}</strong><span>Open NCRs</span></div></div>
+      <div class="kpi"><span class="kpi-ic kpi-ic--amber"><lucide-icon [img]="icons.Wrench" [size]="22"></lucide-icon></span><div><strong>{{ kpi().rework }}</strong><span>Rework Orders Open</span></div></div>
+      <div class="kpi"><span class="kpi-ic kpi-ic--red"><lucide-icon [img]="icons.Trash2" [size]="22"></lucide-icon></span><div><strong>{{ kpi().scrap }}</strong><span>Scrap Qty (pcs)</span></div></div>
+    </div>
+  </div>
+
+  <!-- Filters -->
+  <div class="card filters">
+    <label class="filter"><span>Job Order</span><select [ngModel]="fJob()" (ngModelChange)="fJob.set($event)" name="job"><option value="">All Jobs</option>@for (j of jobs; track j.code) {<option [value]="j.code">{{ j.code }} – {{ j.name }}</option>}</select></label>
+    <label class="filter"><span>Work Center</span><select [ngModel]="fWc()" (ngModelChange)="fWc.set($event)" name="wc"><option value="">All Work Centers</option>@for (w of workCenters; track w.code) {<option [value]="w.code">{{ w.code }} – {{ w.name }}</option>}</select></label>
+    <label class="filter"><span>Gate</span><select [ngModel]="fGate()" (ngModelChange)="fGate.set($event)" name="gate"><option value="">All Gates</option>@for (g of gates; track g.code) {<option [value]="g.code">{{ g.code }} – {{ g.name }}</option>}</select></label>
+    <label class="filter"><span>Result</span><select [ngModel]="fResult()" (ngModelChange)="fResult.set($event)" name="res"><option value="">All Results</option>@for (r of results; track r) {<option [value]="r">{{ r }}</option>}</select></label>
+    <label class="search"><input class="control" [ngModel]="search()" (ngModelChange)="search.set($event)" name="q" placeholder="Search item / job / gate / inspector..." /><lucide-icon [img]="icons.Search" [size]="18"></lucide-icon></label>
+    <button type="button" class="link-btn" (click)="resetFilters()"><lucide-icon [img]="icons.RotateCcw" [size]="16"></lucide-icon>Reset</button>
+  </div>
+
+  <!-- Gate queue -->
+  <div class="card qg-card">
+    <div class="qg-head">
+      <h3><lucide-icon [img]="icons.ListChecks" [size]="18"></lucide-icon>Gate Queue</h3>
+      <span class="res-chips">
+        @for (r of results; track r) {
+          <button type="button" class="res" [ngClass]="'res--' + slug(r)" [class.is-off]="fResult() !== '' && fResult() !== r" (click)="filterResult(r)">{{ r }}</button>
+        }
+      </span>
+      <span class="grow"></span>
+      <span class="muted">{{ rows().length }} inspection(s) · click a row to inspect</span>
+    </div>
+    <div class="table-card">
+      <table class="jm-table qg-table">
+        <thead>
+          <tr><th>Gate ID</th><th>Job Order</th><th>WIP Item</th><th>Stage / Gate</th><th>Checklist</th><th>Inspector <span class="src src--fe">FE</span></th><th>Arrived <span class="src src--fd">FD</span></th><th>Waiting <span class="src src--be">BE</span></th><th>Result</th><th class="actions-h">Action</th></tr>
+        </thead>
+        <tbody>
+          @for (r of rows(); track r.i.id) {
+            <tr class="is-click" [class.is-sel]="selId() === r.i.id" (click)="open(r)">
+              <td><strong>{{ r.gate.code }}</strong><small class="block muted-inline">{{ r.i.id }}</small></td>
+              <td><a class="link">{{ r.i.jobCode }}</a>@if (isExtJob(r.i.jobCode)) { <span class="src src--ext" title="Job from ERP / MES">EXT</span>}<small class="block muted-inline">{{ jobName(r.i.jobCode) }}</small></td>
+              <td><strong>{{ r.i.itemId }}</strong><small class="block muted-inline">{{ r.i.product }} · <span class="q" [ngClass]="qualityClass(r.i.quality)">{{ r.i.quality }}</span></small></td>
+              <td>{{ r.gate.name }}<small class="block muted-inline">{{ r.gate.stage }} · {{ r.gate.station }}</small></td>
+              <td>
+                <span class="prog"><span class="prog-track"><span class="prog-fill" [class.has-fail]="r.fails > 0" [style.width.%]="pct(r.done, r.total)"></span></span><b>{{ r.done }}/{{ r.total }}</b></span>
+                @if (r.fails) {<small class="block c-bad">{{ r.fails }} out of limits</small>}
+              </td>
+              <td>{{ r.i.inspector }}</td>
+              <td>{{ hhmm(r.i.arrived) }}</td>
+              <td>
+                @if (r.i.result === 'Pending' || r.i.result === 'Hold') {<b [class.c-bad]="r.wait > 30">{{ dur(r.wait) }}</b>}
+                @else {<span class="muted-inline">Decided {{ hhmm(r.i.decidedAt) }} · {{ dur(r.wait) }}</span>}
+              </td>
+              <td><span class="res" [ngClass]="'res--' + slug(r.i.result)">{{ r.i.result }}</span>@if (r.i.ncr) {<small class="block ncr-ref">{{ r.i.ncr }}</small>}</td>
+              <td class="actions">
+                <button type="button" class="btn btn-sm" [ngClass]="r.i.result === 'Pending' || r.i.result === 'Hold' ? 'btn-primary' : 'btn-outline'" (click)="$event.stopPropagation(); open(r)">{{ r.i.result === 'Pending' ? 'Inspect' : r.i.result === 'Hold' ? 'Review' : 'View' }}</button>
+              </td>
+            </tr>
+          } @empty {
+            <tr><td colspan="10" class="empty">No gate inspections match the filters.</td></tr>
+          }
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <div class="qg-grid">
+    <!-- Defect Pareto -->
+    <div class="card qg-card">
+      <div class="qg-head">
+        <h3><lucide-icon [img]="icons.ChartColumn" [size]="18"></lucide-icon>Defect Pareto (30 days)</h3>
+        <span class="src src--ext" title="NCR history from QMS">EXT</span><span class="src src--be">BE</span>
+        <span class="grow"></span>
+        <span class="pa-key"><i class="k-bar"></i>NCRs <i class="k-line"></i>Cumulative %</span>
+      </div>
+      <div class="pa-plot" role="img" aria-label="Defects by code, sorted by count, with cumulative percentage" [style.grid-template-columns]="'repeat(' + pareto().length + ', minmax(0, 1fr))'">
+        @for (b of pareto(); track b.code) {
+          <div class="pa-col" [title]="b.code + ' ' + b.name + ': ' + b.count + ' · cumulative ' + b.cum + '%'">
+            <span class="pa-bar" [class.is-vital]="b.cum <= 80 || $first" [style.height.%]="pct(b.count, paretoMax()) * 0.85"><b>{{ b.count }}</b></span>
+          </div>
+        }
+        <svg class="pa-line" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+          <line x1="0" x2="100" y1="20" y2="20" class="pa-80" />
+          <polyline [attr.points]="paretoLine()" />
+        </svg>
+      </div>
+      <div class="pa-lbls" [style.grid-template-columns]="'repeat(' + pareto().length + ', minmax(0, 1fr))'">
+        @for (b of pareto(); track b.code) {<span [title]="b.name"><b>{{ b.code }}</b>{{ b.cum }}%</span>}
+      </div>
+      <p class="muted">Dashed line = 80% cut-off. Dark bars are the vital few to attack first.</p>
+    </div>
+
+    <!-- FPY by stage -->
+    <div class="card qg-card">
+      <div class="qg-head">
+        <h3><lucide-icon [img]="icons.Gauge" [size]="18"></lucide-icon>First-Pass Yield by Stage</h3>
+        <span class="src src--be">BE</span>
+        <span class="grow"></span>
+        <span class="muted">Conditional pass is not first-pass</span>
+      </div>
+      <ul class="fpy">
+        @for (f of stageFpy(); track f.gate.code) {
+          <li>
+            <span class="fpy-lbl"><strong>{{ f.gate.code }} {{ f.gate.name }}</strong><small>{{ f.gate.stage }} · {{ f.firstPass }}/{{ f.inspected }} · {{ f.failed }} failed</small></span>
+            <span class="fpy-track" [title]="f.fpy + '% (target ' + fpyTarget + '%)'"><span class="fpy-fill" [ngClass]="'t-' + fpyTone(f.fpy)" [style.width.%]="f.fpy"></span><i class="fpy-tgt" [style.left.%]="fpyTarget"></i></span>
+            <b class="fpy-val" [ngClass]="'c-' + fpyTone(f.fpy)">{{ f.fpy }}%</b>
+          </li>
+        }
+      </ul>
+    </div>
+  </div>
+
+  <!-- Rework orders -->
+  <div class="card qg-card">
+    <div class="qg-head">
+      <h3><lucide-icon [img]="icons.Repeat" [size]="18"></lucide-icon>Rework Orders</h3>
+      <span class="grow"></span>
+      <label class="check"><input type="checkbox" [ngModel]="rwOpenOnly()" (ngModelChange)="rwOpenOnly.set($event)" name="rwOpen" />Open only</label>
+    </div>
+    <div class="table-card">
+      <table class="jm-table qg-table">
+        <thead>
+          <tr><th>Rework Order</th><th>WIP Item</th><th>Reason / NCR</th><th>Rework Route</th><th>Work Center</th><th>Status</th><th>Re-inspection</th><th class="num">Count</th><th class="actions-h">Actions</th></tr>
+        </thead>
+        <tbody>
+          @for (r of rwRows(); track r.id) {
+            <tr [class.is-esc]="r.status === 'Escalated'">
+              <td><strong>{{ r.id }}</strong><small class="block muted-inline">{{ r.gate }}</small></td>
+              <td><strong>{{ r.itemId }}</strong><small class="block muted-inline">{{ r.jobCode }}</small></td>
+              <td class="wrap">{{ r.reason }}<small class="block ncr-ref">{{ r.ncr }}</small></td>
+              <td>
+                <ol class="route">
+                  @for (s of r.steps; track $index) {
+                    <li [class.is-done]="$index < r.step" [class.is-now]="$index === r.step" [title]="s"><span>{{ $index + 1 }}</span>{{ s }}</li>
+                  }
+                </ol>
+              </td>
+              <td>{{ r.workCenter }}<small class="block muted-inline">{{ wcName(r.workCenter) }}</small></td>
+              <td><span class="rws" [ngClass]="'rws--' + slug(r.status)">{{ r.status }}</span></td>
+              <td><span class="res" [ngClass]="'res--' + slug(r.reinspect)">{{ r.reinspect }}</span></td>
+              <td class="num"><b [class.c-bad]="r.count >= 2">{{ r.count }}</b></td>
+              <td class="actions">
+                @if (r.status === 'Open' || r.status === 'In Progress') {
+                  <button type="button" class="btn btn-sm btn-outline" (click)="advance(r)">Step done</button>
+                } @else if (r.status === 'Awaiting Re-inspection') {
+                  <button type="button" class="icon-btn icon-btn--ok" (click)="reinspect(r, true)" aria-label="Re-inspection pass" title="Re-inspection pass"><lucide-icon [img]="icons.CircleCheck" [size]="18"></lucide-icon></button>
+                  <button type="button" class="icon-btn icon-btn--danger" (click)="reinspect(r, false)" aria-label="Re-inspection fail" title="Re-inspection fail"><lucide-icon [img]="icons.CircleX" [size]="18"></lucide-icon></button>
+                } @else if (r.status === 'Escalated') {
+                  <span class="muted-inline"><lucide-icon [img]="icons.TriangleAlert" [size]="14"></lucide-icon> QE review</span>
+                } @else {
+                  <span class="muted-inline">–</span>
+                }
+              </td>
+            </tr>
+          } @empty {
+            <tr><td colspan="9" class="empty">No rework orders.</td></tr>
+          }
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <div class="qg-note">
+    <lucide-icon [img]="icons.Info" [size]="14"></lucide-icon>
+    <span>Data sources:</span>
+    @for (l of legend; track l.code) {<span class="lg"><span class="src" [ngClass]="'src--' + l.code.toLowerCase()">{{ l.code }}</span>{{ l.label }}</span>}
+  </div>
+
+  <!-- Inspection drawer -->
+  @if (selected(); as s) {
+    <div class="qg-scrim" (click)="close()"></div>
+    <aside class="qg-drawer card" role="dialog" aria-modal="true" [attr.aria-label]="'Inspection ' + s.i.id">
+      <div class="dr-head">
+        <span class="jm-head-icon dr-ic"><lucide-icon [img]="icons.ClipboardCheck" [size]="20"></lucide-icon></span>
+        <div class="grow">
+          <h2>{{ s.gate.code }} · {{ s.gate.name }}</h2>
+          <small class="muted-inline">{{ s.i.id }} · <span class="res" [ngClass]="'res--' + slug(s.i.result)">{{ s.i.result }}</span></small>
+        </div>
+        <button type="button" class="icon-btn" (click)="close()" aria-label="Close"><lucide-icon [img]="icons.X" [size]="20"></lucide-icon></button>
+      </div>
+
+      <div class="dr-body">
+        <dl class="dr-kv">
+          <dt>Job Order</dt><dd>{{ s.i.jobCode }} @if (isExtJob(s.i.jobCode)) {<span class="src src--ext">EXT</span>}<small class="block muted-inline">{{ jobName(s.i.jobCode) }}</small></dd>
+          <dt>WIP Item</dt><dd>{{ s.i.itemId }} · {{ s.i.qty }} {{ s.i.uom }}<small class="block muted-inline">{{ s.i.product }}</small></dd>
+          <dt>Stage / Station</dt><dd>{{ s.gate.stage }}<small class="block muted-inline">{{ s.gate.station }} · {{ s.gate.workCenter }}</small></dd>
+          <dt>Arrived <span class="src src--fd">FD</span></dt><dd>{{ hhmm(s.i.arrived) }} · {{ dur(s.wait) }}</dd>
+        </dl>
+
+        <h4 class="dr-sub">Checklist <span class="muted-inline">{{ draftDone() }}/{{ draft().length }} evaluated · {{ draftFails() }} failed</span></h4>
+        <div class="table-card">
+          <table class="jm-table ck-table">
+            <thead><tr><th>Parameter</th><th>Spec / Limits</th><th>Measured</th><th>Result <span class="src src--be" title="Auto-evaluated against limits">BE</span></th></tr></thead>
+            <tbody>
+              @for (c of draft(); track c.param; let i = $index) {
+                <tr>
+                  <td class="wrap">{{ c.param }} <span class="src" [ngClass]="'src--' + c.src.toLowerCase()">{{ c.src }}</span></td>
+                  <td>{{ c.spec }}</td>
+                  <td>
+                    @if (c.kind === 'num') {
+                      <span class="meas"><input class="control" inputmode="decimal" [ngModel]="c.measured" (ngModelChange)="setMeasured(i, $event)" [name]="'m' + i" [disabled]="!editable()" placeholder="–" /><small>{{ c.unit }}</small></span>
+                    } @else {
+                      <span class="vis">
+                        <button type="button" [class.is-pass]="c.visual === 'Pass'" (click)="setVisual(i, 'Pass')" [disabled]="!editable()">OK</button>
+                        <button type="button" [class.is-fail]="c.visual === 'Fail'" (click)="setVisual(i, 'Fail')" [disabled]="!editable()">NOK</button>
+                      </span>
+                    }
+                  </td>
+                  <td><span class="res" [ngClass]="'res--' + slug(draftEval()[i])">{{ draftEval()[i] }}</span></td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+
+        <h4 class="dr-sub">Photo / Evidence <span class="src src--fe">FE</span></h4>
+        <div class="ev">
+          @for (e of evidence(); track e) {
+            <figure class="ev-tile"><lucide-icon [img]="icons.Camera" [size]="22"></lucide-icon><figcaption>{{ e }}</figcaption>
+              @if (editable()) {<button type="button" class="ev-x" (click)="removePhoto(e)" aria-label="Remove photo"><lucide-icon [img]="icons.X" [size]="12"></lucide-icon></button>}
+            </figure>
+          }
+          @if (editable()) {
+            <button type="button" class="ev-tile ev-add" (click)="addPhoto()"><lucide-icon [img]="icons.ImagePlus" [size]="22"></lucide-icon><span>Add photo</span></button>
+          } @else if (!evidence().length) {
+            <span class="muted-inline">No evidence attached.</span>
+          }
+        </div>
+
+        @if (editable()) {
+          <label class="fld"><span>Inspector</span><input class="control" [ngModel]="inspector()" (ngModelChange)="inspector.set($event)" name="insp" /></label>
+
+          <h4 class="dr-sub">Decision</h4>
+          <div class="dec">
+            @for (d of decisions; track d) {
+              <button type="button" class="dec-btn" [ngClass]="'dec--' + slug(d)" [class.is-on]="decision() === d" (click)="pickDecision(d)"><lucide-icon [img]="decisionIcon(d)" [size]="18"></lucide-icon>{{ d }}</button>
+            }
+          </div>
+          <label class="fld"><span>Remarks @if (decision() === 'Hold' || decision() === 'Conditional Pass') {<em>*</em>}</span><textarea class="control" rows="2" [ngModel]="remarks()" (ngModelChange)="remarks.set($event)" name="rem" placeholder="Reason, deviation no., containment…"></textarea></label>
+
+          @if (decision() === 'Fail') {
+            <div class="ncr">
+              <h4><lucide-icon [img]="icons.FileWarning" [size]="16"></lucide-icon>Create NCR</h4>
+              <div class="ncr-grid">
+                <label class="fld"><span>Defect Code <em>*</em></span><select class="control" [ngModel]="nDefect()" (ngModelChange)="nDefect.set($event)" name="nd"><option value="">Select…</option>@for (d of defectCodes; track d.code) {<option [value]="d.code">{{ d.code }} – {{ d.name }}</option>}</select></label>
+                <label class="fld"><span>Severity</span><select class="control" [ngModel]="nSeverity()" (ngModelChange)="nSeverity.set($event)" name="ns">@for (v of severities; track v) {<option [value]="v">{{ v }}</option>}</select></label>
+                <label class="fld"><span>Root-cause Category</span><select class="control" [ngModel]="nRoot()" (ngModelChange)="nRoot.set($event)" name="nr">@for (v of rootCauses; track v) {<option [value]="v">{{ v }}</option>}</select></label>
+                <label class="fld"><span>Qty ({{ s.i.uom }})</span><input class="control" type="number" min="1" [ngModel]="nQty()" (ngModelChange)="nQty.set(+$event)" name="nq" /></label>
+              </div>
+              <span class="fld-lbl">Disposition</span>
+              <div class="seg disp">
+                @for (v of dispositions; track v) {<button type="button" [class.is-on]="nDisp() === v" (click)="nDisp.set(v)">{{ v }}</button>}
+              </div>
+              @if (nDisp() === 'Rework') {
+                <label class="fld"><span>Rework Work Center</span><select class="control" [ngModel]="nWc()" (ngModelChange)="nWc.set($event)" name="nw">@for (w of workCenters; track w.code) {<option [value]="w.code">{{ w.code }} – {{ w.name }}</option>}</select></label>
+                <p class="muted">Route: {{ s.gate.reworkRoute.join(' → ') }}</p>
+              } @else if (nDisp() === 'Scrap') {
+                <p class="warn-line"><lucide-icon [img]="icons.Ban" [size]="14"></lucide-icon>Item will be scrapped and written off in the job's output.</p>
+              }
+            </div>
+          }
+        } @else {
+          <div class="decided">
+            <strong>{{ s.i.result }}</strong> by {{ s.i.inspector }} at {{ hhmm(s.i.decidedAt) }}
+            @if (s.i.ncr) {<span> · {{ s.i.ncr }}</span>}
+            @if (s.i.remarks) {<p>{{ s.i.remarks }}</p>}
+          </div>
+        }
+      </div>
+
+      @if (editable()) {
+        <div class="dr-foot">
+          @if (decision() && decisionError()) {<span class="dr-err"><lucide-icon [img]="icons.TriangleAlert" [size]="14"></lucide-icon>{{ decisionError() }}</span>}
+          <span class="grow"></span>
+          <button type="button" class="btn btn-sm btn-outline" (click)="saveProgress()">Save progress</button>
+          <button type="button" class="btn btn-sm btn-primary" [disabled]="!decision() || !!decisionError()" (click)="confirm()">Confirm {{ decision() || 'decision' }}</button>
+        </div>
+      }
+    </aside>
+  }
+
+  @if (toast) {<div class="toast" [class.toast--error]="toastError" role="status">{{ toast }}</div>}
+</section>

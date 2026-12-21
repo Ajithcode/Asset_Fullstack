@@ -1,0 +1,251 @@
+<section class="jm-page">
+  <div class="jm-head wip-head">
+    <span class="jm-head-icon"><lucide-icon [img]="icons.Network" [size]="26"></lucide-icon></span>
+    <div class="grow">
+      <h1>Traceability</h1>
+    </div>
+    <div class="wip-kpis">
+      <div class="kpi"><span class="kpi-ic kpi-ic--blue"><lucide-icon [img]="icons.Boxes" [size]="22"></lucide-icon></span><div><strong>{{ summary.batches.toLocaleString('en-US') }}</strong><span>Batches</span></div></div>
+      <div class="kpi"><span class="kpi-ic kpi-ic--green"><lucide-icon [img]="icons.Check" [size]="22"></lucide-icon></span><div><strong>{{ summary.traceable.toLocaleString('en-US') }}</strong><span>Traceable ({{ summary.traceablePct }}%)</span></div></div>
+      <div class="kpi"><span class="kpi-ic kpi-ic--amber"><lucide-icon [img]="icons.CircleAlert" [size]="22"></lucide-icon></span><div><strong>{{ summary.exceptions }}</strong><span>Exceptions</span></div></div>
+      <div class="kpi"><span class="kpi-ic kpi-ic--blue"><lucide-icon [img]="icons.Layers" [size]="22"></lucide-icon></span><div><strong>{{ summary.lineage }}%</strong><span>Lineage Capture</span></div></div>
+    </div>
+  </div>
+
+  <!-- Filters -->
+  <div class="card filters">
+    <label class="search"><input class="control" [(ngModel)]="search" name="search" placeholder="Search by Batch No. / Serial No. / Product..." /><lucide-icon [img]="icons.Search" [size]="18"></lucide-icon></label>
+    <label class="filter"><span>Trace Type</span><select [(ngModel)]="fType" name="fType"><option value="">All Types</option><option *ngFor="let x of types" [value]="x">{{ x }}</option></select></label>
+    <label class="filter"><span>Product</span><select [(ngModel)]="fProduct" name="fProduct"><option value="">All Products</option><option *ngFor="let x of products" [value]="x">{{ x }}</option></select></label>
+    <label class="filter"><span>Batch / Lot</span><select [(ngModel)]="fBatch" name="fBatch"><option value="">All Batches</option><option *ngFor="let x of batches" [value]="x">{{ x }}</option></select></label>
+    <label class="filter"><span>Date Range</span><select [(ngModel)]="fRange" name="fRange"><option *ngFor="let r of ranges" [ngValue]="r.days">{{ r.label }}</option></select></label>
+    <button type="button" class="link-btn" (click)="resetFilters()"><lucide-icon [img]="icons.RotateCcw" [size]="16"></lucide-icon>Reset</button>
+    <span class="grow"></span>
+    <button type="button" class="icon-btn" [class.is-on]="view === 'list'" (click)="view = 'list'" aria-label="List view"><lucide-icon [img]="icons.List" [size]="18"></lucide-icon></button>
+    <button type="button" class="icon-btn" [class.is-on]="view === 'grid'" (click)="view = 'grid'" aria-label="Card view"><lucide-icon [img]="icons.LayoutGrid" [size]="18"></lucide-icon></button>
+    <button type="button" class="icon-btn" (click)="exportCsv()" aria-label="Export CSV" title="Export CSV"><lucide-icon [img]="icons.Download" [size]="18"></lucide-icon></button>
+    <button type="button" class="btn btn-primary" (click)="openDialog()"><lucide-icon [img]="icons.Plus" [size]="18"></lucide-icon>New Trace</button>
+  </div>
+
+  <!-- List -->
+  <div *ngIf="view === 'list'" class="card table-card">
+    <table class="jm-table">
+      <thead>
+        <tr>
+          <th class="chk"><input type="checkbox" [checked]="allSelected" (change)="toggleAll($any($event.target).checked)" aria-label="Select all" /></th>
+          <th>Trace ID</th><th>Batch / Lot No.</th><th>Product / Output</th><th>Job Order</th><th>Process</th><th class="r">Quantity</th><th>Traceability Status</th><th>Created On</th><th class="actions-h">Actions</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr *ngFor="let t of filtered" [class.is-editing]="openId === t.id">
+          <td class="chk"><input type="checkbox" [checked]="selected.has(t.id)" (change)="toggleRow(t.id, $any($event.target).checked)" [attr.aria-label]="'Select ' + t.id" /></td>
+          <td class="code"><a class="link" (click)="view_(t)">{{ t.id }}</a></td>
+          <td>{{ t.batch }}</td>
+          <td>{{ t.product }}</td>
+          <td><a class="link">{{ t.job }}</a></td>
+          <td>{{ t.process }}</td>
+          <td class="r">{{ qty(t) }}</td>
+          <td><span class="status ts" [ngClass]="statusClass(t.status)"><lucide-icon [img]="statusIcon(t.status)" [size]="15"></lucide-icon>{{ t.status }}</span></td>
+          <td>{{ fmt(t.createdOn) }}</td>
+          <td class="actions">
+            <button type="button" class="icon-btn" (click)="view_(t)" aria-label="View" title="View"><lucide-icon [img]="icons.Eye" [size]="17"></lucide-icon></button>
+            <button type="button" class="icon-btn" (click)="view_(t, 'lineage')" aria-label="View lineage" title="View lineage"><lucide-icon [img]="icons.Network" [size]="17"></lucide-icon></button>
+            <button type="button" class="icon-btn" (click)="clone(t)" aria-label="Clone" title="Clone"><lucide-icon [img]="icons.Copy" [size]="17"></lucide-icon></button>
+            <span class="menu-wrap">
+              <button type="button" class="icon-btn" (click)="toggleMenu('r' + t.id, $event)" aria-label="More" aria-haspopup="menu">&#8943;</button>
+              <div *ngIf="menuFor === 'r' + t.id" class="menu" role="menu" (click)="$event.stopPropagation()">
+                <button type="button" role="menuitem" *ngFor="let s of statuses" [disabled]="t.status === s" (click)="setStatus(t, s)">Mark as {{ s }}</button>
+              </div>
+            </span>
+          </td>
+        </tr>
+        <tr *ngIf="!filtered.length"><td colspan="10" class="empty">No traces match the filters.</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <!-- Cards -->
+  <div *ngIf="view === 'grid'" class="grid-cards">
+    <article *ngFor="let t of filtered" class="card tpl-card">
+      <div class="tpl-card-top"><span class="code">{{ t.id }}</span><span class="status ts" [ngClass]="statusClass(t.status)">{{ t.status }}</span></div>
+      <h3>{{ t.product }}</h3>
+      <p class="muted">{{ t.batch }} · {{ t.process }}</p>
+      <p class="muted">{{ qty(t) }} · {{ fmt(t.createdOn) }}</p>
+      <div class="tpl-card-actions"><button type="button" class="icon-btn" (click)="view_(t)" aria-label="View"><lucide-icon [img]="icons.Eye" [size]="17"></lucide-icon></button></div>
+    </article>
+    <p *ngIf="!filtered.length" class="empty">No traces match the filters.</p>
+  </div>
+
+  <!-- Detail -->
+  <section *ngIf="open as t" id="tr-detail" class="card form-card" aria-labelledby="tr-title">
+    <div class="form-head">
+      <lucide-icon [img]="icons.Network" [size]="22"></lucide-icon>
+      <h2 id="tr-title">Trace: {{ t.id }} – {{ t.product }} (Batch: {{ t.batch }})</h2>
+      <span class="status ts" [ngClass]="statusClass(t.status)"><lucide-icon [img]="statusIcon(t.status)" [size]="15"></lucide-icon>{{ t.status }}</span>
+      <span class="grow"></span>
+      <button type="button" class="btn btn-outline btn-sm" (click)="tab = 'lineage'"><lucide-icon [img]="icons.Network" [size]="16"></lucide-icon>View Lineage</button>
+      <button type="button" class="btn btn-outline btn-sm" (click)="print()"><lucide-icon [img]="icons.Printer" [size]="16"></lucide-icon>Print Report</button>
+      <button type="button" class="btn btn-outline btn-sm" (click)="exportCsv(t)"><lucide-icon [img]="icons.Download" [size]="16"></lucide-icon>Export</button>
+      <button type="button" class="icon-btn" (click)="closeDetail()" aria-label="Close"><lucide-icon [img]="icons.X" [size]="20"></lucide-icon></button>
+    </div>
+
+    <div class="form-tabs">
+      <nav class="tabs" role="tablist" aria-label="Trace sections">
+        <button type="button" role="tab" *ngFor="let x of detailTabs" class="tab" [class.is-active]="tab === x.key" [attr.aria-selected]="tab === x.key" (click)="tab = x.key">{{ x.label }}</button>
+      </nav>
+    </div>
+
+    <!-- Overview -->
+    <div *ngIf="tab === 'overview'" class="tr-grid">
+      <div class="panel tr-info">
+        <h3><lucide-icon [img]="icons.FileText" [size]="16"></lucide-icon>Trace Information</h3>
+        <dl class="kv kv--sm">
+          <dt>Trace ID</dt><dd><span class="field-ro">{{ t.id }}</span></dd>
+          <dt>Batch / Lot No.</dt><dd><span class="field-ro">{{ t.batch }}</span></dd>
+          <dt>Product / Output</dt><dd><span class="field-ro"><lucide-icon [img]="icons.Package" [size]="16"></lucide-icon>{{ t.product }}</span></dd>
+          <dt>Job Order</dt><dd><span class="field-ro"><a class="link">{{ t.job }}</a></span></dd>
+          <dt>Process</dt><dd><span class="field-ro"><lucide-icon [img]="icons.Cog" [size]="16"></lucide-icon>{{ t.process }}</span></dd>
+          <dt>Quantity</dt><dd><span class="field-ro">{{ qty(t) }}</span></dd>
+          <dt>Production Date</dt><dd><span class="field-ro">{{ fmt(t.productionDate) }}</span></dd>
+          <dt>Traceability Status</dt><dd><span class="status ts" [ngClass]="statusClass(t.status)"><lucide-icon [img]="statusIcon(t.status)" [size]="15"></lucide-icon>{{ t.status }}</span></dd>
+          <dt>Serial / Range</dt><dd class="plain">{{ t.serial }}</dd>
+          <dt>Created By</dt><dd><span class="field-ro"><lucide-icon [img]="icons.User" [size]="16"></lucide-icon>{{ t.createdBy }}</span></dd>
+        </dl>
+      </div>
+
+      <div class="panel tr-flow">
+        <h3><lucide-icon [img]="icons.ShieldCheck" [size]="16"></lucide-icon>Production Flow (End-to-End Trace)</h3>
+        <ol class="flow">
+          <li *ngFor="let s of t.flow; let i = index; let last = last">
+            <div class="flow-box" [class.flow-box--open]="!s.done">
+              <span class="flow-tick" *ngIf="s.done"><lucide-icon [img]="icons.Check" [size]="11"></lucide-icon></span>
+              <lucide-icon [img]="flowIcons[i]" [size]="24"></lucide-icon>
+              <strong>{{ s.label }}</strong><small>{{ s.sub }}</small>
+            </div>
+            <lucide-icon *ngIf="!last" class="flow-arrow" [img]="icons.ArrowRight" [size]="18"></lucide-icon>
+          </li>
+        </ol>
+      </div>
+
+      <div class="panel tr-cov">
+        <h3><lucide-icon [img]="icons.Network" [size]="16"></lucide-icon>Traceability Coverage</h3>
+        <div class="ring-wrap">
+          <svg viewBox="0 0 120 120" class="jo-ring" role="img" [attr.aria-label]="coveragePct(t) + '% traceable'">
+            <circle cx="60" cy="60" r="52" class="ring-bg" />
+            <circle cx="60" cy="60" r="52" class="ring-fg" [attr.stroke-dasharray]="ringLen" [attr.stroke-dashoffset]="ring(coveragePct(t))" transform="rotate(-90 60 60)" />
+          </svg>
+          <div class="ring-text"><strong>{{ coveragePct(t) }}%</strong><span>Traceable</span></div>
+        </div>
+        <ul class="cov">
+          <li *ngFor="let c of coverageChecks(t)" [class.cov--open]="!c.ok"><span class="si" [class.si--ok]="c.ok"><lucide-icon *ngIf="c.ok" [img]="icons.Check" [size]="12"></lucide-icon></span>{{ c.label }}</li>
+        </ul>
+      </div>
+
+      <div class="panel tr-bom">
+        <h3><lucide-icon [img]="icons.Layers" [size]="16"></lucide-icon>Material / Component Lineage (BOM)</h3>
+        <table class="mini-table">
+          <thead><tr><th>#</th><th>Material / Component</th><th>Batch / Lot No.</th><th class="r">Qty Used</th><th>UoM</th></tr></thead>
+          <tbody><tr *ngFor="let b of t.bom; let i = index"><td>{{ i + 1 }}</td><td>{{ b.material }}</td><td><a class="link">{{ b.lot }}</a></td><td class="r">{{ b.qty.toLocaleString('en-US') }}</td><td>{{ b.uom }}</td></tr></tbody>
+        </table>
+      </div>
+
+      <div class="panel tr-hist">
+        <h3><lucide-icon [img]="icons.Clock" [size]="16"></lucide-icon>Production History (Key Events)</h3>
+        <table class="mini-table">
+          <thead><tr><th>#</th><th>Stage / Activity</th><th>Date &amp; Time</th><th>By</th></tr></thead>
+          <tbody><tr *ngFor="let e of t.events; let i = index"><td>{{ i + 1 }}</td><td>{{ e.stage }}</td><td>{{ fmt(e.at) }}</td><td>{{ e.by }}</td></tr></tbody>
+        </table>
+      </div>
+
+      <div class="panel tr-back">
+        <h3><lucide-icon [img]="icons.ArrowLeft" [size]="18"></lucide-icon>Backward Traceability (Inputs)</h3>
+        <p>View the origin of this output – from raw materials, components, and their batches.</p>
+        <button type="button" class="btn btn-outline" (click)="tab = 'backward'"><lucide-icon [img]="icons.Network" [size]="16"></lucide-icon>View Backward Trace</button>
+      </div>
+
+      <div class="panel tr-fwd">
+        <h3><lucide-icon [img]="icons.ArrowRight" [size]="18"></lucide-icon>Forward Traceability (Outputs)</h3>
+        <p>View where this batch is used – downstream assemblies, shipments and installations.</p>
+        <button type="button" class="btn btn-outline" (click)="tab = 'forward'"><lucide-icon [img]="icons.Search" [size]="16"></lucide-icon>View Forward Trace</button>
+      </div>
+
+      <div class="panel tr-docs">
+        <h3><lucide-icon [img]="icons.FileText" [size]="16"></lucide-icon>Related Documents ({{ t.docs.length }})</h3>
+        <ul class="docs">
+          <li *ngFor="let d of t.docs"><span class="pdf">PDF</span><span class="doc-name">{{ d.name }}</span>
+            <button type="button" class="icon-btn" aria-label="Download"><lucide-icon [img]="icons.Download" [size]="16"></lucide-icon></button>
+            <button type="button" class="icon-btn" aria-label="View"><lucide-icon [img]="icons.Eye" [size]="16"></lucide-icon></button></li>
+        </ul>
+      </div>
+    </div>
+
+    <!-- Lineage & BOM -->
+    <div *ngIf="tab === 'lineage'" class="panel">
+      <h3>Lineage &amp; BOM</h3>
+      <ol class="flow flow--wide">
+        <li *ngFor="let s of t.flow; let i = index; let last = last">
+          <div class="flow-box" [class.flow-box--open]="!s.done"><span class="flow-tick" *ngIf="s.done"><lucide-icon [img]="icons.Check" [size]="11"></lucide-icon></span>
+            <lucide-icon [img]="flowIcons[i]" [size]="24"></lucide-icon><strong>{{ s.label }}</strong><small>{{ s.sub }}</small></div>
+          <lucide-icon *ngIf="!last" class="flow-arrow" [img]="icons.ArrowRight" [size]="18"></lucide-icon>
+        </li>
+      </ol>
+      <table class="mini-table mini-table--lg">
+        <thead><tr><th>#</th><th>Material / Component</th><th>Batch / Lot No.</th><th class="r">Qty Used</th><th>UoM</th></tr></thead>
+        <tbody><tr *ngFor="let b of t.bom; let i = index"><td>{{ i + 1 }}</td><td>{{ b.material }}</td><td><a class="link">{{ b.lot }}</a></td><td class="r">{{ b.qty.toLocaleString('en-US') }}</td><td>{{ b.uom }}</td></tr></tbody>
+      </table>
+    </div>
+
+    <!-- Production history -->
+    <div *ngIf="tab === 'history'" class="panel">
+      <h3>Production History</h3>
+      <table class="mini-table mini-table--lg">
+        <thead><tr><th>#</th><th>Stage / Activity</th><th>Date &amp; Time</th><th>By</th></tr></thead>
+        <tbody><tr *ngFor="let e of t.events; let i = index"><td>{{ i + 1 }}</td><td>{{ e.stage }}</td><td>{{ fmt(e.at) }}</td><td>{{ e.by }}</td></tr></tbody>
+      </table>
+    </div>
+
+    <!-- Forward / backward -->
+    <div *ngIf="tab === 'forward' || tab === 'backward'" class="panel">
+      <h3>{{ tab === 'forward' ? 'Forward Traceability (Outputs)' : 'Backward Traceability (Inputs)' }}</h3>
+      <table class="mini-table mini-table--lg">
+        <thead><tr><th>Reference</th><th>Name</th><th>Detail</th></tr></thead>
+        <tbody><tr *ngFor="let l of tab === 'forward' ? t.forward : t.backward"><td><a class="link">{{ l.ref }}</a></td><td>{{ l.name }}</td><td>{{ l.detail }}</td></tr></tbody>
+      </table>
+    </div>
+
+    <!-- Quality -->
+    <div *ngIf="tab === 'quality'" class="panel">
+      <h3>Quality &amp; Inspection</h3>
+      <table class="mini-table mini-table--lg">
+        <thead><tr><th>Inspection</th><th>Result</th><th>Date &amp; Time</th><th>By</th></tr></thead>
+        <tbody><tr *ngFor="let q of t.quality"><td>{{ q.name }}</td><td><span class="status ts" [ngClass]="resultClass(q.result)">{{ q.result }}</span></td><td>{{ fmt(q.at) }}</td><td>{{ q.by }}</td></tr></tbody>
+      </table>
+    </div>
+
+    <!-- Documents -->
+    <div *ngIf="tab === 'documents'" class="panel">
+      <h3>Compliance &amp; Documents ({{ t.docs.length }})</h3>
+      <ul class="docs">
+        <li *ngFor="let d of t.docs"><span class="pdf">PDF</span><span class="doc-name">{{ d.name }}</span>
+          <button type="button" class="icon-btn" aria-label="Download"><lucide-icon [img]="icons.Download" [size]="16"></lucide-icon></button>
+          <button type="button" class="icon-btn" aria-label="View"><lucide-icon [img]="icons.Eye" [size]="16"></lucide-icon></button></li>
+      </ul>
+    </div>
+  </section>
+
+  <!-- New trace dialog -->
+  <div *ngIf="dialogOpen" class="overlay" (click)="dialogOpen = false">
+    <div class="dialog card" role="dialog" aria-modal="true" aria-labelledby="tr-new" (click)="$event.stopPropagation()">
+      <div class="form-head"><h2 id="tr-new" class="grow">New Trace</h2><button type="button" class="icon-btn" (click)="dialogOpen = false" aria-label="Close"><lucide-icon [img]="icons.X" [size]="20"></lucide-icon></button></div>
+      <label class="row"><span class="lbl">Trace Type</span><select class="control" [(ngModel)]="form.type" name="nType"><option *ngFor="let x of types" [value]="x">{{ x }}</option></select></label>
+      <label class="row"><span class="lbl"><em>*</em> Batch / Lot No.</span><input class="control" [(ngModel)]="form.batch" name="nBatch" placeholder="e.g. BATCH-0149" [class.is-invalid]="showErrors && !form.batch.trim()" /></label>
+      <label class="row"><span class="lbl"><em>*</em> Product</span><input class="control" [(ngModel)]="form.product" name="nProd" [class.is-invalid]="showErrors && !form.product.trim()" /></label>
+      <label class="row"><span class="lbl"><em>*</em> Job Order</span><input class="control" [(ngModel)]="form.job" name="nJob" placeholder="e.g. JO-000784" [class.is-invalid]="showErrors && !form.job.trim()" /></label>
+      <label class="row"><span class="lbl">Process</span><select class="control" [(ngModel)]="form.process" name="nProc"><option *ngFor="let x of processes" [value]="x">{{ x }}</option></select></label>
+      <label class="row"><span class="lbl"><em>*</em> Quantity</span><input type="number" min="1" class="control" [(ngModel)]="form.qty" name="nQty" [class.is-invalid]="showErrors && form.qty <= 0" /></label>
+      <div class="form-foot"><span class="grow"></span><button type="button" class="btn btn-outline" (click)="dialogOpen = false">Cancel</button><button type="button" class="btn btn-primary" (click)="saveTrace()">Create Trace</button></div>
+    </div>
+  </div>
+
+  <div *ngIf="toast" class="toast" [class.toast--error]="toastError" role="status">{{ toast }}</div>
+</section>

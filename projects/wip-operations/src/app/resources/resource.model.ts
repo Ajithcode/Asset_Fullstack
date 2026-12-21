@@ -1,49 +1,51 @@
-/** People, teams, equipment, workstations and tools that job orders book. */
+/** People, equipment, tools and facilities that WIP jobs book. */
 
-export type ResourceType = 'Person' | 'Team' | 'Equipment' | 'Workstation' | 'Tool';
-export type BookingKind = 'Assigned' | 'Reserved' | 'Unavailable';
-export type Availability = 'Available' | 'Assigned' | 'Reserved' | 'Unavailable';
+export type ResourceType = 'Person' | 'Equipment' | 'Tool' | 'Facility';
+export type Availability = 'Available' | 'On Job' | 'In Use' | 'On Leave' | 'In Maintenance';
+export type DayState = 'Available' | 'Assigned' | 'On Leave';
 
-export interface Booking {
-  id: number;
-  /** Job order code; '' for time the resource is unavailable (leave, maintenance). */
-  job: string;
-  /** Stage of the job, or the reason the resource is unavailable. */
-  stage: string;
-  /** Local date-time yyyy-MM-ddTHH:mm. */
-  start: string;
-  end: string;
-  kind: BookingKind;
+export interface Certification {
+  name: string;
+  number: string;
+  validUntil: string;
+  status: 'Valid' | 'Expiring' | 'Expired';
 }
 
-export interface Resource {
+export interface Allocation {
+  job: string;
+  task: string;
+  start: string;
+  end: string;
+  /** Share of the resource's time, percent. */
+  allocation: number;
+}
+
+export interface ResourceRecord {
   code: string;
   name: string;
   type: ResourceType;
-  skills: string[];
-  /** e.g. "8 h/day", "4 members", "1 job at a time". */
-  capacity: string;
-  site: string;
+  category: string;
+  role: string;
+  department: string;
   location: string;
-  calendar: string;
-  owner: string;
-  linkedAsset: { tag: string; name: string } | null;
-  readiness: { label: string; ok: boolean }[];
-  certifications: { name: string; validUntil: string }[];
-  /** Share of available hours booked this week, percent. */
+  reportingTo: string;
+  contact: string;
+  email: string;
+  status: 'Active' | 'Inactive';
+  availability: Availability;
+  /** Percent of available hours booked this month. */
   utilization: number;
-  bookings: Booking[];
-  notes: string;
-}
-
-/** A job order asking for a resource that has not been booked yet. */
-export interface BookingRequest {
-  id: number;
-  job: string;
-  stage: string;
-  resource: string;
-  start: string;
-  end: string;
-  requestedBy: string;
-  status: 'Pending' | 'Approved' | 'Rejected';
+  skills: string[];
+  certifications: Certification[];
+  /** Seven days starting at the schedule start date. */
+  schedule: DayState[];
+  allocations: Allocation[];
+  assignedHours: number;
+  availableHours: number;
+  productiveHours: number;
+  efficiency: number;
+  costType: string;
+  hourlyRate: number;
+  overtimeRate: number;
+  costCenter: string;
 }

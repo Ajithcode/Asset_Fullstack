@@ -1,0 +1,198 @@
+<section class="jm-page">
+  <div class="jm-head wip-head">
+    <span class="jm-head-icon"><lucide-icon [img]="icons.Boxes" [size]="26"></lucide-icon></span>
+    <div class="grow">
+      <h1>WIP Item / Unit Register</h1>
+      <p class="subtitle">Every product unit, batch or lot moving through the process – where it is, which carrier holds it and what happens next.</p>
+    </div>
+    <button type="button" class="btn btn-outline" (click)="showInfo.set(!showInfo())"><lucide-icon [img]="icons.Info" [size]="18"></lucide-icon>{{ showInfo() ? 'Hide ownership' : 'What is a WIP item?' }}</button>
+    <div class="wip-kpis">
+      <div class="kpi"><span class="kpi-ic kpi-ic--blue"><lucide-icon [img]="icons.Boxes" [size]="22"></lucide-icon></span><div><strong>{{ kpis().total }}</strong><span>WIP Items Registered</span></div></div>
+      <div class="kpi"><span class="kpi-ic kpi-ic--green"><lucide-icon [img]="icons.Clock" [size]="22"></lucide-icon></span><div><strong>{{ kpis().active }}</strong><span>Active in Process</span></div></div>
+      <div class="kpi"><span class="kpi-ic kpi-ic--blue"><lucide-icon [img]="icons.Truck" [size]="22"></lucide-icon></span><div><strong>{{ kpis().onCarrier }}</strong><span>Linked to a Carrier</span></div></div>
+      <div class="kpi"><span class="kpi-ic kpi-ic--red"><lucide-icon [img]="icons.Timer" [size]="22"></lucide-icon></span><div><strong>{{ kpis().dwell }}</strong><span>Dwell Limit Exceeded</span></div></div>
+      <div class="kpi"><span class="kpi-ic kpi-ic--amber"><lucide-icon [img]="icons.ShieldCheck" [size]="22"></lucide-icon></span><div><strong>{{ kpis().quality }}</strong><span>Quality Hold / Rework</span></div></div>
+    </div>
+  </div>
+
+  @if (showInfo()) {
+    <div class="card wr-info">
+      <div class="wr-info-head">
+        <lucide-icon [img]="icons.Info" [size]="18"></lucide-icon>
+        <strong>WIP items are not fixed assets – who owns what</strong>
+        <span class="grow"></span>
+        <button type="button" class="icon-btn" (click)="showInfo.set(false)" aria-label="Hide explanation"><lucide-icon [img]="icons.X" [size]="18"></lucide-icon></button>
+      </div>
+      <div class="table-card wr-own-wrap">
+        <table class="jm-table wr-own">
+          <thead><tr><th>Entity</th><th>Example</th><th>Classification</th><th>Owning module</th></tr></thead>
+          <tbody>
+            @for (o of ownership; track o.entity) {
+              <tr [class.is-wip]="o.wip">
+                <td class="code">{{ o.entity }}</td>
+                <td>{{ o.example }}</td>
+                <td>{{ o.kind }}</td>
+                <td>@if (o.wip) { <span class="pill pill--purple">{{ o.owner }}</span> } @else { <em class="src">Source: {{ o.owner }}</em> }</td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+      <p class="wr-rule">
+        <lucide-icon [img]="icons.MapPin" [size]="16"></lucide-icon>
+        <span>A PCB <b>inherits the trolley's location only while it is linked</b> to that trolley. After unlinking it keeps its <b>last confirmed location</b> until a new valid location event (barcode scan, RFID read, operator confirmation or MES message) arrives.</span>
+      </p>
+    </div>
+  }
+
+  <!-- Filters -->
+  <div class="card filters">
+    <label class="search"><input class="control" [ngModel]="search()" (ngModelChange)="search.set($event)" name="search" placeholder="Search item ID, serial, barcode, RFID EPC, job, carrier, tracker..." /><lucide-icon [img]="icons.Search" [size]="18"></lucide-icon></label>
+    <label class="filter"><span>WIP Status</span><select [ngModel]="fStatus()" (ngModelChange)="fStatus.set($event)" name="fStatus"><option value="">All</option>@for (s of statuses; track s) {<option [value]="s">{{ s }}</option>}</select></label>
+    <label class="filter"><span>Quality</span><select [ngModel]="fQuality()" (ngModelChange)="fQuality.set($event)" name="fQuality"><option value="">All</option>@for (s of qualities; track s) {<option [value]="s">{{ s }}</option>}</select></label>
+    <label class="filter"><span>Job Order</span><select [ngModel]="fJob()" (ngModelChange)="fJob.set($event)" name="fJob"><option value="">All Jobs</option>@for (j of jobs; track j.code) {<option [value]="j.code">{{ j.code }}</option>}</select></label>
+    <label class="filter"><span>Station</span><select [ngModel]="fStation()" (ngModelChange)="fStation.set($event)" name="fStation"><option value="">All Stations</option>@for (s of stations(); track s) {<option [value]="s">{{ s }}</option>}</select></label>
+    <label class="filter"><span>Priority</span><select [ngModel]="fPriority()" (ngModelChange)="fPriority.set($event)" name="fPriority"><option value="">All</option><option value="High">High</option><option value="Medium">Medium</option><option value="Low">Low</option></select></label>
+    <button type="button" class="link-btn" (click)="resetFilters()"><lucide-icon [img]="icons.RotateCcw" [size]="16"></lucide-icon>Reset</button>
+  </div>
+
+  <!-- Register -->
+  <div class="card table-card">
+    <table class="jm-table wr-table">
+      <thead>
+        <tr>
+          <th>WIP Item ID <span class="ds" data-ds="BE">BE</span></th>
+          <th>Product <span class="ds" data-ds="CM">CM</span></th>
+          <th>Serial / Batch <span class="ds" data-ds="EXT">EXT</span></th>
+          <th class="r">Qty / UOM</th>
+          <th>Job Order</th>
+          <th>Carrier <span class="ds" data-ds="CM">CM</span></th>
+          <th>Stage / Station</th>
+          <th>Last Known Location</th>
+          <th>Last Seen <span class="ds" data-ds="FD">FD</span></th>
+          <th>Dwell <span class="ds" data-ds="BE">BE</span></th>
+          <th>Next Station <span class="ds" data-ds="BE">BE</span></th>
+          <th>Quality</th>
+          <th>WIP Status</th>
+          <th>Priority</th>
+          <th class="actions-h">Actions</th>
+        </tr>
+      </thead>
+      <tbody>
+        @for (i of filtered(); track i.id) {
+          <tr [class.is-editing]="openId() === i.id">
+            <td class="code"><a class="link" (click)="view(i)">{{ i.id }}</a><span class="sub">{{ i.mesRef || 'No MES ref' }}</span></td>
+            <td>{{ i.productCode }}<span class="sub">{{ i.description }}</span></td>
+            <td>{{ i.serial }}<span class="sub">Batch {{ i.batch }}</span></td>
+            <td class="r">{{ i.qty }} {{ i.uom }}</td>
+            <td><span class="link">{{ i.jobCode }}</span><span class="sub">{{ jobTitle(i.jobCode) }}</span></td>
+            <td>
+              @if (i.carrier) { <span class="cell-ic"><lucide-icon [img]="icons.Truck" [size]="15"></lucide-icon>{{ i.carrier }}</span> }
+              @else { <span class="muted">Not linked</span> }
+            </td>
+            <td>{{ i.stage }}<span class="sub">{{ i.station }}</span></td>
+            <td>{{ i.lastLocation }}<span class="sub"><span class="ds" [attr.data-ds]="locationDs(i)">{{ locationDs(i) }}</span> {{ i.locationSource }}</span></td>
+            <td>{{ fmt(i.lastSeen) }}</td>
+            <td><span [class]="'pill pill--' + dwellTone(i)">{{ i.dwellMin }} / {{ i.maxDwellMin }} min</span></td>
+            <td>{{ i.nextStation }}</td>
+            <td><span [class]="'pill pill--' + qualityTone(i.quality)">{{ i.quality }}</span></td>
+            <td><span [class]="'pill pill--' + statusTone(i.status)">{{ i.status }}</span></td>
+            <td><span [class]="'prio-t prio-t--' + prioTone(i.priority)">{{ i.priority }}</span></td>
+            <td class="actions"><button type="button" class="icon-btn" (click)="view(i)" aria-label="View details" title="View details"><lucide-icon [img]="icons.Eye" [size]="17"></lucide-icon></button></td>
+          </tr>
+        } @empty {
+          <tr><td colspan="15" class="empty">No WIP items match the filters.</td></tr>
+        }
+      </tbody>
+    </table>
+  </div>
+
+  <p class="wr-legend">
+    Data source:
+    <span class="ds" data-ds="FE">FE</span> entered by user
+    <span class="ds" data-ds="BE">BE</span> generated / calculated
+    <span class="ds" data-ds="FD">FD</span> field device (BLE / RFID / barcode / PLC)
+    <span class="ds" data-ds="CM">CM</span> other Asset360 module
+    <span class="ds" data-ds="EXT">EXT</span> ERP / MES / WMS
+  </p>
+
+  <!-- Detail drawer: all register fields with their data sources -->
+  @if (open(); as i) {
+    <div class="wr-overlay" (click)="close()"></div>
+    <aside class="wr-drawer" role="dialog" aria-modal="true" aria-labelledby="wr-title">
+      <div class="wr-drawer-head">
+        <span class="jm-head-icon wr-drawer-ic"><lucide-icon [img]="icons.Boxes" [size]="22"></lucide-icon></span>
+        <div class="grow">
+          <h2 id="wr-title">{{ i.id }}</h2>
+          <p class="muted">{{ i.productCode }} · {{ i.description }}</p>
+        </div>
+        <button type="button" class="icon-btn" (click)="close()" aria-label="Close"><lucide-icon [img]="icons.X" [size]="20"></lucide-icon></button>
+      </div>
+      <div class="wr-tags">
+        <span [class]="'pill pill--' + statusTone(i.status)">{{ i.status }}</span>
+        <span [class]="'pill pill--' + qualityTone(i.quality)">Quality: {{ i.quality }}</span>
+        <span [class]="'pill pill--' + dwellTone(i)">Dwell {{ i.dwellMin }} / {{ i.maxDwellMin }} min</span>
+        <span [class]="'prio-t prio-t--' + prioTone(i.priority)">{{ i.priority }} priority</span>
+      </div>
+
+      <div class="wr-drawer-body">
+        <div class="panel">
+          <h3><lucide-icon [img]="icons.QrCode" [size]="17"></lucide-icon>Identification</h3>
+          <dl class="wr-kv">
+            <dt>WIP Item ID <span class="ds" data-ds="BE">BE</span></dt><dd>{{ i.id }}</dd>
+            <dt>Item / Product Code <span class="ds" data-ds="CM">CM</span><span class="ds" data-ds="EXT">EXT</span></dt><dd>{{ i.productCode }} <em class="src">Source: Inventory</em></dd>
+            <dt>Description <span class="ds" data-ds="CM">CM</span></dt><dd>{{ i.description }}</dd>
+            <dt>Serial No. <span class="ds" data-ds="EXT">EXT</span><span class="ds" data-ds="FD">FD</span></dt><dd>{{ i.serial }}</dd>
+            <dt>Batch / Lot <span class="ds" data-ds="EXT">EXT</span></dt><dd>{{ i.batch }}</dd>
+            <dt>Quantity / UOM <span class="ds" data-ds="FE">FE</span><span class="ds" data-ds="EXT">EXT</span></dt><dd>{{ i.qty }} {{ i.uom }}</dd>
+            <dt>Barcode / QR <span class="ds" data-ds="FD">FD</span></dt><dd>{{ i.barcode || '—' }}</dd>
+            <dt>RFID EPC <span class="ds" data-ds="FD">FD</span></dt><dd>{{ i.rfidEpc || '—' }}</dd>
+            <dt>External MES Ref. <span class="ds" data-ds="EXT">EXT</span></dt><dd>{{ i.mesRef || '—' }} <em class="src">Source: MES</em></dd>
+          </dl>
+        </div>
+
+        <div class="panel">
+          <h3><lucide-icon [img]="icons.Clock" [size]="17"></lucide-icon>Process &amp; Schedule</h3>
+          <dl class="wr-kv">
+            <dt>Job Order <span class="ds" data-ds="FE">FE</span><span class="ds" data-ds="EXT">EXT</span></dt><dd><span class="link">{{ i.jobCode }}</span> – {{ jobTitle(i.jobCode) }}</dd>
+            <dt>Current Process / Stage / Station <span class="ds" data-ds="BE">BE</span><span class="ds" data-ds="FD">FD</span></dt><dd>{{ i.stage }} · {{ i.station }}</dd>
+            <dt>Stage Entry Time <span class="ds" data-ds="FD">FD</span><span class="ds" data-ds="BE">BE</span></dt><dd>{{ fmt(i.stageEntry) }}</dd>
+            <dt>Current Dwell Time <span class="ds" data-ds="BE">BE</span></dt><dd [class]="'tone-' + dwellTone(i)">{{ i.dwellMin }} min (limit {{ i.maxDwellMin }} min)</dd>
+            <dt>Next Expected Station <span class="ds" data-ds="BE">BE</span></dt><dd>{{ i.nextStation }}</dd>
+            <dt>Quality Status <span class="ds" data-ds="FE">FE</span><span class="ds" data-ds="FD">FD</span></dt><dd>{{ i.quality }}</dd>
+            <dt>WIP Status <span class="ds" data-ds="BE">BE</span></dt><dd>{{ i.status }}</dd>
+            <dt>Priority <span class="ds" data-ds="FE">FE</span></dt><dd>{{ i.priority }}</dd>
+            <dt>Expected Completion <span class="ds" data-ds="BE">BE</span></dt><dd>{{ fmt(i.expectedCompletion) }}</dd>
+          </dl>
+        </div>
+
+        <div class="panel">
+          <h3><lucide-icon [img]="icons.MapPin" [size]="17"></lucide-icon>Location &amp; Carrier</h3>
+          <dl class="wr-kv">
+            <dt>Carrier / Trolley <span class="ds" data-ds="CM">CM</span><span class="ds" data-ds="FD">FD</span></dt>
+            <dd>{{ i.carrier || 'Not linked' }} @if (i.carrier) {<em class="src">Source: Assets</em>}</dd>
+            <dt>Tracker on carrier <span class="ds" data-ds="CM">CM</span></dt>
+            <dd>{{ tracker(i) }} @if (i.carrier) {<em class="src">Source: IoT &amp; Tracking</em>}</dd>
+            <dt>Last Known Location <span class="ds" [attr.data-ds]="locationDs(i)">{{ locationDs(i) }}</span></dt><dd>{{ i.lastLocation }}</dd>
+            <dt>Location Source <span class="ds" data-ds="BE">BE</span></dt><dd>{{ i.locationSource }}</dd>
+            <dt>Last Seen <span class="ds" data-ds="FD">FD</span></dt><dd>{{ fmt(i.lastSeen) }}</dd>
+          </dl>
+          @if (i.carrier) {
+            <div class="wr-note wr-note--blue">
+              <lucide-icon [img]="icons.Truck" [size]="16"></lucide-icon>
+              <span>Location is <b>inherited from {{ i.carrier }}</b> while the item is linked. Unlinking keeps the last confirmed location.</span>
+            </div>
+            <button type="button" class="btn btn-outline btn-sm" (click)="unlink(i)"><lucide-icon [img]="icons.Link2Off" [size]="16"></lucide-icon>Unlink from {{ i.carrier }}</button>
+          } @else {
+            <div class="wr-note">
+              <lucide-icon [img]="icons.CircleAlert" [size]="16"></lucide-icon>
+              <span>Not on a carrier – showing the <b>last confirmed location</b> ({{ i.locationSource }}, {{ fmt(i.lastSeen) }}) until a new valid location event arrives.</span>
+            </div>
+          }
+        </div>
+      </div>
+    </aside>
+  }
+
+  @if (toast()) { <div class="toast" role="status">{{ toast() }}</div> }
+</section>

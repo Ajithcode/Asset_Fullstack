@@ -1,678 +1,302 @@
-import { Component, HostListener, OnDestroy } from '@angular/core';
+import { Component, HostListener, OnDestroy, effect, inject, untracked } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { RouterModule } from '@angular/router';
-import * as XLSX from 'xlsx';
 import {
   LucideAngularModule,
-  ArrowLeftRight,
-  ArrowUp,
-  ArrowDown,
-  CalendarDays,
-  ChevronLeft,
-  ChevronRight,
+  Award,
+  CalendarCheck,
+  CalendarPlus,
+  ChartColumn,
+  Check,
+  ChevronDown,
   CircleCheck,
-  CircleMinus,
-  CircleX,
-  Ellipsis,
-  Hammer,
-  Info,
-  Link2,
-  Monitor,
+  CirclePause,
+  Coins,
+  Download,
+  ExternalLink,
+  Eye,
+  IdCard,
+  LayoutGrid,
+  List,
+  Mail,
+  MapPin,
+  Pencil,
+  Phone,
   Plus,
+  Settings,
+  RotateCcw,
   Search,
-  TriangleAlert,
-  Upload,
   User,
+  UserCheck,
   Users,
   Wrench,
   X,
+  Truck,
+  Building2,
+  ClipboardList,
 } from 'lucide-angular';
-import { AssetRecord } from 'shared-ui';
-import { Availability, Booking, BookingRequest, Resource, ResourceType } from './resource.model';
+import { SiteScopeService, siteIdOf } from 'shared-ui';
+import { Allocation, Availability, DayState, ResourceRecord, ResourceType } from './resource.model';
+import { rd } from '../shared/wip-dates';
+import { mockOnly } from 'shared-ui';
 
-type Tab = 'directory' | 'calendar' | 'assignments' | 'skills' | 'capacity';
-type SortDir = 'none' | 'asc' | 'desc';
+type DetailTab = 'overview' | 'assignments' | 'skills' | 'availability' | 'utilization' | 'cost' | 'documents' | 'history';
 
-interface ResourceForm {
-  code: string | null;
-  name: string;
-  type: ResourceType;
-  skills: string;
-  capacity: string;
-  site: string;
-  location: string;
-  calendar: string;
-  owner: string;
-  linkedAsset: string;
+/** First day of the schedule strip (static demo). */
+const SCHEDULE_START = rd('2026-11-10');
+const DAY = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+const make = (r: Partial<ResourceRecord> & Pick<ResourceRecord, 'code' | 'name' | 'type' | 'category' | 'role' | 'location' | 'availability' | 'utilization'>): ResourceRecord => ({
+  department: 'Operations', reportingTo: 'Rohan Desai', contact: '+91 90000 12345', email: '', status: 'Active', skills: [], certifications: [],
+  schedule: ['Available', 'Available', 'Available', 'Available', 'Available', 'Available', 'Available'], allocations: [], assignedHours: 0, availableHours: 160,
+  productiveHours: 0, efficiency: 0, costType: 'Internal', hourlyRate: 0, overtimeRate: 0, costCenter: 'OPS-01', ...r,
+});
+
+/** Static demo data until the resource API is wired up. */
+const RESOURCES: ResourceRecord[] = mockOnly(() => [
+  make({
+    code: 'RES-001', name: 'Aarav Mehta', type: 'Person', category: 'Technician', role: 'Maintenance Technician', location: 'Riverside Plant - Zone A', availability: 'Available', utilization: 68,
+    email: 'aarav.mehta@example.com', skills: ['Electrical Maintenance', 'Mechanical Fitter', 'PLC Basics', 'Work at Height', 'LOTO', 'Forklift (Certified)'],
+    certifications: [
+      { name: 'Electrical Work Permit', number: 'EWP-7742', validUntil: '2028-09-15', status: 'Valid' },
+      { name: 'LOTO Certification', number: 'LOTO-3381', validUntil: '2028-08-20', status: 'Valid' },
+      { name: 'Forklift Operator', number: 'FL-9921', validUntil: '2028-06-10', status: 'Valid' },
+    ],
+    schedule: ['Available', 'Available', 'Assigned', 'Assigned', 'On Leave', 'On Leave', 'Available'],
+    allocations: [{ job: 'JO-000784', task: 'Changeover – Line 1', start: rd('2026-11-10T08:00'), end: rd('2026-11-10T16:00'), allocation: 100 }],
+    assignedHours: 108, availableHours: 160, productiveHours: 106, efficiency: 98, hourlyRate: 75, overtimeRate: 112.5,
+  }),
+  make({
+    code: 'RES-002', name: 'Forklift-01', type: 'Equipment', category: 'Material Handling', role: 'Forklift Operator', location: 'Warehouse', availability: 'On Job', utilization: 92, email: '',
+    skills: ['Load Handling'], assignedHours: 147, availableHours: 160, productiveHours: 140, efficiency: 95, hourlyRate: 40, overtimeRate: 60, costCenter: 'LOG-02', department: 'Logistics',
+    allocations: [{ job: 'JO-000771', task: 'Pallet Movement', start: rd('2026-11-10T07:00'), end: rd('2026-11-10T15:00'), allocation: 100 }],
+  }),
+  make({ code: 'RES-003', name: 'Calibration Kit', type: 'Tool', category: 'Inspection Tool', role: 'Calibration', location: 'QC Lab', availability: 'Available', utilization: 35, department: 'Quality', assignedHours: 56, productiveHours: 52, efficiency: 93, hourlyRate: 15, overtimeRate: 22.5, costCenter: 'QC-01' }),
+  make({
+    code: 'RES-004', name: 'Assembly Line-02', type: 'Facility', category: 'Production', role: 'Assembly', location: 'Production Hall', availability: 'In Use', utilization: 100, department: 'Production',
+    assignedHours: 160, productiveHours: 148, efficiency: 92, hourlyRate: 220, overtimeRate: 330, costCenter: 'PRD-01',
+  }),
+  make({
+    code: 'RES-005', name: 'Kabir Shah', type: 'Person', category: 'Supervisor', role: 'Operations Supervisor', location: 'Riverside Plant - Zone B', availability: 'On Leave', utilization: 0, email: 'kabir.shah@example.com',
+    skills: ['Shift Planning', 'Safety Lead'], schedule: ['On Leave', 'On Leave', 'On Leave', 'On Leave', 'On Leave', 'Available', 'Available'], hourlyRate: 95, overtimeRate: 142.5,
+  }),
+], []);
+
+function blank(): ResourceRecord {
+  return make({ code: '', name: '', type: 'Person', category: 'Technician', role: '', location: 'Riverside Plant - Zone A', availability: 'Available', utilization: 0 });
 }
-
-interface UnavailableForm {
-  code: string;
-  reason: string;
-  date: string;
-  start: string;
-  end: string;
-}
-
-const TYPES: ResourceType[] = ['Person', 'Team', 'Equipment', 'Workstation', 'Tool'];
-const CODE_PREFIX: Record<ResourceType, string> = { Person: 'PER', Team: 'TEAM', Equipment: 'EQP', Workstation: 'WS', Tool: 'TL' };
-const DEFAULT_CAPACITY: Record<ResourceType, string> = { Person: '8 h/day', Team: '3 members', Equipment: '1 job at a time', Workstation: '1 job at a time', Tool: '1 job at a time' };
-/** Job orders that exist on the Job Orders page (others are shown as plain codes); filled from the API once wired. */
-const KNOWN_JOBS: string[] = [];
-const DAY_START = 8;
-const DAY_END = 17;
-
-/** Resources and booking requests are kept in memory; empty until the WIP API is wired up. */
-const RESOURCES: Resource[] = [];
-const REQUESTS: BookingRequest[] = [];
-
-const pad = (n: number) => String(n).padStart(2, '0');
-const localStamp = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
-
-function parseLocal(s: string): Date {
-  const [date, time = '00:00'] = s.split('T');
-  const [y, m, d] = date.split('-').map(Number);
-  const [hh, mm] = time.split(':').map(Number);
-  return new Date(y, m - 1, d, hh, mm);
-}
-
-function addDays(date: string, n: number): string {
-  const d = parseLocal(date);
-  d.setDate(d.getDate() + n);
-  return localStamp(d).slice(0, 10);
-}
-
-const overlaps = (aStart: string, aEnd: string, bStart: string, bEnd: string) => aStart < bEnd && bStart < aEnd;
 
 @Component({
   selector: 'app-resources',
   standalone: true,
   imports: [CommonModule, FormsModule, RouterModule, LucideAngularModule],
   templateUrl: './resources.html',
-  // Buttons, controls, cards, tabs, menu, modal and toast come from the Job Templates stylesheet
-  styleUrls: ['../job-templates/job-templates.css', './resources.css', './resources-panels.css', '../shared/wip-purple-theme.css'],
+  styleUrls: ['../job-templates/job-master.css', './resources.css', '../shared/wip-purple-theme.css'],
 })
 export class Resources implements OnDestroy {
   readonly icons = {
-    ArrowDown, ArrowLeftRight, ArrowUp, CalendarDays, ChevronLeft, ChevronRight, CircleCheck, CircleMinus, CircleX, Ellipsis, Hammer, Info,
-    Link2, Monitor, Plus, Search, TriangleAlert, Upload, User, Users, Wrench, X,
+    Award, Building2, CalendarCheck, CalendarPlus, ChartColumn, Check, ChevronDown, CircleCheck, CirclePause, ClipboardList, Coins, Download, ExternalLink, Eye, IdCard,
+    LayoutGrid, List, Mail, MapPin, Pencil, Phone, Plus, RotateCcw, Search, Settings, Truck, User, UserCheck, Users, Wrench, X,
   };
-  readonly typeIcon: Record<ResourceType, typeof User> = { Person: User, Team: Users, Equipment: Monitor, Workstation: Hammer, Tool: Wrench };
-  readonly types = TYPES;
-  readonly tabs: { key: Tab; label: string }[] = [
-    { key: 'directory', label: 'Resource Directory' },
-    { key: 'calendar', label: 'Availability & Calendar' },
-    { key: 'assignments', label: 'Job Assignments' },
-    { key: 'skills', label: 'Skills & Certifications' },
-    { key: 'capacity', label: 'Capacity & Utilization' },
+  readonly detailTabs: { key: DetailTab; label: string }[] = [
+    { key: 'overview', label: 'Overview' }, { key: 'assignments', label: 'Assignments & Allocation' }, { key: 'skills', label: 'Skills & Certifications' },
+    { key: 'availability', label: 'Availability & Schedule' }, { key: 'utilization', label: 'Utilization & Performance' }, { key: 'cost', label: 'Cost & Rates' },
+    { key: 'documents', label: 'Documents' }, { key: 'history', label: 'History' },
   ];
-  readonly hours = Array.from({ length: DAY_END - DAY_START + 1 }, (_, i) => DAY_START + i);
-  readonly calendars = ['Factory Day Shift', 'Factory Night Shift', 'Office Hours', '24/7'];
-  /** Assets that can be linked to a resource; filled from the asset register API once wired. */
-  readonly assetOptions: AssetRecord[] = [];
+  readonly types: ResourceType[] = ['Person', 'Equipment', 'Tool', 'Facility'];
+  readonly categories = ['Technician', 'Supervisor', 'Material Handling', 'Inspection Tool', 'Production'];
+  readonly availabilities: Availability[] = ['Available', 'On Job', 'In Use', 'On Leave', 'In Maintenance'];
+  readonly departments = ['Operations', 'Logistics', 'Quality', 'Production', 'Maintenance'];
+  readonly locations = ['Riverside Plant - Zone A', 'Riverside Plant - Zone B', 'Warehouse', 'QC Lab', 'Production Hall'];
+  readonly people = ['Rohan Desai', 'Vikram Joshi', 'Ananya Rao'];
 
-  resources = RESOURCES;
-  requests = REQUESTS;
-  tab: Tab = 'directory';
+  resources: ResourceRecord[] = RESOURCES;
 
-  // ===== Directory =====
   search = '';
-  typeFilter: ResourceType | '' = '';
-  siteFilter = '';
-  statusFilter: Availability | '' = '';
-  sortDir: SortDir = 'none';
-  readonly pageSize = 7;
-  page = 1;
-  selectedCode = RESOURCES[0]?.code ?? '';
-  menuCode: string | null = null;
+  fType = '';
+  fCategory = '';
+  fAvail = '';
+  fLocation = '';
+  fStatus = '';
+  view: 'list' | 'grid' = 'list';
+  sortKey: 'code' | 'name' = 'code';
+  sortAsc = true;
+  selected = new Set<string>();
+  addMenu = false;
 
-  // ===== Schedule / calendar =====
-  /** Current time (ticks every 30 s). */
-  now: Date;
-  scheduleDate: string;
-  private timer?: ReturnType<typeof setInterval>;
-
-  // ===== Dialogs =====
-  form: ResourceForm | null = null;
-  formError = '';
-  unavailableForm: UnavailableForm | null = null;
-  reassignBookingId: number | null = null;
-  alternativeFor: BookingRequest | null = null;
-  reviewing: BookingRequest | null = null;
-  deleteCode: string | null = null;
-  importOpen = false;
-  importError = '';
+  openCode: string | null = null;
+  tab: DetailTab = 'overview';
+  /** Working copy of the open resource; written back on Save. */
+  draft: ResourceRecord | null = null;
+  /** Eye icon opens the details read-only; the pencil (or Edit) unlocks them. */
+  readOnly = false;
+  newSkill: string | null = null;
 
   toast = '';
   toastError = false;
   private toastTimer?: ReturnType<typeof setTimeout>;
 
-  constructor() {
-    this.now = this.clock();
-    this.scheduleDate = this.today;
-    this.timer = setInterval(() => (this.now = this.clock()), 30_000);
-  }
-
   ngOnDestroy(): void {
-    clearInterval(this.timer);
     clearTimeout(this.toastTimer);
   }
 
-  private clock(): Date {
-    return new Date();
+  // ===== Counts =====
+  /** Site chosen in the header; locations that name no known site stay visible. */
+  private readonly siteScope = inject(SiteScopeService);
+  private get siteResources(): ResourceRecord[] {
+    return this.resources.filter((r) => !siteIdOf(r.location) || this.siteScope.matches(r.location));
   }
+  /** Close an open resource that the new site no longer shows. */
+  private readonly siteSync = effect(() => {
+    this.siteScope.selected();
+    untracked(() => { if (this.openCode && !this.siteResources.some((r) => r.code === this.openCode)) this.closeDetail(); });
+  });
 
-  get nowStamp(): string {
-    return localStamp(this.now);
-  }
+  get total(): number { return this.siteResources.length; }
+  get activeCount(): number { return this.siteResources.filter((r) => r.status === 'Active').length; }
+  countAvail(a: Availability): number { return this.siteResources.filter((r) => r.availability === a).length; }
+  get open(): ResourceRecord | undefined { return this.resources.find((r) => r.code === this.openCode); }
 
-  get today(): string {
-    return this.nowStamp.slice(0, 10);
-  }
-
-  // ===== Availability =====
-
-  statusOf(r: Resource): Availability {
-    const now = this.nowStamp;
-    const current = r.bookings.filter((b) => b.start <= now && b.end > now);
-    if (current.some((b) => b.kind === 'Unavailable')) return 'Unavailable';
-    if (current.some((b) => b.kind === 'Assigned')) return 'Assigned';
-    if (r.bookings.some((b) => b.kind === 'Reserved' && b.end > now && b.start.slice(0, 10) === this.today)) return 'Reserved';
-    return 'Available';
-  }
-
-  /** What the resource is doing now: its job, or why it is unavailable. */
-  currentLabel(r: Resource): string {
-    const now = this.nowStamp;
-    const b = r.bookings.find((x) => x.start <= now && x.end > now && x.kind !== 'Reserved')
-      ?? r.bookings.find((x) => x.kind === 'Reserved' && x.end > now && x.start.slice(0, 10) === this.today);
-    if (!b) return '';
-    return b.kind === 'Unavailable' ? b.stage : b.job;
-  }
-
-  count(status: Availability | 'Busy'): number {
-    if (status === 'Busy') return this.resources.filter((r) => ['Assigned', 'Reserved'].includes(this.statusOf(r))).length;
-    return this.resources.filter((r) => this.statusOf(r) === status).length;
-  }
-
-  isKnownJob(job: string): boolean {
-    return KNOWN_JOBS.includes(job);
-  }
-
-  private isFree(r: Resource, start: string, end: string, ignoreId?: number): boolean {
-    return !r.bookings.some((b) => b.id !== ignoreId && overlaps(b.start, b.end, start, end));
-  }
-
-  private nextBookingId(): number {
-    return Math.max(0, ...this.resources.flatMap((r) => r.bookings.map((b) => b.id))) + 1;
-  }
-
-  // ===== Directory =====
-
-  get sites(): string[] {
-    return [...new Set(this.resources.map((r) => r.site))].sort();
-  }
-
-  get filtered(): Resource[] {
+  // ===== Filtering =====
+  get filtered(): ResourceRecord[] {
     const q = this.search.trim().toLowerCase();
-    const list = this.resources.filter(
-      (r) =>
-        (!this.typeFilter || r.type === this.typeFilter) &&
-        (!this.siteFilter || r.site === this.siteFilter) &&
-        (!this.statusFilter || this.statusOf(r) === this.statusFilter) &&
-        (!q || `${r.name} ${r.code} ${r.skills.join(' ')}`.toLowerCase().includes(q)),
-    );
-    if (this.sortDir === 'none') return list;
-    const dir = this.sortDir === 'asc' ? 1 : -1;
-    return [...list].sort((a, b) => a.name.localeCompare(b.name) * dir);
+    const rows = this.siteResources.filter((r) =>
+      (!q || `${r.code} ${r.name} ${r.role} ${r.category} ${r.skills.join(' ')}`.toLowerCase().includes(q)) && (!this.fType || r.type === this.fType) &&
+      (!this.fCategory || r.category === this.fCategory) && (!this.fAvail || r.availability === this.fAvail) && (!this.fLocation || r.location === this.fLocation) &&
+      (!this.fStatus || r.status === this.fStatus));
+    return [...rows].sort((a, b) => (this.sortAsc ? 1 : -1) * a[this.sortKey].localeCompare(b[this.sortKey]));
   }
 
-  toggleSort(): void {
-    this.sortDir = this.sortDir === 'none' ? 'asc' : this.sortDir === 'asc' ? 'desc' : 'none';
+  resetFilters(): void { this.search = this.fType = this.fCategory = this.fAvail = this.fLocation = this.fStatus = ''; }
+
+  sortBy(key: 'code' | 'name'): void {
+    if (this.sortKey === key) this.sortAsc = !this.sortAsc;
+    else { this.sortKey = key; this.sortAsc = true; }
   }
 
-  get pageCount(): number {
-    return Math.max(1, Math.ceil(this.filtered.length / this.pageSize));
+  typeIcon(t: ResourceType) { return { Person: this.icons.User, Equipment: this.icons.Truck, Tool: this.icons.Wrench, Facility: this.icons.Settings }[t]; }
+  availClass(a: Availability): string { return 'av--' + a.toLowerCase().replace(/ /g, '-'); }
+  barClass(u: number): string { return u >= 90 ? 'bar--hot' : u >= 60 ? 'bar--ok' : 'bar--low'; }
+
+  // ===== Selection =====
+  get allSelected(): boolean { return this.filtered.length > 0 && this.filtered.every((r) => this.selected.has(r.code)); }
+  toggleAll(on: boolean): void { this.filtered.forEach((r) => (on ? this.selected.add(r.code) : this.selected.delete(r.code))); }
+  toggleRow(code: string, on: boolean): void { if (on) this.selected.add(code); else this.selected.delete(code); }
+
+  // ===== Detail =====
+  private syncDraft(): void { const o = this.open; this.draft = o ? { ...o, skills: [...o.skills] } : null; }
+
+  view_(r: ResourceRecord, readOnly = false): void {
+    this.readOnly = readOnly;
+    this.openCode = r.code;
+    this.tab = 'overview';
+    this.newSkill = null;
+    this.syncDraft();
+    setTimeout(() => document.getElementById('res-detail')?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
   }
 
-  get safePage(): number {
-    return Math.min(this.page, this.pageCount);
+  closeDetail(): void { this.openCode = null; this.draft = null; }
+
+  save(): void {
+    const o = this.open;
+    const d = this.draft;
+    if (!o || !d) return;
+    if (!d.name.trim()) return this.showToast('Enter a resource name.', true);
+    Object.assign(o, d, { name: d.name.trim() });
+    this.readOnly = true;
+    this.showToast(`${o.name} saved.`);
   }
 
-  get pageNumbers(): number[] {
-    return Array.from({ length: this.pageCount }, (_, i) => i + 1);
+  setAvailability(a: Availability): void {
+    const o = this.open;
+    if (!o) return;
+    o.availability = a;
+    if (this.draft) this.draft.availability = a;
+    this.menu = '';
+    this.showToast(`${o.name} is now ${a}.`);
   }
 
-  get pageRows(): Resource[] {
-    const start = (this.safePage - 1) * this.pageSize;
-    return this.filtered.slice(start, start + this.pageSize);
-  }
+  menu = '';
 
-  get rangeLabel(): string {
-    return `Showing ${this.pageRows.length} of ${this.filtered.length} resources`;
-  }
+  // ===== Skills =====
+  removeSkill(s: string): void { if (this.draft && !this.readOnly) this.draft.skills = this.draft.skills.filter((x) => x !== s); }
 
-  goToPage(p: number): void {
-    this.page = Math.min(Math.max(1, p), this.pageCount);
-  }
-
-  onFilterChange(): void {
-    this.page = 1;
-  }
-
-  select(r: Resource): void {
-    this.selectedCode = r.code;
-    this.menuCode = null;
-  }
-
-  get selected(): Resource | undefined {
-    return this.resources.find((r) => r.code === this.selectedCode) ?? this.resources[0];
-  }
-
-  toggleMenu(event: Event, code: string): void {
-    event.stopPropagation();
-    this.menuCode = this.menuCode === code ? null : code;
-  }
-
-  // ===== Details panel =====
-
-  /** The booking in progress now, else today's next one. */
-  currentBooking(r: Resource): Booking | undefined {
-    const now = this.nowStamp;
-    return r.bookings.find((b) => b.kind !== 'Unavailable' && b.start <= now && b.end > now);
-  }
-
-  nextBooking(r: Resource): Booking | undefined {
-    const now = this.nowStamp;
-    return [...r.bookings].filter((b) => b.kind !== 'Unavailable' && b.start > now).sort((a, b) => a.start.localeCompare(b.start))[0];
-  }
-
-  allReady(r: Resource): boolean {
-    return r.readiness.every((x) => x.ok);
-  }
-
-  timeRange(b: Booking): string {
-    return `${b.start.slice(11)} – ${b.end.slice(11)}`;
-  }
-
-  /** Pending requests that clash with the resource's bookings or downtime. */
-  get alerts(): { request: BookingRequest; resource: Resource; clash: Booking }[] {
-    const out: { request: BookingRequest; resource: Resource; clash: Booking }[] = [];
-    for (const req of this.requests) {
-      if (req.status !== 'Pending') continue;
-      const res = this.resources.find((r) => r.code === req.resource);
-      const clash = res?.bookings.find((b) => overlaps(b.start, b.end, req.start, req.end));
-      if (res && clash) out.push({ request: req, resource: res, clash });
-    }
-    return out;
-  }
-
-  alertText(a: { request: BookingRequest; resource: Resource; clash: Booking }): string {
-    const what = a.clash.kind === 'Unavailable' ? `during ${a.clash.stage.toLowerCase()}` : `while it is booked for ${a.clash.job}`;
-    return `${a.request.job} requests ${a.resource.linkedAsset?.tag ?? a.resource.name} at ${a.request.start.slice(11)}, ${what}.`;
+  addSkill(): void {
+    const s = (this.newSkill ?? '').trim();
+    if (s && this.draft && !this.draft.skills.includes(s)) this.draft.skills = [...this.draft.skills, s];
+    this.newSkill = null;
   }
 
   // ===== Schedule =====
-
-  shiftSchedule(days: number): void {
-    this.scheduleDate = days ? addDays(this.scheduleDate, days) : this.today;
-  }
-
-  /** Resources with bookings on the schedule day (directory filters apply). */
-  get scheduleRows(): Resource[] {
-    const day = this.scheduleDate;
-    return this.filtered.filter((r) => r.bookings.some((b) => b.start.slice(0, 10) === day));
-  }
-
-  dayBookings(r: Resource): Booking[] {
-    return r.bookings.filter((b) => b.start.slice(0, 10) === this.scheduleDate);
-  }
-
-  /** Left / width of a booking on the 08:00-17:00 axis, in percent. */
-  barLeft(b: Booking): number {
-    return this.pos(b.start);
-  }
-
-  barWidth(b: Booking): number {
-    return Math.max(2, this.pos(b.end) - this.pos(b.start));
-  }
-
-  private pos(stamp: string): number {
-    const [h, m] = stamp.slice(11).split(':').map(Number);
-    const t = Math.min(Math.max(h + m / 60, DAY_START), DAY_END);
-    return ((t - DAY_START) / (DAY_END - DAY_START)) * 100;
-  }
-
-  /** Position of the "now" line, or null when it is off the schedule day or hours. */
-  get nowLine(): number | null {
-    if (this.scheduleDate !== this.today) return null;
-    const h = this.now.getHours() + this.now.getMinutes() / 60;
-    return h < DAY_START || h > DAY_END ? null : ((h - DAY_START) / (DAY_END - DAY_START)) * 100;
-  }
-
-  // ===== Availability & calendar (week) =====
-
-  get weekDays(): string[] {
-    const d = parseLocal(this.scheduleDate);
-    const monday = addDays(this.scheduleDate, -((d.getDay() + 6) % 7));
-    return Array.from({ length: 7 }, (_, i) => addDays(monday, i));
-  }
-
-  weekdayLabel(day: string): string {
-    return parseLocal(day).toLocaleDateString('en-GB', { weekday: 'short', day: '2-digit', month: 'short' });
-  }
-
-  /** Booked hours and whether the resource is off on a day. */
-  dayLoad(r: Resource, day: string): { hours: number; off: boolean } {
-    let hours = 0;
-    let off = false;
-    for (const b of r.bookings) {
-      if (b.start.slice(0, 10) !== day) continue;
-      if (b.kind === 'Unavailable') off = true;
-      else hours += (parseLocal(b.end).getTime() - parseLocal(b.start).getTime()) / 3_600_000;
-    }
-    return { hours: Math.round(hours * 10) / 10, off };
-  }
-
-  openDay(day: string): void {
-    this.scheduleDate = day;
-    this.tab = 'directory';
-    setTimeout(() => document.getElementById('res-schedule')?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
-  }
-
-  // ===== Job assignments =====
-
-  get assignments(): { r: Resource; b: Booking }[] {
-    return this.resources
-      .flatMap((r) => r.bookings.filter((b) => b.kind !== 'Unavailable').map((b) => ({ r, b })))
-      .sort((x, y) => x.b.start.localeCompare(y.b.start));
-  }
-
-  confirmBooking(b: Booking): void {
-    b.kind = 'Assigned';
-    this.showToast(`Booking for ${b.job} confirmed.`);
-  }
-
-  releaseBooking(r: Resource, b: Booking): void {
-    r.bookings = r.bookings.filter((x) => x.id !== b.id);
-    this.showToast(`${r.name} released from ${b.job} (${b.stage}).`);
-  }
-
-  // ===== Skills & certifications =====
-
-  certState(validUntil: string): 'Valid' | 'Expiring' | 'Expired' {
-    if (validUntil < this.today) return 'Expired';
-    return validUntil <= addDays(this.today, 30) ? 'Expiring' : 'Valid';
-  }
-
-  get certified(): Resource[] {
-    return this.filtered.filter((r) => r.skills.length || r.certifications.length);
-  }
-
-  // ===== Capacity =====
-
-  get typeSummary(): { type: ResourceType; count: number; avg: number; busy: number }[] {
-    return TYPES.map((type) => {
-      const list = this.resources.filter((r) => r.type === type);
-      return {
-        type, count: list.length,
-        avg: list.length ? Math.round(list.reduce((s, r) => s + r.utilization, 0) / list.length) : 0,
-        busy: list.filter((r) => ['Assigned', 'Reserved'].includes(this.statusOf(r))).length,
-      };
-    }).filter((t) => t.count);
-  }
-
-  get byUtilization(): Resource[] {
-    return [...this.filtered].sort((a, b) => b.utilization - a.utilization);
-  }
-
-  utilTone(u: number): string {
-    return u >= 85 ? 'high' : u >= 50 ? 'mid' : 'low';
-  }
-
-  // ===== Add / edit =====
-
-  openAdd(): void {
-    this.formError = '';
-    this.form = { code: null, name: '', type: 'Person', skills: '', capacity: DEFAULT_CAPACITY.Person, site: '', location: '', calendar: this.calendars[0], owner: '', linkedAsset: '' };
-  }
-
-  openEdit(r: Resource): void {
-    this.menuCode = null;
-    this.formError = '';
-    this.form = { code: r.code, name: r.name, type: r.type, skills: r.skills.join(', '), capacity: r.capacity, site: r.site, location: r.location, calendar: r.calendar, owner: r.owner, linkedAsset: r.linkedAsset?.tag ?? '' };
-  }
-
-  onFormType(type: ResourceType): void {
-    if (this.form && !this.form.code) this.form.capacity = DEFAULT_CAPACITY[type];
-  }
-
-  private newCode(type: ResourceType): string {
-    const prefix = CODE_PREFIX[type];
-    const max = Math.max(0, ...this.resources.filter((r) => r.code.startsWith(prefix + '-')).map((r) => Number(r.code.split('-')[1]) || 0));
-    return `${prefix}-${String(max + 1).padStart(3, '0')}`;
-  }
-
-  saveForm(): void {
-    const f = this.form;
-    if (!f) return;
-    if (!f.name.trim() || !f.site.trim() || !f.capacity.trim()) {
-      this.formError = 'Enter the resource name, capacity and site.';
-      return;
-    }
-    const asset = this.assetOptions.find((a) => a.tag === f.linkedAsset);
-    const values = {
-      name: f.name.trim(), type: f.type, skills: f.skills.split(',').map((s) => s.trim()).filter(Boolean), capacity: f.capacity.trim(),
-      site: f.site.trim(), location: f.location.trim(), calendar: f.calendar, owner: f.owner.trim(),
-      linkedAsset: asset ? { tag: asset.tag, name: asset.name } : null,
-    };
-    if (f.code) {
-      const r = this.resources.find((x) => x.code === f.code);
-      if (r) Object.assign(r, values);
-      this.showToast(`${values.name} updated.`);
-    } else {
-      const code = this.newCode(f.type);
-      this.resources.unshift({ code, ...values, readiness: [], certifications: [], utilization: 0, bookings: [], notes: '' });
-      this.selectedCode = code;
-      this.clearFilters();
-      this.showToast(`${values.name} added as ${code}.`);
-    }
-    this.form = null;
-  }
-
-  clearFilters(): void {
-    this.search = this.typeFilter = this.siteFilter = this.statusFilter = '';
-    this.page = 1;
-  }
-
-  // ===== Unavailable / delete =====
-
-  openUnavailable(r: Resource): void {
-    this.menuCode = null;
-    this.formError = '';
-    this.unavailableForm = { code: r.code, reason: r.type === 'Person' ? 'Leave' : 'Maintenance', date: this.today, start: '08:00', end: '17:00' };
-  }
-
-  saveUnavailable(): void {
-    const f = this.unavailableForm;
-    const r = this.resources.find((x) => x.code === f?.code);
-    if (!f || !r) return;
-    if (!f.reason.trim() || !f.date || f.end <= f.start) {
-      this.formError = 'Enter a reason and an end time after the start time.';
-      return;
-    }
-    const start = `${f.date}T${f.start}`;
-    const end = `${f.date}T${f.end}`;
-    const clashes = r.bookings.filter((b) => b.kind !== 'Unavailable' && overlaps(b.start, b.end, start, end)).length;
-    r.bookings.push({ id: this.nextBookingId(), job: '', stage: f.reason.trim(), start, end, kind: 'Unavailable' });
-    this.unavailableForm = null;
-    this.showToast(clashes ? `${r.name} marked unavailable. ${clashes} booking${clashes > 1 ? 's' : ''} now clash; reassign them.` : `${r.name} marked unavailable.`, clashes > 0);
-  }
-
-  /** Ends any unavailability covering now. */
-  makeAvailable(r: Resource): void {
-    this.menuCode = null;
-    const now = this.nowStamp;
-    r.bookings = r.bookings.filter((b) => !(b.kind === 'Unavailable' && b.start <= now && b.end > now));
-    this.showToast(`${r.name} is available again.`);
-  }
-
-  confirmDelete(): void {
-    const r = this.resources.find((x) => x.code === this.deleteCode);
-    if (!r) return;
-    const index = this.resources.indexOf(r);
-    this.resources.splice(index, 1);
-    if (this.selectedCode === r.code) this.selectedCode = this.resources[0]?.code ?? '';
-    this.deleteCode = null;
-    this.showToast(`${r.name} removed.`);
-  }
-
-  get deleting(): Resource | undefined {
-    return this.resources.find((r) => r.code === this.deleteCode);
-  }
-
-  // ===== Reassign / alternatives =====
-
-  /** Resources of the same type that are free for the whole time slot. */
-  alternatives(type: ResourceType, start: string, end: string, exclude: string): Resource[] {
-    return this.resources.filter((r) => r.type === type && r.code !== exclude && this.isFree(r, start, end));
-  }
-
-  openReassign(): void {
-    const r = this.selected;
-    const b = r && (this.currentBooking(r) ?? this.nextBooking(r));
-    if (!r || !b) {
-      this.showToast('This resource has no booking to reassign.');
-      return;
-    }
-    this.reassignBookingId = b.id;
-  }
-
-  get reassignBooking(): Booking | undefined {
-    return this.selected?.bookings.find((b) => b.id === this.reassignBookingId);
-  }
-
-  get reassignOptions(): Resource[] {
-    const r = this.selected;
-    const b = this.reassignBooking;
-    return r && b ? this.alternatives(r.type, b.start, b.end, r.code) : [];
-  }
-
-  reassignTo(target: Resource): void {
-    const from = this.selected;
-    const b = this.reassignBooking;
-    if (!from || !b) return;
-    from.bookings = from.bookings.filter((x) => x.id !== b.id);
-    target.bookings.push(b);
-    this.reassignBookingId = null;
-    this.showToast(`${b.job} (${b.stage}) moved from ${from.name} to ${target.name}.`);
-  }
-
-  get alternativeOptions(): Resource[] {
-    const req = this.alternativeFor;
-    const res = req && this.resources.find((r) => r.code === req.resource);
-    return req && res ? this.alternatives(res.type, req.start, req.end, res.code) : [];
-  }
-
-  bookAlternative(target: Resource): void {
-    const req = this.alternativeFor;
-    if (!req) return;
-    target.bookings.push({ id: this.nextBookingId(), job: req.job, stage: req.stage, start: req.start, end: req.end, kind: 'Reserved' });
-    req.status = 'Approved';
-    req.resource = target.code;
-    this.alternativeFor = null;
-    this.showToast(`${req.job} booked on ${target.name} at ${req.start.slice(11)}.`);
-  }
-
-  /** Approving a clashing request books it anyway; rejecting closes it. */
-  decide(approve: boolean): void {
-    const req = this.reviewing;
-    const res = req && this.resources.find((r) => r.code === req.resource);
-    if (!req || !res) return;
-    req.status = approve ? 'Approved' : 'Rejected';
-    if (approve) res.bookings.push({ id: this.nextBookingId(), job: req.job, stage: req.stage, start: req.start, end: req.end, kind: 'Reserved' });
-    this.reviewing = null;
-    this.showToast(approve ? `${req.job} approved on ${res.name} despite the clash.` : `${req.job} request rejected.`, approve);
-  }
-
-  resourceName(code: string): string {
-    return this.resources.find((r) => r.code === code)?.name ?? code;
-  }
-
-  // ===== Import =====
-
-  onImportFile(event: Event): void {
-    const input = event.target as HTMLInputElement;
-    const file = input.files?.[0];
-    input.value = '';
-    if (!file) return;
-    file.arrayBuffer().then((buffer) => {
-      try {
-        const book = XLSX.read(buffer, { type: 'array' });
-        const rows = XLSX.utils.sheet_to_json<Record<string, unknown>>(book.Sheets[book.SheetNames[0]], { defval: '' });
-        const get = (row: Record<string, unknown>, key: string) => {
-          const k = Object.keys(row).find((x) => x.toLowerCase().replace(/[^a-z]/g, '') === key);
-          return k ? String(row[k]).trim() : '';
-        };
-        let added = 0;
-        let skipped = 0;
-        for (const row of rows) {
-          const name = get(row, 'name') || get(row, 'resource') || get(row, 'resourcename');
-          const typeText = get(row, 'type') || get(row, 'resourcetype');
-          const type = TYPES.find((t) => t.toLowerCase() === typeText.toLowerCase());
-          if (!name || !type) {
-            skipped++;
-            continue;
-          }
-          this.resources.push({
-            code: this.newCode(type), name, type, skills: (get(row, 'skills') || get(row, 'skillscapability')).split(/[,;]/).map((s) => s.trim()).filter(Boolean),
-            capacity: get(row, 'capacity') || DEFAULT_CAPACITY[type], site: get(row, 'site'), location: get(row, 'location'),
-            calendar: get(row, 'calendar') || this.calendars[0], owner: get(row, 'owner'), linkedAsset: null,
-            readiness: [], certifications: [], utilization: 0, bookings: [], notes: '',
-          });
-          added++;
-        }
-        if (!added) {
-          this.importError = 'No rows could be imported. The sheet needs at least Name and Type columns (Person, Team, Equipment, Workstation or Tool).';
-          return;
-        }
-        this.importOpen = false;
-        this.showToast(`${added} resource${added > 1 ? 's' : ''} imported${skipped ? `, ${skipped} row${skipped > 1 ? 's' : ''} skipped` : ''}.`);
-      } catch {
-        this.importError = 'The file could not be read as a spreadsheet.';
-      }
+  get days(): { label: string; dow: string; state: DayState }[] {
+    const d = this.draft ?? this.open;
+    const [y, m, day] = SCHEDULE_START.split('-').map(Number);
+    return (d?.schedule ?? []).map((state, i) => {
+      const dt = new Date(y, m - 1, day + i);
+      return { label: `${dt.getDate()} ${MON[dt.getMonth()]}`, dow: DAY[dt.getDay()], state };
     });
   }
 
-  downloadImportTemplate(): void {
-    const sheet = XLSX.utils.aoa_to_sheet([
-      ['Name', 'Type', 'Skills', 'Capacity', 'Site', 'Location', 'Calendar', 'Owner'],
-    ]);
-    const book = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(book, sheet, 'Resources');
-    XLSX.writeFile(book, 'Resources_Import_Template.xlsx');
+  fmtDate(iso: string): string {
+    const [y, m, d] = iso.slice(0, 10).split('-').map(Number);
+    return `${String(d).padStart(2, '0')}-${MON[m - 1]}-${y}`;
   }
 
-  // ===== Misc =====
+  fmtStamp(s: string): string { return `${this.fmtDate(s)} ${s.slice(11, 16)}`; }
+  money(n: number): string { return `INR ${n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`; }
+  dailyCost(r: ResourceRecord): number { return r.hourlyRate * 8; }
+  allocationOf(r: ResourceRecord): Allocation[] { return r.allocations; }
 
-  showSchedule(): void {
-    this.tab = 'calendar';
+  // ===== Add =====
+  createOpen = false;
+  addDraft: ResourceRecord = blank();
+  showErrors = false;
+
+  openAdd(type: ResourceType): void {
+    this.addMenu = false;
+    this.addDraft = { ...blank(), type, category: type === 'Person' ? 'Technician' : type === 'Equipment' ? 'Material Handling' : type === 'Tool' ? 'Inspection Tool' : 'Production' };
+    this.showErrors = false;
+    this.createOpen = true;
   }
+
+  private nextCode(): string {
+    const n = Math.max(0, ...this.resources.map((r) => Number(r.code.replace(/\D/g, '')) || 0)) + 1;
+    return `RES-${String(n).padStart(3, '0')}`;
+  }
+
+  createResource(): void {
+    const d = this.addDraft;
+    this.showErrors = true;
+    if (!d.name.trim() || !d.role.trim()) return;
+    const created: ResourceRecord = { ...d, name: d.name.trim(), role: d.role.trim(), code: this.nextCode(), skills: [] };
+    this.resources = [...this.resources, created];
+    this.createOpen = false;
+    this.view_(created);
+    this.showToast(`${created.name} added as ${created.code}.`);
+  }
+
+  // ===== Export =====
+  exportCsv(): void {
+    const head = ['ID', 'Name', 'Type', 'Category', 'Role / Skill', 'Location', 'Availability', 'Utilization %', 'Status'];
+    const q = (v: string | number) => `"${String(v).replace(/"/g, '""')}"`;
+    const lines = this.filtered.map((r) => [r.code, r.name, r.type, r.category, r.role, r.location, r.availability, r.utilization, r.status].map(q).join(','));
+    const url = URL.createObjectURL(new Blob([[head.map(q).join(','), ...lines].join('\n')], { type: 'text/csv' }));
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'resources.csv';
+    a.click();
+    URL.revokeObjectURL(url);
+  }
+
+  stub(what: string): void { this.showToast(`${what} will be available once it is wired up.`); }
 
   @HostListener('document:click')
-  closeMenus(): void {
-    this.menuCode = null;
-  }
+  onDocClick(): void { this.addMenu = false; this.menu = ''; }
 
   @HostListener('document:keydown.escape')
-  onEscape(): void {
-    this.closeMenus();
-    this.form = this.unavailableForm = null;
-    this.reassignBookingId = this.deleteCode = null;
-    this.alternativeFor = this.reviewing = null;
-    this.importOpen = false;
-  }
+  onEscape(): void { this.createOpen = false; this.addMenu = false; this.menu = ''; }
 
   private showToast(message: string, error = false): void {
     this.toast = message;

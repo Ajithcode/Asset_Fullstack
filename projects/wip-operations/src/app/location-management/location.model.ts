@@ -1,51 +1,36 @@
-/** Operational locations (bays, cells, stores) that job orders move through. */
+/** Organizational locations (site > building > floor > zone) used by WIP operations. */
 
-export interface MovementControls {
-  /** Block a move when the destination is full. */
-  requireCapacity: boolean;
-  /** The current stage must be complete before the job leaves. */
-  requireStage: boolean;
-  /** The destination's code must be scanned (or typed) on arrival. */
-  scanQr: boolean;
-  /** Moves wait for a supervisor before they take effect. */
-  supervisorApproval: boolean;
-}
+export type LocationLevel = 'Site' | 'Building' | 'Floor' | 'Zone';
+export type LocationStatus = 'Active' | 'Inactive';
+export type Criticality = 'Low' | 'Medium' | 'High';
 
-export interface OpLocation {
+export interface LocationRecord {
   code: string;
   name: string;
-  type: string;
+  level: LocationLevel;
+  /** Code of the parent location ('' for a site). */
+  parent: string;
   site: string;
-  building: string;
-  floor: string;
-  zone: string;
-  /** Concurrent jobs. */
+  /** Facility type, e.g. Plant / Facility, Work Zone. */
+  type: string;
+  department: string;
+  totalAssets: number;
+  openJobs: number;
+  status: LocationStatus;
+  description: string;
+  /** Floor area in square metres. */
+  area: number;
+  /** Headcount capacity. */
   capacity: number;
-  supervisor: string;
-  shift: string;
-  status: 'Active' | 'Inactive';
-  /** Resource code of the workstation at this location ('' for none). */
-  workstation: string;
-  assets: string[];
-  /** Codes of the locations a job may move to next. */
-  next: string[];
-  controls: MovementControls;
-}
-
-export interface Occupancy {
-  job: string;
-  location: string;
-  stage: string;
-  /** Local date-time yyyy-MM-ddTHH:mm. */
-  arrival: string;
-}
-
-export interface Movement {
-  id: number;
-  job: string;
-  from: string;
-  to: string;
-  at: string;
-  by: string;
-  status: 'Completed' | 'Pending Approval' | 'Rejected';
+  layout: string;
+  environment: string;
+  criticality: Criticality;
+  operationHours: string;
+  allowJobExecution: boolean;
+  trackMaterial: boolean;
+  applicableInspection: boolean;
+  restricted: boolean;
+  activeJobs: number;
+  resources: number;
+  utilization: number;
 }

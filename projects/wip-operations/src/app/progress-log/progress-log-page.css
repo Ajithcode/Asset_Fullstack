@@ -1,0 +1,92 @@
+/* Progress Log page extras; base look comes from job-master.css and job-order-page.css */
+.ls--on-track { background: #d1fae5; color: #047857; }
+.ls--completed { background: #bbf7d0; color: #166534; }
+.ls--in-progress { background: #fef3c7; color: #92400e; }
+.ls--at-risk { background: #fed7aa; color: #c2410c; }
+.ls--delayed { background: #fecaca; color: #b91c1c; }
+.ls--pending { background: #e5e7eb; color: #4b5563; }
+
+.code .link { font-weight: 700; }
+.pbar--wide { flex: 1; }
+.pbar--wide .pbar-track { flex: 1; width: auto; }
+
+.pl-grid { display: grid; grid-template-columns: minmax(260px, 0.8fr) minmax(0, 2.6fr); gap: 14px; align-items: stretch; }
+.pl-details { height: 100%; box-sizing: border-box; }
+.pl-right { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.pl-row { display: grid; gap: 14px; }
+.pl-row--top { grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr); }
+.pl-row--bottom { grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr) minmax(0, 0.9fr); }
+.pl-row > .panel { box-sizing: border-box; min-width: 0; }
+
+.field-ro { display: flex; align-items: center; gap: 8px; min-height: 30px; padding: 3px 10px; border: 1px solid var(--jm-border); border-radius: 8px; background: #fafafa; }
+.field-ro lucide-icon { color: var(--jm-accent); flex: none; }
+.pl-details .kv { align-items: center; }
+
+.pl-overall { display: flex; align-items: center; gap: 18px; flex-wrap: wrap; }
+.ring-wrap--sm { width: 120px; margin: 0; flex: none; }
+.ring-wrap--sm .jo-ring { width: 120px; height: 120px; }
+.ring-wrap--sm .ring-text strong { font-size: 22px; }
+.pl-overall .sum { flex: 1; min-width: 150px; }
+.sum-total { font-weight: 700; justify-content: space-between; padding-left: 28px; }
+.si--now { border-color: var(--jm-accent); background: radial-gradient(circle, var(--jm-accent) 40%, #fff 45%); }
+
+.steps--stage { padding-top: 10px; }
+.steps--stage li { gap: 4px; }
+.steps--stage .step-name { font-weight: 600; font-size: 13px; }
+.steps--stage small { font-size: 12.5px; color: #374151; font-weight: 600; }
+.dot-core { width: 10px; height: 10px; border-radius: 50%; background: #fff; }
+.steps--stage .step--now .dot-core { background: #fff; }
+
+.mini-table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+.mini-table th { padding: 4px 6px; text-align: left; font-size: 12px; color: #374151; border-bottom: 1px solid var(--jm-border); }
+.mini-table td { padding: 7px 6px; vertical-align: middle; border-bottom: 1px solid #f1f1f5; }
+.mini-table tr:last-child td { border-bottom: 0; }
+.mini-table--lg { font-size: 13.5px; }
+.pc { display: inline-block; min-width: 46px; padding: 3px 8px; border-radius: 6px; text-align: center; font-weight: 700; }
+.pc--done { background: #bbf7d0; color: #166534; }
+.pc--mid { background: #fde68a; color: #92400e; }
+.pc--low { background: #fecaca; color: #b91c1c; }
+.by { display: inline-grid; place-items: center; width: 28px; height: 22px; border: 1px solid var(--jm-border); border-radius: 6px; font-weight: 700; font-size: 11.5px; }
+
+.trend { width: 100%; height: auto; display: block; }
+.trend .grid { stroke: #e5e7eb; stroke-width: 1; }
+.trend .axis { font-size: 8px; fill: #6b7280; }
+.trend .area { fill: #ede9fe; opacity: 0.8; }
+.trend .line { fill: none; stroke: var(--jm-accent); stroke-width: 2; stroke-linejoin: round; }
+.trend .pt { fill: #fff; stroke: var(--jm-accent); stroke-width: 1.5; }
+.trend .tip { font-size: 10px; font-weight: 700; fill: var(--jm-text); }
+
+.evidence { display: grid; grid-template-columns: repeat(auto-fill, minmax(74px, 1fr)); gap: 8px; }
+.evidence--wide { grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); }
+.ev { margin: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; aspect-ratio: 1; padding: 6px; border-radius: 8px; background: linear-gradient(135deg, #4b5563, #9ca3af); color: #fff; overflow: hidden; text-align: center; }
+.ev figcaption { font-size: 10px; line-height: 1.2; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ev--add { border: 1px dashed var(--jm-accent-border); background: #faf8ff; color: var(--jm-accent); font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; }
+
+.stage-list, .hist { margin: 0; padding: 0; list-style: none; }
+.stage-list li { display: flex; align-items: center; gap: 16px; padding: 10px 0; border-bottom: 1px solid var(--jm-border); }
+.stage-list li:last-child { border-bottom: 0; }
+.stage-name { width: 140px; font-weight: 600; }
+.hist li { padding: 8px 0; border-bottom: 1px solid var(--jm-border); font-size: 13.5px; }
+
+@media (max-width: 1300px) { .pl-row--bottom { grid-template-columns: 1fr 1fr; } .pl-row--bottom > .panel:first-child { grid-column: 1 / -1; } }
+@media (max-width: 1000px) { .pl-grid, .pl-row--top { grid-template-columns: 1fr; } }
+@media (max-width: 600px) { .pl-row--bottom { grid-template-columns: 1fr; } }
+
+/* Header: Add Progress always pinned top right; KPI tiles wrap among themselves */
+.jm-head.pl-head { flex-wrap: nowrap; align-items: flex-start; }
+.pl-head > .jm-head-icon { order: 0; flex: none; }
+.pl-head > .grow { order: 1; flex: 1 1 200px; min-width: 200px; }
+.pl-head > .pl-kpis { order: 2; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 10px; flex: 0 1 auto; min-width: 0; }
+.pl-head > .btn-primary { order: 3; flex: none; margin-left: auto; align-self: flex-start; white-space: nowrap; margin-top: 15px; }
+@media (max-width: 900px) { .jm-head.pl-head { flex-wrap: wrap; } .pl-head > .pl-kpis { order: 4; flex: 1 1 100%; justify-content: flex-start; } }
+
+/*
+ * Header: icon, title and Add Progress on the first line; the five figure cards in their own full-width row of
+ * equal cards underneath (they wrapped 3 + 2 beside a squeezed title before).
+ */
+.jm-head.pl-head { flex-wrap: wrap; align-items: center; row-gap: 14px; }
+.pl-head > .grow { flex: 1 1 280px; min-width: 0; }
+.pl-head h1 { white-space: nowrap; }
+.pl-head > .btn-primary { order: 2; margin-top: 0; align-self: center; }
+.pl-head > .pl-kpis { order: 3; flex: 1 1 100%; display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; justify-content: stretch; }
+.pl-head > .pl-kpis .kpi { min-width: 0; }

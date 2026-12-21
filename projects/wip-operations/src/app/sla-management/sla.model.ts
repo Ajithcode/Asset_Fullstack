@@ -1,94 +1,53 @@
-/** SLA policies, live timers and their history.  */
-export type SlaScope = 'Job' | 'Stage' | 'Task' | 'Issue';
-export type PolicyStatus = 'Active' | 'Draft' | 'Inactive';
-export type TimerState = 'Within Target' | 'At Risk' | 'Breached' | 'Paused';
+/** Service level agreements for jobs, maintenance, inspection and operations. */
 
-export interface EscalationStep {
-  /** "pct" = percent of the completion target elapsed; "overdue" = minutes past due. */
-  trigger: 'pct' | 'overdue';
-  value: number;
-  action: string;
-}
+export type SlaType = 'Maintenance' | 'Inspection' | 'Operations' | 'Service Request';
+export type SlaPriority = 'Low' | 'Medium' | 'High' | 'Critical';
+export type SlaStatus = 'Active' | 'Inactive';
+export type ApplicableFor = 'Breakdown (Unplanned)' | 'Preventive' | 'Inspection';
 
-export interface SlaPolicy {
-  id: string;
-  name: string;
-  scope: SlaScope;
-  appliesTo: string;
-  priority: string;
-  responseMin: number;
-  completionMin: number;
-  calendar: string;
-  timeZone: string;
-  status: PolicyStatus;
-  version: number;
-  startEvent: string;
-  stopEvent: string;
-  pauseStates: string;
-  resumeEvent: string;
-  pauseRequiresApproval: boolean;
-  excludeNonWorking: boolean;
-  warningPct: number;
-  escalationMatrix: string;
-  channels: string;
-  ladder: EscalationStep[];
-}
-
-export interface WorkCalendar {
-  name: string;
-  /** Short name used in the policy table. */
-  label: string;
-  /** 0 = Sunday ... 6 = Saturday. */
-  days: number[];
-  start: string;
-  end: string;
-  holidays: string[];
-  note: string;
-}
-
-export interface SlaTimer {
-  id: string;
-  job: string;
-  stage: string;
-  policyId: string;
-  owner: string;
-  /** Local time the clock started, "YYYY-MM-DDTHH:mm". */
-  start: string;
+export interface SlaRule {
+  stage: 'Response Time' | 'Acknowledgement' | 'Resolution Time' | 'Closure Time';
+  /** Target in minutes. */
   targetMin: number;
-  /** Approved pause time already taken off the clock. */
-  pausedMin: number;
-  paused: boolean;
-  /** When the current pause started (empty when running). */
-  pausedAt: string;
-  pauseReason: string;
-  /** Shown on the monitoring card. */
-  watch: boolean;
-  breachReason: string;
+  measureFrom: string;
+  businessHours: string;
 }
 
 export interface SlaEscalation {
-  at: string;
-  job: string;
-  stage: string;
-  policyId: string;
-  step: string;
-  notified: string;
-  channel: string;
-  acknowledged: string;
+  level: number;
+  /** Minutes the SLA may stay unmet before this level fires. */
+  afterMin: number;
+  escalateTo: string;
+  email: boolean;
+  push: boolean;
 }
 
-export interface CompletedSla {
-  policyId: string;
-  job: string;
-  targetMin: number;
-  actualMin: number;
-  completedAt: string;
-}
-
-export interface PolicyVersion {
-  policyId: string;
-  version: number;
-  at: string;
-  by: string;
-  note: string;
+export interface SlaRecord {
+  code: string;
+  name: string;
+  type: SlaType;
+  category: string;
+  /** Short scope shown in the table, e.g. "All Equipment". */
+  applicableTo: string;
+  priority: SlaPriority;
+  /** Response / resolution targets in minutes, shown in the table. */
+  responseMin: number;
+  resolutionMin: number;
+  /** Month-to-date compliance, percent. */
+  compliance: number;
+  status: SlaStatus;
+  owner: string;
+  description: string;
+  /** Contract end date yyyy-MM-dd; drives "expiring in 30 days". */
+  validUntil: string;
+  rules: SlaRule[];
+  assetTypes: string[];
+  locations: string[];
+  departments: string[];
+  applicableFor: ApplicableFor[];
+  escalations: SlaEscalation[];
+  totalTickets: number;
+  breached: number;
+  avgResponseMin: number;
+  avgResolutionMin: number;
 }
