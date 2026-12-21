@@ -69,6 +69,12 @@ public sealed class InventoryHarness
     public required ReorderSettingsRepository ReorderSettings { get; init; }
     public required PurchaseRequestRepository PurchaseRequests { get; init; }
     public required SupplierRecordRepository Suppliers { get; init; }
+    public required UnitCostEntryRepository CostHistory { get; init; }
+    public required MaterialRequestRepository MaterialRequests { get; init; }
+
+    public WoWipIntegration Integration => new(MaterialRequests, Items, Balances, Transactions, Reservations, Ledger, Numbers, Log);
+
+    public UnitCosts UnitCosts => new(Items, CostHistory, Balances, Transactions, Log);
     public ReorderLevels Reorder => new(ReorderLevels, ReorderSettings, PurchaseRequests, Items, Warehouses, Bins, Balances, Transactions, Numbers, Log);
 
     public StockDocuments StockDocuments => new(Documents, Warehouses, Stores, Bins, Balances, Reservations, Items, Ledger, Numbers);
@@ -96,6 +102,8 @@ public sealed class InventoryHarness
         var reorderLevels = new ReorderLevelRepository(database);
         var reorderSettings = new ReorderSettingsRepository(database);
         var purchaseRequests = new PurchaseRequestRepository(database);
+        var costHistory = new UnitCostEntryRepository(database);
+        var materialRequests = new MaterialRequestRepository(database);
         var items = new InventoryItemRepository(database);
         var balances = new StockBalanceRepository(database);
         var transactions = new StockTransactionRepository(database);
@@ -106,7 +114,7 @@ public sealed class InventoryHarness
         var attributes = new ItemAttributeDefinitionRepository(database);
         var groups = new ItemGroupRepository(database);
 
-        IMongoIndexConfigurator[] indexed = [warehouses, stores, documents, batchRepository, serialRepository, expiryRepository, expirySettings, reorderLevels, reorderSettings, purchaseRequests, bins, items, balances, transactions, reservations, categories, units, attributes, groups];
+        IMongoIndexConfigurator[] indexed = [warehouses, stores, documents, batchRepository, serialRepository, expiryRepository, expirySettings, reorderLevels, reorderSettings, purchaseRequests, costHistory, materialRequests, bins, items, balances, transactions, reservations, categories, units, attributes, groups];
         foreach (var repository in indexed) await repository.CreateIndexesAsync();
 
         // Collections must exist before a transaction writes to them on older servers.
@@ -130,6 +138,8 @@ public sealed class InventoryHarness
             ReorderSettings = reorderSettings,
             PurchaseRequests = purchaseRequests,
             Suppliers = new SupplierRecordRepository(database),
+            CostHistory = costHistory,
+            MaterialRequests = materialRequests,
             Items = items,
             Balances = balances,
             Transactions = transactions,

@@ -236,3 +236,32 @@ public sealed class SupplierRecordRepository(IMongoDatabase database)
 {
     public Task CreateIndexesAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
 }
+
+public interface IUnitCostEntryRepository : IInventoryRepository<UnitCostEntry>;
+
+public sealed class UnitCostEntryRepository(IMongoDatabase database)
+    : InventoryRepository<UnitCostEntry>(database.GetCollection<UnitCostEntry>(CollectionName)), IUnitCostEntryRepository, IMongoIndexConfigurator
+{
+    public const string CollectionName = "inventory_unit_cost_history";
+
+    public Task CreateIndexesAsync(CancellationToken cancellationToken = default) =>
+        Collection.Indexes.CreateOneAsync(Index("ix_inventory_unit_cost_item", Builders<UnitCostEntry>.IndexKeys.Ascending(x => x.ItemId)
+            .Descending(x => x.EffectiveDate)), cancellationToken: cancellationToken);
+}
+
+public interface IMaterialRequestRepository : IInventoryRepository<MaterialRequest>;
+
+public sealed class MaterialRequestRepository(IMongoDatabase database)
+    : InventoryRepository<MaterialRequest>(database.GetCollection<MaterialRequest>(CollectionName)), IMaterialRequestRepository, IMongoIndexConfigurator
+{
+    public const string CollectionName = "inventory_material_requests";
+
+    public Task CreateIndexesAsync(CancellationToken cancellationToken = default) =>
+        Collection.Indexes.CreateManyAsync(
+        [
+            Index("ux_inventory_mr_number", Builders<MaterialRequest>.IndexKeys.Ascending(x => x.ClientId).Ascending(x => x.RequestNumber), unique: true),
+            Index("ix_inventory_mr_source", Builders<MaterialRequest>.IndexKeys.Ascending(x => x.ClientId).Ascending(x => x.Source).Ascending(x => x.RequestStatus)),
+            Index("ux_inventory_mr_external", Builders<MaterialRequest>.IndexKeys.Ascending(x => x.ClientId).Ascending(x => x.Source).Ascending(x => x.ExternalReference),
+                unique: true, partial: Builders<MaterialRequest>.Filter.Type(x => x.ExternalReference, MongoDB.Bson.BsonType.String)),
+        ], cancellationToken);
+}

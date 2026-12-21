@@ -189,6 +189,7 @@ public sealed class StockLedger(
             Supplier = InventoryActor.Clean(request.Supplier),
             Reason = InventoryActor.Clean(request.Reason),
             Remarks = InventoryActor.Clean(request.Remarks),
+            PostedBy = InventoryActor.Clean(request.PostedBy),
             ClientId = clientId,
             TenantId = actor.TenantId,
             CreatedBy = actor.UserName,

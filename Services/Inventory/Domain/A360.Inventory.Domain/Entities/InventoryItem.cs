@@ -57,6 +57,14 @@ public class InventoryItem : BaseEntity
     [BsonElement("currency")]
     public string? Currency { get; set; }
 
+    /// <summary>Weighted Average, FIFO or LIFO (<see cref="ValuationMethods"/>); null means Weighted Average.</summary>
+    [BsonElement("valuation_method")]
+    public string? ValuationMethod { get; set; }
+
+    /// <summary>When the unit cost was last set on the Unit Cost screen.</summary>
+    [BsonElement("cost_updated_at")]
+    public DateTime? CostUpdatedAt { get; set; }
+
     /// <summary>Total stock (all warehouses) at or below which the item should be reordered.</summary>
     [BsonElement("reorder_level")]
     public double ReorderLevel { get; set; }

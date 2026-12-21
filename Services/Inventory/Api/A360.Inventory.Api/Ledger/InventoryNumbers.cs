@@ -72,6 +72,14 @@ public sealed class InventoryNumbers(INumberingService numbering)
     public Task<string> PurchaseRequestAsync(string? clientId, CancellationToken cancellationToken) =>
         numbering.NextAsync(Module, "Purchase Request", new NumberingDefault("inventory_purchase_request", n => $"PR-{n:D6}"), clientId, cancellationToken);
 
+    /// <summary>A material request number: MR-WO-0001 for work orders, MR-WIP-0001 for WIP jobs.</summary>
+    public Task<string> MaterialRequestAsync(string source, string? clientId, CancellationToken cancellationToken)
+    {
+        var prefix = source == IntegrationSources.Wip ? "MR-WIP" : "MR-WO";
+        return numbering.NextAsync(Module, $"{source} Material Request", new NumberingDefault($"inventory_{prefix.ToLowerInvariant().Replace('-', '_')}", n => $"{prefix}-{n:D4}"),
+            clientId, cancellationToken);
+    }
+
     private Task<string> NextAsync(string recordType, string prefix, string? clientId, CancellationToken cancellationToken)
     {
         var year = DateTime.UtcNow.Year;

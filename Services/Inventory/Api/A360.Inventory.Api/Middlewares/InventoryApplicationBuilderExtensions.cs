@@ -34,6 +34,8 @@ public static class InventoryApplicationBuilderExtensions
         app.MapExpiryManagementEndpoints();
         app.MapReorderLevelEndpoints();
         app.MapSupplierEndpoints();
+        app.MapUnitCostEndpoints();
+        app.MapWoWipIntegrationEndpoints();
         app.MapStockEndpoints();
         app.MapTransactionEndpoints();
         app.MapReservationEndpoints();

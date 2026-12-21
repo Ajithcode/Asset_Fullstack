@@ -77,4 +77,13 @@ internal static class EndpointSupport
 
         return bin is null ? (null, null, Problem(400, $"Bin {key} not found in {warehouse.Code}.")) : (warehouse, bin, null);
     }
+
+    /// <summary>A CSV cell: quoted when needed; text a spreadsheet would run as a formula (=, +, -, @) gets an apostrophe.</summary>
+    public static string CsvCell(string? value)
+    {
+        if (value is null) return string.Empty;
+        var formula = value.Length > 0 && value[0] is '=' or '+' or '-' or '@'
+            && !double.TryParse(value, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out _);
+        return formula || value.IndexOfAny([',', '"', '\r', '\n']) >= 0 ? $"\"{(formula ? "'" : "")}{value.Replace("\"", "\"\"")}\"" : value;
+    }
 }

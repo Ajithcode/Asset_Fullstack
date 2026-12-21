@@ -31,7 +31,8 @@ public sealed record PostStockTransactionRequest(
     string? Reason,
     string? Remarks,
     DateTime? TransactionDate,
-    string? ClientId);
+    string? ClientId,
+    string? PostedBy = null);
 
 public sealed record ReverseTransactionRequest(string? Reason);
 

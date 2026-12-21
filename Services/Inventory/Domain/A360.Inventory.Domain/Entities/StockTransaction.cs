@@ -99,6 +99,10 @@ public class StockTransaction : BaseEntity
     [BsonElement("remarks")]
     public string? Remarks { get; set; }
 
+    /// <summary>Who used or took the material: a technician, or a WIP work cell (e.g. "Line 3 – Assembly").</summary>
+    [BsonElement("posted_by")]
+    public string? PostedBy { get; set; }
+
     /// <summary>On-hand quantity of the source balance right after posting.</summary>
     [BsonElement("balance_after")]
     public double? BalanceAfter { get; set; }
