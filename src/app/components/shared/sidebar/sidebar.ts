@@ -25,7 +25,7 @@ import {
   Database,
   Lock
 } from 'lucide-angular';
-import { BLOCK_UNLICENSED_MODULES, isModuleLicensed } from '../../../licence/licence.config';
+import { isModuleLicensed, isPageLicensed } from '../../../licence/licence.config';
 import { subMenuIcon } from './sub-menu-icons';
 import { ADMINISTRATION_BASE_PATH, ADMINISTRATION_MENU, AccessService, MASTER_DATA_BASE_PATH, isCreatePath, MASTER_DATA_MENU, REPORTS_ANALYTICS_BASE_PATH, REPORTS_ANALYTICS_MENU, FINANCIAL_BASE_PATH, FINANCIAL_MENU, MAINTENANCE_BASE_PATH, MAINTENANCE_MENU, INVENTORY_BASE_PATH, INVENTORY_MENU, PLATFORM_SERVICES_BASE_PATH, PLATFORM_SERVICES_MENU, AUDIT_COMPLIANCE_BASE_PATH, AUDIT_COMPLIANCE_MENU } from 'shared-ui';
 
@@ -150,17 +150,22 @@ export class Sidebar {
             ? { ...item, children: item.children.filter((child) => !isCreatePath(child.path)) }
             : item
         )
-        // Unlicensed modules are only marked (lock badge) when they are blocked: clicking then opens the lock page (the
-        // module path) as well as expanding the submenu. In the static demo they are not blocked, so they show and work
-        // like any other item, with no lock badge.
-        .map((item) =>
-          isModuleLicensed(item.label) || !BLOCK_UNLICENSED_MODULES
-            ? item
-            : { ...item, locked: true, hasPage: true, landing: undefined }
-        );
+        // Modules (and single pages) this site has switched off in its config.json are not shown at all; their URLs open the
+        // "Module not activated" page (licence.guard.ts)
+        .filter((item) => isModuleLicensed(item.label))
+        .map((item) => this.withoutSwitchedOffPages(item, item.path));
       this.publishPages(this.menu);
     }
     return this.menu;
+  }
+
+  /** The item without the pages the site's config switched off (matched by their path below the module's path). */
+  private withoutSwitchedOffPages(item: NavItem, modulePath: string, module = item.label): NavItem {
+    if (!item.children) return item;
+    const children = item.children
+      .filter((c) => !c.path || isPageLicensed(module, c.path.replace(modulePath, '').replace(/^\/+/, '')))
+      .map((c) => this.withoutSwitchedOffPages(c, modulePath, module));
+    return children.length === item.children.length && children.every((c, i) => c === item.children![i]) ? item : { ...item, children };
   }
 
   /** Every page of the menu, flattened for the topbar search. */
