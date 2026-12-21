@@ -8,6 +8,9 @@ namespace A360.Media.Api.Endpoints;
 
 public static class MediaEndpoints
 {
+    /// <summary>100 MB file plus room for the multipart envelope.</summary>
+    private const long MaxUploadRequestBytes = 105L * 1024 * 1024;
+
     public static RouteGroupBuilder MapMediaEndpoints(
         this IEndpointRouteBuilder routes)
     {
@@ -16,7 +19,9 @@ public static class MediaEndpoints
 
         group.MapPost("/upload", UploadAsync)
             .WithName("UploadMedia")
-            .DisableAntiforgery();
+            .DisableAntiforgery()
+            // Evidence videos may be up to 100 MB (Kestrel's default request limit is about 28.6 MB).
+            .WithMetadata(new RequestSizeLimitAttribute(MaxUploadRequestBytes), new RequestFormLimitsAttribute { MultipartBodyLengthLimit = MaxUploadRequestBytes });
 
         return group;
     }
