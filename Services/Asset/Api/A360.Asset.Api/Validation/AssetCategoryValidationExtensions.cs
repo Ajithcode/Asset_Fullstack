@@ -10,13 +10,76 @@ public static class AssetCategoryValidationExtensions
 
     public static Dictionary<string, string[]> Validate(this CreateAssetCategoryRequest request)
     {
-        return ValidateFields(request.Name, request.Code, request.Description, request.Status);
+        return ValidateDetails(ValidateFields(request.Name, request.Code, request.Description, request.Status), request.Details);
     }
 
     public static Dictionary<string, string[]> Validate(this UpdateAssetCategoryRequest request)
     {
-        return ValidateFields(request.Name, request.Code, request.Description, request.Status);
+        return ValidateDetails(ValidateFields(request.Name, request.Code, request.Description, request.Status), request.Details);
     }
+
+    public static Dictionary<string, string[]> Validate(this DuplicateAssetCategoryRequest request)
+    {
+        var errors = new Dictionary<string, string[]>();
+
+        if (request.Name?.Trim().Length > NameMaxLength)
+        {
+            errors["Name"] = [$"Name cannot be longer than {NameMaxLength} characters"];
+        }
+
+        if (request.Code?.Trim().Length > CodeMaxLength)
+        {
+            errors["Code"] = [$"Code cannot be longer than {CodeMaxLength} characters"];
+        }
+
+        return errors;
+    }
+
+    // Only Master Data sends details (the Assets page does not), and its form marks Asset Type as required.
+    private static Dictionary<string, string[]> ValidateDetails(Dictionary<string, string[]> errors, AssetCategoryDetailsDto? details)
+    {
+        if (details is null)
+        {
+            return errors;
+        }
+
+        if (string.IsNullOrWhiteSpace(details.AssetType))
+        {
+            errors["Details.AssetType"] = ["Asset Type is required"];
+        }
+
+        if (!string.IsNullOrWhiteSpace(details.Color) && !HexColor.IsMatch(details.Color.Trim()))
+        {
+            errors["Details.Color"] = ["Icon Color must be a hex color such as #1D4ED8"];
+        }
+
+        if (details.UsefulLifeYears is < 0)
+        {
+            errors["Details.UsefulLifeYears"] = ["Useful life cannot be negative"];
+        }
+
+        var subcategories = details.Subcategories ?? [];
+        if (subcategories.Any(sub => string.IsNullOrWhiteSpace(sub.Name) && !string.IsNullOrWhiteSpace(sub.Code)))
+        {
+            errors["Details.Subcategories"] = ["Every subcategory needs a name"];
+        }
+        else
+        {
+            var duplicateCode = subcategories
+                .Where(sub => !string.IsNullOrWhiteSpace(sub.Code))
+                .GroupBy(sub => sub.Code!.Trim(), StringComparer.OrdinalIgnoreCase)
+                .FirstOrDefault(group => group.Count() > 1);
+            if (duplicateCode is not null)
+            {
+                errors["Details.Subcategories"] = [$"Subcategory code '{duplicateCode.Key}' is used more than once"];
+            }
+        }
+
+        return errors;
+    }
+
+    private static readonly System.Text.RegularExpressions.Regex HexColor =
+        new("^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$", System.Text.RegularExpressions.RegexOptions.Compiled);
 
     public static Dictionary<string, string[]> Validate(this CreateAssetCategoryCustomFieldRequest request)
     {

@@ -79,10 +79,16 @@ public sealed record AssetCategoryResponse(
     DateTime? UpdatedAt,
     string? ClientId,
     string? TenantId,
-    AssetCategoryDetailsDto? Details)
+    AssetCategoryDetailsDto? Details,
+    int SubcategoryCount = 0,
+    long AssetCount = 0)
 {
     /// <param name="categoriesById">All categories, to resolve the parent's name and the inherited fields and attributes.</param>
-    public static AssetCategoryResponse FromEntity(AssetCategory category, IReadOnlyDictionary<string, AssetCategory> categoriesById)
+    /// <param name="assetCountsByName">Registered assets per category name (assets store the category by name); null leaves AssetCount at 0.</param>
+    public static AssetCategoryResponse FromEntity(
+        AssetCategory category,
+        IReadOnlyDictionary<string, AssetCategory> categoriesById,
+        IReadOnlyDictionary<string, long>? assetCountsByName = null)
     {
         // Ancestors first (top-level down), then the category itself, so inherited items are listed before its own.
         var lineage = AssetCategoryLineage.SelfAndAncestors(category, categoriesById).Reverse().ToList();
@@ -108,9 +114,45 @@ public sealed record AssetCategoryResponse(
             category.UpdatedAt,
             category.ClientId,
             category.TenantId,
-            AssetCategoryDetailsDto.FromEntity(category.Details));
+            AssetCategoryDetailsDto.FromEntity(category.Details),
+            AssetCategoryCounts.Subcategories(category, categoriesById),
+            assetCountsByName?.GetValueOrDefault(category.Name) ?? 0);
     }
 }
+
+public static class AssetCategoryCounts
+{
+    /// <summary>
+    /// The Subcategories column: sub-categories listed on the Master Data page plus child categories made on the
+    /// Assets page, counting a name once when it is in both.
+    /// </summary>
+    public static int Subcategories(AssetCategory category, IReadOnlyDictionary<string, AssetCategory> categoriesById)
+    {
+        var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var sub in category.Details?.Subcategories ?? [])
+        {
+            names.Add(string.IsNullOrWhiteSpace(sub.Name) ? sub.Code : sub.Name);
+        }
+
+        foreach (var child in categoriesById.Values.Where(child => child.ParentCategoryId == category.Id))
+        {
+            names.Add(child.Name);
+        }
+
+        return names.Count;
+    }
+}
+
+/// <summary>The cards above the Asset Category / Subcategory list.</summary>
+public sealed record AssetCategorySummaryResponse(
+    int TotalCategories,
+    int TotalSubcategories,
+    long AssetsLinked,
+    int ActiveCategories,
+    int InactiveCategories);
+
+/// <summary>Duplicate: the copy's name and code; when left out they become "Copy of …" and "…-COPY" (numbered if taken).</summary>
+public sealed record DuplicateAssetCategoryRequest(string? Name, string? Code);
 
 public static class ActiveInactiveStatuses
 {

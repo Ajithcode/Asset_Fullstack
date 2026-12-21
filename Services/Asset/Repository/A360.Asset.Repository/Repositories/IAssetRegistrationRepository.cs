@@ -45,6 +45,9 @@ public interface IAssetRegistrationRepository : IMongoRepository<AssetRegistrati
     Task<IReadOnlyCollection<AssetRegistration>> FindForExportAsync(AssetExportQuery query, int limit, CancellationToken cancellationToken = default);
 
     Task<long> CountForExportAsync(AssetExportQuery query, CancellationToken cancellationToken = default);
+
+    /// <summary>Registered (not deleted) assets per category name, keyed ignoring case; assets without a category are left out.</summary>
+    Task<IReadOnlyDictionary<string, long>> CountByCategoryAsync(CancellationToken cancellationToken = default);
 }
 
 /// <summary>Filters of the Export Assets panel. Empty values mean "all"; names are matched exactly, as in the asset list filters.</summary>

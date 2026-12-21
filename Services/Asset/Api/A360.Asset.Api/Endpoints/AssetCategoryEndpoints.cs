@@ -20,10 +20,13 @@ public static class AssetCategoryEndpoints
         var group = routes.MapGroup("/api/asset-categories").WithTags("Asset Categories");
 
         group.MapGet("", GetAssetCategoriesAsync).WithName("GetAssetCategories");
+        group.MapGet("/summary", GetAssetCategorySummaryAsync).WithName("GetAssetCategorySummary");
+        group.MapGet("/asset-types", GetAssetTypeOptionsAsync).WithName("GetAssetCategoryAssetTypeOptions");
         group.MapGet("/{id}", GetAssetCategoryByIdAsync).WithName("GetAssetCategoryById");
         group.MapPost("", CreateAssetCategoryAsync).WithName("CreateAssetCategory");
         group.MapPut("/{id}", UpdateAssetCategoryAsync).WithName("UpdateAssetCategory");
         group.MapDelete("/{id}", DeleteAssetCategoryAsync).WithName("DeleteAssetCategory");
+        group.MapPost("/{id}/duplicate", DuplicateAssetCategoryAsync).WithName("DuplicateAssetCategory");
 
         // Custom fields and attributes are defined on a category and inherited by its sub-categories.
         group.MapPost("/{id}/custom-fields", CreateCustomFieldAsync).WithName("CreateAssetCategoryCustomField");
@@ -36,12 +39,15 @@ public static class AssetCategoryEndpoints
 
     private static async Task<IResult> GetAssetCategoriesAsync(
         IAssetCategoryRepository repository,
+        IAssetRegistrationRepository assetRepository,
         CancellationToken cancellationToken,
         string? search = null,
         string? status = null,
-        string? parentCategoryId = null)
+        string? parentCategoryId = null,
+        string? assetType = null)
     {
         var categoriesById = await GetCategoriesByIdAsync(repository, cancellationToken);
+        var assetCounts = await assetRepository.CountByCategoryAsync(cancellationToken);
 
         var filtered = categoriesById.Values.AsEnumerable();
 
@@ -50,7 +56,13 @@ public static class AssetCategoryEndpoints
             var term = search.Trim();
             filtered = filtered.Where(category =>
                 category.Name.Contains(term, StringComparison.OrdinalIgnoreCase)
-                || category.Code.Contains(term, StringComparison.OrdinalIgnoreCase));
+                || category.Code.Contains(term, StringComparison.OrdinalIgnoreCase)
+                || (category.Description?.Contains(term, StringComparison.OrdinalIgnoreCase) ?? false));
+        }
+
+        if (!string.IsNullOrWhiteSpace(assetType))
+        {
+            filtered = filtered.Where(category => string.Equals(category.Details?.AssetType, assetType.Trim(), StringComparison.OrdinalIgnoreCase));
         }
 
         if (!string.IsNullOrWhiteSpace(status))
@@ -69,8 +81,151 @@ public static class AssetCategoryEndpoints
 
         return Results.Ok(filtered
             .OrderBy(category => category.Name, StringComparer.OrdinalIgnoreCase)
-            .Select(category => AssetCategoryResponse.FromEntity(category, categoriesById))
+            .Select(category => AssetCategoryResponse.FromEntity(category, categoriesById, assetCounts))
             .ToList());
+    }
+
+    // The cards above the list. Categories are the top-level ones (the rows of the list); their sub-categories
+    // are counted as the Subcategories column counts them.
+    private static async Task<IResult> GetAssetCategorySummaryAsync(
+        IAssetCategoryRepository repository,
+        IAssetRegistrationRepository assetRepository,
+        CancellationToken cancellationToken)
+    {
+        var categoriesById = await GetCategoriesByIdAsync(repository, cancellationToken);
+        var assetCounts = await assetRepository.CountByCategoryAsync(cancellationToken);
+
+        var topLevel = categoriesById.Values
+            .Where(category => category.ParentCategoryId is null || !categoriesById.ContainsKey(category.ParentCategoryId))
+            .ToList();
+
+        var active = topLevel.Count(category => string.Equals(category.Status, ActiveInactiveStatuses.Active, StringComparison.OrdinalIgnoreCase));
+
+        // Assets name their category; count those naming any known category or sub-category once.
+        var knownNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var category in categoriesById.Values)
+        {
+            knownNames.Add(category.Name);
+        }
+
+        return Results.Ok(new AssetCategorySummaryResponse(
+            topLevel.Count,
+            topLevel.Sum(category => AssetCategoryCounts.Subcategories(category, categoriesById)),
+            assetCounts.Where(pair => knownNames.Contains(pair.Key)).Sum(pair => pair.Value),
+            active,
+            topLevel.Count - active));
+    }
+
+    // The Asset Type filter: the asset types categories use, sorted.
+    private static async Task<IResult> GetAssetTypeOptionsAsync(
+        IAssetCategoryRepository repository,
+        CancellationToken cancellationToken)
+    {
+        var categoriesById = await GetCategoriesByIdAsync(repository, cancellationToken);
+        return Results.Ok(categoriesById.Values
+            .Select(category => category.Details?.AssetType?.Trim())
+            .Where(type => !string.IsNullOrEmpty(type))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .Order(StringComparer.OrdinalIgnoreCase)
+            .ToList());
+    }
+
+    // Copies the category with its details, sub-categories, custom fields and attributes; child categories are not copied.
+    private static async Task<IResult> DuplicateAssetCategoryAsync(
+        string id,
+        DuplicateAssetCategoryRequest? request,
+        IAssetCategoryRepository repository,
+        ICurrentUserAccessor currentUserAccessor,
+        IEventLogger eventLogger,
+        CancellationToken cancellationToken)
+    {
+        request ??= new DuplicateAssetCategoryRequest(null, null);
+        var validationErrors = request.Validate();
+        if (validationErrors.Count > 0)
+        {
+            return Results.ValidationProblem(validationErrors);
+        }
+
+        var source = await repository.GetByIdAsync(id, cancellationToken);
+        if (source is null || source.IsDeleted)
+        {
+            return NotFound(id);
+        }
+
+        var name = ContractText.TrimOrNull(request.Name) ?? await FreeCopyNameAsync(source, repository, cancellationToken);
+        var code = ContractText.TrimOrNull(request.Code) ?? await FreeCopyCodeAsync(source.Code, repository, cancellationToken);
+        var currentUser = currentUserAccessor.GetCurrentUser();
+
+        var copy = new AssetCategory
+        {
+            ParentCategoryId = source.ParentCategoryId,
+            Name = name,
+            Code = code,
+            Description = source.Description,
+            Status = source.Status,
+            ImageUrl = source.ImageUrl,
+            Details = source.Details is null ? null : AssetCategoryDetailsDto.FromEntity(source.Details)!.ToEntity(),
+            CustomFields = source.CustomFields.Select(field => new AssetCategoryCustomField
+            {
+                Id = MongoObjectId.Create(),
+                FieldName = field.FieldName,
+                Type = field.Type,
+                Required = field.Required,
+                CreatedBy = currentUser?.UserName,
+                CreatedAt = DateTime.UtcNow
+            }).ToList(),
+            Attributes = source.Attributes.Select(attribute => new AssetCategoryAttribute
+            {
+                Id = MongoObjectId.Create(),
+                Attribute = attribute.Attribute,
+                Unit = attribute.Unit,
+                ExampleValue = attribute.ExampleValue,
+                CreatedBy = currentUser?.UserName,
+                CreatedAt = DateTime.UtcNow
+            }).ToList(),
+            CreatedBy = currentUser?.UserName,
+            CreatedAt = DateTime.UtcNow,
+            ClientId = source.ClientId,
+            TenantId = source.TenantId,
+            IsDeleted = false
+        };
+
+        var problem = await CheckParentAndUniquenessAsync(copy, null, repository, cancellationToken);
+        if (problem is not null)
+        {
+            return problem;
+        }
+
+        await repository.CreateAsync(copy, cancellationToken);
+        await eventLogger.LogAsync(EntityType, copy.Code, copy.Name, EventAction.Created, cancellationToken);
+
+        return Results.Created(
+            $"/api/asset-categories/{copy.Id}",
+            await CategoryResponseAsync(copy.Id, repository, cancellationToken));
+    }
+
+    private static async Task<string> FreeCopyNameAsync(AssetCategory source, IAssetCategoryRepository repository, CancellationToken cancellationToken)
+    {
+        var baseName = $"Copy of {source.Name}";
+        var candidate = baseName;
+        for (var n = 2; await repository.NameExistsUnderParentAsync(candidate, source.ParentCategoryId, null, cancellationToken); n++)
+        {
+            candidate = $"{baseName} ({n})";
+        }
+
+        return candidate;
+    }
+
+    private static async Task<string> FreeCopyCodeAsync(string sourceCode, IAssetCategoryRepository repository, CancellationToken cancellationToken)
+    {
+        var baseCode = $"{sourceCode}-COPY";
+        var candidate = baseCode;
+        for (var n = 2; await repository.CodeExistsAsync(candidate, null, cancellationToken); n++)
+        {
+            candidate = $"{baseCode}{n}";
+        }
+
+        return candidate;
     }
 
     private static async Task<IResult> GetAssetCategoryByIdAsync(

@@ -338,6 +338,32 @@ public sealed class AssetRegistrationRepository
             .ToListAsync(cancellationToken);
     }
 
+    public async Task<IReadOnlyDictionary<string, long>> CountByCategoryAsync(CancellationToken cancellationToken = default)
+    {
+        var groups = await Collection.Aggregate()
+            .Match(asset => !asset.IsDeleted)
+            .Group(new BsonDocument
+            {
+                ["_id"] = "$classification.category",
+                ["count"] = new BsonDocument("$sum", 1)
+            })
+            .ToListAsync(cancellationToken);
+
+        var counts = new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
+        foreach (var group in groups)
+        {
+            if (!group["_id"].IsString || string.IsNullOrWhiteSpace(group["_id"].AsString))
+            {
+                continue;
+            }
+
+            var name = group["_id"].AsString.Trim();
+            counts[name] = counts.GetValueOrDefault(name) + group["count"].ToInt64();
+        }
+
+        return counts;
+    }
+
     public async Task<long> CountForExportAsync(AssetExportQuery query, CancellationToken cancellationToken = default)
     {
         return await Collection.CountDocumentsAsync(ExportFilter(query), cancellationToken: cancellationToken);
