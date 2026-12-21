@@ -33,6 +33,14 @@ public static class InspectionServiceCollectionExtensions
         });
 
         services.AddSingleton<ISequenceGenerator, MongoSequenceGenerator>();
+        services.AddSingleton(TimeProvider.System);
+        // Evidence photos / videos are stored by the Media service (it owns uploaded files).
+        services.AddHttpClient(A360.Inspection.Api.Services.MediaUploadClient.ClientName, client =>
+        {
+            client.BaseAddress = new Uri((configuration["Services:MediaUrl"] ?? "http://localhost:5300").TrimEnd('/') + "/");
+            client.Timeout = TimeSpan.FromMinutes(5);
+        });
+        services.AddScoped<A360.Inspection.Api.Services.IMediaUploadClient, A360.Inspection.Api.Services.MediaUploadClient>();
 
         services.AddScoped<EventLogRepository>();
         services.AddScoped<IEventLogRepository>(serviceProvider => serviceProvider.GetRequiredService<EventLogRepository>());

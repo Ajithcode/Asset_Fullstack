@@ -106,4 +106,25 @@ public sealed class Checklist : BaseEntity
 
     [BsonElement("route_corrective_action")]
     public bool RouteCorrectiveAction { get; set; }
+
+    [BsonElement("description")]
+    public string Description { get; set; } = string.Empty;
+
+    [BsonElement("published_at")]
+    public DateTime? PublishedAt { get; set; }
+
+    [BsonElement("published_by")]
+    public string? PublishedBy { get; set; }
+}
+
+public static class ChecklistStatuses
+{
+    public const string Draft = "Draft";
+    public const string Published = "Published";
+    public const string Archived = "Archived";
+
+    public static readonly string[] All = [Draft, Published, Archived];
+
+    /// <summary>The checklist modules the screen offers.</summary>
+    public static readonly string[] Modules = ["Inspection", "Maintenance", "WIP", "Audit"];
 }

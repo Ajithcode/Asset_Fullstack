@@ -1,3 +1,4 @@
+using MongoDB.Driver;
 using A360.Inspection.Api.Contracts;
 using A360.Inspection.Api.Validation;
 using A360.Inspection.Repository.Repositories;
@@ -61,6 +62,7 @@ public static class InspectionEndpoints
         IInspectionRepository repository,
         ISequenceGenerator sequenceGenerator,
         IEventLogger eventLogger,
+        IMongoDatabase database,
         CancellationToken cancellationToken)
     {
         var validationErrors = request.Validate();
@@ -69,9 +71,14 @@ public static class InspectionEndpoints
             return Results.ValidationProblem(validationErrors);
         }
 
-        var inspectionCode = await InspectionCodes.NextYearlyAsync(sequenceGenerator, SequencePrefix, InspectionCodePrefix, cancellationToken);
+        var entity = request.ToEntity(string.Empty);
+        var linkErrors = await InspectionLinks.ResolveAsync(database, entity, cancellationToken);
+        if (linkErrors.Count > 0)
+        {
+            return Results.ValidationProblem(linkErrors);
+        }
 
-        var entity = request.ToEntity(inspectionCode);
+        entity.InspectionCode = await InspectionCodes.NextYearlyAsync(sequenceGenerator, SequencePrefix, InspectionCodePrefix, cancellationToken);
         if (string.IsNullOrWhiteSpace(entity.Status))
         {
             entity.Status = DefaultStatus;
@@ -89,6 +96,7 @@ public static class InspectionEndpoints
         UpdateInspectionRequest request,
         IInspectionRepository repository,
         IEventLogger eventLogger,
+        IMongoDatabase database,
         CancellationToken cancellationToken)
     {
         if (!MongoObjectId.IsValid(id))
@@ -109,6 +117,11 @@ public static class InspectionEndpoints
         }
 
         request.ApplyTo(inspection);
+        var linkErrors = await InspectionLinks.ResolveAsync(database, inspection, cancellationToken);
+        if (linkErrors.Count > 0)
+        {
+            return Results.ValidationProblem(linkErrors);
+        }
 
         var updated = await repository.UpdateAsync(id, inspection, cancellationToken);
         if (!updated)

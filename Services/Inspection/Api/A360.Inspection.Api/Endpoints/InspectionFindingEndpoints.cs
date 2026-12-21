@@ -1,3 +1,5 @@
+using MongoDB.Driver;
+using A360.Security;
 using A360.Inspection.Api.Contracts;
 using A360.Inspection.Api.Validation;
 using A360.Inspection.Repository.Repositories;
@@ -28,9 +30,11 @@ public static class InspectionFindingEndpoints
 
     private static async Task<IResult> GetInspectionFindingsAsync(
         IInspectionFindingRepository repository,
+        IMongoDatabase database,
         CancellationToken cancellationToken)
     {
         var findings = await repository.GetAllAsync(cancellationToken);
+        await InspectionLinks.FillFromInspectionsAsync(database, findings, cancellationToken);
         return Results.Ok(findings.Select(InspectionFindingResponse.FromEntity));
     }
 
@@ -38,6 +42,7 @@ public static class InspectionFindingEndpoints
         string id,
         IInspectionFindingRepository repository,
         IEventLogger eventLogger,
+        IMongoDatabase database,
         CancellationToken cancellationToken)
     {
         if (!MongoObjectId.IsValid(id))
@@ -51,15 +56,18 @@ public static class InspectionFindingEndpoints
             return Results.NotFound();
         }
 
+        await InspectionLinks.FillFromInspectionsAsync(database, [finding], cancellationToken);
         await eventLogger.LogAsync("InspectionFinding", finding.FindingCode, finding.Title, EventAction.Viewed, cancellationToken);
         return Results.Ok(InspectionFindingResponse.FromEntity(finding));
     }
 
     private static async Task<IResult> CreateInspectionFindingAsync(
         CreateInspectionFindingRequest request,
+        ICurrentUserAccessor currentUser,
         IInspectionFindingRepository repository,
         ISequenceGenerator sequenceGenerator,
         IEventLogger eventLogger,
+        IMongoDatabase database,
         CancellationToken cancellationToken)
     {
         var validationErrors = request.Validate();
@@ -68,9 +76,20 @@ public static class InspectionFindingEndpoints
             return Results.ValidationProblem(validationErrors);
         }
 
-        var findingCode = await InspectionCodes.NextYearlyAsync(sequenceGenerator, SequencePrefix, FindingCodePrefix, cancellationToken);
+        var entity = request.ToEntity(string.Empty);
+        entity.CreatedBy ??= currentUser.GetCurrentUser()?.UserName;
+        foreach (var activity in entity.Activity.Where(a => string.IsNullOrWhiteSpace(a.By)))
+        {
+            activity.By = entity.CreatedBy ?? string.Empty;
+        }
+        var linkErrors = await InspectionLinks.ResolveAsync(database, entity, cancellationToken);
+        if (linkErrors.Count > 0)
+        {
+            return Results.ValidationProblem(linkErrors);
+        }
 
-        var finding = await repository.CreateAsync(request.ToEntity(findingCode), cancellationToken);
+        entity.FindingCode = await InspectionCodes.NextYearlyAsync(sequenceGenerator, SequencePrefix, FindingCodePrefix, cancellationToken);
+        var finding = await repository.CreateAsync(entity, cancellationToken);
 
         await eventLogger.LogAsync("InspectionFinding", finding.FindingCode, finding.Title, EventAction.Created, cancellationToken);
 
@@ -82,6 +101,7 @@ public static class InspectionFindingEndpoints
         UpdateInspectionFindingRequest request,
         IInspectionFindingRepository repository,
         IEventLogger eventLogger,
+        IMongoDatabase database,
         CancellationToken cancellationToken)
     {
         if (!MongoObjectId.IsValid(id))
@@ -102,6 +122,11 @@ public static class InspectionFindingEndpoints
         }
 
         request.ApplyTo(finding);
+        var linkErrors = await InspectionLinks.ResolveAsync(database, finding, cancellationToken);
+        if (linkErrors.Count > 0)
+        {
+            return Results.ValidationProblem(linkErrors);
+        }
 
         var updated = await repository.UpdateAsync(id, finding, cancellationToken);
         if (!updated)

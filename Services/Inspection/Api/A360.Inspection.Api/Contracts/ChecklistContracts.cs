@@ -44,6 +44,8 @@ public abstract record ChecklistFields
 
     public bool? IsActive { get; init; }
 
+    public string? Description { get; init; }
+
     public string? Status { get; init; }
 
     protected void ApplyFields(ChecklistEntity checklist)
@@ -67,6 +69,7 @@ public abstract record ChecklistFields
         checklist.CreateFindingOnFailure = CreateFindingOnFailure ?? checklist.CreateFindingOnFailure;
         checklist.RouteCorrectiveAction = RouteCorrectiveAction ?? checklist.RouteCorrectiveAction;
         checklist.IsActive = IsActive ?? checklist.IsActive;
+        checklist.Description = Description ?? checklist.Description;
     }
 }
 
@@ -92,6 +95,10 @@ public sealed record CreateChecklistRequest : ChecklistFields
         };
 
         ApplyFields(checklist);
+        // "The checklist is created as Draft v1.0. Add sections and tasks, then publish it."
+        checklist.Status = string.IsNullOrWhiteSpace(checklist.Status) ? ChecklistStatuses.Draft : checklist.Status;
+        checklist.Version = Version ?? 1;
+        checklist.VersionLabel = string.IsNullOrWhiteSpace(VersionLabel) ? $"{checklist.Version}.0" : VersionLabel;
         return checklist;
     }
 }
@@ -156,6 +163,20 @@ public sealed record ChecklistResponse : AuditResponse
 
     public bool IsActive { get; init; }
 
+    public string Description { get; init; } = default!;
+
+    /// <summary>Tasks across every section (the list's Items column).</summary>
+    public int ItemCount { get; init; }
+
+    public int SectionCount { get; init; }
+
+    /// <summary>As the list shows the status: Published is "Active".</summary>
+    public string StatusLabel { get; init; } = default!;
+
+    public DateTime? PublishedAt { get; init; }
+
+    public string? PublishedBy { get; init; }
+
     public static ChecklistResponse FromEntity(ChecklistEntity checklist)
     {
         return new ChecklistResponse(checklist)
@@ -179,7 +200,13 @@ public sealed record ChecklistResponse : AuditResponse
             CriticalFailureOverridesScore = checklist.CriticalFailureOverridesScore,
             CreateFindingOnFailure = checklist.CreateFindingOnFailure,
             RouteCorrectiveAction = checklist.RouteCorrectiveAction,
-            IsActive = checklist.IsActive
+            IsActive = checklist.IsActive,
+            Description = checklist.Description,
+            ItemCount = checklist.Sections.Sum(section => section.Tasks.Count),
+            SectionCount = checklist.Sections.Count,
+            StatusLabel = checklist.Status == ChecklistStatuses.Published ? "Active" : checklist.Status ?? ChecklistStatuses.Draft,
+            PublishedAt = checklist.PublishedAt,
+            PublishedBy = checklist.PublishedBy
         };
     }
 }

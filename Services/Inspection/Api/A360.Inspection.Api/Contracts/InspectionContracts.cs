@@ -66,6 +66,11 @@ public abstract record InspectionFields
 
     public List<SignOffStep>? SignOff { get; init; }
 
+    public string? InspectionTypeCode { get; init; }
+
+    /// <summary>Every asset in scope; the first fills AssetCode / AssetName / Location when those are left out.</summary>
+    public List<InspectionAssetRef>? Assets { get; init; }
+
     public string? Status { get; init; }
 
     protected void ApplyFields(InspectionEntity inspection)
@@ -96,10 +101,21 @@ public abstract record InspectionFields
         inspection.StartedAt = StartedAt;
         inspection.CompletedAt = CompletedAt;
         inspection.FindingsCount = FindingsCount ?? inspection.FindingsCount;
+        inspection.ChecklistName = ChecklistName ?? (ChecklistCode is not null && ChecklistCode != inspection.ChecklistCode ? string.Empty : inspection.ChecklistName);
         inspection.ChecklistCode = ChecklistCode ?? inspection.ChecklistCode;
-        inspection.ChecklistName = ChecklistName ?? inspection.ChecklistName;
         inspection.Responses = Responses ?? inspection.Responses;
         inspection.SignOff = SignOff ?? inspection.SignOff;
+        inspection.InspectionTypeCode = InspectionTypeCode ?? inspection.InspectionTypeCode;
+        if (Assets is not null)
+        {
+            inspection.Assets = Assets.Where(a => !string.IsNullOrWhiteSpace(a.AssetCode)).ToList();
+            if (inspection.Assets.FirstOrDefault() is { } first)
+            {
+                inspection.AssetCode = AssetCode ?? first.AssetCode;
+                inspection.AssetName = AssetName ?? first.AssetName;
+                inspection.Location = Location ?? (string.IsNullOrWhiteSpace(first.Location) ? inspection.Location : first.Location);
+            }
+        }
     }
 }
 
@@ -216,6 +232,10 @@ public sealed record InspectionResponse : AuditResponse
 
     public List<SignOffStep> SignOff { get; init; } = default!;
 
+    public string InspectionTypeCode { get; init; } = default!;
+
+    public List<InspectionAssetRef> Assets { get; init; } = default!;
+
     public static InspectionResponse FromEntity(InspectionEntity inspection)
     {
         return new InspectionResponse(inspection)
@@ -251,7 +271,11 @@ public sealed record InspectionResponse : AuditResponse
             ChecklistCode = inspection.ChecklistCode,
             ChecklistName = inspection.ChecklistName,
             Responses = inspection.Responses,
-            SignOff = inspection.SignOff
+            SignOff = inspection.SignOff,
+            InspectionTypeCode = inspection.InspectionTypeCode,
+            Assets = inspection.Assets.Count > 0 || string.IsNullOrWhiteSpace(inspection.AssetCode)
+                ? inspection.Assets
+                : [new InspectionAssetRef { AssetCode = inspection.AssetCode, AssetName = inspection.AssetName, Location = inspection.Location }]
         };
     }
 }

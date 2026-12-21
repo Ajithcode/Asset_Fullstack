@@ -30,6 +30,22 @@ public abstract record InspectionPlanFields
 
     public bool? IsActive { get; init; }
 
+    public string? InspectionTypeCode { get; init; }
+
+    /// <summary>Start Date (yyyy-MM-dd): the first due date.</summary>
+    public string? StartDate { get; init; }
+
+    /// <summary>End Date (optional, yyyy-MM-dd).</summary>
+    public string? EndDate { get; init; }
+
+    /// <summary>Applicable Assets: Asset (by asset / asset group), Location (by location / facility), Department (by organization / department) or Custom.</summary>
+    public string? ScopeType { get; init; }
+
+    public List<PlanScopeItem>? ScopeItems { get; init; }
+
+    /// <summary>Assign To (a user or team); the same as InspectorName.</summary>
+    public string? AssignTo { get; init; }
+
     public string? Status { get; init; }
 
     protected void ApplyFields(InspectionPlanEntity plan)
@@ -37,15 +53,28 @@ public abstract record InspectionPlanFields
         plan.PlanName = PlanName ?? plan.PlanName;
         plan.InspectionTypeName = InspectionTypeName ?? plan.InspectionTypeName;
         plan.Category = Category ?? plan.Category;
-        plan.Frequency = Frequency ?? plan.Frequency;
+        plan.Frequency = InspectionScreenValues.Frequency(Frequency) ?? Frequency ?? plan.Frequency;
         plan.AssetCount = AssetCount ?? plan.AssetCount;
         plan.NextDueDate = NextDueDate;
         plan.InspectorName = InspectorName ?? plan.InspectorName;
+        plan.ChecklistName = ChecklistName ?? (ChecklistCode is not null && ChecklistCode != plan.ChecklistCode ? string.Empty : plan.ChecklistName);
         plan.ChecklistCode = ChecklistCode ?? plan.ChecklistCode;
-        plan.ChecklistName = ChecklistName ?? plan.ChecklistName;
         plan.LeadTimeDays = LeadTimeDays ?? plan.LeadTimeDays;
         plan.AutoGenerate = AutoGenerate ?? plan.AutoGenerate;
         plan.IsActive = IsActive ?? plan.IsActive;
+        plan.InspectionTypeCode = InspectionTypeCode ?? plan.InspectionTypeCode;
+        plan.StartDate = StartDate ?? plan.StartDate;
+        plan.EndDate = EndDate ?? plan.EndDate;
+        plan.ScopeType = InspectionScreenValues.Scope(ScopeType) ?? plan.ScopeType;
+        if (ScopeItems is not null)
+        {
+            plan.ScopeItems = ScopeItems.Where(i => !string.IsNullOrWhiteSpace(i.Code) || !string.IsNullOrWhiteSpace(i.Name)).ToList();
+            if (AssetCount is null) plan.AssetCount = plan.ScopeItems.Count;
+        }
+
+        plan.InspectorName = AssignTo ?? plan.InspectorName;
+        if (IsActive is { } active && Status is null) plan.Status = active ? "Active" : "Inactive";
+        plan.NextDueDate = NextDueDate ?? PlanSchedule.NextDue(plan, DateTime.UtcNow.Date) ?? plan.NextDueDate;
     }
 }
 
@@ -71,6 +100,7 @@ public sealed record CreateInspectionPlanRequest : InspectionPlanFields
         };
 
         ApplyFields(plan);
+        plan.Status ??= plan.IsActive ? "Active" : "Inactive";
         return plan;
     }
 }
@@ -121,6 +151,19 @@ public sealed record InspectionPlanResponse : AuditResponse
 
     public bool IsActive { get; init; }
 
+    public string InspectionTypeCode { get; init; } = default!;
+
+    public string? StartDate { get; init; }
+
+    public string? EndDate { get; init; }
+
+    public string ScopeType { get; init; } = default!;
+
+    public List<PlanScopeItem> ScopeItems { get; init; } = default!;
+
+    /// <summary>"3 assets", "2 locations" … as the list shows it.</summary>
+    public string ScopeLabel { get; init; } = default!;
+
     public static InspectionPlanResponse FromEntity(InspectionPlanEntity plan)
     {
         return new InspectionPlanResponse(plan)
@@ -137,7 +180,13 @@ public sealed record InspectionPlanResponse : AuditResponse
             ChecklistName = plan.ChecklistName,
             LeadTimeDays = plan.LeadTimeDays,
             AutoGenerate = plan.AutoGenerate,
-            IsActive = plan.IsActive
+            IsActive = plan.IsActive,
+            InspectionTypeCode = plan.InspectionTypeCode,
+            StartDate = plan.StartDate,
+            EndDate = plan.EndDate,
+            ScopeType = plan.ScopeType,
+            ScopeItems = plan.ScopeItems,
+            ScopeLabel = PlanSchedule.ScopeLabel(plan)
         };
     }
 }

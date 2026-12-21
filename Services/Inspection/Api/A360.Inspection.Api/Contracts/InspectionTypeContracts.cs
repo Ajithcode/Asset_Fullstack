@@ -42,6 +42,21 @@ public abstract record InspectionTypeFields
 
     public string? DefaultReportTemplate { get; init; }
 
+    /// <summary>All (every asset) or Selected (only ApplicableAssetTypes).</summary>
+    public string? ApplicableAssetMode { get; init; }
+
+    public List<string>? ApplicableAssetTypes { get; init; }
+
+    /// <summary>Standards / Regulation (optional).</summary>
+    public string? Standard { get; init; }
+
+    public bool? RequireChecklist { get; init; }
+
+    public bool? CreateWorkOrderOnFailure { get; init; }
+
+    /// <summary>Require Approval / Closure.</summary>
+    public bool? RequireApproval { get; init; }
+
     public string? Status { get; init; }
 
     protected void ApplyFields(InspectionTypeEntity inspectionType)
@@ -52,7 +67,7 @@ public abstract record InspectionTypeFields
         inspectionType.DefaultChecklistCode = DefaultChecklistCode ?? inspectionType.DefaultChecklistCode;
         inspectionType.DefaultChecklistName = DefaultChecklistName ?? inspectionType.DefaultChecklistName;
         inspectionType.DefaultPriority = DefaultPriority ?? inspectionType.DefaultPriority;
-        inspectionType.DefaultFrequency = DefaultFrequency ?? inspectionType.DefaultFrequency;
+        inspectionType.DefaultFrequency = InspectionScreenValues.Frequency(DefaultFrequency) ?? DefaultFrequency ?? inspectionType.DefaultFrequency;
         inspectionType.ApplicableAssets = ApplicableAssets ?? inspectionType.ApplicableAssets;
         inspectionType.ResponsibleRole = ResponsibleRole ?? inspectionType.ResponsibleRole;
         inspectionType.PhotoEvidenceOnFailure = PhotoEvidenceOnFailure ?? inspectionType.PhotoEvidenceOnFailure;
@@ -64,6 +79,19 @@ public abstract record InspectionTypeFields
         inspectionType.AssetName = AssetName ?? inspectionType.AssetName;
         inspectionType.DefaultApprovalWorkflow = DefaultApprovalWorkflow ?? inspectionType.DefaultApprovalWorkflow;
         inspectionType.DefaultReportTemplate = DefaultReportTemplate ?? inspectionType.DefaultReportTemplate;
+        inspectionType.ApplicableAssetMode = InspectionScreenValues.Applicability(ApplicableAssetMode) ?? inspectionType.ApplicableAssetMode;
+        inspectionType.ApplicableAssetTypes = ApplicableAssetTypes is null ? inspectionType.ApplicableAssetTypes : InspectionScreenValues.Clean(ApplicableAssetTypes);
+        if (inspectionType.ApplicableAssetMode == InspectionApplicability.All) inspectionType.ApplicableAssetTypes = [];
+        if (ApplicableAssets is null && (ApplicableAssetMode is not null || ApplicableAssetTypes is not null))
+        {
+            inspectionType.ApplicableAssets = inspectionType.ApplicableAssetMode == InspectionApplicability.All ? "All Assets" : string.Join(", ", inspectionType.ApplicableAssetTypes);
+        }
+
+        inspectionType.Standard = Standard ?? inspectionType.Standard;
+        inspectionType.RequireChecklist = RequireChecklist ?? inspectionType.RequireChecklist;
+        inspectionType.CreateWorkOrderOnFailure = CreateWorkOrderOnFailure ?? inspectionType.CreateWorkOrderOnFailure;
+        inspectionType.RequireApproval = RequireApproval ?? inspectionType.RequireApproval;
+        if (IsActive is { } active && Status is null) inspectionType.Status = active ? "Active" : "Inactive";
     }
 }
 
@@ -89,6 +117,10 @@ public sealed record CreateInspectionTypeRequest : InspectionTypeFields
         };
 
         ApplyFields(inspectionType);
+        inspectionType.ApplicableAssets = string.IsNullOrWhiteSpace(inspectionType.ApplicableAssets) && inspectionType.ApplicableAssetMode == InspectionApplicability.All
+            ? "All Assets"
+            : inspectionType.ApplicableAssets;
+        inspectionType.Status ??= inspectionType.IsActive ? "Active" : "Inactive";
         return inspectionType;
     }
 }
@@ -151,6 +183,18 @@ public sealed record InspectionTypeResponse : AuditResponse
 
     public string DefaultReportTemplate { get; init; } = default!;
 
+    public string ApplicableAssetMode { get; init; } = default!;
+
+    public List<string> ApplicableAssetTypes { get; init; } = default!;
+
+    public string Standard { get; init; } = default!;
+
+    public bool RequireChecklist { get; init; }
+
+    public bool CreateWorkOrderOnFailure { get; init; }
+
+    public bool RequireApproval { get; init; }
+
     public static InspectionTypeResponse FromEntity(InspectionTypeEntity inspectionType)
     {
         return new InspectionTypeResponse(inspectionType)
@@ -173,7 +217,13 @@ public sealed record InspectionTypeResponse : AuditResponse
             AssetId = inspectionType.AssetId,
             AssetName = inspectionType.AssetName,
             DefaultApprovalWorkflow = inspectionType.DefaultApprovalWorkflow,
-            DefaultReportTemplate = inspectionType.DefaultReportTemplate
+            DefaultReportTemplate = inspectionType.DefaultReportTemplate,
+            ApplicableAssetMode = inspectionType.ApplicableAssetMode,
+            ApplicableAssetTypes = inspectionType.ApplicableAssetTypes,
+            Standard = inspectionType.Standard,
+            RequireChecklist = inspectionType.RequireChecklist,
+            CreateWorkOrderOnFailure = inspectionType.CreateWorkOrderOnFailure,
+            RequireApproval = inspectionType.RequireApproval
         };
     }
 }

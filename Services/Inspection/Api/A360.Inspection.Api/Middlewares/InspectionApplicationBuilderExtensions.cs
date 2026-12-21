@@ -41,6 +41,8 @@ public static class InspectionApplicationBuilderExtensions
         app.MapInspectionFindingEndpoints();
         app.MapCalibrationInstrumentEndpoints();
         app.MapInspectionStatusEndpoints();
+        app.MapInspectionScreenEndpoints();
+        app.MapInspectionFindingScreenEndpoints();
 
         return app;
     }

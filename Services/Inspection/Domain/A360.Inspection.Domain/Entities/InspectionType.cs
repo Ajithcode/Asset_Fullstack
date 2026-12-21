@@ -62,4 +62,31 @@ public sealed class InspectionType : BaseEntity
 
     [BsonElement("permit_required")]
     public bool PermitRequired { get; set; }
+
+    /// <summary>All (every asset) or Selected (only <see cref="ApplicableAssetTypes"/>); see <see cref="InspectionApplicability"/>.</summary>
+    [BsonElement("applicable_asset_mode")]
+    public string ApplicableAssetMode { get; set; } = InspectionApplicability.All;
+
+    /// <summary>The asset types / categories the type applies to when <see cref="ApplicableAssetMode"/> is Selected.</summary>
+    [BsonElement("applicable_asset_types")]
+    public List<string> ApplicableAssetTypes { get; set; } = [];
+
+    /// <summary>Standard or regulation it follows (e.g. "NFPA 25", "ISO 45001"); optional.</summary>
+    [BsonElement("standard")]
+    public string Standard { get; set; } = string.Empty;
+
+    [BsonElement("require_checklist")]
+    public bool RequireChecklist { get; set; } = true;
+
+    [BsonElement("create_work_order_on_failure")]
+    public bool CreateWorkOrderOnFailure { get; set; }
+
+    [BsonElement("require_approval")]
+    public bool RequireApproval { get; set; }
+}
+
+public static class InspectionApplicability
+{
+    public const string All = "All";
+    public const string Selected = "Selected";
 }

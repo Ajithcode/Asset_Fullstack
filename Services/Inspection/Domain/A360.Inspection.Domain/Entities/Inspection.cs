@@ -161,4 +161,24 @@ public sealed class Inspection : BaseEntity
 
     [BsonElement("sign_off")]
     public List<SignOffStep> SignOff { get; set; } = [];
+
+    [BsonElement("inspection_type_code")]
+    public string InspectionTypeCode { get; set; } = string.Empty;
+
+    /// <summary>Every asset in scope (the first is also in <see cref="AssetCode"/> / <see cref="AssetName"/>).</summary>
+    [BsonElement("assets")]
+    public List<InspectionAssetRef> Assets { get; set; } = [];
+}
+
+[BsonIgnoreExtraElements]
+public sealed class InspectionAssetRef
+{
+    [BsonElement("asset_code")]
+    public string AssetCode { get; set; } = string.Empty;
+
+    [BsonElement("asset_name")]
+    public string AssetName { get; set; } = string.Empty;
+
+    [BsonElement("location")]
+    public string Location { get; set; } = string.Empty;
 }

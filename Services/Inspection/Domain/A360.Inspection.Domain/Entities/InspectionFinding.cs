@@ -75,4 +75,187 @@ public sealed class InspectionFinding : BaseEntity
 
     [BsonElement("activity")]
     public List<FindingActivity> Activity { get; set; } = [];
+
+    // ------------------------------------------------ linked inspection (filled from InspectionCode)
+
+    [BsonElement("inspection_title")]
+    public string InspectionTitle { get; set; } = string.Empty;
+
+    [BsonElement("inspection_type_name")]
+    public string InspectionTypeName { get; set; } = string.Empty;
+
+    [BsonElement("plan_code")]
+    public string PlanCode { get; set; } = string.Empty;
+
+    [BsonElement("plan_name")]
+    public string PlanName { get; set; } = string.Empty;
+
+    [BsonElement("site_name")]
+    public string SiteName { get; set; } = string.Empty;
+
+    [BsonElement("location")]
+    public string Location { get; set; } = string.Empty;
+
+    // ------------------------------------------------ classification
+
+    /// <summary>Low, Medium, High or Critical; from the severity's priority rule when not chosen.</summary>
+    [BsonElement("priority")]
+    public string Priority { get; set; } = string.Empty;
+
+    // ------------------------------------------------ evidence
+
+    /// <summary>Uploaded photos / videos with their capture details (<see cref="Evidence"/> keeps the older file names).</summary>
+    [BsonElement("evidence_items")]
+    public List<FindingEvidence> EvidenceItems { get; set; } = [];
+
+    // ------------------------------------------------ corrective action (CorrectiveAction holds the description, AssignedTo the assignee)
+
+    /// <summary>Repair / Replace, Adjust / Calibrate, Clean / Lubricate, Inspect / Test, Training, Procedure Update, Other.</summary>
+    [BsonElement("action_type")]
+    public string ActionType { get; set; } = string.Empty;
+
+    [BsonElement("action_priority")]
+    public string ActionPriority { get; set; } = string.Empty;
+
+    [BsonElement("action_target_date")]
+    public string? ActionTargetDate { get; set; }
+
+    /// <summary>Empty (no action yet), Initiated, In Progress, Completed or Verified; see <see cref="FindingActionStatuses"/>.</summary>
+    [BsonElement("action_status")]
+    public string ActionStatus { get; set; } = string.Empty;
+
+    [BsonElement("action_created_at")]
+    public DateTime? ActionCreatedAt { get; set; }
+
+    [BsonElement("action_started_at")]
+    public DateTime? ActionStartedAt { get; set; }
+
+    [BsonElement("action_completed_at")]
+    public DateTime? ActionCompletedAt { get; set; }
+
+    [BsonElement("action_remarks")]
+    public List<FindingActivity> ActionRemarks { get; set; } = [];
+
+    // ------------------------------------------------ verification and closure
+
+    [BsonElement("verifications")]
+    public List<FindingVerification> Verifications { get; set; } = [];
+
+    [BsonElement("closed_at")]
+    public DateTime? ClosedAt { get; set; }
+}
+
+[BsonIgnoreExtraElements]
+public sealed class FindingEvidence
+{
+    [BsonElement("evidence_id")]
+    public string EvidenceId { get; set; } = string.Empty;
+
+    [BsonElement("file_name")]
+    public string FileName { get; set; } = string.Empty;
+
+    [BsonElement("url")]
+    public string Url { get; set; } = string.Empty;
+
+    /// <summary>Photo or Video.</summary>
+    [BsonElement("media_type")]
+    public string MediaType { get; set; } = FindingEvidenceTypes.Photo;
+
+    [BsonElement("content_type")]
+    public string ContentType { get; set; } = string.Empty;
+
+    [BsonElement("size_bytes")]
+    public long SizeBytes { get; set; }
+
+    /// <summary>Finding (when raised) or Verification (after the action).</summary>
+    [BsonElement("stage")]
+    public string Stage { get; set; } = FindingEvidenceTypes.FindingStage;
+
+    [BsonElement("captured_at")]
+    public DateTime? CapturedAt { get; set; }
+
+    [BsonElement("captured_by")]
+    public string CapturedBy { get; set; } = string.Empty;
+
+    /// <summary>Mobile App, Web, Camera, Drone …</summary>
+    [BsonElement("capture_device")]
+    public string CaptureDevice { get; set; } = string.Empty;
+
+    [BsonElement("location")]
+    public string Location { get; set; } = string.Empty;
+
+    [BsonElement("caption")]
+    public string Caption { get; set; } = string.Empty;
+
+    [BsonElement("uploaded_at")]
+    public DateTime UploadedAt { get; set; }
+
+    [BsonElement("uploaded_by")]
+    public string UploadedBy { get; set; } = string.Empty;
+}
+
+[BsonIgnoreExtraElements]
+public sealed class FindingVerification
+{
+    /// <summary>Verified (close the finding), NotVerified (reopen) or Partial (more action); see <see cref="FindingVerificationResults"/>.</summary>
+    [BsonElement("result")]
+    public string Result { get; set; } = string.Empty;
+
+    [BsonElement("verified_by")]
+    public string VerifiedBy { get; set; } = string.Empty;
+
+    [BsonElement("verified_at")]
+    public DateTime VerifiedAt { get; set; }
+
+    [BsonElement("remarks")]
+    public string Remarks { get; set; } = string.Empty;
+
+    /// <summary>Ids of the after-action evidence attached with this verification.</summary>
+    [BsonElement("evidence_ids")]
+    public List<string> EvidenceIds { get; set; } = [];
+
+    [BsonElement("recorded_at")]
+    public DateTime RecordedAt { get; set; }
+
+    [BsonElement("recorded_by")]
+    public string RecordedBy { get; set; } = string.Empty;
+}
+
+public static class FindingStatuses
+{
+    public const string Open = "Open";
+    public const string InProgress = "In Progress";
+    public const string PendingVerification = "Pending Verification";
+    public const string Closed = "Closed";
+    public const string Cancelled = "Cancelled";
+
+    public static readonly string[] All = [Open, InProgress, PendingVerification, Closed, Cancelled];
+
+    /// <summary>Closed, plus the older words that meant closed.</summary>
+    public static bool IsClosed(string? status) => InspectionResults.ClosedFindingStatuses.Contains(status ?? string.Empty, StringComparer.OrdinalIgnoreCase);
+}
+
+public static class FindingActionStatuses
+{
+    public const string Initiated = "Initiated";
+    public const string InProgress = "In Progress";
+    public const string Completed = "Completed";
+    public const string Verified = "Verified";
+
+    public static readonly string[] All = [Initiated, InProgress, Completed, Verified];
+}
+
+public static class FindingVerificationResults
+{
+    public const string Verified = "Verified";
+    public const string NotVerified = "NotVerified";
+    public const string Partial = "Partial";
+}
+
+public static class FindingEvidenceTypes
+{
+    public const string Photo = "Photo";
+    public const string Video = "Video";
+    public const string FindingStage = "Finding";
+    public const string VerificationStage = "Verification";
 }

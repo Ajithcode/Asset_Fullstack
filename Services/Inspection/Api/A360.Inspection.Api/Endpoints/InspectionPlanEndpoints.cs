@@ -1,3 +1,4 @@
+using MongoDB.Driver;
 using A360.Inspection.Api.Contracts;
 using A360.Inspection.Api.Validation;
 using A360.Inspection.Repository.Repositories;
@@ -60,6 +61,7 @@ public static class InspectionPlanEndpoints
         IInspectionPlanRepository repository,
         ISequenceGenerator sequenceGenerator,
         IEventLogger eventLogger,
+        IMongoDatabase database,
         CancellationToken cancellationToken)
     {
         var validationErrors = request.Validate();
@@ -68,9 +70,15 @@ public static class InspectionPlanEndpoints
             return Results.ValidationProblem(validationErrors);
         }
 
-        var planCode = await InspectionCodes.NextAsync(sequenceGenerator, SequenceName, PlanCodePrefix, cancellationToken);
+        var entity = request.ToEntity(string.Empty);
+        var linkErrors = await InspectionLinks.ResolveAsync(database, entity, cancellationToken);
+        if (linkErrors.Count > 0)
+        {
+            return Results.ValidationProblem(linkErrors);
+        }
 
-        var plan = await repository.CreateAsync(request.ToEntity(planCode), cancellationToken);
+        entity.PlanCode = await InspectionCodes.NextAsync(sequenceGenerator, SequenceName, PlanCodePrefix, cancellationToken);
+        var plan = await repository.CreateAsync(entity, cancellationToken);
 
         await eventLogger.LogAsync("InspectionPlan", plan.PlanCode, plan.PlanName, EventAction.Created, cancellationToken);
 
@@ -82,6 +90,7 @@ public static class InspectionPlanEndpoints
         UpdateInspectionPlanRequest request,
         IInspectionPlanRepository repository,
         IEventLogger eventLogger,
+        IMongoDatabase database,
         CancellationToken cancellationToken)
     {
         if (!MongoObjectId.IsValid(id))
@@ -102,6 +111,11 @@ public static class InspectionPlanEndpoints
         }
 
         request.ApplyTo(plan);
+        var linkErrors = await InspectionLinks.ResolveAsync(database, plan, cancellationToken);
+        if (linkErrors.Count > 0)
+        {
+            return Results.ValidationProblem(linkErrors);
+        }
 
         var updated = await repository.UpdateAsync(id, plan, cancellationToken);
         if (!updated)

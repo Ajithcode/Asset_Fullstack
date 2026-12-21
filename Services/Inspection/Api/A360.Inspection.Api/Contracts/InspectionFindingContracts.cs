@@ -42,6 +42,19 @@ public abstract record InspectionFindingFields
 
     public List<FindingActivity>? Activity { get; init; }
 
+    /// <summary>Low, Medium, High or Critical; left out: the severity's priority rule.</summary>
+    public string? Priority { get; init; }
+
+    public string? Location { get; init; }
+
+    /// <summary>Action Type of the corrective action (Repair / Replace, Inspect / Test, …).</summary>
+    public string? ActionType { get; init; }
+
+    public string? ActionPriority { get; init; }
+
+    /// <summary>Target date of the corrective action (yyyy-MM-dd).</summary>
+    public string? ActionTargetDate { get; init; }
+
     public string? Status { get; init; }
 
     protected void ApplyFields(InspectionFindingEntity finding)
@@ -64,6 +77,17 @@ public abstract record InspectionFindingFields
         finding.WorkOrderStatus = WorkOrderStatus ?? finding.WorkOrderStatus;
         finding.WorkflowStep = WorkflowStep ?? finding.WorkflowStep;
         finding.Activity = Activity ?? finding.Activity;
+        finding.Severity = FindingRules.Severity(finding.Severity)?.Level ?? finding.Severity;
+        finding.Priority = FindingRules.Priority(Priority) ?? Priority ?? finding.Priority;
+        finding.Location = Location ?? finding.Location;
+        finding.ActionType = FindingRules.ActionType(ActionType) ?? finding.ActionType;
+        finding.ActionPriority = FindingRules.Priority(ActionPriority) ?? ActionPriority ?? finding.ActionPriority;
+        finding.ActionTargetDate = ActionTargetDate ?? finding.ActionTargetDate;
+        if (!string.IsNullOrWhiteSpace(finding.CorrectiveAction) && string.IsNullOrWhiteSpace(finding.ActionStatus))
+        {
+            finding.ActionStatus = FindingRules.ActionStatus(finding) is { Length: > 0 } derived ? derived : FindingActionStatuses.Initiated;
+            finding.ActionCreatedAt ??= DateTime.UtcNow;
+        }
     }
 }
 
@@ -89,6 +113,25 @@ public sealed record CreateInspectionFindingRequest : InspectionFindingFields
         };
 
         ApplyFields(finding);
+        finding.Status = FindingRules.Status(finding.Status);
+        // Priority and due date follow the severity's priority rule when they are left out.
+        if (FindingRules.Severity(finding.Severity) is { } level)
+        {
+            if (string.IsNullOrWhiteSpace(finding.Priority)) finding.Priority = level.DefaultPriority;
+            finding.DueDate ??= (finding.CreatedAt ?? DateTime.UtcNow).Date.AddDays(level.DueInDays).ToString("yyyy-MM-dd");
+        }
+
+        if (string.IsNullOrWhiteSpace(finding.ActionPriority) && !string.IsNullOrWhiteSpace(finding.CorrectiveAction)) finding.ActionPriority = finding.Priority;
+        if (finding.Activity.Count == 0)
+        {
+            finding.Activity.Add(new FindingActivity
+            {
+                At = (finding.CreatedAt ?? DateTime.UtcNow).ToString("yyyy-MM-ddTHH:mm:ss"),
+                By = CreatedBy ?? string.Empty,
+                Text = string.IsNullOrWhiteSpace(finding.SourceTask) ? "Finding created." : $"Finding created from task '{finding.SourceTask}'."
+            });
+        }
+
         return finding;
     }
 }
@@ -100,7 +143,7 @@ public sealed record UpdateInspectionFindingRequest : InspectionFindingFields
     public void ApplyTo(InspectionFindingEntity finding)
     {
         ApplyFields(finding);
-        finding.Status = Status ?? finding.Status;
+        finding.Status = Status is null ? finding.Status : FindingRules.Status(Status);
         finding.UpdatedBy = UpdatedBy;
         finding.UpdatedAt = DateTime.UtcNow;
     }
@@ -151,8 +194,71 @@ public sealed record InspectionFindingResponse : AuditResponse
 
     public List<FindingActivity> Activity { get; init; } = default!;
 
+    public string InspectionTitle { get; init; } = default!;
+
+    public string InspectionTypeName { get; init; } = default!;
+
+    public string PlanCode { get; init; } = default!;
+
+    public string PlanName { get; init; } = default!;
+
+    public string SiteName { get; init; } = default!;
+
+    public string Location { get; init; } = default!;
+
+    /// <summary>Critical, Major, Minor or Trivial (older Low / Medium / High read as Trivial / Minor / Major).</summary>
+    public string SeverityLevel { get; init; } = default!;
+
+    public string Priority { get; init; } = default!;
+
+    /// <summary>Open, In Progress, Pending Verification, Closed, or Overdue when open past its due date.</summary>
+    public string DisplayStatus { get; init; } = default!;
+
+    /// <summary>As the Defects screen shows it: Open, In Progress or Resolved.</summary>
+    public string DefectStatus { get; init; } = default!;
+
+    public bool IsOverdue { get; init; }
+
+    public List<FindingEvidence> EvidenceItems { get; init; } = default!;
+
+    public int EvidenceCount { get; init; }
+
+    public int PhotoCount { get; init; }
+
+    public int VideoCount { get; init; }
+
+    public long EvidenceBytes { get; init; }
+
+    public bool HasCorrectiveAction { get; init; }
+
+    public string ActionType { get; init; } = default!;
+
+    public string ActionPriority { get; init; } = default!;
+
+    public string? ActionTargetDate { get; init; }
+
+    /// <summary>Initiated, In Progress, Completed or Verified (empty: no action yet).</summary>
+    public string ActionStatus { get; init; } = default!;
+
+    /// <summary>As the Corrective Action list shows it: Open, In Progress or Completed.</summary>
+    public string ActionStatusLabel { get; init; } = default!;
+
+    public DateTime? ActionCreatedAt { get; init; }
+
+    public DateTime? ActionStartedAt { get; init; }
+
+    public DateTime? ActionCompletedAt { get; init; }
+
+    public List<FindingActivity> ActionRemarks { get; init; } = default!;
+
+    public List<FindingVerification> Verifications { get; init; } = default!;
+
+    public DateTime? ClosedAt { get; init; }
+
     public static InspectionFindingResponse FromEntity(InspectionFindingEntity finding)
     {
+        var evidence = FindingRules.AllEvidence(finding);
+        var actionStatus = FindingRules.ActionStatus(finding);
         return new InspectionFindingResponse(finding)
         {
             FindingCode = finding.FindingCode,
@@ -173,7 +279,35 @@ public sealed record InspectionFindingResponse : AuditResponse
             WorkOrder = finding.WorkOrder,
             WorkOrderStatus = finding.WorkOrderStatus,
             WorkflowStep = finding.WorkflowStep,
-            Activity = finding.Activity
+            Activity = finding.Activity,
+            InspectionTitle = finding.InspectionTitle,
+            InspectionTypeName = finding.InspectionTypeName,
+            PlanCode = finding.PlanCode,
+            PlanName = finding.PlanName,
+            SiteName = finding.SiteName,
+            Location = finding.Location,
+            SeverityLevel = FindingRules.Severity(finding.Severity)?.Level ?? finding.Severity,
+            Priority = string.IsNullOrWhiteSpace(finding.Priority) ? FindingRules.Severity(finding.Severity)?.DefaultPriority ?? string.Empty : finding.Priority,
+            DisplayStatus = FindingRules.DisplayStatus(finding, DateTime.UtcNow.Date),
+            DefectStatus = FindingRules.DefectStatus(finding),
+            IsOverdue = FindingRules.IsOverdue(finding, DateTime.UtcNow.Date),
+            EvidenceItems = evidence,
+            EvidenceCount = evidence.Count,
+            PhotoCount = evidence.Count(e => e.MediaType == FindingEvidenceTypes.Photo),
+            VideoCount = evidence.Count(e => e.MediaType == FindingEvidenceTypes.Video),
+            EvidenceBytes = evidence.Sum(e => e.SizeBytes),
+            HasCorrectiveAction = !string.IsNullOrWhiteSpace(finding.CorrectiveAction),
+            ActionType = finding.ActionType,
+            ActionPriority = finding.ActionPriority,
+            ActionTargetDate = finding.ActionTargetDate,
+            ActionStatus = actionStatus,
+            ActionStatusLabel = FindingRules.ActionStatusLabel(actionStatus),
+            ActionCreatedAt = finding.ActionCreatedAt,
+            ActionStartedAt = finding.ActionStartedAt,
+            ActionCompletedAt = finding.ActionCompletedAt,
+            ActionRemarks = finding.ActionRemarks,
+            Verifications = finding.Verifications,
+            ClosedAt = finding.ClosedAt
         };
     }
 }
