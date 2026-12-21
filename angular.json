@@ -78,6 +78,15 @@
 					},
 					"configurations": {
 						"production": {
+							"fileReplacements": [
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-data.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-data.api.ts" },
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-extra-admin.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-extra-admin.api.ts" },
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-extra-finance.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-extra-finance.api.ts" },
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-extra-inventory.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-extra-inventory.api.ts" },
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-extra-iot.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-extra-iot.api.ts" },
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-extra-maintenance.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-extra-maintenance.api.ts" },
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-extra-shell.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-extra-shell.api.ts" }
+							],
 							"budgets": [
 								{
 									"type": "initial",
@@ -234,6 +243,15 @@
 					},
 					"configurations": {
 						"production": {
+							"fileReplacements": [
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-data.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-data.api.ts" },
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-extra-admin.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-extra-admin.api.ts" },
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-extra-finance.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-extra-finance.api.ts" },
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-extra-inventory.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-extra-inventory.api.ts" },
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-extra-iot.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-extra-iot.api.ts" },
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-extra-maintenance.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-extra-maintenance.api.ts" },
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-extra-shell.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-extra-shell.api.ts" }
+							],
 							"budgets": [
 								{
 									"type": "initial",
@@ -352,6 +370,15 @@
 					},
 					"configurations": {
 						"production": {
+							"fileReplacements": [
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-data.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-data.api.ts" },
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-extra-admin.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-extra-admin.api.ts" },
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-extra-finance.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-extra-finance.api.ts" },
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-extra-inventory.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-extra-inventory.api.ts" },
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-extra-iot.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-extra-iot.api.ts" },
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-extra-maintenance.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-extra-maintenance.api.ts" },
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-extra-shell.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-extra-shell.api.ts" }
+							],
 							"budgets": [
 								{
 									"type": "initial",
@@ -470,6 +497,15 @@
 					},
 					"configurations": {
 						"production": {
+							"fileReplacements": [
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-data.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-data.api.ts" },
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-extra-admin.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-extra-admin.api.ts" },
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-extra-finance.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-extra-finance.api.ts" },
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-extra-inventory.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-extra-inventory.api.ts" },
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-extra-iot.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-extra-iot.api.ts" },
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-extra-maintenance.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-extra-maintenance.api.ts" },
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-extra-shell.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-extra-shell.api.ts" }
+							],
 							"budgets": [
 								{
 									"type": "initial",
@@ -588,6 +624,15 @@
 					},
 					"configurations": {
 						"production": {
+							"fileReplacements": [
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-data.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-data.api.ts" },
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-extra-admin.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-extra-admin.api.ts" },
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-extra-finance.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-extra-finance.api.ts" },
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-extra-inventory.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-extra-inventory.api.ts" },
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-extra-iot.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-extra-iot.api.ts" },
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-extra-maintenance.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-extra-maintenance.api.ts" },
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-extra-shell.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-extra-shell.api.ts" }
+							],
 							"budgets": [
 								{
 									"type": "initial",
@@ -706,6 +751,15 @@
 					},
 					"configurations": {
 						"production": {
+							"fileReplacements": [
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-data.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-data.api.ts" },
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-extra-admin.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-extra-admin.api.ts" },
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-extra-finance.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-extra-finance.api.ts" },
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-extra-inventory.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-extra-inventory.api.ts" },
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-extra-iot.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-extra-iot.api.ts" },
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-extra-maintenance.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-extra-maintenance.api.ts" },
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-extra-shell.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-extra-shell.api.ts" }
+							],
 							"budgets": [
 								{
 									"type": "initial",
@@ -825,6 +879,15 @@
 					},
 					"configurations": {
 						"production": {
+							"fileReplacements": [
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-data.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-data.api.ts" },
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-extra-admin.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-extra-admin.api.ts" },
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-extra-finance.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-extra-finance.api.ts" },
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-extra-inventory.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-extra-inventory.api.ts" },
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-extra-iot.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-extra-iot.api.ts" },
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-extra-maintenance.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-extra-maintenance.api.ts" },
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-extra-shell.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-extra-shell.api.ts" }
+							],
 							"budgets": [
 								{
 									"type": "initial",
@@ -943,6 +1006,15 @@
 					},
 					"configurations": {
 						"production": {
+							"fileReplacements": [
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-data.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-data.api.ts" },
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-extra-admin.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-extra-admin.api.ts" },
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-extra-finance.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-extra-finance.api.ts" },
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-extra-inventory.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-extra-inventory.api.ts" },
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-extra-iot.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-extra-iot.api.ts" },
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-extra-maintenance.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-extra-maintenance.api.ts" },
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-extra-shell.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-extra-shell.api.ts" }
+							],
 							"budgets": [
 								{
 									"type": "initial",
@@ -952,7 +1024,7 @@
 								{
 									"type": "anyScript",
 									"maximumWarning": "1MB",
-									"maximumError": "6MB"
+									"maximumError": "5MB"
 								},
 								{
 									"type": "anyComponentStyle",
@@ -1061,6 +1133,15 @@
 					},
 					"configurations": {
 						"production": {
+							"fileReplacements": [
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-data.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-data.api.ts" },
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-extra-admin.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-extra-admin.api.ts" },
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-extra-finance.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-extra-finance.api.ts" },
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-extra-inventory.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-extra-inventory.api.ts" },
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-extra-iot.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-extra-iot.api.ts" },
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-extra-maintenance.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-extra-maintenance.api.ts" },
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-extra-shell.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-extra-shell.api.ts" }
+							],
 							"budgets": [
 								{
 									"type": "initial",
@@ -1180,6 +1261,15 @@
 					},
 					"configurations": {
 						"production": {
+							"fileReplacements": [
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-data.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-data.api.ts" },
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-extra-admin.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-extra-admin.api.ts" },
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-extra-finance.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-extra-finance.api.ts" },
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-extra-inventory.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-extra-inventory.api.ts" },
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-extra-iot.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-extra-iot.api.ts" },
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-extra-maintenance.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-extra-maintenance.api.ts" },
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-extra-shell.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-extra-shell.api.ts" }
+							],
 							"budgets": [
 								{
 									"type": "initial",
@@ -1189,7 +1279,7 @@
 								{
 									"type": "anyScript",
 									"maximumWarning": "1MB",
-									"maximumError": "6MB"
+									"maximumError": "2.5MB"
 								},
 								{
 									"type": "anyComponentStyle",
@@ -1298,6 +1388,15 @@
 					},
 					"configurations": {
 						"production": {
+							"fileReplacements": [
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-data.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-data.api.ts" },
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-extra-admin.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-extra-admin.api.ts" },
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-extra-finance.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-extra-finance.api.ts" },
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-extra-inventory.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-extra-inventory.api.ts" },
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-extra-iot.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-extra-iot.api.ts" },
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-extra-maintenance.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-extra-maintenance.api.ts" },
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-extra-shell.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-extra-shell.api.ts" }
+							],
 							"budgets": [
 								{
 									"type": "initial",
@@ -1416,6 +1515,15 @@
 					},
 					"configurations": {
 						"production": {
+							"fileReplacements": [
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-data.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-data.api.ts" },
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-extra-admin.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-extra-admin.api.ts" },
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-extra-finance.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-extra-finance.api.ts" },
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-extra-inventory.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-extra-inventory.api.ts" },
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-extra-iot.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-extra-iot.api.ts" },
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-extra-maintenance.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-extra-maintenance.api.ts" },
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-extra-shell.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-extra-shell.api.ts" }
+							],
 							"budgets": [
 								{
 									"type": "initial",
@@ -1534,6 +1642,15 @@
 					},
 					"configurations": {
 						"production": {
+							"fileReplacements": [
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-data.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-data.api.ts" },
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-extra-admin.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-extra-admin.api.ts" },
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-extra-finance.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-extra-finance.api.ts" },
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-extra-inventory.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-extra-inventory.api.ts" },
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-extra-iot.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-extra-iot.api.ts" },
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-extra-maintenance.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-extra-maintenance.api.ts" },
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-extra-shell.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-extra-shell.api.ts" }
+							],
 							"budgets": [
 								{
 									"type": "initial",
@@ -1652,6 +1769,15 @@
 					},
 					"configurations": {
 						"production": {
+							"fileReplacements": [
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-data.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-data.api.ts" },
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-extra-admin.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-extra-admin.api.ts" },
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-extra-finance.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-extra-finance.api.ts" },
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-extra-inventory.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-extra-inventory.api.ts" },
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-extra-iot.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-extra-iot.api.ts" },
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-extra-maintenance.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-extra-maintenance.api.ts" },
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-extra-shell.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-extra-shell.api.ts" }
+							],
 							"budgets": [
 								{
 									"type": "initial",
@@ -1770,6 +1896,15 @@
 					},
 					"configurations": {
 						"production": {
+							"fileReplacements": [
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-data.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-data.api.ts" },
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-extra-admin.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-extra-admin.api.ts" },
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-extra-finance.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-extra-finance.api.ts" },
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-extra-inventory.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-extra-inventory.api.ts" },
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-extra-iot.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-extra-iot.api.ts" },
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-extra-maintenance.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-extra-maintenance.api.ts" },
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-extra-shell.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-extra-shell.api.ts" }
+							],
 							"budgets": [
 								{
 									"type": "initial",
@@ -1888,6 +2023,15 @@
 					},
 					"configurations": {
 						"production": {
+							"fileReplacements": [
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-data.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-data.api.ts" },
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-extra-admin.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-extra-admin.api.ts" },
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-extra-finance.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-extra-finance.api.ts" },
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-extra-inventory.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-extra-inventory.api.ts" },
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-extra-iot.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-extra-iot.api.ts" },
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-extra-maintenance.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-extra-maintenance.api.ts" },
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-extra-shell.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-extra-shell.api.ts" }
+							],
 							"budgets": [
 								{
 									"type": "initial",
@@ -2006,6 +2150,15 @@
 					},
 					"configurations": {
 						"production": {
+							"fileReplacements": [
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-data.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-data.api.ts" },
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-extra-admin.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-extra-admin.api.ts" },
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-extra-finance.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-extra-finance.api.ts" },
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-extra-inventory.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-extra-inventory.api.ts" },
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-extra-iot.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-extra-iot.api.ts" },
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-extra-maintenance.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-extra-maintenance.api.ts" },
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-extra-shell.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-extra-shell.api.ts" }
+							],
 							"budgets": [
 								{
 									"type": "initial",
