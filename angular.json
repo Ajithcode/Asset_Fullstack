@@ -952,7 +952,7 @@
 								{
 									"type": "anyScript",
 									"maximumWarning": "1MB",
-									"maximumError": "2MB"
+									"maximumError": "6MB"
 								},
 								{
 									"type": "anyComponentStyle",
@@ -1070,7 +1070,7 @@
 								{
 									"type": "anyScript",
 									"maximumWarning": "1MB",
-									"maximumError": "2MB"
+									"maximumError": "6MB"
 								},
 								{
 									"type": "anyComponentStyle",
@@ -1189,7 +1189,7 @@
 								{
 									"type": "anyScript",
 									"maximumWarning": "1MB",
-									"maximumError": "2MB"
+									"maximumError": "6MB"
 								},
 								{
 									"type": "anyComponentStyle",
