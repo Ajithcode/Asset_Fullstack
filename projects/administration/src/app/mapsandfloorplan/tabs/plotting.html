@@ -175,6 +175,13 @@
           <label class="dp-field"><span>{{ i.kind === 'device' ? 'Device Type' : 'Asset Category' }}</span>
             <span class="dp-control dp-control--icon"><lucide-icon [img]="i.icon" [size]="16" [style.color]="hex(i.tone)"></lucide-icon>{{ i.type || '—' }}</span>
           </label>
+          <div class="dp-field"><span>Icon &amp; Color</span>
+            <div class="dp-swatches">
+              @for (t of tones; track t) {
+                <button type="button" [class.on]="i.tone === t" [style.background]="hex(t)" [attr.aria-label]="t" [disabled]="!store.editing || store.working" (click)="setTone(i, t)"></button>
+              }
+            </div>
+          </div>
           @if (i.assetType) {
             <label class="dp-field"><span>Asset Type</span><input class="dp-control" [value]="i.assetType" readonly /></label>
           }
