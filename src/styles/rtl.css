@@ -1,0 +1,95 @@
+/*
+ * Right-to-left (Arabic). src/app/i18n/i18n.ts sets dir="rtl" on <html>; the browser mirrors flex rows, inline text and
+ * table columns by itself. The app's CSS uses physical properties (left / margin-left / ...), so everything positioned
+ * explicitly in the shell is mirrored here. Selectors start with html[dir='rtl'] to win over the components' own
+ * (emulated-encapsulation) rules. Page content inside the remotes gets what the browser mirrors automatically plus the
+ * generic rules at the end. For new CSS prefer logical properties (margin-inline-start, inset-inline-end, ...).
+ */
+
+/* ---------- layout: sidebar on the right, page margin and header padding swapped ---------- */
+html[dir='rtl'] .sidebar {
+  inset: calc(var(--piq-topbar-h, 0px) + var(--piq-shell-gap, 0px)) var(--piq-shell-gap, 0px) var(--piq-shell-gap, 0px) auto;
+  box-shadow: -6px 0 28px rgba(46, 16, 101, 0.28);
+}
+/* the page margin and header padding follow the sidebar side through margin-inline-start / padding-inline-start (layout.css); only the content padding is mirrored here */
+html[dir='rtl'] .main-area {
+  padding: 18px 28px 24px 24px;
+}
+
+/* ---------- sidebar internals ---------- */
+html[dir='rtl'] .collapse-btn {
+  right: auto;
+  left: -24px;
+}
+html[dir='rtl'] .collapse-btn svg,
+html[dir='rtl'] .collapse-btn lucide-icon {
+  transform: scaleX(-1);
+}
+html[dir='rtl'] .nav-flyout {
+  left: auto;
+  right: 280px;
+  border-left: 0;
+  border-right: 1px solid #e7e2f5;
+  box-shadow: -6px 0 24px rgba(79, 43, 216, 0.15);
+}
+html[dir='rtl'] .sidebar :is(.nav-item, .nav-dropdown-item, .nav-link, a, button) {
+  text-align: right;
+}
+html[dir='rtl'] .sidebar .nav-dropdown--nested,
+html[dir='rtl'] .sidebar .nav-sub,
+html[dir='rtl'] .sidebar .nav-dropdown {
+  margin-left: 0;
+  padding-left: 0;
+  border-left: 0;
+}
+html[dir='rtl'] .sidebar .nav-dropdown--nested {
+  margin-right: 14px;
+  padding-right: 8px;
+  border-right: 1px solid rgba(255, 255, 255, 0.18);
+}
+/* active-item indicator bar (sits outside the item on the start edge) */
+html[dir='rtl'] .sidebar :is(.active, .is-active, .nav-item.active, .nav-dropdown-item.active)::before {
+  left: auto;
+  right: -13px;
+}
+html[dir='rtl'] .sidebar .nav-lock {
+  right: auto;
+  left: -5px;
+}
+
+/* ---------- topbar ---------- */
+html[dir='rtl'] .topbar-shell [class*='badge'] {
+  right: auto;
+  left: -5px;
+}
+html[dir='rtl'] .admin-flyout,
+html[dir='rtl'] .notifications-flyout {
+  text-align: right;
+}
+html[dir='rtl'] .flyout-row .row-arrow,
+html[dir='rtl'] .acct-doc > lucide-icon:last-child {
+  transform: scaleX(-1);
+}
+html[dir='rtl'] .acct-toast {
+  right: auto;
+  left: 24px;
+}
+
+/* ---------- direction arrows (icons that point left / right) ---------- */
+html[dir='rtl'] :is(.lucide-chevron-right, .lucide-chevron-left, .lucide-arrow-right, .lucide-arrow-left, .lucide-chevrons-right, .lucide-chevrons-left) {
+  transform: scaleX(-1);
+}
+
+/* ---------- inputs / numbers ---------- */
+/* phone numbers, e-mail addresses, URLs, codes keep reading left to right */
+html[dir='rtl'] :is(input[type='email'], input[type='tel'], input[type='url'], input[type='number'], input[type='password']) {
+  direction: ltr;
+  text-align: right;
+}
+html[dir='rtl'] :is(code, pre, .mono, [data-ltr]) {
+  direction: ltr;
+  unicode-bidi: isolate;
+}
+
+/* letter-spacing breaks Arabic joining */
+html[dir='rtl'] *, html[dir='rtl'] *::before, html[dir='rtl'] *::after { letter-spacing: 0 !important; }

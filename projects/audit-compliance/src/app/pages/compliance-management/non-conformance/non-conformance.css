@@ -1,0 +1,30 @@
+/* Non-Conformance page */
+.nc-main { grid-template-columns: minmax(0, 1.6fr) minmax(400px, 1fr); }
+.an-grid { grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr); }
+.filter-chip { margin: -4px 0 10px; }
+.capa-cell { min-width: 240px; max-width: 380px; font-size: 12.5px; }
+.factor-input { height: 34px; flex: 1 1 180px; width: auto; }
+.range { width: 100%; accent-color: var(--mp-accent); }
+
+/* Progress bar with value */
+.prog { display: inline-flex; align-items: center; gap: 8px; min-width: 130px; font-size: 12.5px; font-weight: 700; }
+.prog .bar { flex: 1 1 auto; min-width: 70px; }
+.prog--lg { display: flex; margin: 10px 0 6px; }
+.prog--lg .bar { height: 12px; }
+.capa-text { margin: 0; font-size: 13px; color: var(--mp-ink); line-height: 1.45; }
+
+/* Evidence "photo": large icon in a tinted panel */
+.photo { position: relative; display: flex; align-items: center; justify-content: center; min-height: 190px; padding: 0; border: 1px solid var(--mp-border); border-radius: 10px; font: inherit; cursor: zoom-in; overflow: hidden; }
+.photo--red { background: radial-gradient(circle at 50% 35%, #fff, #fde2e2 70%); color: #dc2626; }
+.photo--amber { background: radial-gradient(circle at 50% 35%, #fff, #fdecc8 70%); color: #d97706; }
+.photo--grey { background: radial-gradient(circle at 50% 35%, #fff, #e7e5ef 70%); color: #4b4760; }
+.photo--blue { background: radial-gradient(circle at 50% 35%, #fff, #dbe6ff 70%); color: #2563eb; }
+.photo--green { background: radial-gradient(circle at 50% 35%, #fff, #d8f3e1 70%); color: #16a34a; }
+.photo--purple { background: radial-gradient(circle at 50% 35%, #fff, #e9e0ff 70%); color: #6d28d9; }
+.photo--big { min-height: 320px; cursor: default; }
+.photo-tag { position: absolute; left: 50%; bottom: 34%; transform: translateX(-50%) rotate(-3deg); padding: 3px 8px; border: 1px solid #1f1d2e; border-radius: 3px; background: #fff; color: #1f1d2e; font-size: 11px; font-weight: 800; letter-spacing: 0.02em; white-space: nowrap; }
+.photo-zoom { position: absolute; right: 8px; bottom: 8px; display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 30px; border-radius: 8px; background: rgba(31, 29, 46, 0.75); color: #fff; }
+
+@media (max-width: 1180px) {
+  .nc-main { grid-template-columns: minmax(0, 1fr); }
+}

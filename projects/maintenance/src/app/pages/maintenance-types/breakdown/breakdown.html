@@ -1,0 +1,340 @@
+<div class="mk">
+  <mk-page-head [crumbs]="crumbs" title="Breakdown Maintenance" [icon]="CircleAlert"
+    subtitle="Unplanned, reactive maintenance to quickly restore asset operations after a failure or sudden stoppage.">
+    <button type="button" class="btn btn-primary" (click)="save()"><lucide-icon [img]="Save" [size]="17" />Save</button>
+    <button type="button" class="btn btn-accent-outline" (click)="createWorkOrder()"><lucide-icon [img]="Plus" [size]="17" />Create Work Order</button>
+    <button type="button" class="btn btn-accent-outline" (click)="escalate()">
+      <lucide-icon [img]="Bell" [size]="17" />Escalate
+      @if (escalation()) { <span class="esc-badge">L{{ escalation() }}</span> }
+    </button>
+    <button type="button" class="btn btn-accent-outline" (click)="cancel()"><lucide-icon [img]="X" [size]="17" />Cancel</button>
+  </mk-page-head>
+
+  <nav class="utabs" aria-label="Breakdown maintenance sections">
+    @for (t of tabs; track t) {
+      <button type="button" class="utab" [class.active]="tab() === t" (click)="tab.set(t)">{{ t }}</button>
+    }
+  </nav>
+
+  @switch (tab()) {
+    @case ('General') {
+      <div class="row" style="grid-template-columns: 1fr 1.1fr">
+        <!-- Breakdown Work Order -->
+        <section class="card mt-card">
+          <div class="card-head"><h2 class="card-title"><lucide-icon [img]="FileText" [size]="20" />Breakdown Work Order</h2></div>
+          <div class="mt-body mt-grid" style="grid-template-columns: 1fr 1fr 1fr">
+            <label class="field">
+              <span class="field-label">Maintenance Type <span class="req">*</span></span>
+              <select class="control" [ngModel]="form().type" (ngModelChange)="patch('type', $event)">
+                @for (t of types; track t) { <option [value]="t">{{ t }}</option> }
+              </select>
+            </label>
+            <label class="field">
+              <span class="field-label">WO Number</span>
+              <input class="control" [value]="form().woNo" readonly />
+            </label>
+            <label class="field">
+              <span class="field-label">Priority <span class="req">*</span></span>
+              <span class="mt-iconsel">
+                <lucide-icon [img]="TriangleAlert" [size]="18" [class]="'prio prio--' + form().priority" />
+                <select class="control" [ngModel]="form().priority" (ngModelChange)="setPriority($event)">
+                  @for (p of priorities; track p) { <option [value]="p">{{ p }}</option> }
+                </select>
+              </span>
+            </label>
+            <label class="field span-all">
+              <span class="field-label">Title <span class="req">*</span></span>
+              <input class="control" [class.invalid]="submitted() && errors().title" [ngModel]="form().title" (ngModelChange)="patch('title', $event)" />
+              @if (submitted() && errors().title) { <span class="field-error">Title is required.</span> }
+            </label>
+            <label class="field span-all">
+              <span class="field-label">Description <span class="req">*</span></span>
+              <textarea class="control" rows="2" [class.invalid]="submitted() && errors().description" [ngModel]="form().description" (ngModelChange)="patch('description', $event)"></textarea>
+              @if (submitted() && errors().description) { <span class="field-error">Description is required.</span> }
+            </label>
+            <label class="field">
+              <span class="field-label">Category</span>
+              <select class="control" [ngModel]="form().category" (ngModelChange)="patch('category', $event)">
+                @for (c of categories; track c) { <option [value]="c">{{ c }}</option> }
+              </select>
+            </label>
+            <label class="field">
+              <span class="field-label">Status</span>
+              <span class="mt-iconsel">
+                <lucide-icon [img]="RefreshCw" [size]="17" class="t-accent" />
+                <select class="control" [ngModel]="form().status" (ngModelChange)="setStatus($event)">
+                  @for (s of statuses; track s) { <option [value]="s">{{ s }}</option> }
+                </select>
+              </span>
+            </label>
+            <div class="field">
+              <span class="field-label">&nbsp;</span>
+              <div class="mt-toggle"><label class="switch"><input type="checkbox" [ngModel]="form().emergency" (ngModelChange)="patch('emergency', $event)" /><span class="track"></span>Emergency</label></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- Asset Details + Current Status -->
+        <section class="card mt-card">
+          <div class="card-head"><h2 class="card-title"><lucide-icon [img]="Box" [size]="20" />Asset Details</h2></div>
+          <div class="mt-body asset-status">
+            <mt-asset-panel [asset]="asset" />
+            <div class="cur-status">
+              <div class="between cur-status-head">
+                <span class="strong">Current Status</span>
+                @if (isDown()) {
+                  <span class="status status--red"><lucide-icon [img]="TriangleAlert" [size]="15" />Down</span>
+                } @else {
+                  <span class="status status--green"><lucide-icon [img]="CircleCheck" [size]="15" />Running</span>
+                }
+              </div>
+              <div class="cs-row"><lucide-icon [img]="Clock" [size]="22" /><div><div class="strong">Downtime</div>{{ isDown() ? durLabel(downtimeMins()) : 'Restored' }}</div></div>
+              <div class="cs-row"><lucide-icon [img]="CalendarDays" [size]="22" /><div><div class="strong">Outage Since</div>{{ outageLabel }}</div></div>
+              <div class="cs-row"><lucide-icon [img]="ChartLine" [size]="22" /><div><div class="strong">Estimated Restoration</div>{{ restorationLabel() }}</div></div>
+            </div>
+          </div>
+        </section>
+      </div>
+
+      <div class="row" style="grid-template-columns: 1fr 0.9fr 0.95fr">
+        <!-- Fault & Initial Diagnosis -->
+        <section class="card mt-card">
+          <div class="card-head"><h2 class="card-title"><lucide-icon [img]="Wrench" [size]="20" />Fault &amp; Initial Diagnosis</h2></div>
+          <div class="mt-body mt-grid" style="grid-template-columns: 0.8fr 1.2fr">
+            <label class="field">
+              <span class="field-label">Fault Code</span>
+              <input class="control" [ngModel]="form().faultCode" (ngModelChange)="patch('faultCode', $event)" />
+            </label>
+            <label class="field">
+              <span class="field-label">Fault Type</span>
+              <select class="control" [ngModel]="form().faultType" (ngModelChange)="patch('faultType', $event)">
+                @for (f of faultTypes; track f) { <option [value]="f">{{ f }}</option> }
+              </select>
+            </label>
+            <label class="field span-all">
+              <span class="field-label">Initial Findings</span>
+              <textarea class="control" rows="2" [ngModel]="form().findings" (ngModelChange)="patch('findings', $event)"></textarea>
+            </label>
+          </div>
+        </section>
+
+        <!-- Immediate Actions -->
+        <section class="card mt-card">
+          <div class="card-head">
+            <h2 class="card-title"><lucide-icon [img]="Zap" [size]="20" />Immediate Actions</h2>
+            <span class="muted">{{ actionStats().done }}/{{ actionStats().total }} done</span>
+          </div>
+          <div class="mt-body">
+            <ul class="checks mt-checks">
+              @for (a of actions(); track a.id) {
+                <li [class.open]="!a.done" (click)="toggleAction(a)" (keydown.enter)="toggleAction(a)" (keydown.space)="toggleAction(a); $event.preventDefault()" tabindex="0" role="checkbox" [attr.aria-checked]="a.done">
+                  @if (a.done) { <lucide-icon class="tick" [img]="CircleCheck" [size]="18" /> } @else { <span class="box"></span> }
+                  {{ a.text }}
+                </li>
+              }
+            </ul>
+            <div class="mt-add">
+              <input class="control grow" placeholder="Add an action…" [(ngModel)]="newAction" [class.invalid]="actionError()" (keydown.enter)="addAction()" />
+              <button type="button" class="btn btn-accent-outline btn-sm" (click)="addAction()"><lucide-icon [img]="Plus" [size]="15" />Add</button>
+            </div>
+            @if (actionError()) { <span class="field-error">Enter the action text.</span> }
+          </div>
+        </section>
+
+        <!-- Resources & Spares -->
+        <section class="card mt-card">
+          <div class="card-head">
+            <h2 class="card-title"><lucide-icon [img]="Package" [size]="20" />Resources &amp; Spares</h2>
+            <button type="button" class="icon-btn" aria-label="Add resource" (click)="addingRes.set(!addingRes())"><lucide-icon [img]="Plus" [size]="17" /></button>
+          </div>
+          <div class="mt-body table-scroll">
+            <table class="tbl tbl-compact">
+              <thead><tr><th>Type</th><th>Name / Part</th><th class="num">Qty</th><th>Status</th></tr></thead>
+              <tbody>
+                @for (r of resources(); track r.id) {
+                  <tr>
+                    <td><span class="inline nowrap"><lucide-icon class="t-accent" [img]="r.type === 'Technician' ? UserRound : r.type === 'Tool' ? Wrench : Package" [size]="17" />{{ r.type }}</span></td>
+                    <td>{{ r.name }}</td>
+                    <td class="num">{{ r.qty }}</td>
+                    <td><span class="pill" [class]="'pill pill--' + resTone(r.status)">{{ r.status }}</span></td>
+                  </tr>
+                }
+                @if (addingRes()) {
+                  <tr>
+                    <td>
+                      <select class="select-sm" [(ngModel)]="newRes.type" aria-label="Type">
+                        @for (t of resourceTypes; track t) { <option [value]="t">{{ t }}</option> }
+                      </select>
+                    </td>
+                    <td><input class="control control-sm" placeholder="Name *" [(ngModel)]="newRes.name" [class.invalid]="resError()" /></td>
+                    <td><input class="control control-sm" style="width:56px" type="number" min="1" [(ngModel)]="newRes.qty" aria-label="Quantity" /></td>
+                    <td><button type="button" class="btn btn-primary btn-sm" (click)="addResource()">Add</button></td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+            @if (addingRes() && resError()) { <span class="field-error">Enter a name and a quantity of at least 1.</span> }
+          </div>
+        </section>
+      </div>
+
+      <div class="row" style="grid-template-columns: 1fr 1.1fr">
+        <!-- SLA & Impact -->
+        <section class="card mt-card">
+          <div class="card-head"><h2 class="card-title"><lucide-icon [img]="Target" [size]="20" />SLA &amp; Impact</h2></div>
+          <div class="mt-body tiles" style="--tiles: 4">
+            <div class="tile"><span class="tile-label">SLA Target</span><span class="tile-box"><lucide-icon class="t-accent" [img]="Clock" [size]="18" />{{ slaHours() }} Hours</span></div>
+            <div class="tile"><span class="tile-label">Elapsed Time</span><span class="tile-box"><lucide-icon class="t-accent" [img]="Clock" [size]="18" />{{ durLabel(downtimeMins()) }}</span></div>
+            <div class="tile">
+              <span class="tile-label">Remaining Time</span>
+              <span class="tile-box" [class]="'tile-box ' + slaState()"><lucide-icon [img]="Clock" [size]="18" />{{ isDown() ? remainingLabel() : 'Met' }}</span>
+            </div>
+            <div class="tile">
+              <span class="tile-label">Business Impact</span>
+              <span class="tile-box big" [class.bad]="form().impact === 'High'" [class.warn]="form().impact === 'Medium'" [class.good]="form().impact === 'Low'"><lucide-icon [img]="ChartColumn" [size]="18" />{{ form().impact }}</span>
+            </div>
+          </div>
+        </section>
+
+        <!-- Work Order Timeline -->
+        <section class="card mt-card">
+          <div class="card-head"><h2 class="card-title"><lucide-icon [img]="CalendarDays" [size]="20" />Work Order Timeline</h2></div>
+          <div class="mt-body"><mk-timeline [steps]="timeline()" /></div>
+        </section>
+      </div>
+    }
+
+    @case ('Fault & Diagnostics') {
+      <div class="row" style="grid-template-columns: 1fr 1.2fr">
+        <mk-card title="Fault Record" [icon]="Wrench">
+          <div class="mt-grid" style="grid-template-columns: 1fr 1fr">
+            <label class="field"><span class="field-label">Fault Code</span><input class="control" [ngModel]="form().faultCode" (ngModelChange)="patch('faultCode', $event)" /></label>
+            <label class="field">
+              <span class="field-label">Fault Type</span>
+              <select class="control" [ngModel]="form().faultType" (ngModelChange)="patch('faultType', $event)">
+                @for (f of faultTypes; track f) { <option [value]="f">{{ f }}</option> }
+              </select>
+            </label>
+            <label class="field span-all"><span class="field-label">Initial Findings</span><textarea class="control" rows="4" [ngModel]="form().findings" (ngModelChange)="patch('findings', $event)"></textarea></label>
+          </div>
+        </mk-card>
+        <mk-card title="Diagnostic Readings" [icon]="ChartLine" note="· at 10:05">
+          <div class="table-scroll">
+            <table class="tbl">
+              <thead><tr><th>Parameter</th><th class="num">Reading</th><th>Limit</th><th>Result</th></tr></thead>
+              <tbody>
+                @for (r of readings; track r.parameter) {
+                  <tr><td>{{ r.parameter }}</td><td class="num">{{ r.value }}</td><td>{{ r.limit }}</td>
+                    <td><span class="pill" [class.pill--green]="r.ok" [class.pill--red]="!r.ok">{{ r.ok ? 'Normal' : 'Out of Range' }}</span></td></tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        </mk-card>
+      </div>
+    }
+
+    @case ('Resources & Spares') {
+      <mk-card title="Resources & Spares" [icon]="Package">
+        <div class="table-scroll">
+          <table class="tbl">
+            <thead><tr><th>Type</th><th>Name / Part</th><th class="num">Qty</th><th>Status</th><th></th></tr></thead>
+            <tbody>
+              @for (r of resources(); track r.id) {
+                <tr>
+                  <td>{{ r.type }}</td><td>{{ r.name }}</td><td class="num">{{ r.qty }}</td>
+                  <td>
+                    <select class="select-sm" [class]="'select-sm res-' + resTone(r.status)" [ngModel]="r.status" (ngModelChange)="setResStatus(r, $event)" aria-label="Status">
+                      @for (s of resourceStatuses; track s) { <option [value]="s">{{ s }}</option> }
+                    </select>
+                  </td>
+                  <td class="right"><button type="button" class="icon-btn" aria-label="Remove" (click)="removeResource(r)"><lucide-icon [img]="Trash2" [size]="15" /></button></td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+        <div class="mt-add">
+          <select class="control" style="max-width:150px" [(ngModel)]="newRes.type" aria-label="Type">
+            @for (t of resourceTypes; track t) { <option [value]="t">{{ t }}</option> }
+          </select>
+          <input class="control grow" placeholder="Name / part *" [(ngModel)]="newRes.name" [class.invalid]="resError()" />
+          <input class="control" style="max-width:80px" type="number" min="1" [(ngModel)]="newRes.qty" aria-label="Quantity" />
+          <button type="button" class="btn btn-primary btn-sm" (click)="addResource()"><lucide-icon [img]="Plus" [size]="15" />Add</button>
+        </div>
+        @if (resError()) { <span class="field-error">Enter a name and a quantity of at least 1.</span> }
+      </mk-card>
+    }
+
+    @case ('Downtime & Impact') {
+      <div class="row" style="grid-template-columns: 1fr 1fr">
+        <mk-card title="Downtime" [icon]="Clock">
+          <dl class="kvs">
+            <dt>Outage Since</dt><dd>{{ outageLabel }}</dd>
+            <dt>Downtime so far</dt><dd>{{ durLabel(downtimeMins()) }}</dd>
+            <dt>Projected Downtime</dt><dd>{{ durLabel(projectedMins()) }}</dd>
+            <dt>Downtime Cost so far</dt><dd>{{ inr(downtimeCost()) }} <span class="muted">({{ inr(costPerHour) }}/h)</span></dd>
+            <dt>Escalation</dt><dd>{{ escalation() ? escalationLevels[escalation() - 1] : 'Not escalated' }}</dd>
+          </dl>
+          <div class="mt-grid" style="grid-template-columns: 1fr 1fr; margin-top:14px">
+            <label class="field">
+              <span class="field-label">Estimated Restoration</span>
+              <input class="control" type="datetime-local" [ngModel]="form().restoration" (ngModelChange)="patch('restoration', $event)" />
+            </label>
+            <label class="field">
+              <span class="field-label">Business Impact</span>
+              <select class="control" [ngModel]="form().impact" (ngModelChange)="patch('impact', $event)">
+                @for (i of impacts; track i) { <option [value]="i">{{ i }}</option> }
+              </select>
+            </label>
+          </div>
+        </mk-card>
+        <mk-card title="Affected Areas" [icon]="TriangleAlert">
+          <ul class="checks">
+            @for (a of areas; track a) { <li><lucide-icon class="t-bad" [img]="CircleAlert" [size]="18" />{{ a }}</li> }
+          </ul>
+        </mk-card>
+      </div>
+    }
+
+    @case ('Resolution') {
+      <mk-card title="Resolution" [icon]="CircleCheck">
+        <div class="mt-grid" style="grid-template-columns: 1fr 1fr">
+          <label class="field">
+            <span class="field-label">Root Cause <span class="req">*</span></span>
+            <textarea class="control" rows="3" [class.invalid]="resolveTried() && resolveErrors().rootCause" [ngModel]="form().rootCause" (ngModelChange)="patch('rootCause', $event)" placeholder="e.g. Fouled condenser coils restricting heat rejection"></textarea>
+            @if (resolveTried() && resolveErrors().rootCause) { <span class="field-error">Root cause is required.</span> }
+          </label>
+          <label class="field">
+            <span class="field-label">Resolution / Work Done <span class="req">*</span></span>
+            <textarea class="control" rows="3" [class.invalid]="resolveTried() && resolveErrors().resolution" [ngModel]="form().resolution" (ngModelChange)="patch('resolution', $event)" placeholder="e.g. Cleaned condenser, replaced pressure sensor, recalibrated"></textarea>
+            @if (resolveTried() && resolveErrors().resolution) { <span class="field-error">Resolution is required.</span> }
+          </label>
+        </div>
+        <div class="between" style="margin-top:14px">
+          <span class="muted">Current status: <span class="strong">{{ form().status }}</span> · {{ actionStats().done }}/{{ actionStats().total }} immediate actions done</span>
+          <button type="button" class="btn btn-primary" [disabled]="!isDown()" (click)="markResolved()"><lucide-icon [img]="CircleCheck" [size]="16" />Mark Resolved</button>
+        </div>
+      </mk-card>
+    }
+
+    @case ('History') {
+      <mk-card title="History" [icon]="Clock" note="· newest first">
+        <mt-history [items]="history()" />
+      </mk-card>
+    }
+  }
+
+  <!-- Kept alive across tab switches so uploads and decisions are not lost -->
+  <div [hidden]="tab() !== 'Attachments'">
+    <mk-card title="Attachments" [icon]="FileText">
+      <mt-attachments [seed]="attachmentSeed" [now]="nowLabel" (changed)="logEvent($event)" />
+    </mk-card>
+  </div>
+  <div [hidden]="tab() !== 'Approval'">
+    <mk-card title="Approval Workflow" [icon]="CircleCheck">
+      <mt-approval [seed]="approvalSeed" [now]="nowLabel" (decided)="logEvent($event)" />
+    </mk-card>
+  </div>
+</div>
+<mk-toast />

@@ -1,6 +1,6 @@
 /**
  * Types, display config (colours, series) and helpers for the IoT & Tracking Overview.
- * All figures come from the APIs (services/dashboard/dashboard.ts); nothing here is data.
+ * Figures come from the Dashboard service (STATIC DEMO: services/dashboard/dashboard.data.ts); nothing here is data.
  */
 
 export type DeviceStatus = 'Online' | 'Idle' | 'Offline' | 'Unknown';

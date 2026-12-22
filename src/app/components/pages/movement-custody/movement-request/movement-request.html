@@ -6,7 +6,6 @@
   </header>
   <div class="period-bar">
     <span class="period">📅 Reporting period: <b>{{ period.name }}</b> ({{ period.range }})</span>
-    <small>All KPIs count requests raised in this period, once each by current status — Total = sum of the status tiles.</small>
   </div>
   <div class="kpis">@for (k of kpis(); track k.label) { <div [class]="'kpi ' + k.tone"><strong>{{ k.value }}</strong><span>{{ k.label }}</span></div> }</div>
 
@@ -73,7 +72,7 @@
             <label>Requested Movement Date *<input type="date" [class.invalid]="tried() && !fDate()" [ngModel]="fDate()" (ngModelChange)="fDate.set($event)" /></label>
             <label>Expected Arrival Date *<input type="date" [class.invalid]="tried() && !arrivalOk()" [ngModel]="fArrival()" (ngModelChange)="fArrival.set($event)" /></label>
             <label>Transport Mode *<select [ngModel]="fTransport()" (ngModelChange)="fTransport.set($event)">@for (t of transports; track t) { <option>{{ t }}</option> }</select></label>
-            <label>Vehicle / Carrier Ref.<input placeholder="e.g. DCS-VAN-01, AWB no." [ngModel]="fVehicle()" (ngModelChange)="fVehicle.set($event)" /></label>
+            <label>Vehicle / Carrier Ref.<input placeholder="e.g. Fleet Van 01, AWB no." [ngModel]="fVehicle()" (ngModelChange)="fVehicle.set($event)" /></label>
             <div class="fld">
               <span class="fld-lbl">Return Required *</span>
               <div class="radio-row"><label><input type="radio" name="retReq" [checked]="fReturn()" (change)="setReturn(true)" /> Yes</label><label><input type="radio" name="retReq" [checked]="!fReturn()" (change)="setReturn(false)" /> No</label></div>

@@ -1,3 +1,4 @@
+import { sampleDay } from 'shared-ui';
 /** Design figures for the Audit Logs screen; log rows live in ../rbac-common.data.ts */
 
 export const AUDIT_KPIS = {
@@ -36,7 +37,7 @@ export const TIME_RANGES = [
   { value: '30d', label: 'Last 30 Days', days: 30 }
 ];
 /** Ranges count back from the newest log entry (the sample data ends on 20 Nov 2026) */
-export const LOG_AS_OF = '2026-11-20T23:59:59';
+export const LOG_AS_OF = `${sampleDay(24)}T23:59`;
 export const LOG_PAGE_SIZE = 8;
 
 export interface RetentionPolicy { days: string; archive: boolean; archiveAfter: number }

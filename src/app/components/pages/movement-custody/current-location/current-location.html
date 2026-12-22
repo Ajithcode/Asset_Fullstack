@@ -168,13 +168,13 @@
         <div class="tabs">
           <button [class.on]="view() === 'map'" (click)="view.set('map')">Map View</button>
           <button [class.on]="view() === 'floor'" (click)="view.set('floor')">Floor Plan</button>
-          <select class="floor"><option>Plant A – Shop Floor</option></select>
+          <select class="floor"><option>Riverside Plant – Zone A</option></select>
         </div>
         <div class="plan">
           <div class="z store">Store</div>
-          <div class="z line1">Line-01</div>
-          <div class="z line2">Line-02<i class="pin"></i></div>
-          <div class="z line3">Line-03</div>
+          <div class="z line1">Zone A</div>
+          <div class="z line2">Zone B<i class="pin"></i></div>
+          <div class="z line3">Zone C</div>
           <div class="z maint">Maintenance</div>
           <div class="z asm">Assembly</div>
           <div class="callout"><b>{{ selected().id }}</b><br />{{ selected().area.split('› ').pop() }}
@@ -303,7 +303,7 @@
 
   <div class="panel multi">
     <div class="pol-head">
-      <h2>Multi-Status Example – AST-0012 Forklift</h2>
+      <h2>Multi-Status Example – AST-0012 Electric Forklift 2 Ton</h2>
       <small class="muted">An asset holds independent status dimensions; each one is maintained by its owning module.</small>
     </div>
     <div class="ms-grid">

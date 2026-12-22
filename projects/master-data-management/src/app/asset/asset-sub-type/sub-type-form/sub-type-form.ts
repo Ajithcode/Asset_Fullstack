@@ -1,4 +1,4 @@
-import { Component, EventEmitter, Input, OnChanges, Output, inject } from '@angular/core';
+import { Component, EventEmitter, Input, OnChanges, OnInit, Output, inject } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { LucideAngularModule, Plus, Trash2, X } from 'lucide-angular';
 import { TRACKING_METHODS, hasRunningNumber, sampleTag } from '../../asset-model/asset-model.data';
@@ -7,6 +7,7 @@ import { CUSTOM_FIELD_TYPES, MAINTENANCE_TYPES } from '../../asset-type/asset-ty
 import { blankAssetSubType } from '../asset-sub-type.data';
 import { AssetSubTypeRecord } from '../asset-sub-type.model';
 import { AssetSubTypeService } from '../asset-sub-type.service';
+import { errorsOnStep } from '../../../shared/step-validation';
 
 /** A new sub type starts with every dropdown empty so the user picks each value. */
 function newAssetSubType(): AssetSubTypeRecord {
@@ -48,7 +49,7 @@ const TAB_OF: Record<FieldKey, SubTypeFormTab> = {
     '../../../shared/styles/mdm-purple-theme.css'
   ]
 })
-export class SubTypeForm implements OnChanges {
+export class SubTypeForm implements OnChanges, OnInit {
   // 'edit' changes `subType`; 'add' creates a new one, pre-filled from `subType` if given (Duplicate)
   @Input() mode: 'add' | 'edit' = 'add';
   @Input() subType: AssetSubTypeRecord | null = null;
@@ -76,6 +77,11 @@ export class SubTypeForm implements OnChanges {
   errors: Partial<Record<FieldKey, string>> = {};
   private original: AssetSubTypeRecord | null = null;
 
+  ngOnInit(): void {
+    // Refresh the Asset Type master each time the form opens (stores otherwise load once per session)
+    this.service.loadTypes().subscribe({ error: () => undefined });
+  }
+
   ngOnChanges(): void {
     this.original = this.mode === 'edit' ? this.subType : null;
     this.form = this.subType ? structuredClone(this.subType) : newAssetSubType();
@@ -92,12 +98,13 @@ export class SubTypeForm implements OnChanges {
   }
 
   get subcategories(): string[] {
-    return this.service.subcategoriesOf(this.form.assetType);
+    return this.service.subcategoriesOf(this.form.assetTypeId);
   }
 
   // Category and subcategory follow the parent asset type
   onTypeChange(): void {
-    this.form.category = this.service.categoryOf(this.form.assetType);
+    this.form.assetType = this.service.typeOptions(this.form.assetTypeId).find((t) => t.id === this.form.assetTypeId)?.name ?? '';
+    this.form.category = this.service.categoryOf(this.form.assetTypeId);
     const subs = this.subcategories;
     if (!subs.includes(this.form.subcategory)) this.form.subcategory = '';
   }
@@ -163,13 +170,9 @@ export class SubTypeForm implements OnChanges {
   }
 
   submit(): void {
-    if (!this.isLastTab) {
-      this.next();
-      return;
-    }
     const f = this.form;
     const errors: Partial<Record<FieldKey, string>> = {};
-    if (!f.assetType) errors.assetType = 'Select a parent asset type.';
+    if (!f.assetTypeId) errors.assetType = 'Select a parent asset type.';
     if (!f.name.trim()) errors.name = 'Enter a sub type name.';
     else if (this.service.isNameTaken(f.name, f.assetType, this.original?.code ?? null)) errors.name = `${f.name.trim()} already exists under ${f.assetType}.`;
     if (!f.code.trim()) errors.code = 'Enter a code.';
@@ -187,6 +190,12 @@ export class SubTypeForm implements OnChanges {
     else if (new Set(names).size !== names.length) errors.customFields = 'Custom field names must be unique.';
     else if (f.customFields.some((c) => !c.type)) errors.customFields = 'Every custom field needs a type.';
     this.errors = errors;
+    if (!this.isLastTab) {
+      // Next: the mandatory fields of this step must be valid first
+      this.errors = errorsOnStep(errors, this.tab, (k) => TAB_OF[k as keyof typeof TAB_OF], this.tabs[0].id);
+      if (!Object.keys(this.errors).length) this.next();
+      return;
+    }
 
     const keys = Object.keys(errors) as FieldKey[];
     if (keys.length) {

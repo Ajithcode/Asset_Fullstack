@@ -21,7 +21,7 @@
 .rp-mod-legend li:hover, .rp-mod-legend li.is-on { background: var(--io-accent-soft); }
 .rp-mod-legend i { flex: 0 0 auto; width: 12px; height: 12px; border-radius: 50%; }
 .rp-mod-legend b { font-weight: 700; }
-.rp-mod-legend small { width: 52px; color: var(--io-muted); text-align: right; }
+.rp-mod-legend small { flex: 0 0 auto; min-width: 3.5rem; white-space: nowrap; color: var(--io-muted); text-align: right; }
 
 /* ===== Insights ===== */
 .rp-insights { margin: 0; }
@@ -137,3 +137,7 @@
   .rp-rings { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
 
+
+/* Legend names never run into the count / percentage: long names end with "…" */
+.rp-mod-legend li > .grow { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rp-mod-legend b { flex: 0 0 auto; }

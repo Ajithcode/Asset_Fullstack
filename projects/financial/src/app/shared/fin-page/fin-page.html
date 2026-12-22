@@ -1,0 +1,670 @@
+<div class="mp-page fin" (click)="closeMenus()">
+  <nav class="breadcrumb" aria-label="Breadcrumb">
+    <a routerLink="/dashboard" aria-label="Home"><lucide-icon [img]="icons.House" [size]="16" /></a>
+    <lucide-icon class="sep" [img]="icons.ChevronRight" [size]="14" />
+    <a [routerLink]="basePath">Financial</a>
+    <lucide-icon class="sep" [img]="icons.ChevronRight" [size]="14" />
+    <span class="current">{{ config.title }}</span>
+  </nav>
+
+  <header class="page-head">
+    <span class="head-icon"><lucide-icon [img]="config.icon" [size]="28" /></span>
+    <div class="grow">
+      <h1>{{ config.title }}</h1>
+      <p class="subtitle">{{ config.subtitle }}</p>
+    </div>
+    <div class="head-actions">
+      @if (config.period) {
+        <label class="period">
+          <lucide-icon [img]="icons.CalendarDays" [size]="16" />
+          <select [(ngModel)]="period" (ngModelChange)="notify('Showing ' + (config.period.prefix ?? '') + $event)" aria-label="Period">
+            @for (p of config.period.options; track p) { <option [value]="p">{{ config.period.prefix ?? '' }}{{ p }}</option> }
+          </select>
+          <lucide-icon [img]="icons.ChevronDown" [size]="14" />
+        </label>
+      }
+      @if (config.addLabel) {
+        <button type="button" class="btn btn-primary" (click)="primary()"><lucide-icon [img]="icons.Plus" [size]="16" />{{ config.addLabel }}</button>
+      }
+      @for (a of config.actions ?? []; track a) {
+        <button type="button" class="btn btn-accent-outline" (click)="headerAction(a)"><lucide-icon [img]="actionIcon(a)" [size]="16" />{{ actionLabel(a) }}</button>
+      }
+    </div>
+  </header>
+
+  <section class="kpis" [style.--kpi-count]="config.kpis.length" aria-label="Key figures">
+    @for (k of config.kpis; track k.label) {
+      <div class="kpi">
+        <span class="kpi-icon tone-{{ k.tone }}"><lucide-icon [img]="k.icon" [size]="30" /></span>
+        <div class="kpi-text">
+          <span class="kpi-label">{{ k.label }}</span>
+          <strong class="kpi-value" [class.c-good]="k.valueTone === 'good'" [class.c-bad]="k.valueTone === 'bad'">
+            {{ k.value }}@if (k.suffix) { <small>{{ k.suffix }}</small> }
+          </strong>
+          @if (k.sub) { <span class="kpi-sub">{{ k.sub }}</span> }
+        </div>
+      </div>
+    }
+  </section>
+
+  <nav class="tabs" role="tablist">
+    @for (t of config.tabs; track t.label; let i = $index) {
+      <button type="button" role="tab" class="tab" [class.active]="tab === i" [attr.aria-selected]="tab === i" (click)="setTab(i)">
+        <lucide-icon [img]="t.icon" [size]="18" />{{ t.label }}
+      </button>
+    }
+  </nav>
+
+  @switch (activeTab.view.kind) {
+    @case ('group') {
+      <ng-container *ngTemplateOutlet="groupView; context: { $implicit: $any(activeTab.view).by }" />
+    }
+    @case ('reports') {
+      <section class="card">
+        <div class="card-head"><h3><lucide-icon [img]="icons.FileText" [size]="18" />{{ config.title }} Reports</h3></div>
+        <ul class="report-list">
+          @for (r of registerReports; track r.title) {
+            <li>
+              <lucide-icon class="report-icon" [img]="icons.FileSpreadsheet" [size]="22" />
+              <div class="grow"><strong>{{ r.title }}</strong><span>{{ r.desc }}</span></div>
+              <button type="button" class="btn btn-accent-outline btn-sm" (click)="runRegisterReport(r); notify(r.title + ' exported')">
+                <lucide-icon [img]="icons.Download" [size]="14" />Export CSV
+              </button>
+            </li>
+          }
+        </ul>
+      </section>
+    }
+    @default {
+      @for (row of layout; track $index) {
+        <div class="grid-row" [style.grid-template-columns]="row.cols">
+          @for (cell of row.cells; track $index) {
+            <div class="cell">
+              @for (w of cell; track trackWidget($index, w)) {
+                <ng-container *ngTemplateOutlet="widget; context: { $implicit: w }" />
+              }
+            </div>
+          }
+        </div>
+      }
+    }
+  }
+</div>
+
+<!-- ===== Widgets ===== -->
+<ng-template #widget let-w>
+  @switch (w.type) {
+    @case ('register') { <ng-container *ngTemplateOutlet="register" /> }
+
+    @case ('pair') {
+      <div class="pair" [style.grid-template-columns]="w.cols">
+        @for (x of w.items; track $index) { <ng-container *ngTemplateOutlet="widget; context: { $implicit: x }" /> }
+      </div>
+    }
+
+    @case ('combo') {
+      <section class="card">
+        <div class="card-head"><h3><lucide-icon [img]="w.icon ?? icons.FileText" [size]="18" />{{ w.title }}</h3></div>
+        <ra-cartesian-chart [labels]="w.labels" [series]="w.series" kind="bar" [height]="w.height ?? 230" [yTitle]="w.yTitle ?? ''"
+          [showValues]="w.showValues ?? true" [stacked]="w.stacked ?? false" [rightFormat]="rightFormatFor(w)" [rightMax]="w.rightMax ?? null" [rightMin]="w.rightMin ?? 0"
+          [ariaLabel]="w.title" />
+      </section>
+    }
+
+    @case ('donut') {
+      <section class="card">
+        <div class="card-head"><h3><lucide-icon [img]="w.icon ?? icons.FileText" [size]="18" />{{ w.title }}</h3></div>
+        <div class="donut-wrap">
+          <ra-donut-chart [slices]="w.slices" [centerValue]="w.center" [centerLabel]="w.centerLabel ?? 'Total'" [size]="170" [thickness]="28"
+            [showPercent]="false" [format]="compact" [ariaLabel]="w.title" />
+        </div>
+      </section>
+    }
+
+    @case ('table') {
+      <section class="card">
+        <div class="card-head">
+          <h3><lucide-icon [img]="w.icon ?? icons.FileText" [size]="18" />{{ w.title }}</h3>
+          @if (w.action) { <button type="button" class="link" (click)="setTab(w.action.tab)">{{ w.action.label }} →</button> }
+        </div>
+        <div class="table-scroll">
+          <table class="mini">
+            <thead>
+              @if (hasGroups(w.columns)) {
+                <tr class="group-head">
+                  @if (w.numbered) { <th></th> }
+                  @for (g of headGroups(w.columns); track $index) { <th [attr.colspan]="g.span" [class.grp]="g.label">{{ g.label }}</th> }
+                </tr>
+              }
+              <tr>
+                @if (w.numbered) { <th>#</th> }
+                @for (c of w.columns; track $index) { <th [class.num]="numericCol(c)">{{ c.label }}</th> }
+              </tr>
+            </thead>
+            <tbody>
+              @for (r of w.rows; track $index; let ri = $index) {
+                <tr>
+                  @if (w.numbered) { <td>{{ ri + 1 }}</td> }
+                  @for (c of w.columns; track $index; let ci = $index) {
+                    <td [class.num]="numericCol(c) && !c.bar" [class.strong]="c.bold" [class.grp-start]="c.group && (ci === 0 || w.columns[ci - 1].group !== c.group)">
+                      @if (c.bar) {
+                        <div class="bar-cell">
+                          <span class="bar"><i [style.width.%]="(r[ci] / barMax(w, ci)) * 100"></i></span>
+                          <b>{{ fmt(r[ci], c.type) }}</b>
+                        </div>
+                      } @else if (c.link) {
+                        <button type="button" class="link" (click)="linkRow(r[ci])">{{ r[ci] }}</button>
+                      } @else if (c.pill) {
+                        <span class="pill pill--{{ pillTone(c, r[ci]) }}">{{ r[ci] }}</span>
+                      } @else if (c.status) {
+                        <span class="status st-{{ statusTone(r[ci]) }}"><i></i>{{ r[ci] }}</span>
+                      } @else {
+                        <span [class.c-good]="signTone(r[ci], c.type) === 'good'" [class.c-bad]="signTone(r[ci], c.type) === 'bad'">{{ fmt(r[ci], c.type) }}</span>
+                      }
+                    </td>
+                  }
+                </tr>
+              }
+            </tbody>
+            @if (w.total) {
+              <tfoot>
+                <tr>
+                  @if (w.numbered) { <td></td> }
+                  @for (c of w.columns; track $index; let ci = $index) {
+                    <td [class.num]="numericCol(c)" [class.c-good]="signTone(w.total[ci], c.type) === 'good'" [class.c-bad]="signTone(w.total[ci], c.type) === 'bad'">{{ fmt(w.total[ci], c.type) }}</td>
+                  }
+                </tr>
+              </tfoot>
+            }
+          </table>
+        </div>
+      </section>
+    }
+
+    @case ('hbars') {
+      <section class="card">
+        <div class="card-head"><h3><lucide-icon [img]="w.icon ?? icons.FileText" [size]="18" />{{ w.title }}</h3></div>
+        <ul class="hbars">
+          @for (b of w.rows; track b.label) {
+            <li>
+              <span class="hb-label">{{ b.label }}</span>
+              <span class="bar bar--lg"><i [style.width.%]="b.pct" [style.background]="b.color ?? null"></i></span>
+              <b>{{ b.pct }}%</b>
+            </li>
+          }
+        </ul>
+      </section>
+    }
+
+    @case ('kv') {
+      <section class="card">
+        <div class="card-head">
+          <h3><lucide-icon [img]="w.icon ?? icons.FileText" [size]="18" />{{ w.title }}</h3>
+          @if (w.badge) { <span class="status st-{{ statusTone(w.badge) }}"><i></i>{{ w.badge }}</span> }
+        </div>
+        <div class="kv-body" [class.with-image]="w.image">
+          @if (w.image) { <span class="kv-image"><lucide-icon [img]="w.image" [size]="46" /></span> }
+          <dl class="kvs" [class.kvs--2]="(w.cols ?? 2) === 2">
+            @for (f of w.fields; track f.label) {
+              <div class="kv-item">
+                <dt>{{ f.label }}</dt>
+                <dd>
+                  @if (f.link) {
+                    <button type="button" class="link" (click)="linkRow(f.value)">{{ kvValue(f) }}</button>
+                  } @else if (f.status) {
+                    <span class="status st-{{ statusTone(f.value) }}"><i></i>{{ f.value }}</span>
+                  } @else {
+                    <span [class.hl]="f.highlight" [class.c-good]="f.tone === 'good'" [class.c-bad]="f.tone === 'bad'">{{ kvValue(f) }}</span>
+                  }
+                </dd>
+              </div>
+            }
+          </dl>
+        </div>
+        @if (w.footer) { <div class="kv-footer"><span>{{ w.footer.label }}</span><strong>{{ w.footer.value }}</strong></div> }
+        @if (w.button) {
+          <div class="kv-button"><a class="btn btn-accent-outline btn-sm" [routerLink]="basePath + '/' + w.button.to">{{ w.button.label }}</a></div>
+        }
+      </section>
+    }
+
+    @case ('formula') {
+      <section class="card">
+        <div class="card-head"><h3><lucide-icon [img]="w.icon ?? icons.FileText" [size]="18" />{{ w.title }}</h3></div>
+        <div class="formula">
+          <strong>{{ w.heading }}</strong>
+          @for (l of w.lines; track $index) { <span>{{ l }}</span> }
+          <b class="hl">{{ w.result }}</b>
+        </div>
+      </section>
+    }
+
+    @case ('list') {
+      <section class="card">
+        <div class="card-head"><h3><lucide-icon [img]="w.icon ?? icons.FileText" [size]="18" />{{ w.title }}</h3></div>
+        <ul class="plain-list" [class.docs]="w.style === 'docs'">
+          @for (it of w.items; track it.title) {
+            <li>
+              @if (w.style === 'check') { <lucide-icon class="c-good" [img]="icons.CircleCheck" [size]="18" /> }
+              @else { <lucide-icon class="c-bad" [img]="icons.FileText" [size]="18" /> }
+              <span class="grow">{{ it.title }}@if (it.desc) { <small>{{ it.desc }}</small> }</span>
+              @if (w.style === 'docs') {
+                <button type="button" class="icon-btn" [attr.aria-label]="'Download ' + it.title" (click)="notify(it.title + ' downloaded')"><lucide-icon [img]="icons.Download" [size]="16" /></button>
+              }
+            </li>
+          }
+        </ul>
+      </section>
+    }
+
+    @case ('reports') {
+      <section class="card">
+        <div class="card-head"><h3><lucide-icon [img]="w.icon ?? icons.FileText" [size]="18" />{{ w.title }}</h3></div>
+        <ul class="report-list">
+          @for (it of w.items; track it.title) {
+            <li>
+              <lucide-icon class="report-icon" [img]="it.icon" [size]="22" />
+              <div class="grow"><strong>{{ it.title }}</strong><span>{{ it.desc }}</span></div>
+              <button type="button" class="btn btn-accent-outline btn-sm" (click)="runReport(it)"><lucide-icon [img]="icons.Play" [size]="13" />Run</button>
+            </li>
+          }
+        </ul>
+      </section>
+    }
+
+    @case ('history') {
+      <section class="card">
+        <div class="card-head">
+          <h3><lucide-icon [img]="w.icon ?? icons.FileText" [size]="18" />{{ w.title }}</h3>
+          <button type="button" class="link" (click)="setTab(config.tabs.length - 1)">View All →</button>
+        </div>
+        <div class="table-scroll">
+          <table class="mini">
+            <thead><tr><th>Report Name</th><th>Period</th><th>Generated On</th><th>Generated By</th><th>Format</th><th>Actions</th></tr></thead>
+            <tbody>
+              @for (r of reportRuns; track $index) {
+                <tr>
+                  <td>{{ r.name }}</td><td>{{ r.period }}</td><td>{{ r.generatedOn }}</td><td>{{ r.generatedBy }}</td>
+                  <td><span class="fmt fmt-{{ r.format }}">{{ r.format }}</span></td>
+                  <td class="nowrap">
+                    <button type="button" class="icon-btn" aria-label="Download" (click)="downloadRun(r)"><lucide-icon [img]="icons.Download" [size]="16" /></button>
+                    <button type="button" class="icon-btn" aria-label="Preview" (click)="drawer = { kind: 'preview', run: r }"><lucide-icon [img]="icons.Eye" [size]="16" /></button>
+                  </td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      </section>
+    }
+
+    @case ('schedules') {
+      <section class="card">
+        <div class="card-head">
+          <h3><lucide-icon [img]="w.icon ?? icons.FileText" [size]="18" />{{ w.title }}</h3>
+          <button type="button" class="btn btn-primary btn-sm" (click)="openSchedule()"><lucide-icon [img]="icons.Plus" [size]="14" />Schedule Report</button>
+        </div>
+        <div class="table-scroll">
+          <table class="mini">
+            <thead><tr><th>Report</th><th>Frequency</th><th>Recipients</th><th>Format</th><th>Next Run</th><th></th></tr></thead>
+            <tbody>
+              @for (s of store.schedules; track $index; let i = $index) {
+                <tr>
+                  <td>{{ s.name }}</td><td>{{ s.frequency }}</td><td>{{ s.recipients }}</td>
+                  <td><span class="fmt fmt-{{ s.format }}">{{ s.format }}</span></td><td>{{ s.nextRun }}</td>
+                  <td><button type="button" class="icon-btn" aria-label="Remove schedule" (click)="removeSchedule(i)"><lucide-icon [img]="icons.Trash2" [size]="16" /></button></td>
+                </tr>
+              } @empty {
+                <tr><td colspan="6" class="empty">No scheduled reports.</td></tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      </section>
+    }
+
+    @case ('builder') {
+      <section class="card">
+        <div class="card-head"><h3><lucide-icon [img]="w.icon ?? icons.FileText" [size]="18" />{{ w.title }}</h3></div>
+        <div class="builder">
+          <label class="field">
+            <span class="field-label">Data source</span>
+            <select class="control" [(ngModel)]="builderSlug" (ngModelChange)="resetBuilderCols()">
+              @for (p of builderPages; track p.slug) { <option [value]="p.slug">{{ p.title }}</option> }
+            </select>
+          </label>
+          <div class="field">
+            <span class="field-label">Columns</span>
+            <div class="chips">
+              @for (c of builderColumns; track c.key) {
+                <label class="check chip" [class.on]="builderCols.has(c.key)">
+                  <input type="checkbox" [checked]="builderCols.has(c.key)" (change)="toggleBuilderCol(c.key)" />{{ c.label }}
+                </label>
+              }
+            </div>
+          </div>
+          <div><button type="button" class="btn btn-primary" [disabled]="!builderCols.size" (click)="runBuilder()"><lucide-icon [img]="icons.Play" [size]="14" />Generate CSV</button></div>
+        </div>
+      </section>
+    }
+  }
+</ng-template>
+
+<!-- ===== Register ===== -->
+<ng-template #register>
+  @if (reg) {
+    <section class="card register">
+      @if (reg.title) { <div class="card-head"><h3><lucide-icon [img]="icons.List" [size]="18" />{{ reg.title }}</h3></div> }
+      <div class="toolbar">
+        <label class="search">
+          <input type="search" [(ngModel)]="search" (ngModelChange)="onSearch()" [placeholder]="reg.searchPlaceholder" [attr.aria-label]="reg.searchPlaceholder" />
+          <lucide-icon [img]="icons.Search" [size]="18" />
+        </label>
+        @for (f of reg.filters; track f.key) {
+          <label class="select">
+            <select [ngModel]="filterValues[f.key] || ''" (ngModelChange)="setFilter(f.key, $event)" [attr.aria-label]="f.label">
+              <option value="">{{ f.label }}: All</option>
+              @for (o of filterOptions[f.key]; track o) { <option [value]="o">{{ o }}</option> }
+            </select>
+            <lucide-icon [img]="icons.ChevronDown" [size]="14" />
+          </label>
+        }
+        @if (!reg.noGrid) {
+          <div class="view-toggle">
+            <button type="button" [class.on]="view === 'list'" aria-label="List view" (click)="view = 'list'"><lucide-icon [img]="icons.List" [size]="18" /></button>
+            <button type="button" [class.on]="view === 'grid'" aria-label="Card view" (click)="view = 'grid'"><lucide-icon [img]="icons.LayoutGrid" [size]="18" /></button>
+          </div>
+        }
+      </div>
+
+      @if (checked.size) {
+        <div class="bulk">
+          <span>{{ checked.size }} selected</span>
+          <button type="button" class="btn btn-outline btn-sm" (click)="exportPage()"><lucide-icon [img]="icons.Download" [size]="14" />Export selected</button>
+          @if (confirmBulk) {
+            <span class="confirm">Delete {{ checked.size }} record(s)?
+              <button type="button" class="btn btn-danger btn-sm" (click)="deleteChecked()">Delete</button>
+              <button type="button" class="btn btn-outline btn-sm" (click)="confirmBulk = false">Cancel</button>
+            </span>
+          } @else {
+            <button type="button" class="btn btn-outline btn-sm" (click)="confirmBulk = true"><lucide-icon [img]="icons.Trash2" [size]="14" />Delete selected</button>
+          }
+          <button type="button" class="link" (click)="checked.clear()">Clear</button>
+        </div>
+      }
+
+      @if (view === 'list') {
+        <div class="table-scroll">
+          <table class="reg">
+            <thead>
+              <tr>
+                <th class="chk"><input type="checkbox" [checked]="allChecked" (change)="toggleAll()" aria-label="Select all on this page" /></th>
+                <th>#</th>
+                @for (c of columns; track c.key) {
+                  <th [class.num]="numericCol(c)" [class.center]="c.status || c.pill">
+                    <button type="button" class="sort" (click)="sortBy(c)" [class.on]="sortKey === c.key">
+                      {{ c.label }}@if (sortKey === c.key) { <span class="dir">{{ sortDir === 1 ? '▲' : '▼' }}</span> }
+                    </button>
+                  </th>
+                }
+                <th class="center">Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              @for (r of paged; track idOf(r); let i = $index) {
+                <tr [class.sel]="idOf(r) === selectedId" (click)="select(r)">
+                  <td class="chk" (click)="$event.stopPropagation()"><input type="checkbox" [checked]="checked.has(idOf(r))" (change)="toggleCheck(r, $event)" [attr.aria-label]="'Select ' + idOf(r)" /></td>
+                  <td class="strong">{{ (page - 1) * pageSize + i + 1 }}</td>
+                  @for (c of columns; track c.key) {
+                    <td [class.num]="numericCol(c)" [class.center]="c.status || c.pill" [class.strong]="c.bold">
+                      @if (c.link) {
+                        <button type="button" class="link" (click)="select(r); $event.stopPropagation()">{{ cell(r, c) }}</button>
+                      } @else if (c.pill) {
+                        <span class="pill pill--{{ pillTone(c, r[c.key]) }}">{{ cell(r, c) }}</span>
+                      } @else if (c.status) {
+                        <span class="status st-{{ statusTone(r[c.key]) }}"><i></i>{{ cell(r, c) }}</span>
+                      } @else if (c.highlight) {
+                        <span class="hl">{{ cell(r, c) }}</span>
+                      } @else if (c.type === 'gainloss' || c.type === 'change') {
+                        <span class="sign sign--{{ signTone(r[c.key], c.type) }}">{{ cell(r, c) }}</span>
+                      } @else {
+                        {{ cell(r, c) }}
+                      }
+                    </td>
+                  }
+                  <td class="menu-cell actions" (click)="$event.stopPropagation()">
+                    @if (confirmId === idOf(r)) {
+                      <span class="confirm confirm--row">Delete?
+                        <button type="button" class="btn btn-danger btn-sm" (click)="deleteRow(r)">Yes</button>
+                        <button type="button" class="btn btn-outline btn-sm" (click)="confirmId = null">No</button>
+                      </span>
+                    } @else {
+                      @if (reg.editable) {
+                        <button type="button" class="icon-btn" [attr.aria-label]="'Edit ' + idOf(r)" (click)="openEdit(r, $event)"><lucide-icon [img]="icons.Pencil" [size]="16" /></button>
+                      }
+                      <button type="button" class="icon-btn" [attr.aria-label]="'More actions for ' + idOf(r)" (click)="toggleMenu(r, $event)"><lucide-icon [img]="icons.EllipsisVertical" [size]="16" /></button>
+                      @if (menuId === idOf(r)) {
+                        <div class="menu" role="menu">
+                          <button type="button" role="menuitem" (click)="view$(r, $event)">View details</button>
+                          <button type="button" role="menuitem" (click)="openEdit(r, $event)">Edit</button>
+                          <button type="button" role="menuitem" class="c-bad" (click)="askDelete(r, $event)">Delete</button>
+                        </div>
+                      }
+                    }
+                  </td>
+                </tr>
+              } @empty {
+                <tr><td [attr.colspan]="columns.length + 3" class="empty">No records match the search or filters.</td></tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      } @else {
+        <div class="cards">
+          @for (r of paged; track idOf(r)) {
+            <article class="rcard" [class.sel]="idOf(r) === selectedId" (click)="select(r)">
+              <div class="rcard-top">
+                <input type="checkbox" [checked]="checked.has(idOf(r))" (click)="$event.stopPropagation()" (change)="toggleCheck(r, $event)" [attr.aria-label]="'Select ' + idOf(r)" />
+                <span class="link">{{ r[reg.card?.title ?? reg.idKey] }}</span>
+                @for (c of columns; track c.key) {
+                  @if (c.status) { <span class="status st-{{ statusTone(r[c.key]) }}"><i></i>{{ r[c.key] }}</span> }
+                }
+              </div>
+              <strong class="rcard-name">{{ r[reg.card?.subtitle ?? columns[1].key] }}</strong>
+              <dl class="rcard-kv">
+                @for (c of columns.slice(2, 6); track c.key) {
+                  @if (!c.status) { <div><dt>{{ c.label }}</dt><dd>{{ cell(r, c) }}</dd></div> }
+                }
+              </dl>
+              @if (reg.card) {
+                <div class="rcard-fig"><span>{{ reg.card.figureLabel }}</span><b class="hl">{{ fmt(r[reg.card.figure], 'money') }}</b></div>
+              }
+              <div class="rcard-actions" (click)="$event.stopPropagation()">
+                <button type="button" class="btn btn-outline btn-sm" (click)="openEdit(r)"><lucide-icon [img]="icons.Pencil" [size]="14" />Edit</button>
+                <button type="button" class="btn btn-outline btn-sm" (click)="askDelete(r, $event)"><lucide-icon [img]="icons.Trash2" [size]="14" />Delete</button>
+              </div>
+              @if (confirmId === idOf(r)) {
+                <div class="confirm" (click)="$event.stopPropagation()">Delete {{ idOf(r) }}?
+                  <button type="button" class="btn btn-danger btn-sm" (click)="deleteRow(r)">Yes</button>
+                  <button type="button" class="btn btn-outline btn-sm" (click)="confirmId = null">No</button>
+                </div>
+              }
+            </article>
+          } @empty {
+            <p class="empty">No records match the search or filters.</p>
+          }
+        </div>
+      }
+
+      <footer class="pager">
+        <span class="range">{{ rangeText }}</span>
+        <div class="pages">
+          <button type="button" class="pg" [disabled]="page === 1" aria-label="Previous page" (click)="goTo(page - 1)"><lucide-icon [img]="icons.ChevronLeft" [size]="16" /></button>
+          @for (p of pages; track $index) {
+            @if (p === 0) { <span class="gap">…</span> }
+            @else { <button type="button" class="pg" [class.on]="p === page" (click)="goTo(p)">{{ p }}</button> }
+          }
+          <button type="button" class="pg" [disabled]="page === pageCount" aria-label="Next page" (click)="goTo(page + 1)"><lucide-icon [img]="icons.ChevronRight" [size]="16" /></button>
+        </div>
+        <label class="per-page">Rows per page:
+          <select [ngModel]="pageSize" (ngModelChange)="setPageSize($event)">
+            @for (s of pageSizes; track s) { <option [ngValue]="s">{{ s }}</option> }
+          </select>
+        </label>
+      </footer>
+    </section>
+  }
+</ng-template>
+
+<!-- ===== Grouped view (By Category, By Location ...) ===== -->
+<ng-template #groupView let-by>
+  <div class="grid-row" style="grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr)">
+    <section class="card">
+      <div class="card-head">
+        <h3><lucide-icon [img]="activeTab.icon" [size]="18" />{{ config.title }} by {{ groupLabel(by) }}</h3>
+        <button type="button" class="btn btn-accent-outline btn-sm" (click)="exportGroup(by)"><lucide-icon [img]="icons.Download" [size]="14" />Export</button>
+      </div>
+      <div class="table-scroll">
+        <table class="mini">
+          <thead>
+            <tr>
+              <th>{{ groupLabel(by) }}</th><th class="num">Records</th>
+              @for (c of sumColumns; track c.key) { <th class="num">{{ c.label }}</th> }
+              <th class="num">% of Total</th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (g of groups(by); track g.name) {
+              <tr>
+                <td class="strong">{{ g.name }}</td><td class="num">{{ g.count }}</td>
+                @for (s of g.sums; track $index) { <td class="num">{{ fmt(s, sumColumns[$index].type) }}</td> }
+                <td class="num">{{ g.share.toFixed(1) }}%</td>
+              </tr>
+            } @empty {
+              <tr><td [attr.colspan]="sumColumns.length + 3" class="empty">No records.</td></tr>
+            }
+          </tbody>
+          <tfoot>
+            <tr>
+              <td>Total</td><td class="num">{{ filtered.length }}</td>
+              @for (s of groupTotals(by); track $index) { <td class="num">{{ fmt(s, sumColumns[$index].type) }}</td> }
+              <td class="num">100.0%</td>
+            </tr>
+          </tfoot>
+        </table>
+      </div>
+    </section>
+    <div class="cell">
+      <section class="card">
+        <div class="card-head"><h3><lucide-icon [img]="activeTab.icon" [size]="18" />Share by {{ groupLabel(by) }}</h3></div>
+        <div class="donut-wrap">
+          <ra-donut-chart [slices]="groupSlices(by)" [centerLabel]="sumColumns.length ? 'Total' : 'Records'" [size]="170" [thickness]="28" [showPercent]="false" [format]="compact" />
+        </div>
+      </section>
+      @if (sumColumns.length) {
+        <section class="card">
+          <div class="card-head"><h3><lucide-icon [img]="activeTab.icon" [size]="18" />{{ sumColumns[0].label }} by {{ groupLabel(by) }}</h3></div>
+          <ra-cartesian-chart [labels]="groupLabels(by)" [series]="groupSeries(by)" kind="bar" [height]="220" [showValues]="true" />
+        </section>
+      }
+    </div>
+  </div>
+</ng-template>
+
+<input #importInput type="file" accept=".csv,text/csv" hidden (change)="importFile($event)" />
+
+<!-- ===== Drawers ===== -->
+@if (drawer) {
+  <div class="backdrop" (click)="drawer = null"></div>
+  <aside class="drawer" role="dialog" aria-modal="true">
+    @switch (drawer.kind) {
+      @case ('row') {
+        @let d = $any(drawer);
+        <div class="drawer-head">
+          <h2 class="grow">{{ d.mode === 'add' ? (config.addLabel ?? 'Add Record') : 'Edit ' + d.original[reg!.idKey] }}</h2>
+          <button type="button" class="icon-btn" aria-label="Close" (click)="drawer = null"><lucide-icon [img]="icons.X" [size]="18" /></button>
+        </div>
+        <div class="drawer-body">
+          <div class="form-grid">
+            @for (c of formColumns; track c.key) {
+              <label class="field">
+                <span class="field-label">{{ c.label }}@if (c.required || c.key === reg!.idKey) { <span class="req"> *</span> }</span>
+                @if (optionsFor(c); as opts) {
+                  <select class="control" [(ngModel)]="d.values[c.key]">
+                    @for (o of opts; track o) { <option [value]="o">{{ o }}</option> }
+                  </select>
+                } @else {
+                  <input class="control" [type]="inputType(c)" [(ngModel)]="d.values[c.key]" [readonly]="d.mode === 'edit' && c.key === reg!.idKey" step="any" />
+                }
+              </label>
+            }
+          </div>
+          @if (reg!.compute) { <p class="field-hint">Calculated columns are filled in when you save.</p> }
+          @if (d.error) { <div class="alert">{{ d.error }}</div> }
+        </div>
+        <div class="drawer-foot">
+          <button type="button" class="btn btn-outline" (click)="drawer = null">Cancel</button>
+          <button type="button" class="btn btn-primary" (click)="saveRow()">{{ d.mode === 'add' ? 'Add' : 'Save' }}</button>
+        </div>
+      }
+      @case ('schedule') {
+        @let d = $any(drawer);
+        <div class="drawer-head">
+          <h2 class="grow">Schedule Report</h2>
+          <button type="button" class="icon-btn" aria-label="Close" (click)="drawer = null"><lucide-icon [img]="icons.X" [size]="18" /></button>
+        </div>
+        <div class="drawer-body">
+          <div class="form-grid">
+            <label class="field span-2"><span class="field-label">Report</span>
+              <select class="control" [(ngModel)]="d.values.name">@for (n of reportNames; track n) { <option [value]="n">{{ n }}</option> }</select>
+            </label>
+            <label class="field"><span class="field-label">Frequency</span>
+              <select class="control" [(ngModel)]="d.values.frequency">@for (f of ['Daily', 'Weekly', 'Monthly', 'Quarterly']; track f) { <option [value]="f">{{ f }}</option> }</select>
+            </label>
+            <label class="field"><span class="field-label">Format</span>
+              <select class="control" [(ngModel)]="d.values.format">@for (f of ['PDF', 'XLSX', 'CSV']; track f) { <option [value]="f">{{ f }}</option> }</select>
+            </label>
+            <label class="field"><span class="field-label">Recipients <span class="req">*</span></span>
+              <input class="control" [(ngModel)]="d.values.recipients" placeholder="Team or email addresses" />
+            </label>
+            <label class="field"><span class="field-label">First Run <span class="req">*</span></span>
+              <input class="control" type="date" [(ngModel)]="d.values.start" />
+            </label>
+          </div>
+          @if (d.error) { <div class="alert">{{ d.error }}</div> }
+        </div>
+        <div class="drawer-foot">
+          <button type="button" class="btn btn-outline" (click)="drawer = null">Cancel</button>
+          <button type="button" class="btn btn-primary" (click)="saveSchedule()">Schedule</button>
+        </div>
+      }
+      @case ('preview') {
+        @let d = $any(drawer);
+        @let p = previewRows(d.run);
+        <div class="drawer-head">
+          <h2 class="grow">{{ d.run.name }}</h2>
+          <button type="button" class="icon-btn" aria-label="Close" (click)="drawer = null"><lucide-icon [img]="icons.X" [size]="18" /></button>
+        </div>
+        <div class="drawer-body">
+          <p class="muted">{{ d.run.period }} · Generated {{ d.run.generatedOn }} by {{ d.run.generatedBy }}</p>
+          <div class="table-scroll">
+            <table class="mini">
+              <thead><tr>@for (c of p.cols; track c.key) { <th [class.num]="numericCol(c)">{{ c.label }}</th> }</tr></thead>
+              <tbody>
+                @for (r of p.rows; track $index) {
+                  <tr>@for (c of p.cols; track c.key) { <td [class.num]="numericCol(c)">{{ fmt(r[c.key], c.type) }}</td> }</tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        </div>
+        <div class="drawer-foot">
+          <button type="button" class="btn btn-outline" (click)="drawer = null">Close</button>
+          <button type="button" class="btn btn-primary" (click)="downloadRun(d.run)"><lucide-icon [img]="icons.Download" [size]="14" />Download</button>
+        </div>
+      }
+    }
+  </aside>
+}
+
+@if (toast) { <div class="toast" role="status">{{ toast }}</div> }

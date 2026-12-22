@@ -60,7 +60,7 @@ body {
 a { text-decoration: none; color: inherit; }
 
 body, .dashboard-wrapper {
-  font-family: 'Red Hat Display', sans-serif;
+  font-family: var(--piq-font, 'Inter', sans-serif);
   font-size: 0.813rem;
   color: var(--text);
   background: var(--bg);
@@ -109,7 +109,7 @@ body, .dashboard-wrapper {
   font-weight: 700;
   cursor: pointer;
   border: none;
-  transition: all 0.15s ease;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease, box-shadow 0.15s ease, transform 0.15s ease, opacity 0.15s ease;
 }
 
 .dash-btn-primary {

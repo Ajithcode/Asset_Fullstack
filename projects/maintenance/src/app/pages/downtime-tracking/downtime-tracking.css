@@ -1,0 +1,45 @@
+/* Date range pill: prev / next buttons around a label with an invisible period select laid over it */
+.range-pill { display: inline-flex; align-items: center; gap: 6px; height: 40px; padding: 0 4px; border: 1px solid var(--mp-control); border-radius: 8px; background: #fff; font-size: 13.5px; font-weight: 600; color: var(--mp-ink); }
+.range-label { position: relative; padding: 0 2px; white-space: nowrap; }
+.range-label select { position: absolute; inset: -8px 0; width: 100%; opacity: 0; cursor: pointer; }
+.range-pill .icon-btn { width: 28px; height: 28px; }
+
+.drawer--sm { width: min(420px, 100vw); }
+.hint { margin: 8px 0 0; font-size: 11.5px; }
+.insight-box { padding: 12px 14px; border-radius: 10px; background: var(--mp-bg-soft); }
+.sw { display: inline-block; width: 12px; height: 12px; margin-right: 8px; border-radius: 3px; vertical-align: -1px; }
+.donut-split { display: flex; align-items: center; gap: 18px; }
+.donut-split ra-donut-chart { flex: 0 0 auto; }
+
+@media (max-width: 640px) {
+  .donut-split { flex-direction: column; align-items: stretch; }
+  .donut-split ra-donut-chart { align-self: center; }
+  .range-label { white-space: normal; font-size: 12.5px; }
+}
+
+.search--sm { flex: 0 1 220px; }
+.search--sm input { height: 32px; }
+.search--sm lucide-icon { top: 9px; }
+.events-scroll { max-height: 360px; overflow-y: auto; }
+
+.avail { display: flex; flex-direction: column; gap: 16px; padding-top: 4px; }
+.avail-row { display: grid; grid-template-columns: 20px 90px minmax(0, 1fr) 50px; align-items: center; gap: 10px; font-size: 13.5px; font-weight: 600; color: var(--mp-ink); }
+.avail-track { position: relative; height: 12px; border-radius: 6px; background: #ece9f5; }
+.avail-track span { position: absolute; inset: 0 auto 0 0; border-radius: 6px; background: #6d28d9; }
+.avail-track span.below { background: #f59e0b; }
+.avail-track i { position: absolute; top: -4px; bottom: -4px; width: 2px; background: var(--mp-ink); opacity: 0.55; }
+.avail-row b { text-align: right; }
+
+.kk { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.kk-tile { display: flex; align-items: center; gap: 12px; padding: 14px; border-radius: 10px; }
+.kk-tile div { display: flex; flex-direction: column; gap: 2px; }
+.kk-tile span { font-size: 13px; font-weight: 600; color: var(--mp-ink); }
+.kk-tile strong { font-size: 22px; font-weight: 800; color: var(--mp-ink); }
+.kk-tile em { font-style: normal; font-size: 12.5px; font-weight: 700; }
+.kk--purple { background: #f6f2ff; color: #6d28d9; }
+.kk--green { background: #effaf2; color: #16a34a; }
+.kk--blue { background: #eef4ff; color: #2563eb; }
+
+@media (max-width: 640px) {
+  .kk { grid-template-columns: minmax(0, 1fr); }
+}

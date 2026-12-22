@@ -1,11 +1,11 @@
 import { Component, computed, effect, inject, signal, untracked } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { DateScopeService } from 'shared-ui';
+import { DateScopeService, SiteScopeService } from 'shared-ui';
 import {
   CircleCheck, CircleX, Clock, Download, EllipsisVertical, FileText, Hourglass, History, LayoutGrid, List, ListChecks, LucideAngularModule,
   Paperclip, Plus, Search, Target, Undo2, Upload, UserCog, Users, X
 } from 'lucide-angular';
-import { Kpi, MkKpis, MkPageHead, MkToast, Toast, aed, dateTimeLabel, downloadCsv, initials, nextId, pct, toneOf } from '../../../kit';
+import { Kpi, MkKpis, MkPageHead, MkToast, Toast, inr, dateTimeLabel, downloadCsv, initials, nextId, pct, toneOf } from '../../../kit';
 import { WF_ROUTES, WfTab, WfTabs, agingLabel, wfCrumbs } from '../workflow-common';
 import {
   APPROVAL_KPI_BASE, ApprovalRequest, ApprovalStatus, CURRENT_USER, DELEGATES, Delegation, HistoryEntry, MODULES, PRIORITIES, Priority,
@@ -48,6 +48,7 @@ export class ApprovalsPage {
   private readonly toast = inject(Toast);
   /** Date range chosen in the header (requests, by submitted date) */
   private readonly dateScope = inject(DateScopeService);
+  private readonly siteScope = inject(SiteScopeService);
 
   protected readonly crumbs = wfCrumbs('Approvals');
   protected readonly icons = {
@@ -67,13 +68,13 @@ export class ApprovalsPage {
   protected readonly delegates = DELEGATES;
   protected readonly initials = initials;
   protected readonly aging = agingLabel;
-  protected readonly aed = aed;
+  protected readonly inr = inr;
   protected readonly toneOf = toneOf;
 
   // ----- State -----
   protected readonly rows = signal<ApprovalRequest[]>(seedApprovals());
   /** Requests submitted in the header date range */
-  protected readonly scoped = computed(() => this.dateScope.filter(this.rows(), (r) => r.submitted));
+  protected readonly scoped = computed(() => this.dateScope.filter(this.siteScope.filter(this.rows(), (r) => r.location), (r) => r.submitted));
   protected readonly history = signal<HistoryEntry[]>(SEED_HISTORY);
   protected readonly delegations = signal<Delegation[]>(SEED_DELEGATIONS);
   protected readonly tab = signal<TabKey>('my');

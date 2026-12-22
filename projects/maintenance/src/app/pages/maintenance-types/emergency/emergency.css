@@ -1,0 +1,40 @@
+/* Emergency Maintenance page */
+.prio { color: #f59e0b; }
+.prio--Low { color: #16a34a; }
+.prio--High, .prio--Critical { color: #dc2626; }
+select.prio--Critical, select.prio--High { color: #dc2626; font-weight: 700; }
+
+/* Asset panel with the red Emergency Trigger box */
+.asset-trigger { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(230px, 1fr); gap: 14px; align-items: start; }
+.asset-trigger .thumb--lg { width: 150px; height: 120px; }
+.trigger { border: 1px solid #f7c1c1; border-radius: 10px; overflow: hidden; background: #fff; }
+.trigger-head { display: flex; align-items: center; gap: 8px; padding: 9px 14px; background: #fde8e8; color: #dc2626; font-weight: 800; font-size: 14.5px; }
+.trigger-kv { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 12px 16px; margin: 0; padding: 12px 14px; font-size: 13.5px; }
+.trigger-kv dt { display: inline-flex; align-items: center; gap: 10px; font-weight: 600; color: var(--mp-ink); }
+.trigger-kv dt lucide-icon { color: #dc2626; }
+.trigger-kv dd { margin: 0; }
+
+/* Technician chips inside an input-like box */
+.tech-box { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-height: 40px; padding: 4px 6px; border: 1px solid var(--mp-control); border-radius: 8px; box-sizing: border-box; }
+.tech-box.invalid { border-color: var(--mp-bad); }
+.tech-add { height: 28px; border: 1px dashed var(--mp-accent-border); border-radius: 6px; background: #fff; color: var(--mp-accent); font: inherit; font-size: 12.5px; }
+.dispatch { min-height: 40px; white-space: nowrap; font-size: 14px; }
+
+/* Action plan + escalation matrix share one card */
+.plan-esc { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 18px; }
+.plan-esc .card-head { margin-bottom: 10px; }
+.esc { border-left: 1px solid var(--mp-border); padding-left: 16px; }
+.box { flex: 0 0 auto; width: 16px; height: 16px; margin: 1px 1px 0; border: 2px solid #9c98b0; border-radius: 3px; box-sizing: border-box; }
+
+/* Communication log */
+.msgs { display: flex; flex-direction: column; gap: 10px; margin: 0; padding: 0; list-style: none; font-size: 13px; }
+.msgs li { padding: 10px 12px; border: 1px solid var(--mp-border); border-radius: 10px; background: var(--mp-bg-soft); }
+.msgs p { margin: 6px 0 0; }
+
+@media (max-width: 1400px) {
+  .asset-trigger { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 760px) {
+  .plan-esc { grid-template-columns: minmax(0, 1fr); }
+  .esc { border-left: 0; padding-left: 0; }
+}

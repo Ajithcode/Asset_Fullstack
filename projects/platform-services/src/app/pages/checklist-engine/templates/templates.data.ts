@@ -1,3 +1,4 @@
+import { mockOnly, sampleDay } from 'shared-ui';
 import { BookOpen, GitBranch, LayoutGrid, Layers, Upload } from 'lucide-angular';
 import { EngineTab } from '../checklist-common';
 
@@ -31,10 +32,10 @@ export const USAGE_TARGETS = [
 
 export interface IoJob { file: string; direction: 'Import' | 'Export'; rows: number; at: string; by: string; status: 'Completed' | 'Failed'; }
 
-export const IO_JOBS: IoJob[] = [
-  { file: 'checklist_templates_nov.csv', direction: 'Export', rows: 36, at: '2026-11-27T09:12', by: 'Demo Admin', status: 'Completed' },
-  { file: 'hse_templates_v2.csv', direction: 'Import', rows: 4, at: '2026-11-20T15:40', by: 'Priya M.', status: 'Completed' },
-  { file: 'legacy_cmms_templates.csv', direction: 'Import', rows: 0, at: '2026-11-12T11:05', by: 'Omar H.', status: 'Failed' }
-];
+export const IO_JOBS: IoJob[] = mockOnly<IoJob[]>(() => [
+  { file: 'checklist_templates_nov.csv', direction: 'Export', rows: 36, at: `${sampleDay(31)}T09:12`, by: 'Demo Admin', status: 'Completed' },
+  { file: 'hse_templates_v2.csv', direction: 'Import', rows: 4, at: `${sampleDay(24)}T15:40`, by: 'Priya M.', status: 'Completed' },
+  { file: 'legacy_cmms_templates.csv', direction: 'Import', rows: 0, at: `${sampleDay(16)}T11:05`, by: 'Vikram J.', status: 'Failed' }
+], []);
 
 export const CSV_HEADERS = ['Template ID', 'Template Name', 'Category', 'Applicable To', 'Items', 'Version', 'Status', 'Last Updated'];

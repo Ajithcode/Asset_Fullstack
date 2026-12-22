@@ -1,4 +1,4 @@
-import { Component, EventEmitter, Input, OnChanges, Output, inject } from '@angular/core';
+import { Component, EventEmitter, Input, OnChanges, OnInit, Output, inject } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { LucideAngularModule, Plus, Trash2, X } from 'lucide-angular';
 import { CURRENCIES } from '../../../organization/organization/organization.data';
@@ -7,6 +7,7 @@ import { MODEL_ICONS, MODEL_ICON_KEYS } from '../../asset-model/asset-model.icon
 import { ASSET_CLASSES, CUSTOM_FIELD_TYPES, MAINTENANCE_TYPES, blankAssetType } from '../asset-type.data';
 import { AssetTypeRecord } from '../asset-type.model';
 import { AssetTypeService } from '../asset-type.service';
+import { errorsOnStep } from '../../../shared/step-validation';
 
 /** A new asset type starts with every dropdown empty so the user picks each value. */
 function newAssetType(): AssetTypeRecord {
@@ -62,7 +63,7 @@ const TAB_OF: Record<FieldKey, TypeFormTab> = {
     '../../../shared/styles/mdm-purple-theme.css'
   ]
 })
-export class TypeForm implements OnChanges {
+export class TypeForm implements OnChanges, OnInit {
   // 'edit' changes `type`; 'add' creates a new one, pre-filled from `type` if given (Duplicate)
   @Input() mode: 'add' | 'edit' = 'add';
   @Input() type: AssetTypeRecord | null = null;
@@ -93,6 +94,11 @@ export class TypeForm implements OnChanges {
   newSubcategory = '';
   errors: Partial<Record<FieldKey, string>> = {};
   private original: AssetTypeRecord | null = null;
+
+  ngOnInit(): void {
+    // The category store otherwise stays empty when the form is opened before another page loaded it.
+    this.service.loadCategories();
+  }
 
   ngOnChanges(): void {
     this.original = this.mode === 'edit' ? this.type : null;
@@ -202,11 +208,6 @@ export class TypeForm implements OnChanges {
   }
 
   submit(): void {
-    // Enter key / primary button on earlier tabs just advances
-    if (!this.isLastTab) {
-      this.next();
-      return;
-    }
     const f = this.form;
     const errors: Partial<Record<FieldKey, string>> = {};
     if (!f.name.trim()) errors.name = 'Enter an asset type name.';
@@ -226,6 +227,12 @@ export class TypeForm implements OnChanges {
     else if (new Set(names).size !== names.length) errors.customFields = 'Custom field names must be unique.';
     else if (f.customFields.some((c) => !c.type)) errors.customFields = 'Every custom field needs a type.';
     this.errors = errors;
+    if (!this.isLastTab) {
+      // Next: the mandatory fields of this step must be valid first
+      this.errors = errorsOnStep(errors, this.tab, (k) => TAB_OF[k as keyof typeof TAB_OF], this.tabs[0].id);
+      if (!Object.keys(this.errors).length) this.next();
+      return;
+    }
 
     const keys = Object.keys(errors) as FieldKey[];
     if (keys.length) {

@@ -1,3 +1,4 @@
+import { mockOnly, sampleDMY } from 'shared-ui';
 export type IntegrationStatus = 'Connected' | 'Degraded' | 'Disconnected';
 export type Health = 'Healthy' | 'Warning' | 'Critical';
 export type DeviceIcon =
@@ -50,24 +51,24 @@ export const SYNC_MODES = ['Real-time (Push)', 'Polling (1 min)', 'Polling (5 mi
 type Seed = [string, DeviceIcon, string, string, number, number, number, string, string];
 // name, icon, device type, protocol, devices, offline, issues, manufacturer, site
 const SEED: Seed[] = [
-  ['People Terminals', 'face', 'Access / Biometric', 'HTTP (REST)', 1500, 8, 3, 'Megvii', 'Main Plant'],
-  ['BLE Gateways', 'ble', 'Tracking (BLE)', 'MQTT', 3200, 42, 9, 'Kontakt.io', 'Warehouse'],
-  ['LoRaWAN Gateways', 'lora', 'IoT Gateway', 'LNS (LoRaWAN)', 200, 3, 1, 'Milesight', 'Site A'],
-  ['CCTV / VMS', 'cctv', 'Video', 'ONVIF / RTSP', 320, 6, 4, 'Hikvision', 'Main Plant'],
-  ['Access Controllers', 'door', 'Physical Access', 'OSDP / Wiegand', 480, 5, 2, 'HID Global', 'Site B'],
-  ['Environmental Sensors', 'thermo', 'Environment', 'Modbus TCP', 6240, 96, 14, 'Siemens', 'Main Plant'],
-  ['Smart Meters', 'meter', 'Energy', 'Modbus RTU', 180, 12, 3, 'Schneider Electric', 'Main Plant'],
-  ['Fire Alarm Panels', 'fire', 'Safety', 'BACnet/IP', 24, 1, 0, 'Honeywell', 'Warehouse'],
+  ['People Terminals', 'face', 'Access / Biometric', 'HTTP (REST)', 1500, 8, 3, 'Megvii', 'Riverside Plant'],
+  ['BLE Gateways', 'ble', 'Tracking (BLE)', 'MQTT', 3200, 42, 9, 'Kontakt.io', 'Central Warehouse'],
+  ['LoRaWAN Gateways', 'lora', 'IoT Gateway', 'LNS (LoRaWAN)', 200, 3, 1, 'Milesight', 'Tech Park Office'],
+  ['CCTV / VMS', 'cctv', 'Video', 'ONVIF / RTSP', 320, 6, 4, 'Hikvision', 'Riverside Plant'],
+  ['Access Controllers', 'door', 'Physical Access', 'OSDP / Wiegand', 480, 5, 2, 'HID Global', 'Central Warehouse'],
+  ['Environmental Sensors', 'thermo', 'Environment', 'Modbus TCP', 6240, 96, 14, 'Siemens', 'Riverside Plant'],
+  ['Smart Meters', 'meter', 'Energy', 'Modbus RTU', 180, 12, 3, 'Schneider Electric', 'Riverside Plant'],
+  ['Fire Alarm Panels', 'fire', 'Safety', 'BACnet/IP', 24, 1, 0, 'Honeywell', 'Central Warehouse'],
   ['Fleet Telematics', 'truck', 'Tracking (GPS)', 'MQTT', 96, 14, 2, 'Teltonika', 'Yard'],
   ['Vibration Sensors', 'vibration', 'Condition Monitoring', 'MQTT', 140, 9, 3, 'SKF', 'Workshop'],
-  ['Lift Controllers', 'lift', 'Building Systems', 'BACnet/IP', 18, 0, 0, 'KONE', 'Site A'],
-  ['HVAC BMS', 'hvac', 'Building Systems', 'BACnet/IP', 64, 4, 1, 'Johnson Controls', 'Main Plant'],
-  ['Water Leak Sensors', 'water', 'Environment', 'LoRaWAN', 110, 11, 2, 'Milesight', 'Site B'],
-  ['Smart Locks', 'lock', 'Physical Access', 'BLE', 72, 6, 1, 'Salto', 'Site A'],
+  ['Lift Controllers', 'lift', 'Building Systems', 'BACnet/IP', 18, 0, 0, 'KONE', 'Tech Park Office'],
+  ['HVAC BMS', 'hvac', 'Building Systems', 'BACnet/IP', 64, 4, 1, 'Johnson Controls', 'Riverside Plant'],
+  ['Water Leak Sensors', 'water', 'Environment', 'LoRaWAN', 110, 11, 2, 'Milesight', 'Central Warehouse'],
+  ['Smart Locks', 'lock', 'Physical Access', 'BLE', 72, 6, 1, 'Salto', 'Tech Park Office'],
   ['Parking Sensors', 'parking', 'IoT Gateway', 'LoRaWAN', 48, 7, 1, 'Nwave', 'Yard'],
-  ['RFID Readers', 'rfid', 'Tracking (RFID)', 'SNMP / HTTP', 36, 5, 1, 'Zebra', 'Warehouse'],
-  ['Power UPS', 'ups', 'Energy', 'SNMP', 30, 3, 1, 'APC', 'Main Plant'],
-  ['Occupancy Counters', 'people', 'Environment', 'HTTP (REST)', 18, 4, 0, 'Xovis', 'Site B']
+  ['RFID Readers', 'rfid', 'Tracking (RFID)', 'SNMP / HTTP', 36, 5, 1, 'Zebra', 'Central Warehouse'],
+  ['Power UPS', 'ups', 'Energy', 'SNMP', 30, 3, 1, 'APC', 'Riverside Plant'],
+  ['Occupancy Counters', 'people', 'Environment', 'HTTP (REST)', 18, 4, 0, 'Xovis', 'Central Warehouse']
 ];
 
 /** 18 integrations; their device / offline / issue totals give the design's 12,540 / 236 / 48 */
@@ -80,18 +81,18 @@ export const INTEGRATIONS: Integration[] = SEED.map(([name, icon, deviceType, pr
   health: offline / devices > 0.1 ? 'Warning' : 'Healthy'
 }));
 
-export const REGISTRY: RegistryDevice[] = [
-  { id: 'DEV-PT-0001', name: 'Face Terminal – Main Gate', integration: 'People Terminals', site: 'Main Plant', firmware: 'v4.2.1', lastSeen: '20 Nov 2026 14:32', online: true },
-  { id: 'DEV-PT-0002', name: 'Face Terminal – Admin Lobby', integration: 'People Terminals', site: 'Main Plant', firmware: 'v4.2.1', lastSeen: '20 Nov 2026 14:31', online: true },
-  { id: 'DEV-BLE-0114', name: 'BLE Gateway – Aisle 14', integration: 'BLE Gateways', site: 'Warehouse', firmware: 'v2.8.0', lastSeen: '20 Nov 2026 14:30', online: true },
-  { id: 'DEV-BLE-0201', name: 'BLE Gateway – Dock 2', integration: 'BLE Gateways', site: 'Warehouse', firmware: 'v2.7.4', lastSeen: '20 Nov 2026 09:12', online: false },
-  { id: 'DEV-LW-0003', name: 'LoRa Gateway – Roof North', integration: 'LoRaWAN Gateways', site: 'Site A', firmware: 'v1.9.2', lastSeen: '20 Nov 2026 14:29', online: true },
-  { id: 'DEV-CAM-0045', name: 'Camera – Loading Bay', integration: 'CCTV / VMS', site: 'Main Plant', firmware: 'v5.7.3', lastSeen: '20 Nov 2026 14:32', online: true },
-  { id: 'DEV-ACC-0012', name: 'Door Controller – Server Room', integration: 'Access Controllers', site: 'Site B', firmware: 'v3.1.0', lastSeen: '20 Nov 2026 14:28', online: true },
-  { id: 'DEV-ENV-1180', name: 'Temp/Humidity – Compressor Room', integration: 'Environmental Sensors', site: 'Main Plant', firmware: 'v2.0.5', lastSeen: '20 Nov 2026 14:32', online: true },
-  { id: 'DEV-ENV-2241', name: 'CO₂ Sensor – Office L2', integration: 'Environmental Sensors', site: 'Main Plant', firmware: 'v2.0.5', lastSeen: '19 Nov 2026 22:04', online: false },
-  { id: 'DEV-FLT-0021', name: 'Telematics – Forklift FL-21', integration: 'Fleet Telematics', site: 'Yard', firmware: 'v7.1.2', lastSeen: '20 Nov 2026 14:25', online: true }
-];
+export const REGISTRY: RegistryDevice[] = mockOnly<RegistryDevice[]>(() => [
+  { id: 'DEV-PT-0001', name: 'Face Terminal – Main Gate', integration: 'People Terminals', site: 'Riverside Plant', firmware: 'v4.2.1', lastSeen: `${sampleDMY(-7)} 14:32`, online: true },
+  { id: 'DEV-PT-0002', name: 'Face Terminal – Admin Lobby', integration: 'People Terminals', site: 'Riverside Plant', firmware: 'v4.2.1', lastSeen: `${sampleDMY(-7)} 14:31`, online: true },
+  { id: 'DEV-BLE-0114', name: 'BLE Gateway – Aisle 14', integration: 'BLE Gateways', site: 'Central Warehouse', firmware: 'v2.8.0', lastSeen: `${sampleDMY(-7)} 14:30`, online: true },
+  { id: 'DEV-BLE-0201', name: 'BLE Gateway – Dock 2', integration: 'BLE Gateways', site: 'Central Warehouse', firmware: 'v2.7.4', lastSeen: `${sampleDMY(-7)} 09:12`, online: false },
+  { id: 'DEV-LW-0003', name: 'LoRa Gateway – Roof North', integration: 'LoRaWAN Gateways', site: 'Tech Park Office', firmware: 'v1.9.2', lastSeen: `${sampleDMY(-7)} 14:29`, online: true },
+  { id: 'DEV-AST-0028', name: 'Camera – Loading Bay', integration: 'CCTV / VMS', site: 'Riverside Plant', firmware: 'v5.7.3', lastSeen: `${sampleDMY(-7)} 14:32`, online: true },
+  { id: 'DEV-ACC-0012', name: 'Door Controller – Server Room', integration: 'Access Controllers', site: 'Central Warehouse', firmware: 'v3.1.0', lastSeen: `${sampleDMY(-7)} 14:28`, online: true },
+  { id: 'DEV-ENV-1180', name: 'Temp/Humidity – Compressor Room', integration: 'Environmental Sensors', site: 'Riverside Plant', firmware: 'v2.0.5', lastSeen: `${sampleDMY(-7)} 14:32`, online: true },
+  { id: 'DEV-ENV-2241', name: 'CO₂ Sensor – Office L2', integration: 'Environmental Sensors', site: 'Riverside Plant', firmware: 'v2.0.5', lastSeen: `${sampleDMY(-8)} 22:04`, online: false },
+  { id: 'DEV-AST-0012', name: 'Telematics – Forklift FL-21', integration: 'Fleet Telematics', site: 'Yard', firmware: 'v7.1.2', lastSeen: `${sampleDMY(-7)} 14:25`, online: true }
+], []);
 
 export const MAPPINGS: Mapping[] = [
   { source: 'payload.temp_c', target: 'Telemetry.Temperature (°C)', transform: 'None' },
@@ -103,12 +104,12 @@ export const MAPPINGS: Mapping[] = [
 ];
 export const TRANSFORMS = ['None', 'Uppercase', 'mV → %', 'Epoch → ISO 8601', '°F → °C', 'Lookup', 'Round (2 dp)'];
 
-export const LOGS: IntegrationLog[] = [
-  { time: '20 Nov 2026 14:32', integration: 'People Terminals', level: 'Info', message: 'Batch of 248 attendance events received' },
-  { time: '20 Nov 2026 14:30', integration: 'BLE Gateways', level: 'Warning', message: 'Gateway DEV-BLE-0201 missed 3 heartbeats' },
-  { time: '20 Nov 2026 14:21', integration: 'Environmental Sensors', level: 'Error', message: 'Modbus timeout on register 40021 (DEV-ENV-2241)' },
-  { time: '20 Nov 2026 14:10', integration: 'CCTV / VMS', level: 'Info', message: 'ONVIF event subscription renewed' },
-  { time: '20 Nov 2026 13:58', integration: 'Fleet Telematics', level: 'Warning', message: '14 devices reporting stale GPS fixes' },
-  { time: '20 Nov 2026 13:40', integration: 'Access Controllers', level: 'Info', message: 'OSDP secure channel re-keyed' },
-  { time: '20 Nov 2026 13:12', integration: 'LoRaWAN Gateways', level: 'Info', message: 'Firmware v1.9.2 rolled out to 200 gateways' }
-];
+export const LOGS: IntegrationLog[] = mockOnly<IntegrationLog[]>(() => [
+  { time: `${sampleDMY(-7)} 14:32`, integration: 'People Terminals', level: 'Info', message: 'Batch of 248 attendance events received' },
+  { time: `${sampleDMY(-7)} 14:30`, integration: 'BLE Gateways', level: 'Warning', message: 'Gateway DEV-BLE-0201 missed 3 heartbeats' },
+  { time: `${sampleDMY(-7)} 14:21`, integration: 'Environmental Sensors', level: 'Error', message: 'Modbus timeout on register 40021 (DEV-ENV-2241)' },
+  { time: `${sampleDMY(-7)} 14:10`, integration: 'CCTV / VMS', level: 'Info', message: 'ONVIF event subscription renewed' },
+  { time: `${sampleDMY(-7)} 13:58`, integration: 'Fleet Telematics', level: 'Warning', message: '14 devices reporting stale GPS fixes' },
+  { time: `${sampleDMY(-7)} 13:40`, integration: 'Access Controllers', level: 'Info', message: 'OSDP secure channel re-keyed' },
+  { time: `${sampleDMY(-7)} 13:12`, integration: 'LoRaWAN Gateways', level: 'Info', message: 'Firmware v1.9.2 rolled out to 200 gateways' }
+], []);

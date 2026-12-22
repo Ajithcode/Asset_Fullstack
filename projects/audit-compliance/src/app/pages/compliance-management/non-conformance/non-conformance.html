@@ -1,0 +1,460 @@
+<div class="mk">
+  <mk-page-head [crumbs]="crumbs" title="Non-Conformance" [icon]="icons.ShieldAlert"
+    subtitle="Record, track and close non-conformities related to regulatory, operational and audit requirements.">
+    <button type="button" class="btn btn-primary" (click)="openCreate()"><lucide-icon [img]="icons.Plus" [size]="18" />Create NC</button>
+    <button type="button" class="btn btn-ol" (click)="importNcs()"><lucide-icon [img]="icons.CloudUpload" [size]="18" />Import</button>
+    <button type="button" class="btn btn-ol" (click)="exportCsv()"><lucide-icon [img]="icons.Download" [size]="18" />Export</button>
+    <button type="button" class="btn btn-ol" (click)="settings()"><lucide-icon [img]="icons.Settings" [size]="18" />Settings</button>
+  </mk-page-head>
+
+  <mk-kpis [items]="kpis()" />
+
+  <nav class="cm-tabs" aria-label="Non-conformance views">
+    @for (t of tabs; track t.key) {
+      <button type="button" class="cm-tab" [class.active]="tab() === t.key" (click)="setTab(t.key)"><lucide-icon [img]="t.icon" [size]="19" />{{ t.label }}</button>
+    }
+  </nav>
+
+  @switch (tab()) {
+    @case ('category') {
+      <div class="row an-grid">
+        <section class="card">
+          <div class="card-head"><h2 class="card-title"><lucide-icon [img]="icons.ChartPie" [size]="20" />NCs by Category</h2></div>
+          <ra-donut-chart [slices]="categorySlices()" centerLabel="NCs" ariaLabel="Non-conformances by category" />
+        </section>
+        <section class="card">
+          <div class="card-head"><h2 class="card-title">Category Breakdown</h2></div>
+          <div class="table-scroll">
+            <table class="tbl">
+              <thead><tr><th>Category</th><th class="num">Total</th><th class="num">Open / In Progress</th><th class="num">Overdue</th><th class="num">Closed</th><th></th></tr></thead>
+              <tbody>
+                @for (g of byCategory(); track g.name) {
+                  <tr class="clickable" (click)="drill('category', g.name)">
+                    <td><span [class]="'tpill tpill--' + (categoryTones[g.name] ?? 'grey')">{{ g.name }}</span></td>
+                    <td class="num strong">{{ g.total }}</td><td class="num">{{ g.open }}</td><td class="num" [class.c-bad]="g.overdue > 0">{{ g.overdue }}</td><td class="num">{{ g.closed }}</td>
+                    <td class="right"><button type="button" class="link" (click)="$event.stopPropagation(); drill('category', g.name)">View NCs</button></td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        </section>
+      </div>
+    }
+    @case ('source') {
+      <div class="row an-grid">
+        <section class="card">
+          <div class="card-head"><h2 class="card-title"><lucide-icon [img]="icons.ChartColumn" [size]="20" />NCs by Source</h2></div>
+          <div class="hbars">
+            @for (g of bySource(); track g.name) {
+              <div class="hbar-row">
+                <span>{{ g.name }}</span>
+                <span class="bar"><span [style.width.%]="(g.total / sourceMax()) * 100"></span></span>
+                <strong class="num">{{ g.total }}</strong>
+              </div>
+            }
+          </div>
+        </section>
+        <section class="card">
+          <div class="card-head"><h2 class="card-title">Source Breakdown</h2></div>
+          <div class="table-scroll">
+            <table class="tbl">
+              <thead><tr><th>Source</th><th class="num">Total</th><th class="num">Open / In Progress</th><th class="num">Overdue</th><th class="num">Closed</th><th></th></tr></thead>
+              <tbody>
+                @for (g of bySource(); track g.name) {
+                  <tr class="clickable" (click)="drill('source', g.name)">
+                    <td class="strong">{{ g.name }}</td>
+                    <td class="num strong">{{ g.total }}</td><td class="num">{{ g.open }}</td><td class="num" [class.c-bad]="g.overdue > 0">{{ g.overdue }}</td><td class="num">{{ g.closed }}</td>
+                    <td class="right"><button type="button" class="link" (click)="$event.stopPropagation(); drill('source', g.name)">View NCs</button></td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        </section>
+      </div>
+    }
+    @case ('capa') {
+      <section class="card">
+        <div class="card-head"><h2 class="card-title"><lucide-icon [img]="icons.Target" [size]="20" />Open Corrective Actions <small>({{ openCapas().length }})</small></h2></div>
+        <div class="table-scroll">
+          <table class="tbl">
+            <thead><tr><th>NC No.</th><th>Corrective Action</th><th>Owner</th><th>Due Date</th><th>Progress</th><th>Status</th><th></th></tr></thead>
+            <tbody>
+              @for (n of capaPaged(); track n.id) {
+                <tr class="clickable" (click)="openFromCapa(n)">
+                  <td class="id-cell">{{ n.id }}</td>
+                  <td class="capa-cell">{{ n.capa.action }}</td>
+                  <td class="nowrap">{{ n.capa.owner }}</td>
+                  <td class="nowrap" [class.c-bad]="isLate(n)">{{ dLabel(n.capa.due) }}</td>
+                  <td><span class="prog"><span class="bar bar--green"><span [style.width.%]="n.capa.progress"></span></span>{{ n.capa.progress }}%</span></td>
+                  <td><span [class]="'st st--' + statusTones[n.status]"><lucide-icon [img]="statusIcons[n.status]" [size]="14" />{{ n.status }}</span></td>
+                  <td class="right"><button type="button" class="link" (click)="$event.stopPropagation(); openFromCapa(n)">Update</button></td>
+                </tr>
+              } @empty {
+                <tr><td colspan="7" class="empty">All corrective actions are closed.</td></tr>
+              }
+            </tbody>
+          </table>
+        </div>
+        <ac-cm2-pager [total]="openCapas().length" [(page)]="capaPage" [(size)]="capaSize" />
+      </section>
+    }
+    @case ('trends') {
+      <div class="row an-grid">
+        <section class="card">
+          <div class="card-head">
+            <h2 class="card-title"><lucide-icon [img]="icons.ChartColumn" [size]="20" />Raised vs Closed <small>last 6 months</small></h2>
+            <button type="button" class="btn btn-ol btn-sm" (click)="exportCsv()"><lucide-icon [img]="icons.Download" [size]="16" />Export</button>
+          </div>
+          <ra-cartesian-chart kind="bar" [labels]="trendLabels()" [series]="trendSeries()" [height]="240" ariaLabel="Non-conformances raised and closed per month" />
+        </section>
+        <section class="card">
+          <div class="card-head"><h2 class="card-title"><lucide-icon [img]="icons.ChartPie" [size]="20" />By Severity</h2><span class="muted">Closure rate {{ closureRate() }}</span></div>
+          <ra-donut-chart [slices]="severitySlices()" centerLabel="NCs" ariaLabel="Non-conformances by severity" />
+        </section>
+      </div>
+    }
+    @default {
+      <div class="cm-main nc-main">
+        <section class="card">
+          <div class="cm-toolbar">
+            <div class="search">
+              <lucide-icon [img]="icons.Search" [size]="16" />
+              <input type="search" placeholder="Search by NC no., asset, location, or description..." [ngModel]="search()" (ngModelChange)="setFilter(search, $event)" aria-label="Search non-conformances" />
+            </div>
+            <select class="select-sm" [ngModel]="category()" (ngModelChange)="setFilter(category, $event)" aria-label="Category">
+              <option value="All">Category: All</option>
+              @for (c of categories; track c) { <option [value]="c">{{ c }}</option> }
+            </select>
+            <select class="select-sm" [ngModel]="severity()" (ngModelChange)="setFilter(severity, $event)" aria-label="Severity">
+              <option value="All">Severity: All</option>
+              @for (s of severities; track s) { <option [value]="s">{{ s }}</option> }
+            </select>
+            <select class="select-sm" [ngModel]="status()" (ngModelChange)="setFilter(status, $event)" aria-label="Status">
+              <option value="All">Status: All</option>
+              @for (s of statuses; track s) { <option [value]="s">{{ s }}</option> }
+            </select>
+            <select class="select-sm" [ngModel]="location()" (ngModelChange)="setFilter(location, $event)" aria-label="Site / location">
+              <option value="All">Site/Location: All</option>
+              @for (l of locations; track l) { <option [value]="l">{{ l }}</option> }
+            </select>
+          </div>
+          @if (source() !== 'All') {
+            <p class="chips filter-chip"><span class="chip">Source: {{ source() }}<button type="button" aria-label="Clear source filter" (click)="clearSource()"><lucide-icon [img]="icons.X" [size]="13" /></button></span></p>
+          }
+
+          <div class="table-scroll">
+            <table class="tbl">
+              <thead>
+                <tr>
+                  <th class="chk"><input type="checkbox" aria-label="Select all on page" [checked]="allChecked()" (change)="toggleAll($any($event.target).checked)" /></th>
+                  <th>#</th><th>NC No.</th><th>Description</th><th>Category</th><th>Severity</th><th>Raised On</th><th>Due Date</th><th>Status</th><th>Action</th>
+                </tr>
+              </thead>
+              <tbody>
+                @for (n of paged(); track n.id; let i = $index) {
+                  <tr class="clickable" [class.selected]="n.id === selected()?.id" (click)="select(n)">
+                    <td class="chk" (click)="$event.stopPropagation()"><input type="checkbox" [attr.aria-label]="'Select ' + n.id" [checked]="checked().has(n.id)" (change)="toggleCheck(n.id, $any($event.target).checked)" /></td>
+                    <td class="idx">{{ offset() + i + 1 }}</td>
+                    <td class="id-cell">{{ n.id }}</td>
+                    <td>
+                      <span class="name-cell">
+                        <ac-cm2-thumb [icon]="kindIcons[n.kind]" [tone]="kindTones[n.kind]" />
+                        <span class="two">{{ n.description }}</span>
+                      </span>
+                    </td>
+                    <td><span [class]="'tpill tpill--' + (categoryTones[n.category] ?? 'grey')">{{ n.category }}</span></td>
+                    <td><span [class]="'tpill tpill--' + severityTones[n.severity]">{{ n.severity }}</span></td>
+                    <td class="nowrap">{{ dLabel(n.raisedOn) }}</td>
+                    <td class="nowrap" [class.c-bad]="n.status === 'Overdue'">{{ dLabel(n.due) }}</td>
+                    <td><span [class]="'st st--' + statusTones[n.status]"><lucide-icon [img]="statusIcons[n.status]" [size]="15" />{{ n.status }}</span></td>
+                    <td class="menu-cell" (click)="$event.stopPropagation()">
+                      <span class="actions">
+                        <button type="button" class="icon-btn" [attr.aria-label]="'Edit ' + n.id" (click)="openEdit(n)"><lucide-icon [img]="icons.Pencil" [size]="16" /></button>
+                        <button type="button" class="icon-btn" aria-label="More actions" (click)="menuId.set(menuId() === n.id ? null : n.id)"><lucide-icon [img]="icons.EllipsisVertical" [size]="16" /></button>
+                      </span>
+                      @if (menuId() === n.id) {
+                        <div class="menu">
+                          <button type="button" (click)="select(n, 'details')">View details</button>
+                          <button type="button" (click)="select(n, 'capa')">Update CAPA</button>
+                          @if (n.status === 'Open') { <button type="button" (click)="setStatus(n, 'In Progress')">Mark In Progress</button> }
+                          @if (n.status !== 'Closed') { <button type="button" (click)="setStatus(n, 'Closed')">Close NC</button> }
+                          @else { <button type="button" (click)="setStatus(n, 'In Progress')">Reopen NC</button> }
+                          <button type="button" class="c-bad" (click)="remove(n)">Delete</button>
+                        </div>
+                      }
+                    </td>
+                  </tr>
+                } @empty {
+                  <tr><td colspan="10" class="empty">No non-conformances match the filters.</td></tr>
+                }
+              </tbody>
+            </table>
+          </div>
+          <ac-cm2-pager [total]="filtered().length" [(page)]="page" [(size)]="size" />
+        </section>
+
+        <section class="card dp">
+          @if (selected(); as n) {
+            <div class="dp-head">
+              <ac-cm2-thumb [icon]="kindIcons[n.kind]" [tone]="kindTones[n.kind]" size="md" />
+              <div class="grow">
+                <h2>{{ n.id }} – {{ n.title }}</h2>
+                <p class="dp-meta"><span>Category: {{ n.category }}</span><span class="sep">|</span><span>Asset: {{ n.asset }}</span><span class="sep">|</span><span>Location: {{ n.location }}</span></p>
+              </div>
+              <span [class]="'st st--' + statusTones[n.status]"><lucide-icon [img]="statusIcons[n.status]" [size]="15" />{{ n.status }}</span>
+              <div class="menu-wrap">
+                <button type="button" class="icon-btn" aria-label="NC actions" (click)="dpMenu.set(!dpMenu())"><lucide-icon [img]="icons.EllipsisVertical" [size]="18" /></button>
+                @if (dpMenu()) {
+                  <div class="menu">
+                    <button type="button" (click)="openEdit(n)">Edit NC</button>
+                    @if (n.status === 'Open') { <button type="button" (click)="setStatus(n, 'In Progress')">Mark In Progress</button> }
+                    @if (n.status !== 'Closed') { <button type="button" (click)="setStatus(n, 'Closed')">Close NC</button> }
+                    @else { <button type="button" (click)="setStatus(n, 'In Progress')">Reopen NC</button> }
+                    <button type="button" class="c-bad" (click)="remove(n)">Delete</button>
+                  </div>
+                }
+              </div>
+            </div>
+
+            <div class="dp-tabs">
+              <button type="button" class="dp-tab" [class.active]="detailTab() === 'details'" (click)="detailTab.set('details')"><lucide-icon [img]="icons.ClipboardList" [size]="15" />Details</button>
+              <button type="button" class="dp-tab" [class.active]="detailTab() === 'root'" (click)="detailTab.set('root')"><lucide-icon [img]="icons.Network" [size]="15" />Root Cause</button>
+              <button type="button" class="dp-tab" [class.active]="detailTab() === 'capa'" (click)="detailTab.set('capa')"><lucide-icon [img]="icons.Target" [size]="15" />Corrective Action (CAPA)</button>
+              <button type="button" class="dp-tab" [class.active]="detailTab() === 'attachments'" (click)="detailTab.set('attachments')"><lucide-icon [img]="icons.Paperclip" [size]="15" />Attachments ({{ n.attachments.length }})</button>
+              <button type="button" class="dp-tab" [class.active]="detailTab() === 'history'" (click)="detailTab.set('history')"><lucide-icon [img]="icons.History" [size]="15" />History</button>
+            </div>
+
+            @switch (detailTab()) {
+              @case ('details') {
+                <div class="dp-grid">
+                  <div class="box">
+                    <dl class="kvc">
+                      <dt>NC No.</dt><span class="colon">:</span><dd>{{ n.id }}</dd>
+                      <dt>Description</dt><span class="colon">:</span><dd>{{ n.description }}</dd>
+                      <dt>Category</dt><span class="colon">:</span><dd>{{ n.category }}</dd>
+                      <dt>Severity</dt><span class="colon">:</span><dd><span [class]="'tpill tpill--' + severityTones[n.severity]">{{ n.severity }}</span></dd>
+                      <dt>Source</dt><span class="colon">:</span><dd>{{ n.sourceRef }}</dd>
+                      <dt>Raised By</dt><span class="colon">:</span><dd>{{ n.raisedBy }}</dd>
+                      <dt>Raised On</dt><span class="colon">:</span><dd>{{ dtLabel(n.raisedOn) }}</dd>
+                      <dt>Due Date</dt><span class="colon">:</span><dd [class.c-bad]="isLate(n)">{{ dLabel(n.due) }}</dd>
+                      <dt>Status</dt><span class="colon">:</span><dd><span [class]="'tpill tpill--' + statusTones[n.status]">{{ n.status }}</span></dd>
+                    </dl>
+                  </div>
+                  <button type="button" class="photo" [class]="'photo photo--' + kindTones[n.kind]" (click)="photoOpen.set(true)" aria-label="Enlarge evidence photo">
+                    <lucide-icon [img]="kindIcons[n.kind]" [size]="96" [strokeWidth]="1.4" />
+                    @if (n.photoTag) { <span class="photo-tag">{{ n.photoTag }}</span> }
+                    <span class="photo-zoom"><lucide-icon [img]="icons.ZoomIn" [size]="18" /></span>
+                  </button>
+                </div>
+                <div class="dp-grid">
+                  <div class="box">
+                    <h3 class="box-title"><lucide-icon [img]="icons.Target" [size]="19" />Corrective Action (CAPA)</h3>
+                    <p class="capa-text">{{ n.capa.action }}</p>
+                    <div class="prog prog--lg"><span class="bar bar--green"><span [style.width.%]="n.capa.progress"></span></span><strong>{{ n.capa.progress }}%</strong></div>
+                    <p class="muted">Owner: {{ n.capa.owner }} · Due {{ dLabel(n.capa.due) }}</p>
+                  </div>
+                  <div class="box">
+                    <h3 class="box-title"><lucide-icon [img]="icons.ClipboardList" [size]="19" />Closure Checklist</h3>
+                    <ul class="ticks">
+                      @for (s of closureSteps; track s; let i = $index) {
+                        <li>
+                          <button type="button" [attr.aria-pressed]="n.checklist[i]" (click)="toggleStep(n, i)">
+                            <span class="tk" [class.on]="n.checklist[i]">@if (n.checklist[i]) { <lucide-icon [img]="icons.CircleCheck" [size]="14" /> }</span>
+                            <span>{{ s }}</span>
+                          </button>
+                        </li>
+                      }
+                    </ul>
+                  </div>
+                </div>
+              }
+              @case ('root') {
+                <div class="box">
+                  <h3 class="box-title"><lucide-icon [img]="icons.Network" [size]="19" />Root Cause Analysis</h3>
+                  <div class="form-grid">
+                    <label class="field"><span class="field-label">Method</span>
+                      <select class="control" [(ngModel)]="rcaMethod">
+                        @for (m of rcaMethods; track m) { <option [value]="m">{{ m }}</option> }
+                      </select>
+                    </label>
+                    <label class="field"><span class="field-label">Source</span>
+                      <input class="control" [value]="n.sourceRef" readonly />
+                    </label>
+                    <label class="field span-2"><span class="field-label">Root Cause <span class="req">*</span></span>
+                      <textarea class="control" rows="4" [(ngModel)]="rcaCause" placeholder="Why did the non-conformance happen?"></textarea>
+                    </label>
+                    <div class="field span-2"><span class="field-label">Contributing Factors</span>
+                      <div class="chips">
+                        @for (f of rcaFactors; track f) { <span class="chip">{{ f }}<button type="button" [attr.aria-label]="'Remove ' + f" (click)="removeFactor(f)"><lucide-icon [img]="icons.X" [size]="13" /></button></span> }
+                        @if (!rcaFactors.length) { <span class="muted">None recorded</span> }
+                      </div>
+                      <div class="inline">
+                        <input class="control grow factor-input" [(ngModel)]="rcaFactor" (keydown.enter)="addFactor()" placeholder="Add a factor…" aria-label="New contributing factor" />
+                        <button type="button" class="btn btn-ol btn-sm" (click)="addFactor()"><lucide-icon [img]="icons.Plus" [size]="16" />Add</button>
+                      </div>
+                    </div>
+                  </div>
+                  <div class="form-actions"><button type="button" class="btn btn-primary btn-sm" (click)="saveRootCause()">Save Root Cause</button></div>
+                </div>
+              }
+              @case ('capa') {
+                <div class="box">
+                  <h3 class="box-title"><lucide-icon [img]="icons.Target" [size]="19" />Corrective Action (CAPA)</h3>
+                  <div class="form-grid">
+                    <label class="field span-2"><span class="field-label">Action <span class="req">*</span></span>
+                      <textarea class="control" rows="3" [(ngModel)]="capaAction"></textarea>
+                    </label>
+                    <label class="field"><span class="field-label">Owner <span class="req">*</span></span>
+                      <select class="control" [(ngModel)]="capaOwner">
+                        <option value="">Select owner</option>
+                        @for (p of people; track p) { <option [value]="p">{{ p }}</option> }
+                      </select>
+                    </label>
+                    <label class="field"><span class="field-label">Due Date <span class="req">*</span></span>
+                      <input type="date" class="control" [(ngModel)]="capaDue" />
+                    </label>
+                    <label class="field span-2"><span class="field-label">Progress – {{ capaProgress }}%</span>
+                      <input type="range" min="0" max="100" step="5" class="range" [(ngModel)]="capaProgress" aria-label="CAPA progress" />
+                    </label>
+                    <div class="field span-2"><span class="field-label">NC Status</span>
+                      <div class="radios" role="radiogroup" aria-label="NC status">
+                        <label><input type="radio" name="nc-capa-status" [checked]="capaDecision() === 'Open'" (change)="capaDecision.set('Open')" />Open</label>
+                        <label><input type="radio" name="nc-capa-status" [checked]="capaDecision() === 'In Progress'" (change)="capaDecision.set('In Progress')" />In Progress</label>
+                        <label><input type="radio" name="nc-capa-status" [checked]="capaDecision() === 'Closed'" (change)="capaDecision.set('Closed')" />Closed</label>
+                      </div>
+                    </div>
+                  </div>
+                  <div class="form-actions"><button type="button" class="btn btn-primary btn-sm" (click)="submitCapa()">Submit</button></div>
+                </div>
+              }
+              @case ('attachments') {
+                <div class="box">
+                  <div class="between">
+                    <h3 class="box-title">Attachments <small class="muted">({{ n.attachments.length }})</small></h3>
+                    <label class="btn btn-ol btn-sm upload"><lucide-icon [img]="icons.Upload" [size]="16" />Upload<input type="file" multiple (change)="upload($event)" aria-label="Upload attachments" /></label>
+                  </div>
+                  <ul class="files">
+                    @for (d of n.attachments; track $index) {
+                      <li>
+                        <lucide-icon [img]="icons.FileText" [size]="18" />
+                        <span><strong>{{ d.name }}</strong><span class="cell-sub">{{ d.size }} · {{ dLabel(d.date) }}</span></span>
+                        <button type="button" class="icon-btn" [attr.aria-label]="'Download ' + d.name" (click)="downloadDoc(d.name)"><lucide-icon [img]="icons.Download" [size]="16" /></button>
+                      </li>
+                    }
+                  </ul>
+                </div>
+              }
+              @case ('history') {
+                <div class="box">
+                  <h3 class="box-title"><lucide-icon [img]="icons.History" [size]="19" />History</h3>
+                  <ul class="events">
+                    @for (e of n.history; track $index) {
+                      <li><span class="dot"></span><span><strong>{{ e.text }}</strong><span class="cell-sub">{{ dLabel(e.date) }} · {{ e.by }}</span></span></li>
+                    }
+                  </ul>
+                </div>
+              }
+            }
+          } @else {
+            <p class="empty">Select a non-conformance to see its details.</p>
+          }
+        </section>
+      </div>
+    }
+  }
+</div>
+
+@if (photoOpen() && selected(); as n) {
+  <div class="backdrop" (click)="photoOpen.set(false)"></div>
+  <div class="modal" role="dialog" aria-label="Evidence photo">
+    <div class="drawer-head">
+      <h2 class="grow">{{ n.id }} – Evidence</h2>
+      <button type="button" class="icon-btn" aria-label="Close" (click)="photoOpen.set(false)"><lucide-icon [img]="icons.X" [size]="18" /></button>
+    </div>
+    <div class="drawer-body">
+      <div [class]="'photo photo--big photo--' + kindTones[n.kind]">
+        <lucide-icon [img]="kindIcons[n.kind]" [size]="180" [strokeWidth]="1.2" />
+        @if (n.photoTag) { <span class="photo-tag">{{ n.photoTag }}</span> }
+      </div>
+      <p class="muted">{{ n.description }} · {{ n.location }} · captured {{ dtLabel(n.raisedOn) }} by {{ n.raisedBy }}</p>
+    </div>
+  </div>
+}
+
+@if (formOpen()) {
+  <div class="backdrop" (click)="formOpen.set(false)"></div>
+  <aside class="drawer" role="dialog" [attr.aria-label]="editing() ? 'Edit non-conformance' : 'Create non-conformance'">
+    <div class="drawer-head">
+      <h2 class="grow">{{ editing() ? 'Edit NC – ' + editing() : 'Create Non-Conformance' }}</h2>
+      <button type="button" class="icon-btn" aria-label="Close" (click)="formOpen.set(false)"><lucide-icon [img]="icons.X" [size]="18" /></button>
+    </div>
+    <div class="drawer-body">
+      <div class="form-grid">
+        <label class="field span-2"><span class="field-label">Title / Description <span class="req">*</span></span>
+          <input class="control" [class.invalid]="invalid('title')" [(ngModel)]="form.title" placeholder="e.g. Fire extinguisher expired" />
+          @if (invalid('title')) { <span class="field-error">Description is required</span> }
+        </label>
+        <label class="field"><span class="field-label">Category <span class="req">*</span></span>
+          <select class="control" [class.invalid]="invalid('category')" [(ngModel)]="form.category">
+            <option value="">Select category</option>
+            @for (c of categories; track c) { <option [value]="c">{{ c }}</option> }
+          </select>
+          @if (invalid('category')) { <span class="field-error">Category is required</span> }
+        </label>
+        <label class="field"><span class="field-label">Severity <span class="req">*</span></span>
+          <select class="control" [class.invalid]="invalid('severity')" [(ngModel)]="form.severity">
+            <option value="">Select severity</option>
+            @for (s of severities; track s) { <option [value]="s">{{ s }}</option> }
+          </select>
+          @if (invalid('severity')) { <span class="field-error">Severity is required</span> }
+        </label>
+        <label class="field"><span class="field-label">Asset <span class="req">*</span></span>
+          <input class="control" [class.invalid]="invalid('asset')" [(ngModel)]="form.asset" placeholder="e.g. AST-0033" />
+          @if (invalid('asset')) { <span class="field-error">Asset is required</span> }
+        </label>
+        <label class="field"><span class="field-label">Site / Location <span class="req">*</span></span>
+          <select class="control" [class.invalid]="invalid('location')" [(ngModel)]="form.location">
+            <option value="">Select location</option>
+            @for (l of locations; track l) { <option [value]="l">{{ l }}</option> }
+          </select>
+          @if (invalid('location')) { <span class="field-error">Location is required</span> }
+        </label>
+        <label class="field"><span class="field-label">Source <span class="req">*</span></span>
+          <select class="control" [class.invalid]="invalid('sourceType')" [(ngModel)]="form.sourceType">
+            <option value="">Select source</option>
+            @for (s of sourceTypes; track s) { <option [value]="s">{{ s }}</option> }
+          </select>
+          @if (invalid('sourceType')) { <span class="field-error">Source is required</span> }
+        </label>
+        <label class="field"><span class="field-label">Source Reference</span>
+          <input class="control" [(ngModel)]="form.sourceRef" placeholder="e.g. Asset Audit (AUD-0345)" />
+        </label>
+        <label class="field"><span class="field-label">Raised By</span>
+          <select class="control" [(ngModel)]="form.raisedBy">
+            @for (p of people; track p) { <option [value]="p">{{ p }}</option> }
+          </select>
+        </label>
+        <label class="field"><span class="field-label">Due Date <span class="req">*</span></span>
+          <input type="date" class="control" [class.invalid]="invalid('due')" [(ngModel)]="form.due" />
+          @if (invalid('due')) { <span class="field-error">Due date is required</span> }
+        </label>
+        <label class="field span-2"><span class="field-label">Corrective Action</span>
+          <textarea class="control" rows="3" [(ngModel)]="form.action" placeholder="What will be done to fix it?"></textarea>
+        </label>
+        <label class="field span-2"><span class="field-label">CAPA Owner</span>
+          <select class="control" [(ngModel)]="form.owner">
+            <option value="">Select owner</option>
+            @for (p of people; track p) { <option [value]="p">{{ p }}</option> }
+          </select>
+        </label>
+      </div>
+    </div>
+    <div class="drawer-foot">
+      <button type="button" class="btn btn-outline" (click)="formOpen.set(false)">Cancel</button>
+      <button type="button" class="btn btn-primary" (click)="saveForm()">{{ editing() ? 'Save Changes' : 'Create NC' }}</button>
+    </div>
+  </aside>
+}
+<mk-toast />

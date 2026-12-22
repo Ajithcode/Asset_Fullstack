@@ -1,0 +1,17 @@
+/* Corrective Maintenance page */
+.prio { color: #f59e0b; }
+.prio--Low { color: #16a34a; }
+.prio--High, .prio--Critical { color: #dc2626; }
+
+.flow { flex-wrap: nowrap; }
+.flow-step { min-width: 0; }
+
+.res-green { color: #15803d; background: #e8f8ee; border-color: #c4ebd2; }
+.res-amber { color: #b45309; background: #fff4dc; border-color: #f6dca2; }
+.res-blue { color: #1d4ed8; background: #e3ebff; border-color: #bccdfa; }
+
+@media (max-width: 640px) {
+  .flow { flex-wrap: wrap; }
+  .flow-sep { display: none; }
+  .flow-step { flex: 1 1 30%; }
+}

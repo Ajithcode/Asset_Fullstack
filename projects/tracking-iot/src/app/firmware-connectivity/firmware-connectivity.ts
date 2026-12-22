@@ -2,7 +2,7 @@ import { Component, HostListener, OnDestroy, OnInit, inject } from '@angular/cor
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { Observable, catchError, forkJoin, map, of } from 'rxjs';
-import * as XLSX from 'xlsx';
+import { ExportMenu, ExportRequest, pushToast } from 'shared-ui';
 import {
   LucideAngularModule,
   Activity,
@@ -41,7 +41,7 @@ import {
 import { apiErrorMessage } from '../shared/tracking-api';
 import { DeviceConfigurationApiService } from '../device-configuration/device-configuration-api.service';
 import { GATEWAY_TYPE, IoTDeviceDto, IoTDeviceLookupService, sameModel } from '../device-configuration/iot-device-lookup.service';
-import { DeviceHealthApiService, DeviceHealthDto } from '../device-health/device-health-api.service';
+import { DeviceHealthApiService, DeviceHealthDto, DeviceHealthLiveDto } from '../device-health/device-health-api.service';
 import { Campaign, CampaignStatus, Conn, DeviceModel, Gateway, ModelKind, NetworkProfile, PROFILES, Protocol, Site } from './firmware-data';
 import { FirmwareVersionApiService, FirmwareVersionDto, modelFromDto } from './firmware-version-api.service';
 
@@ -72,7 +72,7 @@ interface FirmwareForm { id: string; deviceModel: string; currentVersion: string
 @Component({
   selector: 'app-firmware-connectivity',
   standalone: true,
-  imports: [CommonModule, FormsModule, LucideAngularModule],
+  imports: [CommonModule, FormsModule, LucideAngularModule, ExportMenu],
   templateUrl: './firmware-connectivity.html',
   styleUrls: ['./firmware-connectivity.css', './firmware-connectivity-sections.css', '../shared/iot-purple-theme.css'],
 })
@@ -94,7 +94,9 @@ export class FirmwareConnectivity implements OnInit, OnDestroy {
   sites: Site[] = [];
   gateways: Gateway[] = [];
   private iotDevices: IoTDeviceDto[] = [];
+  /** Page-shaped rows of the live status of the plotted gateways / repeaters (GET /api/device-health/live). */
   private health: DeviceHealthDto[] = [];
+  private live: DeviceHealthLiveDto | null = null;
   loading = true;
   loadError = '';
   busy = false;
@@ -150,11 +152,16 @@ export class FirmwareConnectivity implements OnInit, OnDestroy {
     forkJoin({
       firmware: this.firmwareApi.list(),
       devices: soft(this.devicesApi.list(), 'IoT devices'),
-      health: soft(this.healthApi.list(), 'device health'),
+      health: this.healthApi.live().pipe(catchError((e) => { errors.push(apiErrorMessage(e, 'Could not load device status.')); return of(null as DeviceHealthLiveDto | null); })),
     }).subscribe({
       next: ({ firmware, devices, health }) => {
         this.iotDevices = devices;
-        this.health = health;
+        this.live = health;
+        this.health = (health?.items ?? []).map((l) => ({
+          id: '', deviceId: l.deviceId, deviceModel: l.model ?? '', assetRegistrationId: null, assetName: null, siteId: l.siteId, siteName: l.siteName, gateway: l.zoneName,
+          connectivity: l.status === 'Online' ? 'Online' : l.status === 'Idle' ? 'Warning' : 'Offline', signalStrengthDbm: l.avgRssi === null ? null : Math.round(l.avgRssi), snrDb: null,
+          signalQuality: null, powerSource: 'PoE', batteryLevel: null, lastSeenAt: l.lastSeenAt, health: null, createdBy: null, createdAt: null,
+        }));
         this.build(firmware);
         this.loading = false;
         if (errors.length) this.showToast(errors.join(' '));
@@ -167,7 +174,7 @@ export class FirmwareConnectivity implements OnInit, OnDestroy {
   }
 
   private healthOf(deviceId: string): DeviceHealthDto | undefined {
-    return this.health.find((h) => h.deviceId === deviceId);
+    return this.health.find((h) => h.deviceId.toLowerCase() === deviceId.toLowerCase());
   }
 
   /** Devices of an inventory model. */
@@ -226,7 +233,8 @@ export class FirmwareConnectivity implements OnInit, OnDestroy {
       .map((d) => {
         const h = this.healthOf(d.deviceId);
         const seen = h?.lastSeenAt ?? d.lastSeenAt;
-        const conn: Conn | null = !h ? null : h.connectivity === 'Online' ? 'Online' : h.connectivity === 'Warning' ? 'Degraded' : 'Offline';
+        const conn: Conn | null = !h ? null : h.connectivity === 'Online' ? 'Online' : h.connectivity === 'Warning' ? 'Idle' : 'Offline';
+        const liveRow = this.live?.items.find((x) => x.deviceId.toLowerCase() === d.deviceId.toLowerCase());
         return {
           id: d.deviceId,
           site: d.siteId || d.siteName || '',
@@ -237,6 +245,8 @@ export class FirmwareConnectivity implements OnInit, OnDestroy {
           rssi: h?.signalStrengthDbm ?? null,
           devices: this.iotDevices.filter((x) => x.gateway === d.deviceId).length,
           firmware: d.firmwareVersion || '—',
+          uptime: liveRow?.uptimePercent24h ?? null,
+          notInUse: !h,
         };
       });
   }
@@ -252,7 +262,7 @@ export class FirmwareConnectivity implements OnInit, OnDestroy {
     }
     return [...bySite.entries()].map(([code, s]) => {
       const reports = s.devices.map((d) => this.healthOf(d.deviceId)).filter((h): h is DeviceHealthDto => !!h);
-      const gws = this.gateways.filter((g) => g.site === code);
+      const gws = this.gateways.filter((g) => g.site === code && !g.notInUse);
       return {
         code,
         name: s.name,
@@ -534,7 +544,7 @@ export class FirmwareConnectivity implements OnInit, OnDestroy {
   }
 
   connClass(c: Conn | null): string {
-    return 'cn--' + (c ?? 'offline').toLowerCase();
+    return 'cn--' + (c === 'Idle' ? 'degraded' : c ?? 'offline').toLowerCase();
   }
 
   protocolIcon(p: string) {
@@ -614,14 +624,32 @@ export class FirmwareConnectivity implements OnInit, OnDestroy {
 
   // ===== Export / menus =====
 
-  exportReport(): void {
-    const book = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(book, XLSX.utils.json_to_sheet(this.models.map((m) => ({ 'Device Model': m.name, 'Current Version': m.current, 'Latest Version': m.latest, Devices: m.devices, Online: m.online ?? '', 'Update Status': this.hasUpdate(m) ? 'Update available' : 'Up to date', 'Release Date': m.releaseDate }))), 'Firmware');
-    XLSX.utils.book_append_sheet(book, XLSX.utils.json_to_sheet(this.campaigns.map((c) => ({ Campaign: c.name, Status: c.status, 'Install At': c.window, Target: c.target, Updated: c.updated, Queued: this.queued(c) }))), 'Campaigns');
-    XLSX.utils.book_append_sheet(book, XLSX.utils.json_to_sheet(this.sites.map((s) => ({ Site: s.name, 'Health %': s.health ?? '', Status: this.siteHealth(s) ?? '', Gateways: s.gateways, Online: s.online, Issues: s.issues }))), 'Sites');
-    XLSX.utils.book_append_sheet(book, XLSX.utils.json_to_sheet(this.gateways.map((g) => ({ Gateway: g.id, Site: this.siteName(g.site), Protocol: g.protocol, Model: g.model, Connection: g.conn ?? '', 'Last Seen (min)': g.lastSeenMin ?? '', 'RSSI (dBm)': g.rssi ?? '', Devices: g.devices, Firmware: g.firmware }))), 'Gateways');
-    XLSX.writeFile(book, `Firmware_Connectivity_${new Date().toISOString().slice(0, 10)}.xlsx`);
-  }
+  /** Exports the table of the active tab (inventory, campaigns, sites or gateways). */
+  exportRequest = (): ExportRequest => {
+    switch (this.tab) {
+      case 'campaigns':
+        return { title: 'Update Campaigns', fileBase: 'update-campaigns', rows: () => this.campaigns, columns: [
+          { label: 'Campaign', key: 'name' }, { label: 'Status', key: 'status' }, { label: 'Install At', key: 'window' }, { label: 'Target', key: 'target' },
+          { label: 'Updated', key: 'updated' }, { label: 'Queued', value: (c: any) => this.queued(c) },
+        ] };
+      case 'overview':
+        return { title: 'Connectivity Sites', fileBase: 'connectivity-sites', rows: () => this.sites, columns: [
+          { label: 'Site', key: 'name' }, { label: 'Health %', value: (s: any) => s.health ?? '' }, { label: 'Status', value: (s: any) => this.siteHealth(s) ?? '' },
+          { label: 'Gateways', key: 'gateways' }, { label: 'Online', key: 'online' }, { label: 'Issues', key: 'issues' },
+        ] };
+      case 'diagnostics':
+        return { title: 'Connectivity Diagnostics', fileBase: 'connectivity-gateways', rows: () => this.gateways, columns: [
+          { label: 'Gateway', key: 'id' }, { label: 'Site', value: (g: any) => this.siteName(g.site) }, { label: 'Protocol', key: 'protocol' }, { label: 'Model', key: 'model' },
+          { label: 'Connection', value: (g: any) => g.conn ?? '' }, { label: 'Last Seen (min)', value: (g: any) => g.lastSeenMin ?? '' }, { label: 'RSSI (dBm)', value: (g: any) => g.rssi ?? '' },
+          { label: 'Devices', key: 'devices' }, { label: 'Firmware', key: 'firmware' },
+        ] };
+      default:
+        return { title: 'Firmware Inventory', fileBase: 'firmware-inventory', rows: () => this.models, columns: [
+          { label: 'Device Model', key: 'name' }, { label: 'Current Version', key: 'current' }, { label: 'Latest Version', key: 'latest' }, { label: 'Devices', key: 'devices' },
+          { label: 'Online', value: (m: any) => m.online ?? '' }, { label: 'Update Status', value: (m: any) => (this.hasUpdate(m) ? 'Update available' : 'Up to date') }, { label: 'Release Date', key: 'releaseDate' },
+        ] };
+    }
+  };
 
   toggleMenu(name: string, e: Event): void {
     e.stopPropagation();
@@ -643,8 +671,7 @@ export class FirmwareConnectivity implements OnInit, OnDestroy {
   }
 
   private showToast(message: string): void {
-    this.toast = message;
-    clearTimeout(this.toastTimer);
-    this.toastTimer = setTimeout(() => (this.toast = ''), 3500);
+    // shared toast: durations, hover-pause and close button live in shared-ui (toast.ts)
+    pushToast(message);
   }
 }

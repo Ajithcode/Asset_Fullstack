@@ -1,0 +1,478 @@
+<div class="mk">
+  <mk-crumbs [crumbs]="crumbs" />
+
+  <!-- Title row -->
+  <header class="wo-head">
+    <h1>Work Order – {{ wo.no }}</h1>
+    <span class="hpill" [class]="'hpill hpill--' + tone(status())">{{ status() }}</span>
+    <span class="hpill hpill--red"><lucide-icon [img]="Flame" [size]="15" />{{ wo.priority }}</span>
+    <div class="head-actions">
+      <button type="button" class="btn btn-outline" (click)="print()"><lucide-icon [img]="Printer" [size]="16" />Print</button>
+      <button type="button" class="btn btn-outline" (click)="share()"><lucide-icon [img]="Share2" [size]="16" />Share</button>
+      <div class="pos">
+        <button type="button" class="btn btn-outline" (click)="headMenu.set(!headMenu())" [attr.aria-expanded]="headMenu()">More Actions<lucide-icon [img]="ChevronDown" [size]="16" /></button>
+        @if (headMenu()) {
+          <div class="menu menu-right">
+            @for (s of statuses; track s) {
+              @if (s !== status()) { <button type="button" (click)="setStatus(s)">Mark as {{ s }}</button> }
+            }
+            <button type="button" (click)="exportCsv()">Export parts (CSV)</button>
+            <button type="button" (click)="csv.click()">Import parts (CSV)</button>
+          </div>
+        }
+        <input #csv type="file" accept=".csv,text/csv" hidden (change)="importCsv(csv)" />
+      </div>
+      <button type="button" class="btn btn-primary" (click)="save()"><lucide-icon [img]="Save" [size]="16" />Save</button>
+    </div>
+  </header>
+
+  <!-- Work Order Summary -->
+  <section class="card summary">
+    <h2 class="card-title">Work Order Summary</h2>
+    <div class="summary-grid">
+      <span class="thumb thumb--md thumb--blue"><lucide-icon [img]="Cog" [size]="44" /></span>
+      <dl class="kvs">
+        <dt>WO Number</dt><dd class="strong">{{ wo.no }}</dd>
+        <dt>Work Type</dt><dd class="ic"><lucide-icon [img]="Wrench" [size]="14" />{{ wo.workType }}</dd>
+        <dt>Asset</dt><dd><a class="link u" routerLink="/maintenance">{{ wo.asset }}</a></dd>
+        <dt>Asset Name</dt><dd>{{ wo.assetName }}</dd>
+        <dt>Location</dt><dd class="ic"><lucide-icon [img]="MapPin" [size]="14" />{{ wo.location }}</dd>
+      </dl>
+      <dl class="kvs">
+        <dt>Priority</dt><dd><span class="pill pill--red ic"><lucide-icon [img]="Flame" [size]="12" />{{ wo.priority }}</span></dd>
+        <dt>Status</dt><dd><span class="pill" [class]="'pill pill--' + tone(status())">{{ status() }}</span></dd>
+        <dt>Assigned To</dt><dd class="ic"><lucide-icon [img]="UserRound" [size]="14" />{{ wo.assignedTo }}</dd>
+        <dt>Scheduled</dt><dd class="ic"><lucide-icon [img]="CalendarDays" [size]="14" />{{ wo.scheduled }}</dd>
+        <dt>Due Date</dt><dd class="ic"><lucide-icon [img]="CalendarDays" [size]="14" />{{ wo.dueDate }}</dd>
+      </dl>
+      <div class="desc">
+        <div class="ic strong"><lucide-icon [img]="FileText" [size]="16" />Work Description</div>
+        <p>{{ wo.description }}</p>
+        <div class="between strong"><span>Work Progress</span><span>{{ status() === 'Completed' ? 100 : wo.progress }}%</span></div>
+        <div class="bar"><span [style.width.%]="status() === 'Completed' ? 100 : wo.progress"></span></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Tabs -->
+  <nav class="ptabs" aria-label="Work order sections">
+    <button type="button" class="ptab" [class.active]="tab() === 'Details'" (click)="tab.set('Details')"><lucide-icon [img]="FileText" [size]="16" />Details</button>
+    <button type="button" class="ptab" [class.active]="tab() === 'Parts'" (click)="tab.set('Parts')"><lucide-icon [img]="Package" [size]="16" />Spare Parts / Tools ({{ items().length }})</button>
+    <a class="ptab" routerLink="/maintenance/work-order/labor-cost"><lucide-icon [img]="Timer" [size]="16" />Labor &amp; Time</a>
+    <a class="ptab" routerLink="/maintenance/work-order/tasks-checklist"><lucide-icon [img]="ClipboardCheck" [size]="16" />Checklist</a>
+    <button type="button" class="ptab" [class.active]="tab() === 'Documents'" (click)="tab.set('Documents')"><lucide-icon [img]="FileText" [size]="16" />Documents ({{ docs().length }})</button>
+    <button type="button" class="ptab" [class.active]="tab() === 'Cost'" (click)="tab.set('Cost')"><lucide-icon [img]="Wallet" [size]="16" />Cost &amp; Consumption</button>
+    <button type="button" class="ptab" [class.active]="tab() === 'History'" (click)="tab.set('History')"><lucide-icon [img]="MessageSquare" [size]="16" />History &amp; Comments</button>
+  </nav>
+
+  @switch (tab()) {
+    @case ('Parts') {
+      <section class="card">
+        <div class="card-head">
+          <h2 class="card-title"><lucide-icon [img]="Cog" [size]="20" />Required Spare Parts / Tools</h2>
+          <div class="inline">
+            <div class="pos">
+              <button type="button" class="btn btn-primary btn-sm" (click)="addMenu.set(!addMenu())"><lucide-icon [img]="Plus" [size]="15" />Add Item<lucide-icon [img]="ChevronDown" [size]="14" /></button>
+              @if (addMenu()) {
+                <div class="menu">
+                  <button type="button" (click)="openAdd()">New item…</button>
+                  @for (c of catalog; track c.code) {
+                    <button type="button" (click)="openAdd(c)">{{ c.code }} – {{ c.description }}</button>
+                  }
+                </div>
+              }
+            </div>
+            <button type="button" class="btn btn-accent-outline btn-sm" [class.on]="scanOpen()" (click)="scanOpen.set(!scanOpen()); scanError.set('')"><lucide-icon [img]="ScanBarcode" [size]="15" />Scan Barcode</button>
+            <button type="button" class="btn btn-accent-outline btn-sm" (click)="reserve()"><lucide-icon [img]="CalendarDays" [size]="15" />Reserve Items</button>
+            <button type="button" class="btn btn-accent-outline btn-sm" (click)="issue()"><lucide-icon [img]="ArrowRightLeft" [size]="15" />Issue Items</button>
+            <button type="button" class="btn btn-accent-outline btn-sm" (click)="returnItems()"><lucide-icon [img]="Undo2" [size]="15" />Return Items</button>
+          </div>
+        </div>
+
+        @if (scanOpen()) {
+          <div class="scan">
+            <lucide-icon [img]="Barcode" [size]="20" />
+            <input class="control" placeholder="Scan or type item code, e.g. SP-ORG-110" [ngModel]="scanCode()" (ngModelChange)="scanCode.set($event); scanError.set('')"
+              (keydown.enter)="scan()" list="sp-codes" aria-label="Item code" />
+            <datalist id="sp-codes">@for (c of catalog; track c.code) { <option [value]="c.code">{{ c.description }}</option> }</datalist>
+            <button type="button" class="btn btn-primary btn-sm" (click)="scan()">Add</button>
+            <button type="button" class="icon-btn" (click)="scanOpen.set(false)" aria-label="Close scanner"><lucide-icon [img]="X" [size]="16" /></button>
+            @if (scanError()) { <span class="field-error">{{ scanError() }}</span> }
+          </div>
+        }
+
+        <div class="toolbar">
+          <label class="search">
+            <lucide-icon [img]="Search" [size]="16" />
+            <input [ngModel]="q()" (ngModelChange)="q.set($event)" placeholder="Search by Item No., Description or Category..." aria-label="Search items" />
+          </label>
+          <label class="fsel"><span>Category:</span>
+            <select [ngModel]="fCategory()" (ngModelChange)="fCategory.set($event)"><option value="All">All</option>@for (c of categories; track c) { <option [value]="c">{{ c }}</option> }</select>
+          </label>
+          <label class="fsel"><span>Warehouse:</span>
+            <select [ngModel]="fWarehouse()" (ngModelChange)="fWarehouse.set($event)"><option value="All">All</option>@for (w of warehouses; track w) { <option [value]="w">{{ w }}</option> }</select>
+          </label>
+          <label class="fsel"><span>Stock Status:</span>
+            <select [ngModel]="fStock()" (ngModelChange)="fStock.set($event)"><option value="All">All</option>@for (s of stockStatuses; track s) { <option [value]="s">{{ s }}</option> }</select>
+          </label>
+          <label class="fsel"><span>Reservation:</span>
+            <select [ngModel]="fReservation()" (ngModelChange)="fReservation.set($event)"><option value="All">All</option>@for (s of reservations; track s) { <option [value]="s">{{ s }}</option> }</select>
+          </label>
+          <label class="fsel"><span>Return Status:</span>
+            <select [ngModel]="fReturn()" (ngModelChange)="fReturn.set($event)"><option value="All">All</option>@for (s of returnStatuses; track s) { <option [value]="s">{{ s }}</option> }</select>
+          </label>
+          <button type="button" class="btn btn-ghost" (click)="clearFilters()" [disabled]="!filtersOn()"><lucide-icon [img]="RotateCcw" [size]="15" />Clear</button>
+          <div class="pos">
+            <button type="button" class="filter-btn" [class.on]="colMenu()" (click)="colMenu.set(!colMenu())" aria-label="Columns"><lucide-icon [img]="SlidersHorizontal" [size]="17" /></button>
+            @if (colMenu()) {
+              <div class="menu menu-right col-menu">
+                <label class="check"><input type="checkbox" [checked]="cols().warehouse" (change)="toggleCol('warehouse')" />Warehouse</label>
+                <label class="check"><input type="checkbox" [checked]="cols().reservation" (change)="toggleCol('reservation')" />Reservation Status</label>
+                <label class="check"><input type="checkbox" [checked]="cols().returnStatus" (change)="toggleCol('returnStatus')" />Return Status</label>
+              </div>
+            }
+          </div>
+        </div>
+
+        <div class="table-scroll">
+          <table class="tbl parts">
+            <thead>
+              <tr>
+                <th><input type="checkbox" [checked]="allChecked()" (change)="toggleAll()" aria-label="Select all" /></th>
+                <th>#</th><th>Item Number</th><th>Description</th><th>Category</th><th>Stock Availability</th>
+                <th class="center">Qty Planned</th><th class="center">Qty Issued</th><th class="num">Unit Cost (INR)</th>
+                @if (cols().warehouse) { <th>Warehouse</th> }
+                @if (cols().reservation) { <th>Reservation Status</th> }
+                @if (cols().returnStatus) { <th class="center">Return Status</th> }
+                <th class="num">Total Cost (INR)</th><th></th>
+              </tr>
+            </thead>
+            <tbody>
+              @for (r of filtered(); track r.code; let i = $index) {
+                <tr class="clickable" [class.selected]="selected().has(r.code)" (click)="toggle(r.code)">
+                  <td><input type="checkbox" [checked]="selected().has(r.code)" (click)="$event.stopPropagation()" (change)="toggle(r.code)" [attr.aria-label]="'Select ' + r.code" /></td>
+                  <td>{{ i + 1 }}</td>
+                  <td><button type="button" class="link u" (click)="$event.stopPropagation(); openEdit(r)">{{ r.code }}</button></td>
+                  <td>{{ r.description }}</td>
+                  <td><span class="cat" [class.cat--tool]="r.category === 'Tool'"><lucide-icon [img]="r.category === 'Tool' ? Hammer : Cog" [size]="13" />{{ r.category }}</span></td>
+                  <td>
+                    @switch (stockOf(r)) {
+                      @case ('In Stock') { <span class="t-good strong">{{ r.stock }} {{ r.unit }}</span> }
+                      @case ('Low Stock') { <span class="lowpill"><lucide-icon [img]="TriangleAlert" [size]="14" />{{ r.stock }} {{ r.unit }} (Low)</span> }
+                      @default { <span class="outpill"><lucide-icon [img]="TriangleAlert" [size]="14" />Out of stock</span> }
+                    }
+                  </td>
+                  <td class="center" (click)="$event.stopPropagation()">
+                    <span class="stepper">
+                      <input type="number" min="1" [ngModel]="r.qtyPlanned" (ngModelChange)="setQty(r, $event)" [attr.aria-label]="'Qty planned ' + r.code" />
+                      <span class="step-btns">
+                        <button type="button" (click)="stepQty(r, 1)" aria-label="Increase"><lucide-icon [img]="Plus" [size]="10" /></button>
+                        <button type="button" (click)="stepQty(r, -1)" [disabled]="r.qtyPlanned <= 1" aria-label="Decrease"><lucide-icon [img]="Minus" [size]="10" /></button>
+                      </span>
+                    </span>
+                  </td>
+                  <td class="center"><span class="issued">{{ r.qtyIssued }}</span></td>
+                  <td class="num">{{ num(r.unitCost, 2) }}</td>
+                  @if (cols().warehouse) {
+                    <td (click)="$event.stopPropagation()">
+                      <select class="wh" [ngModel]="r.warehouse" (ngModelChange)="setWarehouse(r, $event)" [attr.aria-label]="'Warehouse ' + r.code">
+                        @for (w of warehouses; track w) { <option [value]="w">{{ w }}</option> }
+                      </select>
+                    </td>
+                  }
+                  @if (cols().reservation) {
+                    <td><span class="status" [class]="'status status--' + tone(r.reservation)"><lucide-icon [img]="r.reservation === 'Reserved' ? CircleCheck : CircleAlert" [size]="14" />{{ r.reservation }}</span></td>
+                  }
+                  @if (cols().returnStatus) {
+                    <td class="center">
+                      @if (r.returnStatus === 'N/A') { N/A } @else {
+                        <span class="status" [class]="'status status--' + tone(r.returnStatus)"><lucide-icon [img]="r.returnStatus === 'Returned' ? CircleCheck : CircleAlert" [size]="14" />{{ r.returnStatus }}</span>
+                      }
+                    </td>
+                  }
+                  <td class="num strong">{{ num(r.qtyPlanned * r.unitCost, 2) }}</td>
+                  <td class="menu-cell" (click)="$event.stopPropagation()">
+                    <button type="button" class="icon-btn" (click)="menu.set(menu() === r.code ? null : r.code)" [attr.aria-label]="'Actions for ' + r.code"><lucide-icon [img]="Ellipsis" [size]="18" /></button>
+                    @if (menu() === r.code) {
+                      <div class="menu">
+                        <button type="button" (click)="openEdit(r)">Edit item</button>
+                        @if (r.reservation === 'Reserved') { <button type="button" (click)="release(r)">Release reservation</button> }
+                        @if (stockOf(r) !== 'In Stock') { <button type="button" (click)="reorder(r); menu.set(null)">Reorder</button> }
+                        <button type="button" class="danger" (click)="remove(r)">Remove</button>
+                      </div>
+                    }
+                  </td>
+                </tr>
+              } @empty {
+                <tr><td [attr.colspan]="colCount()" class="empty">No items match the filters</td></tr>
+              }
+            </tbody>
+          </table>
+        </div>
+
+        <div class="tfoot">
+          <span class="ic"><lucide-icon [img]="TriangleAlert" [size]="16" class="t-bad" />Out of Stock ({{ counts().out }})</span>
+          <span class="ic"><lucide-icon [img]="TriangleAlert" [size]="16" class="t-warn" />Low Stock ({{ counts().low }})</span>
+          <span class="ic"><lucide-icon [img]="CircleCheck" [size]="16" class="t-good" />In Stock ({{ counts().ok }})</span>
+          <span class="sep-l">{{ filtered().length }} Items</span>
+          <span class="sep-l">Total Planned: {{ counts().planned }}</span>
+          <span class="sep-l">Total Issued: {{ counts().issued }}</span>
+          @if (selected().size) { <span class="sep-l t-accent strong">{{ selected().size }} selected</span> }
+          <span class="total"><span>Total Cost (INR)</span><strong>{{ num(counts().cost, 2) }}</strong></span>
+        </div>
+      </section>
+
+      <div class="row" style="grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.05fr)">
+        <section class="card">
+          <h2 class="card-title mb"><lucide-icon [img]="Layers" [size]="20" />Inventory &amp; Stock Alerts</h2>
+          <div class="stack tight">
+            @for (r of alerts(); track r.code) {
+              <div class="alert-row" [class.alert-row--out]="stockOf(r) === 'Out of Stock'">
+                <lucide-icon [img]="TriangleAlert" [size]="17" />
+                <span class="grow">{{ r.code }} – {{ stockOf(r) === 'Out of Stock' ? 'Out of stock' : 'Only ' + r.stock + ' ' + r.unit + ' in stock' }} (Min: {{ r.min }} {{ r.unit }})</span>
+                @if (reorders().has(r.code)) { <span class="pill pill--green">Requested</span> } @else { <button type="button" class="link u" (click)="reorder(r)">Reorder</button> }
+              </div>
+            } @empty {
+              <div class="note note--good"><lucide-icon [img]="CircleCheck" [size]="16" />All items are above their minimum stock.</div>
+            }
+            @if (alerts().length) {
+              <div class="note"><lucide-icon [img]="Info" [size]="16" /><span class="grow">Reorder suggestions generated for {{ alerts().length }} items.</span>
+                <button type="button" class="link u" (click)="viewSuggestions()">View Suggestions</button></div>
+            }
+          </div>
+        </section>
+
+        <section class="card">
+          <h2 class="card-title mb"><lucide-icon [img]="Zap" [size]="20" />Quick Actions</h2>
+          <div class="qa">
+            <button type="button" class="qa-btn" (click)="createPr()"><lucide-icon [img]="ShoppingCart" [size]="24" /><strong>Create PR</strong><span>For low-stock items</span></button>
+            <button type="button" class="qa-btn" (click)="availOpen.set(true)"><lucide-icon [img]="Package" [size]="24" /><strong>Check Availability</strong><span>Across all warehouses</span></button>
+            <button type="button" class="qa-btn" (click)="tab.set('History')"><lucide-icon [img]="History" [size]="24" /><strong>View Item History</strong><span>Issues, returns &amp; usage</span></button>
+          </div>
+        </section>
+
+        <section class="card">
+          <h2 class="card-title mb"><lucide-icon [img]="Link" [size]="20" />Related Information</h2>
+          <dl class="rel">
+            <dt>Asset</dt><dd><a class="link u" routerLink="/maintenance">{{ wo.asset }}</a> – {{ wo.assetName }}</dd>
+            <dt>Maintenance Plan</dt><dd><a class="link u" routerLink="/maintenance/maintenance-types">{{ wo.plan }}</a> ({{ wo.planType }})</dd>
+            <dt>Inventory Summary</dt><dd><button type="button" class="link u ic" (click)="availOpen.set(true)"><lucide-icon [img]="ChartColumn" [size]="14" />View Stock Levels</button></dd>
+          </dl>
+        </section>
+      </div>
+    }
+
+    @case ('Details') {
+      <div class="row" style="grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr)">
+        <section class="card">
+          <h2 class="card-title mb"><lucide-icon [img]="FileText" [size]="20" />Work Order Details</h2>
+          <dl class="kvs">
+            <dt>WO Number</dt><dd>{{ wo.no }}</dd>
+            <dt>Work Type</dt><dd>{{ wo.workType }}</dd>
+            <dt>Status</dt><dd>
+              <select class="select-sm" [ngModel]="status()" (ngModelChange)="setStatus($event)">@for (s of statuses; track s) { <option [value]="s">{{ s }}</option> }</select>
+            </dd>
+            <dt>Priority</dt><dd>{{ wo.priority }}</dd>
+            <dt>Asset</dt><dd>{{ wo.asset }} – {{ wo.assetName }}</dd>
+            <dt>Location</dt><dd>{{ wo.location }}</dd>
+            <dt>Assigned To</dt><dd>{{ wo.assignedTo }}</dd>
+            <dt>Scheduled</dt><dd>{{ wo.scheduled }}</dd>
+            <dt>Due Date</dt><dd>{{ wo.dueDate }}</dd>
+            <dt>Maintenance Plan</dt><dd>{{ wo.plan }} ({{ wo.planType }})</dd>
+            <dt>Description</dt><dd>{{ wo.description }}</dd>
+          </dl>
+        </section>
+        <section class="card">
+          <h2 class="card-title mb"><lucide-icon [img]="Package" [size]="20" />Material Readiness</h2>
+          <div class="tiles" style="--tiles: 2">
+            <div class="tile"><span class="tile-label">Items Planned</span><span class="tile-box">{{ items().length }}</span></div>
+            <div class="tile"><span class="tile-label">Reserved</span><span class="tile-box good">{{ readiness().reserved }} / {{ items().length }}</span></div>
+            <div class="tile"><span class="tile-label">Fully Issued</span><span class="tile-box">{{ readiness().issued }} / {{ items().length }}</span></div>
+            <div class="tile"><span class="tile-label">Below Min. Stock</span><span class="tile-box" [class.warn]="alerts().length">{{ alerts().length }}</span></div>
+          </div>
+          <div class="mt">
+            <div class="between strong"><span>Material readiness</span><span>{{ readiness().pct }}%</span></div>
+            <div class="bar bar--green"><span [style.width.%]="readiness().pct"></span></div>
+          </div>
+        </section>
+      </div>
+    }
+
+    @case ('Documents') {
+      <section class="card">
+        <div class="card-head">
+          <h2 class="card-title"><lucide-icon [img]="FileText" [size]="20" />Documents ({{ docs().length }})</h2>
+          <label class="btn btn-primary btn-sm"><lucide-icon [img]="Plus" [size]="15" />Upload
+            <input #doc type="file" hidden (change)="addDoc(doc)" /></label>
+        </div>
+        <div class="table-scroll">
+          <table class="tbl">
+            <thead><tr><th>File Name</th><th>Type</th><th>Size</th><th>Uploaded By</th><th>Uploaded On</th><th></th></tr></thead>
+            <tbody>
+              @for (d of docs(); track d.name + d.at) {
+                <tr>
+                  <td class="ic"><lucide-icon [img]="FileText" [size]="15" class="t-accent" />{{ d.name }}</td>
+                  <td>{{ d.type }}</td><td>{{ d.size }}</td><td>{{ d.by }}</td><td>{{ d.at }}</td>
+                  <td><button type="button" class="icon-btn" (click)="removeDoc(d)" [attr.aria-label]="'Remove ' + d.name"><lucide-icon [img]="Trash2" [size]="15" /></button></td>
+                </tr>
+              } @empty {
+                <tr><td colspan="6" class="empty">No documents attached</td></tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      </section>
+    }
+
+    @case ('Cost') {
+      <div class="row" style="grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr)">
+        <section class="card">
+          <h2 class="card-title mb"><lucide-icon [img]="Wallet" [size]="20" />Cost Summary</h2>
+          <ra-donut-chart [slices]="costSlices()" [centerValue]="inr(woCost())" centerLabel="Total Cost" [format]="fmtAed" [size]="180" />
+          <table class="tbl mt">
+            <tbody>
+              <tr><td>Spare Parts</td><td class="num">{{ inr(partsCost(), 2) }}</td></tr>
+              <tr><td>Tools</td><td class="num">{{ inr(toolsCost(), 2) }}</td></tr>
+              <tr><td>Labor ({{ wo.laborHours }} h × INR {{ wo.laborRate }})</td><td class="num">{{ inr(laborCost, 2) }}</td></tr>
+              <tr><td>Other</td><td class="num">{{ inr(wo.otherCost, 2) }}</td></tr>
+            </tbody>
+            <tfoot><tr><td>Total Work Order Cost</td><td class="num">{{ inr(woCost(), 2) }}</td></tr></tfoot>
+          </table>
+        </section>
+        <section class="card">
+          <h2 class="card-title mb"><lucide-icon [img]="Calculator" [size]="20" />Consumption</h2>
+          <div class="table-scroll">
+            <table class="tbl">
+              <thead><tr><th>Item Number</th><th>Description</th><th class="num">Planned</th><th class="num">Issued</th><th class="num">Variance</th><th class="num">Issued Cost (INR)</th></tr></thead>
+              <tbody>
+                @for (r of items(); track r.code) {
+                  <tr>
+                    <td>{{ r.code }}</td><td>{{ r.description }}</td>
+                    <td class="num">{{ r.qtyPlanned }}</td><td class="num">{{ r.qtyIssued }}</td>
+                    <td class="num" [class.t-bad]="r.qtyIssued < r.qtyPlanned">{{ r.qtyIssued - r.qtyPlanned }}</td>
+                    <td class="num">{{ num(r.qtyIssued * r.unitCost, 2) }}</td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        </section>
+      </div>
+    }
+
+    @case ('History') {
+      <div class="row" style="grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr)">
+        <section class="card">
+          <h2 class="card-title mb"><lucide-icon [img]="History" [size]="20" />History</h2>
+          <ol class="vtl">
+            @for (h of history(); track $index) {
+              <li class="done">
+                <span class="vtl-dot"></span>
+                <div><div class="strong">{{ h.text }}</div><div class="muted">{{ h.at }} · {{ h.by }}</div></div>
+              </li>
+            }
+          </ol>
+        </section>
+        <section class="card">
+          <h2 class="card-title mb"><lucide-icon [img]="MessageSquare" [size]="20" />Add Comment</h2>
+          <textarea class="control area" rows="4" [ngModel]="comment()" (ngModelChange)="comment.set($event)" placeholder="Write a comment for the team…"></textarea>
+          <div class="between mt"><span class="muted">Comments appear in the history.</span><button type="button" class="btn btn-primary btn-sm" (click)="addComment()">Post Comment</button></div>
+        </section>
+      </div>
+    }
+  }
+</div>
+
+<!-- Add / edit item drawer -->
+@if (drawer()) {
+  <div class="backdrop" (click)="drawer.set(false)"></div>
+  <aside class="drawer" role="dialog" aria-modal="true" aria-label="Item">
+    <div class="drawer-head">
+      <h2 class="grow">{{ editing() ? 'Edit ' + editing() : 'Add Item' }}</h2>
+      <button type="button" class="icon-btn" (click)="drawer.set(false)" aria-label="Close"><lucide-icon [img]="X" [size]="18" /></button>
+    </div>
+    <div class="drawer-body">
+      @if (!editing()) {
+        <label class="field">
+          <span class="field-label">Pick from catalog</span>
+          <select class="control" [ngModel]="form().code" (ngModelChange)="pickCatalog($event)">
+            <option value="">– Manual entry –</option>
+            @for (c of catalog; track c.code) { <option [value]="c.code">{{ c.code }} – {{ c.description }}</option> }
+          </select>
+        </label>
+      }
+      <div class="form-grid">
+        <label class="field">
+          <span class="field-label">Item Number <span class="req">*</span></span>
+          <input class="control" [class.invalid]="fe('code')" [readonly]="!!editing()" [ngModel]="form().code" (ngModelChange)="patchForm({ code: $event })" />
+          @if (fe('code')) { <span class="field-error">{{ fe('code') }}</span> }
+        </label>
+        <label class="field">
+          <span class="field-label">Category <span class="req">*</span></span>
+          <select class="control" [class.invalid]="fe('category')" [ngModel]="form().category" (ngModelChange)="patchForm({ category: $event })">
+            <option value="">Select…</option>@for (c of categories; track c) { <option [value]="c">{{ c }}</option> }
+          </select>
+          @if (fe('category')) { <span class="field-error">{{ fe('category') }}</span> }
+        </label>
+        <label class="field span-2">
+          <span class="field-label">Description <span class="req">*</span></span>
+          <input class="control" [class.invalid]="fe('description')" [ngModel]="form().description" (ngModelChange)="patchForm({ description: $event })" />
+          @if (fe('description')) { <span class="field-error">{{ fe('description') }}</span> }
+        </label>
+        <label class="field">
+          <span class="field-label">Qty Planned <span class="req">*</span></span>
+          <input class="control" type="number" min="1" [class.invalid]="fe('qtyPlanned')" [ngModel]="form().qtyPlanned" (ngModelChange)="patchForm({ qtyPlanned: $event })" />
+          @if (fe('qtyPlanned')) { <span class="field-error">{{ fe('qtyPlanned') }}</span> }
+        </label>
+        <label class="field">
+          <span class="field-label">Unit Cost (INR) <span class="req">*</span></span>
+          <input class="control" type="number" min="0" step="0.01" [class.invalid]="fe('unitCost')" [ngModel]="form().unitCost" (ngModelChange)="patchForm({ unitCost: $event })" />
+          @if (fe('unitCost')) { <span class="field-error">{{ fe('unitCost') }}</span> }
+        </label>
+        <label class="field span-2">
+          <span class="field-label">Warehouse <span class="req">*</span></span>
+          <select class="control" [class.invalid]="fe('warehouse')" [ngModel]="form().warehouse" (ngModelChange)="patchForm({ warehouse: $event })">
+            <option value="">Select…</option>@for (w of warehouses; track w) { <option [value]="w">{{ w }}</option> }
+          </select>
+          @if (fe('warehouse')) { <span class="field-error">{{ fe('warehouse') }}</span> }
+        </label>
+      </div>
+      <div class="note"><lucide-icon [img]="Info" [size]="16" />Line total: {{ inr((+form().qtyPlanned || 0) * (+form().unitCost || 0), 2) }}</div>
+    </div>
+    <div class="drawer-foot">
+      <button type="button" class="btn btn-outline" (click)="drawer.set(false)">Cancel</button>
+      <button type="button" class="btn btn-primary" (click)="saveItem()">{{ editing() ? 'Save Changes' : 'Add Item' }}</button>
+    </div>
+  </aside>
+}
+
+<!-- Availability across warehouses -->
+@if (availOpen()) {
+  <div class="backdrop" (click)="availOpen.set(false)"></div>
+  <aside class="drawer" role="dialog" aria-modal="true" aria-label="Stock availability">
+    <div class="drawer-head">
+      <h2 class="grow">Stock Availability</h2>
+      <button type="button" class="icon-btn" (click)="availOpen.set(false)" aria-label="Close"><lucide-icon [img]="X" [size]="18" /></button>
+    </div>
+    <div class="drawer-body">
+      <table class="tbl">
+        <thead><tr><th>Item</th><th>Warehouse</th><th class="num">Available</th><th class="num">Min</th></tr></thead>
+        <tbody>
+          @for (r of items(); track r.code) {
+            @for (s of stockElsewhere(r.code); track s.wh; let first = $first) {
+              <tr>
+                <td>@if (first) { <strong>{{ r.code }}</strong><span class="cell-sub">{{ r.description }}</span> }</td>
+                <td>{{ s.wh }}@if (s.wh === r.warehouse) { <span class="pill pill--purple sm-pill">Selected</span> }</td>
+                <td class="num" [class.t-bad]="s.qty < r.min" [class.t-good]="s.qty >= r.min">{{ s.qty }} {{ r.unit }}</td>
+                <td class="num">{{ r.min }}</td>
+              </tr>
+            } @empty {
+              <tr><td><strong>{{ r.code }}</strong></td><td>{{ r.warehouse }}</td><td class="num">{{ r.stock }} {{ r.unit }}</td><td class="num">{{ r.min }}</td></tr>
+            }
+          }
+        </tbody>
+      </table>
+    </div>
+  </aside>
+}
+<mk-toast />

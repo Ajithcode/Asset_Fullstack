@@ -1,0 +1,7 @@
+/* Regulatory Authority page */
+.cm-grid { grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); }
+.ob-scroll { max-height: 460px; overflow-y: auto; }
+.cal-non-compliant { border-left: 3px solid #dc2626; }
+.cal-due-soon { border-left: 3px solid #e6a100; }
+.cal-compliant { border-left: 3px solid #16a34a; }
+.contacts li > span:nth-child(2) { min-width: 0; overflow-wrap: break-word; }

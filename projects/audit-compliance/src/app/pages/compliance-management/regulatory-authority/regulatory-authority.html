@@ -1,0 +1,394 @@
+<div class="mk">
+  <mk-page-head [crumbs]="crumbs" title="Regulatory Authority" [icon]="icons.Landmark"
+    subtitle="Maintain regulatory / statutory authorities, applicable regulations and compliance obligations for assets and operations.">
+    <button type="button" class="btn btn-primary" (click)="openCreate()"><lucide-icon [img]="icons.Plus" [size]="18" />Add Authority</button>
+    <button type="button" class="btn btn-accent-outline" (click)="importFile.click()"><lucide-icon [img]="icons.Import" [size]="18" />Import</button>
+    <input #importFile type="file" accept=".csv,.xlsx" hidden (change)="onImport(importFile)" />
+    <button type="button" class="btn btn-accent-outline" (click)="export()"><lucide-icon [img]="icons.Download" [size]="18" />Export</button>
+    <button type="button" class="btn btn-accent-outline" (click)="openSettings()"><lucide-icon [img]="icons.Settings" [size]="18" />Settings</button>
+  </mk-page-head>
+
+  <ac-cm1-kpis [items]="kpis()" />
+
+  <div class="cm-grid">
+    <!-- ===== Left: tabs + list ===== -->
+    <div class="cm-list">
+      <ac-cm1-tabs [tabs]="mainTabs" [active]="tab()" (activeChange)="setTab($event)" />
+      <section class="card">
+        <div class="toolbar">
+          <div class="search">
+            <input type="search" [placeholder]="tab() === 'authority' ? 'Search authority by name, code or country...' : 'Search by authority, reference or title...'"
+              [ngModel]="search()" (ngModelChange)="setFilter(search, $event)" aria-label="Search" />
+            <lucide-icon [img]="icons.Search" [size]="18" />
+          </div>
+          <select class="select-sm" aria-label="Country" [ngModel]="country()" (ngModelChange)="setFilter(country, $event)">
+            <option value="All">Country: All</option>
+            @for (c of countries; track c) { <option [value]="c">Country: {{ c }}</option> }
+          </select>
+          <select class="select-sm" aria-label="Status" [ngModel]="status()" (ngModelChange)="setFilter(status, $event)">
+            <option value="All">Status: All</option>
+            @for (s of statuses; track s) { <option [value]="s">Status: {{ s }}</option> }
+          </select>
+        </div>
+
+        @switch (tab()) {
+          @case ('authority') {
+            <div class="table-scroll">
+              <table class="tbl">
+                <thead>
+                  <tr>
+                    <th class="chk"><input type="checkbox" aria-label="Select all" [checked]="allChecked()" (change)="toggleAll($any($event.target).checked)" /></th>
+                    <th>#</th><th>Authority Code</th><th>Regulatory Authority</th><th>Country</th><th>Category</th><th class="center">Status</th><th>Action</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  @for (a of paged(); track a.code; let i = $index) {
+                    <tr class="clickable" [class.selected]="a.code === selected().code" (click)="select(a)">
+                      <td class="chk" (click)="$event.stopPropagation()"><input type="checkbox" [attr.aria-label]="'Select ' + a.code" [checked]="checked().has(a.code)" (change)="toggleCheck(a.code, $any($event.target).checked)" /></td>
+                      <td class="idx">{{ (page() - 1) * size() + i + 1 }}</td>
+                      <td class="code">{{ a.code }}</td>
+                      <td><span class="name-cell"><ac-cm1-logo [spec]="a.logo" [size]="40" /><span>{{ a.name }}</span></span></td>
+                      <td>{{ a.country }}</td>
+                      <td class="wrap-2">{{ a.category }}</td>
+                      <td class="center"><ac-cm1-status [value]="a.status" [icon]="false" /></td>
+                      <td class="menu-cell" (click)="$event.stopPropagation()">
+                        <span class="actions">
+                          <button type="button" class="icon-btn" [attr.aria-label]="'Edit ' + a.code" (click)="openEdit(a)"><lucide-icon [img]="icons.Pencil" [size]="17" /></button>
+                          <button type="button" class="icon-btn" aria-label="More actions" (click)="menuCode.set(menuCode() === a.code ? null : a.code)"><lucide-icon [img]="icons.EllipsisVertical" [size]="17" /></button>
+                        </span>
+                        @if (menuCode() === a.code) {
+                          <div class="menu">
+                            <button type="button" (click)="select(a, 'overview')">View details</button>
+                            <button type="button" (click)="select(a, 'regulations')">View regulations</button>
+                            <button type="button" (click)="select(a, 'obligations')">View obligations</button>
+                            <button type="button" (click)="setStatus(a, a.status === 'Active' ? 'Inactive' : 'Active')">Mark {{ a.status === 'Active' ? 'Inactive' : 'Active' }}</button>
+                            <button type="button" class="c-bad" (click)="remove(a)">Delete</button>
+                          </div>
+                        }
+                      </td>
+                    </tr>
+                  } @empty {
+                    <tr><td colspan="8" class="empty">No authorities match the filters.</td></tr>
+                  }
+                </tbody>
+              </table>
+            </div>
+          }
+          @case ('regulations') {
+            <div class="table-scroll">
+              <table class="tbl">
+                <thead><tr><th>#</th><th>Reference No.</th><th>Regulation / Standard</th><th>Authority</th><th>Frequency</th></tr></thead>
+                <tbody>
+                  @for (r of pagedRegulations(); track r.ref; let i = $index) {
+                    <tr class="clickable" [class.selected]="r.authority.code === selected().code" (click)="select(r.authority, 'regulations')">
+                      <td class="idx">{{ (page() - 1) * size() + i + 1 }}</td>
+                      <td class="code">{{ r.ref }}</td>
+                      <td>{{ r.name }}</td>
+                      <td><span class="name-cell"><ac-cm1-logo [spec]="r.authority.logo" [size]="30" /><span>{{ r.authority.code }}</span></span></td>
+                      <td>{{ r.frequency }}</td>
+                    </tr>
+                  } @empty {
+                    <tr><td colspan="5" class="empty">No regulations match the filters.</td></tr>
+                  }
+                </tbody>
+              </table>
+            </div>
+          }
+          @case ('obligations') {
+            <div class="table-scroll">
+              <table class="tbl">
+                <thead><tr><th>ID</th><th>Obligation</th><th>Authority</th><th>Next Due</th><th class="center">Status</th><th>Action</th></tr></thead>
+                <tbody>
+                  @for (o of pagedObligations(); track o.id) {
+                    <tr class="clickable" [class.selected]="o.authority === selected().code" (click)="selectByCode(o.authority, 'obligations')">
+                      <td class="code">{{ o.id }}</td>
+                      <td class="wrap-2">{{ o.title }}<span class="cell-sub">{{ o.regulation }} · {{ o.frequency }}</span></td>
+                      <td>{{ o.authority }}</td>
+                      <td class="nowrap">{{ isoLabel(o.nextDue) }}</td>
+                      <td class="center"><ac-cm1-status [value]="o.status" /></td>
+                      <td (click)="$event.stopPropagation()">
+                        @if (o.status !== 'Compliant') {
+                          <button type="button" class="btn btn-sm btn-accent-outline" (click)="setObligation(o, 'Compliant')"><lucide-icon [img]="icons.Check" [size]="14" />Mark Compliant</button>
+                        } @else {
+                          <button type="button" class="btn btn-sm btn-ghost" (click)="setObligation(o, 'Due Soon')">Reopen</button>
+                        }
+                      </td>
+                    </tr>
+                  } @empty {
+                    <tr><td colspan="6" class="empty">No obligations match the filters.</td></tr>
+                  }
+                </tbody>
+              </table>
+            </div>
+          }
+          @case ('calendar') {
+            <div class="sec-head"><h3>Obligations due – next 12 months</h3><span class="muted">{{ obligationRows().length }} obligations</span></div>
+            <div class="cal">
+              @for (m of calendar(); track m.label) {
+                <div class="cal-month">
+                  <h4>{{ m.label }} <span class="muted">({{ m.items.length }})</span></h4>
+                  <ul>
+                    @for (o of m.items.slice(0, 4); track o.id) {
+                      <li [class]="'cal-' + o.status.toLowerCase().replace(' ', '-')" (click)="selectByCode(o.authority, 'obligations')" [title]="o.title">
+                        <b>{{ o.authority }}</b> · {{ o.title }}
+                      </li>
+                    } @empty {
+                      <li class="empty-m">Nothing due</li>
+                    }
+                    @if (m.items.length > 4) { <li class="empty-m">+{{ m.items.length - 4 }} more</li> }
+                  </ul>
+                </div>
+              }
+            </div>
+          }
+        }
+
+        @if (tab() !== 'calendar') {
+          <ac-cm1-pager [total]="listTotal()" [(page)]="page" [(size)]="size" />
+        }
+      </section>
+    </div>
+
+    <!-- ===== Right: detail pane ===== -->
+    <section class="card dp">
+      @if (selected(); as a) {
+        <div class="dp-head">
+          <ac-cm1-logo [spec]="a.logo" [size]="64" />
+          <div class="grow">
+            <h2>{{ a.name }}</h2>
+            <p>{{ a.code }}</p>
+          </div>
+          <ac-cm1-status [value]="a.status" [large]="true" />
+          <div class="menu-cell">
+            <button type="button" class="icon-btn" aria-label="Authority actions" (click)="headMenu.set(!headMenu())"><lucide-icon [img]="icons.EllipsisVertical" [size]="20" /></button>
+            @if (headMenu()) {
+              <div class="menu">
+                <button type="button" (click)="openEdit(a)">Edit authority</button>
+                <button type="button" (click)="headMenu.set(false); openRegulation()">Map regulation</button>
+                <button type="button" (click)="exportOne(a)">Export regulations</button>
+                <button type="button" (click)="setStatus(a, a.status === 'Active' ? 'Inactive' : 'Active')">Mark {{ a.status === 'Active' ? 'Inactive' : 'Active' }}</button>
+                <button type="button" class="c-bad" (click)="remove(a)">Delete</button>
+              </div>
+            }
+          </div>
+        </div>
+
+        <ac-cm1-tabs variant="inner" [tabs]="detailTabs()" [(active)]="detailTab" />
+
+        <div class="dp-body">
+          @switch (detailTab()) {
+            @case ('overview') {
+              <div class="dp-2">
+                <div class="box box--soft">
+                  <dl class="kvc">
+                    <dt>Authority Name</dt><span class="sep">:</span><dd>{{ a.name }}</dd>
+                    <dt>Authority Code</dt><span class="sep">:</span><dd>{{ a.code }}</dd>
+                    <dt>Country</dt><span class="sep">:</span><dd>{{ a.country }}</dd>
+                    <dt>Category</dt><span class="sep">:</span><dd>{{ a.category }}</dd>
+                    <dt>Website</dt><span class="sep">:</span>
+                    <dd>@if (a.website) { <a class="ext" [href]="'https://' + a.website" target="_blank" rel="noopener">{{ a.website }}<lucide-icon [img]="icons.ExternalLink" [size]="14" /></a> } @else { – }</dd>
+                  </dl>
+                </div>
+                <div class="box">
+                  <h3 class="box-title">Description</h3>
+                  <p>{{ a.description }}</p>
+                </div>
+              </div>
+
+              <div class="dp-2 dp-2--even">
+                <div class="box">
+                  <h3 class="box-title">
+                    <span><lucide-icon [img]="icons.Users" [size]="20" />Key Contacts</span>
+                    <button type="button" class="link inline" (click)="openContact()"><lucide-icon [img]="icons.Plus" [size]="16" />Add Contact</button>
+                  </h3>
+                  <ul class="contacts">
+                    @for (c of a.contacts; track c.email) {
+                      <li>
+                        <span class="av"><lucide-icon [img]="icons.UserRound" [size]="16" /></span>
+                        <span><strong>{{ c.dept }}</strong>{{ c.email }}</span>
+                        <span class="nowrap">{{ c.phone }}</span>
+                      </li>
+                    } @empty {
+                      <li class="muted">No contacts yet.</li>
+                    }
+                  </ul>
+                </div>
+                <div class="box">
+                  <h3 class="box-title"><span><lucide-icon [img]="icons.CircleCheck" [size]="20" />Compliance Scope</span></h3>
+                  <ul class="checks">
+                    @for (s of a.scope; track s) { <li><lucide-icon class="tick" [img]="icons.Check" [size]="16" [strokeWidth]="3" />{{ s }}</li> }
+                    @empty { <li class="muted">Scope not defined.</li> }
+                  </ul>
+                </div>
+              </div>
+
+              <div class="box">
+                <h3 class="box-title">
+                  <span><lucide-icon [img]="icons.FileText" [size]="20" />Applicable Standards / Requirements</span>
+                  @if (a.regulations.length > 3) { <button type="button" class="link" (click)="detailTab.set('regulations')">View all ({{ a.regulations.length }})</button> }
+                </h3>
+                <table class="mini-tbl">
+                  <thead><tr><th>#</th><th>Regulation / Standard</th><th>Reference No.</th><th>Compliance Frequency</th></tr></thead>
+                  <tbody>
+                    @for (r of a.regulations.slice(0, 3); track r.ref; let i = $index) {
+                      <tr><td>{{ i + 1 }}</td><td>{{ r.name }}</td><td>{{ r.ref }}</td><td>{{ r.frequency }}</td></tr>
+                    } @empty {
+                      <tr><td colspan="4" class="empty">No regulations mapped.</td></tr>
+                    }
+                  </tbody>
+                </table>
+              </div>
+            }
+            @case ('regulations') {
+              <div class="sec-head">
+                <h3>Mapped regulations</h3>
+                <button type="button" class="btn btn-sm btn-accent-outline" (click)="openRegulation()"><lucide-icon [img]="icons.Plus" [size]="15" />Map Regulation</button>
+              </div>
+              <table class="mini-tbl">
+                <thead><tr><th>#</th><th>Regulation / Standard</th><th>Reference No.</th><th>Frequency</th></tr></thead>
+                <tbody>
+                  @for (r of a.regulations; track r.ref; let i = $index) {
+                    <tr><td>{{ i + 1 }}</td><td>{{ r.name }}</td><td class="nowrap">{{ r.ref }}</td><td>{{ r.frequency }}</td></tr>
+                  } @empty {
+                    <tr><td colspan="4" class="empty">No regulations mapped.</td></tr>
+                  }
+                </tbody>
+              </table>
+            }
+            @case ('obligations') {
+              <div class="sec-head"><h3>Compliance obligations</h3><span class="muted">{{ selectedObligations().length }} items</span></div>
+              <div class="table-scroll ob-scroll">
+                <table class="mini-tbl">
+                  <thead><tr><th>ID</th><th>Obligation</th><th>Next Due</th><th>Status</th><th></th></tr></thead>
+                  <tbody>
+                    @for (o of selectedObligations(); track o.id) {
+                      <tr>
+                        <td class="nowrap">{{ o.id }}</td>
+                        <td>{{ o.title }}<span class="cell-sub">{{ o.regulation }} · {{ o.owner }}</span></td>
+                        <td class="nowrap">{{ isoLabel(o.nextDue) }}</td>
+                        <td><ac-cm1-status [value]="o.status" /></td>
+                        <td>@if (o.status !== 'Compliant') { <button type="button" class="link" (click)="setObligation(o, 'Compliant')">Mark compliant</button> }</td>
+                      </tr>
+                    } @empty {
+                      <tr><td colspan="5" class="empty">No obligations recorded.</td></tr>
+                    }
+                  </tbody>
+                </table>
+              </div>
+            }
+            @case ('assets') {
+              <div class="sec-head"><h3>Linked assets</h3><span class="muted">Showing {{ selectedAssets().length }} of {{ num(a.linkedAssets) }}</span></div>
+              <table class="mini-tbl">
+                <thead><tr><th>Asset ID</th><th>Asset</th><th>Site</th><th>Compliance</th></tr></thead>
+                <tbody>
+                  @for (x of selectedAssets(); track x.id) {
+                    <tr><td class="nowrap">{{ x.id }}</td><td>{{ x.name }}</td><td>{{ x.site }}</td><td><ac-cm1-status [value]="x.status" /></td></tr>
+                  } @empty {
+                    <tr><td colspan="4" class="empty">No assets linked.</td></tr>
+                  }
+                </tbody>
+              </table>
+            }
+          }
+        </div>
+      } @else {
+        <p class="empty">Select an authority to see its details.</p>
+      }
+    </section>
+  </div>
+</div>
+
+@switch (modal()) {
+  @case ('authority') {
+    <ac-cm1-modal [title]="editingCode() ? 'Edit Authority' : 'Add Authority'" [saveLabel]="editingCode() ? 'Save Changes' : 'Add Authority'" (close)="modal.set(null)" (save)="saveAuthority()">
+      <div class="form-grid">
+        <label class="field">
+          <span class="field-label">Authority Code <span class="req">*</span></span>
+          <input class="control" [class.invalid]="invalid(form.code) || codeTaken()" [(ngModel)]="form.code" placeholder="e.g. MC-CBA" />
+          @if (invalid(form.code)) { <span class="field-error">Code is required</span> }
+          @if (codeTaken()) { <span class="field-error">Code already exists</span> }
+        </label>
+        <label class="field">
+          <span class="field-label">Status</span>
+          <select class="control" [(ngModel)]="form.status">@for (s of statuses; track s) { <option [value]="s">{{ s }}</option> }</select>
+        </label>
+        <label class="field span-2">
+          <span class="field-label">Authority Name <span class="req">*</span></span>
+          <input class="control" [class.invalid]="invalid(form.name)" [(ngModel)]="form.name" />
+          @if (invalid(form.name)) { <span class="field-error">Name is required</span> }
+        </label>
+        <label class="field">
+          <span class="field-label">Country</span>
+          <select class="control" [(ngModel)]="form.country">@for (c of countries; track c) { <option [value]="c">{{ c }}</option> }</select>
+        </label>
+        <label class="field">
+          <span class="field-label">Category <span class="req">*</span></span>
+          <select class="control" [class.invalid]="invalid(form.category)" [(ngModel)]="form.category">
+            <option value="">Select category</option>
+            @for (c of categories; track c) { <option [value]="c">{{ c }}</option> }
+          </select>
+          @if (invalid(form.category)) { <span class="field-error">Category is required</span> }
+        </label>
+        <label class="field span-2">
+          <span class="field-label">Website</span>
+          <input class="control" [(ngModel)]="form.website" placeholder="www.example.gov.example" />
+        </label>
+        <label class="field span-2">
+          <span class="field-label">Description</span>
+          <textarea class="control" [(ngModel)]="form.description"></textarea>
+        </label>
+      </div>
+    </ac-cm1-modal>
+  }
+  @case ('contact') {
+    <ac-cm1-modal title="Add Contact" saveLabel="Add Contact" width="min(480px, calc(100vw - 32px))" (close)="modal.set(null)" (save)="saveContact()">
+      <label class="field">
+        <span class="field-label">Department / Role <span class="req">*</span></span>
+        <input class="control" [class.invalid]="invalid(contact.dept)" [(ngModel)]="contact.dept" />
+        @if (invalid(contact.dept)) { <span class="field-error">Department is required</span> }
+      </label>
+      <label class="field">
+        <span class="field-label">Email <span class="req">*</span></span>
+        <input class="control" type="email" [class.invalid]="invalid(contact.email)" [(ngModel)]="contact.email" />
+        @if (invalid(contact.email)) { <span class="field-error">Email is required</span> }
+      </label>
+      <label class="field">
+        <span class="field-label">Phone</span>
+        <input class="control" [(ngModel)]="contact.phone" placeholder="+91 ..." />
+      </label>
+    </ac-cm1-modal>
+  }
+  @case ('regulation') {
+    <ac-cm1-modal title="Map Regulation" saveLabel="Map Regulation" width="min(520px, calc(100vw - 32px))" (close)="modal.set(null)" (save)="saveRegulation()">
+      <label class="field">
+        <span class="field-label">Regulation / Standard <span class="req">*</span></span>
+        <input class="control" [class.invalid]="invalid(regulation.name)" [(ngModel)]="regulation.name" />
+        @if (invalid(regulation.name)) { <span class="field-error">Name is required</span> }
+      </label>
+      <label class="field">
+        <span class="field-label">Reference No. <span class="req">*</span></span>
+        <input class="control" [class.invalid]="invalid(regulation.ref)" [(ngModel)]="regulation.ref" />
+      </label>
+      <label class="field">
+        <span class="field-label">Compliance Frequency</span>
+        <select class="control" [(ngModel)]="regulation.frequency">@for (f of frequencies; track f) { <option [value]="f">{{ f }}</option> }</select>
+      </label>
+    </ac-cm1-modal>
+  }
+  @case ('settings') {
+    <ac-cm1-modal title="Regulatory Authority Settings" width="min(480px, calc(100vw - 32px))" (close)="modal.set(null)" (save)="saveSettings()">
+      <div class="settings-list">
+        <label class="check"><input type="checkbox" [(ngModel)]="settingsForm.showInactive" />Show inactive authorities in the list</label>
+        <label class="check"><input type="checkbox" [(ngModel)]="settingsForm.emailDigest" />Send weekly obligation digest to owners</label>
+        <label class="field">
+          <span class="field-label">Remind owners before an obligation is due</span>
+          <select class="control" [(ngModel)]="settingsForm.reminderDays">
+            @for (d of [7, 15, 30, 60]; track d) { <option [ngValue]="d">{{ d }} days</option> }
+          </select>
+        </label>
+      </div>
+    </ac-cm1-modal>
+  }
+}
+
+<mk-toast />

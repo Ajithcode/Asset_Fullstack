@@ -4,6 +4,7 @@ import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import {
   LucideAngularModule,
+  Bell,
   Check,
   ChevronRight,
   CircleQuestionMark,
@@ -13,25 +14,30 @@ import {
   FileText,
   Globe,
   Landmark,
+  LayoutGrid,
   Lock,
   LogOut,
+  Moon,
+  Palette,
   Settings,
   Sparkles,
+  Sun,
   User,
   Users,
   X,
 } from 'lucide-angular';
 import { Router, NavigationEnd, RouterModule } from '@angular/router';
 import { filter } from 'rxjs';
-import { AccessService, AuthService, DesktopAlertsService } from 'shared-ui';
+import { AccessService, AuthService, DateScopeService, DatePreset, DesktopAlertsService, LiveDataService, SiteScopeService, dateScopeRange } from 'shared-ui';
 import { environment } from '../../../../environments/environment';
 import { NotificationService, AppNotification } from '../../services/notification.service';
 import { ThemeService } from '../../services/theme.service';
+import { LANGUAGES, LANG_KEY, Lang, currentLang } from '../../../i18n/i18n';
 import { Accent } from '../../services/dark-contrast';
 import { AlertPopups } from '../alert-popups/alert-popups';
 
-type ProfileSection = '' | 'language' | 'site' | 'help';
-type ProfileDialog = '' | 'profile' | 'preferences' | 'whatsNew' | 'docs' | 'password';
+type ProfileSection = '' | 'site' | 'help';
+type ProfileDialog = '' | 'language' | 'profile' | 'preferences' | 'whatsNew' | 'docs' | 'password';
 
 interface Profile {
   displayName: string;
@@ -83,14 +89,14 @@ export class Topbar {
   /** Sidebar state, for the menu button's label. */
   @Input() sidebarCollapsed = false;
 
-  // ---- light / dark theme for the whole app (moon / sun button)
+  // ---- light / dark theme for the header and sidebar (moon / sun button)
   private readonly theme = inject(ThemeService);
 
   get isDark(): boolean {
     return this.theme.isDark;
   }
 
-  // Appearance panel (palette button): Light / Dark / System and the accent colour
+  // Appearance panel (palette button)
   appearanceOpen = false;
 
   get appearance(): 'light' | 'dark' | 'system' {
@@ -115,8 +121,88 @@ export class Topbar {
     this.theme.toggle();
   }
 
+  // ---- site for the whole app (header Site selector)
+  readonly siteScope = inject(SiteScopeService);
+  siteOpen = false;
+
+  /** Opens/closes one header menu; opening it closes every other header menu so they never overlap. */
+  toggleTopMenu(menu: 'site' | 'apps' | 'appearance'): void {
+    const open = menu === 'site' ? !this.siteOpen : menu === 'apps' ? !this.appsOpen : !this.appearanceOpen;
+    if (open) this.closeOtherTopMenus(menu);
+    if (menu === 'site') this.siteOpen = open;
+    else if (menu === 'apps') this.appsOpen = open;
+    else this.appearanceOpen = open;
+  }
+
+  /** Closes every header menu except the one being opened. */
+  closeOtherTopMenus(keep: 'site' | 'date' | 'apps' | 'appearance' | 'notifications' | 'profile'): void {
+    if (keep !== 'site') this.siteOpen = false;
+    if (keep !== 'date') this.dateOpen = false;
+    if (keep !== 'apps') this.appsOpen = false;
+    if (keep !== 'appearance') this.appearanceOpen = false;
+    if (keep !== 'notifications') this.closeNotifications();
+    if (keep !== 'profile') this.closeProfileMenu();
+    this.searchOpen = false;
+  }
+
+  chooseSite(id: string): void {
+    this.siteScope.select(id);
+    this.siteOpen = false;
+  }
+
+  // ---- live data for the whole app (header Live pill)
+  readonly liveData = inject(LiveDataService);
+
+  // ---- date range for the whole app (header calendar selector)
+  readonly dateScope = inject(DateScopeService);
+  dateOpen = false;
+  customOpen = false;
+  customFrom = '';
+  customTo = '';
+
+  toggleDateMenu(): void {
+    this.dateOpen = !this.dateOpen;
+    if (!this.dateOpen) return;
+    this.closeOtherTopMenus('date');
+    // the custom range shows the dates already chosen
+    const v = this.dateScope.value();
+    this.customOpen = v.preset === 'custom';
+    this.customFrom = v.preset === 'custom' ? v.from ?? '' : '';
+    this.customTo = v.preset === 'custom' ? v.to ?? '' : '';
+  }
+
+  chooseDate(preset: Exclude<DatePreset, 'custom'>): void {
+    this.dateScope.select({ preset });
+    this.dateOpen = false;
+  }
+
+  /** Tooltip with the dates a preset covers today, e.g. "04 Nov 2026 – 03 Dec 2026" (shows how Last 30 Days and This Month differ). */
+  presetDates(preset: Exclude<DatePreset, 'custom'>): string {
+    const r = dateScopeRange({ preset });
+    if (!r) return 'Every date';
+    const fmt = (t: number) => new Date(t).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
+    const last = r[1] - 86_400_000;
+    return r[0] === last ? fmt(r[0]) : `${fmt(r[0])} – ${fmt(last)}`;
+  }
+
+  applyCustomDate(): void {
+    if (!this.customFrom && !this.customTo) return;
+    this.dateScope.select({ preset: 'custom', from: this.customFrom, to: this.customTo });
+    this.dateOpen = false;
+  }
+
   // ---- page search (Ctrl+K): the pages of the sidebar menu
   private readonly navSearch = inject(NavSearchService);
+
+  // ---- apps launcher: the modules of the sidebar menu as a tile grid
+  readonly modules = this.navSearch.modules;
+  appsOpen = false;
+  readonly ico = { bell: Bell, moon: Moon, sun: Sun, palette: Palette, apps: LayoutGrid };
+
+  openModule(path: string): void {
+    this.appsOpen = false;
+    void this.router.navigateByUrl(path);
+  }
   searchQuery = '';
   searchOpen = false;
   searchIndex = 0;
@@ -179,11 +265,15 @@ export class Topbar {
   }
   breadcrumbs: BreadcrumbItem[] = [];
   isDropdownOpen = false;
-  flyoutPosition: { top: number; left: number } | null = null;
+  flyoutPosition: { top: number; right: number } | null = null;
 
   readonly icons = { Check, ChevronRight, CircleQuestionMark, ExternalLink, Eye, EyeOff, FileText, Globe, Landmark, Lock, LogOut, Settings, Sparkles, User, Users, X };
-  readonly sites = ['All Sites', 'Head Office', 'Dubai Plant', 'Abu Dhabi', 'Sharjah Warehouse', 'Al Ain Depot', 'Central Store'];
-  readonly languages = [{ code: 'en', label: 'English', ready: true }, { code: 'ar', label: 'العربية (Arabic)', ready: false }];
+  readonly sites = ['All Sites', 'Riverside Plant', 'Central Warehouse', 'Tech Park Office'];
+  readonly languages = LANGUAGES;
+  langForm: Lang = currentLang();
+  get currentLanguage() {
+    return LANGUAGES.find((l) => l.code === currentLang()) ?? LANGUAGES[0];
+  }
   readonly landingPages = [
     { path: '/dashboard', label: 'Dashboard' },
     { path: '/assets/list', label: 'Asset List' },
@@ -222,7 +312,7 @@ export class Topbar {
   private toastTimer?: ReturnType<typeof setTimeout>;
 
   isNotificationsOpen = false;
-  notificationsFlyoutPosition: { top: number; left: number } | null = null;
+  notificationsFlyoutPosition: { top: number; right: number } | null = null;
 
   constructor(
     private router: Router,
@@ -260,15 +350,11 @@ export class Topbar {
 
   toggleNotifications(triggerEl: EventTarget | null): void {
     this.isNotificationsOpen = !this.isNotificationsOpen;
+    if (this.isNotificationsOpen) this.closeOtherTopMenus('notifications');
     if (this.isNotificationsOpen && triggerEl instanceof HTMLElement) {
       // The flyout is position: fixed, so it uses viewport coordinates (no scroll offset): it always opens right under
       // the bell, however far the page is scrolled. Its right edge lines up with the bell, kept on screen.
-      const rect = triggerEl.getBoundingClientRect();
-      const width = Math.min(300, window.innerWidth - 24);
-      this.notificationsFlyoutPosition = {
-        top: rect.bottom + 8,
-        left: Math.max(12, rect.right - width)
-      };
+      this.notificationsFlyoutPosition = this.flyoutUnder(triggerEl);
     } else {
       this.notificationsFlyoutPosition = null;
     }
@@ -315,18 +401,27 @@ export class Topbar {
   toggleAdminDropdown(triggerEl: EventTarget | null): void {
     this.isDropdownOpen = !this.isDropdownOpen;
     this.section = '';
-    if (this.isDropdownOpen) this.closeNotifications();
+    if (this.isDropdownOpen) this.closeOtherTopMenus('profile');
     if (this.isDropdownOpen && triggerEl instanceof HTMLElement) {
-      const rect = triggerEl.getBoundingClientRect();
       // right edge lines up with the profile chip
-      const width = Math.min(300, window.innerWidth - 16);
-      this.flyoutPosition = {
-        top: rect.bottom + 8,
-        left: Math.max(8, rect.right - width)
-      };
+      this.flyoutPosition = this.flyoutUnder(triggerEl);
     } else {
       this.flyoutPosition = null;
     }
+  }
+
+  /**
+   * Fixed-position flyout right under the trigger, right edges aligned. Anchored with right so the flyout's own
+   * width doesn't matter. The app runs at CSS zoom (--app-zoom, 0.94 on laptop widths): measured rects are in screen
+   * px while top/right are applied in CSS px and scaled by the zoom, so divide by it.
+   */
+  private flyoutUnder(triggerEl: HTMLElement): { top: number; right: number } {
+    const rect = triggerEl.getBoundingClientRect();
+    const zoom = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--app-zoom')) || 1;
+    return {
+      top: (rect.bottom + 8) / zoom,
+      right: Math.max(8, window.innerWidth - rect.right) / zoom
+    };
   }
 
   private closeProfileMenu(): void {
@@ -350,6 +445,7 @@ export class Topbar {
     this.pwError = '';
     if (d === 'profile') this.profileForm = { ...this.profile };
     if (d === 'preferences') this.prefsForm = { ...this.prefs };
+    if (d === 'language') this.langForm = currentLang();
     if (d === 'password') this.pw = { current: '', next: '', confirm: '', show: false };
     if (d === 'whatsNew') {
       this.whatsNewSeen = true;
@@ -380,11 +476,15 @@ export class Topbar {
     return this.landingPages.find((p) => p.path === this.prefs.landing)?.label ?? 'Dashboard';
   }
 
-  setLanguage(code: string): void {
-    const lang = this.languages.find((l) => l.code === code);
-    if (!lang?.ready) return;
-    this.section = '';
-    this.showToast(`Language set to ${lang.label}.`);
+  /** Save in the language dialog. The page reloads so text, dates, times and numbers all switch together. */
+  saveLanguage(): void {
+    const code = this.langForm;
+    this.dialog = '';
+    if (code === currentLang()) return;
+    try {
+      localStorage.setItem(LANG_KEY, code);
+    } catch {}
+    location.reload();
   }
 
   setSite(site: string): void {

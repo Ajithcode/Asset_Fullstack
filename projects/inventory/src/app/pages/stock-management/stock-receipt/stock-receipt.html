@@ -1,0 +1,281 @@
+<div class="mk">
+  <mk-page-head [crumbs]="crumbs" title="Stock Receipt" [icon]="icons.Download"
+    subtitle="Record and manage the receipt of items into warehouse, store or bin against a purchase order, transfer or return.">
+    @if (tab() === 'receipt') {
+      <button type="button" class="btn btn-accent-outline" (click)="saveDraft()"><lucide-icon [img]="icons.Save" [size]="18" />Save as Draft</button>
+      <button type="button" class="btn btn-accent-outline" (click)="cancel()"><lucide-icon [img]="icons.X" [size]="18" />Cancel</button>
+      <button type="button" class="btn btn-primary" (click)="post()"><lucide-icon [img]="icons.Check" [size]="18" />Post Receipt</button>
+    } @else {
+      <button type="button" class="btn btn-primary" (click)="tab.set('receipt')"><lucide-icon [img]="icons.Plus" [size]="18" />New Receipt</button>
+    }
+  </mk-page-head>
+
+  <nav class="utabs" role="tablist">
+    <button type="button" role="tab" class="utab" [class.active]="tab() === 'receipt'" (click)="tab.set('receipt')"><lucide-icon [img]="icons.ClipboardList" [size]="18" />Stock Receipt</button>
+    <button type="button" role="tab" class="utab" [class.active]="tab() === 'history'" (click)="tab.set('history')"><lucide-icon [img]="icons.History" [size]="18" />Receipt History</button>
+    <button type="button" role="tab" class="utab" [class.active]="tab() === 'grn'" (click)="tab.set('grn')"><lucide-icon [img]="icons.Truck" [size]="18" />GRN (Inbound)</button>
+  </nav>
+
+  @switch (tab()) {
+    @case ('receipt') {
+      <div class="row doc-grid">
+        <div class="stack">
+          <!-- Receipt Information -->
+          <mk-card title="Receipt Information" [icon]="icons.FileText">
+            <div class="fields">
+              <label class="field">
+                <span class="field-label"><span class="req">*</span> Receipt No.</span>
+                <input class="control" [value]="doc().no" readonly />
+              </label>
+              <label class="field">
+                <span class="field-label"><span class="req">*</span> Receipt Date</span>
+                <input class="control" type="date" [class.invalid]="!!err('date')" [ngModel]="doc().date" (ngModelChange)="patch('date', $event)" />
+                @if (err('date')) { <span class="field-error">{{ err('date') }}</span> }
+              </label>
+              <label class="field">
+                <span class="field-label"><span class="req">*</span> Receipt Type</span>
+                <select class="control" [class.invalid]="!!err('type')" [ngModel]="doc().type" (ngModelChange)="patch('type', $event)">
+                  <option value="">-- Select Type --</option>
+                  @for (t of types; track t) { <option [value]="t">{{ t }}</option> }
+                </select>
+                @if (err('type')) { <span class="field-error">{{ err('type') }}</span> }
+              </label>
+              <div class="field">
+                <span class="field-label"><span class="req">*</span> PO Reference</span>
+                <sd-lookup label="PO Reference" placeholder="Search PO no." [options]="poOptions" [invalid]="!!err('po')"
+                  [value]="doc().po" (valueChange)="patch('po', $event)" (picked)="loadPo($event)" />
+                @if (err('po')) { <span class="field-error">{{ err('po') }}</span> }
+              </div>
+              <div class="field">
+                <span class="field-label"><span class="req">*</span> Supplier</span>
+                <sd-lookup label="Supplier" placeholder="Search supplier" [options]="suppliers" [invalid]="!!err('supplier')"
+                  [value]="doc().supplier" (valueChange)="patch('supplier', $event)" />
+                @if (err('supplier')) { <span class="field-error">{{ err('supplier') }}</span> }
+              </div>
+              <label class="field">
+                <span class="field-label"><span class="req">*</span> Warehouse</span>
+                <select class="control" [class.invalid]="!!err('warehouse')" [ngModel]="doc().warehouse" (ngModelChange)="patch('warehouse', $event)">
+                  <option value="">-- Select Warehouse --</option>
+                  @for (w of warehouses; track w) { <option [value]="w">{{ w }}</option> }
+                </select>
+                @if (err('warehouse')) { <span class="field-error">{{ err('warehouse') }}</span> }
+              </label>
+              <label class="field">
+                <span class="field-label"><span class="req">*</span> Store</span>
+                <select class="control" [class.invalid]="!!err('store')" [ngModel]="doc().store" (ngModelChange)="patch('store', $event)" [disabled]="!doc().warehouse">
+                  <option value="">-- Select Store --</option>
+                  @for (s of stores(); track s) { <option [value]="s">{{ s }}</option> }
+                </select>
+                @if (err('store')) { <span class="field-error">{{ err('store') }}</span> }
+              </label>
+              <label class="field">
+                <span class="field-label"><span class="req">*</span> Bin</span>
+                <select class="control" [class.invalid]="!!err('bin')" [ngModel]="doc().bin" (ngModelChange)="patch('bin', $event)" [disabled]="!doc().store">
+                  <option value="">-- Select Bin --</option>
+                  @for (b of bins(); track b) { <option [value]="b">{{ b }}</option> }
+                </select>
+                @if (err('bin')) { <span class="field-error">{{ err('bin') }}</span> }
+              </label>
+            </div>
+          </mk-card>
+
+          <!-- Receipt Items -->
+          <mk-card [title]="'Receipt Items (' + doc().lines.length + ')'" [icon]="icons.Package">
+            <div card-actions class="inline">
+              <button type="button" class="btn btn-accent-outline btn-sm" (click)="pickerOpen.set(true)"><lucide-icon [img]="icons.Plus" [size]="16" />Add Items</button>
+              <button type="button" class="btn btn-accent-outline btn-sm" (click)="scanOpen.set(!scanOpen())"><lucide-icon [img]="icons.ScanBarcode" [size]="16" />Scan Barcode</button>
+            </div>
+            @if (scanOpen()) { <sd-scan (scanned)="scanned($event)" (closed)="scanOpen.set(false)" /> }
+            @if (selected().size) {
+              <div class="bulk">
+                <strong>{{ selected().size }} selected</strong>
+                <button type="button" class="btn btn-sm btn-danger" (click)="removeSelected()"><lucide-icon [img]="icons.Trash2" [size]="15" />Remove</button>
+                <button type="button" class="link" (click)="toggleAll(false)">Clear</button>
+              </div>
+            }
+            <div class="table-scroll">
+              <table class="tbl">
+                <thead>
+                  <tr>
+                    <th><input type="checkbox" [checked]="allSelected()" (change)="toggleAll($any($event.target).checked)" aria-label="Select all items" /></th>
+                    <th>#</th><th>Item Code</th><th>Item Name &amp; Specification</th><th>UoM</th>
+                    <th class="num">Ordered Qty</th><th>Received Qty <span class="c-bad">*</span></th>
+                    <th class="num">Unit Cost (INR)</th><th class="num">Total (INR)</th><th></th>
+                  </tr>
+                </thead>
+                <tbody>
+                  @for (l of doc().lines; track l.code; let i = $index) {
+                    <tr [class.selected]="selected().has(l.code)">
+                      <td><input type="checkbox" [checked]="selected().has(l.code)" (change)="toggleSelect(l.code, $any($event.target).checked)" [attr.aria-label]="'Select ' + l.name" /></td>
+                      <td>{{ i + 1 }}</td>
+                      <td>
+                        <div class="item-cell" style="min-width:0">
+                          <span class="thumb thumb--sm"><lucide-icon [img]="icon(l.code)" [size]="18" /></span><span class="code">{{ l.code }}</span>
+                        </div>
+                      </td>
+                      <td><span class="item-name">{{ l.name }}</span><span class="cell-sub">{{ l.spec }}</span></td>
+                      <td>{{ l.uom }}</td>
+                      <td class="num">
+                        @if (l.extra) {
+                          <sd-qty label="Ordered qty" [min]="1" [value]="l.ordered" (valueChange)="setLine(l.code, { ordered: $event })" />
+                        } @else { {{ l.ordered }} }
+                      </td>
+                      <td>
+                        @let msg = lineMsg(l);
+                        <sd-qty label="Received qty" [value]="l.received" [invalid]="msg?.tone === 'bad'" [warn]="msg?.tone === 'warn'" (valueChange)="setLine(l.code, { received: $event })" />
+                        @if (msg) { <span class="row-msg" [class]="'row-msg ' + msg.tone">{{ msg.text }}</span> }
+                      </td>
+                      <td class="num">{{ money(l.unitCost) }}</td>
+                      <td class="num strong">{{ money(l.received * l.unitCost) }}</td>
+                      <td><button type="button" class="icon-btn del" (click)="removeLine(l.code)" [attr.aria-label]="'Remove ' + l.name"><lucide-icon [img]="icons.Trash2" [size]="18" /></button></td>
+                    </tr>
+                  } @empty {
+                    <tr><td colspan="10" class="empty">No items yet – search a PO reference, use Add Items or Scan Barcode.</td></tr>
+                  }
+                </tbody>
+              </table>
+            </div>
+            @if (tried() && lineErrors().length) {
+              <ul class="errors" style="margin-top:10px">@for (e of lineErrors(); track e) { <li>{{ e }}</li> }</ul>
+            }
+          </mk-card>
+        </div>
+
+        <aside class="side">
+          <mk-card title="Receipt Summary" [icon]="icons.ChartColumn">
+            <dl class="sum">
+              <div><dt>Total Items</dt><dd>{{ totals().items }}</dd></div>
+              <div><dt>Total Ordered Qty</dt><dd>{{ num(totals().ordered) }}</dd></div>
+              <div><dt>Total Received Qty</dt><dd [class.c-bad]="totals().received > totals().ordered">{{ num(totals().received) }}</dd></div>
+              <div class="total"><dt>Total Value (INR)</dt><dd>{{ money(totals().value) }}</dd></div>
+            </dl>
+          </mk-card>
+
+          <sd-attachments [files]="doc().files" (filesChange)="setFiles($event)" />
+
+          <mk-card title="Remarks" [icon]="icons.MessageSquareText">
+            <textarea class="control" rows="3" aria-label="Remarks" placeholder="Add remarks for this receipt" [ngModel]="doc().remarks" (ngModelChange)="patch('remarks', $event)"></textarea>
+          </mk-card>
+
+          <mk-card title="Approval Workflow" [icon]="icons.Workflow">
+            <mk-timeline [steps]="workflow()" />
+          </mk-card>
+        </aside>
+      </div>
+
+      @if (pickerOpen()) { <sd-item-picker [exclude]="codes()" (picked)="addItems($event)" (closed)="pickerOpen.set(false)" /> }
+    }
+
+    @case ('history') {
+      <div class="row doc-grid">
+        <mk-card title="Receipt History" [icon]="icons.History" [note]="'(' + historyRows().length + ')'">
+          <div card-actions><button type="button" class="btn btn-outline btn-sm" (click)="exportHistory()"><lucide-icon [img]="icons.Download" [size]="15" />Export</button></div>
+          <div class="toolbar">
+            <div class="search"><lucide-icon [img]="icons.Search" [size]="16" /><input [ngModel]="hq()" (ngModelChange)="hq.set($event)" placeholder="Search receipt, reference or supplier" aria-label="Search receipts" /></div>
+            <select class="select-sm" [ngModel]="hStatus()" (ngModelChange)="hStatus.set($event)" aria-label="Filter by status">
+              <option value="">All Statuses</option>
+              @for (s of statuses; track s) { <option [value]="s">{{ s }}</option> }
+            </select>
+          </div>
+          <div class="table-scroll">
+            <table class="tbl">
+              <thead><tr><th>Receipt No.</th><th>Date</th><th>Type</th><th>Reference</th><th>Supplier</th><th class="num">Items</th><th class="num">Qty</th><th class="num">Value (INR)</th><th>Status</th></tr></thead>
+              <tbody>
+                @for (h of historyRows(); track h.no) {
+                  <tr class="clickable" [class.selected]="h.no === selectedNo()" (click)="selectedNo.set(h.no)">
+                    <td class="code">{{ h.no }}</td>
+                    <td class="nowrap">{{ dateOf(h.date) }}</td>
+                    <td>{{ h.type }}</td>
+                    <td>{{ h.po }}</td>
+                    <td>{{ h.supplier }}</td>
+                    <td class="num">{{ h.items }}</td>
+                    <td class="num">{{ num(h.qty) }}</td>
+                    <td class="num">{{ money(h.value) }}</td>
+                    <td><span class="status" [class]="'status status--' + toneOf(h.status === 'Posted' ? 'pending' : h.status)">{{ h.status }}</span></td>
+                  </tr>
+                } @empty { <tr><td colspan="9" class="empty">No receipts match the filters.</td></tr> }
+              </tbody>
+              @if (historyRows().length) {
+                <tfoot><tr><td colspan="7">Total</td><td class="num">{{ money(historyValue()) }}</td><td></td></tr></tfoot>
+              }
+            </table>
+          </div>
+        </mk-card>
+
+        <aside class="side">
+          @if (selectedRec(); as r) {
+            <mk-card [title]="r.no" [icon]="icons.FileText">
+              <span card-actions class="status" [class]="'status status--' + toneOf(r.status === 'Posted' ? 'pending' : r.status)">{{ r.status }}</span>
+              <dl class="kvs kvs--muted">
+                <dt>Date</dt><dd>{{ dateOf(r.date) }}</dd>
+                <dt>Type</dt><dd>{{ r.type }}</dd>
+                <dt>Reference</dt><dd>{{ r.po || '–' }}</dd>
+                <dt>Supplier</dt><dd>{{ r.supplier || '–' }}</dd>
+                <dt>Warehouse</dt><dd>{{ r.warehouse }}</dd>
+                <dt>Items / Qty</dt><dd>{{ r.items }} / {{ num(r.qty) }}</dd>
+                <dt>Value</dt><dd class="strong">{{ inr(r.value, 2) }}</dd>
+              </dl>
+            </mk-card>
+            <mk-card title="Approval Workflow" [icon]="icons.Workflow">
+              <mk-timeline [steps]="selectedSteps()" />
+              <div class="inline" style="margin-top:12px">
+                @if (r.status === 'Draft') {
+                  <button type="button" class="btn btn-primary btn-sm" (click)="resume(r)" [disabled]="!r.doc">Open Draft</button>
+                  <button type="button" class="btn btn-outline btn-sm" (click)="deleteDraft(r)">Delete Draft</button>
+                } @else if (r.stage < 3) {
+                  <button type="button" class="btn btn-primary btn-sm" (click)="advance(r)"><lucide-icon [img]="icons.Check" [size]="15" />{{ r.stage === 1 ? 'Verify' : 'Approve' }}</button>
+                } @else {
+                  <span class="note note--good" style="flex:1"><lucide-icon [img]="icons.Check" [size]="16" />Fully approved and stocked.</span>
+                }
+              </div>
+            </mk-card>
+          } @else {
+            <section class="card empty">Select a receipt to see its details.</section>
+          }
+        </aside>
+      </div>
+    }
+
+    @case ('grn') {
+      <mk-card title="GRN (Inbound)" [icon]="icons.Truck" [note]="'(' + grnRows().length + ')'">
+        <div card-actions class="inline">
+          @for (c of grnCounts(); track c.s) { <span class="status" [class]="'status status--' + grnTone($any(c.s))">{{ c.s }}: {{ c.n }}</span> }
+          <button type="button" class="btn btn-outline btn-sm" (click)="exportGrn()"><lucide-icon [img]="icons.Download" [size]="15" />Export</button>
+        </div>
+        <div class="toolbar">
+          <div class="search"><lucide-icon [img]="icons.Search" [size]="16" /><input [ngModel]="gq()" (ngModelChange)="gq.set($event)" placeholder="Search GRN, receipt, reference or supplier" aria-label="Search GRNs" /></div>
+          <select class="select-sm" [ngModel]="gStatus()" (ngModelChange)="gStatus.set($event)" aria-label="Filter by status">
+            <option value="">All Statuses</option>
+            @for (s of grnStatuses; track s) { <option [value]="s">{{ s }}</option> }
+          </select>
+        </div>
+        <div class="table-scroll">
+          <table class="tbl">
+            <thead><tr><th>GRN No.</th><th>Date</th><th>Receipt No.</th><th>Reference</th><th>Supplier</th><th>Warehouse</th><th class="num">Items</th><th class="num">Value (INR)</th><th>Status</th><th></th></tr></thead>
+            <tbody>
+              @for (g of grnRows(); track g.no) {
+                <tr>
+                  <td class="code">{{ g.no }}</td>
+                  <td class="nowrap">{{ dateOf(g.date) }}</td>
+                  <td>{{ g.receipt }}</td>
+                  <td>{{ g.po }}</td>
+                  <td>{{ g.supplier }}</td>
+                  <td>{{ g.warehouse }}</td>
+                  <td class="num">{{ g.items }}</td>
+                  <td class="num">{{ money(g.value) }}</td>
+                  <td><span class="status" [class]="'status status--' + grnTone(g.status)">{{ g.status }}</span></td>
+                  <td class="nowrap">
+                    @if (g.status !== 'Completed') {
+                      <button type="button" class="btn btn-accent-outline btn-sm" (click)="advanceGrn(g)">{{ g.status === 'Pending QC' ? 'Mark Inspected' : 'Complete' }}</button>
+                    }
+                  </td>
+                </tr>
+              } @empty { <tr><td colspan="10" class="empty">No GRNs match the filters.</td></tr> }
+            </tbody>
+          </table>
+        </div>
+      </mk-card>
+    }
+  }
+</div>
+<mk-toast />

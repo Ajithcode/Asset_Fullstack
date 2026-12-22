@@ -1,0 +1,52 @@
+{
+  "dataMode": "api",
+  "apiBaseUrl": "/",
+  "authMode": "backend",
+  "modulesDefault": true,
+  "modules": {
+    "Movement & Custody": false,
+    "WIP / Operations": false,
+    "Shared Platform Services": false,
+    "Inventory": false,
+    "Audit & Compliance": false,
+    "Contracts & Warranty": false,
+    "Financial": false,
+    "Assets": {
+      "enabled": true,
+      "sub": {
+        "all-criticality": false,
+        "all-health-score": false,
+        "all-status-condition": false,
+        "assign-asset": false,
+        "bulk-assignment": false,
+        "disposal": false,
+        "lifecycle": false
+      }
+    },
+    "Inspection": {
+      "enabled": true,
+      "sub": {
+        "findings/corrective-action": false,
+        "findings/defects": false,
+        "findings/evidence": false,
+        "findings/severity": false,
+        "findings/verification": false,
+        "signature-profiles": false,
+        "task-library": false
+      }
+    },
+    "Master Data Management": {
+      "enabled": true,
+      "sub": {
+        "criticality-configuration": false,
+        "lifecycle-configuration": false
+      }
+    },
+    "Reports & Analytics": {
+      "enabled": true,
+      "sub": {
+        "overview": false
+      }
+    }
+  }
+}

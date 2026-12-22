@@ -1,0 +1,352 @@
+import { Component, computed, inject, signal } from '@angular/core';
+import { FormsModule } from '@angular/forms';
+import {
+  Boxes, CalendarDays, ChevronLeft, ChevronRight, CircleCheck, CircleAlert, Copy, Database, Download, EllipsisVertical, FileText, Funnel,
+  History, Info, List, LucideAngularModule, PencilRuler, Pencil, Plus, Search, Settings, SlidersHorizontal, Tag, Trash2, TriangleAlert, Upload, X
+} from 'lucide-angular';
+import { MkPageHead, MkToast, Toast, inr, dateLabel, downloadCsv, nextId, num } from '../../kit';
+import {
+  CATEGORY_ICON, CATEGORY_TONE, FALLBACK_ICON, Item, LedgerRow, LowStockRule, MasterEntry, MasterKey, PAGE_TEXT, SEED_ATTRIBUTES,
+  SEED_CATEGORIES, SEED_GROUPS, SEED_UOMS, WAREHOUSES, buildItems, ledgerFor, locationsFor
+} from './item-master.data';
+import { csvRecords, pageNumbers, readFileInput } from './table-utils';
+
+type MainTab = 'items' | MasterKey;
+type DetailTab = 'details' | 'stock' | 'pricing' | 'history' | 'documents';
+type ItemStatus = 'Active' | 'Low Stock' | 'Inactive';
+
+interface ItemForm {
+  code: string; name: string; category: string; group: string; uom: string; stock: number | null; reorderLevel: number | null;
+  reorderQty: number | null; leadDays: number | null; unitPrice: number | null; brand: string; model: string;
+  description: string; attributes: string; remarks: string; active: boolean;
+}
+
+@Component({
+  selector: 'inv-item-master',
+  standalone: true,
+  imports: [FormsModule, LucideAngularModule, MkPageHead, MkToast],
+  templateUrl: './item-master.html',
+  styleUrls: ['../../shared/mnt-base.css', '../../kit/kit.css', './item-master.css']
+})
+export class ItemMasterPage {
+  private readonly toast = inject(Toast);
+  protected readonly text = PAGE_TEXT;
+  protected readonly crumbs = [{ label: 'Inventory', link: '/inventory' }, { label: PAGE_TEXT.crumb }];
+  protected readonly icons = {
+    Boxes, CalendarDays, ChevronLeft, ChevronRight, CircleCheck, CircleAlert, Copy, Database, Download, EllipsisVertical, FileText, Funnel,
+    History, Info, List, PencilRuler, Pencil, Plus, Search, Settings, SlidersHorizontal, Tag, Trash2, TriangleAlert, Upload, X
+  };
+  protected readonly num = num;
+  protected readonly inr = inr;
+  protected readonly warehouses = WAREHOUSES;
+
+  // ===== State =====
+  readonly items = signal<Item[]>(buildItems());
+  readonly masters = {
+    categories: signal<MasterEntry[]>(SEED_CATEGORIES),
+    uoms: signal<MasterEntry[]>(SEED_UOMS),
+    attributes: signal<MasterEntry[]>(SEED_ATTRIBUTES),
+    groups: signal<MasterEntry[]>(SEED_GROUPS)
+  };
+  readonly tab = signal<MainTab>('items');
+  readonly detailTab = signal<DetailTab>('details');
+  readonly selectedCode = signal('ITM-100467');
+  readonly checked = signal<Set<string>>(new Set());
+
+  // Filters / paging
+  readonly search = signal('');
+  readonly category = signal('');
+  readonly status = signal('');
+  readonly showMoreFilters = signal(false);
+  readonly uomFilter = signal('');
+  readonly page = signal(1);
+  readonly pageSize = signal(9);
+  readonly pageSizes = [9, 10, 25, 50];
+
+  // Settings
+  readonly lowStockRule = signal<LowStockRule>('at-or-below');
+  readonly settingsOpen = signal(false);
+  settingsDraft = { pageSize: 9, lowStockRule: 'at-or-below' as LowStockRule };
+
+  // Menus / drawers
+  readonly menuOpen = signal(false);
+  readonly confirmDelete = signal(false);
+  readonly ledgerOpen = signal(false);
+  readonly drawerOpen = signal(false);
+  readonly editingCode = signal<string | null>(null);
+  form: ItemForm = this.blankForm();
+  readonly submitted = signal(false);
+
+  // Master tab inline add
+  masterDraft: MasterEntry = { name: '', description: '' };
+  readonly masterError = signal('');
+  readonly masterTabs: { key: MasterKey; label: string; singular: string; icon: typeof Tag }[] = [
+    { key: 'categories', label: 'Categories', singular: 'Category', icon: Tag },
+    { key: 'uoms', label: 'Units of Measure', singular: 'Unit of Measure', icon: PencilRuler },
+    { key: 'attributes', label: 'Attributes', singular: 'Attribute', icon: SlidersHorizontal },
+    { key: 'groups', label: 'Item Groups', singular: 'Item Group', icon: Boxes }
+  ];
+
+  readonly detailTabs: { key: DetailTab; label: string; icon: typeof Info }[] = [
+    { key: 'details', label: 'Details', icon: Info },
+    { key: 'stock', label: 'Stock & Location', icon: Database },
+    { key: 'pricing', label: 'Pricing', icon: Tag },
+    { key: 'history', label: 'History', icon: History },
+    { key: 'documents', label: 'Documents', icon: FileText }
+  ];
+
+  // ===== Derived =====
+  readonly filtered = computed(() => {
+    const q = this.search().trim().toLowerCase();
+    const cat = this.category();
+    const st = this.status();
+    const uom = this.uomFilter();
+    return this.items().filter((i) =>
+      (!q || i.code.toLowerCase().includes(q) || i.name.toLowerCase().includes(q) || i.model.toLowerCase().includes(q)) &&
+      (!cat || i.category === cat) && (!st || this.statusOf(i) === st) && (!uom || i.uom === uom)
+    );
+  });
+  readonly pageCount = computed(() => Math.max(1, Math.ceil(this.filtered().length / this.pageSize())));
+  readonly pageRows = computed(() => {
+    const p = Math.min(this.page(), this.pageCount());
+    return this.filtered().slice((p - 1) * this.pageSize(), p * this.pageSize());
+  });
+  readonly pages = computed(() => pageNumbers(Math.min(this.page(), this.pageCount()), this.pageCount()));
+  readonly rangeLabel = computed(() => {
+    const total = this.filtered().length;
+    if (!total) return 'No records';
+    const p = Math.min(this.page(), this.pageCount());
+    const from = (p - 1) * this.pageSize() + 1;
+    return `Showing ${num(from)} – ${num(Math.min(total, p * this.pageSize()))} of ${num(total)} records`;
+  });
+  readonly selected = computed(() => this.items().find((i) => i.code === this.selectedCode()) ?? null);
+  readonly ledger = computed<LedgerRow[]>(() => { const s = this.selected(); return s ? ledgerFor(s) : []; });
+  readonly locations = computed(() => { const s = this.selected(); return s ? locationsFor(s) : []; });
+  readonly allPageChecked = computed(() => this.pageRows().length > 0 && this.pageRows().every((r) => this.checked().has(r.code)));
+
+  /** Row counts per master entry, e.g. items per category */
+  readonly masterCounts = computed(() => {
+    const counts: Record<MasterKey, Map<string, { items: number; low: number }>> = {
+      categories: new Map(), uoms: new Map(), attributes: new Map(), groups: new Map()
+    };
+    const bump = (key: MasterKey, name: string, low: boolean) => {
+      const c = counts[key].get(name) ?? { items: 0, low: 0 };
+      c.items++; if (low) c.low++;
+      counts[key].set(name, c);
+    };
+    for (const i of this.items()) {
+      const low = this.statusOf(i) === 'Low Stock';
+      bump('categories', i.category, low); bump('uoms', i.uom, low); bump('groups', i.group, low);
+      i.attributes.forEach((a) => bump('attributes', a, low));
+    }
+    return counts;
+  });
+
+  // ===== Status helpers =====
+  statusOf(i: Item): ItemStatus {
+    if (!i.active) return 'Inactive';
+    return this.isLow(i) ? 'Low Stock' : 'Active';
+  }
+  private isLow(i: Item): boolean {
+    return this.lowStockRule() === 'below' ? i.stock < i.reorderLevel : i.stock <= i.reorderLevel;
+  }
+  stockStatus(i: Item): 'In Stock' | 'Low Stock' | 'Out of Stock' {
+    if (i.stock <= 0) return 'Out of Stock';
+    return this.isLow(i) ? 'Low Stock' : 'In Stock';
+  }
+  available(i: Item): number { return Math.max(0, i.stock - i.reserved); }
+  statusTone(s: string): string { return s === 'Active' || s === 'In Stock' ? 'green' : s === 'Inactive' ? 'grey' : s === 'Out of Stock' ? 'red' : 'amber'; }
+  catTone(c: string): string { return CATEGORY_TONE[c] ?? 'grey'; }
+  iconOf(i: Item) { return i.icon ?? CATEGORY_ICON[i.category] ?? FALLBACK_ICON; }
+  isNum(p: number | '…'): p is number { return p !== '…'; }
+
+  // ===== Table interactions =====
+  setFilter(which: 'search' | 'category' | 'status' | 'uom', value: string): void {
+    ({ search: this.search, category: this.category, status: this.status, uom: this.uomFilter })[which].set(value);
+    this.page.set(1);
+  }
+  goTo(p: number): void { this.page.set(Math.min(Math.max(1, p), this.pageCount())); }
+  setPageSize(size: number): void { this.pageSize.set(Number(size)); this.page.set(1); }
+  select(i: Item): void { this.selectedCode.set(i.code); this.menuOpen.set(false); this.confirmDelete.set(false); }
+  toggleCheck(code: string): void {
+    const s = new Set(this.checked());
+    if (s.has(code)) s.delete(code); else s.add(code);
+    this.checked.set(s);
+  }
+  toggleAllOnPage(): void {
+    const s = new Set(this.checked());
+    const all = this.allPageChecked();
+    this.pageRows().forEach((r) => (all ? s.delete(r.code) : s.add(r.code)));
+    this.checked.set(s);
+  }
+  setActiveForChecked(active: boolean): void {
+    const codes = this.checked();
+    this.items.update((list) => list.map((i) => (codes.has(i.code) ? { ...i, active } : i)));
+    this.toast.show(`${codes.size} item(s) ${active ? 'activated' : 'deactivated'}`);
+    this.checked.set(new Set());
+  }
+  clearChecked(): void { this.checked.set(new Set()); }
+  clearFilters(): void {
+    this.search.set(''); this.category.set(''); this.status.set(''); this.uomFilter.set(''); this.page.set(1);
+  }
+
+  // ===== Selected item actions =====
+  toggleActive(): void {
+    const s = this.selected();
+    if (!s) return;
+    this.patch(s.code, { active: !s.active });
+    this.menuOpen.set(false);
+    this.toast.show(`${s.code} ${s.active ? 'deactivated' : 'activated'}`);
+  }
+  deleteSelected(): void {
+    const s = this.selected();
+    if (!s) return;
+    this.items.update((list) => list.filter((i) => i.code !== s.code));
+    this.selectedCode.set(this.filtered()[0]?.code ?? '');
+    this.confirmDelete.set(false);
+    this.menuOpen.set(false);
+    this.toast.show(`${s.code} deleted`);
+  }
+  private patch(code: string, changes: Partial<Item>): void {
+    this.items.update((list) => list.map((i) => (i.code === code ? { ...i, ...changes } : i)));
+  }
+  attachDoc(event: Event): void {
+    const s = this.selected();
+    readFileInput(event, (_text, name) => {
+      if (!s) return;
+      this.patch(s.code, { docs: [...s.docs, { name, type: 'Attachment', added: dateLabel() }] });
+      this.toast.show(`${name} attached to ${s.code}`);
+    });
+  }
+  removeDoc(name: string): void {
+    const s = this.selected();
+    if (s) this.patch(s.code, { docs: s.docs.filter((d) => d.name !== name) });
+  }
+
+  // ===== Add / edit drawer =====
+  private blankForm(): ItemForm {
+    return {
+      code: '', name: '', category: '', group: '', uom: 'Nos', stock: 0, reorderLevel: null, reorderQty: null, leadDays: 7,
+      unitPrice: null, brand: '', model: '', description: '', attributes: '', remarks: '', active: true
+    };
+  }
+  openAdd(): void {
+    this.form = { ...this.blankForm(), code: nextId(this.items().map((i) => i.code), 'ITM-', 6) };
+    this.editingCode.set(null);
+    this.submitted.set(false);
+    this.drawerOpen.set(true);
+  }
+  openEdit(): void {
+    const s = this.selected();
+    if (!s) return;
+    this.form = {
+      code: s.code, name: s.name, category: s.category, group: s.group, uom: s.uom, stock: s.stock, reorderLevel: s.reorderLevel,
+      reorderQty: s.reorderQty, leadDays: s.leadDays, unitPrice: s.unitPrice, brand: s.brand, model: s.model,
+      description: s.description, attributes: s.attributes.join(', '), remarks: s.remarks, active: s.active
+    };
+    this.editingCode.set(s.code);
+    this.submitted.set(false);
+    this.menuOpen.set(false);
+    this.drawerOpen.set(true);
+  }
+  formErrors(): Partial<Record<keyof ItemForm, string>> {
+    const f = this.form;
+    const e: Partial<Record<keyof ItemForm, string>> = {};
+    if (!f.name.trim()) e.name = 'Item name is required';
+    if (!f.category) e.category = 'Select a category';
+    if (!f.uom) e.uom = 'Select a unit of measure';
+    if (f.stock === null || f.stock < 0) e.stock = 'Enter a stock quantity of 0 or more';
+    if (f.reorderLevel === null || f.reorderLevel < 0) e.reorderLevel = 'Reorder level is required';
+    if (f.unitPrice !== null && f.unitPrice < 0) e.unitPrice = 'Price cannot be negative';
+    return e;
+  }
+  saveItem(): void {
+    this.submitted.set(true);
+    if (Object.keys(this.formErrors()).length) return;
+    const f = this.form;
+    const editing = this.editingCode();
+    const existing = editing ? this.items().find((i) => i.code === editing) : undefined;
+    const item: Item = {
+      reserved: 0, onOrder: 0, specs: [], docs: [], ...existing,
+      code: f.code, name: f.name.trim(), category: f.category, group: f.group, uom: f.uom, stock: f.stock ?? 0,
+      reorderLevel: f.reorderLevel ?? 0, reorderQty: f.reorderQty ?? (f.reorderLevel ?? 0) * 2, leadDays: f.leadDays ?? 0,
+      unitPrice: f.unitPrice ?? 0, icon: existing?.category === f.category ? existing.icon : undefined, brand: f.brand.trim(), model: f.model.trim(), description: f.description.trim(),
+      attributes: f.attributes.split(',').map((a) => a.trim()).filter(Boolean), remarks: f.remarks.trim(), active: f.active
+    };
+    if (!existing) {
+      item.specs = [f.brand && { label: 'Brand', value: f.brand }, f.model && { label: 'Model', value: f.model }]
+        .filter((s): s is { label: string; value: string } => !!s);
+      this.items.update((list) => [item, ...list]);
+      this.clearFilters();
+    } else {
+      this.patch(existing.code, item);
+    }
+    this.selectedCode.set(item.code);
+    this.drawerOpen.set(false);
+    this.toast.show(existing ? `${item.code} updated` : `${item.code} – ${item.name} added`);
+  }
+
+  // ===== Settings =====
+  openSettings(): void {
+    this.settingsDraft = { pageSize: this.pageSize(), lowStockRule: this.lowStockRule() };
+    this.settingsOpen.set(true);
+  }
+  saveSettings(): void {
+    this.setPageSize(this.settingsDraft.pageSize);
+    this.lowStockRule.set(this.settingsDraft.lowStockRule);
+    this.settingsOpen.set(false);
+    this.toast.show('Item master settings saved');
+  }
+
+  // ===== Master tabs =====
+  masterList(key: MasterKey): MasterEntry[] { return this.masters[key](); }
+  masterCount(key: MasterKey, name: string): { items: number; low: number } {
+    return this.masterCounts()[key].get(name) ?? { items: 0, low: 0 };
+  }
+  switchTab(t: MainTab): void { this.tab.set(t); this.masterDraft = { name: '', description: '' }; this.masterError.set(''); }
+  addMaster(key: MasterKey): void {
+    const name = this.masterDraft.name.trim();
+    if (!name) { this.masterError.set('Name is required'); return; }
+    if (this.masters[key]().some((m) => m.name.toLowerCase() === name.toLowerCase())) { this.masterError.set(`"${name}" already exists`); return; }
+    this.masters[key].update((l) => [...l, { name, description: this.masterDraft.description.trim() }]);
+    this.masterDraft = { name: '', description: '' };
+    this.masterError.set('');
+    this.toast.show(`${name} added`);
+  }
+  removeMaster(key: MasterKey, name: string): void {
+    if (this.masterCount(key, name).items) { this.toast.show(`${name} is used by items and cannot be removed`); return; }
+    this.masters[key].update((l) => l.filter((m) => m.name !== name));
+    this.toast.show(`${name} removed`);
+  }
+  showCategory(name: string): void { this.switchTab('items'); this.setFilter('category', name); }
+
+  // ===== Import / export =====
+  exportCsv(): void {
+    const rows = this.filtered().map((i) => [i.code, i.name, i.category, i.group, i.uom, i.stock, i.reorderLevel, i.unitPrice, this.statusOf(i)]);
+    downloadCsv('item-master', ['Item Code', 'Item Name', 'Category', 'Item Group', 'UoM', 'Current Stock', 'Reorder Level', 'Unit Price', 'Status'], rows);
+    this.toast.show(`Exported ${num(rows.length)} items`);
+  }
+  importCsv(event: Event): void {
+    readFileInput(event, (text) => {
+      const codes = this.items().map((i) => i.code);
+      const added: Item[] = [];
+      for (const r of csvRecords(text)) {
+        const name = r['item name'] || r['name'];
+        if (!name) continue;
+        const code = r['item code'] && !codes.includes(r['item code']) ? r['item code'] : nextId(codes, 'ITM-', 6);
+        codes.push(code);
+        const reorderLevel = Number(r['reorder level']) || 0;
+        added.push({
+          code, name, category: r['category'] || 'Spares', group: r['item group'] || '', uom: r['uom'] || 'Nos',
+          stock: Number(r['current stock']) || 0, reserved: 0, onOrder: 0, reorderLevel, reorderQty: reorderLevel * 2, leadDays: 7,
+          unitPrice: Number(r['unit price']) || 0, active: (r['status'] || '').toLowerCase() !== 'inactive', description: '',
+          brand: '', model: '', specs: [], attributes: [], remarks: '', docs: []
+        });
+      }
+      if (!added.length) { this.toast.show('No item rows found – expected columns Item Code, Item Name, Category, UoM, Current Stock'); return; }
+      this.items.update((list) => [...added, ...list]);
+      this.clearFilters();
+      this.toast.show(`Imported ${added.length} item(s)`);
+    });
+  }
+}

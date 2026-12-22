@@ -1,4 +1,4 @@
-import { Component, DestroyRef, ElementRef, HostListener, OnDestroy, OnInit, ViewChild, inject } from '@angular/core';
+import { Component, DestroyRef, ElementRef, HostListener, OnDestroy, OnInit, ViewChild, effect, inject, untracked } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { Observable, catchError, forkJoin, of } from 'rxjs';
 import { CommonModule } from '@angular/common';
@@ -7,7 +7,7 @@ import { DragDropModule, CdkDragDrop } from '@angular/cdk/drag-drop';
 import { MainDashboard } from '../main-dashboard/main-dashboard';
 import { WipDashboard } from '../wip-dashboard/wip-dashboard';
 import { InspectionDashboard } from '../inspection-dashboard/inspection-dashboard';
-import { MapComponent, MapPin } from 'shared-ui';
+import { DateScopeService, MapComponent, MapPin } from 'shared-ui';
 import { WidgetDragHandle } from '../shared/widget-drag-handle/widget-drag-handle';
 import { loadOrder, saveOrder, reorderByKey, moveWithinVisible } from '../shared/dashboard-widgets/widget-order.util';
 import { WIDGET_CATALOG, WidgetCategory, WidgetCategoryKey } from '../shared/dashboard-widgets/widget-catalog';
@@ -570,11 +570,24 @@ export class Dashboard implements OnInit, OnDestroy {
 
   private readonly moduleApi = inject(ModuleWidgetsApi);
   private readonly destroyRef = inject(DestroyRef);
+  /** Date range chosen in the header: work orders created outside it are left out */
+  private readonly dateScope = inject(DateScopeService);
 
   constructor(
     private host: ElementRef<HTMLElement>,
     private widgetsApi: DashboardWidgetsApi,
-  ) {}
+  ) {
+    // reload the work order widgets when the header's date range changes
+    let first = true;
+    effect(() => {
+      this.dateScope.value();
+      if (first) {
+        first = false;
+        return;
+      }
+      untracked(() => this.loadWorkOrderWidgets());
+    });
+  }
 
   async ngOnInit(): Promise<void> {
     // STATIC DASHBOARD: show all widgets of every module instead of the user's saved selection.
@@ -607,7 +620,9 @@ export class Dashboard implements OnInit, OnDestroy {
       .subscribe(({ orders, schedules, compliance, technicians, cost }) => {
         const now = Date.now();
         const startOfToday = new Date(new Date().setHours(0, 0, 0, 0));
-        const list = (orders ?? []).filter((o) => !o.isDeleted);
+        const all = (orders ?? []).filter((o) => !o.isDeleted);
+        // work orders created in the header's date range (Upcoming Maintenance looks ahead, so it keeps every one)
+        const list = this.dateScope.filter(all, (o) => o.createdAt);
         const closed = (o: MaintenanceWorkOrder) => o.status === 'Completed' || o.status === 'Cancelled';
         const due = (o: MaintenanceWorkOrder) => (o.dueDate ? Date.parse(o.dueDate) : NaN);
         const isOverdue = (o: MaintenanceWorkOrder) => !closed(o) && due(o) < now;
@@ -647,7 +662,7 @@ export class Dashboard implements OnInit, OnDestroy {
         };
         this.statCards = this.statCards.map((c) => (cards[c.label] ? { ...c, ...cards[c.label] } : c));
 
-        this.buildTimeline(list, isOverdue);
+        this.buildTimeline(all, isOverdue);
 
         const byRecent = (o: MaintenanceWorkOrder) => Date.parse(o.createdAt ?? '') || 0;
         this.recentWorkOrders = [...list].sort((a, b) => byRecent(b) - byRecent(a)).slice(0, 5).map((o) => {
@@ -696,7 +711,7 @@ export class Dashboard implements OnInit, OnDestroy {
           .slice(0, 6)
           .map((t) => ({ name: t.technician, load: Math.round((t.completed / t.assigned) * 100) }));
 
-        this.upcomingMaintenance = list
+        this.upcomingMaintenance = all
           .filter((o) => !closed(o) && due(o) >= startOfToday.getTime())
           .sort((a, b) => due(a) - due(b))
           .slice(0, 5)
@@ -720,14 +735,16 @@ export class Dashboard implements OnInit, OnDestroy {
     const created = new Array(weeks).fill(0);
     const completed = new Array(weeks).fill(0);
     const overdue = new Array(weeks).fill(0);
+    // each event counts only when it falls in the header's date range
+    const inRange = (iso: string | null) => this.dateScope.matches(iso);
     for (const o of list) {
-      const c = weekOf(o.createdAt);
+      const c = inRange(o.createdAt) ? weekOf(o.createdAt) : -1;
       if (c >= 0) created[c]++;
-      const d = o.status === 'Completed' ? weekOf(o.actualEndDate) : -1;
+      const d = o.status === 'Completed' && inRange(o.actualEndDate) ? weekOf(o.actualEndDate) : -1;
       if (d >= 0) completed[d]++;
       // Due that week and not finished by the due date
       const lateDone = o.status === 'Completed' && o.actualEndDate && o.dueDate && Date.parse(o.actualEndDate) > Date.parse(o.dueDate);
-      const w = isOverdue(o) || lateDone ? weekOf(o.dueDate) : -1;
+      const w = (isOverdue(o) || lateDone) && inRange(o.dueDate) ? weekOf(o.dueDate) : -1;
       if (w >= 0) overdue[w]++;
     }
     if (!list.length) {
@@ -748,7 +765,7 @@ export class Dashboard implements OnInit, OnDestroy {
 
   private formatMoney(value: number, currency?: string): string {
     try {
-      return new Intl.NumberFormat('en-US', { style: 'currency', currency: currency || 'USD', maximumFractionDigits: 0 }).format(value);
+      return new Intl.NumberFormat('en-IN', { style: 'currency', currency: currency || 'INR', maximumFractionDigits: 0 }).format(value);
     } catch {
       return `${currency ?? ''} ${Math.round(value).toLocaleString()}`.trim();
     }

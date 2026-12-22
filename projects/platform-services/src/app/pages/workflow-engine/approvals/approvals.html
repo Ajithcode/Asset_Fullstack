@@ -159,7 +159,7 @@
                     <dt>Requested By</dt><dd><span class="who">{{ r.requester }} <span class="mini-av">{{ initials(r.requester) }}</span></span></dd>
                     <dt>Submitted On</dt><dd>{{ r.submitted }}</dd>
                     <dt>Required By</dt><dd class="strong">{{ r.requiredBy }}</dd>
-                    <dt>Estimated Cost</dt><dd class="strong">{{ r.cost ? aed(r.cost) : '—' }}</dd>
+                    <dt>Estimated Cost</dt><dd class="strong">{{ r.cost ? inr(r.cost) : '—' }}</dd>
                     <dt>Description</dt><dd></dd>
                   </dl>
                   <div class="desc-box" style="margin-top:6px">{{ r.description }}</div>

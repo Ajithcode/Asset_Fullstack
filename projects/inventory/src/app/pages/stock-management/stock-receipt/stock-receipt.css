@@ -1,0 +1,2 @@
+/* Stock Receipt: page-specific tweaks (shared document layout lives in stock-doc.css) */
+.side .card-head .status { margin-left: auto; }

@@ -41,7 +41,7 @@
   font-weight: 700;
   cursor: pointer;
   border: none;
-  transition: all 0.15s ease;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease, box-shadow 0.15s ease, transform 0.15s ease, opacity 0.15s ease;
 }
 
 .insp-btn-primary {
@@ -616,7 +616,7 @@
   font-weight: 700;
   text-align: center;
   cursor: pointer;
-  transition: all 0.15s ease;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease, box-shadow 0.15s ease, transform 0.15s ease, opacity 0.15s ease;
 }
 
 .insp-quickaction:hover {
@@ -875,3 +875,12 @@
 .insp-row-b.partial {
   grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
 }
+
+/* Stat card icons: rounded-square solid tile with a soft glow in its own colour (same as the module summary cards) */
+.insp-stat-icon-wrap { width: 46px; height: 46px; border-radius: 12px; }
+.insp-stat-icon-wrap svg { width: 22px; height: 22px; }
+.insp-stat-icon-wrap.icon-purple { box-shadow: 0 4px 10px -4px #4f2bd8; }
+.insp-stat-icon-wrap.icon-blue   { box-shadow: 0 4px 10px -4px #2563eb; }
+.insp-stat-icon-wrap.icon-green  { box-shadow: 0 4px 10px -4px #22a06b; }
+.insp-stat-icon-wrap.icon-red    { box-shadow: 0 4px 10px -4px #e15252; }
+.insp-stat-icon-wrap.icon-orange { box-shadow: 0 4px 10px -4px #f0a93b; }

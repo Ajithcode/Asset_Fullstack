@@ -60,7 +60,7 @@ export interface SuccessDialogAction {
       color: #4c1d95; font: inherit; font-size: 0.875rem; font-weight: 700; cursor: pointer; transition: background .15s, box-shadow .15s; }
     .sd-btn:hover { background: #f5f3ff; }
     .sd-btn:focus-visible { outline: none; box-shadow: 0 0 0 3px rgba(109, 40, 217, 0.35); }
-    .sd-btn.sd-primary { border-color: transparent; background: var(--piq-brand-gradient, linear-gradient(90deg, #2e1065, #4c1d95 55%, #6d28d9)); color: #fff; }
+    .sd-btn.sd-primary { border-color: transparent; background: #4f2bd8; color: #fff; }
     .sd-btn.sd-primary:hover { filter: brightness(1.12); }
     @keyframes sd-fade { from { opacity: 0; } to { opacity: 1; } }
     @keyframes sd-pop { from { opacity: 0; transform: scale(.85) translateY(8px); } to { opacity: 1; transform: none; } }

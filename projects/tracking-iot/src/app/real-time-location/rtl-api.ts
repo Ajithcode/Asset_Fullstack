@@ -147,10 +147,26 @@ export type LiveTagsMessage =
 /** What the page gets from the tags socket: its connection state, or one message. */
 export type LiveTagsEvent = { state: 'connecting' | 'open' | 'closed' } | { message: LiveTagsMessage };
 
+/** One item of GET {assetApiUrl}api/asset-hierarchy (only the fields the Locate asset sub-asset list needs). */
+export interface HierarchyItemDto {
+  id: string;
+  itemKind: string | null;
+  parentId: string | null;
+  name: string;
+  assetTag: string | null;
+  assetTypeName: string | null;
+  assetRegistrationId?: string | null;
+}
+
 @Injectable({ providedIn: 'root' })
 export class RtlApi {
   private readonly http = inject(HttpClient);
   private readonly auth = inject(AuthService);
+
+  /** Asset Hierarchy items, flat (the same call as the Asset List sub-asset panel): one request for all assets. */
+  hierarchy(): Observable<HierarchyItemDto[]> {
+    return this.http.get<HierarchyItemDto[]>(`${environment.assetApiUrl}api/asset-hierarchy`);
+  }
 
   /**
    * Live location of a tag over the Locating socket (ws /ws/locate on the Tracking service, the same socket the

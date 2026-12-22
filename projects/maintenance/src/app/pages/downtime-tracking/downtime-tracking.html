@@ -1,0 +1,207 @@
+<div class="mk">
+  <mk-page-head [crumbs]="crumbs" title="Downtime Tracking"
+    subtitle="Monitor asset unavailability, analyze causes, and minimize downtime with faster resolution." [icon]="icons.Timer">
+    <div class="range-pill">
+      <button type="button" class="icon-btn" (click)="shiftPeriod(-1)" aria-label="Previous period"><lucide-icon [img]="icons.ChevronLeft" [size]="16" /></button>
+      <lucide-icon class="t-accent" [img]="icons.CalendarDays" [size]="18" />
+      <span class="range-label">
+        {{ rangeLabel() }}
+        <select [ngModel]="periodKey()" (ngModelChange)="periodKey.set($event)" aria-label="Period">
+          @for (p of periods; track p.key) { <option [value]="p.key">{{ p.name }}</option> }
+        </select>
+      </span>
+      <button type="button" class="icon-btn" (click)="shiftPeriod(1)" aria-label="Next period"><lucide-icon [img]="icons.ChevronRight" [size]="16" /></button>
+    </div>
+    <button type="button" class="btn btn-primary" (click)="openLog()"><lucide-icon [img]="icons.Plus" [size]="17" />Log Downtime</button>
+    <button type="button" class="btn btn-accent-outline" (click)="exportCsv()"><lucide-icon [img]="icons.Upload" [size]="17" />Export</button>
+    <button type="button" class="btn btn-accent-outline" (click)="openSettings()"><lucide-icon [img]="icons.Settings" [size]="17" />Settings</button>
+  </mk-page-head>
+
+  <mk-kpis [items]="kpis()" />
+
+  <div class="row" style="grid-template-columns: minmax(0, 1fr) minmax(0, 0.9fr)">
+    <mk-card title="Downtime Trend" [icon]="icons.ChartColumn">
+      <ra-cartesian-chart [labels]="trend().labels" [series]="trend().series" [rightMax]="trend().rightMax" yTitle="Downtime (Hours)" [height]="240" />
+    </mk-card>
+
+    <mk-card title="Downtime by Cause" [icon]="icons.ChartPie">
+      <div class="donut-split">
+        <ra-donut-chart [slices]="slices()" [centerValue]="hours(totalHours())" centerLabel="Total Downtime" legend="none" [size]="190" [thickness]="32" [showPercent]="false" />
+        <div class="table-scroll grow">
+          <table class="tbl tbl-compact">
+            <thead><tr><th>Cause</th><th class="num">Downtime (h)</th><th class="num">Share</th></tr></thead>
+            <tbody>
+              @for (c of byCause(); track c.name) {
+                <tr>
+                  <td><span class="sw" [style.background]="c.color"></span>{{ c.name }}</td>
+                  <td class="num">{{ hours(c.hours) }}</td>
+                  <td class="num">{{ c.share.toFixed(1) }}%</td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </mk-card>
+  </div>
+
+  <div class="row" style="grid-template-columns: minmax(0, 1.25fr) minmax(0, 0.75fr)">
+    <mk-card [title]="viewAll() ? 'All Downtime Events' : 'Recent Downtime Events'" [icon]="icons.ListChecks" [note]="viewAll() ? '(' + visibleEvents().length + ')' : ''">
+      <div card-actions class="inline">
+        @if (viewAll()) {
+          <div class="search search--sm">
+            <lucide-icon [img]="icons.Search" [size]="15" />
+            <input type="search" placeholder="Search event, asset, cause…" [ngModel]="search()" (ngModelChange)="search.set($event)" aria-label="Search events" />
+          </div>
+        }
+        <button type="button" class="link inline" (click)="viewAll.set(!viewAll()); search.set('')">
+          {{ viewAll() ? 'Show Recent' : 'View All' }} <lucide-icon [img]="icons.ArrowRight" [size]="15" />
+        </button>
+      </div>
+      <div class="table-scroll" [class.events-scroll]="viewAll()">
+        <table class="tbl tbl-compact">
+          <thead>
+            <tr><th>Event ID</th><th>Asset / Equipment</th><th>Start Time</th><th>End Time</th><th class="num">Duration</th><th>Cause</th><th>Status</th></tr>
+          </thead>
+          <tbody>
+            @for (e of visibleEvents(); track e.id) {
+              <tr>
+                <td class="nowrap">{{ e.id }}</td>
+                <td class="nowrap">{{ e.asset }}</td>
+                <td class="nowrap">{{ dateTime(e.start) }}</td>
+                <td class="nowrap">{{ dateTime(e.end) }}</td>
+                <td class="num">{{ duration(e).toFixed(2) }} h</td>
+                <td class="nowrap">{{ e.cause }}</td>
+                <td><span class="pill" [class]="'pill pill--' + toneOf(e.status)">{{ e.status }}</span></td>
+              </tr>
+            } @empty {
+              <tr><td colspan="7" class="empty">No downtime events match.</td></tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    </mk-card>
+
+    <mk-card title="Asset Availability (Uptime)" [icon]="icons.Building2" [note]="'Target ' + settings().availabilityTarget + '%'">
+      <div class="avail">
+        @for (a of availability(); track a.name) {
+          <div class="avail-row">
+            <lucide-icon class="t-accent" [img]="assetIcons[a.icon]" [size]="18" />
+            <span>{{ a.name }}</span>
+            <!-- Bar spans 90–100% so the small differences are visible; the tick marks the target -->
+            <div class="avail-track" [title]="a.value + '%'">
+              <span [class.below]="!a.onTarget" [style.width.%]="(a.value - 90) * 10"></span>
+              <i [style.left.%]="(settings().availabilityTarget - 90) * 10"></i>
+            </div>
+            <b [class.t-warn]="!a.onTarget">{{ a.value.toFixed(1) }}%</b>
+          </div>
+        }
+      </div>
+    </mk-card>
+  </div>
+
+  <div class="row" style="grid-template-columns: minmax(0, 0.95fr) minmax(0, 1.05fr)">
+    <mk-card title="Key KPIs" [icon]="icons.ChartNoAxesColumn">
+      <div class="kk">
+        <div class="kk-tile kk--purple">
+          <lucide-icon [img]="icons.Wrench" [size]="28" />
+          <div><span>MTTR</span><strong>{{ reliability.mttr }} h</strong><em class="t-good">({{ reliability.mttrDelta }})</em></div>
+        </div>
+        <div class="kk-tile kk--green">
+          <lucide-icon [img]="icons.Clock" [size]="28" />
+          <div><span>MTBF</span><strong>{{ reliability.mtbf }} h</strong><em class="t-good">({{ reliability.mtbfDelta }})</em></div>
+        </div>
+        <div class="kk-tile kk--blue">
+          <lucide-icon [img]="icons.ShieldCheck" [size]="28" />
+          <div><span>Availability</span><strong>{{ reliability.uptime }}%</strong><em class="t-good">({{ reliability.uptimeDelta }})</em></div>
+        </div>
+      </div>
+    </mk-card>
+
+    <mk-card title="Downtime Insights" [icon]="icons.Target">
+      <div class="insight-box"><mk-insights [items]="insights()" /></div>
+    </mk-card>
+  </div>
+</div>
+
+@if (logOpen()) {
+  <div class="backdrop" (click)="logOpen.set(false)"></div>
+  <aside class="drawer drawer--sm" role="dialog" aria-label="Log downtime">
+    <div class="drawer-head">
+      <lucide-icon class="t-accent" [img]="icons.Timer" [size]="20" />
+      <h2 class="grow">Log Downtime</h2>
+      <button type="button" class="icon-btn" (click)="logOpen.set(false)" aria-label="Close"><lucide-icon [img]="icons.X" [size]="18" /></button>
+    </div>
+    <div class="drawer-body">
+      <label class="field">
+        <span class="field-label">Asset / Equipment <span class="req">*</span></span>
+        <select class="control" [(ngModel)]="log.asset" [class.invalid]="!!logErrors.asset">
+          <option value="">Select asset</option>
+          @for (a of assets; track a) { <option [value]="a">{{ a }}</option> }
+        </select>
+        @if (logErrors.asset) { <span class="field-error">{{ logErrors.asset }}</span> }
+      </label>
+      <div class="form-grid">
+        <label class="field">
+          <span class="field-label">Start Time <span class="req">*</span></span>
+          <input class="control" type="datetime-local" [(ngModel)]="log.start" [class.invalid]="!!logErrors.start" />
+          @if (logErrors.start) { <span class="field-error">{{ logErrors.start }}</span> }
+        </label>
+        <label class="field">
+          <span class="field-label">End Time <span class="req">*</span></span>
+          <input class="control" type="datetime-local" [(ngModel)]="log.end" [class.invalid]="!!logErrors.end" />
+          @if (logErrors.end) { <span class="field-error">{{ logErrors.end }}</span> }
+        </label>
+      </div>
+      <label class="field">
+        <span class="field-label">Cause <span class="req">*</span></span>
+        <select class="control" [(ngModel)]="log.cause" [class.invalid]="!!logErrors.cause">
+          <option value="">Select cause</option>
+          @for (c of causes; track c.name) { <option [value]="c.name">{{ c.name }}</option> }
+        </select>
+        @if (logErrors.cause) { <span class="field-error">{{ logErrors.cause }}</span> }
+      </label>
+      <div class="note">
+        <lucide-icon [img]="icons.Clock" [size]="16" />
+        <span>Duration: <b>{{ logDuration !== null ? logDuration.toFixed(2) + ' h' : '–' }}</b> (computed from start and end time)</span>
+      </div>
+    </div>
+    <div class="drawer-foot">
+      <button type="button" class="btn btn-outline" (click)="logOpen.set(false)">Cancel</button>
+      <button type="button" class="btn btn-primary" (click)="saveLog()">Log Downtime</button>
+    </div>
+  </aside>
+}
+
+@if (settingsOpen()) {
+  <div class="backdrop" (click)="settingsOpen.set(false)"></div>
+  <aside class="drawer drawer--sm" role="dialog" aria-label="Downtime settings">
+    <div class="drawer-head">
+      <lucide-icon class="t-accent" [img]="icons.Settings" [size]="20" />
+      <h2 class="grow">Settings</h2>
+      <button type="button" class="icon-btn" (click)="settingsOpen.set(false)" aria-label="Close"><lucide-icon [img]="icons.X" [size]="18" /></button>
+    </div>
+    <div class="drawer-body">
+      <label class="field">
+        <span class="field-label">Hours precision</span>
+        <select class="control" [(ngModel)]="settingsDraft.hourDecimals">
+          <option [ngValue]="1">1 decimal (42.6 h)</option>
+          <option [ngValue]="2">2 decimals (42.62 h)</option>
+        </select>
+      </label>
+      <label class="field">
+        <span class="field-label">Availability target (%) <span class="req">*</span></span>
+        <input class="control" type="number" min="1" max="100" step="0.1" [(ngModel)]="settingsDraft.availabilityTarget" [class.invalid]="!!settingsError" />
+        @if (settingsError) { <span class="field-error">{{ settingsError }}</span> }
+        <span class="field-hint">Asset types below the target are flagged amber.</span>
+      </label>
+    </div>
+    <div class="drawer-foot">
+      <button type="button" class="btn btn-outline" (click)="resetSettings()">Reset</button>
+      <button type="button" class="btn btn-outline" (click)="settingsOpen.set(false)">Cancel</button>
+      <button type="button" class="btn btn-primary" (click)="saveSettings()">Save</button>
+    </div>
+  </aside>
+}
+
+<mk-toast />

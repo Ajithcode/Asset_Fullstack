@@ -1,0 +1,56 @@
+.filters { margin-top: -4px; }
+.chk { width: 34px; }
+
+/* Meter details: photo | key values | status + used for */
+.details { display: grid; grid-template-columns: auto minmax(0, 1fr) minmax(180px, 0.8fr); gap: 16px; align-items: start; }
+.details .thumb { align-self: center; }
+.details .kvs { gap: 10px 22px; }
+.side { display: flex; flex-direction: column; align-items: flex-start; gap: 12px; }
+.status-lg { padding: 6px 14px; font-size: 14px; }
+.used-for { align-self: stretch; padding: 10px 12px; border: 1px solid var(--mp-border); border-radius: 10px; background: var(--mp-bg-soft); }
+.used-head { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; font-size: 13.5px; font-weight: 800; color: var(--mp-ink); }
+.used-head lucide-icon { color: var(--mp-accent); }
+.used-for .checks { font-size: 13px; }
+
+.add-reading { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--mp-border); }
+.add-reading .input-suffix { width: 200px; }
+.add-reading .control { height: 36px; }
+.add-reading .date { width: 160px; }
+.add-reading .field-error { flex-basis: 100%; }
+
+/* Usage tiles under the chart */
+.usage { margin-top: 10px; }
+.usage-tile { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border: 1px solid var(--mp-border); border-radius: 10px; background: var(--mp-bg-soft); min-width: 0; }
+.usage-tile > lucide-icon { color: var(--mp-accent); flex: 0 0 auto; }
+.usage-tile > div { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.usage-tile strong { font-size: 18px; font-weight: 800; }
+.usage-tile > strong { margin-left: auto; }
+
+.task { display: inline-flex; align-items: center; gap: 10px; font-weight: 600; }
+.used-options { display: flex; flex-wrap: wrap; gap: 10px 18px; }
+
+@media (max-width: 760px) {
+  .details { grid-template-columns: minmax(0, 1fr); }
+  .usage { grid-template-columns: minmax(0, 1fr); }
+}
+
+/*
+ * Layout follows the space the page really has (the sidebar takes ~270px): Meter List and Meter Details go full
+ * width, one under the other, when side by side would squeeze them.
+ */
+.mk { container: mm / inline-size; }
+@container mm (max-width: 1320px) {
+  .mm-top { grid-template-columns: minmax(0, 1fr) !important; }
+}
+
+/* Meter Details card: picture + details on top, Status and "Used For" underneath when the card is narrow */
+.mm-top > section:last-child { container: md / inline-size; }
+@container md (max-width: 760px) {
+  .details { grid-template-columns: auto minmax(0, 1fr); }
+  .side { grid-column: 1 / -1; flex-direction: row; flex-wrap: wrap; align-items: flex-start; }
+  .side .used-for { flex: 1 1 260px; }
+}
+@container md (max-width: 460px) {
+  .details { grid-template-columns: minmax(0, 1fr); }
+  .details .thumb { justify-self: start; }
+}

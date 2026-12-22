@@ -1,0 +1,37 @@
+.card-head .filters { flex: 1 1 560px; justify-content: flex-end; margin-bottom: 0; }
+.card-head .filters .search { flex: 0 1 300px; min-width: 200px; }
+.card-head .filters .select-sm { min-width: 140px; }
+
+.bulk { align-items: center; margin-bottom: 10px; }
+
+.actions { width: 120px; white-space: nowrap; }
+
+/* Expiry date chips, coloured by expiry period */
+.date-chip { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 6px; font-size: 12.5px; font-weight: 700; white-space: nowrap; }
+.dc--expired { background: #fde8e8; color: #b91c1c; }
+.dc--soon { background: #fff4dc; color: #92400e; }
+.dc--mid { background: #ede7ff; color: #5b21b6; }
+.dc--valid { background: #e6f7ec; color: #15803d; }
+.dc--closed { background: #f0eff4; color: #6b6880; text-decoration: line-through; }
+
+/* Status pills */
+.st { display: inline-block; padding: 4px 12px; border-radius: 6px; font-size: 12.5px; font-weight: 700; white-space: nowrap; }
+.st--expired { background: #fde0e0; color: #dc2626; }
+.st--soon { background: #fdeeb5; color: #92400e; }
+.st--mid { background: #e7defe; color: #5b21b6; }
+.st--valid { background: #d9f5e2; color: #15803d; }
+.st--closed { background: #f0eff4; color: #6b6880; }
+
+/* Expiry alerts */
+.alerts { display: flex; flex-direction: column; gap: 10px; margin: 0; padding: 0; list-style: none; }
+.alert { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-radius: 8px; font-size: 13.5px; font-weight: 600; color: var(--mp-ink); }
+.alert--red { background: #fdecec; } .alert--red lucide-icon { color: #dc2626; }
+.alert--amber { background: #fff6e2; } .alert--amber lucide-icon { color: #d97706; }
+.alert--purple { background: #f1ecff; } .alert--purple lucide-icon { color: #6d28d9; }
+.alert--green { background: #e8f8ee; }
+.alert .btn { flex: 0 0 auto; min-width: 70px; }
+.thresholds { margin: 12px 0 0; }
+
+@media (max-width: 760px) {
+  .card-head .filters .search, .card-head .filters .select-sm { flex: 1 1 100%; }
+}

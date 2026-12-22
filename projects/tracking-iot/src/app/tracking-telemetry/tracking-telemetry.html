@@ -11,7 +11,7 @@
       <select class="control" [(ngModel)]="site" (ngModelChange)="setSite()" aria-label="Site"><option value="">All Sites</option><option *ngFor="let s of sites" [value]="s.id">{{ s.name }}</option></select></label>
     <label class="ic-sel"><lucide-icon [img]="icons.Calendar" [size]="16"></lucide-icon>
       <select class="control" [ngModel]="range" (ngModelChange)="setRange($event)" aria-label="Time range"><option *ngFor="let r of ranges" [value]="r.key">{{ r.label }}</option></select></label>
-    <button type="button" class="btn btn-primary" (click)="exportData()" [disabled]="!data"><lucide-icon [img]="icons.Download" [size]="16"></lucide-icon>Export</button>
+    <app-export-menu [source]="exportRequest" [disabled]="!data" />
   </header>
 
   <!-- secondary filters -->
@@ -63,20 +63,24 @@
     <!-- Floor plan map -->
     <section class="card map-card" aria-label="Floor plan map">
       <app-floor-plan-map *ngIf="mapFloorId" [imageUrl]="mapImage" [fallbackUrl]="mapFallback" [zones]="planZones" [plots]="planPlots" [feed]="feed"
-        [showLabels]="showLabels" [showAssets]="showAssetsLayer" [showDevices]="showDevicesLayer" [highlight]="highlight" [note]="mapNote"></app-floor-plan-map>
+        [showLabels]="showLabels" [showAssets]="showAssetsLayer" [showDevices]="showDevicesLayer" [highlight]="highlight" [note]="mapNote" [zoneAssetLabels]="zoneCounts"></app-floor-plan-map>
       <p *ngIf="!mapFloorId" class="map-empty muted">{{ mapNote || 'Loading floor plans…' }}</p>
       <div class="mo mo-top">
         <select class="control control-sm" [ngModel]="mapFloorId" (ngModelChange)="setFloor($event)" aria-label="Floor"><option value="" disabled>Select floor</option><option *ngFor="let f of floors" [value]="f.id">{{ f.label }}</option></select>
       </div>
-      <div class="mo mo-layers" role="group" aria-label="Map layers">
-        <label><input type="checkbox" [(ngModel)]="showDevicesLayer" />Gateways</label>
-        <label><input type="checkbox" [(ngModel)]="showAssetsLayer" />Plotted assets</label>
-        <label><input type="checkbox" [(ngModel)]="showLabels" />Labels</label>
-      </div>
-      <div class="mo mo-legend" aria-label="Legend">
-        <span><i class="lg lg--gw"></i>Gateway</span>
-        <span><i class="lg lg--sel"></i>Hearing selected asset</span>
-        <span><i class="lg lg--count">N</i>Assets heard (live)</span>
+      <div class="mo mo-legend" [class.mo-legend--fs]="fullscreen" aria-label="Legend">
+        <button *ngIf="fullscreen" type="button" class="lg-toggle" (click)="legendOpen = !legendOpen" [attr.aria-expanded]="legendOpen">Legend</button>
+        <ng-container *ngIf="!fullscreen || legendOpen">
+          <span class="lg-layers" role="group" aria-label="Map layers">
+            <label><input type="checkbox" [(ngModel)]="showDevicesLayer" />Gateways</label>
+            <label><input type="checkbox" [(ngModel)]="showAssetsLayer" />Plotted assets</label>
+            <label><input type="checkbox" [(ngModel)]="showLabels" />Labels</label>
+          </span>
+          <app-map-opacity></app-map-opacity>
+          <span><i class="lg lg--gw"></i>Gateway</span>
+          <span><i class="lg lg--sel"></i>Hearing selected asset</span>
+          <span><i class="lg lg--count">N</i>Assets heard (live)</span>
+        </ng-container>
       </div>
     </section>
 

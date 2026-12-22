@@ -1,0 +1,380 @@
+<div class="mk">
+  <mk-page-head [crumbs]="crumbs" title="Certification" [icon]="icons.Award"
+    subtitle="Manage asset, facility and operational certifications, track validity and ensure timely renewals.">
+    <button type="button" class="btn btn-primary" (click)="openCreate()"><lucide-icon [img]="icons.Plus" [size]="18" />Add Certification</button>
+    <button type="button" class="btn btn-accent-outline" (click)="importFile.click()"><lucide-icon [img]="icons.Import" [size]="18" />Import</button>
+    <input #importFile type="file" accept=".csv,.xlsx" hidden (change)="onImport(importFile)" />
+    <button type="button" class="btn btn-accent-outline" (click)="export()"><lucide-icon [img]="icons.Download" [size]="18" />Export</button>
+    <button type="button" class="btn btn-accent-outline" (click)="openSettings()"><lucide-icon [img]="icons.Settings" [size]="18" />Settings</button>
+  </mk-page-head>
+
+  <ac-cm1-kpis [items]="kpis()" />
+
+  <div class="cm-grid">
+    <div class="cm-list">
+      <ac-cm1-tabs [tabs]="mainTabs" [active]="tab()" (activeChange)="setTab($event)" />
+      <section class="card">
+        <div class="toolbar">
+          <div class="search">
+            <input type="search" placeholder="Search by certificate no., name or asset..." [ngModel]="search()" (ngModelChange)="setFilter(search, $event)" aria-label="Search certifications" />
+            <lucide-icon [img]="icons.Search" [size]="18" />
+          </div>
+          <select class="select-sm" aria-label="Type" [ngModel]="type()" (ngModelChange)="setFilter(type, $event)">
+            <option value="All">Type: All</option>
+            @for (t of types; track t) { <option [value]="t">{{ t }}</option> }
+          </select>
+          <select class="select-sm" aria-label="Status" [ngModel]="status()" (ngModelChange)="setFilter(status, $event)">
+            <option value="All">Status: All</option>
+            @for (s of statuses; track s) { <option [value]="s">{{ s }}</option> }
+          </select>
+          <select class="select-sm" aria-label="Site / Location" [ngModel]="site()" (ngModelChange)="setFilter(site, $event)">
+            <option value="All">Site/Location: All</option>
+            @for (s of sites; track s) { <option [value]="s">{{ s }}</option> }
+          </select>
+        </div>
+
+        @switch (tab()) {
+          @case ('certifications') {
+            <div class="table-scroll">
+              <table class="tbl">
+                <thead>
+                  <tr>
+                    <th class="chk"><input type="checkbox" aria-label="Select all" [checked]="allChecked()" (change)="toggleAll($any($event.target).checked)" /></th>
+                    <th>#</th><th>Certificate Name</th><th class="center">Type</th><th>Issuing Body</th><th>Asset / Scope</th><th>Valid Until</th><th class="center">Status</th><th>Action</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  @for (c of paged(); track c.id; let i = $index) {
+                    <tr class="clickable" [class.selected]="c.id === selected().id" (click)="select(c)">
+                      <td class="chk" (click)="$event.stopPropagation()"><input type="checkbox" [attr.aria-label]="'Select ' + c.name" [checked]="checked().has(c.id)" (change)="toggleCheck(c.id, $any($event.target).checked)" /></td>
+                      <td class="idx">{{ (page() - 1) * size() + i + 1 }}</td>
+                      <td><span class="name-cell cert-name"><ac-cm1-logo [spec]="issuerLogo(c.issuer)" [size]="36" /><span>{{ c.name }}</span></span></td>
+                      <td class="center"><span [class]="'cat cat--' + typeTone(c.type)">{{ c.type }}</span></td>
+                      <td class="nowrap">{{ c.issuer }}</td>
+                      <td class="scope">{{ c.scope }}</td>
+                      <td class="nowrap">{{ isoLabel(c.validUntil) }}</td>
+                      <td class="center"><ac-cm1-status [value]="c.status" /></td>
+                      <td class="menu-cell" (click)="$event.stopPropagation()">
+                        <span class="actions">
+                          <button type="button" class="icon-btn" [attr.aria-label]="'Edit ' + c.name" (click)="openEdit(c)"><lucide-icon [img]="icons.Pencil" [size]="17" /></button>
+                          <button type="button" class="icon-btn" aria-label="More actions" (click)="menuId.set(menuId() === c.id ? null : c.id)"><lucide-icon [img]="icons.EllipsisVertical" [size]="17" /></button>
+                        </span>
+                        @if (menuId() === c.id) {
+                          <div class="menu">
+                            <button type="button" (click)="select(c, 'overview')">View details</button>
+                            <button type="button" (click)="select(c); downloadCert(c)">Download certificate</button>
+                            @if (c.status !== 'Under Renewal') { <button type="button" (click)="startRenewal(c)">Start renewal</button> }
+                            @else { <button type="button" (click)="completeRenewal(c)">Complete renewal</button> }
+                            <button type="button" (click)="select(c, 'renewal')">Renewal & history</button>
+                            <button type="button" class="c-bad" (click)="remove(c)">Delete</button>
+                          </div>
+                        }
+                      </td>
+                    </tr>
+                  } @empty {
+                    <tr><td colspan="9" class="empty">No certifications match the filters.</td></tr>
+                  }
+                </tbody>
+              </table>
+            </div>
+            <ac-cm1-pager [total]="filtered().length" [(page)]="page" [(size)]="size" />
+          }
+          @case ('bodies') {
+            <div class="grp-grid">
+              @for (b of bodyCards(); track b.name) {
+                <button type="button" class="grp" (click)="filterBy('issuer', b.name)">
+                  <span class="inline"><ac-cm1-logo [spec]="issuerLogo(b.name)" [size]="34" /><strong>{{ b.name }}</strong></span>
+                  <span class="big">{{ b.total }} <small class="muted">certificates</small></span>
+                  <span class="mini-pills">
+                    <span class="hl hl--green">{{ b.valid }} valid</span>
+                    @if (b.expiring) { <span class="hl hl--amber">{{ b.expiring }} due</span> }
+                    @if (b.expired) { <span class="hl hl--red">{{ b.expired }} expired</span> }
+                  </span>
+                </button>
+              }
+            </div>
+          }
+          @case ('types') {
+            <div class="grp-grid">
+              @for (t of typeCards(); track t.name) {
+                <button type="button" class="grp" (click)="filterBy('type', t.name)">
+                  <span [class]="'cat cat--' + typeTone(t.name)">{{ t.name }}</span>
+                  <span class="big">{{ t.total }} <small class="muted">certificates</small></span>
+                  <span class="mini-pills">
+                    <span class="hl hl--green">{{ t.valid }} valid</span>
+                    @if (t.expiring) { <span class="hl hl--amber">{{ t.expiring }} due</span> }
+                    @if (t.expired) { <span class="hl hl--red">{{ t.expired }} expired</span> }
+                  </span>
+                </button>
+              }
+            </div>
+          }
+          @case ('calendar') {
+            <div class="cal">
+              @for (m of calendar(); track m.label; let first = $first) {
+                <div class="cal-month" [class.cal-overdue]="first">
+                  <h4>{{ m.label }} <span class="muted">({{ m.items.length }})</span></h4>
+                  <ul>
+                    @for (c of m.items.slice(0, 4); track c.id) {
+                      <li (click)="select(c, 'renewal')" [title]="c.name + ' – ' + c.scope"><b>{{ isoLabel(c.validUntil).slice(0, 6) }}</b> · {{ c.name }}</li>
+                    } @empty {
+                      <li class="empty-m">No renewals</li>
+                    }
+                    @if (m.items.length > 4) { <li class="empty-m">+{{ m.items.length - 4 }} more</li> }
+                  </ul>
+                </div>
+              }
+            </div>
+          }
+        }
+      </section>
+    </div>
+
+    <section class="card dp">
+      @if (selected(); as c) {
+        <div class="dp-head">
+          <ac-cm1-logo [spec]="issuerLogo(c.issuer)" [size]="66" />
+          <div class="grow">
+            <h2 class="cert-title">{{ c.name }}</h2>
+            <p>{{ c.subtitle }}</p>
+          </div>
+          <ac-cm1-status [value]="c.status" [large]="true" />
+          <div class="menu-cell">
+            <button type="button" class="icon-btn" aria-label="Certificate actions" (click)="headMenu.set(!headMenu())"><lucide-icon [img]="icons.EllipsisVertical" [size]="20" /></button>
+            @if (headMenu()) {
+              <div class="menu">
+                <button type="button" (click)="openEdit(c)">Edit certificate</button>
+                @if (c.status !== 'Under Renewal') { <button type="button" (click)="startRenewal(c)">Start renewal</button> }
+                @else { <button type="button" (click)="completeRenewal(c)">Complete renewal</button> }
+                @for (s of statuses; track s) {
+                  @if (s !== c.status) { <button type="button" (click)="setStatus(c, s)">Mark {{ s }}</button> }
+                }
+                <button type="button" class="c-bad" (click)="remove(c)">Delete</button>
+              </div>
+            }
+          </div>
+        </div>
+
+        <ac-cm1-tabs variant="inner" [tabs]="detailTabs()" [(active)]="detailTab" />
+
+        <div class="dp-body">
+          @switch (detailTab()) {
+            @case ('overview') {
+              <div class="dp-2">
+                <div class="box">
+                  <h3 class="box-title"><span><lucide-icon [img]="icons.BadgePlus" [size]="20" />Certification Details</span></h3>
+                  <dl class="kvc">
+                    <dt>Certificate No.</dt><span class="sep">:</span><dd>{{ c.certNo }}</dd>
+                    <dt>Type</dt><span class="sep">:</span><dd>{{ c.type }}</dd>
+                    <dt>Issuing Body</dt><span class="sep">:</span><dd>{{ c.issuer }}</dd>
+                    <dt>Scope</dt><span class="sep">:</span><dd>{{ c.subtitle ? c.scope + ' – ' + c.subtitle : c.scope }}</dd>
+                    <dt>Site / Location</dt><span class="sep">:</span><dd>{{ c.site }}</dd>
+                    <dt>Owner</dt><span class="sep">:</span><dd>{{ c.owner }}</dd>
+                  </dl>
+                </div>
+                <div class="box">
+                  <h3 class="box-title">Certificate Document</h3>
+                  <div class="doc-wrap">
+                    <button type="button" class="cert-thumb" aria-label="View certificate" (click)="modal.set('view')">
+                      <ac-cm1-logo [spec]="issuerLogo(c.issuer)" [size]="30" />
+                      <b>{{ c.name }}</b>
+                      <small>CERTIFICATE</small>
+                      <i></i><i></i><i class="short"></i>
+                      <span class="ct-foot"><em>Signature</em><span class="qr"></span></span>
+                    </button>
+                    <div class="doc-actions">
+                      <button type="button" class="btn btn-sm btn-outline" (click)="modal.set('view')"><lucide-icon [img]="icons.Eye" [size]="16" />View</button>
+                      <button type="button" class="btn btn-sm btn-outline" (click)="downloadCert(c)"><lucide-icon [img]="icons.Download" [size]="16" />Download</button>
+                      <button type="button" class="btn btn-sm btn-outline" (click)="replaceFile.click()"><lucide-icon [img]="icons.Replace" [size]="16" />Replace</button>
+                      <input #replaceFile type="file" accept=".pdf,.png,.jpg" hidden (change)="replaceDoc(c, replaceFile)" />
+                    </div>
+                  </div>
+                </div>
+              </div>
+              <div class="dp-2 dp-2--even">
+                <div class="box">
+                  <h3 class="box-title"><span><lucide-icon [img]="icons.CalendarCheck" [size]="20" />Validity & Renewal</span></h3>
+                  <dl class="kvc kvc--tall">
+                    <dt>Issue Date</dt><span class="sep">:</span><dd>{{ isoLabel(c.issueDate) }}</dd>
+                    <dt>Valid Until</dt><span class="sep">:</span><dd>{{ isoLabel(c.validUntil) }}</dd>
+                    <dt>Days Remaining</dt><span class="sep">:</span>
+                    <dd><span [class]="'hl hl--' + (daysLeft() < 0 ? 'red' : daysLeft() <= settings().expiringWindow ? 'amber' : 'green')">{{ daysLeft() < 0 ? 'Expired ' + (0 - daysLeft()) + ' days ago' : daysLeft() + ' Days' }}</span></dd>
+                    <dt>Renewal Status</dt><span class="sep">:</span>
+                    <dd><span [class]="'hl hl--' + (c.renewal === 'Completed' ? 'green' : c.renewal === 'Not Started' ? 'grey' : 'amber')">{{ c.renewal }}</span></dd>
+                  </dl>
+                </div>
+                <div class="box">
+                  <h3 class="box-title"><span><lucide-icon [img]="icons.ShieldCheck" [size]="20" />Compliance Status</span></h3>
+                  <ul class="checks">
+                    @for (k of checks(); track k.label) {
+                      <li><lucide-icon [class]="k.ok ? 'tick' : 'cross'" [img]="k.ok ? icons.CircleCheck : icons.CircleX" [size]="17" />{{ k.label }}</li>
+                    }
+                  </ul>
+                </div>
+              </div>
+            }
+            @case ('assets') {
+              <div class="sec-head"><h3>Linked assets</h3><span class="muted">Showing {{ assetSample().length }} of {{ c.linkedAssets }}</span></div>
+              <table class="mini-tbl">
+                <thead><tr><th>Asset ID</th><th>Asset</th><th>Site</th><th>Covered</th></tr></thead>
+                <tbody>
+                  @for (a of assetSample(); track a.id) {
+                    <tr><td>{{ a.id }}</td><td>{{ a.name }}</td><td>{{ a.site }}</td><td><ac-cm1-status [value]="a.covered ? 'Valid' : 'Pending'" [icon]="a.covered" /></td></tr>
+                  } @empty {
+                    <tr><td colspan="4" class="empty">No assets linked yet.</td></tr>
+                  }
+                </tbody>
+              </table>
+            }
+            @case ('documents') {
+              <div class="sec-head">
+                <h3>Documents</h3>
+                <button type="button" class="btn btn-sm btn-accent-outline" (click)="docFile.click()"><lucide-icon [img]="icons.Replace" [size]="14" />Upload / Replace</button>
+                <input #docFile type="file" hidden (change)="replaceDoc(c, docFile)" />
+              </div>
+              <ul class="doc-list">
+                @for (d of documentList(); track $index) {
+                  <li>
+                    <lucide-icon [img]="icons.FileText" [size]="20" />
+                    <span class="grow"><strong>{{ d.name }}</strong><span class="cell-sub">Uploaded {{ d.updated }}</span></span>
+                    <button type="button" class="icon-btn" [attr.aria-label]="'Download ' + d.name" (click)="downloadCert(c)"><lucide-icon [img]="icons.Download" [size]="16" /></button>
+                  </li>
+                } @empty {
+                  <li class="muted">No documents uploaded.</li>
+                }
+              </ul>
+            }
+            @case ('renewal') {
+              <div class="box box--soft">
+                <h3 class="box-title">Renewal</h3>
+                <div class="renew-row">
+                  <span>Valid until <b>{{ isoLabel(c.validUntil) }}</b> ({{ daysLeft() }} days)</span>
+                  <label class="inline">Renewal status
+                    <select class="select-sm" [ngModel]="c.renewal" (ngModelChange)="setRenewal(c, $event)">
+                      @for (r of renewalStatuses; track r) { <option [value]="r">{{ r }}</option> }
+                    </select>
+                  </label>
+                </div>
+                <div class="form-actions-row">
+                  @if (c.status !== 'Under Renewal') {
+                    <button type="button" class="btn btn-sm btn-accent-outline" (click)="startRenewal(c)"><lucide-icon [img]="icons.RefreshCw" [size]="14" />Start Renewal</button>
+                  }
+                  <button type="button" class="btn btn-sm btn-primary" (click)="completeRenewal(c)"><lucide-icon [img]="icons.CircleCheck" [size]="14" />Complete Renewal</button>
+                </div>
+              </div>
+              <div class="box">
+                <h3 class="box-title">History</h3>
+                <ol class="vtl">
+                  @for (h of selectedHistory(); track $index) {
+                    <li class="done">
+                      <span class="vtl-dot"></span>
+                      <span><b>{{ h.text }}</b><span class="cell-sub">{{ h.at }} · {{ h.by }}</span></span>
+                    </li>
+                  }
+                </ol>
+              </div>
+            }
+          }
+        </div>
+      } @else {
+        <p class="empty">Select a certification to see its details.</p>
+      }
+    </section>
+  </div>
+</div>
+
+@switch (modal()) {
+  @case ('cert') {
+    <ac-cm1-modal [title]="editingId() ? 'Edit Certification' : 'Add Certification'" [saveLabel]="editingId() ? 'Save Changes' : 'Add Certification'" (close)="modal.set(null)" (save)="save()">
+      <div class="form-grid">
+        <label class="field">
+          <span class="field-label">Certificate No. <span class="req">*</span></span>
+          <input class="control" [class.invalid]="invalid(form.certNo)" [(ngModel)]="form.certNo" placeholder="e.g. QMS-9001-77421" />
+          @if (invalid(form.certNo)) { <span class="field-error">Certificate number is required</span> }
+        </label>
+        <label class="field">
+          <span class="field-label">Type <span class="req">*</span></span>
+          <select class="control" [class.invalid]="invalid(form.type)" [(ngModel)]="form.type">
+            <option value="">Select type</option>
+            @for (t of types; track t) { <option [value]="t">{{ t }}</option> }
+          </select>
+          @if (invalid(form.type)) { <span class="field-error">Type is required</span> }
+        </label>
+        <label class="field span-2">
+          <span class="field-label">Certificate Name <span class="req">*</span></span>
+          <input class="control" [class.invalid]="invalid(form.name)" [(ngModel)]="form.name" />
+          @if (invalid(form.name)) { <span class="field-error">Name is required</span> }
+        </label>
+        <label class="field span-2">
+          <span class="field-label">Description</span>
+          <input class="control" [(ngModel)]="form.subtitle" placeholder="e.g. Quality Management System Certification" />
+        </label>
+        <label class="field">
+          <span class="field-label">Issuing Body</span>
+          <select class="control" [(ngModel)]="form.issuer">@for (i of issuers; track i) { <option [value]="i">{{ i }}</option> }</select>
+        </label>
+        <label class="field">
+          <span class="field-label">Asset / Scope <span class="req">*</span></span>
+          <input class="control" [class.invalid]="invalid(form.scope)" [(ngModel)]="form.scope" />
+          @if (invalid(form.scope)) { <span class="field-error">Scope is required</span> }
+        </label>
+        <label class="field">
+          <span class="field-label">Site / Location</span>
+          <select class="control" [(ngModel)]="form.site">@for (s of sites; track s) { <option [value]="s">{{ s }}</option> }</select>
+        </label>
+        <label class="field">
+          <span class="field-label">Owner</span>
+          <select class="control" [(ngModel)]="form.owner">@for (o of owners; track o) { <option [value]="o">{{ o }}</option> }</select>
+        </label>
+        <label class="field">
+          <span class="field-label">Issue Date</span>
+          <input class="control" type="date" [(ngModel)]="form.issueDate" />
+        </label>
+        <label class="field">
+          <span class="field-label">Valid Until <span class="req">*</span></span>
+          <input class="control" type="date" [class.invalid]="invalid(form.validUntil) || datesInvalid()" [(ngModel)]="form.validUntil" />
+          @if (datesInvalid()) { <span class="field-error">Must be after the issue date</span> }
+        </label>
+      </div>
+    </ac-cm1-modal>
+  }
+  @case ('view') {
+    @if (selected(); as c) {
+      <ac-cm1-modal [title]="c.certNo" saveLabel="" width="min(520px, calc(100vw - 32px))" (close)="modal.set(null)">
+        <div class="cert-large">
+          <ac-cm1-logo [spec]="issuerLogo(c.issuer)" [size]="64" />
+          <h3>{{ c.name }}</h3>
+          <p class="cl-kind">CERTIFICATE</p>
+          <p>This is to certify that the management system / asset of <b>Asset360 Facilities</b> covering <b>{{ c.scope }}</b> at <b>{{ c.site }}</b>
+            has been assessed by <b>{{ c.issuer }}</b> and found to conform to the requirements of {{ c.name }}.</p>
+          <dl class="kvc">
+            <dt>Certificate No.</dt><span class="sep">:</span><dd>{{ c.certNo }}</dd>
+            <dt>Issue Date</dt><span class="sep">:</span><dd>{{ isoLabel(c.issueDate) }}</dd>
+            <dt>Valid Until</dt><span class="sep">:</span><dd>{{ isoLabel(c.validUntil) }}</dd>
+          </dl>
+        </div>
+      </ac-cm1-modal>
+    }
+  }
+  @case ('settings') {
+    <ac-cm1-modal title="Certification Settings" width="min(480px, calc(100vw - 32px))" (close)="modal.set(null)" (save)="saveSettings()">
+      <div class="settings-list">
+        <label class="field">
+          <span class="field-label">Mark certificates as expiring within</span>
+          <select class="control" [(ngModel)]="settingsForm.expiringWindow">
+            @for (d of [30, 60, 90, 120]; track d) { <option [ngValue]="d">{{ d }} days</option> }
+          </select>
+        </label>
+        <label class="field">
+          <span class="field-label">Send renewal reminder before expiry</span>
+          <select class="control" [(ngModel)]="settingsForm.reminderDays">
+            @for (d of [30, 60, 90]; track d) { <option [ngValue]="d">{{ d }} days</option> }
+          </select>
+        </label>
+        <label class="check"><input type="checkbox" [(ngModel)]="settingsForm.autoRenewalTask" />Create a renewal task automatically</label>
+      </div>
+    </ac-cm1-modal>
+  }
+}
+
+<mk-toast />

@@ -1,0 +1,229 @@
+<div class="mk">
+  <mk-page-head [crumbs]="crumbs" title="Meter Management" [icon]="Gauge"
+    subtitle="Manage asset meter readings (runtime, hours, cycles, distance, energy, etc.) to drive time- or usage-based maintenance.">
+    <button type="button" class="btn btn-primary" (click)="openDrawer()"><lucide-icon [img]="Plus" [size]="18" />Add Meter</button>
+    <button type="button" class="btn btn-accent-outline" (click)="importFile.click()"><lucide-icon [img]="Upload" [size]="18" />Import Readings</button>
+    <input #importFile type="file" accept=".csv,text/csv" hidden (change)="importReadings($event)" />
+    <button type="button" class="btn btn-accent-outline" (click)="exportCsv()"><lucide-icon [img]="Download" [size]="18" />Export</button>
+  </mk-page-head>
+
+  <mk-kpis [items]="kpis()" />
+
+  <div class="row mm-top" style="grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr)">
+    <!-- Meter list -->
+    <section class="card">
+      <div class="card-head"><h2 class="card-title"><lucide-icon [img]="Gauge" [size]="20" />Meter List</h2></div>
+      <div class="toolbar">
+        <label class="search">
+          <lucide-icon [img]="Search" [size]="16" />
+          <input type="search" placeholder="Search by asset, meter, type..." aria-label="Search meters" [ngModel]="query()" (ngModelChange)="query.set($event)" />
+        </label>
+        <button type="button" class="filter-btn" [class.on]="showFilters()" aria-label="Filters" (click)="showFilters.set(!showFilters())">
+          <lucide-icon [img]="Funnel" [size]="18" />
+        </button>
+      </div>
+      @if (showFilters()) {
+        <div class="toolbar filters">
+          <select class="select-sm" aria-label="Meter type" [ngModel]="typeFilter()" (ngModelChange)="typeFilter.set($event)">
+            <option value="">All types</option>
+            @for (t of types; track t.type) { <option [value]="t.type">{{ t.type }}</option> }
+          </select>
+          <select class="select-sm" aria-label="Status" [ngModel]="statusFilter()" (ngModelChange)="statusFilter.set($event)">
+            <option value="">All statuses</option>
+            @for (s of statuses; track s) { <option [value]="s">{{ s }}</option> }
+          </select>
+          <button type="button" class="link" (click)="typeFilter.set(''); statusFilter.set(''); query.set('')">Clear</button>
+        </div>
+      }
+      <div class="table-scroll">
+        <table class="tbl">
+          <thead>
+            <tr><th class="chk"></th><th>Asset</th><th>Meter Name</th><th>Type</th><th class="num">Last Reading</th><th>Status</th></tr>
+          </thead>
+          <tbody>
+            @for (m of filtered(); track m.asset) {
+              <tr class="clickable" [class.selected]="m.asset === selectedAsset()" (click)="select(m)">
+                <td class="chk"><input type="checkbox" [checked]="m.asset === selectedAsset()" [attr.aria-label]="'Select ' + m.asset" (click)="$event.stopPropagation(); select(m)" /></td>
+                <td><strong>{{ m.asset }}</strong></td>
+                <td>{{ m.meterName }}</td>
+                <td>{{ m.type }}</td>
+                <td class="num">{{ listReading(m) }}</td>
+                <td><span class="status" [class]="'status status--' + toneOf(m.status)"><lucide-icon [img]="CircleCheck" [size]="14" />{{ m.status }}</span></td>
+              </tr>
+            } @empty {
+              <tr><td colspan="6" class="empty">No meters match the search.</td></tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- Meter details -->
+    <section class="card">
+      @if (selected(); as m) {
+        <div class="card-head"><h2 class="card-title"><lucide-icon [img]="Package" [size]="20" />Meter Details – {{ m.asset }}</h2></div>
+        <div class="details">
+          <span class="thumb thumb--lg"><lucide-icon [img]="assetIcon(m)" [size]="56" /></span>
+          <dl class="kvs">
+            <dt>Asset</dt><dd class="t-accent"><strong>{{ m.asset }} – {{ m.assetName }}</strong></dd>
+            <dt>Meter Name</dt><dd>{{ m.meterName }}</dd>
+            <dt>Meter Type</dt><dd>{{ typeLabel(m) }}</dd>
+            <dt>Unit</dt><dd>{{ unit(m) }}</dd>
+            <dt>Current Reading</dt><dd>{{ reading(m) }}</dd>
+            <dt>Last Reading</dt><dd>{{ reading(m, m.lastReading) }} ({{ fmtDate(m.lastDate) }})</dd>
+          </dl>
+          <div class="side">
+            <span class="status status-lg" [class]="'status status-lg status--' + toneOf(m.status)"><lucide-icon [img]="CircleCheck" [size]="18" />{{ m.status }}</span>
+            <div class="used-for">
+              <div class="used-head"><lucide-icon [img]="Wrench" [size]="16" />Used For</div>
+              <ul class="checks">
+                @for (u of m.usedFor; track u) { <li><lucide-icon class="tick" [img]="CircleCheck" [size]="18" />{{ u }}</li> }
+              </ul>
+            </div>
+          </div>
+        </div>
+        <form class="add-reading" (ngSubmit)="addReading()">
+          <span class="field-label">Add Reading</span>
+          <div class="input-suffix">
+            <input class="control" type="number" name="reading" min="0" placeholder="New reading" aria-label="New reading"
+              [class.invalid]="readingError" [(ngModel)]="readingValue" />
+            <span>{{ unit(m) }}</span>
+          </div>
+          <input class="control date" type="date" name="readingDate" aria-label="Reading date" [max]="'2026-11-27'" [(ngModel)]="readingDate" />
+          <button type="submit" class="btn btn-primary btn-sm"><lucide-icon [img]="Plus" [size]="16" />Add</button>
+          @if (readingError) { <span class="field-error">{{ readingError }}</span> }
+        </form>
+      } @else {
+        <p class="empty">Select a meter in the list to see its details.</p>
+      }
+    </section>
+  </div>
+
+  <div class="row" style="grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr)">
+    <!-- Readings chart -->
+    <section class="card">
+      <div class="card-head">
+        <h2 class="card-title"><lucide-icon [img]="TrendingUp" [size]="20" />Meter Readings &amp; Consumption@if (selected(); as m) { <small>{{ m.asset }}</small> }</h2>
+        <select class="select-sm" aria-label="Period" [ngModel]="rangeDays()" (ngModelChange)="setRange($event)">
+          @for (r of ranges; track r.days) { <option [ngValue]="r.days">{{ r.label }}</option> }
+        </select>
+      </div>
+      @if (selected(); as m) {
+        <ra-cartesian-chart [labels]="chartLabels()" [series]="chartSeries()" [min]="chartScale().min" [max]="chartScale().max"
+          [format]="chartFormat" [yTitle]="m.meterName + ' (' + unit(m) + ')'" [height]="240" [legend]="false"
+          [ariaLabel]="m.meterName + ' readings'" />
+        <div class="tiles usage" style="--tiles: 3">
+          <div class="usage-tile">
+            <lucide-icon [img]="Gauge" [size]="26" />
+            <div><span class="tile-label">Total Usage</span><span class="cell-sub">({{ rangeDays() }} Days)</span></div>
+            <strong class="t-good">{{ num(totalUsage()) }} {{ unit(m) }}</strong>
+          </div>
+          <div class="usage-tile">
+            <lucide-icon [img]="TrendingUp" [size]="26" />
+            <div><span class="tile-label">Avg. Daily Usage</span><strong class="t-good">{{ num(avgDaily(), 1) }} {{ unit(m) }}/day</strong></div>
+          </div>
+          <div class="usage-tile">
+            <lucide-icon [img]="CalendarDays" [size]="26" />
+            <div>
+              <span class="tile-label">Projected Next PM</span>
+              @if (nextPm(); as pm) {
+                <strong class="t-good">{{ num(pm.due) }} {{ unit(m) }}</strong>
+                <span class="cell-sub">(≈ {{ pm.dueDate }})</span>
+              } @else { <strong>–</strong> }
+            </div>
+          </div>
+        </div>
+      }
+    </section>
+
+    <!-- Meter based tasks -->
+    <section class="card">
+      <div class="card-head"><h2 class="card-title"><lucide-icon [img]="CalendarDays" [size]="20" />Meter-based Maintenance Tasks</h2></div>
+      <div class="table-scroll">
+        <table class="tbl">
+          <thead><tr><th>Task</th><th>Trigger</th><th>Next Due</th><th>Status</th></tr></thead>
+          <tbody>
+            @if (selected(); as m) {
+              @for (t of selectedTasks(); track t.id) {
+                <tr>
+                  <td><span class="task"><lucide-icon class="t-accent" [img]="t.iconData" [size]="20" />{{ t.task }}</span></td>
+                  <td>Every {{ num(t.interval) }} {{ unit(m) }}</td>
+                  <td>{{ num(t.due) }} {{ unit(m) }}<span class="cell-sub">({{ t.dueDate }})</span></td>
+                  <td><span class="pill" [class]="'pill pill--' + (t.status === 'Scheduled' ? 'sky' : toneOf(t.status) === 'grey' ? 'purple' : toneOf(t.status))">{{ t.status }}</span></td>
+                </tr>
+              } @empty {
+                <tr><td colspan="4" class="empty">No meter-based tasks for this meter yet.</td></tr>
+              }
+            }
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </div>
+</div>
+
+@if (drawerOpen()) {
+  <div class="backdrop" (click)="closeDrawer()"></div>
+  <aside class="drawer" role="dialog" aria-label="Add meter">
+    <div class="drawer-head">
+      <h2 class="grow">Add Meter</h2>
+      <button type="button" class="icon-btn" aria-label="Close" (click)="closeDrawer()"><lucide-icon [img]="X" [size]="20" /></button>
+    </div>
+    <form class="drawer-body" id="meterForm" (ngSubmit)="saveMeter()">
+      <div class="form-grid">
+        <label class="field">
+          <span class="field-label">Asset ID <span class="req">*</span></span>
+          <input class="control" name="asset" placeholder="e.g. AST-0058" [class.invalid]="submitted && (!form.asset.trim() || assetTaken)" [(ngModel)]="form.asset" />
+          @if (submitted && !form.asset.trim()) { <span class="field-error">Asset ID is required.</span> }
+          @if (submitted && form.asset.trim() && assetTaken) { <span class="field-error">This asset already has a meter in the list.</span> }
+        </label>
+        <label class="field">
+          <span class="field-label">Asset Name <span class="req">*</span></span>
+          <input class="control" name="assetName" placeholder="e.g. Air Handling Unit" [class.invalid]="submitted && !form.assetName.trim()" [(ngModel)]="form.assetName" />
+          @if (submitted && !form.assetName.trim()) { <span class="field-error">Asset name is required.</span> }
+        </label>
+        <label class="field">
+          <span class="field-label">Meter Name <span class="req">*</span></span>
+          <input class="control" name="meterName" placeholder="e.g. Run Hours" [class.invalid]="submitted && !form.meterName.trim()" [(ngModel)]="form.meterName" />
+          @if (submitted && !form.meterName.trim()) { <span class="field-error">Meter name is required.</span> }
+        </label>
+        <label class="field">
+          <span class="field-label">Meter Type <span class="req">*</span></span>
+          <select class="control" name="type" [(ngModel)]="form.type">
+            @for (t of types; track t.type) { <option [value]="t.type">{{ t.label }}</option> }
+          </select>
+        </label>
+        <label class="field">
+          <span class="field-label">Current Reading <span class="req">*</span></span>
+          <div class="input-suffix">
+            <input class="control" type="number" min="0" name="current" [class.invalid]="submitted && (form.current === null || form.current < 0)" [(ngModel)]="form.current" />
+            <span>{{ unit(form) }}</span>
+          </div>
+          @if (submitted && (form.current === null || form.current < 0)) { <span class="field-error">Enter the current reading.</span> }
+        </label>
+        <label class="field">
+          <span class="field-label">Expected Daily Usage</span>
+          <div class="input-suffix">
+            <input class="control" type="number" min="0" name="dailyRate" [(ngModel)]="form.dailyRate" />
+            <span>{{ unit(form) }}/day</span>
+          </div>
+          <span class="field-hint">Used to draw an estimated reading history.</span>
+        </label>
+        <div class="field span-2">
+          <span class="field-label">Used For</span>
+          <div class="used-options">
+            @for (o of usedForOptions; track o) {
+              <label class="check"><input type="checkbox" [checked]="form.usedFor.includes(o)" (change)="toggleUsedFor(o)" />{{ o }}</label>
+            }
+          </div>
+        </div>
+      </div>
+    </form>
+    <div class="drawer-foot">
+      <button type="button" class="btn btn-outline" (click)="closeDrawer()">Cancel</button>
+      <button type="submit" form="meterForm" class="btn btn-primary">Save Meter</button>
+    </div>
+  </aside>
+}
+
+<mk-toast />

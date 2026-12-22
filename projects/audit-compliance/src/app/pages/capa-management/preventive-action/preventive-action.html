@@ -1,0 +1,373 @@
+<div class="mk">
+  <mk-page-head [crumbs]="crumbs" title="Preventive Action (CAPA)" [icon]="icons.ShieldCheck"
+    subtitle="Identify potential risks, plan preventive actions and ensure long-term compliance.">
+    <button type="button" class="btn btn-primary" (click)="openCreate()"><lucide-icon [img]="icons.Plus" [size]="18" />Create Preventive Action</button>
+    <label class="btn head-btn" tabindex="0"><lucide-icon [img]="icons.Upload" [size]="18" />Import
+      <input type="file" accept=".csv,.xlsx" hidden (change)="importFile($event)" />
+    </label>
+    <button type="button" class="btn head-btn" (click)="exportCsv()"><lucide-icon [img]="icons.Download" [size]="18" />Export</button>
+    <button type="button" class="btn head-btn" (click)="settings()"><lucide-icon [img]="icons.Settings" [size]="18" />Settings</button>
+  </mk-page-head>
+
+  <mk-kpis [items]="kpis()" />
+
+  <nav class="cp-tabs" aria-label="Preventive action views">
+    <button type="button" class="cp-tab" [class.active]="view() === 'main'" (click)="view.set('main')"><lucide-icon [img]="icons.Shield" [size]="20" />Preventive Actions</button>
+    <button type="button" class="cp-tab" [class.active]="view() === 'risk'" (click)="view.set('risk')"><lucide-icon [img]="icons.Layers" [size]="20" />By Risk Category</button>
+    <button type="button" class="cp-tab" [class.active]="view() === 'source'" (click)="view.set('source')"><lucide-icon [img]="icons.Link2" [size]="20" />By Source</button>
+    <button type="button" class="cp-tab" [class.active]="view() === 'effectiveness'" (click)="view.set('effectiveness')"><lucide-icon [img]="icons.ChartColumn" [size]="20" />Effectiveness Review</button>
+    <button type="button" class="cp-tab" [class.active]="view() === 'reports'" (click)="view.set('reports')"><lucide-icon [img]="icons.FileText" [size]="20" />Reports</button>
+  </nav>
+
+  @switch (view()) {
+    @case ('main') {
+      <div class="cp-main">
+        <section class="card">
+          <div class="cp-toolbar">
+            <div class="search">
+              <input type="search" placeholder="Search by action no., description, asset or source..." [ngModel]="search()" (ngModelChange)="setFilter(search, $event)" aria-label="Search preventive actions" />
+              <lucide-icon [img]="icons.Search" [size]="18" />
+            </div>
+            <select class="cp-filter" aria-label="Type" [ngModel]="type()" (ngModelChange)="setFilter(type, $event)">
+              <option value="All">Type: All</option>
+              @for (c of categories; track c) { <option [value]="c">{{ c }}</option> }
+            </select>
+            <select class="cp-filter" aria-label="Status" [ngModel]="status()" (ngModelChange)="setFilter(status, $event)">
+              <option value="All">Status: All</option>
+              @for (s of statuses; track s) { <option [value]="s">{{ s }}</option> }
+            </select>
+            <select class="cp-filter" aria-label="Priority" [ngModel]="priority()" (ngModelChange)="setFilter(priority, $event)">
+              <option value="All">Priority: All</option>
+              @for (p of priorities; track p) { <option [value]="p">{{ p }}</option> }
+            </select>
+            @if (source() !== 'All') {
+              <button type="button" class="chip-filter" (click)="setFilter(source, 'All')">Source: {{ source() }}<lucide-icon [img]="icons.X" [size]="14" /></button>
+            }
+          </div>
+
+          <div class="table-scroll">
+            <table class="tbl cp-tbl">
+              <thead>
+                <tr>
+                  <th><input type="checkbox" aria-label="Select all on page" [checked]="allChecked()" (change)="toggleAll($any($event.target).checked)" /></th>
+                  <th>#</th><th>Action No.</th><th>Description</th><th>Source</th><th>Category</th><th>Priority</th><th>Due Date</th><th>Status</th><th>Action</th>
+                </tr>
+              </thead>
+              <tbody>
+                @for (r of paged(); track r.id; let i = $index) {
+                  <tr class="clickable" [class.selected]="r.id === selectedId()" (click)="select(r)">
+                    <td (click)="$event.stopPropagation()"><input type="checkbox" [attr.aria-label]="'Select ' + r.id" [checked]="checked().has(r.id)" (change)="toggleCheck(r.id, $any($event.target).checked)" /></td>
+                    <td class="idx">{{ offset() + i + 1 }}</td>
+                    <td class="ref">{{ r.id }}</td>
+                    <td><span class="cp-desc"><cp-thumb [kind]="r.kind" />{{ r.title }}</span></td>
+                    <td><span [class]="'pill pill--' + tone(r.source)">{{ r.source }}</span></td>
+                    <td><span [class]="'pill pill--' + tone(r.category)">{{ r.category }}</span></td>
+                    <td><span [class]="'pill pill--' + tone(r.priority)">{{ r.priority }}</span></td>
+                    <td class="nowrap">{{ isoLabel(r.due) }}</td>
+                    <td><cp-status [value]="r.status" /></td>
+                    <td class="menu-cell" (click)="$event.stopPropagation()">
+                      <span class="cp-row-actions">
+                        <button type="button" class="icon-btn" [attr.aria-label]="'Edit ' + r.id" (click)="openEdit(r)"><lucide-icon [img]="icons.Pencil" [size]="17" /></button>
+                        <button type="button" class="icon-btn" [attr.aria-label]="'More actions for ' + r.id" (click)="menuId.set(menuId() === r.id ? null : r.id)"><lucide-icon [img]="icons.EllipsisVertical" [size]="18" /></button>
+                      </span>
+                      @if (menuId() === r.id) {
+                        <div class="menu">
+                          <button type="button" (click)="select(r, 'details')">View details</button>
+                          <button type="button" (click)="select(r, 'plan')">Action plan</button>
+                          @for (s of statuses; track s) {
+                            @if (s !== r.status) { <button type="button" (click)="setStatus(r, s)">Mark {{ s }}</button> }
+                          }
+                          <button type="button" class="c-bad" (click)="remove(r)">Delete</button>
+                        </div>
+                      }
+                    </td>
+                  </tr>
+                } @empty {
+                  <tr><td colspan="10" class="cp-empty">No preventive actions match the filters.</td></tr>
+                }
+              </tbody>
+            </table>
+          </div>
+          <cp-pager [total]="filtered().length" [(page)]="page" [(size)]="size" />
+        </section>
+
+        <section class="card cp-panel" aria-label="Preventive action details">
+          @if (selected(); as r) {
+            <div class="cp-dhead">
+              <span class="pa-badge"><lucide-icon [img]="icons.ShieldCheck" [size]="30" /></span>
+              <div class="grow">
+                <h2>{{ r.id }} – {{ r.title }}</h2>
+                <div class="cp-dmeta">
+                  <span>Source: {{ r.source }}</span><span class="sep">|</span><span>Category: {{ r.category }}</span><span class="sep">|</span>
+                  <span [class]="'pill pill--' + tone(r.priority)">{{ r.priority }}</span>
+                </div>
+              </div>
+              <div class="cp-dhead-right">
+                <cp-status [value]="r.status" />
+                <button type="button" class="icon-btn" aria-label="Action menu" (click)="headMenu.set(!headMenu())"><lucide-icon [img]="icons.EllipsisVertical" [size]="20" /></button>
+                @if (headMenu()) {
+                  <div class="menu">
+                    <button type="button" (click)="openEdit(r)">Edit</button>
+                    @if (r.status !== 'Closed') { <button type="button" (click)="setStatus(r, 'Closed')">Mark Closed</button> }
+                    @else { <button type="button" (click)="setStatus(r, 'In Progress')">Reopen</button> }
+                    <button type="button" class="c-bad" (click)="remove(r)">Delete</button>
+                  </div>
+                }
+              </div>
+            </div>
+
+            <div class="cp-dtabs" role="tablist">
+              @for (t of detailTabs; track t.key) {
+                <button type="button" role="tab" class="cp-dtab" [class.active]="detailTab() === t.key" [attr.aria-selected]="detailTab() === t.key" (click)="detailTab.set(t.key)">
+                  <lucide-icon [img]="t.icon" [size]="17" />{{ t.label }}@if (t.key === 'evidence') { ({{ r.evidence.length }}) }
+                </button>
+              }
+            </div>
+
+            @switch (detailTab()) {
+              @case ('details') {
+                <div class="cp-detail-grid">
+                  <div class="cp-box">
+                    <h3 class="cp-box-title">Action Details</h3>
+                    <dl class="cp-kv">
+                      <dt>Action No.</dt><span class="colon">:</span><dd>{{ r.id }}</dd>
+                      <dt>Description</dt><span class="colon">:</span><dd>{{ r.description }}</dd>
+                      <dt>Source</dt><span class="colon">:</span><dd>{{ r.source }}</dd>
+                      <dt>Category</dt><span class="colon">:</span><dd>{{ r.category }}</dd>
+                      <dt>Priority</dt><span class="colon">:</span><dd><span [class]="'pill pill--' + tone(r.priority)">{{ r.priority }}</span></dd>
+                      <dt>Due Date</dt><span class="colon">:</span><dd [class.c-bad]="r.status === 'Overdue'">{{ isoLabel(r.due) }}</dd>
+                      <dt>Owner</dt><span class="colon">:</span><dd class="inline">{{ r.owner }}<lucide-icon class="c-accent" [img]="icons.User" [size]="15" /></dd>
+                    </dl>
+                  </div>
+                  <div class="cp-box asset-box">
+                    <h3 class="cp-box-title">Related Asset / Location</h3>
+                    <cp-thumb [kind]="r.assetKind" size="lg" />
+                    <span class="muted center">{{ r.asset }}</span>
+                    <button type="button" class="btn btn-accent-outline btn-sm" (click)="viewOnMap(r)"><lucide-icon [img]="icons.MapPin" [size]="16" />View on Map</button>
+                  </div>
+                </div>
+                <div class="cp-two">
+                  <div class="cp-box">
+                    <h3 class="cp-box-title">Progress &amp; Timeline</h3>
+                    <ol class="cp-steps" [style.--steps]="steps().length">
+                      @for (s of steps(); track s.label) {
+                        <li class="cp-step" [class.done]="s.state === 'done'" [class.current]="s.state === 'current'">
+                          <span class="cp-dot"></span>
+                          <strong>{{ s.label }}</strong>
+                          <span>({{ isoShort(s.date) }})</span>
+                        </li>
+                      }
+                    </ol>
+                    <div class="cp-progress">
+                      <div class="bar bar--green" role="progressbar" [attr.aria-valuenow]="progressOf(r)" aria-valuemin="0" aria-valuemax="100"><span [style.width.%]="progressOf(r)"></span></div>
+                      {{ progressOf(r) }}%
+                    </div>
+                  </div>
+                  <div class="cp-box">
+                    <h3 class="cp-box-title"><lucide-icon [img]="icons.ClipboardCheck" [size]="18" />Key Actions</h3>
+                    <ul class="cp-checks">
+                      @for (a of r.actions; track $index; let i = $index) {
+                        <li><button type="button" (click)="toggleAction(i)" [attr.aria-pressed]="a.done" title="Toggle done">
+                          <lucide-icon [class]="a.done ? 'tick' : 'tick-off'" [img]="icons.Check" [size]="18" [strokeWidth]="3" />{{ a.label }}
+                        </button></li>
+                      }
+                    </ul>
+                  </div>
+                </div>
+              }
+              @case ('plan') {
+                <div class="cp-box">
+                  <h3 class="cp-box-title"><lucide-icon [img]="icons.ClipboardList" [size]="18" />Action Plan</h3>
+                  <p class="muted plan-risk"><strong>Risk addressed:</strong> {{ r.risk }}</p>
+                  <ul class="cp-checks">
+                    @for (a of r.actions; track $index; let i = $index) {
+                      <li><button type="button" (click)="toggleAction(i)" [attr.aria-pressed]="a.done">
+                        <lucide-icon [class]="a.done ? 'tick' : 'tick-off'" [img]="icons.CircleCheck" [size]="18" /><span [class.done-text]="a.done">{{ a.label }}</span>
+                      </button></li>
+                    }
+                  </ul>
+                  <div class="add-row">
+                    <input class="control" placeholder="Add a key action…" [(ngModel)]="newAction" (keydown.enter)="addAction()" aria-label="New key action" />
+                    <button type="button" class="btn btn-outline btn-sm" [disabled]="!newAction.trim()" (click)="addAction()"><lucide-icon [img]="icons.Plus" [size]="16" />Add</button>
+                  </div>
+                  <div class="cp-actions">
+                    <span class="muted grow">Owner: {{ r.owner }} · Due {{ isoLabel(r.due) }}</span>
+                    @if (r.stage < 4) {
+                      <button type="button" class="btn btn-primary btn-sm" (click)="completeStep()">Complete {{ steps()[r.stage]?.label }}</button>
+                    }
+                  </div>
+                </div>
+              }
+              @case ('evidence') {
+                <div class="cp-box">
+                  <div class="between">
+                    <h3 class="cp-box-title">Evidence ({{ r.evidence.length }})</h3>
+                    <label class="btn btn-outline btn-sm" tabindex="0"><lucide-icon [img]="icons.Upload" [size]="16" />Attach
+                      <input type="file" multiple hidden (change)="addEvidence($event)" />
+                    </label>
+                  </div>
+                  <ul class="cp-list">
+                    @for (e of r.evidence; track e) {
+                      <li><lucide-icon [img]="icons.Paperclip" [size]="16" /><span class="grow">{{ e }}</span>
+                        <button type="button" class="icon-btn" [attr.aria-label]="'Remove ' + e" (click)="removeEvidence(e)"><lucide-icon [img]="icons.X" [size]="16" /></button></li>
+                    } @empty { <li class="muted">No evidence attached yet.</li> }
+                  </ul>
+                </div>
+              }
+              @case ('history') {
+                <div class="cp-box">
+                  <ul class="cp-list">
+                    @for (h of r.history; track $index) {
+                      <li><lucide-icon [img]="icons.History" [size]="16" /><span class="grow">{{ h.text }}<span class="cell-sub">{{ h.by }}</span></span><span class="muted nowrap">{{ h.at }}</span></li>
+                    }
+                  </ul>
+                </div>
+              }
+            }
+          } @else {
+            <p class="cp-empty">Select a preventive action to see its details.</p>
+          }
+        </section>
+      </div>
+    }
+
+    @case ('risk') {
+      <div class="cp-split">
+        <mk-card title="Open Actions by Risk Category & Priority" [icon]="icons.Layers">
+          <table class="tbl cp-tbl matrix">
+            <thead><tr><th>Category</th>@for (p of priorities; track p) { <th class="center">{{ p }}</th> }</tr></thead>
+            <tbody>
+              @for (m of riskMatrix(); track m.name) {
+                <tr>
+                  <td><strong>{{ m.name }}</strong></td>
+                  @for (c of m.cells; track $index; let k = $index) {
+                    <td class="center"><span [class]="'heat heat--' + (c === 0 ? 'none' : tone(priorities[k]!))">{{ c }}</span></td>
+                  }
+                </tr>
+              }
+            </tbody>
+          </table>
+        </mk-card>
+        <mk-card title="By Risk Category" note="Click a category to open its actions">
+          <button card-actions type="button" class="btn btn-outline btn-sm" (click)="exportBreakdown('preventive-by-category', byCategory())"><lucide-icon [img]="icons.Download" [size]="16" />Export</button>
+          <div class="cp-bd cp-bd--head"><span>Category</span><span></span><span class="num">Total</span><span class="num">Closed</span><span class="num">Open</span></div>
+          @for (b of byCategory(); track b.name) {
+            <div class="cp-bd">
+              <button type="button" (click)="drill('type', b.name)">{{ b.name }}</button>
+              <div class="bar"><span [style.width.%]="b.pct"></span></div>
+              <span class="num">{{ b.total }}</span><span class="num">{{ b.closed }}</span><span class="num">{{ b.open }}</span>
+            </div>
+          }
+        </mk-card>
+      </div>
+    }
+
+    @case ('source') {
+      <mk-card title="By Source" [icon]="icons.Link2" note="Where preventive actions come from – click a source to open its actions">
+        <button card-actions type="button" class="btn btn-outline btn-sm" (click)="exportBreakdown('preventive-by-source', bySource())"><lucide-icon [img]="icons.Download" [size]="16" />Export</button>
+        <div class="cp-bd cp-bd--head"><span>Source</span><span></span><span class="num">Total</span><span class="num">Closed</span><span class="num">Open</span></div>
+        @for (b of bySource(); track b.name) {
+          <div class="cp-bd">
+            <button type="button" (click)="drill('source', b.name)">{{ b.name }}</button>
+            <div class="bar"><span [style.width.%]="b.pct"></span></div>
+            <span class="num">{{ b.total }}</span><span class="num">{{ b.closed }}</span><span class="num">{{ b.open }}</span>
+          </div>
+        }
+      </mk-card>
+    }
+
+    @case ('effectiveness') {
+      <div class="cp-split">
+        <mk-card title="Effectiveness of Closed Actions" [icon]="icons.ChartColumn">
+          <ra-donut-chart [slices]="effSlices()" [centerValue]="effRate()" centerLabel="Effective" ariaLabel="Effectiveness of closed preventive actions" />
+        </mk-card>
+        <mk-card title="Effectiveness Review" note="Record the result, then submit">
+          <button card-actions type="button" class="btn btn-primary btn-sm" (click)="submitReviews()">Submit Reviews</button>
+          <div class="table-scroll">
+            <table class="tbl cp-tbl">
+              <thead><tr><th>Action No.</th><th>Description</th><th>Owner</th><th>Result</th></tr></thead>
+              <tbody>
+                @for (r of effPaged(); track r.id) {
+                  <tr>
+                    <td class="ref">{{ r.id }}</td><td>{{ r.title }}</td><td class="nowrap">{{ r.owner }}</td>
+                    <td>
+                      <div class="cp-radios" role="radiogroup" [attr.aria-label]="'Result for ' + r.id">
+                        @for (o of effOptions; track o) {
+                          <label><input type="radio" [name]="'pa-eff-' + r.id" [checked]="draftOf(r) === o" (change)="setDraft(r, o)" />{{ o }}</label>
+                        }
+                      </div>
+                    </td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+          <cp-pager [total]="closedRows().length" [(page)]="effPage" [(size)]="effSize" />
+        </mk-card>
+      </div>
+    }
+
+    @case ('reports') {
+      <div class="cp-split">
+        <mk-card title="Preventive Actions by Status" [icon]="icons.ShieldCheck">
+          <ra-donut-chart [slices]="statusSlices()" [centerValue]="rows().length + ''" centerLabel="Total" ariaLabel="Preventive actions by status" />
+        </mk-card>
+        <mk-card title="Reports" [icon]="icons.FileText">
+          <ul class="cp-list">
+            <li><lucide-icon [img]="icons.FileText" [size]="16" /><span class="grow">Preventive action register<span class="cell-sub">All actions matching the list filters</span></span>
+              <button type="button" class="btn btn-outline btn-sm" (click)="exportCsv()"><lucide-icon [img]="icons.Download" [size]="16" />CSV</button></li>
+            <li><lucide-icon [img]="icons.FileText" [size]="16" /><span class="grow">Actions by risk category<span class="cell-sub">Totals, closed and open per category</span></span>
+              <button type="button" class="btn btn-outline btn-sm" (click)="exportBreakdown('preventive-by-category', byCategory())"><lucide-icon [img]="icons.Download" [size]="16" />CSV</button></li>
+            <li><lucide-icon [img]="icons.FileText" [size]="16" /><span class="grow">Actions by source<span class="cell-sub">Totals, closed and open per source</span></span>
+              <button type="button" class="btn btn-outline btn-sm" (click)="exportBreakdown('preventive-by-source', bySource())"><lucide-icon [img]="icons.Download" [size]="16" />CSV</button></li>
+          </ul>
+        </mk-card>
+      </div>
+    }
+  }
+</div>
+
+@if (drawerOpen()) {
+  <div class="backdrop" (click)="drawerOpen.set(false)"></div>
+  <aside class="drawer" role="dialog" aria-modal="true" [attr.aria-label]="editingId() ? 'Edit preventive action' : 'Create preventive action'">
+    <div class="drawer-head">
+      <h2 class="grow">{{ editingId() ? 'Edit ' + editingId() : 'Create Preventive Action' }}</h2>
+      <button type="button" class="icon-btn" aria-label="Close" (click)="drawerOpen.set(false)"><lucide-icon [img]="icons.X" [size]="20" /></button>
+    </div>
+    <div class="drawer-body">
+      <div class="form-grid">
+        <label class="field span-2"><span class="field-label">Title <span class="req">*</span></span>
+          <input class="control" [class.invalid]="invalid('title')" [(ngModel)]="form.title" placeholder="e.g. Review fire extinguisher locations" /></label>
+        <label class="field span-2"><span class="field-label">Description</span>
+          <textarea class="control" rows="3" [(ngModel)]="form.description"></textarea></label>
+        <label class="field"><span class="field-label">Source</span>
+          <select class="control" [(ngModel)]="form.source">@for (s of sources; track s) { <option [value]="s">{{ s }}</option> }</select></label>
+        <label class="field"><span class="field-label">Category</span>
+          <select class="control" [(ngModel)]="form.category">@for (c of categories; track c) { <option [value]="c">{{ c }}</option> }</select></label>
+        <label class="field"><span class="field-label">Priority <span class="req">*</span></span>
+          <select class="control" [class.invalid]="invalid('priority')" [(ngModel)]="form.priority">
+            <option value="">Select…</option>@for (p of priorities; track p) { <option [value]="p">{{ p }}</option> }
+          </select></label>
+        <label class="field"><span class="field-label">Due Date <span class="req">*</span></span>
+          <input type="date" class="control" [class.invalid]="invalid('due')" [(ngModel)]="form.due" /></label>
+        <label class="field"><span class="field-label">Related Asset</span>
+          <input class="control" [(ngModel)]="form.asset" placeholder="e.g. Fire Extinguishers – Block A" /></label>
+        <label class="field"><span class="field-label">Location</span>
+          <input class="control" [(ngModel)]="form.location" /></label>
+        <label class="field"><span class="field-label">Owner</span>
+          <select class="control" [(ngModel)]="form.owner">@for (o of owners; track o) { <option [value]="o">{{ o }}</option> }</select></label>
+        <label class="field"><span class="field-label">Status</span>
+          <select class="control" [(ngModel)]="form.status">@for (s of statuses; track s) { <option [value]="s">{{ s }}</option> }</select></label>
+      </div>
+      @if (submitted() && (!form.title.trim() || !form.priority || !form.due)) {
+        <p class="alert">Fill in the required fields.</p>
+      }
+    </div>
+    <div class="drawer-foot">
+      <button type="button" class="btn btn-outline" (click)="drawerOpen.set(false)">Cancel</button>
+      <button type="button" class="btn btn-primary" (click)="save()">{{ editingId() ? 'Save Changes' : 'Create' }}</button>
+    </div>
+  </aside>
+}
+
+<mk-toast />

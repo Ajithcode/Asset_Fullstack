@@ -1,0 +1,121 @@
+<div class="mk">
+  <mk-page-head [crumbs]="crumbs" title="Maintenance Cost Tracking"
+    subtitle="Track, analyze, and control all maintenance-related costs (labor, parts, vendor/AMC, and other expenses)." [icon]="icons.Database">
+    <div class="range-pill">
+      <button type="button" class="icon-btn" (click)="shiftPeriod(-1)" aria-label="Previous period"><lucide-icon [img]="icons.ChevronLeft" [size]="16" /></button>
+      <lucide-icon class="t-accent" [img]="icons.CalendarDays" [size]="18" />
+      <span class="range-label">
+        {{ rangeLabel() }}
+        <select [ngModel]="periodKey()" (ngModelChange)="periodKey.set($event)" aria-label="Period">
+          @for (p of periods; track p.key) { <option [value]="p.key">{{ p.name }}</option> }
+        </select>
+      </span>
+      <button type="button" class="icon-btn" (click)="shiftPeriod(1)" aria-label="Next period"><lucide-icon [img]="icons.ChevronRight" [size]="16" /></button>
+    </div>
+    <button type="button" class="btn btn-accent-outline" (click)="exportCsv()"><lucide-icon [img]="icons.Upload" [size]="17" />Export</button>
+    <button type="button" class="btn btn-accent-outline" (click)="openSettings()"><lucide-icon [img]="icons.Settings" [size]="17" />Cost Settings</button>
+  </mk-page-head>
+
+  <mk-kpis [items]="kpis()" />
+
+  <div class="row" style="grid-template-columns: minmax(0, 1fr) minmax(0, 0.95fr)">
+    <mk-card title="Cost Trend" [icon]="icons.ChartColumn" [note]="period().name">
+      <ra-cartesian-chart [labels]="months()" [series]="trendSeries()" [stacked]="true" yTitle="Cost (INR)" [height]="250" [legend]="false" />
+      <div class="legend-chips">
+        @for (c of trendLegend; track c.key) {
+          <button type="button" [class.off]="hidden().has(c.key)" (click)="toggleCategory(c.key)" [attr.aria-pressed]="!hidden().has(c.key)">
+            <i [style.background]="c.color"></i>{{ c.short }}
+          </button>
+        }
+        @if (settings().showTotalLine) { <span class="line-key"><i></i>Total Cost</span> }
+      </div>
+    </mk-card>
+
+    <mk-card title="Cost by Category" [icon]="icons.ChartPie">
+      <div class="donut-split">
+        <ra-donut-chart [slices]="slices()" [centerValue]="money(total())" centerLabel="Total Cost" legend="none" [size]="200" [thickness]="34" [showPercent]="false" />
+        <div class="table-scroll grow">
+          <table class="tbl tbl-compact">
+            <thead><tr><th>Category</th><th class="num">Cost (INR)</th><th class="num">Share</th></tr></thead>
+            <tbody>
+              @for (t of totals(); track t.key) {
+                <tr class="clickable" [class.off]="hidden().has(t.key)" (click)="toggleCategory(t.key)" title="Show / hide in Cost Trend">
+                  <td><span class="sw" [style.background]="t.color"></span>{{ t.name }}</td>
+                  <td class="num">{{ amount(t.cost) }}</td>
+                  <td class="num">{{ share(t.cost).toFixed(1) }}%</td>
+                </tr>
+              }
+            </tbody>
+          </table>
+          <p class="muted hint">Click a category to show or hide it in the trend.</p>
+        </div>
+      </div>
+    </mk-card>
+  </div>
+
+  <div class="row" style="grid-template-columns: minmax(0, 1fr) minmax(0, 0.85fr) minmax(0, 0.95fr)">
+    <mk-card title="Cost by Asset Type" [icon]="icons.LayoutGrid">
+      <div class="asset-bars">
+        @for (a of byAssetType(); track a.name) {
+          <div class="asset-bar">
+            <lucide-icon class="t-accent" [img]="assetIcons[a.icon]" [size]="18" />
+            <span>{{ a.name }}</span>
+            <div class="asset-track"><span [style.width.%]="a.width"></span></div>
+            <b>{{ money(a.cost) }}</b>
+          </div>
+        }
+      </div>
+    </mk-card>
+
+    <mk-card title="Cost by Location" [icon]="icons.MapPin">
+      <div class="table-scroll">
+        <table class="tbl tbl-compact">
+          <thead><tr><th>Location</th><th class="num">Cost (INR)</th><th class="num">Share</th></tr></thead>
+          <tbody>
+            @for (l of byLocation(); track l.name) {
+              <tr><td>{{ l.name }}</td><td class="num">{{ amount(l.cost) }}</td><td class="num">{{ l.share.toFixed(1) }}%</td></tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    </mk-card>
+
+    <mk-card title="Key Insights" [icon]="icons.ChartNoAxesColumn">
+      <div class="insight-box"><mk-insights [items]="insights()" /></div>
+    </mk-card>
+  </div>
+</div>
+
+@if (settingsOpen()) {
+  <div class="backdrop" (click)="settingsOpen.set(false)"></div>
+  <aside class="drawer drawer--sm" role="dialog" aria-label="Cost settings">
+    <div class="drawer-head">
+      <lucide-icon class="t-accent" [img]="icons.Settings" [size]="20" />
+      <h2 class="grow">Cost Settings</h2>
+      <button type="button" class="icon-btn" (click)="settingsOpen.set(false)" aria-label="Close"><lucide-icon [img]="icons.X" [size]="18" /></button>
+    </div>
+    <div class="drawer-body">
+      <label class="field">
+        <span class="field-label">Currency decimals</span>
+        <select class="control" [(ngModel)]="draft.decimals">
+          <option [ngValue]="0">No decimals (INR 1,248,750)</option>
+          <option [ngValue]="2">2 decimals (INR 1,248,750.00)</option>
+        </select>
+      </label>
+      <label class="field">
+        <span class="field-label">Annual AMC budget (INR) <span class="req">*</span></span>
+        <input class="control" type="number" min="1" [(ngModel)]="draft.amcBudget" [class.invalid]="!!draftError" />
+        @if (draftError) { <span class="field-error">{{ draftError }}</span> }
+        <span class="field-hint">Used by the AMC budget insight (pro-rated for shorter periods).</span>
+      </label>
+      <label class="switch"><input type="checkbox" [(ngModel)]="draft.showTotalLine" /><span class="track"></span>Show Total Cost line on the trend</label>
+    </div>
+    <div class="drawer-foot">
+      <button type="button" class="btn btn-outline" (click)="resetSettings()">Reset</button>
+      <button type="button" class="btn btn-outline" (click)="settingsOpen.set(false)">Cancel</button>
+      <button type="button" class="btn btn-primary" (click)="saveSettings()">Save</button>
+    </div>
+  </aside>
+}
+
+<mk-toast />

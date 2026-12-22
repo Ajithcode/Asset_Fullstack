@@ -319,12 +319,12 @@
 }
 
 .wp-btn-primary {
-  background: #2563eb;
+  background: #4f2bd8;
   color: #fff;
 }
 
 .wp-btn-primary:hover {
-  background: #1d4ed8;
+  background: #4122b8;
 }
 
 @media (prefers-reduced-motion: reduce) {

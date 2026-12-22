@@ -87,6 +87,8 @@ export interface AssetPerformanceSummary {
     availability: ReportKpi;
     mtbf: ReportKpi;
     mttr: ReportKpi;
+    /** Book value of the register; not returned by every backend build, so the page shows a dash without it. */
+    lifecycleValue?: ReportKpi;
   };
 }
 
@@ -115,6 +117,8 @@ export interface TopSite {
   idle: number;
   offline: number;
   unknown: number;
+  /** Assets with no linked tag. */
+  notTracked?: number;
 }
 
 /** Response of GET api/asset-dashboard/locations */
@@ -236,6 +240,10 @@ export interface DashboardFilters {
   siteId?: string;
   assetType?: string;
   status?: string;
+  /** Sites in the header's site scope; used by the sample-data layer only (the API filters by siteId). */
+  siteIds?: string[];
+  /** The header's date range as [start, end) ms; used by the sample-data layer only. */
+  dateRange?: [number, number];
 }
 
 /** Response of GET api/asset-dashboard/health-scores (same donut shape as device-connectivity). */

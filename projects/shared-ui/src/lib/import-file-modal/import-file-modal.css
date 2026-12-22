@@ -1,5 +1,5 @@
 :host {
-  font-family: 'Red Hat Display', sans-serif;
+  font-family: var(--piq-font, 'Inter', sans-serif);
 }
 
 .import-modal-overlay {

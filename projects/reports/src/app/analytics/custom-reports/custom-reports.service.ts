@@ -3,6 +3,7 @@ import { HttpClient, HttpParams } from '@angular/common/http';
 import { Observable, forkJoin, map, shareReplay, tap } from 'rxjs';
 import { environment } from 'shared-ui';
 import { CURRENT_USER } from '../shared/analytics-common';
+import { isModuleLicensed } from 'shared-ui';
 import { DATA_SOURCES, FIELD_GROUPS, RA_MODULES, SCHEDULES, blankDefinition } from './custom-reports.data';
 import { COUNT_KEY, fieldOf, isNumeric, outputColumns, sourceOf } from './custom-reports.engine';
 import {
@@ -33,6 +34,7 @@ export function cloneReport(r: CustomReport): CustomReport {
 const SCHEDULE_TIME_ZONE = 'Asia/Dubai';
 const DEFAULT_ROW_LIMIT = 1000;
 const PREVIEW_LIMIT = 50;
+const EXPORT_LIMIT = 100000;
 
 // ----- API shapes (System.Text.Json camelCase) -----
 
@@ -167,9 +169,13 @@ export class CustomReportsService {
       options: this.http.get<ApiOptions>(`${this.api}/options`)
     }).pipe(
       tap(({ sources, fields, options }) => {
-        RA_MODULES.splice(0, RA_MODULES.length, ...(options?.modules ?? []));
-        FIELD_GROUPS.splice(0, FIELD_GROUPS.length, ...buildGroups(fields ?? []));
-        DATA_SOURCES.splice(0, DATA_SOURCES.length, ...buildSources(sources ?? [], options?.modules ?? []));
+        // Only licensed modules are offered (licence config): Maintenance / Inspection sources and the other locked modules stay hidden
+        const modules = (options?.modules ?? []).filter(isModuleLicensed);
+        const usable = (sources ?? []).filter((s) => s.required || isModuleLicensed(s.label));
+        const keys = new Set(usable.map((s) => s.key));
+        RA_MODULES.splice(0, RA_MODULES.length, ...modules);
+        FIELD_GROUPS.splice(0, FIELD_GROUPS.length, ...buildGroups(fields ?? []).filter((g) => keys.has(g.key.split('|')[0])));
+        DATA_SOURCES.splice(0, DATA_SOURCES.length, ...buildSources(usable, modules));
       }),
       map(() => undefined),
       shareReplay(1)
@@ -281,9 +287,11 @@ export class CustomReportsService {
     return req$.pipe(map((body) => toPreview(body)));
   }
 
-  /** GET /{id}/export: the report's data (every row up to its row limit). */
-  exportData(id: string, format: 'xlsx' | 'csv'): Observable<Blob> {
-    return this.http.get(`${this.api}/${encodeURIComponent(id)}/export`, { params: new HttpParams().set('format', format), responseType: 'blob' });
+  /** GET /{id}/preview with a large limit: every row of the saved report (CSV / PDF export). */
+  exportRows(id: string): Observable<PreviewResult> {
+    return this.http
+      .get<ApiPreview>(`${this.api}/${encodeURIComponent(id)}/preview`, { params: new HttpParams().set('limit', EXPORT_LIMIT) })
+      .pipe(map((body) => toPreview(body)));
   }
 
   /** GET /export?format=json: the listed reports as importable templates. */

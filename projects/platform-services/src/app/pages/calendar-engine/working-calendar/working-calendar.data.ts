@@ -1,3 +1,4 @@
+import { sampleDay } from 'shared-ui';
 export const PAGE_TITLE = 'Calendar Engine – Working Calendar';
 export const PAGE_SUBTITLE = 'Define business working days, hours, shifts and exceptions for the organization, sites and teams.';
 
@@ -6,7 +7,7 @@ export type InnerTab = (typeof INNER_TABS)[number];
 
 /** The design opens on November 2026 with the 27th selected */
 export const START_MONTH = { year: 2026, month0: 10 };
-export const START_DAY = '2026-11-27';
+export const START_DAY = sampleDay(31);
 
 export const LEGEND = [
   { cls: 'sw-working', label: 'Working Day' },

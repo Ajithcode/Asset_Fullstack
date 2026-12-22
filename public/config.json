@@ -1,0 +1,7 @@
+{
+  "dataMode": "mock",
+  "apiBaseUrl": "",
+  "authMode": "backend",
+  "modulesDefault": true,
+  "modules": {}
+}

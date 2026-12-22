@@ -18,13 +18,13 @@
         </span>
       </span>
       <label class="io-filter"><span>Site</span>
-        <select class="control" [(ngModel)]="site" (ngModelChange)="apply()"><option value="">Select Site</option><option *ngFor="let s of siteOptions" [value]="s">{{ s }}</option></select></label>
+        <select class="control" [(ngModel)]="site" (ngModelChange)="apply()"><option value="">Select Site</option><option *ngFor="let s of siteOptions; trackBy: byIdx" [value]="s">{{ s }}</option></select></label>
       <label class="io-filter"><span>Asset Category</span>
-        <select class="control" [(ngModel)]="category" (ngModelChange)="onCategory()"><option value="">Select Category</option><option *ngFor="let c of categories" [value]="c">{{ c }}</option></select></label>
+        <select class="control" [(ngModel)]="category" (ngModelChange)="onCategory()"><option value="">Select Category</option><option *ngFor="let c of categories; trackBy: byIdx" [value]="c">{{ c }}</option></select></label>
       <label class="io-filter"><span>Asset Type</span>
-        <select class="control" [(ngModel)]="type" (ngModelChange)="apply()"><option value="">Select Type</option><option *ngFor="let t of types" [value]="t">{{ t }}</option></select></label>
+        <select class="control" [(ngModel)]="type" (ngModelChange)="apply()"><option value="">Select Type</option><option *ngFor="let t of types; trackBy: byIdx" [value]="t">{{ t }}</option></select></label>
       <label class="io-filter"><span>Asset Status</span>
-        <select class="control" [(ngModel)]="status" (ngModelChange)="apply()"><option value="">Select Status</option><option *ngFor="let s of statuses" [value]="s">{{ s }}</option></select></label>
+        <select class="control" [(ngModel)]="status" (ngModelChange)="apply()"><option value="">Select Status</option><option *ngFor="let s of statuses; trackBy: byIdx" [value]="s">{{ s }}</option></select></label>
       <button type="button" class="btn btn-primary" (click)="exportReport()"><lucide-icon [img]="icons.Upload" [size]="17"></lucide-icon>Export Report</button>
     </div>
   </header>
@@ -59,11 +59,10 @@
       <span class="io-kpi-body"><span class="io-kpi-label">Avg Asset Health Score</span><strong>{{ k.health === null ? blank(k.healthState) : k.health + '%' }}</strong></span>
       <ng-container *ngTemplateOutlet="trend; context: { v: k.healthChange, goodUp: true, unit: k.healthUnit, state: k.healthState, none: k.health === null ? 'No assessments yet' : '' }"></ng-container>
     </div>
-    <!-- MISSING-API: no API returns an asset lifecycle / book value yet -->
-    <div class="card io-kpi" title="No API provides the lifecycle value yet">
+    <div class="card io-kpi" title="Book value of the register (8-year straight-line depreciation)">
       <span class="io-kpi-ic ic--violet"><lucide-icon [img]="icons.Database" [size]="30"></lucide-icon></span>
-      <span class="io-kpi-body"><span class="io-kpi-label">Lifecycle Value</span><strong>–</strong></span>
-      <span class="io-kpi-side"><small>No data available</small></span>
+      <span class="io-kpi-body"><span class="io-kpi-label">Lifecycle Value</span><strong>{{ k.lifecycle === null ? blank(k.lifecycleState) : money(k.lifecycle) }}</strong></span>
+      <ng-container *ngTemplateOutlet="trend; context: { v: k.lifecycleChange, goodUp: true, state: k.lifecycleState }"></ng-container>
     </div>
   </ng-container>
   <!-- change vs. the previous KPI window (colour says whether the move is good); without a change, the share of total assets when given -->
@@ -82,17 +81,19 @@
   <!-- ===== Row 1 ===== -->
     <section class="card io-pad ao-fill io-span-2" aria-labelledby="ao-cat">
       <h2 id="ao-cat" class="io-title"><lucide-icon [img]="icons.ClipboardList" [size]="18"></lucide-icon>Asset Portfolio by Category</h2>
+      <!-- Scrolls inside the card, so a long category list does not stretch this row of cards -->
+      <div class="ao-cat-scroll">
       <table class="ao-cat">
         <thead><tr><th>Category</th><th></th><th class="num">Asset Count</th><th class="num">Percentage</th></tr></thead>
         <tbody>
-          <ng-container *ngFor="let c of byCategory">
+          <ng-container *ngFor="let c of byCategory; trackBy: byIdx">
           <tr [class.is-on]="category === c.name" (click)="openCategory(c.name)" title="Show category details">
             <td><span class="ao-cat-name"><span class="ao-cat-ic" [style.color]="c.color" [style.background]="c.color + '1f'"><lucide-icon [img]="categoryIcons[c.icon]" [size]="15"></lucide-icon></span>{{ c.name }}</span></td>
             <td class="ao-cat-bar"><span><i [style.width.%]="c.bar" [style.background]="c.color"></i></span></td>
             <td class="num">{{ c.count | number }}</td>
             <td class="num">{{ c.pct }}%</td>
           </tr>
-          <tr *ngFor="let sc of c.subs" class="ao-cat-sub" (click)="openCategory(c.name)" [title]="sc.name + ': ' + sc.count + ' assets (' + sc.pct + '% of ' + c.name + ')'">
+          <tr *ngFor="let sc of c.subs; trackBy: byIdx" class="ao-cat-sub" (click)="openCategory(c.name)" [title]="sc.name + ': ' + sc.count + ' assets (' + sc.pct + '% of ' + c.name + ')'">
             <td><span class="ao-cat-sub-name">{{ sc.name }}</span></td>
             <td class="ao-cat-bar"><span><i [style.width.%]="sc.bar" [style.background]="c.color"></i></span></td>
             <td class="num">{{ sc.count | number }}</td>
@@ -102,6 +103,7 @@
           <tr *ngIf="!byCategory.length"><td colspan="4" class="muted">{{ categoryData === null ? 'Loading categories…' : categoryData === 'error' ? 'Could not load categories.' : 'No data available' }}</td></tr>
         </tbody>
       </table>
+      </div>
     </section>
 
     <section class="card io-pad ao-fill io-span-1" aria-labelledby="ao-hd">
@@ -110,7 +112,7 @@
       <p *ngIf="!health || !health.total" class="io-empty">{{ healthData === null ? 'Loading…' : healthData === 'error' ? 'Could not load health scores.' : 'No data available' }}</p>
       <div class="ao-health" *ngIf="health?.total ? health : null as h">
         <svg viewBox="0 0 140 140" role="img" [attr.aria-label]="h.total + ' assets by health'" (mouseleave)="hoverHealth = null">
-          <ng-container *ngFor="let r of h.rows">
+          <ng-container *ngFor="let r of h.rows; trackBy: byIdx">
             <circle *ngIf="r.count" cx="70" cy="70" r="46" fill="none" [attr.stroke]="r.color" [attr.stroke-width]="hoverHealth === r.band ? 26 : 22"
               [attr.stroke-dasharray]="r.dash" [attr.stroke-dashoffset]="r.offset" transform="rotate(-90 70 70)" (mouseenter)="hoverHealth = r.band" (click)="openHealthBand(r.band)" class="io-click"></circle>
             <text *ngIf="r.count" class="ao-seg-label" [attr.x]="r.lx" [attr.y]="r.ly" text-anchor="middle" [attr.fill]="r.band === 'Healthy' ? '#15803d' : r.color">{{ r.pct }}%</text>
@@ -119,7 +121,7 @@
           <text x="70" y="84" class="io-donut-cap">{{ hoverHealth ?? 'Total Assets' }}</text>
         </svg>
         <ul class="ao-health-legend">
-          <li *ngFor="let r of h.rows" class="io-click" (mouseenter)="hoverHealth = r.band" (mouseleave)="hoverHealth = null" (click)="openHealthBand(r.band)"><i [style.background]="r.color"></i>
+          <li *ngFor="let r of h.rows; trackBy: byIdx" class="io-click" (mouseenter)="hoverHealth = r.band" (mouseleave)="hoverHealth = null" (click)="openHealthBand(r.band)"><i [style.background]="r.color"></i>
             <span><strong>{{ r.band }}</strong><span class="ao-hl-row"><b>{{ r.count | number }}</b><small [style.color]="r.band === 'Unknown' ? '#6b7280' : r.color">{{ r.pct }}%</small></span></span></li>
         </ul>
       </div>
@@ -129,7 +131,7 @@
       <h2 id="ao-st" class="io-title"><lucide-icon [img]="icons.PieChart" [size]="18"></lucide-icon>Asset Status Overview</h2>
       <p *ngIf="statusData === null || statusData === 'error'" class="io-empty">{{ statusData === null ? 'Loading…' : 'Could not load statuses.' }}</p>
       <ul *ngIf="statusData && statusData !== 'error'" class="ao-status">
-        <li *ngFor="let s of byStatus" [class.is-on]="status === s.status" (click)="openStatus(s.status)" title="Show status details">
+        <li *ngFor="let s of byStatus; trackBy: byIdx" [class.is-on]="status === s.status" (click)="openStatus(s.status)" title="Show status details">
           <span class="ao-st-ic" [style.color]="s.color" [style.background]="s.color + '1c'"><lucide-icon [img]="statusIcon(s.status)" [size]="15"></lucide-icon></span>
           <span class="ao-st-name">{{ s.status }}</span>
           <span class="ao-st-bar"><i [style.width.%]="s.pct" [style.background]="s.color"></i></span>
@@ -142,7 +144,7 @@
       <section class="card io-pad" aria-labelledby="ao-in">
         <h2 id="ao-in" class="io-title"><lucide-icon [img]="icons.Lightbulb" [size]="18"></lucide-icon>Quick Insights</h2>
         <ul class="ao-insights">
-          <li *ngFor="let i of insights">
+          <li *ngFor="let i of insights; trackBy: byIdx">
             <button type="button" [class.is-on]="insight === i.key" (click)="openInsightDrill(i.key)" [attr.aria-pressed]="insight === i.key">
               <span class="ao-in-ic" [ngClass]="'tone--' + i.tone"><lucide-icon [img]="i.icon" [size]="18"></lucide-icon></span>
               <span class="grow"><strong>{{ i.count === null ? (i.failed ? '–' : '…') : (i.count | number) }}</strong><small>{{ i.failed ? 'Could not load · ' : '' }}{{ i.label }}</small></span>
@@ -167,7 +169,7 @@
         <p *ngIf="sitesLoading || !pinnedSites.length" class="ao-map-note">{{ sitesLoading ? 'Loading sites…' : siteRows.length ? siteRows.length + ' site(s) have no map coordinates. Use View All Sites.' : 'No data' }}</p></div>
       <table *ngIf="showAllSites" class="io-table">
         <thead><tr><th>Site</th><th class="num">Assets</th><th class="num">Online</th><th class="num">Location Updates ({{ siteDays }}d)</th></tr></thead>
-        <tbody><tr *ngFor="let s of siteRows" (click)="openSite(s)" [class.is-selected]="site === s.name" class="ao-click">
+        <tbody><tr *ngFor="let s of siteRows; trackBy: byIdx" (click)="openSite(s)" [class.is-selected]="site === s.name" class="ao-click">
           <td>{{ s.name }}</td><td class="num">{{ s.totalAssets | number }}</td><td class="num">{{ s.onlinePercent }}%</td><td class="num">{{ s.updates | number }}</td></tr>
           <tr *ngIf="!siteRows.length"><td colspan="4" class="io-empty">{{ sitesLoading ? 'Loading…' : 'No data' }}</td></tr></tbody>
       </table>
@@ -180,15 +182,15 @@
         <p *ngIf="!aging || !aging.total" class="io-empty">{{ agingData === null ? 'Loading…' : agingData === 'error' ? 'Could not load aging.' : 'No data available' }}</p>
         <ng-container *ngIf="aging?.total ? aging : null as g">
         <svg [attr.viewBox]="'0 0 ' + aw + ' ' + ah" role="img" aria-label="Assets by age">
-          <g class="grid"><line *ngFor="let t of g.ticks" [attr.x1]="ap.l" [attr.x2]="aw - ap.r" [attr.y1]="t.y" [attr.y2]="t.y"></line></g>
-          <g class="axis"><text *ngFor="let t of g.ticks" [attr.x]="ap.l - 5" [attr.y]="t.y + 3" text-anchor="end">{{ t.label }}</text></g>
-          <g *ngFor="let b of g.bars; let i = index" class="io-click" (click)="openAge(i)" (mouseenter)="hoverAge = i" [class.is-dim]="hoverAge !== null && hoverAge !== i">
+          <g class="grid"><line *ngFor="let t of g.ticks; trackBy: byIdx" [attr.x1]="ap.l" [attr.x2]="aw - ap.r" [attr.y1]="t.y" [attr.y2]="t.y"></line></g>
+          <g class="axis"><text *ngFor="let t of g.ticks; trackBy: byIdx" [attr.x]="ap.l - 5" [attr.y]="t.y + 3" text-anchor="end">{{ t.label }}</text></g>
+          <g *ngFor="let b of g.bars; let i = index; trackBy: byIdx" class="io-click" (click)="openAge(i)" (mouseenter)="hoverAge = i" [class.is-dim]="hoverAge !== null && hoverAge !== i">
             <rect [attr.x]="b.x" [attr.y]="b.y" [attr.width]="g.barW" [attr.height]="b.h" [attr.fill]="b.color" rx="2"></rect>
             <text class="ao-bar-val" [attr.x]="b.x + g.barW / 2" [attr.y]="b.y - 5" text-anchor="middle">{{ b.count | number }}</text>
           </g>
         </svg>
         <ul class="ao-age-keys">
-          <li *ngFor="let b of g.bars; let i = index" class="io-click" (click)="openAge(i)"><strong>{{ b.band }}</strong><small>{{ b.label }}</small><b [style.color]="b.color">{{ b.pct }}%</b></li>
+          <li *ngFor="let b of g.bars; let i = index; trackBy: byIdx" class="io-click" (click)="openAge(i)"><strong>{{ b.band }}</strong><small>{{ b.label }}</small><b [style.color]="b.color">{{ b.pct }}%</b></li>
         </ul>
         <small *ngIf="g.undated" class="muted">{{ g.undated | number }} asset(s) without a purchase date not shown</small>
         </ng-container>
@@ -205,7 +207,7 @@
           <!-- Rows from the selected Quick Insight's API (critical-assets by default) -->
           <thead><tr><th>Asset Tag</th><th>Asset Name</th><th>Category</th><th>Site</th><th>Criticality</th><th>{{ insight === 'maintenance' ? 'Due' : 'Status' }}</th></tr></thead>
           <tbody>
-            <tr *ngFor="let r of pageRows" class="ao-click" (click)="openRow(r)">
+            <tr *ngFor="let r of pageRows; trackBy: byIdx" class="ao-click" (click)="openRow(r)">
               <td><button type="button" class="io-id" (click)="$event.stopPropagation(); openRow(r)">{{ r.tag }}</button></td>
               <td>{{ r.name }}</td><td>{{ r.category ?? '-' }}</td><td>{{ r.site ?? '-' }}</td>
               <td><span class="io-sev" [ngClass]="critClass(r.criticality)"><lucide-icon *ngIf="critClass(r.criticality) === 'sev--critical'" [img]="icons.TriangleAlert" [size]="11"></lucide-icon>{{ r.criticality ?? '-' }}</span></td>
@@ -249,7 +251,7 @@
         </div>
         <p *ngIf="qv.error" class="io-bad">{{ qv.error }}</p>
         <nav class="io-qv-tabs" role="tablist" aria-label="Asset details">
-          <button *ngFor="let t of ['overview', 'location', 'maintenance', 'financial', 'documents']" type="button" role="tab" [class.is-active]="quickTab === t" [attr.aria-selected]="quickTab === t" (click)="quickTab = $any(t)">{{ t | titlecase }}</button>
+          <button *ngFor="let t of ['overview', 'location', 'maintenance', 'financial', 'documents']; trackBy: byIdx" type="button" role="tab" [class.is-active]="quickTab === t" [attr.aria-selected]="quickTab === t" (click)="quickTab = $any(t)">{{ t | titlecase }}</button>
         </nav>
         <dl *ngIf="quickTab === 'overview'" class="io-qv-kv">
           <dt>Asset Type</dt><dd>{{ d.type || '-' }}</dd><dt>Site</dt><dd>{{ d.site || '-' }}</dd>
@@ -275,7 +277,7 @@
           <dt>Status</dt><dd>{{ d.status || '-' }}</dd>
         </dl>
         <dl *ngIf="quickTab === 'documents'" class="io-qv-kv">
-          <ng-container *ngFor="let f of d.documents"><dt>Document</dt><dd><a [href]="f.url" target="_blank" rel="noopener">{{ f.name }}</a></dd></ng-container>
+          <ng-container *ngFor="let f of d.documents; trackBy: byIdx"><dt>Document</dt><dd><a [href]="f.url" target="_blank" rel="noopener">{{ f.name }}</a></dd></ng-container>
           <ng-container *ngIf="!d.documents.length"><dt>Documents</dt><dd class="io-bad">None on file</dd></ng-container>
           <dt>Custodian</dt><dd>{{ d.custodian || '-' }}</dd>
         </dl>

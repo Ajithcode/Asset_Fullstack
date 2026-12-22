@@ -1,0 +1,38 @@
+/* Audit Trail page */
+.main-grid { grid-template-columns: minmax(0, 2.6fr) minmax(330px, 1fr); }
+.ftabs { margin-bottom: -14px; }
+.list-card { border-top-left-radius: 0; }
+
+.search--right input { padding: 0 36px 0 12px; height: 40px; }
+.search--right lucide-icon { left: auto; right: 12px; top: 11px; color: var(--mp-accent); }
+.toolbar .select-sm { height: 40px; min-width: 110px; }
+
+/* Date range dropdown */
+.dates { position: relative; }
+.date-btn { display: inline-flex; align-items: center; gap: 8px; height: 40px; padding: 0 12px; border: 1px solid var(--mp-control); border-radius: 8px; background: #fff; font: inherit; font-size: 12.5px; font-weight: 600; color: var(--mp-ink); cursor: pointer; white-space: nowrap; }
+.date-btn lucide-icon:first-child { color: var(--mp-accent); }
+.date-pop { position: absolute; right: 0; top: 46px; z-index: 30; display: flex; flex-direction: column; gap: 10px; width: 240px; padding: 12px; background: #fff; border: 1px solid var(--mp-border); border-radius: 10px; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.12); }
+
+.ev-tbl th { background: #fff; border-bottom: 1px solid var(--mp-border); }
+.ev-tbl td { padding: 10px 8px; }
+.ev-tbl .tag { min-width: 80px; }
+.ev-tbl .act-tag { min-width: 70px; }
+.details { min-width: 190px; max-width: 240px; font-size: 12.5px; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+
+.side-title { font-size: 17px; }
+.side-title lucide-icon { color: var(--mp-accent); }
+.kvc { gap: 12px 10px; }
+.kvc .v { font-weight: 500; }
+
+/* Change comparison */
+.cmp { width: 100%; border-collapse: collapse; font-size: 13px; }
+.cmp th { padding: 8px 6px; text-align: left; font-weight: 700; color: var(--mp-ink); background: #f8f7fc; }
+.cmp td { padding: 10px 6px; vertical-align: middle; }
+.cmp .arrow { width: 20px; color: var(--mp-ink); }
+.val { display: inline-block; padding: 4px 10px; border-radius: 5px; font-weight: 600; }
+.val--old { background: #fde3e3; color: #b91c1c; }
+.val--new { background: #dcf5e4; color: #166534; }
+
+.top-users { display: flex; flex-direction: column; }
+.top-users .hbar-row { grid-template-columns: minmax(140px, 0.9fr) minmax(0, 2fr) auto; }

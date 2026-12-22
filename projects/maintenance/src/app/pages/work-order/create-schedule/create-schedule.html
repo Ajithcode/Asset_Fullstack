@@ -1,0 +1,706 @@
+<div class="mk">
+  <mk-page-head [crumbs]="crumbs" title="Work Order – Create / Schedule" [icon]="ClipboardList"
+    [subtitle]="view() === 'calendar' ? 'Create a new maintenance work order, assign resources and schedule the execution.' : ''">
+    @if (view() === 'wo') {
+      <button type="button" class="btn btn-outline" (click)="back()"><lucide-icon [img]="ChevronLeft" [size]="16" />Back</button>
+      <button type="button" class="btn btn-accent-outline" (click)="saveDraft()"><lucide-icon [img]="Save" [size]="16" />Save as Draft</button>
+      <button type="button" class="btn btn-primary" (click)="create('schedule')"><lucide-icon [img]="CalendarCheck" [size]="16" />Create &amp; Schedule</button>
+      <button type="button" class="btn btn-primary btn-deep" (click)="create('approve')"><lucide-icon [img]="Check" [size]="16" />Create &amp; Approve</button>
+    } @else {
+      <label class="field head-type">
+        <span class="field-label">Work Order Type</span>
+        <span class="input-icon">
+          <lucide-icon [img]="Wrench" [size]="16" />
+          <select class="control" [ngModel]="draft().type" (ngModelChange)="set('type', $event)">
+            @for (t of woTypes; track t) { <option [value]="t">{{ t }}</option> }
+          </select>
+        </span>
+      </label>
+      <button type="button" class="btn btn-outline" (click)="cancel()"><lucide-icon [img]="X" [size]="16" />Cancel</button>
+      <button type="button" class="btn btn-accent-outline" (click)="saveDraft()"><lucide-icon [img]="Save" [size]="16" />Save</button>
+      <button type="button" class="btn btn-primary" (click)="create('schedule')"><lucide-icon [img]="Send" [size]="16" />Submit</button>
+      <button type="button" class="btn btn-approve" (click)="create('approve')"><lucide-icon [img]="Check" [size]="16" />Approve</button>
+    }
+  </mk-page-head>
+
+  <div class="between">
+    <div class="seg" role="tablist" aria-label="Layout">
+      <button type="button" role="tab" [class.on]="view() === 'wo'" [attr.aria-selected]="view() === 'wo'" (click)="view.set('wo')">Work Order</button>
+      <button type="button" role="tab" [class.on]="view() === 'calendar'" [attr.aria-selected]="view() === 'calendar'" (click)="view.set('calendar')">Scheduling Calendar</button>
+    </div>
+    @if (submitted() && errorCount()) {
+      <span class="status status--red"><lucide-icon [img]="TriangleAlert" [size]="14" />{{ errorCount() }} required field(s) missing</span>
+    }
+  </div>
+
+  @if (view() === 'wo') {
+    <!-- ================= Design 1: Work Order ================= -->
+    <mk-kpis [items]="kpis()" />
+
+    <div class="row" style="grid-template-columns: minmax(0, 1fr) 290px">
+      <div class="stack">
+        <nav class="stepper" aria-label="Work order steps">
+          @for (s of steps; track s.no) {
+            <button type="button" class="step" [class.on]="activeStep() === s.no" (click)="goStep(s)">
+              <span class="step-no">{{ s.no }}</span>{{ s.label }}
+            </button>
+          }
+        </nav>
+
+        <!-- Work Order Details -->
+        <section class="card sec" id="sec-details" [class.hl]="highlight() === 'sec-details'">
+          <h2 class="sec-head"><lucide-icon [img]="ClipboardList" [size]="20" />Work Order Details</h2>
+          <div class="details-grid">
+            <div class="stack tight">
+              <div class="lf">
+                <span class="field-label">Work Order No. <span class="req">*</span></span>
+                <input class="control" [ngModel]="draft().no" readonly aria-label="Work order number" />
+              </div>
+              <div class="lf">
+                <span class="field-label">WO Type <span class="req">*</span></span>
+                <select class="control" [class.invalid]="err('type')" [ngModel]="draft().type" (ngModelChange)="set('type', $event)" aria-label="WO type">
+                  @for (t of woTypes; track t) { <option [value]="t">{{ t }}</option> }
+                </select>
+              </div>
+              <div class="lf">
+                <span class="field-label">Priority <span class="req">*</span></span>
+                <span class="input-icon prio" [class]="'input-icon prio prio--' + tone(draft().priority)">
+                  <lucide-icon [img]="Flag" [size]="15" />
+                  <select class="control" [ngModel]="draft().priority" (ngModelChange)="set('priority', $event)" aria-label="Priority">
+                    @for (p of priorities; track p) { <option [value]="p">{{ p }}</option> }
+                  </select>
+                </span>
+              </div>
+              <div class="lf">
+                <span class="field-label">Category <span class="req">*</span></span>
+                <select class="control" [ngModel]="draft().category" (ngModelChange)="set('category', $event)" aria-label="Category">
+                  @for (c of categories; track c) { <option [value]="c">{{ c }}</option> }
+                </select>
+              </div>
+            </div>
+            <div class="stack tight">
+              <label class="field">
+                <span class="field-label">Title / Subject <span class="req">*</span></span>
+                <input class="control" [class.invalid]="err('title')" [ngModel]="draft().title" (ngModelChange)="set('title', $event)" placeholder="Short title of the work" />
+                @if (err('title')) { <span class="field-error">{{ err('title') }}</span> }
+              </label>
+              <label class="field">
+                <span class="field-label">Description <span class="req">*</span></span>
+                <textarea class="control area" rows="3" maxlength="500" [class.invalid]="err('description')" [ngModel]="draft().description" (ngModelChange)="set('description', $event)"></textarea>
+                @if (err('description')) { <span class="field-error">{{ err('description') }}</span> }
+              </label>
+            </div>
+            <div class="stack tight">
+              <div class="lf">
+                <span class="field-label">Status</span>
+                <span class="input-icon">
+                  <lucide-icon [img]="CalendarDays" [size]="15" />
+                  <select class="control" [ngModel]="draft().status" (ngModelChange)="set('status', $event)" aria-label="Status">
+                    @for (s of statuses; track s) { <option [value]="s">{{ s }}</option> }
+                  </select>
+                </span>
+              </div>
+              <div class="lf">
+                <span class="field-label">Source</span>
+                <select class="control" [ngModel]="draft().source" (ngModelChange)="set('source', $event)" aria-label="Source">
+                  @for (s of sources; track s) { <option [value]="s">{{ s }}</option> }
+                </select>
+              </div>
+              <div class="lf">
+                <span class="field-label">Location <span class="req">*</span></span>
+                <span class="input-icon">
+                  <lucide-icon [img]="MapPin" [size]="15" />
+                  <input class="control" [class.invalid]="err('location')" [ngModel]="draft().location" (ngModelChange)="set('location', $event)" aria-label="Location" />
+                </span>
+                @if (err('location')) { <span class="field-error">{{ err('location') }}</span> }
+              </div>
+              <div class="lf">
+                <span class="field-label">Due By</span>
+                <input class="control" type="datetime-local" [ngModel]="draft().dueBy" (ngModelChange)="set('dueBy', $event)" aria-label="Due by" />
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- Asset Details -->
+        <section class="card sec" id="sec-asset">
+          <div class="sec-head between">
+            <h2 class="sec-title"><lucide-icon [img]="Layers" [size]="20" />Asset Details</h2>
+            <select class="select-sm" [class.invalid-sm]="err('assetId')" [ngModel]="draft().assetId" (ngModelChange)="setAsset($event)" aria-label="Asset">
+              <option value="">Select asset…</option>
+              @for (a of assets; track a.id) { <option [value]="a.id">{{ a.code }} – {{ a.id }}</option> }
+            </select>
+          </div>
+          @if (asset(); as a) {
+            <div class="asset-grid">
+              <div class="asset-photo">
+                <span class="thumb thumb--md thumb--blue"><lucide-icon [img]="assetIcon(a)" [size]="40" /></span>
+                <button type="button" class="link small" (click)="view.set('calendar')">View Asset</button>
+              </div>
+              <div>
+                <div class="asset-name">{{ a.name }}</div>
+                <dl class="kvs kvs--tight">
+                  <dt>Asset ID</dt><dd>{{ a.id }}</dd>
+                  <dt>Asset Type</dt><dd>{{ a.type }}</dd>
+                  <dt>Model</dt><dd>{{ a.model }}</dd>
+                  <dt>Serial No.</dt><dd>{{ a.serial }}</dd>
+                </dl>
+              </div>
+              <dl class="kvs kvs--tight">
+                <dt>Manufacturer</dt><dd>{{ a.manufacturer }}</dd>
+                <dt>Warranty</dt><dd><span class="pill" [class.pill--green]="a.warranty.startsWith('Active')" [class.pill--red]="!a.warranty.startsWith('Active')">{{ a.warranty }}</span></dd>
+                <dt>Condition</dt><dd><span class="pill" [class.pill--green]="a.condition === 'Good'" [class.pill--amber]="a.condition !== 'Good'">{{ a.condition }}</span></dd>
+                <dt>Health Score</dt>
+                <dd class="inline"><strong class="t-good">{{ a.health }} / 100</strong><span class="bar bar--green health"><span [style.width.%]="a.health"></span></span></dd>
+              </dl>
+              <div class="quick-info">
+                <div class="between"><strong class="t-accent">Quick Info</strong><lucide-icon [img]="Info" [size]="15" /></div>
+                <dl class="kvs kvs--tight">
+                  <dt>Location</dt><dd>{{ a.location }}</dd>
+                  <dt>Cumulative Runtime</dt><dd>{{ a.runtime }}</dd>
+                  <dt>Last Maintenance</dt><dd>{{ a.lastMaintenance }} ({{ a.lastMaintenanceNote }})</dd>
+                  <dt>Next PM (Due)</dt><dd>{{ a.nextPm }}</dd>
+                </dl>
+              </div>
+            </div>
+          } @else {
+            <p class="empty">No asset selected. Pick the asset for this work order.</p>
+            @if (err('assetId')) { <span class="field-error">{{ err('assetId') }}</span> }
+          }
+        </section>
+
+        <!-- Scheduling & Assignment -->
+        <section class="card sec" id="sec-schedule">
+          <h2 class="sec-head"><lucide-icon [img]="CalendarDays" [size]="20" />Scheduling &amp; Assignment</h2>
+          <div class="sched-grid">
+            <label class="field">
+              <span class="field-label">Planned Start <span class="req">*</span></span>
+              <input class="control" type="datetime-local" [class.invalid]="err('plannedStart')" [ngModel]="draft().plannedStart" (ngModelChange)="set('plannedStart', $event)" />
+              @if (err('plannedStart')) { <span class="field-error">{{ err('plannedStart') }}</span> }
+            </label>
+            <label class="field">
+              <span class="field-label">Planned End <span class="req">*</span></span>
+              <input class="control" type="datetime-local" [class.invalid]="err('plannedEnd')" [ngModel]="draft().plannedEnd" (ngModelChange)="set('plannedEnd', $event)" />
+              @if (err('plannedEnd')) { <span class="field-error">{{ err('plannedEnd') }}</span> }
+            </label>
+            <label class="field">
+              <span class="field-label">Estimated Duration</span>
+              <span class="input-icon"><lucide-icon [img]="Clock" [size]="15" /><input class="control" [value]="num(durationHours(), durationHours() % 1 ? 1 : 0) + ' hrs'" readonly /></span>
+            </label>
+            <label class="field">
+              <span class="field-label">Technician / Team <span class="req">*</span></span>
+              <span class="input-icon">
+                <lucide-icon [img]="Users" [size]="15" />
+                <select class="control" [class.invalid]="err('technician')" [ngModel]="draft().technician" (ngModelChange)="set('technician', $event)">
+                  <option value="">Select technician…</option>
+                  @for (t of technicians; track t.name) { <option [value]="t.name">{{ t.name }} (Lead){{ draft().technician === t.name && draft().additional.length ? ', ' + draft().additional.join(', ') : '' }}</option> }
+                </select>
+              </span>
+              @if (err('technician')) { <span class="field-error">{{ err('technician') }}</span> }
+            </label>
+            <label class="field">
+              <span class="field-label">Vendor / AMC</span>
+              <select class="control" [ngModel]="draft().vendor" (ngModelChange)="set('vendor', $event)">
+                @for (v of vendors; track v) { <option [value]="v">{{ v }}</option> }
+              </select>
+            </label>
+          </div>
+        </section>
+
+        <div class="row mini-row">
+          <!-- Tasks / Checklist -->
+          <section class="card sec" id="sec-tasks" [class.hl]="highlight() === 'sec-tasks'">
+            <div class="sec-head between">
+              <h2 class="sec-title"><lucide-icon [img]="ClipboardList" [size]="18" />Tasks / Checklist ({{ tasks().length }})</h2>
+              <button type="button" class="link small" (click)="showTaskForm.set(!showTaskForm())"><lucide-icon [img]="Plus" [size]="14" />Add Task</button>
+            </div>
+            @if (showTaskForm()) {
+              <div class="mini-form">
+                <input class="control control-sm grow" placeholder="Task / activity" [ngModel]="newTask().task" (ngModelChange)="patchNewTask({ task: $event })" (keydown.enter)="addTask()" aria-label="New task" />
+                <select class="control control-sm w-auto" [ngModel]="newTask().type" (ngModelChange)="patchNewTask({ type: $event })" aria-label="Type">
+                  <option value="Task">Task</option><option value="Checklist">Checklist</option>
+                </select>
+                <input class="control control-sm w-num" type="number" min="0.25" step="0.25" [ngModel]="newTask().hours" (ngModelChange)="patchNewTask({ hours: $event })" aria-label="Est. hours" />
+                <button type="button" class="btn btn-primary btn-sm" (click)="addTask()">Add</button>
+              </div>
+              @if (newTaskError()) { <span class="field-error">{{ newTaskError() }}</span> }
+            }
+            <div class="table-scroll">
+              <table class="tbl tbl-mini">
+                <thead><tr><th></th><th>#</th><th>Task / Activity</th><th>Type</th><th class="num">Est. Time</th><th>Status</th><th></th></tr></thead>
+                <tbody>
+                  @for (t of tasks(); track t.id; let i = $index) {
+                    <tr>
+                      <td><input type="checkbox" [checked]="t.done" (change)="toggleTask(t.id)" [attr.aria-label]="'Done: ' + t.task" /></td>
+                      <td>{{ i + 1 }}</td>
+                      <td>{{ t.task }}</td>
+                      <td>{{ t.type }}</td>
+                      <td class="num">{{ t.hours }} hr</td>
+                      <td><span class="pill pill-xs" [class.pill--green]="t.done" [class.pill--amber]="!t.done">{{ t.done ? 'Done' : 'Pending' }}</span></td>
+                      <td><button type="button" class="icon-btn sm" (click)="removeTask(t.id)" [attr.aria-label]="'Remove ' + t.task"><lucide-icon [img]="Trash2" [size]="13" /></button></td>
+                    </tr>
+                  } @empty {
+                    <tr><td colspan="7" class="empty">No tasks yet</td></tr>
+                  }
+                </tbody>
+                @if (tasks().length) {
+                  <tfoot><tr><td colspan="4">{{ tasksDone() }} / {{ tasks().length }} done</td><td class="num">{{ taskHours() }} hr</td><td colspan="2"></td></tr></tfoot>
+                }
+              </table>
+            </div>
+          </section>
+
+          <!-- Spare Parts / Tools -->
+          <section class="card sec" id="sec-parts" [class.hl]="highlight() === 'sec-parts'">
+            <div class="sec-head between">
+              <h2 class="sec-title"><lucide-icon [img]="Cog" [size]="18" />Spare Parts / Tools ({{ parts().length }})</h2>
+              <button type="button" class="link small" (click)="showPartForm.set(!showPartForm())"><lucide-icon [img]="Plus" [size]="14" />Add Item</button>
+            </div>
+            @if (showPartForm()) {
+              <div class="mini-form">
+                <select class="control control-sm grow" [ngModel]="newPart().code" (ngModelChange)="patchNewPart({ code: $event })" aria-label="Item">
+                  @for (p of partCatalog; track p.code) { <option [value]="p.code">{{ p.code }} – {{ p.description }}</option> }
+                </select>
+                <input class="control control-sm w-num" type="number" min="1" [ngModel]="newPart().qty" (ngModelChange)="patchNewPart({ qty: $event })" aria-label="Qty" />
+                <button type="button" class="btn btn-primary btn-sm" (click)="addPart()">Add</button>
+              </div>
+            }
+            <div class="table-scroll">
+              <table class="tbl tbl-mini">
+                <thead><tr><th>Item Code</th><th>Description</th><th class="num">Qty</th><th class="num">Unit Cost</th><th class="num">Total</th><th></th></tr></thead>
+                <tbody>
+                  @for (p of parts(); track p.code) {
+                    <tr>
+                      <td>{{ p.code }}</td>
+                      <td>{{ p.description }}</td>
+                      <td class="num"><input class="qty" type="number" min="1" [ngModel]="p.qty" (ngModelChange)="setPartQty(p.code, $event)" [attr.aria-label]="'Qty ' + p.code" /></td>
+                      <td class="num">{{ inr(p.unitCost, 2) }}</td>
+                      <td class="num">{{ inr(p.qty * p.unitCost, 2) }}</td>
+                      <td><button type="button" class="icon-btn sm" (click)="removePart(p.code)" [attr.aria-label]="'Remove ' + p.code"><lucide-icon [img]="Trash2" [size]="13" /></button></td>
+                    </tr>
+                  } @empty {
+                    <tr><td colspan="6" class="empty">No parts or tools added</td></tr>
+                  }
+                </tbody>
+              </table>
+            </div>
+            <div class="parts-total"><span>Total (Parts)</span><strong>{{ inr(partsTotal(), 2) }}</strong></div>
+          </section>
+
+          <!-- Labor / Cost -->
+          <section class="card sec" id="sec-labor" [class.hl]="highlight() === 'sec-labor'">
+            <div class="sec-head"><h2 class="sec-title"><lucide-icon [img]="Users" [size]="18" />Labor / Cost</h2></div>
+            <table class="tbl tbl-mini">
+              <thead><tr><th>Cost Component</th><th class="num">Amount (INR)</th></tr></thead>
+              <tbody>
+                <tr>
+                  <td>Labor ({{ num(durationHours(), durationHours() % 1 ? 1 : 0) }} hrs x INR
+                    <input class="qty rate" type="number" min="0" [ngModel]="draft().laborRate" (ngModelChange)="setNum('laborRate', $event)" aria-label="Labor rate" />)</td>
+                  <td class="num">{{ num(laborCost(), 2) }}</td>
+                </tr>
+                <tr><td>Spare Parts &amp; Consumables</td><td class="num">{{ num(partsTotal(), 2) }}</td></tr>
+                <tr><td>Tools / Equipment (Rental)</td><td class="num"><input class="qty amt" type="number" min="0" [ngModel]="draft().toolsCost" (ngModelChange)="setNum('toolsCost', $event)" aria-label="Tools cost" /></td></tr>
+                <tr><td>Vendor / AMC Service Fee</td><td class="num"><input class="qty amt" type="number" min="0" [ngModel]="draft().vendorFee" (ngModelChange)="setNum('vendorFee', $event)" aria-label="Vendor fee" /></td></tr>
+              </tbody>
+              <tfoot><tr><td class="t-accent">Total Estimated Cost</td><td class="num t-accent">{{ inr(estTotal(), 2) }}</td></tr></tfoot>
+            </table>
+          </section>
+        </div>
+      </div>
+
+      <!-- Right rail -->
+      <aside class="stack">
+        <section class="card rail">
+          <h2 class="sec-head"><lucide-icon [img]="ClipboardList" [size]="20" />Work Order Summary</h2>
+          <dl class="summary">
+            <dt>WO No.</dt><dd>{{ draft().no }}</dd>
+            <dt>Title</dt><dd>{{ draft().title || '–' }}</dd>
+            <dt>Asset</dt><dd>{{ asset() ? asset()!.code + ' (' + asset()!.id + ')' : '–' }}</dd>
+            <dt>Type</dt><dd>{{ draft().type.split(' (')[0] }}</dd>
+            <dt>Priority</dt><dd><span class="pill" [class]="'pill pill--' + tone(draft().priority)"><lucide-icon [img]="Flag" [size]="12" />{{ draft().priority }}</span></dd>
+            <dt>Status</dt><dd><span class="pill" [class]="'pill pill--' + tone(draft().status)"><lucide-icon [img]="CalendarDays" [size]="12" />{{ draft().status }}</span></dd>
+            <dt>Planned Start</dt><dd>{{ dt(draft().plannedStart) }}</dd>
+            <dt>Planned End</dt><dd>{{ dt(draft().plannedEnd) }}</dd>
+            <dt>Assigned To</dt><dd>{{ assignedLabel() }}</dd>
+            <dt>Est. Total Cost</dt><dd class="strong">{{ inr(estTotal(), 2) }}</dd>
+          </dl>
+        </section>
+
+        <section class="card rail">
+          <h2 class="sec-head"><lucide-icon [img]="Workflow" [size]="20" />Workflow / Timeline</h2>
+          <ol class="vtl">
+            @for (w of workflow(); track w.label) {
+              <li [class.done]="w.done" [class.current]="w.current">
+                <span class="vtl-dot">@if (w.done) { <lucide-icon [img]="Check" [size]="13" [strokeWidth]="3" /> }</span>
+                <div><div class="strong">{{ w.label }}</div>@if (w.time) { <div class="muted">{{ w.time }}</div> }</div>
+              </li>
+            }
+          </ol>
+        </section>
+
+        @if (created().length) {
+          <section class="card rail">
+            <h2 class="sec-head"><lucide-icon [img]="CircleCheck" [size]="20" />Created This Session ({{ created().length }})</h2>
+            <ul class="created">
+              @for (w of created(); track w.no) {
+                <li>
+                  <div class="between"><strong>{{ w.no }}</strong><span class="status" [class]="'status status--' + tone(w.status)">{{ w.status }}</span></div>
+                  <div>{{ w.title }} · {{ w.asset }}</div>
+                  <div class="muted">Created → Scheduled{{ w.status === 'Approved' ? ' → Approved' : '' }} · {{ w.at }}</div>
+                  <div class="muted">{{ dt(w.plannedStart) }} · {{ inr(w.cost, 2) }}</div>
+                </li>
+              }
+            </ul>
+          </section>
+        }
+      </aside>
+    </div>
+
+    <!-- Closure / Approval -->
+    <section class="card sec" id="sec-closure" [class.hl]="highlight() === 'sec-closure'">
+      <h2 class="sec-head"><lucide-icon [img]="ListChecks" [size]="20" />Closure / Approval</h2>
+      <div class="closure-grid">
+        <label class="field notes">
+          <span class="field-label">Completion Notes</span>
+          <textarea class="control area" rows="2" [ngModel]="closure().notes" (ngModelChange)="setClosure('notes', $event)"></textarea>
+        </label>
+        <label class="field">
+          <span class="field-label">Actual Start</span>
+          <input class="control" type="datetime-local" [ngModel]="closure().actualStart" (ngModelChange)="setClosure('actualStart', $event)" />
+        </label>
+        <label class="field">
+          <span class="field-label">Actual End</span>
+          <input class="control" type="datetime-local" [ngModel]="closure().actualEnd" (ngModelChange)="setClosure('actualEnd', $event)" />
+        </label>
+        <label class="field">
+          <span class="field-label">Actual Duration</span>
+          <span class="input-icon"><lucide-icon [img]="Clock" [size]="15" /><input class="control" [value]="actualHours() ? hm(actualHours()) : '–'" readonly /></span>
+        </label>
+        <label class="field">
+          <span class="field-label">Final Status</span>
+          <select class="control" [ngModel]="closure().finalStatus" (ngModelChange)="setClosure('finalStatus', $event)">
+            @for (s of finalStatuses; track s) { <option [value]="s">{{ s }}</option> }
+          </select>
+        </label>
+        <div class="field">
+          <span class="field-label">Closure Attachment</span>
+          @if (closure().attachment) {
+            <span class="attach"><lucide-icon [img]="Paperclip" [size]="14" /><span class="grow ellipsis">{{ closure().attachment }}</span>
+              <button type="button" class="icon-btn sm" (click)="setClosure('attachment', '')" aria-label="Remove attachment"><lucide-icon [img]="X" [size]="13" /></button></span>
+          } @else {
+            <label class="btn btn-outline btn-sm attach-btn"><lucide-icon [img]="Paperclip" [size]="14" />Attach file
+              <input #file type="file" hidden (change)="onAttachment(file)" /></label>
+          }
+        </div>
+        <label class="field">
+          <span class="field-label">Approval</span>
+          <select class="control" [ngModel]="closure().approval" (ngModelChange)="setClosure('approval', $event)">
+            @for (s of approvalStates; track s) { <option [value]="s">{{ s }}</option> }
+          </select>
+        </label>
+      </div>
+    </section>
+  } @else {
+    <!-- ================= Design 2: Scheduling Calendar ================= -->
+    <div class="row" style="grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr)">
+      <div class="stack">
+        <section class="card sec">
+          <h2 class="sec-head"><lucide-icon [img]="FileText" [size]="20" />Work Order Details</h2>
+          <div class="grid-4">
+            <label class="field">
+              <span class="field-label">Work Order ID <span class="req">*</span></span>
+              <span class="with-btn"><input class="control" [ngModel]="draft().no" readonly />
+                <button type="button" class="icon-btn" (click)="copyNo()" aria-label="Copy work order ID"><lucide-icon [img]="Copy" [size]="15" /></button></span>
+            </label>
+            <label class="field">
+              <span class="field-label">Work Order Title <span class="req">*</span></span>
+              <input class="control" [class.invalid]="err('title')" [ngModel]="draft().title" (ngModelChange)="set('title', $event)" />
+              @if (err('title')) { <span class="field-error">{{ err('title') }}</span> }
+            </label>
+            <label class="field">
+              <span class="field-label">Priority <span class="req">*</span></span>
+              <span [class]="'input-icon prio prio--' + tone(draft().priority)"><lucide-icon [img]="Flag" [size]="15" />
+                <select class="control" [ngModel]="draft().priority" (ngModelChange)="set('priority', $event)">
+                  @for (p of priorities; track p) { <option [value]="p">{{ p }}</option> }
+                </select></span>
+            </label>
+            <label class="field">
+              <span class="field-label">Status <span class="req">*</span></span>
+              <select class="control status-select" [ngModel]="draft().status" (ngModelChange)="set('status', $event)">
+                @for (s of statuses; track s) { <option [value]="s">{{ s }}</option> }
+              </select>
+            </label>
+          </div>
+        </section>
+
+        <section class="card sec">
+          <h2 class="sec-head"><lucide-icon [img]="Layers" [size]="20" />Asset &amp; Location</h2>
+          <div class="form-grid">
+            <label class="field">
+              <span class="field-label">Asset <span class="req">*</span></span>
+              <span class="asset-pick">
+                <span class="thumb thumb--sm"><lucide-icon [img]="assetIcon(asset())" [size]="20" /></span>
+                <select class="control" [class.invalid]="err('assetId')" [ngModel]="draft().assetId" (ngModelChange)="setAsset($event)">
+                  <option value="">Select asset…</option>
+                  @for (a of assets; track a.id) { <option [value]="a.id">{{ a.id }} – {{ a.name }}</option> }
+                </select>
+              </span>
+              @if (err('assetId')) { <span class="field-error">{{ err('assetId') }}</span> }
+            </label>
+            <label class="field">
+              <span class="field-label">Location <span class="req">*</span></span>
+              <span class="input-icon"><lucide-icon [img]="MapPin" [size]="15" />
+                <input class="control" [class.invalid]="err('location')" [ngModel]="draft().location" (ngModelChange)="set('location', $event)" /></span>
+              @if (err('location')) { <span class="field-error">{{ err('location') }}</span> }
+            </label>
+          </div>
+        </section>
+
+        <section class="card sec">
+          <h2 class="sec-head"><lucide-icon [img]="FileText" [size]="20" />Issue / Work Details</h2>
+          <div class="form-grid">
+            <label class="field">
+              <span class="field-label">Issue Description <span class="req">*</span></span>
+              <textarea class="control area" rows="4" maxlength="500" [class.invalid]="err('description')" [ngModel]="draft().description" (ngModelChange)="set('description', $event)"></textarea>
+              <span class="field-hint right">{{ draft().description.length }} / 500</span>
+              @if (err('description')) { <span class="field-error">{{ err('description') }}</span> }
+            </label>
+            <div class="form-grid">
+              <label class="field">
+                <span class="field-label">Work Type <span class="req">*</span></span>
+                <select class="control" [class.invalid]="err('workType')" [ngModel]="draft().workType" (ngModelChange)="set('workType', $event)">
+                  @for (w of workTypes; track w) { <option [value]="w">{{ w }}</option> }
+                </select>
+              </label>
+              <label class="field">
+                <span class="field-label">Category</span>
+                <select class="control" [ngModel]="draft().category" (ngModelChange)="set('category', $event)">
+                  @for (c of categories; track c) { <option [value]="c">{{ c }}</option> }
+                </select>
+              </label>
+              <label class="field span-2">
+                <span class="field-label">Service / Task <span class="req">*</span></span>
+                <select class="control" [class.invalid]="err('service')" [ngModel]="draft().service" (ngModelChange)="set('service', $event)">
+                  <option value="">Select service…</option>
+                  @for (s of services; track s) { <option [value]="s">{{ s }}</option> }
+                </select>
+                @if (err('service')) { <span class="field-error">{{ err('service') }}</span> }
+              </label>
+            </div>
+          </div>
+        </section>
+
+        <section class="card sec">
+          <h2 class="sec-head"><lucide-icon [img]="Users" [size]="20" />Assignment</h2>
+          <div class="grid-3">
+            <label class="field">
+              <span class="field-label">Assigned Team <span class="req">*</span></span>
+              <span class="input-icon"><lucide-icon [img]="Users" [size]="15" />
+                <select class="control" [class.invalid]="err('team')" [ngModel]="draft().team" (ngModelChange)="set('team', $event)">
+                  <option value="">Select team…</option>
+                  @for (t of teams; track t) { <option [value]="t">{{ t }}</option> }
+                </select></span>
+              @if (err('team')) { <span class="field-error">{{ err('team') }}</span> }
+            </label>
+            <label class="field">
+              <span class="field-label">Technician (Primary) <span class="req">*</span></span>
+              <span class="input-icon"><lucide-icon [img]="UserRound" [size]="15" />
+                <select class="control" [class.invalid]="err('technician')" [ngModel]="draft().technician" (ngModelChange)="set('technician', $event)">
+                  <option value="">Select technician…</option>
+                  @for (t of technicians; track t.name) { <option [value]="t.name">{{ t.name }} ({{ t.empId }})</option> }
+                </select></span>
+              @if (err('technician')) { <span class="field-error">{{ err('technician') }}</span> }
+            </label>
+            <div class="field">
+              <span class="field-label">Additional Technicians</span>
+              <div class="chip-box">
+                @for (n of draft().additional; track n) {
+                  <span class="chip">{{ techLabel(n) }}<button type="button" (click)="toggleIn('additional', n)" [attr.aria-label]="'Remove ' + n"><lucide-icon [img]="X" [size]="12" /></button></span>
+                }
+                <select class="chip-add" [ngModel]="addTech()" (ngModelChange)="addAdditional($event)" aria-label="Add technician">
+                  <option value="">+ Add</option>
+                  @for (t of freeTechs(); track t.name) { <option [value]="t.name">{{ t.name }}</option> }
+                </select>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section class="card sec">
+          <h2 class="sec-head"><lucide-icon [img]="CalendarDays" [size]="20" />Schedule &amp; Recurrence</h2>
+          <div class="sched2">
+            <div class="field">
+              <span class="field-label">Planned Start Date &amp; Time <span class="req">*</span></span>
+              <span class="dt-pair">
+                <input class="control" type="date" [class.invalid]="err('plannedStart')" [ngModel]="datePart(draft().plannedStart)" (ngModelChange)="setDatePart('plannedStart', $event)" aria-label="Planned start date" />
+                <input class="control" type="time" [ngModel]="timePart(draft().plannedStart)" (ngModelChange)="setTimePart('plannedStart', $event)" aria-label="Planned start time" />
+              </span>
+              @if (err('plannedStart')) { <span class="field-error">{{ err('plannedStart') }}</span> }
+            </div>
+            <div class="field">
+              <span class="field-label">Planned End Date &amp; Time <span class="req">*</span></span>
+              <span class="dt-pair">
+                <input class="control" type="date" [class.invalid]="err('plannedEnd')" [ngModel]="datePart(draft().plannedEnd)" (ngModelChange)="setDatePart('plannedEnd', $event)" aria-label="Planned end date" />
+                <input class="control" type="time" [ngModel]="timePart(draft().plannedEnd)" (ngModelChange)="setTimePart('plannedEnd', $event)" aria-label="Planned end time" />
+              </span>
+              @if (err('plannedEnd')) { <span class="field-error">{{ err('plannedEnd') }}</span> }
+            </div>
+            <div class="field">
+              <span class="field-label">Estimated Duration</span>
+              <span class="dur"><lucide-icon [img]="Clock" [size]="15" />{{ durationHours() ? hm(durationHours()) : '–' }}</span>
+            </div>
+            <label class="field">
+              <span class="field-label">Recurrence</span>
+              <span class="input-icon"><lucide-icon [img]="Repeat" [size]="15" />
+                <select class="control" [ngModel]="draft().recurrence" (ngModelChange)="set('recurrence', $event)">
+                  @for (r of recurrences; track r) { <option [value]="r">{{ r }}</option> }
+                </select></span>
+            </label>
+            <div class="field">
+              <span class="field-label muted">If Recurring</span>
+              <span class="dt-pair">
+                <input class="control" type="number" min="1" [disabled]="draft().recurrence === 'No Recurrence'" [ngModel]="draft().recurEvery" (ngModelChange)="setNum('recurEvery', $event)" aria-label="Every" />
+                <select class="control" [disabled]="draft().recurrence === 'No Recurrence'" [ngModel]="draft().recurUnit" (ngModelChange)="set('recurUnit', $event)" aria-label="Unit">
+                  @for (u of recurUnits; track u) { <option [value]="u">{{ u }}</option> }
+                </select>
+              </span>
+            </div>
+            <label class="field">
+              <span class="field-label muted">Recurrence End</span>
+              <input class="control" type="date" [disabled]="draft().recurrence === 'No Recurrence'" [ngModel]="draft().recurEnd" (ngModelChange)="set('recurEnd', $event)" />
+            </label>
+          </div>
+        </section>
+
+        <section class="card sec">
+          <h2 class="sec-head"><lucide-icon [img]="ShieldCheck" [size]="20" />Safety &amp; Compliance</h2>
+          <div class="safety-grid">
+            <div>
+              <div class="field-label">Safety Requirements</div>
+              <div class="check-cols">
+                @for (s of safetyItems; track s) {
+                  <label class="check"><input type="checkbox" [checked]="draft().safety.includes(s)" (change)="toggleIn('safety', s)" />{{ s }}</label>
+                }
+              </div>
+            </div>
+            <label class="field">
+              <span class="field-label">Risk Level</span>
+              <span [class]="'input-icon risk risk--' + tone(draft().risk)"><lucide-icon [img]="TriangleAlert" [size]="15" />
+                <select class="control" [ngModel]="draft().risk" (ngModelChange)="set('risk', $event)">
+                  @for (r of riskLevels; track r) { <option [value]="r">{{ r }}</option> }
+                </select></span>
+            </label>
+            <div>
+              <div class="field-label">Required Approvals</div>
+              <div class="stack tight">
+                @for (a of approvers; track a) {
+                  <label class="check"><input type="checkbox" [checked]="draft().approvals.includes(a)" (change)="toggleIn('approvals', a)" />{{ a }}</label>
+                }
+              </div>
+            </div>
+          </div>
+        </section>
+      </div>
+
+      <aside class="stack">
+        <section class="card sec">
+          <div class="sec-head between">
+            <h2 class="sec-title"><lucide-icon [img]="CalendarDays" [size]="20" />Scheduling Calendar</h2>
+            <div class="seg">
+              @for (m of ['Day', 'Week', 'Month']; track m) {
+                <button type="button" [class.on]="calMode() === m" (click)="setCalMode($any(m))">{{ m }}</button>
+              }
+            </div>
+          </div>
+          <div class="cal-nav">
+            <button type="button" class="icon-btn" (click)="shift(-1)" aria-label="Previous"><lucide-icon [img]="ChevronLeft" [size]="18" /></button>
+            <strong>{{ calLabel() }}</strong>
+            <button type="button" class="icon-btn" (click)="shift(1)" aria-label="Next"><lucide-icon [img]="ChevronRight" [size]="18" /></button>
+            <button type="button" class="link small" (click)="goToDraft()" [disabled]="!durationHours()">Go to {{ draft().no }}</button>
+          </div>
+
+          @if (calMode() !== 'Month') {
+            <div class="table-scroll">
+              <div class="cal" [style.--days]="calDays().length">
+                <div class="cal-corner"></div>
+                @for (d of calDays(); track dayKey(d)) {
+                  <button type="button" class="cal-dayhead" [class.today]="isToday(d)" (click)="openDay(d)">{{ weekday(d) }}<span>{{ dayLabel(d) }}</span></button>
+                }
+                <div class="cal-hours">
+                  @for (h of calHours; track h) { <div class="cal-hour" [style.height.px]="hourPx">{{ hourLabel(h) }}</div> }
+                </div>
+                @for (d of calDays(); track dayKey(d)) {
+                  <div class="cal-col" [style.height.px]="hourPx * calHours.length">
+                    @for (h of calHours; track h) {
+                      <button type="button" class="cal-slot" [style.height.px]="hourPx" (click)="pickSlot(d, h)" [attr.aria-label]="'Schedule at ' + h + ':00 on ' + dayLabel(d)"></button>
+                    }
+                    @for (b of calBlocks().get(dayKey(d)) ?? []; track b.ev.no) {
+                      <div class="cal-ev" [class]="'cal-ev cal-ev--' + b.ev.tone" [class.draft]="b.draft" [style.top.px]="b.top" [style.height.px]="b.height" [title]="b.ev.no + ' – ' + b.ev.title">
+                        <strong>{{ b.ev.no }}</strong>
+                        <span>{{ b.ev.title }}</span>
+                        <span>({{ b.span }})</span>
+                      </div>
+                    }
+                  </div>
+                }
+              </div>
+            </div>
+          } @else {
+            <div class="month">
+              @for (w of ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']; track w) { <div class="month-head">{{ w }}</div> }
+              @for (week of monthWeeks(); track $index) {
+                @for (d of week; track dayKey(d)) {
+                  <button type="button" class="month-cell" [class.out]="d.getMonth() !== cursor().getMonth()" [class.today]="isToday(d)" (click)="openDay(d)">
+                    <span class="month-no">{{ d.getDate() }}</span>
+                    @for (e of eventsOn(d).slice(0, 3); track e.ev.no) {
+                      <span class="month-ev" [class]="'month-ev cal-ev--' + e.ev.tone">{{ e.ev.no }}</span>
+                    }
+                  </button>
+                }
+              }
+            </div>
+          }
+          <p class="field-hint">Click a time slot to move the draft's planned start there.</p>
+        </section>
+
+        <section class="card sec">
+          <h2 class="sec-head"><lucide-icon [img]="Users" [size]="20" />Resource Availability ({{ datePart(draft().plannedStart) ? dt(draft().plannedStart).slice(0, 11) : '–' }})</h2>
+          <ul class="res">
+            @for (t of crew(); track t.name) {
+              <li>
+                <lucide-icon [img]="CircleCheck" [size]="18" [class.t-good]="t.available" [class.t-muted]="!t.available" />
+                <strong>{{ t.name }} ({{ t.empId }})</strong>
+                <span>{{ t.role }}</span>
+                <span class="pill" [class.pill--green]="t.available" [class.pill--red]="!t.available">{{ t.available ? 'Available' : 'On Leave' }}</span>
+              </li>
+            } @empty {
+              <li class="muted">Assign technicians to see their availability.</li>
+            }
+          </ul>
+        </section>
+
+        <section class="card sec">
+          <h2 class="sec-head"><lucide-icon [img]="Info" [size]="20" />Related Information</h2>
+          <div class="related">
+            <div class="rel-tile">
+              <span class="rel-label"><lucide-icon [img]="Activity" [size]="16" class="t-warn" />Asset Health</span>
+              <strong class="rel-big">{{ asset() ? asset()!.health + '%' : '–' }}</strong>
+              <span class="bar health-amber"><span [style.width.%]="asset()?.health ?? 0"></span></span>
+            </div>
+            <div class="rel-tile">
+              <span class="rel-label"><lucide-icon [img]="CalendarDays" [size]="16" />Last Maintenance</span>
+              <strong>{{ asset()?.lastMaintenance ?? '–' }}</strong>
+              <span class="muted">({{ asset()?.lastMaintenanceNote ?? '–' }})</span>
+            </div>
+            <div class="rel-tile">
+              <span class="rel-label"><lucide-icon [img]="CalendarDays" [size]="16" />Next Due (PM)</span>
+              <strong>{{ asset()?.nextPm ?? '–' }}</strong>
+              <span class="muted">(Preventive Maintenance)</span>
+            </div>
+          </div>
+        </section>
+      </aside>
+    </div>
+  }
+</div>
+<mk-toast />

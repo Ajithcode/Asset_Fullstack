@@ -1,3 +1,4 @@
+import { mockOnly, sampleDMY } from 'shared-ui';
 /** Seed data for Integration Engine – Third-Party Systems (design: "Asset360 Third-Party Integration Dashboard"). */
 
 export type SystemKind = 'VMS' | 'ACS' | 'BMS' | 'NMS' | 'GIS' | 'HRIS' | 'ITSM' | 'CMMS' | 'Other';
@@ -80,32 +81,32 @@ export const USE_CASES: Record<SystemKind, string[]> = {
   Other: ['Exchange data through REST, files or messages', 'Publish platform events to enterprise systems', 'Feed dashboards and analytics tools']
 };
 
-export const INTEGRATIONS: ThirdPartyIntegration[] = [
-  { id: 'TP-01', name: 'VMS (Video Management)', code: 'VMS', kind: 'VMS', category: 'Security', type: 'REST API', status: 'Active', lastSync: '20 Nov 2026, 14:30', direction: 'Bi-directional (Events, Metadata)', data: 'Camera, Events, Alarms, Snapshots' },
-  { id: 'TP-02', name: 'ACS (Access Control)', code: 'ACS', kind: 'ACS', category: 'Security', type: 'Web Service', status: 'Active', lastSync: '20 Nov 2026, 14:25', direction: 'Inbound', data: 'Doors, Card Holders, Access Events' },
-  { id: 'TP-03', name: 'BMS (Building Mgmt.)', code: 'BMS', kind: 'BMS', category: 'Facilities', type: 'BACnet / API', status: 'Active', lastSync: '20 Nov 2026, 13:50', direction: 'Bi-directional', data: 'Equipment Points, Alarms, Trends' },
-  { id: 'TP-04', name: 'GIS (Mapping & Location)', code: 'GIS', kind: 'GIS', category: 'Location', type: 'REST API', status: 'Active', lastSync: '20 Nov 2026, 13:40', direction: 'Inbound', data: 'Sites, Floors, Coordinates' },
-  { id: 'TP-05', name: 'Network (NMS)', code: 'NMS', kind: 'NMS', category: 'IT / Network', type: 'SNMP / API', status: 'Active', lastSync: '20 Nov 2026, 13:20', direction: 'Inbound', data: 'Devices, Interfaces, Traps' },
-  { id: 'TP-06', name: 'Visitor Management', code: 'VIS', kind: 'ACS', category: 'Security', type: 'REST API', status: 'Active', lastSync: '20 Nov 2026, 13:05', direction: 'Inbound', data: 'Visitors, Passes, Check-ins' },
-  { id: 'TP-07', name: 'Fire Alarm Panel (FACP)', code: 'FACP', kind: 'BMS', category: 'Facilities', type: 'Modbus / API', status: 'Active', lastSync: '20 Nov 2026, 12:55', direction: 'Inbound', data: 'Zones, Alarms, Faults' },
-  { id: 'TP-08', name: 'Energy Metering', code: 'EMS', kind: 'BMS', category: 'Facilities', type: 'MQTT', status: 'Active', lastSync: '20 Nov 2026, 12:40', direction: 'Inbound', data: 'Meters, kWh Readings' },
-  { id: 'TP-09', name: 'Parking Management', code: 'PRK', kind: 'Other', category: 'Facilities', type: 'REST API', status: 'Active', lastSync: '20 Nov 2026, 12:10', direction: 'Inbound', data: 'Bays, Occupancy, Permits' },
-  { id: 'TP-10', name: 'HRIS (SuccessFactors)', code: 'HRIS', kind: 'HRIS', category: 'HR', type: 'OData', status: 'Active', lastSync: '20 Nov 2026, 10:00', direction: 'Inbound', data: 'Employees, Positions, Org Units' },
-  { id: 'TP-11', name: 'Payroll (ADP)', code: 'PAY', kind: 'HRIS', category: 'HR', type: 'SFTP (File)', status: 'Failed', lastSync: '19 Nov 2026, 23:00', direction: 'Outbound', data: 'Timesheets, Overtime' },
-  { id: 'TP-12', name: 'ITSM (ServiceNow)', code: 'ITSM', kind: 'ITSM', category: 'ITSM', type: 'REST API', status: 'Active', lastSync: '20 Nov 2026, 14:02', direction: 'Bi-directional', data: 'Incidents, CIs, Requests' },
+export const INTEGRATIONS: ThirdPartyIntegration[] = mockOnly<ThirdPartyIntegration[]>(() => [
+  { id: 'TP-01', name: 'VMS (Video Management)', code: 'VMS', kind: 'VMS', category: 'Security', type: 'REST API', status: 'Active', lastSync: `${sampleDMY(-7)}, 14:30`, direction: 'Bi-directional (Events, Metadata)', data: 'Camera, Events, Alarms, Snapshots' },
+  { id: 'TP-02', name: 'ACS (Access Control)', code: 'ACS', kind: 'ACS', category: 'Security', type: 'Web Service', status: 'Active', lastSync: `${sampleDMY(-7)}, 14:25`, direction: 'Inbound', data: 'Doors, Card Holders, Access Events' },
+  { id: 'TP-03', name: 'BMS (Building Mgmt.)', code: 'BMS', kind: 'BMS', category: 'Facilities', type: 'BACnet / API', status: 'Active', lastSync: `${sampleDMY(-7)}, 13:50`, direction: 'Bi-directional', data: 'Equipment Points, Alarms, Trends' },
+  { id: 'TP-04', name: 'GIS (Mapping & Location)', code: 'GIS', kind: 'GIS', category: 'Location', type: 'REST API', status: 'Active', lastSync: `${sampleDMY(-7)}, 13:40`, direction: 'Inbound', data: 'Sites, Floors, Coordinates' },
+  { id: 'TP-05', name: 'Network (NMS)', code: 'NMS', kind: 'NMS', category: 'IT / Network', type: 'SNMP / API', status: 'Active', lastSync: `${sampleDMY(-7)}, 13:20`, direction: 'Inbound', data: 'Devices, Interfaces, Traps' },
+  { id: 'TP-06', name: 'Visitor Management', code: 'VIS', kind: 'ACS', category: 'Security', type: 'REST API', status: 'Active', lastSync: `${sampleDMY(-7)}, 13:05`, direction: 'Inbound', data: 'Visitors, Passes, Check-ins' },
+  { id: 'TP-07', name: 'Fire Alarm Panel (FACP)', code: 'FACP', kind: 'BMS', category: 'Facilities', type: 'Modbus / API', status: 'Active', lastSync: `${sampleDMY(-7)}, 12:55`, direction: 'Inbound', data: 'Zones, Alarms, Faults' },
+  { id: 'TP-08', name: 'Energy Metering', code: 'EMS', kind: 'BMS', category: 'Facilities', type: 'MQTT', status: 'Active', lastSync: `${sampleDMY(-7)}, 12:40`, direction: 'Inbound', data: 'Meters, kWh Readings' },
+  { id: 'TP-09', name: 'Parking Management', code: 'PRK', kind: 'Other', category: 'Facilities', type: 'REST API', status: 'Active', lastSync: `${sampleDMY(-7)}, 12:10`, direction: 'Inbound', data: 'Bays, Occupancy, Permits' },
+  { id: 'TP-10', name: 'HRIS (SuccessFactors)', code: 'HRIS', kind: 'HRIS', category: 'HR', type: 'OData', status: 'Active', lastSync: `${sampleDMY(-7)}, 10:00`, direction: 'Inbound', data: 'Employees, Positions, Org Units' },
+  { id: 'TP-11', name: 'Payroll (ADP)', code: 'PAY', kind: 'HRIS', category: 'HR', type: 'SFTP (File)', status: 'Failed', lastSync: `${sampleDMY(-8)}, 23:00`, direction: 'Outbound', data: 'Timesheets, Overtime' },
+  { id: 'TP-12', name: 'ITSM (ServiceNow)', code: 'ITSM', kind: 'ITSM', category: 'ITSM', type: 'REST API', status: 'Active', lastSync: `${sampleDMY(-7)}, 14:02`, direction: 'Bi-directional', data: 'Incidents, CIs, Requests' },
   { id: 'TP-13', name: 'Jira Service Management', code: 'JSM', kind: 'ITSM', category: 'ITSM', type: 'REST API', status: 'In Progress', lastSync: '—', direction: 'Bi-directional', data: 'Tickets, Comments' },
-  { id: 'TP-14', name: 'IBM Maximo', code: 'MAX', kind: 'CMMS', category: 'CMMS / EAM', type: 'REST API', status: 'Active', lastSync: '20 Nov 2026, 11:45', direction: 'Bi-directional', data: 'Assets, Work Orders, Parts' },
-  { id: 'TP-15', name: 'Esri ArcGIS Indoors', code: 'ARC', kind: 'GIS', category: 'Location', type: 'REST API', status: 'Active', lastSync: '20 Nov 2026, 11:30', direction: 'Inbound', data: 'Floor Plans, Spaces' },
-  { id: 'TP-16', name: 'Email Gateway (SMTP)', code: 'SMTP', kind: 'Other', category: 'IT / Network', type: 'SMTP', status: 'Active', lastSync: '20 Nov 2026, 14:29', direction: 'Outbound', data: 'Notifications' },
-  { id: 'TP-17', name: 'SMS Gateway', code: 'SMS', kind: 'Other', category: 'IT / Network', type: 'REST API', status: 'Active', lastSync: '20 Nov 2026, 14:27', direction: 'Outbound', data: 'Notifications' },
-  { id: 'TP-18', name: 'Power BI', code: 'PBI', kind: 'Other', category: 'Enterprise', type: 'REST API', status: 'Active', lastSync: '20 Nov 2026, 09:00', direction: 'Outbound', data: 'Datasets, KPIs' }
-];
+  { id: 'TP-14', name: 'IBM Maximo', code: 'MAX', kind: 'CMMS', category: 'CMMS / EAM', type: 'REST API', status: 'Active', lastSync: `${sampleDMY(-7)}, 11:45`, direction: 'Bi-directional', data: 'Assets, Work Orders, Parts' },
+  { id: 'TP-15', name: 'Esri ArcGIS Indoors', code: 'ARC', kind: 'GIS', category: 'Location', type: 'REST API', status: 'Active', lastSync: `${sampleDMY(-7)}, 11:30`, direction: 'Inbound', data: 'Floor Plans, Spaces' },
+  { id: 'TP-16', name: 'Email Gateway (SMTP)', code: 'SMTP', kind: 'Other', category: 'IT / Network', type: 'SMTP', status: 'Active', lastSync: `${sampleDMY(-7)}, 14:29`, direction: 'Outbound', data: 'Notifications' },
+  { id: 'TP-17', name: 'SMS Gateway', code: 'SMS', kind: 'Other', category: 'IT / Network', type: 'REST API', status: 'Active', lastSync: `${sampleDMY(-7)}, 14:27`, direction: 'Outbound', data: 'Notifications' },
+  { id: 'TP-18', name: 'Power BI', code: 'PBI', kind: 'Other', category: 'Enterprise', type: 'REST API', status: 'Active', lastSync: `${sampleDMY(-7)}, 09:00`, direction: 'Outbound', data: 'Datasets, KPIs' }
+], []);
 
-export const TP_JOBS: TpJob[] = [
+export const TP_JOBS: TpJob[] = mockOnly<TpJob[]>(() => [
   { name: 'VMS Event Sync', system: 'VMS', type: 'Incremental', records: 125_430, success: true, time: '20 Nov 14:30' },
   { name: 'ACS Access Logs', system: 'ACS', type: 'Incremental', records: 324_670, success: true, time: '20 Nov 14:25' },
   { name: 'BMS Equipment Data', system: 'BMS', type: 'Scheduled', records: 4_892, success: true, time: '20 Nov 13:50' }
-];
+], []);
 
 /** Headline figures from the design that are not derivable from the rows */
 export const DATA_EXCHANGED = '48.7M';

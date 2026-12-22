@@ -1,0 +1,145 @@
+<section class="cw">
+  <nav class="crumbs" aria-label="Breadcrumb"><a routerLink="/contracts-warranty">Contracts &amp; Warranty</a><span>›</span><strong>Contract Details</strong></nav>
+
+  <header class="head">
+    <div class="title">
+      <span class="badge"><lucide-icon [img]="I.FileText" [size]="26" /></span>
+      <div><h1>Contract Details</h1><p>Comprehensive view of the contract including terms, coverage, assets, financials and service performance.</p></div>
+    </div>
+    <div class="actions">
+      <button class="btn" (click)="back()"><lucide-icon [img]="I.ArrowLeft" [size]="16" /> Back to List</button>
+      <button class="btn" (click)="act('Edit contract')"><lucide-icon [img]="I.Pencil" [size]="16" /> Edit</button>
+      <button class="btn" (click)="act('Contract cloned')"><lucide-icon [img]="I.Copy" [size]="16" /> Clone</button>
+      <button class="btn" (click)="act('Export started')"><lucide-icon [img]="I.Download" [size]="16" /> Export</button>
+      <button class="btn" (click)="act('More actions')"><lucide-icon [img]="I.Ellipsis" [size]="16" /> More</button>
+    </div>
+  </header>
+
+  <div class="panel chead">
+    <div class="photo">{{ c.icon }}</div>
+    <div class="meta">
+      <h2>{{ c.no }} – {{ c.name }} <span [class]="'st ' + cls(c.status)">{{ c.status }}</span></h2>
+      <dl>
+        <dt>Vendor</dt><dd>: {{ c.vendor }}</dd>
+        <dt>Contract Type</dt><dd>: AMC (Annual Maintenance Contract)</dd>
+        <dt>Contract Period</dt><dd>: {{ c.start }} – {{ c.end }} ({{ c.months }} Months)</dd>
+      </dl>
+    </div>
+    <div class="chips">
+      <div class="chip"><lucide-icon class="ic" [img]="I.Wrench" [size]="26" /><div><small>Covered Assets</small><strong>12</strong><span class="u">HVAC Units</span></div></div>
+      <div class="chip"><lucide-icon class="ic" [img]="I.ShieldCheck" [size]="26" /><div><small>Contract Value</small><strong>{{ inr(c.value) }}</strong></div></div>
+      <div class="chip"><lucide-icon class="ic" [img]="I.CalendarDays" [size]="26" /><div><small>Next Service</small><strong>{{ c.nextService }}</strong><span class="u">(Preventive)</span></div></div>
+    </div>
+  </div>
+
+  <div class="tabs top">
+    @for (t of tabs; track t.key) {
+      <button [class.on]="tab() === t.key" (click)="tab.set(t.key)"><lucide-icon [img]="t.icon" [size]="15" /> {{ t.label }}</button>
+    }
+  </div>
+
+  @switch (tab()) {
+    @case ('overview') {
+      <div class="ov">
+        <div class="col">
+          <div class="panel card a-info">
+            <h3><lucide-icon [img]="I.FileText" [size]="18" /> Contract Information</h3>
+            <dl>
+              <dt>Contract No.</dt><dd>{{ c.no }}</dd><dt>Contract Name</dt><dd>{{ c.name }}</dd><dt>Vendor</dt><dd>{{ c.vendor }}</dd>
+              <dt>Contract Type</dt><dd>AMC</dd><dt>Department</dt><dd>Facilities Management</dd><dt>Contract Value</dt><dd>INR 85,000 (Excl. VAT)</dd>
+              <dt>Currency</dt><dd>INR</dd><dt>Status</dt><dd><span class="pill">Active</span></dd>
+            </dl>
+          </div>
+          <div class="panel card a-dates">
+            <h3><lucide-icon [img]="I.Calendar" [size]="18" /> Key Dates</h3>
+            <dl>
+              <dt>Start Date</dt><dd>{{ c.start }}</dd><dt>End Date</dt><dd>{{ c.end }}</dd>
+              <dt>Remaining Period</dt><dd><span class="pill">13 Months (402 Days)</span></dd>
+              <dt>Next Service</dt><dd>{{ c.nextService }}</dd>
+              <dt>Renewal Due</dt><dd>{{ c.end }} <button class="bell" (click)="act('Renewal reminder set')" aria-label="Set reminder"><lucide-icon [img]="I.Bell" [size]="15" /></button></dd>
+            </dl>
+          </div>
+        </div>
+
+        <div class="col">
+          <div class="panel card a-sum">
+            <h3><lucide-icon [img]="I.ChartColumn" [size]="18" /> Contract Summary</h3>
+            <p style="margin:0;font-size:13px;line-height:1.5">Annual Maintenance Contract for 12 HVAC units including preventive maintenance, corrective maintenance, spare part support and 24×7 service response as per agreed SLA.</p>
+          </div>
+          <div class="panel card a-cov">
+            <h3><lucide-icon [img]="I.ShieldCheck" [size]="18" /> Coverage Summary</h3>
+            <div class="table-wrap"><table>
+              <thead><tr><th>Coverage Item</th><th style="text-align:center">Included</th></tr></thead>
+              <tbody>@for (x of coverage; track x) { <tr><td>{{ x }}</td><td style="text-align:center"><lucide-icon class="tick" [img]="I.CircleCheck" [size]="18" /></td></tr> }</tbody>
+            </table></div>
+          </div>
+        </div>
+
+        <div class="col">
+          <div class="panel card a-fin">
+            <h3><lucide-icon [img]="I.Database" [size]="18" /> Financial Summary</h3>
+            <div class="fin"><div>Contract Value<strong>{{ inr(c.value) }}</strong></div><div>Billed (YTD)<strong>{{ inr(billed()) }}</strong></div><div>Balance<strong>{{ inr(c.value - billed()) }}</strong></div></div>
+          </div>
+          <div class="panel card a-sla">
+            <h3><lucide-icon [img]="I.Target" [size]="18" /> SLA Performance (YTD)</h3>
+            <div class="perf">
+              <div class="donut" [style.--p]="c.compliance"><div><strong>{{ c.compliance }}%</strong><small>SLA Compliance</small></div></div>
+              <ul>
+                <li class="good"><span><lucide-icon [img]="I.CircleCheck" [size]="16" />On-Time Response</span><b>{{ c.onTimeResponse }}%</b></li>
+                <li class="good"><span><lucide-icon [img]="I.CircleCheck" [size]="16" />On-Time Resolution</span><b>{{ c.onTimeResolution }}%</b></li>
+                <li><span><lucide-icon [img]="I.CalendarDays" [size]="16" />Total Service Visits</span><b>{{ c.visits }}</b></li>
+                <li class="bad"><span><lucide-icon [img]="I.TriangleAlert" [size]="16" />SLA Breaches</span><b>{{ c.breaches }}</b></li>
+              </ul>
+            </div>
+          </div>
+          <div class="panel card a-assets">
+            <h3><lucide-icon [img]="I.Box" [size]="18" /> Linked Assets (12) <button class="link" (click)="tab.set('assets')">View All</button></h3>
+            <div class="table-wrap"><table>
+              <thead><tr><th>#</th><th>Asset ID</th><th>Asset Name</th><th>Location</th><th>Status</th></tr></thead>
+              <tbody>@for (a of assets.slice(0, 3); track a.id; let i = $index) { <tr><td>{{ i + 1 }}</td><td>{{ a.id }}</td><td>{{ a.name }}</td><td>{{ a.location }}</td><td><span class="st ok">{{ a.status }}</span></td></tr> }</tbody>
+            </table></div>
+          </div>
+        </div>
+      </div>
+    }
+    @case ('scope') {
+      <div class="panel card"><h3>Scope &amp; Coverage</h3>
+        <table><thead><tr><th>Coverage Item</th><th>Included</th></tr></thead><tbody>@for (x of coverage; track x) { <tr><td>{{ x }}</td><td><lucide-icon class="tick" [img]="I.CircleCheck" [size]="18" /></td></tr> }</tbody></table></div>
+    }
+    @case ('assets') {
+      <div class="panel card"><h3>Covered Assets</h3>
+        <table><thead><tr><th>#</th><th>Asset ID</th><th>Asset Name</th><th>Location</th><th>Status</th></tr></thead>
+          <tbody>@for (a of assets; track a.id; let i = $index) { <tr><td>{{ i + 1 }}</td><td>{{ a.id }}</td><td>{{ a.name }}</td><td>{{ a.location }}</td><td><span class="st ok">{{ a.status }}</span></td></tr> }</tbody></table>
+        <p class="muted">Showing {{ assets.length }} of 12 covered assets.</p></div>
+    }
+    @case ('sla') {
+      <div class="panel card"><h3>SLA &amp; Terms</h3>
+        <dl><dt>Response Time</dt><dd>4 Hours</dd><dt>Resolution Time</dt><dd>24 Hours</dd><dt>Support Hours</dt><dd>24×7 Helpdesk</dd><dt>Payment Terms</dt><dd>Quarterly in advance, Net 30</dd><dt>Penalty Clause</dt><dd>2% of quarterly fee per SLA breach</dd></dl></div>
+    }
+    @case ('schedule') {
+      <div class="panel card"><h3>Service Schedule</h3>
+        <table><thead><tr><th>Date</th><th>Service Type</th><th>Status</th></tr></thead>
+          <tbody>@for (s of schedule; track s[0]) { <tr><td>{{ s[0] }}</td><td>{{ s[1] }}</td><td><span [class]="'st ' + (s[2] === 'Completed' ? 'ok' : 'warn')">{{ s[2] }}</span></td></tr> }</tbody></table></div>
+    }
+    @case ('history') {
+      <div class="panel card"><h3>Service History</h3>
+        <table><thead><tr><th>Date</th><th>Service Type</th><th>Outcome</th></tr></thead>
+          <tbody>@for (s of schedule.slice(1); track s[0]) { <tr><td>{{ s[0] }}</td><td>{{ s[1] }}</td><td>Completed within SLA</td></tr> }</tbody></table></div>
+    }
+    @case ('costs') {
+      <div class="panel card"><h3>Costs &amp; Billing</h3>
+        <table><thead><tr><th>Invoice</th><th>Date</th><th>Amount</th><th>Status</th></tr></thead>
+          <tbody>@for (i of invoices; track i[0]) { <tr><td>{{ i[0] }}</td><td>{{ i[1] }}</td><td>{{ inr(i[2]) }}</td><td><span [class]="'st ' + (i[3] === 'Paid' ? 'ok' : 'warn')">{{ i[3] }}</span></td></tr> }</tbody></table></div>
+    }
+    @case ('documents') {
+      <div class="panel card"><h3>Documents</h3>
+        <table><tbody>@for (d of docs; track d) { <tr><td><lucide-icon [img]="I.FileText" [size]="16" /> {{ d }}</td><td><button class="btn sm" (click)="act('Downloading ' + d)">Download</button></td></tr> }</tbody></table></div>
+    }
+    @case ('renewal') {
+      <div class="panel card"><h3><lucide-icon [img]="I.CalendarClock" [size]="18" /> Renewal &amp; Expiry</h3>
+        <dl><dt>Expiry Date</dt><dd>{{ c.end }}</dd><dt>Renewal Due</dt><dd>{{ c.end }}</dd><dt>Auto-Renew</dt><dd>No</dd><dt>Notice Period</dt><dd>90 Days</dd></dl>
+        <p><button class="btn primary sm" (click)="act('Renewal created')">Create Renewal</button></p></div>
+    }
+  }
+  @if (toast()) { <div class="toast">{{ toast() }}</div> }
+</section>

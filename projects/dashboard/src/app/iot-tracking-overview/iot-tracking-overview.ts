@@ -1,11 +1,10 @@
-import { AfterViewInit, Component, DestroyRef, ElementRef, HostListener, NgZone, OnDestroy, ViewChild, inject } from '@angular/core';
+import { AfterViewInit, Component, DestroyRef, ElementRef, HostListener, NgZone, OnDestroy, ViewChild, effect, inject, untracked } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { Observable, Subscription, catchError, forkJoin, from, map, mergeMap, of, toArray } from 'rxjs';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { Router, RouterModule } from '@angular/router';
 import L from 'leaflet';
-import * as XLSX from 'xlsx';
 import {
   LucideAngularModule,
   ArrowDown,
@@ -46,6 +45,7 @@ import {
   AllSitesAssets, AssetDashboardKpis, ConnectedAssetDetail, Dashboard, DashboardAlert, DashboardFilters, DeviceConnectivity, EventsTimeline, FirmwareStatus, HealthScores,
   SensorsAttention, SiteAsset, SiteOption, TopSite, UtilizationByType,
 } from '../services/dashboard/dashboard';
+import { DateScopeService, SiteScopeService, drift } from 'shared-ui';
 
 type Period = '7' | '30' | '90';
 type QuickTab = 'overview' | 'location' | 'telemetry' | 'maintenance';
@@ -129,6 +129,7 @@ export class IotTrackingOverview implements AfterViewInit, OnDestroy {
   @ViewChild('mapEl') private mapEl?: ElementRef<HTMLDivElement>;
   @ViewChild('chartEl') private chartEl?: ElementRef<HTMLDivElement>;
   private resizeObserver?: ResizeObserver;
+  private resizeTimer?: number;
   private map?: L.Map;
   private markerLayer?: L.LayerGroup;
   private selectedRing?: L.CircleMarker;
@@ -191,11 +192,34 @@ export class IotTrackingOverview implements AfterViewInit, OnDestroy {
     this.loadSiteOptions();
     this.loadFiltered();
     this.qv.load();
+    // the Dashboard service answers for the header's site and date range: refetch every widget when they change
+    let first = true;
+    effect(() => {
+      this.siteScope.selected();
+      this.dateScope.value();
+      if (first) {
+        first = false;
+        return;
+      }
+      untracked(() => {
+        if (this.site && !this.siteScope.matches(this.site)) this.site = '';
+        this.loadKpis();
+        this.loadConnectivity();
+        this.loadSites();
+        this.apply();
+        this.qv.load(this.qv.asset?.registrationId);
+      });
+    });
   }
 
-  /** Site dropdown: master-data sites plus the sites the dashboard API ranks (sites assets are mapped to). */
+  /** Site chosen in the header */
+  private readonly siteScope = inject(SiteScopeService);
+  /** Date range chosen in the header */
+  private readonly dateScope = inject(DateScopeService);
+
+  /** Site dropdown: master-data sites plus the sites the dashboard API ranks (sites assets are mapped to), within the header's site. */
   get siteOptions(): string[] {
-    const names = [...this.sites, ...this.topSites.map((s) => s.siteName)].filter(Boolean);
+    const names = [...this.sites, ...this.topSites.map((s) => s.siteName)].filter((n) => !!n && this.siteScope.matches(n));
     return [...new Set(names)].sort((a, b) => a.localeCompare(b));
   }
 
@@ -355,7 +379,8 @@ export class IotTrackingOverview implements AfterViewInit, OnDestroy {
           const windows = list.sort((a, b) => a.k - b.k).map(({ res }) => ({ from: res?.from ?? '', totalCount: res?.totalCount ?? 0, tags: res?.tags ?? [] }));
           const daily = dailyLocationUpdates(windows);
           const byDate = new Map((events?.points ?? []).map((p) => [p.date, p]));
-          this.eventDays = daily.days.map((d) => {
+          // only the days in the header's date range
+          this.eventDays = daily.days.filter((d) => this.dateScope.matches(d.date)).map((d) => {
             const e = byDate.get(d.date);
             return { ...d, telemetry: e?.telemetryData ?? 0, geofence: e?.geofenceEvents ?? 0, alerts: e?.alerts ?? 0 };
           });
@@ -404,19 +429,24 @@ export class IotTrackingOverview implements AfterViewInit, OnDestroy {
 
   ngOnDestroy(): void {
     clearTimeout(this.toastTimer);
+    clearTimeout(this.resizeTimer);
     this.resizeObserver?.disconnect();
     this.map?.remove();
   }
 
   /** The grid columns change width on window resize, breakpoints and sidebar collapse: keep the map tiles and the timeline in step. */
   private observeSizes(): void {
+    // debounced: a resize burst (window drag, sidebar collapse) redraws the map tiles and the timeline once, not on every frame
     this.resizeObserver = new ResizeObserver(() => {
-      this.map?.invalidateSize();
-      const width = this.chartEl?.nativeElement.clientWidth;
-      if (!width) return;
-      const tw = Math.max(TW_MIN, Math.round(width));
-      // ResizeObserver callbacks run outside Angular's zone
-      if (tw !== this.tw) this.zone.run(() => (this.tw = tw));
+      clearTimeout(this.resizeTimer);
+      this.resizeTimer = window.setTimeout(() => {
+        this.map?.invalidateSize();
+        const width = this.chartEl?.nativeElement.clientWidth;
+        if (!width) return;
+        const tw = Math.max(TW_MIN, Math.round(width));
+        // runs outside Angular's zone
+        if (tw !== this.tw) this.zone.run(() => (this.tw = tw));
+      }, 120);
     });
     if (this.mapEl) this.resizeObserver.observe(this.mapEl.nativeElement);
     if (this.chartEl) this.resizeObserver.observe(this.chartEl.nativeElement);
@@ -461,17 +491,20 @@ export class IotTrackingOverview implements AfterViewInit, OnDestroy {
   get kpis() {
     const api = this.kpiData;
     const round = (v: number | null | undefined) => (v === null || v === undefined ? null : Math.round(v * 10) / 10);
+    const connected = api?.connectedAssets.value ?? 0;
+    // While the header is Live these move a little every few seconds, like live readings (no data is changed)
+    const online = api ? drift('io.online', api.onlineNow.value, { step: 1, spread: 2, min: 0, max: connected, int: true }) : 0;
     return {
-      connected: api?.connectedAssets.value ?? 0,
+      connected,
       connectedChange: round(api?.connectedAssets.changePercent),
-      online: api?.onlineNow.value ?? 0,
-      onlinePct: round(api?.onlineNow.percent) ?? 0,
-      alerts: api?.alerts.value ?? 0,
+      online,
+      onlinePct: api ? (connected ? Math.round((online / connected) * 1000) / 10 : round(api.onlineNow.percent) ?? 0) : 0,
+      alerts: api ? drift('io.alerts', api.alerts.value, { step: 1, spread: 3, min: 0, int: true }) : 0,
       // the KPI API has no severity split: the critical count comes from GET api/asset-dashboard/alerts
       critical: this.periodAlerts.filter((a) => a.severity?.toLowerCase() === 'critical').length,
-      coverage: round(api?.coverage.percent) ?? 0,
+      coverage: api ? drift('io.coverage', round(api.coverage.percent) ?? 0, { step: 0.4, spread: 1.2, min: 0, max: 100 }) : 0,
       coverageChange: round(api?.coverage.changePercent),
-      freshness: round(api?.dataFreshness.percent) ?? 0,
+      freshness: api ? drift('io.freshness', round(api.dataFreshness.percent) ?? 0, { step: 0.6, spread: 1.8, min: 0, max: 100 }) : 0,
       freshnessChange: round(api?.dataFreshness.changePercent),
     };
   }
@@ -502,11 +535,15 @@ export class IotTrackingOverview implements AfterViewInit, OnDestroy {
   // ===== Sites =====
 
   get siteStats() {
-    const rows = this.topSites.map((t) => ({
-      site: { id: t.siteId, name: t.siteName, color: '#2563eb' },
-      total: t.totalAssets, online: t.online, idle: t.idle, offline: t.offline + t.unknown,
-      onlinePct: Math.round(t.onlinePercent * 10) / 10,
-    }));
+    // IoT view: only assets that carry a tag count (untagged assets have no network status), so the card agrees with the KPIs above
+    const rows = this.topSites.map((t) => {
+      const tagged = t.online + t.idle + t.offline;
+      return {
+        site: { id: t.siteId, name: t.siteName, color: '#2563eb' },
+        total: tagged, online: t.online, idle: t.idle, offline: t.offline,
+        onlinePct: tagged ? Math.round((t.online / tagged) * 1000) / 10 : 0,
+      };
+    });
     return this.showAllSites ? rows : rows.slice(0, 3);
   }
 
@@ -584,24 +621,49 @@ export class IotTrackingOverview implements AfterViewInit, OnDestroy {
 
   /** Legend entries: only the series the API returned. */
   get timelineSeries() {
-    return SERIES.filter((s) => this.eventSeries.includes(s.key));
+    // memoised: the template reads this on every change-detection pass, so a fresh array each time would rebuild the legend
+    if (this.tlSeriesFor !== this.eventSeries) {
+      this.tlSeriesFor = this.eventSeries;
+      this.tlSeries = SERIES.filter((s) => this.eventSeries.includes(s.key));
+    }
+    return this.tlSeries;
   }
+  private tlSeriesFor: EventSeries[] | null = null;
+  private tlSeries: (typeof SERIES)[number][] = [];
+  private tlMemo: { days: EventDay[] | null; tw: number; hidden: string; series: unknown; value: unknown } | null = null;
+  /** Stable identity for *ngFor: rows are updated in place instead of being destroyed and recreated. */
+  readonly byIdx = (i: number) => i;
 
   /** Chart geometry; null while there is nothing to draw (no response, no dated rows, or no events in the window). */
   get timeline() {
+    // memoised on its inputs (days, width, hidden series, series list): the template reads it several times per change-detection pass
+    const hidden = [...this.hiddenSeries].join(',');
+    const m = this.tlMemo;
+    if (m && m.days === this.eventDays && m.tw === this.tw && m.hidden === hidden && m.series === this.timelineSeries) return m.value as ReturnType<IotTrackingOverview['buildTimeline']>;
+    const value = this.buildTimeline();
+    this.tlMemo = { days: this.eventDays, tw: this.tw, hidden, series: this.timelineSeries, value };
+    return value;
+  }
+
+  buildTimeline() {
     const vals = this.eventDays ?? [];
     const shown = this.timelineSeries;
     if (!vals.length || !shown.length || vals.every((v) => shown.every((s) => !v[s.key]))) return null;
     const visible = shown.filter((s) => !this.hiddenSeries.has(s.key));
     const max = Math.max(10, ...vals.flatMap((v) => visible.map((s) => v[s.key])));
-    const step = max > 150 ? 50 : max > 60 ? 20 : 10;
+    // A "nice" step giving about 5 axis labels at any scale (10, 20, 50, 100, 200, 500 …), so labels never pile up
+    const raw = max / 5;
+    const mag = 10 ** Math.floor(Math.log10(raw));
+    const step = Math.max(1, [1, 2, 5, 10].map((m) => m * mag).find((s) => s >= raw) ?? 10 * mag);
     const top = Math.ceil(max / step) * step;
     const plotW = this.tw - TP.l - TP.r;
     const plotH = TH - TP.t - TP.b;
     const x = (i: number) => TP.l + (vals.length > 1 ? (i / (vals.length - 1)) * plotW : plotW / 2);
     const y = (v: number) => TH - TP.b - (v / top) * plotH;
     const lines = visible.map((s) => ({ ...s, d: vals.map((v, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)},${y(v[s.key]).toFixed(1)}`).join(''), pts: vals.map((v, i) => ({ x: x(i), y: y(v[s.key]) })) }));
-    const ticks = Array.from({ length: top / step + 1 }, (_, i) => ({ y: y(i * step), label: String(i * step) }));
+    // thousands written compactly (1.5k) so every label fits the left margin
+    const fmt = (n: number) => (n >= 1000 ? `${Math.round((n / 1000) * 10) / 10}k` : String(n));
+    const ticks = Array.from({ length: Math.round(top / step) + 1 }, (_, i) => ({ y: y(i * step), label: fmt(i * step) }));
     const every = Math.max(1, Math.round(vals.length / 7));
     const labels = vals.map((v, i) => ({ x: x(i), label: this.shortDate(v.date), show: i % every === 0 })).filter((l) => l.show);
     const slot = plotW / Math.max(1, vals.length - 1);
@@ -1084,7 +1146,8 @@ export class IotTrackingOverview implements AfterViewInit, OnDestroy {
     this.router.navigate([path]);
   }
 
-  exportReport(): void {
+  async exportReport(): Promise<void> {
+    const XLSX = await import('xlsx');
     const k = this.kpis;
     const f = this.firmware;
     const book = XLSX.utils.book_new();

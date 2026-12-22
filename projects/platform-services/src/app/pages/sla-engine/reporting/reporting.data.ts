@@ -1,3 +1,4 @@
+import { mockOnly, sampleDMY, sampleDM } from 'shared-ui';
 import { ChartColumn, Clock, Flag, Gauge, Layers, LucideIconData, TriangleAlert } from 'lucide-angular';
 
 /** Headline figures for the reporting period */
@@ -62,10 +63,10 @@ export interface RecentReport {
   format: ReportFormat;
 }
 
-export const SEED_RECENT: RecentReport[] = [
-  { id: 'RPT-003', name: 'SLA Compliance – Nov 2026', type: 'Compliance', kind: 'compliance', period: '01 Nov – 27 Nov 2026', generatedOn: '27 Nov 2026 11:50', generatedBy: 'Demo Admin', format: 'PDF' },
-  { id: 'RPT-002', name: 'Breach Analysis – Maintenance', type: 'Breach', kind: 'breach', period: '01 Nov – 27 Nov 2026', generatedOn: '27 Nov 2026 10:32', generatedBy: 'Vijith K', format: 'XLSX' },
-  { id: 'RPT-001', name: 'SLA Performance – All Services', type: 'Performance', kind: 'performance', period: '01 Nov – 27 Nov 2026', generatedOn: '27 Nov 2026 09:18', generatedBy: 'Syed Ali', format: 'PDF' }
-];
+export const SEED_RECENT: RecentReport[] = mockOnly<RecentReport[]>(() => [
+  { id: 'RPT-003', name: 'SLA Compliance – Nov 2026', type: 'Compliance', kind: 'compliance', period: `${sampleDM(-26)} – ${sampleDMY(0)}`, generatedOn: `${sampleDMY(0)} 11:50`, generatedBy: 'Demo Admin', format: 'PDF' },
+  { id: 'RPT-002', name: 'Breach Analysis – Maintenance', type: 'Breach', kind: 'breach', period: `${sampleDM(-26)} – ${sampleDMY(0)}`, generatedOn: `${sampleDMY(0)} 10:32`, generatedBy: 'Isha Verma K', format: 'XLSX' },
+  { id: 'RPT-001', name: 'SLA Performance – All Services', type: 'Performance', kind: 'performance', period: `${sampleDM(-26)} – ${sampleDMY(0)}`, generatedOn: `${sampleDMY(0)} 09:18`, generatedBy: 'Rohan Desai', format: 'PDF' }
+], []);
 
 export const CURRENT_USER = 'Demo Admin';

@@ -1,0 +1,35 @@
+/* Vendor details */
+.vendor { display: grid; grid-template-columns: 150px minmax(0, 1fr) minmax(200px, 0.9fr); gap: 16px; align-items: center; }
+.logo { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; min-height: 140px; padding: 12px; border-radius: 12px; border: 1px solid var(--mp-border); background: #f7f9ff; color: #1e3a8a; text-align: center; }
+.logo strong { font-size: 14px; line-height: 1.2; }
+.vendor .kvs { gap: 10px 18px; }
+.stats { display: flex; flex-direction: column; gap: 14px; margin: 0; padding: 14px; border-radius: 10px; background: var(--mp-bg-soft); list-style: none; font-size: 13.5px; font-weight: 600; color: var(--mp-ink); }
+.stats li { display: flex; align-items: center; gap: 10px; }
+.stats lucide-icon { color: #6d28d9; flex: 0 0 auto; }
+
+/* Contract timeline */
+.elapsed { display: flex; flex-direction: column; gap: 4px; margin: 12px 0; }
+.coverage { padding: 12px 14px; border-radius: 10px; background: var(--mp-bg-soft); }
+.coverage h3 { display: flex; align-items: center; gap: 8px; margin: 0 0 10px; font-size: 14px; font-weight: 800; color: var(--mp-ink); }
+.coverage h3 lucide-icon { color: #6d28d9; }
+
+/* Renewals & alerts */
+.alerts { display: flex; flex-direction: column; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.alert-row { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 10px; background: #fff8e8; border: 1px solid #f7e5b7; color: #b45309; cursor: pointer; font-size: 13px; }
+.alert-row strong { display: block; color: var(--mp-ink); }
+.alert-row small { color: var(--mp-text); }
+.alert-row--red { background: #fff0f0; border-color: #f8d3d3; color: #dc2626; }
+.alert-row--red strong { color: #b91c1c; }
+.alert-row--good { background: #effaf2; border-color: #d3efdb; color: #16a34a; cursor: default; }
+.alert-row--none { color: var(--mp-muted); background: var(--mp-bg-soft); border-color: var(--mp-border); cursor: default; }
+.alert-row .chev { color: var(--mp-muted); }
+.alert-row .btn-sm { height: 28px; padding: 0 10px; }
+
+@media (max-width: 1280px) {
+  .vendor { grid-template-columns: 130px minmax(0, 1fr); }
+  .stats { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 640px) {
+  .vendor { grid-template-columns: minmax(0, 1fr); }
+  .stats { grid-template-columns: minmax(0, 1fr); }
+}

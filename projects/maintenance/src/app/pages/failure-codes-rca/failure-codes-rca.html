@@ -1,0 +1,265 @@
+<div class="mk">
+  <mk-page-head [crumbs]="crumbs" title="Failure Codes / RCA (Root Cause Analysis)" [icon]="pageIcon"
+    subtitle="Define and manage failure codes, capture failures, analyze root causes, and drive corrective & preventive actions.">
+    <button type="button" class="btn btn-primary" (click)="open('code')"><lucide-icon [img]="icons.Plus" [size]="18" />Add Failure Code</button>
+    <button type="button" class="btn btn-accent-outline" (click)="open('rca')"><lucide-icon [img]="icons.ClipboardList" [size]="18" />RCA Analysis</button>
+    <button type="button" class="btn btn-accent-outline" (click)="exportCsv()"><lucide-icon [img]="icons.Download" [size]="18" />Export</button>
+  </mk-page-head>
+
+  <mk-kpis [items]="kpis()" />
+
+  <div class="row" style="grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr)">
+    <!-- Failure codes -->
+    <section class="card">
+      <div class="card-head"><h2 class="card-title"><lucide-icon [img]="icons.List" [size]="20" />Failure Codes</h2></div>
+      <div class="toolbar">
+        <label class="search">
+          <lucide-icon [img]="icons.Search" [size]="16" />
+          <input type="search" placeholder="Search failure code, description..." aria-label="Search failure codes"
+            [ngModel]="search()" (ngModelChange)="search.set($event)" />
+        </label>
+        <button type="button" class="filter-btn" [class.on]="showFilters()" (click)="showFilters.set(!showFilters())" aria-label="Filter">
+          <lucide-icon [img]="icons.Funnel" [size]="18" />
+        </button>
+      </div>
+      @if (showFilters()) {
+        <div class="toolbar">
+          <select class="select-sm" aria-label="Category" [ngModel]="categoryFilter()" (ngModelChange)="categoryFilter.set($event)">
+            <option value="">All categories</option>
+            @for (c of categories; track c) { <option [value]="c">{{ c }}</option> }
+          </select>
+          <select class="select-sm" aria-label="Severity" [ngModel]="severityFilter()" (ngModelChange)="severityFilter.set($event)">
+            <option value="">All severities</option>
+            @for (s of severities; track s) { <option [value]="s">{{ s }}</option> }
+          </select>
+          <button type="button" class="link" (click)="categoryFilter.set(''); severityFilter.set('')">Clear</button>
+        </div>
+      }
+      <div class="table-scroll">
+        <table class="tbl">
+          <thead><tr><th></th><th>Failure Code</th><th>Description</th><th>Category</th><th>Severity</th><th>Status</th></tr></thead>
+          <tbody>
+            @for (c of filteredCodes(); track c.code) {
+              <tr class="clickable" [class.selected]="c.code === selected().code" (click)="select(c.code)">
+                <td><input type="checkbox" [checked]="c.code === selected().code" (click)="$event.stopPropagation(); select(c.code)" [attr.aria-label]="'Select ' + c.code" /></td>
+                <td class="strong">{{ c.code }}</td>
+                <td>{{ c.description }}</td>
+                <td>{{ c.category }}</td>
+                <td><span class="pill" [class]="'pill pill--' + toneOf(c.severity)">{{ c.severity }}</span></td>
+                <td><span [class]="'status status--' + (c.status === 'Active' ? 'green' : 'grey')"><lucide-icon [img]="icons.CircleCheck" [size]="14" />{{ c.status }}</span></td>
+              </tr>
+            } @empty {
+              <tr><td colspan="6" class="empty">No failure codes match the search.</td></tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- RCA analysis for the selected code -->
+    <section class="card">
+      <div class="card-head">
+        <h2 class="card-title"><lucide-icon [img]="icons.ClipboardList" [size]="20" />RCA Analysis – {{ selectedRca().workOrder }}</h2>
+        <button type="button" class="btn btn-sm btn-outline" (click)="open('rca')"><lucide-icon [img]="icons.Pencil" [size]="14" />Edit RCA</button>
+      </div>
+      <div class="rca">
+        <span class="thumb thumb--lg thumb--blue"><lucide-icon [img]="thumbIcon()" [size]="56" /></span>
+        <dl class="kvs">
+          <dt>Work Order</dt><dd><a class="link">{{ selectedRca().workOrder }}</a></dd>
+          <dt>Asset</dt><dd>{{ selectedRca().asset }}</dd>
+          <dt>Failure Code</dt><dd>{{ selected().code }} – {{ selected().description }}</dd>
+          <dt>Failure Date</dt><dd>{{ selectedRca().failureDate }}</dd>
+          <dt>RCA Status</dt><dd><span [class]="'status status--' + toneOf(selectedRca().status)"><lucide-icon [img]="icons.CircleCheck" [size]="14" />{{ selectedRca().status }}</span></dd>
+          <dt>RCA Method</dt><dd>{{ selectedRca().method }}</dd>
+          <dt>Root Cause</dt><dd><span class="root-cause">{{ selectedRca().rootCause }}</span></dd>
+        </dl>
+        <div class="workflow">
+          <h3>RCA Workflow</h3>
+          <ul class="checks checks--box">
+            @for (s of workflow; track s; let i = $index) {
+              <li (click)="setStep(i)" [attr.title]="'Mark up to ' + s">
+                <lucide-icon [class]="i < selectedRca().stepsDone ? 'tick' : 'tick-off'" [img]="icons.CircleCheck" [size]="20" />{{ s }}
+              </li>
+            }
+          </ul>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <div class="row" style="grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr)">
+    <section class="card">
+      <div class="card-head"><h2 class="card-title"><lucide-icon [img]="icons.ChartColumn" [size]="20" />Failure Pareto Analysis (by Failure Code)</h2></div>
+      <ra-cartesian-chart [labels]="pareto().labels" [series]="pareto().series" [rightMax]="100" [rightFormat]="pctFormat"
+        yTitle="No. of Failures" [showValues]="true" [height]="250" ariaLabel="Failure Pareto chart" />
+    </section>
+
+    <section class="card">
+      <div class="card-head">
+        <h2 class="card-title"><lucide-icon [img]="icons.Network" [size]="20" />Root Cause Analysis (Fishbone – {{ selected().code }})</h2>
+        <button type="button" class="btn btn-sm btn-outline" (click)="editCauses.set(!editCauses())">
+          <lucide-icon [img]="editCauses() ? icons.CircleCheck : icons.Pencil" [size]="14" />{{ editCauses() ? 'Done' : 'Edit Causes' }}
+        </button>
+      </div>
+      <div class="fish">
+        <div class="fish-body">
+          <svg class="bones" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+            <line x1="1" y1="50" x2="100" y2="50" class="spine" />
+            <line x1="22" y1="10" x2="33" y2="50" /><line x1="55.3" y1="10" x2="66.3" y2="50" />
+            <line x1="22" y1="62" x2="30" y2="50" /><line x1="55.3" y1="62" x2="63.3" y2="50" /><line x1="88.6" y1="62" x2="96.6" y2="50" />
+          </svg>
+          <span class="spine-dot"></span>
+          @for (cat of causeCategories; track cat; let i = $index) {
+            <div class="bone" [class]="'bone bone--' + i">
+              <span class="bone-label"><lucide-icon [img]="causeIcons[cat]" [size]="16" />{{ cat }}</span>
+              <ul>
+                @for (cause of selectedRca().causes[cat]; track $index; let ci = $index) {
+                  <li>{{ cause }}@if (editCauses()) {<button type="button" class="x" (click)="removeCause(cat, ci)" [attr.aria-label]="'Remove ' + cause"><lucide-icon [img]="icons.X" [size]="12" /></button>}</li>
+                } @empty {
+                  <li class="muted">No causes yet</li>
+                }
+              </ul>
+              @if (editCauses()) {
+                <div class="add-cause">
+                  <input class="control" [(ngModel)]="newCause[cat]" placeholder="Add cause" (keydown.enter)="addCause(cat)" [attr.aria-label]="'Add ' + cat + ' cause'" />
+                  <button type="button" class="icon-btn" (click)="addCause(cat)" aria-label="Add"><lucide-icon [img]="icons.Plus" [size]="16" /></button>
+                </div>
+              }
+            </div>
+          }
+        </div>
+        <div class="fish-head">{{ selected().description }}<small>({{ selected().code }})</small></div>
+      </div>
+    </section>
+  </div>
+
+  <div class="row" style="grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr)">
+    <section class="card">
+      <div class="card-head">
+        <h2 class="card-title"><lucide-icon [img]="icons.Wrench" [size]="20" />Corrective &amp; Preventive Actions<small>{{ selected().code }}</small></h2>
+        <button type="button" class="btn btn-sm btn-accent-outline" (click)="open('action')"><lucide-icon [img]="icons.Plus" [size]="14" />Add Action</button>
+      </div>
+      <div class="table-scroll">
+        <table class="tbl">
+          <thead><tr><th>Action Type</th><th>Action Description</th><th>Owner</th><th>Target Date</th><th>Status</th></tr></thead>
+          <tbody>
+            @for (a of codeActions(); track a.id) {
+              <tr>
+                <td><span class="type" [class.type--prev]="a.type === 'Preventive'"><lucide-icon [img]="a.type === 'Corrective' ? icons.Wrench : icons.Calendar" [size]="15" />{{ a.type }}</span></td>
+                <td>{{ a.description }}</td>
+                <td class="nowrap">{{ a.owner }}</td>
+                <td class="nowrap">{{ a.targetDate }}</td>
+                <td>
+                  <button type="button" [class]="'status status-btn status--' + (a.status === 'Completed' ? 'green' : 'blue')" (click)="toggleActionStatus(a)" title="Toggle status">
+                    <lucide-icon [img]="icons.CircleCheck" [size]="14" />{{ a.status }}
+                  </button>
+                </td>
+              </tr>
+            } @empty {
+              <tr><td colspan="5" class="empty">No actions defined for {{ selected().code }} yet.</td></tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="card-head"><h2 class="card-title"><lucide-icon [img]="icons.ChartColumn" [size]="20" />RCA Insights</h2></div>
+      <div class="insights"><mk-insights [items]="insights()" /></div>
+    </section>
+  </div>
+</div>
+
+@if (drawer()) {
+  <div class="backdrop" (click)="close()"></div>
+  <aside class="drawer" role="dialog" aria-modal="true">
+    @switch (drawer()) {
+      @case ('code') {
+        <div class="drawer-head"><h2 class="grow">Add Failure Code</h2><button type="button" class="icon-btn" (click)="close()" aria-label="Close"><lucide-icon [img]="icons.X" [size]="18" /></button></div>
+        <div class="drawer-body">
+          <div class="form-grid">
+            <label class="field"><span class="field-label">Failure Code <span class="req">*</span></span>
+              <input class="control" [class.invalid]="submitted() && !codeForm.code.trim()" [(ngModel)]="codeForm.code" />
+              @if (submitted() && !codeForm.code.trim()) { <span class="field-error">Code is required</span> }
+            </label>
+            <label class="field"><span class="field-label">Status</span>
+              <select class="control" [(ngModel)]="codeForm.status"><option value="Active">Active</option><option value="Inactive">Inactive</option></select>
+            </label>
+            <label class="field span-2"><span class="field-label">Description <span class="req">*</span></span>
+              <input class="control" [class.invalid]="submitted() && !codeForm.description.trim()" [(ngModel)]="codeForm.description" placeholder="e.g. Coupling Failure" />
+              @if (submitted() && !codeForm.description.trim()) { <span class="field-error">Description is required</span> }
+            </label>
+            <label class="field"><span class="field-label">Category <span class="req">*</span></span>
+              <select class="control" [class.invalid]="submitted() && !codeForm.category" [(ngModel)]="codeForm.category">
+                <option value="">Select category</option>
+                @for (c of categories; track c) { <option [value]="c">{{ c }}</option> }
+              </select>
+              @if (submitted() && !codeForm.category) { <span class="field-error">Category is required</span> }
+            </label>
+            <label class="field"><span class="field-label">Severity <span class="req">*</span></span>
+              <select class="control" [class.invalid]="submitted() && !codeForm.severity" [(ngModel)]="codeForm.severity">
+                <option value="">Select severity</option>
+                @for (s of severities; track s) { <option [value]="s">{{ s }}</option> }
+              </select>
+              @if (submitted() && !codeForm.severity) { <span class="field-error">Severity is required</span> }
+            </label>
+          </div>
+        </div>
+        <div class="drawer-foot"><button type="button" class="btn btn-outline" (click)="reset()">Cancel</button><button type="button" class="btn btn-primary" (click)="saveCode()">Save</button></div>
+      }
+      @case ('rca') {
+        <div class="drawer-head"><h2 class="grow">RCA Analysis – {{ selected().code }} {{ selected().description }}</h2><button type="button" class="icon-btn" (click)="close()" aria-label="Close"><lucide-icon [img]="icons.X" [size]="18" /></button></div>
+        <div class="drawer-body">
+          <div class="form-grid">
+            <label class="field"><span class="field-label">Work Order</span><input class="control" [(ngModel)]="rcaForm.workOrder" placeholder="WO-0000" /></label>
+            <label class="field"><span class="field-label">RCA Status</span>
+              <select class="control" [(ngModel)]="rcaForm.status">@for (s of rcaStatuses; track s) { <option [value]="s">{{ s }}</option> }</select>
+            </label>
+            <label class="field span-2"><span class="field-label">RCA Method <span class="req">*</span></span>
+              <select class="control" [class.invalid]="submitted() && !rcaForm.method" [(ngModel)]="rcaForm.method">
+                <option value="">Select method</option>
+                @for (m of methods; track m) { <option [value]="m">{{ m }}</option> }
+              </select>
+              @if (submitted() && !rcaForm.method) { <span class="field-error">Method is required</span> }
+            </label>
+            <label class="field span-2"><span class="field-label">Root Cause <span class="req">*</span></span>
+              <textarea class="control textarea" rows="3" [class.invalid]="submitted() && !rcaForm.rootCause.trim()" [(ngModel)]="rcaForm.rootCause"></textarea>
+              @if (submitted() && !rcaForm.rootCause.trim()) { <span class="field-error">Root cause is required</span> }
+            </label>
+          </div>
+        </div>
+        <div class="drawer-foot"><button type="button" class="btn btn-outline" (click)="reset()">Cancel</button><button type="button" class="btn btn-primary" (click)="saveRca()">Save</button></div>
+      }
+      @case ('action') {
+        <div class="drawer-head"><h2 class="grow">Add Action – {{ selected().code }}</h2><button type="button" class="icon-btn" (click)="close()" aria-label="Close"><lucide-icon [img]="icons.X" [size]="18" /></button></div>
+        <div class="drawer-body">
+          <div class="form-grid">
+            <label class="field"><span class="field-label">Action Type</span>
+              <select class="control" [(ngModel)]="actionForm.type"><option value="Corrective">Corrective</option><option value="Preventive">Preventive</option></select>
+            </label>
+            <label class="field"><span class="field-label">Status</span>
+              <select class="control" [(ngModel)]="actionForm.status"><option value="In Progress">In Progress</option><option value="Completed">Completed</option></select>
+            </label>
+            <label class="field span-2"><span class="field-label">Action Description <span class="req">*</span></span>
+              <input class="control" [class.invalid]="submitted() && !actionForm.description.trim()" [(ngModel)]="actionForm.description" />
+              @if (submitted() && !actionForm.description.trim()) { <span class="field-error">Description is required</span> }
+            </label>
+            <label class="field"><span class="field-label">Owner <span class="req">*</span></span>
+              <select class="control" [class.invalid]="submitted() && !actionForm.owner" [(ngModel)]="actionForm.owner">
+                <option value="">Select owner</option>
+                @for (o of owners; track o) { <option [value]="o">{{ o }}</option> }
+              </select>
+              @if (submitted() && !actionForm.owner) { <span class="field-error">Owner is required</span> }
+            </label>
+            <label class="field"><span class="field-label">Target Date <span class="req">*</span></span>
+              <input type="date" class="control" [class.invalid]="submitted() && !actionForm.targetDate" [(ngModel)]="actionForm.targetDate" />
+              @if (submitted() && !actionForm.targetDate) { <span class="field-error">Target date is required</span> }
+            </label>
+          </div>
+        </div>
+        <div class="drawer-foot"><button type="button" class="btn btn-outline" (click)="reset()">Cancel</button><button type="button" class="btn btn-primary" (click)="saveAction()">Save</button></div>
+      }
+    }
+  </aside>
+}
+<mk-toast />

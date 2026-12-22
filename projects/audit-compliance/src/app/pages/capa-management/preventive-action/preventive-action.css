@@ -1,0 +1,16 @@
+/* Preventive Action page */
+.pa-badge { display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto; width: 44px; height: 44px; border-radius: 10px; background: var(--mp-blue-soft); color: #1d4ed8; }
+.asset-box { display: flex; flex-direction: column; gap: 10px; align-items: stretch; }
+.asset-box .cp-box-title { margin-bottom: 0; }
+.asset-box .cp-pic { min-height: 150px; }
+.asset-box .btn { align-self: center; }
+.plan-risk { margin: 0 0 12px; }
+.chip-filter { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 10px; border: 1px solid var(--mp-accent-border); border-radius: 8px; background: var(--mp-accent-soft); color: var(--mp-purple); font: inherit; font-size: 12.5px; font-weight: 700; cursor: pointer; }
+.matrix td, .matrix th { text-align: center; }
+.matrix td:first-child, .matrix th:first-child { text-align: left; }
+.heat { display: inline-flex; align-items: center; justify-content: center; min-width: 38px; height: 30px; border-radius: 6px; font-weight: 800; }
+.heat--none { background: #f4f3f8; color: var(--mp-muted); }
+.heat--red { background: #fde3e3; color: #b91c1c; }
+.heat--amber { background: #fff1cf; color: #a16207; }
+.heat--green { background: #dcf5e4; color: #15803d; }
+.cp-radios { flex-wrap: nowrap; }

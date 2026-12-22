@@ -29,6 +29,8 @@ import {
   ZoneAsset,
   ZoneType,
   childrenOf,
+  isMockMode,
+  mockOnly,
 } from 'shared-ui';
 
 export type TrackMode = 'people' | 'assets';
@@ -465,22 +467,22 @@ export class Locating implements AfterViewInit, OnDestroy {
 
   // ===== Mock items (Employee / Asset / Device categories) =====
 
-  employeeItems: MockItem[] = [
-    { id: 'emp-1', name: 'John Doe', coords: { lat: 23.6138, lng: 58.5406, zoom: 19 } },
-    { id: 'emp-2', name: 'Jane Smith', coords: { lat: 23.6149, lng: 58.5418, zoom: 19 } },
-    { id: 'emp-3', name: 'Ali Hassan', coords: { lat: 23.6128, lng: 58.5395, zoom: 19 } },
-  ];
+  employeeItems: MockItem[] = mockOnly(() => [
+    { id: 'emp-1', name: 'Aarav Mehta', coords: { lat: 18.5204, lng: 73.8567, zoom: 19 } },
+    { id: 'emp-2', name: 'Neha Kulkarni', coords: { lat: 18.5215, lng: 73.8579, zoom: 19 } },
+    { id: 'emp-3', name: 'Rohan Desai', coords: { lat: 18.5194, lng: 73.8556, zoom: 19 } },
+  ], []);
 
-  assetItems: MockItem[] = [
-    { id: 'asset-1', name: 'Forklift #12', coords: { lat: 23.6135, lng: 58.5399, zoom: 19 } },
-    { id: 'asset-2', name: 'Pallet Jack #04', coords: { lat: 23.6151, lng: 58.542, zoom: 19 } },
-  ];
+  assetItems: MockItem[] = mockOnly(() => [
+    { id: 'asset-1', name: 'Electric Forklift 2 Ton (AST-0012)', coords: { lat: 18.5201, lng: 73.856, zoom: 19 } },
+    { id: 'asset-2', name: 'Electric Pallet Jack (AST-0015)', coords: { lat: 18.5217, lng: 73.8581, zoom: 19 } },
+  ], []);
 
-  deviceItems: DeviceItem[] = [
+  deviceItems: DeviceItem[] = mockOnly(() => [
     {
       id: 'dev-1',
-      name: 'Wearable Tag 101',
-      coords: { lat: 23.6143, lng: 58.541, zoom: 19 },
+      name: 'Wearable Tag TAG-0101',
+      coords: { lat: 18.5209, lng: 73.8571, zoom: 19 },
       battery: 82,
       rssi: -61,
       firmware: '2.3.1',
@@ -488,20 +490,20 @@ export class Locating implements AfterViewInit, OnDestroy {
     },
     {
       id: 'dev-2',
-      name: 'Fixed Beacon B2',
-      coords: { lat: 23.6146, lng: 58.5419, zoom: 19 },
+      name: 'Fixed Beacon BCN-02',
+      coords: { lat: 18.5212, lng: 73.858, zoom: 19 },
       battery: 45,
       rssi: -74,
       firmware: '2.2.0',
       lastHeartbeat: '5 min ago',
     },
-  ];
+  ], []);
 
-  cameraPins: MapPin[] = [
+  cameraPins: MapPin[] = mockOnly(() => [
     {
       id: 'cam-1',
-      lat: 23.6136,
-      lng: 58.5412,
+      lat: 18.5202,
+      lng: 73.8573,
       color: '#1e293b',
       label: 'Lobby Camera',
       kind: 'camera',
@@ -509,14 +511,14 @@ export class Locating implements AfterViewInit, OnDestroy {
     },
     {
       id: 'cam-2',
-      lat: 23.6126,
-      lng: 58.5397,
+      lat: 18.5192,
+      lng: 73.8558,
       color: '#1e293b',
       label: 'Parking Camera',
       kind: 'camera',
       payload: { id: 'cam-2', name: 'Parking Camera', zoneName: 'Parking Zone' },
     },
-  ];
+  ], []);
 
   private deviceAttributeValue(device: DeviceItem, attribute: string): string {
     switch (attribute) {
@@ -547,9 +549,10 @@ export class Locating implements AfterViewInit, OnDestroy {
   }
 
   private mockTrackedItems(zoneName: string, seed: number) {
+    if (!isMockMode()) return [];
     const statuses: Array<'online' | 'idle' | 'offline'> = ['online', 'idle', 'offline'];
     return Array.from({ length: 2 + (seed % 2) }, (_, i) => ({
-      name: `Asset ${seed * 3 + i + 1}`,
+      name: `AST-${String(seed * 3 + i + 1).padStart(4, '0')}`,
       location: zoneName,
       status: statuses[(seed + i) % statuses.length],
     }));
@@ -773,7 +776,11 @@ export class Locating implements AfterViewInit, OnDestroy {
   readonly replayMaxMinutes = REPLAY_MINUTES;
 
   private generateMockHistory(): void {
-    const base = { lat: 25.2048, lng: 55.2708 };
+    if (!isMockMode()) {
+      this.replayHistory = [];
+      return;
+    }
+    const base = { lat: 18.5204, lng: 73.8567 };
     this.replayHistory = Array.from({ length: REPLAY_MINUTES + 1 }, (_, i) => ({
       lat: base.lat + Math.sin(i / 3) * 0.0025 + (Math.random() - 0.5) * 0.0006,
       lng: base.lng + Math.cos(i / 4) * 0.0025 + (Math.random() - 0.5) * 0.0006,

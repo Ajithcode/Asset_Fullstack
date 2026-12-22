@@ -2,7 +2,8 @@ import { Component, HostListener, OnDestroy, OnInit, ViewChild, inject } from '@
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
-import * as XLSX from 'xlsx';
+import { ExportMenu, MapControls, ExportRequest, ExportService, pushToast } from 'shared-ui';
+import { MapOpacity } from '../shared/map-view-prefs';
 import { Observable, Subscription, catchError, forkJoin, of, switchMap } from 'rxjs';
 import {
   LucideAngularModule,
@@ -58,10 +59,11 @@ import { IoTAlertApiService, statusToApi } from './iot-alert-api.service';
 import { GeofenceEventQuery, GeofenceKpis, GeofenceSummaryApi, GeofenceTarget } from './geofence-summary-api';
 import { FloorMapApiService, FloorOption, FloorPlanRef, GatewayFeed, PlanPlot, PlanZone, ZoneOption } from './floor-map-api.service';
 import { FloorPlanMap } from './floor-plan-map';
+import { ZONE_COUNTS_MS, zoneAssetLabels } from '../shared/zone-asset-counts';
 import { RtlApi, RtlEvent } from '../real-time-location/rtl-api';
-import { DesktopAlertsService } from 'shared-ui';
+import { AlertFeedService, DesktopAlertsService } from 'shared-ui';
 
-type Tab = 'geofences' | 'rules' | 'history';
+type Tab = 'geofences' | 'rules' | 'alerts' | 'history';
 type RuleForm = Omit<Rule, 'id' | 'name' | 'zoneId' | 'enabled'>;
 interface RuleDialog extends RuleForm { id: string; name: string; zoneId: string; enabled: boolean }
 interface ZoneForm { id: string; name: string; type: ZoneType; category: string; site: string; color: string; groups: string[]; schedule: string; monitorEntry: boolean; monitorExit: boolean; shape: ZoneShape | ''; points: number; drawn?: LL[] }
@@ -75,7 +77,7 @@ const TYPE_COLOR: Record<ZoneType, string> = { Allowed: '#2563EB', Warning: '#F5
 const DEFAULT_RULE: RuleForm = {
   trigger: '' as Trigger, dwellMin: 5, severity: '' as Severity, group: '', condition: '',
   createAlert: true, notify: false, team: '', workflow: false, workflowName: '',
-  inApp: true, email: true, push: true,
+  inApp: true, email: false, push: true,
   notifyEvery: 5, notifyRepeat: 1, notifySound: true,
   status: 'Active', description: '', assetIds: [], authorizedGroups: [], scheduleDays: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'], scheduleFrom: '08:00', scheduleTo: '18:00',
   debounceSec: 30, cooldownMin: 5, escalateAfterMin: 0, escalateTo: '', autoResolve: false, effectiveFrom: '', effectiveTo: '',
@@ -91,7 +93,7 @@ const DEFAULT_TEAMS = ['Security Team', 'Operations Team', 'Maintenance Team', '
 @Component({
   selector: 'app-geofence-alerts',
   standalone: true,
-  imports: [CommonModule, FormsModule, RouterLink, LucideAngularModule, GeofenceMap, MapDrawTools, FloorPlanMap],
+  imports: [CommonModule, FormsModule, RouterLink, LucideAngularModule, MapOpacity, GeofenceMap, MapDrawTools, FloorPlanMap, ExportMenu, MapControls],
   templateUrl: './geofence-alerts.html',
   styleUrls: ['./geofence-alerts.css', './geofence-alerts-sections.css', '../shared/iot-purple-theme.css', './geofence-alerts-v2.css'],
 })
@@ -111,6 +113,7 @@ export class GeofenceAlerts implements OnInit, OnDestroy {
   readonly escalateOptions = ESCALATE_OPTIONS;
   /** Desktop notifications on this browser (Web Push). */
   readonly desktop = inject(DesktopAlertsService);
+  private readonly exporter = inject(ExportService);
 
   enableDesktop(): void {
     this.desktop.enable().then((ok) => this.showToast(ok ? 'Desktop notifications are on for this browser.' : this.desktop.state === 'denied' ? 'Notifications are blocked for this site in the browser settings.' : 'Could not turn on desktop notifications.'));
@@ -177,8 +180,16 @@ export class GeofenceAlerts implements OnInit, OnDestroy {
   showAssets = true;
   showGateways = true;
   showLabels = true;
+  /** Full screen: the legend strip becomes a collapsed "Legend" button so it does not cover the plan. */
+  fullscreen = false;
+  legendOpen = false;
+  @HostListener('document:fullscreenchange')
+  onFullscreenChange(): void {
+    this.fullscreen = !!document.fullscreenElement;
+    if (!this.fullscreen) this.legendOpen = false;
+  }
   layersOpen = false;
-  @ViewChild(GeofenceMap) private gmap?: GeofenceMap;
+  @ViewChild(GeofenceMap) gmap?: GeofenceMap;
   mapMode: MapMode = 'view';
   editId = '';
   drawCount = 0;
@@ -255,7 +266,19 @@ export class GeofenceAlerts implements OnInit, OnDestroy {
     }
   }
 
+  private readonly alertFeed = inject(AlertFeedService);
+  /** Email can be delivered only when the server has the Smtp__* settings. */
+  emailConfigured = false;
+  emailMissing: string[] = [];
+  /** Bell + Active alerts: unacknowledged count. */
+  get activeCount(): number {
+    return this.alertFeed.unacknowledged;
+  }
+
   ngOnInit(): void {
+    this.alertFeed.channels().then((c) => { this.emailConfigured = c.email.available; this.emailMissing = c.email.missing; }).catch(() => undefined);
+    const wanted = this.route.snapshot.queryParamMap.get('tab');
+    if (wanted === 'alerts' || wanted === 'history' || wanted === 'rules') queueMicrotask(() => this.setTab(wanted));
     this.load();
     this.loadFloors();
     this.pollTimer = setInterval(() => this.refreshLive(), POLL_MS);
@@ -265,6 +288,8 @@ export class GeofenceAlerts implements OnInit, OnDestroy {
     clearTimeout(this.toastTimer);
     clearTimeout(this.searchTimer);
     clearInterval(this.pollTimer);
+    clearInterval(this.countsTimer);
+    this.countsSub?.unsubscribe();
     this.planSub?.unsubscribe();
     this.feedSub?.unsubscribe();
     this.hSub?.unsubscribe();
@@ -272,6 +297,11 @@ export class GeofenceAlerts implements OnInit, OnDestroy {
 
   // ===== floor plan view (Building > Floor, then Zone) =====
   private readonly floorApi = inject(FloorMapApiService);
+  /** Zone "Total Assets" from the resolved location (same count as Real-Time Location). */
+  zoneCounts: Record<string, string[]> | null = null;
+  private zoneCountsKey = '';
+  private countsSub?: Subscription;
+  private countsTimer?: ReturnType<typeof setInterval>;
   floorOptions: FloorOption[] = [];
   /** Floors request finished (the dropdown says when there are none). */
   floorsLoaded = false;
@@ -404,10 +434,16 @@ export class GeofenceAlerts implements OnInit, OnDestroy {
     this.planPlots = [];
     this.planError = '';
     this.planSub?.unsubscribe();
+    this.zoneCounts = null;
+    this.zoneCountsKey = '';
+    clearInterval(this.countsTimer);
+    this.countsSub?.unsubscribe();
     if (!id) return;
     this.startFeed();
     const plan = this.floorPlan;
     if (!plan) return;
+    this.loadZoneCounts();
+    this.countsTimer = setInterval(() => this.loadZoneCounts(), ZONE_COUNTS_MS);
     this.planLoading = true;
     this.planSub = forkJoin({ zones: this.floorApi.zones(plan.id), plots: this.floorApi.plots(plan.id) }).subscribe({
       next: ({ zones, plots }) => {
@@ -437,6 +473,19 @@ export class GeofenceAlerts implements OnInit, OnDestroy {
     const code = this.pendingZoneCode;
     this.pendingZoneCode = '';
     this.floorZoneId = this.floorZones.find((z) => z.code.trim().toUpperCase() === code)?.id ?? '';
+  }
+
+  private loadZoneCounts(): void {
+    const plan = this.floorPlan;
+    if (!plan) return;
+    this.countsSub?.unsubscribe();
+    this.countsSub = zoneAssetLabels(this.rtlApi, plan.id).subscribe((counts) => {
+      if (!counts || this.floorPlan?.id !== plan.id) return;
+      const key = JSON.stringify(counts);
+      if (key === this.zoneCountsKey) return;
+      this.zoneCountsKey = key;
+      this.zoneCounts = counts;
+    });
   }
 
   /** Live gateway feed, started with the first floor shown. */
@@ -482,7 +531,7 @@ export class GeofenceAlerts implements OnInit, OnDestroy {
   refreshLive(): void {
     this.loadSummary();
     this.loadRecent();
-    if (this.tab === 'history') this.loadHistory(true);
+    if (this.tab === 'history' || this.tab === 'alerts') this.loadHistory(true);
   }
 
   private loadSummary(): void {
@@ -1350,9 +1399,31 @@ export class GeofenceAlerts implements OnInit, OnDestroy {
   }
 
   setTab(t: Tab): void {
+    const was = this.tab;
     this.tab = t;
-    if (t === 'history') this.loadHistory();
+    if (t === 'alerts') {
+      // Active alerts = Open only; acknowledged ones leave this list and are in Event History
+      this.hDate = '';
+      this.hStatus = 'Open';
+      this.hZone = this.hType = this.hSeverity = this.hSearch = '';
+      this.histMode = 'alerts';
+      this.hPage = 1;
+      this.loadHistory();
+    } else if (t === 'history') {
+      if (was === 'alerts') this.hStatus = '';
+      this.loadHistory();
+    }
   }
+
+  /** Acknowledge every open alert (server side, not just this page). */
+  acknowledgeEverything(): void {
+    void this.alertFeed.acknowledgeAll().then((ok) => {
+      this.showToast(ok ? 'All alerts acknowledged. They are in Event History now.' : 'Could not acknowledge the alerts. Try again.');
+      this.refreshLive();
+      this.loadHistory(true);
+    });
+  }
+
 
   setHistMode(m: 'alerts' | 'movements'): void {
     this.histMode = m;
@@ -1389,7 +1460,7 @@ export class GeofenceAlerts implements OnInit, OnDestroy {
   private afterStatus(): void {
     this.loadSummary();
     this.loadRecent();
-    if (this.tab === 'history') this.loadHistory(true);
+    if (this.tab === 'history' || this.tab === 'alerts') this.loadHistory(true);
   }
 
   private setStatus(list: AlertEvent[], status: EventStatus, done: (n: number) => string, assignee?: string, note?: string): void {
@@ -1460,30 +1531,19 @@ export class GeofenceAlerts implements OnInit, OnDestroy {
     return OPEN_STATUSES.includes(e.status);
   }
 
-  /** Every page of the current filter (up to 2,000 rows). */
-  exportHistory(): void {
-    const size = 200;
-    const pages = Math.min(10, Math.max(1, Math.ceil(this.hTotal / size)));
-    forkJoin(Array.from({ length: pages }, (_, i) => this.summaryApi.events(this.historyQuery(i + 1, size)))).subscribe({
-      next: (res) => {
-        const rows = res.flatMap((p) => p.items).map((e) => ({
-          'Alert ID': e.id, Timestamp: e.ts.toLocaleString('en-GB'), Asset: e.assetCode, 'Asset Name': e.assetSub, Geofence: e.zoneName, Rule: e.ruleName ?? '',
-          Event: e.type, Severity: e.severity, Duration: this.fmtDuration(e.durationSec), Description: e.message, Owner: e.owner, Status: e.status,
-          Escalated: e.escalatedTo ?? '', History: (e.history ?? []).map((h) => `${this.fmtStamp(h.at)} ${h.action} (${h.by})${h.note ? ': ' + h.note : ''}`).join(' | '),
-        }));
-        const book = XLSX.utils.book_new();
-        XLSX.utils.book_append_sheet(book, XLSX.utils.json_to_sheet(rows), 'Alert Events');
-        XLSX.utils.book_append_sheet(book, XLSX.utils.json_to_sheet(this.targets.map((t) => ({
-          ID: this.shortId(t.id), Geofence: t.name, Kind: t.kind, Type: t.type ?? '', Category: t.category ?? '', Site: t.siteName ?? '', 'Building / Floor': this.targetPlace(t),
-          Shape: this.targetShape(t), Area: this.targetArea(t), 'Monitored Assets': t.monitoredAssets, Rules: t.rules, 'Active Alerts': t.activeAlerts, Status: t.status,
-          'Last Event': t.lastEventAt ? new Date(t.lastEventAt).toLocaleString('en-GB') : '',
-        }))), 'Geofences');
-        XLSX.writeFile(book, `Geofence_Alerts_${new Date().toISOString().slice(0, 10)}.xlsx`);
-        this.showToast(`Exported ${rows.length} alert events to Excel.`);
-      },
-      error: (err) => this.fail(err, 'Could not export the alert events.'),
-    });
-  }
+  /** Every page of the current event-history filter. */
+  exportRequest = (): ExportRequest => ({
+    title: 'Geofence Alert Events', fileBase: 'geofence-alert-events',
+    columns: [
+      { label: 'Alert ID', key: 'id' }, { label: 'Timestamp', value: (e: any) => e.ts.toLocaleString('en-GB') }, { label: 'Asset', key: 'assetCode' }, { label: 'Asset Name', key: 'assetSub' },
+      { label: 'Geofence', key: 'zoneName' }, { label: 'Rule', value: (e: any) => e.ruleName ?? '' }, { label: 'Event', key: 'type' }, { label: 'Severity', key: 'severity' },
+      { label: 'Duration', value: (e: any) => this.fmtDuration(e.durationSec) }, { label: 'Description', key: 'message' }, { label: 'Owner', key: 'owner' }, { label: 'Status', key: 'status' },
+      { label: 'Escalated', value: (e: any) => e.escalatedTo ?? '' },
+      { label: 'History', value: (e: any) => (e.history ?? []).map((h: any) => `${this.fmtStamp(h.at)} ${h.action} (${h.by})${h.note ? ': ' + h.note : ''}`).join(' | ') },
+    ],
+    filters: { Date: this.hDate, Geofence: this.targets.find((t) => t.id === this.hZone)?.name || this.hZone, Type: this.hType, Status: this.hStatus, Severity: this.hSeverity, Search: this.hSearch.trim() },
+    rows: () => this.exporter.allPages<any>((page, size) => this.summaryApi.events(this.historyQuery(page, size)), 200),
+  });
 
   // ===== shared =====
   runConfirm(): void {
@@ -1521,8 +1581,7 @@ export class GeofenceAlerts implements OnInit, OnDestroy {
   }
 
   private showToast(message: string): void {
-    this.toast = message;
-    clearTimeout(this.toastTimer);
-    this.toastTimer = setTimeout(() => (this.toast = ''), 3500);
+    // shared toast: durations, hover-pause and close button live in shared-ui (toast.ts)
+    pushToast(message);
   }
 }

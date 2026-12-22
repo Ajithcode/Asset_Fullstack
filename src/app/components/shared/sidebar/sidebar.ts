@@ -15,18 +15,19 @@ import {
   Wrench,
   ClipboardCheck,
   Warehouse,
+  Layers,
   Factory,
   ShieldCheck,
   FilePen,
   CircleDollarSign,
-  Layers,
   ChartColumn,
   Settings,
   Database,
   Lock
 } from 'lucide-angular';
-import { isModuleLicensed } from '../../../licence/licence.config';
-import { ADMINISTRATION_BASE_PATH, ADMINISTRATION_MENU, AccessService, MASTER_DATA_BASE_PATH, isCreatePath, MASTER_DATA_MENU, REPORTS_ANALYTICS_BASE_PATH, REPORTS_ANALYTICS_MENU, PLATFORM_SERVICES_BASE_PATH, PLATFORM_SERVICES_MENU } from 'shared-ui';
+import { isModuleLicensed, isPageLicensed } from '../../../licence/licence.config';
+import { subMenuIcon } from './sub-menu-icons';
+import { ADMINISTRATION_BASE_PATH, ADMINISTRATION_MENU, AccessService, MASTER_DATA_BASE_PATH, isCreatePath, MASTER_DATA_MENU, REPORTS_ANALYTICS_BASE_PATH, REPORTS_ANALYTICS_MENU, FINANCIAL_BASE_PATH, FINANCIAL_MENU, MAINTENANCE_BASE_PATH, MAINTENANCE_MENU, INVENTORY_BASE_PATH, INVENTORY_MENU, PLATFORM_SERVICES_BASE_PATH, PLATFORM_SERVICES_MENU, AUDIT_COMPLIANCE_BASE_PATH, AUDIT_COMPLIANCE_MENU } from 'shared-ui';
 
 export interface NavItem {
   label: string;
@@ -40,6 +41,8 @@ export interface NavItem {
   landing?: string;
   // Expand inline under the item even though the submenu has a second level
   inline?: boolean;
+  // Section heading shown above this item inside an inline submenu (e.g. 'Asset Information')
+  heading?: string;
   // Small pill shown after the label (e.g. 'New')
   badge?: string;
   // Not part of the licence: shown with a lock icon, its pages show "Module not activated" (see licence.config.ts)
@@ -59,7 +62,18 @@ export interface NavItem {
 export class Sidebar {
   @Output() collapsedChange = new EventEmitter<boolean>();
   /** Set by the layout (topbar menu button); toggleCollapse() still reports changes made here. */
-  @Input() collapsed = false;
+  @Input()
+  get collapsed(): boolean {
+    return this._collapsed;
+  }
+  set collapsed(value: boolean) {
+    // Expanding/collapsing (from here or the topbar) closes any open flyout so it doesn't linger
+    if (value !== this._collapsed) {
+      this.closeFlyout();
+    }
+    this._collapsed = value;
+  }
+  private _collapsed = false;
   isCollapsing = false;
 
   // label of the top-level item whose flyout is open (e.g. 'Administration')
@@ -119,6 +133,8 @@ export class Sidebar {
   }
 
   readonly lockIcon = Lock;
+  /** Icon of a sub menu item (from its label). */
+  readonly subIcon = subMenuIcon;
 
   /** Sections the signed-in user may open (role-based access); none until their access has loaded. */
   get navItems(): NavItem[] {
@@ -134,11 +150,22 @@ export class Sidebar {
             ? { ...item, children: item.children.filter((child) => !isCreatePath(child.path)) }
             : item
         )
-        // Locked modules: clicking opens the lock page (the module path) as well as expanding the submenu
-        .map((item) => (isModuleLicensed(item.label) ? item : { ...item, locked: true, hasPage: true, landing: undefined }));
+        // Modules (and single pages) this site has switched off in its config.json are not shown at all; their URLs open the
+        // "Module not activated" page (licence.guard.ts)
+        .filter((item) => isModuleLicensed(item.label))
+        .map((item) => this.withoutSwitchedOffPages(item, item.path));
       this.publishPages(this.menu);
     }
     return this.menu;
+  }
+
+  /** The item without the pages the site's config switched off (matched by their path below the module's path). */
+  private withoutSwitchedOffPages(item: NavItem, modulePath: string, module = item.label): NavItem {
+    if (!item.children) return item;
+    const children = item.children
+      .filter((c) => !c.path || isPageLicensed(module, c.path.replace(modulePath, '').replace(/^\/+/, '')))
+      .map((c) => this.withoutSwitchedOffPages(c, modulePath, module));
+    return children.length === item.children.length && children.every((c, i) => c === item.children![i]) ? item : { ...item, children };
   }
 
   /** Every page of the menu, flattened for the topbar search. */
@@ -154,7 +181,12 @@ export class Sidebar {
     };
     for (const top of menu) walk([top], '', !!top.locked);
     // Queue it: the menu is rebuilt inside a getter during change detection
-    queueMicrotask(() => this.navSearch.pages.set(pages));
+    const firstPath = (i: NavItem): string => i.landing || i.path || (i.children ?? []).map(firstPath).find((x) => !!x) || '';
+    const modules = menu.map((m) => ({ label: m.label, path: firstPath(m), icon: m.icon, locked: !!m.locked })).filter((m) => !!m.path);
+    queueMicrotask(() => {
+      this.navSearch.pages.set(pages);
+      this.navSearch.modules.set(modules);
+    });
   }
 
   private menuFor: object | null = null;
@@ -167,39 +199,52 @@ export class Sidebar {
       icon: LayoutDashboard,
       landing: '/dashboard/iot-tracking-overview',
       children: [
-        { label: 'IoT & Tracking Overview', path: '/dashboard/iot-tracking-overview' },
+        { label: 'Executive Dashboard', path: '/dashboard/executive-dashboard' },
+        { label: 'Role-based Dashboard', path: '/dashboard/role-based-dashboard' },
         { label: 'Asset Overview', path: '/dashboard/asset-overview' },
-        // Hidden for now: the Reports dashboard's APIs are not ready
-        // { label: 'Reports', path: '/dashboard/reports' },
+        { label: 'Maintenance Overview', path: '/dashboard/maintenance-overview' },
+        { label: 'Inspection Overview', path: '/dashboard/inspection-overview' },
+        { label: 'WIP / Operations Overview', path: '/dashboard/wip-operations-overview' },
+        { label: 'Compliance Overview', path: '/dashboard/compliance-overview' },
+        { label: 'Financial Overview', path: '/dashboard/financial-overview' },
+        { label: 'IoT & Tracking Overview', path: '/dashboard/iot-tracking-overview' },
+        { label: 'Alerts & Notifications', path: '/dashboard/alerts-notifications' },
+        { label: 'KPIs & Insights', path: '/dashboard/kpis-insights' },
+        // Reports dashboard (runs on demo data until its APIs are ready)
+        { label: 'Reports', path: '/dashboard/reports' },
+        { label: 'My Tasks / Approvals', path: '/dashboard/my-tasks-approvals' },
       ],
     },
     {
       label: 'Assets',
       path: '/assets',
       icon: Boxes,
+      // Expands in place; Asset Lifecycle and Asset Disposal are single pages with their views as tabs
+      inline: true,
       children: [
-        { label: 'Asset Registration', path: '/assets/registration' },
+        { label: 'Asset Registration', path: '/assets/registration', heading: 'Asset Master & Classification' },
         { label: 'Asset List', path: '/assets/list' },
         { label: 'Asset Categories', path: '/assets/categories' },
         { label: 'Asset Types & Models', path: '/assets/types-models' },
         { label: 'Asset Hierarchy', path: '/assets/hierarchy' },
         { label: 'Asset Components', path: '/assets/components' },
-        { label: 'Location History', path: '/assets/location-history' },
-        { label: 'Assignment', path: '/assets/assignment' },
+        // Location History and Assignment moved to Movement & Custody
+        // { label: 'Location History', path: '/assets/location-history' },
+        // { label: 'Assignment', path: '/assets/assignment' },
         // { label: 'Maintenance', path: '/assets/maintenance' },
-        { label: 'Asset Relationship', path: '/assets/asset-relationships' },
-        { label: 'Custom Fields', path: '/assets/custom-fields' },
+        { label: 'Asset Relationships', path: '/assets/asset-relationships' },
+        { label: 'Custom Fields', path: '/assets/custom-fields', heading: 'Asset Information' },
         { label: 'Asset Documents', path: '/assets/all-documents' },
         { label: 'Asset Images', path: '/assets/all-images' },
-        { label: 'Asset Status & Condition', path: '/assets/asset-status-condition' },
+        { label: 'Asset Status & Condition', path: '/assets/asset-status-condition', heading: 'Asset Condition & Performance' },
         { label: 'Asset Criticality', path: '/assets/criticality' },
-        { label: 'Asset Health Score', path: '/assets/health-score' },
-        { label: 'Asset Lifecycle', path: '/assets/lifecycle' },
-        { label: 'Bulk Import / Export', path: '/assets/bulk-import-export' },
+        { label: 'Asset Health Score', path: '/assets/all-health-score' },
+        { label: 'Asset Lifecycle', path: '/assets/lifecycle', heading: 'Asset Lifecycle Management' },
+        { label: 'Asset Disposal', path: '/assets/disposal' },
+        { label: 'Bulk Import / Export', path: '/assets/bulk-import-export', heading: 'Data Management' },
         { label: 'Asset Merge / Dedup', path: '/assets/merge-dedup' },
         // { label: 'Service Requests', path: '/assets/service-requests' },
         // { label: 'Asset Audit', path: '/assets/audit' },
-        // { label: 'Disposal', path: '/assets/disposal' },
       ]
     },
     {
@@ -245,28 +290,40 @@ export class Sidebar {
     },
     {
       label: 'Maintenance',
-      path: '/maintenance',
+      path: MAINTENANCE_BASE_PATH,
       icon: Wrench,
-      children: [
-        { label: 'Maintenance', path: '/maintenance/overview' },
-        { label: 'Predictive Maintenance', path: '/maintenance/predictive' },
-        { label: 'Preventive Maintenance', path: '/maintenance/preventive' },
-        { label: 'Service Requests', path: '/maintenance/service-requests' },
-        { label: 'Work Orders', path: '/maintenance/work-orders' }
-      ]
+      // Expands in place; Work Order and Maintenance Types open their own sub pages
+      inline: true,
+      children: MAINTENANCE_MENU.map((m) => {
+        const path = `${MAINTENANCE_BASE_PATH}/${m.slug}`;
+        return { label: m.label, path, children: m.children?.map((c) => ({ label: c.label, path: `${path}/${c.slug}` })) };
+      })
     },
     {
       label: 'Inspection',
       path: '/inspection',
       icon: ClipboardCheck,
+      // Inspection Findings has its own sub-items, so the menu expands in place
+      inline: true,
       children: [
-        { label: 'Overview', path: '/inspection/overview' },
+        // { label: 'Overview', path: '/inspection/overview' },
         { label: 'Inspection Type', path: '/inspection/inspection-types' },
         { label: 'Inspection Plan & Schedule', path: '/inspection/plans-schedules' },
         { label: 'Inspection Task', path: '/inspection/tasks' },
         { label: 'Checklist (Central)', path: '/inspection/checklists' },
-        { label: 'Inspection Execution', path: '/inspection/execution' },
-        { label: 'Inspection Findings', path: '/inspection/findings' },
+        // { label: 'Inspection Execution', path: '/inspection/execution' },
+        {
+          label: 'Inspection Findings',
+          path: '/inspection/findings',
+          landing: '/inspection/findings/defects',
+          children: [
+            { label: 'Defects', path: '/inspection/findings/defects' },
+            { label: 'Severity / Priority', path: '/inspection/findings/severity' },
+            { label: 'Evidence (Photo/Video)', path: '/inspection/findings/evidence' },
+            { label: 'Corrective Action', path: '/inspection/findings/corrective-action' },
+            { label: 'Verification', path: '/inspection/findings/verification' }
+          ]
+        },
         { label: 'Signature & Stamp', path: '/inspection/signatures-stamps' },
         { label: 'Notification Template', path: '/inspection/notification-templates' },
         { label: 'Report Template', path: '/inspection/report-templates' },
@@ -275,7 +332,17 @@ export class Sidebar {
         { label: 'Calibration Management', path: '/inspection/calibration' }
       ]
     },
-    { label: 'Inventory', path: '/inventory', icon: Warehouse },
+    {
+      label: 'Inventory',
+      path: INVENTORY_BASE_PATH,
+      icon: Warehouse,
+      // Expands in place; Stock Management opens its own sub pages
+      inline: true,
+      children: INVENTORY_MENU.map((m) => {
+        const path = `${INVENTORY_BASE_PATH}/${m.slug}`;
+        return { label: m.label, path, children: m.children?.map((c) => ({ label: c.label, path: `${path}/${c.slug}` })) };
+      })
+    },
     {
       label: 'WIP / Operations',
       path: '/wip-operations',
@@ -311,9 +378,54 @@ export class Sidebar {
         { label: 'KPI Configuration', path: '/wip-operations/kpi-configuration' }
       ]
     },
-    { label: 'Audit & Compliance', path: '/audit-compliance', icon: ShieldCheck },
-    { label: 'Contracts & Warranty', path: '/contracts-warranty', icon: FilePen },
-    { label: 'Financial', path: '/financial', icon: CircleDollarSign },
+    {
+      label: 'Audit & Compliance',
+      path: AUDIT_COMPLIANCE_BASE_PATH,
+      icon: ShieldCheck,
+      // Expands in place; modules with sub pages expand again, the rest open directly
+      inline: true,
+      children: AUDIT_COMPLIANCE_MENU.map((m) => {
+        const path = `${AUDIT_COMPLIANCE_BASE_PATH}/${m.slug}`;
+        return { label: m.label, path, children: m.children?.map((c) => ({ label: c.label, path: `${path}/${c.slug}` })) };
+      })
+    },
+    {
+      label: 'Contracts & Warranty',
+      path: '/contracts-warranty',
+      icon: FilePen,
+      inline: true,
+      children: [
+        { label: 'Warranty Management', path: '/contracts-warranty/warranty-management' },
+        { label: 'AMC / Service Contract', path: '/contracts-warranty/amc-service-contract' },
+        { label: 'Contract Details', path: '/contracts-warranty/contract-details' },
+        { label: 'Coverage & Terms', path: '/contracts-warranty/coverage-terms' },
+        { label: 'SLA Management', path: '/contracts-warranty/sla-management' },
+        { label: 'Contract Consumption', path: '/contracts-warranty/contract-consumption' },
+        { label: 'Vendor Management', path: '/contracts-warranty/vendor-management' },
+        { label: 'Claim Management', path: '/contracts-warranty/claim-management' },
+        { label: 'Expiry & Renewal', path: '/contracts-warranty/expiry-renewal' },
+        { label: 'Alerts & Notifications', path: '/contracts-warranty/alerts-notifications' },
+        { label: 'Contract Performance', path: '/contracts-warranty/contract-performance' }
+      ]
+    },
+    {
+      label: 'Financial',
+      path: FINANCIAL_BASE_PATH,
+      icon: CircleDollarSign,
+      // Only expands its submenu; there is no Financial overview page
+      children: FINANCIAL_MENU.map((m) => ({ label: m.label, path: `${FINANCIAL_BASE_PATH}/${m.slug}` }))
+    },
+    {
+      label: 'Shared Platform Services',
+      path: PLATFORM_SERVICES_BASE_PATH,
+      icon: Layers,
+      // Expands in place; each engine opens its own sub pages
+      inline: true,
+      children: PLATFORM_SERVICES_MENU.map((m) => {
+        const path = `${PLATFORM_SERVICES_BASE_PATH}/${m.slug}`;
+        return { label: m.label, path, children: m.children?.map((c) => ({ label: c.label, path: `${path}/${c.slug}` })) };
+      })
+    },
     {
       label: 'Shared Platform Services',
       path: PLATFORM_SERVICES_BASE_PATH,
@@ -444,11 +556,25 @@ export class Sidebar {
   // Second-level groups (e.g. Master Data Management > Asset): one open at a time. Clicking only
   // expands or collapses the group; navigation happens only from its leaf items.
   toggleInlineGroup(group: NavItem): void {
+    // Groups with a landing page open it when clicked from outside the group
+    if (group.landing && !this.isSectionActive(group)) {
+      this.openInlineGroup = group.path;
+      this.router.navigateByUrl(group.landing);
+      return;
+    }
     this.openInlineGroup = this.isInlineGroupOpen(group) ? null : group.path;
   }
 
   private assetUrl(fileName: string): string {
     return `/assets/${encodeURIComponent(fileName)}`;
+  }
+
+  /** Closes the flyout panel and its nested levels. */
+  closeFlyout(): void {
+    this.openDropdown = null;
+    this.openSubDropdown = null;
+    this.openSubSubDropdown = null;
+    this.flyoutPosition = null;
   }
 
   toggleCollapse(): void {
@@ -484,7 +610,9 @@ export class Sidebar {
     }
 
     const sidebar = document.querySelector('.sidebar');
-    const width = sidebar?.getBoundingClientRect().width || 280;
+    // getBoundingClientRect is in screen px; the fixed flyout's left is in CSS px scaled by the app zoom (--app-zoom)
+    const zoom = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--app-zoom')) || 1;
+    const width = sidebar ? sidebar.getBoundingClientRect().width / zoom : 280;
 
     this.flyoutPosition = {
       top: 0,

@@ -1,7 +1,7 @@
 .process-automation-page {
   min-height: 100%;
  
-  font-family: 'Red Hat Display', sans-serif;
+  font-family: var(--piq-font, 'Inter', sans-serif);
 }
 
 .process-automation-card {

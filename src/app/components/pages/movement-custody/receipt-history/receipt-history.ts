@@ -1,6 +1,6 @@
 import { Component, computed, effect, inject, signal, untracked } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { DateScopeService, SiteScopeService, siteIdOf } from 'shared-ui';
+import { DateScopeService, SiteScopeService, siteIdOf, mockOnly, shellDates, shellDateText, shellAssetFacts, shellMovableTags } from 'shared-ui';
 import { MovementNav } from '../movement-nav/movement-nav';
 import { RowMenu } from '../row-menu/row-menu';
 
@@ -17,10 +17,13 @@ interface Rc {
   items: RItem[];
 }
 const trail = (to: string, by: string) => [
-  { t: `Received at ${to}`, n: `${by}`, done: true }, { t: 'In Transit', n: 'DCS-VAN-01', done: true },
+  { t: `Received at ${to}`, n: `${by}`, done: true }, { t: 'In Transit', n: 'Fleet Van 01', done: true },
   { t: 'Dispatched from Store', n: 'Rohan Desai', done: true }, { t: 'Request Approved', n: 'Demo Admin', done: true }, { t: 'Movement Request Created', n: 'Rohan Desai', done: false }
 ];
-const items = (qty: number, got: boolean): RItem[] => Array.from({ length: qty }, (_, i) => ({ id: 'CNC-' + String(123 + i).padStart(5, '0'), name: 'CNC Machine', category: 'Production Eq.', got, cond: 'Good' as Cond, note: '' }));
+const items = (qty: number, got: boolean): RItem[] => {
+  const pool = shellMovableTags();
+  return Array.from({ length: qty }, (_, i) => { const f = shellAssetFacts(pool[i % pool.length]); return { id: f.tag, name: f.name, category: f.category, got, cond: 'Good' as Cond, note: '' }; });
+};
 
 @Component({
   selector: 'app-receipt-history',
@@ -38,24 +41,28 @@ export class ReceiptHistory {
   /** Date range chosen in the header: receipts recorded in it. */
   private readonly dateScope = inject(DateScopeService);
 
-  readonly rows = signal<Rc[]>([
-    { no: 'RC-2026-0098', req: 'MR-2026-0118', type: 'Transfer', from: 'Plant A › Store', to: 'Plant A › Line-02', qty: 5, date: '18 Nov 2026, 01:45 PM', by: 'Isha Verma', status: 'Received', remarks: 'Received in good condition with complete accessories.', docs: [{ name: 'GRN_RC-2026-0098.pdf', size: '256 KB' }, { name: 'Delivery_Note.pdf', size: '420 KB' }, { name: 'Inspection_Report.pdf', size: '510 KB' }], inspection: true, verified: true, discrepancy: false, trail: trail('Line-02', 'Isha Verma'), items: items(5, true) },
-    { no: 'RC-2026-0097', req: 'MR-2026-0117', type: 'Relocation', from: 'HQ › Floor 3', to: 'HQ › Floor 5', qty: 12, date: '18 Nov 2026, 11:20 AM', by: 'Neha K.', status: 'Received', remarks: 'All desks set up.', docs: [{ name: 'GRN_RC-2026-0097.pdf', size: '210 KB' }], inspection: true, verified: true, discrepancy: false, trail: trail('Floor 5', 'Neha K.'), items: items(12, true) },
-    { no: 'RC-2026-0096', req: 'MR-2026-0116', type: 'Deployment', from: 'Central Store', to: 'Site B › Workshop', qty: 3, date: '17 Nov 2026, 04:50 PM', by: 'Vikram J.', status: 'Received', remarks: '—', docs: [{ name: 'GRN_RC-2026-0096.pdf', size: '198 KB' }], inspection: true, verified: true, discrepancy: false, trail: trail('Workshop', 'Vikram J.'), items: items(3, true) },
-    { no: 'RC-2026-0095', req: 'MR-2026-0115', type: 'Transfer', from: 'Plant B › Line-01', to: 'Plant B › Line-03', qty: 8, date: '17 Nov 2026, 02:40 PM', by: 'Meera I.', status: 'Partially Received', remarks: '7 of 8 received; 1 damaged in transit, 1 not yet received.', docs: [{ name: 'GRN_RC-2026-0095.pdf', size: '240 KB' }], inspection: true, verified: true, discrepancy: true,
-      trail: [{ t: 'Partially received at Line-03 (7/8)', n: 'Meera I.', done: true }, ...trail('Line-03', 'Meera I.').slice(1)],
+  readonly rows = signal<Rc[]>(mockOnly(() => shellDates<Rc[]>([
+    { no: 'RC-2026-0098', req: 'MR-2026-0118', type: 'Transfer', from: 'Riverside Plant › Store', to: 'Riverside Plant › Zone B', qty: 5, date: '18 Nov 2026, 01:45 PM', by: 'Isha Verma', status: 'Received', remarks: 'Received in good condition with complete accessories.', docs: [{ name: 'GRN_RC-2026-0098.pdf', size: '256 KB' }, { name: 'Delivery_Note.pdf', size: '420 KB' }, { name: 'Inspection_Report.pdf', size: '510 KB' }], inspection: true, verified: true, discrepancy: false, trail: trail('Zone B', 'Isha Verma'), items: items(5, true) },
+    { no: 'RC-2026-0097', req: 'MR-2026-0117', type: 'Relocation', from: 'Tech Park Office › Floor 1', to: 'Tech Park Office › Floor 1', qty: 12, date: '18 Nov 2026, 11:20 AM', by: 'Neha Kulkarni', status: 'Received', remarks: 'All desks set up.', docs: [{ name: 'GRN_RC-2026-0097.pdf', size: '210 KB' }], inspection: true, verified: true, discrepancy: false, trail: trail('Floor 1', 'Neha Kulkarni'), items: items(12, true) },
+    { no: 'RC-2026-0096', req: 'MR-2026-0116', type: 'Deployment', from: 'Central Warehouse › Store', to: 'Central Warehouse › Store', qty: 3, date: '17 Nov 2026, 04:50 PM', by: 'Vikram Joshi', status: 'Received', remarks: '—', docs: [{ name: 'GRN_RC-2026-0096.pdf', size: '198 KB' }], inspection: true, verified: true, discrepancy: false, trail: trail('Store', 'Vikram Joshi'), items: items(3, true) },
+    { no: 'RC-2026-0095', req: 'MR-2026-0115', type: 'Transfer', from: 'Central Warehouse › Zone A', to: 'Central Warehouse › Zone C', qty: 8, date: '17 Nov 2026, 02:40 PM', by: 'Meera Iyer', status: 'Partially Received', remarks: '7 of 8 received; 1 damaged in transit, 1 not yet received.', docs: [{ name: 'GRN_RC-2026-0095.pdf', size: '240 KB' }], inspection: true, verified: true, discrepancy: true,
+      trail: [{ t: 'Partially received at Zone C (7/8)', n: 'Meera Iyer', done: true }, ...trail('Zone C', 'Meera Iyer').slice(1)],
       items: items(8, true).map((x, i) => (i === 6 ? { ...x, cond: 'Damaged' as Cond, note: 'Dented side panel – transit damage' } : i === 7 ? { ...x, got: false, note: 'Not on vehicle at receipt' } : x)) },
-    { no: 'RC-2026-0094', req: 'MR-2026-0114', type: 'Return', from: 'Project Site-01', to: 'Main Store', qty: 1, date: '16 Nov 2026, 03:30 PM', by: 'Sanjay P.', status: 'Received', remarks: '—', docs: [{ name: 'GRN_RC-2026-0094.pdf', size: '120 KB' }], inspection: true, verified: true, discrepancy: false, trail: trail('Main Store', 'Sanjay P.'), items: items(1, true) },
-    { no: 'RC-2026-0093', req: 'MR-2026-0112', type: 'Transfer', from: 'Plant A › Line-01', to: 'Plant A › Store', qty: 2, date: '16 Nov 2026, 10:00 AM', by: 'Kabir S.', status: 'Pending Receipt', remarks: 'Awaiting acknowledgement.', docs: [], inspection: false, verified: false, discrepancy: false, trail: trail('Store', 'Kabir S.').map((x, i) => ({ ...x, done: i > 1 })), items: items(2, true) }
-  ]);
-  readonly kpis = [
-    { label: 'Total Movements', value: '132', tone: 'purple' }, { label: 'Received', value: '108', tone: 'green' }, { label: 'In Transit', value: '18', tone: 'blue' },
-    { label: 'Pending Receipt', value: '04', tone: 'amber' }, { label: 'Exception / Dispute', value: '02', tone: 'red' }, { label: 'History Records', value: '132', tone: 'lilac' }
-  ];
+    { no: 'RC-2026-0094', req: 'MR-2026-0114', type: 'Return', from: 'Central Warehouse › Zone D', to: 'Riverside Plant › Store', qty: 1, date: '16 Nov 2026, 03:30 PM', by: 'Sanjay Patil', status: 'Received', remarks: '—', docs: [{ name: 'GRN_RC-2026-0094.pdf', size: '120 KB' }], inspection: true, verified: true, discrepancy: false, trail: trail('Riverside Plant › Store', 'Sanjay Patil'), items: items(1, true) },
+    { no: 'RC-2026-0093', req: 'MR-2026-0112', type: 'Transfer', from: 'Riverside Plant › Zone A', to: 'Riverside Plant › Store', qty: 2, date: '16 Nov 2026, 10:00 AM', by: 'Kabir Shah', status: 'Pending Receipt', remarks: 'Awaiting acknowledgement.', docs: [], inspection: false, verified: false, discrepancy: false, trail: trail('Store', 'Kabir Shah').map((x, i) => ({ ...x, done: i > 1 })), items: items(2, true) }
+  ], '2026-11-18'), []));
+  readonly kpis = computed(() => {
+    const l = this.siteRows();
+    const n = (st: RcStatus) => l.filter((r) => r.status === st).length;
+    return [
+      { label: 'Total Receipts', value: String(l.length), tone: 'purple' }, { label: 'Received', value: String(n('Received')), tone: 'green' }, { label: 'Partially Received', value: String(n('Partially Received')), tone: 'blue' },
+      { label: 'Pending Receipt', value: String(n('Pending Receipt')), tone: 'amber' }, { label: 'Exception / Dispute', value: String(n('Exception')), tone: 'red' }, { label: 'History Records', value: String(l.length), tone: 'lilac' }
+    ];
+  });
   readonly locs = [...new Set(this.rows().flatMap((r) => [r.from, r.to]))];
   readonly conds: Cond[] = ['Good', 'Fair', 'Damaged'];
 
-  d = signal({ type: '', status: '', from: '', to: '', date: '2026-11-18' });
+  d = signal({ type: '', status: '', from: '', to: '', date: shellDateText('2026-11-18', '2026-11-18') });
   applied = signal({ type: '', status: '', from: '', to: '' });
   tab = signal<Tab>('receipt'); search = signal(''); pageSize = signal(5); page = signal(1); selectedNo = signal('RC-2026-0098'); toast = signal('');
   /** Unsaved receipt verification per receipt no. */
@@ -102,7 +109,7 @@ export class ReceiptHistory {
 
   upd(k: 'type' | 'status' | 'from' | 'to' | 'date', v: string): void { this.d.update((x) => ({ ...x, [k]: v })); }
   apply(): void { const { date, ...f } = this.d(); this.applied.set(f); this.page.set(1); }
-  reset(): void { this.d.set({ type: '', status: '', from: '', to: '', date: '2026-11-18' }); this.applied.set({ type: '', status: '', from: '', to: '' }); this.search.set(''); this.page.set(1); }
+  reset(): void { this.d.set({ type: '', status: '', from: '', to: '', date: shellDateText('2026-11-18', '2026-11-18') }); this.applied.set({ type: '', status: '', from: '', to: '' }); this.search.set(''); this.page.set(1); }
   setTab(t: Tab): void { this.tab.set(t); this.page.set(1); }
   go(p: number): void { this.page.set(Math.min(this.pages(), Math.max(1, p))); }
   pageNumbers(): number[] { return Array.from({ length: this.pages() }, (_, i) => i + 1); }

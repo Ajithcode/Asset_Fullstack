@@ -1,0 +1,53 @@
+<!-- Panel: slides in from the right edge, below the header. Clicking an asset opens its Asset 360° View page. -->
+<aside id="asset-quick-panel" class="aqp-panel" [class.is-open]="open()" [attr.aria-hidden]="!open()" [attr.inert]="open() ? null : ''" aria-label="Assets">
+  <header class="aqp-head">
+    <div>
+      <h2>Assets</h2>
+      <span class="aqp-sub">{{ total() }} assets in Asset List</span>
+    </div>
+    <button type="button" class="aqp-close" (click)="close()" aria-label="Close asset panel" title="Close">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12" /></svg>
+    </button>
+  </header>
+
+  <div class="aqp-search">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true">
+      <circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" />
+    </svg>
+    <input #searchBox type="search" placeholder="Find by asset name or tag / ID…" aria-label="Find asset by name or tag / ID"
+      autocomplete="off" [value]="query()" (input)="onSearch(searchBox.value)" />
+    @if (query()) {
+      <button type="button" class="aqp-clear" aria-label="Clear search" (click)="clearSearch()">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12" /></svg>
+      </button>
+    }
+  </div>
+
+  <div class="aqp-table-wrap">
+    <table class="aqp-table">
+      <thead>
+        <tr><th scope="col">Asset Name</th><th scope="col">Asset Tag / ID</th></tr>
+      </thead>
+      <tbody>
+        @for (a of rows(); track a.tag) {
+          <tr class="aqp-row" tabindex="0" (click)="showAsset(a)" (keydown.enter)="showAsset(a)" [attr.aria-label]="'Open ' + a.name + ' 360° view'">
+            <td>{{ a.name }}</td><td class="aqp-tag">{{ a.tag }}</td>
+          </tr>
+        } @empty {
+          <tr><td colspan="2" class="aqp-empty">No asset matches “{{ query() }}”.</td></tr>
+        }
+      </tbody>
+    </table>
+  </div>
+
+  <footer class="aqp-foot">Showing {{ rows().length }} of {{ total() }}</footer>
+</aside>
+
+<!-- Slim handle fixed at the middle of the right edge; sits on the panel's left edge while it is open -->
+<button type="button" class="aqp-tab" [class.is-open]="open()" (click)="toggle()" aria-controls="asset-quick-panel"
+  [attr.aria-expanded]="open()" [attr.aria-label]="open() ? 'Collapse asset panel' : 'Expand asset panel'"
+  [attr.data-label]="open() ? 'Close Assets360' : 'Assets360'">
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+    @if (open()) { <path d="m6 17 5-5-5-5M13 17l5-5-5-5" /> } @else { <path d="m11 17-5-5 5-5M18 17l-5-5 5-5" /> }
+  </svg>
+</button>

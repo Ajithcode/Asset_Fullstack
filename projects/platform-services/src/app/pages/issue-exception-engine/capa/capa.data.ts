@@ -1,10 +1,11 @@
+import { sampleDay } from 'shared-ui';
 import { CapaType, Priority } from '../iee-data';
 
 /** Design headline figures minus what the seeded CAPAs contribute */
 export const CAPA_KPI_BASE = { total: 263, open: 90, inProgress: 62, completed: 111, overdue: 17 };
 export const CAPA_EFFECTIVENESS = '93.4%';
 /** "Today" for overdue checks (designs are dated late Nov 2026) */
-export const TODAY_ISO = '2026-12-01';
+export const TODAY_ISO = sampleDay(35);
 
 export type CapaDetailTab = 'details' | 'tasks' | 'effectiveness' | 'history';
 export const CAPA_DETAIL_TABS: { key: CapaDetailTab; label: string }[] = [

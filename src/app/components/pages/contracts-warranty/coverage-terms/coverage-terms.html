@@ -1,0 +1,169 @@
+<section class="cw">
+  <nav class="crumbs" aria-label="Breadcrumb"><a routerLink="/contracts-warranty">Contracts &amp; Warranty</a><span>›</span><strong>Coverage &amp; Terms</strong></nav>
+
+  <header class="head">
+    <div class="title">
+      <span class="badge"><lucide-icon [img]="I.Layers" [size]="26" /></span>
+      <div><h1>Coverage &amp; Terms</h1><p>Define and manage contract coverage, SLA, inclusions, exclusions and commercial terms.</p></div>
+    </div>
+    <div class="actions">
+      <button class="btn primary" (click)="act('Add Coverage')"><lucide-icon [img]="I.Plus" [size]="16" /> Add Coverage</button>
+      <button class="btn" (click)="act('Import started')"><lucide-icon [img]="I.Upload" [size]="16" /> Import</button>
+      <button class="btn" (click)="act('Export started')"><lucide-icon [img]="I.Download" [size]="16" /> Export</button>
+      <button class="btn" (click)="act('Settings')"><lucide-icon [img]="I.Settings" [size]="16" /> Settings</button>
+    </div>
+  </header>
+
+  <div class="kpis">
+    @for (k of kpis(); track k.label) {
+      <div [class]="'kpi ' + k.tone"><span class="ic"><lucide-icon [img]="k.icon" [size]="22" /></span><div><small>{{ k.label }}</small><strong>{{ k.value }} <em>{{ k.sub }}</em></strong></div></div>
+    }
+  </div>
+
+  <div class="tabs top">
+    @for (t of tabs; track t.key) { <button [class.on]="tab() === t.key" (click)="setTab(t.key)"><lucide-icon [img]="t.icon" [size]="15" /> {{ t.label }}</button> }
+  </div>
+
+  <div class="layout cov-layout">
+    <div class="panel">
+      <div class="toolbar">
+        <label class="search"><lucide-icon [img]="I.Search" [size]="16" /><input type="search" placeholder="Search by asset, coverage, contract..." [ngModel]="search()" (ngModelChange)="filter(search, $event)" /></label>
+        <select [ngModel]="contract()" (ngModelChange)="filter(contract, $event)"><option value="">Contract: All</option>@for (c of contracts; track c) { <option>{{ c }}</option> }</select>
+        <select [ngModel]="type()" (ngModelChange)="filter(type, $event)"><option value="">Coverage Type: All</option>@for (c of types; track c) { <option>{{ c }}</option> }</select>
+        <select [ngModel]="sla()" (ngModelChange)="filter(sla, $event)"><option value="">SLA: All</option>@for (c of slas; track c) { <option>{{ c }}</option> }</select>
+        <select [ngModel]="status()" (ngModelChange)="filter(status, $event)"><option value="">Status: All</option><option>In Coverage</option><option>Partial</option><option>Out of Coverage</option></select>
+        <div class="toggle">
+          <button [class.on]="view() === 'list'" (click)="view.set('list')" aria-label="List view"><lucide-icon [img]="I.List" [size]="16" /></button>
+          <button [class.on]="view() === 'grid'" (click)="view.set('grid')" aria-label="Grid view"><lucide-icon [img]="I.LayoutGrid" [size]="16" /></button>
+        </div>
+      </div>
+
+      @switch (tab()) {
+        @case ('sla') {
+          <div class="table-wrap"><table><thead><tr><th>Coverage Item</th><th>SLA / Response</th><th>Frequency</th><th>Applicable Assets</th><th>Contract</th></tr></thead>
+            <tbody>@for (x of visible(); track x.id) { <tr class="row" [class.sel]="x.id === selectedId()" (click)="select(x.id)"><td>{{ x.name }}</td><td>{{ x.sla }}</td><td>{{ x.frequency }}</td><td>{{ x.applicable }}</td><td>{{ x.contract }}</td></tr> } @empty { <tr><td colspan="5" class="empty">No coverage items match the filters.</td></tr> }</tbody></table></div>
+        }
+        @case ('inclusions') {
+          <div class="table-wrap"><table><thead><tr><th>Coverage Item</th><th>Inclusions</th><th>Exclusions</th><th>Status</th></tr></thead>
+            <tbody>@for (x of visible(); track x.id) { <tr class="row" [class.sel]="x.id === selectedId()" (click)="select(x.id)"><td>{{ x.name }}</td><td><span class="inc yes">{{ x.inclusions.length }} items</span></td><td><span class="inc no">{{ x.exclusions.length }} items</span></td><td><span [class]="'st ' + cls(x.status)">{{ x.status }}</span></td></tr> } @empty { <tr><td colspan="4" class="empty">No coverage items match the filters.</td></tr> }</tbody></table></div>
+        }
+        @case ('terms') {
+          <div class="two-col" style="padding-top:12px">
+            <div class="box"><h3>Term Templates</h3>
+              <table class="mini"><thead><tr><th>Template</th><th>Clauses</th><th>Used</th></tr></thead>
+                <tbody>@for (t of templates; track t.name) { <tr><td>{{ t.name }}</td><td>{{ t.clauses }}</td><td>{{ t.used }}</td></tr> }</tbody></table></div>
+            <div class="box"><h3>Standard Clauses</h3>
+              @for (c of clauses; track c.ref) { <div class="clause"><b>{{ c.ref }}</b>{{ c.title }}<p>{{ c.body }}</p></div> }</div>
+          </div>
+        }
+        @case ('matrix') {
+          <div class="table-wrap"><table class="mx"><thead><tr><th>Asset Type / Category</th>@for (t of types; track t) { <th>{{ t }}</th> }</tr></thead>
+            <tbody>@for (m of matrix(); track m.asset) { <tr><td>{{ m.asset }}</td>@for (n of m.cells; track $index) { <td [class]="n ? 'n hit' : 'z'">{{ n || '–' }}</td> }</tr> }</tbody></table></div>
+        }
+        @case ('reports') {
+          <div class="cards3">
+            <div class="panel"><small class="muted">Coverage items</small><strong>{{ rows().length }}</strong></div>
+            <div class="panel"><small class="muted">Coverage rate</small><strong>{{ pct(count('In Coverage')) }}</strong></div>
+            <div class="panel"><small class="muted">Gaps (partial + out)</small><strong>{{ count('Partial') + count('Out of Coverage') }}</strong></div>
+          </div>
+          <div class="cards3" style="padding-top:0">
+            @for (b of byType(); track b.t) { <div class="panel"><small class="muted">{{ b.t }}</small><strong>{{ b.n }}</strong><div class="bar"><i [style.width.%]="(b.n / rows().length) * 100"></i></div></div> }
+          </div>
+        }
+        @default {
+          @if (view() === 'list') {
+            <div class="table-wrap"><table>
+              <thead><tr><th><input type="checkbox" [checked]="allChecked()" (change)="toggleAll()" aria-label="Select all" /></th><th>#</th><th>Coverage Item</th><th>Asset Type / Category</th><th>Coverage Type</th><th>SLA / Response</th><th>Included</th><th>Status</th><th>Actions</th></tr></thead>
+              <tbody>
+                @for (x of visible(); track x.id; let i = $index) {
+                  <tr class="row" [class.sel]="x.id === selectedId()" (click)="select(x.id)">
+                    <td (click)="$event.stopPropagation()"><input type="checkbox" [checked]="checked().has(x.id)" (change)="toggle(x.id)" /></td>
+                    <td>{{ from() + i }}</td>
+                    <td><div class="asset"><lucide-icon class="link2" [img]="icon(x)" [size]="18" />{{ x.name }}</div></td>
+                    <td>{{ x.assetType }}</td>
+                    <td><span [class]="'ty ' + typeCls(x.type)">{{ x.type }}</span></td>
+                    <td>{{ x.sla }}</td>
+                    <td>
+                      @if (x.status === 'In Coverage') { <span class="inc yes"><lucide-icon [img]="I.CircleCheck" [size]="18" /></span> }
+                      @else if (x.status === 'Partial') { <span class="inc part"><lucide-icon [img]="I.CircleCheck" [size]="18" /></span> }
+                      @else { <span class="inc no"><lucide-icon [img]="I.X" [size]="18" /></span> }
+                    </td>
+                    <td><span [class]="'st ' + cls(x.status)">{{ x.status }}</span></td>
+                    <td class="nowrap" (click)="$event.stopPropagation()"><button class="ib" (click)="act('Edit ' + x.name)" aria-label="Edit"><lucide-icon [img]="I.Pencil" [size]="16" /></button><button class="ib" (click)="act('More actions')" aria-label="More"><lucide-icon [img]="I.EllipsisVertical" [size]="16" /></button></td>
+                  </tr>
+                } @empty { <tr><td colspan="9" class="empty">No coverage items match the filters.</td></tr> }
+              </tbody>
+            </table></div>
+          } @else {
+            <div class="grid">
+              @for (x of visible(); track x.id) {
+                <div class="gcard" [class.sel]="x.id === selectedId()" (click)="select(x.id)">
+                  <strong>{{ x.name }}</strong><span class="muted">{{ x.assetType }}</span>
+                  <span><span [class]="'ty ' + typeCls(x.type)">{{ x.type }}</span></span>
+                  <span>{{ x.sla }}</span>
+                  <span [class]="'st ' + cls(x.status)">{{ x.status }}</span>
+                </div>
+              } @empty { <div class="empty">No coverage items match the filters.</div> }
+            </div>
+          }
+        }
+      }
+
+      @if (tab() === 'register' || tab() === 'sla' || tab() === 'inclusions') {
+        <div class="pager">
+          <span>Showing {{ from() }} – {{ to() }} of {{ filtered().length }}</span>
+          <div class="pages">
+            <button (click)="goto(page() - 1)" [disabled]="page() === 1" aria-label="Previous"><lucide-icon [img]="I.ChevronLeft" [size]="16" /></button>
+            @for (p of pageList(); track p) { <button [class.on]="p === page()" (click)="goto(p)">{{ p }}</button> }
+            <button (click)="goto(page() + 1)" [disabled]="page() === pages()" aria-label="Next"><lucide-icon [img]="I.ChevronRight" [size]="16" /></button>
+          </div>
+          <label>Rows per page: <select [ngModel]="pageSize()" (ngModelChange)="setSize($event)"><option value="5">5</option><option value="10">10</option><option value="25">25</option></select></label>
+        </div>
+      }
+    </div>
+
+    <aside class="side multi">
+      <div class="panel">
+        <div class="phead"><h3><lucide-icon [img]="I.Wrench" [size]="18" /> Coverage Details</h3></div>
+        <dl>
+          <dt>Coverage Item</dt><dd>{{ sel().name }}</dd>
+          <dt>Coverage Type</dt><dd>{{ sel().type }}</dd>
+          <dt>Applicable Assets</dt><dd>{{ sel().applicable }}</dd>
+          <dt>SLA / Response</dt><dd>{{ sel().sla }}</dd>
+          <dt>Frequency</dt><dd>{{ sel().frequency }}</dd>
+          <dt>Included</dt><dd><span [class]="'st ' + (sel().included ? 'ok' : 'bad')">{{ sel().included ? 'Yes' : 'No' }}</span></dd>
+          <dt>Status</dt><dd><span [class]="'st ' + cls(sel().status)">{{ sel().status }}</span></dd>
+        </dl>
+      </div>
+
+      <div class="duo">
+        <div class="panel">
+          <div class="phead"><h3><lucide-icon [img]="I.CircleCheck" [size]="18" /> Inclusions</h3></div>
+          <div class="two-col" style="grid-template-columns:1fr">
+            @if (sel().inclusions.length) {
+              <ul>@for (i of sel().inclusions; track i) { <li><span class="dotc g"><lucide-icon [img]="I.Check" [size]="11" /></span>{{ i }}</li> }</ul>
+            } @else { <span class="none">Nothing included.</span> }
+          </div>
+        </div>
+        <div class="panel">
+          <div class="phead"><h3><lucide-icon [img]="I.X" [size]="18" /> Exclusions</h3></div>
+          <div class="two-col" style="grid-template-columns:1fr">
+            <ul>@for (i of sel().exclusions; track i) { <li><span class="dotc r"><lucide-icon [img]="I.X" [size]="11" /></span>{{ i }}</li> }</ul>
+          </div>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="phead"><h3><lucide-icon [img]="I.Layers" [size]="18" /> Terms &amp; Conditions (Summary)</h3></div>
+        <div class="tc">
+          <p>{{ sel().terms }}</p>
+          @if (fullTerms()) {
+            @for (c of clauses; track c.ref) { <div class="clause"><b>{{ c.ref }}</b>{{ c.title }}<p>{{ c.body }}</p></div> }
+          }
+          <button class="btn" style="margin-top:10px" (click)="fullTerms() ? openContract() : fullTerms.set(true)"><lucide-icon [img]="I.ExternalLink" [size]="16" /> {{ fullTerms() ? 'Open Contract' : 'View Full Terms' }}</button>
+        </div>
+      </div>
+    </aside>
+  </div>
+  @if (toast()) { <div class="toast">{{ toast() }}</div> }
+</section>

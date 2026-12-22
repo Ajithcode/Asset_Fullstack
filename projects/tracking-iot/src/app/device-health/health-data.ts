@@ -1,5 +1,5 @@
 /* Types and helpers for Device Health & Status. Devices come from /api/device-health, enriched with /api/iot-devices and /api/firmware-versions. */
-import { DeviceHealthDto } from './device-health-api.service';
+import { DeviceHealthDto, DeviceHealthLiveItem } from './device-health-api.service';
 
 export type Conn = 'Online' | 'Warning' | 'Offline';
 /** Page status: the API's Health, with Attention shown as Warning and an Offline connection as Offline. */
@@ -36,7 +36,9 @@ export interface Device {
   latestFirmware: string | null;
   /** Protocol from the device registry (e.g. LoRaWAN 1.0.3); '—' when unknown. */
   protocol: string;
-  /** The API record. */
+  /** Real figures of GET /api/device-health/live (status, uptime, tags heard, messages/min, RSSI). */
+  live: DeviceHealthLiveItem;
+  /** Page-shaped record derived from the live row (there is no stored health record). */
   api: DeviceHealthDto;
 }
 

@@ -1,0 +1,212 @@
+<div class="mk">
+  <mk-page-head [crumbs]="crumbs" title="Stock Transfer" [icon]="icons.ArrowRightLeft" subtitle="Transfer inventory items between warehouses, stores or bins.">
+    <button type="button" class="btn btn-primary" (click)="newTransfer()"><lucide-icon [img]="icons.Plus" [size]="18" />New Transfer</button>
+    <button type="button" class="btn btn-accent-outline" (click)="importFile.click()" [disabled]="locked()"><lucide-icon [img]="icons.Copy" [size]="18" />Import</button>
+    <input #importFile type="file" accept=".csv,text/csv" hidden (change)="importCsv(importFile)" />
+    <button type="button" class="btn btn-accent-outline" (click)="exportCsv()"><lucide-icon [img]="icons.Upload" [size]="18" />Export</button>
+    <button type="button" class="btn btn-accent-outline" (click)="openSettings()"><lucide-icon [img]="icons.Settings" [size]="18" />Settings</button>
+  </mk-page-head>
+
+  <!-- Transfer Details -->
+  <section class="card">
+    <div class="card-head">
+      <h2 class="card-title"><lucide-icon [img]="icons.Pencil" [size]="20" />Transfer Details</h2>
+      <div class="inline doc-status">
+        <span class="status" [class]="'status status--' + (doc().status === 'Draft' ? 'green' : doc().status === 'Approved' ? 'blue' : 'amber')">
+          <lucide-icon [img]="locked() ? icons.Lock : icons.CircleCheck" [size]="15" />{{ doc().status }}
+        </span>
+        <span class="menu-wrap">
+          <button type="button" class="icon-btn" (click)="menuOpen.set(!menuOpen()); confirmDelete.set(false)" aria-label="More actions"><lucide-icon [img]="icons.EllipsisVertical" [size]="20" /></button>
+          @if (menuOpen()) {
+            <div class="menu" role="menu">
+              @if (confirmDelete()) {
+                <div class="confirm">Delete {{ doc().no }}?
+                  <button type="button" class="btn btn-danger btn-sm" (click)="deleteDoc()">Delete</button>
+                  <button type="button" class="btn btn-outline btn-sm" (click)="confirmDelete.set(false)">Keep</button>
+                </div>
+              } @else {
+                <button type="button" role="menuitem" (click)="duplicate()">Duplicate transfer</button>
+                <button type="button" role="menuitem" class="c-bad" (click)="confirmDelete.set(true)">Delete transfer</button>
+              }
+            </div>
+          }
+        </span>
+      </div>
+    </div>
+    <div class="details" [class.locked]="locked()">
+      <label class="field">
+        <span class="field-label">Transfer No. <span class="req">*</span></span>
+        <input class="control" [value]="doc().no" readonly />
+      </label>
+      <label class="field">
+        <span class="field-label">Transfer Date <span class="req">*</span></span>
+        <input class="control" type="date" [class.invalid]="!!err('date')" [ngModel]="doc().date" (ngModelChange)="patch('date', $event)" [disabled]="locked()" />
+        @if (err('date')) { <span class="field-error">{{ err('date') }}</span> }
+      </label>
+      <label class="field">
+        <span class="field-label">From Warehouse/Store <span class="req">*</span></span>
+        <span class="input-icon">
+          <lucide-icon [img]="icons.Warehouse" [size]="16" />
+          <select class="control" [class.invalid]="!!err('from')" [ngModel]="doc().from" (ngModelChange)="patch('from', $event)" [disabled]="locked()">
+            <option value="">-- Select Source --</option>
+            @for (p of points; track p) { <option [value]="p">{{ p }}</option> }
+          </select>
+        </span>
+        @if (err('from')) { <span class="field-error">{{ err('from') }}</span> }
+      </label>
+      <label class="field">
+        <span class="field-label">To Warehouse/Store <span class="req">*</span></span>
+        <span class="input-icon">
+          <lucide-icon [img]="icons.Warehouse" [size]="16" />
+          <select class="control" [class.invalid]="!!err('to')" [ngModel]="doc().to" (ngModelChange)="patch('to', $event)" [disabled]="locked()">
+            <option value="">-- Select Destination --</option>
+            @for (p of points; track p) { <option [value]="p">{{ p }}</option> }
+          </select>
+        </span>
+        @if (err('to')) { <span class="field-error">{{ err('to') }}</span> }
+      </label>
+      <label class="field">
+        <span class="field-label">Transfer Type <span class="req">*</span></span>
+        <select class="control" [class.invalid]="!!err('type')" [ngModel]="doc().type" (ngModelChange)="patch('type', $event)" [disabled]="locked()">
+          <option value="">-- Select Type --</option>
+          @for (t of types; track t) { <option [value]="t">{{ t }}</option> }
+        </select>
+        @if (err('type')) { <span class="field-error">{{ err('type') }}</span> }
+      </label>
+      <label class="field">
+        <span class="field-label">Reference No.</span>
+        <input class="control" [ngModel]="doc().reference" (ngModelChange)="patch('reference', $event)" placeholder="PO / WO no." [disabled]="locked()" />
+      </label>
+      <label class="field span-remarks">
+        <span class="field-label">Remarks</span>
+        <textarea class="control" rows="2" style="min-height:40px" [ngModel]="doc().remarks" (ngModelChange)="patch('remarks', $event)" placeholder="Remarks" [disabled]="locked()"></textarea>
+      </label>
+    </div>
+  </section>
+
+  <div class="row doc-grid">
+    <!-- Transfer Items -->
+    <section class="card">
+      <div class="card-head">
+        <h2 class="card-title"><lucide-icon [img]="icons.Package" [size]="20" />Transfer Items ({{ doc().lines.length }})</h2>
+        <div class="inline">
+          <button type="button" class="btn btn-accent-outline btn-sm" (click)="pickerOpen.set(true)" [disabled]="locked()"><lucide-icon [img]="icons.Plus" [size]="16" />Add Items</button>
+          <button type="button" class="btn btn-accent-outline btn-sm" (click)="scanOpen.set(!scanOpen())" [disabled]="locked()"><lucide-icon [img]="icons.ScanBarcode" [size]="16" />Scan Barcode</button>
+        </div>
+      </div>
+      @if (scanOpen() && !locked()) { <sd-scan (scanned)="scanned($event)" (closed)="scanOpen.set(false)" /> }
+      @if (selected().size && !locked()) {
+        <div class="bulk">
+          <strong>{{ selected().size }} selected</strong>
+          <button type="button" class="btn btn-sm btn-danger" (click)="removeSelected()"><lucide-icon [img]="icons.Trash2" [size]="15" />Remove</button>
+          <button type="button" class="link" (click)="toggleAll(false)">Clear</button>
+        </div>
+      }
+      <div class="table-scroll">
+        <table class="tbl">
+          <thead>
+            <tr>
+              <th><input type="checkbox" [checked]="allSelected()" (change)="toggleAll($any($event.target).checked)" [disabled]="locked()" aria-label="Select all items" /></th>
+              <th>#</th><th>Item Code</th><th>Item Name &amp; Specification</th><th>UoM</th><th>Qty</th>
+              <th class="num">Available Qty<br />(From)</th>
+              @if (settings().showAvailableTo) { <th class="num">Available Qty<br />(To)</th> }
+              <th>Remarks</th><th>Action</th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (l of doc().lines; track l.code; let i = $index) {
+              <tr [class.selected]="selected().has(l.code)">
+                <td><input type="checkbox" [checked]="selected().has(l.code)" (change)="toggleSelect(l.code, $any($event.target).checked)" [disabled]="locked()" [attr.aria-label]="'Select ' + l.name" /></td>
+                <td>{{ i + 1 }}</td>
+                <td>
+                  <div class="item-cell" style="min-width:0">
+                    <span class="thumb thumb--sm"><lucide-icon [img]="icon(l.code)" [size]="18" /></span><span class="code">{{ l.code }}</span>
+                  </div>
+                </td>
+                <td><span class="item-name">{{ l.name }}</span><span class="cell-sub">{{ l.spec }}</span></td>
+                <td>{{ l.uom }}</td>
+                <td>
+                  <sd-qty label="Transfer qty" [value]="l.qty" [invalid]="lineOver(l)" [warn]="l.qty <= 0" [disabled]="locked()" (valueChange)="setLine(l.code, { qty: $event })" />
+                  @if (lineOver(l)) { <span class="row-msg bad">Max {{ availableAt(doc().from, l.code) }}</span> }
+                </td>
+                <td class="num">{{ doc().from ? num(availableAt(doc().from, l.code)) : '–' }}</td>
+                @if (settings().showAvailableTo) { <td class="num">{{ doc().to ? num(availableAt(doc().to, l.code)) : '–' }}</td> }
+                <td><input class="line-remark" [ngModel]="l.remarks" (ngModelChange)="setLine(l.code, { remarks: $event })" placeholder="Add remark" [disabled]="locked()" [attr.aria-label]="'Remarks for ' + l.name" /></td>
+                <td class="center"><button type="button" class="icon-btn del" (click)="removeLine(l.code)" [disabled]="locked()" [attr.aria-label]="'Remove ' + l.name"><lucide-icon [img]="icons.Trash2" [size]="18" /></button></td>
+              </tr>
+            } @empty {
+              <tr><td [attr.colspan]="settings().showAvailableTo ? 10 : 9" class="empty">No items yet – use Add Items, Scan Barcode or Import.</td></tr>
+            }
+          </tbody>
+        </table>
+      </div>
+      @if (tried() && lineErrors().length && !locked()) {
+        <ul class="errors" style="margin-top:10px">@for (e of lineErrors(); track e) { <li>{{ e }}</li> }</ul>
+      }
+    </section>
+
+    <aside class="side">
+      <section class="card">
+        <div class="card-head"><h2 class="card-title"><lucide-icon [img]="icons.ChartColumn" [size]="20" />Transfer Summary</h2></div>
+        <dl class="sum">
+          <div><dt>Total Items</dt><dd>{{ totals().items }}</dd></div>
+          <div><dt>Total Quantity</dt><dd>{{ num(totals().qty) }}</dd></div>
+          <div class="total"><dt>Transfer Document</dt><dd class="doc-no">{{ doc().no }}</dd></div>
+        </dl>
+      </section>
+      <sd-attachments [dropZone]="true" [disabled]="locked()" [files]="doc().files" (filesChange)="setFiles($event)" />
+    </aside>
+  </div>
+
+  <!-- Approval Workflow + document actions -->
+  <section class="card wf-card">
+    <div class="wf">
+      <h2 class="card-title"><lucide-icon [img]="icons.Workflow" [size]="20" />Approval Workflow</h2>
+      <mk-timeline [steps]="workflow()" />
+    </div>
+    <div class="wf-actions">
+      @switch (doc().status) {
+        @case ('Draft') {
+          <button type="button" class="btn btn-accent-outline" (click)="saveDraft()"><lucide-icon [img]="icons.Save" [size]="18" />Save as Draft</button>
+          <button type="button" class="btn btn-primary" (click)="submit()"><lucide-icon [img]="icons.Play" [size]="18" />{{ settings().requireApproval ? 'Submit for Approval' : 'Post Transfer' }}</button>
+        }
+        @case ('Pending Approval') {
+          <span class="muted">Locked while awaiting approval.</span>
+          <button type="button" class="btn btn-primary" (click)="approve()"><lucide-icon [img]="icons.Check" [size]="18" />Approve (Manager)</button>
+        }
+        @case ('Approved') {
+          <span class="note note--good"><lucide-icon [img]="icons.CircleCheck" [size]="16" />Transfer approved – start a new transfer or duplicate this one.</span>
+        }
+      }
+      <button type="button" class="btn btn-accent-outline" (click)="cancel()"><lucide-icon [img]="icons.X" [size]="18" />Cancel</button>
+    </div>
+  </section>
+</div>
+
+@if (pickerOpen()) { <sd-item-picker [exclude]="codes()" (picked)="addItems($event)" (closed)="pickerOpen.set(false)" /> }
+
+@if (settingsOpen()) {
+  <div class="backdrop" (click)="settingsOpen.set(false)"></div>
+  <aside class="drawer" role="dialog" aria-label="Transfer settings">
+    <div class="drawer-head">
+      <h2 class="grow">Transfer Settings</h2>
+      <button type="button" class="icon-btn" (click)="settingsOpen.set(false)" aria-label="Close"><lucide-icon [img]="icons.X" [size]="20" /></button>
+    </div>
+    <div class="drawer-body">
+      <label class="switch"><input type="checkbox" [ngModel]="draftSettings().requireApproval" (ngModelChange)="setSetting('requireApproval', $event)" /><span class="track"></span>Require manager approval</label>
+      <p class="field-hint" style="margin:-8px 0 0 52px">When off, transfers are approved and posted immediately.</p>
+      <label class="switch"><input type="checkbox" [ngModel]="draftSettings().showAvailableTo" (ngModelChange)="setSetting('showAvailableTo', $event)" /><span class="track"></span>Show Available Qty (To) column</label>
+      <label class="field">
+        <span class="field-label">Default transfer type for new transfers</span>
+        <select class="control" [ngModel]="draftSettings().defaultType" (ngModelChange)="setSetting('defaultType', $event)">
+          @for (t of types; track t) { <option [value]="t">{{ t }}</option> }
+        </select>
+      </label>
+    </div>
+    <div class="drawer-foot">
+      <button type="button" class="btn btn-outline" (click)="settingsOpen.set(false)">Cancel</button>
+      <button type="button" class="btn btn-primary" (click)="saveSettings()">Save Settings</button>
+    </div>
+  </aside>
+}
+<mk-toast />

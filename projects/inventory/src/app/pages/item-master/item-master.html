@@ -1,0 +1,446 @@
+<div class="mk">
+  <mk-page-head [crumbs]="crumbs" [title]="text.title" [subtitle]="text.subtitle" [icon]="icons.CalendarDays">
+    <button type="button" class="btn btn-primary" (click)="openAdd()"><lucide-icon [img]="icons.Plus" [size]="18" />Add Item</button>
+    <button type="button" class="btn btn-accent-outline" (click)="importInput.click()"><lucide-icon [img]="icons.Copy" [size]="17" />Import</button>
+    <input #importInput type="file" accept=".csv,text/csv" hidden (change)="importCsv($event)" />
+    <button type="button" class="btn btn-accent-outline" (click)="exportCsv()"><lucide-icon [img]="icons.Upload" [size]="17" />Export</button>
+    <button type="button" class="btn btn-accent-outline" (click)="openSettings()"><lucide-icon [img]="icons.Settings" [size]="17" />Settings</button>
+  </mk-page-head>
+
+  <div class="row" style="grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr)">
+    <!-- ===== Left: item list + master tabs ===== -->
+    <section class="card list-card">
+      <nav class="utabs" aria-label="Item master sections">
+        <button type="button" class="utab" [class.active]="tab() === 'items'" (click)="switchTab('items')">
+          <lucide-icon [img]="icons.List" [size]="18" />Items ({{ num(items().length) }})
+        </button>
+        @for (m of masterTabs; track m.key) {
+          <button type="button" class="utab" [class.active]="tab() === m.key" (click)="switchTab(m.key)">
+            <lucide-icon [img]="m.icon" [size]="18" />{{ m.label }}
+          </button>
+        }
+      </nav>
+
+      @if (tab() === 'items') {
+        <div class="toolbar">
+          <label class="search">
+            <lucide-icon [img]="icons.Search" [size]="16" />
+            <input type="search" placeholder="Search by item code, name or model..." [ngModel]="search()" (ngModelChange)="setFilter('search', $event)" aria-label="Search items" />
+          </label>
+          <button type="button" class="filter-btn" [class.on]="showMoreFilters()" (click)="showMoreFilters.set(!showMoreFilters())" aria-label="More filters" title="More filters">
+            <lucide-icon [img]="icons.Funnel" [size]="18" />
+          </button>
+          <select class="select-sm" [ngModel]="category()" (ngModelChange)="setFilter('category', $event)" aria-label="Category">
+            <option value="">All Categories</option>
+            @for (c of masters.categories(); track c.name) { <option [value]="c.name">{{ c.name }}</option> }
+          </select>
+          <select class="select-sm" [ngModel]="status()" (ngModelChange)="setFilter('status', $event)" aria-label="Status">
+            <option value="">All Status</option>
+            <option value="Active">Active</option>
+            <option value="Low Stock">Low Stock</option>
+            <option value="Inactive">Inactive</option>
+          </select>
+        </div>
+        @if (showMoreFilters()) {
+          <div class="toolbar more-filters">
+            <label class="inline muted">UoM
+              <select class="select-sm" [ngModel]="uomFilter()" (ngModelChange)="setFilter('uom', $event)">
+                <option value="">All</option>
+                @for (u of masters.uoms(); track u.name) { <option [value]="u.name">{{ u.name }}</option> }
+              </select>
+            </label>
+            <button type="button" class="link" (click)="clearFilters()">Clear all filters</button>
+          </div>
+        }
+        @if (checked().size) {
+          <div class="bulk-bar">
+            <span><strong>{{ checked().size }}</strong> selected</span>
+            <button type="button" class="btn btn-sm btn-outline" (click)="setActiveForChecked(true)">Activate</button>
+            <button type="button" class="btn btn-sm btn-outline" (click)="setActiveForChecked(false)">Deactivate</button>
+            <button type="button" class="link" (click)="clearChecked()">Clear</button>
+          </div>
+        }
+
+        <div class="table-scroll">
+          <table class="tbl items-tbl">
+            <thead>
+              <tr>
+                <th><input type="checkbox" [checked]="allPageChecked()" (change)="toggleAllOnPage()" aria-label="Select all on page" /></th>
+                <th></th>
+                <th>Item Code</th>
+                <th>Item Name</th>
+                <th class="center">Category</th>
+                <th class="center">UoM</th>
+                <th class="center">Current Stock</th>
+                <th class="center">Status</th>
+              </tr>
+            </thead>
+            <tbody>
+              @for (i of pageRows(); track i.code) {
+                <tr class="clickable" [class.selected]="i.code === selectedCode()" (click)="select(i)">
+                  <td (click)="$event.stopPropagation()"><input type="checkbox" [checked]="checked().has(i.code)" (change)="toggleCheck(i.code)" [attr.aria-label]="'Select ' + i.code" /></td>
+                  <td><span class="thumb thumb--sm"><lucide-icon [img]="iconOf(i)" [size]="20" /></span></td>
+                  <td class="strong nowrap">{{ i.code }}</td>
+                  <td>{{ i.name }}</td>
+                  <td class="center"><span class="pill" [class]="'pill pill--' + catTone(i.category)">{{ i.category }}</span></td>
+                  <td class="center">{{ i.uom }}</td>
+                  <td class="center strong">{{ num(i.stock) }}</td>
+                  <td class="center">
+                    <span class="status" [class]="'status status--' + statusTone(statusOf(i))">
+                      <lucide-icon [img]="statusOf(i) === 'Low Stock' ? icons.TriangleAlert : icons.CircleCheck" [size]="14" />{{ statusOf(i) }}
+                    </span>
+                  </td>
+                </tr>
+              } @empty {
+                <tr><td colspan="8" class="empty">No items match the current filters.</td></tr>
+              }
+            </tbody>
+          </table>
+        </div>
+
+        <div class="pager">
+          <span>{{ rangeLabel() }}</span>
+          <div class="pages">
+            <button type="button" [disabled]="page() <= 1" (click)="goTo(page() - 1)" aria-label="Previous page"><lucide-icon [img]="icons.ChevronLeft" [size]="15" /></button>
+            @for (p of pages(); track $index) {
+              @if (isNum(p)) { <button type="button" [class.on]="p === page()" (click)="goTo(p)">{{ p }}</button> }
+              @else { <button type="button" disabled>…</button> }
+            }
+            <button type="button" [disabled]="page() >= pageCount()" (click)="goTo(page() + 1)" aria-label="Next page"><lucide-icon [img]="icons.ChevronRight" [size]="15" /></button>
+          </div>
+          <select class="select-sm" [ngModel]="pageSize()" (ngModelChange)="setPageSize($event)" aria-label="Rows per page">
+            @for (s of pageSizes; track s) { <option [ngValue]="s">{{ s }} per page</option> }
+          </select>
+        </div>
+      } @else {
+        @for (m of masterTabs; track m.key) {
+          @if (tab() === m.key) {
+            <form class="master-add" (ngSubmit)="addMaster(m.key)">
+              <div class="field">
+                <label class="field-label">{{ m.singular }} Name <span class="req">*</span></label>
+                <input class="control" name="mname" [(ngModel)]="masterDraft.name" [class.invalid]="!!masterError()" />
+              </div>
+              <div class="field grow">
+                <label class="field-label">Description</label>
+                <input class="control" name="mdesc" [(ngModel)]="masterDraft.description" />
+              </div>
+              <button type="submit" class="btn btn-primary"><lucide-icon [img]="icons.Plus" [size]="16" />Add</button>
+            </form>
+            @if (masterError()) { <p class="field-error">{{ masterError() }}</p> }
+            <div class="table-scroll">
+              <table class="tbl">
+                <thead>
+                  <tr><th>{{ m.singular }}</th><th>Description</th><th class="num">Items</th><th class="num">Low Stock</th><th></th></tr>
+                </thead>
+                <tbody>
+                  @for (e of masterList(m.key); track e.name) {
+                    <tr>
+                      <td class="strong">
+                        @if (m.key === 'categories') { <button type="button" class="link" (click)="showCategory(e.name)">{{ e.name }}</button> } @else { {{ e.name }} }
+                      </td>
+                      <td>{{ e.description || '–' }}</td>
+                      <td class="num">{{ num(masterCount(m.key, e.name).items) }}</td>
+                      <td class="num" [class.c-warn]="masterCount(m.key, e.name).low > 0">{{ num(masterCount(m.key, e.name).low) }}</td>
+                      <td class="right">
+                        <button type="button" class="icon-btn" (click)="removeMaster(m.key, e.name)" [attr.aria-label]="'Remove ' + e.name" title="Remove"><lucide-icon [img]="icons.Trash2" [size]="16" /></button>
+                      </td>
+                    </tr>
+                  }
+                </tbody>
+              </table>
+            </div>
+            <p class="muted">{{ masterList(m.key).length }} {{ m.label.toLowerCase() }} · in-use entries cannot be removed.</p>
+          }
+        }
+      }
+    </section>
+
+    <!-- ===== Right: item details ===== -->
+    <section class="card detail-card">
+      @if (selected(); as s) {
+        <div class="between detail-head">
+          <h2 class="detail-title"><lucide-icon [img]="icons.Pencil" [size]="22" />Item Details – {{ s.code }}</h2>
+          <div class="inline menu-anchor">
+            <span class="status" [class]="'status status--' + (s.active ? 'green' : 'grey')"><lucide-icon [img]="icons.CircleCheck" [size]="14" />{{ s.active ? 'Active' : 'Inactive' }}</span>
+            <button type="button" class="icon-btn" (click)="menuOpen.set(!menuOpen()); confirmDelete.set(false)" aria-label="Item actions"><lucide-icon [img]="icons.EllipsisVertical" [size]="20" /></button>
+            @if (menuOpen()) {
+              <div class="menu">
+                <button type="button" (click)="openEdit()">Edit item</button>
+                <button type="button" (click)="toggleActive()">{{ s.active ? 'Deactivate' : 'Activate' }}</button>
+                <button type="button" class="c-bad" (click)="confirmDelete.set(true); menuOpen.set(false)">Delete</button>
+              </div>
+            }
+          </div>
+        </div>
+        @if (confirmDelete()) {
+          <div class="confirm">
+            Delete {{ s.code }} – {{ s.name }}?
+            <button type="button" class="btn btn-sm btn-danger" (click)="deleteSelected()">Delete</button>
+            <button type="button" class="btn btn-sm btn-outline" (click)="confirmDelete.set(false)">Cancel</button>
+          </div>
+        }
+
+        <nav class="utabs" aria-label="Item detail sections">
+          @for (t of detailTabs; track t.key) {
+            <button type="button" class="utab" [class.active]="detailTab() === t.key" (click)="detailTab.set(t.key)"><lucide-icon [img]="t.icon" [size]="17" />{{ t.label }}</button>
+          }
+        </nav>
+
+        @switch (detailTab()) {
+          @case ('details') {
+            <div class="detail-top">
+              <div class="info-box">
+                <span class="thumb thumb--lg"><lucide-icon [img]="iconOf(s)" [size]="64" /></span>
+                <dl class="kv info-kv">
+                  <dt>Item Code</dt><dd class="strong">{{ s.code }}</dd>
+                  <dt>Item Name</dt><dd class="strong">{{ s.name }}</dd>
+                  <dt>Category</dt><dd class="strong">{{ s.category }}</dd>
+                  <dt>Item Group</dt><dd class="strong">{{ s.group || '–' }}</dd>
+                  <dt>UoM</dt><dd class="strong">{{ s.uom }}</dd>
+                  <dt class="hl">Current Stock</dt><dd class="strong hl" [class.c-good]="stockStatus(s) === 'In Stock'" [class.c-warn]="stockStatus(s) === 'Low Stock'" [class.c-bad]="stockStatus(s) === 'Out of Stock'">{{ num(s.stock) }} {{ s.uom }}</dd>
+                  <dt>Reorder Level</dt><dd class="strong">{{ num(s.reorderLevel) }} {{ s.uom }}</dd>
+                  <dt>Reorder Qty</dt><dd class="strong">{{ num(s.reorderQty) }} {{ s.uom }}</dd>
+                  <dt>Lead Time</dt><dd class="strong">{{ s.leadDays }} Days</dd>
+                </dl>
+              </div>
+              <div class="stock-card">
+                <h3 class="mini-title"><lucide-icon [img]="icons.Database" [size]="17" />Stock Status</h3>
+                <div class="stock-badge" [class]="'stock-badge stock-badge--' + statusTone(stockStatus(s))">
+                  <lucide-icon [img]="stockStatus(s) === 'In Stock' ? icons.CircleCheck : icons.TriangleAlert" [size]="20" />{{ stockStatus(s) }}
+                </div>
+                <dl class="kv stock-kv">
+                  <dt>Available</dt><dd class="num strong">{{ num(available(s)) }}</dd>
+                  <dt>Reserved</dt><dd class="num strong">{{ num(s.reserved) }}</dd>
+                  <dt>On Order</dt><dd class="num strong">{{ num(s.onOrder) }}</dd>
+                </dl>
+                <button type="button" class="btn btn-accent-outline btn-block" (click)="ledgerOpen.set(true)">View Stock Ledger</button>
+              </div>
+            </div>
+            <div class="desc-box">
+              <strong>Description</strong>
+              <p>{{ s.description || 'No description.' }}</p>
+            </div>
+            <div class="detail-bottom">
+              <div class="sub-card">
+                <h3 class="mini-title"><lucide-icon [img]="icons.SlidersHorizontal" [size]="17" />Specifications</h3>
+                @if (s.specs.length) {
+                  <dl class="spec-list">
+                    @for (sp of s.specs; track sp.label) { <dt>{{ sp.label }}</dt><dd>{{ sp.value }}</dd> }
+                  </dl>
+                } @else { <p class="muted">No specifications recorded.</p> }
+              </div>
+              <div class="stack side-cards">
+                <div class="sub-card">
+                  <h3 class="mini-title"><lucide-icon [img]="icons.Tag" [size]="17" />Attributes</h3>
+                  <div class="chips">
+                    @for (a of s.attributes; track a) { <span class="chip">{{ a }}</span> } @empty { <span class="muted">None</span> }
+                  </div>
+                </div>
+                <div class="sub-card">
+                  <h3 class="mini-title"><lucide-icon [img]="icons.Pencil" [size]="17" />Remarks</h3>
+                  <p class="remarks">{{ s.remarks || '–' }}</p>
+                </div>
+              </div>
+            </div>
+          }
+          @case ('stock') {
+            <div class="tiles" style="--tiles: 3">
+              <div class="tile"><span class="tile-label">Available</span><span class="tile-box good">{{ num(available(s)) }} {{ s.uom }}</span></div>
+              <div class="tile"><span class="tile-label">Reserved</span><span class="tile-box warn">{{ num(s.reserved) }} {{ s.uom }}</span></div>
+              <div class="tile"><span class="tile-label">On Order</span><span class="tile-box">{{ num(s.onOrder) }} {{ s.uom }}</span></div>
+            </div>
+            <div class="table-scroll">
+              <table class="tbl">
+                <thead><tr><th>Warehouse / Store</th><th>Bin</th><th class="num">Quantity</th><th class="num">Share</th></tr></thead>
+                <tbody>
+                  @for (l of locations(); track l.location) {
+                    <tr><td>{{ l.location }}</td><td>{{ l.bin }}</td><td class="num">{{ num(l.qty) }} {{ s.uom }}</td><td class="num">{{ s.stock ? num(l.qty / s.stock * 100) : 0 }}%</td></tr>
+                  } @empty { <tr><td colspan="4" class="empty">No stock on hand.</td></tr> }
+                </tbody>
+                <tfoot><tr><td colspan="2">Total</td><td class="num">{{ num(s.stock) }} {{ s.uom }}</td><td class="num">100%</td></tr></tfoot>
+              </table>
+            </div>
+          }
+          @case ('pricing') {
+            <dl class="kvs pricing">
+              <dt>Unit Price</dt><dd class="strong">{{ inr(s.unitPrice, 2) }} / {{ s.uom }}</dd>
+              <dt>Valuation Method</dt><dd>Weighted Average</dd>
+              <dt>Stock Value</dt><dd class="strong">{{ inr(s.stock * s.unitPrice, 2) }}</dd>
+              <dt>Reserved Value</dt><dd>{{ inr(s.reserved * s.unitPrice, 2) }}</dd>
+              <dt>On Order Value</dt><dd>{{ inr(s.onOrder * s.unitPrice, 2) }}</dd>
+              <dt>Reorder Value</dt><dd>{{ inr(s.reorderQty * s.unitPrice, 2) }} ({{ num(s.reorderQty) }} {{ s.uom }})</dd>
+              <dt>Currency</dt><dd>INR</dd>
+            </dl>
+            <button type="button" class="btn btn-sm btn-accent-outline" (click)="openEdit()"><lucide-icon [img]="icons.Pencil" [size]="15" />Edit pricing</button>
+          }
+          @case ('history') {
+            <ul class="vtl">
+              @for (l of ledger(); track l.ref) {
+                <li class="done">
+                  <span class="vtl-dot"></span>
+                  <div>
+                    <strong>{{ l.type }}</strong> · {{ l.ref }}
+                    <span class="cell-sub">{{ l.date }} · {{ l.location }} · {{ l.qtyIn ? '+' + num(l.qtyIn) : '−' + num(l.qtyOut) }} {{ s.uom }} · balance {{ num(l.balance) }}</span>
+                  </div>
+                </li>
+              }
+            </ul>
+          }
+          @case ('documents') {
+            <div class="table-scroll">
+              <table class="tbl">
+                <thead><tr><th>Document</th><th>Type</th><th>Added</th><th></th></tr></thead>
+                <tbody>
+                  @for (d of s.docs; track d.name) {
+                    <tr>
+                      <td><lucide-icon [img]="icons.FileText" [size]="15" /> {{ d.name }}</td><td>{{ d.type }}</td><td>{{ d.added }}</td>
+                      <td class="right"><button type="button" class="icon-btn" (click)="removeDoc(d.name)" aria-label="Remove document"><lucide-icon [img]="icons.Trash2" [size]="15" /></button></td>
+                    </tr>
+                  } @empty { <tr><td colspan="4" class="empty">No documents attached.</td></tr> }
+                </tbody>
+              </table>
+            </div>
+            <button type="button" class="btn btn-sm btn-accent-outline" (click)="docInput.click()"><lucide-icon [img]="icons.Plus" [size]="15" />Attach document</button>
+            <input #docInput type="file" hidden (change)="attachDoc($event)" />
+          }
+        }
+      } @else {
+        <p class="empty">Select an item to see its details.</p>
+      }
+    </section>
+  </div>
+</div>
+
+<!-- ===== Stock ledger drawer ===== -->
+@if (ledgerOpen() && selected(); as s) {
+  <div class="backdrop" (click)="ledgerOpen.set(false)"></div>
+  <aside class="drawer drawer--wide" role="dialog" aria-label="Stock ledger">
+    <div class="drawer-head">
+      <h2 class="grow">Stock Ledger – {{ s.code }} {{ s.name }}</h2>
+      <button type="button" class="icon-btn" (click)="ledgerOpen.set(false)" aria-label="Close"><lucide-icon [img]="icons.X" [size]="20" /></button>
+    </div>
+    <div class="drawer-body">
+      <div class="table-scroll">
+        <table class="tbl">
+          <thead><tr><th>Date</th><th>Transaction</th><th>Reference</th><th>Location</th><th class="num">In</th><th class="num">Out</th><th class="num">Balance</th></tr></thead>
+          <tbody>
+            @for (l of ledger(); track l.ref) {
+              <tr>
+                <td class="nowrap">{{ l.date }}</td><td>{{ l.type }}</td><td class="strong">{{ l.ref }}</td><td>{{ l.location }}</td>
+                <td class="num c-good">{{ l.qtyIn ? num(l.qtyIn) : '–' }}</td><td class="num c-bad">{{ l.qtyOut ? num(l.qtyOut) : '–' }}</td><td class="num strong">{{ num(l.balance) }}</td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+      <p class="muted">Most recent transactions first. Balance is in {{ s.uom }}.</p>
+    </div>
+  </aside>
+}
+
+<!-- ===== Add / edit item drawer ===== -->
+@if (drawerOpen()) {
+  <div class="backdrop" (click)="drawerOpen.set(false)"></div>
+  <aside class="drawer" role="dialog" [attr.aria-label]="editingCode() ? 'Edit item' : 'Add item'">
+    <div class="drawer-head">
+      <h2 class="grow">{{ editingCode() ? 'Edit Item – ' + form.code : 'Add Item' }}</h2>
+      <button type="button" class="icon-btn" (click)="drawerOpen.set(false)" aria-label="Close"><lucide-icon [img]="icons.X" [size]="20" /></button>
+    </div>
+    <div class="drawer-body">
+      <div class="form-grid">
+        <div class="field"><label class="field-label">Item Code</label><input class="control" [value]="form.code" readonly /></div>
+        <div class="field">
+          <label class="field-label">Item Name <span class="req">*</span></label>
+          <input class="control" [(ngModel)]="form.name" [class.invalid]="submitted() && formErrors().name" />
+          @if (submitted() && formErrors().name) { <span class="field-error">{{ formErrors().name }}</span> }
+        </div>
+        <div class="field">
+          <label class="field-label">Category <span class="req">*</span></label>
+          <select class="control" [(ngModel)]="form.category" [class.invalid]="submitted() && formErrors().category">
+            <option value="">Select…</option>
+            @for (c of masters.categories(); track c.name) { <option [value]="c.name">{{ c.name }}</option> }
+          </select>
+          @if (submitted() && formErrors().category) { <span class="field-error">{{ formErrors().category }}</span> }
+        </div>
+        <div class="field">
+          <label class="field-label">Item Group</label>
+          <select class="control" [(ngModel)]="form.group">
+            <option value="">None</option>
+            @for (g of masters.groups(); track g.name) { <option [value]="g.name">{{ g.name }}</option> }
+          </select>
+        </div>
+        <div class="field">
+          <label class="field-label">UoM <span class="req">*</span></label>
+          <select class="control" [(ngModel)]="form.uom" [class.invalid]="submitted() && formErrors().uom">
+            @for (u of masters.uoms(); track u.name) { <option [value]="u.name">{{ u.name }}</option> }
+          </select>
+          @if (submitted() && formErrors().uom) { <span class="field-error">{{ formErrors().uom }}</span> }
+        </div>
+        <div class="field">
+          <label class="field-label">Current Stock <span class="req">*</span></label>
+          <input class="control" type="number" min="0" [(ngModel)]="form.stock" [class.invalid]="submitted() && formErrors().stock" />
+          @if (submitted() && formErrors().stock) { <span class="field-error">{{ formErrors().stock }}</span> }
+        </div>
+        <div class="field">
+          <label class="field-label">Reorder Level <span class="req">*</span></label>
+          <input class="control" type="number" min="0" [(ngModel)]="form.reorderLevel" [class.invalid]="submitted() && formErrors().reorderLevel" />
+          @if (submitted() && formErrors().reorderLevel) { <span class="field-error">{{ formErrors().reorderLevel }}</span> }
+        </div>
+        <div class="field"><label class="field-label">Reorder Qty</label><input class="control" type="number" min="0" [(ngModel)]="form.reorderQty" placeholder="2 × reorder level" /></div>
+        <div class="field"><label class="field-label">Lead Time (days)</label><input class="control" type="number" min="0" [(ngModel)]="form.leadDays" /></div>
+        <div class="field">
+          <label class="field-label">Unit Price (INR)</label>
+          <input class="control" type="number" min="0" step="0.01" [(ngModel)]="form.unitPrice" [class.invalid]="submitted() && formErrors().unitPrice" />
+          @if (submitted() && formErrors().unitPrice) { <span class="field-error">{{ formErrors().unitPrice }}</span> }
+        </div>
+        <div class="field"><label class="field-label">Brand</label><input class="control" [(ngModel)]="form.brand" /></div>
+        <div class="field"><label class="field-label">Model</label><input class="control" [(ngModel)]="form.model" /></div>
+        <div class="field span-2"><label class="field-label">Description</label><textarea class="control" [(ngModel)]="form.description"></textarea></div>
+        <div class="field span-2">
+          <label class="field-label">Attributes</label>
+          <input class="control" [(ngModel)]="form.attributes" placeholder="Comma separated, e.g. Bearing, Rotating" list="im-attrs" />
+          <datalist id="im-attrs">@for (a of masters.attributes(); track a.name) { <option [value]="a.name"></option> }</datalist>
+        </div>
+        <div class="field span-2"><label class="field-label">Remarks</label><input class="control" [(ngModel)]="form.remarks" /></div>
+        <label class="switch span-2"><input type="checkbox" [(ngModel)]="form.active" /><span class="track"></span>Active</label>
+      </div>
+    </div>
+    <div class="drawer-foot">
+      <button type="button" class="btn btn-outline" (click)="drawerOpen.set(false)">Cancel</button>
+      <button type="button" class="btn btn-primary" (click)="saveItem()">{{ editingCode() ? 'Save Changes' : 'Add Item' }}</button>
+    </div>
+  </aside>
+}
+
+<!-- ===== Settings drawer ===== -->
+@if (settingsOpen()) {
+  <div class="backdrop" (click)="settingsOpen.set(false)"></div>
+  <aside class="drawer" role="dialog" aria-label="Item master settings">
+    <div class="drawer-head">
+      <h2 class="grow">Item Master Settings</h2>
+      <button type="button" class="icon-btn" (click)="settingsOpen.set(false)" aria-label="Close"><lucide-icon [img]="icons.X" [size]="20" /></button>
+    </div>
+    <div class="drawer-body">
+      <div class="field">
+        <label class="field-label">Default rows per page</label>
+        <select class="control" [(ngModel)]="settingsDraft.pageSize">
+          @for (s of pageSizes; track s) { <option [ngValue]="s">{{ s }} per page</option> }
+        </select>
+      </div>
+      <div class="field">
+        <label class="field-label">Low stock rule</label>
+        <select class="control" [(ngModel)]="settingsDraft.lowStockRule">
+          <option value="at-or-below">Stock at or below reorder level</option>
+          <option value="below">Stock below reorder level</option>
+        </select>
+        <span class="field-hint">Drives the Low Stock status in the table and the Stock Status card.</span>
+      </div>
+    </div>
+    <div class="drawer-foot">
+      <button type="button" class="btn btn-outline" (click)="settingsOpen.set(false)">Cancel</button>
+      <button type="button" class="btn btn-primary" (click)="saveSettings()">Save Settings</button>
+    </div>
+  </aside>
+}
+
+<mk-toast />

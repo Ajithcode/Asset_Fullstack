@@ -1,6 +1,6 @@
 import { Component, computed, effect, inject, signal, untracked } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { DateScopeService, SiteScopeService, siteIdOf } from 'shared-ui';
+import { DateScopeService, SiteScopeService, siteIdOf, mockOnly, shellDates, shellDateText, shellAssetFacts, shellMovableTags } from 'shared-ui';
 import { MovementNav } from '../movement-nav/movement-nav';
 
 type GpType = 'Returnable' | 'Non-returnable';
@@ -22,7 +22,7 @@ interface MrRef { req: string; dis: string; purpose: string; from: string; to: s
 
 /** Demo gate clock: sample data is dated around this moment. */
 const GATE_NOW = new Date(2026, 10, 18, 12, 0).getTime();
-const TODAY = '18 Nov 2026';
+const TODAY = shellDateText('18 Nov 2026', '2026-11-18');
 const MON = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
 /** "18 Nov 2026, 10:45 AM" or "18 Nov 2026, 22:45" → epoch ms. */
 function t(s: string): number {
@@ -34,7 +34,7 @@ function t(s: string): number {
   return new Date(+m[3], MON.indexOf(m[2].toLowerCase()), +m[1], h, +(m[5] ?? 0)).getTime();
 }
 /** Same sample asset IDs the Dispatch / Transit tab shows for the request. */
-const cnc = (n: number): GpAsset[] => Array.from({ length: n }, (_, i) => ({ id: 'CNC-' + String(121 + i).padStart(5, '0'), name: 'CNC Machine', cat: 'Production Eq.' }));
+const cnc = (n: number): GpAsset[] => { const pool = shellMovableTags(); return Array.from({ length: n }, (_, i) => { const f = shellAssetFacts(pool[i % pool.length]); return { id: f.tag, name: f.name, cat: f.category }; }); };
 const chain = (by: string, at: string, sup: StepState, sec: StepState, supAt = '', secAt = ''): Step[] => [
   { role: 'Requested', who: by, at, state: 'done' },
   { role: 'Supervisor Approval', who: 'Demo Admin', at: supAt, state: sup },
@@ -43,18 +43,18 @@ const chain = (by: string, at: string, sup: StepState, sec: StepState, supAt = '
 
 /** Movement requests / dispatches a gate pass can be linked to (IDs as in Dispatch / Transit). */
 const MRS: MrRef[] = [
-  { req: 'MR-2026-0118', dis: 'DIS-000456', purpose: 'Transfer', from: 'Plant A › Store', to: 'Plant A › Line-02', gate: 'Plant A › Gate 1', vehicle: 'DCS-VAN-01', assets: cnc(5) },
-  { req: 'MR-2026-0116', dis: 'DIS-000454', purpose: 'Deployment', from: 'Central Store', to: 'Site B › Workshop', gate: 'Central Store › Exit Gate', vehicle: 'DCS-VAN-02', assets: cnc(3) },
-  { req: 'MR-2026-0115', dis: 'DIS-000453', purpose: 'Transfer', from: 'Plant B › Line-01', to: 'Plant B › Line-03', gate: 'Plant B › Gate 2', vehicle: 'DCS-VAN-03', assets: cnc(8) },
-  { req: 'MR-2026-0114', dis: 'DIS-000452', purpose: 'Return', from: 'Project Site-01', to: 'Main Store', gate: 'Project Site-01 › Main Gate', vehicle: 'Courier - DHL', assets: cnc(1) },
-  { req: 'MR-2026-0111', dis: 'DIS-000457', purpose: 'Relocation', from: 'HQ › Floor 2', to: 'HQ › Floor 4', gate: 'HQ › Loading Bay', vehicle: 'DCS-VAN-04', assets: cnc(4) },
-  { req: 'MR-2026-0113', dis: 'DIS-000450', purpose: 'Deployment', from: 'Plant A › Store', to: 'Client Site – Client Site A', gate: 'Plant A › Gate 1', vehicle: 'DCS-VAN-01', assets: [{ id: 'SRV-00031', name: 'Total Station (Survey)', cat: 'Survey Eq.' }, { id: 'SRV-00032', name: 'GNSS Receiver', cat: 'Survey Eq.' }] },
-  { req: 'MR-2026-0110', dis: 'DIS-000449', purpose: 'Transfer', from: 'HQ › IT Store', to: 'Site B › Office', gate: 'HQ › Loading Bay', vehicle: 'DCS-VAN-04', assets: [{ id: 'LT-01188', name: 'Laptop – Dell Latitude 7440', cat: 'IT Equipment' }, { id: 'LT-01189', name: 'Laptop – Dell Latitude 7440', cat: 'IT Equipment' }, { id: 'MN-00412', name: 'Monitor 27"', cat: 'IT Equipment' }] },
-  { req: 'MR-2026-0109', dis: 'DIS-000448', purpose: 'Deployment', from: 'Plant B › Workshop', to: 'Project Site-02', gate: 'Plant B › Gate 1', vehicle: '3PL - Aramex', assets: [{ id: 'WLD-00077', name: 'Welding Machine 400A', cat: 'Tools' }] },
-  { req: 'MR-2026-0105', dis: 'DIS-000444', purpose: 'Deployment', from: 'Central Store', to: 'Project Site-02', gate: 'Central Store › Exit Gate', vehicle: 'DCS-VAN-02', assets: [{ id: 'GEN-00012', name: 'Diesel Generator 60 kVA', cat: 'Power Eq.' }] },
-  { req: 'MR-2026-0108', dis: 'DIS-000447', purpose: 'Disposal', from: 'Main Store', to: 'EnviroServe (e-waste vendor)', gate: 'Main Store › Gate', vehicle: 'Vendor truck DXB-K-55120', assets: [{ id: 'LT-00702', name: 'Laptop – HP EliteBook 840', cat: 'IT Equipment' }, { id: 'LT-00715', name: 'Laptop – HP EliteBook 840', cat: 'IT Equipment' }, { id: 'PR-00088', name: 'Printer – HP M404', cat: 'IT Equipment' }] },
-  { req: 'MR-2026-0102', dis: 'DIS-000441', purpose: 'Repair', from: 'HQ › IT Store', to: 'Dell Service Centre, Al Quoz', gate: 'HQ › Loading Bay', vehicle: 'Courier - DHL', assets: [{ id: 'LT-00961', name: 'Laptop – Dell Latitude 5430', cat: 'IT Equipment' }, { id: 'LT-00974', name: 'Laptop – Dell Latitude 5430', cat: 'IT Equipment' }] },
-  { req: 'MR-2026-0099', dis: 'DIS-000438', purpose: 'Calibration', from: 'Plant B › QC Lab', to: 'Metrology Lab – Industrial Park', gate: 'Plant B › Gate 1', vehicle: 'DCS-VAN-03', assets: [{ id: 'QC-00215', name: 'Torque Analyzer', cat: 'Test & Measurement' }, { id: 'QC-00219', name: 'Digital Caliper Set', cat: 'Test & Measurement' }, { id: 'QC-00230', name: 'Pressure Gauge Calibrator', cat: 'Test & Measurement' }] }
+  { req: 'MR-2026-0118', dis: 'DIS-000456', purpose: 'Transfer', from: 'Riverside Plant › Store', to: 'Riverside Plant › Zone B', gate: 'Riverside Plant › Zone D', vehicle: 'Fleet Van 01', assets: cnc(5) },
+  { req: 'MR-2026-0116', dis: 'DIS-000454', purpose: 'Deployment', from: 'Central Warehouse › Store', to: 'Central Warehouse › Store', gate: 'Central Warehouse › Store › Exit Gate', vehicle: 'Fleet Van 02', assets: cnc(3) },
+  { req: 'MR-2026-0115', dis: 'DIS-000453', purpose: 'Transfer', from: 'Central Warehouse › Zone A', to: 'Central Warehouse › Zone C', gate: 'Central Warehouse › Store', vehicle: 'Fleet Van 03', assets: cnc(8) },
+  { req: 'MR-2026-0114', dis: 'DIS-000452', purpose: 'Return', from: 'Central Warehouse › Zone D', to: 'Riverside Plant › Store', gate: 'Central Warehouse › Zone D › Main Gate', vehicle: 'Northwind Equipment Co.', assets: cnc(1) },
+  { req: 'MR-2026-0111', dis: 'DIS-000457', purpose: 'Relocation', from: 'Tech Park Office › Floor 2', to: 'Tech Park Office › Floor 1', gate: 'Tech Park Office › Loading Bay', vehicle: 'Fleet Van 04', assets: cnc(4) },
+  { req: 'MR-2026-0113', dis: 'DIS-000450', purpose: 'Deployment', from: 'Riverside Plant › Store', to: 'Client Site – Tech Park Office', gate: 'Riverside Plant › Zone D', vehicle: 'Fleet Van 01', assets: [{ id: 'AST-0028', name: 'CCTV Camera - Dome', cat: 'Survey Eq.' }, { id: 'AST-0029', name: 'CCTV Camera - Dome', cat: 'Survey Eq.' }] },
+  { req: 'MR-2026-0110', dis: 'DIS-000449', purpose: 'Transfer', from: 'Tech Park Office › Floor 1', to: 'Central Warehouse › Office', gate: 'Tech Park Office › Loading Bay', vehicle: 'Fleet Van 04', assets: [{ id: 'AST-0049', name: 'Business Laptop', cat: 'IT Equipment' }, { id: 'AST-0050', name: 'Business Laptop', cat: 'IT Equipment' }, { id: 'AST-0053', name: 'UPS 60 kVA', cat: 'IT Equipment' }] },
+  { req: 'MR-2026-0109', dis: 'DIS-000448', purpose: 'Deployment', from: 'Central Warehouse › Store', to: 'Central Warehouse › Zone D', gate: 'Central Warehouse › Store', vehicle: 'Northwind Equipment Co.', assets: [{ id: 'AST-0001', name: 'Diesel Generator 250 kVA', cat: 'Tools' }] },
+  { req: 'MR-2026-0105', dis: 'DIS-000444', purpose: 'Deployment', from: 'Central Warehouse › Store', to: 'Central Warehouse › Zone D', gate: 'Central Warehouse › Store › Exit Gate', vehicle: 'Fleet Van 02', assets: [{ id: 'AST-0002', name: 'Diesel Generator 500 kVA', cat: 'Power Eq.' }] },
+  { req: 'MR-2026-0108', dis: 'DIS-000447', purpose: 'Disposal', from: 'Riverside Plant › Store', to: 'EnviroServe (e-waste vendor)', gate: 'Riverside Plant › Store › Gate', vehicle: 'Vendor truck DXB-K-55120', assets: [{ id: 'AST-0051', name: 'Business Laptop', cat: 'IT Equipment' }, { id: 'AST-0052', name: 'Business Laptop', cat: 'IT Equipment' }, { id: 'AST-0049', name: 'Business Laptop', cat: 'IT Equipment' }] },
+  { req: 'MR-2026-0102', dis: 'DIS-000441', purpose: 'Repair', from: 'Tech Park Office › Floor 1', to: 'Summit Service Partners, Pune', gate: 'Tech Park Office › Loading Bay', vehicle: 'Northwind Equipment Co.', assets: [{ id: 'AST-0050', name: 'Business Laptop', cat: 'IT Equipment' }, { id: 'AST-0051', name: 'Business Laptop', cat: 'IT Equipment' }] },
+  { req: 'MR-2026-0099', dis: 'DIS-000438', purpose: 'Calibration', from: 'Central Warehouse › Zone B', to: 'Summit Service Partners, Bhiwandi', gate: 'Central Warehouse › Store', vehicle: 'Fleet Van 03', assets: [{ id: 'AST-0027', name: 'Fire Alarm Panel', cat: 'Test & Measurement' }, { id: 'AST-0047', name: 'Fire Alarm Panel', cat: 'Test & Measurement' }, { id: 'AST-0060', name: 'Fire Alarm Panel', cat: 'Test & Measurement' }] }
 ];
 const mr = (req: string): MrRef => MRS.find((m) => m.req === req) ?? MRS[0];
 const base = (req: string) => { const m = mr(req); return { req: m.req, dis: m.dis, purpose: m.purpose, from: m.from, to: m.to, gate: m.gate, vehicle: m.vehicle, assets: m.assets }; };
@@ -75,47 +75,47 @@ export class GatePass {
   readonly mrs = MRS;
   readonly statuses: GpStatus[] = ['Draft', 'Pending Approval', 'Approved', 'Exited', 'Returned', 'Closed', 'Overdue', 'Rejected'];
   readonly approvers = ['Demo Admin (Supervisor)', 'Rohan Desai (Operations Head)', 'Aarav Mehta (Security)'];
-  readonly gateNowLabel = '18 Nov 2026, 12:00 PM';
+  readonly gateNowLabel = shellDateText('18 Nov 2026, 12:00 PM', '2026-11-18');
 
-  readonly rows = signal<Gp[]>([
-    { ...base('MR-2026-0118'), no: 'GP-2026-0456', type: 'Non-returnable', by: 'Rohan Desai', validFrom: '18 Nov 2026, 08:00 AM', validTo: '18 Nov 2026, 11:59 PM', returnBy: '', approver: 'Demo Admin (Supervisor)', status: 'Exited', exitAt: '18 Nov 2026, 10:45 AM', entryAt: '', reason: 'Line-02 capacity expansion – permanent transfer.',
-      chain: chain('Rohan Desai', '17 Nov 2026, 03:10 PM', 'done', 'done', '17 Nov 2026, 04:02 PM', '18 Nov 2026, 07:40 AM'), rfid: { at: '18 Nov 2026, 10:44 AM', portal: 'Plant A › Gate 1 – RFID Portal P1', tags: ['CNC-00121', 'CNC-00122', 'CNC-00123', 'CNC-00124', 'CNC-00125'] }, guard: { ok: true, reason: 'Pass approved and within validity window.', at: '18 Nov 2026, 10:43 AM', dir: 'Exit' },
-      history: [{ t: 'Gate pass requested', n: 'Rohan Desai', at: '17 Nov 2026, 03:10 PM' }, { t: 'Approved by supervisor', n: 'Demo Admin', at: '17 Nov 2026, 04:02 PM' }, { t: 'Approved by security', n: 'Aarav Mehta', at: '18 Nov 2026, 07:40 AM' }, { t: 'Guard scan – valid', n: 'Guard: Imran B.', at: '18 Nov 2026, 10:43 AM' }, { t: 'RFID portal – 5/5 matched', n: 'Gate 1 – Portal P1', at: '18 Nov 2026, 10:44 AM' }, { t: 'Exit confirmed', n: 'Guard: Imran B.', at: '18 Nov 2026, 10:45 AM' }] },
-    { ...base('MR-2026-0116'), no: 'GP-2026-0454', type: 'Returnable', by: 'Operations Head', validFrom: '17 Nov 2026, 02:00 PM', validTo: '17 Nov 2026, 11:59 PM', returnBy: '28 Feb 2027, 05:00 PM', approver: 'Rohan Desai (Operations Head)', status: 'Exited', exitAt: '17 Nov 2026, 04:31 PM', entryAt: '', reason: 'Deployment to Site B workshop for Q1 project; to be returned on completion.',
-      chain: chain('Operations Head', '17 Nov 2026, 11:20 AM', 'done', 'done', '17 Nov 2026, 12:05 PM', '17 Nov 2026, 01:30 PM'), rfid: { at: '17 Nov 2026, 04:30 PM', portal: 'Central Store › Exit Gate – RFID Portal', tags: ['CNC-00121', 'CNC-00122', 'CNC-00123'] }, guard: { ok: true, reason: 'Pass approved and within validity window.', at: '17 Nov 2026, 04:29 PM', dir: 'Exit' },
+  readonly rows = signal<Gp[]>(mockOnly(() => shellDates<Gp[]>([
+    { ...base('MR-2026-0118'), no: 'GP-2026-0456', type: 'Non-returnable', by: 'Rohan Desai', validFrom: '18 Nov 2026, 08:00 AM', validTo: '18 Nov 2026, 11:59 PM', returnBy: '', approver: 'Demo Admin (Supervisor)', status: 'Exited', exitAt: '18 Nov 2026, 10:45 AM', entryAt: '', reason: 'Zone B capacity expansion – permanent transfer.',
+      chain: chain('Rohan Desai', '17 Nov 2026, 03:10 PM', 'done', 'done', '17 Nov 2026, 04:02 PM', '18 Nov 2026, 07:40 AM'), rfid: { at: '18 Nov 2026, 10:44 AM', portal: 'Riverside Plant › Zone D – RFID Portal P1', tags: ['AST-0015', 'AST-0016', 'AST-0012', 'AST-0013', 'AST-0034'] }, guard: { ok: true, reason: 'Pass approved and within validity window.', at: '18 Nov 2026, 10:43 AM', dir: 'Exit' },
+      history: [{ t: 'Gate pass requested', n: 'Rohan Desai', at: '17 Nov 2026, 03:10 PM' }, { t: 'Approved by supervisor', n: 'Demo Admin', at: '17 Nov 2026, 04:02 PM' }, { t: 'Approved by security', n: 'Aarav Mehta', at: '18 Nov 2026, 07:40 AM' }, { t: 'Guard scan – valid', n: 'Guard: Sanjay Patil', at: '18 Nov 2026, 10:43 AM' }, { t: 'RFID portal – 5/5 matched', n: 'Gate 1 – Portal P1', at: '18 Nov 2026, 10:44 AM' }, { t: 'Exit confirmed', n: 'Guard: Sanjay Patil', at: '18 Nov 2026, 10:45 AM' }] },
+    { ...base('MR-2026-0116'), no: 'GP-2026-0454', type: 'Returnable', by: 'Operations Head', validFrom: '17 Nov 2026, 02:00 PM', validTo: '17 Nov 2026, 11:59 PM', returnBy: '28 Feb 2027, 05:00 PM', approver: 'Rohan Desai (Operations Head)', status: 'Exited', exitAt: '17 Nov 2026, 04:31 PM', entryAt: '', reason: 'Deployment to Central Warehouse workshop for Q1 project; to be returned on completion.',
+      chain: chain('Operations Head', '17 Nov 2026, 11:20 AM', 'done', 'done', '17 Nov 2026, 12:05 PM', '17 Nov 2026, 01:30 PM'), rfid: { at: '17 Nov 2026, 04:30 PM', portal: 'Central Warehouse › Store › Exit Gate – RFID Portal', tags: ['AST-0015', 'AST-0016', 'AST-0012'] }, guard: { ok: true, reason: 'Pass approved and within validity window.', at: '17 Nov 2026, 04:29 PM', dir: 'Exit' },
       history: [{ t: 'Gate pass requested', n: 'Operations Head', at: '17 Nov 2026, 11:20 AM' }, { t: 'Approved (supervisor + security)', n: 'Demo Admin / Aarav Mehta', at: '17 Nov 2026, 01:30 PM' }, { t: 'RFID portal – 3/3 matched', n: 'Exit Gate portal', at: '17 Nov 2026, 04:30 PM' }, { t: 'Exit confirmed', n: 'Guard: Salim A.', at: '17 Nov 2026, 04:31 PM' }] },
-    { ...base('MR-2026-0115'), no: 'GP-2026-0453', type: 'Non-returnable', by: 'Aarav M.', validFrom: '17 Nov 2026, 01:00 PM', validTo: '18 Nov 2026, 06:00 PM', returnBy: '', approver: 'Demo Admin (Supervisor)', status: 'Approved', exitAt: '', entryAt: '', reason: 'Line rebalancing – Line-01 to Line-03 via external yard road.',
-      chain: chain('Aarav M.', '17 Nov 2026, 10:15 AM', 'done', 'done', '17 Nov 2026, 11:00 AM', '17 Nov 2026, 12:20 PM'), guard: null,
-      rfid: { at: '18 Nov 2026, 09:58 AM', portal: 'Plant B › Gate 2 – RFID Portal P2', tags: ['CNC-00121', 'CNC-00122', 'CNC-00123', 'CNC-00124', 'CNC-00125', 'CNC-00126', 'CNC-00127', 'FL-00056'] },
-      history: [{ t: 'Gate pass requested', n: 'Aarav M.', at: '17 Nov 2026, 10:15 AM' }, { t: 'Approved (supervisor + security)', n: 'Demo Admin / Aarav Mehta', at: '17 Nov 2026, 12:20 PM' }, { t: 'RFID portal – mismatch (1 missing, 1 extra)', n: 'Gate 2 – Portal P2', at: '18 Nov 2026, 09:58 AM' }, { t: 'Vehicle held at gate queue', n: 'Security', at: '18 Nov 2026, 10:05 AM' }] },
-    { ...base('MR-2026-0114'), no: 'GP-2026-0452', type: 'Non-returnable', by: 'Sanjay P.', validFrom: '16 Nov 2026, 09:00 AM', validTo: '16 Nov 2026, 06:00 PM', returnBy: '', approver: 'Demo Admin (Supervisor)', status: 'Closed', exitAt: '16 Nov 2026, 11:15 AM', entryAt: '', reason: 'Return of surplus asset from project site to main store.',
-      chain: chain('Sanjay P.', '15 Nov 2026, 04:00 PM', 'done', 'done', '15 Nov 2026, 05:10 PM', '16 Nov 2026, 08:30 AM'), rfid: null, guard: { ok: true, reason: 'Pass approved and within validity window.', at: '16 Nov 2026, 11:12 AM', dir: 'Exit' },
-      history: [{ t: 'Gate pass requested', n: 'Sanjay P.', at: '15 Nov 2026, 04:00 PM' }, { t: 'Approved', n: 'Demo Admin / Aarav Mehta', at: '16 Nov 2026, 08:30 AM' }, { t: 'Exit confirmed (manual – no RFID portal at site)', n: 'Guard: Joseph M.', at: '16 Nov 2026, 11:15 AM' }, { t: 'Closed – received at Main Store (RC-2026-0094)', n: 'System', at: '16 Nov 2026, 03:30 PM' }] },
-    { ...base('MR-2026-0111'), no: 'GP-2026-0457', type: 'Non-returnable', by: 'Rohan D.', validFrom: '18 Nov 2026, 01:00 PM', validTo: '18 Nov 2026, 08:00 PM', returnBy: '', approver: 'Aarav Mehta (Security)', status: 'Pending Approval', exitAt: '', entryAt: '', reason: 'Floor 2 → Floor 4 relocation; route via loading bay and external ramp.',
-      chain: chain('Rohan D.', '18 Nov 2026, 08:40 AM', 'done', 'pending', '18 Nov 2026, 09:15 AM'), rfid: null, guard: null,
-      history: [{ t: 'Gate pass requested', n: 'Rohan D.', at: '18 Nov 2026, 08:40 AM' }, { t: 'Approved by supervisor', n: 'Demo Admin', at: '18 Nov 2026, 09:15 AM' }] },
-    { ...base('MR-2026-0113'), no: 'GP-2026-0451', type: 'Returnable', by: 'Kabir S.', validFrom: '18 Nov 2026, 07:00 AM', validTo: '18 Nov 2026, 05:00 PM', returnBy: '21 Nov 2026, 05:00 PM', approver: 'Demo Admin (Supervisor)', status: 'Approved', exitAt: '', entryAt: '', reason: 'Survey equipment for 3-day client site survey.',
-      chain: chain('Kabir S.', '17 Nov 2026, 02:00 PM', 'done', 'done', '17 Nov 2026, 02:45 PM', '17 Nov 2026, 05:00 PM'), rfid: null, guard: null,
-      history: [{ t: 'Gate pass requested', n: 'Kabir S.', at: '17 Nov 2026, 02:00 PM' }, { t: 'Approved (supervisor + security)', n: 'Demo Admin / Aarav Mehta', at: '17 Nov 2026, 05:00 PM' }] },
-    { ...base('MR-2026-0110'), no: 'GP-2026-0450', type: 'Non-returnable', by: 'Neha K.', validFrom: '19 Nov 2026, 09:00 AM', validTo: '19 Nov 2026, 05:00 PM', returnBy: '', approver: 'Demo Admin (Supervisor)', status: 'Draft', exitAt: '', entryAt: '', reason: 'IT equipment for new Site B office staff.',
-      chain: chain('Neha K.', '', 'waiting', 'waiting').map((s, i) => (i === 0 ? { ...s, state: 'pending' as StepState } : s)), rfid: null, guard: null,
-      history: [{ t: 'Draft created', n: 'Neha K.', at: '18 Nov 2026, 11:05 AM' }] },
-    { ...base('MR-2026-0109'), no: 'GP-2026-0449', type: 'Returnable', by: 'Meera I.', validFrom: '15 Nov 2026, 08:00 AM', validTo: '15 Nov 2026, 06:00 PM', returnBy: '15 Mar 2027, 05:00 PM', approver: 'Aarav Mehta (Security)', status: 'Rejected', exitAt: '', entryAt: '', reason: 'Welding machine loan to Project Site-02.',
-      chain: chain('Meera I.', '14 Nov 2026, 01:00 PM', 'done', 'rejected', '14 Nov 2026, 03:00 PM', '15 Nov 2026, 07:50 AM'), rfid: null, guard: null,
-      history: [{ t: 'Gate pass requested', n: 'Meera I.', at: '14 Nov 2026, 01:00 PM' }, { t: 'Approved by supervisor', n: 'Demo Admin', at: '14 Nov 2026, 03:00 PM' }, { t: 'Rejected by security – return period exceeds 90-day policy', n: 'Aarav Mehta', at: '15 Nov 2026, 07:50 AM' }] },
-    { ...base('MR-2026-0108'), no: 'GP-2026-0447', type: 'Non-returnable', by: 'Sanjay P.', validFrom: '12 Nov 2026, 09:00 AM', validTo: '12 Nov 2026, 04:00 PM', returnBy: '', approver: 'Rohan Desai (Operations Head)', status: 'Closed', exitAt: '12 Nov 2026, 01:20 PM', entryAt: '', reason: 'E-waste disposal – approved write-off batch WO-2026-031.',
-      chain: chain('Sanjay P.', '10 Nov 2026, 10:00 AM', 'done', 'done', '10 Nov 2026, 02:00 PM', '11 Nov 2026, 09:00 AM'), rfid: { at: '12 Nov 2026, 01:19 PM', portal: 'Main Store › Gate – RFID Portal', tags: ['LT-00702', 'LT-00715', 'PR-00088'] }, guard: { ok: true, reason: 'Pass approved and within validity window.', at: '12 Nov 2026, 01:18 PM', dir: 'Exit' },
-      history: [{ t: 'Gate pass requested', n: 'Sanjay P.', at: '10 Nov 2026, 10:00 AM' }, { t: 'Approved', n: 'Demo Admin / Aarav Mehta', at: '11 Nov 2026, 09:00 AM' }, { t: 'Exit confirmed', n: 'Guard: Salim A.', at: '12 Nov 2026, 01:20 PM' }, { t: 'Closed – disposal certificate received', n: 'Sanjay P.', at: '14 Nov 2026, 10:00 AM' }] },
-    { ...base('MR-2026-0105'), no: 'GP-2026-0444', type: 'Returnable', by: 'Vikram J.', validFrom: '05 Nov 2026, 08:00 AM', validTo: '05 Nov 2026, 06:00 PM', returnBy: '16 Nov 2026, 05:00 PM', approver: 'Rohan Desai (Operations Head)', status: 'Returned', exitAt: '05 Nov 2026, 10:10 AM', entryAt: '15 Nov 2026, 03:40 PM', reason: 'Standby generator for Project Site-02 shutdown work.',
-      chain: chain('Vikram J.', '04 Nov 2026, 09:00 AM', 'done', 'done', '04 Nov 2026, 11:00 AM', '04 Nov 2026, 04:00 PM'), rfid: { at: '15 Nov 2026, 03:39 PM', portal: 'Central Store › Exit Gate – RFID Portal', tags: ['GEN-00012'] }, guard: { ok: true, reason: 'Returnable pass – entry within return date.', at: '15 Nov 2026, 03:38 PM', dir: 'Entry' },
-      history: [{ t: 'Gate pass requested', n: 'Vikram J.', at: '04 Nov 2026, 09:00 AM' }, { t: 'Approved', n: 'Demo Admin / Aarav Mehta', at: '04 Nov 2026, 04:00 PM' }, { t: 'Exit confirmed', n: 'Guard: Salim A.', at: '05 Nov 2026, 10:10 AM' }, { t: 'Entry confirmed – returned', n: 'Guard: Salim A.', at: '15 Nov 2026, 03:40 PM' }] },
-    { ...base('MR-2026-0102'), no: 'GP-2026-0441', type: 'Returnable', by: 'Neha K.', validFrom: '02 Nov 2026, 09:00 AM', validTo: '02 Nov 2026, 05:00 PM', returnBy: '12 Nov 2026, 05:00 PM', approver: 'Demo Admin (Supervisor)', status: 'Exited', exitAt: '02 Nov 2026, 11:30 AM', entryAt: '', reason: 'Warranty repair – keyboard and battery replacement.',
-      chain: chain('Neha K.', '01 Nov 2026, 10:00 AM', 'done', 'done', '01 Nov 2026, 12:00 PM', '01 Nov 2026, 03:00 PM'), rfid: { at: '02 Nov 2026, 11:29 AM', portal: 'HQ › Loading Bay – RFID Portal', tags: ['LT-00961', 'LT-00974'] }, guard: { ok: true, reason: 'Pass approved and within validity window.', at: '02 Nov 2026, 11:28 AM', dir: 'Exit' },
-      history: [{ t: 'Gate pass requested', n: 'Neha K.', at: '01 Nov 2026, 10:00 AM' }, { t: 'Approved', n: 'Demo Admin / Aarav Mehta', at: '01 Nov 2026, 03:00 PM' }, { t: 'Exit confirmed', n: 'Guard: Imran B.', at: '02 Nov 2026, 11:30 AM' }, { t: 'Return reminder sent', n: 'System', at: '12 Nov 2026, 09:00 AM' }] },
-    { ...base('MR-2026-0099'), no: 'GP-2026-0438', type: 'Returnable', by: 'Meera I.', validFrom: '30 Oct 2026, 08:00 AM', validTo: '30 Oct 2026, 06:00 PM', returnBy: '14 Nov 2026, 05:00 PM', approver: 'Demo Admin (Supervisor)', status: 'Exited', exitAt: '30 Oct 2026, 09:45 AM', entryAt: '', reason: 'Annual calibration of QC instruments (ISO 17025 lab).',
-      chain: chain('Meera I.', '29 Oct 2026, 09:00 AM', 'done', 'done', '29 Oct 2026, 10:30 AM', '29 Oct 2026, 02:00 PM'), rfid: { at: '30 Oct 2026, 09:44 AM', portal: 'Plant B › Gate 1 – RFID Portal P1', tags: ['QC-00215', 'QC-00219', 'QC-00230'] }, guard: { ok: true, reason: 'Pass approved and within validity window.', at: '30 Oct 2026, 09:43 AM', dir: 'Exit' },
-      history: [{ t: 'Gate pass requested', n: 'Meera I.', at: '29 Oct 2026, 09:00 AM' }, { t: 'Approved', n: 'Demo Admin / Aarav Mehta', at: '29 Oct 2026, 02:00 PM' }, { t: 'Exit confirmed', n: 'Guard: Joseph M.', at: '30 Oct 2026, 09:45 AM' }, { t: 'Return reminder sent', n: 'System', at: '14 Nov 2026, 09:00 AM' }] }
-  ]);
+    { ...base('MR-2026-0115'), no: 'GP-2026-0453', type: 'Non-returnable', by: 'Aarav Mehta', validFrom: '17 Nov 2026, 01:00 PM', validTo: '18 Nov 2026, 06:00 PM', returnBy: '', approver: 'Demo Admin (Supervisor)', status: 'Approved', exitAt: '', entryAt: '', reason: 'Line rebalancing – Zone A to Zone C via external yard road.',
+      chain: chain('Aarav Mehta', '17 Nov 2026, 10:15 AM', 'done', 'done', '17 Nov 2026, 11:00 AM', '17 Nov 2026, 12:20 PM'), guard: null,
+      rfid: { at: '18 Nov 2026, 09:58 AM', portal: 'Central Warehouse › Store – RFID Portal P2', tags: ['AST-0015', 'AST-0016', 'AST-0013', 'AST-0014', 'AST-0034', 'AST-0035', 'AST-0036', 'AST-0012'] },
+      history: [{ t: 'Gate pass requested', n: 'Aarav Mehta', at: '17 Nov 2026, 10:15 AM' }, { t: 'Approved (supervisor + security)', n: 'Demo Admin / Aarav Mehta', at: '17 Nov 2026, 12:20 PM' }, { t: 'RFID portal – mismatch (1 missing, 1 extra)', n: 'Gate 2 – Portal P2', at: '18 Nov 2026, 09:58 AM' }, { t: 'Vehicle held at gate queue', n: 'Security', at: '18 Nov 2026, 10:05 AM' }] },
+    { ...base('MR-2026-0114'), no: 'GP-2026-0452', type: 'Non-returnable', by: 'Sanjay Patil', validFrom: '16 Nov 2026, 09:00 AM', validTo: '16 Nov 2026, 06:00 PM', returnBy: '', approver: 'Demo Admin (Supervisor)', status: 'Closed', exitAt: '16 Nov 2026, 11:15 AM', entryAt: '', reason: 'Return of surplus asset from project site to main store.',
+      chain: chain('Sanjay Patil', '15 Nov 2026, 04:00 PM', 'done', 'done', '15 Nov 2026, 05:10 PM', '16 Nov 2026, 08:30 AM'), rfid: null, guard: { ok: true, reason: 'Pass approved and within validity window.', at: '16 Nov 2026, 11:12 AM', dir: 'Exit' },
+      history: [{ t: 'Gate pass requested', n: 'Sanjay Patil', at: '15 Nov 2026, 04:00 PM' }, { t: 'Approved', n: 'Demo Admin / Aarav Mehta', at: '16 Nov 2026, 08:30 AM' }, { t: 'Exit confirmed (manual – no RFID portal at site)', n: 'Guard: Joseph M.', at: '16 Nov 2026, 11:15 AM' }, { t: 'Closed – received at Riverside Plant › Store (RC-2026-0094)', n: 'System', at: '16 Nov 2026, 03:30 PM' }] },
+    { ...base('MR-2026-0111'), no: 'GP-2026-0457', type: 'Non-returnable', by: 'Rohan Desai', validFrom: '18 Nov 2026, 01:00 PM', validTo: '18 Nov 2026, 08:00 PM', returnBy: '', approver: 'Aarav Mehta (Security)', status: 'Pending Approval', exitAt: '', entryAt: '', reason: 'Floor 2 → Floor 1 relocation; route via loading bay and external ramp.',
+      chain: chain('Rohan Desai', '18 Nov 2026, 08:40 AM', 'done', 'pending', '18 Nov 2026, 09:15 AM'), rfid: null, guard: null,
+      history: [{ t: 'Gate pass requested', n: 'Rohan Desai', at: '18 Nov 2026, 08:40 AM' }, { t: 'Approved by supervisor', n: 'Demo Admin', at: '18 Nov 2026, 09:15 AM' }] },
+    { ...base('MR-2026-0113'), no: 'GP-2026-0451', type: 'Returnable', by: 'Kabir Shah', validFrom: '18 Nov 2026, 07:00 AM', validTo: '18 Nov 2026, 05:00 PM', returnBy: '21 Nov 2026, 05:00 PM', approver: 'Demo Admin (Supervisor)', status: 'Approved', exitAt: '', entryAt: '', reason: 'Survey equipment for 3-day client site survey.',
+      chain: chain('Kabir Shah', '17 Nov 2026, 02:00 PM', 'done', 'done', '17 Nov 2026, 02:45 PM', '17 Nov 2026, 05:00 PM'), rfid: null, guard: null,
+      history: [{ t: 'Gate pass requested', n: 'Kabir Shah', at: '17 Nov 2026, 02:00 PM' }, { t: 'Approved (supervisor + security)', n: 'Demo Admin / Aarav Mehta', at: '17 Nov 2026, 05:00 PM' }] },
+    { ...base('MR-2026-0110'), no: 'GP-2026-0450', type: 'Non-returnable', by: 'Neha Kulkarni', validFrom: '19 Nov 2026, 09:00 AM', validTo: '19 Nov 2026, 05:00 PM', returnBy: '', approver: 'Demo Admin (Supervisor)', status: 'Draft', exitAt: '', entryAt: '', reason: 'IT equipment for new Central Warehouse office staff.',
+      chain: chain('Neha Kulkarni', '', 'waiting', 'waiting').map((s, i) => (i === 0 ? { ...s, state: 'pending' as StepState } : s)), rfid: null, guard: null,
+      history: [{ t: 'Draft created', n: 'Neha Kulkarni', at: '18 Nov 2026, 11:05 AM' }] },
+    { ...base('MR-2026-0109'), no: 'GP-2026-0449', type: 'Returnable', by: 'Meera Iyer', validFrom: '15 Nov 2026, 08:00 AM', validTo: '15 Nov 2026, 06:00 PM', returnBy: '15 Mar 2027, 05:00 PM', approver: 'Aarav Mehta (Security)', status: 'Rejected', exitAt: '', entryAt: '', reason: 'Diesel Generator 250 kVA to Central Warehouse › Zone D.',
+      chain: chain('Meera Iyer', '14 Nov 2026, 01:00 PM', 'done', 'rejected', '14 Nov 2026, 03:00 PM', '15 Nov 2026, 07:50 AM'), rfid: null, guard: null,
+      history: [{ t: 'Gate pass requested', n: 'Meera Iyer', at: '14 Nov 2026, 01:00 PM' }, { t: 'Approved by supervisor', n: 'Demo Admin', at: '14 Nov 2026, 03:00 PM' }, { t: 'Rejected by security – return period exceeds 90-day policy', n: 'Aarav Mehta', at: '15 Nov 2026, 07:50 AM' }] },
+    { ...base('MR-2026-0108'), no: 'GP-2026-0447', type: 'Non-returnable', by: 'Sanjay Patil', validFrom: '12 Nov 2026, 09:00 AM', validTo: '12 Nov 2026, 04:00 PM', returnBy: '', approver: 'Rohan Desai (Operations Head)', status: 'Closed', exitAt: '12 Nov 2026, 01:20 PM', entryAt: '', reason: 'E-waste disposal – approved write-off batch WO-0016.',
+      chain: chain('Sanjay Patil', '10 Nov 2026, 10:00 AM', 'done', 'done', '10 Nov 2026, 02:00 PM', '11 Nov 2026, 09:00 AM'), rfid: { at: '12 Nov 2026, 01:19 PM', portal: 'Riverside Plant › Store › Gate – RFID Portal', tags: ['AST-0050', 'AST-0049', 'AST-0019'] }, guard: { ok: true, reason: 'Pass approved and within validity window.', at: '12 Nov 2026, 01:18 PM', dir: 'Exit' },
+      history: [{ t: 'Gate pass requested', n: 'Sanjay Patil', at: '10 Nov 2026, 10:00 AM' }, { t: 'Approved', n: 'Demo Admin / Aarav Mehta', at: '11 Nov 2026, 09:00 AM' }, { t: 'Exit confirmed', n: 'Guard: Salim A.', at: '12 Nov 2026, 01:20 PM' }, { t: 'Closed – disposal certificate received', n: 'Sanjay Patil', at: '14 Nov 2026, 10:00 AM' }] },
+    { ...base('MR-2026-0105'), no: 'GP-2026-0444', type: 'Returnable', by: 'Vikram Joshi', validFrom: '05 Nov 2026, 08:00 AM', validTo: '05 Nov 2026, 06:00 PM', returnBy: '16 Nov 2026, 05:00 PM', approver: 'Rohan Desai (Operations Head)', status: 'Returned', exitAt: '05 Nov 2026, 10:10 AM', entryAt: '15 Nov 2026, 03:40 PM', reason: 'Standby generator for Central Warehouse › Zone D.',
+      chain: chain('Vikram Joshi', '04 Nov 2026, 09:00 AM', 'done', 'done', '04 Nov 2026, 11:00 AM', '04 Nov 2026, 04:00 PM'), rfid: { at: '15 Nov 2026, 03:39 PM', portal: 'Central Warehouse › Store › Exit Gate – RFID Portal', tags: ['AST-0002'] }, guard: { ok: true, reason: 'Returnable pass – entry within return date.', at: '15 Nov 2026, 03:38 PM', dir: 'Entry' },
+      history: [{ t: 'Gate pass requested', n: 'Vikram Joshi', at: '04 Nov 2026, 09:00 AM' }, { t: 'Approved', n: 'Demo Admin / Aarav Mehta', at: '04 Nov 2026, 04:00 PM' }, { t: 'Exit confirmed', n: 'Guard: Salim A.', at: '05 Nov 2026, 10:10 AM' }, { t: 'Entry confirmed – returned', n: 'Guard: Salim A.', at: '15 Nov 2026, 03:40 PM' }] },
+    { ...base('MR-2026-0102'), no: 'GP-2026-0441', type: 'Returnable', by: 'Neha Kulkarni', validFrom: '02 Nov 2026, 09:00 AM', validTo: '02 Nov 2026, 05:00 PM', returnBy: '12 Nov 2026, 05:00 PM', approver: 'Demo Admin (Supervisor)', status: 'Exited', exitAt: '02 Nov 2026, 11:30 AM', entryAt: '', reason: 'Warranty repair – keyboard and battery replacement.',
+      chain: chain('Neha Kulkarni', '01 Nov 2026, 10:00 AM', 'done', 'done', '01 Nov 2026, 12:00 PM', '01 Nov 2026, 03:00 PM'), rfid: { at: '02 Nov 2026, 11:29 AM', portal: 'Tech Park Office › Loading Bay – RFID Portal', tags: ['AST-0052', 'AST-0049'] }, guard: { ok: true, reason: 'Pass approved and within validity window.', at: '02 Nov 2026, 11:28 AM', dir: 'Exit' },
+      history: [{ t: 'Gate pass requested', n: 'Neha Kulkarni', at: '01 Nov 2026, 10:00 AM' }, { t: 'Approved', n: 'Demo Admin / Aarav Mehta', at: '01 Nov 2026, 03:00 PM' }, { t: 'Exit confirmed', n: 'Guard: Sanjay Patil', at: '02 Nov 2026, 11:30 AM' }, { t: 'Return reminder sent', n: 'System', at: '12 Nov 2026, 09:00 AM' }] },
+    { ...base('MR-2026-0099'), no: 'GP-2026-0438', type: 'Returnable', by: 'Meera Iyer', validFrom: '30 Oct 2026, 08:00 AM', validTo: '30 Oct 2026, 06:00 PM', returnBy: '14 Nov 2026, 05:00 PM', approver: 'Demo Admin (Supervisor)', status: 'Exited', exitAt: '30 Oct 2026, 09:45 AM', entryAt: '', reason: 'Annual calibration of QC instruments (ISO 17025 lab).',
+      chain: chain('Meera Iyer', '29 Oct 2026, 09:00 AM', 'done', 'done', '29 Oct 2026, 10:30 AM', '29 Oct 2026, 02:00 PM'), rfid: { at: '30 Oct 2026, 09:44 AM', portal: 'Central Warehouse › Store – RFID Portal P1', tags: ['AST-0030', 'AST-0012', 'AST-0013'] }, guard: { ok: true, reason: 'Pass approved and within validity window.', at: '30 Oct 2026, 09:43 AM', dir: 'Exit' },
+      history: [{ t: 'Gate pass requested', n: 'Meera Iyer', at: '29 Oct 2026, 09:00 AM' }, { t: 'Approved', n: 'Demo Admin / Aarav Mehta', at: '29 Oct 2026, 02:00 PM' }, { t: 'Exit confirmed', n: 'Guard: Joseph M.', at: '30 Oct 2026, 09:45 AM' }, { t: 'Return reminder sent', n: 'System', at: '14 Nov 2026, 09:00 AM' }] }
+  ], '2026-11-18'), []));
 
   d = signal({ type: '', gate: '', req: '' });
   applied = signal({ type: '', gate: '', req: '' });
@@ -244,7 +244,7 @@ export class GatePass {
     else if (s === 'Approved' && GATE_NOW < t(r.validFrom)) reason = `Not yet valid – exit window starts ${r.validFrom}.`;
     else if (s === 'Approved' && GATE_NOW > t(r.validTo)) reason = `Expired – exit window ended ${r.validTo}.`;
     else { ok = true; reason = s === 'Overdue' ? `Valid for entry – return overdue (due ${r.returnBy}).` : dir === 'Entry' ? 'Returnable pass – entry within return date.' : 'Pass approved and within validity window.'; }
-    this.patch(r.no, { guard: { ok, reason, at: this.now(), dir } }, `Guard scan – ${ok ? 'valid' : 'invalid'}`, 'Guard: Imran B.');
+    this.patch(r.no, { guard: { ok, reason, at: this.now(), dir } }, `Guard scan – ${ok ? 'valid' : 'invalid'}`, 'Guard: Sanjay Patil');
   }
   simulateScan(): void { const r = this.sel(); if (r) this.scanCode.set(r.no); }
 
@@ -264,14 +264,14 @@ export class GatePass {
     if (!r || this.dir() !== 'Exit') return;
     if (!r.guard?.ok || r.guard.dir !== 'Exit') { this.flash('Guard verification (valid) is required before exit.'); return; }
     const x = this.selRfid(), mism = !!x && (x.missing.length > 0 || x.extra.length > 0);
-    this.patch(r.no, { status: 'Exited', exitAt: this.now() }, mism ? 'Exit confirmed – RFID mismatch overridden by guard' : 'Exit confirmed', 'Guard: Imran B.');
+    this.patch(r.no, { status: 'Exited', exitAt: this.now() }, mism ? 'Exit confirmed – RFID mismatch overridden by guard' : 'Exit confirmed', 'Guard: Sanjay Patil');
     this.flash(`${r.no}: exit recorded.`);
   }
   confirmEntry(): void {
     const r = this.sel();
     if (!r || this.dir() !== 'Entry') return;
     if (!r.guard?.ok || r.guard.dir !== 'Entry') { this.flash('Guard verification (valid) is required before entry.'); return; }
-    this.patch(r.no, { status: 'Returned', entryAt: this.now() }, 'Entry confirmed – returned', 'Guard: Imran B.');
+    this.patch(r.no, { status: 'Returned', entryAt: this.now() }, 'Entry confirmed – returned', 'Guard: Sanjay Patil');
     this.flash(`${r.no}: return recorded.`);
   }
   closePass(): void {
@@ -283,7 +283,7 @@ export class GatePass {
 
   /* ---- New Gate Pass dialog ---- */
   openNew(): void {
-    this.nf.set({ type: 'Returnable', req: '', assets: [], validFrom: '2026-11-18T13:00', validTo: '2026-11-18T18:00', returnBy: '2026-11-25T17:00', reason: '', approver: 'Demo Admin (Supervisor)' });
+    this.nf.set({ type: 'Returnable', req: '', assets: [], validFrom: shellDateText('2026-11-18T13:00', '2026-11-18'), validTo: shellDateText('2026-11-18T18:00', '2026-11-18'), returnBy: shellDateText('2026-11-25T17:00', '2026-11-18'), reason: '', approver: 'Demo Admin (Supervisor)' });
     this.newOpen.set(true);
   }
   setNf<K extends 'type' | 'validFrom' | 'validTo' | 'returnBy' | 'reason' | 'approver'>(k: K, v: string): void { this.nf.update((f) => ({ ...f, [k]: v })); }

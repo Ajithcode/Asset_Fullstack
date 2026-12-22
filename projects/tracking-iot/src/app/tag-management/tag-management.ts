@@ -4,6 +4,7 @@ import { Subscription, catchError, concatMap, from, map, of, switchMap, toArray 
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router, RouterModule } from '@angular/router';
 import * as XLSX from 'xlsx';
+import { ExportMenu, ExportRequest, pushToast } from 'shared-ui';
 import {
   LucideAngularModule,
   ArrowDown,
@@ -53,7 +54,7 @@ import {
   X,
   Zap,
 } from 'lucide-angular';
-import { DEFAULT_TYPE, LinkedAsset, lastActivity, PREFIX, SITES, STATUSES, TAGS, TECHS, TYPES, TagEvent, TagId, TagRead, TagStatus, TagType, Tech, Validation, ensureSite, formatError, knownAssets, tagIdFromNumber } from './tag-data';
+import { DEFAULT_TYPE, LinkedAsset, lastActivity, PREFIX, SITES, STATUSES, TAGS, TECHS, TYPES, TagEvent, TagId, TagRead, TagStatus, TagType, Tech, Validation, ensureSite, formatError, knownAssets, locationsForSite, UNSCOPED_LOCATIONS, tagIdFromNumber } from './tag-data';
 import { TagAuditOptionsDto, TagEventDto, TagIdApiService, TagSummary, apiType, pageType } from './tag-id-api.service';
 
 /** Tag IDs = the identifier registry; Assignments = lifecycle of each tag on assets; Audit = every change. */
@@ -82,7 +83,8 @@ interface ImportRow {
   error: string;
 }
 
-interface AuditRow { at: number; tag: TagId; text: string; by: string; kind: EventKind }
+/** known = the tag is still in the list (a deleted tag's events stay in the trail but can't be opened). */
+interface AuditRow { at: number; tag: TagId; text: string; by: string; kind: EventKind; known?: boolean }
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const TECH_ALIASES: Record<string, Tech> = {
@@ -120,7 +122,7 @@ const TOAST_MS = 4000;
 @Component({
   selector: 'app-tag-management',
   standalone: true,
-  imports: [CommonModule, FormsModule, RouterModule, LucideAngularModule],
+  imports: [CommonModule, FormsModule, RouterModule, LucideAngularModule, ExportMenu],
   templateUrl: './tag-management.html',
   styleUrls: ['./tag-management.css', './tag-management-panel.css', './tag-management-layout.css', './tag-management-views.css', '../shared/iot-purple-theme.css'],
 })
@@ -236,6 +238,13 @@ export class TagManagement implements OnInit, OnDestroy {
     });
     this.api.sites().subscribe((sites) => {
       for (const s of sites) ensureSite(s.name, s.id);
+      this.version++;
+    });
+    this.api.locations().subscribe((locations) => {
+      for (const l of locations) {
+        if (l.siteName) ensureSite(l.siteName, null, l.name);
+        else if (!UNSCOPED_LOCATIONS.includes(l.name)) UNSCOPED_LOCATIONS.push(l.name);
+      }
       this.version++;
     });
   }
@@ -460,12 +469,13 @@ export class TagManagement implements OnInit, OnDestroy {
           const at = Date.parse(e.when) || 0;
           // a deleted tag is no longer in the list: show the event against a stand-in with what the event records
           let tag = byId.get(e.tagId.toLowerCase());
+          const known = !!tag;
           if (!tag) {
             const tech = (e.technology in DEFAULT_TYPE ? e.technology : 'Barcode') as Tech;
             tag = { id: e.tagId, tech, type: DEFAULT_TYPE[tech], code: '', asset: null, site: '', location: '', status: 'Inactive', assignedOn: null, lastSeen: null, reader: '', registeredOn: at, history: [] };
             byId.set(e.tagId.toLowerCase(), tag);
           }
-          list.push({ at, tag, text: e.details?.trim() || e.event, by: e.performedBy || '—', kind: apiEventKind(e.event) });
+          list.push({ at, tag, text: e.details?.trim() || e.event, by: e.performedBy || '—', kind: apiEventKind(e.event), known });
         }
       } else {
         for (const t of TAGS) for (const e of t.history) list.push({ at: e.at, tag: t, text: e.text, by: e.by, kind: eventKind(e.text) });
@@ -830,7 +840,7 @@ export class TagManagement implements OnInit, OnDestroy {
   }
 
   locationsOf(site: string): string[] {
-    return SITES.find((s) => s.name === site)?.locations ?? [];
+    return locationsForSite(site);
   }
 
   private resolveAsset(code: string): LinkedAsset | null {
@@ -991,8 +1001,9 @@ export class TagManagement implements OnInit, OnDestroy {
     if (!t) return;
     const code = d.code.trim();
     if (d.type === t.type && code === t.code) return void (this.dialog = null);
-    if (!code) return void (this.formError = `Enter the ${this.codeLabel(t).toLowerCase()}.`);
-    const bad = formatError(t.tech, code);
+    // optional when the tag has none; once a value is stored it can be corrected but the API cannot clear it
+    if (!code && t.code) return void (this.formError = `Enter the ${this.codeLabel(t).toLowerCase()} (a stored value can be changed, not removed).`);
+    const bad = code ? formatError(t.tech, code) : '';
     if (bad) return void (this.formError = bad);
     const draft = this.draftOf(t);
     draft.type = d.type;
@@ -1061,9 +1072,9 @@ export class TagManagement implements OnInit, OnDestroy {
     const id = tagIdFromNumber(d.tech, d.number);
     if (!id) return void (this.formError = "Tag ID can only contain letters, digits, ':', '-' and '_' (up to 50 characters).");
     if (TAGS.some((t) => t.id.toLowerCase() === id.toLowerCase())) return void (this.formError = `Tag ID ${id} already exists.`);
+    // EPC / MAC / barcode / QR value is optional: only a value that was typed is checked
     const code = d.code.trim();
-    if (!code) return void (this.formError = `Enter the ${this.codeLabel(d).toLowerCase()}.`);
-    const bad = formatError(d.tech, code);
+    const bad = code ? formatError(d.tech, code) : '';
     if (bad) return void (this.formError = bad);
     const draft = this.newTag(d.tech, id, d.type, d.site, d.location, d.asset, code);
     this.saving = true;
@@ -1146,15 +1157,14 @@ export class TagManagement implements OnInit, OnDestroy {
       const siteText = get(r, 'site');
       const site = SITES.find((s) => s.name.toLowerCase() === siteText.toLowerCase())?.name ?? siteText;
       const location = get(r, 'location');
-      // EPC / MAC / barcode / QR payload / UID: required by the API
+      // EPC / MAC / barcode / QR payload / UID: optional (only checked when given)
       const code = get(r, 'value', 'encoded value', 'epc', 'mac', 'mac address', 'uid', 'barcode', 'code');
       let error = '';
       if (!tech) error = techText ? `Unknown technology "${techText}"` : 'Technology missing';
       else if (!numText) error = 'Tag number missing';
       else if (!id) error = `Tag number "${numText}" can only contain letters, digits, '-' and '_'`;
       else if (ids.has(id)) error = `${id} already exists`;
-      else if (!code) error = `${this.codeLabel({ tech })} missing`;
-      else if (formatError(tech, code)) error = formatError(tech, code);
+      else if (code && formatError(tech, code)) error = formatError(tech, code);
       if (!error) ids.add(id);
       return { line: i + 2, tech, id, type, code, site, location, asset: get(r, 'asset code', 'asset'), error };
     });
@@ -1205,22 +1215,40 @@ export class TagManagement implements OnInit, OnDestroy {
   // ===== Export / menus =====
 
   /** Exports the current view: ticked tags (or the filtered list), or the filtered audit trail. */
-  exportRows(): void {
-    this.menuOpen = '';
-    const book = XLSX.utils.book_new();
+  exportRequest = (): ExportRequest => {
     if (this.view === 'audit') {
-      const rows = this.filteredAudit.map((r) => ({ When: this.fmtDate(r.at, true), 'Tag ID': r.tag.id, Technology: r.tag.tech, Event: r.kind, Details: r.text, By: r.by }));
-      XLSX.utils.book_append_sheet(book, XLSX.utils.json_to_sheet(rows), 'Audit Trail');
-      XLSX.writeFile(book, 'Tag_Audit_Trail.xlsx');
-      return;
+      return {
+        title: 'Tag Audit Trail', fileBase: 'tag-audit-trail',
+        columns: [
+          { label: 'When', value: (r: any) => this.fmtDate(r.at, true) }, { label: 'Tag ID', value: (r: any) => r.tag.id },
+          { label: 'Technology', value: (r: any) => r.tag.tech }, { label: 'Event', key: 'kind' }, { label: 'Details', key: 'text' }, { label: 'By', key: 'by' },
+        ],
+        filters: this.exportFilters(),
+        rows: () => this.filteredAudit,
+      };
     }
-    const list = this.checked.size ? TAGS.filter((t) => this.checked.has(t.id)) : this.rows;
-    const rows = list.map((t) => this.view === 'ids'
-      ? { 'Tag ID': t.id, Technology: t.tech, Format: this.typeLabel(t), [this.codeLabel(t)]: t.code, 'Registered On': this.fmtDate(t.registeredOn), Validation: this.validation(t), Status: t.status }
-      : { 'Tag ID': t.id, 'Tag Type': this.typeLabel(t), Technology: t.tech, 'Linked Asset': t.asset ? this.assetLabel(t.asset) : '', Site: t.site, Location: t.location,
-          'Assigned On': t.assignedOn ? this.fmtDate(t.assignedOn, true) : '', Status: t.status, 'Last Seen': t.lastSeen ? this.fmtDate(t.lastSeen, true) : '' });
-    XLSX.utils.book_append_sheet(book, XLSX.utils.json_to_sheet(rows), this.view === 'ids' ? 'Tag IDs' : 'Assignments');
-    XLSX.writeFile(book, this.view === 'ids' ? 'Tag_IDs.xlsx' : 'Tag_Assignments.xlsx');
+    const ids = this.view === 'ids';
+    return {
+      title: ids ? 'Tag IDs' : 'Tag Assignments', fileBase: ids ? 'tag-ids' : 'tag-assignments',
+      columns: ids
+        ? [
+            { label: 'Tag ID', key: 'id' }, { label: 'Technology', key: 'tech' }, { label: 'Format', value: (t: any) => this.typeLabel(t) },
+            { label: 'Code', value: (t: any) => `${this.codeLabel(t)}: ${t.code ?? ''}` }, { label: 'Registered On', value: (t: any) => this.fmtDate(t.registeredOn) },
+            { label: 'Validation', value: (t: any) => this.validation(t) }, { label: 'Status', key: 'status' },
+          ]
+        : [
+            { label: 'Tag ID', key: 'id' }, { label: 'Tag Type', value: (t: any) => this.typeLabel(t) }, { label: 'Technology', key: 'tech' },
+            { label: 'Linked Asset', value: (t: any) => (t.asset ? this.assetLabel(t.asset) : '') }, { label: 'Site', key: 'site' }, { label: 'Location', key: 'location' },
+            { label: 'Assigned On', value: (t: any) => (t.assignedOn ? this.fmtDate(t.assignedOn, true) : '') }, { label: 'Status', key: 'status' },
+            { label: 'Last Seen', value: (t: any) => (t.lastSeen ? this.fmtDate(t.lastSeen, true) : '') },
+          ],
+      filters: this.exportFilters(),
+      rows: () => (this.checked.size ? TAGS.filter((t) => this.checked.has(t.id)) : this.rows),
+    };
+  };
+
+  private exportFilters(): string[] {
+    return this.checked.size && this.view !== 'audit' ? [`${this.checked.size} selected`] : [];
   }
 
   toggleMenu(name: string, event: Event): void {
@@ -1243,9 +1271,8 @@ export class TagManagement implements OnInit, OnDestroy {
 
   /** Short action title ("Tag registered") and a one-line detail ("c3000071fe4c → TV12333"). */
   private showToast(title: string, message: string, tone: ToastTone = 'success'): void {
-    this.toast = { id: ++this.toastSeq, tone, title, message };
-    this.toastPaused = false;
-    this.runToastTimer(TOAST_MS);
+    // shared toast: durations, hover-pause and close button live in shared-ui (toast.ts)
+    pushToast(message ? `${title}: ${message}` : title, tone);
   }
 
   closeToast(): void {

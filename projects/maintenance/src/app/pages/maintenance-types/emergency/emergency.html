@@ -1,0 +1,335 @@
+<div class="mk">
+  <mk-page-head [crumbs]="crumbs" title="Emergency Maintenance" [icon]="Siren"
+    subtitle="High-urgency, immediate maintenance to address critical issues that pose safety, operational, or asset-damage risks.">
+    <button type="button" class="btn btn-primary" (click)="save()"><lucide-icon [img]="Save" [size]="17" />Save</button>
+    <button type="button" class="btn btn-accent-outline" (click)="createWorkOrder()"><lucide-icon [img]="Zap" [size]="17" />Create Emergency WO</button>
+    <button type="button" class="btn btn-accent-outline" (click)="activateResponse()"><lucide-icon [img]="Users" [size]="17" />Activate Response</button>
+    <button type="button" class="btn btn-accent-outline" (click)="cancel()"><lucide-icon [img]="X" [size]="17" />Cancel</button>
+  </mk-page-head>
+
+  <nav class="utabs" aria-label="Emergency maintenance sections">
+    @for (t of tabs; track t) {
+      <button type="button" class="utab" [class.active]="tab() === t" (click)="tab.set(t)">{{ t }}</button>
+    }
+  </nav>
+
+  <!-- Response & Assignment: shown on General and on Response & Escalation -->
+  <ng-template #responseCard>
+    <section class="card mt-card">
+      <div class="card-head"><h2 class="card-title"><lucide-icon [img]="Users" [size]="20" />Response &amp; Assignment</h2></div>
+      <div class="mt-body mt-grid" style="grid-template-columns: 1fr 1.2fr">
+        <label class="field">
+          <span class="field-label">Assigned Team <span class="req">*</span></span>
+          <select class="control" [class.invalid]="submitted() && errors().team" [ngModel]="form().team" (ngModelChange)="setTeam($event)">
+            @for (t of teams; track t) { <option [value]="t">{{ t }}</option> }
+          </select>
+        </label>
+        <div class="field">
+          <span class="field-label">Assigned Technician(s)</span>
+          <div class="tech-box" [class.invalid]="submitted() && errors().technicians">
+            @for (t of technicians(); track t; let first = $first) {
+              <span class="chip">@if (first) { <lucide-icon [img]="User" [size]="15" /> }{{ t }}
+                <button type="button" [attr.aria-label]="'Remove ' + t" (click)="removeTech(t)"><lucide-icon [img]="X" [size]="14" /></button>
+              </span>
+            }
+            @if (availableTechs().length) {
+              <select #techSel class="tech-add" (change)="addTech(techSel.value); techSel.value = ''" aria-label="Add technician">
+                <option value="">+ Add</option>
+                @for (t of availableTechs(); track t) { <option [value]="t">{{ t }}</option> }
+              </select>
+            }
+          </div>
+          @if (submitted() && errors().technicians) { <span class="field-error">Assign at least one technician.</span> }
+        </div>
+        <label class="field">
+          <span class="field-label">Response Target (SLA)</span>
+          <span class="mt-iconsel">
+            <lucide-icon class="t-accent" [img]="Clock" [size]="17" />
+            <select class="control" [ngModel]="form().responseTarget" (ngModelChange)="setTarget($event)">
+              @for (m of targets; track m) { <option [ngValue]="m">≤ {{ m }} min</option> }
+            </select>
+          </span>
+        </label>
+        <div class="mt-grid" style="grid-template-columns: 1fr auto">
+          <label class="field">
+            <span class="field-label">On-Site ETA</span>
+            <span class="mt-iconsel">
+              <lucide-icon class="t-accent" [img]="Clock" [size]="17" />
+              <input class="control" type="time" [ngModel]="form().eta" (ngModelChange)="patch('eta', $event)" />
+            </span>
+          </label>
+          @if (dispatched()) {
+            <span class="tile-box good dispatch"><lucide-icon [img]="CircleCheck" [size]="18" />Team Dispatched</span>
+          } @else {
+            <span class="tile-box warn dispatch"><lucide-icon [img]="CircleAlert" [size]="18" />Not Dispatched</span>
+          }
+        </div>
+      </div>
+    </section>
+  </ng-template>
+
+  @switch (tab()) {
+    @case ('General') {
+      <div class="row" style="grid-template-columns: 1fr 1.1fr">
+        <!-- Emergency Work Order -->
+        <section class="card mt-card">
+          <div class="card-head"><h2 class="card-title"><lucide-icon [img]="FileText" [size]="20" />Emergency Work Order</h2></div>
+          <div class="mt-body mt-grid" style="grid-template-columns: 1fr 1fr 1fr">
+            <label class="field">
+              <span class="field-label">Maintenance Type <span class="req">*</span></span>
+              <select class="control" [ngModel]="form().type" (ngModelChange)="patch('type', $event)">
+                @for (t of types; track t) { <option [value]="t">{{ t }}</option> }
+              </select>
+            </label>
+            <label class="field">
+              <span class="field-label">WO Number</span>
+              <input class="control" [value]="form().woNo" readonly />
+            </label>
+            <label class="field">
+              <span class="field-label">Priority <span class="req">*</span></span>
+              <span class="mt-iconsel">
+                <lucide-icon [img]="TriangleAlert" [size]="18" [class]="'prio prio--' + form().priority" />
+                <select class="control prio-text" [class]="'control prio-text prio--' + form().priority" [ngModel]="form().priority" (ngModelChange)="patch('priority', $event)">
+                  @for (p of priorities; track p) { <option [value]="p">{{ p }}</option> }
+                </select>
+              </span>
+            </label>
+            <label class="field span-all">
+              <span class="field-label">Title <span class="req">*</span></span>
+              <input class="control" [class.invalid]="submitted() && errors().title" [ngModel]="form().title" (ngModelChange)="patch('title', $event)" />
+              @if (submitted() && errors().title) { <span class="field-error">Title is required.</span> }
+            </label>
+            <label class="field span-all">
+              <span class="field-label">Description <span class="req">*</span></span>
+              <textarea class="control" rows="2" [class.invalid]="submitted() && errors().description" [ngModel]="form().description" (ngModelChange)="patch('description', $event)"></textarea>
+              @if (submitted() && errors().description) { <span class="field-error">Description is required.</span> }
+            </label>
+            <label class="field">
+              <span class="field-label">Category</span>
+              <select class="control" [ngModel]="form().category" (ngModelChange)="patch('category', $event)">
+                @for (c of categories; track c) { <option [value]="c">{{ c }}</option> }
+              </select>
+            </label>
+            <label class="field">
+              <span class="field-label">Status</span>
+              <span class="mt-iconsel">
+                <lucide-icon class="t-warn" [img]="Zap" [size]="17" />
+                <select class="control" [ngModel]="form().status" (ngModelChange)="setStatus($event)">
+                  @for (s of statuses; track s) { <option [value]="s">{{ s }}</option> }
+                </select>
+              </span>
+            </label>
+            <div class="field">
+              <span class="field-label">&nbsp;</span>
+              <div class="mt-toggle"><label class="switch"><input type="checkbox" [ngModel]="form().emergency" (ngModelChange)="patch('emergency', $event)" /><span class="track"></span>Emergency</label></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- Asset Details + Emergency Trigger -->
+        <section class="card mt-card">
+          <div class="card-head"><h2 class="card-title"><lucide-icon [img]="Box" [size]="20" />Asset Details</h2></div>
+          <div class="mt-body asset-trigger">
+            <mt-asset-panel [asset]="asset" />
+            <div class="trigger">
+              <div class="trigger-head"><lucide-icon [img]="CircleAlert" [size]="19" />Emergency Trigger</div>
+              <dl class="trigger-kv">
+                <dt><lucide-icon [img]="Thermometer" [size]="19" />Temperature</dt><dd class="t-bad strong">{{ trigger.temperature }}</dd>
+                <dt><lucide-icon [img]="ChartLine" [size]="19" />Normal Limit</dt><dd>{{ trigger.limit }}</dd>
+                <dt><lucide-icon [img]="Clock" [size]="19" />Detected At</dt><dd>{{ trigger.detected }}</dd>
+                <dt><lucide-icon [img]="Bell" [size]="19" />Source</dt><dd>{{ trigger.source }}</dd>
+              </dl>
+            </div>
+          </div>
+        </section>
+      </div>
+
+      <div class="row" style="grid-template-columns: 0.9fr 1.2fr">
+        <ng-container [ngTemplateOutlet]="responseCard" />
+
+        <!-- Emergency Action Plan + Escalation Matrix -->
+        <section class="card plan-esc">
+          <div class="plan">
+            <div class="card-head"><h2 class="card-title"><lucide-icon [img]="ListChecks" [size]="20" />Emergency Action Plan</h2><span class="muted">{{ planStats().done }}/{{ planStats().total }}</span></div>
+            <ul class="checks mt-checks">
+              @for (p of plan(); track p.id) {
+                <li (click)="togglePlan(p)" (keydown.enter)="togglePlan(p)" (keydown.space)="togglePlan(p); $event.preventDefault()" tabindex="0" role="checkbox" [attr.aria-checked]="p.done">
+                  @if (p.done) { <lucide-icon class="tick" [img]="CircleCheck" [size]="18" /> } @else { <span class="box"></span> }
+                  {{ p.text }}
+                </li>
+              }
+            </ul>
+          </div>
+          <div class="esc">
+            <div class="card-head"><h2 class="card-title"><lucide-icon [img]="Network" [size]="20" />Escalation Matrix</h2></div>
+            <table class="tbl tbl-compact">
+              <thead><tr><th>Level</th><th>Role</th><th class="num">Response Time</th></tr></thead>
+              <tbody>
+                @for (e of escalation(); track e.level) {
+                  <tr><td class="t-accent strong">{{ e.level }}</td><td>{{ e.role }}</td><td class="num">≤ {{ e.responseMins }} min</td></tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        </section>
+      </div>
+
+      <div class="row" style="grid-template-columns: 0.9fr 1.2fr">
+        <!-- SLA & Outcome -->
+        <section class="card mt-card">
+          <div class="card-head"><h2 class="card-title"><lucide-icon [img]="Target" [size]="20" />SLA &amp; Outcome</h2></div>
+          <div class="mt-body tiles" style="--tiles: 4">
+            <div class="tile"><span class="tile-label">SLA Target</span><span class="tile-box"><lucide-icon class="t-accent" [img]="Clock" [size]="18" />{{ form().responseTarget }} min</span></div>
+            <div class="tile">
+              <span class="tile-label">Actual Response</span>
+              <span class="tile-box" [class.good]="slaStatus() === 'Met'" [class.bad]="slaStatus() === 'Breached'"><lucide-icon [img]="Clock" [size]="18" />{{ actualResponse() === null ? 'Pending' : durLabel(actualResponse()!) }}</span>
+            </div>
+            <div class="tile"><span class="tile-label">Resolution Time</span><span class="tile-box"><lucide-icon class="t-accent" [img]="Clock" [size]="18" />{{ durLabel(resolutionMins()) }}</span></div>
+            <div class="tile">
+              <span class="tile-label">SLA Status</span>
+              <span class="tile-box" [class.good]="slaStatus() === 'Met'" [class.bad]="slaStatus() === 'Breached'" [class.warn]="slaStatus() === 'Pending'">
+                <lucide-icon [img]="slaStatus() === 'Met' ? CircleCheck : CircleAlert" [size]="18" />{{ slaStatus() }}
+              </span>
+            </div>
+          </div>
+        </section>
+
+        <!-- Work Order Timeline -->
+        <section class="card mt-card">
+          <div class="card-head"><h2 class="card-title"><lucide-icon [img]="CalendarDays" [size]="20" />Work Order Timeline</h2></div>
+          <div class="mt-body"><mk-timeline [steps]="timeline()" /></div>
+        </section>
+      </div>
+    }
+
+    @case ('Response & Escalation') {
+      <div class="row" style="grid-template-columns: 1fr 1fr">
+        <ng-container [ngTemplateOutlet]="responseCard" />
+        <mk-card title="Escalation Matrix" [icon]="Network">
+          <div class="table-scroll">
+            <table class="tbl">
+              <thead><tr><th>Level</th><th>Role</th><th>Contact</th><th class="num">Response Time</th><th>Notified</th><th></th></tr></thead>
+              <tbody>
+                @for (e of escalation(); track e.level) {
+                  <tr>
+                    <td class="t-accent strong">{{ e.level }}</td><td>{{ e.role }}</td><td>{{ e.name }}</td><td class="num">≤ {{ e.responseMins }} min</td>
+                    <td>@if (e.notified) { <span class="status status--green">{{ e.notified }}</span> } @else { <span class="status status--grey">Not yet</span> }</td>
+                    <td class="right"><button type="button" class="btn btn-accent-outline btn-sm" (click)="notify(e)"><lucide-icon [img]="Bell" [size]="14" />Notify</button></td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        </mk-card>
+      </div>
+    }
+
+    @case ('Resources & Spares') {
+      <mk-card title="Resources & Spares" [icon]="Package">
+        <div class="table-scroll">
+          <table class="tbl">
+            <thead><tr><th>Type</th><th>Name / Part</th><th class="num">Qty</th><th>Status</th><th></th></tr></thead>
+            <tbody>
+              @for (r of resources(); track r.id) {
+                <tr>
+                  <td><span class="inline nowrap"><lucide-icon class="t-accent" [img]="r.type === 'Technician' ? User : r.type === 'Tool' ? Wrench : Package" [size]="16" />{{ r.type }}</span></td>
+                  <td>{{ r.name }}</td><td class="num">{{ r.qty }}</td>
+                  <td><span class="pill" [class]="'pill pill--' + resTone(r.status)">{{ r.status }}</span></td>
+                  <td class="right"><button type="button" class="icon-btn" aria-label="Remove" (click)="removeResource(r)"><lucide-icon [img]="Trash2" [size]="15" /></button></td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+        <div class="mt-add">
+          <select class="control" style="max-width:150px" [(ngModel)]="newRes.type" aria-label="Type">
+            @for (t of resourceTypes; track t) { <option [value]="t">{{ t }}</option> }
+          </select>
+          <input class="control grow" placeholder="Name / part *" [(ngModel)]="newRes.name" [class.invalid]="resError()" />
+          <input class="control" style="max-width:80px" type="number" min="1" [(ngModel)]="newRes.qty" aria-label="Quantity" />
+          <button type="button" class="btn btn-primary btn-sm" (click)="addResource()"><lucide-icon [img]="Plus" [size]="15" />Add</button>
+        </div>
+        @if (resError()) { <span class="field-error">Enter a name and a quantity of at least 1.</span> }
+      </mk-card>
+    }
+
+    @case ('Communication') {
+      <div class="row" style="grid-template-columns: 1fr 1.4fr">
+        <mk-card title="New Message" [icon]="Send">
+          <div class="mt-grid" style="grid-template-columns: 1fr 1fr">
+            <label class="field">
+              <span class="field-label">To</span>
+              <select class="control" [(ngModel)]="msg.to">
+                <option [value]="form().team">{{ form().team }}</option>
+                @for (e of escalation(); track e.level) { <option [value]="e.name + ' (' + e.level + ')'">{{ e.name }} ({{ e.level }})</option> }
+                <option value="Control Room">Control Room</option>
+              </select>
+            </label>
+            <label class="field">
+              <span class="field-label">Channel</span>
+              <select class="control" [(ngModel)]="msg.channel">
+                @for (c of channels; track c) { <option [value]="c">{{ c }}</option> }
+              </select>
+            </label>
+            <label class="field span-all">
+              <span class="field-label">Message <span class="req">*</span></span>
+              <textarea class="control" rows="4" [(ngModel)]="msg.text" [class.invalid]="msgError()"></textarea>
+              @if (msgError()) { <span class="field-error">Write a message.</span> }
+            </label>
+          </div>
+          <div class="right" style="margin-top:12px"><button type="button" class="btn btn-primary" (click)="send()"><lucide-icon [img]="Send" [size]="16" />Send</button></div>
+        </mk-card>
+        <mk-card title="Communication Log" [icon]="MessageSquare" [note]="'· ' + messages().length + ' messages'">
+          <ul class="msgs">
+            @for (m of messages(); track $index) {
+              <li>
+                <div class="between"><span class="strong">{{ m.from }} → {{ m.to }}</span><span class="muted">{{ m.at }} · <span class="status status--purple">{{ m.channel }}</span></span></div>
+                <p>{{ m.text }}</p>
+              </li>
+            }
+          </ul>
+        </mk-card>
+      </div>
+    }
+
+    @case ('Closure') {
+      <div class="row" style="grid-template-columns: 1.3fr 1fr">
+        <mk-card title="Incident Closure" [icon]="CircleCheck">
+          <div class="mt-grid" style="grid-template-columns: 1fr">
+            <label class="field">
+              <span class="field-label">Incident Summary <span class="req">*</span></span>
+              <textarea class="control" rows="3" [class.invalid]="closeTried() && closeErrors().summary" [ngModel]="form().summary" (ngModelChange)="patch('summary', $event)" placeholder="e.g. Condenser fan motor failure caused overheating; motor replaced"></textarea>
+              @if (closeTried() && closeErrors().summary) { <span class="field-error">Summary is required.</span> }
+            </label>
+            <label class="field">
+              <span class="field-label">Corrective Recommendation <span class="req">*</span></span>
+              <textarea class="control" rows="3" [class.invalid]="closeTried() && closeErrors().recommendation" [ngModel]="form().recommendation" (ngModelChange)="patch('recommendation', $event)" placeholder="e.g. Add fan motor vibration monitoring to the PM plan"></textarea>
+              @if (closeTried() && closeErrors().recommendation) { <span class="field-error">Recommendation is required.</span> }
+            </label>
+          </div>
+          @if (closeTried() && closeErrors().plan) { <p class="field-error">All action plan items must be completed before closing.</p> }
+          <div class="right" style="margin-top:12px">
+            <button type="button" class="btn btn-primary" [disabled]="form().status === 'Closed'" (click)="closeEmergency()"><lucide-icon [img]="CircleCheck" [size]="16" />Close Emergency</button>
+          </div>
+        </mk-card>
+        <mk-card title="Outcome" [icon]="Target">
+          <dl class="kvs">
+            <dt>Status</dt><dd>{{ form().status }}</dd>
+            <dt>Action Plan</dt><dd>{{ planStats().done }}/{{ planStats().total }} ({{ planStats().pct }}%)</dd>
+            <dt>Response SLA</dt><dd>{{ form().responseTarget }} min → <span [class.t-good]="slaStatus() === 'Met'" [class.t-bad]="slaStatus() === 'Breached'" class="strong">{{ slaStatus() }}</span></dd>
+            <dt>Actual Response</dt><dd>{{ actualResponse() === null ? 'Pending' : durLabel(actualResponse()!) }}</dd>
+            <dt>Resolution Time</dt><dd>{{ durLabel(resolutionMins()) }}</dd>
+          </dl>
+          <div class="bar bar--green" style="margin-top:14px"><span [style.width.%]="planStats().pct"></span></div>
+        </mk-card>
+      </div>
+    }
+
+    @case ('History') {
+      <mk-card title="History" [icon]="Clock" note="· newest first">
+        <mt-history [items]="history()" />
+      </mk-card>
+    }
+  }
+</div>
+<mk-toast />

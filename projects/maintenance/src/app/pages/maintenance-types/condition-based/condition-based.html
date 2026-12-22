@@ -1,0 +1,315 @@
+<div class="mk">
+  <mk-page-head [crumbs]="crumbs" title="Condition-Based Maintenance" subtitle="Trigger maintenance activities based on real-time asset condition or predefined thresholds from IoT and sensor data." [icon]="icons.Activity">
+    <button class="btn btn-primary" type="button" (click)="save()"><lucide-icon [img]="icons.Save" [size]="17" />Save</button>
+    <button class="btn btn-accent-outline" type="button" (click)="addRule()"><lucide-icon [img]="icons.Plus" [size]="17" />Add Rule</button>
+    <button class="btn btn-accent-outline" type="button" (click)="openWoRule()"><lucide-icon [img]="icons.Settings" [size]="17" />Create Work Order Rule</button>
+    <span class="export">
+      <button class="btn btn-accent-outline" type="button" aria-haspopup="menu" [attr.aria-expanded]="exportOpen()" (click)="exportOpen.set(!exportOpen())">
+        <lucide-icon [img]="icons.Download" [size]="17" />Export<lucide-icon [img]="exportOpen() ? icons.ChevronUp : icons.ChevronDown" [size]="15" />
+      </button>
+      @if (exportOpen()) {
+        <div class="menu" role="menu">
+          <button type="button" role="menuitem" (click)="exportRules()">Condition Rules (CSV)</button>
+          <button type="button" role="menuitem" (click)="exportReadings()">Live Readings (CSV)</button>
+        </div>
+      }
+    </span>
+  </mk-page-head>
+
+  <nav class="utabs" role="tablist">
+    @for (t of tabs; track t.id) {
+      <button class="utab" type="button" role="tab" [class.active]="tab() === t.id" [attr.aria-selected]="tab() === t.id" (click)="tab.set(t.id)">{{ t.label }}</button>
+    }
+  </nav>
+
+  @switch (tab()) {
+    @case ('general') {
+      <div class="row" style="grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr)">
+        <mnt-type-basic-info [form]="form" [submitted]="submitted()" />
+
+        <!-- Linked Asset & Condition Summary -->
+        <section class="card">
+          <div class="card-head"><h2 class="card-title"><lucide-icon [img]="icons.Box" [size]="20" />Linked Asset &amp; Condition Summary</h2></div>
+          <div class="summary">
+            <span class="thumb thumb--lg thumb--blue"><lucide-icon [img]="icons.Snowflake" [size]="54" /></span>
+            <div class="asset-info">
+              <span class="field-label">Asset</span>
+              <span class="asset-name">{{ asset.id }} – {{ asset.name }}</span>
+              <dl class="kvs">
+                <dt>Location</dt><dd>{{ asset.location }}</dd>
+                <dt>Asset Type</dt><dd>{{ asset.type }}</dd>
+                <dt>Criticality</dt><dd><span class="pill" [class]="'pill pill--' + toneOf(asset.criticality)">{{ asset.criticality }}</span></dd>
+              </dl>
+            </div>
+            <div class="monitored">
+              <h3><lucide-icon [img]="icons.Radio" [size]="17" />Monitored Conditions (IoT/BMS)</h3>
+              <ul>
+                @for (p of params; track p.key) {
+                  <li [class.bad]="isBreached(p.key)" [title]="liveText(p.key)">
+                    <lucide-icon [img]="isBreached(p.key) ? icons.TriangleAlert : icons.CircleCheck" [size]="17" />{{ p.label }}
+                  </li>
+                }
+              </ul>
+            </div>
+          </div>
+        </section>
+      </div>
+
+      <div class="row" style="grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr)">
+        <!-- Condition Rules -->
+        <section class="card">
+          <div class="card-head">
+            <h2 class="card-title"><lucide-icon [img]="icons.Target" [size]="20" />Condition Rules <small>(Triggers)</small></h2>
+            <button class="btn btn-accent-outline btn-sm" type="button" (click)="addRule()"><lucide-icon [img]="icons.Plus" [size]="15" />Add Rule</button>
+          </div>
+          <ng-container *ngTemplateOutlet="rulesTable; context: { $implicit: ruleRows() }" />
+          @if (submitted() && !rules().length) { <span class="field-error">Add at least one condition rule</span> }
+        </section>
+
+        <!-- Real-Time Condition -->
+        <section class="card">
+          <div class="card-head">
+            <h2 class="card-title"><lucide-icon [img]="icons.Activity" [size]="20" />Real-Time Condition <small>({{ asset.id }})</small></h2>
+            <button class="btn btn-outline btn-sm" type="button" (click)="refresh()" [title]="'Last updated ' + lastUpdated()"><lucide-icon [img]="icons.RefreshCw" [size]="14" />Refresh</button>
+          </div>
+          <div class="rt-tiles">
+            @for (t of tiles(); track t.key) {
+              <div class="rt-tile" [class.bad]="t.bad">
+                <lucide-icon [img]="tileIcons[t.key]!" [size]="30" />
+                <div><strong>{{ num(t.value, t.param.decimals) }} {{ t.param.unit }}</strong><span>{{ t.caption }}</span></div>
+              </div>
+            }
+          </div>
+          <div class="note" [class.note--good]="!breaches().length" [class.note--bad]="breaches().length" role="status">
+            <lucide-icon [img]="breaches().length ? icons.TriangleAlert : icons.CircleCheck" [size]="18" />{{ statusText() }}
+          </div>
+          <span class="muted updated">Last updated {{ lastUpdated() }}</span>
+        </section>
+      </div>
+
+      <div class="row" style="grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr)">
+        <!-- Condition Trend -->
+        <section class="card">
+          <div class="card-head"><h2 class="card-title"><lucide-icon [img]="icons.Activity" [size]="20" />Condition Trend – Outlet Water Temperature</h2></div>
+          <div class="trend">
+            <ra-cartesian-chart [labels]="trendLabels" [series]="trendSeries()" [min]="4" [max]="trendMax()" [height]="200" yTitle="Temperature (°C)" [legend]="false" ariaLabel="Outlet water temperature trend" />
+            <ul class="side-legend">
+              @for (s of trendSeries(); track s.name) { <li><i [class.dashed]="s.dashed" [style.background]="s.dashed ? null : s.color" [style.border-color]="s.color"></i>{{ s.name }}</li> }
+            </ul>
+          </div>
+        </section>
+
+        <!-- Outcome & Automation -->
+        <section class="card">
+          <div class="card-head"><h2 class="card-title"><lucide-icon [img]="icons.Settings" [size]="20" />Outcome &amp; Automation</h2></div>
+          <mk-insights [items]="outcomes" />
+        </section>
+      </div>
+    }
+
+    @case ('rules') {
+      <section class="card">
+        <div class="card-head">
+          <h2 class="card-title"><lucide-icon [img]="icons.Target" [size]="20" />Condition Rules ({{ rules().length }})</h2>
+          <button class="btn btn-accent-outline btn-sm" type="button" (click)="addRule()"><lucide-icon [img]="icons.Plus" [size]="15" />Add Rule</button>
+        </div>
+        <div class="toolbar">
+          <label class="search"><lucide-icon [img]="icons.Search" [size]="16" /><input placeholder="Search parameter, condition or action" [ngModel]="ruleSearch()" (ngModelChange)="ruleSearch.set($event)" /></label>
+          <select class="select-sm" aria-label="Severity" [ngModel]="severityFilter()" (ngModelChange)="severityFilter.set($event)">
+            <option value="">All Severities</option>
+            @for (s of severities; track s) { <option [value]="s">{{ s }}</option> }
+          </select>
+        </div>
+        <ng-container *ngTemplateOutlet="rulesTable; context: { $implicit: filteredRules() }" />
+      </section>
+    }
+
+    @case ('monitoring') {
+      <section class="card">
+        <div class="card-head">
+          <h2 class="card-title"><lucide-icon [img]="icons.Radio" [size]="20" />Monitoring <small>({{ asset.id }} · updated {{ lastUpdated() }})</small></h2>
+          <button class="btn btn-outline btn-sm" type="button" (click)="refresh()"><lucide-icon [img]="icons.RefreshCw" [size]="14" />Refresh</button>
+        </div>
+        <div class="table-scroll">
+          <table class="tbl tbl-compact">
+            <thead><tr><th>Parameter</th><th class="num">Live Value</th><th>Rule Thresholds</th><th>Status</th></tr></thead>
+            <tbody>
+              @for (p of params; track p.key) {
+                <tr>
+                  <td>{{ p.label }}</td>
+                  <td class="num strong">{{ liveText(p.key) }}</td>
+                  <td>{{ rulesFor(p.key) }}</td>
+                  <td><span class="status" [class]="'status status--' + (isBreached(p.key) ? 'red' : 'green')">{{ isBreached(p.key) ? 'Breached' : 'Normal' }}</span></td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      </section>
+    }
+
+    @case ('automation') {
+      <section class="card">
+        <div class="card-head">
+          <h2 class="card-title"><lucide-icon [img]="icons.Workflow" [size]="20" />Work Order Rules ({{ woRules().length }})</h2>
+          <button class="btn btn-accent-outline btn-sm" type="button" (click)="openWoRule()"><lucide-icon [img]="icons.Plus" [size]="15" />Create Work Order Rule</button>
+        </div>
+        <div class="table-scroll">
+          <table class="tbl tbl-compact">
+            <thead><tr><th>Rule</th><th>When Severity</th><th>WO Priority</th><th>Assign To</th><th>Auto-Escalate</th><th></th></tr></thead>
+            <tbody>
+              @for (r of woRules(); track $index; let i = $index) {
+                <tr>
+                  <td class="strong">{{ r.name }}</td>
+                  <td><span class="pill" [class]="'pill pill--' + toneOf(r.severity)">{{ r.severity }}</span></td>
+                  <td>{{ r.priority }}</td>
+                  <td>{{ r.team }}</td>
+                  <td><label class="switch"><input type="checkbox" [checked]="r.escalate" (change)="toggleEscalate(i)" [attr.aria-label]="'Auto-escalate ' + r.name" /><span class="track"></span></label></td>
+                  <td><button class="icon-btn" type="button" aria-label="Delete work order rule" (click)="deleteWoRule(i)"><lucide-icon [img]="icons.Trash2" [size]="15" /></button></td>
+                </tr>
+              } @empty {
+                <tr><td colspan="6" class="empty">No work order rules. Breaches will only notify.</td></tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      </section>
+    }
+
+    @case ('linked') {
+      <section class="card">
+        <div class="card-head"><h2 class="card-title"><lucide-icon [img]="icons.Box" [size]="20" />Linked Assets ({{ linked().length }})</h2></div>
+        <div class="table-scroll">
+          <table class="tbl tbl-compact">
+            <thead><tr><th>Asset ID</th><th>Asset Name</th><th>Location</th><th>Type</th><th>Criticality</th><th>Monitoring</th></tr></thead>
+            <tbody>
+              @for (a of linked(); track a.id; let i = $index) {
+                <tr>
+                  <td><span class="link">{{ a.id }}</span></td><td>{{ a.name }}</td><td>{{ a.location }}</td><td>{{ a.type }}</td>
+                  <td><span class="pill" [class]="'pill pill--' + toneOf(a.criticality)">{{ a.criticality }}</span></td>
+                  <td><label class="switch"><input type="checkbox" [checked]="a.status === 'Monitoring'" (change)="toggleLinked(i)" [attr.aria-label]="'Monitor ' + a.id" /><span class="track"></span>{{ a.status }}</label></td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      </section>
+    }
+
+    @case ('history') {
+      <section class="card">
+        <div class="card-head"><h2 class="card-title"><lucide-icon [img]="icons.History" [size]="20" />History</h2></div>
+        <ul class="vtl">
+          @for (h of history(); track $index) {
+            <li class="done">
+              <span class="vtl-dot"><lucide-icon [img]="icons.CircleCheck" [size]="14" /></span>
+              <div><strong>{{ h.title }}</strong><span class="cell-sub">{{ h.detail }}</span><span class="cell-sub">{{ h.date }} · {{ h.by }}</span></div>
+            </li>
+          }
+        </ul>
+      </section>
+    }
+  }
+</div>
+
+<!-- Rules table shared by the General and Condition Rules tabs; rows are { rule, index } -->
+<ng-template #rulesTable let-rows>
+  <div class="table-scroll">
+    <table class="tbl tbl-compact rules">
+      <thead><tr><th style="width: 34px">#</th><th>Parameter</th><th>Condition (Trigger)</th><th>Severity</th><th>Action</th><th style="width: 74px"></th></tr></thead>
+      <tbody>
+        @for (row of asRows(rows); track row.rule.id) {
+          <tr [class.breached]="isRuleBreached(row.rule)">
+            <td>{{ row.index + 1 }}</td>
+            <td class="strong">{{ paramName(row.rule.param) }}</td>
+            <td class="nowrap">{{ conditionText(row.rule) }}</td>
+            <td><span class="pill" [class]="'pill pill--' + (row.rule.severity === 'Medium' ? 'amber' : row.rule.severity === 'Low' ? 'green' : 'red')">{{ row.rule.severity }}</span></td>
+            <td>{{ row.rule.action }}</td>
+            <td class="nowrap">
+              <button class="icon-btn" type="button" [attr.aria-label]="'Edit rule ' + (row.index + 1)" (click)="editRule(row.rule)"><lucide-icon [img]="icons.Pencil" [size]="15" /></button>
+              <button class="icon-btn" type="button" [attr.aria-label]="'Delete rule ' + (row.index + 1)" (click)="deleteRule(row.rule)"><lucide-icon [img]="icons.Trash2" [size]="15" /></button>
+            </td>
+          </tr>
+        } @empty {
+          <tr><td colspan="6" class="empty">No rules match.</td></tr>
+        }
+      </tbody>
+    </table>
+  </div>
+</ng-template>
+
+@if (drawer(); as kind) {
+  <div class="backdrop" (click)="drawer.set(null)"></div>
+  <aside class="drawer" role="dialog" aria-modal="true" [attr.aria-label]="kind === 'rule' ? 'Condition rule' : 'Work order rule'">
+    <div class="drawer-head">
+      <h2 class="grow">{{ kind === 'wo' ? 'Create Work Order Rule' : editingId() === null ? 'Add Rule' : 'Edit Rule' }}</h2>
+      <button class="icon-btn" type="button" aria-label="Close" (click)="drawer.set(null)"><lucide-icon [img]="icons.X" [size]="18" /></button>
+    </div>
+    <div class="drawer-body">
+      @if (kind === 'rule') {
+        <div class="form-grid">
+          <label class="field span-2">
+            <span class="field-label">Parameter <span class="req">*</span></span>
+            <select class="control" [(ngModel)]="ruleDraft.param">@for (p of params; track p.key) { <option [value]="p.key">{{ p.ruleLabel }}</option> }</select>
+          </label>
+          <label class="field">
+            <span class="field-label">Operator</span>
+            <select class="control" [(ngModel)]="ruleDraft.op"><option value=">">Greater than (&gt;)</option><option value="<">Less than (&lt;)</option></select>
+          </label>
+          <label class="field">
+            <span class="field-label">Threshold <span class="req">*</span></span>
+            <span class="input-suffix">
+              <input class="control" type="number" min="0" step="0.1" [class.invalid]="drawerSubmitted() && !(ruleDraft.value > 0)" [(ngModel)]="ruleDraft.value" />
+              <span>{{ ruleUnit(ruleDraft.param) }}</span>
+            </span>
+            @if (drawerSubmitted() && !(ruleDraft.value > 0)) { <span class="field-error">Enter a threshold above 0</span> }
+          </label>
+          <label class="field">
+            <span class="field-label">Sustained For</span>
+            <span class="input-suffix"><input class="control" type="number" min="0" [(ngModel)]="ruleDraft.duration" /><span>min</span></span>
+            <span class="field-hint">0 = trigger immediately</span>
+          </label>
+          <label class="field">
+            <span class="field-label">Severity</span>
+            <select class="control" [(ngModel)]="ruleDraft.severity">@for (s of severities; track s) { <option [value]="s">{{ s }}</option> }</select>
+          </label>
+          <label class="field span-2">
+            <span class="field-label">Action</span>
+            <select class="control" [(ngModel)]="ruleDraft.action">@for (a of ruleActions; track a) { <option [value]="a">{{ a }}</option> }</select>
+          </label>
+        </div>
+        <div class="note"><lucide-icon [img]="icons.Info" [size]="18" />Current reading: {{ liveText(ruleDraft.param) }}</div>
+      } @else {
+        <div class="form-grid">
+          <label class="field span-2">
+            <span class="field-label">Rule Name <span class="req">*</span></span>
+            <input class="control" placeholder="e.g. Critical breach – escalate" [class.invalid]="drawerSubmitted() && !woDraft.name.trim()" [(ngModel)]="woDraft.name" />
+            @if (drawerSubmitted() && !woDraft.name.trim()) { <span class="field-error">Rule name is required</span> }
+          </label>
+          <label class="field">
+            <span class="field-label">When Severity Is</span>
+            <select class="control" [(ngModel)]="woDraft.severity">@for (s of severities; track s) { <option [value]="s">{{ s }}</option> }</select>
+          </label>
+          <label class="field">
+            <span class="field-label">Work Order Priority</span>
+            <select class="control" [(ngModel)]="woDraft.priority">@for (p of woPriorities; track p) { <option [value]="p">{{ p }}</option> }</select>
+          </label>
+          <label class="field">
+            <span class="field-label">Assign To</span>
+            <select class="control" [(ngModel)]="woDraft.team">@for (t of teams; track t) { <option [value]="t">{{ t }}</option> }</select>
+          </label>
+          <div class="field">
+            <span class="field-label">Auto-Escalate</span>
+            <label class="switch"><input type="checkbox" [(ngModel)]="woDraft.escalate" /><span class="track"></span>{{ woDraft.escalate ? 'Yes' : 'No' }}</label>
+          </div>
+        </div>
+      }
+    </div>
+    <div class="drawer-foot">
+      <button class="btn btn-outline" type="button" (click)="drawer.set(null)">Cancel</button>
+      <button class="btn btn-primary" type="button" (click)="kind === 'rule' ? saveRule() : saveWoRule()">{{ kind === 'wo' ? 'Create Rule' : editingId() === null ? 'Add Rule' : 'Save Rule' }}</button>
+    </div>
+  </aside>
+}
+
+<mk-toast />

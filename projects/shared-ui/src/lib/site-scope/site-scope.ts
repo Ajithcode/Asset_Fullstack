@@ -1,10 +1,11 @@
 import { Injectable, WritableSignal, computed, signal } from '@angular/core';
+import { SAMPLE_SITES } from '../sample-data/sample-data';
 
 /**
  * App-wide site scope: the Site selector in the header. When a site is chosen, every module shows only that site's
  * data (lists, KPIs, charts, maps); "All Sites" shows everything.
  *
- * The modules' data use different names for the same place ("Dubai HQ", "SITE-DXB-01", "Building A" ...), so each
+ * The modules' data may name the same place differently (name, code, city, building), so each
  * common site lists the names that belong to it. Use siteIdOf() / SiteScopeService.matches() to test a record.
  */
 
@@ -18,54 +19,21 @@ export interface SiteScopeOption {
 
 export const ALL_SITES = 'all';
 
-export const SITE_SCOPES: SiteScopeOption[] = [
-  {
-    id: 'head-office',
-    name: 'Head Office',
-    city: 'Dubai',
-    aliases: ['head office', 'dubai hq', 'hq', 'dubai head office', 'building a', 'building b', 'building c', 'data center', 'dc-01', 'dubai branch', 'site a', 'site-chn-01', 'london office', 'main office', 'doha office', 'dubai office', 'data centre', 'main building', 'block a', 'block b', 'office tower', 'training room', 'finance dept'],
-  },
-  {
-    id: 'dubai-plant',
-    name: 'Dubai Plant',
-    city: 'Dubai',
-    aliases: ['dubai plant', 'main plant', 'plant a', 'plant b', 'dubai facility', 'workshop', 'site-blr-01', 'airport', 'dubai factory', 'metal park', 'riverside industrial campus', 'riverside', 'field operations'],
-  },
-  {
-    id: 'main-substation',
-    name: 'Main Substation',
-    city: 'Dubai',
-    aliases: ['main substation', 'substation', 'hospital'],
-  },
-  {
-    id: 'warehouse',
-    name: 'Warehouse',
-    city: 'Jebel Ali',
-    aliases: ['warehouse', 'jebel ali warehouse', 'jebel ali', 'yard', 'site b', 'site-dxb-01', 'dxb', 'jebel ali logistics hub', 'central warehouse', 'transport yard'],
-  },
-  {
-    id: 'abu-dhabi-dc',
-    name: 'Abu Dhabi DC',
-    city: 'Abu Dhabi',
-    aliases: ['abu dhabi dc', 'abu dhabi plant', 'abu dhabi office', 'abu dhabi branch', 'abu dhabi', 'al ain site', 'al ain depot', 'al ain', 'site-hyd-01', 'riyadh office', 'riyadh plant', 'riyadh'],
-  },
-  {
-    id: 'sharjah-warehouse',
-    name: 'Sharjah Warehouse',
-    city: 'Sharjah',
-    aliases: ['sharjah warehouse', 'sharjah facility', 'sharjah depot', 'sharjah', 'ras al khaimah facility', 'ras al khaimah', 'site-pun-01'],
-  },
-];
+export const SITE_SCOPES: SiteScopeOption[] = SAMPLE_SITES.map((s) => ({
+  id: s.id,
+  name: s.name,
+  city: s.city,
+  aliases: [s.code.toLowerCase(), s.city.toLowerCase(), s.building.toLowerCase()],
+}));
 
-/** Every alias with its site, longest first, so "Sharjah Warehouse" wins over "Warehouse". */
+/** Every alias with its site, longest first, so the longest name wins. */
 const ALIASES: { alias: string; id: string }[] = SITE_SCOPES.flatMap((s) => [s.name.toLowerCase(), ...s.aliases].map((alias) => ({ alias, id: s.id }))).sort(
   (a, b) => b.alias.length - a.alias.length
 );
 const cache = new Map<string, string | null>();
 
 /**
- * The common site a site name, code or location text belongs to ("Dubai HQ" -> head-office,
- * "Sharjah Warehouse - Bay 3" -> sharjah-warehouse), or null when it names none of them.
+ * The common site a site name, code or location text belongs to ("Riverside Plant - Zone A" -> site-01), or null when it names none of them.
  */
 export function siteIdOf(text: string | null | undefined): string | null {
   const t = (text ?? '').trim().toLowerCase();

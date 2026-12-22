@@ -1,4 +1,4 @@
-import { HttpClient } from '@angular/common/http';
+import { HttpClient, HttpParams } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 import { Observable, catchError, forkJoin, map, of, switchMap } from 'rxjs';
 import { AssetRecord, AuthService, environment } from 'shared-ui';
@@ -23,6 +23,27 @@ export interface LocationEventDto {
   details: string | null;
   createdBy: string | null;
   createdAt: string | null;
+}
+
+/** GET /api/tag-ids/zone-visits row (ZoneVisitItem): one stay of a tag / asset in a zone; exitedAt null = still there (current). */
+export interface ZoneVisitDto {
+  visitId: string;
+  assetRegistrationId: string | null;
+  assetCode: string | null;
+  assetName: string | null;
+  tagId: string;
+  zoneId: string | null;
+  zoneName: string | null;
+  fromZoneName: string | null;
+  enteredAt: string;
+  exitedAt: string | null;
+  isCurrent: boolean;
+  durationSec: number;
+}
+
+interface ZoneVisitPageDto {
+  totalPages: number;
+  items: ZoneVisitDto[];
 }
 
 export type MovementType = 'In' | 'Out' | 'Move';
@@ -83,6 +104,38 @@ export function toMovements(events: LocationEventDto[]): ApiMovement[] {
     });
 }
 
+/** "1h 5m" style duration from minutes. */
+export function fmtMinutes(minutes: number): string {
+  const m = Math.max(0, Math.round(minutes));
+  const d = Math.floor(m / 1440);
+  const h = Math.floor((m % 1440) / 60);
+  return d ? `${d}d ${h}h ${m % 60}m` : h ? `${h}h ${m % 60}m` : `${m}m`;
+}
+
+/**
+ * Zone visits (ZoneVisit, written by the location resolver) as location events: "Entered Zone" at the visit start,
+ * "Departed Zone" at its end (none for the current visit), both with the time spent in the zone.
+ */
+export function visitsToEvents(rows: ZoneVisitDto[], assetKey: (v: ZoneVisitDto) => string, assetName: (v: ZoneVisitDto) => string): LocationEventDto[] {
+  const out: LocationEventDto[] = [];
+  for (const v of rows) {
+    const zone = v.zoneName || v.zoneId || 'Unknown location';
+    const spent = fmtMinutes(v.durationSec / 60);
+    const base = { assetId: assetKey(v), assetName: assetName(v), zoneName: zone, createdBy: 'System', createdAt: null };
+    out.push({
+      ...base, id: `${v.visitId}-in`, eventId: `${v.visitId}-in`, eventTime: v.enteredAt,
+      eventType: 'Entered Zone', details: v.isCurrent ? `Current location, ${spent} so far (BLE)` : `Time spent in zone ${spent} (BLE)`,
+    });
+    if (v.exitedAt) {
+      out.push({
+        ...base, id: `${v.visitId}-out`, eventId: `${v.visitId}-out`, eventTime: v.exitedAt,
+        eventType: 'Departed Zone', details: `Left after ${spent} (BLE)`,
+      });
+    }
+  }
+  return out;
+}
+
 @Injectable({ providedIn: 'root' })
 export class LocationHistoryService {
   private readonly http = inject(HttpClient);
@@ -103,7 +156,18 @@ export class LocationHistoryService {
       // the history still shows without the registration
       catchError(() => of(null)),
     );
-    const events$ = this.http.get<LocationEventDto[]>(`${TRACKING_API}location-events`);
+    const manual$ = this.http.get<LocationEventDto[]>(`${TRACKING_API}location-events`).pipe(catchError(() => of([] as LocationEventDto[])));
+    // resolved zone visits of the asset's tags, last 31 days
+    const resolved$ = reg$.pipe(
+      switchMap((reg) =>
+        reg
+          ? this.fetchVisits(new Date(Date.now() - 31 * 86_400_000 + 60_000), new Date(), reg.item.assetRegistrationId).pipe(
+              map((rows) => visitsToEvents(rows, () => asset.tag, () => asset.name)),
+            )
+          : of([] as LocationEventDto[]),
+      ),
+    );
+    const events$ = forkJoin({ manual: manual$, resolved: resolved$ }).pipe(map((r) => [...r.manual, ...r.resolved]));
     return forkJoin({ reg: reg$, events: events$ }).pipe(
       map(({ reg, events }) => {
         const tag = asset.tag.toUpperCase();
@@ -119,13 +183,44 @@ export class LocationHistoryService {
     );
   }
 
-  /** Overview: every location event (Tracking service) and the registered assets (Asset API) they refer to. */
-  overview(): Observable<{ assets: AssetListItemDto[]; events: LocationEventDto[] }> {
+  /** Zone visits (newest first) of all assets, or of one, between from and to (the API allows 31 days), all pages. */
+  private fetchVisits(from: Date, to: Date, assetId?: string): Observable<ZoneVisitDto[]> {
+    const page = (n: number): Observable<ZoneVisitPageDto> => {
+      let params = new HttpParams().set('page', n).set('pageSize', 200).set('from', from.toISOString()).set('to', to.toISOString());
+      if (assetId) params = params.set('assetId', assetId);
+      return this.http.get<ZoneVisitPageDto>(`${TRACKING_API}tag-ids/zone-visits`, { params });
+    };
+    return page(1).pipe(
+      switchMap((first) =>
+        first.totalPages > 1
+          ? forkJoin(Array.from({ length: first.totalPages - 1 }, (_, i) => page(i + 2))).pipe(map((rest) => [first, ...rest].flatMap((p) => p.items)))
+          : of(first.items),
+      ),
+      catchError(() => of([] as ZoneVisitDto[])),
+    );
+  }
+
+  /**
+   * Overview: the resolved zone visits of the period (Tracking service, from the worker-resolved zone readings)
+   * plus manually recorded location events, and the registered assets (Asset API) they refer to.
+   */
+  overview(window: { from: Date; to: Date }): Observable<{ assets: AssetListItemDto[]; events: LocationEventDto[] }> {
     return forkJoin({
-      // the events still show without the registry
       assets: this.lookup.list(),
-      events: this.http.get<LocationEventDto[]>(`${TRACKING_API}location-events`),
-    });
+      manual: this.http.get<LocationEventDto[]>(`${TRACKING_API}location-events`).pipe(catchError(() => of([] as LocationEventDto[]))),
+      visits: this.fetchVisits(window.from, window.to),
+    }).pipe(
+      map(({ assets, manual, visits }) => {
+        const byReg = new Map(assets.map((a) => [a.assetRegistrationId, a]));
+        const asset = (v: ZoneVisitDto) => (v.assetRegistrationId ? byReg.get(v.assetRegistrationId) : undefined);
+        const resolved = visitsToEvents(
+          visits.filter((v) => v.assetRegistrationId),
+          (v) => asset(v)?.assetTag || v.tagId || v.assetCode || v.assetRegistrationId || '',
+          (v) => asset(v)?.assetName || v.assetName || v.assetCode || '',
+        );
+        return { assets, events: [...manual, ...resolved] };
+      }),
+    );
   }
 
   /** Records a movement as a location event. */

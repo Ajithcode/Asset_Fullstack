@@ -39,7 +39,7 @@
   right: 0;
   height: 100%;
   aspect-ratio: 1536 / 1024;
-  background: url('/login-bg-img.jpeg') center / cover no-repeat;
+  background: url('/login-bg-img.webp') center / cover no-repeat;
   -webkit-mask-image: linear-gradient(90deg, transparent 0%, #000 16%);
   mask-image: linear-gradient(90deg, transparent 0%, #000 16%);
 }
@@ -105,8 +105,9 @@
   height: 3.24rem;
   border: 0;
   border-radius: 6px;
-  background: linear-gradient(90deg, var(--lg-primary-2), var(--lg-primary));
-  box-shadow: 0 8px 20px rgba(79, 43, 216, 0.28);
+  /* People360 primary gradient (light violet on the left, deeper on the right) */
+  background: linear-gradient(90deg, #9561f2, #6933cc);
+  box-shadow: 0 8px 20px rgba(109, 40, 217, 0.28);
   font: inherit;
   font-size: 0.984rem;
   font-weight: 700;
@@ -147,10 +148,13 @@
 .opt-text strong { font-size: 0.861rem; font-weight: 600; color: var(--lg-ink); }
 .opt-text small { font-size: 0.738rem; color: var(--lg-muted); }
 .opt-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.75rem; margin-bottom: 0.5rem; }
-.opt-pair .opt { gap: 10px; padding: 6px 10px 6px 14px; }
+.opt-pair .opt { gap: 8px; padding: 6px 10px; }
 /* the arrow sits at the right edge, as on the other sign-in options */
 .opt-pair .opt-text { flex: 1; }
-.opt-pair .opt-text strong { font-size: 0.82rem; font-weight: 500; }
+.opt-pair .opt-text strong { font-size: 0.8rem; font-weight: 500; }
+/* the provider name is never cut with an ellipsis: it wraps to a second line when the button is too narrow (long translations) */
+.opt-pair .opt-text strong { overflow: visible; white-space: normal; text-overflow: clip; line-height: 1.2; }
+.opt-pair .brand-ic { width: 24px; height: 24px; }
 .brand-ic { flex: 0 0 auto; width: 28px; height: 28px; }
 
 .other-toggle { display: inline-flex; align-items: center; gap: 8px; margin: 0.625rem 0 0.5rem; padding: 0; border: 0; background: none; font: inherit; font-size: 0.82rem; color: var(--lg-text); cursor: pointer; }

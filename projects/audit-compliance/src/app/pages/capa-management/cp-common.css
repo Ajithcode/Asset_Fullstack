@@ -1,0 +1,174 @@
+/* Shared look of the CAPA (Corrective / Preventive Action) and Inspection Compliance pages */
+
+/* Header actions: outlined purple buttons */
+.head-btn { border-color: var(--mp-accent); color: var(--mp-accent); background: #fff; }
+.head-btn:hover:not(:disabled) { background: var(--mp-accent-soft); }
+
+/* Main tab bar: filled active tab, outlined others */
+.cp-tabs { display: flex; gap: 4px; overflow-x: auto; border-bottom: 2px solid var(--mp-accent); }
+.cp-tab { flex: 0 0 auto; display: inline-flex; align-items: center; gap: 9px; padding: 11px 20px; border: 1px solid var(--mp-border); border-bottom: 0; border-radius: 10px 10px 0 0; background: #fff; font: inherit; font-size: 14px; font-weight: 700; color: var(--mp-accent); cursor: pointer; text-decoration: none; white-space: nowrap; }
+.cp-tab:hover { background: var(--mp-accent-soft); }
+.cp-tab.active { background: var(--mp-accent); border-color: var(--mp-accent); color: #fff; }
+
+/* List on the left, detail panel on the right */
+.cp-main { display: grid; grid-template-columns: minmax(0, 1.72fr) minmax(360px, 1fr); gap: 14px; align-items: start; }
+.cp-main > * { min-width: 0; }
+.cp-panel { display: flex; flex-direction: column; gap: 12px; }
+
+/* Toolbar */
+.cp-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 12px; }
+.cp-toolbar .search { flex: 1 1 240px; }
+.cp-toolbar .search lucide-icon { left: auto; right: 11px; color: var(--mp-accent); }
+.cp-toolbar .search input { padding: 0 34px 0 12px; height: 40px; }
+.cp-filter { height: 40px; min-width: 112px; padding: 0 8px; border: 1px solid var(--mp-control); border-radius: 8px; font: inherit; font-size: 12.5px; font-weight: 600; background: #fff; color: var(--mp-ink); }
+
+/* Table */
+.cp-tbl td { padding: 8px 8px; }
+.cp-tbl th { padding: 10px 8px; }
+.cp-tbl .idx { color: var(--mp-ink); font-weight: 700; width: 18px; }
+.cp-tbl .ref { font-weight: 700; color: var(--mp-ink); white-space: nowrap; }
+.cp-desc { display: flex; align-items: center; gap: 10px; min-width: 170px; max-width: 240px; font-size: 12.5px; line-height: 1.3; }
+.cp-asset { display: flex; flex-direction: column; font-size: 12.5px; line-height: 1.3; }
+.cp-asset strong { color: var(--mp-ink); }
+.cp-row-actions { display: inline-flex; align-items: center; gap: 2px; }
+.cp-row-actions .icon-btn { color: var(--mp-accent); }
+.cp-tbl .menu { min-width: 180px; }
+.cp-tbl tr.selected td { background: #f3eeff; }
+
+/* Pills (extra tones on top of the base ones) */
+.pill { min-width: 0; font-size: 12px; padding: 4px 10px; border-radius: 6px; }
+.pill--teal { background: #ddf7f4; color: #0f766e; border-color: #b4ebe4; }
+.pill--pink { background: #fde7f3; color: #be185d; border-color: #f8c6df; }
+.pill--orange { background: #ffedd5; color: #c2410c; border-color: #fed7aa; }
+.pill--grey { background: #f0eff4; color: var(--mp-muted); border-color: #e2e0ea; }
+.cp-status { gap: 6px; padding: 4px 10px; }
+
+/* Icons standing in for photos */
+.cp-ico { display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto; width: 34px; height: 34px; border-radius: 8px; }
+.cp-ico--red { color: #dc2626; } .cp-ico--grey { color: #4b5563; } .cp-ico--amber { color: #d97706; } .cp-ico--blue { color: #2563eb; }
+.cp-ico--purple { color: #6d28d9; } .cp-ico--teal { color: #0d9488; } .cp-ico--orange { color: #ea580c; } .cp-ico--green { color: #16a34a; } .cp-ico--pink { color: #db2777; }
+.cp-pic { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; min-height: 190px; height: 100%; border-radius: 12px; border: 1px solid var(--mp-border); box-sizing: border-box; }
+.cp-pic--red { background: linear-gradient(150deg, #fff1f1, #fecaca); color: #b91c1c; }
+.cp-pic--grey { background: linear-gradient(150deg, #f6f7f9, #dde1e7); color: #374151; }
+.cp-pic--amber { background: linear-gradient(150deg, #fffbeb, #fde68a); color: #a16207; }
+.cp-pic--blue { background: linear-gradient(150deg, #eff6ff, #c7dbff); color: #1d4ed8; }
+.cp-pic--purple { background: linear-gradient(150deg, #f6f2ff, #ddd0ff); color: #5b21b6; }
+.cp-pic--teal { background: linear-gradient(150deg, #effcfa, #bdeee7); color: #0f766e; }
+.cp-pic--orange { background: linear-gradient(150deg, #fff7ed, #fed7aa); color: #c2410c; }
+.cp-pic--green, .cp-pic--pink { background: linear-gradient(150deg, #f0fdf4, #bbf7d0); color: #15803d; }
+.cp-pic-label { padding: 4px 10px; border-radius: 4px; background: #fff; color: var(--mp-ink); font-size: 11.5px; font-weight: 800; letter-spacing: 0.04em; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12); }
+.cp-pic-ok { position: absolute; right: 10px; bottom: 10px; display: inline-flex; padding: 3px; border-radius: 50%; background: #16a34a; color: #fff; }
+
+/* Pager */
+.cp-pager { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding: 14px 4px 2px; font-size: 13.5px; color: var(--mp-ink); }
+.cp-showing { font-weight: 600; }
+.cp-pages { display: inline-flex; align-items: center; gap: 6px; }
+.cp-pages button { min-width: 30px; height: 30px; padding: 0 6px; border: 0; border-radius: 7px; background: none; font: inherit; font-size: 13.5px; font-weight: 600; color: var(--mp-ink); cursor: pointer; }
+.cp-pages button:hover:not(:disabled) { background: var(--mp-accent-soft); }
+.cp-pages button.on { background: var(--mp-accent); color: #fff; }
+.cp-pages button:disabled { opacity: 0.4; cursor: default; }
+.cp-gap { padding: 0 4px; color: var(--mp-muted); }
+.cp-rpp { display: inline-flex; align-items: center; gap: 10px; font-weight: 600; }
+.cp-rpp .select-sm { min-width: 70px; }
+
+/* Detail panel */
+.cp-dhead { display: flex; align-items: flex-start; gap: 12px; }
+.cp-dhead h2 { margin: 0; font-size: 17px; font-weight: 800; color: var(--mp-ink); line-height: 1.3; }
+.cp-dmeta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin-top: 4px; font-size: 13px; color: var(--mp-ink); }
+.cp-dmeta .sep { color: var(--mp-muted); }
+.cp-dhead-right { display: flex; align-items: center; gap: 4px; margin-left: auto; position: relative; }
+.cp-dhead-right .menu { top: 36px; right: 0; }
+.cp-dtabs { display: flex; gap: 4px; overflow-x: auto; border-bottom: 1px solid var(--mp-border); }
+.cp-dtab { display: inline-flex; align-items: center; gap: 6px; padding: 9px 11px; border: 0; border-radius: 8px 8px 0 0; background: none; font: inherit; font-size: 13px; font-weight: 700; color: var(--mp-accent); cursor: pointer; white-space: nowrap; }
+.cp-dtab:hover { background: var(--mp-accent-soft); }
+.cp-dtab.active { background: var(--mp-accent); color: #fff; }
+
+.cp-box { padding: 12px 14px; border: 1px solid var(--mp-border); border-radius: 10px; background: #fff; min-width: 0; }
+.cp-box-title { display: flex; align-items: center; gap: 8px; margin: 0 0 12px; font-size: 14px; font-weight: 800; color: var(--mp-ink); }
+.cp-box-title lucide-icon { color: var(--mp-accent); }
+.cp-detail-grid { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(130px, 0.9fr); gap: 12px; }
+.cp-two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+
+/* "Label : value" rows */
+.cp-kv { display: grid; grid-template-columns: max-content auto minmax(0, 1fr); gap: 7px 10px; margin: 0; font-size: 13px; }
+.cp-kv dt { color: var(--mp-ink); font-weight: 500; }
+.cp-kv .colon { color: var(--mp-ink); }
+.cp-kv dd { margin: 0; color: var(--mp-ink); font-weight: 600; min-width: 0; overflow-wrap: break-word; }
+.cp-kv a, .cp-kv .link { display: inline-flex; align-items: center; gap: 4px; }
+
+/* Step progress with dates (Identify → Implement → Verify → Close) */
+.cp-steps { display: grid; grid-template-columns: repeat(var(--steps, 4), minmax(0, 1fr)); margin: 4px 0 0; padding: 0; list-style: none; }
+.cp-step { position: relative; display: flex; flex-direction: column; align-items: center; gap: 4px; text-align: center; font-size: 12px; color: var(--mp-ink); }
+.cp-step::before { content: ''; position: absolute; top: 11px; left: -50%; right: 50%; height: 3px; background: #d9d4ea; }
+.cp-step:first-child::before { display: none; }
+.cp-step.done::before, .cp-step.current::before { background: #16a34a; }
+.cp-dot { position: relative; z-index: 1; display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; border-radius: 50%; border: 3px solid #c9c4da; background: #fff; color: #fff; box-sizing: border-box; }
+.cp-step.done .cp-dot { background: #16a34a; border-color: #16a34a; }
+.cp-step.current .cp-dot { background: var(--mp-accent); border-color: #c4b5fd; }
+.cp-step.current .cp-dot::after { content: ''; width: 6px; height: 6px; border-radius: 50%; background: #fff; }
+.cp-step strong { font-weight: 600; }
+.cp-step span { color: var(--mp-muted); font-size: 11.5px; }
+.cp-progress { display: flex; align-items: center; gap: 12px; margin-top: 14px; font-size: 13px; font-weight: 800; }
+.cp-progress .bar { flex: 1; }
+
+/* Check lists (key actions / next actions) */
+.cp-checks { display: flex; flex-direction: column; gap: 9px; margin: 0; padding: 0; list-style: none; font-size: 13px; }
+.cp-checks li { display: flex; align-items: flex-start; gap: 9px; }
+.cp-checks button { display: inline-flex; align-items: flex-start; gap: 9px; padding: 0; border: 0; background: none; font: inherit; color: inherit; text-align: left; cursor: pointer; }
+.cp-checks .tick { color: #16a34a; flex: 0 0 auto; }
+.cp-checks .tick-off { color: #c7c4d4; flex: 0 0 auto; }
+
+/* Radio choices + submit */
+.cp-radios { display: flex; flex-wrap: wrap; gap: 8px 16px; font-size: 13px; }
+.cp-radios label { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
+.cp-radios input { accent-color: var(--mp-accent); width: 16px; height: 16px; }
+.cp-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px; flex-wrap: wrap; }
+
+/* Simple lists (evidence, history) */
+.cp-list { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; font-size: 13px; }
+.cp-list li { display: flex; align-items: center; gap: 10px; padding: 9px 2px; border-bottom: 1px solid #f0eef6; }
+.cp-list li:last-child { border-bottom: 0; }
+.cp-list lucide-icon { color: var(--mp-accent); flex: 0 0 auto; }
+
+/* Breakdown rows (by source / category) */
+.cp-bd { display: grid; grid-template-columns: minmax(120px, 0.8fr) minmax(0, 2fr) 60px 60px 60px; align-items: center; gap: 12px; padding: 8px 4px; border-bottom: 1px solid #f0eef6; font-size: 13px; }
+.cp-bd--head { font-weight: 800; color: var(--mp-ink); background: var(--mk-th); border-radius: 8px; border-bottom: 0; padding: 9px 8px; }
+.cp-bd button { padding: 0; border: 0; background: none; font: inherit; font-weight: 700; color: var(--mp-accent); cursor: pointer; text-align: left; }
+.cp-bd .num { text-align: right; }
+
+.cp-empty { padding: 26px 8px; text-align: center; color: var(--mp-muted); font-size: 13px; }
+
+@media (max-width: 1200px) {
+  .cp-main { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 640px) {
+  .cp-detail-grid, .cp-two { grid-template-columns: minmax(0, 1fr); }
+  .cp-bd { grid-template-columns: minmax(0, 1fr) 50px 50px 50px; }
+  .cp-bd .bar { display: none; }
+}
+
+/* Misc */
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.mt-s { margin-top: 10px; }
+.done-text { text-decoration: line-through; color: var(--mp-muted); }
+.add-row { display: flex; gap: 8px; align-items: center; margin-top: 12px; }
+.add-row .control { height: 34px; }
+.cp-split { display: grid; grid-template-columns: minmax(300px, 1fr) minmax(0, 1.8fr); gap: 14px; align-items: start; }
+.cp-split > * { min-width: 0; }
+.cp-dhead-right .status { margin-right: 2px; }
+label.btn { position: relative; }
+@media (max-width: 1000px) {
+  .cp-split { grid-template-columns: minmax(0, 1fr); }
+}
+
+/*
+ * Detail panels (Inspection Compliance, Corrective / Preventive Action): the details list keeps at least 360px;
+ * when the panel can't fit it beside the picture, the picture moves underneath instead of squeezing the values
+ * into one-word columns. Same for paired boxes (Compliance Summary + …).
+ */
+.cp-detail-grid { display: flex; flex-wrap: wrap; align-items: flex-start; }
+.cp-detail-grid > :first-child { flex: 1 1 360px; min-width: 0; }
+.cp-detail-grid > :not(:first-child) { flex: 0 1 170px; min-width: 130px; }
+.cp-two { display: flex; flex-wrap: wrap; }
+.cp-two > * { flex: 1 1 280px; min-width: 0; }
+.cp-kv dt { white-space: nowrap; }

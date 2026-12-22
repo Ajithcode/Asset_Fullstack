@@ -1,0 +1,405 @@
+<div class="mk">
+  <mk-page-head [crumbs]="crumbs" title="Inventory – Warehouse / Store / Bin" subtitle="Manage warehouses, stores and bins to organize item storage, stock control and movement." [icon]="I.WarehouseIcon">
+    <div class="add-wrap">
+      <button class="btn btn-primary" type="button" (click)="addMenu.set(!addMenu())" [attr.aria-expanded]="addMenu()">
+        <lucide-icon [img]="I.Plus" [size]="18" /> Add Warehouse <lucide-icon [img]="I.ChevronDown" [size]="16" />
+      </button>
+      @if (addMenu()) {
+        <div class="menu add-menu">
+          <button type="button" (click)="openDrawer('warehouse')">Warehouse</button>
+          <button type="button" (click)="openDrawer('store')">Store</button>
+          <button type="button" (click)="openDrawer('bin')">Bin</button>
+        </div>
+      }
+    </div>
+    <label class="btn btn-accent-outline file-btn">
+      <lucide-icon [img]="I.FileInput" [size]="18" /> Import
+      <input type="file" accept=".csv,text/csv" (change)="importCsv($event)" hidden />
+    </label>
+    <button class="btn btn-accent-outline" type="button" (click)="exportCsv()"><lucide-icon [img]="I.Download" [size]="18" /> Export</button>
+    <button class="btn btn-accent-outline" type="button" (click)="openDrawer('settings')"><lucide-icon [img]="I.Settings" [size]="18" /> Settings</button>
+  </mk-page-head>
+
+  <nav class="utabs" aria-label="Sections">
+    <button class="utab" type="button" [class.active]="topTab() === 'stores'" (click)="topTab.set('stores')"><lucide-icon [img]="I.WarehouseIcon" [size]="18" /> Warehouses &amp; Stores</button>
+    <button class="utab" type="button" [class.active]="topTab() === 'bins'" (click)="topTab.set('bins')"><lucide-icon [img]="I.LayoutGrid" [size]="18" /> Bins</button>
+    <button class="utab" type="button" [class.active]="topTab() === 'hierarchy'" (click)="topTab.set('hierarchy')"><lucide-icon [img]="I.Network" [size]="18" /> Location Hierarchy</button>
+    <button class="utab" type="button" [class.active]="topTab() === 'capacity'" (click)="topTab.set('capacity')"><lucide-icon [img]="I.ChartColumn" [size]="18" /> Capacity &amp; Utilization</button>
+  </nav>
+
+  @switch (topTab()) {
+    @case ('stores') {
+      <div class="row" style="grid-template-columns: minmax(300px, 0.62fr) minmax(0, 1.6fr)">
+        <!-- Location hierarchy tree -->
+        <section class="card tree-card">
+          <div class="card-head"><h2 class="card-title"><lucide-icon [img]="I.FolderOpen" [size]="20" /> Location Hierarchy</h2></div>
+          <div class="toolbar">
+            <div class="search">
+              <lucide-icon [img]="I.Search" [size]="16" />
+              <input type="search" placeholder="Search warehouse, store or bin..." [ngModel]="treeSearch()" (ngModelChange)="treeSearch.set($event)" aria-label="Search warehouse, store or bin" />
+            </div>
+            <div class="filter-wrap">
+              <button class="filter-btn" type="button" [class.on]="filterOpen() || treeStatus() !== 'All'" (click)="filterOpen.set(!filterOpen())" aria-label="Filter"><lucide-icon [img]="I.Funnel" [size]="18" /></button>
+              @if (filterOpen()) {
+                <div class="menu filter-menu">
+                  <span class="field-label">Status</span>
+                  @for (s of ['All', 'Active', 'Inactive']; track s) {
+                    <label class="check"><input type="radio" name="treeStatus" [checked]="treeStatus() === s" (change)="treeStatus.set($any(s)); filterOpen.set(false)" /> {{ s }}</label>
+                  }
+                </div>
+              }
+            </div>
+          </div>
+          <ul class="tree" role="tree">
+            @for (r of treeRows(); track r.kind + r.code) {
+              <li role="treeitem" [attr.aria-expanded]="r.hasChildren ? r.open : null" class="node" [class]="'node node--' + r.kind" [class.sel]="isSelectedNode(r)" [style.padding-left.px]="r.depth * 22 + 4" (click)="selectNode(r)">
+                @if (r.hasChildren) {
+                  <button class="caret" type="button" (click)="toggleNode(r, $event)" [attr.aria-label]="(r.open ? 'Collapse ' : 'Expand ') + r.label">
+                    <lucide-icon [img]="r.open ? I.ChevronDown : I.ChevronRight" [size]="16" />
+                  </button>
+                } @else { <span class="caret"></span> }
+                <lucide-icon class="node-icon" [img]="nodeIcon(r.kind)" [size]="20" />
+                <span class="node-label">{{ r.label }}</span>
+              </li>
+            }
+            @if (treeRows().length === 1 && treeSearch()) { <li class="empty">No locations match “{{ treeSearch() }}”.</li> }
+          </ul>
+        </section>
+
+        <!-- Warehouse details -->
+        <div class="stack">
+          <section class="card">
+            <div class="card-head">
+              <h2 class="card-title"><lucide-icon [img]="I.WarehouseIcon" [size]="22" /> Warehouse Details – {{ wh().code }} ({{ wh().name }})</h2>
+              <div class="inline rel">
+                <span class="status" [class]="'status status--' + (wh().status === 'Active' ? 'green' : 'grey')"><lucide-icon [img]="I.CircleCheck" [size]="15" /> {{ wh().status }}</span>
+                <button class="icon-btn" type="button" (click)="whMenu.set(!whMenu())" aria-label="Warehouse actions"><lucide-icon [img]="I.EllipsisVertical" [size]="18" /></button>
+                @if (whMenu()) {
+                  <div class="menu">
+                    <button type="button" (click)="editWarehouse()">Edit Warehouse</button>
+                    <button type="button" (click)="openDrawer('store')">Add Store</button>
+                    <button type="button" (click)="openDrawer('bin')">Add Bin</button>
+                    <button type="button" (click)="toggleWarehouseStatus()">Mark {{ wh().status === 'Active' ? 'Inactive' : 'Active' }}</button>
+                  </div>
+                }
+              </div>
+            </div>
+
+            <nav class="utabs sub-tabs" aria-label="Warehouse details">
+              <button class="utab" type="button" [class.active]="detailTab() === 'details'" (click)="detailTab.set('details')"><lucide-icon [img]="I.Info" [size]="16" /> Details</button>
+              <button class="utab" type="button" [class.active]="detailTab() === 'stores'" (click)="detailTab.set('stores')"><lucide-icon [img]="I.Store" [size]="16" /> Stores ({{ whStores().length }})</button>
+              <button class="utab" type="button" [class.active]="detailTab() === 'bins'" (click)="detailTab.set('bins')"><lucide-icon [img]="I.Folder" [size]="16" /> Bins ({{ whBins().length }})</button>
+              <button class="utab" type="button" [class.active]="detailTab() === 'stock'" (click)="detailTab.set('stock')"><lucide-icon [img]="I.ChartColumn" [size]="16" /> Stock Summary</button>
+              <button class="utab" type="button" [class.active]="detailTab() === 'util'" (click)="detailTab.set('util')"><lucide-icon [img]="I.Gauge" [size]="16" /> Utilization</button>
+            </nav>
+
+            @switch (detailTab()) {
+              @case ('details') {
+                <div class="details-grid">
+                  <div class="img-col">
+                    <div class="wh-thumb">
+                      @if (images()[wh().code]; as src) { <img [src]="src" alt="Warehouse image" /> }
+                      @else { <lucide-icon [img]="I.WarehouseIcon" [size]="96" [strokeWidth]="1.6" /> }
+                    </div>
+                    <label class="btn btn-accent-outline btn-sm file-btn">
+                      <lucide-icon [img]="I.ImageUp" [size]="16" /> Change Image
+                      <input type="file" accept="image/*" (change)="onImage($event)" hidden />
+                    </label>
+                  </div>
+                  <dl class="kvs kvs--muted wh-kvs">
+                    <dt>Warehouse Code</dt><dd>{{ wh().code }}</dd>
+                    <dt>Warehouse Name</dt><dd>{{ wh().name }}</dd>
+                    <dt>Location</dt><dd>{{ wh().location }}</dd>
+                    <dt>Type</dt><dd>{{ wh().type }}</dd>
+                    <dt>In-Charge</dt><dd>{{ wh().inCharge }}</dd>
+                    <dt>Contact</dt><dd>{{ wh().contact || '—' }}</dd>
+                    <dt>Capacity (Volume)</dt><dd>{{ num(wh().capacityVolume) }} m³</dd>
+                    <dt>Capacity (Items)</dt><dd>{{ num(wh().capacityItems) }}</dd>
+                  </dl>
+                  <!-- Decorative stand-in for the warehouse photo -->
+                  <div class="wh-visual" aria-hidden="true">
+                    @for (r of [1, 2, 3]; track r) {
+                      <div class="rack">@for (b of [1, 2, 3, 4, 5]; track b) { <span></span> }</div>
+                    }
+                    <lucide-icon class="wh-visual-icon" [img]="I.Boxes" [size]="44" />
+                  </div>
+                </div>
+              }
+              @case ('stores') {
+                <div class="between sub-head">
+                  <span class="muted">Stores in {{ wh().code }}</span>
+                  <button class="btn btn-accent-outline btn-sm" type="button" (click)="openDrawer('store')"><lucide-icon [img]="I.Plus" [size]="16" /> Add Store</button>
+                </div>
+                <div class="table-scroll">
+                  <table class="tbl">
+                    <thead><tr><th>Store Code</th><th>Store Name</th><th>Type</th><th>In-Charge</th><th class="num">Bins</th><th class="num">Items</th><th>Status</th></tr></thead>
+                    <tbody>
+                      @for (s of storeSummary(); track s.store.code) {
+                        <tr><td class="link">{{ s.store.code }}</td><td>{{ s.store.name }}</td><td>{{ s.store.type }}</td><td>{{ s.store.inCharge }}</td><td class="num">{{ s.bins }}</td><td class="num">{{ num(s.items) }}</td>
+                          <td><span class="status" [class]="'status status--' + (s.store.status === 'Active' ? 'green' : 'grey')">{{ s.store.status }}</span></td></tr>
+                      } @empty { <tr><td colspan="7" class="empty">No stores yet.</td></tr> }
+                    </tbody>
+                  </table>
+                </div>
+              }
+              @case ('bins') {
+                <div class="bin-chips">
+                  @for (b of whBins(); track b.code) {
+                    <button type="button" class="bin-chip" [class.sel]="highlightBin() === b.code" (click)="highlightBin.set(b.code)">
+                      <strong>{{ b.code }}</strong><span>{{ b.name }}</span>
+                      <div class="bar" [class]="'bar ' + utilClass(util(b))"><span [style.width.%]="util(b)"></span></div>
+                      <small>{{ num(b.itemCount) }} / {{ num(b.capacity) }} · {{ util(b) }}%</small>
+                    </button>
+                  } @empty { <p class="empty">No bins yet.</p> }
+                </div>
+              }
+              @case ('stock') {
+                <div class="table-scroll">
+                  <table class="tbl">
+                    <thead><tr><th>Store</th><th class="num">Bins</th><th class="num">Items in Stock</th><th class="num">Capacity</th><th style="min-width:160px">Fill</th></tr></thead>
+                    <tbody>
+                      @for (s of storeSummary(); track s.store.code) {
+                        <tr><td>{{ s.store.code }} – {{ s.store.name }}</td><td class="num">{{ s.bins }}</td><td class="num">{{ num(s.items) }}</td><td class="num">{{ num(s.capacity) }}</td>
+                          <td><div class="util-cell"><div class="bar" [class]="'bar ' + utilClass(s.util)"><span [style.width.%]="s.util"></span></div><span>{{ s.util }}%</span></div></td></tr>
+                      }
+                    </tbody>
+                    <tfoot><tr><td>Total</td><td class="num">{{ whBins().length }}</td><td class="num">{{ num(inStock()) }}</td><td class="num">{{ num(wh().capacityItems) }}</td><td>{{ wh().belowReorder }} below reorder · {{ wh().outOfStock }} out of stock</td></tr></tfoot>
+                  </table>
+                </div>
+              }
+              @case ('util') {
+                <div class="util-grid">
+                  <ra-gauge-chart [value]="volumeUtil()" [text]="volumeUtil() + '%'" label="Volume Utilization" [bands]="true" [size]="190" />
+                  <div class="stack util-list">
+                    @for (b of binsByUtil(); track b.code) {
+                      <div class="hbar-row"><span>{{ b.code }} – {{ b.name }}</span><div class="bar" [class]="'bar ' + utilClass(util(b))"><span [style.width.%]="util(b)"></span></div><strong>{{ util(b) }}%</strong></div>
+                    }
+                  </div>
+                </div>
+              }
+            }
+
+            <div class="kpi-wrap"><mk-kpis [items]="kpis()" /></div>
+          </section>
+
+          <!-- Bins in this warehouse -->
+          <section class="card">
+            <div class="card-head">
+              <h2 class="card-title"><lucide-icon [img]="I.Folder" [size]="20" /> Bins in This Warehouse ({{ whBins().length }})</h2>
+              <button class="btn btn-accent-outline btn-sm" type="button" (click)="openDrawer('bin')"><lucide-icon [img]="I.Plus" [size]="16" /> Add Bin</button>
+            </div>
+            <div class="table-scroll">
+              <table class="tbl">
+                <thead>
+                  <tr>
+                    <th><input type="checkbox" [checked]="allChecked()" (change)="toggleAll()" aria-label="Select all bins" /></th>
+                    <th>Bin Code</th><th>Bin Name</th><th>Store</th><th class="num">Item Count</th><th class="num">Capacity</th><th style="min-width:150px">Utilization</th><th>Status</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  @for (b of whBins(); track b.code) {
+                    <tr class="clickable" [class.selected]="highlightBin() === b.code || checked().has(b.code)" (click)="highlightBin.set(b.code)">
+                      <td (click)="$event.stopPropagation()"><input type="checkbox" [checked]="checked().has(b.code)" (change)="toggleCheck(b.code)" [attr.aria-label]="'Select ' + b.code" /></td>
+                      <td class="link">{{ b.code }}</td>
+                      <td>{{ b.name }}</td>
+                      <td>{{ storeName(b.store) }}</td>
+                      <td class="num">{{ num(b.itemCount) }}</td>
+                      <td class="num">{{ num(b.capacity) }}</td>
+                      <td><div class="util-cell"><div class="bar" [class]="'bar ' + utilClass(util(b))"><span [style.width.%]="util(b)"></span></div><span>{{ util(b) }}%</span></div></td>
+                      <td><span class="status" [class]="'status status--' + (b.status === 'Active' ? 'green' : 'grey')"><lucide-icon [img]="I.CircleCheck" [size]="14" /> {{ b.status }}</span></td>
+                    </tr>
+                  } @empty { <tr><td colspan="8" class="empty">No bins in this warehouse yet.</td></tr> }
+                </tbody>
+              </table>
+            </div>
+            @if (checked().size) { <p class="muted sel-note">{{ checked().size }} bin(s) selected</p> }
+          </section>
+        </div>
+      </div>
+    }
+
+    @case ('bins') {
+      <section class="card">
+        <div class="card-head"><h2 class="card-title"><lucide-icon [img]="I.LayoutGrid" [size]="20" /> All Bins <small>({{ allBinsFiltered().length }})</small></h2></div>
+        <div class="toolbar">
+          <div class="search"><lucide-icon [img]="I.Search" [size]="16" /><input type="search" placeholder="Search bin code, name or store..." [ngModel]="binSearch()" (ngModelChange)="binSearch.set($event)" aria-label="Search bins" /></div>
+          <select class="select-sm" [ngModel]="binWh()" (ngModelChange)="binWh.set($event)" aria-label="Warehouse">
+            <option value="All">All Warehouses</option>
+            @for (w of warehouses(); track w.code) { <option [value]="w.code">{{ w.code }} – {{ w.name }}</option> }
+          </select>
+          <select class="select-sm" [ngModel]="binStatus()" (ngModelChange)="binStatus.set($event)" aria-label="Status">
+            <option value="All">All Status</option><option>Active</option><option>Inactive</option>
+          </select>
+        </div>
+        <div class="table-scroll">
+          <table class="tbl">
+            <thead><tr><th>Bin Code</th><th>Bin Name</th><th>Warehouse</th><th>Store</th><th class="num">Item Count</th><th class="num">Capacity</th><th style="min-width:150px">Utilization</th><th>Status</th></tr></thead>
+            <tbody>
+              @for (b of allBinsFiltered(); track b.code) {
+                <tr class="clickable" (click)="openBin(b)">
+                  <td class="link">{{ b.code }}</td><td>{{ b.name }}</td><td>{{ warehouseName(b.warehouse) }}</td><td>{{ storeName(b.store) }}</td>
+                  <td class="num">{{ num(b.itemCount) }}</td><td class="num">{{ num(b.capacity) }}</td>
+                  <td><div class="util-cell"><div class="bar" [class]="'bar ' + utilClass(util(b))"><span [style.width.%]="util(b)"></span></div><span>{{ util(b) }}%</span></div></td>
+                  <td><span class="status" [class]="'status status--' + (b.status === 'Active' ? 'green' : 'grey')">{{ b.status }}</span></td>
+                </tr>
+              } @empty { <tr><td colspan="8" class="empty">No bins match the filters.</td></tr> }
+            </tbody>
+          </table>
+        </div>
+      </section>
+    }
+
+    @case ('hierarchy') {
+      <section class="card">
+        <div class="card-head"><h2 class="card-title"><lucide-icon [img]="I.Network" [size]="20" /> {{ rootName }} <small>{{ warehouses().length }} warehouses · {{ stores().length }} stores · {{ bins().length }} bins</small></h2></div>
+        <div class="table-scroll">
+          <table class="tbl">
+            <thead><tr><th>Location</th><th>Level</th><th>Parent</th><th class="num">Items</th><th class="num">Capacity</th><th>Status</th></tr></thead>
+            <tbody>
+              @for (h of hierarchy(); track h.code) {
+                <tr class="clickable" [class.lvl-wh]="h.depth === 0" (click)="selectWarehouse(h.warehouse); highlightBin.set(h.depth === 2 ? h.code : null); topTab.set('stores')">
+                  <td [style.padding-left.px]="10 + h.depth * 24"><strong>{{ h.code }}</strong> – {{ h.name }}</td>
+                  <td><span class="pill" [class]="'pill pill--' + (h.depth === 0 ? 'purple' : h.depth === 1 ? 'blue' : 'sky')">{{ h.level }}</span></td>
+                  <td>{{ h.parent }}</td><td class="num">{{ num(h.items) }}</td><td class="num">{{ num(h.capacity) }}</td>
+                  <td><span class="status" [class]="'status status--' + (h.status === 'Active' ? 'green' : 'grey')">{{ h.status }}</span></td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      </section>
+    }
+
+    @case ('capacity') {
+      <div class="row" style="grid-template-columns: minmax(0, 1fr) minmax(0, 1fr)">
+        <section class="card">
+          <div class="card-head"><h2 class="card-title"><lucide-icon [img]="I.ChartColumn" [size]="20" /> Items vs Bin Capacity</h2></div>
+          <ra-cartesian-chart [labels]="capacityLabels()" [series]="capacitySeries()" kind="bar" [rightMax]="100" [height]="260" yTitle="Items" />
+        </section>
+        <section class="card">
+          <div class="card-head"><h2 class="card-title"><lucide-icon [img]="I.Gauge" [size]="20" /> Warehouse Utilization</h2></div>
+          <div class="table-scroll">
+            <table class="tbl">
+              <thead><tr><th>Warehouse</th><th class="num">Bins</th><th class="num">Items</th><th style="min-width:130px">Item Capacity</th><th style="min-width:130px">Volume</th></tr></thead>
+              <tbody>
+                @for (r of capacityRows(); track r.w.code) {
+                  <tr class="clickable" (click)="selectWarehouse(r.w.code); topTab.set('stores')">
+                    <td><strong>{{ r.w.code }}</strong><span class="cell-sub">{{ r.w.name }}</span></td>
+                    <td class="num">{{ r.bins }}</td><td class="num">{{ num(r.items) }}</td>
+                    <td><div class="util-cell"><div class="bar" [class]="'bar ' + utilClass(r.itemUtil)"><span [style.width.%]="r.itemUtil"></span></div><span>{{ r.itemUtil }}%</span></div></td>
+                    <td><div class="util-cell"><div class="bar" [class]="'bar ' + utilClass(r.volUtil)"><span [style.width.%]="r.volUtil"></span></div><span>{{ r.volUtil }}%</span></div><span class="cell-sub">{{ num(r.volume) }} / {{ num(r.w.capacityVolume) }} m³</span></td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+          <p class="muted legend-note">Bars: blue under {{ healthy() }}%, green from {{ healthy() }}%, amber from {{ nearFull() }}% (change in Settings).</p>
+        </section>
+      </div>
+    }
+  }
+</div>
+
+<!-- Drawers -->
+@if (drawer(); as d) {
+  <div class="backdrop" (click)="closeDrawer()"></div>
+  <aside class="drawer" role="dialog" aria-modal="true">
+    <div class="drawer-head">
+      <h2 class="grow">
+        @switch (d) {
+          @case ('warehouse') { {{ editingWh ? 'Edit Warehouse ' + editingWh : 'Add Warehouse' }} }
+          @case ('store') { Add Store }
+          @case ('bin') { Add Bin }
+          @case ('settings') { Warehouse Settings }
+        }
+      </h2>
+      <button class="icon-btn" type="button" (click)="closeDrawer()" aria-label="Close"><lucide-icon [img]="I.X" [size]="20" /></button>
+    </div>
+    <div class="drawer-body">
+      @switch (d) {
+        @case ('warehouse') {
+          <div class="form-grid">
+            <label class="field"><span class="field-label">Warehouse Code</span><input class="control" [ngModel]="whForm.code" readonly /></label>
+            <label class="field"><span class="field-label">Warehouse Name <span class="req">*</span></span>
+              <input class="control" [class.invalid]="errors()['name']" [(ngModel)]="whForm.name" />
+              @if (errors()['name']; as e) { <span class="field-error">{{ e }}</span> }</label>
+            <label class="field"><span class="field-label">Location <span class="req">*</span></span>
+              <input class="control" [class.invalid]="errors()['location']" [(ngModel)]="whForm.location" placeholder="City, Country" />
+              @if (errors()['location']; as e) { <span class="field-error">{{ e }}</span> }</label>
+            <label class="field"><span class="field-label">Type</span>
+              <select class="control" [(ngModel)]="whForm.type">@for (t of warehouseTypes; track t) { <option>{{ t }}</option> }</select></label>
+            <label class="field"><span class="field-label">In-Charge <span class="req">*</span></span>
+              <input class="control" [class.invalid]="errors()['inCharge']" [(ngModel)]="whForm.inCharge" />
+              @if (errors()['inCharge']; as e) { <span class="field-error">{{ e }}</span> }</label>
+            <label class="field"><span class="field-label">Contact</span><input class="control" [(ngModel)]="whForm.contact" placeholder="+91 ..." /></label>
+            <label class="field"><span class="field-label">Capacity (Volume, m³) <span class="req">*</span></span>
+              <input class="control" type="number" min="1" [class.invalid]="errors()['capacityVolume']" [(ngModel)]="whForm.capacityVolume" />
+              @if (errors()['capacityVolume']; as e) { <span class="field-error">{{ e }}</span> }</label>
+            <label class="field"><span class="field-label">Capacity (Items) <span class="req">*</span></span>
+              <input class="control" type="number" min="1" [class.invalid]="errors()['capacityItems']" [(ngModel)]="whForm.capacityItems" />
+              @if (errors()['capacityItems']; as e) { <span class="field-error">{{ e }}</span> }</label>
+          </div>
+        }
+        @case ('store') {
+          <div class="form-grid">
+            <label class="field"><span class="field-label">Warehouse <span class="req">*</span></span>
+              <select class="control" [(ngModel)]="storeForm.warehouse">@for (w of warehouses(); track w.code) { <option [value]="w.code">{{ w.code }} – {{ w.name }}</option> }</select>
+              @if (errors()['warehouse']; as e) { <span class="field-error">{{ e }}</span> }</label>
+            <label class="field"><span class="field-label">Store Name <span class="req">*</span></span>
+              <input class="control" [class.invalid]="errors()['name']" [(ngModel)]="storeForm.name" />
+              @if (errors()['name']; as e) { <span class="field-error">{{ e }}</span> }</label>
+            <label class="field"><span class="field-label">Store Type</span>
+              <select class="control" [(ngModel)]="storeForm.type">@for (t of storeTypes; track t) { <option>{{ t }}</option> }</select></label>
+            <label class="field"><span class="field-label">In-Charge</span><input class="control" [(ngModel)]="storeForm.inCharge" /></label>
+          </div>
+        }
+        @case ('bin') {
+          <div class="form-grid">
+            <label class="field"><span class="field-label">Warehouse <span class="req">*</span></span>
+              <select class="control" [(ngModel)]="binForm.warehouse" (ngModelChange)="binForm.warehouse = $event; onBinWarehouse()">@for (w of warehouses(); track w.code) { <option [value]="w.code">{{ w.code }} – {{ w.name }}</option> }</select></label>
+            <label class="field"><span class="field-label">Store <span class="req">*</span></span>
+              <select class="control" [class.invalid]="errors()['store']" [(ngModel)]="binForm.store" (ngModelChange)="binForm.store = $event; onBinStore()">
+                @for (s of formStores(); track s.code) { <option [value]="s.code">{{ s.code }} – {{ s.name }}</option> }
+              </select>
+              @if (errors()['store']; as e) { <span class="field-error">{{ e }}</span> }</label>
+            <label class="field"><span class="field-label">Bin Code <span class="req">*</span></span>
+              <input class="control" [class.invalid]="errors()['code']" [(ngModel)]="binForm.code" />
+              @if (errors()['code']; as e) { <span class="field-error">{{ e }}</span> }</label>
+            <label class="field"><span class="field-label">Bin Name <span class="req">*</span></span>
+              <input class="control" [class.invalid]="errors()['name']" [(ngModel)]="binForm.name" placeholder="e.g. Fast Moving" />
+              @if (errors()['name']; as e) { <span class="field-error">{{ e }}</span> }</label>
+            <label class="field"><span class="field-label">Capacity (Items) <span class="req">*</span></span>
+              <input class="control" type="number" min="1" [class.invalid]="errors()['capacity']" [(ngModel)]="binForm.capacity" />
+              @if (errors()['capacity']; as e) { <span class="field-error">{{ e }}</span> }</label>
+            <label class="field"><span class="field-label">Current Item Count</span>
+              <input class="control" type="number" min="0" [class.invalid]="errors()['itemCount']" [(ngModel)]="binForm.itemCount" />
+              @if (errors()['itemCount']; as e) { <span class="field-error">{{ e }}</span> }</label>
+            <label class="field"><span class="field-label">Occupied Volume (m³)</span><input class="control" type="number" min="0" [(ngModel)]="binForm.volume" /></label>
+          </div>
+        }
+        @case ('settings') {
+          <p class="muted">Colour thresholds for bin and warehouse utilization bars.</p>
+          <div class="form-grid">
+            <label class="field"><span class="field-label">Healthy from (%) <span class="req">*</span></span>
+              <input class="control" type="number" [class.invalid]="errors()['healthy']" [(ngModel)]="settingsForm.healthy" />
+              @if (errors()['healthy']; as e) { <span class="field-error">{{ e }}</span> }</label>
+            <label class="field"><span class="field-label">Near full from (%) <span class="req">*</span></span>
+              <input class="control" type="number" [class.invalid]="errors()['nearFull']" [(ngModel)]="settingsForm.nearFull" />
+              @if (errors()['nearFull']; as e) { <span class="field-error">{{ e }}</span> }</label>
+          </div>
+        }
+      }
+    </div>
+    <div class="drawer-foot">
+      <button class="btn btn-outline" type="button" (click)="closeDrawer()">Cancel</button>
+      @switch (d) {
+        @case ('warehouse') { <button class="btn btn-primary" type="button" (click)="saveWarehouse()">{{ editingWh ? 'Save Changes' : 'Add Warehouse' }}</button> }
+        @case ('store') { <button class="btn btn-primary" type="button" (click)="saveStore()">Add Store</button> }
+        @case ('bin') { <button class="btn btn-primary" type="button" (click)="saveBin()">Add Bin</button> }
+        @case ('settings') { <button class="btn btn-primary" type="button" (click)="saveSettings()">Save Settings</button> }
+      }
+    </div>
+  </aside>
+}
+
+<mk-toast />

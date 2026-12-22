@@ -1,96 +1,52 @@
 import { HttpClient } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
-import { Observable, catchError, forkJoin, of } from 'rxjs';
+import { Observable, catchError } from 'rxjs';
 import { apiError, tenantParams, trackingUrl } from '../shared/tracking-api';
-import {
-  DeviceHealthDto, IotAlertDto, IotDeviceDto, IotEventsTimelineDto, LocationEventDto, MAX_DAYS, MAX_READINGS, TelemetryReadApi, TelemetryReadingDto,
-} from '../tracking-telemetry/telemetry-api';
 
-/** GET /api/asset-utilization: one asset's running / idle time on one day. */
-export interface AssetUtilizationDto {
-  id: string;
-  utilizationId: string;
-  /** The day (00:00 UTC). */
-  date: string;
-  assetRegistrationId: string;
-  assetName: string | null;
-  assetType: string;
-  deviceId: string | null;
-  siteName: string | null;
-  runningMinutes: number;
-  idleMinutes: number;
-  runningPercent: number;
-  idlePercent: number;
-  createdBy: string | null;
-  createdAt: string | null;
-}
+export interface InsightsZone { zoneId: string; name: string; floorName: string | null; siteName: string | null; occupancyNow: number; visits: number; avgDwellMinutes: number | null; totalDwellHours: number; alerts: number }
+export interface InsightsAssetMoves { assetId: string; assetName: string | null; assetType: string | null; total: number; perDay: number[] }
+export interface InsightsZoneAlerts { zoneId: string; name: string; total: number; perDay: number[] }
+export interface InsightsUtilisation { assetId: string; assetName: string | null; assetType: string | null; inZoneHours: number; percent: number }
+export interface InsightsLowBattery { tagId: string; assetId: string | null; assetName: string | null; battery: number }
 
-export interface AssetTypeUtilizationDto {
-  assetType: string;
-  assetCount: number;
-  runningHours: number;
-  idleHours: number;
-  runningPercent: number;
-  idlePercent: number;
-}
-
-/** GET /api/asset-utilization/by-asset-type */
-export interface UtilizationByAssetTypeDto {
+/** GET /api/real-time-location/analytics: everything Analytics & Insights shows, aggregated server side in ONE call. */
+export interface AnalyticsInsightsDto {
+  generatedAt: string;
   days: number;
+  timeZone: string;
   from: string;
   to: string;
-  overallRunningPercent: number;
-  overallIdlePercent: number;
-  items: AssetTypeUtilizationDto[];
-}
-
-/** Everything Analytics & Insights aggregates, for a window of the last `days` days. */
-export interface AnalyticsSource {
-  days: number;
-  devices: IotDeviceDto[];
-  health: DeviceHealthDto[];
-  utilization: AssetUtilizationDto[];
-  byAssetType: UtilizationByAssetTypeDto;
-  alerts: IotAlertDto[];
-  readings: TelemetryReadingDto[];
-  timeline: IotEventsTimelineDto;
-  locationEvents: LocationEventDto[];
+  dayKeys: string[];
+  /** Days covered by the uptime / connectivity figures (the data-gap scan is limited to the last 7 days). */
+  uptimeDays: number;
+  kpis: {
+    avgUptimePercent: number | null; coveragePercent: number | null; coverageDelta: number | null; events: number; eventsDeltaPercent: number | null;
+    resolutionPercent: number | null; resolutionDelta: number | null; alertsRaised: number; alertsResolved: number;
+  };
+  devices: { online: number; idle: number; offline: number; notInUse: number };
+  connectivity: { date: string; online: number; warning: number; offline: number }[];
+  sites: { name: string; devices: number; uptimePercent: number | null; alerts: number }[];
+  zones: InsightsZone[];
+  movesPerAsset: InsightsAssetMoves[];
+  busiestHours: number[];
+  /** [2-hour slot 0..11][weekday Mon..Sun] zone entries. */
+  heat: number[][];
+  alertCategories: { category: string; count: number }[];
+  alertsPerZone: InsightsZoneAlerts[];
+  utilisation: InsightsUtilisation[];
+  utilisationOverallPercent: number | null;
+  offlineRise: { site: string; percent: number; device: string } | null;
+  lowBattery: InsightsLowBattery[];
 }
 
 @Injectable({ providedIn: 'root' })
 export class AnalyticsApi {
   private readonly http = inject(HttpClient);
-  private readonly reads = inject(TelemetryReadApi);
 
-  utilization(days: number, assetType?: string): Observable<AssetUtilizationDto[]> {
+  /** One batch call for the last `days` local days (1-30), optionally limited to a site / asset type / technology. */
+  insights(days: number, site: string, assetType: string, tech: string): Observable<AnalyticsInsightsDto> {
     return this.http
-      .get<AssetUtilizationDto[]>(trackingUrl('asset-utilization'), { params: tenantParams({ days, assetType }) })
-      .pipe(catchError((err) => apiError(err, 'Could not load asset utilization.')));
-  }
-
-  utilizationByAssetType(days: number): Observable<UtilizationByAssetTypeDto> {
-    return this.http
-      .get<UtilizationByAssetTypeDto>(trackingUrl('asset-utilization/by-asset-type'), { params: tenantParams({ days }) })
-      .pipe(catchError((err) => apiError(err, 'Could not load utilization by asset type.')));
-  }
-
-  /**
-   * Loads the analytics data for the last `days` days (the API windows are whole UTC days ending today).
-   * Alerts and the events timeline cover twice that, for the change vs the previous period.
-   */
-  load(days: number): Observable<AnalyticsSource> {
-    const d = Math.min(MAX_DAYS, Math.max(1, days));
-    const d2 = Math.min(MAX_DAYS, d * 2);
-    return forkJoin({
-      days: of(d),
-      devices: this.reads.devices(),
-      health: this.reads.deviceHealth(),
-      utilization: this.utilization(d),
-      byAssetType: this.utilizationByAssetType(d),
-      alerts: this.reads.alerts({ days: d2 }),
-      readings: this.reads.readings({ days: d, limit: MAX_READINGS }),
-      timeline: this.reads.timeline(d2),
-      locationEvents: this.reads.locationEvents(),
-    });
+      .get<AnalyticsInsightsDto>(trackingUrl('real-time-location/analytics'), { params: tenantParams({ days, site, assetType, tech }) })
+      .pipe(catchError((err) => apiError(err, 'Could not load analytics data.')));
   }
 }

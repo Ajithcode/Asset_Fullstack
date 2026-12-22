@@ -4,7 +4,7 @@
     <div><h1>Asset Movement – Dispatch / In Transit</h1><p>Manage dispatch, shipment and real-time in-transit tracking of asset movements.</p></div>
     <div class="actions"><button class="btn primary" (click)="dispatchNew()">＋ Dispatch Movement</button><button class="btn">Export ▾</button></div>
   </header>
-  <div class="kpis">@for (k of kpis; track k.label) { <div [class]="'kpi ' + k.tone"><strong>{{ k.value }}</strong><span>{{ k.label }}</span></div> }</div>
+  <div class="kpis">@for (k of kpis(); track k.label) { <div [class]="'kpi ' + k.tone"><strong>{{ k.value }}</strong><span>{{ k.label }}</span></div> }</div>
 
   @if (alerts().length) {
     <div class="panel ua-panel">
@@ -110,7 +110,7 @@
         <div>
           <div class="scan-row">
             <div class="seg">@for (m of methods; track m) { <button type="button" [class.on]="method() === m" (click)="method.set(m)">{{ m === 'Barcode' ? '▥ Barcode' : m === 'QR' ? '▦ QR' : '📡 RFID' }}</button> }</div>
-            <input class="scan-in" [placeholder]="method() === 'RFID' ? 'Waiting for RFID reader… or type tag ID' : 'Scan or type ' + method() + ' tag, e.g. CNC-00121'" [ngModel]="code()" (ngModelChange)="code.set($event)" (keyup.enter)="scan()" />
+            <input class="scan-in" [placeholder]="method() === 'RFID' ? 'Waiting for RFID reader… or type tag ID' : 'Scan or type ' + method() + ' tag, e.g. AST-0015'" [ngModel]="code()" (ngModelChange)="code.set($event)" (keyup.enter)="scan()" />
             <button class="btn primary" (click)="scan()">Scan</button>
             <button class="btn" (click)="scanNext()">Simulate Scan</button>
           </div>
@@ -165,7 +165,7 @@
           </dl>
         </div>
         <table class="mini-tbl"><thead><tr><th>#</th><th>Asset ID</th><th>Description</th></tr></thead>
-          <tbody>@for (a of g.assets; track a; let i = $index) { <tr><td>{{ i + 1 }}</td><td class="id">{{ a }}</td><td>CNC Machine</td></tr> }</tbody></table>
+          <tbody>@for (a of g.assets; track a; let i = $index) { <tr><td>{{ i + 1 }}</td><td class="id">{{ a }}</td><td>Electric Pallet Jack</td></tr> }</tbody></table>
         <div class="foot"><button class="btn" (click)="gpOpen.set(null)">Close</button><button class="btn primary" (click)="printGatePass()">🖨 Print Gate Pass</button></div>
       </div>
     </div>

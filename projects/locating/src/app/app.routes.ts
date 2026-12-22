@@ -1,6 +1,5 @@
 import { Routes } from '@angular/router';
-import { Locating } from './locating/locating';
 
 export const routes: Routes = [
-  { path: '', component: Locating }
+  { path: '', loadComponent: () => import('./locating/locating').then((m) => m.Locating) }
 ];

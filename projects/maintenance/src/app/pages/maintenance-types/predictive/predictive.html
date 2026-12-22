@@ -1,0 +1,403 @@
+<div class="mk">
+  <mk-page-head [crumbs]="crumbs" title="Predictive Maintenance" subtitle="Use asset health data, IoT telemetry and AI/ML to predict failures and schedule maintenance before breakdowns." [icon]="icons.ChartColumn">
+    <button class="btn btn-primary" type="button" (click)="save()"><lucide-icon [img]="icons.Save" [size]="17" />Save</button>
+    <button class="btn btn-accent-outline" type="button" (click)="openDrawer('rule')"><lucide-icon [img]="icons.Plus" [size]="17" />Create Rule</button>
+    <button class="btn btn-accent-outline" type="button" (click)="openDrawer('model')"><lucide-icon [img]="icons.Network" [size]="17" />Create Model</button>
+    <button class="btn btn-accent-outline" type="button" (click)="cancel()"><lucide-icon [img]="icons.X" [size]="17" />Cancel</button>
+  </mk-page-head>
+
+  <nav class="utabs" role="tablist">
+    @for (t of tabs; track t.id) {
+      <button class="utab" type="button" role="tab" [class.active]="tab() === t.id" [attr.aria-selected]="tab() === t.id" (click)="tab.set(t.id)">{{ t.label }}</button>
+    }
+  </nav>
+
+  @switch (tab()) {
+    @case ('general') {
+      <div class="row" style="grid-template-columns: minmax(0, 1fr) minmax(0, 1.12fr)">
+        <mnt-type-basic-info [form]="form" [submitted]="submitted()" />
+
+        <!-- Asset & Monitoring Setup -->
+        <section class="card">
+          <div class="card-head"><h2 class="card-title"><lucide-icon [img]="icons.Box" [size]="20" />Asset &amp; Monitoring Setup</h2></div>
+          <div class="setup">
+            <span class="thumb thumb--lg thumb--blue"><lucide-icon [img]="icons.Snowflake" [size]="54" /></span>
+            <div class="asset-info">
+              <span class="field-label">Asset</span>
+              <select class="asset-select" aria-label="Asset" [ngModel]="assetId()" (ngModelChange)="assetId.set($event)">
+                @for (a of assetsList; track a.id) { <option [value]="a.id">{{ a.id }} – {{ a.name }}</option> }
+              </select>
+              <dl class="asset-kv">
+                <div><dt>Location</dt><dd>{{ asset().location }}</dd></div>
+                <div><dt>Asset Type</dt><dd>{{ asset().type }}</dd></div>
+              </dl>
+              <div class="inline crit"><span class="field-label">Criticality</span><span class="pill" [class]="'pill pill--' + toneOf(asset().criticality)">{{ asset().criticality }}</span></div>
+            </div>
+            <div class="params">
+              <h3><lucide-icon [img]="icons.Radio" [size]="17" />Monitored Parameters (IoT/BMS)</h3>
+              <ul>
+                @for (p of params(); track p.name; let i = $index) {
+                  <li>
+                    <button type="button" [class.off]="!p.on" [attr.aria-pressed]="p.on" (click)="toggleParam(i)">
+                      <lucide-icon [img]="p.on ? icons.CircleCheck : icons.Circle" [size]="17" />{{ p.name }}
+                    </button>
+                  </li>
+                }
+              </ul>
+              @if (submitted() && !activeParams()) { <span class="field-error">Select at least one parameter</span> }
+            </div>
+          </div>
+        </section>
+      </div>
+
+      <div class="row" style="grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr)">
+        <!-- Predictive Model Configuration -->
+        <section class="card">
+          <div class="card-head"><h2 class="card-title"><lucide-icon [img]="icons.Workflow" [size]="20" />Predictive Model Configuration</h2></div>
+          <div class="cfg-grid">
+            <label class="field">
+              <span class="field-label">Model Type</span>
+              <select class="control" [ngModel]="modelType()" (ngModelChange)="modelType.set($event)">@for (m of modelTypes; track m) { <option [value]="m">{{ m }}</option> }</select>
+            </label>
+            <label class="field">
+              <span class="field-label">Dataset / Source</span>
+              <select class="control" [ngModel]="dataset()" (ngModelChange)="dataset.set($event)">@for (d of datasets; track d) { <option [value]="d">{{ d }}</option> }</select>
+            </label>
+            <label class="field">
+              <span class="field-label">Prediction Horizon <lucide-icon class="hint" [img]="icons.Info" [size]="14" title="How far ahead the model predicts a failure" /></span>
+              <select class="control" [ngModel]="horizon()" (ngModelChange)="horizon.set(+$event)">@for (h of horizons; track h) { <option [ngValue]="h">{{ h }} Days</option> }</select>
+            </label>
+            <label class="field">
+              <span class="field-label">Confidence Threshold <lucide-icon class="hint" [img]="icons.Info" [size]="14" title="Minimum model confidence before an alert or work order is raised" /></span>
+              <select class="control" [ngModel]="confidence()" (ngModelChange)="confidence.set(+$event)">@for (c of confidences; track c) { <option [ngValue]="c">≥ {{ c }}%</option> }</select>
+            </label>
+          </div>
+          <span class="field-label cond-label">Failure Conditions (Examples)</span>
+          <div class="chips cond-chips">
+            @for (c of conditions(); track c.parameter + c.op; let i = $index) {
+              <span class="chip">
+                <lucide-icon [img]="c.op === '>' ? icons.ArrowUp : icons.ArrowDown" [size]="13" />{{ conditionText(c) }}
+                <button type="button" [attr.aria-label]="'Remove ' + conditionText(c)" (click)="removeCondition(i)"><lucide-icon [img]="icons.X" [size]="13" /></button>
+              </span>
+            }
+            @if (!addingCondition()) {
+              <button class="btn btn-accent-outline btn-sm" type="button" (click)="startCondition()"><lucide-icon [img]="icons.Plus" [size]="14" />Add Condition</button>
+            }
+          </div>
+          @if (addingCondition()) {
+            <div class="cond-form">
+              <select class="control" aria-label="Parameter" [ngModel]="newCondition.parameter" (ngModelChange)="onConditionParam($event)">
+                @for (p of conditionParams; track p.name) { <option [value]="p.name">{{ p.name }}</option> }
+              </select>
+              <select class="control" aria-label="Operator" [(ngModel)]="newCondition.op"><option value=">">&gt;</option><option value="<">&lt;</option></select>
+              <span class="input-suffix">
+                <input class="control" type="number" min="0" aria-label="Threshold" [(ngModel)]="newCondition.value" (keyup.enter)="addCondition()" />
+                <span>{{ newCondition.unit }}</span>
+              </span>
+              <button class="btn btn-primary btn-sm" type="button" (click)="addCondition()">Add</button>
+              <button class="btn btn-outline btn-sm" type="button" (click)="addingCondition.set(false)">Cancel</button>
+            </div>
+            @if (conditionError()) { <span class="field-error">{{ conditionError() }}</span> }
+          }
+          @if (submitted() && !conditions().length) { <span class="field-error">Add at least one failure condition</span> }
+        </section>
+
+        <!-- Health & prediction -->
+        <section class="card">
+          <div class="card-head"><h2 class="card-title"><lucide-icon [img]="icons.HeartPulse" [size]="20" />Health &amp; prediction <small>({{ asset().id }})</small></h2></div>
+          <div class="health">
+            <div class="gauge-wrap">
+              <ra-gauge-chart [value]="asset().health" [text]="asset().health + '%'" label="Asset Health" [bands]="true" [size]="190" />
+              <span class="status health-pill" [class]="'status health-pill status--' + (healthStatus() === 'Normal' ? 'green' : healthStatus() === 'Watch' ? 'amber' : 'red')">{{ healthStatus() }}</span>
+            </div>
+            <div class="risk">
+              <span class="field-label">Failure Risk (Next {{ horizon() }} Days)</span>
+              <strong [class.t-good]="risk() < 25" [class.t-warn]="risk() >= 25 && risk() < 50" [class.t-bad]="risk() >= 50">{{ risk() }}%</strong>
+              <div class="issue">
+                <lucide-icon [img]="icons.ShieldAlert" [size]="24" />
+                <div><b>Predicted Issue</b><span>{{ asset().issue }}<br />({{ asset().eta }})</span></div>
+              </div>
+            </div>
+          </div>
+        </section>
+      </div>
+
+      <div class="row" style="grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.2fr)">
+        <div class="stack">
+          <!-- Action Plan -->
+          <section class="card">
+            <div class="card-head"><h2 class="card-title"><lucide-icon [img]="icons.CalendarCheck" [size]="20" />Action Plan</h2></div>
+            <div class="plan-grid">
+              <label class="field">
+                <span class="field-label">Recommended Action</span>
+                <select class="control" [ngModel]="action()" (ngModelChange)="action.set($event)">@for (a of actions; track a) { <option [value]="a">{{ a }}</option> }</select>
+              </label>
+              <label class="field">
+                <span class="field-label">Target Date</span>
+                <input class="control" type="date" [class.invalid]="submitted() && !targetDate()" [ngModel]="targetDate()" (ngModelChange)="targetDate.set($event)" />
+                @if (submitted() && !targetDate()) { <span class="field-error">Target date is required</span> }
+              </label>
+              <div class="field">
+                <span class="field-label">Auto Work Order</span>
+                <label class="switch"><input type="checkbox" [ngModel]="autoWo()" (ngModelChange)="autoWo.set($event)" /><span class="track"></span>{{ autoWo() ? 'Enabled' : 'Disabled' }}</label>
+              </div>
+            </div>
+          </section>
+
+          <!-- Expected Outcome -->
+          <section class="card">
+            <div class="card-head"><h2 class="card-title"><lucide-icon [img]="icons.Target" [size]="20" />Expected Outcome</h2></div>
+            <mk-insights [items]="outcomes" />
+          </section>
+        </div>
+
+        <!-- Trend & Anomaly -->
+        <section class="card">
+          <div class="card-head"><h2 class="card-title"><lucide-icon [img]="icons.ChartLine" [size]="20" />Trend &amp; Anomaly <small>(Last 30 Days)</small></h2></div>
+          <div class="trend">
+            <div class="trend-chart">
+              <ra-cartesian-chart [labels]="labels" [series]="series" [height]="chartHeight" [max]="chartMax" [legend]="false" ariaLabel="Trend and anomaly, last 30 days" />
+              <!-- Anomaly highlight drawn over the chart's plot area -->
+              <span class="anomaly-band" [style.left]="overlay.bandLeft" [style.width]="overlay.bandWidth" [style.top.px]="overlay.top" [style.height.px]="overlay.height"></span>
+              <span class="anomaly-dot" [style.left]="overlay.pointLeft" [style.top.px]="overlay.pointTop"></span>
+              <span class="anomaly-tag" [style.left]="overlay.pointLeft" [style.top.px]="overlay.pointTop">Anomaly Detected<br />({{ anomalyLabel }})</span>
+            </div>
+            <ul class="side-legend">
+              @for (s of series; track s.name) { <li><i [style.background]="s.color"></i>{{ s.name }}</li> }
+            </ul>
+          </div>
+        </section>
+      </div>
+    }
+
+    @case ('model') {
+      <section class="card">
+        <div class="card-head">
+          <h2 class="card-title"><lucide-icon [img]="icons.Workflow" [size]="20" />Predictive Models ({{ models().length }})</h2>
+          <button class="btn btn-accent-outline btn-sm" type="button" (click)="openDrawer('model')"><lucide-icon [img]="icons.Plus" [size]="14" />Create Model</button>
+        </div>
+        <div class="table-scroll">
+          <table class="tbl tbl-compact">
+            <thead><tr><th>Model</th><th>Type</th><th>Dataset</th><th class="num">Accuracy</th><th>Last Trained</th><th>Status</th><th></th></tr></thead>
+            <tbody>
+              @for (m of models(); track m.name; let i = $index) {
+                <tr [class.selected]="m.type === modelType()">
+                  <td class="strong">{{ m.name }}</td>
+                  <td>{{ m.type }}</td>
+                  <td>{{ m.dataset }}</td>
+                  <td class="num">{{ m.accuracy ? num(m.accuracy, 1) + '%' : '—' }}</td>
+                  <td>{{ m.trained }}</td>
+                  <td><span class="status" [class]="'status status--' + toneOf(m.status)">{{ m.status }}</span></td>
+                  <td><button class="link" type="button" (click)="activateModel(i)">{{ m.status === 'Active' ? 'Deactivate' : 'Activate' }}</button></td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      </section>
+      <section class="card">
+        <div class="card-head"><h2 class="card-title"><lucide-icon [img]="icons.ShieldAlert" [size]="20" />Failure Conditions ({{ conditions().length }})</h2></div>
+        <div class="table-scroll">
+          <table class="tbl tbl-compact">
+            <thead><tr><th>#</th><th>Parameter</th><th>Condition</th><th>Confidence</th><th>Horizon</th><th></th></tr></thead>
+            <tbody>
+              @for (c of conditions(); track c.parameter + c.op; let i = $index) {
+                <tr>
+                  <td>{{ i + 1 }}</td><td>{{ c.parameter }}</td><td>{{ c.op }} {{ c.value }} {{ c.unit }}</td><td>≥ {{ confidence() }}%</td><td>{{ horizon() }} Days</td>
+                  <td><button class="icon-btn" type="button" aria-label="Remove condition" (click)="removeCondition(i)"><lucide-icon [img]="icons.Trash2" [size]="15" /></button></td>
+                </tr>
+              } @empty {
+                <tr><td colspan="6" class="empty">No failure conditions. Add one on the General tab.</td></tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      </section>
+    }
+
+    @case ('sources') {
+      <section class="card">
+        <div class="card-head"><h2 class="card-title"><lucide-icon [img]="icons.Database" [size]="20" />Data Sources <small>({{ connectedSources() }} of {{ sources().length }} connected)</small></h2></div>
+        <div class="table-scroll">
+          <table class="tbl tbl-compact">
+            <thead><tr><th>Source</th><th>Type</th><th>Parameters</th><th>Frequency</th><th>Last Sync</th><th>Connected</th><th></th></tr></thead>
+            <tbody>
+              @for (s of sources(); track s.name; let i = $index) {
+                <tr>
+                  <td class="strong">{{ s.name }}</td><td>{{ s.kind }}</td><td>{{ s.parameters }}</td><td>{{ s.frequency }}</td><td class="nowrap">{{ s.lastSync }}</td>
+                  <td><label class="switch"><input type="checkbox" [checked]="s.connected" (change)="toggleSource(i)" [attr.aria-label]="'Connect ' + s.name" /><span class="track"></span></label></td>
+                  <td><button class="icon-btn" type="button" aria-label="Sync now" title="Sync now" (click)="syncSource(i)"><lucide-icon [img]="icons.RefreshCw" [size]="15" /></button></td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      </section>
+    }
+
+    @case ('alerts') {
+      <section class="card">
+        <div class="card-head">
+          <h2 class="card-title"><lucide-icon [img]="icons.ShieldAlert" [size]="20" />Alerts &amp; Triggers ({{ rules().length }})</h2>
+          <button class="btn btn-accent-outline btn-sm" type="button" (click)="openDrawer('rule')"><lucide-icon [img]="icons.Plus" [size]="14" />Create Rule</button>
+        </div>
+        <div class="table-scroll">
+          <table class="tbl tbl-compact">
+            <thead><tr><th>#</th><th>Rule</th><th>Condition</th><th>Severity</th><th>Action</th><th></th></tr></thead>
+            <tbody>
+              @for (r of rules(); track $index; let i = $index) {
+                <tr>
+                  <td>{{ i + 1 }}</td><td class="strong">{{ r.name }}</td><td>{{ r.parameter }} {{ r.op }} {{ r.value }} {{ r.unit }}</td>
+                  <td><span class="pill" [class]="'pill pill--' + (r.severity === 'Medium' ? 'amber' : r.severity === 'Low' ? 'green' : 'red')">{{ r.severity }}</span></td>
+                  <td>{{ r.action }}</td>
+                  <td><button class="icon-btn" type="button" aria-label="Delete rule" (click)="deleteRule(i)"><lucide-icon [img]="icons.Trash2" [size]="15" /></button></td>
+                </tr>
+              } @empty {
+                <tr><td colspan="6" class="empty">No rules yet.</td></tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      </section>
+    }
+
+    @case ('automation') {
+      <section class="card">
+        <div class="card-head"><h2 class="card-title"><lucide-icon [img]="icons.Workflow" [size]="20" />Work Order Automation</h2></div>
+        <div class="form-grid">
+          <div class="field">
+            <span class="field-label">Auto Work Order</span>
+            <label class="switch"><input type="checkbox" [ngModel]="autoWo()" (ngModelChange)="autoWo.set($event)" /><span class="track"></span>{{ autoWo() ? 'Enabled' : 'Disabled' }}</label>
+          </div>
+          <label class="field">
+            <span class="field-label">Work Order Template</span>
+            <select class="control" [disabled]="!autoWo()" [(ngModel)]="automation.template">@for (t of woTemplates; track t) { <option [value]="t">{{ t }}</option> }</select>
+          </label>
+          <label class="field">
+            <span class="field-label">Assign To</span>
+            <select class="control" [disabled]="!autoWo()" [(ngModel)]="automation.team">@for (t of teams; track t) { <option [value]="t">{{ t }}</option> }</select>
+          </label>
+          <label class="field">
+            <span class="field-label">Work Order Priority</span>
+            <select class="control" [disabled]="!autoWo()" [(ngModel)]="automation.woPriority">@for (p of priorities; track p) { <option [value]="p">{{ p }}</option> }</select>
+          </label>
+          <label class="field">
+            <span class="field-label">Create work order (days before predicted failure)</span>
+            <input class="control" type="number" min="0" [disabled]="!autoWo()" [(ngModel)]="automation.leadDays" />
+          </label>
+        </div>
+        <div class="note" [class.note--warn]="!autoWo()" style="margin-top: 14px">
+          <lucide-icon [img]="icons.Info" [size]="18" />
+          @if (autoWo()) {
+            When failure risk for {{ asset().id }} crosses the ≥ {{ confidence() }}% confidence threshold, a {{ automation.woPriority }} priority "{{ automation.template }}" work order is created for {{ automation.team }} {{ automation.leadDays }} days before the predicted failure.
+          } @else {
+            Auto work order is disabled; predictions only raise alerts.
+          }
+        </div>
+      </section>
+    }
+
+    @case ('linked') {
+      <section class="card">
+        <div class="card-head"><h2 class="card-title"><lucide-icon [img]="icons.Box" [size]="20" />Linked Assets ({{ assetsList.length }})</h2><small class="muted">Click a row to show it on the General tab</small></div>
+        <div class="table-scroll">
+          <table class="tbl tbl-compact">
+            <thead><tr><th>Asset ID</th><th>Asset Name</th><th>Location</th><th>Criticality</th><th class="num">Health</th><th class="num">Risk (7 Days)</th><th>Predicted Issue</th></tr></thead>
+            <tbody>
+              @for (a of assetsList; track a.id) {
+                <tr class="clickable" [class.selected]="a.id === assetId()" (click)="assetId.set(a.id)">
+                  <td><span class="link">{{ a.id }}</span></td><td>{{ a.name }}</td><td>{{ a.location }}</td>
+                  <td><span class="pill" [class]="'pill pill--' + toneOf(a.criticality)">{{ a.criticality }}</span></td>
+                  <td class="num">{{ a.health }}%</td><td class="num">{{ a.risk }}%</td><td>{{ a.issue }}</td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      </section>
+    }
+
+    @case ('history') {
+      <section class="card">
+        <div class="card-head"><h2 class="card-title"><lucide-icon [img]="icons.History" [size]="20" />History</h2></div>
+        <ul class="vtl">
+          @for (h of history(); track $index) {
+            <li class="done">
+              <span class="vtl-dot"><lucide-icon [img]="icons.CircleCheck" [size]="14" /></span>
+              <div><strong>{{ h.title }}</strong><span class="cell-sub">{{ h.detail }}</span><span class="cell-sub">{{ h.date }} · {{ h.by }}</span></div>
+            </li>
+          }
+        </ul>
+      </section>
+    }
+  }
+</div>
+
+@if (drawer(); as kind) {
+  <div class="backdrop" (click)="drawer.set(null)"></div>
+  <aside class="drawer" role="dialog" aria-modal="true" [attr.aria-label]="kind === 'rule' ? 'Create rule' : 'Create model'">
+    <div class="drawer-head">
+      <h2 class="grow">{{ kind === 'rule' ? 'Create Rule' : 'Create Model' }}</h2>
+      <button class="icon-btn" type="button" aria-label="Close" (click)="drawer.set(null)"><lucide-icon [img]="icons.X" [size]="18" /></button>
+    </div>
+    <div class="drawer-body">
+      @if (kind === 'rule') {
+        <div class="form-grid">
+          <label class="field span-2">
+            <span class="field-label">Rule Name <span class="req">*</span></span>
+            <input class="control" placeholder="e.g. High vibration" [class.invalid]="drawerSubmitted() && !ruleDraft.name.trim()" [(ngModel)]="ruleDraft.name" />
+            @if (drawerSubmitted() && !ruleDraft.name.trim()) { <span class="field-error">Rule name is required</span> }
+          </label>
+          <label class="field">
+            <span class="field-label">Parameter</span>
+            <select class="control" [ngModel]="ruleDraft.parameter" (ngModelChange)="onRuleParam($event)">@for (p of conditionParams; track p.name) { <option [value]="p.name">{{ p.name }}</option> }</select>
+          </label>
+          <label class="field">
+            <span class="field-label">Operator</span>
+            <select class="control" [(ngModel)]="ruleDraft.op"><option value=">">Greater than (&gt;)</option><option value="<">Less than (&lt;)</option></select>
+          </label>
+          <label class="field">
+            <span class="field-label">Threshold <span class="req">*</span></span>
+            <span class="input-suffix"><input class="control" type="number" min="0" [class.invalid]="drawerSubmitted() && !(ruleDraft.value > 0)" [(ngModel)]="ruleDraft.value" /><span>{{ ruleDraft.unit }}</span></span>
+            @if (drawerSubmitted() && !(ruleDraft.value > 0)) { <span class="field-error">Enter a threshold above 0</span> }
+          </label>
+          <label class="field">
+            <span class="field-label">Severity</span>
+            <select class="control" [(ngModel)]="ruleDraft.severity">@for (s of severities; track s) { <option [value]="s">{{ s }}</option> }</select>
+          </label>
+          <label class="field span-2">
+            <span class="field-label">Action</span>
+            <select class="control" [(ngModel)]="ruleDraft.action">@for (a of ruleActions; track a) { <option [value]="a">{{ a }}</option> }</select>
+          </label>
+        </div>
+      } @else {
+        <div class="form-grid">
+          <label class="field span-2">
+            <span class="field-label">Model Name <span class="req">*</span></span>
+            <input class="control" placeholder="e.g. Chiller Compressor Failure v1" [class.invalid]="drawerSubmitted() && !modelDraft.name.trim()" [(ngModel)]="modelDraft.name" />
+            @if (drawerSubmitted() && !modelDraft.name.trim()) { <span class="field-error">Model name is required</span> }
+          </label>
+          <label class="field">
+            <span class="field-label">Model Type</span>
+            <select class="control" [(ngModel)]="modelDraft.type">@for (m of modelTypes; track m) { <option [value]="m">{{ m }}</option> }</select>
+          </label>
+          <label class="field">
+            <span class="field-label">Dataset / Source</span>
+            <select class="control" [(ngModel)]="modelDraft.dataset">@for (d of datasets; track d) { <option [value]="d">{{ d }}</option> }</select>
+          </label>
+          <label class="field">
+            <span class="field-label">Validation Accuracy (%)</span>
+            <input class="control" type="number" min="0" max="100" [(ngModel)]="modelDraft.accuracy" />
+          </label>
+        </div>
+        <div class="note"><lucide-icon [img]="icons.Info" [size]="18" />New models are saved as Draft until activated on the Condition &amp; Model tab.</div>
+      }
+    </div>
+    <div class="drawer-foot">
+      <button class="btn btn-outline" type="button" (click)="drawer.set(null)">Cancel</button>
+      <button class="btn btn-primary" type="button" (click)="kind === 'rule' ? saveRule() : saveModel()">{{ kind === 'rule' ? 'Create Rule' : 'Create Model' }}</button>
+    </div>
+  </aside>
+}
+
+<mk-toast />

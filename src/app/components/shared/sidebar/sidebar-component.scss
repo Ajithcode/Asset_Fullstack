@@ -315,7 +315,7 @@
   border-radius: 10px;
   color: rgba(255, 255, 255, 0.88);
   text-decoration: none;
-  font-size: 0.844rem;
+  font-size: var(--p360-fs-nav, 12.4px);
   font-weight: 500;
   transition: background 0.18s ease, color 0.18s ease, transform 0.18s ease;
 
@@ -474,7 +474,7 @@
   border-radius: 8px;
   color: rgba(255, 255, 255, 0.72);
   text-decoration: none;
-  font-size: 0.813rem;
+  font-size: var(--p360-fs-subnav, 12.3px);
   font-weight: 500;
   line-height: 1.25;
   padding-block: 6px;
@@ -536,7 +536,7 @@
   position: fixed;
   top: 0;
   left: 280px; /* same as sidebar */
-  height: 100vh;
+  height: calc(100vh / var(--app-zoom, 1));
   width: 270px;
   overflow-y: auto;
 
@@ -829,12 +829,12 @@
 }
 
 .nav-item {
-  min-height: 40px;
+  min-height: 38px;
   gap: 12px;
   padding: 0 10px;
-  border-radius: 12px;
+  border-radius: 10px;
   color: rgba(237, 233, 254, 0.82);
-  font-size: 0.844rem;
+  font-size: var(--p360-fs-nav, 12.4px);
   font-weight: 500;
   letter-spacing: 0.005em;
 
@@ -940,7 +940,7 @@
   min-height: 34px;
   padding: 0 12px;
   border-radius: 9px;
-  font-size: 0.813rem;
+  font-size: var(--p360-fs-subnav, 12.3px);
   color: rgba(221, 214, 254, 0.75);
 
   &:hover:not(.active) {
@@ -1016,16 +1016,7 @@
   gap: 6px;
   background: linear-gradient(180deg, var(--kb-2b0f63) 0%, var(--kb-22094f) 55%, var(--kb-1a0740) 100%);
   box-shadow: 1px 0 0 rgba(255, 255, 255, 0.05), 6px 0 24px rgba(16, 5, 40, 0.22);
-  /* The header sits beside the sidebar (never under it), so the sidebar keeps its low layer: the modules' modal
-     backdrops and the account dialogs still cover it */
-  z-index: 100;
-}
-
-/* Phones: the expanded sidebar opens over the page and the header (they keep the icon-rail offset) */
-@media (max-width: 720px) {
-  .sidebar:not(.collapsed) {
-    z-index: 1600;
-  }
+  z-index: 1600;
 }
 
 /* Brand row: same height as the white header */
@@ -1119,7 +1110,7 @@
 }
 
 .nav-item {
-  min-height: 44px;
+  min-height: 38px;
   color: rgba(255, 255, 255, 0.92);
 
   &:hover:not(.active) {
@@ -1181,9 +1172,9 @@
 }
 
 .nav-dropdown-item {
-  min-height: 38px;
+  min-height: 32px;
   color: rgba(255, 255, 255, 0.88);
-  font-size: 0.844rem;
+  font-size: var(--p360-fs-subnav, 12.3px);
 
   &:hover:not(.active) {
     background: rgba(255, 255, 255, 0.07);
@@ -1407,4 +1398,21 @@
 @media (prefers-reduced-motion: reduce) {
   .sidebar { transition: none; }
   .sidebar.animating:not(.collapsed) :is(.nav-num, .nav-label, .nav-caret, .nav-badge, .nav-dropdown > :not(.nav-dropdown), .side-search) { animation: none !important; }
+}
+
+/* Section headings inside an inline submenu (Assets: Asset Master & Classification, ...) */
+.nav-dropdown-heading {
+  margin: 10px 0 2px;
+  padding: 0 12px;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: .06em;
+  text-transform: uppercase;
+  color: rgba(255, 255, 255, .55);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.nav-dropdown-heading:first-child {
+  margin-top: 4px;
 }

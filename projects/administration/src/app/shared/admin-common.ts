@@ -1,7 +1,7 @@
 import { Directive, Injectable, OnDestroy, inject } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
 import { Observable, Subscription, catchError, forkJoin, map, of, shareReplay } from 'rxjs';
-import { AccessService, environment } from 'shared-ui';
+import { AccessService, environment, pushToast } from 'shared-ui';
 
 // Tenant lookups (organizations, people, locations, departments, asset categories) are filled in place by
 // AdminLookupService from the APIs, so pages that hold these arrays see the values once they arrive; empty until loaded.
@@ -16,6 +16,17 @@ export const ADMIN_PEOPLE: string[] = [];
 export const ADMIN_LOCATIONS: string[] = [];
 
 export const ADMIN_DEPARTMENTS: string[] = [];
+
+/** Master Data department names per organization name (Organization > Business Unit > Department); filled with the lookups. */
+const ORG_DEPARTMENTS = new Map<string, string[]>();
+
+/**
+ * Departments of an organization, from the Master Data hierarchy (Organization > Business Unit > Department).
+ * An organization name that isn't a Master Data organization (e.g. the System Configuration name) lists all departments.
+ */
+export function departmentsOf(organization: string): string[] {
+  return ORG_DEPARTMENTS.get((organization ?? '').trim().toLowerCase()) ?? ADMIN_DEPARTMENTS;
+}
 
 /** Asset categories (Asset service), used by the role data scope. */
 export const ASSET_CATEGORIES: string[] = [];
@@ -47,7 +58,7 @@ function list<T>(request: Observable<T[]>): Observable<T[]> {
 /**
  * Fills the shared Administration lookups once per session:
  * - ORGANIZATIONS: System Configuration organization name, then Master Data organizations
- * - ADMIN_LOCATIONS: Administration organization locations (the hidden organization root left out)
+ * - ADMIN_LOCATIONS: Master Data locations (Organization > Location), active ones
  * - ADMIN_DEPARTMENTS: Master Data departments
  * - ADMIN_PEOPLE: Administration users
  * - ASSET_CATEGORIES: Asset service categories
@@ -72,21 +83,33 @@ export class AdminLookupService {
       config: this.http
         .get<{ platformIdentity?: { organizationName?: string } }>(`${admin}api/administration/system-configuration`, { params: scope })
         .pipe(catchError(() => of(null))),
-      organizations: list(this.http.get<{ organizationName: string }[]>(`${environment.masterDataApiUrl}api/master-data/organizations`)),
-      locations: list(
-        this.http.get<{ locationName: string; locationType: string }[]>(`${admin}api/organization/locations`, { params: scope })
+      organizations: list(this.http.get<{ id: string; organizationName: string }[]>(`${environment.masterDataApiUrl}api/master-data/organizations`)),
+      businessUnits: list(
+        this.http.get<{ id: string; parentOrganization?: { id?: string | null } | null }[]>(`${environment.masterDataApiUrl}api/master-data/business-units`)
       ),
-      departments: list(this.http.get<{ departmentName: string }[]>(`${environment.masterDataApiUrl}api/master-data/departments`)),
+      // Master Data > Organization > Location (the Administration service has no location list API)
+      locations: list(
+        this.http.get<{ locationName: string; status?: string | null; isDeleted?: boolean }[]>(`${environment.masterDataApiUrl}api/master-data/locations`)
+      ),
+      departments: list(
+        this.http.get<{ departmentName: string; businessUnit?: { id?: string | null } | null }[]>(`${environment.masterDataApiUrl}api/master-data/departments`)
+      ),
       users: list(this.http.get<{ name: string }[]>(`${admin}api/users`, { params: scope })),
       categories: list(this.http.get<{ name: string }[]>(`${environment.assetApiUrl}api/asset-categories`)),
       me: this.access.ensureLoaded().pipe(catchError(() => of(null)))
     }).pipe(
-      map(({ config, organizations, locations, departments, users, categories, me }) => {
+      map(({ config, organizations, businessUnits, locations, departments, users, categories, me }) => {
         const configured = config?.platformIdentity?.organizationName?.trim();
         const orgs = names(organizations.map((o) => o.organizationName)).filter((n) => n !== configured);
         fill(ORGANIZATIONS, configured ? [configured, ...orgs] : orgs);
-        fill(ADMIN_LOCATIONS, names(locations.filter((l) => l.locationType !== 'Organization').map((l) => l.locationName)));
+        fill(ADMIN_LOCATIONS, names(locations.filter((l) => l.isDeleted !== true && !/^(inactive|disabled|deleted)$/i.test(l.status ?? '')).map((l) => l.locationName)));
         fill(ADMIN_DEPARTMENTS, names(departments.map((d) => d.departmentName)));
+        ORG_DEPARTMENTS.clear();
+        for (const org of organizations) {
+          const buIds = new Set(businessUnits.filter((b) => b.parentOrganization?.id === org.id).map((b) => b.id));
+          const key = (org.organizationName ?? '').trim().toLowerCase();
+          ORG_DEPARTMENTS.set(key, names(departments.filter((d) => d.businessUnit?.id && buIds.has(d.businessUnit.id)).map((d) => d.departmentName)));
+        }
         fill(ADMIN_PEOPLE, names(users.map((u) => u.name)));
         fill(ASSET_CATEGORIES, names(categories.map((c) => c.name)));
         if (me) {
@@ -151,11 +174,8 @@ export abstract class AdminPage implements OnDestroy {
     });
 
   notify(message: string, tone: ToastTone = 'info'): void {
-    this.toast = message;
-    this.toastTone = tone;
-    if (this.toastTimer) clearTimeout(this.toastTimer);
-    // errors stay a little longer so the reason can be read
-    this.toastTimer = setTimeout(() => (this.toast = null), tone === 'error' ? 5000 : 3200);
+    // shared toast: durations, hover-pause and close button live in shared-ui (toast.ts)
+    pushToast(message, tone);
   }
 
   ngOnDestroy(): void {

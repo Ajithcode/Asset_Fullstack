@@ -1,0 +1,338 @@
+<div class="mk">
+  <mk-page-head [crumbs]="crumbs" title="Stock Issue" [icon]="icons.SquareArrowOutUpRight"
+    subtitle="Issue inventory items from warehouse/store/bin to a user, department, work order or project.">
+    @if (tab() === 'issue') {
+      <button type="button" class="btn btn-accent-outline" (click)="saveDraft()"><lucide-icon [img]="icons.Save" [size]="18" />Save as Draft</button>
+      <button type="button" class="btn btn-accent-outline" (click)="cancel()"><lucide-icon [img]="icons.X" [size]="18" />Cancel</button>
+      <button type="button" class="btn btn-primary" (click)="post()"><lucide-icon [img]="icons.Check" [size]="18" />Post Issue</button>
+    } @else {
+      <button type="button" class="btn btn-primary" (click)="tab.set('issue')"><lucide-icon [img]="icons.Plus" [size]="18" />New Issue</button>
+    }
+  </mk-page-head>
+
+  <nav class="utabs" role="tablist">
+    <button type="button" role="tab" class="utab" [class.active]="tab() === 'issue'" (click)="tab.set('issue')"><lucide-icon [img]="icons.Package" [size]="18" />Stock Issue</button>
+    <button type="button" role="tab" class="utab" [class.active]="tab() === 'history'" (click)="tab.set('history')"><lucide-icon [img]="icons.History" [size]="18" />Issue History</button>
+    <button type="button" role="tab" class="utab" [class.active]="tab() === 'return'" (click)="tab.set('return')"><lucide-icon [img]="icons.Undo2" [size]="18" />Return (GRN)</button>
+  </nav>
+
+  @switch (tab()) {
+    @case ('issue') {
+      <div class="row doc-grid">
+        <div class="stack">
+          <!-- Issue Information -->
+          <mk-card title="Issue Information" [icon]="icons.FileText">
+            <div class="fields">
+              <label class="field">
+                <span class="field-label"><span class="req">*</span> Issue No.</span>
+                <input class="control" [value]="doc().no" readonly />
+              </label>
+              <label class="field">
+                <span class="field-label"><span class="req">*</span> Issue Date</span>
+                <input class="control" type="date" [class.invalid]="!!err('date')" [ngModel]="doc().date" (ngModelChange)="patch('date', $event)" />
+                @if (err('date')) { <span class="field-error">{{ err('date') }}</span> }
+              </label>
+              <label class="field">
+                <span class="field-label"><span class="req">*</span> Issue Type</span>
+                <select class="control" [class.invalid]="!!err('type')" [ngModel]="doc().type" (ngModelChange)="patch('type', $event)">
+                  <option value="">-- Select Type --</option>
+                  @for (t of types; track t) { <option [value]="t">{{ t }}</option> }
+                </select>
+                @if (err('type')) { <span class="field-error">{{ err('type') }}</span> }
+              </label>
+              <div class="field">
+                <span class="field-label">Reference No.</span>
+                <sd-lookup label="Reference No." placeholder="WO / MR no." [options]="references" [value]="doc().reference" (valueChange)="patch('reference', $event)" />
+              </div>
+
+              <label class="field">
+                <span class="field-label"><span class="req">*</span> Warehouse</span>
+                <select class="control" [class.invalid]="!!err('warehouse')" [ngModel]="doc().warehouse" (ngModelChange)="patch('warehouse', $event)">
+                  <option value="">-- Select Warehouse --</option>
+                  @for (w of warehouses; track w) { <option [value]="w">{{ w }}</option> }
+                </select>
+                @if (err('warehouse')) { <span class="field-error">{{ err('warehouse') }}</span> }
+              </label>
+              <label class="field">
+                <span class="field-label"><span class="req">*</span> Store</span>
+                <select class="control" [class.invalid]="!!err('store')" [ngModel]="doc().store" (ngModelChange)="patch('store', $event)" [disabled]="!doc().warehouse">
+                  <option value="">-- Select Store --</option>
+                  @for (s of stores(); track s) { <option [value]="s">{{ s }}</option> }
+                </select>
+                @if (err('store')) { <span class="field-error">{{ err('store') }}</span> }
+              </label>
+              <label class="field">
+                <span class="field-label"><span class="req">*</span> Bin</span>
+                <select class="control" [class.invalid]="!!err('bin')" [ngModel]="doc().bin" (ngModelChange)="patch('bin', $event)" [disabled]="!doc().store">
+                  <option value="">-- Select Bin --</option>
+                  @for (b of bins(); track b) { <option [value]="b">{{ b }}</option> }
+                </select>
+                @if (err('bin')) { <span class="field-error">{{ err('bin') }}</span> }
+              </label>
+              <div class="field">
+                <span class="field-label"><span class="req">*</span> Issue To</span>
+                <div class="pair">
+                  <select class="control" aria-label="Issue to type" [class.invalid]="!!err('issueToType')" [ngModel]="doc().issueToType" (ngModelChange)="patch('issueToType', $event)">
+                    <option value="">-- Type --</option>
+                    @for (t of issueToTypes; track t) { <option [value]="t">{{ t }}</option> }
+                  </select>
+                  <sd-lookup label="Issue to" [placeholder]="doc().issueToType || 'Recipient'" [options]="targets()" [invalid]="!!err('issueTo')"
+                    [value]="doc().issueTo" (valueChange)="patch('issueTo', $event)" [disabled]="!doc().issueToType" />
+                </div>
+                @if (err('issueToType') || err('issueTo')) { <span class="field-error">{{ err('issueToType') || err('issueTo') }}</span> }
+              </div>
+
+              <label class="field">
+                <span class="field-label">Requested By</span>
+                <span class="input-icon">
+                  <lucide-icon [img]="icons.User" [size]="16" />
+                  <input class="control" [ngModel]="doc().requestedBy" (ngModelChange)="patch('requestedBy', $event)" placeholder="Requester name" />
+                </span>
+              </label>
+              <label class="field">
+                <span class="field-label">Department</span>
+                <select class="control" [ngModel]="doc().department" (ngModelChange)="patch('department', $event)">
+                  <option value="">-- Select Department --</option>
+                  @for (d of departments; track d) { <option [value]="d">{{ d }}</option> }
+                </select>
+              </label>
+              <label class="field">
+                <span class="field-label">Project</span>
+                <select class="control" [ngModel]="doc().project" (ngModelChange)="patch('project', $event)">
+                  <option value="">-- Select Project --</option>
+                  @for (p of projects; track p) { <option [value]="p">{{ p }}</option> }
+                </select>
+              </label>
+              <label class="field">
+                <span class="field-label">Remarks</span>
+                <textarea class="control" rows="2" style="min-height:40px" [ngModel]="doc().remarks" (ngModelChange)="patch('remarks', $event)" placeholder="Remarks"></textarea>
+              </label>
+            </div>
+          </mk-card>
+
+          <!-- Issue Items -->
+          <mk-card [title]="'Issue Items (' + doc().lines.length + ')'" [icon]="icons.Package">
+            <div card-actions class="inline">
+              <button type="button" class="btn btn-accent-outline btn-sm" (click)="pickerOpen.set(true)"><lucide-icon [img]="icons.Plus" [size]="16" />Add Items</button>
+              <button type="button" class="btn btn-accent-outline btn-sm" (click)="scanOpen.set(!scanOpen())"><lucide-icon [img]="icons.ScanBarcode" [size]="16" />Scan Barcode</button>
+            </div>
+            @if (scanOpen()) { <sd-scan (scanned)="scanned($event)" (closed)="scanOpen.set(false)" /> }
+            @if (selected().size) {
+              <div class="bulk">
+                <strong>{{ selected().size }} selected</strong>
+                <button type="button" class="btn btn-sm btn-danger" (click)="removeSelected()"><lucide-icon [img]="icons.Trash2" [size]="15" />Remove</button>
+                <button type="button" class="link" (click)="toggleAll(false)">Clear</button>
+              </div>
+            }
+            <div class="table-scroll">
+              <table class="tbl">
+                <thead>
+                  <tr>
+                    <th><input type="checkbox" [checked]="allSelected()" (change)="toggleAll($any($event.target).checked)" aria-label="Select all items" /></th>
+                    <th>#</th><th>Item Code</th><th>Item Name &amp; Specification</th><th>UoM</th>
+                    <th class="num">Available Qty</th><th>Issue Qty <span class="c-bad">*</span></th>
+                    <th class="num">Unit Cost (INR)</th><th class="num">Total (INR)</th><th></th>
+                  </tr>
+                </thead>
+                <tbody>
+                  @for (l of doc().lines; track l.code; let i = $index) {
+                    <tr class="clickable" [class.selected]="active()?.line?.code === l.code" (click)="activeCode.set(l.code)">
+                      <td (click)="$event.stopPropagation()"><input type="checkbox" [checked]="selected().has(l.code)" (change)="toggleSelect(l.code, $any($event.target).checked)" [attr.aria-label]="'Select ' + l.name" /></td>
+                      <td>{{ i + 1 }}</td>
+                      <td>
+                        <div class="item-cell" style="min-width:0">
+                          <span class="thumb thumb--sm"><lucide-icon [img]="icon(l.code)" [size]="18" /></span><span class="code">{{ l.code }}</span>
+                        </div>
+                      </td>
+                      <td><span class="item-name">{{ l.name }}</span><span class="cell-sub">{{ l.spec }}</span></td>
+                      <td>{{ l.uom }}</td>
+                      <td class="num">{{ num(available(l.code)) }}</td>
+                      <td (click)="$event.stopPropagation(); activeCode.set(l.code)">
+                        @let msg = lineMsg(l);
+                        <sd-qty label="Issue qty" [value]="l.qty" [invalid]="msg?.tone === 'bad'" [warn]="msg?.tone === 'warn'" (valueChange)="setQty(l.code, $event)" />
+                        @if (msg) { <span [class]="'row-msg ' + msg.tone">{{ msg.text }}</span> }
+                      </td>
+                      <td class="num">{{ money(l.unitCost) }}</td>
+                      <td class="num strong">{{ money(l.qty * l.unitCost) }}</td>
+                      <td (click)="$event.stopPropagation()"><button type="button" class="icon-btn del" (click)="removeLine(l.code)" [attr.aria-label]="'Remove ' + l.name"><lucide-icon [img]="icons.Trash2" [size]="18" /></button></td>
+                    </tr>
+                  } @empty {
+                    <tr><td colspan="10" class="empty">No items yet – use Add Items or Scan Barcode.</td></tr>
+                  }
+                </tbody>
+              </table>
+            </div>
+            @if (tried() && lineErrors().length) {
+              <ul class="errors" style="margin-top:10px">@for (e of lineErrors(); track e) { <li>{{ e }}</li> }</ul>
+            }
+          </mk-card>
+        </div>
+
+        <aside class="side">
+          <mk-card title="Stock Availability" [icon]="icons.Layers">
+            @if (active(); as a) {
+              <span card-actions class="status" [class]="a.ok ? 'status status--green' : 'status status--red'">
+                <lucide-icon [img]="a.ok ? icons.CircleCheck : icons.CircleAlert" [size]="14" />{{ a.ok ? 'Sufficient' : 'Insufficient' }}
+              </span>
+            }
+            @if (active(); as a) {
+              <div class="avail-item">
+                <span class="thumb thumb--md"><lucide-icon [img]="icon(a.line.code)" [size]="30" /></span>
+                <div><strong>{{ a.line.code }}</strong><span class="item-name-lg">{{ a.line.name }}</span></div>
+              </div>
+              <dl class="sum sum--avail">
+                <div><dt>Available Qty</dt><dd>{{ num(a.avail) }} {{ a.line.uom }}</dd></div>
+                <div><dt>Issue Qty</dt><dd>{{ num(a.line.qty) }} {{ a.line.uom }}</dd></div>
+                <div class="total" [class.short]="!a.ok"><dt>Balance Qty</dt><dd>{{ num(a.balance) }} {{ a.line.uom }}</dd></div>
+              </dl>
+            } @else {
+              <p class="empty">Add an item to check its availability.</p>
+            }
+          </mk-card>
+
+          <mk-card title="Issue Summary" [icon]="icons.ChartColumn">
+            <dl class="sum">
+              <div><dt>Total Items</dt><dd>{{ totals().items }}</dd></div>
+              <div><dt>Total Issue Qty</dt><dd>{{ num(totals().qty) }}</dd></div>
+              <div class="total"><dt>Total Value (INR)</dt><dd>{{ money(totals().value) }}</dd></div>
+            </dl>
+          </mk-card>
+
+          <mk-card title="Approval Workflow" [icon]="icons.Workflow">
+            <mk-timeline [steps]="workflow()" />
+          </mk-card>
+        </aside>
+      </div>
+
+      @if (pickerOpen()) { <sd-item-picker [exclude]="codes()" (picked)="addItems($event)" (closed)="pickerOpen.set(false)" /> }
+    }
+
+    @case ('history') {
+      <div class="row doc-grid">
+        <mk-card title="Issue History" [icon]="icons.History" [note]="'(' + historyRows().length + ')'">
+          <div card-actions><button type="button" class="btn btn-outline btn-sm" (click)="exportHistory()"><lucide-icon [img]="icons.Download" [size]="15" />Export</button></div>
+          <div class="toolbar">
+            <div class="search"><lucide-icon [img]="icons.Search" [size]="16" /><input [ngModel]="hq()" (ngModelChange)="hq.set($event)" placeholder="Search issue, reference, recipient or requester" aria-label="Search issues" /></div>
+          </div>
+          <div class="table-scroll">
+            <table class="tbl">
+              <thead><tr><th>Issue No.</th><th>Date</th><th>Type</th><th>Reference</th><th>Issued To</th><th>Requested By</th><th class="num">Qty</th><th class="num">Value (INR)</th><th>Status</th></tr></thead>
+              <tbody>
+                @for (h of historyRows(); track h.no) {
+                  <tr class="clickable" [class.selected]="h.no === historyNo()" (click)="historyNo.set(h.no)">
+                    <td class="code">{{ h.no }}</td>
+                    <td class="nowrap">{{ dateOf(h.date) }}</td>
+                    <td>{{ h.type }}</td>
+                    <td>{{ h.reference || '–' }}</td>
+                    <td>{{ h.issueTo }}</td>
+                    <td>{{ h.requestedBy || '–' }}</td>
+                    <td class="num">{{ num(qtyOf(h)) }}</td>
+                    <td class="num">{{ money(valueOf(h)) }}</td>
+                    <td><span class="status" [class]="h.status === 'Issued' ? 'status status--green' : 'status status--grey'">{{ h.status }}</span></td>
+                  </tr>
+                } @empty { <tr><td colspan="9" class="empty">No issues match the search.</td></tr> }
+              </tbody>
+            </table>
+          </div>
+        </mk-card>
+
+        <aside class="side">
+          @if (historyRec(); as r) {
+            <mk-card [title]="r.no" [icon]="icons.FileText" [note]="dateOf(r.date)">
+              <dl class="kvs kvs--muted" style="margin-bottom:12px">
+                <dt>Issued To</dt><dd>{{ r.issueTo }}</dd>
+                <dt>Bin</dt><dd>{{ r.bin }}</dd>
+                <dt>Value</dt><dd class="strong">{{ inr(valueOf(r), 2) }}</dd>
+              </dl>
+              <table class="tbl tbl-compact">
+                <thead><tr><th>Item</th><th class="num">Qty</th></tr></thead>
+                <tbody>
+                  @for (l of r.lines; track l.code) { <tr><td><span class="code">{{ l.code }}</span><span class="cell-sub">{{ l.name }}</span></td><td class="num">{{ l.qty }} {{ l.uom }}</td></tr> }
+                </tbody>
+              </table>
+            </mk-card>
+            <mk-card title="Approval Workflow" [icon]="icons.Workflow">
+              <mk-timeline [steps]="historySteps()" />
+              @if (r.status === 'Draft') {
+                <div class="inline" style="margin-top:12px">
+                  <button type="button" class="btn btn-primary btn-sm" (click)="resume(r)" [disabled]="!r.doc">Open Draft</button>
+                  <button type="button" class="btn btn-outline btn-sm" (click)="deleteDraft(r)">Delete Draft</button>
+                </div>
+              } @else {
+                <button type="button" class="btn btn-accent-outline btn-sm" style="margin-top:12px" (click)="pickIssue(r.no); tab.set('return')"><lucide-icon [img]="icons.Undo2" [size]="15" />Return Items</button>
+              }
+            </mk-card>
+          } @else {
+            <section class="card empty">Select an issue to see its details.</section>
+          }
+        </aside>
+      </div>
+    }
+
+    @case ('return') {
+      <div class="row doc-grid">
+        <mk-card title="Returns (GRN)" [icon]="icons.Undo2" [note]="'(' + returnRows().length + ' · ' + returnedQty() + ' units)'">
+          <div card-actions><button type="button" class="btn btn-outline btn-sm" (click)="exportReturns()"><lucide-icon [img]="icons.Download" [size]="15" />Export</button></div>
+          <div class="table-scroll">
+            <table class="tbl">
+              <thead><tr><th>Return No.</th><th>Date</th><th>Issue No.</th><th>Item</th><th class="num">Qty</th><th>Condition</th><th>Reason</th></tr></thead>
+              <tbody>
+                @for (r of returnRows(); track r.no) {
+                  <tr>
+                    <td class="code">{{ r.no }}</td>
+                    <td class="nowrap">{{ dateOf(r.date) }}</td>
+                    <td>{{ r.issueNo }}</td>
+                    <td><span class="code">{{ r.code }}</span><span class="cell-sub">{{ r.name }}</span></td>
+                    <td class="num">{{ r.qty }} {{ r.uom }}</td>
+                    <td><span class="status" [class]="r.condition.startsWith('Good') || r.condition.startsWith('Unused') ? 'status status--green' : 'status status--amber'">{{ r.condition }}</span></td>
+                    <td>{{ r.reason }}</td>
+                  </tr>
+                } @empty { <tr><td colspan="7" class="empty">No returns recorded.</td></tr> }
+              </tbody>
+            </table>
+          </div>
+        </mk-card>
+
+        <mk-card title="Return Issued Items" [icon]="icons.Plus">
+          <div class="stack" style="gap:12px">
+            <label class="field">
+              <span class="field-label"><span class="req">*</span> Issue No.</span>
+              <select class="control" [class.invalid]="!!rErr('issue')" [ngModel]="rIssue()" (ngModelChange)="pickIssue($event)">
+                <option value="">-- Select Issue --</option>
+                @for (h of issued(); track h.no) { <option [value]="h.no">{{ h.no }} · {{ h.issueTo }}</option> }
+              </select>
+              @if (rErr('issue')) { <span class="field-error">{{ rErr('issue') }}</span> }
+            </label>
+            <label class="field">
+              <span class="field-label"><span class="req">*</span> Item</span>
+              <select class="control" [class.invalid]="!!rErr('code')" [ngModel]="rCode()" (ngModelChange)="rCode.set($event); rQty.set(1)" [disabled]="!rIssue()">
+                <option value="">-- Select Item --</option>
+                @for (l of rLines(); track l.code) { <option [value]="l.code">{{ l.code }} · {{ l.name }} ({{ l.qty }} {{ l.uom }} issued)</option> }
+              </select>
+              @if (rErr('code')) { <span class="field-error">{{ rErr('code') }}</span> }
+            </label>
+            <div class="field">
+              <span class="field-label"><span class="req">*</span> Return Qty @if (rCode()) { <span class="muted">(max {{ rMax() }})</span> }</span>
+              <sd-qty label="Return qty" [min]="1" [value]="rQty()" (valueChange)="rQty.set($event)" [invalid]="!!rErr('qty')" [disabled]="!rCode()" />
+              @if (rErr('qty')) { <span class="field-error">{{ rErr('qty') }}</span> }
+            </div>
+            <label class="field">
+              <span class="field-label">Condition</span>
+              <select class="control" [ngModel]="rCondition()" (ngModelChange)="rCondition.set($event)">
+                @for (c of conditions; track c) { <option [value]="c">{{ c }}</option> }
+              </select>
+            </label>
+            <label class="field">
+              <span class="field-label"><span class="req">*</span> Reason</span>
+              <textarea class="control" rows="2" [class.invalid]="!!rErr('reason')" [ngModel]="rReason()" (ngModelChange)="rReason.set($event)" placeholder="Why are the items being returned?"></textarea>
+              @if (rErr('reason')) { <span class="field-error">{{ rErr('reason') }}</span> }
+            </label>
+            <p class="muted" style="margin:0">Items returned in good or unused condition are added back to the issuing bin.</p>
+            <button type="button" class="btn btn-primary" (click)="addReturn()"><lucide-icon [img]="icons.Undo2" [size]="16" />Add Return</button>
+          </div>
+        </mk-card>
+      </div>
+    }
+  }
+</div>
+<mk-toast />

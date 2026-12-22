@@ -3,7 +3,7 @@
    
    box-sizing: border-box;
    background: #f5f6fa;
-   font-family: 'Red Hat Display', sans-serif;
+   font-family: var(--piq-font, 'Inter', sans-serif);
  }
 
 /* ── CARD ── */

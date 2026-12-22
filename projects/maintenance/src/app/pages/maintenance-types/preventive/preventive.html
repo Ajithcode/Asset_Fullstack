@@ -1,0 +1,467 @@
+<div class="mk">
+  <mk-page-head [crumbs]="crumbs" title="Preventive (Time/Meter)" subtitle="Time- or usage-based scheduled maintenance to keep assets reliable and extend service life." [icon]="icons.CalendarDays">
+    <button class="btn btn-primary" type="button" (click)="save()"><lucide-icon [img]="icons.Save" [size]="17" />Save</button>
+    <button class="btn btn-accent-outline" type="button" (click)="saveAsTemplate()"><lucide-icon [img]="icons.Layers" [size]="17" />Save &amp; Create Template</button>
+    <button class="btn btn-accent-outline" type="button" (click)="cancel()"><lucide-icon [img]="icons.X" [size]="17" />Cancel</button>
+  </mk-page-head>
+
+  <nav class="utabs" role="tablist">
+    @for (t of tabs; track t.id) {
+      <button class="utab" type="button" role="tab" [class.active]="tab() === t.id" [attr.aria-selected]="tab() === t.id" (click)="tab.set(t.id)">{{ t.label }}</button>
+    }
+  </nav>
+
+  @switch (tab()) {
+    @case ('general') {
+      <div class="row" style="grid-template-columns: minmax(0, 1fr) minmax(0, 1fr)">
+        <mnt-type-basic-info [form]="form" [submitted]="submitted()" />
+
+        <!-- Trigger Method -->
+        <section class="card">
+          <div class="card-head"><h2 class="card-title"><lucide-icon [img]="icons.Settings" [size]="20" />Trigger Method <small>(Select One or Both)</small></h2></div>
+          <div class="trigger">
+            <label class="check trig-check"><input type="checkbox" [ngModel]="timeBased()" (ngModelChange)="timeBased.set($event)" />Time-Based (Calendar)</label>
+            @if (timeBased()) {
+              <div class="trig-grid trig-grid--time">
+                <label class="field">
+                  <span class="field-label">Frequency</span>
+                  <select class="control" [ngModel]="frequencyMonths()" (ngModelChange)="frequencyMonths.set(+$event)">
+                    @for (f of frequencies; track f.months) { <option [ngValue]="f.months">{{ f.label }}</option> }
+                  </select>
+                </label>
+                <label class="field">
+                  <span class="field-label">Next Due Date</span>
+                  <span class="input-icon">
+                    <lucide-icon [img]="icons.Calendar" [size]="16" />
+                    <input class="control" readonly [value]="nextDue() ? dateLabel(nextDue()!) : '—'" title="Calculated from the last completed date and the frequency" />
+                  </span>
+                </label>
+              </div>
+            }
+
+            <label class="check trig-check"><input type="checkbox" [ngModel]="meterBased()" (ngModelChange)="meterBased.set($event)" />Meter-Based (Usage)</label>
+            @if (meterBased()) {
+              <div class="trig-grid trig-grid--meter">
+                <label class="field">
+                  <span class="field-label">Meter Parameter</span>
+                  <select class="control" [ngModel]="meterParameter()" (ngModelChange)="meterParameter.set($event)">
+                    @for (p of meterParameters; track p.name) { <option [value]="p.name">{{ p.name }}</option> }
+                  </select>
+                </label>
+                <label class="field">
+                  <span class="field-label">Interval</span>
+                  <span class="input-suffix">
+                    <input class="control" type="number" min="1" [class.invalid]="submitted() && intervalInvalid()" [ngModel]="interval()" (ngModelChange)="interval.set(+$event)" />
+                    <span>{{ unit() }}</span>
+                  </span>
+                  @if (submitted() && intervalInvalid()) { <span class="field-error">Enter an interval above 0</span> }
+                </label>
+                <label class="field">
+                  <span class="field-label">Current Reading</span>
+                  <span class="reading" [title]="'Reading of ' + (assets()[0]?.id ?? 'the lead asset') + '; next trigger at ' + num(nextMeterTrigger()) + ' ' + unit()">
+                    {{ num(currentReading()) }} {{ unit() }}
+                    <lucide-icon [img]="icons.Info" [size]="16" />
+                  </span>
+                </label>
+              </div>
+            }
+
+            @if (noTrigger()) {
+              <div class="note note--bad"><lucide-icon [img]="icons.Info" [size]="18" />Select at least one trigger method (time-based, meter-based or both).</div>
+            } @else {
+              <div class="note"><lucide-icon [img]="icons.Info" [size]="18" />
+                <span>A work order will be auto-generated when
+                  @if (timeBased() && meterBased()) { either the time interval or meter reading threshold is reached (whichever comes first). }
+                  @else if (timeBased()) { the time interval is reached. }
+                  @else { the meter reading reaches the next threshold ({{ num(nextMeterTrigger()) }} {{ unit() }}). }
+                </span>
+              </div>
+            }
+          </div>
+        </section>
+      </div>
+
+      <div class="row" style="grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr)">
+        <!-- Applicable Assets -->
+        <section class="card">
+          <div class="card-head">
+            <h2 class="card-title"><lucide-icon [img]="icons.Box" [size]="20" />Applicable Assets ({{ assets().length }})</h2>
+            <div class="inline">
+              <button class="btn btn-primary btn-sm" type="button" (click)="openDrawer('add')"><lucide-icon [img]="icons.Plus" [size]="15" />Add Assets</button>
+              <button class="btn btn-accent-outline btn-sm" type="button" (click)="openDrawer('bulk')"><lucide-icon [img]="icons.Upload" [size]="15" />Bulk Add</button>
+              <button class="btn btn-outline btn-sm" type="button" [disabled]="!selectedIds().length" (click)="removeSelected()"><lucide-icon [img]="icons.Trash2" [size]="15" />Remove</button>
+            </div>
+          </div>
+          <div class="table-scroll">
+            <table class="tbl tbl-compact">
+              <thead>
+                <tr>
+                  <th style="width: 32px"><input type="checkbox" aria-label="Select all" [checked]="allSelected()" (change)="toggleAll()" /></th>
+                  <th>Asset ID</th><th>Asset Name</th><th>Location</th><th>Meter Source</th><th>Current Reading</th>
+                </tr>
+              </thead>
+              <tbody>
+                @for (a of assets(); track a.id) {
+                  <tr class="clickable" [class.selected]="selectedIds().includes(a.id)" (click)="toggleRow(a.id)">
+                    <td><input type="checkbox" [attr.aria-label]="'Select ' + a.id" [checked]="selectedIds().includes(a.id)" (click)="$event.stopPropagation()" (change)="toggleRow(a.id)" /></td>
+                    <td><span class="link">{{ a.id }}</span></td>
+                    <td>{{ a.name }}</td>
+                    <td>{{ a.location }}</td>
+                    <td>{{ a.meterSource }}</td>
+                    <td class="nowrap">{{ num(a.reading) }} {{ unit() || 'Hours' }}</td>
+                  </tr>
+                } @empty {
+                  <tr><td colspan="6" class="empty">No applicable assets. Use Add Assets or Bulk Add.</td></tr>
+                }
+              </tbody>
+            </table>
+          </div>
+          @if (submitted() && !assets().length) { <span class="field-error">Add at least one asset</span> }
+        </section>
+
+        <!-- Scheduling Preview -->
+        <section class="card">
+          <div class="card-head">
+            <h2 class="card-title"><lucide-icon [img]="icons.CalendarDays" [size]="20" />Scheduling Preview</h2>
+            <div class="seg">
+              <button type="button" [class.on]="view() === 'calendar'" (click)="view.set('calendar')"><lucide-icon [img]="icons.Calendar" [size]="14" /> Calendar View</button>
+              <button type="button" [class.on]="view() === 'list'" (click)="view.set('list')"><lucide-icon [img]="icons.List" [size]="14" /> List View</button>
+            </div>
+          </div>
+          <div class="year-nav">
+            <button type="button" aria-label="Previous year" (click)="shiftYear(-1)"><lucide-icon [img]="icons.ChevronLeft" [size]="16" /></button>
+            <span>{{ previewYear() }}</span>
+            <button type="button" aria-label="Next year" (click)="shiftYear(1)"><lucide-icon [img]="icons.ChevronRight" [size]="16" /></button>
+          </div>
+          @if (!timeBased()) {
+            <div class="note"><lucide-icon [img]="icons.Info" [size]="18" />Time-based trigger is off. Next work order at {{ num(nextMeterTrigger()) }} {{ unit() }} ({{ num(nextMeterTrigger() - currentReading()) }} {{ unit() }} remaining).</div>
+          } @else if (!occurrences().length) {
+            <p class="empty">No occurrences in {{ previewYear() }}.</p>
+          } @else if (view() === 'calendar') {
+            <div class="occ-grid">
+              @for (o of occurrences(); track o.date.getTime()) {
+                <div class="occ" [class.occ--scheduled]="o.state === 'Scheduled'" [title]="o.state">
+                  @switch (o.state) {
+                    @case ('Completed') { <lucide-icon class="occ-ic done" [img]="icons.CircleCheck" [size]="26" /> }
+                    @case ('Scheduled') { <lucide-icon class="occ-ic sched" [img]="icons.CalendarDays" [size]="26" /> }
+                    @default { <lucide-icon class="occ-ic up" [img]="icons.Circle" [size]="26" /> }
+                  }
+                  <div><strong>{{ o.label }}</strong><span>{{ dateLabel(o.date) }}</span></div>
+                </div>
+              }
+            </div>
+            <div class="occ-legend">
+              <span><lucide-icon class="done" [img]="icons.CircleCheck" [size]="16" />Completed</span>
+              <span><lucide-icon class="sched" [img]="icons.CalendarDays" [size]="16" />Scheduled</span>
+              <span><lucide-icon class="up" [img]="icons.Circle" [size]="16" />Upcoming</span>
+            </div>
+          } @else {
+            <div class="table-scroll">
+              <table class="tbl tbl-compact">
+                <thead><tr><th>Period</th><th>Due Date</th><th>Assets</th><th class="num">Est. Cost</th><th>Status</th></tr></thead>
+                <tbody>
+                  @for (o of occurrences(); track o.date.getTime()) {
+                    <tr>
+                      <td>{{ o.label }}</td>
+                      <td>{{ dateLabel(o.date) }}</td>
+                      <td>{{ assets().length }}</td>
+                      <td class="num">{{ inr(totalCost() * assets().length) }}</td>
+                      <td><span class="status" [class]="'status status--' + toneOf(o.state)">{{ o.state }}</span></td>
+                    </tr>
+                  }
+                </tbody>
+              </table>
+            </div>
+          }
+        </section>
+      </div>
+
+      <div class="row" style="grid-template-columns: minmax(0, 0.75fr) minmax(0, 1.25fr)">
+        <!-- Template & Standard -->
+        <section class="card">
+          <div class="card-head"><h2 class="card-title"><lucide-icon [img]="icons.ClipboardList" [size]="20" />Template &amp; Standard</h2></div>
+          <label class="switch tpl-switch">Use Task Template<input type="checkbox" [ngModel]="useTemplate()" (ngModelChange)="useTemplate.set($event)" /><span class="track"></span></label>
+          <div class="tpl-row">
+            <select class="control" aria-label="Task template" [disabled]="!useTemplate()" [ngModel]="templateName()" (ngModelChange)="templateName.set($event)">
+              @for (t of templates(); track t.name) { <option [value]="t.name">{{ t.name }}</option> }
+            </select>
+            <button class="filter-btn" type="button" [class.on]="showTemplate()" [disabled]="!useTemplate()" [attr.aria-label]="showTemplate() ? 'Hide template tasks' : 'View template tasks'" (click)="showTemplate.set(!showTemplate())">
+              <lucide-icon [img]="showTemplate() ? icons.EyeOff : icons.Eye" [size]="17" />
+            </button>
+          </div>
+          @if (useTemplate() && showTemplate() && template(); as t) {
+            <ol class="tpl-tasks">
+              @for (task of t.tasks; track $index) { <li>{{ task }}</li> }
+            </ol>
+          }
+        </section>
+
+        <!-- Estimated Effort & Cost -->
+        <section class="card">
+          <div class="card-head"><h2 class="card-title"><lucide-icon [img]="icons.Coins" [size]="20" />Estimated Effort &amp; Cost <small>(Per Asset)</small></h2></div>
+          <div class="cost-grid">
+            <label class="field">
+              <span class="field-label">Est. Labor (Hours)</span>
+              <input class="control" type="number" min="0" step="0.5" [ngModel]="laborHours()" (ngModelChange)="laborHours.set(+$event)" />
+            </label>
+            <label class="field">
+              <span class="field-label">Labor Cost (INR)</span>
+              <input class="control" readonly [value]="num(laborCost(), 2)" [title]="'Hours × INR ' + laborRate + ' per hour'" />
+            </label>
+            <label class="field">
+              <span class="field-label">Spares/Material (INR)</span>
+              <input class="control" readonly [value]="num(sparesCost(), 2)" title="Total of the Resources & Spares tab" />
+            </label>
+            <div class="field">
+              <span class="field-label">Est. Total Cost (INR)</span>
+              <span class="total-box"><lucide-icon [img]="icons.Calculator" [size]="18" />{{ num(totalCost(), 2) }}</span>
+            </div>
+          </div>
+        </section>
+      </div>
+    }
+
+    @case ('scheduling') {
+      <div class="row" style="grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.2fr)">
+        <section class="card">
+          <div class="card-head"><h2 class="card-title"><lucide-icon [img]="icons.Settings" [size]="20" />Schedule Settings</h2></div>
+          <dl class="kvs">
+            <dt>Time-Based</dt><dd>{{ timeBased() ? 'Every ' + frequencyMonths() + ' month(s)' : 'Off' }}</dd>
+            <dt>Series Start</dt><dd>27 Dec 2025</dd>
+            <dt>Next Due Date</dt><dd>{{ timeBased() && nextDue() ? dateLabel(nextDue()!) : '—' }}</dd>
+            <dt>Meter-Based</dt><dd>{{ meterBased() ? 'Every ' + num(interval()) + ' ' + unit() + ' (' + meterParameter() + ')' : 'Off' }}</dd>
+            <dt>Next Meter Trigger</dt><dd>{{ meterBased() ? num(nextMeterTrigger()) + ' ' + unit() : '—' }}</dd>
+          </dl>
+          <label class="field" style="margin-top: 14px">
+            <span class="field-label">Generate work order (days before due)</span>
+            <input class="control" type="number" min="0" [(ngModel)]="assignment.leadDays" />
+          </label>
+        </section>
+        <section class="card">
+          <div class="card-head"><h2 class="card-title"><lucide-icon [img]="icons.CalendarDays" [size]="20" />Upcoming Work Orders</h2></div>
+          @if (timeBased()) {
+            <div class="table-scroll">
+              <table class="tbl tbl-compact">
+                <thead><tr><th>#</th><th>Due Date</th><th>WO Generated On</th><th>Assets</th><th class="num">Est. Cost</th></tr></thead>
+                <tbody>
+                  @for (d of upcoming(); track d.getTime(); let i = $index) {
+                    <tr>
+                      <td>{{ i + 1 }}</td>
+                      <td>{{ dateLabel(d) }}</td>
+                      <td>{{ dateLabel(addDays(d, -assignment.leadDays)) }}</td>
+                      <td>{{ assets().length }}</td>
+                      <td class="num">{{ inr(totalCost() * assets().length) }}</td>
+                    </tr>
+                  }
+                </tbody>
+              </table>
+            </div>
+          } @else {
+            <p class="empty">Time-based trigger is off; work orders follow meter readings only.</p>
+          }
+        </section>
+      </div>
+    }
+
+    @case ('tasks') {
+      <section class="card">
+        <div class="card-head">
+          <h2 class="card-title"><lucide-icon [img]="icons.ClipboardList" [size]="20" />Tasks / Checklist <small>{{ useTemplate() ? '(' + templateName() + ')' : '(custom)' }}</small></h2>
+        </div>
+        <div class="table-scroll">
+          <table class="tbl tbl-compact">
+            <thead><tr><th style="width: 40px">#</th><th>Task</th><th>Source</th><th style="width: 50px"></th></tr></thead>
+            <tbody>
+              @for (task of taskList(); track $index; let i = $index) {
+                <tr>
+                  <td>{{ i + 1 }}</td>
+                  <td>{{ task }}</td>
+                  @if (useTemplate() && i < (template()?.tasks?.length ?? 0)) {
+                    <td><span class="pill pill--purple">Template</span></td><td></td>
+                  } @else {
+                    <td><span class="pill pill--blue">Custom</span></td>
+                    <td><button class="icon-btn" type="button" aria-label="Remove task" (click)="removeExtraTask(i - (useTemplate() ? template()?.tasks?.length ?? 0 : 0))"><lucide-icon [img]="icons.Trash2" [size]="15" /></button></td>
+                  }
+                </tr>
+              } @empty {
+                <tr><td colspan="4" class="empty">No tasks yet.</td></tr>
+              }
+            </tbody>
+          </table>
+        </div>
+        <div class="add-line">
+          <input class="control" placeholder="Add a custom task…" [ngModel]="newTask()" (ngModelChange)="newTask.set($event)" (keyup.enter)="addTask()" />
+          <button class="btn btn-primary" type="button" [disabled]="!newTask().trim()" (click)="addTask()"><lucide-icon [img]="icons.Plus" [size]="16" />Add Task</button>
+        </div>
+      </section>
+    }
+
+    @case ('resources') {
+      <section class="card">
+        <div class="card-head"><h2 class="card-title"><lucide-icon [img]="icons.Coins" [size]="20" />Spares &amp; Material <small>(Per Asset)</small></h2></div>
+        <div class="table-scroll">
+          <table class="tbl tbl-compact">
+            <thead><tr><th>Part</th><th>Code</th><th style="width: 110px">Qty</th><th style="width: 140px">Unit Cost (INR)</th><th class="num">Line Total</th><th style="width: 50px"></th></tr></thead>
+            <tbody>
+              @for (s of spares(); track $index; let i = $index) {
+                <tr>
+                  <td>{{ s.part }}</td>
+                  <td>{{ s.code }}</td>
+                  <td><input class="control" type="number" min="0" [ngModel]="s.qty" (ngModelChange)="updateSpare(i, 'qty', $event)" [attr.aria-label]="'Quantity of ' + s.part" /></td>
+                  <td><input class="control" type="number" min="0" [ngModel]="s.unitCost" (ngModelChange)="updateSpare(i, 'unitCost', $event)" [attr.aria-label]="'Unit cost of ' + s.part" /></td>
+                  <td class="num">{{ inr(s.qty * s.unitCost, 2) }}</td>
+                  <td><button class="icon-btn" type="button" aria-label="Remove part" (click)="removeSpare(i)"><lucide-icon [img]="icons.Trash2" [size]="15" /></button></td>
+                </tr>
+              }
+            </tbody>
+            <tfoot>
+              <tr><td colspan="4">Spares / Material Total</td><td class="num">{{ inr(sparesCost(), 2) }}</td><td></td></tr>
+              <tr><td colspan="4">Labor ({{ laborHours() }} h × INR {{ laborRate }})</td><td class="num">{{ inr(laborCost(), 2) }}</td><td></td></tr>
+            </tfoot>
+          </table>
+        </div>
+        <div class="spare-add">
+          <input class="control" placeholder="Part name *" [class.invalid]="spareError() && !newSpare().part.trim()" [ngModel]="newSpare().part" (ngModelChange)="patchNewSpare({ part: $event })" />
+          <input class="control" placeholder="Code" [ngModel]="newSpare().code" (ngModelChange)="patchNewSpare({ code: $event })" />
+          <input class="control" type="number" min="1" placeholder="Qty" aria-label="Quantity" [ngModel]="newSpare().qty" (ngModelChange)="patchNewSpare({ qty: +$event })" />
+          <input class="control" type="number" min="0" placeholder="Unit cost" aria-label="Unit cost" [ngModel]="newSpare().unitCost" (ngModelChange)="patchNewSpare({ unitCost: +$event })" />
+          <button class="btn btn-primary" type="button" (click)="addSpare()"><lucide-icon [img]="icons.Plus" [size]="16" />Add Part</button>
+        </div>
+        @if (spareError()) { <span class="field-error">Part name and a quantity above 0 are required</span> }
+      </section>
+    }
+
+    @case ('assignment') {
+      <section class="card">
+        <div class="card-head"><h2 class="card-title"><lucide-icon [img]="icons.ClipboardList" [size]="20" />Assignment</h2></div>
+        <div class="form-grid">
+          <label class="field">
+            <span class="field-label">Assigned Team</span>
+            <select class="control" [(ngModel)]="assignment.team">@for (t of teams; track t) { <option [value]="t">{{ t }}</option> }</select>
+          </label>
+          <label class="field">
+            <span class="field-label">Primary Technician</span>
+            <select class="control" [(ngModel)]="assignment.technician">@for (t of technicians; track t) { <option [value]="t">{{ t }}</option> }</select>
+          </label>
+          <label class="field">
+            <span class="field-label">Supervisor / Approver</span>
+            <select class="control" [(ngModel)]="assignment.supervisor">@for (s of supervisors; track s) { <option [value]="s">{{ s }}</option> }</select>
+          </label>
+          <div class="field">
+            <span class="field-label">Auto-Assign</span>
+            <label class="switch"><input type="checkbox" [(ngModel)]="assignment.autoAssign" /><span class="track"></span>{{ assignment.autoAssign ? 'Assign generated work orders automatically' : 'Assign manually' }}</label>
+          </div>
+        </div>
+        <div class="note" style="margin-top: 14px"><lucide-icon [img]="icons.Info" [size]="18" />Generated work orders go to {{ assignment.team }} ({{ assignment.technician }}), approved by {{ assignment.supervisor }}.</div>
+      </section>
+    }
+
+    @case ('notifications') {
+      <section class="card">
+        <div class="card-head"><h2 class="card-title"><lucide-icon [img]="icons.Info" [size]="20" />Notifications <small>({{ enabledCount() }} of {{ notifications().length }} on)</small></h2></div>
+        <div class="table-scroll">
+          <table class="tbl tbl-compact">
+            <thead><tr><th>Event</th><th>Recipients</th><th>Channel</th><th>Enabled</th></tr></thead>
+            <tbody>
+              @for (n of notifications(); track n.event; let i = $index) {
+                <tr>
+                  <td>{{ n.event }}</td>
+                  <td>{{ n.recipients }}</td>
+                  <td>{{ n.channel }}</td>
+                  <td><label class="switch"><input type="checkbox" [checked]="n.enabled" (change)="toggleNotification(i)" [attr.aria-label]="n.event" /><span class="track"></span></label></td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      </section>
+    }
+
+    @case ('linked') {
+      <section class="card">
+        <div class="card-head"><h2 class="card-title"><lucide-icon [img]="icons.Box" [size]="20" />Linked Assets ({{ assets().length }})</h2></div>
+        <div class="table-scroll">
+          <table class="tbl tbl-compact">
+            <thead><tr><th>Asset ID</th><th>Asset Name</th><th>Location</th><th class="num">Current Reading</th><th class="num">Next Meter Trigger</th><th class="num">Remaining</th><th>Next Due Date</th></tr></thead>
+            <tbody>
+              @for (a of assets(); track a.id) {
+                <tr>
+                  <td><span class="link">{{ a.id }}</span></td>
+                  <td>{{ a.name }}</td>
+                  <td>{{ a.location }}</td>
+                  <td class="num">{{ num(a.reading) }}</td>
+                  <td class="num">{{ meterBased() ? num(nextTriggerFor(a.reading)) : '—' }}</td>
+                  <td class="num">{{ meterBased() ? num(nextTriggerFor(a.reading) - a.reading) + ' ' + unit() : '—' }}</td>
+                  <td>{{ timeBased() && nextDue() ? dateLabel(nextDue()!) : '—' }}</td>
+                </tr>
+              } @empty {
+                <tr><td colspan="7" class="empty">No linked assets.</td></tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      </section>
+    }
+
+    @case ('history') {
+      <section class="card">
+        <div class="card-head"><h2 class="card-title"><lucide-icon [img]="icons.CalendarDays" [size]="20" />History</h2></div>
+        <ul class="vtl">
+          @for (h of history(); track $index) {
+            <li class="done">
+              <span class="vtl-dot"><lucide-icon [img]="icons.CircleCheck" [size]="14" /></span>
+              <div><strong>{{ h.title }}</strong><span class="cell-sub">{{ h.detail }}</span><span class="cell-sub">{{ h.date }} · {{ h.by }}</span></div>
+            </li>
+          }
+        </ul>
+      </section>
+    }
+  }
+</div>
+
+@if (drawer(); as kind) {
+  <div class="backdrop" (click)="drawer.set(null)"></div>
+  <aside class="drawer" role="dialog" aria-modal="true" [attr.aria-label]="kind === 'add' ? 'Add assets' : 'Bulk add assets'">
+    <div class="drawer-head">
+      <h2 class="grow">{{ kind === 'add' ? 'Add Assets' : 'Bulk Add Assets' }}</h2>
+      <button class="icon-btn" type="button" aria-label="Close" (click)="drawer.set(null)"><lucide-icon [img]="icons.X" [size]="18" /></button>
+    </div>
+    <div class="drawer-body">
+      @if (kind === 'add') {
+        <input class="control" placeholder="Search asset ID, name or location" [ngModel]="pickerSearch()" (ngModelChange)="pickerSearch.set($event)" />
+        <div class="table-scroll">
+          <table class="tbl tbl-compact">
+            <thead><tr><th style="width: 32px"></th><th>Asset ID</th><th>Asset Name</th><th>Location</th><th class="num">Reading</th></tr></thead>
+            <tbody>
+              @for (a of pickerOptions(); track a.id) {
+                <tr class="clickable" [class.selected]="pickerIds().includes(a.id)" (click)="togglePick(a.id)">
+                  <td><input type="checkbox" [checked]="pickerIds().includes(a.id)" (click)="$event.stopPropagation()" (change)="togglePick(a.id)" [attr.aria-label]="'Pick ' + a.id" /></td>
+                  <td>{{ a.id }}</td><td>{{ a.name }}</td><td>{{ a.location }}</td><td class="num">{{ num(a.reading) }}</td>
+                </tr>
+              } @empty {
+                <tr><td colspan="5" class="empty">No more assets match.</td></tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      } @else {
+        <label class="field">
+          <span class="field-label">Asset IDs <span class="req">*</span></span>
+          <textarea class="control" rows="6" placeholder="AST-0003, AST-0001&#10;AST-0006" [ngModel]="bulkText()" (ngModelChange)="bulkText.set($event)"></textarea>
+          <span class="field-hint">Separate IDs with commas, spaces or new lines.</span>
+        </label>
+      }
+      @if (drawerError()) { <span class="field-error">{{ drawerError() }}</span> }
+    </div>
+    <div class="drawer-foot">
+      <button class="btn btn-outline" type="button" (click)="drawer.set(null)">Cancel</button>
+      @if (kind === 'add') {
+        <button class="btn btn-primary" type="button" (click)="addPicked()">Add {{ pickerIds().length || '' }} Asset{{ pickerIds().length === 1 ? '' : 's' }}</button>
+      } @else {
+        <button class="btn btn-primary" type="button" (click)="addBulk()">Add Assets</button>
+      }
+    </div>
+  </aside>
+}
+
+<mk-toast />

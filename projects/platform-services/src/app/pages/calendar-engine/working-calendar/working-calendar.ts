@@ -108,7 +108,7 @@ export class WorkingCalendarPage {
   private headerOf(c: WorkCalendar): HeaderForm { return { name: c.name, scope: c.scope, timezone: c.timezone }; }
 
   private blankCreate(): CreateForm {
-    return { code: nextId(this.store.calendars().map((c) => c.code), 'CAL-', 3), name: '', scope: 'Organization', timezone: '(UTC+04:00) Dubai', copyFrom: 'CAL-001' };
+    return { code: nextId(this.store.calendars().map((c) => c.code), 'CAL-', 3), name: '', scope: 'Organization', timezone: '(UTC+05:30) Pune, Mumbai', copyFrom: 'CAL-001' };
   }
 
   /** Applies a change to the selected calendar and records it in its audit history */

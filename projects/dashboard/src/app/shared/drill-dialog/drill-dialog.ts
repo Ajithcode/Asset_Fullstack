@@ -1,7 +1,6 @@
 import { Component, EventEmitter, HostListener, Input, Output } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
-import * as XLSX from 'xlsx';
 import { LucideAngularModule, ArrowDown, ArrowUp, ArrowUpDown, ChevronLeft, ChevronRight, Download, Search, X } from 'lucide-angular';
 import { Drill, DrillColumn, DrillRow } from './drill';
 
@@ -17,6 +16,8 @@ import { Drill, DrillColumn, DrillRow } from './drill';
   styleUrls: ['./drill-dialog.css'],
 })
 export class DrillDialog {
+  /** Stable identity for *ngFor: rows are updated in place instead of being recreated on every change-detection pass. */
+  readonly byIdx = (i: number) => i;
   readonly icons = { ArrowDown, ArrowUp, ArrowUpDown, ChevronLeft, ChevronRight, Download, Search, X };
   readonly pageSize = 10;
 
@@ -88,7 +89,8 @@ export class DrillDialog {
     this.close();
   }
 
-  exportRows(): void {
+  async exportRows(): Promise<void> {
+    const XLSX = await import('xlsx');
     const d = this.current;
     if (!d?.columns) return;
     const sheet = XLSX.utils.json_to_sheet(this.rows.map((r) => Object.fromEntries(d.columns!.map((c) => [c.label, r.cells[c.key] ?? '']))));

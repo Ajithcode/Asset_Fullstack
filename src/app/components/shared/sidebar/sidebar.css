@@ -1,12 +1,12 @@
 :host {
   display: block;
-  font-family: 'Red Hat Display', sans-serif;
+  font-family: var(--piq-font, 'Inter', sans-serif);
 }
 
 .sidebar {
   width: 280px;
   overflow-x: auto;
-  min-height: 100vh;
+  min-height: calc(100vh / var(--app-zoom, 1));
   background: linear-gradient(180deg, #ffffff 0%, #f4f3ff 100%);
   border-right: 1px solid rgba(99, 102, 241, 0.12);
   box-shadow: 2px 0 20px rgba(15, 23, 42, 0.06);

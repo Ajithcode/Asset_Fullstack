@@ -1,16 +1,19 @@
-import { AfterViewInit, Component, DestroyRef, ElementRef, NgZone, OnDestroy, OnInit, ViewChild, inject } from '@angular/core';
+import { AfterViewInit, Component, DestroyRef, ElementRef, HostListener, NgZone, OnDestroy, OnInit, ViewChild, inject } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { RouterModule } from '@angular/router';
 import { Subscription, catchError, forkJoin, of } from 'rxjs';
-import * as XLSX from 'xlsx';
+import { ExportMenu, ExportRequest, pushToast } from 'shared-ui';
+import { MapOpacity } from '../shared/map-view-prefs';
 import {
   LucideAngularModule, Activity, Battery, BatteryLow, Bell, Box, Building2, Calendar, Clock, Cpu, Download, Filter, Heart,
   History, Layers, Link, MapPin, RadioTower, Search, Signal, TriangleAlert, Wifi, WifiOff, X,
 } from 'lucide-angular';
 import { apiErrorMessage } from '../shared/tracking-api';
 import { FloorPlanMap } from '../geofence-alerts/floor-plan-map';
+import { RtlApi } from '../real-time-location/rtl-api';
+import { ZONE_COUNTS_MS, zoneAssetLabels } from '../shared/zone-asset-counts';
 import { FloorMapApiService, FloorOption, FloorPlanRef, GatewayFeed, PlanPlot, PlanZone } from '../geofence-alerts/floor-map-api.service';
 import { AssetTrend, EventPage, MetricSeries, RangeKey, TelemetryEvent, TelemetryOverview, TelemetryOverviewApi, TrackedAsset } from './telemetry-overview-api';
 
@@ -36,16 +39,30 @@ const CHART = { l: 56, r: 18, band: 118, gap: 26, axis: 24 };
 @Component({
   selector: 'app-tracking-telemetry',
   standalone: true,
-  imports: [CommonModule, FormsModule, RouterModule, LucideAngularModule, FloorPlanMap],
+  imports: [CommonModule, FormsModule, RouterModule, LucideAngularModule, MapOpacity, FloorPlanMap, ExportMenu],
   templateUrl: './tracking-telemetry.html',
   styleUrls: ['./tracking-telemetry.css', './tracking-telemetry-panels.css', './tracking-telemetry-v2.css', '../shared/iot-purple-theme.css'],
 })
 export class TrackingTelemetry implements OnInit, AfterViewInit, OnDestroy {
+  /** Map legend: a strip under the map; in full screen a collapsed "Legend" button so it does not cover the plan. */
+  fullscreen = false;
+  legendOpen = false;
+  @HostListener('document:fullscreenchange')
+  onFullscreenChange(): void {
+    this.fullscreen = !!document.fullscreenElement;
+    if (!this.fullscreen) this.legendOpen = false;
+  }
+
   readonly icons = { Activity, Battery, BatteryLow, Bell, Box, Building2, Calendar, Clock, Cpu, Download, Filter, Heart, History, Layers, Link, MapPin, RadioTower, Search, Signal, TriangleAlert, Wifi, WifiOff, X };
   readonly ranges = RANGES;
 
   private readonly api = inject(TelemetryOverviewApi);
   private readonly floorApi = inject(FloorMapApiService);
+  private readonly rtlApi = inject(RtlApi);
+  /** Zone "Total Assets" from the resolved location (same count as Real-Time Location). */
+  zoneCounts: Record<string, string[]> | null = null;
+  private zoneCountsKey = '';
+  private countsSub?: Subscription;
   private readonly destroyRef = inject(DestroyRef);
   private readonly zone = inject(NgZone);
   @ViewChild('chartBox') private chartBox?: ElementRef<HTMLDivElement>;
@@ -110,6 +127,7 @@ export class TrackingTelemetry implements OnInit, AfterViewInit, OnDestroy {
     this.refresh();
     this.loadFloors();
     this.timers.push(setInterval(() => this.refresh(), POLL_MS));
+    this.timers.push(setInterval(() => this.loadZoneCounts(), ZONE_COUNTS_MS));
     this.timers.push(setInterval(() => (this.now = new Date()), 1000));
     this.floorApi.gatewaysLive().pipe(takeUntilDestroyed(this.destroyRef)).subscribe((m) => {
       if (!m.data) return;
@@ -136,6 +154,7 @@ export class TrackingTelemetry implements OnInit, AfterViewInit, OnDestroy {
     this.loadSub?.unsubscribe();
     this.trendSub?.unsubscribe();
     this.planSub?.unsubscribe();
+    this.countsSub?.unsubscribe();
     this.evSub?.unsubscribe();
   }
 
@@ -311,7 +330,10 @@ export class TrackingTelemetry implements OnInit, AfterViewInit, OnDestroy {
     this.planPlots = [];
     this.planSub?.unsubscribe();
     const plan = this.plans.get(id);
+    this.zoneCounts = null;
+    this.zoneCountsKey = '';
     if (!plan) return;
+    this.loadZoneCounts();
     this.planSub = forkJoin({ zones: this.floorApi.zones(plan.id), plots: this.floorApi.plots(plan.id) }).subscribe({
       next: ({ zones, plots }) => {
         if (id !== this.mapFloorId) return;
@@ -319,6 +341,19 @@ export class TrackingTelemetry implements OnInit, AfterViewInit, OnDestroy {
         this.planPlots = plots;
       },
       error: () => undefined,
+    });
+  }
+
+  private loadZoneCounts(): void {
+    const plan = this.plans.get(this.mapFloorId);
+    if (!plan) return;
+    this.countsSub?.unsubscribe();
+    this.countsSub = zoneAssetLabels(this.rtlApi, plan.id).subscribe((counts) => {
+      if (!counts || this.plans.get(this.mapFloorId)?.id !== plan.id) return;
+      const key = JSON.stringify(counts);
+      if (key === this.zoneCountsKey) return;
+      this.zoneCountsKey = key;
+      this.zoneCounts = counts;
     });
   }
 
@@ -533,27 +568,21 @@ export class TrackingTelemetry implements OnInit, AfterViewInit, OnDestroy {
 
   // ================================================================= export
 
-  exportData(): void {
-    if (!this.data) return;
-    const book = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(book, XLSX.utils.json_to_sheet(this.filtered.map((a) => ({
-      'Asset ID': a.assetId, 'Asset Tag': a.assetTag ?? '', Asset: a.name, Type: a.assetType ?? '', 'Operational Status': a.operationalStatus ?? '',
-      Connectivity: a.connectivity, Zone: a.location?.zoneName ?? '', Floor: a.location?.floorName ?? '', Gateway: a.location?.gatewayId ?? '',
-      'Location Method': a.location ? `${a.location.method} (${a.location.accuracy})` : '', 'Last Location Update': this.stamp(a.lastLocationAt),
-      'Last Telemetry Update': this.stamp(a.lastTelemetryAt), 'Battery %': a.battery ?? '', 'RSSI dBm': a.rssi ?? '', 'Active Alerts': a.activeAlerts,
-      'Asset Health': a.assetHealth ?? '', 'Device Health': a.deviceHealth, Tags: a.tags.map((t) => t.tagId).join(', '),
-    }))), 'Assets');
-    XLSX.utils.book_append_sheet(book, XLSX.utils.json_to_sheet((this.data?.events ?? []).map((e) => ({
-      Timestamp: this.stamp(e.at), 'Event ID': e.eventId, Category: e.category, Event: e.event, Asset: e.assetName ?? '', 'Source Device': e.sourceDevice ?? '',
-      'Reading / Location': e.reading ?? '', Severity: e.severity, Status: e.status,
-    }))), 'Events');
-    if (this.trend && this.selected) {
-      XLSX.utils.book_append_sheet(book, XLSX.utils.json_to_sheet(this.trend.metrics.flatMap((m) => m.points.map((p) => ({
-        Asset: this.selected!.name, Metric: m.label, Unit: m.unit, From: this.stamp(p.at), Average: p.avg, Minimum: p.min, Maximum: p.max, Readings: p.count,
-      })))), 'Trend');
-    }
-    XLSX.writeFile(book, `tracking-telemetry-${this.range}-${new Date().toISOString().slice(0, 10)}.xlsx`);
-  }
+  /** Exports the Assets table of the page (current site / time range / filters). */
+  exportRequest = (): ExportRequest => ({
+    title: 'Tracking & Telemetry', fileBase: 'tracking-telemetry',
+    columns: [
+      { label: 'Asset ID', key: 'assetId' }, { label: 'Asset Tag', value: (a: any) => a.assetTag ?? '' }, { label: 'Asset', key: 'name' }, { label: 'Type', value: (a: any) => a.assetType ?? '' },
+      { label: 'Operational Status', value: (a: any) => a.operationalStatus ?? '' }, { label: 'Connectivity', key: 'connectivity' },
+      { label: 'Zone', value: (a: any) => a.location?.zoneName ?? '' }, { label: 'Floor', value: (a: any) => a.location?.floorName ?? '' }, { label: 'Gateway', value: (a: any) => a.location?.gatewayId ?? '' },
+      { label: 'Location Method', value: (a: any) => (a.location ? `${a.location.method} (${a.location.accuracy})` : '') },
+      { label: 'Last Location Update', value: (a: any) => this.stamp(a.lastLocationAt) }, { label: 'Last Telemetry Update', value: (a: any) => this.stamp(a.lastTelemetryAt) },
+      { label: 'Battery %', value: (a: any) => a.battery ?? '' }, { label: 'RSSI dBm', value: (a: any) => a.rssi ?? '' }, { label: 'Active Alerts', key: 'activeAlerts' },
+      { label: 'Asset Health', value: (a: any) => a.assetHealth ?? '' }, { label: 'Device Health', key: 'deviceHealth' }, { label: 'Tags', value: (a: any) => a.tags.map((t: any) => t.tagId).join(', ') },
+    ],
+    filters: { Site: this.sites?.find((s: any) => s.id === this.site)?.name || this.site, Range: this.range },
+    rows: () => this.filtered,
+  });
 
   // ================================================================= formatting
 
@@ -598,8 +627,7 @@ export class TrackingTelemetry implements OnInit, AfterViewInit, OnDestroy {
   }
 
   showToast(msg: string): void {
-    this.toast = msg;
-    clearTimeout(this.toastTimer);
-    this.toastTimer = setTimeout(() => (this.toast = ''), 3500);
+    // shared toast: durations, hover-pause and close button live in shared-ui (toast.ts)
+    pushToast(msg);
   }
 }

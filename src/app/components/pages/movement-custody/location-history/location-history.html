@@ -6,14 +6,14 @@
       <p>Complete movement timeline and location trail of an asset with map, events and analytics.</p>
     </div>
     <div class="actions">
-      <button type="button" class="btn">📅 01 Nov 2026 – 18 Nov 2026</button>
+      <button type="button" class="btn">📅 {{ firstSeen.slice(0, 11) }} – {{ lastSeen.slice(0, 11) }}</button>
       <button type="button" class="btn">Export ▾</button>
       <button type="button" class="btn icon" aria-label="More">⋮</button>
     </div>
   </header>
 
   <div class="kpis">
-    @for (k of kpis; track k.label) {
+    @for (k of kpis(); track k.label) {
       <div [class]="'kpi ' + k.tone">
         <span class="lbl">{{ k.label }}</span>
         <strong [class.small]="k.small">{{ k.value }}</strong>
@@ -23,12 +23,12 @@
   </div>
 
   <div class="filters">
-    <label>Asset<select><option>CNC-00123 (CNC Machine)</option></select></label>
+    <label>Asset<select><option>AST-0015 (Electric Pallet Jack)</option></select></label>
     <label>Location
       <select [ngModel]="fLocation()" (ngModelChange)="fLocation.set($event)">
         <option value="">All Locations</option>
-        <option>Line-01</option><option>Line-02</option><option>Line-03</option>
-        <option>Maintenance Store</option><option>Assembly</option><option>Receiving Bay</option>
+        <option>Zone A</option><option>Zone B</option><option>Zone C</option>
+        <option>Store</option><option>Assembly</option><option>Receiving Bay</option>
       </select>
     </label>
     <label>Movement Type
@@ -204,7 +204,7 @@
 
     <div class="side">
       <div class="panel">
-        <div class="map-head"><h2>📍 Movement Route (Map)</h2><select><option>Plant A – Ground Floor</option></select></div>
+        <div class="map-head"><h2>📍 Movement Route (Map)</h2><select><option>Riverside Plant – Ground Floor</option></select></div>
         <ng-container *ngTemplateOutlet="plan" />
       </div>
       <div class="panel">
@@ -215,13 +215,13 @@
         </div>
         @if (panel() === 'details') {
           <div class="detail">
-            <div><h3>CNC-00123</h3><p>CNC Machine</p><span class="chip stat">In Custody</span></div>
+            <div><h3>AST-0015</h3><p>Electric Pallet Jack</p><span class="chip stat">In Custody</span></div>
             <dl>
               <dt>Category</dt><dd>Production Equipment</dd>
               <dt>Model</dt><dd>VF-3SS</dd>
               <dt>Serial No.</dt><dd>VF3SS-784521</dd>
               <dt>Tag ID</dt><dd>BLE-9F3A21</dd>
-              <dt>Current Location</dt><dd>Plant A › Shop Floor › Line-02</dd>
+              <dt>Current Location</dt><dd>Riverside Plant › Zone A</dd>
               <dt>Custodian</dt><dd>Rohan Desai</dd>
               <dt>Assigned To</dt><dd>Production</dd>
               <dt>Status</dt><dd>Active</dd>
@@ -263,7 +263,7 @@
         } @else {
           <div class="detail">
             <dl>
-              <dt>Period</dt><dd>01 Nov – 18 Nov 2026</dd>
+              <dt>Period</dt><dd>{{ firstSeen.slice(0, 6) }} – {{ lastSeen.slice(0, 11) }}</dd>
               <dt>Locations visited</dt><dd>12</dd>
               <dt>Movements</dt><dd>26</dd>
               <dt>Longest dwell</dt><dd>3d 3h (Assembly)</dd>
@@ -302,9 +302,9 @@
 <ng-template #plan>
   <div class="plan">
     <div class="z store">Store</div>
-    <div class="z line1">Line-01</div>
-    <div class="z line2">Line-02</div>
-    <div class="z line3">Line-03</div>
+    <div class="z line1">Zone A</div>
+    <div class="z line2">Zone B</div>
+    <div class="z line3">Zone C</div>
     <div class="z maint">Maintenance</div>
     <div class="z asm">Assembly</div>
     <svg viewBox="0 0 100 100" preserveAspectRatio="none">

@@ -1,3 +1,4 @@
+import { mockOnly, sampleDMY } from 'shared-ui';
 export type NodeKind =
   | 'start' | 'end' | 'user' | 'system' | 'service' | 'decision' | 'parallel' | 'exclusive' | 'join'
   | 'timer' | 'notification' | 'integration' | 'data';
@@ -130,16 +131,16 @@ export const WORKFLOW_FORM = {
   description: 'Create, review and approve maintenance work orders.'
 };
 
-export const SEED_WORKFLOWS: WorkflowSummary[] = [
-  { name: 'Maintenance Work Order Approval', module: 'Maintenance', type: 'Approval Workflow', version: 'v1.0', status: 'Draft', instances: 0, updated: '27 Nov 2026' },
-  { name: 'Spare Parts Release', module: 'Inventory', type: 'Approval Workflow', version: 'v2.1', status: 'Published', instances: 214, updated: '18 Nov 2026' },
-  { name: 'Asset Disposal', module: 'Assets', type: 'Approval Workflow', version: 'v1.3', status: 'Published', instances: 37, updated: '02 Nov 2026' },
-  { name: 'CAPEX Purchase', module: 'Financial', type: 'Approval Workflow', version: 'v3.0', status: 'Published', instances: 128, updated: '29 Oct 2026' },
-  { name: 'Calibration Work', module: 'Inspection', type: 'Process Workflow', version: 'v1.1', status: 'Published', instances: 96, updated: '21 Oct 2026' },
-  { name: 'Contract Renewal', module: 'Contract', type: 'Approval Workflow', version: 'v1.0', status: 'Published', instances: 41, updated: '10 Oct 2026' },
-  { name: 'Vendor Onboarding', module: 'Vendor / AMC', type: 'Process Workflow', version: 'v2.0', status: 'Published', instances: 58, updated: '04 Oct 2026' },
-  { name: 'Breakdown Alert Escalation', module: 'Maintenance', type: 'Notification Workflow', version: 'v1.2', status: 'Inactive', instances: 312, updated: '15 Sep 2026' }
-];
+export const SEED_WORKFLOWS: WorkflowSummary[] = mockOnly<WorkflowSummary[]>(() => [
+  { name: 'Maintenance Work Order Approval', module: 'Maintenance', type: 'Approval Workflow', version: 'v1.0', status: 'Draft', instances: 0, updated: `${sampleDMY(0)}` },
+  { name: 'Spare Parts Release', module: 'Inventory', type: 'Approval Workflow', version: 'v2.1', status: 'Published', instances: 214, updated: `${sampleDMY(-9)}` },
+  { name: 'Asset Disposal', module: 'Assets', type: 'Approval Workflow', version: 'v1.3', status: 'Published', instances: 37, updated: `${sampleDMY(-25)}` },
+  { name: 'CAPEX Purchase', module: 'Financial', type: 'Approval Workflow', version: 'v3.0', status: 'Published', instances: 128, updated: `${sampleDMY(-29)}` },
+  { name: 'Calibration Work', module: 'Inspection', type: 'Process Workflow', version: 'v1.1', status: 'Published', instances: 96, updated: `${sampleDMY(-37)}` },
+  { name: 'Contract Renewal', module: 'Contract', type: 'Approval Workflow', version: 'v1.0', status: 'Published', instances: 41, updated: `${sampleDMY(-48)}` },
+  { name: 'Vendor Onboarding', module: 'Vendor / AMC', type: 'Process Workflow', version: 'v2.0', status: 'Published', instances: 58, updated: `${sampleDMY(-54)}` },
+  { name: 'Breakdown Alert Escalation', module: 'Maintenance', type: 'Notification Workflow', version: 'v1.2', status: 'Inactive', instances: 312, updated: `${sampleDMY(-73)}` }
+], []);
 
 export const SETTINGS = {
   defaultSla: '2 Business Days',

@@ -1,0 +1,167 @@
+<section class="cw">
+  <nav class="crumbs" aria-label="Breadcrumb"><a routerLink="/contracts-warranty">Contracts &amp; Warranty</a><span>›</span><strong>AMC/Service Contract</strong></nav>
+
+  <header class="head">
+    <div class="title">
+      <span class="badge"><lucide-icon [img]="I.FileText" [size]="26" /></span>
+      <div><h1>AMC/Service Contract</h1><p>Manage Annual Maintenance Contracts (AMC), service agreements, SLAs and service performance.</p></div>
+    </div>
+    <div class="actions">
+      <button class="btn primary" (click)="act('Create AMC')"><lucide-icon [img]="I.Plus" [size]="16" /> Create AMC</button>
+      <button class="btn" (click)="act('Import started')"><lucide-icon [img]="I.Upload" [size]="16" /> Import</button>
+      <button class="btn" (click)="act('Export started')"><lucide-icon [img]="I.Download" [size]="16" /> Export</button>
+      <button class="btn" (click)="act('Settings')"><lucide-icon [img]="I.Settings" [size]="16" /> Settings</button>
+    </div>
+  </header>
+
+  <div class="kpis">
+    @for (k of kpis(); track k.label) {
+      <div [class]="'kpi ' + k.tone"><span class="ic"><lucide-icon [img]="k.icon" [size]="22" /></span><div><small>{{ k.label }}</small><strong>{{ k.value }} <em>{{ k.sub }}</em></strong></div></div>
+    }
+  </div>
+
+  <div class="tabs top">
+    @for (t of tabs; track t.key) {
+      <button [class.on]="tab() === t.key" (click)="setTab(t.key)"><lucide-icon [img]="t.icon" [size]="15" /> {{ t.label }}</button>
+    }
+  </div>
+
+  <div class="layout">
+    <div class="panel">
+      <div class="toolbar">
+        <label class="search"><lucide-icon [img]="I.Search" [size]="16" /><input type="search" placeholder="Search by contract no., asset, vendor..." [ngModel]="search()" (ngModelChange)="filter(search, $event)" /></label>
+        <select [ngModel]="status()" (ngModelChange)="filter(status, $event)"><option value="">Status: All</option><option>Active</option><option>Expiring</option><option>Expired</option></select>
+        <select [ngModel]="assetType()" (ngModelChange)="filter(assetType, $event)"><option value="">Asset Type: All</option>@for (c of assetTypes; track c) { <option>{{ c }}</option> }</select>
+        <select [ngModel]="vendor()" (ngModelChange)="filter(vendor, $event)"><option value="">Vendor: All</option>@for (c of vendors; track c) { <option>{{ c }}</option> }</select>
+        <select [ngModel]="location()" (ngModelChange)="filter(location, $event)"><option value="">Location: All</option>@for (c of locations; track c) { <option>{{ c }}</option> }</select>
+        <div class="toggle">
+          <button [class.on]="view() === 'list'" (click)="view.set('list')" aria-label="List view"><lucide-icon [img]="I.List" [size]="16" /></button>
+          <button [class.on]="view() === 'grid'" (click)="view.set('grid')" aria-label="Grid view"><lucide-icon [img]="I.LayoutGrid" [size]="16" /></button>
+        </div>
+      </div>
+
+      @if (tab() === 'register' || tab() === 'tickets' || tab() === 'reports') {
+        @if (view() === 'list') {
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th><input type="checkbox" [checked]="allChecked()" (change)="toggleAll()" /></th><th>#</th><th>Contract No.</th><th>Contract Name</th><th>Vendor</th><th>Asset / Scope</th><th>Period</th><th>Value (INR)</th><th>Status</th><th>Next Service</th><th>Actions</th></tr></thead>
+              <tbody>
+                @for (a of visible(); track a.id; let i = $index) {
+                  <tr class="row" [class.sel]="a.id === selectedId()" (click)="selectedId.set(a.id)">
+                    <td (click)="$event.stopPropagation()"><input type="checkbox" [checked]="checked().has(a.id)" (change)="toggle(a.id)" /></td>
+                    <td>{{ from() + i }}</td>
+                    <td>{{ a.no }}</td>
+                    <td><div class="asset"><span class="thumb">{{ a.icon }}</span>{{ a.name }}</div></td>
+                    <td>{{ a.vendor }}</td>
+                    <td>{{ a.scope }}</td>
+                    <td>{{ a.start }} –<br />{{ a.end }}</td>
+                    <td>{{ a.value.toLocaleString('en-US') }}</td>
+                    <td><span [class]="'st ' + cls(a.status)">{{ a.status }}</span></td>
+                    <td>{{ a.nextService }}</td>
+                    <td class="nowrap" (click)="$event.stopPropagation()"><button class="ib" (click)="act('Edit ' + a.no)" aria-label="Edit"><lucide-icon [img]="I.Pencil" [size]="16" /></button><button class="ib" (click)="act('More actions')" aria-label="More"><lucide-icon [img]="I.EllipsisVertical" [size]="16" /></button></td>
+                  </tr>
+                } @empty { <tr><td colspan="11" class="empty">No contracts match the filters.</td></tr> }
+              </tbody>
+            </table>
+          </div>
+        } @else {
+          <div class="grid">
+            @for (a of visible(); track a.id) {
+              <div class="gcard" [class.sel]="a.id === selectedId()" (click)="selectedId.set(a.id)">
+                <div class="asset"><span class="thumb">{{ a.icon }}</span><strong>{{ a.name }}</strong></div>
+                <span class="muted">{{ a.no }} · {{ a.vendor }}</span>
+                <span>{{ a.scope }}</span>
+                <span class="muted">{{ inr(a.value) }} · Next {{ a.nextService }}</span>
+                <span [class]="'st ' + cls(a.status)">{{ a.status }}</span>
+              </div>
+            } @empty { <div class="empty">No contracts match the filters.</div> }
+          </div>
+        }
+      } @else if (tab() === 'schedule') {
+        <div class="table-wrap"><table>
+          <thead><tr><th>Contract</th><th>Vendor</th><th>Service Type</th><th>Next Service</th><th>Status</th></tr></thead>
+          <tbody>@for (a of filtered(); track a.id) { <tr class="row" (click)="selectedId.set(a.id)"><td>{{ a.no }} – {{ a.name }}</td><td>{{ a.vendor }}</td><td>{{ a.serviceType }}</td><td>{{ a.nextService }}</td><td><span [class]="'st ' + cls(a.status)">{{ a.status }}</span></td></tr> }</tbody>
+        </table></div>
+      } @else if (tab() === 'sla') {
+        <div class="table-wrap"><table>
+          <thead><tr><th>Contract</th><th>SLA</th><th>On-Time Response</th><th>On-Time Resolution</th><th>Compliance</th><th>Breaches</th></tr></thead>
+          <tbody>@for (a of filtered(); track a.id) { <tr class="row" (click)="selectedId.set(a.id)"><td>{{ a.no }} – {{ a.name }}</td><td>{{ a.sla }}</td><td>{{ a.onTimeResponse }}%</td><td>{{ a.onTimeResolution }}%</td><td>{{ a.compliance }}%</td><td>{{ a.breaches }}</td></tr> }</tbody>
+        </table></div>
+      } @else {
+        <div class="table-wrap"><table>
+          <thead><tr><th>Contract</th><th>Vendor</th><th>Contract Value</th><th>Billed (YTD)</th><th>Balance</th></tr></thead>
+          <tbody>@for (a of filtered(); track a.id) { <tr class="row" (click)="selectedId.set(a.id)"><td>{{ a.no }} – {{ a.name }}</td><td>{{ a.vendor }}</td><td>{{ inr(a.value) }}</td><td>{{ inr(a.value * 0.75) }}</td><td>{{ inr(a.value * 0.25) }}</td></tr> }
+            <tr><td colspan="2"><strong>Total</strong></td><td><strong>{{ inr(totalValue()) }}</strong></td><td></td><td></td></tr></tbody>
+        </table></div>
+      }
+
+      <div class="pager">
+        <span>Showing {{ from() }} – {{ to() }} of {{ filtered().length }}</span>
+        <div class="pages">
+          <button (click)="goto(page() - 1)" [disabled]="page() === 1" aria-label="Previous"><lucide-icon [img]="I.ChevronLeft" [size]="16" /></button>
+          @for (p of pageList(); track p) { <button [class.on]="p === page()" (click)="goto(p)">{{ p }}</button> }
+          <button (click)="goto(page() + 1)" [disabled]="page() === pages()" aria-label="Next"><lucide-icon [img]="I.ChevronRight" [size]="16" /></button>
+        </div>
+        <label>Rows per page: <select [ngModel]="pageSize()" (ngModelChange)="setSize($event)"><option value="5">5</option><option value="10">10</option><option value="25">25</option></select></label>
+      </div>
+    </div>
+
+    <aside class="side">
+      <div class="panel">
+        <div class="dhead">
+          <span class="thumb">{{ sel().icon }}</span>
+          <div><h2>{{ sel().no }} – {{ sel().name }}</h2></div>
+          <span [class]="'st ' + cls(sel().status)">{{ sel().status }}</span>
+          <button class="ib" (click)="open()" aria-label="Open contract"><lucide-icon [img]="I.EllipsisVertical" [size]="16" /></button>
+        </div>
+        <div class="tabs sub">
+          <button [class.on]="sub() === 'details'" (click)="sub.set('details')">Contract Details</button>
+          <button [class.on]="sub() === 'sla'" (click)="sub.set('sla')">SLA &amp; Coverage</button>
+          <button [class.on]="sub() === 'history'" (click)="sub.set('history')">Service History</button>
+          <button [class.on]="sub() === 'documents'" (click)="sub.set('documents')">Documents</button>
+        </div>
+        <div class="card">
+          @switch (sub()) {
+            @case ('details') {
+              <dl>
+                <dt>Contract No.</dt><dd>{{ sel().no }}</dd>
+                <dt>Contract Type</dt><dd>{{ sel().type }}</dd>
+                <dt>Vendor</dt><dd>{{ sel().vendor }}</dd>
+                <dt>Scope / Assets</dt><dd>{{ sel().scope }}</dd>
+                <dt>Contract Period</dt><dd>{{ sel().start }} – {{ sel().end }} ({{ sel().months }} Months)</dd>
+                <dt>Contract Value</dt><dd>{{ inr(sel().value) }}</dd>
+                <dt>SLA</dt><dd>{{ sel().sla }}</dd>
+                <dt>Status</dt><dd><span [class]="'pill ' + (sel().status === 'Expired' ? 'bad' : '')">{{ sel().status }}</span></dd>
+              </dl>
+            }
+            @case ('sla') { <p class="muted">{{ sel().sla }}. Covers {{ sel().serviceType }} for {{ sel().scope }}.</p> }
+            @case ('history') { <p class="muted">{{ sel().visits }} service visits completed this year.</p> }
+            @case ('documents') { <p class="muted">Signed contract, scope of work and rate card are attached to this record.</p> }
+          }
+        </div>
+      </div>
+
+      <div class="panel card">
+        <h3>SLA Performance (YTD)</h3>
+        <div class="perf">
+          <div class="donut" [style.--p]="sel().compliance"><div><strong>{{ sel().compliance }}%</strong><small>SLA Compliance</small></div></div>
+          <ul>
+            <li class="good"><span>On-Time Response</span><b>{{ sel().onTimeResponse }}%</b></li>
+            <li class="good"><span>On-Time Resolution</span><b>{{ sel().onTimeResolution }}%</b></li>
+            <li><span>Total Service Visits</span><b>{{ sel().visits }}</b></li>
+            <li class="bad"><span>SLA Breaches</span><b>{{ sel().breaches }}</b></li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="panel card">
+        <h3><lucide-icon [img]="I.CalendarClock" [size]="18" /> Next Service</h3>
+        <div class="row2">
+          <dl><dt>Next Service Due</dt><dd>{{ sel().nextService }}</dd><dt>Service Type</dt><dd>{{ sel().serviceType }}</dd></dl>
+          <button class="btn sm" (click)="act('Service scheduled for ' + sel().no)"><lucide-icon [img]="I.CalendarDays" [size]="15" /> Schedule Service</button>
+        </div>
+      </div>
+    </aside>
+  </div>
+  @if (toast()) { <div class="toast">{{ toast() }}</div> }
+</section>

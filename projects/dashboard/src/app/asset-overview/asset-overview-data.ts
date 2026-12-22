@@ -1,6 +1,6 @@
 /**
  * Types, display config (colours, icons) and helpers for the Asset Overview dashboard.
- * All figures come from the APIs (services/dashboard/dashboard.ts); nothing here is data.
+ * Figures come from the Dashboard service (STATIC DEMO: services/dashboard/dashboard.data.ts); nothing here is data.
  */
 
 export type PortfolioStatus = 'Active' | 'Idle' | 'In Transit' | 'Under Maintenance' | 'Retired' | 'Disposed';
@@ -10,12 +10,15 @@ export type AgeBand = 'New' | 'Mature' | 'Aging' | 'End of Life';
 
 /** Icon and colour per category name (display only; categories and counts come from the API). */
 export const CATEGORIES: { name: string; color: string; icon: string }[] = [
-  { name: 'Production Equipment', color: '#2f80ed', icon: 'factory' },
-  { name: 'Vehicles & Fleet', color: '#2f6fe4', icon: 'truck' },
-  { name: 'Facilities & Infrastructure', color: '#7c5cff', icon: 'building' },
-  { name: 'IT & Network', color: '#14b8c4', icon: 'monitor' },
-  { name: 'Tools & Instruments', color: '#f5b324', icon: 'wrench' },
-  { name: 'Safety Equipment', color: '#ef4b5f', icon: 'hard-hat' },
+  { name: 'Electrical', color: '#2f80ed', icon: 'factory' },
+  { name: 'HVAC', color: '#7c5cff', icon: 'building' },
+  { name: 'Power Generation', color: '#f97316', icon: 'factory' },
+  { name: 'Safety & Security', color: '#ef4b5f', icon: 'hard-hat' },
+  { name: 'Material Handling', color: '#2f6fe4', icon: 'truck' },
+  { name: 'IT Equipment', color: '#14b8c4', icon: 'monitor' },
+  { name: 'Security', color: '#64748b', icon: 'hard-hat' },
+  { name: 'Renewable Energy', color: '#f5b324', icon: 'wrench' },
+  { name: 'Electronics', color: '#0ea5a4', icon: 'monitor' },
 ];
 export const STATUSES: PortfolioStatus[] = ['Active', 'Idle', 'In Transit', 'Under Maintenance', 'Retired', 'Disposed'];
 export const STATUS_COLORS: Record<PortfolioStatus, string> = {

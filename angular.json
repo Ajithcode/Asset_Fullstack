@@ -78,11 +78,25 @@
 					},
 					"configurations": {
 						"production": {
+							"fileReplacements": [
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-data.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-data.api.ts" },
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-extra-admin.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-extra-admin.api.ts" },
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-extra-finance.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-extra-finance.api.ts" },
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-extra-inventory.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-extra-inventory.api.ts" },
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-extra-iot.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-extra-iot.api.ts" },
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-extra-maintenance.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-extra-maintenance.api.ts" },
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-extra-shell.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-extra-shell.api.ts" }
+							],
 							"budgets": [
 								{
 									"type": "initial",
-									"maximumWarning": "2mb",
-									"maximumError": "6mb"
+									"maximumWarning": "150kB",
+									"maximumError": "300kB"
+								},
+								{
+									"type": "anyScript",
+									"maximumWarning": "1MB",
+									"maximumError": "2MB"
 								},
 								{
 									"type": "anyComponentStyle",
@@ -229,11 +243,25 @@
 					},
 					"configurations": {
 						"production": {
+							"fileReplacements": [
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-data.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-data.api.ts" },
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-extra-admin.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-extra-admin.api.ts" },
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-extra-finance.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-extra-finance.api.ts" },
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-extra-inventory.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-extra-inventory.api.ts" },
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-extra-iot.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-extra-iot.api.ts" },
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-extra-maintenance.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-extra-maintenance.api.ts" },
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-extra-shell.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-extra-shell.api.ts" }
+							],
 							"budgets": [
 								{
 									"type": "initial",
-									"maximumWarning": "500kB",
-									"maximumError": "1MB"
+									"maximumWarning": "150kB",
+									"maximumError": "300kB"
+								},
+								{
+									"type": "anyScript",
+									"maximumWarning": "1MB",
+									"maximumError": "2MB"
 								},
 								{
 									"type": "anyComponentStyle",
@@ -342,11 +370,25 @@
 					},
 					"configurations": {
 						"production": {
+							"fileReplacements": [
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-data.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-data.api.ts" },
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-extra-admin.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-extra-admin.api.ts" },
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-extra-finance.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-extra-finance.api.ts" },
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-extra-inventory.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-extra-inventory.api.ts" },
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-extra-iot.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-extra-iot.api.ts" },
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-extra-maintenance.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-extra-maintenance.api.ts" },
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-extra-shell.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-extra-shell.api.ts" }
+							],
 							"budgets": [
 								{
 									"type": "initial",
-									"maximumWarning": "500kB",
-									"maximumError": "1MB"
+									"maximumWarning": "150kB",
+									"maximumError": "300kB"
+								},
+								{
+									"type": "anyScript",
+									"maximumWarning": "1MB",
+									"maximumError": "2MB"
 								},
 								{
 									"type": "anyComponentStyle",
@@ -455,11 +497,25 @@
 					},
 					"configurations": {
 						"production": {
+							"fileReplacements": [
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-data.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-data.api.ts" },
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-extra-admin.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-extra-admin.api.ts" },
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-extra-finance.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-extra-finance.api.ts" },
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-extra-inventory.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-extra-inventory.api.ts" },
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-extra-iot.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-extra-iot.api.ts" },
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-extra-maintenance.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-extra-maintenance.api.ts" },
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-extra-shell.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-extra-shell.api.ts" }
+							],
 							"budgets": [
 								{
 									"type": "initial",
-									"maximumWarning": "500kB",
-									"maximumError": "1MB"
+									"maximumWarning": "150kB",
+									"maximumError": "300kB"
+								},
+								{
+									"type": "anyScript",
+									"maximumWarning": "1MB",
+									"maximumError": "2MB"
 								},
 								{
 									"type": "anyComponentStyle",
@@ -568,11 +624,25 @@
 					},
 					"configurations": {
 						"production": {
+							"fileReplacements": [
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-data.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-data.api.ts" },
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-extra-admin.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-extra-admin.api.ts" },
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-extra-finance.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-extra-finance.api.ts" },
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-extra-inventory.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-extra-inventory.api.ts" },
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-extra-iot.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-extra-iot.api.ts" },
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-extra-maintenance.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-extra-maintenance.api.ts" },
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-extra-shell.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-extra-shell.api.ts" }
+							],
 							"budgets": [
 								{
 									"type": "initial",
-									"maximumWarning": "500kB",
-									"maximumError": "1MB"
+									"maximumWarning": "150kB",
+									"maximumError": "300kB"
+								},
+								{
+									"type": "anyScript",
+									"maximumWarning": "1MB",
+									"maximumError": "2MB"
 								},
 								{
 									"type": "anyComponentStyle",
@@ -681,11 +751,25 @@
 					},
 					"configurations": {
 						"production": {
+							"fileReplacements": [
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-data.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-data.api.ts" },
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-extra-admin.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-extra-admin.api.ts" },
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-extra-finance.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-extra-finance.api.ts" },
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-extra-inventory.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-extra-inventory.api.ts" },
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-extra-iot.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-extra-iot.api.ts" },
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-extra-maintenance.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-extra-maintenance.api.ts" },
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-extra-shell.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-extra-shell.api.ts" }
+							],
 							"budgets": [
 								{
 									"type": "initial",
-									"maximumWarning": "500kB",
-									"maximumError": "1MB"
+									"maximumWarning": "150kB",
+									"maximumError": "300kB"
+								},
+								{
+									"type": "anyScript",
+									"maximumWarning": "1MB",
+									"maximumError": "2MB"
 								},
 								{
 									"type": "anyComponentStyle",
@@ -795,11 +879,25 @@
 					},
 					"configurations": {
 						"production": {
+							"fileReplacements": [
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-data.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-data.api.ts" },
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-extra-admin.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-extra-admin.api.ts" },
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-extra-finance.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-extra-finance.api.ts" },
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-extra-inventory.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-extra-inventory.api.ts" },
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-extra-iot.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-extra-iot.api.ts" },
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-extra-maintenance.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-extra-maintenance.api.ts" },
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-extra-shell.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-extra-shell.api.ts" }
+							],
 							"budgets": [
 								{
 									"type": "initial",
-									"maximumWarning": "500kB",
-									"maximumError": "1MB"
+									"maximumWarning": "150kB",
+									"maximumError": "300kB"
+								},
+								{
+									"type": "anyScript",
+									"maximumWarning": "1MB",
+									"maximumError": "2MB"
 								},
 								{
 									"type": "anyComponentStyle",
@@ -908,11 +1006,25 @@
 					},
 					"configurations": {
 						"production": {
+							"fileReplacements": [
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-data.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-data.api.ts" },
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-extra-admin.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-extra-admin.api.ts" },
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-extra-finance.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-extra-finance.api.ts" },
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-extra-inventory.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-extra-inventory.api.ts" },
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-extra-iot.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-extra-iot.api.ts" },
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-extra-maintenance.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-extra-maintenance.api.ts" },
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-extra-shell.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-extra-shell.api.ts" }
+							],
 							"budgets": [
 								{
 									"type": "initial",
-									"maximumWarning": "500kB",
-									"maximumError": "1MB"
+									"maximumWarning": "150kB",
+									"maximumError": "300kB"
+								},
+								{
+									"type": "anyScript",
+									"maximumWarning": "1MB",
+									"maximumError": "5MB"
 								},
 								{
 									"type": "anyComponentStyle",
@@ -1021,11 +1133,25 @@
 					},
 					"configurations": {
 						"production": {
+							"fileReplacements": [
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-data.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-data.api.ts" },
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-extra-admin.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-extra-admin.api.ts" },
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-extra-finance.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-extra-finance.api.ts" },
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-extra-inventory.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-extra-inventory.api.ts" },
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-extra-iot.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-extra-iot.api.ts" },
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-extra-maintenance.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-extra-maintenance.api.ts" },
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-extra-shell.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-extra-shell.api.ts" }
+							],
 							"budgets": [
 								{
 									"type": "initial",
-									"maximumWarning": "500kB",
-									"maximumError": "1MB"
+									"maximumWarning": "150kB",
+									"maximumError": "300kB"
+								},
+								{
+									"type": "anyScript",
+									"maximumWarning": "1MB",
+									"maximumError": "6MB"
 								},
 								{
 									"type": "anyComponentStyle",
@@ -1135,11 +1261,25 @@
 					},
 					"configurations": {
 						"production": {
+							"fileReplacements": [
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-data.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-data.api.ts" },
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-extra-admin.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-extra-admin.api.ts" },
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-extra-finance.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-extra-finance.api.ts" },
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-extra-inventory.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-extra-inventory.api.ts" },
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-extra-iot.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-extra-iot.api.ts" },
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-extra-maintenance.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-extra-maintenance.api.ts" },
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-extra-shell.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-extra-shell.api.ts" }
+							],
 							"budgets": [
 								{
 									"type": "initial",
-									"maximumWarning": "500kB",
-									"maximumError": "1MB"
+									"maximumWarning": "150kB",
+									"maximumError": "300kB"
+								},
+								{
+									"type": "anyScript",
+									"maximumWarning": "1MB",
+									"maximumError": "2.5MB"
 								},
 								{
 									"type": "anyComponentStyle",
@@ -1248,11 +1388,25 @@
 					},
 					"configurations": {
 						"production": {
+							"fileReplacements": [
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-data.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-data.api.ts" },
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-extra-admin.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-extra-admin.api.ts" },
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-extra-finance.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-extra-finance.api.ts" },
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-extra-inventory.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-extra-inventory.api.ts" },
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-extra-iot.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-extra-iot.api.ts" },
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-extra-maintenance.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-extra-maintenance.api.ts" },
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-extra-shell.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-extra-shell.api.ts" }
+							],
 							"budgets": [
 								{
 									"type": "initial",
-									"maximumWarning": "500kB",
-									"maximumError": "1MB"
+									"maximumWarning": "150kB",
+									"maximumError": "300kB"
+								},
+								{
+									"type": "anyScript",
+									"maximumWarning": "1MB",
+									"maximumError": "2MB"
 								},
 								{
 									"type": "anyComponentStyle",
@@ -1361,11 +1515,25 @@
 					},
 					"configurations": {
 						"production": {
+							"fileReplacements": [
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-data.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-data.api.ts" },
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-extra-admin.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-extra-admin.api.ts" },
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-extra-finance.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-extra-finance.api.ts" },
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-extra-inventory.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-extra-inventory.api.ts" },
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-extra-iot.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-extra-iot.api.ts" },
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-extra-maintenance.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-extra-maintenance.api.ts" },
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-extra-shell.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-extra-shell.api.ts" }
+							],
 							"budgets": [
 								{
 									"type": "initial",
-									"maximumWarning": "500kB",
-									"maximumError": "1MB"
+									"maximumWarning": "150kB",
+									"maximumError": "300kB"
+								},
+								{
+									"type": "anyScript",
+									"maximumWarning": "1MB",
+									"maximumError": "2MB"
 								},
 								{
 									"type": "anyComponentStyle",
@@ -1474,11 +1642,25 @@
 					},
 					"configurations": {
 						"production": {
+							"fileReplacements": [
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-data.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-data.api.ts" },
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-extra-admin.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-extra-admin.api.ts" },
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-extra-finance.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-extra-finance.api.ts" },
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-extra-inventory.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-extra-inventory.api.ts" },
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-extra-iot.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-extra-iot.api.ts" },
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-extra-maintenance.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-extra-maintenance.api.ts" },
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-extra-shell.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-extra-shell.api.ts" }
+							],
 							"budgets": [
 								{
 									"type": "initial",
-									"maximumWarning": "500kB",
-									"maximumError": "1MB"
+									"maximumWarning": "150kB",
+									"maximumError": "300kB"
+								},
+								{
+									"type": "anyScript",
+									"maximumWarning": "1MB",
+									"maximumError": "2MB"
 								},
 								{
 									"type": "anyComponentStyle",
@@ -1509,6 +1691,260 @@
 					"defaultConfiguration": "development",
 					"options": {
 						"port": 4212
+					}
+				}
+			}
+		},
+		"financial": {
+			"projectType": "application",
+			"schematics": {},
+			"root": "projects/financial",
+			"sourceRoot": "projects/financial/src",
+			"prefix": "app",
+			"architect": {
+				"build": {
+					"builder": "@angular-architects/native-federation:build",
+					"options": {},
+					"configurations": {
+						"production": {
+							"target": "financial:esbuild:production"
+						},
+						"development": {
+							"target": "financial:esbuild:development",
+							"dev": true
+						}
+					},
+					"defaultConfiguration": "production"
+				},
+				"serve": {
+					"builder": "@angular-architects/native-federation:build",
+					"options": {
+						"target": "financial:serve-original:development",
+						"rebuildDelay": 500,
+						"dev": true,
+						"cacheExternalArtifacts": false,
+						"port": 0
+					}
+				},
+				"extract-i18n": {
+					"builder": "@angular/build:extract-i18n"
+				},
+				"test": {
+					"builder": "@angular/build:karma",
+					"options": {
+						"polyfills": [
+							"zone.js",
+							"zone.js/testing"
+						],
+						"tsConfig": "projects/financial/tsconfig.spec.json",
+						"assets": [
+							{
+								"glob": "**/*",
+								"input": "projects/financial/public"
+							}
+						],
+						"styles": [
+							"projects/financial/src/styles.css"
+						]
+					}
+				},
+				"esbuild": {
+					"builder": "@angular/build:application",
+					"options": {
+						"browser": "projects/financial/src/main.ts",
+						"polyfills": [
+							"zone.js",
+							"es-module-shims"
+						],
+						"tsConfig": "projects/financial/tsconfig.app.json",
+						"assets": [
+							{
+								"glob": "**/*",
+								"input": "projects/financial/public"
+							}
+						],
+						"styles": [
+							"projects/financial/src/styles.css"
+						]
+					},
+					"configurations": {
+						"production": {
+							"fileReplacements": [
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-data.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-data.api.ts" },
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-extra-admin.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-extra-admin.api.ts" },
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-extra-finance.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-extra-finance.api.ts" },
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-extra-inventory.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-extra-inventory.api.ts" },
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-extra-iot.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-extra-iot.api.ts" },
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-extra-maintenance.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-extra-maintenance.api.ts" },
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-extra-shell.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-extra-shell.api.ts" }
+							],
+							"budgets": [
+								{
+									"type": "initial",
+									"maximumWarning": "150kB",
+									"maximumError": "300kB"
+								},
+								{
+									"type": "anyScript",
+									"maximumWarning": "1MB",
+									"maximumError": "2MB"
+								},
+								{
+									"type": "anyComponentStyle",
+									"maximumWarning": "16kB",
+									"maximumError": "20kB"
+								}
+							],
+							"outputHashing": "all"
+						},
+						"development": {
+							"optimization": false,
+							"extractLicenses": false,
+							"sourceMap": true
+						}
+					},
+					"defaultConfiguration": "production"
+				},
+				"serve-original": {
+					"builder": "@angular/build:dev-server",
+					"configurations": {
+						"production": {
+							"buildTarget": "financial:esbuild:production"
+						},
+						"development": {
+							"buildTarget": "financial:esbuild:development"
+						}
+					},
+					"defaultConfiguration": "development",
+					"options": {
+						"port": 4213
+					}
+				}
+			}
+		},
+		"inventory": {
+			"projectType": "application",
+			"schematics": {},
+			"root": "projects/inventory",
+			"sourceRoot": "projects/inventory/src",
+			"prefix": "app",
+			"architect": {
+				"build": {
+					"builder": "@angular-architects/native-federation:build",
+					"options": {},
+					"configurations": {
+						"production": {
+							"target": "inventory:esbuild:production"
+						},
+						"development": {
+							"target": "inventory:esbuild:development",
+							"dev": true
+						}
+					},
+					"defaultConfiguration": "production"
+				},
+				"serve": {
+					"builder": "@angular-architects/native-federation:build",
+					"options": {
+						"target": "inventory:serve-original:development",
+						"rebuildDelay": 500,
+						"dev": true,
+						"cacheExternalArtifacts": false,
+						"port": 0
+					}
+				},
+				"extract-i18n": {
+					"builder": "@angular/build:extract-i18n"
+				},
+				"test": {
+					"builder": "@angular/build:karma",
+					"options": {
+						"polyfills": [
+							"zone.js",
+							"zone.js/testing"
+						],
+						"tsConfig": "projects/inventory/tsconfig.spec.json",
+						"assets": [
+							{
+								"glob": "**/*",
+								"input": "projects/inventory/public"
+							}
+						],
+						"styles": [
+							"projects/inventory/src/styles.css"
+						]
+					}
+				},
+				"esbuild": {
+					"builder": "@angular/build:application",
+					"options": {
+						"browser": "projects/inventory/src/main.ts",
+						"polyfills": [
+							"zone.js",
+							"es-module-shims"
+						],
+						"tsConfig": "projects/inventory/tsconfig.app.json",
+						"assets": [
+							{
+								"glob": "**/*",
+								"input": "projects/inventory/public"
+							}
+						],
+						"styles": [
+							"projects/inventory/src/styles.css"
+						]
+					},
+					"configurations": {
+						"production": {
+							"fileReplacements": [
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-data.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-data.api.ts" },
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-extra-admin.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-extra-admin.api.ts" },
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-extra-finance.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-extra-finance.api.ts" },
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-extra-inventory.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-extra-inventory.api.ts" },
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-extra-iot.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-extra-iot.api.ts" },
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-extra-maintenance.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-extra-maintenance.api.ts" },
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-extra-shell.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-extra-shell.api.ts" }
+							],
+							"budgets": [
+								{
+									"type": "initial",
+									"maximumWarning": "150kB",
+									"maximumError": "300kB"
+								},
+								{
+									"type": "anyScript",
+									"maximumWarning": "1MB",
+									"maximumError": "2MB"
+								},
+								{
+									"type": "anyComponentStyle",
+									"maximumWarning": "16kB",
+									"maximumError": "20kB"
+								}
+							],
+							"outputHashing": "all"
+						},
+						"development": {
+							"optimization": false,
+							"extractLicenses": false,
+							"sourceMap": true
+						}
+					},
+					"defaultConfiguration": "production"
+				},
+				"serve-original": {
+					"builder": "@angular/build:dev-server",
+					"configurations": {
+						"production": {
+							"buildTarget": "inventory:esbuild:production"
+						},
+						"development": {
+							"buildTarget": "inventory:esbuild:development"
+						}
+					},
+					"defaultConfiguration": "development",
+					"options": {
+						"port": 4214
 					}
 				}
 			}
@@ -1587,11 +2023,25 @@
 					},
 					"configurations": {
 						"production": {
+							"fileReplacements": [
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-data.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-data.api.ts" },
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-extra-admin.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-extra-admin.api.ts" },
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-extra-finance.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-extra-finance.api.ts" },
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-extra-inventory.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-extra-inventory.api.ts" },
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-extra-iot.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-extra-iot.api.ts" },
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-extra-maintenance.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-extra-maintenance.api.ts" },
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-extra-shell.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-extra-shell.api.ts" }
+							],
 							"budgets": [
 								{
 									"type": "initial",
-									"maximumWarning": "500kB",
-									"maximumError": "1MB"
+									"maximumWarning": "150kB",
+									"maximumError": "300kB"
+								},
+								{
+									"type": "anyScript",
+									"maximumWarning": "1MB",
+									"maximumError": "2MB"
 								},
 								{
 									"type": "anyComponentStyle",
@@ -1622,6 +2072,133 @@
 					"defaultConfiguration": "development",
 					"options": {
 						"port": 4215
+					}
+				}
+			}
+		},
+		"audit-compliance": {
+			"projectType": "application",
+			"schematics": {},
+			"root": "projects/audit-compliance",
+			"sourceRoot": "projects/audit-compliance/src",
+			"prefix": "app",
+			"architect": {
+				"build": {
+					"builder": "@angular-architects/native-federation:build",
+					"options": {},
+					"configurations": {
+						"production": {
+							"target": "audit-compliance:esbuild:production"
+						},
+						"development": {
+							"target": "audit-compliance:esbuild:development",
+							"dev": true
+						}
+					},
+					"defaultConfiguration": "production"
+				},
+				"serve": {
+					"builder": "@angular-architects/native-federation:build",
+					"options": {
+						"target": "audit-compliance:serve-original:development",
+						"rebuildDelay": 500,
+						"dev": true,
+						"cacheExternalArtifacts": false,
+						"port": 0
+					}
+				},
+				"extract-i18n": {
+					"builder": "@angular/build:extract-i18n"
+				},
+				"test": {
+					"builder": "@angular/build:karma",
+					"options": {
+						"polyfills": [
+							"zone.js",
+							"zone.js/testing"
+						],
+						"tsConfig": "projects/audit-compliance/tsconfig.spec.json",
+						"assets": [
+							{
+								"glob": "**/*",
+								"input": "projects/audit-compliance/public"
+							}
+						],
+						"styles": [
+							"projects/audit-compliance/src/styles.css"
+						]
+					}
+				},
+				"esbuild": {
+					"builder": "@angular/build:application",
+					"options": {
+						"browser": "projects/audit-compliance/src/main.ts",
+						"polyfills": [
+							"zone.js",
+							"es-module-shims"
+						],
+						"tsConfig": "projects/audit-compliance/tsconfig.app.json",
+						"assets": [
+							{
+								"glob": "**/*",
+								"input": "projects/audit-compliance/public"
+							}
+						],
+						"styles": [
+							"projects/audit-compliance/src/styles.css"
+						]
+					},
+					"configurations": {
+						"production": {
+							"fileReplacements": [
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-data.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-data.api.ts" },
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-extra-admin.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-extra-admin.api.ts" },
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-extra-finance.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-extra-finance.api.ts" },
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-extra-inventory.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-extra-inventory.api.ts" },
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-extra-iot.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-extra-iot.api.ts" },
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-extra-maintenance.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-extra-maintenance.api.ts" },
+								{ "replace": "projects/shared-ui/src/lib/sample-data/sample-extra-shell.ts", "with": "projects/shared-ui/src/lib/sample-data/sample-extra-shell.api.ts" }
+							],
+							"budgets": [
+								{
+									"type": "initial",
+									"maximumWarning": "150kB",
+									"maximumError": "300kB"
+								},
+								{
+									"type": "anyScript",
+									"maximumWarning": "1MB",
+									"maximumError": "2MB"
+								},
+								{
+									"type": "anyComponentStyle",
+									"maximumWarning": "16kB",
+									"maximumError": "20kB"
+								}
+							],
+							"outputHashing": "all"
+						},
+						"development": {
+							"optimization": false,
+							"extractLicenses": false,
+							"sourceMap": true
+						}
+					},
+					"defaultConfiguration": "production"
+				},
+				"serve-original": {
+					"builder": "@angular/build:dev-server",
+					"configurations": {
+						"production": {
+							"buildTarget": "audit-compliance:esbuild:production"
+						},
+						"development": {
+							"buildTarget": "audit-compliance:esbuild:development"
+						}
+					},
+					"defaultConfiguration": "development",
+					"options": {
+						"port": 4216
 					}
 				}
 			}

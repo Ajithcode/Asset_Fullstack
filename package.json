@@ -3,13 +3,15 @@
   "version": "0.0.0",
   "scripts": {
     "ng": "ng",
-    "start": "concurrently -n shell,dashboard,assets,iot,wip,inspection,maintenance,reports,admin,mdm,locating,platform -c blue,green,cyan,magenta,yellow,blue,green,white,gray,yellow,red,magenta \"ng serve frontend\" \"ng serve dashboard\" \"ng serve assets\" \"ng serve tracking-iot\" \"ng serve wip-operations\" \"ng serve inspection\" \"ng serve maintenance\" \"ng serve reports\" \"ng serve administration\" \"ng serve master-data-management\" \"ng serve locating\" \"ng serve platform-services\"",
+    "start": "concurrently -n shell,dashboard,assets,iot,wip,inspection,maintenance,reports,admin,mdm,locating,financial,inventory,platform,audit -c blue,green,cyan,magenta,yellow,blue,green,white,gray,yellow,red,green,cyan,magenta,yellow \"ng serve frontend\" \"ng serve dashboard\" \"ng serve assets\" \"ng serve tracking-iot\" \"ng serve wip-operations\" \"ng serve inspection\" \"ng serve maintenance\" \"ng serve reports\" \"ng serve administration\" \"ng serve master-data-management\" \"ng serve locating\" \"ng serve financial\" \"ng serve inventory\" \"ng serve platform-services\" \"ng serve audit-compliance\"",
+    "start:core": "concurrently -n shell,dashboard,assets,mdm -c blue,green,cyan,yellow \"ng serve frontend\" \"ng serve dashboard\" \"ng serve assets\" \"ng serve master-data-management\"",
     "start:shell": "ng serve",
     "build": "ng build frontend && cp public/federation.manifest.production.json dist/frontend/browser/federation.manifest.json",
     "watch": "ng build --watch --configuration development",
     "test": "ng test",
+    "lint:perf": "node scripts/perf-lint.mjs",
     "serve:ssr:frontend": "node dist/frontend/server/server.mjs",
-    "start:mf": "concurrently -n shell,dashboard,assets,iot,wip,inspection,maintenance,reports,admin,mdm,locating,platform -c blue,green,cyan,magenta,yellow,blue,green,white,gray,yellow,red,magenta \"ng serve frontend\" \"ng serve dashboard\" \"ng serve assets\" \"ng serve tracking-iot\" \"ng serve wip-operations\" \"ng serve inspection\" \"ng serve maintenance\" \"ng serve reports\" \"ng serve administration\" \"ng serve master-data-management\" \"ng serve locating\" \"ng serve platform-services\"",
+    "start:mf": "concurrently -n shell,dashboard,assets,iot,wip,inspection,maintenance,reports,admin,mdm,locating,financial,inventory,platform,audit -c blue,green,cyan,magenta,yellow,blue,green,white,gray,yellow,red,green,cyan,magenta,yellow \"ng serve frontend\" \"ng serve dashboard\" \"ng serve assets\" \"ng serve tracking-iot\" \"ng serve wip-operations\" \"ng serve inspection\" \"ng serve maintenance\" \"ng serve reports\" \"ng serve administration\" \"ng serve master-data-management\" \"ng serve locating\" \"ng serve financial\" \"ng serve inventory\" \"ng serve platform-services\" \"ng serve audit-compliance\"",
     "build:frontend": "ng build frontend && cp public/federation.manifest.production.json dist/frontend/browser/federation.manifest.json",
     "build:dashboard": "ng build dashboard",
     "build:locating": "ng build locating",
@@ -23,10 +25,13 @@
     "build:wip-operations": "ng build wip-operations",
     "build:inspection": "ng build inspection",
     "build:maintenance": "ng build maintenance",
+    "build:financial": "ng build financial",
+    "build:inventory": "ng build inventory",
     "build:platform-services": "ng build platform-services",
+    "build:audit-compliance": "ng build audit-compliance",
     "build:site": "node scripts/build-site.mjs",
     "deploy:site": "npm run build:site && wrangler deploy",
-    "build:all": "npm run build:frontend && npm run build:dashboard && npm run build:locating && npm run build:events && npm run build:reports && npm run build:process-automation && npm run build:administration && npm run build:master-data-management && npm run build:assets && npm run build:tracking-iot && npm run build:wip-operations && npm run build:inspection && npm run build:maintenance && npm run build:platform-services",
+    "build:all": "npm run build:frontend && npm run build:dashboard && npm run build:locating && npm run build:events && npm run build:reports && npm run build:process-automation && npm run build:administration && npm run build:master-data-management && npm run build:assets && npm run build:tracking-iot && npm run build:wip-operations && npm run build:inspection && npm run build:maintenance && npm run build:financial && npm run build:inventory && npm run build:platform-services && npm run build:audit-compliance",
     "deploy:frontend": "npm run build:frontend && wrangler deploy -c wrangler.jsonc",
     "deploy:dashboard": "npm run build:dashboard && wrangler deploy -c wrangler.dashboard.jsonc",
     "deploy:locating": "npm run build:locating && wrangler deploy -c wrangler.locating.jsonc",
@@ -40,8 +45,11 @@
     "deploy:wip-operations": "npm run build:wip-operations && wrangler deploy -c wrangler.wip-operations.jsonc",
     "deploy:inspection": "npm run build:inspection && wrangler deploy -c wrangler.inspection.jsonc",
     "deploy:maintenance": "npm run build:maintenance && wrangler deploy -c wrangler.maintenance.jsonc",
+    "deploy:financial": "npm run build:financial && wrangler deploy -c wrangler.financial.jsonc",
+    "deploy:inventory": "npm run build:inventory && wrangler deploy -c wrangler.inventory.jsonc",
     "deploy:platform-services": "npm run build:platform-services && wrangler deploy -c wrangler.platform-services.jsonc",
-    "deploy:all": "npm run build:all && npm run deploy:frontend && npm run deploy:dashboard && npm run deploy:locating && npm run deploy:events && npm run deploy:reports && npm run deploy:process-automation && npm run deploy:administration && npm run deploy:master-data-management && npm run deploy:assets && npm run deploy:tracking-iot && npm run deploy:wip-operations && npm run deploy:inspection && npm run deploy:maintenance && npm run deploy:platform-services"
+    "deploy:audit-compliance": "npm run build:audit-compliance && wrangler deploy -c wrangler.audit-compliance.jsonc",
+    "deploy:all": "npm run build:all && npm run deploy:frontend && npm run deploy:dashboard && npm run deploy:locating && npm run deploy:events && npm run deploy:reports && npm run deploy:process-automation && npm run deploy:administration && npm run deploy:master-data-management && npm run deploy:assets && npm run deploy:tracking-iot && npm run deploy:wip-operations && npm run deploy:inspection && npm run deploy:maintenance && npm run deploy:financial && npm run deploy:inventory && npm run deploy:platform-services && npm run deploy:audit-compliance"
   },
   "prettier": {
     "printWidth": 100,
@@ -72,6 +80,8 @@
     "@types/leaflet": "^1.9.21",
     "es-module-shims": "^1.5.12",
     "express": "^5.1.0",
+    "jspdf": "3.0.4",
+    "jspdf-autotable": "5.0.9",
     "leaflet": "^1.9.4",
     "lucide-angular": "^1.0.0",
     "rxjs": "~7.8.0",
@@ -101,5 +111,11 @@
     "postcss": "^8.5.15",
     "typescript": "~5.9.2",
     "wrangler": "^4.123.0"
+  },
+  "allowScripts": {
+    "esbuild@0.28.1": true,
+    "esbuild@0.25.12": true,
+    "esbuild@0.28.2": true,
+    "workerd@1.20260811.1": true
   }
 }

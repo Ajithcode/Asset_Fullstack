@@ -1,6 +1,7 @@
 import { Component, EventEmitter, Input, Output } from '@angular/core';
 import { CommonModule } from '@angular/common';
-import * as XLSX from 'xlsx';
+// xlsx (~600 KB) is loaded on demand (first sample download / upload), not with the shell
+const loadXlsx = () => import('xlsx');
 
 export interface ImportColumn {
   key: string;
@@ -24,7 +25,8 @@ export class ImportFileModal {
   isProcessing = false;
   errorMessage = '';
 
-  downloadSample(): void {
+  async downloadSample(): Promise<void> {
+    const XLSX = await loadXlsx();
     const worksheet = XLSX.utils.aoa_to_sheet([this.columns.map((c) => c.label)]);
     const workbook = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(workbook, worksheet, 'Sample');
@@ -49,8 +51,9 @@ export class ImportFileModal {
     this.isProcessing = true;
 
     const reader = new FileReader();
-    reader.onload = () => {
+    reader.onload = async () => {
       try {
+        const XLSX = await loadXlsx();
         const data = new Uint8Array(reader.result as ArrayBuffer);
         const workbook = XLSX.read(data, { type: 'array' });
         const sheet = workbook.Sheets[workbook.SheetNames[0]];

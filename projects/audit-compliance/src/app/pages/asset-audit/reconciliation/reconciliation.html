@@ -1,0 +1,177 @@
+<div class="mk">
+  <mk-crumbs [crumbs]="crumbs" />
+
+  <header class="page-head">
+    <span class="head-icon"><lucide-icon [img]="icons.Scale" [size]="32" /></span>
+    <div class="grow">
+      <h1>Reconciliation</h1>
+      <p class="subtitle">Compare physical audit results with system records, resolve variances and update the asset register.</p>
+    </div>
+    <div class="head-actions">
+      <button type="button" class="btn btn-primary" (click)="autoReconcile()"><lucide-icon [img]="icons.WandSparkles" [size]="17" />Auto Reconcile</button>
+      <label class="btn btn-line">
+        <input type="file" class="file-input" accept=".csv,.xlsx,.xls,.json" (change)="importAudit($any($event.target))" />
+        <lucide-icon [img]="icons.Upload" [size]="17" />Import Audit
+      </label>
+      <button type="button" class="btn btn-line" (click)="exportCsv()"><lucide-icon [img]="icons.Download" [size]="17" />Export</button>
+      <button type="button" class="btn btn-line" (click)="auditReport()"><lucide-icon [img]="icons.FileText" [size]="17" />Audit Report</button>
+    </div>
+  </header>
+
+  <ac-aa-kpis [items]="kpis()" />
+
+  <div>
+    <nav class="aa-tabs" aria-label="Reconciliation views">
+      @for (t of tabs(); track t.key) {
+        <button type="button" class="aa-tab" [class.active]="tab() === t.key" (click)="setTab(t.key)"><lucide-icon [img]="t.icon" [size]="19" />{{ t.label }}</button>
+      }
+    </nav>
+
+    <div class="aa-body rc-grid" [class.no-pane]="!selected()">
+      <!-- Records -->
+      <section class="card list-card">
+        <div class="aa-toolbar">
+          <label class="aa-search">
+            <input type="search" placeholder="Search by Asset ID, Name or Serial No..." aria-label="Search records" [ngModel]="search()" (ngModelChange)="search.set($event); page.set(1)" />
+            <lucide-icon [img]="icons.Search" [size]="18" />
+          </label>
+          <select class="aa-select" aria-label="Location" [ngModel]="location()" (ngModelChange)="location.set($event); page.set(1)">
+            <option value="All">Location: All</option>
+            @for (l of locations; track l) { <option [value]="l">Location: {{ l }}</option> }
+          </select>
+          <select class="aa-select" aria-label="Category" [ngModel]="category()" (ngModelChange)="category.set($event); page.set(1)">
+            <option value="All">Category: All</option>
+            @for (c of categories; track c) { <option [value]="c">Category: {{ c }}</option> }
+          </select>
+          <select class="aa-select" aria-label="Status" [ngModel]="status()" (ngModelChange)="status.set($event); page.set(1)">
+            <option value="All">Status: All</option>
+            @if (tab() === 'all') { @for (s of statuses; track s) { <option [value]="s">Status: {{ s }}</option> } }
+            <option value="Pending">Status: Pending</option>
+            <option value="Reconciled">Status: Reconciled</option>
+          </select>
+        </div>
+
+        @if (checked().size) {
+          <div class="bulk">
+            {{ checked().size }} selected
+            <button type="button" class="btn btn-sm btn-line" (click)="exportCsv()">Export selected</button>
+            <button type="button" class="btn btn-sm btn-ghost" (click)="clearChecked()">Clear</button>
+          </div>
+        }
+
+        <div class="table-scroll">
+          <table class="tbl aa-tbl">
+            <thead>
+              <tr>
+                <th class="chk"><input type="checkbox" aria-label="Select all on page" [checked]="allChecked()" (change)="toggleAll()" /></th>
+                <th>#</th>
+                <th>Asset ID</th>
+                <th>Asset Name</th>
+                <th>System Record</th>
+                <th>Audit Record</th>
+                <th class="center">Status</th>
+                <th>Variance</th>
+                <th class="center">Action</th>
+              </tr>
+            </thead>
+            <tbody>
+              @for (r of paged(); track r.key; let i = $index) {
+                <tr class="clickable" [class.selected]="r.key === selectedKey()" (click)="selectedKey.set(r.key)">
+                  <td class="chk" (click)="$event.stopPropagation()"><input type="checkbox" [attr.aria-label]="'Select ' + (r.assetId || r.name)" [checked]="checked().has(r.key)" (change)="toggleCheck(r.key)" /></td>
+                  <td class="idx">{{ pageStart() + i + 1 }}</td>
+                  <td class="code">{{ r.assetId || '–' }}</td>
+                  <td><span class="asset-cell"><lucide-icon [img]="iconOf(r)" [size]="24" [strokeWidth]="1.6" /><span class="nm name-wrap">{{ r.name }}</span></span></td>
+                  <td>
+                    @if (r.system; as s) { <span class="rec-line">Qty: {{ s.qty }}</span><span class="rec-line">Loc: {{ shortLoc(s.location) }}</span> } @else { – }
+                  </td>
+                  <td>
+                    <span class="rec-line">Qty: {{ r.audit.qty }}</span>
+                    @if (r.audit.qty > 0) { <span class="rec-line">Loc: {{ shortLoc(r.audit.location) }}</span> }
+                  </td>
+                  <td class="center">
+                    <ac-aa-status [value]="r.status" />
+                    @if (r.resolution) { <span class="resolved"><lucide-icon [img]="icons.CircleCheck" [size]="12" />Reconciled</span> }
+                  </td>
+                  <td class="var-cell">{{ r.variance }}</td>
+                  <td class="center" (click)="$event.stopPropagation()">
+                    <button type="button" class="icon-btn eye" [attr.aria-label]="'View ' + (r.assetId || r.name)" (click)="selectedKey.set(r.key)"><lucide-icon [img]="icons.Eye" [size]="20" /></button>
+                  </td>
+                </tr>
+              } @empty {
+                <tr><td colspan="9" class="empty">No records match the filters.</td></tr>
+              }
+            </tbody>
+          </table>
+        </div>
+        <ac-aa-pager [total]="filtered().length" [sizes]="[6, 10, 25, 50]" [(page)]="page" [(size)]="size" />
+      </section>
+
+      <!-- Reconciliation details -->
+      @if (selected(); as r) {
+        <section class="card detail-card">
+          <div class="pane-head">
+            <h2 class="pane-title"><lucide-icon [img]="icons.ArrowLeftRight" [size]="26" />Reconciliation Details</h2>
+            <button type="button" class="icon-btn" aria-label="Close details" (click)="selectedKey.set(null)"><lucide-icon [img]="icons.X" [size]="22" /></button>
+          </div>
+          <div class="ident">
+            <span><b>Asset ID:</b> {{ r.assetId || 'Not assigned' }}</span>
+            <span><b>Asset Name:</b> {{ r.name }}</span>
+          </div>
+
+          <div class="records">
+            <div class="rec-box rec-box--sys">
+              <div class="rec-head"><lucide-icon [img]="icons.Database" [size]="30" /><div><strong>System Record</strong><span>(Asset Register)</span></div></div>
+              @if (r.system; as s) {
+                <dl class="facts">
+                  <dt>Quantity</dt><dd>{{ s.qty }}</dd>
+                  <dt>Location</dt><dd>{{ s.location }}</dd>
+                  <dt>Condition</dt><dd>{{ s.condition }}</dd>
+                  <dt>Status</dt><dd>{{ s.status }}</dd>
+                  <dt>Owner</dt><dd>{{ s.owner }}</dd>
+                </dl>
+              } @else {
+                <p class="no-rec">No record in the asset register.</p>
+              }
+            </div>
+            <div class="rec-box rec-box--audit">
+              <div class="rec-head"><lucide-icon [img]="icons.ClipboardPenLine" [size]="30" /><div><strong>Audit Record</strong><span>(Physical Verification)</span></div></div>
+              <dl class="facts">
+                <dt>Quantity</dt><dd>{{ r.audit.qty }}</dd>
+                <dt>Location</dt><dd>{{ r.audit.location }}</dd>
+                <dt>Condition</dt><dd>{{ r.audit.condition }}</dd>
+                <dt>Verified By</dt><dd>{{ r.audit.verifiedBy }}</dd>
+                <dt>Verified On</dt><dd>{{ dateTime(r.audit.verifiedOn) }}</dd>
+              </dl>
+            </div>
+          </div>
+
+          <div class="var-banner" [class]="'var-banner var-banner--' + (r.status === 'Matched' ? 'good' : r.status === 'Not Found' ? 'bad' : r.status === 'Variance' ? 'warn' : 'info')">
+            <lucide-icon [img]="r.status === 'Matched' ? icons.CircleCheckBig : r.status === 'Not Found' ? icons.CircleX : r.status === 'Variance' ? icons.TriangleAlert : icons.CirclePlus" [size]="22" />
+            <b>{{ r.status === 'Matched' ? 'Matched:' : 'Variance:' }}</b>&nbsp;{{ varianceText(r) }}
+            @if (r.resolution) { <span class="done-tag">Reconciled · {{ r.resolution }}</span> }
+          </div>
+
+          <p class="field-title">Reconciliation Action <span class="req">*</span></p>
+          <div class="radio-cards" role="radiogroup" aria-label="Reconciliation action">
+            @for (a of actions; track a.value) {
+              <label class="radio-card" [class.on]="action === a.value" [class.off]="!allowed(r, a.value)">
+                <input type="radio" name="rc-action" [value]="a.value" [(ngModel)]="action" [disabled]="!allowed(r, a.value)" />
+                <span>{{ a.label }}<small>{{ a.hint }}</small></span>
+              </label>
+            }
+          </div>
+
+          <p class="field-title">Remarks <span>(Optional)</span></p>
+          <textarea class="control" [(ngModel)]="remarks" placeholder="Add remarks for the reconciliation..." aria-label="Remarks"></textarea>
+
+          <div class="pane-actions">
+            <button type="button" class="btn btn-primary" (click)="reconcile()"><lucide-icon [img]="icons.Check" [size]="17" />Reconcile &amp; Update</button>
+            <button type="button" class="btn btn-line" (click)="cancel()">Cancel</button>
+          </div>
+        </section>
+      }
+    </div>
+  </div>
+</div>
+
+<mk-toast />
