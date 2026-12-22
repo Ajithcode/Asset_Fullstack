@@ -20,6 +20,8 @@ for (const f of readdirSync(dir).filter((n) => /^sample.*\.ts$/.test(n) && !n.en
       // lookups at module load, which crashes on empty data). Other consts are emptied only when they are large literals/calls.
       const typed = d.type && /\[\]$|^Record<|^Map<|^Set</.test(d.type.getText());
       if (!typed && d.initializer.getText().length < 40) continue;
+      // A named-interface object (e.g. EMPTY: FinLedger = { rows: [], ... }) is already an "empty valid shape": keep it.
+      if (k === ts.SyntaxKind.ObjectLiteralExpression && d.type && ts.isTypeReferenceNode(d.type) && !/^(Record|Map|Set)$/.test(d.type.typeName.getText())) continue;
       if (k === ts.SyntaxKind.ArrowFunction || k === ts.SyntaxKind.FunctionExpression) continue; // code, not data
       const empty = k === ts.SyntaxKind.ObjectLiteralExpression ? '{} as any'
         : (k === ts.SyntaxKind.ArrayLiteralExpression || k === ts.SyntaxKind.CallExpression) ? '[] as any' : null;

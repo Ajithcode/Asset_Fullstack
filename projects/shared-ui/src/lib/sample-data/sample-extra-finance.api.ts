@@ -214,7 +214,14 @@ function sumBy<T>(list: T[], f: (x: T) => number): number {
   return list.reduce((t, x) => t + f(x), 0);
 }
 
-const EMPTY: FinLedger = {} as any;
+const EMPTY: FinLedger = {
+  assets: [], acquisition: [], installation: [], capitalization: [], maintenance: [], parts: [], partUse: [], labor: [], energy: [], downtime: [], replacement: [], tco: [],
+  monthly: { maintenance: [], parts: [], labor: [], laborHours: [], energy: [], energyUnits: [], downtime: [], downtimeHours: [], partsCount: [], capex: [] },
+  totals: {
+    assets: 0, acquisition: 0, installation: 0, capitalized: 0, maintenance: 0, preventive: 0, corrective: 0, conditionBased: 0, parts: 0, partsInStock: 0, partsTransactions: 0,
+    labor: 0, laborInternal: 0, laborExternal: 0, laborHours: 0, energy: 0, energyUnits: 0, downtime: 0, downtimeHours: 0, downtimeEvents: 0, opex: 0, capex: 0, capex24: 0, tco: 0, assetValue: 0, replacement: 0,
+  },
+};
 
 function buildLedger(unsorted: SampleAsset[]): FinLedger {
   const assets = [...unsorted].sort((a, b) => b.purchaseDate.localeCompare(a.purchaseDate) || a.id - b.id);
