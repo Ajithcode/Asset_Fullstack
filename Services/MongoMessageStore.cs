@@ -26,16 +26,20 @@ public record IngestResult(string Format, string? Id = null, int? Buffered = nul
 /// buffers them and writes them per time window, keeping each mac only once.
 /// </summary>
 public class MongoMessageStore(
-    TagAggregator aggregator, TimeSeriesWriter timeSeries, RedisStreamPublisher publisher,
+    TagAggregator aggregator, TimeSeriesWriter timeSeries, RedisStreamPublisher publisher, FastLanePublisher fastLane,
     ILogger<MongoMessageStore> logger)
 {
     public async Task<IngestResult> IngestAsync(string source, string? deviceId, string? topic, byte[] payload,
         CancellationToken ct = default)
     {
+        // gateway commands carry the tag connection key: mask it before anything is parsed, stored, published or logged
+        if (SecretMasker.IsCommandTopic(topic))
+            payload = Encoding.ASCII.GetBytes(SecretMasker.Mask(Encoding.ASCII.GetString(payload)));
         var (format, data) = AsciiPayloadParser.Parse(payload);
 
         if (GatewayPayload.TryParse(data, out var batch))
         {
+            fastLane.Enqueue(source, batch); // fast lane first: it converts the readings before TagAggregator reuses them
             var buffered = aggregator.Add(source, deviceId, topic, batch);
             logger.LogDebug("Buffered {Kind} message from gateway {GatewayId} with {Count} of {Total} tags",
                 batch.Kind, batch.GatewayId, buffered, batch.Tags.Count);
