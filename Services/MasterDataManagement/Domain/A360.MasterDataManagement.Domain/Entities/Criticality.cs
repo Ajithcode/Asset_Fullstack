@@ -44,6 +44,17 @@ public class Criticality : BaseEntity
 
     [BsonElement("settings")]
     public CriticalitySettings? Settings { get; set; }
+
+    // Asset Criticality score range of this level (0-100, whole numbers); null on levels that are not score based.
+    [BsonElement("min_score")]
+    public int? MinScore { get; set; }
+
+    [BsonElement("max_score")]
+    public int? MaxScore { get; set; }
+
+    // Display order, 1 = most severe (Critical).
+    [BsonElement("display_order")]
+    public int? DisplayOrder { get; set; }
 }
 
 /// <summary>Risk &amp; Impact tab: the level's place on the risk matrix, its score band and its business impact.</summary>

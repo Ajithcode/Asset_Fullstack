@@ -14,9 +14,14 @@ public sealed class AssetCriticalityAssessmentRepository
     public const int DefaultPageSize = 10;
     public const int MaxPageSize = 200;
 
+    public const string CounterCollectionName = "AssetCriticalityCounter";
+
+    private readonly IMongoCollection<BsonDocument> _counters;
+
     public AssetCriticalityAssessmentRepository(IMongoDatabase database)
         : base(database.GetCollection<AssetCriticalityAssessment>(CollectionName))
     {
+        _counters = database.GetCollection<BsonDocument>(CounterCollectionName);
     }
 
     public async Task<AssetCriticalityQueryResult> QueryCurrentAsync(AssetCriticalityQuery query, CancellationToken cancellationToken = default)
@@ -85,6 +90,89 @@ public sealed class AssetCriticalityAssessmentRepository
             .ToListAsync(cancellationToken);
     }
 
+    public async Task<IReadOnlyCollection<AssetCriticalityAssessment>> GetVersionsAsync(string assetRegistrationId, CancellationToken cancellationToken = default)
+    {
+        return await Collection
+            .Find(assessment => assessment.AssetRegistrationId == assetRegistrationId && !assessment.IsDeleted
+                && assessment.ApprovalStatus != AssetCriticalityApprovalStatuses.Cancelled)
+            .Sort(Builders<AssetCriticalityAssessment>.Sort
+                .Descending(assessment => assessment.AssessmentDate)
+                .Descending(assessment => assessment.CreatedAt))
+            .ToListAsync(cancellationToken);
+    }
+
+    /// <summary>
+    /// ACA-yyyy-nnnnnn from an atomic counter (one document per year, findOneAndUpdate $inc), so two requests never get the
+    /// same number; the unique index on assessment_number is the second line of defence.
+    /// </summary>
+    public async Task<string> NextNumberAsync(CancellationToken cancellationToken = default)
+    {
+        var year = DateTime.UtcNow.Year;
+        var counter = await _counters.FindOneAndUpdateAsync(
+            Builders<BsonDocument>.Filter.Eq("_id", $"assessment-{year}"),
+            Builders<BsonDocument>.Update.Inc("seq", 1),
+            new FindOneAndUpdateOptions<BsonDocument> { IsUpsert = true, ReturnDocument = ReturnDocument.After },
+            cancellationToken);
+        return $"ACA-{year}-{counter["seq"].ToInt64():D6}";
+    }
+
+    /// <summary>Makes sure this year's counter is not behind the numbers already issued (idempotent, $max).</summary>
+    private async Task SeedCounterAsync(CancellationToken cancellationToken)
+    {
+        var year = DateTime.UtcNow.Year;
+        var prefix = $"ACA-{year}-";
+        var numbers = await Collection
+            .Find(Builders<AssetCriticalityAssessment>.Filter.Regex(a => a.AssessmentNumber, new BsonRegularExpression("^" + prefix)))
+            .Project(a => a.AssessmentNumber)
+            .ToListAsync(cancellationToken);
+        var max = numbers.Select(n => long.TryParse(n![prefix.Length..], out var v) ? v : 0).DefaultIfEmpty(0).Max();
+        await _counters.UpdateOneAsync(
+            Builders<BsonDocument>.Filter.Eq("_id", $"assessment-{year}"),
+            Builders<BsonDocument>.Update.Max("seq", max),
+            new UpdateOptions { IsUpsert = true },
+            cancellationToken);
+    }
+
+    public async Task<bool> ReplaceIfAsync(AssetCriticalityAssessment assessment, int expectedVersion, IReadOnlyCollection<string> allowedStatuses, CancellationToken cancellationToken = default)
+    {
+        assessment.ConcurrencyVersion = expectedVersion + 1;
+        var statuses = allowedStatuses.ToArray();
+        var result = await Collection.ReplaceOneAsync(
+            stored => stored.Id == assessment.Id && stored.ConcurrencyVersion == expectedVersion && statuses.Contains(stored.ApprovalStatus),
+            assessment,
+            cancellationToken: cancellationToken);
+        return result.ModifiedCount > 0;
+    }
+
+    public async Task<AssetCriticalityAssessment?> TransitionAsync(
+        string id,
+        IReadOnlyCollection<string> fromStatuses,
+        int? expectedVersion,
+        UpdateDefinition<AssetCriticalityAssessment> update,
+        CancellationToken cancellationToken = default)
+    {
+        var builder = Builders<AssetCriticalityAssessment>.Filter;
+        var filter = builder.Eq(assessment => assessment.Id, id) & builder.In(assessment => assessment.ApprovalStatus, fromStatuses);
+        if (expectedVersion is not null)
+        {
+            filter &= builder.Eq(assessment => assessment.ConcurrencyVersion, expectedVersion.Value);
+        }
+
+        return await Collection.FindOneAndUpdateAsync(
+            filter,
+            update.Inc(assessment => assessment.ConcurrencyVersion, 1),
+            new FindOneAndUpdateOptions<AssetCriticalityAssessment> { ReturnDocument = ReturnDocument.After },
+            cancellationToken);
+    }
+
+    public async Task ClearCurrentExceptAsync(string assetRegistrationId, string keepId, CancellationToken cancellationToken = default)
+    {
+        await Collection.UpdateManyAsync(
+            assessment => assessment.AssetRegistrationId == assetRegistrationId && assessment.IsCurrent && assessment.Id != keepId,
+            Builders<AssetCriticalityAssessment>.Update.Set(assessment => assessment.IsCurrent, false),
+            cancellationToken: cancellationToken);
+    }
+
     public async Task ClearCurrentAsync(string assetRegistrationId, CancellationToken cancellationToken = default)
     {
         await Collection.UpdateManyAsync(
@@ -131,9 +219,30 @@ public sealed class AssetCriticalityAssessmentRepository
                 new CreateIndexOptions { Name = "ix_asset_criticality_approval_status_created_at" }),
             new CreateIndexModel<AssetCriticalityAssessment>(
                 Builders<AssetCriticalityAssessment>.IndexKeys.Ascending(assessment => assessment.NextReviewDate),
-                new CreateIndexOptions { Name = "ix_asset_criticality_next_review_date" })
+                new CreateIndexOptions { Name = "ix_asset_criticality_next_review_date" }),
+            // Unique assessment number; older assessments have none, so only string values are indexed.
+            new CreateIndexModel<AssetCriticalityAssessment>(
+                Builders<AssetCriticalityAssessment>.IndexKeys.Ascending(assessment => assessment.AssessmentNumber),
+                new CreateIndexOptions<AssetCriticalityAssessment>
+                {
+                    Name = "ux_asset_criticality_assessment_number",
+                    Unique = true,
+                    PartialFilterExpression = new BsonDocumentFilterDefinition<AssetCriticalityAssessment>(
+                        new BsonDocument("assessment_number", new BsonDocument("$type", "string")))
+                })
         };
 
+        // Replaces the plain (non-unique) assessment_number index of the first P3 build; same key, so it must go first.
+        try
+        {
+            await Collection.Indexes.DropOneAsync("ix_asset_criticality_assessment_number", cancellationToken);
+        }
+        catch (MongoCommandException)
+        {
+            // not there (fresh database)
+        }
+
         await Collection.Indexes.CreateManyAsync(indexes, cancellationToken);
+        await SeedCounterAsync(cancellationToken);
     }
 }

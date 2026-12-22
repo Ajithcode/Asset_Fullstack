@@ -127,6 +127,9 @@ public static class MasterDataManagementServiceCollectionExtensions
         services.AddScoped<IMongoIndexConfigurator>(serviceProvider => serviceProvider.GetRequiredService<CustodyTypeRepository>());
         services.AddScoped<ReasonCodeRepository>();
         services.AddScoped<IMongoIndexConfigurator>(serviceProvider => serviceProvider.GetRequiredService<ReasonCodeRepository>());
+        // Criticality level changes need Assets Approve (checked against the Administration service, cached)
+        services.AddHttpContextAccessor();
+        services.AddScoped<A360.Security.ICriticalityPermissionService, A360.Security.CriticalityPermissionService>();
 
         services.AddScoped<CriticalityRepository>();
         services.AddScoped<ICriticalityRepository>(serviceProvider => serviceProvider.GetRequiredService<CriticalityRepository>());

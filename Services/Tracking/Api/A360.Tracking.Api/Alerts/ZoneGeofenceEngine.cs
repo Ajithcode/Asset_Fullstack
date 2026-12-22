@@ -1,5 +1,6 @@
 using A360.Repository.Sequences;
 using A360.Tracking.Domain.Entities;
+using A360.Repository.Repositories;
 using MongoDB.Bson;
 using MongoDB.Driver;
 
@@ -21,6 +22,7 @@ public sealed class ZoneGeofenceEngine(
     IMongoDatabase database,
     MapZoneLookup zoneLookup,
     AlertNotifications notifications,
+    AlertEmailNotifier emailNotifier,
     ISequenceGenerator sequenceGenerator,
     IConfiguration configuration,
     ILogger<ZoneGeofenceEngine> logger) : BackgroundService
@@ -39,6 +41,7 @@ public sealed class ZoneGeofenceEngine(
     /// <summary>A tag counts as inside while a zone gateway heard it within this window (readings arrive every few seconds).</summary>
     private TimeSpan PresenceWindow => TimeSpan.FromSeconds(Math.Max(15, configuration.GetValue("Alerts:PresenceSeconds", 60)));
 
+    private ResolvedLocationReader? _resolvedLocations;
     private IMongoCollection<ZonePresenceDocument> Presence => database.GetCollection<ZonePresenceDocument>(ZonePresenceDocument.CollectionName);
     private IMongoCollection<WatchedZoneDocument> Watched => database.GetCollection<WatchedZoneDocument>(WatchedZoneDocument.CollectionName);
     private IMongoCollection<AlertRule> Rules => database.GetCollection<AlertRule>("AlertRule");
@@ -251,7 +254,7 @@ public sealed class ZoneGeofenceEngine(
 
                     // An exit pairs with a confirmed stay: a stay shorter than the debounce never raised its entry either
                     var confirmed = stay.Initial || stay.EntryAlertedRuleIds.Contains(rule.Id) || stayLength >= Debounce(rule);
-                    if (confirmed)
+                    if (confirmed && await ReArmedAsync(rule, asset, stay, stayLength, ct))
                     {
                         var where = elsewhere is null ? "no longer detected by any gateway" : $"now near gateway {elsewhere}";
                         await RaiseAsync(rule, zone, asset, device, EventExit, $"{asset.Label} left {zone.Label} ({where})", (int)stayLength.TotalSeconds, ct);
@@ -278,6 +281,34 @@ public sealed class ZoneGeofenceEngine(
                 await Watched.ReplaceOneAsync(w => w.ZoneId == zoneId, new WatchedZoneDocument { ZoneId = zoneId, StartedAt = now }, new ReplaceOptions { IsUpsert = true }, ct);
             }
         }
+    }
+
+    /// <summary>How long an asset must stay back inside a zone before its next exit can raise a new alert (flapping between two gateways does not).</summary>
+    private TimeSpan ReArm => TimeSpan.FromSeconds(Math.Max(0, configuration.GetValue("Alerts:ReArmSeconds", 120)));
+
+    /// <summary>
+    /// One exit = one alert. After an exit alert for this rule and asset, the next one needs the asset to have come back to the
+    /// zone (a new stay that began after that alert and lasted <see cref="ReArm"/>), or the rule's repeat interval
+    /// (<see cref="AlertRule.CooldownMinutes"/>) to have passed.
+    /// </summary>
+    private async Task<bool> ReArmedAsync(AlertRule rule, AssetInfo asset, ZonePresenceDocument stay, TimeSpan stayLength, CancellationToken ct)
+    {
+        var assetId = asset.RegistrationId ?? asset.Key;
+        var last = await Alerts.Find(a => a.AlertRuleId == rule.Id && a.AssetRegistrationId == assetId && a.EventType == EventExit && !a.IsDeleted)
+            .SortByDescending(a => a.RaisedAt).Limit(1).FirstOrDefaultAsync(ct);
+        if (last is null)
+        {
+            return true;
+        }
+
+        var returned = stay.EnteredAt > last.RaisedAt && stayLength >= ReArm;
+        var repeated = rule.CooldownMinutes > 0 && DateTime.UtcNow - last.RaisedAt >= TimeSpan.FromMinutes(rule.CooldownMinutes);
+        if (!returned && !repeated)
+        {
+            logger.LogInformation("Exit of {Asset} from {Zone} not alerted again: it has not been back in the zone for {Seconds}s since {AlertId}", asset.Label, rule.Name, (int)ReArm.TotalSeconds, last.AlertId);
+        }
+
+        return returned || repeated;
     }
 
     private async Task RaiseAsync(AlertRule rule, MapZoneRef zone, AssetInfo asset, string? deviceId, string eventType, string message, int? durationSeconds, CancellationToken ct)
@@ -337,6 +368,7 @@ public sealed class ZoneGeofenceEngine(
 
         await Alerts.InsertOneAsync(alert, cancellationToken: ct);
         await notifications.ScheduleAsync(alert, rule, ct);
+        await emailNotifier.SendAsync(alert, rule, ct);
         logger.LogInformation("{AlertId} {EventType}: {Message}", alert.AlertId, eventType, alert.Message);
     }
 
@@ -448,10 +480,24 @@ public sealed class ZoneGeofenceEngine(
             return [];
         }
 
+        // Zones come ONLY from the state the worker resolved per tag (median RSSI + hysteresis): one device per tag, so a tag
+        // is in one zone, and a stale state (not updated within the presence window) means it is in none.
+        // Location:ResolverEnabled=false falls back to the readings below.
+        _resolvedLocations ??= new ResolvedLocationReader(database, configuration);
+        if (_resolvedLocations.Enabled)
+        {
+            var wanted = gatewayIds?.Select(g => g.ToLowerInvariant()).ToHashSet();
+            return (await _resolvedLocations.GetAsync(since, ct)).Values
+                .Where(s => s.HasLocation && (wanted is null || wanted.Contains(s.DeviceId!)))
+                .Select(s => new Heard(s.TagId, s.DeviceId!, s.UpdatedAt)).ToList();
+        }
+
         var match = new BsonDocument
         {
             { "timestamp", new BsonDocument("$gte", since) },
-            { "meta.tagid", new BsonDocument("$nin", new BsonArray { BsonNull.Value, "" }) }
+            { "meta.tagid", new BsonDocument("$nin", new BsonArray { BsonNull.Value, "" }) },
+            // the worker's "out" document (old gateway, same timestamp as the new "in") must not keep the tag in the old zone
+            { "device_trigger", new BsonDocument("$ne", "out") }
         };
         if (gatewayIds is not null)
         {

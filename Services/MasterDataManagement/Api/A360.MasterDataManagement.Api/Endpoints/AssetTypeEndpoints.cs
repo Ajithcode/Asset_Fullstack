@@ -365,6 +365,12 @@ public static class AssetTypeEndpoints
             return Results.NotFound();
         }
 
+        if (await subTypes.AnyWithAssetTypeAsync(id, cancellationToken))
+        {
+            return Results.Conflict(
+                new { message = "Asset sub types still use this asset type. Delete or move them first." });
+        }
+
         if (await assetModels.AnyWithAssetTypeAsync(id, cancellationToken))
         {
             return Results.Conflict(

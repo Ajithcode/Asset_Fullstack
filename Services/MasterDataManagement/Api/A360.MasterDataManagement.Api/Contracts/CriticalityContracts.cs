@@ -19,7 +19,10 @@ public sealed record CreateCriticalityRequest(
     string? Icon = null,
     CriticalityRiskImpactDto? RiskImpact = null,
     CriticalityMaintenanceDto? Maintenance = null,
-    CriticalitySettingsDto? Settings = null)
+    CriticalitySettingsDto? Settings = null,
+    int? MinScore = null,
+    int? MaxScore = null,
+    int? DisplayOrder = null)
 {
     public CriticalityEntity ToEntity()
     {
@@ -37,6 +40,9 @@ public sealed record CreateCriticalityRequest(
             RiskImpact = RiskImpact?.ToEntity(),
             Maintenance = Maintenance?.ToEntity(),
             Settings = Settings?.ToEntity(),
+            MinScore = MinScore,
+            MaxScore = MaxScore,
+            DisplayOrder = DisplayOrder,
 
             CreatedBy = CreatedBy,
             ClientId = ClientId,
@@ -63,7 +69,10 @@ public sealed record UpdateCriticalityRequest(
     string? Icon = null,
     CriticalityRiskImpactDto? RiskImpact = null,
     CriticalityMaintenanceDto? Maintenance = null,
-    CriticalitySettingsDto? Settings = null)
+    CriticalitySettingsDto? Settings = null,
+    int? MinScore = null,
+    int? MaxScore = null,
+    int? DisplayOrder = null)
 {
     // The image, icon and tabs are replaced only when sent (null keeps what is stored; "" clears the image or icon).
     public void ApplyTo(CriticalityEntity criticality)
@@ -100,6 +109,10 @@ public sealed record UpdateCriticalityRequest(
         {
             criticality.Settings = Settings.ToEntity();
         }
+        // Omitted score range / order keep the stored values (older clients do not send them)
+        criticality.MinScore = MinScore ?? criticality.MinScore;
+        criticality.MaxScore = MaxScore ?? criticality.MaxScore;
+        criticality.DisplayOrder = DisplayOrder ?? criticality.DisplayOrder;
 
         criticality.UpdatedBy = UpdatedBy;
         criticality.UpdatedAt = DateTime.UtcNow;
@@ -137,7 +150,10 @@ public sealed record CriticalityResponse(
     CriticalityRiskImpactDto? RiskImpact,
     CriticalityMaintenanceDto? Maintenance,
     CriticalitySettingsDto? Settings,
-    long AssetCount)
+    long AssetCount,
+    int? MinScore = null,
+    int? MaxScore = null,
+    int? DisplayOrder = null)
 {
     /// <param name="assetCounts">Registered assets per criticality name; null leaves AssetCount at 0.</param>
     public static CriticalityResponse FromEntity(CriticalityEntity criticality, IReadOnlyDictionary<string, long>? assetCounts = null)
@@ -164,7 +180,10 @@ public sealed record CriticalityResponse(
             CriticalityRiskImpactDto.FromEntity(criticality.RiskImpact),
             CriticalityMaintenanceDto.FromEntity(criticality.Maintenance),
             CriticalitySettingsDto.FromEntity(criticality.Settings),
-            assetCounts?.GetValueOrDefault(criticality.CriticalityName ?? string.Empty) ?? 0
+            assetCounts?.GetValueOrDefault(criticality.CriticalityName ?? string.Empty) ?? 0,
+            criticality.MinScore,
+            criticality.MaxScore,
+            criticality.DisplayOrder
         );
     }
 }
@@ -274,3 +293,15 @@ public sealed record CriticalitySummaryResponse(
     int Active,
     int Inactive,
     int Default);
+/// <summary>One level's range in a bulk save (PUT /api/master-data/criticalities/ranges).</summary>
+public sealed record CriticalityRangeItem(
+    string? Id,
+    int? MinScore,
+    int? MaxScore,
+    string? Color,
+    int? DisplayOrder);
+
+public sealed record SaveCriticalityRangesRequest(
+    List<CriticalityRangeItem>? Levels,
+    string? UpdatedBy,
+    string? ClientId);

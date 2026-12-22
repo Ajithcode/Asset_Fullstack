@@ -29,17 +29,20 @@ public static class AlertRuleEndpoints
 
     private static async Task<IResult> GetAlertRulesAsync(
         IAlertRuleRepository repository,
+        MongoDB.Driver.IMongoDatabase database,
         CancellationToken cancellationToken,
         string? geofenceId = null)
     {
-        var rules = TrackingRecords.Listed(await repository.GetAllAsync(cancellationToken));
+        // The Device Offline engine's system rules are not zone rules: not shown in the Rule Builder
+        var rules = TrackingRecords.Listed(await repository.GetAllAsync(cancellationToken)).Where(rule => !AlertRuleTrigger.DeviceRules.Contains(rule.Trigger));
 
         if (!string.IsNullOrWhiteSpace(geofenceId))
         {
             rules = rules.Where(rule => rule.GeofenceId == geofenceId.Trim());
         }
 
-        return Results.Ok(rules.Select(AlertRuleResponse.FromEntity).ToList());
+        var zones = await A360.Repository.Repositories.ZoneNames.GetAsync(database, cancellationToken);
+        return Results.Ok(rules.Select(r => AlertRuleResponse.FromEntity(r, zones)).ToList());
     }
 
     private static async Task<IResult> GetAlertRuleAsync(

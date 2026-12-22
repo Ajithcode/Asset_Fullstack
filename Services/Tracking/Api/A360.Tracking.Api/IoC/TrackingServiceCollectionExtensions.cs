@@ -34,6 +34,8 @@ public static class TrackingServiceCollectionExtensions
         });
 
         services.AddSingleton<ISequenceGenerator, MongoSequenceGenerator>();
+        services.AddSingleton<A360.Tracking.Api.Locating.LocationPushHub>();
+        services.AddHostedService(sp => sp.GetRequiredService<A360.Tracking.Api.Locating.LocationPushHub>());
 
         services.AddScoped<EventLogRepository>();
         services.AddScoped<IEventLogRepository>(serviceProvider => serviceProvider.GetRequiredService<EventLogRepository>());
@@ -127,13 +129,17 @@ public static class TrackingServiceCollectionExtensions
         services.AddSingleton<A360.Tracking.Api.Telemetry.RealTimeLocationService>();
         services.AddSingleton<A360.Tracking.Api.Telemetry.TagLocationService>();
         services.AddSingleton<A360.Tracking.Api.Telemetry.AssetMovementService>();
+        services.AddSingleton<A360.Tracking.Api.Telemetry.DeviceHealthLiveService>();
+        services.AddSingleton<A360.Tracking.Api.Telemetry.AnalyticsInsightsService>();
         services.AddSingleton<A360.Tracking.Api.Alerts.GeofenceAlertsService>();
         services.AddSingleton<A360.Tracking.Api.Endpoints.SensorParameterStore>();
 
         services.AddSingleton<MapZoneLookup>();
         services.AddSingleton<PushSender>();
         services.AddSingleton<AlertNotifications>();
+        services.AddSingleton<AlertEmailNotifier>();
         services.AddHostedService<ZoneGeofenceEngine>();
+        services.AddHostedService<DeviceOfflineEngine>();
         services.AddHostedService<AlertNotificationDispatcher>();
         services.AddLocating(configuration);
         services.AddEndpointsApiExplorer();

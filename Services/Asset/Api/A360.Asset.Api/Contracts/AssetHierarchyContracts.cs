@@ -75,9 +75,10 @@ public sealed record AssetHierarchyItemResponse(
     string? UpdatedBy,
     DateTime? UpdatedAt,
     string? ClientId,
-    string? TenantId)
+    string? TenantId,
+    string? AssetRegistrationId = null)
 {
-    public static AssetHierarchyItemResponse FromEntity(AssetHierarchyItem item, string? parentName, int childCount)
+    public static AssetHierarchyItemResponse FromEntity(AssetHierarchyItem item, string? parentName, int childCount, string? assetRegistrationId = null)
     {
         return new AssetHierarchyItemResponse(
             item.Id,
@@ -99,7 +100,8 @@ public sealed record AssetHierarchyItemResponse(
             item.UpdatedBy,
             item.UpdatedAt,
             item.ClientId,
-            item.TenantId);
+            item.TenantId,
+            assetRegistrationId);
     }
 }
 
