@@ -5,6 +5,7 @@ using A360.MasterDataManagement.Repository.Repositories;
 using A360.Domain.Entities;
 using A360.Repository.Activity;
 using A360.Repository.Repositories;
+using A360.Security;
 
 namespace A360.MasterDataManagement.Api.Endpoints;
 
@@ -14,7 +15,8 @@ public static class CriticalityEndpoints
         this IEndpointRouteBuilder routes)
     {
         var group = routes.MapGroup("/api/master-data/criticalities")
-            .WithTags("Criticalities");
+            .WithTags("Criticalities")
+            .RequireCriticalityConfigure();
 
         group.MapGet("", GetCriticalitiesAsync)
             .WithName("GetCriticalities");
@@ -452,5 +454,35 @@ public static class CriticalityEndpoints
             {
                 message = $"Score band {min}-{max} overlaps '{clash.CriticalityName}' ({clash.RiskImpact!.MinScore}-{clash.RiskImpact.MaxScore})."
             });
+    }
+}
+
+/// <summary>Only users with Assets Approve (AssetCriticality configure) may change the criticality levels; reading needs no extra check.</summary>
+public static class CriticalityConfigureFilter
+{
+    public static RouteGroupBuilder RequireCriticalityConfigure(this RouteGroupBuilder group)
+    {
+        group.AddEndpointFilter(async (context, next) =>
+        {
+            var http = context.HttpContext;
+
+            if (HttpMethods.IsGet(http.Request.Method) || HttpMethods.IsHead(http.Request.Method))
+            {
+                return await next(context);
+            }
+
+            var granted = await http.RequestServices.GetRequiredService<ICriticalityPermissionService>().GetAsync(http.RequestAborted);
+
+            if (granted is null)
+            {
+                return Results.Json(new { message = "Your permissions could not be checked. Try again in a moment." }, statusCode: StatusCodes.Status503ServiceUnavailable);
+            }
+
+            return granted.Contains(AssetCriticalityPermissions.Configure)
+                ? await next(context)
+                : Results.Json(new { message = "Only users who can approve in Assets may change the criticality levels." }, statusCode: StatusCodes.Status403Forbidden);
+        });
+
+        return group;
     }
 }

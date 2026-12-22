@@ -17,12 +17,24 @@ public static class DeviceHealthEndpoints
         var group = routes.MapGroup("/api/device-health").WithTags("Device Health");
 
         group.MapGet("", GetDeviceHealthListAsync).WithName("GetDeviceHealthList");
+        // Real data (gateway / repeater status, uptime, RSSI) in one call: Device Health & Status and Firmware & Connectivity
+        group.MapGet("/live", GetLiveAsync).WithName("GetDeviceHealthLive");
         group.MapGet("/{id}", GetDeviceHealthAsync).WithName("GetDeviceHealthById");
         group.MapPost("", CreateDeviceHealthAsync).WithName("CreateDeviceHealth");
         group.MapPut("/{id}", UpdateDeviceHealthAsync).WithName("UpdateDeviceHealth");
         group.MapDelete("/{id}", DeleteDeviceHealthAsync).WithName("DeleteDeviceHealth");
 
         return group;
+    }
+
+    /// <remarks>Scoped to the caller's client / tenant from the JWT. Devices not plotted on a floor plan are listed under notInUse and never counted Offline.</remarks>
+    private static async Task<IResult> GetLiveAsync(
+        A360.Tracking.Api.Telemetry.DeviceHealthLiveService service,
+        ICurrentUserAccessor currentUserAccessor,
+        CancellationToken cancellationToken)
+    {
+        var user = currentUserAccessor.GetCurrentUser();
+        return Results.Ok(await service.GetAsync(user?.ClientId, user?.TenantId, cancellationToken));
     }
 
     private static async Task<IResult> GetDeviceHealthListAsync(

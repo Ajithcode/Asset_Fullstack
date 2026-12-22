@@ -1,3 +1,4 @@
+using A360.Repository.Repositories;
 using MongoDB.Bson;
 using MongoDB.Driver;
 
@@ -14,15 +15,15 @@ namespace A360.Tracking.Api.Telemetry;
 /// Ids are compared ignoring case, ':' , '-' and spaces (c3000099138f = C3:00:00:99:13:8F). Every link that could not
 /// be made is listed in <see cref="TagLocation.MatchIssues"/>. Serves GET /api/real-time-location/tags and its /live WebSocket.
 /// </summary>
-public sealed class TagLocationService(IMongoDatabase database)
+public sealed class TagLocationService(IMongoDatabase database, IConfiguration configuration)
 {
+    private readonly ResolvedLocationReader _resolved = new(database, configuration);
+
     public const string ReadingsCollection = "NetworkTimeSeries";
     public const string PlotsCollection = "maps_plots";
     public const string TrackingTagCollection = "TrackingTag";
     public const string AssetRegistrationCollection = "AssetRegistration";
 
-    /// <summary>A tag whose newest reading is older than this is Idle (same rule as the dashboard).</summary>
-    public static readonly TimeSpan IdleAfter = TimeSpan.FromMinutes(10);
 
     private static readonly Collation CaseInsensitive = new("en", strength: CollationStrength.Secondary);
     private static readonly string[] AssetOwnTagFields = ["asset_tag", "rfid_tag_id", "nfc_uid", "barcode"];
@@ -44,7 +45,9 @@ public sealed class TagLocationService(IMongoDatabase database)
         var kept = new List<(LatestReading Reading, GatewayPlot? Plot)>(readings.Count);
         foreach (var r in readings)
         {
-            plots.TryGetValue(Normalize(r.GatewayId)!, out var p);
+            // no resolved device yet, or the worker has not updated the tag within the presence window: no live location
+            GatewayPlot? p = null;
+            if (!r.Stale && Normalize(r.GatewayId) is { } gatewayKey) plots.TryGetValue(gatewayKey, out p);
             if (zonedOnly && p is null) continue;
             if (!string.IsNullOrWhiteSpace(siteId) && !string.Equals(p?.SiteId, siteId, StringComparison.OrdinalIgnoreCase)) continue;
             if (!string.IsNullOrWhiteSpace(floorPlanId) && !string.Equals(p?.FloorPlanId, floorPlanId, StringComparison.OrdinalIgnoreCase)) continue;
@@ -60,16 +63,16 @@ public sealed class TagLocationService(IMongoDatabase database)
         {
             var link = links[r.TagId];
             var issues = new List<string>(link.Issues);
-            if (p is null) issues.Add(MatchIssue.GatewayNotPlotted);
+            if (r.Stale) issues.Add(MatchIssue.LocationStale);
+            else if (p is null) issues.Add(MatchIssue.GatewayNotPlotted);
             else
             {
                 if (p.PlotCount > 1) issues.Add(MatchIssue.GatewayPlottedMultipleTimes);
                 if (p.ZoneId is null && p.ZoneName is null) issues.Add(MatchIssue.GatewayPlotHasNoZone);
             }
 
-            var connection = !string.Equals(r.Status, "online", StringComparison.OrdinalIgnoreCase) ? "Offline"
-                : now - r.Timestamp > IdleAfter ? "Idle"
-                : "Online";
+            // the shared rule (Online <= 2 min, Idle <= 10 min, Offline older) on the time since last seen
+            var connection = DeviceStatusReader.Classify(r.Timestamp, now);
 
             tags.Add(new TagLocation(
                 r.TagId, r.GatewayId, p?.DeviceId, p?.GatewayName, r.Timestamp, r.Status, connection, r.Rssi, r.Battery,
@@ -89,6 +92,17 @@ public sealed class TagLocationService(IMongoDatabase database)
     /// <summary>Newest reading of each tag (lower-case tag id) that has a gateway id, newest first.</summary>
     private async Task<List<LatestReading>> LatestPerTagAsync(DateTime since, CancellationToken ct)
     {
+        if (_resolved.Enabled)
+        {
+            // the worker resolved device + zone once per tag (median RSSI + hysteresis): read it, do not re-resolve here
+            var now = DateTime.UtcNow;
+            return (await _resolved.GetAsync(since, ct)).Values
+                .OrderByDescending(x => x.UpdatedAt)
+                .Select(x => new LatestReading(x.TagId, x.DeviceId ?? string.Empty, x.UpdatedAt, x.Status, x.Rssi, x.Battery,
+                    !x.HasLocation || _resolved.IsStale(x, now)))
+                .ToList();
+        }
+
         var notBlank = new BsonDocument("$nin", new BsonArray { BsonNull.Value, "" });
         var pipeline = new[]
         {
@@ -96,7 +110,9 @@ public sealed class TagLocationService(IMongoDatabase database)
             {
                 { "timestamp", new BsonDocument("$gte", since) },
                 { "meta.tagid", notBlank },
-                { "meta.gatewayid", notBlank }
+                { "meta.gatewayid", notBlank },
+                // the worker adds an "out" document for the gateway a tag just left (same timestamp, null rssi/battery): not a reading
+                { "device_trigger", new BsonDocument("$ne", "out") }
             }),
             new BsonDocument("$sort", new BsonDocument("timestamp", -1)),
             new BsonDocument("$group", new BsonDocument
@@ -132,6 +148,7 @@ public sealed class TagLocationService(IMongoDatabase database)
             .Find(new BsonDocument { { "kind", "device" }, { "is_deleted", new BsonDocument("$ne", true) } })
             .ToListAsync(ct);
 
+        var zoneNames = await ZoneNames.GetAsync(database, ct);
         var result = new Dictionary<string, GatewayPlot>(StringComparer.Ordinal);
         foreach (var r in rows)
         {
@@ -150,7 +167,7 @@ public sealed class TagLocationService(IMongoDatabase database)
                 deviceId!,
                 Str(r, "name"),
                 Str(r, "zone_id") ?? Str(r, "location", "zone_id"),
-                Str(r, "zone_name") ?? Str(r, "location", "zone_name"),
+                zoneNames.Resolve(Str(r, "zone_id") ?? Str(r, "location", "zone_id"), Str(r, "zone_name") ?? Str(r, "location", "zone_name")),
                 Str(r, "zone_code") ?? Str(r, "location", "zone_code"),
                 Str(r, "floor_plan_id"),
                 Str(r, "location", "floor_name"),
@@ -347,7 +364,7 @@ public sealed class TagLocationService(IMongoDatabase database)
 
     private static double? Number(BsonValue value) => value.IsNumeric ? value.ToDouble() : null;
 
-    private sealed record LatestReading(string TagId, string GatewayId, DateTime Timestamp, string? Status, double? Rssi, double? Battery);
+    private sealed record LatestReading(string TagId, string GatewayId, DateTime Timestamp, string? Status, double? Rssi, double? Battery, bool Stale = false);
 
     private sealed record GatewayPlot(
         string DeviceId, string? GatewayName, string? ZoneId, string? ZoneName, string? ZoneCode, string? FloorPlanId, string? FloorName,
@@ -389,6 +406,8 @@ public static class MatchIssue
 
     /// <summary>No device plot in maps_plots has this gateway id as device_id (or item_id): zone / floor unknown.</summary>
     public const string GatewayNotPlotted = "gateway-not-plotted";
+    /// <summary>The worker has not updated the tag within the presence window (or has no zone for it yet): no live location.</summary>
+    public const string LocationStale = "location-stale";
 
     /// <summary>The gateway is plotted more than once; the first plot's zone was used.</summary>
     public const string GatewayPlottedMultipleTimes = "gateway-plotted-multiple-times";
@@ -411,7 +430,7 @@ public sealed record TagLocationSnapshot(int Total, int Online, int Plotted, int
 /// <param name="GatewayName">Name of the gateway's plot; null when the gateway is not plotted.</param>
 /// <param name="Timestamp">Time of the newest reading (UTC).</param>
 /// <param name="Status">Status on the newest reading, as stored (e.g. "online").</param>
-/// <param name="Connection">Online, Idle (no reading for 10 min) or Offline (status not online).</param>
+/// <param name="Connection">Online (heard <= 2 min ago), Idle (<= 10 min) or Offline (older): DeviceStatusReader.Classify, same as gateways and the overview.</param>
 /// <param name="Plotted">The gateway matches a device plot in maps_plots; the zone / floor fields are null otherwise.</param>
 /// <param name="X">Gateway position on the floor plan, percent of the plan (0-100).</param>
 /// <param name="TrackingTagId">tag_id of the matching TrackingTag (e.g. BLE-002901); null when the tag is not registered.</param>

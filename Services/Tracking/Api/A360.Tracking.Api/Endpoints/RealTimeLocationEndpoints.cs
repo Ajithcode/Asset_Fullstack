@@ -1,5 +1,8 @@
 using System.Net.WebSockets;
 using System.Text.Json;
+using A360.Security;
+using MongoDB.Driver;
+using A360.Tracking.Api.Locating;
 using A360.Tracking.Api.Telemetry;
 
 namespace A360.Tracking.Api.Endpoints;
@@ -19,6 +22,12 @@ public static class RealTimeLocationEndpoints
         // and the same as a live WebSocket (under this path so the gateway's existing real-time-location route forwards it).
         group.MapGet("/tags", GetTagLocationsAsync).WithName("GetRealTimeTagLocations");
         group.MapGet("/tags/live", StreamTagLocationsAsync).WithName("StreamRealTimeTagLocations");
+
+        // Every drawn zone with its current MDM name and floor, so a client can map any zoneId (live socket, zone visits, alerts) to a name.
+        // Analytics & Insights: zone occupancy, visits / dwell, moves, busiest hours, alerts, utilisation and device uptime in ONE call.
+        group.MapGet("/analytics", GetAnalyticsAsync).WithName("GetRealTimeLocationAnalytics");
+
+        group.MapGet("/zones", GetZonesAsync).WithName("GetRealTimeLocationZones");
 
         return group;
     }
@@ -53,6 +62,53 @@ public static class RealTimeLocationEndpoints
         return Results.Ok(await service.GetEventsAsync(key, siteId, page, pageSize, assetId, eventType, cancellationToken));
     }
 
+    /// <param name="days">Last N local days including today (1-30, default 7).</param>
+    /// <param name="site">Optional site name.</param>
+    /// <param name="assetType">Optional asset type.</param>
+    /// <param name="tech">Optional device technology (e.g. BLE).</param>
+    private static async Task<IResult> GetAnalyticsAsync(
+        AnalyticsInsightsService service, ICurrentUserAccessor currentUserAccessor, CancellationToken cancellationToken,
+        int days = 7, string? site = null, string? assetType = null, string? tech = null)
+    {
+        var user = currentUserAccessor.GetCurrentUser();
+        return Results.Ok(await service.GetAsync(days, site, assetType, tech, user?.ClientId, user?.TenantId, cancellationToken));
+    }
+
+    /// <param name="zoneId">Optional: only this zone.</param>
+    /// <remarks>Scoped to the caller's client / tenant from the JWT (client_id, tenant_id claims); the clientId / tenantId query parameters never widen it.</remarks>
+    private static async Task<IResult> GetZonesAsync(
+        MongoDB.Driver.IMongoDatabase database, ICurrentUserAccessor currentUserAccessor, CancellationToken cancellationToken, string? zoneId = null)
+    {
+        var names = await A360.Repository.Repositories.ZoneNames.GetAsync(database, cancellationToken);
+        var user = currentUserAccessor.GetCurrentUser();
+        var b = MongoDB.Driver.Builders<MongoDB.Bson.BsonDocument>.Filter;
+        // a zone of another client / tenant is never listed; a zone stored without one (legacy data) stays visible
+        MongoDB.Driver.FilterDefinition<MongoDB.Bson.BsonDocument> Own(string field, string? caller) =>
+            string.IsNullOrWhiteSpace(caller)
+                ? b.Or(b.Exists(field, false), b.Eq<MongoDB.Bson.BsonValue>(field, MongoDB.Bson.BsonNull.Value), b.Eq(field, ""))
+                : b.Or(b.Exists(field, false), b.Eq<MongoDB.Bson.BsonValue>(field, MongoDB.Bson.BsonNull.Value), b.Eq(field, ""), b.Eq(field, caller.Trim()));
+        var filter = b.Ne("is_deleted", true) & Own("client_id", user?.ClientId) & Own("tenant_id", user?.TenantId);
+        var rows = await database.GetCollection<MongoDB.Bson.BsonDocument>("maps_zones").Find(filter).ToListAsync(cancellationToken);
+
+        static string? Text(MongoDB.Bson.BsonDocument d, string f) => d.TryGetValue(f, out var v) && v.IsString && !string.IsNullOrWhiteSpace(v.AsString) ? v.AsString : null;
+        var zones = rows
+            .Select(z =>
+            {
+                var loc = z.TryGetValue("location", out var l) && l.IsBsonDocument ? l.AsBsonDocument : null;
+                var id = Text(z, "zone_id");
+                return new ZoneInfo(id, loc is null ? null : Text(loc, "zone_id"), names.Resolve(id, Text(z, "name")), Text(z, "code"),
+                    Text(z, "floor_plan_id"), loc is null ? null : Text(loc, "floor_name"), loc is null ? null : Text(loc, "site_id"), loc is null ? null : Text(loc, "site_name"));
+            })
+            .Where(z => z.ZoneId is not null && (string.IsNullOrWhiteSpace(zoneId) || string.Equals(z.ZoneId, zoneId.Trim(), StringComparison.OrdinalIgnoreCase)))
+            .OrderBy(z => z.FloorName, StringComparer.OrdinalIgnoreCase).ThenBy(z => z.Name, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+        return Results.Ok(zones);
+    }
+
+    /// <param name="ZoneId">Floor-plan zone id: the zoneId of the live socket, zone visits, alerts and the overview.</param>
+    /// <param name="MdmZoneId">Id of the zone in master data (MDM), when the drawn zone is linked to one.</param>
+    private sealed record ZoneInfo(string? ZoneId, string? MdmZoneId, string? Name, string? Code, string? FloorPlanId, string? FloorName, string? SiteId, string? SiteName);
+
     private const int DefaultTagLivePollSeconds = 5;
     private const int DefaultTagWindowMinutes = 24 * 60;
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
@@ -83,6 +139,7 @@ public static class RealTimeLocationEndpoints
         HttpContext context,
         TagLocationService service,
         IConfiguration configuration,
+        LocationPushHub hub,
         int? minutes = null,
         string? siteId = null,
         string? floorPlanId = null,
@@ -107,18 +164,43 @@ public static class RealTimeLocationEndpoints
         // change) and the reading fields (to spot a new timestamp on the same tag + gateway).
         Dictionary<string, (string Placement, string Reading)>? sent = null;
 
+        // The worker publishes every zone change; a push wakes this loop at once (the poll stays as the reconcile).
+        var push = hub.Enabled ? hub.Subscribe() : null;
+        Task<bool>? tickTask = null, pushTask = null;
+        var pushedIds = new List<string>();
+
         try
         {
-            // NetworkTimeSeries is a time-series collection (no change streams), so it is re-read on an interval.
-            do
+            var first = true;
+            while (true)
             {
+                if (!first)
+                {
+                    tickTask ??= timer.WaitForNextTickAsync(connection.Token).AsTask();
+                    if (push is not null) pushTask ??= push.Reader.WaitToReadAsync(connection.Token).AsTask();
+                    var done = await Task.WhenAny(pushTask is null ? [tickTask] : [tickTask, pushTask]);
+                    if (done == tickTask)
+                    {
+                        if (!await tickTask) break;
+                        tickTask = null;
+                    }
+                    else
+                    {
+                        if (!await pushTask!) break;
+                        pushTask = null;
+                        while (push!.Reader.TryRead(out var p)) pushedIds.Add(p.Id);
+                    }
+                }
+                first = false;
+
+                // NetworkTimeSeries is a time-series collection (no change streams), so it is re-read on an interval.
                 var snapshot = await service.GetLatestAsync(Since(minutes), siteId, floorPlanId, zoneId, zonedOnly, connection.Token);
                 var current = snapshot.Tags.ToDictionary(t => t.TagId, t => (Placement: PlacementKey(t), Reading: ReadingKey(t)));
 
                 object? message = null;
                 if (sent is null)
                 {
-                    message = new { type = "snapshot", snapshot.Total, snapshot.Online, snapshot.Plotted, snapshot.WithAsset, snapshot.Tags };
+                    message = new { type = "snapshot", serverTime = DateTime.UtcNow, snapshot.Total, snapshot.Online, snapshot.Plotted, snapshot.WithAsset, snapshot.Tags };
                 }
                 else
                 {
@@ -137,7 +219,7 @@ public static class RealTimeLocationEndpoints
 
                     if (changed.Count > 0 || seen.Count > 0 || removed.Count > 0)
                     {
-                        message = new { type = "update", snapshot.Total, snapshot.Online, snapshot.Plotted, snapshot.WithAsset, changed, seen, removed };
+                        message = new { type = "update", serverTime = DateTime.UtcNow, snapshot.Total, snapshot.Online, snapshot.Plotted, snapshot.WithAsset, changed, seen, removed };
                     }
                 }
 
@@ -145,16 +227,19 @@ public static class RealTimeLocationEndpoints
                 {
                     var payload = JsonSerializer.SerializeToUtf8Bytes(message, JsonOptions);
                     await socket.SendAsync(payload, WebSocketMessageType.Text, endOfMessage: true, connection.Token);
+                    if (pushedIds.Count > 0) _ = hub.MarkSentAsync(pushedIds.ToList());
                 }
+                pushedIds.Clear();
 
                 sent = current;
             }
-            while (await timer.WaitForNextTickAsync(connection.Token));
         }
         catch (Exception exception) when (exception is OperationCanceledException or WebSocketException)
         {
             // Client closed the connection or went away.
         }
+
+        if (push is not null) hub.Unsubscribe(push);
 
         if (socket.State is WebSocketState.Open or WebSocketState.CloseReceived)
         {

@@ -31,6 +31,7 @@ public static class TrackingTagEndpoints
         group.MapGet("/audit-trail/options", GetAuditOptionsAsync).WithName("GetTagAuditOptions");
         group.MapGet("/asset-movement", GetAssetMovementAsync).WithName("GetTagAssetMovement");
         group.MapGet("/asset-movement/{assetId}", GetAssetMovementByAssetAsync).WithName("GetTagAssetMovementByAsset");
+        group.MapGet("/zone-visits", GetZoneVisitsAsync).WithName("GetTagZoneVisits");
 
         group.MapGet("", GetTagsAsync).WithName("GetTrackingTags");
         group.MapGet("/{tagId}", GetTagAsync).WithName("GetTrackingTagById");
@@ -154,6 +155,7 @@ public static class TrackingTagEndpoints
         var tagType = ContractText.TrimOrNull(query.TagType);
         var siteId = ContractText.TrimOrNull(query.SiteId);
         var search = ContractText.TrimOrNull(query.Search);
+        var assetRegistrationId = ContractText.TrimOrNull(query.AssetRegistrationId);
 
         var matching = all.Where(tag =>
                 (technology is null || tag.Technology == technology)
@@ -161,6 +163,7 @@ public static class TrackingTagEndpoints
                 && (validation is null || validations[tag.Id].Result == validation)
                 && (tagType is null || string.Equals(tag.TagType, tagType, StringComparison.OrdinalIgnoreCase))
                 && (siteId is null || string.Equals(tag.SiteId, siteId, StringComparison.OrdinalIgnoreCase))
+                && (assetRegistrationId is null || string.Equals(tag.AssetRegistrationId, assetRegistrationId, StringComparison.OrdinalIgnoreCase))
                 && (search is null || Matches(tag, search)))
             .ToList();
 
@@ -259,6 +262,28 @@ public static class TrackingTagEndpoints
         return result.Items.Count == 0
             ? Results.NotFound(new { message = $"No tags in Tag Management are mapped to asset '{assetId}'." })
             : Results.Ok(result.Items[0]);
+    }
+
+    /// <summary>Zone visits (ZoneVisit): zone in / zone out (or current), time spent, newest first. from / to default to the last 24 h (max 31 days).</summary>
+    private static async Task<IResult> GetZoneVisitsAsync(
+        AssetMovementService service,
+        ICurrentUserAccessor currentUserAccessor,
+        CancellationToken cancellationToken,
+        DateTime? from = null,
+        DateTime? to = null,
+        string? assetId = null,
+        string? tagId = null,
+        int page = 1,
+        int pageSize = DefaultPageSize)
+    {
+        var errors = MovementErrors(from, to, page, pageSize, out var fromUtc, out var toUtc);
+        if (errors.Count > 0)
+        {
+            return Results.ValidationProblem(errors);
+        }
+
+        return Results.Ok(await service.GetZoneVisitsAsync(fromUtc, toUtc, ContractText.TrimOrNull(assetId), ContractText.TrimOrNull(tagId), page, pageSize, cancellationToken,
+            currentUserAccessor.GetCurrentUser()?.ClientId, currentUserAccessor.GetCurrentUser()?.TenantId));
     }
 
     private static Dictionary<string, string[]> MovementErrors(
@@ -869,7 +894,12 @@ public static class TrackingTagEndpoints
             return TagValidationResult.Invalid(problem);
         }
 
-        var duplicateOf = await tags.FindTagIdByValueAsync(tag.Technology, tag.Value!, tag.TagId, cancellationToken);
+        if (string.IsNullOrWhiteSpace(tag.Value))
+        {
+            return TagValidationResult.Valid;
+        }
+
+        var duplicateOf = await tags.FindTagIdByValueAsync(tag.Technology, tag.Value, tag.TagId, cancellationToken);
         return duplicateOf is null
             ? TagValidationResult.Valid
             : TagValidationResult.Invalid($"Same {TagMappings.ValueLabelOf(tag.Technology)} as {duplicateOf}");
@@ -890,7 +920,12 @@ public static class TrackingTagEndpoints
                 return TagValidationResult.Invalid(problem);
             }
 
-            var other = holders[(tag.Technology, tag.Value!.ToUpperInvariant())].FirstOrDefault(id => id != tag.TagId);
+            if (string.IsNullOrWhiteSpace(tag.Value))
+            {
+                return TagValidationResult.Valid;
+            }
+
+            var other = holders[(tag.Technology, tag.Value.ToUpperInvariant())].FirstOrDefault(id => id != tag.TagId);
             return other is null
                 ? TagValidationResult.Valid
                 : TagValidationResult.Invalid($"Same {TagMappings.ValueLabelOf(tag.Technology)} as {other}");

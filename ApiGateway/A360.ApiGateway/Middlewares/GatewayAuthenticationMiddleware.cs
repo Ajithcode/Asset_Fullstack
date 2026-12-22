@@ -27,7 +27,10 @@ public sealed class GatewayAuthenticationMiddleware
         "/api/integration-engine/inbound",
         // People open their invitation link before they have a sign-in; the single-use token is checked by the RBAC & Security Engine.
         "/api/rbac-engine/invitations/verify",
-        "/api/rbac-engine/invitations/accept"
+        "/api/rbac-engine/invitations/accept",
+        // Invited people open their link before they have an account; the invitation token secures these
+        "/api/invitations/validate",
+        "/api/invitations/accept"
     ];
 
     // Path prefixes open without a sign-in: other systems read reports with a report API key, checked by the Reporting Engine itself.
