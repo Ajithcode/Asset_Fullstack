@@ -16,6 +16,12 @@ public class RedisStreamIngestWorker(
     IConnectionMultiplexer redis,
     TimeSeriesCollectionInitializer initializer,
     DeviceTriggerTracker triggers,
+    TagLocationResolver resolver,
+    FastModeFlag fastFlag,
+    FastStateStore fastStore,
+    FastStateWriter fastWriter,
+    IOptions<LocationSettings> location,
+    IOptions<FastLocationSettings> fastSettings,
     IOptions<RedisSettings> redisSettings,
     IOptions<List<StreamMapping>> mappings,
     ILogger<RedisStreamIngestWorker> logger) : BackgroundService
@@ -116,11 +122,42 @@ public class RedisStreamIngestWorker(
         }
 
         Dictionary<string, string>? triggerChanges = null;
+        Dictionary<string, TagLocationResolver.TagState>? locationChanges = null;
         if (documents.Count > 0 && mapping.DeviceTriggerField != null)
         {
-            var applied = await triggers.ApplyAsync(documents, mapping);
-            documents = applied.Documents;
-            triggerChanges = applied.Changes;
+            if (fastFlag.Active)
+            {
+                // The fast resolver decides; the readings of the 15 s window are only labelled with its current device.
+                var latest = new Dictionary<string, (double?, string?)>();
+                foreach (var d in documents)
+                {
+                    var tag = d["meta"]["tagid"].ToString()!.ToLowerInvariant();
+                    var gw = d["meta"]["gatewayid"].ToString()!.ToLowerInvariant();
+                    var at = fastStore.Current.TryGetValue(tag, out var cur) && cur.Device == gw;
+                    TagLocationResolver.SetTrigger(d, mapping, at ? DeviceTriggerTracker.In : null, at ? cur.SinceMs : null, null);
+                    if (fastStore.Current.ContainsKey(tag))
+                        latest[tag] = (d.GetValue("battery", BsonNull.Value).IsNumeric ? d["battery"].ToDouble() : null,
+                            d.GetValue("status", BsonNull.Value) is { IsString: true } st ? st.AsString : null);
+                }
+                await fastWriter.UpdateBatteryStatusAsync(latest, ct);
+                if (fastSettings.Value.ShadowSlow && location.Value.ResolverEnabled)
+                {
+                    try { await resolver.ShadowApplyAsync(documents, mapping, fastSettings.Value.ShadowLogCollection, ct); }
+                    catch (Exception ex) { logger.LogWarning(ex, "15 s shadow resolver failed (ignored, log only)"); }
+                }
+            }
+            else if (location.Value.ResolverEnabled)
+            {
+                var resolved = await resolver.ApplyAsync(documents, mapping, ct);
+                documents = resolved.Documents;
+                locationChanges = resolved.Changes;
+            }
+            else
+            {
+                var applied = await triggers.ApplyAsync(documents, mapping);
+                documents = applied.Documents;
+                triggerChanges = applied.Changes;
+            }
         }
 
         if (documents.Count > 0)
@@ -133,6 +170,8 @@ public class RedisStreamIngestWorker(
         // Only after the insert, so a failed batch is retried from the old state.
         if (triggerChanges != null)
             await triggers.SaveAsync(mapping, triggerChanges);
+        if (locationChanges != null)
+            await resolver.SaveAsync(mapping, locationChanges, ct);
 
         await db.StreamAcknowledgeAsync(mapping.Stream, mapping.Group, ackIds.ToArray());
         if (mapping.DeleteAfterAck)
