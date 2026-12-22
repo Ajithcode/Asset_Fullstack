@@ -1,13 +1,14 @@
 import { Component, Input } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { ArrowDown, ArrowRight, ArrowUp, Building2, CalendarDays, ChevronRight, House, LucideAngularModule, MapPin, RefreshCw, UserRound } from 'lucide-angular';
-import { SAMPLE_COMPANY, SAMPLE_SITES, isMockMode } from 'shared-ui';
+import { isMockMode } from 'shared-ui';
 import { Filters, OvKpi, OvPage, Panel, TONE_COLOR, Tone } from './board.model';
 import { OvWidget } from './ov-widget';
 
 const PERIODS = ['Today', 'This Week', 'Last 7 Days', 'Last 30 Days', 'Last 90 Days', 'Last 12 Months', 'Year to Date'];
-const SITES = ['All Sites', ...SAMPLE_SITES.map((s) => s.name)];
-const ORGS = ['All Organizations', SAMPLE_COMPANY.name];
+/** Site / organization choices; the real lists come with the dashboard APIs. */
+const SITES = ['All Sites'];
+const ORGS = ['All Organizations'];
 
 /** KPI strip and the 12-column grid of panels */
 @Component({

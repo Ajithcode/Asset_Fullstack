@@ -2,7 +2,6 @@ import {
   Bell, CalendarCheck, CalendarDays, ChartColumn, CircleCheck, CircleAlert, CirclePause, CircleCheckBig, ClipboardList, Clock, Database,
   Hourglass, Info, Settings, TriangleAlert, Wrench,
 } from 'lucide-angular';
-import { SAMPLE_ASSETS } from 'shared-ui';
 import { OvPage } from '../../ov/board/board.model';
 import { FIG, assetLabel, fmtDate, inr, n, p, lastDays } from '../figures';
 
@@ -15,7 +14,7 @@ const costTotal = FIG.woCost();
 const costMax = Math.max(1, ...kinds.map((k) => FIG.woCostByKind(k)));
 const topMax = FIG.topCostAssets[0]?.cost || 1;
 const pmPending = FIG.pmTotal - FIG.pmCompleted - FIG.pmOverdue;
-const critInWork = SAMPLE_ASSETS.filter((a) => (a.status === 'Under Maintenance' || a.status === 'In Repair') && (a.criticality === 'Critical' || a.criticality === 'High')).length;
+const critInWork = 0;
 
 export const MAINTENANCE_OVERVIEW: OvPage = {
   crumb: 'Maintenance Overview',
@@ -24,12 +23,12 @@ export const MAINTENANCE_OVERVIEW: OvPage = {
   icon: Wrench,
   filters: { organization: true, site: true, period: 'Last 30 Days' },
   kpis: [
-    { label: 'Total Work Orders', value: n(W.total), icon: ClipboardList, tone: 'purple', delta: '+8.4%' },
+    { label: 'Total Work Orders', value: n(W.total), icon: ClipboardList, tone: 'purple' },
     { label: 'Completed', value: n(W.completed), icon: CircleCheck, tone: 'green', suffix: `(${p(W.completed, W.total)})` },
     { label: 'In Progress', value: n(W.inProgress), icon: Hourglass, tone: 'purple', suffix: `(${p(W.inProgress, W.total)})`, suffixTone: 'blue' },
     { label: 'On Hold', value: n(W.onHold), icon: CirclePause, tone: 'amber', suffix: `(${p(W.onHold, W.total)})` },
     { label: 'Overdue', value: n(W.overdue), icon: TriangleAlert, tone: 'red', suffix: `(${p(W.overdue, W.total)})` },
-    { label: 'MTTR (Avg.)', value: '6.4 hrs', icon: Wrench, tone: 'purple', delta: '-18.1%', good: true },
+    { label: 'MTTR (Avg.)', value: '0 hrs', icon: Wrench, tone: 'purple' },
   ],
   panels: [
     {
@@ -58,11 +57,11 @@ export const MAINTENANCE_OVERVIEW: OvPage = {
     {
       title: 'MTTR & MTBF Trend', icon: ChartColumn, span: 4,
       widgets: [{
-        kind: 'chart', mark: 'line', labels: DAYS, min: 0, max: 10, rightMin: 0, rightMax: 400, yTitle: 'MTTR (hrs)', badge: '6.4 hrs',
+        kind: 'chart', mark: 'line', labels: DAYS, min: 0, max: 10, rightMin: 0, rightMax: 400, yTitle: 'MTTR (hrs)',
         legend: true, height: 200,
         series: [
-          { name: 'MTTR (hrs)', values: [6.2, 6.2, 6.1, 5.8, 5.9, 5.6, 6.0, 6.2, 6.3, 6.4], area: true, tone: 'violet' },
-          { name: 'MTBF (hrs)', values: [276, 296, 312, 316, 324, 326, 332, 336, 340, 342], tone: 'blue', axis: 'right' },
+          { name: 'MTTR (hrs)', values: DAYS.map(() => 0), area: true, tone: 'violet' },
+          { name: 'MTBF (hrs)', values: DAYS.map(() => 0), tone: 'blue', axis: 'right' },
         ],
       }],
     },
@@ -81,17 +80,17 @@ export const MAINTENANCE_OVERVIEW: OvPage = {
     {
       title: 'Maintenance Cost', icon: Database, span: 4, ratio: [2, 3],
       widgets: [
-        { kind: 'lead', value: inr(costTotal), icon: Database, tone: 'purple', delta: '-5.7%', good: true, note: 'vs. previous 30 days' },
+        { kind: 'lead', value: inr(costTotal), icon: Database, tone: 'purple' },
         { kind: 'hbars', ramp: true, rows: kinds.map((k) => ({ label: k === 'Preventive' ? 'Preventive (PM)' : k === 'Corrective' ? 'Corrective (CM)' : k, value: `${inr(FIG.woCostByKind(k))} (${p(FIG.woCostByKind(k), costTotal)})`, pct: Math.round((FIG.woCostByKind(k) / costMax) * 100) })) },
       ],
     },
     {
       title: 'Asset Downtime', icon: Clock, span: 4, ratio: [2, 3],
       widgets: [
-        { kind: 'lead', value: '412 hrs', icon: Clock, tone: 'purple', delta: '-22.5%', good: true, note: 'vs. previous 30 days' },
+        { kind: 'lead', value: '0 hrs', icon: Clock, tone: 'purple' },
         { kind: 'stats', rows: [
-          { label: 'Unplanned Downtime', value: '298 hrs (72.3%)', icon: TriangleAlert, tone: 'red' },
-          { label: 'Planned Downtime', value: '114 hrs (27.7%)', icon: CalendarDays, tone: 'purple' },
+          { label: 'Unplanned Downtime', value: '0 hrs', icon: TriangleAlert, tone: 'red' },
+          { label: 'Planned Downtime', value: '0 hrs', icon: CalendarDays, tone: 'purple' },
         ] },
       ],
     },

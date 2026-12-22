@@ -3,16 +3,15 @@ import {
   UserRound, Wrench,
 } from 'lucide-angular';
 import { DonutSlice, RoleBoard } from '../../../ov/board/board.model';
-import { SAMPLE_ASSETS, sampleDay } from 'shared-ui';
-import { DAYS, bannerFilters, fmtDate, n, p } from './shared';
+import { ASSETS, DAYS, bannerFilters, fmtDate, n, p } from './shared';
 
-const LIMIT = sampleDay(30);
+const LIMIT = new Date(Date.now() + 30 * 86_400_000).toISOString().slice(0, 10);
 const IN_SERVICE = { text: 'In Service', status: 'green' } as const;
 
 /** "My assets": the assets of the custodian who looks after the most of them. */
-const OWNER = [...new Set(SAMPLE_ASSETS.map((a) => a.custodian).filter(Boolean))]
-  .map((c) => ({ c, k: SAMPLE_ASSETS.filter((a) => a.custodian === c).length })).sort((a, b) => b.k - a.k)[0]?.c ?? '';
-const MY = SAMPLE_ASSETS.filter((a) => a.custodian === OWNER);
+const OWNER = [...new Set(ASSETS.map((a) => a.custodian).filter(Boolean))]
+  .map((c) => ({ c, k: ASSETS.filter((a) => a.custodian === c).length })).sort((a, b) => b.k - a.k)[0]?.c ?? '';
+const MY = ASSETS.filter((a) => a.custodian === OWNER);
 const my = (st: string) => MY.filter((a) => a.status === st).length;
 const inService = my('Active') + my('Checked Out');
 const issues = my('In Repair');
@@ -40,7 +39,7 @@ export const ASSET_OWNER: RoleBoard = {
     { label: 'Under Maintenance', value: n(my('Under Maintenance')), icon: Wrench, tone: 'purple', suffix: `(${p(my('Under Maintenance'), MY.length)})`, suffixTone: 'blue' },
     { label: 'With Issues', value: n(issues), icon: TriangleAlert, tone: 'red', suffix: `(${p(issues, MY.length)})` },
     { label: 'Upcoming Maintenance', value: n(MY.filter((a) => a.nextService && a.nextService <= LIMIT).length), icon: CalendarCheck, tone: 'blue' },
-    { label: 'Asset Utilization', value: `${utilMy}%`, icon: Gauge, tone: 'purple', delta: '+6.3%' },
+    { label: 'Asset Utilization', value: `${utilMy}%`, icon: Gauge, tone: 'purple' },
   ],
   panels: [
     {
@@ -67,10 +66,10 @@ export const ASSET_OWNER: RoleBoard = {
       }],
     },
     {
-      title: 'Maintenance Trend', icon: ChartColumn, span: 4, delta: '+12.5%', deltaNote: 'vs. previous 30 days',
+      title: 'Maintenance Trend', icon: ChartColumn, span: 4,
       widgets: [{
         kind: 'chart', mark: 'line', labels: DAYS, min: 0, max: Math.max(10, MY.length), badge: String(MY.filter((a) => a.nextService && a.nextService <= LIMIT).length), legend: false, height: 190,
-        series: [{ name: 'Maintenance Tasks', values: [2, 2, 3, 3, 2, 3, 3, 3, 4, MY.filter((a) => a.nextService && a.nextService <= LIMIT).length], area: true, tone: 'purple' }],
+        series: [{ name: 'Maintenance Tasks', values: [...DAYS.slice(1).map(() => 0), MY.filter((a) => a.nextService && a.nextService <= LIMIT).length], area: true, tone: 'purple' }],
       }],
     },
     {

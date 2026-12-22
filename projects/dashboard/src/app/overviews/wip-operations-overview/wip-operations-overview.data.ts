@@ -3,11 +3,11 @@ import {
   Info, Layers, Package, RefreshCw, Settings, ShieldCheck, Target, TriangleAlert, Users, Workflow, Wrench,
 } from 'lucide-angular';
 import { OvPage } from '../../ov/board/board.model';
-import { PRODUCTION_ORDERS } from '../../services/dashboard/module-widgets.data';
+import type { ProductionOrder } from '../../services/dashboard/module-widgets';
 import { fmtDate, n, p } from '../figures';
 
-/** Production jobs are the same list as the WIP dashboard (module-widgets.data.ts), so both pages agree. */
-const JOBS = PRODUCTION_ORDERS;
+/** Production jobs: empty until the WIP production API is connected to this board. */
+const JOBS: ProductionOrder[] = [];
 const J = JOBS.length;
 const jobs = (st: string) => JOBS.filter((o) => o.status === st).length;
 const activeJobs = JOBS.filter((o) => o.status === 'In Progress' || o.status === 'On Hold');
@@ -24,12 +24,12 @@ export const WIP_OPERATIONS_OVERVIEW: OvPage = {
   icon: Factory,
   filters: { organization: true, site: true, period: 'Last 30 Days' },
   kpis: [
-    { label: 'Total Jobs', value: n(J), icon: ClipboardList, tone: 'purple', delta: '+8.7%' },
+    { label: 'Total Jobs', value: n(J), icon: ClipboardList, tone: 'purple' },
     { label: 'Active Jobs (WIP)', value: n(activeJobs.length), icon: Layers, tone: 'purple', suffix: `(${p(activeJobs.length, J)})`, suffixTone: 'blue' },
     { label: 'Completed Jobs', value: n(jobs('Completed')), icon: CircleCheck, tone: 'green', suffix: `(${p(jobs('Completed'), J)})` },
     { label: 'Delayed Jobs', value: n(delayed), icon: Hourglass, tone: 'red', suffix: `(${p(delayed, J)})` },
-    { label: 'Overall WIP Progress', value: `${progressAvg}%`, icon: Cog, tone: 'purple', delta: '+6.4%' },
-    { label: 'On-Time Completion', value: '93.2%', icon: Target, tone: 'purple', delta: '+2.9%' },
+    { label: 'Overall WIP Progress', value: `${progressAvg}%`, icon: Cog, tone: 'purple' },
+    { label: 'On-Time Completion', value: p(jobs('Completed'), J), icon: Target, tone: 'purple' },
   ],
   panels: [
     {
@@ -43,21 +43,21 @@ export const WIP_OPERATIONS_OVERVIEW: OvPage = {
       title: 'Production Output & Target', icon: ChartColumn, span: 4,
       widgets: [{
         kind: 'chart', mark: 'bar', labels: ['W1', 'W2', 'W3', 'W4', 'W5', 'W6'], min: 0, max: 10000, rightMin: 60, rightMax: 100,
-        rightFormat: 'pct', legend: true, height: 200, badge: '94.5%',
+        rightFormat: 'pct', legend: true, height: 200,
         series: [
-          { name: 'Actual Output', values: [4400, 4900, 5100, 5400, 5900, 6300], tone: 'purple' },
-          { name: 'Target Output', values: [5000, 5500, 5700, 6000, 6500, 6900], tone: 'violet' },
-          { name: 'Achievement', values: [84, 86, 89, 87.5, 91, 94.5], type: 'line', axis: 'right', tone: 'blue' },
+          { name: 'Actual Output', values: [0, 0, 0, 0, 0, 0], tone: 'purple' },
+          { name: 'Target Output', values: [0, 0, 0, 0, 0, 0], tone: 'violet' },
+          { name: 'Achievement', values: [0, 0, 0, 0, 0, 0], type: 'line', axis: 'right', tone: 'blue' },
         ],
       }],
     },
     {
       title: 'Resource Utilization', icon: Users, span: 4,
       widgets: [{ kind: 'hbars', ramp: true, rows: [
-        { label: 'Machines', value: '87.6%', pct: 87.6 },
-        { label: 'Technicians', value: '82.1%', pct: 82.1 },
-        { label: 'Workstations', value: '78.4%', pct: 78.4 },
-        { label: 'Tools & Fixtures', value: '76.8%', pct: 76.8 },
+        { label: 'Machines', value: '0%', pct: 0 },
+        { label: 'Technicians', value: '0%', pct: 0 },
+        { label: 'Workstations', value: '0%', pct: 0 },
+        { label: 'Tools & Fixtures', value: '0%', pct: 0 },
       ] }],
     },
     {
@@ -75,21 +75,21 @@ export const WIP_OPERATIONS_OVERVIEW: OvPage = {
     {
       title: 'Quality & Compliance', icon: ShieldCheck, span: 4, ratio: [1, 1],
       widgets: [
-        { kind: 'gauge', value: 98.2, text: '98.2%', label: 'Quality Score', style: 'health' },
+        { kind: 'gauge', value: 0, text: '0%', label: 'Quality Score', style: 'health' },
         { kind: 'stats', rows: [
-          { label: 'Passed', value: '7,462 (98.2%)', icon: CircleCheck, tone: 'green' },
-          { label: 'Rework', value: '108 (1.4%)', icon: CircleAlert, tone: 'amber' },
-          { label: 'Rejected', value: '30 (0.4%)', icon: CircleX, tone: 'red' },
+          { label: 'Passed', value: '0 (0%)', icon: CircleCheck, tone: 'green' },
+          { label: 'Rework', value: '0 (0%)', icon: CircleAlert, tone: 'amber' },
+          { label: 'Rejected', value: '0 (0%)', icon: CircleX, tone: 'red' },
         ] },
       ],
     },
     {
       title: 'Operational KPIs', icon: ChartColumn, span: 4,
       widgets: [{ kind: 'tiles', cols: 2, inline: true, items: [
-        { icon: Factory, label: 'Throughput', value: '7,840 units', delta: '+7.1%' },
-        { icon: RefreshCw, label: 'Cycle Time', value: '4.8 hrs', delta: '-6.3%', good: true },
-        { icon: CalendarClock, label: 'WIP Aging (Avg)', value: '2.6 days', delta: '-18.8%', good: true },
-        { icon: Settings, label: 'OEE', value: '86.9%', delta: '+4.2%' },
+        { icon: Factory, label: 'Throughput', value: '0 units' },
+        { icon: RefreshCw, label: 'Cycle Time', value: '0 hrs' },
+        { icon: CalendarClock, label: 'WIP Aging (Avg)', value: '0 days' },
+        { icon: Settings, label: 'OEE', value: '0%' },
       ] }],
     },
     {
@@ -106,8 +106,8 @@ export const WIP_OPERATIONS_OVERVIEW: OvPage = {
         { icon: TriangleAlert, tone: 'red', strong: n(delayed), text: `jobs are delayed (${p(delayed, J)} of total)` },
         { icon: CircleAlert, tone: 'amber', strong: n(jobs('On Hold')), text: 'jobs are on hold (requires action)' },
         { icon: Info, tone: 'blue', strong: n(atRisk), text: 'jobs at risk of missing target (next 7 days)' },
-        { icon: Wrench, tone: 'purple', strong: '3', text: 'critical resources are over 90% utilization' },
-        { icon: CalendarDays, tone: 'purple', strong: '5', text: 'jobs due for quality re-inspection' },
+        { icon: Wrench, tone: 'purple', strong: '0', text: 'critical resources are over 90% utilization' },
+        { icon: CalendarDays, tone: 'purple', strong: '0', text: 'jobs due for quality re-inspection' },
       ] }],
     },
   ],
