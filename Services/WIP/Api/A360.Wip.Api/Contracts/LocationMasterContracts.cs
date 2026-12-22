@@ -25,8 +25,24 @@ public sealed record SaveLocationRequest(
     string? Description = null,
     List<string>? AssetIds = null,
     string? Status = null,
-    string? UserName = null)
+    string? UserName = null,
+    string? LayoutType = null,
+    string? Environment = null,
+    string? Criticality = null,
+    string? OperationHours = null,
+    bool? AllowJobExecution = null,
+    bool? TrackMaterialConsumption = null,
+    bool? ApplicableForInspection = null,
+    bool? RestrictedAccess = null)
 {
+    public static readonly string[] LayoutTypes = ["Production Line", "Open Floor", "Racking", "Cellular"];
+    public static readonly string[] Environments = ["Indoor", "Outdoor", "Cleanroom"];
+    public static readonly string[] Criticalities = ["Low", "Medium", "High"];
+    public static readonly string[] OperationHourOptions = ["24 x 7", "16 x 6", "8 x 5"];
+
+    private static string? Pick(string[] list, string? value) =>
+        list.FirstOrDefault(v => string.Equals(v, value?.Trim(), StringComparison.OrdinalIgnoreCase)) ?? Clean(value);
+
     public string? RequestedName => Clean(Name) ?? Clean(LocationName);
 
     public string? RequestedType => Type ?? LocationType;
@@ -92,6 +108,15 @@ public sealed record SaveLocationRequest(
         {
             location.Status = status;
         }
+
+        if (LayoutType is not null) location.LayoutType = Pick(LayoutTypes, LayoutType);
+        if (Environment is not null) location.Environment = Pick(Environments, Environment);
+        if (Criticality is not null) location.Criticality = Pick(Criticalities, Criticality);
+        if (OperationHours is not null) location.OperationHours = Clean(OperationHours);
+        if (AllowJobExecution is { } allow) location.AllowJobExecution = allow;
+        if (TrackMaterialConsumption is { } track) location.TrackMaterialConsumption = track;
+        if (ApplicableForInspection is { } inspect) location.ApplicableForInspection = inspect;
+        if (RestrictedAccess is { } restricted) location.RestrictedAccess = restricted;
     }
 
     public static string? Clean(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
@@ -142,7 +167,17 @@ public sealed record LocationResponse(
     string? UpdatedBy,
     DateTime? UpdatedAt,
     string? ClientId,
-    string? TenantId);
+    string? TenantId,
+    string? LayoutType = null,
+    string? Environment = null,
+    string? Criticality = null,
+    string? OperationHours = null,
+    bool AllowJobExecution = true,
+    bool TrackMaterialConsumption = true,
+    bool ApplicableForInspection = true,
+    bool RestrictedAccess = false,
+    int ResourceCount = 0,
+    double? UtilizationPercent = null);
 
 /// <summary>
 /// A client's locations as a tree: parents, children, path fields and roll-ups (Total Assets and Jobs (Open)
@@ -156,8 +191,13 @@ public sealed class LocationTree
     private readonly Dictionary<string, HashSet<string>> _assetCache = new();
     private readonly Dictionary<string, long> _jobCache = new();
 
-    public LocationTree(IEnumerable<LocationMasterEntity> locations, IReadOnlyDictionary<string, long>? openJobsByKey = null)
+    /// <summary>Resources (id, location key, utilization %) used for the Quick Info resource count and utilization.</summary>
+    private readonly IReadOnlyList<(string Id, string? LocationKey, double Utilization)> _resources;
+
+    public LocationTree(IEnumerable<LocationMasterEntity> locations, IReadOnlyDictionary<string, long>? openJobsByKey = null,
+        IReadOnlyList<(string Id, string? LocationKey, double Utilization)>? resources = null)
     {
+        _resources = resources ?? [];
         _byId = locations.Where(l => !string.IsNullOrEmpty(l.Id)).ToDictionary(l => l.Id);
         _children = _byId.Values
             .Where(l => l.ParentId is not null && _byId.ContainsKey(l.ParentId) && l.ParentId != l.Id)
@@ -246,6 +286,18 @@ public sealed class LocationTree
     }
 
     /// <summary>
+    /// Resources at the location and below (a resource matches on the location's id or code) and their average
+    /// utilization, which the screen shows as the location's utilization.
+    /// </summary>
+    public (int Count, double? Utilization) ResourcesOf(LocationMasterEntity location)
+    {
+        if (_resources.Count == 0) return (0, null);
+        var keys = new HashSet<string>(DescendantsOf(location).Prepend(location).SelectMany(l => new[] { l.Id, l.LocationId }).OfType<string>(), StringComparer.OrdinalIgnoreCase);
+        var mine = _resources.Where(r => r.LocationKey is not null && keys.Contains(r.LocationKey)).ToList();
+        return (mine.Count, mine.Count > 0 ? Math.Round(mine.Average(r => r.Utilization), 1) : null);
+    }
+
+    /// <summary>
     /// Fills parent code / name, site and the building / floor / zone names from the hierarchy (the fields Report
     /// Analytics reads). Returns true when anything changed.
     /// </summary>
@@ -286,6 +338,7 @@ public sealed class LocationTree
         var parent = ParentOf(l);
         var root = path[0];
         var direct = DirectAssetsOf(l).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        var resources = ResourcesOf(l);
 
         return new LocationResponse(
             l.Id,
@@ -322,6 +375,16 @@ public sealed class LocationTree
             l.UpdatedBy,
             l.UpdatedAt,
             l.ClientId,
-            l.TenantId);
+            l.TenantId,
+            l.LayoutType,
+            l.Environment,
+            l.Criticality,
+            l.OperationHours,
+            l.AllowJobExecution,
+            l.TrackMaterialConsumption,
+            l.ApplicableForInspection,
+            l.RestrictedAccess,
+            resources.Count,
+            resources.Utilization);
     }
 }

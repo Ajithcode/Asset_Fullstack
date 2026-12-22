@@ -353,8 +353,42 @@ public static class StageRoutingTypes
 
     public static readonly string[] All = [Auto, Conditional, Approval, End];
 
-    public static string? Normalize(string? value) =>
-        All.FirstOrDefault(t => string.Equals(t, value?.Trim(), StringComparison.OrdinalIgnoreCase));
+    /// <summary>The Routing Mode labels the stage screen shows (Automatic / Conditional / Approval Based / End).</summary>
+    public static string Label(string? type) => (Normalize(type) ?? type) switch
+    {
+        Auto => "Automatic",
+        Approval => "Approval Based",
+        var other => other ?? End
+    };
+
+    /// <summary>Canonical routing type; the screen's labels (Automatic, Approval Based, …) are accepted as aliases.</summary>
+    public static string? Normalize(string? value)
+    {
+        var text = value?.Trim().Replace("_", " ").Replace("-", " ");
+
+        if (string.IsNullOrEmpty(text))
+        {
+            return null;
+        }
+
+        if (text.Equals("Automatic", StringComparison.OrdinalIgnoreCase) || text.Equals("Auto Route", StringComparison.OrdinalIgnoreCase))
+        {
+            return Auto;
+        }
+
+        if (text.Equals("Approval Based", StringComparison.OrdinalIgnoreCase) || text.Equals("ApprovalBased", StringComparison.OrdinalIgnoreCase)
+            || text.Equals("After Approval", StringComparison.OrdinalIgnoreCase))
+        {
+            return Approval;
+        }
+
+        if (text.Equals("End Process", StringComparison.OrdinalIgnoreCase) || text.Equals("None", StringComparison.OrdinalIgnoreCase))
+        {
+            return End;
+        }
+
+        return All.FirstOrDefault(t => string.Equals(t, text, StringComparison.OrdinalIgnoreCase));
+    }
 }
 
 public static class ProcessStageDefaults
@@ -362,6 +396,8 @@ public static class ProcessStageDefaults
     public const string StagePrefix = "STG-";
 
     public static readonly string[] StageTypes = ["Activity", "Operation", "Inspection", "Recording", "Closure"];
+
+    public static readonly string[] OwnerRoles = ["Planner", "Production Team", "QC Team", "Supervisor", "Operations Team"];
 
     public static readonly string[] NotificationEvents = ["On Start", "On Complete", "On Delay", "On Escalation", "On Rejection"];
 

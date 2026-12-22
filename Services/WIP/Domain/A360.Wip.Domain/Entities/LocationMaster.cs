@@ -93,6 +93,34 @@ public class LocationMaster : BaseEntity
 
     [BsonElement("deleted_at")]
     public DateTime? DeletedAt { get; set; }
+
+    /// <summary>Production Line, Open Floor, Racking or Cellular.</summary>
+    [BsonElement("layout_type")]
+    public string? LayoutType { get; set; }
+
+    /// <summary>Indoor, Outdoor or Cleanroom.</summary>
+    [BsonElement("environment")]
+    public string? Environment { get; set; }
+
+    /// <summary>Low, Medium or High.</summary>
+    [BsonElement("criticality")]
+    public string? Criticality { get; set; }
+
+    /// <summary>e.g. "24 x 7", "16 x 6".</summary>
+    [BsonElement("operation_hours")]
+    public string? OperationHours { get; set; }
+
+    [BsonElement("allow_job_execution")]
+    public bool AllowJobExecution { get; set; } = true;
+
+    [BsonElement("track_material_consumption")]
+    public bool TrackMaterialConsumption { get; set; } = true;
+
+    [BsonElement("applicable_for_inspection")]
+    public bool ApplicableForInspection { get; set; } = true;
+
+    [BsonElement("restricted_access")]
+    public bool RestrictedAccess { get; set; }
 }
 
 public static class LocationLevels

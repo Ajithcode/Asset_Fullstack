@@ -100,7 +100,7 @@ public sealed class ProcessMasterRepository : MongoRepository<ProcessMasterEntit
         return new ProcessMasterFilterOptions(
             await DistinctOf(x => x.Category, ProcessMasterDefaults.Categories),
             await DistinctOf(x => x.OperationType, ProcessMasterDefaults.OperationTypes),
-            await DistinctOf(x => x.LinkedAssetType, [ProcessMasterDefaults.AnyAsset]));
+            await DistinctOf(x => x.LinkedAssetType, ProcessMasterDefaults.LinkedAssetTypes));
     }
 
     public async Task<bool> CodeExistsAsync(string? clientId, string processCode, string? excludeId, CancellationToken cancellationToken = default)

@@ -102,7 +102,7 @@ public sealed class TaskMasterRepository : MongoRepository<TaskMasterEntity>, IT
         return new TaskMasterFilterOptions(
             await DistinctOf(x => x.Category, TaskMasterDefaults.Categories),
             await DistinctOf(x => x.TaskType, TaskMasterDefaults.TaskTypes),
-            await DistinctOf(x => x.LinkedAssetType, [TaskMasterDefaults.AnyAsset]),
+            await DistinctOf(x => x.LinkedAssetType, TaskMasterDefaults.LinkedAssetTypes),
             await DistinctOf(x => x.SkillRole, []));
     }
 

@@ -48,6 +48,46 @@ public static class TaskMasterValidationExtensions
             errors["Description"] = ["Description must be 1000 characters or fewer."];
         }
 
+        if (!string.IsNullOrWhiteSpace(request.Frequency) && TaskMasterDefaults.NormalizeFrequency(request.Frequency) is null)
+        {
+            errors["Frequency"] = [$"Frequency must be one of: {string.Join(", ", TaskMasterDefaults.Frequencies)}."];
+        }
+
+        if (request.TeamSize is < 1 or > 100)
+        {
+            errors["TeamSize"] = ["Team Size must be between 1 and 100."];
+        }
+
+        if (request.SlaTargetMinutes() is { } sla && (sla < 0 || sla > 1000 * 60))
+        {
+            errors["SlaTarget"] = ["SLA Target must be HH:mm (or 0 to 1000 hours)."];
+        }
+
+        if (request.Ppe?.FirstOrDefault(p => !string.IsNullOrWhiteSpace(p) && TaskMasterDefaults.NormalizePpe(p) is null) is { } ppe)
+        {
+            errors["Ppe"] = [$"Unknown PPE '{ppe}'. Use: {string.Join(", ", TaskMasterDefaults.PpeOptions)}."];
+        }
+
+        if (request.Escalations?.Any(e => e is null || e.AfterMinutes is < 0 || e.Level is < 1) == true)
+        {
+            errors["Escalations"] = ["Every escalation needs a level of 1 or more and minutes of 0 or more."];
+        }
+
+        if (request.Instructions is { Count: > 100 } || request.Instructions?.Any(i => i is { Length: > 1000 }) == true)
+        {
+            errors["Instructions"] = ["Up to 100 instruction steps of 1000 characters or fewer."];
+        }
+
+        if (request.Tags is { Count: > 30 } || request.Tags?.Any(t => t is { Length: > 50 }) == true)
+        {
+            errors["Tags"] = ["Up to 30 tags of 50 characters or fewer."];
+        }
+
+        if (request.ReferenceDocument is { Length: > 500 } || request.WorkAid is { Length: > 500 })
+        {
+            errors["ReferenceDocument"] = ["Reference document and work aid must be 500 characters or fewer."];
+        }
+
         if (request.Checklist?.Any(item => item is null || string.IsNullOrWhiteSpace(item.Item)) == true)
         {
             errors["Checklist"] = ["Checklist item is required for every row."];

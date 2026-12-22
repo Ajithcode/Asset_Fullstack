@@ -199,6 +199,10 @@ public class AlertChannel
     /// <summary>Only alerts at or above this severity go out on the channel (null = all).</summary>
     [BsonElement("min_severity")]
     public string? MinSeverity { get; set; }
+
+    /// <summary>Incoming-webhook URL (Microsoft Teams, Slack).</summary>
+    [BsonElement("webhook_url")]
+    public string? WebhookUrl { get; set; }
 }
 
 public static class AlertStatuses
@@ -225,6 +229,24 @@ public static class AlertStatuses
     }
 
     public static bool IsActive(string? status) => Of(status) != Resolved;
+
+    /// <summary>Open, Acknowledged and In Progress: the Unresolved tab.</summary>
+    public static readonly IReadOnlyList<string> Unresolved = [Open, Acknowledged, InProgress];
+
+    /// <summary>A status as sent by a client (case, spaces, '_' and '-' ignored), or null when it is none of the four.</summary>
+    public static string? Parse(string? status)
+    {
+        var key = status?.Trim().Replace(" ", string.Empty).Replace("_", string.Empty).Replace("-", string.Empty).ToLowerInvariant();
+
+        return key switch
+        {
+            "open" or "new" or "active" => Open,
+            "acknowledged" or "acknowledge" or "ack" => Acknowledged,
+            "inprogress" or "working" => InProgress,
+            "resolved" or "closed" => Resolved,
+            _ => null
+        };
+    }
 }
 
 public static class AlertDefaults
@@ -240,7 +262,13 @@ public static class AlertDefaults
 
     public static readonly IReadOnlyList<string> RelatedTypes = ["Job Order", "Asset", "Permit", "SLA", "KPI", "Location", "Other"];
 
-    public static readonly IReadOnlyList<string> Channels = ["In-App", "Email", "SMS"];
+    public static readonly IReadOnlyList<string> Channels = ["In-App", "Email", "SMS", "Mobile Push", "Microsoft Teams", "Slack"];
+
+    /// <summary>Channels that post to an incoming webhook.</summary>
+    public static readonly IReadOnlyList<string> WebhookChannels = ["Microsoft Teams", "Slack"];
+
+    /// <summary>On by default (until the client saves its settings): In-App, Email and Mobile Push.</summary>
+    public static bool EnabledByDefault(string channel) => channel is "In-App" or "Email" or "Mobile Push";
 
     public static readonly IReadOnlyList<string> Sources = ["Manual", "Rule", "KPI"];
 
@@ -264,8 +292,21 @@ public static class AlertDefaults
     public static string? CategoryOf(string? value) =>
         Categories.FirstOrDefault(c => string.Equals(c, value?.Trim(), StringComparison.OrdinalIgnoreCase));
 
-    public static string? ChannelOf(string? value) =>
-        Channels.FirstOrDefault(c => string.Equals(c.Replace("-", string.Empty), value?.Trim().Replace("-", string.Empty).Replace(" ", string.Empty), StringComparison.OrdinalIgnoreCase));
+    /// <summary>A channel by name (spaces / '-' ignored) or by the screen's key (app, email, sms, push, teams, slack).</summary>
+    public static string? ChannelOf(string? value)
+    {
+        var key = value?.Trim().Replace("-", string.Empty).Replace(" ", string.Empty);
+
+        return Channels.FirstOrDefault(c => string.Equals(c.Replace("-", string.Empty).Replace(" ", string.Empty), key, StringComparison.OrdinalIgnoreCase))
+            ?? key?.ToLowerInvariant() switch
+            {
+                "app" or "inapp" => "In-App",
+                "mail" or "email" => "Email",
+                "push" or "mobile" => "Mobile Push",
+                "teams" or "msteams" => "Microsoft Teams",
+                _ => null
+            };
+    }
 
     /// <summary>A category for a legacy alert_type (e.g. "Temperature", "Breakdown", "SLA Breach").</summary>
     public static string LegacyCategory(string? alertType)

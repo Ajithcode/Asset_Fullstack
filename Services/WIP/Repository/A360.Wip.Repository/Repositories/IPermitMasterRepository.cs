@@ -5,7 +5,8 @@ namespace A360.Wip.Repository.Repositories;
 
 /// <summary>
 /// Filters of the permit list; null or blank values do not filter. Status is the shown status: Expired means an open
-/// permit past its Valid To, and an open status (e.g. Active) leaves such permits out. Location matches id or name.
+/// permit past its Valid To, and an open status (e.g. Active) leaves such permits out; Expiring (Expiring Soon) is Active
+/// and ending within 7 days. Location matches id or name. From / To bound Valid From (a date-only To includes that day).
 /// </summary>
 public sealed record PermitQuery(
     string? ClientId,
@@ -15,7 +16,9 @@ public sealed record PermitQuery(
     string? Location,
     string? Status,
     string? JobId,
-    DateTime Now);
+    DateTime Now,
+    DateTime? From = null,
+    DateTime? To = null);
 
 public sealed record PermitSummary(long Total, long Active, long Expiring, long Expired, long Pending, long InProgress, long Closed, double? Compliance);
 

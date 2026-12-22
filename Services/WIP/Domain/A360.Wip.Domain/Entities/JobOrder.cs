@@ -102,6 +102,33 @@ public class JobOrder : BaseEntity
     [BsonElement("supervisor_id")]
     public string? SupervisorId { get; set; }
 
+    /// <summary>When AssignedTo was first set (server-owned).</summary>
+    [BsonElement("assigned_at")]
+    public DateTime? AssignedAt { get; set; }
+
+    /// <summary>Team the order is assigned to, e.g. Production Team – A.</summary>
+    [BsonElement("team")]
+    public string? Team { get; set; }
+
+    /// <summary>Supporting team / members, e.g. "3 Members".</summary>
+    [BsonElement("supporting_team")]
+    public string? SupportingTeam { get; set; }
+
+    [BsonElement("tools")]
+    public List<string> Tools { get; set; } = [];
+
+    /// <summary>Display name of the linked asset (asset_id holds the code).</summary>
+    [BsonElement("asset_name")]
+    public string? AssetName { get; set; }
+
+    /// <summary>Work order reference (e.g. WO-2025-0142) the job was raised against.</summary>
+    [BsonElement("work_order_ref")]
+    public string? WorkOrderRef { get; set; }
+
+    /// <summary>Issue (IssueMaster.IssueId) the job was raised for.</summary>
+    [BsonElement("linked_issue_id")]
+    public string? LinkedIssueId { get; set; }
+
     [BsonElement("progress_percentage")]
     public double ProgressPercentage { get; set; }
 
@@ -307,6 +334,16 @@ public static class JobOrderStatuses
         var text = value?.Trim().Replace("_", " ").Replace("-", " ");
         return All.FirstOrDefault(status => string.Equals(status, text, StringComparison.OrdinalIgnoreCase)
             || string.Equals(status.Replace(" ", string.Empty), text, StringComparison.OrdinalIgnoreCase));
+    }
+
+    /// <summary>"Overdue" is shown on the screen but derived from the due date; it is never stored.</summary>
+    public const string Overdue = "Overdue";
+
+    /// <summary>The statuses an order in <paramref name="from"/> may move to.</summary>
+    public static IReadOnlyList<string> AllowedFrom(string? from)
+    {
+        var current = Normalize(from) ?? NotStarted;
+        return All.Where(to => to != current && CanMove(current, to)).ToList();
     }
 
     /// <summary>Whether an order may move from one status to another.</summary>

@@ -98,6 +98,41 @@ public static class WipOperationsServiceCollectionExtensions
         services.AddWipStore<PermitMaster>("permit_masters");
         services.AddWipStore<SlaMaster>("sla_masters");
         services.AddWipStore<KpiMaster>("kpi_masters");
+        services.AddWipStore<JobOrder>("job_masters");
+
+        // Job Planning, Material Requirements, Quality Gate & Rework, Job Costing, Asset Linking screens.
+        services.AddWipStore<ScheduleBar>("wip_schedule_bars",
+            Ix(K<ScheduleBar>().Ascending(x => x.ClientId).Ascending(x => x.JobOrderId), new CreateIndexOptions { Name = "ix_bar_job" }),
+            Ix(K<ScheduleBar>().Ascending(x => x.WorkCenterCode).Ascending(x => x.Start), new CreateIndexOptions { Name = "ix_bar_center_start" }));
+        services.AddWipStore<ResourceBlock>("wip_resource_blocks",
+            Ix(K<ResourceBlock>().Ascending(x => x.ResourceId).Ascending(x => x.From), new CreateIndexOptions { Name = "ix_block_resource" }));
+        services.AddWipStore<JobBomLine>("wip_job_bom_lines",
+            Ix(K<JobBomLine>().Ascending(x => x.JobOrderId).Ascending(x => x.Sequence), new CreateIndexOptions { Name = "ix_bom_job" }));
+        services.AddWipStore<MaterialIssueRequest>("wip_material_issue_requests",
+            Ix(K<MaterialIssueRequest>().Ascending(x => x.ClientId).Ascending(x => x.RequestNo), new CreateIndexOptions { Name = "ix_mir_no" }),
+            Ix(K<MaterialIssueRequest>().Ascending(x => x.JobOrderId), new CreateIndexOptions { Name = "ix_mir_job" }));
+        services.AddWipStore<QualityGate>("wip_quality_gates",
+            Ix(K<QualityGate>().Ascending(x => x.ClientId).Ascending(x => x.GateCode), new CreateIndexOptions { Name = "ix_gate_code" }));
+        services.AddWipStore<DefectCode>("wip_defect_codes",
+            Ix(K<DefectCode>().Ascending(x => x.ClientId).Ascending(x => x.Code), new CreateIndexOptions { Name = "ix_defect_code" }));
+        services.AddWipStore<GateInspection>("wip_gate_inspections",
+            Ix(K<GateInspection>().Ascending(x => x.ClientId).Ascending(x => x.Result), new CreateIndexOptions { Name = "ix_inspection_result" }),
+            Ix(K<GateInspection>().Ascending(x => x.GateCode).Ascending(x => x.ArrivedAt), new CreateIndexOptions { Name = "ix_inspection_gate" }));
+        services.AddWipStore<NonConformance>("wip_ncrs",
+            Ix(K<NonConformance>().Ascending(x => x.ClientId).Ascending(x => x.NcrNo), new CreateIndexOptions { Name = "ix_ncr_no" }));
+        services.AddWipStore<ReworkOrder>("wip_rework_orders",
+            Ix(K<ReworkOrder>().Ascending(x => x.ClientId).Ascending(x => x.ReworkStatus), new CreateIndexOptions { Name = "ix_rework_status" }));
+        services.AddWipStore<JobCostSheet>("wip_job_costs",
+            Ix(K<JobCostSheet>().Ascending(x => x.ClientId).Ascending(x => x.JobOrderId), new CreateIndexOptions { Name = "ix_cost_job" }));
+        services.AddWipStore<AssetLink>("wip_asset_links",
+            Ix(K<AssetLink>().Ascending(x => x.ClientId).Ascending(x => x.LinkNo), new CreateIndexOptions { Name = "ix_asset_link_no" }),
+            Ix(K<AssetLink>().Ascending("primary.code"), new CreateIndexOptions { Name = "ix_asset_link_primary" }),
+            Ix(K<AssetLink>().Ascending("linked.code"), new CreateIndexOptions { Name = "ix_asset_link_child" }));
+        services.AddWipStore<AssetLinking>("asset_linkings");
+        services.AddWipStore<WipDeviceCommand>("wip_device_commands",
+            Ix(K<WipDeviceCommand>().Ascending(x => x.ClientId).Ascending(x => x.CommandNo), new CreateIndexOptions { Name = "ix_device_command_no" }));
+        services.AddWipStore<ProgressAttachment>("progress_log_attachments",
+            Ix(K<ProgressAttachment>().Ascending(x => x.ClientId).Ascending(x => x.JobId), new CreateIndexOptions { Name = "ix_progress_attachment_job" }));
 
         services.AddScoped<ProcessVersioning>();
         services.AddScoped<WipScreenSync>();

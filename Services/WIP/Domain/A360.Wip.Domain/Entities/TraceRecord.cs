@@ -82,6 +82,102 @@ public class TraceRecord : BaseEntity
 
     [BsonElement("deleted_at")]
     public DateTime? DeletedAt { get; set; }
+
+    [BsonElement("quality_checks")]
+    public List<TraceQualityCheck> QualityChecks { get; set; } = [];
+
+    [BsonElement("documents")]
+    public List<TraceDocument> Documents { get; set; } = [];
+
+    /// <summary>Where the batch went (shipments, downstream use outside WIP); shown in the forward lineage.</summary>
+    [BsonElement("dispatches")]
+    public List<TraceDispatch> Dispatches { get; set; } = [];
+
+    /// <summary>Complete, Partial or Exception set from the status menu; null = worked out (see TraceDefaults.StatusOf).</summary>
+    [BsonElement("status_override")]
+    public string? StatusOverride { get; set; }
+
+    [BsonElement("status_override_reason")]
+    public string? StatusOverrideReason { get; set; }
+
+    [BsonElement("status_override_by")]
+    public string? StatusOverrideBy { get; set; }
+
+    [BsonElement("status_override_at")]
+    public DateTime? StatusOverrideAt { get; set; }
+}
+
+[BsonIgnoreExtraElements]
+public class TraceQualityCheck
+{
+    [BsonElement("sequence")]
+    public int Sequence { get; set; }
+
+    [BsonElement("name")]
+    public string Name { get; set; } = null!;
+
+    /// <summary>Pass, Fail or Pending.</summary>
+    [BsonElement("result")]
+    public string Result { get; set; } = "Pending";
+
+    [BsonElement("at")]
+    public DateTime At { get; set; }
+
+    [BsonElement("by")]
+    public string? By { get; set; }
+
+    [BsonElement("remarks")]
+    public string? Remarks { get; set; }
+}
+
+/// <summary>A compliance document (certificate, inspection report); the file is stored by the Media service.</summary>
+[BsonIgnoreExtraElements]
+public class TraceDocument
+{
+    [BsonElement("id")]
+    public string Id { get; set; } = null!;
+
+    [BsonElement("name")]
+    public string Name { get; set; } = null!;
+
+    [BsonElement("url")]
+    public string? Url { get; set; }
+
+    /// <summary>e.g. Certificate, Inspection Report, COA, Other.</summary>
+    [BsonElement("type")]
+    public string? Type { get; set; }
+
+    [BsonElement("size")]
+    public long? Size { get; set; }
+
+    [BsonElement("uploaded_by")]
+    public string? UploadedBy { get; set; }
+
+    [BsonElement("uploaded_at")]
+    public DateTime UploadedAt { get; set; }
+}
+
+[BsonIgnoreExtraElements]
+public class TraceDispatch
+{
+    [BsonElement("sequence")]
+    public int Sequence { get; set; }
+
+    /// <summary>Shipment / delivery / downstream reference, e.g. SHP-2201.</summary>
+    [BsonElement("ref")]
+    public string Ref { get; set; } = null!;
+
+    [BsonElement("name")]
+    public string? Name { get; set; }
+
+    [BsonElement("qty")]
+    public double Qty { get; set; }
+
+    [BsonElement("at")]
+    public DateTime At { get; set; }
+
+    [BsonElement("by")]
+    public string? By { get; set; }
 }
 
 [BsonIgnoreExtraElements]
@@ -183,6 +279,10 @@ public static class TraceDefaults
 
     public static readonly string[] QualityResults = ["Pass", "Fail", "Pending"];
 
+    public static readonly string[] DocumentTypes = ["Certificate", "Inspection Report", "Test Report", "COA", "Other"];
+
+    public static readonly string[] QualityCheckNames = ["Visual Inspection", "Dimensional Check", "Functional Test", "Final QC"];
+
     /// <summary>The lineage checkpoints whose capture makes a trace Complete.</summary>
     public static readonly string[] Checkpoints = ["Job Order", "Process", "Input Materials", "Equipment / Line", "Operator", "Quality Result"];
 
@@ -203,7 +303,22 @@ public static class TraceDefaults
         ["Quality Result"] = t.QualityResult is "Pass" or "Fail"
     };
 
+    /// <summary>Overall quality from the checks: Fail if any failed, Pass if all passed, else Pending; null without checks.</summary>
+    public static string? QualityOf(IReadOnlyCollection<TraceQualityCheck> checks) =>
+        checks.Count == 0 ? null : checks.Any(c => c.Result == "Fail") ? "Fail" : checks.All(c => c.Result == "Pass") ? "Pass" : "Pending";
+
+    /// <summary>The screen's coverage strip.</summary>
+    public static IReadOnlyDictionary<string, bool> Coverage(TraceRecord t) => new Dictionary<string, bool>
+    {
+        ["materials"] = t.Inputs.Count > 0 && t.Inputs.All(i => !string.IsNullOrWhiteSpace(i.LotNo)),
+        ["process"] = t.Events.Count > 0,
+        ["quality"] = t.QualityChecks.Count > 0 ? t.QualityChecks.All(c => c.Result is "Pass" or "Fail") : t.QualityResult is "Pass" or "Fail",
+        ["output"] = t.ProducedAt is not null || !string.IsNullOrWhiteSpace(t.ProductionRecordId),
+        ["documents"] = t.Documents.Count > 0
+    };
+
     public static string StatusOf(TraceRecord t) =>
+        t.StatusOverride is { } forced && TraceStatuses.All.Contains(forced) ? forced :
         t.Exceptions.Any(e => e.ResolvedAt is null) || t.QualityResult == "Fail"
             ? TraceStatuses.Exception
             : Captured(t).Values.All(v => v) ? TraceStatuses.Complete : TraceStatuses.Partial;

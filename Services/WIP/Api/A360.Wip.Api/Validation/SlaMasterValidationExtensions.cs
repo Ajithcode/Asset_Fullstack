@@ -63,6 +63,34 @@ public static class SlaMasterValidationExtensions
             errors["SlaCode"] = ["SLA Code may have up to 30 letters, digits, '-' or '_'."];
         }
 
+        if (request.Rules is { } rules)
+        {
+            if (rules.FirstOrDefault(r => SlaRuleStages.Normalize(r.Stage) is null) is { } badStage)
+            {
+                errors["Rules"] = [$"Unknown rule stage '{badStage.Stage}'. Use one of: {string.Join(", ", SlaRuleStages.All)}."];
+            }
+            else if (rules.Any(r => r.Target is not > 0))
+            {
+                errors["Rules"] = ["Each rule needs a target of more than 0 minutes."];
+            }
+            else if (rules.GroupBy(r => SlaRuleStages.Normalize(r.Stage)).Any(g => g.Count() > 1))
+            {
+                errors["Rules"] = ["Each stage can have one rule."];
+            }
+        }
+
+        if (request.Escalations is { } escalations)
+        {
+            if (escalations.Any(e => e.After is < 0))
+            {
+                errors["Escalations"] = ["Escalate after cannot be negative."];
+            }
+            else if (escalations.Any(e => e.Level is < 1))
+            {
+                errors["Escalations"] = ["Escalation levels start at 1."];
+            }
+        }
+
         return errors;
     }
 }

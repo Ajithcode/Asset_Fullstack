@@ -46,6 +46,31 @@ public static class ProcessMasterValidationExtensions
             errors["Status"] = [$"Status must be one of: {string.Join(", ", JobTemplateStatuses.All)}."];
         }
 
+        if (!string.IsNullOrWhiteSpace(request.Priority) && JobTemplatePriorities.Normalize(request.Priority) is null)
+        {
+            errors["Priority"] = [$"Priority must be one of: {string.Join(", ", JobTemplatePriorities.All)}."];
+        }
+
+        if (!string.IsNullOrWhiteSpace(request.Recurrence) && ProcessMasterDefaults.NormalizeRecurrence(request.Recurrence) is null)
+        {
+            errors["Recurrence"] = [$"Recurrence must be one of: {string.Join(", ", ProcessMasterDefaults.Recurrences)}."];
+        }
+
+        if (request.Applicability?.FirstOrDefault(a => !string.IsNullOrWhiteSpace(a) && ProcessMasterDefaults.NormalizeApplicability(a) is null) is { } unknown)
+        {
+            errors["Applicability"] = [$"Unknown applicability '{unknown}'. Use: {string.Join(", ", ProcessMasterDefaults.Applicability)}."];
+        }
+
+        if (request.ApplicabilityOther is { Length: > 150 })
+        {
+            errors["ApplicabilityOther"] = ["Other applicability must be 150 characters or fewer."];
+        }
+
+        if (request.Tags is { Count: > 30 } || request.Tags?.Any(t => t is { Length: > 50 }) == true)
+        {
+            errors["Tags"] = ["Up to 30 tags of 50 characters or fewer."];
+        }
+
         if (request.Description is { Length: > 1000 })
         {
             errors["Description"] = ["Description must be 1000 characters or fewer."];

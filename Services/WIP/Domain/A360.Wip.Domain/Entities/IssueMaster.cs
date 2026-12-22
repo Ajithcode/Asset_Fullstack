@@ -127,6 +127,29 @@ public class IssueMaster : BaseEntity
     /// <summary>De-duplication key for automatically raised issues (e.g. dwell:JO-1:3:TRL-45).</summary>
     [BsonElement("dedup_key")]
     public string? DedupKey { get; set; }
+
+    // ---- Issues & Delays screen ----
+    [BsonElement("production_impact")]
+    public string? ProductionImpact { get; set; }
+
+    [BsonElement("revised_completion")]
+    public DateTime? RevisedCompletion { get; set; }
+
+    [BsonElement("action_items")]
+    public List<IssueActionItem> ActionItems { get; set; } = [];
+
+    [BsonElement("updates")]
+    public List<IssueUpdate> Updates { get; set; } = [];
+
+    [BsonElement("attachments")]
+    public List<string> Attachments { get; set; } = [];
+
+    /// <summary>WIP item the issue was raised against (WIP Queue &amp; Aging "Raise issue").</summary>
+    [BsonElement("wip_item_id")]
+    public string? WipItemId { get; set; }
+
+    [BsonElement("carrier_id")]
+    public string? CarrierId { get; set; }
 }
 
 public class IssueReopenEntry
@@ -144,6 +167,7 @@ public class IssueReopenEntry
 public static class IssueStatuses
 {
     public const string Open = "Open";
+    public const string Assigned = "Assigned";
     public const string InProgress = "In Progress";
     public const string Resolved = "Resolved";
     public const string Closed = "Closed";

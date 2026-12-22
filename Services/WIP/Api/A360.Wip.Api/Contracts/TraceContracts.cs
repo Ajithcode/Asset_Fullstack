@@ -212,7 +212,27 @@ public sealed record RaiseTraceExceptionRequest(string? Description, string? Use
 
 public sealed record ResolveTraceExceptionRequest(string? Resolution, string? UserName = null);
 
-public sealed record DuplicateTraceRequest(string? BatchNo, string? UserName = null);
+public sealed record DuplicateTraceRequest(string? BatchNo = null, string? UserName = null);
+
+public sealed record TraceQualityCheckRequest(string? Name, string? Result = null, DateTime? At = null, string? By = null, string? Remarks = null, string? UserName = null);
+
+/// <summary>Document metadata (the file is uploaded to the Media service).</summary>
+public sealed record TraceDocumentRequest(string? Name = null, string? FileName = null, string? Url = null, string? Type = null, long? Size = null);
+
+/// <summary>Status menu: Complete, Partial or Exception (Exception also raises an exception with the reason). Auto / empty clears the override.</summary>
+public sealed record TraceStatusRequest(string? Status, string? Reason = null, string? UserName = null);
+
+public sealed record TraceDispatchRequest(string? Ref, string? Name = null, double? Qty = null, DateTime? At = null, string? UserName = null);
+
+/// <summary>The coverage strip: each part captured or not, and the share captured.</summary>
+public sealed record TraceCoverage(bool Materials, bool Process, bool Quality, bool Output, bool Documents, double Percent)
+{
+    public static TraceCoverage Of(TraceRecord t)
+    {
+        var c = TraceDefaults.Coverage(t);
+        return new TraceCoverage(c["materials"], c["process"], c["quality"], c["output"], c["documents"], Math.Round(100.0 * c.Values.Count(v => v) / c.Count, 1));
+    }
+}
 
 public sealed record BulkDeleteTracesRequest(List<string>? Ids, string? UserName = null);
 
@@ -252,7 +272,13 @@ public sealed record TraceResponse(
     string? CreatedBy,
     DateTime? CreatedAt,
     string? UpdatedBy,
-    DateTime? UpdatedAt)
+    DateTime? UpdatedAt,
+    IReadOnlyList<TraceQualityCheck>? QualityChecks = null,
+    IReadOnlyList<TraceDocument>? Documents = null,
+    IReadOnlyList<TraceDispatch>? Dispatches = null,
+    TraceCoverage? Coverage = null,
+    string? StatusOverride = null,
+    string? StatusOverrideReason = null)
 {
     public static TraceResponse From(TraceRecord t) => new(
         t.Id,
@@ -285,7 +311,13 @@ public sealed record TraceResponse(
         t.CreatedBy,
         t.CreatedAt,
         t.UpdatedBy,
-        t.UpdatedAt);
+        t.UpdatedAt,
+        t.QualityChecks,
+        t.Documents,
+        t.Dispatches,
+        TraceCoverage.Of(t),
+        t.StatusOverride,
+        t.StatusOverrideReason);
 }
 
 /// <summary>A node of the genealogy: a lot, the trace behind it (null for a bought-in lot) and the lots it came from / went into.</summary>
@@ -296,4 +328,5 @@ public sealed record LineageNode(
     string? Product,
     double? Quantity,
     string? Status,
-    IReadOnlyList<LineageNode> Children);
+    IReadOnlyList<LineageNode> Children,
+    string? Detail = null);

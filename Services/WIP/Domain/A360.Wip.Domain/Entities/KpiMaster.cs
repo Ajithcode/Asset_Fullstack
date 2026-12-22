@@ -186,13 +186,14 @@ public static class KpiDefaults
     public const string LowerIsBetter = "Lower is better";
 
     public static readonly IReadOnlyList<string> Categories =
-        ["Production / Output", "Maintenance", "WIP / Operations", "SLA & Performance", "Asset Utilization", "Quality", "Safety & Compliance", "Inventory / Materials"];
+        ["Production / Output", "Maintenance", "WIP / Operations", "SLA & Performance", "Asset Utilization", "Quality", "Safety & Compliance", "Inventory / Materials",
+            "Operations (WIP)", "Asset Performance", "SLA & Service"];
 
     public const string DefaultCategory = "Production / Output";
 
     public static readonly IReadOnlyList<string> Directions = [HigherIsBetter, LowerIsBetter];
 
-    public static readonly IReadOnlyList<string> Teams = ["Operations", "Production", "Maintenance", "Quality", "Safety", "Stores", "Management"];
+    public static readonly IReadOnlyList<string> Teams = ["Operations", "Production", "Maintenance", "Quality", "Safety", "Stores", "Management", "Service", "Asset Team"];
     public const string DefaultTeam = "Operations";
 
     public static readonly IReadOnlyList<string> Frequencies = ["Real-time", "Hourly", "Daily", "Weekly", "Monthly"];

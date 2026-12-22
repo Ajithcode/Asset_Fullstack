@@ -92,17 +92,21 @@ public static class ProcessStageEndpoints
     /// <summary>Dropdown values, including the processes for the Process filter.</summary>
     private static async Task<IResult> GetFilterOptionsAsync(
         IProcessMasterRepository processes,
+        IProcessStageRepository stages,
         ICurrentUserAccessor currentUser,
         CancellationToken cancellationToken)
     {
         var (items, _) = await processes.SearchAsync(
             new ProcessMasterQuery(ClientOf(currentUser), null, null, null, null, null), "processCode", false, 1, MaxPageSize, cancellationToken);
+        var rolesInUse = await stages.GetOwnerRolesAsync(ClientOf(currentUser), cancellationToken);
 
         return Results.Ok(new
         {
             Processes = items.Select(p => new { p.Id, p.ProcessCode, p.ProcessName, Label = $"{p.ProcessCode} – {p.ProcessName}", p.Status }),
             StageTypes = ProcessStageDefaults.StageTypes,
             RoutingTypes = StageRoutingTypes.All,
+            RoutingModes = StageRoutingTypes.All.Select(t => new { Value = t, Label = StageRoutingTypes.Label(t) }),
+            OwnerRoles = ProcessStageDefaults.OwnerRoles.Concat(rolesInUse).Distinct(StringComparer.OrdinalIgnoreCase).ToList(),
             RuleOperators = ProcessStageDefaults.RuleOperators,
             NotificationEvents = ProcessStageDefaults.NotificationEvents,
             NotificationChannels = ProcessStageDefaults.NotificationChannels,

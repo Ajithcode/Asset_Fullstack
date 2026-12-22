@@ -98,7 +98,10 @@ public static class ProcessMasterEndpoints
             options.Categories,
             options.OperationTypes,
             options.LinkedAssetTypes,
-            Statuses = JobTemplateStatuses.All
+            Statuses = JobTemplateStatuses.All,
+            Priorities = JobTemplatePriorities.All,
+            Recurrences = ProcessMasterDefaults.Recurrences,
+            Applicability = ProcessMasterDefaults.Applicability
         });
     }
 
@@ -154,6 +157,7 @@ public static class ProcessMasterEndpoints
     private static async Task<IResult> GetProcessMasterByIdAsync(
         string id,
         IProcessMasterRepository repository,
+        IProcessStageRepository stages,
         ICurrentUserAccessor currentUser,
         IEventLogger eventLogger,
         CancellationToken cancellationToken)
@@ -167,7 +171,14 @@ public static class ProcessMasterEndpoints
 
         await eventLogger.LogAsync(EntityName, process.Id, process.ProcessCode, EventAction.Viewed, cancellationToken);
 
-        return Results.Ok(ProcessMasterResponse.FromEntity(process));
+        // Detail sidebar: tasks and approval levels over the process's stages.
+        var processStages = await stages.GetByProcessAsync(process.Id, cancellationToken);
+
+        return Results.Ok(ProcessMasterResponse.FromEntity(process) with
+        {
+            TotalTasks = processStages.Sum(s => s.Tasks.Count),
+            ApprovalLevels = processStages.SelectMany(s => s.Approvers).Select(a => a.Level).DefaultIfEmpty(0).Max()
+        });
     }
 
     // ------------------------------------------------------------------ commands
@@ -356,6 +367,17 @@ public static class ProcessMasterEndpoints
             Version = ProcessMasterDefaults.FirstVersion,
             StageCount = 0,
             Description = source.Description,
+            Priority = source.Priority,
+            Recurrence = source.Recurrence,
+            IsStageBased = source.IsStageBased,
+            EnforceTaskCompletion = source.EnforceTaskCompletion,
+            AutoCreateJobOrder = source.AutoCreateJobOrder,
+            RequireMaterialIssue = source.RequireMaterialIssue,
+            CaptureOutput = source.CaptureOutput,
+            RequireQc = source.RequireQc,
+            Applicability = [.. source.Applicability],
+            ApplicabilityOther = source.ApplicabilityOther,
+            Tags = [.. source.Tags],
             Status = JobTemplateStatuses.Draft,
             ClientId = source.ClientId,
             TenantId = source.TenantId,

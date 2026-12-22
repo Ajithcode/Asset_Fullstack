@@ -39,7 +39,9 @@ public sealed record SaveWorkCenterRequest(
     List<string>? EquipmentAssetIds,
     string? CalendarId,
     List<WorkStationDto>? Stations,
-    string? Status);
+    string? Status,
+    double? TargetCycleMinutes = null,
+    double? CapacityHoursPerDay = null);
 
 public sealed record WorkStationDto(
     string? StationCode,
@@ -307,6 +309,8 @@ public static class LiveWipEndpoints
         center.SiteId = OperationText.Clean(r.SiteId);
         center.Capacity = r.Capacity;
         center.MaxWip = r.MaxWip;
+        if (r.TargetCycleMinutes is { } cycle) center.TargetCycleMinutes = cycle > 0 ? cycle : null;
+        if (r.CapacityHoursPerDay is { } hours) center.CapacityHoursPerDay = hours > 0 ? hours : null;
         center.EquipmentAssetIds = OperationText.CleanList(r.EquipmentAssetIds);
         center.CalendarId = OperationText.Clean(r.CalendarId);
         center.Status = string.Equals(r.Status, "Inactive", StringComparison.OrdinalIgnoreCase) ? "Inactive" : "Active";
@@ -338,20 +342,40 @@ public static class LiveWipEndpoints
 
     // ------------------------------------------------------------------ live
 
+    /// <summary>
+    /// Live WIP KPIs, optionally for one work center or station (items at its stations), with the work center's target
+    /// cycle time. carrierType (e.g. Trolley) limits the active-carrier count to that carrier type.
+    /// </summary>
     private static async Task<IResult> SummaryAsync(
         IWipStore<WipItem> items, IWipStore<WipCarrierLink> links, IWipStore<JobStageInstance> stages, IWipStore<JobExecutionEvent> events,
-        IJobOrderRepository orders, ICurrentUserAccessor user, CancellationToken ct)
+        IWipStore<WorkCenter> centers, IWipStore<WipCarrierState> carrierStates, IJobOrderRepository orders, ICurrentUserAccessor user, CancellationToken ct,
+        string? workCenterId = null, string? stationId = null, string? carrierType = null)
     {
         var clientId = user.GetCurrentUser()?.ClientId;
         var now = DateTime.UtcNow;
         var today = now.Date;
+        var (center, stationCodes) = await ScopeStationsAsync(centers, clientId, workCenterId, stationId, ct);
+        if (workCenterId is not null && center is null) return Results.NotFound(new { message = $"Work center {workCenterId} not found." });
 
-        var active = await items.FindAsync(items.Scope(clientId) & items.Filter.In(x => x.WipStatus, WipItemStatuses.Active), cancellationToken: ct);
-        var completedToday = await items.FindAsync(items.Scope(clientId) & items.Filter.Gte(x => x.CompletedAt, today), cancellationToken: ct);
-        var carriers = (await links.FindAsync(links.Scope(clientId) & links.Filter.Eq(x => x.IsActive, true) & links.Filter.Eq(x => x.RelationshipType, WipLinkTypes.ItemOnCarrier), cancellationToken: ct))
-            .Select(l => l.CarrierId).Distinct().Count();
-        var exceptions = await events.CountAsync(events.Scope(clientId) & events.Filter.Eq(x => x.EventType, ExecutionEventTypes.RoutingException)
-            & events.Filter.Gte(x => x.EventTime, today), ct);
+        var itemScope = items.Scope(clientId);
+        if (stationCodes is not null) itemScope &= items.Filter.In(x => x.CurrentStationId, stationCodes);
+        var active = await items.FindAsync(itemScope & items.Filter.In(x => x.WipStatus, WipItemStatuses.Active), cancellationToken: ct);
+        var completedFilter = items.Scope(clientId) & items.Filter.Gte(x => x.CompletedAt, today);
+        if (stationCodes is not null) completedFilter &= items.Filter.Or(items.Filter.In(x => x.CurrentStationId, stationCodes), items.Filter.In(x => x.PreviousStationId, stationCodes));
+        var completedToday = await items.FindAsync(completedFilter, cancellationToken: ct);
+        var activeCarrierIds = (await links.FindAsync(links.Scope(clientId) & links.Filter.Eq(x => x.IsActive, true) & links.Filter.Eq(x => x.RelationshipType, WipLinkTypes.ItemOnCarrier), cancellationToken: ct))
+            .Select(l => l.CarrierId).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        if (stationCodes is not null) activeCarrierIds.IntersectWith(active.Select(i => i.CarrierId).OfType<string>());
+        if (!string.IsNullOrWhiteSpace(carrierType))
+        {
+            var typed = (await carrierStates.FindAsync(carrierStates.Scope(clientId), cancellationToken: ct))
+                .Where(c => string.Equals(c.CarrierType, carrierType.Trim(), StringComparison.OrdinalIgnoreCase)).Select(c => c.CarrierId);
+            activeCarrierIds.IntersectWith(typed);
+        }
+        var carriers = activeCarrierIds.Count;
+        var exceptionFilter = events.Scope(clientId) & events.Filter.Eq(x => x.EventType, ExecutionEventTypes.RoutingException) & events.Filter.Gte(x => x.EventTime, today);
+        if (stationCodes is not null) exceptionFilter &= events.Filter.In(x => x.StationId, stationCodes);
+        var exceptions = await events.CountAsync(exceptionFilter, ct);
 
         var overDwell = await DelayedItemIdsAsync(active, stages, clientId, now, ct);
         var openOrders = (await orders.SearchAsync(new JobOrderQuery(clientId, null, null, null, null, null, null, null, null, null), 1, int.MaxValue, ct)).Items;
@@ -370,17 +394,44 @@ public static class LiveWipEndpoints
             averageCycleTimeMinutes = cycle.Count == 0 ? (double?)null : Math.Round(cycle.Average(), 1),
             routingExceptionsToday = exceptions,
             missingItems = active.Count(i => i.WipStatus == WipItemStatuses.Missing),
+            targetCycleTimeMinutes = center?.TargetCycleMinutes,
+            workCenterCode = center?.WorkCenterCode,
+            stationId = OperationText.Clean(stationId),
             asOf = now
         });
     }
 
+    /// <summary>The station codes of a work center (or one station); null when not scoped.</summary>
+    internal static async Task<(WorkCenter? Center, List<string>? Stations)> ScopeStationsAsync(IWipStore<WorkCenter> centers, string? clientId, string? workCenterId,
+        string? stationId, CancellationToken ct)
+    {
+        WorkCenter? center = null;
+        if (OperationText.Clean(workCenterId) is { } key)
+        {
+            var all = await centers.FindAsync(centers.Scope(clientId), cancellationToken: ct);
+            center = all.FirstOrDefault(c => c.Id == key || string.Equals(c.WorkCenterCode, key, StringComparison.OrdinalIgnoreCase));
+            if (center is null) return (null, []);
+        }
+
+        if (OperationText.Clean(stationId) is { } station) return (center, [station]);
+        return (center, center?.Stations.Select(s => s.StationCode).ToList());
+    }
+
     /// <summary>Station occupancy vs capacity, carriers present, queue length, average dwell.</summary>
     private static async Task<IResult> OccupancyAsync(
-        IWipStore<WorkCenter> centers, IWipStore<WipItem> items, IWipStore<JobStageInstance> stages, WipTrackingService tracking, ICurrentUserAccessor user, CancellationToken ct)
+        IWipStore<WorkCenter> centers, IWipStore<WipItem> items, IWipStore<JobStageInstance> stages, WipTrackingService tracking, ICurrentUserAccessor user, CancellationToken ct,
+        string? workCenterId = null, string? stationId = null)
     {
         var clientId = user.GetCurrentUser()?.ClientId;
         var now = DateTime.UtcNow;
-        var all = await centers.FindAsync(centers.Scope(clientId), cancellationToken: ct);
+        var all = (await centers.FindAsync(centers.Scope(clientId), cancellationToken: ct))
+            .Where(c => OperationText.Clean(workCenterId) is not { } wc || c.Id == wc || string.Equals(c.WorkCenterCode, wc, StringComparison.OrdinalIgnoreCase))
+            .Select(c => OperationText.Clean(stationId) is { } st ? new WorkCenter
+            {
+                Id = c.Id, WorkCenterCode = c.WorkCenterCode, WorkCenterName = c.WorkCenterName, ProductionLine = c.ProductionLine,
+                Stations = c.Stations.Where(s => string.Equals(s.StationCode, st, StringComparison.OrdinalIgnoreCase)).ToList()
+            } : c)
+            .ToList();
         var active = await items.FindAsync(items.Scope(clientId) & items.Filter.In(x => x.WipStatus, WipItemStatuses.Active), cancellationToken: ct);
         var openStages = await stages.FindAsync(stages.Scope(clientId) & stages.Filter.In(x => x.Status, [StageStatuses.Queued, StageStatuses.InProgress, StageStatuses.Rework]), cancellationToken: ct);
         var carrierStates = await tracking.CarrierStatesAsync(clientId, ct);
@@ -421,14 +472,16 @@ public static class LiveWipEndpoints
         return Results.Ok(rows);
     }
 
-    private static async Task<IResult> ItemsAsync(IWipStore<WipItem> items, ICurrentUserAccessor user, CancellationToken ct, string? stationId = null, int limit = 200)
+    private static async Task<IResult> ItemsAsync(IWipStore<WipItem> items, IWipStore<JobStageInstance> stages, IWipStore<WorkCenter> centers, ICurrentUserAccessor user,
+        CancellationToken ct, string? stationId = null, int limit = 200)
     {
         var filter = items.Scope(user.GetCurrentUser()?.ClientId) & items.Filter.In(x => x.WipStatus, WipItemStatuses.Active);
         if (!string.IsNullOrWhiteSpace(stationId)) filter &= items.Filter.Eq(x => x.CurrentStationId, stationId.Trim());
 
         var now = DateTime.UtcNow;
         var list = await items.FindAsync(filter, Builders<WipItem>.Sort.Ascending(x => x.StageEntryAt), limit: Math.Clamp(limit, 1, 2000), cancellationToken: ct);
-        return Results.Ok(list.Select(i => WipItemEndpoints.View(i, now)));
+        var limits = await WipItemEndpoints.DwellLimitsAsync(list, stages, centers, user.GetCurrentUser()?.ClientId, ct);
+        return Results.Ok(list.Select(i => WipItemEndpoints.View(i, now, limits)));
     }
 
     /// <summary>
@@ -436,12 +489,16 @@ public static class LiveWipEndpoints
     /// Returns each item with carrier, last location, stage, previous / next station and dwell.
     /// </summary>
     private static async Task<IResult> SearchAsync(
-        string q, IWipStore<WipItem> items, IWipStore<WipCarrierState> carriers, WipTrackingService tracking, ICurrentUserAccessor user, CancellationToken ct)
+        string q, IWipStore<WipItem> items, IWipStore<WipCarrierState> carriers, IWipStore<JobStageInstance> stages, IWipStore<WorkCenter> centers, WipTrackingService tracking,
+        ICurrentUserAccessor user, CancellationToken ct, string? mode = null, int limit = 50)
     {
         if (OperationText.Clean(q) is not { } text) return Results.ValidationProblem(new Dictionary<string, string[]> { ["q"] = ["Type something to search."] });
 
+        // mode=contains: type-ahead search (from 2 characters), any part of the identifier; default is an exact match.
+        var contains = string.Equals(mode, "contains", StringComparison.OrdinalIgnoreCase);
+        if (contains && text.Length < 2) return Results.ValidationProblem(new Dictionary<string, string[]> { ["q"] = ["Type at least 2 characters."] });
         var clientId = user.GetCurrentUser()?.ClientId;
-        var rx = new BsonRegularExpression($"^{Regex.Escape(text)}$", "i");
+        var rx = new BsonRegularExpression(contains ? Regex.Escape(text) : $"^{Regex.Escape(text)}$", "i");
         var f = items.Filter;
 
         var carrierIds = (await carriers.FindAsync(carriers.Scope(clientId) & carriers.Filter.Or(carriers.Filter.Regex(x => x.TrackerId, rx), carriers.Filter.Regex(x => x.CarrierId, rx)), cancellationToken: ct))
@@ -452,8 +509,9 @@ public static class LiveWipEndpoints
             f.Regex(x => x.JobOrderNo, rx), f.Regex(x => x.CarrierId, rx), f.Regex(x => x.ItemCode, rx), f.Regex(x => x.BatchNo, rx),
             f.Regex(x => x.ExternalRef, rx), f.In(x => x.CarrierId, carrierIds));
 
-        var found = await items.FindAsync(filter, Builders<WipItem>.Sort.Descending(x => x.LastSeenAt), limit: 500, cancellationToken: ct);
+        var found = await items.FindAsync(filter, Builders<WipItem>.Sort.Descending(x => x.LastSeenAt), limit: contains ? Math.Clamp(limit, 1, 200) : 500, cancellationToken: ct);
         var now = DateTime.UtcNow;
+        var limits = await WipItemEndpoints.DwellLimitsAsync(found, stages, centers, clientId, ct);
         var results = new List<object>();
 
         foreach (var item in found)
@@ -461,7 +519,7 @@ public static class LiveWipEndpoints
             var carrier = item.CarrierId is null ? null : await tracking.CarrierLocationAsync(clientId, item.CarrierId, ct);
             results.Add(new
             {
-                item = WipItemEndpoints.View(item, now),
+                item = WipItemEndpoints.View(item, now, limits),
                 carrier = item.CarrierId,
                 lastKnownLocation = carrier?.LocationName ?? item.LastLocationName ?? item.LastZoneId ?? item.LastLocationId,
                 locationSource = item.CarrierId is null ? item.LocationSource : "Carrier",
@@ -521,11 +579,23 @@ public static class LiveWipEndpoints
     }
 
     /// <summary>WIP aging: active items bucketed by time since registration and by dwell at the current station.</summary>
-    private static async Task<IResult> AgingAsync(IWipStore<WipItem> items, IWipStore<JobStageInstance> stages, ICurrentUserAccessor user, CancellationToken ct)
+    private static async Task<IResult> AgingAsync(IWipStore<WipItem> items, IWipStore<JobStageInstance> stages, IWipStore<WorkCenter> centers, ICurrentUserAccessor user,
+        CancellationToken ct, string? scale = null, string? workCenterId = null, string? stationId = null)
     {
         var clientId = user.GetCurrentUser()?.ClientId;
         var now = DateTime.UtcNow;
-        var active = await items.FindAsync(items.Scope(clientId) & items.Filter.In(x => x.WipStatus, WipItemStatuses.Active), cancellationToken: ct);
+        var (_, stationCodes) = await ScopeStationsAsync(centers, clientId, workCenterId, stationId, ct);
+        var scope = items.Scope(clientId);
+        if (stationCodes is not null) scope &= items.Filter.In(x => x.CurrentStationId, stationCodes);
+
+        // scale=queue: the WIP Queue & Aging buckets on waiting time of queued items.
+        if (string.Equals(scale, "queue", StringComparison.OrdinalIgnoreCase))
+        {
+            var queued = await items.FindAsync(scope & items.Filter.In(x => x.WipStatus, QueueBoardEndpoints.QueuedStatuses), cancellationToken: ct);
+            return Results.Ok(new { scale = "queue", buckets = QueueBoardEndpoints.Buckets(queued.Select(i => QueueBoardEndpoints.WaitOf(i, now)).ToList()) });
+        }
+
+        var active = await items.FindAsync(scope & items.Filter.In(x => x.WipStatus, WipItemStatuses.Active), cancellationToken: ct);
         var over = await DelayedItemIdsAsync(active, stages, clientId, now, ct);
 
         static string Bucket(double hours) => hours switch { < 1 => "< 1 h", < 4 => "1–4 h", < 8 => "4–8 h", < 24 => "8–24 h", < 72 => "1–3 d", _ => "> 3 d" };
@@ -543,11 +613,14 @@ public static class LiveWipEndpoints
         Results.Ok(await monitor.RunAsync(user.GetCurrentUser()?.ClientId, ct));
 
     /// <summary>Find Item: ask IoT &amp; Tracking to blink the carrier's tracker LED (when the device supports it).</summary>
-    private static async Task<IResult> BlinkAsync(string carrierId, IDeviceCommandGateway devices, IWipStore<WipCarrierState> carriers, ICurrentUserAccessor user, CancellationToken ct, int seconds = 10)
+    private static async Task<IResult> BlinkAsync(string carrierId, IDeviceCommandGateway devices, IWipStore<WipCarrierState> carriers, IWipStore<WipDeviceCommand> commands,
+        ICurrentUserAccessor user, CancellationToken ct, int seconds = 10)
     {
         var state = await carriers.FirstOrDefaultAsync(carriers.Scope(user.GetCurrentUser()?.ClientId) & carriers.Filter.Eq(x => x.CarrierId, carrierId), cancellationToken: ct);
         var result = await devices.BlinkAsync(state?.TrackerId ?? carrierId, Math.Clamp(seconds, 1, 120), ct);
-        return result.Accepted ? Results.Accepted(value: result) : Results.Json(result, statusCode: StatusCodes.Status501NotImplemented);
+        var command = await QueueBoardEndpoints.RecordCommandAsync(commands, "Blink", carrierId, state?.TrackerId, result, user, ct);
+        var body = new { result.Accepted, result.Status, result.Message, commandId = command.Id, command.CommandNo, command.State };
+        return result.Accepted ? Results.Accepted(value: body) : Results.Json(body, statusCode: StatusCodes.Status501NotImplemented);
     }
 
     private static async Task<HashSet<string>> DelayedItemIdsAsync(List<WipItem> active, IWipStore<JobStageInstance> stages, string? clientId, DateTime now, CancellationToken ct)

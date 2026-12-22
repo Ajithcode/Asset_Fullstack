@@ -17,7 +17,10 @@ public sealed record MaterialConsumptionLineDto(
     double? UnitCost,
     string? BatchNo,
     int? Sequence = null,
-    double? LineCost = null);
+    double? LineCost = null,
+    double? PlannedQuantity = null,
+    string? Remarks = null,
+    double? InventoryAfter = null);
 
 /// <summary>
 /// Body of create and update. Lines, when sent, replace every material; otherwise the single Material* fields
@@ -91,7 +94,9 @@ public sealed record SaveMaterialConsumptionRequest(
                     Quantity = l.Quantity ?? 0,
                     Uom = Clean(l.Uom),
                     UnitCost = l.UnitCost ?? 0,
-                    BatchNo = Clean(l.BatchNo)
+                    BatchNo = Clean(l.BatchNo),
+                    PlannedQuantity = l.PlannedQuantity,
+                    Remarks = Clean(l.Remarks)
                 })
                 .ToList();
         }
@@ -102,7 +107,18 @@ public sealed record SaveMaterialConsumptionRequest(
 
 public sealed record RejectMaterialConsumptionRequest(string? Reason, string? UserName);
 
-public sealed record PostMaterialConsumptionRequest(string? UserName);
+public sealed record PostMaterialConsumptionRequest(string? UserName, string? Remarks = null);
+
+/// <summary>Body of /approve, /issue and /reopen (Reason for reopen).</summary>
+public sealed record MaterialConsumptionActionRequest(string? Remarks = null, string? Reason = null, string? UserName = null);
+
+/// <summary>Reverse a posted record. Lines: which materials and how much (all lines, full quantity, when omitted).</summary>
+public sealed record ReverseMaterialConsumptionRequest(string? Reason, List<ReverseMaterialConsumptionLine>? Lines = null, string? UserName = null);
+
+/// <summary>Sequence (or MaterialCode) of the posted line, and the quantity to return (the full line when null).</summary>
+public sealed record ReverseMaterialConsumptionLine(int? Sequence, string? MaterialCode, double? Quantity);
+
+public sealed record MaterialConsumptionWorkflowStep(string Step, bool Done, DateTime? At, string? By);
 
 public sealed record BulkDeleteMaterialConsumptionsRequest(List<string>? Ids, string? UserName);
 
@@ -144,8 +160,53 @@ public sealed record MaterialConsumptionResponse(
     string? CreatedBy,
     DateTime? CreatedAt,
     string? UpdatedBy,
-    DateTime? UpdatedAt)
+    DateTime? UpdatedAt,
+    string? ApprovedBy = null,
+    DateTime? ApprovedAt = null,
+    string? IssuedBy = null,
+    DateTime? IssuedAt = null,
+    IReadOnlyList<MaterialConsumptionWorkflowStep>? Workflow = null,
+    string? ReversedById = null,
+    DateTime? ReversedAt = null,
+    string? ReversalReason = null,
+    string? ReversalOfId = null,
+    string? ProductName = null,
+    double? PlannedOutputQty = null,
+    string? PlannedOutputUom = null,
+    double? PlannedCost = null,
+    double? CostVariance = null,
+    double? CostVariancePercent = null)
 {
+    /// <summary>With the job: product, planned output, and planned cost (BOM qty x unit cost) with the variance against it.</summary>
+    public static MaterialConsumptionResponse FromEntity(MaterialConsumptionEntity m, JobOrder? job)
+    {
+        var r = FromEntity(m);
+        if (job is null) return r;
+
+        double? planned = null;
+        foreach (var line in m.Lines)
+        {
+            var bom = job.Materials.FirstOrDefault(x => (line.MaterialId is not null && x.MaterialId == line.MaterialId)
+                || (line.MaterialCode is not null && string.Equals(x.MaterialCode, line.MaterialCode, StringComparison.OrdinalIgnoreCase)));
+            var qty = line.PlannedQuantity ?? (bom is null ? null : bom.Quantity * Math.Max(1, job.PlannedQuantity ?? 1));
+            if (qty is null) continue;
+            planned = (planned ?? 0) + qty.Value * (bom?.UnitCost ?? line.UnitCost);
+        }
+
+        planned = planned is null ? null : Math.Round(planned.Value, 2);
+        var variance = planned is null ? (double?)null : Math.Round(m.TotalCost - planned.Value, 2);
+
+        return r with
+        {
+            ProductName = job.ProductName ?? job.JobName,
+            PlannedOutputQty = job.PlannedQuantity,
+            PlannedOutputUom = job.Uom,
+            PlannedCost = planned,
+            CostVariance = variance,
+            CostVariancePercent = planned is > 0 ? Math.Round(100 * variance!.Value / planned.Value, 2) : null
+        };
+    }
+
     public static MaterialConsumptionResponse FromEntity(MaterialConsumptionEntity m) => new(
         m.Id,
         m.ConsumptionRef,
@@ -168,7 +229,8 @@ public sealed record MaterialConsumptionResponse(
         m.ConsumedOn ?? m.CreatedAt,
         m.Remarks,
         m.Lines.Count,
-        m.Lines.Select(l => new MaterialConsumptionLineDto(l.MaterialId, l.MaterialCode, l.MaterialName, l.Quantity, l.Uom, l.UnitCost, l.BatchNo, l.Sequence, l.LineCost)).ToList(),
+        m.Lines.Select(l => new MaterialConsumptionLineDto(l.MaterialId, l.MaterialCode, l.MaterialName, l.Quantity, l.Uom, l.UnitCost, l.BatchNo, l.Sequence, l.LineCost,
+            l.PlannedQuantity, l.Remarks, l.InventoryAfter)).ToList(),
         m.TotalQuantity,
         m.TotalCost,
         m.Currency,
@@ -183,7 +245,21 @@ public sealed record MaterialConsumptionResponse(
         m.CreatedBy,
         m.CreatedAt,
         m.UpdatedBy,
-        m.UpdatedAt);
+        m.UpdatedAt,
+        m.ApprovedBy,
+        m.ApprovedAt,
+        m.IssuedBy,
+        m.IssuedAt,
+        [
+            new("Requested", true, m.CreatedAt, m.CreatedBy),
+            new("Approved", m.ApprovedAt is not null || m.Status == MaterialConsumptionStatuses.Posted, m.ApprovedAt, m.ApprovedBy),
+            new("Issued", m.IssuedAt is not null || m.Status == MaterialConsumptionStatuses.Posted, m.IssuedAt, m.IssuedBy),
+            new("Posted", m.Status == MaterialConsumptionStatuses.Posted, m.PostedAt, m.PostedBy)
+        ],
+        m.ReversedById,
+        m.ReversedAt,
+        m.ReversalReason,
+        m.ReversalOfId);
 }
 
 public sealed record MaterialConsumptionPageResponse(IReadOnlyList<MaterialConsumptionResponse> Items, long TotalCount, int Page, int PageSize);

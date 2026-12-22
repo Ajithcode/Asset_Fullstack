@@ -50,6 +50,7 @@ public static class AlertMasterEndpoints
         group.MapPost("/{id}/start", StartAsync).WithName("StartAlertMaster");
         group.MapPost("/{id}/resolve", ResolveAsync).WithName("ResolveAlertMaster");
         group.MapPost("/{id}/reopen", ReopenAsync).WithName("ReopenAlertMaster");
+        group.MapPatch("/{id}/status", SetStatusAsync).WithName("SetAlertMasterStatus");
         group.MapPost("/{id}/notes", AddNoteAsync).WithName("AddAlertMasterNote");
         group.MapPost("/bulk-acknowledge", BulkAcknowledgeAsync).WithName("BulkAcknowledgeAlertMasters");
         group.MapPost("/bulk-resolve", BulkResolveAsync).WithName("BulkResolveAlertMasters");
@@ -62,7 +63,8 @@ public static class AlertMasterEndpoints
     // ------------------------------------------------------------------ alerts: queries
 
     /// <summary>
-    /// The grid. tab: active (Open, not yet acknowledged; default), acknowledged, inProgress, resolved, all. Filters:
+    /// The grid. tab: active (Open, not yet acknowledged; default), unresolved (Open + Acknowledged + In Progress),
+    /// acknowledged, inProgress, resolved, all. status may be a comma-separated list (overrides tab). Filters:
     /// status, category, severity, relatedType, location, source, ruleId, search (id, title, description, related to,
     /// location), and a time range (period: today, last7Days, last30Days, … or from / to). sortBy: time (default,
     /// newest first), alertId, title, category, severity (Critical first), relatedTo, location, status.
@@ -98,7 +100,7 @@ public static class AlertMasterEndpoints
             ClientOf(currentUser), statuses, Clean(category), Clean(severity), Clean(relatedType), Clean(location), Clean(source), Clean(ruleId),
             Clean(search), window.From, window.To, key, descending);
 
-        var statuses = Clean(status) is { } s ? [AlertStatuses.Of(s)] : StatusesOfTab(tab);
+        var statuses = StatusesOf(status) ?? StatusesOfTab(tab);
         var query = QueryFor(statuses);
 
         IReadOnlyList<AlertMaster> items;
@@ -122,7 +124,8 @@ public static class AlertMasterEndpoints
             await repository.CountAsync(QueryFor([AlertStatuses.Acknowledged]), cancellationToken),
             await repository.CountAsync(QueryFor([AlertStatuses.InProgress]), cancellationToken),
             await repository.CountAsync(QueryFor([AlertStatuses.Resolved]), cancellationToken),
-            await repository.CountAsync(QueryFor(null), cancellationToken));
+            await repository.CountAsync(QueryFor(null), cancellationToken),
+            await repository.CountAsync(QueryFor(AlertStatuses.Unresolved.ToList()), cancellationToken));
 
         return Results.Ok(new AlertPageResponse(items.Select(AlertResponse.From).ToList(), total, page, pageSize, tabs));
     }
@@ -203,7 +206,7 @@ public static class AlertMasterEndpoints
 
         return Results.Ok(new
         {
-            Tabs = new[] { "active", "acknowledged", "inProgress", "resolved", "all" },
+            Tabs = new[] { "active", "unresolved", "acknowledged", "inProgress", "resolved", "all" },
             Statuses = AlertStatuses.All,
             Categories = AlertDefaults.Categories,
             DefaultCategory = AlertDefaults.DefaultCategory,
@@ -212,6 +215,7 @@ public static class AlertMasterEndpoints
             RelatedTypes = AlertDefaults.RelatedTypes,
             Sources = AlertDefaults.Sources,
             Channels = AlertDefaults.Channels,
+            WebhookChannels = AlertDefaults.WebhookChannels,
             Locations = Merge(places.Select(l => l.LocationName).OfType<string>(), await repository.GetDistinctLocationsAsync(clientId, cancellationToken)),
             JobOrders = orders.Select(o => new { o.Id, o.JobOrderNo, o.JobName, Label = $"{o.JobOrderNo} – {o.JobName}", o.LocationName }),
             Periods = new[] { "today", "last7Days", "last30Days", "thisMonth", "lastMonth" }
@@ -238,7 +242,7 @@ public static class AlertMasterEndpoints
         DateTime? to = null)
     {
         var window = Window(period, from, to, DateTime.UtcNow);
-        var statuses = Clean(status) is { } s ? [AlertStatuses.Of(s)] : StatusesOfTab(tab);
+        var statuses = StatusesOf(status) ?? StatusesOfTab(tab);
         var rows = await repository.FindAllAsync(
             new AlertQuery(ClientOf(currentUser), statuses, Clean(category), Clean(severity), Clean(relatedType), Clean(location), Clean(source), null,
                 Clean(search), window.From, window.To, null, true),
@@ -371,6 +375,77 @@ public static class AlertMasterEndpoints
 
     private static Task<IResult> ReopenAsync(string id, AlertActionRequest? request, IAlertMasterRepository repository, ICurrentUserAccessor currentUser, IEventLogger eventLogger, CancellationToken cancellationToken) =>
         MoveAsync(id, AlertLifecycle.Reopen, request?.Note, request?.UserName, repository, currentUser, eventLogger, cancellationToken);
+
+    /// <summary>
+    /// The status menu: moves the alert to Open, Acknowledged, In Progress or Resolved from any status (reopen from any,
+    /// acknowledge from In Progress, …). Who and when go into the alert's history; the note is the resolution when resolving.
+    /// </summary>
+    private static async Task<IResult> SetStatusAsync(string id, SetAlertStatusRequest request, IAlertMasterRepository repository, ICurrentUserAccessor currentUser, IEventLogger eventLogger, CancellationToken cancellationToken)
+    {
+        if (AlertStatuses.Parse(request.Status) is not { } target)
+        {
+            return Invalid("Status", $"Status must be one of: {string.Join(", ", AlertStatuses.All)}.");
+        }
+
+        var (alert, error) = await LoadAsync(id, repository, currentUser, cancellationToken);
+
+        if (alert is null)
+        {
+            return error!;
+        }
+
+        var current = AlertStatuses.Of(alert.Status);
+
+        if (current == target)
+        {
+            return Results.Ok(AlertResponse.From(alert));
+        }
+
+        var userName = UserOf(currentUser, request.UserName);
+        var now = DateTime.UtcNow;
+        var note = Clean(request.Note);
+
+        if (target != AlertStatuses.Resolved)
+        {
+            alert.ResolvedAt = null;
+            alert.ResolvedBy = null;
+            alert.Resolution = null;
+        }
+
+        switch (target)
+        {
+            case AlertStatuses.Open:
+                alert.AcknowledgedAt = null;
+                alert.AcknowledgedBy = null;
+                alert.StartedAt = null;
+                break;
+
+            case AlertStatuses.Acknowledged:
+                alert.AcknowledgedAt = now;
+                alert.AcknowledgedBy = userName;
+                alert.StartedAt = null;
+                break;
+
+            case AlertStatuses.InProgress:
+                alert.StartedAt = now;
+                alert.AcknowledgedAt ??= now;
+                alert.AcknowledgedBy ??= userName;
+                break;
+
+            case AlertStatuses.Resolved:
+                alert.ResolvedAt = now;
+                alert.ResolvedBy = userName;
+                alert.Resolution = note ?? alert.Resolution;
+                alert.AcknowledgedAt ??= now;
+                alert.AcknowledgedBy ??= userName;
+                break;
+        }
+
+        alert.Status = target;
+        alert.History.Add(new AlertEvent { At = now, By = userName, Action = $"Status changed from {current} to {target}", Note = note });
+
+        return await SaveAsync(alert, userName, repository, eventLogger, cancellationToken);
+    }
 
     private static async Task<IResult> AddNoteAsync(string id, AlertActionRequest request, IAlertMasterRepository repository, ICurrentUserAccessor currentUser, IEventLogger eventLogger, CancellationToken cancellationToken)
     {
@@ -646,6 +721,12 @@ public static class AlertMasterEndpoints
             return Invalid("MinSeverity", $"Unknown severity '{badSeverity.MinSeverity}'.");
         }
 
+        if (request.Channels.FirstOrDefault(c => Clean(c.WebhookUrl) is { } url
+                && !(Uri.TryCreate(url, UriKind.Absolute, out var uri) && (uri.Scheme == Uri.UriSchemeHttps || uri.Scheme == Uri.UriSchemeHttp))) is { } badUrl)
+        {
+            return Invalid("WebhookUrl", $"'{badUrl.WebhookUrl}' is not a valid http(s) URL.");
+        }
+
         var user = currentUser.GetCurrentUser();
         var settings = await channels.GetForClientAsync(user?.ClientId, cancellationToken)
             ?? new AlertChannelSettings { ClientId = user?.ClientId, TenantId = user?.TenantId, CreatedAt = DateTime.UtcNow, CreatedBy = user?.UserName ?? request.UserName };
@@ -658,6 +739,11 @@ public static class AlertMasterEndpoints
             var channel = merged.First(c => c.Channel == name);
             channel.Enabled = change.Enabled;
             channel.MinSeverity = AlertDefaults.SeverityOf(change.MinSeverity);
+
+            if (change.WebhookUrl is not null)
+            {
+                channel.WebhookUrl = Clean(change.WebhookUrl);
+            }
 
             if (change.Recipients is not null)
             {
@@ -706,10 +792,17 @@ public static class AlertMasterEndpoints
     private static Task<string> NextAlertIdAsync(IAlertMasterRepository repository, string? clientId, CancellationToken cancellationToken) =>
         repository.NextNumberAsync(clientId, "alert_id", AlertDefaults.Prefix, 5, cancellationToken);
 
+    /// <summary>The status filter: one status or a comma-separated list (e.g. "Open,Acknowledged"); null when none is sent.</summary>
+    private static IReadOnlyCollection<string>? StatusesOf(string? status) =>
+        Clean(status) is { } text
+            ? text.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Select(AlertStatuses.Of).Distinct().ToList()
+            : null;
+
     private static IReadOnlyCollection<string>? StatusesOfTab(string? tab) =>
         tab?.Trim().Replace(" ", string.Empty).Replace("-", string.Empty).Replace("_", string.Empty).ToLowerInvariant() switch
         {
             "all" => null,
+            "unresolved" => AlertStatuses.Unresolved,
             "acknowledged" => [AlertStatuses.Acknowledged],
             "inprogress" => [AlertStatuses.InProgress],
             "resolved" => [AlertStatuses.Resolved],
@@ -852,7 +945,8 @@ public static class AlertMasterEndpoints
         return Results.Ok(new { updated = done, skipped });
     }
 
-    private static AlertChannelResponse ToResponse(AlertChannel c) => new(c.Channel, c.Enabled, c.Recipients, c.MinSeverity);
+    private static AlertChannelResponse ToResponse(AlertChannel c) =>
+        new(c.Channel, c.Enabled, c.Recipients, c.MinSeverity, c.WebhookUrl, AlertDefaults.WebhookChannels.Contains(c.Channel));
 
     private static bool Visible(BaseEntity e, ICurrentUserAccessor currentUser)
     {

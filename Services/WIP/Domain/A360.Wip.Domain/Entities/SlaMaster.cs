@@ -74,8 +74,140 @@ public class SlaMaster : BaseEntity
     [BsonElement("asset_name")]
     public string? AssetName { get; set; }
 
+    /// <summary>Asset types the SLA covers (Generator, Chiller, HVAC, …); ApplicableTo stays the short scope shown in the grid.</summary>
+    [BsonElement("asset_types")]
+    public List<string> AssetTypes { get; set; } = [];
+
+    /// <summary>Departments covered (besides the owner Department).</summary>
+    [BsonElement("departments")]
+    public List<string> Departments { get; set; } = [];
+
+    [BsonElement("locations")]
+    public List<string> Locations { get; set; } = [];
+
+    /// <summary>Preventive, Breakdown / Corrective, Regulatory, Execution, Service, General.</summary>
+    [BsonElement("service_category")]
+    public string? ServiceCategory { get; set; }
+
+    /// <summary>Breakdown (Unplanned), Preventive, Inspection.</summary>
+    [BsonElement("applicable_for")]
+    public List<string> ApplicableFor { get; set; } = [];
+
+    /// <summary>SLA rules per stage; the Response Time / Resolution Time rules mirror ResponseTimeMinutes / ResolutionTimeMinutes.</summary>
+    [BsonElement("rules")]
+    public List<SlaRule> Rules { get; set; } = [];
+
+    /// <summary>Escalation matrix; levels 1-3 mirror EscalationLevel1-3.</summary>
+    [BsonElement("escalations")]
+    public List<SlaEscalation> Escalations { get; set; } = [];
+
+    [BsonElement("history")]
+    public List<SlaHistoryEntry> History { get; set; } = [];
+
     [BsonElement("deleted_at")]
     public DateTime? DeletedAt { get; set; }
+}
+
+[BsonIgnoreExtraElements]
+public class SlaRule
+{
+    /// <summary>Response Time, Acknowledgement, Resolution Time or Closure Time.</summary>
+    [BsonElement("stage")]
+    public string Stage { get; set; } = null!;
+
+    [BsonElement("target_minutes")]
+    public int TargetMinutes { get; set; }
+
+    /// <summary>Ticket Creation, Response Time or Resolution Time.</summary>
+    [BsonElement("measure_from")]
+    public string? MeasureFrom { get; set; }
+
+    /// <summary>24 x 7, 16 x 6 or 8 x 5.</summary>
+    [BsonElement("business_hours")]
+    public string? BusinessHours { get; set; }
+}
+
+[BsonIgnoreExtraElements]
+public class SlaEscalation
+{
+    [BsonElement("level")]
+    public int Level { get; set; }
+
+    [BsonElement("after_minutes")]
+    public int AfterMinutes { get; set; }
+
+    /// <summary>Team Lead, Maintenance Manager, Operations Head, Plant Manager, …</summary>
+    [BsonElement("escalate_to")]
+    public string? EscalateTo { get; set; }
+
+    [BsonElement("email")]
+    public bool Email { get; set; }
+
+    [BsonElement("push")]
+    public bool Push { get; set; }
+}
+
+[BsonIgnoreExtraElements]
+public class SlaHistoryEntry
+{
+    [BsonElement("at")]
+    public DateTime At { get; set; }
+
+    [BsonElement("by")]
+    public string? By { get; set; }
+
+    [BsonElement("action")]
+    public string Action { get; set; } = null!;
+}
+
+public static class SlaRuleStages
+{
+    public const string Response = "Response Time";
+    public const string Acknowledgement = "Acknowledgement";
+    public const string Resolution = "Resolution Time";
+    public const string Closure = "Closure Time";
+
+    public static readonly string[] All = [Response, Acknowledgement, Resolution, Closure];
+
+    public static readonly string[] MeasureFrom = ["Ticket Creation", "Response Time", "Resolution Time"];
+
+    public static readonly string[] BusinessHours = ["24 x 7", "16 x 6", "8 x 5"];
+
+    public const string DefaultMeasureFrom = "Ticket Creation";
+    public const string DefaultBusinessHours = "24 x 7";
+
+    /// <summary>A stage from the list (also "Response", "Resolution", "Closure", "Acknowledge"), or null.</summary>
+    public static string? Normalize(string? value)
+    {
+        var text = value?.Trim();
+
+        if (string.IsNullOrEmpty(text))
+        {
+            return null;
+        }
+
+        return All.FirstOrDefault(s => string.Equals(s, text, StringComparison.OrdinalIgnoreCase))
+            ?? text.ToLowerInvariant() switch
+            {
+                "response" => Response,
+                "acknowledge" or "ack" => Acknowledgement,
+                "resolution" => Resolution,
+                "closure" or "close" => Closure,
+                _ => null
+            };
+    }
+
+    /// <summary>"24x7" / "24 X 7" → "24 x 7"; other text kept as sent.</summary>
+    public static string? NormalizeHours(string? value)
+    {
+        var compact = value?.Replace(" ", string.Empty);
+        return BusinessHours.FirstOrDefault(h => string.Equals(h.Replace(" ", string.Empty), compact, StringComparison.OrdinalIgnoreCase))
+            ?? (string.IsNullOrWhiteSpace(value) ? null : value.Trim());
+    }
+
+    public static string? NormalizeMeasureFrom(string? value) =>
+        MeasureFrom.FirstOrDefault(m => string.Equals(m, value?.Trim(), StringComparison.OrdinalIgnoreCase))
+            ?? (string.IsNullOrWhiteSpace(value) ? null : value.Trim());
 }
 
 public static class SlaStatuses
@@ -111,6 +243,14 @@ public static class SlaDefaults
     public static readonly string[] Priorities = ["Critical", "High", "Medium", "Low"];
 
     public static readonly string[] Departments = ["Maintenance", "Operations", "Quality", "Production", "HSE", "Customer Service"];
+
+    public static readonly string[] AssetTypes = ["Generator", "Chiller", "HVAC", "Conveyor", "CNC", "Boiler", "Pressure Vessel"];
+
+    public static readonly string[] ServiceCategories = ["Preventive", "Breakdown / Corrective", "Regulatory", "Execution", "Service", "General"];
+
+    public static readonly string[] ApplicableFor = ["Breakdown (Unplanned)", "Preventive", "Inspection"];
+
+    public static readonly string[] EscalateTo = ["Team Lead", "Maintenance Manager", "Operations Head", "Plant Manager"];
 
     public const string DefaultType = "Maintenance";
     public const string DefaultApplicableTo = "All Assets";

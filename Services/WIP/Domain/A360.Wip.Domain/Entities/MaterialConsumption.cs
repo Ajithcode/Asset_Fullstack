@@ -111,6 +111,40 @@ public class MaterialConsumption : BaseEntity
     [BsonElement("deleted_at")]
     public DateTime? DeletedAt { get; set; }
 
+    // ---- Workflow (Requested -> Approved -> Issued -> Posted). Status stays Pending until posted. ----
+
+    [BsonElement("approved_by")]
+    public string? ApprovedBy { get; set; }
+
+    [BsonElement("approved_at")]
+    public DateTime? ApprovedAt { get; set; }
+
+    [BsonElement("issued_by")]
+    public string? IssuedBy { get; set; }
+
+    [BsonElement("issued_at")]
+    public DateTime? IssuedAt { get; set; }
+
+    /// <summary>
+    /// Reversal: the original stays Posted (its cost stays in the job's history) and points at a linked, posted
+    /// negative Return record (ReversalOfId) that cancels it out, so analytics nets to zero.
+    /// </summary>
+    [BsonElement("reversed_by_id")]
+    public string? ReversedById { get; set; }
+
+    [BsonElement("reversed_at")]
+    public DateTime? ReversedAt { get; set; }
+
+    [BsonElement("reversal_reason")]
+    public string? ReversalReason { get; set; }
+
+    /// <summary>On a reversal (Return) record: the posted record it reverses.</summary>
+    [BsonElement("reversal_of_id")]
+    public string? ReversalOfId { get; set; }
+
+    [BsonElement("history")]
+    public List<MaterialConsumptionHistoryEntry> History { get; set; } = [];
+
     // ---- Shop-floor capture (execution engine). Inventory stays the owner of the stock ledger. ----
 
     /// <summary>The order's stage number in its pinned process version (engine-recorded consumption).</summary>
@@ -221,6 +255,34 @@ public class MaterialConsumptionLine
 
     [BsonElement("batch_no")]
     public string? BatchNo { get; set; }
+
+    [BsonElement("planned_quantity")]
+    public double? PlannedQuantity { get; set; }
+
+    [BsonElement("remarks")]
+    public string? Remarks { get; set; }
+
+    /// <summary>Stock left after posting, when Inventory reports it.</summary>
+    [BsonElement("inventory_after")]
+    public double? InventoryAfter { get; set; }
+}
+
+/// <summary>One step of the Approvals &amp; History tab.</summary>
+[BsonIgnoreExtraElements]
+public class MaterialConsumptionHistoryEntry
+{
+    [BsonElement("at")]
+    public DateTime At { get; set; }
+
+    [BsonElement("by")]
+    public string? By { get; set; }
+
+    /// <summary>Requested, Edited, Approved, Issued, Posted, Rejected, Reopened, Reversed.</summary>
+    [BsonElement("action")]
+    public string Action { get; set; } = null!;
+
+    [BsonElement("remarks")]
+    public string? Remarks { get; set; }
 }
 
 public static class MaterialConsumptionStatuses
@@ -241,7 +303,12 @@ public static class MaterialConsumptionDefaults
     public const string Currency = "AED";
     public const string AgainstJob = "Against Job";
 
-    public static readonly string[] IssueTypes = [AgainstJob, "Against Stage", "Rework", "Scrap / Wastage", "Return"];
+    public const string Return = "Return";
+
+    public static readonly string[] IssueTypes = [AgainstJob, "Against Work Order", "Against Task", "Production Order", "Against Stage", "Rework", "Scrap / Wastage", Return];
+
+    /// <summary>Workflow steps shown on the record page.</summary>
+    public static readonly string[] WorkflowSteps = ["Requested", "Approved", "Issued", "Posted"];
 
     public static readonly string[] Processes = ["Production", "Quality", "Logistics", "Packaging", "Maintenance"];
 

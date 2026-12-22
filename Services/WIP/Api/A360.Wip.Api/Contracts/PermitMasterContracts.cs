@@ -34,8 +34,21 @@ public sealed record SavePermitRequest(
     string? AssetId = null,
     string? AssetName = null,
     string? PermitNo = null,
-    string? UserName = null)
+    string? UserName = null,
+    List<PermitAssetRequest>? Assets = null,
+    string? MaxWorkDuration = null,
+    string? MaxDuration = null,
+    string? AreaZone = null,
+    string? Area = null,
+    List<string>? SpecialConditions = null,
+    List<string>? Conditions = null)
 {
+    public string? RequestedMaxWorkDuration => MaxWorkDuration ?? MaxDuration;
+
+    public string? RequestedAreaZone => AreaZone ?? Area;
+
+    public List<string>? RequestedSpecialConditions => SpecialConditions ?? Conditions;
+
     public string? RequestedCategory => ComplianceCategory ?? Category;
 
     /// <summary>The job reference sent: an id, or a Job Order No.</summary>
@@ -123,6 +136,41 @@ public sealed record SavePermitRequest(
             permit.AssetName = Clean(AssetName);
         }
 
+        if (RequestedMaxWorkDuration is not null)
+        {
+            permit.MaxWorkDuration = Clean(RequestedMaxWorkDuration);
+        }
+
+        if (RequestedAreaZone is not null)
+        {
+            permit.AreaZone = Clean(RequestedAreaZone);
+        }
+
+        if (RequestedSpecialConditions is not null)
+        {
+            permit.SpecialConditions = RequestedSpecialConditions
+                .Select(Clean)
+                .OfType<string>()
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToList();
+        }
+
+        if (Assets is not null)
+        {
+            permit.Assets = Assets
+                .Where(a => Clean(a.AssetId) is not null || Clean(a.Code) is not null || Clean(a.Name) is not null)
+                .Select(a => new PermitAsset { AssetId = Clean(a.AssetId), Code = Clean(a.Code), Name = Clean(a.Name) })
+                .ToList();
+
+            var first = permit.Assets.FirstOrDefault();
+            permit.AssetId = first?.AssetId ?? first?.Code;
+            permit.AssetName = first?.Name;
+        }
+        else if (AssetId is not null || AssetName is not null)
+        {
+            SyncAssets(permit);
+        }
+
         if (Checklist is not null)
         {
             var previous = permit.Checklist.ToDictionary(c => c.Item.Trim(), StringComparer.OrdinalIgnoreCase);
@@ -139,7 +187,63 @@ public sealed record SavePermitRequest(
     }
 
     public static string? Clean(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+
+    /// <summary>The single Asset fields set the first linked asset (added when there is none, removed when cleared).</summary>
+    public static void SyncAssets(PermitMasterEntity permit)
+    {
+        if (permit.AssetId is null && permit.AssetName is null)
+        {
+            if (permit.Assets.Count > 0)
+            {
+                permit.Assets.RemoveAt(0);
+            }
+
+            return;
+        }
+
+        if (permit.Assets.Count == 0)
+        {
+            permit.Assets.Add(new PermitAsset());
+        }
+
+        var first = permit.Assets[0];
+
+        if (!string.Equals(first.AssetId ?? first.Code, permit.AssetId, StringComparison.OrdinalIgnoreCase))
+        {
+            // Another asset: its old code and name no longer apply.
+            first.AssetId = permit.AssetId;
+            first.Code = null;
+            first.Name = null;
+        }
+
+        first.Name = permit.AssetName ?? first.Name;
+    }
 }
+
+/// <summary>A linked asset: its id (Asset Management) and / or code, and name.</summary>
+public sealed record PermitAssetRequest(string? AssetId = null, string? Code = null, string? Name = null);
+
+/// <summary>Approvals &amp; Workflow: Review or Approve, with optional remarks.</summary>
+public sealed record PermitApprovalRequest(string? Remarks = null, string? UserName = null);
+
+/// <summary>
+/// The screen's status menu: Draft / Pending, In Progress, Active, Suspended, Closed or Cancelled.
+/// Expired and Expiring Soon follow from Valid To and cannot be set.
+/// </summary>
+public sealed record PermitStatusRequest(string? Status, string? Remarks = null, string? UserName = null);
+
+/// <summary>A document's metadata; the file itself is uploaded to the Media service first. Size may be text ("1.2 MB") or bytes.</summary>
+public sealed record AddPermitDocumentRequest(string? Name, string? Url, System.Text.Json.JsonElement? Size = null, string? UserName = null)
+{
+    public string? SizeText => Size is not { } size ? null : size.ValueKind switch
+    {
+        System.Text.Json.JsonValueKind.String => SavePermitRequest.Clean(size.GetString()),
+        System.Text.Json.JsonValueKind.Number => size.GetRawText(),
+        _ => null
+    };
+}
+
+public sealed record PermitMandatoryDocuments(int Required, int Provided);
 
 /// <summary>Ticks or unticks checks, by sequence (1-based) or by item text.</summary>
 public sealed record UpdatePermitChecklistRequest(List<PermitCheckUpdate>? Checks, string? UserName = null);
@@ -198,7 +302,14 @@ public sealed record PermitResponse(
     string? UpdatedBy,
     DateTime? UpdatedAt,
     string? ClientId,
-    string? TenantId)
+    string? TenantId,
+    IReadOnlyList<PermitAsset>? Assets = null,
+    IReadOnlyList<PermitApproval>? Approvals = null,
+    IReadOnlyList<PermitDocument>? Documents = null,
+    PermitMandatoryDocuments? MandatoryDocuments = null,
+    string? MaxWorkDuration = null,
+    string? AreaZone = null,
+    IReadOnlyList<string>? SpecialConditions = null)
 {
     public static PermitResponse From(PermitMasterEntity p, DateTime now)
     {
@@ -246,7 +357,20 @@ public sealed record PermitResponse(
             p.UpdatedBy,
             p.UpdatedAt,
             p.ClientId,
-            p.TenantId);
+            p.TenantId,
+            p.Assets,
+            ApprovalsOf(p),
+            p.Documents,
+            new PermitMandatoryDocuments(PermitApprovalSteps.MandatoryDocuments, p.Documents.Count),
+            p.MaxWorkDuration,
+            p.AreaZone,
+            p.SpecialConditions);
+    }
+
+    private static List<PermitApproval> ApprovalsOf(PermitMasterEntity p)
+    {
+        PermitApprovalSteps.Ensure(p);
+        return p.Approvals;
     }
 
     private static string Day(DateTime? value) =>
@@ -264,6 +388,11 @@ public static class PermitLifecycle
     public const string Close = "close";
     public const string Cancel = "cancel";
     public const string Delete = "delete";
+    public const string Review = "review";
+    public const string Approve = "approve";
+
+    public static bool StepDone(PermitMasterEntity p, string step) =>
+        p.Approvals.Any(a => a.Done && string.Equals(a.Step, step, StringComparison.OrdinalIgnoreCase));
 
     public static IReadOnlyList<string> AllowedActions(PermitMasterEntity p, DateTime now)
     {
@@ -283,6 +412,15 @@ public static class PermitLifecycle
 
         actions.Add(Edit);
         actions.Add(Checklist);
+
+        if (!StepDone(p, PermitApprovalSteps.Reviewed))
+        {
+            actions.Add(Review);
+        }
+        else if (!StepDone(p, PermitApprovalSteps.Approved))
+        {
+            actions.Add(Approve);
+        }
 
         if (stored is PermitStatuses.Pending or PermitStatuses.InProgress && !lapsed)
         {

@@ -23,7 +23,18 @@ public sealed record SaveProcessMasterRequest(
     string? Status,
     string? ClientId,
     string? TenantId,
-    string? UserName)
+    string? UserName,
+    string? Priority = null,
+    string? Recurrence = null,
+    bool? IsStageBased = null,
+    bool? EnforceTaskCompletion = null,
+    bool? AutoCreateJobOrder = null,
+    bool? RequireMaterialIssue = null,
+    bool? CaptureOutput = null,
+    bool? RequireQc = null,
+    List<string>? Applicability = null,
+    string? ApplicabilityOther = null,
+    List<string>? Tags = null)
 {
     /// <summary>Minutes from hours; 0 when not sent, null when negative.</summary>
     public static int? ToMinutes(double? hours) =>
@@ -40,6 +51,45 @@ public sealed record SaveProcessMasterRequest(
         process.SlaTargetMinutes = ToMinutes(SlaTargetHours) ?? 0;
         process.Description = Clean(Description);
         process.Version = NormalizeVersion(Version) ?? process.Version;
+
+        // Planning & behaviour: a field left out keeps its stored value (the entity's defaults on create).
+        process.Priority = JobTemplatePriorities.Normalize(Priority) ?? process.Priority;
+        process.Recurrence = ProcessMasterDefaults.NormalizeRecurrence(Recurrence) ?? process.Recurrence;
+        if (IsStageBased is { } stageBased) process.IsStageBased = stageBased;
+        if (EnforceTaskCompletion is { } enforce) process.EnforceTaskCompletion = enforce;
+        if (AutoCreateJobOrder is { } autoCreate) process.AutoCreateJobOrder = autoCreate;
+        if (RequireMaterialIssue is { } material) process.RequireMaterialIssue = material;
+        if (CaptureOutput is { } output) process.CaptureOutput = output;
+        if (RequireQc is { } qc) process.RequireQc = qc;
+
+        if (Applicability is not null)
+        {
+            process.Applicability = Applicability
+                .Select(ProcessMasterDefaults.NormalizeApplicability)
+                .OfType<string>()
+                .Distinct()
+                .OrderBy(a => Array.IndexOf(ProcessMasterDefaults.Applicability, a))
+                .ToList();
+        }
+
+        if (ApplicabilityOther is not null)
+        {
+            process.ApplicabilityOther = Clean(ApplicabilityOther);
+        }
+
+        if (!process.Applicability.Contains("Other"))
+        {
+            process.ApplicabilityOther = null;
+        }
+
+        if (Tags is not null)
+        {
+            process.Tags = Tags
+                .Where(t => !string.IsNullOrWhiteSpace(t))
+                .Select(t => t.Trim())
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToList();
+        }
     }
 
     /// <summary>"2.1" or "v2.1" → "v2.1"; null when blank.</summary>
@@ -89,6 +139,24 @@ public sealed record ProcessMasterResponse(
     string? UpdatedBy,
     DateTime? UpdatedAt)
 {
+    public string Priority { get; init; } = "Medium";
+    public string Recurrence { get; init; } = ProcessMasterDefaults.NonRecurring;
+    public bool IsStageBased { get; init; }
+    public bool EnforceTaskCompletion { get; init; }
+    public bool AutoCreateJobOrder { get; init; }
+    public bool RequireMaterialIssue { get; init; }
+    public bool CaptureOutput { get; init; }
+    public bool RequireQc { get; init; }
+    public IReadOnlyList<string> Applicability { get; init; } = [];
+    public string? ApplicabilityOther { get; init; }
+    public IReadOnlyList<string> Tags { get; init; } = [];
+
+    /// <summary>Sum of the tasks over the process's stages (set by GET /{id}).</summary>
+    public int? TotalTasks { get; init; }
+
+    /// <summary>Highest approver level over the process's stages (set by GET /{id}).</summary>
+    public int? ApprovalLevels { get; init; }
+
     public static ProcessMasterResponse FromEntity(ProcessMasterEntity p) => new(
         p.Id,
         p.ProcessCode,
@@ -112,7 +180,20 @@ public sealed record ProcessMasterResponse(
         p.CreatedBy,
         p.CreatedAt,
         p.UpdatedBy,
-        p.UpdatedAt);
+        p.UpdatedAt)
+    {
+        Priority = p.Priority,
+        Recurrence = p.Recurrence,
+        IsStageBased = p.IsStageBased,
+        EnforceTaskCompletion = p.EnforceTaskCompletion,
+        AutoCreateJobOrder = p.AutoCreateJobOrder,
+        RequireMaterialIssue = p.RequireMaterialIssue,
+        CaptureOutput = p.CaptureOutput,
+        RequireQc = p.RequireQc,
+        Applicability = p.Applicability,
+        ApplicabilityOther = p.ApplicabilityOther,
+        Tags = p.Tags
+    };
 }
 
 public sealed record ProcessMasterPageResponse(IReadOnlyList<ProcessMasterResponse> Items, long TotalCount, int Page, int PageSize);

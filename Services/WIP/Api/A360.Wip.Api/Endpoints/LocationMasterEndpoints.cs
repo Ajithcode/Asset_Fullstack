@@ -61,6 +61,7 @@ public static class LocationMasterEndpoints
     private static async Task<IResult> GetLocationsAsync(
         ILocationMasterRepository repository,
         IJobOrderRepository jobOrders,
+        A360.Wip.Repository.Repositories.Operations.IWipStore<A360.Wip.Domain.Entities.ResourceMaster> resourceStore,
         ICurrentUserAccessor currentUser,
         CancellationToken cancellationToken,
         string? search = null,
@@ -78,7 +79,7 @@ public static class LocationMasterEndpoints
         page = page < 1 ? 1 : page;
         pageSize = pageSize is < 1 or > MaxPageSize ? DefaultPageSize : pageSize;
 
-        var tree = await LoadTreeAsync(repository, jobOrders, ClientOf(currentUser), cancellationToken);
+        var tree = await LoadTreeAsync(repository, jobOrders, ClientOf(currentUser), cancellationToken, resourceStore);
         var rows = Sort(Filter(tree, search, level, siteId ?? site, status, type, parentId), sortBy, IsDescending(sortDir));
 
         return Results.Ok(new LocationPageResponse(rows.Skip((page - 1) * pageSize).Take(pageSize).ToList(), rows.Count, page, pageSize));
@@ -132,6 +133,10 @@ public static class LocationMasterEndpoints
             DefaultTypes = LocationLevels.All.ToDictionary(l => l, LocationLevels.DefaultType),
             Departments = Merge(LocationDefaults.Departments, all.Select(l => l.Department)),
             DefaultDepartment = LocationDefaults.DefaultDepartment,
+            LayoutTypes = Merge(SaveLocationRequest.LayoutTypes, all.Select(l => l.LayoutType)),
+            Environments = Merge(SaveLocationRequest.Environments, all.Select(l => l.Environment)),
+            Criticalities = SaveLocationRequest.Criticalities,
+            OperationHours = Merge(SaveLocationRequest.OperationHourOptions, all.Select(l => l.OperationHours)),
             AllowedParentLevels = LocationLevels.All.ToDictionary(l => l, LocationLevels.AllowedParents),
             ParentsByLevel = LocationLevels.All
                 .Where(l => l != LocationLevels.Site)
@@ -181,13 +186,14 @@ public static class LocationMasterEndpoints
     private static async Task<IResult> GetTreeAsync(
         ILocationMasterRepository repository,
         IJobOrderRepository jobOrders,
+        A360.Wip.Repository.Repositories.Operations.IWipStore<A360.Wip.Domain.Entities.ResourceMaster> resourceStore,
         ICurrentUserAccessor currentUser,
         CancellationToken cancellationToken,
         string? site = null,
         string? siteId = null,
         string? status = null)
     {
-        var tree = await LoadTreeAsync(repository, jobOrders, ClientOf(currentUser), cancellationToken);
+        var tree = await LoadTreeAsync(repository, jobOrders, ClientOf(currentUser), cancellationToken, resourceStore);
         var statusFilter = LocationStatuses.Normalize(status);
         var siteKey = siteId ?? site;
 
@@ -206,6 +212,7 @@ public static class LocationMasterEndpoints
     private static async Task<IResult> ExportAsync(
         ILocationMasterRepository repository,
         IJobOrderRepository jobOrders,
+        A360.Wip.Repository.Repositories.Operations.IWipStore<A360.Wip.Domain.Entities.ResourceMaster> resourceStore,
         ICurrentUserAccessor currentUser,
         CancellationToken cancellationToken,
         string? search = null,
@@ -218,7 +225,7 @@ public static class LocationMasterEndpoints
         string? sortBy = null,
         string? sortDir = null)
     {
-        var tree = await LoadTreeAsync(repository, jobOrders, ClientOf(currentUser), cancellationToken);
+        var tree = await LoadTreeAsync(repository, jobOrders, ClientOf(currentUser), cancellationToken, resourceStore);
         var rows = Sort(Filter(tree, search, level, siteId ?? site, status, type, parentId), sortBy, IsDescending(sortDir));
         var csv = JobMasterEndpoints.Csv;
 
@@ -269,11 +276,12 @@ public static class LocationMasterEndpoints
         string id,
         ILocationMasterRepository repository,
         IJobOrderRepository jobOrders,
+        A360.Wip.Repository.Repositories.Operations.IWipStore<A360.Wip.Domain.Entities.ResourceMaster> resourceStore,
         ICurrentUserAccessor currentUser,
         IEventLogger eventLogger,
         CancellationToken cancellationToken)
     {
-        var (tree, location, error) = await LoadAsync(id, repository, jobOrders, currentUser, cancellationToken);
+        var (tree, location, error) = await LoadAsync(id, repository, jobOrders, resourceStore, currentUser, cancellationToken);
 
         if (location is null)
         {
@@ -289,10 +297,11 @@ public static class LocationMasterEndpoints
         string id,
         ILocationMasterRepository repository,
         IJobOrderRepository jobOrders,
+        A360.Wip.Repository.Repositories.Operations.IWipStore<A360.Wip.Domain.Entities.ResourceMaster> resourceStore,
         ICurrentUserAccessor currentUser,
         CancellationToken cancellationToken)
     {
-        var (tree, location, error) = await LoadAsync(id, repository, jobOrders, currentUser, cancellationToken);
+        var (tree, location, error) = await LoadAsync(id, repository, jobOrders, resourceStore, currentUser, cancellationToken);
 
         if (location is null)
         {
@@ -398,11 +407,12 @@ public static class LocationMasterEndpoints
         SaveLocationRequest request,
         ILocationMasterRepository repository,
         IJobOrderRepository jobOrders,
+        A360.Wip.Repository.Repositories.Operations.IWipStore<A360.Wip.Domain.Entities.ResourceMaster> resourceStore,
         ICurrentUserAccessor currentUser,
         IEventLogger eventLogger,
         CancellationToken cancellationToken)
     {
-        var (tree, location, error) = await LoadAsync(id, repository, jobOrders, currentUser, cancellationToken);
+        var (tree, location, error) = await LoadAsync(id, repository, jobOrders, resourceStore, currentUser, cancellationToken);
 
         if (location is null)
         {
@@ -508,6 +518,7 @@ public static class LocationMasterEndpoints
         UpdateLocationStatusRequest request,
         ILocationMasterRepository repository,
         IJobOrderRepository jobOrders,
+        A360.Wip.Repository.Repositories.Operations.IWipStore<A360.Wip.Domain.Entities.ResourceMaster> resourceStore,
         ICurrentUserAccessor currentUser,
         IEventLogger eventLogger,
         CancellationToken cancellationToken)
@@ -519,7 +530,7 @@ public static class LocationMasterEndpoints
             return Results.ValidationProblem(new Dictionary<string, string[]> { ["Status"] = ["Status must be Active or Inactive."] });
         }
 
-        var (tree, location, error) = await LoadAsync(id, repository, jobOrders, currentUser, cancellationToken);
+        var (tree, location, error) = await LoadAsync(id, repository, jobOrders, resourceStore, currentUser, cancellationToken);
 
         if (location is null)
         {
@@ -545,12 +556,13 @@ public static class LocationMasterEndpoints
         string id,
         ILocationMasterRepository repository,
         IJobOrderRepository jobOrders,
+        A360.Wip.Repository.Repositories.Operations.IWipStore<A360.Wip.Domain.Entities.ResourceMaster> resourceStore,
         ICurrentUserAccessor currentUser,
         IEventLogger eventLogger,
         CancellationToken cancellationToken,
         DuplicateLocationRequest? request = null)
     {
-        var (tree, source, error) = await LoadAsync(id, repository, jobOrders, currentUser, cancellationToken);
+        var (tree, source, error) = await LoadAsync(id, repository, jobOrders, resourceStore, currentUser, cancellationToken);
 
         if (source is null)
         {
@@ -618,11 +630,12 @@ public static class LocationMasterEndpoints
         string id,
         ILocationMasterRepository repository,
         IJobOrderRepository jobOrders,
+        A360.Wip.Repository.Repositories.Operations.IWipStore<A360.Wip.Domain.Entities.ResourceMaster> resourceStore,
         ICurrentUserAccessor currentUser,
         IEventLogger eventLogger,
         CancellationToken cancellationToken)
     {
-        var (tree, location, error) = await LoadAsync(id, repository, jobOrders, currentUser, cancellationToken);
+        var (tree, location, error) = await LoadAsync(id, repository, jobOrders, resourceStore, currentUser, cancellationToken);
 
         if (location is null)
         {
@@ -652,6 +665,7 @@ public static class LocationMasterEndpoints
         BulkDeleteLocationsRequest request,
         ILocationMasterRepository repository,
         IJobOrderRepository jobOrders,
+        A360.Wip.Repository.Repositories.Operations.IWipStore<A360.Wip.Domain.Entities.ResourceMaster> resourceStore,
         ICurrentUserAccessor currentUser,
         IEventLogger eventLogger,
         CancellationToken cancellationToken)
@@ -662,7 +676,7 @@ public static class LocationMasterEndpoints
         }
 
         var clientId = ClientOf(currentUser);
-        var tree = await LoadTreeAsync(repository, jobOrders, clientId, cancellationToken);
+        var tree = await LoadTreeAsync(repository, jobOrders, clientId, cancellationToken, resourceStore);
         var selected = request.Ids.Select(tree.Find).OfType<LocationMasterEntity>().DistinctBy(l => l.Id).ToList();
         var deletable = selected.Select(l => l.Id).ToHashSet();
         var kept = new Dictionary<string, string>();
@@ -715,18 +729,23 @@ public static class LocationMasterEndpoints
         ILocationMasterRepository repository,
         IJobOrderRepository? jobOrders,
         string? clientId,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        A360.Wip.Repository.Repositories.Operations.IWipStore<A360.Wip.Domain.Entities.ResourceMaster>? resourceStore = null)
     {
         var locations = await repository.GetAllForClientAsync(clientId, cancellationToken);
         var openJobs = jobOrders is null ? null : await jobOrders.CountOpenByLocationAsync(clientId, cancellationToken);
+        var resources = resourceStore is null ? null
+            : (await resourceStore.FindAsync(resourceStore.Scope(clientId), cancellationToken: cancellationToken))
+                .Select(r => (r.Id, r.LocationId ?? r.LocationName, r.UtilizationPercent)).ToList();
 
-        return new LocationTree(locations, openJobs);
+        return new LocationTree(locations, openJobs, resources);
     }
 
     private static async Task<(LocationTree? Tree, LocationMasterEntity? Location, IResult? Error)> LoadAsync(
         string id,
         ILocationMasterRepository repository,
         IJobOrderRepository jobOrders,
+        A360.Wip.Repository.Repositories.Operations.IWipStore<A360.Wip.Domain.Entities.ResourceMaster> resourceStore,
         ICurrentUserAccessor currentUser,
         CancellationToken cancellationToken)
     {
@@ -735,7 +754,7 @@ public static class LocationMasterEndpoints
             return (null, null, Results.BadRequest(new { message = "Invalid location id." }));
         }
 
-        var tree = await LoadTreeAsync(repository, jobOrders, ClientOf(currentUser), cancellationToken);
+        var tree = await LoadTreeAsync(repository, jobOrders, ClientOf(currentUser), cancellationToken, resourceStore);
         var location = tree.Find(id);
 
         return location is null ? (null, null, Results.NotFound()) : (tree, location, null);

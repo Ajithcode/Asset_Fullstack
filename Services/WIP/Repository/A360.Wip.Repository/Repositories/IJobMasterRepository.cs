@@ -18,7 +18,8 @@ public sealed record JobMasterSummary(long Total, long Active, long Draft, long 
 public sealed record JobMasterFilterOptions(
     IReadOnlyList<string> Categories,
     IReadOnlyList<string> OperationTypes,
-    IReadOnlyList<string> LinkedAssetTypes);
+    IReadOnlyList<string> LinkedAssetTypes,
+    IReadOnlyList<string>? Recurrences = null);
 
 public interface IJobMasterRepository : IMongoRepository<JobMasterEntity>
 {

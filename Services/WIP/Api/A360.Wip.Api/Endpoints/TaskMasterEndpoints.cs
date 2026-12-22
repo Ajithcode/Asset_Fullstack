@@ -100,7 +100,9 @@ public static class TaskMasterEndpoints
             options.LinkedAssetTypes,
             options.SkillRoles,
             Criticalities = TaskMasterDefaults.Criticalities,
-            Statuses = JobTemplateStatuses.All
+            Statuses = JobTemplateStatuses.All,
+            Frequencies = TaskMasterDefaults.Frequencies,
+            PpeOptions = TaskMasterDefaults.PpeOptions
         });
     }
 
@@ -360,6 +362,22 @@ public static class TaskMasterEndpoints
             Checklist = source.Checklist
                 .Select(c => new JobTemplateChecklistItem { Sequence = c.Sequence, Item = c.Item, ResponseType = c.ResponseType, IsMandatory = c.IsMandatory })
                 .ToList(),
+            Tags = [.. source.Tags],
+            Frequency = source.Frequency,
+            TeamSize = source.TeamSize,
+            RequiresDowntime = source.RequiresDowntime,
+            CaptureOutput = source.CaptureOutput,
+            RequirePhotoEvidence = source.RequirePhotoEvidence,
+            RequiresApproval = source.RequiresApproval,
+            PermitRequired = source.PermitRequired,
+            ReferenceDocument = source.ReferenceDocument,
+            WorkAid = source.WorkAid,
+            SlaTargetMinutes = source.SlaTargetMinutes,
+            Escalations = source.Escalations
+                .Select(e => new TaskEscalation { Level = e.Level, AfterMinutes = e.AfterMinutes, EscalateTo = e.EscalateTo, Text = e.Text })
+                .ToList(),
+            Instructions = [.. source.Instructions],
+            Ppe = [.. source.Ppe],
             Status = JobTemplateStatuses.Draft,
             ClientId = source.ClientId,
             TenantId = source.TenantId,

@@ -93,6 +93,22 @@ public sealed class ProcessStageRepository : MongoRepository<ProcessStageEntity>
     public async Task<int> CountByProcessAsync(string processMasterId, CancellationToken cancellationToken = default) =>
         (int)await Collection.CountDocumentsAsync(ProcessFilter(processMasterId), cancellationToken: cancellationToken);
 
+    public async Task<IReadOnlyList<string>> GetOwnerRolesAsync(string? clientId, CancellationToken cancellationToken = default)
+    {
+        var values = await (await Collection.DistinctAsync(
+                new ExpressionFieldDefinition<ProcessStageEntity, string?>(x => x.OwnerRole),
+                ClientFilter(clientId) & Filter.Eq(x => x.IsDeleted, false),
+                cancellationToken: cancellationToken))
+            .ToListAsync(cancellationToken);
+
+        return values
+            .Where(v => !string.IsNullOrWhiteSpace(v))
+            .Select(v => v!.Trim())
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .Order(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+    }
+
     public async Task<bool> StageNoExistsAsync(string processMasterId, string stageNo, string? excludeId, CancellationToken cancellationToken = default)
     {
         var filter = ProcessFilter(processMasterId)

@@ -75,6 +75,82 @@ public class ProductionRecord : BaseEntity
 
     [BsonElement("deleted_at")]
     public DateTime? DeletedAt { get; set; }
+
+    /// <summary>Who owns the run (defaults to the job order's assignee).</summary>
+    [BsonElement("owner")]
+    public string? Owner { get; set; }
+
+    /// <summary>Flagged At Risk from the status menu (At Risk is otherwise derived from yield); any other status clears it.</summary>
+    [BsonElement("at_risk_flag")]
+    public bool AtRiskFlag { get; set; }
+
+    [BsonElement("reject_log")]
+    public List<ProductionRejectEntry> RejectLog { get; set; } = [];
+
+    [BsonElement("attachments")]
+    public List<ProductionAttachment> Attachments { get; set; } = [];
+
+    [BsonElement("history")]
+    public List<ProductionHistoryEntry> History { get; set; } = [];
+}
+
+[BsonIgnoreExtraElements]
+public class ProductionRejectEntry
+{
+    [BsonElement("at")]
+    public DateTime At { get; set; }
+
+    [BsonElement("reason")]
+    public string Reason { get; set; } = null!;
+
+    [BsonElement("qty")]
+    public double Qty { get; set; }
+
+    [BsonElement("by")]
+    public string? By { get; set; }
+
+    /// <summary>True when good units were re-classified as rejects (actual unchanged); false when new rejected units were produced.</summary>
+    [BsonElement("from_good")]
+    public bool FromGood { get; set; }
+}
+
+/// <summary>A file on a run (stored by the Media service; only the metadata is kept here).</summary>
+[BsonIgnoreExtraElements]
+public class ProductionAttachment
+{
+    [BsonElement("id")]
+    public string Id { get; set; } = null!;
+
+    [BsonElement("file_name")]
+    public string FileName { get; set; } = null!;
+
+    [BsonElement("url")]
+    public string? Url { get; set; }
+
+    [BsonElement("size")]
+    public long? Size { get; set; }
+
+    [BsonElement("kind")]
+    public string? Kind { get; set; }
+
+    [BsonElement("uploaded_by")]
+    public string? UploadedBy { get; set; }
+
+    [BsonElement("uploaded_at")]
+    public DateTime UploadedAt { get; set; }
+}
+
+[BsonIgnoreExtraElements]
+public class ProductionHistoryEntry
+{
+    [BsonElement("at")]
+    public DateTime At { get; set; }
+
+    [BsonElement("by")]
+    public string? By { get; set; }
+
+    [BsonElement("text")]
+    public string Text { get; set; } = null!;
 }
 
 public static class ProductionStatuses

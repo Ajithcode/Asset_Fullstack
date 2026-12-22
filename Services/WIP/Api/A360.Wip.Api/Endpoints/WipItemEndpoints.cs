@@ -79,9 +79,11 @@ public static class WipItemEndpoints
     // ------------------------------------------------------------------ items
 
     private static async Task<IResult> ListAsync(
-        WipTrackingService tracking, ICurrentUserAccessor user, CancellationToken ct,
+        WipTrackingService tracking, IWipStore<JobStageInstance> stages, IWipStore<WorkCenter> centers, IWipStore<WipCarrierState> carrierStates,
+        ICurrentUserAccessor user, CancellationToken ct,
         string? search = null, string? status = null, string? quality = null, string? jobOrderId = null, string? carrierId = null,
-        string? stationId = null, string? batchNo = null, bool activeOnly = false, int page = 1, int pageSize = 20)
+        string? stationId = null, string? batchNo = null, bool activeOnly = false, int page = 1, int pageSize = 20, string? priority = null,
+        bool dwellExceededOnly = false)
     {
         page = Math.Max(1, page);
         pageSize = pageSize is < 1 or > 500 ? 20 : pageSize;
@@ -93,8 +95,12 @@ public static class WipItemEndpoints
         if (!string.IsNullOrWhiteSpace(search))
         {
             var rx = new BsonRegularExpression(Regex.Escape(search.Trim()), "i");
+            // A tracker id finds the items on that carrier.
+            var trackedCarriers = (await carrierStates.FindAsync(carrierStates.Scope(Client(user)) & carrierStates.Filter.Regex(x => x.TrackerId, rx), cancellationToken: ct))
+                .Select(c => c.CarrierId).ToList();
             filter &= f.Or(f.Regex(x => x.WipItemNo, rx), f.Regex(x => x.SerialNo, rx), f.Regex(x => x.Barcode, rx), f.Regex(x => x.RfidEpc, rx),
-                f.Regex(x => x.ItemCode, rx), f.Regex(x => x.BatchNo, rx), f.Regex(x => x.JobOrderNo, rx), f.Regex(x => x.CarrierId, rx), f.Regex(x => x.ExternalRef, rx));
+                f.Regex(x => x.ItemCode, rx), f.Regex(x => x.ItemDescription, rx), f.Regex(x => x.BatchNo, rx), f.Regex(x => x.JobOrderNo, rx),
+                f.Regex(x => x.CarrierId, rx), f.Regex(x => x.ExternalRef, rx), f.In(x => x.CarrierId, trackedCarriers));
         }
 
         if (WipItemStatuses.Normalize(status) is { } s) filter &= f.Eq(x => x.WipStatus, s);
@@ -104,17 +110,33 @@ public static class WipItemEndpoints
         if (!string.IsNullOrWhiteSpace(carrierId)) filter &= f.Eq(x => x.CarrierId, carrierId.Trim());
         if (!string.IsNullOrWhiteSpace(stationId)) filter &= f.Eq(x => x.CurrentStationId, stationId.Trim());
         if (!string.IsNullOrWhiteSpace(batchNo)) filter &= f.Eq(x => x.BatchNo, batchNo.Trim());
+        if (!string.IsNullOrWhiteSpace(priority) && !string.Equals(priority.Trim(), "All", StringComparison.OrdinalIgnoreCase))
+            filter &= f.Regex(x => x.Priority, new BsonRegularExpression($"^{Regex.Escape(priority.Trim())}$", "i"));
+
+        var now = DateTime.UtcNow;
+        var sort = Builders<WipItem>.Sort.Descending(x => x.LastSeenAt).Descending(x => x.CreatedAt);
+        if (dwellExceededOnly)
+        {
+            var candidates = await store.FindAsync(filter & f.In(x => x.WipStatus, WipItemStatuses.Active), sort, cancellationToken: ct);
+            var candidateLimits = await DwellLimitsAsync(candidates, stages, centers, Client(user), ct);
+            var over = candidates.Where(i => candidateLimits.TryGetValue(i.Id, out var m) && DwellOf(i, now) > m).ToList();
+            return Results.Ok(new { items = over.Skip((page - 1) * pageSize).Take(pageSize).Select(i => View(i, now, candidateLimits)), totalCount = (long)over.Count, page, pageSize });
+        }
 
         var total = await store.CountAsync(filter, ct);
-        var list = await store.FindAsync(filter, Builders<WipItem>.Sort.Descending(x => x.LastSeenAt).Descending(x => x.CreatedAt), (page - 1) * pageSize, pageSize, ct);
-        var now = DateTime.UtcNow;
+        var list = await store.FindAsync(filter, sort, (page - 1) * pageSize, pageSize, ct);
+        var limits = await DwellLimitsAsync(list, stages, centers, Client(user), ct);
 
-        return Results.Ok(new { items = list.Select(i => View(i, now)), totalCount = total, page, pageSize });
+        return Results.Ok(new { items = list.Select(i => View(i, now, limits)), totalCount = total, page, pageSize });
     }
 
-    private static async Task<IResult> SummaryAsync(WipTrackingService tracking, ICurrentUserAccessor user, CancellationToken ct)
+    private static async Task<IResult> SummaryAsync(WipTrackingService tracking, IWipStore<JobStageInstance> stages, IWipStore<WorkCenter> centers, ICurrentUserAccessor user,
+        CancellationToken ct)
     {
         var all = await tracking.Items.FindAsync(tracking.Items.Scope(Client(user)), cancellationToken: ct);
+        var activeItems = all.Where(i => WipItemStatuses.Active.Contains(i.WipStatus)).ToList();
+        var limits = await DwellLimitsAsync(activeItems, stages, centers, Client(user), ct);
+        var now = DateTime.UtcNow;
 
         return Results.Ok(new
         {
@@ -123,7 +145,10 @@ public static class WipItemEndpoints
             byStatus = WipItemStatuses.All.ToDictionary(s => s, s => all.Count(i => i.WipStatus == s)),
             byQuality = WipQualityStatuses.All.ToDictionary(s => s, s => all.Count(i => i.QualityStatus == s)),
             onCarriers = all.Count(i => i.CarrierId is not null && WipItemStatuses.Active.Contains(i.WipStatus)),
-            activeCarriers = all.Where(i => i.CarrierId is not null && WipItemStatuses.Active.Contains(i.WipStatus)).Select(i => i.CarrierId).Distinct().Count()
+            activeCarriers = all.Where(i => i.CarrierId is not null && WipItemStatuses.Active.Contains(i.WipStatus)).Select(i => i.CarrierId).Distinct().Count(),
+            dwellExceeded = activeItems.Count(i => limits.TryGetValue(i.Id, out var m) && DwellOf(i, now) > m),
+            qualityHold = all.Count(i => i.QualityStatus is WipQualityStatuses.Failed or WipQualityStatuses.Quarantine or WipQualityStatuses.Rework
+                && WipItemStatuses.Active.Contains(i.WipStatus))
         });
     }
 
@@ -423,7 +448,36 @@ public static class WipItemEndpoints
         return new { item = View(item, DateTime.UtcNow), activeLink = link, carrierLocation = carrier };
     }
 
-    internal static object View(WipItem i, DateTime now) => new
+    /// <summary>
+    /// Dwell limit per item: the current stage's MaxDwellMinutes, else the current station's (work-center station
+    /// settings). Items without either have no limit.
+    /// </summary>
+    internal static async Task<Dictionary<string, double>> DwellLimitsAsync(IReadOnlyCollection<WipItem> list, IWipStore<JobStageInstance> stages, IWipStore<WorkCenter> centers,
+        string? clientId, CancellationToken ct)
+    {
+        var limits = new Dictionary<string, double>();
+        if (list.Count == 0) return limits;
+        var jobIds = list.Select(i => i.JobOrderId).OfType<string>().Distinct().ToList();
+        var stageLimits = jobIds.Count == 0 ? new Dictionary<(string, int), double>()
+            : (await stages.FindAsync(stages.Scope(clientId) & stages.Filter.In(x => x.JobOrderId, jobIds), cancellationToken: ct))
+                .Where(s => s.Definition.MaxDwellMinutes is > 0)
+                .GroupBy(s => (s.JobOrderId, s.StageNo)).ToDictionary(g => g.Key, g => (double)g.First().Definition.MaxDwellMinutes!.Value);
+        var stationLimits = (await centers.FindAsync(centers.Scope(clientId), cancellationToken: ct)).SelectMany(c => c.Stations)
+            .Where(s => s.MaxDwellMinutes is > 0).GroupBy(s => s.StationCode, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(g => g.Key, g => (double)g.First().MaxDwellMinutes!.Value, StringComparer.OrdinalIgnoreCase);
+        foreach (var i in list)
+        {
+            if (i.JobOrderId is not null && i.CurrentStageNo is { } no && stageLimits.TryGetValue((i.JobOrderId, no), out var s)) limits[i.Id] = s;
+            else if (i.CurrentStationId is not null && stationLimits.TryGetValue(i.CurrentStationId, out var st)) limits[i.Id] = st;
+        }
+
+        return limits;
+    }
+
+    internal static double? DwellOf(WipItem i, DateTime now) =>
+        i.StageEntryAt is { } entry && WipItemStatuses.Active.Contains(i.WipStatus) ? Math.Round((now - entry).TotalMinutes, 1) : null;
+
+    internal static object View(WipItem i, DateTime now, IReadOnlyDictionary<string, double>? limits = null) => new
     {
         i.Id,
         i.WipItemNo,
@@ -459,7 +513,12 @@ public static class WipItemEndpoints
         i.ExternalSystem,
         i.ReworkCount,
         i.CompletedAt,
-        i.CreatedAt
+        i.CreatedAt,
+        maxDwellMinutes = limits is not null && limits.TryGetValue(i.Id, out var limit) ? limit : (double?)null,
+        dwellExceeded = limits is not null && limits.TryGetValue(i.Id, out var max) && DwellOf(i, now) > max,
+        i.QueuePosition,
+        i.Expedited,
+        i.IssueId
     };
 
     private static string DescribeError(IResult? error) => error switch

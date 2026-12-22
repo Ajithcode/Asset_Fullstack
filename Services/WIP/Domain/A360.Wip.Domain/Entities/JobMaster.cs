@@ -185,6 +185,19 @@ public static class JobTemplatePriorities
         All.FirstOrDefault(priority => string.Equals(priority, value?.Trim(), StringComparison.OrdinalIgnoreCase));
 }
 
+/// <summary>Dropdown values the Job Templates screen offers, merged with the values already in use.</summary>
+public static class JobMasterDefaults
+{
+    public static readonly string[] Categories = ["Production", "Logistics", "Quality", "Maintenance", "Service"];
+
+    public static readonly string[] OperationTypes = ["Setup", "Operation", "Changeover", "Material Handling", "Inspection"];
+
+    public static readonly string[] LinkedAssetTypes =
+        ["Production Line", "Production Machine", "Processing Machine", "Packaging Line", "Forklift / Trolley", "Any Asset"];
+
+    public static readonly string[] Recurrences = ["Non-Recurring", "Daily", "Weekly", "Monthly"];
+}
+
 public class JobTemplateTask
 {
     [BsonElement("sequence")]

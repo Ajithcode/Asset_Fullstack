@@ -27,7 +27,7 @@ public sealed class PermitMasterRepository : MongoRepository<PermitMasterEntity>
         CancellationToken cancellationToken = default)
     {
         return await Collection
-            .Find(Filter.Eq(x => x.AssetId, assetId) & NotDeleted)
+            .Find((Filter.Eq(x => x.AssetId, assetId) | Filter.ElemMatch(x => x.Assets, a => a.AssetId == assetId || a.Code == assetId)) & NotDeleted)
             .ToListAsync(cancellationToken);
     }
 
@@ -279,13 +279,25 @@ public sealed class PermitMasterRepository : MongoRepository<PermitMasterEntity>
             filters.Add(Filter.Eq(x => x.JobId, query.JobId.Trim()) | Filter.Regex(x => x.JobOrderNo, Exact(query.JobId)));
         }
 
-        if (includeStatus && PermitStatuses.Normalize(query.Status) is { } status)
+        if (query.From is { } from)
         {
-            filters.Add(StatusFilter(status, query.Now));
+            filters.Add(Filter.Gte(x => x.ValidFrom, from));
         }
-        else if (includeStatus && string.Equals(query.Status?.Trim(), "Expiring", StringComparison.OrdinalIgnoreCase))
+
+        if (query.To is { } to)
         {
-            filters.Add(StatusFilter(PermitStatuses.Active, query.Now) & Filter.Lte(x => x.ValidTo, query.Now.AddDays(7)));
+            filters.Add(to.TimeOfDay == TimeSpan.Zero ? Filter.Lt(x => x.ValidFrom, to.AddDays(1)) : Filter.Lte(x => x.ValidFrom, to));
+        }
+
+        if (includeStatus && !string.IsNullOrWhiteSpace(query.Status))
+        {
+            filters.Add(PermitStatuses.NormalizeFilter(query.Status) switch
+            {
+                PermitStatuses.Expiring => StatusFilter(PermitStatuses.Active, query.Now) & Filter.Lte(x => x.ValidTo, query.Now.AddDays(7)),
+                { } status => StatusFilter(status, query.Now),
+                // Not a known status: match nothing rather than ignore the filter.
+                null => Filter.In(x => x.Id, Array.Empty<string>())
+            });
         }
 
         return Filter.And(filters);

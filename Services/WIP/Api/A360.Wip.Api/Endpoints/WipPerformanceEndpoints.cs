@@ -18,7 +18,9 @@ public sealed record AllocationRequest(
     string? SubstituteForId,
     string? SubstitutionReason,
     string? ConflictOverrideReason,
-    string? Remarks);
+    string? Remarks,
+    string? TaskName = null,
+    double? AllocationPercent = null);
 
 public sealed record AllocationActualRequest(DateTime? ActualStart, DateTime? ActualEnd, double? ProductiveHours, double? IdleHours, string? Remarks);
 
@@ -41,7 +43,9 @@ public sealed record CreateIssueRequest(
     List<string>? EvidenceUrls,
     int? ResolutionSlaMinutes,
     string? MaintenanceWorkOrderId,
-    string? InspectionFindingId);
+    string? InspectionFindingId,
+    string? WipItemId = null,
+    string? CarrierId = null);
 
 public sealed record ResolveIssueRequest(string? RootCauseCategory, string? RootCause, string? CorrectiveAction, string? Remarks, string? VerifiedBy);
 
@@ -234,6 +238,8 @@ public static class WipPerformanceEndpoints
             JobOrderId = order.Id,
             JobOrderNo = order.JobOrderNo,
             StageNo = request.StageNo,
+            TaskName = OperationText.Clean(request.TaskName),
+            AllocationPercent = Math.Clamp(request.AllocationPercent ?? 100, 1, 100),
             PlannedStart = request.PlannedStart!.Value,
             PlannedEnd = request.PlannedEnd!.Value,
             HourlyCost = resource.CostPerHour,
@@ -305,7 +311,7 @@ public static class WipPerformanceEndpoints
 
     /// <summary>Utilization = productive hours ÷ available hours × 100 per resource over a window (available = hours/day × days, default 8 h).</summary>
     private static async Task<IResult> UtilizationAsync(
-        IWipStore<ResourceAllocation> store, IWipStore<ResourceMaster> resources, ICurrentUserAccessor user, CancellationToken ct, DateTime? from = null, DateTime? to = null)
+        IWipStore<ResourceAllocation> store, IWipStore<ResourceMaster> resources, ICurrentUserAccessor user, CancellationToken ct, DateTime? from = null, DateTime? to = null, string? resourceId = null)
     {
         var clientId = user.GetCurrentUser()?.ClientId;
         var end = to ?? DateTime.UtcNow;
@@ -313,7 +319,8 @@ public static class WipPerformanceEndpoints
         if (end <= start) return Results.ValidationProblem(new Dictionary<string, string[]> { ["to"] = ["'to' must be after 'from'."] });
 
         var days = Math.Max(1, (end - start).TotalDays);
-        var allResources = await resources.FindAsync(resources.Scope(clientId), cancellationToken: ct);
+        var allResources = (await resources.FindAsync(resources.Scope(clientId), cancellationToken: ct))
+            .Where(r => string.IsNullOrWhiteSpace(resourceId) || r.Id == resourceId || string.Equals(r.ResourceId, resourceId, StringComparison.OrdinalIgnoreCase)).ToList();
         var allocations = await store.FindAsync(store.Scope(clientId) & store.Filter.Ne(x => x.Status, AllocationStatuses.Cancelled)
             & store.Filter.Lt(x => x.PlannedStart, end) & store.Filter.Gt(x => x.PlannedEnd, start), cancellationToken: ct);
 
@@ -341,12 +348,13 @@ public static class WipPerformanceEndpoints
                 idleHours = Math.Round(idle, 1),
                 plannedUtilization = available > 0 ? Math.Round(100 * planned / available, 1) : (double?)null,
                 utilization = available > 0 ? Math.Round(100 * Math.Max(0, productive) / available, 1) : (double?)null,
+                efficiency = planned > 0 ? Math.Round(100 * Math.Max(0, productive) / planned, 1) : (double?)null,
                 cost = Math.Round(mine.Sum(a => (a.HourlyCost ?? 0) * (a.ProductiveHours ?? 0)), 2),
                 allocations = mine.Count
             };
         }).OrderByDescending(r => r.utilization).ToList();
 
-        return Results.Ok(new { from = start, to = end, formula = "Productive hours ÷ Available hours × 100", resources = rows });
+        return Results.Ok(new { from = start, to = end, formula = "Productive hours ÷ Available hours × 100", efficiencyFormula = "Productive hours ÷ Planned hours × 100", resources = rows });
     }
 
     // ------------------------------------------------------------------ output
@@ -507,8 +515,23 @@ public static class WipPerformanceEndpoints
         });
     }
 
-    private static async Task<IResult> CreateIssueAsync(CreateIssueRequest request, IssueService service, IJobOrderRepository orders, ICurrentUserAccessor user, CancellationToken ct)
+    private static async Task<IResult> CreateIssueAsync(CreateIssueRequest request, IssueService service, IJobOrderRepository orders, IWipStore<WipItem> wipItems,
+        ICurrentUserAccessor user, CancellationToken ct)
     {
+        WipItem? wipItem = null;
+        if (OperationText.Clean(request.WipItemId) is { } wipKey)
+        {
+            var f = wipItems.Filter;
+            wipItem = await wipItems.FirstOrDefaultAsync(wipItems.Scope(user.GetCurrentUser()?.ClientId)
+                & (MongoDB.Bson.ObjectId.TryParse(wipKey, out _) ? f.Eq(x => x.Id, wipKey) : f.Eq(x => x.WipItemNo, wipKey)), cancellationToken: ct);
+            if (wipItem is null) return Results.NotFound(new { message = $"WIP item {wipKey} not found." });
+            request = request with
+            {
+                JobOrderId = request.JobOrderId ?? wipItem.JobOrderId, StageNo = request.StageNo ?? wipItem.CurrentStageNo,
+                StationId = request.StationId ?? wipItem.CurrentStationId, CarrierId = request.CarrierId ?? wipItem.CarrierId
+            };
+        }
+
         if (OperationText.Clean(request.Title) is not { } title) return Results.ValidationProblem(new Dictionary<string, string[]> { ["Title"] = ["Title is required."] });
 
         JobOrder? order = null;
@@ -523,11 +546,18 @@ public static class WipPerformanceEndpoints
             request.Priority, "Manual", null, request.StageNo, request.StationId, request.LocationId, request.AssetId, request.EstimatedDelayMinutes, request.StartsDelay ?? false,
             request.AssignedOwner, request.MaterialShortageItem, request.AffectedQuantity, request.EvidenceUrls, null, request.ResolutionSlaMinutes), JobExecutionEndpoints.Ctx(user), ct);
 
-        if (request.MaintenanceWorkOrderId is not null || request.InspectionFindingId is not null)
+        if (request.MaintenanceWorkOrderId is not null || request.InspectionFindingId is not null || wipItem is not null || request.CarrierId is not null)
         {
             issue.MaintenanceWorkOrderId = OperationText.Clean(request.MaintenanceWorkOrderId);
             issue.InspectionFindingId = OperationText.Clean(request.InspectionFindingId);
+            issue.WipItemId = wipItem?.Id;
+            issue.CarrierId = OperationText.Clean(request.CarrierId);
             await service.Issues.UpdateAsync(issue.Id, issue, ct);
+        }
+
+        if (wipItem is not null)
+        {
+            await wipItems.UpdateManyAsync(wipItems.Filter.Eq(x => x.Id, wipItem.Id), MongoDB.Driver.Builders<WipItem>.Update.Set(x => x.IssueId, issue.Id), ct);
         }
 
         return Results.Created($"/api/wip-issues/{issue.Id}", issue);
@@ -584,13 +614,14 @@ public static class WipPerformanceEndpoints
     /// </summary>
     private static async Task<IResult> ProgressFeedAsync(
         IWipStore<JobExecutionEvent> events, IJobOrderRepository orders, ICurrentUserAccessor user, CancellationToken ct,
-        string? jobOrderId = null, string? eventType = null, string? source = null, DateTime? from = null, DateTime? to = null, int page = 1, int pageSize = 50)
+        string? jobOrderId = null, string? eventType = null, string? source = null, DateTime? from = null, DateTime? to = null, int page = 1, int pageSize = 50, string? stationId = null)
     {
         var f = events.Filter;
         var filter = events.Scope(user.GetCurrentUser()?.ClientId);
         if (!string.IsNullOrWhiteSpace(jobOrderId)) filter &= f.Eq(x => x.JobOrderId, jobOrderId.Trim());
         if (!string.IsNullOrWhiteSpace(eventType)) filter &= f.Eq(x => x.EventType, eventType.Trim());
         if (!string.IsNullOrWhiteSpace(source)) filter &= f.Eq(x => x.Source, EventSources.Normalize(source));
+        if (!string.IsNullOrWhiteSpace(stationId)) filter &= f.Eq(x => x.StationId, stationId.Trim());
         if (from is { } a) filter &= f.Gte(x => x.EventTime, a);
         if (to is { } b) filter &= f.Lt(x => x.EventTime, b);
 

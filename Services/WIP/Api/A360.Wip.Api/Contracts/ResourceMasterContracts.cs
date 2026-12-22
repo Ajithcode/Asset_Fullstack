@@ -37,10 +37,33 @@ public sealed record SaveResourceMasterRequest(
     string? Status,
     string? ClientId,
     string? TenantId,
-    string? UserName)
+    string? UserName,
+    string? ReportingToId = null,
+    string? ReportingToName = null,
+    string? CostType = null,
+    double? OvertimeRate = null,
+    string? CostCenter = null,
+    List<ResourceCertificationInput>? Certifications = null)
 {
     public void ApplyTo(ResourceMasterEntity resource)
     {
+        if (ReportingToId is not null) resource.ReportingToId = Clean(ReportingToId);
+        if (ReportingToName is not null) resource.ReportingToName = Clean(ReportingToName);
+        if (CostType is not null)
+            resource.CostType = ResourceCertification.CostTypes.FirstOrDefault(c => string.Equals(c, CostType.Trim(), StringComparison.OrdinalIgnoreCase)) ?? Clean(CostType);
+        if (OvertimeRate is not null) resource.OvertimeRate = OvertimeRate;
+        if (CostCenter is not null) resource.CostCenter = Clean(CostCenter);
+        if (Certifications is not null)
+        {
+            resource.Certifications = Certifications.Where(c => !string.IsNullOrWhiteSpace(c.Name))
+                .Select(c => new ResourceCertification
+                {
+                    Name = c.Name!.Trim(), Number = Clean(c.Number),
+                    ValidUntil = c.ValidUntil is { } v ? DateTime.SpecifyKind(v, v.Kind == DateTimeKind.Unspecified ? DateTimeKind.Utc : v.Kind).ToUniversalTime() : null
+                }).ToList();
+            resource.CertificationExpiry = resource.Certifications.Select(c => c.ValidUntil).Where(v => v is not null).Min();
+        }
+
         if (ResourceName is not null) resource.ResourceName = ResourceName.Trim();
         resource.ResourceType = ResourceTypes.Normalize(ResourceType) ?? resource.ResourceType ?? ResourceTypes.Person;
         if (Category is not null) resource.Category = Clean(Category);
@@ -66,6 +89,10 @@ public sealed record SaveResourceMasterRequest(
 
     private static string? Clean(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
 }
+
+public sealed record ResourceCertificationInput(string? Name, string? Number, DateTime? ValidUntil);
+
+public sealed record ResourceCertificationResponse(string Name, string? Number, DateTime? ValidUntil, string Status);
 
 public sealed record UpdateResourceStatusRequest(string? Status, string? UserName);
 
@@ -104,7 +131,13 @@ public sealed record ResourceMasterResponse(
     string? CreatedBy,
     DateTime? CreatedAt,
     string? UpdatedBy,
-    DateTime? UpdatedAt)
+    DateTime? UpdatedAt,
+    string? ReportingToId = null,
+    string? ReportingToName = null,
+    string? CostType = null,
+    double? OvertimeRate = null,
+    string? CostCenter = null,
+    IReadOnlyList<ResourceCertificationResponse>? Certifications = null)
 {
     public static ResourceMasterResponse FromEntity(ResourceMasterEntity r) => new(
         r.Id,
@@ -136,7 +169,13 @@ public sealed record ResourceMasterResponse(
         r.CreatedBy,
         r.CreatedAt,
         r.UpdatedBy,
-        r.UpdatedAt);
+        r.UpdatedAt,
+        r.ReportingToId,
+        r.ReportingToName,
+        r.CostType,
+        r.OvertimeRate,
+        r.CostCenter,
+        r.Certifications.Select(c => new ResourceCertificationResponse(c.Name, c.Number, c.ValidUntil, c.StatusAt(DateTime.UtcNow))).ToList());
 }
 
 public sealed record ResourceMasterPageResponse(IReadOnlyList<ResourceMasterResponse> Items, long TotalCount, int Page, int PageSize);

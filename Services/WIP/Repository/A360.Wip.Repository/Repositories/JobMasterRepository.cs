@@ -72,23 +72,28 @@ public sealed class JobMasterRepository : MongoRepository<JobMasterEntity>,
     {
         var filter = BuildFilter(new JobMasterQuery(clientId, null, null, null, null, null, null));
 
-        async Task<IReadOnlyList<string>> DistinctOf(FieldDefinition<JobMasterEntity, string?> field)
+        // Screen defaults first (in the screen's order), then any other value already in use.
+        async Task<IReadOnlyList<string>> DistinctOf(FieldDefinition<JobMasterEntity, string?> field, IEnumerable<string> defaults)
         {
             var values = await (await Collection.DistinctAsync(field, filter, cancellationToken: cancellationToken))
                 .ToListAsync(cancellationToken);
 
-            return values
+            var inUse = values
                 .Where(v => !string.IsNullOrWhiteSpace(v))
                 .Select(v => v!.Trim())
+                .Order(StringComparer.OrdinalIgnoreCase);
+
+            return defaults
+                .Concat(inUse)
                 .Distinct(StringComparer.OrdinalIgnoreCase)
-                .Order(StringComparer.OrdinalIgnoreCase)
                 .ToList();
         }
 
         return new JobMasterFilterOptions(
-            await DistinctOf(new ExpressionFieldDefinition<JobMasterEntity, string?>(x => x.Category)),
-            await DistinctOf(new ExpressionFieldDefinition<JobMasterEntity, string?>(x => x.OperationType)),
-            await DistinctOf(new ExpressionFieldDefinition<JobMasterEntity, string?>(x => x.LinkedAssetType)));
+            await DistinctOf(new ExpressionFieldDefinition<JobMasterEntity, string?>(x => x.Category), JobMasterDefaults.Categories),
+            await DistinctOf(new ExpressionFieldDefinition<JobMasterEntity, string?>(x => x.OperationType), JobMasterDefaults.OperationTypes),
+            await DistinctOf(new ExpressionFieldDefinition<JobMasterEntity, string?>(x => x.LinkedAssetType), JobMasterDefaults.LinkedAssetTypes),
+            await DistinctOf(new ExpressionFieldDefinition<JobMasterEntity, string?>(x => x.Recurrence), JobMasterDefaults.Recurrences));
     }
 
     public async Task<bool> CodeExistsAsync(

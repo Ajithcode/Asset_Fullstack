@@ -45,6 +45,7 @@ public static class SlaMasterEndpoints
         group.MapGet("/asset/{assetId}", GetByAssetIdAsync).WithName("GetSlaMastersByAssetId");
         group.MapGet("/{id}", GetSlaByIdAsync).WithName("GetSlaMasterById");
         group.MapGet("/{id}/performance", GetPerformanceAsync).WithName("GetSlaMasterPerformance");
+        group.MapGet("/{id}/history", GetHistoryAsync).WithName("GetSlaMasterHistory");
 
         group.MapPost("", CreateSlaAsync).WithName("CreateSlaMaster");
         group.MapPut("/{id}", UpdateSlaAsync).WithName("UpdateSlaMaster");
@@ -85,9 +86,10 @@ public static class SlaMasterEndpoints
         pageSize = pageSize is < 1 or > MaxPageSize ? DefaultPageSize : pageSize;
 
         var context = await LoadAsync(repository, templates, jobOrders, ClientOf(currentUser), cancellationToken);
-        var rows = Sort(Filter(context, search, slaType, applicableTo ?? assetType, department, priority, status), sortBy, IsDescending(sortDir));
+        var rows = Sort(Filter(context, search, slaType, applicableTo, department, priority, status, assetType), sortBy, IsDescending(sortDir));
 
-        return Results.Ok(new SlaPageResponse(rows.Skip((page - 1) * pageSize).Take(pageSize).ToList(), rows.Count, page, pageSize));
+        // History is on GET /{id} and /{id}/history, not in the grid.
+        return Results.Ok(new SlaPageResponse(rows.Skip((page - 1) * pageSize).Take(pageSize).Select(r => r with { History = null }).ToList(), rows.Count, page, pageSize));
     }
 
     /// <summary>
@@ -107,7 +109,7 @@ public static class SlaMasterEndpoints
         string? department = null)
     {
         var context = await LoadAsync(repository, templates, jobOrders, ClientOf(currentUser), cancellationToken);
-        var rows = Filter(context, search, slaType, applicableTo ?? assetType, department, null, null);
+        var rows = Filter(context, search, slaType, applicableTo, department, null, null, assetType);
         var active = rows.Where(r => r.Status == SlaStatuses.Active).ToList();
         var measured = active.Sum(r => r.MeasuredMtd);
         var met = active.Sum(r => r.MetMtd);
@@ -120,7 +122,8 @@ public static class SlaMasterEndpoints
             rows.LongCount(r => r.IsExpiring),
             rows.Sum(r => (long)r.BreachedMtd),
             measured == 0 ? null : Math.Round(100.0 * met / measured, 1),
-            measured));
+            measured,
+            rows.LongCount(r => r.BreachedMtd > 0)));
     }
 
     private static async Task<IResult> GetFilterOptionsAsync(
@@ -134,7 +137,15 @@ public static class SlaMasterEndpoints
         {
             SlaTypes = Merge(SlaDefaults.Types, slas.Select(s => s.SlaType)),
             ApplicableTo = Merge(SlaDefaults.ApplicableTo, slas.Select(s => s.ApplicableTo)),
-            Departments = Merge(SlaDefaults.Departments, slas.Select(s => s.Department)),
+            Departments = Merge(SlaDefaults.Departments, slas.Select(s => s.Department).Concat(slas.SelectMany(s => s.Departments))),
+            AssetTypes = Merge(SlaDefaults.AssetTypes, slas.SelectMany(s => s.AssetTypes)),
+            Locations = Merge([], slas.SelectMany(s => s.Locations)),
+            ServiceCategories = Merge(SlaDefaults.ServiceCategories, slas.Select(s => s.ServiceCategory)),
+            ApplicableFor = Merge(SlaDefaults.ApplicableFor, slas.SelectMany(s => s.ApplicableFor)),
+            RuleStages = SlaRuleStages.All,
+            MeasureFrom = SlaRuleStages.MeasureFrom,
+            BusinessHours = SlaRuleStages.BusinessHours,
+            EscalateTo = Merge(SlaDefaults.EscalateTo, slas.SelectMany(s => s.Escalations).Select(e => e.EscalateTo)),
             Priorities = SlaDefaults.Priorities,
             Statuses = SlaStatuses.All,
             WorkTypes = Merge(["Corrective", "Preventive", "Predictive", "Inspection", "Breakdown"], slas.Select(s => s.WorkType)),
@@ -180,7 +191,7 @@ public static class SlaMasterEndpoints
         string? sortDir = null)
     {
         var context = await LoadAsync(repository, templates, jobOrders, ClientOf(currentUser), cancellationToken);
-        var rows = Sort(Filter(context, search, slaType, applicableTo ?? assetType, department, priority, status), sortBy, IsDescending(sortDir));
+        var rows = Sort(Filter(context, search, slaType, applicableTo, department, priority, status, assetType), sortBy, IsDescending(sortDir));
         var csv = JobMasterEndpoints.Csv;
 
         var text = new StringBuilder();
@@ -266,9 +277,33 @@ public static class SlaMasterEndpoints
             performance.Met,
             performance.Breached,
             ComplianceMtd = performance.CompliancePercent,
+            performance.AvgResponseMinutes,
+            performance.AvgResolutionMinutes,
             LinkedTemplates = context.LinkedTemplates.GetValueOrDefault(sla.Id),
             performance.Orders
         });
+    }
+
+    /// <summary>Activity &amp; history of an SLA, newest first.</summary>
+    private static async Task<IResult> GetHistoryAsync(
+        string id,
+        ISlaMasterRepository repository,
+        ICurrentUserAccessor currentUser,
+        CancellationToken cancellationToken)
+    {
+        if (!MongoObjectId.IsValid(id))
+        {
+            return Results.BadRequest(new { message = "Invalid SLA id." });
+        }
+
+        var sla = await repository.GetByIdAsync(id, cancellationToken);
+
+        if (sla is null || !Visible(sla, currentUser))
+        {
+            return Results.NotFound();
+        }
+
+        return Results.Ok(new { SlaId = sla.Id, SlaCode = sla.SlaId, History = sla.History.OrderByDescending(h => h.At).ToList() });
     }
 
     // ------------------------------------------------------------------ commands
@@ -333,6 +368,7 @@ public static class SlaMasterEndpoints
             return dateError;
         }
 
+        Record(sla, sla.CreatedBy, "Created");
         sla = await repository.CreateAsync(sla, cancellationToken);
 
         await eventLogger.LogAsync(EntityName, sla.Id, sla.SlaId, EventAction.Created, cancellationToken);
@@ -394,6 +430,7 @@ public static class SlaMasterEndpoints
 
         sla.UpdatedBy = currentUser.GetCurrentUser()?.UserName ?? request.UserName;
         sla.UpdatedAt = DateTime.UtcNow;
+        Record(sla, sla.UpdatedBy, "Updated");
 
         if (!await repository.UpdateAsync(sla.Id, sla, cancellationToken))
         {
@@ -428,9 +465,11 @@ public static class SlaMasterEndpoints
             return error!;
         }
 
+        var previous = SlaStatuses.Effective(sla, DateTime.UtcNow);
         sla.Status = status;
         sla.UpdatedBy = currentUser.GetCurrentUser()?.UserName ?? request.UserName;
         sla.UpdatedAt = DateTime.UtcNow;
+        Record(sla, sla.UpdatedBy, $"Status changed from {previous} to {status}");
 
         if (!await repository.UpdateAsync(sla.Id, sla, cancellationToken))
         {
@@ -493,6 +532,13 @@ public static class SlaMasterEndpoints
             EscalationLevel1 = source.EscalationLevel1,
             EscalationLevel2 = source.EscalationLevel2,
             EscalationLevel3 = source.EscalationLevel3,
+            AssetTypes = [.. source.AssetTypes],
+            Departments = [.. source.Departments],
+            Locations = [.. source.Locations],
+            ServiceCategory = source.ServiceCategory,
+            ApplicableFor = [.. source.ApplicableFor],
+            Rules = source.Rules.Select(r => new SlaRule { Stage = r.Stage, TargetMinutes = r.TargetMinutes, MeasureFrom = r.MeasureFrom, BusinessHours = r.BusinessHours }).ToList(),
+            Escalations = source.Escalations.Select(e => new SlaEscalation { Level = e.Level, AfterMinutes = e.AfterMinutes, EscalateTo = e.EscalateTo, Email = e.Email, Push = e.Push }).ToList(),
             Status = SlaStatuses.Active,
             ClientId = source.ClientId,
             TenantId = source.TenantId,
@@ -501,6 +547,8 @@ public static class SlaMasterEndpoints
             IsDeleted = false
         };
 
+        SlaSync.Apply(copy, rulesSent: false, escalationsSent: false);
+        Record(copy, copy.CreatedBy, $"Created as a copy of {source.SlaId}");
         copy = await repository.CreateAsync(copy, cancellationToken);
 
         await eventLogger.LogAsync(EntityName, copy.Id, copy.SlaId, EventAction.Created, cancellationToken);
@@ -588,6 +636,9 @@ public static class SlaMasterEndpoints
 
     private static string? ClientOf(ICurrentUserAccessor currentUser) => currentUser.GetCurrentUser()?.ClientId;
 
+    private static void Record(SlaMasterEntity sla, string? by, string action) =>
+        sla.History.Add(new SlaHistoryEntry { At = DateTime.UtcNow, By = by, Action = action });
+
     private static bool Visible(SlaMasterEntity s, ICurrentUserAccessor currentUser)
     {
         var clientId = ClientOf(currentUser);
@@ -657,7 +708,8 @@ public static class SlaMasterEndpoints
         string? applicableTo,
         string? department,
         string? priority,
-        string? status)
+        string? status,
+        string? assetType = null)
     {
         static bool Same(string? a, string? b) => string.Equals(a?.Trim(), b?.Trim(), StringComparison.OrdinalIgnoreCase);
 
@@ -675,7 +727,13 @@ public static class SlaMasterEndpoints
 
         if (!string.IsNullOrWhiteSpace(department))
         {
-            rows = rows.Where(r => Same(r.Department, department));
+            rows = rows.Where(r => Same(r.Department, department) || r.Departments?.Any(d => Same(d, department)) == true);
+        }
+
+        // Asset Type: one of the SLA's asset types (older SLAs: their Applicable To).
+        if (!string.IsNullOrWhiteSpace(assetType))
+        {
+            rows = rows.Where(r => r.AssetTypes?.Any(t => Same(t, assetType)) == true || Same(r.ApplicableTo, assetType));
         }
 
         if (!string.IsNullOrWhiteSpace(priority))
@@ -696,7 +754,7 @@ public static class SlaMasterEndpoints
             bool Has(string? value) => value?.Contains(text, StringComparison.OrdinalIgnoreCase) == true;
 
             rows = rows.Where(r => Has(r.SlaCode) || Has(r.SlaName) || Has(r.SlaType) || Has(r.ApplicableTo)
-                || Has(r.Department) || Has(r.WorkType) || Has(r.Description));
+                || Has(r.Department) || Has(r.WorkType) || Has(r.Description) || Has(r.ServiceCategory));
         }
 
         return rows.ToList();

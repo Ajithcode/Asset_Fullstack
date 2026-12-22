@@ -49,6 +49,45 @@ public class ProcessMaster : BaseEntity
     [BsonElement("description")]
     public string? Description { get; set; }
 
+    // ---- Planning & behaviour (Process Master form) ----
+
+    /// <summary>Low, Medium, High or Critical.</summary>
+    [BsonElement("priority")]
+    public string Priority { get; set; } = "Medium";
+
+    /// <summary>Non-Recurring, Daily, Weekly, Monthly or Yearly.</summary>
+    [BsonElement("recurrence")]
+    public string Recurrence { get; set; } = ProcessMasterDefaults.NonRecurring;
+
+    [BsonElement("is_stage_based")]
+    public bool IsStageBased { get; set; } = true;
+
+    [BsonElement("enforce_task_completion")]
+    public bool EnforceTaskCompletion { get; set; } = true;
+
+    [BsonElement("auto_create_job_order")]
+    public bool AutoCreateJobOrder { get; set; }
+
+    [BsonElement("require_material_issue")]
+    public bool RequireMaterialIssue { get; set; }
+
+    [BsonElement("capture_output")]
+    public bool CaptureOutput { get; set; } = true;
+
+    [BsonElement("require_qc")]
+    public bool RequireQc { get; set; }
+
+    /// <summary>Where the process applies: Manufacturing, Assembly, Testing, Packaging, Other.</summary>
+    [BsonElement("applicability")]
+    public List<string> Applicability { get; set; } = [];
+
+    /// <summary>Free text when Applicability includes Other.</summary>
+    [BsonElement("applicability_other")]
+    public string? ApplicabilityOther { get; set; }
+
+    [BsonElement("tags")]
+    public List<string> Tags { get; set; } = [];
+
     [BsonElement("deleted_at")]
     public DateTime? DeletedAt { get; set; }
 }
@@ -61,4 +100,26 @@ public static class ProcessMasterDefaults
     public static readonly string[] Categories = ["Infrastructure", "Maintenance", "Production", "Quality", "Lifecycle"];
 
     public static readonly string[] OperationTypes = ["Setup", "Maintenance", "Operation", "Inspection", "Disposal"];
+
+    public static readonly string[] LinkedAssetTypes = [AnyAsset, "Equipment", "System", "Device", "Line"];
+
+    public const string NonRecurring = "Non-Recurring";
+
+    public static readonly string[] Recurrences = [NonRecurring, "Daily", "Weekly", "Monthly", "Yearly"];
+
+    public static readonly string[] Applicability = ["Manufacturing", "Assembly", "Testing", "Packaging", "Other"];
+
+    public static string? NormalizeRecurrence(string? value)
+    {
+        var text = value?.Trim();
+        if (string.Equals(text, "None", StringComparison.OrdinalIgnoreCase) || string.Equals(text?.Replace(" ", "-"), NonRecurring, StringComparison.OrdinalIgnoreCase))
+        {
+            return NonRecurring;
+        }
+
+        return Recurrences.FirstOrDefault(r => string.Equals(r, text, StringComparison.OrdinalIgnoreCase));
+    }
+
+    public static string? NormalizeApplicability(string? value) =>
+        Applicability.FirstOrDefault(a => string.Equals(a, value?.Trim(), StringComparison.OrdinalIgnoreCase));
 }

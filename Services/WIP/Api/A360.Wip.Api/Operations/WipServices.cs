@@ -8,7 +8,8 @@ namespace A360.Wip.Api.Operations;
 // Inventory integration
 // ============================================================================================
 
-public sealed record InventoryPostingResult(string Status, string? TransactionId, string? Message);
+/// <summary>BalanceAfter: the stock left after the posting, when Inventory reports it.</summary>
+public sealed record InventoryPostingResult(string Status, string? TransactionId, string? Message, double? BalanceAfter = null);
 
 /// <summary>
 /// Inventory owns the stock ledger. WIP sends reservation / consumption / return requests through this port.
@@ -48,6 +49,9 @@ public sealed record DeviceCommandResult(bool Accepted, string Status, string? M
 public interface IDeviceCommandGateway
 {
     Task<DeviceCommandResult> BlinkAsync(string trackerOrAssetId, int seconds, CancellationToken ct);
+
+    /// <summary>Ask the nearest RFID reader / gateway to read the tracker now and report its location.</summary>
+    Task<DeviceCommandResult> RequestReadAsync(string trackerOrAssetId, CancellationToken ct);
 }
 
 public sealed class UnsupportedDeviceCommandGateway : IDeviceCommandGateway
@@ -55,6 +59,10 @@ public sealed class UnsupportedDeviceCommandGateway : IDeviceCommandGateway
     public Task<DeviceCommandResult> BlinkAsync(string trackerOrAssetId, int seconds, CancellationToken ct) =>
         Task.FromResult(new DeviceCommandResult(false, "NotSupported",
             "IoT & Tracking does not expose a device command service yet; the blink request was not sent."));
+
+    public Task<DeviceCommandResult> RequestReadAsync(string trackerOrAssetId, CancellationToken ct) =>
+        Task.FromResult(new DeviceCommandResult(false, "NotSupported",
+            "IoT & Tracking does not expose a device command service yet; the RFID read request was not sent."));
 }
 
 // ============================================================================================
@@ -79,7 +87,8 @@ public sealed record ConsumeMaterialCommand(
     string? SubstitutionFor,
     string? SubstitutionReason,
     string? WipItemId,
-    string? Remarks);
+    string? Remarks,
+    double? PlannedQuantity = null);
 
 /// <summary>
 /// Records actual material use against a job / stage and hands the posting to Inventory. If stock was already
@@ -91,13 +100,52 @@ public sealed class MaterialService
     private readonly IInventoryGateway _inventory;
     private readonly JobExecutionService _engine;
     private readonly WipTrackingService _tracking;
+    private readonly IWipStore<JobBomLine> _bom;
 
-    public MaterialService(IWipStore<MaterialConsumption> lines, IInventoryGateway inventory, JobExecutionService engine, WipTrackingService tracking)
+    public MaterialService(IWipStore<MaterialConsumption> lines, IInventoryGateway inventory, JobExecutionService engine, WipTrackingService tracking, IWipStore<JobBomLine> bom)
     {
         _lines = lines;
         _inventory = inventory;
         _engine = engine;
         _tracking = tracking;
+        _bom = bom;
+    }
+
+    public IInventoryGateway Inventory => _inventory;
+
+    /// <summary>The job's BOM line for a material (by id or code), if the job has a BOM.</summary>
+    public async Task<JobBomLine?> BomLineAsync(JobOrder order, string? materialId, string? code, CancellationToken ct)
+    {
+        var lines = await _bom.FindAsync(_bom.Scope(order.ClientId) & _bom.Filter.Eq(x => x.JobOrderId, order.Id), cancellationToken: ct);
+        return lines.FirstOrDefault(l => OperationText.Clean(materialId) is { } id && l.MaterialId == id)
+            ?? lines.FirstOrDefault(l => OperationText.Clean(code) is { } c && string.Equals(l.MaterialCode, c, StringComparison.OrdinalIgnoreCase));
+    }
+
+    /// <summary>
+    /// Stock already left at material issue: the consumption must be from an issued batch and within what was issued.
+    /// Returns null when allowed, else the conflict message.
+    /// </summary>
+    public static string? CheckIssued(JobBomLine line, string? batchNo, double quantity)
+    {
+        var batch = OperationText.Clean(batchNo);
+        var batches = line.IssuedBatches.Where(b => OperationText.Clean(b.BatchNo) is not null).ToList();
+
+        if (batches.Count > 0)
+        {
+            if (batch is null) return $"Scan the batch issued for {line.MaterialCode} ({string.Join(", ", batches.Select(b => b.BatchNo).Distinct())}).";
+            if (!batches.Any(b => string.Equals(b.BatchNo, batch, StringComparison.OrdinalIgnoreCase)))
+                return $"Batch {batch} is not the batch issued for {line.MaterialCode} ({string.Join(", ", batches.Select(b => b.BatchNo).Distinct())}). Scan the correct batch label.";
+
+            var issuedOfBatch = batches.Where(b => string.Equals(b.BatchNo, batch, StringComparison.OrdinalIgnoreCase)).Sum(b => b.Quantity);
+            var consumedOfBatch = batches.Where(b => string.Equals(b.BatchNo, batch, StringComparison.OrdinalIgnoreCase)).Sum(b => b.Consumed);
+            if (consumedOfBatch + quantity > issuedOfBatch + 1e-9)
+                return $"Only {Math.Round(issuedOfBatch - consumedOfBatch, 3)} {line.Uom} of {line.MaterialCode} batch {batch} is left of what was issued; {quantity} cannot be consumed.";
+        }
+
+        if (line.Consumed + quantity > line.Issued + 1e-9)
+            return $"Only {Math.Round(line.Issued - line.Consumed, 3)} {line.Uom} of {line.MaterialCode} is left of what was issued ({line.Issued}); {quantity} cannot be consumed.";
+
+        return null;
     }
 
     public IWipStore<MaterialConsumption> Lines => _lines;
@@ -124,6 +172,14 @@ public sealed class MaterialService
         var planned = order.Materials.FirstOrDefault(m =>
             (cmd.MaterialId is not null && m.MaterialId == cmd.MaterialId)
             || (cmd.ItemCode is not null && string.Equals(m.MaterialCode, cmd.ItemCode.Trim(), StringComparison.OrdinalIgnoreCase)));
+
+        // Stock left at issue: consume only from the issued batch and never more than was issued.
+        var bomLine = await BomLineAsync(order, cmd.MaterialId, cmd.ItemCode, ct);
+        if (cmd.StockDeductedAtIssue && bomLine is not null
+            && CheckIssued(bomLine, cmd.BatchNo, cmd.Quantity + (cmd.ScrapQuantity ?? 0)) is { } refused)
+        {
+            return OperationResult<MaterialConsumption>.Conflict(refused);
+        }
 
         var unitCost = cmd.UnitCost ?? planned?.UnitCost ?? 0;
         var now = DateTime.UtcNow;
@@ -153,7 +209,9 @@ public sealed class MaterialService
                     Quantity = cmd.Quantity + (cmd.ScrapQuantity ?? 0),
                     Uom = OperationText.Clean(cmd.Unit) ?? planned?.Unit,
                     UnitCost = unitCost,
-                    BatchNo = OperationText.Clean(cmd.BatchNo)
+                    BatchNo = OperationText.Clean(cmd.BatchNo),
+                    PlannedQuantity = cmd.PlannedQuantity ?? (planned is null ? null : planned.Quantity * Math.Max(1, order.PlannedQuantity ?? 1)),
+                    Remarks = OperationText.Clean(cmd.Remarks)
                 }
             ],
             QuantityPlanned = planned is null ? null : planned.Quantity * Math.Max(1, order.PlannedQuantity ?? 1),
@@ -193,10 +251,28 @@ public sealed class MaterialService
             record.InventoryPostingStatus = posting.Status;
             record.InventoryTransactionId = posting.TransactionId;
             record.InventoryPostingMessage = posting.Message;
+            record.Lines[0].InventoryAfter = posting.BalanceAfter;
         }
 
         MaterialConsumptionDefaults.Recalculate(record);
         record = await _lines.CreateAsync(record, ct);
+
+        // The BOM line's consumed figure (and the issued batch's) for the operator console.
+        if (bomLine is not null)
+        {
+            var qty = cmd.Quantity + (cmd.ScrapQuantity ?? 0);
+            bomLine.Consumed = Math.Round(bomLine.Consumed + qty, 3);
+            if (OperationText.Clean(cmd.BatchNo) is { } b)
+            {
+                var same = bomLine.IssuedBatches.Where(x => string.Equals(x.BatchNo, b, StringComparison.OrdinalIgnoreCase)).ToList();
+                var batch = same.FirstOrDefault(x => x.Quantity - x.Consumed > 1e-9) ?? same.FirstOrDefault();
+                if (batch is not null) batch.Consumed = Math.Round(batch.Consumed + qty, 3);
+            }
+
+            bomLine.UpdatedBy = ctx.UserName;
+            bomLine.UpdatedAt = now;
+            await _bom.UpdateAsync(bomLine.Id, bomLine, ct);
+        }
 
         var line = record.Lines[0];
         await _engine.RecordAsync(order, ExecutionEventTypes.MaterialConsumed, ctx, ct, quantity: cmd.Quantity,
@@ -306,7 +382,9 @@ public sealed record RecordOutputCommand(
     DateTime? EndTime,
     List<string>? CompletedItemIds,
     List<string>? ScrappedItemIds,
-    string? Remarks);
+    string? Remarks,
+    bool? AllowOverPlan = null,
+    string? OverPlanReason = null);
 
 public sealed class ProductionService
 {
@@ -350,6 +428,19 @@ public sealed class ProductionService
             errors["RejectReasons"] = ["Give at least one reject / scrap reason."];
         if (cmd.StartTime is { } s && cmd.EndTime is { } e && e < s) errors["EndTime"] = ["End time cannot be before start time."];
         if (errors.Count > 0) return OperationResult<ProductionOutput>.Invalid(errors);
+
+        // Output over plan: the stage's good + reject so far plus this record must stay within the order's planned quantity.
+        if (order.PlannedQuantity is > 0 && cmd.AllowOverPlan != true)
+        {
+            var stageNo = cmd.StageNo ?? order.CurrentStageNo;
+            var stage = stageNo is null ? null : (await _engine.StagesOfAsync(order.Id, ct)).FirstOrDefault(s => s.StageNo == stageNo);
+            var sofar = stage is null ? order.GoodQuantity + order.RejectQuantity : stage.GoodQuantity + stage.RejectQuantity;
+            if (sofar + cmd.GoodQuantity + cmd.RejectQuantity > order.PlannedQuantity.Value + 1e-9)
+            {
+                return OperationResult<ProductionOutput>.Conflict(
+                    $"Output would exceed the planned quantity: {sofar} recorded{(stage is null ? string.Empty : $" at {stage.StageName}")} + {cmd.GoodQuantity + cmd.RejectQuantity} > {order.PlannedQuantity}. Send allowOverPlan = true (with overPlanReason) to record it anyway.");
+            }
+        }
 
         var now = DateTime.UtcNow;
         var consumed = await _materials.FindAsync(_materials.Scope(order.ClientId) & _materials.Filter.Eq(x => x.JobId, order.Id)

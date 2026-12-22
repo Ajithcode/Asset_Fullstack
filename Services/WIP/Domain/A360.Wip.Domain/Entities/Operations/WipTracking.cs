@@ -114,6 +114,20 @@ public class WipItem : BaseEntity
 
     [BsonElement("completed_at")]
     public DateTime? CompletedAt { get; set; }
+
+    /// <summary>Position in its station's queue (1 = next); null = by arrival time.</summary>
+    [BsonElement("queue_position")]
+    public int? QueuePosition { get; set; }
+
+    [BsonElement("expedited")]
+    public bool Expedited { get; set; }
+
+    [BsonElement("expedite_reason")]
+    public string? ExpediteReason { get; set; }
+
+    /// <summary>Last issue raised against the item (Issues &amp; Delays).</summary>
+    [BsonElement("issue_id")]
+    public string? IssueId { get; set; }
 }
 
 public static class WipItemStatuses
@@ -126,12 +140,24 @@ public static class WipItemStatuses
     public const string Completed = "Completed";
     public const string Scrapped = "Scrapped";
     public const string Missing = "Missing";
+    /// <summary>Blocked: awaiting material, instructions or a resource (the WIP register's "Waiting").</summary>
+    public const string Waiting = "Waiting";
 
-    public static readonly string[] All = [Registered, InQueue, InProcess, OnHold, Rework, Completed, Scrapped, Missing];
-    public static readonly string[] Active = [Registered, InQueue, InProcess, OnHold, Rework, Missing];
+    public static readonly string[] All = [Registered, InQueue, InProcess, Waiting, OnHold, Rework, Completed, Scrapped, Missing];
+    public static readonly string[] Active = [Registered, InQueue, InProcess, Waiting, OnHold, Rework, Missing];
 
-    public static string? Normalize(string? value) =>
-        All.FirstOrDefault(s => string.Equals(s.Replace(" ", ""), value?.Trim().Replace(" ", ""), StringComparison.OrdinalIgnoreCase));
+    /// <summary>Screen labels that mean a stored status.</summary>
+    private static readonly Dictionary<string, string> Aliases = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["Queued"] = InQueue, ["Queue"] = InQueue, ["InProgress"] = InProcess, ["Blocked"] = Waiting
+    };
+
+    public static string? Normalize(string? value)
+    {
+        var key = value?.Trim().Replace(" ", "");
+        if (string.IsNullOrEmpty(key)) return null;
+        return Aliases.TryGetValue(key, out var alias) ? alias : All.FirstOrDefault(s => string.Equals(s.Replace(" ", ""), key, StringComparison.OrdinalIgnoreCase));
+    }
 }
 
 public static class WipQualityStatuses
@@ -145,8 +171,15 @@ public static class WipQualityStatuses
 
     public static readonly string[] All = [Pending, Passed, Failed, Rework, Quarantine, Scrapped];
 
+    /// <summary>"Not Tested" (WIP register) is Pending; "Pass" / "Fail" are accepted too.</summary>
     public static string? Normalize(string? value) =>
-        All.FirstOrDefault(s => string.Equals(s, value?.Trim(), StringComparison.OrdinalIgnoreCase));
+        value?.Trim().ToLowerInvariant() switch
+        {
+            "not tested" or "nottested" or "untested" => Pending,
+            "pass" => Passed,
+            "fail" => Failed,
+            _ => All.FirstOrDefault(s => string.Equals(s, value?.Trim(), StringComparison.OrdinalIgnoreCase))
+        };
 }
 
 /// <summary>
@@ -490,6 +523,17 @@ public class WipCarrierState : BaseEntity
 
     [BsonElement("source")]
     public string? Source { get; set; }
+
+    /// <summary>Trolley, Tray, Pallet, Bin ...</summary>
+    [BsonElement("carrier_type")]
+    public string? CarrierType { get; set; }
+
+    /// <summary>BLE or RFID.</summary>
+    [BsonElement("tracker_tech")]
+    public string? TrackerTech { get; set; }
+
+    [BsonElement("battery_percent")]
+    public double? BatteryPercent { get; set; }
 }
 
 /// <summary>
@@ -527,6 +571,14 @@ public class WorkCenter : BaseEntity
 
     [BsonElement("equipment_asset_ids")]
     public List<string> EquipmentAssetIds { get; set; } = [];
+
+    /// <summary>Available hours per day for planning (2 × 8 h shifts = 16 when not set).</summary>
+    /// <summary>Target cycle time per item through this work center (Live WIP KPI).</summary>
+    [BsonElement("target_cycle_minutes")]
+    public double? TargetCycleMinutes { get; set; }
+
+    [BsonElement("capacity_hours_per_day")]
+    public double? CapacityHoursPerDay { get; set; }
 
     [BsonElement("calendar_id")]
     public string? CalendarId { get; set; }

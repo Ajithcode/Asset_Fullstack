@@ -8,6 +8,7 @@ using A360.Wip.Api.Contracts;
 using A360.Wip.Api.Validation;
 using A360.Wip.Domain.Entities;
 using A360.Wip.Repository.Repositories;
+using A360.Wip.Repository.Repositories.Operations;
 using MongoDB.Bson;
 using MongoDB.Bson.Serialization;
 
@@ -137,12 +138,22 @@ public static class JobOrderEndpoints
         string? assetId = null,
         string? priority = null,
         DateTime? createdFrom = null,
-        DateTime? createdTo = null)
+        DateTime? createdTo = null,
+        string? ids = null)
     {
         var query = new JobOrderQuery(ClientOf(currentUser), search, status, operationType, category, templateId, assetId, priority, createdFrom, createdTo);
         var (items, _) = await repository.SearchAsync(query, 1, int.MaxValue, cancellationToken);
         var now = DateTime.UtcNow;
         var csv = JobMasterEndpoints.Csv;
+
+        // "Export selected": only the given rows (comma-separated ids or Job Order Nos.).
+        var selected = (ids ?? string.Empty)
+            .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        if (selected.Count > 0)
+        {
+            items = items.Where(o => selected.Contains(o.Id) || selected.Contains(o.JobOrderNo)).ToList();
+        }
 
         static string When(DateTime? value) => value?.ToString("dd-MMM-yyyy HH:mm", CultureInfo.InvariantCulture) ?? string.Empty;
 
@@ -178,6 +189,7 @@ public static class JobOrderEndpoints
     private static async Task<IResult> GetJobOrderByIdAsync(
         string id,
         IJobOrderRepository repository,
+        IWipStore<IssueMaster> issues,
         ICurrentUserAccessor currentUser,
         IEventLogger eventLogger,
         CancellationToken cancellationToken)
@@ -191,7 +203,15 @@ public static class JobOrderEndpoints
 
         await eventLogger.LogAsync(EntityName, order.Id, order.JobOrderNo, EventAction.Viewed, cancellationToken);
 
-        return Results.Ok(JobOrderResponse.FromEntity(order, DateTime.UtcNow));
+        var issueCount = await issues.CountAsync(
+            issues.Scope(order.ClientId)
+            & issues.Filter.Or(
+                issues.Filter.Eq(x => x.JobOrderId, order.Id),
+                issues.Filter.Eq(x => x.JobOrderId, order.JobOrderNo),
+                issues.Filter.Eq(x => x.JobId, order.JobOrderNo)),
+            cancellationToken);
+
+        return Results.Ok(JobOrderResponse.FromEntity(order, DateTime.UtcNow) with { IssueCount = issueCount });
     }
 
     // ------------------------------------------------------------------ commands
@@ -273,6 +293,13 @@ public static class JobOrderEndpoints
             PlannedEndDate = request.DueDate,
             AssignedTo = JobOrderText.Clean(request.AssignedTo),
             SupervisorId = JobOrderText.Clean(request.SupervisorId),
+            AssignedAt = JobOrderText.Clean(request.AssignedTo) is null ? null : now,
+            Team = JobOrderText.Clean(request.Team),
+            SupportingTeam = JobOrderText.Clean(request.SupportingTeam),
+            Tools = JobOrderText.List(request.Tools),
+            AssetName = JobOrderText.Clean(request.AssetName),
+            WorkOrderRef = JobOrderText.Clean(request.WorkOrderRef),
+            LinkedIssueId = JobOrderText.Clean(request.LinkedIssueId),
 
             ProgressPercentage = 0,
             Status = JobOrderStatuses.NotStarted,
@@ -343,6 +370,14 @@ public static class JobOrderEndpoints
         IEventLogger eventLogger,
         CancellationToken cancellationToken)
     {
+        if (string.Equals(request.Status?.Trim(), JobOrderStatuses.Overdue, StringComparison.OrdinalIgnoreCase))
+        {
+            return Results.ValidationProblem(new Dictionary<string, string[]>
+            {
+                ["Status"] = ["Overdue cannot be set: it is derived from the due date (an open order past its due date shows as Overdue). Change the Due Date instead."]
+            });
+        }
+
         var status = JobOrderStatuses.Normalize(request.Status);
 
         if (status is null)

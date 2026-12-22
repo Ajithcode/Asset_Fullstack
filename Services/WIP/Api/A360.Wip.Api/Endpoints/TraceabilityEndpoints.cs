@@ -40,6 +40,11 @@ public static class TraceabilityEndpoints
         group.MapPost("/{id}/duplicate", DuplicateAsync).WithName("DuplicateTraceRecord");
         group.MapDelete("/{id}", DeleteAsync).WithName("DeleteTraceRecord");
         group.MapPost("/bulk-delete", BulkDeleteAsync).WithName("BulkDeleteTraceRecords");
+        group.MapPost("/{id}/quality-checks", AddQualityCheckAsync).WithName("AddTraceQualityCheck");
+        group.MapPost("/{id}/documents", AddDocumentAsync).WithName("AddTraceDocument");
+        group.MapDelete("/{id}/documents/{documentId}", DeleteDocumentAsync).WithName("DeleteTraceDocument");
+        group.MapPatch("/{id}/status", SetStatusAsync).WithName("SetTraceRecordStatus");
+        group.MapPost("/{id}/dispatches", AddDispatchAsync).WithName("AddTraceDispatch");
 
         return group;
     }
@@ -121,6 +126,9 @@ public static class TraceabilityEndpoints
             Statuses = TraceStatuses.All,
             QualityResults = TraceDefaults.QualityResults,
             Checkpoints = TraceDefaults.Checkpoints,
+            QualityChecks = Merge(TraceDefaults.QualityCheckNames, traces.SelectMany(t => t.QualityChecks.Select(c => c.Name))),
+            DocumentTypes = Merge(TraceDefaults.DocumentTypes, traces.SelectMany(t => t.Documents.Select(d => d.Type))),
+            CoverageParts = new[] { "materials", "process", "quality", "output", "documents" },
             Periods = new[] { "last7Days", "last30Days", "last90Days", "thisMonth", "lastMonth" },
             JobOrders = orders.Select(o => new { o.Id, o.JobOrderNo, o.JobName, Label = $"{o.JobOrderNo} – {o.JobName}", o.Status })
         });
@@ -207,11 +215,12 @@ public static class TraceabilityEndpoints
                 var source = SourceOf(input);
 
                 return source is not null && path.Add(source.Id)
-                    ? Backward(source, [.. path], depth + 1)
-                    : new LineageNode(source?.TraceId, source?.Id, input.LotNo ?? input.MaterialName, input.MaterialName, input.Quantity, source is null ? null : TraceDefaults.StatusOf(source), []);
+                    ? Backward(source, [.. path], depth + 1) with { Detail = InputDetail(input, source) }
+                    : new LineageNode(source?.TraceId, source?.Id, input.LotNo ?? input.MaterialName, input.MaterialName, input.Quantity, source is null ? null : TraceDefaults.StatusOf(source), [],
+                        InputDetail(input, source));
             }).ToList();
 
-            return new LineageNode(t.TraceId, t.Id, t.BatchNo, t.Product, t.Quantity, TraceDefaults.StatusOf(t), children);
+            return new LineageNode(t.TraceId, t.Id, t.BatchNo, t.Product, t.Quantity, TraceDefaults.StatusOf(t), children, ProducedDetail(t));
         }
 
         LineageNode Forward(TraceRecord t, HashSet<string> path, int depth)
@@ -219,10 +228,21 @@ public static class TraceabilityEndpoints
             var users = depth >= MaxDepth ? [] : all
                 .Where(u => u.Inputs.Any(i => SourceOf(i)?.Id == t.Id))
                 .Where(u => path.Add(u.Id))
-                .Select(u => Forward(u, [.. path], depth + 1))
+                .Select(u =>
+                {
+                    var used = u.Inputs.Where(i => SourceOf(i)?.Id == t.Id).ToList();
+                    return Forward(u, [.. path], depth + 1) with
+                    {
+                        Detail = $"Used {used.Sum(i => i.Quantity).ToString("#,0.##", System.Globalization.CultureInfo.InvariantCulture)} {used.FirstOrDefault()?.Uom ?? t.Unit} in {u.Product}"
+                    };
+                })
                 .ToList();
 
-            return new LineageNode(t.TraceId, t.Id, t.BatchNo, t.Product, t.Quantity, TraceDefaults.StatusOf(t), users);
+            // Dispatches (shipments, use outside WIP) end the forward chain.
+            users.AddRange(t.Dispatches.OrderBy(d => d.At).Select(d => new LineageNode(null, null, d.Ref, d.Name, d.Qty, "Dispatched", [],
+                $"Dispatched {d.Qty.ToString("#,0.##", System.Globalization.CultureInfo.InvariantCulture)} {t.Unit} on {d.At:dd-MMM-yyyy}")));
+
+            return new LineageNode(t.TraceId, t.Id, t.BatchNo, t.Product, t.Quantity, TraceDefaults.StatusOf(t), users, ProducedDetail(t));
         }
 
         return Results.Ok(new
@@ -415,17 +435,24 @@ public static class TraceabilityEndpoints
         exception.ResolvedAt = DateTime.UtcNow;
         exception.ResolvedBy = UserOf(currentUser, request.UserName);
 
+        // An Exception set from the status menu ends with the last open exception.
+        if (trace.StatusOverride == TraceStatuses.Exception && trace.Exceptions.All(e => e.ResolvedAt is not null))
+        {
+            trace.StatusOverride = null;
+            trace.StatusOverrideReason = null;
+        }
+
         return await SaveAsync(trace, currentUser, request.UserName, repository, eventLogger, cancellationToken);
     }
 
-    /// <summary>Copy: a new trace for another batch / lot no. with the same product, job, process, equipment and input materials (lot numbers cleared).</summary>
-    private static async Task<IResult> DuplicateAsync(string id, DuplicateTraceRequest request, ITraceRecordRepository repository, ICurrentUserAccessor currentUser, IEventLogger eventLogger, CancellationToken cancellationToken)
+    /// <summary>
+    /// Copy: a new trace for another batch / lot no. with the same product, job, process, equipment and input materials
+    /// (lot numbers cleared). Without a batch no. the source's gets the next free suffix (BATCH-0148 → BATCH-0148-01).
+    /// </summary>
+    private static async Task<IResult> DuplicateAsync(string id, ITraceRecordRepository repository, ICurrentUserAccessor currentUser, IEventLogger eventLogger, CancellationToken cancellationToken,
+        DuplicateTraceRequest? request = null)
     {
-        if (Clean(request.BatchNo) is not { } batch)
-        {
-            return Invalid("BatchNo", "Give the new batch / lot no.");
-        }
-
+        request ??= new DuplicateTraceRequest();
         var (source, error) = await LoadAsync(id, repository, currentUser, cancellationToken);
 
         if (source is null)
@@ -433,9 +460,26 @@ public static class TraceabilityEndpoints
             return error!;
         }
 
-        if (await repository.ValueExistsAsync(source.ClientId, "batch_no", batch, null, cancellationToken))
+        string batch;
+        if (Clean(request.BatchNo) is { } given)
         {
-            return BatchTaken(batch);
+            batch = given;
+            if (await repository.ValueExistsAsync(source.ClientId, "batch_no", batch, null, cancellationToken))
+            {
+                return BatchTaken(batch);
+            }
+        }
+        else
+        {
+            string? free = null;
+            for (var n = 1; n <= 999 && free is null; n++)
+            {
+                var candidate = $"{source.BatchNo.Trim()}-{n:00}";
+                if (!await repository.ValueExistsAsync(source.ClientId, "batch_no", candidate, null, cancellationToken)) free = candidate;
+            }
+
+            if (free is null) return Results.Conflict(new { message = $"No free batch suffix left for {source.BatchNo}; give the new batch / lot no." });
+            batch = free;
         }
 
         var copy = new TraceRecord
@@ -524,6 +568,142 @@ public static class TraceabilityEndpoints
         var deleted = await repository.SoftDeleteManyAsync(deleting, ClientOf(currentUser), UserOf(currentUser, request.UserName), cancellationToken);
         return Results.Ok(new { deleted, kept = selected.Where(t => !deleting.Contains(t.Id)).Select(t => t.TraceId) });
     }
+
+    // ------------------------------------------------------------------ quality checks, documents, status menu, dispatches
+
+    /// <summary>Record a quality check; the trace's quality result becomes Fail if any check failed, Pass if all passed, else Pending.</summary>
+    private static async Task<IResult> AddQualityCheckAsync(string id, TraceQualityCheckRequest request, ITraceRecordRepository repository, ICurrentUserAccessor currentUser,
+        IEventLogger eventLogger, CancellationToken cancellationToken)
+    {
+        if (Clean(request.Name) is not { } name) return Invalid("Name", "Name the check.");
+        var result = TraceDefaults.NormalizeQuality(request.Result ?? "Pending");
+        if (result is null) return Invalid("Result", "Result must be Pass, Fail or Pending.");
+
+        var (trace, error) = await LoadAsync(id, repository, currentUser, cancellationToken);
+        if (trace is null) return error!;
+
+        var by = Clean(request.By) ?? UserOf(currentUser, request.UserName);
+        // Re-checking the same check replaces its result.
+        var existing = trace.QualityChecks.FirstOrDefault(c => Same(c.Name, name));
+        if (existing is null)
+        {
+            existing = new TraceQualityCheck { Sequence = trace.QualityChecks.Count == 0 ? 1 : trace.QualityChecks.Max(c => c.Sequence) + 1, Name = name };
+            trace.QualityChecks.Add(existing);
+        }
+
+        existing.Result = result;
+        existing.At = request.At ?? DateTime.UtcNow;
+        existing.By = by;
+        existing.Remarks = Clean(request.Remarks);
+        trace.QualityResult = TraceDefaults.QualityOf(trace.QualityChecks);
+
+        return await SaveAsync(trace, currentUser, request.UserName, repository, eventLogger, cancellationToken);
+    }
+
+    private static async Task<IResult> AddDocumentAsync(string id, TraceDocumentRequest request, ITraceRecordRepository repository, ICurrentUserAccessor currentUser,
+        IEventLogger eventLogger, CancellationToken cancellationToken)
+    {
+        if ((Clean(request.Name) ?? Clean(request.FileName)) is not { } name) return Invalid("Name", "Document name is required.");
+
+        var (trace, error) = await LoadAsync(id, repository, currentUser, cancellationToken);
+        if (trace is null) return error!;
+
+        trace.Documents.Add(new TraceDocument
+        {
+            Id = MongoDB.Bson.ObjectId.GenerateNewId().ToString(), Name = name, Url = Clean(request.Url),
+            Type = TraceDefaults.DocumentTypes.FirstOrDefault(t => Same(t, request.Type)) ?? Clean(request.Type) ?? "Other", Size = request.Size,
+            UploadedBy = UserOf(currentUser), UploadedAt = DateTime.UtcNow
+        });
+
+        return await SaveAsync(trace, currentUser, null, repository, eventLogger, cancellationToken);
+    }
+
+    private static async Task<IResult> DeleteDocumentAsync(string id, string documentId, ITraceRecordRepository repository, ICurrentUserAccessor currentUser,
+        IEventLogger eventLogger, CancellationToken cancellationToken)
+    {
+        var (trace, error) = await LoadAsync(id, repository, currentUser, cancellationToken);
+        if (trace is null) return error!;
+
+        var doc = trace.Documents.FirstOrDefault(d => d.Id == documentId || Same(d.Name, documentId));
+        if (doc is null) return Results.NotFound(new { message = "Document not found." });
+
+        trace.Documents.Remove(doc);
+        return await SaveAsync(trace, currentUser, null, repository, eventLogger, cancellationToken);
+    }
+
+    /// <summary>
+    /// Status menu: Complete / Partial / Exception kept as an override of the worked-out status (Auto or empty clears it).
+    /// Exception also raises an exception with the reason; resolving the last open exception clears that override.
+    /// </summary>
+    private static async Task<IResult> SetStatusAsync(string id, TraceStatusRequest request, ITraceRecordRepository repository, ICurrentUserAccessor currentUser,
+        IEventLogger eventLogger, CancellationToken cancellationToken)
+    {
+        var clear = Clean(request.Status) is null || Same(request.Status, "Auto");
+        var status = clear ? null : TraceStatuses.All.FirstOrDefault(s => Same(s, request.Status));
+        if (!clear && status is null) return Invalid("Status", $"Status must be one of: {string.Join(", ", TraceStatuses.All)} (or Auto to clear).");
+        if (status == TraceStatuses.Exception && Clean(request.Reason) is null) return Invalid("Reason", "Give the reason for the exception.");
+
+        var (trace, error) = await LoadAsync(id, repository, currentUser, cancellationToken);
+        if (trace is null) return error!;
+
+        var by = UserOf(currentUser, request.UserName);
+        trace.StatusOverride = status;
+        trace.StatusOverrideReason = status is null ? null : Clean(request.Reason);
+        trace.StatusOverrideBy = status is null ? null : by;
+        trace.StatusOverrideAt = status is null ? null : DateTime.UtcNow;
+
+        if (status == TraceStatuses.Exception)
+        {
+            trace.Exceptions.Add(new TraceException
+            {
+                Sequence = trace.Exceptions.Count == 0 ? 1 : trace.Exceptions.Max(e => e.Sequence) + 1,
+                Description = Clean(request.Reason)!,
+                RaisedBy = by,
+                RaisedAt = DateTime.UtcNow
+            });
+        }
+
+        return await SaveAsync(trace, currentUser, request.UserName, repository, eventLogger, cancellationToken);
+    }
+
+    /// <summary>Record where (part of) the batch went; it shows at the end of the forward lineage.</summary>
+    private static async Task<IResult> AddDispatchAsync(string id, TraceDispatchRequest request, ITraceRecordRepository repository, ICurrentUserAccessor currentUser,
+        IEventLogger eventLogger, CancellationToken cancellationToken)
+    {
+        if (Clean(request.Ref) is not { } reference) return Invalid("Ref", "Give the dispatch / shipment reference.");
+        if (request.Qty is < 0) return Invalid("Qty", "Quantity cannot be negative.");
+
+        var (trace, error) = await LoadAsync(id, repository, currentUser, cancellationToken);
+        if (trace is null) return error!;
+
+        var qty = request.Qty ?? trace.Quantity;
+        var already = trace.Dispatches.Sum(d => d.Qty);
+        if (already + qty > trace.Quantity + 1e-9)
+        {
+            return Results.Conflict(new { message = $"Only {trace.Quantity - already} {trace.Unit} of {trace.BatchNo} is left to dispatch." });
+        }
+
+        trace.Dispatches.Add(new TraceDispatch
+        {
+            Sequence = trace.Dispatches.Count == 0 ? 1 : trace.Dispatches.Max(d => d.Sequence) + 1,
+            Ref = reference, Name = Clean(request.Name), Qty = qty, At = request.At ?? DateTime.UtcNow, By = UserOf(currentUser, request.UserName)
+        });
+
+        return await SaveAsync(trace, currentUser, request.UserName, repository, eventLogger, cancellationToken);
+    }
+
+    private static string? InputDetail(TraceInput input, TraceRecord? source)
+    {
+        var parts = new List<string>();
+        if (Clean(input.Supplier) is { } supplier) parts.Add($"Supplier {supplier}");
+        if (source?.ProducedAt is { } made) parts.Add($"Made {made:dd-MMM-yyyy} ({source.TraceId})");
+        else if (source?.CreatedAt is { } received) parts.Add($"Received {received:dd-MMM-yyyy}");
+        parts.Add($"Qty used {input.Quantity.ToString("#,0.##", System.Globalization.CultureInfo.InvariantCulture)} {input.Uom}".TrimEnd());
+        return string.Join(" · ", parts);
+    }
+
+    private static string ProducedDetail(TraceRecord t) =>
+        $"{t.Quantity.ToString("#,0.##", System.Globalization.CultureInfo.InvariantCulture)} {t.Unit}{(t.JobOrderNo is null ? string.Empty : $" · {t.JobOrderNo}")}{(t.ProducedAt is { } p ? $" · produced {p:dd-MMM-yyyy}" : string.Empty)}";
 
     // ------------------------------------------------------------------ helpers
 

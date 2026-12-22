@@ -104,6 +104,7 @@ public static class JobMasterEndpoints
             options.Categories,
             options.OperationTypes,
             options.LinkedAssetTypes,
+            Recurrences = options.Recurrences ?? JobMasterDefaults.Recurrences,
             JobTypes = JobTemplateJobTypes.All,
             Statuses = JobTemplateStatuses.All,
             Priorities = JobTemplatePriorities.All
@@ -129,10 +130,18 @@ public static class JobMasterEndpoints
         string? operationType = null,
         string? assetType = null,
         string? jobType = null,
-        string? status = null)
+        string? status = null,
+        string? ids = null)
     {
         var query = new JobMasterQuery(ClientOf(currentUser), search, category, operationType, assetType, jobType, status);
         var (items, _) = await repository.SearchAsync(query, 1, int.MaxValue, cancellationToken);
+
+        // "Export selected": only the given rows (comma-separated ids or template codes).
+        var selected = SelectedIds(ids);
+        if (selected.Count > 0)
+        {
+            items = items.Where(t => selected.Contains(t.Id) || selected.Contains(t.TemplateCode)).ToList();
+        }
 
         var csv = new StringBuilder();
         csv.AppendLine("Template Code,Template Name,Category,Operation Type,Linked Asset Type,Job Type,Est. Duration (h),SLA (h),Priority,Version,Status,Tasks,Resources,Materials,Created At,Updated At");
@@ -161,6 +170,11 @@ public static class JobMasterEndpoints
         var bytes = Encoding.UTF8.GetPreamble().Concat(Encoding.UTF8.GetBytes(csv.ToString())).ToArray();
         return Results.File(bytes, "text/csv", $"job-templates-{DateTime.UtcNow:yyyyMMdd}.csv");
     }
+
+    private static HashSet<string> SelectedIds(string? ids) =>
+        (ids ?? string.Empty)
+            .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>Active templates for an asset type (by id or name), for creating Job Orders.</summary>
     private static async Task<IResult> GetActiveByAssetTypeAsync(

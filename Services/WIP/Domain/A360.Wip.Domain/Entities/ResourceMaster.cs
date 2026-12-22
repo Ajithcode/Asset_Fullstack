@@ -110,6 +110,46 @@ public class ResourceMaster : BaseEntity
 
     [BsonElement("deleted_at")]
     public DateTime? DeletedAt { get; set; }
+
+    [BsonElement("reporting_to_id")]
+    public string? ReportingToId { get; set; }
+
+    [BsonElement("reporting_to_name")]
+    public string? ReportingToName { get; set; }
+
+    /// <summary>Internal or External (contractor / hired).</summary>
+    [BsonElement("cost_type")]
+    public string? CostType { get; set; }
+
+    [BsonElement("overtime_rate")]
+    public double? OvertimeRate { get; set; }
+
+    [BsonElement("cost_center")]
+    public string? CostCenter { get; set; }
+
+    [BsonElement("certifications")]
+    public List<ResourceCertification> Certifications { get; set; } = [];
+}
+
+/// <summary>A certification / licence held by a resource; its status (Valid / Expiring / Expired) is worked out from ValidUntil.</summary>
+[BsonIgnoreExtraElements]
+public class ResourceCertification
+{
+    [BsonElement("name")]
+    public string Name { get; set; } = string.Empty;
+
+    [BsonElement("number")]
+    public string? Number { get; set; }
+
+    [BsonElement("valid_until")]
+    public DateTime? ValidUntil { get; set; }
+
+    public const int ExpiringDays = 30;
+
+    public static readonly string[] CostTypes = ["Internal", "External"];
+
+    public string StatusAt(DateTime now) =>
+        ValidUntil is not { } until ? "Valid" : until < now ? "Expired" : until <= now.AddDays(ExpiringDays) ? "Expiring" : "Valid";
 }
 
 public static class ResourceTypes

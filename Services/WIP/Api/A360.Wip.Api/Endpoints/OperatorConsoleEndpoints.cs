@@ -38,6 +38,9 @@ public static class OperatorConsoleEndpoints
         console.MapPost("/jobs/{id}/issues", IssueAsync).WithName("ConsoleReportIssue");
         console.MapPost("/jobs/{id}/hold", HoldAsync).WithName("ConsoleHoldJob");
         console.MapPost("/jobs/{id}/resume", ResumeAsync).WithName("ConsoleResumeJob");
+        console.MapGet("/options", Options).WithName("GetConsoleOptions");
+        console.MapGet("/stations/{stationId}/events", StationEventsAsync).WithName("GetConsoleStationEvents");
+        console.MapGet("/jobs/{id}/materials", MaterialsAsync).WithName("GetConsoleJobMaterials");
 
         return console;
     }
@@ -283,7 +286,7 @@ public static class OperatorConsoleEndpoints
         var ctx = JobExecutionEndpoints.Ctx(user);
         var stops = request.StopsWork == true;
         var (issue, _) = await issues.RaiseAsync(order, order.ClientId, order.TenantId, new RaiseIssueCommand(
-            title, request.IssueType, request.Description, request.Severity, null, "Operator", null, request.StageNo, order.StationId, null, null,
+            title, WipIssueTypeOf(request.IssueType), request.Description, request.Severity, null, "Operator", null, request.StageNo, order.StationId, null, null,
             request.EstimatedDelayMinutes, stops, null, request.MaterialShortageItem, request.AffectedQuantity, request.EvidenceUrls, null, null), ctx, ct);
 
         if (stops && JobLifecycle.CanMove(JobExecutionService.LifecycleOf(order), JobLifecycle.OnHold))
@@ -292,6 +295,111 @@ public static class OperatorConsoleEndpoints
         }
 
         return Results.Ok(issue);
+    }
+
+    // ------------------------------------------------------------------ screen lists, station feed, issued materials
+
+    public static readonly string[] RejectReasons = ["Solder bridge", "Missing component", "Wrong polarity", "Lifted pad", "Visual damage"];
+    public static readonly string[] IssueTypes = ["Material shortage", "Machine breakdown", "Quality problem", "Tooling issue", "Safety concern"];
+    public static readonly string[] HoldReasons = ["Material shortage", "Machine fault", "Quality hold", "Awaiting instructions", "Break / shift change"];
+    public static readonly string[] Severities = ["Low", "Medium", "High", "Critical"];
+
+    /// <summary>Console issue type → Issues &amp; Delays type (/api/wip-issues). Unknown text is kept as typed.</summary>
+    public static string? WipIssueTypeOf(string? consoleType)
+    {
+        if (OperationText.Clean(consoleType) is not { } t) return null;
+        if (IssueDelayEndpoints.Types.FirstOrDefault(x => string.Equals(x, t, StringComparison.OrdinalIgnoreCase)) is { } exact) return exact;
+        var k = t.ToLowerInvariant();
+        return k switch
+        {
+            _ when k.Contains("material") => "Material Issue",
+            _ when k.Contains("machine") || k.Contains("tool") || k.Contains("equipment") => "Equipment Issue",
+            _ when k.Contains("quality") => "Quality Issue",
+            _ when k.Contains("safety") || k.Contains("infrastructure") => "Infrastructure Issue",
+            _ when k.Contains("resource") || k.Contains("operator") || k.Contains("labour") || k.Contains("labor") => "Resource Issue",
+            _ => t
+        };
+    }
+
+    private static IResult Options() => Results.Ok(new
+    {
+        rejectReasons = RejectReasons,
+        issueTypes = IssueTypes.Select(t => new { value = t, label = t, wipIssueType = WipIssueTypeOf(t) }),
+        holdReasons = HoldReasons,
+        severities = Severities
+    });
+
+    /// <summary>The station's latest execution events, newest first, as one-line text for the console feed.</summary>
+    private static async Task<IResult> StationEventsAsync(
+        string stationId, IWipStore<JobExecutionEvent> events, ICurrentUserAccessor user, CancellationToken ct, int limit = 10)
+    {
+        limit = limit is < 1 or > 200 ? 10 : limit;
+        var list = await events.FindAsync(events.Scope(user.GetCurrentUser()?.ClientId) & events.Filter.Eq(x => x.StationId, stationId.Trim()),
+            Builders<JobExecutionEvent>.Sort.Descending(x => x.EventTime), 0, limit, ct);
+
+        return Results.Ok(list.Select(e => new
+        {
+            time = e.EventTime,
+            text = EventText(e),
+            eventType = e.EventType,
+            source = e.PerformedBy is null ? e.Source : $"{e.PerformedBy} · {e.Source}",
+            stationId = e.StationId,
+            jobOrderNo = e.JobOrderNo,
+            stageNo = e.StageNo
+        }));
+    }
+
+    private static string EventText(JobExecutionEvent e)
+    {
+        var what = System.Text.RegularExpressions.Regex.Replace(e.EventType, "(?<=[a-z])(?=[A-Z])", " ");
+        var parts = new List<string> { OperationText.Clean(e.Remarks) ?? what };
+        if (e.StageName is { } stage && OperationText.Clean(e.Remarks) is null) parts.Add(stage);
+        if (e.FromState is not null && e.ToState is not null && OperationText.Clean(e.Remarks) is null) parts.Add($"{e.FromState} → {e.ToState}");
+        if (e.JobOrderNo is { } no) parts.Add(no);
+        return string.Join(" · ", parts);
+    }
+
+    /// <summary>Materials issued to the job (BOM lines with their issued batch), and how much has been consumed.</summary>
+    private static async Task<IResult> MaterialsAsync(
+        string id, IJobOrderRepository orders, IWipStore<JobBomLine> bom, IWipStore<MaterialConsumption> consumptions, ICurrentUserAccessor user, CancellationToken ct)
+    {
+        var (order, error) = await JobExecutionEndpoints.LoadAsync(id, orders, user, ct);
+        if (order is null) return error!;
+
+        var lines = await bom.FindAsync(bom.Scope(order.ClientId) & bom.Filter.Eq(x => x.JobOrderId, order.Id),
+            Builders<JobBomLine>.Sort.Ascending(x => x.Sequence), cancellationToken: ct);
+        var posted = await consumptions.FindAsync(consumptions.Scope(order.ClientId) & consumptions.Filter.Eq(x => x.JobId, order.Id)
+            & consumptions.Filter.Eq(x => x.Status, MaterialConsumptionStatuses.Posted), cancellationToken: ct);
+        double Used(string? code) => posted.SelectMany(r => r.Lines)
+            .Where(l => code is not null && string.Equals(l.MaterialCode, code, StringComparison.OrdinalIgnoreCase)).Sum(l => l.Quantity);
+
+        if (lines.Count > 0)
+        {
+            return Results.Ok(lines.Select(l => new
+            {
+                code = l.MaterialCode,
+                name = l.Description ?? l.MaterialCode,
+                batch = l.IssuedBatches.LastOrDefault(b => b.BatchNo is not null && b.Quantity - b.Consumed > 1e-9)?.BatchNo
+                    ?? l.IssuedBatches.LastOrDefault(b => b.BatchNo is not null)?.BatchNo,
+                batches = l.IssuedBatches.Where(b => b.BatchNo is not null)
+                    .Select(b => new { batchNo = b.BatchNo, qty = b.Quantity, consumed = b.Consumed, b.RequestNo, b.IssuedAt }),
+                uom = l.Uom,
+                issued = l.Issued,
+                consumed = Math.Max(l.Consumed, Used(l.MaterialCode))
+            }));
+        }
+
+        // No BOM on the job yet: the order's planned materials, nothing issued.
+        return Results.Ok(order.Materials.Select(m => new
+        {
+            code = m.MaterialCode,
+            name = m.MaterialName ?? m.MaterialCode,
+            batch = (string?)null,
+            batches = Array.Empty<object>(),
+            uom = m.Unit,
+            issued = 0d,
+            consumed = Used(m.MaterialCode)
+        }));
     }
 
     private static async Task<IResult> HoldAsync(

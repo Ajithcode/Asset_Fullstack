@@ -225,6 +225,9 @@ public sealed record ProcessStageResponse(
     string? UpdatedBy,
     DateTime? UpdatedAt)
 {
+    /// <summary>The screen's Routing Mode label: Automatic, Conditional, Approval Based or End.</summary>
+    public string RoutingMode { get; init; } = StageRoutingTypes.End;
+
     public static ProcessStageResponse FromEntity(ProcessStageEntity s) => new(
         s.Id,
         s.ProcessMasterId,
@@ -267,7 +270,10 @@ public sealed record ProcessStageResponse(
         s.CreatedBy,
         s.CreatedAt,
         s.UpdatedBy,
-        s.UpdatedAt);
+        s.UpdatedAt)
+    {
+        RoutingMode = StageRoutingTypes.Label(s.RoutingType)
+    };
 
     public static string NextLabel(ProcessStageEntity s)
     {

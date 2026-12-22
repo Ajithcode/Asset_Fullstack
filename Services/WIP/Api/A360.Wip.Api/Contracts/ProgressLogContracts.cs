@@ -63,6 +63,15 @@ public sealed record SaveProgressRequest(
 
 public sealed record BulkDeleteProgressRequest(List<string>? Ids, string? UserName = null);
 
+/// <summary>Evidence metadata (the file is uploaded to the Media service). Kind: photo, video or document (guessed from the name when omitted).</summary>
+public sealed record ProgressAttachmentRequest(
+    string? FileName = null, string? Name = null, string? Url = null, long? Size = null, string? Kind = null, string? Label = null, string? LogId = null);
+
+/// <summary>Status menu of a job row; MarkStageComplete (with Stage, default the current stage) completes a stage instead.</summary>
+public sealed record ProgressJobStatusRequest(string? Status = null, string? Remarks = null, string? Stage = null, bool? MarkStageComplete = null);
+
+public sealed record ProgressStageCompleteRequest(string? Stage = null, string? Remarks = null);
+
 public sealed record ProgressUpdateResponse(
     string Id,
     string LogId,

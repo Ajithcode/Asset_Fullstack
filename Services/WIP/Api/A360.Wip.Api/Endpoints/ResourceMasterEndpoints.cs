@@ -93,10 +93,12 @@ public static class ResourceMasterEndpoints
     /// <summary>Dropdown values: categories per type (for each Add dialog), departments, locations, roles.</summary>
     private static async Task<IResult> GetFilterOptionsAsync(
         IResourceMasterRepository repository,
+        A360.Wip.Repository.Repositories.Operations.IWipStore<ResourceMasterEntity> people,
         ICurrentUserAccessor currentUser,
         CancellationToken cancellationToken)
     {
         var options = await repository.GetFilterOptionsAsync(ClientOf(currentUser), cancellationToken);
+        var persons = await people.FindAsync(people.Scope(ClientOf(currentUser)) & people.Filter.Eq(x => x.ResourceType, ResourceTypes.Person), cancellationToken: cancellationToken);
 
         return Results.Ok(new
         {
@@ -108,7 +110,11 @@ public static class ResourceMasterEndpoints
             options.Locations,
             options.RoleSkills,
             Availabilities = ResourceAvailability.All,
-            Statuses = ResourceStatuses.All
+            Statuses = ResourceStatuses.All,
+            ReportingTo = persons.OrderBy(p => p.ResourceName).Select(p => new { p.Id, p.ResourceId, p.ResourceName, p.RoleSkill }),
+            CostTypes = ResourceCertification.CostTypes,
+            CertificationStatuses = new[] { "Valid", "Expiring", "Expired" },
+            ScheduleStates = new[] { "Available", "Assigned", "On Leave", "In Maintenance" }
         });
     }
 

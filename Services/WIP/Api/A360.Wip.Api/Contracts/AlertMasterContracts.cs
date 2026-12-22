@@ -175,7 +175,8 @@ public sealed record AlertResponse(
 }
 
 /// <summary>Tab counts: Active (Open, not yet acknowledged), Acknowledged, In Progress, Resolved, All.</summary>
-public sealed record AlertTabCounts(long Active, long Acknowledged, long InProgress, long Resolved, long All);
+/// <summary>Unresolved = Open + Acknowledged + In Progress.</summary>
+public sealed record AlertTabCounts(long Active, long Acknowledged, long InProgress, long Resolved, long All, long Unresolved = 0);
 
 public sealed record AlertPageResponse(IReadOnlyList<AlertResponse> Items, long Total, int Page, int PageSize, AlertTabCounts Tabs);
 
@@ -324,12 +325,16 @@ public sealed record AlertRuleResponse(
 
 // ------------------------------------------------------------------ channels
 
-public sealed record AlertChannelRequest(string? Channel, bool Enabled, List<string>? Recipients = null, string? MinSeverity = null);
+/// <summary>WebhookUrl: the incoming-webhook URL of Microsoft Teams / Slack (absolute http(s); "" clears it).</summary>
+public sealed record AlertChannelRequest(string? Channel, bool Enabled, List<string>? Recipients = null, string? MinSeverity = null, string? WebhookUrl = null);
+
+/// <summary>The status menu: Open, Acknowledged, In Progress or Resolved (any move); Note is recorded (the resolution when resolving).</summary>
+public sealed record SetAlertStatusRequest(string? Status, string? Note = null, string? UserName = null);
 
 /// <summary>Notification Channels: the channels sent replace their current settings; channels not sent are kept.</summary>
 public sealed record SaveAlertChannelsRequest(List<AlertChannelRequest>? Channels, string? UserName = null);
 
-public sealed record AlertChannelResponse(string Channel, bool Enabled, IReadOnlyList<string> Recipients, string? MinSeverity);
+public sealed record AlertChannelResponse(string Channel, bool Enabled, IReadOnlyList<string> Recipients, string? MinSeverity, string? WebhookUrl = null, bool UsesWebhook = false);
 
 public static class AlertText
 {
@@ -349,11 +354,11 @@ public static class AlertText
     public static double? Minutes(DateTime? from, DateTime? to) =>
         from is { } f && to is { } t && t >= f ? Math.Round((t - f).TotalMinutes, 1) : null;
 
-    /// <summary>The channel settings of a client, with the defaults (In-App on, Email on, SMS off) for channels never saved.</summary>
+    /// <summary>The channel settings of a client, with the defaults (In-App, Email, Mobile Push on; SMS, Teams, Slack off) for channels never saved.</summary>
     public static List<AlertChannel> ChannelsWithDefaults(AlertChannelSettings? settings) =>
         AlertDefaults.Channels
             .Select(name => settings?.Channels.FirstOrDefault(c => c.Channel == name)
-                ?? new AlertChannel { Channel = name, Enabled = name != "SMS" })
+                ?? new AlertChannel { Channel = name, Enabled = AlertDefaults.EnabledByDefault(name) })
             .ToList();
 
     /// <summary>The channels an alert of this severity goes out on: the rule's (if any) that are enabled, else every enabled one.</summary>

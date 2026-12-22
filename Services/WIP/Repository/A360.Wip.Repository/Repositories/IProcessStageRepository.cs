@@ -35,6 +35,9 @@ public interface IProcessStageRepository : IMongoRepository<ProcessStageEntity>
 
     Task<int> CountByProcessAsync(string processMasterId, CancellationToken cancellationToken = default);
 
+    /// <summary>Distinct Owner Roles in use on the client's non-deleted stages.</summary>
+    Task<IReadOnlyList<string>> GetOwnerRolesAsync(string? clientId, CancellationToken cancellationToken = default);
+
     Task<bool> StageNoExistsAsync(string processMasterId, string stageNo, string? excludeId, CancellationToken cancellationToken = default);
 
     Task<bool> SequenceExistsAsync(string processMasterId, int sequence, string? excludeId, CancellationToken cancellationToken = default);

@@ -3,8 +3,10 @@ using A360.Repository.Activity;
 using A360.Repository.Repositories;
 using A360.Security;
 using A360.Wip.Api.Contracts;
+using A360.Wip.Api.Operations;
 using A360.Wip.Domain.Entities;
 using A360.Wip.Repository.Repositories;
+using A360.Wip.Repository.Repositories.Operations;
 using static A360.Wip.Api.Endpoints.WipEndpointHelpers;
 using ProgressLogEntity = A360.Wip.Domain.Entities.ProgressLog;
 
@@ -37,6 +39,13 @@ public static class ProgressLogEndpoints
         group.MapPut("/{id}", UpdateAsync).WithName("UpdateProgressLog");
         group.MapDelete("/{id}", DeleteAsync).WithName("DeleteProgressLog");
         group.MapPost("/bulk-delete", BulkDeleteAsync).WithName("BulkDeleteProgressLogs");
+
+        group.MapGet("/jobs/{jobId}/detail", GetJobDetailAsync).WithName("GetProgressJobDetail");
+        group.MapPatch("/jobs/{jobId}/status", SetJobStatusAsync).WithName("SetProgressJobStatus");
+        group.MapPost("/jobs/{jobId}/stages/complete", CompleteStageAsync).WithName("CompleteProgressJobStage");
+        group.MapGet("/jobs/{jobId}/attachments", GetAttachmentsAsync).WithName("GetProgressJobAttachments");
+        group.MapPost("/jobs/{jobId}/attachments", AddAttachmentAsync).WithName("AddProgressJobAttachment");
+        group.MapDelete("/jobs/{jobId}/attachments/{attachmentId}", DeleteAttachmentAsync).WithName("DeleteProgressJobAttachment");
 
         return group;
     }
@@ -363,6 +372,305 @@ public static class ProgressLogEndpoints
 
         var deleted = ids.Count == 0 ? 0 : await repository.SoftDeleteManyAsync(ids, ClientOf(currentUser), UserOf(currentUser, request.UserName), cancellationToken);
         return Results.Ok(new { deleted, skippedEngineRows = skipped });
+    }
+
+    // ------------------------------------------------------------------ job detail, status menu, stages, evidence
+
+    private sealed record StageView(string Name, double Percent, string State);
+
+    /// <summary>
+    /// The job's detail panel: owner, asset, location, the stage strip (done / now / todo with %), task counts,
+    /// the progress trend, the updates and the evidence.
+    /// </summary>
+    private static async Task<IResult> GetJobDetailAsync(
+        string jobId, IProgressLogRepository repository, IJobOrderRepository jobOrders, JobExecutionService engine, IWipStore<ProgressAttachment> attachments,
+        ICurrentUserAccessor currentUser, CancellationToken cancellationToken)
+    {
+        var job = await FindJobOrderAsync(jobId, jobOrders, ClientOf(currentUser), cancellationToken);
+        if (job is null) return Results.NotFound(new { message = "Job order not found." });
+
+        var logs = await LogsOfAsync(job, repository, currentUser, cancellationToken);
+        var latest = logs.LastOrDefault();
+        var row = ProgressHealth.Row(job, latest, logs.Count, DateTime.UtcNow);
+        var engineStages = await engine.StagesOfAsync(job.Id, cancellationToken);
+        var (stages, current) = StagesOf(job, engineStages, logs, row.Progress);
+
+        int done, inProgress, total;
+        var instances = engineStages.Count > 0 ? await engine.TasksOfAsync(job.Id, cancellationToken) : [];
+        if (instances.Count > 0)
+        {
+            total = instances.Count;
+            done = instances.Count(t => t.CompletedAt is not null);
+            inProgress = instances.Count(t => t.CompletedAt is null && t.StartedAt is not null);
+        }
+        else
+        {
+            total = job.Tasks.Count;
+            done = job.Tasks.Count(t => t.IsCompleted);
+            // A task named on an update since its last completion is being worked on.
+            inProgress = job.Tasks.Count(t => !t.IsCompleted && logs.Any(l =>
+                (Clean(l.TaskId) is not null && Same(l.TaskId, t.TaskMasterId)) || (Clean(l.TaskName) is not null && Same(l.TaskName, t.TaskName))));
+        }
+
+        var files = await attachments.FindAsync(attachments.Scope(job.ClientId) & attachments.Filter.Eq(x => x.JobId, job.Id), cancellationToken: cancellationToken);
+
+        return Results.Ok(new
+        {
+            jobOrderId = job.Id,
+            job.JobOrderNo,
+            job.JobName,
+            process = row.Process,
+            owner = job.AssignedTo,
+            assetId = job.AssetId,
+            assetName = logs.LastOrDefault(l => l.AssetName is not null)?.AssetName ?? job.AssetId,
+            location = job.LocationName,
+            plannedStart = job.PlannedStartDate,
+            plannedEnd = job.PlannedEndDate,
+            progress = row.Progress,
+            expectedProgress = row.ExpectedProgress,
+            status = row.Status,
+            lastUpdate = row.LastUpdate,
+            stages = stages.Select(s => new { name = s.Name, percent = s.Percent, state = s.State }),
+            currentStage = current,
+            tasks = new { done, inProgress, pending = Math.Max(0, total - done - inProgress), total },
+            trend = logs.Select(l => new { at = l.Timestamp ?? l.CreatedAt, progress = l.ProgressPercentage ?? 0 }),
+            entries = logs.AsEnumerable().Reverse().Select(ProgressUpdateResponse.From),
+            attachments = files.OrderByDescending(f => f.UploadedAt).Select(AttachmentView)
+        });
+    }
+
+    /// <summary>
+    /// Status menu: writes an update at the job's current % (100 for Completed) with the remarks, or a generated one.
+    /// MarkStageComplete completes a stage instead (as POST /jobs/{jobId}/stages/complete).
+    /// </summary>
+    private static async Task<IResult> SetJobStatusAsync(
+        string jobId, ProgressJobStatusRequest request, IProgressLogRepository repository, IJobOrderRepository jobOrders, JobExecutionService engine,
+        ICurrentUserAccessor currentUser, IEventLogger eventLogger, CancellationToken cancellationToken)
+    {
+        if (request.MarkStageComplete == true)
+        {
+            return await CompleteStageAsync(jobId, new ProgressStageCompleteRequest(request.Stage, request.Remarks), repository, jobOrders, engine, currentUser, eventLogger, cancellationToken);
+        }
+
+        var status = ProgressStatuses.Normalize(request.Status);
+        if (status is null || !ProgressStatuses.Reportable.Contains(status))
+        {
+            return Invalid("Status", $"Status must be one of: {string.Join(", ", ProgressStatuses.Reportable)}.");
+        }
+
+        var (job, error) = await WritableJobAsync(jobId, jobOrders, currentUser, cancellationToken);
+        if (job is null) return error!;
+
+        var logs = await LogsOfAsync(job, repository, currentUser, cancellationToken);
+        var latest = logs.LastOrDefault();
+        var progress = status == ProgressStatuses.Completed ? 100 : latest?.ProgressPercentage ?? job.ProgressPercentage;
+        var (_, current) = StagesOf(job, [], logs, progress);
+
+        var log = await NewLogAsync(job, repository, currentUser, cancellationToken);
+        log.Stage = Clean(request.Stage) ?? latest?.Stage ?? current;
+        log.ProgressPercentage = Math.Round(progress, 1);
+        log.UpdateStatus = status;
+        log.Remarks = Clean(request.Remarks) ?? $"Status set to {status}.";
+        if (status == ProgressStatuses.Completed) log.StagePercent = 100;
+
+        log = await repository.CreateAsync(log, cancellationToken);
+        await eventLogger.LogAsync(EntityName, log.Id, log.LogId, EventAction.Created, cancellationToken);
+        return Results.Ok(ProgressUpdateResponse.From(log));
+    }
+
+    /// <summary>Mark a stage (default: the current one) complete: an update with the stage at 100% and the job % moved up to match.</summary>
+    private static async Task<IResult> CompleteStageAsync(
+        string jobId, ProgressStageCompleteRequest request, IProgressLogRepository repository, IJobOrderRepository jobOrders, JobExecutionService engine,
+        ICurrentUserAccessor currentUser, IEventLogger eventLogger, CancellationToken cancellationToken)
+    {
+        var (job, error) = await WritableJobAsync(jobId, jobOrders, currentUser, cancellationToken);
+        if (job is null) return error!;
+
+        var logs = await LogsOfAsync(job, repository, currentUser, cancellationToken);
+        var latest = logs.LastOrDefault();
+        var progress = latest?.ProgressPercentage ?? job.ProgressPercentage;
+        var (stages, current) = StagesOf(job, [], logs, progress);
+
+        var stage = Clean(request.Stage) is { } asked ? stages.FirstOrDefault(s => Same(s.Name, asked))?.Name ?? asked : current;
+        if (stage is null) return Invalid("Stage", "There is no stage to complete.");
+        if (stages.FirstOrDefault(s => Same(s.Name, stage)) is { State: "done" })
+        {
+            return Results.Conflict(new { message = $"{stage} is already complete on {job.JobOrderNo}." });
+        }
+
+        var index = Math.Max(0, stages.FindIndex(s => Same(s.Name, stage)));
+        var last = index >= stages.Count - 1;
+        var newProgress = last ? 100 : Math.Max(progress, Math.Round((index + 1) * 100.0 / Math.Max(1, stages.Count), 1));
+
+        var log = await NewLogAsync(job, repository, currentUser, cancellationToken);
+        log.Stage = stage;
+        log.StagePercent = 100;
+        log.ProgressPercentage = newProgress;
+        log.UpdateStatus = newProgress >= 100 ? ProgressStatuses.Completed
+            : ProgressStatuses.Normalize(latest?.UpdateStatus) is { } s && s != ProgressStatuses.Completed ? s : ProgressStatuses.InProgress;
+        log.Remarks = Clean(request.Remarks) ?? $"{stage} stage completed.";
+
+        log = await repository.CreateAsync(log, cancellationToken);
+        await eventLogger.LogAsync(EntityName, log.Id, log.LogId, EventAction.Created, cancellationToken);
+
+        var after = StagesOf(job, [], [.. logs, log], newProgress);
+        return Results.Ok(new
+        {
+            update = ProgressUpdateResponse.From(log),
+            stages = after.Stages.Select(s => new { name = s.Name, percent = s.Percent, state = s.State }),
+            currentStage = after.Current
+        });
+    }
+
+    private static async Task<IResult> GetAttachmentsAsync(
+        string jobId, IJobOrderRepository jobOrders, IWipStore<ProgressAttachment> attachments, ICurrentUserAccessor currentUser, CancellationToken cancellationToken)
+    {
+        var job = await FindJobOrderAsync(jobId, jobOrders, ClientOf(currentUser), cancellationToken);
+        if (job is null) return Results.NotFound(new { message = "Job order not found." });
+
+        var files = await attachments.FindAsync(attachments.Scope(job.ClientId) & attachments.Filter.Eq(x => x.JobId, job.Id), cancellationToken: cancellationToken);
+        return Results.Ok(files.OrderByDescending(f => f.UploadedAt).Select(AttachmentView));
+    }
+
+    /// <summary>Add evidence (metadata; the file is stored by the Media service).</summary>
+    private static async Task<IResult> AddAttachmentAsync(
+        string jobId, ProgressAttachmentRequest request, IJobOrderRepository jobOrders, IWipStore<ProgressAttachment> attachments, ICurrentUserAccessor currentUser,
+        CancellationToken cancellationToken)
+    {
+        var name = Clean(request.FileName) ?? Clean(request.Name);
+        if (name is null) return Invalid("FileName", "File name is required.");
+        var kind = KindOf(request.Kind, name);
+        if (kind is null) return Invalid("Kind", $"Kind must be one of: {string.Join(", ", ProgressDefaults.AttachmentKinds)}.");
+
+        var job = await FindJobOrderAsync(jobId, jobOrders, ClientOf(currentUser), cancellationToken);
+        if (job is null) return Results.NotFound(new { message = "Job order not found." });
+
+        var user = currentUser.GetCurrentUser();
+        var file = await attachments.CreateAsync(new ProgressAttachment
+        {
+            JobId = job.Id, JobOrderNo = job.JobOrderNo, LogId = Clean(request.LogId), FileName = name, Url = Clean(request.Url), Size = request.Size,
+            Kind = kind, Label = Clean(request.Label) ?? name, UploadedBy = user?.UserName, UploadedAt = DateTime.UtcNow,
+            ClientId = job.ClientId, TenantId = job.TenantId, CreatedBy = user?.UserName, CreatedAt = DateTime.UtcNow, Status = "Active", IsDeleted = false
+        }, cancellationToken);
+
+        return Results.Created($"/api/progress-logs/jobs/{job.Id}/attachments/{file.Id}", AttachmentView(file));
+    }
+
+    private static async Task<IResult> DeleteAttachmentAsync(
+        string jobId, string attachmentId, IJobOrderRepository jobOrders, IWipStore<ProgressAttachment> attachments, ICurrentUserAccessor currentUser,
+        CancellationToken cancellationToken)
+    {
+        var job = await FindJobOrderAsync(jobId, jobOrders, ClientOf(currentUser), cancellationToken);
+        if (job is null) return Results.NotFound(new { message = "Job order not found." });
+        if (!MongoObjectId.IsValid(attachmentId)) return Results.NotFound(new { message = "Attachment not found." });
+
+        var file = await attachments.GetScopedAsync(attachmentId, job.ClientId, cancellationToken);
+        if (file is null || file.JobId != job.Id) return Results.NotFound(new { message = "Attachment not found." });
+
+        file.IsDeleted = true;
+        file.UpdatedBy = UserOf(currentUser);
+        file.UpdatedAt = DateTime.UtcNow;
+        await attachments.UpdateAsync(file.Id, file, cancellationToken);
+        return Results.NoContent();
+    }
+
+    private static object AttachmentView(ProgressAttachment f) => new
+    {
+        id = f.Id, fileName = f.FileName, url = f.Url, kind = f.Kind, label = f.Label, size = f.Size, logId = f.LogId, uploadedBy = f.UploadedBy, uploadedAt = f.UploadedAt
+    };
+
+    private static string? KindOf(string? kind, string fileName)
+    {
+        if (Clean(kind) is { } k)
+        {
+            var lower = k.ToLowerInvariant();
+            return lower switch
+            {
+                "image" or "picture" => "photo",
+                "doc" or "file" => "document",
+                _ => ProgressDefaults.AttachmentKinds.FirstOrDefault(x => x == lower)
+            };
+        }
+
+        var ext = Path.GetExtension(fileName).ToLowerInvariant();
+        return ext switch
+        {
+            ".jpg" or ".jpeg" or ".png" or ".gif" or ".webp" or ".heic" or ".bmp" => "photo",
+            ".mp4" or ".mov" or ".avi" or ".webm" or ".mkv" => "video",
+            _ => "document"
+        };
+    }
+
+    private static async Task<List<ProgressLogEntity>> LogsOfAsync(JobOrder job, IProgressLogRepository repository, ICurrentUserAccessor currentUser, CancellationToken cancellationToken) =>
+        (await repository.GetByJobIdAsync(job.Id, cancellationToken)).Where(l => Visible(l, currentUser)).OrderBy(l => l.Timestamp ?? l.CreatedAt).ToList();
+
+    /// <summary>A job whose progress this screen may write (not cancelled, not calculated by the execution engine).</summary>
+    private static async Task<(JobOrder? Job, IResult? Error)> WritableJobAsync(string jobId, IJobOrderRepository jobOrders, ICurrentUserAccessor currentUser, CancellationToken cancellationToken)
+    {
+        var job = await FindJobOrderAsync(jobId, jobOrders, ClientOf(currentUser), cancellationToken);
+        if (job is null) return (null, Results.NotFound(new { message = "Job order not found." }));
+        if (job.Status == JobOrderStatuses.Cancelled) return (null, Results.Conflict(new { message = $"{job.JobOrderNo} is cancelled; progress cannot be logged." }));
+        if (IsEngineRun(job))
+        {
+            return (null, Results.Conflict(new
+            {
+                message = $"{job.JobOrderNo} runs on process {job.ProcessCode ?? job.ProcessMasterId}; its progress is calculated ({job.ProgressMethod}). " +
+                          $"Use PATCH /api/job-orders/{job.Id}/execution-progress to override it."
+            }));
+        }
+
+        return (job, null);
+    }
+
+    private static async Task<ProgressLogEntity> NewLogAsync(JobOrder job, IProgressLogRepository repository, ICurrentUserAccessor currentUser, CancellationToken cancellationToken)
+    {
+        var user = currentUser.GetCurrentUser();
+        return new ProgressLogEntity
+        {
+            LogId = await repository.NextNumberAsync(job.ClientId, "log_id", ProgressDefaults.Prefix, 6, cancellationToken),
+            JobId = job.Id, JobOrderNo = job.JobOrderNo, JobName = job.JobName, Process = job.Category, AssetId = job.AssetId,
+            UpdateSource = "Manual", Timestamp = DateTime.UtcNow, ClientId = job.ClientId, TenantId = user?.TenantId ?? job.TenantId,
+            CreatedBy = user?.UserName, CreatedAt = DateTime.UtcNow, IsDeleted = false
+        };
+    }
+
+    /// <summary>
+    /// The stage strip. Engine-run jobs: their stage instances. Otherwise the screen's stages (plus any other stage
+    /// logged): the overall % spread evenly across them (as the screen does), a stage marked complete at 100, and every
+    /// stage before the last one logged counted done.
+    /// </summary>
+    private static (List<StageView> Stages, string? Current) StagesOf(JobOrder job, List<JobStageInstance> engineStages, List<ProgressLogEntity> logs, double progress)
+    {
+        if (engineStages.Count > 0)
+        {
+            var now = engineStages.FirstOrDefault(s => s.StageNo == job.CurrentStageNo && !StageStatuses.Done.Contains(s.Status))
+                ?? engineStages.FirstOrDefault(s => s.Status == StageStatuses.InProgress)
+                ?? engineStages.FirstOrDefault(s => !StageStatuses.Done.Contains(s.Status));
+            return (engineStages.Select(s => new StageView(s.StageName,
+                StageStatuses.Done.Contains(s.Status) ? 100 : Math.Round(s.CompletionPercentage, 1),
+                StageStatuses.Done.Contains(s.Status) ? "done" : s == now ? "now" : "todo")).ToList(), now?.StageName ?? engineStages[^1].StageName);
+        }
+
+        var names = ProgressDefaults.ScreenStages.ToList();
+        foreach (var logged in logs.Select(l => Clean(l.Stage)).Where(s => s is not null))
+        {
+            if (!names.Any(n => Same(n, logged))) names.Add(logged!);
+        }
+
+        var n = names.Count;
+        var lastLogged = logs.Select(l => names.FindIndex(x => Same(x, l.Stage))).DefaultIfEmpty(-1).Max();
+        var percents = names.Select((name, i) =>
+        {
+            if (progress >= 100) return 100d;
+            var marked = logs.Where(l => Same(l.Stage, name) && l.StagePercent is not null).Select(l => l.StagePercent!.Value).DefaultIfEmpty(0).Max();
+            var spread = Math.Clamp((progress - i * 100.0 / n) * n, 0, 100);
+            var before = i < lastLogged ? 100d : 0d;
+            return Math.Round(Math.Max(marked, Math.Max(spread, before)), 1);
+        }).ToList();
+
+        var current = percents.FindIndex(p => p < 100);
+        if (current < 0) current = n - 1;
+        return (names.Select((name, i) => new StageView(name, percents[i], percents[i] >= 100 ? "done" : i == current ? "now" : "todo")).ToList(), names[current]);
     }
 
     // ------------------------------------------------------------------ helpers

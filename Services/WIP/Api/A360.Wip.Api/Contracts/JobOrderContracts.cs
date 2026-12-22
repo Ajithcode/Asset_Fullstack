@@ -25,7 +25,13 @@ public sealed record CreateJobOrderRequest(
     string? ClientId,
     string? TenantId,
     string? UserName,
-    string? ProjectId = null)
+    string? ProjectId = null,
+    string? WorkOrderRef = null,
+    string? LinkedIssueId = null,
+    string? Team = null,
+    string? SupportingTeam = null,
+    List<string>? Tools = null,
+    string? AssetName = null)
 {
     public List<string> AllLinkedAssets() => JobOrderText.Assets(LinkedAsset, LinkedAssets);
 }
@@ -44,7 +50,13 @@ public sealed record UpdateJobOrderRequest(
     string? Description,
     string? Remarks,
     string? UserName,
-    string? ProjectId = null)
+    string? ProjectId = null,
+    string? WorkOrderRef = null,
+    string? LinkedIssueId = null,
+    string? Team = null,
+    string? SupportingTeam = null,
+    List<string>? Tools = null,
+    string? AssetName = null)
 {
     public List<string> AllLinkedAssets() => JobOrderText.Assets(LinkedAsset, LinkedAssets);
 
@@ -70,6 +82,15 @@ public sealed record UpdateJobOrderRequest(
         order.SupervisorId = JobOrderText.Clean(SupervisorId);
         order.Description = JobOrderText.Clean(Description);
         order.Remarks = JobOrderText.Clean(Remarks);
+
+        // Overview fields: null keeps the stored value, "" (or [] for Tools) clears it.
+        if (WorkOrderRef is not null) order.WorkOrderRef = JobOrderText.Clean(WorkOrderRef);
+        if (LinkedIssueId is not null) order.LinkedIssueId = JobOrderText.Clean(LinkedIssueId);
+        if (Team is not null) order.Team = JobOrderText.Clean(Team);
+        if (SupportingTeam is not null) order.SupportingTeam = JobOrderText.Clean(SupportingTeam);
+        if (Tools is not null) order.Tools = JobOrderText.List(Tools);
+        if (AssetName is not null) order.AssetName = JobOrderText.Clean(AssetName);
+        JobOrderText.StampAssigned(order, DateTime.UtcNow);
     }
 }
 
@@ -116,6 +137,14 @@ public sealed record JobOrderListItemResponse(
     public double GoodQuantity { get; init; }
     public string? ExternalOrderNo { get; init; }
     public string? BatchNo { get; init; }
+    public string? AssetName { get; init; }
+    public string? Team { get; init; }
+    public DateTime? AssignedAt { get; init; }
+    public string? WorkOrderRef { get; init; }
+    public string? LinkedIssueId { get; init; }
+
+    /// <summary>Statuses the order may be moved to with PATCH /status (Overdue is derived and never offered).</summary>
+    public IReadOnlyList<string> AllowedStatuses { get; init; } = [];
 
     public static JobOrderListItemResponse FromEntity(JobOrder o, DateTime now) => new(
         o.Id,
@@ -146,7 +175,13 @@ public sealed record JobOrderListItemResponse(
         PlannedQuantity = o.PlannedQuantity,
         GoodQuantity = o.GoodQuantity,
         ExternalOrderNo = o.ExternalOrderNo,
-        BatchNo = o.BatchNo
+        BatchNo = o.BatchNo,
+        AssetName = o.AssetName,
+        Team = o.Team,
+        AssignedAt = o.AssignedAt,
+        WorkOrderRef = o.WorkOrderRef,
+        LinkedIssueId = o.LinkedIssueId,
+        AllowedStatuses = JobOrderStatuses.AllowedFrom(JobOrderText.StatusOf(o))
     };
 }
 
@@ -213,6 +248,24 @@ public sealed record JobOrderResponse(
 {
     public JobOrderExecutionView? Execution { get; init; }
 
+    // ---- Overview panel ----
+    public string? WorkOrderRef { get; init; }
+    public string? LinkedIssueId { get; init; }
+    public string? Team { get; init; }
+    public string? SupportingTeam { get; init; }
+    public IReadOnlyList<string> Tools { get; init; } = [];
+    public string? AssetName { get; init; }
+    public DateTime? AssignedAt { get; init; }
+
+    /// <summary>Hours since the actual start (to the actual end once finished); null before the start.</summary>
+    public double? ElapsedHours { get; init; }
+
+    /// <summary>Open + closed issues raised against the order (set by GET /{id}).</summary>
+    public long? IssueCount { get; init; }
+
+    /// <summary>Statuses the order may be moved to with PATCH /status (Overdue is derived and never offered).</summary>
+    public IReadOnlyList<string> AllowedStatuses { get; init; } = [];
+
     public static JobOrderResponse FromEntity(JobOrder o, DateTime now) => new(
         o.Id,
         o.JobOrderNo,
@@ -267,7 +320,16 @@ public sealed record JobOrderResponse(
         o.UpdatedAt,
         o.ProjectId)
     {
-        Execution = JobOrderExecutionView.From(o, now)
+        Execution = JobOrderExecutionView.From(o, now),
+        WorkOrderRef = o.WorkOrderRef,
+        LinkedIssueId = o.LinkedIssueId,
+        Team = o.Team,
+        SupportingTeam = o.SupportingTeam,
+        Tools = o.Tools,
+        AssetName = o.AssetName,
+        AssignedAt = o.AssignedAt,
+        ElapsedHours = JobOrderText.ElapsedHours(o, now),
+        AllowedStatuses = JobOrderStatuses.AllowedFrom(JobOrderText.StatusOf(o))
     };
 }
 
@@ -368,6 +430,27 @@ public static class JobOrderText
             .Select(a => a.Trim())
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .ToList();
+
+    public static List<string> List(IEnumerable<string>? values) =>
+        (values ?? [])
+            .Where(v => !string.IsNullOrWhiteSpace(v))
+            .Select(v => v.Trim())
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+    /// <summary>Stamps AssignedAt the first time the order gets an assignee.</summary>
+    public static void StampAssigned(JobOrder order, DateTime now)
+    {
+        if (order.AssignedAt is null && !string.IsNullOrWhiteSpace(order.AssignedTo))
+        {
+            order.AssignedAt = now;
+        }
+    }
+
+    public static double? ElapsedHours(JobOrder order, DateTime now) =>
+        order.ActualStartDate is { } start
+            ? Math.Round(Math.Max(0, ((order.ActualEndDate ?? now) - start).TotalHours), 2)
+            : null;
 
     public static IReadOnlyList<string> AssetsOf(JobOrder order) =>
         order.LinkedAssets.Count > 0 ? order.LinkedAssets

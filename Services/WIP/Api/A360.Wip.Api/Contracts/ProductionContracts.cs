@@ -24,7 +24,8 @@ public sealed record SaveProductionRequest(
     DateTime? EndedAt = null,
     double? DowntimeMinutes = null,
     string? Remarks = null,
-    string? UserName = null)
+    string? UserName = null,
+    string? Owner = null)
 {
     public string? RequestedJob => Clean(JobOrderId) ?? Clean(JobOrderNo);
 
@@ -130,6 +131,11 @@ public sealed record SaveProductionRequest(
         {
             record.Remarks = Clean(Remarks);
         }
+
+        if (Owner is not null)
+        {
+            record.Owner = Clean(Owner);
+        }
     }
 
     public static string? Clean(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
@@ -155,6 +161,12 @@ public sealed record UpdateProductionStatusRequest(
     string? UserName = null);
 
 public sealed record BulkDeleteProductionRequest(List<string>? Ids, string? UserName = null);
+
+/// <summary>Log rejects on a run. FromGood: re-classify good units as rejects (actual unchanged); otherwise new rejected units are added to actual.</summary>
+public sealed record ProductionRejectRequest(double? Qty, string? Reason, bool? FromGood = null, string? UserName = null);
+
+/// <summary>File metadata (the file is uploaded to the Media service).</summary>
+public sealed record ProductionAttachmentRequest(string? FileName = null, string? Name = null, string? Url = null, long? Size = null, string? Kind = null);
 
 public sealed record ProductionPageResponse(IReadOnlyList<ProductionResponse> Items, long Total, int Page, int PageSize);
 
@@ -210,7 +222,11 @@ public sealed record ProductionResponse(
     string? CreatedBy,
     DateTime? CreatedAt,
     string? UpdatedBy,
-    DateTime? UpdatedAt)
+    DateTime? UpdatedAt,
+    string? Owner = null,
+    bool AtRiskFlag = false,
+    IReadOnlyList<ProductionRejectEntry>? RejectLog = null,
+    IReadOnlyList<ProductionAttachment>? Attachments = null)
 {
     public static ProductionResponse From(ProductionRecord r, DateTime now)
     {
@@ -246,7 +262,7 @@ public sealed record ProductionResponse(
             r.EndedAt,
             $"{Stamp(r.StartedAt ?? r.PlannedStart)} – {Stamp(r.EndedAt)}",
             r.DowntimeMinutes,
-            m.QualityRisk ? ProductionStatuses.AtRisk : stored,
+            (m.QualityRisk || r.AtRiskFlag) && stored != ProductionStatuses.Cancelled ? ProductionStatuses.AtRisk : stored,
             stored,
             m.QualityRisk,
             r.Remarks,
@@ -254,7 +270,11 @@ public sealed record ProductionResponse(
             r.CreatedBy,
             r.CreatedAt,
             r.UpdatedBy,
-            r.UpdatedAt);
+            r.UpdatedAt,
+            r.Owner,
+            r.AtRiskFlag,
+            r.RejectLog,
+            r.Attachments);
     }
 
     private static string Stamp(DateTime? value) => value?.ToString("dd-MMM HH:mm", CultureInfo.InvariantCulture) ?? "–";

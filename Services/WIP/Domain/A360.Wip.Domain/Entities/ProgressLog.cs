@@ -66,6 +66,47 @@ public class ProgressLog : BaseEntity
 
     [BsonElement("deleted_at")]
     public DateTime? DeletedAt { get; set; }
+
+    /// <summary>Completion of the stage itself (100 when the stage was marked complete); null when not reported.</summary>
+    [BsonElement("stage_percent")]
+    public double? StagePercent { get; set; }
+}
+
+/// <summary>Evidence on a job's progress (photo, video or document). The file itself lives in the Media service.</summary>
+[BsonIgnoreExtraElements]
+public class ProgressAttachment : BaseEntity
+{
+    [BsonElement("job_id")]
+    public string JobId { get; set; } = null!;
+
+    [BsonElement("job_order_no")]
+    public string? JobOrderNo { get; set; }
+
+    /// <summary>The progress update it belongs to, if any.</summary>
+    [BsonElement("log_id")]
+    public string? LogId { get; set; }
+
+    [BsonElement("file_name")]
+    public string FileName { get; set; } = null!;
+
+    [BsonElement("url")]
+    public string? Url { get; set; }
+
+    /// <summary>photo, video or document.</summary>
+    [BsonElement("kind")]
+    public string Kind { get; set; } = "document";
+
+    [BsonElement("label")]
+    public string? Label { get; set; }
+
+    [BsonElement("size")]
+    public long? Size { get; set; }
+
+    [BsonElement("uploaded_by")]
+    public string? UploadedBy { get; set; }
+
+    [BsonElement("uploaded_at")]
+    public DateTime UploadedAt { get; set; }
 }
 
 public static class ProgressStatuses
@@ -103,4 +144,9 @@ public static class ProgressDefaults
         ["Preparation", "Installation", "Commissioning", "Testing", "Inspection", "Dismantling", "Closure"];
 
     public const string DefaultStage = "Preparation";
+
+    /// <summary>The Progress Log screen's stage strip, in order.</summary>
+    public static readonly string[] ScreenStages = ["Preparation", "Dismantling", "Installation", "Testing", "Commissioning"];
+
+    public static readonly string[] AttachmentKinds = ["photo", "video", "document"];
 }

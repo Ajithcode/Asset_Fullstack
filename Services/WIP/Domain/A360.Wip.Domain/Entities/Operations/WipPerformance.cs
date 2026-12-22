@@ -28,6 +28,14 @@ public class ResourceAllocation : BaseEntity
     [BsonElement("stage_no")]
     public int? StageNo { get; set; }
 
+    /// <summary>Task / stage the resource works on (shown in the resource's Current Allocation table).</summary>
+    [BsonElement("task_name")]
+    public string? TaskName { get; set; }
+
+    /// <summary>Share of the resource's time given to this job, 1–100 (default 100).</summary>
+    [BsonElement("allocation_percent")]
+    public double AllocationPercent { get; set; } = 100;
+
     [BsonElement("planned_start")]
     public DateTime PlannedStart { get; set; }
 
