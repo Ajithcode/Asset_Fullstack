@@ -123,3 +123,9 @@ Alternatives considered and rejected
 - `scripts/sync-check.sh`: compares every design-owned file with `design/main` by blob id. Lists drift and missing files, exit 1 on any. Allowed differences live in `.sync/design-exceptions.txt` (to be upstreamed to the design repo, then removed).
 - Sync recipe: `scripts/sync-setup.sh; git fetch design; git merge design/main` (then restore F side of owned files that only design changed, `git checkout HEAD -- <path>`: the merge driver only runs when both sides changed a file). Run `scripts/sync-check.sh` before the PR.
 - Runtime config: `public/config.json` is the default; a360demo mounts its own (`stack/site.config.json`: dataMode api, authMode backend, apiBaseUrl `/`, unfinished modules locked). No `sed` on environment.ts any more.
+
+## Preview startup check (run after every fe-site rebuild)
+`scripts/preview-startup.py [BASE]` (Playwright): the page must show the login/app, log zero console or page errors, and every
+remote's routes chunk must load. A blank page cannot pass. Run:
+`docker run --rm --network host -v /opt/asset360-dev/tests:/tests mcr.microsoft.com/playwright/python:v1.48.0-jammy bash -c "pip install -q playwright==1.48.0 >/dev/null 2>&1; python3 -I /tests/preview_startup.py"`
+(copy of the script in /opt/asset360-dev/tests/preview_startup.py).
