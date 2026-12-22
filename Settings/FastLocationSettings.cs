@@ -42,6 +42,9 @@ public class FastVariant
     public double? MinDwellSeconds { get; set; }
     public double? StaleSecondsGateway { get; set; }
     public double? StaleSecondsRepeater { get; set; }
+    public double? SilenceDecayStartSeconds { get; set; }
+    public double? SilenceDecayDbPerSecond { get; set; }
+    public double? SwitchBackHoldSeconds { get; set; }
 
     public FastParams Apply(FastParams baseParams)
     {
@@ -52,6 +55,9 @@ public class FastVariant
         if (MinDwellSeconds is { } c) p.MinDwellSeconds = c;
         if (StaleSecondsGateway is { } d) p.StaleSecondsGateway = d;
         if (StaleSecondsRepeater is { } e) p.StaleSecondsRepeater = e;
+        if (SilenceDecayStartSeconds is { } f) p.SilenceDecayStartSeconds = f;
+        if (SilenceDecayDbPerSecond is { } g) p.SilenceDecayDbPerSecond = g;
+        if (SwitchBackHoldSeconds is { } h) p.SwitchBackHoldSeconds = h;
         return p;
     }
 }

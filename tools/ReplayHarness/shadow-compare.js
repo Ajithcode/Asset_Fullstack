@@ -8,6 +8,7 @@ const zoneName = {}; d.maps_plots.find({ kind: 'device', is_deleted: { $ne: true
 const asset = {}; d.TrackingTag.find({}, { tag_id: 1, asset_registration_id: 1 }).forEach(t => asset[t.tag_id] = t.asset_registration_id);
 const label = t => `${asset[t] || '?'} (${t.slice(-4)})`;
 const logs = d.LocationShadowLog.find({ atMs: { $gte: since }, type: { $in: ['decision', 'official'] } }).sort({ atMs: 1 }).toArray();
+logs.forEach(l => { l.atMs = Number(l.atMs); });
 const last = logs.length ? logs[logs.length - 1].atMs : since;
 print(`window ${new Date(since).toISOString()} .. ${new Date(last).toISOString()}  (${((last - since) / 60000).toFixed(0)} min), ${logs.length} events`);
 const variants = [...new Set(logs.map(l => l.variant))].sort((a, b) => (a === 'official' ? -1 : b === 'official' ? 1 : a.localeCompare(b)));

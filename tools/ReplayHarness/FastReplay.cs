@@ -81,6 +81,9 @@ public static class FastReplay
             Console.WriteLine($"{p.Name,-18} tau {p.TauSeconds,3} margin {p.LeadMarginDb,4} dwell {p.MinDwellSeconds,3} stale {p.StaleSecondsGateway}/{p.StaleSecondsRepeater}: " +
                 $"switches {zoneChanges.Count} ({zoneChanges.Count / hours:F1}/h), flips {flips}, signal lost {changes.Count(c => c.Kind == FastDecisionKind.SignalLost)}" +
                 (truth.Count > 0 ? $", truth matched {delays.Count}/{truth.Count}" + (delays.Count > 0 ? $", delay median {delays[(delays.Count - 1) / 2]:F1} s max {delays[^1]:F1} s" : "") : ""));
+            if (args.Contains("--decisions"))
+                foreach (var c in changes.Where(c => c.Kind != FastDecisionKind.DeviceChange).OrderBy(c => c.T))
+                    Console.WriteLine($"    DEC {p.Name} {DateTimeOffset.FromUnixTimeMilliseconds(c.T):yyyy-MM-dd'T'HH:mm:ss.fff}Z {c.Tag[^3..]} {c.Kind} {c.Zone}");
             if (args.Contains("--per-tag"))
                 foreach (var g in zoneChanges.GroupBy(c => c.Tag).OrderBy(g => g.Key))
                     Console.WriteLine($"    {g.Key[^4..]}: {g.Count()} switches");

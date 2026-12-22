@@ -34,6 +34,28 @@ public class FastParams
     /// <summary>Per-device RSSI offset in dB (added to the EWMA before comparing), to level gateways and repeaters.</summary>
     public Dictionary<string, double> RssiOffsets { get; set; } = new();
 
+    /// <summary>Silence decay: when the current device has been silent for more than this many seconds AND a challenger has fresh readings,
+    /// the current device's frozen smoothed RSSI loses SilenceDecayDbPerSecond dB for every further second of silence (so a repeater that
+    /// stopped being heard stops blocking the lead margin; the stale limit stays the hard limit). 0 dB/s = off.</summary>
+    public double SilenceDecayStartSeconds { get; set; } = 8;
+
+    public double SilenceDecayDbPerSecond { get; set; } = 0;
+
+    /// <summary>A challenger counts as having fresh readings for the decay when it was heard within this many seconds.</summary>
+    public double SilenceDecayChallengerFreshSeconds { get; set; } = 10;
+
+    /// <summary>The challenger needs at least this many readings inside the fresh window and a smoothed RSSI of at least the dBm below for the decay to apply.</summary>
+    public int SilenceDecayMinChallengerReadings { get; set; } = 2;
+
+    public double SilenceDecayMinChallengerDbm { get; set; } = -72;
+
+    /// <summary>After a switch: no decay for this long, and a switch back to the previous device needs that device heard within
+    /// SwitchBackFreshSeconds with a smoothed RSSI of at least SilenceDecayMinChallengerDbm (a weak old-device reading cannot flip the tag back).
+    /// Only active together with the decay (SilenceDecayDbPerSecond > 0).</summary>
+    public double SwitchBackHoldSeconds { get; set; } = 20;
+
+    public double SwitchBackFreshSeconds { get; set; } = 3;
+
     /// <summary>Readings scanned more than this long before the tag's last decision are ignored (backlog / replays).</summary>
     public double LateReadingSeconds { get; set; } = 5;
 
@@ -71,12 +93,15 @@ public sealed class FastLocationEngine(FastParams p)
         public bool Repeater;
         public string? LastFrame;
         public int Samples;
+        public long[] Recent = new long[4];
+        public int RecentN;
+        public int RecentIn(long nowMs, long windowMs) { var c = 0; for (var i = 0; i < Math.Min(RecentN, Recent.Length); i++) if (nowMs - Recent[i] <= windowMs) c++; return c; }
     }
 
     private sealed class Tag
     {
         public Dictionary<string, Dev> Devices = new();
-        public string? Device, ZoneId, ZoneName, FloorPlanId;
+        public string? Device, ZoneId, ZoneName, FloorPlanId, PreviousDevice;
         public long SinceMs;
         public string? Pending;
         public long PendingSinceMs;
@@ -126,6 +151,7 @@ public sealed class FastLocationEngine(FastParams p)
             d.Ewma += (1 - Math.Exp(-dt / p.TauSeconds)) * (rssi - d.Ewma);
         }
         d.LastTsMs = ts; d.LastRecvMs = recvMs; d.LastReadMs = readMs; d.Repeater = repeater; d.Samples++;
+        d.Recent[d.RecentN++ % d.Recent.Length] = recvMs;
         t.LastAnyRecvMs = Math.Max(t.LastAnyRecvMs, recvMs);
         t.LastAnyTsMs = Math.Max(t.LastAnyTsMs, ts);
         return true;
@@ -185,9 +211,24 @@ public sealed class FastLocationEngine(FastParams p)
 
             var want = false;
             if (best is { } b)
+            {
+                var curValue = curFresh ? values[t.Device] : 0;
+                var decay = p.SilenceDecayDbPerSecond > 0;
+                var sinceSwitch = nowMs - t.LastDecisionMs;
+                if (curFresh && decay && sinceSwitch >= p.SwitchBackHoldSeconds * 1000
+                    && nowMs - b.D.LastRecvMs <= p.SilenceDecayChallengerFreshSeconds * 1000
+                    && b.D.RecentIn(nowMs, (long)(p.SilenceDecayChallengerFreshSeconds * 1000)) >= p.SilenceDecayMinChallengerReadings
+                    && b.D.Ewma >= p.SilenceDecayMinChallengerDbm)
+                {
+                    var silence = (nowMs - cur!.LastRecvMs) / 1000.0;
+                    if (silence > p.SilenceDecayStartSeconds) curValue -= (silence - p.SilenceDecayStartSeconds) * p.SilenceDecayDbPerSecond;
+                }
+                var blockedBack = curFresh && decay && t.LastDecisionMs > 0 && sinceSwitch < p.SwitchBackHoldSeconds * 1000 && b.Id == t.PreviousDevice
+                    && !(nowMs - b.D.LastRecvMs <= p.SwitchBackFreshSeconds * 1000 && b.D.Ewma >= p.SilenceDecayMinChallengerDbm);
                 want = curFresh
-                    ? values[b.Id] >= values[t.Device] + p.LeadMarginDb
+                    ? !blockedBack && values[b.Id] >= curValue + p.LeadMarginDb
                     : b.D.Ewma >= p.TakeoverMinRssiDbm && b.D.Samples >= p.MinSamples;
+            }
 
             if (want)
             {
@@ -220,6 +261,7 @@ public sealed class FastLocationEngine(FastParams p)
         Dictionary<string, double> values)
     {
         var fromDevice = t.Device; var fromZone = t.ZoneId;
+        t.PreviousDevice = fromDevice;
         var zoneChanged = kind != FastDecisionKind.DeviceChange;
         t.Device = next.DeviceId; t.ZoneId = next.ZoneId; t.ZoneName = next.ZoneName; t.FloorPlanId = next.FloorPlanId;
         if (zoneChanged) t.SinceMs = nowMs;
