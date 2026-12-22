@@ -185,6 +185,10 @@ export class PlottingTab {
     return this.groups(kind).every((g) => !this.hidden.has(g.key));
   }
 
+  /** Colours offered for a plotted item (the picker in the details form). */
+  readonly tones: Tone[] = ['purple', 'blue', 'green', 'orange', 'red', 'pink'];
+  setTone(i: PlotItem, t: Tone): void { this.store.setTone(i, t); }
+
   hex(t: Tone): string {
     return TONE_HEX[t];
   }
